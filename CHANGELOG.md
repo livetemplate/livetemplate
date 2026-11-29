@@ -9,6 +9,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Signing out no longer leaves the browser in the user's session.** The
+  handler wrote every session group into the `livetemplate-id` cookie, signed-in
+  ones included. So an authenticator that keys signed-in users on their user ID
+  and falls back to `AnonymousAuthenticator` put the user ID in the cookie, and
+  after sign-out the browser kept that user's state. The handler now skips the
+  cookie for a signed-in request unless its group is an anonymous one.
+- **An anonymous request can't claim a signed-in user's group.**
+  `AnonymousAuthenticator` now mints `anon-` group IDs and ignores a cookie
+  value without that prefix. Before, setting `livetemplate-id` to someone's
+  user ID joined their group under the same kind of authenticator. Existing
+  anonymous sessions start fresh once, because their cookies lack the prefix.
 - **A flash message after a full form POST stays on the page.** After the
   POST-redirect-GET, the GET read the `lvt-flash` cookie and deleted it. The
   page's WebSocket then connected with no flash and rendered the slot empty, so

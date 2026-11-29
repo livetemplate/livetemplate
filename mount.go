@@ -486,8 +486,7 @@ func (h *liveHandler) handleWebSocket(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Set session cookie if this is a new session (cookie doesn't exist)
-	setCookieIfNew(w, r, groupID, h.config.CookieMaxAge)
+	setCookieIfNew(w, r, userID, groupID, h.config.CookieMaxAge)
 
 	// Upgrade to WebSocket after authentication and limit check succeeds
 	conn, err := h.config.Upgrader.Upgrade(w, r, nil)
@@ -1109,7 +1108,6 @@ func wantsJSON(r *http.Request) bool {
 	return false
 }
 
-// setCookieIfNew sets the livetemplate-id cookie if it doesn't already exist
 // pendingFlashTTL bounds how long a PRG GET's flash waits for the page's
 // WebSocket to connect.
 const pendingFlashTTL = 10 * time.Second
@@ -1142,16 +1140,20 @@ func (h *liveHandler) takePendingFlash(groupID string, connSt *connState) {
 	}
 }
 
-func setCookieIfNew(w http.ResponseWriter, r *http.Request, groupID string, cookieMaxAge time.Duration) {
-	// Check if cookie already exists
-	if cookie, err := r.Cookie("livetemplate-id"); err == nil && cookie.Value == groupID {
-		// Cookie exists and matches - no need to set again
+// setCookieIfNew stores the session group in the browser's livetemplate-id
+// cookie. It skips a signed-in request whose group is not an anonymous one:
+// that group comes from the identity (often the user ID), and in the cookie it
+// would outlive sign-out and become the browser's anonymous session.
+func setCookieIfNew(w http.ResponseWriter, r *http.Request, userID, groupID string, cookieMaxAge time.Duration) {
+	if userID != "" && !strings.HasPrefix(groupID, anonGroupPrefix) {
+		return
+	}
+	if cookie, err := r.Cookie(sessionCookieName); err == nil && cookie.Value == groupID {
 		return
 	}
 
-	// Set session cookie
 	http.SetCookie(w, &http.Cookie{
-		Name:     "livetemplate-id",
+		Name:     sessionCookieName,
 		Value:    groupID,
 		Path:     "/",
 		HttpOnly: true,
@@ -1197,8 +1199,7 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Set session cookie if this is a new session
-	setCookieIfNew(w, r, groupID, h.config.CookieMaxAge)
+	setCookieIfNew(w, r, userID, groupID, h.config.CookieMaxAge)
 
 	// Get or create state for this session group
 	ctx := r.Context()

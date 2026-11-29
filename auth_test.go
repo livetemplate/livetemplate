@@ -40,8 +40,10 @@ func TestAnonymousAuthenticator_GetSessionGroup_NewSession(t *testing.T) {
 		t.Error("GetSessionGroup() returned empty groupID, expected random ID")
 	}
 
-	// Verify it's a valid base64 string (from generateSessionID)
-	_, err = base64.URLEncoding.DecodeString(groupID)
+	if !strings.HasPrefix(groupID, anonGroupPrefix) {
+		t.Errorf("GetSessionGroup() = %q, want the %q prefix", groupID, anonGroupPrefix)
+	}
+	_, err = base64.URLEncoding.DecodeString(strings.TrimPrefix(groupID, anonGroupPrefix))
 	if err != nil {
 		t.Errorf("GetSessionGroup() returned invalid base64 groupID: %v", err)
 	}
@@ -52,7 +54,7 @@ func TestAnonymousAuthenticator_GetSessionGroup_ExistingCookie(t *testing.T) {
 	auth := &AnonymousAuthenticator{}
 	req := httptest.NewRequest(http.MethodGet, "/", nil)
 
-	existingGroupID := "existing-session-id-123"
+	existingGroupID := anonGroupPrefix + "existing-session-id-123"
 	req.AddCookie(&http.Cookie{
 		Name:  "livetemplate-id",
 		Value: existingGroupID,
@@ -66,6 +68,24 @@ func TestAnonymousAuthenticator_GetSessionGroup_ExistingCookie(t *testing.T) {
 
 	if groupID != existingGroupID {
 		t.Errorf("GetSessionGroup() = %q, want %q (should reuse existing cookie)", groupID, existingGroupID)
+	}
+}
+
+// TestAnonymousAuthenticator_GetSessionGroup_UnprefixedCookie tests that a
+// cookie value it did not mint, such as a user ID, is not reused.
+func TestAnonymousAuthenticator_GetSessionGroup_UnprefixedCookie(t *testing.T) {
+	auth := &AnonymousAuthenticator{}
+	for _, value := range []string{"alice", anonGroupPrefix} {
+		req := httptest.NewRequest(http.MethodGet, "/", nil)
+		req.AddCookie(&http.Cookie{Name: "livetemplate-id", Value: value})
+
+		groupID, err := auth.GetSessionGroup(req, "")
+		if err != nil {
+			t.Fatalf("GetSessionGroup() returned unexpected error: %v", err)
+		}
+		if groupID == value || !strings.HasPrefix(groupID, anonGroupPrefix) || groupID == anonGroupPrefix {
+			t.Errorf("cookie %q: GetSessionGroup() = %q, want a fresh %q group", value, groupID, anonGroupPrefix)
+		}
 	}
 }
 

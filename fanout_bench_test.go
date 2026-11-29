@@ -320,10 +320,14 @@ func BenchmarkChatAppendFanout(b *testing.B) {
 				ctrl.messages = append(ctrl.messages, fmt.Sprintf("seed-%d", i))
 			}
 			app := newCompositeApp(b, chatBenchTemplate, ctrl, AsState(&chatBenchState{}))
-			sender := app.connect(b, "chat-bench-group")
+			// One anonymous session group for the whole room. The value
+			// needs AnonymousAuthenticator's prefix, or each connection is
+			// given a fresh group and no peer ever receives the message.
+			group := anonGroupPrefix + "chat-bench-group"
+			sender := app.connect(b, group)
 			peerConns := make([]*compositeSession, peers)
 			for i := range peerConns {
-				peerConns[i] = app.connect(b, "chat-bench-group")
+				peerConns[i] = app.connect(b, group)
 			}
 			// Cycle more distinct texts than the history holds so the live
 			// window never contains duplicates — duplicate items collide on
