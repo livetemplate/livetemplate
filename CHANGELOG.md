@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Pinned client is now v0.27.0** (`ClientVersion`), so `ClientScriptURL`
+  serves the client fix that renders a value starting with `{{` and ending with
+  `}}` as sent.
+
 ### Fixed
 
 - **Signing out no longer leaves the browser in the user's session.** The
