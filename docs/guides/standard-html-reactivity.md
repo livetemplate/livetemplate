@@ -52,23 +52,46 @@ For HTML-attribute-based validation (`required`, `pattern`, `min`, `max`), see t
 
 ---
 
-## Multi-User Peer Fan-Out
+## Sync across tabs
 
-When one user's action should be visible to other WebSocket-connected tabs, the pattern is two-step: each connection that wants peer updates opts in via `ctx.Subscribe(ctx.SelfTopic())` in `Mount`, and the action that mutated shared state fans out via `ctx.Publish(ctx.SelfTopic(), "Refresh", nil)`. Peer fan-out is opt-in — a connection that didn't subscribe receives nothing.
+```mermaid
+%%{init: {"theme": "base", "themeVariables": {"primaryColor": "#FBFAF8", "primaryBorderColor": "#DCD8D0", "primaryTextColor": "#1B1A17", "lineColor": "#6B6862", "fontFamily": "IBM Plex Sans, sans-serif", "fontSize": "15px"}}}%%
+flowchart TD
+    add["Tab A: submit Add"] e1@--> run["Add changes the state"]
+    run e2@--> seenA["Tab A shows the new item"]
+    run e3@--> pub["Publish(SelfTopic(), Refresh)"]
+    pub e4@--> find["Server finds the subscribed tabs"]
+    find e5@--> refresh["Refresh runs for Tab B"]
+    refresh e6@--> seenB["Tab B shows the new item"]
+    e1@{ animate: true }
+    e2@{ animate: true }
+    e3@{ animate: true }
+    e4@{ animate: true }
+    e5@{ animate: true }
+    e6@{ animate: true }
+    classDef tabA fill:#E3EAF2,stroke:#2F5D8A,stroke-width:2px,color:#1B1A17
+    classDef server fill:#FBF1DC,stroke:#A8741A,stroke-width:2px,color:#1B1A17
+    classDef tabB fill:#E4F0E6,stroke:#3B7A4A,stroke-width:2px,color:#1B1A17
+    class add,seenA tabA
+    class run,pub,find,refresh server
+    class seenB tabB
+```
 
-`SelfTopic()` resolves to `lvt:session:<groupID>` — the reserved-namespace topic for this session's own connections, ACL-exempt by construction. For app-wide announcements that should cross session boundaries, use a developer-defined topic (e.g. `"announcements"`) and admit it in your `WithTopicACL` ruleset.
+Each tab subscribes in `Mount`. An action publishes after it changes the state, and the named action runs in every other subscribed tab. A tab that didn't subscribe gets nothing.
 
-Note: `Publish` must be called AFTER all state mutations and `ctx.With*()` calls. `With*()` creates shallow copies, and publishes queued before the copy are stranded on the pre-copy Context and never propagate.
+`SelfTopic()` reaches one user's tabs. To reach other users, publish to a named topic admitted by `WithTopicACL`.
+
+Call `Publish` after every state change and `ctx.With*()` call. `With*()` copies the context, and a publish queued on the old copy is lost.
 
 ```go
 func (c *TodoController) Mount(state TodoState, ctx *livetemplate.Context) (TodoState, error) {
-    _ = ctx.Subscribe(ctx.SelfTopic()) // opt this connection in to peer fan-out
+    _ = ctx.Subscribe(ctx.SelfTopic()) // receive updates from this user's other tabs
     return state, nil
 }
 
 func (c *TodoController) Add(state TodoState, ctx *livetemplate.Context) (TodoState, error) {
     state.Items = append(state.Items, Todo{Title: ctx.GetString("title")})
-    // Publish after all state changes — pushes to subscribed peer tabs
+    // Publish after all state changes
     ctx.Publish(ctx.SelfTopic(), "Refresh", nil)
     return state, nil
 }
@@ -127,7 +150,7 @@ LiveView uses `phx-*` attributes and requires a persistent WebSocket connection.
 
 ### LiveTemplate
 
-Standard HTML forms work reactively without any framework attributes. The button `name` routes to a Go method, form data is available via `ctx.GetString()`, and the response is a minimal tree diff. WebSocket is optional — only needed for server-initiated publishes (peer fan-out).
+Standard HTML forms work reactively without any framework attributes. The button `name` routes to a Go method, form data is available via `ctx.GetString()`, and the response is a minimal tree diff. WebSocket is optional — only needed for server-initiated publishes, such as sync across tabs.
 
 ---
 
