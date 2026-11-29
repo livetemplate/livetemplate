@@ -199,7 +199,7 @@ Authenticator.GetSessionGroup(r, userID) → groupID
 
 The `groupID` is the authorization boundary for all state access. Users cannot specify a `groupID` directly in the URL or headers — the `Authenticator` computes it from the request's identity (cookies, auth headers).
 
-The built-in `AnonymousAuthenticator` generates a random 256-bit `groupID` per browser (base64-encoded, stored in a `livetemplate-id` cookie). The `BasicAuthenticator` maps `groupID = userID` for authenticated users.
+The built-in `AnonymousAuthenticator` generates a random 256-bit `groupID` per browser (base64-encoded with an `anon-` prefix, stored in a `livetemplate-id` cookie). The `BasicAuthenticator` maps `groupID = userID` for authenticated users.
 
 #### Per-Session State Cloning
 

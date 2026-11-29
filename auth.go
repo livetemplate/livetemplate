@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"fmt"
 	"net/http"
+	"strings"
 )
 
 // Authenticator identifies users and maps them to session groups.
@@ -57,6 +58,11 @@ type ChallengeAuthenticator interface {
 // browser restarts and lasts for 1 year. This provides seamless multi-tab
 // experience without requiring user login.
 //
+// Group IDs it mints start with "anon-", and it ignores a cookie value without
+// that prefix. So a custom Authenticator that uses the user ID as the group for
+// signed-in users and falls back to AnonymousAuthenticator otherwise can't be
+// joined by an anonymous request that sets the cookie to someone's user ID.
+//
 // Example behavior:
 //   - User opens Tab 1 in Chrome → groupID = "anon-abc123"
 //   - User opens Tab 2 in Chrome → groupID = "anon-abc123" (same cookie, shares state)
@@ -70,25 +76,29 @@ func (a *AnonymousAuthenticator) Identify(r *http.Request) (string, error) {
 
 // GetSessionGroup returns a browser-based session group ID.
 //
-// If the "livetemplate-id" cookie exists, returns its value (persistent groupID).
-// If no cookie exists, generates a new random groupID.
+// If the "livetemplate-id" cookie holds an anonymous group ID, returns it
+// (persistent groupID). Otherwise generates a new random "anon-" groupID.
 //
 // The cookie is set by the handler when a new groupID is generated, ensuring
 // it persists across requests and browser restarts.
 func (a *AnonymousAuthenticator) GetSessionGroup(r *http.Request, userID string) (string, error) {
 	// Check for existing session ID cookie
-	cookie, err := r.Cookie("livetemplate-id")
-	if err == nil && cookie.Value != "" {
+	cookie, err := r.Cookie(sessionCookieName)
+	if err == nil && strings.HasPrefix(cookie.Value, anonGroupPrefix) && len(cookie.Value) > len(anonGroupPrefix) {
 		return cookie.Value, nil
 	}
 
-	// Generate new session group ID for this browser
 	sessionID, err := generateSessionID()
 	if err != nil {
 		return "", fmt.Errorf("failed to generate session ID: %w", err)
 	}
-	return sessionID, nil
+	return anonGroupPrefix + sessionID, nil
 }
+
+const (
+	sessionCookieName = "livetemplate-id"
+	anonGroupPrefix   = "anon-"
+)
 
 // BasicAuthenticator provides username/password authentication.
 //

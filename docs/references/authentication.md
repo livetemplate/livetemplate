@@ -62,18 +62,24 @@ Browser-based session grouping for anonymous users. This is the default when no 
 - Name: `livetemplate-id`
 - Duration: 1 year (persistent)
 - Security: HttpOnly, SameSite=Lax
+- Written only for anonymous requests, or when the group is an anonymous
+  (`anon-`) one. A signed-in request whose group comes from the identity, such
+  as the user ID, never reaches this cookie, so it can't outlive sign-out.
 
 **Session ID generation:**
 - Uses `crypto/rand` (not `math/rand`) for cryptographic security
 - 32 bytes (256 bits) of entropy
-- Base64-encoded to ~44 character string
+- Base64-encoded and prefixed with `anon-` (~49 characters)
+- A cookie value without the `anon-` prefix is ignored and replaced, so an
+  anonymous request can't claim a group that a custom authenticator keyed on a
+  user ID
 - Collision probability: negligible (2^256 possible values)
 
 **Example behavior:**
 ```
-User opens Tab 1 in Chrome → groupID = "K7xR9mN2pQ8wL4vB..." (truncated, ~44 chars)
-User opens Tab 2 in Chrome → groupID = "K7xR9mN2pQ8wL4vB..." (same cookie, shares state)
-User opens Tab 3 in Firefox → groupID = "Yt3hF6jM1nS5xC8d..." (different browser, isolated)
+User opens Tab 1 in Chrome → groupID = "anon-K7xR9mN2pQ8wL4vB..." (truncated)
+User opens Tab 2 in Chrome → groupID = "anon-K7xR9mN2pQ8wL4vB..." (same cookie, shares state)
+User opens Tab 3 in Firefox → groupID = "anon-Yt3hF6jM1nS5xC8d..." (different browser, isolated)
 ```
 
 **When to use:**
