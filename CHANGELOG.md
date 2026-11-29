@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Pinned client is now v0.27.0** (`ClientVersion`), so `ClientScriptURL`
+  serves the client fix that renders a value starting with `{{` and ending with
+  `}}` as sent.
+
 ### Fixed
 
 - **Signing out no longer leaves the browser in the user's session.** The
@@ -20,6 +26,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   value without that prefix. Before, setting `livetemplate-id` to someone's
   user ID joined their group under the same kind of authenticator. Existing
   anonymous sessions start fresh once, because their cookies lack the prefix.
+- **A flash message after a full form POST stays on the page.** After the
+  POST-redirect-GET, the GET read the `lvt-flash` cookie and deleted it. The
+  page's WebSocket then connected with no flash and rendered the slot empty, so
+  the message flashed up and vanished. The GET now hands the message to the
+  next WebSocket connect for the same session, within ten seconds.
 
 ## [v0.27.1] - 2026-11-24
 
