@@ -84,7 +84,8 @@ const benchCounterTemplate = `<div><button>{{.Count}}</button></div>`
 
 // connect opens one WebSocket session through the real handleWebSocket path.
 // Sessions passing the same non-empty cookie share a session group
-// (multi-tab shape); an empty cookie gets a fresh group per connection.
+// (multi-tab shape); an empty cookie gets a fresh group per connection. The
+// cookie must carry AnonymousAuthenticator's "anon-" prefix, or it is ignored.
 // It returns after the initial render has reached the write boundary.
 func (app *compositeApp) connect(tb testing.TB, cookie string) *compositeSession {
 	tb.Helper()
