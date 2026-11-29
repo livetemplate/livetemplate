@@ -5,6 +5,16 @@ All notable changes to LiveTemplate will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- **A flash message after a full form POST stays on the page.** After the
+  POST-redirect-GET, the GET read the `lvt-flash` cookie and deleted it. The
+  page's WebSocket then connected with no flash and rendered the slot empty, so
+  the message flashed up and vanished. The GET now hands the message to the
+  next WebSocket connect for the same session, within ten seconds.
+
 ## [v0.27.1] - 2026-11-24
 
 ### Fixed

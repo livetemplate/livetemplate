@@ -205,6 +205,7 @@ type liveHandler struct {
 	needsStreaming  bool     // true if any field needs the streaming multipart path: Proxied or Volume-with-Dir (static, computed at Handle)
 	httpTemplates   sync.Map // groupID → *httpTemplateCacheEntry (cached for HTTP POST diff optimization)
 	httpLastPaths   sync.Map // groupID → string (last served request path, for detecting URL changes)
+	pendingFlash    sync.Map // groupID → *pendingFlash (flash shown by a PRG GET, for the WebSocket connect that follows)
 
 	// ephemeralSweepTTL is the idle TTL for HTTP template cache entries in
 	// ephemeral mode (no persist fields). Always positive; defaults to
@@ -708,6 +709,7 @@ func (h *liveHandler) handleWebSocket(w http.ResponseWriter, r *http.Request) {
 		messages: make(map[string]string),
 		groupID:  groupID,
 	}
+	h.takePendingFlash(groupID, connSt)
 
 	// Use r.Context() (not context.Background()) so Mount/OnConnect cancel on disconnect (#303).
 	wsQueryData := send.QueryParamsToData(r)
@@ -1108,6 +1110,38 @@ func wantsJSON(r *http.Request) bool {
 }
 
 // setCookieIfNew sets the livetemplate-id cookie if it doesn't already exist
+// pendingFlashTTL bounds how long a PRG GET's flash waits for the page's
+// WebSocket to connect.
+const pendingFlashTTL = 10 * time.Second
+
+// pendingFlash is a flash the PRG GET rendered. The GET consumes the lvt-flash
+// cookie, so without this the page's WebSocket connect, which renders from a
+// fresh connState, would replace the message with an empty slot moments after
+// it appeared.
+type pendingFlash struct {
+	values url.Values
+}
+
+func (h *liveHandler) parkPendingFlash(groupID string, values url.Values) {
+	entry := &pendingFlash{values: values}
+	h.pendingFlash.Store(groupID, entry)
+	time.AfterFunc(pendingFlashTTL, func() {
+		h.pendingFlash.CompareAndDelete(groupID, entry)
+	})
+}
+
+func (h *liveHandler) takePendingFlash(groupID string, connSt *connState) {
+	v, ok := h.pendingFlash.LoadAndDelete(groupID)
+	if !ok {
+		return
+	}
+	for key, values := range v.(*pendingFlash).values {
+		if len(values) > 0 {
+			connSt.setFlash(key, values[0], 0)
+		}
+	}
+}
+
 func setCookieIfNew(w http.ResponseWriter, r *http.Request, groupID string, cookieMaxAge time.Duration) {
 	// Check if cookie already exists
 	if cookie, err := r.Cookie("livetemplate-id"); err == nil && cookie.Value == groupID {
@@ -1265,6 +1299,7 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 					connSt.setFlash(key, values[0], 0)
 				}
 			}
+			h.parkPendingFlash(groupID, flashValues)
 		}
 		// Clear cookie immediately (one-time read)
 		http.SetCookie(w, &http.Cookie{
