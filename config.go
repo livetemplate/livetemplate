@@ -60,23 +60,18 @@ type EnvConfig struct {
 	// Example: "/app/templates", "./templates", "."
 	TemplateBaseDir string
 
-	// ShutdownTimeout is the maximum duration to wait for graceful shutdown.
+	// ShutdownTimeout caps how long LiveHandler.Shutdown waits for connections
+	// to close before it force-closes them. An earlier deadline on the context
+	// passed to Shutdown still wins. 0 leaves that context as the only bound.
 	// Default: 30 seconds
 	// Environment: LVT_SHUTDOWN_TIMEOUT
 	// Example: "30s", "1m", "500ms"
-	// Note: Reserved for future use. Currently loaded and validated but not applied.
 	ShutdownTimeout time.Duration
 
-	// LogLevel sets the logging level (debug, info, warn, error).
-	// Default: "info"
-	// Environment: LVT_LOG_LEVEL
-	// Note: Reserved for future use. Currently loaded and validated but not applied.
-	LogLevel string
-
-	// MetricsEnabled enables Prometheus metrics export.
+	// MetricsEnabled turns metrics recording and the Prometheus export on.
+	// When false, nothing is recorded and LiveHandler.MetricsHandler answers 404.
 	// Default: true
 	// Environment: LVT_METRICS_ENABLED (true/false, 1/0)
-	// Note: Reserved for future use. Currently loaded and validated but not applied.
 	MetricsEnabled bool
 
 	// ProgressiveEnhancement enables non-JS form submission support.
@@ -121,7 +116,6 @@ func LoadEnvConfig() (*EnvConfig, error) {
 		WebSocketDisabled:      false,
 		LoadingDisabled:        false,
 		ShutdownTimeout:        30 * time.Second,
-		LogLevel:               "info",
 		MetricsEnabled:         true,
 		ProgressiveEnhancement: true, // Default: enabled for non-JS form support
 		WebSocketBufferSize:    defaultWebSocketBufferSize,
@@ -210,24 +204,9 @@ func LoadEnvConfig() (*EnvConfig, error) {
 			return nil, fmt.Errorf("invalid LVT_SHUTDOWN_TIMEOUT: %w", err)
 		}
 		if d < 0 {
-			return nil, fmt.Errorf("LVT_SHUTDOWN_TIMEOUT must be positive, got %s", d)
+			return nil, fmt.Errorf("LVT_SHUTDOWN_TIMEOUT must be >= 0, got %s", d)
 		}
 		config.ShutdownTimeout = d
-	}
-
-	// Load LogLevel
-	if val := os.Getenv("LVT_LOG_LEVEL"); val != "" {
-		val = strings.ToLower(val)
-		validLevels := map[string]bool{
-			"debug": true,
-			"info":  true,
-			"warn":  true,
-			"error": true,
-		}
-		if !validLevels[val] {
-			return nil, fmt.Errorf("invalid LVT_LOG_LEVEL: must be debug, info, warn, or error, got %s", val)
-		}
-		config.LogLevel = val
 	}
 
 	// Load MetricsEnabled
@@ -336,6 +315,14 @@ func (c *EnvConfig) ToOptions() []Option {
 		opts = append(opts, WithTrustForwardedHeaders(false))
 	}
 
+	if c.ShutdownTimeout > 0 {
+		opts = append(opts, WithShutdownTimeout(c.ShutdownTimeout))
+	}
+
+	if !c.MetricsEnabled {
+		opts = append(opts, WithMetricsDisabled())
+	}
+
 	return opts
 }
 
@@ -352,21 +339,11 @@ func (c *EnvConfig) Validate() error {
 	}
 
 	if c.ShutdownTimeout < 0 {
-		return fmt.Errorf("ShutdownTimeout must be positive, got %s", c.ShutdownTimeout)
+		return fmt.Errorf("ShutdownTimeout must be >= 0, got %s", c.ShutdownTimeout)
 	}
 
 	if c.WebSocketBufferSize <= 0 {
 		return fmt.Errorf("WebSocketBufferSize must be positive, got %d", c.WebSocketBufferSize)
-	}
-
-	validLevels := map[string]bool{
-		"debug": true,
-		"info":  true,
-		"warn":  true,
-		"error": true,
-	}
-	if !validLevels[c.LogLevel] {
-		return fmt.Errorf("LogLevel must be debug, info, warn, or error, got %s", c.LogLevel)
 	}
 
 	return nil

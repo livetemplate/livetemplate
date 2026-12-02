@@ -16,9 +16,6 @@ export LVT_ALLOWED_ORIGINS="https://example.com,https://app.example.com"
 
 # Set shutdown timeout
 export LVT_SHUTDOWN_TIMEOUT=30s
-
-# Configure logging
-export LVT_LOG_LEVEL=info
 ```
 
 ### Using in Code
@@ -189,15 +186,18 @@ Maximum nesting depth for recursive `{{template}}` invocations while building th
 
 #### `LVT_SHUTDOWN_TIMEOUT`
 
-Maximum duration to wait for graceful shutdown before forcing close.
+The longest `handler.Shutdown(ctx)` waits for connections to close before it force-closes them.
 
 - **Type**: Duration
 - **Default**: `30s`
 - **Example**: `LVT_SHUTDOWN_TIMEOUT=45s`
 - **Format**: Go duration format (`30s`, `1m`, `500ms`, `1h30m`)
-- **Validation**: Must be positive
+- **Validation**: Must not be negative. `0` removes the cap
+- **Option**: `WithShutdownTimeout(d)`
 
-**Use case**: Control how long to wait for active connections to close during deployment.
+`Shutdown` stops at whichever comes first: this timeout or the deadline on the context you pass. With `0`, only the context bounds the wait.
+
+The 30-second default applies when you build the template from `EnvConfig.ToOptions()`. A template built without `WithShutdownTimeout` has no cap of its own.
 
 **Recommended values**:
 - Development: `10s`
@@ -206,36 +206,29 @@ Maximum duration to wait for graceful shutdown before forcing close.
 
 ### Logging
 
-#### `LVT_LOG_LEVEL`
+LiveTemplate has no log-level setting. It logs through the default `log/slog` logger, so set the level on the handler you pass to `slog.SetDefault`:
 
-Logging verbosity level.
+```go
+slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{
+    Level: slog.LevelDebug,
+})))
+```
 
-- **Type**: String
-- **Default**: `info`
-- **Example**: `LVT_LOG_LEVEL=debug`
-- **Accepted values**: `debug`, `info`, `warn`, `error` (case-insensitive)
-- **Validation**: Must be one of the accepted values
-
-**Levels**:
-- `debug`: Verbose logging for development
-- `info`: Standard operational logging (default)
-- `warn`: Warnings and errors
-- `error`: Errors only
+`LVT_LOG_LEVEL` and `EnvConfig.LogLevel` were removed because nothing read them. A value left in the environment is ignored.
 
 ### Observability
 
 #### `LVT_METRICS_ENABLED`
 
-Enable Prometheus metrics export.
+Turns metrics recording and the Prometheus export on or off.
 
 - **Type**: Boolean
 - **Default**: `true`
 - **Example**: `LVT_METRICS_ENABLED=false`
 - **Accepted values**: `true`, `false`, `1`, `0`, `yes`, `no`, `on`, `off` (case-insensitive)
+- **Option**: `WithMetricsDisabled()`
 
-**Use case**: Disable metrics in development or testing environments.
-
-**Note**: When disabled, the `/metrics` endpoint will still exist but return empty results.
+When `false`, the handler records nothing and `handler.MetricsHandler()` answers `404 Not Found`.
 
 ## Configuration Examples
 
@@ -243,7 +236,6 @@ Enable Prometheus metrics export.
 
 ```bash
 export LVT_DEV_MODE=true
-export LVT_LOG_LEVEL=debug
 export LVT_SHUTDOWN_TIMEOUT=10s
 ```
 
@@ -254,7 +246,6 @@ export LVT_MAX_CONNECTIONS=10000
 export LVT_MAX_CONNECTIONS_PER_GROUP=100
 export LVT_ALLOWED_ORIGINS="https://example.com,https://app.example.com"
 export LVT_SHUTDOWN_TIMEOUT=30s
-export LVT_LOG_LEVEL=info
 export LVT_METRICS_ENABLED=true
 export LVT_WS_BUFFER_SIZE=100
 ```
@@ -266,7 +257,6 @@ export LVT_MAX_CONNECTIONS=5000
 export LVT_MAX_CONNECTIONS_PER_GROUP=50
 export LVT_ALLOWED_ORIGINS="https://secure.example.com"
 export LVT_SHUTDOWN_TIMEOUT=45s
-export LVT_LOG_LEVEL=warn
 ```
 
 ### Testing/CI Environment
@@ -275,7 +265,6 @@ export LVT_LOG_LEVEL=warn
 export LVT_WEBSOCKET_DISABLED=true
 export LVT_LOADING_DISABLED=true
 export LVT_METRICS_ENABLED=false
-export LVT_LOG_LEVEL=error
 ```
 
 ## Docker Compose Example
@@ -290,7 +279,6 @@ services:
       LVT_MAX_CONNECTIONS_PER_GROUP: "100"
       LVT_ALLOWED_ORIGINS: "https://example.com"
       LVT_SHUTDOWN_TIMEOUT: "30s"
-      LVT_LOG_LEVEL: "info"
       LVT_METRICS_ENABLED: "true"
       LVT_WS_BUFFER_SIZE: "100"
     ports:
@@ -309,7 +297,6 @@ data:
   LVT_MAX_CONNECTIONS_PER_GROUP: "100"
   LVT_ALLOWED_ORIGINS: "https://example.com,https://app.example.com"
   LVT_SHUTDOWN_TIMEOUT: "30s"
-  LVT_LOG_LEVEL: "info"
   LVT_METRICS_ENABLED: "true"
 ---
 apiVersion: apps/v1
@@ -376,7 +363,6 @@ if err := envConfig.Validate(); err != nil {
 **Common validation errors**:
 - Negative connection limits
 - Invalid duration format
-- Invalid log level
 - Negative shutdown timeout
 
 ## Best Practices
@@ -409,9 +395,9 @@ if err := envConfig.Validate(); err != nil {
 
 **Solution**: Add your domain to allowed origins or set `LVT_DEV_MODE=true` for development.
 
-### Metrics endpoint returns empty
+### Metrics endpoint returns 404
 
-**Cause**: `LVT_METRICS_ENABLED=false`
+**Cause**: `LVT_METRICS_ENABLED=false`, or the template was built with `WithMetricsDisabled()`
 
 **Solution**: Set `LVT_METRICS_ENABLED=true` (default)
 

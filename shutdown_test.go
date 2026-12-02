@@ -2,6 +2,7 @@ package livetemplate
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"testing"
 	"time"
@@ -191,5 +192,52 @@ func TestLiveHandler_Shutdown_EmptyHandler(t *testing.T) {
 	// Should complete very quickly (< 100ms)
 	if elapsed > 100*time.Millisecond {
 		t.Errorf("Empty shutdown took too long: %v", elapsed)
+	}
+}
+
+// TestLiveHandler_Shutdown_TimeoutOption covers #573: WithShutdownTimeout bounds
+// the wait even when the caller's context never expires.
+func TestLiveHandler_Shutdown_TimeoutOption(t *testing.T) {
+	tmpl := Must(New("shutdown-timeout-option", WithShutdownTimeout(50*time.Millisecond)))
+	lh := tmpl.Handle(&ShutdownController{}, AsState(&ShutdownState{})).(*liveHandler)
+
+	// Stand in for a connection that never finishes.
+	lh.shutdownWg.Add(1)
+	defer lh.shutdownWg.Done()
+
+	done := make(chan error, 1)
+	go func() { done <- lh.Shutdown(context.Background()) }()
+
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("Shutdown error = %v, want context.DeadlineExceeded", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Shutdown ignored WithShutdownTimeout and kept waiting")
+	}
+}
+
+// An earlier deadline on the caller's context still wins over the option.
+func TestLiveHandler_Shutdown_ContextDeadlineWins(t *testing.T) {
+	tmpl := Must(New("shutdown-ctx-wins", WithShutdownTimeout(time.Hour)))
+	lh := tmpl.Handle(&ShutdownController{}, AsState(&ShutdownState{})).(*liveHandler)
+
+	lh.shutdownWg.Add(1)
+	defer lh.shutdownWg.Done()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+
+	done := make(chan error, 1)
+	go func() { done <- lh.Shutdown(ctx) }()
+
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("Shutdown error = %v, want context.DeadlineExceeded", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Shutdown waited past the caller's deadline")
 	}
 }

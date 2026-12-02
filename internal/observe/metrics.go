@@ -2,13 +2,16 @@ package observe
 
 import (
 	"log/slog"
-	"sync"
+	"slices"
 	"sync/atomic"
 	"time"
 )
 
 // Metrics tracks operational metrics using slog for emission.
 // All metrics are thread-safe using atomic operations.
+//
+// The recording methods the render and dispatch paths call are safe on a nil
+// *Metrics, so a handler with metrics disabled records nothing and pays nothing.
 type Metrics struct {
 	logger *slog.Logger
 
@@ -62,25 +65,47 @@ func NewMetrics(logger *slog.Logger) *Metrics {
 
 // Counter operations
 
-// ActionProcessed increments the actions processed counter.
-func (m *Metrics) ActionProcessed() {
+// Now returns the current time, or the zero time on a nil *Metrics so a
+// disabled recorder skips the clock read.
+func (m *Metrics) Now() time.Time {
+	if m == nil {
+		return time.Time{}
+	}
+	return time.Now()
+}
+
+// ActionProcessed records one dispatched action and how long it took.
+func (m *Metrics) ActionProcessed(duration time.Duration) {
+	if m == nil {
+		return
+	}
 	m.actionsProcessed.Add(1)
+	m.actionDurations.Record(duration)
 }
 
 // TemplateExecuted records template execution.
 func (m *Metrics) TemplateExecuted(duration time.Duration) {
+	if m == nil {
+		return
+	}
 	m.templatesExecuted.Add(1)
 	m.templateDurations.Record(duration)
 }
 
 // TreeBuilt records tree building.
 func (m *Metrics) TreeBuilt(duration time.Duration) {
+	if m == nil {
+		return
+	}
 	m.treesBuilt.Add(1)
 	m.buildDurations.Record(duration)
 }
 
 // TreeDiffed records tree diffing.
 func (m *Metrics) TreeDiffed(duration time.Duration) {
+	if m == nil {
+		return
+	}
 	m.treesDiffed.Add(1)
 	m.diffDurations.Record(duration)
 }
@@ -95,6 +120,9 @@ func (m *Metrics) PublishSent() {
 
 // ErrorEncountered increments the errors counter.
 func (m *Metrics) ErrorEncountered() {
+	if m == nil {
+		return
+	}
 	m.errorsEncountered.Add(1)
 }
 
@@ -157,22 +185,34 @@ func (m *Metrics) WSDispatchDropped() {
 // FullTreeSent records when a full tree (with statics) is sent to the client.
 // This happens on first render or when the structure fingerprint changes.
 func (m *Metrics) FullTreeSent() {
+	if m == nil {
+		return
+	}
 	m.fullTreeSends.Add(1)
 }
 
 // DynamicsOnlySent records when only dynamics (no statics) are sent.
 // This happens when structure is unchanged (fingerprints match).
 func (m *Metrics) DynamicsOnlySent() {
+	if m == nil {
+		return
+	}
 	m.dynamicsOnlySends.Add(1)
 }
 
 // FingerprintMismatch records when a structure change is detected via fingerprint comparison.
 func (m *Metrics) FingerprintMismatch() {
+	if m == nil {
+		return
+	}
 	m.fingerprintMismatches.Add(1)
 }
 
 // UpdatePayloadSent records the size of an update payload sent to the client.
 func (m *Metrics) UpdatePayloadSent(sizeBytes int) {
+	if m == nil {
+		return
+	}
 	m.updatePayloadBytes.Record(int64(sizeBytes))
 }
 
@@ -237,174 +277,105 @@ func (m *Metrics) emit() {
 	)
 }
 
-// DurationHistogram tracks duration distribution using a simple ring buffer.
-// This is a simplified histogram suitable for percentile calculations.
-// Thread-safe: uses mutex to protect samples array from concurrent access.
+// sampleRing keeps the last ringSize samples plus a running count and sum.
+// Record is lock-free: three atomic operations and no allocation.
+type sampleRing struct {
+	samples [ringSize]atomic.Int64
+	count   atomic.Int64
+	sum     atomic.Int64
+}
+
+const ringSize = 1000
+
+func (r *sampleRing) record(v int64) {
+	n := r.count.Add(1)
+	r.samples[(n-1)%ringSize].Store(v)
+	r.sum.Add(v)
+}
+
+// percentile returns the approximate p-th percentile (0-100) of the retained
+// samples, or 0 when there are none.
+func (r *sampleRing) percentile(p int) int64 {
+	if p < 0 || p > 100 {
+		return 0
+	}
+	n := int(min(r.count.Load(), ringSize))
+	if n == 0 {
+		return 0
+	}
+	sorted := make([]int64, n)
+	for i := range sorted {
+		sorted[i] = r.samples[i].Load()
+	}
+	slices.Sort(sorted)
+	return sorted[min(p*n/100, n-1)]
+}
+
+// DurationHistogram tracks the distribution of the last 1000 durations.
+// Thread-safe.
 type DurationHistogram struct {
-	mu      sync.RWMutex // Protects samples array
-	samples []int64
-	pos     atomic.Int64
-	size    int
+	ring sampleRing
 }
 
 // NewDurationHistogram creates a new duration histogram.
-// Keeps the last 1000 samples for percentile calculation.
 func NewDurationHistogram() *DurationHistogram {
-	return &DurationHistogram{
-		samples: make([]int64, 1000),
-		size:    1000,
-	}
+	return &DurationHistogram{}
 }
 
 // Record adds a duration sample to the histogram.
 func (h *DurationHistogram) Record(d time.Duration) {
-	pos := int(h.pos.Add(1) % int64(h.size))
-	h.mu.Lock()
-	h.samples[pos] = d.Milliseconds()
-	h.mu.Unlock()
+	h.ring.record(int64(d))
 }
 
-// Percentile returns the approximate percentile value.
+// Percentile returns the approximate percentile value in milliseconds.
 // p should be between 0 and 100 (e.g., 50 for median, 95 for p95).
-//
-// Note: This is a simplified implementation. For production use with
-// high accuracy requirements, consider using a library like HdrHistogram.
 func (h *DurationHistogram) Percentile(p int) int64 {
-	if p < 0 || p > 100 {
-		return 0
-	}
-
-	// Copy samples with read lock to prevent data races
-	h.mu.RLock()
-	samplesCopy := make([]int64, h.size)
-	copy(samplesCopy, h.samples)
-	h.mu.RUnlock()
-
-	// Count non-zero samples
-	var count int
-	for _, s := range samplesCopy {
-		if s > 0 {
-			count++
-		}
-	}
-
-	if count == 0 {
-		return 0
-	}
-
-	// Simple percentile calculation using sorting
-	// For better performance, use a sketch algorithm
-	nonZero := make([]int64, 0, count)
-	for _, s := range samplesCopy {
-		if s > 0 {
-			nonZero = append(nonZero, s)
-		}
-	}
-
-	// Sort samples
-	quickSort(nonZero, 0, len(nonZero)-1)
-
-	// Calculate percentile index
-	index := (p * len(nonZero)) / 100
-	if index >= len(nonZero) {
-		index = len(nonZero) - 1
-	}
-
-	return nonZero[index]
+	return h.PercentileDuration(p).Milliseconds()
 }
 
-// quickSort is a simple in-place quicksort for int64 slices.
-func quickSort(arr []int64, low, high int) {
-	if low < high {
-		p := partition(arr, low, high)
-		quickSort(arr, low, p-1)
-		quickSort(arr, p+1, high)
-	}
+// PercentileDuration returns the approximate percentile value at full resolution.
+func (h *DurationHistogram) PercentileDuration(p int) time.Duration {
+	return time.Duration(h.ring.percentile(p))
 }
 
-func partition(arr []int64, low, high int) int {
-	pivot := arr[high]
-	i := low - 1
-
-	for j := low; j < high; j++ {
-		if arr[j] < pivot {
-			i++
-			arr[i], arr[j] = arr[j], arr[i]
-		}
-	}
-
-	arr[i+1], arr[high] = arr[high], arr[i+1]
-	return i + 1
+// Count returns how many samples have been recorded in total.
+func (h *DurationHistogram) Count() int64 {
+	return h.ring.count.Load()
 }
 
-// SizeHistogram tracks byte size distribution using a simple ring buffer.
-// Similar to DurationHistogram but for payload sizes instead of durations.
-// Thread-safe: uses mutex to protect samples array from concurrent access.
+// Sum returns the total of all recorded durations.
+func (h *DurationHistogram) Sum() time.Duration {
+	return time.Duration(h.ring.sum.Load())
+}
+
+// SizeHistogram tracks the distribution of the last 1000 byte sizes.
+// Thread-safe.
 type SizeHistogram struct {
-	mu      sync.RWMutex // Protects samples array
-	samples []int64
-	pos     atomic.Int64
-	size    int
+	ring sampleRing
 }
 
 // NewSizeHistogram creates a new size histogram.
-// Keeps the last 1000 samples for percentile calculation.
 func NewSizeHistogram() *SizeHistogram {
-	return &SizeHistogram{
-		samples: make([]int64, 1000),
-		size:    1000,
-	}
+	return &SizeHistogram{}
 }
 
 // Record adds a size sample (in bytes) to the histogram.
 func (h *SizeHistogram) Record(sizeBytes int64) {
-	pos := int(h.pos.Add(1) % int64(h.size))
-	h.mu.Lock()
-	h.samples[pos] = sizeBytes
-	h.mu.Unlock()
+	h.ring.record(sizeBytes)
 }
 
 // Percentile returns the approximate percentile value in bytes.
 // p should be between 0 and 100 (e.g., 50 for median, 95 for p95).
 func (h *SizeHistogram) Percentile(p int) int64 {
-	if p < 0 || p > 100 {
-		return 0
-	}
+	return h.ring.percentile(p)
+}
 
-	// Copy samples with read lock to prevent data races
-	h.mu.RLock()
-	samplesCopy := make([]int64, h.size)
-	copy(samplesCopy, h.samples)
-	h.mu.RUnlock()
+// Count returns how many samples have been recorded in total.
+func (h *SizeHistogram) Count() int64 {
+	return h.ring.count.Load()
+}
 
-	// Count non-zero samples
-	var count int
-	for _, s := range samplesCopy {
-		if s > 0 {
-			count++
-		}
-	}
-
-	if count == 0 {
-		return 0
-	}
-
-	// Simple percentile calculation using sorting
-	nonZero := make([]int64, 0, count)
-	for _, s := range samplesCopy {
-		if s > 0 {
-			nonZero = append(nonZero, s)
-		}
-	}
-
-	// Sort samples (reuse quickSort from DurationHistogram)
-	quickSort(nonZero, 0, len(nonZero)-1)
-
-	// Calculate percentile index
-	index := (p * len(nonZero)) / 100
-	if index >= len(nonZero) {
-		index = len(nonZero) - 1
-	}
-
-	return nonZero[index]
+// Sum returns the total of all recorded sizes in bytes.
+func (h *SizeHistogram) Sum() int64 {
+	return h.ring.sum.Load()
 }

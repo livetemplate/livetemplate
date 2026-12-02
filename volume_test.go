@@ -1,10 +1,13 @@
 package livetemplate
 
 import (
+	"net/http/httptest"
 	"os"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/gorilla/websocket"
 	"github.com/livetemplate/livetemplate/internal/upload"
 )
 
@@ -99,5 +102,62 @@ func TestVolumeUpload_EphemeralWithoutDir(t *testing.T) {
 	entry := u.GetEntry(resp.Entries[0].EntryID)
 	if entry == nil || !strings.Contains(entry.TempPath, ".uploads") {
 		t.Errorf("expected ephemeral TempPath under .uploads, got %q", entry.TempPath)
+	}
+}
+
+type chunkSizeState struct{ Count int }
+
+type chunkSizeController struct{}
+
+// TestUploadStartResponse_CarriesChunkSize covers #572: the reply to the
+// client's upload_start message carries UploadConfig.ChunkSize as a top-level
+// "chunk_size" number in bytes, and omits the key when the field is unset.
+func TestUploadStartResponse_CarriesChunkSize(t *testing.T) {
+	cases := []struct {
+		name      string
+		chunkSize int
+		want      float64
+		present   bool
+	}{
+		{name: "configured", chunkSize: 512 * 1024, want: 512 * 1024, present: true},
+		{name: "unset", chunkSize: 0, present: false},
+		{name: "negative", chunkSize: -1, present: false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			tmpl, err := New("chunk-size",
+				WithAuthenticator(&fixedGroupAuth{groupID: t.Name()}),
+				WithUpload("scan", UploadConfig{Mode: UploadModeVolume, Dir: t.TempDir(), ChunkSize: tc.chunkSize}),
+			)
+			if err != nil {
+				t.Fatalf("New: %v", err)
+			}
+			if tmpl, err = tmpl.Parse(`<div>{{.Count}}</div>`); err != nil {
+				t.Fatalf("Parse: %v", err)
+			}
+			server := httptest.NewServer(tmpl.Handle(&chunkSizeController{}, AsState(&chunkSizeState{})))
+			defer server.Close()
+
+			ws := connectWS(t, "ws"+strings.TrimPrefix(server.URL, "http")+"/")
+			defer func() { _ = ws.Close() }()
+			if err := ws.WriteMessage(websocket.TextMessage, []byte(volumeStartMsg)); err != nil {
+				t.Fatalf("ws write: %v", err)
+			}
+			resp := readWSUpdate(t, ws, 2*time.Second)
+
+			if resp["upload_name"] != "scan" {
+				t.Fatalf("not an upload_start response: %#v", resp)
+			}
+			if entries, _ := resp["entries"].([]interface{}); len(entries) != 1 {
+				t.Fatalf("expected 1 entry, got %#v", resp["entries"])
+			}
+			got, present := resp["chunk_size"]
+			if present != tc.present {
+				t.Fatalf("chunk_size present = %v, want %v (response %#v)", present, tc.present, resp)
+			}
+			if tc.present && got != tc.want {
+				t.Errorf("chunk_size = %v, want %v", got, tc.want)
+			}
+		})
 	}
 }

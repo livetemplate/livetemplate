@@ -64,7 +64,14 @@ func TestEnqueueDispatch_DropsWhenFull(t *testing.T) {
 type mockMetrics struct {
 	dispatchDropped int
 	publishSent     int
+	connections     int
+	groups          int
 }
+
+func (m *mockMetrics) ConnectionAdded()   { m.connections++ }
+func (m *mockMetrics) ConnectionRemoved() { m.connections-- }
+func (m *mockMetrics) GroupCreated()      { m.groups++ }
+func (m *mockMetrics) GroupRemoved()      { m.groups-- }
 
 func (m *mockMetrics) WSBufferFull()           {}
 func (m *mockMetrics) WSSlowClientClose()      {}
@@ -144,5 +151,37 @@ func TestRegister_InitializesDispatchChan(t *testing.T) {
 
 	if cap(conn.DispatchChan) != defaultDispatchBufferSize {
 		t.Errorf("DispatchChan capacity should be %d (default), got %d", defaultDispatchBufferSize, cap(conn.DispatchChan))
+	}
+}
+
+func TestRegistry_ConnectionAndGroupGauges(t *testing.T) {
+	metrics := &mockMetrics{}
+	registry := NewConnectionRegistry()
+	registry.SetMetrics(metrics)
+
+	a1 := &Connection{GroupID: "a"}
+	a2 := &Connection{GroupID: "a"}
+	b1 := &Connection{GroupID: "b"}
+	for _, c := range []*Connection{a1, a2, b1} {
+		registry.Register(c, 1)
+	}
+	if metrics.connections != 3 || metrics.groups != 2 {
+		t.Fatalf("after register: connections=%d groups=%d, want 3 and 2", metrics.connections, metrics.groups)
+	}
+
+	registry.Unregister(a1)
+	if metrics.connections != 2 || metrics.groups != 2 {
+		t.Fatalf("group a still has a connection: connections=%d groups=%d, want 2 and 2", metrics.connections, metrics.groups)
+	}
+
+	registry.Unregister(a1)
+	if metrics.connections != 2 || metrics.groups != 2 {
+		t.Fatalf("second unregister must not count: connections=%d groups=%d, want 2 and 2", metrics.connections, metrics.groups)
+	}
+
+	registry.Unregister(a2)
+	registry.Unregister(b1)
+	if metrics.connections != 0 || metrics.groups != 0 {
+		t.Fatalf("after unregister: connections=%d groups=%d, want 0 and 0", metrics.connections, metrics.groups)
 	}
 }

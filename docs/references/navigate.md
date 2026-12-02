@@ -65,7 +65,7 @@ if ctx.Action() == "" && !state.PageViewTracked {
 }
 ```
 
-**`ConnectKind` behavior during navigate re-mounts:** The dispatch loop applies `WithAction("")` to the WS connection's lifecycle Context for `__navigate__`, which shallow-copies the Context and preserves `connectKind`. So inside a navigate re-mount:
+**`ConnectKind` behavior during navigate re-mounts:** The connection remembers the connect kind it was given when the WebSocket connected, and the dispatch loop sets it on the Context of every `__navigate__` re-mount. (Grep `mount.go` for `WithConnectKind(connSt.connectKind)`.) So inside a navigate re-mount:
 
 - `ctx.IsInitialMount()` is always **false** (the GET fired earlier, with a different Context).
 - `ctx.IsNewConnect()` reflects the *original* WS connect-time classification — true if the underlying WS was the first connect for this group, false otherwise.

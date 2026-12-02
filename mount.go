@@ -200,7 +200,8 @@ type liveHandler struct {
 	persistable     persistableState // non-nil if state has lvt:"persist" fields
 	registry        *session.ConnectionRegistry
 	limits          *session.ConnectionLimits
-	metricsExporter *observe.PrometheusExporter
+	metrics         *observe.Metrics            // nil when metrics are disabled; its recording methods are nil-safe
+	metricsExporter *observe.PrometheusExporter // nil when metrics are disabled
 	tempFileManager uploadTempFileManager
 	needsStreaming  bool     // true if any field needs the streaming multipart path: Proxied or Volume-with-Dir (static, computed at Handle)
 	httpTemplates   sync.Map // groupID → *httpTemplateCacheEntry (cached for HTTP POST diff optimization)
@@ -213,10 +214,11 @@ type liveHandler struct {
 	ephemeralSweepTTL time.Duration
 
 	// Graceful shutdown state
-	shutdownOnce sync.Once
-	shutdownChan chan struct{}
-	shutdownWg   sync.WaitGroup
-	isShutdown   atomic.Bool
+	shutdownTimeout time.Duration // WithShutdownTimeout; 0 = only Shutdown's context bounds the wait
+	shutdownOnce    sync.Once
+	shutdownChan    chan struct{}
+	shutdownWg      sync.WaitGroup
+	isShutdown      atomic.Bool
 }
 
 // httpTemplateCacheEntry wraps a cached Template with a mutex.
@@ -243,6 +245,7 @@ type connState struct {
 	flashExpiry map[flashKey]time.Time // keys: bare flash key WITHOUT "_flash:" prefix (typed flashKey, see comment above)
 	messagesMu  sync.RWMutex           // Mutex for thread-safe message access
 	groupID     string                 // Session/group ID for this connection
+	connectKind ConnectKind            // How the WebSocket connected (new connect or reconnect); zero on HTTP requests. A navigate re-mount reports it.
 }
 
 func (c *connState) setError(field, message string) {
@@ -704,25 +707,25 @@ func (h *liveHandler) handleWebSocket(w http.ResponseWriter, r *http.Request) {
 
 	// Create connection state (messages are per-connection, not shared)
 	connSt := &connState{
-		state:    typedState,
-		messages: make(map[string]string),
-		groupID:  groupID,
+		state:       typedState,
+		messages:    make(map[string]string),
+		groupID:     groupID,
+		connectKind: ConnectKindNewConnect,
+	}
+	if isReconnect {
+		connSt.connectKind = ConnectKindReconnect
 	}
 	h.takePendingFlash(groupID, connSt)
 
 	// Use r.Context() (not context.Background()) so Mount/OnConnect cancel on disconnect (#303).
 	wsQueryData := send.QueryParamsToData(r)
-	connectKind := ConnectKindNewConnect
-	if isReconnect {
-		connectKind = ConnectKindReconnect
-	}
 	lifecycleCtx := NewContext(ctx, "", wsQueryData)
 	lifecycleCtx = lifecycleCtx.WithUserID(userID)
 	lifecycleCtx = lifecycleCtx.WithGroupID(groupID)
 	lifecycleCtx = lifecycleCtx.WithTopicSubscriber(h.topicSubscriberFor(connection, r))
 	lifecycleCtx = lifecycleCtx.WithFlashSetter(connSt)
 	lifecycleCtx = lifecycleCtx.WithSession(newLocalSession(h, groupID))
-	lifecycleCtx = lifecycleCtx.WithConnectKind(connectKind)
+	lifecycleCtx = lifecycleCtx.WithConnectKind(connSt.connectKind)
 
 	// Call Mount on every WebSocket connect (new session AND reconnect).
 	// Mount() refreshes state from the database, ensuring actions always
@@ -733,6 +736,7 @@ func (h *liveHandler) handleWebSocket(w http.ResponseWriter, r *http.Request) {
 		// (the deferred Unregister at the top of this handler closes the WS).
 		var tfe *TopicForbiddenError
 		if !errors.As(err, &tfe) {
+			h.metrics.ErrorEncountered()
 			slog.Error("Mount failed",
 				slog.String("component", "live_handler"),
 				slog.Any("error", err))
@@ -812,6 +816,7 @@ func (h *liveHandler) handleWebSocket(w http.ResponseWriter, r *http.Request) {
 			slog.Any("error", err))
 		return
 	}
+	h.recordUpdateSent(tree, len(responseBytes))
 
 	if err = writeUpdateWebSocket(connection, responseBytes); err != nil {
 		slog.Error("Failed to send initial tree",
@@ -965,14 +970,19 @@ eventLoop:
 			var actionErr error
 			if msg.Action == actionNavigate {
 				actionCtx = actionCtx.WithAction("") // ctx.Action()=="" matches connect-time Mount
+				// A re-mount keeps the connection's connect kind, so IsNewConnect
+				// and IsReconnect answer as they did when the socket connected.
+				actionCtx = actionCtx.WithConnectKind(connSt.connectKind)
+				start := h.metrics.Now()
 				newState, actionErr = callMount(h.config.Controller, connSt.state, actionCtx)
+				h.recordAction(start, actionErr)
 				if dropped := actionCtx.pendingAsyncOps(); len(dropped) > 0 {
 					slog.Warn("Async() calls in Mount (via navigate) are ignored (Async is only supported inside action handlers)",
 						slog.String("component", "live_handler"),
 						slog.Int("dropped", len(dropped)))
 				}
 			} else {
-				newState, actionErr = DispatchWithState(h.config.Controller, connSt.state, actionCtx)
+				newState, actionErr = h.dispatch(connSt.state, actionCtx)
 			}
 			if actionErr != nil {
 				// Handle errors
@@ -1026,6 +1036,7 @@ eventLoop:
 					slog.Any("error", err))
 				continue
 			}
+			h.recordUpdateSent(tree, len(responseBytes))
 
 			if err = writeUpdateWebSocket(connection, responseBytes); err != nil {
 				slog.Error("WebSocket write failed",
@@ -1318,6 +1329,7 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			// httpLastPaths still holds the previous path (Store is deferred
 			// until after success), so retries naturally re-detect the change.
+			h.metrics.ErrorEncountered()
 			slog.Error("Mount failed",
 				slog.String("component", "live_handler"),
 				slog.Any("error", err))
@@ -1375,7 +1387,7 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 
 			w.Header().Set("Content-Type", "application/json")
-			if err := jsonutil.API.NewEncoder(w).Encode(response); err != nil {
+			if err := h.encodeUpdate(w, tree, response); err != nil {
 				http.Error(w, err.Error(), http.StatusInternalServerError)
 			}
 			return
@@ -1666,7 +1678,7 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Dispatch action using Controller+State pattern
-	newState, actionErr := DispatchWithState(h.config.Controller, connSt.state, actionCtx)
+	newState, actionErr := h.dispatch(connSt.state, actionCtx)
 	if actionErr != nil {
 		switch e := actionErr.(type) {
 		case FieldError:
@@ -1807,7 +1819,7 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	w.Header().Set("Content-Type", "application/json")
-	if err := jsonutil.API.NewEncoder(w).Encode(response); err != nil {
+	if err := h.encodeUpdate(w, tree, response); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
@@ -2020,7 +2032,7 @@ func (h *liveHandler) handleDispatchedAction(connSt *connState, connection *sess
 		ctx = ctx.WithFormSchema(schema)
 	}
 
-	newState, err := DispatchWithState(h.config.Controller, connSt.state, ctx)
+	newState, err := h.dispatch(connSt.state, ctx)
 	if err != nil {
 		if !errors.Is(err, ErrMethodNotFound) {
 			slog.Warn("Dispatched action failed",
@@ -2224,6 +2236,73 @@ func (h *liveHandler) sweepStaleHTTPTemplates() {
 	}
 }
 
+// dispatch runs an action through DispatchWithState and records it.
+func (h *liveHandler) dispatch(state interface{}, ctx *Context) (interface{}, error) {
+	start := h.metrics.Now()
+	newState, err := DispatchWithState(h.config.Controller, state, ctx)
+	h.recordAction(start, err)
+	return newState, err
+}
+
+// recordAction counts one processed action. An error counts toward the error
+// total unless it is a validation result (FieldError, MultiError) or a missing
+// method, which the dispatch paths treat as a normal outcome.
+func (h *liveHandler) recordAction(start time.Time, err error) {
+	if h.metrics == nil {
+		return
+	}
+	h.metrics.ActionProcessed(time.Since(start))
+	if err == nil || errors.Is(err, ErrMethodNotFound) {
+		return
+	}
+	switch err.(type) {
+	case FieldError, MultiError:
+	default:
+		h.metrics.ErrorEncountered()
+	}
+}
+
+// recordUpdateSent records one tree update handed to a transport.
+func (h *liveHandler) recordUpdateSent(tree map[string]interface{}, payloadBytes int) {
+	if h.metrics == nil {
+		return
+	}
+	h.recordSend(hasStaticsInTree(tree), payloadBytes)
+}
+
+func (h *liveHandler) recordSend(includesStatics bool, payloadBytes int) {
+	if includesStatics {
+		h.metrics.FullTreeSent()
+	} else {
+		h.metrics.DynamicsOnlySent()
+	}
+	h.metrics.UpdatePayloadSent(payloadBytes)
+}
+
+// encodeUpdate writes an update response as JSON to an HTTP client and records it.
+func (h *liveHandler) encodeUpdate(w io.Writer, tree map[string]interface{}, response UpdateResponse) error {
+	if h.metrics == nil {
+		return jsonutil.API.NewEncoder(w).Encode(response)
+	}
+	cw := &countingWriter{w: w}
+	if err := jsonutil.API.NewEncoder(cw).Encode(response); err != nil {
+		return err
+	}
+	h.recordUpdateSent(tree, cw.n)
+	return nil
+}
+
+type countingWriter struct {
+	w io.Writer
+	n int
+}
+
+func (c *countingWriter) Write(p []byte) (int, error) {
+	n, err := c.w.Write(p)
+	c.n += n
+	return n, err
+}
+
 // renderUpdateTree renders tmpl's next update into buf and returns it as the
 // live handler sends it: decoded, with repeated statics interned (spec §2.5).
 func renderUpdateTree(buf *bytes.Buffer, tmpl *Template, data interface{}, messages map[string]string) (map[string]interface{}, error) {
@@ -2257,10 +2336,23 @@ func hasStaticsInTree(tree map[string]interface{}) bool {
 			return true
 		}
 	}
-	// Recursively check nested objects
 	for _, v := range tree {
-		if nested, ok := v.(map[string]interface{}); ok {
-			if hasStaticsInTree(nested) {
+		if hasStaticsInValue(v) {
+			return true
+		}
+	}
+	return false
+}
+
+// hasStaticsInValue checks a decoded tree value: a nested node, or a list of
+// them such as range items.
+func hasStaticsInValue(v interface{}) bool {
+	switch x := v.(type) {
+	case map[string]interface{}:
+		return hasStaticsInTree(x)
+	case []interface{}:
+		for _, item := range x {
+			if hasStaticsInValue(item) {
 				return true
 			}
 		}
@@ -2310,6 +2402,9 @@ func (h *liveHandler) sendUpdate(conn *session.Connection, data interface{}, mes
 
 	// Debug log wire format metrics
 	includesStatics := hasStaticsInTree(tree)
+	if h.metrics != nil {
+		h.recordSend(includesStatics, len(responseBytes))
+	}
 	slog.Debug("sendUpdate",
 		slog.String("component", "live_handler"),
 		slog.Int("payload_bytes", len(responseBytes)),
@@ -2524,7 +2619,7 @@ func (h *liveHandler) handleServerActionMessage(msg *pubsub.ServerActionMessage)
 		actionCtx = actionCtx.WithSession(newLocalSessionFromDispatched(h, conn.GroupID))
 
 		// Dispatch action using Controller+State pattern
-		newState, actionErr := DispatchWithState(h.config.Controller, state.state, actionCtx)
+		newState, actionErr := h.dispatch(state.state, actionCtx)
 		cancel()
 
 		if actionErr != nil {
@@ -2628,6 +2723,12 @@ func (h *liveHandler) handleServerActionMessage(msg *pubsub.ServerActionMessage)
 func (h *liveHandler) Shutdown(ctx context.Context) error {
 	var shutdownErr error
 
+	if h.shutdownTimeout > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, h.shutdownTimeout)
+		defer cancel()
+	}
+
 	h.shutdownOnce.Do(func() {
 		slog.Info("Starting graceful shutdown",
 			slog.String("component", "live_handler"))
@@ -2689,6 +2790,9 @@ func (h *liveHandler) Shutdown(ctx context.Context) error {
 
 // MetricsHandler returns an HTTP handler that exports Prometheus metrics.
 func (h *liveHandler) MetricsHandler() http.Handler {
+	if h.metricsExporter == nil {
+		return http.NotFoundHandler()
+	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// Only allow GET requests
 		if r.Method != http.MethodGet {
@@ -3018,6 +3122,7 @@ func (h *liveHandler) buildUploadStartResponse(rawData []byte, sessionID string,
 	// Create upload entries for each file
 	response := &upload.UploadStartResponse{
 		UploadName: startMsg.UploadName,
+		ChunkSize:  max(uploadInstance.Config.ChunkSize, 0),
 		Entries:    make([]upload.UploadEntryInfo, 0, len(startMsg.Files)),
 	}
 
@@ -3331,7 +3436,7 @@ func (h *liveHandler) handleUploadComplete(ctx context.Context, rawData []byte, 
 		actionCtx = actionCtx.WithSession(newLocalSession(h, connection.GroupID))
 
 		// Dispatch action using Controller+State pattern
-		newState, actionErr := DispatchWithState(h.config.Controller, state.state, actionCtx)
+		newState, actionErr := h.dispatch(state.state, actionCtx)
 		if actionErr != nil && !errors.Is(actionErr, ErrMethodNotFound) {
 			slog.Warn("Upload action failed",
 				slog.String("component", "upload_handler"),

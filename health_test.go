@@ -8,6 +8,9 @@ import (
 	"net/http/httptest"
 	"testing"
 	"time"
+
+	"github.com/alicebob/miniredis/v2"
+	"github.com/redis/go-redis/v9"
 )
 
 // mockHealthChecker is a mock HealthChecker for testing
@@ -343,5 +346,52 @@ func TestHealthResponse_JSONFormat(t *testing.T) {
 	}
 	if len(response.Checks) == 0 {
 		t.Error("Checks array is empty")
+	}
+}
+
+func TestSessionStoreHealthChecker_Redis(t *testing.T) {
+	mr := miniredis.RunT(t)
+	client := redis.NewClient(&redis.Options{Addr: mr.Addr()})
+	store := NewRedisSessionStore(client)
+	t.Cleanup(func() { _ = store.Close() })
+
+	if err := NewSessionStoreHealthChecker(store).Check(context.Background()); err != nil {
+		t.Fatalf("health check against a working Redis store failed: %v", err)
+	}
+	if keys := mr.Keys(); len(keys) != 0 {
+		t.Errorf("health check left keys behind: %v", keys)
+	}
+
+	mr.Close()
+	if err := NewSessionStoreHealthChecker(store).Check(context.Background()); err == nil {
+		t.Error("health check must fail when Redis is down")
+	}
+}
+
+// opaqueSessionStore returns a type the checker cannot verify.
+type opaqueSessionStore struct {
+	data map[string]interface{}
+}
+
+func (s *opaqueSessionStore) Get(_ context.Context, groupID string) interface{} {
+	if _, ok := s.data[groupID]; !ok {
+		return nil
+	}
+	return 42
+}
+func (s *opaqueSessionStore) Set(_ context.Context, groupID string, state interface{}) {
+	s.data[groupID] = state
+}
+func (s *opaqueSessionStore) Delete(_ context.Context, groupID string) { delete(s.data, groupID) }
+func (s *opaqueSessionStore) List(context.Context) []string            { return nil }
+
+func TestSessionStoreHealthChecker_DeletesKeyOnFailure(t *testing.T) {
+	store := &opaqueSessionStore{data: map[string]interface{}{}}
+
+	if err := NewSessionStoreHealthChecker(store).Check(context.Background()); err == nil {
+		t.Fatal("expected the check to fail on an unexpected stored type")
+	}
+	if len(store.data) != 0 {
+		t.Errorf("failed check left the test key in the store: %v", store.data)
 	}
 }
