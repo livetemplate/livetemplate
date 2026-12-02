@@ -2255,11 +2255,12 @@ func (h *liveHandler) recordAction(start time.Time, err error) {
 	if err == nil || errors.Is(err, ErrMethodNotFound) {
 		return
 	}
-	switch err.(type) {
-	case FieldError, MultiError:
-	default:
-		h.metrics.ErrorEncountered()
+	var fieldErr FieldError
+	var multiErr MultiError
+	if errors.As(err, &fieldErr) || errors.As(err, &multiErr) {
+		return
 	}
+	h.metrics.ErrorEncountered()
 }
 
 // recordUpdateSent records one tree update handed to a transport.

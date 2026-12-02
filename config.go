@@ -2,6 +2,7 @@ package livetemplate
 
 import (
 	"fmt"
+	"log/slog"
 	"os"
 	"strconv"
 	"strings"
@@ -68,6 +69,14 @@ type EnvConfig struct {
 	// Example: "30s", "1m", "500ms"
 	ShutdownTimeout time.Duration
 
+	// LogLevel is the log level the app should use (debug, info, warn, error).
+	// The library does not apply it: it logs through log/slog's default
+	// logger, which the app owns. Pass SlogLevel() to the slog handler you
+	// install with slog.SetDefault.
+	// Default: "info"
+	// Environment: LVT_LOG_LEVEL
+	LogLevel string
+
 	// MetricsEnabled turns metrics recording and the Prometheus export on.
 	// When false, nothing is recorded and LiveHandler.MetricsHandler answers 404.
 	// Default: true
@@ -116,6 +125,7 @@ func LoadEnvConfig() (*EnvConfig, error) {
 		WebSocketDisabled:      false,
 		LoadingDisabled:        false,
 		ShutdownTimeout:        30 * time.Second,
+		LogLevel:               "info",
 		MetricsEnabled:         true,
 		ProgressiveEnhancement: true, // Default: enabled for non-JS form support
 		WebSocketBufferSize:    defaultWebSocketBufferSize,
@@ -207,6 +217,15 @@ func LoadEnvConfig() (*EnvConfig, error) {
 			return nil, fmt.Errorf("LVT_SHUTDOWN_TIMEOUT must be >= 0, got %s", d)
 		}
 		config.ShutdownTimeout = d
+	}
+
+	// Load LogLevel
+	if val := os.Getenv("LVT_LOG_LEVEL"); val != "" {
+		val = strings.ToLower(val)
+		if _, ok := slogLevels[val]; !ok {
+			return nil, fmt.Errorf("invalid LVT_LOG_LEVEL: must be debug, info, warn, or error, got %s", val)
+		}
+		config.LogLevel = val
 	}
 
 	// Load MetricsEnabled
@@ -346,7 +365,28 @@ func (c *EnvConfig) Validate() error {
 		return fmt.Errorf("WebSocketBufferSize must be positive, got %d", c.WebSocketBufferSize)
 	}
 
+	if _, ok := slogLevels[c.LogLevel]; !ok {
+		return fmt.Errorf("LogLevel must be debug, info, warn, or error, got %s", c.LogLevel)
+	}
+
 	return nil
+}
+
+var slogLevels = map[string]slog.Level{
+	"debug": slog.LevelDebug,
+	"info":  slog.LevelInfo,
+	"warn":  slog.LevelWarn,
+	"error": slog.LevelError,
+}
+
+// SlogLevel returns LogLevel as a slog.Level, for the handler the app installs:
+//
+//	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stderr,
+//	    &slog.HandlerOptions{Level: envConfig.SlogLevel()})))
+//
+// An unrecognized LogLevel gives slog.LevelInfo.
+func (c *EnvConfig) SlogLevel() slog.Level {
+	return slogLevels[c.LogLevel]
 }
 
 // parseBool parses a boolean value from a string.

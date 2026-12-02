@@ -240,12 +240,7 @@ func (c *SessionStoreHealthChecker) Check(ctx context.Context) error {
 
 	c.store.Set(ctx, healthCheckKey, &healthCheckState{Value: "ok"})
 
-	deleted := false
-	defer func() {
-		if !deleted {
-			c.store.Delete(ctx, healthCheckKey)
-		}
-	}()
+	defer c.store.Delete(ctx, healthCheckKey)
 
 	retrieved := c.store.Get(ctx, healthCheckKey)
 	if retrieved == nil {
@@ -275,7 +270,6 @@ func (c *SessionStoreHealthChecker) Check(ctx context.Context) error {
 	}
 
 	c.store.Delete(ctx, healthCheckKey)
-	deleted = true
 
 	if afterDelete := c.store.Get(ctx, healthCheckKey); afterDelete != nil {
 		return fmt.Errorf("health check failed: unable to delete test data from session store")

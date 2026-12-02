@@ -623,6 +623,7 @@ Load configuration from environment variables with `LVT_` prefix. Call `config.T
 | `LVT_TEMPLATE_BASE_DIR` | string | "" | Base directory for template discovery |
 | `LVT_PROGRESSIVE_ENHANCEMENT` | bool | true | Enable non-JS form submission |
 | `LVT_WS_BUFFER_SIZE` | int | 50 | WebSocket send buffer size per connection |
+| `LVT_LOG_LEVEL` | string | info | Log level for the app to apply with `config.SlogLevel()`; the library does not apply it |
 | `LVT_SHUTDOWN_TIMEOUT` | duration | 30s | Longest `Shutdown` waits for connections to close (0 = no cap) |
 | `LVT_METRICS_ENABLED` | bool | true | Record metrics and serve them from `MetricsHandler()` |
 

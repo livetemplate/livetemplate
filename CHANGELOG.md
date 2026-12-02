@@ -16,18 +16,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`WithMetricsDisabled()`** turns metrics off: nothing is recorded and
   `MetricsHandler()` answers 404. `LVT_METRICS_ENABLED=false` now sets it
   through `EnvConfig.ToOptions()`.
+- **`EnvConfig.SlogLevel()`** returns `LVT_LOG_LEVEL` as a `slog.Level`. The
+  library logs through the default `log/slog` logger and does not set its
+  level, so pass this to the handler you install with `slog.SetDefault`.
 - **`UploadConfig.ChunkSize` reaches the client.** The reply to the client's
   `upload_start` message carries it as a top-level `chunk_size`, in bytes. The
   field is omitted when `ChunkSize` is 0. A client that reads it is required
   for the setting to change the chunk size.
-
-### Removed
-
-- **`LVT_LOG_LEVEL` and `EnvConfig.LogLevel`.** Nothing read them: the library
-  logs through the default `log/slog` logger and has no logger of its own. Set
-  the level on the handler you pass to `slog.SetDefault`. A value left in the
-  environment is ignored, and code that sets `EnvConfig.LogLevel` no longer
-  compiles.
 
 ### Fixed
 

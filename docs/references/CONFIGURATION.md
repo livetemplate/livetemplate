@@ -16,6 +16,9 @@ export LVT_ALLOWED_ORIGINS="https://example.com,https://app.example.com"
 
 # Set shutdown timeout
 export LVT_SHUTDOWN_TIMEOUT=30s
+
+# Set the log level your app applies (see LVT_LOG_LEVEL below)
+export LVT_LOG_LEVEL=info
 ```
 
 ### Using in Code
@@ -206,15 +209,23 @@ The 30-second default applies when you build the template from `EnvConfig.ToOpti
 
 ### Logging
 
-LiveTemplate has no log-level setting. It logs through the default `log/slog` logger, so set the level on the handler you pass to `slog.SetDefault`:
+#### `LVT_LOG_LEVEL`
+
+The log level for your app to apply. LiveTemplate does not apply it.
+
+- **Type**: String
+- **Default**: `info`
+- **Example**: `LVT_LOG_LEVEL=debug`
+- **Accepted values**: `debug`, `info`, `warn`, `error` (case-insensitive)
+- **Validation**: Must be one of the accepted values
+
+LiveTemplate logs through the default `log/slog` logger, which your app owns. So the variable takes effect only when you pass `envConfig.SlogLevel()` to the handler you install:
 
 ```go
 slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{
-    Level: slog.LevelDebug,
+    Level: envConfig.SlogLevel(),
 })))
 ```
-
-`LVT_LOG_LEVEL` and `EnvConfig.LogLevel` were removed because nothing read them. A value left in the environment is ignored.
 
 ### Observability
 
@@ -236,6 +247,7 @@ When `false`, the handler records nothing and `handler.MetricsHandler()` answers
 
 ```bash
 export LVT_DEV_MODE=true
+export LVT_LOG_LEVEL=debug
 export LVT_SHUTDOWN_TIMEOUT=10s
 ```
 
@@ -246,6 +258,7 @@ export LVT_MAX_CONNECTIONS=10000
 export LVT_MAX_CONNECTIONS_PER_GROUP=100
 export LVT_ALLOWED_ORIGINS="https://example.com,https://app.example.com"
 export LVT_SHUTDOWN_TIMEOUT=30s
+export LVT_LOG_LEVEL=info
 export LVT_METRICS_ENABLED=true
 export LVT_WS_BUFFER_SIZE=100
 ```
@@ -257,6 +270,7 @@ export LVT_MAX_CONNECTIONS=5000
 export LVT_MAX_CONNECTIONS_PER_GROUP=50
 export LVT_ALLOWED_ORIGINS="https://secure.example.com"
 export LVT_SHUTDOWN_TIMEOUT=45s
+export LVT_LOG_LEVEL=warn
 ```
 
 ### Testing/CI Environment
@@ -265,6 +279,7 @@ export LVT_SHUTDOWN_TIMEOUT=45s
 export LVT_WEBSOCKET_DISABLED=true
 export LVT_LOADING_DISABLED=true
 export LVT_METRICS_ENABLED=false
+export LVT_LOG_LEVEL=error
 ```
 
 ## Docker Compose Example
@@ -279,6 +294,7 @@ services:
       LVT_MAX_CONNECTIONS_PER_GROUP: "100"
       LVT_ALLOWED_ORIGINS: "https://example.com"
       LVT_SHUTDOWN_TIMEOUT: "30s"
+      LVT_LOG_LEVEL: "info"
       LVT_METRICS_ENABLED: "true"
       LVT_WS_BUFFER_SIZE: "100"
     ports:
@@ -297,6 +313,7 @@ data:
   LVT_MAX_CONNECTIONS_PER_GROUP: "100"
   LVT_ALLOWED_ORIGINS: "https://example.com,https://app.example.com"
   LVT_SHUTDOWN_TIMEOUT: "30s"
+  LVT_LOG_LEVEL: "info"
   LVT_METRICS_ENABLED: "true"
 ---
 apiVersion: apps/v1
@@ -363,6 +380,7 @@ if err := envConfig.Validate(); err != nil {
 **Common validation errors**:
 - Negative connection limits
 - Invalid duration format
+- Invalid log level
 - Negative shutdown timeout
 
 ## Best Practices

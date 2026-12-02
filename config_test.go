@@ -1,6 +1,7 @@
 package livetemplate
 
 import (
+	"log/slog"
 	"os"
 	"testing"
 	"time"
@@ -38,6 +39,10 @@ func TestLoadEnvConfig_Defaults(t *testing.T) {
 
 	if config.ShutdownTimeout != 30*time.Second {
 		t.Errorf("Expected ShutdownTimeout=30s, got %s", config.ShutdownTimeout)
+	}
+
+	if config.LogLevel != "info" {
+		t.Errorf("Expected LogLevel=info, got %s", config.LogLevel)
 	}
 
 	if config.MetricsEnabled != true {
@@ -296,14 +301,56 @@ func TestLoadEnvConfig_ShutdownTimeoutInvalid(t *testing.T) {
 	}
 }
 
-// LVT_LOG_LEVEL was removed: the library logs through slog's default logger and
-// has no logger of its own to apply a level to. Any value is ignored.
-func TestLoadEnvConfig_LogLevelIgnored(t *testing.T) {
-	clearEnv(t)
-	t.Setenv("LVT_LOG_LEVEL", "not-a-level")
+func TestLoadEnvConfig_LogLevel(t *testing.T) {
+	validLevels := []string{"debug", "info", "warn", "error", "DEBUG", "INFO"}
 
-	if _, err := LoadEnvConfig(); err != nil {
-		t.Fatalf("LVT_LOG_LEVEL must be ignored, got error: %v", err)
+	for _, level := range validLevels {
+		t.Run(level, func(t *testing.T) {
+			clearEnv(t)
+			if err := os.Setenv("LVT_LOG_LEVEL", level); err != nil {
+				t.Fatalf("Failed to set env: %v", err)
+			}
+			defer func() {
+				if err := os.Unsetenv("LVT_LOG_LEVEL"); err != nil {
+					t.Errorf("Failed to unset env: %v", err)
+				}
+			}()
+
+			config, err := LoadEnvConfig()
+			if err != nil {
+				t.Fatalf("LoadEnvConfig failed: %v", err)
+			}
+
+			expectedLevel := level
+			if level == "DEBUG" || level == "INFO" {
+				expectedLevel = "debug"
+				if level == "INFO" {
+					expectedLevel = "info"
+				}
+			}
+
+			// LogLevel is converted to lowercase
+			if config.LogLevel != expectedLevel && config.LogLevel != level {
+				t.Errorf("Expected LogLevel=%s, got %s", level, config.LogLevel)
+			}
+		})
+	}
+}
+
+func TestLoadEnvConfig_LogLevelInvalid(t *testing.T) {
+	clearEnv(t)
+	if err := os.Setenv("LVT_LOG_LEVEL", "invalid"); err != nil {
+		t.Fatalf("Failed to set env: %v", err)
+	}
+	defer func() {
+		if err := os.Unsetenv("LVT_LOG_LEVEL"); err != nil {
+			t.Errorf("Failed to unset env: %v", err)
+		}
+	}()
+
+	_, err := LoadEnvConfig()
+	if err == nil {
+		t.Error("Expected error for invalid LVT_LOG_LEVEL")
 	}
 }
 
@@ -437,6 +484,7 @@ func TestEnvConfig_Validate(t *testing.T) {
 		MaxConnections:         10000,
 		MaxConnectionsPerGroup: 100,
 		ShutdownTimeout:        30 * time.Second,
+		LogLevel:               "info",
 		WebSocketBufferSize:    50,
 	}
 
@@ -455,6 +503,7 @@ func TestEnvConfig_ValidateInvalid(t *testing.T) {
 			config: &EnvConfig{
 				MaxConnections:  -1,
 				ShutdownTimeout: 30 * time.Second,
+				LogLevel:        "info",
 			},
 		},
 		{
@@ -462,18 +511,29 @@ func TestEnvConfig_ValidateInvalid(t *testing.T) {
 			config: &EnvConfig{
 				MaxConnectionsPerGroup: -1,
 				ShutdownTimeout:        30 * time.Second,
+				LogLevel:               "info",
 			},
 		},
 		{
 			name: "negative ShutdownTimeout",
 			config: &EnvConfig{
 				ShutdownTimeout: -30 * time.Second,
+				LogLevel:        "info",
+			},
+		},
+		{
+			name: "invalid LogLevel",
+			config: &EnvConfig{
+				ShutdownTimeout:     30 * time.Second,
+				LogLevel:            "invalid",
+				WebSocketBufferSize: 50,
 			},
 		},
 		{
 			name: "zero WebSocketBufferSize",
 			config: &EnvConfig{
 				ShutdownTimeout:     30 * time.Second,
+				LogLevel:            "info",
 				WebSocketBufferSize: 0,
 			},
 		},
@@ -481,6 +541,7 @@ func TestEnvConfig_ValidateInvalid(t *testing.T) {
 			name: "negative WebSocketBufferSize",
 			config: &EnvConfig{
 				ShutdownTimeout:     30 * time.Second,
+				LogLevel:            "info",
 				WebSocketBufferSize: -1,
 			},
 		},
@@ -507,6 +568,7 @@ func TestLoadEnvConfig_AllVariables(t *testing.T) {
 		"LVT_WEBSOCKET_DISABLED":        "false",
 		"LVT_LOADING_DISABLED":          "true",
 		"LVT_SHUTDOWN_TIMEOUT":          "45s",
+		"LVT_LOG_LEVEL":                 "debug",
 		"LVT_METRICS_ENABLED":           "true",
 		"LVT_WS_BUFFER_SIZE":            "200",
 	}
@@ -556,6 +618,10 @@ func TestLoadEnvConfig_AllVariables(t *testing.T) {
 
 	if config.ShutdownTimeout != 45*time.Second {
 		t.Errorf("Expected ShutdownTimeout=45s, got %s", config.ShutdownTimeout)
+	}
+
+	if config.LogLevel != "debug" {
+		t.Errorf("Expected LogLevel=debug, got %s", config.LogLevel)
 	}
 
 	if !config.MetricsEnabled {
@@ -768,5 +834,37 @@ func TestEnvConfig_ToOptions_MetricsEnabled(t *testing.T) {
 	}
 	if !applyEnvOptions(t, env).MetricsDisabled {
 		t.Error("LVT_METRICS_ENABLED=false must disable metrics")
+	}
+}
+
+func TestEnvConfig_SlogLevel(t *testing.T) {
+	cases := map[string]slog.Level{
+		"debug": slog.LevelDebug,
+		"INFO":  slog.LevelInfo,
+		"warn":  slog.LevelWarn,
+		"Error": slog.LevelError,
+	}
+	for value, want := range cases {
+		t.Run(value, func(t *testing.T) {
+			clearEnv(t)
+			t.Setenv("LVT_LOG_LEVEL", value)
+
+			env, err := LoadEnvConfig()
+			if err != nil {
+				t.Fatalf("LoadEnvConfig failed: %v", err)
+			}
+			if got := env.SlogLevel(); got != want {
+				t.Errorf("SlogLevel() = %v, want %v", got, want)
+			}
+		})
+	}
+
+	clearEnv(t)
+	env, err := LoadEnvConfig()
+	if err != nil {
+		t.Fatalf("LoadEnvConfig failed: %v", err)
+	}
+	if got := env.SlogLevel(); got != slog.LevelInfo {
+		t.Errorf("default SlogLevel() = %v, want info", got)
 	}
 }
