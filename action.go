@@ -6,6 +6,7 @@ import (
 	"math"
 	"net/http"
 	"net/url"
+	"reflect"
 	"strconv"
 	"strings"
 	"unicode"
@@ -71,8 +72,7 @@ func applyDefaultAction(msg *message) {
 
 // ActionData wraps action data with utilities for binding and validation
 type ActionData struct {
-	raw   map[string]interface{}
-	bytes []byte // Cached JSON for efficient binding
+	raw map[string]interface{}
 }
 
 // newActionData creates ActionData from a map (internal use only)
@@ -86,18 +86,34 @@ func NewActionData(data map[string]interface{}) *ActionData {
 	return newActionData(data)
 }
 
-// Bind unmarshals the data into a struct
+// Bind unmarshals the data into a struct.
+//
+// A scalar is converted to the type of the field it lands in, so a handler
+// binds the same way whether the form came over the WebSocket or as a plain
+// POST. The two do not agree on types: a POST sends every field as a string,
+// and the client sends a number or a bool when the text looks like one.
+//
+//   - A string into a number field is parsed as a decimal: "9.50" is 9.5, and
+//     "01234" into an int is 1234.
+//   - A number or bool into a string field becomes its text: 90210 is "90210".
+//     A string is never touched, so "01234" keeps its zero.
+//   - A string or number into a bool field follows GetBoolOk.
+//   - An empty string into a number or bool field counts as absent: the field
+//     keeps its zero value, and a pointer stays nil.
+//
+// A value that fits none of these is left for the decoder to reject. A field
+// whose type implements json.Unmarshaler or encoding.TextUnmarshaler receives
+// the value as sent.
 func (a *ActionData) Bind(v interface{}) error {
-	// Lazy marshal to JSON
-	if a.bytes == nil {
-		var err error
-		a.bytes, err = jsonutil.API.Marshal(a.raw)
-		if err != nil {
-			return fmt.Errorf("failed to marshal data: %w", err)
-		}
+	var data interface{} = a.raw
+	if t := reflect.TypeOf(v); t != nil {
+		data, _ = coerceForBind(data, t)
 	}
-
-	return jsonutil.API.Unmarshal(a.bytes, v)
+	b, err := jsonutil.API.Marshal(data)
+	if err != nil {
+		return fmt.Errorf("failed to marshal data: %w", err)
+	}
+	return jsonutil.API.Unmarshal(b, v)
 }
 
 // BindAndValidate binds data to struct and validates it in one step
@@ -140,17 +156,9 @@ func (a *ActionData) GetStringOk(key string) (string, bool) {
 	if v, ok := a.raw[key].(string); ok {
 		return v, true
 	}
-	// Handle float64 (JSON numbers) - convert to string
+	// A JSON number: give back the text the client parsed it from.
 	if v, ok := a.raw[key].(float64); ok {
-		// Use FormatFloat to avoid scientific notation and preserve precision
-		// Check if it's an integer value within safe bounds.
-		// JavaScript MAX_SAFE_INTEGER is 2^53-1; values beyond this may have precision issues.
-		// We also guard against int64 overflow for very large float64 values.
-		const maxSafeFloat = float64(1<<53 - 1) // JavaScript MAX_SAFE_INTEGER
-		if v >= -maxSafeFloat && v <= maxSafeFloat && v == float64(int64(v)) {
-			return strconv.FormatInt(int64(v), 10), true
-		}
-		return strconv.FormatFloat(v, 'f', -1, 64), true
+		return formatNumber(v), true
 	}
 	return "", false
 }
@@ -349,16 +357,10 @@ func (a *ActionData) GetBoolOk(key string) (bool, bool) {
 	case bool:
 		return v, true
 	case string:
-		switch strings.ToLower(v) {
-		case "true", "1", "on":
-			return true, true
-		case "false", "0", "off":
-			return false, true
-		}
 		// Any other string is data, not a flag: "2" parses as a number, but
 		// reading it as true would be guessing at a field whose author plainly
 		// did not mean a boolean. Stop here rather than fall through.
-		return false, false
+		return parseFormBool(v)
 	}
 
 	// Numbers, in every width GetFloatOk accepts. Non-zero is true, which is

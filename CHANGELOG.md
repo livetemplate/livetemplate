@@ -5,6 +5,31 @@ All notable changes to LiveTemplate will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- **`Bind` accepts a form value whatever type it arrived as.** `9.50` typed
+  into a number input failed with `readNumberAsString: invalid number`, and
+  `90210` typed into a text input failed with `ReadString: expects " or n`. The
+  client sends a value as a JSON number only when the number prints back as
+  typed, so `9.50` arrived as a string and `90210` as a number, and `Bind`
+  decoded both strictly. A form posted without JavaScript sends every field as
+  a string, so there every number and bool field failed. `Bind` and
+  `BindAndValidate` now convert a scalar to the type of the field it lands in.
+  A string is parsed into a number or bool field. A number or bool becomes its
+  text in a string field. A string bound to a string field is never changed, so
+  `01234` keeps its zero.
+
+### Changed
+
+- **An empty string bound to a number or bool field counts as absent.** The
+  field keeps its zero value and a pointer stays nil, where `Bind` returned a
+  decode error before. An optional number input left empty submits `""`.
+- **`GetString` returns a number in the form the client parsed it from.** That
+  differs from before only at or above 1e21 and below 1e-6, where it now gives
+  `1e+21` and `1e-7` in place of the expanded digits.
+
 ## [v0.27.2] - 2026-12-02
 
 ### Changed
