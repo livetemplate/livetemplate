@@ -150,6 +150,7 @@ func BenchmarkConcurrentConnections(b *testing.B) {
 			}
 
 			slowCloses := 0
+			var retired []func()
 
 			b.ResetTimer()
 			b.ReportAllocs()
@@ -165,16 +166,17 @@ func BenchmarkConcurrentConnections(b *testing.B) {
 					}
 					// The producer outran the drain goroutine and production
 					// closed the connection: backpressure, as in
-					// BenchmarkAsyncSendThroughput. Replace it and keep going.
+					// BenchmarkAsyncSendThroughput. Replace it and keep going;
+					// the old one is cleaned up after the timer stops.
 					slowCloses++
-					cleanups[j]()
+					retired = append(retired, cleanups[j])
 					connections[j], cleanups[j] = newDrainingBenchConn(50)
 				}
 			}
 
 			b.StopTimer()
 
-			for _, fn := range cleanups {
+			for _, fn := range append(cleanups, retired...) {
 				fn()
 			}
 			if slowCloses > 0 {
@@ -207,16 +209,18 @@ func BenchmarkConcurrentSend(b *testing.B) {
 	var (
 		current    atomic.Pointer[Connection]
 		slowCloses atomic.Int64
+		dropped    atomic.Int64
 		mu         sync.Mutex
-		cleanups   []func()
 	)
-	// replace is called with mu held, except for the first call below.
+	first, firstCleanup := newDrainingBenchConn(10000)
+	current.Store(first)
+	cleanups := []func(){firstCleanup}
+	// replace must be called with mu held.
 	replace := func() {
 		conn, cleanup := newDrainingBenchConn(10000)
 		cleanups = append(cleanups, cleanup)
 		current.Store(conn)
 	}
-	replace()
 
 	b.ResetTimer()
 	b.ReportAllocs()
@@ -231,12 +235,14 @@ func BenchmarkConcurrentSend(b *testing.B) {
 				// BenchmarkAsyncSendThroughput. One goroutine swaps in a
 				// fresh one; the others see ErrConnectionClosed until then.
 				slowCloses.Add(1)
+				dropped.Add(1)
 				mu.Lock()
 				if current.Load() == conn {
 					replace()
 				}
 				mu.Unlock()
 			case ErrConnectionClosed:
+				dropped.Add(1)
 			default:
 				b.Errorf("Send failed: %v", err)
 				return
@@ -250,6 +256,11 @@ func BenchmarkConcurrentSend(b *testing.B) {
 	}
 	if n := slowCloses.Load(); n > 0 {
 		b.ReportMetric(float64(n), "slow-closes")
+	}
+	// Every pb.Next counts toward b.N, delivered or not; this says how many
+	// of those iterations sent nothing.
+	if n := dropped.Load(); n > 0 {
+		b.ReportMetric(float64(n), "dropped")
 	}
 }
 
