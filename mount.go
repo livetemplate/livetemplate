@@ -1836,8 +1836,6 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 
 }
 
-// newUploadRegistry creates a new upload registry instance.
-// This is called for each connection to create isolated upload state.
 // newUploadRegistry returns a registry for one connection or HTTP request,
 // with each declared upload set up after the app's UploadResolver.
 func (h *liveHandler) newUploadRegistry() uploadRegistry {
@@ -1988,25 +1986,6 @@ func (h *liveHandler) dispatchToTopic(topic string, excludeConn *session.Connect
 		slog.Int("local_connections", len(conns)))
 }
 
-// Publish is the out-of-band entry point (LiveHandler.Publish): same topic
-// fan-out as ctx.Publish but with no Context. Validation mirrors ctx.Publish
-// (empty checks; developer-grammar for non-lvt: topics; lvt: permitted on the
-// send side without a SelfTopic()-equality check — anti-spoof is Subscribe-side
-// only, §3). It runs NO ACL (send-side ungated, §3) and NO recursion guard
-// (not inside a dispatched action — there is no Context to have one). There is
-// no sender connection, so excludeConn is nil (every subscriber receives it).
-//
-// The symmetry-collision slog.Warn (the ctx.Publish footgun guard for
-// copy-pasted client scaffolds reusing a wired action name) is intentionally
-// NOT emitted here: out-of-band Publish is deliberate trusted server code, not
-// a scaffold, and there is no per-Context template binding to resolve a
-// client-wired name set against. (Recorded in learnings/phase-2.md.)
-//
-// Unlike ctx.Publish there is no action/persistState cycle to order against:
-// an out-of-band caller is responsible for committing any state mutation
-// before calling Publish (the same contract any external mutation has), so the
-// dispatch happens immediately rather than being queued for a post-action
-// drain.
 // uploadConfig returns the configuration for a declared upload, after the
 // app's UploadResolver, if any. The declared Mode, External and Dir always
 // win, because startup decisions depend on them.
@@ -2070,7 +2049,10 @@ const closeGrace = 500 * time.Millisecond
 // closeByServer sends the close frame and then force-closes the connection,
 // so a client that ignores the frame cannot keep the session open.
 func closeByServer(connection *session.Connection, reason string) {
-	_ = connection.Send(WSCloseMessage, WSFormatCloseMessage(WSCloseByServer, reason))
+	if err := connection.Send(WSCloseMessage, WSFormatCloseMessage(WSCloseByServer, reason)); err != nil {
+		slog.Debug("close frame not sent; the socket closes without code 4000",
+			slog.String("component", "live_handler"), slog.Any("error", err))
+	}
 	time.AfterFunc(closeGrace, func() { _ = connection.Close() }) // Close is idempotent
 }
 
@@ -2086,6 +2068,25 @@ func (h *liveHandler) Remount(topic string) error {
 	return nil
 }
 
+// Publish is the out-of-band entry point (LiveHandler.Publish): same topic
+// fan-out as ctx.Publish but with no Context. Validation mirrors ctx.Publish
+// (empty checks; developer-grammar for non-lvt: topics; lvt: permitted on the
+// send side without a SelfTopic()-equality check — anti-spoof is Subscribe-side
+// only, §3). It runs NO ACL (send-side ungated, §3) and NO recursion guard
+// (not inside a dispatched action — there is no Context to have one). There is
+// no sender connection, so excludeConn is nil (every subscriber receives it).
+//
+// The symmetry-collision slog.Warn (the ctx.Publish footgun guard for
+// copy-pasted client scaffolds reusing a wired action name) is intentionally
+// NOT emitted here: out-of-band Publish is deliberate trusted server code, not
+// a scaffold, and there is no per-Context template binding to resolve a
+// client-wired name set against. (Recorded in learnings/phase-2.md.)
+//
+// Unlike ctx.Publish there is no action/persistState cycle to order against:
+// an out-of-band caller is responsible for committing any state mutation
+// before calling Publish (the same contract any external mutation has), so the
+// dispatch happens immediately rather than being queued for a post-action
+// drain.
 func (h *liveHandler) Publish(topic, action string, data map[string]interface{}) error {
 	if err := validatePublishAction(action); err != nil {
 		return err

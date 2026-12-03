@@ -25,11 +25,14 @@ type streamStart struct {
 //     done, which happens when the connection closes. Clean up there.
 //   - apply runs on the connection event loop for each event, against the
 //     current state, like a dispatched action, and the connection re-renders.
-//   - emit blocks until the event loop has room, so events are never dropped;
-//     a slow page slows its own producer.
+//   - emit blocks until the event loop has room, so a running stream never
+//     drops an event; a slow page slows its own producer.
 //   - key names the stream within the connection. Starting a key that is
 //     already running cancels the old run first, so a Mount that runs again
 //     (navigate, Remount) restarts its stream instead of adding a second one.
+//     Events the old run emitted but the page has not applied yet are
+//     discarded, and run must resubscribe; a source without replay can miss
+//     what happens in between, so load current data in Mount as well.
 //
 // On a plain HTTP request there is no connection to feed, so Stream does
 // nothing.

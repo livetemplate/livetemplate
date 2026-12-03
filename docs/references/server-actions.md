@@ -314,8 +314,8 @@ func (c *Controller) Mount(s State, ctx *livetemplate.Context) (State, error) {
 
 - `run` starts in its own goroutine after the render that called `Stream` reaches the client. Its context ends when the connection closes, so clean up there.
 - `apply` runs on the connection's event loop for each event, against the current state, and the connection re-renders.
-- `emit` blocks until the event loop has room, so events are never dropped. A slow page slows its own producer.
-- Starting a key that is already running cancels the old run first. A `Mount` that runs again, on navigate or `handler.Remount`, restarts its stream instead of adding a second one.
+- `emit` blocks until the event loop has room, so a running stream never drops an event. A slow page slows its own producer.
+- Starting a key that is already running cancels the old run first. A `Mount` that runs again, on navigate or `handler.Remount`, restarts its stream instead of adding a second one. Events the old run emitted but the page has not applied yet are discarded, so a source without replay can miss changes during the restart. Load the current data in `Mount` as well.
 - On a plain HTTP request there is no connection, so `Stream` does nothing.
 
 ### Real-time Notifications (legacy `sync.Map` pattern)
