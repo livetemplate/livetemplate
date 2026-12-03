@@ -3,6 +3,8 @@ package session
 import (
 	"fmt"
 	"runtime"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -147,21 +149,38 @@ func BenchmarkConcurrentConnections(b *testing.B) {
 				connections[i], cleanups[i] = newDrainingBenchConn(50)
 			}
 
+			slowCloses := 0
+			var retired []func()
+
 			b.ResetTimer()
 			b.ReportAllocs()
 
 			for i := 0; i < b.N; i++ {
-				for _, conn := range connections {
-					if err := conn.Send(benchWSTextMessage, []byte("test")); err != nil {
+				for j, conn := range connections {
+					err := conn.Send(benchWSTextMessage, []byte("test"))
+					if err == nil {
+						continue
+					}
+					if err != ErrClientTooSlow {
 						b.Fatalf("Send failed: %v", err)
 					}
+					// The producer outran the drain goroutine and production
+					// closed the connection: backpressure, as in
+					// BenchmarkAsyncSendThroughput. Replace it and keep going;
+					// the old one is cleaned up after the timer stops.
+					slowCloses++
+					retired = append(retired, cleanups[j])
+					connections[j], cleanups[j] = newDrainingBenchConn(50)
 				}
 			}
 
 			b.StopTimer()
 
-			for _, fn := range cleanups {
+			for _, fn := range append(cleanups, retired...) {
 				fn()
+			}
+			if slowCloses > 0 {
+				b.ReportMetric(float64(slowCloses), "slow-closes")
 			}
 		})
 	}
@@ -187,19 +206,62 @@ func BenchmarkRegisterUnregister(b *testing.B) {
 
 // BenchmarkConcurrentSend measures concurrent sending from multiple goroutines.
 func BenchmarkConcurrentSend(b *testing.B) {
-	conn, cleanup := newDrainingBenchConn(10000)
-	defer cleanup()
+	var (
+		current    atomic.Pointer[Connection]
+		slowCloses atomic.Int64
+		dropped    atomic.Int64
+		mu         sync.Mutex
+	)
+	first, firstCleanup := newDrainingBenchConn(10000)
+	current.Store(first)
+	cleanups := []func(){firstCleanup}
+	// replace must be called with mu held.
+	replace := func() {
+		conn, cleanup := newDrainingBenchConn(10000)
+		cleanups = append(cleanups, cleanup)
+		current.Store(conn)
+	}
 
 	b.ResetTimer()
 	b.ReportAllocs()
 
 	b.RunParallel(func(pb *testing.PB) {
 		for pb.Next() {
-			if err := conn.Send(benchWSTextMessage, []byte("concurrent message")); err != nil {
-				b.Fatalf("Send failed: %v", err)
+			conn := current.Load()
+			switch err := conn.Send(benchWSTextMessage, []byte("concurrent message")); err {
+			case nil:
+			case ErrClientTooSlow:
+				// Backpressure closed the shared connection, as in
+				// BenchmarkAsyncSendThroughput. One goroutine swaps in a
+				// fresh one; the others see ErrConnectionClosed until then.
+				slowCloses.Add(1)
+				dropped.Add(1)
+				mu.Lock()
+				if current.Load() == conn {
+					replace()
+				}
+				mu.Unlock()
+			case ErrConnectionClosed:
+				dropped.Add(1)
+			default:
+				b.Errorf("Send failed: %v", err)
+				return
 			}
 		}
 	})
+
+	b.StopTimer()
+	for _, fn := range cleanups {
+		fn()
+	}
+	if n := slowCloses.Load(); n > 0 {
+		b.ReportMetric(float64(n), "slow-closes")
+	}
+	// Every pb.Next counts toward b.N, delivered or not; this says how many
+	// of those iterations sent nothing.
+	if n := dropped.Load(); n > 0 {
+		b.ReportMetric(float64(n), "dropped")
+	}
 }
 
 // BenchmarkGetByGroup measures connection lookup performance.
