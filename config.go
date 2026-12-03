@@ -345,6 +345,25 @@ func (c *EnvConfig) ToOptions() []Option {
 	return opts
 }
 
+// envOptions returns the options New applies before the ones passed in code,
+// so code always wins. Only LVT_* variables that are set change anything:
+// LoadEnvConfig's 30s ShutdownTimeout default is for explicit callers, and New
+// keeps its own default (0, bounded only by Shutdown's context) unless
+// LVT_SHUTDOWN_TIMEOUT is set.
+func envOptions() ([]Option, error) {
+	c, err := LoadEnvConfig()
+	if err != nil {
+		return nil, err
+	}
+	if err := c.Validate(); err != nil {
+		return nil, err
+	}
+	if os.Getenv("LVT_SHUTDOWN_TIMEOUT") == "" {
+		c.ShutdownTimeout = 0
+	}
+	return c.ToOptions(), nil
+}
+
 // Validate checks that the configuration is valid.
 //
 // Returns an error if any configuration value is invalid.

@@ -923,15 +923,10 @@ func WithShutdownTimeout(timeout time.Duration) Option {
 //
 // # Environment Variables
 //
-// New does not read environment variables directly. To apply environment-based
-// configuration (e.g., LVT_WS_BUFFER_SIZE, LVT_MAX_CONNECTIONS), use
-// [LoadEnvConfig] and pass the resulting options:
-//
-//	envConfig, err := livetemplate.LoadEnvConfig()
-//	if err != nil {
-//	    log.Fatal(err)
-//	}
-//	tmpl := livetemplate.New("app", envConfig.ToOptions()...)
+// New reads the LVT_* environment variables (see [LoadEnvConfig]), such as
+// LVT_DEV_MODE and LVT_MAX_CONNECTIONS, and applies them before the options
+// passed in code, so an option in code always wins. A variable that is not set
+// changes nothing. An invalid value makes New return an error.
 //
 // See the With* functions for available options.
 
@@ -1088,8 +1083,12 @@ func New(name string, opts ...Option) (*Template, error) {
 		TrustForwardedHeaders:  true,                       // Default: trust forwarded scheme headers (safe behind proxy)
 	}
 
-	// Apply options
-	for _, opt := range opts {
+	// LVT_* environment variables first, then the options passed in code.
+	envOpts, err := envOptions()
+	if err != nil {
+		return nil, fmt.Errorf("livetemplate: %w", err)
+	}
+	for _, opt := range append(envOpts, opts...) {
 		opt(&config)
 	}
 
