@@ -1,0 +1,115 @@
+package livetemplate
+
+import (
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+// remountStore is data that lives outside livetemplate, such as a database
+// row, which Mount reads.
+type remountStore struct {
+	mu     sync.Mutex
+	values map[string]string
+}
+
+func (s *remountStore) get(topic string) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.values[topic]
+}
+
+func (s *remountStore) set(topic, v string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.values[topic] = v
+}
+
+type remountState struct{ Msg string }
+
+// remountController loads everything in Mount: the topic comes from the
+// connection's query params, and the value from the external store.
+type remountController struct {
+	store  *remountStore
+	mounts atomic.Int32
+}
+
+func (c *remountController) Mount(s remountState, ctx *Context) (remountState, error) {
+	c.mounts.Add(1)
+	topic := ctx.GetString("topic")
+	if err := ctx.Subscribe(topic); err != nil {
+		return s, err
+	}
+	s.Msg = topic + ":" + c.store.get(topic)
+	return s, nil
+}
+
+func TestRemount_RerunsMountForSubscribers(t *testing.T) {
+	store := &remountStore{values: map[string]string{"news": "v1", "sports": "v1"}}
+	ctrl := &remountController{store: store}
+	_, wsURL, h := setupTopicServerH(t, ctrl, AsState(&remountState{}), `<div>{{.Msg}}</div>`,
+		WithAuthenticator(&fixedGroupAuth{groupID: "g"}), WithOpenTopics())
+
+	news1 := connectWS(t, wsURL+"?topic=news")
+	defer func() { _ = news1.Close() }()
+	news2 := connectWS(t, wsURL+"?topic=news")
+	defer func() { _ = news2.Close() }()
+	sports := connectWS(t, wsURL+"?topic=sports")
+	defer func() { _ = sports.Close() }()
+
+	frames := map[string]<-chan string{
+		"news1":  wsFrameReader(t, news1),
+		"news2":  wsFrameReader(t, news2),
+		"sports": wsFrameReader(t, sports),
+	}
+	if got := ctrl.mounts.Load(); got != 3 {
+		t.Fatalf("Mount ran %d times on connect, want 3", got)
+	}
+
+	store.set("news", "v2")
+	store.set("sports", "v2")
+	if err := h.Remount("news"); err != nil {
+		t.Fatalf("Remount: %v", err)
+	}
+
+	for _, name := range []string{"news1", "news2"} {
+		select {
+		case body := <-frames[name]:
+			if !strings.Contains(body, "news:v2") {
+				t.Errorf("%s got %s, want a diff with news:v2 (query params kept on remount)", name, body)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatalf("%s got no frame after Remount", name)
+		}
+	}
+
+	// Nothing else arrives: one frame per subscriber, none for other topics.
+	quiet := time.After(300 * time.Millisecond)
+	for {
+		select {
+		case body := <-frames["sports"]:
+			t.Fatalf("sports was not on the topic but got %s", body)
+		case body := <-frames["news1"]:
+			t.Fatalf("news1 got a second frame: %s", body)
+		case body := <-frames["news2"]:
+			t.Fatalf("news2 got a second frame: %s", body)
+		case <-quiet:
+			if got := ctrl.mounts.Load(); got != 5 {
+				t.Errorf("Mount ran %d times in total, want 5 (3 connects, 2 remounts)", got)
+			}
+			return
+		}
+	}
+}
+
+func TestRemount_RejectsInvalidTopic(t *testing.T) {
+	_, _, h := setupTopicServerH(t, &remountController{store: &remountStore{values: map[string]string{}}},
+		AsState(&remountState{}), `<div>{{.Msg}}</div>`, WithAuthenticator(&fixedGroupAuth{groupID: "g"}), WithOpenTopics())
+	for _, topic := range []string{"", "news.*"} {
+		if err := h.Remount(topic); err == nil {
+			t.Errorf("Remount(%q) = nil, want an error", topic)
+		}
+	}
+}
