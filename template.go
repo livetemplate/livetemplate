@@ -729,6 +729,9 @@ type UploadResolver func(name string, declared uploadtypes.UploadConfig) uploadt
 // connection or HTTP request sets up its uploads, so a change applies from
 // the next page load with no restart.
 //
+// It runs for every connection and request, so keep it cheap and safe to
+// call from many goroutines at once.
+//
 // The upload must still be declared with WithUpload, because startup
 // decisions (temp storage, streaming) depend on which uploads exist. The
 // resolver can change Accept, MaxEntries, MaxFileSize, ChunkSize and

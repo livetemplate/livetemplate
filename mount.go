@@ -145,7 +145,9 @@ type LiveHandler interface {
 	//
 	//   handler.Close(livetemplate.UserTopic(userID), "signed out")
 	//
-	// The same rules as Publish apply to topic.
+	// Other instances are reached only through a broadcaster that implements
+	// pubsub.TopicActionBroadcaster (the Redis one does); without one, Close
+	// is local. The same rules as Publish apply to topic.
 	Close(topic, reason string) error
 
 	// Remount re-runs Mount on every connection subscribed to topic (locally

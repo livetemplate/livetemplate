@@ -137,7 +137,7 @@ auth := livetemplate.NewCookieAuthenticator("pb_auth",
         return rec.Id, nil
     })
 
-tmpl := livetemplate.New("app", livetemplate.WithAuthenticator(auth))
+tmpl, err := livetemplate.New("app", livetemplate.WithAuthenticator(auth))
 ```
 
 How it works:

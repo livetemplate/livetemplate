@@ -68,7 +68,8 @@ func Stream[S any, E any](
 			if !ok {
 				return state, fmt.Errorf("stream %q: state is %T, not the %T Stream was called with", key, state, s)
 			}
-			return apply(s, event.(E))
+			e, _ := event.(E) // a nil event of an interface type E stays its zero value
+			return apply(s, e)
 		},
 	})
 }
