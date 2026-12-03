@@ -1,6 +1,7 @@
 package livetemplate
 
 import (
+	"context"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -110,6 +111,20 @@ func TestRemount_RejectsInvalidTopic(t *testing.T) {
 	for _, topic := range []string{"", "news.*"} {
 		if err := h.Remount(topic); err == nil {
 			t.Errorf("Remount(%q) = nil, want an error", topic)
+		}
+	}
+}
+
+func TestPublish_RejectsReservedActions(t *testing.T) {
+	_, _, h := setupTopicServerH(t, &remountController{store: &remountStore{values: map[string]string{}}},
+		AsState(&remountState{}), `<div>{{.Msg}}</div>`, WithAuthenticator(&fixedGroupAuth{groupID: "g"}), WithOpenTopics())
+	for _, action := range []string{actionRemount, actionClose} {
+		if err := h.Publish("news", action, nil); err == nil {
+			t.Errorf("Publish(%q) = nil, want an error", action)
+		}
+		ctx := NewContext(context.Background(), "", nil)
+		if err := ctx.Publish("news", action, nil); err == nil {
+			t.Errorf("ctx.Publish(%q) = nil, want an error", action)
 		}
 	}
 }
