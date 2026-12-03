@@ -108,6 +108,24 @@ type AsyncCompletion struct {
 	Apply  func(state any, result any, err error) (any, error)
 }
 
+// EnqueueDispatchWait is EnqueueDispatch without the drop: it blocks until
+// the event loop has room or the connection closes, and reports whether the
+// request was queued. Streams use it so an event is never silently lost.
+func (c *Connection) EnqueueDispatchWait(req *DispatchRequest) bool {
+	if c.DispatchChan == nil {
+		return false
+	}
+	select {
+	case c.DispatchChan <- req:
+		if c.metrics != nil {
+			c.metrics.PublishSent()
+		}
+		return true
+	case <-c.done:
+		return false
+	}
+}
+
 // Done returns a channel that is closed when the connection is shutting down.
 func (c *Connection) Done() <-chan struct{} {
 	return c.done
