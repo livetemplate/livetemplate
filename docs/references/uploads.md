@@ -254,7 +254,7 @@ type UploadConfig struct {
     MaxEntries  int       // Maximum number of concurrent files (0 = unlimited)
     MaxFileSize int64     // Maximum file size in bytes (0 = unlimited)
     AutoUpload  bool      // Start upload automatically on file selection
-    ChunkSize   int       // Chunk size for WebSocket uploads in bytes (default: 256KB)
+    ChunkSize   int       // Chunk size for WebSocket uploads in bytes (0 = the client's default, 256KB)
     External    Presigner // Optional presigner for direct-to-storage uploads
 }
 ```
@@ -509,6 +509,14 @@ Default: 256KB chunks. Tunable via `ChunkSize`:
 ```go
 ChunkSize: 512 * 1024, // 512KB chunks
 ```
+
+The server sends the value to the client as `chunk_size`, in bytes, in its reply to the client's `upload_start` message:
+
+```json
+{"upload_name": "avatar", "chunk_size": 524288, "entries": [...]}
+```
+
+When `ChunkSize` is 0 the reply has no `chunk_size` and the client uses its own default. A client older than the one that reads `chunk_size` ignores the field and keeps sending 256KB chunks.
 
 - Smaller chunks = more overhead, better progress granularity
 - Larger chunks = less overhead, coarser progress updates

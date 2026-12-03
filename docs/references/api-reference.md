@@ -623,6 +623,9 @@ Load configuration from environment variables with `LVT_` prefix. Call `config.T
 | `LVT_TEMPLATE_BASE_DIR` | string | "" | Base directory for template discovery |
 | `LVT_PROGRESSIVE_ENHANCEMENT` | bool | true | Enable non-JS form submission |
 | `LVT_WS_BUFFER_SIZE` | int | 50 | WebSocket send buffer size per connection |
+| `LVT_LOG_LEVEL` | string | info | Log level for the app to apply with `config.SlogLevel()`; the library does not apply it |
+| `LVT_SHUTDOWN_TIMEOUT` | duration | 30s | Longest `Shutdown` waits for connections to close (0 = no cap) |
+| `LVT_METRICS_ENABLED` | bool | true | Record metrics and serve them from `MetricsHandler()` |
 
 ### Template Option Functions
 
@@ -651,6 +654,8 @@ Options passed to `New()`:
 | `WithPubSubBroadcaster` | `(broadcaster pubsub.Broadcaster)` | Enable cross-instance peer fan-out via Redis Pub/Sub |
 | `WithComponentTemplates` | `(sets ...*TemplateSet)` | Register component templates |
 | `WithProgressiveEnhancement` | `(enabled bool)` | Non-JS form submission support |
+| `WithShutdownTimeout` | `(timeout time.Duration)` | Longest `Shutdown` waits for connections to close; an earlier context deadline still wins (default: no cap) |
+| `WithMetricsDisabled` | `()` | Record no metrics; `MetricsHandler()` answers 404 |
 
 ---
 
@@ -664,7 +669,7 @@ type UploadConfig struct {
     MaxEntries  int       // Max concurrent files (0 = unlimited)
     MaxFileSize int64     // Max file size in bytes (0 = unlimited)
     AutoUpload  bool      // Start upload on file selection
-    ChunkSize   int       // WebSocket chunk size (default: 256KB)
+    ChunkSize   int       // WebSocket chunk size in bytes, sent to the client (0 = client default, 256KB)
     External    Presigner // Optional presigner for direct-to-storage uploads
 }
 ```
@@ -722,7 +727,7 @@ type HealthChecker interface {
 }
 ```
 
-Built-in: `NewSessionStoreHealthChecker(store)`, `NewRedisHealthChecker(store)`.
+Built-in: `NewSessionStoreHealthChecker(store)`, `NewRedisHealthChecker(store)`. `NewSessionStoreHealthChecker` writes, reads back and deletes a test key, and works with `MemorySessionStore`, `RedisSessionStore` and custom stores.
 
 ---
 

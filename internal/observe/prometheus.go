@@ -188,7 +188,6 @@ func (e *PrometheusExporter) writeHistogram(sb *strings.Builder, name, help stri
 	fmt.Fprintf(sb, "# HELP %s %s\n", name, help)
 	fmt.Fprintf(sb, "# TYPE %s summary\n", name)
 
-	// Calculate common quantiles
 	quantiles := []struct {
 		q     int
 		label string
@@ -199,18 +198,12 @@ func (e *PrometheusExporter) writeHistogram(sb *strings.Builder, name, help stri
 		{99, "0.99"},
 	}
 
-	// Write quantile values (convert milliseconds to seconds)
 	for _, q := range quantiles {
-		valueMs := hist.Percentile(q.q)
-		valueSec := float64(valueMs) / 1000.0
-		fmt.Fprintf(sb, "%s{quantile=\"%s\"} %.6f\n", name, q.label, valueSec)
+		fmt.Fprintf(sb, "%s{quantile=\"%s\"} %.6f\n", name, q.label, hist.PercentileDuration(q.q).Seconds())
 	}
 
-	// Calculate and write sum and count for summary type
-	// Note: Our histogram doesn't track these, so we approximate
-	// For production use with full histogram support, track sum/count separately
-	fmt.Fprintf(sb, "%s_sum 0\n", name)     // Approximation: not tracked
-	fmt.Fprintf(sb, "%s_count 0\n\n", name) // Approximation: not tracked
+	fmt.Fprintf(sb, "%s_sum %.6f\n", name, hist.Sum().Seconds())
+	fmt.Fprintf(sb, "%s_count %d\n\n", name, hist.Count())
 }
 
 // writeSizeHistogram writes a size histogram metrics (quantiles in bytes).
@@ -236,8 +229,8 @@ func (e *PrometheusExporter) writeSizeHistogram(sb *strings.Builder, name, help 
 		fmt.Fprintf(sb, "%s{quantile=\"%s\"} %d\n", name, q.label, valueBytes)
 	}
 
-	fmt.Fprintf(sb, "%s_sum 0\n", name)     // Approximation: not tracked
-	fmt.Fprintf(sb, "%s_count 0\n\n", name) // Approximation: not tracked
+	fmt.Fprintf(sb, "%s_sum %d\n", name, hist.Sum())
+	fmt.Fprintf(sb, "%s_count %d\n\n", name, hist.Count())
 }
 
 // GetMetrics returns the underlying Metrics tracker.
@@ -354,6 +347,15 @@ func (e *PrometheusExporter) GetMetricNames() []string {
 		"livetemplate_build_duration_seconds",
 		"livetemplate_diff_duration_seconds",
 		"livetemplate_action_duration_seconds",
+		"livetemplate_websocket_buffer_full_total",
+		"livetemplate_websocket_slow_client_closes_total",
+		"livetemplate_websocket_write_errors_total",
+		"livetemplate_websocket_send_buffer_size",
+		"livetemplate_websocket_dispatch_dropped_total",
+		"livetemplate_full_tree_sends_total",
+		"livetemplate_dynamics_only_sends_total",
+		"livetemplate_fingerprint_mismatches_total",
+		"livetemplate_update_payload_bytes",
 	}
 	sort.Strings(names)
 	return names

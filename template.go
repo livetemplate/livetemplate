@@ -99,6 +99,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/livetemplate/livetemplate/internal/build"
@@ -172,6 +173,8 @@ type Config struct {
 	DispatchBufferSize     int                                 // Broadcast dispatch channel buffer per connection (default: 16)
 	ActionAttributes       []string                            // WithActionAttributes: custom attributes whose value is an action name
 	actionAttrRegex        *regexp.Regexp                      // compiled from ActionAttributes by New; nil when none are declared
+	MetricsDisabled        bool                                // WithMetricsDisabled: record no metrics; MetricsHandler answers 404
+	ShutdownTimeout        time.Duration                       // WithShutdownTimeout: longest Shutdown waits for connections to close (0 = only the caller's context bounds it)
 
 	// TopicACL gates every developer (non-lvt:) topic Subscribe. nil unless
 	// WithTopicACL is set. Mutually exclusive with OpenTopics (enforced at New()).
@@ -255,6 +258,11 @@ type Template struct {
 	precomputeAllow        map[string]struct{} // Superset of identifiers referenced by the parsed templates; immutable after parse; scopes eager method precompute in BuildDataMap so unreferenced State methods are never called
 	pending                bool                // True when the current render has pending Async work; set per-render by the event loop, consumed by buildTree
 	attributeCensus        []string            // Sorted set of lvt-* attribute names appearing in templateStr; immutable after parse; advertised on initial render so the client can warn about attributes no handler claims (attribute_census.go)
+
+	// metrics records the render phases. It is nil until Handle, and always
+	// when metrics are disabled, so a standalone template records nothing.
+	// Per-session clones share it.
+	metrics atomic.Pointer[observe.Metrics]
 }
 
 // Funcs registers a template.FuncMap that will be applied to all template parsing and execution.
@@ -845,6 +853,25 @@ func WithProgressiveEnhancement(enabled bool) Option {
 	}
 }
 
+// WithMetricsDisabled turns metrics off for the template's handlers. Nothing is
+// recorded on the render, dispatch and send paths, and LiveHandler.MetricsHandler
+// answers 404.
+func WithMetricsDisabled() Option {
+	return func(c *Config) {
+		c.MetricsDisabled = true
+	}
+}
+
+// WithShutdownTimeout caps how long LiveHandler.Shutdown waits for connections
+// to close before it force-closes them. An earlier deadline on the context
+// passed to Shutdown still wins. Zero or negative leaves the caller's context
+// as the only bound, which is the default.
+func WithShutdownTimeout(timeout time.Duration) Option {
+	return func(c *Config) {
+		c.ShutdownTimeout = timeout
+	}
+}
+
 // New creates a new template with the given name and options.
 //
 // By default, New auto-discovers template files in the current directory and common
@@ -1195,6 +1222,7 @@ func (t *Template) Clone() (*Template, error) {
 		attributeCensus:      attributeCensus,      // Share extracted lvt-* attribute census (immutable)
 		// Don't copy lastData, lastHTML, lastTree, etc. - start fresh per session
 	}
+	clone.metrics.Store(t.metrics.Load())
 
 	return clone, nil
 }
@@ -1566,9 +1594,15 @@ func (t *Template) Execute(wr io.Writer, data interface{}, messages ...map[strin
 	// Phase 1: Parse (already completed during New/Parse/ParseFiles/ParseGlob)
 
 	// Phase 4: Render HTML (done first to get the HTML for output)
+	m := t.metrics.Load()
+	start := m.Now()
 	html, err := t.renderHTML(data, msgMap)
 	if err != nil {
+		m.ErrorEncountered()
 		return err
+	}
+	if m != nil {
+		m.TemplateExecuted(time.Since(start))
 	}
 
 	// Phase 5: Send HTML response
@@ -1583,6 +1617,7 @@ func (t *Template) Execute(wr io.Writer, data interface{}, messages ...map[strin
 	if treeErr != nil {
 		// Don't fail if tree generation fails, just skip caching
 		// Log for observability so operators can detect degraded performance
+		m.ErrorEncountered()
 		slog.Warn("Tree building failed, skipping cache update",
 			slog.String("template", t.name),
 			slog.Any("error", treeErr))
@@ -1627,6 +1662,7 @@ func (t *Template) ExecuteUpdates(wr io.Writer, data interface{}, messages ...ma
 	// Phase 2: Build tree structure (includes Phase 3: Diff and Phase 4: Render internally)
 	tree, err := t.buildTree(data, msgMap)
 	if err != nil {
+		t.metrics.Load().ErrorEncountered()
 		return fmt.Errorf("tree generation failed: %w", err)
 	}
 
@@ -1669,7 +1705,13 @@ func (t *Template) buildTreeWithCache(data interface{}, ctx *build.Context) (*tr
 	}
 	// ctx.FuncMap is set by callers but not used here — builtins were pre-computed
 	// at parse time and stored on cachedParseTemplate (see PrecomputeBuiltins).
-	return compat.BuildTreeFromCached(t.cachedParseTemplate, data, ctx)
+	m := t.metrics.Load()
+	start := m.Now()
+	tree, err := compat.BuildTreeFromCached(t.cachedParseTemplate, data, ctx)
+	if err == nil && m != nil {
+		m.TreeBuilt(time.Since(start))
+	}
+	return tree, err
 }
 
 // generateInitialTreeWithoutRegistry creates tree with statics and dynamics for first render.
@@ -1728,7 +1770,16 @@ func (t *Template) generateDiffBasedTree(oldHTML, newHTML string, newData interf
 			return nil, fmt.Errorf("tree generation failed: %w", err)
 		}
 
+		m := t.metrics.Load()
+		start := m.Now()
 		changedTree := t.compareTreesAndGetChanges(t.lastTree, newTree)
+		if m != nil {
+			m.TreeDiffed(time.Since(start))
+			// The diff has already fingerprinted both roots, so this reads cached values.
+			if diff.ClientNeedsStatics(t.lastTree, newTree) {
+				m.FingerprintMismatch()
+			}
+		}
 
 		if !changedTree.HasStatics() && !changedTree.HasDynamics() && !changedTree.HasRange() {
 			return build.NewTreeNode(), nil
@@ -1857,8 +1908,15 @@ func (t *Template) Handle(controller interface{}, state State, opts ...HandleOpt
 	validateLifecycleSignatures(controller, state.Inner())
 
 	limits := session.NewConnectionLimits(mountCfg.MaxConnections, mountCfg.MaxConnectionsPerGroup)
-	metrics := observe.NewMetrics(slog.Default())
-	metricsExporter := observe.NewPrometheusExporter(metrics, limits)
+	// One recorder per template: handlers of the same template share it, and
+	// the template's clones record the render phases into it.
+	var metrics *observe.Metrics
+	var metricsExporter *observe.PrometheusExporter
+	if !t.config.MetricsDisabled {
+		t.metrics.CompareAndSwap(nil, observe.NewMetrics(slog.Default()))
+		metrics = t.metrics.Load()
+		metricsExporter = observe.NewPrometheusExporter(metrics, limits)
+	}
 
 	// Initialize upload factories (lazy, done once)
 	initUploadFactories()
@@ -1893,7 +1951,9 @@ func (t *Template) Handle(controller interface{}, state State, opts ...HandleOpt
 		persistable:       ps,
 		registry:          session.NewConnectionRegistry(),
 		limits:            limits,
+		metrics:           metrics,
 		metricsExporter:   metricsExporter,
+		shutdownTimeout:   t.config.ShutdownTimeout,
 		tempFileManager:   tempFileManager,
 		needsStreaming:    uploadConfigsNeedStreaming(t.config.UploadConfigs),
 		ephemeralSweepTTL: sweepTTL,
@@ -1901,7 +1961,9 @@ func (t *Template) Handle(controller interface{}, state State, opts ...HandleOpt
 	}
 
 	// Wire up metrics to registry for WebSocket observability
-	handler.registry.SetMetrics(metrics)
+	if metrics != nil {
+		handler.registry.SetMetrics(metrics)
+	}
 	if t.config.DispatchBufferSize > 0 {
 		handler.registry.SetDispatchBufferSize(t.config.DispatchBufferSize)
 	}
@@ -2000,9 +2062,14 @@ func (t *Template) buildTree(data interface{}, messages map[string]string) (*tre
 	dataWithLvt := context.BuildDataMap(data, messages, t.config.DevMode, t.uploadRegistry, t.precomputeAllow, t.pending)
 
 	// Phase 4: Render HTML using pre-built data map (no reflection)
+	m := t.metrics.Load()
+	start := m.Now()
 	currentHTML, err := t.renderHTMLWithData(dataWithLvt)
 	if err != nil {
 		return nil, err
+	}
+	if m != nil {
+		m.TemplateExecuted(time.Since(start))
 	}
 
 	// Note: We don't invalidate the expression cache here because:

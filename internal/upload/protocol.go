@@ -25,8 +25,9 @@ type UploadStartMessage struct {
 // UploadStartResponse is sent by server after upload_start.
 // Maps client file indices to server-generated entry IDs.
 type UploadStartResponse struct {
-	UploadName string            `json:"upload_name"` // Field name
-	Entries    []UploadEntryInfo `json:"entries"`     // Entry info for each file
+	UploadName string            `json:"upload_name"`          // Field name
+	ChunkSize  int               `json:"chunk_size,omitempty"` // UploadConfig.ChunkSize in bytes; omitted when unset, and the client then uses its own default
+	Entries    []UploadEntryInfo `json:"entries"`              // Entry info for each file
 }
 
 // UploadEntryInfo contains entry ID and validation status.

@@ -27,8 +27,8 @@ func TestPrometheusExporter_WriteMetrics(t *testing.T) {
 	metrics := NewMetrics(logger)
 
 	// Set some metric values
-	metrics.ActionProcessed()
-	metrics.ActionProcessed()
+	metrics.ActionProcessed(time.Millisecond)
+	metrics.ActionProcessed(time.Millisecond)
 	metrics.TemplateExecuted(10 * time.Millisecond)
 	metrics.TemplateExecuted(20 * time.Millisecond)
 	metrics.TreeBuilt(5 * time.Millisecond)
@@ -163,9 +163,9 @@ func TestPrometheusExporter_Snapshot(t *testing.T) {
 	metrics := NewMetrics(logger)
 
 	// Set some values
-	metrics.ActionProcessed()
-	metrics.ActionProcessed()
-	metrics.ActionProcessed()
+	metrics.ActionProcessed(time.Millisecond)
+	metrics.ActionProcessed(time.Millisecond)
+	metrics.ActionProcessed(time.Millisecond)
 	metrics.TemplateExecuted(15 * time.Millisecond)
 	metrics.ConnectionAdded()
 	metrics.ConnectionAdded()

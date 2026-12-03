@@ -101,6 +101,28 @@ mux.Handle("/metrics", handler.MetricsHandler()) // Prometheus text format
 - `livetemplate_action_duration_seconds`
 - `livetemplate_update_payload_bytes`
 
+### What Each Metric Counts
+
+Every metric moves when a real request does the thing it names. Counters and gauges cover all handlers created from the same template.
+
+| Metric | Moves when |
+|---|---|
+| `livetemplate_connections_active` | A WebSocket connection registers (+1) or closes (-1) |
+| `livetemplate_groups_active` | A session group gets its first WebSocket connection (+1) or loses its last (-1) |
+| `livetemplate_actions_processed_total`, `livetemplate_action_duration_seconds` | A controller action runs: a WebSocket or HTTP POST action, a `__navigate__` re-mount, an action delivered by `Publish` or `TriggerAction`, or an upload-complete action. Counted whether or not it returns an error |
+| `livetemplate_templates_executed_total`, `livetemplate_template_duration_seconds` | The template executes. An update executes it once. A full-page GET executes it twice: once for the HTML and once to build the tree it caches |
+| `livetemplate_trees_built_total`, `livetemplate_build_duration_seconds` | A tree is built from the parsed template |
+| `livetemplate_trees_diffed_total`, `livetemplate_diff_duration_seconds` | A new tree is compared with the previous one, which is every render after a session's first |
+| `livetemplate_fingerprint_mismatches_total` | A diff finds that the tree's structure changed, for example an `{{if}}` flipped |
+| `livetemplate_full_tree_sends_total` | An update that carries statics is sent: a first render or a structure change |
+| `livetemplate_dynamics_only_sends_total` | An update without statics is sent |
+| `livetemplate_update_payload_bytes` | An update is sent, over WebSocket or as an HTTP JSON response. Records the size of the JSON |
+| `livetemplate_errors_total` | An action or a `__navigate__` re-mount returns an error, `Mount` fails on a connect or an HTTP request, or a render fails. A `FieldError`, a `MultiError` and an action with no matching method are not counted |
+
+The summaries keep the last 1000 samples for their quantiles. `_count` and `_sum` cover every sample since the process started.
+
+To turn metrics off, pass `WithMetricsDisabled()` or set `LVT_METRICS_ENABLED=false`. The handler then records nothing and `MetricsHandler()` answers 404.
+
 ### Metric Migration (v0.10.x → v0.11.0)
 
 v0.11.0 renames the broadcast metric family to reflect the new `ctx.Publish`/`ctx.Subscribe` API. There is no dual-emit period — operators must update dashboards, recording rules, and alert configurations in lockstep with the deploy.

@@ -7,7 +7,7 @@
 //	metrics := observe.NewMetrics(slog.Default())
 //	go metrics.EmitPeriodically(60 * time.Second)
 //
-//	metrics.ActionProcessed()
+//	metrics.ActionProcessed(time.Millisecond)
 //	metrics.TemplateExecuted(5 * time.Millisecond)
 //
 // Metrics are emitted as structured logs every interval.
