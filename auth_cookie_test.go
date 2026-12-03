@@ -34,14 +34,14 @@ func TestCookieAuthenticator(t *testing.T) {
 	}
 	authCookie := func(v string) *http.Cookie { return &http.Cookie{Name: "app_auth", Value: v} }
 
-	t.Run("valid token signs in, group is the user ID", func(t *testing.T) {
+	t.Run("valid token signs in, group is user: plus the user ID", func(t *testing.T) {
 		r := request(authCookie("good"))
 		uid, err := auth.Identify(r)
 		if err != nil || uid != "user-1" {
 			t.Fatalf("Identify = %q, %v; want user-1, nil", uid, err)
 		}
-		if g, _ := auth.GetSessionGroup(r, uid); g != "user-1" {
-			t.Errorf("GetSessionGroup = %q, want user-1", g)
+		if g, _ := auth.GetSessionGroup(r, uid); g != "user:user-1" {
+			t.Errorf("GetSessionGroup = %q, want user:user-1", g)
 		}
 	})
 
@@ -74,8 +74,16 @@ func TestCookieAuthenticator(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if g == "user-1" || !strings.HasPrefix(g, anonGroupPrefix) {
+		if g == "user-1" || g == "user:user-1" || !strings.HasPrefix(g, anonGroupPrefix) {
 			t.Errorf("GetSessionGroup = %q, want a fresh anon- group", g)
+		}
+	})
+
+	t.Run("a user ID that looks anonymous can't be joined by a cookie", func(t *testing.T) {
+		signedIn, _ := auth.GetSessionGroup(request(), "anon-abc")
+		signedOut, _ := auth.GetSessionGroup(request(&http.Cookie{Name: sessionCookieName, Value: "anon-abc"}), "")
+		if signedIn == signedOut {
+			t.Errorf("user anon-abc and a browser with livetemplate-id=anon-abc share group %q", signedIn)
 		}
 	})
 

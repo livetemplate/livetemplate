@@ -101,12 +101,13 @@ func (a *AnonymousAuthenticator) GetSessionGroup(r *http.Request, userID string)
 const (
 	sessionCookieName = "livetemplate-id"
 	anonGroupPrefix   = "anon-"
+	userGroupPrefix   = "user:"
 )
 
 // CookieAuthenticator identifies users by a token cookie that the app's own
 // sign-in sets, such as a PocketBase or session-store token. Lookup maps the
-// token to a user ID. A signed-in user's session group is their user ID, so
-// all their tabs and devices share state; a signed-out request gets the
+// token to a user ID. A signed-in user's session group is "user:" plus their
+// user ID, so all their tabs and devices share state; a signed-out request gets the
 // AnonymousAuthenticator group.
 //
 //	livetemplate.WithAuthenticator(livetemplate.NewCookieAuthenticator("pb_auth",
@@ -156,11 +157,13 @@ func (a *CookieAuthenticator) Identify(r *http.Request) (string, error) {
 	return userID, nil
 }
 
-// GetSessionGroup returns the user ID for a signed-in user, and the
-// AnonymousAuthenticator group otherwise.
+// GetSessionGroup returns "user:"+userID for a signed-in user, and the
+// AnonymousAuthenticator group otherwise. The prefix keeps the two apart: a
+// user ID that happens to start with "anon-" can't be joined by a signed-out
+// browser whose livetemplate-id cookie holds the same string.
 func (a *CookieAuthenticator) GetSessionGroup(r *http.Request, userID string) (string, error) {
 	if userID != "" {
-		return userID, nil
+		return userGroupPrefix + userID, nil
 	}
 	return a.anon.GetSessionGroup(r, userID)
 }
