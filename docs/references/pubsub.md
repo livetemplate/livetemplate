@@ -238,7 +238,7 @@ app.OnRecordAfterUpdateSuccess("todos").BindFunc(func(e *core.RecordEvent) error
 })
 ```
 
-`Mount` sees `ctx.Action() == ""`, the connection's original connect kind, and the query params of its latest connect or navigate. The same topic rules as `Publish` apply.
+`Mount` sees `ctx.Action() == ""`, the connection's original connect kind, and the query params of its latest connect or navigate. If `Mount` returns an error, it is logged, the connection keeps its current state, and its streams keep running. The same topic rules as `Publish` apply.
 
 ### `handler.Close(topic, reason)`
 

@@ -64,7 +64,11 @@ func Stream[S any, E any](
 			return run(c, func(e E) { emit(e) })
 		},
 		apply: func(state any, event any) (any, error) {
-			return apply(state.(S), event.(E))
+			s, ok := state.(S)
+			if !ok {
+				return state, fmt.Errorf("stream %q: state is %T, not the %T Stream was called with", key, state, s)
+			}
+			return apply(s, event.(E))
 		},
 	})
 }

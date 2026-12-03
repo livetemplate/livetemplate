@@ -156,7 +156,9 @@ type LiveHandler interface {
 	//   handler.Remount(livetemplate.UserTopic(ownerID))
 	//
 	// Mount sees ctx.Action()=="" and the connection's original connect kind,
-	// as on a connect. The same rules as Publish apply to topic.
+	// as on a connect. If Mount returns an error, it is logged, the
+	// connection keeps its current state, and its streams keep running. The
+	// same rules as Publish apply to topic.
 	Remount(topic string) error
 
 	// Func returns ServeHTTP as an http.HandlerFunc, for the stdlib entry

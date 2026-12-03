@@ -2,6 +2,7 @@ package livetemplate
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -125,6 +126,61 @@ func TestPublish_RejectsReservedActions(t *testing.T) {
 		ctx := NewContext(context.Background(), "", nil)
 		if err := ctx.Publish("news", action, nil); err == nil {
 			t.Errorf("ctx.Publish(%q) = nil, want an error", action)
+		}
+	}
+}
+
+// flakyRemountController's Mount fails once fail is set, after a good connect.
+type flakyRemountController struct {
+	remountController
+	fail atomic.Bool
+}
+
+func (c *flakyRemountController) Mount(s remountState, ctx *Context) (remountState, error) {
+	if c.fail.Load() {
+		return s, errors.New("database down")
+	}
+	return c.remountController.Mount(s, ctx)
+}
+
+func TestRemount_FailingMountKeepsState(t *testing.T) {
+	ctrl := &flakyRemountController{remountController: remountController{store: &remountStore{values: map[string]string{"news": "v1"}}}}
+	_, wsURL, h := setupTopicServerH(t, ctrl, AsState(&remountState{}), `<div>{{.Msg}}</div>`,
+		WithAuthenticator(&fixedGroupAuth{groupID: "g"}), WithOpenTopics())
+	ws := connectWS(t, wsURL+"?topic=news")
+	defer func() { _ = ws.Close() }()
+	frames := wsFrameReader(t, ws)
+
+	ctrl.fail.Store(true)
+	ctrl.store.set("news", "v2")
+	if err := h.Remount("news"); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case body := <-frames:
+		t.Fatalf("a failed Mount sent a frame: %s", body)
+	case <-time.After(300 * time.Millisecond):
+	}
+
+	ctrl.fail.Store(false)
+	if err := h.Remount("news"); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case body := <-frames:
+		if !strings.Contains(body, "news:v2") {
+			t.Fatalf("frame after recovery = %s, want news:v2", body)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the connection stopped responding after a failed Mount")
+	}
+}
+
+func TestTriggerAction_RejectsReservedActions(t *testing.T) {
+	s := &localSession{groupID: "g"}
+	for _, action := range []string{actionRemount, actionClose} {
+		if err := s.TriggerAction(action, nil); err == nil {
+			t.Errorf("TriggerAction(%q) = nil, want an error", action)
 		}
 	}
 }
