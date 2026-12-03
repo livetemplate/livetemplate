@@ -21,8 +21,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   level, so pass this to the handler you install with `slog.SetDefault`.
 - **`UploadConfig.ChunkSize` reaches the client.** The reply to the client's
   `upload_start` message carries it as a top-level `chunk_size`, in bytes. The
-  field is omitted when `ChunkSize` is 0. A client that reads it is required
-  for the setting to change the chunk size.
+  field is omitted when `ChunkSize` is 0. Client v0.27.1 reads it.
+
+### Changed
+
+- **Pinned client is now v0.27.1** (`ClientVersion`). It reads `chunk_size`,
+  matches a scoped `lvt-el:` or `lvt-fx:` trigger to its action in any casing,
+  and no longer reads `lvt-persist`, which had no server handler.
 
 ### Fixed
 
