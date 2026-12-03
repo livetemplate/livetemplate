@@ -5,6 +5,49 @@ All notable changes to LiveTemplate will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- **`WithShutdownTimeout(d)`** caps how long `handler.Shutdown(ctx)` waits for
+  connections to close. An earlier deadline on `ctx` still wins.
+  `LVT_SHUTDOWN_TIMEOUT` now sets it through `EnvConfig.ToOptions()`, so a
+  template built from the environment gets the documented 30-second default.
+- **`WithMetricsDisabled()`** turns metrics off: nothing is recorded and
+  `MetricsHandler()` answers 404. `LVT_METRICS_ENABLED=false` now sets it
+  through `EnvConfig.ToOptions()`.
+- **`EnvConfig.SlogLevel()`** returns `LVT_LOG_LEVEL` as a `slog.Level`. The
+  library logs through the default `log/slog` logger and does not set its
+  level, so pass this to the handler you install with `slog.SetDefault`.
+- **`UploadConfig.ChunkSize` reaches the client.** The reply to the client's
+  `upload_start` message carries it as a top-level `chunk_size`, in bytes. The
+  field is omitted when `ChunkSize` is 0. Client v0.27.1 reads it.
+
+### Changed
+
+- **Pinned client is now v0.27.1** (`ClientVersion`). It reads `chunk_size`,
+  matches a scoped `lvt-el:` or `lvt-fx:` trigger to its action in any casing,
+  and no longer reads `lvt-persist`, which had no server handler.
+
+### Fixed
+
+- **`SessionStoreHealthChecker` passes on a healthy `RedisSessionStore`.** The
+  check had no case for the raw JSON that the Redis store returns, so it always
+  failed with `unexpected type []uint8`. It also left its test key behind when
+  it failed; the key is now deleted on every exit.
+- **The 15 Prometheus metrics that never changed now move.**
+  `connections_active`, `groups_active`, `actions_processed_total`,
+  `templates_executed_total`, `trees_built_total`, `trees_diffed_total`,
+  `errors_total`, `full_tree_sends_total`, `dynamics_only_sends_total`,
+  `fingerprint_mismatches_total`, `update_payload_bytes` and the four duration
+  summaries are recorded from the connect, dispatch, render and send paths. The
+  summaries report real `_sum` and `_count` values, and durations under a
+  millisecond no longer read as zero. See
+  [What Each Metric Counts](docs/guides/OBSERVABILITY.md#what-each-metric-counts).
+- **`IsNewConnect()` and `IsReconnect()` answer inside a `__navigate__`
+  re-mount.** Both were false there. They now report how the WebSocket
+  connected, as the godoc says. `IsInitialMount()` stays false.
+
 ## [v0.27.2] - 2026-12-02
 
 ### Changed

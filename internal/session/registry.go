@@ -337,6 +337,10 @@ func (c *Connection) drainSendChannel() {
 // MetricsRecorder is an interface for recording WebSocket metrics.
 // Implemented by *observe.Metrics in the main package.
 type MetricsRecorder interface {
+	ConnectionAdded()
+	ConnectionRemoved()
+	GroupCreated()
+	GroupRemoved()
 	WSBufferFull()
 	WSSlowClientClose()
 	WSWriteError()
@@ -422,6 +426,12 @@ func (r *ConnectionRegistry) Register(conn *Connection, bufferSize int) {
 
 	// Add to byGroup index
 	r.byGroup[conn.GroupID] = append(r.byGroup[conn.GroupID], conn)
+	if r.metrics != nil {
+		r.metrics.ConnectionAdded()
+		if len(r.byGroup[conn.GroupID]) == 1 {
+			r.metrics.GroupCreated()
+		}
+	}
 
 	// Add to byUser index
 	r.byUser[conn.UserID] = append(r.byUser[conn.UserID], conn)
@@ -446,10 +456,17 @@ func (r *ConnectionRegistry) Unregister(conn *Connection) {
 	// Remove from byGroup index
 	groupConns := r.byGroup[conn.GroupID]
 	r.byGroup[conn.GroupID] = removeConnection(groupConns, conn)
+	registered := len(r.byGroup[conn.GroupID]) < len(groupConns)
+	if registered && r.metrics != nil {
+		r.metrics.ConnectionRemoved()
+	}
 
 	// Clean up empty slices to prevent memory leaks
 	if len(r.byGroup[conn.GroupID]) == 0 {
 		delete(r.byGroup, conn.GroupID)
+		if registered && r.metrics != nil {
+			r.metrics.GroupRemoved()
+		}
 	}
 
 	// Remove from byUser index

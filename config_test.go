@@ -1,6 +1,7 @@
 package livetemplate
 
 import (
+	"log/slog"
 	"os"
 	"testing"
 	"time"
@@ -384,12 +385,13 @@ func TestEnvConfig_ToOptions(t *testing.T) {
 		LoadingDisabled:        true,
 		ProgressiveEnhancement: true, // Default is true, so no option generated
 		TrustForwardedHeaders:  true, // Default is true, so no option generated
+		MetricsEnabled:         true, // Default is true, so no option generated
 		WebSocketBufferSize:    100,
 	}
 
 	opts := config.ToOptions()
 
-	// Should have 7 options (ProgressiveEnhancement=true and TrustForwardedHeaders=true don't generate options)
+	// Should have 7 options (ProgressiveEnhancement=true, TrustForwardedHeaders=true and MetricsEnabled=true don't generate options)
 	if len(opts) != 7 {
 		t.Errorf("Expected 7 options, got %d", len(opts))
 	}
@@ -437,6 +439,7 @@ func TestEnvConfig_ToOptionsZeroValues(t *testing.T) {
 		DevMode:                false,
 		ProgressiveEnhancement: true,                       // Default is true, so no option generated
 		TrustForwardedHeaders:  true,                       // Default is true, so no option generated
+		MetricsEnabled:         true,                       // Default is true, so no option generated
 		WebSocketBufferSize:    defaultWebSocketBufferSize, // Default (50) should not generate an option
 	}
 
@@ -454,6 +457,7 @@ func TestEnvConfig_ToOptionsProgressiveEnhancementFalse(t *testing.T) {
 	config := &EnvConfig{
 		ProgressiveEnhancement: false, // Explicitly disabled, should generate option
 		TrustForwardedHeaders:  true,  // Default, should not generate option
+		MetricsEnabled:         true,  // Default, should not generate option
 	}
 
 	opts := config.ToOptions()
@@ -650,10 +654,10 @@ func TestLoadEnvConfig_TemplateBaseDir(t *testing.T) {
 		t.Errorf("Expected TemplateBaseDir to be /custom/templates, got %s", config.TemplateBaseDir)
 	}
 
-	// Verify it converts to option
+	// The base dir and the default 30s shutdown timeout each become an option.
 	opts := config.ToOptions()
-	if len(opts) != 1 {
-		t.Errorf("Expected 1 option, got %d", len(opts))
+	if len(opts) != 2 {
+		t.Errorf("Expected 2 options, got %d", len(opts))
 	}
 }
 
@@ -737,6 +741,7 @@ func TestEnvConfig_ToOptionsTrustForwardedHeadersFalse(t *testing.T) {
 	config := &EnvConfig{
 		TrustForwardedHeaders:  false, // Explicitly disabled, should generate option
 		ProgressiveEnhancement: true,  // Default, should not generate option
+		MetricsEnabled:         true,  // Default, should not generate option
 	}
 
 	opts := config.ToOptions()
@@ -777,5 +782,89 @@ func clearEnv(t *testing.T) {
 		if err := os.Unsetenv(v); err != nil {
 			t.Errorf("Failed to unset env %s: %v", v, err)
 		}
+	}
+}
+
+func applyEnvOptions(t *testing.T, c *EnvConfig) *Config {
+	t.Helper()
+	cfg := &Config{}
+	for _, opt := range c.ToOptions() {
+		opt(cfg)
+	}
+	return cfg
+}
+
+func TestEnvConfig_ToOptions_ShutdownTimeout(t *testing.T) {
+	clearEnv(t)
+	t.Setenv("LVT_SHUTDOWN_TIMEOUT", "45s")
+
+	env, err := LoadEnvConfig()
+	if err != nil {
+		t.Fatalf("LoadEnvConfig failed: %v", err)
+	}
+	if got := applyEnvOptions(t, env).ShutdownTimeout; got != 45*time.Second {
+		t.Errorf("Config.ShutdownTimeout = %s, want 45s", got)
+	}
+
+	t.Setenv("LVT_SHUTDOWN_TIMEOUT", "0")
+	env, err = LoadEnvConfig()
+	if err != nil {
+		t.Fatalf("LoadEnvConfig failed: %v", err)
+	}
+	if got := applyEnvOptions(t, env).ShutdownTimeout; got != 0 {
+		t.Errorf("Config.ShutdownTimeout = %s, want 0 (no cap)", got)
+	}
+}
+
+func TestEnvConfig_ToOptions_MetricsEnabled(t *testing.T) {
+	clearEnv(t)
+
+	env, err := LoadEnvConfig()
+	if err != nil {
+		t.Fatalf("LoadEnvConfig failed: %v", err)
+	}
+	if applyEnvOptions(t, env).MetricsDisabled {
+		t.Error("metrics must stay on by default")
+	}
+
+	t.Setenv("LVT_METRICS_ENABLED", "false")
+	env, err = LoadEnvConfig()
+	if err != nil {
+		t.Fatalf("LoadEnvConfig failed: %v", err)
+	}
+	if !applyEnvOptions(t, env).MetricsDisabled {
+		t.Error("LVT_METRICS_ENABLED=false must disable metrics")
+	}
+}
+
+func TestEnvConfig_SlogLevel(t *testing.T) {
+	cases := map[string]slog.Level{
+		"debug": slog.LevelDebug,
+		"INFO":  slog.LevelInfo,
+		"warn":  slog.LevelWarn,
+		"Error": slog.LevelError,
+	}
+	for value, want := range cases {
+		t.Run(value, func(t *testing.T) {
+			clearEnv(t)
+			t.Setenv("LVT_LOG_LEVEL", value)
+
+			env, err := LoadEnvConfig()
+			if err != nil {
+				t.Fatalf("LoadEnvConfig failed: %v", err)
+			}
+			if got := env.SlogLevel(); got != want {
+				t.Errorf("SlogLevel() = %v, want %v", got, want)
+			}
+		})
+	}
+
+	clearEnv(t)
+	env, err := LoadEnvConfig()
+	if err != nil {
+		t.Fatalf("LoadEnvConfig failed: %v", err)
+	}
+	if got := env.SlogLevel(); got != slog.LevelInfo {
+		t.Errorf("default SlogLevel() = %v, want info", got)
 	}
 }

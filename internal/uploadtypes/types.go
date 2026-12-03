@@ -63,7 +63,7 @@ type UploadConfig struct {
 	MaxEntries  int
 	MaxFileSize int64 // Max bytes per file; 0 = no limit (also the only size cap for Proxied)
 	AutoUpload  bool
-	ChunkSize   int
+	ChunkSize   int        // Bytes per WebSocket chunk, sent to the client; 0 = the client's default (256KB)
 	Mode        UploadMode // Selects the upload destination (default: Volume)
 	External    Presigner  // Required when Mode == UploadModeDirect
 	Dir         string     // Retain destination when Mode == UploadModeVolume (temp if empty)

@@ -14,7 +14,9 @@ import (
 //   - MaxEntries: Maximum number of concurrent files (0 = unlimited)
 //   - MaxFileSize: Maximum file size in bytes (0 = unlimited)
 //   - AutoUpload: Whether to start upload automatically on file selection
-//   - ChunkSize: Chunk size for WebSocket uploads in bytes (default: 256KB)
+//   - ChunkSize: Chunk size for WebSocket uploads in bytes. The server sends
+//     it to the client as "chunk_size" in the upload_start response. 0 leaves
+//     the choice to the client, which defaults to 256KB.
 //   - Mode: Upload destination (Volume | Direct | Proxied | Preview; default Volume)
 //   - External: Presigner for Direct mode (browser → cloud via presigned URL).
 //     Setting External without an explicit Mode promotes the field to

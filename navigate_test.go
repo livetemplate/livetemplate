@@ -430,3 +430,56 @@ func TestNavigateActionNoMountMethodIsNoOpRerender(t *testing.T) {
 		t.Errorf("no-Mount navigate: unexpected errors: %#v", errs)
 	}
 }
+
+// navigateKindState renders which connect-kind helper is true inside Mount.
+// Visits is persisted so a second connection restores state and counts as a
+// reconnect.
+type navigateKindState struct {
+	Kind   string
+	Visits int `lvt:"persist"`
+}
+
+type navigateKindController struct{}
+
+func (c *navigateKindController) Mount(state navigateKindState, ctx *Context) (navigateKindState, error) {
+	var kinds []string
+	if ctx.IsInitialMount() {
+		kinds = append(kinds, "initial")
+	}
+	if ctx.IsNewConnect() {
+		kinds = append(kinds, "new")
+	}
+	if ctx.IsReconnect() {
+		kinds = append(kinds, "reconnect")
+	}
+	state.Kind = strings.Join(kinds, "+") + ":" + ctx.GetString("page")
+	state.Visits++
+	return state, nil
+}
+
+// TestNavigateReMountKeepsConnectKind covers #578: a __navigate__ re-mount
+// reports the connect kind the WebSocket had when it connected, and never
+// IsInitialMount.
+func TestNavigateReMountKeepsConnectKind(t *testing.T) {
+	tmpl, err := New("test", WithAuthenticator(&fixedGroupAuth{groupID: t.Name()}))
+	if err != nil {
+		t.Fatalf("New failed: %v", err)
+	}
+	if tmpl, err = tmpl.Parse(`<div>{{.Kind}}</div>`); err != nil {
+		t.Fatalf("Parse failed: %v", err)
+	}
+	server := httptest.NewServer(tmpl.Handle(&navigateKindController{}, AsState(&navigateKindState{})))
+	defer server.Close()
+	wsURL := "ws" + strings.TrimPrefix(server.URL, "http") + "/"
+
+	first := connectWS(t, wsURL)
+	defer func() { _ = first.Close() }()
+	sendWSAction(t, first, actionNavigate, map[string]interface{}{"page": "2"})
+	assertTreeSlot(t, "navigate on a new connect", readWSUpdate(t, first, 2*time.Second), "0", "new:2")
+
+	// The first connection persisted state, so this one restores it.
+	second := connectWS(t, wsURL)
+	defer func() { _ = second.Close() }()
+	sendWSAction(t, second, actionNavigate, map[string]interface{}{"page": "3"})
+	assertTreeSlot(t, "navigate on a reconnect", readWSUpdate(t, second, 2*time.Second), "0", "reconnect:3")
+}
