@@ -3,6 +3,7 @@
 package session
 
 import (
+	"context"
 	"log/slog"
 	"strings"
 	"sync"
@@ -109,20 +110,27 @@ type AsyncCompletion struct {
 }
 
 // EnqueueDispatchWait is EnqueueDispatch without the drop: it blocks until
-// the event loop has room or the connection closes, and reports whether the
-// request was queued. Streams use it so an event is never silently lost.
-func (c *Connection) EnqueueDispatchWait(req *DispatchRequest) bool {
+// the event loop has room, the connection closes, or ctx ends, and reports
+// whether the request was queued. Streams use it so an event is never
+// silently lost, and a replaced stream stops waiting.
+func (c *Connection) EnqueueDispatchWait(ctx context.Context, req *DispatchRequest) bool {
 	if c.DispatchChan == nil {
 		return false
 	}
 	select {
 	case c.DispatchChan <- req:
-		if c.metrics != nil {
-			c.metrics.PublishSent()
-		}
+		c.dispatchSent()
 		return true
 	case <-c.done:
 		return false
+	case <-ctx.Done():
+		return false
+	}
+}
+
+func (c *Connection) dispatchSent() {
+	if c.metrics != nil {
+		c.metrics.PublishSent()
 	}
 }
 
@@ -144,9 +152,7 @@ func (c *Connection) EnqueueDispatch(req *DispatchRequest) {
 	}
 	select {
 	case c.DispatchChan <- req:
-		if c.metrics != nil {
-			c.metrics.PublishSent()
-		}
+		c.dispatchSent()
 	case <-c.done:
 		return // connection closed between checks
 	default:

@@ -13,7 +13,7 @@ import (
 type streamStart struct {
 	key   string
 	run   func(ctx context.Context, emit func(any)) error
-	apply func(state any, event any, err error) (any, error)
+	apply func(state any, event any) (any, error)
 }
 
 // Stream feeds events from outside livetemplate into one connection for as
@@ -63,7 +63,7 @@ func Stream[S any, E any](
 		run: func(c context.Context, emit func(any)) error {
 			return run(c, func(e E) { emit(e) })
 		},
-		apply: func(state any, event any, _ error) (any, error) {
+		apply: func(state any, event any) (any, error) {
 			return apply(state.(S), event.(E))
 		},
 	})
@@ -71,7 +71,8 @@ func Stream[S any, E any](
 
 // startStreams starts each queued stream for connection, replacing a running
 // stream with the same key. It runs on the connection event loop, the only
-// goroutine that touches connSt.streams.
+// goroutine that touches connSt.streams; stopStreams cancels them all when
+// that loop exits.
 func startStreams(connSt *connState, connection *session.Connection, ops []streamStart) {
 	for _, op := range ops {
 		if connSt.streams == nil {
@@ -82,37 +83,32 @@ func startStreams(connSt *connState, connection *session.Connection, ops []strea
 		}
 		ctx, cancel := context.WithCancel(context.Background())
 		connSt.streams[op.key] = cancel
-		go runStream(ctx, cancel, connection, op)
+		go runStream(ctx, connection, op)
 	}
 }
 
-func runStream(ctx context.Context, cancel context.CancelFunc, connection *session.Connection, op streamStart) {
-	defer cancel()
-	go func() {
-		select {
-		case <-connection.Done():
-			cancel()
-		case <-ctx.Done():
-		}
-	}()
+// stopStreams cancels every running stream of a connection. The event loop
+// defers it, so a stream ends when its connection does.
+func stopStreams(connSt *connState) {
+	for _, cancel := range connSt.streams {
+		cancel()
+	}
+}
 
-	emit := func(event any) {
+func runStream(ctx context.Context, connection *session.Connection, op streamStart) {
+	// One Apply for the stream's life: the event arrives as its result.
+	apply := func(state any, event any, _ error) (any, error) {
+		// A stream replaced or closed after emit queued this event must not
+		// apply it.
 		if ctx.Err() != nil {
-			return
+			return state, nil
 		}
-		connection.EnqueueDispatchWait(&session.DispatchRequest{
-			Kind: session.KindAsyncCompletion,
-			Async: &session.AsyncCompletion{
-				Result: event,
-				Apply: func(state any, result any, err error) (any, error) {
-					// A stream replaced or closed after emit queued this event
-					// must not apply it.
-					if ctx.Err() != nil {
-						return state, nil
-					}
-					return op.apply(state, result, err)
-				},
-			},
+		return op.apply(state, event)
+	}
+	emit := func(event any) {
+		connection.EnqueueDispatchWait(ctx, &session.DispatchRequest{
+			Kind:  session.KindAsyncCompletion,
+			Async: &session.AsyncCompletion{Result: event, Apply: apply},
 		})
 	}
 

@@ -600,15 +600,6 @@ func (h *liveHandler) handleWebSocket(w http.ResponseWriter, r *http.Request) {
 
 	// Initialize upload registry for this connection
 	uploadRegistry := h.newUploadRegistry()
-	for name := range h.config.UploadConfigs {
-		config, _ := h.uploadConfig(name)
-		if err := uploadRegistry.CreateUpload(name, config); err != nil {
-			slog.Warn("Failed to create upload",
-				slog.String("component", "live_handler"),
-				slog.String("upload_name", name),
-				slog.Any("error", err))
-		}
-	}
 	connTmpl.SetUploadRegistry(uploadRegistry)
 
 	// Create Connection and register in registry
@@ -853,7 +844,9 @@ func (h *liveHandler) handleWebSocket(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Streams started in Mount begin once the first render reaches the client.
+	// Streams started in Mount begin once the first render reaches the client,
+	// and all of this connection's streams end with its event loop.
+	defer stopStreams(connSt)
 	startStreams(connSt, connection, lifecycleCtx.pendingStreamOps())
 
 	// Create rate limiter for this connection (prevents DoS attacks)
@@ -1000,19 +993,7 @@ eventLoop:
 			var newState interface{}
 			var actionErr error
 			if msg.Action == actionNavigate {
-				actionCtx = actionCtx.WithAction("") // ctx.Action()=="" matches connect-time Mount
-				// A re-mount keeps the connection's connect kind, so IsNewConnect
-				// and IsReconnect answer as they did when the socket connected.
-				actionCtx = actionCtx.WithConnectKind(connSt.connectKind)
-				start := h.metrics.Now()
-				newState, actionErr = callMount(h.config.Controller, connSt.state, actionCtx)
-				h.recordAction(start, actionErr)
-				connSt.mountData = msg.Data
-				if dropped := actionCtx.pendingAsyncOps(); len(dropped) > 0 {
-					slog.Warn("Async() calls in Mount (via navigate) are ignored (Async is only supported inside action handlers)",
-						slog.String("component", "live_handler"),
-						slog.Int("dropped", len(dropped)))
-				}
+				actionCtx, newState, actionErr = h.remount(connSt, actionCtx, msg.Data, "navigate")
 			} else {
 				newState, actionErr = h.dispatch(connSt.state, actionCtx)
 			}
@@ -1442,15 +1423,6 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 
 	// Initialize upload registry for HTTP requests
 	uploadRegistry := h.newUploadRegistry()
-	for name := range h.config.UploadConfigs {
-		config, _ := h.uploadConfig(name)
-		if err := uploadRegistry.CreateUpload(name, config); err != nil {
-			slog.Warn("Failed to create upload",
-				slog.String("component", "live_handler"),
-				slog.String("upload_name", name),
-				slog.Any("error", err))
-		}
-	}
 
 	ct := r.Header.Get("Content-Type")
 
@@ -1862,8 +1834,20 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 
 // newUploadRegistry creates a new upload registry instance.
 // This is called for each connection to create isolated upload state.
+// newUploadRegistry returns a registry for one connection or HTTP request,
+// with each declared upload set up after the app's UploadResolver.
 func (h *liveHandler) newUploadRegistry() uploadRegistry {
-	return h.config.Template.newUploadRegistry()
+	registry := h.config.Template.newUploadRegistry()
+	for name := range h.config.UploadConfigs {
+		config, _ := h.uploadConfig(name)
+		if err := registry.CreateUpload(name, config); err != nil {
+			slog.Warn("Failed to create upload",
+				slog.String("component", "live_handler"),
+				slog.String("upload_name", name),
+				slog.Any("error", err))
+		}
+	}
+	return registry
 }
 
 // =============================================================================
@@ -2032,6 +2016,27 @@ func (h *liveHandler) uploadConfig(name string) (uploadtypes.UploadConfig, bool)
 	return c, true
 }
 
+// remount re-runs Mount on a live connection, for a navigate (new query
+// params from the client) or a Remount (the connection's latest params).
+// ctx.Action()=="" matches connect-time Mount, and the connection keeps its
+// connect kind, so IsNewConnect and IsReconnect answer as they did when the
+// socket connected. It returns the context it ran Mount with, because the
+// caller drains that context's publishes and streams.
+func (h *liveHandler) remount(connSt *connState, ctx *Context, data map[string]interface{}, via string) (*Context, interface{}, error) {
+	ctx = ctx.WithAction("").WithConnectKind(connSt.connectKind).WithData(data)
+	start := h.metrics.Now()
+	newState, err := callMount(h.config.Controller, connSt.state, ctx)
+	h.recordAction(start, err)
+	connSt.mountData = data
+	if dropped := ctx.pendingAsyncOps(); len(dropped) > 0 {
+		slog.Warn("Async() calls in Mount are ignored (Async is only supported inside action handlers)",
+			slog.String("component", "live_handler"),
+			slog.String("via", via),
+			slog.Int("dropped", len(dropped)))
+	}
+	return ctx, newState, err
+}
+
 // Close ends every connection subscribed to topic. See LiveHandler.Close.
 //
 // It does not go through the dispatch queue, which drops a request when a
@@ -2062,13 +2067,7 @@ const closeGrace = 500 * time.Millisecond
 // so a client that ignores the frame cannot keep the session open.
 func closeByServer(connection *session.Connection, reason string) {
 	_ = connection.Send(WSCloseMessage, WSFormatCloseMessage(WSCloseByServer, reason))
-	go func() {
-		select {
-		case <-time.After(closeGrace):
-		case <-connection.Done():
-		}
-		_ = connection.Close()
-	}()
+	time.AfterFunc(closeGrace, func() { _ = connection.Close() }) // Close is idempotent
 }
 
 // Remount re-runs Mount on every connection subscribed to topic and sends
@@ -2076,12 +2075,16 @@ func closeByServer(connection *session.Connection, reason string) {
 // livetemplate (a database hook, a webhook, a job), so the page needs no
 // separate refresh action that repeats the loading code.
 func (h *liveHandler) Remount(topic string) error {
-	return h.Publish(topic, actionRemount, nil)
+	if err := validatePublishTopic(topic); err != nil {
+		return err
+	}
+	h.dispatchToTopic(topic, nil, actionRemount, nil)
+	return nil
 }
 
 func (h *liveHandler) Publish(topic, action string, data map[string]interface{}) error {
-	if action == "" {
-		return fmt.Errorf("livetemplate: cannot Publish with an empty action")
+	if err := validatePublishAction(action); err != nil {
+		return err
 	}
 	if err := validatePublishTopic(topic); err != nil {
 		return err
@@ -2091,8 +2094,20 @@ func (h *liveHandler) Publish(topic, action string, data map[string]interface{})
 	return nil
 }
 
+// validatePublishAction rejects an empty action and the reserved names that
+// Remount and Close send, so a Publish cannot impersonate them.
+func validatePublishAction(action string) error {
+	switch action {
+	case "":
+		return fmt.Errorf("livetemplate: cannot Publish with an empty action")
+	case actionRemount, actionClose:
+		return fmt.Errorf("livetemplate: action %q is reserved; use LiveHandler.Remount or Close", action)
+	}
+	return nil
+}
+
 // validatePublishTopic applies the send-side topic rules shared by Publish,
-// Remount and Close.
+// ctx.Publish, Remount and Close.
 func validatePublishTopic(topic string) error {
 	if topic == "" {
 		return fmt.Errorf("livetemplate: cannot Publish to an empty topic")
@@ -2136,16 +2151,7 @@ func (h *liveHandler) handleDispatchedAction(connSt *connState, connection *sess
 	var newState interface{}
 	var err error
 	if req.Action == actionRemount {
-		// Re-run Mount the way a connect does, so an app loads its data in
-		// one place. ctx.Action()=="" matches connect-time Mount; the
-		// connection keeps its connect kind and its latest query params.
-		ctx = ctx.WithAction("").WithConnectKind(connSt.connectKind).WithData(connSt.mountData)
-		newState, err = callMount(h.config.Controller, connSt.state, ctx)
-		if dropped := ctx.pendingAsyncOps(); len(dropped) > 0 {
-			slog.Warn("Async() calls in Mount (via Remount) are ignored (Async is only supported inside action handlers)",
-				slog.String("component", "live_handler"),
-				slog.Int("dropped", len(dropped)))
-		}
+		ctx, newState, err = h.remount(connSt, ctx, connSt.mountData, "Remount")
 	} else {
 		newState, err = h.dispatch(connSt.state, ctx)
 	}

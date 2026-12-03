@@ -208,7 +208,7 @@ The longest `handler.Shutdown(ctx)` waits for connections to close before it for
 
 `Shutdown` stops at whichever comes first: this timeout or the deadline on the context you pass. With `0`, only the context bounds the wait.
 
-The 30-second default applies when you build the template from `EnvConfig.ToOptions()`. `New` applies `LVT_SHUTDOWN_TIMEOUT` only when it is set, so a template built without it, or without `WithShutdownTimeout`, has no cap of its own.
+The default is `0`, no cap of its own, both for `New` and for `LoadEnvConfig`. Set `LVT_SHUTDOWN_TIMEOUT` or `WithShutdownTimeout` to add one.
 
 **Recommended values**:
 - Development: `10s`

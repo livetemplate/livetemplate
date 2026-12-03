@@ -32,7 +32,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **`New` reads the `LVT_*` environment variables** before the options passed
   in code. A variable that is not set changes nothing; an invalid one makes
-  `New` return an error. `LVT_SHUTDOWN_TIMEOUT` applies only when set.
+  `New` return an error.
+- **`LoadEnvConfig` defaults `ShutdownTimeout` to 0**, the same as `New`, not
+  30 seconds. Set `LVT_SHUTDOWN_TIMEOUT` to cap `Shutdown`.
+- **`Publish` and `ctx.Publish` reject the reserved actions** `__remount__`
+  and `__close__`; use `Remount` and `Close`.
 - **An action error of type `map[string]error`** becomes field errors, one per
   key, through wrapping too. ozzo-validation's `validation.Errors`, which
   PocketBase returns, is such a type.
