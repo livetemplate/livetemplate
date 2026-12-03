@@ -2343,6 +2343,7 @@ func (h *liveHandler) sweepStaleHTTPTemplates() {
 func (h *liveHandler) dispatch(state interface{}, ctx *Context) (interface{}, error) {
 	start := h.metrics.Now()
 	newState, err := DispatchWithState(h.config.Controller, state, ctx)
+	err = mapFieldErrors(err)
 	h.recordAction(start, err)
 	return newState, err
 }

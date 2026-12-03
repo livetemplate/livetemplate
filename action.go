@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"reflect"
+	"sort"
 	"strconv"
 	"strings"
 	"unicode"
@@ -474,6 +475,39 @@ func formatFieldName(name string) string {
 		result = append(result, r)
 	}
 	return string(result)
+}
+
+var errorType = reflect.TypeOf((*error)(nil)).Elem()
+
+// mapFieldErrors turns an action error whose type is a map from field name to
+// error into a MultiError, so each entry shows beside its field. Validation
+// libraries return this shape, for example ozzo-validation's
+// validation.Errors, which PocketBase's app.Save returns. It looks through
+// wrapping (fmt.Errorf("...: %w", errs)). Keys are sorted, so the order is
+// stable. Any other error is returned unchanged.
+func mapFieldErrors(err error) error {
+	for e := err; e != nil; e = errors.Unwrap(e) {
+		v := reflect.ValueOf(e)
+		t := v.Type()
+		if t.Kind() != reflect.Map || t.Key().Kind() != reflect.String || !t.Elem().Implements(errorType) {
+			continue
+		}
+		keys := v.MapKeys()
+		sort.Slice(keys, func(i, j int) bool { return keys[i].String() < keys[j].String() })
+		var m MultiError
+		for _, k := range keys {
+			fe, ok := v.MapIndex(k).Interface().(error)
+			if !ok || fe == nil {
+				continue
+			}
+			m = append(m, FieldError{Field: k.String(), Message: fe.Error()})
+		}
+		if len(m) == 0 {
+			return err
+		}
+		return m
+	}
+	return err
 }
 
 // ValidationToMultiError converts go-playground/validator errors to MultiError
