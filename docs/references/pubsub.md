@@ -227,6 +227,29 @@ document.addEventListener("lvt:error", (event) => {
 
 **No symmetry-collision warning.** `ctx.Publish` runs a `slog.Warn` when the published action name collides with a client-wired action (the dispatch-symmetry hazard — see the proposal §"Design constraints"). `handler.Publish` deliberately **does not** emit the same warning: there is no per-Context template binding to resolve the wired-name set against, the caller is trusted server code, and the parser-derived wired-action set is template-scoped while `handler.Publish` is global. Documented as a deliberate gap, not a missed case.
 
+### `handler.Remount(topic)`
+
+`Remount` runs `Mount` again on every connection subscribed to `topic`, locally and cross-instance, and sends each its diff. Use it when data that `Mount` loads changed outside livetemplate, for example in a database hook. The loading code then lives in `Mount` alone, with no separate refresh action:
+
+```go
+app.OnRecordAfterUpdateSuccess("todos").BindFunc(func(e *core.RecordEvent) error {
+    _ = handler.Remount(livetemplate.UserTopic(e.Record.GetString("owner")))
+    return e.Next()
+})
+```
+
+`Mount` sees `ctx.Action() == ""`, the connection's original connect kind, and the query params of its latest connect or navigate. The same topic rules as `Publish` apply.
+
+### `handler.Close(topic, reason)`
+
+`Close` ends every connection subscribed to `topic`, locally and cross-instance. Each gets a close frame with code `livetemplate.WSCloseByServer` (4000) and `reason`. The server closes the socket itself 500ms later, so a client that ignores the frame cannot keep the session. Use it after a password change or a revoked session:
+
+```go
+handler.Close(livetemplate.UserTopic(userID), "signed out")
+```
+
+The client reconnects, and the new connection runs the `Authenticator` again, so a revoked user comes back signed out. `Close` never goes through a connection's dispatch queue, which drops requests when it is full, so a busy page cannot miss it. It returns an error when the broadcaster cannot reach other instances.
+
 ## Operator Contracts
 
 Two failure modes operators need to know about, neither of which is a code-change item — both surface in logs only:

@@ -287,6 +287,37 @@ That is the whole controller. `Async` supplies what the manual version had to bu
 
 In those cases capture the session in `OnConnect` under a mutex, cancel from `OnDisconnect`, and check `jobCtx.Done()` before notifying — the shape the table above replaces.
 
+### Following an outside event source with `Stream`
+
+`livetemplate.Stream` feeds events from outside livetemplate into one connection for as long as it stays open: a database change feed, a broker, a file watcher. Call it from `Mount` or an action:
+
+```go
+func (c *Controller) Mount(s State, ctx *livetemplate.Context) (State, error) {
+    livetemplate.Stream(ctx, "prices", func(sctx context.Context, emit func(Price)) error {
+        sub := c.feed.Subscribe()
+        defer sub.Close() // runs when the connection closes
+        for {
+            select {
+            case p := <-sub.C:
+                emit(p)
+            case <-sctx.Done():
+                return nil
+            }
+        }
+    }, func(s State, p Price) (State, error) {
+        s.Prices[p.Symbol] = p
+        return s, nil
+    })
+    return s, nil
+}
+```
+
+- `run` starts in its own goroutine after the render that called `Stream` reaches the client. Its context ends when the connection closes, so clean up there.
+- `apply` runs on the connection's event loop for each event, against the current state, and the connection re-renders.
+- `emit` blocks until the event loop has room, so events are never dropped. A slow page slows its own producer.
+- Starting a key that is already running cancels the old run first. A `Mount` that runs again, on navigate or `handler.Remount`, restarts its stream instead of adding a second one.
+- On a plain HTTP request there is no connection, so `Stream` does nothing.
+
 ### Real-time Notifications (legacy `sync.Map` pattern)
 
 Push notifications from any part of your application.

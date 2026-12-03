@@ -23,6 +23,14 @@ export LVT_LOG_LEVEL=info
 
 ### Using in Code
 
+`New` reads these variables itself, before the options you pass in code, so an option in code always wins. A variable that is not set changes nothing, and an invalid value makes `New` return an error:
+
+```go
+tmpl, err := livetemplate.New("app") // LVT_DEV_MODE, LVT_MAX_CONNECTIONS, ... apply
+```
+
+To read the configuration yourself, for example to log it or to validate it before you build anything, use `LoadEnvConfig`:
+
 ```go
 package main
 
@@ -200,7 +208,7 @@ The longest `handler.Shutdown(ctx)` waits for connections to close before it for
 
 `Shutdown` stops at whichever comes first: this timeout or the deadline on the context you pass. With `0`, only the context bounds the wait.
 
-The 30-second default applies when you build the template from `EnvConfig.ToOptions()`. A template built without `WithShutdownTimeout` has no cap of its own.
+The 30-second default applies when you build the template from `EnvConfig.ToOptions()`. `New` applies `LVT_SHUTDOWN_TIMEOUT` only when it is set, so a template built without it, or without `WithShutdownTimeout`, has no cap of its own.
 
 **Recommended values**:
 - Development: `10s`

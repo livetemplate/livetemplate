@@ -184,6 +184,20 @@ func (c *Controller) Register(state State, ctx *livetemplate.Context) (State, er
 }
 ```
 
+### Errors from validation libraries
+
+An action error whose type is a map from field name to error becomes field errors too, one per entry, sorted by field name. Validation libraries return this shape, for example ozzo-validation's `validation.Errors`, which PocketBase's `app.Save` returns. It works through wrapping:
+
+```go
+func (c *Controller) Save(state State, ctx *livetemplate.Context) (State, error) {
+    rec.Set("title", ctx.GetString("title"))
+    if err := c.app.Save(rec); err != nil {
+        return state, fmt.Errorf("save task: %w", err) // each field error shows beside its field
+    }
+    return state, nil
+}
+```
+
 ---
 
 ## Template Error Display

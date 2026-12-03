@@ -5,6 +5,38 @@ All notable changes to LiveTemplate will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- **`NewCookieAuthenticator(name, lookup)`** identifies users by a token cookie
+  that the app's own sign-in sets. A signed-in user's group is `user:` plus
+  their ID; a signed-out request, or a token `lookup` rejects, gets the
+  anonymous group. A `lookup` error wrapping the new `ErrAuthUnavailable` fails
+  the request with 401 instead.
+- **`LiveHandler.Remount(topic)`** runs `Mount` again on every connection
+  subscribed to `topic` and sends the diff, so an app whose data changes
+  outside livetemplate loads it in `Mount` alone. The connection keeps its
+  query params.
+- **`LiveHandler.Close(topic, reason)`** ends every connection subscribed to
+  `topic` with close code `WSCloseByServer` (4000), and closes the socket
+  itself if the client ignores the frame. It never goes through the dispatch
+  queue, so a busy page cannot miss it.
+- **`livetemplate.Stream(ctx, key, run, apply)`** feeds outside events into
+  one connection until it closes. `emit` blocks instead of dropping, and a
+  restarted key replaces the old stream.
+- **`WithUploadResolver`** changes a declared upload's limits while the app
+  runs, from the next page load.
+
+### Changed
+
+- **`New` reads the `LVT_*` environment variables** before the options passed
+  in code. A variable that is not set changes nothing; an invalid one makes
+  `New` return an error. `LVT_SHUTDOWN_TIMEOUT` applies only when set.
+- **An action error of type `map[string]error`** becomes field errors, one per
+  key, through wrapping too. ozzo-validation's `validation.Errors`, which
+  PocketBase returns, is such a type.
+
 ## [v0.28.0] - 2026-12-03
 
 ### Added

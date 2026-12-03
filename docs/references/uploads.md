@@ -259,6 +259,22 @@ type UploadConfig struct {
 }
 ```
 
+### WithUploadResolver
+
+Use `WithUploadResolver` when upload limits change while the app runs, for example from a schema an admin edits. Core calls it each time a connection or HTTP request sets up its uploads, so a change applies from the next page load with no restart:
+
+```go
+livetemplate.WithUpload("cover", livetemplate.UploadConfig{MaxEntries: 1}),
+livetemplate.WithUploadResolver(func(name string, c livetemplate.UploadConfig) livetemplate.UploadConfig {
+    if f := schema.FileField(name); f != nil {
+        c.MaxFileSize, c.Accept = f.MaxSize, f.MimeTypes
+    }
+    return c
+}),
+```
+
+Declare each upload with `WithUpload` first, because startup decisions such as temp storage depend on which uploads exist. The resolver can change `Accept`, `MaxEntries`, `MaxFileSize`, `ChunkSize` and `AutoUpload`. Core keeps the declared `Mode`, `External` and `Dir`. A new upload name still needs a restart.
+
 ### UploadEntry
 
 Represents a single uploaded file:
