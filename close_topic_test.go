@@ -1,0 +1,92 @@
+package livetemplate
+
+import (
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/gorilla/websocket"
+)
+
+// readUntilClosed reads until the connection fails, once, with one overall
+// deadline (no retry after an error, which would panic gorilla).
+func readUntilClosed(ws *websocket.Conn, within time.Duration) error {
+	_ = ws.SetReadDeadline(time.Now().Add(within))
+	for {
+		if _, _, err := ws.ReadMessage(); err != nil {
+			return err
+		}
+	}
+}
+
+func TestClose_TopicClosesSubscribers(t *testing.T) {
+	ctrl := &remountController{store: &remountStore{values: map[string]string{}}}
+	_, wsURL, h := setupTopicServerH(t, ctrl, AsState(&remountState{}), `<div>{{.Msg}}</div>`,
+		WithAuthenticator(&fixedGroupAuth{groupID: "g"}), WithOpenTopics())
+
+	news1 := connectWS(t, wsURL+"?topic=news")
+	defer func() { _ = news1.Close() }()
+	news2 := connectWS(t, wsURL+"?topic=news")
+	defer func() { _ = news2.Close() }()
+	sports := connectWS(t, wsURL+"?topic=sports")
+	defer func() { _ = sports.Close() }()
+
+	if err := h.Close("news", "signed out"); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+
+	for name, ws := range map[string]*websocket.Conn{"news1": news1, "news2": news2} {
+		err := readUntilClosed(ws, 5*time.Second)
+		var ce *websocket.CloseError
+		if !errors.As(err, &ce) {
+			t.Fatalf("%s: read error = %v, want a close frame", name, err)
+		}
+		if ce.Code != WSCloseByServer || ce.Text != "signed out" {
+			t.Errorf("%s: close = %d %q, want %d %q", name, ce.Code, ce.Text, WSCloseByServer, "signed out")
+		}
+	}
+
+	if err := readUntilClosed(sports, 300*time.Millisecond); err != nil {
+		var ne interface{ Timeout() bool }
+		if !errors.As(err, &ne) || !ne.Timeout() {
+			t.Errorf("sports was not on the topic but its connection ended: %v", err)
+		}
+	}
+}
+
+// A client that ignores the close frame still loses the connection, so a
+// revoked session cannot be kept open. gorilla reports the close frame as a
+// read error whatever the close handler does, so this reads the raw socket
+// after it: the server must drop TCP without the client's reply.
+func TestClose_ForcesCloseWhenClientIgnoresFrame(t *testing.T) {
+	ctrl := &remountController{store: &remountStore{values: map[string]string{}}}
+	_, wsURL, h := setupTopicServerH(t, ctrl, AsState(&remountState{}), `<div>{{.Msg}}</div>`,
+		WithAuthenticator(&fixedGroupAuth{groupID: "g"}), WithOpenTopics())
+
+	ws := connectWS(t, wsURL+"?topic=news")
+	defer func() { _ = ws.Close() }()
+	ws.SetCloseHandler(func(int, string) error { return nil }) // never answers the close
+
+	if err := h.Close("news", "revoked"); err != nil {
+		t.Fatal(err)
+	}
+	var ce *websocket.CloseError
+	if err := readUntilClosed(ws, 5*time.Second); !errors.As(err, &ce) {
+		t.Fatalf("read error = %v, want the close frame", err)
+	}
+
+	raw := ws.UnderlyingConn()
+	_ = raw.SetReadDeadline(time.Now().Add(3 * time.Second))
+	buf := make([]byte, 64)
+	for {
+		_, err := raw.Read(buf)
+		if err == nil {
+			continue
+		}
+		var ne interface{ Timeout() bool }
+		if errors.As(err, &ne) && ne.Timeout() {
+			t.Fatal("server kept the socket open for 3s after a close the client never answered")
+		}
+		return // EOF or reset: the server closed it
+	}
+}

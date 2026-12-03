@@ -136,6 +136,18 @@ type LiveHandler interface {
 	// logged, not returned (local fan-out still succeeds).
 	Publish(topic, action string, data map[string]interface{}) error
 
+	// Close ends every connection subscribed to topic (locally and, with a
+	// broadcaster, cross-instance). Each gets a close frame with code
+	// WSCloseByServer and reason, and the server closes the socket shortly
+	// after even if the client ignores the frame. The client reconnects, and
+	// the new connection runs the Authenticator again, so after a password
+	// change or a revoked session it comes back signed out:
+	//
+	//   handler.Close(livetemplate.UserTopic(userID), "signed out")
+	//
+	// The same rules as Publish apply to topic.
+	Close(topic, reason string) error
+
 	// Remount re-runs Mount on every connection subscribed to topic (locally
 	// and, with a broadcaster, cross-instance), then sends each its diff.
 	// Use it when data Mount loads changed outside livetemplate, such as a
@@ -2004,6 +2016,28 @@ func (h *liveHandler) dispatchToTopic(topic string, excludeConn *session.Connect
 // before calling Publish (the same contract any external mutation has), so the
 // dispatch happens immediately rather than being queued for a post-action
 // drain.
+// Close ends every connection subscribed to topic. See LiveHandler.Close.
+func (h *liveHandler) Close(topic, reason string) error {
+	return h.Publish(topic, actionClose, map[string]interface{}{"reason": reason})
+}
+
+// closeGrace is how long a connection closed by LiveHandler.Close has to
+// flush its close frame before the server closes the socket itself.
+const closeGrace = 500 * time.Millisecond
+
+// closeByServer sends the close frame and then force-closes the connection,
+// so a client that ignores the frame cannot keep the session open.
+func closeByServer(connection *session.Connection, reason string) {
+	_ = connection.Send(WSCloseMessage, WSFormatCloseMessage(WSCloseByServer, reason))
+	go func() {
+		select {
+		case <-time.After(closeGrace):
+		case <-connection.Done():
+		}
+		_ = connection.Close()
+	}()
+}
+
 // Remount re-runs Mount on every connection subscribed to topic and sends
 // each one its diff. Use it when data a page loads in Mount changed outside
 // livetemplate (a database hook, a webhook, a job), so the page needs no
@@ -2037,6 +2071,11 @@ func (h *liveHandler) Publish(topic, action string, data map[string]interface{})
 // Called from the connection's event loop goroutine, so all state access is serialized.
 // Rate limiting is intentionally not applied — these are server-originated dispatches.
 func (h *liveHandler) handleDispatchedAction(connSt *connState, connection *session.Connection, req *session.DispatchRequest, userID string) {
+	if req.Action == actionClose {
+		reason, _ := req.Data["reason"].(string)
+		closeByServer(connection, reason)
+		return
+	}
 	connSt.clearErrors()
 
 	ctx := NewContext(context.Background(), req.Action, req.Data)

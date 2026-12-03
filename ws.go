@@ -51,6 +51,11 @@ const (
 	WSCloseProtocolError   = 1002
 	WSCloseAbnormalClosure = 1006
 	WSCloseServiceRestart  = 1012
+
+	// WSCloseByServer is the close code LiveHandler.Close sends: the
+	// application ended the connection on purpose (RFC 6455 reserves
+	// 4000-4999 for applications).
+	WSCloseByServer = 4000
 )
 
 // WSCloseError represents a WebSocket close message.
