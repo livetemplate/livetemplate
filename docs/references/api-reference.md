@@ -286,7 +286,7 @@ transports:
 enabled := ctx.GetBool("notifications")  // correct with and without JS
 ```
 | `Get` | `(key string) interface{}` | Get a raw value |
-| `Bind` | `(v interface{}) error` | Unmarshal action data into a struct |
+| `Bind` | `(v interface{}) error` | Unmarshal action data into a struct, converting each scalar to its field's type: `"9.50"` into a `float64`, `90210` into a `string` |
 | `BindAndValidate` | `(v interface{}, validate *validator.Validate) error` | Bind and validate in one step |
 
 ### HTTP Operations
