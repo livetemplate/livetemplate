@@ -136,6 +136,17 @@ type LiveHandler interface {
 	// logged, not returned (local fan-out still succeeds).
 	Publish(topic, action string, data map[string]interface{}) error
 
+	// Remount re-runs Mount on every connection subscribed to topic (locally
+	// and, with a broadcaster, cross-instance), then sends each its diff.
+	// Use it when data Mount loads changed outside livetemplate, such as a
+	// database hook, so the app keeps its loading code in Mount alone:
+	//
+	//   handler.Remount(livetemplate.UserTopic(ownerID))
+	//
+	// Mount sees ctx.Action()=="" and the connection's original connect kind,
+	// as on a connect. The same rules as Publish apply to topic.
+	Remount(topic string) error
+
 	// Func returns ServeHTTP as an http.HandlerFunc, for the stdlib entry
 	// points that take a function rather than an http.Handler.
 	//
@@ -246,6 +257,7 @@ type connState struct {
 	messagesMu  sync.RWMutex           // Mutex for thread-safe message access
 	groupID     string                 // Session/group ID for this connection
 	connectKind ConnectKind            // How the WebSocket connected (new connect or reconnect); zero on HTTP requests. A navigate re-mount reports it.
+	mountData   map[string]interface{} // Query params of the latest connect or navigate Mount; a Remount reuses them.
 }
 
 func (c *connState) setError(field, message string) {
@@ -719,6 +731,7 @@ func (h *liveHandler) handleWebSocket(w http.ResponseWriter, r *http.Request) {
 
 	// Use r.Context() (not context.Background()) so Mount/OnConnect cancel on disconnect (#303).
 	wsQueryData := send.QueryParamsToData(r)
+	connSt.mountData = wsQueryData
 	lifecycleCtx := NewContext(ctx, "", wsQueryData)
 	lifecycleCtx = lifecycleCtx.WithUserID(userID)
 	lifecycleCtx = lifecycleCtx.WithGroupID(groupID)
@@ -976,6 +989,7 @@ eventLoop:
 				start := h.metrics.Now()
 				newState, actionErr = callMount(h.config.Controller, connSt.state, actionCtx)
 				h.recordAction(start, actionErr)
+				connSt.mountData = msg.Data
 				if dropped := actionCtx.pendingAsyncOps(); len(dropped) > 0 {
 					slog.Warn("Async() calls in Mount (via navigate) are ignored (Async is only supported inside action handlers)",
 						slog.String("component", "live_handler"),
@@ -1985,6 +1999,14 @@ func (h *liveHandler) dispatchToTopic(topic string, excludeConn *session.Connect
 // before calling Publish (the same contract any external mutation has), so the
 // dispatch happens immediately rather than being queued for a post-action
 // drain.
+// Remount re-runs Mount on every connection subscribed to topic and sends
+// each one its diff. Use it when data a page loads in Mount changed outside
+// livetemplate (a database hook, a webhook, a job), so the page needs no
+// separate refresh action that repeats the loading code.
+func (h *liveHandler) Remount(topic string) error {
+	return h.Publish(topic, actionRemount, nil)
+}
+
 func (h *liveHandler) Publish(topic, action string, data map[string]interface{}) error {
 	if topic == "" {
 		return fmt.Errorf("livetemplate: cannot Publish to an empty topic")
@@ -2032,7 +2054,22 @@ func (h *liveHandler) handleDispatchedAction(connSt *connState, connection *sess
 		ctx = ctx.WithFormSchema(schema)
 	}
 
-	newState, err := h.dispatch(connSt.state, ctx)
+	var newState interface{}
+	var err error
+	if req.Action == actionRemount {
+		// Re-run Mount the way a connect does, so an app loads its data in
+		// one place. ctx.Action()=="" matches connect-time Mount; the
+		// connection keeps its connect kind and its latest query params.
+		ctx = ctx.WithAction("").WithConnectKind(connSt.connectKind).WithData(connSt.mountData)
+		newState, err = callMount(h.config.Controller, connSt.state, ctx)
+		if dropped := ctx.pendingAsyncOps(); len(dropped) > 0 {
+			slog.Warn("Async() calls in Mount (via Remount) are ignored (Async is only supported inside action handlers)",
+				slog.String("component", "live_handler"),
+				slog.Int("dropped", len(dropped)))
+		}
+	} else {
+		newState, err = h.dispatch(connSt.state, ctx)
+	}
 	if err != nil {
 		if !errors.Is(err, ErrMethodNotFound) {
 			slog.Warn("Dispatched action failed",

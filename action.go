@@ -48,6 +48,11 @@ const defaultFormAction = "submit"
 // DispatchWithState, so no controller method named "__navigate__" is required.
 const actionNavigate = "__navigate__"
 
+// actionRemount is a reserved server-side action name. A connection that
+// receives it from a topic or Session.TriggerAction re-runs Mount instead of
+// routing through DispatchWithState. LiveHandler.Remount publishes it.
+const actionRemount = "__remount__"
+
 // actionPing is a reserved WebSocket-only action name for the client liveness
 // heartbeat. The event loop replies with a tiny pong and skips the
 // action/render pipeline entirely — it exists so a client can detect a
