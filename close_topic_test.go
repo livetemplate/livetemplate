@@ -90,3 +90,54 @@ func TestClose_ForcesCloseWhenClientIgnoresFrame(t *testing.T) {
 		return // EOF or reset: the server closed it
 	}
 }
+
+// blockingController's Block action holds the connection event loop until
+// release closes, so the dispatch queue behind it fills up.
+type blockingController struct {
+	remountController
+	entered chan struct{}
+	release chan struct{}
+}
+
+func (c *blockingController) Block(s remountState, _ *Context) (remountState, error) {
+	select {
+	case c.entered <- struct{}{}:
+	default:
+	}
+	<-c.release
+	return s, nil
+}
+
+// A full dispatch queue drops new requests; Close must not go through it, or
+// a busy page would keep a revoked session.
+func TestClose_WorksWhenDispatchQueueIsFull(t *testing.T) {
+	ctrl := &blockingController{
+		remountController: remountController{store: &remountStore{values: map[string]string{}}},
+		entered:           make(chan struct{}, 1),
+		release:           make(chan struct{}),
+	}
+	defer close(ctrl.release)
+	_, wsURL, h := setupTopicServerH(t, ctrl, AsState(&remountState{}), `<div>{{.Msg}}</div>`,
+		WithAuthenticator(&fixedGroupAuth{groupID: "g"}), WithOpenTopics(), WithDispatchBufferSize(2))
+
+	ws := connectWS(t, wsURL+"?topic=news")
+	defer func() { _ = ws.Close() }()
+
+	_ = h.Publish("news", "Block", nil)
+	select {
+	case <-ctrl.entered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Block never started")
+	}
+	for i := 0; i < 10; i++ { // fill the 2-slot queue; the rest are dropped
+		_ = h.Publish("news", "Block", nil)
+	}
+
+	if err := h.Close("news", "revoked"); err != nil {
+		t.Fatal(err)
+	}
+	var ce *websocket.CloseError
+	if err := readUntilClosed(ws, 5*time.Second); !errors.As(err, &ce) || ce.Code != WSCloseByServer {
+		t.Fatalf("read error = %v, want a WSCloseByServer close while the event loop is blocked", err)
+	}
+}

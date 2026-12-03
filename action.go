@@ -53,9 +53,10 @@ const actionNavigate = "__navigate__"
 // routing through DispatchWithState. LiveHandler.Remount publishes it.
 const actionRemount = "__remount__"
 
-// actionClose is a reserved server-side action name. A connection that
-// receives it from a topic sends a close frame with the reason in
-// data["reason"] and is then closed. LiveHandler.Close publishes it.
+// actionClose is a reserved server-side action name that LiveHandler.Close
+// sends to other instances. handleTopicActionMessage closes the topic's
+// connections for it directly, with the reason in data["reason"]; it never
+// goes through a connection's dispatch queue.
 const actionClose = "__close__"
 
 // actionPing is a reserved WebSocket-only action name for the client liveness

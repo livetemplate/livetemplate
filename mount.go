@@ -2017,8 +2017,25 @@ func (h *liveHandler) dispatchToTopic(topic string, excludeConn *session.Connect
 // dispatch happens immediately rather than being queued for a post-action
 // drain.
 // Close ends every connection subscribed to topic. See LiveHandler.Close.
+//
+// It does not go through the dispatch queue, which drops a request when a
+// connection's queue is full: a revocation must not fail open. Local
+// subscribers are closed directly. Other instances get the reserved
+// __close__ action, which handleTopicActionMessage also applies directly, and
+// a failure to reach them is returned.
 func (h *liveHandler) Close(topic, reason string) error {
-	return h.Publish(topic, actionClose, map[string]interface{}{"reason": reason})
+	if err := validatePublishTopic(topic); err != nil {
+		return err
+	}
+	for _, conn := range h.registry.GetByTopicExcept(topic, nil, segmentMatch) {
+		closeByServer(conn, reason)
+	}
+	if tab, ok := h.config.PubSubBroadcaster.(pubsub.TopicActionBroadcaster); ok {
+		if err := tab.PublishToTopic(topic, actionClose, map[string]interface{}{"reason": reason}); err != nil {
+			return fmt.Errorf("livetemplate: Close reached local connections but not other instances: %w", err)
+		}
+	}
+	return nil
 }
 
 // closeGrace is how long a connection closed by LiveHandler.Close has to
@@ -2047,23 +2064,30 @@ func (h *liveHandler) Remount(topic string) error {
 }
 
 func (h *liveHandler) Publish(topic, action string, data map[string]interface{}) error {
-	if topic == "" {
-		return fmt.Errorf("livetemplate: cannot Publish to an empty topic")
-	}
 	if action == "" {
 		return fmt.Errorf("livetemplate: cannot Publish with an empty action")
+	}
+	if err := validatePublishTopic(topic); err != nil {
+		return err
+	}
+
+	h.dispatchToTopic(topic, nil, action, data)
+	return nil
+}
+
+// validatePublishTopic applies the send-side topic rules shared by Publish,
+// Remount and Close.
+func validatePublishTopic(topic string) error {
+	if topic == "" {
+		return fmt.Errorf("livetemplate: cannot Publish to an empty topic")
 	}
 	// Publish targets a concrete topic; "*" is Subscribe-only (same rule as ctx.Publish — reject, don't panic GetByTopicExcept).
 	if isPatternTopic(topic) {
 		return fmt.Errorf("livetemplate: cannot Publish to wildcard pattern %q — publish to a concrete topic; patterns are Subscribe-only", topic)
 	}
 	if !isReservedTopic(topic) {
-		if err := validateDeveloperTopic(topic); err != nil {
-			return err
-		}
+		return validateDeveloperTopic(topic)
 	}
-
-	h.dispatchToTopic(topic, nil, action, data)
 	return nil
 }
 
@@ -2071,11 +2095,6 @@ func (h *liveHandler) Publish(topic, action string, data map[string]interface{})
 // Called from the connection's event loop goroutine, so all state access is serialized.
 // Rate limiting is intentionally not applied — these are server-originated dispatches.
 func (h *liveHandler) handleDispatchedAction(connSt *connState, connection *session.Connection, req *session.DispatchRequest, userID string) {
-	if req.Action == actionClose {
-		reason, _ := req.Data["reason"].(string)
-		closeByServer(connection, reason)
-		return
-	}
 	connSt.clearErrors()
 
 	ctx := NewContext(context.Background(), req.Action, req.Data)
@@ -2626,6 +2645,16 @@ func (h *liveHandler) handleTopicActionMessage(msg *pubsub.GroupActionMessage) e
 			slog.String("component", "pubsub_handler"),
 			slog.String("topic", msg.Topic),
 			slog.String("action", msg.Action))
+		return nil
+	}
+
+	if msg.Action == actionClose {
+		// A revocation from another instance: close directly, never through
+		// the queue that can drop it (see liveHandler.Close).
+		reason, _ := msg.Data["reason"].(string)
+		for _, conn := range connections {
+			closeByServer(conn, reason)
+		}
 		return nil
 	}
 
