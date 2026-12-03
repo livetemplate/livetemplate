@@ -206,6 +206,7 @@ type mountConfig struct {
 	MaxConnectionsPerGroup int64                               // Maximum connections per group (0 = unlimited)
 	CookieMaxAge           time.Duration                       // Session cookie max age (default: 1 year)
 	UploadConfigs          map[string]uploadtypes.UploadConfig // Upload field configurations
+	uploadResolver         UploadResolver                      // WithUploadResolver; nil = declared configs as-is
 	wsBufferSize           int                                 // WebSocket send buffer size per connection (default: 50)
 	ProgressiveEnhancement bool                                // Enable non-JS form submission support with PRG pattern (default: true)
 	Capabilities           []string                            // Controller capabilities detected at setup (e.g., ["change"])
@@ -599,7 +600,8 @@ func (h *liveHandler) handleWebSocket(w http.ResponseWriter, r *http.Request) {
 
 	// Initialize upload registry for this connection
 	uploadRegistry := h.newUploadRegistry()
-	for name, config := range h.config.UploadConfigs {
+	for name := range h.config.UploadConfigs {
+		config, _ := h.uploadConfig(name)
 		if err := uploadRegistry.CreateUpload(name, config); err != nil {
 			slog.Warn("Failed to create upload",
 				slog.String("component", "live_handler"),
@@ -1440,7 +1442,8 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 
 	// Initialize upload registry for HTTP requests
 	uploadRegistry := h.newUploadRegistry()
-	for name, config := range h.config.UploadConfigs {
+	for name := range h.config.UploadConfigs {
+		config, _ := h.uploadConfig(name)
 		if err := uploadRegistry.CreateUpload(name, config); err != nil {
 			slog.Warn("Failed to create upload",
 				slog.String("component", "live_handler"),
@@ -1566,7 +1569,7 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 
 		values, serr := upload.StreamMultipart(r,
 			func(field string) bool {
-				c, ok := h.config.UploadConfigs[field]
+				c, ok := h.uploadConfig(field)
 				return ok && c.Mode == uploadtypes.UploadModeProxied
 			},
 			func(part *multipart.Part, values map[string][]string) error {
@@ -2016,6 +2019,19 @@ func (h *liveHandler) dispatchToTopic(topic string, excludeConn *session.Connect
 // before calling Publish (the same contract any external mutation has), so the
 // dispatch happens immediately rather than being queued for a post-action
 // drain.
+// uploadConfig returns the configuration for a declared upload, after the
+// app's UploadResolver, if any. The declared Mode, External and Dir always
+// win, because startup decisions depend on them.
+func (h *liveHandler) uploadConfig(name string) (uploadtypes.UploadConfig, bool) {
+	declared, ok := h.config.UploadConfigs[name]
+	if !ok || h.config.uploadResolver == nil {
+		return declared, ok
+	}
+	c := h.config.uploadResolver(name, declared)
+	c.Mode, c.External, c.Dir = declared.Mode, declared.External, declared.Dir
+	return c, true
+}
+
 // Close ends every connection subscribed to topic. See LiveHandler.Close.
 //
 // It does not go through the dispatch queue, which drops a request when a
@@ -2972,7 +2988,7 @@ const (
 // before any bytes are read; MaxFileSize is enforced mid-stream by LimitGuard.
 func (h *liveHandler) streamProxiedPart(part *multipart.Part, uploadRegistry uploadRegistry, ctx *Context) error {
 	field := part.FormName()
-	cfg := h.config.UploadConfigs[field]
+	cfg, _ := h.uploadConfig(field)
 
 	if err := upload.ValidateFileHeader(part.FileName(), part.Header.Get("Content-Type"), cfg); err != nil {
 		return err
@@ -3093,7 +3109,7 @@ func (h *liveHandler) reconstructHTTPUploadComplete(body []byte, uploadRegistry 
 // are skipped. MaxFileSize/Accept are enforced as on the WS-chunk path.
 func (h *liveHandler) stageVolumePart(part *multipart.Part, uploadRegistry uploadRegistry, sessionID string) error {
 	field := part.FormName()
-	cfg, ok := h.config.UploadConfigs[field]
+	cfg, ok := h.uploadConfig(field)
 	if !ok || cfg.Mode != uploadtypes.UploadModeVolume {
 		return nil
 	}
