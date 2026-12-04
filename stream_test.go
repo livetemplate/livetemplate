@@ -188,3 +188,21 @@ func TestStream_EventKeepsAsyncPending(t *testing.T) {
 		t.Fatalf("after the Async work finished, Pending = %q, want false", got)
 	}
 }
+
+// Streams that ended are forgotten on the next start, so dynamic keys do not
+// pile up on a long-lived connection.
+func TestStartStreams_ForgetsEndedStreams(t *testing.T) {
+	connSt := &connState{}
+	ended := func(key string) streamStart {
+		return streamStart{key: key, run: func(context.Context, func(any)) error { return nil }}
+	}
+	startStreams(connSt, nil, []streamStart{ended("row-1")})
+	<-connSt.streams["row-1"].done
+	startStreams(connSt, nil, []streamStart{ended("row-2")})
+	if _, ok := connSt.streams["row-1"]; ok {
+		t.Fatalf("an ended stream is still tracked: %v", connSt.streams)
+	}
+	if len(connSt.streams) != 1 {
+		t.Fatalf("tracked %d streams, want 1", len(connSt.streams))
+	}
+}

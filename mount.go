@@ -268,14 +268,14 @@ type wsReadMessage struct {
 type flashKey string
 
 type connState struct {
-	state       interface{}                   // Typed state (cloned per session)
-	messages    map[string]string             // keys: field errors (plain) + flash (prefixed with "_flash:"); note: flashExpiry below uses bare keys (typed as flashKey)
-	flashExpiry map[flashKey]time.Time        // keys: bare flash key WITHOUT "_flash:" prefix (typed flashKey, see comment above)
-	messagesMu  sync.RWMutex                  // Mutex for thread-safe message access
-	groupID     string                        // Session/group ID for this connection
-	connectKind ConnectKind                   // How the WebSocket connected (new connect or reconnect); zero on HTTP requests. A navigate re-mount reports it.
-	mountData   map[string]interface{}        // Query params of the latest connect or navigate Mount; a Remount reuses them.
-	streams     map[string]context.CancelFunc // Running Stream calls by key; touched only on the event loop.
+	state       interface{}              // Typed state (cloned per session)
+	messages    map[string]string        // keys: field errors (plain) + flash (prefixed with "_flash:"); note: flashExpiry below uses bare keys (typed as flashKey)
+	flashExpiry map[flashKey]time.Time   // keys: bare flash key WITHOUT "_flash:" prefix (typed flashKey, see comment above)
+	messagesMu  sync.RWMutex             // Mutex for thread-safe message access
+	groupID     string                   // Session/group ID for this connection
+	connectKind ConnectKind              // How the WebSocket connected (new connect or reconnect); zero on HTTP requests. A navigate re-mount reports it.
+	mountData   map[string]interface{}   // Query params of the latest connect or navigate Mount; a Remount reuses them.
+	streams     map[string]runningStream // Stream calls by key; touched only on the event loop.
 }
 
 func (c *connState) setError(field, message string) {

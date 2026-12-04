@@ -346,9 +346,7 @@ func (c *EnvConfig) ToOptions() []Option {
 }
 
 // envOptions returns the options New applies before the ones passed in code,
-// so code always wins. LoadEnvConfig's defaults match New's and ToOptions
-// skips them, so only LVT_* variables that are set change anything;
-// TestNew_ReadsEnvConfig checks that no variables means no options.
+// so code always wins. Only LVT_* variables that are set produce options.
 func envOptions() ([]Option, error) {
 	c, err := LoadEnvConfig()
 	if err != nil {

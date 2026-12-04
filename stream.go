@@ -95,29 +95,52 @@ func Stream[S any, E any](
 	})
 }
 
+// runningStream is one started Stream: cancel stops it, and done closes when
+// its subscribe loop has returned.
+type runningStream struct {
+	cancel context.CancelFunc
+	done   chan struct{}
+}
+
 // startStreams starts each queued stream for connection, replacing a running
-// stream with the same key. It runs on the connection event loop, the only
+// stream with the same key, and forgets streams that already ended, so
+// dynamic keys do not pile up. It runs on the connection event loop, the only
 // goroutine that touches connSt.streams; stopStreams cancels them all when
 // that loop exits.
 func startStreams(connSt *connState, connection *session.Connection, ops []streamStart) {
+	if len(ops) == 0 {
+		return
+	}
+	for key, rs := range connSt.streams {
+		select {
+		case <-rs.done:
+			rs.cancel()
+			delete(connSt.streams, key)
+		default:
+		}
+	}
 	for _, op := range ops {
 		if connSt.streams == nil {
-			connSt.streams = make(map[string]context.CancelFunc)
+			connSt.streams = make(map[string]runningStream)
 		}
-		if cancel, ok := connSt.streams[op.key]; ok {
-			cancel()
+		if rs, ok := connSt.streams[op.key]; ok {
+			rs.cancel()
 		}
 		ctx, cancel := context.WithCancel(context.Background())
-		connSt.streams[op.key] = cancel
-		go runStream(ctx, connection, op)
+		rs := runningStream{cancel: cancel, done: make(chan struct{})}
+		connSt.streams[op.key] = rs
+		go func() {
+			defer close(rs.done)
+			runStream(ctx, connection, op)
+		}()
 	}
 }
 
 // stopStreams cancels every running stream of a connection. The event loop
 // defers it, so a stream ends when its connection does.
 func stopStreams(connSt *connState) {
-	for _, cancel := range connSt.streams {
-		cancel()
+	for _, rs := range connSt.streams {
+		rs.cancel()
 	}
 }
 

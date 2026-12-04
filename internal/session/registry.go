@@ -60,8 +60,11 @@ type Connection struct {
 	// Actions enqueued here are processed by the connection's select-based event loop.
 	DispatchChan chan *DispatchRequest
 
-	// mergeWaiting is set while an EnqueueDispatchMerged call waits for room.
-	mergeWaiting atomic.Bool
+	// mergeMu guards mergeWaiting (an EnqueueDispatchMerged goroutine waits
+	// for room) and mergeAgain (a call arrived while it waited).
+	mergeMu      sync.Mutex
+	mergeWaiting bool
+	mergeAgain   bool
 
 	// subscribedTopics is the GC root Unregister() walks to evict this conn from
 	// byTopic/byTopicPattern (no reverse index — topics are many-to-many).
@@ -179,18 +182,45 @@ func (c *Connection) TryEnqueueDispatch(req *DispatchRequest) bool {
 	}
 }
 
+// afterMergeSend, when set by a test, runs between the waiter's send and its
+// check for calls that came in meanwhile: the window a lost remount hid in.
+var afterMergeSend atomic.Pointer[func()]
+
 // EnqueueDispatchMerged queues req without dropping it, for a request where
-// one run covers any number of calls, such as a remount. If the queue is
-// full, one goroutine waits for room or for the connection to close; calls
-// made while it waits merge into it, so a stuck connection holds at most one
-// waiter.
+// one run covers every call made before it runs, such as a remount. If the
+// queue is full, one goroutine waits for room or for the connection to close.
+// Calls made meanwhile merge into it, so a stuck connection holds at most one
+// waiter. Any call made after the waiter started makes it queue req once
+// more after the first, because the event loop may already be running the
+// first with the old data; so 100 calls on a stuck page cost two runs.
 func (c *Connection) EnqueueDispatchMerged(req *DispatchRequest) {
-	if c.TryEnqueueDispatch(req) || !c.mergeWaiting.CompareAndSwap(false, true) {
+	if c.TryEnqueueDispatch(req) {
 		return
 	}
+	c.mergeMu.Lock()
+	if c.mergeWaiting {
+		c.mergeAgain = true
+		c.mergeMu.Unlock()
+		return
+	}
+	c.mergeWaiting = true
+	c.mergeMu.Unlock()
+
 	go func() {
-		defer c.mergeWaiting.Store(false)
-		c.EnqueueDispatchWait(context.Background(), req)
+		for {
+			queued := c.EnqueueDispatchWait(context.Background(), req)
+			if hook := afterMergeSend.Load(); hook != nil {
+				(*hook)()
+			}
+			c.mergeMu.Lock()
+			if !queued || !c.mergeAgain {
+				c.mergeWaiting, c.mergeAgain = false, false
+				c.mergeMu.Unlock()
+				return
+			}
+			c.mergeAgain = false
+			c.mergeMu.Unlock()
+		}
 	}()
 }
 

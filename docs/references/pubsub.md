@@ -240,6 +240,8 @@ app.OnRecordAfterUpdateSuccess("todos").BindFunc(func(e *core.RecordEvent) error
 
 `Mount` sees `ctx.Action() == ""`, the connection's original connect kind, and the query params of its latest connect or navigate. If `Mount` returns an error, it is logged, the connection keeps its current state, and its streams keep running. The same topic rules as `Publish` apply.
 
+Cross-instance, a `__close__` or `__remount__` message from the broadcaster is trusted, so only your app instances may write to its Redis channels.
+
 A full dispatch queue drops a published action, but not a remount. The remount waits until the busy connection has room or closes, so `Remount` never blocks its caller and a busy page still reloads.
 
 ### `handler.Close(topic, reason)`

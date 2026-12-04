@@ -125,8 +125,11 @@ type CookieAuthenticator struct {
 }
 
 // NewCookieAuthenticator returns a CookieAuthenticator that reads cookieName
-// and resolves its value with lookup.
+// and resolves its value with lookup. It panics if lookup is nil.
 func NewCookieAuthenticator(cookieName string, lookup func(ctx context.Context, token string) (string, error)) *CookieAuthenticator {
+	if lookup == nil {
+		panic("livetemplate: NewCookieAuthenticator needs a lookup func")
+	}
 	return &CookieAuthenticator{cookieName: cookieName, lookup: lookup}
 }
 
