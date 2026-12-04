@@ -1,6 +1,7 @@
 package session
 
 import (
+	"runtime"
 	"testing"
 	"time"
 )
@@ -183,5 +184,37 @@ func TestRegistry_ConnectionAndGroupGauges(t *testing.T) {
 	registry.Unregister(b1)
 	if metrics.connections != 0 || metrics.groups != 0 {
 		t.Fatalf("after unregister: connections=%d groups=%d, want 0 and 0", metrics.connections, metrics.groups)
+	}
+}
+
+// Calls made while the queue is full merge into one waiter, so a stuck
+// connection cannot pile up goroutines.
+func TestEnqueueDispatchMerged_OneWaiterPerConnection(t *testing.T) {
+	conn := &Connection{DispatchChan: make(chan *DispatchRequest, 1), done: make(chan struct{})}
+	conn.EnqueueDispatch(&DispatchRequest{Action: "Busy"})
+
+	before := runtime.NumGoroutine()
+	for i := 0; i < 100; i++ {
+		conn.EnqueueDispatchMerged(&DispatchRequest{Action: "Remount"})
+	}
+	if extra := runtime.NumGoroutine() - before; extra > 1 {
+		t.Fatalf("100 merged calls on a full queue started %d goroutines, want at most 1", extra)
+	}
+
+	if got := (<-conn.DispatchChan).Action; got != "Busy" {
+		t.Fatalf("first request = %s, want Busy", got)
+	}
+	select {
+	case req := <-conn.DispatchChan:
+		if req.Action != "Remount" {
+			t.Fatalf("queued %s, want Remount", req.Action)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("the waiting remount never reached the queue")
+	}
+	select {
+	case req := <-conn.DispatchChan:
+		t.Fatalf("a second request was queued: %s; merged calls must queue once", req.Action)
+	case <-time.After(100 * time.Millisecond):
 	}
 }

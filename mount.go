@@ -1987,16 +1987,15 @@ func (h *liveHandler) dispatchToTopic(topic string, excludeConn *session.Connect
 }
 
 // enqueueTopicAction queues a topic action on conn. A full queue drops a
-// published action, but never a remount: that one waits in a goroutine for
-// room or for the connection to close, so a busy page still reloads.
+// published action, but never a remount, so a busy page still reloads.
+// Remounts that wait on one connection merge into one, because each re-runs
+// Mount against the latest data.
 func enqueueTopicAction(conn *session.Connection, req *session.DispatchRequest) {
-	if req.Action != actionRemount {
-		conn.EnqueueDispatch(req)
+	if req.Action == actionRemount {
+		conn.EnqueueDispatchMerged(req)
 		return
 	}
-	if !conn.TryEnqueueDispatch(req) {
-		go conn.EnqueueDispatchWait(context.Background(), req)
-	}
+	conn.EnqueueDispatch(req)
 }
 
 func resolveUpload(resolve UploadResolver, name string, declared uploadtypes.UploadConfig) (c uploadtypes.UploadConfig, err error) {

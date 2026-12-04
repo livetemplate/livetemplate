@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -58,6 +59,9 @@ type Connection struct {
 	// Dispatch channel for broadcast actions from other connections.
 	// Actions enqueued here are processed by the connection's select-based event loop.
 	DispatchChan chan *DispatchRequest
+
+	// mergeWaiting is set while an EnqueueDispatchMerged call waits for room.
+	mergeWaiting atomic.Bool
 
 	// subscribedTopics is the GC root Unregister() walks to evict this conn from
 	// byTopic/byTopicPattern (no reverse index — topics are many-to-many).
@@ -173,6 +177,21 @@ func (c *Connection) TryEnqueueDispatch(req *DispatchRequest) bool {
 	default:
 		return false
 	}
+}
+
+// EnqueueDispatchMerged queues req without dropping it, for a request where
+// one run covers any number of calls, such as a remount. If the queue is
+// full, one goroutine waits for room or for the connection to close; calls
+// made while it waits merge into it, so a stuck connection holds at most one
+// waiter.
+func (c *Connection) EnqueueDispatchMerged(req *DispatchRequest) {
+	if c.TryEnqueueDispatch(req) || !c.mergeWaiting.CompareAndSwap(false, true) {
+		return
+	}
+	go func() {
+		defer c.mergeWaiting.Store(false)
+		c.EnqueueDispatchWait(context.Background(), req)
+	}()
 }
 
 func (c *Connection) isDone() bool {
