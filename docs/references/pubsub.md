@@ -240,7 +240,7 @@ app.OnRecordAfterUpdateSuccess("todos").BindFunc(func(e *core.RecordEvent) error
 
 `Mount` sees `ctx.Action() == ""`, the connection's original connect kind, and the query params of its latest connect or navigate. If `Mount` returns an error, it is logged, the connection keeps its current state, and its streams keep running. The same topic rules as `Publish` apply.
 
-A `Subscribe` in the re-run `Mount` passes a topic ACL the connection's WebSocket upgrade request, as on connect, so a `Mount` that joins a developer topic works the same on a remount.
+A `Subscribe` in the re-run `Mount` passes a topic ACL the connection's WebSocket upgrade request, as on connect, so a `Mount` that joins a developer topic works the same on a remount. The request is the one from connect time, so its cookies and headers can be older than the user's current credentials.
 
 Cross-instance, a `__close__` or `__remount__` message from the broadcaster is trusted, so only your app instances may write to its Redis channels.
 

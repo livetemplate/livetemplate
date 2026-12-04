@@ -2175,10 +2175,7 @@ func validatePublishTopic(topic string) error {
 // handleDispatchedAction processes a broadcast action received via DispatchChan.
 // Called from the connection's event loop goroutine, so all state access is serialized.
 // Rate limiting is intentionally not applied — these are server-originated dispatches.
-// upgrade is the connection's WebSocket upgrade request. Only a remount uses
-// it: Remount re-runs this connection's Mount, so a topic ACL checks Mount's
-// Subscribe calls against the same request as on connect. Other dispatched
-// actions are server-originated and keep a request-less context.
+// Only a remount passes upgrade, the WebSocket upgrade request, to the topic ACL.
 func (h *liveHandler) handleDispatchedAction(connSt *connState, connection *session.Connection, req *session.DispatchRequest, userID string, upgrade *http.Request) {
 	connSt.clearErrors()
 

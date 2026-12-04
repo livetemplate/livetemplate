@@ -305,3 +305,41 @@ func TestRemount_TopicACLSeesUpgradeRequest(t *testing.T) {
 		t.Errorf("the ACL ran %d times with a nil request", n)
 	}
 }
+
+// joinController's Join subscribes from an action and reports the error.
+type joinController struct {
+	remountController
+	joined chan error
+}
+
+func (c *joinController) Join(s remountState, ctx *Context) (remountState, error) {
+	c.joined <- ctx.Subscribe("news")
+	return s, nil
+}
+
+// Only a remount gets the upgrade request: an action that Publish starts
+// keeps a request-less context, so its Subscribe to a guarded topic fails.
+func TestPublishedAction_TopicACLHasNoRequest(t *testing.T) {
+	ctrl := &joinController{
+		remountController: remountController{store: &remountStore{values: map[string]string{"news": "v1"}}},
+		joined:            make(chan error, 1),
+	}
+	acl := func(topic, _ string, r *http.Request) (bool, error) { return r != nil, nil }
+	_, wsURL, h := setupTopicServerH(t, ctrl, AsState(&remountState{}), `<div>{{.Msg}}</div>`,
+		WithAuthenticator(&fixedGroupAuth{groupID: "g"}), WithTopicACL(acl))
+
+	ws := connectWS(t, wsURL+"?topic=news")
+	defer func() { _ = ws.Close() }()
+
+	if err := h.Publish("news", "Join", nil); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-ctrl.joined:
+		if !errors.Is(err, ErrNoRequestContext) {
+			t.Errorf("Subscribe in a published action = %v, want ErrNoRequestContext", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Join never ran")
+	}
+}
