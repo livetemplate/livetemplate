@@ -226,3 +226,43 @@ func TestRemount_WorksWhenDispatchQueueIsFull(t *testing.T) {
 		}
 	}
 }
+
+// badTopicController fails Mount for the topic "bad".
+type badTopicController struct{ remountController }
+
+func (c *badTopicController) Mount(s remountState, ctx *Context) (remountState, error) {
+	if ctx.GetString("topic") == "bad" {
+		return s, errors.New("no such topic")
+	}
+	return c.remountController.Mount(s, ctx)
+}
+
+// A navigate whose Mount fails keeps the previous query params, so the next
+// Remount still loads the page the user is on.
+func TestRemount_AfterFailedNavigateKeepsParams(t *testing.T) {
+	ctrl := &badTopicController{remountController{store: &remountStore{values: map[string]string{"news": "v1"}}}}
+	_, wsURL, h := setupTopicServerH(t, ctrl, AsState(&remountState{}), `<div>{{.Msg}}</div>`,
+		WithAuthenticator(&fixedGroupAuth{groupID: "g"}), WithOpenTopics())
+	ws := connectWS(t, wsURL+"?topic=news")
+	defer func() { _ = ws.Close() }()
+
+	sendWSAction(t, ws, actionNavigate, map[string]interface{}{"topic": "bad"})
+	frames := wsFrameReader(t, ws)
+	time.Sleep(300 * time.Millisecond)
+
+	ctrl.store.set("news", "v4")
+	if err := h.Remount("news"); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.After(5 * time.Second)
+	for {
+		select {
+		case body := <-frames:
+			if strings.Contains(body, "news:v4") {
+				return
+			}
+		case <-deadline:
+			t.Fatal("Remount after a failed navigate did not reload the news page")
+		}
+	}
+}

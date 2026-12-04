@@ -42,7 +42,8 @@ type streamStart struct {
 //     data in Mount as well.
 //
 // On a plain HTTP request there is no connection to feed, so Stream does
-// nothing.
+// nothing. Like ctx.Publish, call it after any ctx.With* call: a stream queued
+// on a context that is then copied is lost.
 //
 //	func (c *Controller) Mount(s State, ctx *livetemplate.Context) (State, error) {
 //	    livetemplate.Stream(ctx, "prices", c.feed.Subscribe, func(s State, p Price) (State, error) {

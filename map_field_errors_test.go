@@ -69,3 +69,20 @@ func TestMapError_BecomesFieldErrors(t *testing.T) {
 		t.Fatal("no frame after the action")
 	}
 }
+
+type ptrFieldErr struct{ msg string }
+
+func (e *ptrFieldErr) Error() string { return e.msg }
+
+type ptrFieldErrs map[string]*ptrFieldErr
+
+func (m ptrFieldErrs) Error() string { return "invalid" }
+
+// A typed-nil pointer entry is skipped, not dereferenced.
+func TestFindFieldErrorMap_TypedNilEntry(t *testing.T) {
+	got := findFieldErrorMap(ptrFieldErrs{"title": {msg: "required"}, "email": nil})
+	want := MultiError{{Field: "title", Message: "required"}}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("findFieldErrorMap = %#v, want %#v", got, want)
+	}
+}

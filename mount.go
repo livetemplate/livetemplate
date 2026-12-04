@@ -2048,7 +2048,9 @@ func (h *liveHandler) remount(connSt *connState, ctx *Context, data map[string]i
 	start := h.metrics.Now()
 	newState, err := callMount(h.config.Controller, connSt.state, ctx)
 	h.recordAction(start, err)
-	connSt.mountData = data
+	if err == nil {
+		connSt.mountData = data
+	}
 	if dropped := ctx.pendingAsyncOps(); len(dropped) > 0 {
 		slog.Warn("Async() calls in Mount are ignored (Async is only supported inside action handlers)",
 			slog.String("component", "live_handler"),

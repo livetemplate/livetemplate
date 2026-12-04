@@ -186,7 +186,7 @@ func (c *Controller) Register(state State, ctx *livetemplate.Context) (State, er
 
 ### Errors from validation libraries
 
-An action error whose type is a map from field name to error becomes field errors too, one per entry, sorted by field name. This applies to action methods; an error from `Mount` is handled as before. Validation libraries return this shape, for example ozzo-validation's `validation.Errors`, which PocketBase's `app.Save` returns. Each entry's message is its `Error()` text, so a nested map becomes one message for its top-level field. It works through `%w` wrapping and `errors.Join`:
+An action error whose type is a map from field name to error becomes field errors too, one per entry, sorted by field name. This applies to action methods; an error from `Mount` is handled as before. Validation libraries return this shape, for example ozzo-validation's `validation.Errors`, which PocketBase's `app.Save` returns. Each entry's message is its `Error()` text, so a nested map becomes one message for its top-level field. The field errors replace the whole error: a wrapping message such as `save task:` goes to the debug log, not the page. In an `errors.Join`, the first map found is used. It works through `%w` wrapping and `errors.Join`:
 
 ```go
 func (c *Controller) Save(state State, ctx *livetemplate.Context) (State, error) {

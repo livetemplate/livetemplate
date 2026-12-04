@@ -483,8 +483,8 @@ var errorType = reflect.TypeOf((*error)(nil)).Elem()
 // a map from field name to error, so each entry shows beside its field.
 // Validation libraries return this shape, for example ozzo-validation's
 // validation.Errors, which PocketBase's app.Save returns. It walks %w
-// wrapping and errors.Join branches, sorts by key, skips nil entries, and
-// returns nil when err holds no such map.
+// wrapping and errors.Join branches and uses the first map it finds, sorts by
+// key, skips nil entries, and returns nil when err holds no such map.
 func findFieldErrorMap(err error) MultiError {
 	if err == nil {
 		return nil
@@ -496,7 +496,11 @@ func findFieldErrorMap(err error) MultiError {
 		sort.Slice(keys, func(i, j int) bool { return keys[i].String() < keys[j].String() })
 		var m MultiError
 		for _, k := range keys {
-			if fe, ok := v.MapIndex(k).Interface().(error); ok && fe != nil {
+			ev := v.MapIndex(k)
+			if (ev.Kind() == reflect.Interface || ev.Kind() == reflect.Pointer) && ev.IsNil() {
+				continue // also a typed-nil pointer, whose Error() could panic
+			}
+			if fe, ok := ev.Interface().(error); ok {
 				m = append(m, FieldError{Field: k.String(), Message: fe.Error()})
 			}
 		}
