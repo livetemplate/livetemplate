@@ -293,18 +293,7 @@ In those cases capture the session in `OnConnect` under a mutex, cancel from `On
 
 ```go
 func (c *Controller) Mount(s State, ctx *livetemplate.Context) (State, error) {
-    livetemplate.Stream(ctx, "prices", func(sctx context.Context, emit func(Price)) error {
-        sub := c.feed.Subscribe()
-        defer sub.Close() // runs when the connection closes
-        for {
-            select {
-            case p := <-sub.C:
-                emit(p)
-            case <-sctx.Done():
-                return nil
-            }
-        }
-    }, func(s State, p Price) (State, error) {
+    livetemplate.Stream(ctx, "prices", c.feed.Subscribe, func(s State, p Price) (State, error) {
         s.Prices[p.Symbol] = p
         return s, nil
     })
@@ -312,10 +301,20 @@ func (c *Controller) Mount(s State, ctx *livetemplate.Context) (State, error) {
 }
 ```
 
-- `run` starts in its own goroutine after the render that called `Stream` reaches the client. Its context ends when the connection closes, so clean up there.
+`c.feed.Subscribe` is any `func(context.Context) (<-chan Price, error)`. Its context ends when the connection closes, so the source must unsubscribe and stop sending then:
+
+```go
+func (f *Feed) Subscribe(ctx context.Context) (<-chan Price, error) {
+    ch := f.add()
+    go func() { <-ctx.Done(); f.remove(ch) }()
+    return ch, nil
+}
+```
+
+- `subscribe` runs in its own goroutine after the render that called `Stream` reaches the client. livetemplate reads the channel until the connection closes or the channel closes.
 - `apply` runs on the connection's event loop for each event, against the current state, and the connection re-renders.
-- `emit` blocks until the event loop has room, so a running stream never drops an event. A slow page slows its own producer.
-- Starting a key that is already running cancels the old run first. A `Mount` that runs again, on navigate or `handler.Remount`, restarts its stream instead of adding a second one. Events the old run emitted but the page has not applied yet are discarded, so a source without replay can miss changes during the restart. Load the current data in `Mount` as well.
+- livetemplate reads the next event only when the event loop has room, so a running stream never drops an event. A slow page slows its own source.
+- Starting a key that is already running cancels the old one first. A `Mount` that runs again, on navigate or `handler.Remount`, restarts its stream instead of adding a second one. Events read but not yet applied are discarded, so a source without replay can miss changes during the restart. Load the current data in `Mount` as well.
 - On a plain HTTP request there is no connection, so `Stream` does nothing.
 
 ### Real-time Notifications (legacy `sync.Map` pattern)

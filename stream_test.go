@@ -25,23 +25,23 @@ func (c *streamController) Mount(s streamState, ctx *Context) (streamState, erro
 	if err := ctx.Subscribe("feed"); err != nil {
 		return s, err
 	}
-	Stream(ctx, "feed", func(sctx context.Context, emit func(string)) error {
-		c.active.Add(1)
-		c.runs.Add(1)
-		defer c.active.Add(-1)
-		for {
-			select {
-			case v := <-c.feed:
-				emit(v)
-			case <-sctx.Done():
-				return nil
-			}
-		}
-	}, func(s streamState, v string) (streamState, error) {
+	Stream(ctx, "feed", c.subscribe, func(s streamState, v string) (streamState, error) {
 		s.Last = v
 		return s, nil
 	})
 	return s, nil
+}
+
+// subscribe hands out the shared feed and counts the stream as active until
+// its context ends.
+func (c *streamController) subscribe(sctx context.Context) (<-chan string, error) {
+	c.runs.Add(1)
+	c.active.Add(1)
+	go func() {
+		<-sctx.Done()
+		c.active.Add(-1)
+	}()
+	return c.feed, nil
 }
 
 func waitFor(t *testing.T, what string, cond func() bool) {

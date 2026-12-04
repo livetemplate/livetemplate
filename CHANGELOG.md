@@ -22,9 +22,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `topic` with close code `WSCloseByServer` (4000), and closes the socket
   itself if the client ignores the frame. It never goes through the dispatch
   queue, so a busy page cannot miss it.
-- **`livetemplate.Stream(ctx, key, run, apply)`** feeds outside events into
-  one connection until it closes. `emit` blocks instead of dropping, and a
-  restarted key replaces the old stream.
+- **`livetemplate.Stream(ctx, key, subscribe, apply)`** feeds the events of a
+  channel into one connection until it closes. livetemplate runs the read
+  loop, waits for room instead of dropping events, and a restarted key
+  replaces the old stream.
 - **`WithUploadResolver`** changes a declared upload's limits while the app
   runs, from the next page load.
 

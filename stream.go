@@ -9,7 +9,7 @@ import (
 )
 
 // streamStart is one Stream call, queued on the Context until the connection
-// event loop starts it.
+// event loop starts it. run reads the source and calls emit for each event.
 type streamStart struct {
 	key   string
 	run   func(ctx context.Context, emit func(any)) error
@@ -20,51 +20,59 @@ type streamStart struct {
 // long as it stays open: a database change feed, a message broker, a file
 // watcher. Call it from Mount or an action.
 //
-//   - run starts in its own goroutine after the render that called Stream
-//     reaches the client. It calls emit for each event and returns when ctx is
-//     done, which happens when the connection closes. Clean up there.
+//   - subscribe runs in its own goroutine after the render that called Stream
+//     reaches the client, and returns the channel of events. Its ctx ends
+//     when the connection closes; the source must then stop sending, and may
+//     close the channel. livetemplate reads the channel until ctx ends or the
+//     channel closes.
 //   - apply runs on the connection event loop for each event, against the
 //     current state, like a dispatched action, and the connection re-renders.
-//   - emit blocks until the event loop has room, so a running stream never
-//     drops an event; a slow page slows its own producer.
+//   - livetemplate takes the next event only when the event loop has room, so
+//     a running stream never drops an event; a slow page slows its own source.
 //   - key names the stream within the connection. Starting a key that is
-//     already running cancels the old run first, so a Mount that runs again
+//     already running cancels the old one first, so a Mount that runs again
 //     (navigate, Remount) restarts its stream instead of adding a second one.
-//     Events the old run emitted but the page has not applied yet are
-//     discarded, and run must resubscribe; a source without replay can miss
-//     what happens in between, so load current data in Mount as well.
+//     Events read from the old channel but not applied yet are discarded; a
+//     source without replay can miss what happens in between, so load current
+//     data in Mount as well.
 //
 // On a plain HTTP request there is no connection to feed, so Stream does
 // nothing.
 //
 //	func (c *Controller) Mount(s State, ctx *livetemplate.Context) (State, error) {
-//	    livetemplate.Stream(ctx, "prices", func(sctx context.Context, emit func(Price)) error {
-//	        sub := c.feed.Subscribe()
-//	        defer sub.Close()
-//	        for {
-//	            select {
-//	            case p := <-sub.C:
-//	                emit(p)
-//	            case <-sctx.Done():
-//	                return nil
-//	            }
-//	        }
-//	    }, func(s State, p Price) (State, error) {
+//	    livetemplate.Stream(ctx, "prices", c.feed.Subscribe, func(s State, p Price) (State, error) {
 //	        s.Prices[p.Symbol] = p
 //	        return s, nil
 //	    })
 //	    return s, nil
 //	}
+//
+// Here c.feed.Subscribe is a func(context.Context) (<-chan Price, error) that
+// unsubscribes when its context ends.
 func Stream[S any, E any](
 	ctx *Context,
 	key string,
-	run func(ctx context.Context, emit func(E)) error,
+	subscribe func(ctx context.Context) (<-chan E, error),
 	apply func(s S, event E) (S, error),
 ) {
 	ctx.pendingStreams = append(ctx.pendingStreams, streamStart{
 		key: key,
 		run: func(c context.Context, emit func(any)) error {
-			return run(c, func(e E) { emit(e) })
+			events, err := subscribe(c)
+			if err != nil {
+				return err
+			}
+			for {
+				select {
+				case e, ok := <-events:
+					if !ok {
+						return nil
+					}
+					emit(e)
+				case <-c.Done():
+					return nil
+				}
+			}
 		},
 		apply: func(state any, event any) (any, error) {
 			s, ok := state.(S)
