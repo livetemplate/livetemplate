@@ -1074,7 +1074,7 @@ eventLoop:
 				h.handleAsyncCompletion(connSt, connection, req)
 				continue
 			}
-			h.handleDispatchedAction(connSt, connection, req, userID)
+			h.handleDispatchedAction(connSt, connection, req, userID, r)
 		}
 	}
 
@@ -2175,13 +2175,18 @@ func validatePublishTopic(topic string) error {
 // handleDispatchedAction processes a broadcast action received via DispatchChan.
 // Called from the connection's event loop goroutine, so all state access is serialized.
 // Rate limiting is intentionally not applied — these are server-originated dispatches.
-func (h *liveHandler) handleDispatchedAction(connSt *connState, connection *session.Connection, req *session.DispatchRequest, userID string) {
+// Only a remount passes upgrade, the WebSocket upgrade request, to the topic ACL.
+func (h *liveHandler) handleDispatchedAction(connSt *connState, connection *session.Connection, req *session.DispatchRequest, userID string, upgrade *http.Request) {
 	connSt.clearErrors()
 
 	ctx := NewContext(context.Background(), req.Action, req.Data)
 	ctx = ctx.WithUserID(userID)
 	ctx = ctx.WithGroupID(connSt.groupID)
-	ctx = ctx.WithTopicSubscriber(h.topicSubscriberFor(connection, nil))
+	var aclRequest *http.Request
+	if req.Action == actionRemount {
+		aclRequest = upgrade
+	}
+	ctx = ctx.WithTopicSubscriber(h.topicSubscriberFor(connection, aclRequest))
 	ctx = ctx.WithFlashSetter(connSt)
 	// Wire Session so dispatched actions (from Publish fan-out or
 	// Session.TriggerAction) can also call ctx.Session().TriggerAction

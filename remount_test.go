@@ -3,6 +3,7 @@ package livetemplate
 import (
 	"context"
 	"errors"
+	"net/http"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -264,5 +265,81 @@ func TestRemount_AfterFailedNavigateKeepsParams(t *testing.T) {
 		case <-deadline:
 			t.Fatal("Remount after a failed navigate did not reload the news page")
 		}
+	}
+}
+
+// A Mount that subscribes to a developer topic still works on a remount when
+// a topic ACL guards the topic: the ACL sees the WebSocket upgrade request,
+// as it did on connect, instead of denying a request-less context.
+func TestRemount_TopicACLSeesUpgradeRequest(t *testing.T) {
+	store := &remountStore{values: map[string]string{"news": "v1"}}
+	ctrl := &remountController{store: store}
+	var nilRequests atomic.Int32
+	acl := func(topic, _ string, r *http.Request) (bool, error) {
+		if r == nil {
+			nilRequests.Add(1)
+			return false, nil
+		}
+		return topic == "news", nil
+	}
+	_, wsURL, h := setupTopicServerH(t, ctrl, AsState(&remountState{}), `<div>{{.Msg}}</div>`,
+		WithAuthenticator(&fixedGroupAuth{groupID: "g"}), WithTopicACL(acl))
+
+	ws := connectWS(t, wsURL+"?topic=news")
+	defer func() { _ = ws.Close() }()
+	frames := wsFrameReader(t, ws)
+
+	store.set("news", "v2")
+	if err := h.Remount("news"); err != nil {
+		t.Fatalf("Remount: %v", err)
+	}
+	select {
+	case body := <-frames:
+		if !strings.Contains(body, "news:v2") {
+			t.Errorf("got %s, want a diff with news:v2", body)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("no frame after Remount: the ACL refused the re-run Mount's Subscribe")
+	}
+	if n := nilRequests.Load(); n != 0 {
+		t.Errorf("the ACL ran %d times with a nil request", n)
+	}
+}
+
+// joinController's Join subscribes from an action and reports the error.
+type joinController struct {
+	remountController
+	joined chan error
+}
+
+func (c *joinController) Join(s remountState, ctx *Context) (remountState, error) {
+	c.joined <- ctx.Subscribe("news")
+	return s, nil
+}
+
+// Only a remount gets the upgrade request: an action that Publish starts
+// keeps a request-less context, so its Subscribe to a guarded topic fails.
+func TestPublishedAction_TopicACLHasNoRequest(t *testing.T) {
+	ctrl := &joinController{
+		remountController: remountController{store: &remountStore{values: map[string]string{"news": "v1"}}},
+		joined:            make(chan error, 1),
+	}
+	acl := func(topic, _ string, r *http.Request) (bool, error) { return r != nil, nil }
+	_, wsURL, h := setupTopicServerH(t, ctrl, AsState(&remountState{}), `<div>{{.Msg}}</div>`,
+		WithAuthenticator(&fixedGroupAuth{groupID: "g"}), WithTopicACL(acl))
+
+	ws := connectWS(t, wsURL+"?topic=news")
+	defer func() { _ = ws.Close() }()
+
+	if err := h.Publish("news", "Join", nil); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-ctrl.joined:
+		if !errors.Is(err, ErrNoRequestContext) {
+			t.Errorf("Subscribe in a published action = %v, want ErrNoRequestContext", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Join never ran")
 	}
 }

@@ -5,6 +5,15 @@ All notable changes to LiveTemplate will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- **`Remount` works with `WithTopicACL`.** The re-run `Mount` had no HTTP
+  request, so a topic ACL refused its `Subscribe` to a developer topic, and
+  the remount failed with only a warning in the log. The ACL now gets the
+  connection's WebSocket upgrade request, as on connect.
+
 ## [v0.29.0] - 2026-12-04
 
 ### Added
