@@ -100,3 +100,29 @@ func TestUploadResolver_ReadsConfigPerUpload(t *testing.T) {
 		t.Error("the raised limit did not apply to the next upload")
 	}
 }
+
+// A negative limit from the resolver would mean no limit, so core keeps the
+// declared config instead.
+func TestUploadResolver_NegativeLimitKeepsDeclared(t *testing.T) {
+	for name, bad := range map[string]func(*UploadConfig){
+		"MaxFileSize": func(c *UploadConfig) { c.MaxFileSize = -1 },
+		"MaxEntries":  func(c *UploadConfig) { c.MaxEntries = -1 },
+		"ChunkSize":   func(c *UploadConfig) { c.ChunkSize = -1 },
+		"panic":       func(*UploadConfig) { panic("boom") },
+	} {
+		tmpl, err := New("test",
+			WithUpload("cover", UploadConfig{MaxFileSize: 10, MaxEntries: 1}),
+			WithUploadResolver(func(_ string, c UploadConfig) UploadConfig { bad(&c); return c }),
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if tmpl, err = tmpl.Parse(`<div></div>`); err != nil {
+			t.Fatal(err)
+		}
+		h := tmpl.Handle(&volumeController{}, AsState(&volumeState{})).(*liveHandler)
+		if c, _ := h.uploadConfig("cover"); c.MaxFileSize != 10 || c.MaxEntries != 1 || c.ChunkSize != 0 {
+			t.Errorf("%s: config = %+v, want the declared MaxFileSize 10, MaxEntries 1", name, c)
+		}
+	}
+}

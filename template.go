@@ -731,7 +731,8 @@ type UploadResolver func(name string, declared uploadtypes.UploadConfig) uploadt
 //
 // It runs for every connection and request, so keep it cheap and safe to
 // call from many goroutines at once. Each connection or request resolves
-// once, and a panicking resolver falls back to the declared config.
+// once. A resolver that panics or returns a negative limit falls back to the
+// declared config.
 //
 // The upload must still be declared with WithUpload, because startup
 // decisions (temp storage, streaming) depend on which uploads exist. The

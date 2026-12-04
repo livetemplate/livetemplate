@@ -123,14 +123,14 @@ type AsyncCompletion struct {
 // EnqueueDispatchWait is EnqueueDispatch without the drop: it blocks until
 // the event loop has room, the connection closes, or ctx ends, and reports
 // whether the request was queued. Streams use it so an event is never
-// silently lost, and a replaced stream stops waiting.
+// silently lost, and a replaced stream stops waiting. Unlike EnqueueDispatch
+// it does not count a publish, because stream events are not publishes.
 func (c *Connection) EnqueueDispatchWait(ctx context.Context, req *DispatchRequest) bool {
 	if c.DispatchChan == nil {
 		return false
 	}
 	select {
 	case c.DispatchChan <- req:
-		c.dispatchSent()
 		return true
 	case <-c.done:
 		return false
@@ -209,6 +209,9 @@ func (c *Connection) EnqueueDispatchMerged(req *DispatchRequest) {
 	go func() {
 		for {
 			queued := c.EnqueueDispatchWait(context.Background(), req)
+			if queued {
+				c.dispatchSent()
+			}
 			if hook := afterMergeSend.Load(); hook != nil {
 				(*hook)()
 			}

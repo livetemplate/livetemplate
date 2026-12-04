@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"mime/multipart"
 	"net/http"
 	"net/url"
@@ -2001,7 +2002,7 @@ func enqueueTopicAction(conn *session.Connection, req *session.DispatchRequest) 
 func resolveUpload(resolve UploadResolver, name string, declared uploadtypes.UploadConfig) (c uploadtypes.UploadConfig, err error) {
 	defer func() {
 		if r := recover(); r != nil {
-			err = fmt.Errorf("%v", r)
+			err = fmt.Errorf("panicked: %v", r)
 		}
 	}()
 	return resolve(name, declared), nil
@@ -2026,8 +2027,12 @@ func (h *liveHandler) uploadConfig(name string) (uploadtypes.UploadConfig, bool)
 		return declared, ok
 	}
 	c, err := resolveUpload(h.config.uploadResolver, name, declared)
+	if err == nil && (c.MaxFileSize < 0 || c.MaxEntries < 0 || c.ChunkSize < 0) {
+		// A negative MaxFileSize would mean no limit: fail closed instead.
+		err = fmt.Errorf("negative limit (MaxFileSize %d, MaxEntries %d, ChunkSize %d)", c.MaxFileSize, c.MaxEntries, c.ChunkSize)
+	}
 	if err != nil {
-		slog.Warn("UploadResolver panicked; using the declared config",
+		slog.Warn("UploadResolver failed; using the declared config",
 			slog.String("component", "live_handler"),
 			slog.String("upload_name", name),
 			slog.Any("error", err))
@@ -2049,7 +2054,7 @@ func (h *liveHandler) remount(connSt *connState, ctx *Context, data map[string]i
 	newState, err := callMount(h.config.Controller, connSt.state, ctx)
 	h.recordAction(start, err)
 	if err == nil {
-		connSt.mountData = data
+		connSt.mountData = maps.Clone(data) // Mount may change ctx.Data() later
 	}
 	if dropped := ctx.pendingAsyncOps(); len(dropped) > 0 {
 		slog.Warn("Async() calls in Mount are ignored (Async is only supported inside action handlers)",
