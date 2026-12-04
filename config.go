@@ -64,7 +64,7 @@ type EnvConfig struct {
 	// ShutdownTimeout caps how long LiveHandler.Shutdown waits for connections
 	// to close before it force-closes them. An earlier deadline on the context
 	// passed to Shutdown still wins. 0 leaves that context as the only bound.
-	// Default: 30 seconds
+	// Default: 0, the same as New
 	// Environment: LVT_SHUTDOWN_TIMEOUT
 	// Example: "30s", "1m", "500ms"
 	ShutdownTimeout time.Duration
@@ -124,7 +124,7 @@ func LoadEnvConfig() (*EnvConfig, error) {
 		DevMode:                false,
 		WebSocketDisabled:      false,
 		LoadingDisabled:        false,
-		ShutdownTimeout:        30 * time.Second,
+		ShutdownTimeout:        0, // no cap; Shutdown's context bounds the wait
 		LogLevel:               "info",
 		MetricsEnabled:         true,
 		ProgressiveEnhancement: true, // Default: enabled for non-JS form support
@@ -343,6 +343,19 @@ func (c *EnvConfig) ToOptions() []Option {
 	}
 
 	return opts
+}
+
+// envOptions returns the options New applies before the ones passed in code,
+// so code always wins. Only LVT_* variables that are set produce options.
+func envOptions() ([]Option, error) {
+	c, err := LoadEnvConfig()
+	if err != nil {
+		return nil, err
+	}
+	if err := c.Validate(); err != nil {
+		return nil, err
+	}
+	return c.ToOptions(), nil
 }
 
 // Validate checks that the configuration is valid.

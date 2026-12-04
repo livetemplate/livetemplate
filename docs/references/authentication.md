@@ -123,7 +123,30 @@ User "bob" in Tab 1   → groupID = "bob" (isolated from alice)
 
 **Production recommendation:** Consider implementing a custom `Authenticator` with JWT tokens, OAuth, or session cookies from existing auth middleware.
 
-## Configuration Options
+### CookieAuthenticator
+
+For apps whose own sign-in sets a token cookie, such as a PocketBase auth token or a session-store ID. You give it the cookie name and a function that maps the token to a user ID:
+
+```go
+auth := livetemplate.NewCookieAuthenticator("pb_auth",
+    func(ctx context.Context, token string) (string, error) {
+        rec, err := app.FindAuthRecordByToken(token, core.TokenTypeAuth)
+        if err != nil {
+            return "", err
+        }
+        return rec.Id, nil
+    })
+
+tmpl, err := livetemplate.New("app", livetemplate.WithAuthenticator(auth))
+```
+
+How it works:
+- A signed-in user's session group is `user:` plus their user ID, so all their tabs and devices share state. The prefix keeps signed-in groups apart from anonymous `anon-` groups.
+- `lookup` runs on every HTTP request and WebSocket connect. If it queries a database, cache the result for a short time.
+- A request with no cookie, or a token that `lookup` rejects, is signed out and gets the `AnonymousAuthenticator` group. A stale cookie never locks anyone out of the sign-in page.
+- A `lookup` error that wraps `livetemplate.ErrAuthUnavailable` fails the request with 401 and an error log. Return it when the auth store itself is down, so an outage doesn't show signed-in users the signed-out page. Any other error signs the request out, so wrap transient database errors: `return "", fmt.Errorf("%w: %v", livetemplate.ErrAuthUnavailable, err)`.
+- A user ID returned together with an error is never trusted.
+
 
 ### WithAuthenticator
 

@@ -287,6 +287,99 @@ That is the whole controller. `Async` supplies what the manual version had to bu
 
 In those cases capture the session in `OnConnect` under a mutex, cancel from `OnDisconnect`, and check `jobCtx.Done()` before notifying — the shape the table above replaces.
 
+### Following an outside event source with `Stream`
+
+`livetemplate.Stream` feeds events from outside livetemplate into one connection for as long as it stays open: a database change feed, a broker, a file watcher. Call it from `Mount` or an action. This complete app has a `Feed` that any code in the app publishes prices to, and a page that shows them live.
+
+```go
+type Price struct {
+    Symbol string
+    Value  float64
+}
+
+// Feed sends each price to every open page. Code outside livetemplate calls
+// Publish: a ticker, a webhook, a database change feed.
+type Feed struct {
+    mu   sync.Mutex
+    subs map[chan Price]struct{}
+}
+
+func NewFeed() *Feed { return &Feed{subs: map[chan Price]struct{}{}} }
+
+// Subscribe gives one page its own channel and removes it when the page
+// closes, which ends ctx.
+func (f *Feed) Subscribe(ctx context.Context) (<-chan Price, error) {
+    ch := make(chan Price, 16)
+    f.mu.Lock()
+    f.subs[ch] = struct{}{}
+    f.mu.Unlock()
+    go func() {
+        <-ctx.Done()
+        f.mu.Lock()
+        delete(f.subs, ch)
+        f.mu.Unlock()
+    }()
+    return ch, nil
+}
+
+// Publish sends p to every page. A page whose channel is full misses p
+// instead of slowing the others down.
+func (f *Feed) Publish(p Price) {
+    f.mu.Lock()
+    defer f.mu.Unlock()
+    for ch := range f.subs {
+        select {
+        case ch <- p:
+        default:
+        }
+    }
+}
+
+type PricesState struct {
+    Prices map[string]float64
+}
+
+type PricesController struct {
+    feed *Feed
+}
+
+func (c *PricesController) Mount(s PricesState, ctx *livetemplate.Context) (PricesState, error) {
+    livetemplate.Stream(ctx, "prices", c.feed.Subscribe, func(s PricesState, p Price) (PricesState, error) {
+        s.Prices[p.Symbol] = p.Value
+        return s, nil
+    })
+    return s, nil
+}
+
+func main() {
+    tmpl, err := livetemplate.New("prices")
+    if err != nil {
+        log.Fatal(err)
+    }
+    if _, err := tmpl.Parse(`<ul>{{range $sym, $v := .Prices}}<li>{{$sym}}: {{$v}}</li>{{end}}</ul>`); err != nil {
+        log.Fatal(err)
+    }
+
+    feed := NewFeed()
+    h := tmpl.Handle(&PricesController{feed: feed},
+        livetemplate.AsState(&PricesState{Prices: map[string]float64{}}))
+    http.Handle("/prices", h)
+
+    // Anywhere in the app: every open /prices page re-renders.
+    go feed.Publish(Price{Symbol: "ACME", Value: 12.5})
+
+    log.Fatal(http.ListenAndServe(":8080", nil))
+}
+```
+
+`Stream` takes any `func(context.Context) (<-chan E, error)` as its source. Its context ends when the page closes, so the source must unsubscribe and stop sending then, as `Feed.Subscribe` does.
+
+- `subscribe` runs in its own goroutine after the render that called `Stream` reaches the client. livetemplate reads the channel until the connection closes or the channel closes.
+- `apply` runs on the connection's event loop for each event, against the current state, and the connection re-renders.
+- livetemplate reads the next event only when the event loop has room, so a running stream never drops an event. A slow page slows its own source.
+- Starting a key that is already running cancels the old one first. A `Mount` that runs again, on navigate or `handler.Remount`, restarts its stream instead of adding a second one. Events read but not yet applied are discarded, so a source without replay can miss changes during the restart. Load the current data in `Mount` as well.
+- On a plain HTTP request there is no connection, so `Stream` does nothing.
+
 ### Real-time Notifications (legacy `sync.Map` pattern)
 
 Push notifications from any part of your application.

@@ -3,9 +3,11 @@
 package session
 
 import (
+	"context"
 	"log/slog"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -58,6 +60,12 @@ type Connection struct {
 	// Actions enqueued here are processed by the connection's select-based event loop.
 	DispatchChan chan *DispatchRequest
 
+	// mergeMu guards mergeWaiting (an EnqueueDispatchMerged goroutine waits
+	// for room) and mergeAgain (a call arrived while it waited).
+	mergeMu      sync.Mutex
+	mergeWaiting bool
+	mergeAgain   bool
+
 	// subscribedTopics is the GC root Unregister() walks to evict this conn from
 	// byTopic/byTopicPattern (no reverse index — topics are many-to-many).
 	// Accessed only under ConnectionRegistry.mu, so it needs no separate lock.
@@ -106,6 +114,35 @@ type AsyncCompletion struct {
 	Result any
 	Err    error
 	Apply  func(state any, result any, err error) (any, error)
+
+	// Stream marks an event from livetemplate.Stream rather than an Async
+	// result, so it leaves .lvt.Pending to the Async work still running.
+	Stream bool
+}
+
+// EnqueueDispatchWait is EnqueueDispatch without the drop: it blocks until
+// the event loop has room, the connection closes, or ctx ends, and reports
+// whether the request was queued. Streams use it so an event is never
+// silently lost, and a replaced stream stops waiting. Unlike EnqueueDispatch
+// it does not count a publish, because stream events are not publishes.
+func (c *Connection) EnqueueDispatchWait(ctx context.Context, req *DispatchRequest) bool {
+	if c.DispatchChan == nil {
+		return false
+	}
+	select {
+	case c.DispatchChan <- req:
+		return true
+	case <-c.done:
+		return false
+	case <-ctx.Done():
+		return false
+	}
+}
+
+func (c *Connection) dispatchSent() {
+	if c.metrics != nil {
+		c.metrics.PublishSent()
+	}
 }
 
 // Done returns a channel that is closed when the connection is shutting down.
@@ -116,28 +153,86 @@ func (c *Connection) Done() <-chan struct{} {
 // EnqueueDispatch queues an action for dispatch on this connection's event loop.
 // Non-blocking: drops the request if the channel is full, closed, or not initialized.
 func (c *Connection) EnqueueDispatch(req *DispatchRequest) {
-	if c.DispatchChan == nil {
+	if c.TryEnqueueDispatch(req) || c.DispatchChan == nil || c.isDone() {
 		return
 	}
-	select {
-	case <-c.done:
-		return // connection shutting down
-	default:
+	if c.metrics != nil {
+		c.metrics.WSDispatchDropped()
+	}
+	slog.Warn("dispatch channel full, dropping broadcast action",
+		slog.String("action", req.Action),
+		slog.String("group_id", c.GroupID))
+}
+
+// TryEnqueueDispatch is EnqueueDispatch without the drop bookkeeping: it
+// reports whether the request was queued and leaves a full queue to the
+// caller.
+func (c *Connection) TryEnqueueDispatch(req *DispatchRequest) bool {
+	if c.DispatchChan == nil || c.isDone() {
+		return false
 	}
 	select {
 	case c.DispatchChan <- req:
-		if c.metrics != nil {
-			c.metrics.PublishSent()
-		}
+		c.dispatchSent()
+		return true
 	case <-c.done:
-		return // connection closed between checks
+		return false
 	default:
-		if c.metrics != nil {
-			c.metrics.WSDispatchDropped()
+		return false
+	}
+}
+
+// afterMergeSend, when set by a test, runs between the waiter's send and its
+// check for calls that came in meanwhile: the window a lost remount hid in.
+var afterMergeSend atomic.Pointer[func()]
+
+// EnqueueDispatchMerged queues req without dropping it, for a request where
+// one run covers every call made before it runs, such as a remount. If the
+// queue is full, one goroutine waits for room or for the connection to close.
+// Calls made meanwhile merge into it, so a stuck connection holds at most one
+// waiter. Any call made after the waiter started makes it queue req once
+// more after the first, because the event loop may already be running the
+// first with the old data; so 100 calls on a stuck page cost two runs.
+func (c *Connection) EnqueueDispatchMerged(req *DispatchRequest) {
+	if c.TryEnqueueDispatch(req) {
+		return
+	}
+	c.mergeMu.Lock()
+	if c.mergeWaiting {
+		c.mergeAgain = true
+		c.mergeMu.Unlock()
+		return
+	}
+	c.mergeWaiting = true
+	c.mergeMu.Unlock()
+
+	go func() {
+		for {
+			queued := c.EnqueueDispatchWait(context.Background(), req)
+			if queued {
+				c.dispatchSent()
+			}
+			if hook := afterMergeSend.Load(); hook != nil {
+				(*hook)()
+			}
+			c.mergeMu.Lock()
+			if !queued || !c.mergeAgain {
+				c.mergeWaiting, c.mergeAgain = false, false
+				c.mergeMu.Unlock()
+				return
+			}
+			c.mergeAgain = false
+			c.mergeMu.Unlock()
 		}
-		slog.Warn("dispatch channel full, dropping broadcast action",
-			slog.String("action", req.Action),
-			slog.String("group_id", c.GroupID))
+	}()
+}
+
+func (c *Connection) isDone() bool {
+	select {
+	case <-c.done:
+		return true
+	default:
+		return false
 	}
 }
 

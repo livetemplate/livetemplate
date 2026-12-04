@@ -1,6 +1,8 @@
 package session
 
 import (
+	"runtime"
+	"sync"
 	"testing"
 	"time"
 )
@@ -183,5 +185,82 @@ func TestRegistry_ConnectionAndGroupGauges(t *testing.T) {
 	registry.Unregister(b1)
 	if metrics.connections != 0 || metrics.groups != 0 {
 		t.Fatalf("after unregister: connections=%d groups=%d, want 0 and 0", metrics.connections, metrics.groups)
+	}
+}
+
+// Calls made while the queue is full merge into one waiter, so a stuck
+// connection cannot pile up goroutines or requests.
+func TestEnqueueDispatchMerged_OneWaiterPerConnection(t *testing.T) {
+	conn := &Connection{DispatchChan: make(chan *DispatchRequest, 1), done: make(chan struct{})}
+	conn.EnqueueDispatch(&DispatchRequest{Action: "Busy"})
+
+	before := runtime.NumGoroutine()
+	for i := 0; i < 100; i++ {
+		conn.EnqueueDispatchMerged(&DispatchRequest{Action: "Remount"})
+	}
+	if extra := runtime.NumGoroutine() - before; extra > 1 {
+		t.Fatalf("100 merged calls on a full queue started %d goroutines, want at most 1", extra)
+	}
+
+	if got := (<-conn.DispatchChan).Action; got != "Busy" {
+		t.Fatalf("first request = %s, want Busy", got)
+	}
+	select {
+	case req := <-conn.DispatchChan:
+		if req.Action != "Remount" {
+			t.Fatalf("queued %s, want Remount", req.Action)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("the waiting remount never reached the queue")
+	}
+	// The calls made while the waiter waited may add one follow-up, never
+	// one per call.
+	extra := 0
+	for {
+		select {
+		case <-conn.DispatchChan:
+			extra++
+			continue
+		case <-time.After(100 * time.Millisecond):
+		}
+		break
+	}
+	if extra > 1 {
+		t.Fatalf("100 merged calls queued %d follow-ups, want at most 1", extra)
+	}
+}
+
+// A call that lands right after the waiter's request was queued, which the
+// event loop may already be running, must still produce a request.
+func TestEnqueueDispatchMerged_CallDuringHandOffIsNotLost(t *testing.T) {
+	conn := &Connection{DispatchChan: make(chan *DispatchRequest, 1), done: make(chan struct{})}
+	sent, resume := make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	hook := func() { once.Do(func() { sent <- struct{}{}; <-resume }) }
+	afterMergeSend.Store(&hook)
+	defer afterMergeSend.Store(nil)
+	next := func(what string) *DispatchRequest {
+		t.Helper()
+		select {
+		case req := <-conn.DispatchChan:
+			return req
+		case <-time.After(2 * time.Second):
+			t.Fatalf("no request for %s", what)
+			return nil
+		}
+	}
+
+	conn.EnqueueDispatch(&DispatchRequest{Action: "Busy"})
+	conn.EnqueueDispatchMerged(&DispatchRequest{Action: "Remount"})
+	next("Busy")
+	<-sent // the waiter queued its remount and has not yet cleared its state
+	next("the waiting remount")
+	conn.EnqueueDispatch(&DispatchRequest{Action: "Busy"}) // the page is busy again
+	conn.EnqueueDispatchMerged(&DispatchRequest{Action: "Remount"})
+	close(resume)
+
+	next("Busy")
+	if req := next("the remount after the hand-off"); req.Action != "Remount" {
+		t.Fatalf("got %s, want Remount", req.Action)
 	}
 }

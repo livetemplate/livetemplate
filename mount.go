@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"mime/multipart"
 	"net/http"
 	"net/url"
@@ -136,6 +137,33 @@ type LiveHandler interface {
 	// logged, not returned (local fan-out still succeeds).
 	Publish(topic, action string, data map[string]interface{}) error
 
+	// Close ends every connection subscribed to topic (locally and, with a
+	// broadcaster, cross-instance). Each gets a close frame with code
+	// WSCloseByServer and reason, and the server closes the socket shortly
+	// after even if the client ignores the frame. The client reconnects, and
+	// the new connection runs the Authenticator again, so after a password
+	// change or a revoked session it comes back signed out:
+	//
+	//   handler.Close(livetemplate.UserTopic(userID), "signed out")
+	//
+	// Other instances are reached only through a broadcaster that implements
+	// pubsub.TopicActionBroadcaster (the Redis one does); without one, Close
+	// is local. The same rules as Publish apply to topic.
+	Close(topic, reason string) error
+
+	// Remount re-runs Mount on every connection subscribed to topic (locally
+	// and, with a broadcaster, cross-instance), then sends each its diff.
+	// Use it when data Mount loads changed outside livetemplate, such as a
+	// database hook, so the app keeps its loading code in Mount alone:
+	//
+	//   handler.Remount(livetemplate.UserTopic(ownerID))
+	//
+	// Mount sees ctx.Action()=="" and the connection's original connect kind,
+	// as on a connect. If Mount returns an error, it is logged, the
+	// connection keeps its current state, and its streams keep running. The
+	// same rules as Publish apply to topic.
+	Remount(topic string) error
+
 	// Func returns ServeHTTP as an http.HandlerFunc, for the stdlib entry
 	// points that take a function rather than an http.Handler.
 	//
@@ -183,6 +211,7 @@ type mountConfig struct {
 	MaxConnectionsPerGroup int64                               // Maximum connections per group (0 = unlimited)
 	CookieMaxAge           time.Duration                       // Session cookie max age (default: 1 year)
 	UploadConfigs          map[string]uploadtypes.UploadConfig // Upload field configurations
+	uploadResolver         UploadResolver                      // WithUploadResolver; nil = declared configs as-is
 	wsBufferSize           int                                 // WebSocket send buffer size per connection (default: 50)
 	ProgressiveEnhancement bool                                // Enable non-JS form submission support with PRG pattern (default: true)
 	Capabilities           []string                            // Controller capabilities detected at setup (e.g., ["change"])
@@ -240,12 +269,14 @@ type wsReadMessage struct {
 type flashKey string
 
 type connState struct {
-	state       interface{}            // Typed state (cloned per session)
-	messages    map[string]string      // keys: field errors (plain) + flash (prefixed with "_flash:"); note: flashExpiry below uses bare keys (typed as flashKey)
-	flashExpiry map[flashKey]time.Time // keys: bare flash key WITHOUT "_flash:" prefix (typed flashKey, see comment above)
-	messagesMu  sync.RWMutex           // Mutex for thread-safe message access
-	groupID     string                 // Session/group ID for this connection
-	connectKind ConnectKind            // How the WebSocket connected (new connect or reconnect); zero on HTTP requests. A navigate re-mount reports it.
+	state       interface{}              // Typed state (cloned per session)
+	messages    map[string]string        // keys: field errors (plain) + flash (prefixed with "_flash:"); note: flashExpiry below uses bare keys (typed as flashKey)
+	flashExpiry map[flashKey]time.Time   // keys: bare flash key WITHOUT "_flash:" prefix (typed flashKey, see comment above)
+	messagesMu  sync.RWMutex             // Mutex for thread-safe message access
+	groupID     string                   // Session/group ID for this connection
+	connectKind ConnectKind              // How the WebSocket connected (new connect or reconnect); zero on HTTP requests. A navigate re-mount reports it.
+	mountData   map[string]interface{}   // Query params of the latest connect or navigate Mount; a Remount reuses them.
+	streams     map[string]runningStream // Stream calls by key; touched only on the event loop.
 }
 
 func (c *connState) setError(field, message string) {
@@ -574,14 +605,6 @@ func (h *liveHandler) handleWebSocket(w http.ResponseWriter, r *http.Request) {
 
 	// Initialize upload registry for this connection
 	uploadRegistry := h.newUploadRegistry()
-	for name, config := range h.config.UploadConfigs {
-		if err := uploadRegistry.CreateUpload(name, config); err != nil {
-			slog.Warn("Failed to create upload",
-				slog.String("component", "live_handler"),
-				slog.String("upload_name", name),
-				slog.Any("error", err))
-		}
-	}
 	connTmpl.SetUploadRegistry(uploadRegistry)
 
 	// Create Connection and register in registry
@@ -719,6 +742,7 @@ func (h *liveHandler) handleWebSocket(w http.ResponseWriter, r *http.Request) {
 
 	// Use r.Context() (not context.Background()) so Mount/OnConnect cancel on disconnect (#303).
 	wsQueryData := send.QueryParamsToData(r)
+	connSt.mountData = wsQueryData
 	lifecycleCtx := NewContext(ctx, "", wsQueryData)
 	lifecycleCtx = lifecycleCtx.WithUserID(userID)
 	lifecycleCtx = lifecycleCtx.WithGroupID(groupID)
@@ -824,6 +848,11 @@ func (h *liveHandler) handleWebSocket(w http.ResponseWriter, r *http.Request) {
 			slog.Any("error", err))
 		return
 	}
+
+	// Streams started in Mount begin once the first render reaches the client,
+	// and all of this connection's streams end with its event loop.
+	defer stopStreams(connSt)
+	startStreams(connSt, connection, lifecycleCtx.pendingStreamOps())
 
 	// Create rate limiter for this connection (prevents DoS attacks)
 	var limiter *rate.Limiter
@@ -969,18 +998,7 @@ eventLoop:
 			var newState interface{}
 			var actionErr error
 			if msg.Action == actionNavigate {
-				actionCtx = actionCtx.WithAction("") // ctx.Action()=="" matches connect-time Mount
-				// A re-mount keeps the connection's connect kind, so IsNewConnect
-				// and IsReconnect answer as they did when the socket connected.
-				actionCtx = actionCtx.WithConnectKind(connSt.connectKind)
-				start := h.metrics.Now()
-				newState, actionErr = callMount(h.config.Controller, connSt.state, actionCtx)
-				h.recordAction(start, actionErr)
-				if dropped := actionCtx.pendingAsyncOps(); len(dropped) > 0 {
-					slog.Warn("Async() calls in Mount (via navigate) are ignored (Async is only supported inside action handlers)",
-						slog.String("component", "live_handler"),
-						slog.Int("dropped", len(dropped)))
-				}
+				actionCtx, newState, actionErr = h.remount(connSt, actionCtx, msg.Data, "navigate")
 			} else {
 				newState, actionErr = h.dispatch(connSt.state, actionCtx)
 			}
@@ -1049,6 +1067,7 @@ eventLoop:
 			for _, cont := range actionCtx.pendingAsyncOps() {
 				spawnAsyncWork(connection, cont)
 			}
+			startStreams(connSt, connection, actionCtx.pendingStreamOps())
 
 		case req := <-connection.DispatchChan:
 			if req.Kind == session.KindAsyncCompletion {
@@ -1409,14 +1428,6 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 
 	// Initialize upload registry for HTTP requests
 	uploadRegistry := h.newUploadRegistry()
-	for name, config := range h.config.UploadConfigs {
-		if err := uploadRegistry.CreateUpload(name, config); err != nil {
-			slog.Warn("Failed to create upload",
-				slog.String("component", "live_handler"),
-				slog.String("upload_name", name),
-				slog.Any("error", err))
-		}
-	}
 
 	ct := r.Header.Get("Content-Type")
 
@@ -1535,7 +1546,7 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 
 		values, serr := upload.StreamMultipart(r,
 			func(field string) bool {
-				c, ok := h.config.UploadConfigs[field]
+				c, ok := h.config.UploadConfigs[field] // Mode is never resolved
 				return ok && c.Mode == uploadtypes.UploadModeProxied
 			},
 			func(part *multipart.Part, values map[string][]string) error {
@@ -1826,10 +1837,20 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 
 }
 
-// newUploadRegistry creates a new upload registry instance.
-// This is called for each connection to create isolated upload state.
+// newUploadRegistry returns a registry for one connection or HTTP request,
+// with each declared upload set up after the app's UploadResolver.
 func (h *liveHandler) newUploadRegistry() uploadRegistry {
-	return h.config.Template.newUploadRegistry()
+	registry := h.config.Template.newUploadRegistry()
+	for name := range h.config.UploadConfigs {
+		config, _ := h.uploadConfig(name)
+		if err := registry.CreateUpload(name, config); err != nil {
+			slog.Warn("Failed to create upload",
+				slog.String("component", "live_handler"),
+				slog.String("upload_name", name),
+				slog.Any("error", err))
+		}
+	}
+	return registry
 }
 
 // =============================================================================
@@ -1941,7 +1962,7 @@ func (h *liveHandler) dispatchToTopic(topic string, excludeConn *session.Connect
 	// set explicitly as a forward-compat placeholder.
 	conns := h.registry.GetByTopicExcept(topic, excludeConn, segmentMatch)
 	for _, conn := range conns {
-		conn.EnqueueDispatch(&session.DispatchRequest{Action: action, Data: data, Kind: session.KindAction})
+		enqueueTopicAction(conn, &session.DispatchRequest{Action: action, Data: data, Kind: session.KindAction})
 	}
 
 	// Remote fan-out: publish to Redis over the single exact channel
@@ -1966,6 +1987,132 @@ func (h *liveHandler) dispatchToTopic(topic string, excludeConn *session.Connect
 		slog.Int("local_connections", len(conns)))
 }
 
+// enqueueTopicAction queues a topic action on conn. A full queue drops a
+// published action, but never a remount, so a busy page still reloads.
+// Remounts that wait on one connection merge into one, because each re-runs
+// Mount against the latest data.
+func enqueueTopicAction(conn *session.Connection, req *session.DispatchRequest) {
+	if req.Action == actionRemount {
+		conn.EnqueueDispatchMerged(req)
+		return
+	}
+	conn.EnqueueDispatch(req)
+}
+
+func resolveUpload(resolve UploadResolver, name string, declared uploadtypes.UploadConfig) (c uploadtypes.UploadConfig, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			err = fmt.Errorf("panicked: %v", r)
+		}
+	}()
+	return resolve(name, declared), nil
+}
+
+// requestUploadConfig returns the configuration the request's upload
+// registry resolved when it was created, so every part of one request is
+// checked against the same limits even if the resolver's answer changes.
+func (h *liveHandler) requestUploadConfig(reg uploadRegistry, name string) (uploadtypes.UploadConfig, bool) {
+	if u, ok := reg.GetUpload(name).(*upload.Upload); ok {
+		return u.Config, true
+	}
+	return h.uploadConfig(name)
+}
+
+// uploadConfig returns the configuration for a declared upload, after the
+// app's UploadResolver, if any. The declared Mode, External and Dir always
+// win, because startup decisions depend on them.
+func (h *liveHandler) uploadConfig(name string) (uploadtypes.UploadConfig, bool) {
+	declared, ok := h.config.UploadConfigs[name]
+	if !ok || h.config.uploadResolver == nil {
+		return declared, ok
+	}
+	c, err := resolveUpload(h.config.uploadResolver, name, declared)
+	if err == nil && (c.MaxFileSize < 0 || c.MaxEntries < 0 || c.ChunkSize < 0) {
+		// A negative MaxFileSize would mean no limit: fail closed instead.
+		err = fmt.Errorf("negative limit (MaxFileSize %d, MaxEntries %d, ChunkSize %d)", c.MaxFileSize, c.MaxEntries, c.ChunkSize)
+	}
+	if err != nil {
+		slog.Warn("UploadResolver failed; using the declared config",
+			slog.String("component", "live_handler"),
+			slog.String("upload_name", name),
+			slog.Any("error", err))
+		return declared, true
+	}
+	c.Mode, c.External, c.Dir = declared.Mode, declared.External, declared.Dir
+	return c, true
+}
+
+// remount re-runs Mount on a live connection, for a navigate (new query
+// params from the client) or a Remount (the connection's latest params).
+// ctx.Action()=="" matches connect-time Mount, and the connection keeps its
+// connect kind, so IsNewConnect and IsReconnect answer as they did when the
+// socket connected. It returns the context it ran Mount with, because the
+// caller drains that context's publishes and streams.
+func (h *liveHandler) remount(connSt *connState, ctx *Context, data map[string]interface{}, via string) (*Context, interface{}, error) {
+	ctx = ctx.WithAction("").WithConnectKind(connSt.connectKind).WithData(data)
+	start := h.metrics.Now()
+	newState, err := callMount(h.config.Controller, connSt.state, ctx)
+	h.recordAction(start, err)
+	if err == nil {
+		connSt.mountData = maps.Clone(data) // Mount may change ctx.Data() later
+	}
+	if dropped := ctx.pendingAsyncOps(); len(dropped) > 0 {
+		slog.Warn("Async() calls in Mount are ignored (Async is only supported inside action handlers)",
+			slog.String("component", "live_handler"),
+			slog.String("via", via),
+			slog.Int("dropped", len(dropped)))
+	}
+	return ctx, newState, err
+}
+
+// Close ends every connection subscribed to topic. See LiveHandler.Close.
+//
+// It does not go through the dispatch queue, which drops a request when a
+// connection's queue is full: a revocation must not fail open. Local
+// subscribers are closed directly. Other instances get the reserved
+// __close__ action, which handleTopicActionMessage also applies directly, and
+// a failure to reach them is returned.
+func (h *liveHandler) Close(topic, reason string) error {
+	if err := validatePublishTopic(topic); err != nil {
+		return err
+	}
+	for _, conn := range h.registry.GetByTopicExcept(topic, nil, segmentMatch) {
+		closeByServer(conn, reason)
+	}
+	if tab, ok := h.config.PubSubBroadcaster.(pubsub.TopicActionBroadcaster); ok {
+		if err := tab.PublishToTopic(topic, actionClose, map[string]interface{}{"reason": reason}); err != nil {
+			return fmt.Errorf("livetemplate: Close reached local connections but not other instances: %w", err)
+		}
+	}
+	return nil
+}
+
+// closeGrace is how long a connection closed by LiveHandler.Close has to
+// flush its close frame before the server closes the socket itself.
+const closeGrace = 500 * time.Millisecond
+
+// closeByServer sends the close frame and then force-closes the connection,
+// so a client that ignores the frame cannot keep the session open.
+func closeByServer(connection *session.Connection, reason string) {
+	if err := connection.Send(WSCloseMessage, WSFormatCloseMessage(WSCloseByServer, reason)); err != nil {
+		slog.Debug("close frame not sent; the socket closes without code 4000",
+			slog.String("component", "live_handler"), slog.Any("error", err))
+	}
+	time.AfterFunc(closeGrace, func() { _ = connection.Close() })
+}
+
+// Remount re-runs Mount on every connection subscribed to topic and sends
+// each one its diff. Use it when data a page loads in Mount changed outside
+// livetemplate (a database hook, a webhook, a job), so the page needs no
+// separate refresh action that repeats the loading code.
+func (h *liveHandler) Remount(topic string) error {
+	if err := validatePublishTopic(topic); err != nil {
+		return err
+	}
+	h.dispatchToTopic(topic, nil, actionRemount, nil)
+	return nil
+}
+
 // Publish is the out-of-band entry point (LiveHandler.Publish): same topic
 // fan-out as ctx.Publish but with no Context. Validation mirrors ctx.Publish
 // (empty checks; developer-grammar for non-lvt: topics; lvt: permitted on the
@@ -1986,23 +2133,42 @@ func (h *liveHandler) dispatchToTopic(topic string, excludeConn *session.Connect
 // dispatch happens immediately rather than being queued for a post-action
 // drain.
 func (h *liveHandler) Publish(topic, action string, data map[string]interface{}) error {
+	if err := validatePublishAction(action); err != nil {
+		return err
+	}
+	if err := validatePublishTopic(topic); err != nil {
+		return err
+	}
+
+	h.dispatchToTopic(topic, nil, action, data)
+	return nil
+}
+
+// validatePublishAction rejects an empty action and the reserved names that
+// Remount and Close send, so a Publish cannot impersonate them.
+func validatePublishAction(action string) error {
+	switch action {
+	case "":
+		return fmt.Errorf("livetemplate: cannot Publish with an empty action")
+	case actionRemount, actionClose:
+		return fmt.Errorf("livetemplate: action %q is reserved; use LiveHandler.Remount or Close", action)
+	}
+	return nil
+}
+
+// validatePublishTopic applies the send-side topic rules shared by Publish,
+// ctx.Publish, Remount and Close.
+func validatePublishTopic(topic string) error {
 	if topic == "" {
 		return fmt.Errorf("livetemplate: cannot Publish to an empty topic")
-	}
-	if action == "" {
-		return fmt.Errorf("livetemplate: cannot Publish with an empty action")
 	}
 	// Publish targets a concrete topic; "*" is Subscribe-only (same rule as ctx.Publish — reject, don't panic GetByTopicExcept).
 	if isPatternTopic(topic) {
 		return fmt.Errorf("livetemplate: cannot Publish to wildcard pattern %q — publish to a concrete topic; patterns are Subscribe-only", topic)
 	}
 	if !isReservedTopic(topic) {
-		if err := validateDeveloperTopic(topic); err != nil {
-			return err
-		}
+		return validateDeveloperTopic(topic)
 	}
-
-	h.dispatchToTopic(topic, nil, action, data)
 	return nil
 }
 
@@ -2032,7 +2198,13 @@ func (h *liveHandler) handleDispatchedAction(connSt *connState, connection *sess
 		ctx = ctx.WithFormSchema(schema)
 	}
 
-	newState, err := h.dispatch(connSt.state, ctx)
+	var newState interface{}
+	var err error
+	if req.Action == actionRemount {
+		ctx, newState, err = h.remount(connSt, ctx, connSt.mountData, "Remount")
+	} else {
+		newState, err = h.dispatch(connSt.state, ctx)
+	}
 	if err != nil {
 		if !errors.Is(err, ErrMethodNotFound) {
 			slog.Warn("Dispatched action failed",
@@ -2071,6 +2243,9 @@ func (h *liveHandler) handleDispatchedAction(connSt *connState, connection *sess
 			slog.String("action", req.Action),
 			slog.Any("error", err))
 	}
+
+	// A Remount's Mount (or a dispatched action) may restart its streams.
+	startStreams(connSt, connection, ctx.pendingStreamOps())
 }
 
 // spawnAsyncWork launches a goroutine for an Async continuation. The goroutine
@@ -2121,25 +2296,33 @@ func spawnAsyncWork(connection *session.Connection, cont asyncContinuation) {
 // Runs apply against the current connState (not a snapshot), persists, and
 // re-renders the originating connection only.
 func (h *liveHandler) handleAsyncCompletion(connSt *connState, connection *session.Connection, req *session.DispatchRequest) {
+	what := "Async"
+	if req.Async.Stream {
+		what = "Stream"
+	}
 	var newState any
 	var applyErr error
 	func() {
 		defer func() {
 			if r := recover(); r != nil {
-				applyErr = fmt.Errorf("Async apply panicked: %v", r)
+				applyErr = fmt.Errorf("%s apply panicked: %v", what, r)
 			}
 		}()
 		newState, applyErr = req.Async.Apply(connSt.state, req.Async.Result, req.Async.Err)
 	}()
+	if errors.Is(applyErr, errStreamSuperseded) {
+		return
+	}
 
 	// Clear .lvt.Pending and re-render regardless of apply outcome so the
-	// client never gets stuck on a "Loading…" frame.
-	if tmpl, ok := connection.Template.(*Template); ok {
+	// client never gets stuck on a "Loading…" frame. A stream event leaves it
+	// to the Async work that set it.
+	if tmpl, ok := connection.Template.(*Template); ok && !req.Async.Stream {
 		tmpl.pending = false
 	}
 
 	if applyErr != nil {
-		slog.Warn("Async apply failed",
+		slog.Warn(what+" apply failed",
 			slog.String("component", "live_handler"),
 			slog.String("group_id", connSt.groupID),
 			slog.Any("error", applyErr))
@@ -2150,7 +2333,7 @@ func (h *liveHandler) handleAsyncCompletion(connSt *connState, connection *sessi
 	}
 
 	if err := h.sendUpdate(connection, connSt.state, connSt.getMessages()); err != nil {
-		slog.Warn("sendUpdate failed during async completion",
+		slog.Warn("sendUpdate failed during "+what+" completion",
 			slog.String("component", "live_handler"),
 			slog.Any("error", err))
 	}
@@ -2240,6 +2423,13 @@ func (h *liveHandler) sweepStaleHTTPTemplates() {
 func (h *liveHandler) dispatch(state interface{}, ctx *Context) (interface{}, error) {
 	start := h.metrics.Now()
 	newState, err := DispatchWithState(h.config.Controller, state, ctx)
+	if m := findFieldErrorMap(err); len(m) > 0 {
+		slog.Debug("action error became field errors",
+			slog.String("component", "live_handler"),
+			slog.String("action", ctx.Action()),
+			slog.Any("error", err))
+		err = m
+	}
 	h.recordAction(start, err)
 	return newState, err
 }
@@ -2545,8 +2735,18 @@ func (h *liveHandler) handleTopicActionMessage(msg *pubsub.GroupActionMessage) e
 		return nil
 	}
 
+	if msg.Action == actionClose {
+		// A revocation from another instance: close directly, never through
+		// the queue that can drop it (see liveHandler.Close).
+		reason, _ := msg.Data["reason"].(string)
+		for _, conn := range connections {
+			closeByServer(conn, reason)
+		}
+		return nil
+	}
+
 	for _, conn := range connections {
-		conn.EnqueueDispatch(&session.DispatchRequest{
+		enqueueTopicAction(conn, &session.DispatchRequest{
 			Action: msg.Action,
 			Data:   msg.Data,
 			Kind:   session.KindAction,
@@ -2858,7 +3058,7 @@ const (
 // before any bytes are read; MaxFileSize is enforced mid-stream by LimitGuard.
 func (h *liveHandler) streamProxiedPart(part *multipart.Part, uploadRegistry uploadRegistry, ctx *Context) error {
 	field := part.FormName()
-	cfg := h.config.UploadConfigs[field]
+	cfg, _ := h.requestUploadConfig(uploadRegistry, field)
 
 	if err := upload.ValidateFileHeader(part.FileName(), part.Header.Get("Content-Type"), cfg); err != nil {
 		return err
@@ -2979,7 +3179,7 @@ func (h *liveHandler) reconstructHTTPUploadComplete(body []byte, uploadRegistry 
 // are skipped. MaxFileSize/Accept are enforced as on the WS-chunk path.
 func (h *liveHandler) stageVolumePart(part *multipart.Part, uploadRegistry uploadRegistry, sessionID string) error {
 	field := part.FormName()
-	cfg, ok := h.config.UploadConfigs[field]
+	cfg, ok := h.requestUploadConfig(uploadRegistry, field)
 	if !ok || cfg.Mode != uploadtypes.UploadModeVolume {
 		return nil
 	}

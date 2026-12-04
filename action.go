@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"reflect"
+	"sort"
 	"strconv"
 	"strings"
 	"unicode"
@@ -47,6 +48,17 @@ const defaultFormAction = "submit"
 // re-runs Mount with msg.Data as query params instead of routing through
 // DispatchWithState, so no controller method named "__navigate__" is required.
 const actionNavigate = "__navigate__"
+
+// actionRemount is a reserved server-side action name. A connection that
+// receives it from a topic or Session.TriggerAction re-runs Mount instead of
+// routing through DispatchWithState. LiveHandler.Remount publishes it.
+const actionRemount = "__remount__"
+
+// actionClose is a reserved server-side action name that LiveHandler.Close
+// sends to other instances. handleTopicActionMessage closes the topic's
+// connections for it directly, with the reason in data["reason"]; it never
+// goes through a connection's dispatch queue.
+const actionClose = "__close__"
 
 // actionPing is a reserved WebSocket-only action name for the client liveness
 // heartbeat. The event loop replies with a tiny pong and skips the
@@ -463,6 +475,50 @@ func formatFieldName(name string) string {
 		result = append(result, r)
 	}
 	return string(result)
+}
+
+var errorType = reflect.TypeOf((*error)(nil)).Elem()
+
+// findFieldErrorMap returns the field errors in an action error whose type is
+// a map from field name to error, so each entry shows beside its field.
+// Validation libraries return this shape, for example ozzo-validation's
+// validation.Errors, which PocketBase's app.Save returns. It walks %w
+// wrapping and errors.Join branches and uses the first map it finds, sorts by
+// key, skips nil entries, and returns nil when err holds no such map.
+func findFieldErrorMap(err error) MultiError {
+	if err == nil {
+		return nil
+	}
+	v := reflect.ValueOf(err)
+	t := v.Type()
+	if t.Kind() == reflect.Map && t.Key().Kind() == reflect.String && t.Elem().Implements(errorType) {
+		keys := v.MapKeys()
+		sort.Slice(keys, func(i, j int) bool { return keys[i].String() < keys[j].String() })
+		var m MultiError
+		for _, k := range keys {
+			ev := v.MapIndex(k)
+			if (ev.Kind() == reflect.Interface || ev.Kind() == reflect.Pointer) && ev.IsNil() {
+				continue // also a typed-nil pointer, whose Error() could panic
+			}
+			if fe, ok := ev.Interface().(error); ok {
+				m = append(m, FieldError{Field: k.String(), Message: fe.Error()})
+			}
+		}
+		if len(m) > 0 {
+			return m
+		}
+	}
+	switch u := err.(type) {
+	case interface{ Unwrap() error }:
+		return findFieldErrorMap(u.Unwrap())
+	case interface{ Unwrap() []error }:
+		for _, e := range u.Unwrap() {
+			if m := findFieldErrorMap(e); len(m) > 0 {
+				return m
+			}
+		}
+	}
+	return nil
 }
 
 // ValidationToMultiError converts go-playground/validator errors to MultiError

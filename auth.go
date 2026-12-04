@@ -1,9 +1,12 @@
 package livetemplate
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/base64"
+	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"strings"
 )
@@ -98,7 +101,75 @@ func (a *AnonymousAuthenticator) GetSessionGroup(r *http.Request, userID string)
 const (
 	sessionCookieName = "livetemplate-id"
 	anonGroupPrefix   = "anon-"
+	userGroupPrefix   = "user:"
 )
+
+// CookieAuthenticator identifies users by a token cookie that the app's own
+// sign-in sets, such as a PocketBase or session-store token. Lookup maps the
+// token to a user ID. A signed-in user's session group is "user:" plus their
+// user ID, so all their tabs and devices share state; a signed-out request gets the
+// AnonymousAuthenticator group.
+//
+//	livetemplate.WithAuthenticator(livetemplate.NewCookieAuthenticator("pb_auth",
+//	    func(ctx context.Context, token string) (string, error) {
+//	        rec, err := app.FindAuthRecordByToken(token, core.TokenTypeAuth)
+//	        if err != nil {
+//	            return "", err
+//	        }
+//	        return rec.Id, nil
+//	    }))
+type CookieAuthenticator struct {
+	cookieName string
+	lookup     func(ctx context.Context, token string) (userID string, err error)
+	anon       AnonymousAuthenticator
+}
+
+// NewCookieAuthenticator returns a CookieAuthenticator that reads cookieName
+// and resolves its value with lookup. It panics if lookup is nil.
+func NewCookieAuthenticator(cookieName string, lookup func(ctx context.Context, token string) (string, error)) *CookieAuthenticator {
+	if lookup == nil {
+		panic("livetemplate: NewCookieAuthenticator needs a lookup func")
+	}
+	return &CookieAuthenticator{cookieName: cookieName, lookup: lookup}
+}
+
+// ErrAuthUnavailable is what a CookieAuthenticator lookup returns, wrapped or
+// not, when it cannot check the token at all, for example because the auth
+// store is down. The request then fails with 401 and an error log, instead of
+// being served as signed out.
+var ErrAuthUnavailable = errors.New("livetemplate: auth lookup unavailable")
+
+// Identify returns the user ID for the request's token cookie. A request with
+// no cookie, or a token that lookup rejects, is signed out: Identify returns
+// "", so a stale cookie never locks a user out of the sign-in page. A lookup
+// error that wraps ErrAuthUnavailable is returned instead.
+func (a *CookieAuthenticator) Identify(r *http.Request) (string, error) {
+	c, err := r.Cookie(a.cookieName)
+	if err != nil || c.Value == "" {
+		return "", nil
+	}
+	userID, err := a.lookup(r.Context(), c.Value)
+	if errors.Is(err, ErrAuthUnavailable) {
+		return "", fmt.Errorf("cookie %q: %w", a.cookieName, err)
+	}
+	if err != nil {
+		slog.Debug("auth cookie rejected; treating request as signed out",
+			slog.String("cookie", a.cookieName), slog.Any("error", err))
+		return "", nil
+	}
+	return userID, nil
+}
+
+// GetSessionGroup returns "user:"+userID for a signed-in user, and the
+// AnonymousAuthenticator group otherwise. The prefix keeps the two apart: a
+// user ID that happens to start with "anon-" can't be joined by a signed-out
+// browser whose livetemplate-id cookie holds the same string.
+func (a *CookieAuthenticator) GetSessionGroup(r *http.Request, userID string) (string, error) {
+	if userID != "" {
+		return userGroupPrefix + userID, nil
+	}
+	return a.anon.GetSessionGroup(r, userID)
+}
 
 // BasicAuthenticator provides username/password authentication.
 //

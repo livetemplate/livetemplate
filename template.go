@@ -166,6 +166,7 @@ type Config struct {
 	MessageRateBurst       int                                 // Burst capacity for rate limiting (default 20)
 	CookieMaxAge           time.Duration                       // Session cookie max age (default: 1 year)
 	UploadConfigs          map[string]uploadtypes.UploadConfig // Upload field configurations
+	UploadResolver         UploadResolver                      // Adjusts declared upload limits per connection (WithUploadResolver)
 	WebSocketBufferSize    int                                 // WebSocket send buffer size per connection (default: 50)
 	ComponentTemplates     []*TemplateSet                      // Component library templates (parsed before project templates)
 	ProgressiveEnhancement bool                                // Enable non-JS form submission support with PRG pattern (default: true)
@@ -719,6 +720,38 @@ func WithUpload(name string, config uploadtypes.UploadConfig) Option {
 	}
 }
 
+// UploadResolver returns the configuration to use for a declared upload,
+// given the one passed to WithUpload. See WithUploadResolver.
+type UploadResolver func(name string, declared uploadtypes.UploadConfig) uploadtypes.UploadConfig
+
+// WithUploadResolver lets an app change an upload's limits while it runs,
+// for example from a schema an admin edits. Core calls resolver each time a
+// connection or HTTP request sets up its uploads, so a change applies from
+// the next page load with no restart.
+//
+// It runs for every connection and request, so keep it cheap and safe to
+// call from many goroutines at once. Each connection or request resolves
+// once. A resolver that panics or returns a negative limit falls back to the
+// declared config.
+//
+// The upload must still be declared with WithUpload, because startup
+// decisions (temp storage, streaming) depend on which uploads exist. The
+// resolver can change Accept, MaxEntries, MaxFileSize, ChunkSize and
+// AutoUpload. Core keeps the declared Mode, External and Dir.
+//
+//	livetemplate.WithUpload("cover", livetemplate.UploadConfig{MaxEntries: 1}),
+//	livetemplate.WithUploadResolver(func(name string, c livetemplate.UploadConfig) livetemplate.UploadConfig {
+//	    if f := schema.FileField(name); f != nil {
+//	        c.MaxFileSize, c.Accept = f.MaxSize, f.MimeTypes
+//	    }
+//	    return c
+//	}),
+func WithUploadResolver(resolver UploadResolver) Option {
+	return func(c *Config) {
+		c.UploadResolver = resolver
+	}
+}
+
 // uploadConfigsNeedDisk reports whether any configured upload field stages bytes
 // to the local filesystem (Volume mode). Direct/Proxied/Preview never do, so a
 // template using only those needs no temp file manager.
@@ -923,15 +956,10 @@ func WithShutdownTimeout(timeout time.Duration) Option {
 //
 // # Environment Variables
 //
-// New does not read environment variables directly. To apply environment-based
-// configuration (e.g., LVT_WS_BUFFER_SIZE, LVT_MAX_CONNECTIONS), use
-// [LoadEnvConfig] and pass the resulting options:
-//
-//	envConfig, err := livetemplate.LoadEnvConfig()
-//	if err != nil {
-//	    log.Fatal(err)
-//	}
-//	tmpl := livetemplate.New("app", envConfig.ToOptions()...)
+// New reads the LVT_* environment variables (see [LoadEnvConfig]), such as
+// LVT_DEV_MODE and LVT_MAX_CONNECTIONS, and applies them before the options
+// passed in code, so an option in code always wins. A variable that is not set
+// changes nothing. An invalid value makes New return an error.
 //
 // See the With* functions for available options.
 
@@ -1088,8 +1116,12 @@ func New(name string, opts ...Option) (*Template, error) {
 		TrustForwardedHeaders:  true,                       // Default: trust forwarded scheme headers (safe behind proxy)
 	}
 
-	// Apply options
-	for _, opt := range opts {
+	// LVT_* environment variables first, then the options passed in code.
+	envOpts, err := envOptions()
+	if err != nil {
+		return nil, fmt.Errorf("livetemplate: %w", err)
+	}
+	for _, opt := range append(envOpts, opts...) {
 		opt(&config)
 	}
 
@@ -1897,6 +1929,7 @@ func (t *Template) Handle(controller interface{}, state State, opts ...HandleOpt
 		MaxConnectionsPerGroup: t.config.MaxConnectionsPerGroup,
 		CookieMaxAge:           t.config.CookieMaxAge,
 		UploadConfigs:          t.config.UploadConfigs,
+		uploadResolver:         t.config.UploadResolver,
 		wsBufferSize:           t.config.WebSocketBufferSize,
 		ProgressiveEnhancement: t.config.ProgressiveEnhancement,
 		TopicACL:               t.config.TopicACL,

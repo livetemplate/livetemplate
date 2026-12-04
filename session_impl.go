@@ -118,6 +118,9 @@ func (s *localSession) TriggerAction(action string, data map[string]interface{})
 	if action == "" {
 		return fmt.Errorf("livetemplate: action cannot be empty")
 	}
+	if action == actionRemount || action == actionClose {
+		return fmt.Errorf("livetemplate: action %q is reserved; use LiveHandler.Remount or Close", action)
+	}
 	if s.groupID == "" {
 		return fmt.Errorf("livetemplate: session has no groupID")
 	}

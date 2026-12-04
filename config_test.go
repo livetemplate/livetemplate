@@ -37,8 +37,8 @@ func TestLoadEnvConfig_Defaults(t *testing.T) {
 		t.Error("Expected LoadingDisabled=false")
 	}
 
-	if config.ShutdownTimeout != 30*time.Second {
-		t.Errorf("Expected ShutdownTimeout=30s, got %s", config.ShutdownTimeout)
+	if config.ShutdownTimeout != 0 {
+		t.Errorf("Expected ShutdownTimeout=0 (no cap, New's default), got %s", config.ShutdownTimeout)
 	}
 
 	if config.LogLevel != "info" {
@@ -654,10 +654,10 @@ func TestLoadEnvConfig_TemplateBaseDir(t *testing.T) {
 		t.Errorf("Expected TemplateBaseDir to be /custom/templates, got %s", config.TemplateBaseDir)
 	}
 
-	// The base dir and the default 30s shutdown timeout each become an option.
+	// Only the base dir becomes an option: every other value is New's default.
 	opts := config.ToOptions()
-	if len(opts) != 2 {
-		t.Errorf("Expected 2 options, got %d", len(opts))
+	if len(opts) != 1 {
+		t.Errorf("Expected 1 option, got %d", len(opts))
 	}
 }
 
