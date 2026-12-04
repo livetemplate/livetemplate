@@ -22,6 +22,7 @@ func TestMapFieldErrors(t *testing.T) {
 	for name, err := range map[string]error{
 		"bare":    errs,
 		"wrapped": fmt.Errorf("save task: %w", errs),
+		"joined":  errors.Join(errors.New("other"), fmt.Errorf("save: %w", errs)),
 	} {
 		got := mapFieldErrors(err)
 		if !reflect.DeepEqual(got, want) {

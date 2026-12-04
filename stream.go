@@ -2,11 +2,16 @@ package livetemplate
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 
 	"github.com/livetemplate/livetemplate/internal/session"
 )
+
+// errStreamSuperseded marks an event whose stream was replaced or closed
+// after the event was queued; the event loop drops it without a render.
+var errStreamSuperseded = errors.New("livetemplate: stream superseded")
 
 // streamStart is one Stream call, queued on the Context until the connection
 // event loop starts it. run reads the source and calls emit for each event.
@@ -81,7 +86,11 @@ func Stream[S any, E any](
 				return state, fmt.Errorf("stream %q: state is %T, not the %T Stream was called with", key, state, s)
 			}
 			e, _ := event.(E) // a nil event of an interface type E stays its zero value
-			return apply(s, e)
+			next, err := apply(s, e)
+			if err != nil {
+				return next, fmt.Errorf("stream %q: %w", key, err)
+			}
+			return next, nil
 		},
 	})
 }
@@ -116,16 +125,16 @@ func runStream(ctx context.Context, connection *session.Connection, op streamSta
 	// One Apply for the stream's life: the event arrives as its result.
 	apply := func(state any, event any, _ error) (any, error) {
 		// A stream replaced or closed after emit queued this event must not
-		// apply it.
+		// apply it, nor re-render.
 		if ctx.Err() != nil {
-			return state, nil
+			return state, errStreamSuperseded
 		}
 		return op.apply(state, event)
 	}
 	emit := func(event any) {
 		connection.EnqueueDispatchWait(ctx, &session.DispatchRequest{
 			Kind:  session.KindAsyncCompletion,
-			Async: &session.AsyncCompletion{Result: event, Apply: apply},
+			Async: &session.AsyncCompletion{Result: event, Apply: apply, Stream: true},
 		})
 	}
 

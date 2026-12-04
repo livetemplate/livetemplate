@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -123,5 +124,67 @@ func TestStream_IgnoredOnHTTP(t *testing.T) {
 	time.Sleep(100 * time.Millisecond)
 	if n := ctrl.runs.Load(); n != 0 {
 		t.Errorf("a plain HTTP GET started %d streams, want 0", n)
+	}
+}
+
+type pendingStreamState struct{ Last string }
+
+// pendingStreamController streams feed events and has a Load action whose
+// Async work runs until release closes.
+type pendingStreamController struct {
+	streamController
+	release chan struct{}
+}
+
+func (c *pendingStreamController) Mount(s pendingStreamState, ctx *Context) (pendingStreamState, error) {
+	Stream(ctx, "feed", c.subscribe, func(s pendingStreamState, v string) (pendingStreamState, error) {
+		s.Last = v
+		return s, nil
+	})
+	return s, nil
+}
+
+func (c *pendingStreamController) Load(s pendingStreamState, ctx *Context) (pendingStreamState, error) {
+	Async(ctx, func(context.Context) (string, error) {
+		<-c.release
+		return "loaded", nil
+	}, func(s pendingStreamState, r string, _ error) (pendingStreamState, error) {
+		s.Last = r
+		return s, nil
+	})
+	return s, nil
+}
+
+// A stream event while Async work runs must not clear .lvt.Pending.
+func TestStream_EventKeepsAsyncPending(t *testing.T) {
+	ctrl := &pendingStreamController{streamController: streamController{feed: make(chan string)}, release: make(chan struct{})}
+	tmpl, err := New("test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tmpl, err = tmpl.Parse(`<div>{{.lvt.Pending}} {{.Last}}</div>`); err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewServer(tmpl.Handle(ctrl, AsState(&pendingStreamState{})))
+	defer server.Close()
+	ws, _ := connectWSRaw(t, "ws"+strings.TrimPrefix(server.URL, "http")+"/")
+	defer func() { _ = ws.Close() }()
+	waitFor(t, "the stream to start", func() bool { return ctrl.active.Load() == 1 })
+
+	sendWSAction(t, ws, "load", nil)
+	if got := fmt.Sprintf("%v", readWSUpdate(t, ws, 3*time.Second)["tree"].(map[string]any)["0"]); got != "true" {
+		t.Fatalf("after Load, Pending = %q, want true", got)
+	}
+
+	ctrl.feed <- "tick"
+	tree := readWSUpdate(t, ws, 3*time.Second)["tree"].(map[string]any)
+	if p, ok := tree["0"]; ok && fmt.Sprintf("%v", p) != "true" {
+		t.Fatalf("a stream event set Pending to %v while Async work was running", p)
+	}
+
+	close(ctrl.release)
+	tree = readWSUpdate(t, ws, 3*time.Second)["tree"].(map[string]any)
+	if got := fmt.Sprintf("%v", tree["0"]); got != "false" {
+		t.Fatalf("after the Async work finished, Pending = %q, want false", got)
 	}
 }

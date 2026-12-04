@@ -17,7 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`LiveHandler.Remount(topic)`** runs `Mount` again on every connection
   subscribed to `topic` and sends the diff, so an app whose data changes
   outside livetemplate loads it in `Mount` alone. The connection keeps its
-  query params.
+  query params. A full dispatch queue never drops a remount.
 - **`LiveHandler.Close(topic, reason)`** ends every connection subscribed to
   `topic` with close code `WSCloseByServer` (4000), and closes the socket
   itself if the client ignores the frame. It never goes through the dispatch

@@ -275,6 +275,8 @@ livetemplate.WithUploadResolver(func(name string, c livetemplate.UploadConfig) l
 
 Declare each upload with `WithUpload` first, because startup decisions such as temp storage depend on which uploads exist. The resolver can change `Accept`, `MaxEntries`, `MaxFileSize`, `ChunkSize` and `AutoUpload`. Core keeps the declared `Mode`, `External` and `Dir`. A new upload name still needs a restart.
 
+Core resolves each upload once per connection or HTTP request, so all parts of one request are checked against the same limits. If the resolver panics, core logs it and uses the declared configuration.
+
 ### UploadEntry
 
 Represents a single uploaded file:

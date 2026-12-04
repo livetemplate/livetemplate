@@ -107,6 +107,10 @@ type AsyncCompletion struct {
 	Result any
 	Err    error
 	Apply  func(state any, result any, err error) (any, error)
+
+	// Stream marks an event from livetemplate.Stream rather than an Async
+	// result, so it leaves .lvt.Pending to the Async work still running.
+	Stream bool
 }
 
 // EnqueueDispatchWait is EnqueueDispatch without the drop: it blocks until
@@ -142,26 +146,41 @@ func (c *Connection) Done() <-chan struct{} {
 // EnqueueDispatch queues an action for dispatch on this connection's event loop.
 // Non-blocking: drops the request if the channel is full, closed, or not initialized.
 func (c *Connection) EnqueueDispatch(req *DispatchRequest) {
-	if c.DispatchChan == nil {
+	if c.TryEnqueueDispatch(req) || c.DispatchChan == nil || c.isDone() {
 		return
 	}
-	select {
-	case <-c.done:
-		return // connection shutting down
-	default:
+	if c.metrics != nil {
+		c.metrics.WSDispatchDropped()
+	}
+	slog.Warn("dispatch channel full, dropping broadcast action",
+		slog.String("action", req.Action),
+		slog.String("group_id", c.GroupID))
+}
+
+// TryEnqueueDispatch is EnqueueDispatch without the drop bookkeeping: it
+// reports whether the request was queued and leaves a full queue to the
+// caller.
+func (c *Connection) TryEnqueueDispatch(req *DispatchRequest) bool {
+	if c.DispatchChan == nil || c.isDone() {
+		return false
 	}
 	select {
 	case c.DispatchChan <- req:
 		c.dispatchSent()
+		return true
 	case <-c.done:
-		return // connection closed between checks
+		return false
 	default:
-		if c.metrics != nil {
-			c.metrics.WSDispatchDropped()
-		}
-		slog.Warn("dispatch channel full, dropping broadcast action",
-			slog.String("action", req.Action),
-			slog.String("group_id", c.GroupID))
+		return false
+	}
+}
+
+func (c *Connection) isDone() bool {
+	select {
+	case <-c.done:
+		return true
+	default:
+		return false
 	}
 }
 

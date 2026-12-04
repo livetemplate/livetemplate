@@ -1961,7 +1961,7 @@ func (h *liveHandler) dispatchToTopic(topic string, excludeConn *session.Connect
 	// set explicitly as a forward-compat placeholder.
 	conns := h.registry.GetByTopicExcept(topic, excludeConn, segmentMatch)
 	for _, conn := range conns {
-		conn.EnqueueDispatch(&session.DispatchRequest{Action: action, Data: data, Kind: session.KindAction})
+		enqueueTopicAction(conn, &session.DispatchRequest{Action: action, Data: data, Kind: session.KindAction})
 	}
 
 	// Remote fan-out: publish to Redis over the single exact channel
@@ -1986,6 +1986,38 @@ func (h *liveHandler) dispatchToTopic(topic string, excludeConn *session.Connect
 		slog.Int("local_connections", len(conns)))
 }
 
+// enqueueTopicAction queues a topic action on conn. A full queue drops a
+// published action, but never a remount: that one waits in a goroutine for
+// room or for the connection to close, so a busy page still reloads.
+func enqueueTopicAction(conn *session.Connection, req *session.DispatchRequest) {
+	if req.Action != actionRemount {
+		conn.EnqueueDispatch(req)
+		return
+	}
+	if !conn.TryEnqueueDispatch(req) {
+		go conn.EnqueueDispatchWait(context.Background(), req)
+	}
+}
+
+func resolveUpload(resolve UploadResolver, name string, declared uploadtypes.UploadConfig) (c uploadtypes.UploadConfig, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			err = fmt.Errorf("%v", r)
+		}
+	}()
+	return resolve(name, declared), nil
+}
+
+// requestUploadConfig returns the configuration the request's upload
+// registry resolved when it was created, so every part of one request is
+// checked against the same limits even if the resolver's answer changes.
+func (h *liveHandler) requestUploadConfig(reg uploadRegistry, name string) (uploadtypes.UploadConfig, bool) {
+	if u, ok := reg.GetUpload(name).(*upload.Upload); ok {
+		return u.Config, true
+	}
+	return h.uploadConfig(name)
+}
+
 // uploadConfig returns the configuration for a declared upload, after the
 // app's UploadResolver, if any. The declared Mode, External and Dir always
 // win, because startup decisions depend on them.
@@ -1994,7 +2026,14 @@ func (h *liveHandler) uploadConfig(name string) (uploadtypes.UploadConfig, bool)
 	if !ok || h.config.uploadResolver == nil {
 		return declared, ok
 	}
-	c := h.config.uploadResolver(name, declared)
+	c, err := resolveUpload(h.config.uploadResolver, name, declared)
+	if err != nil {
+		slog.Warn("UploadResolver panicked; using the declared config",
+			slog.String("component", "live_handler"),
+			slog.String("upload_name", name),
+			slog.Any("error", err))
+		return declared, true
+	}
 	c.Mode, c.External, c.Dir = declared.Mode, declared.External, declared.Dir
 	return c, true
 }
@@ -2053,7 +2092,7 @@ func closeByServer(connection *session.Connection, reason string) {
 		slog.Debug("close frame not sent; the socket closes without code 4000",
 			slog.String("component", "live_handler"), slog.Any("error", err))
 	}
-	time.AfterFunc(closeGrace, func() { _ = connection.Close() }) // Close is idempotent
+	time.AfterFunc(closeGrace, func() { _ = connection.Close() })
 }
 
 // Remount re-runs Mount on every connection subscribed to topic and sends
@@ -2251,25 +2290,33 @@ func spawnAsyncWork(connection *session.Connection, cont asyncContinuation) {
 // Runs apply against the current connState (not a snapshot), persists, and
 // re-renders the originating connection only.
 func (h *liveHandler) handleAsyncCompletion(connSt *connState, connection *session.Connection, req *session.DispatchRequest) {
+	what := "Async"
+	if req.Async.Stream {
+		what = "Stream"
+	}
 	var newState any
 	var applyErr error
 	func() {
 		defer func() {
 			if r := recover(); r != nil {
-				applyErr = fmt.Errorf("Async apply panicked: %v", r)
+				applyErr = fmt.Errorf("%s apply panicked: %v", what, r)
 			}
 		}()
 		newState, applyErr = req.Async.Apply(connSt.state, req.Async.Result, req.Async.Err)
 	}()
+	if errors.Is(applyErr, errStreamSuperseded) {
+		return
+	}
 
 	// Clear .lvt.Pending and re-render regardless of apply outcome so the
-	// client never gets stuck on a "Loading…" frame.
-	if tmpl, ok := connection.Template.(*Template); ok {
+	// client never gets stuck on a "Loading…" frame. A stream event leaves it
+	// to the Async work that set it.
+	if tmpl, ok := connection.Template.(*Template); ok && !req.Async.Stream {
 		tmpl.pending = false
 	}
 
 	if applyErr != nil {
-		slog.Warn("Async apply failed",
+		slog.Warn(what+" apply failed",
 			slog.String("component", "live_handler"),
 			slog.String("group_id", connSt.groupID),
 			slog.Any("error", applyErr))
@@ -2280,7 +2327,7 @@ func (h *liveHandler) handleAsyncCompletion(connSt *connState, connection *sessi
 	}
 
 	if err := h.sendUpdate(connection, connSt.state, connSt.getMessages()); err != nil {
-		slog.Warn("sendUpdate failed during async completion",
+		slog.Warn("sendUpdate failed during "+what+" completion",
 			slog.String("component", "live_handler"),
 			slog.Any("error", err))
 	}
@@ -2687,7 +2734,7 @@ func (h *liveHandler) handleTopicActionMessage(msg *pubsub.GroupActionMessage) e
 	}
 
 	for _, conn := range connections {
-		conn.EnqueueDispatch(&session.DispatchRequest{
+		enqueueTopicAction(conn, &session.DispatchRequest{
 			Action: msg.Action,
 			Data:   msg.Data,
 			Kind:   session.KindAction,
@@ -2999,7 +3046,7 @@ const (
 // before any bytes are read; MaxFileSize is enforced mid-stream by LimitGuard.
 func (h *liveHandler) streamProxiedPart(part *multipart.Part, uploadRegistry uploadRegistry, ctx *Context) error {
 	field := part.FormName()
-	cfg, _ := h.uploadConfig(field)
+	cfg, _ := h.requestUploadConfig(uploadRegistry, field)
 
 	if err := upload.ValidateFileHeader(part.FileName(), part.Header.Get("Content-Type"), cfg); err != nil {
 		return err
@@ -3120,7 +3167,7 @@ func (h *liveHandler) reconstructHTTPUploadComplete(body []byte, uploadRegistry 
 // are skipped. MaxFileSize/Accept are enforced as on the WS-chunk path.
 func (h *liveHandler) stageVolumePart(part *multipart.Part, uploadRegistry uploadRegistry, sessionID string) error {
 	field := part.FormName()
-	cfg, ok := h.uploadConfig(field)
+	cfg, ok := h.requestUploadConfig(uploadRegistry, field)
 	if !ok || cfg.Mode != uploadtypes.UploadModeVolume {
 		return nil
 	}

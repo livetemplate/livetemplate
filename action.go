@@ -486,28 +486,44 @@ var errorType = reflect.TypeOf((*error)(nil)).Elem()
 // wrapping (fmt.Errorf("...: %w", errs)). Keys are sorted, so the order is
 // stable. Any other error is returned unchanged.
 func mapFieldErrors(err error) error {
-	for e := err; e != nil; e = errors.Unwrap(e) {
-		v := reflect.ValueOf(e)
-		t := v.Type()
-		if t.Kind() != reflect.Map || t.Key().Kind() != reflect.String || !t.Elem().Implements(errorType) {
-			continue
-		}
+	if m := findFieldErrorMap(err); len(m) > 0 {
+		return m
+	}
+	return err
+}
+
+// findFieldErrorMap walks err's chain, including errors.Join branches, for
+// the first map[string]error-like value with a non-nil entry.
+func findFieldErrorMap(err error) MultiError {
+	if err == nil {
+		return nil
+	}
+	v := reflect.ValueOf(err)
+	t := v.Type()
+	if t.Kind() == reflect.Map && t.Key().Kind() == reflect.String && t.Elem().Implements(errorType) {
 		keys := v.MapKeys()
 		sort.Slice(keys, func(i, j int) bool { return keys[i].String() < keys[j].String() })
 		var m MultiError
 		for _, k := range keys {
-			fe, ok := v.MapIndex(k).Interface().(error)
-			if !ok || fe == nil {
-				continue
+			if fe, ok := v.MapIndex(k).Interface().(error); ok && fe != nil {
+				m = append(m, FieldError{Field: k.String(), Message: fe.Error()})
 			}
-			m = append(m, FieldError{Field: k.String(), Message: fe.Error()})
 		}
-		if len(m) == 0 {
-			return err
+		if len(m) > 0 {
+			return m
 		}
-		return m
 	}
-	return err
+	switch u := err.(type) {
+	case interface{ Unwrap() error }:
+		return findFieldErrorMap(u.Unwrap())
+	case interface{ Unwrap() []error }:
+		for _, e := range u.Unwrap() {
+			if m := findFieldErrorMap(e); len(m) > 0 {
+				return m
+			}
+		}
+	}
+	return nil
 }
 
 // ValidationToMultiError converts go-playground/validator errors to MultiError

@@ -240,6 +240,8 @@ app.OnRecordAfterUpdateSuccess("todos").BindFunc(func(e *core.RecordEvent) error
 
 `Mount` sees `ctx.Action() == ""`, the connection's original connect kind, and the query params of its latest connect or navigate. If `Mount` returns an error, it is logged, the connection keeps its current state, and its streams keep running. The same topic rules as `Publish` apply.
 
+A full dispatch queue drops a published action, but not a remount. The remount waits until the busy connection has room or closes, so `Remount` never blocks its caller and a busy page still reloads.
+
 ### `handler.Close(topic, reason)`
 
 `Close` ends every connection subscribed to `topic`, locally and cross-instance. Each gets a close frame with code `livetemplate.WSCloseByServer` (4000) and `reason`. The server closes the socket itself 500ms later, so a client that ignores the frame cannot keep the session. Use it after a password change or a revoked session:

@@ -184,3 +184,45 @@ func TestTriggerAction_RejectsReservedActions(t *testing.T) {
 		}
 	}
 }
+
+// A full dispatch queue drops a published action, but a remount waits for
+// room, so a busy page still reloads.
+func TestRemount_WorksWhenDispatchQueueIsFull(t *testing.T) {
+	ctrl := &blockingController{
+		remountController: remountController{store: &remountStore{values: map[string]string{"news": "v1"}}},
+		entered:           make(chan struct{}, 1),
+		release:           make(chan struct{}),
+	}
+	_, wsURL, h := setupTopicServerH(t, ctrl, AsState(&remountState{}), `<div>{{.Msg}}</div>`,
+		WithAuthenticator(&fixedGroupAuth{groupID: "g"}), WithOpenTopics(), WithDispatchBufferSize(2))
+	ws := connectWS(t, wsURL+"?topic=news")
+	defer func() { _ = ws.Close() }()
+	frames := wsFrameReader(t, ws)
+
+	_ = h.Publish("news", "Block", nil)
+	select {
+	case <-ctrl.entered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Block never started")
+	}
+	_ = h.Publish("news", "Block", nil)
+	_ = h.Publish("news", "Block", nil) // the 2-slot queue is now full
+
+	ctrl.store.set("news", "v3")
+	if err := h.Remount("news"); err != nil {
+		t.Fatal(err)
+	}
+	close(ctrl.release)
+
+	deadline := time.After(5 * time.Second)
+	for {
+		select {
+		case body := <-frames:
+			if strings.Contains(body, "news:v3") {
+				return
+			}
+		case <-deadline:
+			t.Fatal("the remount was dropped while the queue was full")
+		}
+	}
+}
