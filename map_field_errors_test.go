@@ -20,9 +20,10 @@ func TestFindFieldErrorMap(t *testing.T) {
 	want := MultiError{{Field: "email", Message: "must be unique"}, {Field: "title", Message: "cannot be blank"}}
 
 	for name, err := range map[string]error{
-		"bare":    errs,
-		"wrapped": fmt.Errorf("save task: %w", errs),
-		"joined":  errors.Join(errors.New("other"), fmt.Errorf("save: %w", errs)),
+		"bare":     errs,
+		"wrapped":  fmt.Errorf("save task: %w", errs),
+		"joined":   errors.Join(errors.New("other"), fmt.Errorf("save: %w", errs)),
+		"two maps": errors.Join(errs, fieldErrs{"other": errors.New("second map")}), // the first map wins
 	} {
 		if got := findFieldErrorMap(err); !reflect.DeepEqual(got, want) {
 			t.Errorf("%s: findFieldErrorMap = %#v, want %#v", name, got, want)

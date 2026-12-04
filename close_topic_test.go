@@ -2,8 +2,10 @@ package livetemplate
 
 import (
 	"errors"
+	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/gorilla/websocket"
 )
@@ -139,5 +141,26 @@ func TestClose_WorksWhenDispatchQueueIsFull(t *testing.T) {
 	var ce *websocket.CloseError
 	if err := readUntilClosed(ws, 5*time.Second); !errors.As(err, &ce) || ce.Code != WSCloseByServer {
 		t.Fatalf("read error = %v, want a WSCloseByServer close while the event loop is blocked", err)
+	}
+}
+
+// A reason longer than a close frame holds is cut at a UTF-8 boundary, and
+// the client still gets code 4000.
+func TestClose_LongReasonIsTruncated(t *testing.T) {
+	_, wsURL, h := setupTopicServerH(t, &remountController{store: &remountStore{values: map[string]string{}}},
+		AsState(&remountState{}), `<div>{{.Msg}}</div>`, WithAuthenticator(&fixedGroupAuth{groupID: "g"}), WithOpenTopics())
+	ws := connectWS(t, wsURL+"?topic=news")
+	defer func() { _ = ws.Close() }()
+
+	reason := strings.Repeat("é", 100) // 200 bytes
+	if err := h.Close("news", reason); err != nil {
+		t.Fatal(err)
+	}
+	var ce *websocket.CloseError
+	if err := readUntilClosed(ws, 5*time.Second); !errors.As(err, &ce) || ce.Code != WSCloseByServer {
+		t.Fatalf("read error = %v, want a WSCloseByServer close", err)
+	}
+	if len(ce.Text) > 123 || !utf8.ValidString(ce.Text) || !strings.HasPrefix(reason, ce.Text) {
+		t.Fatalf("reason = %d bytes %q, want a valid UTF-8 prefix of at most 123 bytes", len(ce.Text), ce.Text)
 	}
 }
