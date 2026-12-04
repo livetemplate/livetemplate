@@ -48,7 +48,8 @@ type streamStart struct {
 //	}
 //
 // Here c.feed.Subscribe is a func(context.Context) (<-chan Price, error) that
-// unsubscribes when its context ends.
+// unsubscribes when its context ends. ExampleStream shows the whole app: the
+// feed, its Subscribe and Publish, the controller and the handler.
 func Stream[S any, E any](
 	ctx *Context,
 	key string,
