@@ -1545,7 +1545,7 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 
 		values, serr := upload.StreamMultipart(r,
 			func(field string) bool {
-				c, ok := h.uploadConfig(field)
+				c, ok := h.config.UploadConfigs[field] // Mode is never resolved
 				return ok && c.Mode == uploadtypes.UploadModeProxied
 			},
 			func(part *multipart.Part, values map[string][]string) error {
@@ -2416,7 +2416,13 @@ func (h *liveHandler) sweepStaleHTTPTemplates() {
 func (h *liveHandler) dispatch(state interface{}, ctx *Context) (interface{}, error) {
 	start := h.metrics.Now()
 	newState, err := DispatchWithState(h.config.Controller, state, ctx)
-	err = mapFieldErrors(err)
+	if m := findFieldErrorMap(err); len(m) > 0 {
+		slog.Debug("action error became field errors",
+			slog.String("component", "live_handler"),
+			slog.String("action", ctx.Action()),
+			slog.Any("error", err))
+		err = m
+	}
 	h.recordAction(start, err)
 	return newState, err
 }

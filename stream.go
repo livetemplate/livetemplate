@@ -124,7 +124,7 @@ func startStreams(connSt *connState, connection *session.Connection, ops []strea
 			connSt.streams = make(map[string]runningStream)
 		}
 		if rs, ok := connSt.streams[op.key]; ok {
-			rs.cancel()
+			rs.cancel() // no wait: errStreamSuperseded drops its queued events
 		}
 		ctx, cancel := context.WithCancel(context.Background())
 		rs := runningStream{cancel: cancel, done: make(chan struct{})}

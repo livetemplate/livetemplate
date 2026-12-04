@@ -2,6 +2,7 @@ package livetemplate
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -204,5 +205,50 @@ func TestStartStreams_ForgetsEndedStreams(t *testing.T) {
 	}
 	if len(connSt.streams) != 1 {
 		t.Fatalf("tracked %d streams, want 1", len(connSt.streams))
+	}
+}
+
+// failingStreamController queues its stream, then fails Mount once fail is set.
+type failingStreamController struct {
+	streamController
+	fail atomic.Bool
+}
+
+func (c *failingStreamController) Mount(s streamState, ctx *Context) (streamState, error) {
+	s, err := c.streamController.Mount(s, ctx)
+	if err == nil && c.fail.Load() {
+		err = errors.New("database down")
+	}
+	return s, err
+}
+
+// A Remount whose Mount fails keeps the running stream: the stream it queued
+// before failing never starts.
+func TestStream_FailedRemountKeepsStream(t *testing.T) {
+	ctrl := &failingStreamController{streamController: streamController{feed: make(chan string)}}
+	_, wsURL, h := setupTopicServerH(t, ctrl, AsState(&streamState{}), `<div>last={{.Last}}</div>`,
+		WithAuthenticator(&fixedGroupAuth{groupID: "g"}), WithOpenTopics())
+	ws := connectWS(t, wsURL)
+	defer func() { _ = ws.Close() }()
+	frames := wsFrameReader(t, ws)
+	waitFor(t, "the stream to start", func() bool { return ctrl.runs.Load() == 1 })
+
+	ctrl.fail.Store(true)
+	if err := h.Remount("feed"); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(300 * time.Millisecond)
+	if n := ctrl.runs.Load(); n != 1 {
+		t.Fatalf("a failed Remount started %d streams in total, want 1", n)
+	}
+
+	ctrl.feed <- "still-running"
+	select {
+	case body := <-frames:
+		if !strings.Contains(body, "still-running") {
+			t.Fatalf("frame = %s, want still-running", body)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the original stream stopped after a failed Remount")
 	}
 }

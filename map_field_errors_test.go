@@ -15,7 +15,7 @@ type fieldErrs map[string]error
 
 func (e fieldErrs) Error() string { return fmt.Sprintf("%d field errors", len(e)) }
 
-func TestMapFieldErrors(t *testing.T) {
+func TestFindFieldErrorMap(t *testing.T) {
 	errs := fieldErrs{"title": errors.New("cannot be blank"), "email": errors.New("must be unique"), "skip": nil}
 	want := MultiError{{Field: "email", Message: "must be unique"}, {Field: "title", Message: "cannot be blank"}}
 
@@ -24,22 +24,20 @@ func TestMapFieldErrors(t *testing.T) {
 		"wrapped": fmt.Errorf("save task: %w", errs),
 		"joined":  errors.Join(errors.New("other"), fmt.Errorf("save: %w", errs)),
 	} {
-		got := mapFieldErrors(err)
-		if !reflect.DeepEqual(got, want) {
-			t.Errorf("%s: mapFieldErrors = %#v, want %#v", name, got, want)
+		if got := findFieldErrorMap(err); !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: findFieldErrorMap = %#v, want %#v", name, got, want)
 		}
 	}
 
-	plain := errors.New("boom")
-	if got := mapFieldErrors(plain); got != plain {
-		t.Errorf("a plain error changed: %v", got)
-	}
-	if got := mapFieldErrors(nil); got != nil {
-		t.Errorf("nil changed: %v", got)
-	}
-	empty := fieldErrs{}
-	if got := mapFieldErrors(empty); !reflect.DeepEqual(got, empty) {
-		t.Errorf("an empty map error changed: %#v", got)
+	for name, err := range map[string]error{
+		"plain": errors.New("boom"),
+		"nil":   nil,
+		"empty": fieldErrs{},
+		"nils":  fieldErrs{"a": nil},
+	} {
+		if got := findFieldErrorMap(err); got != nil {
+			t.Errorf("%s: findFieldErrorMap = %#v, want nil", name, got)
+		}
 	}
 }
 

@@ -479,21 +479,12 @@ func formatFieldName(name string) string {
 
 var errorType = reflect.TypeOf((*error)(nil)).Elem()
 
-// mapFieldErrors turns an action error whose type is a map from field name to
-// error into a MultiError, so each entry shows beside its field. Validation
-// libraries return this shape, for example ozzo-validation's
-// validation.Errors, which PocketBase's app.Save returns. It looks through
-// wrapping (fmt.Errorf("...: %w", errs)). Keys are sorted, so the order is
-// stable. Any other error is returned unchanged.
-func mapFieldErrors(err error) error {
-	if m := findFieldErrorMap(err); len(m) > 0 {
-		return m
-	}
-	return err
-}
-
-// findFieldErrorMap walks err's chain, including errors.Join branches, for
-// the first map[string]error-like value with a non-nil entry.
+// findFieldErrorMap returns the field errors in an action error whose type is
+// a map from field name to error, so each entry shows beside its field.
+// Validation libraries return this shape, for example ozzo-validation's
+// validation.Errors, which PocketBase's app.Save returns. It walks %w
+// wrapping and errors.Join branches, sorts by key, skips nil entries, and
+// returns nil when err holds no such map.
 func findFieldErrorMap(err error) MultiError {
 	if err == nil {
 		return nil

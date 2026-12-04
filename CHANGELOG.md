@@ -36,6 +36,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `New` return an error.
 - **`LoadEnvConfig` defaults `ShutdownTimeout` to 0**, the same as `New`, not
   30 seconds. Set `LVT_SHUTDOWN_TIMEOUT` to cap `Shutdown`.
+- **The `LiveHandler` interface gains `Remount` and `Close`.** A type that
+  implements or mocks `LiveHandler` must add both.
 - **`Publish` and `ctx.Publish` reject the reserved actions** `__remount__`
   and `__close__`; use `Remount` and `Close`.
 - **An action error of type `map[string]error`** becomes field errors, one per
