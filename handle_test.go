@@ -345,6 +345,7 @@ type twoActionController struct{}
 
 func (c *twoActionController) Add(s peTestState, _ *Context) (peTestState, error)    { return s, nil }
 func (c *twoActionController) Remove(s peTestState, _ *Context) (peTestState, error) { return s, nil }
+func (c *twoActionController) Change(s peTestState, _ *Context) (peTestState, error) { return s, nil }
 
 func TestResolveSubmitButton(t *testing.T) {
 	h := &liveHandler{config: mountConfig{Controller: &twoActionController{}}}
@@ -358,6 +359,8 @@ func TestResolveSubmitButton(t *testing.T) {
 		{"no empty field names an action", map[string]interface{}{"title": "", "note": ""}, ""},
 		{"a valued field is not a button", map[string]interface{}{"title": "", "add": "x"}, ""},
 		{"action is never a button", map[string]interface{}{"title": "", "action": ""}, ""},
+		{"a lone empty input named like an action", map[string]interface{}{"add": ""}, "add"},
+		{"a capability action is never a button", map[string]interface{}{"title": "", "change": ""}, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			msg := message{Data: tc.data}

@@ -97,13 +97,17 @@ func (h *liveHandler) applyFormAction(msg *message, state interface{}) {
 // empty input named like an action, in a form whose button has no name, is
 // taken as the button too, where the post used to fall back to Submit.
 func (h *liveHandler) resolveSubmitButton(msg *message, state interface{}) {
-	if msg.Action != "" {
+	if msg.Action != "" || state == nil {
 		return
 	}
 	var button string
 	for key, v := range msg.Data {
-		// "action" is never a button, as in the parser's detectSubmitButtonName.
+		// "action" is never a button, as in the parser's detectSubmitButtonName,
+		// and neither is a capability action, which the client sends itself.
 		if s, ok := v.(string); !ok || s != "" || key == "action" {
+			continue
+		}
+		if k := canonicalActionKey(key); k == CapabilityChange || k == CapabilityValidate {
 			continue
 		}
 		if !HasActionMethod(h.config.Controller, state, key) {
