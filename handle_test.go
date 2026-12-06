@@ -1,11 +1,13 @@
 package livetemplate
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -288,6 +290,54 @@ func TestProgressiveEnhancement_NonJSFormWithErrors(t *testing.T) {
 	body := rec.Body.String()
 	if !strings.Contains(body, "Title is required") {
 		t.Errorf("Expected error message in body, got: %s", body)
+	}
+}
+
+// TestProgressiveEnhancement_NonJSButtonBesideEmptyInput: a plain form post
+// sends <button name="add"> as "add=". When an input is also empty, the
+// button is the empty field that names an action, so Add runs and its field
+// error renders inline, for urlencoded and multipart posts.
+func TestProgressiveEnhancement_NonJSButtonBesideEmptyInput(t *testing.T) {
+	tmpl, err := New("test")
+	if err != nil {
+		t.Fatalf("New failed: %v", err)
+	}
+	tmpl, err = tmpl.Parse(`<div>
+		{{if .lvt.HasError "title"}}<span class="error">{{.lvt.Error "title"}}</span>{{end}}
+		<form method="POST"><input name="title"><input name="note"><button name="add">Add</button></form>
+	</div>`)
+	if err != nil {
+		t.Fatalf("Parse failed: %v", err)
+	}
+	handler := tmpl.Handle(&peTestController{}, AsState(&peTestState{}))
+
+	urlencoded := func() *http.Request {
+		form := url.Values{"title": {""}, "note": {""}, "add": {""}}
+		req := httptest.NewRequest("POST", "/", strings.NewReader(form.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		return req
+	}
+	multipartReq := func() *http.Request {
+		var body bytes.Buffer
+		w := multipart.NewWriter(&body)
+		for _, k := range []string{"title", "note", "add"} {
+			_ = w.WriteField(k, "")
+		}
+		_ = w.Close()
+		req := httptest.NewRequest("POST", "/", &body)
+		req.Header.Set("Content-Type", w.FormDataContentType())
+		return req
+	}
+	for name, newReq := range map[string]func() *http.Request{"urlencoded": urlencoded, "multipart": multipartReq} {
+		t.Run(name, func(t *testing.T) {
+			req := newReq()
+			req.Header.Set("Accept", "text/html")
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, req)
+			if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "Title is required") {
+				t.Errorf("status %d, want 200 with the title error inline:\n%s", rec.Code, rec.Body.String())
+			}
+		})
 	}
 }
 

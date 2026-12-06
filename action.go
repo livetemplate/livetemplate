@@ -82,6 +82,35 @@ func applyDefaultAction(msg *message) {
 	}
 }
 
+// resolveSubmitButton finds the clicked button of a form post that the
+// parser could not route. A button with name="X" arrives as "X=", so when an
+// input of the form is also empty, the parser sees two candidates and sets
+// no action. Of the empty fields, the one that names an action of the
+// controller is the button. It changes nothing when none or several do.
+func (h *liveHandler) resolveSubmitButton(msg *message, state interface{}) {
+	if msg.Action != "" {
+		return
+	}
+	var button string
+	for key, v := range msg.Data {
+		if s, ok := v.(string); !ok || s != "" || key == "action" {
+			continue
+		}
+		if !HasActionMethod(h.config.Controller, state, key) {
+			continue
+		}
+		if button != "" {
+			return
+		}
+		button = key
+	}
+	if button == "" {
+		return
+	}
+	msg.Action, msg.Submitter = button, button
+	delete(msg.Data, button)
+}
+
 // ActionData wraps action data with utilities for binding and validation
 type ActionData struct {
 	raw map[string]interface{}

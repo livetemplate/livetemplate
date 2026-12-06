@@ -1567,6 +1567,7 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 		msg = send.BuildActionFromValues(values)
 		// Unconditional here (unlike the else branch's Content-Type guard) because
 		// streamingRequest already implies multipart/form-data.
+		h.resolveSubmitButton(&msg, connSt.state)
 		applyDefaultAction(&msg)
 	} else if httpUploadCompleteAction != "" {
 		// WS-disabled upload completion (#448): the entries were already
@@ -1585,6 +1586,7 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 		// Route browser form submissions without explicit action to Submit().
 		// Only apply for form Content-Types, not JSON action requests.
 		if strings.HasPrefix(ct, "application/x-www-form-urlencoded") || strings.HasPrefix(ct, "multipart/form-data") {
+			h.resolveSubmitButton(&msg, connSt.state)
 			applyDefaultAction(&msg)
 		}
 
