@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **`ClientScriptURL` serves client v0.29.1.** The pin was still on v0.27.1,
+  so pages on the documented `<script>` path missed client v0.29.1:
+  `lvt-guard`, and a range insert that adopts a keyed row the page already
+  made instead of showing it twice.
 - **A plain form post runs its button's action beside an empty input.** With
   JavaScript off, a `<button name="add">` arrives as `add=`. When an input of
   the form was also empty, core could not tell which field was the button, so
