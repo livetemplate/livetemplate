@@ -6,6 +6,7 @@ import (
 	"html"
 	"log/slog"
 	"net/http"
+	neturl "net/url"
 	"path"
 	"strings"
 	"time"
@@ -33,6 +34,7 @@ type FlashSetter interface {
 	setFlash(key, message string, expiry time.Duration)
 	clearFlashKey(key string)
 	clearAllFlash()
+	getFlashValues() neturl.Values
 }
 
 // ConnectKind classifies the lifecycle path that produced this Context.
@@ -289,6 +291,14 @@ func (c *Context) IsHTTP() bool {
 	return c.w != nil && c.r != nil
 }
 
+// Request returns the HTTP request of an action that arrived as an HTTP POST,
+// for what only the request knows, such as the client's address and headers.
+// Its body is already consumed. It returns nil on a WebSocket action and in
+// Mount; see IsHTTP.
+func (c *Context) Request() *http.Request {
+	return c.r
+}
+
 // SetCookie sets an HTTP cookie on the response.
 // Returns ErrNoHTTPContext if called from a WebSocket action.
 func (c *Context) SetCookie(cookie *http.Cookie) error {
@@ -339,6 +349,8 @@ func (c *Context) GetCookie(name string) (*http.Cookie, error) {
 // /apps/login) would resolve "./" to the parent path; mount with a trailing
 // slash to use the reload-self form.
 //
+// A flash set before the call shows on the page the redirect lands on.
+//
 // Returns ErrNoHTTPContext if called from a WebSocket action.
 // Returns ErrInvalidRedirectCode if code is not 3xx.
 // Returns ErrInvalidRedirectURL if the target carries a scheme or host, or is a
@@ -352,6 +364,11 @@ func (c *Context) Redirect(url string, code int) error {
 	}
 	if !isValidRedirectURL(url) {
 		return ErrInvalidRedirectURL
+	}
+
+	// The redirect writes the response header, so the flash cookie goes first.
+	if c.flashSetter != nil {
+		setFlashCookie(c.w, c.flashSetter.getFlashValues())
 	}
 
 	if strings.HasPrefix(url, "/") {
@@ -680,10 +697,9 @@ func FlashExpiry(d time.Duration) FlashOption {
 // store is per-request, so flash is inherently one-shot regardless of
 // whether ClearFlash is called.
 //
-// Redirect note: Flash set in a handler that also calls ctx.Redirect()
-// does not survive the redirect — no flash cookie is written before the
-// redirect response, so the message is lost. Use session-backed flash
-// (or a query param) if you need flash to survive an HTTP redirect.
+// Redirect note: a flash set before ctx.Redirect() shows on the page the
+// redirect lands on. A flash set after it is lost, because the response is
+// already written.
 //
 // Common keys: "success", "error", "info", "warning"
 //

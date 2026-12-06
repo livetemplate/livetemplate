@@ -5,6 +5,19 @@ All notable changes to LiveTemplate will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- **`Context.Request()`** returns the request of an action that arrived as an
+  HTTP POST, for the client's address and headers. It is nil on a WebSocket
+  action and in `Mount`.
+
+### Fixed
+
+- **A flash set before `ctx.Redirect` shows on the next page** (#589). It was
+  lost.
+
 ## [v0.29.2] - 2026-12-06
 
 ### Fixed
