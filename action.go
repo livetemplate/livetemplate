@@ -82,6 +82,49 @@ func applyDefaultAction(msg *message) {
 	}
 }
 
+// applyFormAction routes a browser form post: the clicked button when
+// resolveSubmitButton can tell it, else defaultFormAction.
+func (h *liveHandler) applyFormAction(msg *message, state interface{}) {
+	h.resolveSubmitButton(msg, state)
+	applyDefaultAction(msg)
+}
+
+// resolveSubmitButton finds the clicked button of a form post that the
+// parser could not route. A button with name="X" arrives as "X=", so when an
+// input of the form is also empty, the parser sees two candidates and sets
+// no action. Of the empty fields, the one that names an action of the
+// controller is the button. It changes nothing when none or several do. An
+// empty input named like an action, in a form whose button has no name, is
+// taken as the button too, where the post used to fall back to Submit.
+func (h *liveHandler) resolveSubmitButton(msg *message, state interface{}) {
+	if msg.Action != "" || state == nil {
+		return
+	}
+	var button string
+	for key, v := range msg.Data {
+		// "action" is never a button, as in the parser's detectSubmitButtonName,
+		// and neither is a capability action, which the client sends itself.
+		if s, ok := v.(string); !ok || s != "" || key == "action" {
+			continue
+		}
+		if k := canonicalActionKey(key); k == CapabilityChange || k == CapabilityValidate {
+			continue
+		}
+		if !HasActionMethod(h.config.Controller, state, key) {
+			continue
+		}
+		if button != "" {
+			return // a second match: ambiguous, whatever the map order
+		}
+		button = key
+	}
+	if button == "" {
+		return
+	}
+	msg.Action, msg.Submitter = button, button
+	delete(msg.Data, button)
+}
+
 // ActionData wraps action data with utilities for binding and validation
 type ActionData struct {
 	raw map[string]interface{}

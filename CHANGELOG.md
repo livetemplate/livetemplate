@@ -5,6 +5,16 @@ All notable changes to LiveTemplate will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- **A plain form post runs its button's action beside an empty input.** With
+  JavaScript off, a `<button name="add">` arrives as `add=`. When an input of
+  the form was also empty, core could not tell which field was the button, so
+  no action ran and the post redirected with no error. Of the empty fields,
+  the one that names an action of the controller is now the button.
+
 ## [v0.29.1] - 2026-12-04
 
 ### Fixed
