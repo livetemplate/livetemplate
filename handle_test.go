@@ -341,6 +341,42 @@ func TestProgressiveEnhancement_NonJSButtonBesideEmptyInput(t *testing.T) {
 	}
 }
 
+type twoActionController struct{}
+
+func (c *twoActionController) Add(s peTestState, _ *Context) (peTestState, error)    { return s, nil }
+func (c *twoActionController) Remove(s peTestState, _ *Context) (peTestState, error) { return s, nil }
+
+func TestResolveSubmitButton(t *testing.T) {
+	h := &liveHandler{config: mountConfig{Controller: &twoActionController{}}}
+	for _, tc := range []struct {
+		name   string
+		data   map[string]interface{}
+		action string
+	}{
+		{"button beside empty input", map[string]interface{}{"title": "", "add": ""}, "add"},
+		{"two empty fields name actions", map[string]interface{}{"add": "", "remove": ""}, ""},
+		{"no empty field names an action", map[string]interface{}{"title": "", "note": ""}, ""},
+		{"a valued field is not a button", map[string]interface{}{"title": "", "add": "x"}, ""},
+		{"action is never a button", map[string]interface{}{"title": "", "action": ""}, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			msg := message{Data: tc.data}
+			h.resolveSubmitButton(&msg, peTestState{})
+			if msg.Action != tc.action || msg.Submitter != tc.action {
+				t.Fatalf("action %q, submitter %q, want %q", msg.Action, msg.Submitter, tc.action)
+			}
+			if _, kept := msg.Data[tc.action]; tc.action != "" && kept {
+				t.Errorf("the button %q is still in the data", tc.action)
+			}
+		})
+	}
+	msg := message{Action: "remove", Data: map[string]interface{}{"title": "", "add": ""}}
+	h.resolveSubmitButton(&msg, peTestState{})
+	if msg.Action != "remove" {
+		t.Errorf("a routed action changed to %q", msg.Action)
+	}
+}
+
 func TestProgressiveEnhancement_NonJSFormSuccess(t *testing.T) {
 	tmpl, err := New("test")
 	if err != nil {

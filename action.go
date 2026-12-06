@@ -86,13 +86,16 @@ func applyDefaultAction(msg *message) {
 // parser could not route. A button with name="X" arrives as "X=", so when an
 // input of the form is also empty, the parser sees two candidates and sets
 // no action. Of the empty fields, the one that names an action of the
-// controller is the button. It changes nothing when none or several do.
+// controller is the button. It changes nothing when none or several do. An
+// empty input named like an action, in a form whose button has no name, is
+// taken as the button too, where the post used to fall back to Submit.
 func (h *liveHandler) resolveSubmitButton(msg *message, state interface{}) {
 	if msg.Action != "" {
 		return
 	}
 	var button string
 	for key, v := range msg.Data {
+		// "action" is never a button, as in the parser's detectSubmitButtonName.
 		if s, ok := v.(string); !ok || s != "" || key == "action" {
 			continue
 		}
