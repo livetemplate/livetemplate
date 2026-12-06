@@ -82,6 +82,13 @@ func applyDefaultAction(msg *message) {
 	}
 }
 
+// applyFormAction routes a browser form post: the clicked button when
+// resolveSubmitButton can tell it, else defaultFormAction.
+func (h *liveHandler) applyFormAction(msg *message, state interface{}) {
+	h.resolveSubmitButton(msg, state)
+	applyDefaultAction(msg)
+}
+
 // resolveSubmitButton finds the clicked button of a form post that the
 // parser could not route. A button with name="X" arrives as "X=", so when an
 // input of the form is also empty, the parser sees two candidates and sets
@@ -103,7 +110,7 @@ func (h *liveHandler) resolveSubmitButton(msg *message, state interface{}) {
 			continue
 		}
 		if button != "" {
-			return
+			return // a second match: ambiguous, whatever the map order
 		}
 		button = key
 	}
