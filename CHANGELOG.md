@@ -17,8 +17,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **A flash set before `ctx.Redirect` shows on the next page** (#589). It was
   lost.
-- **`ClientScriptURL` serves client v0.29.2**, which keeps a form's submit
-  button locked when a render arrives while the request is still running.
+- **`ClientScriptURL` serves client v0.29.3**, which keeps a form's submit
+  button locked when a render arrives while the request is still running,
+  and unlocks a form that has a control named `reset` (client v0.29.2 left
+  such a form locked after its first submit).
 
 ## [v0.29.2] - 2026-12-06
 
