@@ -413,6 +413,22 @@ func (c *connState) getFlashValues() url.Values {
 	return vals
 }
 
+// setFlashCookie carries flash messages across a redirect. The next GET
+// shows and clears them. It does nothing when there are none.
+func setFlashCookie(w http.ResponseWriter, vals url.Values) {
+	if len(vals) == 0 {
+		return
+	}
+	http.SetCookie(w, &http.Cookie{
+		Name:     "lvt-flash",
+		Value:    vals.Encode(),
+		Path:     "/",
+		HttpOnly: true,
+		SameSite: http.SameSiteLaxMode,
+		MaxAge:   10,
+	})
+}
+
 // hasErrors returns true if there are any field errors (non-flash messages)
 func (c *connState) hasErrors() bool {
 	c.messagesMu.RLock()
@@ -1758,7 +1774,7 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 	if h.config.ProgressiveEnhancement && !wantsJSON(r) {
 		// If the action handler already sent a redirect (via ctx.Redirect()),
 		// skip the PRG redirect to avoid a superfluous redirect response.
-		// Flash set before the redirect is lost — no cookie is written here.
+		// Context.Redirect already wrote the flash cookie.
 		if actionCtx.redirected != nil && *actionCtx.redirected {
 			return
 		}
@@ -1796,17 +1812,7 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 			redirectURL += "?" + encoded
 		}
 
-		// Set flash messages via cookie (consumed on next GET)
-		if flashVals := connSt.getFlashValues(); len(flashVals) > 0 {
-			http.SetCookie(w, &http.Cookie{
-				Name:     "lvt-flash",
-				Value:    flashVals.Encode(),
-				Path:     "/",
-				HttpOnly: true,
-				SameSite: http.SameSiteLaxMode,
-				MaxAge:   10,
-			})
-		}
+		setFlashCookie(w, connSt.getFlashValues())
 
 		writeRelativeRedirect(w, r, redirectURL, http.StatusSeeOther)
 		return

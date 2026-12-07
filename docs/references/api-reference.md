@@ -298,7 +298,8 @@ These methods return `ErrNoHTTPContext` when called from a WebSocket action.
 | `SetCookie` | `(cookie *http.Cookie) error` | Set an HTTP cookie |
 | `DeleteCookie` | `(name string) error` | Delete an HTTP cookie |
 | `GetCookie` | `(name string) (*http.Cookie, error)` | Get an HTTP cookie |
-| `Redirect` | `(url string, code int) error` | Send an HTTP redirect (3xx only, relative paths only) |
+| `Redirect` | `(url string, code int) error` | Send an HTTP redirect (3xx only, relative paths only). A flash set before it shows on the next page |
+| `Request` | `() *http.Request` | The request of an HTTP POST action, with its body consumed; nil on a WebSocket action and in `Mount` |
 
 ### Upload Access
 

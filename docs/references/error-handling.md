@@ -623,7 +623,7 @@ Flash follows a **persist-until-cleared** lifecycle. On a WebSocket connection, 
 - Flash **persists** across re-renders until explicitly cleared (or expired)
 - Flash does **NOT** survive page refresh or WebSocket reconnects (not persisted to session — a fresh connection starts with empty flash)
 - On HTTP connections (form submissions with progressive enhancement) flash is inherently one-shot regardless of `ClearFlash`, because the per-request connection state is GC'd after the handler returns
-- Flash set in a handler that also calls `ctx.Redirect()` does **not** survive the redirect — no flash cookie is written before the redirect response, so the message is lost. Use a session-backed mechanism (or a query param) if you need flash to survive an HTTP redirect
+- A flash set before `ctx.Redirect()` shows on the page the redirect lands on. A flash set after it is lost, because the response is already written
 - Flash messages don't affect `ResponseMetadata.Success` (only field errors do)
 
 **Multi-tab behavior:**
