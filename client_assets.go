@@ -18,7 +18,7 @@ import "html/template"
 // older client renders a broken page.
 //
 // Maintainers: bump this in the same release that adopts a new client version.
-const ClientVersion = "0.29.1"
+const ClientVersion = "0.29.2"
 
 // clientCDNBase is the jsdelivr base URL for the pinned client bundle. jsdelivr
 // serves the published npm package @livetemplate/client.
