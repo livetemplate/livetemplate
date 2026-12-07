@@ -1163,10 +1163,18 @@ const pendingMessagesTTL = 10 * time.Second
 // errors. The page's WebSocket connect renders from a fresh connState, so
 // without this it would replace the messages with empty slots moments after
 // they appeared.
+//
+// A page load (GET) drops the entry, so a reload does not bring back old
+// errors. One connect takes it; another connect of the same session group
+// within the TTL, such as a second tab, could take it first.
 type pendingMessages struct {
-	messages map[string]string // field errors under their field, flash under FlashPrefix+key
+	// Field errors under their field, flash under FlashPrefix+key. setFlash
+	// rejects keys with ":", so no field name collides with the prefix.
+	messages map[string]string
 }
 
+// parkPendingMessages keeps messages, which the caller must not change
+// afterwards (getMessages returns a fresh copy).
 func (h *liveHandler) parkPendingMessages(groupID string, messages map[string]string) {
 	if len(messages) == 0 {
 		return
@@ -1354,6 +1362,12 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 	lifecycleCtx = lifecycleCtx.WithFlashSetter(connSt)
 	lifecycleCtx = lifecycleCtx.WithSession(newLocalSession(h, groupID))
 	lifecycleCtx = lifecycleCtx.WithConnectKind(connectKind)
+
+	// A fresh page load renders without the messages an earlier response
+	// parked, so they must not reach its WebSocket connect either.
+	if connectKind == ConnectKindInitialMount {
+		h.pendingMessages.Delete(groupID)
+	}
 
 	// Read flash messages from cookie (set by POST redirect)
 	if flashCookie, err := r.Cookie("lvt-flash"); err == nil && flashCookie.Value != "" {
