@@ -15,6 +15,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   WebSocket then connected and rendered without them, so with JavaScript on
   the errors vanished moments after they appeared. The connect now keeps
   them, as it already kept the flash of a redirect.
+- **`ClientScriptURL` serves client v0.30.0**, which warns in debug mode
+  when two elements share a key, and no longer lets an unknown
+  `lvt-fx:animate` mode block a later correction.
 
 ## [v0.30.0] - 2026-12-07
 
