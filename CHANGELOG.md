@@ -5,6 +5,17 @@ All notable changes to LiveTemplate will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- **A form post's field errors stay on the page when the client connects.**
+  A plain form post (for example with `lvt-form:no-intercept`) that failed
+  validation re-rendered the page with the errors inline. The page's
+  WebSocket then connected and rendered without them, so with JavaScript on
+  the errors vanished moments after they appeared. The connect now keeps
+  them, as it already kept the flash of a redirect.
+
 ## [v0.30.0] - 2026-12-07
 
 ### Added

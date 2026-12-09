@@ -235,7 +235,7 @@ type liveHandler struct {
 	needsStreaming  bool     // true if any field needs the streaming multipart path: Proxied or Volume-with-Dir (static, computed at Handle)
 	httpTemplates   sync.Map // groupID → *httpTemplateCacheEntry (cached for HTTP POST diff optimization)
 	httpLastPaths   sync.Map // groupID → string (last served request path, for detecting URL changes)
-	pendingFlash    sync.Map // groupID → *pendingFlash (flash shown by a PRG GET, for the WebSocket connect that follows)
+	pendingMessages sync.Map // groupID → *pendingMessages (messages an HTTP response showed, for the WebSocket connect that follows)
 
 	// ephemeralSweepTTL is the idle TTL for HTTP template cache entries in
 	// ephemeral mode (no persist fields). Always positive; defaults to
@@ -754,7 +754,7 @@ func (h *liveHandler) handleWebSocket(w http.ResponseWriter, r *http.Request) {
 	if isReconnect {
 		connSt.connectKind = ConnectKindReconnect
 	}
-	h.takePendingFlash(groupID, connSt)
+	h.takePendingMessages(groupID, connSt)
 
 	// Use r.Context() (not context.Background()) so Mount/OnConnect cancel on disconnect (#303).
 	wsQueryData := send.QueryParamsToData(r)
@@ -1154,34 +1154,59 @@ func wantsJSON(r *http.Request) bool {
 	return false
 }
 
-// pendingFlashTTL bounds how long a PRG GET's flash waits for the page's
-// WebSocket to connect.
-const pendingFlashTTL = 10 * time.Second
+// pendingMessagesTTL bounds how long the messages of an HTTP response wait
+// for the page's WebSocket to connect.
+const pendingMessagesTTL = 10 * time.Second
 
-// pendingFlash is a flash the PRG GET rendered. The GET consumes the lvt-flash
-// cookie, so without this the page's WebSocket connect, which renders from a
-// fresh connState, would replace the message with an empty slot moments after
-// it appeared.
-type pendingFlash struct {
-	values url.Values
+// pendingMessages are the messages an HTTP response rendered: the flash of a
+// PRG GET, or the field errors and flash of a form post that re-rendered with
+// errors. The page's WebSocket connect renders from a fresh connState, so
+// without this it would replace the messages with empty slots moments after
+// they appeared.
+//
+// A page load (GET) drops the entry, so a reload does not bring back old
+// errors. One connect takes it; another connect of the same session group
+// within the TTL, such as a second tab, could take it first.
+type pendingMessages struct {
+	// Field errors under their field, flash under FlashPrefix+key. setFlash
+	// rejects keys with ":", so no field name collides with the prefix.
+	messages map[string]string
 }
 
-func (h *liveHandler) parkPendingFlash(groupID string, values url.Values) {
-	entry := &pendingFlash{values: values}
-	h.pendingFlash.Store(groupID, entry)
-	time.AfterFunc(pendingFlashTTL, func() {
-		h.pendingFlash.CompareAndDelete(groupID, entry)
+// parkPendingMessages keeps messages, which the caller must not change
+// afterwards (getMessages returns a fresh copy).
+func (h *liveHandler) parkPendingMessages(groupID string, messages map[string]string) {
+	if len(messages) == 0 {
+		return
+	}
+	entry := &pendingMessages{messages: messages}
+	h.pendingMessages.Store(groupID, entry)
+	time.AfterFunc(pendingMessagesTTL, func() {
+		h.pendingMessages.CompareAndDelete(groupID, entry)
 	})
 }
 
-func (h *liveHandler) takePendingFlash(groupID string, connSt *connState) {
-	v, ok := h.pendingFlash.LoadAndDelete(groupID)
+// parkPendingFlash parks the flash of a PRG GET.
+func (h *liveHandler) parkPendingFlash(groupID string, values url.Values) {
+	messages := make(map[string]string, len(values))
+	for key, vs := range values {
+		if len(vs) > 0 {
+			messages[lvtcontext.FlashPrefix+key] = vs[0]
+		}
+	}
+	h.parkPendingMessages(groupID, messages)
+}
+
+func (h *liveHandler) takePendingMessages(groupID string, connSt *connState) {
+	v, ok := h.pendingMessages.LoadAndDelete(groupID)
 	if !ok {
 		return
 	}
-	for key, values := range v.(*pendingFlash).values {
-		if len(values) > 0 {
-			connSt.setFlash(key, values[0], 0)
+	for key, message := range v.(*pendingMessages).messages {
+		if flashKey, isFlash := strings.CutPrefix(key, lvtcontext.FlashPrefix); isFlash {
+			connSt.setFlash(flashKey, message, 0)
+		} else {
+			connSt.setError(key, message)
 		}
 	}
 }
@@ -1337,6 +1362,12 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 	lifecycleCtx = lifecycleCtx.WithFlashSetter(connSt)
 	lifecycleCtx = lifecycleCtx.WithSession(newLocalSession(h, groupID))
 	lifecycleCtx = lifecycleCtx.WithConnectKind(connectKind)
+
+	// A fresh page load renders without the messages an earlier response
+	// parked, so they must not reach its WebSocket connect either.
+	if connectKind == ConnectKindInitialMount {
+		h.pendingMessages.Delete(groupID)
+	}
 
 	// Read flash messages from cookie (set by POST redirect)
 	if flashCookie, err := r.Cookie("lvt-flash"); err == nil && flashCookie.Value != "" {
@@ -1784,7 +1815,8 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 			// Validation errors: re-render page with errors inline (no redirect)
 			// Write to buffer first to handle template errors gracefully
 			var buf bytes.Buffer
-			if err := httpTmpl.Execute(&buf, connSt.state, connSt.getMessages()); err != nil {
+			messages := connSt.getMessages()
+			if err := httpTmpl.Execute(&buf, connSt.state, messages); err != nil {
 				slog.Error("Template execution failed",
 					slog.String("component", "live_handler"),
 					slog.Any("error", err))
@@ -1797,7 +1829,9 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 					slog.String("component", "live_handler"),
 					slog.Any("error", err))
 			}
-			// Flash messages are preserved so they show in the re-rendered page
+			// Flash messages are preserved so they show in the re-rendered page,
+			// and every message is kept for the page's WebSocket connect.
+			h.parkPendingMessages(groupID, messages)
 			return
 		}
 
