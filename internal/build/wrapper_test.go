@@ -366,6 +366,50 @@ func TestNormalizeTemplateSpacing(t *testing.T) {
 // is no usable close. It knows nothing about recursion {{define}} blocks; the
 // caller appends those (issue #496), pinned a layer up by
 // TestRecursiveTemplate_BodyContentCarriesDefines.
+// TestExtractTemplateBodyContent_TrailingScripts: the body content that
+// live updates are built from stops where the page wrapper stops, before the
+// trailing <script> tags. Otherwise the first update carries those tags and
+// the client adds a second copy inside the wrapper (#595).
+func TestExtractTemplateBodyContent_TrailingScripts(t *testing.T) {
+	tests := []struct{ name, input, want string }{
+		{
+			"trailing script left out",
+			`<html><body><p>{{.Count}}</p><script src="/client.js" defer></script></body></html>`,
+			`<p>{{.Count}}</p>`,
+		},
+		{
+			"several trailing scripts and whitespace left out",
+			"<html><body>\n<p>{{.Count}}</p>\n<script src=\"/a.js\"></script>\n<script>go()</script>\n</body></html>",
+			`<p>{{.Count}}</p>`,
+		},
+		{
+			"a script before content stays",
+			`<html><body><script>early()</script><p>{{.Count}}</p></body></html>`,
+			`<script>early()</script><p>{{.Count}}</p>`,
+		},
+		{
+			"a script inside a conditional stays",
+			`<html><body><p>{{.Count}}</p>{{if .On}}<script>x()</script>{{end}}</body></html>`,
+			`<p>{{.Count}}</p>{{if .On}}<script>x()</script>{{end}}`,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := ExtractTemplateBodyContent(tt.input); got != tt.want {
+				t.Errorf("got  %q\nwant %q", got, tt.want)
+			}
+			// The wrapper must hold the same content (the inputs have no
+			// other div, so the wrapper ends at the last </div>).
+			const open = `<div data-lvt-id="lvt-x">`
+			wrapped := InjectWrapperDiv(tt.input, "lvt-x", true)
+			start, end := strings.Index(wrapped, open)+len(open), strings.LastIndex(wrapped, "</div>")
+			if inner := strings.TrimSpace(wrapped[start:end]); inner != tt.want {
+				t.Errorf("the wrapper holds %q, want %q", inner, tt.want)
+			}
+		})
+	}
+}
+
 func TestExtractTemplateBodyContentSlice(t *testing.T) {
 	tests := []struct {
 		name     string

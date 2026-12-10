@@ -239,12 +239,13 @@ func injectWrapperDivStringBased(htmlDoc string, wrapperID string, loadingDisabl
 // <body class="dark">). Uses html.Tokenizer (see locateBodyAndTrailingScripts)
 // to avoid being fooled by '<body' substrings in head content.
 //
-// This is purely a slice between the body tags and knows nothing about what
-// produced the template. Its input is the page alone: FlattenTemplate's
+// It is a slice from the body tag to the page wrapper's end: the trailing
+// <script> tags, which InjectWrapperDiv leaves outside the wrapper, or else
+// </body>. It knows nothing about what produced the template. Its input is the page alone: FlattenTemplate's
 // recursion {{define}} blocks are not part of it, and a caller that needs them
 // appends them to the result (issue #496).
 func ExtractTemplateBodyContent(templateStr string) string {
-	bodyOpenStart, bodyOpenEnd, bodyCloseStart, _ := locateBodyAndTrailingScripts(templateStr)
+	bodyOpenStart, bodyOpenEnd, bodyCloseStart, trailingStart := locateBodyAndTrailingScripts(templateStr)
 	if bodyOpenStart < 0 {
 		return templateStr
 	}
@@ -255,6 +256,12 @@ func ExtractTemplateBodyContent(templateStr string) string {
 	// close" and fall through to TrimSpace from body open onward.
 	if bodyCloseStart < 0 || bodyOpenEnd > bodyCloseStart {
 		return strings.TrimSpace(templateStr[bodyOpenEnd:])
+	}
+	// The page wrapper ends before the trailing <script> tags
+	// (injectWrapperDivStringBased), so the content of live updates must too,
+	// or the client adds a second copy of them inside the wrapper (#595).
+	if trailingStart >= 0 {
+		bodyCloseStart = trailingStart
 	}
 	return strings.TrimSpace(templateStr[bodyOpenEnd:bodyCloseStart])
 }
