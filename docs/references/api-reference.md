@@ -258,6 +258,8 @@ Primarily useful in tests. In production, Context is created internally and pass
 | `UserID` | `() string` | Returns the authenticated user's ID |
 | `Session` | `() Session` | Returns the Session for server-initiated actions |
 | `IsHTTP` | `() bool` | Whether this is an HTTP (not WebSocket) context |
+| `Request` | `() *http.Request` | The HTTP request of an action that arrived as an HTTP post. `nil` in Mount and over the WebSocket |
+| `ConnectRequest` | `() *http.Request` | The request that opened the page: the page GET, the HTTP post, or the WebSocket upgrade for Mount on connect, actions, remounts and peer actions on that connection. Read-only, with an empty body; over the WebSocket its cookies are as of connect time |
 | `SelfTopic` | `() string` | Returns the reserved-namespace topic (`lvt:session:<groupID>`) that identifies this session's own connections. ACL-exempt — always subscribable. |
 | `Subscribe` | `(topic string) error` | Subscribes the calling connection to a topic. `SelfTopic()` bypasses the ACL; developer topics run `WithTopicACL`. Returns `*TopicForbiddenError` when the ACL denies. |
 | `Unsubscribe` | `(topic string) error` | Removes the calling connection's subscription. |
