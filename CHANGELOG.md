@@ -17,6 +17,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   always empty, so reading it cannot take a form post from the action
   (#587).
 
+### Fixed
+
+- **A full page's trailing `<script>` tags no longer reach live updates.**
+  The page wrapper ends before the `<script>` tags at the end of `<body>`,
+  but the first WebSocket update included them. The client then added a
+  second copy of each tag inside the wrapper. Live updates now stop where
+  the wrapper stops (#595).
+
 ## [v0.30.2] - 2026-12-10
 
 ### Added
