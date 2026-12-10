@@ -184,7 +184,8 @@ The cookie that `SignIn` writes:
 
 - With no `WithAuthCookieMaxAge` option, the cookie is a session cookie, which the browser drops when it closes.
 - `SignIn` treats a request as HTTPS when it arrived over TLS. Behind a proxy that ends TLS, it reads the `X-Forwarded-Proto` and `Forwarded` headers, which the template trusts by default. A forged header cannot remove `Secure` from a TLS request.
-- If the app runs behind such a proxy with `WithTrustForwardedHeaders(false)`, `SignIn` omits `Secure`. Set the cookie with `ctx.SetCookie` in that case.
+- If the app runs behind such a proxy with `WithTrustForwardedHeaders(false)`, `SignIn` and `SignOut` omit `Secure`. Set and remove the cookie with `ctx.SetCookie` in that case.
+- `SignOut` expires the cookie with the same `Path`, `HttpOnly`, `SameSite` and `Secure` values. A browser removes a cookie whose name starts with `__Host-` or `__Secure-` only when the expired cookie has `Secure`.
 - Both methods return `ErrNoHTTPContext` on a WebSocket action, because a WebSocket message has no HTTP response to carry a cookie. Post the sign-in and sign-out forms over HTTP.
 - `SignIn` returns `ErrEmptyAuthToken` for an empty token.
 - An app that needs other attributes, such as a lifetime chosen per sign-in, still sets the cookie with `ctx.SetCookie`.

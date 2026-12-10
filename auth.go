@@ -171,24 +171,31 @@ func (a *CookieAuthenticator) SignIn(ctx *Context, token string) error {
 	if token == "" {
 		return ErrEmptyAuthToken
 	}
-	cookie := &http.Cookie{
-		Name:     a.cookieName,
-		Value:    token,
-		Path:     "/",
-		HttpOnly: true,
-		Secure:   ctx.isHTTPS(),
-		SameSite: http.SameSiteLaxMode,
-	}
+	cookie := a.cookie(ctx, token)
 	if a.maxAge > 0 {
 		cookie.MaxAge = int(math.Ceil(a.maxAge.Seconds()))
 	}
 	return ctx.SetCookie(cookie)
 }
 
-// SignOut signs the user out by removing the token cookie. It returns
-// ErrNoHTTPContext on a WebSocket action.
+// SignOut signs the user out by expiring the token cookie with the attributes
+// that SignIn sets, which a "__Host-" or "__Secure-" cookie name requires. It
+// returns ErrNoHTTPContext on a WebSocket action.
 func (a *CookieAuthenticator) SignOut(ctx *Context) error {
-	return ctx.DeleteCookie(a.cookieName)
+	cookie := a.cookie(ctx, "")
+	cookie.MaxAge = -1
+	return ctx.SetCookie(cookie)
+}
+
+func (a *CookieAuthenticator) cookie(ctx *Context, value string) *http.Cookie {
+	return &http.Cookie{
+		Name:     a.cookieName,
+		Value:    value,
+		Path:     "/",
+		HttpOnly: true,
+		Secure:   ctx.isHTTPS(),
+		SameSite: http.SameSiteLaxMode,
+	}
 }
 
 // ErrAuthUnavailable is what a CookieAuthenticator lookup returns, wrapped or

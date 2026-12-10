@@ -215,9 +215,21 @@ func TestCookieAuthenticator_SignOut(t *testing.T) {
 		t.Fatal(err)
 	}
 	c := onlyCookie(t, rec)
-	if c.Name != "app_auth" || c.Value != "" || c.Path != "/" || c.MaxAge >= 0 {
-		t.Errorf("cookie = %+v, want an expired app_auth on Path=/", c)
+	if c.Name != "app_auth" || c.Value != "" || c.Path != "/" || c.MaxAge >= 0 ||
+		!c.HttpOnly || c.SameSite != http.SameSiteLaxMode || c.Secure {
+		t.Errorf("cookie = %+v, want an expired app_auth on Path=/ with HttpOnly, SameSite=Lax and no Secure", c)
 	}
+
+	t.Run("Secure on HTTPS, so a __Host- cookie can be removed", func(t *testing.T) {
+		host := NewCookieAuthenticator("__Host-app_auth", signInLookup)
+		rec := httptest.NewRecorder()
+		if err := host.SignOut(signInContext(rec, true, "")); err != nil {
+			t.Fatal(err)
+		}
+		if c := onlyCookie(t, rec); !c.Secure || c.Domain != "" {
+			t.Errorf("cookie = %+v, want Secure and no Domain", c)
+		}
+	})
 }
 
 func TestCookieAuthenticator_NoHTTP(t *testing.T) {

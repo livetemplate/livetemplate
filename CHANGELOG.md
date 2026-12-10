@@ -13,8 +13,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   that the authenticator reads, so an app writes the cookie name once. The
   cookie is always `HttpOnly`, `SameSite=Lax` and on `Path=/`, and it is
   `Secure` on every HTTPS request. `WithAuthCookieMaxAge` sets its lifetime;
-  without it the browser drops the cookie when it closes. Both methods
-  return `ErrNoHTTPContext` on a WebSocket action.
+  without it the browser drops the cookie when it closes. `SignOut` expires
+  the cookie with the same attributes, so it also removes a cookie whose
+  name starts with `__Host-` or `__Secure-`. Both methods return
+  `ErrNoHTTPContext` on a WebSocket action.
 
 ## [v0.30.1] - 2026-12-09
 
