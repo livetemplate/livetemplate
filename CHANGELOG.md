@@ -5,6 +5,16 @@ All notable changes to LiveTemplate will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- **A full page's trailing `<script>` tags no longer reach live updates.**
+  The page wrapper ends before the `<script>` tags at the end of `<body>`,
+  but the first WebSocket update included them. The client then added a
+  second copy of each tag inside the wrapper. Live updates now stop where
+  the wrapper stops (#595).
+
 ## [v0.30.2] - 2026-12-10
 
 ### Added
