@@ -37,6 +37,9 @@ func (c *connectReqController) Mount(s connectReqState, ctx *Context) (connectRe
 
 func (c *connectReqController) Look(s connectReqState, ctx *Context) (connectReqState, error) {
 	c.probe("look", ctx)
+	if v := ctx.GetString("note"); v != "" {
+		c.seen <- "look-note:" + v
+	}
 	if ctx.Request() == nil {
 		c.seen <- "look-request:nil"
 	}
@@ -105,7 +108,7 @@ func TestContext_ConnectRequestOnHTTP(t *testing.T) {
 	_ = res.Body.Close()
 	expectSeen(t, ctrl.seen, "mount:page-get")
 
-	post, _ := http.NewRequest(http.MethodPost, httpURL, strings.NewReader(url.Values{"lvt-action": {"look"}}.Encode()))
+	post, _ := http.NewRequest(http.MethodPost, httpURL, strings.NewReader(url.Values{"lvt-action": {"look"}, "note": {"kept"}}.Encode()))
 	post.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	post.Header.Set("Accept", "text/html")
 	post.Header.Set("X-Probe", "form-post")
@@ -115,6 +118,9 @@ func TestContext_ConnectRequestOnHTTP(t *testing.T) {
 	}
 	_ = res.Body.Close()
 	expectSeen(t, ctrl.seen, "look:form-post")
+	// Mount read ConnectRequest's body (probe), and the action still got
+	// the form.
+	expectSeen(t, ctrl.seen, "look-note:kept")
 }
 
 // TestContext_ConnectRequestOnWebSocket: Mount on connect and an action

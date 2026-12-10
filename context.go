@@ -295,8 +295,9 @@ func (c *Context) BindAndValidate(v interface{}, validate *validator.Validate) e
 // the request knows, such as the client's address, its headers and its
 // cookies. Treat it as read-only. Its body is empty, and on a WebSocket
 // its cookies are as they were when the connection opened. A peer action
-// sees the request of the connection it runs on, not the sender's. It is
-// nil for a Context made outside a request, as in a test.
+// sees the request of the connection it runs on, not the sender's. Over
+// the WebSocket its Context() is not the request's: use the action's ctx.
+// It is nil for a Context made outside a request, as in a test.
 func (c *Context) ConnectRequest() *http.Request {
 	return c.connectReq
 }
@@ -309,13 +310,13 @@ func (c *Context) withConnectRequest(r *http.Request) *Context {
 	return &newCtx
 }
 
-// withoutBody is a shallow copy of r with an empty body, for
-// ConnectRequest: reading the body there would take a form post from the
-// action.
+// withoutBody is a copy of r with an empty body, for ConnectRequest:
+// reading the body there would take a form post from the action, and a
+// change to its headers must not reach the request the server still reads.
 func withoutBody(r *http.Request) *http.Request {
-	shallow := *r
-	shallow.Body = http.NoBody
-	return &shallow
+	c := r.Clone(r.Context())
+	c.Body = http.NoBody
+	return c
 }
 
 func (c *Context) IsHTTP() bool {
