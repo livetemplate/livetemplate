@@ -301,17 +301,21 @@ func (c *Context) ConnectRequest() *http.Request {
 	return c.connectReq
 }
 
-// withConnectRequest returns a copy of c whose ConnectRequest is r, without
-// its body: reading it there would take a form post from the action.
+// withConnectRequest returns a copy of c whose ConnectRequest is r, which
+// must have no body (see withoutBody).
 func (c *Context) withConnectRequest(r *http.Request) *Context {
 	newCtx := *c
-	if r != nil && r.Body != nil && r.Body != http.NoBody {
-		shallow := *r
-		shallow.Body = http.NoBody
-		r = &shallow
-	}
 	newCtx.connectReq = r
 	return &newCtx
+}
+
+// withoutBody is a shallow copy of r with an empty body, for
+// ConnectRequest: reading the body there would take a form post from the
+// action.
+func withoutBody(r *http.Request) *http.Request {
+	shallow := *r
+	shallow.Body = http.NoBody
+	return &shallow
 }
 
 func (c *Context) IsHTTP() bool {

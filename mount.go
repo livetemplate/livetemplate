@@ -637,7 +637,8 @@ func (h *liveHandler) handleWebSocket(w http.ResponseWriter, r *http.Request) {
 	connTmpl.SetUploadRegistry(uploadRegistry)
 
 	// Create Connection and register in registry
-	// The connection outlives r, so it keeps a copy.
+	// A deep copy, so a ConnectRequest that an app keeps after the
+	// connection closes shares nothing with the server's request.
 	upgrade := r.Clone(context.Background())
 	upgrade.Body = http.NoBody
 	connection := &session.Connection{
@@ -1372,7 +1373,7 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodGet && !isAssetRequest {
 		connectKind = ConnectKindInitialMount
 	}
-	lifecycleCtx := NewContext(ctx, "", queryData).withConnectRequest(r)
+	lifecycleCtx := NewContext(ctx, "", queryData).withConnectRequest(withoutBody(r))
 	lifecycleCtx = lifecycleCtx.WithUserID(userID)
 	lifecycleCtx = lifecycleCtx.WithGroupID(groupID)
 	lifecycleCtx = lifecycleCtx.WithTopicSubscriber(h.topicSubscriberFor(nil, r))
@@ -1600,7 +1601,7 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 	var streamErr error
 
 	if streamingRequest {
-		streamCtx := NewContext(r.Context(), "", nil).withConnectRequest(r)
+		streamCtx := NewContext(r.Context(), "", nil).withConnectRequest(withoutBody(r))
 		streamCtx = streamCtx.WithUserID(userID)
 		streamCtx = streamCtx.WithGroupID(groupID)
 		streamCtx = streamCtx.WithTopicSubscriber(h.topicSubscriberFor(nil, r))
@@ -1739,7 +1740,7 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 	mergedData := send.MergeData(queryData, msg.Data)
 
 	// Create Context for action dispatch (with HTTP context for SetCookie, Redirect)
-	actionCtx := NewContext(r.Context(), msg.Action, mergedData).withConnectRequest(r)
+	actionCtx := NewContext(r.Context(), msg.Action, mergedData).withConnectRequest(withoutBody(r))
 	actionCtx = actionCtx.withSubmitter(msg.Submitter)
 	actionCtx = actionCtx.WithUserID(userID)
 	actionCtx = actionCtx.WithGroupID(groupID)
