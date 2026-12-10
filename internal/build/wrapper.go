@@ -241,7 +241,8 @@ func injectWrapperDivStringBased(htmlDoc string, wrapperID string, loadingDisabl
 //
 // It is a slice from the body tag to the page wrapper's end: the trailing
 // <script> tags, which InjectWrapperDiv leaves outside the wrapper, or else
-// </body>. It knows nothing about what produced the template. Its input is the page alone: FlattenTemplate's
+// </body>. It knows nothing about what produced the template. Its input is
+// the page alone: FlattenTemplate's
 // recursion {{define}} blocks are not part of it, and a caller that needs them
 // appends them to the result (issue #496).
 func ExtractTemplateBodyContent(templateStr string) string {

@@ -361,11 +361,6 @@ func TestNormalizeTemplateSpacing(t *testing.T) {
 	}
 }
 
-// TestExtractTemplateBodyContentSlice pins the pure-slicer contract: the body
-// region between the tags, or the input from the body open onward when there
-// is no usable close. It knows nothing about recursion {{define}} blocks; the
-// caller appends those (issue #496), pinned a layer up by
-// TestRecursiveTemplate_BodyContentCarriesDefines.
 // TestExtractTemplateBodyContent_TrailingScripts: the body content that
 // live updates are built from stops where the page wrapper stops, before the
 // trailing <script> tags. Otherwise the first update carries those tags and
@@ -410,6 +405,11 @@ func TestExtractTemplateBodyContent_TrailingScripts(t *testing.T) {
 	}
 }
 
+// TestExtractTemplateBodyContentSlice pins the pure-slicer contract: the body
+// region between the tags, or the input from the body open onward when there
+// is no usable close. It knows nothing about recursion {{define}} blocks; the
+// caller appends those (issue #496), pinned a layer up by
+// TestRecursiveTemplate_BodyContentCarriesDefines.
 func TestExtractTemplateBodyContentSlice(t *testing.T) {
 	tests := []struct {
 		name     string

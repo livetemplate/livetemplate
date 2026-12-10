@@ -26,12 +26,16 @@ func TestTrailingScripts_NotInLiveUpdates(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	page, _ := io.ReadAll(res.Body)
+	page, err := io.ReadAll(res.Body)
 	_ = res.Body.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
 	html := string(page)
 	if n := strings.Count(html, `src="/client.js"`); n != 1 {
 		t.Fatalf("the page has the script %d times, want 1:\n%s", n, html)
 	}
+	// The page has no other div, so the first </div> closes the wrapper.
 	if strings.Index(html, `src="/client.js"`) < strings.Index(html, "</div>") {
 		t.Errorf("the script is inside the wrapper:\n%s", html)
 	}
