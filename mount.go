@@ -413,6 +413,19 @@ func (c *connState) getFlashValues() url.Values {
 	return vals
 }
 
+// SetFlashCookie makes the next page that the browser loads show messages,
+// by flash key, as Context.SetFlash before Context.Redirect does. It is for
+// a plain http.Handler that redirects to a page, such as the return route
+// of a sign-in with another site. Call it before the response header is
+// written. One call sets all the messages: a second call replaces them.
+func SetFlashCookie(w http.ResponseWriter, messages map[string]string) {
+	vals := url.Values{}
+	for key, message := range messages {
+		vals.Set(key, message)
+	}
+	setFlashCookie(w, vals)
+}
+
 // setFlashCookie carries flash messages across a redirect. The next GET
 // shows and clears them. It does nothing when there are none.
 func setFlashCookie(w http.ResponseWriter, vals url.Values) {

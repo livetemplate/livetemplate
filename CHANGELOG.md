@@ -5,6 +5,15 @@ All notable changes to LiveTemplate will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- **`SetFlashCookie(w, messages)` gives a page a flash message from a plain
+  `http.Handler`.** The handler calls it before it redirects to the page,
+  as an action calls `ctx.SetFlash` before `ctx.Redirect`. An OAuth2 return
+  route, for example, is a plain handler.
+
 ## [v0.30.1] - 2026-12-09
 
 ### Fixed
