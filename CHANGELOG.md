@@ -5,6 +5,18 @@ All notable changes to LiveTemplate will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- **`ctx.ConnectRequest()` returns the request that opened the page.** On
+  an HTTP request it is that GET or post. Over the WebSocket it is the
+  connection's upgrade request, for Mount on connect, every action, a
+  remount and a peer action on that connection. It gives the client's
+  address, headers and cookies where `ctx.Request()` is `nil`. Its body is
+  always empty, so reading it cannot take a form post from the action
+  (#587).
+
 ## [v0.30.2] - 2026-12-10
 
 ### Added

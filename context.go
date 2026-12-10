@@ -110,7 +110,8 @@ type Context struct {
 	// HTTP context (nil for WebSocket actions)
 	w          http.ResponseWriter
 	r          *http.Request
-	redirected *bool // shared across With*() copies so mount.go sees the flag
+	connectReq *http.Request // the request that opened the page or connection
+	redirected *bool         // shared across With*() copies so mount.go sees the flag
 }
 
 // NewContext creates a new Context for action handling.
@@ -286,6 +287,32 @@ func (c *Context) BindAndValidate(v interface{}, validate *validator.Validate) e
 }
 
 // HTTP Methods (same as ActionContext)
+
+// ConnectRequest returns the request that opened this page: the GET of a
+// page load, the POST of an HTTP action, or, for everything that runs on a
+// WebSocket connection (Mount on connect, actions, remounts, server and
+// peer actions), that connection's upgrade request. It is for what only
+// the request knows, such as the client's address, its headers and its
+// cookies. Treat it as read-only. Its body is empty, and on a WebSocket
+// its cookies are as they were when the connection opened. A peer action
+// sees the request of the connection it runs on, not the sender's. It is
+// nil for a Context made outside a request, as in a test.
+func (c *Context) ConnectRequest() *http.Request {
+	return c.connectReq
+}
+
+// withConnectRequest returns a copy of c whose ConnectRequest is r, without
+// its body: reading it there would take a form post from the action.
+func (c *Context) withConnectRequest(r *http.Request) *Context {
+	newCtx := *c
+	if r != nil && r.Body != nil && r.Body != http.NoBody {
+		shallow := *r
+		shallow.Body = http.NoBody
+		r = &shallow
+	}
+	newCtx.connectReq = r
+	return &newCtx
+}
 
 func (c *Context) IsHTTP() bool {
 	return c.w != nil && c.r != nil

@@ -637,6 +637,9 @@ func (h *liveHandler) handleWebSocket(w http.ResponseWriter, r *http.Request) {
 	connTmpl.SetUploadRegistry(uploadRegistry)
 
 	// Create Connection and register in registry
+	// The connection outlives r, so it keeps a copy.
+	upgrade := r.Clone(context.Background())
+	upgrade.Body = http.NoBody
 	connection := &session.Connection{
 		Conn:     conn,
 		GroupID:  groupID,
@@ -644,6 +647,7 @@ func (h *liveHandler) handleWebSocket(w http.ResponseWriter, r *http.Request) {
 		Template: connTmpl,
 		State:    typedState, // typed state for peer-fan-out
 		Uploads:  uploadRegistry,
+		Request:  upgrade,
 	}
 
 	h.registry.Register(connection, h.config.wsBufferSize)
@@ -772,7 +776,7 @@ func (h *liveHandler) handleWebSocket(w http.ResponseWriter, r *http.Request) {
 	// Use r.Context() (not context.Background()) so Mount/OnConnect cancel on disconnect (#303).
 	wsQueryData := send.QueryParamsToData(r)
 	connSt.mountData = wsQueryData
-	lifecycleCtx := NewContext(ctx, "", wsQueryData)
+	lifecycleCtx := NewContext(ctx, "", wsQueryData).withConnectRequest(connection.Request)
 	lifecycleCtx = lifecycleCtx.WithUserID(userID)
 	lifecycleCtx = lifecycleCtx.WithGroupID(groupID)
 	lifecycleCtx = lifecycleCtx.WithTopicSubscriber(h.topicSubscriberFor(connection, r))
@@ -1009,7 +1013,7 @@ eventLoop:
 			// Note: Query params from initial WS connection are NOT included here.
 			// They're already available in Mount/OnConnect via wsQueryData.
 			// WebSocket actions use only msg.Data from the client message.
-			actionCtx := NewContext(r.Context(), msg.Action, msg.Data)
+			actionCtx := NewContext(r.Context(), msg.Action, msg.Data).withConnectRequest(connection.Request)
 			actionCtx = actionCtx.withSubmitter(msg.Submitter)
 			actionCtx = actionCtx.WithUserID(userID)
 			actionCtx = actionCtx.WithGroupID(groupID)
@@ -1368,7 +1372,7 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodGet && !isAssetRequest {
 		connectKind = ConnectKindInitialMount
 	}
-	lifecycleCtx := NewContext(ctx, "", queryData)
+	lifecycleCtx := NewContext(ctx, "", queryData).withConnectRequest(r)
 	lifecycleCtx = lifecycleCtx.WithUserID(userID)
 	lifecycleCtx = lifecycleCtx.WithGroupID(groupID)
 	lifecycleCtx = lifecycleCtx.WithTopicSubscriber(h.topicSubscriberFor(nil, r))
@@ -1596,7 +1600,7 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 	var streamErr error
 
 	if streamingRequest {
-		streamCtx := NewContext(r.Context(), "", nil)
+		streamCtx := NewContext(r.Context(), "", nil).withConnectRequest(r)
 		streamCtx = streamCtx.WithUserID(userID)
 		streamCtx = streamCtx.WithGroupID(groupID)
 		streamCtx = streamCtx.WithTopicSubscriber(h.topicSubscriberFor(nil, r))
@@ -1735,7 +1739,7 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 	mergedData := send.MergeData(queryData, msg.Data)
 
 	// Create Context for action dispatch (with HTTP context for SetCookie, Redirect)
-	actionCtx := NewContext(r.Context(), msg.Action, mergedData)
+	actionCtx := NewContext(r.Context(), msg.Action, mergedData).withConnectRequest(r)
 	actionCtx = actionCtx.withSubmitter(msg.Submitter)
 	actionCtx = actionCtx.WithUserID(userID)
 	actionCtx = actionCtx.WithGroupID(groupID)
@@ -2232,7 +2236,7 @@ func validatePublishTopic(topic string) error {
 func (h *liveHandler) handleDispatchedAction(connSt *connState, connection *session.Connection, req *session.DispatchRequest, userID string, upgrade *http.Request) {
 	connSt.clearErrors()
 
-	ctx := NewContext(context.Background(), req.Action, req.Data)
+	ctx := NewContext(context.Background(), req.Action, req.Data).withConnectRequest(connection.Request)
 	ctx = ctx.WithUserID(userID)
 	ctx = ctx.WithGroupID(connSt.groupID)
 	var aclRequest *http.Request
@@ -2870,7 +2874,7 @@ func (h *liveHandler) handleServerActionMessage(msg *pubsub.ServerActionMessage)
 		// recursively trigger themselves will loop until the session
 		// disconnects. The dispatched-flagged session emits an observability
 		// log on chained TriggerAction (#337).
-		actionCtx := NewContext(ctx, msg.Action, msg.Data)
+		actionCtx := NewContext(ctx, msg.Action, msg.Data).withConnectRequest(conn.Request)
 		actionCtx = actionCtx.WithUserID(msg.UserID)
 		actionCtx = actionCtx.WithGroupID(conn.GroupID)
 		actionCtx = actionCtx.WithTopicSubscriber(h.topicSubscriberFor(conn, nil))
@@ -3686,7 +3690,7 @@ func (h *liveHandler) handleUploadComplete(ctx context.Context, rawData []byte, 
 		uploadAction := fmt.Sprintf("upload_%s_complete", completeMsg.UploadName)
 
 		// Create Context for action dispatch
-		actionCtx := NewContext(ctx, uploadAction, make(map[string]interface{}))
+		actionCtx := NewContext(ctx, uploadAction, make(map[string]interface{})).withConnectRequest(connection.Request)
 		actionCtx = actionCtx.WithUploads(uploadRegistry)
 		actionCtx = actionCtx.WithUserID(connection.UserID)
 		actionCtx = actionCtx.WithGroupID(connection.GroupID)
