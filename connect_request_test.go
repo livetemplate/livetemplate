@@ -23,8 +23,8 @@ func (c *connectReqController) probe(where string, ctx *Context) {
 		c.seen <- where + ":nil"
 		return
 	}
-	if b, _ := io.ReadAll(r.Body); len(b) > 0 && ctx.Request() == nil {
-		c.seen <- where + ":has-body"
+	if b, err := io.ReadAll(r.Body); err != nil || len(b) > 0 {
+		c.seen <- where + ":has-body" // on HTTP too: reading it would empty the form
 		return
 	}
 	c.seen <- where + ":" + r.Header.Get("X-Probe")
