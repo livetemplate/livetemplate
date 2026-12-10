@@ -383,6 +383,16 @@ func TestExtractTemplateBodyContent_TrailingScripts(t *testing.T) {
 			`<script>early()</script><p>{{.Count}}</p>`,
 		},
 		{
+			"no template actions: the parsed-HTML wrapper path agrees",
+			`<html><body><p>hi</p><script src="/client.js"></script></body></html>`,
+			`<p>hi</p>`,
+		},
+		{
+			"a body of scripts only has no content",
+			`<html><body><script src="/client.js"></script></body></html>`,
+			``,
+		},
+		{
 			"a script inside a conditional stays",
 			`<html><body><p>{{.Count}}</p>{{if .On}}<script>x()</script>{{end}}</body></html>`,
 			`<p>{{.Count}}</p>{{if .On}}<script>x()</script>{{end}}`,
