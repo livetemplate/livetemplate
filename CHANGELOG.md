@@ -5,6 +5,17 @@ All notable changes to LiveTemplate will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- **`CookieAuthenticator.SignIn` and `SignOut`** set and remove the cookie
+  that the authenticator reads, so an app writes the cookie name once. The
+  cookie is always `HttpOnly`, `SameSite=Lax` and on `Path=/`, and it is
+  `Secure` on every HTTPS request. `WithAuthCookieMaxAge` sets its lifetime;
+  without it the browser drops the cookie when it closes. Both methods
+  return `ErrNoHTTPContext` on a WebSocket action.
+
 ## [v0.30.1] - 2026-12-09
 
 ### Fixed

@@ -147,6 +147,48 @@ How it works:
 - A `lookup` error that wraps `livetemplate.ErrAuthUnavailable` fails the request with 401 and an error log. Return it when the auth store itself is down, so an outage doesn't show signed-in users the signed-out page. Any other error signs the request out, so wrap transient database errors: `return "", fmt.Errorf("%w: %v", livetemplate.ErrAuthUnavailable, err)`.
 - A user ID returned together with an error is never trusted.
 
+#### Sign in and sign out
+
+`SignIn` sets the cookie that the authenticator reads, and `SignOut` removes it. The cookie name is written once, in the constructor.
+
+```go
+auth := livetemplate.NewCookieAuthenticator("session_token", tokens.lookup,
+    livetemplate.WithAuthCookieMaxAge(time.Hour)) // optional
+
+func (c *AuthController) Login(state AuthState, ctx *livetemplate.Context) (AuthState, error) {
+    // Check the credentials and create a token first.
+    if err := c.auth.SignIn(ctx, token); err != nil {
+        return state, err
+    }
+    return state, ctx.Redirect("/", http.StatusSeeOther)
+}
+
+func (c *AuthController) Logout(state AuthState, ctx *livetemplate.Context) (AuthState, error) {
+    if err := c.auth.SignOut(ctx); err != nil {
+        return state, err
+    }
+    return state, ctx.Redirect("/", http.StatusSeeOther)
+}
+```
+
+The cookie that `SignIn` writes:
+
+| Attribute | Value |
+|---|---|
+| `Name` | The authenticator's cookie name |
+| `Path` | `/` |
+| `HttpOnly` | Always, so page scripts cannot read the token |
+| `SameSite` | `Lax` |
+| `Secure` | Set when the request arrived over HTTPS |
+| `Max-Age` | Absent, or the seconds of `WithAuthCookieMaxAge` |
+
+- With no `WithAuthCookieMaxAge` option, the cookie is a session cookie, which the browser drops when it closes.
+- `SignIn` treats a request as HTTPS when it arrived over TLS. Behind a proxy that ends TLS, it reads the `X-Forwarded-Proto` and `Forwarded` headers, which the template trusts by default. A forged header cannot remove `Secure` from a TLS request.
+- If the app runs behind such a proxy with `WithTrustForwardedHeaders(false)`, `SignIn` omits `Secure`. Set the cookie with `ctx.SetCookie` in that case.
+- Both methods return `ErrNoHTTPContext` on a WebSocket action, because a WebSocket message has no HTTP response to carry a cookie. Post the sign-in and sign-out forms over HTTP.
+- `SignIn` returns `ErrEmptyAuthToken` for an empty token.
+- An app that needs other attributes, such as a lifetime chosen per sign-in, still sets the cookie with `ctx.SetCookie`.
+
 
 ### WithAuthenticator
 
@@ -426,7 +468,7 @@ func (a *SessionAuthenticator) GetSessionGroup(r *http.Request, userID string) (
 
 ### Secure Cookie Settings
 
-Always use secure cookie settings for authentication:
+`CookieAuthenticator.SignIn` picks these settings for you (see [CookieAuthenticator](#cookieauthenticator)). If you set an authentication cookie yourself, always use secure settings:
 
 ```go
 ctx.SetCookie(&http.Cookie{

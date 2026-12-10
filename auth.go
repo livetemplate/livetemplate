@@ -7,8 +7,10 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"net/http"
 	"strings"
+	"time"
 )
 
 // Authenticator identifies users and maps them to session groups.
@@ -104,33 +106,89 @@ const (
 	userGroupPrefix   = "user:"
 )
 
-// CookieAuthenticator identifies users by a token cookie that the app's own
-// sign-in sets, such as a PocketBase or session-store token. Lookup maps the
+// CookieAuthenticator identifies users by a token cookie. Lookup maps the
 // token to a user ID. A signed-in user's session group is "user:" plus their
 // user ID, so all their tabs and devices share state; a signed-out request gets the
 // AnonymousAuthenticator group.
 //
-//	livetemplate.WithAuthenticator(livetemplate.NewCookieAuthenticator("pb_auth",
+//	auth := livetemplate.NewCookieAuthenticator("pb_auth",
 //	    func(ctx context.Context, token string) (string, error) {
 //	        rec, err := app.FindAuthRecordByToken(token, core.TokenTypeAuth)
 //	        if err != nil {
 //	            return "", err
 //	        }
 //	        return rec.Id, nil
-//	    }))
+//	    })
+//	tmpl := livetemplate.Must(livetemplate.New("app", livetemplate.WithAuthenticator(auth)))
+//
+// SignIn and SignOut write and remove the same cookie from an action, so the
+// cookie name is written once. An app whose sign-in sets the cookie elsewhere,
+// or needs other cookie attributes, can still set it itself.
 type CookieAuthenticator struct {
 	cookieName string
 	lookup     func(ctx context.Context, token string) (userID string, err error)
+	maxAge     time.Duration
 	anon       AnonymousAuthenticator
+}
+
+// CookieAuthOption configures a CookieAuthenticator.
+type CookieAuthOption func(*CookieAuthenticator)
+
+// WithAuthCookieMaxAge sets how long the cookie that SignIn writes lasts. With
+// no option, or a duration of zero or less, SignIn writes a session cookie,
+// which the browser drops when it closes. A part of a second counts as a whole one.
+func WithAuthCookieMaxAge(d time.Duration) CookieAuthOption {
+	return func(a *CookieAuthenticator) {
+		a.maxAge = d
+	}
 }
 
 // NewCookieAuthenticator returns a CookieAuthenticator that reads cookieName
 // and resolves its value with lookup. It panics if lookup is nil.
-func NewCookieAuthenticator(cookieName string, lookup func(ctx context.Context, token string) (string, error)) *CookieAuthenticator {
+func NewCookieAuthenticator(cookieName string, lookup func(ctx context.Context, token string) (string, error), opts ...CookieAuthOption) *CookieAuthenticator {
 	if lookup == nil {
 		panic("livetemplate: NewCookieAuthenticator needs a lookup func")
 	}
-	return &CookieAuthenticator{cookieName: cookieName, lookup: lookup}
+	a := &CookieAuthenticator{cookieName: cookieName, lookup: lookup}
+	for _, opt := range opts {
+		opt(a)
+	}
+	return a
+}
+
+// ErrEmptyAuthToken is returned by SignIn for an empty token. Identify reads
+// an empty cookie as signed out, so setting one would fail with no message.
+var ErrEmptyAuthToken = errors.New("livetemplate: SignIn needs a non-empty token")
+
+// SignIn signs the user in by setting the token cookie that Identify reads.
+// The cookie is always HttpOnly, SameSite=Lax and on Path "/". It is Secure
+// when the request arrived over TLS, or when the template trusts forwarded
+// headers (see [WithTrustForwardedHeaders]) and they say https.
+//
+// SignIn returns ErrNoHTTPContext on a WebSocket action, which has no HTTP
+// response to carry a cookie, and ErrEmptyAuthToken for an empty token.
+func (a *CookieAuthenticator) SignIn(ctx *Context, token string) error {
+	if token == "" {
+		return ErrEmptyAuthToken
+	}
+	cookie := &http.Cookie{
+		Name:     a.cookieName,
+		Value:    token,
+		Path:     "/",
+		HttpOnly: true,
+		Secure:   ctx.isHTTPS(),
+		SameSite: http.SameSiteLaxMode,
+	}
+	if a.maxAge > 0 {
+		cookie.MaxAge = int(math.Ceil(a.maxAge.Seconds()))
+	}
+	return ctx.SetCookie(cookie)
+}
+
+// SignOut signs the user out by removing the token cookie. It returns
+// ErrNoHTTPContext on a WebSocket action.
+func (a *CookieAuthenticator) SignOut(ctx *Context) error {
+	return ctx.DeleteCookie(a.cookieName)
 }
 
 // ErrAuthUnavailable is what a CookieAuthenticator lookup returns, wrapped or

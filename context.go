@@ -111,6 +111,8 @@ type Context struct {
 	w          http.ResponseWriter
 	r          *http.Request
 	redirected *bool // shared across With*() copies so mount.go sees the flag
+
+	trustForwardedHeaders bool // the template's TrustForwardedHeaders, set by the handler
 }
 
 // NewContext creates a new Context for action handling.
@@ -461,6 +463,27 @@ func (c *Context) WithHTTP(w http.ResponseWriter, r *http.Request) *Context {
 	newCtx.w = w
 	newCtx.r = r
 	return &newCtx
+}
+
+// withTrustForwardedHeaders returns a copy that carries the template's
+// TrustForwardedHeaders setting, which isHTTPS reads.
+func (c *Context) withTrustForwardedHeaders(trust bool) *Context {
+	newCtx := *c
+	newCtx.trustForwardedHeaders = trust
+	return &newCtx
+}
+
+// isHTTPS reports whether the action's request reached the client over HTTPS.
+// A TLS request always counts, so a forged forwarded header cannot say
+// otherwise. A forwarded header counts only when the template trusts them.
+func (c *Context) isHTTPS() bool {
+	if c.r == nil {
+		return false
+	}
+	if c.r.TLS != nil {
+		return true
+	}
+	return c.trustForwardedHeaders && forwardedScheme(c.r) == "https"
 }
 
 // WithAction returns a new Context with the given action name.
