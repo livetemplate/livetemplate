@@ -179,7 +179,7 @@ The cookie that `SignIn` writes:
 | `Path` | `/` |
 | `HttpOnly` | Always, so page scripts cannot read the token |
 | `SameSite` | `Lax` |
-| `Secure` | Set when the request arrived over HTTPS |
+| `Secure` | Set when the request arrived over HTTPS. The notes below the table cover a proxy that ends TLS |
 | `Max-Age` | Absent, or the seconds of `WithAuthCookieMaxAge` |
 
 - With no `WithAuthCookieMaxAge` option, the cookie is a session cookie, which the browser drops when it closes.

@@ -765,6 +765,7 @@ Package `pubsub` provides cross-instance messaging for horizontally scaled deplo
 | Error | Description |
 |-------|-------------|
 | `ErrNoHTTPContext` | HTTP method called from WebSocket action |
+| `ErrEmptyAuthToken` | `SignIn` called with an empty token |
 | `ErrInvalidRedirectCode` | Redirect status code is not 3xx |
 | `ErrInvalidRedirectURL` | Redirect URL is not a valid relative path |
 | `ErrMethodNotFound` | No controller method matches the action name |

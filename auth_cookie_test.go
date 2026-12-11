@@ -219,6 +219,9 @@ func TestCookieAuthenticator_SignOut(t *testing.T) {
 		!c.HttpOnly || c.SameSite != http.SameSiteLaxMode || c.Secure {
 		t.Errorf("cookie = %+v, want an expired app_auth on Path=/ with HttpOnly, SameSite=Lax and no Secure", c)
 	}
+	if raw := rec.Header().Get("Set-Cookie"); !strings.Contains(raw, "Max-Age=0") {
+		t.Errorf("Set-Cookie = %q, want Max-Age=0", raw)
+	}
 
 	t.Run("Secure on HTTPS, so a __Host- cookie can be removed", func(t *testing.T) {
 		host := NewCookieAuthenticator("__Host-app_auth", signInLookup)
