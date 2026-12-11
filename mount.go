@@ -139,9 +139,9 @@ type LiveHandler interface {
 
 	// Close ends every connection subscribed to topic (locally and, with a
 	// broadcaster, cross-instance). For a user topic it also ends every
-	// connection signed in as that user, subscribed or not. Each gets a close frame with code
-	// WSCloseByServer and reason, and the server closes the socket shortly
-	// after even if the client ignores the frame. The client reconnects, and
+	// connection signed in as that user, subscribed or not. Each gets a
+	// close frame with code WSCloseByServer and reason, and the server
+	// closes the socket shortly after even if the client ignores the frame. The client reconnects, and
 	// the new connection runs the Authenticator again, so after a password
 	// change or a revoked session it comes back signed out:
 	//
