@@ -110,7 +110,8 @@ type Context struct {
 	// HTTP context (nil for WebSocket actions)
 	w          http.ResponseWriter
 	r          *http.Request
-	redirected *bool // shared across With*() copies so mount.go sees the flag
+	connectReq *http.Request // the request that opened the page or connection
+	redirected *bool         // shared across With*() copies so mount.go sees the flag
 
 	trustForwardedHeaders bool // the template's TrustForwardedHeaders, set by the handler
 }
@@ -288,6 +289,37 @@ func (c *Context) BindAndValidate(v interface{}, validate *validator.Validate) e
 }
 
 // HTTP Methods (same as ActionContext)
+
+// ConnectRequest returns the request that opened this page: the GET of a
+// page load, the POST of an HTTP action, or, for everything that runs on a
+// WebSocket connection (Mount on connect, actions, remounts, server and
+// peer actions), that connection's upgrade request. It is for what only
+// the request knows, such as the client's address, its headers and its
+// cookies. Treat it as read-only. Its body is empty, and on a WebSocket
+// its cookies are as they were when the connection opened. A peer action
+// sees the request of the connection it runs on, not the sender's. Over
+// the WebSocket its Context() is not the request's: use the action's ctx.
+// It is nil for a Context made outside a request, as in a test.
+func (c *Context) ConnectRequest() *http.Request {
+	return c.connectReq
+}
+
+// withConnectRequest returns a copy of c whose ConnectRequest is r, which
+// must have no body (see withoutBody).
+func (c *Context) withConnectRequest(r *http.Request) *Context {
+	newCtx := *c
+	newCtx.connectReq = r
+	return &newCtx
+}
+
+// withoutBody is a copy of r with an empty body, for ConnectRequest:
+// reading the body there would take a form post from the action, and a
+// change to its headers must not reach the request the server still reads.
+func withoutBody(r *http.Request) *http.Request {
+	c := r.Clone(r.Context())
+	c.Body = http.NoBody
+	return c
+}
 
 func (c *Context) IsHTTP() bool {
 	return c.w != nil && c.r != nil

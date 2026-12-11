@@ -88,3 +88,28 @@ func TestFlash_SurvivesRedirect(t *testing.T) {
 		t.Fatalf("the next page has no flash:\n%s", page.Body.String())
 	}
 }
+
+// TestSetFlashCookie_PlainHandler: a plain handler that redirects to a page
+// can give that page a flash message.
+func TestSetFlashCookie_PlainHandler(t *testing.T) {
+	h := requestHandler(t, &requestController{})
+	rec := httptest.NewRecorder()
+	SetFlashCookie(rec, map[string]string{"success": "Signed in elsewhere."})
+	http.Redirect(rec, httptest.NewRequest(http.MethodGet, "/return", nil), "/next", http.StatusSeeOther)
+
+	next := httptest.NewRequest(http.MethodGet, "/next", nil)
+	for _, ck := range rec.Result().Cookies() {
+		next.AddCookie(ck)
+	}
+	page := httptest.NewRecorder()
+	h.ServeHTTP(page, next)
+	if !strings.Contains(page.Body.String(), "Signed in elsewhere.") {
+		t.Fatalf("the next page has no flash:\n%s", page.Body.String())
+	}
+
+	none := httptest.NewRecorder()
+	SetFlashCookie(none, nil)
+	if len(none.Result().Cookies()) != 0 {
+		t.Errorf("no messages set a cookie: %v", none.Result().Cookies())
+	}
+}

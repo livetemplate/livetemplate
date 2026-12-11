@@ -258,6 +258,8 @@ Primarily useful in tests. In production, Context is created internally and pass
 | `UserID` | `() string` | Returns the authenticated user's ID |
 | `Session` | `() Session` | Returns the Session for server-initiated actions |
 | `IsHTTP` | `() bool` | Whether this is an HTTP (not WebSocket) context |
+| `Request` | `() *http.Request` | The HTTP request of an action that arrived as an HTTP post. `nil` in Mount and over the WebSocket |
+| `ConnectRequest` | `() *http.Request` | The request that opened the page: the page GET, the HTTP post, or the WebSocket upgrade for Mount on connect, actions, remounts and peer actions on that connection. Read-only, with an empty body; over the WebSocket its cookies are as of connect time |
 | `SelfTopic` | `() string` | Returns the reserved-namespace topic (`lvt:session:<groupID>`) that identifies this session's own connections. ACL-exempt — always subscribable. |
 | `Subscribe` | `(topic string) error` | Subscribes the calling connection to a topic. `SelfTopic()` bypasses the ACL; developer topics run `WithTopicACL`. Returns `*TopicForbiddenError` when the ACL denies. |
 | `Unsubscribe` | `(topic string) error` | Removes the calling connection's subscription. |
@@ -314,11 +316,14 @@ These methods return `ErrNoHTTPContext` when called from a WebSocket action.
 func (c *Context) SetFlash(key, message string, opts ...FlashOption)
 func (c *Context) ClearFlash(key string)
 func FlashExpiry(d time.Duration) FlashOption
+func SetFlashCookie(w http.ResponseWriter, messages map[string]string)
 ```
 
 Manages flash messages available in templates via `.lvt.Flash(key)`. Common keys: `"success"`, `"error"`, `"info"`, `"warning"`.
 
 Flash **persists until explicitly cleared** with `ClearFlash` (or until `FlashExpiry` elapses). Background updates such as `TriggerAction` or scan-loop refreshes do not touch flash. See [Flash Message Lifecycle](error-handling.md#flash-message-lifecycle) for the full lifecycle, multi-tab behavior, and v0.8 → v0.9 migration guidance.
+
+A plain `http.Handler` that redirects to a page has no `Context`. It calls `SetFlashCookie` before the redirect, and the page shows the messages on its next load. A sign-in with another site uses this: its return route is a plain handler.
 
 ### Context Builders
 

@@ -5,6 +5,7 @@ package session
 import (
 	"context"
 	"log/slog"
+	"net/http"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -47,7 +48,10 @@ type Connection struct {
 	Template interface{} // Per-connection template for tree diffing (*livetemplate.Template)
 	State    interface{} // Per-connection typed State snapshot, updated per-action (for peer fan-out).
 	Uploads  interface{} // Per-connection upload registry (*upload.Registry)
-	mu       sync.Mutex  // Protects writes to Conn
+	// Request is a read-only copy of the WebSocket upgrade request, with no
+	// body, for Context.ConnectRequest.
+	Request *http.Request
+	mu      sync.Mutex // Protects writes to Conn
 
 	// Async sending infrastructure
 	sendChan   chan *wsMessage // Buffered channel for queued messages
