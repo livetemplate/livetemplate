@@ -248,7 +248,7 @@ A full dispatch queue drops a published action, but not a remount. The remount w
 
 ### `handler.Close(topic, reason)`
 
-`Close` ends every connection subscribed to `topic`, locally and cross-instance. Each gets a close frame with code `livetemplate.WSCloseByServer` (4000) and `reason`. The server closes the socket itself 500ms later, so a client that ignores the frame cannot keep the session. Use it after a password change or a revoked session:
+`Close` ends every connection subscribed to `topic`, locally and cross-instance. For a user topic (`livetemplate.UserTopic(id)`), it also ends every connection signed in as that user, so a page does not have to subscribe to be signed out. `Publish` and `Remount` on a user topic still reach only the pages that subscribed. Each gets a close frame with code `livetemplate.WSCloseByServer` (4000) and `reason`. The server closes the socket itself 500ms later, so a client that ignores the frame cannot keep the session. Use it after a password change or a revoked session:
 
 ```go
 handler.Close(livetemplate.UserTopic(userID), "signed out")

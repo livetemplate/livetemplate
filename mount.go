@@ -138,7 +138,8 @@ type LiveHandler interface {
 	Publish(topic, action string, data map[string]interface{}) error
 
 	// Close ends every connection subscribed to topic (locally and, with a
-	// broadcaster, cross-instance). Each gets a close frame with code
+	// broadcaster, cross-instance). For a user topic it also ends every
+	// connection signed in as that user, subscribed or not. Each gets a close frame with code
 	// WSCloseByServer and reason, and the server closes the socket shortly
 	// after even if the client ignores the frame. The client reconnects, and
 	// the new connection runs the Authenticator again, so after a password
@@ -564,7 +565,13 @@ func (h *liveHandler) handleWebSocket(w http.ResponseWriter, r *http.Request) {
 		slog.Error("WebSocket upgrade failed", attrs...)
 		return
 	}
+	// Once the connection is registered, Unregister closes the socket, so
+	// this closes it only on the paths that return before that (#586).
+	registered := false
 	defer func() {
+		if registered {
+			return
+		}
 		if err := conn.Close(); err != nil {
 			slog.Warn("WebSocket close error",
 				slog.String("component", "live_handler"),
@@ -652,11 +659,26 @@ func (h *liveHandler) handleWebSocket(w http.ResponseWriter, r *http.Request) {
 	}
 
 	h.registry.Register(connection, h.config.wsBufferSize)
-	defer h.registry.Unregister(connection)
+	registered = true
+	defer func() {
+		h.registry.Unregister(connection)
+		// Logged after Unregister, so the count leaves this connection out (#585).
+		slog.Info("Client disconnected",
+			slog.String("component", "live_handler"),
+			slog.String("user_id", userID),
+			slog.String("group_id", groupID),
+			slog.Int("remaining_connections", h.registry.Count()))
+	}()
 	// Registered after the Unregister defer so LIFO runs this first, while
 	// conn.subscribedTopics is still live (Unregister nils it). Balances the
 	// cross-instance topic SUBSCRIBEs relayed during this connection's life.
 	defer h.releaseRelayedTopics(connection)
+	// A signed-in connection listens on its user topic's channel for Close
+	// from other instances, without a topic subscription: Publish to that
+	// topic still reaches only pages that subscribed (#588).
+	if userID != "" {
+		defer h.holdTopicChannel(UserTopic(userID))()
+	}
 	defer func() {
 		if h.tempFileManager == nil {
 			return
@@ -1111,12 +1133,6 @@ eventLoop:
 			h.handleDispatchedAction(connSt, connection, req, userID, r)
 		}
 	}
-
-	slog.Info("Client disconnected",
-		slog.String("component", "live_handler"),
-		slog.String("user_id", userID),
-		slog.String("group_id", groupID),
-		slog.Int("remaining_connections", h.registry.Count()))
 }
 
 // wantsJSON returns true if the client expects a JSON response.
@@ -2134,7 +2150,7 @@ func (h *liveHandler) Close(topic, reason string) error {
 	if err := validatePublishTopic(topic); err != nil {
 		return err
 	}
-	for _, conn := range h.registry.GetByTopicExcept(topic, nil, segmentMatch) {
+	for _, conn := range h.closeTargets(topic) {
 		closeByServer(conn, reason)
 	}
 	if tab, ok := h.config.PubSubBroadcaster.(pubsub.TopicActionBroadcaster); ok {
@@ -2143,6 +2159,17 @@ func (h *liveHandler) Close(topic, reason string) error {
 		}
 	}
 	return nil
+}
+
+// closeTargets returns the connections Close ends for topic. For a user
+// topic that is every connection of the user, subscribed or not (#588):
+// only the user's own connections can subscribe to it, and a developer
+// wildcard such as "*" must not be closed with them.
+func (h *liveHandler) closeTargets(topic string) []*session.Connection {
+	if userID, ok := userTopicID(topic); ok {
+		return h.registry.GetByUser(userID)
+	}
+	return h.registry.GetByTopicExcept(topic, nil, segmentMatch)
 }
 
 // closeGrace is how long a connection closed by LiveHandler.Close has to
@@ -2789,22 +2816,22 @@ func (h *liveHandler) handleGroupActionMessage(msg *pubsub.GroupActionMessage) e
 // before routing here, so the publisher's own subscribers are not
 // double-dispatched.
 func (h *liveHandler) handleTopicActionMessage(msg *pubsub.GroupActionMessage) error {
+	if msg.Action == actionClose {
+		// A revocation from another instance: close directly, never through
+		// the queue that can drop it (see liveHandler.Close).
+		reason, _ := msg.Data["reason"].(string)
+		for _, conn := range h.closeTargets(msg.Topic) {
+			closeByServer(conn, reason)
+		}
+		return nil
+	}
+
 	connections := h.registry.GetByTopicExcept(msg.Topic, nil, segmentMatch)
 	if len(connections) == 0 {
 		slog.Debug("No local connections for topic action",
 			slog.String("component", "pubsub_handler"),
 			slog.String("topic", msg.Topic),
 			slog.String("action", msg.Action))
-		return nil
-	}
-
-	if msg.Action == actionClose {
-		// A revocation from another instance: close directly, never through
-		// the queue that can drop it (see liveHandler.Close).
-		reason, _ := msg.Data["reason"].(string)
-		for _, conn := range connections {
-			closeByServer(conn, reason)
-		}
 		return nil
 	}
 
