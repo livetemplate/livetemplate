@@ -552,6 +552,21 @@ Maps HTTP requests to user IDs and session groups.
 func NewBasicAuthenticator(validateFunc func(username, password string) (bool, error)) *BasicAuthenticator
 ```
 
+**CookieAuthenticator**: Identifies users by a token cookie. `SignIn` sets the cookie and `SignOut` removes it, so the cookie name is written once. See the [authentication reference](authentication.md#cookieauthenticator).
+
+```go
+type CookieAuthOption func(*CookieAuthenticator)
+
+func WithAuthCookieMaxAge(d time.Duration) CookieAuthOption
+
+func NewCookieAuthenticator(cookieName string,
+    lookup func(ctx context.Context, token string) (string, error),
+    opts ...CookieAuthOption) *CookieAuthenticator
+
+func (a *CookieAuthenticator) SignIn(ctx *Context, token string) error
+func (a *CookieAuthenticator) SignOut(ctx *Context) error
+```
+
 ---
 
 ## Session Stores
@@ -750,6 +765,7 @@ Package `pubsub` provides cross-instance messaging for horizontally scaled deplo
 | Error | Description |
 |-------|-------------|
 | `ErrNoHTTPContext` | HTTP method called from WebSocket action |
+| `ErrEmptyAuthToken` | `SignIn` called with an empty token |
 | `ErrInvalidRedirectCode` | Redirect status code is not 3xx |
 | `ErrInvalidRedirectURL` | Redirect URL is not a valid relative path |
 | `ErrMethodNotFound` | No controller method matches the action name |

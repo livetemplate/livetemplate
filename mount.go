@@ -1605,7 +1605,7 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 		streamCtx = streamCtx.WithUserID(userID)
 		streamCtx = streamCtx.WithGroupID(groupID)
 		streamCtx = streamCtx.WithTopicSubscriber(h.topicSubscriberFor(nil, r))
-		streamCtx = streamCtx.WithHTTP(w, r)
+		streamCtx = streamCtx.WithHTTP(w, r).withTrustForwardedHeaders(h.config.Template.config.TrustForwardedHeaders)
 		streamCtx = streamCtx.WithUploads(uploadRegistry)
 		streamCtx = streamCtx.WithSession(newLocalSession(h, groupID))
 
@@ -1745,7 +1745,7 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 	actionCtx = actionCtx.WithUserID(userID)
 	actionCtx = actionCtx.WithGroupID(groupID)
 	actionCtx = actionCtx.WithTopicSubscriber(h.topicSubscriberFor(nil, r))
-	actionCtx = actionCtx.WithHTTP(w, r)
+	actionCtx = actionCtx.WithHTTP(w, r).withTrustForwardedHeaders(h.config.Template.config.TrustForwardedHeaders)
 	actionCtx = actionCtx.WithUploads(uploadRegistry)
 	actionCtx = actionCtx.WithFlashSetter(connSt)
 	actionCtx = actionCtx.WithSession(newLocalSession(h, groupID))
