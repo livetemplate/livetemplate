@@ -190,7 +190,6 @@ The cookie that `SignIn` writes:
 - `SignIn` returns `ErrEmptyAuthToken` for an empty token.
 - An app that needs other attributes, such as a lifetime chosen per sign-in, still sets the cookie with `ctx.SetCookie`.
 
-
 ### WithAuthenticator
 
 Set a custom authenticator for user identification and session grouping:

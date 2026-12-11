@@ -156,10 +156,6 @@ func NewCookieAuthenticator(cookieName string, lookup func(ctx context.Context, 
 	return a
 }
 
-// ErrEmptyAuthToken is returned by SignIn for an empty token. Identify reads
-// an empty cookie as signed out, so setting one would fail with no message.
-var ErrEmptyAuthToken = errors.New("livetemplate: SignIn needs a non-empty token")
-
 // SignIn signs the user in by setting the token cookie that Identify reads.
 // The cookie is always HttpOnly, SameSite=Lax and on Path "/". It is Secure
 // when the request arrived over TLS, or when the template trusts forwarded
@@ -167,6 +163,12 @@ var ErrEmptyAuthToken = errors.New("livetemplate: SignIn needs a non-empty token
 //
 // SignIn returns ErrNoHTTPContext on a WebSocket action, which has no HTTP
 // response to carry a cookie, and ErrEmptyAuthToken for an empty token.
+//
+// SignIn returns no error when it leaves Secure off. A browser rejects a
+// cookie whose name starts with "__Host-" or "__Secure-" unless it is Secure,
+// so with such a name the sign-in fails with no message when the app runs
+// behind a TLS-terminating proxy with WithTrustForwardedHeaders(false). Set
+// the cookie with ctx.SetCookie in that setup.
 func (a *CookieAuthenticator) SignIn(ctx *Context, token string) error {
 	if token == "" {
 		return ErrEmptyAuthToken
@@ -203,6 +205,10 @@ func (a *CookieAuthenticator) cookie(ctx *Context, value string) *http.Cookie {
 // store is down. The request then fails with 401 and an error log, instead of
 // being served as signed out.
 var ErrAuthUnavailable = errors.New("livetemplate: auth lookup unavailable")
+
+// ErrEmptyAuthToken is returned by SignIn for an empty token. Identify reads
+// an empty cookie as signed out, so setting one would fail with no message.
+var ErrEmptyAuthToken = errors.New("livetemplate: SignIn needs a non-empty token")
 
 // Identify returns the user ID for the request's token cookie. A request with
 // no cookie, or a token that lookup rejects, is signed out: Identify returns

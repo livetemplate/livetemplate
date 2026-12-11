@@ -288,9 +288,13 @@ func (c *signInController) Login(s signInState, ctx *Context) (signInState, erro
 	return s, c.auth.SignIn(ctx, "good")
 }
 
-// TestCookieAuthenticator_SignInThroughHandler: an action's Context carries
-// the template's TrustForwardedHeaders setting.
-func TestCookieAuthenticator_SignInThroughHandler(t *testing.T) {
+func (c *signInController) Logout(s signInState, ctx *Context) (signInState, error) {
+	return s, c.auth.SignOut(ctx)
+}
+
+// TestCookieAuthenticator_ThroughHandler: an action's Context carries the
+// template's TrustForwardedHeaders setting, for both SignIn and SignOut.
+func TestCookieAuthenticator_ThroughHandler(t *testing.T) {
 	cases := []struct {
 		name string
 		opts []Option
@@ -300,34 +304,39 @@ func TestCookieAuthenticator_SignInThroughHandler(t *testing.T) {
 		{"WithTrustForwardedHeaders(false)", []Option{WithTrustForwardedHeaders(false)}, false},
 	}
 	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			auth := NewCookieAuthenticator("app_auth", signInLookup)
-			tmpl := Must(New("signin", append(tc.opts, WithAuthenticator(auth))...))
-			tmpl, err := tmpl.Parse(`<div>sign in</div>`)
-			if err != nil {
-				t.Fatal(err)
-			}
-			h := tmpl.Handle(&signInController{auth: auth}, AsState(&signInState{}))
-
-			req := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(url.Values{"lvt-action": {"login"}}.Encode()))
-			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-			req.Header.Set("Accept", "text/html")
-			req.Header.Set("X-Forwarded-Proto", "https")
-			rec := httptest.NewRecorder()
-			h.ServeHTTP(rec, req)
-
-			var got *http.Cookie
-			for _, c := range rec.Result().Cookies() {
-				if c.Name == "app_auth" {
-					got = c
+		for _, action := range []string{"login", "logout"} {
+			t.Run(tc.name+"/"+action, func(t *testing.T) {
+				auth := NewCookieAuthenticator("app_auth", signInLookup)
+				tmpl := Must(New("signin", append(tc.opts, WithAuthenticator(auth))...))
+				tmpl, err := tmpl.Parse(`<div>sign in</div>`)
+				if err != nil {
+					t.Fatal(err)
 				}
-			}
-			if got == nil {
-				t.Fatalf("no app_auth cookie; status %d, Set-Cookie %v", rec.Code, rec.Header()["Set-Cookie"])
-			}
-			if got.Secure != tc.want {
-				t.Errorf("Secure = %v, want %v", got.Secure, tc.want)
-			}
-		})
+				h := tmpl.Handle(&signInController{auth: auth}, AsState(&signInState{}))
+
+				req := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(url.Values{"lvt-action": {action}}.Encode()))
+				req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+				req.Header.Set("Accept", "text/html")
+				req.Header.Set("X-Forwarded-Proto", "https")
+				rec := httptest.NewRecorder()
+				h.ServeHTTP(rec, req)
+
+				var got *http.Cookie
+				for _, c := range rec.Result().Cookies() {
+					if c.Name == "app_auth" {
+						got = c
+					}
+				}
+				if got == nil {
+					t.Fatalf("no app_auth cookie; status %d, Set-Cookie %v", rec.Code, rec.Header()["Set-Cookie"])
+				}
+				if got.Secure != tc.want {
+					t.Errorf("Secure = %v, want %v", got.Secure, tc.want)
+				}
+				if expired := got.MaxAge < 0; expired != (action == "logout") {
+					t.Errorf("MaxAge = %d, want an expired cookie only for logout", got.MaxAge)
+				}
+			})
+		}
 	}
 }

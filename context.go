@@ -113,7 +113,12 @@ type Context struct {
 	connectReq *http.Request // the request that opened the page or connection
 	redirected *bool         // shared across With*() copies so mount.go sees the flag
 
-	trustForwardedHeaders bool // the template's TrustForwardedHeaders, set by the handler
+	// trustForwardedHeaders is the template's TrustForwardedHeaders, which
+	// isHTTPS reads. The handler sets it with withTrustForwardedHeaders after
+	// WithHTTP. The zero value is false but the template default is true, so
+	// a new code path that calls WithHTTP must set it too. Without it, SignIn
+	// behind a TLS-terminating proxy writes a cookie that is not Secure.
+	trustForwardedHeaders bool
 }
 
 // NewContext creates a new Context for action handling.
