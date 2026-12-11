@@ -5,6 +5,29 @@ All notable changes to LiveTemplate will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+- **`Close(UserTopic(id), reason)` ends every page of that user.** It used
+  to reach only pages that called `ctx.Subscribe(ctx.SelfTopic())`, so a
+  page that forgot the subscribe stayed open after a sign-out. With a
+  broadcaster, each signed-in connection now listens on its user topic's
+  channel, so a `Close` on one instance reaches the user's pages on the
+  others. Each instance holds one Redis channel for each signed-in user
+  it serves. `Publish` and `Remount` on a user topic still reach only
+  the pages that subscribed (#588).
+
+### Fixed
+
+- **A normal WebSocket close no longer logs a warning.** The socket was
+  closed twice: once when the connection was unregistered, and again by
+  the handler, which then logged `use of closed network connection`. The
+  handler now closes it only when it returns before registering (#586).
+- **"Client disconnected" logs the right count.** It is logged after the
+  connection is unregistered, so `remaining_connections` leaves out the
+  connection that closed (#585).
+
 ## [v0.31.0] - 2026-12-10
 
 ### Added

@@ -217,3 +217,23 @@ func (h *liveHandler) releaseRelayedTopics(conn *session.Connection) {
 		}
 	}
 }
+
+// holdTopicChannel takes a cross-instance reference on topic's channel
+// without subscribing any connection to it, and returns its release.
+func (h *liveHandler) holdTopicChannel(topic string) (release func()) {
+	if err := h.relayTopicSubscribeOne(topic); err != nil {
+		slog.Error("Failed to relay topic subscribe to PubSub",
+			slog.String("component", "live_handler"),
+			slog.String("topic", topic),
+			slog.Any("error", err))
+		return func() {}
+	}
+	return func() {
+		if err := h.relayTopicUnsubscribeOne(topic); err != nil {
+			slog.Warn("Failed to relay topic unsubscribe to PubSub",
+				slog.String("component", "live_handler"),
+				slog.String("topic", topic),
+				slog.Any("error", err))
+		}
+	}
+}
