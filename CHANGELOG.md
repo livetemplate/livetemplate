@@ -14,8 +14,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   page that forgot the subscribe stayed open after a sign-out. With a
   broadcaster, each signed-in connection now listens on its user topic's
   channel, so a `Close` on one instance reaches the user's pages on the
-  others. `Publish` and `Remount` on a user topic still reach only the
-  pages that subscribed (#588).
+  others. Each instance holds one Redis channel for each signed-in user
+  it serves. `Publish` and `Remount` on a user topic still reach only
+  the pages that subscribed (#588).
 
 ### Fixed
 
