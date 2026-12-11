@@ -195,6 +195,17 @@ func TestCookieAuthenticator_SignIn(t *testing.T) {
 		})
 	}
 
+	t.Run("a __Host- cookie on HTTPS meets the prefix rules", func(t *testing.T) {
+		host := NewCookieAuthenticator("__Host-app_auth", signInLookup)
+		rec := httptest.NewRecorder()
+		if err := host.SignIn(signInContext(rec, true, ""), "good"); err != nil {
+			t.Fatal(err)
+		}
+		if c := onlyCookie(t, rec); c.Name != "__Host-app_auth" || !c.Secure || c.Path != "/" || c.Domain != "" {
+			t.Errorf("cookie = %+v, want a Secure __Host-app_auth on Path=/ with no Domain", c)
+		}
+	})
+
 	t.Run("an empty token is an error and sets no cookie", func(t *testing.T) {
 		rec := httptest.NewRecorder()
 		ctx := signInContext(rec, false, "")
