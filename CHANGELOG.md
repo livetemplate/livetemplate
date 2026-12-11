@@ -16,7 +16,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   without it the browser drops the cookie when it closes. `SignOut` expires
   the cookie with the same attributes, so it also removes a cookie whose
   name starts with `__Host-` or `__Secure-`. Both methods return
-  `ErrNoHTTPContext` on a WebSocket action.
+  `ErrNoHTTPContext` on a WebSocket action, and an error for a cookie name
+  or token that is not valid in a cookie.
 
 ## [v0.31.0] - 2026-12-10
 

@@ -188,6 +188,7 @@ The cookie that `SignIn` writes:
 - `SignOut` expires the cookie with the same `Path`, `HttpOnly`, `SameSite` and `Secure` values. A browser removes a cookie whose name starts with `__Host-` or `__Secure-` only when the expired cookie has `Secure`.
 - Both methods return `ErrNoHTTPContext` on a WebSocket action, because a WebSocket message has no HTTP response to carry a cookie. Post the sign-in and sign-out forms over HTTP.
 - `SignIn` returns `ErrEmptyAuthToken` for an empty token.
+- Both methods return an error when the cookie name is empty or not valid. `SignIn` also returns one when the token has a byte that a cookie cannot hold, such as `;`.
 - An app that needs other attributes, such as a lifetime chosen per sign-in, still sets the cookie with `ctx.SetCookie`.
 
 ### WithAuthenticator

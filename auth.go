@@ -163,6 +163,8 @@ func NewCookieAuthenticator(cookieName string, lookup func(ctx context.Context, 
 //
 // SignIn returns ErrNoHTTPContext on a WebSocket action, which has no HTTP
 // response to carry a cookie, and ErrEmptyAuthToken for an empty token.
+// SignIn and SignOut also return an error when the cookie name, or a byte in
+// the token, is not valid in a cookie.
 //
 // SignIn returns no error when it leaves Secure off. A browser rejects a
 // cookie whose name starts with "__Host-" or "__Secure-" unless it is Secure,
@@ -177,7 +179,7 @@ func (a *CookieAuthenticator) SignIn(ctx *Context, token string) error {
 	if a.maxAge > 0 {
 		cookie.MaxAge = int(math.Ceil(a.maxAge.Seconds()))
 	}
-	return ctx.SetCookie(cookie)
+	return a.setCookie(ctx, cookie)
 }
 
 // SignOut signs the user out by expiring the token cookie with the attributes
@@ -186,6 +188,16 @@ func (a *CookieAuthenticator) SignIn(ctx *Context, token string) error {
 func (a *CookieAuthenticator) SignOut(ctx *Context) error {
 	cookie := a.cookie(ctx, "")
 	cookie.MaxAge = -1
+	return a.setCookie(ctx, cookie)
+}
+
+// setCookie returns an error for a cookie that net/http cannot write as
+// given. http.SetCookie writes no header for an invalid name and drops
+// invalid bytes from a value, both with no message.
+func (a *CookieAuthenticator) setCookie(ctx *Context, cookie *http.Cookie) error {
+	if err := cookie.Valid(); err != nil {
+		return fmt.Errorf("livetemplate: auth cookie %q: %w", a.cookieName, err)
+	}
 	return ctx.SetCookie(cookie)
 }
 

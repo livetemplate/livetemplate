@@ -246,6 +246,34 @@ func TestCookieAuthenticator_SignOut(t *testing.T) {
 	})
 }
 
+func TestCookieAuthenticator_InvalidCookie(t *testing.T) {
+	noCookie := func(t *testing.T, rec *httptest.ResponseRecorder, err error) {
+		t.Helper()
+		if err == nil {
+			t.Error("error = nil, want an invalid cookie error")
+		}
+		if got := rec.Header()["Set-Cookie"]; len(got) != 0 {
+			t.Errorf("Set-Cookie = %v, want none", got)
+		}
+	}
+	for _, name := range []string{"", "app auth"} {
+		auth := NewCookieAuthenticator(name, signInLookup)
+		t.Run(fmt.Sprintf("SignIn with cookie name %q", name), func(t *testing.T) {
+			rec := httptest.NewRecorder()
+			noCookie(t, rec, auth.SignIn(signInContext(rec, false, ""), "good"))
+		})
+		t.Run(fmt.Sprintf("SignOut with cookie name %q", name), func(t *testing.T) {
+			rec := httptest.NewRecorder()
+			noCookie(t, rec, auth.SignOut(signInContext(rec, false, "")))
+		})
+	}
+	t.Run("SignIn with a token byte that a cookie cannot hold", func(t *testing.T) {
+		rec := httptest.NewRecorder()
+		auth := NewCookieAuthenticator("app_auth", signInLookup)
+		noCookie(t, rec, auth.SignIn(signInContext(rec, false, ""), "a;b"))
+	})
+}
+
 func TestCookieAuthenticator_NoHTTP(t *testing.T) {
 	auth := NewCookieAuthenticator("app_auth", signInLookup)
 	ctx := NewContext(context.Background(), "login", nil)
