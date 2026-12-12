@@ -157,9 +157,10 @@ func NewCookieAuthenticator(cookieName string, lookup func(ctx context.Context, 
 }
 
 // SignIn signs the user in by setting the token cookie that Identify reads.
-// The cookie is always HttpOnly, SameSite=Lax and on Path "/". It is Secure
-// when the request arrived over TLS, or when the template trusts forwarded
-// headers (see [WithTrustForwardedHeaders]) and they say https.
+// The cookie is always HttpOnly, SameSite=Lax and on Path "/", and no option
+// changes those three. It is Secure when the request arrived over TLS, or
+// when the template trusts forwarded headers (see [WithTrustForwardedHeaders])
+// and they say https.
 //
 // SignIn returns ErrNoHTTPContext on a WebSocket action, which has no HTTP
 // response to carry a cookie, and ErrEmptyAuthToken for an empty token.
