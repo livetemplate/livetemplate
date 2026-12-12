@@ -168,9 +168,10 @@ func NewCookieAuthenticator(cookieName string, lookup func(ctx context.Context, 
 //
 // SignIn returns no error when it leaves Secure off. A browser rejects a
 // cookie whose name starts with "__Host-" or "__Secure-" unless it is Secure,
-// so with such a name the sign-in fails with no message when the app runs
-// behind a TLS-terminating proxy with WithTrustForwardedHeaders(false). Set
-// the cookie with ctx.SetCookie in that setup.
+// so with such a name the sign-in fails in the browser when the app runs
+// behind a TLS-terminating proxy with WithTrustForwardedHeaders(false).
+// SignIn and SignOut log a warning in that case. Set the cookie with
+// ctx.SetCookie in that setup.
 func (a *CookieAuthenticator) SignIn(ctx *Context, token string) error {
 	if token == "" {
 		return ErrEmptyAuthToken
@@ -195,11 +196,24 @@ func (a *CookieAuthenticator) SignOut(ctx *Context) error {
 // setCookie returns an error for a cookie that net/http cannot write as
 // given. http.SetCookie writes no header for an invalid name and drops
 // invalid bytes from a value, both with no message.
+// It logs a warning for a cookie that the browser will reject because its
+// name prefix needs Secure.
 func (a *CookieAuthenticator) setCookie(ctx *Context, cookie *http.Cookie) error {
 	if err := cookie.Valid(); err != nil {
 		return fmt.Errorf("livetemplate: auth cookie %q: %w", a.cookieName, err)
 	}
+	if !cookie.Secure && needsSecure(cookie.Name) {
+		slog.Warn("auth cookie is not Secure, so the browser will reject it; its name prefix needs HTTPS",
+			slog.String("cookie", cookie.Name))
+	}
 	return ctx.SetCookie(cookie)
+}
+
+// needsSecure reports whether a browser accepts a cookie of this name only
+// with the Secure attribute. Browsers match the two prefixes in any case.
+func needsSecure(name string) bool {
+	lower := strings.ToLower(name)
+	return strings.HasPrefix(lower, "__host-") || strings.HasPrefix(lower, "__secure-")
 }
 
 func (a *CookieAuthenticator) cookie(ctx *Context, value string) *http.Cookie {

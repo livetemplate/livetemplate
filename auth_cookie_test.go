@@ -220,6 +220,35 @@ func TestCookieAuthenticator_SignIn(t *testing.T) {
 		}
 	})
 
+	t.Run("a prefixed cookie without Secure logs a warning", func(t *testing.T) {
+		for _, name := range []string{"__Host-app_auth", "__secure-app_auth"} {
+			logs := captureSlog(t)
+			prefixed := NewCookieAuthenticator(name, signInLookup)
+			if err := prefixed.SignIn(httpContext(httptest.NewRecorder(), false, "https"), "good"); err != nil {
+				t.Fatal(err)
+			}
+			if err := prefixed.SignOut(httpContext(httptest.NewRecorder(), false, "https")); err != nil {
+				t.Fatal(err)
+			}
+			if got := strings.Count(logs.String(), "auth cookie is not Secure"); got != 2 {
+				t.Errorf("%s: got %d warnings, want one each for SignIn and SignOut: %s", name, got, logs.String())
+			}
+		}
+	})
+
+	t.Run("a cookie the browser accepts logs no warning", func(t *testing.T) {
+		logs := captureSlog(t)
+		if err := NewCookieAuthenticator("__Host-app_auth", signInLookup).SignIn(httpContext(httptest.NewRecorder(), true, ""), "good"); err != nil {
+			t.Fatal(err)
+		}
+		if err := auth.SignIn(httpContext(httptest.NewRecorder(), false, ""), "good"); err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(logs.String(), "auth cookie is not Secure") {
+			t.Errorf("unexpected warning: %s", logs.String())
+		}
+	})
+
 	t.Run("a max age past the int32 range is clamped", func(t *testing.T) {
 		long := NewCookieAuthenticator("app_auth", signInLookup, WithAuthCookieMaxAge(100*365*24*time.Hour))
 		rec := httptest.NewRecorder()
