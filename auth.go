@@ -190,6 +190,7 @@ func (a *CookieAuthenticator) SignIn(ctx *Context, token string) error {
 // returns ErrNoHTTPContext on a WebSocket action.
 func (a *CookieAuthenticator) SignOut(ctx *Context) error {
 	cookie := a.cookie(ctx, "")
+	// net/http writes a negative MaxAge as "Max-Age=0", which expires the cookie now.
 	cookie.MaxAge = -1
 	return a.setCookie(ctx, cookie)
 }

@@ -556,6 +556,11 @@ func TestCookieAuthenticator_ThroughStreamingUpload(t *testing.T) {
 // TestWithHTTPCallSitesSetForwardedTrust: every WithHTTP call in the package
 // passes its result to withTrustForwardedHeaders, so no code path leaves the
 // Context's zero value in place of the template's setting.
+//
+// The check matches the two method names only. After a rename of either
+// method, change the name here. A new func that wraps WithHTTP must call
+// withTrustForwardedHeaders on the result itself, because the check does not
+// follow the callers of a wrapper.
 func TestWithHTTPCallSitesSetForwardedTrust(t *testing.T) {
 	names, err := filepath.Glob("*.go")
 	if err != nil {
