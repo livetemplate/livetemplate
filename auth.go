@@ -205,8 +205,8 @@ func (a *CookieAuthenticator) SignOut(ctx *Context) error {
 // It logs a warning for a cookie that the browser will reject because its
 // name prefix needs Secure.
 func (a *CookieAuthenticator) setCookie(ctx *Context, cookie *http.Cookie) error {
-	// ctx.SetCookie repeats this check. It stays here so that a WebSocket
-	// action gets ErrNoHTTPContext and not the cookie error below.
+	// Checked first, so that a WebSocket action gets ErrNoHTTPContext and
+	// not the cookie error below.
 	if !ctx.IsHTTP() {
 		return ErrNoHTTPContext
 	}
