@@ -129,6 +129,16 @@ func onlyCookie(t *testing.T, rec *httptest.ResponseRecorder) *http.Cookie {
 	return cookies[0]
 }
 
+func findCookie(rec *httptest.ResponseRecorder, name string) *http.Cookie {
+	var found *http.Cookie
+	for _, c := range rec.Result().Cookies() {
+		if c.Name == name {
+			found = c
+		}
+	}
+	return found
+}
+
 func TestCookieAuthenticator_SignIn(t *testing.T) {
 	auth := NewCookieAuthenticator("app_auth", signInLookup)
 
@@ -375,12 +385,7 @@ func TestCookieAuthenticator_ThroughHandler(t *testing.T) {
 				rec := httptest.NewRecorder()
 				h.ServeHTTP(rec, req)
 
-				var got *http.Cookie
-				for _, c := range rec.Result().Cookies() {
-					if c.Name == "app_auth" {
-						got = c
-					}
-				}
+				got := findCookie(rec, "app_auth")
 				if got == nil {
 					t.Fatalf("no app_auth cookie; status %d, Set-Cookie %v", rec.Code, rec.Header()["Set-Cookie"])
 				}
@@ -452,12 +457,7 @@ func TestCookieAuthenticator_ThroughStreamingUpload(t *testing.T) {
 			rec := httptest.NewRecorder()
 			h.ServeHTTP(rec, req)
 
-			var got *http.Cookie
-			for _, c := range rec.Result().Cookies() {
-				if c.Name == "app_auth" {
-					got = c
-				}
-			}
+			got := findCookie(rec, "app_auth")
 			if got == nil {
 				t.Fatalf("no app_auth cookie; status %d, Set-Cookie %v", rec.Code, rec.Header()["Set-Cookie"])
 			}
