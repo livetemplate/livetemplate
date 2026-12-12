@@ -509,7 +509,8 @@ func WithAllowedOrigins(origins []string) Option {
 }
 
 // WithTrustForwardedHeaders controls whether proxy forwarding headers are
-// trusted for scheme detection in same-origin WebSocket checks.
+// trusted for scheme detection in same-origin WebSocket checks and in
+// [CookieAuthenticator.SignIn].
 //
 // Default: true (backward compatible). When true, the origin checker reads
 // X-Forwarded-Proto (falling back to the RFC 7239 Forwarded header) to determine
@@ -520,8 +521,14 @@ func WithAllowedOrigins(origins []string) Option {
 // prevent clients from forging the headers. In this case, scheme detection falls
 // back to r.TLS (non-nil = HTTPS, nil = HTTP).
 //
-// This option only affects the default same-origin check. It has no effect when
-// WithAllowedOrigins is set (explicit origins take priority).
+// For the origin check, this option only affects the default same-origin
+// check. It has no effect when WithAllowedOrigins is set (explicit origins
+// take priority).
+//
+// SignIn and SignOut mark the auth cookie Secure from the same scheme
+// detection. With false behind a TLS-terminating proxy, the cookie is not
+// Secure, so a browser rejects a "__Host-" or "__Secure-" cookie name. Set the
+// cookie with ctx.SetCookie in that setup.
 func WithTrustForwardedHeaders(trust bool) Option {
 	return func(c *Config) {
 		c.TrustForwardedHeaders = trust
