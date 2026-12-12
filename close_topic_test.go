@@ -21,6 +21,29 @@ func readUntilClosed(ws *websocket.Conn, within time.Duration) error {
 	}
 }
 
+// wantSignedOut asserts ws gets a WSCloseByServer frame with reason "signed out".
+func wantSignedOut(t *testing.T, name string, ws *websocket.Conn) {
+	t.Helper()
+	const reason = "signed out"
+	err := readUntilClosed(ws, 5*time.Second)
+	var ce *websocket.CloseError
+	if !errors.As(err, &ce) {
+		t.Fatalf("%s: read error = %v, want a close frame", name, err)
+	}
+	if ce.Code != WSCloseByServer || ce.Text != reason {
+		t.Errorf("%s: close = %d %q, want %d %q", name, ce.Code, ce.Text, WSCloseByServer, reason)
+	}
+}
+
+func wantStillOpen(t *testing.T, name string, ws *websocket.Conn) {
+	t.Helper()
+	err := readUntilClosed(ws, 300*time.Millisecond)
+	var ne interface{ Timeout() bool }
+	if !errors.As(err, &ne) || !ne.Timeout() {
+		t.Errorf("%s: want the connection still open, got %v", name, err)
+	}
+}
+
 func TestClose_TopicClosesSubscribers(t *testing.T) {
 	ctrl := &remountController{store: &remountStore{values: map[string]string{}}}
 	_, wsURL, h := setupTopicServerH(t, ctrl, AsState(&remountState{}), `<div>{{.Msg}}</div>`,
@@ -37,23 +60,9 @@ func TestClose_TopicClosesSubscribers(t *testing.T) {
 		t.Fatalf("Close: %v", err)
 	}
 
-	for name, ws := range map[string]*websocket.Conn{"news1": news1, "news2": news2} {
-		err := readUntilClosed(ws, 5*time.Second)
-		var ce *websocket.CloseError
-		if !errors.As(err, &ce) {
-			t.Fatalf("%s: read error = %v, want a close frame", name, err)
-		}
-		if ce.Code != WSCloseByServer || ce.Text != "signed out" {
-			t.Errorf("%s: close = %d %q, want %d %q", name, ce.Code, ce.Text, WSCloseByServer, "signed out")
-		}
-	}
-
-	if err := readUntilClosed(sports, 300*time.Millisecond); err != nil {
-		var ne interface{ Timeout() bool }
-		if !errors.As(err, &ne) || !ne.Timeout() {
-			t.Errorf("sports was not on the topic but its connection ended: %v", err)
-		}
-	}
+	wantSignedOut(t, "news1", news1)
+	wantSignedOut(t, "news2", news2)
+	wantStillOpen(t, "sports", sports)
 }
 
 // A client that ignores the close frame still loses the connection, so a

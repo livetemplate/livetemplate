@@ -70,6 +70,13 @@ func UserTopic(userID string) string {
 	return topicReservedPrefix + "user:" + userID
 }
 
+// userTopicID returns the user ID of a topic made by UserTopic, or false for
+// any other topic.
+func userTopicID(topic string) (string, bool) {
+	id, ok := strings.CutPrefix(topic, UserTopic(""))
+	return id, ok && id != ""
+}
+
 // sessionTopic returns the reserved topic addressing every connection of one
 // anonymous browser session (the SelfTopic() anonymous path). It is
 // deliberately unexported: there is no public SessionTopic() constructor

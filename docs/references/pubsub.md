@@ -248,13 +248,15 @@ A full dispatch queue drops a published action, but not a remount. The remount w
 
 ### `handler.Close(topic, reason)`
 
-`Close` ends every connection subscribed to `topic`, locally and cross-instance. Each gets a close frame with code `livetemplate.WSCloseByServer` (4000) and `reason`. The server closes the socket itself 500ms later, so a client that ignores the frame cannot keep the session. Use it after a password change or a revoked session:
+`Close` ends every connection subscribed to `topic`, locally and cross-instance. For a user topic (`livetemplate.UserTopic(id)`), it also ends every connection signed in as that user, so a page does not have to subscribe to be signed out. Each gets a close frame with code `livetemplate.WSCloseByServer` (4000) and `reason`. The server closes the socket itself 500ms later, so a client that ignores the frame cannot keep the session. `Publish` and `Remount` on a user topic still reach only the pages that subscribed. Use it after a password change or a revoked session:
 
 ```go
 handler.Close(livetemplate.UserTopic(userID), "signed out")
 ```
 
 The client reconnects, and the new connection runs the `Authenticator` again, so a revoked user comes back signed out. `Close` never goes through a connection's dispatch queue, which drops requests when it is full, so a busy page cannot miss it. It returns an error when the broadcaster cannot reach other instances.
+
+With a broadcaster, each instance subscribes to one Redis channel for each signed-in user it serves, so that a `Close` from another instance reaches them. A `Close` sent while a page is still connecting on another instance can miss it, because Redis does not keep messages for a channel before its subscribe lands. If that subscribe fails, the instance logs an error and its pages for that user miss a `Close` from other instances.
 
 ## Operator Contracts
 
