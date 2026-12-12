@@ -177,7 +177,8 @@ func (a *CookieAuthenticator) SignIn(ctx *Context, token string) error {
 	}
 	cookie := a.cookie(ctx, token)
 	if a.maxAge > 0 {
-		cookie.MaxAge = int(math.Ceil(a.maxAge.Seconds()))
+		// The clamp keeps the int conversion in range where int is 32 bits.
+		cookie.MaxAge = int(math.Min(math.Ceil(a.maxAge.Seconds()), math.MaxInt32))
 	}
 	return a.setCookie(ctx, cookie)
 }

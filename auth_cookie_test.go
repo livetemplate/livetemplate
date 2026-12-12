@@ -1,10 +1,14 @@
 package livetemplate
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
 	"errors"
 	"fmt"
+	"io"
+	"math"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -105,7 +109,7 @@ func signInLookup(_ context.Context, token string) (string, error) {
 	return "", errors.New("unknown token")
 }
 
-func signInContext(rec *httptest.ResponseRecorder, tlsOn bool, forwardedProto string) *Context {
+func httpContext(rec *httptest.ResponseRecorder, tlsOn bool, forwardedProto string) *Context {
 	r := httptest.NewRequest(http.MethodPost, "/", nil)
 	if tlsOn {
 		r.TLS = &tls.ConnectionState{}
@@ -130,7 +134,7 @@ func TestCookieAuthenticator_SignIn(t *testing.T) {
 
 	t.Run("the cookie holds the token and the fixed attributes", func(t *testing.T) {
 		rec := httptest.NewRecorder()
-		ctx := signInContext(rec, false, "")
+		ctx := httpContext(rec, false, "")
 		if err := auth.SignIn(ctx, "good"); err != nil {
 			t.Fatal(err)
 		}
@@ -162,7 +166,7 @@ func TestCookieAuthenticator_SignIn(t *testing.T) {
 	for _, tc := range secureCases {
 		t.Run("Secure: "+tc.name, func(t *testing.T) {
 			rec := httptest.NewRecorder()
-			ctx := signInContext(rec, tc.tls, tc.forwardedProto).withTrustForwardedHeaders(tc.trust)
+			ctx := httpContext(rec, tc.tls, tc.forwardedProto).withTrustForwardedHeaders(tc.trust)
 			if err := auth.SignIn(ctx, "good"); err != nil {
 				t.Fatal(err)
 			}
@@ -185,7 +189,7 @@ func TestCookieAuthenticator_SignIn(t *testing.T) {
 		t.Run("WithAuthCookieMaxAge "+tc.d.String(), func(t *testing.T) {
 			timed := NewCookieAuthenticator("app_auth", signInLookup, WithAuthCookieMaxAge(tc.d))
 			rec := httptest.NewRecorder()
-			ctx := signInContext(rec, false, "")
+			ctx := httpContext(rec, false, "")
 			if err := timed.SignIn(ctx, "good"); err != nil {
 				t.Fatal(err)
 			}
@@ -198,7 +202,7 @@ func TestCookieAuthenticator_SignIn(t *testing.T) {
 	t.Run("a __Host- cookie on HTTPS meets the prefix rules", func(t *testing.T) {
 		host := NewCookieAuthenticator("__Host-app_auth", signInLookup)
 		rec := httptest.NewRecorder()
-		if err := host.SignIn(signInContext(rec, true, ""), "good"); err != nil {
+		if err := host.SignIn(httpContext(rec, true, ""), "good"); err != nil {
 			t.Fatal(err)
 		}
 		if c := onlyCookie(t, rec); c.Name != "__Host-app_auth" || !c.Secure || c.Path != "/" || c.Domain != "" {
@@ -206,9 +210,20 @@ func TestCookieAuthenticator_SignIn(t *testing.T) {
 		}
 	})
 
+	t.Run("a max age past the int32 range is clamped", func(t *testing.T) {
+		long := NewCookieAuthenticator("app_auth", signInLookup, WithAuthCookieMaxAge(100*365*24*time.Hour))
+		rec := httptest.NewRecorder()
+		if err := long.SignIn(httpContext(rec, false, ""), "good"); err != nil {
+			t.Fatalf("SignIn: %v", err)
+		}
+		if c := onlyCookie(t, rec); c.MaxAge != math.MaxInt32 {
+			t.Errorf("MaxAge = %d, want %d", c.MaxAge, math.MaxInt32)
+		}
+	})
+
 	t.Run("an empty token is an error and sets no cookie", func(t *testing.T) {
 		rec := httptest.NewRecorder()
-		ctx := signInContext(rec, false, "")
+		ctx := httpContext(rec, false, "")
 		if err := auth.SignIn(ctx, ""); !errors.Is(err, ErrEmptyAuthToken) {
 			t.Errorf("SignIn error = %v, want ErrEmptyAuthToken", err)
 		}
@@ -221,7 +236,7 @@ func TestCookieAuthenticator_SignIn(t *testing.T) {
 func TestCookieAuthenticator_SignOut(t *testing.T) {
 	auth := NewCookieAuthenticator("app_auth", signInLookup)
 	rec := httptest.NewRecorder()
-	ctx := signInContext(rec, false, "")
+	ctx := httpContext(rec, false, "")
 	if err := auth.SignOut(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -237,7 +252,7 @@ func TestCookieAuthenticator_SignOut(t *testing.T) {
 	t.Run("Secure on HTTPS, so a __Host- cookie can be removed", func(t *testing.T) {
 		host := NewCookieAuthenticator("__Host-app_auth", signInLookup)
 		rec := httptest.NewRecorder()
-		if err := host.SignOut(signInContext(rec, true, "")); err != nil {
+		if err := host.SignOut(httpContext(rec, true, "")); err != nil {
 			t.Fatal(err)
 		}
 		if c := onlyCookie(t, rec); !c.Secure || c.Domain != "" {
@@ -260,17 +275,17 @@ func TestCookieAuthenticator_InvalidCookie(t *testing.T) {
 		auth := NewCookieAuthenticator(name, signInLookup)
 		t.Run(fmt.Sprintf("SignIn with cookie name %q", name), func(t *testing.T) {
 			rec := httptest.NewRecorder()
-			noCookie(t, rec, auth.SignIn(signInContext(rec, false, ""), "good"))
+			noCookie(t, rec, auth.SignIn(httpContext(rec, false, ""), "good"))
 		})
 		t.Run(fmt.Sprintf("SignOut with cookie name %q", name), func(t *testing.T) {
 			rec := httptest.NewRecorder()
-			noCookie(t, rec, auth.SignOut(signInContext(rec, false, "")))
+			noCookie(t, rec, auth.SignOut(httpContext(rec, false, "")))
 		})
 	}
 	t.Run("SignIn with a token byte that a cookie cannot hold", func(t *testing.T) {
 		rec := httptest.NewRecorder()
 		auth := NewCookieAuthenticator("app_auth", signInLookup)
-		noCookie(t, rec, auth.SignIn(signInContext(rec, false, ""), "a;b"))
+		noCookie(t, rec, auth.SignIn(httpContext(rec, false, ""), "a;b"))
 	})
 }
 
@@ -303,7 +318,7 @@ func TestCookieAuthenticator_RoundTrip(t *testing.T) {
 	}
 
 	in := httptest.NewRecorder()
-	if err := auth.SignIn(signInContext(in, false, ""), "good"); err != nil {
+	if err := auth.SignIn(httpContext(in, false, ""), "good"); err != nil {
 		t.Fatal(err)
 	}
 	if uid := identify(in); uid != "user-1" {
@@ -311,7 +326,7 @@ func TestCookieAuthenticator_RoundTrip(t *testing.T) {
 	}
 
 	out := httptest.NewRecorder()
-	if err := auth.SignOut(signInContext(out, false, "")); err != nil {
+	if err := auth.SignOut(httpContext(out, false, "")); err != nil {
 		t.Fatal(err)
 	}
 	if uid := identify(out); uid != "" {
@@ -377,5 +392,78 @@ func TestCookieAuthenticator_ThroughHandler(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+type signInUploadController struct{ auth *CookieAuthenticator }
+
+func (c *signInUploadController) OnUpload(part *UploadPart, ctx *Context) error {
+	if _, err := io.Copy(io.Discard, part.Reader); err != nil {
+		return err
+	}
+	return c.auth.SignIn(ctx, "good")
+}
+
+func (c *signInUploadController) Submit(s signInState, _ *Context) (signInState, error) {
+	return s, nil
+}
+
+// TestCookieAuthenticator_ThroughStreamingUpload: the Context that a Proxied
+// upload hands to OnUpload carries the template's TrustForwardedHeaders
+// setting too. It is built on a separate path from an action's Context.
+func TestCookieAuthenticator_ThroughStreamingUpload(t *testing.T) {
+	cases := []struct {
+		name string
+		opts []Option
+		want bool
+	}{
+		{"forwarded headers trusted by default", nil, true},
+		{"WithTrustForwardedHeaders(false)", []Option{WithTrustForwardedHeaders(false)}, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			auth := NewCookieAuthenticator("app_auth", signInLookup)
+			opts := append(tc.opts,
+				WithAuthenticator(auth),
+				WithUpload("file", UploadConfig{Mode: UploadModeProxied, MaxFileSize: 1 << 20}),
+			)
+			tmpl, err := Must(New("signin-upload", opts...)).Parse(`<div>sign in</div>`)
+			if err != nil {
+				t.Fatal(err)
+			}
+			h := tmpl.Handle(&signInUploadController{auth: auth}, AsState(&signInState{}))
+
+			var body bytes.Buffer
+			mw := multipart.NewWriter(&body)
+			fw, err := mw.CreateFormFile("file", "a.txt")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := fw.Write([]byte("hello")); err != nil {
+				t.Fatal(err)
+			}
+			if err := mw.Close(); err != nil {
+				t.Fatal(err)
+			}
+
+			req := httptest.NewRequest(http.MethodPost, "/", &body)
+			req.Header.Set("Content-Type", mw.FormDataContentType())
+			req.Header.Set("X-Forwarded-Proto", "https")
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, req)
+
+			var got *http.Cookie
+			for _, c := range rec.Result().Cookies() {
+				if c.Name == "app_auth" {
+					got = c
+				}
+			}
+			if got == nil {
+				t.Fatalf("no app_auth cookie; status %d, Set-Cookie %v", rec.Code, rec.Header()["Set-Cookie"])
+			}
+			if got.Secure != tc.want {
+				t.Errorf("Secure = %v, want %v", got.Secure, tc.want)
+			}
+		})
 	}
 }
