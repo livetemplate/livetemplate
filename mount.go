@@ -1207,6 +1207,12 @@ type pendingMessages struct {
 	messages map[string]string
 }
 
+// withHTTP gives ctx the HTTP request and response of an action, and the
+// template's TrustForwardedHeaders setting that SignIn reads.
+func (h *liveHandler) withHTTP(ctx *Context, w http.ResponseWriter, r *http.Request) *Context {
+	return ctx.WithHTTP(w, r).withTrustForwardedHeaders(h.config.Template.config.TrustForwardedHeaders)
+}
+
 // parkPendingMessages keeps messages, which the caller must not change
 // afterwards (getMessages returns a fresh copy).
 func (h *liveHandler) parkPendingMessages(groupID string, messages map[string]string) {
@@ -1621,7 +1627,7 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 		streamCtx = streamCtx.WithUserID(userID)
 		streamCtx = streamCtx.WithGroupID(groupID)
 		streamCtx = streamCtx.WithTopicSubscriber(h.topicSubscriberFor(nil, r))
-		streamCtx = streamCtx.WithHTTP(w, r).withTrustForwardedHeaders(h.config.Template.config.TrustForwardedHeaders)
+		streamCtx = h.withHTTP(streamCtx, w, r)
 		streamCtx = streamCtx.WithUploads(uploadRegistry)
 		streamCtx = streamCtx.WithSession(newLocalSession(h, groupID))
 
@@ -1761,7 +1767,7 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 	actionCtx = actionCtx.WithUserID(userID)
 	actionCtx = actionCtx.WithGroupID(groupID)
 	actionCtx = actionCtx.WithTopicSubscriber(h.topicSubscriberFor(nil, r))
-	actionCtx = actionCtx.WithHTTP(w, r).withTrustForwardedHeaders(h.config.Template.config.TrustForwardedHeaders)
+	actionCtx = h.withHTTP(actionCtx, w, r)
 	actionCtx = actionCtx.WithUploads(uploadRegistry)
 	actionCtx = actionCtx.WithFlashSetter(connSt)
 	actionCtx = actionCtx.WithSession(newLocalSession(h, groupID))

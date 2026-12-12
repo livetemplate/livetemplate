@@ -6,12 +6,16 @@ import (
 	"crypto/tls"
 	"errors"
 	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"io"
 	"math"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -337,6 +341,13 @@ func TestCookieAuthenticator_NoHTTP(t *testing.T) {
 	if err := auth.SignOut(ctx); !errors.Is(err, ErrNoHTTPContext) {
 		t.Errorf("SignOut error = %v, want ErrNoHTTPContext", err)
 	}
+	invalid := NewCookieAuthenticator("bad name", signInLookup)
+	if err := invalid.SignIn(ctx, "good"); !errors.Is(err, ErrNoHTTPContext) {
+		t.Errorf("SignIn error with an invalid cookie name = %v, want ErrNoHTTPContext", err)
+	}
+	if err := invalid.SignOut(ctx); !errors.Is(err, ErrNoHTTPContext) {
+		t.Errorf("SignOut error with an invalid cookie name = %v, want ErrNoHTTPContext", err)
+	}
 }
 
 func TestCookieAuthenticator_RoundTrip(t *testing.T) {
@@ -429,6 +440,51 @@ func TestCookieAuthenticator_ThroughHandler(t *testing.T) {
 	}
 }
 
+type signInWSController struct {
+	auth *CookieAuthenticator
+	errs chan error
+}
+
+func (c *signInWSController) Login(s signInState, ctx *Context) (signInState, error) {
+	c.errs <- c.auth.SignIn(ctx, "good")
+	return s, nil
+}
+
+func (c *signInWSController) Logout(s signInState, ctx *Context) (signInState, error) {
+	c.errs <- c.auth.SignOut(ctx)
+	return s, nil
+}
+
+// TestCookieAuthenticator_ThroughWebSocket: an action sent over a WebSocket
+// has no HTTP response, so SignIn and SignOut return ErrNoHTTPContext.
+func TestCookieAuthenticator_ThroughWebSocket(t *testing.T) {
+	auth := NewCookieAuthenticator("app_auth", signInLookup)
+	tmpl, err := Must(New("signin", WithAuthenticator(auth), WithDevMode(true))).Parse(`<div>sign in</div>`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctrl := &signInWSController{auth: auth, errs: make(chan error, 1)}
+	srv := httptest.NewServer(tmpl.Handle(ctrl, AsState(&signInState{})))
+	defer srv.Close()
+
+	ws := connectWS(t, wsDialURL(srv, "/"))
+	defer func() { _ = ws.Close() }()
+
+	for _, action := range []string{"login", "logout"} {
+		if err := ws.WriteJSON(map[string]any{"action": action}); err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case err := <-ctrl.errs:
+			if !errors.Is(err, ErrNoHTTPContext) {
+				t.Errorf("%s over a WebSocket: error = %v, want ErrNoHTTPContext", action, err)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatalf("%s over a WebSocket: the action did not run", action)
+		}
+	}
+}
+
 type signInUploadController struct{ auth *CookieAuthenticator }
 
 func (c *signInUploadController) OnUpload(part *UploadPart, ctx *Context) error {
@@ -494,5 +550,50 @@ func TestCookieAuthenticator_ThroughStreamingUpload(t *testing.T) {
 				t.Errorf("Secure = %v, want %v", got.Secure, tc.want)
 			}
 		})
+	}
+}
+
+// TestWithHTTPCallSitesSetForwardedTrust: every WithHTTP call in the package
+// passes its result to withTrustForwardedHeaders, so no code path leaves the
+// Context's zero value in place of the template's setting.
+func TestWithHTTPCallSitesSetForwardedTrust(t *testing.T) {
+	names, err := filepath.Glob("*.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	isCall := func(n ast.Node, method string) (*ast.SelectorExpr, bool) {
+		call, ok := n.(*ast.CallExpr)
+		if !ok {
+			return nil, false
+		}
+		sel, ok := call.Fun.(*ast.SelectorExpr)
+		return sel, ok && sel.Sel.Name == method
+	}
+	fset := token.NewFileSet()
+	sites := 0
+	for _, name := range names {
+		if strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		file, err := parser.ParseFile(fset, name, nil, parser.SkipObjectResolution)
+		if err != nil {
+			t.Fatal(err)
+		}
+		trusted := map[ast.Node]bool{}
+		ast.Inspect(file, func(n ast.Node) bool {
+			if sel, ok := isCall(n, "withTrustForwardedHeaders"); ok {
+				trusted[sel.X] = true
+			}
+			if _, ok := isCall(n, "WithHTTP"); ok {
+				sites++
+				if !trusted[n] {
+					t.Errorf("%s: WithHTTP without withTrustForwardedHeaders", fset.Position(n.Pos()))
+				}
+			}
+			return true
+		})
+	}
+	if sites == 0 {
+		t.Fatal("found no WithHTTP call site; the check no longer sees them")
 	}
 }

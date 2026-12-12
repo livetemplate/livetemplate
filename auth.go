@@ -199,6 +199,9 @@ func (a *CookieAuthenticator) SignOut(ctx *Context) error {
 // It logs a warning for a cookie that the browser will reject because its
 // name prefix needs Secure.
 func (a *CookieAuthenticator) setCookie(ctx *Context, cookie *http.Cookie) error {
+	if !ctx.IsHTTP() {
+		return ErrNoHTTPContext
+	}
 	if err := cookie.Valid(); err != nil {
 		return fmt.Errorf("livetemplate: auth cookie %q: %w", a.cookieName, err)
 	}
