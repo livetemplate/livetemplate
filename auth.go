@@ -163,7 +163,9 @@ func NewCookieAuthenticator(cookieName string, lookup func(ctx context.Context, 
 // and they say https.
 //
 // SignIn returns ErrNoHTTPContext on a WebSocket action, which has no HTTP
-// response to carry a cookie, and ErrEmptyAuthToken for an empty token.
+// response to carry a cookie, and ErrEmptyAuthToken for an empty token. It
+// checks the token first, so an empty token on a WebSocket action returns
+// ErrEmptyAuthToken.
 // SignIn and SignOut also return an error when the cookie name, or a byte in
 // the token, is not valid in a cookie.
 //
@@ -223,6 +225,8 @@ func needsSecure(name string) bool {
 	return strings.HasPrefix(lower, "__host-") || strings.HasPrefix(lower, "__secure-")
 }
 
+// cookie sets no Domain and keeps Path "/", because a browser rejects a
+// "__Host-" cookie that has a Domain or another Path.
 func (a *CookieAuthenticator) cookie(ctx *Context, value string) *http.Cookie {
 	return &http.Cookie{
 		Name:     a.cookieName,

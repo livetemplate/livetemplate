@@ -201,7 +201,7 @@ The cookie that `SignIn` writes:
 - If the app runs behind such a proxy with `WithTrustForwardedHeaders(false)`, `SignIn` and `SignOut` omit `Secure`. Set and remove the cookie with `ctx.SetCookie` in that case. A browser rejects a cookie without `Secure` when its name starts with `__Host-` or `__Secure-`, so both methods log a warning for such a name.
 - `SignOut` expires the cookie with the same `Path`, `HttpOnly`, `SameSite` and `Secure` values. A browser removes a cookie whose name starts with `__Host-` or `__Secure-` only when the expired cookie has `Secure`.
 - Both methods return `ErrNoHTTPContext` on a WebSocket action, which is what a form without `lvt-form:no-intercept` sends once the page is connected.
-- `SignIn` returns `ErrEmptyAuthToken` for an empty token.
+- `SignIn` returns `ErrEmptyAuthToken` for an empty token. It checks the token first, so an empty token on a WebSocket action returns `ErrEmptyAuthToken`, not `ErrNoHTTPContext`.
 - Both methods return an error when the cookie name is empty or not valid. `SignIn` also returns one when the token has a byte that a cookie cannot hold, such as `;`.
 - An app that needs other attributes still sets the cookie with `ctx.SetCookie`. Examples are a lifetime chosen per sign-in, and `SameSite=None` for a sign-in that another site starts.
 
