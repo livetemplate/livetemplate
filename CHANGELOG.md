@@ -5,6 +5,12 @@ All notable changes to LiveTemplate will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- **Client 0.33.0:** a keyed list no longer loses its rows when one update also adds content before it, such as a new card above a list of orders (livetemplate/client#186).
+
 ## [v0.33.0] - 2026-12-13
 
 ### Added
