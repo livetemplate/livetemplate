@@ -7,8 +7,10 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"net/http"
 	"strings"
+	"time"
 )
 
 // Authenticator identifies users and maps them to session groups.
@@ -104,33 +106,138 @@ const (
 	userGroupPrefix   = "user:"
 )
 
-// CookieAuthenticator identifies users by a token cookie that the app's own
-// sign-in sets, such as a PocketBase or session-store token. Lookup maps the
+// CookieAuthenticator identifies users by a token cookie. Lookup maps the
 // token to a user ID. A signed-in user's session group is "user:" plus their
 // user ID, so all their tabs and devices share state; a signed-out request gets the
 // AnonymousAuthenticator group.
 //
-//	livetemplate.WithAuthenticator(livetemplate.NewCookieAuthenticator("pb_auth",
+//	auth := livetemplate.NewCookieAuthenticator("pb_auth",
 //	    func(ctx context.Context, token string) (string, error) {
 //	        rec, err := app.FindAuthRecordByToken(token, core.TokenTypeAuth)
 //	        if err != nil {
 //	            return "", err
 //	        }
 //	        return rec.Id, nil
-//	    }))
+//	    })
+//	tmpl := livetemplate.Must(livetemplate.New("app", livetemplate.WithAuthenticator(auth)))
+//
+// SignIn and SignOut write and remove the same cookie from an action, so the
+// cookie name is written once. An app whose sign-in sets the cookie elsewhere,
+// or needs other cookie attributes, can still set it itself.
 type CookieAuthenticator struct {
 	cookieName string
 	lookup     func(ctx context.Context, token string) (userID string, err error)
+	maxAge     time.Duration
 	anon       AnonymousAuthenticator
+}
+
+// CookieAuthOption configures a CookieAuthenticator.
+type CookieAuthOption func(*CookieAuthenticator)
+
+// WithAuthCookieMaxAge sets how long the cookie that SignIn writes lasts. With
+// no option, or a duration of zero or less, SignIn writes a session cookie,
+// which the browser drops when it closes. A part of a second counts as a whole one.
+func WithAuthCookieMaxAge(d time.Duration) CookieAuthOption {
+	return func(a *CookieAuthenticator) {
+		a.maxAge = d
+	}
 }
 
 // NewCookieAuthenticator returns a CookieAuthenticator that reads cookieName
 // and resolves its value with lookup. It panics if lookup is nil.
-func NewCookieAuthenticator(cookieName string, lookup func(ctx context.Context, token string) (string, error)) *CookieAuthenticator {
+func NewCookieAuthenticator(cookieName string, lookup func(ctx context.Context, token string) (string, error), opts ...CookieAuthOption) *CookieAuthenticator {
 	if lookup == nil {
 		panic("livetemplate: NewCookieAuthenticator needs a lookup func")
 	}
-	return &CookieAuthenticator{cookieName: cookieName, lookup: lookup}
+	a := &CookieAuthenticator{cookieName: cookieName, lookup: lookup}
+	for _, opt := range opts {
+		opt(a)
+	}
+	return a
+}
+
+// SignIn signs the user in by setting the token cookie that Identify reads.
+// The cookie is always HttpOnly, SameSite=Lax and on Path "/", and no option
+// changes those three. It is Secure when the request arrived over TLS, or
+// when the template trusts forwarded headers (see [WithTrustForwardedHeaders])
+// and they say https.
+//
+// SignIn returns ErrNoHTTPContext on a WebSocket action, which has no HTTP
+// response to carry a cookie, and ErrEmptyAuthToken for an empty token. It
+// checks the token first, so an empty token on a WebSocket action returns
+// ErrEmptyAuthToken.
+//
+// SignIn also returns an error when the cookie name, or a byte in the token,
+// is not valid in a cookie.
+//
+// SignIn returns no error when it leaves Secure off. A browser rejects a
+// cookie whose name starts with "__Host-" or "__Secure-" unless it is Secure,
+// so with such a name the sign-in fails in the browser when the app runs
+// behind a TLS-terminating proxy with WithTrustForwardedHeaders(false).
+// SignIn and SignOut log a warning in that case. Set the cookie with
+// ctx.SetCookie in that setup.
+func (a *CookieAuthenticator) SignIn(ctx *Context, token string) error {
+	if token == "" {
+		return ErrEmptyAuthToken
+	}
+	cookie := a.cookie(ctx, token)
+	if a.maxAge > 0 {
+		// The clamp keeps the int conversion in range where int is 32 bits.
+		cookie.MaxAge = int(math.Min(math.Ceil(a.maxAge.Seconds()), math.MaxInt32))
+	}
+	return a.setCookie(ctx, cookie)
+}
+
+// SignOut signs the user out by expiring the token cookie with the attributes
+// that SignIn sets, which a "__Host-" or "__Secure-" cookie name requires. It
+// returns ErrNoHTTPContext on a WebSocket action, and an error when the
+// cookie name is not valid in a cookie.
+func (a *CookieAuthenticator) SignOut(ctx *Context) error {
+	cookie := a.cookie(ctx, "")
+	// net/http writes a negative MaxAge as "Max-Age=0", which expires the cookie now.
+	cookie.MaxAge = -1
+	return a.setCookie(ctx, cookie)
+}
+
+// setCookie returns an error for a cookie that net/http cannot write as
+// given. http.SetCookie writes no header for an invalid name and drops
+// invalid bytes from a value, both with no message.
+// It logs a warning for a cookie that the browser will reject because its
+// name prefix needs Secure.
+func (a *CookieAuthenticator) setCookie(ctx *Context, cookie *http.Cookie) error {
+	// Checked first, so that a WebSocket action gets ErrNoHTTPContext and
+	// not the cookie error below.
+	if !ctx.IsHTTP() {
+		return ErrNoHTTPContext
+	}
+	if err := cookie.Valid(); err != nil {
+		return fmt.Errorf("livetemplate: auth cookie %q: %w", a.cookieName, err)
+	}
+	if !cookie.Secure && needsSecure(cookie.Name) {
+		slog.Warn("auth cookie is not Secure, so the browser will reject it; its name prefix needs HTTPS",
+			slog.String("cookie", cookie.Name))
+	}
+	return ctx.SetCookie(cookie)
+}
+
+// needsSecure reports whether a browser accepts a cookie of this name only
+// with the Secure attribute. Browsers match the two prefixes in any case.
+func needsSecure(name string) bool {
+	lower := strings.ToLower(name)
+	return strings.HasPrefix(lower, "__host-") || strings.HasPrefix(lower, "__secure-")
+}
+
+// cookie sets no Domain and keeps Path "/", because a browser rejects a
+// "__Host-" cookie that has a Domain or another Path.
+func (a *CookieAuthenticator) cookie(ctx *Context, value string) *http.Cookie {
+	return &http.Cookie{
+		Name:     a.cookieName,
+		Value:    value,
+		Path:     "/",
+		HttpOnly: true,
+		Secure:   ctx.isHTTPS(),
+		SameSite: http.SameSiteLaxMode,
+	}
 }
 
 // ErrAuthUnavailable is what a CookieAuthenticator lookup returns, wrapped or
@@ -138,6 +245,10 @@ func NewCookieAuthenticator(cookieName string, lookup func(ctx context.Context, 
 // store is down. The request then fails with 401 and an error log, instead of
 // being served as signed out.
 var ErrAuthUnavailable = errors.New("livetemplate: auth lookup unavailable")
+
+// ErrEmptyAuthToken is returned by SignIn for an empty token. Identify reads
+// an empty cookie as signed out, so setting one would fail with no message.
+var ErrEmptyAuthToken = errors.New("livetemplate: SignIn needs a non-empty token")
 
 // Identify returns the user ID for the request's token cookie. A request with
 // no cookie, or a token that lookup rejects, is signed out: Identify returns

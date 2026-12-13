@@ -147,6 +147,63 @@ How it works:
 - A `lookup` error that wraps `livetemplate.ErrAuthUnavailable` fails the request with 401 and an error log. Return it when the auth store itself is down, so an outage doesn't show signed-in users the signed-out page. Any other error signs the request out, so wrap transient database errors: `return "", fmt.Errorf("%w: %v", livetemplate.ErrAuthUnavailable, err)`.
 - A user ID returned together with an error is never trusted.
 
+#### Sign in and sign out
+
+`SignIn` sets the cookie that the authenticator reads, and `SignOut` removes it. The cookie name is written once, in the constructor.
+
+```go
+auth := livetemplate.NewCookieAuthenticator("session_token", tokens.lookup,
+    livetemplate.WithAuthCookieMaxAge(time.Hour)) // optional
+
+func (c *AuthController) Login(state AuthState, ctx *livetemplate.Context) (AuthState, error) {
+    // Check the credentials and create a token first.
+    if err := c.auth.SignIn(ctx, token); err != nil {
+        return state, err
+    }
+    return state, ctx.Redirect("/", http.StatusSeeOther)
+}
+
+func (c *AuthController) Logout(state AuthState, ctx *livetemplate.Context) (AuthState, error) {
+    if err := c.auth.SignOut(ctx); err != nil {
+        return state, err
+    }
+    return state, ctx.Redirect("/", http.StatusSeeOther)
+}
+```
+
+A WebSocket message has no HTTP response to carry a cookie, so the forms for these actions post over HTTP. `lvt-form:no-intercept` makes a form do that:
+
+```html
+<form method="POST" lvt-form:no-intercept>
+    <input type="text" name="username" required>
+    <input type="password" name="password" required>
+    <button type="submit" name="login">Sign in</button>
+</form>
+
+<form method="POST" lvt-form:no-intercept>
+    <button type="submit" name="logout">Sign out</button>
+</form>
+```
+
+The cookie that `SignIn` writes:
+
+| Attribute | Value |
+|---|---|
+| `Name` | The authenticator's cookie name |
+| `Path` | `/` |
+| `HttpOnly` | Always, so page scripts cannot read the token |
+| `SameSite` | Always `Lax`. No option changes it |
+| `Secure` | Set when the request arrived over HTTPS. The notes below the table cover a proxy that ends TLS |
+| `Max-Age` | Absent, or the seconds of `WithAuthCookieMaxAge` |
+
+- With no `WithAuthCookieMaxAge` option, the cookie is a session cookie, which the browser drops when it closes.
+- `SignIn` treats a request as HTTPS when it arrived over TLS. Behind a proxy that ends TLS, it reads the `X-Forwarded-Proto` and `Forwarded` headers, which the template trusts by default. A forged header cannot remove `Secure` from a TLS request.
+- If the app runs behind such a proxy with `WithTrustForwardedHeaders(false)`, `SignIn` and `SignOut` omit `Secure`. Set and remove the cookie with `ctx.SetCookie` in that case. A browser rejects a cookie without `Secure` when its name starts with `__Host-` or `__Secure-`, so both methods log a warning for such a name.
+- `SignOut` expires the cookie with the same `Path`, `HttpOnly`, `SameSite` and `Secure` values. A browser removes a cookie whose name starts with `__Host-` or `__Secure-` only when the expired cookie has `Secure`.
+- Both methods return `ErrNoHTTPContext` on a WebSocket action, which is what a form without `lvt-form:no-intercept` sends once the page is connected.
+- `SignIn` returns `ErrEmptyAuthToken` for an empty token. It checks the token first, so an empty token on a WebSocket action returns `ErrEmptyAuthToken`, not `ErrNoHTTPContext`.
+- Both methods return an error when the cookie name is empty or not valid. `SignIn` also returns one when the token has a byte that a cookie cannot hold, such as `;`.
+- An app that needs other attributes still sets the cookie with `ctx.SetCookie`. Examples are a lifetime chosen per sign-in, and `SameSite=None` for a sign-in that another site starts.
 
 ### WithAuthenticator
 
@@ -426,7 +483,7 @@ func (a *SessionAuthenticator) GetSessionGroup(r *http.Request, userID string) (
 
 ### Secure Cookie Settings
 
-Always use secure cookie settings for authentication:
+`CookieAuthenticator.SignIn` picks these settings for you (see [CookieAuthenticator](#cookieauthenticator)). If you set an authentication cookie yourself, always use secure settings:
 
 ```go
 ctx.SetCookie(&http.Cookie{
