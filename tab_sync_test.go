@@ -1,0 +1,344 @@
+package livetemplate
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/gorilla/websocket"
+)
+
+// tabSyncState has one persist field, one field Mount loads from it, and one
+// field that belongs to a single tab.
+type tabSyncState struct {
+	Count  int `lvt:"persist"`
+	Loaded string
+	Draft  string
+}
+
+// tabSyncController has no Subscribe, no Publish and no action for peers.
+type tabSyncController struct {
+	mounts atomic.Int32
+}
+
+func (c *tabSyncController) Mount(s tabSyncState, _ *Context) (tabSyncState, error) {
+	c.mounts.Add(1)
+	s.Loaded = fmt.Sprintf("items-for-%d", s.Count)
+	return s, nil
+}
+
+func (c *tabSyncController) Increment(s tabSyncState, _ *Context) (tabSyncState, error) {
+	s.Count++
+	return s, nil
+}
+
+func (c *tabSyncController) SetDraft(s tabSyncState, ctx *Context) (tabSyncState, error) {
+	s.Draft = ctx.GetString("draft")
+	return s, nil
+}
+
+const tabSyncTemplate = `<div>{{printf "count-%d" .Count}}|{{.Loaded}}|{{printf "draft-%s" .Draft}}</div>`
+
+// headerGroupAuth puts each request in the session group its X-Group header
+// names, so one test can open tabs of two sessions on any path.
+type headerGroupAuth struct{}
+
+func (headerGroupAuth) Identify(*http.Request) (string, error) { return "", nil }
+func (headerGroupAuth) GetSessionGroup(r *http.Request, _ string) (string, error) {
+	return r.Header.Get("X-Group"), nil
+}
+
+func newTabSyncServer(t *testing.T, controller interface{}, opts ...Option) *httptest.Server {
+	t.Helper()
+	opts = append([]Option{WithAuthenticator(headerGroupAuth{})}, opts...)
+	srv, _ := setupTopicServer(t, controller, AsState(&tabSyncState{}), tabSyncTemplate, opts...)
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+// twoTabs opens the page in two tabs of one session.
+func twoTabs(t *testing.T, controller interface{}, opts ...Option) (a, b *tab) {
+	t.Helper()
+	srv := newTabSyncServer(t, controller, opts...)
+	return openTab(t, srv, "/", "g1"), openTab(t, srv, "/", "g1")
+}
+
+// tab is one WebSocket connection. A goroutine reads every frame into
+// updates, so a test can assert that nothing arrived without a read deadline.
+type tab struct {
+	ws      *websocket.Conn
+	updates chan map[string]interface{}
+}
+
+func openTab(t *testing.T, srv *httptest.Server, path, group string) *tab {
+	t.Helper()
+	wsURL := "ws" + strings.TrimPrefix(srv.URL, "http") + path
+	ws, _, err := websocket.DefaultDialer.Dial(wsURL, http.Header{"X-Group": {group}})
+	if err != nil {
+		t.Fatalf("dial %s: %v", path, err)
+	}
+	t.Cleanup(func() { _ = ws.Close() })
+	tb := &tab{ws: ws, updates: make(chan map[string]interface{}, 16)}
+	go func() {
+		defer close(tb.updates)
+		for {
+			_, msg, err := ws.ReadMessage()
+			if err != nil {
+				return
+			}
+			var update map[string]interface{}
+			if json.Unmarshal(msg, &update) == nil {
+				tb.updates <- update
+			}
+		}
+	}()
+	tb.next(t, "the first render")
+	return tb
+}
+
+func (tb *tab) send(t *testing.T, action string, data map[string]interface{}) {
+	t.Helper()
+	sendWSAction(t, tb.ws, action, data)
+}
+
+func (tb *tab) next(t *testing.T, what string) map[string]interface{} {
+	t.Helper()
+	select {
+	case update, ok := <-tb.updates:
+		if !ok {
+			t.Fatalf("the connection closed while waiting for %s", what)
+		}
+		return update
+	case <-time.After(3 * time.Second):
+		t.Fatalf("no update arrived for %s", what)
+		return nil
+	}
+}
+
+func (tb *tab) expectNothing(t *testing.T, what string) {
+	t.Helper()
+	select {
+	case update := <-tb.updates:
+		t.Fatalf("%s: got an update, want none: %v", what, update)
+	case <-time.After(300 * time.Millisecond):
+	}
+}
+
+func TestTabSync_PeerFollows(t *testing.T) {
+	a, b := twoTabs(t, &tabSyncController{})
+
+	a.send(t, "increment", nil)
+	assertTreeContains(t, a.next(t, "tab A's own update"), "count-1", "tab A")
+	assertTreeContains(t, b.next(t, "tab B's sync"), "count-1", "tab B")
+}
+
+func TestTabSync_UntaggedFieldStaysLocal(t *testing.T) {
+	a, b := twoTabs(t, &tabSyncController{})
+
+	b.send(t, "setDraft", map[string]interface{}{"draft": "mine"})
+	assertTreeContains(t, b.next(t, "tab B's draft"), "draft-mine", "tab B")
+	a.expectNothing(t, "a draft is not a persist field")
+
+	a.send(t, "increment", nil)
+	a.next(t, "tab A's own update")
+	b.next(t, "tab B's sync")
+
+	b.send(t, "setDraft", map[string]interface{}{"draft": "mine too"})
+	assertTreeContains(t, b.next(t, "tab B's second draft"), "draft-mine too", "tab B")
+	a.send(t, "setDraft", map[string]interface{}{"draft": "theirs"})
+	assertTreeContains(t, a.next(t, "tab A's draft"), "draft-theirs", "tab A")
+	b.expectNothing(t, "tab B keeps its own draft")
+}
+
+func TestTabSync_MountRunsOnPeer(t *testing.T) {
+	a, b := twoTabs(t, &tabSyncController{})
+
+	a.send(t, "increment", nil)
+	a.next(t, "tab A's own update")
+	assertTreeContains(t, b.next(t, "tab B's sync"), "items-for-1", "tab B")
+}
+
+func TestTabSync_NoChangeNoSync(t *testing.T) {
+	controller := &tabSyncController{}
+	a, b := twoTabs(t, controller)
+	mounts := controller.mounts.Load()
+
+	a.send(t, "setDraft", map[string]interface{}{"draft": "x"})
+	a.next(t, "tab A's own update")
+	b.expectNothing(t, "no persist field changed")
+
+	if extra := controller.mounts.Load() - mounts; extra != 0 {
+		t.Errorf("Mount ran %d more times, want 0", extra)
+	}
+}
+
+func TestTabSync_OneHop(t *testing.T) {
+	srv := newTabSyncServer(t, &tabSyncController{})
+	a, b, c := openTab(t, srv, "/", "g1"), openTab(t, srv, "/", "g1"), openTab(t, srv, "/", "g1")
+
+	a.send(t, "increment", nil)
+	a.next(t, "tab A's own update")
+	b.next(t, "tab B's sync")
+	c.next(t, "tab C's sync")
+	a.expectNothing(t, "the sync does not come back to tab A")
+	b.expectNothing(t, "tab B gets one update")
+	c.expectNothing(t, "tab C gets one update")
+}
+
+func TestTabSync_HTTPPostReachesTab(t *testing.T) {
+	srv := newTabSyncServer(t, &tabSyncController{})
+	b := openTab(t, srv, "/", "g1")
+
+	req, _ := http.NewRequest(http.MethodPost, srv.URL+"/", strings.NewReader(url.Values{"increment": {""}}.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("X-Group", "g1")
+	req.Header.Set("Origin", srv.URL)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("POST: %v", err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode >= 400 {
+		t.Fatalf("POST status %d", resp.StatusCode)
+	}
+	assertTreeContains(t, b.next(t, "the sync after a form POST"), "count-1", "tab B")
+}
+
+func TestTabSync_OtherSessionAndPath(t *testing.T) {
+	srv := newTabSyncServer(t, &tabSyncController{})
+	a := openTab(t, srv, "/", "g1")
+	sameSession := openTab(t, srv, "/", "g1")
+	otherSession := openTab(t, srv, "/", "g2")
+	otherPath := openTab(t, srv, "/other", "g1")
+
+	a.send(t, "increment", nil)
+	a.next(t, "tab A's own update")
+	sameSession.next(t, "the sync in the same session and path")
+	otherSession.expectNothing(t, "a tab of another session")
+	otherPath.expectNothing(t, "a tab on another path")
+}
+
+func TestTabSync_Disabled(t *testing.T) {
+	a, b := twoTabs(t, &tabSyncController{}, WithTabSyncDisabled())
+
+	a.send(t, "increment", nil)
+	assertTreeContains(t, a.next(t, "tab A's own update"), "count-1", "tab A")
+	b.expectNothing(t, "tab sync is off")
+}
+
+// tabSyncPublishController also keeps its tabs in step by hand, as apps did
+// before tab sync.
+type tabSyncPublishController struct{}
+
+func (c *tabSyncPublishController) Mount(s tabSyncState, ctx *Context) (tabSyncState, error) {
+	return s, ctx.Subscribe(ctx.SelfTopic())
+}
+
+func (c *tabSyncPublishController) Increment(s tabSyncState, ctx *Context) (tabSyncState, error) {
+	s.Count++
+	return s, ctx.Publish(ctx.SelfTopic(), "Sync", map[string]interface{}{"count": s.Count})
+}
+
+func (c *tabSyncPublishController) Sync(s tabSyncState, ctx *Context) (tabSyncState, error) {
+	s.Count = ctx.GetInt("count")
+	return s, nil
+}
+
+func TestTabSync_WithExplicitPublish(t *testing.T) {
+	var logs syncBuffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelWarn})))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+
+	a, b := twoTabs(t, &tabSyncPublishController{})
+
+	for want := 1; want <= 3; want++ {
+		a.send(t, "increment", nil)
+		assertTreeContains(t, a.next(t, "tab A's own update"), fmt.Sprintf("count-%d", want), "tab A")
+		// Tab B gets the app's Sync and the handler's sync. The second changes
+		// nothing, so it can arrive as an update with no tree, or not at all.
+		assertTreeContains(t, b.next(t, "tab B's update"), fmt.Sprintf("count-%d", want), "tab B")
+		for more := true; more; {
+			select {
+			case <-b.updates:
+			case <-time.After(300 * time.Millisecond):
+				more = false
+			}
+		}
+	}
+	a.expectNothing(t, "tab A gets nothing back")
+	if out := logs.String(); out != "" {
+		t.Errorf("the server logged at WARN or above:\n%s", out)
+	}
+}
+
+// countingStore counts the writes to a session store.
+type countingStore struct {
+	SessionStore
+	sets atomic.Int32
+}
+
+func (c *countingStore) Set(ctx context.Context, groupID string, state interface{}) {
+	c.sets.Add(1)
+	c.SessionStore.Set(ctx, groupID, state)
+}
+
+// A tab that follows must not write the fields it just read back to the
+// store: that write can land after a newer one and put the old value back.
+func TestTabSync_FollowerDoesNotWriteBack(t *testing.T) {
+	store := &countingStore{SessionStore: NewMemorySessionStore()}
+	a, b := twoTabs(t, &tabSyncController{}, WithSessionStore(store))
+	before := store.sets.Load()
+
+	a.send(t, "increment", nil)
+	a.next(t, "tab A's own update")
+	assertTreeContains(t, b.next(t, "tab B's sync"), "count-1", "tab B")
+
+	if got := store.sets.Load() - before; got != 1 {
+		t.Errorf("one action made %d store writes, want 1", got)
+	}
+}
+
+func TestTabSync_ReservedAction(t *testing.T) {
+	if err := validatePublishAction(actionSync); err == nil {
+		t.Error("Publish accepted the reserved sync action")
+	}
+}
+
+func TestMergePersistFields(t *testing.T) {
+	type merged struct {
+		Count int            `lvt:"persist"`
+		Tags  map[string]int `lvt:"persist"`
+		Draft string
+	}
+	state := AsState(&merged{}).(persistableState)
+	current := merged{Count: 1, Tags: map[string]int{"old": 1}, Draft: "mine"}
+
+	got, err := state.MergePersistFields(current, []byte(`{"Count":7,"Tags":{"new":2}}`))
+	if err != nil {
+		t.Fatalf("merge: %v", err)
+	}
+	m := got.(merged)
+	if m.Count != 7 || m.Draft != "mine" || len(m.Tags) != 1 || m.Tags["new"] != 2 {
+		t.Errorf("merged = %+v, want Count 7, Tags {new:2}, Draft mine", m)
+	}
+	if len(current.Tags) != 1 || current.Tags["old"] != 1 {
+		t.Errorf("the merge changed the state it started from: %+v", current)
+	}
+
+	got, err = state.MergePersistFields(current, []byte(`{"Count":7,"Tags":null}`))
+	if err != nil {
+		t.Fatalf("merge of a null field: %v", err)
+	}
+	if m := got.(merged); m.Tags != nil {
+		t.Errorf("Tags = %v after a stored null, want nil", m.Tags)
+	}
+}

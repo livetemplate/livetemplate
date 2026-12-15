@@ -230,6 +230,26 @@ func TestEnqueueDispatchMerged_OneWaiterPerConnection(t *testing.T) {
 	}
 }
 
+// Two actions that wait on one full queue each reach it. A sync that merged
+// into a waiting remount would run as a remount and never take the stored
+// fields.
+func TestEnqueueDispatchMerged_ActionsDoNotMerge(t *testing.T) {
+	conn := &Connection{DispatchChan: make(chan *DispatchRequest, 1), done: make(chan struct{})}
+	conn.EnqueueDispatch(&DispatchRequest{Action: "Busy"})
+	conn.EnqueueDispatchMerged(&DispatchRequest{Action: "Remount"})
+	conn.EnqueueDispatchMerged(&DispatchRequest{Action: "Sync"})
+
+	got := map[string]int{}
+	for len(got) < 3 {
+		select {
+		case req := <-conn.DispatchChan:
+			got[req.Action]++
+		case <-time.After(2 * time.Second):
+			t.Fatalf("queue delivered %v, want Busy, Remount and Sync", got)
+		}
+	}
+}
+
 // A call that lands right after the waiter's request was queued, which the
 // event loop may already be running, must still produce a request.
 func TestEnqueueDispatchMerged_CallDuringHandOffIsNotLost(t *testing.T) {

@@ -38,6 +38,9 @@ type ChatState struct {
 	Messages    []Message
 	CurrentUser string
 	InstanceID  string
+	// Likes has no Publish behind it: tab sync alone carries it to the
+	// session's other tabs, on either instance.
+	Likes int `lvt:"persist"`
 }
 
 const messagesKey = "e2e:chat:messages"
@@ -104,6 +107,11 @@ func (c *ChatController) Send(state ChatState, ctx *livetemplate.Context) (ChatS
 	return state, nil
 }
 
+func (c *ChatController) Like(state ChatState, ctx *livetemplate.Context) (ChatState, error) {
+	state.Likes++
+	return state, nil
+}
+
 func (c *ChatController) RefreshMessages(state ChatState, ctx *livetemplate.Context) (ChatState, error) {
 	state.Messages = c.loadMessages()
 	return state, nil
@@ -140,6 +148,7 @@ func main() {
 		livetemplate.WithTemplateBaseDir("/app"),
 		livetemplate.WithAuthenticator(auth),
 		livetemplate.WithPubSubBroadcaster(broadcaster),
+		livetemplate.WithSessionStore(livetemplate.NewRedisSessionStore(rdb)),
 	}
 
 	tmpl, err := livetemplate.New("chat", opts...)
@@ -171,6 +180,8 @@ const chatTemplate = `<!DOCTYPE html>
 <body>
 <div id="chat">
 <div id="instance">Instance: {{.InstanceID}}</div>
+<div id="likes">Likes: {{.Likes}}</div>
+<form name="like"><button type="submit" id="like">Like</button></form>
 {{if .CurrentUser}}
 <div id="user">Logged in as: {{.CurrentUser}}</div>
 <div id="messages">

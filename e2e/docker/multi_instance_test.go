@@ -361,3 +361,55 @@ func TestInstanceIdentification(t *testing.T) {
 		t.Errorf("Tab 2 expected instance server-b, got %q", instance2)
 	}
 }
+
+// TestTabSyncAcrossInstances verifies that a persist field follows the
+// session's tab on another instance. The app has no Publish for Likes.
+func TestTabSyncAcrossInstances(t *testing.T) {
+	testCtx, testTimeout := context.WithTimeout(context.Background(), 30*time.Second)
+	defer testTimeout()
+	allocCtx, allocCancel := chromedp.NewRemoteAllocator(testCtx, chromeWSURL)
+	defer allocCancel()
+
+	tab1Ctx, tab1Cancel := newTab(t, allocCtx)
+	defer tab1Cancel()
+	tab2Ctx, tab2Cancel := newTab(t, allocCtx)
+	defer tab2Cancel()
+
+	likes := func(ctx context.Context) string {
+		var text string
+		_ = chromedp.Run(ctx, chromedp.Evaluate(`document.querySelector('#likes').textContent.trim()`, &text))
+		return text
+	}
+	var before int
+	if err := chromedp.Run(tab1Ctx,
+		chromedp.Navigate(serverAURL),
+		chromedp.WaitVisible(`#like`, chromedp.ByID),
+		chromedp.Sleep(time.Second),
+	); err != nil {
+		t.Fatalf("Tab 1 open failed: %v", err)
+	}
+	if err := chromedp.Run(tab2Ctx,
+		chromedp.Navigate(serverBURL),
+		chromedp.WaitVisible(`#like`, chromedp.ByID),
+		chromedp.Sleep(time.Second),
+	); err != nil {
+		t.Fatalf("Tab 2 open failed: %v", err)
+	}
+	if _, err := fmt.Sscanf(likes(tab1Ctx), "Likes: %d", &before); err != nil {
+		t.Fatalf("Tab 1 likes unreadable: %q", likes(tab1Ctx))
+	}
+
+	if err := chromedp.Run(tab1Ctx, chromedp.Click(`#like`, chromedp.ByID)); err != nil {
+		t.Fatalf("Tab 1 like failed: %v", err)
+	}
+
+	want := fmt.Sprintf("Likes: %d", before+1)
+	var got1, got2 string
+	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(100 * time.Millisecond) {
+		got1, got2 = likes(tab1Ctx), likes(tab2Ctx)
+		if got1 == want && got2 == want {
+			return
+		}
+	}
+	t.Errorf("server-a tab shows %q and server-b tab shows %q, want %q in both", got1, got2, want)
+}

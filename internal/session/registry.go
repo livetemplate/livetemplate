@@ -64,11 +64,11 @@ type Connection struct {
 	// Actions enqueued here are processed by the connection's select-based event loop.
 	DispatchChan chan *DispatchRequest
 
-	// mergeMu guards mergeWaiting (an EnqueueDispatchMerged goroutine waits
-	// for room) and mergeAgain (a call arrived while it waited).
-	mergeMu      sync.Mutex
-	mergeWaiting bool
-	mergeAgain   bool
+	// mergeMu guards merges: per action, an entry means an
+	// EnqueueDispatchMerged goroutine waits for room, and its value is true
+	// when another call for that action arrived while it waited.
+	mergeMu sync.Mutex
+	merges  map[string]bool
 
 	// subscribedTopics is the GC root Unregister() walks to evict this conn from
 	// byTopic/byTopicPattern (no reverse index — topics are many-to-many).
@@ -193,21 +193,26 @@ var afterMergeSend atomic.Pointer[func()]
 // EnqueueDispatchMerged queues req without dropping it, for a request where
 // one run covers every call made before it runs, such as a remount. If the
 // queue is full, one goroutine waits for room or for the connection to close.
-// Calls made meanwhile merge into it, so a stuck connection holds at most one
-// waiter. Any call made after the waiter started makes it queue req once
-// more after the first, because the event loop may already be running the
-// first with the old data; so 100 calls on a stuck page cost two runs.
+// Calls made meanwhile for the same action merge into it, so a stuck
+// connection holds at most one waiter per action. Any call made after the
+// waiter started makes it queue req once more after the first, because the
+// event loop may already be running the first with the old data; so 100
+// calls on a stuck page cost two runs. Two actions never merge into each
+// other: each does its own work.
 func (c *Connection) EnqueueDispatchMerged(req *DispatchRequest) {
 	if c.TryEnqueueDispatch(req) {
 		return
 	}
 	c.mergeMu.Lock()
-	if c.mergeWaiting {
-		c.mergeAgain = true
+	if _, waiting := c.merges[req.Action]; waiting {
+		c.merges[req.Action] = true
 		c.mergeMu.Unlock()
 		return
 	}
-	c.mergeWaiting = true
+	if c.merges == nil {
+		c.merges = make(map[string]bool)
+	}
+	c.merges[req.Action] = false
 	c.mergeMu.Unlock()
 
 	go func() {
@@ -220,12 +225,12 @@ func (c *Connection) EnqueueDispatchMerged(req *DispatchRequest) {
 				(*hook)()
 			}
 			c.mergeMu.Lock()
-			if !queued || !c.mergeAgain {
-				c.mergeWaiting, c.mergeAgain = false, false
+			if !queued || !c.merges[req.Action] {
+				delete(c.merges, req.Action)
 				c.mergeMu.Unlock()
 				return
 			}
-			c.mergeAgain = false
+			c.merges[req.Action] = false
 			c.mergeMu.Unlock()
 		}
 	}()

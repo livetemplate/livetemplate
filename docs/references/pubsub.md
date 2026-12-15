@@ -167,7 +167,7 @@ Neither layer alone is sufficient. Transport isolation limits what data *reaches
 
 ## Topic Subscribe / Publish API
 
-`ctx.Subscribe(topic)` opts the calling connection into a topic; `ctx.Publish(topic, action, data)` fans out a named action to every connection subscribed to that topic. The complete primer is in the [Controller+State Pattern reference](controller-pattern.md#cross-tab-updates-with-subscribe--publish); what follows is the wire-level and operator contract.
+A `lvt:"persist"` field reaches the session's other tabs on every instance with no `Subscribe` or `Publish`: see [Session Reference](session.md#persist-fields-follow-the-sessions-other-tabs). For everything else, `ctx.Subscribe(topic)` opts the calling connection into a topic; `ctx.Publish(topic, action, data)` fans out a named action to every connection subscribed to that topic. The complete primer is in the [Controller+State Pattern reference](controller-pattern.md#cross-tab-updates-with-subscribe--publish); what follows is the wire-level and operator contract.
 
 ### Topic Grammar
 

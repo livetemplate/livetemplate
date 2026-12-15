@@ -54,6 +54,12 @@ const actionNavigate = "__navigate__"
 // routing through DispatchWithState. LiveHandler.Remount publishes it.
 const actionRemount = "__remount__"
 
+// actionSync is a reserved server-side action name. A connection that
+// receives it takes the session's stored lvt:"persist" fields, keeps its other
+// fields and re-runs Mount. The handler sends it to a session's other tabs
+// when an action changed a persist field; an app cannot send it.
+const actionSync = "__sync__"
+
 // actionClose is a reserved server-side action name that LiveHandler.Close
 // sends to other instances. handleTopicActionMessage closes the topic's
 // connections for it directly, with the reason in data["reason"]; it never
