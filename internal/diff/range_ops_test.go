@@ -1845,3 +1845,33 @@ func TestGenerateRangeDifferentialOperations_EmptyToItems_LegacyOldKeySetEquival
 		t.Errorf("Expected ['a', items, statics], got %v", opArr)
 	}
 }
+
+// TestGenerateRangeDifferentialOperations_ItemTemplates pins when two ranges
+// in one slot may be diffed with ops: the same item template gives ops, a
+// different one gives nil (the caller sends the new range whole), and an
+// old range with no item template yet still gives ops.
+func TestGenerateRangeDifferentialOperations_ItemTemplates(t *testing.T) {
+	li := []string{`<li data-key="`, `">`, `</li>`}
+	em := []string{`<em data-key="`, `">`, `</em>`}
+	rangeOf := func(statics []string, ids ...string) *TreeNode {
+		var items []interface{}
+		for _, id := range ids {
+			items = append(items, &TreeNode{Dynamics: []interface{}{id, "x"}})
+		}
+		return &TreeNode{Statics: []string{"", ""}, Range: &RangeData{Items: items, Statics: statics}}
+	}
+	for _, c := range []struct {
+		name     string
+		old, new *TreeNode
+		wantOps  bool
+	}{
+		{"same template", rangeOf(li, "a"), rangeOf(li, "b"), true},
+		{"different template", rangeOf(li, "a"), rangeOf(em, "b"), false},
+		{"old range has no item template", rangeOf(nil, "a"), rangeOf(em, "b"), true},
+	} {
+		ops := GenerateRangeDifferentialOperations(c.old, c.new, false)
+		if got := ops != nil; got != c.wantOps {
+			t.Errorf("%s: ops %v, want ops=%v", c.name, ops, c.wantOps)
+		}
+	}
+}
