@@ -119,6 +119,14 @@ func GenerateRangeDifferentialOperations(oldValue, newValue interface{}, stripSt
 		return nil
 	}
 
+	// Two ranges can share a slot yet render different items: a range whose
+	// {{else}} is itself a range switches lists in place. Ops for the new
+	// items would carry the old item template, so the caller sends the new
+	// range whole instead (the keyed counterpart of §5d in stream mode).
+	if itemTemplatesDiffer(oldValue, newValue) {
+		return nil
+	}
+
 	ctx := newRangeContext(oldItems, newItems, statics, metadata)
 
 	// If items exist but none yield extractable keys (e.g., map items rather
@@ -877,4 +885,19 @@ func prepareAgainst(node *TreeNode, ref interface{}) interface{} {
 		}
 	}
 	return out
+}
+
+// itemTemplatesDiffer reports whether two ranges both have an item template
+// and the templates differ. An empty range may have none yet, which is the
+// usual empty-to-items transition and not a different template.
+func itemTemplatesDiffer(oldValue, newValue interface{}) bool {
+	oldNode, ok := oldValue.(*TreeNode)
+	if !ok || oldNode.Range == nil || len(oldNode.Range.Statics) == 0 {
+		return false
+	}
+	newNode, ok := newValue.(*TreeNode)
+	if !ok || newNode.Range == nil || len(newNode.Range.Statics) == 0 {
+		return false
+	}
+	return !slices.Equal(oldNode.Range.Statics, newNode.Range.Statics)
 }

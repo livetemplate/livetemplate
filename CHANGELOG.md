@@ -5,6 +5,12 @@ All notable changes to LiveTemplate will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- **A range whose `{{else}}` is itself a range** now switches lists correctly. When the outer list emptied, such as a ticket giving way to a "take a number" list, the update reused the outer list's markup for the inner list's items, so the page showed the new values inside the old markup. The diff now sends the new range whole when the two ranges render different item templates.
+
 ## [v0.34.0] - 2026-12-15
 
 ### Added
