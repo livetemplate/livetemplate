@@ -24,6 +24,7 @@ func TestRangeElseThatIsARange(t *testing.T) {
 		{"A": []any{}, "B": []any{"line", "other"}},
 		{"A": []any{}, "B": []any{}},
 		{"A": []any{"ticket"}, "B": []any{}},
+		{"A": []any{}, "B": []any{}},
 	})
 }
 
