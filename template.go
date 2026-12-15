@@ -2187,14 +2187,18 @@ func (t *Template) buildTreeAndTitle(data interface{}, messages map[string]strin
 	return tree, changed, nil
 }
 
+// headEnd finds </head> in the page itself: a lowercased copy can differ in
+// length (İ becomes two bytes more), so its index would not fit the page.
+var headEnd = regexp.MustCompile(`(?i)</head>`)
+
 var titleElement = regexp.MustCompile(`(?is)<title(?:\s[^>]*)?>(.*?)</title>`)
 
 // titleSource returns the content of the <title> element in a page's
 // <head>, or "" when it has none. Only the head is searched, so an SVG's
 // <title> in the body is never taken for the page's.
 func titleSource(page string) string {
-	if end := strings.Index(strings.ToLower(page), "</head>"); end >= 0 {
-		page = page[:end]
+	if end := headEnd.FindStringIndex(page); end != nil {
+		page = page[:end[0]]
 	}
 	if m := titleElement.FindStringSubmatch(page); m != nil {
 		return m[1]

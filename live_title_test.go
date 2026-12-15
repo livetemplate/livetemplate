@@ -244,3 +244,13 @@ func TestLiveTitle_HeadOnly(t *testing.T) {
 		t.Errorf("an SVG title change was sent: %q", *got)
 	}
 }
+
+// TestLiveTitle_UnicodeBeforeHead: text whose lowercase is longer than
+// itself, before </head>, does not shift where the head ends.
+func TestLiveTitle_UnicodeBeforeHead(t *testing.T) {
+	page := `<!DOCTYPE html><html><head><meta name="x" content="İİİİİİİİİİ"><title>{{.Name}}</title></HEAD><body><p>{{.Unread}}</p></body></html>`
+	tmpl := titleSession(t, page)
+	if got := titleText(renderTitle(t, tmpl, titleState{Name: "İstanbul"})); got != "İstanbul" {
+		t.Errorf("title %q", got)
+	}
+}
