@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- **The page title updates live.** A full page whose `<title>` holds template actions, such as `<title>({{.Unread}}) Inbox</title>`, now sends the new title text in an update whenever an action or a push changes it, and the client sets `document.title`. A static title is never sent. See the tree update specification, section 2.6.
+- **The page title updates live.** A full page whose `<title>` holds template actions, such as `<title>({{.Unread}}) Inbox</title>`, now sends the new title text in an update whenever an action or a push changes it, and the client sets `document.title`. A static title is never sent. Needs client 0.33.1, which this release pins. See the tree update specification, section 2.6.
 
 ## [v0.33.1] - 2026-12-13
 
