@@ -87,7 +87,7 @@ The rules for what counts:
 - A tab that follows does not pass the change on, so one click makes one update per tab.
 - With several instances, the change travels over the configured `PubSubBroadcaster`. The instances need a shared `SessionStore`, as persist fields already do.
 
-Because two tabs that change the same field at the same moment each start from their own copy, the last write wins.
+Because each action starts from its own tab's copy of the state, the last write wins. A tab that acts before it took another tab's change writes over that change. A slow action or an `Async` result makes that window longer.
 
 To let each tab keep its own value until it reloads, pass `livetemplate.WithTabSyncDisabled()`.
 
