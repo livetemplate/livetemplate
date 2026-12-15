@@ -179,10 +179,11 @@ The update message has the tree under `"tree"`, the action's result under `"meta
 ```
 
 Rules:
-1. Only a full page whose `<title>` holds template actions has a live title. The server renders the whole page for each update, so it reads the title from that render; a static title is never sent.
-2. The server sends `"title"` on a session's first update message (the WebSocket connect) and then only when the text differs from the last one it sent. An empty title is sent as `""`.
-3. The value is the text the browser shows: entities are decoded and runs of whitespace become one space. A receiver assigns it to `document.title`, which never parses it as HTML.
-4. A receiver that ignores `"title"` still renders the page correctly; only the tab's title stays as it was.
+1. Only a full page whose `<title>` in `<head>` holds template actions has a live title. The server renders the whole page for each update, so it reads the title from that render; a static title is never sent.
+2. Each session's template records the last title it rendered. A page load records the title in the HTML, so HTTP actions after it send `"title"` only when the text changes. A new WebSocket connection has its own template, so its first message carries the title, which also corrects a tab whose title went stale while it was offline. An empty title is sent as `""`.
+3. The title is recorded when it is rendered. A response that never reaches the client loses its title the way it loses its tree changes: the next change sends it again, and the next connection sends it in full.
+4. The value is the text the browser shows: entities are decoded and runs of whitespace become one space. A receiver assigns it to `document.title`, which never parses it as HTML.
+5. A receiver that ignores `"title"` still renders the page correctly; only the tab's title stays as it was.
 
 ## 3. Template Construct Specifications
 

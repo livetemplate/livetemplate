@@ -2598,7 +2598,8 @@ func (c *countingWriter) Write(p []byte) (int, error) {
 // live handler sends it: decoded, with repeated statics interned (spec §2.5).
 func renderUpdateTree(buf *bytes.Buffer, tmpl *Template, data interface{}, messages map[string]string) (map[string]interface{}, *string, error) {
 	buf.Reset()
-	if err := tmpl.ExecuteUpdates(buf, data, messages); err != nil {
+	title, err := tmpl.executeUpdates(buf, data, messages)
+	if err != nil {
 		return nil, nil, fmt.Errorf("template update failed: %w", err)
 	}
 	var tree map[string]interface{}
@@ -2606,7 +2607,7 @@ func renderUpdateTree(buf *bytes.Buffer, tmpl *Template, data interface{}, messa
 		return nil, nil, fmt.Errorf("failed to parse tree: %w", err)
 	}
 	send.InternStatics(tree)
-	return tree, tmpl.takeTitle(), nil
+	return tree, title, nil
 }
 
 // hasStaticsInTree recursively checks if a tree contains any statics.

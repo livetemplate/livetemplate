@@ -250,7 +250,6 @@ type Template struct {
 	dynamicTitle           bool      // the page's <title> holds template actions, so updates carry its text
 	lastTitle              string    // the title text this session last sent or rendered
 	titleSent              bool      // lastTitle has been sent or rendered once
-	newTitle               *string   // a changed title for the next response, taken by takeTitle
 	hasInitialTree         bool
 	config                 Config              // Template configuration
 	uploadRegistry         interface{}         // Upload registry for this connection (*upload.Registry)
@@ -1691,8 +1690,15 @@ func (t *Template) Execute(wr io.Writer, data interface{}, messages ...map[strin
 // It contains both field validation errors and flash messages (prefixed with "_flash:").
 // Field errors affect ResponseMetadata.Success; flash messages don't.
 func (t *Template) ExecuteUpdates(wr io.Writer, data interface{}, messages ...map[string]string) error {
+	_, err := t.executeUpdates(wr, data, messages...)
+	return err
+}
+
+// executeUpdates is ExecuteUpdates that also returns the page title when it
+// changed in this render (see buildTree), for the live handler's response.
+func (t *Template) executeUpdates(wr io.Writer, data interface{}, messages ...map[string]string) (*string, error) {
 	if t.tmpl == nil {
-		return fmt.Errorf("template not parsed")
+		return nil, fmt.Errorf("template not parsed")
 	}
 
 	var msgMap map[string]string
@@ -1706,14 +1712,14 @@ func (t *Template) ExecuteUpdates(wr io.Writer, data interface{}, messages ...ma
 	// Phase 1: Parse (already completed during New/Parse/ParseFiles/ParseGlob)
 
 	// Phase 2: Build tree structure (includes Phase 3: Diff and Phase 4: Render internally)
-	tree, err := t.buildTree(data, msgMap)
+	tree, title, err := t.buildTreeAndTitle(data, msgMap)
 	if err != nil {
 		t.metrics.Load().ErrorEncountered()
-		return fmt.Errorf("tree generation failed: %w", err)
+		return nil, fmt.Errorf("tree generation failed: %w", err)
 	}
 
 	// Phase 5: Send JSON tree response
-	return t.sendResponse(wr, tree)
+	return title, t.sendResponse(wr, tree)
 }
 
 // =============================================================================
@@ -2101,7 +2107,18 @@ func (t *Template) validateTreeGeneration() error {
 // This is the main entry point for Phase 2 (Build).
 // It handles both initial renders and subsequent updates internally.
 // Thread-safe: uses single lock acquisition to prevent race conditions.
+// buildTree renders data and returns the update tree.
 func (t *Template) buildTree(data interface{}, messages map[string]string) (*treeNode, error) {
+	tree, _, err := t.buildTreeAndTitle(data, messages)
+	return tree, err
+}
+
+// buildTreeAndTitle is buildTree that also returns the page's title text when the page has a dynamic
+// <title> and this render changed it, or it is the session's first render.
+// The title is recorded as sent here, under the same lock as the render, so
+// two renders on one session cannot lose each other's change. A response
+// that is never delivered loses its title as it loses its tree diff.
+func (t *Template) buildTreeAndTitle(data interface{}, messages map[string]string) (*treeNode, *string, error) {
 	// Build data map ONCE — this performs reflection over the data struct/map.
 	// The result is reused for both HTML rendering and tree building,
 	// eliminating the duplicate reflection that previously occurred in
@@ -2113,7 +2130,7 @@ func (t *Template) buildTree(data interface{}, messages map[string]string) (*tre
 	start := m.Now()
 	currentHTML, err := t.renderHTMLWithData(dataWithLvt)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if m != nil {
 		m.TemplateExecuted(time.Since(start))
@@ -2157,34 +2174,28 @@ func (t *Template) buildTree(data interface{}, messages map[string]string) (*tre
 	}
 
 	if treeErr != nil {
-		return nil, treeErr
+		return nil, nil, treeErr
 	}
 
-	t.newTitle = nil
+	var changed *string
 	if t.dynamicTitle {
 		if title := pageTitle(currentHTML); !t.titleSent || title != t.lastTitle {
-			t.lastTitle, t.titleSent, t.newTitle = title, true, &title
+			t.lastTitle, t.titleSent, changed = title, true, &title
 		}
 	}
 
-	return tree, nil
+	return tree, changed, nil
 }
 
-// takeTitle returns the page title that changed in the last render, once,
-// or nil when it did not change or the title is static.
-func (t *Template) takeTitle() *string {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	title := t.newTitle
-	t.newTitle = nil
-	return title
-}
+var titleElement = regexp.MustCompile(`(?is)<title(?:\s[^>]*)?>(.*?)</title>`)
 
-var titleElement = regexp.MustCompile(`(?is)<title[^>]*>(.*?)</title>`)
-
-// titleSource returns the content of the first <title> element in a page's
-// source, or "" when it has none.
+// titleSource returns the content of the <title> element in a page's
+// <head>, or "" when it has none. Only the head is searched, so an SVG's
+// <title> in the body is never taken for the page's.
 func titleSource(page string) string {
+	if end := strings.Index(strings.ToLower(page), "</head>"); end >= 0 {
+		page = page[:end]
+	}
 	if m := titleElement.FindStringSubmatch(page); m != nil {
 		return m[1]
 	}

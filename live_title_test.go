@@ -3,6 +3,8 @@ package livetemplate
 import (
 	"encoding/json"
 	"io"
+	"net/http"
+	"net/http/cookiejar"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -51,10 +53,11 @@ func titleSession(t *testing.T, page string) *Template {
 
 func renderTitle(t *testing.T, tmpl *Template, data any) *string {
 	t.Helper()
-	if err := tmpl.ExecuteUpdates(io.Discard, data); err != nil {
+	title, err := tmpl.executeUpdates(io.Discard, data)
+	if err != nil {
 		t.Fatal(err)
 	}
-	return tmpl.takeTitle()
+	return title
 }
 
 func titleText(p *string) string {
@@ -173,5 +176,71 @@ func TestLiveTitle_OverWebSocket(t *testing.T) {
 		if got := string(read()["title"]); got != step.want {
 			t.Errorf("after %v: title %s, want %s", step.msg, got, step.want)
 		}
+	}
+}
+
+// TestLiveTitle_OverHTTP: the client's HTTP actions follow the same rule.
+// The page load renders the title, so an action sends it only when it
+// changes.
+func TestLiveTitle_OverHTTP(t *testing.T) {
+	tmpl, err := New("title")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tmpl, err = tmpl.Parse(titlePage); err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(tmpl.Handle(titleController{}, AsState(&titleState{Unread: 3, Name: "Inbox"})))
+	t.Cleanup(srv.Close)
+	jar, err := cookiejar.New(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := &http.Client{Jar: jar}
+	get, err := client.Get(srv.URL + "/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	page, _ := io.ReadAll(get.Body)
+	_ = get.Body.Close()
+	if !strings.Contains(string(page), "<title>(3) Inbox</title>") {
+		t.Fatalf("page: %s", page)
+	}
+	for _, step := range []struct{ action, want string }{
+		{"read", `"Inbox"`},
+		{"read", ``},
+	} {
+		req, err := http.NewRequest(http.MethodPost, srv.URL+"/", strings.NewReader(`{"action":"`+step.action+`"}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Accept", "application/json")
+		resp, err := client.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, _ := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		var m map[string]json.RawMessage
+		if err := json.Unmarshal(body, &m); err != nil {
+			t.Fatalf("%v: %s", err, body)
+		}
+		if got := string(m["title"]); got != step.want {
+			t.Errorf("%s: title %s, want %s (%s)", step.action, got, step.want, body)
+		}
+	}
+}
+
+// TestLiveTitle_HeadOnly: the page title is the one in <head>; an SVG's
+// <title> in the body is not taken for it.
+func TestLiveTitle_HeadOnly(t *testing.T) {
+	tmpl := titleSession(t, `<!DOCTYPE html><html><head><title>{{.Name}}</title></head>`+
+		`<body><svg><title>{{.Unread}} icon</title></svg></body></html>`)
+	if got := titleText(renderTitle(t, tmpl, titleState{Unread: 1, Name: "Inbox"})); got != "Inbox" {
+		t.Errorf("title %q", got)
+	}
+	if got := renderTitle(t, tmpl, titleState{Unread: 2, Name: "Inbox"}); got != nil {
+		t.Errorf("an SVG title change was sent: %q", *got)
 	}
 }
