@@ -1868,6 +1868,7 @@ func TestGenerateRangeDifferentialOperations_ItemTemplates(t *testing.T) {
 		{"same template", rangeOf(li, "a"), rangeOf(li, "b"), true},
 		{"different template", rangeOf(li, "a"), rangeOf(em, "b"), false},
 		{"old range has no item template", rangeOf(nil, "a"), rangeOf(em, "b"), true},
+		{"new range has no item template", rangeOf(li, "a"), rangeOf(nil, "b"), true},
 	} {
 		ops := GenerateRangeDifferentialOperations(c.old, c.new, false)
 		if got := ops != nil; got != c.wantOps {
