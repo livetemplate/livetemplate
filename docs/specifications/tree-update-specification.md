@@ -170,6 +170,20 @@ Rules:
 5. The server interns when sending, after the diff, so §2.3's rules about when statics are sent are unchanged. `Template.ExecuteUpdates` returns the tree without the table; the live handler adds it.
 6. A receiver that doesn't implement the table renders a broken page, so a server that sends `"S"` requires a client that reads it (`@livetemplate/client` v0.26.0 or later).
 
+### 2.6 Page Title
+
+The update message has the tree under `"tree"`, the action's result under `"meta"`, and, when the page title changed, its new text under `"title"`:
+
+```json
+{ "tree": { "0": "0 unread" }, "meta": { "success": true, "errors": {} }, "title": "Inbox" }
+```
+
+Rules:
+1. Only a full page whose `<title>` holds template actions has a live title. The server renders the whole page for each update, so it reads the title from that render; a static title is never sent.
+2. The server sends `"title"` on a session's first update message (the WebSocket connect) and then only when the text differs from the last one it sent. An empty title is sent as `""`.
+3. The value is the text the browser shows: entities are decoded and runs of whitespace become one space. A receiver assigns it to `document.title`, which never parses it as HTML.
+4. A receiver that ignores `"title"` still renders the page correctly; only the tab's title stays as it was.
+
 ## 3. Template Construct Specifications
 
 ### 3.1 Field Access

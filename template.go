@@ -88,6 +88,7 @@ package livetemplate
 import (
 	"embed"
 	"fmt"
+	"html"
 	"html/template"
 	"io"
 	"io/fs"
@@ -246,6 +247,10 @@ type Template struct {
 	mu                     sync.RWMutex // Protects mutable state fields below
 	lastHTML               string
 	lastTree               *treeNode // Store previous tree segments for comparison
+	dynamicTitle           bool      // the page's <title> holds template actions, so updates carry its text
+	lastTitle              string    // the title text this session last sent or rendered
+	titleSent              bool      // lastTitle has been sent or rendered once
+	newTitle               *string   // a changed title for the next response, taken by takeTitle
 	hasInitialTree         bool
 	config                 Config              // Template configuration
 	uploadRegistry         interface{}         // Upload registry for this connection (*upload.Registry)
@@ -1254,6 +1259,7 @@ func (t *Template) Clone() (*Template, error) {
 		// diffing — and production renders through clones, so a master-only
 		// test would not notice.
 		recursionDefines:     recursionDefines,
+		dynamicTitle:         t.dynamicTitle,
 		formSchema:           formSchema,           // Share extracted form schema (immutable)
 		wiredActions:         wiredActions,         // Share extracted wired-action set (immutable)
 		wiredCollisionWarned: wiredCollisionWarned, // Share dedup store by pointer (app-global once-per-action warn)
@@ -1383,6 +1389,7 @@ func (t *Template) parseInternal(text string, baseTemplate *template.Template) (
 
 	// Store the template text for tree generation (flattened if it had composition)
 	t.templateStr = text
+	t.dynamicTitle = isFullHTML && strings.Contains(titleSource(text), "{{")
 	t.tmpl = tmpl
 	t.cachedParseTemplate = nil // Invalidate cached AST when template source changes
 
@@ -2153,7 +2160,41 @@ func (t *Template) buildTree(data interface{}, messages map[string]string) (*tre
 		return nil, treeErr
 	}
 
+	t.newTitle = nil
+	if t.dynamicTitle {
+		if title := pageTitle(currentHTML); !t.titleSent || title != t.lastTitle {
+			t.lastTitle, t.titleSent, t.newTitle = title, true, &title
+		}
+	}
+
 	return tree, nil
+}
+
+// takeTitle returns the page title that changed in the last render, once,
+// or nil when it did not change or the title is static.
+func (t *Template) takeTitle() *string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	title := t.newTitle
+	t.newTitle = nil
+	return title
+}
+
+var titleElement = regexp.MustCompile(`(?is)<title[^>]*>(.*?)</title>`)
+
+// titleSource returns the content of the first <title> element in a page's
+// source, or "" when it has none.
+func titleSource(page string) string {
+	if m := titleElement.FindStringSubmatch(page); m != nil {
+		return m[1]
+	}
+	return ""
+}
+
+// pageTitle returns the text of a rendered page's <title>, as the browser
+// shows it: entities decoded and whitespace collapsed.
+func pageTitle(page string) string {
+	return strings.Join(strings.Fields(html.UnescapeString(titleSource(page))), " ")
 }
 
 // =============================================================================

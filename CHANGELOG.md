@@ -5,6 +5,12 @@ All notable changes to LiveTemplate will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- **The page title updates live.** A full page whose `<title>` holds template actions, such as `<title>({{.Unread}}) Inbox</title>`, now sends the new title text in an update whenever an action or a push changes it, and the client sets `document.title`. A static title is never sent. See the tree update specification, section 2.6.
+
 ## [v0.33.1] - 2026-12-13
 
 ### Fixed
