@@ -2,6 +2,7 @@ package livetemplate
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/livetemplate/livetemplate/internal/compat"
@@ -21,11 +22,25 @@ func TestRangeElseThatIsARange(t *testing.T) {
 		{"A": []any{}, "B": []any{"line"}},
 		{"A": []any{"ticket"}, "B": []any{"line"}},
 		{"A": []any{}, "B": []any{"line", "other"}},
+		{"A": []any{}, "B": []any{}},
+		{"A": []any{"ticket"}, "B": []any{}},
+	})
+}
+
+// TestRangeElseThatIsARange_InsideAnIf: the switch inside an {{if}}, so the
+// range sits in a nested dynamic slot rather than at the top level.
+func TestRangeElseThatIsARange_InsideAnIf(t *testing.T) {
+	const page = `<main>{{if .Show}}<section>{{range .A}}<p>{{.}}</p>{{else}}{{range .B}}<i>{{.}}</i><em>x</em>{{end}}{{end}}</section>{{end}}</main>`
+	checkRangeSwitches(t, page, []map[string]any{
+		{"Show": true, "A": []any{"ticket"}, "B": []any{"line"}},
+		{"Show": true, "A": []any{}, "B": []any{"line"}},
+		{"Show": true, "A": []any{"ticket"}, "B": []any{"line"}},
 	})
 }
 
 // TestRangeElseThatIsARange_InsideAnItem: the same switch one level down,
-// inside each item of an outer list that keeps its items.
+// inside an item of an outer keyed list that keeps the item, so the inner
+// switch reaches the diff through the kept item's update.
 func TestRangeElseThatIsARange_InsideAnItem(t *testing.T) {
 	const page = `<ul>{{range .Rows}}<li data-key="{{.ID}}">{{range .A}}<p>{{.}}</p>{{else}}{{range .B}}<i>{{.}}</i><em>x</em>{{end}}{{end}}</li>{{end}}</ul>`
 	row := func(a ...any) map[string]any { return map[string]any{"ID": "r1", "A": a, "B": []any{"line"}} }
@@ -72,4 +87,37 @@ func checkRangeSwitches(t *testing.T, page string, states []map[string]any) {
 		}
 		tmpl.lastTree = next
 	}
+}
+
+// TestRangeItemWithIf_KeepsOps: an {{if}} that flips inside a list item
+// changes that item's nested node, not the list's item template, so the
+// update is one ["u"] op for the item, not the list sent whole.
+func TestRangeItemWithIf_KeepsOps(t *testing.T) {
+	const page = `<ul>{{range .Items}}<li data-key="{{.ID}}">{{if .Done}}<s>{{.T}}</s>{{else}}{{.T}}{{end}}</li>{{end}}</ul>`
+	items := func(done bool) map[string]any {
+		return map[string]any{"Items": []any{
+			map[string]any{"ID": "a", "T": "milk", "Done": done},
+			map[string]any{"ID": "b", "T": "eggs", "Done": false},
+		}}
+	}
+	tmpl := &Template{templateStr: page}
+	if _, err := tmpl.Parse(page); err != nil {
+		t.Fatal(err)
+	}
+	before, err := compat.ParseTemplateToTree("test", page, items(false))
+	if err != nil {
+		t.Fatal(err)
+	}
+	after, err := compat.ParseTemplateToTree("test", page, items(true))
+	if err != nil {
+		t.Fatal(err)
+	}
+	diff, err := json.Marshal(onTheWire(t, invariants.TreeToMap(convertToBuildTree(tmpl.compareTreesAndGetChanges(before, after)))))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(diff), `["u","a"`) || strings.Contains(string(diff), `"b"`) {
+		t.Errorf("flipping one item's {{if}} sent %s, want one [\"u\",\"a\", …] op", diff)
+	}
+	checkRangeSwitches(t, page, []map[string]any{items(false), items(true), items(false)})
 }
