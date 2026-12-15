@@ -88,6 +88,7 @@ package livetemplate
 import (
 	"embed"
 	"fmt"
+	"html"
 	"html/template"
 	"io"
 	"io/fs"
@@ -246,6 +247,9 @@ type Template struct {
 	mu                     sync.RWMutex // Protects mutable state fields below
 	lastHTML               string
 	lastTree               *treeNode // Store previous tree segments for comparison
+	dynamicTitle           bool      // the page's <title> holds template actions, so updates carry its text
+	lastTitle              string    // the title text this session last sent or rendered
+	titleSent              bool      // lastTitle has been sent or rendered once
 	hasInitialTree         bool
 	config                 Config              // Template configuration
 	uploadRegistry         interface{}         // Upload registry for this connection (*upload.Registry)
@@ -1254,6 +1258,7 @@ func (t *Template) Clone() (*Template, error) {
 		// diffing — and production renders through clones, so a master-only
 		// test would not notice.
 		recursionDefines:     recursionDefines,
+		dynamicTitle:         t.dynamicTitle,
 		formSchema:           formSchema,           // Share extracted form schema (immutable)
 		wiredActions:         wiredActions,         // Share extracted wired-action set (immutable)
 		wiredCollisionWarned: wiredCollisionWarned, // Share dedup store by pointer (app-global once-per-action warn)
@@ -1383,6 +1388,7 @@ func (t *Template) parseInternal(text string, baseTemplate *template.Template) (
 
 	// Store the template text for tree generation (flattened if it had composition)
 	t.templateStr = text
+	t.dynamicTitle = isFullHTML && strings.Contains(titleSource(text), "{{")
 	t.tmpl = tmpl
 	t.cachedParseTemplate = nil // Invalidate cached AST when template source changes
 
@@ -1684,8 +1690,15 @@ func (t *Template) Execute(wr io.Writer, data interface{}, messages ...map[strin
 // It contains both field validation errors and flash messages (prefixed with "_flash:").
 // Field errors affect ResponseMetadata.Success; flash messages don't.
 func (t *Template) ExecuteUpdates(wr io.Writer, data interface{}, messages ...map[string]string) error {
+	_, err := t.executeUpdates(wr, data, messages...)
+	return err
+}
+
+// executeUpdates is ExecuteUpdates that also returns the page title when it
+// changed in this render (see buildTree), for the live handler's response.
+func (t *Template) executeUpdates(wr io.Writer, data interface{}, messages ...map[string]string) (*string, error) {
 	if t.tmpl == nil {
-		return fmt.Errorf("template not parsed")
+		return nil, fmt.Errorf("template not parsed")
 	}
 
 	var msgMap map[string]string
@@ -1699,14 +1712,14 @@ func (t *Template) ExecuteUpdates(wr io.Writer, data interface{}, messages ...ma
 	// Phase 1: Parse (already completed during New/Parse/ParseFiles/ParseGlob)
 
 	// Phase 2: Build tree structure (includes Phase 3: Diff and Phase 4: Render internally)
-	tree, err := t.buildTree(data, msgMap)
+	tree, title, err := t.buildTreeAndTitle(data, msgMap)
 	if err != nil {
 		t.metrics.Load().ErrorEncountered()
-		return fmt.Errorf("tree generation failed: %w", err)
+		return nil, fmt.Errorf("tree generation failed: %w", err)
 	}
 
 	// Phase 5: Send JSON tree response
-	return t.sendResponse(wr, tree)
+	return title, t.sendResponse(wr, tree)
 }
 
 // =============================================================================
@@ -2095,6 +2108,17 @@ func (t *Template) validateTreeGeneration() error {
 // It handles both initial renders and subsequent updates internally.
 // Thread-safe: uses single lock acquisition to prevent race conditions.
 func (t *Template) buildTree(data interface{}, messages map[string]string) (*treeNode, error) {
+	tree, _, err := t.buildTreeAndTitle(data, messages)
+	return tree, err
+}
+
+// buildTreeAndTitle is buildTree that also returns the page's title text
+// when the page has a dynamic <title> and this render changed it, or it is
+// the session's first render.
+// The title is recorded as sent here, under the same lock as the render, so
+// two renders on one session cannot lose each other's change. A response
+// that is never delivered loses its title as it loses its tree diff.
+func (t *Template) buildTreeAndTitle(data interface{}, messages map[string]string) (*treeNode, *string, error) {
 	// Build data map ONCE — this performs reflection over the data struct/map.
 	// The result is reused for both HTML rendering and tree building,
 	// eliminating the duplicate reflection that previously occurred in
@@ -2106,7 +2130,7 @@ func (t *Template) buildTree(data interface{}, messages map[string]string) (*tre
 	start := m.Now()
 	currentHTML, err := t.renderHTMLWithData(dataWithLvt)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if m != nil {
 		m.TemplateExecuted(time.Since(start))
@@ -2150,10 +2174,42 @@ func (t *Template) buildTree(data interface{}, messages map[string]string) (*tre
 	}
 
 	if treeErr != nil {
-		return nil, treeErr
+		return nil, nil, treeErr
 	}
 
-	return tree, nil
+	var changed *string
+	if t.dynamicTitle {
+		if title := pageTitle(currentHTML); !t.titleSent || title != t.lastTitle {
+			t.lastTitle, t.titleSent, changed = title, true, &title
+		}
+	}
+
+	return tree, changed, nil
+}
+
+// headEnd finds </head> in the page itself: a lowercased copy can differ in
+// length (İ becomes two bytes more), so its index would not fit the page.
+var headEnd = regexp.MustCompile(`(?i)</head>`)
+
+var titleElement = regexp.MustCompile(`(?is)<title(?:\s[^>]*)?>(.*?)</title>`)
+
+// titleSource returns the content of the <title> element in a page's
+// <head>, or "" when it has none. Only the head is searched, so an SVG's
+// <title> in the body is never taken for the page's.
+func titleSource(page string) string {
+	if end := headEnd.FindStringIndex(page); end != nil {
+		page = page[:end[0]]
+	}
+	if m := titleElement.FindStringSubmatch(page); m != nil {
+		return m[1]
+	}
+	return ""
+}
+
+// pageTitle returns the text of a rendered page's <title>, as the browser
+// shows it: entities decoded and whitespace collapsed.
+func pageTitle(page string) string {
+	return strings.Join(strings.Fields(html.UnescapeString(titleSource(page))), " ")
 }
 
 // =============================================================================

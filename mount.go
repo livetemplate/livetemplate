@@ -871,7 +871,7 @@ func (h *liveHandler) handleWebSocket(w http.ResponseWriter, r *http.Request) {
 
 	// Send initial tree
 	var buf bytes.Buffer
-	tree, err := renderUpdateTree(&buf, connTmpl, connSt.state, connSt.getMessages())
+	tree, title, err := renderUpdateTree(&buf, connTmpl, connSt.state, connSt.getMessages())
 	if err != nil {
 		slog.Error("Failed to generate initial tree",
 			slog.String("component", "live_handler"),
@@ -880,7 +880,8 @@ func (h *liveHandler) handleWebSocket(w http.ResponseWriter, r *http.Request) {
 	}
 
 	response := UpdateResponse{
-		Tree: tree,
+		Tree:  tree,
+		Title: title,
 		Meta: &ResponseMetadata{
 			Success:      !connSt.hasErrors(),
 			Errors:       connSt.getErrorsOnly(),
@@ -1086,7 +1087,7 @@ eventLoop:
 			connTmpl.pending = len(actionCtx.pendingAsync) > 0
 
 			// Generate tree update
-			tree, err := renderUpdateTree(&buf, connTmpl, connSt.state, connSt.getMessages())
+			tree, title, err := renderUpdateTree(&buf, connTmpl, connSt.state, connSt.getMessages())
 			if err != nil {
 				slog.Error("Template update execution failed",
 					slog.String("component", "live_handler"),
@@ -1095,7 +1096,8 @@ eventLoop:
 			}
 
 			response := UpdateResponse{
-				Tree: tree,
+				Tree:  tree,
+				Title: title,
 				Meta: &ResponseMetadata{
 					Success: !connSt.hasErrors(),
 					Errors:  connSt.getErrorsOnly(),
@@ -1477,14 +1479,15 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 
 			var buf bytes.Buffer
-			tree, err := renderUpdateTree(&buf, httpTmpl, connSt.state, connSt.getMessages())
+			tree, title, err := renderUpdateTree(&buf, httpTmpl, connSt.state, connSt.getMessages())
 			if err != nil {
 				http.Error(w, err.Error(), http.StatusInternalServerError)
 				return
 			}
 
 			response := UpdateResponse{
-				Tree: tree,
+				Tree:  tree,
+				Title: title,
 				Meta: &ResponseMetadata{
 					Success:      true,
 					Capabilities: h.config.Capabilities,
@@ -1894,14 +1897,15 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 
 	// JS client: return JSON tree update (existing behavior)
 	var buf bytes.Buffer
-	tree, err := renderUpdateTree(&buf, httpTmpl, connSt.state, connSt.getMessages())
+	tree, title, err := renderUpdateTree(&buf, httpTmpl, connSt.state, connSt.getMessages())
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
 
 	response := UpdateResponse{
-		Tree: tree,
+		Tree:  tree,
+		Title: title,
 		Meta: &ResponseMetadata{
 			Success: !connSt.hasErrors(),
 			Errors:  connSt.getErrorsOnly(),
@@ -2592,17 +2596,18 @@ func (c *countingWriter) Write(p []byte) (int, error) {
 
 // renderUpdateTree renders tmpl's next update into buf and returns it as the
 // live handler sends it: decoded, with repeated statics interned (spec §2.5).
-func renderUpdateTree(buf *bytes.Buffer, tmpl *Template, data interface{}, messages map[string]string) (map[string]interface{}, error) {
+func renderUpdateTree(buf *bytes.Buffer, tmpl *Template, data interface{}, messages map[string]string) (map[string]interface{}, *string, error) {
 	buf.Reset()
-	if err := tmpl.ExecuteUpdates(buf, data, messages); err != nil {
-		return nil, fmt.Errorf("template update failed: %w", err)
+	title, err := tmpl.executeUpdates(buf, data, messages)
+	if err != nil {
+		return nil, nil, fmt.Errorf("template update failed: %w", err)
 	}
 	var tree map[string]interface{}
 	if err := jsonutil.API.Unmarshal(buf.Bytes(), &tree); err != nil {
-		return nil, fmt.Errorf("failed to parse tree: %w", err)
+		return nil, nil, fmt.Errorf("failed to parse tree: %w", err)
 	}
 	send.InternStatics(tree)
-	return tree, nil
+	return tree, title, nil
 }
 
 // hasStaticsInTree recursively checks if a tree contains any statics.
@@ -2668,13 +2673,14 @@ func (h *liveHandler) sendUpdate(conn *session.Connection, data interface{}, mes
 		return fmt.Errorf("invalid template type in connection")
 	}
 
-	tree, err := renderUpdateTree(&buf, tmpl, data, messages)
+	tree, title, err := renderUpdateTree(&buf, tmpl, data, messages)
 	if err != nil {
 		return err
 	}
 
 	response := UpdateResponse{
-		Tree: tree,
+		Tree:  tree,
+		Title: title,
 		Meta: &ResponseMetadata{
 			Success: true,
 			Errors:  nil,

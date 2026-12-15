@@ -10,6 +10,10 @@ import (
 type UpdateResponse struct {
 	Tree interface{}       `json:"tree"` // Opaque tree update (internal format)
 	Meta *ResponseMetadata `json:"meta,omitempty"`
+	// Title is the page's new <title> text, set only when a title built from
+	// template actions renders differently from the last one this session
+	// sent. The client assigns it to document.title.
+	Title *string `json:"title,omitempty"`
 }
 
 // ResponseMetadata contains information about the action that generated the update.
