@@ -2107,14 +2107,14 @@ func (t *Template) validateTreeGeneration() error {
 // This is the main entry point for Phase 2 (Build).
 // It handles both initial renders and subsequent updates internally.
 // Thread-safe: uses single lock acquisition to prevent race conditions.
-// buildTree renders data and returns the update tree.
 func (t *Template) buildTree(data interface{}, messages map[string]string) (*treeNode, error) {
 	tree, _, err := t.buildTreeAndTitle(data, messages)
 	return tree, err
 }
 
-// buildTreeAndTitle is buildTree that also returns the page's title text when the page has a dynamic
-// <title> and this render changed it, or it is the session's first render.
+// buildTreeAndTitle is buildTree that also returns the page's title text
+// when the page has a dynamic <title> and this render changed it, or it is
+// the session's first render.
 // The title is recorded as sent here, under the same lock as the render, so
 // two renders on one session cannot lose each other's change. A response
 // that is never delivered loses its title as it loses its tree diff.
