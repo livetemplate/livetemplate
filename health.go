@@ -238,9 +238,11 @@ type healthCheckState struct {
 func (c *SessionStoreHealthChecker) Check(ctx context.Context) error {
 	const healthCheckKey = "__livetemplate_health_check__"
 
-	c.store.Set(ctx, healthCheckKey, &healthCheckState{Value: "ok"})
-
 	defer c.store.Delete(ctx, healthCheckKey)
+
+	if err := c.store.Set(ctx, healthCheckKey, &healthCheckState{Value: "ok"}); err != nil {
+		return fmt.Errorf("health check failed: unable to store test data: %w", err)
+	}
 
 	retrieved := c.store.Get(ctx, healthCheckKey)
 	if retrieved == nil {

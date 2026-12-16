@@ -380,21 +380,27 @@ func TestTabSyncAcrossInstances(t *testing.T) {
 		_ = chromedp.Run(ctx, chromedp.Evaluate(`document.querySelector('#likes').textContent.trim()`, &text))
 		return text
 	}
+	// open waits until the client removed data-lvt-loading, which it does when
+	// its WebSocket is connected.
+	open := func(ctx context.Context, name, url string) {
+		t.Helper()
+		if err := chromedp.Run(ctx, chromedp.Navigate(url), chromedp.WaitVisible(`#like`, chromedp.ByID)); err != nil {
+			t.Fatalf("%s open failed: %v", name, err)
+		}
+		for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(100 * time.Millisecond) {
+			var connected bool
+			if err := chromedp.Run(ctx, chromedp.Evaluate(`(() => {
+				const w = document.querySelector('[data-lvt-id]');
+				return !!w && !w.hasAttribute('data-lvt-loading');
+			})()`, &connected)); err == nil && connected {
+				return
+			}
+		}
+		t.Fatalf("%s never connected", name)
+	}
 	var before int
-	if err := chromedp.Run(tab1Ctx,
-		chromedp.Navigate(serverAURL),
-		chromedp.WaitVisible(`#like`, chromedp.ByID),
-		chromedp.Sleep(time.Second),
-	); err != nil {
-		t.Fatalf("Tab 1 open failed: %v", err)
-	}
-	if err := chromedp.Run(tab2Ctx,
-		chromedp.Navigate(serverBURL),
-		chromedp.WaitVisible(`#like`, chromedp.ByID),
-		chromedp.Sleep(time.Second),
-	); err != nil {
-		t.Fatalf("Tab 2 open failed: %v", err)
-	}
+	open(tab1Ctx, "Tab 1", serverAURL)
+	open(tab2Ctx, "Tab 2", serverBURL)
 	if _, err := fmt.Sscanf(likes(tab1Ctx), "Likes: %d", &before); err != nil {
 		t.Fatalf("Tab 1 likes unreadable: %q", likes(tab1Ctx))
 	}

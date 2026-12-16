@@ -15,6 +15,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - **Two tabs no longer hold different values of a persist field.** Before, a tab kept its own value until it reloaded. An app that relied on that passes `WithTabSyncDisabled()`.
+- **`SessionStore.Set` returns an error.** A custom store must add the return value: `nil` when the state was stored. The library logs a failed save and does not tell the other tabs to read the store.
+
+### Fixed
+
+- **A Redis write that failed once is now sent again.** `RedisSessionStore` retried with an empty pipeline, so the retry sent nothing and reported success. The state was lost with no log line.
+- **A read from Redis no longer sees a half-written session.** `RedisSessionStore.Set` deletes the key and writes it again. Both now run in one transaction.
+- **A failed read from Redis is logged.** Before, the session looked empty and nothing said why.
+
+## [v0.34.1] - 2026-12-15
+
+### Fixed
+
+- **A range whose `{{else}}` is itself a range** now switches lists correctly. When the outer list emptied, the update reused the outer list's markup for the inner list's items, so the page showed the new values inside the old markup. The diff now sends the new range whole when the two ranges render different item templates.
 
 ## [v0.34.0] - 2026-12-15
 

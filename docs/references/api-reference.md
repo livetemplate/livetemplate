@@ -576,7 +576,7 @@ func (a *CookieAuthenticator) SignOut(ctx *Context) error
 ```go
 type SessionStore interface {
     Get(ctx context.Context, groupID string) interface{}
-    Set(ctx context.Context, groupID string, state interface{})
+    Set(ctx context.Context, groupID string, state interface{}) error
     Delete(ctx context.Context, groupID string)
     List(ctx context.Context) []string
 }

@@ -89,6 +89,12 @@ The rules for what counts:
 
 Because each action starts from its own tab's copy of the state, the last write wins. A tab that acts before it took another tab's change writes over that change. A slow action or an `Async` result makes that window longer.
 
+If the store fails to save a change, the library logs an error and the other tabs keep what they have. They follow again at the next change that is saved.
+
+The library finds a change by comparing the JSON of the persist fields before and after the action. A field with its own `MarshalJSON` must give the same JSON for the same value, or every action syncs.
+
+That comparison runs only when another tab can be listening. With a `PubSubBroadcaster`, another instance can always hold a tab, so each action turns the persist fields into JSON twice. Keep persist fields small there.
+
 To let each tab keep its own value until it reloads, pass `livetemplate.WithTabSyncDisabled()`.
 
 For data outside persist fields, such as rows in a database, and for other users or devices, use [Subscribe and Publish](#explicit-peer-refresh).
@@ -282,7 +288,8 @@ type SessionStore interface {
 
     // Set stores state for a session group.
     // Creates a new group if it doesn't exist, updates if it does.
-    Set(ctx context.Context, groupID string, state interface{})
+    // Returns an error when the state was not stored.
+    Set(ctx context.Context, groupID string, state interface{}) error
 
     // Delete removes a session group and all its state.
     Delete(ctx context.Context, groupID string)

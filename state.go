@@ -213,11 +213,10 @@ func (s *jsonState[T]) InjectPersistFields(data []byte) (interface{}, error) {
 // replaced from data. A field the data does not hold, and every untagged
 // field, keeps the value it has in state.
 func (s *jsonState[T]) MergePersistFields(state interface{}, data []byte) (interface{}, error) {
-	v := reflect.ValueOf(state)
-	if v.Kind() == reflect.Pointer {
-		v = v.Elem()
+	current, ok := state.(T)
+	if p, isPtr := state.(*T); isPtr && p != nil {
+		current, ok = *p, true
 	}
-	current, ok := v.Interface().(T)
 	if !ok {
 		return nil, fmt.Errorf("failed to merge persist fields: state is %T", state)
 	}

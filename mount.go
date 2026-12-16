@@ -1981,8 +1981,21 @@ func (h *liveHandler) cloneStateTyped() (interface{}, error) {
 // No-op if the state has no persist fields.
 func (h *liveHandler) persistState(ctx context.Context, groupID string, state interface{}) {
 	if data := h.persistedFields(groupID, state); data != nil {
-		h.config.SessionStore.Set(ctx, groupID, data)
+		h.storePersistFields(ctx, groupID, data)
 	}
+}
+
+// storePersistFields writes data to the SessionStore and reports whether the
+// store took it.
+func (h *liveHandler) storePersistFields(ctx context.Context, groupID string, data []byte) bool {
+	if err := h.config.SessionStore.Set(ctx, groupID, data); err != nil {
+		slog.Error("Failed to store persist fields",
+			slog.String("component", "live_handler"),
+			slog.String("group_id", groupID),
+			slog.Any("error", err))
+		return false
+	}
+	return true
 }
 
 // persistedFields returns the persist-tagged fields of state as the
@@ -2031,15 +2044,16 @@ func (h *liveHandler) beginTabSync(groupID, path string, origin *session.Connect
 
 // persist saves state after the action. If the action changed a persist
 // field, the session's other tabs on the same path get the reserved __sync__
-// action, so each takes the stored fields and re-runs Mount.
+// action, so each takes the stored fields and re-runs Mount. A failed save
+// sends no sync: the store still holds the old fields, and a tab that took
+// them could lose a newer value of its own.
 func (ts tabSync) persist(ctx context.Context, state interface{}) {
 	h := ts.h
 	after := h.persistedFields(ts.groupID, state)
 	if after == nil {
 		return
 	}
-	h.config.SessionStore.Set(ctx, ts.groupID, after)
-	if ts.before == nil || bytes.Equal(ts.before, after) {
+	if !h.storePersistFields(ctx, ts.groupID, after) || ts.before == nil || bytes.Equal(ts.before, after) {
 		return
 	}
 
@@ -2086,6 +2100,9 @@ func (h *liveHandler) syncFromStore(connSt *connState) []byte {
 	}
 	data := h.storedPersistFields(context.Background(), connSt.groupID)
 	if data == nil {
+		slog.Warn("Tab sync found no stored persist fields; instances that share a broadcaster must share a SessionStore",
+			slog.String("component", "live_handler"),
+			slog.String("group_id", connSt.groupID))
 		return nil
 	}
 	merged, err := h.persistable.MergePersistFields(connSt.state, data)
@@ -2429,6 +2446,7 @@ func (h *liveHandler) handleDispatchedAction(connSt *connState, connection *sess
 		if synced = h.syncFromStore(connSt); synced == nil {
 			return
 		}
+		connection.State = connSt.state // keep the stored fields even if Mount fails
 		ctx, newState, err = h.remount(connSt, ctx, connSt.mountData, "Sync")
 	default:
 		newState, err = h.dispatch(connSt.state, ctx)

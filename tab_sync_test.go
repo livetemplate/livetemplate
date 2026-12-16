@@ -3,6 +3,7 @@ package livetemplate
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -286,9 +287,9 @@ type countingStore struct {
 	sets atomic.Int32
 }
 
-func (c *countingStore) Set(ctx context.Context, groupID string, state interface{}) {
+func (c *countingStore) Set(ctx context.Context, groupID string, state interface{}) error {
 	c.sets.Add(1)
-	c.SessionStore.Set(ctx, groupID, state)
+	return c.SessionStore.Set(ctx, groupID, state)
 }
 
 // A tab that follows must not write the fields it just read back to the
@@ -305,6 +306,72 @@ func TestTabSync_FollowerDoesNotWriteBack(t *testing.T) {
 	if got := store.sets.Load() - before; got != 1 {
 		t.Errorf("one action made %d store writes, want 1", got)
 	}
+}
+
+// failingStore refuses every write while fail is set.
+type failingStore struct {
+	SessionStore
+	fail atomic.Bool
+}
+
+func (f *failingStore) Set(ctx context.Context, groupID string, state interface{}) error {
+	if f.fail.Load() {
+		return errors.New("store is down")
+	}
+	return f.SessionStore.Set(ctx, groupID, state)
+}
+
+// After a failed save the store holds an older value. The other tabs must not
+// be told to take it.
+func TestTabSync_FailedSaveSendsNoSync(t *testing.T) {
+	store := &failingStore{SessionStore: NewMemorySessionStore()}
+	a, b := twoTabs(t, &tabSyncController{}, WithSessionStore(store))
+
+	a.send(t, "increment", nil)
+	a.next(t, "tab A's first update")
+	b.next(t, "tab B's first sync")
+
+	store.fail.Store(true)
+	b.send(t, "increment", nil)
+	assertTreeContains(t, b.next(t, "tab B's own update"), "count-2", "tab B")
+	a.expectNothing(t, "tab B's save failed")
+	a.send(t, "increment", nil)
+	assertTreeContains(t, a.next(t, "tab A's own update"), "count-2", "tab A")
+	b.expectNothing(t, "tab A's save failed, and tab B holds a newer value than the store")
+
+	store.fail.Store(false)
+	a.send(t, "increment", nil)
+	assertTreeContains(t, a.next(t, "tab A's update after the store is back"), "count-3", "tab A")
+	assertTreeContains(t, b.next(t, "tab B's sync after the store is back"), "count-3", "tab B")
+}
+
+// tabSyncFailingMount fails the next Mount when fail is set.
+type tabSyncFailingMount struct {
+	tabSyncController
+	fail atomic.Bool
+}
+
+func (c *tabSyncFailingMount) Mount(s tabSyncState, ctx *Context) (tabSyncState, error) {
+	if c.fail.CompareAndSwap(true, false) {
+		return s, errors.New("database is down")
+	}
+	return c.tabSyncController.Mount(s, ctx)
+}
+
+// A tab whose Mount fails during a sync still holds the stored fields, so its
+// next action builds on them and does not undo the other tab's change.
+func TestTabSync_FailedMountKeepsStoredFields(t *testing.T) {
+	controller := &tabSyncFailingMount{}
+	a, b := twoTabs(t, controller)
+
+	controller.fail.Store(true)
+	a.send(t, "increment", nil)
+	a.next(t, "tab A's own update")
+	b.expectNothing(t, "tab B's Mount failed")
+
+	b.send(t, "increment", nil)
+	assertTreeContains(t, b.next(t, "tab B's own update"), "count-2", "tab B")
+	assertTreeContains(t, a.next(t, "tab A's sync"), "count-2", "tab A")
 }
 
 func TestTabSync_ReservedAction(t *testing.T) {
@@ -340,5 +407,11 @@ func TestMergePersistFields(t *testing.T) {
 	}
 	if m := got.(merged); m.Tags != nil {
 		t.Errorf("Tags = %v after a stored null, want nil", m.Tags)
+	}
+
+	for _, bad := range []interface{}{nil, (*merged)(nil), "not the state"} {
+		if _, err := state.MergePersistFields(bad, []byte(`{"Count":7}`)); err == nil {
+			t.Errorf("merge into %T returned no error", bad)
+		}
 	}
 }

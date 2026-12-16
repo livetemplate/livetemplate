@@ -3692,8 +3692,9 @@ func (m *mockSessionStore) Get(ctx context.Context, groupID string) interface{} 
 	return m.getReturn
 }
 
-func (m *mockSessionStore) Set(ctx context.Context, groupID string, state interface{}) {
+func (m *mockSessionStore) Set(ctx context.Context, groupID string, state interface{}) error {
 	m.setCalls++
+	return nil
 }
 
 func (m *mockSessionStore) Delete(ctx context.Context, groupID string) {}
