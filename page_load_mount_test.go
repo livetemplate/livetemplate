@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/livetemplate/livetemplate/internal/observe"
 )
 
 type pageLoadState struct{ Shown string }
@@ -36,6 +38,9 @@ func (c *pageLoadController) Mount(s pageLoadState, ctx *Context) (pageLoadState
 	case "missing":
 		return s, fmt.Errorf("thing %q: %w", "abc", ErrNotFound)
 	case "broken":
+		return s, errors.New("database down")
+	case "redirect-then-fail":
+		_ = ctx.Redirect("/elsewhere", http.StatusSeeOther)
 		return s, errors.New("database down")
 	}
 	if c.seen != nil {
@@ -91,12 +96,31 @@ func TestPageLoadMount_Redirect(t *testing.T) {
 	}
 }
 
+// TestPageLoadMount_NotFound: ErrNotFound answers 404 and is not counted
+// as an error; any other error answers 500 and is; a Mount that redirected
+// before it failed keeps its redirect.
 func TestPageLoadMount_NotFound(t *testing.T) {
-	for mount, want := range map[string]int{"missing": http.StatusNotFound, "broken": http.StatusInternalServerError} {
-		t.Run(mount, func(t *testing.T) {
-			rec := pageLoad(pageLoadHandler(t, &pageLoadController{mount: mount}))
-			if rec.Code != want {
-				t.Fatalf("status %d, want %d", rec.Code, want)
+	for _, tc := range []struct {
+		mount  string
+		status int
+		errors int64
+	}{
+		{"missing", http.StatusNotFound, 0},
+		{"broken", http.StatusInternalServerError, 1},
+		{"redirect-then-fail", http.StatusSeeOther, 1},
+	} {
+		t.Run(tc.mount, func(t *testing.T) {
+			h := pageLoadHandler(t, &pageLoadController{mount: tc.mount})
+			rec := pageLoad(h)
+			if rec.Code != tc.status {
+				t.Fatalf("status %d, want %d", rec.Code, tc.status)
+			}
+			if tc.status == http.StatusSeeOther && strings.Contains(rec.Body.String(), "Failed") {
+				t.Fatalf("an error was written after the redirect: %s", rec.Body.String())
+			}
+			got := observe.NewPrometheusExporter(h.(*liveHandler).metrics, nil).Snapshot().ErrorsEncountered
+			if got != tc.errors {
+				t.Errorf("errors counted %d, want %d", got, tc.errors)
 			}
 		})
 	}
