@@ -15,7 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - **Two tabs no longer hold different values of a persist field.** Before, a tab kept its own value until it reloaded. An app that relied on that passes `WithTabSyncDisabled()`.
-- **`SessionStore.Set` returns an error.** A custom store must add the return value: `nil` when the state was stored. The library logs a failed save and does not tell the other tabs to read the store.
+- **Breaking: `SessionStore.Set` returns an error.** A custom store must add the return value: `nil` when the state was stored. The library logs a failed save and does not tell the other tabs to read the store.
 
 ### Fixed
 
