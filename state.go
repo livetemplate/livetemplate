@@ -151,6 +151,7 @@ type persistableState interface {
 	HasPersistFields() bool
 	ExtractPersistFields(state interface{}) ([]byte, error)
 	InjectPersistFields(data []byte) (interface{}, error)
+	MergePersistFields(state interface{}, data []byte) (interface{}, error)
 }
 
 // jsonState is the generic wrapper implementing State with JSON serialization.
@@ -204,9 +205,27 @@ func (s *jsonState[T]) ExtractPersistFields(state interface{}) ([]byte, error) {
 // Only persist-tagged fields are populated; all other fields remain at zero values.
 // Returns the state as a value type (not pointer).
 func (s *jsonState[T]) InjectPersistFields(data []byte) (interface{}, error) {
+	var zero T
+	return s.applyPersistFields(zero, data)
+}
+
+// MergePersistFields returns a copy of state with its persist-tagged fields
+// replaced from data. A field the data does not hold, and every untagged
+// field, keeps the value it has in state.
+func (s *jsonState[T]) MergePersistFields(state interface{}, data []byte) (interface{}, error) {
+	current, ok := state.(T)
+	if p, isPtr := state.(*T); isPtr && p != nil {
+		current, ok = *p, true
+	}
+	if !ok {
+		return nil, fmt.Errorf("failed to merge persist fields: state is %T", state)
+	}
+	return s.applyPersistFields(current, data)
+}
+
+func (s *jsonState[T]) applyPersistFields(state T, data []byte) (interface{}, error) {
 	if len(s.persistFields) == 0 || len(data) == 0 {
-		var zero T
-		return zero, nil
+		return state, nil
 	}
 	// Decode into map first so only persist-tagged fields are applied,
 	// regardless of what keys the stored data contains.
@@ -214,21 +233,22 @@ func (s *jsonState[T]) InjectPersistFields(data []byte) (interface{}, error) {
 	if err := jsonutil.API.Unmarshal(data, &raw); err != nil {
 		return nil, fmt.Errorf("failed to deserialize persist fields: %w", err)
 	}
-	var state T
 	rv := reflect.ValueOf(&state).Elem()
 	for _, f := range s.persistFields {
 		fieldData, ok := raw[f.jsonName]
+		fv := rv.Field(f.index)
+		if !ok || !fv.CanSet() {
+			continue
+		}
+		// Zero first: Unmarshal into a map that holds entries keeps them.
+		fv.SetZero()
 		// A field that was nil at save time was written as JSON null, and jsoniter
 		// decodes null into a ZERO-LENGTH RawMessage (encoding/json yields the literal
 		// "null"). Feeding those empty bytes to Unmarshal below errors — and the error
 		// discards the ENTIRE restored state, so a single nil map would drop every other
-		// persist field on reconnect. Null carries nothing to apply: leave the field at
-		// its zero value, which is exactly what it round-trips to.
-		if !ok || len(fieldData) == 0 {
-			continue
-		}
-		fv := rv.Field(f.index)
-		if !fv.CanSet() {
+		// persist field on reconnect. Null carries nothing to apply: the field keeps
+		// the zero value, which is exactly what it round-trips to.
+		if len(fieldData) == 0 {
 			continue
 		}
 		if err := jsonutil.API.Unmarshal(fieldData, fv.Addr().Interface()); err != nil {

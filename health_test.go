@@ -379,8 +379,9 @@ func (s *opaqueSessionStore) Get(_ context.Context, groupID string) interface{} 
 	}
 	return 42
 }
-func (s *opaqueSessionStore) Set(_ context.Context, groupID string, state interface{}) {
+func (s *opaqueSessionStore) Set(_ context.Context, groupID string, state interface{}) error {
 	s.data[groupID] = state
+	return nil
 }
 func (s *opaqueSessionStore) Delete(_ context.Context, groupID string) { delete(s.data, groupID) }
 func (s *opaqueSessionStore) List(context.Context) []string            { return nil }

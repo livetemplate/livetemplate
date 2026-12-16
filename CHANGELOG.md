@@ -5,6 +5,24 @@ All notable changes to LiveTemplate will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- **A `lvt:"persist"` field follows the session's other tabs.** When an action changes a persist field, every other open tab of the same session on the same path takes the new value and runs `Mount` again. An app no longer needs `Subscribe(SelfTopic())`, a `Publish` in each action and a sync action to keep a user's tabs in step. Untagged fields stay in their own tab, and a tab of another session or another path gets nothing. `Subscribe` and `Publish` are unchanged, for other users, other devices and data outside persist fields. See the session reference.
+- **`WithTabSyncDisabled()`** turns that off, so each tab keeps its own value until it reloads.
+
+### Changed
+
+- **Two tabs no longer hold different values of a persist field.** Before, a tab kept its own value until it reloaded. An app that relied on that passes `WithTabSyncDisabled()`.
+- **`SessionStore.Set` returns an error.** A custom store must add the return value: `nil` when the state was stored. The library logs a failed save and does not tell the other tabs to read the store.
+
+### Fixed
+
+- **A Redis write that failed once is now sent again.** `RedisSessionStore` retried with an empty pipeline, so the retry sent nothing and reported success. The state was lost with no log line.
+- **A read from Redis no longer sees a half-written session.** `RedisSessionStore.Set` deletes the key and writes it again. Both now run in one transaction.
+- **A failed read from Redis is logged.** Before, the session looked empty and nothing said why.
+
 ## [v0.34.1] - 2026-12-15
 
 ### Fixed

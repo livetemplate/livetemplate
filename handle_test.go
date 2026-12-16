@@ -2539,10 +2539,10 @@ func TestPerConnectionState_ActionPersistsAcrossReconnect(t *testing.T) {
 }
 
 // TestPerConnectionState_NoAutoFanOut verifies that a controller with no
-// Subscribe in Mount produces no automatic peer dispatch: WS2 does NOT receive
-// an update when WS1 performs an action. The Subscribe(SelfTopic())+Publish
-// pattern is opt-in, never implicit — this guards against a regression where
-// an action would silently fan out to peers without an explicit publish.
+// Subscribe in Mount and no lvt:"persist" field produces no automatic peer
+// dispatch: WS2 does NOT receive an update when WS1 performs an action. Only a
+// persist field follows the session's other tabs (tab_sync_test.go); anything
+// else needs the Subscribe(SelfTopic())+Publish pattern.
 func TestPerConnectionState_NoAutoFanOut(t *testing.T) {
 	auth := &fixedGroupAuth{groupID: "no-auto-fanout-test"}
 
@@ -2555,8 +2555,8 @@ func TestPerConnectionState_NoAutoFanOut(t *testing.T) {
 		t.Fatalf("Parse failed: %v", err)
 	}
 
-	ctrl := &testHandleController{}
-	handler := tmpl.Handle(ctrl, AsState(&testHandleState{}))
+	ctrl := &testEphemeralController{}
+	handler := tmpl.Handle(ctrl, AsState(&testEphemeralState{}))
 
 	server := httptest.NewServer(handler)
 	defer server.Close()
@@ -3692,8 +3692,9 @@ func (m *mockSessionStore) Get(ctx context.Context, groupID string) interface{} 
 	return m.getReturn
 }
 
-func (m *mockSessionStore) Set(ctx context.Context, groupID string, state interface{}) {
+func (m *mockSessionStore) Set(ctx context.Context, groupID string, state interface{}) error {
 	m.setCalls++
+	return nil
 }
 
 func (m *mockSessionStore) Delete(ctx context.Context, groupID string) {}

@@ -44,7 +44,9 @@ type SessionStore interface {
 	// Creates a new group if it doesn't exist, updates if it does.
 	// The context can be used for cancellation, timeouts, and tracing.
 	// For selective persistence, the framework always passes []byte (JSON).
-	Set(ctx context.Context, groupID string, state interface{})
+	// Return an error when the state was not stored: the framework logs it and
+	// does not tell the session's other tabs to read the store.
+	Set(ctx context.Context, groupID string, state interface{}) error
 
 	// Delete removes a session group and all its state.
 	// The context can be used for cancellation, timeouts, and tracing.
@@ -154,12 +156,13 @@ func (s *MemorySessionStore) Get(ctx context.Context, groupID string) interface{
 // Set stores state for a session group.
 // Updates the last access time for the group.
 // The context parameter is accepted for interface compliance but not used for in-memory operations.
-func (s *MemorySessionStore) Set(ctx context.Context, groupID string, state interface{}) {
+func (s *MemorySessionStore) Set(ctx context.Context, groupID string, state interface{}) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	s.groups[groupID] = state
 	s.lastAccess[groupID] = time.Now()
+	return nil
 }
 
 // Delete removes a session group and all its state.
@@ -371,7 +374,11 @@ func (s *RedisSessionStore) Get(ctx context.Context, groupID string) interface{}
 	// First, try to get as a hash (v2 schema)
 	hashData, err := s.client.HGetAll(ctx, key).Result()
 	if err != nil && err != redis.Nil {
-		// Redis error
+		slog.Warn("Redis read failed, treating the session as empty",
+			slog.String("component", "redis_session_store"),
+			slog.String("operation", "Get"),
+			slog.String("group_id", groupID),
+			slog.Any("error", err))
 		return nil
 	}
 
@@ -442,13 +449,13 @@ func (s *RedisSessionStore) deserializeFromHash(hashData map[string]string) inte
 // Set stores state for a session group.
 // For the Controller+State pattern, this stores the state as JSON.
 // The context is used for Redis operations and can timeout/cancel requests.
-func (s *RedisSessionStore) Set(ctx context.Context, groupID string, state interface{}) {
+func (s *RedisSessionStore) Set(ctx context.Context, groupID string, state interface{}) error {
 	key := sessionKeyPrefix + groupID
 
 	// Handle nil state by deleting the session
 	if state == nil {
 		s.Delete(ctx, groupID)
-		return
+		return nil
 	}
 
 	// State can be raw JSON bytes or a struct. Selective persistence
@@ -463,12 +470,7 @@ func (s *RedisSessionStore) Set(ctx context.Context, groupID string, state inter
 	} else {
 		stateJSON, err = jsonutil.API.Marshal(state)
 		if err != nil {
-			slog.Error("Failed to marshal state",
-				slog.String("component", "redis_session_store"),
-				slog.String("operation", "Set"),
-				slog.String("group_id", groupID),
-				slog.Any("error", err))
-			return
+			return fmt.Errorf("failed to marshal state: %w", err)
 		}
 	}
 
@@ -482,38 +484,20 @@ func (s *RedisSessionStore) Set(ctx context.Context, groupID string, state inter
 	}
 	metaJSON, err := jsonutil.API.Marshal(meta)
 	if err != nil {
-		slog.Error("Failed to marshal metadata",
-			slog.String("component", "redis_session_store"),
-			slog.String("operation", "Set"),
-			slog.String("group_id", groupID),
-			slog.Any("error", err))
-		return
+		return fmt.Errorf("failed to marshal session metadata: %w", err)
 	}
 	fields[metaField] = string(metaJSON)
 
 	// Store state under "state" key
 	fields[stateField] = string(stateJSON)
 
-	// Use pipeline for atomic operations
-	pipe := s.client.Pipeline()
-
-	// Delete the key first to clear any old fields that may no longer exist
-	pipe.Del(ctx, key)
-
-	// Set all hash fields
-	pipe.HSet(ctx, key, fields)
-
-	// Set TTL
-	pipe.Expire(ctx, key, s.ttl)
-
-	// Execute pipeline with retry
-	if err := s.execPipelineWithRetry(ctx, pipe); err != nil {
-		slog.Error("Redis persistence failed",
-			slog.String("component", "redis_session_store"),
-			slog.String("operation", "Set"),
-			slog.String("group_id", groupID),
-			slog.Any("error", err))
-	}
+	return s.execWithRetry(ctx, func(pipe redis.Pipeliner) error {
+		// Delete the key first to clear any old fields that may no longer exist
+		pipe.Del(ctx, key)
+		pipe.HSet(ctx, key, fields)
+		pipe.Expire(ctx, key, s.ttl)
+		return nil
+	})
 }
 
 // Delete removes a session group and all its state.
@@ -637,9 +621,12 @@ func (s *RedisSessionStore) getWithRetry(ctx context.Context, key string) ([]byt
 	return nil, fmt.Errorf("redis get failed after %d retries: %w", s.maxRetries, lastErr)
 }
 
-// execPipelineWithRetry executes a pipeline with exponential backoff retry.
-// The context is used for Redis operations and respects cancellation/timeout.
-func (s *RedisSessionStore) execPipelineWithRetry(ctx context.Context, pipe redis.Pipeliner) error {
+// execWithRetry runs the commands build queues in one transaction, with
+// exponential backoff retry. It calls build again for each attempt, because
+// Exec empties a pipeline even when it fails: a second Exec on the same
+// pipeline sends nothing and reports success. The transaction keeps a reader
+// from seeing the key between a DEL and the HSET after it.
+func (s *RedisSessionStore) execWithRetry(ctx context.Context, build func(redis.Pipeliner) error) error {
 	var lastErr error
 
 	for attempt := 0; attempt <= s.maxRetries; attempt++ {
@@ -650,7 +637,7 @@ func (s *RedisSessionStore) execPipelineWithRetry(ctx context.Context, pipe redi
 		default:
 		}
 
-		_, err := pipe.Exec(ctx)
+		_, err := s.client.TxPipelined(ctx, build)
 
 		if err == nil {
 			return nil
