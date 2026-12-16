@@ -163,6 +163,24 @@ func (c *ChatController) OnConnect(state ChatState, ctx *livetemplate.Context) (
 }
 ```
 
+**Cookies, redirects and 404 on a page load:** in Mount on a page load, the context can write the HTTP response, as in an HTTP post action. `ctx.SetCookie`, `ctx.Redirect` and an authenticator's `SignIn` work there. When Mount redirects, the page does not render. A Mount that returns an error wrapping `livetemplate.ErrNotFound` makes the page answer 404 instead of 500:
+
+```go
+func (c *ThingController) Mount(state ThingState, ctx *livetemplate.Context) (ThingState, error) {
+    thing, err := c.DB.Thing(ctx.ConnectRequest().PathValue("id"))
+    if errors.Is(err, sql.ErrNoRows) {
+        return state, fmt.Errorf("thing: %w", livetemplate.ErrNotFound)
+    }
+    if err != nil {
+        return state, err
+    }
+    state.Thing = thing
+    return state, nil
+}
+```
+
+Redirect from Mount only when something changed, for example after setting a cookie that the next load carries. A Mount that redirects on every load sends the browser in a loop. On a POST and on the WebSocket these methods still return `ErrNoHTTPContext`.
+
 The older `ctx.Action() == ""` idiom still works (it returns true for GET, internal navigate POSTs, and WS connects/reconnects), but the new helpers disambiguate the four lifecycle paths and make intent obvious to readers.
 
 ### OnConnect

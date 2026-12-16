@@ -71,6 +71,16 @@ func (c *TodoController) Delete(state TodoState, ctx *livetemplate.Context) (Tod
 - Form lifecycle events fire (`lvt:error`)
 - State changes are not persisted
 
+### Errors from Mount
+
+An error from `Mount` on a page load answers 500, and the page does not render. To answer 404, for example for an address that names no record, return an error that wraps `livetemplate.ErrNotFound`:
+
+```go
+return state, fmt.Errorf("record %q: %w", id, livetemplate.ErrNotFound)
+```
+
+Over the WebSocket, `ErrNotFound` is a Mount error like any other.
+
 ### Error Types
 
 LiveTemplate recognizes different error types:

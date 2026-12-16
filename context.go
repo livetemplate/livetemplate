@@ -326,20 +326,30 @@ func withoutBody(r *http.Request) *http.Request {
 	return c
 }
 
+// didRedirect reports whether Redirect wrote the response.
+func (c *Context) didRedirect() bool {
+	return c.redirected != nil && *c.redirected
+}
+
+// IsHTTP reports whether ctx can write the HTTP response: in an action that
+// arrived as an HTTP POST, and in Mount on a page load (IsInitialMount). Then
+// SetCookie, DeleteCookie, GetCookie and Redirect work; elsewhere they return
+// ErrNoHTTPContext.
 func (c *Context) IsHTTP() bool {
 	return c.w != nil && c.r != nil
 }
 
 // Request returns the HTTP request of an action that arrived as an HTTP POST,
-// for what only the request knows, such as the client's address and headers.
-// Its body is already consumed. It returns nil on a WebSocket action and in
-// Mount; see IsHTTP.
+// or of a page load in Mount, for what only the request knows, such as the
+// client's address and headers. An action's body is already consumed. It
+// returns nil on a WebSocket action and in any other Mount; see IsHTTP and
+// ConnectRequest.
 func (c *Context) Request() *http.Request {
 	return c.r
 }
 
 // SetCookie sets an HTTP cookie on the response.
-// Returns ErrNoHTTPContext if called from a WebSocket action.
+// Returns ErrNoHTTPContext where IsHTTP is false, as on the WebSocket.
 func (c *Context) SetCookie(cookie *http.Cookie) error {
 	if c.w == nil {
 		return ErrNoHTTPContext
@@ -349,7 +359,7 @@ func (c *Context) SetCookie(cookie *http.Cookie) error {
 }
 
 // DeleteCookie removes an HTTP cookie by setting MaxAge to -1.
-// Returns ErrNoHTTPContext if called from a WebSocket action.
+// Returns ErrNoHTTPContext where IsHTTP is false, as on the WebSocket.
 func (c *Context) DeleteCookie(name string) error {
 	if c.w == nil {
 		return ErrNoHTTPContext
@@ -364,7 +374,7 @@ func (c *Context) DeleteCookie(name string) error {
 }
 
 // GetCookie retrieves an HTTP cookie from the request.
-// Returns ErrNoHTTPContext if called from a WebSocket action.
+// Returns ErrNoHTTPContext where IsHTTP is false, as on the WebSocket.
 func (c *Context) GetCookie(name string) (*http.Cookie, error) {
 	if c.r == nil {
 		return nil, ErrNoHTTPContext
@@ -390,7 +400,7 @@ func (c *Context) GetCookie(name string) (*http.Cookie, error) {
 //
 // A flash set before the call shows on the page the redirect lands on.
 //
-// Returns ErrNoHTTPContext if called from a WebSocket action.
+// Returns ErrNoHTTPContext where IsHTTP is false, as on the WebSocket.
 // Returns ErrInvalidRedirectCode if code is not 3xx.
 // Returns ErrInvalidRedirectURL if the target carries a scheme or host, or is a
 // protocol-relative URL (open-redirect guards — see isValidRedirectURL).

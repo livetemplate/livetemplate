@@ -28,6 +28,11 @@ var (
 	// HttpOnly and can only be set via HTTP responses, not JavaScript/WebSocket.
 	ErrNoHTTPContext = errors.New("HTTP methods require HTTP context (not available in WebSocket actions)")
 
+	// ErrNotFound, returned from Mount on a page load (wrapped or not),
+	// makes the page answer 404 instead of 500. Elsewhere it is an error
+	// like any other.
+	ErrNotFound = errors.New("not found")
+
 	// ErrInvalidRedirectCode is returned when Redirect is called with a non-3xx status code.
 	ErrInvalidRedirectCode = errors.New("invalid redirect status code (must be 3xx)")
 

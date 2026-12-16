@@ -5,6 +5,12 @@ All notable changes to LiveTemplate will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- **Mount on a page load can set cookies, redirect and answer 404.** Its context now carries the HTTP request and response, as an HTTP post action's does, so `ctx.SetCookie`, `ctx.Redirect` and an authenticator's `SignIn` work there. When Mount redirects, the page does not render. A new `livetemplate.ErrNotFound`, returned from Mount on a page load, makes the page answer 404 instead of 500. Mount on a POST and on the WebSocket is unchanged.
+
 ## [v0.35.0] - 2026-12-16
 
 ### Added
