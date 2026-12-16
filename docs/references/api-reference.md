@@ -770,7 +770,7 @@ Package `pubsub` provides cross-instance messaging for horizontally scaled deplo
 | `ErrInvalidRedirectCode` | Redirect status code is not 3xx |
 | `ErrInvalidRedirectURL` | Redirect URL is not a valid relative path |
 | `ErrMethodNotFound` | No controller method matches the action name |
-| `ErrNotFound` | Returned from `Mount` on a page load, wrapped or not, it makes the page answer 404 instead of 500 |
+| `ErrNotFound` | When `Mount` on a page load returns it, wrapped or not, the page answers 404 instead of 500. Elsewhere it is an ordinary error. Wrap this value: your own `ErrNotFound` does not match it |
 
 ### FieldError
 

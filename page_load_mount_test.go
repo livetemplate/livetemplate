@@ -32,6 +32,9 @@ func (c *pageLoadController) Mount(s pageLoadState, ctx *Context) (pageLoadState
 	case "cookie":
 		seen.cookieErr = ctx.SetCookie(&http.Cookie{Name: "visited", Value: "yes", Path: "/"})
 	case "redirect":
+		if err := ctx.SetCookie(&http.Cookie{Name: "visited", Value: "yes", Path: "/"}); err != nil {
+			return s, err
+		}
 		if err := ctx.Redirect("/elsewhere", http.StatusSeeOther); err != nil {
 			return s, err
 		}
@@ -86,6 +89,8 @@ func TestPageLoadMount_SetsCookie(t *testing.T) {
 	}
 }
 
+// TestPageLoadMount_Redirect: a Mount that sets a cookie and redirects, as a
+// sign-in does, answers 303 with the cookie and no page.
 func TestPageLoadMount_Redirect(t *testing.T) {
 	rec := pageLoad(pageLoadHandler(t, &pageLoadController{mount: "redirect"}))
 	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/elsewhere" {
@@ -93,6 +98,9 @@ func TestPageLoadMount_Redirect(t *testing.T) {
 	}
 	if strings.Contains(rec.Body.String(), "<div") {
 		t.Fatalf("the page rendered after the redirect: %s", rec.Body.String())
+	}
+	if !strings.Contains(strings.Join(rec.Header().Values("Set-Cookie"), "\n"), "visited=yes") {
+		t.Fatalf("the cookie set before the redirect is missing: %q", rec.Header().Values("Set-Cookie"))
 	}
 }
 
