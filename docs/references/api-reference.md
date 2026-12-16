@@ -257,8 +257,8 @@ Primarily useful in tests. In production, Context is created internally and pass
 | `Action` | `() string` | Returns the action name that triggered this context |
 | `UserID` | `() string` | Returns the authenticated user's ID |
 | `Session` | `() Session` | Returns the Session for server-initiated actions |
-| `IsHTTP` | `() bool` | Whether this is an HTTP (not WebSocket) context |
-| `Request` | `() *http.Request` | The HTTP request of an action that arrived as an HTTP post. `nil` in Mount and over the WebSocket |
+| `IsHTTP` | `() bool` | Whether ctx can write the HTTP response: in an HTTP post action, and in Mount on a page load |
+| `Request` | `() *http.Request` | The HTTP request of an action that arrived as an HTTP post, or of a page load in Mount. `nil` in any other Mount and over the WebSocket |
 | `ConnectRequest` | `() *http.Request` | The request that opened the page: the page GET, the HTTP post, or the WebSocket upgrade for Mount on connect, actions, remounts and peer actions on that connection. Read-only, with an empty body; over the WebSocket its cookies are as of connect time |
 | `SelfTopic` | `() string` | Returns the reserved-namespace topic (`lvt:session:<groupID>`) that identifies this session's own connections. ACL-exempt — always subscribable. |
 | `Subscribe` | `(topic string) error` | Subscribes the calling connection to a topic. `SelfTopic()` bypasses the ACL; developer topics run `WithTopicACL`. Returns `*TopicForbiddenError` when the ACL denies. |
@@ -293,7 +293,7 @@ enabled := ctx.GetBool("notifications")  // correct with and without JS
 
 ### HTTP Operations
 
-These methods return `ErrNoHTTPContext` when called from a WebSocket action.
+These methods work in an action that arrived as an HTTP post and in `Mount` on a page load (`ctx.IsInitialMount()`). Elsewhere, as on the WebSocket, they return `ErrNoHTTPContext`.
 
 | Method | Signature | Description |
 |--------|-----------|-------------|
@@ -301,7 +301,7 @@ These methods return `ErrNoHTTPContext` when called from a WebSocket action.
 | `DeleteCookie` | `(name string) error` | Delete an HTTP cookie |
 | `GetCookie` | `(name string) (*http.Cookie, error)` | Get an HTTP cookie |
 | `Redirect` | `(url string, code int) error` | Send an HTTP redirect (3xx only, relative paths only). A flash set before it shows on the next page |
-| `Request` | `() *http.Request` | The request of an HTTP POST action, with its body consumed; nil on a WebSocket action and in `Mount` |
+| `Request` | `() *http.Request` | The request of an HTTP POST action, with its body consumed, or of a page load in `Mount`; nil on a WebSocket action and in any other `Mount` |
 
 ### Upload Access
 
@@ -770,6 +770,7 @@ Package `pubsub` provides cross-instance messaging for horizontally scaled deplo
 | `ErrInvalidRedirectCode` | Redirect status code is not 3xx |
 | `ErrInvalidRedirectURL` | Redirect URL is not a valid relative path |
 | `ErrMethodNotFound` | No controller method matches the action name |
+| `ErrNotFound` | When `Mount` on a page load returns it, wrapped or not, the page answers 404 instead of 500. Elsewhere it is an ordinary error. Wrap this value: your own `ErrNotFound` does not match it |
 
 ### FieldError
 

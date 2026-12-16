@@ -1407,9 +1407,13 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 	lifecycleCtx = lifecycleCtx.WithSession(newLocalSession(h, groupID))
 	lifecycleCtx = lifecycleCtx.WithConnectKind(connectKind)
 
-	// A fresh page load renders without the messages an earlier response
-	// parked, so they must not reach its WebSocket connect either.
 	if connectKind == ConnectKindInitialMount {
+		// A page load's Mount can set cookies and redirect, as an HTTP
+		// action can. On a POST, Mount runs before the action, which has
+		// the response itself.
+		lifecycleCtx = h.withHTTP(lifecycleCtx, w, r)
+		// A fresh page load renders without the messages an earlier response
+		// parked, so they must not reach its WebSocket connect either.
 		h.pendingMessages.Delete(groupID)
 	}
 
@@ -1432,18 +1436,27 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 
-	isHTTPGet := r.Method == http.MethodGet && !isAssetRequest
+	isHTTPGet := connectKind == ConnectKindInitialMount
 	isPageRequest := !isAssetRequest
 	if isNewSession || isPageRequest {
 		newState, err := callMount(h.config.Controller, connSt.state, lifecycleCtx)
 		if err != nil {
 			// httpLastPaths still holds the previous path (Store is deferred
 			// until after success), so retries naturally re-detect the change.
-			h.metrics.ErrorEncountered()
-			slog.Error("Mount failed",
-				slog.String("component", "live_handler"),
-				slog.Any("error", err))
-			http.Error(w, "Failed to initialize application state", http.StatusInternalServerError)
+			notFound := isHTTPGet && errors.Is(err, ErrNotFound)
+			if !notFound {
+				h.metrics.ErrorEncountered()
+				slog.Error("Mount failed",
+					slog.String("component", "live_handler"),
+					slog.Any("error", err))
+			}
+			switch {
+			case lifecycleCtx.didRedirect(): // the redirect is the response
+			case notFound:
+				http.NotFound(w, r)
+			default:
+				http.Error(w, "Failed to initialize application state", http.StatusInternalServerError)
+			}
 			return
 		}
 		connSt.state = newState
@@ -1467,6 +1480,10 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 		// Skip when no persist fields — pathChanged is never checked.
 		if isHTTPGet && h.persistable != nil {
 			h.httpLastPaths.Store(groupID, currentPath)
+		}
+		// Mount redirected: the response is written, so nothing renders.
+		if lifecycleCtx.didRedirect() {
+			return
 		}
 	}
 
@@ -1852,7 +1869,7 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 		// If the action handler already sent a redirect (via ctx.Redirect()),
 		// skip the PRG redirect to avoid a superfluous redirect response.
 		// Context.Redirect already wrote the flash cookie.
-		if actionCtx.redirected != nil && *actionCtx.redirected {
+		if actionCtx.didRedirect() {
 			return
 		}
 
