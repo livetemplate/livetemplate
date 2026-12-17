@@ -6,6 +6,7 @@ import (
 	"html/template"
 	"strings"
 	"testing"
+	"text/template/parse"
 )
 
 // flatTreeToHTML reconstructs HTML from a TreeNode by interleaving statics and dynamics.
@@ -900,5 +901,66 @@ func TestStdlibParity_RangeItemsMixWith(t *testing.T) {
 				t.Errorf("range items rebuilt from shared statics differ from a full render:\n  stdlib: %q\n  lvt:    %q", want, got)
 			}
 		})
+	}
+}
+
+// TestStdlibParity_AssignInsideScopes: {{$x = ...}} inside a range or a
+// with sets the variable declared outside it, as text/template does, so a
+// value set in the loop is seen after it. {{$x := ...}} inside declares a
+// new variable that the outer one never sees.
+func TestStdlibParity_AssignInsideScopes(t *testing.T) {
+	many := make([]string, parallelIterateThreshold+5)
+	for i := range many {
+		many[i] = fmt.Sprintf("i%d", i)
+	}
+	tests := []struct {
+		name string
+		tmpl string
+		data interface{}
+	}{
+		{"range sets the last item", `<div>{{$a := "none"}}{{range .L}}{{$a = .}}{{end}}got={{$a}}</div>`, map[string]interface{}{"L": []string{"x", "y"}}},
+		{"range sets a flag for an if", `<div>{{$seen := false}}{{range .L}}{{if eq . "y"}}{{$seen = true}}{{end}}{{end}}{{if $seen}}yes{{else}}no{{end}}</div>`, map[string]interface{}{"L": []string{"x", "y"}}},
+		{"empty range keeps the value", `<div>{{$a := "none"}}{{range .L}}{{$a = .}}{{end}}got={{$a}}</div>`, map[string]interface{}{"L": []string{}}},
+		{"with sets it", `<div>{{$a := "none"}}{{with .W}}{{$a = .}}{{end}}got={{$a}}</div>`, map[string]interface{}{"W": "w"}},
+		{"nested range sets it", `<div>{{$a := "none"}}{{range .M}}{{range .}}{{$a = .}}{{end}}{{end}}got={{$a}}</div>`, map[string]interface{}{"M": [][]string{{"a", "b"}, {"c"}}}},
+		{"a declaration inside shadows", `<div>{{$a := "out"}}{{range .L}}{{$a := .}}{{$a = "in"}}{{end}}got={{$a}}</div>`, map[string]interface{}{"L": []string{"x"}}},
+		{"a with inside a range sets it", `<div>{{$a := "none"}}{{range .L}}{{with .}}{{$a = .}}{{end}}{{end}}got={{$a}}</div>`, map[string]interface{}{"L": []string{"x", "y"}}},
+		{"a range inside a with sets it", `<div>{{$a := "none"}}{{with .W}}{{range .}}{{$a = .}}{{end}}{{end}}got={{$a}}</div>`, map[string]interface{}{"W": []string{"p", "q"}}},
+		{"a range pipe sets the outer variable", `<div>{{$e := "none"}}{{range $e = .L}}{{end}}got={{$e}}</div>`, map[string]interface{}{"L": []string{"x", "y"}}},
+		{"many items, in order", `<div>{{$a := "none"}}{{range .L}}{{$a = .}}{{end}}got={{$a}}</div>`, map[string]interface{}{"L": many}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			stdlib := stdlibRender(t, tt.tmpl, tt.data, nil)
+			lvt := lvtRender(t, tt.tmpl, tt.data, nil)
+			if stdlib != lvt {
+				t.Errorf("output mismatch:\n  stdlib: %q\n  lvt:    %q", stdlib, lvt)
+			}
+		})
+	}
+}
+
+// TestAssignsVars: a range that assigns anywhere in its body, also in an
+// if, with or range pipe, builds its items in order.
+func TestAssignsVars(t *testing.T) {
+	for src, want := range map[string]bool{
+		`{{range .L}}{{.}}{{end}}`:                             false,
+		`{{range .L}}{{$x := .}}{{end}}`:                       false,
+		`{{range .L}}{{$x = .}}{{end}}`:                        true,
+		`{{range .L}}{{if $x = .}}{{end}}{{end}}`:              true,
+		`{{range .L}}{{with $x = .}}{{end}}{{end}}`:            true,
+		`{{range .L}}{{range $x = .}}{{end}}{{end}}`:           true,
+		`{{range .L}}{{if .}}{{else}}{{$x = .}}{{end}}{{end}}`: true,
+	} {
+		tmpl := template.Must(template.New("t").Parse(`{{$x := 1}}` + src))
+		var rng *parse.RangeNode
+		for _, n := range tmpl.Tree.Root.Nodes {
+			if r, ok := n.(*parse.RangeNode); ok {
+				rng = r
+			}
+		}
+		if got := assignsVars(rng.List); got != want {
+			t.Errorf("%s: assignsVars %v, want %v", src, got, want)
+		}
 	}
 }
