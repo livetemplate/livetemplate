@@ -2104,6 +2104,12 @@ type handleConfig struct {
 // whether the visitor may still use the page they opened, so no action can
 // forget it. The guard runs only for an action the controller has, so a
 // client cannot make it run with a made-up action name.
+//
+// Uploads are checked before any file is read, so the guard sees no real
+// action name there: "upload_start" when a WebSocket upload starts, and
+// "upload" for a multipart POST to a handler with uploads, which it checks
+// once whatever action the POST names. A refused multipart POST answers
+// 404 for ErrNotFound and 403 otherwise.
 func WithActionGuard(guard func(ctx *Context) error) HandleOption {
 	return func(c *handleConfig) {
 		c.actionGuard = guard

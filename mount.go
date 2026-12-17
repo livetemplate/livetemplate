@@ -1598,6 +1598,9 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 
 	// A multipart POST stages or streams its file parts before the action
 	// runs, so an upload passes the action guard before any part is read.
+	// The action's name is in a part, so the guard sees "upload" here, and
+	// passing it here counts for the action too.
+	guarded := false
 	if h.actionGuard != nil && strings.HasPrefix(ct, "multipart/form-data") && len(h.config.UploadConfigs) > 0 {
 		guardCtx := NewContext(r.Context(), "upload", nil).withConnectRequest(withoutBody(r))
 		guardCtx = h.withHTTP(guardCtx.WithUserID(userID).WithGroupID(groupID), w, r)
@@ -1605,10 +1608,11 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 			if errors.Is(err, ErrNotFound) {
 				http.NotFound(w, r)
 			} else {
-				http.Error(w, err.Error(), http.StatusForbidden)
+				http.Error(w, http.StatusText(http.StatusForbidden), http.StatusForbidden)
 			}
 			return
 		}
+		guarded = true
 	}
 
 	// Byte-level progress: wrap the multipart body before any parsing so both the
@@ -1817,7 +1821,13 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 
 	// Dispatch action using Controller+State pattern
 	ts := h.beginTabSync(groupID, r.URL.Path, nil, connSt.state)
-	newState, actionErr := h.dispatchFromClient(connSt.state, actionCtx)
+	var newState interface{}
+	var actionErr error
+	if guarded {
+		newState, actionErr = h.dispatch(connSt.state, actionCtx)
+	} else {
+		newState, actionErr = h.dispatchFromClient(connSt.state, actionCtx)
+	}
 	var refused *actionRefusedError
 	if errors.As(actionErr, &refused) && errors.Is(actionErr, ErrNotFound) {
 		http.NotFound(w, r)
@@ -3592,10 +3602,12 @@ func (h *liveHandler) stageVolumePart(part *multipart.Part, uploadRegistry uploa
 // Client sends file metadata, server creates upload entries and responds with entry IDs.
 func (h *liveHandler) handleUploadStart(rawData []byte, state *connState, uploadRegistry uploadRegistry, connection *session.Connection) error {
 	// An upload starts staging files, so it passes the action guard first.
-	guardCtx := NewContext(context.Background(), "upload_start", nil).withConnectRequest(connection.Request)
-	guardCtx = guardCtx.WithUserID(connection.UserID).WithGroupID(connection.GroupID)
-	if err := h.guardAction(guardCtx); err != nil {
-		return err
+	if h.actionGuard != nil {
+		guardCtx := NewContext(context.Background(), "upload_start", nil).withConnectRequest(connection.Request)
+		guardCtx = guardCtx.WithUserID(connection.UserID).WithGroupID(connection.GroupID)
+		if err := h.guardAction(guardCtx); err != nil {
+			return err
+		}
 	}
 	response, err := h.buildUploadStartResponse(rawData, state.groupID, uploadRegistry, false)
 	if err != nil {

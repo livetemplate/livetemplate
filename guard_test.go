@@ -3,6 +3,7 @@ package livetemplate
 import (
 	"bytes"
 	"errors"
+	"io"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
@@ -236,5 +237,57 @@ func TestActionGuard_HTTPMultipartStagesNothing(t *testing.T) {
 	}
 	if staged, _ := filepath.Glob(filepath.Join(dir, "volume", "*")); len(staged) != 0 || ctrl.savedPath != "" {
 		t.Errorf("a refused upload staged %v (action saw %q)", staged, ctrl.savedPath)
+	}
+}
+
+// TestActionGuard_HTTPMultipartOnce: an allowed multipart POST runs the
+// guard once, and another refusal answers 403 without the guard's text.
+func TestActionGuard_HTTPMultipartOnce(t *testing.T) {
+	ctrl := &volumeController{}
+	tmpl := Must(New("guard-upload-once",
+		WithWebSocketDisabled(),
+		WithUpload("volume", UploadConfig{Mode: UploadModeVolume, Dir: t.TempDir(), AutoUpload: true}),
+	))
+	if _, err := tmpl.Parse(`<div>{{.Path}}</div>`); err != nil {
+		t.Fatal(err)
+	}
+	var calls atomic.Int32
+	var refuse atomic.Bool
+	srv := httptest.NewServer(tmpl.Handle(ctrl, AsState(&volumeState{}),
+		WithActionGuard(func(*Context) error {
+			calls.Add(1)
+			if refuse.Load() {
+				return errors.New("secret reason")
+			}
+			return nil
+		})))
+	t.Cleanup(srv.Close)
+	post := func() *http.Response {
+		t.Helper()
+		var body bytes.Buffer
+		w := multipart.NewWriter(&body)
+		_ = w.WriteField("lvt-action", "upload_volume_complete")
+		part, _ := w.CreateFormFile("volume", "x.png")
+		_, _ = part.Write([]byte("png"))
+		_ = w.Close()
+		req, _ := http.NewRequest(http.MethodPost, srv.URL+"/", &body)
+		req.Header.Set("Content-Type", w.FormDataContentType())
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return resp
+	}
+	resp := post()
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || calls.Load() != 1 {
+		t.Errorf("allowed multipart POST: status %d, guard ran %d times, want 200 and 1", resp.StatusCode, calls.Load())
+	}
+	refuse.Store(true)
+	resp = post()
+	text, _ := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusForbidden || strings.Contains(string(text), "secret reason") {
+		t.Errorf("refused multipart POST: status %d, body %q; want 403 without the guard's text", resp.StatusCode, text)
 	}
 }
