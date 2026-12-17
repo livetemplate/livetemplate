@@ -924,6 +924,8 @@ func TestStdlibParity_AssignInsideScopes(t *testing.T) {
 		{"with sets it", `<div>{{$a := "none"}}{{with .W}}{{$a = .}}{{end}}got={{$a}}</div>`, map[string]interface{}{"W": "w"}},
 		{"nested range sets it", `<div>{{$a := "none"}}{{range .M}}{{range .}}{{$a = .}}{{end}}{{end}}got={{$a}}</div>`, map[string]interface{}{"M": [][]string{{"a", "b"}, {"c"}}}},
 		{"a declaration inside shadows", `<div>{{$a := "out"}}{{range .L}}{{$a := .}}{{$a = "in"}}{{end}}got={{$a}}</div>`, map[string]interface{}{"L": []string{"x"}}},
+		{"a with inside a range sets it", `<div>{{$a := "none"}}{{range .L}}{{with .}}{{$a = .}}{{end}}{{end}}got={{$a}}</div>`, map[string]interface{}{"L": []string{"x", "y"}}},
+		{"a range inside a with sets it", `<div>{{$a := "none"}}{{with .W}}{{range .}}{{$a = .}}{{end}}{{end}}got={{$a}}</div>`, map[string]interface{}{"W": []string{"p", "q"}}},
 		{"a range pipe sets the outer variable", `<div>{{$e := "none"}}{{range $e = .L}}{{end}}got={{$e}}</div>`, map[string]interface{}{"L": []string{"x", "y"}}},
 		{"many items, in order", `<div>{{$a := "none"}}{{range .L}}{{$a = .}}{{end}}got={{$a}}</div>`, map[string]interface{}{"L": many}},
 	}
