@@ -3,7 +3,6 @@ package livetemplate
 import (
 	"bytes"
 	"html/template"
-	"strings"
 	"testing"
 )
 
@@ -26,7 +25,7 @@ func TestVarAssign_EachItemSeesTheLastValue(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := reconstructHTML(tree); !strings.Contains(got, strings.TrimSuffix(strings.TrimPrefix(want.String(), "<ul>"), "</ul>")) {
+	if got := reconstructHTML(tree); got != want.String() {
 		t.Errorf("tree renders %q, html/template %q", got, want.String())
 	}
 }

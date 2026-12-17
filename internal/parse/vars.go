@@ -133,11 +133,13 @@ func assignsVars(node parse.Node) bool {
 	case *parse.ActionNode:
 		return n.Pipe != nil && n.Pipe.IsAssign
 	case *parse.IfNode:
-		return assignsVars(n.List) || assignsVars(n.ElseList)
+		return pipeAssigns(n.Pipe) || assignsVars(n.List) || assignsVars(n.ElseList)
 	case *parse.RangeNode:
-		return assignsVars(n.List) || assignsVars(n.ElseList)
+		return pipeAssigns(n.Pipe) || assignsVars(n.List) || assignsVars(n.ElseList)
 	case *parse.WithNode:
-		return assignsVars(n.List) || assignsVars(n.ElseList)
+		return pipeAssigns(n.Pipe) || assignsVars(n.List) || assignsVars(n.ElseList)
 	}
 	return false
 }
+
+func pipeAssigns(p *parse.PipeNode) bool { return p != nil && p.IsAssign }
