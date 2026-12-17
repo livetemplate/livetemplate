@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 
@@ -240,9 +241,11 @@ func TestActionGuard_HTTPMultipartStagesNothing(t *testing.T) {
 	}
 }
 
-// TestActionGuard_HTTPMultipartOnce: an allowed multipart POST runs the
-// guard once, and another refusal answers 403 without the guard's text.
-func TestActionGuard_HTTPMultipartOnce(t *testing.T) {
+// TestActionGuard_HTTPMultipartNames: a multipart POST passes the guard as
+// "upload" before its parts are read, and its action passes it again by
+// its own name; a refusal before the parts answers 403 without the
+// guard's text.
+func TestActionGuard_HTTPMultipartNames(t *testing.T) {
 	ctrl := &volumeController{}
 	tmpl := Must(New("guard-upload-once",
 		WithWebSocketDisabled(),
@@ -251,11 +254,14 @@ func TestActionGuard_HTTPMultipartOnce(t *testing.T) {
 	if _, err := tmpl.Parse(`<div>{{.Path}}</div>`); err != nil {
 		t.Fatal(err)
 	}
-	var calls atomic.Int32
+	var mu sync.Mutex
+	var seen []string
 	var refuse atomic.Bool
 	srv := httptest.NewServer(tmpl.Handle(ctrl, AsState(&volumeState{}),
-		WithActionGuard(func(*Context) error {
-			calls.Add(1)
+		WithActionGuard(func(ctx *Context) error {
+			mu.Lock()
+			seen = append(seen, ctx.Action())
+			mu.Unlock()
 			if refuse.Load() {
 				return errors.New("secret reason")
 			}
@@ -280,8 +286,11 @@ func TestActionGuard_HTTPMultipartOnce(t *testing.T) {
 	}
 	resp := post()
 	_ = resp.Body.Close()
-	if resp.StatusCode != http.StatusOK || calls.Load() != 1 {
-		t.Errorf("allowed multipart POST: status %d, guard ran %d times, want 200 and 1", resp.StatusCode, calls.Load())
+	mu.Lock()
+	names := strings.Join(seen, ",")
+	mu.Unlock()
+	if resp.StatusCode != http.StatusOK || names != "upload,upload_volume_complete" {
+		t.Errorf("allowed multipart POST: status %d, guard saw %q, want 200 and upload,upload_volume_complete", resp.StatusCode, names)
 	}
 	refuse.Store(true)
 	resp = post()

@@ -1598,9 +1598,8 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 
 	// A multipart POST stages or streams its file parts before the action
 	// runs, so an upload passes the action guard before any part is read.
-	// The action's name is in a part, so the guard sees "upload" here, and
-	// passing it here counts for the action too.
-	guarded := false
+	// The action's name is in a part, so the guard sees "upload" here. The
+	// action itself passes the guard again, by its own name, before it runs.
 	if h.actionGuard != nil && strings.HasPrefix(ct, "multipart/form-data") && len(h.config.UploadConfigs) > 0 {
 		guardCtx := NewContext(r.Context(), "upload", nil).withConnectRequest(withoutBody(r))
 		guardCtx = h.withHTTP(guardCtx.WithUserID(userID).WithGroupID(groupID), w, r)
@@ -1612,7 +1611,6 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 			return
 		}
-		guarded = true
 	}
 
 	// Byte-level progress: wrap the multipart body before any parsing so both the
@@ -1821,13 +1819,7 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 
 	// Dispatch action using Controller+State pattern
 	ts := h.beginTabSync(groupID, r.URL.Path, nil, connSt.state)
-	var newState interface{}
-	var actionErr error
-	if guarded {
-		newState, actionErr = h.dispatch(connSt.state, actionCtx)
-	} else {
-		newState, actionErr = h.dispatchFromClient(connSt.state, actionCtx)
-	}
+	newState, actionErr := h.dispatchFromClient(connSt.state, actionCtx)
 	var refused *actionRefusedError
 	if errors.As(actionErr, &refused) && errors.Is(actionErr, ErrNotFound) {
 		http.NotFound(w, r)
