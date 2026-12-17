@@ -217,6 +217,10 @@ func getMethodIndexNewSignature(controllerType reflect.Type, stateType reflect.T
 	return -1
 }
 
+// lifecycleMethods are the controller methods the handler calls itself,
+// never in answer to an action a client names.
+var lifecycleMethods = map[string]bool{"Mount": true, "OnConnect": true, "OnDisconnect": true}
+
 // buildMethodCacheNewSignature builds method cache for new signature
 func buildMethodCacheNewSignature(controllerType reflect.Type, stateType reflect.Type) map[string]int {
 	actionMap := make(map[string]int)
@@ -250,6 +254,12 @@ func buildMethodCacheNewSignature(controllerType reflect.Type, stateType reflect
 
 		// Second output must implement error
 		if !methodType.Out(1).Implements(errorType) {
+			continue
+		}
+
+		// The lifecycle methods have the action signature but are not
+		// actions: a client must not run Mount by sending "mount".
+		if lifecycleMethods[method.Name] {
 			continue
 		}
 

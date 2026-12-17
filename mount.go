@@ -244,6 +244,9 @@ type liveHandler struct {
 	// defaultEphemeralSweepTTL.
 	ephemeralSweepTTL time.Duration
 
+	// actionGuard runs before each action a client sends (WithActionGuard).
+	actionGuard func(ctx *Context) error
+
 	// Graceful shutdown state
 	shutdownTimeout time.Duration // WithShutdownTimeout; 0 = only Shutdown's context bounds the wait
 	shutdownOnce    sync.Once
@@ -1059,7 +1062,7 @@ eventLoop:
 			if msg.Action == actionNavigate {
 				actionCtx, newState, actionErr = h.remount(connSt, actionCtx, msg.Data, "navigate")
 			} else {
-				newState, actionErr = h.dispatch(connSt.state, actionCtx)
+				newState, actionErr = h.dispatchFromClient(connSt.state, actionCtx)
 			}
 			if actionErr != nil {
 				// Handle errors
@@ -1799,7 +1802,12 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 
 	// Dispatch action using Controller+State pattern
 	ts := h.beginTabSync(groupID, r.URL.Path, nil, connSt.state)
-	newState, actionErr := h.dispatch(connSt.state, actionCtx)
+	newState, actionErr := h.dispatchFromClient(connSt.state, actionCtx)
+	var refused *actionRefusedError
+	if errors.As(actionErr, &refused) && errors.Is(actionErr, ErrNotFound) {
+		http.NotFound(w, r)
+		return
+	}
 	if actionErr != nil {
 		switch e := actionErr.(type) {
 		case FieldError:
@@ -2688,6 +2696,36 @@ func (h *liveHandler) sweepStaleHTTPTemplates() {
 	}
 }
 
+// actionRefusedError marks an action the handler's action guard refused.
+type actionRefusedError struct{ err error }
+
+func (e *actionRefusedError) Error() string { return e.err.Error() }
+func (e *actionRefusedError) Unwrap() error { return e.err }
+
+// guardAction runs the handler's action guard for an action a client sent,
+// and returns its refusal wrapped in actionRefusedError, or nil.
+func (h *liveHandler) guardAction(ctx *Context) error {
+	if h.actionGuard == nil {
+		return nil
+	}
+	if err := h.actionGuard(ctx); err != nil {
+		return &actionRefusedError{err: err}
+	}
+	return nil
+}
+
+// dispatchFromClient runs an action a client sent: after the action guard,
+// and only for an action the controller has, so an unknown name never
+// costs the guard's work.
+func (h *liveHandler) dispatchFromClient(state interface{}, ctx *Context) (interface{}, error) {
+	if h.actionGuard != nil && HasActionMethod(h.config.Controller, state, ctx.Action()) {
+		if err := h.guardAction(ctx); err != nil {
+			return state, err
+		}
+	}
+	return h.dispatch(state, ctx)
+}
+
 // dispatch runs an action through DispatchWithState and records it.
 func (h *liveHandler) dispatch(state interface{}, ctx *Context) (interface{}, error) {
 	start := h.metrics.Now()
@@ -3538,6 +3576,12 @@ func (h *liveHandler) stageVolumePart(part *multipart.Part, uploadRegistry uploa
 // handleUploadStart processes upload_start action from WebSocket client.
 // Client sends file metadata, server creates upload entries and responds with entry IDs.
 func (h *liveHandler) handleUploadStart(rawData []byte, state *connState, uploadRegistry uploadRegistry, connection *session.Connection) error {
+	// An upload starts staging files, so it passes the action guard first.
+	guardCtx := NewContext(context.Background(), "upload_start", nil).withConnectRequest(connection.Request)
+	guardCtx = guardCtx.WithUserID(connection.UserID).WithGroupID(connection.GroupID)
+	if err := h.guardAction(guardCtx); err != nil {
+		return err
+	}
 	response, err := h.buildUploadStartResponse(rawData, state.groupID, uploadRegistry, false)
 	if err != nil {
 		return err
@@ -3915,7 +3959,7 @@ func (h *liveHandler) handleUploadComplete(ctx context.Context, rawData []byte, 
 
 		// Dispatch action using Controller+State pattern
 		ts := h.beginTabSync(connection.GroupID, connectPath(connection), connection, state.state)
-		newState, actionErr := h.dispatch(state.state, actionCtx)
+		newState, actionErr := h.dispatchFromClient(state.state, actionCtx)
 		if actionErr != nil && !errors.Is(actionErr, ErrMethodNotFound) {
 			slog.Warn("Upload action failed",
 				slog.String("component", "upload_handler"),

@@ -1,0 +1,204 @@
+package livetemplate
+
+import (
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/livetemplate/livetemplate/internal/session"
+)
+
+type guardState struct {
+	Count int
+}
+
+type guardController struct {
+	increments atomic.Int32
+	mounts     atomic.Int32
+}
+
+func (c *guardController) Mount(state guardState, ctx *Context) (guardState, error) {
+	c.mounts.Add(1)
+	return state, nil
+}
+
+func (c *guardController) Increment(state guardState, ctx *Context) (guardState, error) {
+	c.increments.Add(1)
+	state.Count++
+	return state, nil
+}
+
+// guardFixture is a handler whose action guard answers with refuse's error,
+// counting its calls.
+type guardFixture struct {
+	ctrl   *guardController
+	calls  atomic.Int32
+	refuse atomic.Pointer[error]
+	srv    *httptest.Server
+	h      LiveHandler
+}
+
+func newGuardFixture(t *testing.T) *guardFixture {
+	t.Helper()
+	f := &guardFixture{ctrl: &guardController{}}
+	tmpl := Must(Must(New("guard")).Parse(
+		`<div><span id="count">{{.Count}}</span><form method="POST"><button name="lvt-action" value="Increment">+</button></form></div>`))
+	f.h = tmpl.Handle(f.ctrl, AsState(&guardState{}), WithActionGuard(func(ctx *Context) error {
+		f.calls.Add(1)
+		if err := f.refuse.Load(); err != nil {
+			return *err
+		}
+		return nil
+	}))
+	f.srv = httptest.NewServer(f.h)
+	t.Cleanup(f.srv.Close)
+	return f
+}
+
+func (f *guardFixture) set(err error) {
+	if err == nil {
+		f.refuse.Store(nil)
+		return
+	}
+	f.refuse.Store(&err)
+}
+
+func (f *guardFixture) post(t *testing.T, action string) *http.Response {
+	t.Helper()
+	form := url.Values{"lvt-action": {action}}
+	resp, err := stdlibClient(t).Post(f.srv.URL, "application/x-www-form-urlencoded", strings.NewReader(form.Encode()))
+	if err != nil {
+		t.Fatalf("POST: %v", err)
+	}
+	t.Cleanup(func() { _ = resp.Body.Close() })
+	return resp
+}
+
+// TestActionGuard_WebSocket: a refused WebSocket action does not run and
+// shows as the general error; the socket stays open, and an allowed action
+// after it runs.
+func TestActionGuard_WebSocket(t *testing.T) {
+	f := newGuardFixture(t)
+	ws := connectWS(t, "ws"+strings.TrimPrefix(f.srv.URL, "http"))
+	frames := wsFrameReader(t, ws)
+
+	f.set(ErrNotFound)
+	sendWSAction(t, ws, "increment", nil)
+	if got := waitFrame(t, frames); !strings.Contains(got, `"_general"`) {
+		t.Errorf("refused action's reply %s, want a _general error", got)
+	}
+	if n := f.ctrl.increments.Load(); n != 0 {
+		t.Fatalf("a refused action ran %d times", n)
+	}
+
+	f.set(nil)
+	sendWSAction(t, ws, "increment", nil)
+	waitFrame(t, frames)
+	if n := f.ctrl.increments.Load(); n != 1 {
+		t.Errorf("an allowed action after a refusal ran %d times, want 1", n)
+	}
+}
+
+// TestActionGuard_HTTPPost: ErrNotFound answers a posted action with 404;
+// another refusal shows the page with the action not run.
+func TestActionGuard_HTTPPost(t *testing.T) {
+	f := newGuardFixture(t)
+	f.set(ErrNotFound)
+	if resp := f.post(t, "Increment"); resp.StatusCode != http.StatusNotFound {
+		t.Errorf("refused POST: status %d, want 404", resp.StatusCode)
+	}
+	f.set(errors.New("not now"))
+	if resp := f.post(t, "Increment"); resp.StatusCode != http.StatusOK {
+		t.Errorf("POST refused with another error: status %d, want 200", resp.StatusCode)
+	}
+	if n := f.ctrl.increments.Load(); n != 0 {
+		t.Errorf("refused POSTs ran the action %d times", n)
+	}
+	f.set(nil)
+	f.post(t, "Increment")
+	if n := f.ctrl.increments.Load(); n != 1 {
+		t.Errorf("an allowed POST ran the action %d times, want 1", n)
+	}
+}
+
+// TestActionGuard_UnknownActionSkipsGuard: an action the controller lacks
+// never runs the guard, so a made-up name costs nothing.
+func TestActionGuard_UnknownActionSkipsGuard(t *testing.T) {
+	f := newGuardFixture(t)
+	before := f.calls.Load()
+	f.post(t, "noSuchAction")
+	if n := f.calls.Load() - before; n != 0 {
+		t.Errorf("an unknown action ran the guard %d times", n)
+	}
+}
+
+// TestActionGuard_UploadStart: an upload does not start while the guard
+// refuses.
+func TestActionGuard_UploadStart(t *testing.T) {
+	f := newGuardFixture(t)
+	f.set(ErrNotFound)
+	h := f.h.(*liveHandler)
+	conn := &session.Connection{Request: httptest.NewRequest(http.MethodGet, "/", nil)}
+	err := h.handleUploadStart([]byte(`{"upload_name":"photo","files":[]}`), &connState{}, nil, conn)
+	if !errors.Is(err, ErrNotFound) {
+		t.Errorf("upload start with the guard refusing: %v, want ErrNotFound", err)
+	}
+	if f.calls.Load() != 1 {
+		t.Errorf("the guard ran %d times for an upload start, want 1", f.calls.Load())
+	}
+}
+
+// TestLifecycleMethodsAreNotActions: a client cannot run Mount, OnConnect
+// or OnDisconnect by naming it as an action.
+func TestLifecycleMethodsAreNotActions(t *testing.T) {
+	ctrl := &lifecycleController{}
+	for _, name := range []string{"mount", "Mount", "on-connect", "onConnect", "on_disconnect", "onDisconnect"} {
+		if HasActionMethod(ctrl, guardState{}, name) {
+			t.Errorf("%q dispatches to a lifecycle method", name)
+		}
+	}
+	if !HasActionMethod(ctrl, guardState{}, "increment") {
+		t.Error("an ordinary action is no longer an action")
+	}
+
+	f := newGuardFixture(t)
+	ws := connectWS(t, "ws"+strings.TrimPrefix(f.srv.URL, "http"))
+	frames := wsFrameReader(t, ws)
+	mounts := f.ctrl.mounts.Load()
+	sendWSAction(t, ws, "mount", nil)
+	sendWSAction(t, ws, "increment", nil)
+	waitFrame(t, frames)
+	if n := f.ctrl.mounts.Load() - mounts; n != 0 {
+		t.Errorf("the action \"mount\" ran Mount %d times", n)
+	}
+}
+
+type lifecycleController struct{ guardController }
+
+func (c *lifecycleController) OnConnect(state guardState, ctx *Context) (guardState, error) {
+	return state, nil
+}
+
+func (c *lifecycleController) OnDisconnect(state guardState, ctx *Context) (guardState, error) {
+	return state, nil
+}
+
+// waitFrame returns the next frame from frames, or fails after 5 seconds.
+func waitFrame(t *testing.T, frames <-chan string) string {
+	t.Helper()
+	select {
+	case f, ok := <-frames:
+		if !ok {
+			t.Fatal("the WebSocket closed")
+		}
+		return f
+	case <-time.After(5 * time.Second):
+		t.Fatal("no frame within 5s")
+	}
+	return ""
+}
