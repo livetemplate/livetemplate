@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- **`WithActionGuard(func(*Context) error)` checks every action a client sends.** It runs before each WebSocket action, HTTP POST action, and upload start and completion, and only for an action the controller has. An error refuses the action: the method does not run and the state stays as it was. `ErrNotFound` answers an HTTP POST with 404; any other refusal shows as the `_general` error, and a WebSocket stays open. Mount, navigation and server-triggered actions are not guarded. See "Checking every action with one guard" in the controller reference.
+- **`WithActionGuard(func(*Context) error)` checks every action a client sends.** It runs before each WebSocket action, HTTP POST action, and upload start and completion, and only for an action the controller has. A multipart POST passes it before any file part is staged. An error refuses the action: the method does not run and the state stays as it was. `ErrNotFound` answers an HTTP POST with 404; any other refusal shows as the `_general` error, and a WebSocket stays open. Mount, navigation and server-triggered actions are not guarded. See "Checking every action with one guard" in the controller reference.
 
 ### Fixed
 

@@ -1596,6 +1596,21 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 		httpUploadCompleteErrs = fieldErrs
 	}
 
+	// A multipart POST stages or streams its file parts before the action
+	// runs, so an upload passes the action guard before any part is read.
+	if h.actionGuard != nil && strings.HasPrefix(ct, "multipart/form-data") && len(h.config.UploadConfigs) > 0 {
+		guardCtx := NewContext(r.Context(), "upload", nil).withConnectRequest(withoutBody(r))
+		guardCtx = h.withHTTP(guardCtx.WithUserID(userID).WithGroupID(groupID), w, r)
+		if err := h.guardAction(guardCtx); err != nil {
+			if errors.Is(err, ErrNotFound) {
+				http.NotFound(w, r)
+			} else {
+				http.Error(w, err.Error(), http.StatusForbidden)
+			}
+			return
+		}
+	}
+
 	// Byte-level progress: wrap the multipart body before any parsing so both the
 	// streaming (MultipartReader) and Tier-1 (ParseMultipartForm) paths broadcast
 	// upload progress to connections in the group. ProgressReader is a pass-through

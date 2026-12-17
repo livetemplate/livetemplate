@@ -570,7 +570,7 @@ http.Handle("/", handler)
 
 ### Checking every action with one guard
 
-`WithActionGuard` runs a function before each action a client sends: a WebSocket action, an HTTP POST action, and an upload's start and completion. Use it for a rule that must hold for every action of the page, such as "this visitor may still use this page", so no action can forget it:
+`WithActionGuard` runs a function before each action a client sends: a WebSocket action, an HTTP POST action, and an upload's start and completion. A multipart POST passes it before any file part is staged. Use it for a rule that must hold for every action of the page, such as "this visitor may still use this page", so no action can forget it:
 
 ```go
 handler := tmpl.Handle(controller, livetemplate.AsState(initialState),

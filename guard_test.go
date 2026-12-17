@@ -1,10 +1,13 @@
 package livetemplate
 
 import (
+	"bytes"
 	"errors"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -185,4 +188,53 @@ func (c *lifecycleController) OnConnect(state guardState, ctx *Context) (guardSt
 
 func (c *lifecycleController) OnDisconnect(state guardState, ctx *Context) (guardState, error) {
 	return state, nil
+}
+
+// TestActionGuard_HTTPMultipartStagesNothing: a multipart POST the guard
+// refuses answers 404 before any file part is staged.
+func TestActionGuard_HTTPMultipartStagesNothing(t *testing.T) {
+	dir := t.TempDir()
+	ctrl := &volumeController{}
+	tmpl := Must(New("guard-upload",
+		WithWebSocketDisabled(),
+		WithUpload("volume", UploadConfig{Mode: UploadModeVolume, Dir: dir, AutoUpload: true}),
+	))
+	if _, err := tmpl.Parse(`<div>{{.Path}}</div>`); err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(tmpl.Handle(ctrl, AsState(&volumeState{}),
+		WithActionGuard(func(*Context) error { return ErrNotFound })))
+	t.Cleanup(srv.Close)
+
+	var body bytes.Buffer
+	w := multipart.NewWriter(&body)
+	if err := w.WriteField("lvt-action", "upload_volume_complete"); err != nil {
+		t.Fatal(err)
+	}
+	part, err := w.CreateFormFile("volume", "x.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := part.Write([]byte("not staged")); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	req, err := http.NewRequest(http.MethodPost, srv.URL+"/", &body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", w.FormDataContentType())
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusNotFound {
+		t.Errorf("refused multipart POST: status %d, want 404", resp.StatusCode)
+	}
+	if staged, _ := filepath.Glob(filepath.Join(dir, "volume", "*")); len(staged) != 0 || ctrl.savedPath != "" {
+		t.Errorf("a refused upload staged %v (action saw %q)", staged, ctrl.savedPath)
+	}
 }
