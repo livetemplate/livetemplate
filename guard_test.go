@@ -8,7 +8,6 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
-	"time"
 
 	"github.com/livetemplate/livetemplate/internal/session"
 )
@@ -186,19 +185,4 @@ func (c *lifecycleController) OnConnect(state guardState, ctx *Context) (guardSt
 
 func (c *lifecycleController) OnDisconnect(state guardState, ctx *Context) (guardState, error) {
 	return state, nil
-}
-
-// waitFrame returns the next frame from frames, or fails after 5 seconds.
-func waitFrame(t *testing.T, frames <-chan string) string {
-	t.Helper()
-	select {
-	case f, ok := <-frames:
-		if !ok {
-			t.Fatal("the WebSocket closed")
-		}
-		return f
-	case <-time.After(5 * time.Second):
-		t.Fatal("no frame within 5s")
-	}
-	return ""
 }

@@ -58,6 +58,21 @@ func wsFrameReader(t *testing.T, ws *websocket.Conn) <-chan string {
 	return frames
 }
 
+// waitFrame returns the next frame from frames, or fails after 5 seconds.
+func waitFrame(t *testing.T, frames <-chan string) string {
+	t.Helper()
+	select {
+	case f, ok := <-frames:
+		if !ok {
+			t.Fatal("the WebSocket closed")
+		}
+		return f
+	case <-time.After(5 * time.Second):
+		t.Fatal("no frame within 5s")
+	}
+	return ""
+}
+
 // awaitWSFrame drives trigger once, re-drives it every retrigger to absorb Redis
 // SUBSCRIBE-propagation latency, and returns when a frame read from ws contains
 // want. It fails the test if a frame contains reject first (pass "" to disable
