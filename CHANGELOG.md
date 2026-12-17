@@ -5,6 +5,12 @@ All notable changes to LiveTemplate will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- **A variable assigned inside a range or with keeps its value after it.** In `{{$seen := false}}{{range .Items}}{{$seen = true}}{{end}}{{if $seen}}…{{end}}`, the page's live tree treated `{{$seen = true}}` as a new variable inside the loop, so the `if` after it saw `false`, while html/template sees `true`. An assignment now sets the variable where it was declared, as text/template does, and a range whose body assigns builds its items in order. `{{$x := …}}` inside a range still declares a new variable.
+
 ## [v0.36.0] - 2026-12-16
 
 ### Added

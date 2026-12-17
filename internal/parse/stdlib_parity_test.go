@@ -902,3 +902,36 @@ func TestStdlibParity_RangeItemsMixWith(t *testing.T) {
 		})
 	}
 }
+
+// TestStdlibParity_AssignInsideScopes: {{$x = ...}} inside a range or a
+// with sets the variable declared outside it, as text/template does, so a
+// value set in the loop is seen after it. {{$x := ...}} inside declares a
+// new variable that the outer one never sees.
+func TestStdlibParity_AssignInsideScopes(t *testing.T) {
+	many := make([]string, parallelIterateThreshold+5)
+	for i := range many {
+		many[i] = fmt.Sprintf("i%d", i)
+	}
+	tests := []struct {
+		name string
+		tmpl string
+		data interface{}
+	}{
+		{"range sets the last item", `<div>{{$a := "none"}}{{range .L}}{{$a = .}}{{end}}got={{$a}}</div>`, map[string]interface{}{"L": []string{"x", "y"}}},
+		{"range sets a flag for an if", `<div>{{$seen := false}}{{range .L}}{{if eq . "y"}}{{$seen = true}}{{end}}{{end}}{{if $seen}}yes{{else}}no{{end}}</div>`, map[string]interface{}{"L": []string{"x", "y"}}},
+		{"empty range keeps the value", `<div>{{$a := "none"}}{{range .L}}{{$a = .}}{{end}}got={{$a}}</div>`, map[string]interface{}{"L": []string{}}},
+		{"with sets it", `<div>{{$a := "none"}}{{with .W}}{{$a = .}}{{end}}got={{$a}}</div>`, map[string]interface{}{"W": "w"}},
+		{"nested range sets it", `<div>{{$a := "none"}}{{range .M}}{{range .}}{{$a = .}}{{end}}{{end}}got={{$a}}</div>`, map[string]interface{}{"M": [][]string{{"a", "b"}, {"c"}}}},
+		{"a declaration inside shadows", `<div>{{$a := "out"}}{{range .L}}{{$a := .}}{{$a = "in"}}{{end}}got={{$a}}</div>`, map[string]interface{}{"L": []string{"x"}}},
+		{"many items, in order", `<div>{{$a := "none"}}{{range .L}}{{$a = .}}{{end}}got={{$a}}</div>`, map[string]interface{}{"L": many}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			stdlib := stdlibRender(t, tt.tmpl, tt.data, nil)
+			lvt := lvtRender(t, tt.tmpl, tt.data, nil)
+			if stdlib != lvt {
+				t.Errorf("output mismatch:\n  stdlib: %q\n  lvt:    %q", stdlib, lvt)
+			}
+		})
+	}
+}

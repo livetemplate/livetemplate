@@ -91,7 +91,7 @@ func handleEmptyRange(node *parse.RangeNode, eval *evaluator, data interface{}, 
 // state crosses goroutines.
 func iterateSlice(node *parse.RangeNode, collection reflect.Value, eval *evaluator, data interface{}, parentVarCtx *varContext, hasVarDecls bool, ctx *Context) (*TreeNode, error) {
 	n := collection.Len()
-	if n >= parallelIterateThreshold {
+	if n >= parallelIterateThreshold && !assignsVars(node.List) {
 		return iterateSliceParallel(node, collection, eval, data, parentVarCtx, hasVarDecls, ctx, n)
 	}
 	itemsWithStatics := make([]rangeItemWithStatics, 0, n)
