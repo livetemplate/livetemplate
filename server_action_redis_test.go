@@ -14,6 +14,9 @@ import (
 type reentrantSubController struct{}
 
 func (c *reentrantSubController) Join(state testHandleState, ctx *Context) (testHandleState, error) {
+	if ctx.UserID() != "reentrant-u" {
+		return state, fmt.Errorf("the server action ran with user ID %q", ctx.UserID())
+	}
 	if err := ctx.Subscribe("fresh-room"); err != nil {
 		return state, err
 	}

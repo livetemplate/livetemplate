@@ -655,9 +655,9 @@ func (b *RedisBroadcaster) dropConfirm(kind subKind, channel string, ch chan str
 	}
 }
 
-// confirm wakes every caller waiting for the (P)SUBSCRIBE of channel. Redis
-// handles one connection's commands in order, so a confirmation also covers
-// every waiter whose command was sent before it.
+// confirm wakes every caller waiting for the (P)SUBSCRIBE of channel. One
+// confirmation is enough for all of them: once Redis confirms any of their
+// commands, the channel is subscribed.
 func (b *RedisBroadcaster) confirm(kind subKind, channel string) {
 	key := confirmKey(kind, channel)
 	b.confirmMu.Lock()
@@ -823,12 +823,14 @@ func (b *RedisBroadcaster) trySubscribe(channel, label string, kind subKind) err
 		b.dropConfirm(kind, channel, confirmed)
 		return fmt.Errorf("failed to subscribe to %s channel: %w", label, err)
 	}
+	timer := time.NewTimer(subscribeConfirmTimeout)
+	defer timer.Stop()
 	select {
 	case <-confirmed:
 	case <-b.ctx.Done():
 		b.dropConfirm(kind, channel, confirmed)
 		return fmt.Errorf("context cancelled while waiting for %s channel subscribe: %w", label, b.ctx.Err())
-	case <-time.After(subscribeConfirmTimeout):
+	case <-timer.C:
 		// The SUBSCRIBE was sent and may still land, so keep counting it:
 		// an error here would leave a Redis subscription nobody unsubscribes.
 		b.dropConfirm(kind, channel, confirmed)
@@ -995,6 +997,7 @@ func (b *RedisBroadcaster) processMessages() {
 				continue
 			}
 
+			// Unsubscribe confirmations and any other type need no action.
 			switch m := redisMsg.(type) {
 			case *redis.Subscription:
 				switch m.Kind {
