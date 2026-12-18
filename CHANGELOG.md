@@ -5,6 +5,17 @@ All notable changes to LiveTemplate will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- **`WithActionGuard(func(*Context) error)` checks every action a client sends.** It runs before each WebSocket action, HTTP POST action, and upload start and completion, and only for an action the controller has. A multipart POST passes it before any file part is staged. An error refuses the action: the method does not run and the state stays as it was. `ErrNotFound` answers an HTTP POST with 404; any other refusal shows as the `_general` error, and a WebSocket stays open. Mount, navigation and server-triggered actions are not guarded. See "Checking every action with one guard" in the controller reference.
+
+### Fixed
+
+- **Typed form values survive an element inserted mid-form.** The pinned client is now v0.36.2. When a re-render inserted an element in the middle of a form, such as a warning after a failed submit, the fields after it lost what the user typed. The client now pairs a named field by its name, and a field whose value attribute did not change keeps the user's text. A changed `value` attribute or `data-lvt-force-update` still applies the server's value.
+- **A client can no longer run `Mount`, `OnConnect` or `OnDisconnect` by naming it as an action.** They have the action signature, so `{"action":"mount"}` ran Mount. They are now never actions.
+
 ## [v0.36.1] - 2026-12-17
 
 ### Fixed
