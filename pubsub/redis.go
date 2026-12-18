@@ -75,10 +75,12 @@ type RedisBroadcaster struct {
 	wg                 sync.WaitGroup
 	mu                 sync.RWMutex
 	closed             bool
-	reconnecting       bool           // True while reconnect() is in its sleep/SUBSCRIBE window (pubsub is nil)
-	reconnectDelay     time.Duration  // Delay before reconnecting after subscription failure (default: 1s)
-	subscribedChannels map[string]int // Reference counts for dynamic exact-SUBSCRIBE channels (reconnect replay + 0→1 / 1→0 SUBSCRIBE/UNSUBSCRIBE gating)
-	subscribedPatterns map[string]int // Parallel to subscribedChannels for PSUBSCRIBE glob channels — replayed via PSubscribe in reconnect(), same 0→1 / 1→0 gating
+	reconnecting       bool          // True while reconnect() is in its sleep/SUBSCRIBE window (pubsub is nil)
+	reconnectDelay     time.Duration // Delay before reconnecting after subscription failure (default: 1s)
+	confirmMu          sync.Mutex
+	confirmWaiters     map[string][]chan struct{} // Callers of trySubscribe waiting for Redis to confirm a (P)SUBSCRIBE, keyed by confirmKey
+	subscribedChannels map[string]int             // Reference counts for dynamic exact-SUBSCRIBE channels (reconnect replay + 0→1 / 1→0 SUBSCRIBE/UNSUBSCRIBE gating)
+	subscribedPatterns map[string]int             // Parallel to subscribedChannels for PSUBSCRIBE glob channels — replayed via PSubscribe in reconnect(), same 0→1 / 1→0 gating
 
 	// seenRing dedups the SUBSCRIBE+PSUBSCRIBE double-fire by (instanceID, seq); touched only on the serialized processMessages goroutine ⇒ lock-free. See phase-3.md / the seq field constraints.
 	seenRing seenRing
@@ -152,6 +154,7 @@ func NewRedisBroadcaster(client redis.UniversalClient, opts ...RedisBroadcasterO
 		ctx:                ctx,
 		cancel:             cancel,
 		reconnectDelay:     1 * time.Second, // Default: 1 second
+		confirmWaiters:     make(map[string][]chan struct{}),
 		subscribedChannels: make(map[string]int),
 		subscribedPatterns: make(map[string]int),
 	}
@@ -609,6 +612,63 @@ func redisSubscribe(ctx context.Context, ps *redis.PubSub, kind subKind, name st
 	return ps.Subscribe(ctx, name)
 }
 
+// subscribeConfirmTimeout bounds how long trySubscribe waits for Redis to
+// confirm a (P)SUBSCRIBE. Redis confirms in well under a millisecond, so
+// reaching it means the connection is stalled.
+const subscribeConfirmTimeout = 2 * time.Second
+
+func confirmKey(kind subKind, channel string) string {
+	if kind == subPattern {
+		return "p:" + channel
+	}
+	return "s:" + channel
+}
+
+// expectConfirm registers a waiter that confirm closes when Redis confirms
+// the (P)SUBSCRIBE of channel. Register it before sending the command, so
+// the confirmation cannot arrive first.
+func (b *RedisBroadcaster) expectConfirm(kind subKind, channel string) chan struct{} {
+	ch := make(chan struct{})
+	key := confirmKey(kind, channel)
+	b.confirmMu.Lock()
+	b.confirmWaiters[key] = append(b.confirmWaiters[key], ch)
+	b.confirmMu.Unlock()
+	return ch
+}
+
+// dropConfirm removes a waiter that will no longer wait.
+func (b *RedisBroadcaster) dropConfirm(kind subKind, channel string, ch chan struct{}) {
+	key := confirmKey(kind, channel)
+	b.confirmMu.Lock()
+	defer b.confirmMu.Unlock()
+	waiters := b.confirmWaiters[key]
+	for i, w := range waiters {
+		if w == ch {
+			waiters = append(waiters[:i], waiters[i+1:]...)
+			break
+		}
+	}
+	if len(waiters) == 0 {
+		delete(b.confirmWaiters, key)
+	} else {
+		b.confirmWaiters[key] = waiters
+	}
+}
+
+// confirm wakes every caller waiting for the (P)SUBSCRIBE of channel. Redis
+// handles one connection's commands in order, so a confirmation also covers
+// every waiter whose command was sent before it.
+func (b *RedisBroadcaster) confirm(kind subKind, channel string) {
+	key := confirmKey(kind, channel)
+	b.confirmMu.Lock()
+	waiters := b.confirmWaiters[key]
+	delete(b.confirmWaiters, key)
+	b.confirmMu.Unlock()
+	for _, w := range waiters {
+		close(w)
+	}
+}
+
 // redisUnsubscribe issues the kind's unsubscribe verb on ps (PUNSUBSCRIBE vs
 // UNSUBSCRIBE).
 func redisUnsubscribe(ctx context.Context, ps *redis.PubSub, kind subKind, name string) error {
@@ -754,8 +814,28 @@ func (b *RedisBroadcaster) trySubscribe(channel, label string, kind subKind) err
 		h()
 	}
 
+	// go-redis writes the (P)SUBSCRIBE and returns without waiting for Redis
+	// to process it, so a message published from another connection right
+	// after this returns could be dropped. Wait for Redis's confirmation,
+	// which the processMessages pump hands over.
+	confirmed := b.expectConfirm(kind, channel)
 	if err := redisSubscribe(b.ctx, pubsub, kind, channel); err != nil {
+		b.dropConfirm(kind, channel, confirmed)
 		return fmt.Errorf("failed to subscribe to %s channel: %w", label, err)
+	}
+	select {
+	case <-confirmed:
+	case <-b.ctx.Done():
+		b.dropConfirm(kind, channel, confirmed)
+		return fmt.Errorf("context cancelled while waiting for %s channel subscribe: %w", label, b.ctx.Err())
+	case <-time.After(subscribeConfirmTimeout):
+		// The SUBSCRIBE was sent and may still land, so keep counting it:
+		// an error here would leave a Redis subscription nobody unsubscribes.
+		b.dropConfirm(kind, channel, confirmed)
+		slog.Warn("No confirmation from Redis for "+label+" channel subscribe; messages published before it lands are lost",
+			slog.String("component", "redis_broadcaster"),
+			slog.String("channel", channel),
+			slog.Duration("waited", subscribeConfirmTimeout))
 	}
 
 	b.mu.Lock()
@@ -885,7 +965,7 @@ func (b *RedisBroadcaster) processMessages() {
 			slog.String("instance_id", b.instanceID))
 		return
 	}
-	ch := b.pubsub.Channel()
+	ch := b.pubsub.ChannelWithSubscriptions()
 	b.mu.RUnlock()
 
 	for {
@@ -909,16 +989,26 @@ func (b *RedisBroadcaster) processMessages() {
 				// Update channel reference after reconnect
 				b.mu.RLock()
 				if b.pubsub != nil {
-					ch = b.pubsub.Channel()
+					ch = b.pubsub.ChannelWithSubscriptions()
 				}
 				b.mu.RUnlock()
 				continue
 			}
 
-			if err := b.handleMessage(redisMsg); err != nil {
-				slog.Error("Failed to handle message",
-					slog.String("component", "redis_broadcaster"),
-					slog.Any("error", err))
+			switch m := redisMsg.(type) {
+			case *redis.Subscription:
+				switch m.Kind {
+				case "subscribe":
+					b.confirm(subExact, m.Channel)
+				case "psubscribe":
+					b.confirm(subPattern, m.Channel)
+				}
+			case *redis.Message:
+				if err := b.handleMessage(m); err != nil {
+					slog.Error("Failed to handle message",
+						slog.String("component", "redis_broadcaster"),
+						slog.Any("error", err))
+				}
 			}
 		}
 	}
@@ -1107,10 +1197,10 @@ func dispatchTypedMessage[T any](redisMsg *redis.Message, getHandler func() func
 //     can short-circuit a long reconnectDelay.
 //  3. Issue Redis SUBSCRIBE + Receive (connectivity smoke-test) outside any
 //     lock, then PSUBSCRIBE the snapshotted patterns onto the SAME new
-//     PubSub. No second Receive: adding a pattern to a PubSub is the same
-//     fire-then-.Channel()-drains-the-confirmation model as the live
-//     dynamic-add path in trySubscribe (which also issues no Receive); the
-//     single Receive exists only to fail fast if the connection is dead.
+//     PubSub. No second Receive: the processMessages pump reads the
+//     psubscribe confirmations, and no caller waits for them, because the
+//     patterns were already counted. The single Receive exists only to fail
+//     fast if the connection is dead.
 //  4. Re-acquire the lock; if Close() raced ahead, tear down the new
 //     pubsub. Otherwise install it as the live one.
 //  5. On every exit path, clear b.reconnecting via deferred unlock so
@@ -1179,9 +1269,9 @@ func (b *RedisBroadcaster) reconnect() error {
 	}
 
 	// Replay patterns onto the SAME new PubSub; no extra Receive — the
-	// .Channel() pump drains the psubscribe confirmation (go-redis v9.17.2;
-	// re-verify this if the go.mod go-redis version bumps). Failure → tear
-	// down so the caller re-drives reconnect, as for Subscribe above.
+	// pump's ChannelWithSubscriptions reads the psubscribe confirmations,
+	// which wake no waiter here. Failure → tear down so the caller re-drives
+	// reconnect, as for Subscribe above.
 	if len(patterns) > 0 {
 		if err := newPubSub.PSubscribe(b.ctx, patterns...); err != nil {
 			_ = newPubSub.Close()

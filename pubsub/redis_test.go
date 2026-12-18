@@ -2,6 +2,7 @@ package pubsub
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 	"sync"
 	"testing"
@@ -21,19 +22,6 @@ var errTestHandlerNilMsg = errors.New("test handler received nil message")
 // for slow CI runners while still failing fast on a real bug; all callers
 // today share the same budget so it lives in one place.
 const waitForTimeout = 2 * time.Second
-
-// subscribeAckWindow is the brief delay after SubscribeToGroup/SubscribeToUser/
-// SubscribeToServerAction/SubscribeToGroupAction returns. Unlike top-level
-// Subscribe() (which calls pubsub.Receive() to wait for Redis to ACK the
-// SUBSCRIBE), subscribeTo() only writes the SUBSCRIBE bytes — Redis processes
-// them async on its end. A test that publishes on the new channel without
-// this gap can race the SUBSCRIBE round-trip on a separate connection and
-// silently drop the message. 50ms is plenty above Redis's sub-ms processing
-// time (the original tests used 100ms; this trims that excess while keeping
-// a comfortable margin). Worth a follow-up to consider adding Receive() to
-// subscribeTo for symmetry with Subscribe — that would let the helper drop
-// to zero.
-const subscribeAckWindow = 50 * time.Millisecond
 
 // waitFor replaces time.Sleep-based synchronization when an observable state
 // change (e.g. reconnect completion, message arrival) is the real trigger.
@@ -297,11 +285,6 @@ func TestRedisBroadcaster_GroupBroadcast(t *testing.T) {
 		t.Fatalf("SubscribeToGroup failed: %v", err)
 	}
 
-	// Wait for Redis to ACK the SUBSCRIBE (subscribeTo doesn't Receive — see
-	// subscribeAckWindow). Without this gap, a publish on a separate connection
-	// can race the SUBSCRIBE registration and the message is silently dropped.
-	time.Sleep(subscribeAckWindow)
-
 	// Publish to group
 	payload := []byte(`{"test": "group-data"}`)
 	if err := broadcaster1.PublishToGroup("group-123", payload); err != nil {
@@ -377,14 +360,10 @@ func TestRedisBroadcaster_UserBroadcast(t *testing.T) {
 		t.Fatalf("Subscribe failed: %v", err)
 	}
 
-	// SubscribeToUser writes SUBSCRIBE bytes synchronously; the ACK is gated
-	// by the subscribeAckWindow sleep below.
+	// SubscribeToUser returns once Redis confirms the SUBSCRIBE.
 	if err := broadcaster2.SubscribeToUser("user-456"); err != nil {
 		t.Fatalf("SubscribeToUser failed: %v", err)
 	}
-
-	// Wait for Redis to ACK the SUBSCRIBE (see subscribeAckWindow).
-	time.Sleep(subscribeAckWindow)
 
 	// Publish to user
 	payload := []byte(`{"test": "user-data"}`)
@@ -795,9 +774,6 @@ func TestRedisBroadcaster_CrossInstanceGroupBroadcast(t *testing.T) {
 		t.Fatalf("SubscribeToGroup failed: %v", err)
 	}
 
-	// Wait for Redis to ACK the SUBSCRIBE (see subscribeAckWindow).
-	time.Sleep(subscribeAckWindow)
-
 	// Instance A publishes to that group
 	if err := instanceA.PublishToGroup("tenant-42", []byte(`{"update": "new-data"}`)); err != nil {
 		t.Fatalf("PublishToGroup failed: %v", err)
@@ -865,9 +841,6 @@ func TestRedisBroadcaster_UnsubscribedGroupNotReceived(t *testing.T) {
 	if err := subscriber.SubscribeToGroup("group-A"); err != nil {
 		t.Fatalf("SubscribeToGroup failed: %v", err)
 	}
-
-	// Wait for Redis to ACK the SUBSCRIBE (see subscribeAckWindow).
-	time.Sleep(subscribeAckWindow)
 
 	// Publish to group-B first, then group-A. Both publishes use the same
 	// Redis connection ordering, so by the time group-A's message arrives at
@@ -1659,9 +1632,6 @@ func TestRedisBroadcaster_RefcountSurvivesUnsubscribeUntilZero(t *testing.T) {
 		t.Fatalf("second SubscribeToGroup failed: %v", err)
 	}
 
-	// Wait for Redis to ACK the first SUBSCRIBE (see subscribeAckWindow).
-	time.Sleep(subscribeAckWindow)
-
 	// First "connection" disconnects.
 	if err := subscriber.UnsubscribeFromGroup("shared"); err != nil {
 		t.Fatalf("first UnsubscribeFromGroup failed: %v", err)
@@ -1780,5 +1750,82 @@ func TestRedisBroadcaster_ReconnectPreservesPatternSubscriptions(t *testing.T) {
 	defer mu.Unlock()
 	if topicMsgs[0].Topic != "room/42" {
 		t.Fatalf("expected Topic=room/42 (concrete published over the replayed room/* PSUBSCRIBE), got %q", topicMsgs[0].Topic)
+	}
+}
+
+// TestSubscribeTo_ReturnsOnlyOnceRedisHasTheSubscription: a message published
+// from another connection right after a dynamic subscribe returns must arrive.
+// Each name is new, so every subscribe is a real SUBSCRIBE or PSUBSCRIBE.
+func TestSubscribeTo_ReturnsOnlyOnceRedisHasTheSubscription(t *testing.T) {
+	client := getTestRedisClient(t)
+	defer func() {
+		if err := client.Close(); err != nil {
+			t.Errorf("Failed to close client: %v", err)
+		}
+	}()
+	publisher := NewRedisBroadcaster(client)
+	defer func() { _ = publisher.Close() }()
+	subscriber := NewRedisBroadcaster(client)
+	defer func() { _ = subscriber.Close() }()
+
+	var mu sync.Mutex
+	got := map[string]bool{}
+	record := func(key string) {
+		mu.Lock()
+		got[key] = true
+		mu.Unlock()
+	}
+	if err := subscriber.RegisterServerActionHandler(func(msg *ServerActionMessage) error {
+		record("user:" + msg.UserID)
+		return nil
+	}); err != nil {
+		t.Fatalf("RegisterServerActionHandler failed: %v", err)
+	}
+	if err := subscriber.RegisterTopicActionHandler(func(msg *GroupActionMessage) error {
+		record("topic:" + msg.Topic)
+		return nil
+	}); err != nil {
+		t.Fatalf("RegisterTopicActionHandler failed: %v", err)
+	}
+	if err := subscriber.Subscribe(func(*BroadcastMessage) error { return nil }); err != nil {
+		t.Fatalf("Subscribe failed: %v", err)
+	}
+
+	const n = 100
+	var want []string
+	for i := 0; i < n; i++ {
+		user := fmt.Sprintf("early-user-%d", i)
+		if err := subscriber.SubscribeToServerAction(user); err != nil {
+			t.Fatalf("SubscribeToServerAction(%s) failed: %v", user, err)
+		}
+		if err := publisher.PublishServerAction(user, "ping", nil); err != nil {
+			t.Fatalf("PublishServerAction(%s) failed: %v", user, err)
+		}
+		want = append(want, "user:"+user)
+
+		if err := subscriber.SubscribeToTopicPattern(fmt.Sprintf("early-%d/*", i)); err != nil {
+			t.Fatalf("SubscribeToTopicPattern(%d) failed: %v", i, err)
+		}
+		topic := fmt.Sprintf("early-%d/room", i)
+		if err := publisher.PublishToTopic(topic, "ping", nil); err != nil {
+			t.Fatalf("PublishToTopic(%s) failed: %v", topic, err)
+		}
+		want = append(want, "topic:"+topic)
+	}
+
+	var missing []string
+	waitFor(func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		missing = missing[:0]
+		for _, k := range want {
+			if !got[k] {
+				missing = append(missing, k)
+			}
+		}
+		return len(missing) == 0
+	})
+	if len(missing) > 0 {
+		t.Fatalf("%d of %d messages published right after their subscribe were lost, e.g. %v", len(missing), len(want), missing[:min(5, len(missing))])
 	}
 }

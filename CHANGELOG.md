@@ -5,6 +5,13 @@ All notable changes to LiveTemplate will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- **A message published right after a WebSocket connects is no longer lost with Redis.** The Redis broadcaster sent each per-connection SUBSCRIBE without waiting for Redis to confirm it. A server action or broadcast published from another instance in that moment could be dropped. Each subscribe now returns once Redis confirms it. If no confirmation arrives in 2 seconds, it logs a warning and continues as before.
+- **A server action delivered through Redis is no longer undone by the user's next action.** It ran outside the connection's event loop. The loop kept the old state, and the next client action started from it. It now runs in each connection's event loop, like group actions, topic actions and an in-process `TriggerAction`. A `ctx.Subscribe` inside such an action no longer stalls the Redis receive loop. As with other dispatched actions, a server action that returns an error leaves the state unchanged and sends no update.
+
 ## [v0.37.1] - 2026-12-18
 
 ### Fixed
