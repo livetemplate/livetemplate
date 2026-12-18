@@ -147,6 +147,21 @@ jobs:
         repository: livetemplate/lvt
         path: lvt
 
+    # A docs branch that uses a new lvt/testing helper builds only with the lvt
+    # branch that adds it.
+    - name: Use matching LVT branch if available
+      working-directory: lvt
+      env:
+        LVT_REF: ${{ github.head_ref || github.ref_name }}
+      run: |
+        if git ls-remote --exit-code --heads origin "$LVT_REF" >/dev/null 2>&1; then
+          echo "Using livetemplate/lvt branch: $LVT_REF"
+          git fetch origin "$LVT_REF" --depth=1
+          git checkout FETCH_HEAD
+        else
+          echo "No matching livetemplate/lvt branch for $LVT_REF; using default branch"
+        fi
+
     - name: Checkout docs
       uses: actions/checkout@v4
       with:
