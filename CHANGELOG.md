@@ -5,6 +5,12 @@ All notable changes to LiveTemplate will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- **A successful submit unticks the checkboxes the user ticked.** The pinned client is now v0.37.0. After a successful submit the form resets, but a checkbox the user ticked stayed ticked and a radio group stayed on the user's choice. They now go back to what the server rendered. A failed submit still keeps them.
+
 ## [v0.37.0] - 2026-12-18
 
 ### Added
