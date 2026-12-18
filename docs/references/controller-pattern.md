@@ -116,7 +116,7 @@ Action names are case-insensitive and support both camelCase and snake_case.
 
 ## Lifecycle Methods
 
-LiveTemplate provides lifecycle hooks for initialization and connection management.
+LiveTemplate provides lifecycle hooks for initialization and connection management. `Mount`, `OnConnect` and `OnDisconnect` are never actions: a client that sends the action `mount` gets "method not found", not a second Mount.
 
 ### Mount
 
@@ -567,6 +567,24 @@ handler := tmpl.Handle(controller, livetemplate.AsState(initialState))
 // Mount to HTTP server
 http.Handle("/", handler)
 ```
+
+### Checking every action with one guard
+
+`WithActionGuard` runs a function before each action a client sends: a WebSocket action, an HTTP POST action, and an upload's start and completion. A multipart POST passes it before any file part is staged. There the guard sees the action name `upload` (and `upload_start` when a WebSocket upload starts), since the real name is not read yet, and a refusal answers 404 for `ErrNotFound` or 403 otherwise. The action the POST names then passes the guard again by its own name, so a guard that decides by action name sees it. Use it for a rule that must hold for every action of the page, such as "this visitor may still use this page", so no action can forget it:
+
+```go
+handler := tmpl.Handle(controller, livetemplate.AsState(initialState),
+    livetemplate.WithActionGuard(func(ctx *livetemplate.Context) error {
+        if !mayUse(ctx.UserID(), ctx.ConnectRequest()) {
+            return livetemplate.ErrNotFound
+        }
+        return nil
+    }))
+```
+
+An error refuses the action: the method does not run and the state stays as it was. `ErrNotFound` answers an HTTP POST with 404. Any other error, and every refusal on a WebSocket, shows as the `_general` error, and the socket stays open. The guard runs only for an action the controller has, so a made-up action name never runs it. `Mount`, navigation and actions the server triggers (`TriggerAction`, a publish to a topic) are not guarded.
+
+The guard checks when the action arrives. A change that lands between the guard's check and the action's own writes still lets that one action through.
 
 ### Serving static assets alongside the app
 

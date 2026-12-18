@@ -188,6 +188,7 @@ func createWithBodyVarCtx(data interface{}, parentVarCtx *varContext, newDot int
 		parent: parent,
 		vars:   copiedVars,
 		dot:    newDot,
+		outer:  parentVarCtx,
 	}
 }
 
@@ -202,6 +203,7 @@ func buildRangeItemVarCtx(node *parse.RangeNode, indexOrKey interface{}, item in
 		parent: parentData,
 		vars:   newOrderedVars(),
 		dot:    item,
+		outer:  parentVarCtx,
 	}
 
 	// Copy inherited variables from parent scope
@@ -213,14 +215,15 @@ func buildRangeItemVarCtx(node *parse.RangeNode, indexOrKey interface{}, item in
 
 	// Populate range-declared variables (override inherited if same name)
 	if hasVarDecls && len(node.Pipe.Decl) >= 1 {
+		bind := vc.declare
+		if node.Pipe.IsAssign { // {{range $e = .L}} sets the outer $e
+			bind = vc.assign
+		}
 		if len(node.Pipe.Decl) == 1 {
-			varName := strings.TrimPrefix(node.Pipe.Decl[0].Ident[0], "$")
-			vc.vars.Set(varName, item)
+			bind(strings.TrimPrefix(node.Pipe.Decl[0].Ident[0], "$"), item)
 		} else {
-			indexKeyVar := strings.TrimPrefix(node.Pipe.Decl[0].Ident[0], "$")
-			valueVar := strings.TrimPrefix(node.Pipe.Decl[1].Ident[0], "$")
-			vc.vars.Set(indexKeyVar, indexOrKey)
-			vc.vars.Set(valueVar, item)
+			bind(strings.TrimPrefix(node.Pipe.Decl[0].Ident[0], "$"), indexOrKey)
+			bind(strings.TrimPrefix(node.Pipe.Decl[1].Ident[0], "$"), item)
 		}
 	}
 

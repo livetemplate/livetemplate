@@ -16,6 +16,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Breaking: `WithTabSyncDisabled()`.** Delete the call. No field syncs without the `sync` word.
 
+## [v0.37.0] - 2026-12-18
+
+### Added
+
+- **`WithActionGuard(func(*Context) error)` checks every action a client sends.** It runs before each WebSocket action, HTTP POST action, and upload start and completion, and only for an action the controller has. A multipart POST passes it before any file part is staged. An error refuses the action: the method does not run and the state stays as it was. `ErrNotFound` answers an HTTP POST with 404; any other refusal shows as the `_general` error, and a WebSocket stays open. Mount, navigation and server-triggered actions are not guarded. See "Checking every action with one guard" in the controller reference.
+
+### Fixed
+
+- **Typed form values survive an element inserted mid-form.** The pinned client is now v0.36.2. When a re-render inserted an element in the middle of a form, such as a warning after a failed submit, the fields after it lost what the user typed. The client now pairs a named field by its name, and a field whose value attribute did not change keeps the user's text. A changed `value` attribute or `data-lvt-force-update` still applies the server's value.
+- **A client can no longer run `Mount`, `OnConnect` or `OnDisconnect` by naming it as an action.** They have the action signature, so `{"action":"mount"}` ran Mount. They are now never actions.
+
+## [v0.36.1] - 2026-12-17
+
+### Fixed
+
+- **A variable assigned inside a range or with keeps its value after it.** In `{{$seen := false}}{{range .Items}}{{$seen = true}}{{end}}{{if $seen}}…{{end}}`, the page's live tree treated `{{$seen = true}}` as a new variable inside the loop, so the `if` after it saw `false`, while html/template sees `true`. An assignment now sets the variable where it was declared, as text/template does, and a range whose body assigns builds its items in order. `{{$x := …}}` inside a range still declares a new variable.
+
 ## [v0.36.0] - 2026-12-16
 
 ### Added

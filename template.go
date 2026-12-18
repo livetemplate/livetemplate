@@ -2010,6 +2010,7 @@ func (t *Template) Handle(controller interface{}, state State, opts ...HandleOpt
 		tempFileManager:   tempFileManager,
 		needsStreaming:    uploadConfigsNeedStreaming(t.config.UploadConfigs),
 		ephemeralSweepTTL: sweepTTL,
+		actionGuard:       config.actionGuard,
 		shutdownChan:      make(chan struct{}),
 	}
 
@@ -2075,6 +2076,32 @@ type HandleOption func(*handleConfig)
 
 type handleConfig struct {
 	ephemeralSweepTTL time.Duration
+	actionGuard       func(ctx *Context) error
+}
+
+// WithActionGuard runs guard before each action a client sends: a
+// WebSocket action, an HTTP POST action, and an upload's start and
+// completion. An error refuses the action: the controller method does not
+// run and the state stays as it was. ErrNotFound answers an HTTP POST with
+// 404; any other error, and every refusal on a WebSocket, shows as the
+// "_general" error. Mount, navigation and actions the server triggers
+// (TriggerAction, a publish to a topic) are not guarded.
+//
+// Use it for a check that must hold for every action of a handler, such as
+// whether the visitor may still use the page they opened, so no action can
+// forget it. The guard runs only for an action the controller has, so a
+// client cannot make it run with a made-up action name.
+//
+// Uploads are checked before any file is read, so the guard sees no real
+// action name there: "upload_start" when a WebSocket upload starts, and
+// "upload" for a multipart POST to a handler with uploads, before its parts
+// are read. The action the POST names then passes the guard again by its
+// own name. A multipart POST refused before its parts are read answers 404
+// for ErrNotFound and 403 otherwise.
+func WithActionGuard(guard func(ctx *Context) error) HandleOption {
+	return func(c *handleConfig) {
+		c.actionGuard = guard
+	}
 }
 
 // WithEphemeralSweepTTL sets how long an idle HTTP template cache entry survives
