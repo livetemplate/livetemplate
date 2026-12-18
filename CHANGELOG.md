@@ -9,12 +9,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- **Breaking: a field asks for tab sync with `lvt:"persist,sync"`.** In v0.35.0 and v0.36.0 every `lvt:"persist"` field followed the session's other open tabs. Values that belong to one tab followed too, such as a search or the row that a delete dialog asks about. Now `lvt:"persist"` only saves the field, as it did before v0.35.0. Add the word `sync` to each field that must follow. A tab that follows takes only those fields and keeps its own value of the others.
+- **Breaking: a field asks for tab sync with `lvt:"persist,sync"`.** From v0.35.0 to v0.37.2 every `lvt:"persist"` field followed the session's other open tabs. Values that belong to one tab followed too, such as a search or the row that a delete dialog asks about. Now `lvt:"persist"` only saves the field, as it did before v0.35.0. Add the word `sync` to each field that must follow. A tab that follows takes only those fields and keeps its own value of the others.
 - **An unknown word in the tag no longer drops the field.** `lvt:"persist,snyc"` still saves the field, and one warning in the log shows the tag and the words it accepts.
 
 ### Removed
 
 - **Breaking: `WithTabSyncDisabled()`.** Delete the call. No field syncs without the `sync` word.
+
+## [v0.37.2] - 2026-12-18
+
+### Fixed
+
+- **A message published right after a WebSocket connects is no longer lost with Redis.** The Redis broadcaster sent each per-connection SUBSCRIBE without waiting for Redis to confirm it. A server action or broadcast published from another instance in that moment could be dropped. Each subscribe now returns once Redis confirms it. If no confirmation arrives in 2 seconds, it logs a warning and continues as before.
+- **A server action delivered through Redis is no longer undone by the user's next action.** It ran outside the connection's event loop. The loop kept the old state, and the next client action started from it. It now runs in each connection's event loop, like group actions, topic actions and an in-process `TriggerAction`. A `ctx.Subscribe` inside such an action no longer stalls the Redis receive loop. As with other dispatched actions, a server action that returns an error leaves the state unchanged and sends no update.
+
+## [v0.37.1] - 2026-12-18
+
+### Fixed
+
+- **A successful submit unticks the checkboxes the user ticked.** The pinned client is now v0.37.0. After a successful submit the form resets, but a checkbox the user ticked stayed ticked and a radio group stayed on the user's choice. They now go back to what the server rendered. A failed submit still keeps them.
 
 ## [v0.37.0] - 2026-12-18
 

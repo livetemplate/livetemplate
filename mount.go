@@ -3105,10 +3105,12 @@ func (h *liveHandler) handleTopicActionMessage(msg *pubsub.GroupActionMessage) e
 
 // handleServerActionMessage handles incoming server action messages from other instances.
 //
-// This is called by the RedisBroadcaster subscriber when a server action message is received.
-// It dispatches to the matching controller method and sends updates to local connections for the target user.
+// The RedisBroadcaster's receive loop calls it. Like group and topic actions,
+// it enqueues the action on each of the user's local connections, so each one
+// runs it in its own event loop against its own state. Running the action
+// here would leave that event loop's state stale, and a ctx.Subscribe inside
+// the action would wait on the receive loop that is running it.
 func (h *liveHandler) handleServerActionMessage(msg *pubsub.ServerActionMessage) error {
-	// Get all connections for this user
 	connections := h.registry.GetByUser(msg.UserID)
 	if len(connections) == 0 {
 		slog.Debug("No local connections for server action",
@@ -3118,140 +3120,18 @@ func (h *liveHandler) handleServerActionMessage(msg *pubsub.ServerActionMessage)
 		return nil
 	}
 
-	slog.Debug("Handling server action",
+	for _, conn := range connections {
+		conn.EnqueueDispatch(&session.DispatchRequest{
+			Action: msg.Action,
+			Data:   msg.Data,
+		})
+	}
+
+	slog.Debug("Enqueued server action for local connections",
 		slog.String("component", "pubsub_handler"),
 		slog.String("user_id", msg.UserID),
 		slog.String("action", msg.Action),
 		slog.Int("connection_count", len(connections)))
-
-	// Process action for each connection.
-	// Track last successful state per groupID for deduped persistence.
-	var errCount int
-	groupStates := make(map[string]interface{})
-	for _, conn := range connections {
-		// Create connection state for this action
-		state := &connState{
-			state:    conn.State, // conn.State holds the typed state
-			messages: make(map[string]string),
-			groupID:  conn.GroupID,
-		}
-
-		// Create context with timeout for server-initiated actions
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-
-		// Create Context for action dispatch.
-		//
-		// Asymmetry note: this actionCtx has a live Session attached, so
-		// a server-action handler can chain session.TriggerAction(...) to
-		// re-enqueue more dispatches. The pendingTopicPublishes() drop below
-		// only catches ctx.Publish calls — it does not intercept chained
-		// TriggerAction calls, which bypass the publish queue entirely and
-		// go straight to EnqueueDispatch. In practice this is not a footgun
-		// because chained TriggerAction requires explicit caller intent and
-		// each hop still runs through the per-connection event loop (no
-		// unbounded recursion on a single goroutine), but handlers that
-		// recursively trigger themselves will loop until the session
-		// disconnects. The dispatched-flagged session emits an observability
-		// log on chained TriggerAction (#337).
-		actionCtx := NewContext(ctx, msg.Action, msg.Data).withConnectRequest(conn.Request)
-		actionCtx = actionCtx.WithUserID(msg.UserID)
-		actionCtx = actionCtx.WithGroupID(conn.GroupID)
-		actionCtx = actionCtx.WithTopicSubscriber(h.topicSubscriberFor(conn, nil))
-		actionCtx = actionCtx.WithFlashSetter(state)
-		actionCtx = actionCtx.WithSession(newLocalSessionFromDispatched(h, conn.GroupID))
-
-		// Dispatch action using Controller+State pattern
-		newState, actionErr := h.dispatch(state.state, actionCtx)
-		cancel()
-
-		if actionErr != nil {
-			// Handle errors
-			switch e := actionErr.(type) {
-			case FieldError:
-				state.setError(e.Field, e.Message)
-			case MultiError:
-				for _, fieldErr := range e {
-					state.setError(fieldErr.Field, fieldErr.Message)
-				}
-			default:
-				if !errors.Is(actionErr, ErrMethodNotFound) {
-					slog.Warn("Action dispatch failed",
-						slog.String("component", "pubsub_handler"),
-						slog.String("user_id", msg.UserID),
-						slog.String("action", msg.Action),
-						slog.Any("error", actionErr))
-					errCount++
-					continue
-				}
-			}
-		} else {
-			state.state = newState
-			conn.State = newState
-			groupStates[conn.GroupID] = newState
-		}
-
-		// Chained Publish calls from server-initiated actions are
-		// intentionally not processed. Server actions already fan out to all
-		// the user's connections via this loop, and chaining Publish on top
-		// would cause duplicate fan-out plus storm risk — matching the
-		// behavior of handleDispatchedAction above. Log them so the failure
-		// is observable instead of silent.
-		if dropped := actionCtx.pendingTopicPublishes(); len(dropped) > 0 {
-			slog.Error("Publish calls inside a server-initiated action are ignored (prevents fan-out amplification and broadcast storms)",
-				slog.String("component", "pubsub_handler"),
-				slog.String("action", msg.Action),
-				slog.String("user_id", msg.UserID),
-				slog.Int("dropped_count", len(dropped)))
-		}
-
-		if dropped := actionCtx.pendingAsyncOps(); len(dropped) > 0 {
-			slog.Warn("Async() calls inside a server-initiated action are ignored (Async is only supported inside action handlers)",
-				slog.String("component", "pubsub_handler"),
-				slog.String("action", msg.Action),
-				slog.Int("dropped", len(dropped)))
-		}
-
-		// Send update to this connection (with flash messages)
-		if err := h.sendUpdate(conn, state.state, state.getMessages()); err != nil {
-			slog.Warn("sendUpdate failed for server action",
-				slog.String("component", "pubsub_handler"),
-				slog.String("user_id", msg.UserID),
-				slog.String("action", msg.Action),
-				slog.Any("error", err))
-			errCount++
-			continue
-		}
-	}
-
-	// Persist once per distinct groupID (avoids N writes for multi-tab users
-	// sharing a groupID, while correctly handling multi-device users with
-	// different groupIDs).
-	successCount := len(connections) - errCount
-	if len(groupStates) > 0 && len(groupStates) < successCount {
-		slog.Debug("Server action: multi-tab state deduped for persistence",
-			slog.String("component", "pubsub_handler"),
-			slog.String("action", msg.Action),
-			slog.Int("connections", successCount),
-			slog.Int("groups_persisted", len(groupStates)))
-	}
-	for gid, st := range groupStates {
-		h.persistState(context.Background(), gid, st)
-	}
-
-	if errCount > 0 {
-		slog.Warn("Server action failed for some connections",
-			slog.String("component", "pubsub_handler"),
-			slog.String("user_id", msg.UserID),
-			slog.String("action", msg.Action),
-			slog.Int("errors", errCount),
-			slog.Int("total", len(connections)))
-	} else {
-		slog.Debug("Server action completed successfully",
-			slog.String("component", "pubsub_handler"),
-			slog.String("user_id", msg.UserID),
-			slog.String("action", msg.Action),
-			slog.Int("connection_count", len(connections)))
-	}
 
 	return nil
 }
