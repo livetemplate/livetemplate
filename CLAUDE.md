@@ -15,7 +15,7 @@ Controllers hold dependencies (singleton, never cloned). State holds pure data (
 **Key caveats:**
 - **Mount() guard pattern:** Mount runs on POST too, so guard side effects with the connect-kind helpers: `if ctx.IsInitialMount() { trackPageView() }` (initial HTTP GET only) or `if ctx.IsReconnect() { ... }` (WS reconnect with restored state). The older `if ctx.Action() == ""` idiom still works but conflates GETs with WS connects/reconnects and internal navigate POSTs.
 - **Publish ordering:** `ctx.With*()` creates shallow copies. Call `ctx.Publish()` AFTER all `With*()` calls, or publishes queued before the copy won't propagate.
-- **Tab sync covers `lvt:"persist"` fields only:** when an action changes a persist field, the session's other tabs on the same path take the stored fields and re-run Mount (`WithTabSyncDisabled()` turns it off). Everything else is opt-in: an untagged field, another user or another device is reached only via `ctx.Subscribe(ctx.SelfTopic())` in Mount (or a developer topic) plus an explicit `ctx.Publish(topic, action, data)`.
+- **Tab sync covers `lvt:"persist,sync"` fields only:** when an action changes one, the session's other tabs on the same path take the stored sync fields and re-run Mount. A field tagged only `lvt:"persist"` survives a reload and stays in its tab. Everything else needs code: an untagged field, another user or another device is reached only via `ctx.Subscribe(ctx.SelfTopic())` in Mount (or a developer topic) plus an explicit `ctx.Publish(topic, action, data)`.
 - **AssertPureState[T]():** Use in tests to catch dependency types accidentally in state structs.
 
 See `docs/references/controller-pattern.md` for the full pattern guide with examples.

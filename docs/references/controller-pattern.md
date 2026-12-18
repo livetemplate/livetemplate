@@ -468,7 +468,7 @@ func (c *NotificationController) AddMessage(state NotificationState, ctx *livete
 
 ### Cross-Tab Updates with Subscribe + Publish
 
-A `lvt:"persist"` field follows the session's other tabs with no code: see [Persist Fields Follow the Session's Other Tabs](session.md#persist-fields-follow-the-sessions-other-tabs). Any other peer fan-out is opt-in. Each connection that wants to receive peer updates subscribes to a topic in `Mount`; actions that mutate shared state publish to that topic, and every subscribed peer dispatches the named action with its own state.
+A `lvt:"persist,sync"` field follows the session's other tabs with no code: see [Sync Fields Follow the Session's Other Tabs](session.md#sync-fields-follow-the-sessions-other-tabs). Any other peer fan-out is opt-in. Each connection that wants to receive peer updates subscribes to a topic in `Mount`; actions that mutate shared state publish to that topic, and every subscribed peer dispatches the named action with its own state.
 
 The canonical "broadcast to my own session" pattern uses `ctx.SelfTopic()` — a reserved-namespace topic (`lvt:session:<groupID>`) that resolves to this session's own connections. `SelfTopic()` is ACL-exempt by construction; you can always `Subscribe(SelfTopic())` without a `WithTopicACL` rule.
 

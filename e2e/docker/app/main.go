@@ -40,7 +40,7 @@ type ChatState struct {
 	InstanceID  string
 	// Likes has no Publish behind it: tab sync alone carries it to the
 	// session's other tabs, on either instance.
-	Likes int `lvt:"persist"`
+	Likes int `lvt:"persist,sync"`
 }
 
 const messagesKey = "e2e:chat:messages"

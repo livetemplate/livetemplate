@@ -570,7 +570,7 @@ User clicks button in Tab 1
         └─► Tab 2, Tab 3 receive the explicit peer action — but only if they Subscribed to ctx.SelfTopic() in Mount
 ```
 
-> Cross-tab updates are explicit and two-step: subscribe to `ctx.SelfTopic()` in `Mount` (the ACL-exempt self-identity topic), then call `ctx.Publish(ctx.SelfTopic(), "ActionName", nil)` from the action that changed shared state. A connection that did not subscribe receives nothing — peer fan-out is opt-in.
+> A field tagged [`lvt:"persist,sync"`](session.md#sync-fields-follow-the-sessions-other-tabs) follows the session's other tabs with no code. Every other cross-tab update is explicit and takes two steps: subscribe to `ctx.SelfTopic()` in `Mount` (the ACL-exempt self-identity topic), then call `ctx.Publish(ctx.SelfTopic(), "ActionName", nil)` from the action that changed shared state. A connection that did not subscribe receives no publish.
 
 **Server Action (TriggerAction):**
 ```
