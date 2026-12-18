@@ -5,6 +5,12 @@ All notable changes to LiveTemplate will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- **`WithNotFoundHandler` shows your own 404 page.** It answers a Mount that returns `ErrNotFound` on a page load, and an HTTP POST that `WithActionGuard` refuses with `ErrNotFound`, in place of Go's plain "404 page not found". The response stays a 404 whatever status the handler writes, and headers set before it, such as a cookie from Mount, stay. A request that asks for JSON, as the client's fetch calls do, still gets the plain 404.
+
 ## [v0.38.0] - 2026-12-18
 
 ### Changed

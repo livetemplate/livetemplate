@@ -2011,6 +2011,7 @@ func (t *Template) Handle(controller interface{}, state State, opts ...HandleOpt
 		needsStreaming:    uploadConfigsNeedStreaming(t.config.UploadConfigs),
 		ephemeralSweepTTL: sweepTTL,
 		actionGuard:       config.actionGuard,
+		notFoundHandler:   config.notFound,
 		shutdownChan:      make(chan struct{}),
 	}
 
@@ -2077,6 +2078,7 @@ type HandleOption func(*handleConfig)
 type handleConfig struct {
 	ephemeralSweepTTL time.Duration
 	actionGuard       func(ctx *Context) error
+	notFound          http.Handler
 }
 
 // WithActionGuard runs guard before each action a client sends: a
@@ -2101,6 +2103,18 @@ type handleConfig struct {
 func WithActionGuard(guard func(ctx *Context) error) HandleOption {
 	return func(c *handleConfig) {
 		c.actionGuard = guard
+	}
+}
+
+// WithNotFoundHandler answers the handler's 404s with notFound instead of
+// Go's plain "404 page not found": a Mount that returns ErrNotFound on a page
+// load, and an HTTP POST that WithActionGuard refuses with ErrNotFound.
+// The response is a 404 whatever status notFound writes, and headers set
+// before it, such as a cookie from Mount, stay. A request that asks for JSON,
+// as the client's fetch calls do, still gets the plain 404.
+func WithNotFoundHandler(notFound http.Handler) HandleOption {
+	return func(c *handleConfig) {
+		c.notFound = notFound
 	}
 }
 

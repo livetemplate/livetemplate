@@ -158,3 +158,30 @@ func TestPageLoadMount_PostUnchanged(t *testing.T) {
 		t.Fatalf("Mount before a POST action: IsHTTP %v, SetCookie %v", seen.isHTTP, seen.cookieErr)
 	}
 }
+
+// TestPageLoadMount_NotFoundHandler: WithNotFoundHandler's page answers a
+// Mount's ErrNotFound, as a 404 even when the page writes no status; a
+// request that asks for JSON keeps the plain 404.
+func TestPageLoadMount_NotFoundHandler(t *testing.T) {
+	tmpl, err := Must(New("page-load")).Parse(`<div>{{.Shown}}</div>`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := tmpl.Handle(&pageLoadController{mount: "missing"}, AsState(&pageLoadState{}),
+		WithNotFoundHandler(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = w.Write([]byte("<h1>No such page</h1>"))
+		})))
+
+	rec := pageLoad(h)
+	if rec.Code != http.StatusNotFound || !strings.Contains(rec.Body.String(), "No such page") {
+		t.Fatalf("page load: %d %q, want 404 with the app's page", rec.Code, rec.Body.String())
+	}
+
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req.Header.Set("Accept", "application/json")
+	json := httptest.NewRecorder()
+	h.ServeHTTP(json, req)
+	if json.Code != http.StatusNotFound || strings.Contains(json.Body.String(), "No such page") {
+		t.Fatalf("JSON request: %d %q, want the plain 404", json.Code, json.Body.String())
+	}
+}
