@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 
@@ -48,10 +49,7 @@ func AsState[T any](s *T) State {
 	if err := validatePureState[T](); err != nil {
 		panic(fmt.Sprintf("livetemplate.AsState: %v", err))
 	}
-	return &jsonState[T]{
-		value:         s,
-		persistFields: detectPersistFields[T](),
-	}
+	return &jsonState[T]{value: s, persistFields: detectPersistFields[T]()}
 }
 
 var pureStateCache sync.Map // reflect.Type → error (nil for pure)
@@ -149,9 +147,10 @@ func isDependencyType(typ reflect.Type) bool {
 // Used by mount.go to determine persistence behavior.
 type persistableState interface {
 	HasPersistFields() bool
-	ExtractPersistFields(state interface{}) ([]byte, error)
+	ExtractPersistFields(state interface{}) (all, synced []byte, err error)
 	InjectPersistFields(data []byte) (interface{}, error)
-	MergePersistFields(state interface{}, data []byte) (interface{}, error)
+	HasSyncFields() bool
+	MergeSyncFields(state interface{}, data []byte) (interface{}, error)
 }
 
 // jsonState is the generic wrapper implementing State with JSON serialization.
@@ -164,7 +163,9 @@ type jsonState[T any] struct {
 // persistFieldInfo holds metadata for a field tagged with lvt:"persist".
 type persistFieldInfo struct {
 	jsonName string // JSON tag name used for serialization
+	key      []byte // jsonName as a JSON string
 	index    int    // Field index in struct
+	sync     bool   // tagged lvt:"persist,sync"
 }
 
 func (s *jsonState[T]) MarshalBinary() ([]byte, error) {
@@ -184,21 +185,47 @@ func (s *jsonState[T]) HasPersistFields() bool {
 	return len(s.persistFields) > 0
 }
 
-// ExtractPersistFields serializes only lvt:"persist" tagged fields from a raw state value.
-// Returns JSON bytes containing only the persist fields, suitable for SessionStore storage.
-func (s *jsonState[T]) ExtractPersistFields(state interface{}) ([]byte, error) {
-	if len(s.persistFields) == 0 {
-		return nil, nil
-	}
+// ExtractPersistFields serializes the tagged fields of a raw state value. all
+// holds every lvt:"persist" field, as the SessionStore keeps them. synced holds
+// the lvt:"persist,sync" ones of them, so that two results differ when a field
+// that other tabs follow changed. Each is nil when the state has no such field.
+func (s *jsonState[T]) ExtractPersistFields(state interface{}) (all, synced []byte, err error) {
 	v := reflect.ValueOf(state)
 	if v.Kind() == reflect.Pointer {
 		v = v.Elem()
 	}
-	m := make(map[string]any, len(s.persistFields))
 	for _, f := range s.persistFields {
-		m[f.jsonName] = v.Field(f.index).Interface()
+		value, err := jsonutil.API.Marshal(v.Field(f.index).Interface())
+		if err != nil {
+			return nil, nil, err
+		}
+		all = f.appendTo(all, value)
+		if f.sync {
+			synced = f.appendTo(synced, value)
+		}
 	}
-	return jsonutil.API.Marshal(m)
+	if all != nil {
+		all = append(all, '}')
+	}
+	if synced != nil {
+		synced = append(synced, '}')
+	}
+	return all, synced, nil
+}
+
+// appendTo adds the field to a JSON object that the caller closes.
+func (f persistFieldInfo) appendTo(object, value []byte) []byte {
+	separator := byte(',')
+	if object == nil {
+		separator = '{'
+	}
+	object = append(append(object, separator), f.key...)
+	return append(append(object, ':'), value...)
+}
+
+// HasSyncFields reports whether any field is tagged lvt:"persist,sync".
+func (s *jsonState[T]) HasSyncFields() bool {
+	return slices.ContainsFunc(s.persistFields, func(f persistFieldInfo) bool { return f.sync })
 }
 
 // InjectPersistFields creates a zero-value state and deserializes persist field data into it.
@@ -206,28 +233,30 @@ func (s *jsonState[T]) ExtractPersistFields(state interface{}) ([]byte, error) {
 // Returns the state as a value type (not pointer).
 func (s *jsonState[T]) InjectPersistFields(data []byte) (interface{}, error) {
 	var zero T
-	return s.applyPersistFields(zero, data)
+	return s.applyFields(zero, data, false)
 }
 
-// MergePersistFields returns a copy of state with its persist-tagged fields
-// replaced from data. A field the data does not hold, and every untagged
-// field, keeps the value it has in state.
-func (s *jsonState[T]) MergePersistFields(state interface{}, data []byte) (interface{}, error) {
+// MergeSyncFields returns a copy of state with its lvt:"persist,sync" fields
+// replaced from data. A field the data does not hold, and every other field,
+// keeps the value it has in state.
+func (s *jsonState[T]) MergeSyncFields(state interface{}, data []byte) (interface{}, error) {
 	current, ok := state.(T)
 	if p, isPtr := state.(*T); isPtr && p != nil {
 		current, ok = *p, true
 	}
 	if !ok {
-		return nil, fmt.Errorf("failed to merge persist fields: state is %T", state)
+		return nil, fmt.Errorf("failed to merge sync fields: state is %T", state)
 	}
-	return s.applyPersistFields(current, data)
+	return s.applyFields(current, data, true)
 }
 
-func (s *jsonState[T]) applyPersistFields(state T, data []byte) (interface{}, error) {
+// applyFields replaces the persist-tagged fields of state from data, or with
+// syncOnly just those tagged lvt:"persist,sync".
+func (s *jsonState[T]) applyFields(state T, data []byte, syncOnly bool) (interface{}, error) {
 	if len(s.persistFields) == 0 || len(data) == 0 {
 		return state, nil
 	}
-	// Decode into map first so only persist-tagged fields are applied,
+	// Decode into map first so only the tagged fields are applied,
 	// regardless of what keys the stored data contains.
 	var raw map[string]json.RawMessage
 	if err := jsonutil.API.Unmarshal(data, &raw); err != nil {
@@ -235,6 +264,9 @@ func (s *jsonState[T]) applyPersistFields(state T, data []byte) (interface{}, er
 	}
 	rv := reflect.ValueOf(&state).Elem()
 	for _, f := range s.persistFields {
+		if syncOnly && !f.sync {
+			continue
+		}
 		fieldData, ok := raw[f.jsonName]
 		fv := rv.Field(f.index)
 		if !ok || !fv.CanSet() {
@@ -258,7 +290,8 @@ func (s *jsonState[T]) applyPersistFields(state T, data []byte) (interface{}, er
 	return state, nil
 }
 
-// detectPersistFields inspects a struct type for lvt:"persist" tagged fields.
+// detectPersistFields returns the fields of a struct type tagged lvt:"persist"
+// or lvt:"persist,sync".
 func detectPersistFields[T any]() []persistFieldInfo {
 	var zero T
 	t := reflect.TypeOf(zero)
@@ -274,11 +307,8 @@ func detectPersistFields[T any]() []persistFieldInfo {
 	var fields []persistFieldInfo
 	for i := 0; i < t.NumField(); i++ {
 		f := t.Field(i)
-		tag := f.Tag.Get(stateTag)
-		if tag != "" && tag != persistTagValue {
-			validatePersistTag(tag, f.Name, t.Name())
-		}
-		if tag == persistTagValue {
+		persist, sync := parseStateTag(f.Tag.Get(stateTag), f.Name, t.Name())
+		if persist {
 			// Skip unexported fields — they can't be serialized
 			if !f.IsExported() {
 				slog.Warn("lvt:\"persist\" on unexported field is ignored",
@@ -301,10 +331,8 @@ func detectPersistFields[T any]() []persistFieldInfo {
 					jsonName = parts[0]
 				}
 			}
-			fields = append(fields, persistFieldInfo{
-				jsonName: jsonName,
-				index:    i,
-			})
+			key, _ := json.Marshal(jsonName) // a string always encodes
+			fields = append(fields, persistFieldInfo{jsonName: jsonName, key: key, index: i, sync: sync})
 		}
 	}
 	return fields
@@ -322,55 +350,35 @@ const stateTag = "lvt"
 // (zero value on reload, loaded by Mount() from DB or URL params).
 const persistTagValue = "persist"
 
-// validatePersistTag warns if a tag value looks like a typo.
-func validatePersistTag(tag, fieldName, typeName string) {
-	if tag == persistTagValue {
-		return
+// syncTagValue, after persistTagValue, makes a field also follow the session's
+// other open tabs: lvt:"persist,sync".
+const syncTagValue = "sync"
+
+// parseStateTag reads the words of an lvt tag and logs a tag that it does not
+// fully understand. A field with the word "persist" persists even then, so a
+// typo in another word does not lose data on a reload.
+func parseStateTag(tag, fieldName, typeName string) (persist, sync bool) {
+	if tag == "" {
+		return false, false
 	}
-
-	// Warn about removed tag values from previous versions
-	if tag == "state" || tag == "transient" {
-		slog.Warn("lvt tag value is no longer supported, use 'persist' instead",
-			slog.String("field", fieldName),
-			slog.String("type", typeName),
-			slog.String("got", tag))
-		return
-	}
-
-	if strings.Contains(tag, ",") {
-		slog.Warn("Invalid lvt tag: only single values are allowed",
-			slog.String("field", fieldName),
-			slog.String("type", typeName),
-			slog.String("got", tag),
-			slog.String("valid_values", "persist"))
-		return
-	}
-
-	lowerTag := strings.ToLower(tag)
-
-	if lowerTag == persistTagValue && tag != persistTagValue {
-		slog.Warn("Possible typo in lvt tag: use lowercase 'persist'",
-			slog.String("field", fieldName),
-			slog.String("type", typeName),
-			slog.String("got", tag),
-			slog.String("expected", persistTagValue))
-		return
-	}
-
-	typos := []string{"persit", "persits", "presist", "persistant", "persistent"}
-	for _, typo := range typos {
-		if lowerTag == typo {
-			slog.Warn("Possible typo in lvt tag",
-				slog.String("field", fieldName),
-				slog.String("type", typeName),
-				slog.String("got", tag),
-				slog.String("expected", persistTagValue))
-			return
+	unknown := false
+	for _, word := range strings.Split(tag, ",") {
+		switch strings.TrimSpace(word) {
+		case persistTagValue:
+			persist = true
+		case syncTagValue:
+			sync = true
+		default:
+			unknown = true
 		}
 	}
-
-	slog.Debug("Unknown lvt tag value",
-		slog.String("field", fieldName),
-		slog.String("type", typeName),
-		slog.String("got", tag))
+	if unknown || !persist {
+		slog.Warn("Invalid lvt tag",
+			slog.String("field", fieldName),
+			slog.String("type", typeName),
+			slog.String("got", tag),
+			slog.String("valid_values", `"persist" or "persist,sync"`),
+			slog.Bool("field_persists", persist))
+	}
+	return persist, persist && sync
 }

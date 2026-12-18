@@ -211,17 +211,10 @@ jobs:
 
     - name: Run all docs example e2e tests against core
       working-directory: docs
-      # Submit_With_No_Changes is a pre-existing flash-state flake in
-      # examples/patterns that fails identically in upstream
-      # examples/patterns; tracked as a follow-up to fix in the
-      # patterns app's flash handling. Skip applies to the patterns
-      # subset only — go test -skip uses test-name regexes that don't
-      # match anything in the other example suites.
-      #
       # 30m timeout chosen empirically: the largest suite (patterns)
       # ran ~8min in the first green run; 30m leaves comfortable
       # headroom for slow CI runners + chromedp cold-start variance.
-      run: go test -v -count=1 -timeout=30m -skip "Submit_With_No_Changes" ./examples/...
+      run: go test -v -count=1 -timeout=30m ./examples/...
       env:
         CGO_ENABLED: 1
         LVT_LOCAL_CLIENT: ${{ github.workspace }}/livetemplate/client/dist/livetemplate-client.browser.js

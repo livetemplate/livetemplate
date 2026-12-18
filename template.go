@@ -154,7 +154,6 @@ type Config struct {
 	originCheck            func(*http.Request) bool // the resolved origin policy (New); the WebSocket and HTTP actions share it
 	WebSocketDisabled      bool
 	LoadingDisabled        bool                                // Disables automatic loading indicator on page load
-	TabSyncDisabled        bool                                // Stops lvt:"persist" fields from following a session's other tabs
 	TemplateFiles          []string                            // If set, overrides auto-discovery
 	TemplateFS             fs.FS                               // If set (WithParseFS), templates are parsed from this fs.FS; takes precedence over TemplateFiles and auto-discovery
 	TemplateFSPatterns     []string                            // Glob patterns matched against TemplateFS
@@ -427,17 +426,6 @@ func WithWebSocketDisabled() Option {
 func WithLoadingDisabled() Option {
 	return func(c *Config) {
 		c.LoadingDisabled = true
-	}
-}
-
-// WithTabSyncDisabled stops lvt:"persist" fields from following a session's
-// other open tabs. By default, when an action changes a persist field, every
-// other tab of the same session on the same path takes the new value and
-// re-runs Mount. With this option each tab keeps its own value until it
-// reloads or reconnects.
-func WithTabSyncDisabled() Option {
-	return func(c *Config) {
-		c.TabSyncDisabled = true
 	}
 }
 
@@ -1957,7 +1945,6 @@ func (t *Template) Handle(controller interface{}, state State, opts ...HandleOpt
 		PubSubBroadcaster:      t.config.PubSubBroadcaster,
 		OriginCheck:            t.config.originCheck,
 		WebSocketDisabled:      t.config.WebSocketDisabled,
-		TabSyncDisabled:        t.config.TabSyncDisabled,
 		MaxConnections:         t.config.MaxConnections,
 		MaxConnectionsPerGroup: t.config.MaxConnectionsPerGroup,
 		CookieMaxAge:           t.config.CookieMaxAge,

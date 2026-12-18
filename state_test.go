@@ -1,7 +1,10 @@
 package livetemplate
 
 import (
+	"bytes"
 	"encoding/json"
+	"log/slog"
+	"strings"
 	"testing"
 )
 
@@ -174,7 +177,7 @@ func TestPersistFields_ExtractAndInject(t *testing.T) {
 	}
 
 	// Extract persist fields — should only include Filter and Page
-	data, err := js.ExtractPersistFields(original)
+	data, _, err := js.ExtractPersistFields(original)
 	if err != nil {
 		t.Fatalf("ExtractPersistFields failed: %v", err)
 	}
@@ -229,7 +232,7 @@ func TestPersistFields_ExtractEmpty(t *testing.T) {
 	state := AsState(&EphemeralState{})
 	js := state.(*jsonState[EphemeralState])
 
-	data, err := js.ExtractPersistFields(EphemeralState{Value: 42})
+	data, _, err := js.ExtractPersistFields(EphemeralState{Value: 42})
 	if err != nil {
 		t.Fatalf("ExtractPersistFields failed: %v", err)
 	}
@@ -321,18 +324,38 @@ func TestPersistableStateInterface(t *testing.T) {
 	}
 }
 
-func TestValidatePersistTag(t *testing.T) {
-	type TypoState struct {
-		Value int `json:"value" lvt:"Persist"` // case typo
-	}
+func TestPersistTagWords(t *testing.T) {
+	var logs bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
 
-	// Should not panic but should log warning (we just verify it doesn't crash)
-	state := AsState(&TypoState{})
-	js := state.(*jsonState[TypoState])
-
-	// Typo "Persist" != "persist", so no persist fields detected
-	if js.HasPersistFields() {
-		t.Error("Case-sensitive: 'Persist' should not match 'persist'")
+	for _, tc := range []struct {
+		tag           string
+		persist, sync bool
+		logs          string // "" for no log line
+	}{
+		{tag: ""},
+		{tag: "persist", persist: true},
+		{tag: "persist,sync", persist: true, sync: true},
+		{tag: "persist, sync", persist: true, sync: true},
+		{tag: "sync,persist", persist: true, sync: true},
+		{tag: "persist,snyc", persist: true, logs: "field_persists=true"},
+		{tag: "sync", logs: "field_persists=false"},
+		{tag: "persit,sync", logs: "field_persists=false"},
+		{tag: "Persist", logs: "field_persists=false"},
+		{tag: "transient", logs: "field_persists=false"},
+	} {
+		t.Run(tc.tag, func(t *testing.T) {
+			logs.Reset()
+			persist, sync := parseStateTag(tc.tag, "Field", "State")
+			if persist != tc.persist || sync != tc.sync {
+				t.Errorf("persist, sync = %v, %v, want %v, %v", persist, sync, tc.persist, tc.sync)
+			}
+			if got := logs.String(); !strings.Contains(got, tc.logs) || (tc.logs == "") != (got == "") {
+				t.Errorf("logged %q, want %q", got, tc.logs)
+			}
+		})
 	}
 }
 
@@ -377,7 +400,7 @@ func TestPersistFields_SerializationFailure(t *testing.T) {
 	state := AsState(&unserializableState{})
 	js := state.(*jsonState[unserializableState])
 
-	_, err := js.ExtractPersistFields(unserializableState{Bad: func() {}})
+	_, _, err := js.ExtractPersistFields(unserializableState{Bad: func() {}})
 	if err == nil {
 		t.Fatal("Expected ExtractPersistFields to fail for a non-serializable field")
 	}

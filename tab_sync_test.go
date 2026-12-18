@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -17,10 +18,12 @@ import (
 	"github.com/gorilla/websocket"
 )
 
-// tabSyncState has one persist field, one field Mount loads from it, and one
-// field that belongs to a single tab.
+// tabSyncState has a field that follows the session's tabs, a field that only
+// survives a reload, a field Mount loads from the first, and a field that lives
+// as long as its tab.
 type tabSyncState struct {
-	Count  int `lvt:"persist"`
+	Count  int    `lvt:"persist,sync"`
+	Search string `lvt:"persist"`
 	Loaded string
 	Draft  string
 }
@@ -46,7 +49,19 @@ func (c *tabSyncController) SetDraft(s tabSyncState, ctx *Context) (tabSyncState
 	return s, nil
 }
 
-const tabSyncTemplate = `<div>{{printf "count-%d" .Count}}|{{.Loaded}}|{{printf "draft-%s" .Draft}}</div>`
+func (c *tabSyncController) SetSearch(s tabSyncState, ctx *Context) (tabSyncState, error) {
+	s.Search = ctx.GetString("search")
+	return s, nil
+}
+
+// SearchAndIncrement changes both kinds of persist field at once.
+func (c *tabSyncController) SearchAndIncrement(s tabSyncState, ctx *Context) (tabSyncState, error) {
+	s.Search = ctx.GetString("search")
+	s.Count++
+	return s, nil
+}
+
+const tabSyncTemplate = `<div>{{printf "count-%d" .Count}}|{{printf "search-%s" .Search}}|{{.Loaded}}|{{printf "draft-%s" .Draft}}</div>`
 
 // headerGroupAuth puts each request in the session group its X-Group header
 // names, so one test can open tabs of two sessions on any path.
@@ -76,6 +91,7 @@ func twoTabs(t *testing.T, controller interface{}, opts ...Option) (a, b *tab) {
 // updates, so a test can assert that nothing arrived without a read deadline.
 type tab struct {
 	ws      *websocket.Conn
+	first   map[string]interface{} // the first render
 	updates chan map[string]interface{}
 }
 
@@ -101,7 +117,7 @@ func openTab(t *testing.T, srv *httptest.Server, path, group string) *tab {
 			}
 		}
 	}()
-	tb.next(t, "the first render")
+	tb.first = tb.next(t, "the first render")
 	return tb
 }
 
@@ -174,7 +190,7 @@ func TestTabSync_NoChangeNoSync(t *testing.T) {
 
 	a.send(t, "setDraft", map[string]interface{}{"draft": "x"})
 	a.next(t, "tab A's own update")
-	b.expectNothing(t, "no persist field changed")
+	b.expectNothing(t, "no sync field changed")
 
 	if extra := controller.mounts.Load() - mounts; extra != 0 {
 		t.Errorf("Mount ran %d more times, want 0", extra)
@@ -227,12 +243,125 @@ func TestTabSync_OtherSessionAndPath(t *testing.T) {
 	otherPath.expectNothing(t, "a tab on another path")
 }
 
-func TestTabSync_Disabled(t *testing.T) {
-	a, b := twoTabs(t, &tabSyncController{}, WithTabSyncDisabled())
+// A field tagged only lvt:"persist" survives a reload and stays in its tab.
+func TestTabSync_PersistOnlyStaysLocal(t *testing.T) {
+	controller := &tabSyncController{}
+	srv := newTabSyncServer(t, controller)
+	a, b := openTab(t, srv, "/", "g1"), openTab(t, srv, "/", "g1")
+	mounts := controller.mounts.Load()
 
+	a.send(t, "setSearch", map[string]interface{}{"search": "milk"})
+	assertTreeContains(t, a.next(t, "tab A's own update"), "search-milk", "tab A")
+	b.expectNothing(t, "the search has no sync word")
+	if extra := controller.mounts.Load() - mounts; extra != 0 {
+		t.Errorf("Mount ran %d more times, want 0", extra)
+	}
+
+	assertTreeContains(t, openTab(t, srv, "/", "g1").first, "search-milk", "a tab opened later")
+}
+
+// A tab that follows one field keeps its own value of the persist fields that
+// do not sync, on its page and in the state its next action starts from.
+func TestTabSync_PeerKeepsItsPersistFields(t *testing.T) {
+	a, b := twoTabs(t, &tabSyncController{})
+
+	b.send(t, "setSearch", map[string]interface{}{"search": "bread"})
+	b.next(t, "tab B's own update")
+
+	a.send(t, "searchAndIncrement", map[string]interface{}{"search": "milk"})
+	a.next(t, "tab A's own update")
+	update := b.next(t, "tab B's sync")
+	assertTreeContains(t, update, "count-1", "tab B")
+	if raw, _ := json.Marshal(update); strings.Contains(string(raw), "milk") {
+		t.Errorf("tab B took tab A's search: %s", raw)
+	}
+
+	b.send(t, "searchAndIncrement", map[string]interface{}{"search": "bread!"})
+	update = b.next(t, "tab B's second update")
+	assertTreeContains(t, update, "count-2", "tab B")
+	assertTreeContains(t, update, "search-bread!", "tab B")
+}
+
+// An app with no sync field sends nothing, whatever its tabs change.
+func TestTabSync_NoSyncField(t *testing.T) {
+	type persistOnly struct {
+		Count int `lvt:"persist"`
+	}
+	h := &liveHandler{persistable: AsState(&persistOnly{}).(persistableState)}
+	if _, synced := h.persistedFields("g1", persistOnly{Count: 1}); synced != nil {
+		t.Errorf("sync fields = %s, want nil", synced)
+	}
+}
+
+// encodeCounter counts how often the library encodes it.
+type encodeCounter struct{ N int }
+
+var encodes atomic.Int32
+
+func (e encodeCounter) MarshalJSON() ([]byte, error) {
+	encodes.Add(1)
+	return json.Marshal(e.N)
+}
+
+func (e *encodeCounter) UnmarshalJSON(data []byte) error { return json.Unmarshal(data, &e.N) }
+
+type encodeState struct {
+	Count encodeCounter `lvt:"persist,sync"`
+	Rows  encodeCounter `lvt:"persist"`
+}
+
+type encodeController struct{}
+
+func (encodeController) Increment(s encodeState, _ *Context) (encodeState, error) {
+	s.Count.N++
+	return s, nil
+}
+
+// An action encodes each saved field once: the same bytes go to the store and
+// tell whether a field that the other tabs follow changed.
+func TestTabSync_ActionEncodesOnce(t *testing.T) {
+	srv, _ := setupTopicServer(t, encodeController{}, AsState(&encodeState{}),
+		`<div>{{printf "count-%d" .Count.N}}</div>`, WithAuthenticator(headerGroupAuth{}))
+	defer srv.Close()
+	a := openTab(t, srv, "/", "g1")
+	openTab(t, srv, "/other", "g1") // a listener on another path, which does not follow
 	a.send(t, "increment", nil)
-	assertTreeContains(t, a.next(t, "tab A's own update"), "count-1", "tab A")
-	b.expectNothing(t, "tab sync is off")
+	a.next(t, "the first update") // the first action also encodes the state before it
+
+	before := encodes.Load()
+	a.send(t, "increment", nil)
+	assertTreeContains(t, a.next(t, "the second update"), "count-2", "tab A")
+	if got := encodes.Load() - before; got != 2 {
+		t.Errorf("the action encoded %d fields, want 2: each of the two saved fields once", got)
+	}
+}
+
+// What the store holds is plain JSON, whatever the field names are.
+func TestExtractPersistFields(t *testing.T) {
+	type named struct {
+		Quoted string `json:"a<b" lvt:"persist"`
+		Page   int    `json:"page,omitempty" lvt:"persist,sync"`
+		Draft  string
+	}
+	all, synced, err := AsState(&named{}).(persistableState).ExtractPersistFields(&named{Quoted: "<x>", Page: 2, Draft: "d"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		got  []byte
+		want map[string]any
+	}{
+		{all, map[string]any{"a<b": "<x>", "page": 2.0}},
+		{synced, map[string]any{"page": 2.0}},
+	} {
+		var got map[string]any
+		if err := json.Unmarshal(tc.got, &got); err != nil {
+			t.Fatalf("%s: %v", tc.got, err)
+		}
+		if !reflect.DeepEqual(got, tc.want) {
+			t.Errorf("got %v, want %v", got, tc.want)
+		}
+	}
 }
 
 // tabSyncPublishController also keeps its tabs in step by hand, as apps did
@@ -297,6 +426,9 @@ func (c *countingStore) Set(ctx context.Context, groupID string, state interface
 func TestTabSync_FollowerDoesNotWriteBack(t *testing.T) {
 	store := &countingStore{SessionStore: NewMemorySessionStore()}
 	a, b := twoTabs(t, &tabSyncController{}, WithSessionStore(store))
+	// The store now holds tab B's search, which tab A does not have.
+	b.send(t, "setSearch", map[string]interface{}{"search": "bread"})
+	b.next(t, "tab B's own update")
 	before := store.sets.Load()
 
 	a.send(t, "increment", nil)
@@ -380,28 +512,29 @@ func TestTabSync_ReservedAction(t *testing.T) {
 	}
 }
 
-func TestMergePersistFields(t *testing.T) {
+func TestMergeSyncFields(t *testing.T) {
 	type merged struct {
-		Count int            `lvt:"persist"`
-		Tags  map[string]int `lvt:"persist"`
-		Draft string
+		Count  int            `lvt:"persist,sync"`
+		Tags   map[string]int `lvt:"persist,sync"`
+		Search string         `lvt:"persist"`
+		Draft  string
 	}
 	state := AsState(&merged{}).(persistableState)
-	current := merged{Count: 1, Tags: map[string]int{"old": 1}, Draft: "mine"}
+	current := merged{Count: 1, Tags: map[string]int{"old": 1}, Search: "bread", Draft: "mine"}
 
-	got, err := state.MergePersistFields(current, []byte(`{"Count":7,"Tags":{"new":2}}`))
+	got, err := state.MergeSyncFields(current, []byte(`{"Count":7,"Tags":{"new":2},"Search":"milk"}`))
 	if err != nil {
 		t.Fatalf("merge: %v", err)
 	}
 	m := got.(merged)
-	if m.Count != 7 || m.Draft != "mine" || len(m.Tags) != 1 || m.Tags["new"] != 2 {
-		t.Errorf("merged = %+v, want Count 7, Tags {new:2}, Draft mine", m)
+	if m.Count != 7 || m.Search != "bread" || m.Draft != "mine" || len(m.Tags) != 1 || m.Tags["new"] != 2 {
+		t.Errorf("merged = %+v, want Count 7, Tags {new:2}, Search bread, Draft mine", m)
 	}
 	if len(current.Tags) != 1 || current.Tags["old"] != 1 {
 		t.Errorf("the merge changed the state it started from: %+v", current)
 	}
 
-	got, err = state.MergePersistFields(current, []byte(`{"Count":7,"Tags":null}`))
+	got, err = state.MergeSyncFields(current, []byte(`{"Count":7,"Tags":null}`))
 	if err != nil {
 		t.Fatalf("merge of a null field: %v", err)
 	}
@@ -410,7 +543,7 @@ func TestMergePersistFields(t *testing.T) {
 	}
 
 	for _, bad := range []interface{}{nil, (*merged)(nil), "not the state"} {
-		if _, err := state.MergePersistFields(bad, []byte(`{"Count":7}`)); err == nil {
+		if _, err := state.MergeSyncFields(bad, []byte(`{"Count":7}`)); err == nil {
 			t.Errorf("merge into %T returned no error", bad)
 		}
 	}

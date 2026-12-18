@@ -227,6 +227,7 @@ Action dispatch is automatic: `<button name="addItem">` dispatches to `AddItem()
 | Tag | Description |
 |-----|-------------|
 | `lvt:"persist"` | Field is persisted to SessionStore, survives page refresh. Fields without this tag are ephemeral. |
+| `lvt:"persist,sync"` | The same, and the field [follows the session's other open tabs](session.md#sync-fields-follow-the-sessions-other-tabs). |
 
 ### Testing
 
@@ -664,7 +665,6 @@ Options passed to `New()`:
 | `WithWebSocketDisabled` | `()` | HTTP-only mode |
 | `WithWebSocketBufferSize` | `(size int)` | WebSocket send buffer size |
 | `WithLoadingDisabled` | `()` | Disable loading indicator |
-| `WithTabSyncDisabled` | `()` | Stop `lvt:"persist"` fields from following the session's other tabs |
 | `WithMessageRateLimit` | `(messagesPerSecond float64, burstCapacity int)` | WebSocket rate limiting |
 | `WithCookieMaxAge` | `(maxAge time.Duration)` | Session cookie max age |
 | `WithUpgrader` | `(upgrader *websocket.Upgrader)` | Custom WebSocket upgrader |

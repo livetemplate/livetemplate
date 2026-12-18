@@ -20,7 +20,7 @@ func TestInjectPersistFields_NilFieldDoesNotDiscardState(t *testing.T) {
 	s := AsState(&persistState{}).(*jsonState[persistState])
 
 	// The state a fresh session saves: the map and slice are still nil.
-	data, err := s.ExtractPersistFields(persistState{RepoPath: "/repo"})
+	data, _, err := s.ExtractPersistFields(persistState{RepoPath: "/repo"})
 	if err != nil {
 		t.Fatalf("ExtractPersistFields: %v", err)
 	}

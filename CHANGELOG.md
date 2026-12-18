@@ -5,6 +5,17 @@ All notable changes to LiveTemplate will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+- **Breaking: a field asks for tab sync with `lvt:"persist,sync"`.** In v0.35.0 and v0.36.0 every `lvt:"persist"` field followed the session's other open tabs. Values that belong to one tab followed too, such as a search or the row that a delete dialog asks about. Now `lvt:"persist"` only saves the field, as it did before v0.35.0. Add the word `sync` to each field that must follow. A tab that follows takes only those fields and keeps its own value of the others.
+- **An unknown word in the tag no longer drops the field.** `lvt:"persist,snyc"` still saves the field, and one warning in the log shows the tag and the words it accepts.
+
+### Removed
+
+- **Breaking: `WithTabSyncDisabled()`.** Delete the call. No field syncs without the `sync` word.
+
 ## [v0.36.0] - 2026-12-16
 
 ### Added

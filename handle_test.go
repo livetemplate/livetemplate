@@ -2539,10 +2539,10 @@ func TestPerConnectionState_ActionPersistsAcrossReconnect(t *testing.T) {
 }
 
 // TestPerConnectionState_NoAutoFanOut verifies that a controller with no
-// Subscribe in Mount and no lvt:"persist" field produces no automatic peer
-// dispatch: WS2 does NOT receive an update when WS1 performs an action. Only a
-// persist field follows the session's other tabs (tab_sync_test.go); anything
-// else needs the Subscribe(SelfTopic())+Publish pattern.
+// Subscribe in Mount and no lvt:"persist,sync" field produces no automatic peer
+// dispatch: WS2 does NOT receive an update when WS1 performs an action. Only an
+// lvt:"persist,sync" field follows the session's other tabs (tab_sync_test.go);
+// anything else needs the Subscribe(SelfTopic())+Publish pattern.
 func TestPerConnectionState_NoAutoFanOut(t *testing.T) {
 	auth := &fixedGroupAuth{groupID: "no-auto-fanout-test"}
 

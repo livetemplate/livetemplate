@@ -208,7 +208,6 @@ type mountConfig struct {
 	Authenticator          Authenticator
 	PubSubBroadcaster      pubsub.Broadcaster // Optional: for distributed broadcasting across instances
 	WebSocketDisabled      bool
-	TabSyncDisabled        bool                                // WithTabSyncDisabled(): persist fields do not follow a session's other tabs
 	MaxConnections         int64                               // Maximum total connections (0 = unlimited)
 	MaxConnectionsPerGroup int64                               // Maximum connections per group (0 = unlimited)
 	CookieMaxAge           time.Duration                       // Session cookie max age (default: 1 year)
@@ -277,6 +276,7 @@ type connState struct {
 	messagesMu  sync.RWMutex             // Mutex for thread-safe message access
 	groupID     string                   // Session/group ID for this connection
 	connectKind ConnectKind              // How the WebSocket connected (new connect or reconnect); zero on HTTP requests. A navigate re-mount reports it.
+	savedSync   []byte                   // The lvt:"persist,sync" fields as this tab last saved or took them; nil before that.
 	mountData   map[string]interface{}   // Query params of the latest connect or navigate Mount; a Remount reuses them.
 	streams     map[string]runningStream // Stream calls by key; touched only on the event loop.
 }
@@ -1055,7 +1055,7 @@ eventLoop:
 			// Mount land on the context that processTopicPublishes reads.
 			var newState interface{}
 			var actionErr error
-			ts := h.beginTabSync(groupID, connectPath(connection), connection, connSt.state)
+			ts := h.beginTabSync(connSt, connectPath(connection), connection)
 			if msg.Action == actionNavigate {
 				actionCtx, newState, actionErr = h.remount(connSt, actionCtx, msg.Data, "navigate")
 			} else {
@@ -1080,7 +1080,7 @@ eventLoop:
 			}
 
 			if actionErr == nil {
-				ts.persist(r.Context(), connSt.state)
+				ts.persist(r.Context())
 				connection.State = connSt.state
 				h.processTopicPublishes(connection, actionCtx.pendingTopicPublishes())
 			}
@@ -1798,7 +1798,7 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Dispatch action using Controller+State pattern
-	ts := h.beginTabSync(groupID, r.URL.Path, nil, connSt.state)
+	ts := h.beginTabSync(connSt, r.URL.Path, nil)
 	newState, actionErr := h.dispatch(connSt.state, actionCtx)
 	if actionErr != nil {
 		switch e := actionErr.(type) {
@@ -1818,7 +1818,7 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if actionErr == nil {
-		ts.persist(r.Context(), connSt.state)
+		ts.persist(r.Context())
 	}
 
 	// Get or create cached template for this session group.
@@ -1997,14 +1997,16 @@ func (h *liveHandler) cloneStateTyped() (interface{}, error) {
 // persistState saves persist-tagged fields to the SessionStore.
 // No-op if the state has no persist fields.
 func (h *liveHandler) persistState(ctx context.Context, groupID string, state interface{}) {
-	if data := h.persistedFields(groupID, state); data != nil {
-		h.storePersistFields(ctx, groupID, data)
-	}
+	all, _ := h.persistedFields(groupID, state)
+	h.storePersistFields(ctx, groupID, all)
 }
 
 // storePersistFields writes data to the SessionStore and reports whether the
-// store took it.
+// store took it. No-op if data is nil.
 func (h *liveHandler) storePersistFields(ctx context.Context, groupID string, data []byte) bool {
+	if data == nil {
+		return false
+	}
 	if err := h.config.SessionStore.Set(ctx, groupID, data); err != nil {
 		slog.Error("Failed to store persist fields",
 			slog.String("component", "live_handler"),
@@ -2016,70 +2018,76 @@ func (h *liveHandler) storePersistFields(ctx context.Context, groupID string, da
 }
 
 // persistedFields returns the persist-tagged fields of state as the
-// SessionStore holds them, or nil if the state has none.
-func (h *liveHandler) persistedFields(groupID string, state interface{}) []byte {
+// SessionStore holds them, and its lvt:"persist,sync" fields on their own.
+// Each is nil if the state has no such field.
+func (h *liveHandler) persistedFields(groupID string, state interface{}) (all, synced []byte) {
 	if h.persistable == nil {
-		return nil
+		return nil, nil
 	}
-	data, err := h.persistable.ExtractPersistFields(state)
+	all, synced, err := h.persistable.ExtractPersistFields(state)
 	if err != nil {
 		slog.Error("Failed to extract persist fields",
 			slog.String("component", "live_handler"),
 			slog.String("group_id", groupID),
 			slog.Any("error", err))
-		return nil
+		return nil, nil
 	}
-	return data
+	return all, synced
 }
 
 // tabSync carries what one action needs to tell the session's other tabs
-// that it changed a persist field. beginTabSync makes it before the action
+// that it changed a sync field. beginTabSync makes it before the action
 // runs; persist saves the state after it and sends the sync.
 type tabSync struct {
-	h       *liveHandler
-	groupID string
-	path    string
-	origin  *session.Connection // nil for an HTTP request
-	before  []byte              // persist fields before the action; nil turns the sync off
+	h      *liveHandler
+	connSt *connState
+	path   string
+	origin *session.Connection // nil for an HTTP request
+	before []byte              // sync fields before the action; nil sends no sync
 }
 
-// beginTabSync records the persist fields of state before an action. It
-// leaves before nil when tab sync is off or no other tab can be listening:
-// the session has no other local connection and no broadcaster reaches other
+// beginTabSync records the sync fields of connSt's state before an action. The
+// last save left them in connSt, so only a first action encodes them here. It
+// leaves before nil when the state has none or no other tab can be listening: the
+// session has no other local connection and no broadcaster reaches other
 // instances.
-func (h *liveHandler) beginTabSync(groupID, path string, origin *session.Connection, state interface{}) tabSync {
-	ts := tabSync{h: h, groupID: groupID, path: path, origin: origin}
-	if h.persistable == nil || h.config.TabSyncDisabled {
+func (h *liveHandler) beginTabSync(connSt *connState, path string, origin *session.Connection) tabSync {
+	ts := tabSync{h: h, connSt: connSt, path: path, origin: origin}
+	if h.persistable == nil || !h.persistable.HasSyncFields() {
 		return ts
 	}
 	if _, remote := h.config.PubSubBroadcaster.(pubsub.GroupActionBroadcaster); remote ||
-		len(h.registry.GetByGroupExcept(groupID, origin)) > 0 {
-		ts.before = h.persistedFields(groupID, state)
+		len(h.registry.GetByGroupExcept(connSt.groupID, origin)) > 0 {
+		if connSt.savedSync == nil {
+			_, connSt.savedSync = h.persistedFields(connSt.groupID, connSt.state)
+		}
+		ts.before = connSt.savedSync
 	}
 	return ts
 }
 
-// persist saves state after the action. If the action changed a persist
-// field, the session's other tabs on the same path get the reserved __sync__
-// action, so each takes the stored fields and re-runs Mount. A failed save
+// persist saves connSt's state after the action. If the action changed a sync field,
+// the session's other tabs on the same path get the reserved __sync__
+// action, so each takes the stored sync fields and re-runs Mount. A failed save
 // sends no sync: the store still holds the old fields, and a tab that took
 // them could lose a newer value of its own.
-func (ts tabSync) persist(ctx context.Context, state interface{}) {
-	h := ts.h
-	after := h.persistedFields(ts.groupID, state)
-	if after == nil {
+func (ts tabSync) persist(ctx context.Context) {
+	h, groupID := ts.h, ts.connSt.groupID
+	all, synced := h.persistedFields(groupID, ts.connSt.state)
+	if !h.storePersistFields(ctx, groupID, all) {
 		return
 	}
-	if !h.storePersistFields(ctx, ts.groupID, after) || ts.before == nil || bytes.Equal(ts.before, after) {
+	ts.connSt.savedSync = synced
+	if ts.before == nil || bytes.Equal(ts.before, synced) {
 		return
 	}
 
-	enqueueSync(h.registry.GetByGroupExcept(ts.groupID, ts.origin), ts.path)
+	enqueueSync(h.registry.GetByGroupExcept(groupID, ts.origin), ts.path)
 	if gab, ok := h.config.PubSubBroadcaster.(pubsub.GroupActionBroadcaster); ok {
-		if err := gab.PublishGroupAction(ts.groupID, actionSync, map[string]interface{}{syncPathKey: ts.path}); err != nil {
+		if err := gab.PublishGroupAction(groupID, actionSync, map[string]interface{}{syncPathKey: ts.path}); err != nil {
 			slog.Warn("Failed to publish tab sync to PubSub",
 				slog.String("component", "live_handler"),
-				slog.String("group_id", ts.groupID),
+				slog.String("group_id", groupID),
 				slog.Any("error", err))
 		}
 	}
@@ -2108,30 +2116,29 @@ func connectPath(conn *session.Connection) string {
 	return conn.Request.URL.Path
 }
 
-// syncFromStore replaces the persist fields of connSt's state with the
-// session's stored ones and returns the stored bytes, or nil when the store
-// holds nothing to take.
-func (h *liveHandler) syncFromStore(connSt *connState) []byte {
+// syncFromStore replaces the sync fields of connSt's state with the session's
+// stored ones. It reports false when the store holds nothing to take.
+func (h *liveHandler) syncFromStore(connSt *connState) bool {
 	if h.persistable == nil {
-		return nil
+		return false
 	}
 	data := h.storedPersistFields(context.Background(), connSt.groupID)
 	if data == nil {
 		slog.Warn("Tab sync found no stored persist fields; instances that share a broadcaster must share a SessionStore",
 			slog.String("component", "live_handler"),
 			slog.String("group_id", connSt.groupID))
-		return nil
+		return false
 	}
-	merged, err := h.persistable.MergePersistFields(connSt.state, data)
+	merged, err := h.persistable.MergeSyncFields(connSt.state, data)
 	if err != nil {
-		slog.Error("Failed to merge persist fields",
+		slog.Error("Failed to merge sync fields",
 			slog.String("component", "live_handler"),
 			slog.String("group_id", connSt.groupID),
 			slog.Any("error", err))
-		return nil
+		return false
 	}
 	connSt.state = merged
-	return data
+	return true
 }
 
 // storedPersistFields returns the persist fields the SessionStore holds for
@@ -2455,14 +2462,15 @@ func (h *liveHandler) handleDispatchedAction(connSt *connState, connection *sess
 
 	var newState interface{}
 	var err error
-	var synced []byte // the stored persist fields a sync took
+	var taken []byte // after a sync, the persist fields before Mount ran
 	switch req.Action {
 	case actionRemount:
 		ctx, newState, err = h.remount(connSt, ctx, connSt.mountData, "Remount")
 	case actionSync:
-		if synced = h.syncFromStore(connSt); synced == nil {
+		if !h.syncFromStore(connSt) {
 			return
 		}
+		taken, connSt.savedSync = h.persistedFields(connSt.groupID, connSt.state)
 		connection.State = connSt.state // keep the stored fields even if Mount fails
 		ctx, newState, err = h.remount(connSt, ctx, connSt.mountData, "Sync")
 	default:
@@ -2481,11 +2489,12 @@ func (h *liveHandler) handleDispatchedAction(connSt *connState, connection *sess
 
 	connSt.state = newState
 	connection.State = connSt.state
-	// A tab that follows a sync writes only what its own Mount changed. A
-	// write of the fields it just read could land after a newer one from the
-	// tab that changed them, and put the old value back.
-	if synced == nil || !bytes.Equal(synced, h.persistedFields(connSt.groupID, connSt.state)) {
-		h.persistState(context.Background(), connSt.groupID, connSt.state)
+	// A tab that follows a sync writes only when its own Mount changed a
+	// persist field. Any other write could land after a newer one from the tab
+	// that changed the field, and put the old value back.
+	all, synced := h.persistedFields(connSt.groupID, connSt.state)
+	if (taken == nil || !bytes.Equal(taken, all)) && h.storePersistFields(context.Background(), connSt.groupID, all) {
+		connSt.savedSync = synced
 	}
 
 	// Chained Publish calls from dispatched actions are intentionally dropped:
@@ -2570,7 +2579,7 @@ func (h *liveHandler) handleAsyncCompletion(connSt *connState, connection *sessi
 	}
 	var newState any
 	var applyErr error
-	ts := h.beginTabSync(connSt.groupID, connectPath(connection), connection, connSt.state)
+	ts := h.beginTabSync(connSt, connectPath(connection), connection)
 	func() {
 		defer func() {
 			if r := recover(); r != nil {
@@ -2598,7 +2607,7 @@ func (h *liveHandler) handleAsyncCompletion(connSt *connState, connection *sessi
 	} else {
 		connSt.state = newState
 		connection.State = connSt.state
-		ts.persist(context.Background(), connSt.state)
+		ts.persist(context.Background())
 	}
 
 	if err := h.sendUpdate(connection, connSt.state, connSt.getMessages()); err != nil {
@@ -3914,7 +3923,7 @@ func (h *liveHandler) handleUploadComplete(ctx context.Context, rawData []byte, 
 		actionCtx = actionCtx.WithSession(newLocalSession(h, connection.GroupID))
 
 		// Dispatch action using Controller+State pattern
-		ts := h.beginTabSync(connection.GroupID, connectPath(connection), connection, state.state)
+		ts := h.beginTabSync(state, connectPath(connection), connection)
 		newState, actionErr := h.dispatch(state.state, actionCtx)
 		if actionErr != nil && !errors.Is(actionErr, ErrMethodNotFound) {
 			slog.Warn("Upload action failed",
@@ -3929,7 +3938,7 @@ func (h *liveHandler) handleUploadComplete(ctx context.Context, rawData []byte, 
 			// the WS-action and HTTP-POST action paths. Without this, uploads
 			// completed over WebSocket (Direct, Volume) update only the in-memory
 			// connection state and are lost on reload.
-			ts.persist(ctx, state.state)
+			ts.persist(ctx)
 			connection.State = state.state
 			// Drain ctx.Publish from an upload-complete handler — consistent
 			// with the WS-action and HTTP-POST action paths.

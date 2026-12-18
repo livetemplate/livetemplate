@@ -56,13 +56,14 @@ Fields tagged with `lvt:"persist"` follow this persistence schedule. Untagged fi
 | Server action | Persisted (once per group) | In-memory for connection lifetime |
 | Page refresh | Restored from store | Zero value, loaded by Mount() |
 
-### Persist Fields Follow the Session's Other Tabs
+### Sync Fields Follow the Session's Other Tabs
 
-When an action changes a `lvt:"persist"` field, every other open tab of the same session on the same URL path follows it. The app writes no `Subscribe`, no `Publish` and no extra action:
+A field tagged `lvt:"persist,sync"` survives a reload like any persist field. When an action changes it, every other open tab of the same session on the same URL path follows. The app writes no `Subscribe`, no `Publish` and no extra action:
 
 ```go
 type CounterState struct {
-    Counter int `lvt:"persist"`
+    Counter int    `lvt:"persist,sync"` // the same in every open tab
+    Search  string `lvt:"persist"`      // each tab keeps its own
 }
 
 func (c *CounterController) Increment(state CounterState, ctx *livetemplate.Context) (CounterState, error) {
@@ -75,14 +76,14 @@ Open the page in two tabs and click in one. Both show the new number.
 
 Each other tab does three things:
 
-1. It replaces its `lvt:"persist"` fields with the stored ones.
-2. It keeps its untagged fields. A draft that one tab holds in an untagged field stays in that tab.
-3. It runs `Mount()` again, so data that `Mount()` loads from a persist field is fresh, and it gets one update.
+1. It replaces its `lvt:"persist,sync"` fields with the stored ones.
+2. It keeps every other field, with or without the `persist` tag.
+3. It runs `Mount()` again, so data that `Mount()` loads from a sync field is fresh, and it gets one update.
 
 The rules for what counts:
 
 - An action over WebSocket, a plain HTTP form POST, an upload handler and an `Async` result all count.
-- An action that changes no persist field sends the other tabs nothing.
+- An action that changes no sync field sends the other tabs nothing.
 - Only tabs of the same session on the same path take part. Another session, another device and another path get nothing.
 - A tab that follows does not pass the change on, so one click makes one update per tab.
 - With several instances, the change travels over the configured `PubSubBroadcaster`. The instances need a shared `SessionStore`, as persist fields already do.
@@ -91,13 +92,15 @@ Because each action starts from its own tab's copy of the state, the last write 
 
 If the store fails to save a change, the library logs an error and the other tabs keep what they have. They follow again at the next change that is saved.
 
-The library finds a change by comparing the JSON of the persist fields before and after the action. A field with its own `MarshalJSON` must give the same JSON for the same value, or every action syncs.
+The library finds a change by comparing the JSON of the sync fields before and after the action. A field with its own `MarshalJSON` must give the same JSON for the same value, or every action syncs.
 
-That comparison runs only when another tab can be listening. With a `PubSubBroadcaster`, another instance can always hold a tab, so each action turns the persist fields into JSON twice. Keep persist fields small there.
+That comparison runs only when another tab can be listening. With a `PubSubBroadcaster`, another instance can always hold a tab, so each action turns the sync fields into JSON twice. Keep sync fields small there.
 
-To let each tab keep its own value until it reloads, pass `livetemplate.WithTabSyncDisabled()`.
+Leave the `sync` word out for a value that belongs to one tab, such as a search, a page number or the row that a delete dialog asks about.
 
-For data outside persist fields, such as rows in a database, and for other users or devices, use [Subscribe and Publish](#explicit-peer-refresh).
+The session holds one saved copy of each persist field, not one per tab. After a reload, a tab shows the values that the last active tab saved.
+
+For data outside the state, such as rows in a database, and for other users or devices, use [Subscribe and Publish](#explicit-peer-refresh).
 
 ### Persistence and Path Navigation
 
@@ -143,7 +146,7 @@ func (c *TodoController) RefreshTodos(state TodoState, ctx *livetemplate.Context
 **How it works:**
 - Each browser gets a unique session ID (via cookie: `livetemplate-id`)
 - All tabs in the same browser share this session ID (`groupID`); `ctx.SelfTopic()` resolves to the reserved-namespace topic `lvt:session:<groupID>` for that session
-- `Mount` subscribes the calling connection to `SelfTopic()` — this opt-in is what makes the connection a peer-receiver; without it, only a changed `lvt:"persist"` field reaches the tab
+- `Mount` subscribes the calling connection to `SelfTopic()` — this opt-in is what makes the connection a peer-receiver; without it, only a changed `lvt:"persist,sync"` field reaches the tab
 - After a successful action, queued `ctx.Publish` calls fan out to every subscriber of the named topic in the group
 - Each peer connection runs the named action with its own state, reloading from the database
 - If no peer subscribed (or the action did not `Publish`), no cross-tab dispatch occurs
