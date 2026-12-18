@@ -179,9 +179,14 @@ func (c *ThingController) Mount(state ThingState, ctx *livetemplate.Context) (Th
 }
 ```
 
-The 404 is Go's plain "404 page not found". To show your own page instead, pass `WithNotFoundHandler`. It also answers an HTTP POST that `WithActionGuard` refuses with `ErrNotFound`. The response stays a 404 whatever status your handler writes. A request that asks for JSON, as the client's fetch calls do, still gets the plain 404:
+The 404 is Go's plain "404 page not found". To show your own page instead, pass `WithNotFoundHandler`. It also answers an HTTP POST that `WithActionGuard` refuses with `ErrNotFound`. The response stays a 404 whatever status your handler writes. A request that asks for JSON, as the client's fetch calls do, still gets the plain 404.
+
+Build the page with `WithStaticPage`, so it can share your layout. A page built without it carries the live wrapper, so the client connects a WebSocket for an address that does not exist and its loading bar never ends:
 
 ```go
+notFoundPage := livetemplate.Must(livetemplate.New("notfound", livetemplate.WithStaticPage(),
+    livetemplate.WithParseFS(pages, "layout.tmpl", "notfound.tmpl")))
+
 h := tmpl.Handle(ctrl, livetemplate.AsState(&ThingState{}),
     livetemplate.WithNotFoundHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
         _ = notFoundPage.Execute(w, nil)

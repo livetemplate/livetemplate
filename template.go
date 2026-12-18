@@ -154,6 +154,7 @@ type Config struct {
 	originCheck            func(*http.Request) bool // the resolved origin policy (New); the WebSocket and HTTP actions share it
 	WebSocketDisabled      bool
 	LoadingDisabled        bool                                // Disables automatic loading indicator on page load
+	StaticPage             bool                                // WithStaticPage: Execute renders plain HTML, with no live wrapper
 	TemplateFiles          []string                            // If set, overrides auto-discovery
 	TemplateFS             fs.FS                               // If set (WithParseFS), templates are parsed from this fs.FS; takes precedence over TemplateFiles and auto-discovery
 	TemplateFSPatterns     []string                            // Glob patterns matched against TemplateFS
@@ -426,6 +427,17 @@ func WithWebSocketDisabled() Option {
 func WithLoadingDisabled() Option {
 	return func(c *Config) {
 		c.LoadingDisabled = true
+	}
+}
+
+// WithStaticPage makes Execute render the template as a plain page: no live
+// wrapper, so the client script, if the page loads it, does not connect.
+// Use it for a page that never updates, such as the page WithNotFoundHandler
+// serves, which can then share the app's layout. A static template is not
+// for Handle.
+func WithStaticPage() Option {
+	return func(c *Config) {
+		c.StaticPage = true
 	}
 }
 
@@ -1358,7 +1370,9 @@ func (t *Template) parseInternal(text string, baseTemplate *template.Template) (
 
 	// Now add wrapper to the (possibly flattened) template for execution
 	var templateContent string
-	if isFullHTML {
+	if t.config.StaticPage {
+		templateContent = text
+	} else if isFullHTML {
 		// Inject wrapper div around body content
 		templateContent = compat.InjectWrapperDiv(text, t.wrapperID, t.config.LoadingDisabled)
 	} else {
@@ -1654,6 +1668,10 @@ func (t *Template) Execute(wr io.Writer, data interface{}, messages ...map[strin
 	err = t.sendResponse(wr, html)
 	if err != nil {
 		return err
+	}
+
+	if t.config.StaticPage {
+		return nil
 	}
 
 	// Phase 2: Build tree structure for caching (includes Phase 3: Diff internally)

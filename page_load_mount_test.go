@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"testing/fstest"
 	"time"
 
 	"github.com/livetemplate/livetemplate/internal/observe"
@@ -183,5 +184,29 @@ func TestPageLoadMount_NotFoundHandler(t *testing.T) {
 	h.ServeHTTP(json, req)
 	if json.Code != http.StatusNotFound || strings.Contains(json.Body.String(), "No such page") {
 		t.Fatalf("JSON request: %d %q, want the plain 404", json.Code, json.Body.String())
+	}
+}
+
+// TestStaticPage_NoLiveWrapper: a WithStaticPage template renders with the
+// lvt funcs and the .lvt context, but with no live wrapper for the client
+// to connect to.
+func TestStaticPage_NoLiveWrapper(t *testing.T) {
+	tmpl, err := New("gone", WithStaticPage(), WithParseFS(fstest.MapFS{
+		"layout.tmpl": {Data: []byte(`<!DOCTYPE html><html><head><script defer src="{{lvtClientScriptURL}}"></script></head><body>{{.lvt.FlashTag "error"}}{{template "page" .}}</body></html>`)},
+		"gone.tmpl":   {Data: []byte(`{{define "page"}}<h1>{{.Title}}</h1>{{end}}`)},
+	}, "layout.tmpl", "gone.tmpl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var b strings.Builder
+	if err := tmpl.Execute(&b, map[string]string{"Title": "No such page"}); err != nil {
+		t.Fatal(err)
+	}
+	got := b.String()
+	if !strings.Contains(got, "<h1>No such page</h1>") || !strings.Contains(got, "livetemplate-client") {
+		t.Fatalf("static page lost its content or the client script: %s", got)
+	}
+	if strings.Contains(got, "data-lvt-id") || strings.Contains(got, "data-lvt-loading") {
+		t.Fatalf("static page carries the live wrapper: %s", got)
 	}
 }
