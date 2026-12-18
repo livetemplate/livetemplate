@@ -13,7 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- **Typed form values survive an element inserted mid-form.** The pinned client is now v0.36.1. When a re-render inserted an element in the middle of a form, such as a warning after a failed submit, the fields after it lost what the user typed. The client now pairs a named field by its name, and a field whose value attribute did not change keeps the user's text. A changed `value` attribute or `data-lvt-force-update` still applies the server's value.
+- **Typed form values survive an element inserted mid-form.** The pinned client is now v0.36.2. When a re-render inserted an element in the middle of a form, such as a warning after a failed submit, the fields after it lost what the user typed. The client now pairs a named field by its name, and a field whose value attribute did not change keeps the user's text. A changed `value` attribute or `data-lvt-force-update` still applies the server's value.
 - **A client can no longer run `Mount`, `OnConnect` or `OnDisconnect` by naming it as an action.** They have the action signature, so `{"action":"mount"}` ran Mount. They are now never actions.
 
 ## [v0.36.1] - 2026-12-17
