@@ -1901,9 +1901,12 @@ func TestIDKeyDetection(t *testing.T) {
 			treeJSON, _ := json.MarshalIndent(tree, "", "  ")
 			t.Logf("Tree structure:\n%s", treeJSON)
 
-			// The range node IS the root tree itself (not nested)
-			// Check for metadata with idKey field (new format)
-			metadata, metaExists := tree["m"]
+			// A template that is only a range holds it in its one slot.
+			rangeNode, ok := tree["0"].(map[string]interface{})
+			if !ok {
+				t.Fatalf("Expected a range node in slot 0, got %T", tree["0"])
+			}
+			metadata, metaExists := rangeNode["m"]
 			if !metaExists {
 				t.Errorf("Expected metadata 'm' field in range node, but it was missing")
 				return
@@ -3267,10 +3270,10 @@ func TestPrependOperation(t *testing.T) {
 	// Debug: print tree structure
 	t.Logf("Tree structure: %v", tree)
 
-	// For standalone range templates, operations are at tree["d"]
-	ops, ok := tree["d"].([]interface{})
+	// A template that is only a range has its operations in slot 0
+	ops, ok := tree["0"].([]interface{})
 	if !ok {
-		t.Fatalf("Expected range operations at 'd', got: %v", tree)
+		t.Fatalf("Expected range operations in slot 0, got: %v", tree)
 	}
 
 	if len(ops) == 0 {
@@ -3344,10 +3347,10 @@ func TestSimplifiedInsertOperation(t *testing.T) {
 		t.Fatalf("Failed to execute update: %v", err)
 	}
 
-	// For standalone range templates, operations are at tree["d"]
-	ops, ok := tree["d"].([]interface{})
+	// A template that is only a range has its operations in slot 0
+	ops, ok := tree["0"].([]interface{})
 	if !ok {
-		t.Fatalf("Expected range operations at 'd', got: %v", tree)
+		t.Fatalf("Expected range operations in slot 0, got: %v", tree)
 	}
 
 	// Find insert operation
@@ -3418,7 +3421,7 @@ func TestAppendVsPrepend(t *testing.T) {
 			t.Fatalf("Failed to execute update: %v", err)
 		}
 
-		ops := tree["d"].([]interface{})
+		ops := tree["0"].([]interface{})
 		firstOp := ops[0].([]interface{})
 		opType := firstOp[0].(string)
 
@@ -3460,7 +3463,7 @@ func TestAppendVsPrepend(t *testing.T) {
 			t.Fatalf("Failed to execute update: %v", err)
 		}
 
-		ops := tree["d"].([]interface{})
+		ops := tree["0"].([]interface{})
 		firstOp := ops[0].([]interface{})
 		opType := firstOp[0].(string)
 
@@ -3514,7 +3517,7 @@ func TestAllOperationTypes(t *testing.T) {
 			t.Fatalf("Failed to execute update: %v", err)
 		}
 
-		ops := tree["d"].([]interface{})
+		ops := tree["0"].([]interface{})
 		firstOp := ops[0].([]interface{})
 
 		if firstOp[0].(string) != "u" {
@@ -3544,7 +3547,7 @@ func TestAllOperationTypes(t *testing.T) {
 		}
 
 		tree, _ := executeToUpdate(tpl2, updatedData)
-		ops := tree["d"].([]interface{})
+		ops := tree["0"].([]interface{})
 
 		var removeOp []interface{}
 		for _, op := range ops {

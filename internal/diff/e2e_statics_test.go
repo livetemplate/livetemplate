@@ -33,6 +33,7 @@ func TestE2E_EmptyToItems_Statics(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Empty render failed: %v", err)
 	}
+	tree1 = tree1.Dynamics[0].(*TreeNode)
 
 	t.Logf("Empty tree - TreeNode.Statics: %v, Range.Statics: %v", tree1.Statics, tree1.Range.Statics)
 
@@ -47,6 +48,7 @@ func TestE2E_EmptyToItems_Statics(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Update render failed: %v", err)
 	}
+	tree2 = tree2.Dynamics[0].(*TreeNode)
 
 	t.Logf("With items tree - TreeNode.Statics: %v, Range.Statics: %v", tree2.Statics, tree2.Range.Statics)
 

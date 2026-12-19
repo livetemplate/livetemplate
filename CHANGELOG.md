@@ -5,6 +5,12 @@ All notable changes to LiveTemplate will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- **A page that is only a list shows its items in live updates.** It was broken for a template that is one `{{range}}` with nothing around it. A full page whose `<body>` is one `{{range}}` had the same problem, with or without line breaks around it. The first load was right, but a live update showed a single empty item. The list is now sent in a slot of the page, as when there is other content around it.
+
 ## [v0.39.5] - 2026-12-19
 
 ### Fixed

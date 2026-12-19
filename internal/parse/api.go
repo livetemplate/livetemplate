@@ -64,5 +64,11 @@ func BuildTree(tmpl *Template, data interface{}, ctx *Context) (*TreeNode, error
 		ctx = &Context{}
 	}
 	eval := &evaluator{builtins: tmpl.builtins, templates: tmpl.registry}
-	return walkAST(tmpl.ast.Root, eval, data, nil, ctx)
+	tree, err := walkAST(tmpl.ast.Root, eval, data, nil, ctx)
+	// A template that is only a range comes back as the range itself, and the
+	// client's root can't be one: its items live in a slot.
+	if err == nil && tree.HasRange() {
+		tree = createWrapper(tree, ctx, WrapperNone)
+	}
+	return tree, err
 }

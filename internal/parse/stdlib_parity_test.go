@@ -466,6 +466,7 @@ func TestStdlibParity_RangeVarWithDotField(t *testing.T) {
 			if err != nil {
 				t.Fatalf("BuildTree failed: %v", err)
 			}
+			tree = onlyRange(t, tree)
 
 			lvtOutput := renderRangeTreeToHTML(t, tree)
 
@@ -630,6 +631,7 @@ func TestStdlibParity_NestedIfInsideRange(t *testing.T) {
 			if err != nil {
 				t.Fatalf("BuildTree failed: %v", err)
 			}
+			tree = onlyRange(t, tree)
 
 			lvtOutput := renderRangeTreeToHTML(t, tree)
 
@@ -897,6 +899,7 @@ func TestStdlibParity_RangeItemsMixWith(t *testing.T) {
 			if err != nil {
 				t.Fatalf("BuildTree: %v", err)
 			}
+			tree = onlyRange(t, tree)
 			if got := renderRangeTreeToHTML(t, tree); got != want {
 				t.Errorf("range items rebuilt from shared statics differ from a full render:\n  stdlib: %q\n  lvt:    %q", want, got)
 			}

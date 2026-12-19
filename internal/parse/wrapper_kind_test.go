@@ -87,6 +87,7 @@ func TestWalkList_CarriesWrapperAcrossTheMerge(t *testing.T) {
 	if err != nil {
 		t.Fatalf("build: %v", err)
 	}
+	tree = onlyRange(t, tree)
 	if tree.Range == nil || len(tree.Range.Items) != 1 {
 		t.Fatalf("expected a one-item range, got %#v", tree.Range)
 	}
@@ -143,6 +144,7 @@ func TestWalkList_WrapperSurvivesSurroundingText(t *testing.T) {
 			if err != nil {
 				t.Fatalf("build: %v", err)
 			}
+			tree = onlyRange(t, tree)
 			if tree.Range == nil || len(tree.Range.Items) != 1 {
 				t.Fatalf("expected a one-item range, got %#v", tree.Range)
 			}
@@ -217,6 +219,7 @@ func TestWrappedItemKey_DescendsNestedWrappers(t *testing.T) {
 			if err != nil {
 				t.Fatalf("build: %v", err)
 			}
+			tree = onlyRange(t, tree)
 			if tree.Range == nil || len(tree.Range.Items) != 1 {
 				t.Fatalf("expected a one-item range, got %#v", tree.Range)
 			}
@@ -284,6 +287,7 @@ func TestWalkList_WithWrappedKeyedItem(t *testing.T) {
 		if err != nil {
 			t.Fatalf("build %s: %v", src, err)
 		}
+		tree = onlyRange(t, tree)
 		if tree.Range == nil || len(tree.Range.Items) != 1 {
 			t.Fatalf("%s: expected a one-item range, got %#v", src, tree.Range)
 		}
