@@ -433,8 +433,8 @@ func WithLoadingDisabled() Option {
 // WithStaticPage makes Execute render the template as a plain page: no live
 // wrapper, so the client script, if the page loads it, does not connect.
 // Use it for a page that never updates, such as the page WithNotFoundHandler
-// serves, which can then share the app's layout. A static template is not
-// for Handle.
+// serves, which can then share the app's layout. Handle panics on a static
+// template.
 func WithStaticPage() Option {
 	return func(c *Config) {
 		c.StaticPage = true
@@ -1930,6 +1930,9 @@ func (t *Template) Handle(controller interface{}, state State, opts ...HandleOpt
 	}
 	if state == nil {
 		panic("Handle: state cannot be nil - use AsState(&YourState{})")
+	}
+	if t.config.StaticPage {
+		panic("Handle: a WithStaticPage template has no live wrapper; build the live page without it")
 	}
 
 	// Apply options

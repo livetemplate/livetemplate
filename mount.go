@@ -1172,10 +1172,13 @@ func (h *liveHandler) notFound(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	h.notFoundHandler.ServeHTTP(&notFoundWriter{ResponseWriter: w}, r)
+	nw := &notFoundWriter{ResponseWriter: w}
+	h.notFoundHandler.ServeHTTP(nw, r)
+	nw.WriteHeader(http.StatusNotFound) // a handler that wrote nothing
 }
 
-// notFoundWriter keeps a not-found page's status at 404.
+// notFoundWriter keeps a not-found page's status at 404: it replaces any
+// status the page writes, 1xx included.
 type notFoundWriter struct {
 	http.ResponseWriter
 	wrote bool
@@ -1187,6 +1190,9 @@ func (w *notFoundWriter) WriteHeader(int) {
 		w.ResponseWriter.WriteHeader(http.StatusNotFound)
 	}
 }
+
+// Unwrap lets http.ResponseController reach the writer underneath.
+func (w *notFoundWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 
 func (w *notFoundWriter) Write(b []byte) (int, error) {
 	w.WriteHeader(http.StatusNotFound)

@@ -210,3 +210,35 @@ func TestStaticPage_NoLiveWrapper(t *testing.T) {
 		t.Fatalf("static page carries the live wrapper: %s", got)
 	}
 }
+
+// TestNotFoundHandler_EmptyAndHeaders: a not-found handler that writes
+// nothing still answers 404, and a header it sets stays.
+func TestNotFoundHandler_EmptyAndHeaders(t *testing.T) {
+	tmpl, err := Must(New("page-load")).Parse(`<div>{{.Shown}}</div>`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := tmpl.Handle(&pageLoadController{mount: "missing"}, AsState(&pageLoadState{}),
+		WithNotFoundHandler(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("X-Page", "gone")
+		})))
+	rec := pageLoad(h)
+	if rec.Code != http.StatusNotFound || rec.Header().Get("X-Page") != "gone" {
+		t.Fatalf("empty handler: %d, X-Page %q; want 404 with the header", rec.Code, rec.Header().Get("X-Page"))
+	}
+}
+
+// TestStaticPage_HandlePanics: Handle refuses a static template, which has
+// no wrapper for the client to connect to.
+func TestStaticPage_HandlePanics(t *testing.T) {
+	tmpl, err := New("gone", WithStaticPage(), WithParseFS(fstest.MapFS{"gone.tmpl": {Data: []byte(`<p>gone</p>`)}}, "gone.tmpl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if recover() == nil {
+			t.Error("Handle accepted a static template")
+		}
+	}()
+	tmpl.Handle(&pageLoadController{}, AsState(&pageLoadState{}))
+}
