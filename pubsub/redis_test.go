@@ -1,8 +1,11 @@
 package pubsub
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
+	"log"
+	"log/slog"
 	"strings"
 	"sync"
 	"testing"
@@ -1827,5 +1830,146 @@ func TestSubscribeTo_ReturnsOnlyOnceRedisHasTheSubscription(t *testing.T) {
 	})
 	if len(missing) > 0 {
 		t.Fatalf("%d of %d messages published right after their subscribe were lost, e.g. %v", len(missing), len(want), missing[:min(5, len(missing))])
+	}
+}
+
+// newUnpumpedBroadcaster returns a connected broadcaster whose pump does not
+// run, so no subscribe is ever confirmed. Start the pump with startPump.
+func newUnpumpedBroadcaster(t *testing.T) *RedisBroadcaster {
+	t.Helper()
+	client := getTestRedisClient(t)
+	b := NewRedisBroadcaster(client, WithReconnectDelay(10*time.Millisecond))
+	t.Cleanup(func() { _ = b.Close() })
+	b.pubsub = client.Subscribe(b.ctx, channelGlobal)
+	if _, err := b.pubsub.Receive(b.ctx); err != nil {
+		t.Fatalf("Receive failed: %v", err)
+	}
+	return b
+}
+
+func startPump(b *RedisBroadcaster) {
+	b.wg.Add(1)
+	go b.processMessages()
+}
+
+func confirmWaiterCount(b *RedisBroadcaster, kind subKind, channel string) int {
+	b.confirmMu.Lock()
+	defer b.confirmMu.Unlock()
+	return len(b.confirmWaiters[confirmKey(kind, channel)])
+}
+
+// TestReconnect_WakesSubscribesWaitingForConfirmation: the confirmation of a
+// subscribe sent on the old connection never comes once reconnect() closes
+// it, so the caller must move to the new connection at once, not after
+// subscribeConfirmTimeout (#613).
+func TestReconnect_WakesSubscribesWaitingForConfirmation(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		kind      subKind
+		channel   string
+		subscribe func(*RedisBroadcaster) error
+	}{
+		{"exact", subExact, channelTopic + "room/1", func(b *RedisBroadcaster) error { return b.SubscribeToTopicChannel("room/1") }},
+		{"pattern", subPattern, channelTopic + "room/*", func(b *RedisBroadcaster) error { return b.SubscribeToTopicPattern("room/*") }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			b := newUnpumpedBroadcaster(t)
+			got := make(chan string, 1)
+			if err := b.RegisterTopicActionHandler(func(msg *GroupActionMessage) error {
+				got <- msg.Topic
+				return nil
+			}); err != nil {
+				t.Fatal(err)
+			}
+
+			done := make(chan error, 1)
+			go func() { done <- tc.subscribe(b) }()
+			if !waitFor(func() bool { return confirmWaiterCount(b, tc.kind, tc.channel) == 1 }) {
+				t.Fatal("the subscribe never waited for its confirmation")
+			}
+
+			start := time.Now()
+			if err := b.reconnect(); err != nil {
+				t.Fatalf("reconnect failed: %v", err)
+			}
+			startPump(b)
+			select {
+			case err := <-done:
+				if err != nil {
+					t.Fatalf("subscribe failed: %v", err)
+				}
+			case <-time.After(2 * subscribeConfirmTimeout):
+				t.Fatal("subscribe did not return")
+			}
+			if waited := time.Since(start); waited >= subscribeConfirmTimeout/2 {
+				t.Errorf("subscribe returned %v after the reconnect, want it woken at once", waited)
+			}
+
+			b.mu.RLock()
+			count := b.refcounts(tc.kind)[tc.channel]
+			b.mu.RUnlock()
+			if count != 1 {
+				t.Errorf("refcount = %d, want 1", count)
+			}
+			// The new connection carries the subscription.
+			publisher := NewRedisBroadcaster(b.client)
+			defer func() { _ = publisher.Close() }()
+			if err := publisher.PublishToTopic("room/1", "ping", nil); err != nil {
+				t.Fatal(err)
+			}
+			select {
+			case topic := <-got:
+				if topic != "room/1" {
+					t.Errorf("got topic %q, want room/1", topic)
+				}
+			case <-time.After(waitForTimeout):
+				t.Error("a message published after the subscribe returned was lost")
+			}
+		})
+	}
+}
+
+// TestSubscribeTo_CountsAnUnconfirmedSubscribe: a subscribe that Redis never
+// confirms may still land, so it counts, and the log says so.
+func TestSubscribeTo_CountsAnUnconfirmedSubscribe(t *testing.T) {
+	b := newUnpumpedBroadcaster(t)
+	var logs bytes.Buffer
+	// slog.SetDefault also points the log package at the new handler, and
+	// setting the old default again does not undo that.
+	prev, prevOut, prevFlags := slog.Default(), log.Writer(), log.Flags()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+	defer func() {
+		slog.SetDefault(prev)
+		log.SetOutput(prevOut)
+		log.SetFlags(prevFlags)
+	}()
+
+	if err := b.SubscribeToTopicChannel("room/1"); err != nil {
+		t.Fatalf("SubscribeToTopicChannel failed: %v", err)
+	}
+	channel := channelTopic + "room/1"
+	if count := b.subscribedChannels[channel]; count != 1 {
+		t.Errorf("refcount = %d, want 1", count)
+	}
+	if n := confirmWaiterCount(b, subExact, channel); n != 0 {
+		t.Errorf("%d waiters left after the timeout", n)
+	}
+	if !strings.Contains(logs.String(), "No confirmation from Redis for topic channel subscribe") {
+		t.Errorf("no warning in the log:\n%s", logs.String())
+	}
+}
+
+func TestDropConfirm_RemovesTheEntryWithItsLastWaiter(t *testing.T) {
+	b := &RedisBroadcaster{confirmWaiters: make(map[string][]chan struct{})}
+	first := b.expectConfirm(subExact, "c")
+	second := b.expectConfirm(subExact, "c")
+
+	b.dropConfirm(subExact, "c", first)
+	if n := confirmWaiterCount(b, subExact, "c"); n != 1 {
+		t.Fatalf("%d waiters after one of two left, want 1", n)
+	}
+	b.dropConfirm(subExact, "c", second)
+	if len(b.confirmWaiters) != 0 {
+		t.Errorf("confirmWaiters = %v after the last waiter left, want it empty", b.confirmWaiters)
 	}
 }

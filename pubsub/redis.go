@@ -669,6 +669,23 @@ func (b *RedisBroadcaster) confirm(kind subKind, channel string) {
 	}
 }
 
+// wakeConfirmWaiters wakes every caller waiting for a confirmation on a
+// connection that reconnect has closed: it can no longer come. Each caller
+// then sees that b.pubsub changed and subscribes again on the new one. Call
+// it after the close, so a caller that registers later gets an error from
+// its own (P)SUBSCRIBE instead of waiting.
+func (b *RedisBroadcaster) wakeConfirmWaiters() {
+	b.confirmMu.Lock()
+	waiting := b.confirmWaiters
+	b.confirmWaiters = make(map[string][]chan struct{})
+	b.confirmMu.Unlock()
+	for _, waiters := range waiting {
+		for _, w := range waiters {
+			close(w)
+		}
+	}
+}
+
 // redisUnsubscribe issues the kind's unsubscribe verb on ps (PUNSUBSCRIBE vs
 // UNSUBSCRIBE).
 func redisUnsubscribe(ctx context.Context, ps *redis.PubSub, kind subKind, name string) error {
@@ -1194,8 +1211,9 @@ func dispatchTypedMessage[T any](redisMsg *redis.Message, getHandler func() func
 // The lock is released across the reconnect-delay sleep and across the
 // Redis SUBSCRIBE/Receive network calls so concurrent publishes,
 // subscribes, and Close() are not blocked for the duration. The flow is:
-//  1. Lock to close the stale pubsub, set b.reconnecting = true, and
-//     snapshot the channel + pattern lists.
+//  1. Lock to close the stale pubsub, set b.reconnecting = true, wake the
+//     subscribes waiting for a confirmation from it, and snapshot the
+//     channel + pattern lists.
 //  2. Release the lock; sleep (interruptible via b.ctx.Done()) so Close()
 //     can short-circuit a long reconnectDelay.
 //  3. Issue Redis SUBSCRIBE + Receive (connectivity smoke-test) outside any
@@ -1228,6 +1246,7 @@ func (b *RedisBroadcaster) reconnect() error {
 		b.pubsub = nil
 	}
 	b.reconnecting = true
+	b.wakeConfirmWaiters()
 
 	// Snapshot channels (global + all dynamic exact channels) and patterns
 	// (PSUBSCRIBE globs) to replay onto the one new PubSub.
