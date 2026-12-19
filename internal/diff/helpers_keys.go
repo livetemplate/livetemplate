@@ -3,7 +3,6 @@ package diff
 import (
 	"html"
 	"regexp"
-	"strings"
 
 	"github.com/livetemplate/livetemplate/internal/build"
 	"github.com/livetemplate/livetemplate/internal/keys"
@@ -11,25 +10,11 @@ import (
 
 var positionPattern = regexp.MustCompile(`^#\d+`)
 
-// findKeyAttrPosition searches for key attributes in a string slice.
-func findKeyAttrPosition(statics []string, keyAttrs []string) int {
-	for i, staticStr := range statics {
-		for _, keyAttr := range keyAttrs {
-			if strings.Contains(staticStr, keyAttr) {
-				return i
-			}
-		}
-	}
-	return -1
-}
-
 // FindKeyPositionFromStatics parses the statics array to find which position contains the key.
 // Supports both []string and []interface{} formats for backward compatibility.
 func FindKeyPositionFromStatics(statics interface{}) int {
-	keyAttrs := []string{`data-lvt-key="`, `data-key="`, `key="`, `id="`}
-
 	if staticsArr, ok := statics.([]string); ok {
-		return findKeyAttrPosition(staticsArr, keyAttrs)
+		return keyPosition(staticsArr)
 	}
 
 	if staticsArr, ok := statics.([]interface{}); ok {
@@ -41,9 +26,16 @@ func FindKeyPositionFromStatics(statics interface{}) int {
 				stringSlice = append(stringSlice, "")
 			}
 		}
-		return findKeyAttrPosition(stringSlice, keyAttrs)
+		return keyPosition(stringSlice)
 	}
 
+	return -1
+}
+
+func keyPosition(statics []string) int {
+	if i, _, ok := keys.FindKeyAttr(statics); ok {
+		return i
+	}
 	return -1
 }
 

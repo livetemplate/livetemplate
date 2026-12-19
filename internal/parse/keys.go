@@ -14,7 +14,7 @@ type rangeItemWithStatics struct {
 
 // hasExplicitKeyAttribute checks if any key attribute is present in the statics.
 func hasExplicitKeyAttribute(statics []string) bool {
-	_, _, ok := findKeyAttr(statics)
+	_, _, ok := keys.FindKeyAttr(statics)
 	return ok
 }
 
@@ -22,26 +22,8 @@ func hasExplicitKeyAttribute(statics []string) bool {
 // by scanning statics for key attribute patterns.
 // Returns the integer index of the dynamic position containing the key.
 func detectIDKey(statics []string) int {
-	i, _, _ := findKeyAttr(statics)
+	i, _, _ := keys.FindKeyAttr(statics)
 	return i
-}
-
-// findKeyAttr returns the first static holding a key attribute and the text
-// after that attribute's opening quote. Within a static the earliest attribute
-// wins, so data-key=" beats the key=" inside it.
-func findKeyAttr(statics []string) (i int, rest string, ok bool) {
-	for i, static := range statics {
-		pos, n := -1, 0
-		for _, attr := range keys.DefaultKeyAttributes {
-			if p := strings.Index(static, attr); p != -1 && (pos == -1 || p < pos) {
-				pos, n = p, len(attr)
-			}
-		}
-		if pos != -1 {
-			return i, static[pos+n:], true
-		}
-	}
-	return 0, "", false
 }
 
 // compositeKey returns the whole key-attribute value when it is more than one
@@ -49,8 +31,8 @@ func findKeyAttr(statics []string) (i int, rest string, ok bool) {
 // {{if}}. Items whose first part repeats then keep distinct keys (#547).
 // Otherwise ("", false), and callers keep the position key.
 func compositeKey(node *TreeNode) (string, bool) {
-	i, rest, ok := findKeyAttr(node.Statics)
-	if !ok || strings.Contains(rest, `"`) || i >= len(node.Dynamics) || i+1 >= len(node.Statics) {
+	i, rest, ok := keys.FindKeyAttr(node.Statics)
+	if !ok || i >= len(node.Dynamics) || i+1 >= len(node.Statics) {
 		return "", false
 	}
 	if _, isString := node.Dynamics[i].(string); isString && rest == "" && strings.HasPrefix(node.Statics[i+1], `"`) {
@@ -149,7 +131,7 @@ func wrappedItemKey(item *TreeNode) (string, bool) {
 		if child == nil {
 			return "", false
 		}
-		if i, _, ok := findKeyAttr(child.Statics); ok {
+		if i, _, ok := keys.FindKeyAttr(child.Statics); ok {
 			if k, ok := compositeKey(child); ok {
 				return k, true
 			}
@@ -213,4 +195,12 @@ func allItemKeys(items []rangeItemWithStatics, keyOf func(*TreeNode) (string, bo
 		out[i] = key
 	}
 	return out, true
+}
+
+func allDistinct(itemKeys []string) bool {
+	seen := make(map[string]struct{}, len(itemKeys))
+	for _, k := range itemKeys {
+		seen[k] = struct{}{}
+	}
+	return len(seen) == len(itemKeys)
 }
