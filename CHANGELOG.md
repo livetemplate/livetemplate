@@ -5,6 +5,12 @@ All notable changes to LiveTemplate will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- **A link that leads to a redirect shows the right page (client v0.39.3).** When a click on a link was answered with a redirect, the page kept the link's own address. The live connection opens for that address, so the server rendered the page that the redirect had left, and the right page was replaced a moment after it showed. The page now has the address where the redirect ended, with the link's `#fragment`, also after back and forward. An app that calls `ctx.Redirect` in `Mount` needs no change.
+
 ## [v0.39.3] - 2026-12-19
 
 ### Fixed
