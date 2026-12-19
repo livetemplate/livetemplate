@@ -5,6 +5,12 @@ All notable changes to LiveTemplate will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- **The first item of a list replaces the list's `{{else}}` text.** The HTML of a `{{range}}…{{else}}…{{end}}` was merged into the page around it while the list was empty. When the `{{else}}` showed exactly one value, such as `<p class="empty">{{.NoItems}}</p>`, the first item landed inside that `<p>`, and the page stayed broken until a reload. Inside another list, the values of a row with an empty list could move to the wrong place. The `{{else}}` now has its own slot, as with `{{if}}` and `{{with}}`.
+
 ## [v0.39.4] - 2026-12-19
 
 ### Fixed

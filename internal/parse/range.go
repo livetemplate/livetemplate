@@ -70,10 +70,12 @@ func isEmpty(v reflect.Value) bool {
 		(v.Kind() == reflect.Map && v.Len() == 0)
 }
 
-// handleEmptyRange handles empty collections or else branches.
+// handleEmptyRange handles empty collections or else branches. The {{else}} goes
+// through walkBranch, so like the list it stands in for it is one slot: merged into
+// the surroundings, its tags stayed around the first item the list got.
 func handleEmptyRange(node *parse.RangeNode, eval *evaluator, data interface{}, varCtx *varContext, ctx *Context) (*TreeNode, error) {
 	if node.ElseList != nil {
-		return walkAST(node.ElseList, eval, data, varCtx, ctx)
+		return walkBranch(node.ElseList, eval, data, varCtx, ctx)
 	}
 	emptyRange := NewTreeNode()
 	if ctx.ShouldIncludeStatics() {
