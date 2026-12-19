@@ -5,6 +5,12 @@ All notable changes to LiveTemplate will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- **A list shows its new order when rows also come or go.** When one update added or removed rows and also moved the others, the server did not send the new order. The moved rows stayed in their old places until a reload. The order is now sent whenever the rows that stay change places.
+
 ## [v0.39.6] - 2026-12-19
 
 ### Fixed

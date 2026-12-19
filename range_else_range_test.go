@@ -1,6 +1,7 @@
 package livetemplate
 
 import (
+	"bytes"
 	"encoding/json"
 	"html/template"
 	"strings"
@@ -105,6 +106,56 @@ func TestRangeAlone(t *testing.T) {
 		`{{range .A}}<p>{{.ID}}</p>{{else}}<i>none</i>{{end}}`,
 	} {
 		t.Run(page, func(t *testing.T) { checkRangeSwitches(t, page, states) })
+	}
+}
+
+// TestRangeAloneInBody: a full page whose <body> is only a range, rendered
+// the way a live connection does it: by a clone, with ExecuteUpdates.
+func TestRangeAloneInBody(t *testing.T) {
+	const list = `{{range .Items}}<p data-key="{{.}}">{{.}}</p>{{else}}<i>none</i>{{end}}`
+	for name, body := range map[string]string{"bare": list, "with line breaks": "\n  " + list + "\n"} {
+		t.Run(name, func(t *testing.T) {
+			oracle := getTSOracle(t)
+			master, err := New("page")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := master.Parse(`<!DOCTYPE html><html><head><title>T</title></head><body>` + body + `</body></html>`); err != nil {
+				t.Fatal(err)
+			}
+			tmpl, err := master.Clone()
+			if err != nil {
+				t.Fatal(err)
+			}
+			std := template.Must(template.New("std").Parse(body))
+			var client map[string]any
+			for i, items := range [][]string{{"a"}, {"a", "b"}, {"c", "a", "b"}, {"b", "c"}, {}, {"d"}} {
+				data := map[string]any{"Items": items}
+				var sent bytes.Buffer
+				if err := tmpl.ExecuteUpdates(&sent, data); err != nil {
+					t.Fatal(err)
+				}
+				var update map[string]any
+				if err := json.Unmarshal(sent.Bytes(), &update); err != nil {
+					t.Fatalf("step %d: %v in %s", i, err, sent.String())
+				}
+				if _, ok := update["d"]; ok {
+					t.Fatalf("step %d: the list is at the root, not in a slot: %s", i, sent.String())
+				}
+				got, err := oracle.ApplyDiffRaw(client, update)
+				if err != nil {
+					t.Fatalf("step %d: oracle: %v", i, err)
+				}
+				var want strings.Builder
+				if err := std.Execute(&want, data); err != nil {
+					t.Fatal(err)
+				}
+				if !htmlEquivalent(got.HTML, want.String()) {
+					t.Fatalf("step %d: the client shows\n  %s\nwant\n  %s\nupdate sent: %s", i, got.HTML, want.String(), sent.String())
+				}
+				client, _ = got.Tree.(map[string]any)
+			}
+		})
 	}
 }
 

@@ -169,7 +169,7 @@ func GenerateRangeDifferentialOperations(oldValue, newValue interface{}, stripSt
 	}
 	operations = generateInsertionOps(ctx, operations)
 
-	if sameKeySet(ctx.oldKeys, ctx.newKeys) && HasReordering(ctx.oldKeys, ctx.newKeys) {
+	if keptOrderChanged(ctx) {
 		operations = append(operations, []interface{}{"o", ctx.newKeys})
 	}
 
@@ -255,8 +255,8 @@ func GenerateRangeStreamOperations(
 		oldHashByKey[k] = streamState.Hashes[i]
 	}
 
-	hasReorder := sameKeySet(streamState.Keys, newKeys) && HasReordering(streamState.Keys, newKeys)
-	if hasReorder {
+	hasReorder := keptOrderChanged(ctx)
+	if hasReorder && sameKeySet(streamState.Keys, newKeys) {
 		anyHashChanged := false
 		for i, k := range newKeys {
 			if oldHashByKey[k] != newHashes[i] {

@@ -47,6 +47,29 @@ func HasReordering(oldKeys, newKeys []string) bool {
 	return false
 }
 
+// keptOrderChanged reports whether the items in both renders changed places among
+// themselves. Removals and insertions leave them in their old order, so the new
+// order has to be sent too.
+func keptOrderChanged(ctx *rangeContext) bool {
+	i := 0
+	for _, key := range ctx.newKeys {
+		if _, kept := ctx.oldKeySet[key]; !kept {
+			continue
+		}
+		for i < len(ctx.oldKeys) {
+			if _, kept := ctx.newByKey[ctx.oldKeys[i]]; kept {
+				break
+			}
+			i++
+		}
+		if i == len(ctx.oldKeys) || ctx.oldKeys[i] != key {
+			return true
+		}
+		i++
+	}
+	return false
+}
+
 // sameKeySet returns true if oldKeys and newKeys contain the same set of keys.
 func sameKeySet(oldKeys, newKeys []string) bool {
 	if len(oldKeys) != len(newKeys) {
