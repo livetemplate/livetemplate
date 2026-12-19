@@ -179,6 +179,20 @@ func (c *ThingController) Mount(state ThingState, ctx *livetemplate.Context) (Th
 }
 ```
 
+The 404 is Go's plain "404 page not found". To show your own page instead, pass `WithNotFoundHandler`. It also answers an HTTP POST that `WithActionGuard` refuses with `ErrNotFound`. The response stays a 404 whatever status your handler writes. A request that asks for JSON, as the client's fetch calls do, still gets the plain 404.
+
+Build the page with `WithStaticPage`, so it can share your layout. A page built without it carries the live wrapper, so the client connects a WebSocket for an address that does not exist and its loading bar never ends:
+
+```go
+notFoundPage := livetemplate.Must(livetemplate.New("notfound", livetemplate.WithStaticPage(),
+    livetemplate.WithParseFS(pages, "layout.tmpl", "notfound.tmpl")))
+
+h := tmpl.Handle(ctrl, livetemplate.AsState(&ThingState{}),
+    livetemplate.WithNotFoundHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+        _ = notFoundPage.Execute(w, nil)
+    })))
+```
+
 Redirect from Mount only when something changed. For example, check with `ctx.GetCookie` that the cookie is missing, set it, and redirect. The next load carries the cookie and renders. A Mount that redirects on every load sends the browser in a loop. On a POST and on the WebSocket these methods still return `ErrNoHTTPContext`.
 
 Any site can make a browser load a page, with a link or an image. So never sign a visitor into an existing account from Mount on a page load: another site could sign them into the wrong one (login CSRF). Signing in a new anonymous visitor, or one named by a secret in the address, is safe. Changes to a signed-in user's data belong in an action, which checks the request's origin.

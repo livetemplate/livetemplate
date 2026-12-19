@@ -130,6 +130,29 @@ func TestActionGuard_HTTPPost(t *testing.T) {
 	}
 }
 
+// TestActionGuard_HTTPPostNotFoundHandler: a form POST refused with
+// ErrNotFound shows WithNotFoundHandler's page, with status 404.
+func TestActionGuard_HTTPPostNotFoundHandler(t *testing.T) {
+	tmpl := Must(Must(New("guard")).Parse(`<div>{{.Count}}</div>`))
+	h := tmpl.Handle(&guardController{}, AsState(&guardState{}),
+		WithActionGuard(func(*Context) error { return ErrNotFound }),
+		WithNotFoundHandler(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte("gone"))
+		})))
+	srv := httptest.NewServer(h)
+	t.Cleanup(srv.Close)
+	resp, err := stdlibClient(t).Post(srv.URL, "application/x-www-form-urlencoded", strings.NewReader("lvt-action=Increment"))
+	if err != nil {
+		t.Fatalf("POST: %v", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	body, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != http.StatusNotFound || string(body) != "gone" {
+		t.Errorf("refused POST: %d %q, want 404 with the app's page", resp.StatusCode, body)
+	}
+}
+
 // TestActionGuard_UnknownActionSkipsGuard: an action the controller lacks
 // never runs the guard, so a made-up name costs nothing.
 func TestActionGuard_UnknownActionSkipsGuard(t *testing.T) {

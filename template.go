@@ -154,6 +154,7 @@ type Config struct {
 	originCheck            func(*http.Request) bool // the resolved origin policy (New); the WebSocket and HTTP actions share it
 	WebSocketDisabled      bool
 	LoadingDisabled        bool                                // Disables automatic loading indicator on page load
+	StaticPage             bool                                // WithStaticPage: Execute renders plain HTML, with no live wrapper
 	TemplateFiles          []string                            // If set, overrides auto-discovery
 	TemplateFS             fs.FS                               // If set (WithParseFS), templates are parsed from this fs.FS; takes precedence over TemplateFiles and auto-discovery
 	TemplateFSPatterns     []string                            // Glob patterns matched against TemplateFS
@@ -426,6 +427,17 @@ func WithWebSocketDisabled() Option {
 func WithLoadingDisabled() Option {
 	return func(c *Config) {
 		c.LoadingDisabled = true
+	}
+}
+
+// WithStaticPage makes Execute render the template as a plain page: no live
+// wrapper, so the client script, if the page loads it, does not connect.
+// Use it for a page that never updates, such as the page WithNotFoundHandler
+// serves, which can then share the app's layout. Handle panics on a static
+// template.
+func WithStaticPage() Option {
+	return func(c *Config) {
+		c.StaticPage = true
 	}
 }
 
@@ -1358,7 +1370,9 @@ func (t *Template) parseInternal(text string, baseTemplate *template.Template) (
 
 	// Now add wrapper to the (possibly flattened) template for execution
 	var templateContent string
-	if isFullHTML {
+	if t.config.StaticPage {
+		templateContent = text
+	} else if isFullHTML {
 		// Inject wrapper div around body content
 		templateContent = compat.InjectWrapperDiv(text, t.wrapperID, t.config.LoadingDisabled)
 	} else {
@@ -1656,6 +1670,10 @@ func (t *Template) Execute(wr io.Writer, data interface{}, messages ...map[strin
 		return err
 	}
 
+	if t.config.StaticPage {
+		return nil
+	}
+
 	// Phase 2: Build tree structure for caching (includes Phase 3: Diff internally)
 	// This is done after sending the response for performance
 	_, treeErr := t.buildTree(data, msgMap)
@@ -1913,6 +1931,9 @@ func (t *Template) Handle(controller interface{}, state State, opts ...HandleOpt
 	if state == nil {
 		panic("Handle: state cannot be nil - use AsState(&YourState{})")
 	}
+	if t.config.StaticPage {
+		panic("Handle: a WithStaticPage template has no live wrapper; build the live page without it")
+	}
 
 	// Apply options
 	config := handleConfig{}
@@ -2011,6 +2032,7 @@ func (t *Template) Handle(controller interface{}, state State, opts ...HandleOpt
 		needsStreaming:    uploadConfigsNeedStreaming(t.config.UploadConfigs),
 		ephemeralSweepTTL: sweepTTL,
 		actionGuard:       config.actionGuard,
+		notFoundHandler:   config.notFound,
 		shutdownChan:      make(chan struct{}),
 	}
 
@@ -2077,6 +2099,7 @@ type HandleOption func(*handleConfig)
 type handleConfig struct {
 	ephemeralSweepTTL time.Duration
 	actionGuard       func(ctx *Context) error
+	notFound          http.Handler
 }
 
 // WithActionGuard runs guard before each action a client sends: a
@@ -2101,6 +2124,18 @@ type handleConfig struct {
 func WithActionGuard(guard func(ctx *Context) error) HandleOption {
 	return func(c *handleConfig) {
 		c.actionGuard = guard
+	}
+}
+
+// WithNotFoundHandler answers the handler's 404s with notFound instead of
+// Go's plain "404 page not found": a Mount that returns ErrNotFound on a page
+// load, and an HTTP POST that WithActionGuard refuses with ErrNotFound.
+// The response is a 404 whatever status notFound writes, and headers set
+// before it, such as a cookie from Mount, stay. A request that asks for JSON,
+// as the client's fetch calls do, still gets the plain 404.
+func WithNotFoundHandler(notFound http.Handler) HandleOption {
+	return func(c *handleConfig) {
+		c.notFound = notFound
 	}
 }
 

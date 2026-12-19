@@ -246,6 +246,9 @@ type liveHandler struct {
 	// actionGuard runs before each action a client sends (WithActionGuard).
 	actionGuard func(ctx *Context) error
 
+	// notFoundHandler answers the handler's 404s (WithNotFoundHandler).
+	notFoundHandler http.Handler
+
 	// Graceful shutdown state
 	shutdownTimeout time.Duration // WithShutdownTimeout; 0 = only Shutdown's context bounds the wait
 	shutdownOnce    sync.Once
@@ -1163,6 +1166,39 @@ func isKnownAssetExt(ext string) bool {
 	return knownAssetExts[strings.ToLower(ext)]
 }
 
+// notFound answers 404 with the WithNotFoundHandler page, or Go's plain one.
+func (h *liveHandler) notFound(w http.ResponseWriter, r *http.Request) {
+	if h.notFoundHandler == nil || wantsJSON(r) {
+		http.NotFound(w, r)
+		return
+	}
+	nw := &notFoundWriter{ResponseWriter: w}
+	h.notFoundHandler.ServeHTTP(nw, r)
+	nw.WriteHeader(http.StatusNotFound) // a handler that wrote nothing
+}
+
+// notFoundWriter keeps a not-found page's status at 404: it replaces any
+// status the page writes, 1xx included.
+type notFoundWriter struct {
+	http.ResponseWriter
+	wrote bool
+}
+
+func (w *notFoundWriter) WriteHeader(int) {
+	if !w.wrote {
+		w.wrote = true
+		w.ResponseWriter.WriteHeader(http.StatusNotFound)
+	}
+}
+
+// Unwrap lets http.ResponseController reach the writer underneath.
+func (w *notFoundWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
+
+func (w *notFoundWriter) Write(b []byte) (int, error) {
+	w.WriteHeader(http.StatusNotFound)
+	return w.ResponseWriter.Write(b)
+}
+
 func wantsJSON(r *http.Request) bool {
 	accept := r.Header.Get("Accept")
 	if accept == "" {
@@ -1456,7 +1492,7 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 			switch {
 			case lifecycleCtx.didRedirect(): // the redirect is the response
 			case notFound:
-				http.NotFound(w, r)
+				h.notFound(w, r)
 			default:
 				http.Error(w, "Failed to initialize application state", http.StatusInternalServerError)
 			}
@@ -1605,7 +1641,7 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 		guardCtx = h.withHTTP(guardCtx.WithUserID(userID).WithGroupID(groupID), w, r)
 		if err := h.guardAction(guardCtx); err != nil {
 			if errors.Is(err, ErrNotFound) {
-				http.NotFound(w, r)
+				h.notFound(w, r)
 			} else {
 				http.Error(w, http.StatusText(http.StatusForbidden), http.StatusForbidden)
 			}
@@ -1822,7 +1858,7 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 	newState, actionErr := h.dispatchFromClient(connSt.state, actionCtx)
 	var refused *actionRefusedError
 	if errors.As(actionErr, &refused) && errors.Is(actionErr, ErrNotFound) {
-		http.NotFound(w, r)
+		h.notFound(w, r)
 		return
 	}
 	if actionErr != nil {
