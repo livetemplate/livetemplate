@@ -2,19 +2,19 @@ package livetemplate
 
 import (
 	"encoding/json"
+	"html/template"
 	"strings"
 	"testing"
 
 	"github.com/livetemplate/livetemplate/internal/compat"
 	"github.com/livetemplate/livetemplate/internal/fuzz/invariants"
-	"github.com/livetemplate/livetemplate/internal/render"
 )
 
 // TestRangeElseThatIsARange: a range whose {{else}} branch is itself a
 // range must switch branches cleanly. When the outer list empties, the
 // page shows the inner list, built with the inner list's own markup, and
 // switching back shows the outer list again. The real client applies each
-// update (the TypeScript oracle), and its HTML must equal a fresh render.
+// update (the TypeScript oracle), and its HTML must equal html/template's.
 func TestRangeElseThatIsARange(t *testing.T) {
 	const page = `<div>{{range .A}}<p>{{.}}</p><b>give up</b>{{else}}{{range .B}}<i>{{.}}</i><em>take</em>{{end}}{{end}}</div>`
 	checkRangeSwitches(t, page, []map[string]any{
@@ -52,6 +52,45 @@ func TestRangeElseThatIsARange_InsideAnItem(t *testing.T) {
 	})
 }
 
+// TestRangeElseWithAValue: an {{else}} that shows one value takes as many slots
+// as the list, so the page's own markup has to be the same in both branches: the
+// first row otherwise lands inside the {{else}} branch's tags. A template that is
+// only a range, with no text around it, is not covered: the client can't show its
+// items, with or without an {{else}}.
+func TestRangeElseWithAValue(t *testing.T) {
+	one, none := []any{"ticket"}, []any{}
+	states := func(wrap func(a []any, text string) map[string]any) []map[string]any {
+		return []map[string]any{
+			wrap(none, "nothing yet"), wrap(one, "nothing yet"), wrap(one, "still nothing"),
+			wrap(none, "still nothing"), wrap(none, "nothing"), wrap(one, "nothing"),
+		}
+	}
+	flat := func(a []any, text string) map[string]any {
+		return map[string]any{"Show": true, "A": a, "Text": text, "After": "end"}
+	}
+	row := func(a []any, text string) map[string]any {
+		return map[string]any{"Rows": []any{
+			map[string]any{"ID": "r1", "A": a, "Text": text, "After": "end"},
+			map[string]any{"ID": "r2", "A": one, "Text": text, "After": "end"},
+		}}
+	}
+	const list = `{{range .A}}<p>{{.}}</p>{{else}}<div><em>{{$.Text}}</em></div>{{end}}`
+	const inRow = `{{range .A}}<p>{{.}}</p>{{else}}<div><em>{{.Text}}</em></div>{{end}}`
+	for name, tc := range map[string]struct {
+		page   string
+		states []map[string]any
+	}{
+		"top level":      {`<main>` + list + `</main>`, states(flat)},
+		"before a value": {`<main>` + list + `<b>{{.After}}</b></main>`, states(flat)},
+		"two values":     {`<main>{{range .A}}<p>{{.}}</p>{{else}}<i>{{.Text}}</i><b>{{.After}}</b>{{end}}<u>{{.After}}</u></main>`, states(flat)},
+		"no value":       {`<main>{{range .A}}<p>{{.}}</p>{{else}}<i>none</i>{{end}}<u>{{.After}}</u></main>`, states(flat)},
+		"inside an if":   {`<main>{{if .Show}}<section>` + list + `</section>{{end}}</main>`, states(flat)},
+		"inside an item": {`<ul>{{range .Rows}}<li data-key="{{.ID}}">` + inRow + `<b>{{.After}}</b></li>{{end}}</ul>`, states(row)},
+	} {
+		t.Run(name, func(t *testing.T) { checkRangeSwitches(t, tc.page, tc.states) })
+	}
+}
+
 func checkRangeSwitches(t *testing.T, page string, states []map[string]any) {
 	t.Helper()
 	oracle := getTSOracle(t)
@@ -64,6 +103,7 @@ func checkRangeSwitches(t *testing.T, page string, states []map[string]any) {
 		t.Fatal(err)
 	}
 	tmpl.lastTree = first
+	std := template.Must(template.New("std").Parse(page))
 	client := invariants.TreeToMap(convertToBuildTree(first))
 	for i, state := range states[1:] {
 		next, err := compat.ParseTemplateToTree("test", page, state)
@@ -75,10 +115,11 @@ func checkRangeSwitches(t *testing.T, page string, states []map[string]any) {
 		if err != nil {
 			t.Fatalf("step %d: oracle: %v", i+1, err)
 		}
-		want, err := render.TreeToHTML(invariants.TreeToMap(convertToBuildTree(next)))
-		if err != nil {
+		var out strings.Builder
+		if err := std.Execute(&out, state); err != nil {
 			t.Fatal(err)
 		}
+		want := out.String()
 		if !htmlEquivalent(got.HTML, want) {
 			sent, _ := json.Marshal(diff)
 			t.Fatalf("step %d (%v): the client shows\n  %s\nwant\n  %s\nupdate sent: %s", i+1, state, normalizeHTMLForTest(got.HTML), normalizeHTMLForTest(want), sent)
