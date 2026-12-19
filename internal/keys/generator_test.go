@@ -46,6 +46,7 @@ func TestFindKeyAttr(t *testing.T) {
 		{"data-testid with a fixed value", []string{`<li data-testid="list">`, `</li>`}, 0, "", false},
 		{"a longer name with a dynamic value", []string{`<li data-todo-id="`, `">`}, 0, "", true},
 		{"data-testid before the key", []string{`<li data-testid="row" data-key="`, `">`}, 0, "", true},
+		{"a fixed key attribute before the key", []string{`<li data-key="x" id="`, `">`}, 0, "", true},
 		{"a fixed id before the key", []string{`<ul id="list">`, `<li data-key="`, `">`}, 1, "", true},
 		{"another attribute after a fixed id", []string{`<li id="list" class="`, `">`}, 0, "", false},
 		{"no attribute", []string{`<li>`, `</li>`}, 0, "", false},

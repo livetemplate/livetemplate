@@ -4,14 +4,15 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 )
 
-// TestRange_FixedAttributeIsNotAKey: an attribute with a fixed value
-// doesn't key a range's items. The first
-// dynamic here is a list that empties and fills, so keying by it sent a "remove"
-// for an item the client didn't have, and the old item stayed on the page.
+// TestRange_FixedAttributeIsNotAKey: an attribute with a fixed value doesn't key
+// a range's items. The first dynamic here is a list that empties and fills, so
+// keying by it sent a "remove" for an item the client didn't have, and the old
+// item stayed on the page.
 func TestRange_FixedAttributeIsNotAKey(t *testing.T) {
 	const body = `{{range $.Dishes}}<p data-key="{{.id}}">{{.name}}</p>{{else}}<p>none</p>{{end}}</div><b>{{$.Err}}</b>{{end}}</div>`
 	dish := func(id string) map[string]any { return map[string]any{"id": id, "name": "dish " + id} }
@@ -50,9 +51,44 @@ func TestRange_FixedAttributeIsNotAKey(t *testing.T) {
 	}
 }
 
-// TestRange_SharedInnerIDIsNotAKey: two rows whose only id is inside an {{if}}
-// and the same keep keys of their own, so a change to one sends that row and
-// not the whole list.
+// TestRange_PartlyFixedKey: the key in id="row-{{.ID}}" is the whole value, for
+// the server and the client alike.
+func TestRange_PartlyFixedKey(t *testing.T) {
+	tmpl, err := New("partly-fixed-key")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tmpl.Parse(`<ul>{{range .Rows}}<li id="row-{{.ID}}">{{.Name}}</li>{{end}}</ul>`); err != nil {
+		t.Fatal(err)
+	}
+	row := func(id, name string) map[string]string { return map[string]string{"ID": id, "Name": name} }
+	var held []string
+	for _, step := range []struct {
+		rows []map[string]string
+		want []string
+	}{
+		{[]map[string]string{row("1", "one")}, []string{"row-1"}},
+		{[]map[string]string{row("1", "one"), row("2", "two")}, []string{"row-1", "row-2"}},
+		{[]map[string]string{row("1", "one"), row("2", "new")}, []string{"row-1", "row-2"}},
+		{[]map[string]string{row("2", "new")}, []string{"row-2"}},
+	} {
+		var out bytes.Buffer
+		if err := tmpl.ExecuteUpdates(&out, map[string]any{"Rows": step.rows}); err != nil {
+			t.Fatal(err)
+		}
+		var tree map[string]any
+		if err := json.Unmarshal(out.Bytes(), &tree); err != nil {
+			t.Fatal(err)
+		}
+		held = applyToHeldKeys(t, held, tree["0"])
+		if !slices.Equal(held, step.want) {
+			t.Fatalf("the client holds %v, want %v\n%s", held, step.want, out.String())
+		}
+	}
+}
+
+// TestRange_SharedInnerIDIsNotAKey: when two rows hold the same id inside an
+// {{if}}, that id is not their key. A change to one then sends only that row.
 func TestRange_SharedInnerIDIsNotAKey(t *testing.T) {
 	tmpl, err := New("shared-inner-id")
 	if err != nil {
@@ -74,7 +110,7 @@ func TestRange_SharedInnerIDIsNotAKey(t *testing.T) {
 	}
 }
 
-// applyToHeldKeys follows one update of a one-item range: a whole range, or
+// applyToHeldKeys follows one update of a range: a whole range, or
 // "r", "p", "a" and "u" ops.
 func applyToHeldKeys(t *testing.T, held []string, update any) []string {
 	t.Helper()
