@@ -33,6 +33,7 @@ func TestRangeStaticsAlwaysPopulated(t *testing.T) {
 	if err != nil {
 		t.Fatalf("First render failed: %v", err)
 	}
+	tree1 = onlyRange(t, tree1)
 
 	t.Logf("First render - TreeNode.Statics: %v", tree1.Statics)
 	t.Logf("First render - Range.Statics: %v", tree1.Range.Statics)
@@ -51,6 +52,7 @@ func TestRangeStaticsAlwaysPopulated(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Update render failed: %v", err)
 	}
+	tree2 = onlyRange(t, tree2)
 
 	t.Logf("Update render - TreeNode.Statics: %v", tree2.Statics)
 	t.Logf("Update render - Range.Statics: %v", tree2.Range.Statics)
@@ -87,6 +89,7 @@ func TestRangeStaticsEmptyToItems(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Empty render failed: %v", err)
 	}
+	tree1 = onlyRange(t, tree1)
 	t.Logf("Empty render - Range.Items: %v, Range.Statics: %v, TreeNode.Statics: %v",
 		tree1.Range.Items, tree1.Range.Statics, tree1.Statics)
 
@@ -99,6 +102,7 @@ func TestRangeStaticsEmptyToItems(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Update with items failed: %v", err)
 	}
+	tree2 = onlyRange(t, tree2)
 
 	t.Logf("With items - Range.Items: %d items, Range.Statics: %v, TreeNode.Statics: %v",
 		len(tree2.Range.Items), tree2.Range.Statics, tree2.Statics)
@@ -136,6 +140,7 @@ func TestTodosScenario(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Empty render failed: %v", err)
 	}
+	tree1 = onlyRange(t, tree1)
 	t.Logf("Empty render - Range.Items: %v, Range.Statics: %v", tree1.Range.Items, tree1.Range.Statics)
 
 	// Update render with items added
@@ -147,6 +152,7 @@ func TestTodosScenario(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Update with items failed: %v", err)
 	}
+	tree2 = onlyRange(t, tree2)
 
 	t.Logf("With items - Range.Items: %d items, Range.Statics: %v", len(tree2.Range.Items), tree2.Range.Statics)
 

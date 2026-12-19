@@ -386,6 +386,7 @@ func TestHandleRange_SingleVarViaBuiltTree(t *testing.T) {
 	if err != nil {
 		t.Fatalf("BuildTree failed: %v", err)
 	}
+	tree = onlyRange(t, tree)
 
 	if tree == nil {
 		t.Fatal("Expected non-nil tree")
@@ -426,6 +427,7 @@ func TestHandleRange_TwoVarsViaBuiltTree(t *testing.T) {
 	if err != nil {
 		t.Fatalf("BuildTree failed: %v", err)
 	}
+	tree = onlyRange(t, tree)
 
 	if tree == nil {
 		t.Fatal("Expected non-nil tree")
@@ -467,6 +469,7 @@ func TestHandleRange_MapVarsViaBuiltTree(t *testing.T) {
 	if err != nil {
 		t.Fatalf("BuildTree failed: %v", err)
 	}
+	tree = onlyRange(t, tree)
 
 	if tree == nil {
 		t.Fatal("Expected non-nil tree")
@@ -794,6 +797,7 @@ func TestHandleRange_ViaFullBuildTree(t *testing.T) {
 	if err != nil {
 		t.Fatalf("BuildTree failed: %v", err)
 	}
+	tree = onlyRange(t, tree)
 
 	if tree == nil {
 		t.Fatal("Expected non-nil tree")

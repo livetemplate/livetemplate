@@ -46,3 +46,17 @@ func parseRangeNode(t *testing.T, tmplStr string) *parse.RangeNode {
 func testEval() *evaluator {
 	return newEvaluator(nil)
 }
+
+// onlyRange returns the range of a template that is nothing but a range, which
+// BuildTree puts in a slot of its own.
+func onlyRange(t *testing.T, tree *TreeNode) *TreeNode {
+	t.Helper()
+	if len(tree.Dynamics) != 1 {
+		t.Fatalf("expected the range in one slot, got %d", len(tree.Dynamics))
+	}
+	node, ok := tree.Dynamics[0].(*TreeNode)
+	if !ok || !node.HasRange() {
+		t.Fatalf("expected a range in slot 0, got %#v", tree.Dynamics[0])
+	}
+	return node
+}

@@ -54,9 +54,7 @@ func TestRangeElseThatIsARange_InsideAnItem(t *testing.T) {
 
 // TestRangeElseWithAValue: an {{else}} that shows one value takes as many slots
 // as the list, so the page's own markup has to be the same in both branches: the
-// first row otherwise lands inside the {{else}} branch's tags. A template that is
-// only a range, with no text around it, is not covered: the client can't show its
-// items, with or without an {{else}}.
+// first row otherwise lands inside the {{else}} branch's tags.
 func TestRangeElseWithAValue(t *testing.T) {
 	one, none := []any{"ticket"}, []any{}
 	states := func(wrap func(a []any, text string) map[string]any) []map[string]any {
@@ -81,6 +79,7 @@ func TestRangeElseWithAValue(t *testing.T) {
 		states []map[string]any
 	}{
 		"top level":      {`<main>` + list + `</main>`, states(flat)},
+		"alone":          {list, states(flat)},
 		"before a value": {`<main>` + list + `<b>{{.After}}</b></main>`, states(flat)},
 		"two values":     {`<main>{{range .A}}<p>{{.}}</p>{{else}}<i>{{.Text}}</i><b>{{.After}}</b>{{end}}<u>{{.After}}</u></main>`, states(flat)},
 		"no value":       {`<main>{{range .A}}<p>{{.}}</p>{{else}}<i>none</i>{{end}}<u>{{.After}}</u></main>`, states(flat)},
@@ -88,6 +87,24 @@ func TestRangeElseWithAValue(t *testing.T) {
 		"inside an item": {`<ul>{{range .Rows}}<li data-key="{{.ID}}">` + inRow + `<b>{{.After}}</b></li>{{end}}</ul>`, states(row)},
 	} {
 		t.Run(name, func(t *testing.T) { checkRangeSwitches(t, tc.page, tc.states) })
+	}
+}
+
+// TestRangeAlone: a template that is only a range, with no text around it, shows
+// its items after every update. The list starts with items because the oracle is a
+// new client at each step, and only a list sent whole carries its key.
+func TestRangeAlone(t *testing.T) {
+	a, b, c := map[string]any{"ID": "a"}, map[string]any{"ID": "b"}, map[string]any{"ID": "c"}
+	var states []map[string]any
+	for _, items := range [][]any{{a}, {a, b}, {c, a, b}, {b, a, c}, {a}, {}, {b}} {
+		states = append(states, map[string]any{"A": items})
+	}
+	for _, page := range []string{
+		`{{range .A}}<p data-key="{{.ID}}">{{.ID}}</p>{{end}}`,
+		`{{range .A}}<p>{{.ID}}</p>{{end}}`,
+		`{{range .A}}<p>{{.ID}}</p>{{else}}<i>none</i>{{end}}`,
+	} {
+		t.Run(page, func(t *testing.T) { checkRangeSwitches(t, page, states) })
 	}
 }
 
