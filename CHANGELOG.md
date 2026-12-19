@@ -5,6 +5,12 @@ All notable changes to LiveTemplate will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- **A WebSocket connect no longer stalls for 2 seconds when the Redis connection is replaced.** A subscribe that was waiting for Redis to confirm it on the old connection waited the full 2 seconds before it tried the new one, which delayed the first render. It now moves to the new connection at once.
+
 ## [v0.39.0] - 2026-12-19
 
 ### Added
