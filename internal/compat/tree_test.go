@@ -100,11 +100,3 @@ func TestParseTemplateToTree(t *testing.T) {
 		t.Error("ParseTemplateToTree did not generate statics")
 	}
 }
-
-// TestDetectIDKey verifies ID key detection
-func TestDetectIDKey(t *testing.T) {
-	statics := []string{"<div id=\"{{.ID}}\">", "</div>"}
-
-	key := DetectIDKey(statics)
-	_ = key // smoke test — verify it doesn't panic
-}

@@ -865,7 +865,7 @@ For our Task Manager example, adding one task:
   - [`NextKey()`](../../internal/keys/generator.go#L62-L72) - Get next sequential key
   - [`Reset()`](../../internal/keys/generator.go#L76-L81) - Reset counter between renders
   - [`LoadExistingKeys()`](../../internal/keys/generator.go#L98-L150) - Load previous range data for key continuity
-  - [`DetectIDKey()`](../../internal/keys/generator.go#L160-L162) - Detect which dynamic position holds item IDs
+  - [`FindKeyAttr()`](../../internal/keys/generator.go) - Find which dynamic position holds item IDs
 - [`loader.go`](../../internal/keys/loader.go)
   - [`LoadExistingKeyMappings()`](../../internal/keys/loader.go#L23-L40) - Traverse a tree node to load range key mappings into a generator
 

@@ -5,6 +5,13 @@ All notable changes to LiveTemplate will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- **A list item is no longer left on the page after an update.** A fixed attribute in a `{{range}}` body, such as `data-testid="list"` or `id="list"`, was read as the item's key, because only the text `id="` was looked for. The item was then keyed by the first value after it. When that value was a nested list, the server removed an item the client could not find, and the page showed the old item and the new one. Now only an attribute with a template value, such as `data-key="{{.ID}}"`, is a key.
+- **Rows with only a fixed attribute need a `data-key` for small updates.** Some of them were keyed by their first value by accident. They now have no key, like any other row without one, so a change sends the whole row. Add `data-key="{{.ID}}"` to send only what changed.
+
 ## [v0.39.2] - 2026-12-19
 
 ### Fixed

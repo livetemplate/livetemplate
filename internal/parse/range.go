@@ -266,7 +266,9 @@ func buildRangeTreeWithStatics(items []rangeItemWithStatics, ctx *Context) (*Tre
 		// scope a deep edit to a nested ["u", key, …] instead of re-sending the
 		// whole enclosing branch. Require ALL items to expose a key — mixing
 		// stable keys with content hashes in one range breaks identity.
-		if wrapperKeys, ok := allItemKeys(items, wrappedItemKey); ok {
+		// And require them to differ: the key inside can belong to something
+		// the rows share, such as the author of two posts.
+		if wrapperKeys, ok := allItemKeys(items, wrappedItemKey); ok && allDistinct(wrapperKeys) {
 			for i, item := range items {
 				item.tree.AutoKey = wrapperKeys[i]
 			}

@@ -5,7 +5,6 @@ import (
 	htmltemplate "html/template"
 
 	"github.com/livetemplate/livetemplate/internal/build"
-	"github.com/livetemplate/livetemplate/internal/keys"
 	"github.com/livetemplate/livetemplate/internal/parse"
 	"github.com/livetemplate/livetemplate/internal/render"
 )
@@ -42,11 +41,6 @@ func NormalizeTemplateSpacing(templateStr string) string {
 // renderTreeToHTML wraps internal/render.TreeToHTML for backward compatibility (used in tests)
 func RenderTreeToHTML(tree map[string]interface{}) (string, error) {
 	return render.TreeToHTML(tree)
-}
-
-// detectIDKey wraps internal/keys.DetectIDKey for backward compatibility
-func DetectIDKey(statics []string) string {
-	return keys.DetectIDKey(statics)
 }
 
 // parseTemplateToTree parses a template using the internal/parse package
