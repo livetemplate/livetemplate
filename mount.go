@@ -559,8 +559,14 @@ func (h *liveHandler) handleWebSocket(w http.ResponseWriter, r *http.Request) {
 
 	setCookieIfNew(w, r, userID, groupID, h.config.CookieMaxAge)
 
-	// Upgrade to WebSocket after authentication and limit check succeeds
-	conn, err := h.config.Upgrader.Upgrade(w, r, nil)
+	// Upgrade to WebSocket after authentication and limit check succeeds.
+	// An upgrader writes the handshake itself and leaves out w's headers, so
+	// the cookies set on w go in by hand.
+	var handshake http.Header
+	if cookies := w.Header().Values("Set-Cookie"); len(cookies) > 0 {
+		handshake = http.Header{"Set-Cookie": cookies}
+	}
+	conn, err := h.config.Upgrader.Upgrade(w, r, handshake)
 	if err != nil {
 		attrs := []any{
 			slog.String("component", "live_handler"),

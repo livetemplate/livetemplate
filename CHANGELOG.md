@@ -5,6 +5,12 @@ All notable changes to LiveTemplate will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- **A WebSocket handshake sets the session cookie.** The handler set the `livetemplate-id` cookie before the upgrade, but the upgrade wrote its own response and left the cookie out. A browser whose first request to the app was a WebSocket, as with a page that another server rendered, held no cookie and got a new session on every connect. The handshake now carries the cookies set before the upgrade.
+
 ## [v0.39.1] - 2026-12-19
 
 ### Fixed
