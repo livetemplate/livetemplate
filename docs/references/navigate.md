@@ -28,6 +28,7 @@ The TypeScript client emits `__navigate__` from `client/dom/link-interceptor.ts`
 | `<a href>` click | Same pathname, only query string differs | `{action: "__navigate__", data: <new query params>}` over the open WS |
 | `popstate` (back/forward) | Same pathname as before, only query string changed | Same as above |
 | Different pathname | New path | Falls back to a fetch-based navigation (or full page load if WS is HTTP-only) |
+| Different pathname, and the server answers with a redirect | New path | As above. The page gets the address where the redirect ended, so the live connection opens for the page that is shown |
 | External link, `target="_blank"`, `download`, or `lvt-nav:no-intercept` | Any | Not intercepted — browser handles the link normally |
 
 The popstate path matters: when a user hits Back, the browser updates `window.location` first and then fires the event. The link interceptor stores the previous URL on each push so the popstate handler can compare against the right "before" URL.
