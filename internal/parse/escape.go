@@ -16,10 +16,10 @@ import (
 	"github.com/livetemplate/livetemplate/internal/keys"
 )
 
-// EscaperNames are the funcs that html/template puts into an escaped tree: its
+// escaperNames are the funcs that html/template puts into an escaped tree: its
 // 16 context escapers, and _eval_args_, which it puts at the head of a pipe such
 // as {{html .V}}.
-var EscaperNames = []string{
+var escaperNames = []string{
 	"_html_template_attrescaper",
 	"_html_template_commentescaper",
 	"_html_template_cssescaper",
@@ -108,7 +108,7 @@ func loadEscapers() (table escaperTable, err error) {
 	if err != nil {
 		return nil, err
 	}
-	table = make(escaperTable, len(EscaperNames))
+	table = make(escaperTable, len(escaperNames))
 	for name, fn := range funcs {
 		if name != evalArgs && !strings.HasPrefix(name, escaperPrefix) {
 			continue
@@ -119,7 +119,7 @@ func loadEscapers() (table escaperTable, err error) {
 		}
 		table[name] = f
 	}
-	for _, name := range EscaperNames {
+	for _, name := range escaperNames {
 		if table[name] == nil {
 			return nil, fmt.Errorf("%s is missing", name)
 		}

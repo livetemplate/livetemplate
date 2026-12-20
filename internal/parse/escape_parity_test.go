@@ -161,7 +161,7 @@ func TestEscapeParity(t *testing.T) {
 			}
 		}
 	}
-	for _, name := range EscaperNames {
+	for _, name := range escaperNames {
 		if strings.HasPrefix(name, escaperPrefix) && !used[name] {
 			t.Errorf("no place of the matrix uses %s", name)
 		}
@@ -240,10 +240,10 @@ func TestEscaperFuncsPresent(t *testing.T) {
 	if err != nil {
 		t.Fatalf("html/template escapers: %v", err)
 	}
-	if len(EscaperNames) != 17 {
-		t.Fatalf("want 16 escapers and _eval_args_, have %d names", len(EscaperNames))
+	if len(escaperNames) != 17 {
+		t.Fatalf("want 16 escapers and _eval_args_, have %d names", len(escaperNames))
 	}
-	for _, name := range EscaperNames {
+	for _, name := range escaperNames {
 		f, ok := table[name]
 		if !ok || f == nil {
 			t.Errorf("%s missing", name)
@@ -258,7 +258,7 @@ func TestEscaperFuncsPresent(t *testing.T) {
 		got = append(got, name)
 	}
 	sort.Strings(got)
-	want := append([]string(nil), EscaperNames...)
+	want := append([]string(nil), escaperNames...)
 	sort.Strings(want)
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("html/template has escapers %v, want %v", got, want)
