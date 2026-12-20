@@ -6,6 +6,7 @@ import (
 	"html/template"
 	"io"
 	"reflect"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -174,7 +175,8 @@ type slotEscaper struct {
 	cmds  []*parse.CommandNode
 	chain []func(...any) string
 	// plain is core's own copy of a one-func chain for a plain string, which
-	// gives the same bytes without allocating. Nil when there is none.
+	// gives the same bytes without allocating. Nil when there is none. Such a
+	// chain leaves the text of an int, an int64 or a bool as it is.
 	plain func(string) string
 	// key keeps '+' as it is in a row key, as the HTML-text escaping did.
 	key bool
@@ -182,8 +184,15 @@ type slotEscaper struct {
 
 func (s *slotEscaper) escape(v any) string {
 	if s.plain != nil {
-		if str, ok := v.(string); ok {
-			return s.plain(str)
+		switch v := v.(type) {
+		case string:
+			return s.plain(v)
+		case int:
+			return strconv.Itoa(v)
+		case int64:
+			return strconv.FormatInt(v, 10)
+		case bool:
+			return strconv.FormatBool(v)
 		}
 	}
 	out := s.chain[0](v)

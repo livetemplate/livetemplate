@@ -61,6 +61,60 @@ func TestNode_EscapesParsedText(t *testing.T) {
 	}
 }
 
+// TestNode_TextMatchesHTMLRender guards rawTextElements against x/net/html:
+// for each element, Node writes the children's text as html.Render writes it
+// inside that element.
+func TestNode_TextMatchesHTMLRender(t *testing.T) {
+	const text = `&lt;img src=x onerror=alert(1)&gt; a < b && "q" 'r' &amp;`
+	cases := []struct{ tag, ns, open, close string }{
+		{tag: "iframe"}, {tag: "noembed"}, {tag: "noframes"}, {tag: "noscript"},
+		{tag: "plaintext"}, {tag: "script"}, {tag: "style"}, {tag: "xmp"},
+		{tag: "style", ns: "svg", open: "<svg>", close: "</svg>"},
+		{tag: "style", ns: "math", open: "<math>", close: "</math>"},
+		{tag: "textarea"}, {tag: "title"}, {tag: "p"},
+	}
+	for _, c := range cases {
+		src := "<body>" + c.open + "<" + c.tag + ">" + text
+		if c.tag != "plaintext" {
+			src += "</" + c.tag + ">" + c.close
+		}
+		doc, err := html.Parse(strings.NewReader(src))
+		if err != nil {
+			t.Fatal(err)
+		}
+		el := findElement(doc, c.tag, c.ns)
+		if el == nil || el.FirstChild == nil {
+			t.Fatalf("%s: no <%s> with text in namespace %q", src, c.tag, c.ns)
+		}
+		var rendered strings.Builder
+		if err := html.Render(&rendered, el); err != nil {
+			t.Fatal(err)
+		}
+		want := strings.TrimPrefix(rendered.String(), "<"+c.tag+">")
+		want = strings.TrimSuffix(want, "</"+c.tag+">")
+
+		var got strings.Builder
+		for ch := el.FirstChild; ch != nil; ch = ch.NextSibling {
+			Node(&got, ch)
+		}
+		if got.String() != want {
+			t.Errorf("<%s> in namespace %q\n Node:        %s\n html.Render: %s", c.tag, c.ns, got.String(), want)
+		}
+	}
+}
+
+func findElement(n *html.Node, tag, ns string) *html.Node {
+	if n.Type == html.ElementNode && n.Data == tag && n.Namespace == ns {
+		return n
+	}
+	for c := n.FirstChild; c != nil; c = c.NextSibling {
+		if found := findElement(c, tag, ns); found != nil {
+			return found
+		}
+	}
+	return nil
+}
+
 // TestNode_ElementNode tests element node rendering.
 func TestNode_ElementNode(t *testing.T) {
 	node := &html.Node{

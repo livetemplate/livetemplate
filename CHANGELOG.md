@@ -14,8 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- **Update bytes change once.** Attribute slots get the entities of the first page (`+` becomes `&#43;`, a space in an unquoted attribute becomes `&#32;`), and JS and CSS comments leave the statics. A slot in a row key attribute keeps `+`. Row keys that are content hashes change once. Exact-format goldens that hold such bytes must be generated again.
-- **The update program is built when the template is parsed**, and again after `Funcs`, so every session shares it. If it cannot be built, the template goes to the HTML fallback without being parsed again on each render, and a session logs the reason once.
+- **Update bytes change once.** Attribute slots get the entities of the first page (`+` becomes `&#43;`, a space in an unquoted attribute becomes `&#32;`), and JS and CSS comments leave the statics. A slot in a double-quoted attribute whose name `keys.FindKeyAttr` takes for a key (`id`, `key`, `data-id` and others, matched by suffix) keeps `+`. Row keys that are content hashes change once. Exact-format goldens that hold such bytes must be generated again.
+- **The update program is built when the template is parsed**, and again after `Funcs`, so every session shares it. If it cannot be built, the template goes to the HTML fallback without being parsed again on each render, and the reason is logged once, when the template is parsed. A template that fails later, when its tree is built, as one with `{{break}}` does, is logged once for each session.
 
 ## [v0.39.8] - 2026-12-20
 

@@ -1,6 +1,7 @@
 package parse
 
 import (
+	"math"
 	"strings"
 	"testing"
 )
@@ -81,6 +82,35 @@ func TestPlainSlotNoAlloc(t *testing.T) {
 		}
 		if n := testing.AllocsPerRun(100, func() { _ = slot.escape(v) }); n != 0 {
 			t.Errorf("%s allocates %v times", node, n)
+		}
+	}
+}
+
+// TestPlainSlotScalars: an int, an int64 or a bool in a slot with a fast
+// escaper gives html/template's bytes, and a small int costs no allocation.
+func TestPlainSlotScalars(t *testing.T) {
+	table, err := stdlibEscapers()
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmpl, err := Parse(`<p title="{{.A}}">{{.B}}</p><p title={{.C}}>{{range .L}}<i data-key="{{.}}"></i>{{end}}`, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	values := []any{0, -1, 7, math.MaxInt, math.MinInt, int64(math.MinInt64), int64(math.MaxInt64), true, false}
+	for node, slot := range tmpl.slots {
+		if slot.plain == nil {
+			t.Fatalf("%s has no fast escaper", node)
+		}
+		name := escaperIdent(node.Pipe.Cmds[len(node.Pipe.Cmds)-1])
+		for _, v := range values {
+			if got, want := slot.escape(v), table[name](v); got != want {
+				t.Errorf("%s with %T %v gives %q, html/template gives %q", node, v, v, got, want)
+			}
+		}
+		var small any = 42
+		if n := testing.AllocsPerRun(100, func() { _ = slot.escape(small) }); n != 0 {
+			t.Errorf("%s allocates %v times for an int", node, n)
 		}
 	}
 }

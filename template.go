@@ -252,7 +252,7 @@ type Template struct {
 	lastTitle              string    // the title text this session last sent or rendered
 	titleSent              bool      // lastTitle has been sent or rendered once
 	hasInitialTree         bool
-	fallbackLogged         bool                // this session has logged why it is served by the HTML fallback
+	fallbackLogged         bool                // this session has logged the build error that sends it to the HTML fallback
 	config                 Config              // Template configuration
 	uploadRegistry         interface{}         // Upload registry for this connection (*upload.Registry)
 	cachedParseTemplate    *parse.Template     // The update program, built once when the source or funcs change; shared by clones
@@ -1765,16 +1765,22 @@ func (t *Template) getOrComputeBodyContent() string {
 	return t.cachedBodyContent
 }
 
-// parseUpdateProgram builds the update program from the body content. A var,
-// so a test can count the builds.
-var parseUpdateProgram = compat.ParseAndCacheTemplate
-
 // buildUpdateProgram builds the update program once for the master, when its
-// source or funcs change, so every clone shares it. A failure is kept: the
-// template is then served by the HTML fallback without being parsed again.
+// source or funcs change, so every clone shares it. A failure is kept and
+// logged here, once: the template is then served by the HTML fallback without
+// being parsed again.
 // Caller must hold t.mu write lock, or own t alone.
 func (t *Template) buildUpdateProgram() {
-	t.cachedParseTemplate, t.cachedParseErr = parseUpdateProgram(t.getOrComputeBodyContent(), t.funcs)
+	t.cachedParseTemplate, t.cachedParseErr = compat.ParseAndCacheTemplate(t.getOrComputeBodyContent(), t.funcs)
+	if t.cachedParseErr != nil {
+		logFallback(t.name, t.cachedParseErr)
+	}
+}
+
+func logFallback(name string, err error) {
+	slog.Warn("Template parsing failed, falling back to HTML structure-based tree",
+		slog.String("template", name),
+		slog.Any("error", err))
 }
 
 // buildTreeWithCache builds a tree using the update program.
@@ -1818,12 +1824,12 @@ func (t *Template) generateInitialTreeWithoutRegistry(data interface{}, extracte
 
 	tree, err := t.buildTreeWithCache(data, ctx)
 	if err != nil {
-		// Every render of a session in the fallback comes here, so it says why once.
-		if !t.fallbackLogged {
+		// A Parse error was logged when the program was built. An error of
+		// the build itself, as for {{break}}, comes on every render of the
+		// session, so the session logs it once.
+		if t.cachedParseErr == nil && !t.fallbackLogged {
 			t.fallbackLogged = true
-			slog.Warn("Template parsing failed, falling back to HTML structure-based tree",
-				slog.String("template", t.name),
-				slog.Any("error", err))
+			logFallback(t.name, err)
 		}
 		tree = build.CreateHTMLStructureBasedTree(extractedContent)
 		// Don't set hasInitialTree — subsequent renders must use the HTML fallback

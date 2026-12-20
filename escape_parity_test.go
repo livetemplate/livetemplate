@@ -221,13 +221,22 @@ func TestEscapeParityLive(t *testing.T) {
 	}
 }
 
-// sameDOM reports whether two HTML fragments parse to the same nodes.
-func sameDOM(t *testing.T, a, b string) bool {
+// sameDOM reports whether the client's HTML parses to the same nodes as the
+// page's. The page must be one that html.Render can write back, or the rows
+// would compare nothing.
+func sameDOM(t *testing.T, client, page string) bool {
 	t.Helper()
-	return normalizeHTML(t, a) == normalizeHTML(t, b)
+	want, err := normalizeHTML(t, page)
+	if err != nil {
+		t.Fatalf("the page cannot be written back as HTML: %v\n%s", err, page)
+	}
+	// The parser can make a tree that cannot be written back, as for an <img>
+	// inside <svg><style>. That counts as a different DOM.
+	got, err := normalizeHTML(t, client)
+	return err == nil && got == want
 }
 
-func normalizeHTML(t *testing.T, s string) string {
+func normalizeHTML(t *testing.T, s string) (string, error) {
 	t.Helper()
 	body := &html.Node{Type: html.ElementNode, Data: "body", DataAtom: atom.Body}
 	nodes, err := html.ParseFragment(strings.NewReader(s), body)
@@ -236,13 +245,11 @@ func normalizeHTML(t *testing.T, s string) string {
 	}
 	var b strings.Builder
 	for _, n := range nodes {
-		// The parser can make a tree that cannot be written back, as for an
-		// <img> inside <svg><style>. That counts as a different DOM.
 		if err := html.Render(&b, n); err != nil {
-			return "unrenderable: " + err.Error()
+			return "", err
 		}
 	}
-	return b.String()
+	return b.String(), nil
 }
 
 // TestEscapeParityLiveHref: the update for a javascript: link is html/template's
@@ -264,65 +271,63 @@ func TestEscapeParityLiveHref(t *testing.T) {
 	}
 }
 
-// countUpdateProgramParses counts the builds of the update program until the
-// test ends.
-func countUpdateProgramParses(t *testing.T) *int {
-	t.Helper()
-	n := 0
-	prev := parseUpdateProgram
-	parseUpdateProgram = func(src string, funcs template.FuncMap) (*parse.Template, error) {
-		n++
-		return prev(src, funcs)
-	}
-	t.Cleanup(func() { parseUpdateProgram = prev })
-	return &n
-}
-
 // TestEscaperMissingFallsBack: when Parse cannot get an escaper, New still
-// succeeds, the first render logs the error once, and later renders are served
-// by the HTML fallback without parsing again.
+// succeeds and logs the error once, and every render is served by the HTML
+// fallback without parsing again.
 func TestEscaperMissingFallsBack(t *testing.T) {
 	restore, err := parse.WithoutEscaper("_html_template_htmlescaper")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer restore()
-	parses := countUpdateProgramParses(t)
 	logs := captureLogs(t)
 
 	master := newLiveTemplate(t, `<p>{{.V}}</p>`)
-	if *parses != 1 {
-		t.Fatalf("New built the update program %d times, want 1", *parses)
+	parseErr := master.cachedParseErr
+	if parseErr == nil || !strings.Contains(parseErr.Error(), "_html_template_htmlescaper") {
+		t.Fatalf("New kept Parse error %v, want one that names the escaper", parseErr)
 	}
-	session, err := master.Clone()
-	if err != nil {
-		t.Fatal(err)
-	}
-	renderWire(t, session, liveData("first"))
 	if n := strings.Count(logs.String(), "falling back"); n != 1 || !strings.Contains(logs.String(), "_html_template_htmlescaper") {
-		t.Fatalf("first render logged %d fallback lines, want 1 that names the escaper:\n%s", n, logs.String())
+		t.Fatalf("New logged %d fallback lines, want 1 that names the escaper:\n%s", n, logs.String())
 	}
-	for i := 0; i < 10; i++ {
-		v := fmt.Sprintf("<img src=x onerror=alert(%d)>", i)
-		want := stdlibPage(t, `<p>{{.V}}</p>`, liveData(v))
-		if got := wireHTML(t, renderWire(t, session, liveData(v))); got != want {
-			t.Errorf("update %d: client shows %q, want %q", i, got, want)
+	for s := 0; s < 2; s++ {
+		session, err := master.Clone()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i := 0; i < 11; i++ {
+			v := fmt.Sprintf("<img src=x onerror=alert(%d)>", i)
+			want := stdlibPage(t, `<p>{{.V}}</p>`, liveData(v))
+			if got := wireHTML(t, renderWire(t, session, liveData(v))); got != want {
+				t.Errorf("session %d render %d: client shows %q, want %q", s, i, got, want)
+			}
+		}
+		if session.cachedParseErr != parseErr || session.cachedParseTemplate != nil {
+			t.Errorf("session %d parsed again: error %v, program %p", s, session.cachedParseErr, session.cachedParseTemplate)
 		}
 	}
-	if *parses != 1 {
-		t.Errorf("the update program was built %d times, want 1", *parses)
-	}
 	if n := strings.Count(logs.String(), "falling back"); n != 1 {
-		t.Errorf("%d fallback lines after eleven renders, want 1", n)
+		t.Errorf("%d fallback lines after New and two sessions, want 1:\n%s", n, logs.String())
 	}
 }
 
 // TestFuncsKeepsEagerParse: Funcs builds the update program again for the
-// master, so clones share it and never build their own.
+// master with the new funcs, so clones share it, use the new funcs, and never
+// build their own.
 func TestFuncsKeepsEagerParse(t *testing.T) {
-	master := newLiveTemplate(t, `<p>{{.V}}</p>`)
-	master.Funcs(template.FuncMap{"shout": strings.ToUpper})
-	parses := countUpdateProgramParses(t)
+	const page = `<p>{{tag .V}}</p><a href="{{tag .V}}">x</a>`
+	master := Must(New("live"))
+	master.Funcs(template.FuncMap{"tag": func(s string) string { return "v1:" + s }})
+	if _, err := master.Parse(page); err != nil {
+		t.Fatal(err)
+	}
+	before := master.cachedParseTemplate
+	v2 := template.FuncMap{"tag": func(s string) template.HTML { return template.HTML("<b>v2:" + s + "</b>") }}
+	master.Funcs(v2)
+	program := master.cachedParseTemplate
+	if program == nil || program == before {
+		t.Fatalf("Funcs did not build the update program again: before %p, after %p", before, program)
+	}
 	a, err := master.Clone()
 	if err != nil {
 		t.Fatal(err)
@@ -331,12 +336,16 @@ func TestFuncsKeepsEagerParse(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if a.cachedParseTemplate == nil || a.cachedParseTemplate != b.cachedParseTemplate || a.cachedParseTemplate != master.cachedParseTemplate {
-		t.Fatalf("clones do not share the master's update program: %p %p %p", master.cachedParseTemplate, a.cachedParseTemplate, b.cachedParseTemplate)
+	var want bytes.Buffer
+	if err := template.Must(template.New("page").Funcs(v2).Parse(page)).Execute(&want, liveData("x")); err != nil {
+		t.Fatal(err)
 	}
-	renderWire(t, a, liveData("x"))
-	renderWire(t, b, liveData("y"))
-	if *parses != 0 {
-		t.Errorf("the clones built the update program %d times, want 0", *parses)
+	for name, c := range map[string]*Template{"a": a, "b": b} {
+		if got := wireHTML(t, renderWire(t, c, liveData("x"))); got != want.String() {
+			t.Errorf("clone %s shows %q, want %q", name, got, want.String())
+		}
+		if c.cachedParseTemplate != program {
+			t.Errorf("clone %s has update program %p, want the master's %p", name, c.cachedParseTemplate, program)
+		}
 	}
 }
