@@ -306,6 +306,10 @@ func TestEscapeKeySlotKeepsPlus(t *testing.T) {
 		{`<ul>{{range .L}}<li id="{{.}}">x</li>{{end}}</ul>`, `["a+b\u0026#34;c"]`},
 		{`<ul>{{range .L}}<li data-key="row-{{.}}">x</li>{{end}}</ul>`, `["a+b\u0026#34;c"]`},
 		{`<ul>{{range .L}}<li data-key="{{.}}-{{.}}" title="{{.}}">x</li>{{end}}</ul>`, `["a+b\u0026#34;c","a+b\u0026#34;c","a\u0026#43;b\u0026#34;c"]`},
+		// keys.FindKeyAttr reads only a double-quoted key, so these are not
+		// row keys, and their slots are escaped as on the page.
+		{`<ul>{{range .L}}<li data-key=row-{{.}} title="{{.}}">x</li>{{end}}</ul>`, `["a\u0026#43;b\u0026#34;c","a\u0026#43;b\u0026#34;c"]`},
+		{`<ul>{{range .L}}<li data-key='row-{{.}}' title="{{.}}">x</li>{{end}}</ul>`, `["a\u0026#43;b\u0026#34;c","a\u0026#43;b\u0026#34;c"]`},
 	}
 	for _, c := range cases {
 		tmpl, err := Parse(c.src, nil)
