@@ -1122,76 +1122,8 @@ func TestRangeDiff_SamePosition0DifferentItems(t *testing.T) {
 
 // =============================================================================
 // HELPER FUNCTION TESTS
-// Tests for HasReordering and sameKeySet helper functions.
+// Tests for the sameKeySet helper function.
 // =============================================================================
-
-// TestHasReordering tests the HasReordering helper function.
-func TestHasReordering(t *testing.T) {
-	tests := []struct {
-		name     string
-		oldKeys  []string
-		newKeys  []string
-		expected bool
-	}{
-		{
-			name:     "same order",
-			oldKeys:  []string{"a", "b", "c"},
-			newKeys:  []string{"a", "b", "c"},
-			expected: false,
-		},
-		{
-			name:     "different order",
-			oldKeys:  []string{"a", "b", "c"},
-			newKeys:  []string{"b", "a", "c"},
-			expected: true,
-		},
-		{
-			name:     "completely reversed",
-			oldKeys:  []string{"a", "b", "c"},
-			newKeys:  []string{"c", "b", "a"},
-			expected: true,
-		},
-		{
-			name:     "different lengths - fewer",
-			oldKeys:  []string{"a", "b", "c"},
-			newKeys:  []string{"a", "b"},
-			expected: false,
-		},
-		{
-			name:     "different lengths - more",
-			oldKeys:  []string{"a", "b"},
-			newKeys:  []string{"a", "b", "c"},
-			expected: false,
-		},
-		{
-			name:     "empty slices",
-			oldKeys:  []string{},
-			newKeys:  []string{},
-			expected: false,
-		},
-		{
-			name:     "single item same",
-			oldKeys:  []string{"a"},
-			newKeys:  []string{"a"},
-			expected: false,
-		},
-		{
-			name:     "two items swapped",
-			oldKeys:  []string{"a", "b"},
-			newKeys:  []string{"b", "a"},
-			expected: true,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			result := HasReordering(tt.oldKeys, tt.newKeys)
-			if result != tt.expected {
-				t.Errorf("HasReordering(%v, %v) = %v, want %v", tt.oldKeys, tt.newKeys, result, tt.expected)
-			}
-		})
-	}
-}
 
 // TestSameKeySet tests the sameKeySet helper function.
 func TestSameKeySet(t *testing.T) {
