@@ -33,16 +33,25 @@ func nodeContainsNestedRange(node *TreeNode) bool {
 	return false
 }
 
-// HasReordering returns true if the order of keys differs between old and new.
-// Returns false if lengths differ (which indicates insertions/removals).
-func HasReordering(oldKeys, newKeys []string) bool {
-	if len(oldKeys) != len(newKeys) {
-		return false
-	}
-	for i := range oldKeys {
-		if oldKeys[i] != newKeys[i] {
+// keptOrderChanged reports whether the items in both renders changed places among
+// themselves. Removals and insertions leave them in their old order, so the new
+// order has to be sent too.
+func keptOrderChanged(ctx *rangeContext) bool {
+	i := 0
+	for _, key := range ctx.newKeys {
+		if _, kept := ctx.oldKeySet[key]; !kept {
+			continue
+		}
+		for i < len(ctx.oldKeys) {
+			if _, kept := ctx.newByKey[ctx.oldKeys[i]]; kept {
+				break
+			}
+			i++
+		}
+		if i == len(ctx.oldKeys) || ctx.oldKeys[i] != key {
 			return true
 		}
+		i++
 	}
 	return false
 }

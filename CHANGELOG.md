@@ -5,6 +5,17 @@ All notable changes to LiveTemplate will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- **A list shows its new order when rows also come or go.** When one update added or removed rows and also moved the others, the server did not send the new order. The moved rows stayed in their old places until a reload. The order is now sent whenever the rows that stay change places.
+- **Lists keep their whitespace, focus and rows in live updates (client v0.39.5).** A row that was added, moved or removed could lose the space to its neighbour. Focus could jump to another field with the same name. Rows could go stale or disappear when a key was on the page twice, and a reorder lost a row whose key has an escaped character such as `a&b`.
+
+### Changed
+
+- **Two lists with the same keys update faster (client v0.39.5).** With 1,000 rows in each, an update of one of them takes about 5 ms instead of 16 ms.
+
 ## [v0.39.6] - 2026-12-19
 
 ### Fixed

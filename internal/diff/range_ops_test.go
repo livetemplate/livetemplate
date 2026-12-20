@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -1121,76 +1122,8 @@ func TestRangeDiff_SamePosition0DifferentItems(t *testing.T) {
 
 // =============================================================================
 // HELPER FUNCTION TESTS
-// Tests for HasReordering and sameKeySet helper functions.
+// Tests for the sameKeySet helper function.
 // =============================================================================
-
-// TestHasReordering tests the HasReordering helper function.
-func TestHasReordering(t *testing.T) {
-	tests := []struct {
-		name     string
-		oldKeys  []string
-		newKeys  []string
-		expected bool
-	}{
-		{
-			name:     "same order",
-			oldKeys:  []string{"a", "b", "c"},
-			newKeys:  []string{"a", "b", "c"},
-			expected: false,
-		},
-		{
-			name:     "different order",
-			oldKeys:  []string{"a", "b", "c"},
-			newKeys:  []string{"b", "a", "c"},
-			expected: true,
-		},
-		{
-			name:     "completely reversed",
-			oldKeys:  []string{"a", "b", "c"},
-			newKeys:  []string{"c", "b", "a"},
-			expected: true,
-		},
-		{
-			name:     "different lengths - fewer",
-			oldKeys:  []string{"a", "b", "c"},
-			newKeys:  []string{"a", "b"},
-			expected: false,
-		},
-		{
-			name:     "different lengths - more",
-			oldKeys:  []string{"a", "b"},
-			newKeys:  []string{"a", "b", "c"},
-			expected: false,
-		},
-		{
-			name:     "empty slices",
-			oldKeys:  []string{},
-			newKeys:  []string{},
-			expected: false,
-		},
-		{
-			name:     "single item same",
-			oldKeys:  []string{"a"},
-			newKeys:  []string{"a"},
-			expected: false,
-		},
-		{
-			name:     "two items swapped",
-			oldKeys:  []string{"a", "b"},
-			newKeys:  []string{"b", "a"},
-			expected: true,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			result := HasReordering(tt.oldKeys, tt.newKeys)
-			if result != tt.expected {
-				t.Errorf("HasReordering(%v, %v) = %v, want %v", tt.oldKeys, tt.newKeys, result, tt.expected)
-			}
-		})
-	}
-}
 
 // TestSameKeySet tests the sameKeySet helper function.
 func TestSameKeySet(t *testing.T) {
@@ -1350,89 +1283,36 @@ func TestGenerateRangeDifferentialOperations_MultipleUpdatesAndReorder(t *testin
 	}
 }
 
-// TestGenerateRangeDifferentialOperations_RemovalNoReorder tests that no spurious
-// reorder is generated when items are removed (key sets differ).
-func TestGenerateRangeDifferentialOperations_RemovalNoReorder(t *testing.T) {
+// TestGenerateRangeDifferentialOperations_OrderOnlyWhenKeptRowsMove: rows that
+// come or go don't change the order of the others, so it is sent only when the
+// rows that stay moved too.
+func TestGenerateRangeDifferentialOperations_OrderOnlyWhenKeptRowsMove(t *testing.T) {
 	statics := []string{`<li data-key="`, `">`, `</li>`}
-
-	item1 := &TreeNode{Dynamics: []interface{}{"id1", "One"}}
-	item2 := &TreeNode{Dynamics: []interface{}{"id2", "Two"}}
-	item3 := &TreeNode{Dynamics: []interface{}{"id3", "Three"}}
-
-	oldValue := &TreeNode{
-		Statics: statics,
-		Range:   &RangeData{Items: []interface{}{item1, item2, item3}},
-	}
-
-	newValue := &TreeNode{
-		Statics: statics,
-		Range:   &RangeData{Items: []interface{}{item3, item1}}, // id2 removed, order changed
-	}
-
-	ops := GenerateRangeDifferentialOperations(oldValue, newValue, false)
-
-	// Should have removal, but NO reorder (key sets differ)
-	hasRemoval := false
-	hasReorder := false
-
-	for _, op := range ops {
-		opArray := op.([]interface{})
-		switch opArray[0] {
-		case "r":
-			hasRemoval = true
-		case "o":
-			hasReorder = true
+	list := func(keys ...string) *TreeNode {
+		var items []interface{}
+		for _, key := range keys {
+			items = append(items, &TreeNode{Dynamics: []interface{}{key, "row " + key}})
 		}
+		return &TreeNode{Statics: statics, Range: &RangeData{Items: items}}
 	}
-
-	if !hasRemoval {
-		t.Error("Expected removal operation")
-	}
-	if hasReorder {
-		t.Error("Should NOT have reorder when key sets differ (items were removed)")
-	}
-}
-
-// TestGenerateRangeDifferentialOperations_InsertionNoReorder tests that no spurious
-// reorder is generated when items are inserted (key sets differ).
-func TestGenerateRangeDifferentialOperations_InsertionNoReorder(t *testing.T) {
-	statics := []string{`<li data-key="`, `">`, `</li>`}
-
-	item1 := &TreeNode{Dynamics: []interface{}{"id1", "One"}}
-	item2 := &TreeNode{Dynamics: []interface{}{"id2", "Two"}}
-	item3 := &TreeNode{Dynamics: []interface{}{"id3", "Three"}}
-
-	oldValue := &TreeNode{
-		Statics: statics,
-		Range:   &RangeData{Items: []interface{}{item1, item2}},
-	}
-
-	newValue := &TreeNode{
-		Statics: statics,
-		Range:   &RangeData{Items: []interface{}{item2, item3, item1}}, // id3 added, order changed
-	}
-
-	ops := GenerateRangeDifferentialOperations(oldValue, newValue, false)
-
-	// Should have insertion, but NO reorder (key sets differ)
-	hasInsertion := false
-	hasReorder := false
-
-	for _, op := range ops {
-		opArray := op.([]interface{})
-		switch opArray[0] {
-		case "a", "p", "i":
-			hasInsertion = true
-		case "o":
-			hasReorder = true
-		}
-	}
-
-	if !hasInsertion {
-		t.Error("Expected insertion operation")
-	}
-	if hasReorder {
-		t.Error("Should NOT have reorder when key sets differ (items were added)")
+	for name, tc := range map[string]struct {
+		from, to *TreeNode
+		want     []string
+	}{
+		"removed":            {list("1", "2", "3"), list("1", "3"), []string{"r"}},
+		"removed and moved":  {list("1", "2", "3"), list("3", "1"), []string{"r", "o"}},
+		"inserted":           {list("1", "2"), list("1", "3", "2"), []string{"i"}},
+		"inserted and moved": {list("1", "2"), list("2", "3", "1"), []string{"i", "o"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var got []string
+			for _, op := range GenerateRangeDifferentialOperations(tc.from, tc.to, false) {
+				got = append(got, op.([]interface{})[0].(string))
+			}
+			if !slices.Equal(got, tc.want) {
+				t.Errorf("ops %v, want %v", got, tc.want)
+			}
+		})
 	}
 }
 
@@ -1875,4 +1755,105 @@ func TestGenerateRangeDifferentialOperations_ItemTemplates(t *testing.T) {
 			t.Errorf("%s: ops %v, want ops=%v", c.name, ops, c.wantOps)
 		}
 	}
+}
+
+// TestRangeOps_EveryChangeOfOrder applies the ops for every change between two
+// lists of up to four keys, and expects the new list. A row that moved
+// while another came or went once stayed in its old place.
+func TestRangeOps_EveryChangeOfOrder(t *testing.T) {
+	statics := []string{`<li data-key="`, `">`, `</li>`}
+	var lists [][]string
+	var grow func(list []string)
+	grow = func(list []string) {
+		lists = append(lists, slices.Clone(list))
+		if len(list) == 4 {
+			return
+		}
+		for _, key := range []string{"a", "b", "c", "d"} {
+			if !slices.Contains(list, key) {
+				grow(append(slices.Clone(list), key))
+			}
+		}
+	}
+	grow(nil)
+
+	nodes := func(list []string) (typed []*TreeNode, items []interface{}) {
+		for _, key := range list {
+			n := &TreeNode{Dynamics: []interface{}{key, "row " + key}}
+			typed, items = append(typed, n), append(items, n)
+		}
+		return typed, items
+	}
+	tree := func(items []interface{}) *TreeNode {
+		return &TreeNode{Statics: statics, Range: &RangeData{Items: items, Statics: statics}}
+	}
+	for _, from := range lists {
+		for _, to := range lists {
+			if len(from) == 0 || len(to) == 0 {
+				continue // the tests for an empty list cover these
+			}
+			oldNodes, oldItems := nodes(from)
+			_, newItems := nodes(to)
+			for mode, ops := range map[string][]interface{}{
+				"items":  GenerateRangeDifferentialOperations(tree(oldItems), tree(newItems), true),
+				"stream": GenerateRangeStreamOperations(streamStateFor(oldNodes), newItems, statics, nil, true),
+			} {
+				if ops == nil {
+					continue // the list is sent whole
+				}
+				if got := keysAfterOps(t, from, ops); !slices.Equal(got, to) {
+					t.Fatalf("%s: %v to %v gives %v with %v", mode, from, to, got, ops)
+				}
+			}
+		}
+	}
+}
+
+// keysAfterOps returns the order of a list's keys after the ops, as the client
+// applies them.
+func keysAfterOps(t *testing.T, list []string, ops []interface{}) []string {
+	t.Helper()
+	list = slices.Clone(list)
+	keysOf := func(v interface{}) []string {
+		items, ok := v.([]interface{})
+		if !ok {
+			items = []interface{}{v}
+		}
+		var out []string
+		for _, item := range items {
+			switch n := item.(type) {
+			case *TreeNode:
+				out = append(out, n.Dynamics[0].(string))
+			case map[string]interface{}:
+				out = append(out, n["0"].(string))
+			default:
+				t.Fatalf("unexpected item %T in an op", item)
+			}
+		}
+		return out
+	}
+	for _, o := range ops {
+		op := o.([]interface{})
+		switch op[0] {
+		case "r":
+			at := slices.Index(list, op[1].(string))
+			list = slices.Delete(list, at, at+1)
+		case "a":
+			list = append(list, keysOf(op[1])...)
+		case "p":
+			list = append(keysOf(op[1]), list...)
+		case "i":
+			at := slices.Index(list, op[1].(string))
+			if at < 0 {
+				t.Fatalf("insert after %v, which is not in %v", op[1], list)
+			}
+			list = slices.Insert(list, at+1, keysOf(op[2])...)
+		case "o":
+			list = slices.Clone(op[1].([]string))
+		case "u":
+		default:
+			t.Fatalf("unexpected op %v", op)
+		}
+	}
+	return list
 }
