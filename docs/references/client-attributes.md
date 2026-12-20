@@ -809,7 +809,9 @@ The client automatically preserves certain client-side state across server-pushe
 
 ### Checkbox and Radio Buttons
 
-User-toggled `checked` state on `<input type="checkbox">` and `<input type="radio">` survives DOM updates. The client copies the live DOM's `.checked` property onto the incoming virtual element before morphdom compares them, so morphdom sees no diff and leaves the element alone.
+A checkbox or radio that the user changed keeps the user's choice across DOM updates, because the server does not know the choice yet.
+
+One that the user did not change follows the server. When the server renders it ticked and did not before, for example because another tab saved, it becomes ticked on the open page. A radio group counts as one choice: once the user picks a radio, the whole group keeps that pick.
 
 ```html
 <!-- User checks this box; a server-pushed update won't uncheck it -->
@@ -899,7 +901,7 @@ All automatic preservation behaviors can be overridden by adding `data-lvt-force
 
 | Preserved State | Mechanism | Override |
 |-----------|-------------|---------|
-| Checkbox/radio `checked` | Property copied to virtual DOM | `data-lvt-force-update` on the input, or an `lvt-on:click` handler (auto server-authoritative) |
+| Checkbox/radio `checked` that the user changed | Property copied to virtual DOM | `data-lvt-force-update` on the input, or an `lvt-on:click` handler (auto server-authoritative) |
 | Dialog `open` | morphdom update skipped while dialog is open | `data-lvt-force-update` on the dialog |
 | Datalist dropdown | Entire morphdom pass deferred while datalist input focused | `data-lvt-force-update` on the connected `<input>` (overrides deferral for the entire pass) |
 | Focused input elements | morphdom update skipped | `data-lvt-force-update` on the input |
