@@ -5,6 +5,12 @@ All notable changes to LiveTemplate will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- **A checkbox or radio shows the server's change** (client 0.39.6). When another tab or person saved, the open page kept the old state, and its next submit could send that state back. A box that the user has changed still keeps the user's choice.
+
 ## [v0.39.7] - 2026-12-20
 
 ### Fixed
