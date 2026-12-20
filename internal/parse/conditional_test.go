@@ -304,12 +304,9 @@ func TestHandleIf_ElseIf(t *testing.T) {
 
 // TestHandleIf_WithVarCtx_ComplexNesting tests complex nested variable scenarios.
 func TestHandleIf_WithVarCtx_ComplexNesting(t *testing.T) {
-	tmpl, err := template.New("test").Parse("{{range $item := .Items}}{{if $item.Active}}{{$item.Name}}{{end}}{{end}}")
-	if err != nil {
-		t.Fatalf("Parse failed: %v", err)
-	}
+	tmpl := parseEscaped(t, "{{range $item := .Items}}{{if $item.Active}}{{$item.Name}}{{end}}{{end}}", nil)
 
-	rangeNode := tmpl.Tree.Root.Nodes[0].(*parse.RangeNode)
+	rangeNode := tmpl.ast.Root.Nodes[0].(*parse.RangeNode)
 	ifNode := rangeNode.List.Nodes[0].(*parse.IfNode)
 
 	data := map[string]interface{}{}
@@ -320,7 +317,7 @@ func TestHandleIf_WithVarCtx_ComplexNesting(t *testing.T) {
 	}
 	varCtx.vars.Set("item", map[string]interface{}{"Active": true, "Name": "test"})
 	ctx := &Context{IncludeStatics: true}
-	eval := newEvaluator(ctx.FuncMap)
+	eval := tmpl.evaluator()
 
 	tree, err := handleIf(ifNode, eval, data, varCtx, ctx)
 	if err != nil {

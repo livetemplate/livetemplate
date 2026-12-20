@@ -7,10 +7,9 @@ import (
 )
 
 func TestHandleAction_SimpleField(t *testing.T) {
-	node := parseActionNode(t, "{{.Name}}", nil)
+	node, eval := parseActionNode(t, "{{.Name}}", nil)
 	data := map[string]interface{}{"Name": "John"}
 	ctx := &Context{IncludeStatics: true}
-	eval := newEvaluator(ctx.FuncMap)
 
 	tree, err := handleAction(node, eval, data, nil, ctx)
 	if err != nil {
@@ -32,9 +31,8 @@ func TestHandleAction_StructField(t *testing.T) {
 	}
 	data := TestData{Value: "test"}
 
-	node := parseActionNode(t, "{{.Value}}", nil)
+	node, eval := parseActionNode(t, "{{.Value}}", nil)
 	ctx := &Context{IncludeStatics: true}
-	eval := newEvaluator(ctx.FuncMap)
 
 	tree, err := handleAction(node, eval, data, nil, ctx)
 	if err != nil {
@@ -51,10 +49,9 @@ func TestHandleAction_Pipeline(t *testing.T) {
 		"upper": func(s string) string { return s + "_UPPER" },
 	}
 
-	node := parseActionNode(t, "{{.Value | upper}}", funcs)
+	node, eval := parseActionNode(t, "{{.Value | upper}}", funcs)
 	data := map[string]interface{}{"Value": "test"}
 	ctx := &Context{FuncMap: funcs, IncludeStatics: true}
-	eval := newEvaluator(ctx.FuncMap)
 
 	tree, err := handleAction(node, eval, data, nil, ctx)
 	if err != nil {
@@ -67,10 +64,9 @@ func TestHandleAction_Pipeline(t *testing.T) {
 }
 
 func TestHandleAction_MissingField(t *testing.T) {
-	node := parseActionNode(t, "{{.NonExistent}}", nil)
+	node, eval := parseActionNode(t, "{{.NonExistent}}", nil)
 	data := map[string]interface{}{}
 	ctx := &Context{IncludeStatics: true}
-	eval := newEvaluator(ctx.FuncMap)
 
 	tree, err := handleAction(node, eval, data, nil, ctx)
 	if err != nil {
@@ -84,10 +80,9 @@ func TestHandleAction_MissingField(t *testing.T) {
 }
 
 func TestHandleAction_EmptyValue(t *testing.T) {
-	node := parseActionNode(t, "{{.Name}}", nil)
+	node, eval := parseActionNode(t, "{{.Name}}", nil)
 	data := map[string]interface{}{"Name": ""}
 	ctx := &Context{IncludeStatics: true}
-	eval := newEvaluator(ctx.FuncMap)
 
 	tree, err := handleAction(node, eval, data, nil, ctx)
 	if err != nil {
@@ -100,14 +95,13 @@ func TestHandleAction_EmptyValue(t *testing.T) {
 }
 
 func TestHandleAction_WithVarCtx_DotAccess(t *testing.T) {
-	node := parseActionNode(t, "{{.Name}}", nil)
+	node, eval := parseActionNode(t, "{{.Name}}", nil)
 	varCtx := &varContext{
 		parent: map[string]interface{}{"Name": "John"},
 		vars:   newOrderedVars(),
 		dot:    map[string]interface{}{"Name": "Dot"},
 	}
 	ctx := &Context{IncludeStatics: true}
-	eval := newEvaluator(ctx.FuncMap)
 
 	tree, err := handleAction(node, eval, varCtx.parent, varCtx, ctx)
 	if err != nil {
@@ -120,12 +114,9 @@ func TestHandleAction_WithVarCtx_DotAccess(t *testing.T) {
 }
 
 func TestHandleAction_WithVarCtx_VariableAccess(t *testing.T) {
-	tmpl, err := template.New("test").Parse("{{range $name := .Items}}{{$name}}{{end}}")
-	if err != nil {
-		t.Fatalf("Parse failed: %v", err)
-	}
+	tmpl := parseEscaped(t, "{{range $name := .Items}}{{$name}}{{end}}", nil)
 
-	rangeNode := tmpl.Tree.Root.Nodes[0].(*parse.RangeNode)
+	rangeNode := tmpl.ast.Root.Nodes[0].(*parse.RangeNode)
 	actionNode := rangeNode.List.Nodes[0].(*parse.ActionNode)
 
 	varCtx := &varContext{
@@ -135,7 +126,7 @@ func TestHandleAction_WithVarCtx_VariableAccess(t *testing.T) {
 	}
 	varCtx.vars.Set("name", "Variable")
 	ctx := &Context{IncludeStatics: true}
-	eval := newEvaluator(ctx.FuncMap)
+	eval := tmpl.evaluator()
 
 	tree, err := handleAction(actionNode, eval, varCtx.parent, varCtx, ctx)
 	if err != nil {
@@ -148,14 +139,13 @@ func TestHandleAction_WithVarCtx_VariableAccess(t *testing.T) {
 }
 
 func TestHandleAction_WithVarCtx_RootVariable(t *testing.T) {
-	node := parseActionNode(t, "{{$.RootValue}}", nil)
+	node, eval := parseActionNode(t, "{{$.RootValue}}", nil)
 	varCtx := &varContext{
 		parent: map[string]interface{}{"RootValue": "Root"},
 		vars:   newOrderedVars(),
 		dot:    map[string]interface{}{"DotValue": "Dot"},
 	}
 	ctx := &Context{IncludeStatics: true}
-	eval := newEvaluator(ctx.FuncMap)
 
 	tree, err := handleAction(node, eval, varCtx.parent, varCtx, ctx)
 	if err != nil {
@@ -168,12 +158,9 @@ func TestHandleAction_WithVarCtx_RootVariable(t *testing.T) {
 }
 
 func TestHandleAction_SingleVariable(t *testing.T) {
-	tmpl, err := template.New("test").Parse("{{range $name := .Items}}{{$name}}{{end}}")
-	if err != nil {
-		t.Fatalf("Parse failed: %v", err)
-	}
+	tmpl := parseEscaped(t, "{{range $name := .Items}}{{$name}}{{end}}", nil)
 
-	rangeNode := tmpl.Tree.Root.Nodes[0].(*parse.RangeNode)
+	rangeNode := tmpl.ast.Root.Nodes[0].(*parse.RangeNode)
 	actionNode := rangeNode.List.Nodes[0].(*parse.ActionNode)
 
 	varCtx := &varContext{
@@ -183,7 +170,7 @@ func TestHandleAction_SingleVariable(t *testing.T) {
 	}
 	varCtx.vars.Set("name", "John")
 	ctx := &Context{IncludeStatics: true}
-	eval := newEvaluator(ctx.FuncMap)
+	eval := tmpl.evaluator()
 
 	tree, err := handleAction(actionNode, eval, varCtx.parent, varCtx, ctx)
 	if err != nil {
@@ -196,14 +183,13 @@ func TestHandleAction_SingleVariable(t *testing.T) {
 }
 
 func TestHandleAction_RootVariableFromVarCtx(t *testing.T) {
-	node := parseActionNode(t, "{{$.Value}}", nil)
+	node, eval := parseActionNode(t, "{{$.Value}}", nil)
 	varCtx := &varContext{
 		parent: map[string]interface{}{"Value": "Root"},
 		vars:   newOrderedVars(),
 		dot:    map[string]interface{}{},
 	}
 	ctx := &Context{IncludeStatics: true}
-	eval := newEvaluator(ctx.FuncMap)
 
 	tree, err := handleAction(node, eval, varCtx.parent, varCtx, ctx)
 	if err != nil {
@@ -216,12 +202,9 @@ func TestHandleAction_RootVariableFromVarCtx(t *testing.T) {
 }
 
 func TestHandleAction_VariableWithUnderscore(t *testing.T) {
-	tmpl, err := template.New("test").Parse("{{range $var_name := .Items}}{{$var_name}}{{end}}")
-	if err != nil {
-		t.Fatalf("Parse failed: %v", err)
-	}
+	tmpl := parseEscaped(t, "{{range $var_name := .Items}}{{$var_name}}{{end}}", nil)
 
-	rangeNode := tmpl.Tree.Root.Nodes[0].(*parse.RangeNode)
+	rangeNode := tmpl.ast.Root.Nodes[0].(*parse.RangeNode)
 	actionNode := rangeNode.List.Nodes[0].(*parse.ActionNode)
 
 	varCtx := &varContext{
@@ -231,7 +214,7 @@ func TestHandleAction_VariableWithUnderscore(t *testing.T) {
 	}
 	varCtx.vars.Set("var_name", "UnderscoreValue")
 	ctx := &Context{IncludeStatics: true}
-	eval := newEvaluator(ctx.FuncMap)
+	eval := tmpl.evaluator()
 
 	tree, err := handleAction(actionNode, eval, varCtx.parent, varCtx, ctx)
 	if err != nil {

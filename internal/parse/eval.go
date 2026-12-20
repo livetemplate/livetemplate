@@ -2,7 +2,6 @@ package parse
 
 import (
 	"fmt"
-	"html"
 	htmltemplate "html/template"
 	"reflect"
 	"strings"
@@ -25,6 +24,9 @@ type evaluator struct {
 	// the evaluator — they are inlined during flattening — so this is empty for
 	// templates that don't use recursion.
 	templates map[string]*parse.Tree
+
+	// slots holds the escaper of each output action; see Template.slots.
+	slots map[*parse.ActionNode]*slotEscaper
 }
 
 // cachedBuiltins holds pre-reflected builtin functions, computed once.
@@ -60,9 +62,13 @@ func (e *evaluator) evalPipe(pipe *parse.PipeNode, dot interface{}, varCtx *varC
 	if pipe == nil {
 		return nil, nil
 	}
+	return e.evalCmds(pipe.Cmds, dot, varCtx)
+}
 
+// evalCmds evaluates commands as a pipeline, each result going to the next.
+func (e *evaluator) evalCmds(cmds []*parse.CommandNode, dot interface{}, varCtx *varContext) (interface{}, error) {
 	var val interface{} = sentinel
-	for _, cmd := range pipe.Cmds {
+	for _, cmd := range cmds {
 		result, err := e.evalCommand(cmd, dot, varCtx, val)
 		if err != nil {
 			return nil, err
@@ -455,7 +461,7 @@ func invokeNoArgs(method reflect.Value) (interface{}, error) {
 // not call because it requires arguments. Wrapping it (rather than returning the
 // raw reflect method value) lets the eval nodes tell a method awaiting trailing
 // args apart from a genuinely bare reference, and keeps such a value from
-// leaking to valueToString as a stringified func.
+// leaking to an escaper as a stringified func.
 type uncalledMethod struct {
 	fn   reflect.Value
 	name string
@@ -663,32 +669,6 @@ func isTrue(val interface{}) bool {
 		return true
 	default:
 		return false
-	}
-}
-
-// valueToString converts a value to its HTML-escaped string representation
-// for inclusion in tree dynamics. Matches html/template escaping behavior.
-func valueToString(val interface{}) string {
-	if val == nil {
-		return ""
-	}
-	switch v := val.(type) {
-	case htmltemplate.HTML:
-		return string(v)
-	case htmltemplate.URL:
-		return string(v)
-	case htmltemplate.JS:
-		return string(v)
-	case htmltemplate.CSS:
-		return string(v)
-	case htmltemplate.HTMLAttr:
-		return string(v)
-	case string:
-		return html.EscapeString(v)
-	case fmt.Stringer:
-		return html.EscapeString(v.String())
-	default:
-		return html.EscapeString(fmt.Sprint(v))
 	}
 }
 

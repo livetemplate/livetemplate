@@ -2261,6 +2261,8 @@ func TestTemplateGenerateInitialTreeFallsBackForBlockWithDynamicTemplate(t *test
 
 	dynamicTemplateStr := `{{define "layout"}}<main>{{block "region" .}}{{template (printf "%s" .PartialName) .}}{{end}}</main>{{end}}{{define "content"}}<p>{{.Message}}</p>{{end}}{{template "layout" .}}`
 	tmpl.templateStr = dynamicTemplateStr
+	tmpl.cachedBodyContentValid = false
+	tmpl.buildUpdateProgram()
 
 	data := map[string]interface{}{
 		"PartialName": "content",
@@ -2545,6 +2547,8 @@ func TestTemplateGenerateInitialTreeFallsBackForDynamicTemplateInvocation(t *tes
 	// html/template rejects this construct during parsing, which is exactly
 	// what triggers the fallback path we want to guard.
 	tmpl.templateStr = dynamicTemplateStr
+	tmpl.cachedBodyContentValid = false
+	tmpl.buildUpdateProgram()
 
 	data := map[string]interface{}{
 		"PartialName": "content",

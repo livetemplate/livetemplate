@@ -477,9 +477,9 @@ func TestStdlibParity_RangeVarWithDotField(t *testing.T) {
 	}
 }
 
-// TestStdlibParity_SafeTypes tests that template.HTML, template.URL, template.JS,
-// template.CSS, and template.HTMLAttr are not double-escaped by the custom evaluator.
-// stdlib html/template trusts these types and outputs them verbatim.
+// TestStdlibParity_SafeTypes: a typed value (template.HTML, URL, JS, CSS,
+// HTMLAttr) is trusted only in the context its type names, as html/template
+// does. In any other context it is escaped or rejected.
 func TestStdlibParity_SafeTypes(t *testing.T) {
 	tests := []struct {
 		name string
@@ -487,30 +487,47 @@ func TestStdlibParity_SafeTypes(t *testing.T) {
 		data interface{}
 	}{
 		{
-			name: "template.HTML passthrough",
+			name: "template.HTML in text",
 			tmpl: "<div>{{.Content}}</div>",
 			data: map[string]interface{}{"Content": template.HTML("<b>bold</b>")},
 		},
 		{
-			name: "template.URL passthrough",
-			tmpl: `<a href="{{.Link}}">link</a>`,
-			// Use a URL without & to avoid context-dependent escaping differences.
-			// stdlib html/template applies HTML-attribute escaping to & even for template.URL,
-			// but LiveTemplate's evaluator treats safe types as raw strings at the tree level.
-			data: map[string]interface{}{"Link": template.URL("https://example.com/path?q=hello")},
+			name: "template.HTML in an attribute loses its tags",
+			tmpl: `<div title="{{.Content}}">x</div>`,
+			data: map[string]interface{}{"Content": template.HTML("<b>bold</b>")},
 		},
 		{
-			name: "template.JS passthrough",
+			name: "template.URL in href",
+			tmpl: `<a href="{{.Link}}">link</a>`,
+			data: map[string]interface{}{"Link": template.URL("https://example.com/path?q=hello&r=1")},
+		},
+		{
+			name: "template.URL in text is escaped",
+			tmpl: `<p>{{.Link}}</p>`,
+			data: map[string]interface{}{"Link": template.URL("<img src=x onerror=alert(1)>")},
+		},
+		{
+			name: "template.JS in a script",
 			tmpl: "<script>{{.Code}}</script>",
 			data: map[string]interface{}{"Code": template.JS("alert('hello')")},
 		},
 		{
-			name: "template.CSS passthrough",
-			tmpl: `<style>{{.Style}}</style>`,
+			name: "template.JS in text is escaped",
+			tmpl: "<p>{{.Code}}</p>",
+			data: map[string]interface{}{"Code": template.JS("<script>alert(1)</script>")},
+		},
+		{
+			name: "template.CSS in a style element",
+			tmpl: `<style>p { {{.Style}} }</style>`,
 			data: map[string]interface{}{"Style": template.CSS("color: red; font-size: 12px")},
 		},
 		{
-			name: "template.HTMLAttr passthrough",
+			name: "template.CSS in href is rejected",
+			tmpl: `<a href="{{.Style}}">x</a>`,
+			data: map[string]interface{}{"Style": template.CSS("javascript:alert(1)")},
+		},
+		{
+			name: "template.HTMLAttr as attributes",
 			tmpl: `<div {{.Attr}}>content</div>`,
 			data: map[string]interface{}{"Attr": template.HTMLAttr(`class="test" data-x="1"`)},
 		},
@@ -536,29 +553,18 @@ func TestStdlibParity_SafeTypes(t *testing.T) {
 	}
 }
 
-// TestStdlibDivergence_URLWithAmpersand documents the known divergence between stdlib and
-// LiveTemplate for template.URL values containing ampersands in HTML attribute context.
-// stdlib html/template applies HTML-attribute escaping (& → &amp;) even for template.URL,
-// but LiveTemplate treats safe types as raw strings at the tree level.
+// TestStdlibDivergence_URLWithAmpersand: a template.URL in an attribute keeps
+// its URL but has its & escaped for the attribute, in the tree as on the page.
 func TestStdlibDivergence_URLWithAmpersand(t *testing.T) {
 	tmplStr := `<a href="{{.Link}}">link</a>`
 	data := map[string]interface{}{"Link": template.URL("https://example.com?a=1&b=2")}
 
-	stdlib := stdlibRender(t, tmplStr, data, nil)
-	lvt := lvtRender(t, tmplStr, data, nil)
-
-	// stdlib escapes & to &amp; in attribute context
-	if stdlib != `<a href="https://example.com?a=1&amp;b=2">link</a>` {
-		t.Fatalf("unexpected stdlib output: %q", stdlib)
+	want := `<a href="https://example.com?a=1&amp;b=2">link</a>`
+	if stdlib := stdlibRender(t, tmplStr, data, nil); stdlib != want {
+		t.Fatalf("stdlib output %q, want %q", stdlib, want)
 	}
-
-	// LVT outputs the raw URL (known divergence)
-	if lvt != `<a href="https://example.com?a=1&b=2">link</a>` {
-		t.Fatalf("unexpected lvt output: %q", lvt)
-	}
-
-	if stdlib == lvt {
-		t.Error("expected divergence between stdlib and LVT for URL with ampersand — if they now match, this test can be converted to a parity test")
+	if lvt := lvtRender(t, tmplStr, data, nil); lvt != want {
+		t.Fatalf("lvt output %q, want %q", lvt, want)
 	}
 }
 

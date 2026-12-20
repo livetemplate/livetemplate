@@ -252,9 +252,11 @@ type Template struct {
 	lastTitle              string    // the title text this session last sent or rendered
 	titleSent              bool      // lastTitle has been sent or rendered once
 	hasInitialTree         bool
+	fallbackLogged         bool                // this session has logged why it is served by the HTML fallback
 	config                 Config              // Template configuration
 	uploadRegistry         interface{}         // Upload registry for this connection (*upload.Registry)
-	cachedParseTemplate    *parse.Template     // Cached AST to avoid re-parsing on every render
+	cachedParseTemplate    *parse.Template     // The update program, built once when the source or funcs change; shared by clones
+	cachedParseErr         error               // Why the update program could not be built; the template is then served by the HTML fallback, and not parsed again
 	cachedBodyContent      string              // Cached body content for the reactive parse: the <body> slice of templateStr (all of it for a fragment), plus recursionDefines (see getOrComputeBodyContent)
 	cachedBodyContentValid bool                // Whether cachedBodyContent has been computed (empty string is valid)
 	recursionDefines       string              // FlattenTemplate's {{define}} blocks for templates on an invocation cycle. Kept out of templateStr, which is the page alone, so nothing that reads it as HTML sees them; appended for the html/template parse and the reactive parse, which needs them to populate the recursion registry (issue #496). Empty for every non-recursive template. MUST be copied in Clone — production renders through per-session clones, so a clone that loses it silently degrades recursion to HTML-string diffing.
@@ -293,8 +295,8 @@ func (t *Template) Funcs(funcMap template.FuncMap) *Template {
 	t.mu.Lock()
 	if t.tmpl != nil {
 		t.tmpl = t.tmpl.Funcs(t.funcs)
+		t.buildUpdateProgram()
 	}
-	t.cachedParseTemplate = nil // Invalidate cached AST since funcMap changed
 	t.mu.Unlock()
 
 	return t
@@ -1241,6 +1243,7 @@ func (t *Template) Clone() (*Template, error) {
 	tmpl := t.tmpl
 	funcs := t.funcs
 	cachedParse := t.cachedParseTemplate
+	cachedParseErr := t.cachedParseErr
 	bodyContent := t.cachedBodyContent
 	bodyContentValid := t.cachedBodyContentValid
 	recursionDefines := t.recursionDefines
@@ -1263,6 +1266,7 @@ func (t *Template) Clone() (*Template, error) {
 		funcs:                  funcs, // Share FuncMap (read-only after Parse)
 		config:                 config,
 		cachedParseTemplate:    cachedParse, // Share parsed AST + builtins
+		cachedParseErr:         cachedParseErr,
 		cachedBodyContent:      bodyContent, // Share extracted body content
 		cachedBodyContentValid: bodyContentValid,
 		// Without this the clone recomputes body content with no recursion
@@ -1404,11 +1408,10 @@ func (t *Template) parseInternal(text string, baseTemplate *template.Template) (
 	t.templateStr = text
 	t.dynamicTitle = isFullHTML && strings.Contains(titleSource(text), "{{")
 	t.tmpl = tmpl
-	t.cachedParseTemplate = nil // Invalidate cached AST when template source changes
-
 	t.cachedBodyContent = "" // Invalidate cached body content
 	t.cachedBodyContentValid = false
 	t.recursionDefines = recursionDefines
+	t.buildUpdateProgram()
 	source := text + recursionDefines
 	t.formSchema = extractFormSchemaFromTemplateStr(source)
 	t.precomputeAllow = parse.CollectReferencedIdentsFromTemplate(tmpl)
@@ -1762,16 +1765,26 @@ func (t *Template) getOrComputeBodyContent() string {
 	return t.cachedBodyContent
 }
 
-// buildTreeWithCache builds a tree using the cached parse template, parsing on first call.
+// parseUpdateProgram builds the update program from the body content. A var,
+// so a test can count the builds.
+var parseUpdateProgram = compat.ParseAndCacheTemplate
+
+// buildUpdateProgram builds the update program once for the master, when its
+// source or funcs change, so every clone shares it. A failure is kept: the
+// template is then served by the HTML fallback without being parsed again.
+// Caller must hold t.mu write lock, or own t alone.
+func (t *Template) buildUpdateProgram() {
+	t.cachedParseTemplate, t.cachedParseErr = parseUpdateProgram(t.getOrComputeBodyContent(), t.funcs)
+}
+
+// buildTreeWithCache builds a tree using the update program.
 // Caller must hold t.mu write lock.
 func (t *Template) buildTreeWithCache(data interface{}, ctx *build.Context) (*treeNode, error) {
-	if t.cachedParseTemplate == nil {
-		templateContent := t.getOrComputeBodyContent()
-		parsedTmpl, err := compat.ParseAndCacheTemplate(templateContent, t.funcs)
-		if err != nil {
-			return nil, err
-		}
-		t.cachedParseTemplate = parsedTmpl
+	if t.cachedParseTemplate == nil && t.cachedParseErr == nil {
+		t.buildUpdateProgram()
+	}
+	if t.cachedParseErr != nil {
+		return nil, t.cachedParseErr
 	}
 	// ctx.FuncMap is set by callers but not used here — builtins were pre-computed
 	// at parse time and stored on cachedParseTemplate (see PrecomputeBuiltins).
@@ -1805,9 +1818,13 @@ func (t *Template) generateInitialTreeWithoutRegistry(data interface{}, extracte
 
 	tree, err := t.buildTreeWithCache(data, ctx)
 	if err != nil {
-		slog.Warn("Template parsing failed, falling back to HTML structure-based tree",
-			slog.String("template", t.name),
-			slog.Any("error", err))
+		// Every render of a session in the fallback comes here, so it says why once.
+		if !t.fallbackLogged {
+			t.fallbackLogged = true
+			slog.Warn("Template parsing failed, falling back to HTML structure-based tree",
+				slog.String("template", t.name),
+				slog.Any("error", err))
+		}
 		tree = build.CreateHTMLStructureBasedTree(extractedContent)
 		// Don't set hasInitialTree — subsequent renders must use the HTML fallback
 		// path (AnalyzeChangeAndCreateTree) since the AST path will fail again.

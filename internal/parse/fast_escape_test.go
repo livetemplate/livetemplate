@@ -1,0 +1,86 @@
+package parse
+
+import (
+	"strings"
+	"testing"
+)
+
+// fastEscaperOracles pairs each of core's fast escapers with the html/template
+// func that it stands for, for a plain string.
+func fastEscaperOracles(t testing.TB) []struct {
+	name   string
+	fast   func(string) string
+	stdlib func(string) string
+} {
+	table, err := stdlibEscapers()
+	if err != nil {
+		t.Fatal(err)
+	}
+	call := func(name string) func(string) string {
+		return func(s string) string { return table[name](s) }
+	}
+	out := []struct {
+		name   string
+		fast   func(string) string
+		stdlib func(string) string
+	}{
+		{"key attrescaper", escapeHTMLKeepPlus, func(s string) string {
+			return strings.ReplaceAll(table["_html_template_attrescaper"](s), "&#43;", "+")
+		}},
+	}
+	for name, fast := range plainEscapers {
+		out = append(out, struct {
+			name   string
+			fast   func(string) string
+			stdlib func(string) string
+		}{name, fast, call(name)})
+	}
+	return out
+}
+
+func FuzzFastEscaperParity(f *testing.F) {
+	for _, s := range []string{"", "plain", "a+b", `<a href="x">'&'</a>`, "\x00", "\t\n\v\f\r =`", "\ufdd0\ufdef\ufff0\uffff\ufffd", "\xff\xfe", "é中\U0001F600", "&#43;", "a\xedb"} {
+		f.Add(s)
+	}
+	oracles := fastEscaperOracles(f)
+	f.Fuzz(func(t *testing.T, s string) {
+		for _, o := range oracles {
+			if got, want := o.fast(s), o.stdlib(s); got != want {
+				t.Errorf("%s(%q) = %q, html/template gives %q", o.name, s, got, want)
+			}
+		}
+	})
+}
+
+func TestFastEscaperNoAlloc(t *testing.T) {
+	for _, o := range fastEscaperOracles(t) {
+		s := "a plain value, é中, with nothing to escape"
+		if o.name == "_html_template_nospaceescaper" {
+			s = "a-plain-value-é中"
+		}
+		if n := testing.AllocsPerRun(100, func() { _ = o.fast(s) }); n != 0 {
+			t.Errorf("%s allocates %v times for %q", o.name, n, s)
+		}
+		if got := o.fast(s); got != o.stdlib(s) {
+			t.Errorf("%s(%q) = %q, html/template gives %q", o.name, s, got, o.stdlib(s))
+		}
+	}
+}
+
+// TestPlainSlotNoAlloc: a slot whose value is a plain string that needs no
+// escaping costs no allocation in the escaper.
+func TestPlainSlotNoAlloc(t *testing.T) {
+	tmpl, err := Parse(`<p title="{{.A}}">{{.B}}</p><p title={{.C}}>`, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var v any = "plain"
+	for node, slot := range tmpl.slots {
+		if slot.plain == nil {
+			t.Fatalf("%s has no fast escaper", node)
+		}
+		if n := testing.AllocsPerRun(100, func() { _ = slot.escape(v) }); n != 0 {
+			t.Errorf("%s allocates %v times", node, n)
+		}
+	}
+}

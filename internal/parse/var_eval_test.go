@@ -1,7 +1,6 @@
 package parse
 
 import (
-	"html/template"
 	"testing"
 	"text/template/parse"
 
@@ -240,18 +239,8 @@ func TestVarEval_DotContextAccess(t *testing.T) {
 func TestVarEval_HandleAction_Direct(t *testing.T) {
 	// Extract an ActionNode that references $cls from within a range template
 	// (Go's parser requires $cls to be declared in scope).
-	actionNode := func() *parse.ActionNode {
-		t.Helper()
-		tmpl := template.New("test")
-		parsed, err := tmpl.Parse("{{range $cls := .Items}}{{$cls}}{{end}}")
-		if err != nil {
-			t.Fatalf("failed to parse: %v", err)
-		}
-		rangeNode := parsed.Tree.Root.Nodes[0].(*parse.RangeNode)
-		return rangeNode.List.Nodes[0].(*parse.ActionNode)
-	}()
-
-	eval := testEval()
+	rangeNode, eval := parseRangeNode(t, "{{range $cls := .Items}}{{$cls}}{{end}}")
+	actionNode := rangeNode.List.Nodes[0].(*parse.ActionNode)
 	varCtx := &varContext{
 		parent: map[string]interface{}{},
 		vars:   newOrderedVars(),
@@ -276,8 +265,7 @@ func TestVarEval_HandleAction_Direct(t *testing.T) {
 
 // TestVarEval_HandleAction_DotField tests handleAction accessing a dot field.
 func TestVarEval_HandleAction_DotField(t *testing.T) {
-	actionNode := parseActionNode(t, "{{.Type}}", nil)
-	eval := testEval()
+	actionNode, eval := parseActionNode(t, "{{.Type}}", nil)
 	varCtx := &varContext{
 		parent: map[string]interface{}{},
 		vars:   newOrderedVars(),

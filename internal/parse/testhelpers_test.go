@@ -6,45 +6,43 @@ import (
 	"text/template/parse"
 )
 
-// parseActionNode parses a template string and extracts the first ActionNode.
-func parseActionNode(t *testing.T, tmplStr string, funcs template.FuncMap) *parse.ActionNode {
+// parseEscaped parses a template with Parse, so its output actions have the
+// escapers html/template chose for them.
+func parseEscaped(t *testing.T, tmplStr string, funcs template.FuncMap) *Template {
 	t.Helper()
-	tmpl := template.New("test")
-	if funcs != nil {
-		tmpl = tmpl.Funcs(funcs)
-	}
-	parsed, err := tmpl.Parse(tmplStr)
+	tmpl, err := Parse(tmplStr, funcs)
 	if err != nil {
 		t.Fatalf("failed to parse template %q: %v", tmplStr, err)
 	}
-	for _, node := range parsed.Tree.Root.Nodes {
+	return tmpl
+}
+
+// parseActionNode parses a template string and extracts the first ActionNode,
+// with an evaluator that has its escaper.
+func parseActionNode(t *testing.T, tmplStr string, funcs template.FuncMap) (*parse.ActionNode, *evaluator) {
+	t.Helper()
+	tmpl := parseEscaped(t, tmplStr, funcs)
+	for _, node := range tmpl.ast.Root.Nodes {
 		if action, ok := node.(*parse.ActionNode); ok {
-			return action
+			return action, tmpl.evaluator()
 		}
 	}
 	t.Fatalf("no ActionNode found in template %q", tmplStr)
-	return nil
+	return nil, nil
 }
 
-// parseRangeNode parses a template string and extracts the first RangeNode.
-func parseRangeNode(t *testing.T, tmplStr string) *parse.RangeNode {
+// parseRangeNode parses a template string and extracts the first RangeNode,
+// with an evaluator that has the escapers of its actions.
+func parseRangeNode(t *testing.T, tmplStr string) (*parse.RangeNode, *evaluator) {
 	t.Helper()
-	parsed, err := template.New("test").Parse(tmplStr)
-	if err != nil {
-		t.Fatalf("failed to parse template %q: %v", tmplStr, err)
-	}
-	for _, node := range parsed.Tree.Root.Nodes {
+	tmpl := parseEscaped(t, tmplStr, nil)
+	for _, node := range tmpl.ast.Root.Nodes {
 		if rangeNode, ok := node.(*parse.RangeNode); ok {
-			return rangeNode
+			return rangeNode, tmpl.evaluator()
 		}
 	}
 	t.Fatalf("no RangeNode found in template %q", tmplStr)
-	return nil
-}
-
-// testEval creates a test evaluator with no custom funcs.
-func testEval() *evaluator {
-	return newEvaluator(nil)
+	return nil, nil
 }
 
 // onlyRange returns the range of a template that is nothing but a range, which

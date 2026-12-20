@@ -125,16 +125,13 @@ func TestWalkAST_TextNode(t *testing.T) {
 
 // TestWalkAST_ActionNode tests action node handling.
 func TestWalkAST_ActionNode(t *testing.T) {
-	tmpl, err := template.New("test").Parse("{{.Name}}")
-	if err != nil {
-		t.Fatalf("Parse failed: %v", err)
-	}
+	tmpl := parseEscaped(t, "{{.Name}}", nil)
 
 	data := map[string]interface{}{"Name": "John"}
 	ctx := &Context{IncludeStatics: true}
-	eval := newEvaluator(ctx.FuncMap)
+	eval := tmpl.evaluator()
 
-	tree, err := walkAST(tmpl.Tree.Root, eval, data, nil, ctx)
+	tree, err := walkAST(tmpl.ast.Root, eval, data, nil, ctx)
 	if err != nil {
 		t.Fatalf("walkAST failed: %v", err)
 	}
@@ -166,16 +163,13 @@ func TestWalkAST_CommentNode(t *testing.T) {
 
 // TestWalkList_SingleNode tests list with single node.
 func TestWalkList_SingleNode(t *testing.T) {
-	tmpl, err := template.New("test").Parse("{{.Name}}")
-	if err != nil {
-		t.Fatalf("Parse failed: %v", err)
-	}
+	tmpl := parseEscaped(t, "{{.Name}}", nil)
 
 	data := map[string]interface{}{"Name": "John"}
 	ctx := &Context{IncludeStatics: true}
-	eval := newEvaluator(ctx.FuncMap)
+	eval := tmpl.evaluator()
 
-	tree, err := walkList(tmpl.Tree.Root, eval, data, nil, ctx)
+	tree, err := walkList(tmpl.ast.Root, eval, data, nil, ctx)
 	if err != nil {
 		t.Fatalf("walkList failed: %v", err)
 	}
@@ -187,16 +181,13 @@ func TestWalkList_SingleNode(t *testing.T) {
 
 // TestWalkList_MultipleNodes tests list with multiple nodes.
 func TestWalkList_MultipleNodes(t *testing.T) {
-	tmpl, err := template.New("test").Parse("<div>{{.Name}}</div>")
-	if err != nil {
-		t.Fatalf("Parse failed: %v", err)
-	}
+	tmpl := parseEscaped(t, "<div>{{.Name}}</div>", nil)
 
 	data := map[string]interface{}{"Name": "John"}
 	ctx := &Context{IncludeStatics: true}
-	eval := newEvaluator(ctx.FuncMap)
+	eval := tmpl.evaluator()
 
-	tree, err := walkList(tmpl.Tree.Root, eval, data, nil, ctx)
+	tree, err := walkList(tmpl.ast.Root, eval, data, nil, ctx)
 	if err != nil {
 		t.Fatalf("walkList failed: %v", err)
 	}

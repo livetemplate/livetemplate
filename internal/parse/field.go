@@ -18,9 +18,14 @@ func createSingleDynamicTree(value string, ctx *Context) *TreeNode {
 }
 
 // handleAction processes {{.Field}}, {{.Method}}, {{$var}}, and function calls.
+// It runs the user's commands, then gives the value, with its type, to the
+// escaper chain that html/template chose for the action's context.
 func handleAction(node *parse.ActionNode, eval *evaluator, data interface{}, varCtx *varContext, ctx *Context) (*TreeNode, error) {
-	d := dot(data, varCtx)
-	val, err := eval.evalPipe(node.Pipe, d, varCtx)
+	slot, ok := eval.slots[node]
+	if !ok {
+		return nil, &ParseError{Phase: "eval", NodeType: "action", Expr: node.String(), Msg: "action has no escaper"}
+	}
+	val, err := eval.evalCmds(slot.cmds, dot(data, varCtx), varCtx)
 	if err != nil {
 		return nil, &ParseError{
 			Phase: "eval", NodeType: "action",
@@ -28,5 +33,5 @@ func handleAction(node *parse.ActionNode, eval *evaluator, data interface{}, var
 			Err:  err,
 		}
 	}
-	return createSingleDynamicTree(valueToString(val), ctx), nil
+	return createSingleDynamicTree(slot.escape(val), ctx), nil
 }
