@@ -90,7 +90,7 @@
 ### 10. Security by Default
 **Template execution and WebSocket communication are secure by default.**
 
-- HTML escaping via `html/template` - automatic and required
+- HTML escaping by `html/template`, automatic and required: the first page is its output, and each live update slot runs the escaper chain that it chose for the slot's context
 - WebSocket origin validation via AllowedOrigins
 - No direct HTML injection - all content through template engine
 - Git commits never skip hooks (no --no-verify) unless explicitly requested

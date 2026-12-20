@@ -1203,7 +1203,7 @@ func handleUpdate(w http.ResponseWriter, r *http.Request) {
 
 **Template Auto-Escaping:**
 
-All user data rendered through `html/template` is automatically escaped:
+The first page is html/template output, and a live update escapes each value with the escaper that html/template chose for its context. So user data is escaped the same way on load and in each update:
 
 ```go
 type ProductStore struct {

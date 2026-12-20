@@ -289,8 +289,8 @@ The TypeScript client is maintained in a separate repository at `github.com/live
 
 ## Security Notes
 
-1. **HTML Escaping**: Uses `html/template` for automatic escaping
-2. **No Direct HTML**: All content goes through template engine
+1. **HTML Escaping**: The first page is html/template output. For live updates, `parse.Parse` makes html/template escape the update program's own parse tree (`internal/parse/escape.go`). Each slot then runs the escaper chain that html/template chose for its context, on the value with its type. So an update has the bytes of the first page, with one exception. A slot in a row key attribute keeps `+`, because client 0.39.6 compares a composite `_k` key with the page's key as it was sent. `TestEscapeParity` and `TestEscapeParityLive` check this.
+2. **Fail closed**: If Parse cannot read html/template's escapers, or an output action has none, the template is served by the HTML fallback. The fallback parses html/template's output and writes its text escaped again (`internal/render/html.go :: Node`).
 3. **Wrapper IDs**: Random generation prevents conflicts
 
 ## Troubleshooting

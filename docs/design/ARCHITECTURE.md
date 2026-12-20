@@ -291,9 +291,9 @@ The fingerprint approach (v0.8.0+) replaces the previous registry-based tracking
 ## Security Considerations
 
 ### HTML Escaping
-- All dynamic content goes through `html/template` for automatic escaping
-- No direct HTML injection possible
-- User content is always escaped
+- The first page is html/template output.
+- A live update escapes each slot with the escaper chain that html/template chose for the slot's context. `parse.Parse` gets the chains by making html/template escape the update program's parse tree in place, once per template. A typed value (`template.URL`, `HTML`, `JS`, `CSS`, `HTMLAttr`) is trusted only in the context its type names, as on the first page.
+- A template that the update program cannot build is served by the HTML fallback. It parses html/template's output, and it escapes the text again when it writes it back.
 
 ### WebSocket Authentication
 - Configurable `Authenticator` interface

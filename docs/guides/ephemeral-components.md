@@ -33,7 +33,7 @@ The server renders a single hidden `<span>` with a `data-pending` attribute cont
 
 After each DOM update, a client directive reads `data-pending`, creates the toast DOM, and handles auto-dismiss and click-outside — **no server round-trip needed**.
 
-> **HTML escaping safety**: `html/template` automatically escapes the JSON inside the `data-pending` attribute. Combined with the single-quote wrapping of the attribute value, entity-escaped characters in the JSON (e.g., `&amp;`, `&lt;`) are decoded correctly by the browser's HTML parser before `JSON.parse` sees the string. No manual escaping is needed.
+> **HTML escaping safety**: The JSON inside the `data-pending` attribute is escaped for an attribute value, by `html/template` on the first page and by the same escaper in a live update. Combined with the single-quote wrapping of the attribute value, entity-escaped characters in the JSON (e.g., `&amp;`, `&lt;`) are decoded correctly by the browser's HTML parser before `JSON.parse` sees the string. No manual escaping is needed.
 
 ---
 

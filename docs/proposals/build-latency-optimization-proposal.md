@@ -86,7 +86,7 @@ Skipped under `-short`. The N=10,000 case allocates ~90 MB before GC.
 
 ## Phase 8 — HTML-render skip on the steady-state path (attempted, reverted)
 
-`template.go:buildTree` calls `renderHTMLWithData(dataWithLvt)` on every render to produce a full HTML string. Profiling at N=10k showed this takes **~110 ms per call** — over half of the post-Phase-7 latency at that scale. On paper it's dead work: `generateDiffBasedTree`'s steady-state main path doesn't consume the resulting HTML, and HTML escaping for the diff is handled by `valueToString` in `internal/parse/eval.go`.
+`template.go:buildTree` calls `renderHTMLWithData(dataWithLvt)` on every render to produce a full HTML string. Profiling at N=10k showed this takes **~110 ms per call** — over half of the post-Phase-7 latency at that scale. On paper it's dead work: `generateDiffBasedTree`'s steady-state main path doesn't consume the resulting HTML, and the update program escapes each slot itself, with the escaper chain that html/template chose for it at Parse time (`internal/parse/escape.go`). That escaping does not depend on this per-render `html/template.Execute`.
 
 **Reverted because:** with the skip in place, `examples/todos` `TestTodosE2E/Modal_Positioning_And_Cancel` failed reproducibly — the modal Cancel handler dispatched, but the modal didn't disappear from the DOM. Some side effect of `html/template.Execute` (independent of the rendered HTML output) is consumed by LVT's action-dispatching or state-update pipeline. The bot review correctly flagged this risk; the empirical failure confirmed it.
 
@@ -97,7 +97,7 @@ Needs a separate PR with deeper investigation:
 
 **Initial safety analysis (held up under code review, failed under integration test):**
 - `generateDiffBasedTree`'s main branch (`hasInitialTree == true`) builds the new tree directly from the parsed AST + data via `parse.BuildTree` (`buildTreeWithCache(newData, ctx)` at `template.go:~1385`). The `currentHTML` argument is unused on this branch; the comment at the function head is explicit: "tree generation uses t.templateStr (template source), not extracted rendered HTML."
-- HTML escaping for the diff is handled independently by `valueToString` in `internal/parse/eval.go:540`, which applies `html.EscapeString` to dynamic values before they enter the tree.
+- HTML escaping for the diff is done by the update program. Each slot runs the escaper chain that html/template chose for its context, read once at Parse time (`internal/parse/escape.go`). (At the time of this phase, `valueToString` applied `html.EscapeString` to every value, which did not match the first page outside HTML text.)
 - Side-effecting funcs would today fire twice per render (once via `html/template.Execute`, once via `parse.BuildTree`'s evaluator). After skip, they fire once.
 
 **What went wrong empirically:** with the skip in place and `examples/todos` `TestTodosE2E/Modal_Positioning_And_Cancel` exercised, the test reliably failed. The Cancel button's action dispatched on the server (verified by no error from the click) but the modal stayed in the DOM client-side past the 5 s wait. Reverting only the skip (keeping Phase 7 A+B intact) made the test pass again. **There is a side effect of `html/template.Execute` that the LVT action-dispatch / state-update pipeline depends on, independent of the rendered HTML output.**
