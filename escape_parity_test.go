@@ -12,15 +12,28 @@ import (
 	"testing/fstest"
 
 	"github.com/livetemplate/livetemplate/internal/parse"
+	"golang.org/x/net/html"
+	"golang.org/x/net/html/atom"
 )
 
 // liveRow is one page of TestEscapeParityLive. body is the part of page that
-// the wrapper holds, and so what the client shows from the tree.
+// the wrapper holds, and so what the client shows from the tree. A fallback
+// row is served by the HTML fallback, whose HTML is parsed and written again,
+// so it is compared with the page as a DOM and not byte for byte.
 type liveRow struct {
 	name, page, body string
+	fallback         bool
 }
 
-func fragmentRow(name, src string) liveRow { return liveRow{name, src, src} }
+func fragmentRow(name, src string) liveRow { return liveRow{name: name, page: src, body: src} }
+
+func fallbackRow(name, src string) liveRow {
+	return liveRow{name: name, page: src, body: src, fallback: true}
+}
+
+// breakFirst makes the update program fail at build time, so the page goes to
+// the HTML fallback: it cannot build {{break}}.
+const breakFirst = `{{range .L}}{{if eq . "stop"}}{{break}}{{end}}{{end}}`
 
 var liveRows = []liveRow{
 	fragmentRow("href", `<a href="{{.V}}">x</a>`),
@@ -36,15 +49,29 @@ var liveRows = []liveRow{
 	fragmentRow("meta refresh", `<meta http-equiv="refresh" content="0; url={{.V}}">`),
 	fragmentRow("printf", `<a href="{{printf "%s" .V}}">{{print .V}}</a>`),
 	fragmentRow("if and with", `{{if .V}}<a href="{{.V}}">x</a>{{end}}{{with .V}}<p title="{{.}}">{{.}}</p>{{end}}`),
-	{"full document",
-		"<!DOCTYPE html><html><head><title>t</title></head><body><script>/* c */ var a = {{.V}};</script><a href=\"{{.V}}\">x</a></body></html>",
-		`<script>/* c */ var a = {{.V}};</script><a href="{{.V}}">x</a>`},
-	{"composed",
-		`{{define "l"}}<a href="{{.}}">l</a>{{end}}<div>{{template "l" .V}}</div>`,
-		`<div><a href="{{.V}}">l</a></div>`},
-	{"recursive in attribute",
-		`{{define "r"}}{{if .N}}{{.V}}-{{template "r" .N}}{{end}}{{end}}<p title="{{template "r" .}}">x</p>`,
-		`{{define "r"}}{{if .N}}{{.V}}-{{template "r" .N}}{{end}}{{end}}<p title="{{template "r" .}}">x</p>`},
+	{name: "full document",
+		page: "<!DOCTYPE html><html><head><title>t</title></head><body><script>/* c */ var a = {{.V}};</script><a href=\"{{.V}}\">x</a></body></html>",
+		body: `<script>/* c */ var a = {{.V}};</script><a href="{{.V}}">x</a>`},
+	{name: "composed",
+		page: `{{define "l"}}<a href="{{.}}">l</a>{{end}}<div>{{template "l" .V}}</div>`,
+		body: `<div><a href="{{.V}}">l</a></div>`},
+	{name: "recursive in attribute",
+		page: `{{define "r"}}{{if .N}}{{.V}}-{{template "r" .N}}{{end}}{{end}}<p title="{{template "r" .}}">x</p>`,
+		body: `{{define "r"}}{{if .N}}{{.V}}-{{template "r" .N}}{{end}}{{end}}<p title="{{template "r" .}}">x</p>`},
+
+	fallbackRow("fallback-break-fragment", `{{range .L}}{{if eq . "stop"}}{{break}}{{end}}<p>{{$.V}}</p>{{end}}`),
+	{name: "fallback-break-fulldoc",
+		page:     "<!DOCTYPE html><html><head><title>t</title></head><body>{{range .L}}{{if eq . \"stop\"}}{{break}}{{end}}<p>{{$.V}}</p>{{end}}</body></html>",
+		body:     `{{range .L}}{{if eq . "stop"}}{{break}}{{end}}<p>{{$.V}}</p>{{end}}`,
+		fallback: true},
+	fallbackRow("fallback-continue", `{{range .L}}{{if eq . "stop"}}{{continue}}{{end}}<p>{{$.V}}</p>{{end}}`),
+	fallbackRow("fallback-textarea", breakFirst+`<textarea>{{.V}}</textarea>`),
+	fallbackRow("fallback-script", breakFirst+`<script>var a = {{.V}}; if (a < 1 && a > 2) {}</script><p>{{.V}}</p>`),
+	fallbackRow("fallback-style", breakFirst+`<style>p > b { color: {{.V}} }</style><p>{{.V}}</p>`),
+	fallbackRow("fallback-svg-style", breakFirst+`<svg><style>&lt;img src=x onerror=alert(1)&gt; {{.V}}</style></svg>`),
+	fallbackRow("fallback-noscript", breakFirst+`<noscript>{{.V}}</noscript>`),
+	fallbackRow("fallback-xmp", breakFirst+`<xmp>{{.V}}</xmp>`),
+	fallbackRow("fallback-iframe", breakFirst+`<iframe>{{.V}}</iframe>`),
 }
 
 var liveValues = []any{
@@ -54,10 +81,16 @@ var liveValues = []any{
 	`x onclick=alert(1)`,
 	template.URL(`<img src=x onerror=alert(1)>`),
 	template.HTML(`<img src=x onerror=alert(1)>`),
+	template.CSS(`&lt;img src=x onerror=alert(1)&gt;`),
+	`</textarea><img src=x onerror=alert(1)>`,
 }
 
 func liveData(v any) map[string]any {
-	return map[string]any{"V": v, "N": map[string]any{"V": v, "N": map[string]any{"V": "end", "N": nil}}}
+	return map[string]any{
+		"V": v,
+		"N": map[string]any{"V": v, "N": map[string]any{"V": "end", "N": nil}},
+		"L": []any{"a", "stop", "b"},
+	}
 }
 
 // mergeWire applies an update to the tree the client holds: a node that comes
@@ -151,11 +184,16 @@ func newLiveTemplate(t *testing.T, page string) *Template {
 
 // TestEscapeParityLive: what the client shows on connect, and after an update,
 // is what html/template writes on the first page. Both run on clones, as
-// sessions do, and none goes to the HTML fallback.
+// sessions do. Only the fallback rows go to the HTML fallback.
 func TestEscapeParityLive(t *testing.T) {
 	logs := captureLogs(t)
 	for _, row := range liveRows {
+		logs.Reset()
 		master := newLiveTemplate(t, row.page)
+		same := func(a, b string) bool { return a == b }
+		if row.fallback {
+			same = func(a, b string) bool { return sameDOM(t, a, b) }
+		}
 		for _, v := range liveValues {
 			want := stdlibPage(t, row.body, liveData(v))
 
@@ -163,7 +201,7 @@ func TestEscapeParityLive(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got := wireHTML(t, renderWire(t, connect, liveData(v))); got != want {
+			if got := wireHTML(t, renderWire(t, connect, liveData(v))); !same(got, want) {
 				t.Errorf("%s connect with %T %q\n page:   %s\n client: %s", row.name, v, fmt.Sprint(v), want, got)
 			}
 
@@ -173,14 +211,38 @@ func TestEscapeParityLive(t *testing.T) {
 			}
 			tree := renderWire(t, update, liveData("ok"))
 			tree = mergeWire(tree, renderWire(t, update, liveData(v)))
-			if got := wireHTML(t, tree); got != want {
+			if got := wireHTML(t, tree); !same(got, want) {
 				t.Errorf("%s update with %T %q\n page:   %s\n client: %s", row.name, v, fmt.Sprint(v), want, got)
 			}
 		}
+		if fell := strings.Contains(logs.String(), "falling back"); fell != row.fallback {
+			t.Errorf("%s: went to the HTML fallback %v, want %v:\n%s", row.name, fell, row.fallback, logs.String())
+		}
 	}
-	if strings.Contains(logs.String(), "falling back") {
-		t.Errorf("a page went to the HTML fallback:\n%s", logs.String())
+}
+
+// sameDOM reports whether two HTML fragments parse to the same nodes.
+func sameDOM(t *testing.T, a, b string) bool {
+	t.Helper()
+	return normalizeHTML(t, a) == normalizeHTML(t, b)
+}
+
+func normalizeHTML(t *testing.T, s string) string {
+	t.Helper()
+	body := &html.Node{Type: html.ElementNode, Data: "body", DataAtom: atom.Body}
+	nodes, err := html.ParseFragment(strings.NewReader(s), body)
+	if err != nil {
+		t.Fatalf("parse %q: %v", s, err)
 	}
+	var b strings.Builder
+	for _, n := range nodes {
+		// The parser can make a tree that cannot be written back, as for an
+		// <img> inside <svg><style>. That counts as a different DOM.
+		if err := html.Render(&b, n); err != nil {
+			return "unrenderable: " + err.Error()
+		}
+	}
+	return b.String()
 }
 
 // TestEscapeParityLiveHref: the update for a javascript: link is html/template's
@@ -241,8 +303,9 @@ func TestEscaperMissingFallsBack(t *testing.T) {
 		t.Fatalf("first render logged %d fallback lines, want 1 that names the escaper:\n%s", n, logs.String())
 	}
 	for i := 0; i < 10; i++ {
-		want := fmt.Sprintf("<p>v%d</p>", i)
-		if got := wireHTML(t, renderWire(t, session, liveData(fmt.Sprintf("v%d", i)))); got != want {
+		v := fmt.Sprintf("<img src=x onerror=alert(%d)>", i)
+		want := stdlibPage(t, `<p>{{.V}}</p>`, liveData(v))
+		if got := wireHTML(t, renderWire(t, session, liveData(v))); got != want {
 			t.Errorf("update %d: client shows %q, want %q", i, got, want)
 		}
 	}

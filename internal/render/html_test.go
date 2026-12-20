@@ -23,6 +23,44 @@ func TestNode_TextNode(t *testing.T) {
 	}
 }
 
+// TestNode_EscapesParsedText: the parser decodes entities in text, so Node
+// escapes the text again, except in an HTML raw text element. The text of a
+// <style> in <svg> is not raw text, so it is escaped.
+func TestNode_EscapesParsedText(t *testing.T) {
+	cases := map[string]string{
+		`<p>&lt;img src=x onerror=alert(1)&gt;</p>`:                    `<p>&lt;img src=x onerror=alert(1)&gt;</p>`,
+		`<textarea>&lt;/textarea&gt;&lt;b&gt;</textarea>`:              `<textarea>&lt;/textarea&gt;&lt;b&gt;</textarea>`,
+		`<script>if (a < b && c > d) {}</script>`:                      `<script>if (a < b && c > d) {}</script>`,
+		`<style>p > b { color: red }</style>`:                          `<style>p > b { color: red }</style>`,
+		`<svg><style>&lt;img src=x onerror=alert(1)&gt;</style></svg>`: `<svg><style>&lt;img src=x onerror=alert(1)&gt;</style></svg>`,
+		`<xmp>&lt;b&gt;</xmp>`:                                         `<xmp>&lt;b&gt;</xmp>`,
+	}
+	for in, want := range cases {
+		doc, err := html.Parse(strings.NewReader("<body>" + in))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var body *html.Node
+		var find func(*html.Node)
+		find = func(n *html.Node) {
+			if n.Type == html.ElementNode && n.Data == "body" {
+				body = n
+			}
+			for c := n.FirstChild; c != nil && body == nil; c = c.NextSibling {
+				find(c)
+			}
+		}
+		find(doc)
+		var w strings.Builder
+		for c := body.FirstChild; c != nil; c = c.NextSibling {
+			Node(&w, c)
+		}
+		if w.String() != want {
+			t.Errorf("%s\n got:  %s\n want: %s", in, w.String(), want)
+		}
+	}
+}
+
 // TestNode_ElementNode tests element node rendering.
 func TestNode_ElementNode(t *testing.T) {
 	node := &html.Node{

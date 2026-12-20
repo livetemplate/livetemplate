@@ -25,11 +25,25 @@ var voidElements = map[string]bool{
 	"param": true, "source": true, "track": true, "wbr": true,
 }
 
+// rawTextElements are the elements whose text html.Render writes as it is,
+// and only in the HTML namespace (x/net/html :: childTextNodesAreLiteral). The
+// text of a <style> in <svg> was decoded by the parser, so it is escaped again.
+var rawTextElements = map[string]bool{
+	"iframe": true, "noembed": true, "noframes": true, "noscript": true,
+	"plaintext": true, "script": true, "style": true, "xmp": true,
+}
+
 // Node recursively renders an HTML node and its children to a string builder.
+// The parser decoded the entities in text, so text is escaped again, with the
+// escaping html.Render uses.
 func Node(w *strings.Builder, n *html.Node) {
 	switch n.Type {
 	case html.TextNode:
-		w.WriteString(n.Data)
+		if p := n.Parent; p != nil && p.Type == html.ElementNode && p.Namespace == "" && rawTextElements[p.Data] {
+			w.WriteString(n.Data)
+			return
+		}
+		w.WriteString(html.EscapeString(n.Data))
 	case html.ElementNode:
 		w.WriteString("<")
 		w.WriteString(n.Data)
