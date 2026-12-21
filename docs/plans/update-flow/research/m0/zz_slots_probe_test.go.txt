@@ -1,0 +1,82 @@
+package livetemplate
+
+import (
+	"bytes"
+	"fmt"
+	"html/template"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+type probeS struct {
+	V     string
+	U     template.URL
+	H     template.HTML
+	A     template.HTMLAttr
+	Items []string
+}
+
+func probeRun(t *testing.T, name, tmpl string, first, second probeS) {
+	dir := t.TempDir()
+	f := filepath.Join(dir, "t.tmpl")
+	if err := os.WriteFile(f, []byte(tmpl), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	lt, err := New("t", WithParseFiles(f))
+	if err != nil {
+		t.Fatalf("%s new: %v", name, err)
+	}
+	var page, connect, upd bytes.Buffer
+	if err := lt.Execute(&page, second); err != nil {
+		t.Fatalf("%s exec: %v", name, err)
+	}
+	c, _ := lt.Clone()
+	if err := c.ExecuteUpdates(&connect, second); err != nil {
+		fmt.Println(name, "connect err", err)
+	}
+	c2, _ := lt.Clone()
+	_ = c2.ExecuteUpdates(&bytes.Buffer{}, first)
+	if err := c2.ExecuteUpdates(&upd, second); err != nil {
+		fmt.Println(name, "upd err", err)
+	}
+	p := page.String()
+	if i := strings.Index(p, "<body"); i >= 0 {
+		p = p[i:]
+	}
+	fmt.Printf("== %s\n page:    %s\n connect: %s\n update:  %s\n", name, strings.TrimSpace(p), strings.TrimSpace(connect.String()), strings.TrimSpace(upd.String()))
+}
+
+func TestZZSlotsProbe(t *testing.T) {
+	ok := probeS{V: "ok", Items: []string{"a", "b"}}
+	// Fallback path: {{break}} is unhandled by the update program.
+	probeRun(t, "fallback-break-fulldoc",
+		`<!DOCTYPE html><html><head></head><body><div>{{range .Items}}{{if eq . "stop"}}{{break}}{{end}}<p>{{.}}</p>{{end}}<p title="{{.V}}">{{.V}}</p></div></body></html>`,
+		probeS{V: "a", Items: []string{"<i>q</i>", "stop"}}, probeS{V: "<img src=x onerror=alert(1)>", Items: []string{"<b>x</b>", "stop", "c"}})
+	probeRun(t, "fallback-break-fragment",
+		`<div>{{range .Items}}{{if eq . "stop"}}{{break}}{{end}}<p>{{.}}</p>{{end}}<p>{{.V}}</p></div>`,
+		probeS{V: "a", Items: []string{"<i>q</i>", "stop"}}, probeS{V: "<img src=x onerror=alert(1)>", Items: []string{"<b>x</b>", "stop", "c"}})
+	probeRun(t, "connect-href", `<div><a href="{{.V}}">x</a></div>`, ok, probeS{V: "javascript:alert(1)"})
+	probeRun(t, "key-plus", `<ul>{{range .Items}}<li data-key="{{.}}">{{.}}</li>{{end}}</ul>`, ok, probeS{Items: []string{"a+b", "c&d", "e\"f"}})
+	probeRun(t, "key-composite", `<ul>{{range .Items}}<li data-key="row-{{.}}">{{.}}</li>{{end}}</ul>`, ok, probeS{Items: []string{"a+b", "c&d"}})
+	probeRun(t, "attr-name", `<div><p {{.A}}>x</p><p {{.V}}>y</p></div>`, ok, probeS{A: `onclick="alert(1)"`, V: `onclick=alert(1)`})
+	probeRun(t, "script-bare", `<div><script>var a = {{.V}};</script></div>`, ok, probeS{V: `1;alert(1)`})
+	probeRun(t, "style-attr", `<div><p style="color: {{.V}}">x</p></div>`, ok, probeS{V: `red;background:url(//e)`})
+	probeRun(t, "print-func", `<div><a href="{{print .V}}">x</a></div>`, ok, probeS{V: "javascript:alert(1)"})
+	probeRun(t, "url-typed-text", `<div><p>{{.U}}</p></div>`, ok, probeS{U: template.URL("<img src=x onerror=alert(1)>")})
+	probeRun(t, "textarea", `<div><textarea>{{.V}}</textarea></div>`, ok, probeS{V: "</textarea><img src=x onerror=alert(1)>"})
+	probeRun(t, "srcset", `<div><img srcset="{{.V}}"></div>`, ok, probeS{V: "javascript:alert(1) 1x"})
+	probeRun(t, "lvt-attr", `<div><button lvt-on:click="{{.V}}">x</button></div>`, ok, probeS{V: "a\"b"})
+}
+
+func TestZZSlotsProbeFallback2(t *testing.T) {
+	a := probeS{V: "a", Items: []string{"x", "stop"}}
+	b := probeS{V: "</textarea><img src=x onerror=alert(2)>", Items: []string{"y", "stop"}}
+	probeRun(t, "fallback-continue",
+		`<div>{{range .Items}}{{if eq . "stop"}}{{continue}}{{end}}<p>{{.}}</p>{{end}}<p>{{.V}}</p></div>`, a, b)
+	probeRun(t, "fallback-textarea",
+		`<div>{{range .Items}}{{if eq . "stop"}}{{break}}{{end}}{{end}}<textarea>{{.V}}</textarea></div>`, a, b)
+	probeRun(t, "fallback-title-attr",
+		`<!DOCTYPE html><html><head><title>{{.V}}</title></head><body><div>{{range .Items}}{{if eq . "stop"}}{{break}}{{end}}{{end}}<a href="{{.V}}">l</a></div></body></html>`, a, probeS{V: "javascript:alert(3)", Items: []string{"stop"}})
+}

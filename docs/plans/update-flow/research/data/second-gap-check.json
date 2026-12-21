@@ -1,0 +1,1240 @@
+{
+ "found": [
+  {
+   "title": "Each stage is split into named kinds of part",
+   "idea": "The owner asked to break each phase into modules: rules, decisions, transformers, promises. The assistant agreed and added value and state, and the owner added hydrators (\"There can be many\"). A stage is then the container for these parts. No step page says that the code gets these parts.",
+   "message": "17, 19, 20 (also 11, 15, 16, 24)",
+   "quote": "So what kind of modules do we have? Rules, decisions, transformers, promises. I think we need to break down each phase into relevant modules so that they can be understood better.",
+   "agreement": "user-asked",
+   "shortPages": "not there. None of these names is on a short page as a kind of part. m3a.md says only \"One function contains all the steps of an update, in their sequence\", and m4.md says only \"The client gets four stages\".",
+   "detailPages": "design/update-flow-details.md: \"Each part is one of these kinds\" (table of seven kinds). details/skipped.md row 2, Medium: \"rules, decisions, transformers, promises and hydrators\". That row leaves out value and state.",
+   "verdict": "hidden-in-details-or-open-points",
+   "importance": "high",
+   "suggestion": "M3a and M3b (server), M4 (browser), M5 (clicks): add \"Inside each stage, the code has named parts: values, transformers, hydrators, rules, decisions, promises and state.\" Also put the table of the seven kinds, with one example each, in design/update-flow.md.",
+   "from": "m1-34"
+  },
+  {
+   "title": "Each stage has a short list of rules in a fixed order",
+   "idea": "The owner saw that the rules exist but only as unstructured code. The answer was: write them as an ordered list that a reader sees in one short function, where the first match wins. The order is a part of the rules, and a generic rule engine is not the solution, because it hides the order.",
+   "message": "15, 16",
+   "quote": "So the form is an ordered list a reader can see in one short function. A generic rule engine that loops over rule objects would hide the order again, and would cost allocations on the hot path.",
+   "agreement": "user-agreed",
+   "shortPages": "not there. m3a.md puts the stages in one function, but no short page says that the rules in a stage become a list. m2.md only adds a log of the reason.",
+   "detailPages": "design/update-flow-details.md: \"Rules sit in an ordered list. The first match wins unless the rule set says something else\". details/m3b.md has only \"Merge the two copies of the list rules into one\". No page has the decision against a rule engine, and no server step says that the nested code of Diff becomes such a list.",
+   "verdict": "hidden-in-details-or-open-points",
+   "importance": "high",
+   "suggestion": "M3b (Build and Diff) and M4 (browser): add \"The rules of a stage are a list in one short function. The first rule that applies wins, and you can read the sequence.\"",
+   "from": "m1-34"
+  },
+  {
+   "title": "Each promise gets a check that fails the build",
+   "idea": "A promise is what one stage guarantees to the next stage. The assistant said that promises prevent bugs more than rules do. A review in January 2026 used almost the same words, only a document came out of it, and the code grew again. Thus, this time each promise needs a check that fails the build.",
+   "message": "16, 19",
+   "quote": "A document did not hold then, so this time each promise needs a check that fails the build.",
+   "agreement": "user-agreed",
+   "shortPages": "skipped.md, only as an open point: \"The code is correct only if 21 conditions are true. [...] No test examines these conditions today, and no step adds the tests.\" The word promise is not there, and no step page has this work.",
+   "detailPages": "details/skipped.md row 1, High, Open: \"Each milestone gives a check to every promise of its stages that \"nothing\" checks today.\" design/update-flow-details.md lists the promises for each stage.",
+   "verdict": "hidden-in-details-or-open-points",
+   "importance": "high",
+   "suggestion": "M3a, M3b, M4 and M5, under Tests: add \"Each stage has promises to the next stage. A test examines each promise of the stages in this step, and the build fails if a promise is broken.\"",
+   "from": "m1-34"
+  },
+  {
+   "title": "The tool shows all rules of a stage, also the rules that did not apply",
+   "idea": "The owner described a phase with many rules, where some apply and some do not, and where these decisions tell what happens. The assistant agreed: the tool shows a stage as a list of rules with the ones that fired marked. The plan for M6 shows only the one rule that gave the result.",
+   "message": "15, 16",
+   "quote": "we can visualize each of this as a phase with multiple rules, with some of them apply and some of them not, and these decisions can then basically tell us what's going on",
+   "agreement": "user-agreed",
+   "shortPages": "m6.md: \"Each stage shows its result and the rule that gave this result.\" The drawing shows one line: \"Rule      one row is gone, and the sequence of the others is the same\".",
+   "detailPages": "details/m6.md shows the same single rule: \"Each stage names the rule that fired and links to the code of that rule.\" The full list with marks is not there.",
+   "verdict": "weaker-than-said",
+   "importance": "high",
+   "suggestion": "M6: add \"For each stage, the tool shows the full list of its rules in sequence, and marks the rule that applied and the rules that did not.\" Change the drawing to show this.",
+   "from": "m1-34"
+  },
+  {
+   "title": "Clear types for what one stage gives to the next",
+   "idea": "The owner wants clearer contracts between the phases, and asked if generics help with slots that can hold anything. The answer was no: use a closed set of kinds for a slot, a named result in place of nil or empty, and a typed list operation. The choice between two forms (sealed interface or tagged struct) needs a benchmark, and the assistant promised to bring this decision to the owner.",
+   "message": "3, 12, 14",
+   "quote": "It should be decided with a benchmark, and it is a decision I will bring to you in the pipeline document.",
+   "agreement": "assistant-promised",
+   "shortPages": "not there. m3b.md gives the cause of the bugs only as the two forms of a list message. It does not say that a slot can hold a value of any type, and the decision is not under \"What you must do\".",
+   "detailPages": "design/update-flow-details.md, Open questions: \"Is a slot value a sealed interface or a struct with a kind field? A benchmark decides.\" details/skipped.md row 19 (Medium). details/m3b.md has types for the record and the patch. details/m2.md has \"\"No change\" and \"give up\" become two answers\".",
+   "verdict": "hidden-in-details-or-open-points",
+   "importance": "high",
+   "suggestion": "M3b: add \"Today, a slot can hold a value of any type, and the code must guess. After M3b, a slot has one of a fixed set of kinds, and the compiler finds an error.\" Also add the choice of the Go form, with the result of a benchmark, to the questions.",
+   "from": "m1-34"
+  },
+  {
+   "title": "The blog notes and the post",
+   "idea": "The owner asked for separate notes for a blog post about how the visualiser tool improved the architecture. The notes exist, but the roadmap does not say that each step adds to them, or when the post is written.",
+   "message": "9 (also 16, 19, 22)",
+   "quote": "Also keep notes in a separate document on writing a blog, which would be using Visualizer tool to improve the architecture of live template.",
+   "agreement": "user-asked",
+   "shortPages": "not there",
+   "detailPages": "details/m1.md, Constraints: \"After each phase, the blog notes document gets a Story log row\". details/skipped.md row 4 (Medium, Open): \"The blog notes get a row after each milestone, and M6 ends with the post. Only M1 says so today.\"",
+   "verdict": "hidden-in-details-or-open-points",
+   "importance": "medium",
+   "suggestion": "M6: add \"After each step, I add what we learned to the notes for your blog. After M6, I write a draft of the post from these notes.\" Put the first sentence also in roadmap.md.",
+   "from": "m1-34"
+  },
+  {
+   "title": "The number of slots is fixed when the template is compiled",
+   "idea": "The assistant said that one idea closes the slot bugs: fix the static text and the number of slots when the template is compiled, before any data arrives. The number of slots then depends on the template and never on the data. M3b shows the effect for a list, but not this rule.",
+   "message": "19, 23, 24",
+   "quote": "the change that closes the slot bugs is one idea: fix each template list's static text and slot count when the template is compiled, before any data arrives.",
+   "agreement": "user-agreed",
+   "shortPages": "m3b.md has only the effect: \"The message has one form. It always contains the `<ul>`, with the list in it.\" design/update-flow.md, Compile: \"finds the fixed HTML and the slots\", with no statement that the data cannot change the number.",
+   "detailPages": "details/m3b.md: \"Fix each template's static HTML and slot count in Compile, and let Build only fill slots.\" design/update-flow-details.md, step 7.",
+   "verdict": "weaker-than-said",
+   "importance": "medium",
+   "suggestion": "M3b, under What changes: add \"Core finds the slots one time, when the app starts. The data can then fill a slot, but it cannot add or remove one.\"",
+   "from": "m1-34"
+  },
+  {
+   "title": "One function decides what the browser already has, and a check keeps it that way",
+   "idea": "Today, 11 or more places decide if the browser already has the fixed HTML, and a long chain of bugs came from this. All designs agreed on one record and one function. The judges also asked for a check that fails the build if a second such function appears.",
+   "message": "19, 23, 24",
+   "quote": "Nothing fails the build when a second \"does the client have this\" check appears.",
+   "agreement": "user-agreed",
+   "shortPages": "not there. m3b.md speaks only about a correct copy: \"M3b makes sure that the server and the browser always have the same data.\"",
+   "detailPages": "details/m3b.md: \"Answer \"does the browser have this static HTML?\" in one function. Today 12 functions, 376 lines, answer it.\" The build check is only in details/skipped.md row 19.",
+   "verdict": "hidden-in-details-or-open-points",
+   "importance": "medium",
+   "suggestion": "M3b: add \"Today, 12 functions decide if the browser already has a piece of fixed HTML. After M3b, one function decides this, and the build fails if a second one appears.\"",
+   "from": "m1-34"
+  },
+  {
+   "title": "The key of a row is made one time, with one list of key attributes",
+   "idea": "All three designs make the key of each row one time, in Build. Today the server makes the key, Diff makes it again, and the browser reads it from the page. M3b lists what can break because of this change, but it does not list the change.",
+   "message": "8, 23",
+   "quote": "Make each item's key once, in the build.",
+   "agreement": "user-agreed",
+   "shortPages": "m3b.md has only the result, under What can break: \"Today, a row can use its `id` or `data-id` as its key. For some lists, this stops\". m1.md covers only the spelling of the key: \"All code uses the same name for a row.\"",
+   "detailPages": "details/m3b.md: \"Make each row key once, in Build, with one list of key attributes for server and client.\"",
+   "verdict": "weaker-than-said",
+   "importance": "medium",
+   "suggestion": "M3b, under What changes: add \"Core makes the key of a row one time. Core and the client use the same list of attributes that can be a key.\"",
+   "from": "m1-34"
+  },
+  {
+   "title": "The part of the page that updates is found one time",
+   "idea": "Where the changing part of a full page starts and ends was one of the four broken contracts in the bug history, with five corrections. The agreed solution is to find this part one time. M3a names only what can break because of it.",
+   "message": "8, 23",
+   "quote": "Cut the live region of a page once.",
+   "agreement": "user-agreed",
+   "shortPages": "m3a.md has only the result, under What can break: \"If a page has no `</body>` tag, a different part of the page can get the updates.\" The change and its reason are not there.",
+   "detailPages": "details/m3a.md: \"Cut the part of the page that updates once, in Compile. [...] Today the same cut is made four times\". design/update-flow-details.md, step 5.",
+   "verdict": "hidden-in-details-or-open-points",
+   "importance": "medium",
+   "suggestion": "M3a, under What changes: add \"Core finds the part of the page that updates one time, when the app starts. Today it does this in four locations, and they do not always agree.\"",
+   "from": "m1-34"
+  },
+  {
+   "title": "New documentation that replaces the old contributor guide",
+   "idea": "The owner asked to compare the code with the new-contributor walkthrough, and then asked for new documentation that is clear to a new reader. The assistant found that the guide is wrong in substance: types that do not exist, wrong message examples and links to files that are gone. No short page says when the old guide is corrected.",
+   "message": "3, 5, 8, 11",
+   "quote": "come up with a new documentation of how changes flow through this pipeline. [...] It should be very clear to a new reader on how everything works together",
+   "agreement": "user-asked",
+   "shortPages": "design/update-flow.md is the new page. But roadmap.md and m3a.md do not say that the old guide and the other five-phase docs are wrong today or that a step replaces them.",
+   "detailPages": "details/m3a.md: \"Rewrite the docs that teach the five-phase model: [...] and the contributor walkthrough.\" details/skipped.md row 6 (Low): \"The contributor walkthrough changes with each milestone after M3a, not once.\"",
+   "verdict": "hidden-in-details-or-open-points",
+   "importance": "medium",
+   "suggestion": "M3a: add \"The guide for new contributors describes five phases that the code does not have. I replace it with the page How an update works, and I correct that page after each subsequent step.\"",
+   "from": "m1-34"
+  },
+  {
+   "title": "The random test must make the shapes that broke",
+   "idea": "The assistant said that one random test would have caught all four slot bugs, but the old generator could not make any of the shapes that broke: a page that is only a list, an empty list, a list with an else part, and a list in a row. M1 says only that the test covers some types at first, so the owner cannot see if these shapes are included.",
+   "message": "19",
+   "quote": "The random template generator cannot produce any of the shapes that broke, and the oracle tests take their expected HTML from the server's own tree, so a wrong tree agrees with itself.",
+   "agreement": "user-agreed",
+   "shortPages": "m1.md: \"The random test covers only some types of template at first. I write the other types in a list.\"",
+   "detailPages": "details/m1.md is not clear. Decision 16: \"The generator starts narrow: text, plain attributes and keys that differ.\" But the contract says that the generator learns \"a page that is only a list\" and \"a list with `{{else}}`, and a list that starts empty\" in Phase C. details/m3b.md says that the test covers these shapes in M3b.",
+   "verdict": "weaker-than-said",
+   "importance": "medium",
+   "suggestion": "M1: replace the sentence with \"The random test makes the types of list that caused the four old bugs: a page with only a list, an empty list, a list with an else part, and a list in a row.\" If some of them wait for M3b, write which ones.",
+   "from": "m1-34"
+  },
+  {
+   "title": "The picture comes from the running code",
+   "idea": "The assistant recommended a trace that the real update code records while it runs, with the location of the code taken from the running program, so that the picture cannot become different from the code. A separate program that repeats the steps was the rejected alternative. M6 does not say where its picture comes from.",
+   "message": "8",
+   "quote": "Each step emits its input, its output and its own code location (taken from the runtime, so it cannot drift).",
+   "agreement": "user-agreed",
+   "shortPages": "not there. m6.md says only \"It also has a link to the code of that rule.\"",
+   "detailPages": "details/m6.md: \"Serve the records of M2 from a debug page\", so the record is real. That the code location comes from the running program is not there.",
+   "verdict": "weaker-than-said",
+   "importance": "medium",
+   "suggestion": "M6: add \"The tool shows what the code recorded while it made the update. It also gets the location of each rule from the running code. Thus, the picture is always the same as the code.\"",
+   "from": "m1-34"
+  },
+  {
+   "title": "The short design page uses \"rule\" for what we called a promise",
+   "idea": "The discussion gave the two words different meanings. A rule chooses what to do, and a promise says what must be true. The short design page calls its three conditions for a correct update \"rules\", although they are promises. This makes the agreed names unclear when the steps start to use them.",
+   "message": "16, 19",
+   "quote": "A rule chooses what to do. A promise says what must be true of what one stage hands the next",
+   "agreement": "user-agreed",
+   "shortPages": "design/update-flow.md: \"Three rules for a correct update\" and \"An update is correct when these three rules are true\". m6.md uses \"rule\" in the other meaning: \"the rule that gave this result\".",
+   "detailPages": "design/update-flow-details.md keeps the two kinds apart in its table: Rule is \"When X, do Y.\" Promise is \"What a stage guarantees to the next one.\"",
+   "verdict": "changed-without-saying",
+   "importance": "medium",
+   "suggestion": "design/update-flow.md (used by M3b, M4 and M6): change the title to \"Three promises of a correct update\", and keep the word rule for \"when X, do Y\".",
+   "from": "m1-34"
+  },
+  {
+   "title": "Clicks and the connection get the same treatment as an update: stages, named parts, rules",
+   "idea": "The owner wants the client refactored by the same principles as the server. The assistant agreed and named a gap: the client has two more pipelines, Events (a click becomes a message) and Connection, that need the same treatment. Later it wrote both up: the event path as ordered rule sets, the connection as one state value with six named states.",
+   "message": "55, 56, 58 (also 53 steps 5 and 6; later 64, 66)",
+   "quote": "I hope you're thinking in the way that client should also be refactored in the same way as the server, which means phases, named parts, and it should be part of the visualization. The same principles we have applied for server. // The client has two more pipelines that need the same treatment and are not written down yet",
+   "agreement": "user-asked",
+   "shortPages": "Weaker. m5.md: \"M5 makes one method for a click and its reply.\" and roadmap.md: \"Client: use one method to send.\" Neither says that the event code becomes stages with ordered rules, or that the connection becomes one value with named states. design/update-flow.md: \"There are eleven stages\" and has nothing about the way from the page to the server.",
+   "detailPages": "details/m5.md: \"Turn the event path into lists of rules: find the action, check the gates, collect the data, mark the page, send.\" and \"Hold the connection as one value with a table of allowed changes.\"; update-flow-details.md, section \"From the page back to the server\" (A. Events, B. Connection).",
+   "verdict": "weaker-than-said",
+   "importance": "high",
+   "suggestion": "M5: say that the code for clicks becomes ordered steps (find the action, check if it can go, collect the data, mark the page, send) and that the connection becomes one value with named states; add a short part on the way back to design/update-flow.md.",
+   "from": "m35-60"
+  },
+  {
+   "title": "The tool does not show the click, although the page says that it does",
+   "idea": "The assistant promised that one update can be followed from the action to the changed element. It asked for the app study to use the stage names \"including Events and Connection\", so that they are in the same picture. The owner asked that the client be part of the visualisation.",
+   "message": "55, 58 (later 64)",
+   "quote": "The visualiser reads those decisions on both sides of the wire, so one update can be followed from the action on the server to the changed element in the page.",
+   "agreement": "user-asked",
+   "shortPages": "m6.md says \"how it moves from the click, through the server, to the page\", but then \"The tool shows ten stages\", and the drawing starts at \"Server:   Data > Build > [Diff]\". No stage for the click or the connection. This is not in the m6.md list \"What is missing in the plans\".",
+   "detailPages": "details/m6.md: the drawing starts with \"Event ─ Send ─ Data\". details/skipped.md row 34: \"It also shows Send and the connection.\"",
+   "verdict": "changed-without-saying",
+   "importance": "high",
+   "suggestion": "M6: add the click (event), the connection and the reply to the drawing and to the list of stages that the tool shows.",
+   "from": "m35-60"
+  },
+  {
+   "title": "The client stages are built from named parts too",
+   "idea": "The owner asked for \"phases, named parts\" in the client. The assistant agreed that Decode, Merge, Render and Patch each have named parts, ordered rule sets, promises and state, and that the refactor makes the code match.",
+   "message": "55, 58",
+   "quote": "Decode, Merge, Render and Patch DOM each have named parts, ordered rule sets (routing rules, merge rules, op rules, render rules, in-place rules, page rules), promises and state.",
+   "agreement": "user-asked",
+   "shortPages": "m4.md shows only the phases: \"The client gets four stages\". No short page names the kinds of part inside a stage (no occurrence of hydrator, transformer, promise or kind of part in any short page). This is the client half of the gap that the owner already found.",
+   "detailPages": "update-flow-details.md, \"Stage by stage\" (table of kinds) and stages 8 to 11; details/skipped.md row 2: \"Inside a stage, the code is split into the parts that the design document names\" (Medium).",
+   "verdict": "hidden-in-details-or-open-points",
+   "importance": "high",
+   "suggestion": "M4: say that each of the four client stages is split into the same named kinds of part as the server stages (value, transformer, hydrator, rule, decision, promise, state), with one example.",
+   "from": "m35-60"
+  },
+  {
+   "title": "The goal: if the picture is clean, the code is clear and bugs cannot hide",
+   "idea": "The owner restated the goal of all the work: a clean picture of the whole pipeline, with the client, means that the logic is clearly written, bugs do not hide, and it is easy to debug and maintain. The assistant called it \"the right test for this work\" and said that later sessions judge each refactor step by it.",
+   "message": "39, 40",
+   "quote": "if you can visualize the whole pipeline including the client beautifully and it looks clean, it also means that your logic is clearly written and bugs don't just sit there hiding, and it's easy to debug and maintain such a pipeline",
+   "agreement": "user-asked",
+   "shortPages": "Weaker. roadmap.md: \"This roadmap has nine steps that make this code clear. The last step gives you a tool.\" The tool is a last product, not the test of clean code. m6.md has only \"The idea for this tool was the start of this work.\" The two success conditions in roadmap.md do not include a clean picture.",
+   "detailPages": "details/roadmap.md: \"If that picture is clean, the code behind it is clear, and bugs have few places to hide. So the code gets its stages first, and the tool comes last.\"",
+   "verdict": "hidden-in-details-or-open-points",
+   "importance": "high",
+   "suggestion": "M0..M6 (top of roadmap.md): add the goal in the words of the owner: when the picture of the full update, with the browser, is clean, the code is clear and bugs have no place to hide.",
+   "from": "m35-60"
+  },
+  {
+   "title": "The picture comes from the running code, and a blank in it is the next thing to fix",
+   "idea": "The assistant set one condition for the goal: the tool reads the picture from the code while it runs, because each rule returns its decision. Thus the picture cannot be cleaner than the code. A location where the tool must guess is not finished. This gives a measure for each refactor step.",
+   "message": "40, 58",
+   "quote": "The picture counts only if the tool reads it from the code as it runs: each rule returns its decision, and the tool shows those. [...] Wherever the tool has to guess or show \"something happened here\", that part is the next thing to fix.",
+   "agreement": "assistant-proposed-unanswered",
+   "shortPages": "Not as a design rule or as a measure. m6.md: \"Only three stages have a plan to show their rule. The other stages stay empty.\" skipped.md and the last risk in roadmap.md repeat this as an open point. m3a.md, m3b.md, m4.md and m5.md do not say that their stages must report their rule.",
+   "detailPages": "details/skipped.md row 35: \"No stage shows a change without a named rule. Where the tool must guess, the code is not clean yet.\" (also rows 11, 16, 25)",
+   "verdict": "hidden-in-details-or-open-points",
+   "importance": "high",
+   "suggestion": "M3a, M3b, M4 and M5: add to the tests of each step that every rule of its stages reports which rule was used and why, and that the step is not complete while a stage gives no reason.",
+   "from": "m35-60"
+  },
+  {
+   "title": "One Go source for the names and types that the server and the client share",
+   "idea": "The owner asked to keep the server and the client in sync from Go code. They agreed on this: one Go file defines the list operations, kinds of value, reasons for giving up and key attributes, and the TypeScript is generated from it. A test on GitHub fails when the file is old, M4 uses the types so that a mismatch fails the build, and M5 adds the kinds of message and the reply format. The assistant promised to show this in roadmap.md.",
+   "message": "35, 36 (agreed in 115 to 121)",
+   "quote": "One Go source for the wire. List operations, value kinds, message kinds, give-up reasons and the key-attribute list are defined once in Go, and TypeScript types and constants are generated from them. A drift then fails a compiler.",
+   "agreement": "user-agreed",
+   "shortPages": "Only a part. m3b.md: \"One Go file contains these names, and a command writes the file for the client.\" roadmap.md, M3b, says only \"Client: read the new messages, with the same names as core.\" and does not say that the file is generated. Not there: the failing test for an old file, the use of the types in m4.md, the addition in m5.md.",
+   "detailPages": "details/m3b.md: \"Generate the client's contract from Go. [...] CI fails when the written file is old.\"; details/m4.md step 2: \"a mismatch with core fails the TypeScript build\"; details/m5.md: \"the generated contract of M3b, which grows by both here\".",
+   "verdict": "weaker-than-said",
+   "importance": "high",
+   "suggestion": "M3b: say in roadmap.md that the client's names and types are generated from one Go file and that a test fails when they do not agree; add one line to M4 (its stages use them) and one to M5 (the kinds of message and the replies join them).",
+   "from": "m35-60"
+  },
+  {
+   "title": "Correctness: which of the six checks each step builds",
+   "idea": "The owner asked how to show correctness. The answer was one check on each hand-over, for six stages, each with a named value to compare with. The first red check names the stage at fault. The assistant said that the planned steps already build the pieces.",
+   "message": "41, 42",
+   "quote": "Each stage gets one comparison. For one update, the picture shows a row of ticks along the pipeline, and the first red one names the stage at fault.",
+   "agreement": "user-asked",
+   "shortPages": "m6.md has the idea (\"Six stages have a test\"), but it does not name the six stages or what each is compared with, and says \"Only the test for Diff has a plan, in M3b.\" skipped.md has it as an open point. The pages m3a.md (Build), m3b.md (Encode) and m4.md (Merge, Render, the page) do not say that they build a check.",
+   "detailPages": "details/skipped.md row 33: \"The six correctness checks, each with the milestone that builds it.\" (High, Open). update-flow-details.md gives promises for each stage, but not this set of six.",
+   "verdict": "hidden-in-details-or-open-points",
+   "importance": "high",
+   "suggestion": "M6: add the table of six checks (Build, Diff, Encode, Merge, Render, page) with the step that builds each one: M3a for Build, M3b for Diff and Encode, M4 for Merge, Render and the page.",
+   "from": "m35-60"
+  },
+  {
+   "title": "A live warning for the developer when the page is wrong, with the stage at fault",
+   "idea": "In development mode, html/template is the reference for a check after each update. A wrong page then shows a warning that names the stage at fault while the developer looks at it. The app study gave the reason: a wrong page with no error, which a reload hides, was the second costliest problem in handcar. The check must include what the client rebuilt, not only the server.",
+   "message": "42, 60",
+   "quote": "In development mode it could be the reference for a live check, so a wrong page shows a warning with the stage at fault while the developer is looking at it. // compare what html/template renders with what the client rebuilt, after every update in dev mode",
+   "agreement": "assistant-proposed-unanswered",
+   "shortPages": "Weaker, and for the server only. m3a.md question 2: \"Then this page is only a test of our result. Do we keep this test? I recommend yes, but only in tests and in development\". m3b.md: \"In tests and in development, core compares its copy with the new data after each update.\" No page says that the developer sees a warning, that it names the stage, or that the result of the browser is compared.",
+   "detailPages": "details/skipped.md row 12: \"html/template keeps running on updates in development mode, as a live check.\" (High, Open); details/m3a.md, last question. The comparison with the browser's result in development mode: not there.",
+   "verdict": "weaker-than-said",
+   "importance": "medium",
+   "suggestion": "M4: say that in development the browser's result is also compared with the correct page after each update, and that a difference shows a warning with the name of the stage.",
+   "from": "m35-60"
+  },
+  {
+   "title": "Correct the known bugs during the refactor",
+   "idea": "The owner expects that there are more bugs and wants them all corrected during the refactor. The studies then found bugs that a user can meet. Examples: a message from the server resets a form that waits for its reply and closes its dialog. After a return to the tab, the focus and endless scroll do not work again. A Ctrl or Cmd click opens the link in the same tab. The reply for too many clicks never reaches the form.",
+   "message": "37, 53, 59 (more in 66)",
+   "quote": "I bet there are other bugs in there we need to fix, so maybe during the refactor we can fix them all.",
+   "agreement": "user-asked",
+   "shortPages": "Not there as a promise, and these four bugs are on no short page. m5.md names other bugs only (hover and focus events, an unknown action that reports success, private values in events). The table \"The problems today\" in design/update-flow.md does not list them and does not say that there is a longer list.",
+   "detailPages": "update-flow-details.md, the \"Not true today\" lines (for example \"a click with Ctrl or Cmd held navigates in place\" and \"focus restore and infinite scroll stay off\"); details/skipped.md row 3 (a failing test before each fix) and row 31 (rate limits). details/m5.md: \"No **Not true today** line is left under Events and Connection.\"",
+   "verdict": "hidden-in-details-or-open-points",
+   "importance": "high",
+   "suggestion": "M5: list the known bugs that a user can meet with clicks, forms, links and reconnects, and say in roadmap.md that a step is complete only when every known bug of its stages has a test and a correction.",
+   "from": "m35-60"
+  },
+  {
+   "title": "An app can use one stage without the rest",
+   "idea": "The study of the apps, which the owner asked for, found that the stages cannot be used as libraries. Thus tinkerdown wrote its own Data, Send, Events and Connection, about 1,000 to 1,300 lines. The assistant listed this as one of six weak points that the plan must cover.",
+   "message": "54, 60",
+   "quote": "The stages cannot be used as libraries, which is why tinkerdown rewrote four of them.",
+   "agreement": "assistant-proposed-unanswered",
+   "shortPages": "Only a small part. m5.md: \"tinkerdown has a copy of the code for clicks, approximately 220 lines, and deletes it. The client cannot replace this copy yet.\" No page says that core and the client become usable in parts, or that this is the cause.",
+   "detailPages": "update-flow-details.md, \"What apps work around\": \"Use one stage without the rest\"; details/m3b.md: \"Offer the same path to an app that has its own socket\"; details/m5.md: up to 161 lines of connection code go; details/skipped.md row 27.",
+   "verdict": "weaker-than-said",
+   "importance": "medium",
+   "suggestion": "M3b: say that an app with its own connection, such as tinkerdown, can use the same server code and gets the same messages; say the same for the client code in M5.",
+   "from": "m35-60"
+  },
+  {
+   "title": "Get the 10,000-row example back",
+   "idea": "The owner asked how the weak points of LiveTemplate limited the output of the apps. One clear limit is this: the large table example of the docs site was cut from 10,000 rows to 500 rows, because a sort took about 21 seconds.",
+   "message": "54, 60",
+   "quote": "The 10,000-row demo now shows 500 rows, because a sort took about 21 seconds.",
+   "agreement": "user-asked",
+   "shortPages": "Not there as a limit or a result. m4.md mentions 10,000 rows only as a speed risk: \"I measure a sort of 10,000 rows with the old code and with the new code.\"",
+   "detailPages": "details/m4.md: \"Measure the Large Table example with 10,000 rows. If the new client is fast enough, its cap and its push code go.\"",
+   "verdict": "hidden-in-details-or-open-points",
+   "importance": "low",
+   "suggestion": "M4: add for the docs site that the large table example goes back from 500 to 10,000 rows if the new client is fast enough.",
+   "from": "m35-60"
+  },
+  {
+   "title": "Go code in the browser: look again after M4",
+   "idea": "The owner asked if the client can be generated from Go code. The assistant advised against it, and left one part open: use Go in the browser for Merge and Render only, if the Go and the TypeScript versions continue to drift, after a measurement of the size.",
+   "message": "35, 36",
+   "quote": "Go in the browser only for Merge and Render, and only if needed. If the Go and TypeScript versions of Merge keep drifting after step 8, measure the size first and decide then.",
+   "agreement": "assistant-proposed-unanswered",
+   "shortPages": "not there. skipped.md, \"Questions that are not in a step\", does not list it.",
+   "detailPages": "details/skipped.md row 38: \"Go in the browser for Merge and Render. Look again after M4, only if the Go and TypeScript versions keep drifting.\" (Low)",
+   "verdict": "hidden-in-details-or-open-points",
+   "importance": "low",
+   "suggestion": "M4: add to the table of open questions in skipped.md: \"Do we use Go in the browser for two of the client stages?\", decided after M4, only if the two versions continue to differ.",
+   "from": "m35-60"
+  },
+  {
+   "title": "The generated contract for the client is not shown as a contract, and its guard is missing",
+   "idea": "The owner asked which step makes the contract and then said yes to making it a firm part of M3b, shown in the roadmap. It covers four lists: list operations, kinds of value, reasons for giving up on a list update, and key attributes. GitHub tests fail when the generated file is old.",
+   "message": "115, 116, 117, 121",
+   "quote": "core defines the list operations, value kinds, give-up reasons and key attributes in one Go file, and the TypeScript types and constants are generated from it. CI fails if the generated file is out of date.",
+   "agreement": "user-agreed",
+   "shortPages": "m3b.md: \"Core and the client use the same names in the messages, for example for \"remove a row\". One Go file contains these names, and a command writes the file for the client.\" roadmap.md M3b: \"Client: read the new messages, with the same names as core.\" The word contract, the four lists and the failing check are not there.",
+   "detailPages": "details/m3b.md: \"Generate the client's contract from Go...\" and Done when: \"a CI step writes the generated TypeScript file again and fails when it differs\"",
+   "verdict": "weaker-than-said",
+   "importance": "high",
+   "suggestion": "M3b (and its row in the roadmap table): \"You get a contract between core and the client: one Go file lists the list operations, the kinds of value, the reasons and the key attributes, a command writes the client's copy, and a test fails if that copy is old.\"",
+   "from": "m61-160"
+  },
+  {
+   "title": "What M4 and M5 do with the contract is missing",
+   "idea": "The contract continues after M3b. In M4 the four browser stages are built on the generated types, so a mismatch with core stops the build. In M5 the contract grows with the kinds of message and the form of a reply.",
+   "message": "116, 117, 121",
+   "quote": "**M4:** the client's four stages are built on those types, so a mismatch fails the build. - **M5:** adds the message kinds and the reply format.",
+   "agreement": "user-agreed",
+   "shortPages": "not there (m4.md, m5.md and the M4 and M5 lists in roadmap.md do not mention it)",
+   "detailPages": "details/m4.md step 2: \"All four stages use the types that M3b generates\"; details/m5.md client: \"Take the kinds of message and the form of a reply from the generated contract of M3b\"",
+   "verdict": "hidden-in-details-or-open-points",
+   "importance": "high",
+   "suggestion": "M4: \"The four stages use the contract from M3b, so the client does not build if it does not agree with core.\" M5: \"The contract grows: it also lists the kinds of message and the form of a reply.\"",
+   "from": "m61-160"
+  },
+  {
+   "title": "The kinds of part in each stage are still in no step",
+   "idea": "The owner asked how the kinds of part (value, transformer, hydrator, rule, decision, promise, state) are in the roadmap, and in which steps. The assistant only said it would check. The short pages have no word of it.",
+   "message": "157, 158",
+   "quote": "how have you inculcated this into the roadmap ? which milestones ?",
+   "agreement": "user-asked",
+   "shortPages": "not there (no short page contains transformer, hydrator, promise or kind of part; m3a.md shows only five calls in one function and m4.md only four stages)",
+   "detailPages": "details/skipped.md row 2, severity \"Medium\": \"Inside a stage, the code is split into the parts that the design document names\"; design/update-flow-details.md has the table of kinds",
+   "verdict": "hidden-in-details-or-open-points",
+   "importance": "high",
+   "suggestion": "M3a (Compile to Retain), M4 (browser stages) and M5 (Send, clicks and connection): \"Each stage is built from named parts: values, transformers, hydrators, rules, decisions, promises and state.\" Put the table of kinds in update-flow.md.",
+   "from": "m61-160"
+  },
+  {
+   "title": "The connection as one state is gone from M5",
+   "idea": "Half of milestone 5 was the connection. The client holds its connection as one value with six named states and a table of the allowed changes. Today many separate fields hold that state, and most of what connect sets up is never undone by disconnect.",
+   "message": "64, 66",
+   "quote": "**Connection** describes the client as one state value with six named states and a table of transitions. It says plainly that today 21 fields hold that state, and that 10 of the 18 set-up calls in `connect` have no teardown in `disconnect`.",
+   "agreement": "assistant-proposed-unanswered",
+   "shortPages": "not there. m5.md is titled \"one method for clicks and replies\" and says only \"If the connection stops for a short time, the client saves a click and sends it later.\"",
+   "detailPages": "details/m5.md: \"Hold the connection as one value with a table of allowed changes\" and \"`disconnect` undoes everything that `connect` set up\"; details/roadmap.md: \"M5: events and the connection\"",
+   "verdict": "hidden-in-details-or-open-points",
+   "importance": "high",
+   "suggestion": "M5: \"The client holds its connection as one value with six named states, and one table shows each allowed change. When it disconnects, it undoes all that it set up.\" Name the connection in the title and in the roadmap table.",
+   "from": "m61-160"
+  },
+  {
+   "title": "The way from the page to the server is missing from the design page",
+   "idea": "The design document was extended so that it covers both directions: Events (what the user does becomes a message) and Connection. The short design page goes back to one direction, from the data to the page.",
+   "message": "60, 64, 66",
+   "quote": "The document now covers both directions. The two new sections, Events and Connection, are folded in",
+   "agreement": "assistant-promised",
+   "shortPages": "update-flow.md shows only eleven stages from \"1 Compile\" to \"11 Change the page\". A click appears only in the problem table (\"The app can lose a click.\").",
+   "detailPages": "design/update-flow-details.md: \"From the page back to the server\", \"A. Events\", \"B. Connection\"",
+   "verdict": "hidden-in-details-or-open-points",
+   "importance": "high",
+   "suggestion": "M5 and update-flow.md: add a short section \"From the click to the server\" with the two parts Events and Connection, and say that M5 makes the code agree with it.",
+   "from": "m61-160"
+  },
+  {
+   "title": "The drawing of the tool does not start at the click",
+   "idea": "The tool shows one update from the action to the changed element. The short drawing starts at Data on the server, so the click and its way to the server are not on the screen.",
+   "message": "64",
+   "quote": "A tool that reads both decision records and shows one update from the action to the changed element, with the correctness view",
+   "agreement": "assistant-proposed-unanswered",
+   "shortPages": "m6.md says \"The tool then shows how it moves from the click, through the server, to the page\", but draws \"Server: Data > Build > [Diff] > Encode > Retain > Send\" and says \"The tool shows ten stages.\" It does not name the difference under \"What is missing in the plans\".",
+   "detailPages": "details/m6.md draws \"Event ─ Send ─ Data ─ Build ─ Diff ...\"; details/skipped.md row 34: \"It also shows Send and the connection.\"",
+   "verdict": "contradicts",
+   "importance": "high",
+   "suggestion": "M6: \"The drawing starts with the click and the message to the server, and then shows the ten stages.\"",
+   "from": "m61-160"
+  },
+  {
+   "title": "The plan for M1 does not meet the agreed condition to merge",
+   "idea": "The owner chose the release strategy: branches for a message change merge only at parity. Parity includes the browser tests of lvt and the docs site, and the suites of handcar and tinkerdown against the branch. M1 changes the messages, but its tests leave out the three apps.",
+   "message": "125, 128, 131, 134",
+   "quote": "**Parity** means M1's tests pass on both sides, the lvt and docs browser tests pass, handcar's and tinkerdown's suites pass against the branch, and updates are no slower.",
+   "agreement": "user-agreed",
+   "shortPages": "roadmap.md: \"I merge the branches when all tests of these projects pass\", where these are \"each project that changes\". m1.md: \"All tests of core, the client and lvt pass.\" The apps are not named, and m1b.md says of handcar on the new client: \"I did not do its browser tests\".",
+   "detailPages": "details/roadmap.md keeps the full rule (\"handcar's and tinkerdown's suites pass against both branches\"); details/m1.md has no such acceptance line",
+   "verdict": "changed-without-saying",
+   "importance": "high",
+   "suggestion": "Roadmap: \"Before I merge, the tests of handcar, tinkerdown and the docs site must also pass with the branches.\" M1: say if this is also true for M1, or why handcar waits until M1b.",
+   "from": "m61-160"
+  },
+  {
+   "title": "Each step must delete something, and the design page must become true",
+   "idea": "Every step had an end test that is a deletion: the lines in the design document that say \"not true today\", or a workaround in an app. This shows that a step made the code clearer. The short pages have tests, but no such end test.",
+   "message": "64",
+   "quote": "Each milestone's exit test is a deletion, of \"not true today\" lines or of an app's workaround. That keeps the plan honest: a step that deletes nothing has not made the picture cleaner.",
+   "agreement": "assistant-proposed-unanswered",
+   "shortPages": "not there. update-flow.md says only \"The roadmap corrects these problems in steps.\"",
+   "detailPages": "details/m3b.md, m4.md and m5.md, Done when: \"No **Not true today** line is left under ...\"",
+   "verdict": "hidden-in-details-or-open-points",
+   "importance": "high",
+   "suggestion": "M3b, M4 and M5, under Tests: \"At the end of this step, the code does what the design page says for these stages, and the list of differences for them is empty.\" State the rule once in the roadmap.",
+   "from": "m61-160"
+  },
+  {
+   "title": "The log of M2 must give the same reasons before and after the rewrite",
+   "idea": "The log comes before the rewrite for a second reason: it checks the rewrite. The same data must give the same decisions and reasons on the old code and on the new code.",
+   "message": "64",
+   "quote": "Recording decisions first also gives the refactor a check: the same inputs must give the same decisions before and after.",
+   "agreement": "assistant-proposed-unanswered",
+   "shortPages": "not there. m3a.md tests only \"The updates that M1 saved do not change.\"",
+   "detailPages": "not there (details/m3a.md compares only the bytes: \"every wire fixture of M1 is byte for byte the same\")",
+   "verdict": "missing-everywhere",
+   "importance": "medium",
+   "suggestion": "M3a, under Tests: \"For the same data, the log of M2 gives the same reasons before and after this step.\"",
+   "from": "m61-160"
+  },
+  {
+   "title": "The step pages do not say that each stage must record its rule",
+   "idea": "The check for skipped parts called this the biggest gap: most stages do not record which rule fired, so the tool would show blanks. It shows only on the pages for M6, the risks and the open points, not in the steps that must do the work.",
+   "message": "128",
+   "quote": "Most stages don't record which rule fired, so the visualiser would show blanks.",
+   "agreement": "assistant-promised",
+   "shortPages": "roadmap.md risks: \"I add the missing work to the plans for M3a, M3b, M4 and M5.\" m6.md: \"Only three stages have a plan to show their rule.\" The pages m3a.md, m3b.md, m4.md and m5.md say nothing.",
+   "detailPages": "details/skipped.md rows 11, 16 and 25",
+   "verdict": "hidden-in-details-or-open-points",
+   "importance": "high",
+   "suggestion": "M3a, M3b, M4 and M5, one line each: \"Each stage that this step changes records the rule that it used and the reason, so that the tool can show it.\" Name the stages.",
+   "from": "m61-160"
+  },
+  {
+   "title": "Three parts of the server work are not in M3a or M3b",
+   "idea": "The server step was described as more than one function and one form for a list: the copy of the browser's data gets its own type, one function answers what the browser already has, and each message is encoded once. These make the server readable, and the owner asked to see the refactors for each step.",
+   "message": "64, 71",
+   "quote": "Stages 2 to 6 in one function; slot count fixed in Compile; the record as its own type; one encoder; dead branches gone",
+   "agreement": "user-asked",
+   "shortPages": "m3a.md has the one function and m3b.md has \"The message has one form\". The own type, the one function and the single encode are not there.",
+   "detailPages": "details/m3b.md: \"Today 12 functions, 376 lines, answer it\", \"Give the record its own type\", \"Today each update is encoded, decoded and encoded again\"",
+   "verdict": "hidden-in-details-or-open-points",
+   "importance": "medium",
+   "suggestion": "M3b: \"The copy on the server gets its own type. One function, and not 12, decides what the browser already has. Core writes each message one time; today it writes it two times.\"",
+   "from": "m61-160"
+  },
+  {
+   "title": "The clicks code as ordered lists of rules is missing",
+   "idea": "The way back gets the same treatment as the update: the code for a click becomes ordered lists of rules. The short page speaks only of one method for sending.",
+   "message": "64, 66",
+   "quote": "The event path as ordered rules; one connection state; a message kind and a reply to an action",
+   "agreement": "assistant-proposed-unanswered",
+   "shortPages": "not there. m5.md: \"M5 makes one method for a click and its reply.\"",
+   "detailPages": "details/m5.md: \"Turn the event path into lists of rules: find the action, check the gates, collect the data, mark the page, send.\"",
+   "verdict": "hidden-in-details-or-open-points",
+   "importance": "medium",
+   "suggestion": "M5: \"The code for a click becomes five short lists of rules: find the action, check if it can start, collect the data, mark the page, send.\"",
+   "from": "m61-160"
+  },
+  {
+   "title": "Four defects that a user can meet are in no step",
+   "idea": "The assistant listed defects in the click path that a user can meet. Only the wrong action name is in a step. The others: a checkbox sends \"on\" also when the user clears it, a select with many choices sends only the last one, a delayed window event sends its first message each time, and a failed first request leaves the page locked.",
+   "message": "66",
+   "quote": "`lvt-on:change` on a checkbox sends `on` both when the box is ticked and when it is cleared. - Fields that share a name send only the last value, so a `<select multiple>` loses choices.",
+   "agreement": "assistant-proposed-unanswered",
+   "shortPages": "not there. m5.md shows only \"If no method of the app handles a click, the server reports success\" and \"One checkbox continues to send true or false\".",
+   "detailPages": "design/update-flow-details.md, Events, Not true today (checkbox, shared names, throttle); details/skipped.md rows 27, 28 and 32 touch a part of them, in general words",
+   "verdict": "hidden-in-details-or-open-points",
+   "importance": "medium",
+   "suggestion": "M5, under The problem: \"Some form data is incorrect: a cleared checkbox sends the same value as a selected one, and a list with many selections sends only the last one. A failed first request can lock the page.\"",
+   "from": "m61-160"
+  },
+  {
+   "title": "The list of problems that no step corrects is too short",
+   "idea": "The assistant promised that the roadmap lists everything an app carries today that no step fixes, so that the owner can decide where it goes. The detailed list has ten rows; the short page shows three problems.",
+   "message": "73",
+   "quote": "It will also list anything an app carries today that no milestone fixes, so you can decide where it goes.",
+   "agreement": "assistant-promised",
+   "shortPages": "skipped.md \"Problems that no step corrects\" has three. Not there: no rule for a change that the page makes before the server answers (handcar's editor), tinkerdown's GitHub tests run none of its browser tests, a part that opens again is sent in full (69 KB in handcar), 69 browser tests of lvt run in no core or client job, one `Context` type for load, click and push, and lists of 10,000 rows sent in full.",
+   "detailPages": "details/roadmap.md, \"What no milestone fixes\"",
+   "verdict": "hidden-in-details-or-open-points",
+   "importance": "medium",
+   "suggestion": "M1b, M3b, M4 and M5 in the open points: add these six problems to the short list, each with the step that can take it, so that you can decide.",
+   "from": "m61-160"
+  },
+  {
+   "title": "Security patches for an app that is still on an old version",
+   "idea": "The owner wants security patches in the current versions while the work continues. The assistant found that the client can be released only from main, and that a patch for an old version would become npm's newest version. It must be corrected before M3b if an app stays behind.",
+   "message": "125, 128",
+   "quote": "**Patching an old version:** the client can only be released from main, and an old patch would become npm's `latest`. We'd need to fix that before M3b, but only if an app stays behind.",
+   "agreement": "assistant-proposed-unanswered",
+   "shortPages": "not there. roadmap.md says \"When all your apps use the new versions, I do not correct the old versions\", but not that a patch for an old client is impossible before that.",
+   "detailPages": "not there (details/roadmap.md: only \"A security patch | Main, then a patch release\")",
+   "verdict": "missing-everywhere",
+   "importance": "medium",
+   "suggestion": "M3b, What can break: \"If an app is still on the old client, I cannot release a correction for that client today. Before M3b, I make this possible, or all apps move first.\"",
+   "from": "m61-160"
+  },
+  {
+   "title": "New lvt apps must use a fixed client before the message change, not after M1",
+   "idea": "The owner approved this order: lvt's tests and new apps stop loading the newest client before the first change to the messages. The short pages put it after M1 and do not give it a place in the sequence, so apps made during M1 seem to have the risk.",
+   "message": "128, 131, 134",
+   "quote": "lvt's tests and newly generated apps stop loading the newest client. I moved this up from M1b because it has to happen before the first message change.",
+   "agreement": "user-agreed",
+   "shortPages": "m1.md: \"After M1, lvt makes apps that load the correct client for their core.\" roadmap.md: \"After M1, lvt does this for each new app.\" The three parts \"in this sequence\" in m1.md do not contain it.",
+   "detailPages": "details/m1.md Phase A, pull request 4: \"lvt: its tests and its generated apps load the client that core names, and lvt releases.\"; details/roadmap.md: \"Two things come before the first change to the messages\"",
+   "verdict": "changed-without-saying",
+   "importance": "medium",
+   "suggestion": "M1, as a part before the change of the row names: \"First I release an lvt that makes apps with a fixed client. Only then do I change the messages.\"",
+   "from": "m61-160"
+  },
+  {
+   "title": "GitHub must test two branches together",
+   "idea": "The branch strategy works only if the tests of one project use the branch with the same name in the other project. Today core's tests always use the main branch of the client. This is a condition for the strategy that the owner chose.",
+   "message": "128, 134",
+   "quote": "**Matching branches:** core's CI always tests with the client's main branch, and the client's CI does the same with lvt. M1 already plans part of this.",
+   "agreement": "user-agreed",
+   "shortPages": "not there. roadmap.md: \"I work on a branch with the same name in each project that changes.\" It does not say that the tests cannot do this today.",
+   "detailPages": "details/m1.md decision 6: \"Each repo's CI uses the other repo's branch with the same name when one exists.\"",
+   "verdict": "hidden-in-details-or-open-points",
+   "importance": "medium",
+   "suggestion": "M1: \"GitHub tests the branch of core with the branch of the client that has the same name. Today it always uses the main branch.\"",
+   "from": "m61-160"
+  },
+  {
+   "title": "A time comparison at the end of each step",
+   "idea": "The existing speed check measures only memory, so it misses an update that becomes slower. The assistant said each step now needs a comparison of time also.",
+   "message": "110",
+   "quote": "**The benchmark check only measures memory:** it would miss an update that got slower, so milestones now need a timing comparison too.",
+   "agreement": "assistant-promised",
+   "shortPages": "m0.md, m1b.md and m2.md have a speed test. The Tests of m1.md, m3a.md, m3b.md, m4.md and m5.md have none, although roadmap.md says \"updates are not slower\" for paired releases and names slow lists as a risk.",
+   "detailPages": "details/roadmap.md risk 3; details/skipped.md row 5: \"The time check is named in \"Done when\" of M3a, M3b, M4 and M5\"",
+   "verdict": "hidden-in-details-or-open-points",
+   "importance": "medium",
+   "suggestion": "M1, M3a, M3b, M4 and M5, under Tests: \"I compare the time of an update before and after this step. It must not increase.\"",
+   "from": "m61-160"
+  },
+  {
+   "title": "No push, merge or release without the owner's yes",
+   "idea": "The assistant promised to ask before each push and before it creates the security advisory on GitHub. The short pages ask only for approval of the plan, and then say that the agent merges and releases.",
+   "message": "95, 134",
+   "quote": "Nothing is committed or pushed, and I'll ask before creating the advisory on GitHub.",
+   "agreement": "assistant-promised",
+   "shortPages": "not there. roadmap.md: \"I write no code for a step before you approve its plan.\" and \"I release the client and then core on the same day.\" m0.md: \"I write the correction in a security advisory\".",
+   "detailPages": "details/m1.md only: \"Every push, merge and release waits for the owner's yes.\"",
+   "verdict": "hidden-in-details-or-open-points",
+   "importance": "medium",
+   "suggestion": "Roadmap, under What you must do (valid from M0 to M6): \"I ask you before each push, merge and release, and before I create the private area on GitHub.\"",
+   "from": "m61-160"
+  },
+  {
+   "title": "The two handcar editor corrections can come sooner",
+   "idea": "Two features of the handcar editor never worked. The assistant said that the correction does not depend on any other step, so it can be released sooner. The short page puts it in M1b without this choice.",
+   "message": "103",
+   "quote": "**In handcar:** the fix is now in M1b. It doesn't depend on any other milestone, so it could ship sooner.",
+   "agreement": "assistant-proposed-unanswered",
+   "shortPages": "m1b.md lists both corrections (\"the editor keeps your position on the page. Today it loses the position.\"), but not that they can come first",
+   "detailPages": "not there (details/m1b.md has the fix, without the choice)",
+   "verdict": "weaker-than-said",
+   "importance": "low",
+   "suggestion": "M1b: \"The two corrections of the editor do not need the other work. If you want, I release them now.\"",
+   "from": "m61-160"
+  },
+  {
+   "title": "handcar's menus wait for a change in the client",
+   "idea": "handcar's menus can move to the browser's own popover, but the client must change first, because it does not update an open popover correctly. The short page for M4 lists the changes in handcar without this one and its condition.",
+   "message": "103",
+   "quote": "Moving menus to the browser's popover needs a client change first.",
+   "agreement": "assistant-proposed-unanswered",
+   "shortPages": "not there (m4.md names only \"a menu\" in a test)",
+   "detailPages": "details/m4.md handcar: \"Menus use the browser's popover, and 13 attributes go. This needs a change in the client first\"; details/skipped.md row 21",
+   "verdict": "hidden-in-details-or-open-points",
+   "importance": "low",
+   "suggestion": "M4: \"The menus of handcar use the popover of the browser, after the client can update a page while a popover is open.\"",
+   "from": "m61-160"
+  },
+  {
+   "title": "Each stage is built from named kinds of part",
+   "idea": "The owner proposed to break each stage into kinds of part: rules, decisions, transformers, promises, and many hydrators. The assistant agreed and added value and state. It also promised a breakdown for each stage.",
+   "message": "17, 20 (reply 19); asked again in 157",
+   "quote": "Rules, decisions, transformers, promises. I think we need to break down each phase into relevant modules so that they can be understood better. / hydrators. There can be many.",
+   "agreement": "user-asked",
+   "shortPages": "not there. No short page contains the words hydrator, transformer or promise. M3a shows only the sequence of five calls (\"One function contains all the steps of an update\"), and M4 shows only four stages.",
+   "detailPages": "design/update-flow-details.md has the Part / Kind tables for each stage. details/skipped.md row 2: \"Inside a stage, the code is split into the parts that the design document names\" (Medium, Open).",
+   "verdict": "hidden-in-details-or-open-points",
+   "importance": "high",
+   "suggestion": "M3a, M3b, M4, M5: say in each step \"I split the code of these stages into named parts: value, transformer, hydrator, rule, decision, promise, state\", and give the list of stages for that step. Explain the kinds one time in update-flow.md, with Build and Diff as examples.",
+   "from": "user-words"
+  },
+  {
+   "title": "The way back (click, connection) is not a stage in the document or in the tool",
+   "idea": "The owner wants the client refactored with the same phases and named parts as the server, and shown in the tool. The assistant agreed and said that the client has two more pipelines that need the same treatment: Events and Connection. It then wrote both.",
+   "message": "55 (replies 58, 66)",
+   "quote": "client should also be refactored in the same way as the server, which means phases, named parts, and it should be part of the visualization. The same principles we have applied for server.",
+   "agreement": "user-agreed",
+   "shortPages": "update-flow.md has only the eleven stages from server to browser: \"There are eleven stages.\" It does not mention Events or Connection as parts. m6.md says the tool shows \"how it moves from the click, through the server, to the page\", but its drawing starts at \"Server:   Data\" and it says \"The tool shows ten stages.\" The click has no box. m5.md says only \"M5 makes one method for a click and its reply.\"",
+   "detailPages": "design/update-flow-details.md \"From the page back to the server\" (A. Events, B. Connection). details/m6.md drawing starts with \"Event ─ Send ─ Data\". details/m5.md: \"Turn the event path into lists of rules\" and \"Hold the connection as one value with a table of allowed changes\". details/skipped.md row 34.",
+   "verdict": "changed-without-saying",
+   "importance": "high",
+   "suggestion": "M5: add \"The code for clicks becomes a list of rules, and the connection becomes one value with named states, in the same way as the server stages.\" M6: put Event and Connection in the drawing before Data. Add a short section on the way back to update-flow.md.",
+   "from": "user-words"
+  },
+  {
+   "title": "The tool is the measure of clean code, not only the last product",
+   "idea": "The owner gave the goal of the whole work: if the full pipeline, client included, can be shown beautifully and looks clean, then the logic is clear and bugs cannot hide. The assistant agreed on one condition: the picture comes from the running code, and each place where the tool must guess is the next thing to correct.",
+   "message": "39 (reply 40)",
+   "quote": "if you can visualize the whole pipeline including the client beautifully and it looks clean, it also means that your logic is clearly written and bugs don't just sit there hiding, and it's easy to debug and maintain such a pipeline",
+   "agreement": "user-agreed",
+   "shortPages": "roadmap.md says only \"This roadmap has nine steps that make this code clear. The last step gives you a tool.\" Its two success conditions are browser tests and one bug found with the tool. Neither says that the picture must be clean, or that a blank location means the code is not ready.",
+   "detailPages": "details/roadmap.md: \"If that picture is clean, the code behind it is clear, and bugs have few places to hide.\" details/skipped.md row 35: \"Where the tool must guess, the code is not clean yet.\" (Medium, Open)",
+   "verdict": "weaker-than-said",
+   "importance": "high",
+   "suggestion": "Roadmap, at the top: state this goal in the owner's words. Add a third condition for success (M6): \"The tool shows a named rule for each change. It reads this from the code that operates, and no stage is empty.\"",
+   "from": "user-words"
+  },
+  {
+   "title": "Every stage is an ordered list of rules, and each rule reports its decision",
+   "idea": "The owner described the aim as phases made from composed rules, where the decisions tell us what is going on. The assistant said yes: name the rules, keep them in one short visible order, and let each one report if it applied and why. This is for server and client. A general rule engine was rejected because it hides the order.",
+   "message": "15 (replies 16, 40, 58)",
+   "quote": "if we can compose rules out of what we have today, the code will read better, and we can visualize each of this as a phase with multiple rules",
+   "agreement": "user-agreed",
+   "shortPages": "Only as a gap: roadmap.md Risks \"Only three stages of an update have a plan to show the reason for their result\"; m6.md \"The other stages stay empty.\"; skipped.md first row. The pages of M3a, M3b, M4 and M5 do not say that the code becomes ordered rules, and they do not say that this work is missing there.",
+   "detailPages": "details/m2.md (Diff and Retain), details/m5.md (events as lists of rules), details/skipped.md rows 11, 16, 25",
+   "verdict": "hidden-in-details-or-open-points",
+   "importance": "high",
+   "suggestion": "M3a, M3b, M4, M5: add to \"What changes\" in each step \"The decisions of these stages become a short list of named rules in a fixed sequence, and each rule reports its result\", with the stages: Compile and Data (M3a), Build and Encode (M3b), Decode, Merge and Render (M4), Send and Events (M5).",
+   "from": "user-words"
+  },
+  {
+   "title": "The tool shows the rules that did not apply also",
+   "idea": "The owner wants to see a phase with all its rules, where some apply and some do not. The assistant agreed that a stage is shown as a list of rules with the ones that fired marked.",
+   "message": "15 (reply 16)",
+   "quote": "a phase with multiple rules, with some of them apply and some of them not, and these decisions can then basically tell us what's going on",
+   "agreement": "user-agreed",
+   "shortPages": "m6.md shows only the rule that won: \"Each stage shows its result and the rule that gave this result.\" The drawing has one \"Rule\" line.",
+   "detailPages": "not there. details/m6.md also says only \"Each stage names the rule that fired\".",
+   "verdict": "weaker-than-said",
+   "importance": "high",
+   "suggestion": "M6: \"Each stage shows its full list of rules in sequence, and marks the rule that applied and the rules that did not.\" Change the drawing to show this.",
+   "from": "user-words"
+  },
+  {
+   "title": "Each promise between stages gets a test that stops a bad change",
+   "idea": "The owner wants clear contracts between the phases, and bugs corrected ahead of time. The assistant found that an earlier review in January 2026 failed because it was only a document, and promised that this time each promise has a check that fails the build. That includes a guard, so that a second \"does the browser have this?\" check cannot grow back.",
+   "message": "3 (replies 16, 19, 24)",
+   "quote": "A document did not hold then, so this time each promise needs a check that fails the build.",
+   "agreement": "assistant-promised",
+   "shortPages": "Only in skipped.md: \"The code is correct only if 21 conditions are true. [...] No test examines these conditions today, and no step adds the tests.\" The pages M3a to M5 do not mention it. The guard against regrowth is not there.",
+   "detailPages": "Promise tables in design/update-flow-details.md; details/skipped.md row 1 (High) and row 19 (guard, Medium)",
+   "verdict": "hidden-in-details-or-open-points",
+   "importance": "high",
+   "suggestion": "M3a, M3b, M4, M5: add to \"Tests\" of each step \"Each promise of the stages in this step gets a test. A change that breaks a promise cannot merge.\" M3b also gets the guard that keeps the question \"what does the browser have?\" in one function.",
+   "from": "user-words"
+  },
+  {
+   "title": "The bugs found on the way are corrected during the refactor",
+   "idea": "The owner expects more hidden bugs and wants all of them corrected during the refactor. The assistant then found many, but the plan has no list of them. Examples: Ctrl-click on a link opens it in the same tab, a select with many choices sends only the last one, a checkbox with a change action sends \"on\" also when the user clears it, the rate-limit error never reaches the form, a server push resets a form that waits for its reply, focus restore and endless scroll stop after a return to the tab.",
+   "message": "37 (findings in 53, 59, 66)",
+   "quote": "I bet there are other bugs in there we need to fix, so maybe during the refactor we can fix them all.",
+   "agreement": "user-asked",
+   "shortPages": "A few are there (m5.md: unknown action reports success, private values in events, hover and focus events). The others are not there, and no short page says that known bugs are collected and corrected.",
+   "detailPages": "design/update-flow-details.md under \"Not true today\", many marked \"Read, not run\". The milestone details do not name Ctrl-click, the select, the checkbox change action or endless scroll. details/skipped.md row 3 (a failing test before each fix) and row 31 (rate limits) are Open.",
+   "verdict": "hidden-in-details-or-open-points",
+   "importance": "high",
+   "suggestion": "M5 (and M4 for the page bugs): add a short table \"Bugs that this step corrects\" with one line for each bug in user words, and the rule \"I first write a test that fails, and then I correct the bug.\"",
+   "from": "user-words"
+  },
+  {
+   "title": "The main server refactors are not named in the short pages",
+   "idea": "The owner asked that the roadmap tells which refactors happen in each milestone. The three designs agreed on the main moves: one function decides what to send again, each row key is made once, the live part of the page is cut once, and the message is encoded once. These are the cause of the longest bug chains.",
+   "message": "71 (designs in 23)",
+   "quote": "it should tell me which refactors will happen for each milestone / Keep one server-side record of what the browser holds, and one function that decides what to resend.",
+   "agreement": "user-asked",
+   "shortPages": "roadmap.md M3b for core: \"use one form for the message of a list. Compare the copy on the server with the new data [...] Correct or delete three functions that only tests call.\" The one function, the single key, the single encode and the single way to build and send a message are not there. M3a does not say that the live part is cut one time.",
+   "detailPages": "details/m3b.md: \"Answer 'does the browser have this static HTML?' in one function. Today 12 functions, 376 lines, answer it\", \"Make each row key once\", \"encode it once\", \"Today there are 6 copies in mount.go\". details/m3a.md: the same cut is made four times.",
+   "verdict": "hidden-in-details-or-open-points",
+   "importance": "high",
+   "suggestion": "M3b: add \"One function decides what the browser already has. Today, 12 functions decide this, and many old bugs came from that. Core makes each key one time and writes each message one time.\" M3a: add \"Core finds the part of the page that can change one time, and not four times.\"",
+   "from": "user-words"
+  },
+  {
+   "title": "The document comes first, and each step makes it true",
+   "idea": "The owner set the sequence: first a new document that makes the flow very clear to a new reader, then code that agrees with it, then the tool. The assistant made this the exit test: a step is complete when the lines \"not true today\" for its stages are deleted.",
+   "message": "11 (reply 64)",
+   "quote": "Once it is looking good in the document itself, then we build a visualizer on top. It should be very clear to a new reader on how everything works together",
+   "agreement": "user-asked",
+   "shortPages": "roadmap.md does not mention or link the document How an update works. Only m6.md links it. update-flow.md says \"It describes the code after the roadmap is complete\", but no step says that it must make the document true, and no one is asked to approve the document.",
+   "detailPages": "\"No Not true today line is left\" in the \"Done when\" of details/m3b.md, m4.md and m5.md; details/m1.md Phase 0 and decision 19",
+   "verdict": "hidden-in-details-or-open-points",
+   "importance": "high",
+   "suggestion": "Roadmap: link How an update works at the top as the target, and ask the owner to approve it. M3a to M5: add to \"Tests\" \"After this step, the document is true for these stages.\"",
+   "from": "user-words"
+  },
+  {
+   "title": "Generated contract for the client, and its effect in M4 and M5",
+   "idea": "The owner asked which milestone makes the contract and said yes to a firm place in the plan. Agreed: M3b generates list operations, kinds of value, reasons and key attributes from Go, and a check fails when the file is old. In M4 the client stages use these types, so a mismatch fails the build. M5 adds the message kinds and the reply.",
+   "message": "115, 117 (replies 116, 121)",
+   "quote": "Should I make this a firm part of M3b, with the M4 and M5 follow-ups, and add it to roadmap.md? / Yes",
+   "agreement": "user-agreed",
+   "shortPages": "m3b.md: \"One Go file contains these names, and a command writes the file for the client.\" roadmap.md M3b says only \"Client: read the new messages, with the same names as core.\" M4 and M5 say nothing. No short page says that a mismatch stops the build.",
+   "detailPages": "details/m3b.md, m4.md (\"a mismatch with core fails the TypeScript build\"), m5.md (\"generated contract of M3b, which grows by both here\")",
+   "verdict": "weaker-than-said",
+   "importance": "medium",
+   "suggestion": "Roadmap M3b: \"Core: generate the names and types of the messages for the client from one Go file. A test fails if the file is old.\" M4: \"If the client does not agree with core, its build fails.\" M5: \"The generated file also gets the kinds of message and the reply.\"",
+   "from": "user-words"
+  },
+  {
+   "title": "Clear types for the value in a slot",
+   "idea": "The owner asked if generics help with a slot that can hold anything. The answer was no: use a closed set of kinds, and give \"no change\" and \"give up\" different results. The choice between two Go forms needs a benchmark, and the assistant promised to bring this decision to the owner.",
+   "message": "12 (reply 14)",
+   "quote": "It should be decided with a benchmark, and it is a decision I will bring to you in the pipeline document.",
+   "agreement": "assistant-promised",
+   "shortPages": "not there. No question in m2.md, m3a.md or m3b.md asks about it, and no page says that the untyped values go away.",
+   "detailPages": "design/update-flow-details.md Open questions: \"Is a slot value a sealed interface or a struct with a kind field? A benchmark decides.\" details/skipped.md row 19 (Medium). details/m2.md: \"'No change' and 'give up' become two answers.\"",
+   "verdict": "hidden-in-details-or-open-points",
+   "importance": "medium",
+   "suggestion": "M3b: add \"A slot can hold only a text, a part of the page, or changes to a list, and Go examines this when it compiles.\" Add the question \"Which of two Go forms do we use? I measure the two and then ask you.\"",
+   "from": "user-words"
+  },
+  {
+   "title": "Blog notes and the blog post",
+   "idea": "The owner asked for a separate document with notes for a blog post on how the tool improves the architecture. The assistant started it and called the owner's goal the thesis of the post.",
+   "message": "9 (replies 10, 40, 99)",
+   "quote": "Also keep notes in a separate document on writing a blog, which would be using Visualizer tool to improve the architecture of live template.",
+   "agreement": "user-asked",
+   "shortPages": "not there",
+   "detailPages": "details/m1.md: \"the blog notes document gets a Story log row\". details/skipped.md row 4: \"The blog notes get a row after each milestone, and M6 ends with the post. Only M1 says so today.\" (Medium, Open)",
+   "verdict": "hidden-in-details-or-open-points",
+   "importance": "medium",
+   "suggestion": "Roadmap: add \"After each step, I add the results to the blog notes\", with a link to the notes. M6: add \"The last work is the blog post.\"",
+   "from": "user-words"
+  },
+  {
+   "title": "The contributor walkthrough is incorrect and must be replaced",
+   "idea": "The owner's first request compared the code with the walkthrough for new contributors. The finding was that the two disagree in substance: types that do not exist, incorrect messages, dead links, and five phases that the code does not have.",
+   "message": "3 (replies 5, 8)",
+   "quote": "first deep dive into the current code to see the current arch and if matches https://github.com/livetemplate/livetemplate/blob/main/docs/guides/new-contributor-walkthrough.md",
+   "agreement": "user-asked",
+   "shortPages": "not there. No short page says that the walkthrough is incorrect or that the eleven stages replace the five phases.",
+   "detailPages": "details/m3a.md: \"Rewrite the docs that teach the five-phase model [...] and the contributor walkthrough.\" details/skipped.md row 6 (Low)",
+   "verdict": "hidden-in-details-or-open-points",
+   "importance": "medium",
+   "suggestion": "M3a: add \"I write the walkthrough for new contributors and six other pages again. Today they explain five phases that the code does not have.\" M3b to M5: \"I keep the walkthrough correct.\"",
+   "from": "user-words"
+  },
+  {
+   "title": "An app can use one stage without the others",
+   "idea": "The owner asked how the weak points of the framework limited the apps. One of the six new weak points was that stages cannot be used as libraries. Thus tinkerdown wrote four of them again, approximately 1,000 to 1,300 lines.",
+   "message": "54, 57 (reply 60)",
+   "quote": "The stages cannot be used as libraries, which is why tinkerdown rewrote four of them.",
+   "agreement": "assistant-proposed-unanswered",
+   "shortPages": "Only the click code: m5.md \"tinkerdown has a copy of the code for clicks, approximately 220 lines, and deletes it. The client cannot replace this copy yet.\" The general cause, and the server half (an app with its own connection), are not there.",
+   "detailPages": "details/m3b.md: \"Offer the same path to an app that has its own socket\". details/skipped.md row 27. The table \"What apps work around\" in design/update-flow-details.md: \"Use one stage without the rest\", in the group with \"no step yet\".",
+   "verdict": "weaker-than-said",
+   "importance": "medium",
+   "suggestion": "M3b: add \"An app with its own connection, for example tinkerdown, can call the same server function and gets the same messages.\" M5: add \"An app can use the click code of the client without the connection of the client.\"",
+   "from": "user-words"
+  },
+  {
+   "title": "Link from each stage to the real code, also for stages without rules",
+   "idea": "The owner wants the tool to point to real framework code while the update moves. The assistant proposed that each step records its own code location when it operates, so the link cannot become old.",
+   "message": "3 (reply 8)",
+   "quote": "the visualiser should also point to real framework code while its progressing",
+   "agreement": "user-asked",
+   "shortPages": "m6.md: \"It also has a link to the code of that rule.\" Seven of the ten stages have no plan to show a rule, so they get no link. The section \"What is missing in the plans\" does not say this, and no step records the location.",
+   "detailPages": "details/m6.md: \"links to the code of that rule\". No milestone page says that the log of M2 records the code location.",
+   "verdict": "weaker-than-said",
+   "importance": "medium",
+   "suggestion": "M2: add \"The log also records the location in the code of each rule.\" M6: \"Each stage has a link to its code, also when the stage has no rules. The link comes from the code that operates.\"",
+   "from": "user-words"
+  },
+  {
+   "title": "List of problems that no step corrects is shorter than promised",
+   "idea": "The assistant promised that the roadmap lists everything an app carries today that no milestone fixes, so the owner can decide. The short page keeps three problems. Two items that the details give to M1b are in no M1b page: the CI of tinkerdown runs none of its browser tests, and 69 browser tests of lvt's PocketBase module run in no core or client job.",
+   "message": "73",
+   "quote": "It will also list anything an app carries today that no milestone fixes, so you can decide where it goes.",
+   "agreement": "assistant-promised",
+   "shortPages": "skipped.md \"Problems that no step corrects\" has three items. Not there: the tests that do not run for tinkerdown and lvt, the Context rules, and a closed part of a page that is sent in full when it opens again (about 69 KB in handcar).",
+   "detailPages": "details/roadmap.md \"What no milestone fixes\" has ten rows and gives the two test problems to M1b, but details/m1b.md does not contain them.",
+   "verdict": "hidden-in-details-or-open-points",
+   "importance": "medium",
+   "suggestion": "M1b: add \"GitHub does all browser tests of tinkerdown and of lvt's PocketBase module for each change.\" Add the other open rows to skipped.md, each with the step where the owner decides.",
+   "from": "user-words"
+  }
+ ],
+ "verdict": {
+  "points": [
+   {
+    "title": "Each stage is built from named kinds of part",
+    "sources": [
+     0,
+     16,
+     28,
+     47
+    ],
+    "real": true,
+    "why": "Owner, msg 17: \"Rules, decisions, transformers, promises. I think we need to break down each phase into relevant modules\"; msg 20: \"hydrators. There can be many.\"; msg 55 asks the same for the client: \"phases, named parts\"; msg 157 asks which milestones have it, and no answer came. Msg 19 agreed and added value and state. Short pages: the words hydrator, transformer and promise are on none of them. m3a.md shows only five calls (\"One function contains all the steps of an update\"), and m4.md says only \"The client gets four stages\". Hidden in design/update-flow-details.md (table of seven kinds) and details/skipped.md row 2 (Medium), which leaves out value and state.",
+    "importance": "high",
+    "step": "M3a, M3b, M4, M5. Put the table of the seven kinds in design/update-flow.md.",
+    "sentence": "I split the code of each stage into named parts: values, transformers, hydrators, rules, decisions, promises and state."
+   },
+   {
+    "title": "The rules of a stage are one visible list, and each rule reports its result",
+    "sources": [
+     1,
+     18,
+     35,
+     50
+    ],
+    "real": true,
+    "why": "Owner, msg 15: \"if we can compose rules out of what we have today, the code will read better\". Msg 16: \"an ordered list a reader can see in one short function\", and no generic rule engine. Msg 40: \"each rule returns its decision\", and where the tool must guess, \"that part is the next thing to fix\". Short pages show only the gap: roadmap.md \"Only three stages of an update have a plan to show the reason for their result\", with \"I add the missing work to the plans for M3a, M3b, M4 and M5\"; skipped.md has the same as an open point. The pages m3a, m3b, m4 and m5 do not mention it, and no short page says that rules become an ordered list. Details: update-flow-details.md (kind Rule), skipped.md rows 11, 16, 25, 35.",
+    "importance": "high",
+    "step": "M3a (Compile, Data), M3b (Build, Encode), M4 (browser stages), M5 (Send, clicks)",
+    "sentence": "The rules of a stage are one short list in a fixed sequence, and each rule records its result and its reason."
+   },
+   {
+    "title": "Each promise between stages gets a test that stops a bad change",
+    "sources": [
+     2,
+     52
+    ],
+    "real": true,
+    "why": "Msg 19: \"A document did not hold then, so this time each promise needs a check that fails the build.\" and \"promises with checks are what stop the next bug\". It answers the owner's wish in msg 3 for a clear contract between the phases. Short pages: only an open point in skipped.md, \"The code is correct only if 21 conditions are true. [...] No test examines these conditions today, and no step adds the tests.\" It does not use the word promise, it names M3b to M5 and not M3a, and no step page has the work under Tests. Details: skipped.md row 1 (High, Open).",
+    "importance": "high",
+    "step": "M3a, M3b, M4, M5 (Tests)",
+    "sentence": "Each stage makes promises to the next stage, and a test for each promise stops a change that breaks it."
+   },
+   {
+    "title": "The goal in the owner's words: a clean picture shows that the code is clear",
+    "sources": [
+     17,
+     49
+    ],
+    "real": true,
+    "why": "Owner, msg 39: \"if you can visualize the whole pipeline including the client beautifully and it looks clean, it also means that your logic is clearly written and bugs don't just sit there hiding\". Msg 40: \"it is the right test for this work\". roadmap.md says only \"This roadmap has nine steps that make this code clear. The last step gives you a tool.\" Its two conditions for success are browser tests and one bug found with the tool. The goal is only in details/roadmap.md: \"If that picture is clean, the code behind it is clear, and bugs have few places to hide.\"",
+    "importance": "high",
+    "step": "Top of roadmap.md (all steps), and the conditions for success",
+    "sentence": "If the tool can show the full update as a clean picture, the code is clear and bugs have few places to hide."
+   },
+   {
+    "title": "The way from the click to the server gets the same treatment",
+    "sources": [
+     14,
+     29,
+     30,
+     37,
+     48
+    ],
+    "real": true,
+    "why": "Owner, msg 55: \"client should also be refactored in the same way as the server, which means phases, named parts\". Msg 58: \"The client has two more pipelines that need the same treatment\" (Events, Connection). Msg 64: \"The event path as ordered rules; one connection state\". Msg 66: \"The document now covers both directions\", with \"six named states and a table of transitions\". Short pages: m5.md says only \"M5 makes one method for a click and its reply\", and speaks of the connection only for a saved click. update-flow.md has only the direction from server to page (\"There are eleven stages\"). Details: m5.md \"Turn the event path into lists of rules\" and \"Hold the connection as one value with a table of allowed changes\"; update-flow-details.md \"From the page back to the server\".",
+    "importance": "high",
+    "step": "M5, and a short section on the way back in design/update-flow.md",
+    "sentence": "The code for clicks becomes steps with ordered lists of rules, and the connection becomes one value with six named states."
+   },
+   {
+    "title": "The drawing of the tool does not show the click",
+    "sources": [
+     15,
+     31
+    ],
+    "real": true,
+    "why": "Msg 58: \"one update can be followed from the action on the server to the changed element in the page\"; msg 64: \"from the action to the changed element\"; the owner asked in msg 55 that the client be \"part of the visualization\". m6.md contradicts itself: \"how it moves from the click, through the server, to the page\", but the drawing starts at \"Server:   Data > Build\" and \"The tool shows ten stages\", which are stages 2 to 11. This is not in its list \"What is missing in the plans\". details/m6.md starts the drawing with \"Event ─ Send ─ Data\"; details/skipped.md row 34 also wants the connection.",
+    "importance": "high",
+    "step": "M6",
+    "sentence": "The drawing starts with the click and its message to the server, and the tool also shows the connection and the reply."
+   },
+   {
+    "title": "The tool shows all rules of a stage, also those that did not apply",
+    "sources": [
+     3,
+     51
+    ],
+    "real": true,
+    "why": "Owner, msg 15: \"a phase with multiple rules, with some of them apply and some of them not, and these decisions can then basically tell us what's going on\". Msg 16: \"the visualiser shows a stage as a list of rules with the ones that fired marked\". m6.md is weaker: \"Each stage shows its result and the rule that gave this result\", and the drawing has one \"Rule\" line. details/m6.md is the same (\"Each stage names the rule that fired\"), so this is missing in all pages.",
+    "importance": "high",
+    "step": "M6 (text and drawing)",
+    "sentence": "For each stage, the tool shows all rules in sequence, and marks the rules that applied and those that did not."
+   },
+   {
+    "title": "Correct the known bugs during the refactor",
+    "sources": [
+     22,
+     38,
+     53
+    ],
+    "real": true,
+    "why": "Owner, msg 37: \"I bet there are other bugs in there we need to fix, so maybe during the refactor we can fix them all.\" Msgs 53, 59 and 66 then list bugs that a user can meet: a server message resets a form that waits for its reply, focus and endless scroll stop after a return to the tab, Ctrl or Cmd click opens the link in the same tab, the rate limit error never reaches the form, a cleared checkbox sends `on`, a select with many choices sends one. None of these is on a short page. m5.md names only others (unknown action, guessed fields, private values, hover and focus). They are in the \"Not true today\" lines of update-flow-details.md, partly in details/skipped.md rows 27, 31 and 32, and the rule for a failing test is row 3. Many were only read in the code, not run.",
+    "importance": "high",
+    "step": "M3a to M5. Most of the bugs in this list belong to M5, so add a short table of them there.",
+    "sentence": "I first write a test that fails for each known bug of these stages, and then I correct the bug."
+   },
+   {
+    "title": "One function decides what the browser already has",
+    "sources": [
+     7,
+     36,
+     54
+    ],
+    "real": true,
+    "why": "Owner, msg 71: the roadmap \"should tell me which refactors will happen for each milestone\". Msg 23: \"one function that decides what to resend\" and \"Encode the message once\". Msg 24: \"Nothing fails the build when a second 'does the client have this' check appears.\" Msg 64: \"the record as its own type; one encoder\". m3b.md gives only the result (\"the server and the browser always have the same data\"). It does not name the one function, the own type of the copy, the single encode or the one location that builds and sends messages. details/m3b.md has them: \"Today 12 functions, 376 lines, answer it\", \"encoded, decoded and encoded again\", \"6 copies in mount.go\". The guard is only in details/skipped.md row 19.",
+    "importance": "high",
+    "step": "M3b (What changes), and the core line of M3b in roadmap.md",
+    "sentence": "One function, and not 12, decides what the browser already has, and a test fails if a second one appears."
+   },
+   {
+    "title": "The document is the target, and each step makes it true",
+    "sources": [
+     33,
+     55
+    ],
+    "real": true,
+    "why": "Owner, msg 11: \"Once it is looking good in the document itself, then we build a visualizer on top. It should be very clear to a new reader\". Msg 64: \"Each milestone's exit test is a deletion, of 'not true today' lines or of an app's workaround\". roadmap.md does not link or name How an update works. Only m6.md links it. update-flow.md says \"It describes the code after the roadmap is complete\", but no step page has this as a test. Details: \"No Not true today line is left\" under Done when in m3b.md, m4.md and m5.md. details/m3a.md does not have it.",
+    "importance": "high",
+    "step": "Link at the top of roadmap.md. Tests of M3a, M3b, M4 and M5.",
+    "sentence": "A step is complete only when the page How an update works is true for the stages of that step."
+   },
+   {
+    "title": "The generated contract between core and the client is weak in the roadmap",
+    "sources": [
+     19,
+     26,
+     56
+    ],
+    "real": true,
+    "why": "Owner, msg 115: \"Which milestone generates the contract for the client we discussed?\"; msg 117 said \"Yes\" to a firm part of M3b in roadmap.md. Msg 121: list operations, value kinds, give-up reasons and key attributes in one Go file, and \"CI fails if the generated file is out of date\". m3b.md shows a part: \"One Go file contains these names, and a command writes the file for the client.\" roadmap.md says only \"Client: read the new messages, with the same names as core.\" Not there: the word contract, the four lists, the fact in roadmap.md that the file is generated, and the failing test. details/m3b.md has all.",
+    "importance": "high",
+    "step": "M3b, and its lines in roadmap.md",
+    "sentence": "One Go file defines the contract for the messages, a command writes the types of the client, and a test fails if they are old."
+   },
+   {
+    "title": "What M4 and M5 do with the contract",
+    "sources": [
+     27
+    ],
+    "real": true,
+    "why": "The owner's \"Yes\" in msg 117 included \"the M4 and M5 follow-ups\". Msg 121: \"M4: the client's four stages are built on those types, so a mismatch fails the build. M5: adds the message kinds and the reply format.\" m4.md, m5.md and the M4 and M5 lists in roadmap.md do not mention it. Only details/m4.md step 2 and details/m5.md have it.",
+    "importance": "medium",
+    "step": "M4 and M5",
+    "sentence": "In M4, a difference from the contract stops the client build, and in M5 the contract also gets message kinds and replies."
+   },
+   {
+    "title": "The six correctness tests are not named, and have no step",
+    "sources": [
+     20
+    ],
+    "real": true,
+    "why": "Owner, msg 41: \"How can we visualize correctness too?\" Msg 42 gave a table of six: Build, Diff, Encode, Merge, Render and the page, each with the value to compare with. m6.md keeps the idea (\"Six stages have a test\") and says openly \"Only the test for Diff has a plan, in M3b\"; skipped.md has it as an open point. Thus it is weaker, not lost: the six stages and their comparisons are not named. Note: the discussion did not agree which step adds each test. It connects only Diff with a design step, so the split between steps is a new decision.",
+    "importance": "medium",
+    "step": "M6 (table of the six), and each step that then adds a test",
+    "sentence": "The tool tests Build, Diff, Encode, Merge, Render and the page, and the plan names the step that adds each test."
+   },
+   {
+    "title": "A live warning in development that names the stage",
+    "sources": [
+     21
+    ],
+    "real": true,
+    "why": "Msg 42: \"a wrong page shows a warning with the stage at fault while the developer is looking at it\". Msg 60: \"compare what html/template renders with what the client rebuilt, after every update in dev mode\". The owner did not answer this proposal. m3a.md question 2 (keep `html/template` \"only in tests and in development\") and m3b.md (\"In tests and in development, core compares its copy with the new data\") show only the server half. No page says that the developer sees a warning, that it names the stage, or that the result of the browser is compared.",
+    "importance": "medium",
+    "step": "M4, after question 2 of M3a",
+    "sentence": "In development, a warning shows the name of the incorrect stage when an update makes the page incorrect."
+   },
+   {
+    "title": "Does parity for M1 include the tests of the apps?",
+    "sources": [
+     32
+    ],
+    "real": true,
+    "why": "The owner approved the release strategy (msg 131). Msg 128 defines parity: \"handcar's and tinkerdown's suites pass against the branch\". roadmap.md is weaker: \"I merge the branches when all tests of these projects pass\", where these are \"each project that changes\", and m1.md says \"All tests of core, the client and lvt pass.\" The details also disagree: details/roadmap.md requires the two suites, but also says \"In M1 it stops at lvt, and M1b brings it to the apps\", and details/m1.md has no such test. Because the two rules cannot both be true for M1, the owner must decide. For M3b and M5, the agreed rule must be on the short page.",
+    "importance": "medium",
+    "step": "roadmap.md (How your apps continue to operate) and a question in M1",
+    "sentence": "Must the tests of handcar and tinkerdown pass before I merge M1, or only when I move these apps in M1b?"
+   },
+   {
+    "title": "Two preparations come before the first message change",
+    "sources": [
+     41,
+     42
+    ],
+    "real": true,
+    "why": "Msg 128, \"What has to be fixed first\": matching branches in GitHub tests, and lvt apps that load a fixed client. Msg 134: \"I moved this up from M1b because it has to happen before the first message change.\" The short pages change the sequence: m1.md \"After M1, lvt makes apps that load the correct client for their core\" and roadmap.md \"After M1, lvt does this for each new app\". The three parts \"in this sequence\" in m1.md do not contain it. No short page says that GitHub cannot test two matching branches today. Details: details/roadmap.md \"Two things come before the first change to the messages\"; details/m1.md decision 6 and Phase A, pull request 4.",
+    "importance": "medium",
+    "step": "M1, before part 2",
+    "sentence": "Before the first message change, lvt releases apps with a fixed client, and GitHub can test matching branches of two projects."
+   },
+   {
+    "title": "The data cannot change the number of slots",
+    "sources": [
+     6
+    ],
+    "real": true,
+    "why": "Msg 24: \"the change that closes the slot bugs is one idea: fix each template list's static text and slot count when the template is compiled, before any data arrives.\" m3b.md shows only the effect for a list: \"The message has one form. It always contains the `<ul>`, with the list in it.\" update-flow.md says that Compile \"finds the fixed HTML and the slots\", but not that data cannot change them. Details: m3b.md \"Fix each template's static HTML and slot count in Compile, and let Build only fill slots.\"",
+    "importance": "medium",
+    "step": "M3b",
+    "sentence": "Core finds the slots when the app starts, and the data can fill a slot but cannot add or remove one."
+   },
+   {
+    "title": "Core makes the key of a row one time",
+    "sources": [
+     8
+    ],
+    "real": true,
+    "why": "Msg 23, agreed by all three designs: \"Make each item's key once, in the build.\" Msg 8: \"Parse computes the key, the diff derives it again, and the client reads it from the DOM\". m3b.md shows only what can break (\"Today, a row can use its `id` or `data-id` as its key. For some lists, this stops\") and not the change that causes it. m1.md covers only how the key is written. skipped.md names incorrect key attributes, but not this change. details/m3b.md: \"Make each row key once, in Build, with one list of key attributes for server and client.\"",
+    "importance": "medium",
+    "step": "M3b",
+    "sentence": "Core makes the key of each row one time, and core and the client use one list of key attributes."
+   },
+   {
+    "title": "Core finds the part of the page that gets updates one time",
+    "sources": [
+     9
+    ],
+    "real": true,
+    "why": "Msg 23: \"Cut the live region of a page once.\" Msg 8 lists five corrections for this. m3a.md shows only what can break: \"If a page has no `</body>` tag, a different part of the page can get the updates.\" The change and its reason are only in details/m3a.md: \"Today the same cut is made four times\".",
+    "importance": "medium",
+    "step": "M3a",
+    "sentence": "Today, core finds the part of the page that gets updates in four locations, and after M3a it uses one."
+   },
+   {
+    "title": "A fixed set of kinds for the value in a slot",
+    "sources": [
+     4,
+     57
+    ],
+    "real": true,
+    "why": "The owner asked in msg 12 if generics help. Msg 14: no, use \"a closed set of variants\", and the choice between two Go forms \"is a decision I will bring to you in the pipeline document\". No short page mentions the kinds or asks the question. It is only under Open questions in update-flow-details.md (\"A benchmark decides\") and in details/skipped.md row 19 (Medium).",
+    "importance": "medium",
+    "step": "M3b (What changes, and a question under What you must do)",
+    "sentence": "A slot can hold only a fixed set of kinds, and I measure two Go forms before you select one."
+   },
+   {
+    "title": "The random test makes the lists that caused the old bugs",
+    "sources": [
+     11
+    ],
+    "real": true,
+    "why": "Msg 19: \"One test would have caught all four slot bugs\", but \"The random template generator cannot produce any of the shapes that broke\". m1.md says only \"The random test covers only some types of template at first. I write the other types in a list.\" Thus the owner cannot see if these lists are included. details/m1.md contains them under \"Shapes the generator learns in Phase C\", but its decision 16 says \"The generator starts narrow: text, plain attributes and keys that differ\". Correct that difference also.",
+    "importance": "medium",
+    "step": "M1",
+    "sentence": "The random test includes pages with only a list, empty lists, lists with an else part, and lists in a row."
+   },
+   {
+    "title": "The log of M2 also tests the new code of M3a",
+    "sources": [
+     34
+    ],
+    "real": true,
+    "why": "Msg 64: \"Recording decisions first also gives the refactor a check: the same inputs must give the same decisions before and after.\" It was also in the exit test of the server step: \"with the same decisions on the test corpus\". No page has it. m3a.md tests only \"The updates that M1 saved do not change\". details/m3a.md compares only bytes, and details/roadmap.md gives a different reason for M2 before M3a (the size of updates).",
+    "importance": "medium",
+    "step": "M3a (Tests)",
+    "sentence": "For the same data, the log of M2 gives the same reasons before and after M3a."
+   },
+   {
+    "title": "The design page uses \"rule\" for what we named a promise",
+    "sources": [
+     13
+    ],
+    "real": true,
+    "why": "Msg 16: \"A rule chooses what to do. A promise says what must be true of what one stage hands the next\". update-flow.md has the title \"Three rules for a correct update\" for three conditions that must be true, and m6.md uses \"rule\" for the other meaning (\"the rule that gave this result\"). update-flow-details.md keeps the two words apart. This becomes a problem when the named parts go into the steps.",
+    "importance": "medium",
+    "step": "design/update-flow.md. Change the title to \"Three promises of a correct update\".",
+    "sentence": "A rule tells a stage what to do, and a promise tells what must be true after the stage."
+   },
+   {
+    "title": "A link to the real code for each stage, from the code that operates",
+    "sources": [
+     12,
+     61
+    ],
+    "real": true,
+    "why": "Owner, msg 3: \"the visualiser should also point to real framework code while its progressing\". Msg 8: each step emits \"its own code location (taken from the runtime, so it cannot drift)\". m6.md gives a link only to the rule (\"a link to the code of that rule\"), and says that only three stages have a plan to show a rule. Thus the other stages get no link. No page says where the location comes from, and details/m2.md does not record it.",
+    "importance": "medium",
+    "step": "M2 (the log records the location) and M6",
+    "sentence": "Each stage has a link to its code, and the tool gets this location from the code while it operates."
+   },
+   {
+    "title": "The blog notes and the blog post",
+    "sources": [
+     5,
+     58
+    ],
+    "real": true,
+    "why": "Owner, msg 9: \"Also keep notes in a separate document on writing a blog, which would be using Visualizer tool to improve the architecture of live template.\" No short page has the word blog. Only details/m1.md adds a row after each phase, and details/skipped.md row 4 (Medium, Open) says \"Only M1 says so today\".",
+    "importance": "medium",
+    "step": "roadmap.md (all steps) and M6",
+    "sentence": "After each step, I add what we learned to your blog notes, and after M6 I write the post."
+   },
+   {
+    "title": "The guide for new contributors is incorrect and gets replaced",
+    "sources": [
+     10,
+     59
+    ],
+    "real": true,
+    "why": "Owner, msg 3: compare the code with the new-contributor walkthrough; msg 11: \"come up with a new documentation of how changes flow through this pipeline\". Msg 5: \"the walkthrough and the code disagree in substance, not just in detail\". update-flow.md is the new page, but no short page says that the guide is incorrect or that a step replaces it. details/m3a.md: \"Rewrite the docs that teach the five-phase model [...] and the contributor walkthrough\"; details/skipped.md row 6.",
+    "importance": "medium",
+    "step": "M3a, and a correction in each subsequent step",
+    "sentence": "I write the guide for new contributors again, because it explains five phases that the code does not have."
+   },
+   {
+    "title": "An app can use one part of LiveTemplate without the rest",
+    "sources": [
+     23,
+     60
+    ],
+    "real": true,
+    "why": "Msg 60, after the app study that the owner asked for in msg 54: \"The stages cannot be used as libraries, which is why tinkerdown rewrote four of them.\" The owner did not answer this point. m5.md shows a part: \"tinkerdown has a copy of the code for clicks [...] The client cannot replace this copy yet\", and skipped.md repeats it. The general cause and the server half are not there. details/m3b.md: \"Offer the same path to an app that has its own socket\".",
+    "importance": "medium",
+    "step": "M3b (core) and M5 (client)",
+    "sentence": "An app with its own connection can use the update code of core and the click code of the client."
+   },
+   {
+    "title": "The list of problems that no step corrects is too short",
+    "sources": [
+     39,
+     62
+    ],
+    "real": true,
+    "why": "Msg 73: \"It will also list anything an app carries today that no milestone fixes, so you can decide where it goes.\" The table in details/roadmap.md has ten rows. skipped.md has three, and m4.md question 2 and m1.md cover two more. Not on a short page: the GitHub tests of tinkerdown start none of its browser tests; 69 browser tests of lvt's PocketBase module start in no core or client job; one `Context` type for load, click and push; a part that opens again is sent in full (69 KB in handcar); changes that the page makes before the server answers; lists of 10,000 rows sent in full. The table gives the two test problems to M1b, but details/m1b.md does not contain them.",
+    "importance": "medium",
+    "step": "skipped.md (the six problems), and M1b for the two test problems",
+    "sentence": "GitHub does not start the browser tests of tinkerdown or 69 browser tests of lvt, and no step corrects this."
+   },
+   {
+    "title": "Your approval before each push, merge and release",
+    "sources": [
+     44
+    ],
+    "real": true,
+    "why": "Msg 95: \"Nothing is committed or pushed, and I'll ask before any push.\" Msg 134: \"I'll ask before creating the advisory on GitHub.\" roadmap.md asks for approval of a plan (\"I write no code for a step before you approve its plan\") and of a new security correction, but then says \"I merge the branches when all tests of these projects pass\" and \"I release the client and then core on the same day\". Only details/m1.md says \"Every push, merge and release waits for the owner's yes\", and only for M1.",
+    "importance": "medium",
+    "step": "roadmap.md (What you must do), all steps",
+    "sentence": "I ask you before each push, merge and release, and before I create the private area on GitHub."
+   },
+   {
+    "title": "A comparison of time in each step",
+    "sources": [
+     43
+    ],
+    "real": true,
+    "why": "Msg 110: the benchmark check \"would miss an update that got slower, so milestones now need a timing comparison too\". The short pages show a part: roadmap.md \"updates are not slower\" for the steps with paired releases, a risk for lists in M3b and M4, and a speed test in m0, m1b and m2. The Tests of m1, m3a, m3b, m4 and m5 have none, and nothing covers M3a. details/skipped.md row 5 is Open.",
+    "importance": "low",
+    "step": "M1, M3a, M3b, M4, M5 (Tests)",
+    "sentence": "I compare the time of an update before and after this step, and it must not increase."
+   },
+   {
+    "title": "A correction for an old client is not possible today",
+    "sources": [
+     40
+    ],
+    "real": true,
+    "why": "Owner, msg 125: security patches \"in the current versions\" during the work. Msg 128: \"the client can only be released from main, and an old patch would become npm's `latest`. We'd need to fix that before M3b, but only if an app stays behind.\" No page has this. Decision 4 in roadmap.md covers only the time after all apps use the new versions, so the gap is the time before that.",
+    "importance": "low",
+    "step": "M3b (What can break)",
+    "sentence": "If an app stays on an old client, I cannot release a security correction for that client today."
+   },
+   {
+    "title": "The large table example gets its 10,000 rows back",
+    "sources": [
+     24
+    ],
+    "real": true,
+    "why": "Msg 60: \"The 10,000-row demo now shows 500 rows, because a sort took about 21 seconds.\" This is a result of the study that the owner asked for in msg 54. m4.md mentions 10,000 rows only as a speed measurement. details/m4.md has the result: \"If the new client is fast enough, its cap and its push code go.\"",
+    "importance": "low",
+    "step": "M4 (docs site)",
+    "sentence": "If the new client is fast enough, the large table example shows 10,000 rows again, and not 500."
+   },
+   {
+    "title": "Go code in the browser: look again after M4",
+    "sources": [
+     25
+    ],
+    "real": true,
+    "why": "Owner, msg 35: would it be better if the client is generated from Go code? Msg 36 recommended the generated contract, and left one part open: \"Go in the browser only for Merge and Render, and only if needed.\" The contract was then agreed. The open part is only in details/skipped.md row 38 (Low), and not in the table \"Questions that are not in a step\" of the short skipped.md.",
+    "importance": "low",
+    "step": "skipped.md, with the decision after M4",
+    "sentence": "After M4, I ask you about Go code in the browser, but only if the Go and TypeScript versions continue to differ."
+   },
+   {
+    "title": "The menus of handcar wait for a change in the client",
+    "sources": [
+     46
+    ],
+    "real": true,
+    "why": "Msg 103: \"Moving menus to the browser's popover needs a client change first.\" It was a small correction in a list, not a decision. m4.md has a menu only in a test. details/m4.md: the client \"skips an open popover, so the queue would stop updating while it is open\"; details/skipped.md row 21 (Medium, Open) says that handcar's menus wait for this.",
+    "importance": "low",
+    "step": "M4 (handcar)",
+    "sentence": "The menus of handcar can use the popover of the browser only after the client can update an open popover."
+   },
+   {
+    "title": "The two editor corrections of handcar can come sooner",
+    "sources": [
+     45
+    ],
+    "real": false,
+    "why": "Not a gap. m1b.md shows the two corrections under handcar: \"the editor keeps your position on the page\" and \"the editor clears its list of undo steps\". Msg 103 only remarked \"It doesn't depend on any other milestone, so it could ship sooner.\" The owner did not take up this remark, and no agreement changed the sequence.",
+    "importance": "low",
+    "step": "M1b (no change)",
+    "sentence": "No change to the page is necessary."
+   }
+  ]
+ }
+}

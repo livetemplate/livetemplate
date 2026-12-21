@@ -1,0 +1,939 @@
+{
+ "reviews": [
+  {
+   "key": "core",
+   "checked": 58,
+   "verdict": "Not ready. Fix decision 20 first: its core fix lands in Phase D, after the release that handcar pins, so Phase D cannot pass. Its rule also needs exact wording and a `-race` check, because one natural reading races. The other core-side gaps are small: both oracle checks can pass on the wrong client build, and Build's key text differs from `html/template`'s for `+`, NUL and typed values. No core path or symbol in the plan is missing. `renderUpdateTree` on a `Clone` works with no handler and no connection, gives the same bytes on two runs, and sets `hasInitialTree`.",
+   "minor": [
+    {
+     "severity": "minor",
+     "quote": "11. Core's tests compare a key on the wire with the attribute text in `html/template`'s output. Core gets no decoder, not even for tests.",
+     "problem": "The decision does not say what the key is for a row without a key attribute, and it does not limit the inputs. Such a row has no attribute text to cut. Its key is a 12-character content hash in `_k`. The comparison holds only for plain string keys (see the High, B assumption).",
+     "evidence": "Probe on main, template `<ul>{{range .A}}<li>{{.}}</li>{{end}}</ul>`: rows `{\"0\":\"a&#34;b\",\"_k\":\"45ee450cd322\"}`, `m.idKey` is `_k`, ops `[\"o\",[\"b50b6e57e8f6\",\"45ee450cd322\",\"533d2aa5caa9\"]]`. A static `data-key=\"x\"` gives a hash too. internal/diff/helpers_keys.go :: getItemKeyWithPos ends in `GenerateItemHash`. For keyed rows the cut `data-key=\"([^\"]*)\"` works, because html/template writes `\"` as `&#34;`: `data-key=\"row-a&#34;b\"` equals `_k` `row-a&#34;b`.",
+     "replacement": "11. Core's tests compare a key on the wire with the attribute text in `html/template`'s output, for plain string keys. For a row without a key attribute they compare each op key with the `_k` sent before. Core gets no decoder, not even for tests."
+    },
+    {
+     "severity": "minor",
+     "quote": "The key rule, for the value `a\"b` in `data-key=\"row-{{.ID}}\"`:",
+     "problem": "The table covers one of three kinds of row. Phase B changes only the kind that is missing: a key that is one value, which has no `_k` and whose op key is decoded today.",
+     "evidence": "Probe on main. `data-key=\"{{.}}\"`: row `{\"0\":\"a&#34;b\",\"1\":\"a&#34;b\"}`, `m.idKey` `\"0\"`, op `[\"o\",[\"e\",\"a\\\"b\",\"c&d\"]]`. `data-key=\"row-{{.}}\"`: `_k` `row-a&#34;b`, op `[\"o\",[\"row-e\",\"row-a&#34;b\",\"row-c&amp;d\"]]`. No key attribute: `_k` `45ee450cd322` in the row and in the op.",
+     "replacement": "The key rule, for the value `a\"b`:\n\n| Row | Key in the tree | Key in a list op | Looked up in the page |\n|---|---|---|---|\n| `data-key=\"{{.ID}}\"` | `a&#34;b`, in the slot that `m.idKey` names | `a&#34;b`. Before Phase B: `a\"b`. | `a\"b`, from `decodeKey` |\n| `data-key=\"row-{{.ID}}\"` | `row-a&#34;b`, in `_k` | `row-a&#34;b` | `row-a\"b`, from `decodeKey` |\n| no key attribute, or one with no template value | a 12-character hash of the row's values, in `_k` | the same hash | never: the page holds no such key |\n\nThe client compares keys in its tree as text in all three rows."
+    },
+    {
+     "severity": "minor",
+     "quote": "A benchmark of a 1,000-row list with escaped keys is no slower than on v0.39.7, and `python3 scripts/bench_gate.py comparison.csv` prints `status=pass`.",
+     "problem": "No benchmark in core has an escaped key, and the gate cannot prove this line. The gate skips a benchmark that has no baseline row, and it never judges time.",
+     "evidence": "`grep -rn '&#34;\\|&amp;\\|scaped' --include='*bench*_test.go' .` finds no key. livetemplate/scripts/bench_gate.py :: parse has `except ValueError: continue  # bench present on only one side`; `GATED_METRICS = (\"B/op\", \"allocs/op\")`, and the header says sec/op is not gated. The list-diff benchmarks are in internal/diff/range_ops_bench_test.go, and a name that starts with `RangeDiff` is in a gated family. `html.UnescapeString` allocates only for a key that holds `&`.",
+     "replacement": "- [ ] `BenchmarkRangeDiff_Stream_Reorder_EscapedKeys` (new, `internal/diff/range_ops_bench_test.go`, 1,000 rows with `&#34;` in each key) lands in a commit before the decode goes. `benchstat` over 10 runs on each commit shows no rise in sec/op, B/op or allocs/op.\n- [ ] `make bench-ci > current-bench.txt`, `benchstat -format csv testdata/benchmarks/baseline.txt current-bench.txt > comparison.csv` and `python3 scripts/bench_gate.py comparison.csv` print `status=pass`. The gate does not judge the new benchmark, which has no baseline row."
+    },
+    {
+     "severity": "minor",
+     "quote": "With decision 8 reverted in core, the test fails on a key made of text and a value.",
+     "problem": "Wrong kind of key. Decision 8 changes only a key that is one value. A key made of text and a value is `_k`, which core already sends as written, so that case stays green when decision 8 is reverted.",
+     "evidence": "internal/diff/helpers_keys.go :: getItemKeyWithPos returns `itemNode.AutoKey` before it reaches `html.UnescapeString`. Probe on v0.39.7: `data-key=\"row-{{.}}\"` sends `[\"r\",\"row-a&#34;b\"]`, and `data-key=\"{{.}}\"` sends `[\"r\",\"a\\\"b\"]`.",
+     "replacement": "- [ ] With decision 8 reverted in core, the test fails on a key that is one value and holds `\"` or `&`. The `composite-key` fixture of Phase B covers a key made of text and a value."
+    },
+    {
+     "severity": "minor",
+     "quote": "`go test -run TestFuzzUpdateParity -count=1 .` passes and logs `[rapid] OK, passed 100 tests`.",
+     "problem": "Without `-v` a passing run prints only the `ok` line, so the rapid line never shows. No acceptance line checks the 15 seconds of decision 17. The budget itself fits.",
+     "evidence": "Ran on main: `go test -run '^TestFuzzRangeOperations_Property$' -count=1 .` prints only `ok`; with `-v` it prints `[rapid] OK, passed 100 tests (666ms)`. Budget for 100 cases of 10 steps: Go side about 12 ms a case (8 cases with 4 updates each through `New`, `Parse`, `Clone` and `renderUpdateTree` took 0.10 s); jsdom 0.47 s to load and 1.65 s for 100 pages (ran, node with the client's jsdom); 3.4 ms for each client update (scout). That is about 7 seconds on a quiet machine.",
+     "replacement": "- [ ] `go test -run TestFuzzUpdateParity -count=1 -v .` logs `[rapid] OK, passed 100 tests` and `--- PASS: TestFuzzUpdateParity` with a time under 15 seconds."
+    },
+    {
+     "severity": "minor",
+     "quote": "The 27 tests that use `ApplyDiffRaw` pass with none skipped.",
+     "problem": "The line names no command, so nobody can run it as written.",
+     "evidence": "Rule: each acceptance criterion names a command, test or symbol. Ran on main: `go test -count=1 -v -run 'TSOracle|TestRange|TestNested|TestStaticsTable|TestContiguousInsert' .` gives 53 PASS, 0 SKIP, 0 FAIL in 38 s and starts no Redis container.",
+     "replacement": "- [ ] `go test -count=1 -v -run 'TSOracle|TestRange|TestNested|TestStaticsTable|TestContiguousInsert' . | grep -c -e '^--- SKIP' -e '^--- FAIL'` prints 0. The run holds the 27 tests that use `ApplyDiffRaw`."
+    },
+    {
+     "severity": "minor",
+     "quote": "2. A fixture message is the whole object that is sent, `{tree, meta, title}` with its statics table. The test makes it with `mount.go :: renderUpdateTree` on a `Clone`, the path the live handler uses.",
+     "problem": "`renderUpdateTree` returns the tree and the title only. The handler adds `meta` afterwards, in a literal at each of five call sites, and the first message takes `capabilities` and `attributes` from the handler's config. The test needs no handler and no connection, but it has to build the envelope itself, and the plan does not say which one.",
+     "evidence": "mount.go :: renderUpdateTree has the signature `(buf, tmpl, data, messages) (map[string]interface{}, *string, error)`. mount.go :: sendUpdate builds `UpdateResponse{Tree, Title, Meta: &ResponseMetadata{Success: true, Errors: nil}}` and calls `jsonutil.API.Marshal`. Probe: that gives `{\"tree\":{\u2026},\"meta\":{\"success\":true,\"errors\":null}}`, the same bytes on two runs, and `hasInitialTree` is true after the first call with plain `New(\"t\")`, `Parse` and `Clone`.",
+     "replacement": "2. A fixture message is the whole object that is sent, `{tree, meta, title}` with its statics table. The test takes `tree` and `title` from `mount.go :: renderUpdateTree` on a `Clone`, and builds `meta` as `mount.go :: sendUpdate` does."
+    },
+    {
+     "severity": "minor",
+     "quote": "15. A failure is saved as a wire fixture, `testdata/wire/found-<name>.json`. Both repos replay it from then on.",
+     "problem": "The decision does not say who writes the file or how core renders it again. `TestWireFixtures` renders from a Go table, and a found case has no table row. A write from inside the rapid property would run on every shrink attempt.",
+     "evidence": "Files to modify: \"`wire_fixtures_test.go` (new?): `TestWireFixtures`, the table of cases and the writer\". Decision 14: the test fails through `*rapid.T`, which calls the property again for each shrink step.",
+     "replacement": "15. A failing case is printed as fixture JSON. The fixer saves it as `testdata/wire/found-<issue>.json`, and `TestWireFixtures` renders such a file from its own `template` and `state` fields."
+    },
+    {
+     "severity": "minor",
+     "quote": "Red first: the `composite-key` fixture fails the page check on client v0.39.5 and passes the rebuilt-HTML check.",
+     "problem": "Client `main` is v0.39.6 since today. Core still pins 0.39.5, so the Phase B release moves `ClientVersion` past 0.39.6.",
+     "evidence": "`git -C client log -1`: e8c3323 chore(release): v0.39.6, dated 2026-12-20. state/tree-renderer.ts there still has `keyAsSent` and `decodeHtml`. livetemplate/client_assets.go: `const ClientVersion = \"0.39.5\"`. scripts/release.sh :: check_client_pin refuses a pin behind the released client. The design document's line 7 also says client v0.39.5, which the Phase 0 audit covers.",
+     "replacement": "- [ ] Red first: the `composite-key` fixture fails the page check on client `main` before the change (v0.39.6 today) and passes the rebuilt-HTML check."
+    },
+    {
+     "severity": "minor",
+     "quote": "`docs/design/update-flow.md` (new?): lands in Phase 0 (22); Phase B deletes the key lines under Build, Diff and Merge.",
+     "problem": "Phase B also makes a promise row of the design document wrong, and that row is not under **Not true today**. It names the test that Phase B renames, and it says the key is the text the browser holds.",
+     "evidence": "livetemplate/.worktrees/update-flow-doc/docs/design/update-flow.md line 311: \"A row's key is the text the browser holds in the key attribute. | `TestGetItemKey_DecodesHTMLEscapedKey`, which tests Diff and covers key rule 2 only | #550\". Step 6 of the same document says the key is sent as written.",
+     "replacement": "- `docs/design/update-flow.md` (new?): lands in Phase 0 (22); Phase B deletes the key lines under Build, Diff and Merge, and rewrites the Build promise row that names `TestGetItemKey_DecodesHTMLEscapedKey`."
+    },
+    {
+     "severity": "nit",
+     "quote": "`time GOWORK=off go test -count=1 . -timeout=300s` ends under 250 seconds.",
+     "problem": "The hook runs all packages at once, so the root package is slower there than alone. The line should time the hook's command.",
+     "evidence": "scripts/pre-commit.sh: `GOWORK=off go test -v ./... -timeout=300s`. The 300 seconds apply to each package's test binary.",
+     "replacement": "- [ ] `GOWORK=off go test -count=1 ./... -timeout=300s`, the hook's command, prints `ok github.com/livetemplate/livetemplate` with a time under 250 seconds."
+    },
+    {
+     "severity": "nit",
+     "quote": "\"html\": \"<ul><li data-key=\\\"row-a&#34;b\\\">a&#34;b</li></ul>\"",
+     "problem": "The sample step has three items in `state` and one row in `html`. A reader of the contract takes the sample as exact.",
+     "evidence": "Probe, html/template for this template and state: `<ul><li data-key=\"row-a&#34;b\">a&#34;b</li><li data-key=\"row-c&amp;d\">c&amp;d</li><li data-key=\"row-e\">e</li></ul>`.",
+     "replacement": "\"html\": \"<ul><li data-key=\\\"row-a&#34;b\\\">a&#34;b</li><li data-key=\\\"row-c&amp;d\\\">c&amp;d</li><li data-key=\\\"row-e\\\">e</li></ul>\""
+    }
+   ]
+  },
+  {
+   "key": "client-apps",
+   "checked": 64,
+   "verdict": "Not ready. The client, lvt and handcar work can be built, and the scout's key patch still applies to client v0.39.6 (53 suites, 1,524 tests pass in a scratch copy), but the plan has no order that keeps both pull requests green in Phase B and none that lets Phase D pass on a released pair. Fix the order first: pair branches in both CIs, merge both, release the client, wait for its Publish run, release core, and let handcar pin the newest pair instead of the Phase B pair.",
+   "minor": [
+    {
+     "severity": "minor",
+     "quote": "- `go.mod`: the core release of Phase B.",
+     "problem": "lvt's go.mod cannot move alone. A unit test holds the kit template and the e2e base image on the same core version, and the base image has its own sum file.",
+     "evidence": "lvt `internal/kits/go_mod_version_test.go :: TestGoModTemplatesMatchLivetemplateVersion` fails when a `go.mod.tmpl` or `e2e/template-go.mod` names a version other than lvt's or `latest`. `internal/kits/system/multi/templates/app/go.mod.tmpl` and `e2e/template-go.mod` both name v0.39.0. `e2e/Dockerfile.base` copies `template-go.mod` and `template-go.sum`. The test passes today (`GOWORK=off go test ./internal/kits -run TestGoModTemplatesMatchLivetemplateVersion`: ok). Core main's cross-repo run 50615209035 passed lvt's unit and browser tests on v0.39.7, so no golden is known to move.",
+     "replacement": "- `go.mod`, `go.sum`, `internal/kits/system/multi/templates/app/go.mod.tmpl`, `e2e/template-go.mod`, `e2e/template-go.sum`: the core release of Phase B, in one commit. `TestGoModTemplatesMatchLivetemplateVersion` fails when they differ.\n\nADD under Phase B, Acceptance: - [ ] `GOWORK=off go test ./internal/kits -run TestGoModTemplatesMatchLivetemplateVersion` passes in lvt after the bump."
+    },
+    {
+     "severity": "minor",
+     "quote": "with a fifth page whose key is a `template.HTML` value with a bare `&` (8).",
+     "problem": "The worktree file has four pages that share one row type with a string `ID` and one set of rows. A fifth page cannot reuse them: `html/template` strips tags from a `template.HTML` value in an attribute, so the row `<t>` would get an empty key. The plan does not say what the page needs.",
+     "evidence": "lvt `.worktrees/escaped-key-e2e/e2e/escaped_key_test.go`: `escapedKeyPages` has `value`, `text-and-value`, `inside-if`, `bare-ampersand`; `escapedKeyRow{ID, Label string}`; rows `one`, `a\"b`, `x&y`, `<t>`; the expected key is `keyPrefix + id + keySuffix`. The controller finds rows by `ID`. Go's decoder turns `1&notes` into `1\u00aces` (scout ran), so this page is red on the old pair.",
+     "replacement": "- `e2e/escaped_key_test.go` (new?): `TestE2E_EscapedItemKeys`, with a fifth page `html-value` (8). Its row is `<li data-key=\"{{.Key}}\">`. `Key` is a new `template.HTML` field, set to the escaped `ID` plus `&notes`. The page reuses the suffix `&notes`, so its expected keys match the fourth page. The controller still finds rows by `ID`. The file's first comment changes: the wire names a row by the key as written."
+    },
+    {
+     "severity": "minor",
+     "quote": "3. The client replays a case through one `LiveTemplateClient` in jsdom. After every step it checks the HTML the client rebuilds and the page.",
+     "problem": "The decision does not name the entry. The model test, `range-siblings`, calls `updateDOM` with a bare tree. That path expands the statics table and skips the message routing that alternative 2 says the replay covers. The expected HTML also needs one pass through the DOM before a compare.",
+     "evidence": "`tests/range-siblings.test.ts :: open` keeps one client in a closure, calls `client.updateDOM(wrapper, clone(u))` and reads `wrapper.innerHTML`; its rebuilt HTML comes from a second `TreeRenderer`. `state/tree-renderer.ts :: renderState` is a real public method; the client's own renderer is the private field `treeRenderer`. `livetemplate-client.ts :: handleWebSocketPayload` is private and needs `wrapperElement`; `tests/live-title.test.ts` sets both through `(client as any)`. `html/template` writes `&#34;` and the DOM writes `&quot;` (scout).",
+     "replacement": "3. The client replays a case through one `LiveTemplateClient` in jsdom, by `handleWebSocketPayload`. After every step it checks the HTML the client rebuilds and the page.\n\nADD under Files to modify, client, to the `tests/wire-fixtures.test.ts` line: The test sets `wrapperElement` and reads `treeRenderer.renderState()` through `(client as any)`, as `tests/live-title.test.ts` does. It starts from an empty wrapper. It parses the expected HTML into a `div` and compares `innerHTML` on both sides."
+    },
+    {
+     "severity": "minor",
+     "quote": "`decodeKey` at the seven places a tree key meets a page row.",
+     "problem": "The scout's numbered list of seven counts `findRows`, which only passes a key on, and puts `spaceRows` outside the list. An implementer who follows that list misses `spaceRows`, and no test fails.",
+     "evidence": "Read `state/range-dom-applier.ts` and the scout diff: `decodeKey` is called in seven methods, `canApplyTargeted`, `byPageOrder`, `apply` (the `i` anchor), `applyRemove`, `applyUpdateRow`, `applyReorder` and `spaceRows`. With the two `spaceRows` calls removed in a scratch copy, `npx jest tests/range-siblings.test.ts tests/range-dom-applier.test.ts` passes 608 of 608. No other client file decodes or compares a row key: a grep of `dom/`, `utils/` and `livetemplate-client.ts` for `data-key`, `_k`, `idKey`, `keyOf` and `decodeHtml` finds only page-to-page reads and `itemLookup`, which takes the wire key.",
+     "replacement": "- `state/range-dom-applier.ts`: `decodeKey` in the seven methods where a tree key meets a page row: `canApplyTargeted`, `byPageOrder`, `apply`, `applyRemove`, `applyUpdateRow`, `applyReorder` and `spaceRows`. `findRows` passes the tree key on. `rowByKey` and `keyOf` keep taking page keys (9).\n\nADD under Phase B, Acceptance: - [ ] A new whitespace test in `tests/range-siblings.test.ts` uses a key `a&amp;b` on a row whose end changes, and fails without `decodeKey` in `spaceRows`."
+    },
+    {
+     "severity": "minor",
+     "quote": "Red first: the `composite-key` fixture fails the page check on client v0.39.5 and passes the rebuilt-HTML check.",
+     "problem": "Client `main` moved to v0.39.6 after the scouts ran. The red result still holds there, but the version in the line is stale, and core still pins 0.39.5.",
+     "evidence": "client `git log -1`: `e8c3323 chore(release): v0.39.6`, 12:24 UTC on 2026-12-20; the scout file is from 12:22. `git diff v0.39.5 v0.39.6 --stat` touches `livetemplate-client.ts` and `tests/preserve.test.ts`, and no key code. Ran the scout's replay.js on the v0.39.6 `dist`: composite-keys steps 1 and 2 fail the page and pass the render, 2 of 33 steps fail. core `client_assets.go`: `ClientVersion = \"0.39.5\"`; an open core PR moves it to 0.39.6.",
+     "replacement": "- [ ] Red first: the `composite-key` fixture fails the page check on client `main` before the change (v0.39.6 on 2026-12-20) and passes the rebuilt-HTML check."
+    },
+    {
+     "severity": "minor",
+     "quote": "`.github/workflows/cross-repo-test.yml`: the matching client branch, the client replay step and the two `REQUIRED` variables (5, 6).",
+     "problem": "Two jobs in that file check out the client. The plan's wording covers one. The docs examples job builds client `main` and would run the Phase B core against the old client.",
+     "evidence": "core `.github/workflows/cross-repo-test.yml`: `Checkout client library` appears in `test-lvt` and in `test-docs-examples`; the second sets `LVT_LOCAL_CLIENT` to `livetemplate/client/dist/livetemplate-client.browser.js`.",
+     "replacement": "- `.github/workflows/cross-repo-test.yml`: the matching client branch in both jobs that check out the client (`test-lvt`, `test-docs-examples`), the client replay step and the two `REQUIRED` variables (5, 6)."
+    },
+    {
+     "severity": "nit",
+     "quote": "- `testdata/e2e/`, `tests/test-reconstruction.test.ts`: deleted (7).",
+     "problem": "The delete leaves a script in `package.json` that runs a test that no longer exists.",
+     "evidence": "client `package.json`: `\"test:reconstruction\": \"jest test-reconstruction\"`. A grep for `testdata/e2e` and `test-reconstruction` in the client finds no other reader.",
+     "replacement": "- `testdata/e2e/`, `tests/test-reconstruction.test.ts` and the `test:reconstruction` script in `package.json`: deleted (7)."
+    },
+    {
+     "severity": "nit",
+     "quote": "`TestE2E_WireAudit` passes against the baseline budgets, and the PR lists each step whose bytes moved.",
+     "problem": "The line does not name the flag that writes the budgets, and `make e2e` cannot pass it. One run writes the file, so a step whose bytes differ between two runs on the same pins would read as a change. I did not run the browser test, so that spread is unknown.",
+     "evidence": "handcar `e2e/e2e_wire_audit_test.go`: `updateWireBudgets = flag.Bool(\"update-wire-budgets\", ...)`, and `checkWireBudgets` writes `testdata/wire-budgets.json` from one run. `wireBudget` allows max(1.5x, +1024 bytes). `scripts/e2e-local.sh` takes no test flags. Decision 19 can be done as written with this flag.",
+     "replacement": "- [ ] `GOWORK=off go test -tags browser -count=1 -run '^TestE2E_WireAudit$' ./e2e/` passes on the new pins against the baseline budgets. The same command with `-update-wire-budgets` writes the file: twice on the old pins, then once on the new pins. The PR lists each step whose bytes moved, and names the steps that differed between the two baseline runs."
+    }
+   ]
+  },
+  {
+   "key": "sequencing",
+   "checked": 38,
+   "verdict": "Not ready. The line budget is fine (about 185 lines to judge), and the order A, B, C is right, but the plan never states the order of PRs, merges and releases inside Phases A and B, and as written each repo's CI waits on the other. Fix that first (two-way branch matching, three PRs for A, the eight steps for B), then move Phase D out: its size is unknown and it needs a core release that decision 18 does not allow for.",
+   "minor": [
+    {
+     "severity": "minor",
+     "quote": "| M6 Visualiser | A tool that shows one update from the action to the changed element, with the checks from M1 | The cause of a large update is found without reading framework code |",
+     "problem": "Three 'Done when' cells are not tests a person can run. M6 names no command and no input. M5 checks one app deletion and none of steps 11 and 12, the reply, the one-time message or the version check. M4 does not say who deletes the client rules of step 2, which sit under Render and Patch DOM.",
+     "evidence": "Owner's rule: each acceptance criterion names a command, test or symbol. Design document: Events holds 23 **Not true today** lines and Connection 28 (counted with awk). Step 2 lists client rules 'under Render and Patch DOM', which are stages 10 and 11. Scout handcar-adoption: the largest wire-audit step is 'Diff \u2192 File view' at 287,761 bytes.",
+     "replacement": "| M4 Client update path | Design step 10 and the client half of step 2, one way to change a list, one rule for state the server does not render | Each **Not true today** line under stages 8 to 11 is deleted in the PR whose test makes it true |\n| M5 Events and Connection | Design steps 11 and 12, a reply to an action, a one-time message from the server, a version check | No **Not true today** line is left under Events and Connection, and tinkerdown deletes its copy of the event layer |\n| M6 Visualiser | A tool that shows one update from the action to the changed element, with the checks from M1 | Run on handcar's `Diff \u2192 File view` step, the tool names the slot, the rule and the reason behind the largest share of the bytes |"
+    },
+    {
+     "severity": "minor",
+     "quote": "Each milestone ends with a deletion: lines under **Not true today** in the design document, or code an app wrote to work around the framework.",
+     "problem": "One row of the design document's 'What apps work around' table has no milestone: a method with an argument in a template. It is a Data rule and not a **Not true today** line, so no 'Done when' reaches it. The design document says four rows have no step yet; M5 takes three of them.",
+     "evidence": "docs/design/update-flow.md, What apps work around: 'Call a method with an argument in a template | ... | Data'. Data rule 3: 'When a method takes arguments, or the template never names it: do not call it.' No row of the six-milestone table names it.",
+     "replacement": "ADD under Known gaps:\n- No milestone owns one row of the design document's app table: a method with an argument in a template. It needs a design step before a milestone can take it."
+    },
+    {
+     "severity": "minor",
+     "quote": "| C | Random comparison test against `html/template` | livetemplate, client | \u2610 |",
+     "problem": "The plan never states what each phase needs from the one before, or the PR order in Phase C. The order 0, A, B, C is right. D needs only B's releases. C needs a client PR (the oracle session and jsdom) and a core PR, and no release. No client CI job runs core's oracle tests, so the client PR must keep the old request form working.",
+     "evidence": "Decision 15 saves failures in Phase A's file form. Phase C's generator draws keys with `\"` and `&`, which lose rows until Phase B. core cross-repo-test.yml builds client main once the branch is gone. Scout comparison-test: 27 root tests use `ApplyDiffRaw`, and 'client CI never runs core's oracle tests'.",
+     "replacement": "ADD under the Progress tracker:\nEach phase needs the one before it. A gives B the fixtures and the two-way CI. B gives C keys that pass. Only B cuts releases.\n\nADD under Phase C, after Implementation:\n- **Order:** a client PR and a core PR under one branch name. Merge the client PR first, then the core PR. No release. The client PR keeps the `{oldTree, diff}` request working."
+    },
+    {
+     "severity": "minor",
+     "quote": "- [ ] Red first: the `composite-key` fixture fails the page check on client v0.39.5 and passes the rebuilt-HTML check.",
+     "problem": "The base moved while the plan was written. Client v0.39.6 came out on 2026-12-20 at 12:25 UTC, and core PR #624 is open to pin it, which makes core v0.39.8. Phase B's releases are then client v0.39.7 and core v0.39.9 at the earliest. The lines that name v0.39.5 and v0.39.7 point at old versions.",
+     "evidence": "`gh release list --repo livetemplate/client`: v0.39.6 Latest, 2026-12-20T12:25:44Z. `npm view @livetemplate/client dist-tags`: latest 0.39.6. `gh pr view 624`: 'fix: use client v0.39.6', files client_assets.go and CHANGELOG.md. core client_assets.go :: ClientVersion is still 0.39.5 on main.",
+     "replacement": "  - [ ] Red first: the `composite-key` fixture fails the page check on the newest client release (v0.39.6 on 2026-12-20) and passes the rebuilt-HTML check.\n\nIn the benchmark line of Phase B, replace 'no slower than on v0.39.7' with 'no slower than on core `main` before the change'."
+    },
+    {
+     "severity": "minor",
+     "quote": "21. A framework bug that handcar's browser suite finds gets a wire fixture first, then its fix in core or the client.",
+     "problem": "A fixture that fails cannot merge before its fix. Once Phase A lands, the replay runs in core's cross-repo job and in client CI with the REQUIRED variable, so a failing fixture on core `main` turns both repos red. Decision 15 has the same gap for a failure the random test saves.",
+     "evidence": "Plan decisions 5 and 15, and the Phase A line 'The log of `cross-repo-test.yml :: test-lvt` on the core PR shows the replay's test names'. The replay step fails the job when one case fails.",
+     "replacement": "21. A framework bug that handcar's browser suite finds gets a wire fixture that fails on the branch, then its fix on the same pair of branches. The fixture and the fix merge together.\n\nADD to decision 15: A saved fixture merges with its fix, never before it."
+    },
+    {
+     "severity": "minor",
+     "quote": "before the release with a scratch `go.work` and after it on the published pair.",
+     "problem": "The run after the release can pass or fail on the old client without a word. lvt keeps the fetched client on disk for one hour under a fixed file name, whatever URL it came from. A browser run by any session in the last hour leaves the old client there.",
+     "evidence": "lvt testing/chrome.go: `clientCacheTTL = 1 * time.Hour`, `clientCacheFile = \"livetemplate-client-latest.js\"`, and fetchClientLibrary reads the cache before it reads `LVT_CLIENT_CDN_URL`. `LVT_LOCAL_CLIENT_JS` skips the cache.",
+     "replacement": "before the release with a scratch `go.work`, and after it with `LVT_LOCAL_CLIENT_JS` set to the bundle from `npm pack @livetemplate/client@<new version>`. lvt caches the CDN client for one hour."
+    },
+    {
+     "severity": "minor",
+     "quote": "- Client work happens in its own worktree. Another session uses the client checkout.",
+     "problem": "A risk the plan does not list: local runs test the wrong checkout. From a core worktree the oracle finds the main client checkout, which another session uses and whose `dist/` can be old. Core's pre-commit hook runs every test, so in Phase B it tests the new core against that client and blocks the commit, or passes for the wrong reason. From a client worktree the default fixture path finds nothing and the replay skips.",
+     "evidence": "core internal/fuzz/invariants/ts_oracle.go :: FindClientDir tries `../../../client`, which from `.worktrees/<name>` is client. NewTypeScriptOracle checks only that `dist/state/tree-renderer.js` exists. core scripts/pre-commit.sh runs `GOWORK=off go test -v ./... -timeout=300s`. Plan decision 5: a missing sibling skips on a developer machine.",
+     "replacement": "ADD under Constraints:\n- Every local run names its checkouts. `LIVETEMPLATE_CLIENT_DIR` is the client worktree, built with `npm run build` after each client change. `LIVETEMPLATE_FIXTURES_DIR` is the core worktree's `testdata/wire`. Both `REQUIRED` variables are set to 1."
+    },
+    {
+     "severity": "minor",
+     "quote": "- [ ] Medium, B. No other open branch changes `getItemKeyWithPos`, `rangeItemKey` or `RangeDomApplier`.",
+     "problem": "A risk the plan does not list: another session's release lands inside Phase B's sitting. Core cut seven releases in two days and the client one during this review. `check_client_pin` needs the pin to equal the newest client, so a client release by another session blocks Phase B's core release with the new client already out. Two branches also touch the named code today.",
+     "evidence": "core scripts/release.sh :: check_client_pin: `older` exits 1. `git log` on core main: v0.39.1 to v0.39.7 between 2026-12-19 and 2026-12-20. Client draft PR #176 (branch sibling-pairing) changes state/range-dom-applier.ts. Core worktree .worktrees/fix-escaped-keys holds uncommitted changes to internal/diff/helpers_keys.go.",
+     "replacement": "- [ ] Medium, B. No other open branch changes `getItemKeyWithPos`, `rangeItemKey` or `RangeDomApplier`. Today client PR #176 and the core worktree `fix-escaped-keys` do.\n- [ ] High, B. No other session has a client or core release in flight. `gh pr list` in both repos shows no pin or release PR, and the owner holds other releases for the sitting."
+    },
+    {
+     "severity": "minor",
+     "quote": "- Core's own `Tests` workflow has no client, so the oracle tests skip there. They run in the cross-repo job only.",
+     "problem": "The reverse gap is not listed. No client CI job runs core's oracle tests or the random test. After M1 a client PR that breaks `oracle-server.js` or Merge merges green and turns core `main` red on its next run.",
+     "evidence": "client .github/workflows/test.yml runs jest only. client .github/workflows/cross-repo-test.yml runs lvt's e2e with the PR's bundle and no core test. Scout comparison-test, files: 'decide whether client CI runs core's oracle tests; today no client job does'.",
+     "replacement": "ADD under Known gaps:\n- No client CI job runs core's oracle tests. A client PR that breaks `oracle-server.js` shows only on core's next cross-repo run."
+    },
+    {
+     "severity": "nit",
+     "quote": "The fixtures `quoted-keys` and `composite-key` are written again in the core PR.",
+     "problem": "`composite-key` does not exist before Phase B, and its bytes do not depend on decision 8. Only `quoted-keys` is written again.",
+     "evidence": "Plan, Contract: 'and from Phase B `composite-key`'. Phase A acceptance: 'passes the eight cases of today'.",
+     "replacement": "The core PR writes `quoted-keys` again and adds `composite-key`."
+    },
+    {
+     "severity": "nit",
+     "quote": "- `testdata/e2e/`, `tests/test-reconstruction.test.ts`: deleted (7).",
+     "problem": "The delete leaves a script that points at the removed test.",
+     "evidence": "client package.json: `\"test:reconstruction\": \"jest test-reconstruction\"`. No other file in the client names the corpus (grep ran).",
+     "replacement": "- `testdata/e2e/`, `tests/test-reconstruction.test.ts` and the `test:reconstruction` script in `package.json`: deleted (7)."
+    },
+    {
+     "severity": "nit",
+     "quote": "  - [ ] The owner signs off the plan PR.",
+     "problem": "Phase 0 skips two steps of the owner's delivery rule for a plan: `/simplifyplan` before the PR and `/planprcommentsfix` on it.",
+     "evidence": "Owner's rule, Delivery: '/simplifyplan \u2192 open plan PR \u2192 /planprcommentsfix \u2192 signoff \u2192 merge'.",
+     "replacement": "  - [ ] `/simplifyplan` runs before the plan PR opens, and `/planprcommentsfix` runs on it.\n  - [ ] The owner signs off the plan PR."
+    }
+   ]
+  },
+  {
+   "key": "completeness",
+   "checked": 36,
+   "verdict": "Not ready: the milestone table leaves agreed work with no owner, and the first fix is the M5 row, whose exit test removes no Events or Connection line although all seven \"Read, not run\" defects sit there. Covered as written: 1 (Phase 0, decision 22), 2 (M2 and M3), 6 (Phase B), 8's fixtures (Phase A), 5's shrunk case (decisions 14, 15) and dev-mode check (design step 8 in M3), 10's readout (M2), reply, one-time message and version check (M5), and handcar's pins (Phase D); all twelve design steps exist with the cited meaning and the three links resolve. Missing or half-covered, each with paste-ready text below: 3, 4, 5's colour per rule and per-hand-off values, 7's vocabulary, split, deletions and server-stated facts, 8's generated wire types, 9's filing, 10's method arguments, dialect, library use, session and Mount rules and the other apps' pins, and 11.",
+   "minor": [
+    {
+     "quote": "| M4 Client update path | Design step 10, one way to change a list, one rule for state the server does not render | No such line is left under stages 8 to 11 |",
+     "problem": "Four agreed client items have no row: decisions from the client's rules (3, and 4 needs them to show which rule fired in the browser), the split of `updateDOM` (7), deletion of unused client features (7), and facts the server states in place of client guesses (7). M2 covers only \"each decision the server makes\", so the client half of step 4 is unassigned. The client half of step 2 is listed under M3 Server.",
+     "evidence": "docs/design/update-flow.md :: \"What to change\" step 4: \"The client keeps the reason it already computes.\" Step 10 reads \"tag values in Decode, keep one list-op interpreter, keep the page out of Merge, and make Render pure\" and names no split and no feature deletion. client-study-verdicts.md entries [17] (split `updateDOM`), [22] and [29] (features nothing uses), [3], [5] and [8] (facts from the server).",
+     "replacement": "| M4 Client update path | Design step 10 and the client halves of steps 2 and 4. `updateDOM` split into stage functions. One way to change a list, and one rule for state the server does not render. Facts from the server in place of client guesses. Client features that no app uses are deleted. | No such line is left under stages 8 to 11 |",
+     "severity": "minor"
+    },
+    {
+     "quote": "| M6 Visualiser | A tool that shows one update from the action to the changed element, with the checks from M1 | The cause of a large update is found without reading framework code |",
+     "problem": "The row leaves out three agreed properties of the tool: it points at real framework code and names the rule that fired (4), it shows each hand-off beside a value made by other code (5), and it gives each rule a colour over random cases (5). No other row or gap holds them. M1 compares only the last hand-off, the page against `html/template`.",
+     "evidence": "The word \"colour\" appears nowhere in the plan or the design document outside the Mermaid style lines (`grep -n -i 'colour\\|color'`). memory project_pipeline_visualiser_goal.md: \"The picture must come from the running code: each rule returns a decision that the tool reads.\" Plan decisions 3 and 4 compare rebuilt HTML and the page only.",
+     "replacement": "| M6 Visualiser | A tool that shows one update from the action to the changed element, through the server and the browser stages. Each step links to the framework code and names the rule that fired. Each hand-off stands beside a value made by other code. Each rule gets a colour over the random cases of M1. | The cause of a large update is found without reading framework code |",
+     "severity": "minor"
+    },
+    {
+     "quote": "- The defects that the design document marks **Read, not run** belong to no phase here. The milestone that rewrites a stage confirms each with a test and fixes it.",
+     "problem": "The agreement was that bugs found on the way are filed and then fixed in the refactor. None of the seven is filed, and the gap sets no step to file them. #622 is still open although v0.39.7 fixed it.",
+     "evidence": "`gh issue list --state open` in client (33 issues) and core (10 issues): no issue for the Ctrl-click link, the failed POST, the failed first-tree GET, the `popstate` listener, `FormDisabler.enable`, the unanswered failed render or the `autoReconnect` path. Core #622 is open; design line 1221 says \"fixed in v0.39.7\". memory project_pipeline_visualiser_goal.md: \"Bugs found on the way are filed and fixed during the refactor (#622).\"",
+     "replacement": "- The defects that the design document marks **Read, not run** belong to no phase here. Phase 0 files one issue for each, writes its number on the line and closes #622. The milestone that rewrites the stage confirms each with a test and fixes it.",
+     "severity": "minor"
+    },
+    {
+     "quote": "- **Audit:** the code names in the design document still match core and client `main`.",
+     "problem": "One defect from the client study has no line in the design document, so no milestone exit covers it: the two fallback parses in `updateDOM` skip the `DOMParser` step that client #72 added. The other defects in the study's two lists each have a line (975, 964, 1163, 579, 687, 1176, 965, 978, 535).",
+     "evidence": "client/livetemplate-client.ts lines 2503 and 2526: `tempWrapper.innerHTML = this.treeRenderer.renderState();` with no `<script>` test, against the `DOMParser` branch at line 2029. `grep -n 'DOMParser' docs/design/update-flow.md` finds nothing. client-study-verdicts.md, MISSING: \"the two fallback parses at livetemplate-client.ts L2486 and L2509 skip the DOMParser step from #72\". Client `main` is now `e8c3323 chore(release): v0.39.6`; the design document was checked against v0.39.5.",
+     "replacement": "- **Audit:** the code names in the design document still match core and client `main`, which is now v0.39.6. Every defect in the client study has a **Not true today** line. One is missing: the two fallback parses in `updateDOM` skip the `DOMParser` step of client #72. Add it under Patch DOM.",
+     "severity": "minor"
+    },
+    {
+     "quote": "- `docs/design/update-flow.md` (new?): lands in Phase 0 (22); Phase B deletes the key lines under Build, Diff and Merge.",
+     "problem": "Diff has no key line under **Not true today**. Of the three key lines, Phase B makes only one fully true; the other two keep a true half (the key is still found twice; the key slot is still kept twice). Two promise rows state the old rule, that the key equals the text the browser holds, and name the test Phase B renames. The composite-key bullet under \"What to change\" also goes stale.",
+     "evidence": "docs/design/update-flow.md lines 382 to 386 (Diff): no key line. Line 320 (Build): \"A key is made twice when it is one slot ... decodes the value with `html.UnescapeString`\". Line 321 (Build): \"Keys from key rules 1 and 3 are not decoded\". Line 640 (Merge): \"The key slot is kept twice, in the list's `m.idKey` and in `rangeIdKeys`\". Promise rows at lines 311 and 376 cite `TestGetItemKey_DecodesHTMLEscapedKey`. Line 1220: \"still loses rows in a reorder on core v0.39.7\".",
+     "replacement": "- `docs/design/update-flow.md` (new?): lands in Phase 0 (22). Phase B deletes the line \"Keys from key rules 1 and 3 are not decoded\" under Build. It cuts the decode clause from the two other key lines, under Build and Merge. It rewrites the two promise rows that name `TestGetItemKey_DecodesHTMLEscapedKey`, under Build and Diff, and the composite-key bullet under What to change.",
+     "severity": "minor"
+    },
+    {
+     "quote": "16. The generator starts narrow: text and plain attributes, and keys that differ. Each shape it leaves out is listed in the test file beside the design step that owns it.",
+     "problem": "Some left-out shapes have no design step. Alternative 16 names `template.URL` with `&`: that is escaping by context, and none of the twelve steps makes it true. The rule cannot be followed for such a shape as written.",
+     "evidence": "docs/design/update-flow.md line 323 (Build, Not true today): \"`valueToString` escapes every slot the same way, while html/template escapes by context.\" The \"Makes true\" column of \"What to change\" has no entry for it; step 1 only adds the test.",
+     "replacement": "16. The generator starts narrow: text and plain attributes, and keys that differ. Each shape it leaves out is listed in the test file beside the design step that owns it, or beside its **Not true today** line when no step does.",
+     "severity": "minor"
+    },
+    {
+     "quote": "21. A framework bug that handcar's browser suite finds gets a wire fixture first, then its fix in core or the client.",
+     "problem": "The rule covers only handcar's suite. The fixtures of Phase A and the random test of Phase C can also find a framework bug, and decision 15 makes both repos replay the saved case from then on. The plan does not say whether such a bug is fixed in M1 or waits for the design step that owns it, so a found case can leave CI red with no rule.",
+     "evidence": "Plan decision 15: \"A failure is saved as a wire fixture ... Both repos replay it from then on.\" Agreed item 9 and memory project_pipeline_visualiser_goal.md: bugs found on the way are filed and fixed during the refactor.",
+     "replacement": "21. A framework bug that any check of M1 finds gets an issue and a wire fixture first. Its fix lands in core or the client in the same phase. When a later design step owns the fix, the fixture waits in the issue and the generator leaves the shape out (16).",
+     "severity": "minor"
+    },
+    {
+     "quote": "- Only one browser suite runs at a time.",
+     "problem": "The plan has no line for the blog notes. The owner asked on 2026-12-20 for notes kept in a separate document, with a Story log row after each session on the refactor. An executing session that reads only the plan will skip it.",
+     "evidence": "`grep -n -i blog docs/plans/update-flow-m1.md` finds nothing. memory reference_visualiser_blog_notes_doc.md: \"after each work session on the visualiser or the pipeline refactor, add a row to the doc's Story log (newest first) and update the evidence and tracker sections.\"",
+     "replacement": "ADD under Constraints: - After each phase, the session adds a Story log row to the blog notes document, \"Blog notes: a pipeline visualiser for LiveTemplate\", with the phase's **Learn** lines.",
+     "severity": "minor"
+    },
+    {
+     "quote": "## Known gaps",
+     "problem": "Calling a method with an argument in a template is an agreed app cost with no owner. The design document gives it no step, and its Data rules state the refusal as the intended behaviour, so no **Not true today** line and no milestone exit covers it.",
+     "evidence": "docs/design/update-flow.md :: \"What apps work around\", row 4: \"Call a method with an argument in a template | ... | Data\", under \"The other four have no step yet\". Data rule 3 (line 240): \"When a method takes arguments, or the template never names it: do not call it.\" app-impact-digest.md line 447: \"no method can take an argument ... still yes\".",
+     "replacement": "ADD under Known gaps: - A method with an argument in a template has no design step and no milestone. The Data rules in the design document refuse it. The M3 plan decides it.",
+     "severity": "minor"
+    },
+    {
+     "quote": "Each milestone ends with a deletion: lines under **Not true today** in the design document, or code an app wrote to work around the framework.",
+     "problem": "The M6 row ends with no deletion, so the sentence is false for one of the six rows.",
+     "evidence": "M6 \"Done when\": \"The cause of a large update is found without reading framework code\". It names no line and no app code that goes.",
+     "replacement": "Each milestone before M6 ends with a deletion: lines under **Not true today** in the design document, or code an app wrote to work around the framework.",
+     "severity": "nit"
+    }
+   ]
+  },
+  {
+   "key": "rules",
+   "checked": 118,
+   "verdict": "Not ready yet. The plan is inside the budget (about 181 signal lines against the cap of 250), the sections are in the required order, every unmarked path exists on main in its repo, every missing path is marked `new?`, no box is ticked, and `handcar check` passes. That check ran only three built-in rules (filler words, sentence length, weasel words), because `~/.config/handcar/checks` does not exist. Fix first the three places where Phase B to D cannot run as written: the Phase C red test names the wrong key form, handcar is sent to a core release that cannot hold decision 20, and the client CI has no matching core branch. Then fix the rule breaches: Phase 0 needs `/simplifyplan` in place of `/simplify`, five criteria name no command, Phase B has no diagram, and no criterion checks the deletions that decision 22 promises.",
+   "minor": [
+    {
+     "severity": "minor",
+     "quote": "12. A new client with an old core is not supported. The client patch is released first, then a core patch that moves `ClientVersion`, both in one sitting.",
+     "problem": "Rule: a diagram sits beside each decision that involves several parts or steps. Phase B has three repos, two branches, two releases and two runs of the lvt test, and it has no diagram. Yes, one is missing here.",
+     "evidence": "learned-writing: \"In plans, draw a diagram ... beside each design decision that involves several parts or steps\". learned-docs: fence at top level, no quotes, apostrophes or parentheses in labels. The labels below hold none.",
+     "replacement": "ADD after decision 12, at top level, not indented:\n\nThis diagram shows the order of Phase B. Nothing else is released or tested between the two releases.\n\n```mermaid\n%%{init: {\"theme\": \"base\", \"themeVariables\": {\"primaryColor\": \"#FFFFFF\", \"primaryBorderColor\": \"#CED6DF\", \"primaryTextColor\": \"#0F1A2B\", \"lineColor\": \"#5A6472\", \"fontSize\": \"15px\"}}}%%\nflowchart LR\n    core1[\"Core branch: drop the decode, write the key fixtures again\"] e1@--> both[\"Both branches pass CI together, and lvt passes with a scratch go.work\"]\n    client1[\"Client branch, same name: decodeKey and text equality\"] e2@--> both\n    both e3@--> rel1[\"Release the client patch\"]\n    rel1 e4@--> rel2[\"Core moves ClientVersion, then release the core patch\"]\n    rel2 e5@--> lvt1[\"lvt moves go.mod and runs the escaped key test on the published pair\"]\n    e1@{ animate: true }\n    e2@{ animate: true }\n    e3@{ animate: true }\n    e4@{ animate: true }\n    e5@{ animate: true }\n    classDef server fill:#FBF1DC,stroke:#A8741A,stroke-width:2px,color:#0F1A2B\n    classDef browser fill:#E3EAF2,stroke:#2F5D8A,stroke-width:2px,color:#0F1A2B\n    classDef check fill:#E4F0E6,stroke:#3B7A4A,stroke-width:2px,color:#0F1A2B\n    class core1,rel2 server\n    class client1,rel1 browser\n    class both,lvt1 check\n```"
+    },
+    {
+     "severity": "minor",
+     "quote": "- [ ] `handcar check docs/design/update-flow.md docs/plans/update-flow-m1.md` passes.\n  - [ ] The owner signs off the plan PR.",
+     "problem": "Phase 0 breaks three rules. Its first criterion is not `/simplify`. `/simplify` makes no sense here, because it rewrites code and Phase 0 has none. The owner's rule for a plan is `/simplifyplan`, then the plan PR, then `/planprcommentsfix`, then signoff. The signoff line names no command. The block also has no Implementation and no Learn line.",
+     "evidence": "the owner's plan rules, Delivery: \"`/simplifyplan` \u2192 open plan PR \u2192 `/planprcommentsfix` \u2192 signoff \u2192 merge\". the plan-simplify command: \"`/simplify` for plans ... Run it before a plan PR is opened\". Rule: each criterion \"names a command, test, or symbol\". I ran the handcar command: both files print `3/3 checks passed`, exit 0.",
+     "replacement": "- **Audit:** the code names in the design document still match core and client `main`.\n- **Implementation:** decision 22.\n- **Acceptance**\n  - [ ] `/simplifyplan docs/plans/update-flow-m1.md` runs before the plan PR opens. It takes the place of `/simplify`, which is for code.\n  - [ ] `handcar check docs/design/update-flow.md docs/plans/update-flow-m1.md` passes.\n  - [ ] `/planprcommentsfix` ends with no open comment on the plan PR.\n  - [ ] The owner signs off in a comment on the plan PR. After the merge, `gh pr view --json state -q .state` prints `MERGED`.\n- **Learn:**"
+    },
+    {
+     "severity": "minor",
+     "quote": "A benchmark of a 1,000-row list with escaped keys is no slower than on v0.39.7, and `python3 scripts/bench_gate.py comparison.csv` prints `status=pass`.",
+     "problem": "The criterion names no benchmark, and none exists for escaped keys. The gate cannot stand in for it: it does not gate time, and a new benchmark has no row in the baseline. The Phase D line \"An update of a 2,000-line diff is no slower than on core v0.27.1\" has the same fault, and handcar has no benchmark at all. `TestRangeAssignsOwnVars (new)` has no file in Files.",
+     "evidence": "core main scripts/bench_gate.py docstring: \"sec/op is deliberately NOT gated\". `git grep 'func Benchmark.*(Escap|Key)'` in core finds only `BenchmarkJSONEncoder_NoHTMLEscape`. `git grep 'func Benchmark' main` in handcar finds nothing. core has no internal/parse/vars_test.go.",
+     "replacement": "Phase B:\n  - [ ] `BenchmarkRangeDiff_EscapedKeys` (new, 1,000 rows) runs with `-count=10` on v0.39.7 and on the branch. `benchstat` shows sec/op no higher.\n  - [ ] `python3 scripts/bench_gate.py comparison.csv` prints `status=pass`.\n\nPhase D:\n  - [ ] `BenchmarkDiffViewUpdate` (new, 2,000 lines) runs in handcar on core v0.27.1 and on the new pair. `benchstat` shows sec/op no higher, with `templates/diffview.tmpl` unchanged. A trial before this plan measured 450 ms against 350 ms with no fix.\n\nADD under Files to modify:\n- livetemplate `internal/diff/range_ops_bench_test.go`: `BenchmarkRangeDiff_EscapedKeys` (8).\n- livetemplate `internal/parse/vars_test.go` (new?): `TestRangeAssignsOwnVars` (20).\n- handcar `diffview_bench_test.go` (new?): `BenchmarkDiffViewUpdate` (20)."
+    },
+    {
+     "severity": "minor",
+     "quote": "- `docs/design/update-flow.md` (new?): lands in Phase 0 (22); Phase B deletes the key lines under Build, Diff and Merge.",
+     "problem": "Decision 22 says each phase deletes the **Not true today** lines it makes true, and the plan says each milestone ends with a deletion. No acceptance criterion in any phase checks it, so the plan does not test its own claim. The Files line is also inexact: Diff has no key line under **Not true today**. Its key text is a table row that names the test Phase B renames.",
+     "evidence": "docs/design/update-flow.md: key lines under Build at lines 320 and 321, under Merge at line 640. The Diff list at lines 382 to 386 has none. Table rows at lines 311 and 376 name `TestGetItemKey_DecodesHTMLEscapedKey`. Line 1220 says the composite key \"still loses rows\". Line 313 says \"Nothing on random templates\".",
+     "replacement": "- `docs/design/update-flow.md` (new?): lands in Phase 0 (22). Phase B rewrites the two key lines under Build, the key line under Merge, the two table rows that name `TestGetItemKey_DecodesHTMLEscapedKey`, and the composite-key bullet under What to change. Phase C rewrites the row that says nothing runs on random templates.\n\nADD under Phase B Acceptance:\n  - [ ] `grep -n 'TestGetItemKey_DecodesHTMLEscapedKey\\|are not decoded\\|still loses rows' docs/design/update-flow.md` finds nothing.\n\nADD under Phase C Acceptance:\n  - [ ] `grep -n 'Nothing on random templates' docs/design/update-flow.md` finds nothing."
+    },
+    {
+     "severity": "minor",
+     "quote": "| M5 Events and Connection | Design steps 11 and 12, a reply to an action, a one-time message from the server, a version check | tinkerdown deletes its copy of the event layer |",
+     "problem": "The six-milestone table breaks two rules. Rows M2 to M6 are future-milestone designs: they name work that no step of the design document holds, and they ask the reviewer to judge milestones that have no plan. The M1 row repeats the tracker, and its \"Done when\" names no deletion, although the section opens with \"Each milestone ends with a deletion\". The table does not stay inside the rules. The Contract section does: the fixture file, the key rule and the lists are a spec that two repos must match.",
+     "evidence": "the owner's plan rules delete list: \"future-milestone designs\"; \"Write M2's plan when M1 lands\". docs/design/update-flow.md line 1188: \"The other four have no step yet\", which covers the reply, the one-time message and the version check. The design document has no milestone table, so this table is the only copy.",
+     "replacement": "## Where M1 sits\n\nM1 is step 1 of [What to change](../../../design/update-flow.md#what-to-change) and the wire half of step 6. It ends with two deletions: the client's old corpus, and the key lines under **Not true today**. Five later milestones cover the other steps. Each gets its own plan when the one before it lands.\n\nMove rows M2 to M6 to the design document, as a table under What to change. Phase 0 lands them there, where the reviewer judges them with the steps."
+    },
+    {
+     "severity": "minor",
+     "quote": "the six shapes of design step 1 and the characters `\"`, `&`, `<`, `>` and `'` (16).",
+     "problem": "Three lists are given as counts or left out. The rule says to list members, because a count hides the missing one. The scout's own list of \"seven places\" has eight names: it adds `spaceRows`. Decision 16 sends the shapes left out to the test file, so the reviewer cannot judge them.",
+     "evidence": "the owner's plan rules \u00a7 7: \"enum members (list them \u2014 the reviewer's job is finding the missing one, which a count destroys)\". Design step 1 lists six shapes; plan-scouts.md line 41 lists a different six. plan-scouts.md lines 282 and 299 name the places and add `spaceRows :: itemOf`. Lines 82, 83 and 106 name the shapes to leave out.",
+     "replacement": "- `internal/fuzz/generators/template.go :: GenTemplate`, `internal/fuzz/generators/state.go :: genStringValue`: a page that is only a list, a list with `{{else}}`, a list that starts empty, rows without keys, a key made of text and a value, a list inside a row, and the characters `\"`, `&`, `<`, `>` and `'` (16).\n\n- `state/range-dom-applier.ts`: `decodeKey` where a tree key meets a page row: `canApplyTargeted`, `findRows`, `byPageOrder`, the `i` anchor in `apply`, `applyRemove`, `applyUpdateRow`, `applyReorder` and `spaceRows`. `rowByKey` and `keyOf` keep taking page keys (9).\n\nADD under Contract:\nShapes the first generator leaves out: values in `href`, `style`, `script` and event attributes, `template.URL` with `&`, typed values such as `template.HTML`, repeated keys, and data that is a struct. The test file names the design step that owns each."
+    },
+    {
+     "severity": "minor",
+     "quote": "\"state\": {\"A\": [\"a\\\"b\", \"c&d\", \"e\"]},",
+     "problem": "The Contract example does not agree with itself: the state has three rows and the `html` has one. A reader of the spec cannot tell which is right. Two more things that two repos must match are missing: the request and reply of the oracle session (decision 13), and what a person does when the random test fails (decision 15).",
+     "evidence": "Plan Contract block: `html` is `<ul><li data-key=\"row-a&#34;b\">a&#34;b</li></ul>`. Rule: Contract holds \"code that IS the spec another system must match\". learned-writing: \"show concretely what the user will write and run\". The session shape below follows today's `{oldTree, diff}` and `{html, tree, error}` lines in `ts_oracle.go :: ApplyDiffRaw`; the author must confirm the field names.",
+     "replacement": "      \"state\": {\"A\": [\"a\\\"b\"]},\n\nADD under Contract, after the key rule:\nThe oracle session, one JSON line each way:\n\n| Core sends | The oracle answers |\n|---|---|\n| `{\"open\": \"<case>\"}` | `{\"session\": 1}` |\n| `{\"session\": 1, \"message\": {tree, meta, title}}` | `{\"page\", \"html\", \"warnings\", \"error\"}` |\n| `{\"session\": 1, \"close\": true}` | `{}` |\n| `{oldTree, diff}` | `{html, tree, error}`, as today |\n\nADD to the commands block:\ngo test -run TestFuzzUpdateParity .                  # on a failure it writes testdata/wire/found-<name>.json: commit it with the fix"
+    },
+    {
+     "severity": "minor",
+     "quote": "14. alternative: none considered.",
+     "problem": "Three \"none considered\" entries are not honest: the scouts recorded an alternative and the fact that decides it for decisions 6, 14 and 19. Decision 14 also carries its own reason (\"so that a failure is shrunk\"), which belongs in the appendix. Entry 21 is fair.",
+     "evidence": "plan-scouts.md line 12: today's loops report through the outer `*testing.T` and cannot shrink or save a failure. Line 104: the client change lands first \"or the workflow needs a matching-branch step\". Line 452: budgets allow 50 percent growth and date from 2026-11-27.",
+     "replacement": "6. alternative: merge the client change to `main` before the core PR opens. because: a core PR that changes the wire stays red until then, and the job already takes matching lvt and docs branches.\n14. alternative: today's loops, seeded by `math/rand`, that fail through the outer `*testing.T`. because: rapid cannot cut such a failure down or save it.\n19. alternative: write the budgets once, on the new versions. because: a budget allows 50% growth and the file dates from 2026-11-27, so one diff would mix old drift with this move.\n\nDecision 14 becomes:\n14. The template, the states and the steps are drawn from `*rapid.T`, and the test fails through it."
+    },
+    {
+     "severity": "minor",
+     "quote": "# Plan: M1, a test net under the update pipeline",
+     "problem": "\"Net\" is a coined word. It is used four times and never explained. A newcomer reads \"net\" as network.",
+     "evidence": "learned-docs: \"Use plain, everyday words a newcomer already knows. Replace coined or opaque phrases\". Uses: the title, \"M1 Net\", \"the net that Phases A and C build\", \"the net is green and tests nothing\".",
+     "replacement": "# Plan: M1, tests that every later change to the update pipeline must pass\n\n| M1 Tests | ...\n\nThis diagram shows the checks that Phases A and C build.\n\n- **High: the checks are green and test nothing.**"
+    },
+    {
+     "severity": "minor",
+     "quote": "13. The random test drives the whole client. The oracle gains a session that keeps one client and one jsdom page for a case, and returns the page, the rebuilt HTML and the client's warnings.",
+     "problem": "Four house words are used before the plan says what they mean: \"oracle\" (14 uses), \"replay\" (10), \"pair\" (5) and \"pin\" (8). Each needs its meaning at first use.",
+     "evidence": "learned-docs plain-words rule. First uses: \"replays\" in the tracker row A, \"pair\" in the M1 row, \"oracle\" in decision 13, \"pins\" in decision 19. The design document's word list defines none of them.",
+     "replacement": "Tracker row A: Wire fixtures: core saves real messages in files, and the client replays them: it applies them in order to a page\n\n12. A new client with an old core is not supported. The client patch is released first, then a core patch that moves `ClientVersion`, both in one sitting. These two releases are the new pair.\n\n13. The random test drives the whole client through the oracle: `client/oracle-server.js`, a Node script that core's tests start to run client code. The oracle gains a session: one client and one jsdom page for a case. It returns the page, the rebuilt HTML and the client's warnings.\n\n19. handcar's byte budgets are written twice: on the versions handcar names today, as a baseline commit, then on the new pair. Only the second diff is reviewed.\n\n- [ ] High, D. handcar's browser suite is green on the versions it names today. Run `make e2e` once before the versions move."
+    },
+    {
+     "severity": "minor",
+     "quote": "14. The template, the states and the steps are drawn from `*rapid.T`, and the test fails through it, so that a failure is shrunk.",
+     "problem": "\"Shrunk\" means two things. In the design document a shrunk list is one whose rows the server dropped from the record. Here it means that rapid cuts a failing case down. \"The scout\" and \"the scout's probe\" (four uses) name agents that the reader never met. \"Red first\", \"envelope\" and \"the tree path\" are also unexplained.",
+     "evidence": "docs/design/update-flow.md, Words used on this page: \"Shrunk list: a list in the record whose rows the server dropped to use less memory\". Plan lines with \"scout\": assumptions 1 and 4, the Phase D speed criterion, alternative 20.",
+     "replacement": "- [ ] A planted bug is found and cut down to a small case: with `internal/diff/helpers_range.go :: keptOrderChanged` returning false, the test fails and prints a case of a few rows. The change is reverted.\n13. alternative: Go writes random cases to files and jest replays them. because: rapid could not cut a failing case down.\n- [ ] High, A. The full `{tree, meta, title}` object with a statics table replays in jsdom. The trial before this plan used `ExecuteUpdates` output, which has neither.\n- [ ] High, A. `New` with an explicit source, `Parse` and `Clone` build a tree and do not fall back to cutting HTML. The test asserts `hasInitialTree` after the first update.\n- [ ] High, B. ... a value in a URL attribute. Only strings were tried before this plan.\n20. alternative: handcar declares the two variables again in its template, which measured 340 ms in a trial. because: every app with a variable in a row pays the same cost.\n  - [ ] Fails before the fix: the `composite-key` fixture fails the page check and passes the rebuilt-HTML check.\n2. alternative: the tree that `ExecuteUpdates` returns. because: it has no statics table and no `{tree, meta, title}` object around it, so the replay would skip two client steps."
+    },
+    {
+     "severity": "minor",
+     "quote": "**Row keys (Phase B)**",
+     "problem": "The plan never says what is broken today. The reader meets five decisions about key forms, then \"the Phase B bug\" in the Phase D audit, and finds the bug only in alternative 3. The block does not lead with its point.",
+     "evidence": "learned-docs: \"Lead each section with its point\". docs/design/update-flow.md line 1220: \"A key made of text plus a value, such as `data-key=\\\"row-{{.ID}}\\\"`, still loses rows in a reorder on core v0.39.7.\"",
+     "replacement": "ADD under **Row keys (Phase B)**, before decision 8:\n\nToday a key made of text and a value, such as `data-key=\"row-{{.ID}}\"`, loses rows in a reorder when the value holds `\"`, `&`, `<`, `>` or `'`. The server and the browser name the row differently. Decisions 8 to 12 give a key one form."
+    },
+    {
+     "severity": "minor",
+     "quote": "5. A missing sibling checkout skips the test on a developer machine and fails it in CI.",
+     "problem": "Decision 5 and known gap 3 disagree: the gap says the oracle tests skip in core's `Tests` workflow, which is CI. The same fact is also stated three times: in known gap 3, in alternative 5 and in risk 1. Risk 2 repeats decision 12.",
+     "evidence": "Rule: \"Point, don't copy\" and learned-docs \"Say each thing once\". Plan known gap 3: \"Core's own `Tests` workflow has no client, so the oracle tests skip there.\" Alternative 5: \"every oracle test skips in core's `Tests` workflow today\". Risk 2: \"Act: release both in one sitting\".",
+     "replacement": "5. When the other repo is not checked out beside this one, the test skips on a developer machine. It fails in the two CI jobs that check out both repos: core's `test-lvt` and the client's `test`.\n\n5. alternative: skip everywhere. because: nobody saw the skips that known gap 3 describes.\n\n- **High: the checks are green and test nothing.** A missing checkout turns each check into a skip, and the oracle runs an old build without a word. Act: decision 5, a build step before the oracle, and acceptance lines that read the run log.\n\nRisk 2, last sentence: Act: decision 12, and run no other suite between the two releases."
+    },
+    {
+     "severity": "minor",
+     "quote": "Red first: the `composite-key` fixture fails the page check on client v0.39.5 and passes the rebuilt-HTML check.",
+     "problem": "The version is stale and the line names no command. Client `main` is v0.39.6 since the scouts ran. Core still names 0.39.5 in `ClientVersion`.",
+     "evidence": "client main: `git log` top commit `e8c3323 chore(release): v0.39.6`, package.json `\"version\": \"0.39.6\"`. core main client_assets.go: `const ClientVersion = \"0.39.5\"`.",
+     "replacement": "  - [ ] Fails before the fix: on client `main` without the change, `npx jest wire-fixtures -t composite-key` fails the page check and passes the rebuilt-HTML check."
+    },
+    {
+     "severity": "minor",
+     "quote": "- [ ] The 27 tests that use `ApplyDiffRaw` pass with none skipped.",
+     "problem": "The line names no command, and the count is of tests that reach the oracle, not of tests that call `ApplyDiffRaw`. Three decisions of Phase C also have no criterion: the saved failure file (15), the list of shapes left out (16) and the 15 seconds (17). The `.gitignore` line has none either.",
+     "evidence": "plan-scouts.md line 22: \"27 root tests in 6 files reach the oracle\"; line 98 gives the command. `git grep ApplyDiffRaw main -- '*_test.go'` in core finds 12 lines in 2 files. Rule: every criterion names a command, test or symbol.",
+     "replacement": "  - [ ] `go test -count=1 -run 'TSOracle|TestRange|TestNested|TestStaticsTable|TestContiguousInsert' .` shows no FAIL and no SKIP for the 27 tests that reach the oracle.\n  - [ ] The planted bug also writes a file that `ls testdata/wire/found-*.json` lists, and `go test -run TestWireFixtures .` replays it.\n  - [ ] `grep -c 'design step' update_parity_test.go` counts one line for each shape left out under [Contract](#contract).\n  - [ ] The line for `TestFuzzUpdateParity` in `go test -v -run TestFuzzUpdateParity .` shows under 15 seconds.\n  - [ ] `git check-ignore testdata/rapid/x` prints the path."
+    },
+    {
+     "severity": "minor",
+     "quote": "- [ ] `bash scripts/release.sh` in core accepts the client pin (`check_client_pin`).",
+     "problem": "Phase B has a criterion for the core release only. The client release comes first and has none. The core script refuses a pin ahead of the published client, and npm publishes from CI after the tag, so the core release must wait for npm. No assumption or criterion says so.",
+     "evidence": "client scripts/release.sh line 409: \"npm publishing is intentionally NOT done here. It runs in CI via .github/workflows/publish.yml\". plan-scouts.md line 255: `check_client_pin` refuses a pin ahead of the published client; line 319: the publish delay was not read.",
+     "replacement": "ADD before the core release line:\n  - [ ] `bash scripts/release.sh` in the client releases the patch, and `npm view @livetemplate/client version` prints it before the core release starts.\n\nADD under Assumptions:\n- [ ] Medium, B. The client's `publish.yml` puts the new version on npm within minutes of the tag."
+    },
+    {
+     "severity": "minor",
+     "quote": "- `go.mod`: the core release of Phase B.",
+     "problem": "Floor rule: every file in Files carries a decision or a criterion. lvt's `go.mod` carries neither. Four files that the decisions change are also missing from Files: the client's `CHANGELOG.md` and `package-lock.json`, and the `test:reconstruction` script in the client's `package.json`. handcar's `CLAUDE.md` has no check. `utils/decode-key.ts` shares one `new?` mark with the path after it.",
+     "evidence": "client main package.json line 13: `\"test:reconstruction\": \"jest test-reconstruction\"`. client CHANGELOG.md keeps a curated section that `release.sh` ships. handcar main CLAUDE.md line 63 says \"the 18 `*.html.golden`\" and line 71 names v0.18.1. Rule: \"every file named in \u00a7 Files must have \u22651 decision or acceptance criterion attached\".",
+     "replacement": "lvt:\n- `go.mod`: the core release of Phase B (12).\n\nclient:\n- `utils/decode-key.ts` (new?), `tests/decode-key.test.ts` (new?): `decodeKey` (10).\n- `oracle-server.js`, `package.json`, `package-lock.json`: the session, `jsdom` as a direct dev dependency, and the `test:reconstruction` script goes (7, 13).\n- `CHANGELOG.md`: one entry for the key change (12).\n\nADD under Phase B Acceptance:\n  - [ ] `go list -m github.com/livetemplate/livetemplate` in lvt prints the Phase B core release.\n\nADD under Phase D Acceptance:\n  - [ ] `grep -n '18 `\\*.html.golden`\\|v0.18.1' CLAUDE.md` finds nothing in handcar."
+    },
+    {
+     "severity": "minor",
+     "quote": "8. alternative: core decodes the key. because: Go's decoders differ from a browser's attribute parser in five kinds of input, and decoding made lists with escaped keys 30% slower.",
+     "problem": "The 30% figure has no source. It is in no scout note and not in the design document, and no benchmark for escaped keys exists. \"Five kinds\" is a count with no list.",
+     "evidence": "`grep -n '30%' docs/design/update-flow.md` and the same grep on plan-scouts.md find nothing. The design document repeats \"five kinds of input\" at line 1238 and does not list them. learned-docs: \"Back every claim ... attach the evidence\".",
+     "replacement": "8. alternative: core decodes the key. because: Go's decoders differ from a browser's attribute parser, so a decoded key can name a row the page does not have. `html.UnescapeString` turns `1&notes` into `1\u00aces`. Decided by the owner on 2026-12-20."
+    },
+    {
+     "severity": "minor",
+     "quote": "- Only one browser suite runs at a time.",
+     "problem": "The owner's rule for browser tests is missing from Constraints. Phase B adds a chromedp test in lvt, and the house plan states the rule for every such test.",
+     "evidence": "the owner's plan rules: \"e2e chromedp tests must have access to 1. browser console logs. 2. server logs 3. websocket messages 4. rendered html\". docs/plans/issue-473-m3.md: \"Every chromedp test captures console logs, server logs, WebSocket frames and the rendered HTML.\"",
+     "replacement": "ADD under Constraints:\n- Every chromedp test captures console logs, server logs, WebSocket frames and the rendered HTML. That covers `TestE2E_EscapedItemKeys`."
+    },
+    {
+     "severity": "nit",
+     "quote": "- Client work happens in its own worktree. Another session uses the client checkout.",
+     "problem": "Two constraints put the effect before the cause, or state a fact with no rule. The Redis line does not say what a session must do.",
+     "evidence": "learned-writing: \"Put the cause before the effect: state the reason first and attach it to the claim it supports\". the owner's plan rules \u00a7 5: Constraints say what must not break.",
+     "replacement": "- Because another session uses the client checkout, client work happens in its own worktree.\n- Because core's full suite starts Redis containers when Docker runs, a local run uses a `-run` filter. Pre-commit and CI run the full suite."
+    },
+    {
+     "severity": "nit",
+     "quote": "## Files to modify",
+     "problem": "Three small gaps. The numbers in brackets are never explained. \"High, A.\" in Assumptions is never explained. Risks carry a severity and no status, and the owner's rule asks for both on each risk.",
+     "evidence": "learned-docs: \"Lead each section with its point\". learned-writing: \"Keep open questions, assumptions and risks in one tracker, each with a severity (high, medium, low) and a status\".",
+     "replacement": "ADD under ## Files to modify:\nThe number in brackets is the decision that the file carries.\n\nADD under ## Assumptions to verify before building:\nEach line gives its severity, then the phase whose Audit checks it.\n\nIn Risks, start each line with a status box, for example:\n- [ ] **High: the checks are green and test nothing.**"
+    },
+    {
+     "severity": "nit",
+     "quote": "client e5@--> page[\"Page HTML\"]",
+     "problem": "The diagram shows one check and decision 3 names two: the HTML the client rebuilds, and the page. The second is the one that finds the composite-key bug, so the picture should show both. The labels hold no quotes, apostrophes or parentheses, and the fence is at top level.",
+     "evidence": "Plan decision 3: \"After every step it checks the HTML the client rebuilds and the page.\" Alternative 3: the rebuilt HTML is right and the page loses 4 of 5 rows.",
+     "replacement": "    client e5@--> page[\"Page HTML and the HTML the client rebuilds\"]\n    page e7@--> same{\"Both equal the expected HTML after every step\"}"
+    }
+   ]
+  }
+ ],
+ "serious": [
+  {
+   "index": 0,
+   "from": "core",
+   "severity": "blocker",
+   "quote": "18. One handcar PR moves core and client together, to the pair that Phase B releases.",
+   "problem": "Decision 20 fixes the slow diff view in core during Phase D, after the Phase B release. handcar builds a released core (go.mod pin, GOWORK=off). So the Phase D line \"no slower than on core v0.27.1, with templates/diffview.tmpl unchanged\" cannot pass on the Phase B pair. The plan schedules no second core release.",
+   "evidence": "Plan tracker: Phase B releases, Phase D holds decision 20. Scout (ran): on v0.39.7 an update of a 2,000-line diff takes 450 ms against 350 ms on v0.27.1. livetemplate/internal/parse/range.go :: iterateSlice still has `n >= parallelIterateThreshold && !assignsVars(node.List)`. The fix changes no wire bytes, so it can ship in the Phase B release.",
+   "replacement": "18. One handcar PR moves core and client together, to the pair that Phase B releases. The core PR for decision 20 merges before that release.\n\nAlso: in the tracker, row B becomes \"Row keys sent as written, and the parallel build rule\". Move the acceptance line `TestRangeAssignsOwnVars` from Phase D to Phase B. The 2,000-line timing line stays in Phase D.",
+   "verdict": {
+    "index": 0,
+    "holds": "partly",
+    "why": "The problem is real. handcar builds a released core (go.mod pin v0.27.1, GOWORK=off in scripts/e2e-local.sh and scripts/e2e-shard.sh), and the plan changes core in Phase D after its only core release. Shipping decision 20 in the Phase B release works, because it changes no wire bytes and needs no extra release. Two things are missing. Decision 18 still says 'the pair that Phase B releases', which shuts out a fix found under decision 21; there finding 8 is right. The Phase D assumption about templates/diffview.tmpl and the two 'Implementation' lines must move too.",
+    "betterReplacement": "18. One handcar PR moves core and client together, to the newest released pair. The core PR for decision 20 merges before the Phase B release.\n\nAlso:\n- Tracker row B becomes \"Row keys sent as written, and the parallel build rule\".\n- Phase B, Implementation becomes \"decisions 8 to 12, and 20\". Phase D, Implementation becomes \"decisions 18, 19 and 21\".\n- The assumption about `templates/diffview.tmpl` changes from \"Medium, D\" to \"Medium, B\".\n- The acceptance lines for `TestRangeAssignsOwnVars` and `scripts/bench_gate.py` move from Phase D to Phase B. The 2,000-line timing line stays in Phase D."
+   }
+  },
+  {
+   "index": 1,
+   "from": "core",
+   "severity": "major",
+   "quote": "20. The slower diff view is fixed in core. A range whose body assigns only variables that it declares itself is built in parallel again.",
+   "problem": "The rule is not defined, and one natural reading ships a data race. Build binds no name from an `{{if $x := \u2026}}` or `{{with $x := \u2026}}` pipe, so an assignment to such a name writes to the scope that all rows share. The range's own pipe is not checked today: `{{range $e = .L}}` with 256 or more rows already builds in parallel on main, races and loses the last value. The change itself is small, so no new phase is needed.",
+   "evidence": "Commit 47ae356d (#608, in v0.36.1) added `assignsVars` because `{{$seen := false}}{{range .Items}}{{$seen = true}}{{end}}{{if $seen}}` rendered false; its message says the large case races without the in-order rule. internal/parse/conditional.go :: handleIf and with.go :: handleWith call evalPipe and never `declare`. Ran on main with -race: `{{$e := \"none\"}}{{range $e = .L}}\u2026{{end}}got={{$e}}`, 300 rows: DATA RACE in orderedVars.Set, tree `got=i75`, html/template `got=i299`. Prototype of a scoped rule through `go test -overlay` (no repo edit), scratch/plan-review/core/vars_proto.go: 50 more lines in vars.go, 1 line in range.go; `go test -race ./internal/parse` ok; 9 shapes with 300 rows equal html/template under -race, 3 runs. The same prototype with if-pipe names counted as declared: 7 DATA RACE reports in varContext.assign. handcar's two variables are declared in the row body (templates/diffview.tmpl lines 36 and 42) and the prototype builds that shape in parallel.",
+   "replacement": "20. The slower diff view is fixed in core. A range is built in order only when it assigns a variable that is declared outside it. The rule is under [Contract](#contract).\n\nADD under Contract:\n\nThe parallel build rule, in `internal/parse/vars.go :: assignsVars`, which now takes the range node:\n\n| In the range | Built |\n|---|---|\n| `{{$x := \u2026}}` in the body, then `{{$x = \u2026}}` in the same list or in one inside it | in parallel |\n| `{{$v = \u2026}}` where `$v` comes from the range's own `{{range $i, $v := .L}}` | in parallel |\n| `{{$x = \u2026}}` where `$x` is declared outside the range, or in an `{{if}}`, `{{with}}` or `{{range}}` that has ended | in order |\n| `{{$x = \u2026}}` where `$x` comes from an `{{if $x := \u2026}}` or `{{with $x := \u2026}}` pipe | in order, because Build does not bind that name |\n| `{{range $x = .L}}` on the range itself | in order. On v0.39.7 it builds in parallel and loses the last value. |",
+   "verdict": {
+    "index": 1,
+    "holds": "partly",
+    "why": "The finding is right and I reproduced it on main, now v0.39.8. With -race and 300 rows, `{{range $e = .L}}` gives DATA RACE and 'got=i265' where html/template gives 'got=i299'. The rule that counts if-pipe names as declared gives 7 races. The scoped prototype passes those 9 shapes. But the table misses a case that the prototype gets wrong. `{{if \u2026}}{{$x := \u2026}}{{else}}{{$x = \u2026}}{{end}}` with an outer `$x` builds in parallel, races and ends with 'got=i265' instead of 'got=i299'. main is correct there today. Inner range pipes are also not in the table, and decision 20's 'only' contradicts the if-pipe row.",
+    "betterReplacement": "20. The slower diff view is fixed in core. A range is built in parallel when every variable it assigns is declared inside its own row. The exact rule is under [Contract](#contract).\n\nADD under Contract:\n\nThe parallel build rule, in `internal/parse/vars.go :: assignsVars`, which now takes the range node:\n\n| In the range | Built |\n|---|---|\n| `{{$x := \u2026}}` in the body, then `{{$x = \u2026}}` in the same list or in one inside it | in parallel |\n| `{{$v = \u2026}}` where `$v` comes from the pipe of this range or of a range inside it, as in `{{range $i, $v := .L}}` | in parallel |\n| `{{$x = \u2026}}` where `$x` is declared outside the range, or in an `{{if}}`, `{{with}}` or `{{range}}` that has ended | in order |\n| `{{if \u2026}}{{$x := \u2026}}{{else}}{{$x = \u2026}}{{end}}` | in order, because the `{{else}}` sets the outer `$x` |\n| `{{$x = \u2026}}` where `$x` comes from an `{{if $x := \u2026}}` or `{{with $x := \u2026}}` pipe | in order, because Build does not bind that name |\n| `{{range $x = .L}}` on the range itself | in order. On v0.39.8 it builds in parallel and loses the last value. |"
+   }
+  },
+  {
+   "index": 2,
+   "from": "core",
+   "severity": "major",
+   "quote": "`go test ./internal/parse -run TestRangeAssignsOwnVars` (new) passes in core, and `scripts/bench_gate.py` prints `status=pass`.",
+   "problem": "The line cannot see the bug that decision 20 can cause. A wrong rule shows only under `-race`, with 256 or more rows, and with a scope around the range. Without an outer scope the rows share nothing. `TestAssignsVars` also calls `assignsVars(rng.List)` and must change with the signature.",
+   "evidence": "internal/parse/range.go :: parallelIterateThreshold = 256. internal/parse/walker.go :: buildRangeItemVarCtx sets `outer: parentVarCtx`, which is nil for a top-level range with no variables above it. Ran: the wrong variant of the rule passes every existing test in ./internal/parse without -race and gives 7 DATA RACE reports with 300 rows inside a `{{with}}`. internal/parse/stdlib_parity_test.go :: renderRangeTreeToHTML can render rows in that package.",
+   "replacement": "- [ ] `go test -race ./internal/parse -run 'TestRangeAssignsOwnVars|TestAssignsVars|TestStdlibParity_AssignInsideScopes'` passes in core. `TestRangeAssignsOwnVars` (new) holds each row of the rule table under [Contract](#contract), with 300 rows inside a `{{with}}`, and compares the rows with `html/template`.\n- [ ] `python3 scripts/bench_gate.py comparison.csv` prints `status=pass`.",
+   "verdict": {
+    "index": 2,
+    "holds": "yes",
+    "why": "Confirmed. With the wrong rule in place, every existing test in ./internal/parse passes without -race, and the 300-row case gives 7 DATA RACE reports with it. parallelIterateThreshold is 256. TestAssignsVars calls assignsVars(rng.List), so a new signature breaks it. bench_gate.py needs its comparison.csv argument, which the Phase D line leaves out. If finding 0 is accepted, both lines go under Phase B. The test must cover every row of the table in verdict 1, including the {{else}} row.",
+    "betterReplacement": ""
+   }
+  },
+  {
+   "index": 3,
+   "from": "core",
+   "severity": "major",
+   "quote": "High, B. The text Build puts in a key slot equals `html/template`'s attribute text for `template.HTML`, `template.HTMLAttr` and a value in a URL attribute. The scout ran strings only.",
+   "problem": "Ran now: the assumption is false. Build's key text equals the attribute text only for a plain string that holds `\"`, `&`, `<`, `>`, `'`, a tab or a carriage return, and for `template.HTML(\"1&notes\")`. It differs for `+`, for NUL and for typed values. The test of decision 11 fails on those inputs, and the plan forbids a decoder that could bridge them.",
+   "evidence": "Root-package probe through `go test -overlay` on main, `renderUpdateTree` on a `Clone` against html/template, template `<li data-key=\"{{.ID}}\">`: string `p+q` gives attribute `p&#43;q`, slot `p+q`. String with NUL gives U+FFFD, slot raw NUL. template.HTML `a\"b` gives `a&#34;b`, slot `a\"b` (a raw quote inside the attribute). template.HTML `<b>x</b>&y` gives `x&y`, slot `<b>x</b>&y`. template.HTMLAttr `q\"r` gives `q&#34;r`, slot `q\"r`. template.URL `/u?a=1&reg=2` gives `/u?a=1&amp;reg=2`, slot unchanged. template.JS `a<b` gives `a&lt;b`, slot `a<b`. The same differences show in `_k` for `data-key=\"row-{{.ID}}\"`. Probe: scratch/plan-review/core/zz_root_html_test.go.",
+   "replacement": "- [ ] High, B. Build's key text equals `html/template`'s attribute text for a plain string that holds `\"`, `&`, `<`, `>`, `'` or a carriage return, and for `template.HTML(\"1&notes\")`. The plan review ran this on v0.39.7. It differs for `+`, for NUL and for `template.HTML`, `template.HTMLAttr`, `template.URL` and `template.JS` values that hold `\"`, `'`, `<` or `&`.\n\nADD under Known gaps:\n- Build writes `+`, NUL and typed values into a key in another form than `html/template` does. For `+` the browser decodes both forms to the same key. The typed values were run in Go only. M3 owns the difference, and the random test leaves these inputs out.",
+   "verdict": {
+    "index": 3,
+    "holds": "partly",
+    "why": "I ran the probe again on v0.39.8 and got the same differences: `+`, NUL, template.HTML with `\"`, `'` or `<`, template.HTMLAttr `q\"r`, template.URL with `&`, and template.JS `a<b`. The assumption is false as written, so the test of decision 11 must leave those inputs out. The replacement contradicts itself: it says template.HTML(\"1&notes\") is equal, then lists template.HTML values that hold `&` as different. It also claims more characters for the other types than were run.",
+    "betterReplacement": "- [ ] High, B. Build's key text equals `html/template`'s attribute text for a plain string that holds `\"`, `&`, `<`, `>`, `'` or a carriage return, and for `template.HTML(\"1&notes\")`. The plan review ran this on v0.39.8. It differs for `+`, for NUL, and for `template.HTML` that holds `\"`, `'` or `<`. It also differed for each `template.HTMLAttr`, `template.URL` and `template.JS` value that was tried.\n\nADD under Known gaps:\n- Build writes `+`, NUL and some typed values into a key in another form than `html/template` does. For `+` the browser decodes both forms to the same key. The typed values were run in Go only. M3 owns the difference. `range_escaped_key_test.go` and the random test leave these inputs out."
+   }
+  },
+  {
+   "index": 4,
+   "from": "core",
+   "severity": "major",
+   "quote": "With `LIVETEMPLATE_ORACLE_REQUIRED=1` and `LIVETEMPLATE_CLIENT_DIR` set to an empty folder, the test fails.",
+   "problem": "The line cannot fail on a developer machine or in CI. When the folder in `LIVETEMPLATE_CLIENT_DIR` holds no `oracle-server.js`, `FindClientDir` goes on to `./client`, `../client` and three more places, finds a client and starts it. No file entry changes that function.",
+   "evidence": "livetemplate/internal/fuzz/invariants/ts_oracle.go :: FindClientDir. Ran on main: `LIVETEMPLATE_CLIENT_DIR=<empty folder> go test -count=1 -v -run TestRangeAloneInBody .` prints `--- PASS`, not SKIP: it used ../client. In CI the client sits at `./client`, the first fallback.",
+   "replacement": "ADD under Files to modify, livetemplate:\n- `internal/fuzz/invariants/ts_oracle.go :: FindClientDir`: when `LIVETEMPLATE_CLIENT_DIR` is set, it looks nowhere else (5).",
+   "verdict": {
+    "index": 4,
+    "holds": "yes",
+    "why": "Confirmed. FindClientDir tries ./client, ../client and three more folders when LIVETEMPLATE_CLIENT_DIR holds no oracle-server.js. On main, with the variable set to an empty folder, TestRangeAloneInBody passes and does not skip. In CI the client is at ./client, the first fallback. No file entry in the plan changes this function, so the acceptance line cannot pass without this addition.",
+    "betterReplacement": ""
+   }
+  },
+  {
+   "index": 5,
+   "from": "core",
+   "severity": "major",
+   "quote": "Client work happens in its own worktree. Another session uses the client checkout.",
+   "problem": "A core worktree finds the main client checkout, not the client worktree. Every oracle test and the pre-commit hook then run the other session's `dist/`. In Phase B the escaped-key test runs an old client. In Phase C the hook runs `TestFuzzUpdateParity` against an `oracle-server.js` with no session, so no core commit passes. The Phase B line \"passes against the new client build\" names no client folder either.",
+   "evidence": "FindClientDir tries `../../../client`, which from `.worktrees/<name>` is client. Client worktrees live in client/.worktrees/ (`git worktree list`), which no fallback reaches. scripts/pre-commit.sh runs `GOWORK=off go test -v ./... -timeout=300s` and inherits the shell's variables. NewTypeScriptOracle checks only that `dist/state/tree-renderer.js` exists, not its age. `dist/` and `node_modules/` are not in a new worktree.",
+   "replacement": "- Client work happens in its own worktree. Another session uses the client checkout.\n- Every core test run and every core commit sets `LIVETEMPLATE_CLIENT_DIR` to the client worktree, after `npm ci && npm run build` there. Without it a core worktree finds the main client checkout, and the pre-commit hook tests that build.",
+   "verdict": {
+    "index": 5,
+    "holds": "yes",
+    "why": "The facts are right. From .worktrees/<name> the first match in FindClientDir is ../../../client, the main client checkout. No fallback reaches client/.worktrees. scripts/pre-commit.sh runs the tests with the shell's variables, and NewTypeScriptOracle checks only that dist/state/tree-renderer.js exists. Finding 13 is the same problem seen from both repos. Use the merged text under index 13 in place of this one, so the plan states the rule once.",
+    "betterReplacement": ""
+   }
+  },
+  {
+   "index": 6,
+   "from": "core",
+   "severity": "major",
+   "quote": "`.github/workflows/cross-repo-test.yml`: the matching client branch, the client replay step and the two `REQUIRED` variables (5, 6).",
+   "problem": "The entry leaves out where each change goes, and the file needs more than it lists. Two jobs check out the client, `test-lvt` and `test-docs-examples`, and the second passes that build to the docs examples. Two steps run oracle tests. The lvt browser step loads the published client from unpkg, so on the Phase B core PR it runs the new core with the old client. A same-named lvt branch that holds `TestE2E_EscapedItemKeys` fails there until the release.",
+   "evidence": "livetemplate/.github/workflows/cross-repo-test.yml: `Checkout client library` has no ref in both jobs. `Run core library unit tests` and `Run core library fuzz tests` each set `LIVETEMPLATE_CLIENT_DIR`; the 27 oracle tests are split between them by `-skip '^(TestFuzz|Fuzz)'` and `-run '^(TestFuzz|Fuzz)'`. `Run LVT browser E2E tests` sets no `LVT_LOCAL_CLIENT_JS`, and lvt/testing/chrome.go :: GetClientLibraryJS then fetches `@livetemplate/client@latest`. `npx jest wire-fixtures` exits 1 with no test file, so the client branch must exist before the core PR opens.",
+   "replacement": "- `.github/workflows/cross-repo-test.yml` (5, 6):\n  - `test-lvt` and `test-docs-examples`: a step `Use matching client branch if available`, copied from the lvt step, after `Checkout client library` and before `Set up Node.js`, with `working-directory: livetemplate/client`.\n  - `test-lvt`: `LIVETEMPLATE_ORACLE_REQUIRED: 1` on both core test steps.\n  - `test-lvt`: a step after `Build client library` that runs `npx jest wire-fixtures` in `livetemplate/client`, with `LIVETEMPLATE_FIXTURES_DIR: ${{ github.workspace }}/livetemplate/testdata/wire` and `LIVETEMPLATE_FIXTURES_REQUIRED: 1`.\n  - `test-lvt`, step `Run LVT browser E2E tests`: `LVT_LOCAL_CLIENT_JS: ${{ github.workspace }}/livetemplate/client/dist/livetemplate-client.browser.js`, so that the browser suite runs the same client branch.\n  - The client branch is pushed before the core PR opens. Without the replay test file, the replay step fails.",
+   "verdict": {
+    "index": 6,
+    "holds": "yes",
+    "why": "The workflow file matches the finding. Both test-lvt and test-docs-examples check out the client with no ref. Two steps set LIVETEMPLATE_CLIENT_DIR and split the oracle tests by -skip and -run. 'Run LVT browser E2E tests' sets no LVT_LOCAL_CLIENT_JS, so lvt/testing/chrome.go loads @livetemplate/client@latest from unpkg. The variable names and paths in the replacement are correct. One effect to accept: the lvt browser suite on every core PR then runs client main, not the published client, as the docs job already does. I did not count the 27 tests.",
+    "betterReplacement": ""
+   }
+  },
+  {
+   "index": 7,
+   "from": "core",
+   "severity": "major",
+   "quote": "`.github/workflows/test.yml`: a core checkout and `LIVETEMPLATE_FIXTURES_REQUIRED=1` (5).",
+   "problem": "The client's CI replays the fixtures of core `main`, so the client PR is red at the time it must merge. In Phase A core `main` has no `testdata/wire` until the core PR merges. In Phase B core `main` holds `quoted-keys` with decoded op keys until the core PR merges, and decision 12 merges and releases the client first.",
+   "evidence": "Probe on core v0.39.7: a one-value key sends `[\"o\",[\"e\",\"a\\\"b\",\"c&d\"]]` beside the slot `a&#34;b`. Scout (ran, mixed_versions.js): the new client with core v0.39.7 skips `u` and `r` and drops the row on `o`. Core has the mirror step for lvt and docs in cross-repo-test.yml; the plan adds none to the client.",
+   "replacement": "- `.github/workflows/test.yml`: a core checkout, on the core branch with the same name when one exists, and `LIVETEMPLATE_FIXTURES_REQUIRED=1` (5, 6). Client `main` stays red on `quoted-keys` between the two merges of Phase B.",
+   "verdict": {
+    "index": 7,
+    "holds": "yes",
+    "why": "The client's test.yml has no core checkout, and the plan adds one with no branch rule. The client PR then replays core main, which has no testdata/wire in Phase A and the decoded op keys in Phase B. The replacement is right. It is the same fix as finding 9, which also changes decision 6 and gives the merge order. Take finding 9's text and add this finding's last sentence about client main staying red between the two merges.",
+    "betterReplacement": ""
+   }
+  },
+  {
+   "index": 8,
+   "from": "client-apps",
+   "severity": "major",
+   "quote": "18. One handcar PR moves core and client together, to the pair that Phase B releases.",
+   "problem": "Decision 20 changes core in Phase D, and decision 21 may change core or the client. Both come after the Phase B release. The Phase B pair cannot hold those fixes, so the Phase D timing line and a green browser suite cannot pass on it. The plan also does not say how handcar runs against an unreleased fix: both e2e scripts force GOWORK=off.",
+   "evidence": "Plan order: Phase B releases, Phase D then edits `internal/parse/vars.go :: assignsVars`. handcar `scripts/e2e-local.sh` and `scripts/e2e-shard.sh` both run `export GOWORK=off`, so a scratch go.work has no effect under `make e2e`. handcar `.github/workflows/ci.yml` job `handlers` runs `npm ci` from the lock file, so the client pin must be on npm. core `scripts/release.sh :: check_client_pin` blocks a core release whose pin trails the newest client release.",
+   "replacement": "18. One handcar PR moves core and client together, to the newest released pair.\n\nADD under Phase D, Implementation: Order: land and release the core fix of decision 20 first, as a core patch on the same client. A fix from decision 21 is released the same way, and a client fix needs a core patch that moves `ClientVersion`. The handcar PR pins the last pair. To try an unreleased core in handcar, run `go mod edit -replace` in the handcar worktree and do not commit it: `make e2e` sets `GOWORK=off`. To try an unreleased client, run `make sync-client CLIENT_DIR=<client worktree>`.",
+   "verdict": {
+    "index": 8,
+    "holds": "partly",
+    "why": "The problem is real, and 'the newest released pair' is the right text for decision 18, because decision 21 can add fixes after Phase B. The notes on GOWORK=off, `go mod edit -replace` and `make sync-client CLIENT_DIR=` match handcar's scripts and Makefile. Two parts need a change. Decision 20 does not need its own release, because it can ship in the Phase B release (finding 0). handcar vendors its own bundle, so a client fix does not need a core patch to reach handcar. The core patch is for apps that use ClientScriptURL, and because check_client_pin blocks the next core release.",
+    "betterReplacement": "18. One handcar PR moves core and client together, to the newest released pair. The core PR for decision 20 merges before the Phase B release.\n\nADD under Phase D, Implementation: A fix from decision 21 is released before the handcar PR merges, and that PR pins the newest pair. After a client fix, a core patch moves `ClientVersion`, so that apps on `ClientScriptURL` get it too. To try an unreleased core in handcar, run `go mod edit -replace` in the handcar worktree and do not commit it: `make e2e` sets `GOWORK=off`. To try an unreleased client, run `make sync-client CLIENT_DIR=<client worktree>`."
+   }
+  },
+  {
+   "index": 9,
+   "from": "client-apps",
+   "severity": "major",
+   "quote": "6. Core's cross-repo job uses the client branch with the same name as the core branch when one exists.",
+   "problem": "Only core's CI pairs branches. In Phase B the client PR replays core main's `quoted-keys` fixture, which still holds decoded op keys, so the client PR stays red until the core PR merges. The plan gives no merge order, and decision 12 reads as client first. The client release also runs the replay against the core checkout beside it.",
+   "evidence": "Scout fixture scratch/plan-scouts/client-fixtures/fixtures.json, case quoted-keys, step 2: `[\"o\",[\"e\",\"a\\\"b\",\"c&d\"]]` (decoded). Scout ran mixed_versions.js: the new client with a decoded op skips `u` and `r`, and `o` drops the row. client `.github/workflows/test.yml` has no core checkout today, and the plan adds core main with `LIVETEMPLATE_FIXTURES_REQUIRED=1`. client `scripts/release.sh :: build_and_test` runs `npm test` and aborts the release on a failure.",
+   "replacement": "6. Each repo's CI uses the other repo's branch with the same name when one exists: core's cross-repo job for the client, the client's `Test` workflow for core.\n\nReplace the client Files line with: `.github/workflows/test.yml`: a core checkout, on the branch with the client branch's name when one exists, and `LIVETEMPLATE_FIXTURES_REQUIRED=1` (5, 6).\n\nADD under Phase B, Implementation: Order: the client PR and the core PR use one branch name, so each CI tests the other. Merge both. Pull core `main` in the checkout beside the client, because the client release replays those fixtures. Release the client, wait for its `Publish` run, then release core.",
+   "verdict": {
+    "index": 9,
+    "holds": "yes",
+    "why": "Confirmed. Only core's workflow pairs branches, and the client's test.yml has no core checkout. The client's release.sh :: build_and_test runs npm test and stops on a failure, so it replays the fixtures of the core checkout beside it. The old core sends decoded op keys, and the new client cannot find those rows. The order given is right and fits decision 12. This is the fuller form of finding 7, so use this text.",
+    "betterReplacement": ""
+   }
+  },
+  {
+   "index": 10,
+   "from": "client-apps",
+   "severity": "major",
+   "quote": "`bash scripts/release.sh` in core accepts the client pin (`check_client_pin`).",
+   "problem": "`check_client_pin` reads the client's GitHub releases, not npm. It passes minutes before the bundle is on npm, and it still passes when the `Publish` run fails. A core release cut then ships a `ClientScriptURL` that returns 404. Both releases fit in one sitting of about 15 minutes, but the line does not prove a published pair.",
+   "evidence": "core `scripts/release.sh :: latest_client_release` runs `gh release list --repo livetemplate/client`. client `scripts/release.sh` does not publish (`# NOTE: npm publishing is intentionally NOT done here`); `.github/workflows/publish.yml` runs on `release: published` and runs `npm ci`, `npm test` and the build first. Client v0.39.6: release commit 12:24:32 UTC, `npm view @livetemplate/client time` shows 0.39.6 at 12:30:54 UTC, and `npm view @livetemplate/client@latest version` still printed 0.39.5 at 12:30:36. Each `release.sh` needs a clean tree and asks two questions; the client script switches to `main`, and core's runs `GOWORK=off go test ./... -timeout=300s`.",
+   "replacement": "- [ ] The client's `Publish` run is green and `npm view @livetemplate/client@<new> version` prints the new version before the core release starts.\n  - [ ] `bash scripts/release.sh` in core then prints `Client pin is current (<new>)`.\n\nADD under Constraints: Each `release.sh` runs in the main checkout, on `main`, with a clean tree. The session that uses the client checkout stops for the two releases.",
+   "verdict": {
+    "index": 10,
+    "holds": "yes",
+    "why": "Confirmed. latest_client_release reads `gh release list`, not npm. For client v0.39.6 the GitHub release came at 12:25:44 UTC, the Publish run ended at 12:28:31, and npm lists the version at 12:30:54. So both checks are needed: a green run alone was about two minutes early. 'Client pin is current (<version>)' is the script's exact text, and it does not print when the lookup is skipped. The 'on main' rule matters most for core: its release.sh releases from whatever branch is checked out, while the client's script switches to main.",
+    "betterReplacement": ""
+   }
+  },
+  {
+   "index": 11,
+   "from": "client-apps",
+   "severity": "major",
+   "quote": "`oracle-server.js`, `package.json`: the session, and `jsdom` as a direct dev dependency (13).",
+   "problem": "A direct jsdom dependency is not enough for a session with the whole client. The scout's globals step keeps Node's own `Event` and `CustomEvent`, and the envelope path then throws. Loading the built client lets `autoInit` connect a second client to the session's wrapper one tick later. `console.info` writes to stdout. `npm ci` fails when `package-lock.json` does not move with `package.json`, and a bare `npm install -D jsdom` installs 31.3.0 beside the 26.1.0 that jest uses.",
+   "evidence": "Ran scratch/plan-review/client-lvt-handcar/probe1.js on Node v22.22.2 with client v0.39.6 `dist`: `handleWebSocketPayload` throws `Failed to execute 'dispatchEvent' on 'EventTarget': parameter 1 is not of type 'Event'`; `document.readyState` is `loading` after `new JSDOM`; one tick later `window.liveTemplateClient` is set and the log holds `info: [LiveTemplate:Client] WebSocket not available, using HTTP mode`. probe4.js in the same folder fixes all three and returns the page, the rebuilt HTML and the title. `node_modules/jest-environment-jsdom/package.json` wants `jsdom ^26.1.0`; `npm view jsdom version` prints 31.3.0. probe2.js: jsdom costs 448 ms to load once and about 6 ms for each new page.",
+   "replacement": "- `oracle-server.js`, `package.json`, `package-lock.json`: the session, and `jsdom` at `^26.1.0`, the version jest already installs, as a direct dev dependency (13). The session loads jsdom at its first use, so the 27 `ApplyDiffRaw` tests start as before.\n\nReplace the High, C assumption with: - [ ] High, C. The whole client runs in plain Node when four things hold. jsdom's `Event`, `CustomEvent` and `EventTarget` replace Node's own. The client loads after the jsdom `load` event and before a wrapper exists, so `autoInit` connects nothing. All five `console` methods are collected into the answer. Answers go out through `process.stdout.write`. A probe did this on client v0.39.6.",
+   "verdict": {
+    "index": 11,
+    "holds": "partly",
+    "why": "Both probes gave the same results when I ran them. Keeping Node's Event classes makes handleWebSocketPayload throw 'parameter 1 is not of type Event', and autoInit connects a second client. The corrected probe returns the page, the rebuilt HTML and the title. jest's environment wants jsdom ^26.1.0, 26.1.0 is installed, and npm's newest is 31.3.0. One claim goes further than the probe. It replaced every browser name that jsdom has, not only Event, CustomEvent and EventTarget, so those three are not shown to be enough.",
+    "betterReplacement": "- `oracle-server.js`, `package.json`, `package-lock.json`: the session, and `jsdom` at `^26.1.0`, the version jest already installs, as a direct dev dependency (13). The session loads jsdom at its first use, so the `ApplyDiffRaw` tests start as before.\n\nReplace the High, C assumption with: - [ ] High, C. The whole client runs in plain Node when four things hold. jsdom's browser names, such as `Event`, `CustomEvent` and `EventTarget`, replace Node's own. The client loads after the jsdom `load` event and before a wrapper exists, so `autoInit` connects nothing. All five `console` methods are collected into the answer. Answers go out through `process.stdout.write`. A probe did this on client v0.39.6."
+   }
+  },
+  {
+   "index": 12,
+   "from": "client-apps",
+   "severity": "major",
+   "quote": "The new test in `tests/range-siblings.test.ts` holds a key whose page value is `a&amp;b`, and fails if `decodeKey` moves into `rowByKey`.",
+   "problem": "A test that reorders, updates, inserts after and removes such a row does not fail when `decodeKey` moves into `rowByKey`. Only one path gives `rowByKey` a page key: `liveRowsFor`, when the server appends a row that the page already made.",
+   "evidence": "Scratch copy of client v0.39.6 with the scout's patch. I moved `decodeKey` into `rowByKey` and removed it from the four callers. `npx jest tests/range-siblings.test.ts`: 568 of 569 pass, among them the scout's composite test and a probe that sends `o`, `u`, `i` and `r` for key `row-a&amp;amp;b`. The one failure is a probe where the page adds `<li data-key=\"row-a&amp;b\">` and the server then sends `[\"a\", [that row]]`.",
+   "replacement": "- [ ] A new test in `tests/range-siblings.test.ts` lets the page make a row whose `data-key` value is `row-a&amp;b`. The server then appends that row, and the list holds it once. The test fails if `decodeKey` moves into `rowByKey`.",
+   "verdict": {
+    "index": 12,
+    "holds": "yes",
+    "why": "I reproduced it on a scratch copy of client v0.39.6 with the scout's patch. With decodeKey moved into rowByKey and removed from its four callers, 568 of 569 tests in range-siblings.test.ts pass. A test that sends o, u, i and r for `row-a&amp;amp;b` is among those that pass. Only the append of a row the page had already made fails: the list then holds the row twice. On the correct patch all 569 pass. The plan's line as written would not catch the mistake.",
+    "betterReplacement": ""
+   }
+  },
+  {
+   "index": 13,
+   "from": "client-apps",
+   "severity": "major",
+   "quote": "- Client work happens in its own worktree. Another session uses the client checkout.",
+   "problem": "From a worktree the default search finds the wrong checkout or none. A core worktree finds the main client checkout, which another session uses. A client worktree finds no fixtures folder, so the replay skips. The Phase B and C lines that say `against the new client build` then test the old client, and the pre-commit hooks do the same.",
+   "evidence": "`internal/fuzz/invariants/ts_oracle.go :: FindClientDir` tries `LIVETEMPLATE_CLIENT_DIR`, then `./client` up to `../../../../client`; from `livetemplate/.worktrees/<name>` the first match is `client`. The Contract path `../livetemplate/testdata/wire` from `client/.worktrees/<name>` is `client/.worktrees/livetemplate/testdata/wire`, which does not exist. client `scripts/pre-commit.sh` runs `npm test`; core `scripts/pre-commit.sh` runs `GOWORK=off go test -v ./...`.",
+   "replacement": "ADD under Constraints: - In a worktree, set `LIVETEMPLATE_CLIENT_DIR` and `LIVETEMPLATE_FIXTURES_DIR` to the matching worktree, with absolute paths, and run `npm run build` in that client worktree first. Export both before a commit, because each pre-commit hook runs the tests. The default search finds the main client checkout from a core worktree, and no fixtures from a client worktree.",
+   "verdict": {
+    "index": 13,
+    "holds": "partly",
+    "why": "The problem is right: a core worktree finds the main client checkout, and `../livetemplate/testdata/wire` does not exist beside a client worktree. The replacement needs three changes. LIVETEMPLATE_FIXTURES_DIR must name the testdata/wire folder, not the worktree. A new client worktree has no node_modules, so `npm ci` must come before the build. It should also take in finding 5, so that the rule stands once.",
+    "betterReplacement": "- Client work happens in its own worktree. Another session uses the client checkout.\n- In a worktree, run `npm ci && npm run build` in the client worktree first. Then export two absolute paths before every test run and commit, because each pre-commit hook runs the tests:\n  - `LIVETEMPLATE_CLIENT_DIR`: the client worktree. Without it, a core worktree tests the main client checkout.\n  - `LIVETEMPLATE_FIXTURES_DIR`: the `testdata/wire` folder of the core worktree. Without it, a client worktree finds no fixtures and skips the replay."
+   }
+  },
+  {
+   "index": 14,
+   "from": "client-apps",
+   "severity": "major",
+   "quote": "5. A missing sibling checkout skips the test on a developer machine and fails it in CI.",
+   "problem": "The plan does not say what happens when the sibling client is there but older than the session call. Today's oracle answers an unknown request with an error, so `TestFuzzUpdateParity` fails. After Phase C lands, each core commit fails pre-commit on a machine whose client checkout is behind, and the hook cannot be skipped.",
+   "evidence": "Ran `printf '{\"op\":\"open\",\"html\":\"<p>x</p>\"}\\n' | node oracle-server.js` in client v0.39.6: `{\"html\":\"\",\"tree\":null,\"error\":\"Cannot convert undefined or null to object\"}`. `ts_oracle.go :: ApplyDiffRaw` turns a filled `error` into a Go error. `NewTypeScriptOracle` checks only that `dist/state/tree-renderer.js` exists. Five other client worktrees and the main checkout sit on other branches today (`git worktree list`).",
+   "replacement": "5. A sibling checkout that is missing, or too old for the call a test needs, skips the test on a developer machine and fails it in CI.\n\nADD under Phase C, Acceptance: - [ ] With `LIVETEMPLATE_CLIENT_DIR` set to a client checkout at v0.39.6, `go test -run TestFuzzUpdateParity -count=1 .` skips and names the client's version. With `LIVETEMPLATE_ORACLE_REQUIRED=1` it fails.",
+   "verdict": {
+    "index": 14,
+    "holds": "yes",
+    "why": "Confirmed. Client v0.39.6's oracle answers a session request with {\"error\":\"Cannot convert undefined or null to object\"}. ApplyDiffRaw would return that as an error, and NewTypeScriptOracle checks only that the files exist. After Phase C, pre-commit would fail on any machine whose client checkout is behind. Skipping with the version named matches decision 5 and how a missing dist is handled today. It does not conflict with finding 4, because LIVETEMPLATE_ORACLE_REQUIRED=1 still makes it fail in CI. Run the new acceptance line with that client's dist built, or it skips for the wrong reason.",
+    "betterReplacement": ""
+   }
+  },
+  {
+   "index": 15,
+   "from": "client-apps",
+   "severity": "major",
+   "quote": "before the release with a scratch `go.work` and after it on the published pair.",
+   "problem": "A scratch go.work changes core only. lvt's harness loads the published client, so the run before the release pairs the new core with the old client and fails on the `value` page. A matching lvt branch has the same fault in core's CI: `test-lvt` checks out an lvt branch with the core branch's name and loads the published client too.",
+   "evidence": "lvt `testing/chrome.go`: `defaultClientCDNURL = \"https://unpkg.com/@livetemplate/client@latest/...\"`, replaced only when `LVT_LOCAL_CLIENT_JS` is set. The test serves `/client.js` through `e2etest.ServeClientLibrary`. core `.github/workflows/cross-repo-test.yml :: test-lvt` has the step `Use matching LVT branch if available` and sets no `LVT_LOCAL_CLIENT_JS` (`grep -n LVT_LOCAL_CLIENT .github/workflows/` finds only the docs job). Scout ran the old client with a new core op: `u` is skipped and `o` drops the row.",
+   "replacement": "- [ ] `go test -tags browser ./e2e -run TestE2E_EscapedItemKeys` passes its five pages in lvt. Before the release it runs with `GOWORK=<scratch go.work>` on the core worktree and `LVT_LOCAL_CLIENT_JS=<client worktree>/dist/livetemplate-client.browser.js`. After the release it runs on the published pair.\n\nADD under Constraints: - The lvt branch has a name that differs from the core branch until both releases are out. `test-lvt` uses a matching lvt branch and loads the published client.",
+   "verdict": {
+    "index": 15,
+    "holds": "yes",
+    "why": "Confirmed. lvt testing/chrome.go :: GetClientLibraryJS fetches unpkg @latest unless LVT_LOCAL_CLIENT_JS is set. The escaped-key test serves /client.js through ServeClientLibrary, and test-lvt sets no such variable. The scout's own acceptance line used the variable, and the plan dropped it. The constraint is right too: test-lvt checks out an lvt branch with the core branch's name and then loads the published client. One thing is missing. chrome.go also keeps a disk cache keyed by file name for one hour (clientCacheTTL), so a run soon after the release can still load the old client.",
+    "betterReplacement": "- [ ] `go test -tags browser ./e2e -run TestE2E_EscapedItemKeys` passes its five pages in lvt. Before the release it runs with `GOWORK=<scratch go.work>` on the core worktree and `LVT_LOCAL_CLIENT_JS=<client worktree>/dist/livetemplate-client.browser.js`. After the release it runs on the published pair, with the one-hour cache in `~/.cache/lvt` deleted first.\n\nADD under Constraints: - The lvt branch has a name that differs from the core branch until both releases are out. `test-lvt` uses a matching lvt branch and loads the published client."
+   }
+  },
+  {
+   "index": 16,
+   "from": "client-apps",
+   "severity": "major",
+   "quote": "An update of a 2,000-line diff is no slower than on core v0.27.1, with `templates/diffview.tmpl` unchanged.",
+   "problem": "The line names no command, test or symbol, which the plan rules require. handcar has no benchmark, and the scout's timing script is gone, so the box cannot be ticked against a run. The handcar Files list also leaves out `go.sum`, which the bump changes.",
+   "evidence": "`grep -rn '^func Benchmark' --include='*_test.go' .` in handcar finds nothing. scratch/plan-scouts/handcar-adoption/ holds logs, go.mod copies and tree dumps, and no timing code. Rule: `each names a command, test, or symbol`. Scout: `go.sum gains 2 lines`.",
+   "replacement": "- [ ] `GOWORK=off go test -run '^$' -bench BenchmarkDiffViewUpdate -count=5 .` (new) in handcar is no slower on the new pins than on the baseline commit, with `templates/diffview.tmpl` unchanged. The scout measured 450 ms against 350 ms before any fix.\n\nADD under Files to modify, handcar: - `diffview_bench_test.go` (new?): `BenchmarkDiffViewUpdate`, one `Execute` and one `ExecuteUpdates` with the cursor moved, on a 2,000-line diff (20).\n\nReplace the first handcar Files line with: - `go.mod`, `go.sum`, `handlers/package.json`, `handlers/package-lock.json`, `internal/assets/client/livetemplate-client.browser.js` (18).",
+   "verdict": {
+    "index": 16,
+    "holds": "yes",
+    "why": "Confirmed. No `func Benchmark` exists in handcar, and the scout folder holds only logs, go.mod copies, tree dumps and treediff.py. go.sum is missing from the Files list, and the scout saw it change. tmpl_render_golden_test.go :: newLiveTemplate and renderUpdate already do the Execute and ExecuteUpdates pair, so the benchmark is cheap. newLiveTemplate takes *testing.T, so it must take testing.TB. The replacement needs two fixes. The benchmark must be in the baseline commit, or nothing runs it on the old pins. 'No slower' on wall time also needs a limit, or noise decides the result.",
+    "betterReplacement": "- [ ] `GOWORK=off go test -run '^$' -bench BenchmarkDiffViewUpdate -count=10 .` (new) in handcar runs on the baseline commit and on the new pins. `benchstat` shows no significant slowdown, with `templates/diffview.tmpl` unchanged. The scout measured 450 ms against 350 ms before any fix.\n\nADD under Files to modify, handcar: - `diffview_bench_test.go` (new?): `BenchmarkDiffViewUpdate`, one `ExecuteUpdates` with the cursor moved on a 2,000-line diff. It lands in the baseline commit (19, 20).\n\nReplace the first handcar Files line with: - `go.mod`, `go.sum`, `handlers/package.json`, `handlers/package-lock.json`, `internal/assets/client/livetemplate-client.browser.js` (18)."
+   }
+  },
+  {
+   "index": 17,
+   "from": "sequencing",
+   "severity": "major",
+   "quote": "- **Implementation:** decisions 1 to 7.",
+   "problem": "Phase A gives no order for its PRs, and each PR's CI needs the other one merged. The client PR sets LIVETEMPLATE_FIXTURES_REQUIRED=1 and checks out core main, which has no testdata/wire until the core PR merges. The core PR's replay step runs `npx jest wire-fixtures` on the client, which has no such test until the client PR merges. Whichever merges first turns the other repo's main red, and with it every open PR there (core #624 is open today).",
+   "evidence": "client package.json and jest.config.js hold no passWithNoTests, so jest exits 1 when no test matches. core .github/workflows/cross-repo-test.yml :: test-lvt checks out the client default branch on a push to main (ref_name is main). client .github/workflows/test.yml has no core checkout today. `gh pr list` in core: #624 open on 2026-12-20.",
+   "replacement": "- **Implementation:** decisions 1 to 7, as three PRs on `main`. Each one is green alone.\n  1. Core: the writer, the fixtures and the matching-branch step. No replay step yet.\n  2. Client: the replay test, the core checkout in `test.yml`, and the old corpus deleted. Core `main` has the fixtures by then.\n  3. Core: the replay step, the two `REQUIRED` variables and the `getTSOracle` change. Client `main` has the test by then.",
+   "verdict": {
+    "index": 17,
+    "holds": "partly",
+    "why": "The gap is real: Phase A gives no order, and the first merge turns a main branch red. I ran `npx jest wire-fixtures` in the client and it exits 1 with 'No tests found'. Client main with REQUIRED=1 also fails while core main has no testdata/wire. Some evidence is wrong. Decision 6 lets the core PR use the matching client branch, so the core PR can go green before any merge. Only the client PR cannot. #624 is merged, and core has no open PR today; the client has #141 and #176 open. The three-PR order works. The oracle change does not depend on the client PR, so it can go in the first one. The acceptance line about 'the core PR' must then name the second core PR.",
+    "betterReplacement": "- **Implementation:** decisions 1 to 7, as three PRs. Each one is green alone and leaves `main` green.\n  1. Core: the writer, the fixtures, the matching client branch, and `getTSOracle` with `LIVETEMPLATE_ORACLE_REQUIRED=1`.\n  2. Client: the replay test, the core checkout in `test.yml`, and the old corpus deleted.\n  3. Core: the replay step with `LIVETEMPLATE_FIXTURES_REQUIRED=1`.\n\nReplace the matching acceptance line with: - [ ] The log of `cross-repo-test.yml :: test-lvt` on the second core PR shows the replay's test names."
+   }
+  },
+  {
+   "index": 18,
+   "from": "sequencing",
+   "severity": "major",
+   "quote": "6. Core's cross-repo job uses the client branch with the same name as the core branch when one exists.",
+   "problem": "The match goes one way only. In Phase B the client PR replays core main's fixtures, which still hold decoded op keys, so the new client fails `quoted-keys` and the client PR cannot go green before the core PR merges. The same happens at every later wire change (design step 7).",
+   "evidence": "Scout keys-as-written (ran mixed_versions.js): a new client with core v0.39.7 skips `u` and `r` and drops the row on `o`. The plan's own Phase B line says `quoted-keys` is written again in the core PR. client .github/workflows/test.yml has one job and no branch step.",
+   "replacement": "6. Each repo's CI uses the other repo's branch with the same name when one exists. Core's cross-repo job does it for the client. The client's `test.yml` does it for core.\n\nIn Files to modify, client: `.github/workflows/test.yml`: a core checkout that takes the matching core branch when one exists, and `LIVETEMPLATE_FIXTURES_REQUIRED=1` (5, 6).",
+   "verdict": {
+    "index": 18,
+    "holds": "yes",
+    "why": "Confirmed. The client's test.yml has one checkout and no branch step, and the plan's Files line adds only 'a core checkout'. In Phase B the new client replays core main's `quoted-keys` fixture with decoded op keys. The scout ran that pair: `u` and `r` are skipped and `o` drops the row. So the client PR fails its own CI before the core PR merges. This is the same finding as 29, and the two do not conflict. Use the text of 29, which is shorter, and apply it once.",
+    "betterReplacement": ""
+   }
+  },
+  {
+   "index": 19,
+   "from": "sequencing",
+   "severity": "major",
+   "quote": "12. A new client with an old core is not supported. The client patch is released first, then a core patch that moves `ClientVersion`, both in one sitting.",
+   "problem": "The release order is right, but the plan leaves out the merges, the sign-offs, when the pin may move, and what the client release needs. Four facts decide it. (a) A pin to an unpublished client makes core's docs job fail, so the pin commit must wait for npm. (b) The client's release script runs `npm test`, and the replay then reads the main core checkout, which still holds the old fixtures. (c) lvt's Chrome tests in core's job load the published client, so an lvt branch with the same name fails before the client release. (d) Core's release script runs the full suite against `../client/dist`.",
+   "evidence": "core scripts/release.sh :: check_client_pin: `newer` prints 'Release the client first', `older` blocks. docs/examples/chat/chat.tmpl loads `{{lvtClientScriptURL}}`, which is jsDelivr at ClientVersion. client scripts/release.sh :: build_and_test runs `npm test`, then clean and build. lvt testing/chrome.go :: defaultClientCDNURL is unpkg @latest, and test-lvt sets no LVT_LOCAL_CLIENT_JS. core scripts/release.sh :: build_and_test runs `GOWORK=off go test ./... -timeout=300s`. `gh run list --workflow cross-repo-test.yml`: the last four runs took about 13 minutes. Past pins landed after the client release (#618, #623).",
+   "replacement": "ADD under Phase B, after Implementation:\n- **Order:** the owner signs off both PRs first. Steps 3 to 7 then run in one sitting of about 30 minutes.\n  1. Push the client branch and the core branch under one name. Push no lvt branch with that name: lvt's Chrome tests load the published client.\n  2. Both PRs go green. The core PR does not move `ClientVersion` yet.\n  3. Check that no other client or core release is in flight.\n  4. Merge the client PR. In the client checkout on `main`, run `LIVETEMPLATE_FIXTURES_DIR=<core worktree>/testdata/wire bash scripts/release.sh`.\n  5. Wait until `npm view @livetemplate/client version` prints the new version.\n  6. Push the `ClientVersion` commit to the core PR. Wait for the cross-repo job, about 13 minutes. Its docs job loads the pinned client from the CDN.\n  7. Merge the core PR. In the core checkout on `main`, run `LIVETEMPLATE_ORACLE_REQUIRED=1 bash scripts/release.sh`. It tests against `../client/dist`, which step 4 built.\n  8. Open the lvt PR with the new test and `go.mod` on the new core.\n  Client `main` CI is red between steps 4 and 7, because core `main` still holds the old fixtures.",
+   "verdict": {
+    "index": 19,
+    "holds": "partly",
+    "why": "The four facts hold. check_client_pin blocks a pin ahead of the published client. The docs examples load lvtClientScriptURL, so an unpublished pin returns 404. The client's build_and_test runs `npm test`, then clean and build. The core release runs the full suite, which finds ../client/dist. The plan names none of this. The replacement has four faults. It gives time estimates, which the owner's plan rules delete. 'The owner signs off both PRs first' does not cover the rule that every push, merge and release waits for a yes. Step 4 runs in the shared client checkout, which another session uses, and release.sh refuses a dirty tree and switches to main. Without REQUIRED=1 a wrong fixtures path is skipped without a word. jsDelivr also caches a 404 for a version asked for too early, so the npm wait must come before the pin push. The lvt branch rule repeats finding 15, so state it once.",
+    "betterReplacement": "ADD under Phase B, after Implementation:\n- **Order:** the owner gets one question that names each push, merge and release below. Steps 3 to 6 run in one sitting.\n  1. Push the client branch and the core branch under one name. Both PRs go green. The core PR does not move `ClientVersion` yet.\n  2. Check that no other client or core release is in flight, and that the client checkout is clean and no other session uses it.\n  3. Merge the client PR. In the client checkout on `main`, run `LIVETEMPLATE_FIXTURES_REQUIRED=1 LIVETEMPLATE_FIXTURES_DIR=<core worktree>/testdata/wire bash scripts/release.sh`.\n  4. Wait until `npm view @livetemplate/client version` prints the new version. The CDN keeps a 404 for a version asked for too early.\n  5. Push the `ClientVersion` commit to the core PR and wait for the cross-repo job. Its docs job loads the pinned client from the CDN.\n  6. Merge the core PR. In the core checkout on `main`, run `LIVETEMPLATE_ORACLE_REQUIRED=1 bash scripts/release.sh`. It tests against `../client/dist`, which step 3 built.\n  7. Open the lvt PR with the new test and `go.mod` on the new core.\n  Client `main` CI is red between steps 3 and 6, because core `main` still holds the old fixtures."
+   }
+  },
+  {
+   "index": 20,
+   "from": "sequencing",
+   "severity": "major",
+   "quote": "18. One handcar PR moves core and client together, to the pair that Phase B releases.",
+   "problem": "Decision 20 fixes the slower diff view in core during Phase D, after Phase B's release. The Phase D line 'no slower than on core v0.27.1, with `templates/diffview.tmpl` unchanged' cannot pass on Phase B's pair. Phase D needs a core release of its own, and decision 21 can add more.",
+   "evidence": "Plan decision 20 and files `internal/parse/vars.go :: assignsVars`, `internal/parse/range.go` sit under Phase D. core internal/parse/range.go: `n >= parallelIterateThreshold && !assignsVars(node.List)` is on main today. Scout handcar-adoption: 450 ms against 350 ms on v0.39.7 with the template unchanged.",
+   "replacement": "18. One handcar PR moves core and client together, to the newest released pair. That pair holds the core fix of decision 20, which gets its own core release after Phase B.\n\nADD to the Phase D acceptance list, before the handcar lines:\n  - [ ] `bash scripts/release.sh` in core releases the fix of decision 20, and `go list -m github.com/livetemplate/livetemplate` in handcar prints that version.",
+   "verdict": {
+    "index": 20,
+    "holds": "yes",
+    "why": "Confirmed. Decision 20 and its files sit in Phase D, and core main still has `n >= parallelIterateThreshold && !assignsVars(node.List)`. handcar builds with GOWORK=off against a released core, so the Phase B pair cannot hold the fix and the speed line cannot pass. This is the same finding as 28. 'The newest released pair' is the better wording for decision 18, because decision 21 can also produce a newer client. Finding 28 is right on the check: `go list -m` without GOWORK=off prints no version in handcar. I ran both forms, and only the GOWORK=off form prints v0.27.1.",
+    "betterReplacement": "18. One handcar PR moves core and client together, to the newest released pair. That pair holds the core fix of decision 20, which gets its own core patch after Phase B.\n\nADD to the Phase D acceptance list, after `/simplify`:\n  - [ ] `bash scripts/release.sh` in core releases the patch that holds decision 20. `GOWORK=off go list -m github.com/livetemplate/livetemplate` in handcar prints that version.\n\nChange the tags on the livetemplate Files line that names `CHANGELOG.md` from (8, 12) to (8, 12, 20)."
+   }
+  },
+  {
+   "index": 21,
+   "from": "sequencing",
+   "severity": "major",
+   "quote": "- [ ] With decision 8 reverted in core, the test fails on a key made of text and a value.",
+   "problem": "Decision 8 does not change the wire for a key made of text and a value, so this line can never go red. Such a key travels in `_k`, which core never decoded. Reverting decision 8 breaks a key that is one value with an escaped character. The text-and-value case goes red only when the client change (decision 9) is reverted.",
+   "evidence": "core internal/diff/helpers_keys.go :: getItemKeyWithPos returns `itemNode.AutoKey` before it reaches `html.UnescapeString`. internal/parse/range.go sets `AutoKey` from internal/parse/keys.go :: compositeKey. Scout keys-as-written: 'Composite `_k` keys look the same on the wire from both cores, and the new client alone fixes their in-place reorder'.",
+   "replacement": "  - [ ] With decision 8 reverted in core, the test fails on a key that is one value with `\"` or `&`. With decision 9 reverted in the client, it fails on a key made of text and a value.",
+   "verdict": {
+    "index": 21,
+    "holds": "yes",
+    "why": "Confirmed. getItemKeyWithPos returns itemNode.AutoKey before the line with html.UnescapeString. range.go sets AutoKey from compositeKey for a key made of text and a value. The scout ran both cores and saw the same `_k` on the wire. So reverting decision 8 cannot make that key fail. The replacement is right: decision 8 is tested by a key that is one value, and decision 9 by a key of text and a value. This is the same finding as 27. Apply it once, with the text of 27, because it covers all five characters that html/template escapes.",
+    "betterReplacement": ""
+   }
+  },
+  {
+   "index": 22,
+   "from": "sequencing",
+   "severity": "major",
+   "quote": "| D | handcar on the current core and client | handcar, livetemplate | \u2610 |",
+   "problem": "M1 fits the line budget: about 185 lines to judge, under 250. Phase D should still be its own milestone, for four facts. Nobody has run handcar's 415 browser tests on the new pair, and decision 21 turns each failure into a fixture, a fix, two releases and a new pin, so its size is unknown at sign-off. It shares no file with A to C. It needs its own core release. And 9 of handcar's last 40 CI runs failed, so it is a weak exit test for the net. Phase C must stay: it is design step 1 and the test that M1's 'Done when' names.",
+   "evidence": "Counted with awk on the plan: 199 non-blank body lines, less table heads and labels, with the 26-line diagram left out. Scout handcar-adoption: 'Not run: the 415 browser tests', and 'main CI failed 9 of its last 40 runs'. Owner's rule: over budget or unknown scope splits on a milestone, and the next plan is written when the one before lands.",
+   "replacement": "DELETE this tracker row, the handcar block of decisions 18 to 21, the handcar files, the two Phase D assumptions and the Phase D acceptance block. Then in the milestone table:\n\n| M1 Net | Fixtures, keys as written, the random comparison test | A planted bug in Diff fails the random test, and the `composite-key` fixture passes in both repos |\n| M1b handcar | handcar on the newest released core and client. The core fix for the slower diff view lands first, in its own release | `make e2e` in handcar ends with every shard ok and none of the 415 tests skipped |",
+   "verdict": {
+    "index": 22,
+    "holds": "no",
+    "why": "The plan is not wrong here; this is a preference. The owner's rule is 'Over budget -> split on MILESTONE'. The words 'or unknown scope' are not in it, and the reviewer itself counts M1 under budget. The M1 row names handcar as part of its exit on purpose, and M2 needs handcar on the current core before it can read the record. The unknown browser result is already in Risks with an action, and decision 21 says what happens to each bug found. The separate core release is fixed by findings 20 and 28. Phase D also does not stand alone: decision 21 writes fixtures in testdata/wire. The replacement would also break 'six milestones'.",
+    "betterReplacement": ""
+   }
+  },
+  {
+   "index": 23,
+   "from": "sequencing",
+   "severity": "major",
+   "quote": "| M2 Readout | A record of each decision the server makes for an update, with bytes for each slot (design step 4) | handcar deletes `parseWireFrame` and reads the record |",
+   "problem": "Readout before the large server rewrite is right, but the table moves step 4 ahead of steps 2 and 3, and the design document orders them 2, 3, 4. Without step 2, M2 names and tests reasons for give-up sites that step 2 deletes. Without step 3, M2 threads the record through `executeUpdates`, `renderUpdateTree` and five send paths that step 3 folds into one function. M3 also holds lines that no step names, and three High questions are still open.",
+   "evidence": "Scout decision-record: 6 of the 19 give-up sites are reached by no test and 2 cannot fire; adding a parameter breaks 104 test call sites; the record needs a route through template.go :: executeUpdates and mount.go :: renderUpdateTree. Design document, What to change: steps 2 and 3 come before 4. Open questions: three are High and Open. Data and Send hold lines that match no step (map keys that are not strings, the rate-limit reply).",
+   "replacement": "| M2 Readout | Design steps 2 (server half), 3 and 4: dead Diff branches go, stages 2 to 6 run in one function, and it returns a record of each decision with bytes for each slot | `grep -n 'func parseWireFrame' e2e/e2e_wire_audit_test.go` finds nothing in handcar |\n| M3 Server | Design steps 5 to 9, and the Data and Send lines that no step names. Its plan first answers the three High open questions | Each **Not true today** line under stages 1 to 7 is deleted in the PR whose test makes it true |",
+   "verdict": {
+    "index": 23,
+    "holds": "partly",
+    "why": "The order claim does not hold. The design document says only that step 1 comes first, and the scout's design adds the record before steps 2 and 3 with nil-passing wrappers. For code that step 2 may delete, the scout's advice is to decide per site in M2's own plan. What does hold is that the Data and Send lines match no step, and that three High questions are open. Both belong in the M3 row, which finding 25 also rewrites, so the two replacements conflict. Use the rows under 25. The new M3 exit is weaker than the one in the plan, because it repeats decision 22 and no longer says that no line is left. The M2 grep adds nothing to 'handcar deletes `parseWireFrame`'.",
+    "betterReplacement": "Keep the M2 row as it is. Use the M3 and M4 rows given for finding 25, which include the three High open questions."
+   }
+  },
+  {
+   "index": 24,
+   "from": "completeness",
+   "quote": "| M5 Events and Connection | Design steps 11 and 12, a reply to an action, a one-time message from the server, a version check | tinkerdown deletes its copy of the event layer |",
+   "problem": "The exit test removes no line under Events or Connection, so those lines have no owner. Known gap 1 hands every \"Read, not run\" defect to \"the milestone that rewrites a stage\", and all seven sit in these two sections. Three agreed items are also absent from the row: a smaller vocabulary (7), a stage an app can use alone (10, only implied by the exit test), and the session and Mount rules (10).",
+   "evidence": "`grep -n 'Read, not run' docs/design/update-flow.md` gives lines 985, 1166, 1168, 1176, 1177, 1182, 1183: Events is lines 766 to 986, Connection 987 to 1185. M3 and M4 exit on \"No Not true today line is left\"; M5 does not. docs/design/update-flow.md :: \"What apps work around\" says of rows 3 to 6 \"The other four have no step yet\". The design document never uses the word vocabulary. app-impact-digest.md line 1188 counts 26 session caveats and 17 Mount caveats on the docs site.",
+   "replacement": "| M5 Events and Connection | Design steps 11 and 12. A reply to an action, a one-time message from the server and a version check. A smaller set of `lvt-*` names. An event layer that an app can use with its own socket. One written set of session and Mount rules. | No **Not true today** line is left under Events and Connection, and tinkerdown deletes its copy of the event layer |",
+   "severity": "major",
+   "verdict": {
+    "index": 24,
+    "holds": "partly",
+    "why": "The exit gap is real. All seven 'Read, not run' lines (985, 1166, 1168, 1176, 1177, 1182, 1183) sit under Events or Connection. M3 and M4 exit on 'No Not true today line is left', and M5 does not, so nothing makes it clear those two lists. An event layer an app can use alone is supported too: the design document lists it under 'What apps work around' for Events and Connection. A smaller set of `lvt-*` names and one written set of session and Mount rules have no source in the plan or the design document. The reviewer cites agreed items 7 and 10, and I could not find that list. Add those two only if the owner's own list holds them.",
+    "betterReplacement": "| M5 Events and Connection | Design steps 11 and 12, a reply to an action, a one-time message from the server, a version check, an event layer that an app can use with its own socket | No such line is left under Events and Connection, and tinkerdown deletes its copy of the event layer |"
+   }
+  },
+  {
+   "index": 25,
+   "from": "completeness",
+   "quote": "| M3 Server | Design steps 2, 3 and 5 to 9 | No **Not true today** line is left under stages 1 to 7 |",
+   "problem": "The steps listed cannot meet the exit test. No design step makes Data (stage 2) or Send (stage 7) true, so their lines stay. Step 2 has a client half, and M1 Phase B already does the wire half of step 6. The row also omits two agreed items: the template dialect (10) and generated wire types (8).",
+   "evidence": "docs/design/update-flow.md :: \"What to change\", column \"Makes true\": steps 2, 3, 5 to 9 name Compile, Build, Diff, Encode, Retain and Merge only. Data's six lines (258 to 263) and Send's five (531 to 535) match no step. Step 2: \"the client rules for fields the server never writes, listed under Render and Patch DOM\". Compile line 209, \"Nothing checks the update program at startup\", has no step either. The wire-types question is still \"Open\" in \"Open questions\" (line 1241).",
+   "replacement": "| M3 Server | The server half of design step 2, and steps 3, 5, 7, 8 and 9. The rest of step 6: one key made in Build, one list of key attributes. The Data and Send lines, which no design step owns yet. A startup error for a template that Build cannot run. Wire types and constants for the client, generated from one Go source. | No **Not true today** line is left under stages 1 to 7 |",
+   "severity": "major",
+   "verdict": {
+    "index": 25,
+    "holds": "partly",
+    "why": "The main claim holds. The 'Makes true' column of steps 2, 3 and 5 to 9 never names Data or Send, and no step covers 'Nothing checks the update program at startup'. So M3 cannot meet its exit as listed. Step 2 also has a client half, and Phase B already does the wire half of step 6. The replacement has three faults. It drops the client half of step 2 from M3 and gives it to no row, so M4 must take it. It puts generated wire types in M3 as settled, but the design document still lists that question as Open. It names the template dialect as missing and then leaves it out. The design document does list calling a method with an argument under Data with no step, so that needs the owner's decision in M3's plan.",
+    "betterReplacement": "| M3 Server | The server half of design step 2, steps 3, 5, 7, 8 and 9, the rest of step 6, and the lines under Compile, Data and Send that no step names yet. Its plan first answers the three High open questions | No **Not true today** line is left under stages 1 to 7 |\n| M4 Client update path | The client half of design step 2, step 10, one way to change a list, one rule for state the server does not render | No such line is left under stages 8 to 11 |"
+   }
+  },
+  {
+   "index": 26,
+   "from": "completeness",
+   "quote": "12. A new client with an old core is not supported.",
+   "problem": "tinkerdown runs that pair today, and no phase or milestone moves its core. After Phase B its next client bump pairs a client that compares keys as text with a core that decodes them, so rows with an escaped key lose updates. Core's cross-repo job cannot see it, because that job replaces tinkerdown's core with the current one. This is also the only place the plan could cover \"apps pinned far behind\" beyond handcar, and it says nothing.",
+   "evidence": "tinkerdown/go.mod line 11: `github.com/livetemplate/livetemplate v0.25.13`. tinkerdown/client/package.json line 18: `\"@livetemplate/client\": \"^0.39.5\"`. `git show v0.25.13:internal/diff/helpers_keys.go | grep -n UnescapeString` prints line 74. plan-scouts.md line 482: test-tinkerdown \"replaces core\". docs/go.mod pins core v0.38.0. The Phase B assumptions search tinkerdown only for code that compares op keys with real values.",
+   "replacement": "ADD under Known gaps: - tinkerdown runs core v0.25.13, which decodes keys, with client `^0.39.5`. No phase here moves its core. The tinkerdown PR that takes the Phase B client must move core in the same PR. The docs site stays on core v0.38.0.\nADD under Assumptions to verify before building: - [ ] High, B. No tinkerdown page has a row key that holds `\"`, `&`, `<`, `>` or `'`. Its core decodes keys until it moves.",
+   "severity": "major",
+   "verdict": {
+    "index": 26,
+    "holds": "partly",
+    "why": "The pair is real. tinkerdown/go.mod pins core v0.25.13, whose getItemKeyWithPos decodes keys, and its client package is ^0.39.5. Core's cross-repo job replaces that core, so it cannot see the pair. The harm starts only when tinkerdown takes the Phase B client. Its lockfile holds 0.39.5, its CI uses `npm ci`, and its bundle is committed, so nothing changes before that PR. That makes the added assumption unnecessary. Known gaps is also the wrong place: the plan rules allow one to three entries and the plan has three. One constraint line is enough. The docs site is safe, because its pages load the client that its own core pins. The plan's second risk says tinkerdown's CI loads the newest client, but that is core's `test-tinkerdown` job.",
+    "betterReplacement": "ADD under Constraints: - tinkerdown runs core v0.25.13, which decodes keys. The tinkerdown PR that takes the Phase B client also moves its core to the Phase B release."
+   }
+  },
+  {
+   "index": 27,
+   "from": "rules",
+   "severity": "major",
+   "quote": "With decision 8 reverted in core, the test fails on a key made of text and a value.",
+   "problem": "This red test cannot go red as written. Decision 8 changes only a key that is one value. A key made of text and a value never reaches the decode, so core sends it the same before and after.",
+   "evidence": "core main internal/diff/helpers_keys.go :: getItemKeyWithPos returns `itemNode.AutoKey` before the line `return html.UnescapeString(keyStr), true`. plan-scouts.md line 254: \"Composite `_k` keys look the same on the wire from both cores, and the new client alone fixes their in-place reorder\" (ran).",
+   "replacement": "  - [ ] With decision 8 reverted in core, the test fails on a key that is one value and holds an escaped character. With decision 9 reverted in the client, it fails on a key made of text and a value.",
+   "verdict": {
+    "index": 27,
+    "holds": "yes",
+    "why": "Confirmed, and the same finding as 21. getItemKeyWithPos returns AutoKey before the decode, so reverting decision 8 changes nothing for a key made of text and a value. Use this text rather than 21's, because 'holds an escaped character' covers all five characters that html/template escapes.",
+    "betterReplacement": ""
+   }
+  },
+  {
+   "index": 28,
+   "from": "rules",
+   "severity": "major",
+   "quote": "One handcar PR moves core and client together, to the pair that Phase B releases.",
+   "problem": "Decision 20 fixes the slower diff view in core in Phase D, after the Phase B release. handcar builds with `GOWORK=off` against a released core, so the Phase B release cannot hold that fix. The Phase D speed criterion then cannot pass. No file, criterion or tracker row names a second core release.",
+   "evidence": "Plan decision 20 and the Phase D criterion \"no slower than on core v0.27.1, with `templates/diffview.tmpl` unchanged\"; plan constraint \"Every Go command in handcar runs with `GOWORK=off`, or it builds the local core checkout and not the pin\"; handcar main go.mod names livetemplate v0.27.1.",
+   "replacement": "18. One handcar PR moves core and client together, to the newest released pair: the Phase B client and the core patch that holds decision 20.\n\nADD under Phase D Acceptance, after `/simplify`:\n  - [ ] `bash scripts/release.sh` in core releases the patch that holds decision 20, and `GOWORK=off go list -m github.com/livetemplate/livetemplate` in handcar prints that version.\n\nADD under Files to modify, livetemplate: `CHANGELOG.md`: one entry for decision 20 (20).",
+   "verdict": {
+    "index": 28,
+    "holds": "yes",
+    "why": "Confirmed, and the same finding as 20. The Phase B release cannot hold a fix made in Phase D, and no line names a second core release. Its `GOWORK=off go list -m` check is the right one: without GOWORK=off the command prints no version in handcar. Two small changes are needed. Decision 18 should say 'the newest released pair', because decision 21 can produce a newer client. CHANGELOG.md is already in the Files list, so its tag should gain 20 instead of a second line. The merged text is under 20.",
+    "betterReplacement": "Use the replacement given for finding 20. It joins both findings."
+   }
+  },
+  {
+   "index": 29,
+   "from": "rules",
+   "severity": "major",
+   "quote": "Core's cross-repo job uses the client branch with the same name as the core branch when one exists.",
+   "problem": "The rule goes one way only. Phase A makes the client's `test.yml` check out core and replay the fixtures with `LIVETEMPLATE_FIXTURES_REQUIRED=1`. In Phase B the client PR compares keys as text, but core `main` still holds a `quoted-keys` fixture with decoded op keys. So the client PR fails its own CI, and decision 12 releases the client first.",
+   "evidence": "client main .github/workflows/test.yml has one checkout step and no core checkout today. Plan Files line: \"`.github/workflows/test.yml`: a core checkout and `LIVETEMPLATE_FIXTURES_REQUIRED=1` (5)\". plan-scouts.md line 254: a new client with core 0.39.7 skips `u` and `r` and `o` drops the row (ran).",
+   "replacement": "6. Each CI job that checks out the other repo uses the branch with the same name when one exists: core's cross-repo job and the client's `test.yml`.\n\nIn Files to modify, client:\n- `.github/workflows/test.yml`: a core checkout on the matching branch, and `LIVETEMPLATE_FIXTURES_REQUIRED=1` (5, 6).",
+   "verdict": {
+    "index": 29,
+    "holds": "yes",
+    "why": "Confirmed, and the same finding as 18. The client's test.yml has no core checkout today, and the plan adds one without a matching-branch step. The Phase B client PR would then replay core main's decoded `quoted-keys` fixture and fail. This is the text to use for both findings.",
+    "betterReplacement": ""
+   }
+  }
+ ]
+}

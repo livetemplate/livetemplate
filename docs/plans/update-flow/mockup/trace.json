@@ -1,0 +1,3736 @@
+{
+ "about": {
+  "app": "A small todo app",
+  "recordedWith": "core v0.39.6 and client v0.39.6, in Chrome, on 2026-12-20",
+  "recorded": [
+   "clickMessage",
+   "clickBytes",
+   "message",
+   "messageBytes",
+   "reply",
+   "newTree",
+   "pageBefore",
+   "pageAfter",
+   "pageCorrect",
+   "pageChanges"
+  ],
+  "writtenByHand": [
+   "stages.*.decisions",
+   "stages.*.no",
+   "stages.*.check",
+   "stages.*.waste",
+   "fault",
+   "serverCopyForm",
+   "startNote"
+  ],
+  "calculated": [
+   "the sizes of the message parts",
+   "the data of the app",
+   "the server copy",
+   "the browser copy"
+  ],
+  "bug": "https://github.com/livetemplate/livetemplate/issues/622"
+ },
+ "template": "<h1>{{.Title}}</h1>\n<p>{{len .Todos}} to do</p>\n<ul>\n  {{range .Todos}}\n  <li data-key=\"{{.ID}}\" data-id=\"{{.ID}}\" lvt-on:click=\"toggle\">{{.Text}}{{if .Done}} (done){{end}}</li>\n  {{else}}\n  <li class=\"empty\">Nothing to do</li>\n  {{end}}\n</ul>",
+ "slots": [
+  {
+   "id": "0",
+   "name": "Title",
+   "source": "{{.Title}}"
+  },
+  {
+   "id": "1",
+   "name": "Count",
+   "source": "{{len .Todos}}"
+  },
+  {
+   "id": "2",
+   "name": "List",
+   "source": "{{range .Todos}}"
+  }
+ ],
+ "connectionStates": [
+  "not connected",
+  "connecting",
+  "connected",
+  "HTTP only",
+  "lost",
+  "connecting again"
+ ],
+ "steps": [
+  "today",
+  "M0",
+  "M0b",
+  "M1",
+  "M1b",
+  "M2",
+  "M3a",
+  "M3b",
+  "M4",
+  "M5",
+  "M6"
+ ],
+ "stepInfo": [
+  {
+   "id": "today",
+   "label": "Today",
+   "adds": "You can read the click and the message in the network tab of the browser. The code decides all the rest, and records nothing."
+  },
+  {
+   "id": "M0",
+   "label": "M0",
+   "adds": "A security fix. It is first, because it protects the users of your apps. The tool shows the same as today."
+  },
+  {
+   "id": "M0b",
+   "label": "M0b",
+   "adds": "The first version of this tool, with example data. The click and the messages are the first real data in it. For your app, it shows only real data."
+  },
+  {
+   "id": "M1",
+   "label": "M1",
+   "adds": "Tests compare the page with the correct page, for saved updates and for random templates. M1 also fixes lists that lose rows. The tool shows the same as today."
+  },
+  {
+   "id": "M1b",
+   "label": "M1b",
+   "adds": "Your apps move to the newest versions. After that, their tests can find a bug before each release. The tool shows the same as today."
+  },
+  {
+   "id": "M2",
+   "label": "M2",
+   "adds": "The tool knows if an update is wrong, because it compares the page with the correct page. Diff, Retain and Change the page record each rule: yes, or no and the reason."
+  },
+  {
+   "id": "M3a",
+   "label": "M3a",
+   "adds": "Each slot has its name from the template. The check of Build can run."
+  },
+  {
+   "id": "M3b",
+   "label": "M3b",
+   "adds": "The tool names the server stage with the fault, and marks the rule that explains it. It also shows data that did not change. Build records its rules."
+  },
+  {
+   "id": "M4",
+   "label": "M4",
+   "adds": "The browser stages record their rules and their values. All six checks can run."
+  },
+  {
+   "id": "M5",
+   "label": "M5",
+   "adds": "The click, the action and the message to the browser record their rules. You also see the state of the connection, and the reply. The circle is complete."
+  },
+  {
+   "id": "M6",
+   "label": "M6",
+   "adds": "The tool is complete. Each rule gets a color from the random tests. M6 adds no record."
+  }
+ ],
+ "since": {
+  "slotNames": "M3a",
+  "pageBefore": "M2",
+  "pageAfter": "M2",
+  "pageCorrect": "M2",
+  "verdict": "M2",
+  "messageParts": "M2",
+  "updateId": "M2",
+  "unchangedBytes": "M3b"
+ },
+ "stages": [
+  {
+   "id": "click",
+   "name": "Click",
+   "side": "browser",
+   "does": "Finds the action that the user wants.",
+   "code": {
+    "repo": "client",
+    "file": "dom/event-delegation.ts",
+    "line": 235,
+    "func": "setupEventDelegation",
+    "url": "https://github.com/livetemplate/client/blob/v0.39.6/dom/event-delegation.ts#L235"
+   },
+   "valueSince": "today",
+   "ruleGroups": [
+    {
+     "id": "e",
+     "title": "Which action does the element name?",
+     "mode": "first",
+     "since": "M5",
+     "rules": [
+      {
+       "id": "e1",
+       "when": "The element has an lvt-on attribute for this event (focus and hover do not work)",
+       "then": "use its value",
+       "code": {
+        "repo": "client",
+        "file": "dom/event-delegation.ts",
+        "line": 281,
+        "func": "setupEventDelegation",
+        "url": "https://github.com/livetemplate/client/blob/v0.39.6/dom/event-delegation.ts#L281"
+       }
+      },
+      {
+       "id": "e2",
+       "when": "It is a button with a name, outside a form",
+       "then": "use the name of the button",
+       "code": {
+        "repo": "client",
+        "file": "dom/event-delegation.ts",
+        "line": 292,
+        "func": "setupEventDelegation",
+        "url": "https://github.com/livetemplate/client/blob/v0.39.6/dom/event-delegation.ts#L292"
+       }
+      },
+      {
+       "id": "e3",
+       "when": "It is a form with lvt-form:no-intercept",
+       "then": "let the browser send the form",
+       "code": {
+        "repo": "client",
+        "file": "dom/event-delegation.ts",
+        "line": 317,
+        "func": "setupEventDelegation",
+        "url": "https://github.com/livetemplate/client/blob/v0.39.6/dom/event-delegation.ts#L317"
+       }
+      },
+      {
+       "id": "e4",
+       "when": "It is another form, and the user submits it",
+       "then": "use lvt-form:action, or the name of the button or the form",
+       "code": {
+        "repo": "client",
+        "file": "dom/event-delegation.ts",
+        "line": 322,
+        "func": "setupEventDelegation",
+        "url": "https://github.com/livetemplate/client/blob/v0.39.6/dom/event-delegation.ts#L322"
+       }
+      },
+      {
+       "id": "e5",
+       "when": "None of these",
+       "then": "ask the parent element",
+       "code": {
+        "repo": "client",
+        "file": "dom/event-delegation.ts",
+        "line": 412,
+        "func": "setupEventDelegation",
+        "url": "https://github.com/livetemplate/client/blob/v0.39.6/dom/event-delegation.ts#L412"
+       }
+      }
+     ]
+    },
+    {
+     "id": "g",
+     "title": "Can the action go now?",
+     "mode": "first",
+     "since": "M5",
+     "rules": [
+      {
+       "id": "g1",
+       "when": "The form has no connection yet",
+       "then": "let the browser send the form",
+       "code": {
+        "repo": "client",
+        "file": "dom/event-delegation.ts",
+        "line": 253,
+        "func": "setupEventDelegation",
+        "url": "https://github.com/livetemplate/client/blob/v0.39.6/dom/event-delegation.ts#L253"
+       }
+      },
+      {
+       "id": "g2",
+       "when": "The element is outside the live part",
+       "then": "send nothing",
+       "code": {
+        "repo": "client",
+        "file": "dom/event-delegation.ts",
+        "line": 275,
+        "func": "setupEventDelegation",
+        "url": "https://github.com/livetemplate/client/blob/v0.39.6/dom/event-delegation.ts#L275"
+       }
+      },
+      {
+       "id": "g3",
+       "when": "No element names an action",
+       "then": "send nothing",
+       "code": {
+        "repo": "client",
+        "file": "dom/event-delegation.ts",
+        "line": 280,
+        "func": "setupEventDelegation",
+        "url": "https://github.com/livetemplate/client/blob/v0.39.6/dom/event-delegation.ts#L280"
+       }
+      },
+      {
+       "id": "g4",
+       "when": "The user drags something inside the same element",
+       "then": "send nothing",
+       "code": {
+        "repo": "client",
+        "file": "dom/event-delegation.ts",
+        "line": 446,
+        "func": "setupEventDelegation",
+        "url": "https://github.com/livetemplate/client/blob/v0.39.6/dom/event-delegation.ts#L446"
+       }
+      },
+      {
+       "id": "g5",
+       "when": "It is a drag event without an action",
+       "then": "send nothing",
+       "code": {
+        "repo": "client",
+        "file": "dom/event-delegation.ts",
+        "line": 455,
+        "func": "setupEventDelegation",
+        "url": "https://github.com/livetemplate/client/blob/v0.39.6/dom/event-delegation.ts#L455"
+       }
+      },
+      {
+       "id": "g6",
+       "when": "The key is not the key in lvt-key",
+       "then": "skip this element",
+       "code": {
+        "repo": "client",
+        "file": "dom/event-delegation.ts",
+        "line": 471,
+        "func": "setupEventDelegation",
+        "url": "https://github.com/livetemplate/client/blob/v0.39.6/dom/event-delegation.ts#L471"
+       }
+      },
+      {
+       "id": "g7",
+       "when": "The element sent this action a short time ago (throttle)",
+       "then": "drop the event",
+       "code": {
+        "repo": "client",
+        "file": "utils/rate-limit.ts",
+        "line": 36,
+        "func": "throttle",
+        "url": "https://github.com/livetemplate/client/blob/v0.39.6/utils/rate-limit.ts#L36"
+       }
+      },
+      {
+       "id": "g8",
+       "when": "The element waits for a pause (debounce)",
+       "then": "send the last event after the pause",
+       "code": {
+        "repo": "client",
+        "file": "utils/rate-limit.ts",
+        "line": 13,
+        "func": "debounce",
+        "url": "https://github.com/livetemplate/client/blob/v0.39.6/utils/rate-limit.ts#L13"
+       }
+      },
+      {
+       "id": "g9",
+       "when": "None of these",
+       "then": "send the action",
+       "code": {
+        "repo": "client",
+        "file": "dom/event-delegation.ts",
+        "line": 786,
+        "func": "setupEventDelegation",
+        "url": "https://github.com/livetemplate/client/blob/v0.39.6/dom/event-delegation.ts#L786"
+       }
+      }
+     ]
+    }
+   ],
+   "promise": "One event sends one action or none.",
+   "check": null,
+   "keeps": null,
+   "hasDecisions": true
+  },
+  {
+   "id": "up",
+   "name": "Send the click",
+   "side": "connection",
+   "does": "Gives the action to the connection.",
+   "code": {
+    "repo": "client",
+    "file": "livetemplate-client.ts",
+    "line": 1281,
+    "func": "send",
+    "url": "https://github.com/livetemplate/client/blob/v0.39.6/livetemplate-client.ts#L1281"
+   },
+   "valueSince": "today",
+   "ruleGroups": [
+    {
+     "id": "s",
+     "title": "How does the message go to the server?",
+     "mode": "first",
+     "since": "M5",
+     "rules": [
+      {
+       "id": "s0",
+       "when": "The form contains a file",
+       "then": "send an HTTP request",
+       "code": {
+        "repo": "client",
+        "file": "dom/event-delegation.ts",
+        "line": 709,
+        "func": "setupEventDelegation",
+        "url": "https://github.com/livetemplate/client/blob/v0.39.6/dom/event-delegation.ts#L709"
+       }
+      },
+      {
+       "id": "s1",
+       "when": "The client connects to this page for the first time",
+       "then": "keep the message and send it later",
+       "code": {
+        "repo": "client",
+        "file": "livetemplate-client.ts",
+        "line": 1282,
+        "func": "send",
+        "url": "https://github.com/livetemplate/client/blob/v0.39.6/livetemplate-client.ts#L1282"
+       }
+      },
+      {
+       "id": "s2",
+       "when": "The client uses only HTTP",
+       "then": "send an HTTP request",
+       "code": {
+        "repo": "client",
+        "file": "livetemplate-client.ts",
+        "line": 1297,
+        "func": "send",
+        "url": "https://github.com/livetemplate/client/blob/v0.39.6/livetemplate-client.ts#L1297"
+       }
+      },
+      {
+       "id": "s3",
+       "when": "The WebSocket is open",
+       "then": "send the message through the WebSocket",
+       "code": {
+        "repo": "client",
+        "file": "livetemplate-client.ts",
+        "line": 1300,
+        "func": "send",
+        "url": "https://github.com/livetemplate/client/blob/v0.39.6/livetemplate-client.ts#L1300"
+       }
+      },
+      {
+       "id": "s4",
+       "when": "The WebSocket is not open",
+       "then": "send an HTTP request",
+       "code": {
+        "repo": "client",
+        "file": "livetemplate-client.ts",
+        "line": 1303,
+        "func": "send",
+        "url": "https://github.com/livetemplate/client/blob/v0.39.6/livetemplate-client.ts#L1303"
+       }
+      },
+      {
+       "id": "s5",
+       "when": "The client connects again, and has no WebSocket at this moment",
+       "then": "lose the message",
+       "code": {
+        "repo": "client",
+        "file": "livetemplate-client.ts",
+        "line": 1308,
+        "func": "send",
+        "url": "https://github.com/livetemplate/client/blob/v0.39.6/livetemplate-client.ts#L1308"
+       }
+      }
+     ]
+    }
+   ],
+   "promise": "The connection loses no action.",
+   "check": null,
+   "keeps": "connection",
+   "hasDecisions": true
+  },
+  {
+   "id": "action",
+   "name": "Run the action",
+   "side": "server",
+   "does": "Calls the Go method of the app.",
+   "code": {
+    "repo": "core",
+    "file": "dispatch.go",
+    "line": 112,
+    "func": "DispatchWithState",
+    "url": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/dispatch.go#L112"
+   },
+   "valueSince": "M5",
+   "ruleGroups": [
+    {
+     "id": "m",
+     "title": "What is this message?",
+     "mode": "first",
+     "since": "M5",
+     "rules": [
+      {
+       "id": "m1",
+       "when": "The browser sent too many messages",
+       "then": "reply with an error",
+       "code": {
+        "repo": "core",
+        "file": "mount.go",
+        "line": 990,
+        "func": "handleWebSocket",
+        "url": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/mount.go#L990"
+       }
+      },
+      {
+       "id": "m2",
+       "when": "The message is not correct JSON",
+       "then": "drop the message",
+       "code": {
+        "repo": "core",
+        "file": "mount.go",
+        "line": 1006,
+        "func": "handleWebSocket",
+        "url": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/mount.go#L1006"
+       }
+      },
+      {
+       "id": "m3",
+       "when": "It is a ping",
+       "then": "reply with a pong",
+       "code": {
+        "repo": "core",
+        "file": "mount.go",
+        "line": 1017,
+        "func": "handleWebSocket",
+        "url": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/mount.go#L1017"
+       }
+      },
+      {
+       "id": "m4",
+       "when": "It is a part of a file upload",
+       "then": "give it to the upload code",
+       "code": {
+        "repo": "core",
+        "file": "mount.go",
+        "line": 3285,
+        "func": "handleUploadAction",
+        "url": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/mount.go#L3285"
+       }
+      },
+      {
+       "id": "m5",
+       "when": "It is a link to the same page",
+       "then": "run Mount again",
+       "code": {
+        "repo": "core",
+        "file": "mount.go",
+        "line": 1071,
+        "func": "handleWebSocket",
+        "url": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/mount.go#L1071"
+       }
+      },
+      {
+       "id": "m6",
+       "when": "None of these",
+       "then": "run the action",
+       "code": {
+        "repo": "core",
+        "file": "mount.go",
+        "line": 1073,
+        "func": "handleWebSocket",
+        "url": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/mount.go#L1073"
+       }
+      }
+     ]
+    },
+    {
+     "id": "r",
+     "title": "Which data does the server use after the method?",
+     "mode": "first",
+     "since": "M5",
+     "rules": [
+      {
+       "id": "r2",
+       "when": "No method has this name",
+       "then": "keep the old data, and reply with success",
+       "code": {
+        "repo": "core",
+        "file": "dispatch.go",
+        "line": 123,
+        "func": "DispatchWithState",
+        "url": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/dispatch.go#L123"
+       }
+      },
+      {
+       "id": "r1",
+       "when": "The app does not permit the action",
+       "then": "keep the old data and show an error",
+       "code": {
+        "repo": "core",
+        "file": "mount.go",
+        "line": 2790,
+        "func": "dispatchFromClient",
+        "url": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/mount.go#L2790"
+       }
+      },
+      {
+       "id": "r3",
+       "when": "The method returns errors for fields",
+       "then": "keep the old data and show the errors",
+       "code": {
+        "repo": "core",
+        "file": "mount.go",
+        "line": 1079,
+        "func": "handleWebSocket",
+        "url": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/mount.go#L1079"
+       }
+      },
+      {
+       "id": "r4",
+       "when": "The method returns another error",
+       "then": "keep the old data and show an error",
+       "code": {
+        "repo": "core",
+        "file": "mount.go",
+        "line": 1086,
+        "func": "handleWebSocket",
+        "url": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/mount.go#L1086"
+       }
+      },
+      {
+       "id": "r5",
+       "when": "None of these",
+       "then": "use the new data",
+       "code": {
+        "repo": "core",
+        "file": "mount.go",
+        "line": 1090,
+        "func": "handleWebSocket",
+        "url": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/mount.go#L1090"
+       }
+      }
+     ]
+    }
+   ],
+   "promise": "An action name starts one method or none.",
+   "check": null,
+   "keeps": null,
+   "hasDecisions": true
+  },
+  {
+   "id": "data",
+   "name": "Data",
+   "side": "server",
+   "does": "Reads the data that the template needs.",
+   "code": {
+    "repo": "core",
+    "file": "internal/context/data.go",
+    "line": 92,
+    "func": "BuildDataMap",
+    "url": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/context/data.go#L92"
+   },
+   "valueSince": "M3a",
+   "ruleGroups": [
+    {
+     "id": "d",
+     "title": "What is the data of the app?",
+     "mode": "first",
+     "since": "M3a",
+     "rules": [
+      {
+       "id": "d1",
+       "when": "It is an empty pointer (nil)",
+       "then": "give the template only the lvt helpers",
+       "code": {
+        "repo": "core",
+        "file": "internal/context/data.go",
+        "line": 124,
+        "func": "buildDataMapWithContext",
+        "url": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/context/data.go#L124"
+       }
+      },
+      {
+       "id": "d2",
+       "when": "It is a struct",
+       "then": "copy the fields and call the methods that the template names",
+       "code": {
+        "repo": "core",
+        "file": "internal/context/data.go",
+        "line": 134,
+        "func": "buildDataMapWithContext",
+        "url": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/context/data.go#L134"
+       }
+      },
+      {
+       "id": "d3",
+       "when": "It is a map",
+       "then": "copy the entries",
+       "code": {
+        "repo": "core",
+        "file": "internal/context/data.go",
+        "line": 232,
+        "func": "buildDataMapWithContext",
+        "url": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/context/data.go#L232"
+       }
+      },
+      {
+       "id": "d4",
+       "when": "None of these",
+       "then": "give it to the template as it is",
+       "code": {
+        "repo": "core",
+        "file": "internal/context/data.go",
+        "line": 247,
+        "func": "buildDataMapWithContext",
+        "url": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/context/data.go#L247"
+       }
+      }
+     ]
+    }
+   ],
+   "promise": "The template finds each name that it reads.",
+   "check": null,
+   "keeps": null,
+   "hasDecisions": true
+  },
+  {
+   "id": "build",
+   "name": "Build",
+   "side": "server",
+   "does": "Puts the data into the slots of the template.",
+   "code": {
+    "repo": "core",
+    "file": "internal/parse/api.go",
+    "line": 62,
+    "func": "BuildTree",
+    "url": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/parse/api.go#L62"
+   },
+   "valueSince": "M2",
+   "ruleGroups": [
+    {
+     "id": "n",
+     "title": "Does the list have rows?",
+     "mode": "first",
+     "since": "M3b",
+     "rules": [
+      {
+       "id": "n1",
+       "when": "The list is empty",
+       "then": "build the {{else}} part",
+       "code": {
+        "repo": "core",
+        "file": "internal/parse/range.go",
+        "line": 77,
+        "func": "handleEmptyRange",
+        "url": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/parse/range.go#L77"
+       }
+      },
+      {
+       "id": "n2",
+       "when": "None of these",
+       "then": "build each row",
+       "code": {
+        "repo": "core",
+        "file": "internal/parse/range.go",
+        "line": 30,
+        "func": "handleRange",
+        "url": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/parse/range.go#L30"
+       }
+      }
+     ]
+    },
+    {
+     "id": "k",
+     "title": "What is the key of a row?",
+     "mode": "first",
+     "since": "M3b",
+     "rules": [
+      {
+       "id": "k1",
+       "when": "The key attribute has more than one part",
+       "then": "use the full text of the attribute",
+       "code": {
+        "repo": "core",
+        "file": "internal/parse/keys.go",
+        "line": 38,
+        "func": "compositeKey",
+        "url": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/parse/keys.go#L38"
+       }
+      },
+      {
+       "id": "k2",
+       "when": "The key attribute is one value",
+       "then": "use this value",
+       "code": {
+        "repo": "core",
+        "file": "internal/parse/range.go",
+        "line": 255,
+        "func": "buildRangeTreeWithStatics",
+        "url": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/parse/range.go#L255"
+       }
+      },
+      {
+       "id": "k3",
+       "when": "The key is inside an {{if}} or {{with}} in the row",
+       "then": "use the key of that element",
+       "code": {
+        "repo": "core",
+        "file": "internal/parse/range.go",
+        "line": 273,
+        "func": "buildRangeTreeWithStatics",
+        "url": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/parse/range.go#L273"
+       }
+      },
+      {
+       "id": "k4",
+       "when": "The row has no key",
+       "then": "calculate a key from its values",
+       "code": {
+        "repo": "core",
+        "file": "internal/parse/range.go",
+        "line": 277,
+        "func": "buildRangeTreeWithStatics",
+        "url": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/parse/range.go#L277"
+       }
+      }
+     ]
+    }
+   ],
+   "promise": "The data cannot change the number of slots.",
+   "check": {
+    "compares": "The HTML of the new tree",
+    "with": "The page from html/template",
+    "since": "M3a"
+   },
+   "keeps": null,
+   "hasDecisions": true
+  },
+  {
+   "id": "diff",
+   "name": "Diff",
+   "side": "server",
+   "does": "Compares the new tree with the old server copy.",
+   "code": {
+    "repo": "core",
+    "file": "internal/diff/tree_compare.go",
+    "line": 27,
+    "func": "CompareTreesAndGetChangesWithPath",
+    "url": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/diff/tree_compare.go#L27"
+   },
+   "valueSince": "M2",
+   "ruleGroups": [
+    {
+     "id": "c",
+     "title": "What changed in this slot?",
+     "mode": "first",
+     "since": "M2",
+     "rules": [
+      {
+       "id": "c0",
+       "when": "This is the first update",
+       "then": "do not compare, and send the full tree",
+       "code": {
+        "repo": "core",
+        "file": "template.go",
+        "line": 2222,
+        "func": "buildTreeAndTitle",
+        "url": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/template.go#L2222"
+       }
+      },
+      {
+       "id": "c1",
+       "when": "The new slot has no value",
+       "then": "send nothing",
+       "code": {
+        "repo": "core",
+        "file": "internal/diff/tree_compare.go",
+        "line": 152,
+        "func": "compareDynamicSegments",
+        "url": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/diff/tree_compare.go#L152"
+       }
+      },
+      {
+       "id": "c2",
+       "when": "The server copy has no value here",
+       "then": "send the value",
+       "code": {
+        "repo": "core",
+        "file": "internal/diff/tree_compare.go",
+        "line": 166,
+        "func": "compareDynamicSegments",
+        "url": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/diff/tree_compare.go#L166"
+       }
+      },
+      {
+       "id": "c3",
+       "when": "The two values are equal",
+       "then": "send nothing",
+       "code": {
+        "repo": "core",
+        "file": "internal/diff/tree_compare.go",
+        "line": 169,
+        "func": "compareDynamicSegments",
+        "url": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/diff/tree_compare.go#L169"
+       }
+      },
+      {
+       "id": "c4",
+       "when": "The slot contains the same list",
+       "then": "use the list rules",
+       "code": {
+        "repo": "core",
+        "file": "internal/diff/tree_compare.go",
+        "line": 309,
+        "func": "handleChangedField",
+        "url": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/diff/tree_compare.go#L309"
+       }
+      },
+      {
+       "id": "c5",
+       "when": "The HTML around the values changed",
+       "then": "send this part again",
+       "code": {
+        "repo": "core",
+        "file": "internal/diff/tree_compare.go",
+        "line": 408,
+        "func": "handleNestedTreeNodes",
+        "url": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/diff/tree_compare.go#L408"
+       }
+      },
+      {
+       "id": "c6",
+       "when": "Only values in this part changed",
+       "then": "compare each value in it",
+       "code": {
+        "repo": "core",
+        "file": "internal/diff/tree_compare.go",
+        "line": 410,
+        "func": "handleNestedTreeNodes",
+        "url": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/diff/tree_compare.go#L410"
+       }
+      },
+      {
+       "id": "c7",
+       "when": "A text became a part of the page",
+       "then": "send the part",
+       "code": {
+        "repo": "core",
+        "file": "internal/diff/tree_compare.go",
+        "line": 327,
+        "func": "handleChangedField",
+        "url": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/diff/tree_compare.go#L327"
+       }
+      },
+      {
+       "id": "c8",
+       "when": "None of these",
+       "then": "send the new value",
+       "code": {
+        "repo": "core",
+        "file": "internal/diff/tree_compare.go",
+        "line": 333,
+        "func": "handleChangedField",
+        "url": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/diff/tree_compare.go#L333"
+       }
+      }
+     ]
+    },
+    {
+     "id": "x",
+     "title": "Must the server send the full list?",
+     "mode": "first",
+     "since": "M2",
+     "rules": [
+      {
+       "id": "x1",
+       "when": "It cannot read one of the lists",
+       "then": "yes: not-a-list",
+       "code": {
+        "repo": "core",
+        "file": "internal/diff/range_ops.go",
+        "line": 118,
+        "func": "GenerateRangeDifferentialOperations",
+        "url": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/diff/range_ops.go#L118"
+       }
+      },
+      {
+       "id": "x2",
+       "when": "The template of the rows changed, and the server copy has full rows",
+       "then": "yes: row-statics-changed",
+       "code": {
+        "repo": "core",
+        "file": "internal/diff/range_ops.go",
+        "line": 126,
+        "func": "GenerateRangeDifferentialOperations",
+        "url": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/diff/range_ops.go#L126"
+       }
+      },
+      {
+       "id": "x3",
+       "when": "The code cannot read the key of a row",
+       "then": "yes: no-key",
+       "code": {
+        "repo": "core",
+        "file": "internal/diff/range_ops.go",
+        "line": 134,
+        "func": "GenerateRangeDifferentialOperations",
+        "url": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/diff/range_ops.go#L134"
+       }
+      },
+      {
+       "id": "x4",
+       "when": "The copy cannot show the old form of a row",
+       "then": "yes: no-row-shape",
+       "code": {
+        "repo": "core",
+        "file": "internal/diff/range_ops.go",
+        "line": 244,
+        "func": "GenerateRangeStreamOperations",
+        "url": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/diff/range_ops.go#L244"
+       }
+      },
+      {
+       "id": "x5",
+       "when": "Two rows have the same key",
+       "then": "yes: repeated-key",
+       "code": {
+        "repo": "core",
+        "file": "internal/diff/range_ops.go",
+        "line": 249,
+        "func": "GenerateRangeStreamOperations",
+        "url": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/diff/range_ops.go#L249"
+       }
+      },
+      {
+       "id": "x6",
+       "when": "New rows are in more than three locations",
+       "then": "yes: scattered-inserts",
+       "code": {
+        "repo": "core",
+        "file": "internal/diff/range_ops.go",
+        "line": 272,
+        "func": "GenerateRangeStreamOperations",
+        "url": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/diff/range_ops.go#L272"
+       }
+      },
+      {
+       "id": "x7",
+       "when": "The HTML of a row changed outside each {{if}}",
+       "then": "yes: row-shape-changed",
+       "code": {
+        "repo": "core",
+        "file": "internal/diff/range_ops.go",
+        "line": 317,
+        "func": "generateKeptItemUpdateOps",
+        "url": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/diff/range_ops.go#L317"
+       }
+      },
+      {
+       "id": "x8",
+       "when": "A list inside a row must be sent in full",
+       "then": "yes: update-not-expressible",
+       "code": {
+        "repo": "core",
+        "file": "internal/diff/range_ops.go",
+        "line": 332,
+        "func": "generateKeptItemUpdateOps",
+        "url": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/diff/range_ops.go#L332"
+       }
+      },
+      {
+       "id": "x9",
+       "when": "None of these",
+       "then": "no: send only the changes",
+       "code": {
+        "repo": "core",
+        "file": "internal/diff/range_ops.go",
+        "line": 276,
+        "func": "GenerateRangeStreamOperations",
+        "url": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/diff/range_ops.go#L276"
+       }
+      }
+     ]
+    },
+    {
+     "id": "l",
+     "title": "Which changes does the list need?",
+     "mode": "all",
+     "since": "M2",
+     "rules": [
+      {
+       "id": "l1",
+       "when": "A row is gone",
+       "then": "send: remove the row",
+       "code": {
+        "repo": "core",
+        "file": "internal/diff/range_ops.go",
+        "line": 463,
+        "func": "generateStreamRemovalOps",
+        "url": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/diff/range_ops.go#L463"
+       }
+      },
+      {
+       "id": "l2",
+       "when": "A row has different values",
+       "then": "send: update the row",
+       "code": {
+        "repo": "core",
+        "file": "internal/diff/range_ops.go",
+        "line": 485,
+        "func": "generateStreamUpdateOps",
+        "url": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/diff/range_ops.go#L485"
+       }
+      },
+      {
+       "id": "l3",
+       "when": "A row is new",
+       "then": "send: add the row",
+       "code": {
+        "repo": "core",
+        "file": "internal/diff/range_ops.go",
+        "line": 719,
+        "func": "generateInsertionOps",
+        "url": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/diff/range_ops.go#L719"
+       }
+      },
+      {
+       "id": "l4",
+       "when": "The two lists have the same rows, in a different order",
+       "then": "send: the new order",
+       "code": {
+        "repo": "core",
+        "file": "internal/diff/range_ops.go",
+        "line": 172,
+        "func": "GenerateRangeDifferentialOperations",
+        "url": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/diff/range_ops.go#L172"
+       }
+      }
+     ]
+    },
+    {
+     "id": "j",
+     "title": "Which values of a changed row does the server send?",
+     "mode": "first",
+     "since": "M2",
+     "rules": [
+      {
+       "id": "j1",
+       "when": "The server copy has only a hash of the row",
+       "then": "send all the values of the row",
+       "code": {
+        "repo": "core",
+        "file": "internal/diff/range_ops.go",
+        "line": 496,
+        "func": "generateStreamUpdateOps",
+        "url": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/diff/range_ops.go#L496"
+       }
+      },
+      {
+       "id": "j2",
+       "when": "The server copy has the full row",
+       "then": "send only the values that changed",
+       "code": {
+        "repo": "core",
+        "file": "internal/diff/range_ops.go",
+        "line": 324,
+        "func": "generateKeptItemUpdateOps",
+        "url": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/diff/range_ops.go#L324"
+       }
+      }
+     ]
+    }
+   ],
+   "promise": "The old server copy plus the changes is equal to the new tree.",
+   "check": {
+    "compares": "The old server copy, plus the changes",
+    "with": "The new tree",
+    "since": "M3b"
+   },
+   "keeps": null,
+   "hasDecisions": true
+  },
+  {
+   "id": "encode",
+   "name": "Encode",
+   "side": "server",
+   "does": "Writes the changes as a message.",
+   "code": {
+    "repo": "core",
+    "file": "internal/build/types.go",
+    "line": 542,
+    "func": "MarshalJSON",
+    "url": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/build/types.go#L542"
+   },
+   "valueSince": "today",
+   "ruleGroups": [
+    {
+     "id": "i",
+     "title": "Does the same HTML occur more than one time in the message?",
+     "mode": "first",
+     "since": "M3b",
+     "rules": [
+      {
+       "id": "i1",
+       "when": "Yes",
+       "then": "write it one time, and use a number in each location",
+       "code": {
+        "repo": "core",
+        "file": "internal/send/statics.go",
+        "line": 54,
+        "func": "InternStatics",
+        "url": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/send/statics.go#L54"
+       }
+      },
+      {
+       "id": "i2",
+       "when": "None of these",
+       "then": "write the HTML in its location",
+       "code": {
+        "repo": "core",
+        "file": "internal/send/statics.go",
+        "line": 54,
+        "func": "InternStatics",
+        "url": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/send/statics.go#L54"
+       }
+      }
+     ]
+    }
+   ],
+   "promise": "The message says the same as the changes from Diff.",
+   "check": {
+    "compares": "The message, after the server reads it again",
+    "with": "The changes from Diff",
+    "since": "M3b"
+   },
+   "keeps": null,
+   "hasDecisions": false
+  },
+  {
+   "id": "retain",
+   "name": "Retain",
+   "side": "server",
+   "does": "Keeps the new tree as the new server copy.",
+   "code": {
+    "repo": "core",
+    "file": "template.go",
+    "line": 1858,
+    "func": "generateDiffBasedTree",
+    "url": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/template.go#L1858"
+   },
+   "valueSince": "M2",
+   "ruleGroups": [
+    {
+     "id": "p",
+     "title": "Does the server copy change?",
+     "mode": "first",
+     "since": "M2",
+     "rules": [
+      {
+       "id": "p0",
+       "when": "The template returns an error",
+       "then": "keep the old copy, and send no message",
+       "code": {
+        "repo": "core",
+        "file": "template.go",
+        "line": 1839,
+        "func": "generateDiffBasedTree",
+        "url": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/template.go#L1839"
+       }
+      },
+      {
+       "id": "p1",
+       "when": "The first Build failed",
+       "then": "keep a tree that it makes from the HTML",
+       "code": {
+        "repo": "core",
+        "file": "template.go",
+        "line": 1807,
+        "func": "generateInitialTreeWithoutRegistry",
+        "url": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/template.go#L1807"
+       }
+      },
+      {
+       "id": "p2",
+       "when": "This is the first update",
+       "then": "keep the full tree",
+       "code": {
+        "repo": "core",
+        "file": "template.go",
+        "line": 2222,
+        "func": "buildTreeAndTitle",
+        "url": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/template.go#L2222"
+       }
+      },
+      {
+       "id": "p3",
+       "when": "Nothing changed",
+       "then": "keep the old copy",
+       "code": {
+        "repo": "core",
+        "file": "template.go",
+        "line": 1854,
+        "func": "generateDiffBasedTree",
+        "url": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/template.go#L1854"
+       }
+      },
+      {
+       "id": "p4",
+       "when": "None of these",
+       "then": "keep the new tree",
+       "code": {
+        "repo": "core",
+        "file": "template.go",
+        "line": 1858,
+        "func": "generateDiffBasedTree",
+        "url": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/template.go#L1858"
+       }
+      }
+     ]
+    },
+    {
+     "id": "q",
+     "title": "Before the next update, can the copy of the list use less memory?",
+     "mode": "first",
+     "since": "M2",
+     "rules": [
+      {
+       "id": "q1",
+       "when": "The list is empty, or is already small",
+       "then": "no",
+       "code": {
+        "repo": "core",
+        "file": "internal/diff/transition.go",
+        "line": 36,
+        "func": "transitionRangeIfHomogeneous",
+        "url": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/diff/transition.go#L36"
+       }
+      },
+      {
+       "id": "q2",
+       "when": "A row is not a part of the page",
+       "then": "no",
+       "code": {
+        "repo": "core",
+        "file": "internal/diff/transition.go",
+        "line": 40,
+        "func": "transitionRangeIfHomogeneous",
+        "url": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/diff/transition.go#L40"
+       }
+      },
+      {
+       "id": "q3",
+       "when": "A row contains a list",
+       "then": "no",
+       "code": {
+        "repo": "core",
+        "file": "internal/diff/transition.go",
+        "line": 49,
+        "func": "transitionRangeIfHomogeneous",
+        "url": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/diff/transition.go#L49"
+       }
+      },
+      {
+       "id": "q4",
+       "when": "The rows have different HTML",
+       "then": "no: keep the full rows",
+       "code": {
+        "repo": "core",
+        "file": "internal/diff/transition.go",
+        "line": 55,
+        "func": "transitionRangeIfHomogeneous",
+        "url": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/diff/transition.go#L55"
+       }
+      },
+      {
+       "id": "q5",
+       "when": "None of these",
+       "then": "yes: keep only the keys and a hash of each row",
+       "code": {
+        "repo": "core",
+        "file": "internal/diff/transition.go",
+        "line": 73,
+        "func": "transitionRangeIfHomogeneous",
+        "url": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/diff/transition.go#L73"
+       }
+      }
+     ]
+    }
+   ],
+   "promise": "The server copy is the tree that the next Diff needs.",
+   "check": null,
+   "keeps": "server",
+   "checkNote": "The check of Merge compares the server copy with the browser copy.",
+   "hasDecisions": true
+  },
+  {
+   "id": "down",
+   "name": "Send",
+   "side": "connection",
+   "does": "Sends the message to the browser.",
+   "code": {
+    "repo": "core",
+    "file": "internal/session/registry.go",
+    "line": 255,
+    "func": "Send",
+    "url": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/session/registry.go#L255"
+   },
+   "valueSince": "today",
+   "ruleGroups": [
+    {
+     "id": "t",
+     "title": "How does the message go to the browser?",
+     "mode": "first",
+     "since": "M5",
+     "rules": [
+      {
+       "id": "t1",
+       "when": "The browser sent an HTTP request",
+       "then": "reply to this request",
+       "code": {
+        "repo": "core",
+        "file": "mount.go",
+        "line": 487,
+        "func": "ServeHTTP",
+        "url": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/mount.go#L487"
+       }
+      },
+      {
+       "id": "t2",
+       "when": "The connection is closed",
+       "then": "report an error",
+       "code": {
+        "repo": "core",
+        "file": "internal/session/registry.go",
+        "line": 269,
+        "func": "Send",
+        "url": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/session/registry.go#L269"
+       }
+      },
+      {
+       "id": "t3",
+       "when": "There is space in the queue",
+       "then": "put the message in the queue",
+       "code": {
+        "repo": "core",
+        "file": "internal/session/registry.go",
+        "line": 276,
+        "func": "Send",
+        "url": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/session/registry.go#L276"
+       }
+      },
+      {
+       "id": "t4",
+       "when": "The queue is full",
+       "then": "close the connection",
+       "code": {
+        "repo": "core",
+        "file": "internal/session/registry.go",
+        "line": 284,
+        "func": "Send",
+        "url": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/session/registry.go#L284"
+       }
+      }
+     ]
+    }
+   ],
+   "promise": "The browser gets all messages, in sequence.",
+   "check": null,
+   "keeps": "connection",
+   "hasDecisions": true
+  },
+  {
+   "id": "decode",
+   "name": "Decode",
+   "side": "browser",
+   "does": "Reads the message.",
+   "code": {
+    "repo": "client",
+    "file": "livetemplate-client.ts",
+    "line": 627,
+    "func": "handleWebSocketPayload",
+    "url": "https://github.com/livetemplate/client/blob/v0.39.6/livetemplate-client.ts#L627"
+   },
+   "valueSince": "M4",
+   "ruleGroups": [
+    {
+     "id": "o",
+     "title": "What is this message?",
+     "mode": "first",
+     "since": "M4",
+     "rules": [
+      {
+       "id": "o1",
+       "when": "It is not correct JSON",
+       "then": "drop the message",
+       "code": {
+        "repo": "client",
+        "file": "transport/websocket.ts",
+        "line": 232,
+        "func": "connect",
+        "url": "https://github.com/livetemplate/client/blob/v0.39.6/transport/websocket.ts#L232"
+       }
+      },
+      {
+       "id": "o2",
+       "when": "It is a pong, the reply to a test of the connection",
+       "then": "mark the connection as good",
+       "code": {
+        "repo": "client",
+        "file": "livetemplate-client.ts",
+        "line": 634,
+        "func": "handleWebSocketPayload",
+        "url": "https://github.com/livetemplate/client/blob/v0.39.6/livetemplate-client.ts#L634"
+       }
+      },
+      {
+       "id": "o3",
+       "when": "It is an error with a code",
+       "then": "tell the page about the error",
+       "code": {
+        "repo": "client",
+        "file": "livetemplate-client.ts",
+        "line": 665,
+        "func": "handleWebSocketPayload",
+        "url": "https://github.com/livetemplate/client/blob/v0.39.6/livetemplate-client.ts#L665"
+       }
+      },
+      {
+       "id": "o4",
+       "when": "It is a reply to a file upload",
+       "then": "give it to the upload code",
+       "code": {
+        "repo": "client",
+        "file": "livetemplate-client.ts",
+        "line": 700,
+        "func": "handleWebSocketPayload",
+        "url": "https://github.com/livetemplate/client/blob/v0.39.6/livetemplate-client.ts#L700"
+       }
+      },
+      {
+       "id": "o5",
+       "when": "None of these",
+       "then": "it is an update",
+       "code": {
+        "repo": "client",
+        "file": "livetemplate-client.ts",
+        "line": 745,
+        "func": "handleWebSocketPayload",
+        "url": "https://github.com/livetemplate/client/blob/v0.39.6/livetemplate-client.ts#L745"
+       }
+      }
+     ]
+    }
+   ],
+   "promise": "Each value has a label: text, part or list changes.",
+   "check": null,
+   "keeps": null,
+   "hasDecisions": true
+  },
+  {
+   "id": "merge",
+   "name": "Merge",
+   "side": "browser",
+   "does": "Puts the changes into the browser copy.",
+   "code": {
+    "repo": "client",
+    "file": "state/tree-renderer.ts",
+    "line": 222,
+    "func": "applyUpdate",
+    "url": "https://github.com/livetemplate/client/blob/v0.39.6/state/tree-renderer.ts#L222"
+   },
+   "valueSince": "M4",
+   "ruleGroups": [
+    {
+     "id": "u",
+     "title": "What happens to this slot?",
+     "mode": "first",
+     "since": "M4",
+     "rules": [
+      {
+       "id": "u1",
+       "when": "The value is a set of list changes",
+       "then": "change the rows of the list",
+       "code": {
+        "repo": "client",
+        "file": "state/tree-renderer.ts",
+        "line": 235,
+        "func": "applyUpdate",
+        "url": "https://github.com/livetemplate/client/blob/v0.39.6/state/tree-renderer.ts#L235"
+       }
+      },
+      {
+       "id": "u2",
+       "when": "The value is a text",
+       "then": "replace the text",
+       "code": {
+        "repo": "client",
+        "file": "state/tree-renderer.ts",
+        "line": 271,
+        "func": "applyUpdate",
+        "url": "https://github.com/livetemplate/client/blob/v0.39.6/state/tree-renderer.ts#L271"
+       }
+      },
+      {
+       "id": "u3",
+       "when": "The slot contains no part of the page",
+       "then": "keep the new part",
+       "code": {
+        "repo": "client",
+        "file": "state/tree-renderer.ts",
+        "line": 395,
+        "func": "deepMergeTreeNodes",
+        "url": "https://github.com/livetemplate/client/blob/v0.39.6/state/tree-renderer.ts#L395"
+       }
+      },
+      {
+       "id": "u4",
+       "when": "The new part has its own HTML, and a slot or a list of the old part is gone",
+       "then": "replace the part",
+       "code": {
+        "repo": "client",
+        "file": "state/tree-renderer.ts",
+        "line": 411,
+        "func": "deepMergeTreeNodes",
+        "url": "https://github.com/livetemplate/client/blob/v0.39.6/state/tree-renderer.ts#L411"
+       }
+      },
+      {
+       "id": "u5",
+       "when": "None of these",
+       "then": "change what the message contains, and keep the rest",
+       "code": {
+        "repo": "client",
+        "file": "state/tree-renderer.ts",
+        "line": 418,
+        "func": "deepMergeTreeNodes",
+        "url": "https://github.com/livetemplate/client/blob/v0.39.6/state/tree-renderer.ts#L418"
+       }
+      }
+     ]
+    },
+    {
+     "id": "v",
+     "title": "What does each list change do?",
+     "mode": "all",
+     "since": "M4",
+     "rules": [
+      {
+       "id": "v1",
+       "when": "The change is: remove a row",
+       "then": "delete the row with this key",
+       "code": {
+        "repo": "client",
+        "file": "state/tree-renderer.ts",
+        "line": 517,
+        "func": "applyDifferentialOpsToRange",
+        "url": "https://github.com/livetemplate/client/blob/v0.39.6/state/tree-renderer.ts#L517"
+       }
+      },
+      {
+       "id": "v2",
+       "when": "The change is: update a row",
+       "then": "change the values of the row",
+       "code": {
+        "repo": "client",
+        "file": "state/tree-renderer.ts",
+        "line": 531,
+        "func": "applyDifferentialOpsToRange",
+        "url": "https://github.com/livetemplate/client/blob/v0.39.6/state/tree-renderer.ts#L531"
+       }
+      },
+      {
+       "id": "v3",
+       "when": "The change is: add rows",
+       "then": "put the new rows into the list",
+       "code": {
+        "repo": "client",
+        "file": "state/tree-renderer.ts",
+        "line": 543,
+        "func": "applyDifferentialOpsToRange",
+        "url": "https://github.com/livetemplate/client/blob/v0.39.6/state/tree-renderer.ts#L543"
+       }
+      },
+      {
+       "id": "v4",
+       "when": "The change is: a new order",
+       "then": "move the rows",
+       "code": {
+        "repo": "client",
+        "file": "state/tree-renderer.ts",
+        "line": 584,
+        "func": "applyDifferentialOpsToRange",
+        "url": "https://github.com/livetemplate/client/blob/v0.39.6/state/tree-renderer.ts#L584"
+       }
+      }
+     ]
+    }
+   ],
+   "promise": "The browser copy is equal to the new tree on the server.",
+   "check": {
+    "compares": "The browser copy",
+    "with": "The new tree on the server",
+    "since": "M4"
+   },
+   "keeps": "browser",
+   "hasDecisions": true
+  },
+  {
+   "id": "render",
+   "name": "Render",
+   "side": "browser",
+   "does": "Writes the HTML from the browser copy.",
+   "code": {
+    "repo": "client",
+    "file": "state/tree-renderer.ts",
+    "line": 282,
+    "func": "reconstructFromTree",
+    "url": "https://github.com/livetemplate/client/blob/v0.39.6/state/tree-renderer.ts#L282"
+   },
+   "valueSince": "M4",
+   "ruleGroups": [
+    {
+     "id": "w",
+     "title": "What does this slot become?",
+     "mode": "first",
+     "since": "M4",
+     "rules": [
+      {
+       "id": "w1",
+       "when": "The slot has no value",
+       "then": "write nothing",
+       "code": {
+        "repo": "client",
+        "file": "state/tree-renderer.ts",
+        "line": 630,
+        "func": "reconstructFromTree",
+        "url": "https://github.com/livetemplate/client/blob/v0.39.6/state/tree-renderer.ts#L630"
+       }
+      },
+      {
+       "id": "w2",
+       "when": "The page changes the rows of this list directly",
+       "then": "write a placeholder",
+       "code": {
+        "repo": "client",
+        "file": "state/tree-renderer.ts",
+        "line": 636,
+        "func": "reconstructFromTree",
+        "url": "https://github.com/livetemplate/client/blob/v0.39.6/state/tree-renderer.ts#L636"
+       }
+      },
+      {
+       "id": "w3",
+       "when": "The value is null",
+       "then": "write nothing",
+       "code": {
+        "repo": "client",
+        "file": "state/tree-renderer.ts",
+        "line": 662,
+        "func": "renderValue",
+        "url": "https://github.com/livetemplate/client/blob/v0.39.6/state/tree-renderer.ts#L662"
+       }
+      },
+      {
+       "id": "w4",
+       "when": "The value is a list",
+       "then": "write each row",
+       "code": {
+        "repo": "client",
+        "file": "state/tree-renderer.ts",
+        "line": 667,
+        "func": "renderValue",
+        "url": "https://github.com/livetemplate/client/blob/v0.39.6/state/tree-renderer.ts#L667"
+       }
+      },
+      {
+       "id": "w5",
+       "when": "The value is a part of the page",
+       "then": "write this part",
+       "code": {
+        "repo": "client",
+        "file": "state/tree-renderer.ts",
+        "line": 690,
+        "func": "renderValue",
+        "url": "https://github.com/livetemplate/client/blob/v0.39.6/state/tree-renderer.ts#L690"
+       }
+      },
+      {
+       "id": "w6",
+       "when": "The value is a text",
+       "then": "write the text",
+       "code": {
+        "repo": "client",
+        "file": "state/tree-renderer.ts",
+        "line": 741,
+        "func": "renderValue",
+        "url": "https://github.com/livetemplate/client/blob/v0.39.6/state/tree-renderer.ts#L741"
+       }
+      }
+     ]
+    }
+   ],
+   "promise": "The same copy always gives the same HTML.",
+   "check": {
+    "compares": "The HTML from the client",
+    "with": "The page from html/template",
+    "since": "M4"
+   },
+   "keeps": null,
+   "hasDecisions": true
+  },
+  {
+   "id": "patch",
+   "name": "Change the page",
+   "side": "browser",
+   "does": "Changes the page in the browser.",
+   "code": {
+    "repo": "client",
+    "file": "livetemplate-client.ts",
+    "line": 1922,
+    "func": "updateDOM",
+    "url": "https://github.com/livetemplate/client/blob/v0.39.6/livetemplate-client.ts#L1922"
+   },
+   "valueSince": "M2",
+   "ruleGroups": [
+    {
+     "id": "y",
+     "title": "Can the client change only these rows?",
+     "mode": "first",
+     "since": "M2",
+     "rules": [
+      {
+       "id": "y1",
+       "when": "The list is not a direct part of the page",
+       "then": "no",
+       "code": {
+        "repo": "client",
+        "file": "state/tree-renderer.ts",
+        "line": 306,
+        "func": "rangesToUpdateInPlace",
+        "url": "https://github.com/livetemplate/client/blob/v0.39.6/state/tree-renderer.ts#L306"
+       }
+      },
+      {
+       "id": "y3",
+       "when": "The client does not know the HTML of a row",
+       "then": "no",
+       "code": {
+        "repo": "client",
+        "file": "state/tree-renderer.ts",
+        "line": 313,
+        "func": "rangesToUpdateInPlace",
+        "url": "https://github.com/livetemplate/client/blob/v0.39.6/state/tree-renderer.ts#L313"
+       }
+      },
+      {
+       "id": "y2",
+       "when": "The page is behind the browser copy",
+       "then": "no",
+       "code": {
+        "repo": "client",
+        "file": "livetemplate-client.ts",
+        "line": 1946,
+        "func": "updateDOM (callback canApplyTargeted)",
+        "url": "https://github.com/livetemplate/client/blob/v0.39.6/livetemplate-client.ts#L1946"
+       }
+      },
+      {
+       "id": "y4",
+       "when": "The row has no data-key",
+       "then": "no",
+       "code": {
+        "repo": "client",
+        "file": "state/range-dom-applier.ts",
+        "line": 154,
+        "func": "canApplyTargeted",
+        "url": "https://github.com/livetemplate/client/blob/v0.39.6/state/range-dom-applier.ts#L154"
+       }
+      },
+      {
+       "id": "y5",
+       "when": "A row is not one element, or it contains a list",
+       "then": "no",
+       "code": {
+        "repo": "client",
+        "file": "state/range-dom-applier.ts",
+        "line": 167,
+        "func": "canApplyTargeted",
+        "url": "https://github.com/livetemplate/client/blob/v0.39.6/state/range-dom-applier.ts#L167"
+       }
+      },
+      {
+       "id": "y6",
+       "when": "The page does not show these rows together",
+       "then": "no",
+       "code": {
+        "repo": "client",
+        "file": "state/range-dom-applier.ts",
+        "line": 182,
+        "func": "canApplyTargeted",
+        "url": "https://github.com/livetemplate/client/blob/v0.39.6/state/range-dom-applier.ts#L182"
+       }
+      },
+      {
+       "id": "y7",
+       "when": "The app protects this part of the page",
+       "then": "no",
+       "code": {
+        "repo": "client",
+        "file": "state/range-dom-applier.ts",
+        "line": 192,
+        "func": "canApplyTargeted",
+        "url": "https://github.com/livetemplate/client/blob/v0.39.6/state/range-dom-applier.ts#L192"
+       }
+      },
+      {
+       "id": "y8",
+       "when": "None of these",
+       "then": "yes: change only these rows",
+       "code": {
+        "repo": "client",
+        "file": "state/range-dom-applier.ts",
+        "line": 200,
+        "func": "canApplyTargeted",
+        "url": "https://github.com/livetemplate/client/blob/v0.39.6/state/range-dom-applier.ts#L200"
+       }
+      }
+     ]
+    },
+    {
+     "id": "z",
+     "title": "How does the page change?",
+     "mode": "first",
+     "since": "M2",
+     "rules": [
+      {
+       "id": "z1",
+       "when": "Nothing changed",
+       "then": "leave the page",
+       "code": {
+        "repo": "client",
+        "file": "livetemplate-client.ts",
+        "line": 1965,
+        "func": "updateDOM",
+        "url": "https://github.com/livetemplate/client/blob/v0.39.6/livetemplate-client.ts#L1965"
+       }
+      },
+      {
+       "id": "z2",
+       "when": "The focus is in a field with a list of suggestions",
+       "then": "do not change the page until a later update",
+       "code": {
+        "repo": "client",
+        "file": "livetemplate-client.ts",
+        "line": 2086,
+        "func": "updateDOM",
+        "url": "https://github.com/livetemplate/client/blob/v0.39.6/livetemplate-client.ts#L2086"
+       }
+      },
+      {
+       "id": "z3",
+       "when": "No list can change only its rows",
+       "then": "compare the full live part",
+       "code": {
+        "repo": "client",
+        "file": "livetemplate-client.ts",
+        "line": 2472,
+        "func": "updateDOM",
+        "url": "https://github.com/livetemplate/client/blob/v0.39.6/livetemplate-client.ts#L2472"
+       }
+      },
+      {
+       "id": "z4",
+       "when": "A list has no placeholder",
+       "then": "compare the full live part",
+       "code": {
+        "repo": "client",
+        "file": "livetemplate-client.ts",
+        "line": 2482,
+        "func": "updateDOM",
+        "url": "https://github.com/livetemplate/client/blob/v0.39.6/livetemplate-client.ts#L2482"
+       }
+      },
+      {
+       "id": "z5",
+       "when": "A row change is not possible",
+       "then": "compare the full live part",
+       "code": {
+        "repo": "client",
+        "file": "livetemplate-client.ts",
+        "line": 2483,
+        "func": "updateDOM",
+        "url": "https://github.com/livetemplate/client/blob/v0.39.6/livetemplate-client.ts#L2483"
+       }
+      },
+      {
+       "id": "z6",
+       "when": "The elements around the rows do not match",
+       "then": "compare the full live part",
+       "code": {
+        "repo": "client",
+        "file": "state/range-dom-applier.ts",
+        "line": 473,
+        "func": "planMorph",
+        "url": "https://github.com/livetemplate/client/blob/v0.39.6/state/range-dom-applier.ts#L473"
+       }
+      },
+      {
+       "id": "z7",
+       "when": "None of these",
+       "then": "change the rows and the elements around them",
+       "code": {
+        "repo": "client",
+        "file": "livetemplate-client.ts",
+        "line": 2520,
+        "func": "updateDOM",
+        "url": "https://github.com/livetemplate/client/blob/v0.39.6/livetemplate-client.ts#L2520"
+       }
+      }
+     ]
+    },
+    {
+     "id": "h",
+     "title": "Can the client change this element?",
+     "mode": "first",
+     "since": "M4",
+     "rules": [
+      {
+       "id": "h1",
+       "when": "The app protects the element",
+       "then": "leave it as it is",
+       "code": {
+        "repo": "client",
+        "file": "livetemplate-client.ts",
+        "line": 2207,
+        "func": "updateDOM",
+        "url": "https://github.com/livetemplate/client/blob/v0.39.6/livetemplate-client.ts#L2207"
+       }
+      },
+      {
+       "id": "h2",
+       "when": "The focus is in this field",
+       "then": "leave it as it is",
+       "code": {
+        "repo": "client",
+        "file": "livetemplate-client.ts",
+        "line": 2368,
+        "func": "updateDOM",
+        "url": "https://github.com/livetemplate/client/blob/v0.39.6/livetemplate-client.ts#L2368"
+       }
+      },
+      {
+       "id": "h3",
+       "when": "The user changed the field, and the server sends the same value as before",
+       "then": "keep what the user typed",
+       "code": {
+        "repo": "client",
+        "file": "livetemplate-client.ts",
+        "line": 2379,
+        "func": "updateDOM",
+        "url": "https://github.com/livetemplate/client/blob/v0.39.6/livetemplate-client.ts#L2379"
+       }
+      },
+      {
+       "id": "h4",
+       "when": "None of these",
+       "then": "change the element",
+       "code": {
+        "repo": "client",
+        "file": "livetemplate-client.ts",
+        "line": 2379,
+        "func": "updateDOM",
+        "url": "https://github.com/livetemplate/client/blob/v0.39.6/livetemplate-client.ts#L2379"
+       }
+      }
+     ]
+    }
+   ],
+   "promise": "The page is equal to the HTML from Render, and what the user typed stays.",
+   "check": {
+    "compares": "The page in the browser",
+    "with": "The HTML from Render",
+    "since": "M4"
+   },
+   "keeps": null,
+   "hasDecisions": true
+  }
+ ],
+ "updates": [
+  {
+   "id": "1",
+   "title": "Open the page",
+   "user": "The user opens the page.",
+   "connection": "connected",
+   "verdict": "correct",
+   "note": null,
+   "clickMessage": null,
+   "clickBytes": null,
+   "reply": {
+    "success": true,
+    "action": null
+   },
+   "message": {
+    "tree": {
+     "0": "Today",
+     "1": "2",
+     "2": {
+      "d": [
+       {
+        "0": "1",
+        "1": "1",
+        "2": "Write docs",
+        "3": ""
+       },
+       {
+        "0": "2",
+        "1": "2",
+        "2": "Review PR",
+        "3": ""
+       }
+      ],
+      "m": {
+       "idKey": "0"
+      },
+      "s": [
+       "<li data-key=\"",
+       "\" data-id=\"",
+       "\" lvt-on:click=\"toggle\">",
+       "",
+       "</li>"
+      ]
+     },
+     "s": [
+      "<h1>",
+      "</h1><p>",
+      " to do</p><ul>",
+      "</ul><form name=\"add\"><input name=\"text\"><button>Add</button></form><button name=\"tidy\">Clear done and sort</button><button name=\"clear\">Remove all</button>"
+     ]
+    },
+    "meta": {
+     "success": true,
+     "errors": {},
+     "capabilities": [
+      "progressive_enhancement"
+     ],
+     "attributes": [
+      "lvt-on:click"
+     ]
+    }
+   },
+   "messageBytes": 711,
+   "serverCopyBefore": null,
+   "newTree": {
+    "title": "Today",
+    "count": 2,
+    "rows": [
+     {
+      "key": "1",
+      "text": "Write docs",
+      "done": false
+     },
+     {
+      "key": "2",
+      "text": "Review PR",
+      "done": false
+     }
+    ]
+   },
+   "pageBefore": null,
+   "pageAfter": "<h1>Today</h1><p>2 to do</p><ul><li data-key=\"1\" data-id=\"1\" lvt-on:click=\"toggle\">Write docs</li><li data-key=\"2\" data-id=\"2\" lvt-on:click=\"toggle\">Review PR</li></ul>",
+   "pageCorrect": "<h1>Today</h1><p>2 to do</p><ul><li data-key=\"1\" data-id=\"1\" lvt-on:click=\"toggle\">Write docs</li><li data-key=\"2\" data-id=\"2\" lvt-on:click=\"toggle\">Review PR</li></ul>",
+   "pageChanges": [],
+   "stages": {
+    "data": {
+     "decisions": [
+      {
+       "group": "d",
+       "rule": "d2",
+       "because": "State is a struct."
+      }
+     ]
+    },
+    "build": {
+     "decisions": [
+      {
+       "group": "n",
+       "rule": "n2",
+       "at": "List",
+       "because": "The list has 2 rows."
+      },
+      {
+       "group": "k",
+       "rule": "k2",
+       "at": "List",
+       "because": "data-key has one value: the ID."
+      }
+     ],
+     "check": {
+      "ok": true
+     }
+    },
+    "click": null,
+    "up": null,
+    "action": null,
+    "diff": {
+     "decisions": [
+      {
+       "group": "c",
+       "rule": "c0",
+       "because": "The server has no copy yet."
+      }
+     ],
+     "check": {
+      "ok": true
+     }
+    },
+    "encode": {
+     "decisions": [
+      {
+       "group": "i",
+       "rule": "i2"
+      }
+     ],
+     "check": {
+      "ok": true
+     }
+    },
+    "retain": {
+     "decisions": [
+      {
+       "group": "p",
+       "rule": "p2"
+      },
+      {
+       "group": "q",
+       "rule": "q5",
+       "at": "List",
+       "because": "The two rows have the same HTML."
+      }
+     ]
+    },
+    "down": {
+     "decisions": [
+      {
+       "group": "t",
+       "rule": "t3",
+       "because": "The WebSocket is open and the queue has space."
+      }
+     ]
+    },
+    "decode": {
+     "decisions": [
+      {
+       "group": "o",
+       "rule": "o5",
+       "because": "The message is an update of the page."
+      }
+     ]
+    },
+    "merge": {
+     "decisions": [
+      {
+       "group": "u",
+       "rule": "u2",
+       "at": "Title"
+      },
+      {
+       "group": "u",
+       "rule": "u2",
+       "at": "Count"
+      },
+      {
+       "group": "u",
+       "rule": "u3",
+       "at": "List",
+       "because": "The browser copy is empty."
+      }
+     ],
+     "check": {
+      "ok": true
+     }
+    },
+    "render": {
+     "decisions": [
+      {
+       "group": "w",
+       "rule": "w6",
+       "at": "Title"
+      },
+      {
+       "group": "w",
+       "rule": "w6",
+       "at": "Count"
+      },
+      {
+       "group": "w",
+       "rule": "w4",
+       "at": "List"
+      }
+     ],
+     "check": {
+      "ok": true
+     }
+    },
+    "patch": {
+     "decisions": [
+      {
+       "group": "z",
+       "rule": "z3",
+       "because": "The message contains the full page, and no list changes. The content of the page is already the same."
+      }
+     ],
+     "check": {
+      "ok": true
+     }
+    }
+   },
+   "messageParts": [
+    {
+     "label": "the first full page",
+     "bytes": 593
+    },
+    {
+     "label": "the reply",
+     "bytes": 118
+    }
+   ],
+   "serverCopyForm": {
+    "List": "keys and a hash of each row"
+   },
+   "pageChangesRecorded": false
+  },
+  {
+   "id": "2",
+   "title": "Add \"Ship it\"",
+   "user": "The user types \"Ship it\" and clicks Add.",
+   "connection": "connected",
+   "verdict": "correct",
+   "note": null,
+   "clickMessage": {
+    "action": "add",
+    "data": {
+     "text": "Ship it"
+    }
+   },
+   "clickBytes": 42,
+   "reply": {
+    "success": true,
+    "action": "add"
+   },
+   "message": {
+    "tree": {
+     "1": "3",
+     "2": [
+      [
+       "a",
+       [
+        {
+         "0": "3",
+         "1": "3",
+         "2": "Ship it",
+         "3": ""
+        }
+       ]
+      ]
+     ]
+    },
+    "meta": {
+     "success": true,
+     "errors": {},
+     "action": "add"
+    }
+   },
+   "messageBytes": 122,
+   "serverCopyBefore": {
+    "title": "Today",
+    "count": 2,
+    "rows": [
+     {
+      "key": "1",
+      "text": "Write docs",
+      "done": false
+     },
+     {
+      "key": "2",
+      "text": "Review PR",
+      "done": false
+     }
+    ]
+   },
+   "newTree": {
+    "title": "Today",
+    "count": 3,
+    "rows": [
+     {
+      "key": "1",
+      "text": "Write docs",
+      "done": false
+     },
+     {
+      "key": "2",
+      "text": "Review PR",
+      "done": false
+     },
+     {
+      "key": "3",
+      "text": "Ship it",
+      "done": false
+     }
+    ]
+   },
+   "pageBefore": "<h1>Today</h1><p>2 to do</p><ul><li data-key=\"1\" data-id=\"1\" lvt-on:click=\"toggle\">Write docs</li><li data-key=\"2\" data-id=\"2\" lvt-on:click=\"toggle\">Review PR</li></ul>",
+   "pageAfter": "<h1>Today</h1><p>3 to do</p><ul><li data-key=\"1\" data-id=\"1\" lvt-on:click=\"toggle\">Write docs</li><li data-key=\"2\" data-id=\"2\" lvt-on:click=\"toggle\">Review PR</li><li data-key=\"3\" data-id=\"3\" lvt-on:click=\"toggle\">Ship it</li></ul>",
+   "pageCorrect": "<h1>Today</h1><p>3 to do</p><ul><li data-key=\"1\" data-id=\"1\" lvt-on:click=\"toggle\">Write docs</li><li data-key=\"2\" data-id=\"2\" lvt-on:click=\"toggle\">Review PR</li><li data-key=\"3\" data-id=\"3\" lvt-on:click=\"toggle\">Ship it</li></ul>",
+   "pageChanges": [
+    {
+     "type": "attributes",
+     "target": "form",
+     "attr": "aria-busy",
+     "added": [],
+     "removed": []
+    },
+    {
+     "type": "childList",
+     "target": "ul",
+     "added": [
+      "<li data-key=\"3\" data-id=\"3\" lvt-on:click=\"toggle\">Ship it</li>"
+     ],
+     "removed": []
+    },
+    {
+     "type": "characterData",
+     "target": "p",
+     "added": [],
+     "removed": []
+    },
+    {
+     "type": "attributes",
+     "target": "form",
+     "attr": "aria-busy",
+     "added": [],
+     "removed": []
+    }
+   ],
+   "stages": {
+    "data": {
+     "decisions": [
+      {
+       "group": "d",
+       "rule": "d2",
+       "because": "State is a struct."
+      }
+     ]
+    },
+    "build": {
+     "decisions": [
+      {
+       "group": "n",
+       "rule": "n2",
+       "at": "List",
+       "because": "The list has 3 rows."
+      },
+      {
+       "group": "k",
+       "rule": "k2",
+       "at": "List",
+       "because": "data-key has one value: the ID."
+      }
+     ],
+     "check": {
+      "ok": true
+     }
+    },
+    "click": {
+     "decisions": [
+      {
+       "group": "e",
+       "rule": "e4",
+       "at": "form",
+       "because": "The form has the name add."
+      },
+      {
+       "group": "g",
+       "rule": "g9"
+      }
+     ]
+    },
+    "up": {
+     "decisions": [
+      {
+       "group": "s",
+       "rule": "s3",
+       "because": "The WebSocket is open."
+      }
+     ]
+    },
+    "action": {
+     "decisions": [
+      {
+       "group": "m",
+       "rule": "m6"
+      },
+      {
+       "group": "r",
+       "rule": "r5",
+       "because": "The method returned no error."
+      }
+     ]
+    },
+    "diff": {
+     "decisions": [
+      {
+       "group": "c",
+       "rule": "c3",
+       "at": "Title",
+       "because": "\"Today\" = \"Today\""
+      },
+      {
+       "group": "c",
+       "rule": "c8",
+       "at": "Count",
+       "because": "2 became 3."
+      },
+      {
+       "group": "c",
+       "rule": "c4",
+       "at": "List"
+      },
+      {
+       "group": "x",
+       "rule": "x9",
+       "at": "List"
+      },
+      {
+       "group": "l",
+       "rule": "l3",
+       "at": "List",
+       "because": "Row 3 is not in the server copy.",
+       "code": {
+        "repo": "core",
+        "file": "internal/diff/range_ops.go",
+        "line": 719,
+        "func": "generateInsertionOps",
+        "url": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/diff/range_ops.go#L719"
+       }
+      }
+     ],
+     "no": [
+      {
+       "rule": "l1",
+       "because": "Rows 1 and 2 are still there.",
+       "code": {
+        "repo": "core",
+        "file": "internal/diff/range_ops.go",
+        "line": 463,
+        "func": "generateStreamRemovalOps",
+        "url": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/diff/range_ops.go#L463"
+       }
+      },
+      {
+       "rule": "l2",
+       "because": "The hashes of rows 1 and 2 are equal.",
+       "code": {
+        "repo": "core",
+        "file": "internal/diff/range_ops.go",
+        "line": 485,
+        "func": "generateStreamUpdateOps",
+        "url": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/diff/range_ops.go#L485"
+       }
+      },
+      {
+       "rule": "l4",
+       "because": "Row 3 is only in the new list.",
+       "code": {
+        "repo": "core",
+        "file": "internal/diff/range_ops.go",
+        "line": 258,
+        "func": "GenerateRangeStreamOperations",
+        "url": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/diff/range_ops.go#L258"
+       }
+      }
+     ],
+     "check": {
+      "ok": true
+     }
+    },
+    "encode": {
+     "decisions": [
+      {
+       "group": "i",
+       "rule": "i2"
+      }
+     ],
+     "check": {
+      "ok": true
+     }
+    },
+    "retain": {
+     "decisions": [
+      {
+       "group": "p",
+       "rule": "p4"
+      },
+      {
+       "group": "q",
+       "rule": "q5",
+       "at": "List",
+       "because": "The three rows have the same HTML."
+      }
+     ]
+    },
+    "down": {
+     "decisions": [
+      {
+       "group": "t",
+       "rule": "t3",
+       "because": "The WebSocket is open and the queue has space."
+      }
+     ]
+    },
+    "decode": {
+     "decisions": [
+      {
+       "group": "o",
+       "rule": "o5",
+       "because": "The message is an update of the page."
+      }
+     ]
+    },
+    "merge": {
+     "decisions": [
+      {
+       "group": "u",
+       "rule": "u2",
+       "at": "Count"
+      },
+      {
+       "group": "u",
+       "rule": "u1",
+       "at": "List"
+      },
+      {
+       "group": "v",
+       "rule": "v3",
+       "at": "List",
+       "because": "Row 3 goes to the end."
+      }
+     ],
+     "check": {
+      "ok": true
+     }
+    },
+    "render": {
+     "decisions": [
+      {
+       "group": "w",
+       "rule": "w6",
+       "at": "Title"
+      },
+      {
+       "group": "w",
+       "rule": "w6",
+       "at": "Count"
+      },
+      {
+       "group": "w",
+       "rule": "w2",
+       "at": "List"
+      }
+     ],
+     "check": {
+      "ok": true
+     }
+    },
+    "patch": {
+     "decisions": [
+      {
+       "group": "y",
+       "rule": "y8",
+       "at": "List"
+      },
+      {
+       "group": "z",
+       "rule": "z7",
+       "because": "One row is new, and the count changed."
+      },
+      {
+       "group": "h",
+       "rule": "h4",
+       "at": "Count",
+       "because": "The paragraph is not a field."
+      }
+     ],
+     "check": {
+      "ok": true
+     }
+    }
+   },
+   "messageParts": [
+    {
+     "label": "changes",
+     "bytes": 62
+    },
+    {
+     "label": "the reply to the click",
+     "bytes": 60
+    }
+   ],
+   "serverCopyForm": {
+    "List": "keys and a hash of each row"
+   },
+   "pageChangesRecorded": true
+  },
+  {
+   "id": "3",
+   "title": "Mark \"Review PR\" as done",
+   "user": "The user clicks the row \"Review PR\".",
+   "connection": "connected",
+   "verdict": "waste",
+   "note": "24 of 128 bytes did not change",
+   "clickMessage": {
+    "action": "toggle",
+    "data": {
+     "id": 2
+    }
+   },
+   "clickBytes": 35,
+   "reply": {
+    "success": true,
+    "action": "toggle"
+   },
+   "message": {
+    "tree": {
+     "2": [
+      [
+       "u",
+       "2",
+       {
+        "1": "2",
+        "2": "Review PR",
+        "3": {
+         "s": [
+          " (done)"
+         ]
+        }
+       }
+      ]
+     ]
+    },
+    "meta": {
+     "success": true,
+     "errors": {},
+     "action": "toggle"
+    }
+   },
+   "messageBytes": 128,
+   "serverCopyBefore": {
+    "title": "Today",
+    "count": 3,
+    "rows": [
+     {
+      "key": "1",
+      "text": "Write docs",
+      "done": false
+     },
+     {
+      "key": "2",
+      "text": "Review PR",
+      "done": false
+     },
+     {
+      "key": "3",
+      "text": "Ship it",
+      "done": false
+     }
+    ]
+   },
+   "newTree": {
+    "title": "Today",
+    "count": 3,
+    "rows": [
+     {
+      "key": "1",
+      "text": "Write docs",
+      "done": false
+     },
+     {
+      "key": "2",
+      "text": "Review PR",
+      "done": true
+     },
+     {
+      "key": "3",
+      "text": "Ship it",
+      "done": false
+     }
+    ]
+   },
+   "pageBefore": "<h1>Today</h1><p>3 to do</p><ul><li data-key=\"1\" data-id=\"1\" lvt-on:click=\"toggle\">Write docs</li><li data-key=\"2\" data-id=\"2\" lvt-on:click=\"toggle\">Review PR</li><li data-key=\"3\" data-id=\"3\" lvt-on:click=\"toggle\">Ship it</li></ul>",
+   "pageAfter": "<h1>Today</h1><p>3 to do</p><ul><li data-key=\"1\" data-id=\"1\" lvt-on:click=\"toggle\">Write docs</li><li data-key=\"2\" data-id=\"2\" lvt-on:click=\"toggle\">Review PR (done)</li><li data-key=\"3\" data-id=\"3\" lvt-on:click=\"toggle\">Ship it</li></ul>",
+   "pageCorrect": "<h1>Today</h1><p>3 to do</p><ul><li data-key=\"1\" data-id=\"1\" lvt-on:click=\"toggle\">Write docs</li><li data-key=\"2\" data-id=\"2\" lvt-on:click=\"toggle\">Review PR (done)</li><li data-key=\"3\" data-id=\"3\" lvt-on:click=\"toggle\">Ship it</li></ul>",
+   "pageChanges": [
+    {
+     "type": "characterData",
+     "target": "li[data-key=2]",
+     "added": [],
+     "removed": []
+    }
+   ],
+   "stages": {
+    "data": {
+     "decisions": [
+      {
+       "group": "d",
+       "rule": "d2",
+       "because": "State is a struct."
+      }
+     ]
+    },
+    "build": {
+     "decisions": [
+      {
+       "group": "n",
+       "rule": "n2",
+       "at": "List",
+       "because": "The list has 3 rows."
+      },
+      {
+       "group": "k",
+       "rule": "k2",
+       "at": "List",
+       "because": "data-key has one value: the ID."
+      }
+     ],
+     "check": {
+      "ok": true
+     }
+    },
+    "click": {
+     "decisions": [
+      {
+       "group": "e",
+       "rule": "e1",
+       "at": "li",
+       "because": "lvt-on:click=\"toggle\""
+      },
+      {
+       "group": "g",
+       "rule": "g9"
+      }
+     ]
+    },
+    "up": {
+     "decisions": [
+      {
+       "group": "s",
+       "rule": "s3",
+       "because": "The WebSocket is open."
+      }
+     ]
+    },
+    "action": {
+     "decisions": [
+      {
+       "group": "m",
+       "rule": "m6"
+      },
+      {
+       "group": "r",
+       "rule": "r5",
+       "because": "The method returned no error."
+      }
+     ]
+    },
+    "diff": {
+     "decisions": [
+      {
+       "group": "c",
+       "rule": "c3",
+       "at": "Title",
+       "because": "\"Today\" = \"Today\""
+      },
+      {
+       "group": "c",
+       "rule": "c3",
+       "at": "Count",
+       "because": "3 = 3"
+      },
+      {
+       "group": "c",
+       "rule": "c4",
+       "at": "List"
+      },
+      {
+       "group": "x",
+       "rule": "x9",
+       "at": "List"
+      },
+      {
+       "group": "l",
+       "rule": "l2",
+       "at": "List",
+       "because": "The hash of row 2 changed.",
+       "code": {
+        "repo": "core",
+        "file": "internal/diff/range_ops.go",
+        "line": 485,
+        "func": "generateStreamUpdateOps",
+        "url": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/diff/range_ops.go#L485"
+       }
+      },
+      {
+       "group": "j",
+       "rule": "j1",
+       "at": "List",
+       "because": "The copy of the list became smaller before this update."
+      }
+     ],
+     "no": [
+      {
+       "rule": "l1",
+       "because": "All three rows are still there.",
+       "code": {
+        "repo": "core",
+        "file": "internal/diff/range_ops.go",
+        "line": 463,
+        "func": "generateStreamRemovalOps",
+        "url": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/diff/range_ops.go#L463"
+       }
+      },
+      {
+       "rule": "l3",
+       "because": "No row is new.",
+       "code": {
+        "repo": "core",
+        "file": "internal/diff/range_ops.go",
+        "line": 719,
+        "func": "generateInsertionOps",
+        "url": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/diff/range_ops.go#L719"
+       }
+      },
+      {
+       "rule": "l4",
+       "because": "The sequence is the same.",
+       "code": {
+        "repo": "core",
+        "file": "internal/diff/range_ops.go",
+        "line": 258,
+        "func": "GenerateRangeStreamOperations",
+        "url": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/diff/range_ops.go#L258"
+       }
+      }
+     ],
+     "check": {
+      "ok": true
+     },
+     "waste": {
+      "text": "The old server copy had only a hash of each row. Thus, Diff cannot see which value changed, and it sends all the values of the row.",
+      "part": "\"1\":\"2\",\"2\":\"Review PR\",",
+      "since": "M3b",
+      "rule": "j1",
+      "code": {
+       "repo": "core",
+       "file": "internal/diff/range_ops.go",
+       "line": 496,
+       "func": "generateStreamUpdateOps",
+       "url": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/diff/range_ops.go#L496"
+      }
+     }
+    },
+    "encode": {
+     "decisions": [
+      {
+       "group": "i",
+       "rule": "i2"
+      }
+     ],
+     "check": {
+      "ok": true
+     }
+    },
+    "retain": {
+     "decisions": [
+      {
+       "group": "p",
+       "rule": "p4"
+      },
+      {
+       "group": "q",
+       "rule": "q4",
+       "at": "List",
+       "because": "Row 2 now contains \"(done)\"."
+      }
+     ]
+    },
+    "down": {
+     "decisions": [
+      {
+       "group": "t",
+       "rule": "t3",
+       "because": "The WebSocket is open and the queue has space."
+      }
+     ]
+    },
+    "decode": {
+     "decisions": [
+      {
+       "group": "o",
+       "rule": "o5",
+       "because": "The message is an update of the page."
+      }
+     ]
+    },
+    "merge": {
+     "decisions": [
+      {
+       "group": "u",
+       "rule": "u1",
+       "at": "List"
+      },
+      {
+       "group": "v",
+       "rule": "v2",
+       "at": "List",
+       "because": "Row 2 gets new values."
+      }
+     ],
+     "check": {
+      "ok": true
+     }
+    },
+    "render": {
+     "decisions": [
+      {
+       "group": "w",
+       "rule": "w6",
+       "at": "Title"
+      },
+      {
+       "group": "w",
+       "rule": "w6",
+       "at": "Count"
+      },
+      {
+       "group": "w",
+       "rule": "w2",
+       "at": "List"
+      }
+     ],
+     "check": {
+      "ok": true
+     }
+    },
+    "patch": {
+     "decisions": [
+      {
+       "group": "y",
+       "rule": "y8",
+       "at": "List"
+      },
+      {
+       "group": "z",
+       "rule": "z7",
+       "because": "Only row 2 changed."
+      }
+     ],
+     "check": {
+      "ok": true
+     }
+    }
+   },
+   "messageParts": [
+    {
+     "label": "changes",
+     "bytes": 41
+    },
+    {
+     "label": "did not change",
+     "bytes": 24,
+     "unchanged": true
+    },
+    {
+     "label": "the reply to the click",
+     "bytes": 63
+    }
+   ],
+   "serverCopyForm": {
+    "List": "full rows"
+   },
+   "pageChangesRecorded": true
+  },
+  {
+   "id": "4",
+   "title": "Clear done and sort",
+   "user": "The user clicks \"Clear done and sort\".",
+   "connection": "connected",
+   "verdict": "wrong",
+   "note": "The page shows 1, 3. The correct sequence is 3, 1.",
+   "clickMessage": {
+    "action": "tidy",
+    "data": {}
+   },
+   "clickBytes": 27,
+   "reply": {
+    "success": true,
+    "action": "tidy"
+   },
+   "message": {
+    "tree": {
+     "1": "2",
+     "2": [
+      [
+       "r",
+       "2"
+      ]
+     ]
+    },
+    "meta": {
+     "success": true,
+     "errors": {},
+     "action": "tidy"
+    }
+   },
+   "messageBytes": 86,
+   "serverCopyBefore": {
+    "title": "Today",
+    "count": 3,
+    "rows": [
+     {
+      "key": "1",
+      "text": "Write docs",
+      "done": false
+     },
+     {
+      "key": "2",
+      "text": "Review PR",
+      "done": true
+     },
+     {
+      "key": "3",
+      "text": "Ship it",
+      "done": false
+     }
+    ]
+   },
+   "newTree": {
+    "title": "Today",
+    "count": 2,
+    "rows": [
+     {
+      "key": "3",
+      "text": "Ship it",
+      "done": false
+     },
+     {
+      "key": "1",
+      "text": "Write docs",
+      "done": false
+     }
+    ]
+   },
+   "pageBefore": "<h1>Today</h1><p>3 to do</p><ul><li data-key=\"1\" data-id=\"1\" lvt-on:click=\"toggle\">Write docs</li><li data-key=\"2\" data-id=\"2\" lvt-on:click=\"toggle\">Review PR (done)</li><li data-key=\"3\" data-id=\"3\" lvt-on:click=\"toggle\">Ship it</li></ul>",
+   "pageAfter": "<h1>Today</h1><p>2 to do</p><ul><li data-key=\"1\" data-id=\"1\" lvt-on:click=\"toggle\">Write docs</li><li data-key=\"3\" data-id=\"3\" lvt-on:click=\"toggle\">Ship it</li></ul>",
+   "pageCorrect": "<h1>Today</h1><p>2 to do</p><ul><li data-key=\"3\" data-id=\"3\" lvt-on:click=\"toggle\">Ship it</li><li data-key=\"1\" data-id=\"1\" lvt-on:click=\"toggle\">Write docs</li></ul>",
+   "pageChanges": [
+    {
+     "type": "childList",
+     "target": "ul",
+     "added": [],
+     "removed": [
+      "<li data-key=\"2\" data-id=\"2\" lvt-on:click=\"toggle\">Review PR (done)</li>"
+     ]
+    },
+    {
+     "type": "characterData",
+     "target": "p",
+     "added": [],
+     "removed": []
+    }
+   ],
+   "stages": {
+    "data": {
+     "decisions": [
+      {
+       "group": "d",
+       "rule": "d2",
+       "because": "State is a struct."
+      }
+     ]
+    },
+    "build": {
+     "decisions": [
+      {
+       "group": "n",
+       "rule": "n2",
+       "at": "List",
+       "because": "The list has 2 rows."
+      },
+      {
+       "group": "k",
+       "rule": "k2",
+       "at": "List",
+       "because": "data-key has one value: the ID."
+      }
+     ],
+     "check": {
+      "ok": true
+     }
+    },
+    "click": {
+     "decisions": [
+      {
+       "group": "e",
+       "rule": "e2",
+       "at": "button",
+       "because": "The button has the name tidy."
+      },
+      {
+       "group": "g",
+       "rule": "g9"
+      }
+     ]
+    },
+    "up": {
+     "decisions": [
+      {
+       "group": "s",
+       "rule": "s3",
+       "because": "The WebSocket is open."
+      }
+     ]
+    },
+    "action": {
+     "decisions": [
+      {
+       "group": "m",
+       "rule": "m6"
+      },
+      {
+       "group": "r",
+       "rule": "r5",
+       "because": "The method returned no error."
+      }
+     ]
+    },
+    "diff": {
+     "decisions": [
+      {
+       "group": "c",
+       "rule": "c3",
+       "at": "Title",
+       "because": "\"Today\" = \"Today\""
+      },
+      {
+       "group": "c",
+       "rule": "c8",
+       "at": "Count",
+       "because": "3 became 2."
+      },
+      {
+       "group": "c",
+       "rule": "c4",
+       "at": "List"
+      },
+      {
+       "group": "x",
+       "rule": "x9",
+       "at": "List"
+      },
+      {
+       "group": "l",
+       "rule": "l1",
+       "at": "List",
+       "because": "Row 2 is not in the new list.",
+       "code": {
+        "repo": "core",
+        "file": "internal/diff/range_ops.go",
+        "line": 686,
+        "func": "generateRemovalOps",
+        "url": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/diff/range_ops.go#L686"
+       }
+      }
+     ],
+     "no": [
+      {
+       "rule": "l2",
+       "because": "Rows 1 and 3 have the same values.",
+       "code": {
+        "repo": "core",
+        "file": "internal/diff/range_ops.go",
+        "line": 320,
+        "func": "generateKeptItemUpdateOps",
+        "url": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/diff/range_ops.go#L320"
+       }
+      },
+      {
+       "rule": "l3",
+       "because": "No row is new.",
+       "code": {
+        "repo": "core",
+        "file": "internal/diff/range_ops.go",
+        "line": 719,
+        "func": "generateInsertionOps",
+        "url": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/diff/range_ops.go#L719"
+       }
+      },
+      {
+       "rule": "l4",
+       "because": "The sequence changed from 1, 3 to 3, 1. But row 2 is only in the old list, so the two lists do not have the same rows.",
+       "suspect": true,
+       "code": {
+        "repo": "core",
+        "file": "internal/diff/range_ops.go",
+        "line": 172,
+        "func": "GenerateRangeDifferentialOperations",
+        "url": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/diff/range_ops.go#L172"
+       }
+      }
+     ],
+     "check": {
+      "ok": false,
+      "got": [
+       "1",
+       "3"
+      ],
+      "want": [
+       "3",
+       "1"
+      ],
+      "text": "The old server copy plus the changes has the rows 1, 3. The new tree has the rows 3, 1."
+     }
+    },
+    "encode": {
+     "decisions": [
+      {
+       "group": "i",
+       "rule": "i2"
+      }
+     ],
+     "check": {
+      "ok": true
+     }
+    },
+    "retain": {
+     "decisions": [
+      {
+       "group": "p",
+       "rule": "p4"
+      },
+      {
+       "group": "q",
+       "rule": "q5",
+       "at": "List",
+       "because": "The two rows have the same HTML."
+      }
+     ]
+    },
+    "down": {
+     "decisions": [
+      {
+       "group": "t",
+       "rule": "t3",
+       "because": "The WebSocket is open and the queue has space."
+      }
+     ]
+    },
+    "decode": {
+     "decisions": [
+      {
+       "group": "o",
+       "rule": "o5",
+       "because": "The message is an update of the page."
+      }
+     ]
+    },
+    "merge": {
+     "decisions": [
+      {
+       "group": "u",
+       "rule": "u2",
+       "at": "Count"
+      },
+      {
+       "group": "u",
+       "rule": "u1",
+       "at": "List"
+      },
+      {
+       "group": "v",
+       "rule": "v1",
+       "at": "List",
+       "because": "Row 2 is gone."
+      }
+     ],
+     "check": {
+      "ok": false,
+      "got": [
+       "1",
+       "3"
+      ],
+      "want": [
+       "3",
+       "1"
+      ],
+      "follows": "diff",
+      "text": "The browser copy has the rows 1, 3. The new tree has the rows 3, 1."
+     }
+    },
+    "render": {
+     "decisions": [
+      {
+       "group": "w",
+       "rule": "w6",
+       "at": "Title"
+      },
+      {
+       "group": "w",
+       "rule": "w6",
+       "at": "Count"
+      },
+      {
+       "group": "w",
+       "rule": "w2",
+       "at": "List"
+      }
+     ],
+     "check": {
+      "ok": false,
+      "got": [
+       "1",
+       "3"
+      ],
+      "want": [
+       "3",
+       "1"
+      ],
+      "follows": "diff",
+      "text": "The HTML has the rows 1, 3. The correct page has the rows 3, 1."
+     }
+    },
+    "patch": {
+     "decisions": [
+      {
+       "group": "y",
+       "rule": "y8",
+       "at": "List"
+      },
+      {
+       "group": "z",
+       "rule": "z7",
+       "because": "One row is gone, and the count changed."
+      },
+      {
+       "group": "h",
+       "rule": "h4",
+       "at": "Count",
+       "because": "The paragraph is not a field."
+      }
+     ],
+     "check": {
+      "ok": true
+     }
+    }
+   },
+   "messageParts": [
+    {
+     "label": "changes",
+     "bytes": 25
+    },
+    {
+     "label": "the reply to the click",
+     "bytes": 61
+    }
+   ],
+   "serverCopyForm": {
+    "List": "keys and a hash of each row"
+   },
+   "fault": {
+    "stage": "diff",
+    "rule": "l4",
+    "since": "M3b",
+    "sent": "remove row 2",
+    "notSent": "the new order 3, 1",
+    "why": "Only one rule can send a new order. It said no, because it needs the same rows in both lists. But row 2 is only in the old list.",
+    "later": "LiveTemplate v0.39.7 corrects this. The rule now compares only the rows that stay."
+   },
+   "pageChangesRecorded": true
+  },
+  {
+   "id": "5",
+   "title": "Remove all",
+   "user": "The user clicks \"Remove all\".",
+   "connection": "connected",
+   "verdict": "correct",
+   "note": null,
+   "clickMessage": {
+    "action": "clear",
+    "data": {}
+   },
+   "clickBytes": 28,
+   "reply": {
+    "success": true,
+    "action": "clear"
+   },
+   "message": {
+    "tree": {
+     "1": "0",
+     "2": {
+      "s": [
+       "<li class=\"empty\">Nothing to do</li>"
+      ]
+     }
+    },
+    "meta": {
+     "success": true,
+     "errors": {},
+     "action": "clear"
+    }
+   },
+   "messageBytes": 144,
+   "serverCopyBefore": {
+    "title": "Today",
+    "count": 2,
+    "rows": [
+     {
+      "key": "3",
+      "text": "Ship it",
+      "done": false
+     },
+     {
+      "key": "1",
+      "text": "Write docs",
+      "done": false
+     }
+    ]
+   },
+   "newTree": {
+    "title": "Today",
+    "count": 0,
+    "rows": []
+   },
+   "pageBefore": "<h1>Today</h1><p>2 to do</p><ul><li data-key=\"1\" data-id=\"1\" lvt-on:click=\"toggle\">Write docs</li><li data-key=\"3\" data-id=\"3\" lvt-on:click=\"toggle\">Ship it</li></ul>",
+   "pageAfter": "<h1>Today</h1><p>0 to do</p><ul><li class=\"empty\">Nothing to do</li></ul>",
+   "pageCorrect": "<h1>Today</h1><p>0 to do</p><ul><li class=\"empty\">Nothing to do</li></ul>",
+   "pageChanges": [
+    {
+     "type": "characterData",
+     "target": "p",
+     "added": [],
+     "removed": []
+    },
+    {
+     "type": "childList",
+     "target": "ul",
+     "added": [
+      "<li class=\"empty\">Nothing to do</li>"
+     ],
+     "removed": []
+    },
+    {
+     "type": "childList",
+     "target": "ul",
+     "added": [],
+     "removed": [
+      "<li data-key=\"1\" data-id=\"1\" lvt-on:click=\"toggle\">Write docs</li>"
+     ]
+    },
+    {
+     "type": "childList",
+     "target": "ul",
+     "added": [],
+     "removed": [
+      "<li data-key=\"3\" data-id=\"3\" lvt-on:click=\"toggle\">Ship it</li>"
+     ]
+    }
+   ],
+   "stages": {
+    "data": {
+     "decisions": [
+      {
+       "group": "d",
+       "rule": "d2",
+       "because": "State is a struct."
+      }
+     ]
+    },
+    "build": {
+     "decisions": [
+      {
+       "group": "n",
+       "rule": "n1",
+       "at": "List",
+       "because": "The list has no rows."
+      }
+     ],
+     "check": {
+      "ok": true
+     }
+    },
+    "click": {
+     "decisions": [
+      {
+       "group": "e",
+       "rule": "e2",
+       "at": "button",
+       "because": "The button has the name clear."
+      },
+      {
+       "group": "g",
+       "rule": "g9"
+      }
+     ]
+    },
+    "up": {
+     "decisions": [
+      {
+       "group": "s",
+       "rule": "s3",
+       "because": "The WebSocket is open."
+      }
+     ]
+    },
+    "action": {
+     "decisions": [
+      {
+       "group": "m",
+       "rule": "m6"
+      },
+      {
+       "group": "r",
+       "rule": "r5",
+       "because": "The method returned no error."
+      }
+     ]
+    },
+    "diff": {
+     "decisions": [
+      {
+       "group": "c",
+       "rule": "c3",
+       "at": "Title",
+       "because": "\"Today\" = \"Today\""
+      },
+      {
+       "group": "c",
+       "rule": "c8",
+       "at": "Count",
+       "because": "2 became 0."
+      },
+      {
+       "group": "c",
+       "rule": "c5",
+       "at": "List",
+       "because": "The list became the {{else}} part, and this part has different HTML."
+      }
+     ],
+     "check": {
+      "ok": true
+     }
+    },
+    "encode": {
+     "decisions": [
+      {
+       "group": "i",
+       "rule": "i2"
+      }
+     ],
+     "check": {
+      "ok": true
+     }
+    },
+    "retain": {
+     "decisions": [
+      {
+       "group": "p",
+       "rule": "p4"
+      }
+     ]
+    },
+    "down": {
+     "decisions": [
+      {
+       "group": "t",
+       "rule": "t3",
+       "because": "The WebSocket is open and the queue has space."
+      }
+     ]
+    },
+    "decode": {
+     "decisions": [
+      {
+       "group": "o",
+       "rule": "o5",
+       "because": "The message is an update of the page."
+      }
+     ]
+    },
+    "merge": {
+     "decisions": [
+      {
+       "group": "u",
+       "rule": "u2",
+       "at": "Count"
+      },
+      {
+       "group": "u",
+       "rule": "u4",
+       "at": "List",
+       "because": "A list became a usual part of the page."
+      }
+     ],
+     "check": {
+      "ok": true
+     }
+    },
+    "render": {
+     "decisions": [
+      {
+       "group": "w",
+       "rule": "w6",
+       "at": "Title"
+      },
+      {
+       "group": "w",
+       "rule": "w6",
+       "at": "Count"
+      },
+      {
+       "group": "w",
+       "rule": "w5",
+       "at": "List"
+      }
+     ],
+     "check": {
+      "ok": true
+     }
+    },
+    "patch": {
+     "decisions": [
+      {
+       "group": "z",
+       "rule": "z3",
+       "because": "The message contains no list changes."
+      },
+      {
+       "group": "h",
+       "rule": "h4",
+       "at": "Count",
+       "because": "The paragraph is not a field."
+      }
+     ],
+     "check": {
+      "ok": true
+     }
+    }
+   },
+   "messageParts": [
+    {
+     "label": "changes",
+     "bytes": 82
+    },
+    {
+     "label": "the reply to the click",
+     "bytes": 62
+    }
+   ],
+   "serverCopyForm": {
+    "List": "the {{else}} part"
+   },
+   "startNote": "This update started with the fault of update 4 and repaired it.",
+   "pageChangesRecorded": true
+  }
+ ]
+}

@@ -1,0 +1,90 @@
+=== RUN   TestZZSlotsProbe
+2026/12/20 20:36:13 WARN Template parsing failed, falling back to HTML structure-based tree template=t error="build [list]: child node 1 (*parse.RangeNode): range item 1 error: build [list]: child node 0 (*parse.IfNode): build [list]: child node 0 (*parse.BreakNode): build [*parse.BreakNode]: unhandled node type"
+2026/12/20 20:36:13 WARN Template parsing failed, falling back to HTML structure-based tree template=t error="build [list]: child node 1 (*parse.RangeNode): range item 1 error: build [list]: child node 0 (*parse.IfNode): build [list]: child node 0 (*parse.BreakNode): build [*parse.BreakNode]: unhandled node type"
+2026/12/20 20:36:13 WARN Template parsing failed, falling back to HTML structure-based tree template=t error="build [list]: child node 1 (*parse.RangeNode): range item 1 error: build [list]: child node 0 (*parse.IfNode): build [list]: child node 0 (*parse.BreakNode): build [*parse.BreakNode]: unhandled node type"
+2026/12/20 20:36:13 WARN Template parsing failed, falling back to HTML structure-based tree template=t error="build [list]: child node 1 (*parse.RangeNode): range item 1 error: build [list]: child node 0 (*parse.IfNode): build [list]: child node 0 (*parse.BreakNode): build [*parse.BreakNode]: unhandled node type"
+== fallback-break-fulldoc
+ page:    <body><div data-lvt-id="lvt-489e889e387c07b2" data-lvt-loading="true"><div><p>&lt;b&gt;x&lt;/b&gt;</p><p title="&lt;img src=x onerror=alert(1)&gt;">&lt;img src=x onerror=alert(1)&gt;</p></div></div></body></html>
+ connect: {"0":"\u003cdiv\u003e\u003cp\u003e\u003cb\u003ex\u003c/b\u003e\u003c/p\u003e\u003cp title=\"\u0026lt;img src=x onerror=alert(1)\u0026gt;\"\u003e\u003cimg src=x onerror=alert(1)\u003e\u003c/p\u003e\u003c/div\u003e","s":["",""]}
+ update:  {"0":"\u003cdiv\u003e\u003cp\u003e\u003cb\u003ex\u003c/b\u003e\u003c/p\u003e\u003cp title=\"\u0026lt;img src=x onerror=alert(1)\u0026gt;\"\u003e\u003cimg src=x onerror=alert(1)\u003e\u003c/p\u003e\u003c/div\u003e","s":["",""]}
+2026/12/20 20:36:13 WARN Template parsing failed, falling back to HTML structure-based tree template=t error="build [list]: child node 1 (*parse.RangeNode): range item 1 error: build [list]: child node 0 (*parse.IfNode): build [list]: child node 0 (*parse.BreakNode): build [*parse.BreakNode]: unhandled node type"
+2026/12/20 20:36:13 WARN Template parsing failed, falling back to HTML structure-based tree template=t error="build [list]: child node 1 (*parse.RangeNode): range item 1 error: build [list]: child node 0 (*parse.IfNode): build [list]: child node 0 (*parse.BreakNode): build [*parse.BreakNode]: unhandled node type"
+2026/12/20 20:36:13 WARN Template parsing failed, falling back to HTML structure-based tree template=t error="build [list]: child node 1 (*parse.RangeNode): range item 1 error: build [list]: child node 0 (*parse.IfNode): build [list]: child node 0 (*parse.BreakNode): build [*parse.BreakNode]: unhandled node type"
+2026/12/20 20:36:13 WARN Template parsing failed, falling back to HTML structure-based tree template=t error="build [list]: child node 1 (*parse.RangeNode): range item 1 error: build [list]: child node 0 (*parse.IfNode): build [list]: child node 0 (*parse.BreakNode): build [*parse.BreakNode]: unhandled node type"
+== fallback-break-fragment
+ page:    <div data-lvt-id="lvt-2af6446448606bef" data-lvt-loading="true"><div><p>&lt;b&gt;x&lt;/b&gt;</p><p>&lt;img src=x onerror=alert(1)&gt;</p></div></div>
+ connect: {"0":"\u003cdiv\u003e\u003cp\u003e\u003cb\u003ex\u003c/b\u003e\u003c/p\u003e\u003cp\u003e\u003cimg src=x onerror=alert(1)\u003e\u003c/p\u003e\u003c/div\u003e","s":["",""]}
+ update:  {"0":"\u003cdiv\u003e\u003cp\u003e\u003cb\u003ex\u003c/b\u003e\u003c/p\u003e\u003cp\u003e\u003cimg src=x onerror=alert(1)\u003e\u003c/p\u003e\u003c/div\u003e","s":["",""]}
+== connect-href
+ page:    <div data-lvt-id="lvt-b9adde5a55f26fc3" data-lvt-loading="true"><div><a href="#ZgotmplZ">x</a></div></div>
+ connect: {"0":"javascript:alert(1)","s":["\u003cdiv\u003e\u003ca href=\"","\"\u003ex\u003c/a\u003e\u003c/div\u003e"]}
+ update:  {"0":"javascript:alert(1)"}
+== key-plus
+ page:    <div data-lvt-id="lvt-6f3d94a62853d955" data-lvt-loading="true"><ul><li data-key="a&#43;b">a&#43;b</li><li data-key="c&amp;d">c&amp;d</li><li data-key="e&#34;f">e&#34;f</li></ul></div>
+ connect: {"0":{"d":[{"0":"a+b","1":"a+b"},{"0":"c\u0026amp;d","1":"c\u0026amp;d"},{"0":"e\u0026#34;f","1":"e\u0026#34;f"}],"m":{"idKey":"0"},"s":["\u003cli data-key=\"","\"\u003e","\u003c/li\u003e"]},"s":["\u003cul\u003e","\u003c/ul\u003e"]}
+ update:  {"0":[["r","a"],["r","b"],["p",[{"0":"a+b","1":"a+b"},{"0":"c\u0026amp;d","1":"c\u0026amp;d"},{"0":"e\u0026#34;f","1":"e\u0026#34;f"}]]]}
+== key-composite
+ page:    <div data-lvt-id="lvt-19732c4b79d6748a" data-lvt-loading="true"><ul><li data-key="row-a&#43;b">a&#43;b</li><li data-key="row-c&amp;d">c&amp;d</li></ul></div>
+ connect: {"0":{"d":[{"0":"a+b","1":"a+b","_k":"row-a+b"},{"0":"c\u0026amp;d","1":"c\u0026amp;d","_k":"row-c\u0026amp;d"}],"m":{"idKey":"_k"},"s":["\u003cli data-key=\"row-","\"\u003e","\u003c/li\u003e"]},"s":["\u003cul\u003e","\u003c/ul\u003e"]}
+ update:  {"0":[["r","row-a"],["r","row-b"],["p",[{"0":"a+b","1":"a+b","_k":"row-a+b"},{"0":"c\u0026amp;d","1":"c\u0026amp;d","_k":"row-c\u0026amp;d"}]]]}
+== attr-name
+ page:    <div data-lvt-id="lvt-a509ce2aae9099b1" data-lvt-loading="true"><div><p onclick="alert(1)">x</p><p ZgotmplZ>y</p></div></div>
+ connect: {"0":"onclick=\"alert(1)\"","1":"onclick=alert(1)","s":["\u003cdiv\u003e\u003cp ","\u003ex\u003c/p\u003e\u003cp ","\u003ey\u003c/p\u003e\u003c/div\u003e"]}
+ update:  {"0":"onclick=\"alert(1)\"","1":"onclick=alert(1)"}
+== script-bare
+ page:    <div data-lvt-id="lvt-255c95596c83daf0" data-lvt-loading="true"><div><script>var a = "1;alert(1)";</script></div></div>
+ connect: {"0":"1;alert(1)","s":["\u003cdiv\u003e\u003cscript\u003evar a = ",";\u003c/script\u003e\u003c/div\u003e"]}
+ update:  {"0":"1;alert(1)"}
+== style-attr
+ page:    <div data-lvt-id="lvt-33023aaac81ae1ed" data-lvt-loading="true"><div><p style="color: ZgotmplZ">x</p></div></div>
+ connect: {"0":"red;background:url(//e)","s":["\u003cdiv\u003e\u003cp style=\"color: ","\"\u003ex\u003c/p\u003e\u003c/div\u003e"]}
+ update:  {"0":"red;background:url(//e)"}
+== print-func
+ page:    <div data-lvt-id="lvt-6f169cb6d0bd2a8f" data-lvt-loading="true"><div><a href="#ZgotmplZ">x</a></div></div>
+ connect: {"0":"javascript:alert(1)","s":["\u003cdiv\u003e\u003ca href=\"","\"\u003ex\u003c/a\u003e\u003c/div\u003e"]}
+ update:  {"0":"javascript:alert(1)"}
+== url-typed-text
+ page:    <div data-lvt-id="lvt-87840f22162132ff" data-lvt-loading="true"><div><p>&lt;img src=x onerror=alert(1)&gt;</p></div></div>
+ connect: {"0":"\u003cimg src=x onerror=alert(1)\u003e","s":["\u003cdiv\u003e\u003cp\u003e","\u003c/p\u003e\u003c/div\u003e"]}
+ update:  {"0":"\u003cimg src=x onerror=alert(1)\u003e"}
+== textarea
+ page:    <div data-lvt-id="lvt-17747ff33a61a50b" data-lvt-loading="true"><div><textarea>&lt;/textarea&gt;&lt;img src=x onerror=alert(1)&gt;</textarea></div></div>
+ connect: {"0":"\u0026lt;/textarea\u0026gt;\u0026lt;img src=x onerror=alert(1)\u0026gt;","s":["\u003cdiv\u003e\u003ctextarea\u003e","\u003c/textarea\u003e\u003c/div\u003e"]}
+ update:  {"0":"\u0026lt;/textarea\u0026gt;\u0026lt;img src=x onerror=alert(1)\u0026gt;"}
+== srcset
+ page:    <div data-lvt-id="lvt-a982519a7e1fcc51" data-lvt-loading="true"><div><img srcset="#ZgotmplZ"></div></div>
+ connect: {"0":"javascript:alert(1) 1x","s":["\u003cdiv\u003e\u003cimg srcset=\"","\"\u003e\u003c/div\u003e"]}
+ update:  {"0":"javascript:alert(1) 1x"}
+== lvt-attr
+ page:    <div data-lvt-id="lvt-4e1ffe4ddc91a772" data-lvt-loading="true"><div><button lvt-on:click="a&#34;b">x</button></div></div>
+ connect: {"0":"a\u0026#34;b","s":["\u003cdiv\u003e\u003cbutton lvt-on:click=\"","\"\u003ex\u003c/button\u003e\u003c/div\u003e"]}
+ update:  {"0":"a\u0026#34;b"}
+--- PASS: TestZZSlotsProbe (0.01s)
+=== RUN   TestZZSlotsProbeFallback2
+2026/12/20 20:36:13 WARN Template parsing failed, falling back to HTML structure-based tree template=t error="build [list]: child node 1 (*parse.RangeNode): range item 1 error: build [list]: child node 0 (*parse.IfNode): build [list]: child node 0 (*parse.ContinueNode): build [*parse.ContinueNode]: unhandled node type"
+2026/12/20 20:36:13 WARN Template parsing failed, falling back to HTML structure-based tree template=t error="build [list]: child node 1 (*parse.RangeNode): range item 1 error: build [list]: child node 0 (*parse.IfNode): build [list]: child node 0 (*parse.ContinueNode): build [*parse.ContinueNode]: unhandled node type"
+2026/12/20 20:36:13 WARN Template parsing failed, falling back to HTML structure-based tree template=t error="build [list]: child node 1 (*parse.RangeNode): range item 1 error: build [list]: child node 0 (*parse.IfNode): build [list]: child node 0 (*parse.ContinueNode): build [*parse.ContinueNode]: unhandled node type"
+2026/12/20 20:36:13 WARN Template parsing failed, falling back to HTML structure-based tree template=t error="build [list]: child node 1 (*parse.RangeNode): range item 1 error: build [list]: child node 0 (*parse.IfNode): build [list]: child node 0 (*parse.ContinueNode): build [*parse.ContinueNode]: unhandled node type"
+== fallback-continue
+ page:    <div data-lvt-id="lvt-e1a5ed15d8d33cd4" data-lvt-loading="true"><div><p>y</p><p>&lt;/textarea&gt;&lt;img src=x onerror=alert(2)&gt;</p></div></div>
+ connect: {"0":"\u003cdiv\u003e\u003cp\u003ey\u003c/p\u003e\u003cp\u003e\u003c/textarea\u003e\u003cimg src=x onerror=alert(2)\u003e\u003c/p\u003e\u003c/div\u003e","s":["",""]}
+ update:  {"0":"\u003cdiv\u003e\u003cp\u003ey\u003c/p\u003e\u003cp\u003e\u003c/textarea\u003e\u003cimg src=x onerror=alert(2)\u003e\u003c/p\u003e\u003c/div\u003e","s":["",""]}
+2026/12/20 20:36:13 WARN Template parsing failed, falling back to HTML structure-based tree template=t error="build [list]: child node 1 (*parse.RangeNode): range item 1 error: build [list]: child node 0 (*parse.IfNode): build [list]: child node 0 (*parse.BreakNode): build [*parse.BreakNode]: unhandled node type"
+2026/12/20 20:36:13 WARN Template parsing failed, falling back to HTML structure-based tree template=t error="build [list]: child node 1 (*parse.RangeNode): range item 1 error: build [list]: child node 0 (*parse.IfNode): build [list]: child node 0 (*parse.BreakNode): build [*parse.BreakNode]: unhandled node type"
+2026/12/20 20:36:13 WARN Template parsing failed, falling back to HTML structure-based tree template=t error="build [list]: child node 1 (*parse.RangeNode): range item 1 error: build [list]: child node 0 (*parse.IfNode): build [list]: child node 0 (*parse.BreakNode): build [*parse.BreakNode]: unhandled node type"
+2026/12/20 20:36:13 WARN Template parsing failed, falling back to HTML structure-based tree template=t error="build [list]: child node 1 (*parse.RangeNode): range item 1 error: build [list]: child node 0 (*parse.IfNode): build [list]: child node 0 (*parse.BreakNode): build [*parse.BreakNode]: unhandled node type"
+== fallback-textarea
+ page:    <div data-lvt-id="lvt-db12fedb46b5da4c" data-lvt-loading="true"><div><textarea>&lt;/textarea&gt;&lt;img src=x onerror=alert(2)&gt;</textarea></div></div>
+ connect: {"0":"\u003cdiv\u003e\u003ctextarea\u003e\u003c/textarea\u003e\u003cimg src=x onerror=alert(2)\u003e\u003c/textarea\u003e\u003c/div\u003e","s":["",""]}
+ update:  {"0":"\u003cdiv\u003e\u003ctextarea\u003e\u003c/textarea\u003e\u003cimg src=x onerror=alert(2)\u003e\u003c/textarea\u003e\u003c/div\u003e","s":["",""]}
+2026/12/20 20:36:13 WARN Template parsing failed, falling back to HTML structure-based tree template=t error="build [list]: child node 1 (*parse.RangeNode): range item 0 error: build [list]: child node 0 (*parse.IfNode): build [list]: child node 0 (*parse.BreakNode): build [*parse.BreakNode]: unhandled node type"
+2026/12/20 20:36:13 WARN Template parsing failed, falling back to HTML structure-based tree template=t error="build [list]: child node 1 (*parse.RangeNode): range item 0 error: build [list]: child node 0 (*parse.IfNode): build [list]: child node 0 (*parse.BreakNode): build [*parse.BreakNode]: unhandled node type"
+2026/12/20 20:36:13 WARN Template parsing failed, falling back to HTML structure-based tree template=t error="build [list]: child node 1 (*parse.RangeNode): range item 1 error: build [list]: child node 0 (*parse.IfNode): build [list]: child node 0 (*parse.BreakNode): build [*parse.BreakNode]: unhandled node type"
+2026/12/20 20:36:13 WARN Template parsing failed, falling back to HTML structure-based tree template=t error="build [list]: child node 1 (*parse.RangeNode): range item 0 error: build [list]: child node 0 (*parse.IfNode): build [list]: child node 0 (*parse.BreakNode): build [*parse.BreakNode]: unhandled node type"
+== fallback-title-attr
+ page:    <body><div data-lvt-id="lvt-1bb3a98d24c4b4da" data-lvt-loading="true"><div><a href="#ZgotmplZ">l</a></div></div></body></html>
+ connect: {"0":"\u003cdiv\u003e\u003ca href=\"#ZgotmplZ\"\u003el\u003c/a\u003e\u003c/div\u003e","s":["",""]}
+ update:  {"0":"\u003cdiv\u003e\u003ca href=\"#ZgotmplZ\"\u003el\u003c/a\u003e\u003c/div\u003e","s":["",""]}
+--- PASS: TestZZSlotsProbeFallback2 (0.00s)
+PASS
+ok  	github.com/livetemplate/livetemplate	0.051s

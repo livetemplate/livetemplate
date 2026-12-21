@@ -45,8 +45,9 @@ client/dist
 /livetemplate-client.browser.js
 .reviews
 
-# prereview tool runtime scratch (per-line review comments, DONE marker)
+# prereview and handcar review stores (comments, versions, DONE marker)
 .prereview/
+.handcar/
 
 # Git worktrees
 .worktrees/

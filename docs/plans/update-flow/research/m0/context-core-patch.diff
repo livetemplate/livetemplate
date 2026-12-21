@@ -1,0 +1,232 @@
+diff -ruN internal/parse/api.go scratch/m0-audit/context/core/internal/parse/api.go
+--- internal/parse/api.go	2026-12-19 22:10:59.333579469 +0000
++++ scratch/m0-audit/context/core/internal/parse/api.go	2026-12-20 20:34:13.063216393 +0000
+@@ -3,10 +3,37 @@
+ import (
+ 	"fmt"
+ 	"html/template"
++	"io"
+ 	"reflect"
++	"strings"
++	texttemplate "text/template"
+ 	"text/template/parse"
++	"unsafe"
+ )
+ 
++// escapeInPlace makes html/template rewrite tmpl's trees with its contextual
++// escapers, without running any template code, and returns the escaper funcs
++// html/template committed to the underlying text/template.
++func escapeInPlace(tmpl *template.Template, name string) (*texttemplate.Template, map[string]reflect.Value, error) {
++	root, err := tmpl.New("__lvt_escape").Parse(`{{if false}}{{template "` + name + `" .}}{{end}}`)
++	if err != nil {
++		return nil, nil, err
++	}
++	if err := root.Execute(io.Discard, nil); err != nil {
++		return nil, nil, err
++	}
++	tt := (*texttemplate.Template)(reflect.ValueOf(tmpl).Elem().FieldByName("text").UnsafePointer())
++	ef := reflect.ValueOf(tt).Elem().FieldByName("common").Elem().FieldByName("execFuncs")
++	ef = reflect.NewAt(ef.Type(), unsafe.Pointer(ef.UnsafeAddr())).Elem()
++	esc := map[string]reflect.Value{}
++	for k, v := range ef.Interface().(map[string]reflect.Value) {
++		if strings.HasPrefix(k, "_html_template_") || k == "_eval_args_" {
++			esc[k] = v
++		}
++	}
++	return tt, esc, nil
++}
++
+ // Template represents a parsed template with its AST.
+ type Template struct {
+ 	name     string
+@@ -35,12 +62,17 @@
+ 		return nil, fmt.Errorf("template has no parse tree")
+ 	}
+ 
++	tt, esc, err := escapeInPlace(parsed, parsed.Name())
++	if err != nil {
++		return nil, fmt.Errorf("template escape error: %w", err)
++	}
++
+ 	// Collect any associated {{define}} templates into the recursion registry.
+ 	// These are present only when FlattenTemplate detected recursion and emitted
+ 	// the cycle members as defines; a normal (fully-inlined) template has none.
+ 	var registry map[string]*parse.Tree
+-	for _, assoc := range tmpl.Templates() {
+-		if assoc.Name() == parsed.Name() || assoc.Tree == nil || assoc.Tree.Root == nil {
++	for _, assoc := range tt.Templates() {
++		if assoc.Name() == parsed.Name() || assoc.Name() == "__lvt_escape" || assoc.Tree == nil || assoc.Tree.Root == nil {
+ 			continue
+ 		}
+ 		if registry == nil {
+@@ -49,10 +81,14 @@
+ 		registry[assoc.Name()] = assoc.Tree
+ 	}
+ 
++	builtins := precomputeBuiltins(funcMap)
++	for k, v := range esc {
++		builtins[k] = v
++	}
+ 	return &Template{
+ 		name:     parsed.Name(),
+ 		ast:      parsed.Tree,
+-		builtins: precomputeBuiltins(funcMap),
++		builtins: builtins,
+ 		registry: registry,
+ 	}, nil
+ }
+diff -ruN internal/parse/context_escape_scratch_test.go scratch/m0-audit/context/core/internal/parse/context_escape_scratch_test.go
+--- internal/parse/context_escape_scratch_test.go	1970-01-01 00:00:00.000000000 +0000
++++ scratch/m0-audit/context/core/internal/parse/context_escape_scratch_test.go	2026-12-20 20:34:13.069393765 +0000
+@@ -0,0 +1,72 @@
++package parse
++
++import (
++	"html/template"
++	"strings"
++	"testing"
++)
++
++func TestScratchContextEscape(t *testing.T) {
++	srcs := []string{
++		`<a href="{{.V}}">x</a>`,
++		`<button onclick="f('{{.V}}')">b</button>`,
++		`<div title={{.V}}>d</div>`,
++		`<p>{{.V}}</p>`,
++		`<p title="{{.V}}">x</p>`,
++		`<img srcset="{{.V}}">`,
++		`<p style="color: {{.V}}">x</p>`,
++		`<style>p { color: {{.V}} }</style>`,
++		`<script>var a = {{.V}};</script>`,
++		"<script>var a = `{{.V}}`;</script>",
++		`<p {{.V}}="1">x</p>`,
++		`<textarea>{{.V}}</textarea>`,
++		`<a href="/s?q={{.V}}">x</a>`,
++		`<a href="{{.V | html}}">x</a><a href="{{html .V}}">y</a>`,
++		`<a href="{{printf "%s" .V}}">x</a>`,
++		`{{if .B}}<a href="{{.V}}">{{else}}<a title="{{.V}}">{{end}}x</a>`,
++		`{{with .V}}<a href="{{.}}">{{.}}</a>{{end}}`,
++		`{{$u := .V}}<a href="{{$u}}">{{$u}}</a>`,
++	}
++	vals := []any{"ok", "a+b", "javascript:alert(1)", "');alert(1);//", "x onclick=alert(1)",
++		`"><script>alert(1)</script>`, template.URL("javascript:alert(1)"), template.URL("<b onmouseover=alert(1)>u</b>"),
++		template.URL("https://e.com?a=1&b=2"), template.JS("alert(1)"), template.CSS("red;x:y"), template.HTMLAttr(`onclick="a()"`),
++		template.HTML("<b>b</b>"), 42}
++	n := 0
++	for _, src := range srcs {
++		for _, v := range vals {
++			data := map[string]any{"V": v, "B": true}
++			page := stdlibRender(t, src, data, nil)
++			upd := lvtRender(t, src, data, nil)
++			n++
++			if page != upd {
++				t.Errorf("%s with %T %q\n page:   %s\n update: %s", src, v, v, page, upd)
++			}
++		}
++	}
++	// range: compare item HTML
++	src := `<ul>{{range .L}}<li data-key="{{.}}"><a href="{{.}}">{{.}}</a></li>{{end}}</ul>`
++	for _, v := range vals {
++		data := map[string]any{"L": []any{v, "z"}}
++		page := stdlibRender(t, src, data, nil)
++		tm, err := Parse(src, nil)
++		if err != nil {
++			t.Fatal(err)
++		}
++		tree, err := BuildTree(tm, data, &Context{IncludeStatics: true})
++		if err != nil {
++			t.Fatal(err)
++		}
++		var rt *TreeNode
++		for _, d := range tree.Dynamics {
++			if x, ok := d.(*TreeNode); ok && x.Range != nil {
++				rt = x
++			}
++		}
++		items := renderRangeTreeToHTML(t, rt)
++		n++
++		if !strings.Contains(page, items) {
++			t.Errorf("range %T %q\n page:  %s\n items: %s\n keys: %v", v, v, page, items, rt.Range)
++		}
++	}
++	t.Logf("compared %d template/value pairs", n)
++}
+diff -ruN internal/parse/field.go scratch/m0-audit/context/core/internal/parse/field.go
+--- internal/parse/field.go	2026-04-14 07:07:04.236449951 +0000
++++ scratch/m0-audit/context/core/internal/parse/field.go	2026-12-20 20:34:13.063397674 +0000
+@@ -1,6 +1,7 @@
+ package parse
+ 
+ import (
++	"strings"
+ 	"text/template/parse"
+ )
+ 
+@@ -28,5 +29,16 @@
+ 			Err:  err,
+ 		}
+ 	}
++	if s, ok := val.(string); ok && endsInEscaper(node.Pipe) {
++		return createSingleDynamicTree(s, ctx), nil
++	}
+ 	return createSingleDynamicTree(valueToString(val), ctx), nil
+ }
++
++func endsInEscaper(p *parse.PipeNode) bool {
++	if len(p.Cmds) == 0 {
++		return false
++	}
++	id, ok := p.Cmds[len(p.Cmds)-1].Args[0].(*parse.IdentifierNode)
++	return ok && (strings.HasPrefix(id.Ident, "_html_template_") || id.Ident == "html" || id.Ident == "urlquery")
++}
+diff -ruN internal/parse/guard_scratch_test.go scratch/m0-audit/context/core/internal/parse/guard_scratch_test.go
+--- internal/parse/guard_scratch_test.go	1970-01-01 00:00:00.000000000 +0000
++++ scratch/m0-audit/context/core/internal/parse/guard_scratch_test.go	2026-12-20 20:38:42.925994296 +0000
+@@ -0,0 +1,19 @@
++package parse
++
++import (
++	"html/template"
++	"testing"
++)
++
++func TestScratchEscaperGuard(t *testing.T) {
++	_, esc, err := escapeInPlace(template.Must(template.New("b").Parse(`<p>{{.}}</p>`)), "b")
++	if err != nil {
++		t.Fatal(err)
++	}
++	t.Logf("escaper funcs found: %d", len(esc))
++	for k, v := range esc {
++		if _, ok := v.Interface().(func(...any) string); !ok {
++			t.Errorf("%s is %s", k, v.Type())
++		}
++	}
++}
+diff -ruN internal/parse/key_scratch_test.go scratch/m0-audit/context/core/internal/parse/key_scratch_test.go
+--- internal/parse/key_scratch_test.go	1970-01-01 00:00:00.000000000 +0000
++++ scratch/m0-audit/context/core/internal/parse/key_scratch_test.go	2026-12-20 20:34:55.516933462 +0000
+@@ -0,0 +1,24 @@
++package parse
++
++import (
++	"encoding/json"
++	"testing"
++)
++
++func TestScratchKeyPlus(t *testing.T) {
++	src := `<ul>{{range .L}}<li data-key="{{.}}">{{.}}</li>{{end}}</ul>`
++	tm, _ := Parse(src, nil)
++	tree, err := BuildTree(tm, map[string]any{"L": []any{"a+b", "c d"}}, &Context{IncludeStatics: true})
++	if err != nil {
++		t.Fatal(err)
++	}
++	for _, d := range tree.Dynamics {
++		if x, ok := d.(*TreeNode); ok && x.Range != nil {
++			b, _ := json.Marshal(x); t.Logf("wire=%s", b)
++			for _, it := range x.Range.Items {
++				n := it.(*TreeNode)
++				t.Logf("dynamics=%q", n.Dynamics)
++			}
++		}
++	}
++}
