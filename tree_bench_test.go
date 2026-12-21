@@ -2,8 +2,6 @@ package livetemplate
 
 import (
 	"testing"
-
-	"github.com/livetemplate/livetemplate/internal/compat"
 )
 
 func BenchmarkUserJourney(b *testing.B) {
@@ -32,7 +30,9 @@ func BenchmarkUserJourney(b *testing.B) {
 			if j == 0 {
 				_ = tmpl.generateInitialTreeWithoutRegistry(state, templateStr)
 			} else {
-				newTree, _ := compat.ParseTemplateToTree("test", templateStr, state)
+				// Each step builds from the program the template stored, as
+				// an app's updates do. BenchmarkParse measures the parse.
+				newTree, _ := tmpl.buildTreeWithCache(state, tmpl.newBuildContext())
 				tmpl.compareTreesAndGetChanges(tmpl.lastTree, newTree)
 				tmpl.lastTree = newTree
 			}

@@ -197,7 +197,9 @@ type slotEscaper struct {
 	chain []func(...any) string
 	// plain is core's own copy of a one-func chain for a plain string, which
 	// gives the same bytes without allocating. Nil when there is none. Such a
-	// chain leaves the text of an int, an int64 or a bool as it is.
+	// chain leaves the text of an int, an int64 or a bool as it is. A float is
+	// written as fmt writes it, then escaped, because its text can hold '+'.
+	// html/template writes nil as the empty string.
 	plain func(string) string
 	// key keeps '+' as it is in a row key, as the HTML-text escaping did.
 	key bool
@@ -206,6 +208,8 @@ type slotEscaper struct {
 func (s *slotEscaper) escape(v any) string {
 	if s.plain != nil {
 		switch v := v.(type) {
+		case nil:
+			return s.plain("")
 		case string:
 			return s.plain(v)
 		case int:
@@ -214,6 +218,10 @@ func (s *slotEscaper) escape(v any) string {
 			return strconv.FormatInt(v, 10)
 		case bool:
 			return strconv.FormatBool(v)
+		case float64:
+			return s.plain(strconv.FormatFloat(v, 'g', -1, 64))
+		case float32:
+			return s.plain(strconv.FormatFloat(float64(v), 'g', -1, 32))
 		}
 	}
 	out := s.chain[0](v)
