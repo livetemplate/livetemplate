@@ -12,6 +12,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Live updates escape each value for its context, as the first page does.** An update escaped every value as HTML text, and it sent `template.URL`, `JS`, `CSS`, `HTMLAttr` and `HTML` values as they were. So a value in a link, an event attribute, an unquoted attribute, a style, a script, `srcset` or an attribute name could carry script into the page. The first tree on a WebSocket connect had the same problem, so a page was open on load. Now html/template escapes the update program once per template, and each slot runs the escaper chain that html/template chose for it, on the value with its type. A typed value is trusted only in the context its type names.
 - **The HTML fallback keeps the escaping of text.** A template that the update program cannot build, for example one with `{{break}}` or `{{continue}}`, is served from html/template's output. Its text was decoded when it was parsed and written back as markup, also in a `<textarea>`. The text is now escaped again.
 
+### Fixed
+
+- **A field marked `data-lvt-redact` keeps its value in the browser in every message (client 0.39.7).** Before, five kinds of message still carried the value. They are an `lvt-on:input` on a field with no `name`, a field tied to its form with `form=`, an upload by `lvt-upload-with`, a message sent before the socket opened, and `client.send`. The client now sends the placeholder in all of them.
+
 ### Changed
 
 - **Update bytes change once.** Attribute slots get the entities of the first page (`+` becomes `&#43;`, a space in an unquoted attribute becomes `&#32;`), and JS and CSS comments leave the statics. A slot in a double-quoted attribute whose name `keys.FindKeyAttr` takes for a key (`id`, `key`, `data-id` and others, matched by suffix) keeps `+`. Row keys that are content hashes change once. Exact-format goldens that hold such bytes must be generated again.
