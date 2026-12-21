@@ -16,6 +16,8 @@ These are the studies that the [roadmap](../roadmap.md) and the milestone plans 
 
 `m0/` holds the probes behind the M0 escaping fix, and `mockup-recorder/` holds the program that recorded the mockup's trace. Their Go files end in `.txt`, so that `go build ./...` does not build them. To run one, copy its folder and remove the `.txt` endings.
 
+The mockup pages end in `.htm` for the same reason. `New` reads every `.html`, `.tmpl` and `.gotmpl` file under the folder that it runs in, so a large page there makes each test that calls `New` slower.
+
 A path that starts with `scratch/` names a probe in a session folder that was not kept. The result of the probe is in the text beside the path.
 
 In the studies, "W1" to "W10" name the framework's weak points:

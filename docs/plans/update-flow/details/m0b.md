@@ -1,6 +1,6 @@
 # M0b: the visualiser's contract and skeleton
 
-M0b turns the [mockup](../mockup/index.html) into a running tool that reads records through an API. The records are the example at first. The contract's list of lines is the progress tracker of M2 to M5. This is a brief. Its full plan is written when M0 lands.
+M0b turns the [mockup](../mockup/index.htm) into a running tool that reads records through an API. The records are the example at first. The contract's list of lines is the progress tracker of M2 to M5. This is a brief. Its full plan is written when M0 lands.
 
 The shape is not new. [`trace.json`](../mockup/trace.json) already holds one record for each update, and `since` already names the milestone that owns each part. M0b makes that shape a Go type with a version.
 
@@ -51,7 +51,7 @@ type Decision struct {
 - **Every part says where it came from**, because one record mixes a server half, a browser half and, in the example app, example data.
 - **The rules are not in the contract.** It fixes the form of a decision. The ids and the words come from the lists that the code prints (M2). Until a stage prints its list, the example brings one.
 - **The number of an update** is one count for the app process, so two tabs never share one and `/updates/4` is enough. The line "update number" is green only when the server and the browser have the same number. The browser's half joins by it from M2. While that half is missing, the tool says "waiting for the browser".
-- **The 52 lines.** A line is one thing that the tool must show from the real code, for example "the data of Diff" or "the rules of Diff". The mockup lists them in `PARTS` in `mockup/index.src.html`. There are four kinds:
+- **The 52 lines.** A line is one thing that the tool must show from the real code, for example "the data of Diff" or "the rules of Diff". The mockup lists them in `PARTS` in `mockup/index.src.htm`. There are four kinds:
   - 13 lines for the data that goes into and comes out of a stage.
   - 23 lines for a list of rules, with the decision of each rule.
   - 6 lines for the check of a stage.
@@ -97,7 +97,7 @@ Two sets of data exist, because #622 is fixed in v0.39.7:
 - Add the package with the types above, the table, the example and the requests of the debug page. Off by default.
 - Add the first real producer: the click and the message as the server sees them. It fills 4 lines (the data of Click, Send the click, Encode and Send), and proves the way from the code to the tool.
 - Add a command that starts the example app with the tool on. `TestContract` runs the same app, so the page that a person opens and the page that the test checks are one.
-- Move `mockup/index.src.html` in as the page. It reads `GET /updates` in place of the embedded file.
+- Move `mockup/index.src.htm` in as the page. It reads `GET /updates` in place of the embedded file.
 - Put the browser test in a module of its own with its own CI job, as `e2e/docker` does, because `go test ./...` runs in the pre-commit hook. It uses the released client, and from M1 the client branch with the same name. Three planted errors sit in client stages (Merge, Render, Change the page), so the client gets a switch that only its test build has. M4 adds it, with the checks of those stages. Until then their lines are red and need no planted error.
 - The table lives in core. So M4 and M5 each have a small core change, on the branch with the same name, that marks the client's lines as green.
 
