@@ -103,6 +103,25 @@ func TestNode_TextMatchesHTMLRender(t *testing.T) {
 	}
 }
 
+// TestNode_TextMatchesEscapeString guards textEscaped and textEntities against
+// x/net/html: for text outside a raw text element, Node writes what
+// html.EscapeString returns.
+func TestNode_TextMatchesEscapeString(t *testing.T) {
+	inputs := []string{"", "content", "a < b && \"q\" 'r' >\r\n", "&amp;&", "<<<", "x\ry", "ünïcødé <é>"}
+	for b := 0; b < 256; b++ {
+		inputs = append(inputs, string([]byte{byte(b)}), "a"+string([]byte{byte(b)})+"b")
+	}
+	parent := &html.Node{Type: html.ElementNode, Data: "p"}
+	for _, in := range inputs {
+		n := &html.Node{Type: html.TextNode, Data: in, Parent: parent}
+		var got strings.Builder
+		Node(&got, n)
+		if want := html.EscapeString(in); got.String() != want {
+			t.Errorf("Node(text %q) = %q, html.EscapeString = %q", in, got.String(), want)
+		}
+	}
+}
+
 func findElement(n *html.Node, tag, ns string) *html.Node {
 	if n.Type == html.ElementNode && n.Data == tag && n.Namespace == ns {
 		return n

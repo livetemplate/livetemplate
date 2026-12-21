@@ -1843,7 +1843,7 @@ func (t *Template) newBuildContext() *build.Context {
 	return ctx
 }
 
-func (t *Template) generateInitialTreeWithoutRegistry(data interface{}, extractedContent string) *treeNode {
+func (t *Template) generateInitialTreeWithoutRegistry(data interface{}, currentHTML string) *treeNode {
 	ctx := t.newBuildContext()
 
 	tree, err := t.buildTreeWithCache(data, ctx)
@@ -1855,12 +1855,19 @@ func (t *Template) generateInitialTreeWithoutRegistry(data interface{}, extracte
 			t.fallbackLogged = true
 			logFallback(t.name, err)
 		}
-		tree = build.CreateHTMLStructureBasedTree(extractedContent)
+		// Only the fallback reads the page's HTML, so only the fallback
+		// extracts the content from the wrapper.
+		content := currentHTML
+		if t.wrapperID != "" {
+			content = compat.ExtractTemplateContent(currentHTML, t.wrapperID)
+		}
+		t.lastHTML = content
+		tree = build.CreateHTMLStructureBasedTree(content)
 		// Don't set hasInitialTree — subsequent renders must use the HTML fallback
 		// path (AnalyzeChangeAndCreateTree) since the AST path will fail again.
 	} else {
 		t.hasInitialTree = true
-		t.lastHTML = "" // Free initial HTML — no longer needed once AST path is active
+		t.lastHTML = ""
 	}
 
 	// Store complete tree as the baseline for comparison
@@ -2267,16 +2274,7 @@ func (t *Template) buildTreeAndTitle(data interface{}, messages map[string]strin
 	var treeErr error
 
 	if isFirstRender {
-		// Extract content from wrapper for consistent caching
-		var contentToCache string
-		if t.wrapperID != "" {
-			contentToCache = compat.ExtractTemplateContent(currentHTML, t.wrapperID)
-		} else {
-			contentToCache = currentHTML
-		}
-
-		t.lastHTML = contentToCache
-		tree = t.generateInitialTreeWithoutRegistry(dataWithLvt, contentToCache)
+		tree = t.generateInitialTreeWithoutRegistry(dataWithLvt, currentHTML)
 	} else {
 		// Subsequent renders - use diffing approach
 		tree, treeErr = t.generateDiffBasedTree(t.lastHTML, currentHTML, dataWithLvt)

@@ -39,11 +39,11 @@ var rawTextElements = map[string]bool{
 func Node(w *strings.Builder, n *html.Node) {
 	switch n.Type {
 	case html.TextNode:
-		if p := n.Parent; p != nil && p.Type == html.ElementNode && p.Namespace == "" && rawTextElements[p.Data] {
+		if i := firstTextEscape(n.Data); i >= 0 && !inRawText(n) {
+			writeEscapedText(w, n.Data, i)
+		} else {
 			w.WriteString(n.Data)
-			return
 		}
-		w.WriteString(html.EscapeString(n.Data))
 	case html.ElementNode:
 		w.WriteString("<")
 		w.WriteString(n.Data)
@@ -64,6 +64,48 @@ func Node(w *strings.Builder, n *html.Node) {
 			w.WriteString(">")
 		}
 	}
+}
+
+// textEscaped marks the bytes that html.EscapeString replaces, and
+// textEntities holds the entity it writes for each.
+var (
+	textEscaped  = [256]bool{'&': true, '\'': true, '<': true, '>': true, '"': true, '\r': true}
+	textEntities = [256]string{
+		'&': "&amp;", '\'': "&#39;", '<': "&lt;", '>': "&gt;", '"': "&#34;", '\r': "&#13;",
+	}
+)
+
+// firstTextEscape returns the index of the first byte of s that
+// html.EscapeString replaces, or -1. Most text has none, and then Node writes
+// it as it is without looking at the parent.
+func firstTextEscape(s string) int {
+	for i := 0; i < len(s); i++ {
+		if textEscaped[s[i]] {
+			return i
+		}
+	}
+	return -1
+}
+
+// inRawText reports whether the text node n is in an element whose text
+// html.Render writes as it is.
+func inRawText(n *html.Node) bool {
+	p := n.Parent
+	return p != nil && p.Type == html.ElementNode && p.Namespace == "" && rawTextElements[p.Data]
+}
+
+// writeEscapedText writes s escaped as html.EscapeString escapes it, into w
+// and with no allocation. i is the index of the first byte to replace.
+func writeEscapedText(w *strings.Builder, s string, i int) {
+	last := 0
+	for ; i < len(s); i++ {
+		if e := textEntities[s[i]]; e != "" {
+			w.WriteString(s[last:i])
+			w.WriteString(e)
+			last = i + 1
+		}
+	}
+	w.WriteString(s[last:])
 }
 
 // IsVoidElement checks if an HTML element is void (self-closing).

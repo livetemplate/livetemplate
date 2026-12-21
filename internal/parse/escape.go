@@ -203,6 +203,9 @@ type slotEscaper struct {
 	plain func(string) string
 	// key keeps '+' as it is in a row key, as the HTML-text escaping did.
 	key bool
+	// html is set when the chain is htmlescaper alone, which writes a
+	// template.HTML as it is.
+	html bool
 }
 
 func (s *slotEscaper) escape(v any) string {
@@ -222,6 +225,10 @@ func (s *slotEscaper) escape(v any) string {
 			return s.plain(strconv.FormatFloat(v, 'g', -1, 64))
 		case float32:
 			return s.plain(strconv.FormatFloat(float64(v), 'g', -1, 32))
+		case template.HTML:
+			if s.html {
+				return string(v)
+			}
 		}
 	}
 	out := s.chain[0](v)
@@ -338,6 +345,7 @@ func (p *escapedProgram) addSlot(n *parse.ActionNode, inKey bool) error {
 	if len(s.chain) == 1 {
 		name := escaperIdent(cmds[split])
 		s.plain = plainEscapers[name]
+		s.html = name == "_html_template_htmlescaper"
 		if inKey && name == "_html_template_attrescaper" {
 			s.plain, s.key = escapeHTMLKeepPlus, true
 		}

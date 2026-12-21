@@ -1,6 +1,7 @@
 package parse
 
 import (
+	"html/template"
 	"math"
 	"strings"
 	"testing"
@@ -100,7 +101,8 @@ func TestPlainSlotScalars(t *testing.T) {
 	}
 	values := []any{nil, 0, -1, 7, math.MaxInt, math.MinInt, int64(math.MinInt64), int64(math.MaxInt64), true, false,
 		0.0, math.Copysign(0, -1), 3.0, -2.5, 1e6, 1e21, 1e-7, 123456789.125, math.MaxFloat64, math.SmallestNonzeroFloat64,
-		math.Inf(1), math.Inf(-1), math.NaN(), float32(0.1), float32(1e10), float32(math.Inf(1))}
+		math.Inf(1), math.Inf(-1), math.NaN(), float32(0.1), float32(1e10), float32(math.Inf(1)),
+		template.HTML(`<b class="x">a & b</b>`), template.HTML(""), template.HTMLAttr(`a="b"`), template.URL("javascript:x")}
 	for node, slot := range tmpl.eval.slots {
 		if slot.plain == nil {
 			t.Fatalf("%s has no fast escaper", node)
@@ -118,6 +120,12 @@ func TestPlainSlotScalars(t *testing.T) {
 		var small any = 42
 		if n := testing.AllocsPerRun(100, func() { _ = slot.escape(small) }); n != 0 {
 			t.Errorf("%s allocates %v times for an int", node, n)
+		}
+		if slot.html {
+			var markup any = template.HTML("<b>x</b>")
+			if n := testing.AllocsPerRun(100, func() { _ = slot.escape(markup) }); n != 0 {
+				t.Errorf("%s allocates %v times for a template.HTML", node, n)
+			}
 		}
 	}
 }
