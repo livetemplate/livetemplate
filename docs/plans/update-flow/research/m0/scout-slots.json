@@ -1,0 +1,214 @@
+{
+ "summary": "An update has one spot that turns a value into slot text: internal/parse/field.go :: handleAction calls internal/parse/eval.go :: valueToString. Every {{...}} output passes through that one function (fields, $vars, func and method calls, print/printf, values inside if/with/range bodies, inlined and recursive {{template}}, components, streams). Row keys are built from that already-escaped text. I also found a second hole that the brief does not cover, and I ran it. When the update program fails to build a template (for example {{break}} or {{continue}} at runtime), core diffs the HTML strings instead. That path parses html/template's output and writes the text back without escaping (internal/build/wrapper.go :: ExtractTemplateContent calls internal/render/html.go :: Node). So even a plain string between tags, or inside a textarea, reaches the browser as live markup. The hole is also open on WebSocket connect, before any user action: the first tree goes through the same path and already carries raw javascript: (RAN).",
+ "design": "SINK INVENTORY (update path, value -> text sent to the browser):\nS1. internal/parse/field.go :: handleAction -> internal/parse/eval.go :: valueToString. This is the only value-to-string point in Build. It covers {{.F}}, {{$v}}, {{.M}}, {{f .x}}, the print/printf/html/js/urlquery builtins (eval.go :: defaultBuiltins), and every action reached through walker.go :: walkAST / walkList. That includes conditional.go :: handleIf / walkBranch, with.go :: handleWith, range.go :: handleRange / iterateSlice / iterateSliceParallel / iterateMap / handleEmptyRange (an {{else}} branch), invoke.go :: invokeTemplate (recursive {{template}}), and flatten.go (non-recursive {{template}}/{{block}} are inlined before the walk). valueToString applies html.EscapeString to string, Stringer and other values, and passes HTML, URL, JS, CSS and HTMLAttr through raw in every context. Its doc comment says \"Matches html/template escaping behavior\", which is false.\nS2. Constant slot text: conditional.go :: createEmptyConditionalWrapper writes \"\". No user data.\nS3. Statics: walker.go :: walkAST TextNode copies the template source after compat.StripHTMLComments. No user data, but html/template sees a different source (wrapper-injected, flattened), so a node-by-node mapping is not 1:1.\nS4. internal/build/types.go :: TreeNode.SetDynamic has a fmt.Sprintf fallback for values that do not fit the tree. Build always passes strings, and the diff (internal/diff/tree_compare.go, range_ops.go, prepare.go) only copies Build values. So this is not a sink today (READ).\nS5. ROW KEYS. internal/parse/range.go :: buildRangeTreeWithStatics chooses between:\n (a) position key: build.PositionKey(detectIDKey) -> metadata idKey. The key is the escaped slot string. internal/diff/helpers_keys.go :: getItemKeyWithPos decodes it with html.UnescapeString, and the client decodes it in state/tree-renderer.ts :: rangeItemKey via decodeHtml.\n (b) internal/parse/keys.go :: compositeKey / writeKeyPart -> AutoKey \"_k\", built from escaped slot text plus statics. Neither side decodes it: the client's keyAsSent skips decodeHtml when _k is set.\n (c) keys.go :: wrappedItemKey -> \"_k\" from the escaped slot. Not decoded.\n (d) keys.go :: generateItemHash -> internal/keys/hash.go :: GenerateItemHashFromSlice. A hash of the slot text, so it changes once when the escaping changes.\n Key attributes are listed in internal/keys/generator.go :: DefaultKeyAttributes. They include id=, data-id=, key=, x-key=, v-key= and data-todo-id-style suffixes, so an id=\"{{.V}}\" slot is a key slot too.\n How '+' is kept today: html.EscapeString escapes only < > & ' \" and leaves '+' alone. The first page writes &#43; in text AND in attributes ($GOROOT/src/html/template/html.go :: htmlReplacementTable and the attr/nospace tables, via htmlEscaper / attrEscaper / htmlNospaceEscaper). RAN: page <li data-key=\"a&#43;b\">a&#43;b</li>, tree \"a+b\".\n Pre-existing, not M0: a composite _k already holds \"row-c&amp;d\" while the DOM has row-c&d (RAN).\nS6. Initial WS tree: mount.go :: renderUpdateTree -> template.go :: executeUpdates -> buildTreeAndTitle. Called on WS connect and on the GET wantsJSON path. The client applies it by morphing the DOM (livetemplate-client.ts updateDOM: tempWrapper.innerHTML or DOMParser, then morphdom). So the hole is open on load, without any action.\nS7. HTML-STRING FALLBACK (second hole). template.go :: buildTreeAndTitle (first render: compat.ExtractTemplateContent(currentHTML) -> generateInitialTreeWithoutRegistry -> build.CreateHTMLStructureBasedTree on a build error) and template.go :: generateDiffBasedTree (fallback branch -> build.AnalyzeChangeAndCreateTree). ExtractTemplateContent runs html.Parse, which decodes entities in text nodes. render.Node then writes TextNode.Data raw and escapes only attribute values. So &lt;img onerror&gt; becomes a real <img onerror>, and </textarea> breaks out. wrapperID is always set (template.go :: Parse and parseSources call GenerateRandomID), so this hits fragments and full documents alike. Triggers seen: {{break}} and {{continue}}, which walkAST's default case reports as \"unhandled node type\" when the branch runs. Any other first-render build error or compat.ParseAndCacheTemplate error also triggers it. Attribute values stay safe here (#ZgotmplZ is preserved).\nS8. Not sinks (READ): the title. pageTitle comes from html/template output and the client writes it to document.title. internal/context/context.go :: ErrorTag / FlashTag / Redact / UploadPreview build template.HTML with html.EscapeString inside. AriaInvalid / AriaDisabled are constant HTMLAttr. The wrapper div holds a random id. stream.go :: runStream re-renders through executeUpdates, the same path. lvt toast data-pending='{{.}}' is a plain string and EscapeString escapes the ', so it is safe in both paths.\nCONTEXTS THE FIX MUST MAP. $GOROOT/src/html/template/escape.go :: funcMap and escapeAction define 16 escapers: attrescaper, commentescaper, cssescaper, cssvaluefilter, htmlnamefilter, htmlescaper, jsregexpescaper, jsstrescaper, jstmpllitescaper, jsvalescaper, nospaceescaper, rcdataescaper, srcsetescaper, urlescaper, urlfilter, urlnormalizer. The states include stateMetaContent/MetaContentURL. The brief's Done-when list does not cover: srcset (RAN: #ZgotmplZ vs raw), attribute-name slots <p {{.V}}> (RAN: ZgotmplZ vs onclick=alert(1)), style attribute values (RAN), bare script values (RAN: html/template quotes \"1;alert(1)\", update sends 1;alert(1)), JS template literals, RCDATA (textarea/title; safe on the main path, unsafe on the fallback), the URL path part vs the query part (urlescaper vs urlnormalizer), meta refresh content, and print/printf output (RAN: same hole).\nDESIGN HAZARDS for \"take the answer from html/template once per template\":\n(1) Build parses getOrComputeBodyContent (the body without the wrapper, plus recursionDefines, normalised and comment-stripped). html/template parses the wrapper-injected, flattened text. The ActionNodes must be matched by a stable key, not by tree position.\n(2) html/template makes a copy of a template for each calling context (name$htmltemplate_...). invokeTemplate shares one body across callers, so a recursive template called from two contexts needs one context table for each context.\n(3) Every update already runs the whole html/template Execute: buildTreeAndTitle -> renderHTMLWithData, used only for the title and the fallback. docs/proposals/build-latency-optimization-proposal.md wants to remove that call. The fix must not come to depend on that per-update render.\n(4) The '+' exception covers every key path (a) to (d), not only data-key. html/template also writes &#43; in text, so a text slot holding '+' changes its bytes too (harmless once decoded, but goldens move).\nPARITY TEST SHAPE: a Go-only table test in package livetemplate. Run Template.Clone() twice: one clone for connect (first ExecuteUpdates), one for update (a benign state, then the hostile state). Rebuild the HTML by raw concatenation, as internal/parse/stdlib_parity_test.go :: flatTreeToHTML / renderRangeTreeToHTML do. Compare with html/template Execute of the same source. The only allowed difference is '+' in key slots. Do not use render.TreeToHTML: it escapes string dynamics a second time. Do not make the oracle the gate: getTSOracle calls t.Skipf when ../client/dist is missing, and a skip passes silently. Add a fallback-path row ({{break}} plus a text slot and a textarea slot). Model for a client-applied check: range_else_range_test.go :: checkRangeSwitches (TS oracle vs html/template, through htmlEquivalent).",
+ "alternatives": [
+  {
+   "option": "Fix only valueToString and its callers (the brief's current refactor list)",
+   "rejected_because": "It leaves S7 open: the HTML fallback decodes text that html/template had escaped, so plain strings and textarea content become markup (RAN). The fix must also touch internal/render/html.go :: Node (TextNode, with RCDATA and raw-text handling) or retire that fallback."
+  },
+  {
+   "option": "Use render.TreeToHTML in the new parity test",
+   "rejected_because": "Its renderTreeWithStatics applies html.EscapeString to string dynamics a second time, so the test would not see what the client renders."
+  },
+  {
+   "option": "Gate parity on the TypeScript oracle (getTSOracle)",
+   "rejected_because": "It calls t.Skipf when client dist/ is not built, so a security test could pass without running."
+  },
+  {
+   "option": "Use the committed testdata/benchmarks/baseline.txt for the timing claim",
+   "rejected_because": "It is a go1.26.1 linux/arm64 file from 2026-07-30, and bench_gate.py gates only B/op and allocs/op, never sec/op."
+  }
+ ],
+ "files": [
+  {
+   "path": "internal/parse/eval.go",
+   "symbols": "valueToString, defaultBuiltins",
+   "change": "Replace the one-size HTML-text escaping with a per-slot context escaper. Fix the false doc comment.",
+   "exists": true
+  },
+  {
+   "path": "internal/parse/field.go",
+   "symbols": "handleAction, createSingleDynamicTree",
+   "change": "The only caller of valueToString. It must pass the slot's context, which is computed once per template.",
+   "exists": true
+  },
+  {
+   "path": "internal/parse/keys.go",
+   "symbols": "compositeKey, writeKeyPart, wrappedItemKey, generateItemHash",
+   "change": "Keep '+' (and today's form) in key text until M1. Keys come from the escaped slot text.",
+   "exists": true
+  },
+  {
+   "path": "internal/parse/range.go",
+   "symbols": "buildRangeTreeWithStatics",
+   "change": "Chooses which key path is used (idKey position vs _k). The '+' exception must hold on each path.",
+   "exists": true
+  },
+  {
+   "path": "internal/diff/helpers_keys.go",
+   "symbols": "getItemKeyWithPos",
+   "change": "Decodes position keys with html.UnescapeString. Check that it still matches the DOM after the escaper change.",
+   "exists": true
+  },
+  {
+   "path": "internal/parse/invoke.go",
+   "symbols": "invokeTemplate",
+   "change": "A recursive body is shared across call contexts. It needs a context table for each call context.",
+   "exists": true
+  },
+  {
+   "path": "internal/build/wrapper.go",
+   "symbols": "ExtractTemplateContent",
+   "change": "Fallback hole: html.Parse decodes the escaped text, then it is written out again.",
+   "exists": true
+  },
+  {
+   "path": "internal/render/html.go",
+   "symbols": "Node",
+   "change": "Writes TextNode.Data unescaped. It must escape text (but not script/style raw text) or be removed from the live path.",
+   "exists": true
+  },
+  {
+   "path": "template.go",
+   "symbols": "buildTreeAndTitle, generateInitialTreeWithoutRegistry, generateDiffBasedTree, renderHTMLWithData",
+   "change": "Fallback entry points. Every update already runs html/template here.",
+   "exists": true
+  },
+  {
+   "path": "internal/build/html_diff.go",
+   "symbols": "AnalyzeChangeAndCreateTree",
+   "change": "Fallback differ. It has no escaping of its own and passes bytes through as it got them.",
+   "exists": true
+  },
+  {
+   "path": "internal/build/html_segmentation.go",
+   "symbols": "CreateHTMLStructureBasedTree",
+   "change": "Fallback first tree. It has no escaping of its own.",
+   "exists": true
+  },
+  {
+   "path": "internal/parse/stdlib_parity_test.go",
+   "symbols": "TestStdlibParity_SafeTypes, TestStdlibDivergence_URLWithAmpersand, flatTreeToHTML",
+   "change": "Both tests lock in today's raw typed values and will flip with the fix. flatTreeToHTML is the right reconstruction helper.",
+   "exists": true
+  },
+  {
+   "path": "CLAUDE.md",
+   "symbols": "Security Notes",
+   "change": "Says 'Uses html/template for automatic escaping'. Not true for updates or the fallback.",
+   "exists": true
+  },
+  {
+   "path": "docs/design/ARCHITECTURE.md",
+   "symbols": "'All dynamic content goes through html/template'",
+   "change": "False claim, same as CLAUDE.md.",
+   "exists": true
+  },
+  {
+   "path": "docs/design/FIRST_PRINCIPLES.md",
+   "symbols": "'HTML escaping via html/template - automatic and required'",
+   "change": "False claim for updates.",
+   "exists": true
+  },
+  {
+   "path": "docs/design/multi-session-isolation.md",
+   "symbols": "6. XSS Protection",
+   "change": "Says all user data rendered through html/template is escaped.",
+   "exists": true
+  },
+  {
+   "path": "docs/guides/ephemeral-components.md",
+   "symbols": "HTML escaping safety note (data-pending)",
+   "change": "Credits html/template. Safe in practice for a plain string, but the wording is wrong for updates.",
+   "exists": true
+  },
+  {
+   "path": "docs/proposals/build-latency-optimization-proposal.md",
+   "symbols": "renderHTMLWithData removal",
+   "change": "States that valueToString handles the diff's escaping. Update it, and do not let the fix depend on the per-update html/template run.",
+   "exists": true
+  }
+ ],
+ "assumptions_to_verify": [
+  "The client applies the first WS tree by morphdom over the html/template DOM (READ in livetemplate-client.ts updateDOM, not run in a browser), so the hole is open on load.",
+  "Find every trigger of the fallback path: {{break}} and {{continue}} (RAN), plus first-render eval errors, MaxTemplateDepth errors and compat.ParseAndCacheTemplate errors (not run).",
+  "Scripts inserted by an update do not execute (DOMParser/innerHTML parser-inserted scripts), so the bare-script case may be lower risk than href or onclick. Not verified in a browser.",
+  "Component templates (template.go :: parseComponentTemplates) reach the Build program through the same walk. Not verified.",
+  "The ActionNodes of html/template's escaped tree can be matched to the Build program's ActionNodes despite the wrapper injection, the flattening and recursionDefines."
+ ],
+ "acceptance": [
+  "New Go table test in package livetemplate (name to be chosen), connect plus update vs html/template Execute, for href, src, srcset, style, onclick, unquoted attr, attr name, script, JS template literal, textarea, title and a meta refresh. Each with a plain string and each typed value (HTML, URL, JS, CSS, HTMLAttr).",
+  "Same table with a {{break}} or {{continue}} row, so it exercises template.go :: generateDiffBasedTree fallback and buildTreeAndTitle first-render fallback.",
+  "internal/parse/stdlib_parity_test.go :: TestStdlibDivergence_URLWithAmpersand becomes a parity test, and TestStdlibParity_SafeTypes is updated.",
+  "GOWORK=off go test ./... -timeout=300s passes.",
+  "Same-machine timing: make bench-ci COUNT=10 > base.txt on main, then the same on the fix > new.txt, with nothing else running. Then benchstat base.txt new.txt for sec/op on BenchmarkTemplateExecuteUpdates, BenchmarkTodoApp_ExecuteUpdatesOnly, BenchmarkUserJourney_ExecuteUpdatesOnly, BenchmarkRangeOperations_ExecuteUpdatesOnly, BenchmarkBuildTree.",
+  "benchstat -format csv base.txt new.txt > comparison.csv && python3 scripts/bench_gate.py comparison.csv prints status=pass (B/op and allocs/op only)."
+ ],
+ "risks": [
+  "The fallback hole (S7) is outside the brief's refactor list. A fix to valueToString alone leaves text and RCDATA injection open in any template that uses {{break}} or {{continue}}.",
+  "bench_gate.py cannot detect a time regression: it gates only B/op and allocs/op, and the committed baseline is a July arm64 file. The brief's 'the time of one update does not rise' needs the separate same-machine sec/op comparison.",
+  "Moving slot text to html/template's escapers changes the bytes of every slot that holds + (&#43;), NUL (U+FFFD) or typed values. Core goldens, lvt exact-format goldens and content-hash keys (generateItemHash) change once. _k composite and wrapped keys change form unless the '+' exception covers them."
+ ],
+ "questions_for_owner": [
+  "Is the HTML-string fallback (S7) in M0's scope? Options: escape text in render.Node, or stop using the fallback on the live path (for example, fail the render, or send html/template output as one slot without re-parsing it).",
+  "Should the brief say 'open on load (WS connect)' and not 'after an update'?",
+  "Is a one-time change of content-hash row keys (generateItemHash inputs) acceptable in M0, or must hash inputs keep today's escaping too?"
+ ],
+ "evidence": [
+  {
+   "claim": "An update and the WS connect tree send javascript: raw where the page has #ZgotmplZ. Same for srcset, style values, attribute-name slots, bare script values and print output.",
+   "how": "ran",
+   "detail": "scratch/m0-audit/slots/zz_slots_probe_test.go :: TestZZSlotsProbe, output in scratch/m0-audit/slots/probe-output.txt (cases connect-href, srcset, style-attr, attr-name, script-bare, print-func)"
+  },
+  {
+   "claim": "A typed template.URL holding a tag becomes a real element in a text slot.",
+   "how": "ran",
+   "detail": "probe case url-typed-text: page &lt;img..&gt;, connect and update send <img src=x onerror=alert(1)>"
+  },
+  {
+   "claim": "The HTML fallback decodes escaped text: plain strings and textarea content break out.",
+   "how": "ran",
+   "detail": "probe cases fallback-break-fulldoc, fallback-break-fragment, fallback-continue, fallback-textarea (TestZZSlotsProbeFallback2). Server log: 'Template parsing failed, falling back to HTML structure-based tree ... BreakNode: unhandled node type'"
+  },
+  {
+   "claim": "render.Node writes TextNode data unescaped and escapes attributes only.",
+   "how": "read",
+   "detail": "internal/render/html.go :: Node, case html.TextNode: w.WriteString(n.Data)"
+  },
+  {
+   "claim": "The page writes &#43; in keys and text, while the tree keeps +. The composite _k is not decoded.",
+   "how": "ran",
+   "detail": "probe cases key-plus, key-composite: tree _k row-c&amp;d vs page row-c&amp;d attribute (DOM row-c&d)"
+  },
+  {
+   "claim": "The client does not decode _k keys but decodes position keys.",
+   "how": "read",
+   "detail": "client state/tree-renderer.ts :: rangeItemKey / keyAsSent"
+  },
+  {
+   "claim": "The initial WS tree comes from the Build path and is morphed into the DOM.",
+   "how": "read",
+   "detail": "mount.go :: renderUpdateTree (WS setup and the wantsJSON GET), and client livetemplate-client.ts updateDOM (innerHTML or DOMParser, then morphdom)"
+  },
+  {
+   "claim": "bench_gate.py gates only B/op and allocs/op, and the baseline is from 2026-07-30 on arm64.",
+   "how": "read",
+   "detail": "scripts/bench_gate.py GATED_METRICS, testdata/benchmarks/baseline.txt header, .github/workflows/benchmark.yml (make bench-ci COUNT=3; benchstat -format csv)"
+  },
+  {
+   "claim": "html/template has 16 context escapers, all of which the update program lacks.",
+   "how": "read",
+   "detail": "$GOROOT/src/html/template/escape.go :: funcMap, escapeAction"
+  },
+  {
+   "claim": "Every update already runs the whole html/template Execute.",
+   "how": "read",
+   "detail": "template.go :: buildTreeAndTitle -> renderHTMLWithData; its output is used for pageTitle and the fallback only"
+  },
+  {
+   "claim": "Existing tests lock in the raw typed-value behaviour.",
+   "how": "read",
+   "detail": "internal/parse/stdlib_parity_test.go :: TestStdlibParity_SafeTypes, TestStdlibDivergence_URLWithAmpersand"
+  }
+ ]
+}

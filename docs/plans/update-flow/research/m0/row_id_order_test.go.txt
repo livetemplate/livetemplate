@@ -1,0 +1,264 @@
+//go:build browser
+
+package e2e_test
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/chromedp/chromedp"
+	"github.com/livetemplate/livetemplate"
+	"github.com/livetemplate/lvt/e2e"
+	e2etest "github.com/livetemplate/lvt/testing"
+)
+
+// TestE2E_RowIDOrder reverses, renames and removes list rows whose key is
+// their id attribute, and compares the page with a data-key list.
+func TestE2E_RowIDOrder(t *testing.T) {
+	serverLogger := e2etest.NewServerLogger()
+	serverLogger.Start()
+	defer serverLogger.Stop()
+	prevSlog := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(
+		io.MultiWriter(os.Stderr, serverLogger.Writer()),
+		&slog.HandlerOptions{Level: slog.LevelDebug},
+	)))
+	defer slog.SetDefault(prevSlog)
+
+	port, shutdown := startRowIDServer(t)
+	defer shutdown()
+
+	for _, page := range rowIDPages {
+		t.Run(page.name, func(t *testing.T) {
+			chromeCtx, cleanup := e2etest.SetupDockerChrome(t, 60*time.Second)
+			defer cleanup()
+			ctx := chromeCtx.Context
+
+			consoleLog := e2etest.NewConsoleLogger()
+			consoleLog.Start(ctx)
+			wsLog := e2etest.RecordWSFrames(ctx)
+
+			consoleLines := func() []string {
+				var lines []string
+				for _, l := range consoleLog.GetLogs() {
+					lines = append(lines, l.Type+": "+strings.Join(l.Args, " "))
+				}
+				return lines
+			}
+			dump := func() {
+				t.Logf("──────── CONSOLE ────────\n%s", strings.Join(consoleLines(), "\n"))
+				t.Log("──────── SERVER LOGS ────────")
+				for _, l := range serverLogger.GetLogs() {
+					t.Log(l)
+				}
+				t.Log("──────── WS FRAMES (last 20) ────────")
+				wsLog.PrintLast(20)
+				var html string
+				if err := chromedp.Run(ctx, chromedp.OuterHTML("html", &html, chromedp.ByQuery)); err == nil {
+					t.Logf("──────── RENDERED HTML ────────\n%s", html)
+				}
+			}
+
+			if err := chromedp.Run(ctx,
+				chromedp.Navigate(e2etest.GetChromeTestURL(port)+"/"+page.name),
+				chromedp.WaitVisible("#reverse", chromedp.ByID),
+			); err != nil {
+				dump()
+				t.Fatalf("navigate: %v", err)
+			}
+			e2e.PollUntil(t, ctx, `window.liveTemplateClient && window.liveTemplateClient.isReady()`,
+				10*time.Second, "the client never connected", dump)
+
+			rows := func(want ...string) string {
+				return fmt.Sprintf(`Array.from(document.querySelectorAll("#list li")).map(li => li.getAttribute(%q) + "=" + li.textContent.trim()).join("|") === %q`,
+					page.attr, strings.Join(want, "|"))
+			}
+			step := func(button, why string, want ...string) {
+				t.Helper()
+				if button != "" {
+					if err := chromedp.Run(ctx, chromedp.Click("#"+button, chromedp.ByID)); err != nil {
+						dump()
+						t.Fatalf("click #%s: %v", button, err)
+					}
+				}
+				e2e.PollUntil(t, ctx, rows(want...), 10*time.Second, why, dump)
+			}
+
+			v := page.values
+			kv := func(key, label string) string { return key + "=" + label }
+			renamedKey := v[1]
+			if page.rowIsKey {
+				renamedKey = v[1] + "!"
+			}
+			step("", "the first page does not show the four rows",
+				kv(v[0], v[0]), kv(v[1], v[1]), kv(v[2], v[2]), kv(v[3], v[3]))
+			step("reverse", "the rows did not reverse",
+				kv(v[3], v[3]), kv(v[2], v[2]), kv(v[1], v[1]), kv(v[0], v[0]))
+			step("rename", "the second row did not change in its place",
+				kv(v[3], v[3]), kv(v[2], v[2]), kv(renamedKey, v[1]+"!"), kv(v[0], v[0]))
+			step("remove", "the third row is still on the page, or another row went",
+				kv(v[3], v[3]), kv(renamedKey, v[1]+"!"), kv(v[0], v[0]))
+			step("reverse", "the rows did not reverse again",
+				kv(v[0], v[0]), kv(renamedKey, v[1]+"!"), kv(v[3], v[3]))
+
+			for _, line := range consoleLines() {
+				for _, bad := range []string{"not found", "targeted DOM ops failed", "will be dropped"} {
+					if strings.Contains(line, bad) {
+						dump()
+						t.Fatalf("the client could not change the rows in place: %s", line)
+					}
+				}
+			}
+			t.Log("──────── WS FRAMES (pass) ────────")
+			wsLog.PrintLast(20)
+		})
+	}
+}
+
+type rowIDRow struct {
+	ID    string
+	Label string
+}
+
+type rowIDState struct {
+	Rows   []rowIDRow
+	Names  []string
+	Rename string
+	Drop   string
+}
+
+type rowIDController struct{}
+
+func (c *rowIDController) Reverse(s rowIDState, _ *livetemplate.Context) (rowIDState, error) {
+	rows := make([]rowIDRow, len(s.Rows))
+	for i, r := range s.Rows {
+		rows[len(s.Rows)-1-i] = r
+	}
+	names := make([]string, len(s.Names))
+	for i, n := range s.Names {
+		names[len(s.Names)-1-i] = n
+	}
+	s.Rows, s.Names = rows, names
+	return s, nil
+}
+
+// Rename adds "!" to the label of the row s.Rename. A string row is its own
+// key, so there the key changes too.
+func (c *rowIDController) Rename(s rowIDState, _ *livetemplate.Context) (rowIDState, error) {
+	rows := make([]rowIDRow, len(s.Rows))
+	copy(rows, s.Rows)
+	for i := range rows {
+		if rows[i].ID == s.Rename {
+			rows[i].Label += "!"
+		}
+	}
+	names := make([]string, len(s.Names))
+	copy(names, s.Names)
+	for i := range names {
+		if names[i] == s.Rename {
+			names[i] += "!"
+		}
+	}
+	s.Rows, s.Names = rows, names
+	return s, nil
+}
+
+func (c *rowIDController) Remove(s rowIDState, _ *livetemplate.Context) (rowIDState, error) {
+	var rows []rowIDRow
+	for _, r := range s.Rows {
+		if r.ID != s.Drop {
+			rows = append(rows, r)
+		}
+	}
+	var names []string
+	for _, n := range s.Names {
+		if n != s.Drop {
+			names = append(names, n)
+		}
+	}
+	s.Rows, s.Names = rows, names
+	return s, nil
+}
+
+var (
+	plainValues   = []string{"one", "two", "three", "four"}
+	specialValues = []string{"a+b", "x&y", `q"r`, "<t>"}
+)
+
+// rowIDPages: an id from a string row (the row is the key, so a rename is a
+// new row), an id from a struct field, and data-key as the control, each with
+// plain values and with values that html/template escapes.
+var rowIDPages = []struct {
+	name, attr, list string
+	values           []string
+	rowIsKey         bool
+}{
+	{"id-dot", "id", `{{range .Names}}<li id="{{.}}">{{.}}</li>{{end}}`, plainValues, true},
+	{"id-field", "id", `{{range .Rows}}<li id="{{.ID}}">{{.Label}}</li>{{end}}`, plainValues, false},
+	{"data-key", "data-key", `{{range .Rows}}<li data-key="{{.ID}}">{{.Label}}</li>{{end}}`, plainValues, false},
+	{"id-dot-special", "id", `{{range .Names}}<li id="{{.}}">{{.}}</li>{{end}}`, specialValues, true},
+	{"id-field-special", "id", `{{range .Rows}}<li id="{{.ID}}">{{.Label}}</li>{{end}}`, specialValues, false},
+	{"data-key-special", "data-key", `{{range .Rows}}<li data-key="{{.ID}}">{{.Label}}</li>{{end}}`, specialValues, false},
+}
+
+const rowIDTemplate = `<!DOCTYPE html>
+<html>
+<head><title>Row ids</title></head>
+<body>
+  <ul id="list">%s</ul>
+  <button id="reverse" lvt-on:click="Reverse">reverse</button>
+  <button id="rename" lvt-on:click="Rename">rename</button>
+  <button id="remove" lvt-on:click="Remove">remove</button>
+  <script src="/client.js" defer></script>
+</body>
+</html>`
+
+func startRowIDServer(t *testing.T) (int, func()) {
+	t.Helper()
+	mux := http.NewServeMux()
+	for _, page := range rowIDPages {
+		tmpl := livetemplate.Must(livetemplate.New("row-id-"+page.name, livetemplate.WithDevMode(true)))
+		if _, err := tmpl.Parse(fmt.Sprintf(rowIDTemplate, page.list)); err != nil {
+			t.Fatalf("parse template %s: %v", page.name, err)
+		}
+		v := page.values
+		rows := make([]rowIDRow, len(v))
+		for i, x := range v {
+			rows[i] = rowIDRow{ID: x, Label: x}
+		}
+		mux.Handle("/"+page.name, tmpl.Handle(&rowIDController{}, livetemplate.AsState(&rowIDState{
+			Rows:   rows,
+			Names:  append([]string(nil), v...),
+			Rename: v[1],
+			Drop:   v[2],
+		})))
+	}
+	mux.HandleFunc("/client.js", e2etest.ServeClientLibrary)
+
+	port, err := e2etest.GetFreePort()
+	if err != nil {
+		t.Fatalf("free port: %v", err)
+	}
+	server := &http.Server{Addr: fmt.Sprintf(":%d", port), Handler: mux}
+	go func() {
+		if err := server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			slog.Error("row id server failed", slog.Any("error", err))
+		}
+	}()
+	e2etest.WaitForServer(t, fmt.Sprintf("http://localhost:%d", port), 10*time.Second)
+	return port, func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := server.Shutdown(ctx); err != nil {
+			slog.Error("row id server shutdown failed", slog.Any("error", err))
+		}
+	}
+}

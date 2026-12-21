@@ -1,0 +1,178 @@
+{
+ "summary": "Core can learn each slot's html/template escaping once per template. In parse.Parse it asks html/template to escape its own reactive parse tree without running any template code, then walks that escaped tree. The rewrite is in place on the same nodes, so every slot keeps its position and simply ends in the stdlib escaper chain (for example `{{.V | _html_template_urlfilter | _html_template_urlnormalizer | _html_template_attrescaper}}`). The escaper functions are unexported. They can be read once per process from the text/template that html/template commits them to, with reflect and unsafe; go:linkname is refused by the linker. A scratch patch of core's internal/parse made every update slot equal the first page: 345 pairs in a standalone walker, 266 pairs through core's own evaluator, and the full lvt serving path (Execute, Clone, full document, composed and recursive-in-attribute templates) with no fallback. Two things the plan must handle: row keys now get `&#43;` (a carve-out is needed if M0 keeps `+`), and the update wire changes: JS/CSS comments leave the statics and attribute values gain new entities.",
+ "design": "Today core does two separate parses of nearly the same text (READ):\n- The first page comes from `template.go :: (*Template).parseInternal`, which builds t.tmpl, an html/template of the wrapper plus the flattened text.\n- The update program comes from `template.go :: (*Template).buildTreeWithCache`. It calls `internal/compat/tree.go :: ParseAndCacheTemplate`, then `internal/parse/api.go :: Parse`, on the body text from `template.go :: getOrComputeBodyContent` (no wrapper, with recursionDefines). That Parse uses html/template only as a parser and keeps the unescaped `parsed.Tree`.\n- `internal/parse/walker.go :: walkAST` walks that tree, `internal/parse/field.go :: handleAction` evaluates each action, and `internal/parse/eval.go :: valueToString` escapes every value as HTML text, with typed values passed raw.\n- So no escaped tree is shared today. Note also that `template.go :: buildTreeAndTitle` already runs t.tmpl.Execute (`renderHTMLWithData`) on every update, for the title and the fallback.\n\nRecommended M0 design. All the context work happens once per template, inside `internal/parse/api.go :: Parse`:\n1. After `tmpl.Parse`, add a root `__lvt_escape` with `{{if false}}{{template \"<name>\" .}}{{end}}` and run `Execute(io.Discard, nil)` on it. html/template escapes everything reachable from the root but runs nothing. RAN: a user func had 0 calls. `escape.go :: (*escaper).commit` then rewrites the same ActionNodes and TextNodes in place: action pipes get escaper commands appended, and TemplateNode names are mangled for derived contexts. So the existing walker, slot numbering and fingerprints work on it unchanged.\n2. Read the derived templates (for example `u$htmltemplate_stateURL_delimDoubleQuote_attrURL`) and the escaper funcs from the underlying text/template:\n   - Get the text/template from the unexported `text` field with `reflect` and `UnsafePointer`.\n   - Use `(*text/template.Template).Templates()` for the recursion registry. The html set does not list derived templates (RAN: the registry lookup panicked until this change).\n   - Read `common.execFuncs` once per process with sync.Once. Keep the 16 `_html_template_*` names plus `_eval_args_`, each type-asserted to `func(...any) string`. RAN: 17 found, all of that type.\n   - Fail closed: if a name is missing or of the wrong type, Parse returns an error. That error routes the template to the HTML-diff fallback, which serves html/template output.\n3. Fix the hot path once per ActionNode at Parse time. Do not call the escapers through `eval.go :: callFunc`, which uses `reflect.Call` and `convertArg` and allocates. Split each output action's pipe into the user commands and a trailing escaper chain, and store the chain as a slice of typed funcs in a side table keyed by `*parse.ActionNode` (or an index).\n   - At update time `handleAction` evaluates the user commands exactly as today. It then calls the chain directly on the original, still-typed value. The result is already a string, so it goes straight into the slot.\n   - The extra cost per slot is the stdlib escaping itself, which replaces `html.EscapeString`. My scratch patch did this check per update with `endsInEscaper`; precompute it instead.\n   - Handle the `_eval_args_` head (`{{html .V}}`) and a trailing user `html`/`urlquery`, which html/template merges into the chain (RAN: both covered).\n4. Delete the typed passthrough in `eval.go :: valueToString`; it is the hole. At Parse, assert that every output ActionNode ends in an escaper. Var-decl actions are skipped by `escapeAction` and `walkList`.\n5. Typed values: pass the original value (template.URL, JS, JSStr, CSS, HTMLAttr, HTML, Srcset) into the first escaper. Never stringify it first. Each stdlib escaper calls `stringify`, which checks the content type and trusts the value only in the context its type names. RAN: every typed value matched in every context. For example, template.URL holding a tag is escaped between tags, kept in href, and percent-encoded in an onclick string. template.CSS in href becomes #ZgotmplZ. HTML in an attribute has its tags stripped.\n6. Eager parse: build `cachedParseTemplate` in `parseInternal` and not lazily in `buildTreeWithCache`. Then the master builds it once and `Clone` shares it. Today a clone made before the master's first build parses on its first render, so this would happen once per session.\n7. Row keys (M0 keeps `+`): `_html_template_attrescaper` differs from `html.EscapeString` only on `+` (to `&#43;`) and NUL (to U+FFFD) (RAN, all ASCII). `keys.FindKeyAttr` matches only quoted `=\"` attributes. So at Parse, an action whose preceding static ends in a key attribute (`internal/keys/generator.go :: DefaultKeyAttributes`), with chain exactly `[attrescaper]`, can get a core key escaper: attrescaper, then html.UnescapeString, then html.EscapeString. This is still safe in a double-quoted attribute and gives the same DOM value, with no per-update branch. `internal/parse/keys.go :: compositeKey` and `writeKeyPart` read the same slot strings, so they follow automatically.\n   - Before adding the carve-out, the keys scout should re-check the claim that the client loses such rows. READ: client v0.39.6 `state/tree-renderer.ts :: rangeItemKey` already decodes slot keys with `decodeHtml`, and the server already runs `html.UnescapeString` on op keys (`internal/diff/helpers_keys.go`).\n\nSlot mapping, 1:1 (RAN, all matched the first page):\n\n| Place | Escaper chain |\n|---|---|\n| text | htmlescaper |\n| quoted attribute | attrescaper |\n| unquoted attribute | nospaceescaper |\n| href | urlfilter, urlnormalizer, attrescaper |\n| URL query | urlescaper, attrescaper |\n| onclick string | jsstrescaper |\n| script value | jsvalescaper |\n| script string | jsstrescaper |\n| JS template literal | jstmpllitescaper, and `${}` gives jsvalescaper |\n| style attribute | cssvaluefilter, attrescaper |\n| style element | cssvaluefilter |\n| srcset | srcsetescaper, attrescaper |\n| attribute name | htmlnamefilter |\n| textarea, title | rcdataescaper |\n| JS comment | commentescaper |\n\nif/else, range, with and variables get per-branch chains on the same nodes. `{{template}}` in text context escapes the callee in place. In an attribute it gets a derived, mangled callee. html/template never adds escapers to if, range or with pipes. Core strips HTML comments before parsing (`compat.StripHTMLComments`). Escaping also strips JS and CSS comments from TextNodes, so the update statics now equal the first page. Today they do not.",
+ "alternatives": [
+  {
+   "option": "Vendor Go's escaper functions into core: content.go, html.go, js.go, css.go, url.go, plus transition.go, context.go and attr.go for stripTags, about 2,800 lines (BSD). Map the `_html_template_*` names in the escaped tree to these copies. Contexts still come from the stdlib escaped tree, so GODEBUG jstmpllitinterp and htmlmetacontenturlescape (both read only in escape.go) still apply.",
+   "rejected_because": "It is not rejected outright; it is the fallback if the owner refuses unsafe. The cost: parity holds only through a test, not by construction. Every Go security fix to an escaper must be copied by hand, or the update and the first page drift apart on that Go version. It needs a parity fuzz test against html/template on each Go version in CI."
+  },
+  {
+   "option": "go:linkname to html/template.htmlEscaper and the other escapers.",
+   "rejected_because": "RAN: the Go 1.26 linker refuses it with `invalid reference to html/template.htmlEscaper`. A pull reference to an std symbol is allowed only if the definition is marked (`cmd/link/internal/loader/loader.go :: checkLinkname`). Only `-ldflags=-checklinkname=0` lifts the check, and a library cannot impose that on its users."
+  },
+  {
+   "option": "A probe html/template for each escaper or chain, such as `<p title=\"{{.}}\">`, executed for each slot and update, with the static prefix and suffix sliced off.",
+   "rejected_because": "It runs one template execution per slot per update, with reflection and a lock: per-update cost beyond the escaping, which the owner's rule forbids. Some single escapers (urlfilter alone) have no context that produces them alone."
+  },
+  {
+   "option": "Map slots onto t.tmpl's own escaped tree (the first-page template), or capture html/template's per-action output during the HTML render that already happens on each update (`renderHTMLWithData`).",
+   "rejected_because": "t.tmpl holds the wrapper, the head and a separately flattened text, so mapping its nodes onto the reactive tree is a second, fragile correspondence. Escaping the reactive parse itself gives the same contexts with nothing to map: RAN, the full-document body matched. Output capture would need a stateful func per execution and a mapping of a stream onto range items."
+  },
+  {
+   "option": "Work out contexts in core with its own HTML state machine (internal/build/html_segmentation.go style).",
+   "rejected_because": "html/template already computes them, and the brief says to take the answer from there. A second state machine is the drift this fix exists to remove."
+  }
+ ],
+ "files": [
+  {
+   "path": "internal/parse/api.go",
+   "symbols": "Parse, new escapeInPlace (or escapeTemplate), Template.builtins / new per-action escaper table, registry",
+   "change": "Escape the reactive parse in place through a {{if false}} root, so no user code runs. Read the derived templates for the recursion registry from the text namespace. Load the 17 stdlib escaper funcs once per process and fail closed if any is missing. Precompute each output ActionNode's escaper chain as typed funcs. Apply the key-slot carve-out if M0 keeps '+'.",
+   "exists": true
+  },
+  {
+   "path": "internal/parse/field.go",
+   "symbols": "handleAction",
+   "change": "Evaluate only the user commands of the pipe. Apply the precomputed chain directly to the typed value. Store the string as is, with no per-update check.",
+   "exists": true
+  },
+  {
+   "path": "internal/parse/eval.go",
+   "symbols": "valueToString, evalPipe, defaultBuiltins",
+   "change": "Remove the typed passthrough and the html.EscapeString path for action output, or make them unreachable or an error. evalPipe stops before the escaper chain.",
+   "exists": true
+  },
+  {
+   "path": "template.go",
+   "symbols": "(*Template).parseInternal, buildTreeWithCache, Clone",
+   "change": "Build cachedParseTemplate eagerly in parseInternal so escaping runs once per template and clones share it. Today a clone made before the master's first build parses again, once per session.",
+   "exists": true
+  },
+  {
+   "path": "internal/parse/keys.go",
+   "symbols": "compositeKey, writeKeyPart, detectIDKey",
+   "change": "No change if the carve-out is applied at Parse. Otherwise key strings carry &#43;. Check that composite keys stay as they are.",
+   "exists": true
+  },
+  {
+   "path": "internal/parse/stdlib_parity_test.go",
+   "symbols": "TestStdlibDivergence_URLWithAmpersand, TestStdlibParity_SafeTypes",
+   "change": "TestStdlibDivergence_URLWithAmpersand fails with the fix (RAN), because it records the hole as expected. Make it a parity test. Extend the parity tests with the context-by-value matrix.",
+   "exists": true
+  },
+  {
+   "path": "internal/parse/context_escape_test.go",
+   "symbols": "new TestContextEscapeParity, TestEscaperFuncsPresent",
+   "change": "new? The matrix from the experiment, run through Parse and BuildTree, compared with html/template Execute, plus a guard that all 17 escaper names resolve to func(...any) string.",
+   "exists": false
+  },
+  {
+   "path": "CLAUDE.md",
+   "symbols": "Security Notes",
+   "change": "'Uses html/template for automatic escaping' becomes true for updates. Describe it accurately.",
+   "exists": true
+  }
+ ],
+ "assumptions_to_verify": [
+  "The reflect and unsafe read depends on the field names html/template.Template.text, text/template.Template.common and common.execFuncs. These are stable through Go 1.26.1 (READ in GOROOT). The guard test must run on every Go version in the go.mod range and in CI.",
+  "Reading execFuncs once is race-free. The read happens on core's private template right after commit, before any concurrent Funcs call. Verify with `go test -race`.",
+  "The body-only reactive parse starts in the same context as the first page's body (HTML text). RAN for a full document and for fragments. Check templates whose body extraction (`compat.ExtractTemplateBodyContent`) cuts inside a tag or a raw-text element.",
+  "Every output ActionNode ends in an escaper after escaping. RAN for 23 shapes. Assert it at Parse, so a new Go context that adds none fails closed.",
+  "Escape errors on the reactive parse where t.tmpl succeeds: today these would silently route to the HTML-diff fallback through the slog.Warn in `generateInitialTreeWithoutRegistry`. Confirm that no example template in lvt or docs takes that route (grep the logs during the suites)."
+ ],
+ "acceptance": [
+  "GOWORK=off go test ./internal/parse/ -run TestContextEscapeParity: every place (text, quoted, unquoted, href, URL query, onclick, script, script string, JS template literal, style attribute, style element, srcset, attribute name, textarea, title) times a plain string and each typed value (URL, JS, JSStr, CSS, HTMLAttr, HTML, Srcset, int) equals html/template Execute",
+  "GOWORK=off go test ./internal/parse/ -run TestEscaperFuncsPresent finds exactly the 16 `_html_template_*` names plus `_eval_args_`, each a func(...any) string",
+  "TestStdlibDivergence_URLWithAmpersand is turned into a parity assertion and passes",
+  "a template_test.go test drives Execute, then ExecuteUpdates on a Clone with `href` set to javascript:alert(1) and gets {\"0\":\"#ZgotmplZ\"}; the slog output has no 'falling back' line (the scratch fullpath/main.go shows the shape)",
+  "a range test with data-key=\"{{.}}\" and the value a+b: the wire key slot is a+b if the carve-out is chosen",
+  "go test -race ./internal/parse/ ./... passes",
+  "make bench-ci COUNT=3 > current-bench.txt; benchstat -format csv testdata/benchmarks/baseline.txt current-bench.txt > comparison.csv; python3 scripts/bench_gate.py comparison.csv prints status=pass. That gate checks only B/op and allocs/op, so the brief's 'time of one update does not rise' also needs a same-machine sec/op benchstat of baseline against patched on the Template/E2E update benches"
+ ],
+ "risks": [
+  "The update wire format changes. Statics lose JS and CSS comments (RAN: `<script>/* c */ ...` becomes `<script>  ...`). Attribute dynamics gain entities (`+` becomes &#43;, a space in an unquoted attribute becomes &#32;). The first-page tree's statics and fingerprints change for any template with script or style comments. This breaks lvt's exact-format goldens in lockstep, so regenerate them on a matching lvt branch.",
+  "Reading unexported stdlib state with unsafe in a security fix. A future Go that renames the fields must fail closed (Parse error, so the safe HTML-diff fallback), never pass values raw. If the owner refuses unsafe, the vendored escaper copy is the fallback, with a parity fuzz test on each Go version.",
+  "Hot path: calling the escapers through the current reflect-based callFunc would add reflect.Call and allocations per slot, which the alloc gate would flag. The design requires typed direct calls from a table built at Parse. Each update also still runs the full html/template render in buildTreeAndTitle, so the escaping now happens twice per update. That is pre-existing duplicate work, and a candidate for later removal."
+ ],
+ "questions_for_owner": [
+  "Is a one-time reflect and unsafe read of html/template's own escaper funcs acceptable in core, with a fail-closed guard? The alternative is a vendored copy of about 2,800 lines of Go's escapers, kept equal by a parity test.",
+  "Does M0 keep '+' in row keys with a key-slot carve-out chosen at Parse time? The server already unescapes op keys (internal/diff/helpers_keys.go) and client v0.39.6 already decodes slot keys (state/tree-renderer.ts :: rangeItemKey). So the carve-out may be unnecessary; the keys scout should re-run the reorder case."
+ ],
+ "evidence": [
+  {
+   "claim": "The reactive parse is a separate parse that keeps the unescaped tree; the first page uses t.tmpl",
+   "how": "read",
+   "detail": "internal/parse/api.go :: Parse returns parsed.Tree after html/template Parse, without escaping. template.go :: parseInternal builds t.tmpl from the wrapper plus the text. template.go :: buildTreeWithCache and getOrComputeBodyContent parse the body text and recursionDefines through compat.ParseAndCacheTemplate."
+  },
+  {
+   "claim": "Escaping can be triggered with no template code run, and edits are in place on the same nodes",
+   "how": "ran",
+   "detail": "A {{if false}}{{template \"body\" .}}{{end}} root followed by Execute(io.Discard, nil): 0 calls of a user func. escape.go :: commit edits the ActionNode pipes, TemplateNode names and TextNodes in place (READ)."
+  },
+  {
+   "claim": "Per-slot stdlib escaping equals the first page for all cases",
+   "how": "ran",
+   "detail": "scratch/m0-audit/context/main.go: 23 templates times 15 values, 0 mismatches, while today's valueToString differed in 243 of the 345. For href with javascript:alert(1): page and new give #ZgotmplZ; core gives javascript:alert(1). onclick with ');alert(1);//: page and new give f('\\u0027);alert(1);\\/\\/'); core gives f('&#39;);alert(1);//'). Unquoted with x onclick=alert(1): page and new give x&#32;onclick&#61;alert(1); core gives it raw. template.URL holding <b onmouseover=alert(1)>u</b> between tags: page and new give &lt;b ...&gt;; core gives a raw tag."
+  },
+  {
+   "claim": "Derived templates for a call in an attribute appear only in the text/template namespace",
+   "how": "ran",
+   "detail": "The html Templates() set lacked u$htmltemplate_stateURL_delimDoubleQuote_attrURL, and the walk panicked. Reading the trees via the text template's Templates() fixed it."
+  },
+  {
+   "claim": "Core's own evaluator works on the escaped tree",
+   "how": "ran",
+   "detail": "A scratch patch of internal/parse (api.go, field.go): TestScratchContextEscape compared 266 template/value pairs and passed. The patch is saved at scratch/m0-audit/context/core-patch.diff."
+  },
+  {
+   "claim": "The full lvt serving path matches, through Clone and on a full document, with no fallback",
+   "how": "ran",
+   "detail": "scratch/m0-audit/context/fullpath/main.go, run against the patched copy: href, onclick, unquoted, typed URL, full doc, composed and recursive-in-attribute all match the page, clone=true and clone=false, fallback=false. Against v0.39.8 (orig.mod) the update gives {\"0\":\"javascript:alert(1)\"}."
+  },
+  {
+   "claim": "Only one existing internal test flips",
+   "how": "ran",
+   "detail": "GOWORK=off go test ./internal/... on the patched copy: only TestStdlibDivergence_URLWithAmpersand failed. The root package was not run."
+  },
+  {
+   "claim": "Row key slot becomes a&#43;b; attrescaper differs from html.EscapeString only on + and NUL",
+   "how": "ran",
+   "detail": "Wire output {\"d\":[{\"0\":\"a&#43;b\",...}],\"m\":{\"idKey\":\"0\"}}. An ASCII sweep found differences only for \\x00 (becomes U+FFFD) and + (becomes &#43;)."
+  },
+  {
+   "claim": "Client and server already decode entity keys",
+   "how": "read",
+   "detail": "client state/tree-renderer.ts :: rangeItemKey and rangeItemKeys call decodeHtml when a key has &. Core internal/diff/helpers_keys.go runs html.UnescapeString on keys."
+  },
+  {
+   "claim": "go:linkname to html/template is refused",
+   "how": "ran",
+   "detail": "`go build` failed: link: main: invalid reference to html/template.htmlEscaper. READ cmd/link/internal/loader/loader.go :: checkLinkname."
+  },
+  {
+   "claim": "All 17 escaper funcs are readable and typed func(...any) string",
+   "how": "ran",
+   "detail": "TestScratchEscaperGuard logged 'escaper funcs found: 17'."
+  },
+  {
+   "claim": "GODEBUG for html/template affects only which escapers are chosen, not the escaper funcs",
+   "how": "read",
+   "detail": "jstmpllitinterp and htmlmetacontenturlescape are read only in html/template/escape.go."
+  },
+  {
+   "claim": "Escaping strips JS and CSS comments from static text",
+   "how": "ran",
+   "detail": "`<script>/* c */ var a = 1; // d` became `<script>  var a = 1; `, and `<style>/* s */` became `<style>  `."
+  },
+  {
+   "claim": "The bench gate checks B/op and allocs/op only",
+   "how": "read",
+   "detail": "scripts/bench_gate.py docstring. comparison.csv is made by .github/workflows/benchmark.yml: make bench-ci COUNT=3 then benchstat -format csv testdata/benchmarks/baseline.txt current-bench.txt. Not run."
+  },
+  {
+   "claim": "Clone shares cachedParseTemplate only if the master already built it",
+   "how": "read",
+   "detail": "template.go :: Clone copies t.cachedParseTemplate, which buildTreeWithCache sets lazily. validateTreeGeneration is a no-op."
+  }
+ ]
+}

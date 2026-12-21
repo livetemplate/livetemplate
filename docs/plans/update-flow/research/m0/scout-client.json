@@ -1,0 +1,183 @@
+{
+ "summary": "The client leaks the raw value of a data-lvt-redact field in five places, and I reproduced each in jest. They are the change auto-wirer, the lvt:pending event detail, a nameless input with lvt-on:input (the raw value goes under data.value), a control tied to its form by a form= attribute, and the proxied-upload lvt-upload-with fields. Only two places redact today: EventDelegator's handleAction (redactActionData, run after lvt:pending fires) and the Tier-1 multipart path (redactFormData). The fix I recommend is one redactor that every send runs through. It runs at the top of LiveTemplateClient.send, before a message is queued. A FormData version runs inside the two multipart senders, and handleAction runs the redactor before it fires lvt:pending. The auto-wirer also stops wiring redacted fields, because core's Bind rejects a sentinel object put into a string field. Ship order: client 0.39.7 (a patch, which release.sh allows because the client must match core's 0.39), wait for npm, then core bumps ClientVersion in client_assets.go in the M0 core release. No open client PR touches send() or redact.ts.",
+ "design": "Rule: every outgoing payload passes one idempotent redactor, at the transport sink and not at each caller.\n\n1. dom/redact.ts :: new export redactOutgoingMessage(message, root?), next to redactActionData.\n- It collects every [data-lvt-redact] input, textarea or select in the document. The document is used, not the wrapper, because a form= control can sit outside the wrapper, and wrapperElement can be null while sends are queued.\n- For each element it matches the payload keys el.name and the data-lvt-redact field name.\n- Where message.data[key] exists and is not already a sentinel, it saves el.value to localStorage (best effort, as now) and puts {redacted:true, field} in the key's place. It returns a copy and does not change the caller's object, so a public client.send caller, or a window handler that reuses its message, is never changed.\n- It skips messages with no data, the upload_* handshakes and __navigate__ (query params). Whether __navigate__ is skipped is an open question below.\n- Cost: one querySelectorAll per send, on the client send path only. The core update hot path is not touched.\n\n2. livetemplate-client.ts :: LiveTemplateClient.send. The first line becomes `message = redactOutgoingMessage(message)`, before the pendingSends push. A queued message is then already clean, and the WS and HTTP-JSON paths (webSocketManager.send(JSON.stringify), sendHTTP) inherit the redaction. flushPendingSends calls send() again, and the sentinel check makes that second pass a no-op.\n- What this covers: the auto-wirer, registry ctx.send (attribute-registry.ts), the public window.liveTemplateClient.send, ObserverManager, the lvt-on:window:* handlers in setupWindowEventDelegation, debounce and throttle (they call handleAction, which calls send), and messages queued before the transport opens.\n\n3. FormData sink.\n- redactFormData moves inside LiveTemplateClient :: doSendHTTPMultipart, and is added to :: postUploadMultipart. The caller in EventDelegator.handleAction is then not needed.\n- This covers Tier-1 uploads and the upload/upload-handler.ts :: appendFormFields leak (probe F).\n- redactFormData should walk the document-wide redact set too, by name and field, not only collectRedactElements(form).\n\n4. dom/redact.ts :: collectRedactElements. When the root is an HTMLFormElement, also walk formElements(form) from dom/form-methods.ts, so form= controls are found (probe B). redactActionData uses it, and so does hydrateRedactedTokens.\n\n5. dom/event-delegation.ts :: EventDelegator.setupEventDelegation \u2192 handleAction.\n- (a) Move redactActionData(targetElement, message.data) above the `lvt:pending` dispatch, so that the event detail is already redacted (probe C).\n- (b) In the change/input/search branch, key the payload on `name || data-lvt-redact || \"value\"`, so that a nameless redacted input sends the sentinel under the key the server reads, and no raw data.value is left (probe A). The sink must not alias \"value\", because that would redact button values on any page that has a nameless redacted input.\n- (c) Exclude data-lvt-redact from the data-* attribute pull in handleAction, extractButtonData and setupWindowEventDelegation. Today it adds `\"lvt-redact\":\"ssn\"`. That is the field name and not the value, but it is noise.\n\n6. state/change-auto-wirer.ts :: ChangeAutoWirer.wireElements. Skip elements with data-lvt-redact in both loops: bound fields and the `select[name]` sweep.\n- Reason: core gives no special treatment to a sentinel. In livetemplate/action.go, ActionData.Bind leaves an object for the decoder, which rejects it in a string field, and GetStringOk returns false. A sentinel on every debounced keystroke would make a Change() that calls Bind fail.\n- The send() sink is still the backstop, if a future path wires the field.\n\nNative submit gap (not in M0 scope; reported). Before connect() picks a transport (hasTransport() false), and for lvt-form:no-intercept forms, the browser posts the form itself with the raw value. A `formdata` document listener would cover only browsers: jsdom 26.1.0 does not fire the event (probe G), and it does nothing for the JSON paths. It could be added later as defense in depth for native posts, with a chromedp check.\n\nTest shape: new? tests/redact-every-send.test.ts, built on tests/helpers/mock-connect.ts (installMockWebSocket, installFetchStub, connect, then simulateOpen).\n- One table of senders: WS form submit; useHTTP submit; Tier-1 multipart (set input.files with Object.defineProperty); a nameless lvt-on:input; lvt-mod:debounce; the auto-wirer, through client.changeAutoWirer with setCapabilities(['change']) and analyzeStatics; a form= control; a send queued before simulateOpen; a proxied lvt-upload-with field; public client.send({action, data:{ssn:SECRET}}); an lvt-on:window:keydown handler.\n- Collect: every string in mockSockets[i].sent; every fetch mock call body (a string, or each FormData entry as k=v); and every lvt:pending detail, from a capture listener on document.\n- Assert: the SECRET appears in none of them; the sentinel is under the expected key; localStorage holds the SECRET.\n- jsdom notes: Response is undefined, so the fetch stub throws after the body is captured (polyfill Response if a test checks the response); jsdom does not fire formdata.\n- Keep tests/redact.test.ts for the unit cases. Add an idempotency case: a sentinel goes through unchanged and storage is not written again.\n- Browser check: the chromedp test in docs/examples/redacted-form/redacted_form_test.go :: TestRedactedForm_E2E reads the WS frames. Run it against a locally built client bundle: LVT_CLIENT_JS_URL / LVT_CLIENT_CSS_URL point at client/dist, through overrideClientURLsFromEnv in redacted-form.go. Extend it with a Change() controller and a typing step. I did not run it.\n\nRelease order:\n(1) Client PR. Write the CHANGELOG [Unreleased] text and commit subjects so they do not hint at the core escaping hole. The client release is public before the core fix.\n(2) Client release: `bash ./scripts/release.sh`. It is interactive (1 patch / 2 sync with core / 3 custom, then y/N; there is --dry-run). Pick patch to get 0.39.7. validate_version requires the client's major.minor to equal core's latest published GitHub release (0.39). The script commits, tags and creates the GitHub release; npm publish is not done by the script.\n(3) Wait until `npm view @livetemplate/client versions` lists 0.39.7 before any jsDelivr request. An early request caches a 404, which is cleared with purge.jsdelivr.net.\n(4) In core, set `const ClientVersion = \"0.39.7\"` in client_assets.go, in the M0 core PR, and release core. Core's release.sh check_client_pin refuses a release whose pin trails the latest published client.\nTiming note: once 0.39.7 is published, any core release from another session that does not bump the pin is blocked, unless it sets LVT_ALLOW_CLIENT_PIN_DRIFT=1.\n(5) tinkerdown embeds its own client bundle (it holds 0.39.5). Its M0 move should copy the 0.39.7 dist into internal/assets/client/ and run its browser tests.",
+ "alternatives": [
+  {
+   "option": "Keep element-scoped redaction and add redactActionData calls to each sender (auto-wirer, upload appendFormFields, window handlers)",
+   "rejected_because": "Every new sender has to remember it, and that is how the auto-wirer leak happened. It also cannot cover senders with no element, such as public client.send, registry ctx.send and ObserverManager."
+  },
+  {
+   "option": "Redact at value-read time with a readFieldValue(el) helper",
+   "rejected_because": "FormData(form) serialises a form without reading each element, and new code can still read .value directly, so a path can still forget."
+  },
+  {
+   "option": "A document 'formdata' event listener as the single point",
+   "rejected_because": "jsdom 26.1.0 never fires it (probe G), so jest cannot test it, and it does nothing for the JSON paths (auto-wirer, lvt-on:input). It is worth keeping only as later defense in depth for native submits."
+  },
+  {
+   "option": "Let the auto-wirer send a sentinel for redacted fields",
+   "rejected_because": "Core gives the sentinel no special treatment: ActionData.Bind rejects an object in a string field. A Change() that calls Bind would then fail on every debounced keystroke, and the message tells the server nothing new. Not wiring the field is the right fix."
+  },
+  {
+   "option": "Match the 'value' key in the sink for nameless redacted inputs",
+   "rejected_because": "It would redact unrelated button values (extractButtonData writes data.value) on any page that has a nameless redacted input. It is better to key the nameless input by its data-lvt-redact field at the source."
+  }
+ ],
+ "files": [
+  {
+   "path": "client/dom/redact.ts",
+   "symbols": "redactOutgoingMessage (new), collectRedactElements, redactActionData, redactFormData, applyOutgoingRedaction",
+   "change": "Add an idempotent, message-level redactor that matches name and field across the document's redact set. Collect form= controls through formElements(form). Skip values that are already sentinels.",
+   "exists": true
+  },
+  {
+   "path": "client/livetemplate-client.ts",
+   "symbols": "LiveTemplateClient.send, doSendHTTPMultipart, postUploadMultipart",
+   "change": "send(): redact before the pendingSends push and before both transports. Run redactFormData inside both multipart senders.",
+   "exists": true
+  },
+  {
+   "path": "client/dom/event-delegation.ts",
+   "symbols": "EventDelegator.setupEventDelegation (handleAction), extractButtonData, setupWindowEventDelegation",
+   "change": "Redact before the lvt:pending dispatch. Key a nameless redacted input by its field name. Drop data-lvt-redact from the data-* pull. Remove the redactFormData call at the caller once the sink does it.",
+   "exists": true
+  },
+  {
+   "path": "client/state/change-auto-wirer.ts",
+   "symbols": "ChangeAutoWirer.wireElements",
+   "change": "Skip [data-lvt-redact] elements in the bound-field loop and in the select[name] loop.",
+   "exists": true
+  },
+  {
+   "path": "client/upload/upload-handler.ts",
+   "symbols": "UploadHandler.appendFormFields",
+   "change": "No change if postUploadMultipart redacts. Otherwise call redactFormData here. The test must cover it.",
+   "exists": true
+  },
+  {
+   "path": "client/tests/redact-every-send.test.ts",
+   "symbols": "table of senders; collect mockSockets[].sent, fetch bodies, lvt:pending details",
+   "change": "new? An end-to-end jest test: no outgoing byte holds the secret.",
+   "exists": false
+  },
+  {
+   "path": "client/tests/redact.test.ts",
+   "symbols": "redactActionData, redactFormData suites",
+   "change": "Add cases for idempotency, form= controls and nameless inputs.",
+   "exists": true
+  },
+  {
+   "path": "client/tests/change-auto-wirer.test.ts",
+   "symbols": "wireElements",
+   "change": "Add: a redacted bound field and a redacted select are not wired.",
+   "exists": true
+  },
+  {
+   "path": "livetemplate/client_assets.go",
+   "symbols": "ClientVersion",
+   "change": "Change the pin from 0.39.6 to 0.39.7 in the M0 core release, after 0.39.7 is on npm.",
+   "exists": true
+  },
+  {
+   "path": "docs/examples/redacted-form/redacted_form_test.go",
+   "symbols": "TestRedactedForm_E2E",
+   "change": "The chromedp check against a local client bundle (LVT_CLIENT_JS_URL). Optionally extend it with Change() and typing. Not run.",
+   "exists": true
+  }
+ ],
+ "assumptions_to_verify": [
+  "No core or consumer code expects a raw value from the change action for a redacted field. Only docs/examples/redacted-form uses data-lvt-redact (grep of lvt, docs, tinkerdown). Re-check consumer repos outside the livetemplate org.",
+  "Whether __navigate__ query params should be redacted. Navigating already puts them in the URL, and redacting them could break navigation. The proposal skips them; the owner decides.",
+  "core release.sh check_client_pin still behaves as recorded in memory: it refuses when the pin trails the latest client and allows LVT_ALLOW_CLIENT_PIN_DRIFT. I read the memory note, not the script itself in this session.",
+  "Whether the M0 core release is a 0.39.x patch. Client 0.39.7 must match core's latest published major.minor when the client is released, so release the client before any core 0.40.",
+  "Open client PR #176 still keeps clear of send() and redact.ts at merge time. It changes livetemplate-client.ts only in the updateDOM area (hunks around lines 2058-2466)."
+ ],
+ "acceptance": [
+  "cd client && npx jest tests/redact-every-send.test.ts: for every sender in the table, no string in mockSockets[].sent, no fetch body (JSON or FormData entry) and no lvt:pending detail contains the secret.",
+  "npx jest tests/redact.test.ts: redactOutgoingMessage leaves an existing {redacted:true} unchanged and does not write storage again.",
+  "npx jest tests/change-auto-wirer.test.ts: ChangeAutoWirer.wireElements attaches no listener to input[data-lvt-redact] or select[data-lvt-redact].",
+  "npx jest (the whole suite) passes, including tests/redact.test.ts and tests/upload-handler.test.ts.",
+  "grep -n 'redactOutgoingMessage' livetemplate-client.ts shows the call as the first statement of LiveTemplateClient.send, before the pendingSends push.",
+  "grep -n 'redactFormData' livetemplate-client.ts shows calls in doSendHTTPMultipart and postUploadMultipart.",
+  "In docs/examples/redacted-form, go test -run TestRedactedForm_E2E with LVT_CLIENT_JS_URL pointing at a local client/dist shows no raw passport in the WS frames (a chromedp run, done by the implementer).",
+  "In core: TestClientVersionIsSemver passes with ClientVersion = \"0.39.7\", and the core release.sh check_client_pin passes."
+ ],
+ "risks": [
+  "If the client release goes public before the core fix and its CHANGELOG or commit text says 'security', it can point readers at the core hole. Word it as a redaction fix only, and cut the client release close to the core release.",
+  "Once 0.39.7 is published, core's check_client_pin blocks every other session's core release until the pin moves. Coordinate the timing, or those sessions need LVT_ALLOW_CLIENT_PIN_DRIFT=1.",
+  "Redacting by name across the whole document can over-redact: if two forms share a field name and only one is redacted, the other form's value becomes a sentinel too. This is the fail-closed direction, but it is a behaviour change, so put it in the client docs (docs/content/reference/client-attributes.md).",
+  "Leak that remains: a form submitted before connect() picks a transport, or an lvt-form:no-intercept form, still posts raw values natively. Record it as a known gap in M0; it is not fixed by this design."
+ ],
+ "questions_for_owner": [
+  "Should M0 also close the native-submit gap? That is the submit before a transport is chosen, plus lvt-form:no-intercept forms. Options: hold back a native submit for forms that contain [data-lvt-redact], or add a browser-only 'formdata' listener. Or record it as a known gap?",
+  "Should __navigate__ and the upload_* handshakes be exempt from the message redactor?",
+  "When the auto-wirer skips a redacted field, Change() never hears about it. Is that acceptable, or should one presence-only change message (a sentinel) be sent on blur?"
+ ],
+ "evidence": [
+  {
+   "claim": "The auto-wirer sends the raw value of a redacted field",
+   "how": "ran",
+   "detail": "I copied the client (git archive HEAD) to scratch/m0-audit/client and ran npx jest tests/redact-probe.test.ts. Output: SENT [{\"action\":\"change\",\"data\":{\"ssn\":\"111-22\"}}]. Probe E in tests/redact-paths-probe.test.ts runs the full client with a mock WS and gives the same result: {\"action\":\"change\",\"data\":{\"ssn\":\"SECRET-111\"}}."
+  },
+  {
+   "claim": "The lvt:pending detail holds the raw value, though the WS frame is redacted",
+   "how": "ran",
+   "detail": "Probe C prints pending={\"action\":\"save\",\"data\":{\"ssn\":\"SECRET-111\"}} and sent={...\"ssn\":{\"redacted\":true,\"field\":\"ssn\"}}. In event-delegation.ts handleAction, the dispatch of 'lvt:pending' runs before redactActionData."
+  },
+  {
+   "claim": "A nameless input with lvt-on:input leaks under data.value",
+   "how": "ran",
+   "detail": "Probe A sends {\"value\":\"SECRET-111\",\"lvt-redact\":\"ssn\",\"ssn\":{redacted}}. The change branch keys on name||'value', but applyOutgoingRedaction writes the sentinel under name||field."
+  },
+  {
+   "claim": "A form= control outside the form leaks on submit",
+   "how": "ran",
+   "detail": "Probe B sends {\"action\":\"save\",\"data\":{\"ssn\":\"SECRET-111\"}}. collectRedactElements walks only descendants, while FormData follows form association."
+  },
+  {
+   "claim": "A proxied-upload lvt-upload-with field leaks",
+   "how": "ran",
+   "detail": "tests/redact-upload-probe.test.ts calls UploadHandler.appendFormFields, and its output is [[\"ssn\",\"SECRET-111\"]]. postUploadMultipart then POSTs that FormData with no redaction (read)."
+  },
+  {
+   "claim": "The HTTP-JSON fallback for a form lvt-on:change is redacted",
+   "how": "ran",
+   "detail": "Probe D, with useHTTP=true: the fetch body holds the sentinel. jsdom's missing Response throws only after the body is captured."
+  },
+  {
+   "claim": "jsdom does not fire the formdata event",
+   "how": "ran",
+   "detail": "Probe G, tests/formdata-event-probe.test.ts: fired=0 on jsdom 26.1.0."
+  },
+  {
+   "claim": "redactActionData has one caller and redactFormData has one caller",
+   "how": "read",
+   "detail": "grep: dom/event-delegation.ts handleAction is the only caller of each. state/change-auto-wirer.ts :: attachListener.sendChange calls context.send with no redaction. setupWindowEventDelegation and ObserverManager send without redaction, but carry no field values."
+  },
+  {
+   "claim": "All JSON sends meet at LiveTemplateClient.send; the multipart sends are separate",
+   "how": "read",
+   "detail": "In livetemplate-client.ts, send() pushes to pendingSends or calls webSocketManager.send(JSON.stringify) or sendHTTP. The event delegator, upload handler, observer, auto-wirer, registry ctx.send and the public API all go through it. Tier-1 goes to doSendHTTPMultipart, proxied uploads go to postUploadMultipart, and __ping__ bypasses send()."
+  },
+  {
+   "claim": "Core gives no special treatment to the sentinel; Bind rejects an object in a string field",
+   "how": "read",
+   "detail": "livetemplate/action.go: ActionData.Bind says a value that fits no coercion is 'left for the decoder to reject', and GetStringOk returns false for a map. The documented contract is in docs/examples/redacted-form/redacted-form.go :: FormController.Save, which checks ctx.Get(\"passport\") as a map."
+  },
+  {
+   "claim": "Release coupling",
+   "how": "read",
+   "detail": "client/VERSION is 0.39.6. client/scripts/release.sh validate_version requires major.minor to equal core's latest GitHub release, and npm publish is not done by the script. livetemplate/client_assets.go has const ClientVersion = \"0.39.6\". The core check_client_pin behaviour comes from the memory note reference_release_sh_changelog_curation."
+  },
+  {
+   "claim": "Open client PRs and their overlap",
+   "how": "ran",
+   "detail": "gh pr list --repo livetemplate/client --state open: #176 touches livetemplate-client.ts, but only its updateDOM region (hunks @@ -2058..-2418), not send() or redact.ts. #141 touches dom/directives.ts only. Neither conflicts."
+  },
+  {
+   "claim": "The client repo was not modified",
+   "how": "ran",
+   "detail": "git status --short in client printed nothing. The probes live only under scratch/m0-audit/client/tests/ (redact-probe, redact-paths-probe, redact-upload-probe, formdata-event-probe), and node_modules there is a symlink to the client's."
+  }
+ ]
+}

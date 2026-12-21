@@ -1,0 +1,448 @@
+[
+ {
+  "key": "events",
+  "draft": {
+   "path": "scratch/drafts2/events.md",
+   "lines": 218,
+   "ruleSets": [
+    "Gate rules",
+    "Element rules",
+    "Data rules",
+    "Value rules",
+    "Mark rules",
+    "Window rules",
+    "Auto-wire rules",
+    "Message rules",
+    "Name rules",
+    "Run rules",
+    "Read rules"
+   ],
+   "unverified": [
+    "Nothing was run in a real browser. Every client behaviour I ran (the three example messages, parseValue results, the dead focus/blur/mouseenter/mouseleave/mouseover bindings, the checkbox sending 'on', lvt-on:submit dropping the submitter, last-value-wins for shared names, the button value overwriting a field named value, no-intercept ignored beside lvt-on:submit, skip-when-typing ignored on a document binding, the debounced window binding sending its first message, one keydown sending from both listeners) was run against client v0.39.5 source in jsdom only.",
+    "The task lists a client gate called 'guard'. I found no gate of that name in the event path (lvt-guard belongs to the morph in stage 11). The section documents core's WithActionGuard in the server half instead.",
+    "The task lists 'a form already waiting' as a gate. In the code it does not block: setActiveSubmission unlocks the earlier form and tracks the new one. I wrote it as mark rule 2, not as a gate. What stops a second submit is the held disabled attribute.",
+    "Read from the code, not run: a server push (meta with success: true) ends a waiting form's lifecycle; the loading bar counts down on every lvt:updated; an unknown action name over the WebSocket replies success: true with no error and no log; an empty action becomes 'submit' on the WebSocket but stays empty in an HTTP JSON post; a debounced action still reaches send after disconnect; a field with lvt-on:input whose value is a slot is also auto-wired and so sends two actions.",
+    "The reason names in the gate rules (no-transport, outside-wrapper, no-action, drag-inside, drag-marker, key-mismatch, throttled, debounced, sent) are my proposals for the target shape. The code has no reason strings for these gates; the section says so.",
+    "'Listener' is a new kind I added to the parts table with a one-line definition; the doc's kinds table does not have it.",
+    "The 'Broke before in' entries come from git log subjects and PR numbers collected earlier in the session (client #13, #19, #78, #168, #169, #182, #183, commits 117b4fc, 3d5b5e9, 58cf0c2; core #531, #580, #590). I did not open each PR to confirm the failure matches the promise wording. Rows marked 'none known' mean I found no fix in the history, not that none exists.",
+    "The '545 lines' figure for the listener closure is a line count between the opening `const listener = (e: Event) =>` and its closing brace in event-delegation.ts at v0.39.5; it will drift.",
+    "The name and anchor of the Connection section (written by another agent) are unknown, so the section refers to 'the Connection stage' in plain text with no link. The links to #2-data, #8-decode and #11-patch-dom assume those anchors stay as they are.",
+    "The claim that the Decode section covers the server's _rate_limit reply relies on my earlier read of the doc; another agent may have changed that section since.",
+    "Not included because I did not re-check them against the app repositories: the app-side findings from the digest (handcar Ctrl+C for 17 days, tinkerdown's ~200 copied lines and its open issue #412). The section only says 'one app wrote its own helpers' (confirmed: coerceString and toInt64 in muster/pages.go) and that a handler cannot claim an event or wait for a reply (read from attribute-registry.ts).",
+    "handcar check passed (3/3 checker rules). The judge-type checks from the writing skills (lead-with-the-point, say-it-once, one-idea-per-paragraph, cause-before-effect, show-before-reference) need the reviewer to run them and were not run."
+   ]
+  },
+  "check": {
+   "checked": 152,
+   "corrections": [
+    {
+     "quote": "An empty value counts as an action.",
+     "problem": "Only partly true. The code tests `!action` before the button rule and the form rule, and an empty string is falsy. So an empty value does not end the rule list for a click or a submit.",
+     "evidence": "client dom/event-delegation.ts :: setupEventDelegation: `if (!action && eventType === \"click\")` and `if (!action && eventType === \"submit\" && element instanceof HTMLFormElement)`, then `if (action != null && actionElement)`. Read from the code, not run.",
+     "replacement": "An empty value counts as an action only when rules 2 to 4 give none. An empty `lvt-on:click` on the button of rule 2 takes the button's `name`, and an empty `lvt-on:submit` on a form takes rules 3 and 4.",
+     "severity": "misleading"
+    },
+    {
+     "quote": "The clicked button's own name is left out.",
+     "problem": "The button is never in the form data. `new FormData(form)` is built without a submitter, so the browser leaves every button out. The skip drops any other field that has the same name as the clicked button.",
+     "evidence": "client dom/event-delegation.ts, `const handleAction`: `const formData = new FormData(targetElement)` and `if (actionFieldName && key === actionFieldName) return;`. The HTML rule for the entry list skips a button that is not the submitter.",
+     "replacement": "A field that shares the clicked button's name is left out. The button itself is never in the browser's form data.",
+     "severity": "misleading"
+    },
+    {
+     "quote": "Then come the data rules, the value rules and the mark rules.",
+     "problem": "Data rule 6 (redaction) does not run before the mark rules. It runs after mark rule 5 and just before `send`. So a listener of `lvt:pending` reads the raw value in `detail` at dispatch time.",
+     "evidence": "client dom/event-delegation.ts, `const handleAction`: `targetElement.dispatchEvent(new CustomEvent(\"lvt:pending\", { detail: message }))` comes before `redactActionData(targetElement, message.data)`. The code comment says \"Runs last so it sees the fully-built message.data\".",
+     "replacement": "Then come data rules 1 to 5 with the value rules, and then the mark rules. Data rule 6 runs last, after mark rule 5 and just before the hand-off.",
+     "severity": "misleading"
+    },
+    {
+     "quote": "The drag work stores the row's `data-key` at `dragstart` and calls `preventDefault` at `dragover` and `drop`.",
+     "problem": "Placed under gate rule 5, this reads as if the drag work runs only for an empty action. It runs for every drag event on an element that names an action, before gates 6 to 8, also when the action is throttled.",
+     "evidence": "client dom/event-delegation.ts: the `if (DRAG_EVENTS.has(eventType))` block runs before `if (action === \"\") return;` and before the rate limiter. Test `dragover preventDefaults on every event even when send is throttled`.",
+     "replacement": "The drag work runs for every drag event that names an action, before gates 6 to 8, also when the action is not empty. It stores the row's `data-key` at `dragstart` and calls `preventDefault` at `dragover` and `drop`.",
+     "severity": "gap"
+    },
+    {
+     "quote": "When the wrapper has `data-lvt-loading=\"true\"`: disables every form control in the wrapper until the first message arrives.",
+     "problem": "The lock covers only controls inside a `<form>`. A button outside a form (element rule 2) stays enabled.",
+     "evidence": "client dom/form-disabler.ts: `CONTROLS = [\"input\", \"textarea\", \"select\", \"button\"].map((tag) => `:scope form ${tag}`)`.",
+     "replacement": "When the wrapper has `data-lvt-loading=\"true\"`: disables every input, textarea, select and button inside a `<form>` in the wrapper until the first message arrives. A button outside a form stays enabled.",
+     "severity": "misleading"
+    },
+    {
+     "quote": "A debounced window binding keeps the first message and sends that one (`rateLimitedHandler = debounce(handleAction, wait)`).",
+     "problem": "The same holds for a throttled window binding. Both cache a handler that closes over the message built at the first event, and the cache is never refreshed.",
+     "evidence": "client dom/event-delegation.ts :: setupWindowEventDelegation: `const handleAction = () => this.context.send(message)`, then `throttle(handleAction, limit)` or `debounce(handleAction, wait)`, stored in `handlerCache`. The document copy avoids this with `callLatest`.",
+     "replacement": "A throttled or debounced window binding keeps the message of its first event and sends that one every time (`throttle(handleAction, limit)`, `debounce(handleAction, wait)`).",
+     "severity": "gap"
+    },
+    {
+     "quote": "The window listeners are replaced at the next `connect` and never removed.",
+     "problem": "They are replaced only when the wrapper id is the same, because the key holds the id. After a navigation that changes `data-lvt-id`, `teardownForWrapper` removes the document listeners only. The old window listener stays and reads the current wrapper, so both listeners send. Read from the code, not run.",
+     "evidence": "client dom/event-delegation.ts: `listenerKey = `__lvt_window_${eventType}_${wrapperId}``; `teardownForWrapper` loops over `__lvt_delegated_` keys only. livetemplate-client.ts :: handleNavigationResponse sets the new id and calls `this.connect(selector)`.",
+     "replacement": "The window listeners are replaced at the next `connect` with the same wrapper id and never removed. After a navigation that changes the wrapper id, the old and the new listener both run.",
+     "severity": "gap"
+    },
+    {
+     "quote": "Only a form reads `checked`.",
+     "problem": "The change auto-wirer also reads `checked`, as the draft says in the auto-wire rules.",
+     "evidence": "client state/change-auto-wirer.ts :: attachListener: `bindingType === \"attribute\" && type === \"checkbox\" ? element.checked : element.value`.",
+     "replacement": "Only a form submit and the change auto-wirer read `checked`.",
+     "severity": "nit"
+    },
+    {
+     "quote": "When it calls `GetIntOk`: accept a whole number or a string of digits, and refuse `1.7`.",
+     "problem": "An action method gets a `*Context`, and the Context has no `Ok` getters and no accessor for its `ActionData`. A method calls `ctx.GetInt`, which reads through `GetIntOk` and drops the ok flag. The same holds for read rules 3 and 4.",
+     "evidence": "core context.go: `func (c *Context) GetInt` calls `c.data.GetInt(key)`; `data *ActionData` is unexported. action.go :: GetInt is `v, _ := a.GetIntOk(key)`.",
+     "replacement": "When it calls `ctx.GetInt`, which reads through `GetIntOk`: accept a whole number or a string of digits, and refuse `1.7`. A refused value reads as 0.",
+     "severity": "misleading"
+    },
+    {
+     "quote": "When it calls `GetStringOk`: accept a string, and give a number back as the text the user typed. (`formatNumber`)",
+     "problem": "It leaves out the boolean case. The client sends the typed text `true` as a JSON boolean, and `GetStringOk` refuses a boolean. `Bind` into a string field does convert it.",
+     "evidence": "core action.go :: GetStringOk tests only `.(string)` and `.(float64)`. client livetemplate-client.ts :: parseValue: `if (value === \"true\") return true`. bind_coerce.go :: scalarToString handles `bool`.",
+     "replacement": "When it calls `ctx.GetString`, which reads through `GetStringOk`: accept a string, and give a number back as the text the user typed (`formatNumber`). A boolean is refused, so the typed text `true` reads as the empty string.",
+     "severity": "gap"
+    },
+    {
+     "quote": "core #590",
+     "problem": "The lifecycle half of this promise broke before in core #609, not in #590. #590 is about the clicked button of a plain form post. #609 says a client that sent `{\"action\":\"mount\"}` ran Mount, and it added `lifecycleMethods` and `TestLifecycleMethodsAreNotActions`.",
+     "evidence": "`gh pr view 609`: \"Fix: lifecycle methods are not actions.\" `git log -S lifecycleMethods -- dispatch.go` gives aba3a70e (#609).",
+     "replacement": "core #590, #609",
+     "severity": "gap"
+    },
+    {
+     "quote": "`tests/event-delegation.test.ts`, `lvt-on:click takes priority over orphan button name` and `button inside form routes through form submit, not orphan path`. Nothing checks the document and window listeners together, and both send for one key press.",
+     "problem": "Both tests exist and check one send. Each uses one element or one form. No test has two nested elements that each name an action, so the word \"nearest\" is not checked.",
+     "evidence": "client tests/event-delegation.test.ts lines 900 and 1064; the only `lvt-on:click` fixtures in the file are single elements.",
+     "replacement": "`tests/event-delegation.test.ts`, `lvt-on:click takes priority over orphan button name` and `button inside form routes through form submit, not orphan path`. No test has two nested elements that each name an action. Nothing checks the document and window listeners together, and both send for one key press.",
+     "severity": "nit"
+    },
+    {
+     "quote": "`setupEventDelegation`; `keyFilterMatches`; `utils/legacy-attr.ts :: hasNoInterceptOptOut`",
+     "problem": "`hasNoInterceptOptOut` serves element rule 3, not a gate rule. The gate that the row leaves out is `hasTransport`.",
+     "evidence": "client dom/event-delegation.ts: `hasNoInterceptOptOut(element, \"lvt-form:no-intercept\", this.logger)` sits inside the form branch of the element walk; `if (eventType === \"submit\" && !this.context.hasTransport()) return;` is the first line of the listener.",
+     "replacement": "`setupEventDelegation`; `keyFilterMatches`; `EventDelegationContext.hasTransport`. Move `utils/legacy-attr.ts :: hasNoInterceptOptOut` to the Element rules row.",
+     "severity": "nit"
+    },
+    {
+     "quote": "When the form has `method=\"dialog\"` inside a `<dialog>`: close the dialog after the hand-off.",
+     "problem": "Two limits are missing. Only element rule 4 sets `__lvtCloseDialog`, so a form with `lvt-on:submit` never closes its dialog here. The multipart path returns before the close.",
+     "evidence": "client dom/event-delegation.ts: `__lvtCloseDialog` is set inside the auto-intercept branch; in `handleAction` the `tier1FormData !== null` branch ends with `return` before `dialogToClose.close()`.",
+     "replacement": "When element rule 4 named the action, the form has `method=\"dialog\"` inside a `<dialog>`, and the message went to `send`: close the dialog after the hand-off.",
+     "severity": "gap"
+    },
+    {
+     "quote": "In every case the server then renders (`renderUpdateTree`), and [Data](#2-data) begins.",
+     "problem": "True for a WebSocket action and for an HTTP JSON post. A plain form post without JavaScript gets a 303 redirect on success, or the full page from `Execute` when there are errors. A guard refusal with `ErrNotFound` on HTTP answers 404 with no render.",
+     "evidence": "core mount.go :: handleHTTP: `if h.config.ProgressiveEnhancement && !wantsJSON(r)` then `httpTmpl.Execute` or `writeRelativeRedirect(..., http.StatusSeeOther)`; `h.notFound(w, r)` after `errors.Is(actionErr, ErrNotFound)`.",
+     "replacement": "On a WebSocket and on an HTTP JSON post the server then renders (`renderUpdateTree`), and [Data](#2-data) begins. A plain form post gets a redirect, or the full page when there are errors.",
+     "severity": "misleading"
+    },
+    {
+     "quote": "The clicked button then adds its `value` as `data.value` and each of its `data-*` attributes, and its `name` becomes the message's `submitter`.",
+     "problem": "Three details differ. `data-key` is left out. An empty `value` adds nothing. The value and the attributes go through the value rules. Data rule 3 needs the same two notes about the empty value and the value rules.",
+     "evidence": "client dom/event-delegation.ts :: extractButtonData: `if (button.value) data.value = parseValue(button.value)`; `attr.name !== \"data-key\"`; `data[key] = parseValue(attr.value)`.",
+     "replacement": "The clicked button then adds its `value` as `data.value` when it is not empty, and each of its `data-*` attributes except `data-key`, all through the value rules. Its `name` becomes the message's `submitter`.",
+     "severity": "nit"
+    },
+    {
+     "quote": "When the method returns a `FieldError` or a `MultiError`: keep the state and store one error for each field.",
+     "problem": "One more case gives field errors, and one does not. `dispatch` first turns any error that wraps a map from field name to error into a `MultiError`. A `FieldError` wrapped with `%w` goes to `_general`, because the handlers use a type switch.",
+     "evidence": "core mount.go :: dispatch: `if m := findFieldErrorMap(err); len(m) > 0 { err = m }`; handleWebSocket and handleHTTP: `switch e := actionErr.(type) { case FieldError: ... case MultiError: ...`.",
+     "replacement": "When the method returns a `FieldError`, a `MultiError`, or an error that wraps a map from field name to error: keep the state and store one error for each field (`findFieldErrorMap`). A `FieldError` wrapped in another error goes to rule 4.",
+     "severity": "gap"
+    },
+    {
+     "quote": "When a named field's value is a slot, or the field is a named `<select>`: add a listener to the element itself, unless rule 2 or 3 matches.",
+     "problem": "The scan gives field names, not elements. The wirer then takes every element in the wrapper with that `name`, also one whose own value is not a slot.",
+     "evidence": "client state/change-auto-wirer.ts :: wireElements: `wrapper.querySelectorAll(`[name=\"${escapedName}\"]`)` for each entry of `boundFields`.",
+     "replacement": "When a field name has a value that is a slot, or the field is a named `<select>`: add a listener to every element with that name, unless rule 2 or 3 matches.",
+     "severity": "nit"
+    },
+    {
+     "quote": "no type today; `attribute-registry.ts :: SendFn` names `{action, data}`",
+     "problem": "Two more types name the same shape, so \"no type\" should read \"no shared type\".",
+     "evidence": "client state/change-auto-wirer.ts: `export interface ChangeMessage { action: \"change\"; data: Record<string, string | boolean> }`; event-spec.ts: `PendingEvent = CustomEvent<{ action: string; data?: unknown }>`.",
+     "replacement": "no shared type today; `attribute-registry.ts :: SendFn`, `state/change-auto-wirer.ts :: ChangeMessage` and `event-spec.ts :: PendingEvent` each name `{action, data}`",
+     "severity": "nit"
+    },
+    {
+     "quote": "Listener: a function the browser calls when an event of one type reaches a node",
+     "problem": "This adds a fourth one-off kind. The page's \"Stage by stage\" text says three more kinds appear once each: a meter in Send, a detector in Decode and an index in Merge. The two parts now disagree.",
+     "evidence": "docs/design/update-flow.md in the update-flow-doc worktree, under \"## Stage by stage\": \"Three more kinds appear once each and are explained where they appear\".",
+     "replacement": "Keep the cell, and change the sentence under \"Stage by stage\" to: \"Four more kinds are explained where they appear: a listener in Events, a meter in Send, a detector in Decode and an index in Merge.\"",
+     "severity": "nit"
+    },
+    {
+     "quote": "Events also takes one fact from the Connection stage: whether a transport is chosen.",
+     "problem": "Term used before it is defined. \"Connection stage\" is section B, which comes after this one, and it is not one of the eleven stages. \"Transport\" is not explained here either.",
+     "evidence": "drafts2/connection.md starts with `### B. Connection`; the page's stage table lists stages 1 to 11 only.",
+     "replacement": "Events also takes one fact from [Connection](#b-connection): whether a transport is chosen. A transport is the way messages travel: the WebSocket, or HTTP posts when no socket opens.",
+     "severity": "gap"
+    },
+    {
+     "quote": "Events turns something the user does in the page into an action message, and on the server it turns that message into one call of an action method.",
+     "problem": "Terms used before they are defined: \"action method\" here, \"controller\" in the auto-wire rules, \"the action signature\" in name rule 3 and \"lifecycle method\" in the promise table. The page's word list has none of them.",
+     "evidence": "`grep -i controller update-flow.md` gives no line. core dispatch.go :: buildMethodCacheNewSignature checks `func(receiver, state, *Context) (state, error)`; `lifecycleMethods` holds Mount, OnConnect and OnDisconnect.",
+     "replacement": "Add after it: \"An action method is a method of the app's controller with the form `func (c *C) Name(state S, ctx *Context) (S, error)`. Mount, OnConnect and OnDisconnect have that form too. Core calls them itself, and they are the lifecycle methods.\"",
+     "severity": "gap"
+    },
+    {
+     "quote": "It works only when the server's metadata lists the `change` capability, which core sets when the controller has a `Change` method.",
+     "problem": "\"Capability\" and \"the server's metadata\" are used without a definition. Encode lists `capabilities` as a field of the metadata, but does not say what one is.",
+     "evidence": "core dispatch.go: `CapabilityChange = \"change\"`, set in `detectCapabilities`; client livetemplate-client.ts: `response.meta?.capabilities` goes to `changeAutoWirer.setCapabilities`.",
+     "replacement": "It works only when `meta.capabilities` in a server message lists `change`. A capability is a feature that the server tells the client it has. Core lists `change` when the controller has a `Change` method.",
+     "severity": "nit"
+    },
+    {
+     "quote": "A handler that sets `needsServerChannel` gets the client's `send`: as `ctx.send` in a declarative handler, and as `send` in a low-level handler's `setup`.",
+     "problem": "\"Declarative handler\" and \"low-level handler\" are used without a definition.",
+     "evidence": "client attribute-registry.ts: `DeclarativeHandler` has `attribute` and the callbacks `onElementAdded`, `onElement`, `onElementRemoved`; `LowLevelHandler` has `selectors` and `setup(ctx: SetupContext)`.",
+     "replacement": "A declarative handler names one attribute and gets a call for each element that has it. A low-level handler gets one `setup` call for the whole wrapper. A handler that sets `needsServerChannel` gets the client's `send`: as `ctx.send` in the first kind, and as `send` in the second kind's `setup`.",
+     "severity": "nit"
+    },
+    {
+     "quote": "Neither function listens in the capture phase.",
+     "problem": "\"Bubble phase\" and \"capture phase\" are used from here on without a definition. The \"Not true today\" bullet on `focus` and `blur` depends on them.",
+     "evidence": "Reading as a new contributor; the page's word list has neither term.",
+     "replacement": "Neither function listens in the capture phase. An event first travels down from `document` to its target (capture) and then, for most types, back up (bubble). A bubble listener on `document` never hears a type that does not bubble.",
+     "severity": "nit"
+    }
+   ],
+   "missingFromSection": [
+    "client dom/event-delegation.ts :: setupEventDelegation: an empty `lvt-on:<type>` on a non-drag event (for example `lvt-on:click=\"\"` on a `<div>`) is sent as `{\"action\":\"\",\"data\":{...}}`. On a WebSocket core turns it into `submit` (action.go :: applyDefaultAction), so it calls `Submit`. Read from the code, not run.",
+    "client dom/event-delegation.ts, `const handleAction`: `lvt:pending` is dispatched before `redactActionData`, so a listener reads the raw value of a `data-lvt-redact` field in `detail`. The event does not bubble, so only a capture listener above the form hears it.",
+    "client dom/event-delegation.ts, rate limiter: the limited function is made once for each element, event type and action, and cached in `rateLimitedHandlers`. A later change of N, or a switch between throttle and debounce, has no effect. `parseInt` of a bad value gives NaN, which the timer reads as 0 ms.",
+    "client dom/event-delegation.ts :: setupWindowEventDelegation: `preventDefault` for a matching `lvt-key` with `+` runs before the `lvt-mod:skip-when-typing` check. So a guarded `Mod+Enter` in a textarea is swallowed and sends nothing. The listener scans the wrapper's descendants only, not the wrapper itself.",
+    "client dom/reactive-attributes.ts :: setupReactiveAttributeListeners: `connect` calls it each time, and it has no guard and no teardown. After a second `connect` (a cross-handler navigation) each `lvt:pending` runs the `lvt-el:...:on:pending` attributes twice. Read from the code, not run.",
+    "client livetemplate-client.ts :: disconnect: it does not remove the document listeners (only `teardownForWrapper` does, on navigation). It sets `transportChosen` to false, so gate rule 1 applies again and a submit goes to the browser. Any other event still builds a message, and `send` logs `No transport available`.",
+    "client livetemplate-client.ts: `setupEventDelegation` also runs outside `connect`: from `registryRoot.delegatedEventsChanged` when a handler registers new event types, and from `handleNavigationResponse` before the new `connect`.",
+    "client dom/event-delegation.ts, element rule 3: with `lvt-form:emit-submitter` and no named submitter the client removes a stale hidden `lvt-submitter` input. It warns once for each GET form. Gate rule 1 returns before this code, so the input is not written before a transport is chosen. An ancestor with `lvt-on:submit` still names an action for a no-intercept form, because the walk goes on.",
+    "client state/form-lifecycle-manager.ts :: handleResponse, handleSuccess: the reply dispatches `lvt:done`, then `lvt:success` or `lvt:error` on the form. Success also resets the form unless it has `lvt-form:preserve`, and closes its parent `<dialog>`. A server push while a form waits does all of this, not only the unlock.",
+    "client state/form-lifecycle-manager.ts :: setActiveSubmission: when the same `lvt-form:disable-with` button submits again, the manager keeps the first label as the text to restore. It also adds a capture listener for `lvt:disconnected` on the document for each submission.",
+    "client dom/client-owned-state.ts :: holdAttr, `heldAttrs`: the held attributes are state (a WeakMap from an element to the held value and the server's last value). The State list leaves it out. It also leaves out `transportChosen`, `EventDelegator.warnedEmitSubmitterGETForms`, the `legacyNoInterceptWarned` latch in utils/legacy-attr.ts, the `lvt-redact:<wrapper id>:<field>` entries in `localStorage`, and the hidden `lvt-submitter` input written into the page.",
+    "client dom/loading-indicator.ts :: enablePerActionIndicator and livetemplate-client.ts :: autoInit: only `autoInit` turns the per-action bar on, and only after the first `lvt:updated`. The timer starts only when the count goes from 0 to 1 and no bar is up. The count never goes below zero.",
+    "client state/change-auto-wirer.ts :: wireElements: the `<select>` loop tests `lvt-form:no-intercept` only, while the bound-field loop also accepts the old `lvt-no-intercept`. `detectAttributeBinding` matches any slot between the attributes of a checkbox or radio tag, not only `checked`. An `lvt-mod:debounce` on a wired field is ignored (300 ms stays).",
+    "client dom/redact.ts :: applyOutgoingRedaction: the entry's name is the element's `name`, or the redact field name. Only an input, textarea or select is redacted. The placeholder is still sent when `localStorage` fails. On the multipart path the placeholder is a JSON string (`redactFormData`).",
+    "client livetemplate-client.ts :: parseValue: rule 1 returns the trimmed text, and rule 4 returns the text untrimmed. Rule 1 also matches text that only starts with a large whole number, such as `99999999999999999999abc`.",
+    "core internal/send/message.go :: parseURLEncodedForm, parseMultipartForm, BuildActionFromValues, detectSubmitButtonName: for a form post the action is the first of `lvt-action`, `lvt-submitter`, and the one field with an empty value. Then mount.go :: applyFormAction runs `resolveSubmitButton` and `applyDefaultAction`. The name rules list only two of these five steps. A multipart post can also carry all data as JSON in a `data` field.",
+    "core mount.go :: handleWebSocket: the rate limit counts every frame before it is parsed, so `__ping__` and each `upload_chunk` use the same budget as actions.",
+    "core mount.go :: dispatchFromClient, remount, handleUploadStart, handleHTTP: the guard does not run for `__navigate__`, and it is skipped for a name with no method (`HasActionMethod`). It runs for `upload_start`, and for an HTTP multipart post under the name `upload`, where a refusal answers 403 or 404 before any part is read.",
+    "core mount.go :: handleHTTP: `__navigate__` and `__ping__` over HTTP answer 400. `Async` calls are dropped with a warning. On a WebSocket a failed render ends in `continue`, so the client gets no reply and a waiting form stays locked until the next message or a disconnect.",
+    "core mount.go :: handleWebSocket, second arm of `eventLoop:` (`connection.DispatchChan`) and handleDispatchedAction: actions that the server sends (a topic publish, `TriggerAction`, remount, sync, async completion) go through `h.dispatch` with no guard and no rate limit. Their reply is `sendUpdate`, with `success: true` and no `action`.",
+    "core mount.go :: handleWebSocket after a successful action: `ts.persist`, `processTopicPublishes`, `spawnAsyncWork` and `startStreams` run, and `recordAction` counts the action. The run rules name only the state, the errors and the pending flag.",
+    "core action.go :: GetFloatOk is in the Typed reads row but has no read rule. It accepts a number or a string that `strconv.ParseFloat` reads, so `1e3` is accepted.",
+    "core docs/guides/progressive-complexity.md shows `<div lvt-on:mouseenter=\"showTooltip\" lvt-on:mouseleave=\"hideTooltip\">`. The bullet on the four types that can never send could cite it beside lvt's templates.",
+    "Not run: the three example messages. They agree with the code as read (form `name`, the button of element rule 2, `data-id` through parseValue), but I did not run jsdom, because that needs a test file in the client repo."
+   ]
+  }
+ },
+ {
+  "key": "connection",
+  "draft": {
+   "path": "scratch/drafts2/connection.md",
+   "lines": 195,
+   "ruleSets": [
+    "Transport rules",
+    "Send rules",
+    "Heartbeat rules",
+    "Return rules",
+    "Link rules",
+    "Page-swap rules",
+    "Server set-up rules",
+    "Server message rules"
+   ],
+   "unverified": [
+    "Nothing was run: no client tests, no Go tests, no browser, no Docker. Every claim about behaviour comes from reading client v0.39.5 and core v0.39.7. `handcar check` passed on the file (3/3).",
+    "Read, not run (each is marked so in the section): after a page swap to another handler, the listeners keyed by the old wrapper id (window, click-away, focus-trap, focus/blur) stay and run beside the new ones.",
+    "Read, not run: `setupReactiveAttributeListeners` has no guard, so each `connect()` adds four more capture listeners to `document`. This was not in either study; I found it while checking the teardown list.",
+    "Read, not run: after a tab-return reconnect, focus restore and infinite scroll stay off (only `connect` calls `focusManager.attach` and `setupInfiniteScrollObserver`). The study verdict named this; I confirmed the call sites but did not see it happen in a browser.",
+    "Read, not run: during `performVisibilityReconnect` a message is dropped with `No transport available` while the HEAD probe runs, then goes over HTTP while the new socket is CONNECTING. The early queue (`pendingSends`) is only opened by `connect`.",
+    "Read, not run: HTTP replies never dispatch `lvt:updated`, so the per-action loading bar never counts down in HTTP mode or after a lost socket.",
+    "Read, not run: a failed POST (`sendHTTP`, `doSendHTTPMultipart`) only logs, and nothing releases the waiting form's lock.",
+    "Read, not run: with `autoReconnect` on, the reopened socket's first full tree merges into the old client tree, because that path runs no `resetSessionState`. I did not check whether any app sets `autoReconnect`; the section says only that it is off by default.",
+    "Read, not run: a ping that arrives over the server's rate limit (default 10 messages a second) gets the `_rate_limit` reply and no pong, so the client's pong deadline starts a reconnect. `TestPingIsSubjectToRateLimit` confirms the server half only.",
+    "Read, not run: Ctrl or Cmd click on an intercepted link navigates in place (the click listener in `dom/link-interceptor.ts :: setup` tests no modifier key).",
+    "Read, not run: `FormDisabler.enable` removes `disabled` from controls it did not lock, so after a reconnect a control the server rendered disabled is enabled until the first message.",
+    "Read, not run: with the heartbeat off, a socket that closes while the tab is visible is reopened only by a bfcache `pageshow`.",
+    "The `connecting -> idle` row (\"connect() throws\") is a simplification. I found only one way `WebSocketManager.connect` can throw (the `new WebSocket(url)` constructor); on a second `connect()` without a `disconnect()` the fields would not read as `idle` afterwards.",
+    "Server: I did not trace what `handleHTTP` answers when Mount fails on a denied topic over HTTP beyond seeing that the only `TopicForbiddenError` branch in mount.go is in `handleWebSocket`. The section therefore says only that an HTTP reply gets no error-envelope test in the client.",
+    "Server: 'Mount runs before the page and before each action' leaves out one exception I saw in `handleHTTP`: a request whose path ends in a known asset extension skips Mount unless the session is new.",
+    "Promise table: 'Broke before in' numbers were taken from client and core git log subjects. I confirmed with `gh` that these exist with matching titles: client #91, #99, #119, #142, #160, #168, #169; core #303, #571, #586, #594, #616; tinkerdown #257, #412. Client #58, #69, #72 and #192 were matched by commit subject only. I did not open the PR bodies.",
+    "Core #303 and #586 in the last promise row are my reading of what those issues broke (lifecycle context not cancelled on disconnect; a double socket close). They come from code comments in `handleWebSocket`, not from a study.",
+    "The tinkerdown #257 sentence follows the issue title and the digest's corrected account (HTTP fallback with no sign on the page). I did not read the issue body.",
+    "The field count (21 on `LiveTemplateClient`, 6 in transport/websocket.ts) is my own grouping from the class declaration. The study verdict quotes 17 fields from a measurement I could not find, so the two numbers differ.",
+    "The six state names (`idle`, `connecting`, `live`, `http`, `lost`, `reconnecting`) and the terms 'early queue', 'return triggers', 'page swap' and 'first-load lock' are new to the document. Each is defined where it first appears; the section says the state names are not in the code.",
+    "The section links to `#7-send` and `#8-decode` and names 'the Events stage' in plain text, because the sibling section's anchor is not in the document yet.",
+    "The study verdict's claims that I did not re-check and did not use: coverage numbers for untested functions (I only confirmed by grep that no test names `doSendHTTPMultipart`, `postUploadMultipart`, `postUploadStartHTTP`, `postUploadCompleteHTTP`, and that `sendNavigate` is mocked in tests/navigate.test.ts), and the lvt e2e reads of `ws` and `useHTTP`."
+   ]
+  },
+  "check": {
+   "checked": 172,
+   "corrections": [
+    {
+     "quote": "| `reconnecting` | A reconnect is in flight. | Into the early queue. | `reconnecting` true |",
+     "problem": "The other rows of this column state today's behaviour (the `idle` row quotes today's error string). This row states the target. Today no queue is open during a reconnect, as the section's own \"Not true today\" bullet says, so the table contradicts it.",
+     "evidence": "client/livetemplate-client.ts :: performVisibilityReconnect never sets `pendingSends`; only `connect` does (`this.pendingSends ??= []`). `send` tests `pendingSends` first and finds null.",
+     "replacement": "| `reconnecting` | A reconnect is in flight. | Into the early queue. Today no queue is open here: see **Not true today**. | `reconnecting` true |",
+     "severity": "misleading"
+    },
+    {
+     "quote": "During `performVisibilityReconnect` the queue stays null. A message sent while the probe runs is dropped with `No transport available`. A message sent while the new socket opens goes as an HTTP POST under send rule 4.",
+     "problem": "True only for a reconnect that starts from `live`. From `lost`, `useHTTP` stays true for the whole reconnect, so send rule 2 posts every message. It also leaves out a second drop window: the GET after a failed open.",
+     "evidence": "livetemplate-client.ts :: performVisibilityReconnect sets `useHTTP` only after `await this.webSocketManager.connect()`. transport/websocket.ts :: WebSocketManager.connect sets `this.transport = null` in its catch, then awaits `fetchInitialState`; `send` then sees `useHTTP` false and `readyState` undefined.",
+     "replacement": "During `performVisibilityReconnect` the queue stays null. From `live`, a message sent while the probe runs is dropped with `No transport available`. So is a message sent during the GET that follows a failed open. A message sent while the new socket opens goes as an HTTP POST under send rule 4. From `lost`, every message goes as an HTTP POST under send rule 2.",
+     "severity": "misleading"
+    },
+    {
+     "quote": "Three parts have a test each: `removes the old visibility handler on disconnect and re-registers on reconnect`, `stops the heartbeat on disconnect (no pings after teardown)`, and `cleans up stale event listeners from old wrapper ID` in `tests/navigation.test.ts`. Nothing compares the two lists.",
+     "problem": "The third test does not check `disconnect()`. It replaces `disconnect` with a no-op and checks that the page swap's `teardownForWrapper` removed the link listener key. A real third test of `disconnect()` exists in heartbeat.test.ts.",
+     "evidence": "client/tests/navigation.test.ts line 196: `jest.spyOn(client, \"disconnect\").mockImplementation(() => {})`, then asserts `document[\"__lvt_link_intercept_lvt-handler-a\"]` is undefined. tests/heartbeat.test.ts line 421: `disconnect() clears the lost state and the online listener`.",
+     "replacement": "Three parts have a test each: `removes the old visibility handler on disconnect and re-registers on reconnect`, `stops the heartbeat on disconnect (no pings after teardown)` and `disconnect() clears the lost state and the online listener`. `cleans up stale event listeners from old wrapper ID` in `tests/navigation.test.ts` checks the page swap's `teardownForWrapper`, with `disconnect` replaced by a mock. Nothing compares the two lists.",
+     "severity": "misleading"
+    },
+    {
+     "quote": "`tests/navigate.test.ts` and `tests/navigation.test.ts`, with `sendNavigate` replaced by a mock;",
+     "problem": "Only navigate.test.ts mocks `sendNavigate`. navigation.test.ts calls the real `handleNavigationResponse` and mocks `connect` (and in most tests `disconnect`).",
+     "evidence": "tests/navigate.test.ts line 54: `sendNavigateSpy = jest.fn().mockReturnValue(true)`. tests/navigation.test.ts line 19: `jest.spyOn(client, \"connect\").mockResolvedValue(undefined)`; no `sendNavigate` mock.",
+     "replacement": "`tests/navigate.test.ts`, with `sendNavigate` replaced by a mock, and `tests/navigation.test.ts`, with `connect` replaced by a mock;",
+     "severity": "nit"
+    },
+    {
+     "quote": "`handle_test.go :: TestMount_RunsOnWSReconnect`; `internal/session/registry_test.go :: TestConnectionRegistry_Unregister`",
+     "problem": "The registry test checks the registry's indexes on bare `Connection` values. It does not run `handleWebSocket` and does not look at the socket, so it does not check \"a connection that ends is unregistered and its socket closed once\". The tests that do are in close_user_test.go.",
+     "evidence": "livetemplate/close_user_test.go :: TestDisconnect_NoCloseWarning (a normal close logs no `WebSocket close error`, the #586 test) and TestDisconnect_LogsRemainingCount (`remaining_connections=0` after the only connection ends). Both were added in commit bd8aa5e0.",
+     "replacement": "`handle_test.go :: TestMount_RunsOnWSReconnect`; `close_user_test.go :: TestDisconnect_NoCloseWarning` and `TestDisconnect_LogsRemainingCount`; `internal/session/registry_test.go :: TestConnectionRegistry_Unregister` for the registry's indexes",
+     "severity": "gap"
+    },
+    {
+     "quote": "core #303, #586",
+     "problem": "Core #303 exists but is not a break of this promise. Mount ran on the connect. The issue is that Mount's context was `context.Background()`, so its work did not stop when the client left. #586 fits (the socket was closed twice).",
+     "evidence": "gh: core #303 \"WS lifecycleCtx uses context.Background() \u2014 Mount/OnConnect don't inherit request cancellation\"; core #586 \"normal WebSocket close logs 'use of closed network connection' warning\", cause: the handler closes the connection twice.",
+     "replacement": "core #586. Core #303 is near it: Mount and OnConnect did not stop when the client left.",
+     "severity": "nit"
+    },
+    {
+     "quote": "With the heartbeat off, a socket that closes while the tab is visible is reopened only by a return from the back-forward cache.",
+     "problem": "A link click also reopens it. With the socket closed, `canSendNavigate` is false, so every intercepted click fetches the page, and the page swap runs `disconnect` and `connect`.",
+     "evidence": "dom/link-interceptor.ts :: navigate falls through to `fetch` when `canSendNavigate()` is false; livetemplate-client.ts :: handleNavigationResponse then calls `this.disconnect()` and `this.connect(selector)`.",
+     "replacement": "With the heartbeat off, a socket that closes while the tab is visible is reopened only by a return from the back-forward cache or by a link click that swaps the page.",
+     "severity": "nit"
+    },
+    {
+     "quote": "A page swap to another handler changes the id, so the old window, click-away, focus-trap and focus listeners stay beside the new ones.",
+     "problem": "The list leaves out the autofocus observer, which is one of the seven. Its key also holds the wrapper id, and it is stored on the wrapper element, which the swap keeps.",
+     "evidence": "dom/event-delegation.ts :: setupAutofocusDelegation: `observerKey = \\`__lvt_autofocus_observer_${wrapperId}\\``, `(wrapperElement as any)[observerKey] = observer`. With a new id the old observer is not found and not disconnected.",
+     "replacement": "A page swap to another handler changes the id, so the old window, click-away, focus-trap and focus listeners and the old autofocus observer stay beside the new ones.",
+     "severity": "gap"
+    },
+    {
+     "quote": "A tick comes every 20 seconds.",
+     "problem": "The timer starts only when a socket opens (`onConnected`). A client whose first connect ends in `http` never has a tick. Heartbeat rule 3 can only fire after a socket was open once.",
+     "evidence": "livetemplate-client.ts: `startHeartbeat()` is called only from the `onConnected` callback in the constructor. The HTTP branch of `connect` does not call it.",
+     "replacement": "A tick comes every 20 seconds. The timer starts when a socket first opens, so a client that starts in `http` has no ticks.",
+     "severity": "gap"
+    },
+    {
+     "quote": "Shows the loading bar and disables every form control in the wrapper, from the start of the script until the first message.",
+     "problem": "The lock covers only controls inside a `<form>` in the wrapper. A button or input outside a form stays enabled.",
+     "evidence": "client/dom/form-disabler.ts: `CONTROLS = [\"input\",\"textarea\",\"select\",\"button\"].map((tag) => \\`:scope form ${tag}\\`)`.",
+     "replacement": "Shows the loading bar and disables every input, textarea, select and button inside a form in the wrapper, from the start of the script until the first message.",
+     "severity": "nit"
+    },
+    {
+     "quote": "The socket's address is the page's own path and query.",
+     "problem": "It is the live URL, a term the section first defines 94 lines later under **State** and uses before that in page-swap rule 3 and the promise table. The `wsUrl` option replaces the address whole.",
+     "evidence": "transport/websocket.ts :: getWebSocketUrl: `liveUrlOverride || options.liveUrl || \"/live\"`, and `if (baseUrl) return baseUrl` for `options.wsUrl`. The constructor sets `liveUrl` to `pathname + search`; `sendNavigate` and `handleNavigationResponse` call `setLiveUrl`.",
+     "replacement": "The socket's address is the live URL. That is the page's own path and query, kept up to date by `sendNavigate` and the page swap. The `wsUrl` option replaces it.",
+     "severity": "nit"
+    },
+    {
+     "quote": "Not one value today. Six fields and the socket's `readyState` spell it, as the state table below shows.",
+     "problem": "The state table uses five fields: `transportChosen`, `pendingSends`, `useHTTP`, `wsRetryFailures` and `reconnecting`. The sixth, `isInitialized`, names none of the six states.",
+     "evidence": "The \"Today's fields\" column of the state table in the draft; livetemplate-client.ts sets `isInitialized` only in `handleWebSocketPayload` and `resetSessionState`.",
+     "replacement": "Not one value today. Five fields and the socket's `readyState` spell it, as the state table below shows. A sixth, `isInitialized`, marks the first message.",
+     "severity": "nit"
+    },
+    {
+     "quote": "The server writes `X-LiveTemplate-WebSocket` on every response.",
+     "problem": "The upgrade answer does not carry it. The upgrader writes the handshake itself and leaves out the headers set on `w`.",
+     "evidence": "livetemplate/mount.go :: handleWebSocket comment: \"An upgrader writes the handshake itself and leaves out w's headers, so the cookies set on w go in by hand.\" Only `Set-Cookie` is passed to `Upgrade`.",
+     "replacement": "The server writes `X-LiveTemplate-WebSocket` on every HTTP response. The upgrade handshake does not carry it.",
+     "severity": "nit"
+    },
+    {
+     "quote": "The group travels in the `livetemplate-id` cookie.",
+     "problem": "True for an anonymous group only. For a signed-in user whose group is not an `anon-` group the server sets no cookie, and the group comes from the identity. \"Session group\" is also not defined in this section.",
+     "evidence": "mount.go :: setCookieIfNew: `if userID != \"\" && !strings.HasPrefix(groupID, anonGroupPrefix) { return }`. auth.go: AnonymousAuthenticator, \"All tabs in the same browser share data (same groupID)\".",
+     "replacement": "A session group is the set of requests that share stored state: by default all tabs of one browser. An anonymous group travels in the `livetemplate-id` cookie. A signed-in user's group comes from the identity.",
+     "severity": "nit"
+    },
+    {
+     "quote": "a probe, a page load, an action or a WebSocket upgrade",
+     "problem": "Term used before it is defined. \"Probe\" is never named as the HEAD request. Transport rule 1 describes the request and does not call it a probe.",
+     "evidence": "transport/websocket.ts :: checkWebSocketAvailability sends `fetch(liveUrl, { method: \"HEAD\" })`; mount.go :: handleHTTP returns at once for `http.MethodHead`.",
+     "replacement": "a probe (the HEAD request that asks if the handler takes WebSocket), a page load, an action or a WebSocket upgrade",
+     "severity": "nit"
+    },
+    {
+     "quote": "Mount runs before the page and before each action.",
+     "problem": "\"Mount\" is used here, and \"OnConnect\" later, with no definition. The page's word list and the Events draft do not define them either.",
+     "evidence": "docs/design/update-flow.md \"Words used on this page\" has no entry for Mount; grep for \"OnConnect\" in that file returns 0 lines.",
+     "replacement": "Mount is the controller method that loads the state for a request. It runs before the page and before each action. OnConnect is the controller method that runs once for each new WebSocket connection.",
+     "severity": "nit"
+    },
+    {
+     "quote": "`connect`: find the wrapper, drop an old socket, arm the event delegators, open the early queue, attach the attribute registry, start the transport choice",
+     "problem": "\"Event delegators\" and \"attribute registry\" are used with no definition. The Events draft calls them listeners and attribute handlers.",
+     "evidence": "livetemplate-client.ts :: connect calls `eventDelegator.setupEventDelegation()`, `setupWindowEventDelegation()` and `attachRegistryRoot(this.registryRoot)`.",
+     "replacement": "`connect`: find the wrapper, drop an old socket, arm the `document` and `window` listeners of the Events stage, open the early queue, run the page's attribute handlers (`attachRegistryRoot`), start the transport choice",
+     "severity": "nit"
+    },
+    {
+     "quote": "The first message arms the rest again: the client tree, the bound fields and the first-message step.",
+     "problem": "\"First-message step\" and \"bound fields\" are used with no definition. The same two terms appear again in the `applyServerResponse` bullet.",
+     "evidence": "livetemplate-client.ts :: handleWebSocketPayload, `if (!this.isInitialized)` block: hide the bar, enable the controls, remove `data-lvt-loading`, `openFromHash()`. state/change-auto-wirer.ts: `boundFields`, \"form fields with dynamic values\".",
+     "replacement": "The first message arms the rest again: the client tree, the bound fields and the first-message step. Bound fields are the form fields the client wires to send on change. The first-message step releases the first-load lock and opens the hash target.",
+     "severity": "nit"
+    },
+    {
+     "quote": "So an HTTP reply gets no error-envelope test,",
+     "problem": "\"Error envelope\" is not named where its format is shown (server set-up rule 9), so a new reader cannot link the two.",
+     "evidence": "livetemplate-client.ts :: handleWebSocketPayload: `if (errorEnvelope.type === \"error\")`; topic_runtime.go :: sendTopicForbiddenEnvelope.",
+     "replacement": "So an HTTP reply gets no test for an error message (`{\"type\":\"error\",...}`, as in server set-up rule 9),",
+     "severity": "nit"
+    },
+    {
+     "quote": "Mount and OnConnect run again, and state that is not tagged `lvt:\"persist\"` starts fresh.",
+     "problem": "The tag is used with no explanation. The page has no other mention of it.",
+     "evidence": "grep for \"persist\" in docs/design/update-flow.md returns 0 lines; mount.go :: restorePersistedState and persistState.",
+     "replacement": "Mount and OnConnect run again. A state field tagged `lvt:\"persist\"` is stored for the session group and comes back. Every other field starts fresh.",
+     "severity": "nit"
+    }
+   ],
+   "missingFromSection": [
+    "Client, livetemplate-client.ts :: connect (HTTP branch) against the constructor's `onConnected`: in `http` the client calls `options.onConnect` but dispatches no `lvt:connected`, does not remove `error` and `success` from the address, and starts no heartbeat. Those three run only when a socket opens.",
+    "Client, transport/websocket.ts :: fetchInitialState and livetemplate-client.ts :: connect: a failed first-tree GET returns null and only logs `Failed to fetch initial state`. No first message arrives, so the first-load lock (bar and disabled controls) stays on. After a reconnect the client tree is already forgotten, so later POST replies merge into an empty tree. Read, not run.",
+    "Client, livetemplate-client.ts :: performVisibilityReconnect (catch): when `webSocketManager.connect()` throws during a reconnect from `live`, the client is left with `useHTTP` false and no transport. Every send logs `No transport available`, and no tick or return trigger retries. Read, not run.",
+    "Client, livetemplate-client.ts :: disconnect and dom/link-interceptor.ts :: setup: after `disconnect()` the link click listener and the `popstate` listener stay (the popstate listener is never removed by any code path). A click or back/forward then fetches the page, and `handleNavigationResponse` connects again. Read, not run.",
+    "Client, livetemplate-client.ts :: handleWebSocketPayload: the reply entry sorts five message kinds before Decode sees a tree: the pong, the error message, `upload_progress`, the upload start reply and the upload complete reply. The \"Reply entry\" row names none of them.",
+    "Client, transport/websocket.ts :: WebSocketManager.connect (`onMessage`) and WebSocketTransport.send: a frame that is not JSON is dropped with the log `Failed to parse WebSocket message:`. `send` on a socket that is not open drops the data without an error.",
+    "Client, livetemplate-client.ts :: constructor and autoInit: the options `liveUrl`, `wsUrl`, `autoReconnect`, `reconnectDelay`, `onConnect`, `onDisconnect` and `onError` are inputs of this stage and are not in the Takes line. The wrapper attributes are read only in `autoInit`, so a client the app creates itself gets no first-load lock and the default heartbeat.",
+    "Client, livetemplate-client.ts :: getLiveUrl and transport/websocket.ts :: getLiveUrl, getWebSocketUrl: the three fallbacks differ. The client and the socket address fall back to `/live`; the probe and the first-tree GET fall back to the page's path and query.",
+    "Client, livetemplate-client.ts :: sendNavigate: it also sets the live URL in both places, so a later reconnect or POST uses the new query. For a repeated query key the last value wins, with a warning.",
+    "Client, dom/observer-manager.ts :: ensureUpdatedListener: infinite scroll frees its `load_more` hold on `lvt:updated`. HTTP replies dispatch no `lvt:updated`, so in `http` and `lost` only the timeout frees it. Read, not run.",
+    "Server, mount.go :: ServeHTTP: an upgrade request to a handler with WebSocket turned off gets 400 `WebSocket is disabled on this endpoint`. The set-up rules start after this test.",
+    "Server, mount.go :: handleWebSocket: after the upgrade a second capacity test runs (`h.limits.Acquire`). When it fails the server sends a close frame `Service at capacity` and ends. The upgrade itself can fail, for example on a disallowed Origin; the log is `WebSocket upgrade failed`.",
+    "Server, mount.go :: handleWebSocket: steps between the listed rules. After Register it subscribes to the group and user pub/sub channels. After Mount it stores the persist fields (`persistState`). After OnConnect it sends the publishes that Mount and OnConnect queued (`processTopicPublishes`). After the first tree it starts the streams (`startStreams`) and makes the rate limiter (default 10 messages a second, `template.go` `MessageRateLimit`).",
+    "Server, mount.go :: handleWebSocket (deferred calls): what runs when a connection ends. `callOnDisconnect`, `stopStreams`, the pub/sub unsubscribes, `releaseRelayedTopics`, `tempFileManager.RemoveSession`, `h.limits.Release`, then `Unregister`. The section never names OnDisconnect.",
+    "Server, mount.go :: handleWebSocket (`eventLoop:`, `case req := <-connection.DispatchChan`): the event loop has a second input beside frames. Dispatched actions from topics, tab sync and async completions run in the same loop, one at a time with the frames (`handleDispatchedAction`, `handleAsyncCompletion`).",
+    "Server, mount.go :: handleHTTP: rules the HTTP handler row leaves out. A request that is not a GET must pass the origin check or gets 403. `__navigate__` and `__ping__` in a POST get 400. For a state with persist fields, a GET on another path than the group's last GET starts from fresh state and drops the group's HTTP template copy (`httpLastPaths`). An asset request (`isKnownAssetExt`) runs no Mount unless the session is new. A method other than GET, HEAD or POST gets 405.",
+    "Server, mount.go :: handleHTTP (`JS client in HTTP mode`): the first tree in HTTP mode always has `meta.success` true and no `errors`, unlike the first tree of a WebSocket connect, which sets both from the connection's messages.",
+    "Server, mount.go :: handleHTTP and pendingMessages: a page load (GET) deletes the group's parked messages before it parks its own flash, so a reload does not bring back old errors. The Parked messages row gives only the 10 seconds."
+   ]
+  }
+ }
+]

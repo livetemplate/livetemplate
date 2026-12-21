@@ -1,0 +1,367 @@
+// Experiment: learn each slot's html/template escaping once per template, then
+// apply it per update with no template execution.
+package main
+
+import (
+	"bytes"
+	"fmt"
+	"html"
+	"html/template"
+	"io"
+	"os"
+	"reflect"
+	"strings"
+	texttemplate "text/template"
+	"text/template/parse"
+	"unsafe"
+)
+
+type D struct {
+	V any
+	L []any
+	B bool
+}
+
+var sideEffects int
+
+func userFuncs() template.FuncMap {
+	return template.FuncMap{"up": func(s any) string { sideEffects++; return strings.ToUpper(fmt.Sprint(s)) }}
+}
+
+// escapeOnce parses src and makes html/template escape it, without running any
+// user code: a root that calls the body only under {{if false}}.
+func escapeOnce(src string) (*template.Template, error) {
+	t, err := template.New("body").Funcs(userFuncs()).Parse(src)
+	if err != nil {
+		return nil, err
+	}
+	root, err := t.New("__lvt_escape").Parse(`{{if false}}{{template "body" .}}{{end}}`)
+	if err != nil {
+		return nil, err
+	}
+	if err := root.Execute(io.Discard, nil); err != nil {
+		return nil, err
+	}
+	return t.Lookup("body"), nil
+}
+
+// stdlibEscapers reads html/template's own escaper funcs out of the text
+// template it committed them to. Option A (unsafe); see report.
+func stdlibEscapers(t *template.Template) map[string]func(...any) string {
+	tf := reflect.ValueOf(t).Elem().FieldByName("text")
+	tt := (*texttemplate.Template)(tf.UnsafePointer())
+	common := reflect.ValueOf(tt).Elem().FieldByName("common").Elem()
+	ef := common.FieldByName("execFuncs")
+	ef = reflect.NewAt(ef.Type(), unsafe.Pointer(ef.UnsafeAddr())).Elem()
+	out := map[string]func(...any) string{}
+	for name, fn := range ef.Interface().(map[string]reflect.Value) {
+		if strings.HasPrefix(name, "_html_template_") || name == "_eval_args_" {
+			out[name] = fn.Interface().(func(...any) string)
+		}
+	}
+	return out
+}
+
+func textOf(t *template.Template) *texttemplate.Template {
+	return (*texttemplate.Template)(reflect.ValueOf(t).Elem().FieldByName("text").UnsafePointer())
+}
+
+// ---- a tiny walker standing in for core's walkAST/evaluator ----
+
+type walker struct {
+	esc   map[string]func(...any) string
+	funcs template.FuncMap
+	tmpls map[string]*parse.Tree
+	mode  string // "escaped": run escaped pipeline; "core": today's valueToString
+	slots []string
+}
+
+func field(dot any, names []string) any {
+	v := reflect.ValueOf(dot)
+	for _, n := range names {
+		for v.Kind() == reflect.Pointer || v.Kind() == reflect.Interface {
+			v = v.Elem()
+		}
+		v = v.FieldByName(n)
+	}
+	if !v.IsValid() {
+		return nil
+	}
+	return v.Interface()
+}
+
+func (w *walker) arg(n parse.Node, dot any) any {
+	switch a := n.(type) {
+	case *parse.DotNode:
+		return dot
+	case *parse.FieldNode:
+		return field(dot, a.Ident)
+	case *parse.StringNode:
+		return a.Text
+	}
+	panic(fmt.Sprintf("arg %T", n))
+}
+
+func (w *walker) call(name string, args []any) any {
+	if f, ok := w.esc[name]; ok {
+		return f(args...)
+	}
+	switch name {
+	case "html":
+		return texttemplate.HTMLEscaper(args...)
+	case "urlquery":
+		return texttemplate.URLQueryEscaper(args...)
+	}
+	fn := reflect.ValueOf(w.funcs[name])
+	in := []reflect.Value{}
+	for _, a := range args {
+		in = append(in, reflect.ValueOf(a))
+	}
+	return fn.Call(in)[0].Interface()
+}
+
+func (w *walker) pipe(p *parse.PipeNode, dot any) (val any, escaped bool) {
+	for i, cmd := range p.Cmds {
+		if id, ok := cmd.Args[0].(*parse.IdentifierNode); ok {
+			if w.mode == "core" && (strings.HasPrefix(id.Ident, "_html_template_")) {
+				continue
+			}
+			args := []any{}
+			for _, a := range cmd.Args[1:] {
+				args = append(args, w.arg(a, dot))
+			}
+			if i > 0 {
+				args = append(args, val)
+			}
+			val = w.call(id.Ident, args)
+			escaped = strings.HasPrefix(id.Ident, "_html_template_") || id.Ident == "_eval_args_"
+			continue
+		}
+		val = w.arg(cmd.Args[0], dot)
+	}
+	return val, escaped
+}
+
+// coreValueToString is internal/parse/eval.go :: valueToString as of v0.39.8.
+func coreValueToString(val any) string {
+	switch v := val.(type) {
+	case nil:
+		return ""
+	case template.HTML:
+		return string(v)
+	case template.URL:
+		return string(v)
+	case template.JS:
+		return string(v)
+	case template.CSS:
+		return string(v)
+	case template.HTMLAttr:
+		return string(v)
+	case string:
+		return html.EscapeString(v)
+	default:
+		return html.EscapeString(fmt.Sprint(v))
+	}
+}
+
+func (w *walker) walk(n parse.Node, dot any, b *bytes.Buffer) {
+	switch n := n.(type) {
+	case *parse.ListNode:
+		if n == nil {
+			return
+		}
+		for _, c := range n.Nodes {
+			w.walk(c, dot, b)
+		}
+	case *parse.TextNode:
+		b.Write(n.Text)
+	case *parse.ActionNode:
+		v, _ := w.pipe(n.Pipe, dot)
+		var s string
+		if w.mode == "escaped" {
+			s = v.(string) // the last command is always an escaper: a plain string
+		} else {
+			s = coreValueToString(v)
+		}
+		w.slots = append(w.slots, s)
+		b.WriteString(s)
+	case *parse.IfNode:
+		v, _ := w.pipe(n.Pipe, dot)
+		if t, _ := template.IsTrue(v); t {
+			w.walk(n.List, dot, b)
+		} else {
+			w.walk(n.ElseList, dot, b)
+		}
+	case *parse.WithNode:
+		v, _ := w.pipe(n.Pipe, dot)
+		if t, _ := template.IsTrue(v); t {
+			w.walk(n.List, v, b)
+		} else {
+			w.walk(n.ElseList, dot, b)
+		}
+	case *parse.RangeNode:
+		v, _ := w.pipe(n.Pipe, dot)
+		for _, it := range v.([]any) {
+			w.walk(n.List, it, b)
+		}
+	case *parse.TemplateNode:
+		var d any = dot
+		if n.Pipe != nil {
+			d, _ = w.pipe(n.Pipe, dot)
+		}
+		tr := w.tmpls[n.Name]
+		if tr == nil {
+			panic("no template " + n.Name)
+		}
+		w.walk(tr.Root, d, b)
+	default:
+		panic(fmt.Sprintf("node %T", n))
+	}
+}
+
+func actions(n parse.Node, out *[]string) {
+	switch n := n.(type) {
+	case *parse.ListNode:
+		if n == nil {
+			return
+		}
+		for _, c := range n.Nodes {
+			actions(c, out)
+		}
+	case *parse.ActionNode:
+		*out = append(*out, n.String())
+	case *parse.IfNode:
+		actions(n.List, out)
+		actions(n.ElseList, out)
+	case *parse.RangeNode:
+		actions(n.List, out)
+		actions(n.ElseList, out)
+	case *parse.WithNode:
+		actions(n.List, out)
+		actions(n.ElseList, out)
+	case *parse.TemplateNode:
+		*out = append(*out, n.String())
+	}
+}
+
+type tcase struct{ name, src string }
+
+func main() {
+	cases := []tcase{
+		{"href", `<a href="{{.V}}">x</a>`},
+		{"onclick", `<button onclick="f('{{.V}}')">b</button>`},
+		{"unquoted", `<div title={{.V}}>d</div>`},
+		{"text", `<p>{{.V}}</p>`},
+		{"quoted-attr", `<p title="{{.V}}">x</p>`},
+		{"srcset", `<img srcset="{{.V}}">`},
+		{"style-attr", `<p style="color: {{.V}}">x</p>`},
+		{"style-elem", `<style>p { color: {{.V}} }</style>`},
+		{"script", `<script>var a = {{.V}};</script>`},
+		{"script-str", `<script>var a = "{{.V}}";</script>`},
+		{"js-tmpl-lit", "<script>var a = `x${ {{.V}} }y{{.V}}`;</script>"},
+		{"attr-name", `<p {{.V}}="1">x</p>`},
+		{"textarea", `<textarea>{{.V}}</textarea>`},
+		{"title", `<title>{{.V}}</title>`},
+		{"url-query", `<a href="/s?q={{.V}}">x</a>`},
+		{"user-html-func", `<a href="{{.V | html}}">x</a><a href="{{html .V}}">y</a>`},
+		{"user-func", `<a href="{{up .V}}">x</a>`},
+		{"js-comment", `<script>/* {{.V}} */ var a=1;</script>`},
+		{"if-else", `{{if .B}}<a href="{{.V}}">{{else}}<a title="{{.V}}">{{end}}x</a>`},
+		{"range-key", `<ul>{{range .L}}<li data-key="{{.}}"><a href="{{.}}">{{.}}</a></li>{{end}}</ul>`},
+		{"with", `{{with .V}}<a href="{{.}}">{{.}}</a>{{end}}`},
+		{"tmpl-text", `{{define "l"}}<a href="{{.}}">{{.}}</a>{{end}}<p>{{template "l" .V}}</p>`},
+		{"tmpl-in-attr", `{{define "u"}}{{.}}{{end}}<a href="{{template "u" .V}}">x</a>`},
+	}
+	values := []any{
+		"ok",
+		"a+b",
+		`javascript:alert(1)`,
+		`');alert(1);//`,
+		`x onclick=alert(1)`,
+		`"><script>alert(1)</script>`,
+		template.URL(`javascript:alert(1)`),
+		template.URL(`<b onmouseover=alert(1)>u</b>`),
+		template.JS(`alert(1)`),
+		template.CSS(`red;background:url(x)`),
+		template.HTMLAttr(`onclick="alert(1)"`),
+		template.HTML(`<b>bold</b>`),
+		template.JSStr(`a'b`),
+		template.Srcset(`/a.png 1x`),
+		42,
+	}
+
+	fails, coreDiffs := 0, 0
+	for _, c := range cases {
+		et, err := escapeOnce(c.src)
+		if err != nil {
+			fmt.Printf("%-15s ESCAPE ERROR: %v\n", c.name, err)
+			continue
+		}
+		esc := stdlibEscapers(et)
+		tmpls := map[string]*parse.Tree{}
+		for _, at := range textOf(et).Templates() {
+			tmpls[at.Name()] = at.Tree
+		}
+		var acts []string
+		actions(et.Tree.Root, &acts)
+		fmt.Printf("%-15s %s\n", c.name, strings.Join(acts, "  "))
+		for _, v := range values {
+			d := D{V: v, L: []any{v, "z"}, B: true}
+			ref, err := template.Must(template.New("body").Funcs(userFuncs()).Parse(c.src)).Clone()
+			if err != nil {
+				panic(err)
+			}
+			var page bytes.Buffer
+			perr := ref.Execute(&page, d)
+			var upd, cur bytes.Buffer
+			func() {
+				defer func() {
+					if r := recover(); r != nil {
+						upd.WriteString(fmt.Sprintf("PANIC %v", r))
+					}
+				}()
+				(&walker{esc: esc, funcs: userFuncs(), tmpls: tmpls, mode: "escaped"}).walk(et.Tree.Root, d, &upd)
+			}()
+			func() {
+				defer func() { recover() }()
+				raw := template.Must(template.New("body").Funcs(userFuncs()).Parse(c.src))
+				rt := map[string]*parse.Tree{}
+				for _, at := range raw.Templates() {
+					rt[at.Name()] = at.Tree
+				}
+				(&walker{funcs: userFuncs(), tmpls: rt, mode: "core"}).walk(raw.Tree.Root, d, &cur)
+			}()
+			if perr != nil {
+				fmt.Printf("    %-40q page error: %v\n", v, perr)
+				continue
+			}
+			if page.String() != upd.String() {
+				fails++
+				fmt.Printf("    MISMATCH %T %q\n      page:   %s\n      update: %s\n", v, v, page.String(), upd.String())
+			}
+			if page.String() != cur.String() {
+				coreDiffs++
+			}
+		}
+		if c.name == "href" || c.name == "onclick" || c.name == "unquoted" || c.name == "text" {
+			for _, v := range []any{values[2], values[3], values[4], values[7]} {
+				d := D{V: v}
+				var page, upd, cur bytes.Buffer
+				template.Must(template.New("body").Parse(c.src)).Execute(&page, d)
+				(&walker{esc: esc, tmpls: tmpls, mode: "escaped"}).walk(et.Tree.Root, d, &upd)
+				raw := template.Must(template.New("body").Parse(c.src))
+				(&walker{tmpls: map[string]*parse.Tree{}, mode: "core"}).walk(raw.Tree.Root, d, &cur)
+				fmt.Printf("    %-34s page=%s\n    %-34s new =%s\n    %-34s core=%s\n", fmt.Sprintf("%T %q", v, v), page.String(), "", upd.String(), "", cur.String())
+			}
+		}
+	}
+	fmt.Printf("\nmismatches page vs per-slot escaping: %d\n", fails)
+	fmt.Printf("cases where today's valueToString differs from page: %d\n", coreDiffs)
+	fmt.Printf("user func side effects during escapeOnce: see below\n")
+	sideEffects = 0
+	_, _ = escapeOnce(`<a href="{{up .V}}">x</a>`)
+	fmt.Printf("  calls of up() while escaping: %d\n", sideEffects)
+	if fails > 0 {
+		os.Exit(1)
+	}
+}

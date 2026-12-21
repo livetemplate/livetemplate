@@ -1,0 +1,212 @@
+{
+ "note": "Data that trace.json must hold. Move each entry there, then delete this block.",
+ "about": {
+  "writtenByHand": [
+   "stages.*.decisions",
+   "stages.*.no",
+   "stages.*.check",
+   "stages.*.waste",
+   "fault",
+   "serverCopyForm",
+   "startNote"
+  ],
+  "calculated": [
+   "the sizes of the message parts",
+   "the data of the app",
+   "the server copy",
+   "the browser copy"
+  ]
+ },
+ "stepInfo": [
+  {
+   "id": "today",
+   "label": "Today",
+   "adds": "You can read the click and the message in the network tab of the browser. The code decides all the rest, and records nothing."
+  },
+  {
+   "id": "M0",
+   "label": "M0",
+   "adds": "A security fix. It is first, because it protects the users of your apps. The tool shows the same as today."
+  },
+  {
+   "id": "M0b",
+   "label": "M0b",
+   "adds": "The first version of this tool, with example data. The click and the messages are the first real data in it. For your app, it shows only real data."
+  },
+  {
+   "id": "M1",
+   "label": "M1",
+   "adds": "Tests compare the page with the correct page, for saved updates and for random templates. M1 also fixes lists that lose rows. The tool shows the same as today."
+  },
+  {
+   "id": "M1b",
+   "label": "M1b",
+   "adds": "Your apps move to the newest versions. After that, their tests can find a bug before each release. The tool shows the same as today."
+  },
+  {
+   "id": "M2",
+   "label": "M2",
+   "adds": "The tool knows if an update is wrong, because it compares the page with the correct page. Diff, Retain and Change the page record each rule: yes, or no and the reason."
+  },
+  {
+   "id": "M3a",
+   "label": "M3a",
+   "adds": "Each slot has its name from the template. The check of Build can run."
+  },
+  {
+   "id": "M3b",
+   "label": "M3b",
+   "adds": "The tool names the server stage with the fault, and marks the rule that explains it. It also shows data that did not change. Build records its rules."
+  },
+  {
+   "id": "M4",
+   "label": "M4",
+   "adds": "The browser stages record their rules and their values. All six checks can run."
+  },
+  {
+   "id": "M5",
+   "label": "M5",
+   "adds": "The click, the action and the message to the browser record their rules. You also see the state of the connection, and the reply. The circle is complete."
+  },
+  {
+   "id": "M6",
+   "label": "M6",
+   "adds": "The tool is complete. Each rule gets a color from the random tests. M6 adds no record."
+  }
+ ],
+ "stages": {
+  "diff": {
+   "does": "Compares the new tree with the old server copy.",
+   "promise": "The old server copy plus the changes is equal to the new tree.",
+   "check": {
+    "compares": "The old server copy, plus the changes"
+   }
+  },
+  "retain": {
+   "does": "Keeps the new tree as the new server copy."
+  },
+  "merge": {
+   "ruleGroups": {
+    "v": {
+     "rules": {
+      "v1": {
+       "when": "The change is: remove a row"
+      },
+      "v2": {
+       "when": "The change is: update a row"
+      },
+      "v3": {
+       "when": "The change is: add rows"
+      },
+      "v4": {
+       "when": "The change is: a new order"
+      }
+     }
+    }
+   }
+  }
+ },
+ "updates": {
+  "2": {
+   "stages": {
+    "diff": {
+     "decisions": {
+      "l3": {
+       "code": {
+        "func": "generateInsertionOps",
+        "file": "internal/diff/range_ops.go",
+        "line": 718,
+        "url": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/diff/range_ops.go#L718"
+       }
+      }
+     },
+     "no": {
+      "l1": {
+       "code": {
+        "func": "generateStreamRemovalOps",
+        "file": "internal/diff/range_ops.go",
+        "line": 457,
+        "url": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/diff/range_ops.go#L457"
+       }
+      },
+      "l2": {
+       "code": {
+        "func": "generateStreamUpdateOps",
+        "file": "internal/diff/range_ops.go",
+        "line": 473,
+        "url": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/diff/range_ops.go#L473"
+       }
+      },
+      "l4": {
+       "code": {
+        "func": "GenerateRangeStreamOperations",
+        "file": "internal/diff/range_ops.go",
+        "line": 258,
+        "url": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/diff/range_ops.go#L258"
+       }
+      }
+     }
+    }
+   }
+  },
+  "3": {
+   "stages": {
+    "diff": {
+     "decisions": {
+      "l2": {
+       "code": {
+        "func": "generateStreamUpdateOps",
+        "file": "internal/diff/range_ops.go",
+        "line": 473,
+        "url": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/diff/range_ops.go#L473"
+       }
+      }
+     },
+     "no": {
+      "l1": {
+       "code": {
+        "func": "generateStreamRemovalOps",
+        "file": "internal/diff/range_ops.go",
+        "line": 457,
+        "url": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/diff/range_ops.go#L457"
+       }
+      },
+      "l3": {
+       "code": {
+        "func": "generateInsertionOps",
+        "file": "internal/diff/range_ops.go",
+        "line": 718,
+        "url": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/diff/range_ops.go#L718"
+       }
+      },
+      "l4": {
+       "code": {
+        "func": "GenerateRangeStreamOperations",
+        "file": "internal/diff/range_ops.go",
+        "line": 258,
+        "url": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/diff/range_ops.go#L258"
+       }
+      }
+     },
+     "waste": {
+      "rule": "l2",
+      "text": "The old server copy had only a hash of each row. Thus, Diff cannot see which value changed, and it sends all the values of the row."
+     }
+    }
+   }
+  },
+  "4": {
+   "stages": {
+    "diff": {
+     "check": {
+      "text": "The old server copy plus the changes has the rows 1, 3. The new tree has the rows 3, 1."
+     }
+    }
+   },
+   "fault": {
+    "later": "LiveTemplate v0.39.7 corrects this. The rule now compares only the rows that stay.",
+    "why": "Only one rule can send a new order. It said no, because it needs the same rows in both lists. But row 2 is only in the old list."
+   }
+  }
+ }
+}

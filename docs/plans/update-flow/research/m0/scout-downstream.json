@@ -1,0 +1,269 @@
+{
+ "summary": "Downstream scout for M0. Core CI already ran tinkerdown's browser suite against core v0.39.8 and it passed, with two tests skipped and the old embedded client bundle (RAN). A scratch copy of tinkerdown also builds and vets clean on v0.39.8 with no source change (RAN). lvt has five pinned core versions to move, plus two kits that resolve \"latest\", and nothing tests the lvtpb pin. The docs repo needs four bumps: TINKERDOWN_REF, its root go.mod, the separate pocketbase-todos module, and a deploy on merge to main. GitHub's temporary private fork runs no Actions and no status checks, and merging from it makes the fix public at once. So the release sequence must be scripted to keep the gap between merge and tag short, and no lvt, tinkerdown or docs branch may be pushed before core is tagged.",
+ "design": "RELEASE ORDER (what each step waits for):\n0. Before anything is public: run every suite on this machine.\n   - Core: go test ./..., the new context test and bench_gate.\n   - lvt Chrome test: run it against a local checkout of the advisory branch with a scratch go.work, `GOWORK=<scratch>/go.work go test -tags=browser -run TestE2E_<Escape> -count=1 ./e2e/`. The memory note reference_scratch_gowork_core_worktree_e2e has the recipe.\n   - tinkerdown: its whole suite, using a -modfile replace to the core checkout.\n   - docs: its e2e on port 8080.\n   Nothing goes to a public branch. Core cross-repo-test.yml has a \"Use matching LVT/docs branch\" step, and it only works with a public branch of the same name, so it cannot be used here.\n1. client (only if the data-lvt-redact fix ships in M0):\n   - Use a separate repository advisory on livetemplate/client (npm ecosystem). Advisories are per repository.\n   - Release a PATCH, 0.39.7. client/scripts/release.sh refuses a major.minor ahead of core.\n   - Wait until `npm view @livetemplate/client versions` lists it and jsDelivr serves the file. A request made too early caches a 404.\n2. core (advisory on livetemplate/livetemplate, ecosystem go, package github.com/livetemplate/livetemplate, patched version = the new tag):\n   - If step 1 ran, the fork's single PR must also move client_assets.go :: ClientVersion to 0.39.7. scripts/release.sh :: check_client_pin refuses a release whose pin trails the newest published client.\n   - Write the curated CHANGELOG [Unreleased] only in the private tree.\n   - Sequence: merge the one PR into the fork's main, then `git pull`, then at once `printf '1\\ny\\n' | bash scripts/release.sh`. Tests take up to 300s before the tag. Then `gh release view vX`, then `go list -m github.com/livetemplate/livetemplate@vX` to warm the Go module proxy.\n   - Then PATCH /repos/livetemplate/livetemplate/security-advisories/{ghsa} with state=published (and request a CVE if you want one).\n   - Option to remove the gap entirely (owner question): don't press the merge button. Run release.sh on local main, which holds the fix commit. publish_github pushes main and the tag in the same step. Then publish the advisory, which deletes the fork.\n3. lvt (waits for the core tag on the proxy):\n   - One PR moves: root go.mod, lvtpb/go.mod, lvtpb/e2e/go.mod, e2e/template-go.mod (+ template-go.sum), internal/kits/system/multi/templates/app/go.mod.tmpl.\n   - The same PR adds the Chrome escaping test and any regenerated goldens.\n   - `printf '1\\ny\\n' | bash scripts/release.sh`. It also tags lvtpb/ and components/, and pins components to the previous tag.\n   - The single and simple kits say `latest`, so their new apps get the fix as soon as core is tagged.\n   - Pocketbase apps get it only through this release, because commands/new_pocketbase.go :: lvtpbVersion pins lvtpb to the binary's own version.\n4. tinkerdown (waits for the core tag; does not need lvt):\n   - Bump go.mod core v0.25.13 to vX. lvt/components can stay at v0.2.0.\n   - Run `make test` (30m, browser) and `go test -tags=ci -skip='E2E|e2e' ./...`.\n   - If the client went to 0.39.7: `make build-client`, commit internal/assets/client/*, and check vocabulary.go with TestKnownAttributesAreReal. tinkerdown's vocabulary.go names lvt-redact.\n   - Release with `bash ./release.sh 0.12.4`. This tags, and the tag triggers cli-release.yml.\n5. docs (waits for steps 2, 3 and 4):\n   - Bump Dockerfile ARG TINKERDOWN_REF v0.12.3 to v0.12.4. It clones that tag, so the tag must exist.\n   - Bump go.mod core v0.38.0 to vX, and lvt v0.11.0 to the new lvt (optional).\n   - Bump examples/pocketbase-todos/go.mod: core v0.32.0, lvt and lvtpb v0.7.2.\n   - Merging to main deploys production (deploy.yml on push to main). docs release.sh only tags, and it is run as `bash ./release.sh`.\n6. handcar: no change in M0.\n\nBefore any public push, run the docs e2e against the local Docker stack on -p 8080:8080, with `GOWORK=off E2E_BASE_URL=http://127.0.0.1:8080 go test ./e2e/...`. cmd/site's WithAllowedOrigins list rejects form posts from other ports.",
+ "alternatives": [
+  {
+   "option": "Develop the fix as a normal public PR and use core's cross-repo CI with matching lvt/docs branches",
+   "rejected_because": "The PR and the matching branches (Chrome test, goldens) show the hole before the release. The owner chose the private advisory on 2026-12-20."
+  },
+  {
+   "option": "Merge from the advisory fork with the GitHub button, then release",
+   "rejected_because": "Not rejected, but it opens a public window: the fix is on core main until release.sh finishes, with up to 300s of tests before the tag. Running release.sh on local main pushes main and the tag together and removes the window. Owner picks."
+  },
+  {
+   "option": "Release core first, then the client redact fix",
+   "rejected_because": "Then core's ClientVersion trails the client, so the next core release is blocked by check_client_pin, and ClientScriptURL users don't get the client fix until a second core release. Client patch first, then core, takes one round."
+  },
+  {
+   "option": "One advisory that covers core and client",
+   "rejected_because": "Repository advisories belong to one repository. The client fix is npm and lives in livetemplate/client, so it gets its own advisory or a plain fix, as the owner decides."
+  },
+  {
+   "option": "Wait for lvt before releasing tinkerdown",
+   "rejected_because": "tinkerdown depends only on core and lvt/components v0.2.0, which needs core >= v0.9.0, so it can release right after core."
+  }
+ ],
+ "files": [
+  {
+   "path": "lvt/go.mod",
+   "symbols": "require github.com/livetemplate/livetemplate v0.39.0",
+   "change": "bump to the fixed core tag",
+   "exists": true
+  },
+  {
+   "path": "lvt/lvtpb/go.mod",
+   "symbols": "require livetemplate v0.39.0",
+   "change": "bump; no test guards this pin",
+   "exists": true
+  },
+  {
+   "path": "lvt/lvtpb/e2e/go.mod",
+   "symbols": "require livetemplate v0.39.0",
+   "change": "bump",
+   "exists": true
+  },
+  {
+   "path": "lvt/e2e/template-go.mod",
+   "symbols": "Docker base image go.mod (e2e/Dockerfile.base COPY)",
+   "change": "bump + regenerate template-go.sum",
+   "exists": true
+  },
+  {
+   "path": "lvt/internal/kits/system/multi/templates/app/go.mod.tmpl",
+   "symbols": "livetemplate v0.39.0",
+   "change": "bump; single/simple kits say `latest` and need no change",
+   "exists": true
+  },
+  {
+   "path": "lvt/internal/kits/go_mod_version_test.go",
+   "symbols": "TestGoModTemplatesMatchLivetemplateVersion",
+   "change": "none; it checks the kit templates and e2e/template-go.mod against root go.mod, but not lvtpb/go.mod (possible addition)",
+   "exists": true
+  },
+  {
+   "path": "lvt/e2e/<escaping>_test.go",
+   "symbols": "//go:build browser; e2etest.SetupDockerChrome, NewConsoleLogger, RecordWSFrames, NewServerLogger (pattern: e2e/form_checkbox_reset_test.go :: TestForm_SuccessResetsCheckboxes)",
+   "change": "new? Chrome test: an in-process livetemplate.New server, first render then live update for href, unquoted attr, onclick, style, script, title, each with a plain string and each typed value",
+   "exists": false
+  },
+  {
+   "path": "lvt/scripts/release.sh",
+   "symbols": "pin_components, nested_gomods, commit_and_tag",
+   "change": "none; run `printf '1\\ny\\n' | bash scripts/release.sh` (--dry-run first)",
+   "exists": true
+  },
+  {
+   "path": "tinkerdown/go.mod",
+   "symbols": "livetemplate v0.25.13, lvt/components v0.2.0",
+   "change": "bump core to the fix; components can stay",
+   "exists": true
+  },
+  {
+   "path": "tinkerdown/internal/assets/client/tinkerdown-client.browser.js",
+   "symbols": "embedded bundle, client 0.39.5 per client/package-lock.json",
+   "change": "rebuild with `make build-client` only if the client 0.39.7 redact fix ships",
+   "exists": true
+  },
+  {
+   "path": "tinkerdown/examples/markdown-data-bookmarks/index.md",
+   "symbols": "<a href=\"{{.URL}}\"> in range .Data",
+   "change": "none; exposed data path, a good tinkerdown e2e case",
+   "exists": true
+  },
+  {
+   "path": "tinkerdown/cmd/tinkerdown/commands/templates/api-explorer/index.md",
+   "symbols": "<a href=\"{{.html_url}}\">",
+   "change": "none; exposed (GitHub API data)",
+   "exists": true
+  },
+  {
+   "path": "tinkerdown/internal/security/markup.go",
+   "symbols": "comment above var urlAttributes; UnsafeTemplate; StrictCSP",
+   "change": "fix the comment that says html/template rewrites unsafe URLs at render time; untrue for updates before M0",
+   "exists": true
+  },
+  {
+   "path": "tinkerdown/internal/server/server.go",
+   "symbols": "StrictCSP set only when s.remotePage",
+   "change": "none; local pages have no CSP, so they are exposed",
+   "exists": true
+  },
+  {
+   "path": "tinkerdown/release.sh",
+   "symbols": "tags vX and pushes; tag triggers .github/workflows/cli-release.yml",
+   "change": "none; `bash ./release.sh 0.12.4`",
+   "exists": true
+  },
+  {
+   "path": "docs/Dockerfile",
+   "symbols": "ARG TINKERDOWN_REF=v0.12.3",
+   "change": "bump to the new tinkerdown tag",
+   "exists": true
+  },
+  {
+   "path": "docs/go.mod",
+   "symbols": "livetemplate v0.38.0, lvt v0.11.0, lvt/components v0.10.0",
+   "change": "bump core (and lvt)",
+   "exists": true
+  },
+  {
+   "path": "docs/examples/pocketbase-todos/go.mod",
+   "symbols": "livetemplate v0.32.0, lvt v0.7.2, lvt/lvtpb v0.7.2",
+   "change": "bump; separate module, run by the pocketbase-e2e job in build.yml",
+   "exists": true
+  },
+  {
+   "path": "docs/content/recipes/how-this-site-works.md",
+   "symbols": "<a href=\"{{.HtmlUrl}}\"> (GitHub releases REST source, served by tinkerdown)",
+   "change": "none; the live site is exposed through tinkerdown v0.12.3 / core v0.25.13 until TINKERDOWN_REF moves",
+   "exists": true
+  },
+  {
+   "path": "livetemplate/client_assets.go",
+   "symbols": "ClientVersion = \"0.39.6\"",
+   "change": "set to 0.39.7 in the advisory PR only if the client redact patch ships first",
+   "exists": true
+  }
+ ],
+ "assumptions_to_verify": [
+  "The M0 brief says tinkerdown's browser tests have not run on the fixed core line. That is wrong for v0.39.8. Core run 50628227034 (push to main at e54d903d = v0.39.8) passed 'Run Tinkerdown browser E2E tests' with a replace to ../livetemplate. Two caveats: it skips TutorialNavigation|TestLvtSourcePostgres, and the embedded bundle stays 0.39.5. Rerun on the fixed core itself before the tinkerdown release.",
+  "The M0 brief says every new lvt app starts on v0.39.0. That is only partly true. The single and simple kits use `latest`. The multi kit, the lvtpb pin (pocketbase apps through lvtpbVersion) and the e2e base image pin v0.39.0.",
+  "internal/generator/templates/app/go.mod.tmpl has no core line and looks unused: internal/generator/project.go loads go.mod.tmpl through kitLoader.LoadKitTemplate. Confirm before you ignore it.",
+  "Whether M0 changes any bytes in lvt's TestTemplate_E2E_CompleteRenderingSequence goldens. If it does, core main is expected red after the merge until lvt bumps (reference_crossrepo_wireformat_lockstep).",
+  "Whether the client data-lvt-redact fix is a security issue (its own advisory) or a plain public patch. That decides whether it can ship as a normal public PR before core."
+ ],
+ "acceptance": [
+  "lvt: `GOWORK=off go test ./internal/kits/ -run TestGoModTemplatesMatchLivetemplateVersion` passes after the bump",
+  "lvt: `GOWORK=<scratch go.work> go test -tags=browser -run TestE2E_<escaping> -count=1 ./e2e/` is red on core v0.39.8 and green on the advisory branch (local only)",
+  "lvt: `cd lvtpb && GOWORK=off GOTOOLCHAIN=auto go test ./...` on the bumped pin",
+  "tinkerdown: `GOWORK=off go build ./... && go vet ./...` on the fixed core (did this on v0.39.8: pass)",
+  "tinkerdown: `make test` (go test -v -timeout 30m ./..., browser) and `go test -race -tags=ci -skip='E2E|e2e' ./...` on the fixed core",
+  "docs: `GOWORK=off E2E_BASE_URL=http://127.0.0.1:8080 go test ./e2e/...` against the Docker stack built with the new TINKERDOWN_REF on -p 8080:8080",
+  "docs: `cd examples/pocketbase-todos && GOWORK=off go test ./... -count=1`",
+  "core: `bash scripts/release.sh --dry-run` passes check_client_pin before the real run",
+  "advisory: `gh api repos/livetemplate/livetemplate/security-advisories/{ghsa}` shows state=published with patched_versions set, only after `gh release view vX` succeeds"
+ ],
+ "risks": [
+  "Public before the release. Any public branch, PR, issue or commit in lvt, tinkerdown or docs that carries the escaping test, the goldens or a pin to the unreleased fix shows the hole. The private fork runs no Actions and no status checks, and branch protection does not apply there. So every suite runs locally, and downstream PRs open only after the core tag and the advisory publish.",
+  "A window between merge and tag. The advisory's merge button puts the fix on public core main before release.sh tags it, and the script runs up to 300s of tests first. Pushing main and the tag together from local main with release.sh avoids the window.",
+  "The live docs site stays exposed after the core release. Its releases feed sends GitHub API data into href through tinkerdown v0.12.3 (core v0.25.13), with no CSP on local pages. It stays open until tinkerdown releases and TINKERDOWN_REF moves. Plan steps 2, 4 and 5 for the same session."
+ ],
+ "questions_for_owner": [
+  "Should the core release merge from the advisory fork with the GitHub button, which leaves a public window until the tag? Or should release.sh run on local main and push main and the tag together, then publish the advisory, which deletes the fork?",
+  "Is the client data-lvt-redact fix a security fix that needs its own advisory on livetemplate/client, or a plain patch? Does it ship first as 0.39.7, so that core's ClientVersion moves in the same advisory PR?",
+  "Should an lvt test also guard lvtpb/go.mod's core pin? TestGoModTemplatesMatchLivetemplateVersion does not cover it.",
+  "Request a CVE through the advisory, and also file a Go vulndb report? go.dev says GHSA-based entries arrive as UNREVIEWED, and that the report form is the documented route."
+ ],
+ "evidence": [
+  {
+   "claim": "lvt pins core v0.39.0 in five places; single and simple kits say latest",
+   "how": "read",
+   "detail": "lvt/go.mod, lvtpb/go.mod, lvtpb/e2e/go.mod, e2e/template-go.mod, internal/kits/system/multi/templates/app/go.mod.tmpl = v0.39.0; internal/kits/system/{single,simple}/templates/app/go.mod.tmpl = latest; components/go.mod = v0.28.0"
+  },
+  {
+   "claim": "TestGoModTemplatesMatchLivetemplateVersion checks the kit templates and e2e/template-go.mod only",
+   "how": "read",
+   "detail": "lvt/internal/kits/go_mod_version_test.go walks systemKits 'system' for go.mod.tmpl plus e2e/template-go.mod; it does not check lvtpb/go.mod"
+  },
+  {
+   "claim": "Pocketbase apps pin lvtpb to the lvt binary version",
+   "how": "read",
+   "detail": "lvt/commands/new_pocketbase.go :: newPocketBase runs `go get lvtpb@lvtpbVersion()` then `go mod tidy`"
+  },
+  {
+   "claim": "lvt browser tests use build tag browser, Docker Chrome and LVT_LOCAL_CLIENT_JS",
+   "how": "read",
+   "detail": "lvt/e2e/form_checkbox_reset_test.go :: TestForm_SuccessResetsCheckboxes; lvt/testing/chrome.go reads LVT_LOCAL_CLIENT_JS; Makefile test-browser = GOWORK=off go test -v -timeout=5m -tags=browser ./e2e/..."
+  },
+  {
+   "claim": "Generated apps put a stored file value into href and src",
+   "how": "read",
+   "detail": "lvt/internal/kits/system/{single,multi}/components/detail.tmpl (IsFile href, IsImage src). The value is usually a server-written upload path, so exposure is low"
+  },
+  {
+   "claim": "tinkerdown builds and vets on core v0.39.8 with no source change",
+   "how": "ran",
+   "detail": "git archive HEAD into the scratch folder; go mod edit -require livetemplate@v0.39.8; GOWORK=off go mod tidy, go build ./..., go vet ./... all exit 0; the only go.mod diff is the core line; the copy was deleted afterwards"
+  },
+  {
+   "claim": "tinkerdown's browser suite passed against core v0.39.8 in core CI",
+   "how": "ran",
+   "detail": "gh run view 50628227034 (cross-repo-test.yml, push main, headSha e54d903d = v0.39.8): 'Run Tinkerdown browser E2E tests' success; it skips TutorialNavigation|TestLvtSourcePostgres; the embedded bundle is not rebuilt"
+  },
+  {
+   "claim": "tinkerdown embeds client 0.39.5",
+   "how": "read",
+   "detail": "client/package-lock.json node_modules/@livetemplate/client 0.39.5; last bundle commit 84098d3 'use @livetemplate/client 0.39.5'"
+  },
+  {
+   "claim": "tinkerdown exposed templates and the wrong safety comment",
+   "how": "read",
+   "detail": "examples/markdown-data-bookmarks/index.md href={{.URL}}; cmd/tinkerdown/commands/templates/api-explorer/index.md href={{.html_url}}; docs/sources/json.md href={{.url}}; internal/security/markup.go comment above urlAttributes; StrictCSP only when s.remotePage in internal/server/server.go"
+  },
+  {
+   "claim": "tinkerdown release script",
+   "how": "read",
+   "detail": "tinkerdown/release.sh <version> tags vX and pushes; the tag triggers .github/workflows/cli-release.yml; latest tag v0.12.3"
+  },
+  {
+   "claim": "docs pins",
+   "how": "read",
+   "detail": "docs/go.mod core v0.38.0, lvt v0.11.0, components v0.10.0; Dockerfile ARG TINKERDOWN_REF=v0.12.3 (git clone --branch); examples/pocketbase-todos/go.mod core v0.32.0, lvt/lvtpb v0.7.2; deploy.yml deploys production on push to main; release.sh only tags"
+  },
+  {
+   "claim": "The docs site page sends outside data into href",
+   "how": "read",
+   "detail": "docs/content/recipes/how-this-site-works.md <a href=\"{{.HtmlUrl}}\"> from the GitHub releases source"
+  },
+  {
+   "claim": "Core release order coupling",
+   "how": "read",
+   "detail": "livetemplate/scripts/release.sh :: check_client_pin; publish_github pushes the branch and the tag, then gh release create; build_and_test runs GOWORK=off go test ./... -timeout=300s before the tag; client_assets.go ClientVersion=0.39.6"
+  },
+  {
+   "claim": "Core cross-repo CI tests lvt, docs and tinkerdown against core, using a matching public branch name",
+   "how": "read",
+   "detail": "livetemplate/.github/workflows/cross-repo-test.yml jobs: Test LVT/Docs Examples/Tinkerdown against Core Changes, with 'Use matching LVT/docs branch if available' steps"
+  },
+  {
+   "claim": "Cross-repo CI is green on core main",
+   "how": "ran",
+   "detail": "gh run list --workflow cross-repo-test.yml -L 5: all success on 2026-12-20"
+  },
+  {
+   "claim": "Temporary private fork rules",
+   "how": "read",
+   "detail": "docs.github.com collaborating-in-a-temporary-private-fork: no CI or status checks, no branch protection, all PRs merged together from the advisory, only one PR to main, admins merge; publishing deletes the fork"
+  },
+  {
+   "claim": "Advisory REST endpoints",
+   "how": "read",
+   "detail": "POST /repos/{o}/{r}/security-advisories; PATCH .../{ghsa_id} state=published|closed|draft; POST .../{ghsa_id}/cve; POST .../{ghsa_id}/forks; vulnerabilities[].package{ecosystem:go|npm,name}, vulnerable_version_range, patched_versions"
+  },
+  {
+   "claim": "Go vulndb takes in GHSAs as UNREVIEWED; the report form is the documented maintainer route",
+   "how": "read",
+   "detail": "go.dev/doc/security/vuln/database"
+  }
+ ]
+}

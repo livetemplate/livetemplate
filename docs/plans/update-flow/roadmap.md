@@ -1,0 +1,221 @@
+# Roadmap: make updates easy to understand
+
+When the data of an app changes, LiveTemplate sends only the changes to the browser. We call this an update.
+
+The code for updates is difficult to understand, because we added one fix at a time. When an update is incorrect, the code does not show where the bug is. A fix in one location can also break a different location.
+
+The goal is a tool that shows the full path of an update as a clean picture, on the server and in the browser. The tool can show only what the code records. If the picture of a stage is not clean, the code of that stage is not clear, and I fix the code.
+
+I made a [mockup of this tool](m6.md#what-you-see) first, with data from a real app. Then I made a list of the data that each step must record for the tool. The finished tool must look like the mockup.
+
+I make the first version of the tool immediately after the security fix, with example data. The steps M2 to M5 replace this data with real data. A [list of 52 lines](m0b.md#from-red-to-green) shows the progress: a line is red until the code records its data correctly, and then it is green.
+
+This roadmap has ten steps. They fix bugs, move your apps to the new versions, make the code clear and fill the tool with real data. The page [How an update works](../../design/update-flow.md) describes the code after the last step.
+
+The work is successful when these two conditions are true:
+
+- All browser tests of your apps pass.
+- As a test, I put a bug into the code. A person who does not know the code finds it with the tool, and with no other help.
+
+In these pages, "you" are the owner of the projects. "I" am the agent that does the work.
+
+## The ten steps
+
+The steps are in this sequence. They change six projects:
+
+- Core is the Go library.
+- The client is the script of LiveTemplate in the browser.
+- lvt is the tool that makes new apps.
+- handcar, tinkerdown and the docs site are your apps. They use core and the client.
+
+| Step | What you get | What can break in an app |
+|---|---|---|
+| [M0](m0.md) | A security fix. Today, the browser can run text from a user as code after an update. | tinkerdown moves from an old core to the new core. |
+| [M0b](m0b.md) | The first version of the tool, with example data. A list with red and green lines shows what each subsequent step must do. | Nothing. The tool is off by default. |
+| [M1](m1.md) | Tests that compare the page with the correct page. A fix for lists that lose rows. | An app that gets only the new core, or only the new client. Its lists can lose rows. I move each app to the two versions together. |
+| [M1b](m1b.md) | Your apps use the newest core and client. | handcar moves from an old version to the new version. |
+| [M2](m2.md) | A log that shows the reason and the size of each update. | Nothing that we know. A test makes sure that the log does not make an update slower. |
+| [M3a](m3a.md) | The server code for an update in one function. You see the errors of a template when the app starts. | An app does not start if an update cannot use one of its templates. |
+| [M3b](m3b.md) | A server that always has a correct copy of the page data. One contract for the messages. | A page with an old client shows incorrect lists. Some rows need a `data-key`. |
+| [M4](m4.md) | The browser code for an update in four clear stages. One rule for the text and the selections of the user. | You decide in M4 if the server can replace text while the user types. I remove some LiveTemplate attributes. You approve the list in the full plan of M4. |
+| [M5](m5.md) | The code for clicks and for the connection, in clear stages. | Form values arrive as text. I remove more LiveTemplate attributes. |
+| [M6](m6.md) | The complete tool: each rule gets a color, and the docs site and tinkerdown show the tool. | Nothing in an update changes. The tool shows the data of the page. Thus, it is not for apps with real users. |
+
+In each step, I examine your apps for these problems and fix them.
+
+## The parts of each stage
+
+An update goes through stages, for example "find the changes" or "write the message". Today, the code of most stages is one block of conditions. On 2026-12-20, we agreed to divide each stage into seven kinds of part:
+
+| Kind | What it is | Example |
+|---|---|---|
+| Value | The data that goes into a stage or comes out of it. | A message |
+| Transformer | It changes a value from one form to a different form. It decides nothing. | Write a message as JSON |
+| Hydrator | It puts data into a fixed form. | Put the data into a template |
+| Rule | "If X is true, do Y." The rules of a stage are one short list, and the sequence is important. | "If the old value and the new value are equal, do not send the value." |
+| Decision | The record that a rule makes: which rule, and why. | "Sent, because one row changed." |
+| Promise | A statement that is always true after the stage. The next stage relies on it, and a test examines it. | "Each row has one key." |
+| State | What the code keeps between two updates. | The copy of the page data on the server |
+
+A promise is one part of the contract between two stages. The contract has two parts:
+
+- The type of the value, for example "a list of rows". The Go compiler examines this part.
+- The promises about the value, for example "each row has one key". The compiler cannot examine this part, thus tests do it.
+
+A promise is not a Go interface. An interface tells only which methods a type must have.
+
+Each step does this work for some of the stages. [How an update works](../../design/update-flow.md) explains the name of each stage. For example, Diff finds the changes, and Retain keeps the copy on the server.
+
+The last column shows which real data you can see in the tool after the step. M0b shows the click and the messages, which the code has today. M0 and M1b add nothing.
+
+| Step | Stages that get these parts | What you can see after the step |
+|---|---|---|
+| M1 | No stage yet. It adds the first test of a promise: the page in the browser is correct. | Nothing new. |
+| M2 | Diff and Retain on the server, and Change the page in the browser. Their rules start to record decisions. | If the page is correct. For each rule of Diff, Retain and Change the page: yes, or no and the reason. |
+| M3a | Compile and Data, on the server. | If Build is correct. The name of each slot, for example `{{range .Todos}}`. A slot is a location in the template for a value. |
+| M3b | Build, Encode, and the remaining parts of Diff and Retain. | The server stage that has the bug. The data that the server sent again, but that did not change. |
+| M4 | Decode, Merge, Render and Change the page, in the browser. | The browser stage that has the bug. |
+| M5 | Send, and the way back: the click, the connection and the reply. | The full path, from the click to the page. |
+| M6 | No stage. The tool uses the results of the random tests. | The color of each rule: green, red or gray. |
+
+M2, M3a, M3b, M4 and M5 are complete only when all their lines in the list are green. For M3a, M3b, M4 and M5, these four conditions must also be true for their stages:
+
+1. The code has these parts, and the page [How an update works](../../design/update-flow.md) is true for these stages.
+2. Each rule records its decision.
+3. Each promise has a test. If a change breaks a promise, GitHub does not accept the change.
+4. An update is not slower than before the step.
+
+These steps also fix the bugs that we know in their stages. First, I write a test that fails because of the bug.
+
+## How your apps continue to work
+
+Your apps do not change until I move them to a new version. Before I move an app, all its browser tests must pass on that version.
+
+At this time, no person uses lvt. Thus, I do no work for old apps from lvt, and I write no instructions for them. If a person starts to use lvt before M1, tell me. At the start of M1, lvt begins to make apps that load the correct client for their core.
+
+I put most work on the main branch in small changes. Some parts of M1, M3b and M5 change the messages between the server and the browser. After such a change, core and the client must have versions that agree. I do these parts as follows:
+
+1. I work on a branch with the same name in each project that changes.
+2. I ask you to approve the merge when the tests of core, the client, lvt and your apps pass, and updates are not slower. For M1, the tests of handcar come later, in M1b.
+3. I release the client and then core on the same day.
+
+On that day, do not release a different version of core or the client.
+
+I can find a different security problem during the work. If this occurs, I tell you first. If you approve, I fix it in private and release it. The current step waits.
+
+## Decisions that you made on 2026-12-20
+
+1. I write the fix of M0 in a private area on GitHub. The fix and these pages become public only after the release.
+2. tinkerdown gets this fix in M0, and not in M1b.
+3. From M3b, the browser console and the server log show a warning if the versions of core and the client do not agree. Between M1 and M3b, there is no warning.
+4. I fix bugs in the old versions until all your apps use the new versions. After that, I stop.
+5. The first version of the tool is a step of its own, M0b. It comes immediately after the security fix.
+6. The tool is a page in core. A copy with the example app runs all the time on the devbox.
+7. The [bug of the two lists](m3b.md#known-bug-that-comes-before-m3b) gets its own small release after M0, and before M0b.
+8. The [private form field](m0.md) gets its fix in M0, with a release of the client.
+
+## Risks
+
+All these risks are high and open.
+
+| Risk | What I do |
+|---|---|
+| handcar can break in M1b. I did not run its browser tests with the new client. | I run all its tests on the old version and on the new version. I keep the old version available. |
+| Large lists can become slow in M3b or M4. These two steps change the code that made them fast. | I measure the old code and the new code before I delete the old code. |
+| Core and the client must have their releases on the same day. A different release on that day can break an app. | I examine all other open work in the two projects before I start. |
+| If a file is missing, a test does not run, and we see no error. We then think that the test passed. | I make the test fail if a file is missing. |
+| The work becomes a document, and the code does not change. This occurred in January 2026. | I do not complete a step until its tests pass. A document is not sufficient. |
+
+The [open points](skipped.md) are the problems that this roadmap does not fix yet.
+
+## What each step changes in each project
+
+If a project is not in the list of a step, it does not change in that step.
+
+### M0: security fix
+
+- Core: make the text of a user safe in all parts of the page.
+- lvt: make new apps with this core.
+- tinkerdown: move to this core, because it has the problem today.
+- Docs site: move to this core and to the new tinkerdown.
+- Client: do not send the value of a private form field. Release this fix.
+
+handcar keeps its old version until M1b. I examined its templates and found no location with the problem.
+
+### After M0: a small release for lists
+
+- Core: when a list changes to a second template with the same rows, send the new HTML. I release this only if the speed test for large lists passes. If not, I ask you again.
+
+### M0b: the tool with example data
+
+- Core: add the contract of the tool, the page, the example and the test of the 52 lines. Core reads the click from the message of the browser, so the client does not change.
+
+### M1: tests, and a fix for lists
+
+A key is the name of a row in a list.
+
+- Core: save real updates in files, and test random templates. Use one form for the key of a row.
+- Client: apply the saved updates to a page and compare the result. Find the row when its key contains `&`, `+`, a quote, `<` or `>`.
+- lvt: make apps that load the correct client for their core.
+
+### M1b: your apps on the newest versions
+
+- Core: make some long lists fast again. They became slower in v0.36.1.
+- handcar: move to the new versions. Run some of its browser tests for each change to core and the client, and all of them before each release.
+- tinkerdown: give each table row a key. A click on Edit then sends one row, and not the full table. Show an error when an action fails.
+- Docs site: use one version of the client. Today, it uses two versions.
+- lvt: delete templates that no app uses.
+
+### M2: the log
+
+- Core: the rules of Diff and Retain record their decisions. The tool and a log show them, and they show if the page is correct.
+- Client: record what it changed on the page, and why. Use the number of the update from the server.
+- handcar, tinkerdown and docs site: use the log in their tests.
+- lvt: explain the log in its debugging guide.
+
+### M3a: server code in one function
+
+- Core: put the server stages from Data to Retain into one function. Examine each template when the app starts, and keep the name of each slot. Find the live part of the page in one location. Write the guide for new contributors again.
+- handcar: use a Go method with a value in its templates, in place of 26 workarounds.
+- tinkerdown: prepare each template one time, and not for each connection.
+- lvt: test that three of its components send only their changes.
+- Docs site: delete warnings that are not true after this step.
+
+### M3b: a correct copy, and one contract
+
+- Core: define the contract for the messages in one Go file. Use one form for the message of a list. Decide in one function what the browser already has.
+- Client: use the types that a command makes from the contract.
+- handcar, tinkerdown and docs site: move to the new core and client together.
+- lvt: test two components with empty lists and full lists.
+
+### M4: browser code in four stages
+
+- Core: mark the lines of this step as green in the list of the tool.
+- Client: divide one large function into four stages. Use one method to change a list. Use one rule for the text and the selections of the user.
+- handcar: delete code that repairs the page after an update.
+- tinkerdown: when an update fails, ask the server for the full page data.
+- lvt: send an update to the page in 13 browser tests. Today, these pages do not get an update.
+- Docs site: explain the one rule, and delete the warnings that it replaces.
+
+### M5: clicks, replies and the connection
+
+- Core: give each action a reply. Add one-time messages, for example "move the cursor to this field".
+- Client: divide the code for clicks and for the connection into stages. If the connection stops for a short time, save the click and send it later.
+- handcar: use the one-time messages, in place of counters in its data.
+- tinkerdown: delete its copy of the code for clicks, after the client can do this work.
+- lvt: use one-time messages for its short notices.
+- Docs site: show an example of each attribute.
+
+### M6: the complete tool
+
+- Core: show the results of the random tests as the color of each rule. Open the smallest example of a bug in the tool.
+- tinkerdown: show the tool in debug mode.
+- handcar: use the tool to find the cause of a real problem.
+- lvt: add a link to the tool in its debugging guide.
+- Docs site: show the tool on a page.
+
+After each step, I add what we learned to the notes for your blog. After M6, I write a draft of the post.
+
+## Details
+
+The [details](details/roadmap.md) give the names of the files and the tests. I use them for the work.

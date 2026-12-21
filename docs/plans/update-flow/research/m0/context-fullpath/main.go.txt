@@ -1,0 +1,84 @@
+package main
+
+import (
+	"bytes"
+	"fmt"
+	"html/template"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"strings"
+
+	lt "github.com/livetemplate/livetemplate"
+)
+
+func main() {
+	var logs bytes.Buffer
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+	type tc struct {
+		name, src string
+		bad       any
+		data      func(v any) any
+	}
+	plain := func(v any) any { return map[string]any{"V": v} }
+	cases := []tc{
+		{"href", `<div><a href="{{.V}}">x</a></div>`, "javascript:alert(1)", plain},
+		{"onclick", `<div><button onclick="f('{{.V}}')">x</button></div>`, "');alert(1);//", plain},
+		{"unquoted", `<div><div title={{.V}}>x</div></div>`, "x onclick=alert(1)", plain},
+		{"typed-url-text", `<div><p>{{.V}}</p></div>`, template.URL("<img src=x onerror=alert(1)>"), plain},
+		{"full-doc", "<!DOCTYPE html><html><head><title>t</title></head><body><a href=\"{{.V}}\">x</a><script>/* c */ var a = {{.V}};</script></body></html>", "javascript:alert(1)", plain},
+		{"composed", `{{define "l"}}<a href="{{.}}">l</a>{{end}}<div>{{template "l" .V}}</div>`, "javascript:alert(1)", plain},
+		{"recursive-in-attr", `{{define "r"}}{{if .N}}{{.V}}-{{template "r" .N}}{{end}}{{end}}<div><p title="{{template "r" .}}">x</p></div>`, "a\" onmouseover=\"alert(1)",
+			func(v any) any { return map[string]any{"V": v, "N": map[string]any{"V": v, "N": map[string]any{"V": "end", "N": nil}}} }},
+	}
+	for _, c := range cases {
+		dir, _ := os.MkdirTemp("", "fp")
+		f := filepath.Join(dir, "t.tmpl")
+		os.WriteFile(f, []byte(c.src), 0o600)
+		for _, viaClone := range []bool{false, true} {
+			logs.Reset()
+			master, err := lt.New("t", lt.WithParseFiles(f))
+			if err != nil {
+				fmt.Println(c.name, "new:", err)
+				continue
+			}
+			t := master
+			if viaClone {
+				if t, err = master.Clone(); err != nil {
+					fmt.Println(c.name, "clone:", err)
+					continue
+				}
+			}
+			var first, upd, page bytes.Buffer
+			if err := t.Execute(&first, c.data("ok")); err != nil {
+				fmt.Println(c.name, "exec:", err)
+				continue
+			}
+			upd.Reset()
+			if err := t.ExecuteUpdates(&upd, c.data(c.bad)); err != nil {
+				fmt.Println(c.name, "update:", err)
+				continue
+			}
+			ref, _ := lt.New("t", lt.WithParseFiles(f))
+			ref.Execute(&page, c.data(c.bad))
+			fell := strings.Contains(logs.String(), "falling back") || strings.Contains(logs.String(), "failed")
+			pageBody := page.String()
+			if i := strings.Index(pageBody, "<body"); i >= 0 {
+				pageBody = pageBody[i:]
+			}
+			fmt.Printf("%s clone=%v fallback=%v\n  page:   %s\n  update: %s\n", c.name, viaClone, fell, oneLine(pageBody), oneLine(upd.String()))
+			if fell {
+				fmt.Println("  logs:", oneLine(logs.String()))
+			}
+		}
+		os.RemoveAll(dir)
+	}
+}
+
+func oneLine(s string) string {
+	s = strings.ReplaceAll(strings.TrimSpace(s), "\n", " ")
+	if len(s) > 420 {
+		s = s[:420] + "..."
+	}
+	return s
+}

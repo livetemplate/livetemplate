@@ -1,0 +1,653 @@
+[
+ {
+  "key": "doc-decode-merge",
+  "checked": 78,
+  "findings": [
+   {
+    "index": 0,
+    "where": "3. When the op is `[\"a\", rows, statics?, meta?]`: add the rows at the end. Statics that come with the op become the list's row statics. `meta.idKey` becomes the list's key slot if it has none.",
+    "problem": "The client does not test \"if it has none\". Every `a` op that carries `meta.idKey` replaces the list's `m`, also when the list already has a key slot. Only the server limits it: it adds `meta` to an `a` op only when the old list had no rows.",
+    "evidence": "client/state/tree-renderer.ts, `applyDifferentialOpsToRange`, case \"a\": `if (operation[3]?.idKey) { rangeStructure.m = operation[3]; }` with no check of the current `m`, then `this.rangeIdKeys[statePath] = operation[3].idKey`. Run against dist: a list with `m:{idKey:\"0\"}` plus `[[\"a\", [row], null, {idKey:\"1\"}]]` leaves `m` as `{\"idKey\":\"1\"}`. Server: livetemplate/internal/diff/range_ops.go, `handleEmptyToItemsTransition` is the only place that appends `{\"a\", itemsToAppend, statics, metadata}`; `handleAppendOperation` sends no metadata.",
+    "fix": "`meta.idKey` becomes the list's key slot and replaces one the list already has. The server sends `meta` only when the list had no rows.",
+    "severity": "wrong"
+   },
+   {
+    "index": 1,
+    "where": "Rule 4 writes one for a complete message, and for a start message only when the upload handler throws.",
+    "problem": "The log line for a start message cannot fire. The upload handler is `async`, so a failure inside it is a rejected promise. The `try`/`catch` around the call is synchronous and nothing awaits the promise, so `Error handling upload start response` is never logged.",
+    "evidence": "client/livetemplate-client.ts, `handleWebSocketPayload`: `try { this.handleUploadStartResponse(startResponse); } catch (error) { this.logger.error(\"Error handling upload start response:\", error); }`. The private `handleUploadStartResponse(response): void` only calls `this.uploadHandler.handleUploadStartResponse(response)`. client/upload/upload-handler.ts: `async handleUploadStartResponse(response: UploadStartResponse): Promise<void>`.",
+    "fix": "Rule 4 writes one for a complete message. For a start message the `catch` that logs `Error handling upload start response` never fires: the upload handler is `async`, so a failure inside it is a rejected promise that nothing awaits.",
+    "severity": "wrong"
+   },
+   {
+    "index": 2,
+    "where": "So every later failure is logged as `Failed to parse WebSocket message`, the message is dropped, and the server is not told.",
+    "problem": "\"The message is dropped\" is not true for a failure after Merge. Merge changes the client tree slot by slot before Render runs, so a throw in Render or Patch DOM leaves the client tree changed and the page unchanged. That is a different state from a dropped message, and a reader who plans the error path needs to know it.",
+    "evidence": "client/state/tree-renderer.ts, `applyUpdate`: the `for (const [key, value] of Object.entries(update))` loop writes `this.treeState[key]` before `this.reconstructFromTree(...)` runs. Run against dist: `applyUpdate({0:[[\"a\", null]]})` on a stored list pushes a null row, then throws in `renderRangeItem` with `Cannot read properties of null (reading '0')`; the null row stays in the tree. The `try` is in client/transport/websocket.ts, `onMessage`.",
+    "fix": "So every later failure is logged as `Failed to parse WebSocket message`, the rest of the update is skipped, and the server is not told. A failure after Merge leaves the client tree changed and the page unchanged.",
+    "severity": "misleading"
+   },
+   {
+    "index": 3,
+    "where": "Nothing checks the parsed object. A message of an unknown type reaches rule 5, sets `isInitialized`, and then throws inside `applyUpdate`.",
+    "problem": "A fact is missing: the server itself sends such a message. The rate-limit reply (named in the Send section) has `tree: null`. It reaches rule 5 and throws inside `applyUpdate` before `handleResponse` runs, so its `_rate_limit` error never reaches the form and the reply is logged as a parse failure. I read this from the code and ran `TreeRenderer` from dist; I did not reproduce it in a browser.",
+    "evidence": "livetemplate/mount.go: `errorResp := UpdateResponse{ Tree: nil, Meta: &ResponseMetadata{ Success: false, Errors: map[string]string{\"_rate_limit\": ...}}}`; livetemplate/internal/send/response.go: ``Tree interface{} `json:\"tree\"` `` (no omitempty, so the bytes hold `\"tree\":null`). Client: none of the routing tests in `handleWebSocketPayload` match it; `updateDOM` calls `this.treeRenderer.applyUpdate(update, {canApplyTargeted...})` first and `formLifecycleManager.handleResponse(meta)` only after it. Run against dist: `applyUpdate(null, {canApplyTargeted: () => false})` throws `Cannot read properties of null (reading 's')` (from `rangesToUpdateInPlace`, `update.s !== undefined`).",
+    "fix": "Nothing checks the parsed object. A message of an unknown type reaches rule 5, sets `isInitialized`, and then throws inside `applyUpdate`. The server's rate-limit reply does the same, because its `tree` is `null`: the throw comes before `handleResponse`, so the form never gets the `_rate_limit` error.",
+    "severity": "gap"
+   },
+   {
+    "index": 4,
+    "where": "5. Otherwise: merge. Apply these rules to each slot the value names, and keep every stored slot it does not name.",
+    "problem": "The rule does not say what happens when a whole list arrives for a slot that already holds a list. Rule 4 does not cover it (both nodes are lists), so it lands here. A list has rows in `d` and no slots, and the code replaces `d`, `s` and `m` whole. It also drops the stored `m` when the new list has none. Rows are not merged one by one.",
+    "evidence": "client/state/tree-renderer.ts, `deepMergeTreeNodes`: `const merged: any = { ...existing }; if (Array.isArray(update.d)) delete merged.m;` and, for an array value that is not list ops, `merged[key] = value`. `shouldFullReplace` returns false when both nodes have `d`. Run against dist: a stored list with row key 4 plus a patch list with row key 9 gives a tree with only row 9.",
+    "fix": "5. Otherwise: merge. Apply these rules to each slot the value names, and keep every stored slot it does not name. When both nodes are lists, the new rows `d`, row statics `s` and `m` replace the stored ones whole. Rows are not merged one by one.",
+    "severity": "gap"
+   },
+   {
+    "index": 5,
+    "where": "5. When the op is `[\"i\", afterKey, rows]`: put the rows right after the row with `afterKey`.",
+    "problem": "The server never sends an array of rows in an `i` op. It sends one row object for each `i` op. The client takes both forms. A reader who writes the one list-op interpreter from this rule would expect an array.",
+    "evidence": "livetemplate/internal/diff/range_ops.go, `handleIndividualInsertionsCtx`: `operations = append(operations, []interface{}{\"i\", prevKey, preparedItem})` where `preparedItem` is one row. Client: client/state/tree-renderer.ts, case \"i\": `const itemsToInsert = Array.isArray(operation[2]) ? operation[2] : [operation[2]];`.",
+    "fix": "5. When the op is `[\"i\", afterKey, row]`: put the row right after the row with `afterKey`. The server sends one row object for each `i` op. The client also takes an array of rows.",
+    "severity": "misleading"
+   },
+   {
+    "index": 6,
+    "where": "Today it is the raw list ops, with the row statics and the slot that holds the key.",
+    "problem": "`TargetedRangeOp` has one more field that Patch DOM reads: `range`, the list as it is after the ops. Patch DOM reads the key slot from `range.m.idKey`, not from the `idKey` field.",
+    "evidence": "client/types.ts: `export interface TargetedRangeOp { rangePath: string; ops: any[]; statics: string[]; idKey?: string; /** The range as it is after the ops. */ range?: any; }`. client/state/range-dom-applier.ts, `spaceRows(..., { range, statics }: TargetedRangeOp)` reads `range?.d` and `range.m?.idKey`; `applyUpdate` pushes `range: existing`.",
+    "fix": "Today it is the raw list ops, with the row statics, the slot that holds the key, and the list itself as it is after the ops (`range`).",
+    "severity": "nit"
+   },
+   {
+    "index": 7,
+    "where": "Today Merge also keeps two side tables, `rangeState` and `rangeIdKeys`: a second copy of each list's rows, statics and key slot, stored by slot path.",
+    "problem": "\"Stored by slot path\" is not exact for a list inside a row. Merge and Render write the same list under different paths. Merge uses the word `item` for every row, so all rows of the outer list share one entry. Render uses the row's index. This also differs from the glossary entry for Slot path, which has only slot numbers.",
+    "evidence": "client/state/tree-renderer.ts: `mergeRangeItem` calls `this.deepMergeTreeNodes(item, changes, `${statePath}.item`)`; `renderRangeItem` builds `${statePath}.${itemIdx}.${i}`. Run against dist with a list in slot 1 of each row of the list in slot 0: after the first render `Object.keys(rangeState)` is `['0','0.0.1','0.1.1']`; after a `u` op with nested list ops it is `['0','0.0.1','0.1.1','0.item.1']`.",
+    "fix": "Today Merge also keeps two side tables, `rangeState` and `rangeIdKeys`: a second record of each list's rows, statics and key slot, stored by path. For a list inside a row the path is not a plain slot path: Merge writes `<list>.item.<slot>` for every row, and Render writes `<list>.<row index>.<slot>`.",
+    "severity": "nit"
+   },
+   {
+    "index": 8,
+    "where": "It is written twice: the function `isDiffOps`, which `applyUpdate` and `deepMergeTreeNodes` call, and a copy inside `renderValue` (`typeof value[0][0] === \"string\"`).",
+    "problem": "`isDiffOps` has three callers, not two. `rangesToUpdateInPlace` calls it too.",
+    "evidence": "client/state/tree-renderer.ts: `applyUpdate` (`if (isDiffOps(value))`), `rangesToUpdateInPlace` (`if (!isDiffOps(value) || !isRangeNode(range)) continue;`), `deepMergeTreeNodes` (`const isDifferentialOps = isDiffOps(value);`).",
+    "fix": "It is written twice: the function `isDiffOps`, which `applyUpdate`, `rangesToUpdateInPlace` and `deepMergeTreeNodes` call, and a copy inside `renderValue` (`typeof value[0][0] === \"string\"`).",
+    "severity": "nit"
+   },
+   {
+    "index": 9,
+    "where": "2. When the value is text or null: replace the slot's value.",
+    "problem": "This rule does not agree with two other parts of the page. The glossary says a tag has three values: text, node or list ops. The Encode section says the encoder drops a nil slot. So a null slot value has no tag and never arrives from the server, yet Merge rule 2 names it. The server paths I read write no null slot.",
+    "evidence": "livetemplate/internal/build/types.go: `MarshalJSON` has `// Add dynamics \u2014 iterate by index, skip nil entries` and `ToMap` has `if v == nil { continue }`; livetemplate/internal/diff/range_ops.go, `dynamicsToUpdatePayload`: `case nil: payload[fieldKey] = \"\"`. Doc: glossary Tag (\"text, a node or list ops\") and Encode's Not true today (\"drops a `nil` slot because `nil` means unchanged\").",
+    "fix": "2. When the value is text: replace the slot's value. Today's code also stores a null, which the server never writes for a slot.",
+    "severity": "nit"
+   }
+  ],
+  "verdicts": [
+   {
+    "index": 0,
+    "verdict": "confirmed",
+    "why": "client/state/tree-renderer.ts, applyDifferentialOpsToRange case \"a\": `if (operation[3]?.idKey) { rangeStructure.m = operation[3]; }` has no test of the current `m`. Run against dist: a list with m {idKey:\"0\"} plus [[\"a\",[row],null,{idKey:\"1\"}]] ends with m {\"idKey\":\"1\"} and rangeIdKeys {\"0\":\"1\"}, at the root and in a nested slot. Server: internal/diff/range_ops.go, generateInsertionOps calls handleEmptyToItemsTransition only when len(ctx.oldKeySet)==0, and that is the only place that appends {\"a\", items, statics, metadata}; handleAppendOperation sends no metadata. A temp Go test (ExecuteUpdates, deleted) gave [[\"a\",[row]]] for an append to a list with rows, and [[\"a\",[row],[statics],{\"idKey\":\"0\"}]] after the list was emptied with r ops. The client keeps `m` on a list emptied by r ops, so real traffic also hits a list that already has a key slot. The proposed fix is right."
+   },
+   {
+    "index": 1,
+    "verdict": "confirmed",
+    "why": "client/livetemplate-client.ts: the private `handleUploadStartResponse(response): void` only calls `this.uploadHandler.handleUploadStartResponse(response)` and does not await it; client/upload/upload-handler.ts declares `async handleUploadStartResponse(...): Promise<void>`. Run in jsdom against dist: I put pending files for `avatar` and sent {\"upload_name\":\"avatar\",\"entries\":5}. The handler failed inside with `entryInfos is not iterable`, which arrived as an unhandled rejection; `logger.error` was called zero times, so `Error handling upload start response` was not logged. `uploadHandler` is set in the constructor, so the call itself cannot throw. The proposed fix is right."
+   },
+   {
+    "index": 2,
+    "verdict": "partly",
+    "why": "The problem is real. client/state/tree-renderer.ts applyUpdate writes `this.treeState[key]` in its loop before `reconstructFromTree` runs. Run in jsdom against dist through handleWebSocketPayload: {0:\"two\",1:[[\"a\",null]]} threw `Cannot read properties of null (reading '0')`; the page stayed `<p>one</p><ul><li>a</li></ul>` while the tree held slot 0 = \"two\" and a null row. But the fix's \"the page unchanged\" is too strong: the same `try` also covers Patch DOM. In updateDOM the morph runs before `runRegisteredHandlers`, `changeAutoWirer.wireElements()` and `formLifecycleManager.handleResponse(meta)`. Second run: I made `wireElements` throw; the page already showed `<p>two</p>`, the same `Failed to parse WebSocket message` line was logged and `handleResponse` was called 0 times.",
+    "fix": "So every later failure is logged as `Failed to parse WebSocket message`, the rest of the update is skipped, and the server is not told. What ran before the failure stays. A failure in Render leaves the client tree changed and the page unchanged. A failure in Patch DOM can leave the page partly or fully patched, with the form lifecycle (`handleResponse`) not run."
+   },
+   {
+    "index": 3,
+    "verdict": "confirmed",
+    "why": "Server: mount.go builds `UpdateResponse{Tree: nil, Meta: &ResponseMetadata{Success: false, Errors: {\"_rate_limit\": ...}}}` when `limiter != nil && !limiter.Allow()`; template.go sets the default `MessageRateLimit: 10.0`, so the limiter is on by default. A temp Go test (deleted) with `jsonutil.API.Marshal` gave `{\"tree\":null,\"meta\":{\"success\":false,\"errors\":{\"_rate_limit\":\"x\"}}}`. Client, run in jsdom against dist through handleWebSocketPayload with those bytes: no routing rule matched, `expandStaticsTable(null)` and `analyzeStatics(null)` returned, then `Cannot read properties of null (reading 's')` at `TreeRenderer.rangesToUpdateInPlace`; `formLifecycleManager.handleResponse` was called 0 times. A control reply with `tree:{}` and an error did call it once. The doc's Send section already names the `tree: null` reply but not what the client does with it. The proposed fix is right. Not checked in a browser."
+   },
+   {
+    "index": 4,
+    "verdict": "partly",
+    "why": "The gap is real. `shouldFullReplace` returns false when both nodes have `d`, so the list falls to `deepMergeTreeNodes`: `if (Array.isArray(update.d)) delete merged.m;` then `merged[key] = value` for `d`. Run against dist, at the root and nested: stored list {d:[row 4,row 5], s, m:{idKey:\"0\"}} plus patch {d:[row 9]} gave {d:[row 9], s:<stored s>} with no `m`. But the fix says `s` and `m` \"replace the stored ones whole\", which is imprecise: with no `s` in the patch the stored `s` is kept, and with no `m` in the patch the stored `m` is dropped, not kept. The sentence before it (\"keep every stored slot it does not name\") would make a reader expect `m` to stay.",
+    "fix": "5. Otherwise: merge. Apply these rules to each slot the value names, and keep every stored slot it does not name. When both nodes are lists, the new `d` replaces the stored rows whole; rows are not merged one by one. The row statics `s` are replaced only when the patch sends them. The stored `m` is dropped whenever the patch has `d`, and the patch's `m` takes its place if it has one."
+   },
+   {
+    "index": 5,
+    "verdict": "confirmed",
+    "why": "internal/diff/range_ops.go, handleIndividualInsertionsCtx: `operations = append(operations, []interface{}{\"i\", prevKey, preparedItem})`, the only place that builds an `i` op. A temp Go test (ExecuteUpdates, deleted) that put two rows in the middle of a list gave `[[\"i\",\"1\",{\"0\":\"3\",...}],[\"i\",\"2\",{\"0\":\"4\",...}]]`: one row object for each op. Client case \"i\": `Array.isArray(operation[2]) ? operation[2] : [operation[2]]`; run against dist, both a single row object and an array of two rows were inserted after the named row. The proposed fix is right. The glossary entry for List op (\"`i` inserts rows after a given row\") has the same plural."
+   },
+   {
+    "index": 6,
+    "verdict": "confirmed",
+    "why": "client/types.ts: `TargetedRangeOp { rangePath; ops; statics; idKey?; /** The range as it is after the ops. */ range?: any; }`. tree-renderer.ts applyUpdate pushes `range: existing`. state/range-dom-applier.ts `spaceRows(..., { range, statics }: TargetedRangeOp)` reads `range?.d` and `range.m?.idKey`. A grep of the client source finds no reader of the op's `idKey` field outside tests/tree-renderer.test.ts. The proposed fix is right."
+   },
+   {
+    "index": 7,
+    "verdict": "confirmed",
+    "why": "tree-renderer.ts: `mergeRangeItem` calls `deepMergeTreeNodes(item, changes, `${statePath}.item`)`; `renderRangeItem` builds `${statePath}.${itemIdx}.${i}`. Run against dist with a list in slot 1 of each row of the list in slot 0: `Object.keys(rangeState)` was [\"0\",\"0.0.1\",\"0.1.1\"] after the first render and [\"0\",\"0.0.1\",\"0.1.1\",\"0.item.1\"] after a `u` op with nested list ops on row 2. A later `u` on row 1 overwrote the same `0.item.1` entry with row 1's inner rows, so all rows share it. The proposed fix is right."
+   },
+   {
+    "index": 8,
+    "verdict": "confirmed",
+    "why": "grep of client/state/tree-renderer.ts: `isDiffOps` is called in `applyUpdate` (`if (isDiffOps(value))`), in `rangesToUpdateInPlace` (`if (!isDiffOps(value) || !isRangeNode(range)) continue;`) and in `deepMergeTreeNodes` (`const isDifferentialOps = isDiffOps(value);`). It is not exported, and the only other copy of the shape test is in `renderValue`. The proposed fix is right."
+   },
+   {
+    "index": 9,
+    "verdict": "partly",
+    "why": "The facts hold. The rule describes the client correctly: run against dist, `applyUpdate({0: null})` stored null, returned `changed: true` and rendered `<p></p>`. And the main server paths write no null slot: `MarshalJSON` and `ToMap` skip nil, `dynamicsToUpdatePayload` and `prepareAgainst` write \"\" for nil, and a temp Go test (deleted) with a nil field gave `\"1\":\"\"`. No golden file in testdata and no client test holds a null slot. But the fix has two faults. \"Never\" is more than was shown: I did not check every path (for example `PrepareTreeForClient` returns a nil slice for an `[]interface{}` whose items are all filtered out). And Render rule 3 (\"When the value is null: write nothing\") has the same null and the fix leaves it as it is.",
+    "fix": "2. When the value is text: replace the slot's value. Today's code stores a null the same way, but no server path found writes a null slot: the encoder drops a `nil` slot, and a `u` payload writes `\"\"`. Add the same note to Render rule 3."
+   }
+  ]
+ },
+ {
+  "key": "doc-render-patch",
+  "checked": 104,
+  "findings": [
+   {
+    "index": 0,
+    "where": "`planMorph` and `planFrames` return `undefined` from eight places and log nothing, and a missing placeholder logs \"targeted DOM ops failed\" although no op ran.",
+    "problem": "The count is wrong. The two functions hold ten `return undefined` statements at client v0.39.5: five in `planMorph` and five in `planFrames`. The rest of the sentence is right.",
+    "evidence": "client/state/range-dom-applier.ts, planMorph: `if (!range) return undefined;`, `if (!live || !to) return undefined;`, `if (atTop !== (to === newWrapper)) return undefined;`, `if (!atTop && (live.nodeName !== to.nodeName || nodeKey(live) !== nodeKey(to))) { return undefined; }`, `if (frame && frame.live !== live) return undefined;`. client/state/frame-morph.ts, planFrames: `if (live.fixed.length !== wanted.fixed.length) return undefined;`, `if (!wanted.fixed.every((n, i) => n === live.fixed[i])) return undefined;`, `if (owners.has(key)) return undefined;`, `if (wantedKeys.has(key)) return undefined;`, `if (owner && owner !== pairs.get(to)) return undefined;`. `grep -c 'return undefined'` gives 5 for each function.",
+    "fix": "`planMorph` and `planFrames` return `undefined` from ten places and log nothing, and a missing placeholder logs \"targeted DOM ops failed\" although no op ran.",
+    "severity": "wrong"
+   },
+   {
+    "index": 1,
+    "where": "When the list is not a top-level slot that already holds a list, the row statics do not start with an HTML tag, or the message carries top-level statics: no.",
+    "problem": "One check in `rangesToUpdateInPlace` is missing from the in-place rules. When the list's node holds an `else` field and the ops are all `r` ops that remove every row, the code says no before it calls `canApplyTargeted`. It sits between the checks of rule 1 and rule 2.",
+    "evidence": "client/state/tree-renderer.ts, rangesToUpdateInPlace: `// A list that now shows its {{else}} has no rows to update.` `const removed = range.else ? value.filter((op) => op[0] === \"r\").length : -1;` `if (removed === value.length && removed >= range.d.length) continue;`. Run on a scratch copy of v0.39.5: a one-row list with an `else` field and the update `{\"0\": [[\"r\",\"a\"]]}` gave `targetedOps` = 0, and `canApplyTargeted` was never called.",
+    "fix": "When the list is not a top-level slot that already holds a list, the row statics do not start with an HTML tag, the message carries top-level statics, or the list's node holds an `else` field and the ops only remove rows, as many as the list has or more: no.",
+    "severity": "gap"
+   },
+   {
+    "index": 2,
+    "where": "This happens when the list's last row went and its node holds an `else` field, which no server code writes.",
+    "problem": "The sentence names a case that does not reach page rule 4. When the last row goes through `r` ops alone, the missing in-place rule above says no, so page rule 3 morphs the wrapper and nothing is logged. Page rule 4 fires only when the ops that empty the list are not all `r` ops.",
+    "evidence": "Same code as above in client/state/tree-renderer.ts, plus applyUpdate: `if (existing.d.length > 0 || !existing[\"else\"]) { placeholders.set(key, ...) }`. Run on a scratch copy: `[[\"r\",\"a\"]]` on a one-row list with `else` gave no in-place attempt and no warning. `[[\"o\", []]]` on the same list gave `canApplyTargeted` ok=true, no placeholder, and the warning `one or more targeted DOM ops failed`.",
+    "fix": "This happens when the list's node holds an `else` field, which no server code writes, and its last row went through ops that are not all `r` ops.",
+    "severity": "misleading"
+   },
+   {
+    "index": 3,
+    "where": "When the page does not show exactly these rows in one place: no.",
+    "problem": "For a list that is alone in its element, the code says yes when the page does not show exactly these rows. `wholeContainer` accepts extra keyed children that the page made, and `changedByPage` accepts a list from which the page removed or moved rows. The remembered rows are then all children of the element. So this rule, and the promise \"When the in-place rules say yes, the remembered rows are that list's rows and nothing else\", do not match the code, and no **Not true today** line says so.",
+    "evidence": "client/state/range-dom-applier.ts: canApplyTargeted `this.findRows(...) ?? (alone ? this.changedByPage(wrapper, keys, rangeStructure, rangePath) : undefined)`; wholeContainer comment `Other keyed children are allowed: in a container that the template gives to the range alone, they are rows the page made before the server confirmed them.`; changedByPage comment `All of its children count as rows, so the ones the page made are kept.` Run on a scratch copy: list `a, b` alone in a `<ul>`, the page adds `<li data-key=\"x\">`, then a `u` op for `a`: ok=true, remembered rows `a,b,x`. The page then removes `b`: ok=true, remembered rows `a,x`. The same removal in a list that is not alone: ok=false, reason `rows not found in DOM for certain`.",
+    "fix": "When the page does not show these rows next to each other in one place: no. A list that is alone in its element also gets a yes when the page itself added, moved or removed rows there, as long as no other element holds one of the list's keys. Add under **Not true today**: \"For a list that is alone in its element, the remembered rows are all the children of that element (`wholeContainer`, `changedByPage`). They include rows that the page made, and they can lack rows that the page removed.\"",
+    "severity": "misleading"
+   },
+   {
+    "index": 4,
+    "where": "The row ops (`tests/range-dom-applier.test.ts`) and the morph around the rows (`tests/range-siblings.test.ts`) each have tests, and the whole-wrapper morph has one test in which an `lvt-mounted` hook runs (`stays where a hook put it during the update` in `tests/range-siblings.test.ts`) and none that counts the hooks.",
+    "problem": "A second test checks hooks on the whole-wrapper morph. `does not run the destroy hook of a field that moves elsewhere` gets no plan from `planMorph`, so the whole wrapper is morphed, and the test asserts that `lvt-destroyed` ran zero times.",
+    "evidence": "client/tests/range-siblings.test.ts: `it(\"does not run the destroy hook of a field that moves elsewhere\", ...)` ends with `expect((window as any).gone).toEqual([]);`, and the field is `<input name=\"title\" lvt-destroyed=\"window.gone.push(1)\">`. Run on a scratch copy with the same update: `canApplyTargeted` ok=true, `planMorph` returned undefined, `renderState` was called, `gone` = [].",
+    "fix": "The row ops (`tests/range-dom-applier.test.ts`) and the morph around the rows (`tests/range-siblings.test.ts`) each have tests. The whole-wrapper morph has two tests in `tests/range-siblings.test.ts`: in one an `lvt-mounted` hook runs (`stays where a hook put it during the update`), and one checks that `lvt-destroyed` does not run for a field that moves (`does not run the destroy hook of a field that moves elsewhere`). No test counts the hooks of an element that the whole-wrapper morph adds or removes.",
+    "severity": "misleading"
+   },
+   {
+    "index": 5,
+    "where": "When the row's first HTML tag has no `data-key` or `data-lvt-key`: no. Reason: `no data-key attribute on the row itself`.",
+    "problem": "`canApplyTargeted` also reads a `sm` field of the list for this rule and for the slot count in rule 5. No server code writes `sm`. The page lists the dead `else` and `<root>` code under Render, and step 2 of \"What to change\" deletes \"the client rules for fields the server never writes, listed under Render\". This one is in Patch DOM and is listed nowhere.",
+    "evidence": "client/state/range-dom-applier.ts, canApplyTargeted: `if (rangeStructure.sm && typeof rangeStructure.sm === \"object\") { for (const sm of Object.values(rangeStructure.sm)) { if (Array.isArray(sm)) { allStatics.push(sm as string[]); } } }`. Core v0.39.6: `grep -rn '\"sm\"' --include='*.go'` finds only livetemplate/internal/build/types.go `case \"sm\":` `// Ignore \"sm\" for backward compatibility when reading old data`. `MarshalJSON` in the same file writes no `sm`.",
+    "fix": "Add under **Not true today** of Patch DOM: \"`canApplyTargeted` reads a `sm` field of the list for in-place rules 4 and 5 (`if (rangeStructure.sm && typeof rangeStructure.sm === \"object\")`). No server code writes that field: `internal/build/types.go :: UnmarshalJSON` only skips it.\"",
+    "severity": "gap"
+   },
+   {
+    "index": 6,
+    "where": "Walks the live wrapper and a detached copy parsed from the HTML, and changes the live one to match. Its callbacks are rules: `getNodeKey` pairs elements, and `onBeforeElUpdated` skips `lvt-ignore`, asks `lvt-guard` and keeps what the user typed, ticked or opened.",
+    "problem": "`updateDOM` and the row morph do not call `morphdom` directly. They call `morphByKey` in `utils/repeated-keys.ts`, which wraps `getNodeKey` and `onBeforeElUpdated` and adds two rules of its own. The Parts table and \"Where today\" do not name it, so a reader who searches `updateDOM` for `morphdom(` finds nothing.",
+    "evidence": "client/livetemplate-client.ts, updateDOM: `morphByKey(element, tempWrapper, morphdomOptions);`. client/state/range-dom-applier.ts, morphRow: `morphByKey(row, newRow, { ...morphdomOptions, childrenOnly: false })`. client/utils/repeated-keys.ts: `if (live.set(key, node).size === before && stopAtRepeat) throw REPEATED;` then `const scoped = scopeRepeatedKeys(from, to); return morphOnce(from, to, options, (node) => scoped.get(node) ?? keyOf(node), false);`, and `return owner && owner !== node && isKept(owner) ? undefined : key;`.",
+    "fix": "Change the Where cell to \"`livetemplate-client.ts :: updateDOM` (`const morphdomOptions`), called through `utils/repeated-keys.ts :: morphByKey`\". Add to the cell text: \"`morphByKey` wraps these callbacks. When a key is in the live wrapper twice, it runs morphdom again with keys that also say where each element is. It gives no key to a new element whose live owner is inside an element that was skipped.\"",
+    "severity": "gap"
+   },
+   {
+    "index": 7,
+    "where": "Nothing inside an `lvt-ignore` or `lvt-guard` element changes unless the page allows it, on either path: an `lvt-ignore` element is skipped, and an `lvt-guard` element changes only when the page's guard says yes.",
+    "problem": "The server can override both attributes with `data-lvt-force-update`, and the page is not asked. The next promise row names that attribute, this one does not, and one of the tests named as its check tests this exception.",
+    "evidence": "client/livetemplate-client.ts, onBeforeElUpdated: `(fromEl as Element).hasAttribute(\"lvt-guard\") && !(toEl as Element).hasAttribute(\"data-lvt-force-update\")` and `(fromEl as Element).hasAttribute(\"lvt-ignore\") && !(toEl as Element).hasAttribute(\"data-lvt-force-update\")`. client/tests/guard.test.ts: `it(\"data-lvt-force-update on the server's element skips the guard\", ...)`.",
+    "fix": "Nothing inside an `lvt-ignore` or `lvt-guard` element changes unless the page allows it or the server sends `data-lvt-force-update` on that element, on either path: an `lvt-ignore` element is skipped, and an `lvt-guard` element changes only when the page's guard says yes.",
+    "severity": "gap"
+   },
+   {
+    "index": 8,
+    "where": "**In place**: Patch DOM changes a list's rows in the page with the list ops and does not morph them.",
+    "problem": "The entry contradicts section 11. A `u` op morphs its row, and section 11 says so itself: \"For \"Mark todo 2 done\", it morphs one `<li>`\" and \"removes, morphs, inserts or moves the remembered rows\".",
+    "evidence": "client/state/range-dom-applier.ts: applyUpdateRow calls `this.morphRow(row, newRow, morphdomOptions)`, and morphRow calls `morphByKey(row, newRow, { ...morphdomOptions, childrenOnly: false })`. Run on a scratch copy: \"Mark todo 2 done\" changed one text node inside `<li data-key=\"2\">` and nothing else.",
+    "fix": "**In place**: Patch DOM changes a list's rows in the page with the list ops. It morphs only a row that an op updates, and leaves the other rows alone.",
+    "severity": "nit"
+   }
+  ],
+  "verdicts": [
+   {
+    "index": 0,
+    "verdict": "confirmed",
+    "why": "client v0.39.5: planMorph (state/range-dom-applier.ts) has five `return undefined` (`if (!range)`, `if (!live || !to)`, `if (atTop !== (to === newWrapper))`, the nodeName/nodeKey test, `if (frame && frame.live !== live)`); planFrames (state/frame-morph.ts) has five (`live.fixed.length !== wanted.fixed.length`, `!wanted.fixed.every(...)`, `owners.has(key)`, `wantedKeys.has(key)`, `owner && owner !== pairs.get(to)`). Ten in total, and none of them logs. In updateDOM the warning sits under `if (!applied)`, so a missing plan logs nothing and a missing placeholder logs \"one or more targeted DOM ops failed\" (seen in my run). The proposed sentence with \"ten\" is right."
+   },
+   {
+    "index": 1,
+    "verdict": "confirmed",
+    "why": "state/tree-renderer.ts :: rangesToUpdateInPlace has `const removed = range.else ? value.filter((op) => op[0] === \"r\").length : -1; if (removed === value.length && removed >= range.d.length) continue;` before `opts.canApplyTargeted(...)`. Run on a scratch copy of v0.39.5: `<ul>` with a one-row list that has an `else` field, update `{\"0\":[[\"r\",\"a\"]]}`: canApplyTargeted was never called, no targetedOps, no warning, page became `<ul><li>none</li></ul>`. The same update without `else` gave ok=true, apply, plan. In-place rule 1 does not name this check. The proposed wording matches the code. It should also say that no server code writes `else` (core v0.39.6 has no `\"else\"` in any non-test .go file), as page rule 4 does, so the reader knows the check is dead code.",
+    "fix": "When the list is not a top-level slot that already holds a list, the row statics do not start with an HTML tag, the message carries top-level statics, or the list's node holds an `else` field (which no server code writes) and the ops only remove rows, as many as the list has or more: no."
+   },
+   {
+    "index": 2,
+    "verdict": "confirmed",
+    "why": "Run on a scratch copy, one-row list with an `else` field. `[[\"r\",\"a\"]]`: no canApplyTargeted call, no renderState call from updateDOM, no warning (page rule 3). `[[\"o\",[]]]` and `[[\"u\",\"a\",{...}],[\"r\",\"a\"]]`: canApplyTargeted ok=true, then no apply, renderState, and the warning `one or more targeted DOM ops failed` (page rule 4). Code: applyUpdate sets the placeholder only under `if (existing.d.length > 0 || !existing[\"else\"])`, and rangesToUpdateInPlace skips the list when all ops are `r` and they are as many as the rows. A list emptied by `r` ops alone always meets that test, so the proposed sentence is exact."
+   },
+   {
+    "index": 3,
+    "verdict": "confirmed",
+    "why": "Run on a scratch copy. List `a,b` alone in `<ul>`, page appends `<li data-key=\"x\">`, then `u` for `a`: ok=true, remembered rows `a,b,x`. Page then removes `b`: ok=true, rows `a,x`. Page moves `a` after `b`: ok=true, rows `b,a`. List not alone (`<ul><li>head</li>...`), page removes `b`: ok=false, reason `rows not found in DOM for certain`. Not alone, page appends `x`: ok=true, rows `a,b` only. Code: canApplyTargeted `findRows(...) ?? (alone ? this.changedByPage(...) : undefined)`; wholeContainer pushes every keyed child and needs the keys only as a subsequence; changedByPage returns `childrenAsRows(container)`. The doc has no mention of `changedByPage`, `wholeContainer` or rows the page made. Rule 6 and the promise \"that list's rows and nothing else\" do not hold for a list alone in its element. The proposed rule text and the Not true today line match what the code did."
+   },
+   {
+    "index": 4,
+    "verdict": "confirmed",
+    "why": "Run of the test's exact update on a scratch copy (`{\"0\":\"\",\"1\":[[\"a\",[item(\"b\")]]],\"2\":field}`): canApplyTargeted ok=true, apply ok, `planMorph -> undefined`, then renderState, so the whole wrapper is morphed, and `window.gone` = []. The test ends with `expect((window as any).gone).toEqual([])`. `stays where a hook put it during the update` is also a whole-wrapper morph (no list ops in the update, log empty). The other two hook tests in range-siblings.test.ts (`runs the hooks of elements that come and go beside the rows`, `runs the destroy hook of a keyed element inside a removed sibling`) both got a plan, so they are not whole-wrapper tests. No other test file names `lvt-mounted` or `lvt-destroyed` except range-dom-applier.test.ts (row ops, direct applier calls) and attribute-census.test.ts. So \"two tests\" and \"no test counts the hooks of an element that the whole-wrapper morph adds or removes\" are both right."
+   },
+   {
+    "index": 5,
+    "verdict": "confirmed",
+    "why": "client state/range-dom-applier.ts :: canApplyTargeted: `if (rangeStructure.sm && typeof rangeStructure.sm === \"object\") { for (const sm of Object.values(rangeStructure.sm)) { if (Array.isArray(sm)) allStatics.push(sm as string[]); } }`. `allStatics` feeds `keyOnRow` (rule 4) and `slots` for `itemHasNestedRange` (rule 5). `grep -rn '\\bsm\\b'` over the client finds only these lines, no test. Core v0.39.6: the only hit is internal/build/types.go `case \"sm\": // StaticsMap removed in v0.8.0 ... Ignore \"sm\"` inside `func (tn *TreeNode) UnmarshalJSON`. The doc never mentions `sm`. Two small corrections to the proposed line: the function is `TreeNode.UnmarshalJSON`, and step 2 of \"What to change\" points only at Render, so it must also point at this line.",
+    "fix": "Add under **Not true today** of Patch DOM: \"`canApplyTargeted` reads a `sm` field of the list for in-place rules 4 and 5 (`if (rangeStructure.sm && typeof rangeStructure.sm === \"object\")`). No server code writes that field: `internal/build/types.go :: TreeNode.UnmarshalJSON` only skips it (`case \"sm\":`).\" In step 2 of What to change, replace \"listed under Render\" with \"listed under Render and Patch DOM\"."
+   },
+   {
+    "index": 6,
+    "verdict": "partly",
+    "why": "The gap is real: livetemplate-client.ts updateDOM has `morphByKey(element, tempWrapper, morphdomOptions);` and no `morphdom(` call, morphRow has `morphByKey(row, newRow, { ...morphdomOptions, childrenOnly: false })`, and the doc never names `morphByKey` or `repeated-keys.ts`. utils/repeated-keys.ts wraps `getNodeKey` and `onBeforeElUpdated` and adds the two rules quoted. But the proposed Where cell is too strong: the morph around the rows (page rule 7) does not go through morphByKey. state/frame-morph.ts :: updateChildren calls `morphdom(from, to, options)` directly, and it is the only other `morphdom(` call in the client. Also, morphByKey does not run morphdom \"again\" after changes: the first run throws REPEATED while morphdom still indexes the live tree, before any change.",
+    "fix": "Where cell: \"`livetemplate-client.ts :: updateDOM` (`const morphdomOptions`). The whole-wrapper morph and the row morph call it through `utils/repeated-keys.ts :: morphByKey`; the morph around the rows calls `morphdom` directly in `state/frame-morph.ts :: updateChildren`.\" Add to the cell text: \"`morphByKey` wraps these callbacks and adds two rules. When a key is in the live tree twice, it stops before any change and runs morphdom with keys that also say where each element is. It gives no key to a new element whose live owner is inside an element that was skipped.\""
+   },
+   {
+    "index": 7,
+    "verdict": "confirmed",
+    "why": "livetemplate-client.ts onBeforeElUpdated: the guard runs only when `(fromEl as Element).hasAttribute(\"lvt-guard\") && !(toEl as Element).hasAttribute(\"data-lvt-force-update\")`, and the skip only when `(fromEl as Element).hasAttribute(\"lvt-ignore\") && !(toEl as Element).hasAttribute(\"data-lvt-force-update\")`. tests/guard.test.ts has `data-lvt-force-update on the server's element skips the guard` (a cancelling listener is set, the text still becomes \"two\"), and tests/preserve.test.ts sends `<div data-lvt-force-update class=\"widget\">` to an `lvt-ignore` element and expects `server-updated`. The promise row does not name the attribute, while the next row does. The proposed sentence is right: the attribute is read on the server's element that is paired with the guarded one."
+   },
+   {
+    "index": 8,
+    "verdict": "confirmed",
+    "why": "state/range-dom-applier.ts: `case \"u\"` calls applyUpdateRow, which calls `this.morphRow(row, newRow, morphdomOptions)`, which calls `morphByKey(row, newRow, { ...morphdomOptions, childrenOnly: false })`. Run of \"Mark todo 2 done\" on a scratch copy: canApplyTargeted ok=true, apply ok, plan; a MutationObserver saw one record, `characterData` on the text node in `<li data-key=\"2\">`, and all three `<li>` stayed the same elements. Section 11 of the doc itself says \"it morphs one `<li>`\" and \"removes, morphs, inserts or moves the remembered rows\", so the glossary line \"does not morph them\" contradicts it. The proposed sentence is right."
+   }
+  ]
+ },
+ {
+  "key": "doc-server",
+  "checked": 240,
+  "findings": [
+   {
+    "index": 0,
+    "where": "\"This is [#622](https://github.com/livetemplate/livetemplate/issues/622), and #623 is an open fix.\" (section \"What to change\", second bug)",
+    "problem": "#623 is no longer open. It was merged while this check ran, so core main is now one commit past v0.39.6 and no longer has the bug. #622 is still open, because the merge did not close it. The same change makes \"the two bugs open today\" in step 1 of the table out of date for main.",
+    "evidence": "`gh pr view 623 --repo livetemplate/livetemplate --json state,mergedAt,mergeCommit` -> {\"state\":\"MERGED\",\"mergedAt\":\"2026-12-20T10:39:21Z\",\"mergeCommit\":{\"oid\":\"d40ab8c3...\"}}. `gh issue view 622 --json state` -> OPEN. `git -C livetemplate describe --tags` -> v0.39.6-1-gd40ab8c3. `git diff --stat v0.39.6 HEAD` touches only CHANGELOG.md, client_assets.go, internal/diff/helpers_range.go, internal/diff/range_ops.go and two test files; every other file this part cites is unchanged since v0.39.6.",
+    "fix": "This is [#622](https://github.com/livetemplate/livetemplate/issues/622). #623 fixes it. It was merged to main after v0.39.6 and is not in a release yet.",
+    "severity": "wrong"
+   },
+   {
+    "index": 1,
+    "where": "\"The list rules add `o` only when both lists hold the same keys, so old keys 1, 2, 3 and new keys 3, 1 give `[[\"r\",\"2\"]]` (`range_ops.go :: GenerateRangeDifferentialOperations`, the `sameKeySet` test). This is #622.\" (Diff, Not true today) and the promise row \"nothing, for a move mixed with an add or a remove | open today: #622\"",
+    "problem": "Both lines are true for v0.39.6 only. I reproduced `{\"0\":[[\"r\",\"2\"]]}` on v0.39.6 with ExecuteUpdates on a clone. On main after #623 the `sameKeySet` test is gone from GenerateRangeDifferentialOperations, so the anchor finds nothing there, and a test now checks the promise.",
+    "evidence": "`git show v0.39.6:internal/diff/range_ops.go` line 172: `if sameKeySet(ctx.oldKeys, ctx.newKeys) && HasReordering(ctx.oldKeys, ctx.newKeys) {`. `git show HEAD:internal/diff/range_ops.go` line 172: `if keptOrderChanged(ctx) {`. `git diff v0.39.6 HEAD -- internal/diff/range_ops_test.go` adds `TestRangeOps_EveryChangeOfOrder` and `TestGenerateRangeDifferentialOperations_OrderOnlyWhenKeptRowsMove`.",
+    "fix": "Bullet: \"In v0.39.6 the list rules add `o` only when both lists hold the same keys, so old keys 1, 2, 3 and new keys 3, 1 give `[[\"r\",\"2\"]]` (`range_ops.go :: GenerateRangeDifferentialOperations`, the `sameKeySet` test). This is #622. #623, merged to main after v0.39.6, sends `o` whenever the rows that stay change places (`helpers_range.go :: keptOrderChanged`).\" Promise row: \"nothing in v0.39.6. On main, `TestRangeOps_EveryChangeOfOrder`, added by #623. | #622, fixed on main by #623\".",
+    "severity": "misleading"
+   },
+   {
+    "index": 2,
+    "where": "\"Client v0.39.5 fixed a key that is one value.\" (section \"What to change\", first bug)",
+    "problem": "The sentence is true, but core v0.39.6 does not load that client. It pins client v0.39.4, so an app on core v0.39.6 with the pinned client still has the one-value bug. #623 moves the pin. The second half of the bullet is right: I ran core v0.39.6 output for `data-key=\"row-{{.ID}}\"` through client v0.39.5 in jsdom, and a reorder left 1 of 3 rows on the page.",
+    "evidence": "`git show v0.39.6:client_assets.go` line 21: `const ClientVersion = \"0.39.4\"`; #623 changes it to \"0.39.5\". jsdom run of client v0.39.5 with first tree `_k: \"row-a&amp;b\"`, then `[[\"o\",[\"row-e\",\"row-c&#34;d\",\"row-a&amp;b\"]]]`: the client warns \"o: the new order leaves out 2 of 3 rows; they will be dropped\" and the page is `<ul><li data-key=\"row-e\">z</li></ul>`. The same run with a one-value key gives the right order.",
+    "fix": "Client v0.39.5 fixed a key that is one value. Core v0.39.6 still pins client v0.39.4, and #623 moves the pin to v0.39.5.",
+    "severity": "gap"
+   },
+   {
+    "index": 3,
+    "where": "\"The other case is a `{{template}}` call that passes `.`, which Compile wrote in place of the call.\" (Build, after the join rules)",
+    "problem": "A call that passes no value is written in place too, so it breaks \"one slot each\" in the same way. Compile rule 4 (\"Otherwise: write the body in place of the call\") already covers both; this sentence names only one.",
+    "evidence": "livetemplate/internal/parse/flatten.go, walkAndFlatten: `needsContextWrapper := false; if n.Pipe != nil { pipeStr := formatPipeForFlatten(n.Pipe); if pipeStr != \".\" { needsContextWrapper = true } }`. Run on v0.39.6: `<div>{{template \"x\"}}</div>{{define \"x\"}}<b>text only</b>{{end}}` flattens to `<div><b>text only</b></div>` and the tree is `{\"s\":[\"<div><b>text only</b></div>\"]}`, with no slot.",
+    "fix": "The other case is a `{{template}}` call that passes `.` or passes no value, which Compile wrote in place of the call.",
+    "severity": "gap"
+   },
+   {
+    "index": 4,
+    "where": "\"The node rule runs first, once for each node that Diff compares: the root, and each nested node that slot rule 6 hands back to Diff.\" (Diff, Rules, in order)",
+    "problem": "There is a third caller. For a list that is not shrunk, the list rules run Diff on each row that is in both lists and changed, and the node rule runs there too. The List pairing row of the same section already says pairing runs again inside those rows.",
+    "evidence": "livetemplate/internal/diff/range_ops.go, generateKeptItemUpdateOps: `rangeMatches := FindRangeConstructMatches(oldNode, newNode)` then `itemChanges := CompareTreesAndGetChangesWithPath(oldNode, newNode, false, \"\", rangeMatches)`. `grep -rn CompareTreesAndGetChangesWithPath` gives three callers: template.go (root), tree_compare.go handleNestedTreeNodes (slot rule 6), and this one.",
+    "fix": "The node rule runs first, once for each node that Diff compares: the root, each nested node that slot rule 6 hands back to Diff, and each changed row of a list that is not shrunk.",
+    "severity": "gap"
+   },
+   {
+    "index": 5,
+    "where": "\"A new list pairs with an old list that has the same row statics.\" (Diff parts table, List pairing)",
+    "problem": "The sentence reads as if Diff then compares the new list with that old list. It does not. The old list can sit in any slot of the tree, and Diff keeps only the fact that the new list is paired. The list rules always compare the new list with the old value in the new list's own slot.",
+    "evidence": "livetemplate/internal/diff/helpers_range.go, FindRangeConstructMatches: `for oldField, oldRange := range oldRanges { ... if newSignature == oldSignature && newSignature != \"\" { matches[newField] = oldField` with no test that oldField equals newField. livetemplate/internal/diff/tree_compare.go reads only the key: `if _, isRangeMatch := rangeMatches[fieldPath]; isRangeMatch { handleRangeMatch(k, oldValue, newValue, changes)`, where oldValue is `oldTree.GetDynamic(i)` for the same slot i.",
+    "fix": "A new list is paired when any old list in the tree, in any slot, has the same row statics. Diff keeps only the fact that the list is paired: the list rules then compare it with the old value in its own slot.",
+    "severity": "misleading"
+   },
+   {
+    "index": 6,
+    "where": "\"A node that holds a list counts as changed when its fingerprint changed.\" (Diff, slot rule 5)",
+    "problem": "On this page a list is the node that a `{{range}}` makes, so \"a node that holds a list\" reads as a parent with a list in one of its slots. The code tests something else: whether the old or the new value is itself a list. A parent that holds a list in a slot gets the own-shape test like any other node.",
+    "evidence": "livetemplate/internal/diff/tree_compare.go, ownStructureChanged: `if oldTree.Range != nil || newTree.Range != nil { return ClientNeedsStatics(oldTree, newTree) }`. `Range` is set only on the list node itself (internal/parse/range.go, `rangeTree.Range = NewRangeData(itemTrees, firstStatics)`).",
+    "fix": "When the old or the new value is itself a list, it counts as changed when its fingerprint changed.",
+    "severity": "misleading"
+   },
+   {
+    "index": 7,
+    "where": "\"The pending flag is true for the render of an action that started background work with `Async`.\" (Data, Takes)",
+    "problem": "The flag is a field on the connection's template, not a value passed for one render. It is set at each WebSocket action render and cleared when the Async work completes. Renders that the server starts in between (a dispatched action, a stream event) do not touch it, so they also see it true.",
+    "evidence": "livetemplate/mount.go line 1101: `connTmpl.pending = len(actionCtx.pendingAsync) > 0`; handleAsyncCompletion: `if tmpl, ok := connection.Template.(*Template); ok && !req.Async.Stream { tmpl.pending = false }`; handleDispatchedAction calls `h.sendUpdate(...)` and never sets `pending`. `grep -n \"\\.pending = \" *.go` gives only those two writes. template.go line 2188 reads it: `context.BuildDataMap(..., t.pending)`.",
+    "fix": "The pending flag is set at the render of each WebSocket action: true when that action started background work with `Async`. It keeps that value for the server's own renders on the connection until the work ends.",
+    "severity": "gap"
+   },
+   {
+    "index": 8,
+    "where": "\"**Shrunk list**: a list in the record for which the server kept only the keys, one hash for each row and the row shape, to use less memory.\" (Words used on this page)",
+    "problem": "\"Kept only\" leaves out two things that the Retain table and Diff depend on. The shrunk list also keeps the hash of the rows' shared shape, which shrink rule 5 names, and the list node keeps its row statics and `m.idKey`. List pairing reads the old list's row statics, and the old list is usually shrunk. The Retain intro (\"keeps the keys and one hash for each row\") is shorter still.",
+    "evidence": "livetemplate/internal/diff/transition.go: `rd.StreamState = &build.RangeStreamState{Keys: keysList, Hashes: hashes, Fingerprint: ref, Exemplar: exemplarShape(firstItem)}` then only `rd.Items = nil`. Run on v0.39.6, a shrunk list printed: keys=[1 2 3] hashes=3 statics=[\"<li data-key=\\\"\" \"\\\">\" \"\" \"</li>\"] rangeStatics=(the same) meta=&{0}.",
+    "fix": "**Shrunk list**: a list in the record whose rows the server dropped to use less memory. It kept the row statics, the keys, one hash for each row, one hash of the rows' shared shape and the row shape.",
+    "severity": "misleading"
+   },
+   {
+    "index": 9,
+    "where": "\"When a row's full shape differs from the first row's: leave it.\" (Retain, shrink rule 4) and \"the rows' shared fingerprint\" (Retain parts table, Shrunk list)",
+    "problem": "The hash used here is not the fingerprint that the Words list defines. It is a second hash that covers static HTML and nested nodes and ignores which slots hold text. For trees that Build makes the two give the same answer, but a reader who looks for the fingerprint function will find the wrong one.",
+    "evidence": "livetemplate/internal/diff/transition.go: `ref := build.CalculateStaticsFingerprint(firstItem)`, with the comment \"Uses CalculateStaticsFingerprint (not GetStructureFingerprint) \u2014 the latter falsely classifies [id, \\\"x\\\"] vs [id, nil] as heterogeneous.\" livetemplate/internal/build/fingerprint.go, hashStaticsWithCircularDetection: `nestedTree, ok := v.(*TreeNode); if !ok { continue }`.",
+    "fix": "When a row's static HTML or nested nodes differ from the first row's: leave it. The test is a second hash, `CalculateStaticsFingerprint`, which ignores which slots hold text.",
+    "severity": "nit"
+   },
+   {
+    "index": 10,
+    "where": "\"The message also holds the page title and the metadata, and its bytes write `<` as `\\u003c`.\" (One change, start to finish)",
+    "problem": "The title is in a message only when the page has a `<title>` built from template actions and its text changed. The example template has no `<title>`, so none of the five messages holds one. The Encode section says this correctly (\"set only when it changed\").",
+    "evidence": "livetemplate/internal/send/response.go: `Title *string `json:\"title,omitempty\"``. template.go, buildTreeAndTitle: `if t.dynamicTitle { ... changed = &title }`, and parseInternal: `t.dynamicTitle = isFullHTML && strings.Contains(titleSource(text), \"{{\")`. Wire bytes of the example's second message on v0.39.6: `{\"tree\":{\"1\":\"3\",\"2\":[[\"a\",[{\"0\":\"3\",\"1\":\"Ship it\",\"2\":\"\"}]]]},\"meta\":{\"success\":true,\"errors\":null}}`.",
+    "fix": "The message also holds the metadata, and the page title when the title changed. Its bytes write `<` as `\\u003c`.",
+    "severity": "nit"
+   },
+   {
+    "index": 11,
+    "where": "\"An encode error sends nothing (`mount.go :: \"Failed to marshal response\"`), and an update that the server starts by itself, when it fails to render or encode, only logs the error and goes on (`mount.go :: \"sendUpdate failed during dispatched action\"`).\" (Send, Not true today)",
+    "problem": "The bullet is about failures after the record changed, and ends \"The record is then one update ahead of the browser\". A render that fails does not move the record: html/template and Build both return their error before the record is assigned. Only a failure after that point (encode, or the decode in renderUpdateTree) leaves the record ahead.",
+    "evidence": "livetemplate/template.go, generateDiffBasedTree: `newTree, err := t.buildTreeWithCache(newData, ctx); if err != nil { return nil, fmt.Errorf(\"tree generation failed: %w\", err) }` comes before `t.lastTree = newTree`. buildTreeAndTitle: `currentHTML, err := t.renderHTMLWithData(dataWithLvt); if err != nil { return nil, nil, err }` comes before the lock.",
+    "fix": "An encode error sends nothing (`mount.go :: \"Failed to marshal response\"`), and an update that the server starts by itself, when it fails to encode, only logs the error and goes on (`mount.go :: \"sendUpdate failed during dispatched action\"`). A render that fails leaves the record as it was.",
+    "severity": "nit"
+   }
+  ],
+  "verdicts": [
+   {
+    "index": 0,
+    "verdict": "partly",
+    "why": "The problem is real. `gh pr view 623` gives state MERGED, mergedAt 2026-12-20T10:39:21Z, merge commit d40ab8c3. `gh issue view 622` gives OPEN. `git describe --tags` on main gives v0.39.6-1-gd40ab8c3, and `git diff --stat v0.39.6 HEAD` touches only CHANGELOG.md, client_assets.go, internal/diff/helpers_range.go, internal/diff/range_ops.go and two test files. The last clause of the proposed fix (\"is not in a release yet\") is true only for the moment: no v0.39.7 tag or GitHub release exists, but main's working tree has CHANGELOG.md and VERSION staged for v0.39.7 (`cat VERSION` gives 0.39.7, and the staged CHANGELOG has `## [v0.39.7] - 2026-12-20` with this fix as its first entry). A release is in progress, so that clause will be wrong soon. The fix also gives no new text for \"the two bugs open today\" in step 1.",
+    "fix": "Bullet: \"This is [#622](https://github.com/livetemplate/livetemplate/issues/622). #623 fixes it on main, after v0.39.6.\" (When v0.39.7 is tagged, name it: \"#623 fixes it in v0.39.7.\") Step 1 row: replace \"and the two bugs open today\" with \"and the two bugs found while this page was written\"."
+   },
+   {
+    "index": 1,
+    "verdict": "confirmed",
+    "why": "Reproduced on both versions with a temporary test (ExecuteUpdates on a clone, `<ul>{{range .Items}}<li data-key=\"{{.ID}}\">{{.Name}}</li>{{end}}</ul>`, keys 1,2,3 then 3,1). The v0.39.6 code gives `{\"0\":[[\"r\",\"2\"]]}`. A copy of main at d40ab8c3 gives `{\"0\":[[\"r\",\"2\"],[\"o\",[\"3\",\"1\"]]]}`. `git show v0.39.6:internal/diff/range_ops.go` line 172 is `if sameKeySet(ctx.oldKeys, ctx.newKeys) && HasReordering(...)`; on main it is `if keptOrderChanged(ctx) {`, and `keptOrderChanged` is in helpers_range.go. On main, `sameKeySet` is no longer in GenerateRangeDifferentialOperations (it remains in GenerateRangeStreamOperations for the order-only case), so the doc's anchor finds nothing there. `TestRangeOps_EveryChangeOfOrder` and `TestGenerateRangeDifferentialOperations_OrderOnlyWhenKeptRowsMove` exist on main and pass; the first checks both the whole-list and the shrunk-list functions. The proposed fix matches the code."
+   },
+   {
+    "index": 2,
+    "verdict": "confirmed",
+    "why": "`git show v0.39.6:client_assets.go` line 21 is `const ClientVersion = \"0.39.4\"`, and `ClientScriptURL` is built from it, so an app on core v0.39.6 loads client v0.39.4. Main at d40ab8c3 has \"0.39.5\", and client_assets.go is in #623's diff. The one-value fix is new in client v0.39.5: `git diff v0.39.4 v0.39.5` adds utils/decode-html.ts and, in state/, `return key === undefined || item._k !== undefined ? key : decodeHtml(key);`. That line decodes a key read from one slot and leaves a `_k` key as it is, which agrees with the second half of the doc bullet. The client CHANGELOG lists \"Keys with an escaped character work\" under v0.39.5. I did not rerun the jsdom case; the finding does not depend on it. The proposed fix is right and stays right after the next release."
+   },
+   {
+    "index": 3,
+    "verdict": "confirmed",
+    "why": "internal/parse/flatten.go, walkAndFlatten: `needsContextWrapper` is set only when `n.Pipe != nil` and the pipe text is not \".\", so a call with no value takes the same branch as a call that passes `.`. Run on the v0.39.6 code: `<div>{{template \"x\"}}</div>{{define \"x\"}}<b>text only</b>{{end}}` gives `{\"s\":[\"<div><b>text only</b></div>\"]}` (no slot), the same as with `{{template \"x\" .}}`. With a body of `<b>{{.A}}</b><i>{{.B}}</i>`, both forms give two slots in the parent (`{\"0\":\"a\",\"1\":\"b\",\"s\":[...3 parts]}`), while `{{template \"x\" .Sub}}` gives one slot that holds a node. The proposed sentence is right."
+   },
+   {
+    "index": 4,
+    "verdict": "confirmed",
+    "why": "`grep -rn CompareTreesAndGetChangesWithPath --include=*.go` without tests gives three callers: template.go (root), tree_compare.go handleNestedTreeNodes (slot rule 6), and range_ops.go generateKeptItemUpdateOps, which runs `FindRangeConstructMatches(oldNode, newNode)` and then `CompareTreesAndGetChangesWithPath(oldNode, newNode, false, \"\", rangeMatches)` for each row that is in both lists and changed. Only GenerateRangeDifferentialOperations calls it, so it runs for a list that is not shrunk; GenerateRangeStreamOperations has no old row to compare. The node rule test (`ClientNeedsStatics && hasDynamicsChanged`) is in that function, so it runs for those rows. The proposed sentence is right."
+   },
+   {
+    "index": 5,
+    "verdict": "confirmed",
+    "why": "FindRangeConstructMatches sets `matches[newField] = oldField` when the signatures are equal, with no test that the two paths are equal. tree_compare.go reads only the key (`if _, isRangeMatch := rangeMatches[fieldPath]`) and passes `oldValue` from the same slot. Temporary test on the v0.39.6 code: old tree with a list in slot 0 and text in slot 1, new tree with text in slot 0 and a list with the same row statics in slot 1, gives `matches=map[1:0]`, and the patch sends slot 1 as a whole list. With two lists of the same row statics in slots 0 and 1, five calls gave `map[0:0 1:1]` and `map[0:0 1:0]` in turn (map order decides the value), and the patch was `{\"1\":[[\"a\",[...]]]}` each time, built from slot 1's own old list. So the paired old list is never used. The proposed text is right."
+   },
+   {
+    "index": 6,
+    "verdict": "confirmed",
+    "why": "tree_compare.go, ownStructureChanged: `if oldTree.Range != nil || newTree.Range != nil { return ClientNeedsStatics(oldTree, newTree) }`. `Range` is set only on the list node (internal/parse/range.go, three sites; the others are clone, decode and patch code). Temporary test on the v0.39.6 code: a parent `<ul>\u2026</ul>` with a list in slot 0 whose row statics change gives `fingerprint changed=true ownStructureChanged=false`; the same change with the list itself as the value gives `ownStructureChanged=true`; a list against a plain node gives true. The doc's own Words list defines a list as the node that a `{{range}}` makes, so \"a node that holds a list\" names the parent, which is the wrong case. The proposed sentence is right."
+   },
+   {
+    "index": 7,
+    "verdict": "confirmed",
+    "why": "`grep -n \"\\.pending = \" *.go` gives two writes: mount.go line 1101 `connTmpl.pending = len(actionCtx.pendingAsync) > 0` in the WebSocket action loop, and handleAsyncCompletion `if tmpl, ok := connection.Template.(*Template); ok && !req.Async.Stream { tmpl.pending = false }`. The field is on the connection's `*Template` (template.go line 265) and buildTreeAndTitle reads `t.pending` on every render. handleDispatchedAction calls `h.sendUpdate` on the same template and writes nothing, and a stream event skips the clear, so those renders see the value the last action left. The proposed text is right. One detail it does not say: the first non-stream Async completion clears the flag even when the action started more than one Async."
+   },
+   {
+    "index": 8,
+    "verdict": "confirmed",
+    "why": "transition.go, transitionRangeIfHomogeneous: `rd.StreamState = &build.RangeStreamState{Keys: keysList, Hashes: hashes, Fingerprint: ref, Exemplar: exemplarShape(firstItem)}` then only `rd.Items = nil`. Temporary test on the v0.39.6 code, lastTree after a second update: `list at \".0\": statics=[\"<li data-key=\\\"\" \"\\\">\" \"</li>\"] rangeStatics=(the same) items=[] meta=&{IDKey:0}`, `keys=[1 2 3] hashes=3 fp=\"6c62272e07bb0142\"` and an exemplar. So the shrunk list keeps its row statics, `m.idKey` and the shared hash, which \"kept only\" leaves out. GetRangeSignature reads those statics for pairing. The Retain table row for Shrunk list already names four values; the Words line and the Retain intro name fewer. The proposed definition is right."
+   },
+   {
+    "index": 9,
+    "verdict": "confirmed",
+    "why": "transition.go uses `build.CalculateStaticsFingerprint(firstItem)` for the test and stores it as `Fingerprint`; its comment says it is used in place of GetStructureFingerprint on purpose. fingerprint.go, hashStaticsWithCircularDetection: `nestedTree, ok := v.(*TreeNode); if !ok { continue }`, so text slots and nil slots add nothing, while CalculateStructureFingerprint writes `d:<i>:val` for each text slot. The page defines a fingerprint as a hash of the full shape, which includes which slots hold a value, so the name points at the wrong function. For the rows I built (an empty `{{if}}`, `{{with}}` and a nil pointer) the empty slot held \"\" and not nil, so both hashes gave the same answer, as the reviewer says. The proposed rule 4 is right. The fix gives no text for the other two places: the Shrunk list row (\"the rows' shared fingerprint\") and shrink rule 5 (\"the fingerprint\") need \"one hash of the rows' static HTML and nested nodes\" or a pointer to rule 4."
+   },
+   {
+    "index": 10,
+    "verdict": "confirmed",
+    "why": "internal/send/response.go: `Title *string `json:\"title,omitempty\"``. template.go line 1405: `t.dynamicTitle = isFullHTML && strings.Contains(titleSource(text), \"{{\")`, and buildTreeAndTitle sets `changed = &title` only inside `if t.dynamicTitle` and only when `!t.titleSent || title != t.lastTitle`. The example template is a fragment with no `<title>`, so `dynamicTitle` is false and none of its five messages has a `title` field. The Encode section already says \"set only when it changed\". The proposed sentence is right. For a page with such a title the first message also carries it (`!t.titleSent`), which \"when the title changed\" covers loosely."
+   },
+   {
+    "index": 11,
+    "verdict": "confirmed",
+    "why": "template.go, buildTreeAndTitle: `currentHTML, err := t.renderHTMLWithData(dataWithLvt); if err != nil { return nil, nil, err }` comes before the lock and before any tree work. generateDiffBasedTree: `newTree, err := t.buildTreeWithCache(newData, ctx); if err != nil { return nil, fmt.Errorf(\"tree generation failed: %w\", err) }` comes before `t.lastTree = newTree`. So an html/template or Build failure leaves the record as it was, and the bullet's last sentence is wrong for that case. The failures that do come after the record moved are in sendResponse (first encode), the `jsonutil.API.Unmarshal` in renderUpdateTree, and `jsonutil.API.Marshal(response)` in sendUpdate. The proposed text is right; \"fails to encode\" should be read to include the decode in renderUpdateTree, or say \"fails to encode or decode\"."
+   }
+  ]
+ },
+ {
+  "key": "fix-decode",
+  "checked": 31388,
+  "findings": [
+   {
+    "index": 0,
+    "where": "internal/keys/attr.go, DecodeAttrValue (fast path and tokenizer path); reached from setDecodedKeys, compositeKey and wrappedItemKey in internal/parse/keys.go",
+    "problem": "A NUL byte in the text stays a NUL. A browser holds U+FFFD for it. A plain Go string key can reach this: the key slot is html.EscapeString output, which keeps the NUL, while the served page (html/template) and the browser hold U+FFFD. With no \"&\" in the text the fast path returns it untouched; with \"&\" the x/net tokenizer also keeps the NUL. All 289 inputs with a NUL differ (286 for this reason alone).",
+    "evidence": "Function vs parse5 7.3.0 (jsdom 26.1.0 document parse and innerHTML agree with parse5 on all 20,888 inputs):\n  text \"k&AMP\\u0000\"  Go \"k&\\u0000\"  browser \"k&\\uFFFD\"\n  text \"\\u0000\\\">\"     Go \"\\u0000\\\">\"  browser \"\\uFFFD\\\">\"\nReal pipeline, template <li data-key=\"{{.ID}}\">, ID \"a\\x00b\":\n  ExecuteUpdates: {\"0\":{\"d\":[{\"0\":\"a\\u0000b\",\"1\":\"L\"}, ...  (no _k)\n  Execute page:   <li data-key=\"a\\uFFFDb\">L</li>\nPipeline run over 10,500 random rows: forms \"value\" and \"text and value\" differ from parse5 only for NUL (113 and 91 rows).",
+    "fix": "Treat NUL like \"&\" and \"\\r\" in the fast-path test, and replace each NUL with U+FFFD before the text goes to the tokenizer. Add a NUL row to TestRange_KeysAreTheBrowsersKeys (that test would catch it: html/template writes U+FFFD in the page).",
+    "severity": "wrong"
+   },
+   {
+    "index": 1,
+    "where": "internal/keys/attr.go, DecodeAttrValue (golang.org/x/net v0.49.0 html/escape.go unescapeEntity)",
+    "problem": "A numeric reference of one decimal digit with no semicolon is not decoded. A browser decodes it. x/net tests `if i <= 3 { // No characters matched }`, and \"&#9\" plus a next character leaves i at 3; \"&#9\" at the end of the value fails the earlier `len(s) <= 3` test. 329 of the inputs differ for this reason. It needs a bare \"&\" in the source text, so it is reachable from template text such as data-key=\"{{.ID}}&{{.Label}}\" or data-key=\"g&#{{.N}}\", and from typed values, not from an escaped Go string alone.",
+    "evidence": "text \"k&#9\"   Go \"k&#9\"   browser \"k\\t\"\ntext \"k&#0=\"  Go \"k&#0=\"  browser \"k\\uFFFD=\"\ntext \"k&#1a\"  Go \"k&#1a\"  browser \"k\\u0001a\"\nPipeline, data-key=\"{{.ID}}&{{.Label}}\", row {6, \"#7 days\"}: server key \"6&#7 days\", parse5 \"6\\u0007 days\". data-key=\"g&#{{.ID}}\" with ID 0..9: server \"g&#5\", parse5 \"g\\u0005\".",
+    "fix": "Before the tokenizer, rewrite every numeric reference to the form &#x<hex>; : read the digits by the WHATWG rules, take an optional \";\", cap the value at 0x110000. With no digits, write \"&amp;\" for the \"&\". A prototype (zzNormalise in scratch/recheck/keys_zz_review_decode_test.go.txt) gives 0 differences from parse5 on all 20,888 inputs.",
+    "severity": "wrong"
+   },
+   {
+    "index": 2,
+    "where": "internal/keys/attr.go, DecodeAttrValue (x/net html/escape.go: `x := '\\x00'` then `x = 16*x + ...`)",
+    "problem": "A numeric reference above 32 bits wraps, because x/net adds the digits into an int32. The result is a real character where a browser holds U+FFFD. 137 inputs differ. Same reach as the one-digit case: a bare \"&\" in template text before a value, or a typed value.",
+    "evidence": "text \"k&#4294967361;\"  Go \"kA\"   browser \"k\\uFFFD\"\ntext \"k&#x100000041;\"  Go \"kA\"   browser \"k\\uFFFD\"\ntext \"k&#x80000000a\"   Go \"k\\n\"  browser \"k\\uFFFD\"\ntext \"k&#21474837135;\" Go \"k\\u028F\" browser \"k\\uFFFD\"\nPipeline, data-key=\"{{.ID}}&{{.Label}}\", row {4, \"#4294967361;\"}: server key \"4A\", parse5 \"4\\uFFFD\".",
+    "fix": "Same rewrite as the one-digit case: cap the value at 0x110000 while reading the digits, then write &#x110000; so x/net gives U+FFFD.",
+    "severity": "wrong"
+   },
+   {
+    "index": 3,
+    "where": "internal/keys/attr.go, DecodeAttrValue (x/net html/escape.go unescapeEntity, hex branch)",
+    "problem": "\"&#x;\" and \"&#X;\" (hex marker, no digits, then a semicolon) become U+FFFD. A browser keeps the four characters as text. 16 inputs differ.",
+    "evidence": "text \"&#x;\"    Go \"\\uFFFD\"    browser \"&#x;\"\ntext \"k&#X;k\"  Go \"k\\uFFFDk\"  browser \"k&#X;k\"\nPipeline, data-key=\"{{.ID}}&{{.Label}}\", row {3, \"#x;\"}: server key \"3\\uFFFD\", parse5 \"3&#x;\".",
+    "fix": "Same rewrite: when no digit follows \"&#\" or \"&#x\", write \"&amp;\" for the \"&\" so the rest stays text.",
+    "severity": "wrong"
+   },
+   {
+    "index": 4,
+    "where": "internal/keys/attr.go, DecodeAttrValue (x/net html/entity.go, entity2 table)",
+    "problem": "&nGt; and &nLt; are not decoded. x/net leaves both out of its table (`// TODO(nigeltao): Handle replacements that are wider than their names.`). A browser decodes them to two code points. These are the only 2 of the 2,231 WHATWG names that differ; every other name gave the browser's value, with and without a semicolon, before 34 kinds of next character.",
+    "evidence": "text \"a&nGt;b\"  Go \"a&nGt;b\"  browser \"a\\u226B\\u20D2b\"\ntext \"&nLt;\"    Go \"&nLt;\"    browser \"\\u226A\\u20D2\"\nPipeline, data-key=\"{{.ID}}&{{.Label}}\", row {1, \"nGt;\"}: server key \"1&nGt;\", parse5 \"1\\u226B\\u20D2\".\n$GOMODCACHE/golang.org/x/net@v0.49.0/html/entity.go:2160-2161: both entries are commented out.",
+    "fix": "Before the tokenizer, replace \"&nGt;\" with \"&#x226B;&#x20D2;\" and \"&nLt;\" with \"&#x226A;&#x20D2;\". The prototype does this and matches parse5 on every input.",
+    "severity": "wrong"
+   },
+   {
+    "index": 5,
+    "where": "range_escaped_key_test.go, TestRange_KeysAreTheBrowsersKeys and its helper dataKeys: \"The browser's value comes from an HTML parse of html/template's output, so the test needs no browser.\"",
+    "problem": "The test's browser is html.NewTokenizer from golang.org/x/net/html, the same code DecodeAttrValue runs. The two always agree, so the test cannot see any place where x/net differs from a browser. internal/keys/attr_test.go has no case from the four x/net classes or NUL either.",
+    "evidence": "Six rows through data-key=\"{{.ID}}&{{.Label}}\":\n  server:      [\"1&nGt;\",\"2&#5\",\"3\\uFFFD\",\"4A\",\"5&nLt;x\",\"6&#7 days\"]\n  dataKeys():  [\"1&nGt;\",\"2&#5\",\"3\\uFFFD\",\"4A\",\"5&nLt;x\",\"6&#7 days\"]   (test passes)\n  parse5:      [\"1\\u226B\\u20D2\",\"2\\u0005\",\"3&#x;\",\"4\\uFFFD\",\"5\\u226A\\u20D2x\",\"6\\u0007 days\"]",
+    "fix": "Give TestDecodeAttrValue a table of fixed expected values taken from a WHATWG parser, one or more per class: \"a&nGt;b\", \"k&#9\", \"k&#5x\", \"&#x;\", \"k&#4294967361;\", \"a\\x00b\", \"a&amp\\x00\". The file scratch/recheck/browser.json holds parse5's value for each of the 20,888 texts in inputs.json. Reword the comment to say the oracle is x/net's parser.",
+    "severity": "gap"
+   },
+   {
+    "index": 6,
+    "where": "internal/keys/attr.go, DecodeAttrValue slow path; internal/parse/keys.go setDecodedKeys (called from buildRangeTreeWithStatics in internal/parse/range.go), compositeKey, wrappedItemKey",
+    "problem": "The slow path costs about 20 times more than the html.UnescapeString it replaced, and it runs for every row on every update. html.NewTokenizer allocates a 4,096-byte buffer per call. setDecodedKeys decodes every item each time the range is built, changed or not, so a list whose keys hold an escaped character (a name with an apostrophe, a quote, \"&\", \"<\") pays this per row per update. Keys without \"&\" or \"\\r\" cost about 12 ns and no allocation, and such lists are unchanged. No call site decodes one row twice in a build.",
+    "evidence": "go test -bench, linux/arm64, -cpu 1:\n  DecodeAttrValue(\"todo-3f2a9c1e-...\")              12 ns/op      0 B/op   0 allocs/op\n  DecodeAttrValue(\"TestParseValue/&#34;hello&#34;\")  1,750 ns/op  4,440 B/op  6 allocs/op  (2,700 ns at -cpu 8)\n  html.UnescapeString, same text                     99 ns/op     24 B/op   1 allocs/op\nEnd to end, ExecuteUpdates, 1,000 rows, <li data-key=\"{{.ID}}\">, one label changed per update:\n  keys \"user/O'Brien/N\"  v0.39.6: 10.1 ms  2.86 MB  64,654 allocs   branch: 13.2-14.5 ms  7.28 MB  67,677 allocs\n  keys \"user/OBrien/N\"   v0.39.6: 8.7-9.3 ms  2.58 MB  54,451 allocs  branch: same\nSo +37% time and +155% bytes per update for the list with apostrophes.",
+    "fix": "Decode the five references html.EscapeString writes (&amp; &lt; &gt; &#34; &#39;) with a direct pass, and use the tokenizer only when another \"&\", a \"\\r\" or a NUL is in the text. Each of the five ends in a semicolon, so the attribute rules and the text rules agree on them. Prototype zzEscaped/zzFixedFast in scratch/recheck/keys_zz_review_decode_test.go.txt: 128 ns/op, 24 B/op, 1 alloc/op for the same key, 17 ns for a plain key, and 0 differences from parse5 on all 20,888 inputs.",
+    "severity": "gap"
+   },
+   {
+    "index": 7,
+    "where": "internal/parse/keys.go, setDecodedKeys comment: \"The slot holds html/template output, so a key a\"b is a&#34;b there\"",
+    "problem": "The slot does not hold html/template output. valueToString in internal/parse/eval.go writes html.EscapeString(v) for a string and the raw text for template.HTML, URL, JS, CSS and HTMLAttr. So the text DecodeAttrValue gets is not the text of the served page. For strings this explains the NUL finding. For typed values the page and the slot can hold different keys, which no decoder of the slot can repair; that part is older than this change.",
+    "evidence": "internal/parse/eval.go valueToString: `case htmltemplate.HTML: return string(v)` ... `case string: return html.EscapeString(v)`.\nID \"c+d'e\": slot \"c+d&#39;e\", page \"c&#43;d&#39;e\" (same key after decode).\nID \"a\\x00b\": slot \"a\\u0000b\", page \"a\\uFFFDb\".\ntemplate.HTML key \"<z=\": server key \"<z=\", parse5 of html/template's page \"\" (html/template strips the tag). template.HTML key \"\\\"<x?\": server key \"\\\"<x?\", page key \"\\\"\".",
+    "fix": "Replace the sentence with: \"The slot holds html.EscapeString output for a string (see valueToString), so a key a\"b is a&#34;b there, and the browser decodes the attribute when it parses the row.\" Leave typed key values as a known gap or file it separately.",
+    "severity": "misleading"
+   },
+   {
+    "index": 8,
+    "where": "internal/keys/attr.go, DecodeAttrValue: `strings.ReplaceAll(text, `\"`, \"&#34;\")` and the two `return text` branches after z.Next() and z.TagName()",
+    "problem": "No difference found here; recorded to close the two questions. The quote replacement is correct in every case tested, and no text makes the tokenizer give another tag or no attribute, so the two `return text` branches are not reachable.",
+    "evidence": "2,726 inputs hold a literal quote, among them \"&#34\\\"\", \"\\\"&#34\", \"&amp\\\"\", \"&\\\"\", \"4&\", \"&#3\\\"4;\", \"\\\" k=\\\"x\", \"\\\"><b>\". parse5 got the same text with &quot; in place of the quote. 203 of them differ, all for the NUL, one-digit or overflow reasons above; with the prototype rewrite 0 differ.\nFallback count over 18,614 slow-path inputs plus 13 texts built to break out (\"\\\">\", \"&></a><a k=\\\"z\", 5,000 NUL bytes, 9,000 quotes, 100,000 letters): not a start tag 0, no attribute 0, other tag 0, other attribute name 0, more attributes or tokens 0.\nCR and CR LF become LF as in parse5 and jsdom innerHTML; &#13; stays CR in both.",
+    "fix": "None needed. The two fallback branches can stay as a guard.",
+    "severity": "nit"
+   },
+   {
+    "index": 9,
+    "where": "worktree livetemplate/.worktrees/fix-escaped-keys, git status",
+    "problem": "git status now lists one more untracked file than at my start: zz_review_paths_harness_test.go. I did not create it; it appeared during my run, so I left it. My two files, zz_review_decode_test.go in the root and in internal/keys, are deleted.",
+    "evidence": "git status --short after my cleanup: the 9 modified files, internal/keys/attr.go, internal/keys/attr_test.go, range_escaped_key_test.go, and `?? zz_review_paths_harness_test.go`.\nCopies of my test code and all scripts and results are in scratch/recheck (gen.js, browser.js, cmp.js, pipeline.js, pipeline2.js, inputs.json, browser.json, go.json, diffs-inputs.json with all 775 differing inputs and both outputs, keys_zz_review_decode_test.go.txt, root_zz_review_decode_test.go.txt, zz_bench.go.txt).",
+    "fix": "Whoever owns zz_review_paths_harness_test.go must delete it before the change is committed.",
+    "severity": "nit"
+   }
+  ],
+  "verdicts": [
+   {
+    "index": 0,
+    "verdict": "confirmed",
+    "why": "Reran with my own inputs (54,432 texts, parse5 7.3.0 and jsdom innerHTML agree on all). DecodeAttrValue(\"a\\x00b\") = \"a\\x00b\", parse5 = \"a\\uFFFDb\"; \"k&AMP\\x00\" gives \"k&\\x00\" vs \"k&\\uFFFD\". Pipeline, <li data-key=\"{{.ID}}\">, ID \"a\\x00b\": wire {\"0\":\"a\\u0000b\",\"1\":\"L\"} with no _k, reorder op [\"o\",[...,\"a\\u0000b\"]], html/template page data-key=\"a\\uFFFDb\". The client compares the op key with el.getAttribute (state/range-dom-applier.ts keyOf), so the mismatch matters. The fix alone (NUL in the fast-path test, NUL replaced by U+FFFD before the tokenizer) removes every NUL-only difference: on the reviewer's 20,888 inputs 775 differences fall to 489, all in the x/net classes. dataKeys() on the page returns \"a\\uFFFDb\", so a NUL row in TestRange_KeysAreTheBrowsersKeys fails today as claimed. The reviewer's counts hold: 289 NUL inputs, all differ, 286 for NUL alone."
+   },
+   {
+    "index": 1,
+    "verdict": "confirmed",
+    "why": "x/net v0.49.0 escape.go has `if len(s) <= 3` and `if i <= 3 { // No characters matched.`; one decimal digit leaves i at 3. My run: \"k&#9\" Go \"k&#9\" parse5 \"k\\t\"; \"k&#0=\" Go unchanged, parse5 \"k\\uFFFD=\"; \"k&#1a\" Go unchanged, parse5 \"k\\u0001a\". Pipeline: data-key=\"{{.ID}}&{{.Label}}\" row {6,\"#7 days\"} sends _k \"6&#7 days\", parse5 of the html/template page holds \"6\\u0007 days\"; data-key=\"g&#{{.ID}}\" with 0..9 sends \"g&#0\"..\"g&#9\", parse5 holds \"g\\uFFFD\",\"g\\u0001\"..\"g\\t\". The numeric rewrite prototype gives 0 differences from parse5 on my 54,432 inputs and on the reviewer's 20,888. v0.39.6 sent the same undecoded composite key, so this is a gap in the new function and not a regression."
+   },
+   {
+    "index": 2,
+    "verdict": "confirmed",
+    "why": "escape.go adds digits into `x := '\\x00'` (a rune, int32) with no cap. My run: \"k&#4294967361;\" Go \"kA\" parse5 \"k\\uFFFD\"; \"k&#x100000041;\" Go \"kA\"; \"k&#x80000000a\" Go \"k\\n\"; \"k&#21474837135;\" Go \"k\\u028F\"; parse5 \"k\\uFFFD\" for each. Pipeline row {4,\"#4294967361;\"} sends _k \"4A\", parse5 holds \"4\\uFFFD\". The cap-at-0x110000 rewrite gives 0 differences on both input sets. 137 differing inputs in the reviewer's set, as stated."
+   },
+   {
+    "index": 3,
+    "verdict": "confirmed",
+    "why": "My run: \"&#x;\" Go \"\\uFFFD\" parse5 \"&#x;\"; \"k&#X;k\" Go \"k\\uFFFDk\" parse5 \"k&#X;k\". Pipeline row {3,\"#x;\"} sends _k \"3\\uFFFD\", parse5 holds \"3&#x;\". WHATWG hexadecimal-character-reference-start state flushes \"&#x\" as text when no digit follows. Writing \"&amp;\" for the \"&\" gives 0 differences on both input sets. 16 differing inputs in the reviewer's set, as stated."
+   },
+   {
+    "index": 4,
+    "verdict": "confirmed",
+    "why": "x/net v0.49.0 entity.go lines 2160-2161 have \"nLt;\" and \"nGt;\" commented out under the TODO. My run: \"a&nGt;b\" Go unchanged, parse5 \"a\\u226B\\u20D2b\"; \"&nLt;\" Go unchanged, parse5 \"\\u226A\\u20D2\". Pipeline row {1,\"nGt;\"} sends _k \"1&nGt;\", parse5 holds \"1\\u226B\\u20D2\". I ran all 2,231 names with 7 kinds of next character: every difference falls in one of the five classes, none in another name. The two replacements give 0 differences on both input sets."
+   },
+   {
+    "index": 5,
+    "verdict": "confirmed",
+    "why": "dataKeys in range_escaped_key_test.go uses html.NewTokenizer from golang.org/x/net/html. My pipeline run, data-key=\"{{.ID}}&{{.Label}}\": server [\"1&nGt;\",\"2&#5\",\"3\\uFFFD\",\"4A\",\"5&nLt;x\",\"6&#7 days\"], dataKeys() the same six, parse5 [\"1\\u226B\\u20D2\",\"2\\u0005\",\"3&#x;\",\"4\\uFFFD\",\"5\\u226A\\u20D2x\",\"6\\u0007 days\"]. internal/keys/attr_test.go has 15 rows, none from these classes or NUL. parse5 gives the proposed fixed values: \"a&nGt;b\" -> \"a\\u226B\\u20D2b\", \"k&#9\" -> \"k\\t\", \"k&#5x\" -> \"k\\u0005x\", \"&#x;\" -> \"&#x;\", \"k&#4294967361;\" -> \"k\\uFFFD\", \"a\\x00b\" -> \"a\\uFFFDb\", \"a&amp\\x00\" -> \"a&\\uFFFD\". One limit on the wording: the test does see a difference between the slot and the page (it would catch NUL), only not a difference between x/net and a browser."
+   },
+   {
+    "index": 6,
+    "verdict": "confirmed",
+    "why": "My benchmarks, linux/arm64, -cpu 1. DecodeAttrValue(\"TestParseValue/&#34;hello&#34;\"): 1,613 ns/op, 4,440 B/op, 6 allocs; html.UnescapeString: 98 ns, 24 B, 1 alloc; plain key 14 ns, 0 allocs. ExecuteUpdates, 1,000 rows, one label changed, keys \"user/O'Brien/N\": v0.39.6 (git archive of the worktree HEAD) 9.9-10.1 ms, 2.85 MB, 64,654 allocs; branch 13.3-13.7 ms, 7.27 MB, 67,677 allocs. Plain keys: 8.8-9.1 ms, 2.58 MB, 54,451 allocs on both. I applied the proposed fix (direct pass for the five references, then the numeric rewrite and tokenizer) in a scratch copy: escaped list 9.9-10.2 ms, 2.82 MB, 62,653 allocs, so no slower than v0.39.6, and the keys, parse, diff and root packages pass. The direct pass alone: 144 ns, 24 B, 1 alloc, and 0 differences from parse5 on both input sets. The plain-key path goes from 14 to 20 ns with three IndexByte calls; one loop over the bytes avoids that."
+   },
+   {
+    "index": 7,
+    "verdict": "confirmed",
+    "why": "internal/parse/field.go handleAction is the only caller of valueToString: `createSingleDynamicTree(valueToString(val), ctx)`, and valueToString returns html.EscapeString for untyped values and string(v) for template.HTML, URL, JS, CSS, HTMLAttr. No html/template execution fills a slot. My pipeline run: ID \"c+d'e\" slot \"c+d&#39;e\", html/template page \"c&#43;d&#39;e\"; ID \"a\\x00b\" slot \"a\\u0000b\", page \"a\\uFFFDb\"; template.HTML \"<z=\" server key \"<z=\", page key \"\"; template.HTML \"\\\"<x?\" server key \"\\\"<x?\", page key \"\\\"\"; template.HTMLAttr \"q&lt;r\" server key \"q<r\", page key \"q&lt;r\". The v0.39.6 comment in getItemKeyWithPos had the same wrong sentence, so the wording is inherited. The proposed sentence is accurate."
+   },
+   {
+    "index": 8,
+    "verdict": "confirmed",
+    "why": "I could not make the tokenizer leave the wrapper. 54,432 of my inputs, the reviewer's 20,888, and 400,000 random texts built from \"&\", quotes, \"<\", \">\", \"</a>\", \"<a k=\", \"<!--\", \"<script>\", NUL, invalid UTF-8 bytes and CR: 0 gave a token other than a start tag <a>, no attribute, another attribute name, a second attribute or a second token. Every literal quote becomes &#34;, so the value cannot end early, and the tokenizer has no buffer limit by default. On all inputs with a quote the only differences from parse5 are the NUL, one-digit, overflow, hex-empty and nGt/nLt classes; with the prototype 0 differ. \"a\\r\\nb\" and \"a\\rb\" give \"a\\nb\" and \"&#13;\" gives \"\\r\" in both Go and parse5."
+   },
+   {
+    "index": 9,
+    "verdict": "confirmed",
+    "why": "git status --short in the worktree after my own cleanup lists four untracked files of this kind: zz_review_paths_harness_test.go, zz_review_paths_bench_test.go, zz_review_paths_cases_test.go and internal/keys/zz_review_paths_bench_test.go. Their count grew during my run, so another reviewer is still at work on them. My two files (zz_verify_pipeline_test.go, internal/keys/zz_verify_decode_test.go) are deleted. My scripts and results are in scratch/verify2.",
+    "fix": "Before the change is committed, delete all four: zz_review_paths_harness_test.go, zz_review_paths_bench_test.go, zz_review_paths_cases_test.go and internal/keys/zz_review_paths_bench_test.go."
+   }
+  ]
+ },
+ {
+  "key": "fix-paths",
+  "checked": 172,
+  "findings": [
+   {
+    "index": 0,
+    "where": "internal/parse/keys.go, setDecodedKeys (the condition `if key := keys.DecodeAttrValue(text); key != text`)",
+    "problem": "The fixed server and the v0.39.5 client disagree about a row whose key slot holds a bare `&` before a name, such as `&reg=`, `&notes`, `&copy2` or `&timestamp=`. The server decodes by attribute rules, so the slot text is already the key and the row gets no `_k`. Because the row has no `_k`, the client decodes the slot itself, and it uses text rules (template.innerHTML, then textContent), which turn `&reg=` into `\u00ae=`. Every op that names the row then misses it. This is worse than main: main decoded with html.UnescapeString, the same text rules as the client, so the two agreed in the tree.\n\nA bare `&` reaches the slot when the key value has the type template.URL, template.HTML, template.JS, template.CSS or template.HTMLAttr, because the tree build does not escape those. A plain string key is not affected: its `&` becomes `&amp;` and the row gets `_k`.\n\nString keys are clean. I ran 37 row forms (plain, else, in if/with/template, row in if/with/template, nested two and three deep, whole-template range, key in slot 2 and 3, composite, id=, table, recursive, 600 rows on the parallel path, map range) through random reorder, insert, remove, update and re-key walks, 40 seeds of 25 steps each, with keys such as `a\"b`, `&amp;`, `&`, `a\\rb`. With string keys the client and html/template never disagreed, and rows equal after decoding (`a\\rb` and `a\\nb`) are resent whole and stay right.",
+    "evidence": "Temporary tests (deleted), run with a copy of the client's oracle-server.js that adds a jsdom `document`. The stock oracle has none, so decodeHtml throws there.\n\nTemplate: `<ul>{{range .Rows}}<li data-key=\"{{.ID}}\">{{.Label}}</li>{{end}}</ul>`\nState 1: rows (template.HTML(\"/p?a=1&reg=2\"), \"One\"), (\"two\",\"Two\"), (\"three\",\"Three\"). The same happens with template.URL(\"/u?a=1&reg=2\").\nFirst wire: `{\"0\":{\"d\":[{\"0\":\"/p?a=1&reg=2\",\"1\":\"One\"},{\"0\":\"two\",\"1\":\"Two\"},{\"0\":\"three\",\"1\":\"Three\"}],\"m\":{\"idKey\":\"0\"},...}` (no `_k`).\n\n1. Rename the row. Wire `{\"0\":[[\"u\",\"/p?a=1&reg=2\",{\"1\":\"Renamed\"}]]}`. Client shows `<li data-key=\"/p?a=1&reg=2\">One</li>...`; html/template renders `...>Renamed</li>...`.\n2. Reverse. Wire `{\"0\":[[\"o\",[\"three\",\"two\",\"/p?a=1&reg=2\"]]]}`. Client shows `<ul><li data-key=\"three\">Three</li><li data-key=\"two\">Two</li></ul>`: the row is gone.\n3. Remove the row. Wire `{\"0\":[[\"r\",\"/p?a=1&reg=2\"]]}`. Client still shows the row.\n4. Insert after the row. Wire `{\"0\":[[\"i\",\"/p?a=1&reg=2\",{\"0\":\"new\",\"1\":\"New\"}]]}`. Client shows no new row.\n\nMain v0.39.6 passes all four: its wire is `[\"u\",\"/p?a=1\u00ae=2\",...]`, which is what the client computes.\n\nRandom walks, typed-key pool: the fix fails 38 of 40 seeds on each value-keyed form; main fails 0.\n\nClient: client/state/tree-renderer.ts `rangeItemKey` returns `decodeHtml(key)` when `item._k === undefined`; utils/decode-html.ts reads `parser.content.textContent`.",
+    "fix": "Send `_k` whenever the client would decode the slot, so it never has to. In setDecodedKeys replace the condition with:\n\n`if strings.ContainsAny(text, \"&\\r\") { item.tree.AutoKey = keys.DecodeAttrValue(text) }`\n\nIn a scratch copy with this change, all four steps above pass and the typed-key walks fall from 38 of 40 failures to 0 on every value-keyed form. TestSetDecodedKeys must then expect `a&b` and `1&notes` as AutoKey for those two slots. Add a row with ID template.URL(\"/u?a=1&reg=2\") to TestRange_KeysAreTheBrowsersKeys and to the oracle test. Change the spec sentence to: \"The server sends `_k` when no single slot holds the key, or when the slot's text holds `&` or a carriage return.\" The client should also stop decoding slot keys by text rules, in its own release.",
+    "severity": "wrong"
+   },
+   {
+    "index": 1,
+    "where": "internal/keys/attr.go, DecodeAttrValue (called per row per render from setDecodedKeys, compositeKey and wrappedItemKey)",
+    "problem": "A list whose keys hold `&` renders slower and allocates more than on main. Because DecodeAttrValue builds an HTML tokenizer for every key that holds `&` or a carriage return, each such row costs about 2.5 \u00b5s and 4.4 KB per render. Main paid about 0.12 \u00b5s and 16 B per html.UnescapeString call. Keys without `&` are unchanged.",
+    "evidence": "Temporary benchmarks (deleted), 8 cores.\n\nOne call, text `/items?a=1&amp;b=2`: DecodeAttrValue 2516 ns/op, 4416 B/op, 6 allocs/op; html.UnescapeString 117 ns/op, 16 B/op, 1 alloc/op.\n\nExecuteUpdates through a Clone, 1,000 rows, key `/items?page=NNNN&sort=name`, one label changed per update:\n- `data-key=\"{{.ID}}\"`: main 10.0 to 10.3 ms/op, 3.18 MB/op, 63,677 allocs/op; fix 12.9 to 13.6 ms/op, 7.56 MB/op, 66,686 allocs/op.\n- `data-key=\"row-{{.ID}}\"`: main 10.4 to 10.9 ms/op, 3.22 MB/op, 63,678 allocs/op; fix 13.1 to 13.5 ms/op, 7.69 MB/op, 69,687 allocs/op.\n- Plain keys `row-NNNN`: no difference beyond noise (about 8.2 to 10 ms/op and 2.5 MB/op on both).",
+    "fix": "Decode without the tokenizer when every `&` starts a reference that an HTML escaper writes: `&amp;`, `&lt;`, `&gt;`, `&quot;`, or a decimal reference that ends in `;`, and the text has no carriage return. Text rules and attribute rules agree on those, so return html.UnescapeString(text). Keep the tokenizer for everything else. In a scratch copy this gave 142 ns/op, 16 B/op, 1 alloc/op for the single call, and 9.9 to 10.3 ms/op, 3.11 MB/op, 61,678 allocs/op for the 1,000-row list, which is main's speed. TestDecodeAttrValue still passed.",
+    "severity": "gap"
+   },
+   {
+    "index": 2,
+    "where": "range_escaped_key_test.go, TestRange_EscapedKeys_TSOracle",
+    "problem": "The oracle test does not show the bug that the CHANGELOG names. On main it fails only for the form `data-key=\"{{.ID}}\"`, and only because the oracle process has no `document`, so the client's decodeHtml throws. The forms `data-key=\"row-{{.ID}}\"` and the row inside `{{if}}` pass on main. With a `document` in the oracle, the whole test passes on main. So no test in the change reproduces \"a reorder of rows keyed by text plus a value dropped rows\": that happens in the browser's DOM, which the oracle does not check. Only TestRange_KeysAreTheBrowsersKeys and TestRange_PlainKeysSendNoAutoKey separate main from the fix, and they compare keys, not what the page shows.",
+    "evidence": "The fix's test file copied into an export of main (commit 4b2fffef), stock oracle:\n`range_escaped_key_test.go:81: change the quoted row: oracle: TypeScript oracle error: document is not defined`\n`--- FAIL: TestRange_EscapedKeys_TSOracle/value`\n`--- PASS: TestRange_EscapedKeys_TSOracle/text_and_value`\n`--- PASS: TestRange_EscapedKeys_TSOracle/inside_if`\n\nSame export, oracle with a jsdom `document`: all three subtests PASS.\n\nIn the worktree, with Docker made unavailable: `GOWORK=off go test ./... -count=1` passes in every package, and the nine oracle tests in the root package pass. I ran no browser test.",
+    "fix": "Add a browser test (chromedp, in lvt) that reorders, updates and removes rows keyed `data-key=\"row-{{.ID}}\"` with IDs such as `a\"b` and `x&y`, and that fails on v0.39.6. Until then, the comment on TestRange_EscapedKeys_TSOracle should say that it checks the rebuilt HTML only, and that TestRange_KeysAreTheBrowsersKeys is the test that pins the keys.",
+    "severity": "gap"
+   },
+   {
+    "index": 3,
+    "where": "\"The keys in range operations are always the value the browser holds.\" and, in Appendix A, \"On a range item: its key, as the browser holds it in the key attribute. It wins over the slot that m.idKey names.\"",
+    "problem": "Both sentences are false for rows without a key attribute. Their `_k` is a content hash, with `-2`, `-3` added for equal rows, and ops name that hash. The browser holds no such value. The section also never says how a receiver reads a row that has no `_k`, and that is the point where the v0.39.5 client goes wrong: it decodes the slot again.",
+    "evidence": "internal/parse/range.go, buildRangeTreeWithStatics, the branch without a key attribute: `key := generateItemHash(item.tree)` ... `key += \"-\" + strconv.Itoa(n)` ... `item.tree.AutoKey = key` and `idKey = \"_k\"`.\n\nWire from a hash-keyed list on the fix: `[\"i\",\"3195923ca62a\",{\"0\":{...},\"_k\":\"365a149541c3\"}]`.\n\nThe rest of the changed text matches the code: a mixed list keeps `m.idKey` \"0\" and only the rows that need it carry `_k` (wire: `{\"0\":\"one\",\"1\":\"One\"},{\"0\":\"a&#34;b\",\"1\":\"Quote\",\"_k\":\"a\\\"b\"}`), and the CHANGELOG's \"other rows are unchanged on the wire\" holds for string keys.",
+    "fix": "Key Detection: \"The keys in range operations are the items' keys: `_k` when the item has one, else the text of the slot that `m.idKey` names, as it is. For an item with a key attribute, that key is the value the browser holds in the attribute. A receiver does not decode it.\"\n\nAppendix A: \"On a range item: its key. For an item with a key attribute it is the value the browser holds in that attribute; for an item without one it is a content hash. It wins over the slot that m.idKey names.\"",
+    "severity": "misleading"
+   },
+   {
+    "index": 4,
+    "where": "internal/diff/range_ops.go, GenerateRangeStreamOperations and GenerateRangeDifferentialOperations (not changed by this fix; same on main v0.39.6)",
+    "problem": "This was there before the fix, and it limits what the fix can promise. Because the `[\"o\"]` op is added only when the old and new key sets are equal, an update that removes or adds a row and also moves the others loses the move. With the fix it shows up in one new place: rows wrapped in `{{if}}` whose keys are equal in the browser (`c&copy` and `c&copy;`) now fall back to content hashes, so a relabel plus a swap becomes a remove, an insert and a lost move. On main those rows kept distinct raw keys.\n\nTwo more faults that predate the fix appeared in the same runs. A list of lists with no markup of its own (`{{range}}{{range}}\u2026{{end}}{{end}}`) puts inserted rows in the wrong place when hash keys get renumbered. `{{.ID | html}}` is escaped twice in the tree (`&amp;amp;`) while html/template escapes it once.",
+    "evidence": "Template `<ul>{{range .Rows}}<li data-key=\"{{.ID}}\">{{.Label}}</li>{{end}}</ul>`, plain keys, identical on main and on the fix.\n\nState 1: a, b, c, d. State 2: d, c, a.\nWire: `{\"0\":[[\"r\",\"b\"]]}`\nClient shows `<li data-key=\"a\">A</li><li data-key=\"c\">C</li><li data-key=\"d\">D</li>`; html/template renders d, c, a.\n\nState 2 as d, c, n, a: wire `{\"0\":[[\"r\",\"b\"],[\"i\",\"c\",{\"0\":\"n\",\"1\":\"N\"}]]}`; client shows a, c, n, d; html/template renders d, c, n, a.\n\nCode: `hasReorder := sameKeySet(streamState.Keys, newKeys) && HasReordering(streamState.Keys, newKeys)`.\n\nWalks: this mutation fails about 20 of 30 seeds on every form with plain keys on main.",
+    "fix": "Out of scope for this fix; file it as its own issue. The change: when rows are removed or added and the kept rows change their relative order, append `[\"o\", newKeys]` after the remove and insert ops, or fall back to sending the range whole.",
+    "severity": "gap"
+   }
+  ],
+  "verdicts": [
+   {
+    "index": 0,
+    "verdict": "partly",
+    "why": "The defect is real and the code change is right. One part of the proposed tests is wrong.\n\nI reran the case in the worktree with the v0.39.5 client and an oracle that has a jsdom `document`. Template `<ul>{{range .Rows}}<li data-key=\"{{.ID}}\">{{.Label}}</li>{{end}}</ul>`, first row ID template.HTML(\"/p?a=1&reg=2\"). First wire has no `_k`: `{\"0\":\"/p?a=1&reg=2\",\"1\":\"One\"}`.\n- rename: wire `[\"u\",\"/p?a=1&reg=2\",{\"1\":\"Renamed\"}]`, client still shows `One`.\n- reverse: wire `[\"o\",[\"three\",\"two\",\"/p?a=1&reg=2\"]]`, client shows only three and two.\n- remove: client still shows the row.\n- insert after the row: no new row.\nThe same four fail for template.URL, JS, CSS and HTMLAttr. A string key passes (`\"0\":\"/p?a=1&amp;reg=2\",\"_k\":\"/p?a=1&reg=2\"`).\n\nCause in the client: `indexOfItemKey` skips the raw compare when the op key matches /[&\\r]/, and `rangeItemKey` returns `decodeHtml(key)` when `item._k === undefined`, which gives `/p?a=1\u00ae=2`.\n\nOn an export of v0.39.6 the template.HTML row passes all four (wire `[\"u\",\"/p?a=1\u00ae=2\",...]`). That shows agreement in the client's tree only. I ran no browser, so I did not check whether main's `\u00ae=` key finds the DOM row, whose attribute holds `&reg=`.\n\nWith the proposed condition in a scratch copy, template.HTML passes all four on both the jsdom oracle and the stock oracle, and only TestSetDecodedKeys fails, on the two expectations the reviewer names (`a&b`, `1&notes`).\n\nWhat is wrong in the proposal: a template.URL row in TestRange_EscapedKeys_TSOracle fails even with the fix, for another reason. The tree writes `data-key=\"/p?a=1&reg=2\"` and html/template writes `data-key=\"/p?a=1&amp;reg=2\"`, so the HTML compare fails (rename, reverse and insert showed ok=false with the right rows).",
+    "fix": "Keep the proposed code change in livetemplate/.worktrees/fix-escaped-keys/internal/parse/keys.go:\n\n`if strings.ContainsAny(text, \"&\\r\") { item.tree.AutoKey = keys.DecodeAttrValue(text) }`\n\nKeep the TestSetDecodedKeys change (`a&b` and `1&notes` become the AutoKey) and the spec sentence. In the tests, use template.HTML(\"/u?a=1&reg=2\") for the new row in TestRange_EscapedKeys_TSOracle. template.URL is fine in TestRange_KeysAreTheBrowsersKeys, which compares parsed keys; the row's ID field must become `any`. The lvt browser test (see index 2) has no page with such a key, so add one there too."
+   },
+   {
+    "index": 1,
+    "verdict": "partly",
+    "why": "The numbers hold, and the proposed fast path is correct, but it leaves one kind of key slow.\n\nMy runs, 8 cores:\n- One call on `/items?a=1&amp;b=2`: DecodeAttrValue 2475 to 2549 ns/op, 4416 B/op, 6 allocs/op; html.UnescapeString 113 ns/op, 16 B/op, 1 alloc/op.\n- ExecuteUpdates through a Clone, 1,000 rows, string key `/items?page=NNNN&sort=name`, `data-key=\"{{.ID}}\"`: v0.39.6 9.3 to 9.8 ms/op, 3.13 MB/op, 63,680 allocs/op; fix 12.2 to 12.5 ms/op, 7.51 MB/op, 66,690 allocs/op.\n- `data-key=\"row-{{.ID}}\"`: v0.39.6 9.5 to 9.9 ms/op, 3.17 MB/op; fix 12.8 to 13.6 ms/op, 7.64 MB/op.\n- Plain keys: 7.9 to 8.4 ms/op and 2.52 MB/op on both.\n\nWith the proposed fast path in a scratch copy: 138 ns/op, 16 B/op, 1 alloc/op for the call; 9.5 to 10.5 ms/op and 3.07 MB/op for the value form; TestDecodeAttrValue passes; 300,000 random strings decode the same as the tokenizer.\n\nThe gap: a key with a bare `&`, which is what a template.URL key with a query string puts in the slot, still goes to the tokenizer. Same list with ID template.URL(\"/items?page=NNNN&sort=name\"): v0.39.6 9.7 to 10.2 ms/op, 3.11 MB/op; fix 12.9 to 13.1 ms/op, 7.48 MB/op; fix plus the proposed fast path 12.8 to 13.9 ms/op, 7.48 MB/op.",
+    "fix": "Use the proposed fast path and add two forms that attribute rules always leave as written, so no table of names is needed:\n- `&`, then letters or digits, then `=` (such as `&sort=name`, `&reg=2`);\n- `&` at the end, or before a character that is not a letter, a digit or `#`.\n\nDecode only the escaper's references (`&amp;`, `&lt;`, `&gt;`, `&quot;`, decimal with `;`) and copy those two forms unchanged. When the text has no reference to decode, return it as it is. Keep the tokenizer for everything else, and for any carriage return.\n\nIn a scratch copy this gave, for the template.URL list, 9.8 to 10.2 ms/op, 3.0 MB/op, 59,680 allocs/op, and for the string value form 9.9 to 10.9 ms/op, 3.06 MB/op. The single call cost 178 ns/op, 16 B/op, 1 alloc/op. 300,000 random strings, with `&reg=`, `&copy=`, `&amp=`, `&not`, `&AMP`, `&#x26;`, `&&` among the parts, decoded the same as the tokenizer, and TestDecodeAttrValue passed."
+   },
+   {
+    "index": 2,
+    "verdict": "partly",
+    "why": "The reviewer's runs reproduce, but the browser test they ask for is already written.\n\nThe fix's test file on an export of v0.39.6, stock oracle:\n`range_escaped_key_test.go:81: change the quoted row: oracle: TypeScript oracle error: document is not defined`\n`--- FAIL: TestRange_EscapedKeys_TSOracle/value`\n`--- PASS: TestRange_EscapedKeys_TSOracle/text_and_value`\n`--- PASS: TestRange_EscapedKeys_TSOracle/inside_if`\nWith a jsdom `document` in the oracle, all three pass on v0.39.6. So the oracle test does not show the CHANGELOG's bug. TestRange_PlainKeysSendNoAutoKey and all four forms of TestRange_KeysAreTheBrowsersKeys fail on v0.39.6 (for example `reorder op names [\"row-a\\rb\" \"row-it&#39;s\" ...], the browser holds [\"row-a\\nb\" \"row-it's\" ...]`).\n\nThe browser test exists as an untracked file in the lvt worktree: lvt/.worktrees/escaped-key-e2e/e2e/escaped_key_test.go, TestE2E_EscapedItemKeys. It has four pages (`{{.ID}}`, `row-{{.ID}}`, the row inside `{{if}}`, `{{.ID}}&notes`) with IDs `a\"b`, `x&y`, `<t>`. It renames, reverses and removes rows, reads `data-key` and text from the DOM, fails on the console lines `not found`, `targeted DOM ops failed` and `will be dropped`, and checks that each WebSocket message holds one list op. I did not run it (no browser tests), so I cannot say that it fails on v0.39.6.",
+    "fix": "Do not write a new browser test. Ship lvt/.worktrees/escaped-key-e2e/e2e/escaped_key_test.go with this change, and record one run of it that fails against v0.39.6 and passes against the fix. Add a page to it whose key is a template.HTML value with a bare `&` (index 0). In range_escaped_key_test.go, change the comment on TestRange_EscapedKeys_TSOracle to say that it checks the HTML the client rebuilds, that TestRange_KeysAreTheBrowsersKeys pins the keys, and that the rows on the page are checked by TestE2E_EscapedItemKeys in lvt."
+   },
+   {
+    "index": 3,
+    "verdict": "partly",
+    "why": "The two sentences are false for hash keys, as the reviewer says, but the proposed wording is also false in one case.\n\nHash keys, on the fix, template `<ul>{{range .Rows}}<li>{{.Label}}</li>{{end}}</ul>`: first wire `{\"0\":\"La\",\"_k\":\"d2def6606b46\"}`, `\"m\":{\"idKey\":\"_k\"}`; insert wire `[\"i\",\"d2def6606b46\",{\"0\":\"Ln\",\"_k\":\"d311b0606b71\"}]`. The code is the last branch of buildRangeTreeWithStatics in internal/parse/range.go (`generateItemHash`, then `-2`, `-3`).\n\nThe proposed text says an item with a key attribute is keyed by the browser's value. Rows inside `{{if}}` whose keys repeat are not. Template `{{range .Rows}}{{if .Label}}<li data-key=\"{{.ID}}\">{{.Label}}</li>{{end}}{{end}}` with IDs a, a, z gives `{\"0\":{\"0\":\"a\",\"1\":\"A\",...},\"_k\":\"a8335aa7d9ad\"}`, `{...\"_k\":\"5f36ba2265ab\"}`, `{...\"_k\":\"67b888f3b371\"}`. The cause is `allItemKeys(items, wrappedItemKey)` followed by `allDistinct(wrapperKeys)` in the same function.\n\n\"A receiver does not decode it\" matches the server only after the change in index 0. Until then the v0.39.5 client does decode a slot key, and that is the fault in index 0.",
+    "fix": "Key Detection, in place of \"The keys in range operations are always the value the browser holds.\":\n\n\"The keys in range operations are the items' keys: `_k` when the item has one, else the text of the slot that `m.idKey` names, as it is. A receiver does not decode it. A key that comes from a key attribute is the value the browser holds in that attribute. Any other key is a content hash.\"\n\nAppendix A, `_k` description:\n\n\"On a range item: its key. A key that comes from a key attribute is the value the browser holds in that attribute; any other key is a content hash. It wins over the slot that m.idKey names.\""
+   },
+   {
+    "index": 4,
+    "verdict": "partly",
+    "why": "The lost move is real on the worktree and on v0.39.6, but it is already fixed and released. Main is at v0.39.7 (090e6d3d), not v0.39.6, and commit d40ab8c3 \"fix: send a list's new order when rows also come or go (#623)\" changes internal/diff/range_ops.go and helpers_range.go. The worktree is one release behind.\n\nSame template, plain keys, a, b, c, d then d, c, a:\n- worktree and v0.39.6: wire `{\"0\":[[\"r\",\"b\"]]}`, client shows a, c, d.\n- v0.39.7: wire `{\"0\":[[\"r\",\"b\"],[\"o\",[\"d\",\"c\",\"a\"]]]}`, client shows d, c, a.\nWith d, c, n, a: v0.39.7 sends `[[\"r\",\"b\"],[\"i\",\"c\",{...}],[\"o\",[\"d\",\"c\",\"n\",\"a\"]]]` and the client is right.\n\nList of lists, `<ul>{{range .G}}{{range .}}<li>{{.}}</li>{{end}}{{end}}</ul>`, 60 random walks of 12 steps: 22 seeds fail on the worktree and on v0.39.6, 0 fail on v0.39.7.\n\nStill open on v0.39.7: `data-key=\"{{.ID | html}}\"` with ID `x&y` puts `x&amp;amp;y` in the slot, and html/template writes `x&amp;y`.\n\nThe `c&copy` and `c&copy;` rows in `{{if}}` do fall back to hashes on the fix (`\"_k\":\"32dcaba3d1da\"`), where v0.39.6 sent `\"_k\":\"c&copy\"`. In my relabel plus swap the wire was `[[\"r\",\"35f6b907eb68\"],[\"p\",[...]]]` and the client was still right.\n\nI copied the fix's eleven changed Go files over an export of v0.39.7 (#623 touches none of them): `go test . ./internal/...` passes, root package in 173 s. The typed-key fault in index 0 is still there on that tree.",
+    "fix": "Do not file an issue for the lost move or for the list of lists. Rebase the worktree onto main (v0.39.7); only CHANGELOG.md overlaps. Then rerun the tests there. File one issue, for `{{.ID | html}}` being escaped twice in the tree."
+   }
+  ]
+ }
+]

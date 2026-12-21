@@ -1,0 +1,212 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"html/template"
+	"log"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/chromedp/cdproto/network"
+	"github.com/chromedp/cdproto/runtime"
+	"github.com/chromedp/chromedp"
+	lt "github.com/livetemplate/livetemplate"
+)
+
+type Todo struct {
+	ID   int
+	Text string
+	Done bool
+}
+type State struct {
+	Title string
+	Todos []Todo
+	Next  int
+}
+type Ctrl struct {
+	mu     sync.Mutex
+	states []State
+}
+
+func (c *Ctrl) keep(s State) State {
+	c.mu.Lock()
+	cp := s
+	cp.Todos = append([]Todo{}, s.Todos...)
+	c.states = append(c.states, cp)
+	c.mu.Unlock()
+	return s
+}
+func (c *Ctrl) Add(s State, ctx *lt.Context) (State, error) {
+	s.Next++
+	s.Todos = append(append([]Todo{}, s.Todos...), Todo{ID: s.Next, Text: ctx.GetString("text")})
+	return c.keep(s), nil
+}
+func (c *Ctrl) Toggle(s State, ctx *lt.Context) (State, error) {
+	id := ctx.GetInt("id")
+	t := append([]Todo{}, s.Todos...)
+	for i := range t {
+		if t[i].ID == id {
+			t[i].Done = !t[i].Done
+		}
+	}
+	s.Todos = t
+	return c.keep(s), nil
+}
+func (c *Ctrl) Tidy(s State, ctx *lt.Context) (State, error) {
+	var t []Todo
+	for _, x := range s.Todos {
+		if !x.Done {
+			t = append(t, x)
+		}
+	}
+	sort.Slice(t, func(i, j int) bool { return t[i].Text < t[j].Text })
+	s.Todos = t
+	return c.keep(s), nil
+}
+func (c *Ctrl) Clear(s State, ctx *lt.Context) (State, error) {
+	s.Todos = nil
+	return c.keep(s), nil
+}
+
+type Frame struct {
+	Dir  string          `json:"dir"`
+	Size int             `json:"bytes"`
+	Data json.RawMessage `json:"data"`
+}
+type Step struct {
+	Name     string            `json:"name"`
+	State    State             `json:"state"`
+	Frames   []Frame           `json:"frames"`
+	FullTree json.RawMessage   `json:"fullTree"`
+	Expected string            `json:"expectedList"`
+	Page     string            `json:"pageList"`
+	Changed  []json.RawMessage `json:"mutations"`
+}
+
+func must(err error) {
+	if err != nil {
+		log.Fatal(err)
+	}
+}
+
+func main() {
+	src, err := os.ReadFile("page.tmpl")
+	must(err)
+	client, err := os.ReadFile("client/dist/livetemplate-client.browser.js")
+	must(err)
+	ctrl := &Ctrl{}
+	initial := State{Title: "Today", Next: 2, Todos: []Todo{{1, "Write docs", false}, {2, "Review PR", false}}}
+	tm := lt.Must(lt.New("page", lt.WithParseFiles("page.tmpl"), lt.WithPermissiveOriginCheck()))
+	mux := http.NewServeMux()
+	mux.HandleFunc("/client.js", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/javascript")
+		w.Write(client)
+	})
+	mux.Handle("/", tm.Handle(ctrl, lt.AsState(&initial)))
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	opts := append(chromedp.DefaultExecAllocatorOptions[:], chromedp.ExecPath("/run/current-system/sw/bin/chromium"), chromedp.NoSandbox)
+	a, c1 := chromedp.NewExecAllocator(context.Background(), opts...)
+	defer c1()
+	ctx, c2 := chromedp.NewContext(a)
+	defer c2()
+	ctx, c3 := context.WithTimeout(ctx, 60*time.Second)
+	defer c3()
+
+	var mu sync.Mutex
+	var frames []Frame
+	chromedp.ListenTarget(ctx, func(ev interface{}) {
+		add := func(dir, p string) {
+			if strings.Contains(p, "__ping__") || strings.Contains(p, `"pong"`) {
+				return
+			}
+			mu.Lock()
+			frames = append(frames, Frame{dir, len(p), json.RawMessage(p)})
+			mu.Unlock()
+		}
+		switch e := ev.(type) {
+		case *network.EventWebSocketFrameReceived:
+			add("to browser", e.Response.PayloadData)
+		case *network.EventWebSocketFrameSent:
+			add("to server", e.Response.PayloadData)
+		case *runtime.EventConsoleAPICalled:
+			for _, x := range e.Args {
+				log.Printf("console: %s", x.Value)
+			}
+		}
+	})
+	const watch = `window.__m=[];new MutationObserver(l=>{for(const m of l){const d=n=>n.nodeType===1?n.outerHTML:(n.textContent);__m.push({type:m.type,target:(m.target.nodeType===1?m.target:m.target.parentElement).tagName.toLowerCase()+((m.target.closest?m.target:m.target.parentElement).closest('[data-key]')?'[data-key='+(m.target.closest?m.target:m.target.parentElement).closest('[data-key]').dataset.key+']':''),attr:m.attributeName||undefined,added:[...m.addedNodes].map(d),removed:[...m.removedNodes].map(d)})}}).observe(document.body,{childList:true,subtree:true,characterData:true,attributes:true});true`
+	var out []Step
+	expectT := template.Must(template.New("x").Parse(string(src)))
+	step := func(name string, want int, acts ...chromedp.Action) {
+		mu.Lock()
+		frames = nil
+		mu.Unlock()
+		must(chromedp.Run(ctx, acts...))
+		for i := 0; ; i++ {
+			mu.Lock()
+			n := 0
+			for _, f := range frames {
+				if f.Dir == "to browser" {
+					n++
+				}
+			}
+			mu.Unlock()
+			if n >= want {
+				break
+			}
+			if i > 400 {
+				log.Fatalf("%s: no reply", name)
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		var page, muts string
+		must(chromedp.Run(ctx, chromedp.Evaluate(`new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))`, nil, func(p *runtime.EvaluateParams) *runtime.EvaluateParams { return p.WithAwaitPromise(true) }),
+			chromedp.Evaluate(`document.querySelector('h1').outerHTML+document.querySelector('p').outerHTML+document.querySelector('ul').outerHTML`, &page),
+			chromedp.Evaluate(`JSON.stringify(window.__m||[])`, &muts), chromedp.Evaluate(watch, nil)))
+		st := initial
+		if len(ctrl.states) > 0 {
+			st = ctrl.states[len(ctrl.states)-1]
+		}
+		var html bytes.Buffer
+		must(expectT.Execute(&html, st))
+		h := html.String()
+		h = h[strings.Index(h, "<h1>") : strings.Index(h, "</ul>")+5]
+		fresh := lt.Must(lt.New("page", lt.WithParseFiles("page.tmpl")))
+		var tree bytes.Buffer
+		must(fresh.ExecuteUpdates(&tree, &st))
+		var ms []json.RawMessage
+		must(json.Unmarshal([]byte(muts), &ms))
+		mu.Lock()
+		out = append(out, Step{name, st, append([]Frame{}, frames...), json.RawMessage(bytes.TrimSpace(tree.Bytes())), h, page, ms})
+		mu.Unlock()
+	}
+	must(chromedp.Run(ctx, network.Enable(), runtime.Enable()))
+	step("open the page", 1, chromedp.Navigate(srv.URL), chromedp.WaitVisible("ul"))
+	step("add", 1, chromedp.SendKeys(`input[name=text]`, "Ship it"), chromedp.Click(`form button`))
+	step("toggle 2", 1, chromedp.Click(`li[data-key="2"]`))
+	step("tidy", 1, chromedp.Click(`button[name=tidy]`))
+	step("clear", 1, chromedp.Click(`button[name=clear]`))
+	b, err := json.MarshalIndent(out, "", " ")
+	must(err)
+	must(os.WriteFile("recording.json", b, 0o644))
+	for _, s := range out {
+		fmt.Printf("== %s  equal=%v\n  page     %s\n  expected %s\n", s.Name, s.Page == s.Expected, s.Page, s.Expected)
+		for _, f := range s.Frames {
+			fmt.Printf("  %s %d %s\n", f.Dir, f.Size, f.Data)
+		}
+		fmt.Printf("  tree %.300s\n", s.FullTree)
+		for _, m := range s.Changed {
+			fmt.Printf("  dom %s\n", m)
+		}
+	}
+}

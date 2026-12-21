@@ -1,0 +1,527 @@
+--- client/livetemplate-client.ts	2026-12-20 09:45:55.002249714 +0000
++++ copy/livetemplate-client.ts	2026-12-20 10:14:53.118528699 +0000
+@@ -68,7 +68,6 @@
+   UpdateResult,
+ } from "./types";
+ import { createLogger, Logger } from "./utils/logger";
+-export { loadAndApplyUpdate, compareHTML } from "./utils/testing";
+ export { setupReactiveAttributeListeners } from "./dom/reactive-attributes";
+ 
+ // The public attribute-handler API. `registerAttribute` MUST be a module-level
+@@ -151,7 +150,6 @@
+ 
+   private eventDelegator: EventDelegator;
+   private linkInterceptor: LinkInterceptor;
+-  private observerManager: ObserverManager;
+   private formLifecycleManager: FormLifecycleManager;
+   private loadingIndicator: LoadingIndicator;
+   private formDisabler: FormDisabler;
+@@ -430,14 +428,6 @@
+       this.logger.child("LinkInterceptor")
+     );
+ 
+-    this.observerManager = new ObserverManager(
+-      {
+-        getWrapperElement: () => this.wrapperElement,
+-        send: (message: any) => this.send(message),
+-      },
+-      this.logger.child("ObserverManager")
+-    );
+-
+     this.changeAutoWirer = new ChangeAutoWirer(
+       {
+         getWrapperElement: () => this.wrapperElement,
+@@ -720,7 +710,6 @@
+       this.isInitialized = true;
+       // Re-run after first render — setupHashLink()'s internal call
+       // fired before server content existed in the DOM.
+-      openFromHash();
+     }
+ 
+     if (this.wrapperElement) {
+@@ -819,7 +808,6 @@
+       this.eventDelegator.setupDOMEventTriggerDelegation();
+ 
+       // Set up click-outside listener for client-managed toast stack
+-      setupToastClickOutside();
+ 
+       // Set up focus trap delegation for lvt-focus-trap attribute
+       this.eventDelegator.setupFocusTrapDelegation();
+@@ -834,17 +822,13 @@
+       setupReactiveAttributeListeners();
+ 
+       setupInvokerPolyfill();
+-      setupHashLink();
+ 
+       // Set up lifecycle listeners for lvt-fx:*:on:{lifecycle} attributes
+-      setupFxLifecycleListeners(this.wrapperElement);
+ 
+       // Initialize focus tracking
+       this.focusManager.attach(this.wrapperElement);
+ 
+       // Set up infinite scroll observers
+-      this.observerManager.setupInfiniteScrollObserver();
+-      this.observerManager.setupInfiniteScrollMutationObserver();
+ 
+       this.setupVisibilityReconnect();
+     } finally {
+@@ -884,7 +868,6 @@
+     this.teardownVisibilityReconnect();
+     this.uploadHandler.revokePreviews();
+     this.eventDelegator.teardownDOMEventTriggerDelegation();
+-    teardownHashLink();
+     this.loadingIndicator.disablePerActionIndicator();
+     if (this.wrapperElement) {
+       // Mirror of the post-render loop: every registered handler gets its
+@@ -897,7 +880,6 @@
+       }
+       // Connect-time, not per-render: setupFxLifecycleListeners is wired once
+       // in connect(), so it is not a registry entry and needs its own teardown.
+-      teardownFxLifecycleListeners(this.wrapperElement);
+     }
+     detachRegistryRoot(this.registryRoot);
+ 
+@@ -937,7 +919,6 @@
+     this.rangeDomApplier.endUpdate();
+     this.domBehindState = false;
+     this.focusManager.reset();
+-    this.observerManager.teardown();
+     this.changeAutoWirer.teardown();
+     this.formLifecycleManager.reset();
+     this.loadingIndicator.hide();
+@@ -2312,9 +2293,7 @@
+           // Read before the else branch below rewrites toEl's attribute. With
+           // no record yet, fromEl's attribute is still the server's first render.
+           const rendered = toEl.hasAttribute("checked");
+-          const lastRendered =
+-            lastRenderedChecked.get(fromEl) ?? fromEl.hasAttribute("checked");
+-          lastRenderedChecked.set(fromEl, rendered);
++          const lastRendered = fromEl.hasAttribute("checked");
+           const serverChanged =
+             rendered !== lastRendered &&
+             fromEl.closest("[lvt-on\\:change]") !== null;
+--- client/state/tree-renderer.ts	2026-12-20 09:45:55.002249714 +0000
++++ copy/state/tree-renderer.ts	2026-12-20 10:14:36.751179828 +0000
+@@ -38,10 +38,6 @@
+ 
+ export type ListsWith = (key: string, tag: string) => KeyedList[];
+ 
+-interface RangeStateEntry {
+-  items: any[];
+-  statics: any[];
+-}
+ 
+ /**
+  * Deep clone an object. Uses structuredClone if available (Node 17+, modern browsers),
+@@ -76,6 +72,7 @@
+   );
+ }
+ 
++
+ /** Whether an update value is a list of range operations. */
+ function isDiffOps(value: any): value is any[] {
+   return (
+@@ -214,8 +211,6 @@
+  */
+ export class TreeRenderer {
+   private treeState: TreeNode = {};
+-  private rangeState: Record<string, RangeStateEntry> = {};
+-  private rangeIdKeys: Record<string, string> = {};
+ 
+   constructor(private readonly logger: Logger) {}
+ 
+@@ -261,7 +256,6 @@
+             this.applyDifferentialOpsToRange(this.treeState[key], value, key);
+           }
+         } else {
+-          // No existing range, store operations directly (will use rangeState later)
+           this.treeState[key] = value;
+         }
+         changed = true;
+@@ -357,8 +351,6 @@
+ 
+   reset(): void {
+     this.treeState = {};
+-    this.rangeState = {};
+-    this.rangeIdKeys = {};
+   }
+ 
+   getTreeState(): TreeNode {
+@@ -486,24 +478,9 @@
+ 
+     const currentItems = rangeStructure.d;
+ 
+-    // Ensure rangeState is synchronized
+-    if (!this.rangeState[statePath]) {
+-      this.rangeState[statePath] = {
+-        items: currentItems,
+-        statics: rangeStructure.s,
+-      };
+-    }
+-    // Also check for idKey metadata
+-    if (
+-      rangeStructure.m &&
+-      typeof rangeStructure.m === "object" &&
+-      typeof rangeStructure.m.idKey === "string"
+-    ) {
+-      this.rangeIdKeys[statePath] = rangeStructure.m.idKey;
+-    }
+ 
+     this.logger.debug(
+-      `[applyDiffOpsToRange] path=${statePath}, idKey=${this.rangeIdKeys[statePath]}, items=${currentItems.length}, ops=${operations.length}`
++      `[applyDiffOpsToRange] path=${statePath}, idKey=${rangeStructure.m?.idKey}, items=${currentItems.length}, ops=${operations.length}`
+     );
+ 
+     for (const operation of operations) {
+@@ -516,7 +493,7 @@
+       switch (opType) {
+         case "r": {
+           const key = operation[1];
+-          const removeIndex = indexOfItemKey(currentItems, key, this.rangeIdKeys[statePath]);
++          const removeIndex = indexOfItemKey(currentItems, key, rangeStructure.m?.idKey);
+           this.logger.debug(
+             `[applyDiffOpsToRange] Remove: key=${key}, index=${removeIndex}, total=${currentItems.length}`
+           );
+@@ -529,7 +506,7 @@
+           break;
+         }
+         case "u": {
+-          const updateIndex = indexOfItemKey(currentItems, operation[1], this.rangeIdKeys[statePath]);
++          const updateIndex = indexOfItemKey(currentItems, operation[1], rangeStructure.m?.idKey);
+           const changes = operation[2];
+           if (updateIndex >= 0 && changes) {
+             currentItems[updateIndex] = this.mergeRangeItem(
+@@ -552,13 +529,6 @@
+           if (operation[3]?.idKey) {
+             rangeStructure.m = operation[3];
+           }
+-          if (
+-            operation[3] &&
+-            typeof operation[3] === "object" &&
+-            operation[3].idKey
+-          ) {
+-            this.rangeIdKeys[statePath] = operation[3].idKey;
+-          }
+           break;
+         }
+         case "p": {
+@@ -572,7 +542,7 @@
+           break;
+         }
+         case "i": {
+-          const targetIndex = indexOfItemKey(currentItems, operation[1], this.rangeIdKeys[statePath]);
++          const targetIndex = indexOfItemKey(currentItems, operation[1], rangeStructure.m?.idKey);
+           if (targetIndex >= 0) {
+             const itemsToInsert = Array.isArray(operation[2])
+               ? operation[2]
+@@ -586,7 +556,7 @@
+           const reorderedItems: any[] = [];
+           const itemsByKey = new Map<string, any>();
+ 
+-          rangeItemKeys(currentItems, this.rangeIdKeys[statePath]).forEach((itemKey, i) => {
++          rangeItemKeys(currentItems, rangeStructure.m?.idKey).forEach((itemKey, i) => {
+             if (itemKey) itemsByKey.set(itemKey, currentItems[i]);
+           });
+ 
+@@ -606,11 +576,6 @@
+       }
+     }
+ 
+-    // Update rangeState to reflect the changes
+-    this.rangeState[statePath] = {
+-      items: currentItems,
+-      statics: rangeStructure.s,
+-    };
+   }
+ 
+   private reconstructFromTree(
+@@ -670,20 +635,6 @@
+         value.s &&
+         Array.isArray(value.s)
+       ) {
+-        const stateKey = statePath || fieldKey || "";
+-        if (stateKey) {
+-          this.rangeState[stateKey] = {
+-            items: value.d,
+-            statics: value.s,
+-          };
+-          if (
+-            value.m &&
+-            typeof value.m === "object" &&
+-            typeof value.m.idKey === "string"
+-          ) {
+-            this.rangeIdKeys[stateKey] = value.m.idKey;
+-          }
+-        }
+         return this.renderRangeStructure(value, fieldKey, statePath);
+       }
+ 
+@@ -712,7 +663,7 @@
+         Array.isArray(value[0]) &&
+         typeof value[0][0] === "string"
+       ) {
+-        return this.applyDifferentialOperations(value, statePath);
++        return "";
+       }
+ 
+       return value
+@@ -732,9 +683,6 @@
+       // This happens when state contains objects like EditingItem that are used by server-side
+       // templates but aren't meant to be rendered directly in the DOM.
+       // Skip them silently instead of converting to "[object Object]".
+-      this.logger.debug(
+-        "Skipping plain object value (not a tree node) - this is normal for state-only data"
+-      );
+       return "";
+     }
+ 
+@@ -814,193 +762,6 @@
+     return this.renderValue(item[slot]);
+   }
+ 
+-  private applyDifferentialOperations(
+-    operations: any[],
+-    statePath?: string
+-  ): string {
+-    if (!statePath || !this.rangeState[statePath]) {
+-      return "";
+-    }
+-
+-    const rangeData = this.rangeState[statePath];
+-    const currentItems = [...rangeData.items];
+-    const statics = rangeData.statics;
+-
+-    for (const operation of operations) {
+-      if (!Array.isArray(operation) || operation.length < 2) {
+-        continue;
+-      }
+-
+-      const opType = operation[0];
+-
+-      switch (opType) {
+-        case "r": {
+-          const removeIndex = indexOfItemKey(currentItems, operation[1], this.rangeIdKeys[statePath]);
+-          if (removeIndex >= 0) {
+-            currentItems.splice(removeIndex, 1);
+-          }
+-          break;
+-        }
+-        case "u": {
+-          const updateIndex = indexOfItemKey(currentItems, operation[1], this.rangeIdKeys[statePath]);
+-          const changes = operation[2];
+-          if (updateIndex >= 0 && changes) {
+-            currentItems[updateIndex] = this.mergeRangeItem(
+-              currentItems[updateIndex],
+-              changes,
+-              statePath || ""
+-            );
+-          }
+-          break;
+-        }
+-        case "a": {
+-          this.addItemsToRange(
+-            currentItems,
+-            operation[1],
+-            operation[2],
+-            rangeData,
+-            false
+-          );
+-          if (
+-            operation[3] &&
+-            typeof operation[3] === "object" &&
+-            operation[3].idKey
+-          ) {
+-            this.rangeIdKeys[statePath] = operation[3].idKey;
+-          }
+-          break;
+-        }
+-        case "p": {
+-          this.addItemsToRange(
+-            currentItems,
+-            operation[1],
+-            operation[2],
+-            rangeData,
+-            true
+-          );
+-          break;
+-        }
+-        case "i": {
+-          const targetIndex = indexOfItemKey(currentItems, operation[1], this.rangeIdKeys[statePath]);
+-          if (targetIndex >= 0) {
+-            const itemsToInsert = Array.isArray(operation[2])
+-              ? operation[2]
+-              : [operation[2]];
+-            currentItems.splice(targetIndex + 1, 0, ...itemsToInsert);
+-          }
+-          break;
+-        }
+-        case "o": {
+-          const newOrder = operation[1] as string[];
+-          const reorderedItems: any[] = [];
+-          const itemsByKey = new Map<string, any>();
+-
+-          rangeItemKeys(currentItems, this.rangeIdKeys[statePath]).forEach((itemKey, i) => {
+-            if (itemKey) itemsByKey.set(itemKey, currentItems[i]);
+-          });
+-
+-          for (const orderedKey of newOrder) {
+-            const item = itemsByKey.get(orderedKey);
+-            if (item) {
+-              reorderedItems.push(item);
+-            }
+-          }
+-
+-          currentItems.length = 0;
+-          currentItems.push(...reorderedItems);
+-          break;
+-        }
+-        default:
+-          break;
+-      }
+-    }
+-
+-    this.rangeState[statePath] = {
+-      items: currentItems,
+-      statics: rangeData.statics,
+-    };
+-
+-    this.treeState[statePath] = {
+-      d: currentItems,
+-      s: rangeData.statics,
+-    };
+-
+-    const rangeStructure = this.getCurrentRangeStructure(statePath);
+-    if (rangeStructure && rangeStructure.s) {
+-      return this.renderItemsWithStatics(
+-        currentItems,
+-        rangeStructure.s,
+-        statePath
+-      );
+-    }
+-
+-    return currentItems.map((item) => this.renderValue(item)).join("");
+-  }
+-
+-  private getCurrentRangeStructure(stateKey: string): any {
+-    if (this.rangeState[stateKey]) {
+-      return {
+-        d: this.rangeState[stateKey].items,
+-        s: this.rangeState[stateKey].statics,
+-      };
+-    }
+-
+-    const fieldValue = this.treeState[stateKey];
+-    if (
+-      fieldValue &&
+-      typeof fieldValue === "object" &&
+-      (fieldValue as TreeNode).s
+-    ) {
+-      return fieldValue;
+-    }
+-
+-    return null;
+-  }
+-
+-  private renderItemsWithStatics(
+-    items: any[],
+-    statics: string[],
+-    statePath?: string
+-  ): string {
+-    const result = items
+-      .map((item: any, itemIdx: number) =>
+-        this.renderRangeItem(item, itemIdx, statics, statePath)
+-      )
+-      .join("");
+-
+-    if (this.logger.isDebugEnabled()) {
+-      this.logger.debug("[renderItemsWithStatics] statics:", statics);
+-      this.logger.debug("[renderItemsWithStatics] items count:", items.length);
+-      this.logger.debug(
+-        "[renderItemsWithStatics] result snippet:",
+-        result.substring(0, 200)
+-      );
+-    }
+-
+-    return result;
+-  }
+-
+-  private addItemsToRange(
+-    currentItems: any[],
+-    items: any,
+-    statics: any[] | undefined,
+-    rangeData: RangeStateEntry,
+-    prepend: boolean
+-  ): void {
+-    if (statics) {
+-      rangeData.statics = statics;
+-    }
+-
+-    if (!items) return;
+-
+-    const itemsArray = Array.isArray(items) ? items : [items];
+-    if (prepend) {
+-      currentItems.unshift(...itemsArray);
+-    } else {
+-      currentItems.push(...itemsArray);
+-    }
+-  }
+-
+   /**
+    * Merges changes into a range item using deep merge to preserve statics.
+    * When the server sends partial updates like {"5": {"0": "new text"}},
+--- client/dom/builtin-handlers.ts	2026-11-22 10:58:26.751360283 +0000
++++ copy/dom/builtin-handlers.ts	2026-12-20 10:14:53.118972623 +0000
+@@ -65,43 +65,7 @@
+     selectors: ["[lvt-fx\\:animate]"],
+     setup: ({ scanRoot }) => handleAnimateDirectives(scanRoot),
+   },
+-  {
+-    // Claims [data-toast-trigger] and the toast stack, not an lvt-* name: the
+-    // framework emits the markers itself from lvt/components/toast.
+-    name: "lvt-toast-stack",
+-    claims: [],
+-    selectors: ["[data-toast-trigger]", "[data-lvt-toast-stack]"],
+-    setup: ({ scanRoot }) => handleToastDirectives(scanRoot),
+-  },
+ 
+-  {
+-    // A platform bridge, not an app feature: it activates Declarative Shadow
+-    // DOM that morphdom inserted via DOM APIs, which don't auto-hydrate.
+-    name: "shadow-root-hydration",
+-    claims: [],
+-    selectors: ["template[shadowrootmode]"],
+-    setup: ({ scanRoot }) => handleShadowRootHydration(scanRoot),
+-  },
+-  {
+-    name: "lvt-scroll-away",
+-    selectors: ["[lvt-scroll-away]"],
+-    setup: ({ scanRoot }) => setupScrollAway(scanRoot),
+-    teardown: (root) => teardownScrollAway(root),
+-  },
+-  {
+-    // Walks every descendant to attach direct listeners for
+-    // lvt-fx:<effect>:on:<domevent>, so it earns the wire-idempotent skip:
+-    // at 80k descendants the walk costs ~150-200ms and re-running on an
+-    // unchanged DOM finds nothing new.
+-    name: "lvt-fx:*:on:*",
+-    // The census reports `lvt-fx:highlight:on:click` as `lvt-fx:highlight`,
+-    // which the effect's own handler claims; this walker claims nothing more.
+-    claims: [],
+-    selectors: ["*"],
+-    category: "wire-idempotent",
+-    setup: ({ scanRoot, wrapperRoot }) => setupFxDOMEventTriggers(scanRoot, wrapperRoot),
+-    teardown: (root) => teardownFxDOMEventTriggers(root),
+-  },
+ ];
+ 
+ let registered = false;
+--- client/upload/upload-handler.ts	2026-12-07 02:35:24.945862823 +0000
++++ copy/upload/upload-handler.ts	2026-12-20 10:14:53.119199705 +0000
+@@ -81,7 +81,6 @@
+     this.postUploadComplete = options.postUploadComplete;
+ 
+     // Register default uploaders
+-    this.uploaders.set("s3", new S3Uploader());
+   }
+ 
+   /** Whether the WebSocket is usable; true when no isConnected probe is wired. */

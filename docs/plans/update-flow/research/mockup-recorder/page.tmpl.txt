@@ -1,0 +1,2 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Todos</title></head><body><h1>{{.Title}}</h1><p>{{len .Todos}} to do</p><ul>{{range .Todos}}<li data-key="{{.ID}}" data-id="{{.ID}}" lvt-on:click="toggle">{{.Text}}{{if .Done}} (done){{end}}</li>{{else}}<li class="empty">Nothing to do</li>{{end}}</ul><form name="add"><input name="text"><button>Add</button></form><button name="tidy">Clear done and sort</button><button name="clear">Remove all</button><script src="/client.js"></script></body></html>

@@ -1,0 +1,432 @@
+[
+ {
+  "quote": "The pending flag is true while background work for this session is still running.",
+  "problem": "The flag does not track running work. The WebSocket loop sets it again on every action, to whether that action started Async work. One finished piece of Async work clears it. So a second action that starts no work turns it false while the first work still runs, and with two pieces of work the first to end clears it.",
+  "replacement": "The pending flag is true when the action behind this render started background work with `Async`. It turns false when one such piece of work ends, or when the next action starts none.",
+  "evidence": "mount.go: `connTmpl.pending = len(actionCtx.pendingAsync) > 0` runs before the render of every WebSocket action. mount.go handleAsyncCompletion: `tmpl.pending = false` for any completion that is not a stream event. These are the only two writes (grep `\\.pending` in *.go). template.go field comment: \"True when the current render has pending Async work; set per-render by the event loop\".",
+  "severity": "misleading",
+  "key": "facts-first-half",
+  "id": 0,
+  "found": 1
+ },
+ {
+  "quote": "Rules 1, 3 and 4 write a log line.",
+  "problem": "Rules 3 and 4 log only in some cases. Rule 3 dispatches `lvt:error` with no log line and warns only when it drops the message. Rule 4 logs nothing for a progress message, logs a complete message, and logs a start message only when its handler throws.",
+  "replacement": "Rule 1 logs an error. Rule 3 logs a warning only when it drops the message. Rule 4 logs a complete message, and a start message only when its handler throws.",
+  "evidence": "client transport/websocket.ts onMessage: `logger.error(\"Failed to parse WebSocket message:\")`. client livetemplate-client.ts handleWebSocketPayload: the error branch calls `logger.warn` only for a missing string `code` or a missing wrapper, and the dispatch path logs nothing. The `upload_progress` branch has no log call. The start branch logs only in its `catch`. The complete branch calls `logger.info` or `logger.error`.",
+  "severity": "misleading",
+  "key": "facts-first-half",
+  "id": 1,
+  "found": 1
+ },
+ {
+  "quote": "which escapes too, so a fix must change both.",
+  "problem": "Outside my half of the diff, found while checking Encode. On the live wire the first escape does not reach the bytes. `renderUpdateTree` decodes the output of `MarshalJSON` into a map, so `\\u003c` becomes `<` again, and only the last encode decides the bytes. A fix for the live wire changes the last encode only, in three WebSocket paths and in `encodeUpdate` for HTTP. The sentence before it (\"Because `MarshalJSON` ends with ... the bytes carry\") is true only for what `ExecuteUpdates` writes.",
+  "replacement": "which escapes too. `renderUpdateTree` decodes the first encoding before that, so on the live wire only this last encode decides the bytes. A fix must change it, and `encodeUpdate` for HTTP. The escape in `MarshalJSON` reaches only a caller of `ExecuteUpdates`.",
+  "evidence": "mount.go renderUpdateTree: `tmpl.executeUpdates(buf, ...)`, then `jsonutil.API.Unmarshal(buf.Bytes(), &tree)`, then `send.InternStatics(tree)`. The handlers then call `jsonutil.API.Marshal(response)` on that map. mount.go encodeUpdate: `jsonutil.API.NewEncoder(cw).Encode(response)`. internal/jsonutil: `API = jsoniter.ConfigCompatibleWithStandardLibrary`, which escapes HTML.",
+  "severity": "wrong",
+  "key": "facts-first-half",
+  "id": 2,
+  "found": 1
+ },
+ {
+  "quote": "Reasons: `no rows`, `nested-range item`, `item without a key`.",
+  "problem": "Outside my half of the diff, found while checking the Patch DOM sentence. The client checkout is at v0.39.5, not v0.39.4. At v0.39.5 `canApplyTargeted` has one more reason in this group: `row of several elements`. It says no when the HTML after a row's element holds another element. The key check now also runs before the nested-list check.",
+  "replacement": "When the list of rows is missing, a row has no key, a row is more than one element, or a row holds a list: no. Reasons: `no rows`, `item without a key`, `row of several elements`, `nested-range item`.",
+  "evidence": "client state/range-dom-applier.ts canApplyTargeted at HEAD (tag v0.39.5): `return { ok: false, reason: \"row of several elements\" }` when `end(this.slotOf(item)).includes(\"<\")`, with `rowEnd` from state/row-space.ts. `git show v0.39.4:state/range-dom-applier.ts | grep reason:` has no such line.",
+  "severity": "wrong",
+  "key": "facts-first-half",
+  "id": 3,
+  "found": 1
+ },
+ {
+  "quote": "and once more for each changed row that the keyed list rules update.",
+  "problem": "\"The keyed list rules\" is not a term the page defines, and both copies of the list rules use keys. The second run happens only in the copy for a list that is not shrunk.",
+  "replacement": "and once more for each changed row of a list that is not shrunk.",
+  "evidence": "internal/diff/range_ops.go generateKeptItemUpdateOps: `rangeMatches := FindRangeConstructMatches(oldNode, newNode)` for each kept row that changed. Only `GenerateRangeDifferentialOperations` calls it. `GenerateRangeStreamOperations` uses `generateStreamUpdateOps`, which never pairs lists. The only other call is in template.go compareTreesAndGetChangesWithContext.",
+  "severity": "unclear",
+  "key": "facts-first-half",
+  "id": 4,
+  "found": 1
+ },
+ {
+  "quote": "names several actions out as one attribute for each action, before either engine parses the text.",
+  "problem": "Two small points. The step runs after Flatten, but the row sits above Flatten in the table. And html/template has already parsed the text once by then, in `Parse` or `parseSources`, as this section's own \"three parses\" line says. What holds is that the first-page template and the update program are both parsed from the expanded text.",
+  "replacement": "names several actions out as one attribute for each action. It runs after Flatten, and before the first-page template and the update program are parsed.",
+  "evidence": "template.go Parse: `baseTemplate.Parse(text)` runs before `parseInternal`. template.go parseInternal: `parse.FlattenTemplate(baseTemplate)`, then `isFullHTML :=`, then `text = render.ExpandBracketAttributes(text)`, then `wrappedTemplate.Parse(templateContent + recursionDefines)` and `t.templateStr = text`.",
+  "severity": "nit",
+  "key": "facts-first-half",
+  "id": 5,
+  "found": 1
+ },
+ {
+  "quote": "Rules 1 and 4 concern a shrunk list.",
+  "problem": "Only half of rule 1 is about a shrunk list. Its first half, a value that is not a list the rules can read, is the first give-up in the copy for a whole list too.",
+  "replacement": "Rule 4 and the second half of rule 1 apply only to a shrunk list.",
+  "evidence": "internal/diff/range_ops.go GenerateRangeDifferentialOperations starts with `extractRangeData` and `if oldItems == nil || newItems == nil { return nil }`. The keys and hashes check, `len(streamState.Hashes) != len(streamState.Keys)`, is only in GenerateRangeStreamOperations.",
+  "severity": "nit",
+  "key": "facts-first-half",
+  "id": 6,
+  "found": 1
+ },
+ {
+  "quote": "html/template, which renders the first page, and Build, which makes the tree for updates.",
+  "problem": "Build also makes the tree in the first message, which is not an update. A reader can take the first message to come from html/template.",
+  "replacement": "html/template, which renders the first page, and Build, which makes every tree: the one in the first message and the one for each update.",
+  "evidence": "template.go generateInitialTreeWithoutRegistry: `tree, err := t.buildTreeWithCache(data, ctx)` on the first render. generateDiffBasedTree calls the same function on later renders.",
+  "severity": "nit",
+  "key": "facts-first-half",
+  "id": 7,
+  "found": 1
+ },
+ {
+  "quote": "The pending flag is true while background work for this session is still running.",
+  "problem": "The flag does not follow the background work. It is set again on every action render, and one finished piece of work clears it.",
+  "replacement": "The pending flag is true for the render of an action that started background work with `Async`. It turns false when a later action starts none, or when one piece of that work ends.",
+  "evidence": "mount.go, action loop: `connTmpl.pending = len(actionCtx.pendingAsync) > 0` runs on every action render, so an action with no Async work sets it to false while earlier work still runs. mount.go :: handleAsyncCompletion sets `tmpl.pending = false` on the first completion. docs/references/api-reference.md says `.lvt.Pending` is \"true on the render that registered async work and false on all other renders\" and has \"per-render semantics\".",
+  "severity": "wrong",
+  "key": "facts-second-half",
+  "id": 8,
+  "found": 1
+ },
+ {
+  "quote": "out as one attribute for each action, before either engine parses the text",
+  "problem": "html/template has already parsed the text once when this runs, and Flatten runs before it. The row also sits above Flatten in a table whose other rows follow the code order.",
+  "replacement": "out as one attribute for each action. It runs after Flatten, before the parse that makes the first-page template and before Build's parse (move this row below the Flatten row)",
+  "evidence": "template.go :: Parse calls `baseTemplate.Parse(text)` and then parseInternal. In parseInternal the order is `parse.FlattenTemplate(baseTemplate)`, then `isFullHTML :=`, then `text = render.ExpandBracketAttributes(text)`, then `wrappedTemplate.Parse(templateContent + recursionDefines)`. The doc's own Not true today line says `Parse` and `parseInternal` each parse the text with html/template.",
+  "severity": "misleading",
+  "key": "facts-second-half",
+  "id": 9,
+  "found": 1
+ },
+ {
+  "quote": "The other case is a `{{template}}` call that Compile wrote in place.",
+  "problem": "This holds only for a call that passes `.` (flatten rule 4). A call that passes another value is written as `{{with VALUE}}` around the body and takes one slot.",
+  "replacement": "The other case is a `{{template}}` call that passes `.`, which Compile wrote in place of the call (rule 4 of the `{{template}}` rules in Compile).",
+  "evidence": "Ran a temporary test on main (deleted after). `<p>{{template \"two\" .}}</p>` with a body of two fields gives root slots `0` and `1`. `<p>{{template \"two\" .X}}</p>` gives one root slot that holds a node with the two fields. A text-only body gives no slot. Code: internal/parse/flatten.go `needsContextWrapper` writes `{{with ...}}`, and internal/parse/with.go :: handleWith returns one wrapped slot through walkBranch.",
+  "severity": "unclear",
+  "key": "facts-second-half",
+  "id": 10,
+  "found": 1
+ },
+ {
+  "quote": "Rules 1, 3 and 4 write a log line.",
+  "problem": "Rules 3 and 4 log only in some cases. Rule 3 logs nothing when it dispatches `lvt:error`. Rule 4 logs nothing for a progress message or a start message that works.",
+  "replacement": "Rule 1 writes a log line. Rule 3 writes one only when it drops the message. Rule 4 writes one for a complete message, and for a start message only when the upload handler throws.",
+  "evidence": "client transport/websocket.ts: `logger.error(\"Failed to parse WebSocket message:\"` (rule 1). livetemplate-client.ts :: handleWebSocketPayload: `logger.warn` only for a missing string `code` and for a missing wrapper; the dispatch branch has no log. `upload_progress` calls `handleProgressMessage` with no log; the start branch logs only in its `catch`; the complete branch logs `Upload complete` or `Upload failed`.",
+  "severity": "misleading",
+  "key": "facts-second-half",
+  "id": 11,
+  "found": 1
+ },
+ {
+  "quote": "names for the list's path. It does not read `m.idKey`. | `tree-renderer.ts :: getItemKey`, `findItemIndexByKey`",
+  "problem": "Two things. The interpreter copies the list's `m.idKey` into `rangeIdKeys` right before it runs the ops, so the lookup does follow `m.idKey` when the list has one. And the two function names no longer exist: the client checkout is v0.39.5, not v0.39.4.",
+  "replacement": "names for the list's path. Before it runs the ops, the list-op interpreter copies the list's `m.idKey` into `rangeIdKeys`, so the two differ only when the list has no `m`. | `tree-renderer.ts :: rangeItemKey`, `indexOfItemKey`",
+  "evidence": "client state/tree-renderer.ts :: applyDifferentialOpsToRange: `if (rangeStructure.m && ... typeof rangeStructure.m.idKey === \"string\") { this.rangeIdKeys[statePath] = rangeStructure.m.idKey; }` runs before the op loop (also in v0.39.4). In v0.39.5 (HEAD 5611d8f, released 2026-12-20 09:47 UTC) `getItemKey` and `findItemIndexByKey` have 0 matches; the ops call `indexOfItemKey(currentItems, key, this.rangeIdKeys[statePath])` and `rangeItemKeys(...)`.",
+  "severity": "wrong",
+  "key": "facts-second-half",
+  "id": 12,
+  "found": 1
+ },
+ {
+  "quote": "`RangeDomApplier.extractItemKey` (stage 11) refuses to change a row in place when the row has no key",
+  "problem": "`extractItemKey` is gone in the client checkout (v0.39.5). The check now sits in `canApplyTargeted`, and it refuses the whole list, not one row.",
+  "replacement": "`RangeDomApplier.canApplyTargeted` (stage 11) refuses to change a list in place when one of its rows has no key (reason `item without a key`)",
+  "evidence": "client state/range-dom-applier.ts at v0.39.5: `const keys = rangeItemKeys(items, rangeStructure.m?.idKey); if (!keys.every((key): key is string => key !== undefined)) { return { ok: false, reason: \"item without a key\" }; }`. `grep -c extractItemKey state/range-dom-applier.ts` gives 0 at v0.39.5 and 2 at v0.39.4.",
+  "severity": "wrong",
+  "key": "facts-second-half",
+  "id": 13,
+  "found": 1
+ },
+ {
+  "quote": "Merge calls Patch DOM in the middle of its work.",
+  "problem": "True at client v0.39.4, where the call sat inside the slot loop. In the checkout (v0.39.5) Merge asks for every list before it merges the first slot.",
+  "replacement": "Merge calls Patch DOM before it merges the first slot (`rangesToUpdateInPlace`).",
+  "evidence": "client state/tree-renderer.ts :: applyUpdate at v0.39.5: `const inPlace = this.rangesToUpdateInPlace(update, opts);` comes before `for (const [key, value] of Object.entries(update))`. Its comment: \"Decided for all of them before the first one changes, while the tree matches the page.\" The anchor `opts?.canApplyTargeted` still matches, now in `rangesToUpdateInPlace`. At v0.39.4 the call was `const targetedEligible = ... opts?.canApplyTargeted?.(...)` inside the loop.",
+  "severity": "misleading",
+  "key": "facts-second-half",
+  "id": 14,
+  "found": 1
+ },
+ {
+  "quote": "so the old node's `m` can survive.",
+  "problem": "True at client v0.39.4. In the checkout (v0.39.5) the merge deletes the old `m` when the update holds `d`, and every other update with statics over a list is replaced, not merged.",
+  "replacement": "and an update that holds `d` drops the old node's `m` first (`delete merged.m`).",
+  "evidence": "client state/tree-renderer.ts :: deepMergeTreeNodes at v0.39.5: `const merged: any = { ...existing }; // New rows come with the slot of their key, or have none. if (Array.isArray(update.d)) delete merged.m;`. This line is not in v0.39.4. For an update with `s` and no `d` over a list, `shouldFullReplace` returns true (`existingIsRange && !updateIsRange && updateHasSlots`, or `hasRangeAnywhere(existing) && !hasRangeAnywhere(update)`).",
+  "severity": "wrong",
+  "key": "facts-second-half",
+  "id": 15,
+  "found": 1
+ },
+ {
+  "quote": "a row holds a list, or a row has no key: no. Reasons: `no rows`, `nested-range item`, `item without a key`.",
+  "problem": "The client checkout (v0.39.5) has one more check and reason in this rule, and it tests the key before the nested list.",
+  "replacement": "a row has no key, a row is more than one element, or a row holds a list: no. Reasons: `no rows`, `item without a key`, `row of several elements`, `nested-range item`.",
+  "evidence": "client state/range-dom-applier.ts :: canApplyTargeted at v0.39.5, in order: `reason: \"no rows\"`, `reason: \"item without a key\"`, then per row `if (end && (i === 0 || !end.fixed) && end(this.slotOf(item)).includes(\"<\")) return { ok: false, reason: \"row of several elements\" }`, then `reason: \"nested-range item\"`. v0.39.4 has no `row of several elements`.",
+  "severity": "misleading",
+  "key": "facts-second-half",
+  "id": 16,
+  "found": 1
+ },
+ {
+  "quote": "and the whole-wrapper morph has no test that a hook runs.",
+  "problem": "The client checkout (v0.39.5) has one test where an `lvt-mounted` hook runs in a whole-wrapper morph. It checks the hook's effect, not how often it runs.",
+  "replacement": "and the whole-wrapper morph has one test in which an `lvt-mounted` hook runs (`stays where a hook put it during the update` in `tests/range-siblings.test.ts`) and none that counts the hooks.",
+  "evidence": "client tests/range-siblings.test.ts at v0.39.5: `page.update({ \"1\": { s: ['<button id=\"new\" lvt-mounted=\"this.focus()\">n</button>'] } }); expect(document.activeElement!.id).toBe(\"new\");`. The update holds no list ops, so `updateDOM` runs `morphAll`. The test is not in v0.39.4.",
+  "severity": "nit",
+  "key": "facts-second-half",
+  "id": 17,
+  "found": 1
+ },
+ {
+  "quote": "Retain makes the new tree the record. To use less memory, it then shrinks each list",
+  "problem": "The page gives two answers to how the record moves forward. The Retain opening, the stage table (\"new tree from Build\") and the diagram (\"new tree becomes the record\") say the new tree replaces the record. Retain's own Not true today lists \"The record is the last tree Build made. Nothing applies the patch to it\" as a difference from the design, and step 8 says the record is \"moved forward by applying the patch\". A reader cannot restate Retain's job in one sentence.",
+  "replacement": "Retain applies the patch to the record, so the record holds the tree the browser holds after this update. To use less memory, it then shrinks each list\n\n(Change the stage table row to \"Takes: patch, record\" and the diagram label to \"6 Retain: apply the patch to the record\". If the new tree is meant to replace the record, do the opposite: delete the Not true today line and reword step 8.)",
+  "evidence": "Opening of section 6, stage table row 6 and the diagram edge \"after Encode\" against the fourth Not true today bullet of Retain and step 8 of What to change.",
+  "severity": "misleading",
+  "key": "cold-read",
+  "id": 18,
+  "found": 1
+ },
+ {
+  "quote": "gives Merge an update in which every value says what it is",
+  "problem": "\"Update\" means three things. In the example it is the whole trip from state change to page change (\"An update starts when an action changes the app's state\"). In Decode it is the decoded message object (`UpdateResponse`). In Merge the same input is called \"the decoded patch\", while the stage table says Merge takes \"update, client tree\".",
+  "replacement": "gives Merge the decoded patch, in which every slot value carries a tag\n\n(Keep \"update\" for the whole trip only. Stage table: Decode returns \"the decoded message: patch, title, metadata\". Merge takes \"decoded patch, client tree\".)",
+  "evidence": "Example section (\"An update starts when\"), stage table rows 8 and 9, Decode Returns (\"an update, `UpdateResponse {tree, meta?, title?}`\"), Merge Takes (\"the decoded patch\").",
+  "severity": "unclear",
+  "key": "cold-read",
+  "id": 19,
+  "found": 1
+ },
+ {
+  "quote": "the server wraps each tree in an object that also holds the page title and the metadata",
+  "problem": "The example table has a column named \"Message\" that shows patches, and this sentence then calls each one a \"tree\". Encode later defines the message as the object with `tree`, `meta` and `title`. So \"message\" and \"tree\" each mean two things before the Words list starts, and the word \"patch\" is never tied to the example.",
+  "replacement": "Each JSON object shown above is the `tree` field of its message. The message also holds the page title and the metadata. In the first message the `tree` field is the whole tree. In every later message it is a patch: only what changed.",
+  "evidence": "Example table header \"Message\" against the Encode table row \"Message | Value | The object that holds `tree` (the patch), `meta` and `title`\".",
+  "severity": "unclear",
+  "key": "cold-read",
+  "id": 20,
+  "found": 1
+ },
+ {
+  "quote": "Slot rules: what Merge does with each slot the patch names.",
+  "problem": "Two rule sets have the name \"slot rules\": eight in Diff and five in Merge. \"Slot rule 4\" means \"run the list rules\" in Diff and \"replace the stored node\" in Merge. The running example cites both sets by number.",
+  "replacement": "Merge rules: what Merge does with each slot the patch names.\n\n(Rename the Merge table row and the later uses to \"merge rule N\". Keep \"slot rules\" for Diff.)",
+  "evidence": "Diff \"*Slot rules: what Diff does with one slot of a node.*\" against the Merge heading quoted here; Diff example \"slot rule 4 on slot 2\" against Merge example \"both fire slot rule 4\".",
+  "severity": "unclear",
+  "key": "cold-read",
+  "id": 21,
+  "found": 1
+ },
+ {
+  "quote": "its static HTML and that of the nodes in its slots",
+  "problem": "\"Shape\" has three scopes. Words: a node's static HTML and its slots. Diff slot rule 5: \"own shape\" is the static HTML and which slots are filled. Retain shrink rule 4 and the exemplar: the static HTML of the node and of the nodes below it. \"Fingerprint\" is a fourth, close idea and is not in Words.",
+  "replacement": "Put two entries in Words and use only these:\n- Own shape: a node's static HTML and which of its slots hold a value.\n- Full shape: the own shape of a node and of every node below it. A fingerprint is a hash of the full shape.\n\nShrink rule 4 then reads: \"When a row's full shape differs from the first row's: leave it.\"",
+  "evidence": "Words entry \"Shape\", Compile table row \"Shape\" (static HTML and slot count), Diff node rule and slot rule 5, Retain shrink rule 4 and the Exemplar row. The wording of the fingerprint follows the Diff node rule; confirm it against the code.",
+  "severity": "unclear",
+  "key": "cold-read",
+  "id": 22,
+  "found": 1
+ },
+ {
+  "quote": "On the first update, hide the loading bar and enable the forms.",
+  "problem": "The opening calls this \"the first message\" and says an update starts with an action. Here it is \"the first update\". Retain says \"first render\" and Compile says \"first page load\". The opening never says how the first message passes the stages, so a reader cannot draw it: is Diff skipped, and what is the record then?",
+  "replacement": "On the first message, hide the loading bar and enable the forms.\n\nAdd one sentence under the stage table: \"The first message of a connection takes the same stages. The record is empty then, so Diff sends the whole tree with all its static HTML.\"",
+  "evidence": "Example section (\"the server sends the first message\"), Retain store rules 1 and 2 (\"first render\"), Diff slot rule 2 (\"When the record has no value in this slot\"). The added sentence is my reading of slot rule 2; confirm it.",
+  "severity": "unclear",
+  "key": "cold-read",
+  "id": 23,
+  "found": 1
+ },
+ {
+  "quote": "for each list that Patch DOM changes in place, a placeholder",
+  "problem": "The stage table says Render takes only the client tree, and the diagram puts Render before Patch DOM. Here Render needs an answer that Patch DOM's in-place rules give. The opening does not say who gives that answer before Render runs. \"In place\" and \"placeholder\" are not in Words, and Merge and Render use both before Patch DOM explains them.",
+  "replacement": "Add to Words: \"In place: Patch DOM changes a list's rows in the page with the list ops and does not morph them. The in-place rules say which lists qualify, and they run before Render. Placeholder: one empty row that Render writes where such a list's rows belong.\"\n\nAdd \"placeholders\" to the Takes column of row 10 in the stage table.",
+  "evidence": "Stage table row 10, Render Takes, Render Not true today (\"Merge's loop decides the placeholders\"), Patch DOM in-place rules.",
+  "severity": "unclear",
+  "key": "cold-read",
+  "id": 24,
+  "found": 1
+ },
+ {
+  "quote": "The node rule runs once for a node, and then the slot rules run for each of its slots.",
+  "problem": "The node rule and slot rule 5 both send a whole node when its structure changed, with different tests (fingerprint and filled slots, against own shape). The text does not say which nodes the node rule runs on, or when it fires where slot rule 5 did not. The node rule is also absent from the numbered rules.",
+  "replacement": "The node rule runs first, once for each node that Diff compares: the root, and each nested node that slot rule 6 hands back to Diff. Slot rule 5 has already caught a changed nested node in its parent, so the node rule matters for the root. Then the slot rules run for each slot of the node.",
+  "evidence": "Diff table row \"Node rule\", slot rules 5 and 6, and the first Not true today bullet (\"The root, a nested node and a list row use three different tests\"). The second sentence of the replacement is inferred; confirm it.",
+  "severity": "unclear",
+  "key": "cold-read",
+  "id": 25,
+  "found": 1
+ },
+ {
+  "quote": "When the new slot holds no value (`nil`): send nothing for it.",
+  "problem": "Build says every node holds its slot values and that an untaken branch gives the empty string. So the reader cannot tell when a slot is `nil`. The node rule, slot rule 5 and Merge all depend on \"filled slots\", and the page never says what leaves a slot unfilled.",
+  "replacement": "When the new slot holds no value (`nil`): send nothing for it. Build leaves a slot `nil` when [name the case]. A slot that holds any value, even the empty string, is a filled slot.",
+  "evidence": "Build Returns (\"every node holds its static HTML and its slot values\"), Build table row `walkBranch` (\"gives the empty string\"), Diff node rule (\"its set of filled slots\"). The case in brackets is not on the page.",
+  "severity": "unclear",
+  "key": "cold-read",
+  "id": 26,
+  "found": 1
+ },
+ {
+  "quote": "The last two replace value `2` whole.",
+  "problem": "The example calls the numbered fields \"values\" and the list \"value `2`\". From the Words list on, the same thing is \"slot 2\". The first worked example uses a different name from every later section.",
+  "replacement": "The last two replace the whole of slot `2`.\n\n(Two paragraphs up, write: \"The numbered fields are the slots, in order. Slot `2` holds the list\" and \"Here it is slot `0`, the `data-key`.\")",
+  "evidence": "Example text (\"Value `2` is the list\", \"Here it is value `0`\") against Diff (\"slot rule 4 on slot 2\") and Merge (\"slot rule 1 for slot `2`\").",
+  "severity": "unclear",
+  "key": "cold-read",
+  "id": 27,
+  "found": 1
+ },
+ {
+  "quote": "every slot value carries a tag that says what it is: text, node or list ops",
+  "problem": "\"Tag\" is not in Words. The diagram says \"mark what each value is\", the stage table says \"each value says what it is\", and the Decode table says \"Marks\". \"Tag\" also means a `json` struct tag in Data and an HTML tag in Compile and in in-place rules 1 and 4 (\"do not start with a tag\").",
+  "replacement": "Add to Words: \"Tag: a label that Decode puts on each slot value. It says if the value is text, a node or list ops.\"\n\nDiagram: \"8 Decode: parse and tag each value\". Stage table: \"an update in which each value carries a tag\". Write \"HTML tag\" and \"`json` struct tag\" for the other two meanings.",
+  "evidence": "Diagram node 8, stage table row 8, Decode table row \"Slot tagging\", Data struct rule 1 (\"tagged `json:\"-\"`\"), Patch DOM in-place rules 1 and 4.",
+  "severity": "unclear",
+  "key": "cold-read",
+  "id": 28,
+  "found": 1
+ },
+ {
+  "quote": "11 Patch DOM: change the page",
+  "problem": "\"Patch\" is a noun in Words (the part of a tree that changed) and a verb in this stage name. The stage does not take the patch: it takes Render's HTML and Merge's changed rows. \"DOM\" is not in Words, and the same thing is also called \"the page\", \"the live page\" and \"the live elements\".",
+  "replacement": "11 Update DOM: change the page\n\n(Rename the stage in the table and the section heading. Add to Words: \"DOM: the browser's live elements for the page. 'The page' means the DOM unless the text says 'template'.\")",
+  "evidence": "Words entry \"Patch\", stage table row 11 (\"HTML, changed rows\"), Words entry \"Morph\" (\"the live elements\"), Send (\"patches made against two records\").",
+  "severity": "unclear",
+  "key": "cold-read",
+  "id": 29,
+  "found": 1
+ },
+ {
+  "quote": "For each list: its path, the ops, the row statics and the key slot.",
+  "problem": "The stage table says Merge returns \"the changed rows\". This row shows that they are list ops grouped by list, not rows. Patch DOM then says \"the changed rows from Merge (today the raw list ops\", so the reader cannot tell what they should be. \"Key slot\" is also used here and in the Client tree row without a definition.",
+  "replacement": "For each changed list: its path, its list ops, its row statics and the slot that holds the key.\n\n(Name the value \"list changes\" in the stage table, in Merge and in Patch DOM. If the design wants rows and not ops, say what one entry holds.)",
+  "evidence": "Stage table rows 9 and 11, Merge Returns, Patch DOM Takes.",
+  "severity": "unclear",
+  "key": "cold-read",
+  "id": 30,
+  "found": 1
+ },
+ {
+  "quote": "Names the rule that fired, the slot path and the reason.",
+  "problem": "\"Path\" is used from here on (\"the list's path\", \"by path\", \"the dotted path\") and is never defined. It also means a code route in other places: \"the in-place path\", \"on either path\", \"whichever path ran\".",
+  "replacement": "Add to Words: \"Path: the slot numbers that lead from the root to a node, joined with dots.\"\n\nFor the other meaning write \"way\": \"whichever way the page was changed\", \"the in-place way\".",
+  "evidence": "Diff table row \"Decision\", Merge table rows \"Key finder\" and \"Changed rows\", Render Not true today (\"the dotted path\"), Patch DOM promises (\"whichever path ran\").",
+  "severity": "unclear",
+  "key": "cold-read",
+  "id": 31,
+  "found": 1
+ },
+ {
+  "quote": "the shape of each template body, and the list of names the template reads",
+  "problem": "\"Template body\" is used here, in the Shape row, in the join rules and in step 7, and is never defined. The same sentence calls one thing \"the list of names the template reads\"; the next paragraph and the table call it \"the allowed names\".",
+  "replacement": "the shape of each template body, and the allowed names. A template body is the text of the live region, of one `{{range}}`, `{{if}}` or `{{with}}` branch, or of one `{{define}}` block. The allowed names are the names the template reads.",
+  "evidence": "Compile opening, Compile Returns (\"the allowed names\"), Compile table row \"Shape\" (\"The row of a list is one such body\"), Build join rules. The list of bodies is my reading; confirm it.",
+  "severity": "unclear",
+  "key": "cold-read",
+  "id": 32,
+  "found": 1
+ },
+ {
+  "quote": "Keys in order, one content hash for each key, the rows' shared fingerprint, and the exemplar.",
+  "problem": "One thing has three names: \"one row's shape\" in Words, \"row shape\" in give-up rule 4 (`no-row-shape`) and \"the exemplar\" here. Give-up rule 4 comes two sections before \"exemplar\" is explained. \"Content hash\" is also a new name for what Words calls \"one hash for each row\".",
+  "replacement": "Keys in order, one hash of each row's values, the rows' shared fingerprint, and the row shape. The code calls the row shape the exemplar.\n\n(Rename the next table row from \"Exemplar\" to \"Row shape\".)",
+  "evidence": "Words entry \"Shrunk list\", Diff give-up rule 4, Retain table rows \"Shrunk list\" and \"Exemplar\", shrink rule 5.",
+  "severity": "unclear",
+  "key": "cold-read",
+  "id": 33,
+  "found": 1
+ },
+ {
+  "quote": "When a kept row's own shape changed: give up with",
+  "problem": "\"Kept row\" is not defined. Rule 4 (\"a row changed shape inside\") and this rule sound like the same case, so the reader cannot tell the two apart.",
+  "replacement": "When a row that is in both the old and the new list changed its own shape: give up with\n\n(In rule 4, say what differs: \"When a row of a shrunk list changed shape, in itself or in a node below it, and the record kept no row shape to compare with\".)",
+  "evidence": "Diff give-up rules 4, 7 and 8. The wording for rule 4 is a guess at the difference; confirm it.",
+  "severity": "unclear",
+  "key": "cold-read",
+  "id": 34,
+  "found": 1
+ },
+ {
+  "quote": "The order is the order in `GenerateRangeDifferentialOperations`, which has no rule 4.",
+  "problem": "I read this paragraph three times. It gives one numbered list, then says neither function follows it: one has no rule 4, the other swaps rules 2 and 3 and has no rules 7 and 8. The reader must work out two orders alone.",
+  "replacement": "Two functions run these rules. For a whole list in the record, `GenerateRangeDifferentialOperations` runs rules 1, 2, 3, 5, 6, 7 and 8, in that order. For a shrunk list, `GenerateRangeStreamOperations` runs rule 1, then rules 3, 2 and 4 for each row, then rules 5 and 6.",
+  "evidence": "Intro to the give-up rules in Diff. The second order is worked out from the paragraph; confirm where rule 4 sits.",
+  "severity": "unclear",
+  "key": "cold-read",
+  "id": 35,
+  "found": 1
+ },
+ {
+  "quote": "once more for each changed row that the keyed list rules update",
+  "problem": "\"The keyed list rules\" is a new name. The table defines \"List rules\" four rows later, and \"keyed\" appears nowhere else as a name. I read the sentence three times to see that pairing runs again inside a row.",
+  "replacement": "It runs once for the whole tree. It runs again inside each row that a `u` op updates, to pair the lists inside that row.",
+  "evidence": "Diff table rows \"List pairing\" and \"List rules\".",
+  "severity": "unclear",
+  "key": "cold-read",
+  "id": 36,
+  "found": 1
+ },
+ {
+  "quote": "The server keeps one for each session.",
+  "problem": "\"Session\" means two things. Compile says \"Each WebSocket session then gets its own copy of the template\", so a session is one connection. Send says \"all tabs that share one browser session\" and that each transport keeps its own record. The reader cannot tell how many records one browser has.",
+  "replacement": "The server keeps one for each WebSocket connection. On this page a session means one connection. All tabs of one browser form a session group.",
+  "evidence": "Words entry \"Record\", Compile (\"First page load today\"), Retain table row \"Record\", Send first Not true today bullet. Confirm which meaning is right before you fix the word.",
+  "severity": "unclear",
+  "key": "cold-read",
+  "id": 37,
+  "found": 1
+ },
+ {
+  "quote": "It holds one row for each element of the data. The code calls a row an item.",
+  "problem": "Words defines a node as static HTML with slots, and a list as a node. A list has rows in place of slots, and \"row\" has no entry of its own. The entry also says a `{{range}}` makes a list, but the example shows that an empty `{{range}}` with `{{else}}` makes a plain node. The code's name for a list, \"range\", is in most function names and is not given.",
+  "replacement": "It holds rows in place of slots: one row for each element of the data. A row is a node that has no static HTML of its own. It uses the row statics. When the data is empty and the `{{range}}` has an `{{else}}`, the result is a plain node for the `{{else}}` text and not a list. The code calls a list a range and a row an item.",
+  "evidence": "Words entries \"Node\" and \"List\", example row \"Remove all\", Encode wire fields (`d`: \"one node for each row\"), Compile Not true today (\"a lone range child\").",
+  "severity": "unclear",
+  "key": "cold-read",
+  "id": 38,
+  "found": 1
+ },
+ {
+  "quote": "Rules sit in an ordered list and the first match wins, so the order is part of the contract.",
+  "problem": "This reads as true for every rule set. Later sets differ: Data's struct rules split into field rules and method rules, Send rule 5 runs later, the op rules pick by op code, and page rules 4 to 7 \"apply in order\". Some sets repeat \"the first match wins\" and others say nothing, so the reader cannot tell which is the default.",
+  "replacement": "Rules sit in an ordered list. The first match wins unless the rule set says something else, so the order is part of the contract.",
+  "evidence": "Kind table against Data struct rules, Send rules (\"Rule 5 runs later\"), Merge op rules, Patch DOM (\"In the page rules, rules 1 to 3 are tried first\").",
+  "severity": "unclear",
+  "key": "cold-read",
+  "id": 39,
+  "found": 1
+ },
+ {
+  "quote": "A node's slot count depends on the template, never on the data.",
+  "problem": "The same promise is in the Compile table and in the Build table, with the same tests and the same four bug numbers. A reader checks both to see if they differ.",
+  "replacement": "Keep this row in Compile, where the shape is fixed. In Build write: \"Build adds no slot and drops none. Every field, `{{if}}`, `{{with}}`, `{{range}}` and template call takes one slot in its parent. See the first promise of [Compile](#1-compile).\"",
+  "evidence": "First promise row of Compile and first promise row of Build (both list #542, #555, #619, #621).",
+  "severity": "nit",
+  "key": "cold-read",
+  "id": 40,
+  "found": 1
+ },
+ {
+  "quote": "No shape exists, so Build finds the slots while it reads data.",
+  "problem": "This Compile bullet repeats Build's Not true today: `walkList` merges child slots, a lone list is returned as the body, and row statics come from `firstStatics := items[0].tree.Statics`. Two bullets later, \"html/template also runs on every update\" repeats Build's last bullet.",
+  "replacement": "No shape exists, so Build finds the slots while it reads data. [Build](#3-build) lists what follows from that.\n\n(Keep the details in Build. Do the same for the html/template bullet.)",
+  "evidence": "Compile Not true today bullets 3 and 5 against Build Not true today bullets 1, 2 and 6.",
+  "severity": "nit",
+  "key": "cold-read",
+  "id": 41,
+  "found": 1
+ },
+ {
+  "quote": "Patch DOM reads the raw list ops a second time. The two readers disagree",
+  "problem": "Merge's Not true today already says three interpreters read list ops and gives other examples of where they disagree. Here the count is two (\"a second time\", \"the two readers\"). The fact is in two sections with two counts.",
+  "replacement": "Patch DOM has its own list-op interpreter, one of the three that [Merge](#9-merge) lists. It disagrees with the one in Merge",
+  "evidence": "Merge Not true today bullet 1 (\"Three interpreters read list ops\") against Patch DOM Not true today bullet 1.",
+  "severity": "unclear",
+  "key": "cold-read",
+  "id": 42,
+  "found": 1
+ }
+]

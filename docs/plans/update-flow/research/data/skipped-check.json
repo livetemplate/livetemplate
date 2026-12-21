@@ -1,0 +1,1379 @@
+[
+ {
+  "key": "discussion",
+  "gaps": [
+   {
+    "title": "Only some rules record a decision, so parts of the picture would be blank",
+    "what": "The user agreed that every phase is a list of rules whose decisions say what is going on. Design step 4 says 'Make every rule return a decision'. M2 does this only for the slot rules, the list rules and the Retain rules, plus the result of updateDOM in the browser. No page gives decisions to the rules in Compile, Data, Build (how a row gets its key), Decode, Send, Events or Connection. M5 turns events into lists of rules, but does not say that they record anything. M6 still promises that each stage names the rule that fired.",
+    "source": "User message 9; user wish on the client, kept word for word in the summary in message 39",
+    "quote": "we can visualize each of this as a phase with multiple rules, with some of them apply and some of them not, and these decisions can then basically tell us what's going on",
+    "state": "weaker-than-agreed",
+    "where": "m2.md, Refactors, core: 'Make each slot rule and each Retain rule return a decision'. m5.md, Refactors, client. m6.md: 'Each stage names the rule that fired'.",
+    "severity": "high",
+    "suggestion": "List in M2 which stages record decisions. Give Compile, Data and Build to M3a or M3b, Decode to M4, and Events, Connection and Send to M5. Add a done-when line to each: no rule in these stages fires without a record."
+   },
+   {
+    "title": "Promises are in no milestone",
+    "what": "The user named promises as one of the kinds of module. The agreed rule is that a promise counts only when a type or a test checks it. The word 'promise' is on no plan page. The design document has 21 promise rows marked as checked by 'nothing'. Some get a check in passing: the random test in M1, the record check in M3b, and the WebSocket and HTTP test in M5. Nobody owns the full list, so the rest can stay unchecked. Nothing stops the old tangle from growing back either, as it did after the cleanup in January 2026.",
+    "source": "User message 11 and user message 3 ('reactively fixing things instead of proactively simplifying'); assistant message 12",
+    "quote": "A document did not hold then, so this time each promise needs a check that fails the build.",
+    "state": "only-in-design-doc",
+    "where": "docs/design/update-flow.md, the promise tables. Nothing in roadmap.md or m0 to m6.",
+    "severity": "high",
+    "suggestion": "Add one done-when line to M3b, M4 and M5: no promise under these stages is still checked by 'nothing'. Add a build check that fails when a second function asks what the browser already has."
+   },
+   {
+    "title": "The correctness view is smaller than the answer the user got",
+    "what": "The answer had three parts. First, a check after each of six stages. Second, three colours for a rule: green, red when it fires mostly in failing cases, and grey when it never fires. Third, the tool opens on the smallest failing case. M6 keeps the checks as one sentence. Its colour only says how often a rule ran, so there is no red. Opening on a failing case is gone. Only the Diff check has an owner (M3b). M1's random test covers the HTML and the page, but nobody builds the Encode check or the check of the browser's tree against the server's. M3a also suggests running html/template only in tests, which would end the idea of a live check while developing.",
+    "source": "User message 26, answered in assistant message 27",
+    "quote": "How can we visualize correctness too?",
+    "state": "weaker-than-agreed",
+    "where": "m6.md, the three bullets under the example and 'Refactors, core'. m3a.md, second question. m3b.md owns the Diff check only.",
+    "severity": "high",
+    "suggestion": "List the six checks in M6 and name the milestone that builds each one. Add the red colour. Let the tool open a failing case that M1 saved as a fixture. In M3a, ask the html/template question together with the live check."
+   },
+   {
+    "title": "The picture leaves out parts of the pipeline",
+    "what": "The user wants to see the whole pipeline, with the client. The M6 screen goes from Event to Patch. It does not show Compile, the server's Send stage or the connection. M2's readout on the client covers only updateDOM. M5 has no readout work, so nothing feeds the Event and Send boxes that M6 draws.",
+    "source": "User message 23; user wish on the client, kept in the summary in message 39 ('it should be part of the visualization')",
+    "quote": "if you can visualize the whole pipeline including the client beautifully and it looks clean",
+    "state": "weaker-than-agreed",
+    "where": "m6.md, the example screen and 'Refactors, client'. m5.md has no line on records.",
+    "severity": "medium",
+    "suggestion": "Say in M6 which stages the tool shows, with Compile, Send and the connection state. Add the records for events and the connection to M5."
+   },
+   {
+    "title": "Nothing covers how the visualiser should look, or uses it to judge the code",
+    "what": "The goal is a picture that is beautiful and clean, because that shows the code is clean. M6 describes data and a text sketch. It has no design step for the screen, and no check that the picture is clean. The agreed measure was that any place where the tool must guess is the next thing to fix. That measure is on no page.",
+    "source": "User message 23; assistant message 25",
+    "quote": "Wherever the tool has to guess or show \"something happened here\", that part is the next thing to fix.",
+    "state": "missing",
+    "where": "m6.md, 'Refactors' and 'Done when'",
+    "severity": "medium",
+    "suggestion": "Add a first step to M6: draw the screen and let the owner approve it. Add a done-when line: for the fixtures of M1, no stage shows a change without a named rule."
+   },
+   {
+    "title": "The kinds of module are not part of the work",
+    "what": "The user asked to break each phase down into kinds of module: rules, decisions, transformers, promises and hydrators. The design document does this in a table for each stage. The plans cut the code into stages, but no page says that the code inside a stage follows these kinds. The words transformer, hydrator and promise are on no plan page. M6 shows rules only.",
+    "source": "User messages 11 and 13",
+    "quote": "I think we need to break down each phase into relevant modules so that they can be understood better.",
+    "state": "only-in-design-doc",
+    "where": "docs/design/update-flow.md, 'Stage by stage'. Missing in m3a.md, m3b.md, m4.md, m5.md and m6.md.",
+    "severity": "medium",
+    "suggestion": "Say in M3a, M3b, M4 and M5 that each stage's code is split into the parts in its table, under the same names. Decide in M6 whether the tool also shows hydrators and transformers."
+   },
+   {
+    "title": "Stage 7, Send, has no owner for what is wrong today",
+    "what": "The user wants the other bugs fixed during the refactor. The pages do this by removing every 'Not true today' line. M3b covers stages 1 to 6, M4 covers 8 to 11, and M5 covers Events and Connection. Stage 7 is in none of them. M3b and M5 fix part of it: one place to send, and one record for each page. Left over is the case where an update fails after the record moved and the connection stays open. The open question of how the server learns that the browser did not apply a message has no owner in core either. M4 handles it only for tinkerdown. The rule that takes any attribute ending in 'id' as a row key is also in no list of things to fix.",
+    "source": "User message 21",
+    "quote": "I bet there are other bugs in there we need to fix, so maybe during the refactor we can fix them all.",
+    "state": "missing",
+    "where": "m3b.md 'Done when' ('stages 1 to 6'), m4.md 'Done when' ('stages 8 to 11'), m5.md 'Done when'",
+    "severity": "medium",
+    "suggestion": "Change M5's done-when line to 'Send, Events and Connection'. Put the question about a message that was not applied in M5. Add the key attribute rule to M3b."
+   },
+   {
+    "title": "The blog notes are only in M1, and no milestone writes the post",
+    "what": "The user asked for notes for a blog post on using the visualiser to improve the architecture. Only M1 says to add a row after each phase. M0, M1b and M2 to M6 do not mention it. No page says when the post is written.",
+    "source": "User message 6",
+    "quote": "Also keep notes in a separate document on writing a blog, which would be using Visualizer tool to improve the architecture of live template.",
+    "state": "weaker-than-agreed",
+    "where": "m1.md, Constraints: 'After each phase, the blog notes document gets a Story log row'",
+    "severity": "medium",
+    "suggestion": "Move the rule to roadmap.md, so that it holds for every milestone. Add the blog post to M6 as a last step."
+   },
+   {
+    "title": "The type for a slot value has no milestone",
+    "what": "The user asked whether generics would help. The answer was mostly no: a slot needs a closed set of kinds, and a benchmark should choose between two ways to write it. The summaries report the user's question, and the conversation file does not hold it as a message of its own. The assistant promised to bring the choice to the user. It is still an open question in the design document. M3b gives the patch and the record their own types, but does not name this choice or the benchmark.",
+    "source": "Assistant message 8, in answer to the user's question on generics (reported in the summary in message 18)",
+    "quote": "It should be decided with a benchmark, and it is a decision I will bring to you in the pipeline document.",
+    "state": "only-in-design-doc",
+    "where": "docs/design/update-flow.md, 'Open questions': 'Is a slot value a sealed interface or a struct with a kind field?'. Missing in m3b.md.",
+    "severity": "medium",
+    "suggestion": "Add the choice and its benchmark to M3b, as a question for the owner. M3b is where the slots and the generated kinds of value are fixed."
+   },
+   {
+    "title": "Sessions, Mount, Context and lost pushes are listed but not planned",
+    "what": "The user asked for the app study and then for a plan for everything discussed. The study named the session and Mount rules as a weak point. The roadmap lists them under 'What no milestone fixes', with 'A milestone after M5' as a possible place. The same holds for the one Context type and for pushes that get lost around a reconnect. Together they stand for 68 caveats in the docs. They are not among the four questions to the user, so no decision is asked for.",
+    "source": "User message 32 and the user's request kept in the summary in message 39 ('lets come up with a plan to implement all we have discussed in multiple steps')",
+    "quote": "see how our deficiencies have limited the output and the outcome",
+    "state": "only-a-question",
+    "where": "roadmap.md, 'What no milestone fixes', rows 1 to 3",
+    "severity": "medium",
+    "suggestion": "Add a question to roadmap.md: a new milestone for sessions, Mount and Context, or leave it out on purpose? Put the lost pushes in M5, which already rebuilds the connection."
+   },
+   {
+    "title": "Recursive templates that differ from html/template have no owner",
+    "what": "The app study found three ways in which handcar's templates behave differently from html/template: '$' in a partial, recursion, and a variable set inside a range. M3a asks about '$'. M1b touches variables in a range, for speed and a race. Recursion is on no plan page.",
+    "source": "Assistant message 35, the app study that the user asked for in message 32",
+    "quote": "`$` in a partial, recursion, and a variable set inside a range each differ.",
+    "state": "missing",
+    "where": "m3a.md, 'Questions for you', covers '$' only",
+    "severity": "low",
+    "suggestion": "Add the other two to M3a: fix them or write them down as limits. Add the shapes to the random test of M1, or to its list of shapes left out."
+   },
+   {
+    "title": "The contributor walkthrough is rewritten once, before the largest changes",
+    "what": "The user began by asking whether the walkthrough matches the code, and wants a new reader to understand how everything works together. M3a rewrites it. M3b, M4 and M5 then change the wire, the browser stages and the events. No later page updates the walkthrough, and M6 does not link it to the tool.",
+    "source": "User messages 3 and 7",
+    "quote": "It should be very clear to a new reader on how everything works together",
+    "state": "weaker-than-agreed",
+    "where": "m3a.md, Refactors, core, last bullet",
+    "severity": "low",
+    "suggestion": "Add one line to M3b, M4 and M5: update the walkthrough. In M6, let the walkthrough use the visualiser for its example."
+   },
+   {
+    "title": "No live check of the page against html/template in dev mode",
+    "what": "The assistant said three times that the html/template run on each update should first become a check in development mode, so that a wrong page shows a warning while the developer looks at it. The roadmap has no work for this. M3a asks whether that run stays and suggests \"only in tests\", which is the opposite. The dev-mode check in M3b only compares the server's record plus patch with the new tree. A Build bug would pass it.",
+    "source": "discussion.md, messages 16, 27 and 35 (assistant). The user asked for it in message 26: \"How can we visualize correctness too?\"",
+    "quote": "In development mode it could be the reference for a live check, so a wrong page shows a warning with the stage at fault while the developer is looking at it.",
+    "state": "contradicted",
+    "where": "m3a.md, Questions for you (line 68: \"I suggest only in tests\"); m3b.md line 20 covers record plus patch only",
+    "severity": "high",
+    "suggestion": "Change the suggestion in m3a.md: take the html/template run off the normal path, and keep it as a dev-mode check. Give the warning an owner in M3a or M3b, and name the stage at fault in it."
+   },
+   {
+    "title": "Promises that nothing checks have no owner",
+    "what": "The assistant said a document alone did not hold last time, so each promise needs a check that fails the build. The design document has about 15 promise rows whose check is \"nothing\", under Compile, Data, Encode, Retain, Send, Decode, Merge, Render, Events and Connection. Some get a check from a milestone, such as the record in M3b. But no milestone has the work of giving every promise a check. The exit tests only remove the \"Not true today\" lines, and these rows are not such lines.",
+    "source": "discussion.md, message 12 (assistant)",
+    "quote": "A document did not hold then, so this time each promise needs a check that fails the build.",
+    "state": "missing",
+    "where": "No page. m3b.md line 61, m4.md line 62 and m5.md line 84 only remove \"Not true today\" lines",
+    "severity": "high",
+    "suggestion": "Add one line to the exit test of M3b, M4 and M5: no promise row of its stages says \"nothing\" under \"Checked today by\"."
+   },
+   {
+    "title": "The correctness view in M6 is thinner than what was described",
+    "what": "The assistant described six named checks, one after each of Build, Diff, Encode, Merge, Render and Patch, with the first red one naming the stage at fault. It also described three colours for a rule: green, red for a rule that fires mostly in failing cases, and grey for never fired. And the tool opens on the smallest failing case. M6 has one sentence about hand-overs, and a colour that only says how often a rule ran. It has no red, no opening of a failing case, and no work in core or the client to compute the Encode, Merge, Render and Patch checks. The client tree against the server tree is not planned anywhere.",
+    "source": "discussion.md, message 27 (assistant)",
+    "quote": "When a check goes red, the test shrinks the case to the smallest template and state sequence that still fails. The visualiser opens on that case.",
+    "state": "weaker-than-agreed",
+    "where": "m6.md, the three bullets under the screen, and Refactors for core and client",
+    "severity": "high",
+    "suggestion": "List the six checks in m6.md and say which repo computes each. Add the red colour. Let the tool open a found-<issue>.json file from M1."
+   },
+   {
+    "title": "Nothing stops a second \"does the browser have this?\" check from growing back",
+    "what": "The judges of the three designs found that no design has a guard against regrowth, and the assistant listed it as a gap to fill. M3b puts the answer in one function, but no test or lint rule fails when a second one appears. The diff code grew from 1,806 to 2,343 lines after the last cleanup.",
+    "source": "discussion.md, message 16 (assistant), under \"What every design missed\"",
+    "quote": "**A guard against regrowth.** Nothing fails the build when a second \"does the client have this\" check appears.",
+    "state": "missing",
+    "where": "m3b.md, line 18 (one function), and its Done when",
+    "severity": "medium",
+    "suggestion": "Add a test or lint rule to M3b's exit test that fails when code outside that one function asks the question."
+   },
+   {
+    "title": "Rules for events and the connection do not report a decision",
+    "what": "The assistant agreed that the client gets the same treatment as the server, with Events and Connection as two more pipelines in the picture, and each rule returning its decision. M2 makes only the slot rules, the list rules, the Retain rules and `updateDOM` report. M5 turns the event path into lists of rules and the connection into one value, but does not say that they record which rule fired and why. M6 draws Event and Send on its screen, so it would have nothing to show there. The connection is not on the M6 screen at all.",
+    "source": "discussion.md, message 33 (assistant)",
+    "quote": "The client has two more pipelines that need the same treatment and are not written down yet",
+    "state": "weaker-than-agreed",
+    "where": "m5.md, client refactors (\"Turn the event path into lists of rules\" and \"Hold the connection as one value\"); m6.md, the screen",
+    "severity": "medium",
+    "suggestion": "Add to M5: each event rule and each connection change writes a decision to the same record as M2. Add the connection to the M6 screen, or say it is left out."
+   },
+   {
+    "title": "The readout is not used to check the refactors",
+    "what": "The assistant gave two reasons for doing the readout before the refactor. One was that the same inputs must give the same decisions before and after. No milestone has this test. M3a checks that the bytes are the same. M3b, which changes the bytes, has no check on decisions. The roadmap only says the readout shows whether an update got smaller or larger.",
+    "source": "discussion.md, message 37 (assistant)",
+    "quote": "Recording decisions first also gives the refactor a check: the same inputs must give the same decisions before and after.",
+    "state": "weaker-than-agreed",
+    "where": "roadmap.md line 55; m3a.md and m3b.md, Done when",
+    "severity": "medium",
+    "suggestion": "Add to M3a's exit test: the M1 cases give the same recorded decisions as before. In M3b, list the decisions that are meant to change, and check the rest."
+   },
+   {
+    "title": "Stage 7, Send, has no exit test",
+    "what": "The assistant's outline said that every \"Not true today\" line for stages 1 to 7 goes. The roadmap clears stages 1 to 6 in M3b, 8 to 11 in M4, and Events and Connection in M5. Stage 7 is in none of them. Parts of the work are planned, such as one place that sends (M3b) and one record for each page (M5). Other lines have no owner, such as a failed encode that leaves the connection open with the record ahead of the browser.",
+    "source": "discussion.md, message 37 (assistant), roadmap table, milestone 2",
+    "quote": "Every \"not true today\" line for stages 1 to 7 is deleted from the document, with the same decisions on the test corpus",
+    "state": "weaker-than-agreed",
+    "where": "m3b.md line 61 (\"stages 1 to 6\"); m5.md line 84 (\"Events and Connection\")",
+    "severity": "medium",
+    "suggestion": "Put stage 7 in an exit test. M5 fits, because the last Send lines need one record for each page."
+   },
+   {
+    "title": "The server may still take the wrong attribute as a row key",
+    "what": "The client study found that the server accepts any attribute whose name ends in one of eight names, anywhere in the row. So `accesskey`, `data-testid` or the shortcut attribute `lvt-key` can become the key of a row. M3b makes one list of names for server and client. It does not say that the name must match in full, or that the attribute must be on the row's own element. One shared list does not fix the bug by itself.",
+    "source": "discussion.md, message 31 (assistant), \"Defects found on the way, not filed\"; also message 28",
+    "quote": "The server takes a row's key from any of 8 attribute names by suffix, anywhere in the row, so `accesskey`, `data-testid` or `lvt-key` can become a row's key.",
+    "state": "weaker-than-agreed",
+    "where": "m3b.md, lines 17, 21 and 33",
+    "severity": "medium",
+    "suggestion": "Add to M3b: a key attribute matches by its full name, and only on the row's own element. Add a test with `accesskey` and `lvt-key` inside a row."
+   },
+   {
+    "title": "The bugs found on the way are not listed, filed or tested first",
+    "what": "The assistant listed about a dozen bugs in messages 31, 34 and 38, and said each needs a confirming test first. Most were only read in the code. The user wants to fix such bugs during the refactor. Their only owner is the general line \"no Not true today line is left\" in M3b, M4 and M5. Those pages name only a few of them. They do not name the Ctrl or Cmd click, the checkbox that always sends `on`, the `<select multiple>` that loses choices, the throttled window binding or the rate-limit reply that never shows. No page asks for a failing test before the fix.",
+    "source": "discussion.md, message 31 (assistant); message 21 (user): \"maybe during the refactor we can fix them all\"",
+    "quote": "All of these were found by reading, not run in a browser, so each needs a confirming test first",
+    "state": "weaker-than-agreed",
+    "where": "m4.md line 62 and m5.md line 84 (one general line each)",
+    "severity": "medium",
+    "suggestion": "Add a short bug table to m4.md and m5.md, one row for each bug, with the test that shows it. Write that test before the fix."
+   },
+   {
+    "title": "The promise to ask about the research folder is not in the plan",
+    "what": "The assistant said it would ask before the research folder goes into a public repo, and would remove the names of two private app repos. The names are still in the research files. roadmap.md links to the folder. Phase 0 of M1 lands the roadmap, the plan and the design document, and says nothing about the folder or the names. Question 1 of the roadmap covers only the security fix.",
+    "source": "discussion.md, message 44 (assistant)",
+    "quote": "Before any commit I'll ask whether the research folder goes into the public repo, and scrub those names if it does.",
+    "state": "missing",
+    "where": "m1.md, Phase 0; roadmap.md, Questions for you",
+    "severity": "medium",
+    "suggestion": "Add a question to roadmap.md: does the research folder go public? Add a line to Phase 0 that a search for the private names finds nothing before the first commit."
+   },
+   {
+    "title": "Most milestones do not carry the timing check",
+    "what": "The assistant said each milestone now needs a timing comparison, because the benchmark gate measures memory only. The risk table of the roadmap says so. The exit tests of M3a, M4 and M5 name no benchmark. M3b names only one in handcar. M3a and M3b change the hot path the most.",
+    "source": "discussion.md, message 52 (assistant)",
+    "quote": "it would miss an update that got slower, so milestones now need a timing comparison too.",
+    "state": "weaker-than-agreed",
+    "where": "roadmap.md, Risks, row 3; missing from Done when in m3a.md, m4.md and m5.md, and from core in m3b.md",
+    "severity": "medium",
+    "suggestion": "Add the gate and the `benchstat` comparison to Done when in M3a, M3b, M4 and M5."
+   },
+   {
+    "title": "Nobody owns the choice of the slot type",
+    "what": "The assistant said a slot needs a closed set of kinds in place of `interface{}`, in one of two forms, and that a benchmark should choose. It promised to bring that decision to the user. The design document has it as an open question. No milestone page names the slot type, the benchmark or the question. M3b gives the patch and the record their own types, but not the slot.",
+    "source": "discussion.md, message 8 (assistant)",
+    "quote": "It should be decided with a benchmark, and it is a decision I will bring to you in the pipeline document.",
+    "state": "only-in-design-doc",
+    "where": "docs/design/update-flow.md, Open questions; absent from m3b.md",
+    "severity": "medium",
+    "suggestion": "Add to M3b: slots get a closed type, with a benchmark of both forms. Add the choice to its questions."
+   },
+   {
+    "title": "The blog notes stop after M1",
+    "what": "The user asked for notes for a blog post about this work, and the assistant keeps them up to date. Only M1 says to add a row after each phase. No later milestone and no line in roadmap.md carries it on, and no milestone has the post itself.",
+    "source": "discussion.md, message 6 (user); kept up by the assistant in messages 10, 25, 27, 35 and 50",
+    "quote": "Also keep notes in a separate document on writing a blog, which would be using Visualizer tool to improve the architecture of live template.",
+    "state": "weaker-than-agreed",
+    "where": "m1.md line 233 only",
+    "severity": "low",
+    "suggestion": "Move the line to roadmap.md as a rule for every milestone. Add the blog post to the docs row of M6."
+   },
+   {
+    "title": "The later decision about Go in the browser is not written down",
+    "what": "The assistant answered the idea of a client made from Go with: generate the contract now, and look at Go for Merge and Render later if the two versions of Merge keep drifting. M3b writes the Go version of Merge, so the question comes up right after it. No page says when to look again or what to measure.",
+    "source": "discussion.md, message 20 (assistant)",
+    "quote": "If the Go and TypeScript versions of Merge keep drifting after step 8, measure the size first and decide then.",
+    "state": "missing",
+    "where": "No page. m3b.md line 20 adds the Go function that applies a patch",
+    "severity": "low",
+    "suggestion": "Add one row to \"What no milestone fixes\": Go in the browser for Merge and Render, looked at again after M4, with the bundle size measured first."
+   }
+  ],
+  "covered": [
+   "A visualiser that follows one update through the stages, for finding unexpected diffs: M6, fed by the readout of M2",
+   "The visualiser points to real framework code: M6, 'links to the code of that rule'",
+   "Document and refactor first, visualiser last: the order in roadmap.md, and M1 Phase 0 lands the design document",
+   "Check the walkthrough against the code: done in the conversation, and M3a rewrites the five-phase docs",
+   "Look at how bugs were missed, and stop fixing them one by one: the comparison tests in M1, fixed slots and the record check in M3b",
+   "Server stages in one function that reads from top to bottom: M3a",
+   "Named reasons for the Diff and list rules, with bytes for each slot: M2",
+   "Simplify the client: M4 for the update path and the deletions, M5 for events, the connection and fewer attributes",
+   "The client gets stages like the server: M4 and M5. The records for events and the connection are missing, see the gaps.",
+   "Row keys sent as written and decoded by the browser (form B, agreed in message 36): M1 Phase B",
+   "The reorder bug: filed as #622 and fixed in core v0.39.7. M1 Phase C plants the same kind of bug to prove that the test finds it.",
+   "Other bugs found on the way: the 'Not true today' lines of stages 1 to 6, 8 to 11, Events and Connection go in M3b, M4 and M5",
+   "The client's contract generated from Go (agreed in message 56): M3b, used by M4, and M5 adds message kinds and the reply",
+   "Shared test cases that core writes and the client replays: M1 Phase A",
+   "Effects on handcar, tinkerdown and the docs site: M1b, and a row for each app in every milestone",
+   "One-time messages, a reply for each action and a version check: M5. The place of the version warning is question 4 in roadmap.md.",
+   "Methods with an argument in templates: M3a",
+   "Large updates that nobody could see: M2",
+   "The roadmap names the refactors for each milestone and each repo, with handcar, docs and tinkerdown: the tables in roadmap.md",
+   "Roadmap and milestones in one review, and the studies in a research folder: done",
+   "Client contract generated from one Go source: now firm work in M3b, used in M4, grown by message kinds and replies in M5",
+   "Shared test cases that core writes and the client applies to a page: M1, Phase A",
+   "Random comparison test against html/template, with the whole client and a page: M1, Phase C",
+   "Generator learns the shapes that broke (empty list, else, lone list, quoted keys, lists in lists): M1",
+   "Tests that skip in silence now fail in CI: M1, decision 5",
+   "Row key form B, sent as written and decoded by the browser: M1, Phase B",
+   "Readout of why an update was sent and its size, before the large refactors: M2",
+   "List rules return a named reason in place of a bare nil: M2",
+   "Client keeps and returns the reason it drops today: M2",
+   "Dead code in Diff removed before the readout: M2",
+   "Stages 2 to 6 in one function: M3a",
+   "Live region cut once, in Compile: M3a",
+   "Update program checked at startup, and the whole-page fallback removed, including break and continue: M3a",
+   "Methods with an argument in templates, and no call for a hidden branch: M3a",
+   "Meaning of $ in a called template: a question in M3a",
+   "Contributor walkthrough and the five-phase docs rewritten: M3a",
+   "Three lvt components fixed before the fallback goes: M3a",
+   "Slot count and static HTML fixed in Compile: M3b",
+   "One record type, a Go function that applies a patch, and one function for the statics question: M3b",
+   "Patch encoded once, and the record moved after the bytes exist: M3b",
+   "A push no longer looks like the reply to a form: M3b",
+   "html and body attributes: M3b",
+   "An app with its own socket gets the same path as the live handler: M3b",
+   "Client step 1, delete what nothing uses and the second list interpreter: M4",
+   "Client step 2, one way to change a list, with unchanged rows skipped and large lists measured: M3b and M4",
+   "Client step 3, a Decode stage with typed values and one list interpreter: M4",
+   "Client step 4, one rule for state the user owns, with a browser test: M4",
+   "Client step 5, updateDOM split into four stages (M4) and the event function split into rule lists (M5)",
+   "Client step 6, the connection as one value: M5",
+   "Client step 7, a smaller attribute list and generator-only features out of the bundle: M5",
+   "Client step 8, the server states facts the client guesses: M5",
+   "A reply that belongs to its action, and a one-time message: M5",
+   "An error reply for an action that nobody handles: M5",
+   "Version check between core and client: M5, or M3b as a warning (question 4 in roadmap.md)",
+   "tinkerdown deletes its copy of the event layer: M5",
+   "handcar, tinkerdown and the docs site on current versions, and handcar's tests in the CI of core and client: M1b",
+   "The two handcar editor features that never worked: M1b, with a startup error in M3a",
+   "Elements with no key paired by position: a question in M4 and a row in roadmap.md",
+   "The 10,000-row table example measured again: M4",
+   "Session and Mount lifecycle rules: listed under \"What no milestone fixes\"",
+   "Escaping hole, with a Chrome test and the tinkerdown and lvt releases: M0",
+   "The visualiser names the rule, links to its code, and reads records from the running code: M6",
+   "Rules that no test reaches show without a colour: M6",
+   "The reorder bug: filed as #622 and fixed in core v0.39.7",
+   "The studies kept as files in the research folder: done",
+   "Binding slots straight to page nodes: rejected on purpose, not a gap"
+  ],
+  "check": {
+   "verdicts": [
+    {
+     "index": 0,
+     "isGap": "yes",
+     "why": "Holds. M2 gives decisions to the list, slot and Retain rules and to updateDOM only. M5 turns events into rule lists but never says that they record anything. M6 promises a named rule for each stage, and only asks for 'one entry for each stage' on the browser side. The claim is a little too wide: in message 10 the assistant said that only some stages make decisions, so Encode and most of Data need no rule record. The real holes are the key rules in Build, the routing rules in Decode, the queue rules in Send, and all of Events and Connection.",
+     "fix": "M5 owns most of it: 'Each event rule, send rule and connection change writes its decision to the record of M2.' Add one line to M3b for the row key rules in Build and one to M4 for the routing rules in Decode."
+    },
+    {
+     "index": 1,
+     "isGap": "yes",
+     "why": "Holds. The word promise is on no plan page. The design document has 21 promise rows with 'nothing' as the check; I counted them. The done-when lines remove only 'Not true today' lines, which are a different list. Some rows get a check in passing: M1 (page against html/template), M3b (record plus patch) and M5 (WebSocket against HTTP). Nobody owns the full list. The last sentence, about a second check growing back, is index 15.",
+     "fix": "M3b, M4 and M5: add to 'Done when' that no promise row of the milestone's stages still says 'nothing' under 'Checked today by'. Send goes with M5, and Compile and Data with M3b."
+    },
+    {
+     "index": 2,
+     "isGap": "yes",
+     "why": "Holds for most parts. M6 keeps the checks as one sentence, and its colour counts only how often a rule ran. The red colour and opening on the smallest failing case are gone. M1 covers Render and the page against html/template, and M3b covers Diff. No page builds the check for Encode (message decoded again against the patch) or for Merge (browser tree against server tree). M1 already saves failing cases as 'found-<issue>.json', so the tool only has to open them. The html/template question is index 12.",
+     "fix": "M6: list the six checks with the milestone that builds each one, add red for a rule that fires mostly in failing cases, and let the tool open a found-<issue>.json case from M1."
+    },
+    {
+     "index": 3,
+     "isGap": "partly",
+     "why": "The missing records for events and the connection are index 0. What is left is the screen. 'Send' on the M6 screen stands after Event, so it is the browser's send. The server's Send stage and the connection state are not shown. Compile runs once at startup and not in an update, so leaving it out of a picture of one update is reasonable.",
+     "fix": "M6: add the server's Send stage and the state of the connection to the screen, and say in one sentence that Compile is shown apart because it runs once."
+    },
+    {
+     "index": 4,
+     "isGap": "yes",
+     "why": "Holds. The user's goal in message 23 is a picture that is beautiful and clean. roadmap.md repeats the goal in its first lines, but no page turns it into work or a test. The measure from message 25, that a place where the tool must guess is the next thing to fix, is on no page. M6 is a brief, so the look can be worked out in its full plan. The owner's approval of a drawing is the reader's own idea and not in the source.",
+     "fix": "M6: add to 'Done when' that no stage shows a change without a named rule for any M1 fixture, and add the design of the screen as the first refactor step."
+    },
+    {
+     "index": 5,
+     "isGap": "partly",
+     "why": "The user asked for this so that the phases 'can be understood better', and the design document gives it: each stage has a table of its parts by kind. The plans cut the code into stages, and M5 says 'rules in a list'. But no page says that the code inside a stage follows the tables. Message 7 also asks for more modular code, so a small gap is left. A view for hydrators and transformers in M6 is a new idea.",
+     "fix": "roadmap.md: add one rule for M3a, M3b, M4 and M5, that each stage's code is split into the parts in its design table, under the same names."
+    },
+    {
+     "index": 6,
+     "isGap": "yes",
+     "why": "The main point holds: M3b clears stages 1 to 6, M4 clears 8 to 11, M5 clears Events and Connection, and stage 7 is in none. The example is mostly wrong: M3b says 'Move the record only after the bytes exist', so a failed encode no longer leaves the record ahead. The open question of how the server learns that the browser did not apply a message has an owner only in tinkerdown (M4). The key attribute part is index 19.",
+     "fix": "M5: change the last done-when line to 'Send, Events and Connection', and add the question of how the server learns that a message was not applied."
+    },
+    {
+     "index": 7,
+     "isGap": "yes",
+     "why": "Holds. The line about the Story log is only in the Constraints of m1.md. The user asked for a standing document of notes (message 6). The user asked for notes on writing a post, not for a date for the post, so the post in M6 is only a fair suggestion.",
+     "fix": "roadmap.md: add a rule for every milestone, that the blog notes get a Story log row with what was learned. M6 may name the post as its last docs step."
+    },
+    {
+     "index": 8,
+     "isGap": "yes",
+     "why": "Holds. M3b gives types to the patch, the record and the kinds of value, but it does not name the choice between a sealed interface and a struct with a kind field, or the benchmark. The design document still lists it as open. The assistant promised to bring this choice to the user.",
+     "fix": "M3b: add the question 'Is a slot value a sealed interface or a struct with a kind field?', with a benchmark of both forms before the fixed slots are built."
+    },
+    {
+     "index": 9,
+     "isGap": "partly",
+     "why": "It was not skipped. roadmap.md lists all three under 'What no milestone fixes' and says that each needs a place or a decision to leave it out. The assistant also told the user in message 37 that the session rules have no milestone yet. M5 takes a part: one reason for each Mount, and a message sent during a reconnect waits. What is missing is a clear question to the user. The count of 68 caveats is right (26, 15 and 27).",
+     "fix": "roadmap.md: add a question to 'Questions for you', whether sessions, Context and lost pushes get a milestone after M5 or are left out on purpose."
+    },
+    {
+     "index": 10,
+     "isGap": "partly",
+     "why": "Mostly answered. Recursion works in core since v0.19.0. The app study says the difference that is left is that '$' means the argument in a recursive call and the page state in other calls, so it is the same question that M3a asks. The study also ran the variable set in an inner range and found it fixed in today's core. handcar gets that with M1b. Only the recursive case is unnamed.",
+     "fix": "M3a: extend the question about '$' to say what it means in a template that calls itself, where today's rule is the other one."
+    },
+    {
+     "index": 11,
+     "isGap": "partly",
+     "why": "M3a rewrites the walkthrough, and M3b, M4 and M5 change things it describes, with no line to update it. Other reader pages are kept up: M4 updates 'How a page updates' and M6 adds a page with the live visualiser. The design document is the main page for a new reader, and the exit tests keep it current. Linking the walkthrough to the tool is a new idea.",
+     "fix": "roadmap.md: add one rule, that each milestone after M3a updates the contributor walkthrough when it changes what that page describes."
+    },
+    {
+     "index": 12,
+     "isGap": "partly",
+     "why": "M3a holds it as an open question: 'Does html/template still run on every update as a check, or only in tests?' So it is neither lost nor decided. But the page suggests 'only in tests' and does not tell the user about the third choice, a check in development mode, which messages 16, 27 and 35 named. The reader is right that the dev-mode check in M3b would pass a Build bug. The user never agreed to the live check, so 'contradicted' is too strong.",
+     "fix": "M3a: offer three choices in the question (every update, development mode, only tests), and suggest development mode, with a warning that names the stage at fault."
+    },
+    {
+     "index": 13,
+     "isGap": "no",
+     "why": "Same gap as index 1, with the same source. The count here is too low: there are 21 rows and not about 15.",
+     "fix": "Covered by the fix of index 1."
+    },
+    {
+     "index": 14,
+     "isGap": "no",
+     "why": "Same gap as index 2, with the same source (message 27) and the same fix.",
+     "fix": "Covered by the fix of index 2."
+    },
+    {
+     "index": 15,
+     "isGap": "yes",
+     "why": "Holds. M3b puts the answer in one function, but no test, lint rule or done-when line fails when a second one appears. The check on record plus patch finds a wrong answer, not a second copy. Index 1 mentions this in one sentence, but it needs its own work. Message 12 gives the reason: the diff grew from 1,806 to 2,343 lines after the last cleanup.",
+     "fix": "M3b: add to 'Done when' a test or lint rule that fails when code outside the one function asks what the browser already has."
+    },
+    {
+     "index": 16,
+     "isGap": "no",
+     "why": "Same gap as index 0 for the records of events and the connection, and as index 3 for the screen. It is the most exact form of it: message 33 is the assistant's own wording, and the user asked that the client get the same treatment and be part of the visualisation.",
+     "fix": "Covered by the M5 line in index 0 and the M6 line in index 3."
+    },
+    {
+     "index": 17,
+     "isGap": "yes",
+     "why": "Holds. Message 37 gives two reasons to record first, and its roadmap table asks for 'the same decisions on the test corpus'. No milestone page has that test. M3a checks that the fixtures are byte for byte the same, which covers most of it there. M3b changes the bytes, so the decisions would be the only steady thing to compare, and it has no such check.",
+     "fix": "M3b: list the decisions that are meant to change, and check that all others on the M1 cases stay as they were. M3a adds one line for the same decisions."
+    },
+    {
+     "index": 18,
+     "isGap": "no",
+     "why": "Same gap as index 6. The example is also outdated: M3b moves the record only after the bytes exist, so a failed encode no longer puts the record ahead of the browser.",
+     "fix": "Covered by the fix of index 6."
+    },
+    {
+     "index": 19,
+     "isGap": "yes",
+     "why": "Holds in today's code. FindKeyAttr in core's internal/keys/generator.go matches a name by its ending, over all the static text of a row. A comment there says that this is on purpose, for names such as data-todo-id. M3b makes one shared list and warns that rows keyed by 'id' may lose their key. It does not say that the full name must match, or that the attribute must be on the row's own element. The design document states the rule as a fact and not as 'Not true today', so no exit test removes it.",
+     "fix": "M3b: a key attribute counts only with its full name and only on the row's own element, with a test that has accesskey and lvt-key inside a row."
+    },
+    {
+     "index": 20,
+     "isGap": "partly",
+     "why": "The bugs do have an owner. Every one named here is a 'Not true today' line in the design document, and the exit tests of M4 and M5 demand that none is left: the Ctrl click, the checkbox, the multiple select, the window binding and the rate-limit reply. What is missing is the step the assistant promised: a test that shows each bug before the fix. Without it a line can be deleted with no proof.",
+     "fix": "M4 and M5: add that each 'Not true today' line marked 'Read, not run' gets a failing test before its fix. The full plan of each milestone lists the bugs."
+    },
+    {
+     "index": 21,
+     "isGap": "yes",
+     "why": "Holds. Phase 0 of m1.md lands the roadmap, the plan and the design document, and says nothing about the research folder, though roadmap.md links to it. The names of the two private app repos are still in client-study.md, app-study.md, m1-scouts.md and several files in research/data. Question 1 of the roadmap covers only the wait for the security fix.",
+     "fix": "roadmap.md: ask whether the research folder goes public. M1, Phase 0: add a check that a search for the private names finds nothing before the first commit."
+    },
+    {
+     "index": 22,
+     "isGap": "partly",
+     "why": "The rule is in roadmap.md. Row 3 of the risks says that every milestone ends with the benchmark gate and a benchstat comparison of time. M0, M1 and M2 have it in their exit tests, and M3b has a handcar benchmark. M3a, M4 and M5 name neither, and M3b has no core comparison. So it is an uneven copy of a rule that exists.",
+     "fix": "M3a and M3b: name the gate and the benchstat comparison in 'Done when' for core. M4 and M5 name a time check for the client."
+    },
+    {
+     "index": 23,
+     "isGap": "no",
+     "why": "Same gap as index 8, with the same source (message 8) and the same fix.",
+     "fix": "Covered by the fix of index 8."
+    },
+    {
+     "index": 24,
+     "isGap": "no",
+     "why": "Same gap as index 7, with the same source (message 6) and the same fix.",
+     "fix": "Covered by the fix of index 7."
+    },
+    {
+     "index": 25,
+     "isGap": "partly",
+     "why": "The main decision is in the plan: M3b generates the contract, as the user agreed in message 56. What is missing is only the condition to look again at Go in the browser: if the two versions of Merge keep drifting, measure the size first. There is no work to do now, so a note is enough.",
+     "fix": "Belongs in 'What no milestone fixes': Go in the browser for Merge and Render, looked at again after M4 only if the Go and TypeScript versions keep drifting, with the size measured first."
+    }
+   ],
+   "missed": [
+    "M5 has tinkerdown delete its copy of the event layer, but no client item makes the client's event layer usable by an app with its own socket. Source: message 37, milestone 4 of the outline: 'an event layer that tinkerdown can use', and message 35, weak point 4: 'The stages cannot be used as libraries, which is why tinkerdown rewrote four of them.' The repo mapping in research/data/roadmap-map-result.json had the item for the client in M5 ('The event layer takes the caller's send function, and the connection is optional'), and m5.md dropped it. Fix: add that line to M5, client.",
+    "No milestone puts the code of a stage where its name says it is. Source: message 4: 'Build lives in internal/parse', and user message 7: 'maybe that means we refactor our code to be more modular and clear.' The design document adds under Send: 'Send does not live in internal/send.' In today's core, BuildTree is still in internal/parse, and internal/build holds the types and the HTML fallback. M3a puts the stages in one function and rewrites the docs, but no page moves or renames a package. Fix: M3a says whether each stage gets its own package, or that the folders stay as they are on purpose.",
+    "Two open questions of the design document have no milestone, though M3b must answer both. Source: docs/design/update-flow.md, 'Open questions': 'Does every row carry _k, so that the browser never reads a key from a slot?' and 'Does Retain store the new tree, as this page says, or apply the patch to the record?' Neither is named in m3b.md or in roadmap.md. Fix: add both to the questions of M3b.",
+    "The many releases that hold only a new client version are in no plan. Source: message 35: 'The cost is churn: 48 core and 26 client releases in 37 days, and 10 of the core releases hold nothing but a new client pin.' roadmap.md limits how often each app moves, but core still needs a release for each client release. Fix: add a row to 'What no milestone fixes', or a question to M5 beside the version check."
+   ]
+  }
+ },
+ {
+  "key": "design",
+  "gaps": [
+   {
+    "title": "Most stages never get their \"which rule fired, and why\" work",
+    "what": "Design step 4 says every rule returns a decision. M2 does this for the slot rules, the list rules and Retain on the server, and for what updateDOM did in the browser. No page gives this work to Compile, Data, Build (how a row got its key), Send, the event gates or the connection changes. M4 and M5 put rules into lists and stages, but never say that a rule leaves a reason. M6 then needs it: its screen starts at Event, Send, Data and Build, and it says that each stage names the rule that fired.",
+    "source": "docs/design/update-flow.md, What to change, step 4. Also A. Events, \"Today's code keeps no decision for any of these rules\", and B. Connection, \"no Decision exists\". The user's message 9 states the same goal.",
+    "quote": "Make every rule return a decision. The list rules return a named reason when they give up. The client keeps the reason it already computes.",
+    "state": "weaker-than-agreed",
+    "where": "m2.md, Refactors, core (\"Make each slot rule and each Retain rule return a decision\"). m6.md assumes the rest (\"Each stage names the rule that fired\").",
+    "severity": "high",
+    "suggestion": "Give each stage's decisions to the milestone that rewrites it: Compile, Data and Build to M3a and M3b, Decode to Render to M4, events and connection to M5. Add one \"Done when\" line to each: a test reads the rule and the reason."
+   },
+   {
+    "title": "Nothing happens when the browser could not apply an update",
+    "what": "When a patch fails in the browser, the server is not told, so its record is ahead of the page from then on. The design asks how the server should learn this. The only answer in the plans is for tinkerdown in M4, which asks for a full tree of a block. Handcar, the docs site and every app on the live handler get nothing. M3b promises that the record always equals what the browser holds, but its check compares two values on the server only. The client study had a proposal for this, called a resync.",
+    "source": "docs/design/update-flow.md, Open questions, row 4. Also 8. Decode, Not true today (\"the server is not told\"), and research/client-study.md, proposal 2 (\"a ref on every reply, and a resync\").",
+    "quote": "How does the server learn that the browser did not apply a message? Today the record moves forward with no answer from the browser.",
+    "state": "missing",
+    "where": "Only m4.md, tinkerdown: \"When an update could not be applied, ask the server for a full tree of that block.\" Nothing for core, client or the other apps.",
+    "severity": "high",
+    "suggestion": "Add it to M4 for the client: after a failed update, get a full tree. The study says a reconnect already gives one, so no new server code is needed at first. Put the question on the M4 page."
+   },
+   {
+    "title": "M0 and M1 each leave the `+` in a row key to the other",
+    "what": "M0 keeps the `+` in a row key unescaped until M1 ships. M1 sends keys as written, but lists `+`, NUL and typed values in a key as a known gap, and says that M0 owns the difference. After M1 ships, no page has the work to finish it. The random test also leaves these values out, so no test will remind us.",
+    "source": "docs/design/update-flow.md, 3. Build, Not true today, last line. m0.md and m1.md disagree about the owner.",
+    "quote": "`valueToString` escapes every slot the same way, while html/template escapes by context.",
+    "state": "contradicted",
+    "where": "m0.md, core: \"A row key keeps its `+` until M1 ships.\" m1.md, Known gaps: \"The random test leaves these out. M0 owns the difference.\"",
+    "severity": "medium",
+    "suggestion": "Add one line to M1 Phase B, or to M3b where the key is made once in Build: escape `+` and typed values in a key as html/template does, and let the random test draw them."
+   },
+   {
+    "title": "Three design choices for M3b are not on its page",
+    "what": "The design leaves three choices open that M3b must settle. One: is a slot value an interface or a struct, to be decided by a benchmark. Two: does every row carry its key in `_k`, so that the browser never reads a key from a slot. Three: does Retain store the new tree, or apply the patch to the record. The M3b page names none of them. The second one changes the wire, and M3b is the large wire change.",
+    "source": "docs/design/update-flow.md, Open questions, rows 5, 7 and 8. The assistant's message 8 in the discussion promised to bring the first one to the user.",
+    "quote": "Does every row carry `_k`, so that the browser never reads a key from a slot?",
+    "state": "only-in-design-doc",
+    "where": "m3b.md, Questions for you: it has two other questions and none of these three.",
+    "severity": "medium",
+    "suggestion": "Add the three to \"Questions for you\" in m3b.md, each with a suggestion. Say that the benchmark for the slot type runs before the new types are written."
+   },
+   {
+    "title": "The plan to drop html/template from updates clashes with the live correctness check",
+    "what": "The design asks if html/template stays on the update path as a check. M3a suggests that it runs only in tests. In the discussion, the visualiser checks Build and Render against html/template's output, and the idea was to run that check live in development mode. M6 also wants each hand-over shown beside the same value made by other code. If html/template leaves the update path in all modes, M6 has nothing to compare Build and Render with on a live page.",
+    "source": "docs/design/update-flow.md, Open questions, row 1. Discussion, message 27: \"In development mode it could be the reference for a live check\".",
+    "quote": "Does html/template stay on the update path as a check, or only in tests? It is the only place where both engines see the same data, and it runs on every update.",
+    "state": "only-a-question",
+    "where": "m3a.md, Questions for you: \"I suggest only in tests\". m6.md: \"Each hand-over between two stages stands beside the same value made by other code\".",
+    "severity": "medium",
+    "suggestion": "Change the suggestion in M3a to: off in production, on in development mode. Say in M6 that the Build and Render checks use it."
+   },
+   {
+    "title": "The Send stage is outside every exit check",
+    "what": "M3b clears the \"Not true today\" lines of stages 1 to 6, M4 those of 8 to 11, and M5 those of Events and Connection. Stage 7, Send, is in none of them. Other work covers part of it: one place to build messages (M3b), one record for a page and a kind on each message (M5). Nobody owns the line that Send's code is not in the package named send, which mostly reads incoming actions. Nobody checks the line about a failed update that only writes a log and leaves the connection open. An earlier outline in the discussion said stages 1 to 7.",
+    "source": "docs/design/update-flow.md, 7. Send, Not true today. Discussion, message 37: \"Every 'not true today' line for stages 1 to 7 is deleted from the document\".",
+    "quote": "Send does not live in `internal/send`. Most of that package reads inbound actions",
+    "state": "weaker-than-agreed",
+    "where": "m3b.md, Done when: \"No **Not true today** line is left under stages 1 to 6\".",
+    "severity": "low",
+    "suggestion": "Make it stages 1 to 7 in M3b, except the lines on one record for a page and on message kinds, which M5 owns. Add the package move to M3b's list."
+   },
+   {
+    "title": "No page says what happens when a template value or a render fails during an update",
+    "what": "Today a method that returns an error is dropped, and the page shows nothing for it. A render that fails on a WebSocket sends no reply, so the waiting form stays locked. M3a lets Build call methods itself and deletes the fallback page, so this rule must be chosen again there. The page does not mention it. Its startup check cannot find such failures, because they depend on the data. M5 says that a failed request releases the form, but not that a failed render sends a reply. Two smaller Data lines are also unnamed: a map whose keys are not text loses entries, and a state that is not a struct or a map gets no `lvt`.",
+    "source": "docs/design/update-flow.md, 2. Data, Not true today, and A. Events, Not true today, last line.",
+    "quote": "A render that fails on a WebSocket sends no reply, so a waiting form stays locked until the next message or a disconnect",
+    "state": "missing",
+    "where": "m3a.md, core (\"Let Build read the state directly and call a method when a slot needs it\"). Only the general exit line in m3b.md covers the Data lines.",
+    "severity": "medium",
+    "suggestion": "Add a line to M3a that says what a failed method does in the page and in an update, with a test for both. Add a line to M5: a failed render sends an error reply."
+   },
+   {
+    "title": "Rate limit faults have no work item",
+    "what": "When a user sends too many actions, the server's reply has an empty tree. The browser fails on it before it reads the error, so the form never shows the message. The limit also counts heartbeat pings, so a busy page can lose its pong and reconnect. Only WebSocket has a limit, and the browser's own limiter knows nothing of it. No milestone page mentions the rate limit. The general exit lines of M4 and M5 cover it in words only, and M4 says that core does not change.",
+    "source": "docs/design/update-flow.md, 8. Decode, A. Events and B. Connection, each under Not true today. The assistant reported the first fault in message 34.",
+    "quote": "The rate limit runs before the ping rule. A ping over the limit gets the `_rate_limit` reply and no pong, so the client's pong deadline reconnects.",
+    "state": "only-in-design-doc",
+    "where": "Not named in roadmap.md or any milestone page.",
+    "severity": "medium",
+    "suggestion": "Add one core line to M5: the limit skips pings, works the same on both transports, and its reply is an error that the form shows. The reply itself can be fixed sooner, in M3b, where all messages are built in one place."
+   },
+   {
+    "title": "Connection faults that users meet are not in M5's work list",
+    "what": "M5 plans one value for the connection and a clean disconnect. These faults are not named: after a tab comes back, focus restore and infinite scroll stay off. A first connect that fails never tries the WebSocket again. A failed first request leaves the form controls locked. A reconnect enables controls that the server had disabled. Ctrl or Cmd click on a link opens it in the same tab. The page never shows which transport it uses. The client asks the server about WebSocket before every connect, although the server could say so in the page. A second, older reconnect path still exists. Only the general exit line covers them, so they can be missed when the full plan is written.",
+    "source": "docs/design/update-flow.md, B. Connection, Not true today. Several are also in the discussion, message 31, \"Defects found on the way, not filed\". The user said in message 21 that the bugs can be fixed during the refactor.",
+    "quote": "So focus restore and infinite scroll stay off after `performVisibilityReconnect`.",
+    "state": "weaker-than-agreed",
+    "where": "m5.md, client: \"Hold the connection as one value with a table of allowed changes.\" Done when: \"No **Not true today** line is left under Events and Connection.\"",
+    "severity": "medium",
+    "suggestion": "Add a short list of these faults to M5, each with a browser test. Many are marked \"Read, not run\", so the first step is a test that shows the fault."
+   },
+   {
+    "title": "Wrong form and event data is not in M5's work list",
+    "what": "Some events send wrong data today. `lvt-on:change` on a checkbox sends `on` both when it is ticked and when it is cleared. Fields that share a name send only the last value, so a select with several choices loses some. A clicked button's value overwrites a form field named `value`. A delayed window event sends the data of its first event. A form with `lvt-on:submit` sends no clicked button. M5 plans lists of rules and form values as text, which do not fix these by themselves. Only the general exit line covers them.",
+    "source": "docs/design/update-flow.md, A. Events, Not true today. The assistant told the user about three of them in message 38.",
+    "quote": "Fields that share a name send only the last value. This holds for a `<select multiple>` and for two text inputs with one name",
+    "state": "weaker-than-agreed",
+    "where": "m5.md, client: \"Turn the event path into lists of rules: find the action, check the gates, collect the data, mark the page, send.\"",
+    "severity": "medium",
+    "suggestion": "Add to M5's \"Done when\": one test sends the same form by WebSocket, by HTTP and as a plain form post, and the action reads the same values. Include a checkbox, a select with several choices and a button with a value."
+   },
+   {
+    "title": "The design document is not updated for work that the roadmap added",
+    "what": "The design says that four things the apps need have no step yet. The roadmap now plans all four: methods with an argument (M3a), one-time messages and replies (M5), stages that another app can use (M3b and M5) and a version check (M5). It also adds changes to `<html>` and `<body>` (M3b). M3a says the design document needs a step, but no page has the job to write it. Two open questions are also settled by the plans and still marked Open: one record for both transports (M5), and the fast path for a list inside another node (M3b).",
+    "source": "docs/design/update-flow.md, What apps work around, and Open questions, rows 3 and 10.",
+    "quote": "The steps in [What to change](#what-to-change) cover the first two rows. The other four have no step yet.",
+    "state": "contradicted",
+    "where": "m3a.md, core: \"This is new work: the design document needs a step for it.\" m5.md, core: \"Keep one record for each page, whichever way a message travels.\"",
+    "severity": "low",
+    "suggestion": "Add the missing steps and close the two questions in M1 Phase 0, when the design document lands."
+   },
+   {
+    "title": "The repeated work on shrunk lists has no refactor line",
+    "what": "To save memory, the server shrinks long lists in its record. It does this again for every list on every update. A shrunk list also never counts as equal to the new one, so the quick \"nothing changed\" answer is lost for it and for everything above it. M3b rewrites the record and the list rules but never mentions shrunk lists. Only its general exit line covers them. The same holds for the line that messages write `<` as `\\u003c`.",
+    "source": "docs/design/update-flow.md, 6. Retain, Not true today, last two lines, and 5. Encode, last line.",
+    "quote": "Shrinking is redone on every update. Each new tree arrives with whole rows, so `transitionRangeIfHomogeneous` walks every row of every list again.",
+    "state": "weaker-than-agreed",
+    "where": "m3b.md, core: \"Merge the two copies of the list rules into one\" and \"Give the record its own type\". Done when covers stages 1 to 6 in general.",
+    "severity": "low",
+    "suggestion": "Add one line to M3b that says how the new record type holds a shrunk list, and that an unchanged list is found equal."
+   }
+  ],
+  "covered": [
+   "Step 1, random comparison test: M1 Phases A and C. M3b widens it to a lone list, {{else}} and lists in lists.",
+   "Step 2, dead code: M2 for Diff, M4 step 1 for the client.",
+   "Step 3, one server function: M3a.",
+   "Step 4, in part: M2 for slot rules, list rules, Retain rules and updateDOM. See the first gap for the rest.",
+   "Step 5, cut the live region once: M3a.",
+   "Step 6, row keys: M1 Phase B for the form on the wire, M3b for one place and one list of key attributes.",
+   "Step 7, fixed slot counts: M3b, for the lone list and the {{template}} call.",
+   "Step 8, record type, patch function, one statics function and the dev-mode check: M3b.",
+   "Step 9, patch type, one encode, record moves after the bytes exist: M3b.",
+   "Step 10, client stages: M4.",
+   "Step 11, event path as rule lists, and form values as text: M5.",
+   "Step 12, one connection value, one send-and-reply path, disconnect undoes connect: M5.",
+   "Open question on the wire change for a lone list: asked in M3b.",
+   "Open question on one record for WebSocket and HTTP: M5 plans one record for each page.",
+   "Open question on the form of a row key: decided, M1 Phase B.",
+   "Open question on generated TypeScript types: decided, M3b, used in M4, message kinds added in M5.",
+   "Open question on the fast path for a list inside another node: M3b's new way to change a list, and M4 deletes the old one.",
+   "When Build fails, and {{break}} and {{continue}}: M3a checks at startup, deletes the fallback and lists the break.",
+   "Compile lines (three parses, two cuts, no startup check, hand-copied Clone, shared last visitor's tree): M3a, with shapes in M3b.",
+   "Data built twice on the first page: M3a.",
+   "Escaping by place: M0, except for row keys.",
+   "Build, Diff and Encode lines on slot counts, statics, doubled list rules, double encoding and six message literals: M2 and M3b.",
+   "Decode, Merge, Render and Patch DOM lines: M4, by its steps and its exit check.",
+   "Pushes that look like a form reply, actions with no method, the server rules written twice, redaction, hover and focus events, parked messages and listeners never removed: M3b and M5.",
+   "What apps work around, all six rows: M1, M2, M3a, M3b and M5 give each one work.",
+   "Risks: the design document has no list of risks, so there was nothing to check there."
+  ],
+  "check": {
+   "verdicts": [
+    {
+     "index": 0,
+     "isGap": "partly",
+     "why": "The core row for M2 in roadmap.md says \"Every rule says what it decided and why\", and m6.md asks the browser's record for \"one entry for each stage\". But m2.md limits the server work to the slot rules, the list rules and Retain. No page gives decisions to the rules of Compile, Data, the row key in Build, Send, Events or Connection. M3a, M3b, M4 and M5 never say that a rule leaves a reason, yet M6 says \"Each stage names the rule that fired\". The browser stages are better covered, because M2 and M4 have `updateDOM` return what it did. The source quote holds, and the user stated the same goal in message 9.",
+     "fix": "M3a (Compile, Data), M3b (row key in Build, Send) and M5 (Events, Connection): add one Done when line to each that says \"a test reads which rule fired, and why, for these stages\"."
+    },
+    {
+     "index": 1,
+     "isGap": "yes",
+     "why": "The line \"the server is not told\" stands under Decode, so the general exit line of M4 (stages 8 to 11) covers it in words. But the line can only be met by answering open question 4 of the design document, and no page asks it. M4 also says that core has no change. Only tinkerdown gets the work, and for its own blocks. The dev check of M3b compares two server values, so it cannot see this. The client study has the proposal for a resync, and its checker says that no new server handler is needed at first, because a reconnect already gives a full tree.",
+     "fix": "M4, client: \"When an update could not be applied, get a full tree, at first by a reconnect or by the first-state request in HTTP mode, with a browser test.\" Add open question 4 to its Questions for you."
+    },
+    {
+     "index": 2,
+     "isGap": "yes",
+     "why": "m0.md says \"A row key keeps its `+` until M1 ships\". The Known gaps of m1.md say \"The random test leaves these out. M0 owns the difference\". So each page points at the other, and no page has the work after M1. The quote about `valueToString` is weak evidence, because it is about escaping in general: the two plan pages are the real source. The gap is also a little smaller than claimed. M0 already trusts a typed value only in the place that its type names, so typed values in a key may be fixed there. The `+` is left for certain, and NUL is named in no work item.",
+     "fix": "M1, Phase B: \"Remove M0's exception for `+` in a row key, now that the browser decodes keys, and let the random test draw `+`, NUL and typed values in keys.\""
+    },
+    {
+     "index": 3,
+     "isGap": "yes",
+     "why": "Two of the three are real. The type of a slot value (message 8 promised to bring it to the user, with a benchmark) and whether every row carries `_k` appear on no milestone page. M3b makes each key once in Build, but does not say where the browser reads it. The third is almost settled. M3a shows `record = Retain(tree)`, and M3b applies the patch only in tests and dev mode, so the new tree is stored. The page does not say that this closes the question.",
+     "fix": "M3b, Questions for you: add \"Does every row carry `_k`?\" and \"Is a slot value an interface or a struct?\", with a benchmark before the types are written, and state that Retain stores the new tree."
+    },
+    {
+     "index": 4,
+     "isGap": "partly",
+     "why": "The question has an owner: it is in Questions for you of m3a.md. The problem is the suggestion, \"only in tests\". It goes against message 27, which says that in development mode html/template \"could be the reference for a live check\", in answer to the user's question about showing correctness. The dev check of M3b covers Diff only. So M6 would have no second value for Build and Render on a live page, although it promises one for each hand-over. The user has not answered yet, so nothing is dropped.",
+     "fix": "M3a, Questions for you: change the suggestion to \"off in production, on in development mode and in tests, because M6 compares Build and Render with it\"."
+    },
+    {
+     "index": 5,
+     "isGap": "yes",
+     "why": "No exit line covers stage 7. M3b ends at stage 6, M4 starts at stage 8, and M5 names Events and Connection. Message 37 had said stages 1 to 7. Most of the work exists elsewhere: one place to build messages and a record that moves only after the bytes exist (M3b), one record for a page and message kinds (M5). What nobody owns is that Send does not live in `internal/send`, and that an update the server starts by itself only logs when it fails. The severity is low. It shares the rate-limit reply with index 7.",
+     "fix": "M3b, Done when: \"No Not true today line is left under stages 1 to 7, except the lines on one record for a page and on message kinds, which M5 owns\", and add the package move to its core list."
+    },
+    {
+     "index": 6,
+     "isGap": "partly",
+     "why": "The general exit lines cover these in words: M3b for the Data lines, and M5 for the failed render, which stands under Events. I checked the code: in `mount.go`, when `renderUpdateTree` fails in the socket loop, the loop logs and goes on without a reply. The line in M5, \"A failed request releases the form\", is about a request that fails, not about a render that fails. The real hole is in M3a. It lets Build call methods itself and deletes the fallback, so it must choose what a failing method does, and the page is silent. The two small Data lines are only covered by the exit line, which is enough for a brief.",
+     "fix": "M3a, core: \"Say what a method that fails does on the first page and in an update, with a test for both.\" M5, core: \"A render that fails sends an error reply.\""
+    },
+    {
+     "index": 7,
+     "isGap": "partly",
+     "why": "No page names the rate limit, but the exit lines of M4 (Decode) and M5 (Events and Connection) cover three of its lines. M3b also builds the rate-limit reply in the same one place as every other message, because it is one of the 6 copies. The code confirms the fault: in `mount.go` the limiter runs before the ping check, and its reply has `Tree: nil`. The weak point is that the Decode line sits in M4, which says that core does not change, while the reply is made by core. The line under Send is outside every exit line.",
+     "fix": "M3b, core: \"The rate-limit reply carries an empty tree and an error that the form shows.\" M5, core: \"The limit skips pings and is the same for WebSocket and HTTP.\""
+    },
+    {
+     "index": 8,
+     "isGap": "partly",
+     "why": "All of these stand under Connection, and M5 says that no such line may be left there. So they have an owner, but only through that general line. M5 does name some neighbours: a message during a reconnect waits, a failed request releases the form, and `disconnect` undoes everything. It does not name focus restore and infinite scroll after a tab comes back, the WebSocket that is never tried again, the first-load lock, the controls that a reconnect enables, the Ctrl or Cmd click, the missing sign of the transport, or the second reconnect path. The user said in message 21 that bugs can be fixed during the refactor. Many lines are marked \"Read, not run\".",
+     "fix": "M5, client: add a short list of these faults and say \"write a browser test that shows each one before the connection code changes\"."
+    },
+    {
+     "index": 9,
+     "isGap": "partly",
+     "why": "All of these stand under Events, and the exit line of M5 covers them. The work list does not name them. Form values as text and lists of rules do not fix the checkbox, the repeated names, the button's value or the delayed window event. The first test under Done when in M5 sends ready-made messages on two transports, so it cannot see what the browser collects from a form. Message 38 told the user about three of them.",
+     "fix": "M5, Done when: \"One form with a checkbox, a multiple select and a button with a value gives the action the same values by WebSocket, by HTTP and as a plain post.\""
+    },
+    {
+     "index": 10,
+     "isGap": "partly",
+     "why": "True, but it is a mismatch between two documents and not a skipped part of the discussion. The design document still says \"The other four have no step yet\", and the plans now cover all four (M3a, M5, M3b with M5, and M5). Open question 3, one record for both transports, is planned in M5. Open question 10, the fast path for a list inside another node, is planned in M3b. m3a.md says that the document needs a step, and nobody has the job to write it. M1 Phase 0 lands the document, but its audit only checks code names. The severity is low.",
+     "fix": "M1, Phase 0: \"Before the design document lands, add steps for the four rows under What apps work around, and close the open questions that the plans already answer.\""
+    },
+    {
+     "index": 11,
+     "isGap": "partly",
+     "why": "Both lines stand under Retain and Encode, so the exit line of M3b, stages 1 to 6, covers them. No work item names them. M3b gives the record its own type and merges the two copies of the list rules, one of which exists for shrunk lists, so the work touches this code anyway. The shrinking saves memory and costs time on every update, so the new type needs a decision on it. The severity is low.",
+     "fix": "M3b, core: \"The record type says how it holds a shrunk list, an unchanged list is found equal, and a list that did not change is not shrunk again.\""
+    }
+   ],
+   "missed": [
+    "No milestone says that each promise gets a check. Source: discussion, message 12: \"A document did not hold then, so this time each promise needs a check that fails the build.\" The word promise is on no plan page, and the exit lines only clear Not true today lines, not the cells that say \"nothing\" under Checked today by. Examples that M1 and M3b do not clearly cover: \"A slow browser cannot block the server\" (Send) and \"Every action that goes out sets a pending mark, and its own reply clears it\" (Events). Fix: M3b, M4 and M5 each add to Done when: \"no promise of these stages has nothing under Checked today by\".",
+    "Nothing stops the old problem from growing back. Source: discussion, message 16, under What every design missed: \"A guard against regrowth. Nothing fails the build when a second 'does the client have this' check appears.\" M3b puts the 12 functions into one, but adds no check that keeps it at one. Fix: M3b, Done when: a test or lint rule fails when a second function answers whether the browser has the static HTML.",
+    "The visualiser loses two parts of the answer to the user's question \"How can we visualize correctness too?\" Source: discussion, message 27. One: a rule is red when it \"fired mostly in cases that failed\", but m6.md colours a rule only by how often the random test ran it. Two: \"The visualiser opens on that case\", the smallest failing case, but M6 only shows live updates, although M1 prints such a case as a fixture file. Fix: M6, core: count passed and failed cases for each rule, and let the tool open a file from `testdata/wire`.",
+    "The server still takes a row's key from any attribute whose name ends in one of eight names, anywhere in the row. Source: discussion, message 31: \"so `accesskey`, `data-testid` or `lvt-key` can become a row's key\". The code still does it (`internal/keys/generator.go :: FindKeyAttr` uses `strings.HasSuffix`). M3b plans \"one list of key attributes\" and says that the list may get shorter, but no page says that the match by ending, or on an inner element, stops. Fix: M3b, core: a key attribute matches by its whole name, and only on the row's own element."
+   ]
+  }
+ },
+ {
+  "key": "client",
+  "gaps": [
+   {
+    "title": "The client has no way to recover when it cannot apply an update",
+    "what": "The study allows the strict Decode and the single list interpreter only together with a recovery step. The correction names three cases: reconnect on a WebSocket, fetch the tree again in HTTP mode, and return the failure to a caller with its own socket. M4 plans only the last case, for tinkerdown. Its client list deletes the second interpreter and adds Decode with no recovery for the live client, and its core list says 'No change'. A failed update would then leave an old page and a form that waits.",
+    "source": "client-study.md [0], [21], [27] point 4; also an open question in the design document ('How does the server learn that the browser did not apply a message?')",
+    "quote": "a throw needs a recovery before it ships",
+    "state": "missing",
+    "where": "m4.md, client steps 1 to 3, and the tinkerdown part, which has the only recovery",
+    "severity": "high",
+    "suggestion": "Add a step to M4 before the deletes: reconnect on WebSocket, fetch the tree in HTTP mode, and return the failure from the public entry. Add a test for each case."
+   },
+   {
+    "title": "M5 moves the hash-link feature out as 'only lvt uses it', but the check found that real apps feel it",
+    "what": "M5 moves 'features that only lvt's generated templates use' out of the main bundle, 'about 833 lines'. That sum includes 198 lines of hash-link. The check refuted that claim: hash-link acts on every dialog, popover and details element with an id. It puts the id in the address, and Back closes the element. handcar has such dialogs and would lose Back-to-close. M5 lists this under neither 'What it breaks' nor handcar. The same correction says that S3 upload needs a plug-in point, which the M4 deletes may remove (see the gap on M4 step 1).",
+    "source": "client-study.md [24], [29], and the second item under MISSING, where the 833 lines are added up",
+    "quote": "Hash-link is not unused.",
+    "state": "contradicted",
+    "where": "m5.md, client, first bullet; 'What it breaks'; handcar part",
+    "severity": "high",
+    "suggestion": "Take hash-link out of the 833 lines and make it its own decision. If it goes, list the lost Back-to-close under 'What it breaks' and give handcar a step for it."
+   },
+   {
+    "title": "A row key can still come from the wrong attribute",
+    "what": "The server takes a row's key from any attribute whose name ends with one of eight names, anywhere in the row. So accesskey, data-testid or the keyboard filter lvt-key can become the key. This defect was told to the user. The study's fix is one key attribute, data-key on the row's first tag, and a hash for all other rows. M3b plans one shared list and adds data-lvt-key to it. It says only that the list may get shorter. It does not name the match on the end of a name, or the match on inner elements.",
+    "source": "client-study.md [14] and MISSING ('One key attribute on the server'); discussion message 31",
+    "quote": "'Share one list' should be 'one attribute'.",
+    "state": "weaker-than-agreed",
+    "where": "m3b.md, core bullet on row keys, the generated contract, and client bullet on key attributes",
+    "severity": "high",
+    "suggestion": "Decide in M3b: one attribute or a list. In both cases, match the whole name on the row's first tag only. Add a test with accesskey, data-testid and lvt-key. The study found 0 uses of data-lvt-key, so it can go and need not be added to the client."
+   },
+   {
+    "title": "M3b builds the new list path before the client can say which rows did not change",
+    "what": "M3b brings forward the way to skip unchanged rows. The study says that this needs the list of row changes from Merge first. That work is M4 step 3. The study also asks for a check that the live row exists, or the page gets an empty row. It also needs two facts: the row is one element, and its key is on the first tag. M3b names none of these.",
+    "source": "client-study.md [9] and [3]",
+    "quote": "one-way-to-patch 3 must land first (the change list says which rows are unchanged)",
+    "state": "contradicted",
+    "where": "m3b.md, client bullet 'Build the new way to change a list here', and its Risk; m4.md, client step 3",
+    "severity": "high",
+    "suggestion": "Move the part of M4 step 3 that reports row changes into M3b, before the new list path. Add the check for the live row and the two row facts to the M3b bullet, with a test for a row of two elements."
+   },
+   {
+    "title": "Form values as text: the checkbox exceptions are missing",
+    "what": "M5 says 'Form values arrive as text'. The study found exceptions that must stay. A single checkbox sends true or false, or the server cannot tell an unticked box from a missing one. A checkbox group sends a list, or one tick arrives as text and two ticks as a list. That was bug #78. Core has no getter that reads both forms.",
+    "source": "client-study.md [4] and [37]",
+    "quote": "Those are explicit, not guessed, and must stay, or an unticked box cannot be told from a missing one.",
+    "state": "weaker-than-agreed",
+    "where": "m5.md, core bullet 'Form values arrive as text'; 'What it breaks'",
+    "severity": "medium",
+    "suggestion": "Write the two exceptions into the M5 bullet. Keep the group detection, or add a core getter that always returns a list. Add tests for one tick, two ticks and no tick."
+   },
+   {
+    "title": "M4 step 1 deletes features without the corrections that came with them",
+    "what": "Three corrections are missing. (1) The triggers inside lvt-fx also have code in core (bracket_expand.go, 108 lines, and 2 test files), but M4 says core has no change except names. (2) When the special code for method=dialog goes, the client must leave such forms to the browser, or they no longer close their dialog. (3) registerUploader is on the list of unused features, but M5 needs it as the plug-in point when S3 upload leaves the bundle.",
+    "source": "client-study.md [22], points 2 to 4; [24], point 2; [32], point 2",
+    "quote": "Deleting the method=dialog lines without exempting such forms from interception leaves a form that sends an action and no longer closes its dialog",
+    "state": "weaker-than-agreed",
+    "where": "m4.md, client step 1 and core 'No change'; m5.md, client first bullet",
+    "severity": "medium",
+    "suggestion": "List the deleted features by name in M4 step 1. Add the core half, the dialog rule, and a line that registerUploader stays until M5 decides on S3."
+   },
+   {
+    "title": "tinkerdown is to use the client's event layer, but no client work offers it",
+    "what": "M5 has tinkerdown delete its copy of the event layer and use the framework's. Today the client offers that layer only together with its own socket. The study asks for an entry that takes the caller's send function. The M5 client list has no such item. The first roadmap shown to the user named it.",
+    "source": "client-study.md, MISSING ('Let tinkerdown use the client's event layer'); discussion message 37, milestone 4: 'an event layer that tinkerdown can use'",
+    "quote": "A client entry that takes the caller's send function would let tinkerdown delete them.",
+    "state": "missing",
+    "where": "m5.md, client part; it is only implied in the tinkerdown part",
+    "severity": "medium",
+    "suggestion": "Add an M5 client item: the event layer takes a send function and works without connect. Test it with a client that never connects."
+   },
+   {
+    "title": "The server names the bound fields: the owner's choice and the side effects are left out",
+    "what": "M5 states this as settled work. The study found few users and asked to put the choice to the maintainer first. The other choice is that the template author writes the attribute on the field. The study also warns that bound fields outside a form could stop sending, and that every named field on such a page could start to send.",
+    "source": "client-study.md [5] and [33]",
+    "quote": "With one app, ask the maintainer before building the pass.",
+    "state": "weaker-than-agreed",
+    "where": "m5.md, core bullet 'The server names the fields that are bound to the state', and 'Questions for you'",
+    "severity": "medium",
+    "suggestion": "Add the choice to the M5 questions. Add an acceptance test for a bound field outside a form."
+   },
+   {
+    "title": "Links to another page: only a question, and it leaves out what the study found",
+    "what": "The study says this proposal holds: let the browser load another page, which removes about 450 lines. M5 only asks, with no suggestion. It gives as the cost that the page loses its state. The study read that today's swap already closes the socket, connects again and runs Mount again. The check for a Ctrl or Cmd click is needed whatever the answer is, and no page names it.",
+    "source": "client-study.md [31]; discussion message 31 (the Ctrl click)",
+    "quote": "A cross-handler swap calls disconnect(), replaces the wrapper's children and calls connect(), so the socket and Mount restart anyway.",
+    "state": "only-a-question",
+    "where": "m5.md, 'Questions for you', last line",
+    "severity": "medium",
+    "suggestion": "Give the question a suggestion (yes) and correct the stated cost. File the Ctrl click bug now and fix it on its own."
+   },
+   {
+    "title": "The menus in handcar wait for a client change that no client list holds",
+    "what": "M4 says that handcar's menus need a client change first, because the client skips an open popover. That change is not in the M4 client steps. The ownership rule in step 6 names dialogs and details, but not popovers. The study also asks for a check in Chrome, Firefox and Safari before this ships.",
+    "source": "client-study.md [30]",
+    "quote": "Not checked, and needed before this ships: a morph of an open popover's content in Chrome, Firefox and Safari",
+    "state": "weaker-than-agreed",
+    "where": "m4.md, handcar bullet on menus; missing in client step 6 and in 'Done when'",
+    "severity": "medium",
+    "suggestion": "Add open popovers to client step 6 and to the browser test in 'Done when'. Note the three-browser check."
+   },
+   {
+    "title": "The form lock at first load and the loading signals have no owner",
+    "what": "The server tells the client to disable the form controls until the first message. The study asks if this lock is still needed, because early sends now wait in a queue. It also proposes one loading signal, aria-busy styled by CSS. The tests of lvt and handcar read data-lvt-loading to know that a page is ready, so they need a new signal. No milestone names the lock, the loading bar or the ready signal.",
+    "source": "client-study.md, MISSING ('Check whether the first-load form lock is still needed') and [35]",
+    "quote": "It also breaks the design rule: a plain form is unusable until the script connects.",
+    "state": "missing",
+    "where": "nowhere by name; it belongs in m5.md, client and 'Questions for you'",
+    "severity": "medium",
+    "suggestion": "Add a question to M5: does the lock go? If yes, add the replacement ready signal and the move of the lvt and handcar tests."
+   },
+   {
+    "title": "Client bugs told to the user are owned only by one general sentence",
+    "what": "The user wants the bugs fixed during the refactor. Several client bugs have no work item, issue or test in a milestone: focus restore and infinite scroll stay off after a return to the tab, a Ctrl click on a link opens in place, a delayed window key sends its first data again, and the recovery path parses a page with a script in another way. A select with many choices sends only the last one, and a checkbox change sends 'on' in both cases. Their only owner is the line 'No Not true today line is left' in M4 and M5, which points at the design document.",
+    "source": "client-study.md, MISSING (the two lists of defects), [16], [18]; discussion messages 21, 31 and 38",
+    "quote": "All of these were found by reading, not run in a browser, so each needs a confirming test first",
+    "state": "weaker-than-agreed",
+    "where": "m4.md and m5.md, 'Done when'",
+    "severity": "medium",
+    "suggestion": "Add a short bug table to M4 and M5, with one confirming test for each bug. File the small ones now."
+   },
+   {
+    "title": "The HEAD request before each connect is not in any work list",
+    "what": "The study says this holds as written: the server writes on the wrapper which transport to use, and the client stops asking before every connect. It saves one round trip for each connect. A page that builds its own wrapper, such as tinkerdown's embed block, needs an option. The design document lists the problem, but M5 has no item for it or for the option.",
+    "source": "client-study.md [8]",
+    "quote": "The saving is one round trip per connect and about 19 lines. The option for hand-built clients is needed",
+    "state": "only-in-design-doc",
+    "where": "design document, Connection, 'Not true today'; m5.md reaches it only through its last 'Done when' line",
+    "severity": "medium",
+    "suggestion": "Add one M5 bullet for core and client, and one for tinkerdown's embed block."
+   },
+   {
+    "title": "M5 moves the connection code without tests first",
+    "what": "The study says the functions that send over HTTP have almost no tests, and asks for the state table and its tests before any code moves. The same holds for key presses on elements, which handcar uses. M5 plans the table and some browser tests, but does not say that they come first.",
+    "source": "client-study.md [20] and [25]",
+    "quote": "coverage shows sendNavigate and 4 of the 5 HTTP post functions have no test, so write the state table and the tests before moving code",
+    "state": "weaker-than-agreed",
+    "where": "m5.md, 'The order inside this milestone' and the client list",
+    "severity": "medium",
+    "suggestion": "Make tests for the current event path and the HTTP sends the first step of M5."
+   },
+   {
+    "title": "Autofocus and other one-time attributes have no plan",
+    "what": "The study proposes that such an attribute fires once when it appears in an update, and that the standard autofocus attribute replaces lvt-autofocus. A new row must count too, which today it does not. M5 adds one-time messages and moves some handcar cases to them. No page says what happens to the attributes, which 12 handcar templates use.",
+    "source": "client-study.md [38]",
+    "quote": "All handcar lvt-autofocus uses are attributes the server adds on one render, so 'the attribute appears' is the right trigger",
+    "state": "missing",
+    "where": "nowhere; it belongs in m5.md beside the one-time message",
+    "severity": "low",
+    "suggestion": "Decide in M5: the one-time message replaces these attributes, or they fire from the update as the study says."
+   },
+   {
+    "title": "Uploads over HTTP only: the question leaves out the check it needs",
+    "what": "M5 asks if uploads go over HTTP only. The study adds a condition that nobody checked: the end of a stored upload must reach the state of the open socket. It also notes that file size limits of a proxy then apply.",
+    "source": "client-study.md [34]",
+    "quote": "Not checked: that a Volume completion POST reaches the WebSocket connection's state while the socket is up.",
+    "state": "only-a-question",
+    "where": "m5.md, 'Questions for you'",
+    "severity": "low",
+    "suggestion": "Add the check and a suggestion to the question."
+   },
+   {
+    "title": "Unused public functions and events are not on the delete list",
+    "what": "The summary given to the user put 'unused public API' in the first delete step. M4 step 1 does not name it. The study lists functions and options with no user, test helpers that ship in the bundle, and 12 browser events of which apps use one. The client also uses those events to talk to itself.",
+    "source": "client-study.md, MISSING ('Shrink the public surface', 'lvt:* events used as an internal bus'); discussion message 31, step 1",
+    "quote": "Each public name removed is one less promise for the refactors above to keep.",
+    "state": "missing",
+    "where": "m4.md, client step 1",
+    "severity": "low",
+    "suggestion": "Add the unused public names and the test helpers to M4 step 1, and the events to the M5 cut of names."
+   },
+   {
+    "title": "The list of attribute names stays kept by hand in two places",
+    "what": "The study counts four hand-kept lists and asks to generate three from one. M5 generates only tinkerdown's list from the client. The lists in core and in the docs reference have no owner. The generated contract of M3b covers the key attributes, not these names.",
+    "source": "client-study.md, MISSING ('One list of attribute names')",
+    "quote": "Generate the other three from one.",
+    "state": "weaker-than-agreed",
+    "where": "m5.md, tinkerdown bullet on #412; m3b.md, generated contract",
+    "severity": "low",
+    "suggestion": "Add the attribute names to the generated contract when M5 cuts them, and let core, tinkerdown and the docs read it."
+   },
+   {
+    "title": "One shape for page handlers is not planned in the client",
+    "what": "The study asks for one interface for features and one shape for page handlers, after the deletes. M4 moves 11 handcar handlers to the shape that the framework starts and stops, but the client list has no work on that shape. The client mapper also noted that this shape ignores an attribute with an empty value, which blocks handcar's move.",
+    "source": "client-study.md [18] and MISSING ('One handler shape in the attribute registry'); research/data/roadmap-map-result.json, client 'notOwned'",
+    "quote": "choose one shape and port the rest",
+    "state": "missing",
+    "where": "m4.md, handcar bullet on 11 page handlers; nothing in the client list",
+    "severity": "low",
+    "suggestion": "Add a client item to M4: pick the shape and make it accept an empty attribute value, before handcar moves."
+   },
+   {
+    "title": "Small and later items that nobody wrote down",
+    "what": "Four items have no place. A newer build target saves 3,669 bytes with no code change. Debug lines ship in the bundle. A one-day trial of another morph library (idiomorph) bears on the M4 question about elements with no key. The scan of the whole page after each update was measured at about 360 ms, and the study says to look at it again after the row path is gone.",
+    "source": "client-study.md, MISSING ('Raise the build target', 'Debug logging in the bundle', 'Try a morph library'); [15] and [39]",
+    "quote": "Try a morph library that pairs elements by id sets (idiomorph) for one day before writing a binding layer.",
+    "state": "missing",
+    "where": "nowhere; m4.md or the table 'What no milestone fixes' in roadmap.md",
+    "severity": "low",
+    "suggestion": "Put the build target and debug lines in M4 step 1. Add the library trial to the M4 question on pairing. Note the scan as a measurement after M4."
+   }
+  ],
+  "covered": [
+   "Row keys sent as written, compared as text, decoded only to find a row in the page ([2], first half of [14]): M1, Phase B",
+   "Test messages written by core and applied by the client, and the old saved messages deleted (first half of [6]): M1, Phase A",
+   "TypeScript types and constants generated from Go (second half of [6]): M3b, used in M4, extended in M5. The user said yes, so the study's advice to keep the message types by hand is no gap",
+   "updateDOM returns what it did and why, and the test-only counter goes (first step of [17], the named reasons in [13]): M2",
+   "Dead branches in core's Diff deleted ([0], core half): M2",
+   "A push no longer looks like the reply to a form ([1], step 1): M3b. The message kind and the reference on a reply ([1], steps 2 and 3; [26], point 4): M5",
+   "One Decode stage, and one function for every reply over WebSocket or HTTP ([0], step e of [17]): M4, step 2",
+   "One list interpreter, Merge without the page, pure Render ([11], step 1 of [21]): M4, steps 3 and 4. The text comparison of slots ([7]) has no item of its own and goes through the 'Not true today' exit line",
+   "The old row path is deleted only after a new way to skip unchanged rows, checked by a count in the record and not by time ([9], [19]): M3b and M4. The order inside this is reported as a gap",
+   "Update controls with no user deleted, such as data-lvt-force-update ([12]), together with the ownership rule, so that the server can still change a focused field ([23], point 1): M4, steps 1 and 6",
+   "One ownership rule for state that the user can change (MISSING list, [23]): M4, step 6, with a browser test",
+   "Delete first, split updateDOM last ([17]): M4, order of steps 1 to 7",
+   "The event path as lists of rules (MISSING list, [25]): M5",
+   "The code that guesses bound fields is deleted ([5], [33]): M5. The open choice is reported as a gap",
+   "The connection as one value, one way to send, and disconnect undoes connect ([20], first step of [18], 'One transport interface'): M5",
+   "A smaller set of attribute names ([32], [36], [40]): M5. Its question uses the corrected number, at least 25",
+   "Hover and focus events that never fire ([25], MISSING list): M5, as work and as a question",
+   "lvt tests stop reading inner client fields ([20], [26], [32]): M4, lvt part",
+   "tinkerdown's attribute list moves together with the cut names ([22], [27], [40]): M4 and M5, tinkerdown part",
+   "Binding slots directly to page elements ([10]): rejected by the study and told to the user, so no gap",
+   "Facts about a list's row template sent by the server ([3]): mostly falls away with the old row path. The two facts still needed are in the gap on the new list path"
+  ],
+  "check": {
+   "verdicts": [
+    {
+     "index": 0,
+     "isGap": "yes",
+     "why": "I could not refute it. M4 gives a recovery only to tinkerdown ('ask the server for a full tree of that block'). For the live client, steps 1 to 3 delete the second interpreter and add Decode, and no page says what happens when an update cannot be applied. The study says 'a throw needs a recovery before it ships'. The line 'No Not true today line is left under stages 8 to 11' covers the misleading log message, not a recovery, and it is checked only at the end. One correction: 'core: No change' is not wrong, because the study says a WebSocket reconnect already gets a full tree and HTTP mode already has a first-tree request.",
+     "fix": "M4, before client step 1: 'When an update cannot be applied, the client reconnects on a WebSocket, fetches the tree again in HTTP mode, and returns the failure to a caller with its own socket; one test for each.'"
+    },
+    {
+     "index": 1,
+     "isGap": "yes",
+     "why": "The 833 lines in M5 are the study's sum, and 198 of them are hash-link. I read client/dom/hash-link.ts: it acts on every dialog, popover and details element with an id. handcar has such dialogs, for example confirm-end-session and confirm-delete, opened with show-modal. The research map for the client also says 'handcar's dialogs lose Back-to-close', and m5.md does not repeat it. The S3 remark is the same point as part 3 of entry 5, so count it there.",
+     "fix": "M5: take hash-link out of the 833 lines, make it a question of its own, and list the lost Back-to-close for handcar under 'What it breaks'."
+    },
+    {
+     "index": 2,
+     "isGap": "partly",
+     "why": "The core of it is real. FindKeyAttr in internal/keys/generator.go still matches the end of a name on any element of the row, and handcar's page.tmpl line 76 has lvt-key inside a range. No milestone page names this, and the design document describes it as a rule, not as a defect. But one claim is a misreading: '`data-lvt-key` goes in both' means it is removed, as 'goes' does everywhere in the roadmap. M3b also plans one shared list and says it may get shorter. So the open part is the match itself.",
+     "fix": "M3b, core bullet on row keys: 'Match the whole attribute name, on the row's first tag only, with a test for accesskey, data-testid and lvt-key.' Also write 'data-lvt-key is removed on both sides', so nobody misreads it."
+    },
+    {
+     "index": 3,
+     "isGap": "yes",
+     "why": "The study says 'one-way-to-patch 3 must land first (the change list says which rows are unchanged)'. That is M4 step 3, and M3b builds the skip path one milestone earlier. Moving the path to M3b was a good correction, because fixed slots nest lists, but what it needs was not moved with it. Today Merge reports row changes only for a top-level list, which is the case M3b must go beyond. The check that the live row exists is named nowhere. It is a missing prerequisite more than a contradiction, so medium severity is fairer.",
+     "fix": "M3b, client: 'First let Merge report the changed rows of every list at any depth, then skip the other rows, and only when the live row exists and is one element with its key on the first tag.'"
+    },
+    {
+     "index": 4,
+     "isGap": "yes",
+     "why": "M5 says only 'Form values arrive as text'. The study's exceptions for a single checkbox and a checkbox group are on no milestone page. The research map for the client names them, so they were lost when the page was written. Core has no getter that returns a list from both forms. The design document records a related defect (a checkbox change sends 'on' both ways), but not this exception.",
+     "fix": "M5, core bullet on form values: 'A single checkbox still sends true or false and a checkbox group still sends a list, with tests for no tick, one tick and two ticks.'"
+    },
+    {
+     "index": 5,
+     "isGap": "partly",
+     "why": "Point 1 is firm. The 649 lines in M4 include the lvt-fx triggers, their core half is internal/render/bracket_expand.go (108 lines), and M4 says core has no change. Points 2 and 3 depend on a choice that M4 does not state. Neither method=dialog nor registerUploader is in the study's list of features that makes up the 649 lines, and M4 does not name them. My search found no method=\"dialog\" form in the app templates, so that risk is small today.",
+     "fix": "M4: name the deleted features in step 1, add 'core: delete bracket_expand.go', and say that registerUploader stays until M5 decides on S3 and that method=dialog forms are left to the browser if their code goes."
+    },
+    {
+     "index": 6,
+     "isGap": "yes",
+     "why": "M5 tells tinkerdown to delete its event layer and use the framework's, but no client item makes that possible. The user was shown 'an event layer that tinkerdown can use' in message 37 and never dropped it. The research map has the client item ('The event layer takes the caller's send function, and the connection is optional'), and it did not reach m5.md. tinkerdown's own code comment gives the same reason for its copy. M5's exit test for tinkerdown would force the work, but nobody is given it.",
+     "fix": "M5, client: 'The event layer takes the caller's send function and works without connect', with a test on a client that never connects, placed before the tinkerdown part."
+    },
+    {
+     "index": 7,
+     "isGap": "partly",
+     "why": "The missing choice is real: the study says 'With one app, ask the maintainer before building the pass', and M5 lists the work as settled with no question. The side effects are partly misplaced. 'Fields outside a form stop sending' and 'every named field will send' are said in [33] about another proposal, one rule in the client for fields inside a form. M5 chose the server pass from [5], where they do not follow in the same way. A check of fields outside a form is still wise.",
+     "fix": "M5, 'Questions for you': 'Does the server mark the bound fields, or does the template author write the attribute on the field? Only one app and some docs examples use this.'"
+    },
+    {
+     "index": 8,
+     "isGap": "partly",
+     "why": "M5 owns the question, so it was not ignored. The weak part is the stated cost, 'the page loses its state on the way'. The study read that today's swap already closes the socket, connects again and runs Mount again, so most of that cost exists now. There is also no suggestion, unlike most other questions. The Ctrl or Cmd click is a 'Not true today' line under Connection, which M5 must clear. It is the same bug as in entry 11, so count it there.",
+     "fix": "M5, last question: 'I suggest yes: today's swap already reconnects and runs Mount again, so little more is lost.'"
+    },
+    {
+     "index": 9,
+     "isGap": "partly",
+     "why": "M4 does own the change in words: 'This needs a change in the client first: it skips an open popover'. But it stands only in the handcar list. Client step 6 names dialogs and details and not popovers, and the browser test in 'Done when' leaves popovers out. The check in Chrome, Firefox and Safari is on no page.",
+     "fix": "M4: add open popovers to client step 6 and to the ownership test in 'Done when', checked in Chrome, Firefox and Safari before handcar's menus move."
+    },
+    {
+     "index": 10,
+     "isGap": "yes",
+     "why": "No milestone page names the form lock, the loading bar or the ready signal. The design document lists the overlap of the lock with the early queue as 'Not true today' under Events, so M5's last exit line touches the lock. It does not touch the ready signal or aria-busy. I checked that lvt's testing/chrome.go and testing/assertions.go, lvt browser tests and handcar's e2e_test.go read data-lvt-loading, so removing the lock without a new signal breaks them.",
+     "fix": "M5, 'Questions for you': 'Does the form lock at first load go? If yes, the client gets a new ready signal, and the lvt and handcar tests move to it in the same release.'"
+    },
+    {
+     "index": 11,
+     "isGap": "partly",
+     "why": "The bugs do have an owner. Each one is a 'Not true today' line in the design document, under Patch DOM, Events or Connection, and M4 and M5 cannot finish while such a line is left. The user also agreed to fix bugs during the refactor (message 21). What is missing is a test: they were only read, and the study says each 'needs a confirming test first'. The weak words are the general exit line, not the plan to fix them later.",
+     "fix": "M4 and M5, 'Done when': 'Each Not true today line that was only read gets a failing test before its fix', with the bugs named in a short list."
+    },
+    {
+     "index": 12,
+     "isGap": "partly",
+     "why": "The HEAD request is a 'Not true today' line under Connection, so M5's exit line owns its removal. The research map planned it for M5 by name, in core and in client, but m5.md has no bullet. The option for a page that builds its own wrapper, such as tinkerdown's embed block, is on no page and not in the exit line.",
+     "fix": "M5, core and client: 'The server writes on the wrapper which transport to use, and the client sends no HEAD request; a page that builds its own wrapper sets an option.'"
+    },
+    {
+     "index": 13,
+     "isGap": "partly",
+     "why": "M5 plans the table of allowed changes, a test of connect and disconnect, and new lvt browser tests for a reconnect and an HTTP-only page. So tests are planned. The order is missing: the study says 'write the state table and the tests before moving code', and the section 'The order inside this milestone' does not mention tests. The tests for key presses on elements are named nowhere.",
+     "fix": "M5, 'The order inside this milestone': 'Before any code moves, add tests for the HTTP sends, for navigation and for key presses on elements.'"
+    },
+    {
+     "index": 14,
+     "isGap": "partly",
+     "why": "No page says what happens to lvt-autofocus and the other one-time attributes. M5 comes near it: it adds one-time messages and asks which attribute names stay. Two facts in the entry are wrong. A new row with lvt-autofocus does work today, because a MutationObserver in event-delegation.ts looks for it. The study's warning about new rows is about its own proposal. And handcar has 12 uses in 5 template files, not 12 templates.",
+     "fix": "M5, question on attribute names: 'Do lvt-autofocus and the one-time scroll attributes stay, fire when the attribute appears, or give way to the one-time message?'"
+    },
+    {
+     "index": 15,
+     "isGap": "no",
+     "why": "M5 asks this exact question: 'Do uploads go over HTTP only?' So it has an owner and is waiting for the user. The unchecked point in the study is a detail for M5's full plan, which is written when M4 lands. The proposal was not dropped or changed.",
+     "fix": "No new item is needed; in the M5 question, add 'first check that the end of a stored upload reaches the state of the open socket'."
+    },
+    {
+     "index": 16,
+     "isGap": "yes",
+     "why": "Message 31 told the user that the first delete step includes 'unused public API'. M4 step 1 does not name it, and M5 cuts only attribute names. The research map had it as an M5 item. Two corrections from the map's checker: delegatedEvents and category do have users, so they stay. tinkerdown also imports setupReactiveAttributeListeners, so that export must stay.",
+     "fix": "M4, client step 1: 'Also delete the public functions and options with no user and the test helpers in the bundle, but keep delegatedEvents, category and setupReactiveAttributeListeners.'"
+    },
+    {
+     "index": 17,
+     "isGap": "partly",
+     "why": "Half of it is planned. M5 generates tinkerdown's list from the client, and a docs test must find an example for every documented attribute. Core's attribute_census.go and the list in the docs reference still have no source, and the generated contract of M3b, which grows in M5, covers message kinds and replies but not attribute names.",
+     "fix": "M5, client bullet on attribute names: 'Keep one list of names, and generate the lists of core, tinkerdown and the docs reference from it.'"
+    },
+    {
+     "index": 18,
+     "isGap": "yes",
+     "why": "M4 moves 11 handcar handlers to the shape that the framework starts and stops. I read client/attribute-registry.ts: that shape still skips an element whose attribute has an empty value. The research map says 2 of the 11 handlers cannot move for this reason, and no client list has the change. So it blocks 2 handlers, not all 11. Choosing one shape for the built-in handlers is the smaller part.",
+     "fix": "M4, client, before the handcar part: 'The handler shape that the framework starts and stops also accepts an attribute with an empty value.'"
+    },
+    {
+     "index": 19,
+     "isGap": "yes",
+     "why": "None of the four items is on a milestone page. The build still targets es2018, and about 69 source lines still write debug output. The trial of another morph library has no place, although M4 asks how to pair elements with no key. The fourth item is weak: the study says to look at the scan only if a profile still shows it, and M4 already measures the 10,000-row page.",
+     "fix": "M4: add the es2020 build target and the removal of debug lines to client step 1, and add 'try idiomorph for one day first' to the question on elements with no key."
+    }
+   ],
+   "missed": [
+    "M4 does not say that rows made by the page itself will be lost. Today such a row is kept when its list is alone in its element, and one whole-page morph removes it. Source: research/data/roadmap-map-result.json, client check of the 'one way to change a list' item: 'Today a row that the page made itself is kept when its list is alone in its element ... A whole morph removes it ... The owner must accept the loss.' Add it to M4 under 'What it breaks' and as a question.",
+    "M5 moves features out of the main bundle, but lvt has no place to put them. Source: research/data/roadmap-map-result.json, client check of that item: 'lvt/components holds no JavaScript file today, so lvt needs a handler bundle and a way to load it. The docs examples need it too.' The lvt and docs lists in m5.md have no such step. Add it to M5, lvt, before the client move.",
+    "The client's own CI tests a dead examples repo. Its job test-examples in client/.github/workflows/cross-repo-test.yml checks out livetemplate/examples, which is archived (checked with gh), so client changes in M4 and M5 never run the tests in docs/examples there. Source: research/data/roadmap-map-result.json, docs notOwned: 'The client repo's cross-repo job checks out the archived examples repo, not docs/examples.' M1 and M1b fix only core's job. Add it to M1b.",
+    "No guard stops the old problem from growing back. Source: discussion message 16, 'What every design missed': 'Nothing fails the build when a second \"does the client have this\" check appears.' M3b puts that answer into one function, but no exit test keeps it at one. Add a check to M3b under 'Done when'.",
+    "tinkerdown would lose the last value of a throttled field. Its own throttle always ends with the latest value, and the client's throttle drops it (read in interactive-block.ts and in client/utils/rate-limit.ts). M5 deletes tinkerdown's copy and does not mention this. Source: research/data/roadmap-map-result.json, tinkerdown notOwned: 'I would decide it in M5 before tinkerdown deletes handleFieldEvent.' Add it to M5, client event rules, and to 'What it breaks'."
+   ]
+  }
+ },
+ {
+  "key": "apps",
+  "gaps": [
+   {
+    "title": "M5 deletes tinkerdown's event code, but no milestone makes the client's event code usable on another socket",
+    "what": "W6 and W7. Tinkerdown copies about 200 lines of the client's event layer, because that layer works only on the client's own socket. M5 tells tinkerdown to delete the copy. The client list in M5 never says to build what replaces it: a client made from a root element and a send function, no automatic connect on load, listeners tied to the client and not to the wrapper id, and a throttle that can send its last value. The repo mapping listed these needs, and they did not reach the page.",
+    "source": "discussion.md message 37 (M4 row of the first roadmap); app-study.md, tinkerdown-client [0] and [9], tinkerdown-history [5] and [7]; research/data/roadmap-map-result.json, client refactor 24 and tinkerdown refactor 13",
+    "quote": "a message kind and a reply to an action; a one-shot message from the server; a version check; an event layer that tinkerdown can use",
+    "state": "weaker-than-agreed",
+    "where": "m5.md, Refactors, client (no line). The tinkerdown list there depends on it.",
+    "severity": "high",
+    "suggestion": "Add a client line to M5, before the tinkerdown work: the event layer takes a root element and a send function, and the connection is optional. Decide there if a throttle sends its last value. Add a test that runs events over a plain send function."
+   },
+   {
+    "title": "Nothing brings the page back in step after the browser fails to apply an update",
+    "what": "W2. When a step in the browser fails, the page and the server's record differ from then on, and the server is not told. M3b checks the record only on the server side. M4 asks for a full tree only in tinkerdown, for one block. M4 says core does not change, and M5 has no line for it. The design document has it as an open question. M4's exit test (no 'Not true today' line left for stages 8 to 11) touches it only indirectly.",
+    "source": "discussion.md message 34; design/update-flow.md, Open questions; W2 in research/README.md",
+    "quote": "A failure after Merge leaves the client tree changed and the page unchanged. The log says \"failed to parse\", and the server is not told.",
+    "state": "only-a-question",
+    "where": "m4.md names it for tinkerdown only. m5.md and roadmap.md do not name it.",
+    "severity": "medium",
+    "suggestion": "Add to M5, for core and client: when an update could not be applied, the client asks for a full tree and the server resets its record. Or list it in 'What no milestone fixes'."
+   },
+   {
+    "title": "No milestone decides if core and client become one release",
+    "what": "W8. This is the change that the app study asks for most often. The roadmap keeps two releases and adds a version warning, generated types and more tests. Those make a wrong pair visible. They do not remove the extra release for each client fix. The roadmap does not say that one release was considered and left out, and I found no message where the owner agreed to drop it.",
+    "source": "app-study.md, upstream-trace [10]; the same request is in handcar-history [4], handcar-issues [10], handcar-pins [0], tinkerdown-history [0] and [13], docs-site [1] and [2]",
+    "quote": "Release server and client as one versioned unit with one test suite that runs them together; let core serve the client that matches it, so an app pins one number.",
+    "state": "missing",
+    "where": "roadmap.md, 'How a change reaches every app' and 'What no milestone fixes'",
+    "severity": "medium",
+    "suggestion": "Add it as a question in roadmap.md: one release for core and client, yes or no. If no, write the reason there."
+   },
+   {
+    "title": "The client's CI tests an archived examples repo, not the docs examples",
+    "what": "W8. The client's cross-repo job checks out livetemplate/examples, which is archived, and the job does not block. So the large client changes in M4 and M5 would never run the 42 docs example test files before a client release. M1 and M1b fix core's CI for the docs tests, and they add lvt and handcar to the client's CI. Neither names the docs examples there. I checked the workflow file: it still names the old repo.",
+    "source": "research/data/roadmap-map-result.json, docs list, notOwned 13; client/.github/workflows/cross-repo-test.yml, job test-examples",
+    "quote": "The client repo's cross-repo job checks out the archived examples repo, not docs/examples. So a client change in M4 or M5 never runs the 42 docs example test files in client CI.",
+    "state": "missing",
+    "where": "m1.md changes only the test-lvt job of that workflow. m1b.md changes only core's CI for the docs tests.",
+    "severity": "medium",
+    "suggestion": "Add to M1b: the client's job checks out the docs repo, runs its example tests with the new client, and blocks the merge when they fail."
+   },
+   {
+    "title": "Handler authors still miss four small things, and one blocks a planned move in M4",
+    "what": "W4 and W6. M4 moves 11 handcar handlers to the form that the framework starts and stops. That form skips an attribute with no value, and two of handcar's handlers use one, so they cannot move. Three more needs have no owner: a handler cannot say 'this event is mine, do not send the action', there is no test tool that runs a handler against the real client, and there is no types-only package. So handcar's handler tests act out a render by hand.",
+    "source": "app-study.md, handcar-client-code [0] (corrected), [5], [7] and its MISSED list; research/data/roadmap-map-result.json, client notOwned 10 and handcar notOwned 9 and 10",
+    "quote": "One small real gap blocks a straight migration: a declarative handler ignores an empty attribute value, and handcar uses bare lvt-fx:preview-bridge (templates/htmlview.tmpl) and bare lvt-spy",
+    "state": "missing",
+    "where": "m4.md, Refactors, client (no line). The handcar line 'Move 11 page handlers' depends on it.",
+    "severity": "medium",
+    "suggestion": "Put 'a handler runs for an attribute with no value' at the start of M4. Add the test tool to M4. Put the event claim and the types-only package in M5, or list them as left out."
+   },
+   {
+    "title": "A bad row key still gives no warning",
+    "what": "W3. Two rows with one key, or keys that change when a row changes, make the server send the whole list. M3b makes each key once, and M2 gives a reason to someone who turns the readout on. No page says that a repeated key is reported to the author. The study asks for that in at least five findings. The rows in tinkerdown's generated table lost their key when one row switched to its edit form, and nobody noticed. M1b fixes that table, not the cause.",
+    "source": "app-study.md, handcar-history [5], handcar-issues [4], handcar-pins [7], tinkerdown-client [3] and [7], tinkerdown-history [11], upstream-trace [2]; core issue #527 (open) asks for a warning for changing keys",
+    "quote": "One key per row, taken once from the template and carried in one form through Diff, Merge and Patch DOM, with a duplicate key reported as an error.",
+    "state": "weaker-than-agreed",
+    "where": "m3b.md, core: 'Make each row key once, in Build'. m2.md has the give-up reason only.",
+    "severity": "medium",
+    "suggestion": "Add to M3b: dev mode warns when two rows in one list share a key, when a large list changes its keys between updates, and when the key comes from an attribute that only some rows have. Name the template and the list."
+   },
+   {
+    "title": "An early click in an embedded app still reloads the docs page, and M5 ties it to the wrong work",
+    "what": "M5 says that deleting the rename trick and generating the attribute list closes tinkerdown #412. That issue is about something else. A form in an embedded app is sent by the browser itself before the app connects, so the docs page reloads and the click is lost. No page holds back such a submit. M5 only says that a message sent during a reconnect waits.",
+    "source": "app-study.md, tinkerdown-client MISSED list, tinkerdown-history [8], upstream-trace [4]; tinkerdown issue #412 (open)",
+    "quote": "Open defect at the embed boundary (stage B, W7): tinkerdown issue #412, open since 2026-12-19, \"A click on an embedded app's button before it connects reloads the docs page and loses the click\".",
+    "state": "contradicted",
+    "where": "m5.md, Refactors, tinkerdown: 'Delete the rename trick ... This closes #412.'",
+    "severity": "medium",
+    "suggestion": "Give #412 its own line. Tinkerdown can switch off the controls in an embed until its first render, which is one of the fixes in the issue. That can go into M1b. Remove the claim from the rename line in M5."
+   },
+   {
+    "title": "Nobody can see that a page fell back to HTTP, or that its socket was refused",
+    "what": "W7. When the socket is refused or the client falls back to HTTP, the page looks normal and the ready check still says yes. In tinkerdown this led to a wrong first diagnosis, and handcar loads but never updates behind a proxy. M5 makes the connection one value, but no line says that the page or a developer can read it, with the reason. Only the design document says so. M5's exit test covers it indirectly, through 'no Not true today line is left'.",
+    "source": "app-study.md, tinkerdown-history [9], handcar-history [7], handcar-issues [11], handcar-pins [9], docs-site [13]; design/update-flow.md, Connection, 'Not true today'",
+    "quote": "Expose the transport and the reason for a fallback (a state the page can read and an event), and log a failed upgrade with its status.",
+    "state": "only-in-design-doc",
+    "where": "m5.md, client: 'Hold the connection as one value with a table of allowed changes.'",
+    "severity": "medium",
+    "suggestion": "Add to that M5 line: the page can read the state, the transport and the reason, and an event fires when they change. Add a browser test with a refused socket."
+   },
+   {
+    "title": "handcar updates only the browser that connected last",
+    "what": "With handcar open on a phone and a desktop, the browser that connected first stops getting live status until it reconnects. handcar stores only the newest session. This is handcar's own choice, and its code comment accepts it. But the owner uses handcar daily from both, and the fix needs only a core feature that exists today. The repo mapping listed it, and no page took it.",
+    "source": "app-study.md, handcar-templates-state, MISSED and OWN CHOICE lists; research/data/roadmap-map-result.json, handcar check, missed 3",
+    "quote": "The file watcher pushes to tabs through a Session handle captured in OnConnect, latest wins, so a second browser stops getting live updates",
+    "state": "missing",
+    "where": "m1b.md, handcar (no line)",
+    "severity": "medium",
+    "suggestion": "Add to M1b, handcar: publish status to a topic that each page subscribes to, in place of the stored session. Check it with two browsers. Also correct the comment in core's mount.go that still points to the stored session."
+   },
+   {
+    "title": "One changed row in a sorted list sends the key of every row",
+    "what": "When a change moves a row in a sorted list, the server sends the full list of keys. The docs test allows 5,120 bytes at about 250 rows, against 1,536 without a sort. The size grows with the list. roadmap.md lists 'lists of 10,000 rows and more are sent whole', which is a different cost.",
+    "source": "app-study.md, docs-site MISSED list; research/data/roadmap-map-result.json, docs notOwned 7",
+    "quote": "Reorder ops carry one key per row, so the ceiling scales linearly with N.",
+    "state": "missing",
+    "where": "m3b.md (the patch gets its own type there) or roadmap.md, 'What no milestone fixes'",
+    "severity": "low",
+    "suggestion": "Decide in M3b, while the message format changes anyway, if a move can name only the rows that moved. Or add it to the unowned list, beside the large lists."
+   },
+   {
+    "title": "The rules that differ between WebSocket, HTTP and no JavaScript have no home",
+    "what": "The study counts 18 caveats of this kind, and about 7 of them are plain browser facts. Examples of the rest: a flash message set before a redirect is lost, and Stream does nothing over HTTP. The unowned list in roadmap.md names the caveats on sessions (26), the Context type (15) and pushed actions (27), but not this group. M5 puts messages on one path and keeps one record for each page. It does not say which of these rules go away.",
+    "source": "app-study.md, docs-site [0]; research/data/roadmap-map-result.json, docs notOwned 10",
+    "quote": "new: transport split (HTTP vs WebSocket vs no-JS) 18",
+    "state": "missing",
+    "where": "roadmap.md, 'What no milestone fixes'; m5.md, core",
+    "severity": "low",
+    "suggestion": "Add a row to the unowned list. In M5's full plan, say which of these rules the one message path and the one record remove."
+   },
+   {
+    "title": "A message that should disappear needs an app timer",
+    "what": "A flash message with an expiry time goes away only at the next render. So the docs examples start a timer that calls an empty action, at 5 places in 3 files. Server timers are in no milestone. M5's one-time message might replace it, but M5 does not say so.",
+    "source": "app-study.md, docs-site MISSED list; research/data/roadmap-map-result.json, docs notOwned 6",
+    "quote": "A server-side timer would remove the workaround ... open, livetemplate repo.",
+    "state": "missing",
+    "where": "m5.md, one-time message, or m3a.md, Data",
+    "severity": "low",
+    "suggestion": "In M5, let a one-time message carry a time after which the browser removes it, and delete nudgeFlashExpiry in the docs. Or list it as unowned."
+   },
+   {
+    "title": "A template that calls itself changes the meaning of $",
+    "what": "M3a asks what $ means inside a called template, and suggests keeping today's rule. It does not name the second half. In a template that calls itself, $ becomes the argument, so two rules exist today. Because of this handcar keeps one partial twice. handcar's CLAUDE.md also describes the wrong rule for normal calls.",
+    "source": "app-study.md, handcar-templates-state [11] and MISSED list, handcar-issues MISSED list; research/data/roadmap-map-result.json, handcar notOwned 2",
+    "quote": "livetemplate leaves a recursive {{template}} call un-inlined, which rebinds $ and fails the render.",
+    "state": "only-a-question",
+    "where": "m3a.md, Questions for you, first question",
+    "severity": "low",
+    "suggestion": "Extend the question to a template that calls itself, with one rule for both. Then add to M3a: handcar drops the copied partial and corrects its CLAUDE.md."
+   },
+   {
+    "title": "Old workarounds and wrong pages that no milestone cleans up",
+    "what": "These are small leftovers with one cause: nobody removes a workaround after the fix ships. handcar still copies its templates to a temp folder, which core has not needed since v0.17.0. The docs site keeps a 32-line redirect wrapper that the study reads as obsolete since core v0.15.0. A docs guide says that a scoped attribute matches only a lowercase action name, and the reference page says the opposite. The site's changelog stops at core v0.28.0, because three sync pull requests wait for a merge.",
+    "source": "app-study.md, handcar-pins MISSED list, docs-site [2], [8] and [9]; research/data/roadmap-map-result.json, handcar check missed 1, docs notOwned 11 and 12",
+    "quote": "Stale workaround never removed: handcar still writes its embedded templates to a temp folder at start.",
+    "state": "missing",
+    "where": "m1b.md, handcar and docs (no lines)",
+    "severity": "low",
+    "suggestion": "Add one cleanup line for each repo to M1b. Check both no-JavaScript demos in a browser before the redirect wrapper goes."
+   },
+   {
+    "title": "The loading bar breaks the examples' own style check",
+    "what": "The client's loading bar sets inline style. The docs examples forbid inline style, so 13 test files make an exception for the bar. The study names this as the likely cause of a failure that stayed open for 44 days. No page moves the style into a class.",
+    "source": "app-study.md, docs-site [11] and MISSED list; research/data/roadmap-map-result.json, docs notOwned 9",
+    "quote": "The client's loading bar (dom/loading-indicator.ts:33) sets an inline style, so every example's no inline style check fails when the bar is up",
+    "state": "missing",
+    "where": "m4.md, client (no line)",
+    "severity": "low",
+    "suggestion": "Add to M4, client: the loading bar and the highlight use classes. The 13 exceptions in the docs tests then go."
+   }
+  ],
+  "covered": [
+   "W1, slot count depends on the data: M3b fixes slots in Compile. A branch that opens again is sent whole: roadmap.md lists it as a decision in M3b.",
+   "W2, server record and browser differ: M3b gives the record a type and checks record plus patch. The page load and the connect share one record in M5. Recovery after a failed update is a gap.",
+   "W3, more than one form of a row key: M1 Phase B and M3b, with one list of key attributes. tinkerdown's generated tables get data-key in M1b. A warning for bad keys is a gap.",
+   "W4, the page patch overwrites browser state: M4, one rule for what the user owns, and handlers can say what they own. Pairing elements with no key is in the unowned list and is a question in M4.",
+   "W5, two ways to change a list: M3b builds the new way, M4 deletes the old one. Lists of 10,000 rows are in the unowned list.",
+   "W6, the event layer guesses: M5 (values as text, bound fields named by the server, rules as lists, an error for an unknown action, a submit cancels the delayed save).",
+   "W7, connection state in many fields: M5, one value with a table of changes. Lost or doubled pushed actions are in the unowned list.",
+   "W8, server and client released apart: M1 and M1b (matching branches, pinned client, handcar in the CI of core and client, a test for the bundled client), M3b (generated types, a warning as a question), M5 (version check). One single release is a gap.",
+   "W9, large attribute vocabulary: M4 deletes names with no use, M5 cuts the list and asks for an example and a test for each one. tinkerdown's hand-kept list is generated in M5.",
+   "W10, nothing explains an update: M2 readout in all repos, M6 visualiser.",
+   "handcar: whole-page and whole-file resends, its wire audit and saved messages: M2 and M3b.",
+   "handcar: methods with an argument, methods that run on hidden pages, fields tagged json:\"-\": M3a, and M1b for the two broken editor features.",
+   "handcar: live region cut by text search, extra copies of scripts: M3a. Theme on html and body: M3b.",
+   "handcar: counters and one-time scroll or focus fields, reply to an edit: M5.",
+   "handcar: handler upkeep code and code that puts the page back: M4. The bare-attribute blocker is a gap.",
+   "handcar: changes shown before the server answers: in the unowned list, half in M4 and half in M5.",
+   "handcar: -composing key suffix, old versions, shared failure log: M1b.",
+   "tinkerdown: first message without shared static HTML, own protocol around ExecuteUpdates: M3b. Template from text: M3a.",
+   "tinkerdown: template functions registered twice, silent fallback, compile for every connection: M3a.",
+   "tinkerdown: failed action reported as success, debug log: M1b. Own CI without browser tests: unowned list, M1b.",
+   "tinkerdown: rename trick for embedded apps, data-confirm: M5.",
+   "docs: two clients on one site, two tests that always skip, hand-typed messages: M1b.",
+   "docs: Large Table cap: M4, and the unowned list for very large lists.",
+   "docs: caveats on sessions and state, on the Context type and on pushed actions: unowned list. Mount reason: M5. Fallback caveats: M3a.",
+   "docs: attributes with no example: M5.",
+   "Already fixed upstream, so no gap: {{with}} slot shift, nested lists with no output, values shaped like {{...}}, first key part only, HTTP mode for good after a failed reconnect, the test server leak."
+  ],
+  "check": {
+   "verdicts": [
+    {
+     "index": 0,
+     "isGap": "yes",
+     "why": "It holds. The roadmap study lists this as client refactor 24: 'The event layer takes the caller's send function, and the connection is optional.' m5.md has no such line under client, but its tinkerdown list deletes the copy of the event layer. M3b offers 'the same path' to an app with its own socket, but that is the server side only. Two smaller needs are covered in M5: data-confirm, and form values as text. No page names the throttle that drops its last value. One limit: the checker says that one socket for many blocks was tinkerdown's own choice. The framework's share is 197 lines of event methods.",
+     "fix": "M5, client, before the tinkerdown work: 'The event layer takes a root element and a send function, works without the client's own connection, does not connect on load, and its throttle sends the last value.'"
+    },
+    {
+     "index": 1,
+     "isGap": "partly",
+     "why": "The work has no line, but two exit tests touch it. M4 says no 'Not true today' line may be left under stages 8 to 11, and one of those lines says that the server is not told. M4 also says 'core: No change', so M4 cannot make that line true. The design document keeps it as an open question. The core list in the roadmap study says where to put it: 'Put it in M5: a reply reference also lets the client ask for a whole tree.' Only tinkerdown got the work, in M4.",
+     "fix": "M5, core and client: 'When the browser could not apply an update, the client asks for a full tree and the server starts its record again.' In M4, say that this one line stays open until M5."
+    },
+    {
+     "index": 2,
+     "isGap": "partly",
+     "why": "The quote is right, and I found no message where the owner dropped it. But the study itself offers two answers. Two of its findings say: ship one unit, or check the version at connect. The roadmap took the second one, with a version check, generated types, and tests that each app's bundle is the client that core names. So the need is covered in part. What is missing is the choice itself, written down for the owner.",
+     "fix": "roadmap.md, 'Questions for you': 'Do core and client stay two releases with a version check, or become one release? The study asks for one release most often.'"
+    },
+    {
+     "index": 3,
+     "isGap": "yes",
+     "why": "It holds in the code. The job test-examples in client/.github/workflows/cross-repo-test.yml checks out livetemplate/examples, which GitHub marks as archived, and it has 'continue-on-error: true'. 'Would never run' is a little too strong. After M1 and M1b, core's CI runs the docs tests on a client branch with the same name. That helps only when core has a branch too, and M4 says core does not change. So M4 is the milestone that is exposed.",
+     "fix": "M1b, beside the handcar guard: 'The client's CI runs the docs example tests with the new client and blocks on a failure, in place of the job for the archived examples repo.'"
+    },
+    {
+     "index": 4,
+     "isGap": "partly",
+     "why": "The blocker is smaller than stated. I searched handcar's templates. Only lvt-fx:preview-bridge has no value. lvt-spy has one (markdownview.tmpl), and the bare name in toc.tmpl is lvt-spy-link, which is not a handler. The client skips an empty value on purpose and logs a warning. handcar already writes a fixed value for its Mermaid handler, so one more value removes the blocker. The event claim would save one guard of 12 lines. The test tool and the types-only package are real needs with no owner. The severity is low.",
+     "fix": "M4, handcar: 'Give lvt-fx:preview-bridge a value, so that its handler can move.' M4, client: 'Export a test entry that runs a handler on a small page with the real client.' The types-only package goes to M5 or to 'What no milestone fixes'."
+    },
+    {
+     "index": 5,
+     "isGap": "partly",
+     "why": "M2 gives each give-up a named reason, and two rows with one key is one of them. So a developer who turns the readout on can see it. Nobody is warned without the readout. Keys that change between updates are not a give-up, so M2 does not name them. Core issue #527 asks for that warning and is open. M3b makes each key once, but does not say what happens when two rows share one. The study asks for 'a duplicate key reported as an error'.",
+     "fix": "M3b, core: 'In dev mode, warn when two rows of a list share a key, or when a large list changes its keys between updates, and name the template and the list. This closes #527.'"
+    },
+    {
+     "index": 6,
+     "isGap": "yes",
+     "why": "It holds. Issue #412 is about a form in an embed that the browser posts to the docs page before any connection is chosen. Deleting the rename trick does not stop that. The study tied the two together only with an extra need: 'every action queued until a transport exists, a form submit included'. That need did not reach m5.md, which covers only a message sent during a reconnect. The checker also says that #412 does not have to wait for M5.",
+     "fix": "M1b, tinkerdown: 'Disable the controls of an embedded app until its first render. This closes #412.' In M5, remove 'This closes #412' from the line about the rename trick."
+    },
+    {
+     "index": 7,
+     "isGap": "partly",
+     "why": "M5's exit test covers it. No 'Not true today' line may be left under Connection, and one of those lines says: 'Nothing on the page names the transport or the reason.' So M5 cannot end without it, but a reader of m5.md cannot see that. The harm was also smaller than stated. The checker found that a tinkerdown proxy bug closed the socket, and that the silent fallback hid it for at most 3 days. The severity is low.",
+     "fix": "M5, client, in the line on the connection value: 'The page can read the state, the transport and the reason for a fallback, and an event fires when they change.'"
+    },
+    {
+     "index": 8,
+     "isGap": "partly",
+     "why": "The facts are right, but this is handcar's own choice and not part of the update pipeline. The comment in internal/review/controller.go calls it 'acceptable for a single-user local tool'. The study lists it under OWN CHOICE. It never came up in the conversation, so nothing from the discussion was skipped. It has a cost for a person who uses a phone and a desktop. The needed core feature, handler.Publish, is already in handcar's version v0.27.1. The severity is low.",
+     "fix": "M1b, handcar, if the owner wants it: 'Publish live status to a topic that each page subscribes to, so that every open browser gets it.' Otherwise a handcar issue is enough."
+    },
+    {
+     "index": 9,
+     "isGap": "yes",
+     "why": "It holds in the code. Each place in internal/diff/range_ops.go that writes a new order sends the full list of keys. The docs test allows 5,120 bytes with a sort and 1,536 without one. The row in roadmap.md on lists of 10,000 rows is a different cost: the whole list is sent. M4 measures the time of a large sort, not the bytes. The severity is low.",
+     "fix": "'What no milestone fixes': 'A row that moves in a sorted list sends the key of every row.' Where it could go: M3b, with the patch type."
+    },
+    {
+     "index": 10,
+     "isGap": "partly",
+     "why": "M5 removes part of the cause: one function for a message, one record for each page, and an exit test where WebSocket and HTTP give the same state, errors and replies. One of the two examples is out of date. A flash set before a redirect was lost until core issue #589, which is closed, and the changelog lists the fix. The docs page still says it is lost. The other example holds: Stream does nothing on a plain HTTP request. So the gap is a missing row for the rest of the 18, of which about 7 are plain browser facts.",
+     "fix": "'What no milestone fixes': 'Rules that differ between WebSocket, HTTP and no JavaScript, 18 caveats.' Where it could go: partly M5, and its full plan says which ones go."
+    },
+    {
+     "index": 11,
+     "isGap": "yes",
+     "why": "It holds. nudgeFlashExpiry is in three example files, and FlashExpiry in core is checked only at a render. No milestone page names flash messages or a timer. The checker says that M5's one-time message replaces the workaround only if the browser removes the message after a delay. m5.md does not say that. The severity is low.",
+     "fix": "'What no milestone fixes': 'A flash message with an expiry goes away only at the next render, so the docs examples start a timer.' Where it could go: M5, with the one-time message."
+    },
+    {
+     "index": 12,
+     "isGap": "partly",
+     "why": "The first question in m3a.md covers $ inside a called template. It does not name a template that calls itself, where $ becomes the argument. The conversation does name it: message 35 lists '$ in a partial, recursion, and a variable set inside a range'. The copied partial in handcar and the wrong rule in its CLAUDE.md are also in no list.",
+     "fix": "M3a, first question: 'The same rule holds for a template that calls itself, where $ is the argument today.' M3a, handcar: 'Drop the copied partial and correct the rule on $ in CLAUDE.md.'"
+    },
+    {
+     "index": 13,
+     "isGap": "partly",
+     "why": "The leftovers are real. handcar/store.go still writes templates to a temp folder. docs/cmd/site/main.go still has the redirect wrapper. The guide on progressive complexity and the attribute reference contradict each other on action names. The changelog does stop at v0.28.0, but three sync pull requests are open for it, so that is a merge and not a refactor. These are small cleanups in the apps, not a key part of the discussion.",
+     "fix": "M1b, one line each. handcar: 'Read the templates from the embedded files and delete stageTemplates.' docs: 'Remove mountStripped after a browser check of both demos, correct the sentence on lowercase action names, and merge the open sync pull requests.'"
+    },
+    {
+     "index": 14,
+     "isGap": "yes",
+     "why": "It holds in the code. client/dom/loading-indicator.ts sets bar.style.cssText, and 13 docs test files make an exception for .lvt-loading-bar. The highlight in dom/directives.ts also writes an inline style. No milestone page names either one. The study calls the bar the likely cause of the failure, not a proven one. The severity is low.",
+     "fix": "M4, client: 'The loading bar and the highlight use classes in place of inline styles.' M4, docs: 'The 13 exceptions for the loading bar go.'"
+    }
+   ],
+   "missed": [
+    "M6 leaves out part of the answer to 'How can we visualize correctness too?' (messages 26 and 27). Message 27 says: 'The visualiser opens on that case', meaning the smallest failing case. It also promises red for a rule that 'fired mostly in cases that failed'. m6.md has a colour only for how often a rule ran, and no line about opening a saved failing case. M1 already writes such cases as found-<issue>.json. Fix: add to M6, core: 'The tool opens a saved case, and marks the rules that ran mostly in failing cases.'",
+    "M3a can take away what M6 compares with. M6 shows each hand-over 'beside the same value made by other code'. For Build and Render that value is html/template's output (table in message 27). Message 27 also says: 'In development mode it could be the reference for a live check, so a wrong page shows a warning'. m3a.md suggests running html/template only in tests, and does not name M6. Fix: in M3a's second question, add the choice 'in tests and in dev mode', and say that M6 needs it.",
+    "No milestone decides the type of a slot value. Message 8 offers a sealed interface or a struct with a kind, and says: 'It should be decided with a benchmark, and it is a decision I will bring to you in the pipeline document.' The design document still has it as an open question. m3b.md gives the record and the patch their own types, but says nothing about the slot. Fix: add it to M3b as a question, with the benchmark that decides it.",
+    "Nothing stops the old pattern from growing back. Message 16 lists as missing from every design: 'A guard against regrowth. Nothing fails the build when a second \"does the client have this\" check appears.' M3b brings 12 functions down to one, but its exit tests do not check that only one is left. Fix: add to M3b, Done when: 'A test or lint rule fails when a second function answers whether the browser has the static HTML.'",
+    "A field with an error is marked aria-invalid only on the first page. Source: research/data/roadmap-map-result.json, core notOwned 3: 'The first live update sends the page without it. Put it in M3 ... or delete it and teach lvt.AriaInvalid.' The comment in core's template.go, above the call to InjectAriaInvalid, says the same. No milestone page names it, and M3a's exit tests do not cover it. Fix: M3a, core: 'Mark invalid fields the same way on the first page and in an update, or remove the automatic mark.'"
+   ]
+  }
+ }
+]
