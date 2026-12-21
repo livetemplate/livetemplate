@@ -539,12 +539,17 @@ func dynamicsToUpdatePayload(dynamics []interface{}, keyPos int, ref *TreeNode) 
 }
 
 // dispatchStreamMode runs the shared stream-mode diff. (nil, false) signals fallback; empty ops mean no-change.
-func dispatchStreamMode(streamState *RangeStreamState, newValue interface{}, clientHasRangeStatics bool) ([]interface{}, bool) {
+// A list whose item template changed (one slot that shows the same rows as
+// <b> or as <i>) falls back: its rows can keep their keys and values, and
+// range ops cannot carry the new template. An empty list shows no rows, so
+// it needs no template.
+func dispatchStreamMode(oldNode *TreeNode, newValue interface{}, clientHasRangeStatics bool) ([]interface{}, bool) {
 	newItems, statics, metadata := extractNewSideRange(newValue)
-	if newItems == nil {
+	newStatics, _ := statics.([]string)
+	if newItems == nil || (len(newItems) > 0 && !slices.Equal(rangeItemStatics(oldNode), newStatics)) {
 		return nil, false
 	}
-	ops := GenerateRangeStreamOperations(streamState, newItems, statics, metadata, clientHasRangeStatics)
+	ops := GenerateRangeStreamOperations(oldNode.Range.StreamState, newItems, statics, metadata, clientHasRangeStatics)
 	if ops == nil {
 		return nil, false
 	}
@@ -553,7 +558,7 @@ func dispatchStreamMode(streamState *RangeStreamState, newValue interface{}, cli
 
 func handleStreamModeRange(oldTree, newTree *TreeNode, changes *TreeNode) bool {
 	clientHasRangeStatics := !ClientNeedsStatics(oldTree, newTree)
-	diffOps, ok := dispatchStreamMode(oldTree.Range.StreamState, newTree, clientHasRangeStatics)
+	diffOps, ok := dispatchStreamMode(oldTree, newTree, clientHasRangeStatics)
 	if !ok {
 		*changes = *newTree
 		return true
@@ -569,7 +574,7 @@ func handleStreamModeRange(oldTree, newTree *TreeNode, changes *TreeNode) bool {
 
 func handleStreamModeRangeMatch(k int, oldNode *TreeNode, newValue interface{}, changes *TreeNode) {
 	clientHasRangeStatics := !clientNeedsStaticsForValue(oldNode, newValue)
-	diffOps, ok := dispatchStreamMode(oldNode.Range.StreamState, newValue, clientHasRangeStatics)
+	diffOps, ok := dispatchStreamMode(oldNode, newValue, clientHasRangeStatics)
 	if !ok {
 		// Het-fallback or extraction failure — emit full new value at position k,
 		// mirroring the top-level path's *changes = *newTree fallback.
@@ -594,17 +599,22 @@ func extractNewSideRange(newValue interface{}) (
 		return nil, nil, nil
 	}
 	newItems = newNode.Range.Items
-	if newNode.Range.Statics != nil {
-		statics = newNode.Range.Statics
-	} else {
-		statics = newNode.Statics
-	}
+	statics = rangeItemStatics(newNode)
 	if newNode.Metadata != nil {
 		metadata = map[string]interface{}{
 			"idKey": newNode.Metadata.IDKey,
 		}
 	}
 	return
+}
+
+// rangeItemStatics returns the item template of a range node: its own
+// Range.Statics, or the node's Statics when the range has none.
+func rangeItemStatics(node *TreeNode) []string {
+	if node.Range.Statics != nil {
+		return node.Range.Statics
+	}
+	return node.Statics
 }
 
 // extractRangeData extracts items, statics, and metadata from old and new range values.
