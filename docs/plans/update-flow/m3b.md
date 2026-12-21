@@ -32,7 +32,7 @@ I found a new bug of this type on 2026-12-20, when I compared the rules in the [
 
 When `.Grid` changes, the server sends an empty message, and the page does not change. This is the cause: the copy on the server contains only the keys and a short code for the data of each row. The data of each row is the same as before. Only the HTML is different, `<b>` or `<i>`, and the copy does not contain the HTML. Thus, Diff finds no change.
 
-This bug is in the current version, v0.39.8. Until the fix, a developer can give the two lists different keys, for example `data-key="grid-{{.ID}}"`. The update is then correct.
+Core v0.39.10 fixes this bug (#628). Before v0.39.10, a developer can give the two lists different keys, for example `data-key="grid-{{.ID}}"`. The update is then correct.
 
 ## The code after this step
 
@@ -78,7 +78,7 @@ One Go file defines the messages. It contains the changes to a list, the kinds o
 
 ## Known bug that comes before M3b
 
-You decided on 2026-12-20 that the bug of the two lists gets a small change with its own release, after M0 and before M0b. The copy on the server then also contains the HTML of the rows. This change can make large lists slower. If the speed test fails, I do not release it, and I ask you again.
+You decided on 2026-12-20 that the bug of the two lists gets a small change with its own release, after M0 and before M0b. Core v0.39.10 has this change (#628). When the row HTML of a list changes, the server now sends the whole list. The copy on the server did not need the HTML of the rows, because it already kept the HTML of the list. The speed test found no slower list.
 
 ## Questions for later
 

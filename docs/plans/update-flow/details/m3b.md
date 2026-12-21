@@ -56,6 +56,8 @@ After M3b the list always has one slot of its own. The bugs #542, #555, #619 and
 
 ## Known bug, found 2026-12-20
 
+Fixed in core v0.39.10 (#628): `dispatchStreamMode` compares the item template of the old list (`rangeItemStatics`) with the new one and falls back when a non-empty list changes it. `TestRangeTemplateSwap` and lvt's `TestE2E_RangeTemplateSwap` cover it. The text below records the bug as found.
+
 A list that changes to another row template, with the same keys and values, sends `{}`. In `GenerateRangeStreamOperations` the shape check compares each new row with the fingerprint of the old rows, but rows from Build carry no static HTML of their own, so the check never sees a new template. Run on v0.39.8 with `{{if .Grid}}{{range}}<b …>{{else}}{{range}}<i …>{{end}}{{end}}`: the second and third update are `{}`, and a later row change sends only `["u","2",{"1":"c"}]`. The differential path compares the list's own statics and is right. The fix is to keep the list's statics, or their fingerprint, in `RangeStreamState`. It needs a failing test first, and a benchmark, because this is the path of large lists.
 
 ## What it breaks
