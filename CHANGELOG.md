@@ -5,6 +5,16 @@ All notable changes to LiveTemplate will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- **A slot that shows the same rows in one of two lists shows the new list.** For example, `{{if .Grid}}{{range .Tasks}}<b data-key="{{.ID}}">…{{else}}{{range .Tasks}}<i data-key="{{.ID}}">…{{end}}`. When the list changed and the rows kept their keys and values, the update was empty, and the page kept the old list. Now the whole list is sent when its row template changes.
+
+### Changed
+
+- **Pages use client 0.39.8.** It adds the `updateDocumentTitle` option, for a client embedded in a page that it does not own. The default keeps the earlier behavior.
+
 ## [v0.39.9] - 2026-12-21
 
 ### Security
