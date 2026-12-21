@@ -111,7 +111,7 @@ I can find a different security problem during the work. If this occurs, I tell 
 4. I fix bugs in the old versions until all your apps use the new versions. After that, I stop.
 5. The first version of the tool is a step of its own, M0b. It comes immediately after the security fix.
 6. The tool is a page in core. A copy with the example app runs all the time on the devbox.
-7. The [bug of the two lists](m3b.md#known-bug-that-comes-before-m3b) gets its own small release after M0, and before M0b.
+7. The [bug of the two lists](m3b.md#known-bug-that-comes-before-m3b) gets its own small release after M0, and before M0b. Core v0.39.10 has the fix.
 8. The [private form field](m0.md) gets its fix in M0, with a release of the client.
 
 ## Risks
