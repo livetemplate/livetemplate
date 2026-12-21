@@ -255,7 +255,7 @@ type Template struct {
 	fallbackLogged         bool                // this session has logged the build error that sends it to the HTML fallback
 	config                 Config              // Template configuration
 	uploadRegistry         interface{}         // Upload registry for this connection (*upload.Registry)
-	cachedParseTemplate    *parse.Template     // The update program, built once when the source or funcs change; shared by clones
+	cachedParseTemplate    *parse.Template     // The update program, built when first needed after the source or funcs change; Clone builds it on the master, so clones share it
 	cachedParseErr         error               // Why the update program could not be built; the template is then served by the HTML fallback, and not parsed again
 	cachedBodyContent      string              // Cached body content for the reactive parse: the <body> slice of templateStr (all of it for a fragment), plus recursionDefines (see getOrComputeBodyContent)
 	cachedBodyContentValid bool                // Whether cachedBodyContent has been computed (empty string is valid)
@@ -295,7 +295,7 @@ func (t *Template) Funcs(funcMap template.FuncMap) *Template {
 	t.mu.Lock()
 	if t.tmpl != nil {
 		t.tmpl = t.tmpl.Funcs(t.funcs)
-		t.buildUpdateProgram()
+		t.invalidateUpdateProgram()
 	}
 	t.mu.Unlock()
 
@@ -1234,6 +1234,7 @@ func New(name string, opts ...Option) (*Template, error) {
 // Clone creates a deep copy of the template with fresh state.
 // This is useful for creating per-connection template instances that don't interfere with each other.
 func (t *Template) Clone() (*Template, error) {
+	t.ensureUpdateProgram()
 	// Acquire read lock to safely read template fields
 	t.mu.RLock()
 	name := t.name
@@ -1411,7 +1412,7 @@ func (t *Template) parseInternal(text string, baseTemplate *template.Template) (
 	t.cachedBodyContent = "" // Invalidate cached body content
 	t.cachedBodyContentValid = false
 	t.recursionDefines = recursionDefines
-	t.buildUpdateProgram()
+	t.invalidateUpdateProgram()
 	source := text + recursionDefines
 	t.formSchema = extractFormSchemaFromTemplateStr(source)
 	t.precomputeAllow = parse.CollectReferencedIdentsFromTemplate(tmpl)
@@ -1765,10 +1766,33 @@ func (t *Template) getOrComputeBodyContent() string {
 	return t.cachedBodyContent
 }
 
-// buildUpdateProgram builds the update program once for the master, when its
-// source or funcs change, so every clone shares it. A failure is kept and
-// logged here, once: the template is then served by the HTML fallback without
-// being parsed again.
+// invalidateUpdateProgram marks the update program stale when the source or
+// the funcs change. It is built again when it is first needed, so New followed
+// by Funcs parses it once.
+// Caller must hold t.mu write lock, or own t alone.
+func (t *Template) invalidateUpdateProgram() {
+	t.cachedParseTemplate, t.cachedParseErr = nil, nil
+}
+
+// ensureUpdateProgram builds the master's update program before Clone copies
+// it, so every clone shares one program.
+func (t *Template) ensureUpdateProgram() {
+	t.mu.RLock()
+	ready := t.tmpl == nil || t.cachedParseTemplate != nil || t.cachedParseErr != nil
+	t.mu.RUnlock()
+	if ready {
+		return
+	}
+	t.mu.Lock()
+	if t.cachedParseTemplate == nil && t.cachedParseErr == nil {
+		t.buildUpdateProgram()
+	}
+	t.mu.Unlock()
+}
+
+// buildUpdateProgram builds the update program. A failure is kept and logged
+// here, once: the template is then served by the HTML fallback without being
+// parsed again.
 // Caller must hold t.mu write lock, or own t alone.
 func (t *Template) buildUpdateProgram() {
 	t.cachedParseTemplate, t.cachedParseErr = compat.ParseAndCacheTemplate(t.getOrComputeBodyContent(), t.funcs)

@@ -76,7 +76,7 @@ func TestPlainSlotNoAlloc(t *testing.T) {
 		t.Fatal(err)
 	}
 	var v any = "plain"
-	for node, slot := range tmpl.slots {
+	for node, slot := range tmpl.eval.slots {
 		if slot.plain == nil {
 			t.Fatalf("%s has no fast escaper", node)
 		}
@@ -98,7 +98,7 @@ func TestPlainSlotScalars(t *testing.T) {
 		t.Fatal(err)
 	}
 	values := []any{0, -1, 7, math.MaxInt, math.MinInt, int64(math.MinInt64), int64(math.MaxInt64), true, false}
-	for node, slot := range tmpl.slots {
+	for node, slot := range tmpl.eval.slots {
 		if slot.plain == nil {
 			t.Fatalf("%s has no fast escaper", node)
 		}

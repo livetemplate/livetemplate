@@ -18,14 +18,17 @@ type evaluator struct {
 	builtins map[string]reflect.Value
 
 	// templates holds the ASTs of recursively-invoked templates, keyed by name.
-	// Populated from a Template's registry (see Parse). A {{template "x" .}} node
+	// FlattenTemplate leaves recursive {{template}} calls un-inlined and appends
+	// their (flattened) bodies as {{define}} blocks; those bodies re-parse as
+	// associated templates, which Parse collects here. A {{template "x" .}} node
 	// whose name is present here is evaluated at build time via invokeTemplate,
 	// producing a nested TreeNode. Non-recursive {{template}} calls never reach
 	// the evaluator — they are inlined during flattening — so this is empty for
 	// templates that don't use recursion.
 	templates map[string]*parse.Tree
 
-	// slots holds the escaper of each output action; see Template.slots.
+	// slots holds each output action's commands and the escaper chain that
+	// html/template chose for its context.
 	slots map[*parse.ActionNode]*slotEscaper
 }
 

@@ -9,20 +9,12 @@ import (
 
 // Template represents a parsed template with its AST.
 type Template struct {
-	name     string
-	ast      *parse.Tree
-	builtins map[string]reflect.Value
+	name string
+	ast  *parse.Tree
 
-	// registry holds the ASTs of recursively-invoked templates, keyed by name.
-	// FlattenTemplate leaves recursive {{template}} calls un-inlined and appends
-	// their (flattened) bodies as {{define}} blocks; those bodies re-parse here
-	// as associated templates, which Parse collects into this map. Empty when the
-	// template uses no recursion. Threaded to the evaluator by BuildTree.
-	registry map[string]*parse.Tree
-
-	// slots holds each output action's commands and the escaper chain that
-	// html/template chose for its context.
-	slots map[*parse.ActionNode]*slotEscaper
+	// eval is made once by Parse and never written after, so every BuildTree
+	// shares it, also at the same time.
+	eval *evaluator
 }
 
 // Parse parses a template string into an executable template structure.
@@ -65,16 +57,13 @@ func Parse(templateStr string, funcMap template.FuncMap) (*Template, error) {
 	}
 
 	return &Template{
-		name:     parsed.Name(),
-		ast:      parsed.Tree,
-		builtins: builtins,
-		registry: program.registry,
-		slots:    program.slots,
+		name: parsed.Name(),
+		ast:  parsed.Tree,
+		eval: &evaluator{builtins: builtins, templates: program.registry, slots: program.slots},
 	}, nil
 }
 
 // BuildTree constructs a tree structure from the parsed AST and data.
-// tmpl.builtins is always set by Parse() via precomputeBuiltins.
 func BuildTree(tmpl *Template, data interface{}, ctx *Context) (*TreeNode, error) {
 	if ctx == nil {
 		ctx = &Context{}
@@ -88,6 +77,4 @@ func BuildTree(tmpl *Template, data interface{}, ctx *Context) (*TreeNode, error
 	return tree, err
 }
 
-func (t *Template) evaluator() *evaluator {
-	return &evaluator{builtins: t.builtins, templates: t.registry, slots: t.slots}
-}
+func (t *Template) evaluator() *evaluator { return t.eval }

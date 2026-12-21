@@ -272,8 +272,9 @@ func TestEscapeParityLiveHref(t *testing.T) {
 }
 
 // TestEscaperMissingFallsBack: when Parse cannot get an escaper, New still
-// succeeds and logs the error once, and every render is served by the HTML
-// fallback without parsing again.
+// succeeds. The first Clone builds the program on the master and logs the
+// error once, and every render is served by the HTML fallback without parsing
+// again.
 func TestEscaperMissingFallsBack(t *testing.T) {
 	restore, err := parse.WithoutEscaper("_html_template_htmlescaper")
 	if err != nil {
@@ -283,12 +284,15 @@ func TestEscaperMissingFallsBack(t *testing.T) {
 	logs := captureLogs(t)
 
 	master := newLiveTemplate(t, `<p>{{.V}}</p>`)
+	if _, err := master.Clone(); err != nil {
+		t.Fatal(err)
+	}
 	parseErr := master.cachedParseErr
 	if parseErr == nil || !strings.Contains(parseErr.Error(), "_html_template_htmlescaper") {
-		t.Fatalf("New kept Parse error %v, want one that names the escaper", parseErr)
+		t.Fatalf("the master kept Parse error %v, want one that names the escaper", parseErr)
 	}
 	if n := strings.Count(logs.String(), "falling back"); n != 1 || !strings.Contains(logs.String(), "_html_template_htmlescaper") {
-		t.Fatalf("New logged %d fallback lines, want 1 that names the escaper:\n%s", n, logs.String())
+		t.Fatalf("the first Clone logged %d fallback lines, want 1 that names the escaper:\n%s", n, logs.String())
 	}
 	for s := 0; s < 2; s++ {
 		session, err := master.Clone()
@@ -311,26 +315,35 @@ func TestEscaperMissingFallsBack(t *testing.T) {
 	}
 }
 
-// TestFuncsKeepsEagerParse: Funcs builds the update program again for the
-// master with the new funcs, so clones share it, use the new funcs, and never
-// build their own.
-func TestFuncsKeepsEagerParse(t *testing.T) {
+// TestFuncsRebuildsSharedProgram: Funcs marks the master's update program
+// stale. The next Clone builds it again on the master with the new funcs, so
+// clones share it, use the new funcs, and never build their own.
+func TestFuncsRebuildsSharedProgram(t *testing.T) {
 	const page = `<p>{{tag .V}}</p><a href="{{tag .V}}">x</a>`
 	master := Must(New("live"))
 	master.Funcs(template.FuncMap{"tag": func(s string) string { return "v1:" + s }})
 	if _, err := master.Parse(page); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := master.Clone(); err != nil {
+		t.Fatal(err)
+	}
 	before := master.cachedParseTemplate
+	if before == nil {
+		t.Fatal("Clone did not build the master's update program")
+	}
 	v2 := template.FuncMap{"tag": func(s string) template.HTML { return template.HTML("<b>v2:" + s + "</b>") }}
 	master.Funcs(v2)
-	program := master.cachedParseTemplate
-	if program == nil || program == before {
-		t.Fatalf("Funcs did not build the update program again: before %p, after %p", before, program)
+	if master.cachedParseTemplate != nil {
+		t.Fatal("Funcs kept the update program that was built with the old funcs")
 	}
 	a, err := master.Clone()
 	if err != nil {
 		t.Fatal(err)
+	}
+	program := master.cachedParseTemplate
+	if program == nil || program == before {
+		t.Fatalf("Clone did not build the update program again: before %p, after %p", before, program)
 	}
 	b, err := master.Clone()
 	if err != nil {

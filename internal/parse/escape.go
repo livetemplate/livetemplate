@@ -159,7 +159,11 @@ func execFuncs(tt *texttemplate.Template) (map[string]reflect.Value, error) {
 // call in another context gets a derived copy of the callee, which only the
 // underlying text/template lists.
 func escapeInPlace(tmpl *template.Template, name string) (*texttemplate.Template, error) {
-	root, err := tmpl.New(escapeRootName).Parse(`{{if false}}{{template "` + name + `" .}}{{end}}`)
+	tree, err := escapeRootTree(name)
+	if err != nil {
+		return nil, err
+	}
+	root, err := tmpl.AddParseTree(escapeRootName, tree.Copy())
 	if err != nil {
 		return nil, err
 	}
@@ -167,6 +171,23 @@ func escapeInPlace(tmpl *template.Template, name string) (*texttemplate.Template
 		return nil, err
 	}
 	return textOf(tmpl)
+}
+
+var escapeRoots sync.Map // template name -> *parse.Tree
+
+// escapeRootTree returns the parse tree of the root that escapeInPlace runs,
+// parsed once for each name. html/template edits the tree it escapes, so the
+// caller adds a copy.
+func escapeRootTree(name string) (*parse.Tree, error) {
+	if t, ok := escapeRoots.Load(name); ok {
+		return t.(*parse.Tree), nil
+	}
+	root, err := texttemplate.New(escapeRootName).Parse(`{{if false}}{{template "` + name + `" .}}{{end}}`)
+	if err != nil {
+		return nil, err
+	}
+	t, _ := escapeRoots.LoadOrStore(name, root.Tree)
+	return t.(*parse.Tree), nil
 }
 
 // slotEscaper is an output action split at Parse time: the user's commands,

@@ -170,7 +170,7 @@ func TestEscapeParity(t *testing.T) {
 
 func collectEscapers(tmpl *Template, used map[string]bool) {
 	trees := []*parse.Tree{tmpl.ast}
-	for _, tr := range tmpl.registry {
+	for _, tr := range tmpl.eval.templates {
 		trees = append(trees, tr)
 	}
 	for _, tr := range trees {
@@ -293,7 +293,7 @@ func TestEscapeRecursiveDefineInAttribute(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := tmpl.registry["u"]; ok {
+	if _, ok := tmpl.eval.templates["u"]; ok {
 		t.Error("the unescaped original of u is in the registry")
 	}
 }
