@@ -10,8 +10,8 @@ The owner approved this roadmap and the plans of all milestones in one review on
 
 | Milestone | What you get | Wire changes | Plan | Status |
 |---|---|---|---|---|
-| [M0](m0.md) | Live updates escape values like the first page does. A security fix. | no | brief | ☐ |
-| [M0b](m0b.md) | The visualiser with example data, and the contract with 52 lines that M2 to M5 turn green | no | brief | ☐ |
+| [M0](m0.md) | Live updates escape values like the first page does. A security fix. | no | full | ☑ v0.39.9 |
+| [M0b](m0b.md) | The visualiser with example data, and the contract with 52 lines that M0b to M5 turn green | no | full | in work |
 | [M1](m1.md) | Tests that compare the browser's page with `html/template`, and one form for a row key | yes, small | full | ☐ |
 | [M1b](m1b.md) | handcar, tinkerdown and the docs site on the current versions | no | brief | ☐ |
 | [M2](m2.md) | A readout of why an update was sent, and how large each part is | no | brief | ☐ |
@@ -21,7 +21,20 @@ The owner approved this roadmap and the plans of all milestones in one review on
 | [M5](m5.md) | Replies, one-time messages, and one model for events and the connection | yes | brief | ☐ |
 | [M6](m6.md) | The finished visualiser: rule colours, smallest failing cases, the docs page | no | brief | ☐ |
 
-Only M1 has a full plan. Each other plan is written when the milestone before it lands, because each one changes what we know.
+M0, M0b and M1 have a full plan. Each other plan is written when the milestone before it lands, because each one changes what we know.
+
+These are the 52 lines of the [contract](m0b.md#contract). `inspect/lines.go` holds them, and `go test ./inspect -run TestRoadmapTable -update` writes this table:
+
+<!-- lines:start -->
+| Milestone | Green | Red |
+|---|---|---|
+| M0b | 0 | 4. click: value. up: value. encode: value. down: value |
+| M2 | 0 | 18. build: value. diff: value, rules c, rules x, rules l, rules j. retain: value, rules p, rules q. patch: value, rules y, rules z. page before. page after. correct page. verdict. sizes. update number |
+| M3a | 0 | 4. data: value, rules d. build: check. slot names |
+| M3b | 0 | 8. build: rules n, rules k. diff: check. encode: rules i, check. unchanged bytes. reason of a fault. reason of extra data |
+| M4 | 0 | 11. decode: value, rules o. merge: value, rules u, rules v, check. render: value, rules w, check. patch: rules h, check |
+| M5 | 0 | 7. click: rules e, rules g. up: rules s. action: value, rules m, rules r. down: rules t |
+<!-- lines:end -->
 
 ## Order
 

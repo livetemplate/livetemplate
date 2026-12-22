@@ -1,0 +1,144 @@
+// Package inspect defines the record of one update, from the click to the
+// changed page, and the lines that say which parts of it core records today.
+package inspect
+
+import "encoding/json"
+
+// Version changes when the shape of Record or Catalogue changes.
+const Version = 1
+
+// The values of Part.Source.
+const (
+	SourceCore    = "core"
+	SourceClient  = "client"
+	SourceExample = "example"
+)
+
+// The values of Record.Verdict.
+const (
+	VerdictCorrect  = "correct"
+	VerdictWrong    = "wrong"
+	VerdictTooLarge = "too-large"
+)
+
+// Record is the data of one update. Each line of the table in Lines names one
+// Part of it.
+type Record struct {
+	Version   int
+	ID        uint64    // the key in the store, one count for the process
+	Title     string    // the name of the update, such as "Add Ship it"
+	Number    Part[int] // in the message, and sent back by the browser
+	Slots     Part[[]Slot]
+	Stages    map[string]Stage // by stage id
+	Sizes     Part[[]Size]     // the parts of the message, in order
+	Unchanged Part[int]        // bytes that did not change, and 0 is a value
+	Before    Part[string]     // the page, from the browser
+	After     Part[string]     // the page, from the browser
+	Correct   Part[string]     // the page, from core
+	Verdict   Part[string]
+	Fault     Part[Cause] // the stage and rule that sent a wrong page
+	Extra     Part[Cause] // the stage and rule that sent bytes that did not change
+}
+
+// Stage is what one stage did in an update. Data is a JSON object with these
+// fields, by stage id. A tree, and the Changes of diff and decode, have the
+// form of the message. A Message is a string, so that it keeps the exact bytes.
+//
+//	click   Action, Data
+//	up      Transport, Bytes, Message
+//	action  Before and After: the state. Reply: the "meta" of the message
+//	data    Names: the data that the template reads, by name
+//	build   Tree
+//	diff    Old: the server copy. Changes
+//	encode  Bytes, Message
+//	retain  Tree. Forms: how the copy of a list is kept, by slot id
+//	down    Transport, Bytes, Message
+//	decode  Changes
+//	merge   Before and After: the browser copy
+//	render  HTML
+//	patch   Changes: a list of {type, target, attr, added, removed}
+type Stage struct {
+	Data  Part[json.RawMessage]
+	Rules map[string]Part[[]Decision] // by rule list id
+	Check Part[Check]
+}
+
+// Part is a value with its source. An empty Source means that nothing
+// recorded it.
+type Part[T any] struct {
+	Source string
+	None   bool // does not apply, such as the click of the first update
+	Value  *T
+}
+
+// Decision is what one rule said. Because is not empty when Applied is false.
+type Decision struct {
+	Rule, At string // At is a slot, an element or "Page"
+	Applied  bool
+	Because  string
+	Code     Location
+}
+
+// Check compares the result of a stage with a value that the stage did not
+// make.
+type Check struct {
+	OK        bool
+	Got, Want json.RawMessage
+	Follows   string // the id of an earlier stage whose check failed
+}
+
+type Cause struct {
+	Stage, Rule, Because string
+	Sent, NotSent        string // a fault: what the stage sent, and what it did not send
+	Code                 Location
+}
+
+type Size struct {
+	Label string
+	Bytes int
+}
+
+type Slot struct{ ID, Name, Source string }
+
+// Location is a function. URL points to it at a release tag.
+type Location struct{ File, Func, URL string }
+
+// Catalogue describes the stages and their rules. It does not change from
+// update to update.
+type Catalogue struct {
+	Template string
+	Stages   []StageInfo // in the order of an update
+}
+
+// Saved is a set of records from an earlier version, with the rules of that
+// version. A rule can say something else today.
+type Saved struct {
+	Catalogue Catalogue
+	Records   []Record
+}
+
+type StageInfo struct {
+	ID, Name  string
+	Side      string     // "browser", "connection" or "server"
+	Work      string     // what the stage does
+	Promise   string     // what the stage must give
+	Keeps     string     // the side whose copy the stage changes, or empty
+	Code      []Location // more than one when two functions do the same work
+	Check     *CheckInfo
+	CheckNote string // why the stage has no check
+	Lists     []RuleList
+}
+
+// CheckInfo says what the check of a stage compares, and with what.
+type CheckInfo struct{ Compares, With string }
+
+type RuleList struct {
+	ID, Title string
+	Mode      string // "first": one rule applies. "all": each rule can apply.
+	Rules     []Rule
+}
+
+type Rule struct {
+	ID, When, Then string
+	Code           Location
+}

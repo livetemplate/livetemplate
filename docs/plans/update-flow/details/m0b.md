@@ -12,12 +12,12 @@ The goal has two parts. A person opens one page and sees the records that main o
 
 ## State
 
-Done: the brief, the scouts on 2026-12-21, the owner's answers to seven questions and the owner's approval on 2026-12-22, and Phase A. Next: Phase B.
+Done: the brief, the scouts on 2026-12-21, the owner's answers to seven questions and the owner's approval on 2026-12-22, Phase A (#631) and Phase B. Next: Phase C.
 
 | Phase | What | Waits on | Status |
 |---|---|---|---|
-| A | The example app, the recorder in Go, and the five updates recorded again on v0.39.10 | nothing | ☐ |
-| B | The types, the table of 52 lines, the expected answers, the saved record of #622 | A | ☐ |
+| A | The example app, the recorder in Go, and the five updates recorded again on v0.39.10 | nothing | ☑ #631 |
+| B | The types, the table of 52 lines, the expected answers, the saved record of #622 | A | ☑ |
 | C | The store, the API, the page and the command that starts the example app | B | ☐ |
 | D | The first real data, the switch, `TestContract`, CI, and the speed check | C | ☐ |
 | E | The always-on copy on the dev machine | C | ☐ |
@@ -78,8 +78,9 @@ The brief's decisions of 2026-12-20 stay. M0b is its own step after M0, and the 
   alternative: none considered.
 - The answers that a person writes are in `inspect/exampleapp/data/answers.json`, in the contract types. Each change to an answer is its own commit, with the reason.
   alternative: none considered.
-- `bug-622` keeps the v0.39.6 recording. Phase B converts it one time into the contract types. The example app embeds it, saves it with `Recorder.Save`, and shows it as a saved record. It survives a restart.
-  alternative: none considered.
+- `bug-622` keeps the v0.39.6 recording. Phase B converts it one time into the contract types. The example app embeds it, saves it with `Recorder.Save`, and shows it as a saved record. It survives a restart. The file is an `inspect.Saved`: the records, and the catalogue of v0.39.6.
+  alternative: the records only, with the rules of today.
+  because: #623 changed the text of rule `l4`. With the text of today, the page contradicts the reason of the fault.
 - A code location names the function, and its URL points to the release tag of the recording. Encode points to `mount.go :: liveHandler.sendUpdate` and `liveHandler.handleWebSocket`, which call `jsonutil.API.Marshal(response)`. It does not point to `renderUpdateTree`, which gives a decoded map, or to `internal/build/types.go :: MarshalJSON`. Rule `l4` reads "The rows that stay changed order", as `internal/diff/range_ops.go :: GenerateRangeDifferentialOperations` does after #623.
   alternative: none considered.
 - Package `inspect` is public and imports only the standard library. The example app is `inspect/exampleapp`, and the command is `cmd/inspect-example`. They import the root package, and `inspect` never imports them. The template of the example app is a Go string constant, never an `.html` file.
@@ -117,12 +118,12 @@ The brief's decisions of 2026-12-20 stay. M0b is its own step after M0, and the 
 - (A) `e2e/inspect/chrome_test.go :: startChrome`: Chrome in Docker on a free port, as lvt `testing/chrome.go :: StartDockerChromeOnFreePort` does, with the name prefix `inspect-e2e-chrome-`. It removes only its own container.
 - (A) `e2e/inspect/streams_test.go :: streams`: it keeps the console lines and the WebSocket frames of a tab, less ping and pong. `dumpOnFailure` prints them, the server log and the HTML when a test fails. The server log is a `func() string`, so Phase C passes the output of the child process.
 - (C, D, E) `e2e/inspect/saved_test.go :: TestSavedBug622`, `contract_test.go :: TestContract, TestRunningCopy` (new?).
-- (B) `inspect/contract.go` (new?): the types under [Contract](#contract).
-- (B) `inspect/lines.go`, `lines_test.go` (new?): the table, `TestLinesHaveOneField`, `TestDoneMilestoneHasNoRedLine`, `TestRoadmapTable`.
+- (B) `inspect/contract.go`: the types under [Contract](#contract).
+- (B) `inspect/lines.go`, `lines_test.go`: the table, `TestLinesHaveOneField`, `TestDoneMilestoneHasNoRedLine`, `TestRoadmapTable`.
 - (D) `inspect/judge.go`, `judge_test.go` (new?): green or red for each line, `TestJudgeCatchesLostValue`, `TestJudgeCatchesUnmarkedGreen`.
-- (C) `inspect/recorder.go`, `handler.go`, `handler_test.go` (new?): the store, the counter, `Recorder.Save(name string, recs []Record)` and the API.
+- (C) `inspect/recorder.go`, `handler.go`, `handler_test.go` (new?): the store, the counter, `Recorder.Save(name string, s Saved)` and the API.
 - (C) `inspect/page.htm` (new?): copied from `docs/plans/update-flow/mockup/index.src.htm`. That file, `build.py` and `trace.json` do not change.
-- (A, B) `inspect/exampleapp/app.go` (A): the controller, the state and the template. `recording.go` (A): the types `Step` and `Frame` of `data/recording.json`, which the recorder writes and Phase B reads. In B: `answers_test.go :: TestAnswersMatchRecording, TestCodeLocationsExist, TestRulesReached`, and `data/` with `answers.json`, `catalogue.json`, `bug-622.json` (new?). Phase A writes `data/recording.json`.
+- (A, B) `inspect/exampleapp/app.go` (A): the controller, the state and the template. `recording.go` (A): the types `Step` and `Frame` of `data/recording.json`, which the recorder writes and Phase B reads. In B: `answers_test.go :: TestAnswersMatchRecording, TestCatalogueMatchesLines, TestCodeLocationsExist, TestRulesReached`, and `data/` with `answers.json`, `catalogue.json`, `bug-622.json`. Phase A writes `data/recording.json`.
 - (D) `inspect_off_test.go :: TestInspectOffSendsSameBytes` (new?), package livetemplate, with an inline copy of the example app, because `inspect/exampleapp` imports the root package. It reads `inspect/exampleapp/data/recording.json` as a file, which is the golden of v0.39.10.
 - (C) `cmd/inspect-example/main.go` (new?): flags `--addr`, `--client-bundle`, `--client-commit`, `--status-file`.
 - (D) `template.go :: Config` (a new field) and `WithInspect` (new?): the switch.
@@ -158,18 +159,26 @@ The brief's decisions of 2026-12-20 stay. M0b is its own step after M0, and the 
 
 **Phase B: the types, the table and the answers.**
 - Audit: map each of the 52 lines of the mockup to one field. Read the decisions of the lists `l` and `j` (the values of a changed row) in updates 2, 3 and 4 against the new recording. Updates 2 and 3 go through `GenerateRangeStreamOperations` and `generateStreamRemovalOps`, and update 4 through `GenerateRangeDifferentialOperations`.
-- [ ] `/simplify` on the diff.
-- [ ] `GOWORK=off go test ./inspect -run TestLinesHaveOneField` passes: 52 lines, each with one field path that exists in `Record`, and no path used twice. A field that is not a line, such as `Title`, has no row. The table has 13 stage values (`Stage.Data`), 23 rule lists, 6 stage checks (Build, Diff, Encode, Merge, Render, Change the page) and 10 other lines.
-- [ ] `TestLinesHaveOneField` also asserts M0b 4 lines, M2 18, M3a 4, M3b 8, M4 11 and M5 7.
-- [ ] `TestDoneMilestoneHasNoRedLine` fails on a copy of the table where M0b has `Done: true` and one line of M0b is red.
-- [ ] `TestRoadmapTable` fails when the block in `details/roadmap.md` differs from the table, and `-update` writes it.
-- [ ] `TestAnswersMatchRecording`: each recorded value in `answers.json` equals `recording.json`.
-- [ ] `TestCodeLocationsExist`: each function that the catalogue names exists in its file on this commit.
-- [ ] `TestAnswersMatchRecording` asserts the answers of update 4 after #623. The verdict is `correct`, with no fault, and the Diff check is OK. `l1` is at `generateRemovalOps`, `l4` applies at `GenerateRangeDifferentialOperations`, and Merge rule `v4` applies. Update 5 has no `startNote`. `git show --stat` of the commit that changes them lists only `answers.json`.
-- [ ] `GOWORK=off go test ./inspect/exampleapp -run TestRulesReached -v` asserts and prints that the five updates get to 45 of the 120 rules, and the count for each list. The scouts' trace has 43. After #623, update 4 also reaches `l4` and `v4`.
-- [ ] `TestAnswersMatchRecording` loads `bug-622.json` into `[]Record`, with the fault at stage `diff`, rule `l4`.
-- [ ] `grep -c 'Only M1 has a full plan' docs/plans/update-flow/details/roadmap.md` prints 0, and `grep -c 'GET /saved' docs/plans/update-flow/m0b.md` prints 1.
-- Learn, Phase B:
+- [x] `/simplify` on the diff, plus a review of the tests and of the data. The skeptics confirmed 17 findings, and all are fixed.
+- [x] `GOWORK=off go test ./inspect -run TestLinesHaveOneField` passes: 52 lines, each with one field path that exists in `Record`, and no path used twice. A field that is not a line, such as `Title`, has no row. The table has 13 stage values (`Stage.Data`), 23 rule lists, 6 stage checks (Build, Diff, Encode, Merge, Render, Change the page) and 10 other lines.
+- [x] `TestLinesHaveOneField` also asserts M0b 4 lines, M2 18, M3a 4, M3b 8, M4 11 and M5 7.
+- [x] `TestDoneMilestoneHasNoRedLine` fails on a copy of the table where M0b has `Done: true` and one line of M0b is red.
+- [x] `TestRoadmapTable` fails when the block in `details/roadmap.md` differs from the table, and `-update` writes it.
+- [x] `TestAnswersMatchRecording`: each recorded value in `answers.json` equals `recording.json`.
+- [x] `TestCodeLocationsExist`: each core function that the catalogue and the answers name exists in its file on this commit. The client is another repo, so for a client function the test examines only the URL.
+- [x] `TestAnswersMatchRecording` asserts the answers of update 4 after #623. The verdict is `correct`, with no fault, and the Diff check is OK. `l1` is at `generateRemovalOps`, `l4` applies at `GenerateRangeDifferentialOperations`, and Merge rule `v4` applies. Update 5 has no `startNote`. `git show --stat` of the commit that changes them lists only `answers.json`.
+- [x] `GOWORK=off go test ./inspect/exampleapp -run TestRulesReached -v` asserts and prints that the five updates get to 45 of the 120 rules, and the count for each list. The scouts' trace has 43. After #623, update 4 also reaches `l4` and `v4`.
+- [x] `TestAnswersMatchRecording` loads `bug-622.json` into `Saved`, with the fault at stage `diff`, rule `l4`.
+- [x] `grep -c 'Only M1 has a full plan' docs/plans/update-flow/details/roadmap.md` prints 0, and `grep -c 'GET /saved' docs/plans/update-flow/m0b.md` prints 1.
+- Learn, Phase B: the workflow that examined the 120 rules against core v0.39.10 and client v0.39.8 found the code paths of updates 2, 3 and 4 correct. It corrected the texts of 18 rules in `catalogue.json`. 16 of them were already not exact on v0.39.6. The other two changed because the code changed: `l4` in #623 and `x2` in #628.
+- Learn, Phase B: the mockup's trace had wrong decisions, which the answers and `bug-622.json` now have correct. In update 4, `x9` and `l2` pointed at functions that did not run. List `h` had no decision for the list element in updates 2 to 5, and none for row 2 in update 3.
+- Learn, Phase B: the first version of the tests passed with 112 of 132 decisions deleted. A test of hand-written data needs planted faults too.
+- Learn, Phase B: these cases have no rule. The full plan of the milestone that owns the list adds the rule, and then the 120 changes.
+  - M2, list `p`: Build fails on a later update, and `html/template` does not (`template.go :: Template.generateDiffBasedTree`).
+  - M2, list `c`: the filled slots of the page change, so Diff sends the full tree before it compares a slot.
+  - M4, list `h`: the element is already equal, so the client does not change it.
+  - M4, list `o`: an error with no code. The client writes it to the log and drops it.
+  - M5, list `g`: a `search` event ignores the throttle and the debounce.
 
 **Phase C: the store, the API and the page.**
 - Audit: in `index.src.htm`, list each read of `T`, the data of `trace.json`. List each call of `vis(since)`, the function that hides a part by milestone.
@@ -283,7 +292,9 @@ type Slot struct{ ID, Name, Source string }
 type Location struct{ File, Func, URL string }
 ```
 
-`Catalogue` holds `Template`, the template of the example app. For each stage, it holds the id, name, side (server or client), code location and promise. The promise is what the stage must give. The check says what the stage compares, and with what. For each rule list, it holds the id, title, mode and rules (id, when, then, code). In the mode `first`, one rule applies. In the mode `all`, each rule can apply.
+`Stage.Data` is a JSON object. `inspect/contract.go :: Stage` names its fields for each stage.
+
+`Catalogue` holds `Template`, the template of the example app. For each stage, it holds the id, name, side, work, code locations and promise. The side is `browser`, `connection` or `server`, because the page groups the stages by these three. The promise is what the stage must give. `Keeps` names the side whose copy the stage changes. The check says what the stage compares, and with what. A stage with no check can have a note that says why. `Saved` holds a catalogue and the records that were made with it. For each rule list, it holds the id, title, mode and rules (id, when, then, code). In the mode `first`, one rule applies. In the mode `all`, each rule can apply.
 
 The API: `GET /updates`, `GET /updates/{id}`, `POST /updates/{id}/browser`, `GET /saved/{name}`, and `GET /contract`. `GET /contract` gives the version, the lines with milestone and state, the catalogue, the two commits and the status line.
 

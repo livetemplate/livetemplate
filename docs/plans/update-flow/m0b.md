@@ -27,6 +27,7 @@ The tool gets a record through a small API. An API is the set of requests that a
 | `GET /updates` | Gives the list of the updates. |
 | `GET /updates/4` | Gives the record of update 4. Each update in the app has a different number, also with two open tabs. |
 | `POST /updates/4/browser` | The browser adds its part of the record. |
+| `GET /saved/bug-622` | Gives a saved set of records, such as those of bug #622. |
 | `GET /contract` | Gives the 52 lines, and the color of each line. |
 
 Each part of a record tells where it comes from: from the code, or from the example. The tool shows this.
@@ -46,7 +47,7 @@ Each line belongs to one step:
 
 | Step | Lines that become green | Green in total |
 |---|---|---|
-| M0b | 4: the click and the messages | 4 |
+| M0b | 4: the click and the messages, as the server sees them | 4 |
 | M2 | 18 | 22 |
 | M3a | 4 | 26 |
 | M3b | 8 | 34 |
@@ -78,7 +79,7 @@ But a check that always says "correct" can then also be green. Thus, the test ha
 - One error for each of the six checks. The check must fail.
 - One update that sends data that did not change.
 
-Green does not mean that a stage has no bugs. The five updates use only 43 of the 120 rules. The tool shows this number for each list of rules. The random tests of M1 examine more.
+Green does not mean that a stage has no bugs. The five updates use only 45 of the 120 rules. The tool shows this number for each list of rules. The random tests of M1 examine more.
 
 ## What the tool shows
 

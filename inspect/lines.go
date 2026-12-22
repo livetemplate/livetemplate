@@ -1,0 +1,62 @@
+package inspect
+
+// Milestone is a step of docs/plans/update-flow/details/roadmap.md that turns
+// lines green. When it is Done, none of its lines can be red.
+type Milestone struct {
+	ID   string
+	Done bool
+}
+
+// Line is one row of the contract. Path names one Part of a Record, such as
+// "Stages.diff.Rules.l". A green line gets all its data from core or the
+// client, equal to the expected answer.
+type Line struct {
+	Name, Path, Milestone string
+	Green                 bool
+}
+
+// Milestones returns the milestones that have lines, in their order.
+func Milestones() []Milestone {
+	return []Milestone{{ID: "M0b"}, {ID: "M2"}, {ID: "M3a"}, {ID: "M3b"}, {ID: "M4"}, {ID: "M5"}}
+}
+
+// Lines returns the 52 lines of the contract, in the order of an update.
+func Lines() []Line {
+	return []Line{
+		value("click", "M0b"), rules("click", "e", "M5"), rules("click", "g", "M5"),
+		value("up", "M0b"), rules("up", "s", "M5"),
+		value("action", "M5"), rules("action", "m", "M5"), rules("action", "r", "M5"),
+		value("data", "M3a"), rules("data", "d", "M3a"),
+		value("build", "M2"), rules("build", "n", "M3b"), rules("build", "k", "M3b"), check("build", "M3a"),
+		value("diff", "M2"), rules("diff", "c", "M2"), rules("diff", "x", "M2"), rules("diff", "l", "M2"), rules("diff", "j", "M2"), check("diff", "M3b"),
+		value("encode", "M0b"), rules("encode", "i", "M3b"), check("encode", "M3b"),
+		value("retain", "M2"), rules("retain", "p", "M2"), rules("retain", "q", "M2"),
+		value("down", "M0b"), rules("down", "t", "M5"),
+		value("decode", "M4"), rules("decode", "o", "M4"),
+		value("merge", "M4"), rules("merge", "u", "M4"), rules("merge", "v", "M4"), check("merge", "M4"),
+		value("render", "M4"), rules("render", "w", "M4"), check("render", "M4"),
+		value("patch", "M2"), rules("patch", "y", "M2"), rules("patch", "z", "M2"), rules("patch", "h", "M4"), check("patch", "M4"),
+		{Name: "slot names", Path: "Slots", Milestone: "M3a"},
+		{Name: "page before", Path: "Before", Milestone: "M2"},
+		{Name: "page after", Path: "After", Milestone: "M2"},
+		{Name: "correct page", Path: "Correct", Milestone: "M2"},
+		{Name: "verdict", Path: "Verdict", Milestone: "M2"},
+		{Name: "sizes", Path: "Sizes", Milestone: "M2"},
+		{Name: "update number", Path: "Number", Milestone: "M2"},
+		{Name: "unchanged bytes", Path: "Unchanged", Milestone: "M3b"},
+		{Name: "reason of a fault", Path: "Fault", Milestone: "M3b"},
+		{Name: "reason of extra data", Path: "Extra", Milestone: "M3b"},
+	}
+}
+
+func value(stage, milestone string) Line {
+	return Line{Name: stage + ": value", Path: "Stages." + stage + ".Data", Milestone: milestone}
+}
+
+func rules(stage, list, milestone string) Line {
+	return Line{Name: stage + ": rules " + list, Path: "Stages." + stage + ".Rules." + list, Milestone: milestone}
+}
+
+func check(stage, milestone string) Line {
+	return Line{Name: stage + ": check", Path: "Stages." + stage + ".Check", Milestone: milestone}
+}
