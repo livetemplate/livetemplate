@@ -472,59 +472,7 @@
     "Data": {
      "Source": "example",
      "Value": {
-      "Changes": [
-       {
-        "type": "childList",
-        "target": "body",
-        "added": [
-         "<div class=\"lvt-loading-bar\" style=\"position: fixed; top: 0px; left: 0px; right: 0px; height: 3px; background: linear-gradient(90deg, rgb(59, 130, 246) 0%, rgb(96, 165, 250) 50%, rgb(59, 130, 246) 100%) 0% 0% / 200% 100%; z-index: 9999; animation: 1.5s ease-in-out 0s infinite normal none running lvt-loading-shimmer;\"></div>"
-        ],
-        "removed": []
-       },
-       {
-        "type": "attributes",
-        "target": "input",
-        "attr": "disabled",
-        "added": [],
-        "removed": []
-       },
-       {
-        "type": "attributes",
-        "target": "button",
-        "attr": "disabled",
-        "added": [],
-        "removed": []
-       },
-       {
-        "type": "childList",
-        "target": "body",
-        "added": [],
-        "removed": [
-         "<div class=\"lvt-loading-bar\" style=\"position: fixed; top: 0px; left: 0px; right: 0px; height: 3px; background: linear-gradient(90deg, rgb(59, 130, 246) 0%, rgb(96, 165, 250) 50%, rgb(59, 130, 246) 100%) 0% 0% / 200% 100%; z-index: 9999; animation: 1.5s ease-in-out 0s infinite normal none running lvt-loading-shimmer;\"></div>"
-        ]
-       },
-       {
-        "type": "attributes",
-        "target": "input",
-        "attr": "disabled",
-        "added": [],
-        "removed": []
-       },
-       {
-        "type": "attributes",
-        "target": "button",
-        "attr": "disabled",
-        "added": [],
-        "removed": []
-       },
-       {
-        "type": "attributes",
-        "target": "div",
-        "attr": "data-lvt-loading",
-        "added": [],
-        "removed": []
-       }
-      ]
+      "Changes": []
      }
     },
     "Rules": {
@@ -1163,13 +1111,6 @@
      "Value": {
       "Changes": [
        {
-        "type": "attributes",
-        "target": "form",
-        "attr": "aria-busy",
-        "added": [],
-        "removed": []
-       },
-       {
         "type": "childList",
         "target": "ul",
         "added": [
@@ -1180,13 +1121,6 @@
        {
         "type": "characterData",
         "target": "p",
-        "added": [],
-        "removed": []
-       },
-       {
-        "type": "attributes",
-        "target": "form",
-        "attr": "aria-busy",
         "added": [],
         "removed": []
        }
@@ -2839,13 +2773,7 @@
       "Value": [
        {"Rule": "c3", "At": "0", "Applied": true, "Because": "\"Today\" = \"Today\"", "Code": {"File": "internal/diff/tree_compare.go", "Func": "compareDynamicSegments", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/tree_compare.go#L169"}},
        {"Rule": "c8", "At": "1", "Applied": true, "Because": "2 became 0.", "Code": {"File": "internal/diff/tree_compare.go", "Func": "handleChangedField", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/tree_compare.go#L333"}},
-       {
-        "Rule": "c5",
-        "At": "2",
-        "Applied": true,
-        "Because": "The list became the {{else}} part, and this part has different HTML.",
-        "Code": {"File": "internal/diff/tree_compare.go", "Func": "handleNestedTreeNodes", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/tree_compare.go#L408"}
-       }
+       {"Rule": "c5", "At": "2", "Applied": true, "Because": "The list became the {{else}} part, and this part has different HTML.", "Code": {"File": "internal/diff/tree_compare.go", "Func": "handleNestedTreeNodes", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/tree_compare.go#L408"}}
       ]
      },
      "x": {

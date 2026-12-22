@@ -24,9 +24,15 @@ import (
 
 var record = flag.Bool("record", false, "write "+exampleapp.RecordingFile)
 
-// observer records each DOM change once. It is added before the page loads,
-// one time, and each step takes the changes with splice.
-const observer = `window.__m=[];document.addEventListener('DOMContentLoaded',()=>{const tag=n=>{const e=n.nodeType===1?n:n.parentElement;if(!e)return'#detached';const k=e.closest('[data-key]');return e.tagName.toLowerCase()+(k?'[data-key='+k.dataset.key+']':'')};const d=n=>n.nodeType===1?n.outerHTML:n.textContent;new MutationObserver(l=>{for(const m of l){__m.push({type:m.type,target:tag(m.target),attr:m.attributeName||undefined,added:[...m.addedNodes].map(d),removed:[...m.removedNodes].map(d)})}}).observe(document.body,{childList:true,subtree:true,characterData:true,attributes:true})});`
+// observer records each DOM change that updateDOM makes, once. It is added
+// before the page loads, and each step takes the changes with splice. The
+// other changes belong to other stages: the loading bar, and what the client
+// does with the reply, such as aria-busy. The client sets window.liveTemplateClient before its first message.
+const observer = `window.__m=[];{const tag=n=>{const e=n.nodeType===1?n:n.parentElement;if(!e)return'#detached';const k=e.closest('[data-key]');return e.tagName.toLowerCase()+(k?'[data-key='+k.dataset.key+']':'')};const d=n=>n.nodeType===1?n.outerHTML:n.textContent;let client,o;
+const take=()=>{if(!o)return;for(const m of o.takeRecords())__m.push({type:m.type,target:tag(m.target),attr:m.attributeName||undefined,added:[...m.addedNodes].map(d),removed:[...m.removedNodes].map(d)});o.disconnect();o=null};
+Object.defineProperty(window,'liveTemplateClient',{get:()=>client,set(c){client=c;const update=c.updateDOM,form=c.formLifecycleManager,reply=form.handleResponse;
+c.updateDOM=function(e){o=new MutationObserver(()=>{});o.observe(e,{childList:true,subtree:true,characterData:true,attributes:true});try{return update.apply(this,arguments)}finally{take()}};
+form.handleResponse=function(){take();return reply.apply(this,arguments)}}})}`
 
 // The frame sizes and ops of the five updates on core v0.39.10, from the
 // scouts' recording. "in" is to the server, "out" is to the browser.

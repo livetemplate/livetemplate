@@ -147,12 +147,7 @@
       "Title": "Does the list have rows?",
       "Mode": "first",
       "Rules": [
-       {
-        "ID": "n1",
-        "When": "The list is empty",
-        "Then": "build the {{else}} part, or an empty list if there is none",
-        "Code": {"File": "internal/parse/range.go", "Func": "handleEmptyRange", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/parse/range.go#L77"}
-       },
+       {"ID": "n1", "When": "The list is empty", "Then": "build the {{else}} part, or an empty list if there is none", "Code": {"File": "internal/parse/range.go", "Func": "handleEmptyRange", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/parse/range.go#L77"}},
        {"ID": "n2", "When": "None of these", "Then": "build each row", "Code": {"File": "internal/parse/range.go", "Func": "handleRange", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/parse/range.go#L30"}}
       ]
      },
@@ -161,19 +156,9 @@
       "Title": "What is the key of a row?",
       "Mode": "first",
       "Rules": [
-       {
-        "ID": "k1",
-        "When": "The key attribute has more than one part, or its value is an {{if}} or {{with}}",
-        "Then": "use the full text of the attribute",
-        "Code": {"File": "internal/parse/keys.go", "Func": "compositeKey", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/parse/keys.go#L38"}
-       },
+       {"ID": "k1", "When": "The key attribute has more than one part, or its value is an {{if}} or {{with}}", "Then": "use the full text of the attribute", "Code": {"File": "internal/parse/keys.go", "Func": "compositeKey", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/parse/keys.go#L38"}},
        {"ID": "k2", "When": "The key attribute is one value", "Then": "use this value", "Code": {"File": "internal/parse/range.go", "Func": "buildRangeTreeWithStatics", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/parse/range.go#L255"}},
-       {
-        "ID": "k3",
-        "When": "Each row has its key inside one {{if}}, {{with}} or {{template}}, and no key repeats",
-        "Then": "use the key of that element",
-        "Code": {"File": "internal/parse/range.go", "Func": "buildRangeTreeWithStatics", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/parse/range.go#L273"}
-       },
+       {"ID": "k3", "When": "Each row has its key inside one {{if}}, {{with}} or {{template}}, and no key repeats", "Then": "use the key of that element", "Code": {"File": "internal/parse/range.go", "Func": "buildRangeTreeWithStatics", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/parse/range.go#L273"}},
        {"ID": "k4", "When": "None of these", "Then": "calculate a key from the values of the row, and add a number to a repeated key", "Code": {"File": "internal/parse/range.go", "Func": "buildRangeTreeWithStatics", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/parse/range.go#L277"}}
       ]
      }
@@ -220,12 +205,7 @@
        {"ID": "x4", "When": "The copy cannot show the old form of a row", "Then": "yes: no-row-shape", "Code": {"File": "internal/diff/range_ops.go", "Func": "GenerateRangeStreamOperations", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/diff/range_ops.go#L244"}},
        {"ID": "x5", "When": "Two rows have the same key", "Then": "yes: repeated-key", "Code": {"File": "internal/diff/range_ops.go", "Func": "GenerateRangeStreamOperations", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/diff/range_ops.go#L249"}},
        {"ID": "x6", "When": "New rows are in more than three locations", "Then": "yes: scattered-inserts", "Code": {"File": "internal/diff/range_ops.go", "Func": "GenerateRangeStreamOperations", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/diff/range_ops.go#L272"}},
-       {
-        "ID": "x7",
-        "When": "The HTML of a row changed outside each {{if}}",
-        "Then": "yes: row-shape-changed",
-        "Code": {"File": "internal/diff/range_ops.go", "Func": "generateKeptItemUpdateOps", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/diff/range_ops.go#L317"}
-       },
+       {"ID": "x7", "When": "The HTML of a row changed outside each {{if}}", "Then": "yes: row-shape-changed", "Code": {"File": "internal/diff/range_ops.go", "Func": "generateKeptItemUpdateOps", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/diff/range_ops.go#L317"}},
        {"ID": "x8", "When": "A list inside a row must be sent in full", "Then": "yes: update-not-expressible", "Code": {"File": "internal/diff/range_ops.go", "Func": "generateKeptItemUpdateOps", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/diff/range_ops.go#L332"}},
        {"ID": "x9", "When": "None of these", "Then": "no: send only the changes", "Code": {"File": "internal/diff/range_ops.go", "Func": "GenerateRangeStreamOperations", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/diff/range_ops.go#L276"}}
       ]
@@ -1599,13 +1579,6 @@
       "Value": {
        "Changes": [
         {
-         "type": "attributes",
-         "target": "form",
-         "attr": "aria-busy",
-         "added": [],
-         "removed": []
-        },
-        {
          "type": "childList",
          "target": "ul",
          "added": [
@@ -1616,13 +1589,6 @@
         {
          "type": "characterData",
          "target": "p",
-         "added": [],
-         "removed": []
-        },
-        {
-         "type": "attributes",
-         "target": "form",
-         "attr": "aria-busy",
          "added": [],
          "removed": []
         }
@@ -3277,13 +3243,7 @@
        "Value": [
         {"Rule": "c3", "At": "0", "Applied": true, "Because": "\"Today\" = \"Today\"", "Code": {"File": "internal/diff/tree_compare.go", "Func": "compareDynamicSegments", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/diff/tree_compare.go#L169"}},
         {"Rule": "c8", "At": "1", "Applied": true, "Because": "2 became 0.", "Code": {"File": "internal/diff/tree_compare.go", "Func": "handleChangedField", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/diff/tree_compare.go#L333"}},
-        {
-         "Rule": "c5",
-         "At": "2",
-         "Applied": true,
-         "Because": "The list became the {{else}} part, and this part has different HTML.",
-         "Code": {"File": "internal/diff/tree_compare.go", "Func": "handleNestedTreeNodes", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/diff/tree_compare.go#L408"}
-        }
+        {"Rule": "c5", "At": "2", "Applied": true, "Because": "The list became the {{else}} part, and this part has different HTML.", "Code": {"File": "internal/diff/tree_compare.go", "Func": "handleNestedTreeNodes", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/diff/tree_compare.go#L408"}}
        ]
       },
       "x": {

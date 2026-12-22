@@ -106,6 +106,14 @@ func TestAnswersMatchRecording(t *testing.T) {
 		cat, records, steps := answers(t)
 		checkRecords(t, cat, records, steps, nil)
 
+		var changes []int
+		for _, s := range steps {
+			changes = append(changes, len(s.Mutations))
+		}
+		if want := []int{0, 2, 1, 4, 4}; !slices.Equal(changes, want) {
+			t.Errorf("updateDOM makes %v changes of the page, want %v", changes, want)
+		}
+
 		// #623 repaired update 4.
 		r := records[3]
 		if *r.Verdict.Value != inspect.VerdictCorrect {
