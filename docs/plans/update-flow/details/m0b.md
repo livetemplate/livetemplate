@@ -6,62 +6,49 @@ A line is one row of the contract table, and it names one field of a record. The
 
 The example app is a to-do list. The recorder is a Go test that operates the example app in Chrome through five updates: the first page and four clicks. It saves the WebSocket frames and the page after each update. On v0.39.6, bug [#622](https://github.com/livetemplate/livetemplate/issues/622) sent a wrong page, and #623 repaired it. A fault is the stage and the rule that sent a wrong page.
 
-The switch is the option that turns recording on (Q2). A producer is core code that writes a part with the source `core`. The judge, `inspect/judge.go`, marks each line green or red. A planted case is a fault that a test puts into core, so that the judge must find it. The scouts were five short trial runs on core v0.39.10.
+The switch is the option `WithInspect`, which turns recording on. A producer is core code that writes a part with the source `core`. The judge, `inspect/judge.go`, marks each line green or red. A planted case is a fault that a test puts into core, so that the judge must find it. The scouts were five short trial runs on core v0.39.10.
 
 The goal has two parts. A person opens one page and sees the records that main of core makes on that day. A test marks each line green or red. Success is `TestContract` in CI, with 4 green lines and 48 red lines, and the same page on the always-on dev machine.
 
 ## State
 
-Done: the brief, and the scouts on 2026-12-21. Next: the owner answers the questions under [Questions for the owner](#questions-for-the-owner). Phase A can start before the answers.
+Done: the brief, the scouts on 2026-12-21, and the owner's answers to seven questions on 2026-12-22. Next: Phase A, when the owner approves this plan.
 
 | Phase | What | Waits on | Status |
 |---|---|---|---|
 | A | The example app, the recorder in Go, and the five updates recorded again on v0.39.10 | nothing | ☐ |
-| B | The types, the table of 52 lines, the expected answers, the saved record of #622 | Q1 | ☐ |
-| C | The store, the API, the page and the command that starts the example app | Q1, Q4 | ☐ |
-| D | The first real data, the switch, `TestContract`, CI, and the speed check | Q2, Q3, Q4, Q5 | ☐ |
-| E | The always-on copy on the dev machine | Q7 | ☐ |
+| B | The types, the table of 52 lines, the expected answers, the saved record of #622 | A | ☐ |
+| C | The store, the API, the page and the command that starts the example app | B | ☐ |
+| D | The first real data, the switch, `TestContract`, CI, and the speed check | C | ☐ |
+| E | The always-on copy on the dev machine | C | ☐ |
 
 Each phase is one pull request into main. No message on the wire changes. Thus no client branch is necessary. `cross-repo-test.yml` takes branches with the same name only from lvt and docs.
 
-## Questions for the owner
-
-The recommended option is first.
-
-- Q1. Where does the data of a stage go?
-  - (a) Only in `Stages[id].Data`. Remove the record fields `Message`, `Reply` and `Connection` of the brief. Add a `Catalogue` type that holds the stages, the rule lists and the rules. `GET /contract` gives it. A rule list is the ordered rules of one choice in a stage, for example `l`, the list operations of Diff.
-  - (b) Keep the record fields of the brief as well, and a test makes sure that both copies agree.
-  - (c) Option (a), but with no `Catalogue` type. The page then carries the rule lists as fixed example data.
-  - Why (a): these three fields have no line of their own. The mockup shows them inside the values of the stages Send the click, Run the action and Encode. Two copies can disagree. The page cannot draw a rule list without its rules. In M2, code writes the rule lists into the same `Catalogue` type.
-- Q2. How does an app turn the tool on and show the page?
-  - (a) An option `WithInspect(rec *inspect.Recorder)` on `New`. The recorder is an `http.Handler` that the app mounts on its own mux. M2 adds to this option a callback that gets each record, and no second option.
-  - (b) A `HandleOption`, plus a method on `LiveHandler` as `MetricsHandler` is.
-  - Why (a): `inspect` then imports no root package, and `LiveHandler` stays the same size. `details/m2.md` also plans one option on `New`.
-- Q3. Which send paths does the first real data cover?
-  - (a) All WebSocket sends: the first tree on connect, the reply to an action, and every push through `sendUpdate`. HTTP JSON waits for M2.
-  - (b) WebSocket and HTTP JSON. Core then keeps the request body, and copies the bytes that `mount.go :: liveHandler.encodeUpdate` writes when the switch is on. Today it counts these bytes only when metrics are on.
-  - Why (a): the example app and `TestContract` use WebSocket. Core keeps no raw body for an HTTP click, so HTTP adds code that no test in M0b uses.
-- Q4. How do the browser tests start the app and Chrome?
-  - (a) The test builds the command and runs it as a child process on a free port. It keeps the stdout and stderr of the command as the server log. It reads records only through the API. Chrome is local through `chromedp.NewExecAllocator`, with the path from `CHROME_PATH`. CI installs Chrome.
-  - (b) The app runs in the test process, with `slog.SetDefault` on a buffer for the server log. Chrome as in (a).
-  - (c) As (a), but Chrome in Docker (`chromedp/headless-shell`) on a free port, as lvt does.
-  - Why (a): the page that a person opens and the page that the test reads are then one program. Core logs only through the global `slog`, so (b) cannot run two tests in parallel. A scout ran a local Chrome with all four streams in 1.5 s. On the dev machine, lvt's cleanup removes a Docker Chrome whose name starts with `chrome-e2e-test-`.
-- Q5. When do the planted cases come: #622 put back, one broken stage for each check, and one rule that sends a full row?
-  - (a) M0b ships the judge and the two tests that plant a wrong table. Each planted case comes with the milestone that turns its line green.
-  - (b) All planted cases in M0b.
-  - Why (a): in M0b, each line that a planted case examines is still red. A red line passes when its data is missing, so the planted case proves nothing yet. To put #622 back, the Diff code of core needs a switch for tests, and no code uses it before M2. `details/m2.md` already has a test that brings #622 back.
-- Q6. Is the new CI job a required check on main? Only the GitHub setting changes, and the owner changes it.
-  - (a) Yes. Then GitHub refuses a change that turns a green line red (rule 2 of the test rules in m0b.md, under "From red to green").
-  - (b) No, it only informs.
-- Q7. Which client does the always-on copy use, and what happens when a build fails after a merge?
-  - (a) Client main. The update script builds it with `npm ci && npm run build` in its own clone, and gives the bundle to the command with `--client-bundle`. If a build fails, the old binary stays, the log shows the failure, and the page shows "behind: <commit>".
-  - (b) Client main, and the old binary stays with the log only.
-  - (c) The released client at core's `ClientVersion`.
-  - Why (a): the brief asks for main of both repos and their two commits on the page. With the log only, the page shows commits that look current but are not.
-
 ## Decisions
 
-The brief's decisions of 2026-12-20 stay. M0b is its own step after M0, and the tool is a debug page in core. A copy runs all the time on the dev machine. Docs, lvt, handcar and tinkerdown do not change, and M6 owns the docs page. Each answer to Q1 to Q7 becomes a decision here.
+The brief's decisions of 2026-12-20 stay. M0b is its own step after M0, and the tool is a debug page in core. A copy runs all the time on the dev machine. Docs, lvt, handcar and tinkerdown do not change, and M6 owns the docs page. The owner answered seven questions on 2026-12-22. The first seven decisions record the answers.
+
+- The data of a stage is only in `Stages[id].Data`. The record has no `Message`, `Reply` or `Connection`. A `Catalogue` type holds the stages, the rule lists and the rules, and `GET /contract` gives it. A rule list is the ordered rules of one choice in a stage, for example `l`, the list operations of Diff.
+  alternative: keep the record fields of the brief too, and a test that makes sure that both copies agree.
+  because: these three fields have no line of their own, and two copies can disagree. The page cannot draw a rule list without its rules.
+- The switch is `WithInspect(rec *inspect.Recorder)` on `New`. The recorder is an `http.Handler` that the app mounts on its own mux. M2 adds to this option a callback that gets each record.
+  alternative: a `HandleOption`, plus a method on `LiveHandler` as `MetricsHandler` is.
+  because: `inspect` then imports no root package. `details/m2.md` also plans one option on `New`.
+- The first real data covers the WebSocket sends: the first tree on connect, the reply to an action, and each push through `sendUpdate`. HTTP JSON waits for M2.
+  alternative: WebSocket and HTTP JSON.
+  because: the example app and `TestContract` use WebSocket. Core keeps no raw body for an HTTP click.
+- A browser test builds the command and runs it as a child process on a free port. It keeps the stdout and stderr of the command as the server log, and reads records only through the API. Chrome runs in Docker (`chromedp/headless-shell`) on a free port, as lvt does. Chrome reaches the command at `host.docker.internal`, so in a test the command listens on all interfaces.
+  alternative: a local Chrome through `chromedp.NewExecAllocator`. Also: the app in the test process.
+  because: the owner chose Chrome in Docker. CI and the dev machine then use the same Chrome image as lvt.
+- M0b ships the judge and the two tests that plant a wrong table. Each other planted case comes with the milestone that turns its line green, and the full plan of that milestone lists it.
+  alternative: all planted cases in M0b.
+  because: in M0b each line that a planted case examines is still red, and a red line passes when its data is missing. `details/m2.md` already has a test that brings #622 back.
+- The job of `inspect-e2e.yml` is a required check on main. The owner sets it in GitHub when Phase C lands.
+  alternative: a job that only informs.
+  because: GitHub then refuses a change that turns a green line red.
+- The always-on copy uses client main. The update script builds it with `npm ci && npm run build` in its own clone, and gives the bundle to the command with `--client-bundle`. If a build fails, the old binary stays, the log shows the failure, and the page shows "behind: <commit>".
+  alternative: the released client at core's `ClientVersion`. Also: the log only.
+  because: the brief asks for main of both repos and their two commits on the page. With the log only, the page shows commits that look current but are not.
 
 - The 52 lines are one fixed table in Go, `inspect/lines.go`. The page and the tests read it.
   alternative: compute the lines from the data, as the mockup's `PARTS` does.
@@ -101,7 +88,7 @@ The brief's decisions of 2026-12-20 stay. M0b is its own step after M0, and the 
 - A recorder keeps the last 100 records.
   alternative: keep all records.
   because: the always-on copy runs for weeks, and a record holds whole pages.
-- `POST /updates/{id}/browser` ships in M0b, with no browser caller until M2. It accepts only an `Origin` equal to the scheme and host of the request, and a body of at most 1 MiB.
+- `POST /updates/{id}/browser` ships in M0b, with no browser caller until M2. It accepts only an `Origin` equal to the scheme and host of the request, so a post with no `Origin` gets 403. A request body is at most 1 MiB.
   alternative: no protection, because it is a debug page.
   because: `details/m6.md` says that M2 and M4 send the record of the browser through this API, and the always-on copy takes writes from a browser.
 - The page goes to `inspect/page.htm` and reads only the API. Remove the step control of the mockup, the slider that shows the lines of each milestone. Each part shows its source, and an example part says "example". A saved record shows all its parts. The page reads `T.template` from `Catalogue.Template` and the title of an update from `Record.Title`. It makes "written by hand" from the source `example`, and the note of an update from the verdict, the fault and `Unchanged`. It does not read `stepInfo`, `connectionStates`, `user`, `clickBytes` or `startNote`. M5 adds the view of the browser, Send the click holds the bytes, and the new update 4 has no fault.
@@ -127,6 +114,7 @@ The brief's decisions of 2026-12-20 stay. M0b is its own step after M0, and the 
 
 **livetemplate** (each entry starts with the phase that adds it)
 - (A) `e2e/inspect/go.mod`, `go.sum` (new?): chromedp, and the replace to `../..`. `record_test.go :: TestRecordExample` (new?) is the recorder, run with `-record`. Phase A removes each file of `docs/plans/update-flow/research/mockup-recorder/` but `recording.json`, which Phase B converts.
+- (C) `e2e/inspect/chrome_test.go :: startChrome` (new?): Chrome in Docker on a free port, as lvt `testing/chrome.go :: StartDockerChromeOnFreePort` does, with the name prefix `inspect-e2e-chrome-`. It removes only its own container.
 - (C) `e2e/inspect/streams_test.go :: dumpOnFailure` (new?): console, server log, WebSocket frames and HTML for each browser test, printed when it fails. It copies the helpers of lvt `testing/console.go` and `testing/websocket.go`.
 - (C, D, E) `e2e/inspect/saved_test.go :: TestSavedBug622`, `contract_test.go :: TestContract, TestRunningCopy` (new?).
 - (B) `inspect/contract.go` (new?): the types under [Contract](#contract).
@@ -137,7 +125,7 @@ The brief's decisions of 2026-12-20 stay. M0b is its own step after M0, and the 
 - (A, B) `inspect/exampleapp/app.go` (A, new?): the controller, the state and the template. In B: `answers_test.go :: TestAnswersMatchRecording, TestCodeLocationsExist, TestRulesReached`, and `data/` with `answers.json`, `catalogue.json`, `bug-622.json` (new?). Phase A writes `data/recording.json`.
 - (D) `inspect_off_test.go :: TestInspectOffSendsSameBytes` (new?), package livetemplate, with an inline copy of the example app, because `inspect/exampleapp` imports the root package. It reads `inspect/exampleapp/data/recording.json` as a file, which is the golden of v0.39.10.
 - (C) `cmd/inspect-example/main.go` (new?): flags `--addr`, `--client-bundle`, `--client-commit`, `--status-file`.
-- (D) `template.go :: Config` (a new field) and `WithInspect` (new?): the switch (pending Q2).
+- (D) `template.go :: Config` (a new field) and `WithInspect` (new?): the switch.
 - (D) `mount.go :: liveHandler.handleWebSocket` (the incoming frame, the first tree, the reply to an action) and `liveHandler.sendUpdate`. Each hook comes after `jsonutil.API.Marshal(response)`, on a field that is nil when the switch is off. The hooks are not in `recordUpdateSent` or `recordSend`. Both run only when metrics are on, and neither gets the bytes.
 - (C) `.github/workflows/inspect-e2e.yml` (new?).
 - (B) `docs/plans/update-flow/details/roadmap.md`: the progress table shows M0 as done with a full plan, and M0b with a full plan. "Only M1 has a full plan" goes. `TestRoadmapTable -update` writes the table of lines between `<!-- lines:start -->` and `<!-- lines:end -->`.
@@ -151,7 +139,7 @@ The brief's decisions of 2026-12-20 stay. M0b is its own step after M0, and the 
 
 - `go list -deps ./inspect` shows no package of the root module, and the root package can import `inspect`.
 - `New` in `inspect/exampleapp` discovers no template file through `internal/discovery/discovery.go :: DiscoverTemplateFiles`, also when the command starts in the repo root.
-- On a GitHub Linux runner, a Chrome install step works, and that Chrome loads the pinned client from jsDelivr.
+- On a GitHub Linux runner, Docker runs `chromedp/headless-shell`. That Chrome reaches the command at `host.docker.internal` and loads the pinned client from jsDelivr.
 - Two recordings on the same core give byte-equal frames. The scouts saw no random wrapper id and no session id in the frames.
 - A binary that `go build` makes in a clean clone has `vcs.revision`, and `vcs.modified` is false.
 
@@ -160,15 +148,15 @@ The brief's decisions of 2026-12-20 stay. M0b is its own step after M0, and the 
 **Phase A: the recorder on v0.39.10**
 - Audit: list the steps in `research/mockup-recorder/main.go.txt :: main`. The frame sizes in the criteria that follow are the result of the scouts' recording.
 - [ ] `/simplify` on the diff.
-- [ ] With `CHROME_PATH` set to a local Chrome, `cd e2e/inspect && GOWORK=off go test -run TestRecordExample -record` writes `inspect/exampleapp/data/recording.json`. A second run gives the same bytes.
+- [ ] With Docker running, `cd e2e/inspect && GOWORK=off go test -run TestRecordExample -record` writes `inspect/exampleapp/data/recording.json`. A second run gives the same bytes.
 - [ ] `TestRecordExample` asserts the frame sizes: update 1, 711 bytes out. Update 2, 42 in and 122 out. Update 3, 35 in and 128 out. Update 4, 27 in and 102 out, with the ops `["r","2"]` and `["o",["3","1"]]`. Update 5, 28 in and 144 out.
 - [ ] `TestRecordExample` asserts the page after each of the five updates. It is equal to the page that the recorder makes with `html/template` from the same state.
 - [ ] `TestRecordExample` adds the observer one time with `page.AddScriptToEvaluateOnNewDocument`, and asserts that update 2 adds exactly one `<li data-key="3">`.
-- [ ] `TestRecordExample` reads Chrome from `CHROME_PATH`, and the client from `LVT_CLIENT_BUNDLE` or else the pinned `ClientScriptURL`.
+- [ ] `TestRecordExample` starts Chrome with `startChrome`, and reads the client from `LVT_CLIENT_BUNDLE` or else the pinned `ClientScriptURL`.
 - [ ] `ls docs/plans/update-flow/research/mockup-recorder` prints only `recording.json`, and `grep -c 'e2e/inspect' docs/plans/update-flow/research/README.md` prints 1 or more.
 - Learn, Phase A:
 
-**Phase B: the types, the table and the answers.** Waits on Q1.
+**Phase B: the types, the table and the answers.**
 - Audit: map each of the 52 lines of the mockup to one field. Read the decisions of the lists `l` and `j` (the values of a changed row) in updates 2, 3 and 4 against the new recording. Updates 2 and 3 go through `GenerateRangeStreamOperations` and `generateStreamRemovalOps`, and update 4 through `GenerateRangeDifferentialOperations`.
 - [ ] `/simplify` on the diff.
 - [ ] `GOWORK=off go test ./inspect -run TestLinesHaveOneField` passes: 52 lines, each with one field path that exists in `Record`, and no path used twice. A field that is not a line, such as `Title`, has no row. The table has 13 stage values (`Stage.Data`), 23 rule lists, 6 stage checks (Build, Diff, Encode, Merge, Render, Change the page) and 10 other lines.
@@ -183,11 +171,11 @@ The brief's decisions of 2026-12-20 stay. M0b is its own step after M0, and the 
 - [ ] `grep -c 'Only M1 has a full plan' docs/plans/update-flow/details/roadmap.md` prints 0, and `grep -c 'GET /saved' docs/plans/update-flow/m0b.md` prints 1.
 - Learn, Phase B:
 
-**Phase C: the store, the API and the page.** Waits on Q1 and Q4.
+**Phase C: the store, the API and the page.**
 - Audit: in `index.src.htm`, list each read of `T`, the data of `trace.json`. List each call of `vis(since)`, the function that hides a part by milestone.
 - [ ] `/simplify` on the diff.
 - [ ] `GOWORK=off go test ./inspect -run TestHandler` passes: `GET /updates`, `GET /updates/{id}` and `GET /contract` give JSON, and a record that `Recorder.Save` keeps comes back from `GET /saved/{name}`. An unknown id gives 404. The store keeps the last 100 records.
-- [ ] `TestHandler/browser_post`: another `Origin` gives 403, and a body over 1 MiB gives 413. A good post sets the source `client` on each part that it writes.
+- [ ] `TestHandler/browser_post`: another `Origin` or no `Origin` gives 403, and a body over 1 MiB gives 413. A good post sets the source `client` on each part that it writes.
 - [ ] `TestSavedBug622` opens `/saved/bug-622` at 1280 by 800 and at 390 by 844, and the rendered HTML has "The fault starts at Diff".
 - [ ] `TestSavedBug622` reads the core commit and the client commit in the page, from `GET /contract`. With `--status-file` set, it reads the first line of that file.
 - [ ] `grep -c '{{' inspect/page.htm` prints 0, and `GOWORK=off go test ./...` in the root passes.
@@ -195,7 +183,7 @@ The brief's decisions of 2026-12-20 stay. M0b is its own step after M0, and the 
 - [ ] `inspect-e2e.yml` runs `GOWORK=off golangci-lint run` with the list of `scripts/pre-commit.sh`, and `go test` in `e2e/inspect`, on each pull request. It passes.
 - Learn, Phase C:
 
-**Phase D: the first real data.** Waits on Q2, Q3, Q4 and Q5.
+**Phase D: the first real data.**
 - Audit: list each place in `mount.go` that sends an update. Also list each place that sends a different message: pong, rate-limit error, upload progress and close frames.
 - [ ] `/simplify` on the diff.
 - [ ] `TestContract` prints 4 green and 48 red lines, and passes. Each red line prints its milestone and what is missing.
@@ -205,15 +193,15 @@ The brief's decisions of 2026-12-20 stay. M0b is its own step after M0, and the 
 - [ ] On the dev machine, `go test -c` builds two test binaries for each version: the root package, and `internal/parse` for `BenchmarkBuildTree`. They run in turns, ten rounds, with nothing else running. `benchstat` shows no slower `sec/op` for `BenchmarkCompositeUpdate`, `BenchmarkWideTableAction`, `BenchmarkTopicFanout_FullPipeline`, `BenchmarkChatAppendFanout` and `BenchmarkTriggerActionFanout`. `BenchmarkBuildTree` is the control: the change does not touch it, so its time shows the noise.
 - [ ] `python3 scripts/bench_gate.py <the CSV of these runs>` prints `status=pass`.
 - [ ] `GOWORK=off go test -race ./inspect` passes.
-- [ ] If the owner answers Q6 with (a): `gh api repos/livetemplate/livetemplate/branches/main/protection` lists the job of `inspect-e2e.yml`.
+- [ ] After the owner sets the required check: `gh api repos/livetemplate/livetemplate/branches/main/protection` lists the job of `inspect-e2e.yml`.
 - Learn, Phase D:
 
-**Phase E: the always-on copy.** Waits on Q7.
+**Phase E: the always-on copy.**
 - Audit: on the dev machine, `systemctl --user list-units --type=service` names the existing demo unit. Copy its `Restart` and `RestartSec` settings.
 - [ ] `/simplify` on the update script.
 - [ ] `systemctl --user is-enabled` prints `enabled` for the service and the timer, and `loginctl show-user` prints `Linger=yes`.
 - [ ] `ss -ltn` shows the port 8091 only on the private network address, and no `*:8091` or `0.0.0.0:8091`.
-- [ ] On the dev machine, after `systemctl --user restart update-flow-example.service`, `cd e2e/inspect && CHROME_PATH=<chrome> INSPECT_URL=<the address> GOWORK=off go test -run TestRunningCopy` reads the merged core and client commits in the rendered page. With no `INSPECT_URL`, the test skips, so CI skips it.
+- [ ] On the dev machine, after `systemctl --user restart update-flow-example.service`, `cd e2e/inspect && INSPECT_URL=<the address> GOWORK=off go test -run TestRunningCopy` reads the merged core and client commits in the rendered page. With no `INSPECT_URL`, the test skips, so CI skips it.
 - [ ] After a merge into main, `TestRunningCopy` reads the new commit within 10 minutes. Run the update script on a test branch with a build error. Then `journalctl --user -u update-flow-example-update` shows the failure, and `TestRunningCopy` reads "behind" and the old commit.
 - Learn, Phase E:
 
@@ -229,7 +217,7 @@ The brief's decisions of 2026-12-20 stay. M0b is its own step after M0, and the 
 
 ## Known gaps
 
-- If Q3 is (a), an HTTP JSON update makes no record until M2.
+- An HTTP JSON update makes no record until M2.
 - The new workflow uses the released client only. M1 adds a step that builds the client branch with the same name. No workflow in core does that today.
 
 ## Contract
@@ -239,7 +227,7 @@ The brief's decisions of 2026-12-20 stay. M0b is its own step after M0, and the 
 const Version = 1
 
 type Record struct {
-	Version   int                          // Pending Q1: with (b), Message, Reply and Connection stay here as in the brief
+	Version   int
 	ID        uint64                       // the key in the store, one count for the process
 	Title     string                       // the name of the update, such as "Add Ship it". Not a line.
 	Number    Part[int]                    // in the message, and sent back by the browser (M2)
@@ -295,7 +283,7 @@ type Slot struct{ ID, Name, Source string }
 type Location struct{ File, Func, URL string }
 ```
 
-`Catalogue` (pending Q1) holds `Template`, the template of the example app. For each stage, it holds the id, name, side (server or client), code location and promise. The promise is what the stage must give. The check says what the stage compares, and with what. For each rule list, it holds the id, title, mode and rules (id, when, then, code). In the mode `first`, one rule applies. In the mode `all`, each rule can apply.
+`Catalogue` holds `Template`, the template of the example app. For each stage, it holds the id, name, side (server or client), code location and promise. The promise is what the stage must give. The check says what the stage compares, and with what. For each rule list, it holds the id, title, mode and rules (id, when, then, code). In the mode `first`, one rule applies. In the mode `all`, each rule can apply.
 
 The API: `GET /updates`, `GET /updates/{id}`, `POST /updates/{id}/browser`, `GET /saved/{name}`, and `GET /contract`. `GET /contract` gives the version, the lines with milestone and state, the catalogue, the two commits and the status line.
 
@@ -303,6 +291,6 @@ Defaults: 100 records, 1 MiB for a post, port 8091, a timer every 5 minutes.
 
 ## Risks you would act on
 
-- **High: the always-on copy is open to the internet.** The machine has a public interface, and the scouts did not get its firewall rules. Act: bind only to the private network address, and the `ss -ltn` line in Phase E.
+- **High: the always-on copy is open to the internet.** The machine has a public interface, and the scouts did not get its firewall rules. The debug API has no auth, so the bind address is its only protection. Act: bind only to the private network address, and the `ss -ltn` line in Phase E.
 - **Medium: the contract freezes the wrong shape.** We write it before the stages exist in code. Act: it has a version. The full plan of each milestone names its changes to the contract, and the green lines whose answer it changes.
 - **Medium: an answer written by hand is wrong.** `details/m6.md` says that 22 of the 120 rules were wrong or in the wrong order when they first came from the design document. Act: the answers of update 4 change in their own commit. Each later milestone examines its answers against the code when its plan is written.
