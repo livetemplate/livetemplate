@@ -888,33 +888,18 @@ func (h *liveHandler) handleWebSocket(w http.ResponseWriter, r *http.Request) {
 
 	// Send initial tree
 	var buf bytes.Buffer
-	tree, title, err := renderUpdateTree(&buf, connTmpl, connSt.state, connSt.getMessages())
+	responseBytes, err := h.renderUpdate(&buf, connTmpl, connSt.state, connSt.getMessages(), &ResponseMetadata{
+		Success:      !connSt.hasErrors(),
+		Errors:       connSt.getErrorsOnly(),
+		Capabilities: h.config.Capabilities,
+		Attributes:   h.config.Attributes,
+	})
 	if err != nil {
 		slog.Error("Failed to generate initial tree",
 			slog.String("component", "live_handler"),
 			slog.Any("error", err))
 		return
 	}
-
-	response := UpdateResponse{
-		Tree:  tree,
-		Title: title,
-		Meta: &ResponseMetadata{
-			Success:      !connSt.hasErrors(),
-			Errors:       connSt.getErrorsOnly(),
-			Capabilities: h.config.Capabilities,
-			Attributes:   h.config.Attributes,
-		},
-	}
-
-	responseBytes, err := jsonutil.API.Marshal(response)
-	if err != nil {
-		slog.Error("Failed to marshal initial response",
-			slog.String("component", "live_handler"),
-			slog.Any("error", err))
-		return
-	}
-	h.recordUpdateSent(tree, len(responseBytes))
 
 	err = writeUpdateWebSocket(connection, responseBytes)
 	if h.inspect != nil {
@@ -1109,32 +1094,17 @@ eventLoop:
 			connTmpl.pending = len(actionCtx.pendingAsync) > 0
 
 			// Generate tree update
-			tree, title, err := renderUpdateTree(&buf, connTmpl, connSt.state, connSt.getMessages())
+			responseBytes, err := h.renderUpdate(&buf, connTmpl, connSt.state, connSt.getMessages(), &ResponseMetadata{
+				Success: !connSt.hasErrors(),
+				Errors:  connSt.getErrorsOnly(),
+				Action:  msg.Action,
+			})
 			if err != nil {
 				slog.Error("Template update execution failed",
 					slog.String("component", "live_handler"),
 					slog.Any("error", err))
 				continue
 			}
-
-			response := UpdateResponse{
-				Tree:  tree,
-				Title: title,
-				Meta: &ResponseMetadata{
-					Success: !connSt.hasErrors(),
-					Errors:  connSt.getErrorsOnly(),
-					Action:  msg.Action,
-				},
-			}
-
-			responseBytes, err := jsonutil.API.Marshal(response)
-			if err != nil {
-				slog.Error("Failed to marshal response",
-					slog.String("component", "live_handler"),
-					slog.Any("error", err))
-				continue
-			}
-			h.recordUpdateSent(tree, len(responseBytes))
 
 			err = writeUpdateWebSocket(connection, responseBytes)
 			if h.inspect != nil {
@@ -1554,27 +1524,11 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 
-			var buf bytes.Buffer
-			tree, title, err := renderUpdateTree(&buf, httpTmpl, connSt.state, connSt.getMessages())
-			if err != nil {
-				http.Error(w, err.Error(), http.StatusInternalServerError)
-				return
-			}
-
-			response := UpdateResponse{
-				Tree:  tree,
-				Title: title,
-				Meta: &ResponseMetadata{
-					Success:      true,
-					Capabilities: h.config.Capabilities,
-					Attributes:   h.config.Attributes,
-				},
-			}
-
-			w.Header().Set("Content-Type", "application/json")
-			if err := h.encodeUpdate(w, tree, response); err != nil {
-				http.Error(w, err.Error(), http.StatusInternalServerError)
-			}
+			h.writeUpdate(w, httpTmpl, connSt, &ResponseMetadata{
+				Success:      true,
+				Capabilities: h.config.Capabilities,
+				Attributes:   h.config.Attributes,
+			})
 			return
 		}
 
@@ -1995,29 +1949,27 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// JS client: return JSON tree update (existing behavior)
+	h.writeUpdate(w, httpTmpl, connSt, &ResponseMetadata{
+		Success: !connSt.hasErrors(),
+		Errors:  connSt.getErrorsOnly(),
+		Action:  msg.Action,
+	})
+}
+
+// writeUpdate answers an HTTP request of the client with an update.
+func (h *liveHandler) writeUpdate(w http.ResponseWriter, tmpl *Template, connSt *connState, meta *ResponseMetadata) {
 	var buf bytes.Buffer
-	tree, title, err := renderUpdateTree(&buf, httpTmpl, connSt.state, connSt.getMessages())
+	msg, err := h.renderUpdate(&buf, tmpl, connSt.state, connSt.getMessages(), meta)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-
-	response := UpdateResponse{
-		Tree:  tree,
-		Title: title,
-		Meta: &ResponseMetadata{
-			Success: !connSt.hasErrors(),
-			Errors:  connSt.getErrorsOnly(),
-			Action:  msg.Action,
-		},
-	}
-
 	w.Header().Set("Content-Type", "application/json")
-	if err := h.encodeUpdate(w, tree, response); err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
+	if _, err := w.Write(append(msg, '\n')); err != nil {
+		slog.Warn("Failed to write update",
+			slog.String("component", "live_handler"),
+			slog.Any("error", err))
 	}
-
 }
 
 // newUploadRegistry returns a registry for one connection or HTTP request,
@@ -2840,103 +2792,42 @@ func (h *liveHandler) recordAction(start time.Time, err error) {
 	h.metrics.ErrorEncountered()
 }
 
-// recordUpdateSent records one tree update handed to a transport.
-func (h *liveHandler) recordUpdateSent(tree map[string]interface{}, payloadBytes int) {
-	if h.metrics == nil {
-		return
+// renderUpdate makes the message of tmpl's next update. Each live update is made
+// here, for a WebSocket and for HTTP. buf is only for the work in between, so a
+// connection can use one again and again.
+func (h *liveHandler) renderUpdate(buf *bytes.Buffer, tmpl *Template, data interface{}, messages map[string]string, meta *ResponseMetadata) ([]byte, error) {
+	tree, hasStatics, title, err := renderUpdateTree(buf, tmpl, data, messages)
+	if err != nil {
+		return nil, err
 	}
-	h.recordSend(hasStaticsInTree(tree), payloadBytes)
-}
-
-func (h *liveHandler) recordSend(includesStatics bool, payloadBytes int) {
-	if includesStatics {
-		h.metrics.FullTreeSent()
-	} else {
-		h.metrics.DynamicsOnlySent()
+	msg, err := jsonutil.API.Marshal(UpdateResponse{Tree: tree, Title: title, Meta: meta})
+	if err != nil {
+		return nil, fmt.Errorf("failed to marshal response: %w", err)
 	}
-	h.metrics.UpdatePayloadSent(payloadBytes)
-}
-
-// encodeUpdate writes an update response as JSON to an HTTP client and records it.
-func (h *liveHandler) encodeUpdate(w io.Writer, tree map[string]interface{}, response UpdateResponse) error {
-	if h.metrics == nil {
-		return jsonutil.API.NewEncoder(w).Encode(response)
+	if h.metrics != nil {
+		if hasStatics {
+			h.metrics.FullTreeSent()
+		} else {
+			h.metrics.DynamicsOnlySent()
+		}
+		h.metrics.UpdatePayloadSent(len(msg))
 	}
-	cw := &countingWriter{w: w}
-	if err := jsonutil.API.NewEncoder(cw).Encode(response); err != nil {
-		return err
-	}
-	h.recordUpdateSent(tree, cw.n)
-	return nil
-}
-
-type countingWriter struct {
-	w io.Writer
-	n int
-}
-
-func (c *countingWriter) Write(p []byte) (int, error) {
-	n, err := c.w.Write(p)
-	c.n += n
-	return n, err
+	return msg, nil
 }
 
 // renderUpdateTree renders tmpl's next update into buf and returns it as the
 // live handler sends it: decoded, with repeated statics interned (spec §2.5).
-func renderUpdateTree(buf *bytes.Buffer, tmpl *Template, data interface{}, messages map[string]string) (map[string]interface{}, *string, error) {
+// It reports whether the update has static HTML.
+func renderUpdateTree(buf *bytes.Buffer, tmpl *Template, data interface{}, messages map[string]string) (tree map[string]interface{}, hasStatics bool, title *string, err error) {
 	buf.Reset()
-	title, err := tmpl.executeUpdates(buf, data, messages)
+	title, err = tmpl.executeUpdates(buf, data, messages)
 	if err != nil {
-		return nil, nil, fmt.Errorf("template update failed: %w", err)
+		return nil, false, nil, fmt.Errorf("template update failed: %w", err)
 	}
-	var tree map[string]interface{}
 	if err := jsonutil.API.Unmarshal(buf.Bytes(), &tree); err != nil {
-		return nil, nil, fmt.Errorf("failed to parse tree: %w", err)
+		return nil, false, nil, fmt.Errorf("failed to parse tree: %w", err)
 	}
-	send.InternStatics(tree)
-	return tree, title, nil
-}
-
-// hasStaticsInTree recursively checks if a tree contains any statics.
-// Used to determine if this is a full tree send or dynamics-only update.
-func hasStaticsInTree(tree map[string]interface{}) bool {
-	if tree == nil {
-		return false
-	}
-	// Check for statics at current level, or a statics table (spec §2.5)
-	if _, ok := tree["S"]; ok {
-		return true
-	}
-	if s, ok := tree["s"]; ok {
-		if arr, ok := s.([]interface{}); ok && len(arr) > 0 {
-			return true
-		}
-		if arr, ok := s.([]string); ok && len(arr) > 0 {
-			return true
-		}
-	}
-	for _, v := range tree {
-		if hasStaticsInValue(v) {
-			return true
-		}
-	}
-	return false
-}
-
-// hasStaticsInValue checks a decoded tree value: a nested node, or a list of
-// them such as range items.
-func hasStaticsInValue(v interface{}) bool {
-	switch x := v.(type) {
-	case map[string]interface{}:
-		return hasStaticsInTree(x)
-	case []interface{}:
-		for _, item := range x {
-			if hasStaticsInValue(item) {
-				return true
-			}
-		}
-	}
-	return false
+	return tree, send.InternStatics(tree), title, nil
 }
 
 // writeUnauthorized sends a 401 response, adding WWW-Authenticate if the
@@ -2966,35 +2857,13 @@ func (h *liveHandler) answerWithUpdate(conn *session.Connection, data interface{
 		return fmt.Errorf("invalid template type in connection")
 	}
 
-	tree, title, err := renderUpdateTree(&buf, tmpl, data, messages)
+	responseBytes, err := h.renderUpdate(&buf, tmpl, data, messages, &ResponseMetadata{Success: true})
 	if err != nil {
 		return err
-	}
-
-	response := UpdateResponse{
-		Tree:  tree,
-		Title: title,
-		Meta: &ResponseMetadata{
-			Success: true,
-			Errors:  nil,
-		},
-	}
-
-	// Encode response
-	responseBytes, err := jsonutil.API.Marshal(response)
-	if err != nil {
-		return fmt.Errorf("failed to marshal response: %w", err)
-	}
-
-	// Debug log wire format metrics
-	includesStatics := hasStaticsInTree(tree)
-	if h.metrics != nil {
-		h.recordSend(includesStatics, len(responseBytes))
 	}
 	slog.Debug("sendUpdate",
 		slog.String("component", "live_handler"),
 		slog.Int("payload_bytes", len(responseBytes)),
-		slog.Bool("includes_statics", includesStatics),
 	)
 
 	// Send using the connection's Send method (thread-safe)

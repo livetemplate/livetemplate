@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
+	"github.com/livetemplate/livetemplate/internal/send"
 	"github.com/livetemplate/livetemplate/internal/testutil"
 	"github.com/livetemplate/livetemplate/pubsub"
 )
@@ -1114,7 +1115,7 @@ func TestWebSocketDisabled_DiffOptimization(t *testing.T) {
 		t.Fatal("First POST: expected 'tree' to be an object")
 	}
 
-	if !hasStaticsInTree(firstTree) {
+	if !send.InternStatics(firstTree) {
 		t.Error("First POST: expected statics ('s' key) in tree for initial render")
 	}
 
@@ -1142,7 +1143,7 @@ func TestWebSocketDisabled_DiffOptimization(t *testing.T) {
 		t.Fatal("Second POST: expected 'tree' to be an object")
 	}
 
-	if hasStaticsInTree(secondTree) {
+	if send.InternStatics(secondTree) {
 		t.Error("Second POST: expected NO statics in tree (diff optimization); got statics — this means the HTTP template cache is not working")
 	}
 }

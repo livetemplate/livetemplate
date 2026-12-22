@@ -71,7 +71,7 @@ func checkEscapedKeys(t *testing.T, text string, ids []any) {
 	}
 	ops := func(state map[string]any) [][]any {
 		var b bytes.Buffer
-		tree, _, err := renderUpdateTree(&b, clone, state, nil)
+		tree, _, _, err := renderUpdateTree(&b, clone, state, nil)
 		if err != nil {
 			t.Fatal(err)
 		}

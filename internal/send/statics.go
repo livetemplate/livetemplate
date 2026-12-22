@@ -9,8 +9,9 @@ import (
 // InternStatics applies the statics table (tree-update spec §2.5) to one
 // message in place. Indexes follow the arrays' content order, so the same tree
 // always encodes the same way. The tree must be decoded JSON: a statics array is
-// a []interface{} of strings, and any other "s" value is left as it is.
-func InternStatics(tree map[string]interface{}) {
+// a []interface{} of strings, and any other "s" value is left as it is. It
+// reports whether the message has static HTML.
+func InternStatics(tree map[string]interface{}) (hasStatics bool) {
 	type group struct {
 		statics []interface{}
 		nodes   []map[string]interface{}
@@ -29,6 +30,7 @@ func InternStatics(tree map[string]interface{}) {
 				if !ok {
 					continue
 				}
+				hasStatics = hasStatics || len(s) > 0
 				h, ok := hashStatics(s)
 				if !ok {
 					continue
@@ -57,7 +59,7 @@ func InternStatics(tree map[string]interface{}) {
 		}
 	}
 	if len(repeated) == 0 {
-		return
+		return hasStatics
 	}
 	slices.SortFunc(repeated, func(a, b *group) int { return compareStatics(a.statics, b.statics) })
 	table := make([]interface{}, len(repeated))
@@ -68,6 +70,7 @@ func InternStatics(tree map[string]interface{}) {
 		}
 	}
 	tree["S"] = table
+	return hasStatics
 }
 
 var staticsSeed = maphash.MakeSeed()
