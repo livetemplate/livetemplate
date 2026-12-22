@@ -17,21 +17,21 @@ type Line struct {
 
 // Milestones returns the milestones that have lines, in their order.
 func Milestones() []Milestone {
-	return []Milestone{{ID: "M0b"}, {ID: "M2"}, {ID: "M3a"}, {ID: "M3b"}, {ID: "M4"}, {ID: "M5"}}
+	return []Milestone{{ID: "M0b", Done: true}, {ID: "M2"}, {ID: "M3a"}, {ID: "M3b"}, {ID: "M4"}, {ID: "M5"}}
 }
 
 // Lines returns the 52 lines of the contract, in the order of an update.
 func Lines() []Line {
 	return []Line{
-		value("click", "M0b"), rules("click", "e", "M5"), rules("click", "g", "M5"),
-		value("up", "M0b"), rules("up", "s", "M5"),
+		green(value("click", "M0b")), rules("click", "e", "M5"), rules("click", "g", "M5"),
+		green(value("up", "M0b")), rules("up", "s", "M5"),
 		value("action", "M5"), rules("action", "m", "M5"), rules("action", "r", "M5"),
 		value("data", "M3a"), rules("data", "d", "M3a"),
 		value("build", "M2"), rules("build", "n", "M3b"), rules("build", "k", "M3b"), check("build", "M3a"),
 		value("diff", "M2"), rules("diff", "c", "M2"), rules("diff", "x", "M2"), rules("diff", "l", "M2"), rules("diff", "j", "M2"), check("diff", "M3b"),
-		value("encode", "M0b"), rules("encode", "i", "M3b"), check("encode", "M3b"),
+		green(value("encode", "M0b")), rules("encode", "i", "M3b"), check("encode", "M3b"),
 		value("retain", "M2"), rules("retain", "p", "M2"), rules("retain", "q", "M2"),
-		value("down", "M0b"), rules("down", "t", "M5"),
+		green(value("down", "M0b")), rules("down", "t", "M5"),
 		value("decode", "M4"), rules("decode", "o", "M4"),
 		value("merge", "M4"), rules("merge", "u", "M4"), rules("merge", "v", "M4"), check("merge", "M4"),
 		value("render", "M4"), rules("render", "w", "M4"), check("render", "M4"),
@@ -47,6 +47,11 @@ func Lines() []Line {
 		{Name: "reason of a fault", Path: "Fault", Milestone: "M3b"},
 		{Name: "reason of extra data", Path: "Extra", Milestone: "M3b"},
 	}
+}
+
+func green(l Line) Line {
+	l.Green = true
+	return l
 }
 
 func value(stage, milestone string) Line {

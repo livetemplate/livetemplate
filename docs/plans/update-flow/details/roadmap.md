@@ -28,7 +28,7 @@ These are the 52 lines of the [contract](m0b.md#contract). `inspect/lines.go` ho
 <!-- lines:start -->
 | Milestone | Green | Red |
 |---|---|---|
-| M0b | 0 | 4. click: value. up: value. encode: value. down: value |
+| M0b | 4. click: value. up: value. encode: value. down: value | 0 |
 | M2 | 0 | 18. build: value. diff: value, rules c, rules x, rules l, rules j. retain: value, rules p, rules q. patch: value, rules y, rules z. page before. page after. correct page. verdict. sizes. update number |
 | M3a | 0 | 4. data: value, rules d. build: check. slot names |
 | M3b | 0 | 8. build: rules n, rules k. diff: check. encode: rules i, check. unchanged bytes. reason of a fault. reason of extra data |

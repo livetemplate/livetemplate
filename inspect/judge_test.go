@@ -1,0 +1,240 @@
+package inspect
+
+import (
+	"encoding/json"
+	"os"
+	"strings"
+	"testing"
+)
+
+func readAnswers(t *testing.T) []Record {
+	t.Helper()
+	b, err := os.ReadFile("exampleapp/data/answers.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var answers []Record
+	if err := json.Unmarshal(b, &answers); err != nil {
+		t.Fatal(err)
+	}
+	return answers
+}
+
+// fromCore returns the answers as if core recorded the parts of the lines
+// that keep reports true for.
+func fromCore(t *testing.T, keep func(Line) bool) []Record {
+	t.Helper()
+	var out []Record
+	for _, a := range readAnswers(t) {
+		r, err := decode(a)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, l := range Lines() {
+			p := partAt(r, l.Path)
+			if keep(l) {
+				p["Source"] = SourceCore
+			} else {
+				p["Source"], p["None"], p["Value"] = "", false, nil
+			}
+		}
+		b, err := json.Marshal(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var rec Record
+		if err := json.Unmarshal(b, &rec); err != nil {
+			t.Fatal(err)
+		}
+		out = append(out, rec)
+	}
+	return out
+}
+
+func isGreen(l Line) bool { return l.Green }
+
+// problems returns the names of the lines with a problem, and the problems.
+func problems(t *testing.T, records []Record) (names, texts []string) {
+	t.Helper()
+	results, err := Judge(Lines(), records, readAnswers(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(results) != len(Lines()) {
+		t.Fatalf("%d results for %d lines", len(results), len(Lines()))
+	}
+	for _, r := range results {
+		if r.Problem != "" {
+			names, texts = append(names, r.Name), append(texts, r.Problem)
+		}
+		if !r.Green && (r.Missing == "") != (r.Problem != "") {
+			t.Errorf("the red line %s has the problem %q and misses %q", r.Name, r.Problem, r.Missing)
+		}
+	}
+	return names, texts
+}
+
+func TestJudgeAcceptsTheTable(t *testing.T) {
+	if names, texts := problems(t, fromCore(t, isGreen)); names != nil {
+		t.Errorf("%v: %v", names, texts)
+	}
+}
+
+func TestJudgeCatchesLostValue(t *testing.T) {
+	for _, l := range Lines() {
+		if !l.Green {
+			continue
+		}
+		stage := strings.Split(l.Path, ".")[1]
+		for name, change := range map[string]func(*Part[json.RawMessage]){
+			"lost":           func(p *Part[json.RawMessage]) { *p = Part[json.RawMessage]{} },
+			"example":        func(p *Part[json.RawMessage]) { p.Source = SourceExample },
+			"another value":  func(p *Part[json.RawMessage]) { v := json.RawMessage(`{"Bytes":1}`); p.Value = &v },
+			"does not apply": func(p *Part[json.RawMessage]) { p.Value, p.None = nil, true },
+		} {
+			records := fromCore(t, isGreen)
+			s := records[3].Stages[stage]
+			change(&s.Data)
+			records[3].Stages[stage] = s
+			if names, texts := problems(t, records); len(names) != 1 || names[0] != l.Name || !strings.HasPrefix(texts[0], "update 4: ") {
+				t.Errorf("%s, %s: the judge finds %v %v", l.Name, name, names, texts)
+			}
+		}
+	}
+}
+
+func TestJudgeCatchesUnmarkedGreen(t *testing.T) {
+	for _, red := range Lines() {
+		if red.Green {
+			continue
+		}
+		records := fromCore(t, func(l Line) bool { return l.Green || l.Path == red.Path })
+		if names, texts := problems(t, records); len(names) != 1 || names[0] != red.Name || !strings.Contains(texts[0], "turn this line green") {
+			t.Errorf("%s has the expected answer, and the judge finds %v %v", red.Name, names, texts)
+		}
+		// With the value of one update missing, the line can stay red.
+		r, err := decode(records[2])
+		if err != nil {
+			t.Fatal(err)
+		}
+		p := partAt(r, red.Path)
+		p["Source"] = ""
+		b, err := json.Marshal(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		records[2] = Record{}
+		if err := json.Unmarshal(b, &records[2]); err != nil {
+			t.Fatal(err)
+		}
+		if names, texts := problems(t, records); names != nil {
+			t.Errorf("%s has only a part of its value, and the judge finds %v %v", red.Name, names, texts)
+		}
+	}
+}
+
+func TestJudgeComparesFactsOnly(t *testing.T) {
+	all := func(Line) bool { return true }
+	lines := Lines()
+	for i := range lines {
+		lines[i].Green = true
+	}
+	judge := func(change func(*Decision)) int {
+		records := fromCore(t, all)
+		change(&(*records[3].Stages["diff"].Rules["l"].Value)[1])
+		results, err := Judge(lines, records, readAnswers(t))
+		if err != nil {
+			t.Fatal(err)
+		}
+		n := 0
+		for _, r := range results {
+			if r.Problem != "" {
+				n++
+			}
+		}
+		return n
+	}
+	if n := judge(func(d *Decision) { d.Because, d.Code.URL = "other words", "" }); n != 0 {
+		t.Errorf("a reason and a URL make %d lines wrong", n)
+	}
+	for name, change := range map[string]func(*Decision){
+		"rule": func(d *Decision) { d.Rule = "l9" }, "at": func(d *Decision) { d.At = "x" },
+		"applied": func(d *Decision) { d.Applied = !d.Applied }, "func": func(d *Decision) { d.Code.Func = "x" },
+		"no reason": func(d *Decision) { d.Because = "" },
+	} {
+		if n := judge(change); n != 1 {
+			t.Errorf("another %s makes %d lines wrong, want 1", name, n)
+		}
+	}
+	if _, err := Judge(lines, nil, readAnswers(t)); err == nil {
+		t.Error("no records and five answers give no error")
+	}
+}
+
+// TestJudgeComparesEachValue changes each value of each line, one at a time.
+func TestJudgeComparesEachValue(t *testing.T) {
+	var saved Saved
+	b, err := os.ReadFile("exampleapp/data/bug-622.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(b, &saved); err != nil {
+		t.Fatal(err)
+	}
+	changed := 0
+	for _, r := range append(readAnswers(t), saved.Records...) {
+		want, err := decode(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := decode(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, l := range Lines() {
+			g, w := partAt(got, l.Path), partAt(want, l.Path)
+			g["Source"] = SourceCore
+			if d := differs(g, w, l.Path); d != "" {
+				t.Fatalf("%s: the answer differs from itself: %s", l.Name, d)
+			}
+			none, _ := g["None"].(bool)
+			g["None"] = !none
+			if differs(g, w, l.Path) == "" {
+				t.Errorf("%s: None is not compared", l.Name)
+			}
+			g["None"] = none
+			walk(g["Value"], "Value", func(v any) { g["Value"] = v }, func(at string) {
+				changed++
+				words := !strings.HasSuffix(l.Path, ".Data") && (strings.HasSuffix(at, ".Because") || strings.HasSuffix(at, ".URL") ||
+					strings.HasSuffix(at, ".Sent") || strings.HasSuffix(at, ".NotSent"))
+				if same := differs(g, w, l.Path) == ""; same != words {
+					t.Errorf("%s of %s: another value at %s is seen: %v", l.Name, r.Title, at, !same)
+				}
+			})
+		}
+	}
+	if changed < 3000 {
+		t.Errorf("only %d values changed", changed)
+	}
+}
+
+// walk puts another value at each leaf of v, calls check, and puts the leaf
+// back.
+func walk(v any, at string, set func(any), check func(at string)) {
+	switch v := v.(type) {
+	case map[string]any:
+		for k, e := range v {
+			walk(e, at+"."+k, func(x any) { v[k] = x }, check)
+		}
+	case []any:
+		for i, e := range v {
+			walk(e, at+"[]", func(x any) { v[i] = x }, check)
+		}
+	default:
+		if v != "another value" {
+			set("another value")
+			check(at)
+			set(v)
+		}
+	}
+}

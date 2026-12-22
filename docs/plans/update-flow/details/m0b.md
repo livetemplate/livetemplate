@@ -12,14 +12,14 @@ The goal has two parts. A person opens one page and sees the records that main o
 
 ## State
 
-Done: the brief, the scouts on 2026-12-21, the owner's answers to seven questions and the owner's approval on 2026-12-22, Phase A (#631), Phase B and Phase C. Next: Phase D.
+Done: the brief, the scouts on 2026-12-21, the owner's answers to seven questions and the owner's approval on 2026-12-22, Phase A (#631), Phase B, Phase C and Phase D. Next: Phase E.
 
 | Phase | What | Waits on | Status |
 |---|---|---|---|
 | A | The example app, the recorder in Go, and the five updates recorded again on v0.39.10 | nothing | ☑ #631 |
 | B | The types, the table of 52 lines, the expected answers, the saved record of #622 | A | ☑ |
 | C | The store, the API, the page and the command that starts the example app | B | ☑ CI not run |
-| D | The first real data, the switch, `TestContract`, CI, and the speed check | C | ☐ |
+| D | The first real data, the switch, `TestContract`, CI, and the speed check | C | ☑ CI not run |
 | E | The always-on copy on the dev machine | C | ☐ |
 
 Phase A went into main as #631. From Phase B on, the work stays on the local branch `m0b`, because the owner decided on 2026-12-22 that unfinished work must not load main and CI. The owner says when it goes to main. No message on the wire changes. Thus no client branch is necessary. `cross-repo-test.yml` takes branches with the same name only from lvt and docs.
@@ -59,7 +59,7 @@ The brief's decisions of 2026-12-20 stay. M0b is its own step after M0, and the 
 - `Stage.Rules` is a map from the id of a rule list to its decisions.
   alternative: a slice, as in the brief.
   because: each of the 23 lines of a rule list finds its list by id. An index into a slice changes when a list is added or removed.
-- `Because` must not be empty when `Applied` is false. It can be empty when `Applied` is true. The judge finds a line "as expected" when these are equal: the slot, the rule id, `Applied`, the values, the pages and the code function.
+- `Because` must not be empty when `Applied` is false. It can be empty when `Applied` is true. The judge finds a line "as expected" when these are equal: the slot, the rule id, `Applied`, the values, the pages and the code function. The words of a reason can differ, but a rule that did not apply must have one.
   alternative: write a reason for the 7 rules that have none, and keep the brief's rule.
   because: in the example, 8 applied rules have no reason (c4, p2, u1, u2, w2, w4, w5, w6). The lists `l` and `v` (Merge) let each rule apply, and have no rule "None of these".
 - `ID` is the key of a record in the store. It comes from one `atomic.Uint64` in package `inspect`, so two handlers in one process never share a number. It counts only when a recorder is on. `Number` is the line "update number", which M2 makes green.
@@ -68,7 +68,7 @@ The brief's decisions of 2026-12-20 stay. M0b is its own step after M0, and the 
 - The verdict values are `correct`, `wrong` and `too-large`. The page shows "too large".
   alternative: `waste`, as in the mockup's data file `mockup/trace.json`.
   because: the owner's pages say "too large".
-- The four lines of M0b, which the mockup marks `since: "today"`, are the values of Click, Send the click, Encode and Send. They hold what the server sees. Click: the action name and its data. Send the click: the bytes that came in and the transport. Encode: the bytes of the message. Send: the bytes that went out. M5 adds to Click and Send the click the event of the browser, the button text and the connection states.
+- The four lines of M0b, which the mockup marks `since: "today"`, are the values of Click, Send the click, Encode and Send. They hold what the server sees. Click: the action name and its data. Send the click: the bytes that came in and the transport. Encode: the bytes of the message. Send: the bytes that went into the queue of the connection. If the socket fails later, the record does not say so. M5 adds to Click and Send the click the event of the browser, the button text and the connection states.
   alternative: the mockup's full values, with the parts of the browser.
   because: the server cannot see the DOM event, the button text or the connection states of the browser. The brief says that a line with only a part of its value stays red, so with the full values all four lines stay red. The brief also says "the click and the message as the server sees them".
 - The recorder moves from `research/mockup-recorder/main.go.txt` to a new Go module, `e2e/inspect`, with `replace github.com/livetemplate/livetemplate => ../..`. The browser tests also live there, with a new workflow `.github/workflows/inspect-e2e.yml`. The recorder adds its `MutationObserver` one time.
@@ -86,6 +86,9 @@ The brief's decisions of 2026-12-20 stay. M0b is its own step after M0, and the 
 - Package `inspect` is public and imports only the standard library. The example app is `inspect/exampleapp`, and the command is `cmd/inspect-example`. They import the root package, and `inspect` never imports them. The template of the example app is a Go string constant, never an `.html` file.
   alternative: an internal package.
   because: in M6, lvt, handcar and tinkerdown read records.
+- The recorder answers only when the `Host` of the request is an IP address, `localhost`, or a name in `Info.Hosts`. Each other host gets 403.
+  alternative: only the `Origin` check on a post.
+  because: a website can point its own name at the address of the tool (DNS rebinding), and then read the records through the browser of the developer. An automated security review found this on 2026-12-22.
 - A recorder keeps the last 100 records.
   alternative: keep all records.
   because: the always-on copy runs for weeks, and a record holds whole pages.
@@ -118,18 +121,19 @@ The brief's decisions of 2026-12-20 stay. M0b is its own step after M0, and the 
 - (A) `e2e/inspect/chrome_test.go :: startChrome`: Chrome in Docker on a free port, as lvt `testing/chrome.go :: StartDockerChromeOnFreePort` does, with the name prefix `inspect-e2e-chrome-`. It removes only its own container.
 - (A) `e2e/inspect/streams_test.go :: streams`: it keeps the console lines and the WebSocket frames of a tab, less ping and pong. `dumpOnFailure` prints them, the server log and the HTML when a test fails. The server log is a `func() string`, so Phase C passes the output of the child process.
 - (C) `e2e/inspect/saved_test.go :: TestSavedBug622, TestLivePage, TestStagesShowTheirOwnValue, TestClientBundle`.
-- (D, E) `e2e/inspect/contract_test.go :: TestContract, TestRunningCopy` (new?).
+- (D, E) `e2e/inspect/contract_test.go :: TestContract` (D), `TestRunningCopy` (E, new?).
 - (B) `inspect/contract.go`: the types under [Contract](#contract).
+- (D) `inspect/stages.go`, `stages.json`: `Stages()`, the 13 stages and 120 rules of core and the client. They were in `inspect/exampleapp/data/catalogue.json` until Phase D. `NewRecorder` uses them when the app gives none, so the page works for each app.
 - (B) `inspect/lines.go`, `lines_test.go`: the table, `TestLinesHaveOneField`, `TestDoneMilestoneHasNoRedLine`, `TestRoadmapTable`.
-- (D) `inspect/judge.go`, `judge_test.go` (new?): green or red for each line, `TestJudgeCatchesLostValue`, `TestJudgeCatchesUnmarkedGreen`.
+- (D) `inspect/judge.go`, `judge_test.go`: green or red for each line, `TestJudgeCatchesLostValue`, `TestJudgeCatchesUnmarkedGreen`.
 - (C) `inspect/recorder.go`, `handler.go`, `handler_test.go`: the store, the counter, `Recorder.Save(name string, s Saved)` and the API.
 - (C) `inspect/page.htm`: copied from `docs/plans/update-flow/mockup/index.src.htm`. That file, `build.py` and `trace.json` do not change.
-- (A, B) `inspect/exampleapp/app.go` (A): the controller, the state and the template. `recording.go` (A): the types `Step` and `Frame` of `data/recording.json`, which the recorder writes and Phase B reads. In B: `answers_test.go :: TestAnswersMatchRecording, TestCatalogueMatchesLines, TestCodeLocationsExist, TestRulesReached`, and `data/` with `answers.json`, `catalogue.json`, `bug-622.json`. Phase A writes `data/recording.json`.
-- (D) `inspect_off_test.go :: TestInspectOffSendsSameBytes` (new?), package livetemplate, with an inline copy of the example app, because `inspect/exampleapp` imports the root package. It reads `inspect/exampleapp/data/recording.json` as a file, which is the golden of v0.39.10.
+- (A, B) `inspect/exampleapp/app.go` (A): the controller, the state and the template. `recording.go` (A): the types `Step` and `Frame` of `data/recording.json`, which the recorder writes and Phase B reads. In B: `answers_test.go :: TestAnswersMatchRecording, TestCatalogueMatchesLines, TestCodeLocationsExist, TestRulesReached`, and `data/` with `answers.json` and `bug-622.json`. Phase A writes `data/recording.json`.
+- (D) `inspect_off_test.go :: TestInspectOffSendsSameBytes, TestInspectRecordsUpdates, TestInspectRecordsUpload, TestInspectFailedSend`, package livetemplate, with an inline copy of the example app, because `inspect/exampleapp` imports the root package. It reads `inspect/exampleapp/data/recording.json` as a file, which is the golden of v0.39.10.
 - (C) `inspect/exampleapp/data.go :: Saved`: the embedded sets `example` and `bug-622`.
-- (C) `cmd/inspect-example/main.go`: flags `--addr`, `--client-bundle`, `--client-commit`, `--status-file`.
-- (D) `template.go :: Config` (a new field) and `WithInspect` (new?): the switch.
-- (D) `mount.go :: liveHandler.handleWebSocket` (the incoming frame, the first tree, the reply to an action) and `liveHandler.sendUpdate`. Each hook comes after `jsonutil.API.Marshal(response)`, on a field that is nil when the switch is off. The hooks are not in `recordUpdateSent` or `recordSend`. Both run only when metrics are on, and neither gets the bytes.
+- (C) `cmd/inspect-example/main.go`: flags `--addr`, `--host`, `--client-bundle`, `--client-commit`, `--status-file`.
+- (D) `inspect_record.go :: WithInspect, liveHandler.recordUpdate`: the switch, and the record of one update. `template.go :: Config` has the new field `Inspect`.
+- (D) `mount.go :: liveHandler.handleWebSocket` (the incoming frame, the first tree, the reply to an action) and `liveHandler.sendUpdate`. Each hook comes after the send, on a field that is nil when the switch is off. If the send fails, the record has the value of Encode and no value of Send. The hooks are not in `recordUpdateSent` or `recordSend`. Both run only when metrics are on, and neither gets the bytes.
 - (C) `.github/workflows/inspect-e2e.yml`.
 - (B) `docs/plans/update-flow/details/roadmap.md`: the progress table shows M0 as done with a full plan, and M0b with a full plan. "Only M1 has a full plan" goes. `TestRoadmapTable -update` writes the table of lines between `<!-- lines:start -->` and `<!-- lines:end -->`.
 - (D) `docs/plans/update-flow/details/m2.md`: M0b adds the first producer and the option. M2 adds the callback to the same option.
@@ -172,7 +176,7 @@ The brief's decisions of 2026-12-20 stay. M0b is its own step after M0, and the 
 - [x] `GOWORK=off go test ./inspect/exampleapp -run TestRulesReached -v` asserts and prints that the five updates get to 45 of the 120 rules, and the count for each list. The scouts' trace has 43. After #623, update 4 also reaches `l4` and `v4`.
 - [x] `TestAnswersMatchRecording` loads `bug-622.json` into `Saved`, with the fault at stage `diff`, rule `l4`.
 - [x] `grep -c 'Only M1 has a full plan' docs/plans/update-flow/details/roadmap.md` prints 0, and `grep -c 'GET /saved' docs/plans/update-flow/m0b.md` prints 1.
-- Learn, Phase B: the workflow that examined the 120 rules against core v0.39.10 and client v0.39.8 found the code paths of updates 2, 3 and 4 correct. It corrected the texts of 18 rules in `catalogue.json`. 16 of them were already not exact on v0.39.6. The other two changed because the code changed: `l4` in #623 and `x2` in #628.
+- Learn, Phase B: the workflow that examined the 120 rules against core v0.39.10 and client v0.39.8 found the code paths of updates 2, 3 and 4 correct. It corrected the texts of 18 rules in the catalogue, which is `inspect/stages.json` now. 16 of them were already not exact on v0.39.6. The other two changed because the code changed: `l4` in #623 and `x2` in #628.
 - Learn, Phase B: the mockup's trace had wrong decisions, which the answers and `bug-622.json` now have correct. In update 4, `x9` and `l2` pointed at functions that did not run. List `h` had no decision for the list element in updates 2 to 5, and none for row 2 in update 3.
 - Learn, Phase B: the first version of the tests passed with 112 of 132 decisions deleted. A test of hand-written data needs planted faults too.
 - Learn, Phase B: these cases have no rule. The full plan of the milestone that owns the list adds the rule, and then the 120 changes.
@@ -184,7 +188,7 @@ The brief's decisions of 2026-12-20 stay. M0b is its own step after M0, and the 
 
 **Phase C: the store, the API and the page.**
 - Audit: in `index.src.htm`, list each read of `T`, the data of `trace.json`. List each call of `vis(since)`, the function that hides a part by milestone.
-- [x] `/simplify` on the diff, with a review of the server, the page and the tests. The skeptics confirmed all 29 findings, some of them two times. All are fixed, but one is a known gap: another app has no catalogue.
+- [x] `/simplify` on the diff, with a review of the server, the page and the tests. The skeptics confirmed all 29 findings, some of them two times. All are fixed.
 - [x] `GOWORK=off go test ./inspect -run TestHandler` passes: `GET /updates`, `GET /updates/{id}` and `GET /contract` give JSON, and a record that `Recorder.Save` keeps comes back from `GET /saved/{name}`. An unknown id gives 404. The store keeps the last 100 records.
 - [x] `TestHandler/browser_post`: another `Origin` or no `Origin` gives 403, and a body over 1 MiB gives 413. A good post sets the source `client` on each part that it writes.
 - [x] `TestSavedBug622` opens `/saved/bug-622` at 1280 by 800 and at 390 by 844, and the rendered HTML has "The fault starts at Diff".
@@ -197,21 +201,24 @@ The brief's decisions of 2026-12-20 stay. M0b is its own step after M0, and the 
 - Learn, Phase C: the first live test had only complete updates. These cases broke the page: an update with no click, more than ten updates, a restart of the app, and another app. `TestLivePage` now has them. It also draws the page with the parts of M0b and M2 only, so M2 does not have to change the page for the slots.
 
 **Phase D: the first real data.**
-- Audit: list each place in `mount.go` that sends an update. Also list each place that sends a different message: pong, rate-limit error, upload progress and close frames.
-- [ ] `/simplify` on the diff.
-- [ ] `TestContract` prints 4 green and 48 red lines, and passes. Each red line prints its milestone and what is missing.
-- [ ] `TestContract` asserts `None: true` for Click and Send the click on update 1 and on each push through `sendUpdate`. `grep -c 'M2 adds the first real producer' docs/plans/update-flow/details/m2.md` prints 0.
-- [ ] `TestJudgeCatchesLostValue`: a green line that loses its value fails. `TestJudgeCatchesUnmarkedGreen`: a red line with the expected answer fails with "turn this line green".
-- [ ] With the switch off, `GOWORK=off go test -run TestInspectOffSendsSameBytes .` sends the same frames as `inspect/exampleapp/data/recording.json`, which Phase A recorded on v0.39.10.
-- [ ] On the dev machine, `go test -c` builds two test binaries for each version: the root package, and `internal/parse` for `BenchmarkBuildTree`. They run in turns, ten rounds, with nothing else running. `benchstat` shows no slower `sec/op` for `BenchmarkCompositeUpdate`, `BenchmarkWideTableAction`, `BenchmarkTopicFanout_FullPipeline`, `BenchmarkChatAppendFanout` and `BenchmarkTriggerActionFanout`. `BenchmarkBuildTree` is the control: the change does not touch it, so its time shows the noise.
-- [ ] `python3 scripts/bench_gate.py <the CSV of these runs>` prints `status=pass`.
-- [ ] `GOWORK=off go test -race ./inspect` passes.
+- Audit: list each place in `mount.go` that sends an update. Also list each place that sends a different message: pong, rate-limit error, upload progress and close frames. Done: `handleWebSocket` sends the first tree and the reply to an action, and `sendUpdate` sends each push: a dispatched action, an async result and a pub/sub message. The end of an upload answers a message of the browser through `answerWithUpdate`, so its record has a click. These places send no update and make no record: the rate-limit error and the pong in `handleWebSocket`, four places for upload progress and upload replies, `topic_runtime.go` for a refused topic, and three places for close frames.
+- [x] `/simplify` on the diff, with a review of core, the judge and the plan. The skeptics confirmed 10 of 18 findings, and all 10 are fixed.
+- [x] `TestContract` prints 4 green and 48 red lines, and passes. Each red line prints its milestone and what is missing.
+- [x] `TestContract` asserts `None: true` for Click and Send the click on update 1, and `TestInspectRecordsUpdates` on a push through `sendUpdate`, because the example app sends no push. `grep -c 'M2 adds the first real producer' docs/plans/update-flow/details/m2.md` prints 0.
+- [x] `TestJudgeCatchesLostValue`: a green line that loses its value fails. `TestJudgeCatchesUnmarkedGreen`: a red line with the expected answer fails with "turn this line green".
+- [x] With the switch off, `GOWORK=off go test -run TestInspectOffSendsSameBytes .` sends the same frames as `inspect/exampleapp/data/recording.json`, which Phase A recorded on v0.39.10.
+- [x] On the dev machine, `go test -c` builds two test binaries for each version: the root package, and `internal/parse` for `BenchmarkBuildTree`. They run in turns, ten rounds. Another session used one core at that time, and the turns give both versions the same noise. `benchstat` shows no slower `sec/op` for `BenchmarkCompositeUpdate`, `BenchmarkWideTableAction`, `BenchmarkTopicFanout_FullPipeline`, `BenchmarkChatAppendFanout` and `BenchmarkTriggerActionFanout`. `BenchmarkBuildTree` is the control: the change does not touch it, so its time shows the noise.
+- [x] `python3 scripts/bench_gate.py <the CSV of these runs>` prints `status=pass`.
+- [x] `GOWORK=off go test -race ./inspect` passes.
 - [ ] After the owner sets the required check: `gh api repos/livetemplate/livetemplate/branches/main/protection` lists the job of `inspect-e2e.yml`.
-- Learn, Phase D:
+- Learn, Phase D: the ten rounds ran on 2026-12-22, while another program used one core. No benchmark is slower, `B/op` and `allocs/op` are the same, and the gate prints `status=pass`. The control `BuildTree` moved by up to 6% with no change behind it.
+- Learn, Phase D: a test that gives the hook a made-up error proves nothing about the hook. The tests now close the connection before the first tree, a reply and a push. Each hook was broken on purpose in a copy, and a test failed each time.
+- Learn, Phase D: the judge tests planted one wrong value, which was wrong in each field. `TestJudgeComparesEachValue` changes more than 3,000 values, one at a time.
 
 **Phase E: the always-on copy.**
 - Audit: on the dev machine, `systemctl --user list-units --type=service` names the existing demo unit. Copy its `Restart` and `RestartSec` settings.
 - [ ] `/simplify` on the update script.
+- [ ] The service starts the command with `--host` and each name that the owner uses for the machine, because the page refuses other names. `TestRunningCopy` opens the page with such a name, and not with the IP address.
 - [ ] `systemctl --user is-enabled` prints `enabled` for the service and the timer, and `loginctl show-user` prints `Linger=yes`.
 - [ ] `ss -ltn` shows the port 8091 only on the private network address, and no `*:8091` or `0.0.0.0:8091`.
 - [ ] On the dev machine, after `systemctl --user restart update-flow-example.service`, `cd e2e/inspect && INSPECT_URL=<the address> GOWORK=off go test -run TestRunningCopy` reads the merged core and client commits in the rendered page. With no `INSPECT_URL`, the test skips, so CI skips it.
@@ -231,7 +238,6 @@ The brief's decisions of 2026-12-20 stay. M0b is its own step after M0, and the 
 ## Known gaps
 
 - An HTTP JSON update makes no record until M2.
-- The stages and the 120 rules describe core, but `catalogue.json` is in `inspect/exampleapp/data` with the template of the to-do app. Another app has no catalogue, and the page says so. M2 must move the stages into package `inspect`.
 - The page draws the page of an app from its `h1`, `p` and `li[data-key]`, as the to-do app has them. M2, which records the pages, must draw the page of another app.
 - The new workflow uses the released client only. M1 adds a step that builds the client branch with the same name. No workflow in core does that today.
 
@@ -308,6 +314,6 @@ Defaults: 100 records, 1 MiB for a post, port 8091, a timer every 5 minutes.
 
 ## Risks you would act on
 
-- **High: the always-on copy is open to the internet.** The machine has a public interface, and the scouts did not get its firewall rules. The debug API has no auth, so the bind address is its only protection. Act: bind only to the private network address, and the `ss -ltn` line in Phase E.
+- **High: the always-on copy is open to the internet.** The machine has a public interface, and the scouts did not get its firewall rules. The debug API has no auth, so the bind address is its only protection. The check of the host name stops only a website in the browser of the developer. Act: bind only to the private network address, and the `ss -ltn` line in Phase E.
 - **Medium: the contract freezes the wrong shape.** We write it before the stages exist in code. Act: it has a version. The full plan of each milestone names its changes to the contract, and the green lines whose answer it changes.
 - **Medium: an answer written by hand is wrong.** `details/m6.md` says that 22 of the 120 rules were wrong or in the wrong order when they first came from the design document. Act: the answers of update 4 change in their own commit. Each later milestone examines its answers against the code when its plan is written.

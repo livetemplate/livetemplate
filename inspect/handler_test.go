@@ -169,6 +169,33 @@ func TestHandler(t *testing.T) {
 		}
 	})
 
+	t.Run("host", func(t *testing.T) {
+		rec := NewRecorder(Info{Hosts: []string{"dev.internal", ""}}, nil)
+		id := rec.Add(Record{})
+		for host, want := range map[string]int{
+			"127.0.0.1:80": 200, "[::1]:80": 200, "[::1]": 200, "10.1.2.3": 200, "localhost:8091": 200, "LOCALHOST": 200, "localhost.:80": 200, "app.localhost": 200, "dev.internal.": 200, "notlocalhost": 403, "dev.internal:8091": 200, "Dev.Internal": 200,
+			"evil.example:80": 403, "evil.example": 403, "127.0.0.1.evil.example": 403, "localhost.evil.example": 403, "x.dev.internal": 403, "": 403,
+		} {
+			for _, path := range []string{"/", "/updates", "/contract", fmt.Sprintf("/updates/%d", id)} {
+				r := httptest.NewRequest("GET", path, nil)
+				r.Host = host
+				w := httptest.NewRecorder()
+				rec.ServeHTTP(w, r)
+				if w.Code != want {
+					t.Errorf("host %q, %s: %d, want %d", host, path, w.Code, want)
+				}
+			}
+			r := httptest.NewRequest("POST", fmt.Sprintf("/updates/%d/browser", id), strings.NewReader(postAll(t)))
+			r.Host = host
+			r.Header.Set("Origin", "http://"+host)
+			w := httptest.NewRecorder()
+			rec.ServeHTTP(w, r)
+			if (w.Code == http.StatusForbidden) != (want == 403) {
+				t.Errorf("host %q, post: %d", host, w.Code)
+			}
+		}
+	})
+
 	t.Run("page", func(t *testing.T) {
 		_, srv := newServer(t)
 		resp, body := do(t, "GET", srv.URL+"/inspect/", "")

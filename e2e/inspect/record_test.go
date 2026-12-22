@@ -44,6 +44,23 @@ var wantFrames = []struct {
 	{in: []int{28}, out: []int{144}},
 }
 
+type userStep struct {
+	name string
+	acts []chromedp.Action
+}
+
+// fiveUpdates is what the user does in the recording: each step makes one
+// update.
+func fiveUpdates(url string) []userStep {
+	return []userStep{
+		{"open the page", []chromedp.Action{chromedp.Navigate(url), chromedp.WaitVisible("ul")}},
+		{"add", []chromedp.Action{chromedp.SendKeys(`input[name=text]`, "Ship it"), chromedp.Click(`form button`)}},
+		{"toggle 2", []chromedp.Action{chromedp.Click(`li[data-key="2"]`)}},
+		{"tidy", []chromedp.Action{chromedp.Click(`button[name=tidy]`)}},
+		{"clear", []chromedp.Action{chromedp.Click(`button[name=clear]`)}},
+	}
+}
+
 func TestRecordExample(t *testing.T) {
 	var serverLog syncBuffer
 	prev := slog.Default()
@@ -124,11 +141,9 @@ func TestRecordExample(t *testing.T) {
 	})); err != nil {
 		t.Fatal(err)
 	}
-	run("open the page", chromedp.Navigate(url), chromedp.WaitVisible("ul"))
-	run("add", chromedp.SendKeys(`input[name=text]`, "Ship it"), chromedp.Click(`form button`))
-	run("toggle 2", chromedp.Click(`li[data-key="2"]`))
-	run("tidy", chromedp.Click(`button[name=tidy]`))
-	run("clear", chromedp.Click(`button[name=clear]`))
+	for _, u := range fiveUpdates(url) {
+		run(u.name, u.acts...)
+	}
 
 	checkSteps(t, steps)
 

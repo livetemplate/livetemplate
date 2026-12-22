@@ -103,6 +103,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/livetemplate/livetemplate/inspect"
 	"github.com/livetemplate/livetemplate/internal/build"
 	"github.com/livetemplate/livetemplate/internal/compat"
 	"github.com/livetemplate/livetemplate/internal/context"
@@ -187,6 +188,9 @@ type Config struct {
 	// every developer-topic Subscribe returns ErrTopicForbidden; only
 	// ctx.SelfTopic() is ACL-exempt.
 	OpenTopics bool
+
+	// Inspect (WithInspect) records each WebSocket update. nil = off.
+	Inspect *inspect.Recorder
 }
 
 // =============================================================================
@@ -2087,6 +2091,7 @@ func (t *Template) Handle(controller interface{}, state State, opts ...HandleOpt
 		ephemeralSweepTTL: sweepTTL,
 		actionGuard:       config.actionGuard,
 		notFoundHandler:   config.notFound,
+		inspect:           t.config.Inspect,
 		shutdownChan:      make(chan struct{}),
 	}
 

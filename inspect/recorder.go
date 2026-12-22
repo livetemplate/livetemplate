@@ -24,7 +24,10 @@ var lastID atomic.Uint64
 // that shows them. An app mounts it on its own mux, for example at /inspect/
 // with http.StripPrefix.
 //
-// The API has no authentication. Do not serve it to the users of an app: a
+// It refuses a request to a host name that is not in Info.Hosts, which stops
+// a website that points its own name at this address (DNS rebinding). It does
+// not ask who the client is, and the API has no authentication. So serve it
+// only on an address that you alone can reach. Do not serve it to the users of an app: a
 // record holds the data of their pages.
 type Recorder struct {
 	info   Info
@@ -37,9 +40,13 @@ type Recorder struct {
 	saved   map[string]Saved
 }
 
-// NewRecorder makes a Recorder. status can be nil. It is called for each
+// NewRecorder makes a Recorder. inspect.Info{} is enough: the page then has
+// the stages of core, and shows no commits. status can be nil. It is called for each
 // GET /updates, so its line can change while the app runs.
 func NewRecorder(info Info, status func() string) *Recorder {
+	if len(info.Catalogue.Stages) == 0 {
+		info.Catalogue.Stages = Stages()
+	}
 	rec := &Recorder{info: info, status: status, start: time.Now().Format(time.RFC3339Nano), saved: map[string]Saved{}, mux: http.NewServeMux()}
 	rec.routes()
 	return rec

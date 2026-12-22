@@ -1110,7 +1110,7 @@ const say=(...t)=>$("main").replaceChildren(h("div",{class:"empty"},t.map(x=>h("
 if(!T.updates.length){drawAbout(null);drawFoot();
   say(h("b",{},"No update yet."),"This page shows an update as soon as the app records one.",(T.contract.Saved||[]).length?"Until then, open a saved set above.":null)}
 else if(!T.stages.length){drawAbout(null);drawFoot();
-  say(h("b",{},"The app gave no catalogue."),"The page needs the list of the stages. Give it to NewRecorder in Info.Catalogue.")}
+  say(h("b",{},"This set has no list of stages."),"The page needs the stages and their rules, which a saved set holds in its catalogue.")}
 else{addEventListener("hashchange",()=>show());drawFoot();show();
   let size="";new ResizeObserver(()=>{const b=$("#loop").getBoundingClientRect(),k=b.width+"x"+b.height;if(k!==size){size=k;track(cur)}}).observe($("#loop"));
   document.fonts.ready.then(()=>track(cur))}

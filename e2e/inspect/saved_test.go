@@ -52,7 +52,7 @@ func startCommand(t *testing.T, args ...string) (port, commit string, log *syncB
 		t.Fatal("the binary has no vcs.revision")
 	}
 	log = &syncBuffer{}
-	cmd := exec.Command(bin, append([]string{"--addr", ":0"}, args...)...)
+	cmd := exec.Command(bin, append([]string{"--addr", ":0", "--host", "host.docker.internal"}, args...)...)
 	cmd.Stdout, cmd.Stderr = log, log
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
@@ -146,7 +146,7 @@ func TestSavedBug622(t *testing.T) {
 		contains(t, html, "The fault starts at Diff",
 			"The page shows 1, 3. The correct sequence is 3, 1.",
 			"The two lists have the same rows, in a different order", // the text of rule l4 on v0.39.6
-			commit, "c11e47", "behind: 0123abc", "0 of 52 lines are green")
+			commit, "c11e47", "behind: 0123abc", "4 of 52 lines are green")
 		if strings.Contains(html, "second line") {
 			t.Error("the page shows more than the first line of the status file")
 		}
@@ -222,6 +222,7 @@ type liveServer struct {
 func (l *liveServer) restart(info inspect.Info, status func() string) *inspect.Recorder {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	info.Hosts = []string{"host.docker.internal"}
 	l.rec = inspect.NewRecorder(info, status)
 	return l.rec
 }
@@ -411,8 +412,11 @@ func TestLivePage(t *testing.T) {
 				t.Error("the page of another app has a value that it cannot draw, or a verdict")
 			}
 		}
-		live.restart(inspect.Info{}, nil).Add(inspect.Record{})
-		contains(t, openPage(t, ctx, s, live.base, ".empty", 1280, 800), "The app gave no catalogue.")
+		// An app that gives nothing has the stages of core.
+		rec = live.restart(inspect.Info{}, nil)
+		openStages(t, ctx, s, live.base, rec.Add(onlyM0b(example.Records[1])), stages)
+		rec.Save("bare", inspect.Saved{Records: []inspect.Record{{ID: 1}}})
+		contains(t, openPage(t, ctx, s, live.base+"saved/bare", ".empty", 1280, 800), "This set has no list of stages.")
 	})
 	checkConsole(t, s)
 }

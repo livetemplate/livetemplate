@@ -41,7 +41,7 @@ func load[T any](t *testing.T, name string) T {
 
 func answers(t *testing.T) (inspect.Catalogue, []inspect.Record, []Step) {
 	t.Helper()
-	return load[inspect.Catalogue](t, "data/catalogue.json"), load[[]inspect.Record](t, "data/answers.json"), load[[]Step](t, "data/recording.json")
+	return inspect.Catalogue{Template: shownTemplate, Stages: inspect.Stages()}, load[[]inspect.Record](t, "data/answers.json"), load[[]Step](t, "data/recording.json")
 }
 
 func bug622(t *testing.T) (inspect.Catalogue, []inspect.Record, []Step) {

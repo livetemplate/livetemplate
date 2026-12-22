@@ -8,9 +8,19 @@ import (
 	"github.com/livetemplate/livetemplate/inspect"
 )
 
+// shownTemplate is the part of Template from <h1> to </ul>, with a line for
+// each element.
+const shownTemplate = `<h1>{{.Title}}</h1>
+<p>{{len .Todos}} to do</p>
+<ul>
+  {{range .Todos}}
+  <li data-key="{{.ID}}" data-id="{{.ID}}" lvt-on:click="toggle">{{.Text}}{{if .Done}} (done){{end}}</li>
+  {{else}}
+  <li class="empty">Nothing to do</li>
+  {{end}}
+</ul>`
+
 var (
-	//go:embed data/catalogue.json
-	catalogueJSON []byte
 	//go:embed data/answers.json
 	answersJSON []byte
 	//go:embed data/bug-622.json
@@ -21,13 +31,13 @@ var (
 // on v0.39.10 with the expected answers. "bug-622" is the same five updates
 // on v0.39.6, where update 4 sent a wrong page.
 func Saved() (map[string]inspect.Saved, error) {
-	var example, bug inspect.Saved
+	var bug inspect.Saved
+	example := inspect.Saved{Catalogue: inspect.Catalogue{Template: shownTemplate, Stages: inspect.Stages()}}
 	for _, f := range []struct {
 		name string
 		data []byte
 		into any
 	}{
-		{"catalogue.json", catalogueJSON, &example.Catalogue},
 		{"answers.json", answersJSON, &example.Records},
 		{"bug-622.json", bug622JSON, &bug},
 	} {

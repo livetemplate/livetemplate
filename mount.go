@@ -20,6 +20,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/livetemplate/livetemplate/inspect"
 	lvtcontext "github.com/livetemplate/livetemplate/internal/context"
 	"github.com/livetemplate/livetemplate/internal/jsonutil"
 	"github.com/livetemplate/livetemplate/internal/observe"
@@ -248,6 +249,9 @@ type liveHandler struct {
 
 	// notFoundHandler answers the handler's 404s (WithNotFoundHandler).
 	notFoundHandler http.Handler
+
+	// inspect records each WebSocket update (WithInspect). nil = off.
+	inspect *inspect.Recorder
 
 	// Graceful shutdown state
 	shutdownTimeout time.Duration // WithShutdownTimeout; 0 = only Shutdown's context bounds the wait
@@ -912,7 +916,11 @@ func (h *liveHandler) handleWebSocket(w http.ResponseWriter, r *http.Request) {
 	}
 	h.recordUpdateSent(tree, len(responseBytes))
 
-	if err = writeUpdateWebSocket(connection, responseBytes); err != nil {
+	err = writeUpdateWebSocket(connection, responseBytes)
+	if h.inspect != nil {
+		h.recordUpdate("First tree", nil, responseBytes, err)
+	}
+	if err != nil {
 		slog.Error("Failed to send initial tree",
 			slog.String("component", "live_handler"),
 			slog.Any("error", err))
@@ -1128,7 +1136,11 @@ eventLoop:
 			}
 			h.recordUpdateSent(tree, len(responseBytes))
 
-			if err = writeUpdateWebSocket(connection, responseBytes); err != nil {
+			err = writeUpdateWebSocket(connection, responseBytes)
+			if h.inspect != nil {
+				h.recordUpdate("", rm.data, responseBytes, err)
+			}
+			if err != nil {
 				slog.Error("WebSocket write failed",
 					slog.String("component", "live_handler"),
 					slog.Any("error", err))
@@ -2939,6 +2951,12 @@ func (h *liveHandler) writeUnauthorized(w http.ResponseWriter) {
 // sendUpdate generates and sends a template update to a single connection.
 // If messages is nil, no errors/flash will be included in the template.
 func (h *liveHandler) sendUpdate(conn *session.Connection, data interface{}, messages map[string]string) error {
+	return h.answerWithUpdate(conn, data, messages, nil)
+}
+
+// answerWithUpdate is sendUpdate for an update that answers a message of the
+// browser, which is in.
+func (h *liveHandler) answerWithUpdate(conn *session.Connection, data interface{}, messages map[string]string, in []byte) error {
 	// Use the connection's cloned template for independent tree diffing
 	var buf bytes.Buffer
 
@@ -2980,7 +2998,11 @@ func (h *liveHandler) sendUpdate(conn *session.Connection, data interface{}, mes
 	)
 
 	// Send using the connection's Send method (thread-safe)
-	return conn.Send(WSTextMessage, responseBytes)
+	err = conn.Send(WSTextMessage, responseBytes)
+	if h.inspect != nil {
+		h.recordUpdate("Push", in, responseBytes, err)
+	}
+	return err
 }
 
 // handlePubSubMessage handles incoming pub/sub broadcast messages from other instances.
@@ -3939,7 +3961,7 @@ func (h *liveHandler) handleUploadComplete(ctx context.Context, rawData []byte, 
 
 	// Send tree update to current connection to show upload completion immediately
 	// This replaces the old upload_complete response to avoid duplicate messages
-	if err := h.sendUpdate(connection, state.state, state.getMessages()); err != nil {
+	if err := h.answerWithUpdate(connection, state.state, state.getMessages(), rawData); err != nil {
 		slog.Warn("Failed to send tree update after upload",
 			slog.String("component", "upload_handler"),
 			slog.Any("error", err))

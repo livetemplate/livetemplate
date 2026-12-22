@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/livetemplate/livetemplate"
 	"github.com/livetemplate/livetemplate/inspect"
 	"github.com/livetemplate/livetemplate/inspect/exampleapp"
 )
@@ -25,13 +26,14 @@ func main() {
 	bundle := flag.String("client-bundle", "", "file of the browser client (default: the pinned client from the CDN)")
 	clientCommit := flag.String("client-commit", "", "commit of the client, for the page")
 	statusFile := flag.String("status-file", "", "file whose first line the page shows, such as \"behind: <commit>\"")
+	host := flag.String("host", "", "host names that can open the page, with commas between them (localhost and an IP address always can)")
 	flag.Parse()
-	if err := run(*addr, *bundle, *clientCommit, *statusFile); err != nil {
+	if err := run(*addr, *host, *bundle, *clientCommit, *statusFile); err != nil {
 		log.Fatal(err)
 	}
 }
 
-func run(addr, bundle, clientCommit, statusFile string) error {
+func run(addr, host, bundle, clientCommit, statusFile string) error {
 	var client []byte
 	if bundle != "" {
 		var err error
@@ -47,11 +49,12 @@ func run(addr, bundle, clientCommit, statusFile string) error {
 		Catalogue:    saved["example"].Catalogue,
 		CoreCommit:   coreCommit(),
 		ClientCommit: clientCommit,
+		Hosts:        strings.Split(host, ","),
 	}, func() string { return firstLine(statusFile) })
 	for name, s := range saved {
 		rec.Save(name, s)
 	}
-	app, err := exampleapp.Handler(&exampleapp.Controller{}, client)
+	app, err := exampleapp.Handler(&exampleapp.Controller{}, client, livetemplate.WithInspect(rec))
 	if err != nil {
 		return err
 	}

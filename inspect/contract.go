@@ -63,6 +63,25 @@ type Stage struct {
 	Check Part[Check]
 }
 
+// ClickData is the Data of the stage click.
+type ClickData struct {
+	Action string
+	Data   any
+}
+
+// WireData is the Data of the stages up and down.
+type WireData struct {
+	Transport string
+	Bytes     int
+	Message   string
+}
+
+// MessageData is the Data of the stage encode.
+type MessageData struct {
+	Bytes   int
+	Message string
+}
+
 // Part is a value with its source. An empty Source means that nothing
 // recorded it.
 type Part[T any] struct {
@@ -142,6 +161,10 @@ type Contract struct {
 type Info struct {
 	Catalogue                Catalogue
 	CoreCommit, ClientCommit string
+
+	// Hosts are the host names, without a port, that can serve the page. An
+	// IP address and localhost always can.
+	Hosts []string `json:"-"`
 }
 
 type StageInfo struct {

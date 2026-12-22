@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -89,15 +90,9 @@ func TestDoneMilestoneHasNoRedLine(t *testing.T) {
 	}
 
 	ms, lines := Milestones(), Lines()
-	ms[0].Done = true
-	red := 0
-	for i := range lines {
-		if lines[i].Milestone == ms[0].ID {
-			lines[i].Green = red > 0
-			red++
-		}
-	}
-	if got := redDone(ms, lines); len(got) != 1 {
+	i := slices.IndexFunc(lines, func(l Line) bool { return l.Milestone == ms[0].ID })
+	lines[i].Green = false
+	if got := redDone(ms, lines); !ms[0].Done || len(got) != 1 || got[0].Name != lines[i].Name {
 		t.Errorf("a done %s with one red line gives %v, want that line", ms[0].ID, got)
 	}
 }

@@ -6,7 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"net/netip"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -23,7 +26,28 @@ var page []byte
 //	POST /updates/{id}/browser  the parts of a record that the browser has
 //	GET  /saved/{name}          a saved set, or the page when a person opens it
 //	GET  /contract              the lines, the catalogue and the commits
-func (rec *Recorder) ServeHTTP(w http.ResponseWriter, r *http.Request) { rec.mux.ServeHTTP(w, r) }
+func (rec *Recorder) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if !rec.allowed(r.Host) {
+		http.Error(w, "this host name is not in Info.Hosts of the recorder", http.StatusForbidden)
+		return
+	}
+	rec.mux.ServeHTTP(w, r)
+}
+
+// allowed stops DNS rebinding: a website that points its own name at this
+// address could read the records through the browser of a developer. That
+// needs a name, so an IP address is safe.
+func (rec *Recorder) allowed(hostport string) bool {
+	host, _, err := net.SplitHostPort(hostport)
+	if err != nil {
+		host = strings.Trim(hostport, "[]")
+	}
+	host = strings.ToLower(strings.TrimSuffix(host, "."))
+	if _, err := netip.ParseAddr(host); err == nil || host == "localhost" || strings.HasSuffix(host, ".localhost") {
+		return true
+	}
+	return host != "" && slices.ContainsFunc(rec.info.Hosts, func(h string) bool { return strings.EqualFold(h, host) })
+}
 
 func (rec *Recorder) routes() {
 	rec.mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, _ *http.Request) { writePage(w) })
