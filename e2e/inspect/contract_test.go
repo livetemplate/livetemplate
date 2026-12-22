@@ -4,6 +4,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"os"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -74,6 +77,51 @@ func TestContract(t *testing.T) {
 	html := openPage(t, ctx, s, fmt.Sprintf("http://host.docker.internal:%s/inspect/#u%d-up", port, id), "#sheet h2", 1280, 800)
 	contains(t, html, "4 of 52 lines are green", "action: <b>tidy</b>", "27", "102 bytes", "core</span>")
 	openStages(t, ctx, s, "http://host.docker.internal:"+port+"/inspect/", id, saved["example"].Catalogue.Stages)
+}
+
+// TestRunningCopy opens a copy that already runs, at INSPECT_URL, the address
+// of its page. The page must show each text in INSPECT_WANT (with commas
+// between them), such as the two commits. INSPECT_WAIT gives a copy that
+// updates itself the time to do so.
+func TestRunningCopy(t *testing.T) {
+	url := os.Getenv("INSPECT_URL")
+	if url == "" {
+		t.Skip("INSPECT_URL is not set")
+	}
+	wait := time.Duration(0)
+	if w := os.Getenv("INSPECT_WAIT"); w != "" {
+		var err error
+		if wait, err = time.ParseDuration(w); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ctx, s := startTabFor(t, wait+2*time.Minute, func() string { return "the server runs outside the test" })
+	want := strings.Split(os.Getenv("INSPECT_WANT"), ",")
+	var about string
+	for deadline := time.Now().Add(wait); ; time.Sleep(5 * time.Second) {
+		// The copy restarts when it updates, so a failed load is not an error yet.
+		err := chromedp.Run(ctx, chromedp.Navigate("about:blank"), chromedp.Navigate(url), chromedp.WaitVisible("#about p", chromedp.ByQuery), chromedp.Text("#about", &about, chromedp.ByQuery))
+		missing := slices.DeleteFunc(slices.Clone(want), func(w string) bool { return strings.Contains(about, w) })
+		if err == nil && len(missing) == 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("after %s the page does not show %q: %v\n%s", wait, missing, err, about)
+		}
+	}
+
+	// The app of the copy works, and its page gets the update.
+	mark := s.mark()
+	if err := chromedp.Run(ctx, chromedp.Navigate(strings.TrimSuffix(url, "inspect/")), chromedp.WaitVisible("ul", chromedp.ByQuery)); err != nil {
+		t.Fatal(err)
+	}
+	s.waitToBrowser(t, mark, 10*time.Second)
+	if err := chromedp.Run(ctx, chromedp.SendKeys(`input[name=text]`, "Ship it", chromedp.ByQuery), chromedp.Click(`form button`, chromedp.ByQuery),
+		chromedp.WaitVisible(`li[data-key="3"]`, chromedp.ByQuery)); err != nil {
+		t.Fatal(err)
+	}
+	html := openPage(t, ctx, s, url, "#loop", 1280, 800)
+	contains(t, html, "action: <b>add</b>", "core</span>", "lines are green")
 }
 
 func getJSON(t *testing.T, url string, v any) {

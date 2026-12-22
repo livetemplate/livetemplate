@@ -119,7 +119,12 @@ func contains(t *testing.T, html string, want ...string) {
 
 func startTab(t *testing.T, serverLog func() string) (context.Context, *streams) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(startChrome(t), 180*time.Second)
+	return startTabFor(t, 3*time.Minute, serverLog)
+}
+
+func startTabFor(t *testing.T, limit time.Duration, serverLog func() string) (context.Context, *streams) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(startChrome(t), limit)
 	t.Cleanup(cancel)
 	s := &streams{}
 	s.listen(ctx)
