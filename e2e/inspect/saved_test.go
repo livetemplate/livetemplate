@@ -180,7 +180,7 @@ func TestSavedBug622(t *testing.T) {
 		html := openPage(t, ctx, s, base+"saved/example#u4-diff", "#sheet h2", 1280, 800)
 		contains(t, html, "Correct.", "The rows that stay changed order", "new order 3, 1", "example</span>")
 		html = openPage(t, ctx, s, base+"saved/example#u3-diff", "#why", 390, 844)
-		contains(t, html, "24 of 128 bytes did not change", "Correct, but too large.", "The extra data starts at Diff", "the ID and text of row 2")
+		contains(t, html, "24 of 128 bytes did not change", "Correct.", "The extra data starts at Diff", "the ID and text of row 2")
 	})
 
 	t.Run("the app of the command", func(t *testing.T) {

@@ -325,14 +325,14 @@ func checkVerdict(t *testing.T, cat inspect.Catalogue, r inspect.Record, s Step)
 	switch {
 	case s.Page != s.Expected:
 		want = inspect.VerdictWrong
-	case unchanged > 0:
+	case 2*unchanged > total:
 		want = inspect.VerdictTooLarge
 	}
 	if *r.Verdict.Value != want {
 		t.Errorf("the verdict is %s, want %s", *r.Verdict.Value, want)
 	}
-	if r.Fault.None != (want != inspect.VerdictWrong) || r.Extra.None != (want != inspect.VerdictTooLarge) {
-		t.Errorf("a %s update has fault %v and extra %v", want, r.Fault.Value, r.Extra.Value)
+	if r.Fault.None != (want != inspect.VerdictWrong) || r.Extra.None != (unchanged == 0) {
+		t.Errorf("a %s update with %d unchanged bytes has fault %v and extra %v", want, unchanged, r.Fault.Value, r.Extra.Value)
 	}
 	for _, c := range []*inspect.Cause{r.Fault.Value, r.Extra.Value} {
 		if c == nil {

@@ -14,7 +14,8 @@ const (
 	SourceExample = "example"
 )
 
-// The values of Record.Verdict.
+// The values of Record.Verdict. An update is too large when more than half of
+// its message did not change.
 const (
 	VerdictCorrect  = "correct"
 	VerdictWrong    = "wrong"
