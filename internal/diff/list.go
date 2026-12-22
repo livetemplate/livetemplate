@@ -70,23 +70,30 @@ func (l *list) isOld(key string) bool {
 // compareList gives the operations that turn the old list into the new one, in
 // the sequence in which the client does them: remove, update, add, order. ok is
 // false when the client needs the full list.
-func compareList(oldNode, newNode *TreeNode) (ops []interface{}, ok bool) {
+func compareList(oldNode, newNode *TreeNode, rec *Recorder) (ops []interface{}, ok bool) {
+	before := rec.mark()
 	if rowHTMLChanged(oldNode, newNode) {
+		rec.fullList(FullRowHTML, oldNode, newNode, before)
 		return nil, false
 	}
 	l := newList(oldNode.Range, newNode.Range)
 	if len(l.oldAt) != len(l.oldKeys) || len(l.newAt) != len(l.newKeys) {
-		return nil, false // a key does not name one row
+		rec.fullList(FullKeys, oldNode, newNode, before) // a key does not name one row
+		return nil, false
 	}
 	if l.insertPlaces() > maxInsertPlaces {
+		rec.fullList(FullPlaces, oldNode, newNode, before)
 		return nil, false
 	}
-	ops = removeRows(l, make([]interface{}, 0, 4))
-	if ops, ok = updateRows(l, ops); !ok {
+	ops = removeRows(l, make([]interface{}, 0, 4), rec)
+	if ops, ok = updateRows(l, ops, rec); !ok {
+		rec.fullList(FullInRow, oldNode, newNode, before)
 		return nil, false
 	}
-	ops = addRows(l, newNode.Metadata, ops)
-	return orderRows(l, ops), true
+	ops = addRows(l, newNode.Metadata, ops, rec)
+	ops = orderRows(l, ops, rec)
+	rec.changes(ListsChanges)
+	return ops, true
 }
 
 // rowHTMLChanged reports rows from another template, or with their key in
@@ -116,10 +123,12 @@ func (l *list) insertPlaces() int {
 	return places
 }
 
-func removeRows(l *list, ops []interface{}) []interface{} {
+func removeRows(l *list, ops []interface{}, rec *Recorder) []interface{} {
 	if len(l.newKeys)-len(l.added) == len(l.oldKeys) {
+		rec.rows(RowsGone, l, false)
 		return ops
 	}
+	rec.rows(RowsGone, l, true)
 	var gone []string
 	for _, k := range l.oldKeys {
 		if _, ok := l.newAt[k]; !ok {
@@ -135,8 +144,8 @@ func removeRows(l *list, ops []interface{}) []interface{} {
 
 // updateRows sends what changed in the rows that stay. ok is false when an
 // update cannot carry the change of a row.
-func updateRows(l *list, ops []interface{}) (_ []interface{}, ok bool) {
-	keySlot := l.textKeySlot()
+func updateRows(l *list, ops []interface{}, rec *Recorder) (_ []interface{}, ok bool) {
+	keySlot, before := l.textKeySlot(), len(ops)
 	for i, key := range l.newKeys {
 		at, stays := l.oldAt[key]
 		if !stays {
@@ -146,11 +155,24 @@ func updateRows(l *list, ops []interface{}) (_ []interface{}, ok bool) {
 		var payload map[string]interface{}
 		if hashes := l.old.StreamState; hashes != nil {
 			payload = updateFromHash(hashes, at, row, keySlot)
-		} else if payload, ok = updateFromRow(l.old.Items[at].(*TreeNode), row); !ok {
-			return nil, false
+		} else {
+			rec.enterRow(key)
+			payload, ok = updateFromRow(l.old.Items[at].(*TreeNode), row, rec)
+			rec.leave()
+			if !ok {
+				return nil, false
+			}
 		}
 		if payload != nil {
 			ops = append(ops, []interface{}{"u", key, payload})
+		}
+	}
+	rec.rows(RowsChanged, l, len(ops) > before)
+	if len(ops) > before {
+		if l.old.StreamState != nil {
+			rec.changes(RowHash)
+		} else {
+			rec.changes(RowFull)
 		}
 	}
 	return ops, true
@@ -166,11 +188,11 @@ func updateFromHash(old *RangeStreamState, at int, row *TreeNode, keySlot int) m
 }
 
 // updateFromRow returns the values of a row that changed.
-func updateFromRow(old, row *TreeNode) (payload map[string]interface{}, ok bool) {
+func updateFromRow(old, row *TreeNode, rec *Recorder) (payload map[string]interface{}, ok bool) {
 	if TreeNodeEqual(old, row) {
 		return nil, true
 	}
-	payload = Compare(old, row).ToMap()
+	payload = Compare(old, row, rec).ToMap()
 	// A list in the row that must go in full brings the HTML of its rows, which
 	// an update carries only when the HTML of the row changed too.
 	if holdsHTML(payload) && build.CalculateStaticsFingerprint(row) == build.CalculateStaticsFingerprint(old) {
@@ -192,8 +214,9 @@ func (l *list) textKeySlot() int {
 }
 
 // addRows puts the new rows at the start, at the end, or after a row.
-func addRows(l *list, meta *TreeMetadata, ops []interface{}) []interface{} {
+func addRows(l *list, meta *TreeMetadata, ops []interface{}, rec *Recorder) []interface{} {
 	rows, n := l.new.Items, len(l.added)
+	rec.rows(RowsNew, l, n > 0)
 	switch {
 	case n == 0:
 		return ops
@@ -221,16 +244,18 @@ func addRows(l *list, meta *TreeMetadata, ops []interface{}) []interface{} {
 
 // orderRows sends the new order when the rows that stay changed places among
 // themselves.
-func orderRows(l *list, ops []interface{}) []interface{} {
+func orderRows(l *list, ops []interface{}, rec *Recorder) []interface{} {
 	last := -1
 	for _, k := range l.newKeys {
 		at, stays := l.oldAt[k]
 		if stays && at < last {
+			rec.rows(RowsOrder, l, true)
 			return append(ops, []interface{}{"o", l.newKeys})
 		}
 		if stays {
 			last = at
 		}
 	}
+	rec.rows(RowsOrder, l, false)
 	return ops
 }

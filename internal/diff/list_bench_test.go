@@ -10,7 +10,7 @@ import (
 
 // changesOf is the entry that each benchmark calls. To compare with an older
 // version, put this file there and change only this function.
-func changesOf(oldTree, newTree *TreeNode) *TreeNode { return Compare(oldTree, newTree) }
+func changesOf(oldTree, newTree *TreeNode) *TreeNode { return Compare(oldTree, newTree, nil) }
 
 // createTreeNodeRangeTree is the tree of a list with a key, a name and a
 // status in each row.

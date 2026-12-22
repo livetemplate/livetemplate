@@ -49,7 +49,7 @@ func changes(t testing.TB, src string, from, to page, hashes bool) string {
 	if hashes {
 		TransitionToStreamMode(oldTree)
 	}
-	b, err := json.Marshal(Compare(oldTree, buildTree(t, src, to)))
+	b, err := json.Marshal(Compare(oldTree, buildTree(t, src, to), nil))
 	if err != nil {
 		t.Fatal(err)
 	}
