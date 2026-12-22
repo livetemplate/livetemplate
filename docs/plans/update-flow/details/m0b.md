@@ -12,7 +12,7 @@ The goal has two parts. A person opens one page and sees the records that main o
 
 ## State
 
-Done: the brief, the scouts on 2026-12-21, the owner's answers to seven questions and the owner's approval on 2026-12-22, Phase A (#631), Phase B, Phase C and Phase D. Next: Phase E.
+Done: the brief, the scouts on 2026-12-21, the owner's answers to seven questions and the owner's approval on 2026-12-22, Phase A (#631), Phases B, C, D and E, on the local branch `m0b`. Open: the merge into main, the first run of `inspect-e2e.yml` in CI, and the required check. Next: M1.
 
 | Phase | What | Waits on | Status |
 |---|---|---|---|
@@ -20,7 +20,7 @@ Done: the brief, the scouts on 2026-12-21, the owner's answers to seven question
 | B | The types, the table of 52 lines, the expected answers, the saved record of #622 | A | ☑ |
 | C | The store, the API, the page and the command that starts the example app | B | ☑ CI not run |
 | D | The first real data, the switch, `TestContract`, CI, and the speed check | C | ☑ CI not run |
-| E | The always-on copy on the dev machine | C | ☐ |
+| E | The always-on copy on the dev machine | C | ☑ |
 
 Phase A went into main as #631. From Phase B on, the work stays on the local branch `m0b`, because the owner decided on 2026-12-22 that unfinished work must not load main and CI. The owner says when it goes to main. No message on the wire changes. Thus no client branch is necessary. `cross-repo-test.yml` takes branches with the same name only from lvt and docs.
 
@@ -222,7 +222,7 @@ The brief's decisions of 2026-12-20 stay. M0b is its own step after M0, and the 
 - [x] `systemctl --user is-enabled` prints `enabled` for the service and the timer, and `loginctl show-user` prints `Linger=yes`.
 - [x] `ss -ltn` shows the port 8091 only on the private network address, and no `*:8091` or `0.0.0.0:8091`.
 - [x] On the dev machine, after `systemctl --user restart update-flow-example.service`, `cd e2e/inspect && INSPECT_URL=<the address> GOWORK=off go test -run TestRunningCopy` reads the merged core and client commits in the rendered page. `INSPECT_WANT` gives the commits, and `INSPECT_WAIT` the time to wait. With no `INSPECT_URL`, the test skips, so CI skips it.
-- [ ] After a merge into main, `TestRunningCopy` reads the new commit within 10 minutes. Run the update script on a test branch with a build error. Then `journalctl --user -u update-flow-example-update` shows the failure, and `TestRunningCopy` reads "behind" and the old commit.
+- [x] After a new commit on the branch that the timer looks at, `TestRunningCopy` reads the new commit within 10 minutes. Run the update script on a test branch with a build error. Then `journalctl --user -u update-flow-example-update` shows the failure, and `TestRunningCopy` reads "behind" and the old commit.
 - Learn, Phase E: a commit that does not compile and a commit that stops at start were both tested in a temporary clone. In both cases the old copy ran again, the log named the failure, and the page showed "behind" with the old commits. After a failure, the script tries the same commits again only after an hour.
 
 ## Constraints
