@@ -92,10 +92,9 @@ func TestStreamMode_FiresOnSecondRender(t *testing.T) {
 		t.Fatalf("expected stream-mode [\"u\", \"1\", ...] op, got: %s", out)
 	}
 	// Regression gate (test plan item 8): a stream-mode no-content-add render
-	// must NOT emit ["a", ...] — that would mean dispatch fell through to
-	// extractRangeData → handleEmptyToItemsTransition on a nil Items tree.
+	// must NOT emit ["a", ...], which would take the old list as an empty one.
 	if strings.Contains(out, `["a",`) {
-		t.Errorf("unexpected [\"a\", ...] op — extractRangeData fall-through regression; output: %s", out)
+		t.Errorf("unexpected [\"a\", ...] op — the old list was taken as empty; output: %s", out)
 	}
 }
 

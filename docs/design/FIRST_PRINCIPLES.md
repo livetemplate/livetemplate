@@ -54,7 +54,7 @@
 
 - `internal/parse/`: Template parsing into constructs (parser.go, constructs.go, compile.go, hydrate.go)
 - `internal/build/`: Tree construction and operations (builder.go, tree_ops.go, fingerprint.go)
-- `internal/diff/`: Tree comparison and update generation (tree_compare.go, range_ops.go)
+- `internal/diff/`: Tree comparison and update generation (compare.go, list.go, payload.go)
 - `internal/observe/`: Production-ready logging and metrics
 - Core library: Orchestrates internal packages, provides public API
 - **Never mix concerns** - parsing doesn't diff, building doesn't parse

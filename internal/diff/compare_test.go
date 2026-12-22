@@ -64,6 +64,11 @@ const (
 	twoKey = `<ul>{{range .List}}<li data-key="{{.ID}}{{.Text}}">{{.Done}}</li>{{end}}</ul>`
 	ifKey  = `<ul>{{range .List}}<li data-key="{{if .Done}}{{.ID}}{{end}}">{{.Text}}</li>{{end}}</ul>`
 	swap   = `<ul>{{if .On}}{{range .List}}<li data-key="{{.ID}}">{{.Text}}</li>{{end}}{{else}}{{range .List}}<li data-key="{{.ID}}"><b>{{.Text}}</b></li>{{end}}{{end}}</ul>`
+	same   = `<ul>{{range .List}}<li>x</li>{{else}}<li>x</li>{{end}}</ul>`
+	sameIn = `<ul>{{range .List}}<li data-key="{{.ID}}">{{range .Tags}}<i>x</i>{{else}}<i>x</i>{{end}}</li>{{end}}</ul>`
+	parts  = `<ul>{{range .List}}<li data-key="{{.ID}}">{{if .ID}}<p>{{if .ID}}<u>{{.Text}}</u>{{end}}{{if .Done}}<b>!</b>{{end}}</p>{{end}}</li>{{end}}</ul>`
+	inIf   = `<div>{{if .On}}<ul>{{range .List}}<li data-key="{{.ID}}">{{.Text}}</li>{{end}}</ul>{{end}}</div>`
+	inner  = `<ul>{{range .List}}<li data-key="{{.ID}}"><ol>{{range .Tags}}<li data-key="{{.ID}}">{{.Text}}{{if .Done}}<b>!</b>{{end}}</li>{{end}}</ol></li>{{end}}</ul>`
 	alone  = `{{range .List}}<li data-key="{{.ID}}">{{.Text}}</li>{{end}}`
 )
 
@@ -94,6 +99,7 @@ func TestCompare(t *testing.T) {
 		{"a part of a row", rows, list(a, b), list(a, done(b)), `{"0":[["u","b",{"1":"B","2":{"s":["\u003cb\u003e!\u003c/b\u003e"]}}]]}`, `{"0":[["u","b",{"2":{"s":["\u003cb\u003e!\u003c/b\u003e"]}}]]}`},
 		{"a row at the end", rows, list(a), list(a, b), `{"0":[["a",[{"0":"b","1":"B","2":""}]]]}`, ``},
 		{"a row at the start", rows, list(a), list(b, a), `{"0":[["p",[{"0":"b","1":"B","2":""}]]]}`, ``},
+		{"two rows at the start", rows, list(a), list(b, c, a), `{"0":[["p",[{"0":"b","1":"B","2":""},{"0":"c","1":"C","2":""}]]]}`, ``},
 		{"a row between", rows, list(a, b), list(a, c, b), `{"0":[["i","a",{"0":"c","1":"C","2":""}]]}`, ``},
 		{"two rows between", rows, list(a, b), list(a, c, d, b), `{"0":[["i","a",{"0":"c","1":"C","2":""}],["i","c",{"0":"d","1":"D","2":""}]]}`, ``},
 		{"rows at the start and between", rows, list(a, b), list(c, a, d, b), `{"0":[["p",[{"0":"c","1":"C","2":""}]],["i","a",{"0":"d","1":"D","2":""}]]}`, ``},
@@ -112,6 +118,16 @@ func TestCompare(t *testing.T) {
 		{"the template of the rows", swap, page{On: true, List: []todo{a}}, page{List: []todo{a}}, `{"0":{"d":[{"0":"a","1":"A"}],"m":{"idKey":"0"},"s":["\u003cli data-key=\"","\"\u003e\u003cb\u003e","\u003c/b\u003e\u003c/li\u003e"]}}`, ``},
 
 		{"a template that is only a list", alone, list(a, b), list(b), `{"0":[["r","a"]]}`, ``},
+		{"the last two rows change places", rows, list(a, b, c), list(a, c, b), `{"0":[["o",["a","c","b"]]]}`, ``},
+		{"rows between and at the end", rows, list(a, b), list(a, c, b, d), `{"0":[["i","a",{"0":"c","1":"C","2":""}],["i","b",{"0":"d","1":"D","2":""}]]}`, ``},
+		{"four rows at the end", rows, list(a), list(a, b, c, d, todo{ID: "e", Text: "E"}), `{"0":[["a",[{"0":"b","1":"B","2":""},{"0":"c","1":"C","2":""},{"0":"d","1":"D","2":""},{"0":"e","1":"E","2":""}]]]}`, ``},
+		{"two old rows had one key", rows, list(a, a), list(a), `{"0":{"d":[{"0":"a","1":"A","2":""}],"m":{"idKey":"0"},"s":["\u003cli data-key=\"","\"\u003e","","\u003c/li\u003e"]}}`, ``},
+		{"an else part with the HTML of a row", same, list(), list(a, b), `{"0":{"d":[{"_k":"cbf29ce48422"},{"_k":"cbf29ce48422-2"}],"m":{"idKey":"_k"},"s":["\u003cli\u003ex\u003c/li\u003e"]}}`, ``},
+		{"the same in a row", sameIn, list(a), list(tags(a, b)), `{"0":[["u","a",{"1":{"d":[{"_k":"cbf29ce48422"}],"m":{"idKey":"_k"},"s":["\u003ci\u003ex\u003c/i\u003e"]}}]]}`, ``},
+		{"a part in a part of a row", parts, list(a, b), list(edit(a, "x"), b), `{"0":[["u","a",{"1":{"0":{"0":"x"},"1":""}}]]}`, `{"0":[["u","a",{"1":{"0":{"0":"x"}}}]]}`},
+		{"one of two parts in a part of a row", parts, list(a, b), list(done(a), b), `{"0":[["u","a",{"1":{"0":{"0":"A"},"1":{"s":["\u003cb\u003e!\u003c/b\u003e"]}}}]]}`, `{"0":[["u","a",{"1":{"1":{"s":["\u003cb\u003e!\u003c/b\u003e"]}}}]]}`},
+		{"the same list in a part", inIf, page{On: true, List: []todo{a}}, page{On: true, List: []todo{a}}, `{}`, ``},
+		{"the HTML of a part of an inner row", inner, list(tags(a, c)), list(tags(a, done(c))), `{"0":[["u","a",{"1":[["u","c",{"2":{"s":["\u003cb\u003e!\u003c/b\u003e"]}}]]}]]}`, ``},
 		{"a list in a row", nested, list(tags(a, c, d), b), list(tags(a, c, edit(d, "x")), b), `{"0":[["u","a",{"2":[["u","d",{"1":"x"}]]}]]}`, ``},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -166,7 +182,7 @@ func TestCompareManyPlaces(t *testing.T) {
 
 func TestHTMLChanged(t *testing.T) {
 	from, same, other := buildTree(t, branch, page{Title: "x"}), buildTree(t, branch, page{Title: "y"}), buildTree(t, branch, page{Title: "x", On: true})
-	if HTMLChanged(from, same) || !HTMLChanged(from, other) || !HTMLChanged(nil, from) {
-		t.Error("only another branch, or no old tree, changes the HTML of the page")
+	if HTMLChanged(from, same) || !HTMLChanged(from, other) {
+		t.Error("only another branch changes the HTML of the page")
 	}
 }

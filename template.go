@@ -250,11 +250,10 @@ type Template struct {
 	wrapperID              string
 	funcs                  template.FuncMap
 	mu                     sync.RWMutex // Protects mutable state fields below
-	lastHTML               string
-	lastTree               *treeNode // Store previous tree segments for comparison
-	dynamicTitle           bool      // the page's <title> holds template actions, so updates carry its text
-	lastTitle              string    // the title text this session last sent or rendered
-	titleSent              bool      // lastTitle has been sent or rendered once
+	lastTree               *treeNode    // Store previous tree segments for comparison
+	dynamicTitle           bool         // the page's <title> holds template actions, so updates carry its text
+	lastTitle              string       // the title text this session last sent or rendered
+	titleSent              bool         // lastTitle has been sent or rendered once
 	hasInitialTree         bool
 	fallbackLogged         bool                // this session has logged the build error that sends it to the HTML fallback
 	config                 Config              // Template configuration
@@ -1285,7 +1284,7 @@ func (t *Template) Clone() (*Template, error) {
 		wiredCollisionWarned: wiredCollisionWarned, // Share dedup store by pointer (app-global once-per-action warn)
 		precomputeAllow:      precomputeAllow,      // Share referenced-identifier set (immutable after parse)
 		attributeCensus:      attributeCensus,      // Share extracted lvt-* attribute census (immutable)
-		// Don't copy lastData, lastHTML, lastTree, etc. - start fresh per session
+		// Don't copy lastData, lastTree, etc. - start fresh per session
 	}
 	clone.metrics.Store(t.metrics.Load())
 
@@ -1865,77 +1864,42 @@ func (t *Template) generateInitialTreeWithoutRegistry(data interface{}, currentH
 		if t.wrapperID != "" {
 			content = compat.ExtractTemplateContent(currentHTML, t.wrapperID)
 		}
-		t.lastHTML = content
+		// hasInitialTree stays false, so the next render tries again and, while
+		// Build fails, sends the full page.
 		tree = build.CreateHTMLStructureBasedTree(content)
-		// Don't set hasInitialTree — subsequent renders must use the HTML fallback
-		// path (AnalyzeChangeAndCreateTree) since the AST path will fail again.
 	} else {
 		t.hasInitialTree = true
-		t.lastHTML = ""
 	}
 
 	// Store complete tree as the baseline for comparison
 	t.lastTree = tree
 
-	// NOTE: Caller is responsible for calling markAllStructuresAsSeen outside the lock
 	return tree
 }
 
-// generateDiffBasedTree creates tree based on diff analysis
-// NOTE: This method modifies template state. Caller must hold t.mu write lock.
-func (t *Template) generateDiffBasedTree(oldHTML, newHTML string, newData interface{}) (*treeNode, error) {
-	// Generate new complete tree for comparison
-	if t.hasInitialTree {
-		// MAIN PATH: tree generation uses t.templateStr (template source), not extracted
-		// rendered HTML. No html.Parse() extraction needed on this path.
-		// Note: t.lastHTML is intentionally not updated here — it holds stale data from
-		// the first render. This is safe because lastHTML is only consumed by the fallback
-		// path below, which is unreachable once hasInitialTree is true.
-		ctx := t.newBuildContext()
-
-		newTree, err := t.buildTreeWithCache(newData, ctx)
-		if err != nil {
-			return nil, fmt.Errorf("tree generation failed: %w", err)
-		}
-
-		m := t.metrics.Load()
-		start := m.Now()
-		changedTree := t.compareTreesAndGetChanges(t.lastTree, newTree)
-		if m != nil {
-			m.TreeDiffed(time.Since(start))
-			// The diff has already fingerprinted both roots, so this reads cached values.
-			if diff.HTMLChanged(t.lastTree, newTree) {
-				m.FingerprintMismatch()
-			}
-		}
-
-		if !changedTree.HasStatics() && !changedTree.HasDynamics() && !changedTree.HasRange() {
-			return build.NewTreeNode(), nil
-		}
-
-		t.lastTree = newTree
-
-		return changedTree, nil
-	}
-
-	// FALLBACK PATH: extract lazily (rare - only when hasInitialTree is false)
-	var oldContent, newContent string
-	if t.wrapperID != "" {
-		oldContent = compat.ExtractTemplateContent(oldHTML, t.wrapperID)
-		newContent = compat.ExtractTemplateContent(newHTML, t.wrapperID)
-	} else {
-		oldContent = oldHTML
-		newContent = newHTML
-	}
-
-	tree, err := build.AnalyzeChangeAndCreateTree(oldContent, newContent)
+// generateDiffBasedTree builds the new tree, returns its changes since the
+// server copy, and keeps it as the new copy. Caller must hold t.mu write lock.
+func (t *Template) generateDiffBasedTree(newData interface{}) (*treeNode, error) {
+	newTree, err := t.buildTreeWithCache(newData, t.newBuildContext())
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("tree generation failed: %w", err)
 	}
 
-	t.lastHTML = newContent
+	m := t.metrics.Load()
+	start := m.Now()
+	changedTree := t.compareTreesAndGetChanges(t.lastTree, newTree)
+	if m != nil {
+		m.TreeDiffed(time.Since(start))
+		if diff.HTMLChanged(t.lastTree, newTree) {
+			m.FingerprintMismatch()
+		}
+	}
 
-	return tree, nil
+	if !changedTree.HasDynamics() {
+		return build.NewTreeNode(), nil
+	}
+	t.lastTree = newTree
+	return changedTree, nil
 }
 
 // =============================================================================
@@ -1944,16 +1908,8 @@ func (t *Template) generateDiffBasedTree(oldHTML, newHTML string, newData interf
 
 // compareTreesAndGetChanges compares two trees and returns only changed dynamics
 func (t *Template) compareTreesAndGetChanges(oldTree, newTree *treeNode) *treeNode {
-	changes := diff.Compare(oldTree, newTree)
-	if diffCheck != nil {
-		diffCheck(oldTree, newTree, changes)
-	}
-	return changes
+	return diff.Compare(oldTree, newTree)
 }
-
-// diffCheck lets TestDiffSameBytes compare each update with the old code. It
-// goes with internal/olddiff.
-var diffCheck func(oldTree, newTree, changes *treeNode)
 
 // =============================================================================
 // Controller+State Pattern Handle
@@ -2282,7 +2238,7 @@ func (t *Template) buildTreeAndTitle(data interface{}, messages map[string]strin
 		tree = t.generateInitialTreeWithoutRegistry(dataWithLvt, currentHTML)
 	} else {
 		// Subsequent renders - use diffing approach
-		tree, treeErr = t.generateDiffBasedTree(t.lastHTML, currentHTML, dataWithLvt)
+		tree, treeErr = t.generateDiffBasedTree(dataWithLvt)
 	}
 
 	if treeErr != nil {

@@ -1362,7 +1362,7 @@ func TestFuzzThreeWayConditional_Property(t *testing.T) {
 }
 
 // Test: Static-only conditional blocks inside range items (bug b223ed8)
-// When PrepareTreeForClient strips statics, static-only conditional blocks
+// When an update leaves out static HTML, conditional blocks with only static HTML
 // like {{if eq .Priority "high"}}<span>High</span>{{end}} might be stripped entirely.
 const fuzzStaticOnlyConditionalInRangeTemplate = `<ul>
 {{range .Tasks}}

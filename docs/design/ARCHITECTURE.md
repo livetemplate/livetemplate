@@ -230,7 +230,7 @@ func haveSameKeys(keys1, keys2 []string) bool
 ### Tree Building
 - **Frequency:** Every render
 - **Complexity:** O(n) where n = data size
-- **Optimization:** Structure fingerprinting for O(1) statics decision
+- **Optimization:** Cached parse tree
 
 ### Tree Diffing
 - **Frequency:** Every update (not first render)
@@ -257,18 +257,17 @@ Client receives complete tree with statics:
 Client caches statics for reuse in subsequent updates.
 
 ### Subsequent Updates
-Server uses **fingerprint-based comparison** to determine if client needs statics:
+The server compares the new tree with its copy of the last tree, slot by slot (`internal/diff/compare.go :: Compare`). This function decides if the client needs the statics of a nested node again:
 
 ```go
-// Simple 4-case logic (inspired by Phoenix LiveView)
-func ClientNeedsStatics(oldTree, newTree *TreeNode) bool {
-    if oldTree == nil { return true }   // First render
-    if newTree == nil { return false }  // Removal
-    return CalculateStructureFingerprint(oldTree) != CalculateStructureFingerprint(newTree)
+func ownHTMLChanged(oldNode, newNode *TreeNode) bool {
+    return (oldNode.Range == nil) != (newNode.Range == nil) ||
+        len(oldNode.Dynamics) != len(newNode.Dynamics) ||
+        !slices.Equal(oldNode.Statics, newNode.Statics)
 }
 ```
 
-For a nested node in a dynamic slot, the server compares only the node's own statics and filled slots (`ownStructureChanged`), so a change further down is sent in its own slot instead of resending every ancestor. A node that holds a range keeps the fingerprint check.
+A change further down is found in its own slot, so it does not send every ancestor again.
 
 When structure is unchanged, client receives only changed dynamics:
 ```json
@@ -281,12 +280,10 @@ Client uses cached statics + new dynamics to rebuild DOM.
 
 **Bandwidth savings:** ~90% for typical updates (statics are the largest part)
 
-### Fingerprint-Based Optimization
-The fingerprint approach (v0.8.0+) replaces the previous registry-based tracking:
-- **O(1) comparison** instead of path-based registry lookups
-- **Simpler logic**: 4 cases vs 49+ state transitions
-- **No registry state**: Server compares fingerprints directly
-- **"When in doubt, send full tree"**: Safe fallback for edge cases
+### Structure Comparison
+- **No registry**: The server compares the statics of the two nodes directly
+- **One list algorithm**: A list is compared with the old value in the same slot. The algorithm is the same for both forms of the server copy: full rows, or a key and a hash for each row (`internal/diff/list.go :: compareList`)
+- **Full list as the fallback**: If operations cannot carry a change of a list, the server sends the full list
 
 ## Security Considerations
 

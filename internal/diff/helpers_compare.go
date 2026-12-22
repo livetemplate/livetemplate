@@ -49,12 +49,6 @@ func TreeNodeEqual(a, b *TreeNode) bool {
 	}
 
 	for i, aVal := range a.Dynamics {
-		if i >= len(b.Dynamics) {
-			if aVal != nil {
-				return false
-			}
-			continue
-		}
 		bVal := b.Dynamics[i]
 		if (aVal == nil) != (bVal == nil) {
 			return false
@@ -63,13 +57,6 @@ func TreeNodeEqual(a, b *TreeNode) bool {
 			return false
 		}
 	}
-	// Check b's extra entries beyond a's length for non-nil values
-	for i := len(a.Dynamics); i < len(b.Dynamics); i++ {
-		if b.Dynamics[i] != nil {
-			return false
-		}
-	}
-
 	if a.AutoKey != b.AutoKey {
 		return false
 	}

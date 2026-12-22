@@ -76,14 +76,14 @@ The TreeNode serializes to a flat JSON object. Custom JSON marshaling ensures th
 1. The `"s"` key MUST contain an array of strings representing static HTML/text segments, or, on the wire, an integer index into the message's statics table (§2.5)
 2. Numeric string keys (`"0"`, `"1"`, etc.) MUST be used for dynamic content slots
 3. The `"d"` key MUST be used exclusively for range construct data
-4. The `"f"` key contains the structure fingerprint (16 hex characters, MD5-based)
+4. The `"f"` key contains the structure fingerprint (16 hex characters, FNV-1a)
 5. The `"m"` key contains metadata such as the `idKey` for item identification
 6. Numeric keys MUST be ordered sequentially starting from `"0"`
 7. Empty dynamics MAY be represented as empty strings `""`
 
 ### 2.2 Structure Fingerprinting
 
-Structure fingerprints enable O(1) comparison to determine whether the client needs statics re-sent.
+A structure fingerprint is a hash of the static HTML of a tree, at every depth but not inside the items of a list. The server uses it to count the updates that change static HTML. It does not use it to decide what a slot needs (§4.2).
 
 **What gets fingerprinted:**
 - Statics arrays (the HTML template parts between dynamic slots)
@@ -95,16 +95,16 @@ Structure fingerprints enable O(1) comparison to determine whether the client ne
 - Dynamic values (two trees with identical structure but different content produce the same fingerprint)
 
 **Algorithm:**
-1. MD5 hash of the static structure, truncated to 64 bits (16 hex characters)
+1. FNV-1a hash of the static structure, truncated to 64 bits (16 hex characters)
 2. Lazy-computed and cached on first access via `GetStructureFingerprint()`
 3. Subsequent comparisons are O(1) using cached values
 
-**Decision flow:**
+**Statics of a nested node:** The server compares the node's own statics directly to decide if the client needs them again:
 ```go
-func ClientNeedsStatics(oldTree, newTree *TreeNode) bool {
-    if oldTree == nil { return true }   // First render
-    if newTree == nil { return false }  // Tree removed
-    return oldTree.GetStructureFingerprint() != newTree.GetStructureFingerprint()
+func ownHTMLChanged(oldNode, newNode *TreeNode) bool {
+    return (oldNode.Range == nil) != (newNode.Range == nil) ||
+        len(oldNode.Dynamics) != len(newNode.Dynamics) ||
+        !slices.Equal(oldNode.Statics, newNode.Statics)
 }
 ```
 
@@ -129,7 +129,7 @@ Example:
 #### Subsequent Renders (Updates)
 **MUST** include:
 - ONLY changed dynamic values
-- NO static arrays unless structure fingerprint differs from previous render
+- NO static arrays, unless the client does not have them (see New Structure Detection)
 - Empty object `{}` when no changes detected
 
 Example (only field "0" changed):
@@ -141,15 +141,15 @@ Example (only field "0" changed):
 
 #### New Structure Detection
 Include statics when:
-1. Field didn't exist in previous render
-2. Structure fingerprint changed (statics layout differs)
-3. Transition from non-TreeNode to TreeNode (e.g., empty string to nested structure)
+1. A nested node's own statics changed (for example, an `{{if}}` takes its other branch)
+2. Transition from non-TreeNode to TreeNode (e.g., empty string to nested structure)
+3. A list gets its first rows, or the full list is sent (§4.3)
 
 ### 2.4 Wire Format Optimization
 
-The `PrepareTreeForClient(node, clientHasStatics)` function implements wire format optimization:
-- First render (`clientHasStatics=false`): send everything as-is
-- Updates (`clientHasStatics=true`): strip statics and fingerprints to reduce payload
+The server keeps a copy of the last tree, and compares the new tree with it (§4.2):
+- First render: send the full tree with its statics
+- Updates: send only the changed slots. A nested node goes without its statics if its own statics did not change, and the node around it does not go in full
 
 Result: updates are typically ~10% the size of full renders since statics are the largest part.
 
@@ -370,9 +370,9 @@ The position in the statics array where the attribute is found determines which 
 **Content-based hashing fallback**: If the rows have no key attribute, a content-based hash (FNV-1a, 12 hex characters) is generated from the item's dynamic values. It is in `"_k"` too, and it is on no element of the page. This provides stable keys for items without explicit key attributes, but note that any content change will produce a new hash, resulting in remove+insert operations rather than updates. For best performance, use explicit key attributes (e.g., `data-key`).
 
 #### Append Operation
-Format: `["a", items, statics]` or `["a", items, statics, metadata]`
+Format: `["a", items]` or `["a", items, statics, metadata]`
 
-Appends items to the end of the list. O(1) on the client. The extended format with `metadata` is used for empty-to-items transitions where the client needs to initialize range state.
+Appends items to the end of the list. O(1) on the client. The extended format with `statics` and `metadata` is used for empty-to-items transitions where the client needs to initialize range state.
 
 Example (empty to items):
 ```json
@@ -381,17 +381,17 @@ Example (empty to items):
 
 Example (append to existing):
 ```json
-["a", [{"0": "3", "1": "Third"}], ["<li data-key=\"", "\">", "</li>"]]
+["a", [{"0": "3", "1": "Third"}]]
 ```
 
 #### Prepend Operation
-Format: `["p", items, statics]`
+Format: `["p", items]`
 
 Prepends items to the start of the list. O(1) on the client.
 
 Example:
 ```json
-["p", [{"0": "0", "1": "Zeroth"}], ["<li data-key=\"", "\">", "</li>"]]
+["p", [{"0": "0", "1": "Zeroth"}]]
 ```
 
 #### Insert Operation
@@ -417,17 +417,16 @@ Example:
 #### Update Operation
 Format: `["u", itemId, changes]`
 
-The `changes` object MAY include unchanged fields and MUST include every dynamic
-position present on either the old or new item, **except the key position** —
-the key is encoded by `itemId` itself and MUST NOT appear inside `changes`.
-Absent positions are encoded as the empty string `""`.
+The `changes` object MUST include every dynamic position that changed, and MAY
+include positions that did not change. A position that is empty now has the empty
+string `""`. If the key is the whole value of one slot of the item itself, it is in
+`itemId` and not in `changes`. If the element with the key is inside an `{{if}}`, a
+`{{with}}` or a `{{template}}` of the item, `changes` can have the key too.
 
-**Consumer contract:** the receiver MUST treat `["u"]` as a full snapshot —
-replace the item's non-key dynamics with the `changes` object, do not merge
-only the keys present in the payload. A partial-merge implementation will
-display stale values on positions that should have been cleared.
+**Consumer contract:** the receiver MUST put each value of `changes` into the
+item, and MUST keep each position that is not in `changes`.
 
-Example (key at position 0; full snapshot of positions 1–2):
+Example (key at position 0, positions 1 and 2 are sent):
 ```json
 ["u", "item-1", {"1": "Author A", "2": "Updated Text"}]
 ```
@@ -467,11 +466,11 @@ The system selects operations based on the detected pattern:
 4. **Empty to items**: Append with statics and metadata `["a", items, statics, metadata]`
 5. **Items at specific positions**: Individual `["i", ...]` insert operations
 6. **Content + order change**: Update operations followed by `["o", ...]`
-7. **Complex patterns** (many keys changing simultaneously): Falls back to full tree replacement
+7. **New items in more than three separate places**: The full list is sent. New items that stand together are one place
 
 #### Statics in Operations
 
-Append, prepend, and insert operations include statics when the client hasn't seen the range structure before. When the client has the statics cached (structure fingerprint unchanged), statics are stripped from operations.
+Only the append that gives an empty list its first items carries the row statics, because the client has not seen an item yet. In every other case the client has the row statics, and no operation carries them.
 
 ### 3.5 Variable Context
 
@@ -491,56 +490,47 @@ Each item gets title from root context.
 
 ### 4.1 Structure Fingerprinting
 
-1. Calculate MD5 hash of static structure only (not dynamic values)
+1. Calculate FNV-1a hash of static structure only (not dynamic values)
 2. Truncate to 64 bits (16 hex characters) for compact representation
 3. Cache fingerprint on first access (lazy computation)
-4. Compare fingerprints for O(1) structure change detection
+4. Compare the fingerprints of two trees to find if static HTML changed, at any depth but not inside the items of a list
 
 ### 4.2 Tree Comparison
 
-The main orchestrator `CompareTreesAndGetChangesWithPath()` coordinates the comparison:
+The function `Compare()` compares the new tree with the server copy of the last tree, slot by slot. Both trees come from one template, so they have the same slots. For each slot, the first case that fits decides:
 
 ```
-1. Handle top-level range constructs:
-   - Both ranges (matched): Generate differential operations
-   - else→range: Return full new tree (structure changed)
-   - range→else: Return full new tree (structure changed)
-
-2. Detect structural changes:
-   - Compare structure fingerprints via ClientNeedsStatics()
-   - If structure changed AND dynamic field keys differ: return full new tree
-
-3. Compare dynamic segments:
-   For each dynamic field in newTree:
-     - New field: Include with statics (client hasn't seen it)
-     - Changed field: Recursively compare (primitives, TreeNodes, ranges)
-     - Unchanged field: Skip (not included in update)
+1. The two values are equal: send nothing
+2. One of the two values is text: send the new value, a node with its statics
+3. Both values are lists: send the operations of §4.3, or the full list
+4. The node's own statics or number of slots changed, or only one of the
+   two nodes is a list: send the new node with its statics
+5. Otherwise: compare the slots of the two nodes, and send only the changes
 ```
 
 ### 4.3 Range Differential Algorithm
 
-The `GenerateRangeDifferentialOperations()` function generates minimal operations:
+The function `compareList()` compares a list with the old value in the same slot. The server copy has the old items in one of two forms: the full items, or a key and a hash for each item. The algorithm is the same for both forms:
 
 ```
-1. Extract range data (items, statics, metadata) from old and new values
-2. Extract item keys using statics-based key detection
+1. Send the full list if one of these is true:
+   - The two lists have different row statics, or their keys are in different
+     slots. An empty list has no row statics, so it fits each list
+   - Two items in one list have the same key
+   - New items are in more than three separate places
 
-3. Check for pure reordering:
-   - Same items, different order → return ["o", newKeys]
-
-4. Check for complex insertion patterns:
-   - If too many keys changed simultaneously → return empty (triggers full replacement)
-
-5. Generate operations in order:
+2. Generate operations in order:
    a. Removals: ["r", itemId] for items in old but not new
    b. Updates: ["u", itemId, changes] for items with changed fields
-   c. Insertions: Pattern-detected (append/prepend/individual insert)
+   c. Insertions: append, prepend, or individual inserts
+   d. Order: ["o", newKeys] if the items in both lists changed places
 
-6. Check for combined content + order changes:
-   - If same key set but different order → append ["o", newKeys]
-
-7. Strip statics if client has them cached (fingerprint unchanged)
+3. Send the full list if an update cannot carry the change of an item, for
+   example when a list inside the item must go in full and the static HTML of
+   the item did not change
 ```
+
+With a hash for each item, the server cannot tell which value changed. Then `changes` has all values of the item, except the key, if one slot of the item itself is the whole key attribute.
 
 ## 5. Validation Rules
 
@@ -552,10 +542,10 @@ The `GenerateRangeDifferentialOperations()` function generates minimal operation
 - Range nodes with identifiable items MUST include `"m"` metadata
 
 ### 5.2 Update Validation
-- MUST NOT contain `"s"` for structures with unchanged fingerprints
+- MUST NOT contain `"s"` for a nested node whose own statics did not change, except inside a full list, a new item, or a node that goes with its own statics
 - MUST contain ONLY changed dynamics
 - Range operations MUST be granular (not full list replacement) when possible
-- MUST include statics when structure fingerprint differs from previous render
+- MUST include the statics of a nested node when its own statics changed
 
 ### 5.3 Structural Invariants
 - Numeric keys MUST be sequential from "0"
@@ -589,8 +579,8 @@ The `GenerateRangeDifferentialOperations()` function generates minimal operation
 - Invalid updates: Client rejects, requests full render
 
 ### 7.3 Range Operation Fallback
-- Complex insertion patterns (many keys changing simultaneously): Return empty operations, triggering full tree replacement by the caller
-- This avoids generating partial operations (e.g., removals without matching insertions)
+- If operations cannot carry the change of a list (§4.3), the server sends the full list and none of the operations
+- This avoids partial operations (e.g., removals without matching insertions)
 
 ## 8. Examples
 
@@ -623,7 +613,7 @@ Range operations are set directly at the dynamic position (not wrapped in a `{"d
 ```json
 {
   "1": [
-    ["a", [{"0": "item-2", "1": "Second task"}], ["<li data-key=\"", "\">", "</li>"]]
+    ["a", [{"0": "item-2", "1": "Second task"}]]
   ]
 }
 ```
@@ -654,7 +644,7 @@ Range operations are set directly at the dynamic position (not wrapped in a `{"d
 3. Range operations are granular
 4. Empty-to-content transition uses append with statics
 5. Content-to-empty transition clears range
-6. Structure fingerprint changes trigger statics re-send
+6. A change of a node's own statics sends the statics again
 7. Conditional branch changes send new branch content
 
 ### 9.2 Fuzz Testing Requirements
@@ -724,10 +714,10 @@ Range operations are set directly at the dynamic position (not wrapped in a `{"d
       "items": [
         { "const": "a" },
         { "type": "array", "description": "Items to append" },
-        { "description": "Statics (item template)" },
-        { "type": "object", "description": "Metadata (optional, for empty→items)" }
+        { "description": "Statics (item template), only for empty→items" },
+        { "type": "object", "description": "Metadata, only for empty→items" }
       ],
-      "minItems": 3,
+      "minItems": 2,
       "maxItems": 4
     },
     {
@@ -735,11 +725,10 @@ Range operations are set directly at the dynamic position (not wrapped in a `{"d
       "type": "array",
       "items": [
         { "const": "p" },
-        { "type": "array", "description": "Items to prepend" },
-        { "description": "Statics (item template)" }
+        { "type": "array", "description": "Items to prepend" }
       ],
-      "minItems": 3,
-      "maxItems": 3
+      "minItems": 2,
+      "maxItems": 2
     },
     {
       "description": "Insert operation (item at specific position)",

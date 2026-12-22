@@ -375,10 +375,6 @@ func TestUpdateSpecification_RangeOperations(t *testing.T) {
 				}
 			},
 		},
-		// Kept-item content changes take the full-tree fallback (no per-item ["u"]
-		// producer for het ranges). Coverage in internal/diff:
-		// TestGenerateRangeDifferentialOperations_KeptItemContentChange_FallsBack
-		// and TestGenerateRangeDifferentialOperations_StructuralAndContent_FallsBack.
 		{
 			name: "reorder",
 			initial: []Item{

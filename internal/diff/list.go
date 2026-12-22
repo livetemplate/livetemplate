@@ -159,25 +159,24 @@ func updateRows(l *list, ops []interface{}) (_ []interface{}, ok bool) {
 // updateFromHash returns all values of a row that changed, because a hash does
 // not tell which value changed. The key stays, so its slot is not sent.
 func updateFromHash(old *RangeStreamState, at int, row *TreeNode, keySlot int) map[string]interface{} {
-	var known *TreeNode // the HTML that the client has for the parts of a row
-	if build.CalculateStaticsFingerprint(row) != old.Fingerprint {
-		known = old.Exemplar
-	} else if keys.ItemHashUint64(row.Dynamics) == old.Hashes[at] {
+	if keys.ItemHashUint64(row.Dynamics) == old.Hashes[at] && build.CalculateStaticsFingerprint(row) == old.Fingerprint {
 		return nil
 	}
-	return allValues(row.Dynamics, keySlot, known)
+	return allValues(row.Dynamics, keySlot, old.Exemplar)
 }
 
 // updateFromRow returns the values of a row that changed.
 func updateFromRow(old, row *TreeNode) (payload map[string]interface{}, ok bool) {
-	sameHTML := build.CalculateStaticsFingerprint(row) == build.CalculateStaticsFingerprint(old)
-	if sameHTML && keys.ItemHashUint64(row.Dynamics) == keys.ItemHashUint64(old.Dynamics) {
+	if TreeNodeEqual(old, row) {
 		return nil, true
 	}
 	payload = Compare(old, row).ToMap()
 	// A list in the row that must go in full brings the HTML of its rows, which
-	// an update does not carry.
-	return payload, len(payload) > 0 && (!sameHTML || !containsUnexplainedStatics(payload))
+	// an update carries only when the HTML of the row changed too.
+	if holdsHTML(payload) && build.CalculateStaticsFingerprint(row) == build.CalculateStaticsFingerprint(old) {
+		return nil, false
+	}
+	return payload, len(payload) > 0
 }
 
 // textKeySlot is the slot of the key when no other slot is in the key

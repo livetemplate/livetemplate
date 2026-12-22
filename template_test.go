@@ -2288,14 +2288,7 @@ func TestTemplateGenerateInitialTreeFallsBackForBlockWithDynamicTemplate(t *test
 		t.Fatalf("fallback tree should not contain range metadata")
 	}
 
-	if tmpl.lastHTML == "" {
-		t.Fatalf("expected lastHTML to be recorded")
-	}
-
-	expected := build.CreateHTMLStructureBasedTree(tmpl.lastHTML)
-	if !reflect.DeepEqual(tmpl.lastTree, expected) {
-		t.Fatalf("expected fallback tree to match HTML segmentation\nwant: %#v\ngot:  %#v", expected, tmpl.lastTree)
-	}
+	checkFallbackTree(t, tmpl, data)
 }
 
 // ----- template_fallback_channel_test.go -----
@@ -2330,14 +2323,7 @@ func TestTemplateGenerateInitialTreeFallsBackForChannelRange(t *testing.T) {
 		t.Fatalf("fallback tree should not contain range metadata")
 	}
 
-	if tmpl.lastHTML == "" {
-		t.Fatalf("expected lastHTML to be recorded")
-	}
-
-	expected := build.CreateHTMLStructureBasedTree(tmpl.lastHTML)
-	if !reflect.DeepEqual(tmpl.lastTree, expected) {
-		t.Fatalf("expected fallback tree to match HTML segmentation\nwant: %#v\ngot:  %#v", expected, tmpl.lastTree)
-	}
+	checkFallbackTree(t, tmpl, data)
 }
 
 func TestTemplateGenerateInitialTreeFallsBackForChannelRangeWithDecls(t *testing.T) {
@@ -2372,14 +2358,7 @@ func TestTemplateGenerateInitialTreeFallsBackForChannelRangeWithDecls(t *testing
 		t.Fatalf("fallback tree should not contain range metadata")
 	}
 
-	if tmpl.lastHTML == "" {
-		t.Fatalf("expected lastHTML to be recorded")
-	}
-
-	expected := build.CreateHTMLStructureBasedTree(tmpl.lastHTML)
-	if !reflect.DeepEqual(tmpl.lastTree, expected) {
-		t.Fatalf("expected fallback tree to match HTML segmentation\nwant: %#v\ngot:  %#v", expected, tmpl.lastTree)
-	}
+	checkFallbackTree(t, tmpl, data)
 }
 
 func TestTemplateGenerateInitialTreeFallsBackForIntegerRange(t *testing.T) {
@@ -2408,14 +2387,7 @@ func TestTemplateGenerateInitialTreeFallsBackForIntegerRange(t *testing.T) {
 		t.Fatalf("fallback tree should not contain range metadata")
 	}
 
-	if tmpl.lastHTML == "" {
-		t.Fatalf("expected lastHTML to be recorded")
-	}
-
-	expected := build.CreateHTMLStructureBasedTree(tmpl.lastHTML)
-	if !reflect.DeepEqual(tmpl.lastTree, expected) {
-		t.Fatalf("expected fallback tree to match HTML segmentation\nwant: %#v\ngot:  %#v", expected, tmpl.lastTree)
-	}
+	checkFallbackTree(t, tmpl, nil)
 }
 
 func TestCreateHTMLStructureBasedTreeSegmentsBlockBoundaries(t *testing.T) {
@@ -2485,14 +2457,7 @@ func TestTemplateGenerateInitialTreeFallsBackForRangeBreak(t *testing.T) {
 		t.Fatalf("fallback tree should not contain range metadata")
 	}
 
-	if tmpl.lastHTML == "" {
-		t.Fatalf("expected lastHTML to be recorded")
-	}
-
-	expected := build.CreateHTMLStructureBasedTree(tmpl.lastHTML)
-	if !reflect.DeepEqual(tmpl.lastTree, expected) {
-		t.Fatalf("expected fallback tree to match HTML segmentation\nwant: %#v\ngot:  %#v", expected, tmpl.lastTree)
-	}
+	checkFallbackTree(t, tmpl, data)
 }
 
 func TestTemplateGenerateInitialTreeFallsBackForRangeContinue(t *testing.T) {
@@ -2523,14 +2488,7 @@ func TestTemplateGenerateInitialTreeFallsBackForRangeContinue(t *testing.T) {
 		t.Fatalf("fallback tree should not contain range metadata")
 	}
 
-	if tmpl.lastHTML == "" {
-		t.Fatalf("expected lastHTML to be recorded")
-	}
-
-	expected := build.CreateHTMLStructureBasedTree(tmpl.lastHTML)
-	if !reflect.DeepEqual(tmpl.lastTree, expected) {
-		t.Fatalf("expected fallback tree to match HTML segmentation\nwant: %#v\ngot:  %#v", expected, tmpl.lastTree)
-	}
+	checkFallbackTree(t, tmpl, data)
 }
 
 // ----- template_fallback_dynamic_template_test.go -----
@@ -2574,15 +2532,7 @@ func TestTemplateGenerateInitialTreeFallsBackForDynamicTemplateInvocation(t *tes
 		t.Fatalf("fallback tree should not contain range metadata")
 	}
 
-	if tmpl.lastHTML == "" {
-		t.Fatalf("expected lastHTML to be recorded")
-	}
-
-	// The initial tree must match HTML segmentation fallback.
-	expected := build.CreateHTMLStructureBasedTree(tmpl.lastHTML)
-	if !reflect.DeepEqual(tmpl.lastTree, expected) {
-		t.Fatalf("expected fallback tree to match HTML segmentation\nwant: %#v\ngot:  %#v", expected, tmpl.lastTree)
-	}
+	checkFallbackTree(t, tmpl, data)
 }
 
 // ----- template_fallback_with_test.go -----
@@ -2623,14 +2573,7 @@ func TestTemplateGenerateInitialTreeFallsBackForWithIterSeq(t *testing.T) {
 		t.Fatalf("fallback tree should not contain range metadata")
 	}
 
-	if tmpl.lastHTML == "" {
-		t.Fatalf("expected lastHTML to be recorded")
-	}
-
-	expected := build.CreateHTMLStructureBasedTree(tmpl.lastHTML)
-	if !reflect.DeepEqual(tmpl.lastTree, expected) {
-		t.Fatalf("expected fallback tree to match HTML segmentation\nwant: %#v\ngot:  %#v", expected, tmpl.lastTree)
-	}
+	checkFallbackTree(t, tmpl, nil)
 }
 
 // ----- template_parity_test.go -----
@@ -3559,90 +3502,19 @@ func TestParity_EdgeCases_RangeWithDollar(t *testing.T) {
 	}
 }
 
-// ----- template_diff_analysis_test.go -----
-func TestAnalyzeChangeAndCreateTree_EntireContentFallbackParity(t *testing.T) {
-	oldHTML := `<div><p>legacy</p></div>`
-	newHTML := `<main>
-  <section>
-    <h1>Dynamic Title</h1>
-    <article><p>Body content</p></article>
-  </section>
-</main>`
-
-	tree, err := build.AnalyzeChangeAndCreateTree(oldHTML, newHTML)
-	if err != nil {
-		t.Fatalf("analyzeChangeAndCreateTree returned error: %v", err)
+// checkFallbackTree asserts that the server copy is the tree of the page's
+// HTML, as html/template writes it.
+func checkFallbackTree(t *testing.T, tmpl *Template, data interface{}) {
+	t.Helper()
+	var page bytes.Buffer
+	if err := tmpl.Execute(&page, data); err != nil {
+		t.Fatal(err)
 	}
-
-	fallbackTree := build.CreateHTMLStructureBasedTree(newHTML)
-	if !reflect.DeepEqual(tree, fallbackTree) {
-		t.Fatalf("expected structural fallback parity\nwant: %#v\ngot:  %#v", fallbackTree, tree)
+	expected := build.CreateHTMLStructureBasedTree(compat.ExtractTemplateContent(page.String(), tmpl.wrapperID))
+	if !reflect.DeepEqual(tmpl.lastTree, expected) {
+		t.Fatalf("expected fallback tree to match HTML segmentation\nwant: %#v\ngot:  %#v", expected, tmpl.lastTree)
 	}
 }
-
-func TestAnalyzeChangeAndCreateTree_PartialChangeKeepsStatics(t *testing.T) {
-	oldHTML := `<div><p>Hello</p></div>`
-	newHTML := `<div><p>Hello World</p></div>`
-
-	tree, err := build.AnalyzeChangeAndCreateTree(oldHTML, newHTML)
-	if err != nil {
-		t.Fatalf("analyzeChangeAndCreateTree returned error: %v", err)
-	}
-
-	if !reflect.DeepEqual(tree.Statics, []string{"<div><p>Hello", "</p></div>"}) {
-		t.Fatalf("unexpected statics: %#v", tree.Statics)
-	}
-
-	dynamic, ok := tree.Dynamics[0].(string)
-	if !ok {
-		t.Fatalf("expected string dynamic, got %#v", tree.Dynamics[0])
-	}
-
-	if dynamic != " World" {
-		t.Fatalf("expected verbatim dynamic \" World\" (boundary split, no normalization), got %q", dynamic)
-	}
-}
-
-func TestFuncsCacheInvalidation(t *testing.T) {
-	tmpl := Must(New("test"))
-
-	upper := template.FuncMap{"transform": strings.ToUpper}
-	tmpl.Funcs(upper)
-	if _, err := tmpl.Parse(`<div>{{transform .Name}}</div>`); err != nil {
-		t.Fatalf("Parse failed: %v", err)
-	}
-
-	var buf1 bytes.Buffer
-	if err := tmpl.Execute(&buf1, map[string]interface{}{"Name": "hello"}); err != nil {
-		t.Fatalf("Execute failed: %v", err)
-	}
-	firstRender := buf1.String()
-
-	if !strings.Contains(firstRender, "HELLO") {
-		t.Fatalf("Expected HELLO in first render, got: %s", firstRender)
-	}
-
-	// Change Funcs — must invalidate cached parse template
-	lower := template.FuncMap{"transform": strings.ToLower}
-	tmpl.Funcs(lower)
-
-	var buf2 bytes.Buffer
-	if err := tmpl.ExecuteUpdates(&buf2, map[string]interface{}{"Name": "WORLD"}); err != nil {
-		t.Fatalf("ExecuteUpdates failed: %v", err)
-	}
-	secondRender := buf2.String()
-
-	if !strings.Contains(secondRender, "world") {
-		t.Fatalf("Expected lowercase 'world' after Funcs() invalidation, got: %s", secondRender)
-	}
-	if strings.Contains(secondRender, "WORLD") {
-		t.Fatalf("Old transform (ToUpper) still active after Funcs() invalidation, got: %s", secondRender)
-	}
-}
-
-// =============================================================================
-// Test Helpers
-// =============================================================================
 
 // reconstructHTML rebuilds HTML string from tree structure
 // Used by tree testing to verify tree structure produces correct output

@@ -6,10 +6,10 @@ import (
 	"github.com/livetemplate/livetemplate/internal/build"
 )
 
-// TestPrepareAgainst pins how a reshaped stream-mode item's nested node is
+// TestValueAgainst pins how a reshaped stream-mode item's nested node is
 // encoded: statics stripped where the exemplar's slot has the same shape (the
 // client has them), kept anywhere the shape is new.
-func TestPrepareAgainst(t *testing.T) {
+func TestValueAgainst(t *testing.T) {
 	p := &TreeNode{Statics: []string{"<p>", "</p>"}, Dynamics: []interface{}{"x"}}
 	same := &TreeNode{Statics: []string{"<p>", "</p>"}, Dynamics: []interface{}{"old"}}
 	other := &TreeNode{Statics: []string{"<em>", "</em>"}, Dynamics: []interface{}{"x"}}
@@ -35,14 +35,14 @@ func TestPrepareAgainst(t *testing.T) {
 		{"the exemplar slot holds a range", ranged, true},
 		{"the exemplar slot has the same statics", same, false},
 	} {
-		if got := hasStatics(prepareAgainst(p, tc.ref)); got != tc.want {
+		if got := hasStatics(valueAgainst(p, tc.ref)); got != tc.want {
 			t.Errorf("%s: statics kept = %v, want %v", tc.name, got, tc.want)
 		}
 	}
 	// Same shape at the top, a flip one level down: only the inner node keeps statics.
 	outer := &TreeNode{Statics: []string{"<div>", "</div>"}, Dynamics: []interface{}{p}}
 	refOuter := &TreeNode{Statics: []string{"<div>", "</div>"}, Dynamics: []interface{}{""}}
-	got, _ := prepareAgainst(outer, refOuter).(map[string]interface{})
+	got, _ := valueAgainst(outer, refOuter).(map[string]interface{})
 	if got == nil || hasStatics(got) || !hasStatics(got["0"]) {
 		t.Errorf("want the outer node stripped and the inner one with statics, got %#v", got)
 	}

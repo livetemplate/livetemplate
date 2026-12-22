@@ -6,28 +6,7 @@ import (
 	"github.com/livetemplate/livetemplate/internal/keys"
 )
 
-// FindKeyPositionFromStatics parses the statics array to find which position contains the key.
-// Supports both []string and []interface{} formats for backward compatibility.
-func FindKeyPositionFromStatics(statics interface{}) int {
-	if staticsArr, ok := statics.([]string); ok {
-		return keyPosition(staticsArr)
-	}
-
-	if staticsArr, ok := statics.([]interface{}); ok {
-		stringSlice := make([]string, 0, len(staticsArr))
-		for _, static := range staticsArr {
-			if staticStr, ok := static.(string); ok {
-				stringSlice = append(stringSlice, staticStr)
-			} else {
-				stringSlice = append(stringSlice, "")
-			}
-		}
-		return keyPosition(stringSlice)
-	}
-
-	return -1
-}
-
+// keyPosition returns the slot that has the key of a row, or -1.
 func keyPosition(statics []string) int {
 	if i, _, ok := keys.FindKeyAttr(statics); ok {
 		return i
@@ -36,9 +15,8 @@ func keyPosition(statics []string) int {
 }
 
 // GetItemKey extracts the key from a range item using the statics structure.
-func GetItemKey(item interface{}, statics interface{}) (string, bool) {
-	keyPos := FindKeyPositionFromStatics(statics)
-	return getItemKeyWithPos(item, keyPos)
+func GetItemKey(item interface{}, statics []string) (string, bool) {
+	return getItemKeyWithPos(item, keyPosition(statics))
 }
 
 // getItemKeyWithPos extracts the key using pre-computed key position.
@@ -65,7 +43,7 @@ func getItemKeyWithPos(item interface{}, keyPos int) (string, bool) {
 		}
 	}
 
-	return GenerateItemHash(itemNode), true
+	return keys.GenerateItemHashFromSlice(itemNode.Dynamics), true
 }
 
 // hasNoText reports a nested node that writes nothing.
@@ -80,14 +58,4 @@ func hasNoText(v interface{}) bool {
 			!slices.ContainsFunc(v.Dynamics, func(d interface{}) bool { return !hasNoText(d) })
 	}
 	return false
-}
-
-// GenerateItemHash creates a stable hash for a range item based on its content.
-// Uses FNV-1a hash for fast, non-cryptographic content fingerprinting.
-func GenerateItemHash(item interface{}) string {
-	itemNode, ok := item.(*TreeNode)
-	if !ok {
-		return ""
-	}
-	return keys.GenerateItemHashFromSlice(itemNode.Dynamics)
 }

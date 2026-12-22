@@ -107,7 +107,7 @@ type TreeNode struct {
 
 // GetStructureFingerprint returns the structure fingerprint, computing and caching if needed.
 // The structure fingerprint is based only on static structure, not dynamic values.
-// This enables O(1) comparison for determining if client needs statics re-sent.
+// A metric counts the updates that change it. It does not decide what is sent.
 // Safe for concurrent use.
 func (t *TreeNode) GetStructureFingerprint() string {
 	if t == nil {
@@ -140,8 +140,7 @@ type RangeData struct {
 
 	// Statics are the static HTML parts for rendering range items.
 	// All items share the same statics (homogeneous ranges).
-	// For heterogeneous ranges (items with different statics), the fingerprint-based
-	// diff will detect structure changes and trigger a full tree send.
+	// Other statics than those of the old list send the full list.
 	Statics []string
 
 	// StreamState, when non-nil, indicates this RangeData is in stream mode:
@@ -162,8 +161,8 @@ func (rd *RangeData) IsStreamMode() bool {
 
 // RangeStreamState holds the per-range snapshot used by stream-mode range
 // diffing in place of full per-item TreeNodes: the item keys in render order,
-// the per-item content hashes parallel to those keys, and a homogeneity
-// fingerprint to detect het-range fallback.
+// the per-item content hashes parallel to those keys, and the shape that all
+// rows had.
 type RangeStreamState struct {
 	// Keys holds the item keys in render order; parallel to Hashes.
 	Keys []string
@@ -171,7 +170,8 @@ type RangeStreamState struct {
 	// Hashes is the per-item FNV-1a 64-bit content hash; parallel to Keys.
 	Hashes []uint64
 
-	// Fingerprint is the homogeneity-check snapshot; mismatch on a later render triggers het-range fallback.
+	// Fingerprint is the shape that all rows had. A row with another shape gets
+	// the HTML of its changed parts, found with Exemplar.
 	Fingerprint string
 
 	// Exemplar is the shape of one item (statics and nested structure, no values)

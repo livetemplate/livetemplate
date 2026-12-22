@@ -27,7 +27,7 @@ func createEmptyTree(ctx *Context) *TreeNode {
 
 // contextWithStatics returns a context that always includes statics for
 // internal use. Range items ALWAYS need statics collected internally for
-// detectIDKey, Range.Statics, and handleEmptyToItemsTransition.
+// detectIDKey and Range.Statics.
 //
 // The returned *Context is treated as immutable by walkAST and all parse-
 // layer callees: every ctx-field access is a read of ctx.ShouldIncludeStatics

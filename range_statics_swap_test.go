@@ -103,7 +103,7 @@ func TestRangeStatics_FullContentSwap_NoPerRowStatics(t *testing.T) {
 	}
 }
 
-// Growing the list must not re-emit per-row statics. n == 0: this template has only string dynamics, so PrepareTreeForClient strips nothing at the item level; op-envelope statics get stripped separately by fingerprint match.
+// A longer list must not send the HTML of its rows again.
 func TestRangeStatics_GrowCountDelta_NoPerRowStatics(t *testing.T) {
 	tmplStr := `<div class="diff">{{range .Lines}}<div class="line-row" data-key="{{.ID}}"><span class="kind">{{.Kind}}</span><span class="ln">{{.LineNo}}</span><span class="content">{{.HighlightedContent}}</span></div>{{end}}</div>`
 

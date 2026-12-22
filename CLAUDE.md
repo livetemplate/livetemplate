@@ -142,21 +142,34 @@ The library implements a critical optimization per the tree-update-specification
 - **First Render**: Tree includes complete static structure (`"s"` arrays) + all dynamics
 - **Updates**: Tree includes ONLY changed dynamics, NO statics (client has them cached)
 
-This is implemented by `PrepareTreeForClient(node, clientHasStatics)` which:
-1. Takes a fully-built tree (WITH statics, needed for comparison consistency)
-2. Returns a wire-format tree (WITHOUT statics if client has cached them)
+This is implemented by `Compare(oldTree, newTree)` (`internal/diff/compare.go`), which:
+1. Takes two full trees WITH statics: the server copy of what the client has, and the new tree
+2. Returns only the slots that changed. A nested node goes WITHOUT its statics if its own statics did not change and the node around it does not go in full
 3. Implements spec requirement: "Updates MUST include ONLY changed dynamics"
 
 **Key Architectural Points**:
 - Trees are ALWAYS generated WITH statics (ensures consistent comparison)
-- Comparison logic (`compareTreesAndGetChanges`) determines what changed
-- `PrepareTreeForClient` removes statics before wire transmission
+- `compareSlot` decides what the client needs for one slot. The first case that fits decides
+- A list is compared with the old value in the same slot (`internal/diff/list.go :: compareList`). There is one list algorithm for both forms of the server copy: full rows, or a key and a hash for each row
 - This is NOT a "reactive fix" - it's the correct implementation of specification
 - Result: Updates are ~10% the size of full renders (statics are largest part)
 
-### Fingerprint-Based Structure Comparison
+### Structure Comparison
 
-The system uses FNV-1a structure fingerprints to decide whether statics need to be resent. This replaced an earlier per-path `ClientStructureRegistry` approach (removed in [PR #86](https://github.com/livetemplate/livetemplate/pull/86)) that was more complex and harder to debug.
+The server compares the statics of two nodes directly to decide if the client needs them again. It keeps no registry of the statics that the client has ([PR #86](https://github.com/livetemplate/livetemplate/pull/86) removed `ClientStructureRegistry`).
+
+**Decision flow** (`internal/diff/compare.go`):
+```go
+func ownHTMLChanged(oldNode, newNode *TreeNode) bool {
+    return (oldNode.Range == nil) != (newNode.Range == nil) ||
+        len(oldNode.Dynamics) != len(newNode.Dynamics) ||
+        !slices.Equal(oldNode.Statics, newNode.Statics)
+}
+```
+
+`ownHTMLChanged` looks only at the node itself. A change further down is found in its own slot, so an `{{if}}` that changes deep in the page does not send every ancestor again. For two lists, `rowHTMLChanged` compares the statics of the rows. If they differ, the server sends the full list.
+
+**Fingerprints** are FNV-1a hashes of the static structure. `HTMLChanged` compares the structure fingerprints of the two root nodes for the metric `livetemplate_fingerprint_mismatches_total`. They do not decide what the server sends. A second hash, `CalculateStaticsFingerprint`, finds a list row whose shape changed.
 
 **What gets fingerprinted** (`internal/build/fingerprint.go`):
 - Statics arrays (the HTML template parts between dynamic slots)
@@ -165,32 +178,13 @@ The system uses FNV-1a structure fingerprints to decide whether statics need to 
 - Range statics (item template structure)
 - NOT dynamic values — two trees with identical structure but different content produce the same fingerprint
 
-**Decision flow** (`internal/diff/tree_compare.go`):
-```go
-func ClientNeedsStatics(oldTree, newTree *TreeNode) bool {
-    // First render: no previous tree -> must send statics
-    if oldTree == nil { return true }
-    // Removal: new tree is gone -> no statics needed
-    if newTree == nil { return false }
-    // Compare structure fingerprints for non-nil trees
-    oldFP := oldTree.GetStructureFingerprint()
-    newFP := newTree.GetStructureFingerprint()
-    // Same fingerprint -> client has statics cached -> send dynamics only
-    // Different fingerprint -> structure changed -> send full tree with statics
-    return oldFP != newFP
-}
-```
-
-The lazy-cached fingerprint enables O(1) structure comparison, avoiding re-computation on subsequent comparisons.
-
-**Nested nodes use their own shape, not the fingerprint.** The fingerprint covers everything below a node. So for a nested node in a dynamic slot, `handleNestedTreeNodes` asks `ownStructureChanged` instead: the node's own statics and which of its slots are filled. A change further down is diffed in its own slot, so an `{{if}}` flipping deep inside doesn't resend every ancestor. A node that holds a range keeps the recursive check.
-
 **Key functions**:
 - `CalculateStructureFingerprint(tree)` — Computes FNV-1a 128-bit truncated to 64 bits (16 hex chars) of static structure (`internal/build/fingerprint.go`)
 - `TreeNode.GetStructureFingerprint()` — Lazy-computes and caches fingerprint on first access (`internal/build/types.go`)
-- `ClientNeedsStatics(oldTree, newTree)` — Returns true if fingerprints differ (`internal/diff/tree_compare.go`)
-- `ownStructureChanged(oldTree, newTree)` — The nested-node check: own statics and filled slots; range-holding nodes fall back to `ClientNeedsStatics` (`internal/diff/tree_compare.go`)
-- `PrepareTreeForClient(tree, clientHasStatics)` — Strips statics from wire format when cached (`internal/diff/prepare.go`)
+- `Compare(oldTree, newTree)` — Returns the slots that differ (`internal/diff/compare.go`)
+- `ownHTMLChanged(oldNode, newNode)` — Returns true if the client needs the statics of a nested node again (`internal/diff/compare.go`)
+- `HTMLChanged(oldTree, newTree)` — Returns true if static HTML changed, at any depth but not inside the rows of a list (`internal/diff/compare.go`)
+- `compareList(oldNode, newNode)` — Returns the range operations, or `false` when the client needs the full list (`internal/diff/list.go`)
 
 ### Wrapper ID Injection
 - All templates get a wrapper div with unique ID (`lvt-[random]`)
@@ -220,7 +214,9 @@ After first render, client caches the `"s"` arrays. Subsequent updates omit them
 ### Range Operations
 For list updates, special operations are used:
 - `["u", "item-id", updates]`: Update existing item
-- `["i", "after-id", "position", data]`: Insert new item
+- `["i", "after-id", data]`: Insert new item after another item
+- `["a", items]`: Add items at the end
+- `["p", items]`: Add items at the start
 - `["r", "item-id"]`: Remove item
 - `["o", ["id1", "id2", ...]]`: Reorder items
 

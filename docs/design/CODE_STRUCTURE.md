@@ -333,18 +333,17 @@ livetemplate/
 
 ---
 
-### Phase 2: Build — `internal/build/` (1,090 lines)
+### Phase 2: Build — `internal/build/` (1,577 lines)
 
 **Purpose:** Tree type definitions, fingerprinting, wrapper injection, and HTML utilities
 
 **Files:**
 | File | Lines | Purpose |
 |------|-------|---------|
-| `types.go` | 580 | `TreeNode` struct, `RangeData`, tree operations |
-| `wrapper.go` | 263 | Wrapper div injection and extraction |
-| `fingerprint.go` | 97 | FNV-1a structure fingerprinting |
-| `html_segmentation.go` | 94 | HTML segmentation for statics extraction |
-| `html_diff.go` | 56 | HTML-level diff utilities |
+| `types.go` | 841 | `TreeNode` struct, `RangeData`, tree operations |
+| `wrapper.go` | 337 | Wrapper div injection and extraction |
+| `fingerprint.go` | 184 | FNV-1a structure fingerprinting |
+| `html_segmentation.go` | 102 | HTML segmentation for statics extraction |
 | `aria_inject.go` | 113 | Aria attribute injection for accessibility |
 
 **Key Types:**
@@ -358,36 +357,35 @@ livetemplate/
 
 ---
 
-### Phase 3: Diff — `internal/diff/` (1,972 lines)
+### Phase 3: Diff — `internal/diff/` (648 lines)
 
 **Purpose:** Tree comparison and minimal update generation
 
 **Files:**
 | File | Lines | Purpose |
 |------|-------|---------|
-| `helpers_value.go` | 117 | Value inspection and range detection |
-| `helpers_compare.go` | 68 | Deep comparison (DeepEqual, TreeNodeEqual) |
-| `helpers_keys.go` | 162 | Key extraction, hashing, position detection |
-| `helpers_range.go` | 348 | Range analysis (reordering, insertion patterns) |
-| `range_ops.go` | 521 | Range differential operations (insert, remove, update, reorder) |
-| `tree_compare.go` | 495 | Main comparison orchestrator |
-| `prepare.go` | 86 | Wire format preparation (strip statics when cached) |
-| `types.go` | 17 | Type aliases for compatibility |
+| `compare.go` | 60 | Comparison of two trees, slot by slot |
+| `list.go` | 236 | Comparison of two lists, and the range operations |
+| `payload.go` | 60 | Values of a row for an update operation |
+| `transition.go` | 111 | Smaller server copy of a list: a key and a hash for each row |
+| `helpers_compare.go` | 100 | Deep comparison (DeepEqual, TreeNodeEqual) |
+| `helpers_keys.go` | 61 | The key of a row |
+| `types.go` | 20 | Type aliases for compatibility |
 
 **Key Functions:**
-- `CompareTreesAndGetChangesWithPath(old, new, insideNewStructure, path, rangeMatches)` - Main comparison
-- `ClientNeedsStatics(oldTree, newTree *build.TreeNode) bool` - Fingerprint-based comparison
-- `GenerateRangeDifferentialOperations(oldValue, newValue interface{}, stripStatics bool) []interface{}` - Range diff
-- `PrepareTreeForClient(node interface{}, clientHasStatics bool) interface{}` - Strip statics for wire transmission
+- `Compare(oldTree, newTree *TreeNode) *TreeNode` - Returns the slots that differ
+- `compareSlot(oldValue, newValue interface{}) (change interface{}, changed bool)` - Returns what the client needs for one slot
+- `compareList(oldNode, newNode *TreeNode) (ops []interface{}, ok bool)` - Returns the range operations, or `false` when the client needs the full list
+- `HTMLChanged(oldTree, newTree *TreeNode) bool` - Reports if static HTML changed, at any depth but not inside the rows of a list
+- `TransitionToStreamMode(tree *build.TreeNode)` - Replaces the rows in the server copy with a key and a hash for each row
 
-**Architecture Pattern:** Orchestrator → Coordinator → Helper
-- **Orchestrators** (~30 lines): High-level flow control
-- **Coordinators** (20-50 lines): Coordinate one aspect (e.g., removals, insertions)
-- **Helpers** (<20 lines): Pure functions with single responsibility
+`compareList` has one algorithm for both forms of the server copy: full rows, or a key and a hash for each row. It calls `removeRows`, `updateRows`, `addRows` and `orderRows`, in the sequence in which the client does the operations.
 
 **Range Operations Generated:**
 - `["u", "item-id", updates]` - Update existing item
-- `["i", "after-id", "position", data]` - Insert new item
+- `["i", "after-id", data]` - Insert new item after another item
+- `["a", items]` - Add items at the end
+- `["p", items]` - Add items at the start
 - `["r", "item-id"]` - Remove item
 - `["o", ["id1", "id2", ...]]` - Reorder items
 
@@ -491,12 +489,11 @@ livetemplate/
 #### `internal/testutil/` (153 lines)
 **Purpose:** Test utilities (Redis test helpers)
 
-#### `internal/util/` (45 lines)
+#### `internal/util/` (31 lines)
 **Purpose:** String utility functions
 
 **Key Functions:**
-- `FindCommonPrefix(s1, s2 string) string`
-- `FindCommonSuffix(s1, s2 string) string`
+- `ToSnakeCase(s string) string`
 
 #### `internal/fuzz/` (6,599 lines)
 **Purpose:** Fuzz testing framework for tree diff correctness validation
@@ -688,11 +685,10 @@ func (c *CounterController) Increment(state CounterState, ctx *livetemplate.Cont
 4. Add tests in `tree_test.go`
 
 **Improving Diff Algorithm:**
-1. Start in `internal/diff/tree_compare.go` (orchestrator)
-2. Add coordinator functions for specific scenarios
+1. Start in `internal/diff/compare.go` for a slot, or in `internal/diff/list.go` for a list
+2. Add a case to `compareSlot`, or a step to `compareList`
 3. Add helper functions in the appropriate `internal/diff/helpers_*.go` file
-4. Follow orchestrator → coordinator → helper pattern
-5. Add tests in `e2e_update_spec_test.go`
+4. Add tests in `internal/diff/compare_test.go` and `e2e_update_spec_test.go`
 
 **Adding HTTP/WebSocket Features:**
 1. Start in `mount.go`
@@ -736,11 +732,11 @@ func (c *CounterController) Increment(state CounterState, ctx *livetemplate.Cont
 | `internal/fuzz/` | 6,599 | Fuzz testing framework |
 | `internal/parse/` | 2,149 | Template parsing (AST) |
 | `mount.go` | 2,024 | HTTP/WS handlers |
-| `internal/diff/` | 1,972 | Tree comparison & updates |
 | `template.go` | 1,655 | Main API (orchestrator) |
-| `internal/build/` | 1,090 | Tree types & fingerprinting |
+| `internal/build/` | 1,577 | Tree types & fingerprinting |
 | `internal/upload/` | 1,037 | File upload infrastructure |
 | `session_stores.go` | 905 | Session storage |
+| `internal/diff/` | 648 | Tree comparison & updates |
 | `internal/observe/` | 785 | Observability |
 | `internal/session/` | 695 | Connection registry |
 | `pubsub/` | 675 | Redis pub/sub |
@@ -763,10 +759,10 @@ func (c *CounterController) Increment(state CounterState, ctx *livetemplate.Cont
 | `testing.go` | 87 | Test helpers |
 | `upload.go` | 82 | Upload API |
 | `internal/uploadtypes/` | 52 | Upload types |
-| `internal/util/` | 45 | String utilities |
+| `internal/util/` | 31 | String utilities |
 | `upload_init.go` | 22 | Upload init |
 
-**Total:** ~7,130 lines of root-level library code + ~16,070 lines in internal packages + 675 lines in pubsub
+**Total:** ~7,130 lines of root-level library code + ~15,390 lines in internal packages + 675 lines in pubsub
 
 ---
 
@@ -782,7 +778,7 @@ func (c *CounterController) Increment(state CounterState, ctx *livetemplate.Cont
 1. **Read `ARCHITECTURE.md`** — Understand the 5-phase design
 2. **Read `internal/parse/parse.go`** — See how templates are parsed
 3. **Read `internal/build/types.go`** — See tree structure definition
-4. **Read `internal/diff/tree_compare.go`** — See orchestrator → coordinator → helper pattern
+4. **Read `internal/diff/compare.go`, then `internal/diff/list.go`** — See how two trees and two lists are compared
 5. **Check `CLAUDE.md`** — Development guidelines and conventions
 6. **Run tests** — `go test -v ./...`
 

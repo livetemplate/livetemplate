@@ -480,7 +480,7 @@ func extractItemID(item any) string {
 // extraction logic from the diff package. This checks for auto-generated keys
 // (_k field), key attributes found via statics (id=, data-key=), and falls
 // back to content-based hashing.
-func extractKey(item any, statics interface{}) string {
+func extractKey(item any, statics []string) string {
 	key, ok := diff.GetItemKey(item, statics)
 	if ok {
 		return key

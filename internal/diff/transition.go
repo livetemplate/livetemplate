@@ -40,12 +40,8 @@ func transitionRangeIfHomogeneous(rd *build.RangeData) {
 	if !ok {
 		return
 	}
-	// Ranges whose items contain nested ranges stay on the differential path,
-	// which retains the old item trees stream mode discards. Only that path can
-	// recursively diff a kept-but-changed item into a nested ["u", key, …]
-	// (see GenerateRangeDifferentialOperations); transitioning to stream would
-	// force the whole enclosing branch to re-send on any deep edit. The check
-	// rides the homogeneity loop below, which already walks every item.
+	// A list whose rows have lists keeps its full rows. Without them, a change
+	// of one inner row would send the whole outer row again.
 	if nodeContainsNestedRange(firstItem) {
 		return
 	}
@@ -57,21 +53,12 @@ func transitionRangeIfHomogeneous(rd *build.RangeData) {
 		}
 	}
 
-	keyPos := FindKeyPositionFromStatics(rd.Statics)
-	keysList := make([]string, len(rd.Items))
 	hashes := make([]uint64, len(rd.Items))
 	for i, item := range rd.Items {
-		itemNode, ok := item.(*build.TreeNode)
-		if !ok {
-			continue
-		}
-		if keyStr, ok := getItemKeyWithPos(itemNode, keyPos); ok {
-			keysList[i] = keyStr
-		}
-		hashes[i] = keys.ItemHashUint64(itemNode.Dynamics)
+		hashes[i] = keys.ItemHashUint64(item.(*build.TreeNode).Dynamics)
 	}
 	rd.StreamState = &build.RangeStreamState{
-		Keys:        keysList,
+		Keys:        rowKeys(rd.Items, keyPosition(rd.Statics)),
 		Hashes:      hashes,
 		Fingerprint: ref,
 		Exemplar:    exemplarShape(firstItem),

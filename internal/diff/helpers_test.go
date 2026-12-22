@@ -35,7 +35,7 @@ func TestDeepEqual(t *testing.T) {
 func TestGetItemKey_FallbackToHash(t *testing.T) {
 	tests := []struct {
 		name           string
-		statics        interface{}
+		statics        []string
 		items          []*TreeNode
 		expectHashKeys bool
 		description    string

@@ -295,7 +295,7 @@ In the example key rule 2 fires. The key of "Review PR" is `2`, and `"m":{"idKey
 *Empty-list rules: what a `{{range}}` gives when its data is nil or has no elements* (`handleEmptyRange`).
 
 1. When the `{{range}}` has an `{{else}}`: build that branch as a plain node in the list's slot.
-2. Otherwise: make a list with no rows. Its row statics are `[""]`, so the browser gets the real ones with the first rows.
+2. Otherwise: make a list with no rows and no row statics. Its `s` in the message is `[""]`, and the browser gets the row statics with the first rows.
 
 *Join rules: how Build joins the children of one template body today (`walkList`).* The first match wins.
 
@@ -332,70 +332,59 @@ Diff compares the new tree with the record of what the browser holds, and writes
 
 **Takes** the new tree from Build and the record that Retain stored after the previous update, both `*build.TreeNode` today. **Returns** a patch, today a `*build.TreeNode` that holds only the changed slots, where a list slot holds list ops as `[]interface{}`. It also returns one decision for each rule that fired.
 
-**Where today:** `template.go :: generateDiffBasedTree` calls `template.go :: compareTreesAndGetChanges`, which calls `template.go :: compareTreesAndGetChangesWithContext`. That function calls `internal/diff/helpers_range.go :: FindRangeConstructMatches` and then `internal/diff/tree_compare.go :: CompareTreesAndGetChangesWithPath`. The list rules are `internal/diff/range_ops.go :: GenerateRangeDifferentialOperations` and `GenerateRangeStreamOperations`.
+**Where today:** `template.go :: generateDiffBasedTree` calls `template.go :: compareTreesAndGetChanges`, which calls `internal/diff/compare.go :: Compare`. The list rules are in `internal/diff/list.go :: compareList`.
 
 | Part | Kind | What it does | Where |
 |---|---|---|---|
 | Patch | Value | A tree that holds only the changed slots. A slot holds text, a nested patch, a whole node with its static HTML, or list ops. | `internal/build/types.go :: TreeNode` |
-| List pairing | Rule | Decides which new lists may use list ops. It runs once for the whole tree. It runs again inside each changed row of a list that is not shrunk, to pair the lists inside that row. A new list is paired when any old list in the tree, in any slot, has the same row statics. Diff keeps only the fact that the list is paired: the list rules then compare it with the old value in its own slot. It also pairs with the old list in the same slot when one of the two has no rows, or when each tree holds only one list. | `internal/diff/helpers_range.go :: FindRangeConstructMatches` |
-| Node rule | Rule | Runs before the slot rules. It sends the whole node when both of these changed: the node's fingerprint (a hash of its static HTML and of everything below it) and its set of filled slots. | `tree_compare.go :: CompareTreesAndGetChangesWithPath` |
-| Slot rules | Rule | Say what Diff does with one slot of a node. The slot rules below. | `tree_compare.go :: compareDynamicSegments`, `handleChangedField`, `handleNestedTreeNodes` |
-| Statics question | Rule | Answers "which static HTML of this node does the browser have?" with one of three answers: none of it, this node's own static HTML only, or this node's and that of every node below it. | `tree_compare.go :: ClientNeedsStatics`, `ownStructureChanged` |
-| List rules | Rule | Turn an old and a new list into ops, always in this order: removes (`r`), updates (`u`), inserts (`a`, `p`, `i`), reorder (`o`). Or they give up with a reason from the give-up rules below. | `range_ops.go :: GenerateRangeDifferentialOperations`, `GenerateRangeStreamOperations` |
+| Slot rules | Rule | Say what Diff does with one slot of a node. The slot rules below. | `compare.go :: compareSlot` |
+| Statics question | Rule | Answers "does the browser need the static HTML of this node again?" It compares the static HTML and the slot count of the node itself, and asks if only one of the two nodes is a list. A change further down is found in its own slot. | `compare.go :: ownHTMLChanged` |
+| List rules | Rule | Turn an old and a new list into ops, always in this order: removes (`r`), updates (`u`), inserts (`a`, `p`, `i`), reorder (`o`). Or they give up with a reason from the give-up rules below. | `list.go :: compareList`, `removeRows`, `updateRows`, `addRows`, `orderRows` |
+| Row values | Transformer | Writes the values of a changed row for a `u` op. | `list.go :: updateFromRow`, `updateFromHash`, `payload.go :: allValues` |
 | Key reader | Transformer | Reads the key that Build put on each row. | `internal/diff/helpers_keys.go :: getItemKeyWithPos` |
 | Decision | Decision | Names the rule that fired, the slot path and the reason. | not in the code today |
 
-**Rules, in order.** The node rule runs first, once for each node that Diff compares. Those are the root, each nested node that slot rule 6 hands back to Diff, and each changed row of a list that is not shrunk. Then the slot rules run for each slot of that node.
+**Rules, in order.** The slot rules run for each slot of a node. Diff starts at the root. The two trees come from one template, so they have the same slots. A list is compared with the old value in the same slot.
 
-*Slot rules: what Diff does with one slot of a node.* Rule 5 is where the statics question is asked for a nested node.
+*Slot rules: what Diff does with one slot of a node.* The first match wins. Rule 4 asks the statics question. (`compareSlot`)
 
-1. When the new slot holds no value (`nil`): send nothing for it. A slot that holds the empty string has a value. (`compareDynamicSegments`)
-2. When the record has no value in this slot: send the new value whole, with its static HTML. (`handleNewField`)
-3. When the old and the new value are equal: send nothing. (`DeepEqual`)
-4. When the slot holds a paired list: run the list rules and send the ops. When they give up, send the whole new list. (`handleRangeMatch`)
-5. When both values are nodes and the node's own shape changed (its static HTML, or which of its slots are filled): send the whole new node. When the old or the new value is itself a list, it counts as changed when its fingerprint changed. (`handleNestedTreeNodes`, `ownStructureChanged`)
-6. When both values are nodes with the same own shape: run Diff on the two nodes and send the nested patch, without static HTML. (`handleNestedTreeNodes`)
-7. When the new value is a node and the old value was text: send the whole node. (`handleNewTreeNodeFromPrimitive`)
-8. Otherwise: send the new value. (`handleChangedField`)
+1. When the old and the new value are equal: send nothing. (`DeepEqual`)
+2. When one of the two values is text: send the new value. A node goes whole, with its static HTML.
+3. When both values are lists: run the list rules and send the ops. When there are no ops, send nothing. When the list rules give up, send the whole new list. (`compareList`)
+4. When the node's own static HTML or slot count changed, or only one of the two nodes is a list: send the whole new node. (`ownHTMLChanged`)
+5. Otherwise: run Diff on the two nodes and send the nested patch, without static HTML. When the nested patch is empty, send nothing. (`Compare`)
 
-In the running example, "Add a todo" fires slot rule 8 on slot 1 and slot rule 4 on slot 2. "Remove all" fires slot rule 5 on slot 2, because the `{{else}}` node took the list's place.
+In the running example, "Add a todo" fires slot rule 2 on slot 1 and slot rule 3 on slot 2. "Remove all" fires slot rule 4 on slot 2, because the `{{else}}` node took the list's place.
 
-*Give-up rules: when the list rules give up.* Diff then sends the whole list. Each rule returns a named reason. Two functions run these rules. For a whole list in the record, `GenerateRangeDifferentialOperations` runs rules 1, 2, 3, 5, 6, 7 and 8, in that order. For a shrunk list, `GenerateRangeStreamOperations` runs rule 1, then rules 3 and 2 for each row, then rules 4, 5 and 6. The second half of rule 1 applies only to a shrunk list.
+*Give-up rules: when the list rules give up.* Diff then sends the whole list. Each rule returns a named reason. There is one list algorithm for both forms of the record: full rows, or a key and a hash for each row. Rule 4 applies only to full rows, because a shrunk list has no list in its rows.
 
-1. When the old or the new value is not a list the rules can read, or the record's keys and hashes do not line up: give up with `not-a-list`. (`extractRangeData`, `dispatchStreamMode`, `GenerateRangeStreamOperations`)
-2. When the two lists have different row statics: give up with `row-statics-changed`. (`itemTemplatesDiffer`, `itemUsesRangeTemplate`)
-3. When a list has rows that are not nodes, so that no key can be read: give up with `no-key`. (`GenerateRangeDifferentialOperations`, `GenerateRangeStreamOperations`)
-4. When a row of a shrunk list changed shape and the record kept no row shape to compare with: give up with `no-row-shape`. (`GenerateRangeStreamOperations`)
-5. When two rows in one list have the same key: give up with `repeated-key`. (`hasRepeatedKeys`)
-6. When new rows sit in more than three separate places, and not all at the start or all at the end: give up with `scattered-inserts`. (`isComplexInsertionPatternCtx`)
-7. When a row that is in both lists changed its own shape: give up with `row-shape-changed`. (`generateKeptItemUpdateOps`)
-8. When a row that is in both lists changed, but its nested patch is empty or carries static HTML that a `u` op must not carry: give up with `update-not-expressible`. (`generateKeptItemUpdateOps`, `containsUnexplainedStatics`)
+1. When the two lists have different row statics, or their keys are in different slots: give up with `row-statics-changed`. An empty list has no row statics, so it fits each list. (`rowHTMLChanged`)
+2. When two rows in one list have the same key: give up with `repeated-key`. (`compareList`)
+3. When new rows sit in more than three separate places: give up with `scattered-inserts`. New rows that stand together are one place. (`insertPlaces`)
+4. When a row that is in both lists changed, but its nested patch is empty or carries static HTML that a `u` op must not carry, for example a whole inner list in a row whose own HTML did not change: give up with `update-not-expressible`. (`updateFromRow`, `holdsHTML`)
 
-*Insert rules: which op carries the new rows.* The first match wins.
+*Insert rules: which op carries the new rows.* The first match wins. (`addRows`)
 
-1. When the old list had no rows: one `a` with all the rows, the row statics and the list metadata `m`. (`handleEmptyToItemsTransition`)
-2. When the new rows are all at the start: one `p`. (`handlePrependOperation`)
-3. When the new rows are all at the end: one `a`. (`handleAppendOperation`)
-4. Otherwise: one `i` for each new row, after the row before it. A new row that is now the first row goes as a `p`. (`handleIndividualInsertionsCtx`)
+1. When the old list had no rows: one `a` with all the rows, the row statics and the list metadata `m`.
+2. When the new rows are all at the start: one `p`.
+3. When the new rows are all at the end: one `a`.
+4. Otherwise: one `i` for each new row, after the row before it. A new row that is now the first row goes as a `p`.
 
-Today's code keeps no decision for these sets of rules. Each of the 19 give-up sites in `range_ops.go` is a bare `return nil` or `return nil, false`, and the reason names above do not exist yet.
+Today's code keeps no decision for these sets of rules. `compareList` returns only `false` when it gives up, without the reason names above.
 
 | Promise | Checked today by | Broke before in |
 |---|---|---|
-| The patch, applied to the record, gives the new tree. An empty patch means the browser needs no change. | `fuzz_ts_oracle_test.go`, for its fixed templates. It keeps its own record and never shrinks a list, so it never runs `GenerateRangeStreamOperations`. | #489 |
-| A give-up sends the whole list and none of the ops built so far. "No change" and "give up" are different answers. | `TestGenerateRangeStreamOperations_ScatteredInsertFallback` checks that a give-up returns `nil`. `TestGenerateRangeDifferentialOperations_NoChange` checks only that the length is 0, which a `nil` give-up also passes. No type separates the two answers. | #113 |
+| The patch, applied to the record, gives the new tree. An empty patch means the browser needs no change. | `TestFuzzUpdateParity`, for random templates and the real record. `fuzz_ts_oracle_test.go`, for its fixed templates. The second one keeps its own record and never shrinks a list. | #489 |
+| A give-up sends the whole list and none of the ops built so far. "No change" and "give up" are different answers. | `TestCompare` and `TestCompareManyPlaces`, for both forms of the record. `compareList` returns the ops and a second value, `ok`, so the two answers differ. | #113 |
 | The key in an op is the key in the tree, as html/template wrote it. The client decodes it to find the row on the page. | `TestGetItemKey_IsAsWritten` and `TestRange_EscapedKeys` for the op, and `TestWireFixtures` with the client's `tests/wire-fixtures.test.ts` for the page. `internal/fuzz/invariants/verifier.go :: VerifyKeyStability` checks only that a row keeps its key from one render to the next. | #548, #550, #617 |
-| After the ops run, the browser's list holds the new list's keys in the new order. | `TestRangeOps_EveryChangeOfOrder` | #622 |
+| After the ops run, the browser's list holds the new list's keys in the new order. | `TestCompare` for chosen changes, `TestFuzzUpdateParity` for random ones | #622 |
 | Static HTML travels only when the browser lacks it. A `u` op never carries the row statics. | `verifier.go :: VerifyUpdateMinimality`, which checks `u` ops and accepts any whole node in a slot | #81, #84 |
 
-**State:** none of its own. Diff reads the record that Retain keeps. The pairing table and the key lookups (`rangeContext`) live for one update.
+**State:** none of its own. Diff reads the record that Retain keeps. The key lookups (`list`) live for one update.
 
 **Not true today:**
-- About 11 functions each answer part of the statics question. The root, a nested node and a list row use three different tests: `ClientNeedsStatics` with `hasDynamicsChanged`, `ownStructureChanged`, and `itemChange`.
-- The list rules exist twice, once for a whole list in the record and once for a shrunk list, and their callers four times: `handleMatchedRanges`, `handleRangeMatch`, `handleStreamModeRange`, `handleStreamModeRangeMatch`. For a changed row, the first copy sends only the changed slots (`generateKeptItemUpdateOps`), and the second sends every slot except the key (`dynamicsToUpdatePayload`). So "Mark todo 2 done" resends the unchanged text "Review PR".
-- A shrunk list does not notice a new row template. Give-up rule 2 looks at the static HTML of each new row (`itemUsesRangeTemplate`), and a row from Build carries none, so the rule never fires for a shrunk list. When an `{{if}}` changes from one `{{range}}` to another and the keys and values stay the same, the patch is `{}` and the page keeps the old rows. For a whole list the rule compares the row statics of the two lists (`itemTemplatesDiffer`) and fires. Run on v0.39.8. Fixed in v0.39.10: `dispatchStreamMode` gives up when the list's own row statics change (`rangeItemStatics`).
-- At a slot, "no change" and "give up" get the same answer when the record's list is not shrunk. `tree_compare.go :: handleRangeMatch` passes both to `handleEmptyRangeDiff`, which sends the whole list unless both lists are empty.
-- The slot rules sit in nine functions, and some branches look dead by reading: `handleTopLevelRange`, `handleNewField`, and the flags `insideNewStructure` and `clientHasStructure`, which every caller sets to false.
+- Five functions each answer part of the statics question: `ownHTMLChanged` for a node, `rowHTMLChanged` for the rows of a list, and `updateFromHash`, `updateFromRow` and `prepareAgainst` for one row. Then `containsUnexplainedStatics` looks for static HTML in the finished `u` op.
+- The two forms of the record give different `u` ops. With full rows, the op has only the changed slots (`updateFromRow`). A hash does not tell which value changed, so for a shrunk list the op has every slot except a key that is the whole value of one slot of the row (`updateFromHash`). So "Mark todo 2 done" resends the unchanged text "Review PR".
 
 ### 5. Encode
 
@@ -441,7 +430,7 @@ The statics table sends static HTML that repeats within one message once: each s
 - One update is encoded twice and decoded once. `template.go :: func (t *Template) sendResponse` writes the patch as JSON, `mount.go :: func renderUpdateTree` decodes it to a map so that `send.InternStatics` can run, and `mount.go :: func (h *liveHandler) sendUpdate` encodes the message again.
 - Six `UpdateResponse{` literals in `mount.go` fill the message, and they disagree. `errors` is `null` and `success` is always `true` in `sendUpdate` and in the HTTP page load for JSON (`mount.go :: JS client in HTTP mode`). Three other paths compute both, and the rate-limit reply sets `success` to `false` with one fixed error.
 - The node encoder decides. `internal/build/types.go :: func (tn *TreeNode) MarshalJSON` drops a `nil` slot because `nil` means "unchanged", writes a list's row statics over the node's own `s`, and leaves out `d` for a shrunk list.
-- A second encoder exists. Diff writes list update payloads with `internal/build/types.go :: func (tn *TreeNode) ToMap`, called from `internal/diff/range_ops.go :: func generateKeptItemUpdateOps`, and it emits no row statics. The oracle tests encode with their own copy, `fuzz_ts_oracle_test.go :: func onTheWire`.
+- A second encoder exists. Diff writes list update payloads with `internal/build/types.go :: func (tn *TreeNode) ToMap`, called from `internal/diff/list.go :: func updateFromRow`, and it emits no row statics. The oracle tests encode with their own copy, `fuzz_ts_oracle_test.go :: func onTheWire`.
 - The statics table works on decoded JSON, not on the patch. `internal/send/statics.go :: func InternStatics` treats every field `s` that holds an array of strings as statics, and it skips a typed `[]string` without an error.
 - The bytes carry `<` as `\u003c`. On the live wire the last encode decides this: `jsonutil.API.Marshal(response)` for a WebSocket and `encodeUpdate` for HTTP both escape HTML. `MarshalJSON` escapes too (`return jsonutil.API.Marshal(result)`), but `renderUpdateTree` decodes its output first, so that escape reaches only a caller of `ExecuteUpdates`.
 
@@ -461,7 +450,7 @@ Retain makes the new tree the record. To use less memory, it then shrinks each l
 | Shrink rules | Rule | Decide which lists shrink. | `transition.go :: transitionRangeIfHomogeneous` |
 | Shrunk list | Value | Keys in order, one hash of each row's values, the rows' shared fingerprint, and the row shape. The code calls the row shape the exemplar. | `internal/build/types.go :: RangeStreamState` |
 | Row shape | Transformer | Copies one row's shape (static HTML and nested nodes) and drops its values. Diff compares a changed row with it. | `transition.go :: exemplarShape` |
-| Shrunk test | Rule | A list counts as shrunk when its rows are nil and its `StreamState` is set. Diff uses this to pick its list rules. | `types.go :: IsStreamMode` |
+| Shrunk test | Rule | A list counts as shrunk when its rows are nil and its `StreamState` is set. The node encoder then leaves out `d`. Diff reads `StreamState` itself to know which form the old rows have. | `types.go :: IsStreamMode` |
 
 **Rules, in order.**
 
@@ -488,7 +477,7 @@ In the running example, both todos have the same shape after the first render, s
 | Promise | Checked today by | Broke before in |
 |---|---|---|
 | The record equals the tree the browser holds. | nothing | none known |
-| A shrunk list has one hash for each key, in render order. | A length check in `GenerateRangeStreamOperations` and `TestGenerateRangeStreamOperations_KeyHashLengthMismatch_ReturnsNil`. Nothing checks the order. | none known |
+| A shrunk list has one hash for each key, in render order. | `TestTransitionToStreamMode_HomogeneousFires` checks both counts and the order of the hashes. `TestTransitionToStreamMode_RootRangeFires` checks the order of the keys. | none known |
 | Shrinking never touches a list inside a row, or a list whose rows hold lists. | `TestTransitionToStreamMode_NestedRangesNotTransitioned` | none known |
 | While a list stays shrunk, every row in the browser has the kept row shape. | `TestExemplarShape`, `TestPrepareAgainst`, `TestRangeItemFlipAllThenOne` | none known |
 | Shrinking runs only after the tree's bytes were written. | nothing; one comment in `template.go :: buildTreeAndTitle` states it | none known |
@@ -1234,7 +1223,7 @@ Twelve steps bring the code in line with this page. Each step makes some of the 
 | Step | Change | Makes true | Past bugs it would have caught |
 |---|---|---|---|
 | 1 | Done in M1 (`TestFuzzUpdateParity`). Add one comparison test: a random template and a sequence of states, html/template's output on one side, the page after the client patches it on the other. It runs through the real update function, with Retain and Encode. The template generator learns the shapes that broke: a page that is only a list, a list with `{{else}}`, an empty list, keys with `"` and `&`, rows without keys, lists in lists, two lists in one slot. | "The two engines agree" and "record plus patch gives the new tree", for every stage at once | #542, #555, #619, #621, #550, and the three bugs found while this page was written |
-| 2 | Delete code that no update reaches: the dead branches listed under Diff, and the client rules for fields the server never writes, listed under Render and Patch DOM. | Fewer rules to read | |
+| 2 | Delete code that no update reaches: the client rules for fields the server never writes, listed under Render and Patch DOM. | Fewer rules to read | |
 | 3 | Put stages 2 to 6 in one function, in order, and make every test and fuzz loop call it. | The stage order is one function to read | |
 | 4 | Make every rule return a decision. The list rules return a named reason when they give up. The client keeps the reason it already computes. | A test or a tool can ask why something was sent | #557, #560 |
 | 5 | Cut the live region once, in Compile. | Compile: the first page and the update program agree on the live region | #435, #540, #563, #599 |
@@ -1249,7 +1238,7 @@ Twelve steps bring the code in line with this page. Each step makes some of the 
 Step 1 comes first because a refactor checked only against today's output keeps today's bugs. Two bugs were found while this page was written, and the test in step 1 finds both. The first showed only in the page: the HTML that the client rebuilt was right.
 
 - A row whose key holds `"`, `&`, `<`, `>` or `'` was named differently by the server and the browser. Client v0.39.5 fixed most keys that are one value, but not a key with a carriage return or a typed value with a bare `&`. A key made of text plus a value, such as `data-key="row-{{.ID}}"`, still loses rows in a reorder with core v0.39.10 and client v0.39.8. Fixed in M1: a message has the key as written, and `RangeDomApplier` decodes it when it looks for the row (`utils/decode-key.ts`).
-- An update that removed or added a row and also moved one left the list in the old order. Rows `1, 2, 3` that became `3, 1` were sent as `[["r", "2"]]`. This was [#622](https://github.com/livetemplate/livetemplate/issues/622), fixed in v0.39.7: Diff now sends `o` whenever the rows that stay change places (`helpers_range.go :: keptOrderChanged`).
+- An update that removed or added a row and also moved one left the list in the old order. Rows `1, 2, 3` that became `3, 1` were sent as `[["r", "2"]]`. This was [#622](https://github.com/livetemplate/livetemplate/issues/622), fixed in v0.39.7: Diff now sends `o` whenever the rows that stay change places (`list.go :: orderRows`).
 
 ## When Build fails
 

@@ -469,10 +469,9 @@ The build phase generates this TreeNode:
   - `RangeData` - Metadata for range iterations
   - `TreeMetadata` - Wrapper IDs and tree metadata
 - [`fingerprint.go`](../../internal/build/fingerprint.go) - Change detection
-  - `CalculateStructureFingerprint(node)` - MD5 hash of tree structure for detecting structural changes
+  - `CalculateStructureFingerprint(node)` - FNV-1a hash of tree structure for detecting structural changes
 - [`wrapper.go`](../../internal/build/wrapper.go) - Wrapper div injection
   - `InjectWrapper(html, wrapperID)` - Adds `<div id="lvt-xxx">` for targeting
-- [`html_diff.go`](../../internal/build/html_diff.go) - HTML diffing utilities for tree construction
 - [`html_segmentation.go`](../../internal/build/html_segmentation.go) - HTML segmentation into static/dynamic parts
 
 ### The Wire Format Optimization
@@ -489,8 +488,8 @@ This is crucial to understand:
    {"1": "3"}  // Only TotalTasks changed from 2 to 3
    ```
 
-The implementation: [`prepare.go`](../../internal/diff/prepare.go)
-- `PrepareTreeForClient(node, clientHasStatics)` removes statics from wire format if client has cached them
+The implementation: [`compare.go`](../../internal/diff/compare.go)
+- `Compare(oldTree, newTree)` returns only the slots that changed, and sends a nested node without its statics if the client has them
 - Result: Updates are typically ~10% the size of full renders
 
 **Key insight:** Static parts (`"s"`) are sent only once on first render. Updates send only changed dynamics.
@@ -562,51 +561,30 @@ state := TaskState{
 }
 ```
 
-**Diff result (before wire format preparation):**
-```json
-{
-  "1": "3",  // Only the changed TotalTasks
-  "3": {     // Range update operations
-    "_range": true,
-    "_ops": [
-      ["i", "1", {  // Insert after item "1"
-        "s": ["<li>", " - ", "</li>"],
-        "0": "Deploy app",
-        "1": "pending"
-      }]
-    ]
-  }
-}
-```
-
-**After PrepareTreeForClient (wire format - statics removed):**
+**Diff result:**
 ```json
 {
   "1": "3",
-  "3": {
-    "_range": true,
-    "_ops": [
-      ["i", "1", {"0": "Deploy app", "1": "pending"}]
-    ]
-  }
+  "3": [["a", [{"0": "Deploy app", "1": "pending", "_k": "80d2b6138a01"}]]]
 }
 ```
 
-Only changed values are included. Statics are cached client-side and the insert operation is minimal.
+Only changed values are included. Statics are cached client-side, and the operation has only the new row.
 
 **Key files:**
-- [`tree_compare.go`](../../internal/diff/tree_compare.go) - Main diffing algorithm
-  - `CompareTreesAndGetChangesWithPath(...)` - Recursively compare nodes
+- [`compare.go`](../../internal/diff/compare.go) - Main diffing algorithm
+  - `Compare(oldTree, newTree)` - Recursively compare nodes, slot by slot
   - Returns tree containing only changed values
-- [`range_ops.go`](../../internal/diff/range_ops.go) - Range-specific diffing
+- [`list.go`](../../internal/diff/list.go) - Range-specific diffing
   - Generates operations:
     - `["u", "item-id", updates]` - Update existing item
     - `["i", "after-id", data]` - Insert new item after specified key
     - `["r", "item-id"]` - Remove item
+    - `["a", items]` - Add items at the end
+    - `["p", items]` - Add items at the start
     - `["o", ["id1", "id2", ...]]` - Reorder items
-- [`prepare.go`](../../internal/diff/prepare.go) - Wire format preparation
-  - `PrepareTreeForClient(node, hasStatics)` - Strip statics for updates
-- [`helpers.go`](../../internal/diff/helpers.go) - ~70 diff utility functions
+- [`payload.go`](../../internal/diff/payload.go) - Values of a row for an update operation
+- [`helpers_compare.go`](../../internal/diff/helpers_compare.go), [`helpers_keys.go`](../../internal/diff/helpers_keys.go) - Equality and row keys
 
 ### Range Diffing
 
@@ -614,15 +592,14 @@ Only changed values are included. Statics are cached client-side and the insert 
 
 In our example, adding "Deploy app" generates:
 ```json
-["i", "1", {"0": "Deploy app", "1": "pending"}]
+["a", [{"0": "Deploy app", "1": "pending", "_k": "80d2b6138a01"}]]
 ```
 
-This insert operation is much smaller than re-sending all three tasks.
+This append operation is much smaller than re-sending all three tasks.
 
 **Tests to explore:**
-- [`tree_compare_test.go`](../../internal/diff/tree_compare_test.go) - Tree comparison
-- [`range_ops_test.go`](../../internal/diff/range_ops_test.go) - Range operations
-- [`prepare_test.go`](../../internal/diff/prepare_test.go) - Wire format prep
+- [`compare_test.go`](../../internal/diff/compare_test.go) - Tree comparison and range operations
+- [`payload_test.go`](../../internal/diff/payload_test.go) - Values of a changed row
 - [`helpers_test.go`](../../internal/diff/helpers_test.go) - Diff utilities
 
 ## Phase 4: Render
@@ -1120,12 +1097,12 @@ For full testing details, pre-commit hooks, and CI workflow, see [`CONTRIBUTING.
 **Example:** Optimize range diffing for large lists
 
 **Steps:**
-1. Add benchmark in [`range_ops_test.go`](../../internal/diff/range_ops_test.go)
+1. Add benchmark in [`list_bench_test.go`](../../internal/diff/list_bench_test.go)
    ```go
    func BenchmarkDiffRanges_LargeList(b *testing.B) { ... }
    ```
 
-2. Implement optimization in [`range_ops.go`](../../internal/diff/range_ops.go)
+2. Implement optimization in [`list.go`](../../internal/diff/list.go)
    - Preserve existing behavior (golden tests verify)
    - Focus on performance
 
@@ -1290,7 +1267,7 @@ See: [`internal/keys/generator.go`](../../internal/keys/generator.go)
 |-------|---------|-----------|-------------|
 | **1. Parse** | `internal/parse/` | `parse.go`, `field.go`, `conditional.go`, `range.go` | `go test ./internal/parse -v` |
 | **2. Build** | `internal/build/` | `types.go`, `fingerprint.go`, `wrapper.go` | `go test ./internal/build -v` |
-| **3. Diff** | `internal/diff/` | `tree_compare.go`, `range_ops.go`, `prepare.go` | `go test ./internal/diff -v` |
+| **3. Diff** | `internal/diff/` | `compare.go`, `list.go`, `payload.go` | `go test ./internal/diff -v` |
 | **4. Render** | `internal/render/` | `html.go` | `go test ./internal/render -v` |
 | **5. Send** | `internal/send/` | `message.go`, `response.go`, `json.go` | `go test ./internal/send -v` |
 

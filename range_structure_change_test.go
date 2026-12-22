@@ -6,23 +6,13 @@ import (
 	"testing"
 )
 
-// A range item whose body contains a nested template that renders NOTHING for an
-// empty argument has a data-dependent slot shape: the item's statics differ
-// between the render where the nested template is empty and the one where it
-// isn't. That makes the range fail signature matching (FindRangeConstructMatches
-// pairs ranges by their item statics), so the range-diff ops — the only channel a
-// matched range has for item changes — never run.
-//
-// The regression this guards: when that happened, the diff fell through to the
-// nested-node path, which found nothing to send (a range's content lives in
-// Range.Items, not Dynamics) and emitted an EMPTY update. The change was silently
-// dropped and the client kept showing the stale item forever, with no error
-// anywhere. An unmatched range whose structure changed must send the full subtree.
+// A row whose body has a nested template that writes nothing for an empty
+// argument gets other HTML when the argument is not empty. Diff once found no
+// list to compare with then, and sent an empty update. The page kept the old
+// row, and no error told about it. The change must reach the client.
 func TestRangeItemStaticsChange_UpdateIsNotDropped(t *testing.T) {
-	// The second range matters: with exactly one range on each side,
-	// FindRangeConstructMatches falls back to matching by path, which papers over
-	// the signature mismatch. A real page has several, so the fallback doesn't
-	// apply and the unmatched range takes the broken path.
+	// The second list matters. With only one list on the page, the old code
+	// compared the two lists all the same.
 	const src = `<ul>{{range .Tags}}<li class="tag">{{.}}</li>{{end}}</ul>
 <ul>{{range .Items}}<li data-key="{{.ID}}"><span>{{.Body}}</span>{{template "note" .Note}}</li>{{end}}</ul>
 {{define "note"}}{{if .}}<em class="note">{{.}}</em>{{end}}{{end}}`
@@ -48,8 +38,7 @@ func TestRangeItemStaticsChange_UpdateIsNotDropped(t *testing.T) {
 		t.Fatalf("initial Execute: %v", err)
 	}
 
-	// Second render: same item key, but the note now renders — the item's slot
-	// shape changes, so the range no longer matches by signature.
+	// Second render: the same row, with a note.
 	const note = "now it has a note"
 	buf.Reset()
 	if err := tmpl.ExecuteUpdates(&buf, state{Tags: []string{"go"}, Items: []item{{ID: "a", Body: "hello", Note: note}}}); err != nil {

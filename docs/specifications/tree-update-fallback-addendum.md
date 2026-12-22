@@ -11,7 +11,7 @@ This addendum documents the behavioral guarantees for LiveTemplate's HTML fallba
 ## Fallback Strategy Requirements
 
 1. The server MUST route unsupported constructs through `createHTMLStructureBasedTree`, ensuring deterministic block-level segmentation.
-2. `analyzeChangeAndCreateTree` MUST delegate to the same segmentation path whenever diff analysis detects a whole-document replacement so that incremental updates reuse the previously established boundaries.
+2. If the AST path fails on the first render of a session, that render and each update after it MUST carry the full tree from the same segmentation path, until the AST path works. The server does not compare it with an old tree. If the AST path fails after a render that worked, the update fails with an error, and the browser gets no message.
 3. Fallback responses MUST avoid synthesizing range metadata; clients treat these payloads as opaque HTML snapshots.
 4. Fallback trees MUST still use the standard TreeNode wire format (`"s"`, numeric dynamic keys) so that clients process them identically to AST-generated trees.
 
@@ -19,7 +19,7 @@ This addendum documents the behavioral guarantees for LiveTemplate's HTML fallba
 
 The main tree-update-specification (v2.0.0) defines the tree format, fingerprinting, and range operations for AST-generated trees. This addendum covers the subset of behavior that applies when the AST path is not available:
 
-- **Structure fingerprinting** still applies: fallback trees have fingerprints computed from their HTML-segmented statics, enabling the same `ClientNeedsStatics()` optimization.
+- **Tree comparison** does NOT apply: each fallback tree goes in full, with its statics.
 - **Range operations** do NOT apply: fallback trees never produce differential range operations (`"a"`, `"p"`, `"i"`, `"r"`, `"u"`, `"o"`). Changes are expressed as full tree replacements.
 - **Wire format** is identical: fallback trees serialize to the same JSON format as AST trees.
 
@@ -32,7 +32,6 @@ The main tree-update-specification (v2.0.0) defines the tree format, fingerprint
 | Go 1.25 range control flow (`{{break}}`, `{{continue}}`) | Control-flow helpers unsupported in the AST phase | `template_fallback_controlflow_test.go` |
 | Block delegation (`{{block "region" .}}`) | Block body resolution happens at runtime | `template_fallback_block_test.go` |
 | `with` pipelines returning `iter.Seq` | Iterator helpers not yet integrated into tree generation | `template_fallback_with_test.go` |
-| Whole-document diff without stable anchors | Ensures diff analysis mirrors fallback segmentation | `template_diff_analysis_test.go` |
 
 ## Behavioral Guarantees
 
