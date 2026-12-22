@@ -1,6 +1,6 @@
 [
  {
-  "Version": 1,
+  "Version": 2,
   "ID": 1,
   "Title": "Open the page",
   "Number": {
@@ -502,8 +502,12 @@
   "Sizes": {
    "Source": "example",
    "Value": [
-    {"Label": "the first full page", "Bytes": 593},
-    {"Label": "the reply", "Bytes": 118}
+    {"At": "0", "Label": "changes", "Bytes": 7},
+    {"At": "1", "Label": "changes", "Bytes": 3},
+    {"At": "2", "Label": "changes", "Bytes": 209},
+    {"Label": "page HTML", "Bytes": 353},
+    {"Label": "the reply", "Bytes": 101},
+    {"Label": "the rest", "Bytes": 38}
    ]
   },
   "Unchanged": {
@@ -536,7 +540,7 @@
   }
  },
  {
-  "Version": 1,
+  "Version": 2,
   "ID": 2,
   "Title": "Add \"Ship it\"",
   "Number": {
@@ -1159,8 +1163,10 @@
   "Sizes": {
    "Source": "example",
    "Value": [
-    {"Label": "changes", "Bytes": 62},
-    {"Label": "the reply to the click", "Bytes": 60}
+    {"At": "1", "Label": "changes", "Bytes": 3},
+    {"At": "2", "Label": "changes", "Bytes": 48},
+    {"Label": "the reply", "Bytes": 43},
+    {"Label": "the rest", "Bytes": 28}
    ]
   },
   "Unchanged": {
@@ -1193,7 +1199,7 @@
   }
  },
  {
-  "Version": 1,
+  "Version": 2,
   "ID": 3,
   "Title": "Mark \"Review PR\" as done",
   "Number": {
@@ -1836,9 +1842,10 @@
   "Sizes": {
    "Source": "example",
    "Value": [
-    {"Label": "changes", "Bytes": 41},
-    {"Label": "did not change", "Bytes": 24},
-    {"Label": "the reply to the click", "Bytes": 63}
+    {"At": "2", "Label": "changes", "Bytes": 35},
+    {"At": "2", "Label": "did not change", "Bytes": 24},
+    {"Label": "the reply", "Bytes": 46},
+    {"Label": "the rest", "Bytes": 23}
    ]
   },
   "Unchanged": {
@@ -1876,7 +1883,7 @@
   }
  },
  {
-  "Version": 1,
+  "Version": 2,
   "ID": 4,
   "Title": "Clear done and sort",
   "Number": {
@@ -2515,8 +2522,10 @@
   "Sizes": {
    "Source": "example",
    "Value": [
-    {"Label": "changes", "Bytes": 41},
-    {"Label": "the reply to the click", "Bytes": 61}
+    {"At": "1", "Label": "changes", "Bytes": 3},
+    {"At": "2", "Label": "changes", "Bytes": 27},
+    {"Label": "the reply", "Bytes": 44},
+    {"Label": "the rest", "Bytes": 28}
    ]
   },
   "Unchanged": {
@@ -2549,7 +2558,7 @@
   }
  },
  {
-  "Version": 1,
+  "Version": 2,
   "ID": 5,
   "Title": "Remove all",
   "Number": {
@@ -3064,8 +3073,10 @@
   "Sizes": {
    "Source": "example",
    "Value": [
-    {"Label": "changes", "Bytes": 82},
-    {"Label": "the reply to the click", "Bytes": 62}
+    {"At": "1", "Label": "changes", "Bytes": 3},
+    {"At": "2", "Label": "changes", "Bytes": 68},
+    {"Label": "the reply", "Bytes": 45},
+    {"Label": "the rest", "Bytes": 28}
    ]
   },
   "Unchanged": {

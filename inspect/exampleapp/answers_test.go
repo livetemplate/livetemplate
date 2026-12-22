@@ -140,6 +140,9 @@ func TestAnswersMatchRecording(t *testing.T) {
 		if *r.Verdict.Value != inspect.VerdictWrong || r.Fault.Value == nil {
 			t.Fatalf("update 4 is %s, with fault %v", *r.Verdict.Value, r.Fault.Value)
 		}
+		if l4 := find(r, "l4"); !l4.Stopped {
+			t.Errorf("the rule of the bug is %+v, want Stopped", l4)
+		}
 		if f := *r.Fault.Value; f.Stage != "diff" || f.Rule != "l4" || f.Sent == "" || f.NotSent == "" {
 			t.Errorf("the fault of update 4 is %+v, want stage diff and rule l4", f)
 		}
@@ -269,6 +272,9 @@ func checkDecisions(t *testing.T, cat inspect.Catalogue, r inspect.Record, s Ste
 						t.Errorf("the reason of rule %s has the value %q: %s", d.Rule, text, d.Because)
 					}
 				}
+				if d.Stopped && (d.Applied || *r.Verdict.Value != inspect.VerdictWrong) {
+					t.Errorf("rule %s is stopped in a %s update: %+v", d.Rule, *r.Verdict.Value, d)
+				}
 				if d.Applied {
 					applied[d.At]++
 				} else {
@@ -317,11 +323,20 @@ func changes(t *testing.T, s Step) (map[string]json.RawMessage, []string) {
 
 func checkVerdict(t *testing.T, cat inspect.Catalogue, r inspect.Record, s Step) {
 	t.Helper()
-	unchanged, total := 0, 0
+	unchanged, total, slots := 0, 0, map[string]int{}
 	for _, p := range *r.Sizes.Value {
 		total += p.Bytes
 		if p.Label == "did not change" {
-			unchanged = p.Bytes
+			unchanged += p.Bytes
+		}
+		if p.At != "" {
+			slots[p.At] += p.Bytes
+		}
+	}
+	tree, _ := changes(t, s)
+	for id, v := range tree {
+		if n := len(squeeze(t, v)); id != "s" && slots[id] != n {
+			t.Errorf("the sizes of slot %s add up to %d, and its value has %d bytes", id, slots[id], n)
 		}
 	}
 	if sent := s.Frames[len(s.Frames)-1].Size; total != sent {

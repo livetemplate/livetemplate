@@ -205,7 +205,7 @@ func TestJudgeComparesEachValue(t *testing.T) {
 			g["None"] = none
 			walk(g["Value"], "Value", func(v any) { g["Value"] = v }, func(at string) {
 				changed++
-				words := !strings.HasSuffix(l.Path, ".Data") && (strings.HasSuffix(at, ".Because") || strings.HasSuffix(at, ".URL") ||
+				words := !strings.HasSuffix(l.Path, ".Data") && (strings.HasSuffix(at, ".Because") || strings.HasSuffix(at, ".URL") || strings.HasSuffix(at, ".Line") ||
 					strings.HasSuffix(at, ".Sent") || strings.HasSuffix(at, ".NotSent"))
 				if same := differs(g, w, l.Path) == ""; same != words {
 					t.Errorf("%s of %s: another value at %s is seen: %v", l.Name, r.Title, at, !same)

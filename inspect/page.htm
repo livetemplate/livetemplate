@@ -495,7 +495,7 @@ function toUpdate(x,slots,stages){
     serverCopyBefore:toTree(D("diff").Old,slots),newTree:toTree(D("build").Tree,slots),keptTree:toTree(D("retain").Tree,slots),changed:{diff:D("diff").Changes||{},decode:D("decode").Changes||{}},
     browserBefore:toTree(D("merge").Before,slots),browserAfter:toTree(D("merge").After,slots),html:D("render").HTML,pageChanges:D("patch").Changes||[],
     serverCopyForm:D("retain").Forms||{},pageBefore:val(x.Before),pageAfter:val(x.After),pageCorrect:val(x.Correct),
-    messageParts:(val(x.Sizes)||[]).map(p=>({label:p.Label,bytes:p.Bytes,unchanged:p.Label==="did not change"})),
+    messageParts:(val(x.Sizes)||[]).map(p=>({at:p.At,label:p.Label,bytes:p.Bytes,unchanged:p.Label==="did not change"})),
     fault:fault&&{stage:fault.Stage,rule:fault.Rule,why:fault.Because,sent:fault.Sent,notSent:fault.NotSent},stages:{}};
   u.messageBytes=(D("encode").Message?u.sent.encode:u.sent.down).bytes;
   for(const st of stages){const q=(x.Stages||{})[st.id]||{};if((q.Data||{}).None){u.stages[st.id]=null;continue}
@@ -704,7 +704,7 @@ function rowList(rows,o){o=o||{};if(!rows.length)return h("div",{},o.tree?EMPTY:
 const num=n=>h("span",{class:"num"},n," ",h("small",{},"bytes"));
 const partCls=(p,i)=>p.unchanged?"pu":"p"+(i?1:0);
 const sizeBar=u=>[h("span",{class:"bar","aria-hidden":"true",style:"display:flex"},sizes(u).map((p,i)=>h("i",{class:partCls(p,i),style:"flex:"+p.bytes}))),
-  sizes(u).map((p,i)=>h("span",{class:"lab"+(p.unchanged?" un":"")},h("i",{class:partCls(p,i)}),h("span",{},h("b",{},p.bytes)," "+p.label)))];
+  sizes(u).map((p,i)=>h("span",{class:"lab"+(p.unchanged?" un":"")},h("i",{class:partCls(p,i)}),h("span",{},h("b",{},p.bytes)," ",p.at?[N(atName(p.at)),": "]:null,p.label)))];
 const wantOf=(u,id)=>{const st=stage(id);if(!st.check||!vis(st.check.since))return null;const c=checkOf(u,st);return c&&!c.ok&&Array.isArray(c.want)?c.want:null};
 /* a Go value of the app: a list of rows, or its text */
 const asRow=(o,i)=>{if(!o||typeof o!=="object")return{key:String(i+1),text:String(o)};

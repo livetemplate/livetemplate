@@ -241,7 +241,7 @@ func TestHandler(t *testing.T) {
 		}})
 		one := srv.URL + "/inspect/updates/" + strconv.FormatUint(id, 10)
 		url := one + "/browser"
-		const good = `{"Version":1,"After":{"Value":"<p>"},"Before":{"Source":"core","None":true},"Stages":{"merge":{"Data":{"Value":{"After":1}},"Rules":{"u":{"Value":[{"Rule":"u1","Applied":true}]}},"Check":{"Value":{"OK":true}}}}}`
+		const good = `{"Version":2,"After":{"Value":"<p>"},"Before":{"Source":"core","None":true},"Stages":{"merge":{"Data":{"Value":{"After":1}},"Rules":{"u":{"Value":[{"Rule":"u1","Applied":true}]}},"Check":{"Value":{"OK":true}}}}}`
 		for _, c := range []struct {
 			name, url, origin, body string
 			want                    int
@@ -249,18 +249,18 @@ func TestHandler(t *testing.T) {
 			{"no origin", url, "", good, http.StatusForbidden},
 			{"another origin", url, "http://example.com", good, http.StatusForbidden},
 			{"another scheme", url, strings.Replace(srv.URL, "http:", "https:", 1), good, http.StatusForbidden},
-			{"too large", url, srv.URL, `{"Version":1,"After":{"Value":"` + strings.Repeat("a", 1<<20) + `"}}`, http.StatusRequestEntityTooLarge},
+			{"too large", url, srv.URL, `{"Version":2,"After":{"Value":"` + strings.Repeat("a", 1<<20) + `"}}`, http.StatusRequestEntityTooLarge},
 			{"too large after the record", url, srv.URL, good + strings.Repeat(" ", 1<<20), http.StatusRequestEntityTooLarge},
 			{"two records", url, srv.URL, good + good, http.StatusBadRequest},
 			{"no version", url, srv.URL, `{"After":{"Value":"x"}}`, http.StatusBadRequest},
-			{"another version", url, srv.URL, `{"Version":2,"After":{"Value":"x"}}`, http.StatusBadRequest},
+			{"another version", url, srv.URL, `{"Version":1,"After":{"Value":"x"}}`, http.StatusBadRequest},
 			{"not json", url, srv.URL, `{`, http.StatusBadRequest},
 			{"unknown id", srv.URL + "/inspect/updates/0/browser", srv.URL, good, http.StatusNotFound},
-			{"a part of core", url, srv.URL, `{"Version":1,"After":{"Value":"x"},"Stages":{"encode":{"Data":{"Value":2}},"merge":{"Data":{"Value":2}},"diff":{"Rules":{"l":{"Value":[]}}}}}`, http.StatusConflict},
-			{"a part of the example", url, srv.URL, `{"Version":1,"Correct":{"Value":"x"}}`, http.StatusConflict},
-			{"unknown stage", url, srv.URL, `{"Version":1,"Stages":{"nope":{"Data":{"Value":2}}}}`, http.StatusBadRequest},
-			{"unknown list", url, srv.URL, `{"Version":1,"Stages":{"merge":{"Rules":{"zz":{"Value":[]}}}}}`, http.StatusBadRequest},
-			{"a stage with no check", url, srv.URL, `{"Version":1,"Stages":{"decode":{"Check":{"Value":{}}}}}`, http.StatusBadRequest},
+			{"a part of core", url, srv.URL, `{"Version":2,"After":{"Value":"x"},"Stages":{"encode":{"Data":{"Value":2}},"merge":{"Data":{"Value":2}},"diff":{"Rules":{"l":{"Value":[]}}}}}`, http.StatusConflict},
+			{"a part of the example", url, srv.URL, `{"Version":2,"Correct":{"Value":"x"}}`, http.StatusConflict},
+			{"unknown stage", url, srv.URL, `{"Version":2,"Stages":{"nope":{"Data":{"Value":2}}}}`, http.StatusBadRequest},
+			{"unknown list", url, srv.URL, `{"Version":2,"Stages":{"merge":{"Rules":{"zz":{"Value":[]}}}}}`, http.StatusBadRequest},
+			{"a stage with no check", url, srv.URL, `{"Version":2,"Stages":{"decode":{"Check":{"Value":{}}}}}`, http.StatusBadRequest},
 		} {
 			if resp, body := do(t, "POST", c.url, c.body, "Origin", c.origin); resp.StatusCode != c.want {
 				t.Errorf("%s: %s, want %d: %s", c.name, resp.Status, c.want, body)

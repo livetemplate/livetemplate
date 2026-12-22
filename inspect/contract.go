@@ -5,7 +5,7 @@ package inspect
 import "encoding/json"
 
 // Version changes when the shape of Record or Catalogue changes.
-const Version = 1
+const Version = 2
 
 // The values of Part.Source.
 const (
@@ -39,7 +39,26 @@ type Record struct {
 	Verdict   Part[string]
 	Fault     Part[Cause] // the stage and rule that sent a wrong page
 	Extra     Part[Cause] // the stage and rule that sent bytes that did not change
+
+	// The fields below are not lines.
+	Template    string       // the name of the template
+	Connection  uint64       // one number for each connection, or 0 for HTTP
+	Note        string       // why the record has no verdict
+	Differences []Difference // at most three, when the page is wrong
+	Kept        []Kept       // the places that the verdict does not compare
 }
+
+// Difference is one place where the page in the browser is not the correct
+// page.
+type Difference struct {
+	Path      string // such as ul > li[data-key="1"]
+	Kind      string // "text", "attribute", "missing", "extra" or "place"
+	Got, Want string // a log does not print them
+}
+
+// Kept is a place that the client keeps on purpose, such as the field with
+// the focus. An empty Attr means the element with all that is in it.
+type Kept struct{ Path, Attr, Because string }
 
 // Stage is what one stage did in an update. Data is a JSON object with these
 // fields, by stage id. A tree, and the Changes of diff and decode, have the
@@ -103,6 +122,7 @@ type Part[T any] struct {
 type Decision struct {
 	Rule, At string
 	Applied  bool
+	Stopped  bool // the rule did not apply, and the change was necessary
 	Because  string
 	Code     Location
 }
@@ -121,15 +141,23 @@ type Cause struct {
 	Code                 Location
 }
 
+// Size is one part of a message. At is the path of a slot, and Label is then
+// "changes" or "did not change". Without At, Label is "page HTML", "table of
+// static HTML", "title", "the reply", "the update number" or "the rest", which
+// is the names and brackets of the message.
 type Size struct {
-	Label string
-	Bytes int
+	At, Label string
+	Bytes     int
 }
 
 type Slot struct{ ID, Name, Source string }
 
-// Location is a function. URL points to it at a release tag.
-type Location struct{ File, Func, URL string }
+// Location is a function. A decision of core also has the line of the code that
+// decided. URL is only in a saved set, and points to a release tag.
+type Location struct {
+	File, Func, URL string
+	Line            int
+}
 
 // Catalogue describes the stages and their rules. It does not change from
 // update to update.

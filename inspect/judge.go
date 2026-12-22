@@ -21,7 +21,7 @@ type Result struct {
 // Judge compares the records of an app with the expected answers, one line at
 // a time. A line is as expected when, in each update, its value comes from
 // core or the client and is equal to the answer. The words for a reader (a
-// reason, a URL) are not compared, but a rule that did not apply must have a
+// reason, a URL, a line of code) are not compared, but a rule that did not apply must have a
 // reason.
 func Judge(lines []Line, records, answers []Record) ([]Result, error) {
 	if len(records) != len(answers) {
@@ -126,7 +126,7 @@ func facts(v any) any {
 		m := map[string]any{}
 		for k, e := range v {
 			switch k {
-			case "Because", "URL", "Sent", "NotSent":
+			case "Because", "URL", "Line", "Sent", "NotSent":
 			default:
 				m[k] = facts(e)
 			}
