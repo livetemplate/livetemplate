@@ -1,0 +1,635 @@
+[
+ {
+  "name": "open the page",
+  "state": {
+   "Title": "Today",
+   "Todos": [
+    {
+     "ID": 1,
+     "Text": "Write docs",
+     "Done": false
+    },
+    {
+     "ID": 2,
+     "Text": "Review PR",
+     "Done": false
+    }
+   ],
+   "Next": 2
+  },
+  "frames": [
+   {
+    "dir": "to browser",
+    "bytes": 711,
+    "data": {
+     "tree": {
+      "0": "Today",
+      "1": "2",
+      "2": {
+       "d": [
+        {
+         "0": "1",
+         "1": "1",
+         "2": "Write docs",
+         "3": ""
+        },
+        {
+         "0": "2",
+         "1": "2",
+         "2": "Review PR",
+         "3": ""
+        }
+       ],
+       "m": {
+        "idKey": "0"
+       },
+       "s": [
+        "\u003cli data-key=\"",
+        "\" data-id=\"",
+        "\" lvt-on:click=\"toggle\"\u003e",
+        "",
+        "\u003c/li\u003e"
+       ]
+      },
+      "s": [
+       "\u003ch1\u003e",
+       "\u003c/h1\u003e\u003cp\u003e",
+       " to do\u003c/p\u003e\u003cul\u003e",
+       "\u003c/ul\u003e\u003cform name=\"add\"\u003e\u003cinput name=\"text\"\u003e\u003cbutton\u003eAdd\u003c/button\u003e\u003c/form\u003e\u003cbutton name=\"tidy\"\u003eClear done and sort\u003c/button\u003e\u003cbutton name=\"clear\"\u003eRemove all\u003c/button\u003e"
+      ]
+     },
+     "meta": {
+      "success": true,
+      "errors": {},
+      "capabilities": [
+       "progressive_enhancement"
+      ],
+      "attributes": [
+       "lvt-on:click"
+      ]
+     }
+    }
+   }
+  ],
+  "fullTree": {
+   "0": "Today",
+   "1": "2",
+   "2": {
+    "d": [
+     {
+      "0": "1",
+      "1": "1",
+      "2": "Write docs",
+      "3": ""
+     },
+     {
+      "0": "2",
+      "1": "2",
+      "2": "Review PR",
+      "3": ""
+     }
+    ],
+    "m": {
+     "idKey": "0"
+    },
+    "s": [
+     "\u003cli data-key=\"",
+     "\" data-id=\"",
+     "\" lvt-on:click=\"toggle\"\u003e",
+     "",
+     "\u003c/li\u003e"
+    ]
+   },
+   "s": [
+    "\u003ch1\u003e",
+    "\u003c/h1\u003e\u003cp\u003e",
+    " to do\u003c/p\u003e\u003cul\u003e",
+    "\u003c/ul\u003e\u003cform name=\"add\"\u003e\u003cinput name=\"text\"\u003e\u003cbutton\u003eAdd\u003c/button\u003e\u003c/form\u003e\u003cbutton name=\"tidy\"\u003eClear done and sort\u003c/button\u003e\u003cbutton name=\"clear\"\u003eRemove all\u003c/button\u003e"
+   ]
+  },
+  "expectedList": "\u003ch1\u003eToday\u003c/h1\u003e\u003cp\u003e2 to do\u003c/p\u003e\u003cul\u003e\u003cli data-key=\"1\" data-id=\"1\" lvt-on:click=\"toggle\"\u003eWrite docs\u003c/li\u003e\u003cli data-key=\"2\" data-id=\"2\" lvt-on:click=\"toggle\"\u003eReview PR\u003c/li\u003e\u003c/ul\u003e",
+  "pageList": "\u003ch1\u003eToday\u003c/h1\u003e\u003cp\u003e2 to do\u003c/p\u003e\u003cul\u003e\u003cli data-key=\"1\" data-id=\"1\" lvt-on:click=\"toggle\"\u003eWrite docs\u003c/li\u003e\u003cli data-key=\"2\" data-id=\"2\" lvt-on:click=\"toggle\"\u003eReview PR\u003c/li\u003e\u003c/ul\u003e",
+  "mutations": [
+   {
+    "type": "childList",
+    "target": "body",
+    "added": [
+     "\u003cdiv class=\"lvt-loading-bar\" style=\"position: fixed; top: 0px; left: 0px; right: 0px; height: 3px; background: linear-gradient(90deg, rgb(59, 130, 246) 0%, rgb(96, 165, 250) 50%, rgb(59, 130, 246) 100%) 0% 0% / 200% 100%; z-index: 9999; animation: 1.5s ease-in-out 0s infinite normal none running lvt-loading-shimmer;\"\u003e\u003c/div\u003e"
+    ],
+    "removed": []
+   },
+   {
+    "type": "attributes",
+    "target": "input",
+    "attr": "disabled",
+    "added": [],
+    "removed": []
+   },
+   {
+    "type": "attributes",
+    "target": "button",
+    "attr": "disabled",
+    "added": [],
+    "removed": []
+   },
+   {
+    "type": "childList",
+    "target": "body",
+    "added": [],
+    "removed": [
+     "\u003cdiv class=\"lvt-loading-bar\" style=\"position: fixed; top: 0px; left: 0px; right: 0px; height: 3px; background: linear-gradient(90deg, rgb(59, 130, 246) 0%, rgb(96, 165, 250) 50%, rgb(59, 130, 246) 100%) 0% 0% / 200% 100%; z-index: 9999; animation: 1.5s ease-in-out 0s infinite normal none running lvt-loading-shimmer;\"\u003e\u003c/div\u003e"
+    ]
+   },
+   {
+    "type": "attributes",
+    "target": "input",
+    "attr": "disabled",
+    "added": [],
+    "removed": []
+   },
+   {
+    "type": "attributes",
+    "target": "button",
+    "attr": "disabled",
+    "added": [],
+    "removed": []
+   },
+   {
+    "type": "attributes",
+    "target": "div",
+    "attr": "data-lvt-loading",
+    "added": [],
+    "removed": []
+   }
+  ]
+ },
+ {
+  "name": "add",
+  "state": {
+   "Title": "Today",
+   "Todos": [
+    {
+     "ID": 1,
+     "Text": "Write docs",
+     "Done": false
+    },
+    {
+     "ID": 2,
+     "Text": "Review PR",
+     "Done": false
+    },
+    {
+     "ID": 3,
+     "Text": "Ship it",
+     "Done": false
+    }
+   ],
+   "Next": 3
+  },
+  "frames": [
+   {
+    "dir": "to server",
+    "bytes": 42,
+    "data": {
+     "action": "add",
+     "data": {
+      "text": "Ship it"
+     }
+    }
+   },
+   {
+    "dir": "to browser",
+    "bytes": 122,
+    "data": {
+     "tree": {
+      "1": "3",
+      "2": [
+       [
+        "a",
+        [
+         {
+          "0": "3",
+          "1": "3",
+          "2": "Ship it",
+          "3": ""
+         }
+        ]
+       ]
+      ]
+     },
+     "meta": {
+      "success": true,
+      "errors": {},
+      "action": "add"
+     }
+    }
+   }
+  ],
+  "fullTree": {
+   "0": "Today",
+   "1": "3",
+   "2": {
+    "d": [
+     {
+      "0": "1",
+      "1": "1",
+      "2": "Write docs",
+      "3": ""
+     },
+     {
+      "0": "2",
+      "1": "2",
+      "2": "Review PR",
+      "3": ""
+     },
+     {
+      "0": "3",
+      "1": "3",
+      "2": "Ship it",
+      "3": ""
+     }
+    ],
+    "m": {
+     "idKey": "0"
+    },
+    "s": [
+     "\u003cli data-key=\"",
+     "\" data-id=\"",
+     "\" lvt-on:click=\"toggle\"\u003e",
+     "",
+     "\u003c/li\u003e"
+    ]
+   },
+   "s": [
+    "\u003ch1\u003e",
+    "\u003c/h1\u003e\u003cp\u003e",
+    " to do\u003c/p\u003e\u003cul\u003e",
+    "\u003c/ul\u003e\u003cform name=\"add\"\u003e\u003cinput name=\"text\"\u003e\u003cbutton\u003eAdd\u003c/button\u003e\u003c/form\u003e\u003cbutton name=\"tidy\"\u003eClear done and sort\u003c/button\u003e\u003cbutton name=\"clear\"\u003eRemove all\u003c/button\u003e"
+   ]
+  },
+  "expectedList": "\u003ch1\u003eToday\u003c/h1\u003e\u003cp\u003e3 to do\u003c/p\u003e\u003cul\u003e\u003cli data-key=\"1\" data-id=\"1\" lvt-on:click=\"toggle\"\u003eWrite docs\u003c/li\u003e\u003cli data-key=\"2\" data-id=\"2\" lvt-on:click=\"toggle\"\u003eReview PR\u003c/li\u003e\u003cli data-key=\"3\" data-id=\"3\" lvt-on:click=\"toggle\"\u003eShip it\u003c/li\u003e\u003c/ul\u003e",
+  "pageList": "\u003ch1\u003eToday\u003c/h1\u003e\u003cp\u003e3 to do\u003c/p\u003e\u003cul\u003e\u003cli data-key=\"1\" data-id=\"1\" lvt-on:click=\"toggle\"\u003eWrite docs\u003c/li\u003e\u003cli data-key=\"2\" data-id=\"2\" lvt-on:click=\"toggle\"\u003eReview PR\u003c/li\u003e\u003cli data-key=\"3\" data-id=\"3\" lvt-on:click=\"toggle\"\u003eShip it\u003c/li\u003e\u003c/ul\u003e",
+  "mutations": [
+   {
+    "type": "attributes",
+    "target": "form",
+    "attr": "aria-busy",
+    "added": [],
+    "removed": []
+   },
+   {
+    "type": "childList",
+    "target": "ul",
+    "added": [
+     "\u003cli data-key=\"3\" data-id=\"3\" lvt-on:click=\"toggle\"\u003eShip it\u003c/li\u003e"
+    ],
+    "removed": []
+   },
+   {
+    "type": "characterData",
+    "target": "p",
+    "added": [],
+    "removed": []
+   },
+   {
+    "type": "attributes",
+    "target": "form",
+    "attr": "aria-busy",
+    "added": [],
+    "removed": []
+   }
+  ]
+ },
+ {
+  "name": "toggle 2",
+  "state": {
+   "Title": "Today",
+   "Todos": [
+    {
+     "ID": 1,
+     "Text": "Write docs",
+     "Done": false
+    },
+    {
+     "ID": 2,
+     "Text": "Review PR",
+     "Done": true
+    },
+    {
+     "ID": 3,
+     "Text": "Ship it",
+     "Done": false
+    }
+   ],
+   "Next": 3
+  },
+  "frames": [
+   {
+    "dir": "to server",
+    "bytes": 35,
+    "data": {
+     "action": "toggle",
+     "data": {
+      "id": 2
+     }
+    }
+   },
+   {
+    "dir": "to browser",
+    "bytes": 128,
+    "data": {
+     "tree": {
+      "2": [
+       [
+        "u",
+        "2",
+        {
+         "1": "2",
+         "2": "Review PR",
+         "3": {
+          "s": [
+           " (done)"
+          ]
+         }
+        }
+       ]
+      ]
+     },
+     "meta": {
+      "success": true,
+      "errors": {},
+      "action": "toggle"
+     }
+    }
+   }
+  ],
+  "fullTree": {
+   "0": "Today",
+   "1": "3",
+   "2": {
+    "d": [
+     {
+      "0": "1",
+      "1": "1",
+      "2": "Write docs",
+      "3": ""
+     },
+     {
+      "0": "2",
+      "1": "2",
+      "2": "Review PR",
+      "3": {
+       "s": [
+        " (done)"
+       ]
+      }
+     },
+     {
+      "0": "3",
+      "1": "3",
+      "2": "Ship it",
+      "3": ""
+     }
+    ],
+    "m": {
+     "idKey": "0"
+    },
+    "s": [
+     "\u003cli data-key=\"",
+     "\" data-id=\"",
+     "\" lvt-on:click=\"toggle\"\u003e",
+     "",
+     "\u003c/li\u003e"
+    ]
+   },
+   "s": [
+    "\u003ch1\u003e",
+    "\u003c/h1\u003e\u003cp\u003e",
+    " to do\u003c/p\u003e\u003cul\u003e",
+    "\u003c/ul\u003e\u003cform name=\"add\"\u003e\u003cinput name=\"text\"\u003e\u003cbutton\u003eAdd\u003c/button\u003e\u003c/form\u003e\u003cbutton name=\"tidy\"\u003eClear done and sort\u003c/button\u003e\u003cbutton name=\"clear\"\u003eRemove all\u003c/button\u003e"
+   ]
+  },
+  "expectedList": "\u003ch1\u003eToday\u003c/h1\u003e\u003cp\u003e3 to do\u003c/p\u003e\u003cul\u003e\u003cli data-key=\"1\" data-id=\"1\" lvt-on:click=\"toggle\"\u003eWrite docs\u003c/li\u003e\u003cli data-key=\"2\" data-id=\"2\" lvt-on:click=\"toggle\"\u003eReview PR (done)\u003c/li\u003e\u003cli data-key=\"3\" data-id=\"3\" lvt-on:click=\"toggle\"\u003eShip it\u003c/li\u003e\u003c/ul\u003e",
+  "pageList": "\u003ch1\u003eToday\u003c/h1\u003e\u003cp\u003e3 to do\u003c/p\u003e\u003cul\u003e\u003cli data-key=\"1\" data-id=\"1\" lvt-on:click=\"toggle\"\u003eWrite docs\u003c/li\u003e\u003cli data-key=\"2\" data-id=\"2\" lvt-on:click=\"toggle\"\u003eReview PR (done)\u003c/li\u003e\u003cli data-key=\"3\" data-id=\"3\" lvt-on:click=\"toggle\"\u003eShip it\u003c/li\u003e\u003c/ul\u003e",
+  "mutations": [
+   {
+    "type": "characterData",
+    "target": "li[data-key=2]",
+    "added": [],
+    "removed": []
+   }
+  ]
+ },
+ {
+  "name": "tidy",
+  "state": {
+   "Title": "Today",
+   "Todos": [
+    {
+     "ID": 3,
+     "Text": "Ship it",
+     "Done": false
+    },
+    {
+     "ID": 1,
+     "Text": "Write docs",
+     "Done": false
+    }
+   ],
+   "Next": 3
+  },
+  "frames": [
+   {
+    "dir": "to server",
+    "bytes": 27,
+    "data": {
+     "action": "tidy",
+     "data": {}
+    }
+   },
+   {
+    "dir": "to browser",
+    "bytes": 102,
+    "data": {
+     "tree": {
+      "1": "2",
+      "2": [
+       [
+        "r",
+        "2"
+       ],
+       [
+        "o",
+        [
+         "3",
+         "1"
+        ]
+       ]
+      ]
+     },
+     "meta": {
+      "success": true,
+      "errors": {},
+      "action": "tidy"
+     }
+    }
+   }
+  ],
+  "fullTree": {
+   "0": "Today",
+   "1": "2",
+   "2": {
+    "d": [
+     {
+      "0": "3",
+      "1": "3",
+      "2": "Ship it",
+      "3": ""
+     },
+     {
+      "0": "1",
+      "1": "1",
+      "2": "Write docs",
+      "3": ""
+     }
+    ],
+    "m": {
+     "idKey": "0"
+    },
+    "s": [
+     "\u003cli data-key=\"",
+     "\" data-id=\"",
+     "\" lvt-on:click=\"toggle\"\u003e",
+     "",
+     "\u003c/li\u003e"
+    ]
+   },
+   "s": [
+    "\u003ch1\u003e",
+    "\u003c/h1\u003e\u003cp\u003e",
+    " to do\u003c/p\u003e\u003cul\u003e",
+    "\u003c/ul\u003e\u003cform name=\"add\"\u003e\u003cinput name=\"text\"\u003e\u003cbutton\u003eAdd\u003c/button\u003e\u003c/form\u003e\u003cbutton name=\"tidy\"\u003eClear done and sort\u003c/button\u003e\u003cbutton name=\"clear\"\u003eRemove all\u003c/button\u003e"
+   ]
+  },
+  "expectedList": "\u003ch1\u003eToday\u003c/h1\u003e\u003cp\u003e2 to do\u003c/p\u003e\u003cul\u003e\u003cli data-key=\"3\" data-id=\"3\" lvt-on:click=\"toggle\"\u003eShip it\u003c/li\u003e\u003cli data-key=\"1\" data-id=\"1\" lvt-on:click=\"toggle\"\u003eWrite docs\u003c/li\u003e\u003c/ul\u003e",
+  "pageList": "\u003ch1\u003eToday\u003c/h1\u003e\u003cp\u003e2 to do\u003c/p\u003e\u003cul\u003e\u003cli data-key=\"3\" data-id=\"3\" lvt-on:click=\"toggle\"\u003eShip it\u003c/li\u003e\u003cli data-key=\"1\" data-id=\"1\" lvt-on:click=\"toggle\"\u003eWrite docs\u003c/li\u003e\u003c/ul\u003e",
+  "mutations": [
+   {
+    "type": "childList",
+    "target": "ul",
+    "added": [],
+    "removed": [
+     "\u003cli data-key=\"2\" data-id=\"2\" lvt-on:click=\"toggle\"\u003eReview PR (done)\u003c/li\u003e"
+    ]
+   },
+   {
+    "type": "childList",
+    "target": "ul",
+    "added": [],
+    "removed": [
+     "\u003cli data-key=\"3\" data-id=\"3\" lvt-on:click=\"toggle\"\u003eShip it\u003c/li\u003e"
+    ]
+   },
+   {
+    "type": "childList",
+    "target": "ul",
+    "added": [
+     "\u003cli data-key=\"3\" data-id=\"3\" lvt-on:click=\"toggle\"\u003eShip it\u003c/li\u003e"
+    ],
+    "removed": []
+   },
+   {
+    "type": "characterData",
+    "target": "p",
+    "added": [],
+    "removed": []
+   }
+  ]
+ },
+ {
+  "name": "clear",
+  "state": {
+   "Title": "Today",
+   "Todos": null,
+   "Next": 3
+  },
+  "frames": [
+   {
+    "dir": "to server",
+    "bytes": 28,
+    "data": {
+     "action": "clear",
+     "data": {}
+    }
+   },
+   {
+    "dir": "to browser",
+    "bytes": 144,
+    "data": {
+     "tree": {
+      "1": "0",
+      "2": {
+       "s": [
+        "\u003cli class=\"empty\"\u003eNothing to do\u003c/li\u003e"
+       ]
+      }
+     },
+     "meta": {
+      "success": true,
+      "errors": {},
+      "action": "clear"
+     }
+    }
+   }
+  ],
+  "fullTree": {
+   "0": "Today",
+   "1": "0",
+   "2": {
+    "s": [
+     "\u003cli class=\"empty\"\u003eNothing to do\u003c/li\u003e"
+    ]
+   },
+   "s": [
+    "\u003ch1\u003e",
+    "\u003c/h1\u003e\u003cp\u003e",
+    " to do\u003c/p\u003e\u003cul\u003e",
+    "\u003c/ul\u003e\u003cform name=\"add\"\u003e\u003cinput name=\"text\"\u003e\u003cbutton\u003eAdd\u003c/button\u003e\u003c/form\u003e\u003cbutton name=\"tidy\"\u003eClear done and sort\u003c/button\u003e\u003cbutton name=\"clear\"\u003eRemove all\u003c/button\u003e"
+   ]
+  },
+  "expectedList": "\u003ch1\u003eToday\u003c/h1\u003e\u003cp\u003e0 to do\u003c/p\u003e\u003cul\u003e\u003cli class=\"empty\"\u003eNothing to do\u003c/li\u003e\u003c/ul\u003e",
+  "pageList": "\u003ch1\u003eToday\u003c/h1\u003e\u003cp\u003e0 to do\u003c/p\u003e\u003cul\u003e\u003cli class=\"empty\"\u003eNothing to do\u003c/li\u003e\u003c/ul\u003e",
+  "mutations": [
+   {
+    "type": "characterData",
+    "target": "p",
+    "added": [],
+    "removed": []
+   },
+   {
+    "type": "childList",
+    "target": "ul",
+    "added": [
+     "\u003cli class=\"empty\"\u003eNothing to do\u003c/li\u003e"
+    ],
+    "removed": []
+   },
+   {
+    "type": "childList",
+    "target": "ul",
+    "added": [],
+    "removed": [
+     "\u003cli data-key=\"3\" data-id=\"3\" lvt-on:click=\"toggle\"\u003eShip it\u003c/li\u003e"
+    ]
+   },
+   {
+    "type": "childList",
+    "target": "ul",
+    "added": [],
+    "removed": [
+     "\u003cli data-key=\"1\" data-id=\"1\" lvt-on:click=\"toggle\"\u003eWrite docs\u003c/li\u003e"
+    ]
+   }
+  ]
+ }
+]

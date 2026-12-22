@@ -12,7 +12,7 @@ The goal has two parts. A person opens one page and sees the records that main o
 
 ## State
 
-Done: the brief, the scouts on 2026-12-21, and the owner's answers to seven questions on 2026-12-22. Next: Phase A, when the owner approves this plan.
+Done: the brief, the scouts on 2026-12-21, the owner's answers to seven questions and the owner's approval on 2026-12-22, and Phase A. Next: Phase B.
 
 | Phase | What | Waits on | Status |
 |---|---|---|---|
@@ -114,15 +114,15 @@ The brief's decisions of 2026-12-20 stay. M0b is its own step after M0, and the 
 
 **livetemplate** (each entry starts with the phase that adds it)
 - (A) `e2e/inspect/go.mod`, `go.sum` (new?): chromedp, and the replace to `../..`. `record_test.go :: TestRecordExample` (new?) is the recorder, run with `-record`. Phase A removes each file of `docs/plans/update-flow/research/mockup-recorder/` but `recording.json`, which Phase B converts.
-- (C) `e2e/inspect/chrome_test.go :: startChrome` (new?): Chrome in Docker on a free port, as lvt `testing/chrome.go :: StartDockerChromeOnFreePort` does, with the name prefix `inspect-e2e-chrome-`. It removes only its own container.
-- (C) `e2e/inspect/streams_test.go :: dumpOnFailure` (new?): console, server log, WebSocket frames and HTML for each browser test, printed when it fails. It copies the helpers of lvt `testing/console.go` and `testing/websocket.go`.
+- (A) `e2e/inspect/chrome_test.go :: startChrome`: Chrome in Docker on a free port, as lvt `testing/chrome.go :: StartDockerChromeOnFreePort` does, with the name prefix `inspect-e2e-chrome-`. It removes only its own container.
+- (A) `e2e/inspect/streams_test.go :: streams`: it keeps the console lines and the WebSocket frames of a tab, less ping and pong. `dumpOnFailure` prints them, the server log and the HTML when a test fails. The server log is a `func() string`, so Phase C passes the output of the child process.
 - (C, D, E) `e2e/inspect/saved_test.go :: TestSavedBug622`, `contract_test.go :: TestContract, TestRunningCopy` (new?).
 - (B) `inspect/contract.go` (new?): the types under [Contract](#contract).
 - (B) `inspect/lines.go`, `lines_test.go` (new?): the table, `TestLinesHaveOneField`, `TestDoneMilestoneHasNoRedLine`, `TestRoadmapTable`.
 - (D) `inspect/judge.go`, `judge_test.go` (new?): green or red for each line, `TestJudgeCatchesLostValue`, `TestJudgeCatchesUnmarkedGreen`.
 - (C) `inspect/recorder.go`, `handler.go`, `handler_test.go` (new?): the store, the counter, `Recorder.Save(name string, recs []Record)` and the API.
 - (C) `inspect/page.htm` (new?): copied from `docs/plans/update-flow/mockup/index.src.htm`. That file, `build.py` and `trace.json` do not change.
-- (A, B) `inspect/exampleapp/app.go` (A, new?): the controller, the state and the template. In B: `answers_test.go :: TestAnswersMatchRecording, TestCodeLocationsExist, TestRulesReached`, and `data/` with `answers.json`, `catalogue.json`, `bug-622.json` (new?). Phase A writes `data/recording.json`.
+- (A, B) `inspect/exampleapp/app.go` (A): the controller, the state and the template. `recording.go` (A): the types `Step` and `Frame` of `data/recording.json`, which the recorder writes and Phase B reads. In B: `answers_test.go :: TestAnswersMatchRecording, TestCodeLocationsExist, TestRulesReached`, and `data/` with `answers.json`, `catalogue.json`, `bug-622.json` (new?). Phase A writes `data/recording.json`.
 - (D) `inspect_off_test.go :: TestInspectOffSendsSameBytes` (new?), package livetemplate, with an inline copy of the example app, because `inspect/exampleapp` imports the root package. It reads `inspect/exampleapp/data/recording.json` as a file, which is the golden of v0.39.10.
 - (C) `cmd/inspect-example/main.go` (new?): flags `--addr`, `--client-bundle`, `--client-commit`, `--status-file`.
 - (D) `template.go :: Config` (a new field) and `WithInspect` (new?): the switch.
@@ -146,15 +146,15 @@ The brief's decisions of 2026-12-20 stay. M0b is its own step after M0, and the 
 ## Acceptance
 
 **Phase A: the recorder on v0.39.10**
-- Audit: list the steps in `research/mockup-recorder/main.go.txt :: main`. The frame sizes in the criteria that follow are the result of the scouts' recording.
-- [ ] `/simplify` on the diff.
-- [ ] With Docker running, `cd e2e/inspect && GOWORK=off go test -run TestRecordExample -record` writes `inspect/exampleapp/data/recording.json`. A second run gives the same bytes.
-- [ ] `TestRecordExample` asserts the frame sizes: update 1, 711 bytes out. Update 2, 42 in and 122 out. Update 3, 35 in and 128 out. Update 4, 27 in and 102 out, with the ops `["r","2"]` and `["o",["3","1"]]`. Update 5, 28 in and 144 out.
-- [ ] `TestRecordExample` asserts the page after each of the five updates. It is equal to the page that the recorder makes with `html/template` from the same state.
-- [ ] `TestRecordExample` adds the observer one time with `page.AddScriptToEvaluateOnNewDocument`, and asserts that update 2 adds exactly one `<li data-key="3">`.
-- [ ] `TestRecordExample` starts Chrome with `startChrome`, and reads the client from `LVT_CLIENT_BUNDLE` or else the pinned `ClientScriptURL`.
-- [ ] `ls docs/plans/update-flow/research/mockup-recorder` prints only `recording.json`, and `grep -c 'e2e/inspect' docs/plans/update-flow/research/README.md` prints 1 or more.
-- Learn, Phase A:
+- Audit: list the steps in `research/mockup-recorder/main.go.txt :: main`. The frame sizes in the criteria that follow are the result of the scouts' recording. Done: serve the page and the client, start Chrome, keep the frames and the console, then do five steps. Each step does the action and waits for one frame to the browser and two animation frames. Then it reads the h1, p and ul and the DOM changes. Last, it renders the same state with `html/template` and with a new live template, and saves the step.
+- [x] `/simplify` on the diff. Four reviews: the capture moved to `streams_test.go`, the file types to `recording.go`, the template is parsed one time and cloned for each step, and Chrome starts with no separate pull.
+- [x] With Docker running, `cd e2e/inspect && GOWORK=off go test -run TestRecordExample -record` writes `inspect/exampleapp/data/recording.json`. A second run gives the same bytes.
+- [x] `TestRecordExample` asserts the frame sizes: update 1, 711 bytes out. Update 2, 42 in and 122 out. Update 3, 35 in and 128 out. Update 4, 27 in and 102 out, with the ops `["r","2"]` and `["o",["3","1"]]`. Update 5, 28 in and 144 out.
+- [x] `TestRecordExample` asserts the page after each of the five updates. It is equal to the page that the recorder makes with `html/template` from the same state.
+- [x] `TestRecordExample` adds the observer one time with `page.AddScriptToEvaluateOnNewDocument`, and asserts that update 2 adds exactly one `<li data-key="3">`.
+- [x] `TestRecordExample` starts Chrome with `startChrome`, and reads the client from `LVT_CLIENT_BUNDLE` or else the pinned `ClientScriptURL`.
+- [x] `ls docs/plans/update-flow/research/mockup-recorder` prints only `recording.json`, and `grep -c 'e2e/inspect' docs/plans/update-flow/research/README.md` prints 1 or more.
+- Learn, Phase A: the commit hook runs `go test ./...` in the root module, so it does not run `e2e/inspect`. CI does not run it either until the `inspect-e2e.yml` job of Phase C. Until then, run the recorder by hand before each commit that changes the example app or the wire format. The recording on v0.39.10 has the same frame sizes as the scouts' recording, with client 0.39.8 from the CDN, which is the pinned version, and from a local build.
 
 **Phase B: the types, the table and the answers.**
 - Audit: map each of the 52 lines of the mockup to one field. Read the decisions of the lists `l` and `j` (the values of a changed row) in updates 2, 3 and 4 against the new recording. Updates 2 and 3 go through `GenerateRangeStreamOperations` and `generateStreamRemovalOps`, and update 4 through `GenerateRangeDifferentialOperations`.
