@@ -63,8 +63,8 @@ func TestContract(t *testing.T) {
 		}
 	}
 	t.Logf("%d lines are green, and %d are red as expected", green, red)
-	if green != 4 || red != 48 {
-		t.Errorf("%d green and %d red lines, want 4 and 48", green, red)
+	if wantGreen, all := greenLines(); green != wantGreen || red != all-wantGreen {
+		t.Errorf("%d green and %d red lines, want %d and %d", green, red, wantGreen, all-wantGreen)
 	}
 	for _, stage := range []string{"click", "up"} {
 		if p := records[0].Stages[stage].Data; !p.None || p.Source != inspect.SourceCore {
@@ -75,8 +75,25 @@ func TestContract(t *testing.T) {
 	// The page of the same app shows these records, and no example data.
 	id := records[3].ID
 	html := openPage(t, ctx, s, fmt.Sprintf("http://host.docker.internal:%s/inspect/#u%d-up", port, id), "#sheet h2", 1280, 800)
-	contains(t, html, "4 of 52 lines are green", "action: <b>tidy</b>", "27", "102 bytes", "core</span>")
+	contains(t, html, linesSay(), "action: <b>tidy</b>", "27", "102 bytes", "core</span>")
 	openStages(t, ctx, s, "http://host.docker.internal:"+port+"/inspect/", id, saved["example"].Catalogue.Stages)
+}
+
+// greenLines counts the green lines of the contract, and all lines.
+func greenLines() (green, all int) {
+	for _, l := range inspect.Lines() {
+		if l.Green {
+			green++
+		}
+		all++
+	}
+	return green, all
+}
+
+// linesSay is what the page says about the lines.
+func linesSay() string {
+	green, all := greenLines()
+	return fmt.Sprintf("%d of %d lines are green", green, all)
 }
 
 // TestRunningCopy opens a copy that already runs, at INSPECT_URL, the address

@@ -1,7 +1,10 @@
 package inspect
 
 import (
+	"bytes"
+	"crypto/sha256"
 	_ "embed"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -19,6 +22,16 @@ const maxPost = 1 << 20
 //go:embed page.htm
 var page []byte
 
+// policy lets the page run only its own script, and load only its own API.
+// The frame that shows the HTML of the app has the same policy, so that HTML
+// loads nothing.
+var policy = func() string {
+	_, script, _ := bytes.Cut(page, []byte(`<script type="module">`))
+	script, _, _ = bytes.Cut(script, []byte("</script>"))
+	hash := sha256.Sum256(script)
+	return "default-src 'none'; script-src 'sha256-" + base64.StdEncoding.EncodeToString(hash[:]) + "'; style-src 'unsafe-inline'; font-src data:; img-src data:; connect-src 'self'; frame-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+}()
+
 // ServeHTTP serves the page at / and at /saved/{name}, and the API:
 //
 //	GET  /updates               the ids and titles of the records
@@ -31,6 +44,8 @@ func (rec *Recorder) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "this host name is not in Info.Hosts of the recorder", http.StatusForbidden)
 		return
 	}
+	w.Header().Set("Content-Security-Policy", policy)
+	w.Header().Set("X-Content-Type-Options", "nosniff")
 	rec.mux.ServeHTTP(w, r)
 }
 

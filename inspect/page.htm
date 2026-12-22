@@ -12,7 +12,7 @@
 :root{
   color-scheme:light;
   --desk:#e7eaee; --paper:#fdfdfe; --ink:#18213f; --soft:#4d5775; --rule:#cbd1de;
-  --server:#d8e3f6; --browser:#e0ead0; --page:#ffffff;
+  --server:#d8e3f6; --browser:#e0ead0; 
   --fault:#bd0f2b; --good:#22702f; --extra:#e6a70c; --pen:#7b2a86;
   --sans:Overpass,"Segoe UI","Noto Sans",Verdana,sans-serif;
   --mono:Inconsolata,"Liberation Mono",Menlo,Consolas,monospace;
@@ -20,7 +20,7 @@
 @media (prefers-color-scheme:dark){:root{
   color-scheme:dark;
   --desk:#0b0f1a; --paper:#171d2e; --ink:#e8ecf8; --soft:#b4bdd5; --rule:#3a4562;
-  --server:#263a60; --browser:#30442f; --page:#0f1420;
+  --server:#263a60; --browser:#30442f; 
   --fault:#ff8f98; --good:#7fd08a; --extra:#d89c16; --pen:#e3a9ec;
 }}
 *,*::before,*::after{box-sizing:border-box}
@@ -118,24 +118,14 @@ h1{font-size:20px;line-height:1.15;font-weight:800;letter-spacing:-.012em}
 .bar .pu{height:18px}
 .lab{display:flex!important;gap:6px;align-items:baseline;line-height:1.28}
 .lab i{width:9px;height:9px;flex:none}
-.lab.un b,.lab.un{font-weight:700}
+.lab.un b,.lab.un{font-weight:700}.stn .lab code{white-space:normal;overflow-wrap:anywhere}
 mark{color:inherit;background:color-mix(in srgb,var(--extra) 30%,transparent);border-bottom:3px solid var(--extra)}
 
-/* The todo page */
+/* The page of the app */
 .pgc{min-width:0}
 .pgc h3{font-size:14px;font-weight:800;line-height:20px}
-.pg{background:var(--page);border:2px solid var(--ink);border-radius:3px;padding:6px 8px 8px;font-size:13.5px;line-height:1.3;display:grid;gap:3px}
-.pg .ln1{display:flex;align-items:baseline;flex-wrap:wrap;gap:0 6px;padding:1px 3px;margin:0 -3px}
-.pg .ti{font-weight:800;font-size:16px}
-.pg .w{margin-left:auto;font-size:13px;font-weight:700}
-.pg .m{background:color-mix(in srgb,var(--ink) 11%,transparent)}
-.pg .x .tx{text-decoration:line-through}
-.pg .b{color:var(--fault);box-shadow:inset 0 0 0 1.5px var(--fault);background:none}
-.pg .hit{outline:2.5px solid var(--ink);outline-offset:0}
-.pg .ctl{display:flex;flex-wrap:wrap;gap:4px 5px;align-items:center;font-size:13px;line-height:1.15;margin-top:1px}
-.pg .bw{display:inline-flex;align-items:center;gap:3px}
-.pg .inp{flex:1;min-width:50px;height:20px;border:1px solid var(--soft);padding:2px 5px}
-.pg .bt{border:1px solid var(--soft);border-radius:2px;padding:2px 5px;background:color-mix(in srgb,var(--ink) 7%,transparent)}
+.app{display:block;width:100%;height:120px;border:2px solid var(--ink);border-radius:3px;background:#fff}
+.dl{margin:5px 0 0;padding-left:16px;list-style:square;font-size:13px;line-height:1.35;overflow-wrap:anywhere}
 .pgc .cp.late{color:var(--fault);font-weight:700}
 .pgc .cp{font-size:13px;line-height:1.35;color:var(--soft);margin-top:4px}
 .hole{border:2px dashed var(--soft);border-radius:3px;padding:8px 10px;min-height:64px;font-size:13.5px;color:var(--soft)}
@@ -336,7 +326,7 @@ footer p{max-width:110ch}
   .half{display:flex;flex-direction:column;min-width:0}
   .half.go{grid-area:2/1}.half.back{grid-area:2/2;flex-direction:column-reverse;justify-content:space-between}
   .stn.apart{padding-left:76px}.stn.apart .mk{left:36px}
-  #pBefore .cp{padding-left:46px}#pAfter .cp{padding-right:46px}
+  #pBefore .cp{padding-left:46px}#pAfter .cp{padding-right:46px}#pAfter .dl{margin-right:46px}
   .pgc{padding-bottom:12px}
   .stn{padding:9px 6px 12px 52px;min-height:72px}
   .stn .sd{display:block}
@@ -389,15 +379,13 @@ footer p{max-width:110ch}
   #strip{order:4}#copies{order:5}#band .chk{order:6}
   #loop{column-gap:8px}
   #copies,#copies .st2{gap:4px 7px}#copies span{gap:4px}#copies .keys{gap:3px}
-  .pg{padding:5px 7px 7px}
-  .pg .w{flex-basis:auto}
   .stn{padding:9px 0 12px 42px}
   .stn .mk{left:6px}
   .stn.apart{padding-left:64px}.stn.apart .mk{left:30px}
   #s-decode,#s-merge,#s-render,#s-patch{padding:9px 42px 12px 6px}
   #s-decode .mk,#s-merge .mk,#s-render .mk,#s-patch .mk{right:6px}
   #cmp{padding-right:42px}
-  #pBefore .cp{padding-left:40px}#pAfter .cp{padding-right:40px}
+  #pBefore .cp{padding-left:40px}#pAfter .cp{padding-right:40px}#pAfter .dl{margin-right:40px}
   #sheet .top{grid-template-columns:minmax(0,1fr)}
   #sheet .nav{grid-row:9;margin-top:8px;gap:0 11px;font-size:14px}
   #sheet .res{font-size:18px}
@@ -412,7 +400,6 @@ footer p{max-width:110ch}
   .sl{grid-template-columns:minmax(0,1fr);padding:7px 0 5px}.sl.hd{display:none}.sn1{padding:0;font-weight:700}
   .sc{display:grid;grid-template-columns:104px minmax(0,1fr);gap:8px;padding:4px 0}.sc .lb{display:block;font-weight:400;font-size:13.5px;line-height:1.35;color:var(--soft)}
   .sl .out{border:0;padding-left:0}
-  .pg .bw{flex-wrap:wrap}
   .rg>.ru{padding-left:8px}
   .tabs{display:flex;flex-wrap:wrap;gap:0 4px;margin-bottom:6px}
   .tabs button{min-height:44px;padding:0 9px;border-bottom:3px solid var(--rule);font-size:13.5px}
@@ -518,7 +505,8 @@ function sameValues(u,slots){const old=u.serverCopyBefore,keys=new Set(),text=[]
 function noteOf(u){
   if(u.verdict!=="wrong")return val(u.record.Unchanged)?val(u.record.Unchanged)+" of "+u.messageBytes+" bytes did not change":"";
   const K=t=>[...parse(t||"").querySelectorAll("[data-key]")].map(e=>e.dataset.key),a=K(u.pageAfter),b=K(u.pageCorrect);
-  return a.join()!==b.join()?"The page shows "+(a.join(", ")||"no rows")+". The correct sequence is "+(b.join(", ")||"no rows")+".":"The page is not equal to the correct page."}
+  if(a.join()!==b.join()&&a.length<7&&b.length<7)return"The page shows "+(a.join(", ")||"no rows")+". The correct sequence is "+(b.join(", ")||"no rows")+".";
+  const d=(u.record.Differences||[]).length;return d?plural(d,"place")+" of the page "+(d===1?"is":"are")+" wrong.":"The page is not equal to the correct page."}
 function toStage(x){const path="Stages."+x.ID+".";
   return{id:x.ID,name:x.Name,side:x.Side,does:x.Work,promise:x.Promise,keeps:x.Keeps,checkNote:x.CheckNote,codes:(x.Code||[]).map(toCode),valueSince:path+"Data",
     check:x.Check?{compares:x.Check.Compares,with:x.Check.With,since:path+"Check"}:null,
@@ -586,12 +574,12 @@ const slotOfTag=t=>T.slots.find(sl=>{const m=[...T.template.slice(0,T.template.i
 const EMPTY=(()=>{const m=T.template.match(/\{\{else\}\}\s*(<li(?![^>]*data-key)[\s\S]*?<\/li>)/);return m?new DOMParser().parseFromString(m[1],"text/html").body.textContent+" (no rows)":"no rows"})();
 const treeValue=(t,sl)=>t.values?t.values[sl.id]:sl===LIST?t.rows:sl===COUNT?t.count:t.title;
 
-/* the recorded HTML: the browser parser reads it, and it never enters this page as markup */
+/* The recorded HTML of the example app. The browser parser reads it, and it never enters this page as
+   markup. M3a to M4 give each stage a value that needs no such reader. */
 const readPage=html=>{if(html==null)return null;const b=parse(html),q=t=>(b.querySelector(t)||{}).textContent||"",p=q("p");
   return{title:q("h1"),countText:p,count:parseInt(p,10),
     rows:[...b.querySelectorAll("li[data-key]")].map(l=>({key:l.dataset.key,text:l.textContent})),
     empty:(b.querySelector("li:not([data-key])")||{}).textContent||null}};
-const controls=(()=>{const st=T.updates.map(u=>u.newTree&&u.newTree.raw.s).find(Array.isArray)||[""];return[...parse(st[st.length-1]).children].filter(e=>/^(FORM|BUTTON)$/.test(e.tagName))})();
 const textOf=(u,key)=>{for(const t of[u.newTree,u.serverCopyBefore]){const r=t&&t.rows.find(x=>x.key===key);if(r)return r.text}return""};
 const keysOf=rows=>rows.map(r=>r.key);
 const ID_KEY=LIST&&T.updates.map(u=>((u.newTree||{raw:{}}).raw[LIST.id]||{}).m).filter(Boolean).map(m=>m.idKey)[0]||"0";
@@ -622,10 +610,12 @@ function pageChanges(u){const b=readPage(u.pageBefore),a=readPage(u.pageAfter),r
     if(c.type==="childList"){rem.push(...c.removed.map(item));put.push(...c.added.map(item))}
     else if(c.type==="attributes"){const k=c.attr+" of <"+c.target+">";attr[k]=(attr[k]||0)+1}
     else if(!txt.includes(c.target))txt.push(c.target)}
-  const what=l=>{const k=l.filter(x=>x.key).map(x=>x.key),t=l.filter(x=>!x.key).map(x=>'"'+x.text+'"');return join([k.length?rowsWord(k):null,...t].filter(Boolean))};
+  const some=(l,w)=>l.length>5?[...l.slice(0,5),plural(l.length-5,"more "+w)]:l;
+  const what=l=>{const k=l.filter(x=>x.key).map(x=>x.key),t=l.filter(x=>!x.key).map(x=>'"'+cut(x.text)+'"');return join([k.length?rowsWord(some(k,"row")):null,...some(t,"part")].filter(Boolean))};
+  const texts=l=>cut(l.filter(x=>x.key).map(x=>x.text).join(", "));
   const out=[];
-  if(rem.length)out.push({w:"Removed",p:what(rem),t:rem.filter(x=>x.key).map(x=>x.text).join(", ")});
-  if(put.length)out.push({w:"Added",p:what(put),t:put.filter(x=>x.key).map(x=>x.text).join(", ")});
+  if(rem.length)out.push({w:"Removed",p:what(rem),t:texts(rem)});
+  if(put.length)out.push({w:"Added",p:what(put),t:texts(put)});
   for(const t of txt){const r=t.match(/data-key=(\w+)/),sl=slotOfTag(t),o=r&&b&&b.rows.find(x=>x.key===r[1]),n=r&&a.rows.find(x=>x.key===r[1]);
     if(r)out.push({w:"Changed the text of",p:"row "+r[1],t:o&&n?'"'+o.text+'" became "'+n.text+'"':""});
     else out.push({w:"Changed the text of",p:sl&&vis(T.since.slotNames)?sl.source:"<"+t+">",code:true,t:b&&sl===COUNT?'"'+b.countText+'" became "'+a.countText+'"':""})}
@@ -708,7 +698,7 @@ function rowList(rows,o){o=o||{};if(!rows.length)return h("div",{},o.tree?EMPTY:
 const num=n=>h("span",{class:"num"},n," ",h("small",{},"bytes"));
 const partCls=(p,i)=>p.unchanged?"pu":"p"+(i?1:0);
 const sizeBar=u=>[h("span",{class:"bar","aria-hidden":"true",style:"display:flex"},sizes(u).map((p,i)=>h("i",{class:partCls(p,i),style:"flex:"+p.bytes}))),
-  sizes(u).map((p,i)=>h("span",{class:"lab"+(p.unchanged?" un":"")},h("i",{class:partCls(p,i)}),h("span",{},h("b",{},p.bytes)," ",p.at?[N(atName(p.at)),": "]:null,p.label)))];
+  sizes(u).map((p,i)=>h("span",{class:"lab"+(p.unchanged?" un":"")},h("i",{class:partCls(p,i)}),h("span",{},h("b",{},p.bytes)," ",p.at?[N(atName(p.at)),p.unchanged?": "+p.label:null]:p.label)))];
 const wantOf=(u,id)=>{const st=stage(id);if(!st.check||!vis(st.check.since))return null;const c=checkOf(u,st);return c&&!c.ok&&Array.isArray(c.want)?c.want:null};
 /* a Go value of the app: a list of rows, or its text */
 const asRow=(o,i)=>{if(!o||typeof o!=="object")return{key:String(i+1),text:String(o)};
@@ -722,12 +712,11 @@ const dataNames=u=>{const seen=T.slots.map(sl=>(sl.source.match(/\.(\w+)/)||[])[
 const N=t=>/^slot /.test(t)?h("span",{},t):C(t);
 const S=(...k)=>h("span",{},k), C=t=>h("code",{},t);
 /* the page before can start with the fault of an earlier update */
-const lateNote=u=>{const p=prev(u);if(!p||p.verdict!=="wrong"||p.pageAfter!==u.pageBefore)return null;
-  const want=keysOf(readPage(p.pageCorrect).rows),l=keysOf(readPage(u.pageBefore).rows).filter((k,i)=>want[i]!==k);
-  return l.length?h("p",{class:"cp late"},cap(rowsWord(l))+(l.length>1?" are":" is")+" in the wrong sequence, from update "+p.id+"."):null};
+const lateNote=u=>{const p=prev(u);return p&&p.verdict==="wrong"&&p.pageAfter===u.pageBefore?h("p",{class:"cp late"},"This page was already wrong after update "+p.id+"."):null};
 const changeLine=x=>[x.w+" ",x.code?C(x.p):h("b",{},x.p),x.times?" "+x.t:null,"."];
 
-const buttonOf=u=>{const c=u.clickMessage&&controls.find(x=>x.getAttribute("name")===u.clickMessage.action);return c&&((c.tagName==="BUTTON"?c:c.querySelector("button"))||{}).textContent};
+const buttonOf=u=>{const c=u.clickMessage&&u.pageBefore&&[...parse(u.pageBefore).querySelectorAll("form[name],button[name]")].find(x=>x.getAttribute("name")===u.clickMessage.action);
+  return c&&((c.localName==="button"?c:c.querySelector("button"))||{}).textContent};
 const hashed=(r,g)=>g?[h("span",{class:"soft"},"hash of "),'"'+r.text+'"']:r.text;
 /* One value that the page cannot draw must not stop the rest of the page. */
 const safe=f=>{try{return f()}catch(e){console.error("cannot draw: "+e.stack);return h("span",{class:"pen"},"The page cannot draw this value.")}};
@@ -746,25 +735,61 @@ const mini={
   render:u=>{const p=readPage(u.html),w=wantOf(u,"render");return p.empty?p.empty:rowList(p.rows,{want:w}).childNodes.length?h("span",{class:"rows"},p.rows.map((r,i)=>h("span",{class:"row"+(w&&w[i]!==r.key?" bad":"")},C("<li>"),r.text))):null},
   patch:u=>{const c=pageChanges(u);return c.length?c.map(x=>S(changeLine(x))):S("Nothing changed.")}};
 
-/* ---------- the todo page, with a word for each change ---------- */
-function todo(html,role,u){const p=readPage(html),b=role==="after"?readPage(u.pageBefore):null,a=role==="before"?readPage(u.pageAfter):null;
-  const hit=role==="before"?u.clickMessage:null,data=hit?hit.data||{}:{};
-  const other=u.verdict==="wrong"?(role==="after"?readPage(u.pageCorrect):role==="correct"?readPage(u.pageAfter):null):null;
-  const line=(cls,kids,w)=>h("li",{class:"ln1 "+cls.join(" ")},kids,w.length?h("span",{class:"w"},w.join(", ")):null);
-  const R=(r,i)=>{const cls=[],w=[],old=b&&b.rows.find(x=>x.key===r.key);
-    if(hit&&data.id!=null&&String(data.id)===r.key){cls.push("hit");w.push("clicked")}
-    if(a&&!a.rows.some(x=>x.key===r.key)){cls.push("m","x");w.push("removed")}
-    if(b&&!old){cls.push("m");w.push("new")}
-    if(old&&old.text!==r.text){cls.push("m");w.push("changed")}
-    if(other&&(!other.rows[i]||other.rows[i].key!==r.key)){if(role==="after"){cls.push("b");w.push("wrong place")}}
-    return line(cls,[h("span",{class:"key"},r.key),h("span",{class:"tx"},r.text)],w)};
-  const btn=(c,name)=>{const on=hit&&hit.action===name;return h("span",{class:"bw"},h("span",{class:"bt"+(on?" hit":"")},c.textContent),on?h("span",{class:"w",style:"margin:0 2px"},"clicked"):null)};
-  const ttl=b&&b.title!==p.title,cnt=b&&b.countText!==p.countText;
-  return h("ul",{class:"pg"},
-    line(ttl?["m"]:[],h("span",{class:"ti"},p.title),ttl?["changed"]:[]),
-    line(cnt?["m"]:[],h("span",{class:"tx"},p.countText),cnt?["changed"]:[]),
-    p.empty?line(b&&!b.empty?["m"]:[],h("span",{class:"tx"},p.empty),b&&!b.empty?["new"]:[]):p.rows.map(R),
-    role==="correct"?null:h("li",{class:"ctl"},controls.map(c=>c.tagName==="BUTTON"?btn(c,c.getAttribute("name")):h("span",{class:"ctl",style:"width:100%"},[...c.children].map(x=>x.tagName==="INPUT"?h("span",{class:"inp"},hit&&hit.action===c.getAttribute("name")?data[x.getAttribute("name")]||"":""):btn(x,c.getAttribute("name")))))))}
+/* ---------- the page of the app, with a mark on each change ---------- */
+/* The HTML is the app's, and a user of the app can choose a part of it. It stays in a frame with no
+   scripts, and the policy of this page lets the frame load nothing. allow-same-origin only lets this
+   page measure and scroll the frame. Never put allow-scripts beside it. */
+const SANDBOX="allow-same-origin";
+const FRAME="<style>body{margin:0;padding:6px;font:13px/1.35 system-ui,sans-serif;color:#18213f;background:#fff;overflow-wrap:break-word}*{animation:none!important;transition:none!important}h1{font-size:1.25em;margin:.2em 0}ul{padding-left:1.4em;margin:.3em 0}"+
+  "[data-ins]{outline:2px solid #18213f;outline-offset:1px;background:rgba(24,33,63,.09)}[data-ins~=wrong]{outline:2.5px solid #bd0f2b;background:#fdecee}[data-ins~=removed]{text-decoration:line-through}[data-ins~=clicked]{outline:3px dashed #18213f}"+
+  "[data-ins]::after{content:' ' attr(data-ins);font:700 11px system-ui;color:#4d5775}[data-ins~=wrong]::after{color:#bd0f2b}</style>";
+const keyOf=e=>e.nodeType!==1?null:e.getAttribute("data-key")??e.getAttribute("data-lvt-key");
+const kidsOf=e=>[...e.childNodes].filter(n=>n.nodeType!==8&&!(n.nodeType===3&&!n.nodeValue.trim()));
+const nameOf=e=>{const k=keyOf(e);return e.localName+(k!==null?'[data-key="'+k+'"]':e.id?"#"+e.id:e.classList[0]?"."+e.classList[0]:"")};
+const elementOf=n=>n.nodeType===1?n:n.parentElement;
+function pathOf(n){const out=[];for(let e=elementOf(n);e&&e.localName!=="body"&&out.length<3;e=e.parentElement)out.unshift(nameOf(e));return out.join(" > ")||"the page"}
+/* The pairs of equal names that keep their order: the longest common subsequence. For two very long
+   lists it is only the equal start and end. */
+function inOrder(a,b){const keep=new Map();let i=0,j=a.length,k=b.length;
+  while(i<j&&i<k&&a[i]===b[i])keep.set(i,i++);
+  while(j>i&&k>i&&a[j-1]===b[k-1])keep.set(--j,--k);
+  if((j-i)*(k-i)>4e6)return keep;
+  const best=Array.from({length:j-i+1},()=>new Uint32Array(k-i+1));
+  for(let x=j-i-1;x>=0;x--)for(let y=k-i-1;y>=0;y--)best[x][y]=a[i+x]===b[i+y]?best[x+1][y+1]+1:Math.max(best[x+1][y],best[x][y+1]);
+  for(let x=0,y=0;x<j-i&&y<k-i;)if(a[i+x]===b[i+y])keep.set(i+x++,i+y++);else if(best[x+1][y]>=best[x][y+1])x++;else y++;
+  return keep}
+/* What differs between two pages: {kind, a, b}. a is a node of the first page, b of the second. */
+function differences(A,B){const out=[];
+  const walk=(x,y)=>{
+    if(x.nodeType===3){if(x.nodeValue!==y.nodeValue)out.push({kind:"text",a:x,b:y,was:x.nodeValue,now:y.nodeValue});return}
+    for(const n of new Set([...x.getAttributeNames(),...y.getAttributeNames()]))if(x.getAttribute(n)!==y.getAttribute(n))out.push({kind:"attribute",attr:n,a:x,b:y,was:x.getAttribute(n),now:y.getAttribute(n)});
+    const name=n=>n.nodeName+(keyOf(n)===null?"":" "+keyOf(n)),a=kidsOf(x),b=kidsOf(y),na=a.map(name),nb=b.map(name),pair=inOrder(na,nb),taken=new Set(pair.values()),moved=new Map();
+    b.forEach((n,j)=>{if(!taken.has(j)&&keyOf(n)!==null)moved.set(nb[j],j)});
+    a.forEach((n,i)=>{if(pair.has(i))return;const j=moved.get(na[i]);if(j===undefined){out.push({kind:"gone",a:n});return}
+      moved.delete(na[i]);pair.set(i,j);taken.add(j);out.push({kind:"moved",a:n,b:b[j]})});
+    b.forEach((n,j)=>{if(!taken.has(j))out.push({kind:"new",b:n})});
+    for(const[i,j]of pair)walk(a[i],b[j])};
+  walk(A,B);return out}
+const markIt=(n,w)=>{const e=n&&elementOf(n);if(e&&e.localName!=="body")e.setAttribute("data-ins",[...new Set([...(e.getAttribute("data-ins")||"").split(" "),w])].join(" ").trim())};
+/* The element of the click: the control with the name of the action, or the element with that action and data. */
+function markClick(body,c){if(!c)return;
+  const q=[...body.querySelectorAll("*")].filter(e=>e.getAttribute("name")===c.action||e.getAttributeNames().some(n=>n.startsWith("lvt-on:")&&e.getAttribute(n)===c.action)),id=c.data&&c.data.id;
+  const e=q.find(e=>id!=null&&(e.dataset.id===String(id)||keyOf(e)===String(id)))||(q.length===1?q[0]:null);if(!e)return;
+  for(const f of e.querySelectorAll("input[name],textarea[name]")){const v=(c.data||{})[f.getAttribute("name")];if(typeof v==="string")f.localName==="input"?f.setAttribute("value",v):f.textContent=v}
+  markIt(e,"clicked")}
+const cut=t=>{t=String(t??"nothing").replace(/\s+/g," ").trim();return t.length>70?t.slice(0,67)+"...":t};
+const tell=(d,wrong)=>{const at=C(pathOf(d.a||d.b));
+  if(d.kind==="text"||d.kind==="attribute"){const what=d.attr?" "+d.attr:"";return wrong?[at,what+' is "'+cut(d.was)+'". Correct: "'+cut(d.now)+'".']:[at,what+' was "'+cut(d.was)+'" and is "'+cut(d.now)+'".']}
+  return[at,{gone:wrong?" must not be there.":" is gone.",new:wrong?" is missing.":" is new.",moved:wrong?" is in the wrong place.":" moved."}[d.kind]]};
+function appPage(html,role,u){const body=parse(html),wrong=u.verdict==="wrong",other=t=>t==null?null:parse(t),before=other(u.pageBefore),after=other(u.pageAfter),correct=other(u.pageCorrect);let list=[];
+  if(role==="before"){if(after)differences(body,after).forEach(d=>d.kind==="gone"&&markIt(d.a,"removed"));markClick(body,u.clickMessage)}
+  else if(role==="after"&&wrong&&correct){list=differences(body,correct);list.forEach(d=>markIt(d.a,"wrong"))}
+  else if(role==="after"&&before){list=differences(before,body);list.forEach(d=>markIt(d.b,{text:"changed",attribute:"changed"}[d.kind]||d.kind))}
+  else if(role==="correct"&&after)differences(after,body).forEach(d=>markIt(d.b,"correct"));
+  const f=h("iframe",{class:"app",sandbox:SANDBOX,tabindex:-1,title:"The page of the app: "+role,srcdoc:FRAME+body.innerHTML});
+  f.addEventListener("load",()=>{const d=f.contentDocument;if(!d||!d.body)return;d.body.inert=true;f.style.height=Math.min(d.documentElement.scrollHeight+4,innerWidth<700?260:340)+"px";
+    const m=d.querySelector("[data-ins]");if(m)d.documentElement.scrollTop=Math.max(0,m.getBoundingClientRect().top-40)});
+  return[f,list.length?h("ul",{class:"dl"},list.slice(0,4).map(d=>h("li",{},tell(d,wrong))),list.length>4?h("li",{class:"soft"},plural(list.length-4,"more difference")+"."):null):null]}
 
 /* ---------- the open stage: values ---------- */
 const kv=rows=>h("dl",{class:"kv"},rows.filter(Boolean).map(([k,v,cls,code])=>h("div",{class:cls||null},h("dt",{},code?C(k):k),h("dd",{},v))));
@@ -919,7 +944,7 @@ function extraOf(u){const no=[],yes=[];let key=null;for(const c of changes(u,"di
   return no.length?{no:"the "+join(no)+" of row "+key,yes:"only "+join(yes)}:null}
 function drawBand(u){const v=verdict(u),F=faultOf(u),W=wasteOf(u),quiet=v.k==="unknown"||v.k==="correct"&&!u.note;
   const b=h("div",{id:"band",class:quiet?"calm":null}),link=st=>h("button",{class:"lk","data-f":"goto",on:()=>go({st:st.id},true)},"Show the stage "+st.name);
-  b.append(h("p",{class:"nm1"},u.id+" "+u.title+", "+bytesOf(u)));
+  b.append(h("p",{class:"nm1"},u.id+" "+u.title+(bytesOf(u)&&", "+bytesOf(u))));
   if(quiet){b.append(h("p",{class:"big calm"},ico(v.k),v.big,src("Verdict")));
     b.append(h("p",{class:"say"},v.k==="unknown"?["The tool cannot compare the pages yet. ",h("span",{class:"pen"},stepName(T.since.verdict))," adds this."]:checkCount(u)))}
   else{
@@ -952,10 +977,10 @@ function drawLoop(u){
   const hole=k=>h("div",{class:"hole"},h("span",{class:"pen"},stepName(T.since[k])));
   const page=(id,title,k,f)=>h("div",{id,class:"pgc"},h("h3",{},title,src(T.since[k])),vis(T.since[k])?f():hole(k));
   const diff=u.verdict==="wrong";
-  kids.push(page("pBefore","Page before","pageBefore",()=>!u.pageBefore?h("div",{class:"hole"},"The browser already got this page with the first request. This message gives it the browser copy."):[todo(u.pageBefore,"before",u),lateNote(u)]));
-  kids.push(page("pAfter","Page after","pageAfter",()=>[todo(u.pageAfter,"after",u)]));
+  kids.push(page("pBefore","Page before","pageBefore",()=>!u.pageBefore?h("div",{class:"hole"},"The browser did not send this page."):[appPage(u.pageBefore,"before",u),lateNote(u)]));
+  kids.push(page("pAfter","Page after","pageAfter",()=>appPage(u.pageAfter,"after",u)));
   if(vis(T.since.pageCorrect)&&!diff)kids.push(h("div",{id:"cmp",class:"pgc"},h("p",{style:"font-weight:700"},"Equal to the correct page.",src("Correct")),h("p",{class:"cp"},"The correct page comes from html/template, the template package of Go.")));
-  else kids.push(page("cmp","The correct page","pageCorrect",()=>todo(u.pageCorrect,"correct",u)));
+  else kids.push(page("cmp","The correct page","pageCorrect",()=>appPage(u.pageCorrect,"correct",u)));
   let was=null;
   for(const st of T.stages){const q=stageState(u,st),used=!!rec(u,st.id),seen=vis(st.valueSince),first=was!==st.side;was=st.side;
     const word=!used?q.w:q.k==="void"?null:q.quiet&&!q.yet?null:q.w,on=st.id===state.st;
@@ -988,7 +1013,7 @@ function track(u){
   const c=T.stages.map(x=>{const r=R("#s-"+x.id+" .mk svg");return[(r.l+r.r)/2,(r.t+r.b)/2]});
   for(const q of[svg,land]){q.setAttribute("viewBox","0 0 "+W+" "+o.height);q.replaceChildren()}
   const rect=(l,t,r,b,f)=>land.append(s("rect",{x:l,y:t,width:Math.max(0,r-l),height:Math.max(0,b-t),rx:3,fill:f})),side={server:"var(--server)",browser:"var(--browser)"};
-  const pgB=R("#pBefore .pg,#pBefore .hole"),pgA=R("#pAfter .pg,#pAfter .hole");
+  const pgB=R("#pBefore .app,#pBefore .hole"),pgA=R("#pAfter .app,#pAfter .hole");
   /* a lane is the ground below the line, and only there */
   const runs=[];T.stages.forEach((st,i)=>{const z=runs[runs.length-1];if(z&&z.side===st.side)z.to=i;else runs.push({side:st.side,from:i,to:i})});
   let way;

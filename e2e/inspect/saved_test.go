@@ -151,7 +151,7 @@ func TestSavedBug622(t *testing.T) {
 		contains(t, html, "The fault starts at Diff",
 			"The page shows 1, 3. The correct sequence is 3, 1.",
 			"The two lists have the same rows, in a different order", // the text of rule l4 on v0.39.6
-			commit, "c11e47", "behind: 0123abc", "4 of 52 lines are green")
+			commit, "c11e47", "behind: 0123abc", linesSay())
 		if strings.Contains(html, "second line") {
 			t.Error("the page shows more than the first line of the status file")
 		}
@@ -222,6 +222,17 @@ type liveServer struct {
 	base string
 	mu   sync.Mutex
 	rec  *inspect.Recorder
+	hits []string // the requests to /app/, which the page of the tool must never make
+}
+
+// notLoaded asserts that nothing in the HTML of an app made a request.
+func (l *liveServer) notLoaded(t *testing.T) {
+	t.Helper()
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if len(l.hits) > 0 {
+		t.Errorf("the HTML of the app loaded %q", l.hits)
+	}
 }
 
 func (l *liveServer) restart(info inspect.Info, status func() string) *inspect.Recorder {
@@ -244,6 +255,11 @@ func startLive(t *testing.T) *liveServer {
 	l := &liveServer{}
 	mux := http.NewServeMux()
 	mux.Handle("/inspect/", http.StripPrefix("/inspect", l))
+	mux.HandleFunc("/app/", func(_ http.ResponseWriter, r *http.Request) {
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		l.hits = append(l.hits, r.URL.Path)
+	})
 	l.base = serve(t, mux) + "inspect/"
 	return l
 }
@@ -411,6 +427,35 @@ func TestLivePage(t *testing.T) {
 				t.Error("the page of another app has a value that it cannot draw, or a verdict")
 			}
 		}
+
+		// The page of an app with cards, a table of 30 rows, and one wrong text
+		// and place. Its style, its image and its links load nothing.
+		page := func(total, first string) string {
+			var b strings.Builder
+			b.WriteString(`<link rel="stylesheet" href="/app/style.css"><style>.card{border:1px solid #999;background:url(/app/back.png)}@import "/app/more.css";</style><section><div class="card" id="sum">Total: <b>` + total + `</b></div><img src="/app/logo.png" alt=""></section><table><tbody>` + first)
+			for i := range 29 {
+				fmt.Fprintf(&b, `<tr data-key="o%d"><td>Order %d</td><td><button name="ship">Ship</button></td></tr>`, i, i)
+			}
+			b.WriteString(`<tr data-key="last"><td>Last</td></tr></tbody></table><iframe src="/app/frame"></iframe><meta http-equiv="refresh" content="0;url=/app/refresh">`)
+			return b.String()
+		}
+		text := func(s string) inspect.Part[string] {
+			return inspect.Part[string]{Source: inspect.SourceCore, Value: &s}
+		}
+		id := rec.Add(inspect.Record{Title: "ship", Before: text(page("70 EUR", "")), After: text(page("70 EUR", "")), Correct: text(page("60 EUR", `<tr data-key="new"><td>New</td></tr>`)), Verdict: text(inspect.VerdictWrong)})
+		for _, size := range sizes {
+			if err := chromedp.Run(ctx, chromedp.Navigate("about:blank")); err != nil {
+				t.Fatal(err)
+			}
+			html := openPage(t, ctx, s, fmt.Sprintf("%s#u%d-none", live.base, id), "#pAfter .dl", size[0], size[1])
+			contains(t, html, `section &gt; div#sum &gt; b</code> is "70 EUR". Correct: "60 EUR"`, `tr[data-key="new"]</code> is missing.`)
+			marks := eval[string](t, ctx, `[...document.querySelector('#pAfter iframe').contentDocument.querySelectorAll('[data-ins]')].map(e=>e.localName+' '+e.textContent).join(',')`)
+			if marks != "b 70 EUR" {
+				t.Errorf("at %d the page after has the marks %q, want one on the total", size[0], marks)
+			}
+		}
+		live.notLoaded(t)
+
 		// An app that gives nothing has the stages of core.
 		rec = live.restart(inspect.Info{}, nil)
 		openStages(t, ctx, s, live.base, rec.Add(onlyM0b(example.Records[1])), stages)
@@ -418,6 +463,42 @@ func TestLivePage(t *testing.T) {
 		contains(t, openPage(t, ctx, s, live.base+"saved/bare", ".empty", 1280, 800), "This set has no list of stages.")
 	})
 	checkConsole(t, s)
+}
+
+// TestPageRunsNoAppScript puts HTML that a bad user can type into each page of
+// a record. Nothing in it runs, loads or leaves its frame.
+func TestPageRunsNoAppScript(t *testing.T) {
+	saved, err := exampleapp.Saved()
+	if err != nil {
+		t.Fatal(err)
+	}
+	const evil = `<img src=x onerror="top.document.title='HACKED'"><script>top.document.title='HACKED'</script><svg onload="top.document.title='HACKED'"></svg>` +
+		`<a id="go" href="/app/link" target="_top">go</a><a href="javascript:top.document.title='HACKED'">run</a><form action="/app/form"><button id="send">send</button></form><iframe srcdoc="<script>top.document.title='HACKED'</script>"></iframe>`
+	r := saved["example"].Records[3]
+	for _, p := range []*inspect.Part[string]{&r.Before, &r.After, &r.Correct} {
+		v := *p.Value + evil
+		p.Value = &v
+	}
+	live := startLive(t)
+	id := live.restart(inspect.Info{Catalogue: saved["example"].Catalogue}, nil).Add(r)
+	ctx, s := startTab(t, func() string { return "the server runs in the test" })
+	for _, stage := range []string{"none", "patch", "render"} {
+		if err := chromedp.Run(ctx, chromedp.Navigate("about:blank"), chromedp.Navigate(fmt.Sprintf("%s#u%d-%s", live.base, id, stage)), chromedp.WaitVisible("#pAfter iframe", chromedp.ByQuery), chromedp.Sleep(500*time.Millisecond),
+			chromedp.Evaluate(`document.querySelectorAll('iframe').forEach(f=>f.contentDocument.querySelectorAll('#go,#send').forEach(e=>e.click()))`, nil), chromedp.Sleep(500*time.Millisecond)); err != nil {
+			t.Fatal(err)
+		}
+		if got := eval[string](t, ctx, `document.title+' '+document.querySelector('#pAfter iframe').contentDocument.querySelectorAll('li').length`); got != "Inspect: what one update did 2" {
+			t.Errorf("after the HTML of the app, the page has the title and rows %q", got)
+		}
+	}
+	live.notLoaded(t)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, line := range s.console {
+		if strings.Contains(line, "HACKED") {
+			t.Errorf("console: %s", line)
+		}
+	}
 }
 
 // TestStagesShowTheirOwnValue gives Send, Decode and Retain a value that

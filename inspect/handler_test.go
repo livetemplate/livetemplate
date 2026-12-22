@@ -213,6 +213,26 @@ func TestHandler(t *testing.T) {
 		}
 	})
 
+	t.Run("policy", func(t *testing.T) {
+		rec, srv := newServer(t)
+		id := rec.Add(Record{})
+		for _, path := range []string{"", "contract", "updates", "updates/" + strconv.FormatUint(id, 10), "saved/none"} {
+			resp, _ := do(t, "GET", srv.URL+"/inspect/"+path, "")
+			csp := resp.Header.Get("Content-Security-Policy")
+			for _, want := range []string{"default-src 'none'", "script-src 'sha256-", "frame-src 'none'", "frame-ancestors 'none'", "form-action 'none'", "base-uri 'none'"} {
+				if !strings.Contains(csp, want) {
+					t.Errorf("GET /%s has the policy %q, want %s", path, csp, want)
+				}
+			}
+			if got := resp.Header.Get("X-Content-Type-Options"); got != "nosniff" {
+				t.Errorf("GET /%s has X-Content-Type-Options %q", path, got)
+			}
+		}
+		if !strings.Contains(string(page), `const SANDBOX="allow-same-origin";`) || strings.Count(string(page), "sandbox:") != 1 || strings.Count(string(page), `h("iframe"`) != 1 {
+			t.Error("the page of the app must be in one frame, with the sandbox allow-same-origin and nothing else")
+		}
+	})
+
 	t.Run("page", func(t *testing.T) {
 		_, srv := newServer(t)
 		resp, body := do(t, "GET", srv.URL+"/inspect/", "")
