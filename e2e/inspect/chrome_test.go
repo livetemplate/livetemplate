@@ -1,0 +1,76 @@
+package inspect
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"os"
+	"os/exec"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/chromedp/chromedp"
+)
+
+// chromeImage is pinned by digest: the recording compares bytes, so a new
+// Chrome must come in its own commit with a new recording.
+const chromeImage = "chromedp/headless-shell@sha256:5bb2432d550896f4cb4266c367c48d82e6e2ed61f71ced68687bb175d62ce312"
+
+// startChrome runs Chrome in Docker on a host port that Docker picks, and
+// returns a chromedp context for one tab. The container is named with the
+// prefix inspect-e2e-chrome-, never chrome-e2e-test-, because lvt's tests
+// remove each container with that prefix. The test removes only its own
+// container. Chrome reaches a server of the test at host.docker.internal.
+// docker run pulls the image when it is missing.
+func startChrome(t *testing.T) context.Context {
+	t.Helper()
+	if _, err := exec.LookPath("docker"); err != nil {
+		t.Skip("docker is not installed")
+	}
+	name := fmt.Sprintf("inspect-e2e-chrome-%d-%d", os.Getpid(), time.Now().UnixNano())
+	out, err := exec.Command("docker", "run", "-d", "--rm",
+		"--memory", "512m", "--shm-size", "256m",
+		"-p", "127.0.0.1::9222",
+		"--name", name,
+		"--add-host", "host.docker.internal:host-gateway",
+		chromeImage,
+		"--disable-gpu",
+		"--disable-background-timer-throttling",
+		"--disable-renderer-backgrounding",
+		"--disable-backgrounding-occluded-windows",
+		"--disable-features=IntensiveWakeUpThrottling",
+	).CombinedOutput()
+	if err != nil {
+		t.Fatalf("docker run: %v\n%s", err, out)
+	}
+	t.Cleanup(func() { _, _ = exec.Command("docker", "rm", "-f", name).CombinedOutput() })
+
+	out, err = exec.Command("docker", "port", name, "9222/tcp").CombinedOutput()
+	if err != nil {
+		t.Fatalf("docker port: %v\n%s", err, out)
+	}
+	devtools := "http://" + strings.TrimSpace(strings.Split(string(out), "\n")[0])
+	client := &http.Client{Timeout: 2 * time.Second}
+	deadline := time.Now().Add(60 * time.Second)
+	for {
+		resp, err := client.Get(devtools + "/json/version")
+		if err == nil {
+			_ = resp.Body.Close()
+			break
+		}
+		if time.Now().After(deadline) {
+			logs, _ := exec.Command("docker", "logs", "--tail", "50", name).CombinedOutput()
+			t.Fatalf("Chrome did not start in 60 s at %s: %v\n%s", devtools, err, logs)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+
+	alloc, cancelAlloc := chromedp.NewRemoteAllocator(context.Background(), devtools)
+	ctx, cancelCtx := chromedp.NewContext(alloc)
+	t.Cleanup(func() { cancelCtx(); cancelAlloc() })
+	if err := chromedp.Run(ctx); err != nil {
+		t.Fatalf("connect to Chrome: %v", err)
+	}
+	return ctx
+}

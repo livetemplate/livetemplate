@@ -14,7 +14,9 @@ These are the studies that the [roadmap](../roadmap.md) and the milestone plans 
 
 `data/` holds the raw results behind each study, for a reader who wants to check a claim. It is JSON and not meant to be read from top to bottom.
 
-`m0/` holds the probes behind the M0 escaping fix, and `mockup-recorder/` holds the program that recorded the mockup's trace. Their Go files end in `.txt`, so that `go build ./...` does not build them. To run one, copy its folder and remove the `.txt` endings.
+`m0/` holds the probes behind the M0 escaping fix. Its Go files end in `.txt`, so that `go build ./...` does not build them. To run one, copy its folder and remove the `.txt` endings.
+
+`mockup-recorder/recording.json` is the recording of the mockup's trace on v0.39.6, with bug #622. The recorder is now `e2e/inspect :: TestRecordExample`, and its recording on v0.39.10 is `inspect/exampleapp/data/recording.json`.
 
 The mockup pages end in `.htm` for the same reason. `New` reads every `.html`, `.tmpl` and `.gotmpl` file under the folder that it runs in, so a large page there makes each test that calls `New` slower.
 

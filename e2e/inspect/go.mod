@@ -1,12 +1,11 @@
-module recorder
+module github.com/livetemplate/livetemplate/e2e/inspect
 
 go 1.26.0
-
-require github.com/livetemplate/livetemplate v0.39.6
 
 require (
 	github.com/chromedp/cdproto v0.0.0-20250724212937-08a3db8b4327
 	github.com/chromedp/chromedp v0.14.2
+	github.com/livetemplate/livetemplate v0.39.10
 )
 
 require (
@@ -34,3 +33,5 @@ require (
 	golang.org/x/text v0.33.0 // indirect
 	golang.org/x/time v0.14.0 // indirect
 )
+
+replace github.com/livetemplate/livetemplate => ../..
