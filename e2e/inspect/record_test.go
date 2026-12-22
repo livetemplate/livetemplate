@@ -95,11 +95,11 @@ func TestRecordExample(t *testing.T) {
 			t.Fatalf("%s: %v", name, err)
 		}
 		s.waitToBrowser(t, mark)
-		var pageList, muts string
+		var page, muts string
 		settle := chromedp.Evaluate(`new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))`, nil,
 			func(p *runtime.EvaluateParams) *runtime.EvaluateParams { return p.WithAwaitPromise(true) })
 		if err := chromedp.Run(ctx, settle,
-			chromedp.Evaluate(`document.querySelector('h1').outerHTML+document.querySelector('p').outerHTML+document.querySelector('ul').outerHTML`, &pageList),
+			chromedp.Evaluate(`document.querySelector('[data-lvt-id]').innerHTML`, &page),
 			chromedp.Evaluate(`JSON.stringify(window.__m.splice(0))`, &muts)); err != nil {
 			t.Fatalf("%s: read the page: %v", name, err)
 		}
@@ -112,8 +112,8 @@ func TestRecordExample(t *testing.T) {
 		stMu.Unlock()
 		steps = append(steps, exampleapp.Step{
 			Name: name, State: st, Frames: s.since(mark),
-			FullTree: fullTree(t, live, st), Expected: expectedList(t, expect, st),
-			Page: pageList, Mutations: ms,
+			FullTree: fullTree(t, live, st), Expected: livePart(t, expect, st),
+			Page: page, Mutations: ms,
 		})
 	}
 
@@ -198,15 +198,18 @@ func checkSteps(t *testing.T, steps []exampleapp.Step) {
 	}
 }
 
-// expectedList is html/template's h1, p and ul for st.
-func expectedList(t *testing.T, tmpl *template.Template, st exampleapp.State) string {
+// livePart is the part of html/template's page for st that LiveTemplate
+// controls. In the template of the app it ends before the script.
+func livePart(t *testing.T, tmpl *template.Template, st exampleapp.State) string {
 	t.Helper()
 	var b strings.Builder
 	if err := tmpl.Execute(&b, st); err != nil {
 		t.Fatal(err)
 	}
 	h := b.String()
-	return h[strings.Index(h, "<h1>") : strings.Index(h, "</ul>")+len("</ul>")]
+	_, h, _ = strings.Cut(h, "<body>")
+	h, _, _ = strings.Cut(h, "<script ")
+	return h
 }
 
 // fullTree is the first-render tree of st, from a clone that has sent nothing.

@@ -448,7 +448,7 @@
     "Data": {
      "Source": "example",
      "Value": {
-      "HTML": "<h1>Today</h1><p>2 to do</p><ul><li data-key=\"1\" data-id=\"1\" lvt-on:click=\"toggle\">Write docs</li><li data-key=\"2\" data-id=\"2\" lvt-on:click=\"toggle\">Review PR</li></ul>"
+      "HTML": "<h1>Today</h1><p>2 to do</p><ul><li data-key=\"1\" data-id=\"1\" lvt-on:click=\"toggle\">Write docs</li><li data-key=\"2\" data-id=\"2\" lvt-on:click=\"toggle\">Review PR</li></ul><form name=\"add\"><input name=\"text\"><button>Add</button></form><button name=\"tidy\">Clear done and sort</button><button name=\"clear\">Remove all</button>"
      }
     },
     "Rules": {
@@ -564,15 +564,15 @@
   },
   "Before": {
    "Source": "example",
-   "None": true
+   "Value": "<h1>Today</h1><p>2 to do</p><ul><li data-key=\"1\" data-id=\"1\" lvt-on:click=\"toggle\">Write docs</li><li data-key=\"2\" data-id=\"2\" lvt-on:click=\"toggle\">Review PR</li></ul><form name=\"add\"><input name=\"text\"><button>Add</button></form><button name=\"tidy\">Clear done and sort</button><button name=\"clear\">Remove all</button>"
   },
   "After": {
    "Source": "example",
-   "Value": "<h1>Today</h1><p>2 to do</p><ul><li data-key=\"1\" data-id=\"1\" lvt-on:click=\"toggle\">Write docs</li><li data-key=\"2\" data-id=\"2\" lvt-on:click=\"toggle\">Review PR</li></ul>"
+   "Value": "<h1>Today</h1><p>2 to do</p><ul><li data-key=\"1\" data-id=\"1\" lvt-on:click=\"toggle\">Write docs</li><li data-key=\"2\" data-id=\"2\" lvt-on:click=\"toggle\">Review PR</li></ul><form name=\"add\"><input name=\"text\"><button>Add</button></form><button name=\"tidy\">Clear done and sort</button><button name=\"clear\">Remove all</button>"
   },
   "Correct": {
    "Source": "example",
-   "Value": "<h1>Today</h1><p>2 to do</p><ul><li data-key=\"1\" data-id=\"1\" lvt-on:click=\"toggle\">Write docs</li><li data-key=\"2\" data-id=\"2\" lvt-on:click=\"toggle\">Review PR</li></ul>"
+   "Value": "<h1>Today</h1><p>2 to do</p><ul><li data-key=\"1\" data-id=\"1\" lvt-on:click=\"toggle\">Write docs</li><li data-key=\"2\" data-id=\"2\" lvt-on:click=\"toggle\">Review PR</li></ul><form name=\"add\"><input name=\"text\"><button>Add</button></form><button name=\"tidy\">Clear done and sort</button><button name=\"clear\">Remove all</button>"
   },
   "Verdict": {
    "Source": "example",
@@ -1137,7 +1137,7 @@
     "Data": {
      "Source": "example",
      "Value": {
-      "HTML": "<h1>Today</h1><p>3 to do</p><ul><li data-key=\"1\" data-id=\"1\" lvt-on:click=\"toggle\">Write docs</li><li data-key=\"2\" data-id=\"2\" lvt-on:click=\"toggle\">Review PR</li><li data-key=\"3\" data-id=\"3\" lvt-on:click=\"toggle\">Ship it</li></ul>"
+      "HTML": "<h1>Today</h1><p>3 to do</p><ul><li data-key=\"1\" data-id=\"1\" lvt-on:click=\"toggle\">Write docs</li><li data-key=\"2\" data-id=\"2\" lvt-on:click=\"toggle\">Review PR</li><li data-key=\"3\" data-id=\"3\" lvt-on:click=\"toggle\">Ship it</li></ul><form name=\"add\"><input name=\"text\"><button>Add</button></form><button name=\"tidy\">Clear done and sort</button><button name=\"clear\">Remove all</button>"
      }
     },
     "Rules": {
@@ -1235,15 +1235,15 @@
   },
   "Before": {
    "Source": "example",
-   "Value": "<h1>Today</h1><p>2 to do</p><ul><li data-key=\"1\" data-id=\"1\" lvt-on:click=\"toggle\">Write docs</li><li data-key=\"2\" data-id=\"2\" lvt-on:click=\"toggle\">Review PR</li></ul>"
+   "Value": "<h1>Today</h1><p>2 to do</p><ul><li data-key=\"1\" data-id=\"1\" lvt-on:click=\"toggle\">Write docs</li><li data-key=\"2\" data-id=\"2\" lvt-on:click=\"toggle\">Review PR</li></ul><form name=\"add\"><input name=\"text\"><button>Add</button></form><button name=\"tidy\">Clear done and sort</button><button name=\"clear\">Remove all</button>"
   },
   "After": {
    "Source": "example",
-   "Value": "<h1>Today</h1><p>3 to do</p><ul><li data-key=\"1\" data-id=\"1\" lvt-on:click=\"toggle\">Write docs</li><li data-key=\"2\" data-id=\"2\" lvt-on:click=\"toggle\">Review PR</li><li data-key=\"3\" data-id=\"3\" lvt-on:click=\"toggle\">Ship it</li></ul>"
+   "Value": "<h1>Today</h1><p>3 to do</p><ul><li data-key=\"1\" data-id=\"1\" lvt-on:click=\"toggle\">Write docs</li><li data-key=\"2\" data-id=\"2\" lvt-on:click=\"toggle\">Review PR</li><li data-key=\"3\" data-id=\"3\" lvt-on:click=\"toggle\">Ship it</li></ul><form name=\"add\"><input name=\"text\"><button>Add</button></form><button name=\"tidy\">Clear done and sort</button><button name=\"clear\">Remove all</button>"
   },
   "Correct": {
    "Source": "example",
-   "Value": "<h1>Today</h1><p>3 to do</p><ul><li data-key=\"1\" data-id=\"1\" lvt-on:click=\"toggle\">Write docs</li><li data-key=\"2\" data-id=\"2\" lvt-on:click=\"toggle\">Review PR</li><li data-key=\"3\" data-id=\"3\" lvt-on:click=\"toggle\">Ship it</li></ul>"
+   "Value": "<h1>Today</h1><p>3 to do</p><ul><li data-key=\"1\" data-id=\"1\" lvt-on:click=\"toggle\">Write docs</li><li data-key=\"2\" data-id=\"2\" lvt-on:click=\"toggle\">Review PR</li><li data-key=\"3\" data-id=\"3\" lvt-on:click=\"toggle\">Ship it</li></ul><form name=\"add\"><input name=\"text\"><button>Add</button></form><button name=\"tidy\">Clear done and sort</button><button name=\"clear\">Remove all</button>"
   },
   "Verdict": {
    "Source": "example",
@@ -1836,7 +1836,7 @@
     "Data": {
      "Source": "example",
      "Value": {
-      "HTML": "<h1>Today</h1><p>3 to do</p><ul><li data-key=\"1\" data-id=\"1\" lvt-on:click=\"toggle\">Write docs</li><li data-key=\"2\" data-id=\"2\" lvt-on:click=\"toggle\">Review PR (done)</li><li data-key=\"3\" data-id=\"3\" lvt-on:click=\"toggle\">Ship it</li></ul>"
+      "HTML": "<h1>Today</h1><p>3 to do</p><ul><li data-key=\"1\" data-id=\"1\" lvt-on:click=\"toggle\">Write docs</li><li data-key=\"2\" data-id=\"2\" lvt-on:click=\"toggle\">Review PR (done)</li><li data-key=\"3\" data-id=\"3\" lvt-on:click=\"toggle\">Ship it</li></ul><form name=\"add\"><input name=\"text\"><button>Add</button></form><button name=\"tidy\">Clear done and sort</button><button name=\"clear\">Remove all</button>"
      }
     },
     "Rules": {
@@ -1913,15 +1913,15 @@
   },
   "Before": {
    "Source": "example",
-   "Value": "<h1>Today</h1><p>3 to do</p><ul><li data-key=\"1\" data-id=\"1\" lvt-on:click=\"toggle\">Write docs</li><li data-key=\"2\" data-id=\"2\" lvt-on:click=\"toggle\">Review PR</li><li data-key=\"3\" data-id=\"3\" lvt-on:click=\"toggle\">Ship it</li></ul>"
+   "Value": "<h1>Today</h1><p>3 to do</p><ul><li data-key=\"1\" data-id=\"1\" lvt-on:click=\"toggle\">Write docs</li><li data-key=\"2\" data-id=\"2\" lvt-on:click=\"toggle\">Review PR</li><li data-key=\"3\" data-id=\"3\" lvt-on:click=\"toggle\">Ship it</li></ul><form name=\"add\"><input name=\"text\"><button>Add</button></form><button name=\"tidy\">Clear done and sort</button><button name=\"clear\">Remove all</button>"
   },
   "After": {
    "Source": "example",
-   "Value": "<h1>Today</h1><p>3 to do</p><ul><li data-key=\"1\" data-id=\"1\" lvt-on:click=\"toggle\">Write docs</li><li data-key=\"2\" data-id=\"2\" lvt-on:click=\"toggle\">Review PR (done)</li><li data-key=\"3\" data-id=\"3\" lvt-on:click=\"toggle\">Ship it</li></ul>"
+   "Value": "<h1>Today</h1><p>3 to do</p><ul><li data-key=\"1\" data-id=\"1\" lvt-on:click=\"toggle\">Write docs</li><li data-key=\"2\" data-id=\"2\" lvt-on:click=\"toggle\">Review PR (done)</li><li data-key=\"3\" data-id=\"3\" lvt-on:click=\"toggle\">Ship it</li></ul><form name=\"add\"><input name=\"text\"><button>Add</button></form><button name=\"tidy\">Clear done and sort</button><button name=\"clear\">Remove all</button>"
   },
   "Correct": {
    "Source": "example",
-   "Value": "<h1>Today</h1><p>3 to do</p><ul><li data-key=\"1\" data-id=\"1\" lvt-on:click=\"toggle\">Write docs</li><li data-key=\"2\" data-id=\"2\" lvt-on:click=\"toggle\">Review PR (done)</li><li data-key=\"3\" data-id=\"3\" lvt-on:click=\"toggle\">Ship it</li></ul>"
+   "Value": "<h1>Today</h1><p>3 to do</p><ul><li data-key=\"1\" data-id=\"1\" lvt-on:click=\"toggle\">Write docs</li><li data-key=\"2\" data-id=\"2\" lvt-on:click=\"toggle\">Review PR (done)</li><li data-key=\"3\" data-id=\"3\" lvt-on:click=\"toggle\">Ship it</li></ul><form name=\"add\"><input name=\"text\"><button>Add</button></form><button name=\"tidy\">Clear done and sort</button><button name=\"clear\">Remove all</button>"
   },
   "Verdict": {
    "Source": "example",
@@ -2491,7 +2491,7 @@
     "Data": {
      "Source": "example",
      "Value": {
-      "HTML": "<h1>Today</h1><p>2 to do</p><ul><li data-key=\"3\" data-id=\"3\" lvt-on:click=\"toggle\">Ship it</li><li data-key=\"1\" data-id=\"1\" lvt-on:click=\"toggle\">Write docs</li></ul>"
+      "HTML": "<h1>Today</h1><p>2 to do</p><ul><li data-key=\"3\" data-id=\"3\" lvt-on:click=\"toggle\">Ship it</li><li data-key=\"1\" data-id=\"1\" lvt-on:click=\"toggle\">Write docs</li></ul><form name=\"add\"><input name=\"text\"><button>Add</button></form><button name=\"tidy\">Clear done and sort</button><button name=\"clear\">Remove all</button>"
      }
     },
     "Rules": {
@@ -2591,15 +2591,15 @@
   },
   "Before": {
    "Source": "example",
-   "Value": "<h1>Today</h1><p>3 to do</p><ul><li data-key=\"1\" data-id=\"1\" lvt-on:click=\"toggle\">Write docs</li><li data-key=\"2\" data-id=\"2\" lvt-on:click=\"toggle\">Review PR (done)</li><li data-key=\"3\" data-id=\"3\" lvt-on:click=\"toggle\">Ship it</li></ul>"
+   "Value": "<h1>Today</h1><p>3 to do</p><ul><li data-key=\"1\" data-id=\"1\" lvt-on:click=\"toggle\">Write docs</li><li data-key=\"2\" data-id=\"2\" lvt-on:click=\"toggle\">Review PR (done)</li><li data-key=\"3\" data-id=\"3\" lvt-on:click=\"toggle\">Ship it</li></ul><form name=\"add\"><input name=\"text\"><button>Add</button></form><button name=\"tidy\">Clear done and sort</button><button name=\"clear\">Remove all</button>"
   },
   "After": {
    "Source": "example",
-   "Value": "<h1>Today</h1><p>2 to do</p><ul><li data-key=\"3\" data-id=\"3\" lvt-on:click=\"toggle\">Ship it</li><li data-key=\"1\" data-id=\"1\" lvt-on:click=\"toggle\">Write docs</li></ul>"
+   "Value": "<h1>Today</h1><p>2 to do</p><ul><li data-key=\"3\" data-id=\"3\" lvt-on:click=\"toggle\">Ship it</li><li data-key=\"1\" data-id=\"1\" lvt-on:click=\"toggle\">Write docs</li></ul><form name=\"add\"><input name=\"text\"><button>Add</button></form><button name=\"tidy\">Clear done and sort</button><button name=\"clear\">Remove all</button>"
   },
   "Correct": {
    "Source": "example",
-   "Value": "<h1>Today</h1><p>2 to do</p><ul><li data-key=\"3\" data-id=\"3\" lvt-on:click=\"toggle\">Ship it</li><li data-key=\"1\" data-id=\"1\" lvt-on:click=\"toggle\">Write docs</li></ul>"
+   "Value": "<h1>Today</h1><p>2 to do</p><ul><li data-key=\"3\" data-id=\"3\" lvt-on:click=\"toggle\">Ship it</li><li data-key=\"1\" data-id=\"1\" lvt-on:click=\"toggle\">Write docs</li></ul><form name=\"add\"><input name=\"text\"><button>Add</button></form><button name=\"tidy\">Clear done and sort</button><button name=\"clear\">Remove all</button>"
   },
   "Verdict": {
    "Source": "example",
@@ -3050,7 +3050,7 @@
     "Data": {
      "Source": "example",
      "Value": {
-      "HTML": "<h1>Today</h1><p>0 to do</p><ul><li class=\"empty\">Nothing to do</li></ul>"
+      "HTML": "<h1>Today</h1><p>0 to do</p><ul><li class=\"empty\">Nothing to do</li></ul><form name=\"add\"><input name=\"text\"><button>Add</button></form><button name=\"tidy\">Clear done and sort</button><button name=\"clear\">Remove all</button>"
      }
     },
     "Rules": {
@@ -3148,15 +3148,15 @@
   },
   "Before": {
    "Source": "example",
-   "Value": "<h1>Today</h1><p>2 to do</p><ul><li data-key=\"3\" data-id=\"3\" lvt-on:click=\"toggle\">Ship it</li><li data-key=\"1\" data-id=\"1\" lvt-on:click=\"toggle\">Write docs</li></ul>"
+   "Value": "<h1>Today</h1><p>2 to do</p><ul><li data-key=\"3\" data-id=\"3\" lvt-on:click=\"toggle\">Ship it</li><li data-key=\"1\" data-id=\"1\" lvt-on:click=\"toggle\">Write docs</li></ul><form name=\"add\"><input name=\"text\"><button>Add</button></form><button name=\"tidy\">Clear done and sort</button><button name=\"clear\">Remove all</button>"
   },
   "After": {
    "Source": "example",
-   "Value": "<h1>Today</h1><p>0 to do</p><ul><li class=\"empty\">Nothing to do</li></ul>"
+   "Value": "<h1>Today</h1><p>0 to do</p><ul><li class=\"empty\">Nothing to do</li></ul><form name=\"add\"><input name=\"text\"><button>Add</button></form><button name=\"tidy\">Clear done and sort</button><button name=\"clear\">Remove all</button>"
   },
   "Correct": {
    "Source": "example",
-   "Value": "<h1>Today</h1><p>0 to do</p><ul><li class=\"empty\">Nothing to do</li></ul>"
+   "Value": "<h1>Today</h1><p>0 to do</p><ul><li class=\"empty\">Nothing to do</li></ul><form name=\"add\"><input name=\"text\"><button>Add</button></form><button name=\"tidy\">Clear done and sort</button><button name=\"clear\">Remove all</button>"
   },
   "Verdict": {
    "Source": "example",

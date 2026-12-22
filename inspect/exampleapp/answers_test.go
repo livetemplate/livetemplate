@@ -47,7 +47,31 @@ func answers(t *testing.T) (inspect.Catalogue, []inspect.Record, []Step) {
 func bug622(t *testing.T) (inspect.Catalogue, []inspect.Record, []Step) {
 	t.Helper()
 	saved := load[inspect.Saved](t, "data/bug-622.json")
-	return saved.Catalogue, saved.Records, load[[]Step](t, oldRecording)
+	var steps []Step
+	for _, o := range load[[]oldStep](t, oldRecording) {
+		var tree struct {
+			S []string `json:"s"`
+		}
+		if err := json.Unmarshal(o.FullTree, &tree); err != nil {
+			t.Fatal(err)
+		}
+		_, controls, ok := strings.Cut(tree.S[len(tree.S)-1], "</ul>")
+		if !ok {
+			t.Fatalf("the static HTML after the list is %q", tree.S[len(tree.S)-1])
+		}
+		o.Expected, o.Page = o.ExpectedList+controls, o.PageList+controls
+		steps = append(steps, o.Step)
+	}
+	return saved.Catalogue, saved.Records, steps
+}
+
+// oldStep is a step of the recording on v0.39.6. It has the page only from
+// <h1> to </ul>. The rest of the live part is static, so the test takes it
+// from the tree.
+type oldStep struct {
+	Step
+	ExpectedList string `json:"expectedList"`
+	PageList     string `json:"pageList"`
 }
 
 // decisions yields each decision of a record with the id of its rule list.
@@ -348,7 +372,8 @@ func checkRecorded(t *testing.T, r inspect.Record, s Step, prev *Step, notRecord
 		t.Fatal(err)
 	}
 
-	var click, up, action, before, serverCopy, browserCopy any
+	var click, up, action, serverCopy, browserCopy any
+	before := s.Page // the first message changes nothing, because the page came with the first request
 	if prev != nil {
 		var c struct {
 			Action string
@@ -398,6 +423,11 @@ func checkRecorded(t *testing.T, r inspect.Record, s Step, prev *Step, notRecord
 	equal("the page before", r.Before.Value, before)
 	equal("the page after", r.After.Value, s.Page)
 	equal("the correct page", r.Correct.Value, s.Expected)
+	for _, p := range []inspect.Part[string]{r.Before, r.After, r.Correct} {
+		if p.Value != nil && !strings.Contains(*p.Value, `<form name="add">`) {
+			t.Errorf("a page is not the full live part: %s", *p.Value)
+		}
+	}
 }
 
 var rowKey = regexp.MustCompile(`<li data-key="(\d+)"`)

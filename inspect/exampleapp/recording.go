@@ -13,8 +13,8 @@ type Step struct {
 	State     State             `json:"state"`
 	Frames    []Frame           `json:"frames"`
 	FullTree  json.RawMessage   `json:"fullTree"`
-	Expected  string            `json:"expectedList"`
-	Page      string            `json:"pageList"`
+	Expected  string            `json:"expected"` // the live part, from html/template
+	Page      string            `json:"page"`     // the live part, from the browser
 	Mutations []json.RawMessage `json:"mutations"`
 }
 
