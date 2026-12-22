@@ -96,16 +96,16 @@ h1{font-size:20px;line-height:1.15;font-weight:800;letter-spacing:-.012em}
 .stn .v>span+span{margin-top:3px}
 .stn .cap{color:var(--soft)}
 .half{display:contents}
-.stn code{white-space:nowrap}
+.stn code{white-space:nowrap}.stn .v{overflow-wrap:anywhere}
 
 .key{flex:none;display:inline-block;min-width:18px;padding:1px 4px 0;text-align:center;font-weight:700;font-size:13px;line-height:17px;border:1.5px solid currentColor;border-radius:2px}
-.keys{display:inline-flex;gap:4px;vertical-align:middle}
+.keys{display:inline-flex;flex-wrap:wrap;gap:4px;vertical-align:middle}
 .key.bad{color:var(--fault)}
 .row{display:flex;align-items:baseline;gap:6px;min-width:0;line-height:1.3}
 .row.bad{color:var(--fault);font-weight:700}
 .row .tag{font-size:13px;font-weight:700;white-space:nowrap}
 .kv .row{flex-wrap:wrap;gap:0 6px}
-.row.gh .tx{font-weight:400}
+.row .tx{min-width:0;overflow-wrap:anywhere}.row.gh .tx{font-weight:400}
 .rows{display:grid;gap:5px}
 .num{font-size:20px;font-weight:800;letter-spacing:-.02em;line-height:1.2;white-space:nowrap}
 .num small{font-size:13.5px;font-weight:600;letter-spacing:0}
@@ -266,7 +266,7 @@ details[open]>summary::before{transform:rotate(45deg)}
 .rg>.c .dot{display:block;width:5px;height:5px;padding:0;margin:7px auto 0;border-radius:50%;background:var(--soft)}
 .ru.sus{background:color-mix(in srgb,var(--fault) 8%,transparent);border-top:2px solid var(--fault)!important;border-bottom:2px solid var(--fault)}
 .ru.sus .wh{font-weight:700;color:var(--ink)}.ru.sus .lk{color:var(--ink)}
-.ru.sus .tg{display:block;color:var(--fault);font-weight:800}
+.ru .tg{display:block;color:var(--fault);font-weight:800}
 .c.sus{background:color-mix(in srgb,var(--fault) 8%,transparent);border-top:2px solid var(--fault)!important;border-bottom:2px solid var(--fault)}
 .rg>.c.sus:not(.c~.c.sus~.c){box-shadow:inset 4px 0 0 var(--fault)}
 .c.sus span{background:var(--fault);color:var(--paper);font-weight:700}
@@ -491,7 +491,7 @@ function toUpdate(x,slots,stages){
   u.messageBytes=(D("encode").Message?u.sent.encode:u.sent.down).bytes;
   for(const st of stages){const q=(x.Stages||{})[st.id]||{};if((q.Data||{}).None){u.stages[st.id]=null;continue}
     const o=u.stages[st.id]={decisions:[],no:[]};
-    for(const g of st.ruleGroups)for(const d of val((q.Rules||{})[g.id])||[])(d.Applied?o.decisions:o.no).push({group:g.id,rule:d.Rule,at:d.At==="Page"?null:d.At,because:d.Because,code:toCode(d.Code)});
+    for(const g of st.ruleGroups)for(const d of val((q.Rules||{})[g.id])||[])(d.Applied?o.decisions:o.no).push({group:g.id,rule:d.Rule,at:d.At==="Page"?null:d.At,because:d.Because,stopped:d.Stopped,code:toCode(d.Code)});
     const c=val(q.Check);if(c)o.check={ok:c.OK,got:c.Got,want:c.Want,follows:c.Follows,text:c.OK?"":says(st.check.compares,c.Got)+" "+says(st.check.with,c.Want)}}
   if(extra&&u.stages[extra.Stage])u.stages[extra.Stage].waste=Object.assign({rule:extra.Rule,text:extra.Because},sameValues(u,slots));
   u.note=noteOf(u);return u}
@@ -558,7 +558,7 @@ const slotName=sl=>sl.source||"slot "+sl.id;
 /* a path such as 2["3"].1: slot 1 of the row "3" in slot 2 */
 const atName=at=>{if(at==="Page")return"the full page";
   const sl=T.slots.find(x=>x.id===(at.match(/^\d+/)||[])[0]);if(!sl)return"<"+at+">";
-  return slotName(sl)+[...at.slice(sl.id.length).matchAll(/\[("(?:[^"\\]|\\.)*")\]|\.(\d+)/g)].map(m=>m[1]?", row "+m[1]:", slot "+m[2]).join("")};
+  return slotName(sl)+[...at.slice(sl.id.length).matchAll(/\[("(?:[^"\\]|\\.)*")\]|\.(\d+)/g)].map(m=>m[1]?", row "+JSON.stringify(brief(JSON.parse(m[1]))):", slot "+m[2]).join("")};
 const tokens=[...T.template.matchAll(/\{\{(.*?)\}\}/g)];
 const rowSlots=(()=>{const out=[];let inside=false,depth=0;
   for(const m of tokens){const w=m[1].trim();
@@ -583,23 +583,28 @@ const readPage=html=>{if(html==null)return null;const b=parse(html),q=t=>(b.quer
 const textOf=(u,key)=>{for(const t of[u.newTree,u.serverCopyBefore]){const r=t&&t.rows.find(x=>x.key===key);if(r)return r.text}return""};
 const keysOf=rows=>rows.map(r=>r.key);
 const ID_KEY=LIST&&T.updates.map(u=>((u.newTree||{raw:{}}).raw[LIST.id]||{}).m).filter(Boolean).map(m=>m.idKey)[0]||"0";
-const rowsWord=keys=>!keys.length?"no rows":(keys.length===1?"row ":"rows ")+join(keys);
+/* A key can be a long number of letters, and a list can be long. A box shows the start and the end of a key. */
+const brief=k=>(k=String(k)).length>14?k.slice(0,6)+"\u2026"+k.slice(-6):k;
+const briefs=l=>l.length>8?[...l.slice(0,8).map(brief),plural(l.length-8,"more row")]:l.map(brief);
+const rowsWord=keys=>!keys.length?"no rows":(keys.length===1?"row ":"rows ")+join(briefs(keys));
 
 /* the changes in a message, in words */
 function changes(u,by){const all=u.changed[by];return T.slots.map(sl=>{const v=all[sl.id];
   if(v===undefined)return{sl,kind:"none"};
-  if(typeof v==="string")return{sl,kind:"text",label:"text",say:v};
+  if(typeof v==="string")return{sl,kind:"text",label:"text",say:long(v)};
   if(Array.isArray(v))return{sl,kind:"ops",label:"list changes",ops:v.map(op),say:v.map(o=>op(o).say).join(", ")};
   if(v.d)return{sl,kind:"full",label:"part",rows:v.d,say:"the full list"};
   return{sl,kind:"part",label:"part",say:(t=>EMPTY.startsWith(t+" (")?EMPTY:t)(textIn(markup(v,all.S)))}})}
 function op(o){const c=o[0];
-  if(c==="r")return{say:"remove row "+o[1]};
-  if(c==="u")return{say:"update row "+o[1],key:o[1],vals:o[2]};
+  if(c==="r")return{say:"remove row "+brief(o[1])};
+  if(c==="u")return{say:"update row "+brief(o[1]),key:o[1],vals:o[2]};
   if(c==="a")return{say:"add "+rowsWord(o[1].map(r=>r[ID_KEY])),vals:o[1].length===1?o[1][0]:null,where:" at the end"};
-  if(c==="o")return{say:"new order "+o[1].join(", ")};
-  return{say:JSON.stringify(o)}}
+  if(c==="p")return{say:"add "+rowsWord(o[1].map(r=>r[ID_KEY]))+" at the start"};
+  if(c==="i")return{say:"add "+rowsWord([o[2]].flat().map(r=>r[ID_KEY]))+" after row "+brief(o[1])};
+  if(c==="o")return{say:"new order "+briefs(o[1]).join(", ")};
+  return{say:long(JSON.stringify(o))}}
 const sent=(u,by)=>changes(u,by).filter(c=>c.kind!=="none");
-const scalar=v=>typeof v==="string"?(v===""?"empty":v):v&&v.s?textIn(markup(v,[])).trim():JSON.stringify(v);
+const scalar=v=>typeof v==="string"?(v===""?"empty":long(v)):v&&v.s?textIn(markup(v,[])).trim():long(JSON.stringify(v));
 /* JSON can break only after a comma */
 const soft=t=>t.split(/(?<=,)/).flatMap((x,i)=>i?[document.createElement("wbr"),x]:[x]);
 
@@ -688,15 +693,18 @@ function small(u,big){const n=T.stages.length,g=big?28:16,H=big?30:14,y=H/2,x=i=
    return s("svg",{viewBox:"0 0 "+n*g+" "+H,class:"ln","aria-hidden":"true",preserveAspectRatio:"xMinYMid meet"},out)}
 
 /* ---------- drawings of a value ---------- */
-const keys=(k,want)=>k.length?h("span",{class:"keys"},k.map((x,i)=>h("span",{class:"key"+(want&&want[i]!==x?" bad":"")},x))):"no rows";
+const keys=(k,want)=>k.length?h("span",{class:"keys"},k.slice(0,8).map((x,i)=>h("span",{class:"key"+(want&&want[i]!==x?" bad":""),title:x},brief(x))),k.length>8?" and "+(k.length-8)+" more":null):"no rows";
 const formOf=u=>(LIST&&u&&u.serverCopyForm[LIST.id])||null, keysOnly=f=>/hash/.test(f||"");
+const SOME=12, long=t=>(t=String(t)).length>200?t.slice(0,200)+"\u2026 ("+t.length+" characters)":t;
 function rowList(rows,o){o=o||{};if(!rows.length)return h("div",{},o.tree?EMPTY:"no rows");
-  return h("div",{class:"rows"},rows.map((r,i)=>{const bad=o.want&&o.want[i]!==r.key;
-    return h("div",{class:"row"+(bad?" bad":"")+(o.ghost?" gh":"")},h("span",{class:"key"},r.key),h("span",{class:"tx"},hashed(r,o.ghost)),bad?h("span",{class:"tag"},"wrong place"):null)}))}
+  return h("div",{class:"rows"},rows.length>SOME?h("div",{class:"soft"},rows.length+" rows. The first "+SOME+":"):null,rows.slice(0,SOME).map((r,i)=>{const bad=o.want&&o.want[i]!==r.key;
+    return h("div",{class:"row"+(bad?" bad":"")+(o.ghost?" gh":"")},h("span",{class:"key",title:r.key},brief(r.key)),h("span",{class:"tx"},hashed(r,o.ghost)),bad?h("span",{class:"tag"},"wrong place"):null)}))}
 const num=n=>h("span",{class:"num"},n," ",h("small",{},"bytes"));
 const partCls=(p,i)=>p.unchanged?"pu":"p"+(i?1:0);
 const sizeBar=u=>[h("span",{class:"bar","aria-hidden":"true",style:"display:flex"},(u.messageParts||[]).map((p,i)=>h("i",{class:partCls(p,i),style:"flex:"+p.bytes}))),
-  (u.messageParts||[]).map((p,i)=>h("span",{class:"lab"+(p.unchanged?" un":"")},h("i",{class:partCls(p,i)}),h("span",{},h("b",{},p.bytes)," ",p.at?[N(atName(p.at)),p.unchanged?": "+p.label:null]:p.label)))];
+  first(u.messageParts||[],"part",(p,i)=>h("span",{class:"lab"+(p.unchanged?" un":"")},h("i",{class:partCls(p,i)}),h("span",{},h("b",{},p.bytes)," ",p.at?[N(atName(p.at)),p.unchanged?": "+p.label:null]:p.label)))];
+/* a small box shows the first values, and how many more there are */
+const FEW=6,first=(l,w,f)=>[...l.slice(0,FEW).map(f),l.length>FEW?h("span",{class:"cap"},plural(l.length-FEW,"more "+w)+"."):null];
 const wantOf=(u,id)=>{const st=stage(id);if(!st.check||!vis(st.check.since))return null;const c=checkOf(u,st);return c&&!c.ok&&Array.isArray(c.want)?c.want:null};
 /* a Go value of the app: a list of rows, or its text */
 const asRow=(o,i)=>{if(!o||typeof o!=="object")return{key:String(i+1),text:String(o)};
@@ -715,7 +723,7 @@ const changeLine=x=>[x.w+" ",x.code?C(x.p):h("b",{},x.p),x.times?" "+x.t:null,".
 
 const buttonOf=u=>{const c=u.clickMessage&&u.pageBefore&&[...parse(u.pageBefore).querySelectorAll("form[name],button[name]")].find(x=>x.getAttribute("name")===u.clickMessage.action);
   return c&&((c.localName==="button"?c:c.querySelector("button"))||{}).textContent};
-const hashed=(r,g)=>g?[h("span",{class:"soft"},"hash of "),'"'+r.text+'"']:r.text;
+const hashed=(r,g)=>g?[h("span",{class:"soft"},"hash of "),'"'+long(r.text)+'"']:long(r.text);
 /* One value that the page cannot draw must not stop the rest of the page. */
 const safe=f=>{try{return f()}catch(e){console.error("cannot draw: "+e.stack);return h("span",{class:"pen"},"The page cannot draw this value.")}};
 const mini={
@@ -724,11 +732,11 @@ const mini={
   action:u=>{const l=Object.values(u.after||{}).filter(Array.isArray);return l.length?l.map(goValue):goTable(u.after)},
   data:u=>dataNames(u).map(([n,v])=>S(C(n)," ",Array.isArray(v)?keys(keysOf(v.map(asRow))):v===null?"no rows":h("b",{},goValue(v)))),
   build:u=>[h("span",{class:"cap"},"new tree"),S(keys(keysOf(u.newTree.rows)))],
-  diff:u=>sent(u,"diff").map(c=>S(N(slotName(c.sl)),h("b",{style:"display:block"},c.say))),
+  diff:u=>first(sent(u,"diff"),"slot",c=>S(N(slotName(c.sl)),h("b",{style:"display:block"},c.say))),
   encode:u=>has("Sizes")?[sizeBar(u),srcIn("Sizes","Stages.encode.Data")]:num(u.sent.encode.bytes),
   retain:u=>[h("span",{class:"cap"},"new server copy"),S(keys(keysOf(u.keptTree.rows))),formOf(u)&&u.keptTree.rows.length?h("span",{class:"cap"},formOf(u)):null],
   down:u=>[num(u.sent.down.bytes),has("Number")?h("span",{class:"cap"},"update "+u.number,srcIn("Number","Stages.down.Data")):null],
-  decode:u=>sent(u,"decode").map(c=>S(h("span",{class:"soft"},c.label+": "),h("b",{},c.say))),
+  decode:u=>first(sent(u,"decode"),"slot",c=>S(h("span",{class:"soft"},c.label+": "),h("b",{},c.say))),
   merge:u=>[h("span",{class:"cap"},"browser copy"),S(keys(keysOf(u.browserAfter.rows),wantOf(u,"merge")))],
   render:u=>{const p=readPage(u.html),w=wantOf(u,"render");return p.empty?p.empty:rowList(p.rows,{want:w}).childNodes.length?h("span",{class:"rows"},p.rows.map((r,i)=>h("span",{class:"row"+(w&&w[i]!==r.key?" bad":"")},C("<li>"),r.text))):null},
   patch:u=>{const c=pageChanges(u);return c.length?c.map(x=>S(changeLine(x))):S("Nothing changed.")}};
@@ -802,7 +810,7 @@ function appPage(html,role,u){if(html==null)return h("div",{class:"hole"},role==
 
 /* ---------- the open stage: values ---------- */
 const kv=rows=>h("dl",{class:"kv"},rows.filter(Boolean).map(([k,v,cls,code])=>h("div",{class:cls||null},h("dt",{},code?C(k):k),h("dd",{},v))));
-const treeTable=(t,o)=>kv(T.slots.map(sl=>{const v=treeValue(t,sl);return[slotName(sl),Array.isArray(v)?rowList(v,Object.assign({tree:1},o)):v,null,!!sl.source]}));
+const treeTable=(t,o)=>kv(T.slots.map(sl=>{const v=treeValue(t,sl);return[slotName(sl),Array.isArray(v)?rowList(v,Object.assign({tree:1},o)):long(v),null,!!sl.source]}));
 const opened={};
 const keep=(key,def,e)=>{e.open=key in opened?opened[key]:def;e.addEventListener("toggle",()=>{opened[key]=e.open});return e};
 const raw=(key,title,nodes)=>keep("raw-"+key,false,h("details",{class:"raw"},h("summary",{"data-f":"raw-"+key},title),h("pre",{},nodes)));
@@ -834,7 +842,7 @@ const io={
   decode:u=>({i:[{t:"The message",since:"down",f:()=>messageOut(u,"down")}],o:[{t:"The changes, with a label for each value",since:"decode",f:()=>changeTable(u,"decode",true)}]}),
   patch:u=>({i:[{t:"The HTML from Render",since:"render",f:()=>treeTable(readPage(u.html),{want:wantOf(u,"render")})}],
     o:[{t:"The changes to the page",since:"patch",f:()=>{const c=pageChanges(u);return c.length?h("dl",{class:"kv"},c.map(x=>h("div",{class:"stack"},h("dd",{},changeLine(x)),x.t&&!x.times?h("dd",{class:"soft",style:"font-weight:400"},x.t):null))):h("p",{},"Nothing changed. The page already has this content.")}}]})};
-const treeCell=(t,sl,o)=>{if(!t)return h("span",{class:"soft"},"no copy yet");const v=treeValue(t,sl);return Array.isArray(v)?rowList(v,Object.assign({tree:1},o)):String(v)};
+const treeCell=(t,sl,o)=>{if(!t)return h("span",{class:"soft"},"no copy yet");const v=treeValue(t,sl);return Array.isArray(v)?rowList(v,Object.assign({tree:1},o)):long(v)};
 const changeOf=(u,sl,by)=>changes(u,by).find(c=>c.sl===sl);
 const slotTables={
   diff:u=>[{t:"The old server copy",since:"diff",f:sl=>treeCell(u.serverCopyBefore,sl,u.serverCopyBefore?ghost(prev(u)):null)},{t:"The new tree",since:"build",f:sl=>treeCell(u.newTree,sl)},{t:"The changes",since:"diff",out:1,f:sl=>changeCell(u,changeOf(u,sl,"diff"))}],
@@ -842,10 +850,13 @@ const slotTables={
   merge:u=>[{t:"The browser copy before",since:"merge",f:sl=>treeCell(u.browserBefore,sl,{want:u.serverCopyBefore&&keysOf(u.serverCopyBefore.rows)})},{t:"The changes",since:"decode",f:sl=>changeCell(u,changeOf(u,sl,"decode"))},{t:"The browser copy after",since:"merge",out:1,f:sl=>treeCell(u.browserAfter,sl,{want:wantOf(u,"merge")})}],
   render:u=>[{t:"The browser copy",since:"merge",f:sl=>treeCell(u.browserAfter,sl,{want:wantOf(u,"merge")})},{t:"The HTML",since:"render",out:1,f:sl=>treeCell(readPage(u.html),sl,{want:wantOf(u,"render")})}]};
 function slotTable(u,st,sinceOf){const cols=slotTables[st.id](u),seen=c=>vis(sinceOf(c.since)),first=cols.findIndex(c=>!c.out);
+  const same=sl=>st.id==="diff"&&changeOf(u,sl,"diff").kind==="none"||st.id==="merge"&&changeOf(u,sl,"decode").kind==="none";
+  const shown=T.slots.length<=SOME?T.slots:T.slots.some(same)?T.slots.filter(sl=>!same(sl)):T.slots.slice(0,SOME);
   return h("div",{class:"slots",style:"--n:"+cols.length},
     h("div",{class:"sl hd"},h("span",{},srcIn("Slots","Stages."+st.id+".Data")),cols.map((c,i)=>h("div",{class:c.out?"out":null},h("h3",{},c.out?"What went out":i===first?"What came in":"\u00a0"),h("h4",{},c.t,src(sinceOf(c.since)))))),
-    T.slots.map(sl=>h("div",{class:"sl"+(st.id==="diff"&&changeOf(u,sl,"diff").kind==="none"||st.id==="merge"&&changeOf(u,sl,"decode").kind==="none"?" same":"")},h("div",{class:"sn1"},N(slotName(sl))),
-      cols.map(c=>h("div",{class:"sc"+(c.out?" out":"")},h("span",{class:"lb"},c.t),h("div",{},seen(c)?safe(()=>c.f(sl)):h("span",{class:"pen"},stepName(sinceOf(c.since))+" records it."))))))
+    shown.map(sl=>h("div",{class:"sl"+(same(sl)?" same":"")},h("div",{class:"sn1"},N(slotName(sl))),
+      cols.map(c=>h("div",{class:"sc"+(c.out?" out":"")},h("span",{class:"lb"},c.t),h("div",{},seen(c)?safe(()=>c.f(sl)):h("span",{class:"pen"},stepName(sinceOf(c.since))+" records it.")))))),
+    T.slots.length>shown.length?h("p",{class:"soft",style:"padding:8px 0;border-top:1px solid var(--rule)"},plural(T.slots.length-shown.length,"more slot")+(T.slots.some(same)?" without a change.":".")):null
     )}
 const WORDS=[[/\bslots?\b|\{\{/i,"slot","one position for a value in the template"],[/\btree/i,"tree","the values of the page, each in its slot"],[/\bhash(es)?\b/i,"hash","a short number that stands for the content"],
   [/\bkeys?\b/i,"key","the name of a row, here the number in the box"],[/server copy/i,"server copy","the tree that the server keeps for the next Diff"],[/browser copy/i,"browser copy","the tree that the browser keeps"],[/\bWebSocket\b/,"WebSocket","a connection that stays open in the two directions"],
@@ -864,35 +875,40 @@ const sharedOf=g=>{const a=g.rules.slice(0,-1).map(r=>(r.then.match(/^(yes|no)\b
 const codeOf=(u,st,id)=>{const r=rec(u,st.id)||{},x=(r.decisions||[]).concat(r.no||[]).find(q=>q.rule===id&&q.code);for(const g of st.ruleGroups){const q=g.rules.find(y=>y.id===id);if(q)return(x&&x.code)||q.code||null}return null};
 const codeLink=(c,cls)=>{if(!c)return null;const kids=[h("span",{},c.func),h("span",{class:"at"},c.file+(c.line?", line\u00a0"+c.line:""))];
   return c.url?h("a",{class:"lk code"+(cls||""),href:c.url,target:"_blank",rel:"noopener"},kids):h("span",{class:"code"},kids)};
-function evaluate(u,st,g){const r=rec(u,st.id)||{},d=(r.decisions||[]).filter(x=>x.group===g.id);if(!d.length)return null;
-  const no=id=>(r.no||[]).find(n=>n.rule===id),F=faultOf(u),sus=id=>!!(F&&F.f&&F.st===st&&F.f.rule===id);
-  const cols=g.mode==="first"?d.map(x=>({at:x.at,hits:[x]})):[{at:d[0].at,hits:d}];
-  return{cols,rows:g.rules.map((rule,i)=>({rule,no:no(rule.id),sus:sus(rule.id),res:cols.map(c=>{const hit=c.hits.find(x=>x.rule===rule.id);if(hit)return{w:"yes",hit};
-    const k=g.rules.findIndex(x=>x.id===c.hits[0].rule);return g.mode==="all"||i<k?{w:"no"}:{w:"off",first:i===k+1}})}))}}
-const slotPick={};
+/* one column for each place. In a list where each rule can apply, a place also has the rules that did not. */
+function evaluate(u,st,g){const r=rec(u,st.id)||{},of=l=>(l||[]).filter(x=>x.group===g.id),d=of(r.decisions),no=of(r.no);if(!d.length&&!no.length)return null;
+  const F=faultOf(u),sus=id=>!!(F&&F.f&&F.st===st&&F.f.rule===id);
+  const cols=g.mode==="first"?d.map(x=>({at:x.at,hits:[x]})):[...new Set([...d,...no].map(x=>x.at))].map(at=>({at,hits:d.filter(x=>x.at===at)}));
+  return{cols,rows:g.rules.map((rule,i)=>({rule,no:no.some(n=>n.rule===rule.id),sus:sus(rule.id),res:cols.map(c=>{const hit=c.hits.find(x=>x.rule===rule.id);if(hit)return{w:"yes",hit};
+    if(g.mode==="all")return{w:"no",hit:no.find(x=>x.rule===rule.id&&x.at===c.at)};
+    const k=g.rules.findIndex(x=>x.id===c.hits[0].rule);return i<k?{w:"no"}:{w:"off",first:i===k+1}})}))}}
+const slotPick={},WIDE=5; /* with more places than this, the reader picks one */
 function ruleGroup(u,st,g){
   if(!vis(g.since))return h("div",{class:"later"},h("b",{},g.title)," "+plural(g.rules.length,"rule")+". ",h("span",{class:"pen"},stepName(g.since)+" records them."));
-  const e=evaluate(u,st,g),key="g-"+g.id,share=sharedOf(g);
+  const every=evaluate(u,st,g),wide=every&&every.cols.length>WIDE,key="g-"+g.id,share=sharedOf(g),pk=u.id+st.id+g.id;let e=every;
   const say=id=>{const r=g.rules.find(x=>x.id===id),m=share&&r.then.match(/^(yes|no)/);return stop(m?cap(r.then.replace(INNER,"$1")):thenOf(r).t)};
-  const ans=!e?"This update did not use these rules.":g.mode==="all"?e.cols[0].hits.map(x=>cap(say(x.rule))).join(" ")+(n=>n?" "+plural(n,"rule")+" did not fit.":"")(g.rules.length-e.cols[0].hits.length):
-    e.cols.map((c,i)=>{const t=say(c.hits[0].rule);return[i?" ":"",c.at&&e.cols.length>1?[N(atName(c.at)),": ",t]:cap(t)]});
+  const ans=!e?"This update did not use these rules.":wide?g.rules.map(q=>[q,e.cols.filter(c=>c.hits.some(x=>x.rule===q.id)).length]).filter(x=>x[1]).map(([q,n])=>plural(n,"place")+": "+say(q.id)).join(" "):
+    e.cols.map((c,i)=>{const n=g.rules.length-c.hits.length,t=g.mode==="all"?c.hits.map(x=>cap(say(x.rule))).concat(n?plural(n,"rule")+" did not fit.":[]).join(" "):say(c.hits[0].rule);return[i?" ":"",c.at&&e.cols.length>1?[N(atName(c.at)),": ",t]:cap(t)]});
+  if(wide){const at=pk in slotPick?slotPick[pk]:Math.max(0,e.cols.findIndex((c,i)=>e.rows.some(x=>x.res[i].hit&&x.res[i].hit.stopped)),e.cols.findIndex(c=>c.hits.some(x=>say(x.rule)!=="send nothing.")));
+    e={cols:[e.cols[at]],rows:e.rows.map(x=>Object.assign({},x,{res:[x.res[at]]}))}}
   const sus=e&&e.rows.some(x=>x.sus),search=e&&e.rows.some(x=>x.no)&&verdict(u).k==="wrong"&&!faultOf(u),many=e&&e.cols.length>1,n=e?e.cols.length:0;
   const bd=h("div",{class:"bd"});
   const d=keep(key+(search?"-s":""),!!(sus||search),h("details",{class:"grp"},h("summary",{"data-f":key,"data-group":g.id},h("span",{},h("span",{class:"q1"},g.title),src(g.since),h("span",{class:"a1"},ans))),bd));
-  const pk=u.id+st.id+g.id;let sel=0;
+  let sel=0;
   if(many){const F=faultOf(u),fg=F&&F.f&&F.st===st&&st.ruleGroups.find(q=>q.rules.some(r=>r.id===F.f.rule)),x=fg&&(rec(u,st.id).decisions||[]).find(q=>q.group===fg.id);
     sel=pk in slotPick?slotPick[pk]:Math.max(0,e.cols.findIndex(c=>x&&c.at&&c.at===x.at))}
   const on=i=>i===sel?" sel":"";
   const ru=(r,x)=>{const t=thenOf(r),code=x?codeOf(u,st,r.id):null,plain=share&&r!==g.rules[g.rules.length-1];
-    return[h("div",{},x&&x.sus?h("span",{class:"tg"},"This rule explains the fault."):null,h("span",{class:"wh"},stop(r.when)),
+    return[h("div",{},x&&x.sus?h("span",{class:"tg"},"This rule explains the fault."):x&&x.res.some(q=>q.hit&&q.hit.stopped)?h("span",{class:"tg"},"This change was necessary, and the rule did not apply."):null,h("span",{class:"wh"},stop(r.when)),
       plain?(/^(yes|no)$/.test(r.then)||INNER.test(r.then)?null:" "+stop(cap(t.t))):share?" The answer is "+stop(r.then):" "+stop(cap(t.t)),
-      x?x.res.map((q,i)=>q.hit&&q.hit.because?h("span",{class:"be"+on(i),"data-c":i},many?h("span",{class:"nph"},N(atName(q.hit.at)),": "):null,stop(q.hit.because)):null):null,
-      x&&x.no&&x.no.because?h("span",{class:"be sel"},stop(x.no.because)):null),code?h("div",{class:"cd"},codeLink(code)):null]};
+      x?x.res.map((q,i)=>q.hit&&q.hit.because?h("span",{class:"be"+on(i),"data-c":i},many?h("span",{class:"nph"},N(atName(q.hit.at)),": "):null,stop(q.hit.because)):null):null),code?h("div",{class:"cd"},codeLink(code)):null]};
   const defs=words(g.rules.map(r=>r.when+" "+r.then).join(" "),defined),miss=g.rules.filter(r=>!codeOf(u,st,r.id)).length;
   const gap=miss?h("p",{class:"how"},miss===g.rules.length?"The record does not have the code location of these rules.":"The record does not have the code location of "+(miss===1?"1 rule":miss+" rules")+" in this list."):null;
   if(!e){add(bd,[share?h("p",{class:"how"},"If one of these conditions is true, the answer is "+share+"."):null,defs.node,h("div",{class:"rg bare",style:"--n:0"},g.rules.map(r=>h("div",{class:"ru"},ru(r))))]);return d}
   const dots=g.mode==="first"&&e.rows.some(x=>x.res.some(q=>q.w==="off"&&!q.first));
-  add(bd,h("p",{class:"how"},(g.mode==="all"?"The code tries each rule.":share?"If one of these conditions is true, the answer is "+share+".":many?"For each slot, the first rule that fits applies.":"The first rule that fits applies.")+(dots?" A dot means: not reached.":""),!many&&e.cols[0].at?[" Slot: ",N(atName(e.cols[0].at).replace(/^slot /,"")),"."]:null));
+  add(bd,h("p",{class:"how"},(g.mode==="all"?"The code tries each rule.":share?"If one of these conditions is true, the answer is "+share+".":many?"For each slot, the first rule that fits applies.":"The first rule that fits applies.")+(dots?" A dot means: not reached.":""),!many&&!wide&&e.cols[0].at?[" Slot: ",N(atName(e.cols[0].at).replace(/^slot /,"")),"."]:null));
+  if(wide){const pick=h("select",{"aria-label":"Slot","data-f":"slot-"+g.id},every.cols.map((c,i)=>h("option",{value:i,selected:c.at===e.cols[0].at},atName(c.at))));
+    pick.addEventListener("change",()=>{slotPick[pk]=+pick.value;opened[key]=true;drawSheet(u);$('[data-f="slot-'+g.id+'"]').focus()});add(bd,h("p",{class:"how"},"Slot: ",pick," 1 of "+every.cols.length+"."))}
   add(bd,defs.node);
   const grid=h("div",{class:"rg"+(many?" many":""),style:"--n:"+n});
   if(many){const tabs=h("div",{class:"tabs",role:"group","aria-label":"Slot"},e.cols.map((c,i)=>h("button",{"aria-pressed":String(i===sel),on:()=>{slotPick[pk]=i;[...tabs.children].forEach((b,j)=>b.setAttribute("aria-pressed",String(j===i)));

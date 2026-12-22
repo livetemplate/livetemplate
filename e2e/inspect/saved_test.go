@@ -15,12 +15,14 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/fstest"
 	"time"
 
 	"github.com/chromedp/cdproto/network"
 	"github.com/chromedp/cdproto/runtime"
 	"github.com/chromedp/chromedp"
 	"github.com/chromedp/chromedp/kb"
+	lt "github.com/livetemplate/livetemplate"
 	"github.com/livetemplate/livetemplate/inspect"
 	"github.com/livetemplate/livetemplate/inspect/exampleapp"
 )
@@ -463,6 +465,63 @@ func TestLivePage(t *testing.T) {
 		contains(t, openPage(t, ctx, s, live.base+"saved/bare", ".empty", 1280, 800), "This set has no list of stages.")
 	})
 	checkConsole(t, s)
+}
+
+// TestPageOfARealApp records updates of an app that is not the example: 40
+// slots, a list with lists in its rows, long texts, and many rows. Each stage
+// opens at both widths.
+func TestPageOfARealApp(t *testing.T) {
+	type tag struct{ Name string }
+	type row struct {
+		ID   string
+		Tags []tag
+	}
+	var src strings.Builder
+	for i := range 40 {
+		fmt.Fprintf(&src, `<p class="c%d">{{index .Texts %d}}</p>`, i, i)
+	}
+	src.WriteString(`<table><tbody>{{range .Rows}}<tr data-key="{{.ID}}"><td>{{.ID}}</td><td><ul>{{range .Tags}}<li data-key="{{.Name}}">{{.Name}}</li>{{end}}</ul></td></tr>{{end}}</tbody></table>`)
+	texts := make([]string, 40)
+	rows := make([]row, 30)
+	for i := range rows {
+		rows[i] = row{fmt.Sprintf("8c2f0a52-9b1e-4d35-a0c7-%012d", i), []tag{{"a"}, {"b"}, {"c"}}}
+	}
+	live := startLive(t)
+	rec := live.restart(inspect.Info{}, nil)
+	tmpl := lt.Must(lt.New("orders", lt.WithParseFS(fstest.MapFS{"page.tmpl": {Data: []byte(src.String())}}, "page.tmpl"), lt.WithInspect(rec)))
+	for i := range 3 {
+		if err := tmpl.ExecuteUpdates(io.Discard, map[string]any{"Texts": texts, "Rows": rows}); err != nil {
+			t.Fatal(err)
+		}
+		texts[i], texts[39] = strings.Repeat("long ", 80), fmt.Sprint(i)
+		rows[2].Tags = []tag{{"c"}, {"b"}}[:2-i%2]
+	}
+	ctx, s := startTab(t, func() string { return "the server runs in the test" })
+	records := rec.Records()
+	for _, size := range sizes {
+		for _, stage := range []string{"build", "diff", "encode", "retain"} {
+			if err := chromedp.Run(ctx, chromedp.Navigate("about:blank")); err != nil {
+				t.Fatal(err)
+			}
+			html := openPage(t, ctx, s, fmt.Sprintf("%s#u%d-%s", live.base, records[1].ID, stage), "#sheet h2", size[0], size[1])
+			if strings.Contains(html, "cannot draw") {
+				t.Errorf("%s at %d has a value that the page cannot draw", stage, size[0])
+			}
+		}
+	}
+	// The list of slots has one choice for each. The inner list has its own column.
+	openPage(t, ctx, s, fmt.Sprintf("%s#u%d-diff", live.base, records[1].ID), "#sheet h2", 1280, 800)
+	if err := chromedp.Run(ctx, chromedp.Evaluate(`document.querySelectorAll('#rules details').forEach(d=>d.open=true)`, nil), chromedp.WaitVisible(`#rules select`, chromedp.ByQuery)); err != nil {
+		t.Fatal(err)
+	}
+	if n := eval[int](t, ctx, `document.querySelector('#rules select').options.length`); n < 41 {
+		t.Errorf("list c has %d slots, want 41 or more", n)
+	}
+	heads := eval[string](t, ctx, `[...document.querySelector('[data-group="l"]').closest('details').querySelectorAll('.th[data-c]')].map(e=>e.textContent).join(' | ')`)
+	if !strings.HasPrefix(heads, "slot 40 | slot 40, row ") && !strings.Contains(heads, " | slot 40") {
+		t.Errorf("list l has the columns %q, want the outer and the inner list", heads)
+	}
+	openStages(t, ctx, s, live.base, records[2].ID, inspect.Stages())
 }
 
 // TestPageRunsNoAppScript puts HTML that a bad user can type into each page of
