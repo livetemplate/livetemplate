@@ -191,6 +191,7 @@ type Contract struct {
 	Version int
 	Lines   []Line
 	Saved   []string // the names for GET /saved/{name}
+	Release string   // the release tag of core, for links to its code, or empty
 	Info
 }
 

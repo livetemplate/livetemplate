@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
+	"regexp"
+	"runtime/debug"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -106,11 +108,32 @@ func (rec *Recorder) updates() Updates {
 }
 
 func (rec *Recorder) contract() Contract {
-	c := Contract{Version: Version, Lines: Lines(), Info: rec.info}
+	c := Contract{Version: Version, Lines: Lines(), Release: release, Info: rec.info}
 	rec.mu.RLock()
 	defer rec.mu.RUnlock()
 	c.Saved = slices.Sorted(maps.Keys(rec.saved))
 	return c
+}
+
+var release = func() string {
+	info, ok := debug.ReadBuildInfo()
+	if !ok {
+		return ""
+	}
+	return releaseOf(info)
+}()
+
+var tag = regexp.MustCompile(`^v\d+\.\d+\.\d+$`)
+
+// releaseOf returns the release of core that a program has in it. It is empty
+// for a local copy of core, whose code is not at a public address.
+func releaseOf(info *debug.BuildInfo) string {
+	for _, dep := range info.Deps {
+		if dep.Path == "github.com/livetemplate/livetemplate" && dep.Replace == nil && tag.MatchString(dep.Version) {
+			return dep.Version
+		}
+	}
+	return ""
 }
 
 var linePaths = func() map[string]bool {

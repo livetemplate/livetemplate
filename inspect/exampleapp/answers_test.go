@@ -591,19 +591,19 @@ func TestCodeLocationsExist(t *testing.T) {
 	cat, records, _ := answers(t)
 	now := locations(cat, records)
 	cat, records, _ = bug622(t)
-	for _, v := range []struct {
-		core, client string
-		locs         map[inspect.Location]bool
-	}{{"v0.39.10", "v0.39.8", now}, {"v0.39.6", "v0.39.6", locations(cat, records)}} {
-		for l := range v.locs {
-			repo, tag := "livetemplate", v.core
-			if strings.HasSuffix(l.File, ".ts") {
-				repo, tag = "client", v.client
-			}
-			line, ok := strings.CutPrefix(l.URL, repos+repo+"/blob/"+tag+"/"+l.File+"#L")
-			if _, err := strconv.Atoi(line); !ok || err != nil || l.Func == "" {
-				t.Errorf("the URL of %s :: %s is %s", l.File, l.Func, l.URL)
-			}
+	for l := range locations(cat, records) {
+		repo := "livetemplate"
+		if strings.HasSuffix(l.File, ".ts") {
+			repo = "client"
+		}
+		line, ok := strings.CutPrefix(l.URL, repos+repo+"/blob/v0.39.6/"+l.File+"#L")
+		if _, err := strconv.Atoi(line); !ok || err != nil || l.Func == "" {
+			t.Errorf("the URL of %s :: %s is %s", l.File, l.Func, l.URL)
+		}
+	}
+	for l := range now {
+		if l.URL != "" || l.Line != 0 {
+			t.Errorf("%s :: %s has the URL %q and the line %d. The code can change, so the catalogue has none.", l.File, l.Func, l.URL, l.Line)
 		}
 	}
 
@@ -676,7 +676,7 @@ func TestRulesReached(t *testing.T) {
 		}
 	}
 	t.Logf("%d of %d rules", len(reached), total)
-	if len(reached) != 45 || total != 120 {
-		t.Errorf("the five updates get to %d of %d rules, want 45 of 120", len(reached), total)
+	if len(reached) != 45 || total != 118 {
+		t.Errorf("the five updates get to %d of %d rules, want 45 of 118", len(reached), total)
 	}
 }

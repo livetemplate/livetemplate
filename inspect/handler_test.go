@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"runtime/debug"
 	"slices"
 	"strconv"
 	"strings"
@@ -79,6 +80,22 @@ func postAll(t *testing.T) string {
 }
 
 func ptr[T any](v T) *T { return &v }
+
+func TestReleaseOf(t *testing.T) {
+	const core = "github.com/livetemplate/livetemplate"
+	for _, c := range []struct {
+		dep  debug.Module
+		want string
+	}{
+		{debug.Module{Path: core, Version: "v0.40.1"}, "v0.40.1"},
+		{debug.Module{Path: core, Version: "v0.40.2-0.20261222120000-0123456789ab"}, ""},
+		{debug.Module{Path: core, Version: "v0.40.1", Replace: &debug.Module{Path: "../livetemplate"}}, ""},
+	} {
+		if got := releaseOf(&debug.BuildInfo{Deps: []*debug.Module{{Path: "other", Version: "v1.0.0"}, &c.dep}}); got != c.want {
+			t.Errorf("%+v gives %q, want %q", c.dep, got, c.want)
+		}
+	}
+}
 
 func TestHandler(t *testing.T) {
 	t.Run("updates", func(t *testing.T) {

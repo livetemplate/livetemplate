@@ -43,7 +43,8 @@ code{font-family:var(--mono);font-size:1.07em}
 .stn .v>.src{display:table;margin:5px 0 0}
 .lk{display:inline-flex;align-items:center;min-height:44px;padding:12px 0;margin:-12px 0;font-weight:700;text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:3px}
 .lk.code{font-weight:600;flex-wrap:wrap;align-content:center;column-gap:8px;line-height:1.3;overflow-wrap:anywhere}
-.lk.code .at{font-family:var(--mono);font-weight:400;font-size:1.03em}
+.code:not(.lk){display:inline-flex;flex-wrap:wrap;column-gap:8px;font-size:13.5px;overflow-wrap:anywhere}
+.lk.code .at,.code .at{font-family:var(--mono);font-weight:400;font-size:1.03em}
 
 /* The tool itself: its commits, the saved sets and the lines of the contract */
 #about{font-size:14px;line-height:1.4;padding:8px 40px 6px;display:flex;flex-wrap:wrap;gap:2px 26px;align-items:center}
@@ -462,7 +463,10 @@ const get=async p=>{const q=await fetch(BASE+p,{headers:{Accept:"application/jso
 const NEWEST=10;
 const parse=html=>new DOMParser().parseFromString("<body>"+html,"text/html").body;
 const val=p=>p&&p.Value!=null?p.Value:null;
-const toCode=c=>c&&c.File?{file:c.File,func:c.Func,url:/^https:\/\//.test(c.URL)?c.URL:null,line:(c.URL||"").split("#L")[1]||""}:null;
+const toCode=c=>{if(!c||!c.File)return null;const line=c.Line||(c.URL||"").split("#L")[1]||"";
+  const url=/^https:\/\//.test(c.URL)?c.URL:RELEASE&&c.Line&&/\.go$/.test(c.File)?"https://github.com/livetemplate/livetemplate/blob/"+RELEASE+"/"+c.File+"#L"+c.Line:null;
+  return{file:c.File,func:c.Func,url,line}};
+let RELEASE="";
 
 /* a tree of the message as text: the values stand between the static parts */
 const weave=(st,v,tab)=>(typeof st==="number"?(tab||[])[st]||[]:st||[]).map((x,i,a)=>x+(i<a.length-1?markup(v[i],tab):"")).join("");
@@ -521,7 +525,7 @@ function toStage(x){const path="Stages."+x.ID+".";
     ruleGroups:(x.Lists||[]).map(g=>({id:g.ID,title:g.Title,mode:g.Mode,since:path+"Rules."+g.ID,rules:g.Rules.map(q=>({id:q.ID,when:q.When,then:q.Then,code:toCode(q.Code)}))}))}}
 const wire=o=>JSON.stringify(o).replace(/</g,"\\u003c").replace(/>/g,"\\u003e").replace(/&/g,"\\u0026");
 async function load(){
-  const contract=await get("contract");let cat=contract.Catalogue,records,all;
+  const contract=await get("contract");RELEASE=contract.Release;let cat=contract.Catalogue,records,all;
   let start,status,last=0;
   if(SET){status=(await get("updates")).Status;const q=await get("saved/"+SET);cat=q.Catalogue;records=q.Records;all=records.length}
   else{const l=await get("updates"),ids=l.List.map(q=>q.ID),open=Number((location.hash.match(/^#u(\d+)/)||[])[1]),pick=ids.slice(-NEWEST);
@@ -824,7 +828,8 @@ function thenOf(r){let m=r.then.match(INNER);if(m)return{t:"the answer is "+m[1]
 /* "yes" or "no" that all the rules of a list share, except the last rule */
 const sharedOf=g=>{const a=g.rules.slice(0,-1).map(r=>(r.then.match(/^(yes|no)\b/)||[])[1]);return a.length>1&&a[0]&&a.every(x=>x===a[0])?a[0]:null};
 const codeOf=(u,st,id)=>{const r=rec(u,st.id)||{},x=(r.decisions||[]).concat(r.no||[]).find(q=>q.rule===id&&q.code);for(const g of st.ruleGroups){const q=g.rules.find(y=>y.id===id);if(q)return(x&&x.code)||q.code||null}return null};
-const codeLink=(c,cls)=>c&&!c.url?h("code",{},c.func):c?h("a",{class:"lk code"+(cls||""),href:c.url,target:"_blank",rel:"noopener"},h("span",{},c.func),h("span",{class:"at"},c.file+", line\u00a0"+c.line)):null;
+const codeLink=(c,cls)=>{if(!c)return null;const kids=[h("span",{},c.func),h("span",{class:"at"},c.file+(c.line?", line\u00a0"+c.line:""))];
+  return c.url?h("a",{class:"lk code"+(cls||""),href:c.url,target:"_blank",rel:"noopener"},kids):h("span",{class:"code"},kids)};
 function evaluate(u,st,g){const r=rec(u,st.id)||{},d=(r.decisions||[]).filter(x=>x.group===g.id);if(!d.length)return null;
   const no=id=>(r.no||[]).find(n=>n.rule===id),F=faultOf(u),sus=id=>!!(F&&F.f&&F.st===st&&F.f.rule===id);
   const cols=g.mode==="first"?d.map(x=>({at:x.at,hits:[x]})):[{at:d[0].at,hits:d}];
