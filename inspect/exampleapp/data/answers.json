@@ -2229,7 +2229,7 @@
        {"Rule": "l1", "At": "List", "Applied": true, "Because": "Row 2 is not in the new list.", "Code": {"File": "internal/diff/range_ops.go", "Func": "generateRemovalOps", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/range_ops.go#L696"}},
        {"Rule": "l2", "At": "List", "Applied": false, "Because": "Rows 1 and 3 have the same values.", "Code": {"File": "internal/diff/range_ops.go", "Func": "hasKeptItemChanged", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/range_ops.go#L720"}},
        {"Rule": "l3", "At": "List", "Applied": false, "Because": "No row is new.", "Code": {"File": "internal/diff/range_ops.go", "Func": "generateInsertionOps", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/range_ops.go#L729"}},
-       {"Rule": "l4", "At": "List", "Applied": false, "Because": "The sequence changed from 1, 3 to 3, 1. But row 2 is only in the old list, so the two lists do not have the same rows.", "Code": {"File": "internal/diff/range_ops.go", "Func": "GenerateRangeDifferentialOperations", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/range_ops.go#L172"}}
+       {"Rule": "l4", "At": "List", "Applied": true, "Because": "Rows 1 and 3 stay, and their order changed from 1, 3 to 3, 1.", "Code": {"File": "internal/diff/range_ops.go", "Func": "GenerateRangeDifferentialOperations", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/range_ops.go#L172"}}
       ]
      },
      "j": {
@@ -2240,15 +2240,7 @@
     "Check": {
      "Source": "example",
      "Value": {
-      "OK": false,
-      "Got": [
-       "1",
-       "3"
-      ],
-      "Want": [
-       "3",
-       "1"
-      ]
+      "OK": true
      }
     }
    },
@@ -2483,23 +2475,15 @@
      "v": {
       "Source": "example",
       "Value": [
-       {"Rule": "v1", "At": "List", "Applied": true, "Because": "Row 2 is gone.", "Code": {"File": "state/tree-renderer.ts", "Func": "applyDifferentialOpsToRange", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/state/tree-renderer.ts#L517"}}
+       {"Rule": "v1", "At": "List", "Applied": true, "Because": "Row 2 is gone.", "Code": {"File": "state/tree-renderer.ts", "Func": "applyDifferentialOpsToRange", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/state/tree-renderer.ts#L517"}},
+       {"Rule": "v4", "At": "List", "Applied": true, "Because": "The order is now 3, 1.", "Code": {"File": "state/tree-renderer.ts", "Func": "applyDifferentialOpsToRange", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/state/tree-renderer.ts#L584"}}
       ]
      }
     },
     "Check": {
      "Source": "example",
      "Value": {
-      "OK": false,
-      "Got": [
-       "1",
-       "3"
-      ],
-      "Want": [
-       "3",
-       "1"
-      ],
-      "Follows": "diff"
+      "OK": true
      }
     }
    },
@@ -2523,16 +2507,7 @@
     "Check": {
      "Source": "example",
      "Value": {
-      "OK": false,
-      "Got": [
-       "1",
-       "3"
-      ],
-      "Want": [
-       "3",
-       "1"
-      ],
-      "Follows": "diff"
+      "OK": true
      }
     }
    },
@@ -2584,7 +2559,7 @@
      "z": {
       "Source": "example",
       "Value": [
-       {"Rule": "z7", "At": "Page", "Applied": true, "Because": "One row is gone, and the count changed.", "Code": {"File": "livetemplate-client.ts", "Func": "updateDOM", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/livetemplate-client.ts#L2526"}}
+       {"Rule": "z7", "At": "Page", "Applied": true, "Because": "One row is gone, the other two rows changed places, and the count changed.", "Code": {"File": "livetemplate-client.ts", "Func": "updateDOM", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/livetemplate-client.ts#L2526"}}
       ]
      },
      "h": {
@@ -2628,18 +2603,11 @@
   },
   "Verdict": {
    "Source": "example",
-   "Value": "wrong"
+   "Value": "correct"
   },
   "Fault": {
    "Source": "example",
-   "Value": {
-    "Stage": "diff",
-    "Rule": "l4",
-    "Because": "Only one rule can send a new order. It said no, because it needs the same rows in both lists. But row 2 is only in the old list.",
-    "Sent": "remove row 2",
-    "NotSent": "the new order 3, 1",
-    "Code": {"File": "internal/diff/range_ops.go", "Func": "GenerateRangeDifferentialOperations", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/range_ops.go#L172"}
-   }
+   "None": true
   },
   "Extra": {
    "Source": "example",
