@@ -28,9 +28,15 @@ import (
 // Then open http://localhost:8091/. If you use another host name, put it in
 // Info.Hosts.
 //
-// It is for development. The records hold what your users send and see, also
-// what they type into a form, and the page has no authentication.
+// It is for development. Each browser sends its page back after each update, so
+// that rec can compare it with the correct page, and the updates are slower.
+// The records hold what your users send and see, also what they type into a
+// form, and the page has no authentication. Behind a proxy, the check of the
+// host name does not help.
 func WithInspect(rec *inspect.Recorder) Option {
+	if rec != nil {
+		rec.SetCompare(samePage)
+	}
 	return func(c *Config) {
 		c.Inspect = rec
 	}
@@ -42,6 +48,7 @@ func WithInspect(rec *inspect.Recorder) Option {
 type updateTrace struct {
 	rec       *inspect.Recorder
 	transport string // "websocket", "http", or "" for an app that sends the update itself
+	browser   string // the connection or the session that can answer
 	r         inspect.Record
 	old       json.RawMessage // the server copy before the update
 	built     json.RawMessage // the new tree, when the server copy is another one
@@ -76,6 +83,21 @@ func (tr *updateTrace) asks(msg message, raw []byte, size int) *updateTrace {
 func (tr *updateTrace) on(connection uint64) *updateTrace {
 	if tr != nil {
 		tr.r.Connection = connection
+		tr.browser = socketName(connection)
+	}
+	return tr
+}
+
+// socketName and sessionName name the browser that got an update, so that no
+// other one can answer it.
+func socketName(connection uint64) string { return fmt.Sprintf("websocket %d", connection) }
+
+func sessionName(groupID, path string) string { return "http " + groupID + " " + path }
+
+// onSession is the session and the path of an update over HTTP.
+func (tr *updateTrace) onSession(groupID, path string) *updateTrace {
+	if tr != nil {
+		tr.browser = sessionName(groupID, path)
 	}
 	return tr
 }
@@ -242,7 +264,7 @@ func (tr *updateTrace) failed(rule string, err error) {
 // use the template, so the caller must not hold its lock.
 func (tr *updateTrace) end() {
 	if tr != nil {
-		tr.rec.Start(tr.r)
+		tr.rec.Start(tr.r, "")
 		tr.rec.Complete(tr.r.ID)
 	}
 }
@@ -259,22 +281,41 @@ func (tr *updateTrace) send(msg []byte, write func([]byte) error) error {
 	if tr.transport != "" {
 		tr.r.Number = fromCore(int(tr.r.ID))
 	}
-	tr.rec.Start(tr.r)
-	err := write(msg)
-	if err == nil {
-		tr.rec.Change(tr.r.ID, func(r *inspect.Record) {
-			next := &updateTrace{r: *r}
-			next.r.Stages = maps.Clone(r.Stages)
-			if tr.transport == "" {
-				next.none("down")
-			} else {
-				next.data("down", inspect.WireData{Transport: tr.transport, Bytes: len(msg), Message: string(msg)})
-			}
-			*r = next.r
-		})
+	tr.rec.Start(tr.r, tr.browser)
+	if err := write(msg); err != nil {
+		tr.rec.NoAnswer(tr.r.ID, "Core could not send the message.")
+		return err
 	}
-	tr.rec.Complete(tr.r.ID)
-	return err
+	tr.rec.Change(tr.r.ID, func(r *inspect.Record) {
+		next := &updateTrace{r: *r}
+		next.r.Stages = maps.Clone(r.Stages)
+		if tr.transport == "" {
+			next.none("down")
+		} else {
+			next.data("down", inspect.WireData{Transport: tr.transport, Bytes: len(msg), Message: string(msg)})
+		}
+		*r = next.r
+	})
+	if tr.transport == "" {
+		tr.rec.NoAnswer(tr.r.ID, "The app sends its updates itself, so no browser answers.")
+	} else {
+		tr.rec.Sent(tr.r.ID)
+	}
+	return nil
+}
+
+// answerPrefix is the start of the message in which a browser says what it did
+// with an update.
+var answerPrefix = []byte(`{"action":"__inspect__",`)
+
+// answers takes a message of a browser that is an answer to an update. It is
+// no action, so it comes before the rate limit.
+func (h *liveHandler) answers(browser string, message []byte) bool {
+	if h.inspect == nil || !bytes.HasPrefix(message, answerPrefix) {
+		return false
+	}
+	h.inspect.Answer(browser, message)
+	return true
 }
 
 // parseAndCopyAction is parseActionFromHTTP, and gives also the text of the

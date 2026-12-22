@@ -967,11 +967,13 @@ function drawHead(u0){
 function extraOf(u){const no=[],yes=[];let key=null;for(const c of changes(u,"diff"))for(const o of c.ops||[])for(const[k,v]of Object.entries(o.vals||{})){const r=rowSlots[+k],f=r&&!r.text&&r.src.match(/\.(\w+)/);
     if(unneeded(u,k)){no.push(f?(/^[A-Z][a-z]/.test(f[1])?f[1].toLowerCase():f[1]):scalar(v));key=o.key}else if(scalar(v)!=="empty")yes.push('"'+scalar(v)+'"')}
   return no.length?{no:"the "+join(no)+" of row "+key,yes:"only "+join(yes)}:null}
+/* a rule that did not apply, where the recorder says that the change was necessary */
+function missed(u){for(const st of T.stages)for(const no of(rec(u,st.id)||{}).no||[]){const g=no.stopped&&st.ruleGroups.find(q=>q.id===no.group);if(g)return{st,no,g,r:g.rules.find(q=>q.id===no.rule)}}return null}
 function drawBand(u){const v=verdict(u),F=faultOf(u),W=wasteOf(u),quiet=v.k==="unknown"||v.k==="correct"&&!u.note;
   const b=h("div",{id:"band",class:quiet?"calm":null}),link=st=>h("button",{class:"lk","data-f":"goto",on:()=>go({st:st.id},true)},"Show the stage "+st.name);
   b.append(h("p",{class:"nm1"},u.id+" "+u.title+(bytesOf(u)&&", "+bytesOf(u))));
   if(quiet){b.append(h("p",{class:"big calm"},ico(v.k),v.big,src("Verdict")));
-    b.append(h("p",{class:"say"},v.k==="unknown"?["The tool cannot compare the pages yet. ",h("span",{class:"pen"},stepName(T.since.verdict))," adds this."]:checkCount(u)))}
+    b.append(h("p",{class:"say"},v.k==="unknown"&&(u.record.Verdict||{}).None?stop(u.record.Note||"This update has no page to compare"):v.k==="unknown"?["The tool cannot compare the pages yet. ",h("span",{class:"pen"},stepName(T.since.verdict))," adds this."]:checkCount(u)))}
   else{
     b.append(h("div",{},h("p",{class:"big"+(v.k==="wrong"?" wrong":"")},v.big,src("Verdict")),u.note?h("p",{class:"say"},stop(u.note),v.k==="wrong"?null:srcIn("Unchanged","Verdict")):null,
       h("p",{class:"chk soft",style:"margin-top:5px;font-size:14px"},checkCount(u)+(v.k==="wrong"?"":" A check does not measure the size."))));
@@ -981,6 +983,9 @@ function drawBand(u){const v=verdict(u),F=faultOf(u),W=wasteOf(u),quiet=v.k==="u
     if(F)add(w,[h("h2",{},"The fault starts at "+F.st.name+".",src(F.f?"Fault":F.st.check.since)),h("div",{class:"g"},F.f?dl([["Sent",stop(F.f.sent),1],["Not sent",stop(F.f.notSent),1],["Why",F.f.why]]):null,side(F.st,F.f&&F.f.rule,"The condition that said no:"))]);
     else if(W){const x=extraOf(u);add(w,[h("h2",{},"The extra data starts at "+W.st.name+".",src("Extra")),h("div",{class:"g"},dl([x&&["Sent again",stop(x.no),1],x&&["Necessary",stop(x.yes),1],["Why",W.w.text]].filter(Boolean)),side(W.st,W.w.rule,"The function that sends the row:"))])}
     else if(v.k!=="wrong")add(w,h("p",{},h("span",{class:"pen"},stepName("Extra"))," shows which data did not change, and why the server sent it."));
+    else if(missed(u)){const{st,no,g,r}=missed(u);
+      add(w,[h("h2",{},st.name+" did not make a change that was necessary.",src(g.since)),h("div",{class:"g"},dl([["Not sent",stop(thenOf(r).t.replace(/^send: /,"")),1],["The rule",stop(r.when)],["The values",no.because]]),
+        h("div",{class:"r"},h("p",{},h("button",{class:"lk","data-f":"rule",on:()=>toRule(st.id,'[data-group="'+g.id+'"]')},"Show this rule"))))])}
     else{const st=T.stages.find(x=>(rec(u,x.id)||{}).no&&x.ruleGroups.some(g=>vis(g.since)&&g.rules.some(r=>rec(u,x.id).no.some(q=>q.rule===r.id)))),n=st&&rec(u,st.id).no;
       add(w,[h("h2",{},"The tool does not know yet which stage is wrong."),h("p",{},[h("span",{class:"pen"},stepName("Fault"))," adds this. "],st?"But "+st.name+" recorded "+plural(n.length,"rule")+" that did not fit, each with its reason. Read these reasons to find the cause.":""),
         st?h("p",{},h("button",{class:"lk","data-f":"rule",on:()=>toRule(st.id,'[data-group="'+st.ruleGroups.find(g=>g.rules.some(r=>r.id===n[0].rule)).id+'"]')},"Show these reasons")):null])}

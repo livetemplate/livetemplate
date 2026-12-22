@@ -27,9 +27,9 @@ func newServer(t *testing.T) (*Recorder, *httptest.Server) {
 	return rec, srv
 }
 
-func do(t *testing.T, method, url, body string, header ...string) (*http.Response, string) {
+func get(t *testing.T, url string, header ...string) (*http.Response, string) {
 	t.Helper()
-	req, err := http.NewRequest(method, url, strings.NewReader(body))
+	req, err := http.NewRequest("GET", url, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,36 +50,13 @@ func do(t *testing.T, method, url, body string, header ...string) (*http.Respons
 
 func getJSON[T any](t *testing.T, url string) T {
 	t.Helper()
-	resp, body := do(t, "GET", url, "", "Accept", "application/json")
+	resp, body := get(t, url, "Accept", "application/json")
 	var v T
 	if err := json.Unmarshal([]byte(body), &v); err != nil || resp.StatusCode != http.StatusOK {
 		t.Fatalf("GET %s: %s, %v\n%s", url, resp.Status, err, body)
 	}
 	return v
 }
-
-// postAll is a post that writes the part of each line.
-func postAll(t *testing.T) string {
-	t.Helper()
-	body := map[string]any{"Version": Version}
-	for _, l := range Lines() {
-		m, seg := body, strings.Split(l.Path, ".")
-		for _, s := range seg[:len(seg)-1] {
-			if m[s] == nil {
-				m[s] = map[string]any{}
-			}
-			m = m[s].(map[string]any)
-		}
-		m[seg[len(seg)-1]] = map[string]any{"None": true}
-	}
-	b, err := json.Marshal(body)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(b)
-}
-
-func ptr[T any](v T) *T { return &v }
 
 func TestReleaseOf(t *testing.T) {
 	const core = "github.com/livetemplate/livetemplate"
@@ -117,7 +94,7 @@ func TestHandler(t *testing.T) {
 			t.Errorf("record %+v", r)
 		}
 		for _, id := range []string{strconv.FormatUint(ids[0], 10), "0", "x", "-1"} {
-			if resp, _ := do(t, "GET", url+id, ""); resp.StatusCode != http.StatusNotFound {
+			if resp, _ := get(t, url+id); resp.StatusCode != http.StatusNotFound {
 				t.Errorf("GET %s: %s, want 404", id, resp.Status)
 			}
 		}
@@ -169,13 +146,14 @@ func TestHandler(t *testing.T) {
 					rec.Add(Record{})
 					rec.Save("s", Saved{})
 					for _, url := range []string{one, srv.URL + "/inspect/updates", srv.URL + "/inspect/contract", srv.URL + "/inspect/saved/s"} {
-						if resp, body := do(t, "GET", url, ""); resp.StatusCode != http.StatusOK {
+						if resp, body := get(t, url); resp.StatusCode != http.StatusOK {
 							t.Errorf("%s: %s %s", url, resp.Status, body)
 						}
 					}
-					if resp, body := do(t, "POST", one+"/browser", postAll(t), "Origin", srv.URL); resp.StatusCode != http.StatusNoContent {
-						t.Errorf("post: %s %s", resp.Status, body)
-					}
+					id := rec.NextID()
+					rec.Start(Record{ID: id}, "a")
+					rec.Answer("a", []byte(answerTo(id)))
+					rec.Sent(id)
 				}
 			})
 		}
@@ -202,14 +180,6 @@ func TestHandler(t *testing.T) {
 					t.Errorf("host %q, %s: %d, want %d", host, path, w.Code, want)
 				}
 			}
-			r := httptest.NewRequest("POST", fmt.Sprintf("/updates/%d/browser", id), strings.NewReader(postAll(t)))
-			r.Host = host
-			r.Header.Set("Origin", "http://"+host)
-			w := httptest.NewRecorder()
-			rec.ServeHTTP(w, r)
-			if (w.Code == http.StatusForbidden) != (want == 403) {
-				t.Errorf("host %q, post: %d", host, w.Code)
-			}
 		}
 	})
 
@@ -217,7 +187,7 @@ func TestHandler(t *testing.T) {
 		rec, srv := newServer(t)
 		id := rec.Add(Record{})
 		for _, path := range []string{"", "contract", "updates", "updates/" + strconv.FormatUint(id, 10), "saved/none"} {
-			resp, _ := do(t, "GET", srv.URL+"/inspect/"+path, "")
+			resp, _ := get(t, srv.URL+"/inspect/"+path)
 			csp := resp.Header.Get("Content-Security-Policy")
 			for _, want := range []string{"default-src 'none'", "script-src 'sha256-", "frame-src 'none'", "frame-ancestors 'none'", "form-action 'none'", "base-uri 'none'"} {
 				if !strings.Contains(csp, want) {
@@ -235,11 +205,11 @@ func TestHandler(t *testing.T) {
 
 	t.Run("page", func(t *testing.T) {
 		_, srv := newServer(t)
-		resp, body := do(t, "GET", srv.URL+"/inspect/", "")
+		resp, body := get(t, srv.URL+"/inspect/")
 		if resp.StatusCode != http.StatusOK || !strings.HasPrefix(body, "<!DOCTYPE html>") {
 			t.Errorf("GET /inspect/: %s", resp.Status)
 		}
-		if resp, _ := do(t, "GET", srv.URL+"/inspect/contract", ""); resp.Header.Get("Content-Type") != "application/json" {
+		if resp, _ := get(t, srv.URL+"/inspect/contract"); resp.Header.Get("Content-Type") != "application/json" {
 			t.Errorf("the contract has the type %q", resp.Header.Get("Content-Type"))
 		}
 	})
@@ -261,94 +231,12 @@ func TestHandler(t *testing.T) {
 		if len(s.Records) != 1 || s.Records[0].ID != 4 || s.Records[0].Title != "four" || s.Catalogue.Template != "<p>" {
 			t.Errorf("saved set %+v", s)
 		}
-		resp, body := do(t, "GET", srv.URL+"/inspect/saved/bug", "", "Accept", "text/html,*/*")
+		resp, body := get(t, srv.URL+"/inspect/saved/bug", "Accept", "text/html,*/*")
 		if !strings.HasPrefix(resp.Header.Get("Content-Type"), "text/html") || !strings.HasPrefix(body, "<!DOCTYPE html>") || resp.Header.Get("Vary") != "Accept" {
 			t.Errorf("a browser gets %v", resp.Header)
 		}
-		if resp, _ := do(t, "GET", srv.URL+"/inspect/saved/other", "", "Accept", "text/html"); resp.StatusCode != http.StatusNotFound {
+		if resp, _ := get(t, srv.URL+"/inspect/saved/other", "Accept", "text/html"); resp.StatusCode != http.StatusNotFound {
 			t.Errorf("an unknown set gives %s, want 404", resp.Status)
-		}
-	})
-
-	t.Run("browser_post", func(t *testing.T) {
-		rec, srv := newServer(t)
-		id := rec.Add(Record{Title: "t", Correct: Part[string]{Source: SourceExample, Value: ptr("<p>")}, Stages: map[string]Stage{
-			"encode": {Data: Part[json.RawMessage]{Source: SourceCore, Value: ptr(json.RawMessage(`1`))}},
-			"diff":   {Rules: map[string]Part[[]Decision]{"c": {Source: SourceCore, Value: &[]Decision{}}}},
-		}})
-		one := srv.URL + "/inspect/updates/" + strconv.FormatUint(id, 10)
-		url := one + "/browser"
-		const good = `{"Version":2,"After":{"Value":"<p>"},"Before":{"Source":"core","None":true},"Stages":{"merge":{"Data":{"Value":{"After":1}},"Rules":{"u":{"Value":[{"Rule":"u1","Applied":true}]}},"Check":{"Value":{"OK":true}}}}}`
-		for _, c := range []struct {
-			name, url, origin, body string
-			want                    int
-		}{
-			{"no origin", url, "", good, http.StatusForbidden},
-			{"another origin", url, "http://example.com", good, http.StatusForbidden},
-			{"another scheme", url, strings.Replace(srv.URL, "http:", "https:", 1), good, http.StatusForbidden},
-			{"too large", url, srv.URL, `{"Version":2,"After":{"Value":"` + strings.Repeat("a", 1<<20) + `"}}`, http.StatusRequestEntityTooLarge},
-			{"too large after the record", url, srv.URL, good + strings.Repeat(" ", 1<<20), http.StatusRequestEntityTooLarge},
-			{"two records", url, srv.URL, good + good, http.StatusBadRequest},
-			{"no version", url, srv.URL, `{"After":{"Value":"x"}}`, http.StatusBadRequest},
-			{"another version", url, srv.URL, `{"Version":1,"After":{"Value":"x"}}`, http.StatusBadRequest},
-			{"not json", url, srv.URL, `{`, http.StatusBadRequest},
-			{"unknown id", srv.URL + "/inspect/updates/0/browser", srv.URL, good, http.StatusNotFound},
-			{"a part of core", url, srv.URL, `{"Version":2,"After":{"Value":"x"},"Stages":{"encode":{"Data":{"Value":2}},"merge":{"Data":{"Value":2}},"diff":{"Rules":{"l":{"Value":[]}}}}}`, http.StatusConflict},
-			{"a part of the example", url, srv.URL, `{"Version":2,"Correct":{"Value":"x"}}`, http.StatusConflict},
-			{"unknown stage", url, srv.URL, `{"Version":2,"Stages":{"nope":{"Data":{"Value":2}}}}`, http.StatusBadRequest},
-			{"unknown list", url, srv.URL, `{"Version":2,"Stages":{"merge":{"Rules":{"zz":{"Value":[]}}}}}`, http.StatusBadRequest},
-			{"a stage with no check", url, srv.URL, `{"Version":2,"Stages":{"decode":{"Check":{"Value":{}}}}}`, http.StatusBadRequest},
-		} {
-			if resp, body := do(t, "POST", c.url, c.body, "Origin", c.origin); resp.StatusCode != c.want {
-				t.Errorf("%s: %s, want %d: %s", c.name, resp.Status, c.want, body)
-			}
-		}
-		if r := getJSON[Record](t, one); r.After.Source != "" || len(r.Stages) != 2 || len(r.Stages["diff"].Rules) != 1 {
-			t.Fatalf("a refused post changed the record: %+v", r)
-		}
-		for range 2 { // the browser can write its own part again
-			if resp, body := do(t, "POST", url, good, "Origin", srv.URL); resp.StatusCode != http.StatusNoContent {
-				t.Fatalf("a good post: %s: %s", resp.Status, body)
-			}
-		}
-		r := getJSON[Record](t, one)
-		m := r.Stages["merge"]
-		if r.After.Source != SourceClient || *r.After.Value != "<p>" || r.Before.Source != SourceClient || !r.Before.None ||
-			m.Data.Source != SourceClient || string(*m.Data.Value) != `{"After":1}` || m.Rules["u"].Source != SourceClient || m.Check.Source != SourceClient {
-			t.Errorf("a part has the wrong source or value: %+v", r)
-		}
-		if e := r.Stages["encode"].Data; e.Source != SourceCore || string(*e.Value) != "1" || *r.Correct.Value != "<p>" || r.Verdict.Source != "" {
-			t.Errorf("a part that the browser did not write changed: %+v", r)
-		}
-	})
-	t.Run("browser_post writes each line", func(t *testing.T) {
-		rec, srv := newServer(t)
-		one := srv.URL + "/inspect/updates/" + strconv.FormatUint(rec.Add(Record{}), 10)
-		if resp, body := do(t, "POST", one+"/browser", postAll(t), "Origin", srv.URL); resp.StatusCode != http.StatusNoContent {
-			t.Fatalf("%s %s", resp.Status, body)
-		}
-		_, got := do(t, "GET", one, "")
-		if n := strings.Count(got, `{"Source":"client","None":true,"Value":null}`); n != 52 {
-			t.Errorf("%d parts came back from the browser, want 52", n)
-		}
-	})
-
-	t.Run("browser_post over https", func(t *testing.T) {
-		rec, _ := newServer(t)
-		srv := httptest.NewTLSServer(rec)
-		defer srv.Close()
-		req, err := http.NewRequest("POST", fmt.Sprintf("%s/updates/%d/browser", srv.URL, rec.Add(Record{})), strings.NewReader(postAll(t)))
-		if err != nil {
-			t.Fatal(err)
-		}
-		req.Header.Set("Origin", srv.URL)
-		resp, err := srv.Client().Do(req)
-		if err != nil {
-			t.Fatal(err)
-		}
-		_ = resp.Body.Close()
-		if resp.StatusCode != http.StatusNoContent {
-			t.Errorf("%s", resp.Status)
 		}
 	})
 }

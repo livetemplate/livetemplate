@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"mime/multipart"
 	"net/http"
@@ -236,8 +237,45 @@ func TestInspectErrors(t *testing.T) {
 	if all := data[inspect.MessageData](t, rs[1], "encode").Bytes; *rs[1].Unchanged.Value < all*3/4 {
 		t.Errorf("the full page came again, and %d of %d bytes did not change", *rs[1].Unchanged.Value, all)
 	}
-	if len(complete) != 8 || complete[1] != "Core sent no message." || complete[0] != "" {
+	if len(complete) != 8 || complete[1] != "Core sent no message." || complete[0] != "The app sends its updates itself, so no browser answers." {
 		t.Errorf("OnRecord got %q", complete)
+	}
+}
+
+// answerTo is what the client sends after an update, with the page after it.
+func answerTo(number uint64, after string) string {
+	return fmt.Sprintf(`{"action":"__inspect__","data":{"number":%d,"page":"p1","after":%q,"rules":{"z":[{"rule":"z7","at":"Page","applied":true}]}}}`, number, after)
+}
+
+func numberOf(t testing.TB, message string) uint64 {
+	t.Helper()
+	var m struct{ Number uint64 }
+	if err := json.Unmarshal([]byte(message), &m); err != nil {
+		t.Fatalf("%v: %s", err, message)
+	}
+	return m.Number
+}
+
+func answerHTTP(t *testing.T, client *http.Client, url string, reply []byte) {
+	t.Helper()
+	postAnswer(t, client, url, answerTo(numberOf(t, string(reply)), "x"))
+}
+
+func postAnswer(t *testing.T, client *http.Client, url, answer string) {
+	t.Helper()
+	req, err := http.NewRequest("POST", url, strings.NewReader(answer))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Lvt-Inspect", "1")
+	resp, err := client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusNoContent {
+		t.Fatal(resp.Status)
 	}
 }
 
@@ -275,6 +313,7 @@ func TestInspectHTTP(t *testing.T) {
 		if err != nil || resp.StatusCode != http.StatusOK {
 			t.Fatalf("%s: %s, %v", resp.Status, b, err)
 		}
+		answerHTTP(t, client, srv.URL, b)
 		return strings.TrimSuffix(string(b), "\n")
 	}
 	var form bytes.Buffer
@@ -371,6 +410,17 @@ func TestInspectHTTPUpload(t *testing.T) {
 	if resp.StatusCode != http.StatusOK {
 		t.Fatal(resp.Status)
 	}
+	b, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	jar, _ := cookiejar.New(nil)
+	u, err := url.Parse(srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	jar.SetCookies(u, cookies)
+	answerHTTP(t, &http.Client{Jar: jar}, srv.URL, b)
 	r := records(t, rec, 1)[0]
 	if up := data[inspect.WireData](t, r, "up"); up.Message != raw || up.Bytes != len(raw) {
 		t.Errorf("the record has the message %+v", up)
@@ -453,4 +503,113 @@ func TestInspectRecordBeforeSend(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+}
+
+// verdictOf waits for one record.
+func verdictOf(t *testing.T, done <-chan inspect.Record) string {
+	t.Helper()
+	select {
+	case r := <-done:
+		if r.Verdict.Value == nil {
+			return r.Note
+		}
+		if *r.Verdict.Value == inspect.VerdictWrong {
+			t.Logf("%+v", r.Differences)
+		}
+		return *r.Verdict.Value
+	case <-time.After(5 * time.Second):
+		t.Fatal("no record")
+		return ""
+	}
+}
+
+// TestInspectBrowserAnswer sends answers as a browser does.
+func TestInspectBrowserAnswer(t *testing.T) {
+	const first = `<h1>Today</h1><p>2 to do</p><ul><li data-key="1" data-id="1" lvt-on:click="toggle">Write docs</li><li data-key="2" data-id="2" lvt-on:click="toggle">Review PR</li></ul><form name="add"><input name="text"><button>Add</button></form><button name="tidy">Clear done and sort</button><button name="clear">Remove all</button>`
+	newRecorder := func() (*inspect.Recorder, chan inspect.Record) {
+		rec, done := inspect.NewRecorder(inspect.Info{}, nil), make(chan inspect.Record, 100)
+		rec.OnRecord(func(r inspect.Record) { done <- r })
+		return rec, done
+	}
+
+	t.Run("websocket", func(t *testing.T) {
+		rec, done := newRecorder()
+		// One message in one second: the answers must not count.
+		frames, ws := dialInspectApp(t, &inspectCtrl{}, WithInspect(rec), WithMessageRateLimit(1, 1))
+		one := waitFrame(t, frames)
+		_, other := dialInspectApp(t, &inspectCtrl{}, WithInspect(rec))
+		sendText(t, other, answerTo(numberOf(t, one), "from another connection"))
+		sendText(t, ws, answerTo(numberOf(t, one)+1000, first))
+		sendText(t, ws, strings.Replace(answerTo(numberOf(t, one), first), "z7", "z99", 1))
+		time.Sleep(50 * time.Millisecond)
+		if len(done) != 0 {
+			t.Fatalf("a wrong answer completed a record: %+v", <-done)
+		}
+		for range 20 {
+			sendText(t, ws, answerTo(numberOf(t, one), first))
+		}
+		if v := verdictOf(t, done); v != inspect.VerdictCorrect {
+			t.Errorf("the first page is %q", v)
+		}
+		sendText(t, ws, `{"action":"clear"}`)
+		two := waitFrame(t, frames)
+		if strings.Contains(two, "_rate_limit") {
+			t.Fatal("the answers stop the click of the user")
+		}
+		sendText(t, ws, answerTo(numberOf(t, two), first))
+		if v := verdictOf(t, done); v != inspect.VerdictWrong {
+			t.Errorf("a page that did not change is %q", v)
+		}
+	})
+
+	t.Run("http", func(t *testing.T) {
+		rec, done := newRecorder()
+		tmpl := Must(New("page", WithParseFS(fstest.MapFS{"page.tmpl": {Data: []byte(inspectTemplate)}}, "page.tmpl"), WithWebSocketDisabled(), WithInspect(rec)))
+		srv := httptest.NewServer(tmpl.Handle(&inspectCtrl{}, AsState(&inspectState{Title: "Today", Todos: []inspectTodo{{1, "Write docs", false}, {2, "Review PR", false}}})))
+		defer srv.Close()
+		get := func(client *http.Client) uint64 {
+			req, _ := http.NewRequest("GET", srv.URL, nil)
+			req.Header.Set("Accept", "application/json")
+			resp, err := client.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = resp.Body.Close() }()
+			b, err := io.ReadAll(resp.Body)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return numberOf(t, string(b))
+		}
+		var clients [2]*http.Client
+		for i := range clients {
+			jar, err := cookiejar.New(nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			clients[i] = &http.Client{Jar: jar}
+		}
+		n := get(clients[0])
+		get(clients[1])
+		postAnswer(t, clients[1], srv.URL, answerTo(n, first))
+		postAnswer(t, clients[0], srv.URL+"/other", answerTo(n, first))
+		time.Sleep(50 * time.Millisecond)
+		if len(done) != 0 {
+			t.Fatal("another session or path completed a record")
+		}
+		postAnswer(t, clients[0], srv.URL, answerTo(n, first))
+		if v := verdictOf(t, done); v != inspect.VerdictCorrect {
+			t.Errorf("the first page is %q", v)
+		}
+	})
+
+	t.Run("the connection closes", func(t *testing.T) {
+		rec, done := newRecorder()
+		frames, ws := dialInspectApp(t, &inspectCtrl{}, WithInspect(rec))
+		waitFrame(t, frames)
+		_ = ws.Close()
+		if v := verdictOf(t, done); !strings.Contains(v, "closed") {
+			t.Errorf("the record says %q", v)
+		}
+	})
 }

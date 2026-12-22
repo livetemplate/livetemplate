@@ -1,8 +1,10 @@
 package inspect
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -65,10 +67,14 @@ func (s *streams) mark() int {
 	return len(s.frames)
 }
 
+// since gives the frames after mark, but not the answers of the client to core.
+// They hold the page, and belong to the record.
 func (s *streams) since(mark int) []exampleapp.Frame {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return append([]exampleapp.Frame(nil), s.frames[mark:]...)
+	return slices.DeleteFunc(slices.Clone(s.frames[mark:]), func(f exampleapp.Frame) bool {
+		return bytes.HasPrefix(f.Data, []byte(`{"action":"__inspect__"`))
+	})
 }
 
 // waitToBrowser waits until a frame to the browser comes after mark.

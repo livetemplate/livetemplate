@@ -6,9 +6,6 @@ import (
 	_ "embed"
 	"encoding/base64"
 	"encoding/json"
-	"errors"
-	"fmt"
-	"io"
 	"net"
 	"net/http"
 	"net/netip"
@@ -16,8 +13,6 @@ import (
 	"strconv"
 	"strings"
 )
-
-const maxPost = 1 << 20
 
 //go:embed page.htm
 var page []byte
@@ -36,7 +31,6 @@ var policy = func() string {
 //
 //	GET  /updates               the ids and titles of the records
 //	GET  /updates/{id}          one record
-//	POST /updates/{id}/browser  the parts of a record that the browser has
 //	GET  /saved/{name}          a saved set, or the page when a person opens it
 //	GET  /contract              the lines, the catalogue and the commits
 func (rec *Recorder) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -69,7 +63,6 @@ func (rec *Recorder) routes() {
 	rec.mux.HandleFunc("GET /contract", func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, rec.contract()) })
 	rec.mux.HandleFunc("GET /updates", func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, rec.updates()) })
 	rec.mux.HandleFunc("GET /updates/{id}", rec.getUpdate)
-	rec.mux.HandleFunc("POST /updates/{id}/browser", rec.postBrowser)
 	rec.mux.HandleFunc("GET /saved/{name}", rec.getSaved)
 }
 
@@ -97,52 +90,6 @@ func (rec *Recorder) getSaved(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, s)
-}
-
-func (rec *Recorder) postBrowser(w http.ResponseWriter, r *http.Request) {
-	scheme := "http://"
-	if r.TLS != nil {
-		scheme = "https://"
-	}
-	if r.Header.Get("Origin") != scheme+r.Host {
-		http.Error(w, "the Origin is not the origin of this server", http.StatusForbidden)
-		return
-	}
-	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxPost))
-	if err != nil {
-		var tooLarge *http.MaxBytesError
-		if errors.As(err, &tooLarge) {
-			http.Error(w, "the body is larger than 1 MiB", http.StatusRequestEntityTooLarge)
-			return
-		}
-		http.Error(w, "the body cannot be read: "+err.Error(), http.StatusBadRequest)
-		return
-	}
-	var b Record
-	if err := json.Unmarshal(body, &b); err != nil {
-		http.Error(w, "the body is not a record: "+err.Error(), http.StatusBadRequest)
-		return
-	}
-	if b.Version != Version {
-		http.Error(w, fmt.Sprintf("the record has version %d, and this server has version %d", b.Version, Version), http.StatusBadRequest)
-		return
-	}
-	id, err := strconv.ParseUint(r.PathValue("id"), 10, 64)
-	if err != nil {
-		http.NotFound(w, r)
-		return
-	}
-	found, err := rec.addBrowser(id, b)
-	switch {
-	case !found:
-		http.NotFound(w, r)
-	case errors.Is(err, errConflict):
-		http.Error(w, err.Error(), http.StatusConflict)
-	case err != nil:
-		http.Error(w, err.Error(), http.StatusBadRequest)
-	default:
-		w.WriteHeader(http.StatusNoContent)
-	}
 }
 
 func writePage(w http.ResponseWriter) {

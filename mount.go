@@ -683,6 +683,9 @@ func (h *liveHandler) handleWebSocket(w http.ResponseWriter, r *http.Request) {
 	registered = true
 	defer func() {
 		h.registry.Unregister(connection)
+		if h.inspect != nil {
+			h.inspect.Gone(socketName(connection.Serial))
+		}
 		// Logged after Unregister, so the count leaves this connection out (#585).
 		slog.Info("Client disconnected",
 			slog.String("component", "live_handler"),
@@ -979,6 +982,10 @@ eventLoop:
 						slog.Any("error", rm.err))
 				}
 				break eventLoop
+			}
+
+			if h.answers(socketName(connection.Serial), rm.data) {
+				continue
 			}
 
 			// Rate limiting check
@@ -1341,6 +1348,14 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if h.inspect != nil && r.Method == http.MethodPost && r.Header.Get("X-Lvt-Inspect") != "" {
+		if answer, err := io.ReadAll(io.LimitReader(r.Body, inspect.MaxAnswer+1)); err == nil {
+			h.answers(sessionName(groupID, r.URL.Path), answer)
+		}
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+
 	setCookieIfNew(w, r, userID, groupID, h.config.CookieMaxAge)
 
 	// Get or create state for this session group
@@ -1528,7 +1543,7 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 				Success:      true,
 				Capabilities: h.config.Capabilities,
 				Attributes:   h.config.Attributes,
-			}, newTrace(h.inspect, "http", "First tree"))
+			}, newTrace(h.inspect, "http", "First tree").onSession(groupID, r.URL.Path))
 			return
 		}
 
@@ -1813,7 +1828,7 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	tr := newTrace(h.inspect, "http", "").asks(msg, body, max(int(r.ContentLength), len(body)))
+	tr := newTrace(h.inspect, "http", "").onSession(groupID, r.URL.Path).asks(msg, body, max(int(r.ContentLength), len(body)))
 
 	// Merge query params with form data (form data takes precedence)
 	mergedData := send.MergeData(queryData, msg.Data)

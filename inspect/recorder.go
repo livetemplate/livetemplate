@@ -2,8 +2,6 @@ package inspect
 
 import (
 	"cmp"
-	"errors"
-	"fmt"
 	"maps"
 	"net/http"
 	"regexp"
@@ -38,10 +36,14 @@ type Recorder struct {
 	mux    *http.ServeMux
 
 	mu      sync.RWMutex
-	started map[uint64]*Record // the records that are not complete
-	records []*Record          // oldest first
+	started map[uint64]*waiting // the records that are not complete
+	records []*Record           // oldest first
 	saved   map[string]Saved
 	watch   []func(Record)
+	compare func(correct, after string, kept []Kept) []Difference
+	work    []func() // what browsers sent, and not read yet
+	working bool
+	pages   map[string]lastPage // by the id of the load of a page
 
 	watching sync.Mutex // one call of a function in watch at a time
 }
@@ -53,7 +55,7 @@ func NewRecorder(info Info, status func() string) *Recorder {
 	if len(info.Catalogue.Stages) == 0 {
 		info.Catalogue.Stages = Stages()
 	}
-	rec := &Recorder{info: info, status: status, start: time.Now().Format(time.RFC3339Nano), saved: map[string]Saved{}, started: map[uint64]*Record{}, mux: http.NewServeMux()}
+	rec := &Recorder{info: info, status: status, start: time.Now().Format(time.RFC3339Nano), saved: map[string]Saved{}, started: map[uint64]*waiting{}, pages: map[string]lastPage{}, mux: http.NewServeMux()}
 	rec.routes()
 	return rec
 }
@@ -66,18 +68,20 @@ func (rec *Recorder) NextID() uint64 { return lastID.Add(1) }
 // must not change r after that.
 func (rec *Recorder) Add(r Record) uint64 {
 	r.ID = rec.NextID()
-	rec.Start(r)
+	rec.Start(r, "")
 	rec.Complete(r.ID)
 	return r.ID
 }
 
-// Start keeps a record that is not complete. Its id comes from NextID. Change
-// adds the rest, and Complete ends it. Nobody sees the record before that.
-func (rec *Recorder) Start(r Record) {
+// Start keeps a record that is not complete. Its id comes from NextID. from
+// names the connection or the session whose browser can answer, or is empty.
+// Change adds the rest. Sent, Gone or Complete ends the record, and nobody sees
+// it before that.
+func (rec *Recorder) Start(r Record, from string) {
 	rec.mu.Lock()
 	defer rec.mu.Unlock()
 	r.Version = Version
-	rec.started[r.ID] = &r
+	rec.started[r.ID] = &waiting{r: &r, from: from}
 }
 
 // Change changes a record between Start and Complete, and reports whether there
@@ -86,9 +90,9 @@ func (rec *Recorder) Start(r Record) {
 func (rec *Recorder) Change(id uint64, fn func(r *Record)) bool {
 	rec.mu.Lock()
 	defer rec.mu.Unlock()
-	r, ok := rec.started[id]
+	w, ok := rec.started[id]
 	if ok {
-		fn(r)
+		fn(w.r)
 	}
 	return ok
 }
@@ -97,12 +101,16 @@ func (rec *Recorder) Change(id uint64, fn func(r *Record)) bool {
 // with it.
 func (rec *Recorder) Complete(id uint64) {
 	rec.mu.Lock()
-	r, ok := rec.started[id]
+	w, ok := rec.started[id]
 	if !ok {
 		rec.mu.Unlock()
 		return
 	}
 	delete(rec.started, id)
+	if w.timer != nil {
+		w.timer.Stop()
+	}
+	r := w.r
 	// An update that waits for its browser can end after a later one.
 	at, _ := slices.BinarySearchFunc(rec.records, id, func(r *Record, id uint64) int { return cmp.Compare(r.ID, id) })
 	rec.records = slices.Insert(rec.records, at, r)
@@ -131,8 +139,8 @@ func (rec *Recorder) OnRecord(fn func(Record)) {
 	rec.watch = append(slices.Clip(rec.watch), fn)
 }
 
-// Records returns the complete records that the Recorder keeps, oldest first. A test
-// reads them here.
+// Records returns the complete records that the Recorder keeps, oldest first.
+// A test reads them here.
 func (rec *Recorder) Records() []Record {
 	rec.mu.RLock()
 	defer rec.mu.RUnlock()
@@ -159,8 +167,8 @@ func (rec *Recorder) find(id uint64) *Record {
 	return nil
 }
 
-// get returns a copy of a record. addBrowser and Change never change a value
-// that a copy shares, so the caller can use the copy without the lock.
+// get returns a copy of a record. Nothing changes a value that a copy shares,
+// so the caller can use the copy without the lock.
 func (rec *Recorder) get(id uint64) (Record, bool) {
 	rec.mu.RLock()
 	defer rec.mu.RUnlock()
@@ -210,82 +218,4 @@ func releaseOf(info *debug.BuildInfo) string {
 		}
 	}
 	return ""
-}
-
-var linePaths = func() map[string]bool {
-	paths := map[string]bool{}
-	for _, l := range Lines() {
-		paths[l.Path] = true
-	}
-	return paths
-}()
-
-var (
-	errConflict = errors.New("the server recorded this part")
-	errNoLine   = errors.New("no line of the contract has this part")
-)
-
-// addBrowser puts the parts of b that have a value into the record, with the
-// source client. The browser can write its own part again, but not a part
-// from another source. If one part is refused, the record does not change.
-func (rec *Recorder) addBrowser(id uint64, b Record) (found bool, err error) {
-	rec.mu.Lock()
-	defer rec.mu.Unlock()
-	old := rec.find(id)
-	if old == nil {
-		return false, nil
-	}
-	r := *old
-	r.Stages = maps.Clone(old.Stages)
-	if r.Stages == nil {
-		r.Stages = map[string]Stage{}
-	}
-	err = cmp.Or(
-		fill("Number", &r.Number, b.Number), fill("Slots", &r.Slots, b.Slots), fill("Sizes", &r.Sizes, b.Sizes),
-		fill("Unchanged", &r.Unchanged, b.Unchanged), fill("Before", &r.Before, b.Before), fill("After", &r.After, b.After),
-		fill("Correct", &r.Correct, b.Correct), fill("Verdict", &r.Verdict, b.Verdict), fill("Fault", &r.Fault, b.Fault),
-		fill("Extra", &r.Extra, b.Extra),
-	)
-	for id, bs := range b.Stages {
-		path := "Stages." + id
-		s := r.Stages[id]
-		s.Rules = maps.Clone(s.Rules)
-		if s.Rules == nil {
-			s.Rules = map[string]Part[[]Decision]{}
-		}
-		err = cmp.Or(err, fill(path+".Data", &s.Data, bs.Data), fill(path+".Check", &s.Check, bs.Check))
-		for list, ds := range bs.Rules {
-			l := s.Rules[list]
-			err = cmp.Or(err, fill(path+".Rules."+list, &l, ds))
-			if l.Source != "" {
-				s.Rules[list] = l
-			}
-		}
-		if s.Data.Source != "" || s.Check.Source != "" || len(s.Rules) > 0 {
-			r.Stages[id] = s
-		}
-		if err != nil {
-			break
-		}
-	}
-	if err == nil {
-		*old = r
-	}
-	return true, err
-}
-
-// fill puts src into dst, which is the part at path.
-func fill[T any](path string, dst *Part[T], src Part[T]) error {
-	if src.Value == nil && !src.None {
-		return nil
-	}
-	if !linePaths[path] {
-		return fmt.Errorf("%s: %w", path, errNoLine)
-	}
-	if dst.Source != "" && dst.Source != SourceClient {
-		return fmt.Errorf("%s: %w", path, errConflict)
-	}
-	*dst = src
-	dst.Source = SourceClient
-	return nil
 }

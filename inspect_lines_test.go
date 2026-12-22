@@ -86,6 +86,7 @@ func TestInspectServerLines(t *testing.T) {
 		}
 	}
 	records := rec.Records()
+	_ = ws.Close() // it does not answer, as a browser does
 	for deadline := time.Now().Add(5 * time.Second); len(records) < 5 && time.Now().Before(deadline); records = rec.Records() {
 		time.Sleep(5 * time.Millisecond)
 	}

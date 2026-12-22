@@ -195,7 +195,8 @@ func TestInspectOffSendsSameBytes(t *testing.T) {
 	}
 }
 
-// records waits until the recorder has n records, and returns them.
+// records waits until the recorder has n records, and returns them. The clients
+// of these tests are no browsers, so their connections count as closed.
 func records(t *testing.T, rec *inspect.Recorder, n int) []inspect.Record {
 	t.Helper()
 	get := func(path string, v any) {
@@ -209,6 +210,9 @@ func records(t *testing.T, rec *inspect.Recorder, n int) []inspect.Record {
 	}
 	var list inspect.Updates
 	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+		for i := range lastConnection.Load() + 1 {
+			rec.Gone(socketName(i))
+		}
 		if get("/updates", &list); len(list.List) >= n || time.Now().After(deadline) {
 			break
 		}

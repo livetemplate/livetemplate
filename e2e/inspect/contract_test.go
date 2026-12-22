@@ -29,18 +29,7 @@ func TestContract(t *testing.T) {
 		s.waitToBrowser(t, mark)
 	}
 
-	api := "http://127.0.0.1:" + port + "/inspect/"
-	var list inspect.Updates
-	for range 50 { // an update is in the list when it is complete
-		if getJSON(t, api+"updates", &list); len(list.List) >= 5 {
-			break
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
-	records := make([]inspect.Record, len(list.List))
-	for i, u := range list.List {
-		getJSON(t, fmt.Sprintf("%supdates/%d", api, u.ID), &records[i])
-	}
+	records := updatesOf(t, "http://127.0.0.1:"+port+"/inspect/", 5)
 	saved, err := exampleapp.Saved()
 	if err != nil {
 		t.Fatal(err)
