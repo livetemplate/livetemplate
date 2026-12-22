@@ -1,0 +1,492 @@
+{
+ "Template": "<h1>{{.Title}}</h1>\n<p>{{len .Todos}} to do</p>\n<ul>\n  {{range .Todos}}\n  <li data-key=\"{{.ID}}\" data-id=\"{{.ID}}\" lvt-on:click=\"toggle\">{{.Text}}{{if .Done}} (done){{end}}</li>\n  {{else}}\n  <li class=\"empty\">Nothing to do</li>\n  {{end}}\n</ul>",
+ "Stages": [
+  {
+   "ID": "click",
+   "Name": "Click",
+   "Side": "browser",
+   "Work": "Finds the action that the user wants.",
+   "Promise": "One event sends one action or none.",
+   "Code": [
+    {"File": "dom/event-delegation.ts", "Func": "setupEventDelegation", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/dom/event-delegation.ts#L235"}
+   ],
+   "Lists": [
+    {
+     "ID": "e",
+     "Title": "Which action does the element name?",
+     "Mode": "first",
+     "Rules": [
+      {"ID": "e1", "When": "The element has an lvt-on attribute for this event (focus and hover do not work)", "Then": "use its value", "Code": {"File": "dom/event-delegation.ts", "Func": "setupEventDelegation", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/dom/event-delegation.ts#L281"}},
+      {"ID": "e2", "When": "The user clicks a button with a name, outside a form (not a reset button, and no commandfor)", "Then": "use the name of the button", "Code": {"File": "dom/event-delegation.ts", "Func": "setupEventDelegation", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/dom/event-delegation.ts#L292"}},
+      {"ID": "e3", "When": "It is a form with lvt-form:no-intercept, and the user submits it", "Then": "let the browser send the form", "Code": {"File": "dom/event-delegation.ts", "Func": "setupEventDelegation", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/dom/event-delegation.ts#L317"}},
+      {"ID": "e4", "When": "It is another form, and the user submits it", "Then": "use lvt-form:action, the name of the button, the name of the form, or \"submit\"", "Code": {"File": "dom/event-delegation.ts", "Func": "setupEventDelegation", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/dom/event-delegation.ts#L322"}},
+      {"ID": "e5", "When": "None of these", "Then": "ask the parent element", "Code": {"File": "dom/event-delegation.ts", "Func": "setupEventDelegation", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/dom/event-delegation.ts#L412"}}
+     ]
+    },
+    {
+     "ID": "g",
+     "Title": "Can the action go now?",
+     "Mode": "first",
+     "Rules": [
+      {"ID": "g1", "When": "The form has no connection yet", "Then": "let the browser send the form", "Code": {"File": "dom/event-delegation.ts", "Func": "setupEventDelegation", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/dom/event-delegation.ts#L253"}},
+      {"ID": "g2", "When": "The element is outside the live part", "Then": "send nothing", "Code": {"File": "dom/event-delegation.ts", "Func": "setupEventDelegation", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/dom/event-delegation.ts#L275"}},
+      {"ID": "g3", "When": "No element names an action", "Then": "send nothing", "Code": {"File": "dom/event-delegation.ts", "Func": "setupEventDelegation", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/dom/event-delegation.ts#L280"}},
+      {"ID": "g4", "When": "The user drags something inside the same element", "Then": "send nothing", "Code": {"File": "dom/event-delegation.ts", "Func": "setupEventDelegation", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/dom/event-delegation.ts#L446"}},
+      {"ID": "g5", "When": "It is a drag event, and its lvt-on attribute is empty", "Then": "send nothing", "Code": {"File": "dom/event-delegation.ts", "Func": "setupEventDelegation", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/dom/event-delegation.ts#L455"}},
+      {"ID": "g6", "When": "The key is not the key in lvt-key", "Then": "skip this element", "Code": {"File": "dom/event-delegation.ts", "Func": "setupEventDelegation", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/dom/event-delegation.ts#L471"}},
+      {"ID": "g7", "When": "The element sent this action a short time ago (throttle)", "Then": "drop the event", "Code": {"File": "utils/rate-limit.ts", "Func": "throttle", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/utils/rate-limit.ts#L36"}},
+      {"ID": "g8", "When": "The element waits for a pause (debounce), and has no throttle", "Then": "send the last event after the pause", "Code": {"File": "utils/rate-limit.ts", "Func": "debounce", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/utils/rate-limit.ts#L13"}},
+      {"ID": "g9", "When": "None of these", "Then": "send the action", "Code": {"File": "dom/event-delegation.ts", "Func": "setupEventDelegation", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/dom/event-delegation.ts#L780"}}
+     ]
+    }
+   ]
+  },
+  {
+   "ID": "up",
+   "Name": "Send the click",
+   "Side": "connection",
+   "Work": "Gives the action to the connection.",
+   "Promise": "The connection loses no action.",
+   "Keeps": "connection",
+   "Code": [
+    {"File": "livetemplate-client.ts", "Func": "send", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/livetemplate-client.ts#L1281"}
+   ],
+   "Lists": [
+    {
+     "ID": "s",
+     "Title": "How does the message go to the server?",
+     "Mode": "first",
+     "Rules": [
+      {"ID": "s0", "When": "The user chose a file in the form, in an input with no lvt-upload", "Then": "send an HTTP request", "Code": {"File": "dom/event-delegation.ts", "Func": "setupEventDelegation", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/dom/event-delegation.ts#L714"}},
+      {"ID": "s1", "When": "The client connects to this page for the first time", "Then": "keep the message and send it later", "Code": {"File": "livetemplate-client.ts", "Func": "send", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/livetemplate-client.ts#L1283"}},
+      {"ID": "s2", "When": "The client uses only HTTP", "Then": "send an HTTP request", "Code": {"File": "livetemplate-client.ts", "Func": "send", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/livetemplate-client.ts#L1298"}},
+      {"ID": "s3", "When": "The WebSocket is open", "Then": "send the message through the WebSocket", "Code": {"File": "livetemplate-client.ts", "Func": "send", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/livetemplate-client.ts#L1301"}},
+      {"ID": "s4", "When": "The client has a WebSocket, but it is not open", "Then": "send an HTTP request", "Code": {"File": "livetemplate-client.ts", "Func": "send", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/livetemplate-client.ts#L1304"}},
+      {"ID": "s5", "When": "The client connects again, and has no WebSocket at this moment", "Then": "lose the message", "Code": {"File": "livetemplate-client.ts", "Func": "send", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/livetemplate-client.ts#L1309"}}
+     ]
+    }
+   ]
+  },
+  {
+   "ID": "action",
+   "Name": "Run the action",
+   "Side": "server",
+   "Work": "Calls the Go method of the app.",
+   "Promise": "An action name starts one method or none.",
+   "Code": [
+    {"File": "dispatch.go", "Func": "DispatchWithState", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/dispatch.go#L112"}
+   ],
+   "Lists": [
+    {
+     "ID": "m",
+     "Title": "What is this message?",
+     "Mode": "first",
+     "Rules": [
+      {"ID": "m1", "When": "The browser sent too many messages", "Then": "reply with an error", "Code": {"File": "mount.go", "Func": "liveHandler.handleWebSocket", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/mount.go#L990"}},
+      {"ID": "m2", "When": "The message is not correct JSON", "Then": "drop the message", "Code": {"File": "mount.go", "Func": "liveHandler.handleWebSocket", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/mount.go#L1006"}},
+      {"ID": "m3", "When": "It is a ping", "Then": "reply with a pong", "Code": {"File": "mount.go", "Func": "liveHandler.handleWebSocket", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/mount.go#L1017"}},
+      {"ID": "m4", "When": "It is a part of a file upload", "Then": "give it to the upload code", "Code": {"File": "mount.go", "Func": "liveHandler.handleUploadAction", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/mount.go#L3285"}},
+      {"ID": "m5", "When": "It is a link to the same page", "Then": "run Mount again", "Code": {"File": "mount.go", "Func": "liveHandler.handleWebSocket", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/mount.go#L1071"}},
+      {"ID": "m6", "When": "None of these", "Then": "run the action", "Code": {"File": "mount.go", "Func": "liveHandler.handleWebSocket", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/mount.go#L1073"}}
+     ]
+    },
+    {
+     "ID": "r",
+     "Title": "Which data does the server use after the method?",
+     "Mode": "first",
+     "Rules": [
+      {"ID": "r2", "When": "No method has this name", "Then": "keep the old data, and reply with success", "Code": {"File": "dispatch.go", "Func": "DispatchWithState", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/dispatch.go#L123"}},
+      {"ID": "r1", "When": "The app does not permit the action", "Then": "keep the old data and show an error", "Code": {"File": "mount.go", "Func": "liveHandler.dispatchFromClient", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/mount.go#L2790"}},
+      {"ID": "r3", "When": "The method returns errors for fields", "Then": "keep the old data and show the errors", "Code": {"File": "mount.go", "Func": "liveHandler.handleWebSocket", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/mount.go#L1079"}},
+      {"ID": "r4", "When": "The method returns another error", "Then": "keep the old data and show an error", "Code": {"File": "mount.go", "Func": "liveHandler.handleWebSocket", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/mount.go#L1086"}},
+      {"ID": "r5", "When": "None of these", "Then": "use the new data", "Code": {"File": "mount.go", "Func": "liveHandler.handleWebSocket", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/mount.go#L1090"}}
+     ]
+    }
+   ]
+  },
+  {
+   "ID": "data",
+   "Name": "Data",
+   "Side": "server",
+   "Work": "Reads the data that the template needs.",
+   "Promise": "The template finds each name that it reads.",
+   "Code": [
+    {"File": "internal/context/data.go", "Func": "BuildDataMap", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/context/data.go#L92"}
+   ],
+   "Lists": [
+    {
+     "ID": "d",
+     "Title": "What is the data of the app?",
+     "Mode": "first",
+     "Rules": [
+      {"ID": "d1", "When": "It is an empty pointer (nil)", "Then": "give the template only the lvt helpers", "Code": {"File": "internal/context/data.go", "Func": "buildDataMapWithContext", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/context/data.go#L124"}},
+      {"ID": "d2", "When": "It is a struct", "Then": "copy the fields and call the methods that the template names", "Code": {"File": "internal/context/data.go", "Func": "buildDataMapWithContext", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/context/data.go#L134"}},
+      {"ID": "d3", "When": "It is a map", "Then": "copy the entries", "Code": {"File": "internal/context/data.go", "Func": "buildDataMapWithContext", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/context/data.go#L232"}},
+      {"ID": "d4", "When": "None of these", "Then": "give it to the template as it is", "Code": {"File": "internal/context/data.go", "Func": "buildDataMapWithContext", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/context/data.go#L247"}}
+     ]
+    }
+   ]
+  },
+  {
+   "ID": "build",
+   "Name": "Build",
+   "Side": "server",
+   "Work": "Puts the data into the slots of the template.",
+   "Promise": "The data cannot change the number of slots.",
+   "Code": [
+    {"File": "internal/parse/api.go", "Func": "BuildTree", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/parse/api.go#L67"}
+   ],
+   "Check": {
+    "Compares": "The HTML of the new tree",
+    "With": "The page from html/template"
+   },
+   "Lists": [
+    {
+     "ID": "n",
+     "Title": "Does the list have rows?",
+     "Mode": "first",
+     "Rules": [
+      {
+       "ID": "n1",
+       "When": "The list is empty",
+       "Then": "build the {{else}} part, or an empty list if there is none",
+       "Code": {"File": "internal/parse/range.go", "Func": "handleEmptyRange", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/parse/range.go#L77"}
+      },
+      {"ID": "n2", "When": "None of these", "Then": "build each row", "Code": {"File": "internal/parse/range.go", "Func": "handleRange", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/parse/range.go#L30"}}
+     ]
+    },
+    {
+     "ID": "k",
+     "Title": "What is the key of a row?",
+     "Mode": "first",
+     "Rules": [
+      {
+       "ID": "k1",
+       "When": "The key attribute has more than one part, or its value is an {{if}} or {{with}}",
+       "Then": "use the full text of the attribute",
+       "Code": {"File": "internal/parse/keys.go", "Func": "compositeKey", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/parse/keys.go#L38"}
+      },
+      {"ID": "k2", "When": "The key attribute is one value", "Then": "use this value", "Code": {"File": "internal/parse/range.go", "Func": "buildRangeTreeWithStatics", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/parse/range.go#L255"}},
+      {
+       "ID": "k3",
+       "When": "Each row has its key inside one {{if}}, {{with}} or {{template}}, and no key repeats",
+       "Then": "use the key of that element",
+       "Code": {"File": "internal/parse/range.go", "Func": "buildRangeTreeWithStatics", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/parse/range.go#L273"}
+      },
+      {"ID": "k4", "When": "None of these", "Then": "calculate a key from the values of the row, and add a number to a repeated key", "Code": {"File": "internal/parse/range.go", "Func": "buildRangeTreeWithStatics", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/parse/range.go#L277"}}
+     ]
+    }
+   ]
+  },
+  {
+   "ID": "diff",
+   "Name": "Diff",
+   "Side": "server",
+   "Work": "Compares the new tree with the old server copy.",
+   "Promise": "The old server copy plus the changes is equal to the new tree.",
+   "Code": [
+    {"File": "internal/diff/tree_compare.go", "Func": "CompareTreesAndGetChangesWithPath", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/tree_compare.go#L27"}
+   ],
+   "Check": {
+    "Compares": "The old server copy, plus the changes",
+    "With": "The new tree"
+   },
+   "Lists": [
+    {
+     "ID": "c",
+     "Title": "What changed in this slot?",
+     "Mode": "first",
+     "Rules": [
+      {"ID": "c0", "When": "This is the first update", "Then": "do not compare, and send the full tree", "Code": {"File": "template.go", "Func": "Template.buildTreeAndTitle", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/template.go#L2276"}},
+      {"ID": "c1", "When": "The new slot has no value", "Then": "send nothing", "Code": {"File": "internal/diff/tree_compare.go", "Func": "compareDynamicSegments", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/tree_compare.go#L152"}},
+      {"ID": "c2", "When": "The server copy has no value here", "Then": "send the value", "Code": {"File": "internal/diff/tree_compare.go", "Func": "compareDynamicSegments", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/tree_compare.go#L166"}},
+      {"ID": "c3", "When": "The two values are equal", "Then": "send nothing", "Code": {"File": "internal/diff/tree_compare.go", "Func": "compareDynamicSegments", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/tree_compare.go#L169"}},
+      {"ID": "c4", "When": "The slot contains the same list", "Then": "use the list rules", "Code": {"File": "internal/diff/tree_compare.go", "Func": "handleChangedField", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/tree_compare.go#L309"}},
+      {"ID": "c5", "When": "The HTML around the values changed", "Then": "send this part again", "Code": {"File": "internal/diff/tree_compare.go", "Func": "handleNestedTreeNodes", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/tree_compare.go#L408"}},
+      {"ID": "c6", "When": "Only values in this part changed", "Then": "compare each value in it", "Code": {"File": "internal/diff/tree_compare.go", "Func": "handleNestedTreeNodes", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/tree_compare.go#L410"}},
+      {"ID": "c7", "When": "A text became a part of the page", "Then": "send the part", "Code": {"File": "internal/diff/tree_compare.go", "Func": "handleChangedField", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/tree_compare.go#L327"}},
+      {"ID": "c8", "When": "None of these", "Then": "send the new value", "Code": {"File": "internal/diff/tree_compare.go", "Func": "handleChangedField", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/tree_compare.go#L333"}}
+     ]
+    },
+    {
+     "ID": "x",
+     "Title": "Must the server send the full list?",
+     "Mode": "first",
+     "Rules": [
+      {"ID": "x1", "When": "It cannot read one of the lists", "Then": "yes: not-a-list", "Code": {"File": "internal/diff/range_ops.go", "Func": "GenerateRangeDifferentialOperations", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/range_ops.go#L118"}},
+      {"ID": "x2", "When": "The template of the rows changed", "Then": "yes: row-statics-changed", "Code": {"File": "internal/diff/range_ops.go", "Func": "GenerateRangeDifferentialOperations", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/range_ops.go#L126"}},
+      {"ID": "x3", "When": "The code cannot read the key of a row", "Then": "yes: no-key", "Code": {"File": "internal/diff/range_ops.go", "Func": "GenerateRangeDifferentialOperations", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/range_ops.go#L134"}},
+      {"ID": "x4", "When": "The copy cannot show the old form of a row", "Then": "yes: no-row-shape", "Code": {"File": "internal/diff/range_ops.go", "Func": "GenerateRangeStreamOperations", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/range_ops.go#L244"}},
+      {"ID": "x5", "When": "Two rows have the same key", "Then": "yes: repeated-key", "Code": {"File": "internal/diff/range_ops.go", "Func": "GenerateRangeStreamOperations", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/range_ops.go#L249"}},
+      {"ID": "x6", "When": "New rows are in more than three locations", "Then": "yes: scattered-inserts", "Code": {"File": "internal/diff/range_ops.go", "Func": "GenerateRangeStreamOperations", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/range_ops.go#L272"}},
+      {
+       "ID": "x7",
+       "When": "The HTML of a row changed outside each {{if}}",
+       "Then": "yes: row-shape-changed",
+       "Code": {"File": "internal/diff/range_ops.go", "Func": "generateKeptItemUpdateOps", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/range_ops.go#L317"}
+      },
+      {"ID": "x8", "When": "A list inside a row must be sent in full", "Then": "yes: update-not-expressible", "Code": {"File": "internal/diff/range_ops.go", "Func": "generateKeptItemUpdateOps", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/range_ops.go#L332"}},
+      {"ID": "x9", "When": "None of these", "Then": "no: send only the changes", "Code": {"File": "internal/diff/range_ops.go", "Func": "GenerateRangeStreamOperations", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/range_ops.go#L276"}}
+     ]
+    },
+    {
+     "ID": "l",
+     "Title": "Which changes does the list need?",
+     "Mode": "all",
+     "Rules": [
+      {"ID": "l1", "When": "A row is gone", "Then": "send: remove the row", "Code": {"File": "internal/diff/range_ops.go", "Func": "generateStreamRemovalOps", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/range_ops.go#L463"}},
+      {"ID": "l2", "When": "A row has different values", "Then": "send: update the row", "Code": {"File": "internal/diff/range_ops.go", "Func": "generateStreamUpdateOps", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/range_ops.go#L485"}},
+      {"ID": "l3", "When": "A row is new", "Then": "send: add the row", "Code": {"File": "internal/diff/range_ops.go", "Func": "generateInsertionOps", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/range_ops.go#L729"}},
+      {"ID": "l4", "When": "The rows that stay changed order", "Then": "send: the new order", "Code": {"File": "internal/diff/range_ops.go", "Func": "GenerateRangeDifferentialOperations", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/range_ops.go#L172"}}
+     ]
+    },
+    {
+     "ID": "j",
+     "Title": "Which values of a changed row does the server send?",
+     "Mode": "first",
+     "Rules": [
+      {"ID": "j1", "When": "The server copy has only a hash of the row", "Then": "send all the values of the row", "Code": {"File": "internal/diff/range_ops.go", "Func": "generateStreamUpdateOps", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/range_ops.go#L496"}},
+      {"ID": "j2", "When": "The server copy has the full row", "Then": "send only the values that changed", "Code": {"File": "internal/diff/range_ops.go", "Func": "generateKeptItemUpdateOps", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/range_ops.go#L324"}}
+     ]
+    }
+   ]
+  },
+  {
+   "ID": "encode",
+   "Name": "Encode",
+   "Side": "server",
+   "Work": "Writes the changes as a message.",
+   "Promise": "The message says the same as the changes from Diff.",
+   "Code": [
+    {"File": "mount.go", "Func": "liveHandler.handleWebSocket", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/mount.go#L1122"},
+    {"File": "mount.go", "Func": "liveHandler.sendUpdate", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/mount.go#L2966"}
+   ],
+   "Check": {
+    "Compares": "The message, after the server reads it again",
+    "With": "The changes from Diff"
+   },
+   "Lists": [
+    {
+     "ID": "i",
+     "Title": "Does the same HTML occur more than one time in the message?",
+     "Mode": "first",
+     "Rules": [
+      {"ID": "i1", "When": "Yes", "Then": "write it one time, and use a number in each location", "Code": {"File": "internal/send/statics.go", "Func": "InternStatics", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/send/statics.go#L54"}},
+      {"ID": "i2", "When": "None of these", "Then": "write the HTML in its location", "Code": {"File": "internal/send/statics.go", "Func": "InternStatics", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/send/statics.go#L54"}}
+     ]
+    }
+   ]
+  },
+  {
+   "ID": "retain",
+   "Name": "Retain",
+   "Side": "server",
+   "Work": "Keeps the new tree as the new server copy.",
+   "Promise": "The server copy is the tree that the next Diff needs.",
+   "Keeps": "server",
+   "Code": [
+    {"File": "template.go", "Func": "Template.generateDiffBasedTree", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/template.go#L1912"}
+   ],
+   "CheckNote": "The check of Merge compares the server copy with the browser copy.",
+   "Lists": [
+    {
+     "ID": "p",
+     "Title": "Does the server copy change?",
+     "Mode": "first",
+     "Rules": [
+      {"ID": "p0", "When": "The template returns an error", "Then": "keep the old copy, and send no message", "Code": {"File": "template.go", "Func": "Template.buildTreeAndTitle", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/template.go#L2248"}},
+      {"ID": "p1", "When": "The first Build failed", "Then": "keep a tree that it makes from the HTML", "Code": {"File": "template.go", "Func": "Template.generateInitialTreeWithoutRegistry", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/template.go#L1850"}},
+      {"ID": "p2", "When": "This is the first update", "Then": "keep the full tree", "Code": {"File": "template.go", "Func": "Template.buildTreeAndTitle", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/template.go#L2276"}},
+      {"ID": "p3", "When": "Nothing changed", "Then": "keep the old copy", "Code": {"File": "template.go", "Func": "Template.generateDiffBasedTree", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/template.go#L1908"}},
+      {"ID": "p4", "When": "None of these", "Then": "keep the new tree", "Code": {"File": "template.go", "Func": "Template.generateDiffBasedTree", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/template.go#L1912"}}
+     ]
+    },
+    {
+     "ID": "q",
+     "Title": "Before the next update, can the copy of the list use less memory?",
+     "Mode": "first",
+     "Rules": [
+      {"ID": "q1", "When": "The list is empty, or is already small", "Then": "no", "Code": {"File": "internal/diff/transition.go", "Func": "transitionRangeIfHomogeneous", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/transition.go#L36"}},
+      {"ID": "q2", "When": "A row is not a part of the page", "Then": "no", "Code": {"File": "internal/diff/transition.go", "Func": "transitionRangeIfHomogeneous", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/transition.go#L40"}},
+      {"ID": "q3", "When": "A row contains a list", "Then": "no", "Code": {"File": "internal/diff/transition.go", "Func": "transitionRangeIfHomogeneous", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/transition.go#L49"}},
+      {"ID": "q4", "When": "The rows have different HTML", "Then": "no: keep the full rows", "Code": {"File": "internal/diff/transition.go", "Func": "transitionRangeIfHomogeneous", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/transition.go#L55"}},
+      {"ID": "q5", "When": "None of these", "Then": "yes: keep the key and a hash of each row, and the form of one row", "Code": {"File": "internal/diff/transition.go", "Func": "transitionRangeIfHomogeneous", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/transition.go#L73"}}
+     ]
+    }
+   ]
+  },
+  {
+   "ID": "down",
+   "Name": "Send",
+   "Side": "connection",
+   "Work": "Sends the message to the browser.",
+   "Promise": "The browser gets all messages, in sequence.",
+   "Keeps": "connection",
+   "Code": [
+    {"File": "internal/session/registry.go", "Func": "Connection.Send", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/session/registry.go#L255"}
+   ],
+   "Lists": [
+    {
+     "ID": "t",
+     "Title": "How does the message go to the browser?",
+     "Mode": "first",
+     "Rules": [
+      {"ID": "t1", "When": "The browser sent an HTTP request", "Then": "reply to this request", "Code": {"File": "mount.go", "Func": "liveHandler.ServeHTTP", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/mount.go#L487"}},
+      {"ID": "t2", "When": "The connection is closed", "Then": "report an error", "Code": {"File": "internal/session/registry.go", "Func": "Connection.Send", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/session/registry.go#L269"}},
+      {"ID": "t3", "When": "There is space in the queue", "Then": "put the message in the queue", "Code": {"File": "internal/session/registry.go", "Func": "Connection.Send", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/session/registry.go#L276"}},
+      {"ID": "t4", "When": "The queue is full", "Then": "close the connection", "Code": {"File": "internal/session/registry.go", "Func": "Connection.Send", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/session/registry.go#L284"}}
+     ]
+    }
+   ]
+  },
+  {
+   "ID": "decode",
+   "Name": "Decode",
+   "Side": "browser",
+   "Work": "Reads the message.",
+   "Promise": "Each value has a label: text, part or list changes.",
+   "Code": [
+    {"File": "livetemplate-client.ts", "Func": "handleWebSocketPayload", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/livetemplate-client.ts#L627"}
+   ],
+   "Lists": [
+    {
+     "ID": "o",
+     "Title": "What is this message?",
+     "Mode": "first",
+     "Rules": [
+      {"ID": "o1", "When": "It is not correct JSON", "Then": "drop the message", "Code": {"File": "transport/websocket.ts", "Func": "WebSocketManager.connect", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/transport/websocket.ts#L232"}},
+      {"ID": "o2", "When": "It is a pong, the reply to a test of the connection", "Then": "mark the connection as good", "Code": {"File": "livetemplate-client.ts", "Func": "handleWebSocketPayload", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/livetemplate-client.ts#L634"}},
+      {"ID": "o3", "When": "It is an error with a code", "Then": "tell the page about the error", "Code": {"File": "livetemplate-client.ts", "Func": "handleWebSocketPayload", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/livetemplate-client.ts#L665"}},
+      {"ID": "o4", "When": "It is a reply to a file upload", "Then": "give it to the upload code", "Code": {"File": "livetemplate-client.ts", "Func": "handleWebSocketPayload", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/livetemplate-client.ts#L700"}},
+      {"ID": "o5", "When": "None of these", "Then": "it is an update", "Code": {"File": "livetemplate-client.ts", "Func": "handleWebSocketPayload", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/livetemplate-client.ts#L745"}}
+     ]
+    }
+   ]
+  },
+  {
+   "ID": "merge",
+   "Name": "Merge",
+   "Side": "browser",
+   "Work": "Puts the changes into the browser copy.",
+   "Promise": "The browser copy is equal to the new tree on the server.",
+   "Keeps": "browser",
+   "Code": [
+    {"File": "state/tree-renderer.ts", "Func": "applyUpdate", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/state/tree-renderer.ts#L222"}
+   ],
+   "Check": {
+    "Compares": "The browser copy",
+    "With": "The new tree on the server"
+   },
+   "Lists": [
+    {
+     "ID": "u",
+     "Title": "What happens to this slot?",
+     "Mode": "first",
+     "Rules": [
+      {"ID": "u1", "When": "The value is a set of list changes", "Then": "change the rows of the list", "Code": {"File": "state/tree-renderer.ts", "Func": "applyUpdate", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/state/tree-renderer.ts#L235"}},
+      {"ID": "u2", "When": "The value is a text", "Then": "replace the text", "Code": {"File": "state/tree-renderer.ts", "Func": "applyUpdate", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/state/tree-renderer.ts#L271"}},
+      {"ID": "u3", "When": "The slot contains no part of the page", "Then": "keep the new part", "Code": {"File": "state/tree-renderer.ts", "Func": "deepMergeTreeNodes", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/state/tree-renderer.ts#L395"}},
+      {"ID": "u4", "When": "The new part has its own HTML, and a slot or a list of the old part is gone, or only the new part is a list", "Then": "replace the part", "Code": {"File": "state/tree-renderer.ts", "Func": "deepMergeTreeNodes", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/state/tree-renderer.ts#L411"}},
+      {"ID": "u5", "When": "None of these", "Then": "change what the message contains, and keep the rest", "Code": {"File": "state/tree-renderer.ts", "Func": "deepMergeTreeNodes", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/state/tree-renderer.ts#L418"}}
+     ]
+    },
+    {
+     "ID": "v",
+     "Title": "What does each list change do?",
+     "Mode": "all",
+     "Rules": [
+      {"ID": "v1", "When": "The change is: remove a row", "Then": "delete the row with this key", "Code": {"File": "state/tree-renderer.ts", "Func": "applyDifferentialOpsToRange", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/state/tree-renderer.ts#L517"}},
+      {"ID": "v2", "When": "The change is: update a row", "Then": "change the values of the row", "Code": {"File": "state/tree-renderer.ts", "Func": "applyDifferentialOpsToRange", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/state/tree-renderer.ts#L531"}},
+      {"ID": "v3", "When": "The change is: add rows", "Then": "put the new rows into the list", "Code": {"File": "state/tree-renderer.ts", "Func": "applyDifferentialOpsToRange", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/state/tree-renderer.ts#L543"}},
+      {"ID": "v4", "When": "The change is: a new order", "Then": "move the rows", "Code": {"File": "state/tree-renderer.ts", "Func": "applyDifferentialOpsToRange", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/state/tree-renderer.ts#L584"}}
+     ]
+    }
+   ]
+  },
+  {
+   "ID": "render",
+   "Name": "Render",
+   "Side": "browser",
+   "Work": "Writes the HTML from the browser copy.",
+   "Promise": "The same copy always gives the same HTML.",
+   "Code": [
+    {"File": "state/tree-renderer.ts", "Func": "reconstructFromTree", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/state/tree-renderer.ts#L616"}
+   ],
+   "Check": {
+    "Compares": "The HTML from the client",
+    "With": "The page from html/template"
+   },
+   "Lists": [
+    {
+     "ID": "w",
+     "Title": "What does this slot become?",
+     "Mode": "first",
+     "Rules": [
+      {"ID": "w1", "When": "The slot has no value", "Then": "write nothing", "Code": {"File": "state/tree-renderer.ts", "Func": "reconstructFromTree", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/state/tree-renderer.ts#L630"}},
+      {"ID": "w2", "When": "The page changes the rows of this list directly", "Then": "write a placeholder", "Code": {"File": "state/tree-renderer.ts", "Func": "reconstructFromTree", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/state/tree-renderer.ts#L636"}},
+      {"ID": "w3", "When": "The value is null", "Then": "write nothing", "Code": {"File": "state/tree-renderer.ts", "Func": "renderValue", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/state/tree-renderer.ts#L662"}},
+      {"ID": "w4", "When": "The value is a list", "Then": "write each row", "Code": {"File": "state/tree-renderer.ts", "Func": "renderValue", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/state/tree-renderer.ts#L667"}},
+      {"ID": "w5", "When": "The value is a part of the page", "Then": "write this part", "Code": {"File": "state/tree-renderer.ts", "Func": "renderValue", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/state/tree-renderer.ts#L690"}},
+      {"ID": "w6", "When": "The value is a text", "Then": "write the text", "Code": {"File": "state/tree-renderer.ts", "Func": "renderValue", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/state/tree-renderer.ts#L741"}}
+     ]
+    }
+   ]
+  },
+  {
+   "ID": "patch",
+   "Name": "Change the page",
+   "Side": "browser",
+   "Work": "Changes the page in the browser.",
+   "Promise": "The page is equal to the HTML from Render, and what the user typed stays.",
+   "Code": [
+    {"File": "livetemplate-client.ts", "Func": "updateDOM", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/livetemplate-client.ts#L1928"}
+   ],
+   "Check": {
+    "Compares": "The page in the browser",
+    "With": "The HTML from Render"
+   },
+   "Lists": [
+    {
+     "ID": "y",
+     "Title": "Can the client change only these rows?",
+     "Mode": "first",
+     "Rules": [
+      {"ID": "y1", "When": "The list is not a direct part of the page", "Then": "no", "Code": {"File": "state/tree-renderer.ts", "Func": "rangesToUpdateInPlace", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/state/tree-renderer.ts#L306"}},
+      {"ID": "y3", "When": "The client does not know the HTML of a row, or a row does not start with an element", "Then": "no", "Code": {"File": "state/tree-renderer.ts", "Func": "rangesToUpdateInPlace", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/state/tree-renderer.ts#L313"}},
+      {"ID": "y2", "When": "The page is behind the browser copy", "Then": "no", "Code": {"File": "livetemplate-client.ts", "Func": "updateDOM", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/livetemplate-client.ts#L1952"}},
+      {"ID": "y4", "When": "The row has no data-key", "Then": "no", "Code": {"File": "state/range-dom-applier.ts", "Func": "canApplyTargeted", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/state/range-dom-applier.ts#L154"}},
+      {"ID": "y5", "When": "A row is not one element, or it contains a list", "Then": "no", "Code": {"File": "state/range-dom-applier.ts", "Func": "canApplyTargeted", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/state/range-dom-applier.ts#L167"}},
+      {"ID": "y6", "When": "The client cannot tell for certain which elements are these rows", "Then": "no", "Code": {"File": "state/range-dom-applier.ts", "Func": "canApplyTargeted", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/state/range-dom-applier.ts#L182"}},
+      {"ID": "y7", "When": "The app protects this part of the page", "Then": "no", "Code": {"File": "state/range-dom-applier.ts", "Func": "canApplyTargeted", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/state/range-dom-applier.ts#L192"}},
+      {"ID": "y8", "When": "None of these", "Then": "yes: change only these rows", "Code": {"File": "state/range-dom-applier.ts", "Func": "canApplyTargeted", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/state/range-dom-applier.ts#L200"}}
+     ]
+    },
+    {
+     "ID": "z",
+     "Title": "How does the page change?",
+     "Mode": "first",
+     "Rules": [
+      {"ID": "z1", "When": "Nothing changed, and the message contains no HTML of the template", "Then": "leave the page", "Code": {"File": "livetemplate-client.ts", "Func": "updateDOM", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/livetemplate-client.ts#L1971"}},
+      {"ID": "z2", "When": "The focus is in a field with a list of suggestions", "Then": "do not change the page until a later update", "Code": {"File": "livetemplate-client.ts", "Func": "updateDOM", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/livetemplate-client.ts#L2092"}},
+      {"ID": "z3", "When": "No list can change only its rows", "Then": "compare the full live part", "Code": {"File": "livetemplate-client.ts", "Func": "updateDOM", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/livetemplate-client.ts#L2478"}},
+      {"ID": "z4", "When": "A list has no placeholder", "Then": "compare the full live part", "Code": {"File": "livetemplate-client.ts", "Func": "updateDOM", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/livetemplate-client.ts#L2488"}},
+      {"ID": "z5", "When": "A row change is not possible", "Then": "compare the full live part", "Code": {"File": "livetemplate-client.ts", "Func": "updateDOM", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/livetemplate-client.ts#L2489"}},
+      {"ID": "z6", "When": "The elements around the rows do not match", "Then": "compare the full live part", "Code": {"File": "state/range-dom-applier.ts", "Func": "planMorph", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/state/range-dom-applier.ts#L473"}},
+      {"ID": "z7", "When": "None of these", "Then": "change the rows and the elements around them", "Code": {"File": "livetemplate-client.ts", "Func": "updateDOM", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/livetemplate-client.ts#L2526"}}
+     ]
+    },
+    {
+     "ID": "h",
+     "Title": "Can the client change this element?",
+     "Mode": "first",
+     "Rules": [
+      {"ID": "h1", "When": "The app protects the element", "Then": "leave it as it is", "Code": {"File": "livetemplate-client.ts", "Func": "updateDOM", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/livetemplate-client.ts#L2213"}},
+      {"ID": "h2", "When": "The focus is in this field", "Then": "leave it as it is", "Code": {"File": "livetemplate-client.ts", "Func": "updateDOM", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/livetemplate-client.ts#L2374"}},
+      {"ID": "h3", "When": "The user changed the field, and the server sends the same value as before", "Then": "keep what the user typed", "Code": {"File": "livetemplate-client.ts", "Func": "updateDOM", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/livetemplate-client.ts#L2385"}},
+      {"ID": "h4", "When": "None of these", "Then": "change the element", "Code": {"File": "livetemplate-client.ts", "Func": "updateDOM", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/livetemplate-client.ts#L2426"}}
+     ]
+    }
+   ]
+  }
+ ]
+}

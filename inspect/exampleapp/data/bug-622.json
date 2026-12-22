@@ -1,0 +1,3613 @@
+{
+ "Catalogue": {
+  "Template": "<h1>{{.Title}}</h1>\n<p>{{len .Todos}} to do</p>\n<ul>\n  {{range .Todos}}\n  <li data-key=\"{{.ID}}\" data-id=\"{{.ID}}\" lvt-on:click=\"toggle\">{{.Text}}{{if .Done}} (done){{end}}</li>\n  {{else}}\n  <li class=\"empty\">Nothing to do</li>\n  {{end}}\n</ul>",
+  "Stages": [
+   {
+    "ID": "click",
+    "Name": "Click",
+    "Side": "browser",
+    "Work": "Finds the action that the user wants.",
+    "Promise": "One event sends one action or none.",
+    "Code": [
+     {"File": "dom/event-delegation.ts", "Func": "setupEventDelegation", "URL": "https://github.com/livetemplate/client/blob/v0.39.6/dom/event-delegation.ts#L235"}
+    ],
+    "Lists": [
+     {
+      "ID": "e",
+      "Title": "Which action does the element name?",
+      "Mode": "first",
+      "Rules": [
+       {"ID": "e1", "When": "The element has an lvt-on attribute for this event (focus and hover do not work)", "Then": "use its value", "Code": {"File": "dom/event-delegation.ts", "Func": "setupEventDelegation", "URL": "https://github.com/livetemplate/client/blob/v0.39.6/dom/event-delegation.ts#L281"}},
+       {"ID": "e2", "When": "The user clicks a button with a name, outside a form (not a reset button, and no commandfor)", "Then": "use the name of the button", "Code": {"File": "dom/event-delegation.ts", "Func": "setupEventDelegation", "URL": "https://github.com/livetemplate/client/blob/v0.39.6/dom/event-delegation.ts#L292"}},
+       {"ID": "e3", "When": "It is a form with lvt-form:no-intercept, and the user submits it", "Then": "let the browser send the form", "Code": {"File": "dom/event-delegation.ts", "Func": "setupEventDelegation", "URL": "https://github.com/livetemplate/client/blob/v0.39.6/dom/event-delegation.ts#L317"}},
+       {"ID": "e4", "When": "It is another form, and the user submits it", "Then": "use lvt-form:action, the name of the button, the name of the form, or \"submit\"", "Code": {"File": "dom/event-delegation.ts", "Func": "setupEventDelegation", "URL": "https://github.com/livetemplate/client/blob/v0.39.6/dom/event-delegation.ts#L322"}},
+       {"ID": "e5", "When": "None of these", "Then": "ask the parent element", "Code": {"File": "dom/event-delegation.ts", "Func": "setupEventDelegation", "URL": "https://github.com/livetemplate/client/blob/v0.39.6/dom/event-delegation.ts#L412"}}
+      ]
+     },
+     {
+      "ID": "g",
+      "Title": "Can the action go now?",
+      "Mode": "first",
+      "Rules": [
+       {"ID": "g1", "When": "The form has no connection yet", "Then": "let the browser send the form", "Code": {"File": "dom/event-delegation.ts", "Func": "setupEventDelegation", "URL": "https://github.com/livetemplate/client/blob/v0.39.6/dom/event-delegation.ts#L253"}},
+       {"ID": "g2", "When": "The element is outside the live part", "Then": "send nothing", "Code": {"File": "dom/event-delegation.ts", "Func": "setupEventDelegation", "URL": "https://github.com/livetemplate/client/blob/v0.39.6/dom/event-delegation.ts#L275"}},
+       {"ID": "g3", "When": "No element names an action", "Then": "send nothing", "Code": {"File": "dom/event-delegation.ts", "Func": "setupEventDelegation", "URL": "https://github.com/livetemplate/client/blob/v0.39.6/dom/event-delegation.ts#L280"}},
+       {"ID": "g4", "When": "The user drags something inside the same element", "Then": "send nothing", "Code": {"File": "dom/event-delegation.ts", "Func": "setupEventDelegation", "URL": "https://github.com/livetemplate/client/blob/v0.39.6/dom/event-delegation.ts#L446"}},
+       {"ID": "g5", "When": "It is a drag event, and its lvt-on attribute is empty", "Then": "send nothing", "Code": {"File": "dom/event-delegation.ts", "Func": "setupEventDelegation", "URL": "https://github.com/livetemplate/client/blob/v0.39.6/dom/event-delegation.ts#L455"}},
+       {"ID": "g6", "When": "The key is not the key in lvt-key", "Then": "skip this element", "Code": {"File": "dom/event-delegation.ts", "Func": "setupEventDelegation", "URL": "https://github.com/livetemplate/client/blob/v0.39.6/dom/event-delegation.ts#L471"}},
+       {"ID": "g7", "When": "The element sent this action a short time ago (throttle)", "Then": "drop the event", "Code": {"File": "utils/rate-limit.ts", "Func": "throttle", "URL": "https://github.com/livetemplate/client/blob/v0.39.6/utils/rate-limit.ts#L36"}},
+       {"ID": "g8", "When": "The element waits for a pause (debounce), and has no throttle", "Then": "send the last event after the pause", "Code": {"File": "utils/rate-limit.ts", "Func": "debounce", "URL": "https://github.com/livetemplate/client/blob/v0.39.6/utils/rate-limit.ts#L13"}},
+       {"ID": "g9", "When": "None of these", "Then": "send the action", "Code": {"File": "dom/event-delegation.ts", "Func": "setupEventDelegation", "URL": "https://github.com/livetemplate/client/blob/v0.39.6/dom/event-delegation.ts#L786"}}
+      ]
+     }
+    ]
+   },
+   {
+    "ID": "up",
+    "Name": "Send the click",
+    "Side": "connection",
+    "Work": "Gives the action to the connection.",
+    "Promise": "The connection loses no action.",
+    "Keeps": "connection",
+    "Code": [
+     {"File": "livetemplate-client.ts", "Func": "send", "URL": "https://github.com/livetemplate/client/blob/v0.39.6/livetemplate-client.ts#L1281"}
+    ],
+    "Lists": [
+     {
+      "ID": "s",
+      "Title": "How does the message go to the server?",
+      "Mode": "first",
+      "Rules": [
+       {"ID": "s0", "When": "The user chose a file in the form, in an input with no lvt-upload", "Then": "send an HTTP request", "Code": {"File": "dom/event-delegation.ts", "Func": "setupEventDelegation", "URL": "https://github.com/livetemplate/client/blob/v0.39.6/dom/event-delegation.ts#L709"}},
+       {"ID": "s1", "When": "The client connects to this page for the first time", "Then": "keep the message and send it later", "Code": {"File": "livetemplate-client.ts", "Func": "send", "URL": "https://github.com/livetemplate/client/blob/v0.39.6/livetemplate-client.ts#L1282"}},
+       {"ID": "s2", "When": "The client uses only HTTP", "Then": "send an HTTP request", "Code": {"File": "livetemplate-client.ts", "Func": "send", "URL": "https://github.com/livetemplate/client/blob/v0.39.6/livetemplate-client.ts#L1297"}},
+       {"ID": "s3", "When": "The WebSocket is open", "Then": "send the message through the WebSocket", "Code": {"File": "livetemplate-client.ts", "Func": "send", "URL": "https://github.com/livetemplate/client/blob/v0.39.6/livetemplate-client.ts#L1300"}},
+       {"ID": "s4", "When": "The client has a WebSocket, but it is not open", "Then": "send an HTTP request", "Code": {"File": "livetemplate-client.ts", "Func": "send", "URL": "https://github.com/livetemplate/client/blob/v0.39.6/livetemplate-client.ts#L1303"}},
+       {"ID": "s5", "When": "The client connects again, and has no WebSocket at this moment", "Then": "lose the message", "Code": {"File": "livetemplate-client.ts", "Func": "send", "URL": "https://github.com/livetemplate/client/blob/v0.39.6/livetemplate-client.ts#L1308"}}
+      ]
+     }
+    ]
+   },
+   {
+    "ID": "action",
+    "Name": "Run the action",
+    "Side": "server",
+    "Work": "Calls the Go method of the app.",
+    "Promise": "An action name starts one method or none.",
+    "Code": [
+     {"File": "dispatch.go", "Func": "DispatchWithState", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/dispatch.go#L112"}
+    ],
+    "Lists": [
+     {
+      "ID": "m",
+      "Title": "What is this message?",
+      "Mode": "first",
+      "Rules": [
+       {"ID": "m1", "When": "The browser sent too many messages", "Then": "reply with an error", "Code": {"File": "mount.go", "Func": "liveHandler.handleWebSocket", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/mount.go#L990"}},
+       {"ID": "m2", "When": "The message is not correct JSON", "Then": "drop the message", "Code": {"File": "mount.go", "Func": "liveHandler.handleWebSocket", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/mount.go#L1006"}},
+       {"ID": "m3", "When": "It is a ping", "Then": "reply with a pong", "Code": {"File": "mount.go", "Func": "liveHandler.handleWebSocket", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/mount.go#L1017"}},
+       {"ID": "m4", "When": "It is a part of a file upload", "Then": "give it to the upload code", "Code": {"File": "mount.go", "Func": "liveHandler.handleUploadAction", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/mount.go#L3285"}},
+       {"ID": "m5", "When": "It is a link to the same page", "Then": "run Mount again", "Code": {"File": "mount.go", "Func": "liveHandler.handleWebSocket", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/mount.go#L1071"}},
+       {"ID": "m6", "When": "None of these", "Then": "run the action", "Code": {"File": "mount.go", "Func": "liveHandler.handleWebSocket", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/mount.go#L1073"}}
+      ]
+     },
+     {
+      "ID": "r",
+      "Title": "Which data does the server use after the method?",
+      "Mode": "first",
+      "Rules": [
+       {"ID": "r2", "When": "No method has this name", "Then": "keep the old data, and reply with success", "Code": {"File": "dispatch.go", "Func": "DispatchWithState", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/dispatch.go#L123"}},
+       {"ID": "r1", "When": "The app does not permit the action", "Then": "keep the old data and show an error", "Code": {"File": "mount.go", "Func": "liveHandler.dispatchFromClient", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/mount.go#L2790"}},
+       {"ID": "r3", "When": "The method returns errors for fields", "Then": "keep the old data and show the errors", "Code": {"File": "mount.go", "Func": "liveHandler.handleWebSocket", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/mount.go#L1079"}},
+       {"ID": "r4", "When": "The method returns another error", "Then": "keep the old data and show an error", "Code": {"File": "mount.go", "Func": "liveHandler.handleWebSocket", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/mount.go#L1086"}},
+       {"ID": "r5", "When": "None of these", "Then": "use the new data", "Code": {"File": "mount.go", "Func": "liveHandler.handleWebSocket", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/mount.go#L1090"}}
+      ]
+     }
+    ]
+   },
+   {
+    "ID": "data",
+    "Name": "Data",
+    "Side": "server",
+    "Work": "Reads the data that the template needs.",
+    "Promise": "The template finds each name that it reads.",
+    "Code": [
+     {"File": "internal/context/data.go", "Func": "BuildDataMap", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/context/data.go#L92"}
+    ],
+    "Lists": [
+     {
+      "ID": "d",
+      "Title": "What is the data of the app?",
+      "Mode": "first",
+      "Rules": [
+       {"ID": "d1", "When": "It is an empty pointer (nil)", "Then": "give the template only the lvt helpers", "Code": {"File": "internal/context/data.go", "Func": "buildDataMapWithContext", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/context/data.go#L124"}},
+       {"ID": "d2", "When": "It is a struct", "Then": "copy the fields and call the methods that the template names", "Code": {"File": "internal/context/data.go", "Func": "buildDataMapWithContext", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/context/data.go#L134"}},
+       {"ID": "d3", "When": "It is a map", "Then": "copy the entries", "Code": {"File": "internal/context/data.go", "Func": "buildDataMapWithContext", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/context/data.go#L232"}},
+       {"ID": "d4", "When": "None of these", "Then": "give it to the template as it is", "Code": {"File": "internal/context/data.go", "Func": "buildDataMapWithContext", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/context/data.go#L247"}}
+      ]
+     }
+    ]
+   },
+   {
+    "ID": "build",
+    "Name": "Build",
+    "Side": "server",
+    "Work": "Puts the data into the slots of the template.",
+    "Promise": "The data cannot change the number of slots.",
+    "Code": [
+     {"File": "internal/parse/api.go", "Func": "BuildTree", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/parse/api.go#L62"}
+    ],
+    "Check": {
+     "Compares": "The HTML of the new tree",
+     "With": "The page from html/template"
+    },
+    "Lists": [
+     {
+      "ID": "n",
+      "Title": "Does the list have rows?",
+      "Mode": "first",
+      "Rules": [
+       {
+        "ID": "n1",
+        "When": "The list is empty",
+        "Then": "build the {{else}} part, or an empty list if there is none",
+        "Code": {"File": "internal/parse/range.go", "Func": "handleEmptyRange", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/parse/range.go#L77"}
+       },
+       {"ID": "n2", "When": "None of these", "Then": "build each row", "Code": {"File": "internal/parse/range.go", "Func": "handleRange", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/parse/range.go#L30"}}
+      ]
+     },
+     {
+      "ID": "k",
+      "Title": "What is the key of a row?",
+      "Mode": "first",
+      "Rules": [
+       {
+        "ID": "k1",
+        "When": "The key attribute has more than one part, or its value is an {{if}} or {{with}}",
+        "Then": "use the full text of the attribute",
+        "Code": {"File": "internal/parse/keys.go", "Func": "compositeKey", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/parse/keys.go#L38"}
+       },
+       {"ID": "k2", "When": "The key attribute is one value", "Then": "use this value", "Code": {"File": "internal/parse/range.go", "Func": "buildRangeTreeWithStatics", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/parse/range.go#L255"}},
+       {
+        "ID": "k3",
+        "When": "Each row has its key inside one {{if}}, {{with}} or {{template}}, and no key repeats",
+        "Then": "use the key of that element",
+        "Code": {"File": "internal/parse/range.go", "Func": "buildRangeTreeWithStatics", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/parse/range.go#L273"}
+       },
+       {"ID": "k4", "When": "None of these", "Then": "calculate a key from the values of the row, and add a number to a repeated key", "Code": {"File": "internal/parse/range.go", "Func": "buildRangeTreeWithStatics", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/parse/range.go#L277"}}
+      ]
+     }
+    ]
+   },
+   {
+    "ID": "diff",
+    "Name": "Diff",
+    "Side": "server",
+    "Work": "Compares the new tree with the old server copy.",
+    "Promise": "The old server copy plus the changes is equal to the new tree.",
+    "Code": [
+     {"File": "internal/diff/tree_compare.go", "Func": "CompareTreesAndGetChangesWithPath", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/diff/tree_compare.go#L27"}
+    ],
+    "Check": {
+     "Compares": "The old server copy, plus the changes",
+     "With": "The new tree"
+    },
+    "Lists": [
+     {
+      "ID": "c",
+      "Title": "What changed in this slot?",
+      "Mode": "first",
+      "Rules": [
+       {"ID": "c0", "When": "This is the first update", "Then": "do not compare, and send the full tree", "Code": {"File": "template.go", "Func": "Template.buildTreeAndTitle", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/template.go#L2222"}},
+       {"ID": "c1", "When": "The new slot has no value", "Then": "send nothing", "Code": {"File": "internal/diff/tree_compare.go", "Func": "compareDynamicSegments", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/diff/tree_compare.go#L152"}},
+       {"ID": "c2", "When": "The server copy has no value here", "Then": "send the value", "Code": {"File": "internal/diff/tree_compare.go", "Func": "compareDynamicSegments", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/diff/tree_compare.go#L166"}},
+       {"ID": "c3", "When": "The two values are equal", "Then": "send nothing", "Code": {"File": "internal/diff/tree_compare.go", "Func": "compareDynamicSegments", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/diff/tree_compare.go#L169"}},
+       {"ID": "c4", "When": "The slot contains the same list", "Then": "use the list rules", "Code": {"File": "internal/diff/tree_compare.go", "Func": "handleChangedField", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/diff/tree_compare.go#L309"}},
+       {"ID": "c5", "When": "The HTML around the values changed", "Then": "send this part again", "Code": {"File": "internal/diff/tree_compare.go", "Func": "handleNestedTreeNodes", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/diff/tree_compare.go#L408"}},
+       {"ID": "c6", "When": "Only values in this part changed", "Then": "compare each value in it", "Code": {"File": "internal/diff/tree_compare.go", "Func": "handleNestedTreeNodes", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/diff/tree_compare.go#L410"}},
+       {"ID": "c7", "When": "A text became a part of the page", "Then": "send the part", "Code": {"File": "internal/diff/tree_compare.go", "Func": "handleChangedField", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/diff/tree_compare.go#L327"}},
+       {"ID": "c8", "When": "None of these", "Then": "send the new value", "Code": {"File": "internal/diff/tree_compare.go", "Func": "handleChangedField", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/diff/tree_compare.go#L333"}}
+      ]
+     },
+     {
+      "ID": "x",
+      "Title": "Must the server send the full list?",
+      "Mode": "first",
+      "Rules": [
+       {"ID": "x1", "When": "It cannot read one of the lists", "Then": "yes: not-a-list", "Code": {"File": "internal/diff/range_ops.go", "Func": "GenerateRangeDifferentialOperations", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/diff/range_ops.go#L118"}},
+       {"ID": "x2", "When": "The template of the rows changed, and the server copy has full rows", "Then": "yes: row-statics-changed", "Code": {"File": "internal/diff/range_ops.go", "Func": "GenerateRangeDifferentialOperations", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/diff/range_ops.go#L126"}},
+       {"ID": "x3", "When": "The code cannot read the key of a row", "Then": "yes: no-key", "Code": {"File": "internal/diff/range_ops.go", "Func": "GenerateRangeDifferentialOperations", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/diff/range_ops.go#L134"}},
+       {"ID": "x4", "When": "The copy cannot show the old form of a row", "Then": "yes: no-row-shape", "Code": {"File": "internal/diff/range_ops.go", "Func": "GenerateRangeStreamOperations", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/diff/range_ops.go#L244"}},
+       {"ID": "x5", "When": "Two rows have the same key", "Then": "yes: repeated-key", "Code": {"File": "internal/diff/range_ops.go", "Func": "GenerateRangeStreamOperations", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/diff/range_ops.go#L249"}},
+       {"ID": "x6", "When": "New rows are in more than three locations", "Then": "yes: scattered-inserts", "Code": {"File": "internal/diff/range_ops.go", "Func": "GenerateRangeStreamOperations", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/diff/range_ops.go#L272"}},
+       {
+        "ID": "x7",
+        "When": "The HTML of a row changed outside each {{if}}",
+        "Then": "yes: row-shape-changed",
+        "Code": {"File": "internal/diff/range_ops.go", "Func": "generateKeptItemUpdateOps", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/diff/range_ops.go#L317"}
+       },
+       {"ID": "x8", "When": "A list inside a row must be sent in full", "Then": "yes: update-not-expressible", "Code": {"File": "internal/diff/range_ops.go", "Func": "generateKeptItemUpdateOps", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/diff/range_ops.go#L332"}},
+       {"ID": "x9", "When": "None of these", "Then": "no: send only the changes", "Code": {"File": "internal/diff/range_ops.go", "Func": "GenerateRangeStreamOperations", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/diff/range_ops.go#L276"}}
+      ]
+     },
+     {
+      "ID": "l",
+      "Title": "Which changes does the list need?",
+      "Mode": "all",
+      "Rules": [
+       {"ID": "l1", "When": "A row is gone", "Then": "send: remove the row", "Code": {"File": "internal/diff/range_ops.go", "Func": "generateStreamRemovalOps", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/diff/range_ops.go#L463"}},
+       {"ID": "l2", "When": "A row has different values", "Then": "send: update the row", "Code": {"File": "internal/diff/range_ops.go", "Func": "generateStreamUpdateOps", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/diff/range_ops.go#L485"}},
+       {"ID": "l3", "When": "A row is new", "Then": "send: add the row", "Code": {"File": "internal/diff/range_ops.go", "Func": "generateInsertionOps", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/diff/range_ops.go#L719"}},
+       {"ID": "l4", "When": "The two lists have the same rows, in a different order", "Then": "send: the new order", "Code": {"File": "internal/diff/range_ops.go", "Func": "GenerateRangeDifferentialOperations", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/diff/range_ops.go#L172"}}
+      ]
+     },
+     {
+      "ID": "j",
+      "Title": "Which values of a changed row does the server send?",
+      "Mode": "first",
+      "Rules": [
+       {"ID": "j1", "When": "The server copy has only a hash of the row", "Then": "send all the values of the row", "Code": {"File": "internal/diff/range_ops.go", "Func": "generateStreamUpdateOps", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/diff/range_ops.go#L496"}},
+       {"ID": "j2", "When": "The server copy has the full row", "Then": "send only the values that changed", "Code": {"File": "internal/diff/range_ops.go", "Func": "generateKeptItemUpdateOps", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/diff/range_ops.go#L324"}}
+      ]
+     }
+    ]
+   },
+   {
+    "ID": "encode",
+    "Name": "Encode",
+    "Side": "server",
+    "Work": "Writes the changes as a message.",
+    "Promise": "The message says the same as the changes from Diff.",
+    "Code": [
+     {"File": "mount.go", "Func": "liveHandler.handleWebSocket", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/mount.go#L1122"},
+     {"File": "mount.go", "Func": "liveHandler.sendUpdate", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/mount.go#L2966"}
+    ],
+    "Check": {
+     "Compares": "The message, after the server reads it again",
+     "With": "The changes from Diff"
+    },
+    "Lists": [
+     {
+      "ID": "i",
+      "Title": "Does the same HTML occur more than one time in the message?",
+      "Mode": "first",
+      "Rules": [
+       {"ID": "i1", "When": "Yes", "Then": "write it one time, and use a number in each location", "Code": {"File": "internal/send/statics.go", "Func": "InternStatics", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/send/statics.go#L54"}},
+       {"ID": "i2", "When": "None of these", "Then": "write the HTML in its location", "Code": {"File": "internal/send/statics.go", "Func": "InternStatics", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/send/statics.go#L54"}}
+      ]
+     }
+    ]
+   },
+   {
+    "ID": "retain",
+    "Name": "Retain",
+    "Side": "server",
+    "Work": "Keeps the new tree as the new server copy.",
+    "Promise": "The server copy is the tree that the next Diff needs.",
+    "Keeps": "server",
+    "Code": [
+     {"File": "template.go", "Func": "Template.generateDiffBasedTree", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/template.go#L1858"}
+    ],
+    "CheckNote": "The check of Merge compares the server copy with the browser copy.",
+    "Lists": [
+     {
+      "ID": "p",
+      "Title": "Does the server copy change?",
+      "Mode": "first",
+      "Rules": [
+       {"ID": "p0", "When": "The template returns an error", "Then": "keep the old copy, and send no message", "Code": {"File": "template.go", "Func": "Template.buildTreeAndTitle", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/template.go#L2193"}},
+       {"ID": "p1", "When": "The first Build failed", "Then": "keep a tree that it makes from the HTML", "Code": {"File": "template.go", "Func": "Template.generateInitialTreeWithoutRegistry", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/template.go#L1807"}},
+       {"ID": "p2", "When": "This is the first update", "Then": "keep the full tree", "Code": {"File": "template.go", "Func": "Template.buildTreeAndTitle", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/template.go#L2222"}},
+       {"ID": "p3", "When": "Nothing changed", "Then": "keep the old copy", "Code": {"File": "template.go", "Func": "Template.generateDiffBasedTree", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/template.go#L1854"}},
+       {"ID": "p4", "When": "None of these", "Then": "keep the new tree", "Code": {"File": "template.go", "Func": "Template.generateDiffBasedTree", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/template.go#L1858"}}
+      ]
+     },
+     {
+      "ID": "q",
+      "Title": "Before the next update, can the copy of the list use less memory?",
+      "Mode": "first",
+      "Rules": [
+       {"ID": "q1", "When": "The list is empty, or is already small", "Then": "no", "Code": {"File": "internal/diff/transition.go", "Func": "transitionRangeIfHomogeneous", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/diff/transition.go#L36"}},
+       {"ID": "q2", "When": "A row is not a part of the page", "Then": "no", "Code": {"File": "internal/diff/transition.go", "Func": "transitionRangeIfHomogeneous", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/diff/transition.go#L40"}},
+       {"ID": "q3", "When": "A row contains a list", "Then": "no", "Code": {"File": "internal/diff/transition.go", "Func": "transitionRangeIfHomogeneous", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/diff/transition.go#L49"}},
+       {"ID": "q4", "When": "The rows have different HTML", "Then": "no: keep the full rows", "Code": {"File": "internal/diff/transition.go", "Func": "transitionRangeIfHomogeneous", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/diff/transition.go#L55"}},
+       {"ID": "q5", "When": "None of these", "Then": "yes: keep the key and a hash of each row, and the form of one row", "Code": {"File": "internal/diff/transition.go", "Func": "transitionRangeIfHomogeneous", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/diff/transition.go#L73"}}
+      ]
+     }
+    ]
+   },
+   {
+    "ID": "down",
+    "Name": "Send",
+    "Side": "connection",
+    "Work": "Sends the message to the browser.",
+    "Promise": "The browser gets all messages, in sequence.",
+    "Keeps": "connection",
+    "Code": [
+     {"File": "internal/session/registry.go", "Func": "Connection.Send", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/session/registry.go#L255"}
+    ],
+    "Lists": [
+     {
+      "ID": "t",
+      "Title": "How does the message go to the browser?",
+      "Mode": "first",
+      "Rules": [
+       {"ID": "t1", "When": "The browser sent an HTTP request", "Then": "reply to this request", "Code": {"File": "mount.go", "Func": "liveHandler.ServeHTTP", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/mount.go#L487"}},
+       {"ID": "t2", "When": "The connection is closed", "Then": "report an error", "Code": {"File": "internal/session/registry.go", "Func": "Connection.Send", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/session/registry.go#L269"}},
+       {"ID": "t3", "When": "There is space in the queue", "Then": "put the message in the queue", "Code": {"File": "internal/session/registry.go", "Func": "Connection.Send", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/session/registry.go#L276"}},
+       {"ID": "t4", "When": "The queue is full", "Then": "close the connection", "Code": {"File": "internal/session/registry.go", "Func": "Connection.Send", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/session/registry.go#L284"}}
+      ]
+     }
+    ]
+   },
+   {
+    "ID": "decode",
+    "Name": "Decode",
+    "Side": "browser",
+    "Work": "Reads the message.",
+    "Promise": "Each value has a label: text, part or list changes.",
+    "Code": [
+     {"File": "livetemplate-client.ts", "Func": "handleWebSocketPayload", "URL": "https://github.com/livetemplate/client/blob/v0.39.6/livetemplate-client.ts#L627"}
+    ],
+    "Lists": [
+     {
+      "ID": "o",
+      "Title": "What is this message?",
+      "Mode": "first",
+      "Rules": [
+       {"ID": "o1", "When": "It is not correct JSON", "Then": "drop the message", "Code": {"File": "transport/websocket.ts", "Func": "WebSocketManager.connect", "URL": "https://github.com/livetemplate/client/blob/v0.39.6/transport/websocket.ts#L232"}},
+       {"ID": "o2", "When": "It is a pong, the reply to a test of the connection", "Then": "mark the connection as good", "Code": {"File": "livetemplate-client.ts", "Func": "handleWebSocketPayload", "URL": "https://github.com/livetemplate/client/blob/v0.39.6/livetemplate-client.ts#L634"}},
+       {"ID": "o3", "When": "It is an error with a code", "Then": "tell the page about the error", "Code": {"File": "livetemplate-client.ts", "Func": "handleWebSocketPayload", "URL": "https://github.com/livetemplate/client/blob/v0.39.6/livetemplate-client.ts#L665"}},
+       {"ID": "o4", "When": "It is a reply to a file upload", "Then": "give it to the upload code", "Code": {"File": "livetemplate-client.ts", "Func": "handleWebSocketPayload", "URL": "https://github.com/livetemplate/client/blob/v0.39.6/livetemplate-client.ts#L700"}},
+       {"ID": "o5", "When": "None of these", "Then": "it is an update", "Code": {"File": "livetemplate-client.ts", "Func": "handleWebSocketPayload", "URL": "https://github.com/livetemplate/client/blob/v0.39.6/livetemplate-client.ts#L745"}}
+      ]
+     }
+    ]
+   },
+   {
+    "ID": "merge",
+    "Name": "Merge",
+    "Side": "browser",
+    "Work": "Puts the changes into the browser copy.",
+    "Promise": "The browser copy is equal to the new tree on the server.",
+    "Keeps": "browser",
+    "Code": [
+     {"File": "state/tree-renderer.ts", "Func": "applyUpdate", "URL": "https://github.com/livetemplate/client/blob/v0.39.6/state/tree-renderer.ts#L222"}
+    ],
+    "Check": {
+     "Compares": "The browser copy",
+     "With": "The new tree on the server"
+    },
+    "Lists": [
+     {
+      "ID": "u",
+      "Title": "What happens to this slot?",
+      "Mode": "first",
+      "Rules": [
+       {"ID": "u1", "When": "The value is a set of list changes", "Then": "change the rows of the list", "Code": {"File": "state/tree-renderer.ts", "Func": "applyUpdate", "URL": "https://github.com/livetemplate/client/blob/v0.39.6/state/tree-renderer.ts#L235"}},
+       {"ID": "u2", "When": "The value is a text", "Then": "replace the text", "Code": {"File": "state/tree-renderer.ts", "Func": "applyUpdate", "URL": "https://github.com/livetemplate/client/blob/v0.39.6/state/tree-renderer.ts#L271"}},
+       {"ID": "u3", "When": "The slot contains no part of the page", "Then": "keep the new part", "Code": {"File": "state/tree-renderer.ts", "Func": "deepMergeTreeNodes", "URL": "https://github.com/livetemplate/client/blob/v0.39.6/state/tree-renderer.ts#L395"}},
+       {"ID": "u4", "When": "The new part has its own HTML, and a slot or a list of the old part is gone, or only the new part is a list", "Then": "replace the part", "Code": {"File": "state/tree-renderer.ts", "Func": "deepMergeTreeNodes", "URL": "https://github.com/livetemplate/client/blob/v0.39.6/state/tree-renderer.ts#L411"}},
+       {"ID": "u5", "When": "None of these", "Then": "change what the message contains, and keep the rest", "Code": {"File": "state/tree-renderer.ts", "Func": "deepMergeTreeNodes", "URL": "https://github.com/livetemplate/client/blob/v0.39.6/state/tree-renderer.ts#L418"}}
+      ]
+     },
+     {
+      "ID": "v",
+      "Title": "What does each list change do?",
+      "Mode": "all",
+      "Rules": [
+       {"ID": "v1", "When": "The change is: remove a row", "Then": "delete the row with this key", "Code": {"File": "state/tree-renderer.ts", "Func": "applyDifferentialOpsToRange", "URL": "https://github.com/livetemplate/client/blob/v0.39.6/state/tree-renderer.ts#L517"}},
+       {"ID": "v2", "When": "The change is: update a row", "Then": "change the values of the row", "Code": {"File": "state/tree-renderer.ts", "Func": "applyDifferentialOpsToRange", "URL": "https://github.com/livetemplate/client/blob/v0.39.6/state/tree-renderer.ts#L531"}},
+       {"ID": "v3", "When": "The change is: add rows", "Then": "put the new rows into the list", "Code": {"File": "state/tree-renderer.ts", "Func": "applyDifferentialOpsToRange", "URL": "https://github.com/livetemplate/client/blob/v0.39.6/state/tree-renderer.ts#L543"}},
+       {"ID": "v4", "When": "The change is: a new order", "Then": "move the rows", "Code": {"File": "state/tree-renderer.ts", "Func": "applyDifferentialOpsToRange", "URL": "https://github.com/livetemplate/client/blob/v0.39.6/state/tree-renderer.ts#L584"}}
+      ]
+     }
+    ]
+   },
+   {
+    "ID": "render",
+    "Name": "Render",
+    "Side": "browser",
+    "Work": "Writes the HTML from the browser copy.",
+    "Promise": "The same copy always gives the same HTML.",
+    "Code": [
+     {"File": "state/tree-renderer.ts", "Func": "reconstructFromTree", "URL": "https://github.com/livetemplate/client/blob/v0.39.6/state/tree-renderer.ts#L616"}
+    ],
+    "Check": {
+     "Compares": "The HTML from the client",
+     "With": "The page from html/template"
+    },
+    "Lists": [
+     {
+      "ID": "w",
+      "Title": "What does this slot become?",
+      "Mode": "first",
+      "Rules": [
+       {"ID": "w1", "When": "The slot has no value", "Then": "write nothing", "Code": {"File": "state/tree-renderer.ts", "Func": "reconstructFromTree", "URL": "https://github.com/livetemplate/client/blob/v0.39.6/state/tree-renderer.ts#L630"}},
+       {"ID": "w2", "When": "The page changes the rows of this list directly", "Then": "write a placeholder", "Code": {"File": "state/tree-renderer.ts", "Func": "reconstructFromTree", "URL": "https://github.com/livetemplate/client/blob/v0.39.6/state/tree-renderer.ts#L636"}},
+       {"ID": "w3", "When": "The value is null", "Then": "write nothing", "Code": {"File": "state/tree-renderer.ts", "Func": "renderValue", "URL": "https://github.com/livetemplate/client/blob/v0.39.6/state/tree-renderer.ts#L662"}},
+       {"ID": "w4", "When": "The value is a list", "Then": "write each row", "Code": {"File": "state/tree-renderer.ts", "Func": "renderValue", "URL": "https://github.com/livetemplate/client/blob/v0.39.6/state/tree-renderer.ts#L667"}},
+       {"ID": "w5", "When": "The value is a part of the page", "Then": "write this part", "Code": {"File": "state/tree-renderer.ts", "Func": "renderValue", "URL": "https://github.com/livetemplate/client/blob/v0.39.6/state/tree-renderer.ts#L690"}},
+       {"ID": "w6", "When": "The value is a text", "Then": "write the text", "Code": {"File": "state/tree-renderer.ts", "Func": "renderValue", "URL": "https://github.com/livetemplate/client/blob/v0.39.6/state/tree-renderer.ts#L741"}}
+      ]
+     }
+    ]
+   },
+   {
+    "ID": "patch",
+    "Name": "Change the page",
+    "Side": "browser",
+    "Work": "Changes the page in the browser.",
+    "Promise": "The page is equal to the HTML from Render, and what the user typed stays.",
+    "Code": [
+     {"File": "livetemplate-client.ts", "Func": "updateDOM", "URL": "https://github.com/livetemplate/client/blob/v0.39.6/livetemplate-client.ts#L1922"}
+    ],
+    "Check": {
+     "Compares": "The page in the browser",
+     "With": "The HTML from Render"
+    },
+    "Lists": [
+     {
+      "ID": "y",
+      "Title": "Can the client change only these rows?",
+      "Mode": "first",
+      "Rules": [
+       {"ID": "y1", "When": "The list is not a direct part of the page", "Then": "no", "Code": {"File": "state/tree-renderer.ts", "Func": "rangesToUpdateInPlace", "URL": "https://github.com/livetemplate/client/blob/v0.39.6/state/tree-renderer.ts#L306"}},
+       {"ID": "y3", "When": "The client does not know the HTML of a row, or a row does not start with an element", "Then": "no", "Code": {"File": "state/tree-renderer.ts", "Func": "rangesToUpdateInPlace", "URL": "https://github.com/livetemplate/client/blob/v0.39.6/state/tree-renderer.ts#L313"}},
+       {"ID": "y2", "When": "The page is behind the browser copy", "Then": "no", "Code": {"File": "livetemplate-client.ts", "Func": "updateDOM", "URL": "https://github.com/livetemplate/client/blob/v0.39.6/livetemplate-client.ts#L1946"}},
+       {"ID": "y4", "When": "The row has no data-key", "Then": "no", "Code": {"File": "state/range-dom-applier.ts", "Func": "canApplyTargeted", "URL": "https://github.com/livetemplate/client/blob/v0.39.6/state/range-dom-applier.ts#L154"}},
+       {"ID": "y5", "When": "A row is not one element, or it contains a list", "Then": "no", "Code": {"File": "state/range-dom-applier.ts", "Func": "canApplyTargeted", "URL": "https://github.com/livetemplate/client/blob/v0.39.6/state/range-dom-applier.ts#L167"}},
+       {"ID": "y6", "When": "The client cannot tell for certain which elements are these rows", "Then": "no", "Code": {"File": "state/range-dom-applier.ts", "Func": "canApplyTargeted", "URL": "https://github.com/livetemplate/client/blob/v0.39.6/state/range-dom-applier.ts#L182"}},
+       {"ID": "y7", "When": "The app protects this part of the page", "Then": "no", "Code": {"File": "state/range-dom-applier.ts", "Func": "canApplyTargeted", "URL": "https://github.com/livetemplate/client/blob/v0.39.6/state/range-dom-applier.ts#L192"}},
+       {"ID": "y8", "When": "None of these", "Then": "yes: change only these rows", "Code": {"File": "state/range-dom-applier.ts", "Func": "canApplyTargeted", "URL": "https://github.com/livetemplate/client/blob/v0.39.6/state/range-dom-applier.ts#L200"}}
+      ]
+     },
+     {
+      "ID": "z",
+      "Title": "How does the page change?",
+      "Mode": "first",
+      "Rules": [
+       {"ID": "z1", "When": "Nothing changed, and the message contains no HTML of the template", "Then": "leave the page", "Code": {"File": "livetemplate-client.ts", "Func": "updateDOM", "URL": "https://github.com/livetemplate/client/blob/v0.39.6/livetemplate-client.ts#L1965"}},
+       {"ID": "z2", "When": "The focus is in a field with a list of suggestions", "Then": "do not change the page until a later update", "Code": {"File": "livetemplate-client.ts", "Func": "updateDOM", "URL": "https://github.com/livetemplate/client/blob/v0.39.6/livetemplate-client.ts#L2086"}},
+       {"ID": "z3", "When": "No list can change only its rows", "Then": "compare the full live part", "Code": {"File": "livetemplate-client.ts", "Func": "updateDOM", "URL": "https://github.com/livetemplate/client/blob/v0.39.6/livetemplate-client.ts#L2472"}},
+       {"ID": "z4", "When": "A list has no placeholder", "Then": "compare the full live part", "Code": {"File": "livetemplate-client.ts", "Func": "updateDOM", "URL": "https://github.com/livetemplate/client/blob/v0.39.6/livetemplate-client.ts#L2482"}},
+       {"ID": "z5", "When": "A row change is not possible", "Then": "compare the full live part", "Code": {"File": "livetemplate-client.ts", "Func": "updateDOM", "URL": "https://github.com/livetemplate/client/blob/v0.39.6/livetemplate-client.ts#L2483"}},
+       {"ID": "z6", "When": "The elements around the rows do not match", "Then": "compare the full live part", "Code": {"File": "state/range-dom-applier.ts", "Func": "planMorph", "URL": "https://github.com/livetemplate/client/blob/v0.39.6/state/range-dom-applier.ts#L473"}},
+       {"ID": "z7", "When": "None of these", "Then": "change the rows and the elements around them", "Code": {"File": "livetemplate-client.ts", "Func": "updateDOM", "URL": "https://github.com/livetemplate/client/blob/v0.39.6/livetemplate-client.ts#L2520"}}
+      ]
+     },
+     {
+      "ID": "h",
+      "Title": "Can the client change this element?",
+      "Mode": "first",
+      "Rules": [
+       {"ID": "h1", "When": "The app protects the element", "Then": "leave it as it is", "Code": {"File": "livetemplate-client.ts", "Func": "updateDOM", "URL": "https://github.com/livetemplate/client/blob/v0.39.6/livetemplate-client.ts#L2207"}},
+       {"ID": "h2", "When": "The focus is in this field", "Then": "leave it as it is", "Code": {"File": "livetemplate-client.ts", "Func": "updateDOM", "URL": "https://github.com/livetemplate/client/blob/v0.39.6/livetemplate-client.ts#L2368"}},
+       {"ID": "h3", "When": "The user changed the field, and the server sends the same value as before", "Then": "keep what the user typed", "Code": {"File": "livetemplate-client.ts", "Func": "updateDOM", "URL": "https://github.com/livetemplate/client/blob/v0.39.6/livetemplate-client.ts#L2379"}},
+       {"ID": "h4", "When": "None of these", "Then": "change the element", "Code": {"File": "livetemplate-client.ts", "Func": "updateDOM", "URL": "https://github.com/livetemplate/client/blob/v0.39.6/livetemplate-client.ts#L2420"}}
+      ]
+     }
+    ]
+   }
+  ]
+ },
+ "Records": [
+  {
+   "Version": 1,
+   "ID": 1,
+   "Title": "Open the page",
+   "Number": {
+    "Source": "example",
+    "Value": 1
+   },
+   "Slots": {
+    "Source": "example",
+    "Value": [
+     {
+      "ID": "0",
+      "Name": "Title",
+      "Source": "{{.Title}}"
+     },
+     {
+      "ID": "1",
+      "Name": "Count",
+      "Source": "{{len .Todos}}"
+     },
+     {
+      "ID": "2",
+      "Name": "List",
+      "Source": "{{range .Todos}}"
+     }
+    ]
+   },
+   "Stages": {
+    "click": {
+     "Data": {
+      "Source": "example",
+      "None": true
+     },
+     "Rules": {
+      "e": {
+       "Source": "example",
+       "None": true
+      },
+      "g": {
+       "Source": "example",
+       "None": true
+      }
+     }
+    },
+    "up": {
+     "Data": {
+      "Source": "example",
+      "None": true
+     },
+     "Rules": {
+      "s": {
+       "Source": "example",
+       "None": true
+      }
+     }
+    },
+    "action": {
+     "Data": {
+      "Source": "example",
+      "None": true
+     },
+     "Rules": {
+      "m": {
+       "Source": "example",
+       "None": true
+      },
+      "r": {
+       "Source": "example",
+       "None": true
+      }
+     }
+    },
+    "data": {
+     "Data": {
+      "Source": "example",
+      "Value": {
+       "Names": {
+        "Title": "Today",
+        "Todos": [
+         {"ID": 1, "Text": "Write docs", "Done": false},
+         {"ID": 2, "Text": "Review PR", "Done": false}
+        ],
+        "Next": 2
+       }
+      }
+     },
+     "Rules": {
+      "d": {
+       "Source": "example",
+       "Value": [
+        {"Rule": "d2", "At": "Page", "Applied": true, "Because": "State is a struct.", "Code": {"File": "internal/context/data.go", "Func": "buildDataMapWithContext", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/context/data.go#L134"}}
+       ]
+      }
+     }
+    },
+    "build": {
+     "Data": {
+      "Source": "example",
+      "Value": {
+       "Tree": {
+        "0": "Today",
+        "1": "2",
+        "2": {
+         "d": [
+          {
+           "0": "1",
+           "1": "1",
+           "2": "Write docs",
+           "3": ""
+          },
+          {
+           "0": "2",
+           "1": "2",
+           "2": "Review PR",
+           "3": ""
+          }
+         ],
+         "m": {
+          "idKey": "0"
+         },
+         "s": [
+          "<li data-key=\"",
+          "\" data-id=\"",
+          "\" lvt-on:click=\"toggle\">",
+          "",
+          "</li>"
+         ]
+        },
+        "s": [
+         "<h1>",
+         "</h1><p>",
+         " to do</p><ul>",
+         "</ul><form name=\"add\"><input name=\"text\"><button>Add</button></form><button name=\"tidy\">Clear done and sort</button><button name=\"clear\">Remove all</button>"
+        ]
+       }
+      }
+     },
+     "Rules": {
+      "n": {
+       "Source": "example",
+       "Value": [
+        {"Rule": "n2", "At": "List", "Applied": true, "Because": "The list has 2 rows.", "Code": {"File": "internal/parse/range.go", "Func": "handleRange", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/parse/range.go#L30"}}
+       ]
+      },
+      "k": {
+       "Source": "example",
+       "Value": [
+        {"Rule": "k2", "At": "List", "Applied": true, "Because": "data-key has one value: the ID.", "Code": {"File": "internal/parse/range.go", "Func": "buildRangeTreeWithStatics", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/parse/range.go#L255"}}
+       ]
+      }
+     },
+     "Check": {
+      "Source": "example",
+      "Value": {
+       "OK": true
+      }
+     }
+    },
+    "diff": {
+     "Data": {
+      "Source": "example",
+      "Value": {
+       "Old": null,
+       "Changes": {
+        "0": "Today",
+        "1": "2",
+        "2": {
+         "d": [
+          {
+           "0": "1",
+           "1": "1",
+           "2": "Write docs",
+           "3": ""
+          },
+          {
+           "0": "2",
+           "1": "2",
+           "2": "Review PR",
+           "3": ""
+          }
+         ],
+         "m": {
+          "idKey": "0"
+         },
+         "s": [
+          "<li data-key=\"",
+          "\" data-id=\"",
+          "\" lvt-on:click=\"toggle\">",
+          "",
+          "</li>"
+         ]
+        },
+        "s": [
+         "<h1>",
+         "</h1><p>",
+         " to do</p><ul>",
+         "</ul><form name=\"add\"><input name=\"text\"><button>Add</button></form><button name=\"tidy\">Clear done and sort</button><button name=\"clear\">Remove all</button>"
+        ]
+       }
+      }
+     },
+     "Rules": {
+      "c": {
+       "Source": "example",
+       "Value": [
+        {"Rule": "c0", "At": "Page", "Applied": true, "Because": "The server has no copy yet.", "Code": {"File": "template.go", "Func": "Template.buildTreeAndTitle", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/template.go#L2222"}}
+       ]
+      },
+      "x": {
+       "Source": "example",
+       "None": true
+      },
+      "l": {
+       "Source": "example",
+       "None": true
+      },
+      "j": {
+       "Source": "example",
+       "None": true
+      }
+     },
+     "Check": {
+      "Source": "example",
+      "Value": {
+       "OK": true
+      }
+     }
+    },
+    "encode": {
+     "Data": {
+      "Source": "example",
+      "Value": {
+       "Bytes": 711,
+       "Message": "{\"tree\":{\"0\":\"Today\",\"1\":\"2\",\"2\":{\"d\":[{\"0\":\"1\",\"1\":\"1\",\"2\":\"Write docs\",\"3\":\"\"},{\"0\":\"2\",\"1\":\"2\",\"2\":\"Review PR\",\"3\":\"\"}],\"m\":{\"idKey\":\"0\"},\"s\":[\"\\u003cli data-key=\\\"\",\"\\\" data-id=\\\"\",\"\\\" lvt-on:click=\\\"toggle\\\"\\u003e\",\"\",\"\\u003c/li\\u003e\"]},\"s\":[\"\\u003ch1\\u003e\",\"\\u003c/h1\\u003e\\u003cp\\u003e\",\" to do\\u003c/p\\u003e\\u003cul\\u003e\",\"\\u003c/ul\\u003e\\u003cform name=\\\"add\\\"\\u003e\\u003cinput name=\\\"text\\\"\\u003e\\u003cbutton\\u003eAdd\\u003c/button\\u003e\\u003c/form\\u003e\\u003cbutton name=\\\"tidy\\\"\\u003eClear done and sort\\u003c/button\\u003e\\u003cbutton name=\\\"clear\\\"\\u003eRemove all\\u003c/button\\u003e\"]},\"meta\":{\"success\":true,\"errors\":{},\"capabilities\":[\"progressive_enhancement\"],\"attributes\":[\"lvt-on:click\"]}}"
+      }
+     },
+     "Rules": {
+      "i": {
+       "Source": "example",
+       "Value": [
+        {"Rule": "i2", "At": "Page", "Applied": true, "Because": "", "Code": {"File": "internal/send/statics.go", "Func": "InternStatics", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/send/statics.go#L54"}}
+       ]
+      }
+     },
+     "Check": {
+      "Source": "example",
+      "Value": {
+       "OK": true
+      }
+     }
+    },
+    "retain": {
+     "Data": {
+      "Source": "example",
+      "Value": {
+       "Tree": {
+        "0": "Today",
+        "1": "2",
+        "2": {
+         "d": [
+          {
+           "0": "1",
+           "1": "1",
+           "2": "Write docs",
+           "3": ""
+          },
+          {
+           "0": "2",
+           "1": "2",
+           "2": "Review PR",
+           "3": ""
+          }
+         ],
+         "m": {
+          "idKey": "0"
+         },
+         "s": [
+          "<li data-key=\"",
+          "\" data-id=\"",
+          "\" lvt-on:click=\"toggle\">",
+          "",
+          "</li>"
+         ]
+        },
+        "s": [
+         "<h1>",
+         "</h1><p>",
+         " to do</p><ul>",
+         "</ul><form name=\"add\"><input name=\"text\"><button>Add</button></form><button name=\"tidy\">Clear done and sort</button><button name=\"clear\">Remove all</button>"
+        ]
+       },
+       "Forms": {
+        "2": "keys and a hash of each row"
+       }
+      }
+     },
+     "Rules": {
+      "p": {
+       "Source": "example",
+       "Value": [
+        {"Rule": "p2", "At": "Page", "Applied": true, "Because": "", "Code": {"File": "template.go", "Func": "Template.buildTreeAndTitle", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/template.go#L2222"}}
+       ]
+      },
+      "q": {
+       "Source": "example",
+       "Value": [
+        {"Rule": "q5", "At": "List", "Applied": true, "Because": "The two rows have the same HTML.", "Code": {"File": "internal/diff/transition.go", "Func": "transitionRangeIfHomogeneous", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/diff/transition.go#L73"}}
+       ]
+      }
+     }
+    },
+    "down": {
+     "Data": {
+      "Source": "example",
+      "Value": {
+       "Transport": "websocket",
+       "Bytes": 711,
+       "Message": "{\"tree\":{\"0\":\"Today\",\"1\":\"2\",\"2\":{\"d\":[{\"0\":\"1\",\"1\":\"1\",\"2\":\"Write docs\",\"3\":\"\"},{\"0\":\"2\",\"1\":\"2\",\"2\":\"Review PR\",\"3\":\"\"}],\"m\":{\"idKey\":\"0\"},\"s\":[\"\\u003cli data-key=\\\"\",\"\\\" data-id=\\\"\",\"\\\" lvt-on:click=\\\"toggle\\\"\\u003e\",\"\",\"\\u003c/li\\u003e\"]},\"s\":[\"\\u003ch1\\u003e\",\"\\u003c/h1\\u003e\\u003cp\\u003e\",\" to do\\u003c/p\\u003e\\u003cul\\u003e\",\"\\u003c/ul\\u003e\\u003cform name=\\\"add\\\"\\u003e\\u003cinput name=\\\"text\\\"\\u003e\\u003cbutton\\u003eAdd\\u003c/button\\u003e\\u003c/form\\u003e\\u003cbutton name=\\\"tidy\\\"\\u003eClear done and sort\\u003c/button\\u003e\\u003cbutton name=\\\"clear\\\"\\u003eRemove all\\u003c/button\\u003e\"]},\"meta\":{\"success\":true,\"errors\":{},\"capabilities\":[\"progressive_enhancement\"],\"attributes\":[\"lvt-on:click\"]}}"
+      }
+     },
+     "Rules": {
+      "t": {
+       "Source": "example",
+       "Value": [
+        {"Rule": "t3", "At": "Page", "Applied": true, "Because": "The WebSocket is open and the queue has space.", "Code": {"File": "internal/session/registry.go", "Func": "Connection.Send", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/session/registry.go#L276"}}
+       ]
+      }
+     }
+    },
+    "decode": {
+     "Data": {
+      "Source": "example",
+      "Value": {
+       "Changes": {
+        "0": "Today",
+        "1": "2",
+        "2": {
+         "d": [
+          {
+           "0": "1",
+           "1": "1",
+           "2": "Write docs",
+           "3": ""
+          },
+          {
+           "0": "2",
+           "1": "2",
+           "2": "Review PR",
+           "3": ""
+          }
+         ],
+         "m": {
+          "idKey": "0"
+         },
+         "s": [
+          "<li data-key=\"",
+          "\" data-id=\"",
+          "\" lvt-on:click=\"toggle\">",
+          "",
+          "</li>"
+         ]
+        },
+        "s": [
+         "<h1>",
+         "</h1><p>",
+         " to do</p><ul>",
+         "</ul><form name=\"add\"><input name=\"text\"><button>Add</button></form><button name=\"tidy\">Clear done and sort</button><button name=\"clear\">Remove all</button>"
+        ]
+       }
+      }
+     },
+     "Rules": {
+      "o": {
+       "Source": "example",
+       "Value": [
+        {"Rule": "o5", "At": "Page", "Applied": true, "Because": "The message is an update of the page.", "Code": {"File": "livetemplate-client.ts", "Func": "handleWebSocketPayload", "URL": "https://github.com/livetemplate/client/blob/v0.39.6/livetemplate-client.ts#L745"}}
+       ]
+      }
+     }
+    },
+    "merge": {
+     "Data": {
+      "Source": "example",
+      "Value": {
+       "Before": null,
+       "After": {
+        "0": "Today",
+        "1": "2",
+        "2": {
+         "d": [
+          {
+           "0": "1",
+           "1": "1",
+           "2": "Write docs",
+           "3": ""
+          },
+          {
+           "0": "2",
+           "1": "2",
+           "2": "Review PR",
+           "3": ""
+          }
+         ],
+         "m": {
+          "idKey": "0"
+         },
+         "s": [
+          "<li data-key=\"",
+          "\" data-id=\"",
+          "\" lvt-on:click=\"toggle\">",
+          "",
+          "</li>"
+         ]
+        },
+        "s": [
+         "<h1>",
+         "</h1><p>",
+         " to do</p><ul>",
+         "</ul><form name=\"add\"><input name=\"text\"><button>Add</button></form><button name=\"tidy\">Clear done and sort</button><button name=\"clear\">Remove all</button>"
+        ]
+       }
+      }
+     },
+     "Rules": {
+      "u": {
+       "Source": "example",
+       "Value": [
+        {"Rule": "u2", "At": "Title", "Applied": true, "Because": "", "Code": {"File": "state/tree-renderer.ts", "Func": "applyUpdate", "URL": "https://github.com/livetemplate/client/blob/v0.39.6/state/tree-renderer.ts#L271"}},
+        {"Rule": "u2", "At": "Count", "Applied": true, "Because": "", "Code": {"File": "state/tree-renderer.ts", "Func": "applyUpdate", "URL": "https://github.com/livetemplate/client/blob/v0.39.6/state/tree-renderer.ts#L271"}},
+        {"Rule": "u3", "At": "List", "Applied": true, "Because": "The browser copy is empty.", "Code": {"File": "state/tree-renderer.ts", "Func": "deepMergeTreeNodes", "URL": "https://github.com/livetemplate/client/blob/v0.39.6/state/tree-renderer.ts#L395"}}
+       ]
+      },
+      "v": {
+       "Source": "example",
+       "None": true
+      }
+     },
+     "Check": {
+      "Source": "example",
+      "Value": {
+       "OK": true
+      }
+     }
+    },
+    "render": {
+     "Data": {
+      "Source": "example",
+      "Value": {
+       "HTML": "<h1>Today</h1><p>2 to do</p><ul><li data-key=\"1\" data-id=\"1\" lvt-on:click=\"toggle\">Write docs</li><li data-key=\"2\" data-id=\"2\" lvt-on:click=\"toggle\">Review PR</li></ul>"
+      }
+     },
+     "Rules": {
+      "w": {
+       "Source": "example",
+       "Value": [
+        {"Rule": "w6", "At": "Title", "Applied": true, "Because": "", "Code": {"File": "state/tree-renderer.ts", "Func": "renderValue", "URL": "https://github.com/livetemplate/client/blob/v0.39.6/state/tree-renderer.ts#L741"}},
+        {"Rule": "w6", "At": "Count", "Applied": true, "Because": "", "Code": {"File": "state/tree-renderer.ts", "Func": "renderValue", "URL": "https://github.com/livetemplate/client/blob/v0.39.6/state/tree-renderer.ts#L741"}},
+        {"Rule": "w4", "At": "List", "Applied": true, "Because": "", "Code": {"File": "state/tree-renderer.ts", "Func": "renderValue", "URL": "https://github.com/livetemplate/client/blob/v0.39.6/state/tree-renderer.ts#L667"}}
+       ]
+      }
+     },
+     "Check": {
+      "Source": "example",
+      "Value": {
+       "OK": true
+      }
+     }
+    },
+    "patch": {
+     "Data": {},
+     "Rules": {
+      "y": {
+       "Source": "example",
+       "None": true
+      },
+      "z": {
+       "Source": "example",
+       "Value": [
+        {"Rule": "z3", "At": "Page", "Applied": true, "Because": "The message contains the full page, and no list changes. The content of the page is already the same.", "Code": {"File": "livetemplate-client.ts", "Func": "updateDOM", "URL": "https://github.com/livetemplate/client/blob/v0.39.6/livetemplate-client.ts#L2472"}}
+       ]
+      },
+      "h": {
+       "Source": "example",
+       "None": true
+      }
+     },
+     "Check": {
+      "Source": "example",
+      "Value": {
+       "OK": true
+      }
+     }
+    }
+   },
+   "Sizes": {
+    "Source": "example",
+    "Value": [
+     {"Label": "the first full page", "Bytes": 593},
+     {"Label": "the reply", "Bytes": 118}
+    ]
+   },
+   "Unchanged": {
+    "Source": "example",
+    "Value": 0
+   },
+   "Before": {
+    "Source": "example",
+    "None": true
+   },
+   "After": {
+    "Source": "example",
+    "Value": "<h1>Today</h1><p>2 to do</p><ul><li data-key=\"1\" data-id=\"1\" lvt-on:click=\"toggle\">Write docs</li><li data-key=\"2\" data-id=\"2\" lvt-on:click=\"toggle\">Review PR</li></ul>"
+   },
+   "Correct": {
+    "Source": "example",
+    "Value": "<h1>Today</h1><p>2 to do</p><ul><li data-key=\"1\" data-id=\"1\" lvt-on:click=\"toggle\">Write docs</li><li data-key=\"2\" data-id=\"2\" lvt-on:click=\"toggle\">Review PR</li></ul>"
+   },
+   "Verdict": {
+    "Source": "example",
+    "Value": "correct"
+   },
+   "Fault": {
+    "Source": "example",
+    "None": true
+   },
+   "Extra": {
+    "Source": "example",
+    "None": true
+   }
+  },
+  {
+   "Version": 1,
+   "ID": 2,
+   "Title": "Add \"Ship it\"",
+   "Number": {
+    "Source": "example",
+    "Value": 2
+   },
+   "Slots": {
+    "Source": "example",
+    "Value": [
+     {
+      "ID": "0",
+      "Name": "Title",
+      "Source": "{{.Title}}"
+     },
+     {
+      "ID": "1",
+      "Name": "Count",
+      "Source": "{{len .Todos}}"
+     },
+     {
+      "ID": "2",
+      "Name": "List",
+      "Source": "{{range .Todos}}"
+     }
+    ]
+   },
+   "Stages": {
+    "click": {
+     "Data": {
+      "Source": "example",
+      "Value": {
+       "Action": "add",
+       "Data": {
+        "text": "Ship it"
+       }
+      }
+     },
+     "Rules": {
+      "e": {
+       "Source": "example",
+       "Value": [
+        {"Rule": "e4", "At": "form", "Applied": true, "Because": "The form has the name add.", "Code": {"File": "dom/event-delegation.ts", "Func": "setupEventDelegation", "URL": "https://github.com/livetemplate/client/blob/v0.39.6/dom/event-delegation.ts#L322"}}
+       ]
+      },
+      "g": {
+       "Source": "example",
+       "Value": [
+        {"Rule": "g9", "At": "Page", "Applied": true, "Because": "", "Code": {"File": "dom/event-delegation.ts", "Func": "setupEventDelegation", "URL": "https://github.com/livetemplate/client/blob/v0.39.6/dom/event-delegation.ts#L786"}}
+       ]
+      }
+     }
+    },
+    "up": {
+     "Data": {
+      "Source": "example",
+      "Value": {
+       "Transport": "websocket",
+       "Bytes": 42,
+       "Message": "{\"action\":\"add\",\"data\":{\"text\":\"Ship it\"}}"
+      }
+     },
+     "Rules": {
+      "s": {
+       "Source": "example",
+       "Value": [
+        {"Rule": "s3", "At": "Page", "Applied": true, "Because": "The WebSocket is open.", "Code": {"File": "livetemplate-client.ts", "Func": "send", "URL": "https://github.com/livetemplate/client/blob/v0.39.6/livetemplate-client.ts#L1300"}}
+       ]
+      }
+     }
+    },
+    "action": {
+     "Data": {
+      "Source": "example",
+      "Value": {
+       "Before": {
+        "Title": "Today",
+        "Todos": [
+         {"ID": 1, "Text": "Write docs", "Done": false},
+         {"ID": 2, "Text": "Review PR", "Done": false}
+        ],
+        "Next": 2
+       },
+       "After": {
+        "Title": "Today",
+        "Todos": [
+         {"ID": 1, "Text": "Write docs", "Done": false},
+         {"ID": 2, "Text": "Review PR", "Done": false},
+         {"ID": 3, "Text": "Ship it", "Done": false}
+        ],
+        "Next": 3
+       },
+       "Reply": {
+        "success": true,
+        "errors": {},
+        "action": "add"
+       }
+      }
+     },
+     "Rules": {
+      "m": {
+       "Source": "example",
+       "Value": [
+        {"Rule": "m6", "At": "Page", "Applied": true, "Because": "", "Code": {"File": "mount.go", "Func": "liveHandler.handleWebSocket", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/mount.go#L1073"}}
+       ]
+      },
+      "r": {
+       "Source": "example",
+       "Value": [
+        {"Rule": "r5", "At": "Page", "Applied": true, "Because": "The method returned no error.", "Code": {"File": "mount.go", "Func": "liveHandler.handleWebSocket", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/mount.go#L1090"}}
+       ]
+      }
+     }
+    },
+    "data": {
+     "Data": {
+      "Source": "example",
+      "Value": {
+       "Names": {
+        "Title": "Today",
+        "Todos": [
+         {"ID": 1, "Text": "Write docs", "Done": false},
+         {"ID": 2, "Text": "Review PR", "Done": false},
+         {"ID": 3, "Text": "Ship it", "Done": false}
+        ],
+        "Next": 3
+       }
+      }
+     },
+     "Rules": {
+      "d": {
+       "Source": "example",
+       "Value": [
+        {"Rule": "d2", "At": "Page", "Applied": true, "Because": "State is a struct.", "Code": {"File": "internal/context/data.go", "Func": "buildDataMapWithContext", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/context/data.go#L134"}}
+       ]
+      }
+     }
+    },
+    "build": {
+     "Data": {
+      "Source": "example",
+      "Value": {
+       "Tree": {
+        "0": "Today",
+        "1": "3",
+        "2": {
+         "d": [
+          {
+           "0": "1",
+           "1": "1",
+           "2": "Write docs",
+           "3": ""
+          },
+          {
+           "0": "2",
+           "1": "2",
+           "2": "Review PR",
+           "3": ""
+          },
+          {
+           "0": "3",
+           "1": "3",
+           "2": "Ship it",
+           "3": ""
+          }
+         ],
+         "m": {
+          "idKey": "0"
+         },
+         "s": [
+          "<li data-key=\"",
+          "\" data-id=\"",
+          "\" lvt-on:click=\"toggle\">",
+          "",
+          "</li>"
+         ]
+        },
+        "s": [
+         "<h1>",
+         "</h1><p>",
+         " to do</p><ul>",
+         "</ul><form name=\"add\"><input name=\"text\"><button>Add</button></form><button name=\"tidy\">Clear done and sort</button><button name=\"clear\">Remove all</button>"
+        ]
+       }
+      }
+     },
+     "Rules": {
+      "n": {
+       "Source": "example",
+       "Value": [
+        {"Rule": "n2", "At": "List", "Applied": true, "Because": "The list has 3 rows.", "Code": {"File": "internal/parse/range.go", "Func": "handleRange", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/parse/range.go#L30"}}
+       ]
+      },
+      "k": {
+       "Source": "example",
+       "Value": [
+        {"Rule": "k2", "At": "List", "Applied": true, "Because": "data-key has one value: the ID.", "Code": {"File": "internal/parse/range.go", "Func": "buildRangeTreeWithStatics", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/parse/range.go#L255"}}
+       ]
+      }
+     },
+     "Check": {
+      "Source": "example",
+      "Value": {
+       "OK": true
+      }
+     }
+    },
+    "diff": {
+     "Data": {
+      "Source": "example",
+      "Value": {
+       "Old": {
+        "0": "Today",
+        "1": "2",
+        "2": {
+         "d": [
+          {
+           "0": "1",
+           "1": "1",
+           "2": "Write docs",
+           "3": ""
+          },
+          {
+           "0": "2",
+           "1": "2",
+           "2": "Review PR",
+           "3": ""
+          }
+         ],
+         "m": {
+          "idKey": "0"
+         },
+         "s": [
+          "<li data-key=\"",
+          "\" data-id=\"",
+          "\" lvt-on:click=\"toggle\">",
+          "",
+          "</li>"
+         ]
+        },
+        "s": [
+         "<h1>",
+         "</h1><p>",
+         " to do</p><ul>",
+         "</ul><form name=\"add\"><input name=\"text\"><button>Add</button></form><button name=\"tidy\">Clear done and sort</button><button name=\"clear\">Remove all</button>"
+        ]
+       },
+       "Changes": {
+        "1": "3",
+        "2": [
+         [
+          "a",
+          [
+           {
+            "0": "3",
+            "1": "3",
+            "2": "Ship it",
+            "3": ""
+           }
+          ]
+         ]
+        ]
+       }
+      }
+     },
+     "Rules": {
+      "c": {
+       "Source": "example",
+       "Value": [
+        {"Rule": "c3", "At": "Title", "Applied": true, "Because": "\"Today\" = \"Today\"", "Code": {"File": "internal/diff/tree_compare.go", "Func": "compareDynamicSegments", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/diff/tree_compare.go#L169"}},
+        {"Rule": "c8", "At": "Count", "Applied": true, "Because": "2 became 3.", "Code": {"File": "internal/diff/tree_compare.go", "Func": "handleChangedField", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/diff/tree_compare.go#L333"}},
+        {"Rule": "c4", "At": "List", "Applied": true, "Because": "", "Code": {"File": "internal/diff/tree_compare.go", "Func": "handleChangedField", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/diff/tree_compare.go#L309"}}
+       ]
+      },
+      "x": {
+       "Source": "example",
+       "Value": [
+        {"Rule": "x9", "At": "List", "Applied": true, "Because": "", "Code": {"File": "internal/diff/range_ops.go", "Func": "GenerateRangeStreamOperations", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/diff/range_ops.go#L276"}}
+       ]
+      },
+      "l": {
+       "Source": "example",
+       "Value": [
+        {"Rule": "l3", "At": "List", "Applied": true, "Because": "Row 3 is not in the server copy.", "Code": {"File": "internal/diff/range_ops.go", "Func": "generateInsertionOps", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/diff/range_ops.go#L719"}},
+        {"Rule": "l1", "At": "List", "Applied": false, "Because": "Rows 1 and 2 are still there.", "Code": {"File": "internal/diff/range_ops.go", "Func": "generateStreamRemovalOps", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/diff/range_ops.go#L463"}},
+        {"Rule": "l2", "At": "List", "Applied": false, "Because": "The hashes of rows 1 and 2 are equal.", "Code": {"File": "internal/diff/range_ops.go", "Func": "generateStreamUpdateOps", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/diff/range_ops.go#L485"}},
+        {"Rule": "l4", "At": "List", "Applied": false, "Because": "Row 3 is only in the new list.", "Code": {"File": "internal/diff/range_ops.go", "Func": "GenerateRangeStreamOperations", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/diff/range_ops.go#L258"}}
+       ]
+      },
+      "j": {
+       "Source": "example",
+       "None": true
+      }
+     },
+     "Check": {
+      "Source": "example",
+      "Value": {
+       "OK": true
+      }
+     }
+    },
+    "encode": {
+     "Data": {
+      "Source": "example",
+      "Value": {
+       "Bytes": 122,
+       "Message": "{\"tree\":{\"1\":\"3\",\"2\":[[\"a\",[{\"0\":\"3\",\"1\":\"3\",\"2\":\"Ship it\",\"3\":\"\"}]]]},\"meta\":{\"success\":true,\"errors\":{},\"action\":\"add\"}}"
+      }
+     },
+     "Rules": {
+      "i": {
+       "Source": "example",
+       "Value": [
+        {"Rule": "i2", "At": "Page", "Applied": true, "Because": "", "Code": {"File": "internal/send/statics.go", "Func": "InternStatics", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/send/statics.go#L54"}}
+       ]
+      }
+     },
+     "Check": {
+      "Source": "example",
+      "Value": {
+       "OK": true
+      }
+     }
+    },
+    "retain": {
+     "Data": {
+      "Source": "example",
+      "Value": {
+       "Tree": {
+        "0": "Today",
+        "1": "3",
+        "2": {
+         "d": [
+          {
+           "0": "1",
+           "1": "1",
+           "2": "Write docs",
+           "3": ""
+          },
+          {
+           "0": "2",
+           "1": "2",
+           "2": "Review PR",
+           "3": ""
+          },
+          {
+           "0": "3",
+           "1": "3",
+           "2": "Ship it",
+           "3": ""
+          }
+         ],
+         "m": {
+          "idKey": "0"
+         },
+         "s": [
+          "<li data-key=\"",
+          "\" data-id=\"",
+          "\" lvt-on:click=\"toggle\">",
+          "",
+          "</li>"
+         ]
+        },
+        "s": [
+         "<h1>",
+         "</h1><p>",
+         " to do</p><ul>",
+         "</ul><form name=\"add\"><input name=\"text\"><button>Add</button></form><button name=\"tidy\">Clear done and sort</button><button name=\"clear\">Remove all</button>"
+        ]
+       },
+       "Forms": {
+        "2": "keys and a hash of each row"
+       }
+      }
+     },
+     "Rules": {
+      "p": {
+       "Source": "example",
+       "Value": [
+        {"Rule": "p4", "At": "Page", "Applied": true, "Because": "", "Code": {"File": "template.go", "Func": "Template.generateDiffBasedTree", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/template.go#L1858"}}
+       ]
+      },
+      "q": {
+       "Source": "example",
+       "Value": [
+        {"Rule": "q5", "At": "List", "Applied": true, "Because": "The three rows have the same HTML.", "Code": {"File": "internal/diff/transition.go", "Func": "transitionRangeIfHomogeneous", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/diff/transition.go#L73"}}
+       ]
+      }
+     }
+    },
+    "down": {
+     "Data": {
+      "Source": "example",
+      "Value": {
+       "Transport": "websocket",
+       "Bytes": 122,
+       "Message": "{\"tree\":{\"1\":\"3\",\"2\":[[\"a\",[{\"0\":\"3\",\"1\":\"3\",\"2\":\"Ship it\",\"3\":\"\"}]]]},\"meta\":{\"success\":true,\"errors\":{},\"action\":\"add\"}}"
+      }
+     },
+     "Rules": {
+      "t": {
+       "Source": "example",
+       "Value": [
+        {"Rule": "t3", "At": "Page", "Applied": true, "Because": "The WebSocket is open and the queue has space.", "Code": {"File": "internal/session/registry.go", "Func": "Connection.Send", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/session/registry.go#L276"}}
+       ]
+      }
+     }
+    },
+    "decode": {
+     "Data": {
+      "Source": "example",
+      "Value": {
+       "Changes": {
+        "1": "3",
+        "2": [
+         [
+          "a",
+          [
+           {
+            "0": "3",
+            "1": "3",
+            "2": "Ship it",
+            "3": ""
+           }
+          ]
+         ]
+        ]
+       }
+      }
+     },
+     "Rules": {
+      "o": {
+       "Source": "example",
+       "Value": [
+        {"Rule": "o5", "At": "Page", "Applied": true, "Because": "The message is an update of the page.", "Code": {"File": "livetemplate-client.ts", "Func": "handleWebSocketPayload", "URL": "https://github.com/livetemplate/client/blob/v0.39.6/livetemplate-client.ts#L745"}}
+       ]
+      }
+     }
+    },
+    "merge": {
+     "Data": {
+      "Source": "example",
+      "Value": {
+       "Before": {
+        "0": "Today",
+        "1": "2",
+        "2": {
+         "d": [
+          {
+           "0": "1",
+           "1": "1",
+           "2": "Write docs",
+           "3": ""
+          },
+          {
+           "0": "2",
+           "1": "2",
+           "2": "Review PR",
+           "3": ""
+          }
+         ],
+         "m": {
+          "idKey": "0"
+         },
+         "s": [
+          "<li data-key=\"",
+          "\" data-id=\"",
+          "\" lvt-on:click=\"toggle\">",
+          "",
+          "</li>"
+         ]
+        },
+        "s": [
+         "<h1>",
+         "</h1><p>",
+         " to do</p><ul>",
+         "</ul><form name=\"add\"><input name=\"text\"><button>Add</button></form><button name=\"tidy\">Clear done and sort</button><button name=\"clear\">Remove all</button>"
+        ]
+       },
+       "After": {
+        "0": "Today",
+        "1": "3",
+        "2": {
+         "d": [
+          {
+           "0": "1",
+           "1": "1",
+           "2": "Write docs",
+           "3": ""
+          },
+          {
+           "0": "2",
+           "1": "2",
+           "2": "Review PR",
+           "3": ""
+          },
+          {
+           "0": "3",
+           "1": "3",
+           "2": "Ship it",
+           "3": ""
+          }
+         ],
+         "m": {
+          "idKey": "0"
+         },
+         "s": [
+          "<li data-key=\"",
+          "\" data-id=\"",
+          "\" lvt-on:click=\"toggle\">",
+          "",
+          "</li>"
+         ]
+        },
+        "s": [
+         "<h1>",
+         "</h1><p>",
+         " to do</p><ul>",
+         "</ul><form name=\"add\"><input name=\"text\"><button>Add</button></form><button name=\"tidy\">Clear done and sort</button><button name=\"clear\">Remove all</button>"
+        ]
+       }
+      }
+     },
+     "Rules": {
+      "u": {
+       "Source": "example",
+       "Value": [
+        {"Rule": "u2", "At": "Count", "Applied": true, "Because": "", "Code": {"File": "state/tree-renderer.ts", "Func": "applyUpdate", "URL": "https://github.com/livetemplate/client/blob/v0.39.6/state/tree-renderer.ts#L271"}},
+        {"Rule": "u1", "At": "List", "Applied": true, "Because": "", "Code": {"File": "state/tree-renderer.ts", "Func": "applyUpdate", "URL": "https://github.com/livetemplate/client/blob/v0.39.6/state/tree-renderer.ts#L235"}}
+       ]
+      },
+      "v": {
+       "Source": "example",
+       "Value": [
+        {"Rule": "v3", "At": "List", "Applied": true, "Because": "Row 3 goes to the end.", "Code": {"File": "state/tree-renderer.ts", "Func": "applyDifferentialOpsToRange", "URL": "https://github.com/livetemplate/client/blob/v0.39.6/state/tree-renderer.ts#L543"}}
+       ]
+      }
+     },
+     "Check": {
+      "Source": "example",
+      "Value": {
+       "OK": true
+      }
+     }
+    },
+    "render": {
+     "Data": {
+      "Source": "example",
+      "Value": {
+       "HTML": "<h1>Today</h1><p>3 to do</p><ul><li data-key=\"1\" data-id=\"1\" lvt-on:click=\"toggle\">Write docs</li><li data-key=\"2\" data-id=\"2\" lvt-on:click=\"toggle\">Review PR</li><li data-key=\"3\" data-id=\"3\" lvt-on:click=\"toggle\">Ship it</li></ul>"
+      }
+     },
+     "Rules": {
+      "w": {
+       "Source": "example",
+       "Value": [
+        {"Rule": "w6", "At": "Title", "Applied": true, "Because": "", "Code": {"File": "state/tree-renderer.ts", "Func": "renderValue", "URL": "https://github.com/livetemplate/client/blob/v0.39.6/state/tree-renderer.ts#L741"}},
+        {"Rule": "w6", "At": "Count", "Applied": true, "Because": "", "Code": {"File": "state/tree-renderer.ts", "Func": "renderValue", "URL": "https://github.com/livetemplate/client/blob/v0.39.6/state/tree-renderer.ts#L741"}},
+        {"Rule": "w2", "At": "List", "Applied": true, "Because": "", "Code": {"File": "state/tree-renderer.ts", "Func": "reconstructFromTree", "URL": "https://github.com/livetemplate/client/blob/v0.39.6/state/tree-renderer.ts#L636"}}
+       ]
+      }
+     },
+     "Check": {
+      "Source": "example",
+      "Value": {
+       "OK": true
+      }
+     }
+    },
+    "patch": {
+     "Data": {
+      "Source": "example",
+      "Value": {
+       "Changes": [
+        {
+         "type": "attributes",
+         "target": "form",
+         "attr": "aria-busy",
+         "added": [],
+         "removed": []
+        },
+        {
+         "type": "childList",
+         "target": "ul",
+         "added": [
+          "<li data-key=\"3\" data-id=\"3\" lvt-on:click=\"toggle\">Ship it</li>"
+         ],
+         "removed": []
+        },
+        {
+         "type": "characterData",
+         "target": "p",
+         "added": [],
+         "removed": []
+        },
+        {
+         "type": "attributes",
+         "target": "form",
+         "attr": "aria-busy",
+         "added": [],
+         "removed": []
+        }
+       ]
+      }
+     },
+     "Rules": {
+      "y": {
+       "Source": "example",
+       "Value": [
+        {"Rule": "y8", "At": "List", "Applied": true, "Because": "", "Code": {"File": "state/range-dom-applier.ts", "Func": "canApplyTargeted", "URL": "https://github.com/livetemplate/client/blob/v0.39.6/state/range-dom-applier.ts#L200"}}
+       ]
+      },
+      "z": {
+       "Source": "example",
+       "Value": [
+        {"Rule": "z7", "At": "Page", "Applied": true, "Because": "One row is new, and the count changed.", "Code": {"File": "livetemplate-client.ts", "Func": "updateDOM", "URL": "https://github.com/livetemplate/client/blob/v0.39.6/livetemplate-client.ts#L2520"}}
+       ]
+      },
+      "h": {
+       "Source": "example",
+       "Value": [
+        {"Rule": "h4", "At": "Count", "Applied": true, "Because": "The paragraph is not a field.", "Code": {"File": "livetemplate-client.ts", "Func": "updateDOM", "URL": "https://github.com/livetemplate/client/blob/v0.39.6/livetemplate-client.ts#L2420"}},
+        {"Rule": "h4", "At": "List", "Applied": true, "Because": "The client also compares the ul around the rows. Its attributes are the same, so no attribute changes.", "Code": {"File": "livetemplate-client.ts", "Func": "updateDOM", "URL": "https://github.com/livetemplate/client/blob/v0.39.6/livetemplate-client.ts#L2420"}}
+       ]
+      }
+     },
+     "Check": {
+      "Source": "example",
+      "Value": {
+       "OK": true
+      }
+     }
+    }
+   },
+   "Sizes": {
+    "Source": "example",
+    "Value": [
+     {"Label": "changes", "Bytes": 62},
+     {"Label": "the reply to the click", "Bytes": 60}
+    ]
+   },
+   "Unchanged": {
+    "Source": "example",
+    "Value": 0
+   },
+   "Before": {
+    "Source": "example",
+    "Value": "<h1>Today</h1><p>2 to do</p><ul><li data-key=\"1\" data-id=\"1\" lvt-on:click=\"toggle\">Write docs</li><li data-key=\"2\" data-id=\"2\" lvt-on:click=\"toggle\">Review PR</li></ul>"
+   },
+   "After": {
+    "Source": "example",
+    "Value": "<h1>Today</h1><p>3 to do</p><ul><li data-key=\"1\" data-id=\"1\" lvt-on:click=\"toggle\">Write docs</li><li data-key=\"2\" data-id=\"2\" lvt-on:click=\"toggle\">Review PR</li><li data-key=\"3\" data-id=\"3\" lvt-on:click=\"toggle\">Ship it</li></ul>"
+   },
+   "Correct": {
+    "Source": "example",
+    "Value": "<h1>Today</h1><p>3 to do</p><ul><li data-key=\"1\" data-id=\"1\" lvt-on:click=\"toggle\">Write docs</li><li data-key=\"2\" data-id=\"2\" lvt-on:click=\"toggle\">Review PR</li><li data-key=\"3\" data-id=\"3\" lvt-on:click=\"toggle\">Ship it</li></ul>"
+   },
+   "Verdict": {
+    "Source": "example",
+    "Value": "correct"
+   },
+   "Fault": {
+    "Source": "example",
+    "None": true
+   },
+   "Extra": {
+    "Source": "example",
+    "None": true
+   }
+  },
+  {
+   "Version": 1,
+   "ID": 3,
+   "Title": "Mark \"Review PR\" as done",
+   "Number": {
+    "Source": "example",
+    "Value": 3
+   },
+   "Slots": {
+    "Source": "example",
+    "Value": [
+     {
+      "ID": "0",
+      "Name": "Title",
+      "Source": "{{.Title}}"
+     },
+     {
+      "ID": "1",
+      "Name": "Count",
+      "Source": "{{len .Todos}}"
+     },
+     {
+      "ID": "2",
+      "Name": "List",
+      "Source": "{{range .Todos}}"
+     }
+    ]
+   },
+   "Stages": {
+    "click": {
+     "Data": {
+      "Source": "example",
+      "Value": {
+       "Action": "toggle",
+       "Data": {
+        "id": 2
+       }
+      }
+     },
+     "Rules": {
+      "e": {
+       "Source": "example",
+       "Value": [
+        {"Rule": "e1", "At": "li", "Applied": true, "Because": "lvt-on:click=\"toggle\"", "Code": {"File": "dom/event-delegation.ts", "Func": "setupEventDelegation", "URL": "https://github.com/livetemplate/client/blob/v0.39.6/dom/event-delegation.ts#L281"}}
+       ]
+      },
+      "g": {
+       "Source": "example",
+       "Value": [
+        {"Rule": "g9", "At": "Page", "Applied": true, "Because": "", "Code": {"File": "dom/event-delegation.ts", "Func": "setupEventDelegation", "URL": "https://github.com/livetemplate/client/blob/v0.39.6/dom/event-delegation.ts#L786"}}
+       ]
+      }
+     }
+    },
+    "up": {
+     "Data": {
+      "Source": "example",
+      "Value": {
+       "Transport": "websocket",
+       "Bytes": 35,
+       "Message": "{\"action\":\"toggle\",\"data\":{\"id\":2}}"
+      }
+     },
+     "Rules": {
+      "s": {
+       "Source": "example",
+       "Value": [
+        {"Rule": "s3", "At": "Page", "Applied": true, "Because": "The WebSocket is open.", "Code": {"File": "livetemplate-client.ts", "Func": "send", "URL": "https://github.com/livetemplate/client/blob/v0.39.6/livetemplate-client.ts#L1300"}}
+       ]
+      }
+     }
+    },
+    "action": {
+     "Data": {
+      "Source": "example",
+      "Value": {
+       "Before": {
+        "Title": "Today",
+        "Todos": [
+         {"ID": 1, "Text": "Write docs", "Done": false},
+         {"ID": 2, "Text": "Review PR", "Done": false},
+         {"ID": 3, "Text": "Ship it", "Done": false}
+        ],
+        "Next": 3
+       },
+       "After": {
+        "Title": "Today",
+        "Todos": [
+         {"ID": 1, "Text": "Write docs", "Done": false},
+         {"ID": 2, "Text": "Review PR", "Done": true},
+         {"ID": 3, "Text": "Ship it", "Done": false}
+        ],
+        "Next": 3
+       },
+       "Reply": {
+        "success": true,
+        "errors": {},
+        "action": "toggle"
+       }
+      }
+     },
+     "Rules": {
+      "m": {
+       "Source": "example",
+       "Value": [
+        {"Rule": "m6", "At": "Page", "Applied": true, "Because": "", "Code": {"File": "mount.go", "Func": "liveHandler.handleWebSocket", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/mount.go#L1073"}}
+       ]
+      },
+      "r": {
+       "Source": "example",
+       "Value": [
+        {"Rule": "r5", "At": "Page", "Applied": true, "Because": "The method returned no error.", "Code": {"File": "mount.go", "Func": "liveHandler.handleWebSocket", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/mount.go#L1090"}}
+       ]
+      }
+     }
+    },
+    "data": {
+     "Data": {
+      "Source": "example",
+      "Value": {
+       "Names": {
+        "Title": "Today",
+        "Todos": [
+         {"ID": 1, "Text": "Write docs", "Done": false},
+         {"ID": 2, "Text": "Review PR", "Done": true},
+         {"ID": 3, "Text": "Ship it", "Done": false}
+        ],
+        "Next": 3
+       }
+      }
+     },
+     "Rules": {
+      "d": {
+       "Source": "example",
+       "Value": [
+        {"Rule": "d2", "At": "Page", "Applied": true, "Because": "State is a struct.", "Code": {"File": "internal/context/data.go", "Func": "buildDataMapWithContext", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/context/data.go#L134"}}
+       ]
+      }
+     }
+    },
+    "build": {
+     "Data": {
+      "Source": "example",
+      "Value": {
+       "Tree": {
+        "0": "Today",
+        "1": "3",
+        "2": {
+         "d": [
+          {
+           "0": "1",
+           "1": "1",
+           "2": "Write docs",
+           "3": ""
+          },
+          {
+           "0": "2",
+           "1": "2",
+           "2": "Review PR",
+           "3": {
+            "s": [
+             " (done)"
+            ]
+           }
+          },
+          {
+           "0": "3",
+           "1": "3",
+           "2": "Ship it",
+           "3": ""
+          }
+         ],
+         "m": {
+          "idKey": "0"
+         },
+         "s": [
+          "<li data-key=\"",
+          "\" data-id=\"",
+          "\" lvt-on:click=\"toggle\">",
+          "",
+          "</li>"
+         ]
+        },
+        "s": [
+         "<h1>",
+         "</h1><p>",
+         " to do</p><ul>",
+         "</ul><form name=\"add\"><input name=\"text\"><button>Add</button></form><button name=\"tidy\">Clear done and sort</button><button name=\"clear\">Remove all</button>"
+        ]
+       }
+      }
+     },
+     "Rules": {
+      "n": {
+       "Source": "example",
+       "Value": [
+        {"Rule": "n2", "At": "List", "Applied": true, "Because": "The list has 3 rows.", "Code": {"File": "internal/parse/range.go", "Func": "handleRange", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/parse/range.go#L30"}}
+       ]
+      },
+      "k": {
+       "Source": "example",
+       "Value": [
+        {"Rule": "k2", "At": "List", "Applied": true, "Because": "data-key has one value: the ID.", "Code": {"File": "internal/parse/range.go", "Func": "buildRangeTreeWithStatics", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/parse/range.go#L255"}}
+       ]
+      }
+     },
+     "Check": {
+      "Source": "example",
+      "Value": {
+       "OK": true
+      }
+     }
+    },
+    "diff": {
+     "Data": {
+      "Source": "example",
+      "Value": {
+       "Old": {
+        "0": "Today",
+        "1": "3",
+        "2": {
+         "d": [
+          {
+           "0": "1",
+           "1": "1",
+           "2": "Write docs",
+           "3": ""
+          },
+          {
+           "0": "2",
+           "1": "2",
+           "2": "Review PR",
+           "3": ""
+          },
+          {
+           "0": "3",
+           "1": "3",
+           "2": "Ship it",
+           "3": ""
+          }
+         ],
+         "m": {
+          "idKey": "0"
+         },
+         "s": [
+          "<li data-key=\"",
+          "\" data-id=\"",
+          "\" lvt-on:click=\"toggle\">",
+          "",
+          "</li>"
+         ]
+        },
+        "s": [
+         "<h1>",
+         "</h1><p>",
+         " to do</p><ul>",
+         "</ul><form name=\"add\"><input name=\"text\"><button>Add</button></form><button name=\"tidy\">Clear done and sort</button><button name=\"clear\">Remove all</button>"
+        ]
+       },
+       "Changes": {
+        "2": [
+         [
+          "u",
+          "2",
+          {
+           "1": "2",
+           "2": "Review PR",
+           "3": {
+            "s": [
+             " (done)"
+            ]
+           }
+          }
+         ]
+        ]
+       }
+      }
+     },
+     "Rules": {
+      "c": {
+       "Source": "example",
+       "Value": [
+        {"Rule": "c3", "At": "Title", "Applied": true, "Because": "\"Today\" = \"Today\"", "Code": {"File": "internal/diff/tree_compare.go", "Func": "compareDynamicSegments", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/diff/tree_compare.go#L169"}},
+        {"Rule": "c3", "At": "Count", "Applied": true, "Because": "3 = 3", "Code": {"File": "internal/diff/tree_compare.go", "Func": "compareDynamicSegments", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/diff/tree_compare.go#L169"}},
+        {"Rule": "c4", "At": "List", "Applied": true, "Because": "", "Code": {"File": "internal/diff/tree_compare.go", "Func": "handleChangedField", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/diff/tree_compare.go#L309"}}
+       ]
+      },
+      "x": {
+       "Source": "example",
+       "Value": [
+        {"Rule": "x9", "At": "List", "Applied": true, "Because": "", "Code": {"File": "internal/diff/range_ops.go", "Func": "GenerateRangeStreamOperations", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/diff/range_ops.go#L276"}}
+       ]
+      },
+      "l": {
+       "Source": "example",
+       "Value": [
+        {"Rule": "l2", "At": "List", "Applied": true, "Because": "The hash of row 2 changed.", "Code": {"File": "internal/diff/range_ops.go", "Func": "generateStreamUpdateOps", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/diff/range_ops.go#L485"}},
+        {"Rule": "l1", "At": "List", "Applied": false, "Because": "All three rows are still there.", "Code": {"File": "internal/diff/range_ops.go", "Func": "generateStreamRemovalOps", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/diff/range_ops.go#L463"}},
+        {"Rule": "l3", "At": "List", "Applied": false, "Because": "No row is new.", "Code": {"File": "internal/diff/range_ops.go", "Func": "generateInsertionOps", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/diff/range_ops.go#L719"}},
+        {"Rule": "l4", "At": "List", "Applied": false, "Because": "The sequence is the same.", "Code": {"File": "internal/diff/range_ops.go", "Func": "GenerateRangeStreamOperations", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/diff/range_ops.go#L258"}}
+       ]
+      },
+      "j": {
+       "Source": "example",
+       "Value": [
+        {"Rule": "j1", "At": "List", "Applied": true, "Because": "The copy of the list became smaller before this update.", "Code": {"File": "internal/diff/range_ops.go", "Func": "generateStreamUpdateOps", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/diff/range_ops.go#L496"}}
+       ]
+      }
+     },
+     "Check": {
+      "Source": "example",
+      "Value": {
+       "OK": true
+      }
+     }
+    },
+    "encode": {
+     "Data": {
+      "Source": "example",
+      "Value": {
+       "Bytes": 128,
+       "Message": "{\"tree\":{\"2\":[[\"u\",\"2\",{\"1\":\"2\",\"2\":\"Review PR\",\"3\":{\"s\":[\" (done)\"]}}]]},\"meta\":{\"success\":true,\"errors\":{},\"action\":\"toggle\"}}"
+      }
+     },
+     "Rules": {
+      "i": {
+       "Source": "example",
+       "Value": [
+        {"Rule": "i2", "At": "Page", "Applied": true, "Because": "", "Code": {"File": "internal/send/statics.go", "Func": "InternStatics", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/send/statics.go#L54"}}
+       ]
+      }
+     },
+     "Check": {
+      "Source": "example",
+      "Value": {
+       "OK": true
+      }
+     }
+    },
+    "retain": {
+     "Data": {
+      "Source": "example",
+      "Value": {
+       "Tree": {
+        "0": "Today",
+        "1": "3",
+        "2": {
+         "d": [
+          {
+           "0": "1",
+           "1": "1",
+           "2": "Write docs",
+           "3": ""
+          },
+          {
+           "0": "2",
+           "1": "2",
+           "2": "Review PR",
+           "3": {
+            "s": [
+             " (done)"
+            ]
+           }
+          },
+          {
+           "0": "3",
+           "1": "3",
+           "2": "Ship it",
+           "3": ""
+          }
+         ],
+         "m": {
+          "idKey": "0"
+         },
+         "s": [
+          "<li data-key=\"",
+          "\" data-id=\"",
+          "\" lvt-on:click=\"toggle\">",
+          "",
+          "</li>"
+         ]
+        },
+        "s": [
+         "<h1>",
+         "</h1><p>",
+         " to do</p><ul>",
+         "</ul><form name=\"add\"><input name=\"text\"><button>Add</button></form><button name=\"tidy\">Clear done and sort</button><button name=\"clear\">Remove all</button>"
+        ]
+       },
+       "Forms": {
+        "2": "full rows"
+       }
+      }
+     },
+     "Rules": {
+      "p": {
+       "Source": "example",
+       "Value": [
+        {"Rule": "p4", "At": "Page", "Applied": true, "Because": "", "Code": {"File": "template.go", "Func": "Template.generateDiffBasedTree", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/template.go#L1858"}}
+       ]
+      },
+      "q": {
+       "Source": "example",
+       "Value": [
+        {"Rule": "q4", "At": "List", "Applied": true, "Because": "Row 2 now contains \"(done)\".", "Code": {"File": "internal/diff/transition.go", "Func": "transitionRangeIfHomogeneous", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/diff/transition.go#L55"}}
+       ]
+      }
+     }
+    },
+    "down": {
+     "Data": {
+      "Source": "example",
+      "Value": {
+       "Transport": "websocket",
+       "Bytes": 128,
+       "Message": "{\"tree\":{\"2\":[[\"u\",\"2\",{\"1\":\"2\",\"2\":\"Review PR\",\"3\":{\"s\":[\" (done)\"]}}]]},\"meta\":{\"success\":true,\"errors\":{},\"action\":\"toggle\"}}"
+      }
+     },
+     "Rules": {
+      "t": {
+       "Source": "example",
+       "Value": [
+        {"Rule": "t3", "At": "Page", "Applied": true, "Because": "The WebSocket is open and the queue has space.", "Code": {"File": "internal/session/registry.go", "Func": "Connection.Send", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/session/registry.go#L276"}}
+       ]
+      }
+     }
+    },
+    "decode": {
+     "Data": {
+      "Source": "example",
+      "Value": {
+       "Changes": {
+        "2": [
+         [
+          "u",
+          "2",
+          {
+           "1": "2",
+           "2": "Review PR",
+           "3": {
+            "s": [
+             " (done)"
+            ]
+           }
+          }
+         ]
+        ]
+       }
+      }
+     },
+     "Rules": {
+      "o": {
+       "Source": "example",
+       "Value": [
+        {"Rule": "o5", "At": "Page", "Applied": true, "Because": "The message is an update of the page.", "Code": {"File": "livetemplate-client.ts", "Func": "handleWebSocketPayload", "URL": "https://github.com/livetemplate/client/blob/v0.39.6/livetemplate-client.ts#L745"}}
+       ]
+      }
+     }
+    },
+    "merge": {
+     "Data": {
+      "Source": "example",
+      "Value": {
+       "Before": {
+        "0": "Today",
+        "1": "3",
+        "2": {
+         "d": [
+          {
+           "0": "1",
+           "1": "1",
+           "2": "Write docs",
+           "3": ""
+          },
+          {
+           "0": "2",
+           "1": "2",
+           "2": "Review PR",
+           "3": ""
+          },
+          {
+           "0": "3",
+           "1": "3",
+           "2": "Ship it",
+           "3": ""
+          }
+         ],
+         "m": {
+          "idKey": "0"
+         },
+         "s": [
+          "<li data-key=\"",
+          "\" data-id=\"",
+          "\" lvt-on:click=\"toggle\">",
+          "",
+          "</li>"
+         ]
+        },
+        "s": [
+         "<h1>",
+         "</h1><p>",
+         " to do</p><ul>",
+         "</ul><form name=\"add\"><input name=\"text\"><button>Add</button></form><button name=\"tidy\">Clear done and sort</button><button name=\"clear\">Remove all</button>"
+        ]
+       },
+       "After": {
+        "0": "Today",
+        "1": "3",
+        "2": {
+         "d": [
+          {
+           "0": "1",
+           "1": "1",
+           "2": "Write docs",
+           "3": ""
+          },
+          {
+           "0": "2",
+           "1": "2",
+           "2": "Review PR",
+           "3": {
+            "s": [
+             " (done)"
+            ]
+           }
+          },
+          {
+           "0": "3",
+           "1": "3",
+           "2": "Ship it",
+           "3": ""
+          }
+         ],
+         "m": {
+          "idKey": "0"
+         },
+         "s": [
+          "<li data-key=\"",
+          "\" data-id=\"",
+          "\" lvt-on:click=\"toggle\">",
+          "",
+          "</li>"
+         ]
+        },
+        "s": [
+         "<h1>",
+         "</h1><p>",
+         " to do</p><ul>",
+         "</ul><form name=\"add\"><input name=\"text\"><button>Add</button></form><button name=\"tidy\">Clear done and sort</button><button name=\"clear\">Remove all</button>"
+        ]
+       }
+      }
+     },
+     "Rules": {
+      "u": {
+       "Source": "example",
+       "Value": [
+        {"Rule": "u1", "At": "List", "Applied": true, "Because": "", "Code": {"File": "state/tree-renderer.ts", "Func": "applyUpdate", "URL": "https://github.com/livetemplate/client/blob/v0.39.6/state/tree-renderer.ts#L235"}}
+       ]
+      },
+      "v": {
+       "Source": "example",
+       "Value": [
+        {"Rule": "v2", "At": "List", "Applied": true, "Because": "Row 2 gets new values.", "Code": {"File": "state/tree-renderer.ts", "Func": "applyDifferentialOpsToRange", "URL": "https://github.com/livetemplate/client/blob/v0.39.6/state/tree-renderer.ts#L531"}}
+       ]
+      }
+     },
+     "Check": {
+      "Source": "example",
+      "Value": {
+       "OK": true
+      }
+     }
+    },
+    "render": {
+     "Data": {
+      "Source": "example",
+      "Value": {
+       "HTML": "<h1>Today</h1><p>3 to do</p><ul><li data-key=\"1\" data-id=\"1\" lvt-on:click=\"toggle\">Write docs</li><li data-key=\"2\" data-id=\"2\" lvt-on:click=\"toggle\">Review PR (done)</li><li data-key=\"3\" data-id=\"3\" lvt-on:click=\"toggle\">Ship it</li></ul>"
+      }
+     },
+     "Rules": {
+      "w": {
+       "Source": "example",
+       "Value": [
+        {"Rule": "w6", "At": "Title", "Applied": true, "Because": "", "Code": {"File": "state/tree-renderer.ts", "Func": "renderValue", "URL": "https://github.com/livetemplate/client/blob/v0.39.6/state/tree-renderer.ts#L741"}},
+        {"Rule": "w6", "At": "Count", "Applied": true, "Because": "", "Code": {"File": "state/tree-renderer.ts", "Func": "renderValue", "URL": "https://github.com/livetemplate/client/blob/v0.39.6/state/tree-renderer.ts#L741"}},
+        {"Rule": "w2", "At": "List", "Applied": true, "Because": "", "Code": {"File": "state/tree-renderer.ts", "Func": "reconstructFromTree", "URL": "https://github.com/livetemplate/client/blob/v0.39.6/state/tree-renderer.ts#L636"}}
+       ]
+      }
+     },
+     "Check": {
+      "Source": "example",
+      "Value": {
+       "OK": true
+      }
+     }
+    },
+    "patch": {
+     "Data": {
+      "Source": "example",
+      "Value": {
+       "Changes": [
+        {
+         "type": "characterData",
+         "target": "li[data-key=2]",
+         "added": [],
+         "removed": []
+        }
+       ]
+      }
+     },
+     "Rules": {
+      "y": {
+       "Source": "example",
+       "Value": [
+        {"Rule": "y8", "At": "List", "Applied": true, "Because": "", "Code": {"File": "state/range-dom-applier.ts", "Func": "canApplyTargeted", "URL": "https://github.com/livetemplate/client/blob/v0.39.6/state/range-dom-applier.ts#L200"}}
+       ]
+      },
+      "z": {
+       "Source": "example",
+       "Value": [
+        {"Rule": "z7", "At": "Page", "Applied": true, "Because": "Only row 2 changed.", "Code": {"File": "livetemplate-client.ts", "Func": "updateDOM", "URL": "https://github.com/livetemplate/client/blob/v0.39.6/livetemplate-client.ts#L2520"}}
+       ]
+      },
+      "h": {
+       "Source": "example",
+       "Value": [
+        {"Rule": "h4", "At": "Row 2", "Applied": true, "Because": "The li is not a field. Its text changed to \"Review PR (done)\".", "Code": {"File": "livetemplate-client.ts", "Func": "updateDOM", "URL": "https://github.com/livetemplate/client/blob/v0.39.6/livetemplate-client.ts#L2420"}},
+        {"Rule": "h4", "At": "List", "Applied": true, "Because": "The client also compares the ul around the rows. Its attributes are the same, so no attribute changes.", "Code": {"File": "livetemplate-client.ts", "Func": "updateDOM", "URL": "https://github.com/livetemplate/client/blob/v0.39.6/livetemplate-client.ts#L2420"}}
+       ]
+      }
+     },
+     "Check": {
+      "Source": "example",
+      "Value": {
+       "OK": true
+      }
+     }
+    }
+   },
+   "Sizes": {
+    "Source": "example",
+    "Value": [
+     {"Label": "changes", "Bytes": 41},
+     {"Label": "did not change", "Bytes": 24},
+     {"Label": "the reply to the click", "Bytes": 63}
+    ]
+   },
+   "Unchanged": {
+    "Source": "example",
+    "Value": 24
+   },
+   "Before": {
+    "Source": "example",
+    "Value": "<h1>Today</h1><p>3 to do</p><ul><li data-key=\"1\" data-id=\"1\" lvt-on:click=\"toggle\">Write docs</li><li data-key=\"2\" data-id=\"2\" lvt-on:click=\"toggle\">Review PR</li><li data-key=\"3\" data-id=\"3\" lvt-on:click=\"toggle\">Ship it</li></ul>"
+   },
+   "After": {
+    "Source": "example",
+    "Value": "<h1>Today</h1><p>3 to do</p><ul><li data-key=\"1\" data-id=\"1\" lvt-on:click=\"toggle\">Write docs</li><li data-key=\"2\" data-id=\"2\" lvt-on:click=\"toggle\">Review PR (done)</li><li data-key=\"3\" data-id=\"3\" lvt-on:click=\"toggle\">Ship it</li></ul>"
+   },
+   "Correct": {
+    "Source": "example",
+    "Value": "<h1>Today</h1><p>3 to do</p><ul><li data-key=\"1\" data-id=\"1\" lvt-on:click=\"toggle\">Write docs</li><li data-key=\"2\" data-id=\"2\" lvt-on:click=\"toggle\">Review PR (done)</li><li data-key=\"3\" data-id=\"3\" lvt-on:click=\"toggle\">Ship it</li></ul>"
+   },
+   "Verdict": {
+    "Source": "example",
+    "Value": "too-large"
+   },
+   "Fault": {
+    "Source": "example",
+    "None": true
+   },
+   "Extra": {
+    "Source": "example",
+    "Value": {
+     "Stage": "diff",
+     "Rule": "j1",
+     "Because": "The old server copy had only a hash of each row. Thus, Diff cannot see which value changed, and it sends all the values of the row.",
+     "Code": {"File": "internal/diff/range_ops.go", "Func": "generateStreamUpdateOps", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/diff/range_ops.go#L496"}
+    }
+   }
+  },
+  {
+   "Version": 1,
+   "ID": 4,
+   "Title": "Clear done and sort",
+   "Number": {
+    "Source": "example",
+    "Value": 4
+   },
+   "Slots": {
+    "Source": "example",
+    "Value": [
+     {
+      "ID": "0",
+      "Name": "Title",
+      "Source": "{{.Title}}"
+     },
+     {
+      "ID": "1",
+      "Name": "Count",
+      "Source": "{{len .Todos}}"
+     },
+     {
+      "ID": "2",
+      "Name": "List",
+      "Source": "{{range .Todos}}"
+     }
+    ]
+   },
+   "Stages": {
+    "click": {
+     "Data": {
+      "Source": "example",
+      "Value": {
+       "Action": "tidy",
+       "Data": {}
+      }
+     },
+     "Rules": {
+      "e": {
+       "Source": "example",
+       "Value": [
+        {"Rule": "e2", "At": "button", "Applied": true, "Because": "The button has the name tidy.", "Code": {"File": "dom/event-delegation.ts", "Func": "setupEventDelegation", "URL": "https://github.com/livetemplate/client/blob/v0.39.6/dom/event-delegation.ts#L292"}}
+       ]
+      },
+      "g": {
+       "Source": "example",
+       "Value": [
+        {"Rule": "g9", "At": "Page", "Applied": true, "Because": "", "Code": {"File": "dom/event-delegation.ts", "Func": "setupEventDelegation", "URL": "https://github.com/livetemplate/client/blob/v0.39.6/dom/event-delegation.ts#L786"}}
+       ]
+      }
+     }
+    },
+    "up": {
+     "Data": {
+      "Source": "example",
+      "Value": {
+       "Transport": "websocket",
+       "Bytes": 27,
+       "Message": "{\"action\":\"tidy\",\"data\":{}}"
+      }
+     },
+     "Rules": {
+      "s": {
+       "Source": "example",
+       "Value": [
+        {"Rule": "s3", "At": "Page", "Applied": true, "Because": "The WebSocket is open.", "Code": {"File": "livetemplate-client.ts", "Func": "send", "URL": "https://github.com/livetemplate/client/blob/v0.39.6/livetemplate-client.ts#L1300"}}
+       ]
+      }
+     }
+    },
+    "action": {
+     "Data": {
+      "Source": "example",
+      "Value": {
+       "Before": {
+        "Title": "Today",
+        "Todos": [
+         {"ID": 1, "Text": "Write docs", "Done": false},
+         {"ID": 2, "Text": "Review PR", "Done": true},
+         {"ID": 3, "Text": "Ship it", "Done": false}
+        ],
+        "Next": 3
+       },
+       "After": {
+        "Title": "Today",
+        "Todos": [
+         {"ID": 3, "Text": "Ship it", "Done": false},
+         {"ID": 1, "Text": "Write docs", "Done": false}
+        ],
+        "Next": 3
+       },
+       "Reply": {
+        "success": true,
+        "errors": {},
+        "action": "tidy"
+       }
+      }
+     },
+     "Rules": {
+      "m": {
+       "Source": "example",
+       "Value": [
+        {"Rule": "m6", "At": "Page", "Applied": true, "Because": "", "Code": {"File": "mount.go", "Func": "liveHandler.handleWebSocket", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/mount.go#L1073"}}
+       ]
+      },
+      "r": {
+       "Source": "example",
+       "Value": [
+        {"Rule": "r5", "At": "Page", "Applied": true, "Because": "The method returned no error.", "Code": {"File": "mount.go", "Func": "liveHandler.handleWebSocket", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/mount.go#L1090"}}
+       ]
+      }
+     }
+    },
+    "data": {
+     "Data": {
+      "Source": "example",
+      "Value": {
+       "Names": {
+        "Title": "Today",
+        "Todos": [
+         {"ID": 3, "Text": "Ship it", "Done": false},
+         {"ID": 1, "Text": "Write docs", "Done": false}
+        ],
+        "Next": 3
+       }
+      }
+     },
+     "Rules": {
+      "d": {
+       "Source": "example",
+       "Value": [
+        {"Rule": "d2", "At": "Page", "Applied": true, "Because": "State is a struct.", "Code": {"File": "internal/context/data.go", "Func": "buildDataMapWithContext", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/context/data.go#L134"}}
+       ]
+      }
+     }
+    },
+    "build": {
+     "Data": {
+      "Source": "example",
+      "Value": {
+       "Tree": {
+        "0": "Today",
+        "1": "2",
+        "2": {
+         "d": [
+          {
+           "0": "3",
+           "1": "3",
+           "2": "Ship it",
+           "3": ""
+          },
+          {
+           "0": "1",
+           "1": "1",
+           "2": "Write docs",
+           "3": ""
+          }
+         ],
+         "m": {
+          "idKey": "0"
+         },
+         "s": [
+          "<li data-key=\"",
+          "\" data-id=\"",
+          "\" lvt-on:click=\"toggle\">",
+          "",
+          "</li>"
+         ]
+        },
+        "s": [
+         "<h1>",
+         "</h1><p>",
+         " to do</p><ul>",
+         "</ul><form name=\"add\"><input name=\"text\"><button>Add</button></form><button name=\"tidy\">Clear done and sort</button><button name=\"clear\">Remove all</button>"
+        ]
+       }
+      }
+     },
+     "Rules": {
+      "n": {
+       "Source": "example",
+       "Value": [
+        {"Rule": "n2", "At": "List", "Applied": true, "Because": "The list has 2 rows.", "Code": {"File": "internal/parse/range.go", "Func": "handleRange", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/parse/range.go#L30"}}
+       ]
+      },
+      "k": {
+       "Source": "example",
+       "Value": [
+        {"Rule": "k2", "At": "List", "Applied": true, "Because": "data-key has one value: the ID.", "Code": {"File": "internal/parse/range.go", "Func": "buildRangeTreeWithStatics", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/parse/range.go#L255"}}
+       ]
+      }
+     },
+     "Check": {
+      "Source": "example",
+      "Value": {
+       "OK": true
+      }
+     }
+    },
+    "diff": {
+     "Data": {
+      "Source": "example",
+      "Value": {
+       "Old": {
+        "0": "Today",
+        "1": "3",
+        "2": {
+         "d": [
+          {
+           "0": "1",
+           "1": "1",
+           "2": "Write docs",
+           "3": ""
+          },
+          {
+           "0": "2",
+           "1": "2",
+           "2": "Review PR",
+           "3": {
+            "s": [
+             " (done)"
+            ]
+           }
+          },
+          {
+           "0": "3",
+           "1": "3",
+           "2": "Ship it",
+           "3": ""
+          }
+         ],
+         "m": {
+          "idKey": "0"
+         },
+         "s": [
+          "<li data-key=\"",
+          "\" data-id=\"",
+          "\" lvt-on:click=\"toggle\">",
+          "",
+          "</li>"
+         ]
+        },
+        "s": [
+         "<h1>",
+         "</h1><p>",
+         " to do</p><ul>",
+         "</ul><form name=\"add\"><input name=\"text\"><button>Add</button></form><button name=\"tidy\">Clear done and sort</button><button name=\"clear\">Remove all</button>"
+        ]
+       },
+       "Changes": {
+        "1": "2",
+        "2": [
+         [
+          "r",
+          "2"
+         ]
+        ]
+       }
+      }
+     },
+     "Rules": {
+      "c": {
+       "Source": "example",
+       "Value": [
+        {"Rule": "c3", "At": "Title", "Applied": true, "Because": "\"Today\" = \"Today\"", "Code": {"File": "internal/diff/tree_compare.go", "Func": "compareDynamicSegments", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/diff/tree_compare.go#L169"}},
+        {"Rule": "c8", "At": "Count", "Applied": true, "Because": "3 became 2.", "Code": {"File": "internal/diff/tree_compare.go", "Func": "handleChangedField", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/diff/tree_compare.go#L333"}},
+        {"Rule": "c4", "At": "List", "Applied": true, "Because": "", "Code": {"File": "internal/diff/tree_compare.go", "Func": "handleChangedField", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/diff/tree_compare.go#L309"}}
+       ]
+      },
+      "x": {
+       "Source": "example",
+       "Value": [
+        {"Rule": "x9", "At": "List", "Applied": true, "Because": "", "Code": {"File": "internal/diff/range_ops.go", "Func": "GenerateRangeDifferentialOperations", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/diff/range_ops.go#L161"}}
+       ]
+      },
+      "l": {
+       "Source": "example",
+       "Value": [
+        {"Rule": "l1", "At": "List", "Applied": true, "Because": "Row 2 is not in the new list.", "Code": {"File": "internal/diff/range_ops.go", "Func": "generateRemovalOps", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/diff/range_ops.go#L686"}},
+        {"Rule": "l2", "At": "List", "Applied": false, "Because": "Rows 1 and 3 have the same values.", "Code": {"File": "internal/diff/range_ops.go", "Func": "hasKeptItemChanged", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/diff/range_ops.go#L710"}},
+        {"Rule": "l3", "At": "List", "Applied": false, "Because": "No row is new.", "Code": {"File": "internal/diff/range_ops.go", "Func": "generateInsertionOps", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/diff/range_ops.go#L719"}},
+        {"Rule": "l4", "At": "List", "Applied": false, "Because": "The sequence changed from 1, 3 to 3, 1. But row 2 is only in the old list, so the two lists do not have the same rows.", "Code": {"File": "internal/diff/range_ops.go", "Func": "GenerateRangeDifferentialOperations", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/diff/range_ops.go#L172"}}
+       ]
+      },
+      "j": {
+       "Source": "example",
+       "None": true
+      }
+     },
+     "Check": {
+      "Source": "example",
+      "Value": {
+       "OK": false,
+       "Got": [
+        "1",
+        "3"
+       ],
+       "Want": [
+        "3",
+        "1"
+       ]
+      }
+     }
+    },
+    "encode": {
+     "Data": {
+      "Source": "example",
+      "Value": {
+       "Bytes": 86,
+       "Message": "{\"tree\":{\"1\":\"2\",\"2\":[[\"r\",\"2\"]]},\"meta\":{\"success\":true,\"errors\":{},\"action\":\"tidy\"}}"
+      }
+     },
+     "Rules": {
+      "i": {
+       "Source": "example",
+       "Value": [
+        {"Rule": "i2", "At": "Page", "Applied": true, "Because": "", "Code": {"File": "internal/send/statics.go", "Func": "InternStatics", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/send/statics.go#L54"}}
+       ]
+      }
+     },
+     "Check": {
+      "Source": "example",
+      "Value": {
+       "OK": true
+      }
+     }
+    },
+    "retain": {
+     "Data": {
+      "Source": "example",
+      "Value": {
+       "Tree": {
+        "0": "Today",
+        "1": "2",
+        "2": {
+         "d": [
+          {
+           "0": "3",
+           "1": "3",
+           "2": "Ship it",
+           "3": ""
+          },
+          {
+           "0": "1",
+           "1": "1",
+           "2": "Write docs",
+           "3": ""
+          }
+         ],
+         "m": {
+          "idKey": "0"
+         },
+         "s": [
+          "<li data-key=\"",
+          "\" data-id=\"",
+          "\" lvt-on:click=\"toggle\">",
+          "",
+          "</li>"
+         ]
+        },
+        "s": [
+         "<h1>",
+         "</h1><p>",
+         " to do</p><ul>",
+         "</ul><form name=\"add\"><input name=\"text\"><button>Add</button></form><button name=\"tidy\">Clear done and sort</button><button name=\"clear\">Remove all</button>"
+        ]
+       },
+       "Forms": {
+        "2": "keys and a hash of each row"
+       }
+      }
+     },
+     "Rules": {
+      "p": {
+       "Source": "example",
+       "Value": [
+        {"Rule": "p4", "At": "Page", "Applied": true, "Because": "", "Code": {"File": "template.go", "Func": "Template.generateDiffBasedTree", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/template.go#L1858"}}
+       ]
+      },
+      "q": {
+       "Source": "example",
+       "Value": [
+        {"Rule": "q5", "At": "List", "Applied": true, "Because": "The two rows have the same HTML.", "Code": {"File": "internal/diff/transition.go", "Func": "transitionRangeIfHomogeneous", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/diff/transition.go#L73"}}
+       ]
+      }
+     }
+    },
+    "down": {
+     "Data": {
+      "Source": "example",
+      "Value": {
+       "Transport": "websocket",
+       "Bytes": 86,
+       "Message": "{\"tree\":{\"1\":\"2\",\"2\":[[\"r\",\"2\"]]},\"meta\":{\"success\":true,\"errors\":{},\"action\":\"tidy\"}}"
+      }
+     },
+     "Rules": {
+      "t": {
+       "Source": "example",
+       "Value": [
+        {"Rule": "t3", "At": "Page", "Applied": true, "Because": "The WebSocket is open and the queue has space.", "Code": {"File": "internal/session/registry.go", "Func": "Connection.Send", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/session/registry.go#L276"}}
+       ]
+      }
+     }
+    },
+    "decode": {
+     "Data": {
+      "Source": "example",
+      "Value": {
+       "Changes": {
+        "1": "2",
+        "2": [
+         [
+          "r",
+          "2"
+         ]
+        ]
+       }
+      }
+     },
+     "Rules": {
+      "o": {
+       "Source": "example",
+       "Value": [
+        {"Rule": "o5", "At": "Page", "Applied": true, "Because": "The message is an update of the page.", "Code": {"File": "livetemplate-client.ts", "Func": "handleWebSocketPayload", "URL": "https://github.com/livetemplate/client/blob/v0.39.6/livetemplate-client.ts#L745"}}
+       ]
+      }
+     }
+    },
+    "merge": {
+     "Data": {
+      "Source": "example",
+      "Value": {
+       "Before": {
+        "0": "Today",
+        "1": "3",
+        "2": {
+         "d": [
+          {
+           "0": "1",
+           "1": "1",
+           "2": "Write docs",
+           "3": ""
+          },
+          {
+           "0": "2",
+           "1": "2",
+           "2": "Review PR",
+           "3": {
+            "s": [
+             " (done)"
+            ]
+           }
+          },
+          {
+           "0": "3",
+           "1": "3",
+           "2": "Ship it",
+           "3": ""
+          }
+         ],
+         "m": {
+          "idKey": "0"
+         },
+         "s": [
+          "<li data-key=\"",
+          "\" data-id=\"",
+          "\" lvt-on:click=\"toggle\">",
+          "",
+          "</li>"
+         ]
+        },
+        "s": [
+         "<h1>",
+         "</h1><p>",
+         " to do</p><ul>",
+         "</ul><form name=\"add\"><input name=\"text\"><button>Add</button></form><button name=\"tidy\">Clear done and sort</button><button name=\"clear\">Remove all</button>"
+        ]
+       },
+       "After": {
+        "0": "Today",
+        "1": "2",
+        "2": {
+         "d": [
+          {
+           "0": "1",
+           "1": "1",
+           "2": "Write docs",
+           "3": ""
+          },
+          {
+           "0": "3",
+           "1": "3",
+           "2": "Ship it",
+           "3": ""
+          }
+         ],
+         "m": {
+          "idKey": "0"
+         },
+         "s": [
+          "<li data-key=\"",
+          "\" data-id=\"",
+          "\" lvt-on:click=\"toggle\">",
+          "",
+          "</li>"
+         ]
+        },
+        "s": [
+         "<h1>",
+         "</h1><p>",
+         " to do</p><ul>",
+         "</ul><form name=\"add\"><input name=\"text\"><button>Add</button></form><button name=\"tidy\">Clear done and sort</button><button name=\"clear\">Remove all</button>"
+        ]
+       }
+      }
+     },
+     "Rules": {
+      "u": {
+       "Source": "example",
+       "Value": [
+        {"Rule": "u2", "At": "Count", "Applied": true, "Because": "", "Code": {"File": "state/tree-renderer.ts", "Func": "applyUpdate", "URL": "https://github.com/livetemplate/client/blob/v0.39.6/state/tree-renderer.ts#L271"}},
+        {"Rule": "u1", "At": "List", "Applied": true, "Because": "", "Code": {"File": "state/tree-renderer.ts", "Func": "applyUpdate", "URL": "https://github.com/livetemplate/client/blob/v0.39.6/state/tree-renderer.ts#L235"}}
+       ]
+      },
+      "v": {
+       "Source": "example",
+       "Value": [
+        {"Rule": "v1", "At": "List", "Applied": true, "Because": "Row 2 is gone.", "Code": {"File": "state/tree-renderer.ts", "Func": "applyDifferentialOpsToRange", "URL": "https://github.com/livetemplate/client/blob/v0.39.6/state/tree-renderer.ts#L517"}}
+       ]
+      }
+     },
+     "Check": {
+      "Source": "example",
+      "Value": {
+       "OK": false,
+       "Got": [
+        "1",
+        "3"
+       ],
+       "Want": [
+        "3",
+        "1"
+       ],
+       "Follows": "diff"
+      }
+     }
+    },
+    "render": {
+     "Data": {
+      "Source": "example",
+      "Value": {
+       "HTML": "<h1>Today</h1><p>2 to do</p><ul><li data-key=\"1\" data-id=\"1\" lvt-on:click=\"toggle\">Write docs</li><li data-key=\"3\" data-id=\"3\" lvt-on:click=\"toggle\">Ship it</li></ul>"
+      }
+     },
+     "Rules": {
+      "w": {
+       "Source": "example",
+       "Value": [
+        {"Rule": "w6", "At": "Title", "Applied": true, "Because": "", "Code": {"File": "state/tree-renderer.ts", "Func": "renderValue", "URL": "https://github.com/livetemplate/client/blob/v0.39.6/state/tree-renderer.ts#L741"}},
+        {"Rule": "w6", "At": "Count", "Applied": true, "Because": "", "Code": {"File": "state/tree-renderer.ts", "Func": "renderValue", "URL": "https://github.com/livetemplate/client/blob/v0.39.6/state/tree-renderer.ts#L741"}},
+        {"Rule": "w2", "At": "List", "Applied": true, "Because": "", "Code": {"File": "state/tree-renderer.ts", "Func": "reconstructFromTree", "URL": "https://github.com/livetemplate/client/blob/v0.39.6/state/tree-renderer.ts#L636"}}
+       ]
+      }
+     },
+     "Check": {
+      "Source": "example",
+      "Value": {
+       "OK": false,
+       "Got": [
+        "1",
+        "3"
+       ],
+       "Want": [
+        "3",
+        "1"
+       ],
+       "Follows": "diff"
+      }
+     }
+    },
+    "patch": {
+     "Data": {
+      "Source": "example",
+      "Value": {
+       "Changes": [
+        {
+         "type": "childList",
+         "target": "ul",
+         "added": [],
+         "removed": [
+          "<li data-key=\"2\" data-id=\"2\" lvt-on:click=\"toggle\">Review PR (done)</li>"
+         ]
+        },
+        {
+         "type": "characterData",
+         "target": "p",
+         "added": [],
+         "removed": []
+        }
+       ]
+      }
+     },
+     "Rules": {
+      "y": {
+       "Source": "example",
+       "Value": [
+        {"Rule": "y8", "At": "List", "Applied": true, "Because": "", "Code": {"File": "state/range-dom-applier.ts", "Func": "canApplyTargeted", "URL": "https://github.com/livetemplate/client/blob/v0.39.6/state/range-dom-applier.ts#L200"}}
+       ]
+      },
+      "z": {
+       "Source": "example",
+       "Value": [
+        {"Rule": "z7", "At": "Page", "Applied": true, "Because": "One row is gone, and the count changed.", "Code": {"File": "livetemplate-client.ts", "Func": "updateDOM", "URL": "https://github.com/livetemplate/client/blob/v0.39.6/livetemplate-client.ts#L2520"}}
+       ]
+      },
+      "h": {
+       "Source": "example",
+       "Value": [
+        {"Rule": "h4", "At": "Count", "Applied": true, "Because": "The paragraph is not a field.", "Code": {"File": "livetemplate-client.ts", "Func": "updateDOM", "URL": "https://github.com/livetemplate/client/blob/v0.39.6/livetemplate-client.ts#L2420"}},
+        {"Rule": "h4", "At": "List", "Applied": true, "Because": "The client also compares the ul around the rows. Its attributes are the same, so no attribute changes.", "Code": {"File": "livetemplate-client.ts", "Func": "updateDOM", "URL": "https://github.com/livetemplate/client/blob/v0.39.6/livetemplate-client.ts#L2420"}}
+       ]
+      }
+     },
+     "Check": {
+      "Source": "example",
+      "Value": {
+       "OK": true
+      }
+     }
+    }
+   },
+   "Sizes": {
+    "Source": "example",
+    "Value": [
+     {"Label": "changes", "Bytes": 25},
+     {"Label": "the reply to the click", "Bytes": 61}
+    ]
+   },
+   "Unchanged": {
+    "Source": "example",
+    "Value": 0
+   },
+   "Before": {
+    "Source": "example",
+    "Value": "<h1>Today</h1><p>3 to do</p><ul><li data-key=\"1\" data-id=\"1\" lvt-on:click=\"toggle\">Write docs</li><li data-key=\"2\" data-id=\"2\" lvt-on:click=\"toggle\">Review PR (done)</li><li data-key=\"3\" data-id=\"3\" lvt-on:click=\"toggle\">Ship it</li></ul>"
+   },
+   "After": {
+    "Source": "example",
+    "Value": "<h1>Today</h1><p>2 to do</p><ul><li data-key=\"1\" data-id=\"1\" lvt-on:click=\"toggle\">Write docs</li><li data-key=\"3\" data-id=\"3\" lvt-on:click=\"toggle\">Ship it</li></ul>"
+   },
+   "Correct": {
+    "Source": "example",
+    "Value": "<h1>Today</h1><p>2 to do</p><ul><li data-key=\"3\" data-id=\"3\" lvt-on:click=\"toggle\">Ship it</li><li data-key=\"1\" data-id=\"1\" lvt-on:click=\"toggle\">Write docs</li></ul>"
+   },
+   "Verdict": {
+    "Source": "example",
+    "Value": "wrong"
+   },
+   "Fault": {
+    "Source": "example",
+    "Value": {
+     "Stage": "diff",
+     "Rule": "l4",
+     "Because": "Only one rule can send a new order. It said no, because it needs the same rows in both lists. But row 2 is only in the old list.",
+     "Sent": "remove row 2",
+     "NotSent": "the new order 3, 1",
+     "Code": {"File": "internal/diff/range_ops.go", "Func": "GenerateRangeDifferentialOperations", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/diff/range_ops.go#L172"}
+    }
+   },
+   "Extra": {
+    "Source": "example",
+    "None": true
+   }
+  },
+  {
+   "Version": 1,
+   "ID": 5,
+   "Title": "Remove all",
+   "Number": {
+    "Source": "example",
+    "Value": 5
+   },
+   "Slots": {
+    "Source": "example",
+    "Value": [
+     {
+      "ID": "0",
+      "Name": "Title",
+      "Source": "{{.Title}}"
+     },
+     {
+      "ID": "1",
+      "Name": "Count",
+      "Source": "{{len .Todos}}"
+     },
+     {
+      "ID": "2",
+      "Name": "List",
+      "Source": "{{range .Todos}}"
+     }
+    ]
+   },
+   "Stages": {
+    "click": {
+     "Data": {
+      "Source": "example",
+      "Value": {
+       "Action": "clear",
+       "Data": {}
+      }
+     },
+     "Rules": {
+      "e": {
+       "Source": "example",
+       "Value": [
+        {"Rule": "e2", "At": "button", "Applied": true, "Because": "The button has the name clear.", "Code": {"File": "dom/event-delegation.ts", "Func": "setupEventDelegation", "URL": "https://github.com/livetemplate/client/blob/v0.39.6/dom/event-delegation.ts#L292"}}
+       ]
+      },
+      "g": {
+       "Source": "example",
+       "Value": [
+        {"Rule": "g9", "At": "Page", "Applied": true, "Because": "", "Code": {"File": "dom/event-delegation.ts", "Func": "setupEventDelegation", "URL": "https://github.com/livetemplate/client/blob/v0.39.6/dom/event-delegation.ts#L786"}}
+       ]
+      }
+     }
+    },
+    "up": {
+     "Data": {
+      "Source": "example",
+      "Value": {
+       "Transport": "websocket",
+       "Bytes": 28,
+       "Message": "{\"action\":\"clear\",\"data\":{}}"
+      }
+     },
+     "Rules": {
+      "s": {
+       "Source": "example",
+       "Value": [
+        {"Rule": "s3", "At": "Page", "Applied": true, "Because": "The WebSocket is open.", "Code": {"File": "livetemplate-client.ts", "Func": "send", "URL": "https://github.com/livetemplate/client/blob/v0.39.6/livetemplate-client.ts#L1300"}}
+       ]
+      }
+     }
+    },
+    "action": {
+     "Data": {
+      "Source": "example",
+      "Value": {
+       "Before": {
+        "Title": "Today",
+        "Todos": [
+         {"ID": 3, "Text": "Ship it", "Done": false},
+         {"ID": 1, "Text": "Write docs", "Done": false}
+        ],
+        "Next": 3
+       },
+       "After": {
+        "Title": "Today",
+        "Todos": [],
+        "Next": 3
+       },
+       "Reply": {
+        "success": true,
+        "errors": {},
+        "action": "clear"
+       }
+      }
+     },
+     "Rules": {
+      "m": {
+       "Source": "example",
+       "Value": [
+        {"Rule": "m6", "At": "Page", "Applied": true, "Because": "", "Code": {"File": "mount.go", "Func": "liveHandler.handleWebSocket", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/mount.go#L1073"}}
+       ]
+      },
+      "r": {
+       "Source": "example",
+       "Value": [
+        {"Rule": "r5", "At": "Page", "Applied": true, "Because": "The method returned no error.", "Code": {"File": "mount.go", "Func": "liveHandler.handleWebSocket", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/mount.go#L1090"}}
+       ]
+      }
+     }
+    },
+    "data": {
+     "Data": {
+      "Source": "example",
+      "Value": {
+       "Names": {
+        "Title": "Today",
+        "Todos": [],
+        "Next": 3
+       }
+      }
+     },
+     "Rules": {
+      "d": {
+       "Source": "example",
+       "Value": [
+        {"Rule": "d2", "At": "Page", "Applied": true, "Because": "State is a struct.", "Code": {"File": "internal/context/data.go", "Func": "buildDataMapWithContext", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/context/data.go#L134"}}
+       ]
+      }
+     }
+    },
+    "build": {
+     "Data": {
+      "Source": "example",
+      "Value": {
+       "Tree": {
+        "0": "Today",
+        "1": "0",
+        "2": {
+         "s": [
+          "<li class=\"empty\">Nothing to do</li>"
+         ]
+        },
+        "s": [
+         "<h1>",
+         "</h1><p>",
+         " to do</p><ul>",
+         "</ul><form name=\"add\"><input name=\"text\"><button>Add</button></form><button name=\"tidy\">Clear done and sort</button><button name=\"clear\">Remove all</button>"
+        ]
+       }
+      }
+     },
+     "Rules": {
+      "n": {
+       "Source": "example",
+       "Value": [
+        {"Rule": "n1", "At": "List", "Applied": true, "Because": "The list has no rows.", "Code": {"File": "internal/parse/range.go", "Func": "handleEmptyRange", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/parse/range.go#L77"}}
+       ]
+      },
+      "k": {
+       "Source": "example",
+       "None": true
+      }
+     },
+     "Check": {
+      "Source": "example",
+      "Value": {
+       "OK": true
+      }
+     }
+    },
+    "diff": {
+     "Data": {
+      "Source": "example",
+      "Value": {
+       "Old": {
+        "0": "Today",
+        "1": "2",
+        "2": {
+         "d": [
+          {
+           "0": "3",
+           "1": "3",
+           "2": "Ship it",
+           "3": ""
+          },
+          {
+           "0": "1",
+           "1": "1",
+           "2": "Write docs",
+           "3": ""
+          }
+         ],
+         "m": {
+          "idKey": "0"
+         },
+         "s": [
+          "<li data-key=\"",
+          "\" data-id=\"",
+          "\" lvt-on:click=\"toggle\">",
+          "",
+          "</li>"
+         ]
+        },
+        "s": [
+         "<h1>",
+         "</h1><p>",
+         " to do</p><ul>",
+         "</ul><form name=\"add\"><input name=\"text\"><button>Add</button></form><button name=\"tidy\">Clear done and sort</button><button name=\"clear\">Remove all</button>"
+        ]
+       },
+       "Changes": {
+        "1": "0",
+        "2": {
+         "s": [
+          "<li class=\"empty\">Nothing to do</li>"
+         ]
+        }
+       }
+      }
+     },
+     "Rules": {
+      "c": {
+       "Source": "example",
+       "Value": [
+        {"Rule": "c3", "At": "Title", "Applied": true, "Because": "\"Today\" = \"Today\"", "Code": {"File": "internal/diff/tree_compare.go", "Func": "compareDynamicSegments", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/diff/tree_compare.go#L169"}},
+        {"Rule": "c8", "At": "Count", "Applied": true, "Because": "2 became 0.", "Code": {"File": "internal/diff/tree_compare.go", "Func": "handleChangedField", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/diff/tree_compare.go#L333"}},
+        {
+         "Rule": "c5",
+         "At": "List",
+         "Applied": true,
+         "Because": "The list became the {{else}} part, and this part has different HTML.",
+         "Code": {"File": "internal/diff/tree_compare.go", "Func": "handleNestedTreeNodes", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/diff/tree_compare.go#L408"}
+        }
+       ]
+      },
+      "x": {
+       "Source": "example",
+       "None": true
+      },
+      "l": {
+       "Source": "example",
+       "None": true
+      },
+      "j": {
+       "Source": "example",
+       "None": true
+      }
+     },
+     "Check": {
+      "Source": "example",
+      "Value": {
+       "OK": true
+      }
+     }
+    },
+    "encode": {
+     "Data": {
+      "Source": "example",
+      "Value": {
+       "Bytes": 144,
+       "Message": "{\"tree\":{\"1\":\"0\",\"2\":{\"s\":[\"\\u003cli class=\\\"empty\\\"\\u003eNothing to do\\u003c/li\\u003e\"]}},\"meta\":{\"success\":true,\"errors\":{},\"action\":\"clear\"}}"
+      }
+     },
+     "Rules": {
+      "i": {
+       "Source": "example",
+       "Value": [
+        {"Rule": "i2", "At": "Page", "Applied": true, "Because": "", "Code": {"File": "internal/send/statics.go", "Func": "InternStatics", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/send/statics.go#L54"}}
+       ]
+      }
+     },
+     "Check": {
+      "Source": "example",
+      "Value": {
+       "OK": true
+      }
+     }
+    },
+    "retain": {
+     "Data": {
+      "Source": "example",
+      "Value": {
+       "Tree": {
+        "0": "Today",
+        "1": "0",
+        "2": {
+         "s": [
+          "<li class=\"empty\">Nothing to do</li>"
+         ]
+        },
+        "s": [
+         "<h1>",
+         "</h1><p>",
+         " to do</p><ul>",
+         "</ul><form name=\"add\"><input name=\"text\"><button>Add</button></form><button name=\"tidy\">Clear done and sort</button><button name=\"clear\">Remove all</button>"
+        ]
+       },
+       "Forms": {
+        "2": "the {{else}} part"
+       }
+      }
+     },
+     "Rules": {
+      "p": {
+       "Source": "example",
+       "Value": [
+        {"Rule": "p4", "At": "Page", "Applied": true, "Because": "", "Code": {"File": "template.go", "Func": "Template.generateDiffBasedTree", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/template.go#L1858"}}
+       ]
+      },
+      "q": {
+       "Source": "example",
+       "None": true
+      }
+     }
+    },
+    "down": {
+     "Data": {
+      "Source": "example",
+      "Value": {
+       "Transport": "websocket",
+       "Bytes": 144,
+       "Message": "{\"tree\":{\"1\":\"0\",\"2\":{\"s\":[\"\\u003cli class=\\\"empty\\\"\\u003eNothing to do\\u003c/li\\u003e\"]}},\"meta\":{\"success\":true,\"errors\":{},\"action\":\"clear\"}}"
+      }
+     },
+     "Rules": {
+      "t": {
+       "Source": "example",
+       "Value": [
+        {"Rule": "t3", "At": "Page", "Applied": true, "Because": "The WebSocket is open and the queue has space.", "Code": {"File": "internal/session/registry.go", "Func": "Connection.Send", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.6/internal/session/registry.go#L276"}}
+       ]
+      }
+     }
+    },
+    "decode": {
+     "Data": {
+      "Source": "example",
+      "Value": {
+       "Changes": {
+        "1": "0",
+        "2": {
+         "s": [
+          "<li class=\"empty\">Nothing to do</li>"
+         ]
+        }
+       }
+      }
+     },
+     "Rules": {
+      "o": {
+       "Source": "example",
+       "Value": [
+        {"Rule": "o5", "At": "Page", "Applied": true, "Because": "The message is an update of the page.", "Code": {"File": "livetemplate-client.ts", "Func": "handleWebSocketPayload", "URL": "https://github.com/livetemplate/client/blob/v0.39.6/livetemplate-client.ts#L745"}}
+       ]
+      }
+     }
+    },
+    "merge": {
+     "Data": {
+      "Source": "example",
+      "Value": {
+       "Before": {
+        "0": "Today",
+        "1": "2",
+        "2": {
+         "d": [
+          {
+           "0": "1",
+           "1": "1",
+           "2": "Write docs",
+           "3": ""
+          },
+          {
+           "0": "3",
+           "1": "3",
+           "2": "Ship it",
+           "3": ""
+          }
+         ],
+         "m": {
+          "idKey": "0"
+         },
+         "s": [
+          "<li data-key=\"",
+          "\" data-id=\"",
+          "\" lvt-on:click=\"toggle\">",
+          "",
+          "</li>"
+         ]
+        },
+        "s": [
+         "<h1>",
+         "</h1><p>",
+         " to do</p><ul>",
+         "</ul><form name=\"add\"><input name=\"text\"><button>Add</button></form><button name=\"tidy\">Clear done and sort</button><button name=\"clear\">Remove all</button>"
+        ]
+       },
+       "After": {
+        "0": "Today",
+        "1": "0",
+        "2": {
+         "s": [
+          "<li class=\"empty\">Nothing to do</li>"
+         ]
+        },
+        "s": [
+         "<h1>",
+         "</h1><p>",
+         " to do</p><ul>",
+         "</ul><form name=\"add\"><input name=\"text\"><button>Add</button></form><button name=\"tidy\">Clear done and sort</button><button name=\"clear\">Remove all</button>"
+        ]
+       }
+      }
+     },
+     "Rules": {
+      "u": {
+       "Source": "example",
+       "Value": [
+        {"Rule": "u2", "At": "Count", "Applied": true, "Because": "", "Code": {"File": "state/tree-renderer.ts", "Func": "applyUpdate", "URL": "https://github.com/livetemplate/client/blob/v0.39.6/state/tree-renderer.ts#L271"}},
+        {"Rule": "u4", "At": "List", "Applied": true, "Because": "A list became a usual part of the page.", "Code": {"File": "state/tree-renderer.ts", "Func": "deepMergeTreeNodes", "URL": "https://github.com/livetemplate/client/blob/v0.39.6/state/tree-renderer.ts#L411"}}
+       ]
+      },
+      "v": {
+       "Source": "example",
+       "None": true
+      }
+     },
+     "Check": {
+      "Source": "example",
+      "Value": {
+       "OK": true
+      }
+     }
+    },
+    "render": {
+     "Data": {
+      "Source": "example",
+      "Value": {
+       "HTML": "<h1>Today</h1><p>0 to do</p><ul><li class=\"empty\">Nothing to do</li></ul>"
+      }
+     },
+     "Rules": {
+      "w": {
+       "Source": "example",
+       "Value": [
+        {"Rule": "w6", "At": "Title", "Applied": true, "Because": "", "Code": {"File": "state/tree-renderer.ts", "Func": "renderValue", "URL": "https://github.com/livetemplate/client/blob/v0.39.6/state/tree-renderer.ts#L741"}},
+        {"Rule": "w6", "At": "Count", "Applied": true, "Because": "", "Code": {"File": "state/tree-renderer.ts", "Func": "renderValue", "URL": "https://github.com/livetemplate/client/blob/v0.39.6/state/tree-renderer.ts#L741"}},
+        {"Rule": "w5", "At": "List", "Applied": true, "Because": "", "Code": {"File": "state/tree-renderer.ts", "Func": "renderValue", "URL": "https://github.com/livetemplate/client/blob/v0.39.6/state/tree-renderer.ts#L690"}}
+       ]
+      }
+     },
+     "Check": {
+      "Source": "example",
+      "Value": {
+       "OK": true
+      }
+     }
+    },
+    "patch": {
+     "Data": {
+      "Source": "example",
+      "Value": {
+       "Changes": [
+        {
+         "type": "characterData",
+         "target": "p",
+         "added": [],
+         "removed": []
+        },
+        {
+         "type": "childList",
+         "target": "ul",
+         "added": [
+          "<li class=\"empty\">Nothing to do</li>"
+         ],
+         "removed": []
+        },
+        {
+         "type": "childList",
+         "target": "ul",
+         "added": [],
+         "removed": [
+          "<li data-key=\"1\" data-id=\"1\" lvt-on:click=\"toggle\">Write docs</li>"
+         ]
+        },
+        {
+         "type": "childList",
+         "target": "ul",
+         "added": [],
+         "removed": [
+          "<li data-key=\"3\" data-id=\"3\" lvt-on:click=\"toggle\">Ship it</li>"
+         ]
+        }
+       ]
+      }
+     },
+     "Rules": {
+      "y": {
+       "Source": "example",
+       "None": true
+      },
+      "z": {
+       "Source": "example",
+       "Value": [
+        {"Rule": "z3", "At": "Page", "Applied": true, "Because": "The message contains no list changes.", "Code": {"File": "livetemplate-client.ts", "Func": "updateDOM", "URL": "https://github.com/livetemplate/client/blob/v0.39.6/livetemplate-client.ts#L2472"}}
+       ]
+      },
+      "h": {
+       "Source": "example",
+       "Value": [
+        {"Rule": "h4", "At": "Count", "Applied": true, "Because": "The paragraph is not a field.", "Code": {"File": "livetemplate-client.ts", "Func": "updateDOM", "URL": "https://github.com/livetemplate/client/blob/v0.39.6/livetemplate-client.ts#L2420"}},
+        {"Rule": "h4", "At": "List", "Applied": true, "Because": "The ul is not a field. Its rows go, and the row \"Nothing to do\" comes.", "Code": {"File": "livetemplate-client.ts", "Func": "updateDOM", "URL": "https://github.com/livetemplate/client/blob/v0.39.6/livetemplate-client.ts#L2420"}}
+       ]
+      }
+     },
+     "Check": {
+      "Source": "example",
+      "Value": {
+       "OK": true
+      }
+     }
+    }
+   },
+   "Sizes": {
+    "Source": "example",
+    "Value": [
+     {"Label": "changes", "Bytes": 82},
+     {"Label": "the reply to the click", "Bytes": 62}
+    ]
+   },
+   "Unchanged": {
+    "Source": "example",
+    "Value": 0
+   },
+   "Before": {
+    "Source": "example",
+    "Value": "<h1>Today</h1><p>2 to do</p><ul><li data-key=\"1\" data-id=\"1\" lvt-on:click=\"toggle\">Write docs</li><li data-key=\"3\" data-id=\"3\" lvt-on:click=\"toggle\">Ship it</li></ul>"
+   },
+   "After": {
+    "Source": "example",
+    "Value": "<h1>Today</h1><p>0 to do</p><ul><li class=\"empty\">Nothing to do</li></ul>"
+   },
+   "Correct": {
+    "Source": "example",
+    "Value": "<h1>Today</h1><p>0 to do</p><ul><li class=\"empty\">Nothing to do</li></ul>"
+   },
+   "Verdict": {
+    "Source": "example",
+    "Value": "correct"
+   },
+   "Fault": {
+    "Source": "example",
+    "None": true
+   },
+   "Extra": {
+    "Source": "example",
+    "None": true
+   }
+  }
+ ]
+}
