@@ -217,13 +217,13 @@ The brief's decisions of 2026-12-20 stay. M0b is its own step after M0, and the 
 
 **Phase E: the always-on copy.**
 - Audit: on the dev machine, `systemctl --user list-units --type=service` names the existing demo unit. Copy its `Restart` and `RestartSec` settings. Done: `Restart=always`, `RestartSec=5`, and `StartLimitIntervalSec=0`, because the private address appears only some seconds after a boot. The machine has a public address, so the bind address matters. Chrome in Docker finds the machine by its name.
-- [ ] `/simplify` on the update script.
-- [ ] The service starts the command with `--host` and each name that the owner uses for the machine, because the page refuses other names. `TestRunningCopy` opens the page with such a name, and not with the IP address.
-- [ ] `systemctl --user is-enabled` prints `enabled` for the service and the timer, and `loginctl show-user` prints `Linger=yes`.
-- [ ] `ss -ltn` shows the port 8091 only on the private network address, and no `*:8091` or `0.0.0.0:8091`.
-- [ ] On the dev machine, after `systemctl --user restart update-flow-example.service`, `cd e2e/inspect && INSPECT_URL=<the address> GOWORK=off go test -run TestRunningCopy` reads the merged core and client commits in the rendered page. `INSPECT_WANT` gives the commits, and `INSPECT_WAIT` the time to wait. With no `INSPECT_URL`, the test skips, so CI skips it.
+- [x] `/simplify` on the update script.
+- [x] The service starts the command with `--host` and each name that the owner uses for the machine, because the page refuses other names. `TestRunningCopy` opens the page with such a name, and not with the IP address.
+- [x] `systemctl --user is-enabled` prints `enabled` for the service and the timer, and `loginctl show-user` prints `Linger=yes`.
+- [x] `ss -ltn` shows the port 8091 only on the private network address, and no `*:8091` or `0.0.0.0:8091`.
+- [x] On the dev machine, after `systemctl --user restart update-flow-example.service`, `cd e2e/inspect && INSPECT_URL=<the address> GOWORK=off go test -run TestRunningCopy` reads the merged core and client commits in the rendered page. `INSPECT_WANT` gives the commits, and `INSPECT_WAIT` the time to wait. With no `INSPECT_URL`, the test skips, so CI skips it.
 - [ ] After a merge into main, `TestRunningCopy` reads the new commit within 10 minutes. Run the update script on a test branch with a build error. Then `journalctl --user -u update-flow-example-update` shows the failure, and `TestRunningCopy` reads "behind" and the old commit.
-- Learn, Phase E:
+- Learn, Phase E: a commit that does not compile and a commit that stops at start were both tested in a temporary clone. In both cases the old copy ran again, the log named the failure, and the page showed "behind" with the old commits. After a failure, the script tries the same commits again only after an hour.
 
 ## Constraints
 
