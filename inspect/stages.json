@@ -180,7 +180,7 @@
     "Title": "What changed in this slot?",
     "Mode": "first",
     "Rules": [
-     {"ID": "c0", "When": "The server has no copy to compare with", "Then": "do not compare, and send the full tree", "Code": {"File": "template.go", "Func": "Template.buildTreeAndTitle"}},
+     {"ID": "c0", "When": "The server has no copy to compare with", "Then": "send the full tree", "Code": {"File": "template.go", "Func": "Template.buildTreeAndTitle"}},
      {"ID": "c3", "When": "The two values are equal", "Then": "send nothing", "Code": {"File": "internal/diff/tree_compare.go", "Func": "compareDynamicSegments"}},
      {"ID": "c4", "When": "The old value and the new value are lists", "Then": "use the list rules", "Code": {"File": "internal/diff/tree_compare.go", "Func": "handleChangedField"}},
      {"ID": "c5", "When": "The HTML around the values changed", "Then": "send this part again", "Code": {"File": "internal/diff/tree_compare.go", "Func": "handleNestedTreeNodes"}},
@@ -217,7 +217,7 @@
     "Title": "Which values of a changed row does the server send?",
     "Mode": "first",
     "Rules": [
-     {"ID": "j1", "When": "The server copy has only a hash of the row", "Then": "send all the values of the row, but not a key that is one value", "Code": {"File": "internal/diff/range_ops.go", "Func": "generateStreamUpdateOps"}},
+     {"ID": "j1", "When": "The server copy has only a hash of the row", "Then": "send all values of the row, except its key", "Code": {"File": "internal/diff/range_ops.go", "Func": "generateStreamUpdateOps"}},
      {"ID": "j2", "When": "The server copy has the full row", "Then": "send only the values that changed", "Code": {"File": "internal/diff/range_ops.go", "Func": "generateKeptItemUpdateOps"}}
     ]
    }

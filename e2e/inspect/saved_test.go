@@ -466,7 +466,7 @@ func upToM2(r inspect.Record) inspect.Record {
 		}
 		out.Stages[id] = s
 	}
-	out.Before, out.After, out.Correct, out.Verdict, out.Sizes, out.Number = r.Before, r.After, r.Correct, r.Verdict, r.Sizes, r.Number
+	out.Before, out.After, out.Correct, out.Verdict, out.Sizes, out.Number, out.Unchanged = r.Before, r.After, r.Correct, r.Verdict, r.Sizes, r.Number, r.Unchanged
 	return out
 }
 

@@ -1,0 +1,167 @@
+# example
+
+update 1: Open the page, 711 bytes
+  The page is correct.
+  c0 sent: the full tree
+     because the server has no copy yet
+  slot 2, the list in <ul>: 209 bytes
+  slot 0, the text in <h1>: 7 bytes
+  slot 1, the text in <p>: 3 bytes
+  HTML of the template: 353 bytes
+  reply and number: 139 bytes
+
+update 2: add, 122 bytes
+  The page is correct.
+  slot 2, the list in <ul>: 48 bytes
+    l3 sent: add the row
+       because row "3" is not in the old list
+  slot 1, the text in <p>: 3 bytes
+    c8 sent: the new value
+       because the value changed
+  reply and number: 71 bytes
+  1 slot not sent: equal
+
+update 3: toggle, 128 bytes
+  The page is correct.
+  24 bytes did not change.
+  slot 2, the list in <ul>: 59 bytes
+    l2 sent: update the row
+       because a value in row "2" changed
+    j1 sent: all values of the row, except its key
+       because the server has only a hash of each row
+  reply and number: 69 bytes
+  2 slots not sent: equal
+
+update 4: tidy, 102 bytes
+  The page is correct.
+  slot 2, the list in <ul>: 27 bytes
+    l1 sent: remove the row
+       because row "2" is not in the new list
+    l4 sent: the new order
+       because rows "1", "3" stay
+       their new order is "3", "1"
+  slot 1, the text in <p>: 3 bytes
+    c8 sent: the new value
+       because the value changed
+  reply and number: 72 bytes
+  1 slot not sent: equal
+
+update 5: clear, 144 bytes
+  The page is correct.
+  slot 2, the part in <ul>: 68 bytes
+    c5 sent: this part again
+       because the old value was a list, and the new value is not
+  slot 1, the text in <p>: 3 bytes
+    c8 sent: the new value
+       because the value changed
+  reply and number: 73 bytes
+  1 slot not sent: equal
+
+# bug-622
+
+update 1: Open the page, 711 bytes
+  The page is correct.
+  c0 sent: the full tree
+     because the server has no copy yet
+  slot 2, the list in <ul>: 209 bytes
+  slot 0, the text in <h1>: 7 bytes
+  slot 1, the text in <p>: 3 bytes
+  HTML of the template: 353 bytes
+  reply and number: 139 bytes
+
+update 2: add, 122 bytes
+  The page is correct.
+  slot 2, the list in <ul>: 48 bytes
+    l3 sent: add the row
+       because row "3" is not in the old list
+  slot 1, the text in <p>: 3 bytes
+    c8 sent: the new value
+       because the value changed
+  reply and number: 71 bytes
+  1 slot not sent: equal
+
+update 3: toggle, 128 bytes
+  The page is correct.
+  24 bytes did not change.
+  slot 2, the list in <ul>: 59 bytes
+    l2 sent: update the row
+       because a value in row "2" changed
+    j1 sent: all the values of the row
+       because the server has only a hash of each row
+  reply and number: 69 bytes
+  2 slots not sent: equal
+
+update 4: tidy, 86 bytes
+  THE PAGE IS WRONG.
+  ul > li[data-key="1"] is in the wrong place
+  slot 2, the list in <ul>: 11 bytes
+    l1 sent: remove the row
+       because row "2" is not in the new list
+    l4 NOT sent: the new order
+       rows "1", "3" stay
+       their new order is "3", "1"
+       row "2" is only in the old list
+  slot 1, the text in <p>: 3 bytes
+    c8 sent: the new value
+       because the value changed
+  reply and number: 72 bytes
+  1 slot not sent: equal
+
+update 5: clear, 144 bytes
+  The page is correct.
+  slot 2, the part in <ul>: 68 bytes
+    c5 sent: this part again
+       because the old value was a list, and the new value is not
+  slot 1, the text in <p>: 3 bytes
+    c8 sent: the new value
+       because the value changed
+  reply and number: 73 bytes
+  1 slot not sent: equal
+
+# bug-622, update 4, all rules
+
+update 4: tidy, 86 bytes
+  THE PAGE IS WRONG.
+  ul > li[data-key="1"] is in the wrong place
+  slot 2, the list in <ul>: 11 bytes
+    c4: use the list rules
+       because the slot contains the same list
+    x9: no: send only the changes
+    l1 sent: remove the row
+       because row "2" is not in the new list
+    l2 NOT sent: update the row
+       no row that stays has a changed value
+    l3 NOT sent: add the row
+       no row is new
+    l4 NOT sent: the new order
+       rows "1", "3" stay
+       their new order is "3", "1"
+       row "2" is only in the old list
+  slot 1, the text in <p>: 3 bytes
+    c8 sent: the new value
+       because the value changed
+  reply and number: 72 bytes
+  1 slot not sent: equal
+  e2 yes: use the name of the button
+  g9 yes: send the action
+  s3 yes: send the message through the WebSocket
+  m6 yes: run the action
+  r5 yes: use the new data
+  d2 yes: copy the fields and call the methods that the template names
+  n2 yes: build each row
+  k2 yes: use this value
+  i2 yes: write the HTML in its location
+  p4 yes: keep the new tree
+  q5 yes: yes: keep the key and a hash of each row, and the form of one row
+  t3 yes: put the message in the queue
+  o5 yes: it is an update
+  u2 yes: replace the text
+  u1 yes: change the rows of the list
+  v1 yes: delete the row with this key
+  w6 yes: write the text
+  w6 yes: write the text
+  w2 yes: write a placeholder
+  y8 yes: yes: change only these rows
+  z7 yes: change the rows and the elements around them
+  h4 yes: change the element
+  h4 yes: change the element

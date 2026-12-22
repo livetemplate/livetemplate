@@ -3025,7 +3025,13 @@
    "Extra": {
     "Source": "example",
     "None": true
-   }
+   },
+   "Differences": [
+    {
+     "Path": "ul > li[data-key=\"1\"]",
+     "Kind": "place"
+    }
+   ]
   },
   {
    "Version": 2,
