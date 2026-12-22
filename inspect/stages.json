@@ -217,7 +217,7 @@
     "Title": "Which values of a changed row does the server send?",
     "Mode": "first",
     "Rules": [
-     {"ID": "j1", "When": "The server copy has only a hash of the row", "Then": "send all values of the row, except its key", "Code": {"File": "internal/diff/range_ops.go", "Func": "generateStreamUpdateOps"}},
+     {"ID": "j1", "When": "The server copy has only a hash of the row", "Then": "send all values of the row, without a key that is one value", "Code": {"File": "internal/diff/range_ops.go", "Func": "generateStreamUpdateOps"}},
      {"ID": "j2", "When": "The server copy has the full row", "Then": "send only the values that changed", "Code": {"File": "internal/diff/range_ops.go", "Func": "generateKeptItemUpdateOps"}}
     ]
    }
@@ -269,7 +269,7 @@
      {"ID": "p0", "When": "The template returns an error", "Then": "keep the old copy, and send no message", "Code": {"File": "template.go", "Func": "Template.buildTreeAndTitle"}},
      {"ID": "p1", "When": "Build failed on the first update, or on each update since then", "Then": "keep a tree that it makes from the HTML", "Code": {"File": "template.go", "Func": "Template.generateInitialTreeWithoutRegistry"}},
      {"ID": "p5", "When": "A later Build failed", "Then": "keep the old copy, and send no message", "Code": {"File": "template.go", "Func": "Template.buildTreeAndTitle"}},
-     {"ID": "p2", "When": "This is the first update", "Then": "keep the full tree", "Code": {"File": "template.go", "Func": "Template.buildTreeAndTitle"}},
+     {"ID": "p2", "When": "This is the first update for which Build did not fail", "Then": "keep the full tree", "Code": {"File": "template.go", "Func": "Template.buildTreeAndTitle"}},
      {"ID": "p3", "When": "Nothing changed", "Then": "keep the old copy", "Code": {"File": "template.go", "Func": "Template.generateDiffBasedTree"}},
      {"ID": "p4", "When": "None of these", "Then": "keep the new tree", "Code": {"File": "template.go", "Func": "Template.generateDiffBasedTree"}}
     ]
@@ -280,7 +280,6 @@
     "Mode": "first",
     "Rules": [
      {"ID": "q1", "When": "The list is empty, or is already small", "Then": "no", "Code": {"File": "internal/diff/transition.go", "Func": "transitionRangeIfHomogeneous"}},
-     {"ID": "q2", "When": "A row is not a part of the page", "Then": "no", "Code": {"File": "internal/diff/transition.go", "Func": "transitionRangeIfHomogeneous"}},
      {"ID": "q3", "When": "A row contains a list", "Then": "no", "Code": {"File": "internal/diff/transition.go", "Func": "transitionRangeIfHomogeneous"}},
      {"ID": "q4", "When": "The rows have different HTML", "Then": "no: keep the full rows", "Code": {"File": "internal/diff/transition.go", "Func": "transitionRangeIfHomogeneous"}},
      {"ID": "q5", "When": "None of these", "Then": "yes: keep the key and a hash of each row, and the form of one row", "Code": {"File": "internal/diff/transition.go", "Func": "transitionRangeIfHomogeneous"}}
@@ -425,7 +424,6 @@
     "Mode": "first",
     "Rules": [
      {"ID": "y1", "When": "The list is not a direct part of the page", "Then": "no", "Code": {"File": "state/tree-renderer.ts", "Func": "rangesToUpdateInPlace"}},
-     {"ID": "y10", "When": "The change removes each row, and the list has an {{else}}", "Then": "no", "Code": {"File": "state/tree-renderer.ts", "Func": "rangesToUpdateInPlace"}},
      {"ID": "y3", "When": "The client does not know the HTML of a row, or a row does not start with an element", "Then": "no", "Code": {"File": "state/tree-renderer.ts", "Func": "rangesToUpdateInPlace"}},
      {"ID": "y2", "When": "The page is behind the browser copy", "Then": "no", "Code": {"File": "livetemplate-client.ts", "Func": "updateDOM"}},
      {"ID": "y4", "When": "The row has no data-key", "Then": "no", "Code": {"File": "state/range-dom-applier.ts", "Func": "canApplyTargeted"}},

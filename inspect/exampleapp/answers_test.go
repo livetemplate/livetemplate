@@ -300,6 +300,59 @@ func checkDecisions(t *testing.T, cat inspect.Catalogue, r inspect.Record, s Ste
 	if ops != nil && len(*r.Stages["diff"].Rules["l"].Value) != 4 {
 		t.Error("list l must say of each of its 4 rules if it applied")
 	}
+
+	// The other rules, from the recording.
+	first := r.ID == 1
+	applies := func(rule, at string, want bool) {
+		t.Helper()
+		if got := slices.ContainsFunc(everyDecision(r), func(d inspect.Decision) bool { return d.Rule == rule && d.At == at && d.Applied }); got != want {
+			t.Errorf("%s applied at %s is %v, want %v", rule, at, got, want)
+		}
+	}
+	for _, slot := range all {
+		_, isSent := tree[slot]
+		applies("c3", slot, !first && !isSent)
+	}
+	applies("p2", "Page", first)
+	applies("p4", "Page", !first)
+	applies("n1", "2", len(s.State.Todos) == 0)
+	if n2 := find(r, "n2"); n2.Applied && !strings.Contains(n2.Because, strconv.Itoa(len(s.State.Todos))) {
+		t.Errorf("the reason of n2 is %q, and the list has %d rows", n2.Because, len(s.State.Todos))
+	}
+	for _, rule := range []string{"x9", "u1", "y8", "w2"} {
+		applies(rule, "2", ops != nil)
+	}
+	applies("z7", "Page", ops != nil)
+	applies("z3", "Page", ops == nil)
+	if !first {
+		var click struct{ Action string }
+		if err := json.Unmarshal(s.Frames[0].Data, &click); err != nil {
+			t.Fatal(err)
+		}
+		e := map[string][2]string{"add": {"e4", "form"}, "toggle": {"e1", "li"}, "tidy": {"e2", "button"}, "clear": {"e2", "button"}}[click.Action]
+		applies(e[0], e[1], true)
+	}
+	var kept struct {
+		List struct{ D []map[string]any } `json:"2"`
+	}
+	if err := json.Unmarshal(s.FullTree, &kept); err != nil {
+		t.Fatal(err)
+	}
+	for _, row := range kept.List.D {
+		if _, isText := row["3"].(string); !isText {
+			applies("q4", "2", true)
+			if want := `"` + row["0"].(string) + `"`; !strings.Contains(find(r, "q4").Because, want) {
+				t.Errorf("the reason of q4 is %q, and row %s is different", find(r, "q4").Because, want)
+			}
+		}
+	}
+}
+
+func everyDecision(r inspect.Record) (ds []inspect.Decision) {
+	for _, d := range decisions(r) {
+		ds = append(ds, d)
+	}
+	return ds
 }
 
 // changes returns the tree of the message, and the names of its list
@@ -323,7 +376,7 @@ func changes(t *testing.T, s Step) (map[string]json.RawMessage, []string) {
 
 func checkVerdict(t *testing.T, cat inspect.Catalogue, r inspect.Record, s Step) {
 	t.Helper()
-	unchanged, total, slots := 0, 0, map[string]int{}
+	unchanged, total, slots, parts := 0, 0, map[string]int{}, map[string]int{}
 	for _, p := range *r.Sizes.Value {
 		total += p.Bytes
 		if p.Label == "did not change" {
@@ -331,6 +384,8 @@ func checkVerdict(t *testing.T, cat inspect.Catalogue, r inspect.Record, s Step)
 		}
 		if p.At != "" {
 			slots[p.At] += p.Bytes
+		} else {
+			parts[p.Label] = p.Bytes
 		}
 	}
 	tree, _ := changes(t, s)
@@ -339,24 +394,40 @@ func checkVerdict(t *testing.T, cat inspect.Catalogue, r inspect.Record, s Step)
 			t.Errorf("the sizes of slot %s add up to %d, and its value has %d bytes", id, slots[id], n)
 		}
 	}
+	var msg struct{ Meta json.RawMessage }
+	if err := json.Unmarshal(s.Frames[len(s.Frames)-1].Data, &msg); err != nil {
+		t.Fatal(err)
+	}
+	reply := len(squeeze(t, msg.Meta))
+	want := map[string]int{"the reply": reply, "the rest": total - reply}
+	for _, n := range slots {
+		want["the rest"] -= n
+	}
+	if html, ok := tree["s"]; ok {
+		want["page HTML"] = len(squeeze(t, html))
+		want["the rest"] -= want["page HTML"]
+	}
+	if !reflect.DeepEqual(parts, want) {
+		t.Errorf("the parts outside the slots are %v, want %v", parts, want)
+	}
 	if sent := s.Frames[len(s.Frames)-1].Size; total != sent {
 		t.Errorf("the sizes add up to %d, and the message has %d bytes", total, sent)
 	}
 	if *r.Unchanged.Value != unchanged {
 		t.Errorf("Unchanged is %d, and the sizes have %d", *r.Unchanged.Value, unchanged)
 	}
-	want := inspect.VerdictCorrect
+	verdict := inspect.VerdictCorrect
 	switch {
 	case s.Page != s.Expected:
-		want = inspect.VerdictWrong
+		verdict = inspect.VerdictWrong
 	case 2*unchanged > total:
-		want = inspect.VerdictTooLarge
+		verdict = inspect.VerdictTooLarge
 	}
-	if *r.Verdict.Value != want {
-		t.Errorf("the verdict is %s, want %s", *r.Verdict.Value, want)
+	if *r.Verdict.Value != verdict {
+		t.Errorf("the verdict is %s, want %s", *r.Verdict.Value, verdict)
 	}
-	if r.Fault.None != (want != inspect.VerdictWrong) || r.Extra.None != (unchanged == 0) {
-		t.Errorf("a %s update with %d unchanged bytes has fault %v and extra %v", want, unchanged, r.Fault.Value, r.Extra.Value)
+	if r.Fault.None != (verdict != inspect.VerdictWrong) || r.Extra.None != (unchanged == 0) {
+		t.Errorf("a %s update with %d unchanged bytes has fault %v and extra %v", verdict, unchanged, r.Fault.Value, r.Extra.Value)
 	}
 	for _, c := range []*inspect.Cause{r.Fault.Value, r.Extra.Value} {
 		if c == nil {
@@ -367,8 +438,9 @@ func checkVerdict(t *testing.T, cat inspect.Catalogue, r inspect.Record, s Step)
 				return slices.ContainsFunc(l.Rules, func(r inspect.Rule) bool { return r.ID == c.Rule })
 			})
 		})
-		if !known || c.Because == "" || c.Code == (inspect.Location{}) {
-			t.Errorf("the cause is %+v", *c)
+		d := find(r, c.Rule)
+		if !known || c.Because == "" || c.Code != d.Code || c.Code == (inspect.Location{}) || c == r.Fault.Value && !d.Stopped || c == r.Extra.Value && (!d.Applied || c.Rule != "j1") {
+			t.Errorf("the cause is %+v, and its rule is %+v", *c, d)
 		}
 	}
 	failed := map[string]bool{}
@@ -377,8 +449,8 @@ func checkVerdict(t *testing.T, cat inspect.Catalogue, r inspect.Record, s Step)
 			continue
 		}
 		c := *r.Stages[stage.ID].Check.Value
-		if c.OK && (c.Follows != "" || c.Got != nil || c.Want != nil) || !c.OK && want != inspect.VerdictWrong {
-			t.Errorf("the check of %s in a %s update is %+v", stage.ID, want, c)
+		if c.OK && (c.Follows != "" || c.Got != nil || c.Want != nil) || !c.OK && verdict != inspect.VerdictWrong {
+			t.Errorf("the check of %s in a %s update is %+v", stage.ID, verdict, c)
 		}
 		if c.Follows != "" && !failed[c.Follows] {
 			t.Errorf("the check of %s follows %q, which did not fail before it", stage.ID, c.Follows)
@@ -676,7 +748,7 @@ func TestRulesReached(t *testing.T) {
 		}
 	}
 	t.Logf("%d of %d rules", len(reached), total)
-	if len(reached) != 45 || total != 118 {
-		t.Errorf("the five updates get to %d of %d rules, want 45 of 118", len(reached), total)
+	if len(reached) != 45 || total != 116 {
+		t.Errorf("the five updates get to %d of %d rules, want 45 of 116", len(reached), total)
 	}
 }

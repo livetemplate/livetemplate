@@ -2,6 +2,7 @@ package inspect
 
 import (
 	"encoding/json"
+	"io"
 	"reflect"
 	"strings"
 	"testing"
@@ -36,11 +37,7 @@ func TestTextOfAnotherApp(t *testing.T) {
 		}},
 		Stages: map[string]Stage{"click": data(ClickData{Action: "sell\x1b[2J"}), "build": data(map[string]any{"Tree": tree}), "diff": diff},
 	}
-	var b strings.Builder
-	if err := WriteText(&b, Stages(), r, false); err != nil {
-		t.Fatal(err)
-	}
-	const want = `update 7 of "list\n": "sell\x1b[2J"
+	checkText(t, r, false, `update 7 of "list\n": "sell\x1b[2J"
   The page was not compared.
   The browser did not answer in 5 seconds.
   1 place not compared, because the browser keeps them.
@@ -51,7 +48,69 @@ func TestTextOfAnotherApp(t *testing.T) {
   slot 0, the text in title of <p>: 1 byte
   2 slots more: 2 bytes
   1 slot not sent: equal
-`
+`)
+
+	// A bug can stop the only change of a slot, or stand in a small slot. A
+	// list in a row says where it is. A made-up reason starts no new line.
+	verdict, big := VerdictWrong, func(at string) Size { return Size{At: at, Label: "changes", Bytes: 9} }
+	r = Record{ID: 8, Title: "tidy", Verdict: Part[string]{Value: &verdict},
+		Sizes: Part[[]Size]{Value: &[]Size{big("0"), big("1"), big("2"), {At: "3", Label: "changes", Bytes: 1}, {At: "4", Label: "changes", Bytes: 1}, {Label: "title", Bytes: 5}, {Label: "the reply", Bytes: 4}}},
+		Stages: map[string]Stage{"diff": {Rules: map[string]Part[[]Decision]{
+			"c": {Value: &[]Decision{{Rule: "c4", At: "5", Applied: true}, {Rule: "c4", At: "6", Applied: true}, {Rule: "c3", At: "7", Applied: true}, {Rule: "c8", At: "0", Applied: true, Because: "X\n  The page is correct."}}},
+			"l": {Value: &[]Decision{{Rule: "l4", At: "5", Stopped: true, Because: "It was stopped."}, {Rule: "l1", At: `3["b"].1`, Stopped: true, Because: "It was stopped."}}},
+		}}},
+	}
+	checkText(t, r, false, `update 8: tidy
+  THE PAGE IS WRONG.
+  slot 0: 9 bytes
+    c8 sent: the new value
+       "because x\n  The page is correct"
+  slot 1: 9 bytes
+  slot 2: 9 bytes
+  slot 3: 1 byte
+    l1 NOT sent in slot 3["b"].1: remove the row
+       it was stopped
+  1 slot more: 1 byte
+  slot 5: not sent
+    l4 NOT sent: the new order
+       it was stopped
+  title of the page: 5 bytes
+  reply: 4 bytes
+  1 slot not sent: equal
+`)
+	r.Stages["diff"].Rules["l"] = Part[[]Decision]{}
+	unknown := "incorrect"
+	r.Verdict.Value, r.Sizes = &unknown, Part[[]Size]{}
+	checkText(t, r, true, `update 8: tidy
+  The page was not compared.
+  slot 5: not sent
+    c4 applied: use the list rules
+       because the old value and the new value are lists
+  slot 6: not sent
+    c4 applied: use the list rules
+       because the old value and the new value are lists
+  slot 7: not sent
+    c3 applied: send nothing
+       because the two values are equal
+  slot 0: not sent
+    c8 sent: the new value
+       "because x\n  The page is correct"
+`)
+
+	// A browser can send any path.
+	tree = json.RawMessage(`{"s":["<p>","</p>"],"0":{"d":["a"],"s":["<i>","</i>"],"m":{"idKey":"0"}}}`)
+	r = Record{Sizes: Part[[]Size]{Value: &[]Size{big("9223372036854775807"), big(`0[""]`), big("x"), big("")}}, Stages: map[string]Stage{"build": data(map[string]any{"Tree": tree})}}
+	if err := WriteText(io.Discard, Stages(), r, true); err != nil {
+		t.Error(err)
+	}
+}
+
+func checkText(t *testing.T, r Record, all bool, want string) {
+	t.Helper()
+	var b strings.Builder
+	if err := WriteText(&b, Stages(), r, all); err != nil {
+		t.Fatal(err)
+	}
 	if b.String() != want {
 		t.Errorf("the text is\n%s\nwant\n%s", b.String(), want)
 	}
@@ -63,6 +122,7 @@ func TestSentences(t *testing.T) {
 		"No row is new.":                 {"no row is new"},
 		`Row "a. \"b. c" is new. It is.`: {`row "a. \"b. c" is new`, "it is"},
 		"It costs 1.5 bytes":             {"it costs 1.5 bytes"},
+		"Foo. . Élan.":                   {"foo", "élan"},
 	} {
 		if got := sentences(in); !reflect.DeepEqual(got, want) {
 			t.Errorf("%q gives %q, want %q", in, got, want)

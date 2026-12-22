@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -31,6 +32,10 @@ func WriteText(w io.Writer, stages []StageInfo, r Record, all bool) error {
 			}
 		}
 	}
+	var build struct{ Tree map[string]any }
+	if t.data("build", &build) {
+		t.tree = build.Tree
+	}
 	t.head()
 	t.verdict()
 	t.noMessage()
@@ -38,8 +43,11 @@ func WriteText(w io.Writer, stages []StageInfo, r Record, all bool) error {
 	if all {
 		for _, s := range stages {
 			for _, l := range s.Lists {
-				if s.ID != "diff" {
-					t.list(s.ID, l.ID)
+				if s.ID == "diff" {
+					continue
+				}
+				for _, d := range t.decisions(s.ID, l.ID) {
+					t.rule(2, " at "+safe(d.At), d)
 				}
 			}
 		}
@@ -53,6 +61,7 @@ type text struct {
 	r     Record
 	all   bool
 	rules map[string]Rule
+	tree  map[string]any // the new tree, which names the slots
 }
 
 func (t *text) line(depth int, format string, args ...any) {
@@ -103,19 +112,23 @@ func (t *text) verdict() {
 	if n := t.r.Unchanged.Value; n != nil && *n > 0 {
 		unchanged = count(*n, "byte") + " did not change."
 	}
-	switch v := t.r.Verdict.Value; {
-	case v == nil:
-		t.line(2, "The page was not compared.")
-	case *v == VerdictWrong:
+	verdict := ""
+	if v := t.r.Verdict.Value; v != nil {
+		verdict = *v
+	}
+	switch verdict {
+	case VerdictWrong:
 		t.line(2, "THE PAGE IS WRONG.")
 		for _, d := range t.r.Differences {
 			t.line(2, "%s %s", safe(d.Path), cmp.Or(kinds[d.Kind], "is different"))
 		}
-	default:
+	case VerdictCorrect:
 		t.line(2, "The page is correct.")
-		if *v == VerdictTooLarge {
-			unchanged = "TOO LARGE: " + unchanged
-		}
+	case VerdictTooLarge:
+		t.line(2, "The page is correct.")
+		unchanged = strings.TrimSpace("TOO LARGE. " + unchanged)
+	default:
+		t.line(2, "The page was not compared.")
 	}
 	if t.r.Note != "" {
 		t.line(2, "%s", safe(t.r.Note))
@@ -143,7 +156,7 @@ func (t *text) noMessage() {
 func (t *text) slots() {
 	bytesOf := map[string]int{}
 	var sent []string
-	html, rest := 0, 0
+	html, title, rest := 0, 0, 0
 	if t.r.Sizes.Value != nil {
 		for _, s := range *t.r.Sizes.Value {
 			switch {
@@ -154,6 +167,8 @@ func (t *text) slots() {
 				bytesOf[s.At] += s.Bytes
 			case strings.HasSuffix(s.Label, "HTML"):
 				html += s.Bytes
+			case s.Label == "title":
+				title += s.Bytes
 			default:
 				rest += s.Bytes
 			}
@@ -169,39 +184,57 @@ func (t *text) slots() {
 				best = s
 			}
 		}
-		return best
+		return cmp.Or(best, at)
 	}
-	at := map[string][]Decision{}
-	equal := 0
+	rules := map[string][]Decision{}
+	var notSent []string
 	for _, list := range []string{"c", "x", "l", "j"} {
 		for _, d := range t.decisions("diff", list) {
-			switch o := owner(d.At); {
-			case d.At == "Page" || o != "":
-				at[cmp.Or(o, d.At)] = append(at[cmp.Or(o, d.At)], d)
-			case d.Applied && list == "c":
-				equal++
+			o := owner(d.At)
+			if _, isSent := bytesOf[o]; !isSent && rules[o] == nil && o != "Page" {
+				notSent = append(notSent, o)
 			}
+			rules[o] = append(rules[o], d)
 		}
 	}
-	for _, d := range at["Page"] {
-		t.decision(2, d)
+	stopped := func(at string) bool {
+		return slices.ContainsFunc(rules[at], func(d Decision) bool { return d.Stopped })
 	}
+
+	for _, d := range rules["Page"] {
+		t.decision(2, "Page", d)
+	}
+	more, moreBytes := 0, 0
 	for i, s := range sent {
-		if i == shownSlots && !t.all {
-			more := 0
-			for _, s := range sent[i:] {
-				more += bytesOf[s]
-			}
-			t.line(2, "%s more: %s", count(len(sent)-i, "slot"), count(more, "byte"))
-			break
+		if i >= shownSlots && !t.all && !stopped(s) {
+			more++
+			moreBytes += bytesOf[s]
+			continue
 		}
 		t.line(2, "%s: %s", t.describe(s), count(bytesOf[s], "byte"))
-		for _, d := range at[s] {
-			t.decision(4, d)
+		for _, d := range rules[s] {
+			t.decision(4, s, d)
+		}
+	}
+	if more > 0 {
+		t.line(2, "%s more: %s", count(more, "slot"), count(moreBytes, "byte"))
+	}
+	equal := 0
+	for _, s := range notSent {
+		if t.all || stopped(s) {
+			t.line(2, "%s: not sent", t.describe(s))
+			for _, d := range rules[s] {
+				t.decision(4, s, d)
+			}
+		} else if slices.ContainsFunc(rules[s], func(d Decision) bool { return d.Rule == "c3" }) {
+			equal++
 		}
 	}
 	if html > 0 {
 		t.line(2, "HTML of the template: %s", count(html, "byte"))
+	}
+	if title > 0 {
+		t.line(2, "title of the page: %s", count(title, "byte"))
 	}
 	if rest > 0 {
 		number := ""
@@ -216,17 +249,21 @@ func (t *text) slots() {
 }
 
 // decision writes a rule that sent something, or that was stopped. With all,
-// it writes each rule.
-func (t *text) decision(depth int, d Decision) {
+// it writes each rule. at is the slot of the lines before it.
+func (t *text) decision(depth int, at string, d Decision) {
 	q := t.rules[d.Rule]
 	what, sends := sending(q.Then)
+	in := ""
+	if d.At != at {
+		in = " in slot " + safe(d.At)
+	}
 	switch {
 	case d.Applied && sends:
-		t.line(depth, "%s sent: %s", d.Rule, what)
+		t.line(depth, "%s sent%s: %s", safe(d.Rule), in, what)
 	case d.Stopped, !d.Applied && t.all && sends:
-		t.line(depth, "%s NOT sent: %s", d.Rule, what)
-	case t.all && d.Applied:
-		t.line(depth, "%s: %s", d.Rule, q.Then)
+		t.line(depth, "%s NOT sent%s: %s", safe(d.Rule), in, what)
+	case t.all:
+		t.rule(depth, in, d)
 	default:
 		return
 	}
@@ -238,19 +275,17 @@ func (t *text) decision(depth int, d Decision) {
 		if i == 0 && d.Applied {
 			s = "because " + s
 		}
-		t.line(depth+3, "%s", s)
+		t.line(depth+3, "%s", safe(s))
 	}
 }
 
-func (t *text) list(stage, list string) {
-	for _, d := range t.decisions(stage, list) {
-		say := "yes"
-		if !d.Applied {
-			say = "no"
-		}
-		q := t.rules[d.Rule]
-		t.line(2, "%s %s: %s", d.Rule, say, cmp.Or(q.Then, "unknown rule"))
+// rule writes a rule that sends nothing itself.
+func (t *text) rule(depth int, in string, d Decision) {
+	say := "applied"
+	if !d.Applied {
+		say = "did not apply"
 	}
+	t.line(depth, "%s %s%s: %s", safe(d.Rule), say, in, cmp.Or(t.rules[d.Rule].Then, "a rule that is not in the list"))
 }
 
 // sending returns what a rule sends, from its text in the list of rules.
@@ -277,7 +312,9 @@ func sentences(s string) []string {
 		case s[i] == '"':
 			quoted = !quoted
 		case s[i] == '.' && !quoted && (i+1 == len(s) || s[i+1] == ' '):
-			out = append(out, s[start:i])
+			if start < i {
+				out = append(out, s[start:i])
+			}
 			start = min(i+2, len(s))
 		}
 	}
@@ -285,7 +322,8 @@ func sentences(s string) []string {
 		out = append(out, s[start:])
 	}
 	for i, s := range out {
-		out[i] = strings.ToLower(s[:1]) + s[1:]
+		first, n := utf8.DecodeRuneInString(s)
+		out[i] = string(unicode.ToLower(first)) + s[n:]
 	}
 	return out
 }
@@ -309,13 +347,12 @@ func safe(s string) string {
 // describe names a slot by the HTML before it, such as "slot 2, the list in
 // <ul>", because a slot has no name yet.
 func (t *text) describe(at string) string {
-	var build struct{ Tree map[string]any }
 	name := "slot " + safe(at)
-	if !t.data("build", &build) {
+	if t.tree == nil {
 		return name
 	}
 	var html strings.Builder
-	var node any = build.Tree
+	var node any = t.tree
 	for _, step := range pathStep.FindAllStringSubmatch(at, -1) {
 		m, _ := node.(map[string]any)
 		if step[1] != "" { // the key of a row: go on with the HTML of the rows
@@ -324,9 +361,12 @@ func (t *text) describe(at string) string {
 			node = rowOf(m, key)
 			continue
 		}
-		i, _ := strconv.Atoi(step[2])
 		parts, _ := m["s"].([]any)
-		for _, p := range parts[:min(i+1, len(parts))] {
+		i, err := strconv.Atoi(step[2])
+		if err != nil || i >= len(parts) {
+			return name
+		}
+		for _, p := range parts[:i+1] {
 			s, _ := p.(string)
 			html.WriteString(s)
 		}
@@ -354,7 +394,7 @@ func rowOf(list map[string]any, key string) map[string]any {
 	field, _ := meta["idKey"].(string)
 	for _, r := range rows {
 		row, _ := r.(map[string]any)
-		if k, _ := row[field].(string); k == key {
+		if k, ok := row[field].(string); ok && k == key {
 			row["s"] = cmp.Or[any](row["s"], list["s"])
 			return row
 		}
@@ -381,8 +421,11 @@ func placeOf(html string) string {
 			}
 			return "<" + name + ">"
 		case closing:
-			if i := slices.Index(open, name); i >= 0 {
-				open = open[:len(open)-1-slices.Index(reversed(open), name)]
+			for i := len(open) - 1; i >= 0; i-- {
+				if open[i] == name {
+					open = open[:i]
+					break
+				}
 			}
 		case !slices.Contains(voidTags, name) && !strings.HasSuffix(attrs, "/"):
 			open = append(open, name)
@@ -392,10 +435,4 @@ func placeOf(html string) string {
 		return ""
 	}
 	return "<" + open[len(open)-1] + ">"
-}
-
-func reversed(s []string) []string {
-	s = slices.Clone(s)
-	slices.Reverse(s)
-	return s
 }

@@ -27,7 +27,7 @@ update 3: toggle, 128 bytes
   slot 2, the list in <ul>: 59 bytes
     l2 sent: update the row
        because a value in row "2" changed
-    j1 sent: all values of the row, except its key
+    j1 sent: all values of the row, without a key that is one value
        because the server has only a hash of each row
   reply and number: 69 bytes
   2 slots not sent: equal
@@ -124,9 +124,9 @@ update 4: tidy, 86 bytes
   THE PAGE IS WRONG.
   ul > li[data-key="1"] is in the wrong place
   slot 2, the list in <ul>: 11 bytes
-    c4: use the list rules
+    c4 applied: use the list rules
        because the slot contains the same list
-    x9: no: send only the changes
+    x9 applied: no: send only the changes
     l1 sent: remove the row
        because row "2" is not in the new list
     l2 NOT sent: update the row
@@ -140,28 +140,30 @@ update 4: tidy, 86 bytes
   slot 1, the text in <p>: 3 bytes
     c8 sent: the new value
        because the value changed
+  slot 0, the text in <h1>: not sent
+    c3 applied: send nothing
+       because the two values are equal
   reply and number: 72 bytes
-  1 slot not sent: equal
-  e2 yes: use the name of the button
-  g9 yes: send the action
-  s3 yes: send the message through the WebSocket
-  m6 yes: run the action
-  r5 yes: use the new data
-  d2 yes: copy the fields and call the methods that the template names
-  n2 yes: build each row
-  k2 yes: use this value
-  i2 yes: write the HTML in its location
-  p4 yes: keep the new tree
-  q5 yes: yes: keep the key and a hash of each row, and the form of one row
-  t3 yes: put the message in the queue
-  o5 yes: it is an update
-  u2 yes: replace the text
-  u1 yes: change the rows of the list
-  v1 yes: delete the row with this key
-  w6 yes: write the text
-  w6 yes: write the text
-  w2 yes: write a placeholder
-  y8 yes: yes: change only these rows
-  z7 yes: change the rows and the elements around them
-  h4 yes: change the element
-  h4 yes: change the element
+  e2 applied at button: use the name of the button
+  g9 applied at Page: send the action
+  s3 applied at Page: send the message through the WebSocket
+  m6 applied at Page: run the action
+  r5 applied at Page: use the new data
+  d2 applied at Page: copy the fields and call the methods that the template names
+  n2 applied at 2: build each row
+  k2 applied at 2: use this value
+  i2 applied at Page: write the HTML in its location
+  p4 applied at Page: keep the new tree
+  q5 applied at 2: yes: keep the key and a hash of each row, and the form of one row
+  t3 applied at Page: put the message in the queue
+  o5 applied at Page: it is an update
+  u2 applied at 1: replace the text
+  u1 applied at 2: change the rows of the list
+  v1 applied at 2: delete the row with this key
+  w6 applied at 0: write the text
+  w6 applied at 1: write the text
+  w2 applied at 2: write a placeholder
+  y8 applied at 2: yes: change only these rows
+  z7 applied at Page: change the rows and the elements around them
+  h4 applied at 1: change the element
+  h4 applied at 2: change the element

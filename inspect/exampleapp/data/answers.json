@@ -1877,7 +1877,7 @@
    "Value": {
     "Stage": "diff",
     "Rule": "j1",
-    "Because": "The old server copy had only a hash of each row. Thus, Diff cannot see which value changed, and it sends all the values of the row.",
+    "Because": "The old server copy had only a hash of each row. Thus, Diff cannot see which value changed, and it sends all values of the row, without the key.",
     "Code": {"File": "internal/diff/range_ops.go", "Func": "generateStreamUpdateOps"}
    }
   }

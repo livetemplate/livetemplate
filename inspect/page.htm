@@ -12,7 +12,7 @@
 :root{
   color-scheme:light;
   --desk:#e7eaee; --paper:#fdfdfe; --ink:#18213f; --soft:#4d5775; --rule:#cbd1de;
-  --server:#d8e3f6; --browser:#e0ead0; 
+  --server:#d8e3f6; --browser:#e0ead0;
   --fault:#bd0f2b; --good:#22702f; --extra:#e6a70c; --pen:#7b2a86;
   --sans:Overpass,"Segoe UI","Noto Sans",Verdana,sans-serif;
   --mono:Inconsolata,"Liberation Mono",Menlo,Consolas,monospace;
@@ -20,7 +20,7 @@
 @media (prefers-color-scheme:dark){:root{
   color-scheme:dark;
   --desk:#0b0f1a; --paper:#171d2e; --ink:#e8ecf8; --soft:#b4bdd5; --rule:#3a4562;
-  --server:#263a60; --browser:#30442f; 
+  --server:#263a60; --browser:#30442f;
   --fault:#ff8f98; --good:#7fd08a; --extra:#d89c16; --pen:#e3a9ec;
 }}
 *,*::before,*::after{box-sizing:border-box}
@@ -44,7 +44,7 @@ code{font-family:var(--mono);font-size:1.07em}
 .lk{display:inline-flex;align-items:center;min-height:44px;padding:12px 0;margin:-12px 0;font-weight:700;text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:3px}
 .lk.code{font-weight:600;flex-wrap:wrap;align-content:center;column-gap:8px;line-height:1.3;overflow-wrap:anywhere}
 .code:not(.lk){display:inline-flex;flex-wrap:wrap;column-gap:8px;font-size:13.5px;overflow-wrap:anywhere}
-.lk.code .at,.code .at{font-family:var(--mono);font-weight:400;font-size:1.03em}
+.code .at{font-family:var(--mono);font-weight:400;font-size:1.03em}
 
 /* The tool itself: its commits, the saved sets and the lines of the contract */
 #about{font-size:14px;line-height:1.4;padding:8px 40px 6px;display:flex;flex-wrap:wrap;gap:2px 26px;align-items:center}
@@ -448,7 +448,7 @@ const calm=()=>matchMedia("(prefers-reduced-motion:reduce)").matches?"auto":"smo
 const [,BASE,SET]=location.pathname.match(/^(.*\/)saved\/([^/]+)$/)||[null,location.pathname.replace(/[^/]*$/,""),null];
 const get=async p=>{const q=await fetch(BASE+p,{headers:{Accept:"application/json"}});if(!q.ok)throw new Error(p+" gave "+q.status);return q.json()};
 const NEWEST=10;
-const parse=html=>new DOMParser().parseFromString("<body>"+html,"text/html").body;
+const parse=html=>new DOMParser().parseFromString("<!DOCTYPE html><body>"+html,"text/html").body;
 const val=p=>p&&p.Value!=null?p.Value:null;
 const toCode=c=>{if(!c||!c.File)return null;const line=c.Line||(c.URL||"").split("#L")[1]||"";
   const url=/^https:\/\//.test(c.URL)?c.URL:RELEASE&&c.Line&&/\.go$/.test(c.File)?"https://github.com/livetemplate/livetemplate/blob/"+RELEASE+"/"+c.File+"#L"+c.Line:null;
@@ -605,7 +605,7 @@ const soft=t=>t.split(/(?<=,)/).flatMap((x,i)=>i?[document.createElement("wbr"),
 
 /* the changes of the page: all of them */
 function pageChanges(u){const b=readPage(u.pageBefore),a=readPage(u.pageAfter),rem=[],put=[],txt=[],attr={};
-  const item=x=>{const l=parse(x).firstElementChild;return{key:l&&l.dataset.key,text:l?l.textContent:x}};
+  const item=x=>{const l=parse("<template>"+x).firstElementChild.content.firstElementChild;return{key:l&&l.dataset.key,text:l?l.textContent:x}};
   for(const c of u.pageChanges){
     if(c.type==="childList"){rem.push(...c.removed.map(item));put.push(...c.added.map(item))}
     else if(c.type==="attributes"){const k=c.attr+" of <"+c.target+">";attr[k]=(attr[k]||0)+1}
@@ -616,7 +616,7 @@ function pageChanges(u){const b=readPage(u.pageBefore),a=readPage(u.pageAfter),r
   const out=[];
   if(rem.length)out.push({w:"Removed",p:what(rem),t:texts(rem)});
   if(put.length)out.push({w:"Added",p:what(put),t:texts(put)});
-  for(const t of txt){const r=t.match(/data-key=(\w+)/),sl=slotOfTag(t),o=r&&b&&b.rows.find(x=>x.key===r[1]),n=r&&a.rows.find(x=>x.key===r[1]);
+  for(const t of txt){const r=t.match(/\[data-key=(.+)\]$/),sl=slotOfTag(t),o=r&&b&&b.rows.find(x=>x.key===r[1]),n=r&&a.rows.find(x=>x.key===r[1]);
     if(r)out.push({w:"Changed the text of",p:"row "+r[1],t:o&&n?'"'+o.text+'" became "'+n.text+'"':""});
     else out.push({w:"Changed the text of",p:sl&&vis(T.since.slotNames)?sl.source:"<"+t+">",code:true,t:b&&sl===COUNT?'"'+b.countText+'" became "'+a.countText+'"':""})}
   for(const k in attr)out.push({w:"Changed the attribute",p:k,code:true,t:plural(attr[k],"time"),times:true});
@@ -627,8 +627,6 @@ function faultOf(u){
   if(u.fault&&vis("Fault"))return{st:stage(u.fault.stage),i:ix(u.fault.stage),f:u.fault};
   const st=T.stages.find(x=>{const c=checkOf(u,x);return c&&vis(x.check.since)&&!c.ok&&!c.follows});
   return st?{st,i:ix(st.id),f:null}:null}
-/* before the step that finds the extra data, its bytes are a part of the changes */
-const sizes=u=>{const l=[];for(const p of u.messageParts||[])if(p.unchanged&&!wasteOf(u)&&l.length)l[l.length-1]=Object.assign({},l[l.length-1],{bytes:l[l.length-1].bytes+p.bytes});else l.push(p);return l};
 const wasteOf=u=>{const st=wasteStage(u),w=st&&rec(u,st.id).waste;return w&&vis("Extra")?{st,w}:null};
 function stageState(u,st){const F=faultOf(u),after=!!F&&ix(st.id)>F.i&&!apart(st);
   if(!rec(u,st.id))return{k:"unused",w:"not used"};
@@ -697,8 +695,8 @@ function rowList(rows,o){o=o||{};if(!rows.length)return h("div",{},o.tree?EMPTY:
     return h("div",{class:"row"+(bad?" bad":"")+(o.ghost?" gh":"")},h("span",{class:"key"},r.key),h("span",{class:"tx"},hashed(r,o.ghost)),bad?h("span",{class:"tag"},"wrong place"):null)}))}
 const num=n=>h("span",{class:"num"},n," ",h("small",{},"bytes"));
 const partCls=(p,i)=>p.unchanged?"pu":"p"+(i?1:0);
-const sizeBar=u=>[h("span",{class:"bar","aria-hidden":"true",style:"display:flex"},sizes(u).map((p,i)=>h("i",{class:partCls(p,i),style:"flex:"+p.bytes}))),
-  sizes(u).map((p,i)=>h("span",{class:"lab"+(p.unchanged?" un":"")},h("i",{class:partCls(p,i)}),h("span",{},h("b",{},p.bytes)," ",p.at?[N(atName(p.at)),p.unchanged?": "+p.label:null]:p.label)))];
+const sizeBar=u=>[h("span",{class:"bar","aria-hidden":"true",style:"display:flex"},(u.messageParts||[]).map((p,i)=>h("i",{class:partCls(p,i),style:"flex:"+p.bytes}))),
+  (u.messageParts||[]).map((p,i)=>h("span",{class:"lab"+(p.unchanged?" un":"")},h("i",{class:partCls(p,i)}),h("span",{},h("b",{},p.bytes)," ",p.at?[N(atName(p.at)),p.unchanged?": "+p.label:null]:p.label)))];
 const wantOf=(u,id)=>{const st=stage(id);if(!st.check||!vis(st.check.since))return null;const c=checkOf(u,st);return c&&!c.ok&&Array.isArray(c.want)?c.want:null};
 /* a Go value of the app: a list of rows, or its text */
 const asRow=(o,i)=>{if(!o||typeof o!=="object")return{key:String(i+1),text:String(o)};
@@ -742,18 +740,23 @@ const mini={
 const SANDBOX="allow-same-origin";
 const FRAME="<style>body{margin:0;padding:6px;font:13px/1.35 system-ui,sans-serif;color:#18213f;background:#fff;overflow-wrap:break-word}*{animation:none!important;transition:none!important}h1{font-size:1.25em;margin:.2em 0}ul{padding-left:1.4em;margin:.3em 0}"+
   "[data-ins]{outline:2px solid #18213f;outline-offset:1px;background:rgba(24,33,63,.09)}[data-ins~=wrong]{outline:2.5px solid #bd0f2b;background:#fdecee}[data-ins~=removed]{text-decoration:line-through}[data-ins~=clicked]{outline:3px dashed #18213f}"+
-  "[data-ins]::after{content:' ' attr(data-ins);font:700 11px system-ui;color:#4d5775}[data-ins~=wrong]::after{color:#bd0f2b}</style>";
+  "[data-ins]::after{content:' ' attr(data-ins);font:700 11px system-ui;color:#4d5775}[data-ins~=wrong]::after{color:#bd0f2b}noscript{display:none!important}</style>";
 const keyOf=e=>e.nodeType!==1?null:e.getAttribute("data-key")??e.getAttribute("data-lvt-key");
 const kidsOf=e=>[...e.childNodes].filter(n=>n.nodeType!==8&&!(n.nodeType===3&&!n.nodeValue.trim()));
-const nameOf=e=>{const k=keyOf(e);return e.localName+(k!==null?'[data-key="'+k+'"]':e.id?"#"+e.id:e.classList[0]?"."+e.classList[0]:"")};
+const nameOf=e=>{const k=keyOf(e);return e.localName+(k!==null?'[data-key="'+k+'"]':e.getAttribute("id")?"#"+e.getAttribute("id"):e.classList[0]?"."+e.classList[0]:"")};
 const elementOf=n=>n.nodeType===1?n:n.parentElement;
 function pathOf(n){const out=[];for(let e=elementOf(n);e&&e.localName!=="body"&&out.length<3;e=e.parentElement)out.unshift(nameOf(e));return out.join(" > ")||"the page"}
 /* The pairs of equal names that keep their order: the longest common subsequence. For two very long
-   lists it is only the equal start and end. */
+   lists, only the names that occur one time in each list count, which needs no table. */
 function inOrder(a,b){const keep=new Map();let i=0,j=a.length,k=b.length;
   while(i<j&&i<k&&a[i]===b[i])keep.set(i,i++);
   while(j>i&&k>i&&a[j-1]===b[k-1])keep.set(--j,--k);
-  if((j-i)*(k-i)>4e6)return keep;
+  if((j-i)*(k-i)>4e6){
+    const once=l=>{const at=new Map();l.forEach((n,x)=>at.set(n,at.has(n)?-1:x));return at},at=once(b.slice(i,k)),mine=once(a.slice(i,j)),ends=[],from=[];
+    for(const[n,x]of mine){const y=at.get(n)??-1;if(x<0||y<0)continue;let lo=0,hi=ends.length;while(lo<hi){const m=lo+hi>>1;if(ends[m].y<y)lo=m+1;else hi=m}
+      ends[lo]={x,y,before:lo?ends[lo-1]:null}}
+    for(let e=ends[ends.length-1];e;e=e.before)keep.set(i+e.x,i+e.y);
+    return keep}
   const best=Array.from({length:j-i+1},()=>new Uint32Array(k-i+1));
   for(let x=j-i-1;x>=0;x--)for(let y=k-i-1;y>=0;y--)best[x][y]=a[i+x]===b[i+y]?best[x+1][y+1]+1:Math.max(best[x+1][y],best[x][y+1]);
   for(let x=0,y=0;x<j-i&&y<k-i;)if(a[i+x]===b[i+y])keep.set(i+x++,i+y++);else if(best[x+1][y]>=best[x][y+1])x++;else y++;
@@ -765,28 +768,34 @@ function differences(A,B){const out=[];
     for(const n of new Set([...x.getAttributeNames(),...y.getAttributeNames()]))if(x.getAttribute(n)!==y.getAttribute(n))out.push({kind:"attribute",attr:n,a:x,b:y,was:x.getAttribute(n),now:y.getAttribute(n)});
     const name=n=>n.nodeName+(keyOf(n)===null?"":" "+keyOf(n)),a=kidsOf(x),b=kidsOf(y),na=a.map(name),nb=b.map(name),pair=inOrder(na,nb),taken=new Set(pair.values()),moved=new Map();
     b.forEach((n,j)=>{if(!taken.has(j)&&keyOf(n)!==null)moved.set(nb[j],j)});
-    a.forEach((n,i)=>{if(pair.has(i))return;const j=moved.get(na[i]);if(j===undefined){out.push({kind:"gone",a:n});return}
+    a.forEach((n,i)=>{if(pair.has(i))return;const j=moved.get(na[i]);if(j===undefined){out.push(n.nodeType===3?{kind:"text",a:n,b:y,was:n.nodeValue,now:""}:{kind:"gone",a:n});return}
       moved.delete(na[i]);pair.set(i,j);taken.add(j);out.push({kind:"moved",a:n,b:b[j]})});
-    b.forEach((n,j)=>{if(!taken.has(j))out.push({kind:"new",b:n})});
+    b.forEach((n,j)=>{if(!taken.has(j))out.push(n.nodeType===3?{kind:"text",a:x,b:n,was:"",now:n.nodeValue}:{kind:"new",b:n})});
     for(const[i,j]of pair)walk(a[i],b[j])};
   walk(A,B);return out}
 const markIt=(n,w)=>{const e=n&&elementOf(n);if(e&&e.localName!=="body")e.setAttribute("data-ins",[...new Set([...(e.getAttribute("data-ins")||"").split(" "),w])].join(" ").trim())};
 /* The element of the click: the control with the name of the action, or the element with that action and data. */
 function markClick(body,c){if(!c)return;
   const q=[...body.querySelectorAll("*")].filter(e=>e.getAttribute("name")===c.action||e.getAttributeNames().some(n=>n.startsWith("lvt-on:")&&e.getAttribute(n)===c.action)),id=c.data&&c.data.id;
-  const e=q.find(e=>id!=null&&(e.dataset.id===String(id)||keyOf(e)===String(id)))||(q.length===1?q[0]:null);if(!e)return;
+  const hidden=e=>{const f=e.closest("form"),i=f&&f.querySelector('input[name="id"]');return i&&i.getAttribute("value")};
+  const e=q.find(e=>id!=null&&[e.dataset.id,keyOf(e),hidden(e)].includes(String(id)))||(q.length===1?q[0]:null);if(!e)return;
   for(const f of e.querySelectorAll("input[name],textarea[name]")){const v=(c.data||{})[f.getAttribute("name")];if(typeof v==="string")f.localName==="input"?f.setAttribute("value",v):f.textContent=v}
   markIt(e,"clicked")}
 const cut=t=>{t=String(t??"nothing").replace(/\s+/g," ").trim();return t.length>70?t.slice(0,67)+"...":t};
 const tell=(d,wrong)=>{const at=C(pathOf(d.a||d.b));
   if(d.kind==="text"||d.kind==="attribute"){const what=d.attr?" "+d.attr:"";return wrong?[at,what+' is "'+cut(d.was)+'". Correct: "'+cut(d.now)+'".']:[at,what+' was "'+cut(d.was)+'" and is "'+cut(d.now)+'".']}
   return[at,{gone:wrong?" must not be there.":" is gone.",new:wrong?" is missing.":" is new.",moved:wrong?" is in the wrong place.":" moved."}[d.kind]]};
-function appPage(html,role,u){const body=parse(html),wrong=u.verdict==="wrong",other=t=>t==null?null:parse(t),before=other(u.pageBefore),after=other(u.pageAfter),correct=other(u.pageCorrect);let list=[];
+function compared(html,role,u){const body=parse(html),wrong=u.verdict==="wrong";let list=[];
+  const to=t=>t==null?null:parse(t),before=role==="after"&&!wrong?to(u.pageBefore):null,after=role!=="after"?to(u.pageAfter):null,correct=role==="after"&&wrong?to(u.pageCorrect):null;
   if(role==="before"){if(after)differences(body,after).forEach(d=>d.kind==="gone"&&markIt(d.a,"removed"));markClick(body,u.clickMessage)}
-  else if(role==="after"&&wrong&&correct){list=differences(body,correct);list.forEach(d=>markIt(d.a,"wrong"))}
-  else if(role==="after"&&before){list=differences(before,body);list.forEach(d=>markIt(d.b,{text:"changed",attribute:"changed"}[d.kind]||d.kind))}
-  else if(role==="correct"&&after)differences(after,body).forEach(d=>markIt(d.b,"correct"));
-  const f=h("iframe",{class:"app",sandbox:SANDBOX,tabindex:-1,title:"The page of the app: "+role,srcdoc:FRAME+body.innerHTML});
+  else if(correct){list=differences(body,correct);list.forEach(d=>markIt(d.a,"wrong"))}
+  else if(before){list=differences(before,body);list.forEach(d=>markIt(d.b,{text:"changed",attribute:"changed"}[d.kind]||d.kind))}
+  else if(after)differences(after,body).forEach(d=>markIt(d.b,"correct"));
+  return{srcdoc:FRAME+body.innerHTML,list}}
+/* A record does not change its pages, so each page is compared one time. */
+function appPage(html,role,u){if(html==null)return h("div",{class:"hole"},role==="correct"?"The server did not make this page.":"The browser did not send this page.");
+  const{srcdoc,list}=(u.compared??={})[role]??=compared(html,role,u),wrong=u.verdict==="wrong";
+  const f=h("iframe",{class:"app",sandbox:SANDBOX,tabindex:-1,title:"The page of the app: "+role,srcdoc});
   f.addEventListener("load",()=>{const d=f.contentDocument;if(!d||!d.body)return;d.body.inert=true;f.style.height=Math.min(d.documentElement.scrollHeight+4,innerWidth<700?260:340)+"px";
     const m=d.querySelector("[data-ins]");if(m)d.documentElement.scrollTop=Math.max(0,m.getBoundingClientRect().top-40)});
   return[f,list.length?h("ul",{class:"dl"},list.slice(0,4).map(d=>h("li",{},tell(d,wrong))),list.length>4?h("li",{class:"soft"},plural(list.length-4,"more difference")+"."):null):null]}
@@ -976,10 +985,10 @@ function drawLoop(u){
   const loop=$("#loop"),kids=[s("svg",{"aria-hidden":"true",class:"land"}),s("svg",{"aria-hidden":"true",class:"track"}),drawBand(u)];
   const hole=k=>h("div",{class:"hole"},h("span",{class:"pen"},stepName(T.since[k])));
   const page=(id,title,k,f)=>h("div",{id,class:"pgc"},h("h3",{},title,src(T.since[k])),vis(T.since[k])?f():hole(k));
-  const diff=u.verdict==="wrong";
-  kids.push(page("pBefore","Page before","pageBefore",()=>!u.pageBefore?h("div",{class:"hole"},"The browser did not send this page."):[appPage(u.pageBefore,"before",u),lateNote(u)]));
+  const same=u.verdict==="correct"||u.verdict==="too-large";
+  kids.push(page("pBefore","Page before","pageBefore",()=>[appPage(u.pageBefore,"before",u),lateNote(u)]));
   kids.push(page("pAfter","Page after","pageAfter",()=>appPage(u.pageAfter,"after",u)));
-  if(vis(T.since.pageCorrect)&&!diff)kids.push(h("div",{id:"cmp",class:"pgc"},h("p",{style:"font-weight:700"},"Equal to the correct page.",src("Correct")),h("p",{class:"cp"},"The correct page comes from html/template, the template package of Go.")));
+  if(vis(T.since.pageCorrect)&&same)kids.push(h("div",{id:"cmp",class:"pgc"},h("p",{style:"font-weight:700"},"Equal to the correct page.",src("Correct")),h("p",{class:"cp"},"The correct page comes from html/template, the template package of Go.")));
   else kids.push(page("cmp","The correct page","pageCorrect",()=>appPage(u.pageCorrect,"correct",u)));
   let was=null;
   for(const st of T.stages){const q=stageState(u,st),used=!!rec(u,st.id),seen=vis(st.valueSince),first=was!==st.side;was=st.side;
@@ -995,7 +1004,7 @@ function drawLoop(u){
   const ks=[...new Set(T.stages.map(st=>stageState(u,st).k))];
   const voidOf=T.stages.find(x=>rec(u,x.id)&&!vis(x.valueSince)),lost=verdict(u).k==="wrong"&&!faultOf(u);
   $("#key").replaceChildren(loop.querySelector(".key")?"The number in a box is the key of a row, which is its name. ":"",ks.some(k=>/pass|fail|own|follow/.test(k))?"A check compares the result of a stage with the correct value.":"",
-    ...Object.keys(KEYW).filter(k=>ks.includes(k)).map(k=>h("span",{},ico(k),k==="void"&&voidOf?h("span",{class:"in"},"not recorded yet. A label such as ",h("span",{class:"pen"},stepName(voidOf.valueSince))," names the step that records it."):KEYW[k])),lost?h("span",{},ico("fail"),"the page is wrong"):"",wasteOf(u)?h("span",{},h("i",{class:"pu",style:"width:18px;height:9px"}),"data that did not change"):"");
+    ...Object.keys(KEYW).filter(k=>ks.includes(k)).map(k=>h("span",{},ico(k),k==="void"&&voidOf?h("span",{class:"in"},"not recorded yet. A label such as ",h("span",{class:"pen"},stepName(voidOf.valueSince))," names the step that records it."):KEYW[k])),lost?h("span",{},ico("fail"),"the page is wrong"):"",(u.messageParts||[]).some(p=>p.unchanged)?h("span",{},h("i",{class:"pu",style:"width:18px;height:9px"}),"data that did not change"):"");
   const lw=words([...loop.querySelectorAll(".stn,#band,.hole")].map(e=>e.textContent).join(" "),["key","html/template"]);loopDefs=["key",...lw.names];if(lw.node)$("#key").append(lw.node);
   track(u)}
 let loopDefs=[];
