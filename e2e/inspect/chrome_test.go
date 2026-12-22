@@ -13,7 +13,9 @@ import (
 	"github.com/chromedp/chromedp"
 )
 
-const chromeImage = "chromedp/headless-shell:latest"
+// chromeImage is pinned by digest: the recording compares bytes, so a new
+// Chrome must come in its own commit with a new recording.
+const chromeImage = "chromedp/headless-shell@sha256:5bb2432d550896f4cb4266c367c48d82e6e2ed61f71ced68687bb175d62ce312"
 
 // startChrome runs Chrome in Docker on a host port that Docker picks, and
 // returns a chromedp context for one tab. The container is named with the

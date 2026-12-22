@@ -55,14 +55,12 @@ func (s *streams) listen(ctx context.Context) {
 	})
 }
 
-// mark returns the number of frames so far, for since.
 func (s *streams) mark() int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return len(s.frames)
 }
 
-// since returns a copy of the frames after mark.
 func (s *streams) since(mark int) []exampleapp.Frame {
 	s.mu.Lock()
 	defer s.mu.Unlock()

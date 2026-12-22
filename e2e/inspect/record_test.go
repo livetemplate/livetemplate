@@ -29,7 +29,7 @@ var record = flag.Bool("record", false, "write "+exampleapp.RecordingFile)
 
 // observer records each DOM change once. It is added before the page loads,
 // one time, and each step takes the changes with splice.
-const observer = `window.__m=[];document.addEventListener('DOMContentLoaded',()=>{const tag=n=>{const e=n.nodeType===1?n:n.parentElement;const k=e.closest('[data-key]');return e.tagName.toLowerCase()+(k?'[data-key='+k.dataset.key+']':'')};const d=n=>n.nodeType===1?n.outerHTML:n.textContent;new MutationObserver(l=>{for(const m of l){__m.push({type:m.type,target:tag(m.target),attr:m.attributeName||undefined,added:[...m.addedNodes].map(d),removed:[...m.removedNodes].map(d)})}}).observe(document.body,{childList:true,subtree:true,characterData:true,attributes:true})});`
+const observer = `window.__m=[];document.addEventListener('DOMContentLoaded',()=>{const tag=n=>{const e=n.nodeType===1?n:n.parentElement;if(!e)return'#detached';const k=e.closest('[data-key]');return e.tagName.toLowerCase()+(k?'[data-key='+k.dataset.key+']':'')};const d=n=>n.nodeType===1?n.outerHTML:n.textContent;new MutationObserver(l=>{for(const m of l){__m.push({type:m.type,target:tag(m.target),attr:m.attributeName||undefined,added:[...m.addedNodes].map(d),removed:[...m.removedNodes].map(d)})}}).observe(document.body,{childList:true,subtree:true,characterData:true,attributes:true})});`
 
 // The frame sizes and ops of the five updates on core v0.39.10, from the
 // scouts' recording. "in" is to the server, "out" is to the browser.
@@ -65,6 +65,8 @@ func TestRecordExample(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Chrome in Docker reaches the host at its gateway address, not at
+	// 127.0.0.1, so the server listens on all interfaces.
 	ln, err := net.Listen("tcp", ":0")
 	if err != nil {
 		t.Fatal(err)
@@ -155,6 +157,9 @@ func TestRecordExample(t *testing.T) {
 // state, the frame sizes and ops, and that update 2 adds one row.
 func checkSteps(t *testing.T, steps []exampleapp.Step) {
 	t.Helper()
+	if len(steps) != len(wantFrames) {
+		t.Fatalf("%d steps, want %d", len(steps), len(wantFrames))
+	}
 	for i, st := range steps {
 		if st.Page != st.Expected {
 			t.Errorf("update %d (%s): the page is\n  %s\nhtml/template gives\n  %s", i+1, st.Name, st.Page, st.Expected)
