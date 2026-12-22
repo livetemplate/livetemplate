@@ -1,0 +1,327 @@
+package livetemplate
+
+import (
+	"bytes"
+	"encoding/json"
+	"flag"
+	"fmt"
+	"html/template"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+	"testing/fstest"
+
+	"github.com/gorilla/websocket"
+)
+
+// The files in testdata/wire hold real updates: the text that a live handler
+// sent, and the page that html/template makes from the same state. The client
+// applies them to a page (tests/wire-fixtures.test.ts in the client repo), and
+// so does Chrome (e2e/inspect).
+//
+//	go test -run TestWireFixtures .           compares the messages with the files
+//	go test -run TestWireFixtures . -update   writes the files
+
+var updateWire = flag.Bool("update", false, "write testdata/wire")
+
+const wireDir = "testdata/wire"
+
+type wireFile struct {
+	Name     string         `json:"name"`
+	Template string         `json:"template"`
+	Steps    []wireFileStep `json:"steps"`
+}
+
+type wireFileStep struct {
+	State   json.RawMessage `json:"state"`
+	Message string          `json:"message"`
+	// HTML is the content of the live part of the page: the whole output for a
+	// fragment, and the content of <body> for a full page.
+	HTML string `json:"html"`
+	// Title is the content of <title>, as HTML.
+	Title string `json:"title,omitempty"`
+	// InPlace says that the client must change only the rows of a list.
+	InPlace bool `json:"inPlace,omitempty"`
+}
+
+// wireCase is a case with the type of its states erased. A case with a typed
+// value needs its own struct, because the live handler copies the state
+// through JSON, and any loses the type.
+type wireCase struct {
+	name string
+	run  func(t *testing.T) wireFile
+}
+
+type wireStep[T any] struct {
+	state   T
+	inPlace bool
+}
+
+// page is a step after which the client can compare the whole page. After
+// inRows it must change only rows.
+func page[T any](state T) wireStep[T]   { return wireStep[T]{state: state} }
+func inRows[T any](state T) wireStep[T] { return wireStep[T]{state: state, inPlace: true} }
+
+func newWireCase[T any](name, tmpl string, steps ...wireStep[T]) wireCase {
+	return wireCase{name, func(t *testing.T) wireFile { return serveWireCase(t, name, tmpl, steps) }}
+}
+
+// wireCtrl has the states of a case. The action Next goes to state n.
+type wireCtrl[T any] struct{ states []T }
+
+func (c *wireCtrl[T]) Next(_ T, ctx *Context) (T, error) { return c.states[ctx.GetInt("n")], nil }
+
+func serveWireCase[T any](t *testing.T, name, text string, steps []wireStep[T]) wireFile {
+	t.Helper()
+	ctrl := &wireCtrl[T]{}
+	for _, s := range steps {
+		ctrl.states = append(ctrl.states, s.state)
+	}
+	tmpl, err := New("page", WithParseFS(fstest.MapFS{"page.tmpl": {Data: []byte(text)}}, "page.tmpl"), WithPermissiveOriginCheck())
+	if err != nil {
+		t.Fatal(err)
+	}
+	clone, err := tmpl.Clone()
+	if err != nil {
+		t.Fatal(err)
+	}
+	initial := steps[0].state
+	srv := httptest.NewServer(tmpl.Handle(ctrl, AsState(&initial)))
+	defer srv.Close()
+	ws, resp, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(srv.URL, "http"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	frames := wsFrameReader(t, ws)
+
+	std := template.Must(template.New("page").Parse(text))
+	file := wireFile{Name: name, Template: text}
+	for i, s := range steps {
+		if i > 0 {
+			sendText(t, ws, fmt.Sprintf(`{"action":"next","data":{"n":%d}}`, i))
+		}
+		state, err := json.Marshal(s.state)
+		if err != nil {
+			t.Fatal(err)
+		}
+		step := wireFileStep{State: state, Message: waitFrame(t, frames), InPlace: s.inPlace}
+		step.HTML, step.Title = wirePage(t, std, s.state)
+		checkWireTree(t, clone, s.state, i, step.Message)
+		file.Steps = append(file.Steps, step)
+	}
+	return file
+}
+
+// wirePage is html/template's page for state: the live part, and the title.
+func wirePage(t *testing.T, std *template.Template, state any) (html, title string) {
+	t.Helper()
+	var b strings.Builder
+	if err := std.Execute(&b, state); err != nil {
+		t.Fatal(err)
+	}
+	html = b.String()
+	if _, body, ok := strings.Cut(html, "<body>"); ok {
+		_, title, _ = strings.Cut(html, "<title>")
+		title, _, _ = strings.Cut(title, "</title>")
+		html, _, _ = strings.Cut(body, "</body>")
+	}
+	return html, title
+}
+
+// checkWireTree makes sure that core built a tree for the template. When it
+// cannot, it sends the whole page as one value, and the page is then right
+// without testing anything. The random test calls renderUpdateTree too, so
+// both ways must give the same tree.
+func checkWireTree(t *testing.T, clone *Template, state any, step int, message string) {
+	t.Helper()
+	var buf bytes.Buffer
+	tree, _, err := renderUpdateTree(&buf, clone, state, map[string]string{})
+	if err != nil {
+		t.Fatalf("step %d: %v", step+1, err)
+	}
+	if !clone.hasInitialTree {
+		t.Fatalf("step %d: core built no tree for this template", step+1)
+	}
+	b, err := json.Marshal(tree)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var want any
+	if err := json.Unmarshal(b, &want); err != nil {
+		t.Fatal(err)
+	}
+	var sent struct{ Tree any }
+	if err := json.Unmarshal([]byte(message), &sent); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(sent.Tree, want) {
+		t.Errorf("step %d: the handler sent %s, and renderUpdateTree gives %s", step+1, message, b)
+	}
+}
+
+// foundCase reads a case that the random test found. Its states are maps.
+func foundCase(t *testing.T, path string) wireCase {
+	t.Helper()
+	file := readWireFile(t, path)
+	var steps []wireStep[map[string]any]
+	for _, s := range file.Steps {
+		var state map[string]any
+		if err := json.Unmarshal(s.State, &state); err != nil {
+			t.Fatalf("%s: %v", path, err)
+		}
+		steps = append(steps, wireStep[map[string]any]{state, s.InPlace})
+	}
+	return newWireCase(file.Name, file.Template, steps...)
+}
+
+func readWireFile(t *testing.T, path string) wireFile {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("%v: run go test -run TestWireFixtures . -update", err)
+	}
+	var file wireFile
+	if err := json.Unmarshal(b, &file); err != nil {
+		t.Fatalf("%s: %v", path, err)
+	}
+	return file
+}
+
+func TestWireFixtures(t *testing.T) {
+	cases := wireCases()
+	found, err := filepath.Glob(filepath.Join(wireDir, "found-*.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range found {
+		cases = append(cases, foundCase(t, path))
+	}
+	names := map[string]bool{}
+	for _, c := range cases {
+		names[c.name+".json"] = true
+		t.Run(c.name, func(t *testing.T) {
+			var b bytes.Buffer
+			enc := json.NewEncoder(&b)
+			enc.SetEscapeHTML(false)
+			enc.SetIndent("", "  ")
+			if err := enc.Encode(c.run(t)); err != nil {
+				t.Fatal(err)
+			}
+			path := filepath.Join(wireDir, c.name+".json")
+			if *updateWire {
+				if err := os.MkdirAll(wireDir, 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(path, b.Bytes(), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				return
+			}
+			want, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatalf("%v: run go test -run TestWireFixtures . -update", err)
+			}
+			if !bytes.Equal(b.Bytes(), want) {
+				t.Errorf("%s differs. If the change of the messages is wanted, run go test -run TestWireFixtures . -update\ngot:\n%s\nwant:\n%s", path, b.Bytes(), want)
+			}
+		})
+	}
+	all, err := filepath.Glob(filepath.Join(wireDir, "*.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range all {
+		if !names[filepath.Base(path)] {
+			t.Errorf("no case writes %s", path)
+		}
+	}
+}
+
+type (
+	wireRows struct{ A []string }
+	wireRow  struct {
+		ID, Text string
+		Done     bool
+	}
+	wireTable  struct{ Rows []wireRow }
+	wireNested struct{ Groups []wireNestedGroup }
+
+	wireNestedGroup struct {
+		ID    string
+		Items []string
+	}
+	wireSwitch struct {
+		Grid bool
+		A    []string
+	}
+	wireCount struct {
+		N    int
+		Name string
+	}
+)
+
+func rows(a ...string) wireRows { return wireRows{A: a} }
+
+func wireCases() []wireCase {
+	const list = `<ul>{{range .A}}<li data-key="{{.}}">{{.}}</li>{{end}}</ul>`
+	todo := func(todos ...inspectTodo) inspectState { return inspectState{Title: "Today", Todos: todos} }
+	docs, review, ship := inspectTodo{1, "Write docs", false}, inspectTodo{2, "Review PR", false}, inspectTodo{3, "Ship it", false}
+	reviewed := inspectTodo{2, "Review PR", true}
+	_, body, _ := strings.Cut(inspectTemplate, "<body>")
+	body, _, _ = strings.Cut(body, "<script")
+
+	return []wireCase{
+		// The app of the inspect tool, with the five updates of its recording.
+		newWireCase("todo", body,
+			page(todo(docs, review)), inRows(todo(docs, review, ship)), inRows(todo(docs, reviewed, ship)),
+			inRows(todo(ship, docs)), page(todo())),
+		newWireCase("range-else", `<ul>{{range .A}}<li data-key="{{.}}">{{.}}</li>{{else}}<li>nothing</li>{{end}}</ul>`,
+			page(rows()), page(rows("a")), inRows(rows("a", "b")), page(rows()), page(rows("b", "c"))),
+		newWireCase("quoted-keys", `<ul>{{range .Rows}}<li data-key="{{.ID}}">{{.Text}}</li>{{end}}</ul>`,
+			page(wireTable{[]wireRow{{ID: "a", Text: "1"}, {ID: "b&c", Text: "2"}, {ID: `d"e`, Text: "3"}, {ID: "f'g", Text: "4"}, {ID: "h<i>", Text: "5"}}}),
+			inRows(wireTable{[]wireRow{{ID: "h<i>", Text: "5"}, {ID: "f'g", Text: "4"}, {ID: `d"e`, Text: "3"}, {ID: "b&c", Text: "2"}, {ID: "a", Text: "1"}}}),
+			inRows(wireTable{[]wireRow{{ID: "h<i>", Text: "5"}, {ID: "f'g", Text: "4"}, {ID: `d"e`, Text: "3"}, {ID: "b&c", Text: "new"}, {ID: "a", Text: "1"}}}),
+			inRows(wireTable{[]wireRow{{ID: "h<i>", Text: "5"}, {ID: "x>y", Text: "6"}, {ID: "f'g", Text: "4"}, {ID: `d"e`, Text: "3"}, {ID: "b&c", Text: "new"}, {ID: "a", Text: "1"}}}),
+			inRows(wireTable{[]wireRow{{ID: "h<i>", Text: "5"}, {ID: "x>y", Text: "6"}, {ID: "f'g", Text: "4"}, {ID: `d"e`, Text: "3"}, {ID: "a", Text: "1"}}})),
+		newWireCase("keyless", `<ul>{{range .Rows}}<li>{{.Text}}{{if .Done}} <b>done</b>{{end}}</li>{{end}}</ul>`,
+			page(wireTable{[]wireRow{{Text: "one"}, {Text: "two"}}}), page(wireTable{[]wireRow{{Text: "one"}, {Text: "two"}, {Text: "three"}}}),
+			page(wireTable{[]wireRow{{Text: "one"}, {Text: "two", Done: true}, {Text: "three"}}}), page(wireTable{[]wireRow{{Text: "three"}, {Text: "one"}}})),
+		newWireCase("only-a-list", `{{range .A}}<p data-key="{{.}}">{{.}}</p>{{end}}`,
+			page(rows("a", "b")), inRows(rows("b", "a")), inRows(rows("b", "a", "c")), inRows(rows("c")), inRows(rows())),
+		newWireCase("nested-lists", `<main>{{range .Groups}}<section data-key="{{.ID}}"><h2>{{.ID}}</h2><ul>{{range .Items}}<li data-key="{{.}}">{{.}}</li>{{end}}</ul></section>{{end}}</main>`,
+			page(wireNested{[]wireNestedGroup{{"g1", []string{"a", "b"}}, {"g2", []string{"c"}}}}),
+			page(wireNested{[]wireNestedGroup{{"g1", []string{"b", "a"}}, {"g2", []string{"c", "d"}}}}),
+			page(wireNested{[]wireNestedGroup{{"g2", []string{"c", "d"}}, {"g1", []string{"b"}}}}),
+			page(wireNested{[]wireNestedGroup{{"g2", nil}}})),
+		// #623: one update removes a row and moves another.
+		newWireCase("order-and-remove", list,
+			page(rows("a", "b", "c", "d")), inRows(rows("d", "a", "c")), inRows(rows("c", "e", "d"))),
+		// #628: two lists with the same rows, and only one of them in the slot.
+		newWireCase("two-lists-one-slot", `<div>{{if .Grid}}{{range .A}}<b data-key="{{.}}">{{.}}</b>{{end}}{{else}}{{range .A}}<i data-key="{{.}}">{{.}}</i>{{end}}{{end}}</div>`,
+			page(wireSwitch{true, []string{"a", "b"}}), page(wireSwitch{false, []string{"a", "b"}}), inRows(wireSwitch{false, []string{"b", "a"}}), page(wireSwitch{true, []string{"b", "a", "c"}})),
+		newWireCase("if-else-nodes", `<div>{{if .N}}<p>{{.N}} of {{.Name}}</p>{{else}}<em>no {{.Name}}</em>{{end}}</div>`,
+			page(wireCount{0, "tea"}), page(wireCount{2, "tea"}), page(wireCount{2, "a & b"}), page(wireCount{0, `"x" <y>`})),
+		// The same static parts come more than one time, so core sends them in a table.
+		newWireCase("statics-table", `<div>{{if .Grid}}<b class="cell">{{len .A}}</b>{{end}}{{if .Grid}}<b class="cell">{{len .A}}</b>{{end}}<ul>{{range .A}}<li data-key="{{.}}">{{if $.Grid}}<b class="cell">{{.}}</b>{{end}}</li>{{end}}</ul></div>`,
+			page(wireSwitch{false, []string{"a", "b"}}), inRows(wireSwitch{true, []string{"a", "b"}}), inRows(wireSwitch{true, []string{"b", "a", "c"}})),
+		newWireCase("counter", `<p>Count: {{.N}}</p><button name="next">{{.Name}}</button>`,
+			page(wireCount{0, "Add"}), page(wireCount{1, "Add"}), page(wireCount{1, "<Add>"})),
+		newWireCase("title", `<!DOCTYPE html><html><head><title>{{.Name}} ({{.N}})</title></head><body><p>{{.N}}</p></body></html>`,
+			page(wireCount{1, "Inbox"}), page(wireCount{2, "Inbox"}), page(wireCount{2, "A & B"})),
+	}
+}
+
+func TestWireCasesHaveOneName(t *testing.T) {
+	var names []string
+	for _, c := range wireCases() {
+		if slices.Contains(names, c.name) || strings.HasPrefix(c.name, "found-") {
+			t.Errorf("the name %q is used two times, or belongs to the random test", c.name)
+		}
+		names = append(names, c.name)
+	}
+}

@@ -1,0 +1,38 @@
+{
+  "name": "if-else-nodes",
+  "template": "<div>{{if .N}}<p>{{.N}} of {{.Name}}</p>{{else}}<em>no {{.Name}}</em>{{end}}</div>",
+  "steps": [
+    {
+      "state": {
+        "N": 0,
+        "Name": "tea"
+      },
+      "message": "{\"tree\":{\"0\":{\"0\":\"tea\",\"s\":[\"\\u003cem\\u003eno \",\"\\u003c/em\\u003e\"]},\"s\":[\"\\u003cdiv\\u003e\",\"\\u003c/div\\u003e\"]},\"meta\":{\"success\":true,\"errors\":{},\"capabilities\":[\"progressive_enhancement\"]}}",
+      "html": "<div><em>no tea</em></div>"
+    },
+    {
+      "state": {
+        "N": 2,
+        "Name": "tea"
+      },
+      "message": "{\"tree\":{\"0\":{\"0\":\"2\",\"1\":\"tea\",\"s\":[\"\\u003cp\\u003e\",\" of \",\"\\u003c/p\\u003e\"]}},\"meta\":{\"success\":true,\"errors\":{},\"action\":\"next\"}}",
+      "html": "<div><p>2 of tea</p></div>"
+    },
+    {
+      "state": {
+        "N": 2,
+        "Name": "a \u0026 b"
+      },
+      "message": "{\"tree\":{\"0\":{\"1\":\"a \\u0026amp; b\"}},\"meta\":{\"success\":true,\"errors\":{},\"action\":\"next\"}}",
+      "html": "<div><p>2 of a &amp; b</p></div>"
+    },
+    {
+      "state": {
+        "N": 0,
+        "Name": "\"x\" \u003cy\u003e"
+      },
+      "message": "{\"tree\":{\"0\":{\"0\":\"\\u0026#34;x\\u0026#34; \\u0026lt;y\\u0026gt;\",\"s\":[\"\\u003cem\\u003eno \",\"\\u003c/em\\u003e\"]}},\"meta\":{\"success\":true,\"errors\":{},\"action\":\"next\"}}",
+      "html": "<div><em>no &#34;x&#34; &lt;y&gt;</em></div>"
+    }
+  ]
+}

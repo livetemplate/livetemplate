@@ -1,0 +1,82 @@
+{
+  "name": "nested-lists",
+  "template": "<main>{{range .Groups}}<section data-key=\"{{.ID}}\"><h2>{{.ID}}</h2><ul>{{range .Items}}<li data-key=\"{{.}}\">{{.}}</li>{{end}}</ul></section>{{end}}</main>",
+  "steps": [
+    {
+      "state": {
+        "Groups": [
+          {
+            "ID": "g1",
+            "Items": [
+              "a",
+              "b"
+            ]
+          },
+          {
+            "ID": "g2",
+            "Items": [
+              "c"
+            ]
+          }
+        ]
+      },
+      "message": "{\"tree\":{\"0\":{\"d\":[{\"0\":\"g1\",\"1\":\"g1\",\"2\":{\"d\":[{\"0\":\"a\",\"1\":\"a\"},{\"0\":\"b\",\"1\":\"b\"}],\"m\":{\"idKey\":\"0\"},\"s\":0}},{\"0\":\"g2\",\"1\":\"g2\",\"2\":{\"d\":[{\"0\":\"c\",\"1\":\"c\"}],\"m\":{\"idKey\":\"0\"},\"s\":0}}],\"m\":{\"idKey\":\"0\"},\"s\":[\"\\u003csection data-key=\\\"\",\"\\\"\\u003e\\u003ch2\\u003e\",\"\\u003c/h2\\u003e\\u003cul\\u003e\",\"\\u003c/ul\\u003e\\u003c/section\\u003e\"]},\"S\":[[\"\\u003cli data-key=\\\"\",\"\\\"\\u003e\",\"\\u003c/li\\u003e\"]],\"s\":[\"\\u003cmain\\u003e\",\"\\u003c/main\\u003e\"]},\"meta\":{\"success\":true,\"errors\":{},\"capabilities\":[\"progressive_enhancement\"]}}",
+      "html": "<main><section data-key=\"g1\"><h2>g1</h2><ul><li data-key=\"a\">a</li><li data-key=\"b\">b</li></ul></section><section data-key=\"g2\"><h2>g2</h2><ul><li data-key=\"c\">c</li></ul></section></main>"
+    },
+    {
+      "state": {
+        "Groups": [
+          {
+            "ID": "g1",
+            "Items": [
+              "b",
+              "a"
+            ]
+          },
+          {
+            "ID": "g2",
+            "Items": [
+              "c",
+              "d"
+            ]
+          }
+        ]
+      },
+      "message": "{\"tree\":{\"0\":[[\"u\",\"g1\",{\"2\":[[\"o\",[\"b\",\"a\"]]]}],[\"u\",\"g2\",{\"2\":[[\"a\",[{\"0\":\"d\",\"1\":\"d\"}]]]}]]},\"meta\":{\"success\":true,\"errors\":{},\"action\":\"next\"}}",
+      "html": "<main><section data-key=\"g1\"><h2>g1</h2><ul><li data-key=\"b\">b</li><li data-key=\"a\">a</li></ul></section><section data-key=\"g2\"><h2>g2</h2><ul><li data-key=\"c\">c</li><li data-key=\"d\">d</li></ul></section></main>"
+    },
+    {
+      "state": {
+        "Groups": [
+          {
+            "ID": "g2",
+            "Items": [
+              "c",
+              "d"
+            ]
+          },
+          {
+            "ID": "g1",
+            "Items": [
+              "b"
+            ]
+          }
+        ]
+      },
+      "message": "{\"tree\":{\"0\":[[\"u\",\"g1\",{\"2\":[[\"r\",\"a\"]]}],[\"o\",[\"g2\",\"g1\"]]]},\"meta\":{\"success\":true,\"errors\":{},\"action\":\"next\"}}",
+      "html": "<main><section data-key=\"g2\"><h2>g2</h2><ul><li data-key=\"c\">c</li><li data-key=\"d\">d</li></ul></section><section data-key=\"g1\"><h2>g1</h2><ul><li data-key=\"b\">b</li></ul></section></main>"
+    },
+    {
+      "state": {
+        "Groups": [
+          {
+            "ID": "g2",
+            "Items": null
+          }
+        ]
+      },
+      "message": "{\"tree\":{\"0\":[[\"r\",\"g1\"],[\"u\",\"g2\",{\"2\":[[\"r\",\"c\"],[\"r\",\"d\"]]}]]},\"meta\":{\"success\":true,\"errors\":{},\"action\":\"next\"}}",
+      "html": "<main><section data-key=\"g2\"><h2>g2</h2><ul></ul></section></main>"
+    }
+  ]
+}

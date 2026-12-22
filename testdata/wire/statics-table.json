@@ -1,0 +1,42 @@
+{
+  "name": "statics-table",
+  "template": "<div>{{if .Grid}}<b class=\"cell\">{{len .A}}</b>{{end}}{{if .Grid}}<b class=\"cell\">{{len .A}}</b>{{end}}<ul>{{range .A}}<li data-key=\"{{.}}\">{{if $.Grid}}<b class=\"cell\">{{.}}</b>{{end}}</li>{{end}}</ul></div>",
+  "steps": [
+    {
+      "state": {
+        "Grid": false,
+        "A": [
+          "a",
+          "b"
+        ]
+      },
+      "message": "{\"tree\":{\"0\":\"\",\"1\":\"\",\"2\":{\"d\":[{\"0\":\"a\",\"1\":\"\"},{\"0\":\"b\",\"1\":\"\"}],\"m\":{\"idKey\":\"0\"},\"s\":[\"\\u003cli data-key=\\\"\",\"\\\"\\u003e\",\"\\u003c/li\\u003e\"]},\"s\":[\"\\u003cdiv\\u003e\",\"\",\"\\u003cul\\u003e\",\"\\u003c/ul\\u003e\\u003c/div\\u003e\"]},\"meta\":{\"success\":true,\"errors\":{},\"capabilities\":[\"progressive_enhancement\"]}}",
+      "html": "<div><ul><li data-key=\"a\"></li><li data-key=\"b\"></li></ul></div>"
+    },
+    {
+      "state": {
+        "Grid": true,
+        "A": [
+          "a",
+          "b"
+        ]
+      },
+      "message": "{\"tree\":{\"0\":{\"0\":\"2\",\"s\":0},\"1\":{\"0\":\"2\",\"s\":0},\"2\":[[\"u\",\"a\",{\"1\":{\"0\":\"a\",\"s\":0}}],[\"u\",\"b\",{\"1\":{\"0\":\"b\",\"s\":0}}]],\"S\":[[\"\\u003cb class=\\\"cell\\\"\\u003e\",\"\\u003c/b\\u003e\"]]},\"meta\":{\"success\":true,\"errors\":{},\"action\":\"next\"}}",
+      "html": "<div><b class=\"cell\">2</b><b class=\"cell\">2</b><ul><li data-key=\"a\"><b class=\"cell\">a</b></li><li data-key=\"b\"><b class=\"cell\">b</b></li></ul></div>",
+      "inPlace": true
+    },
+    {
+      "state": {
+        "Grid": true,
+        "A": [
+          "b",
+          "a",
+          "c"
+        ]
+      },
+      "message": "{\"tree\":{\"0\":{\"0\":\"3\"},\"1\":{\"0\":\"3\"},\"2\":[[\"a\",[{\"0\":\"c\",\"1\":{\"0\":\"c\",\"s\":[\"\\u003cb class=\\\"cell\\\"\\u003e\",\"\\u003c/b\\u003e\"]}}]],[\"o\",[\"b\",\"a\",\"c\"]]]},\"meta\":{\"success\":true,\"errors\":{},\"action\":\"next\"}}",
+      "html": "<div><b class=\"cell\">3</b><b class=\"cell\">3</b><ul><li data-key=\"b\"><b class=\"cell\">b</b></li><li data-key=\"a\"><b class=\"cell\">a</b></li><li data-key=\"c\"><b class=\"cell\">c</b></li></ul></div>",
+      "inPlace": true
+    }
+  ]
+}

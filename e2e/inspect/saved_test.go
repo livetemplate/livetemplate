@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -52,7 +53,11 @@ func startCommand(t *testing.T, args ...string) (port, commit string, log *syncB
 		t.Fatal("the binary has no vcs.revision")
 	}
 	log = &syncBuffer{}
-	cmd := exec.Command(bin, append([]string{"--addr", ":0", "--host", "host.docker.internal"}, args...)...)
+	args = append([]string{"--addr", ":0", "--host", "host.docker.internal"}, args...)
+	if bundle := os.Getenv("LVT_CLIENT_BUNDLE"); bundle != "" && !slices.Contains(args, "--client-bundle") {
+		args = append(args, "--client-bundle", bundle)
+	}
+	cmd := exec.Command(bin, args...)
 	cmd.Stdout, cmd.Stderr = log, log
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)

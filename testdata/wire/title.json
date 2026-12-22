@@ -1,0 +1,33 @@
+{
+  "name": "title",
+  "template": "<!DOCTYPE html><html><head><title>{{.Name}} ({{.N}})</title></head><body><p>{{.N}}</p></body></html>",
+  "steps": [
+    {
+      "state": {
+        "N": 1,
+        "Name": "Inbox"
+      },
+      "message": "{\"tree\":{\"0\":\"1\",\"s\":[\"\\u003cp\\u003e\",\"\\u003c/p\\u003e\"]},\"meta\":{\"success\":true,\"errors\":{},\"capabilities\":[\"progressive_enhancement\"]},\"title\":\"Inbox (1)\"}",
+      "html": "<p>1</p>",
+      "title": "Inbox (1)"
+    },
+    {
+      "state": {
+        "N": 2,
+        "Name": "Inbox"
+      },
+      "message": "{\"tree\":{\"0\":\"2\"},\"meta\":{\"success\":true,\"errors\":{},\"action\":\"next\"},\"title\":\"Inbox (2)\"}",
+      "html": "<p>2</p>",
+      "title": "Inbox (2)"
+    },
+    {
+      "state": {
+        "N": 2,
+        "Name": "A \u0026 B"
+      },
+      "message": "{\"tree\":{},\"meta\":{\"success\":true,\"errors\":{},\"action\":\"next\"},\"title\":\"A \\u0026 B (2)\"}",
+      "html": "<p>2</p>",
+      "title": "A &amp; B (2)"
+    }
+  ]
+}

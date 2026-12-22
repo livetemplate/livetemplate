@@ -7,11 +7,20 @@ import (
 	"github.com/livetemplate/livetemplate/internal/build"
 )
 
-func TestTypeScriptOracle_SimpleField(t *testing.T) {
-	clientDir, err := FindClientDir()
+func findClient(t *testing.T) string {
+	t.Helper()
+	dir, err := FindClientDir()
+	if err != nil && OracleRequired() {
+		t.Fatal(err)
+	}
 	if err != nil {
 		t.Skip("TypeScript client not found:", err)
 	}
+	return dir
+}
+
+func TestTypeScriptOracle_SimpleField(t *testing.T) {
+	clientDir := findClient(t)
 
 	oracle, err := NewTypeScriptOracle(clientDir)
 	if err != nil {
@@ -44,10 +53,7 @@ func TestTypeScriptOracle_SimpleField(t *testing.T) {
 }
 
 func TestTypeScriptOracle_RangeAppend(t *testing.T) {
-	clientDir, err := FindClientDir()
-	if err != nil {
-		t.Skip("TypeScript client not found:", err)
-	}
+	clientDir := findClient(t)
 
 	oracle, err := NewTypeScriptOracle(clientDir)
 	if err != nil {
@@ -94,10 +100,7 @@ func TestTypeScriptOracle_RangeAppend(t *testing.T) {
 }
 
 func TestTypeScriptOracle_MultipleCalls(t *testing.T) {
-	clientDir, err := FindClientDir()
-	if err != nil {
-		t.Skip("TypeScript client not found:", err)
-	}
+	clientDir := findClient(t)
 
 	oracle, err := NewTypeScriptOracle(clientDir)
 	if err != nil {
@@ -133,10 +136,7 @@ func TestTypeScriptOracle_MultipleCalls(t *testing.T) {
 }
 
 func TestTypeScriptOracle_ConditionalBranchChange(t *testing.T) {
-	clientDir, err := FindClientDir()
-	if err != nil {
-		t.Skip("TypeScript client not found:", err)
-	}
+	clientDir := findClient(t)
 
 	oracle, err := NewTypeScriptOracle(clientDir)
 	if err != nil {

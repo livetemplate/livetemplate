@@ -258,14 +258,20 @@ func (o *TypeScriptOracle) Close() error {
 	}
 }
 
+// OracleRequired says that a test must fail, and not skip, without a client.
+// scripts/check-pair.sh sets it.
+func OracleRequired() bool { return os.Getenv("LIVETEMPLATE_ORACLE_REQUIRED") == "1" }
+
 // FindClientDir locates the TypeScript client directory containing oracle-server.js.
-// Searches common locations including CI paths and environment variable override.
+// When LIVETEMPLATE_CLIENT_DIR is set, it looks only there, so that a wrong
+// path does not test another client without a word.
 func FindClientDir() (string, error) {
 	// Allow override via environment variable for CI/custom setups
 	if envPath := os.Getenv("LIVETEMPLATE_CLIENT_DIR"); envPath != "" {
-		if _, err := os.Stat(filepath.Join(envPath, "oracle-server.js")); err == nil {
-			return envPath, nil
+		if _, err := os.Stat(filepath.Join(envPath, "oracle-server.js")); err != nil {
+			return "", fmt.Errorf("LIVETEMPLATE_CLIENT_DIR has no client: %w", err)
 		}
+		return envPath, nil
 	}
 
 	candidates := []string{

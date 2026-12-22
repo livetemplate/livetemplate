@@ -1,0 +1,57 @@
+{
+  "name": "only-a-list",
+  "template": "{{range .A}}<p data-key=\"{{.}}\">{{.}}</p>{{end}}",
+  "steps": [
+    {
+      "state": {
+        "A": [
+          "a",
+          "b"
+        ]
+      },
+      "message": "{\"tree\":{\"0\":{\"d\":[{\"0\":\"a\",\"1\":\"a\"},{\"0\":\"b\",\"1\":\"b\"}],\"m\":{\"idKey\":\"0\"},\"s\":[\"\\u003cp data-key=\\\"\",\"\\\"\\u003e\",\"\\u003c/p\\u003e\"]},\"s\":[\"\",\"\"]},\"meta\":{\"success\":true,\"errors\":{},\"capabilities\":[\"progressive_enhancement\"]}}",
+      "html": "<p data-key=\"a\">a</p><p data-key=\"b\">b</p>"
+    },
+    {
+      "state": {
+        "A": [
+          "b",
+          "a"
+        ]
+      },
+      "message": "{\"tree\":{\"0\":[[\"o\",[\"b\",\"a\"]]]},\"meta\":{\"success\":true,\"errors\":{},\"action\":\"next\"}}",
+      "html": "<p data-key=\"b\">b</p><p data-key=\"a\">a</p>",
+      "inPlace": true
+    },
+    {
+      "state": {
+        "A": [
+          "b",
+          "a",
+          "c"
+        ]
+      },
+      "message": "{\"tree\":{\"0\":[[\"a\",[{\"0\":\"c\",\"1\":\"c\"}]]]},\"meta\":{\"success\":true,\"errors\":{},\"action\":\"next\"}}",
+      "html": "<p data-key=\"b\">b</p><p data-key=\"a\">a</p><p data-key=\"c\">c</p>",
+      "inPlace": true
+    },
+    {
+      "state": {
+        "A": [
+          "c"
+        ]
+      },
+      "message": "{\"tree\":{\"0\":[[\"r\",\"a\"],[\"r\",\"b\"]]},\"meta\":{\"success\":true,\"errors\":{},\"action\":\"next\"}}",
+      "html": "<p data-key=\"c\">c</p>",
+      "inPlace": true
+    },
+    {
+      "state": {
+        "A": null
+      },
+      "message": "{\"tree\":{\"0\":[[\"r\",\"c\"]]},\"meta\":{\"success\":true,\"errors\":{},\"action\":\"next\"}}",
+      "html": "",
+      "inPlace": true
+    }
+  ]
+}

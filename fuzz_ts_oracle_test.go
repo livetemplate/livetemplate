@@ -36,6 +36,9 @@ func getTSOracle(t *testing.T) *invariants.TypeScriptOracle {
 		globalTSOracle, globalTSOracleErr = invariants.NewTypeScriptOracle(clientDir)
 	})
 
+	if globalTSOracleErr != nil && invariants.OracleRequired() {
+		t.Fatalf("TypeScript oracle not available: %v", globalTSOracleErr)
+	}
 	if globalTSOracleErr != nil {
 		t.Skipf("TypeScript oracle not available: %v", globalTSOracleErr)
 	}

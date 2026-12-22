@@ -1,0 +1,52 @@
+{
+  "name": "two-lists-one-slot",
+  "template": "<div>{{if .Grid}}{{range .A}}<b data-key=\"{{.}}\">{{.}}</b>{{end}}{{else}}{{range .A}}<i data-key=\"{{.}}\">{{.}}</i>{{end}}{{end}}</div>",
+  "steps": [
+    {
+      "state": {
+        "Grid": true,
+        "A": [
+          "a",
+          "b"
+        ]
+      },
+      "message": "{\"tree\":{\"0\":{\"d\":[{\"0\":\"a\",\"1\":\"a\"},{\"0\":\"b\",\"1\":\"b\"}],\"m\":{\"idKey\":\"0\"},\"s\":[\"\\u003cb data-key=\\\"\",\"\\\"\\u003e\",\"\\u003c/b\\u003e\"]},\"s\":[\"\\u003cdiv\\u003e\",\"\\u003c/div\\u003e\"]},\"meta\":{\"success\":true,\"errors\":{},\"capabilities\":[\"progressive_enhancement\"]}}",
+      "html": "<div><b data-key=\"a\">a</b><b data-key=\"b\">b</b></div>"
+    },
+    {
+      "state": {
+        "Grid": false,
+        "A": [
+          "a",
+          "b"
+        ]
+      },
+      "message": "{\"tree\":{\"0\":{\"d\":[{\"0\":\"a\",\"1\":\"a\"},{\"0\":\"b\",\"1\":\"b\"}],\"m\":{\"idKey\":\"0\"},\"s\":[\"\\u003ci data-key=\\\"\",\"\\\"\\u003e\",\"\\u003c/i\\u003e\"]}},\"meta\":{\"success\":true,\"errors\":{},\"action\":\"next\"}}",
+      "html": "<div><i data-key=\"a\">a</i><i data-key=\"b\">b</i></div>"
+    },
+    {
+      "state": {
+        "Grid": false,
+        "A": [
+          "b",
+          "a"
+        ]
+      },
+      "message": "{\"tree\":{\"0\":[[\"o\",[\"b\",\"a\"]]]},\"meta\":{\"success\":true,\"errors\":{},\"action\":\"next\"}}",
+      "html": "<div><i data-key=\"b\">b</i><i data-key=\"a\">a</i></div>",
+      "inPlace": true
+    },
+    {
+      "state": {
+        "Grid": true,
+        "A": [
+          "b",
+          "a",
+          "c"
+        ]
+      },
+      "message": "{\"tree\":{\"0\":{\"d\":[{\"0\":\"b\",\"1\":\"b\"},{\"0\":\"a\",\"1\":\"a\"},{\"0\":\"c\",\"1\":\"c\"}],\"m\":{\"idKey\":\"0\"},\"s\":[\"\\u003cb data-key=\\\"\",\"\\\"\\u003e\",\"\\u003c/b\\u003e\"]}},\"meta\":{\"success\":true,\"errors\":{},\"action\":\"next\"}}",
+      "html": "<div><b data-key=\"b\">b</b><b data-key=\"a\">a</b><b data-key=\"c\">c</b></div>"
+    }
+  ]
+}

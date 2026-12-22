@@ -1,0 +1,50 @@
+{
+  "name": "range-else",
+  "template": "<ul>{{range .A}}<li data-key=\"{{.}}\">{{.}}</li>{{else}}<li>nothing</li>{{end}}</ul>",
+  "steps": [
+    {
+      "state": {
+        "A": null
+      },
+      "message": "{\"tree\":{\"0\":{\"s\":[\"\\u003cli\\u003enothing\\u003c/li\\u003e\"]},\"s\":[\"\\u003cul\\u003e\",\"\\u003c/ul\\u003e\"]},\"meta\":{\"success\":true,\"errors\":{},\"capabilities\":[\"progressive_enhancement\"]}}",
+      "html": "<ul><li>nothing</li></ul>"
+    },
+    {
+      "state": {
+        "A": [
+          "a"
+        ]
+      },
+      "message": "{\"tree\":{\"0\":{\"d\":[{\"0\":\"a\",\"1\":\"a\"}],\"m\":{\"idKey\":\"0\"},\"s\":[\"\\u003cli data-key=\\\"\",\"\\\"\\u003e\",\"\\u003c/li\\u003e\"]}},\"meta\":{\"success\":true,\"errors\":{},\"action\":\"next\"}}",
+      "html": "<ul><li data-key=\"a\">a</li></ul>"
+    },
+    {
+      "state": {
+        "A": [
+          "a",
+          "b"
+        ]
+      },
+      "message": "{\"tree\":{\"0\":[[\"a\",[{\"0\":\"b\",\"1\":\"b\"}]]]},\"meta\":{\"success\":true,\"errors\":{},\"action\":\"next\"}}",
+      "html": "<ul><li data-key=\"a\">a</li><li data-key=\"b\">b</li></ul>",
+      "inPlace": true
+    },
+    {
+      "state": {
+        "A": null
+      },
+      "message": "{\"tree\":{\"0\":{\"s\":[\"\\u003cli\\u003enothing\\u003c/li\\u003e\"]}},\"meta\":{\"success\":true,\"errors\":{},\"action\":\"next\"}}",
+      "html": "<ul><li>nothing</li></ul>"
+    },
+    {
+      "state": {
+        "A": [
+          "b",
+          "c"
+        ]
+      },
+      "message": "{\"tree\":{\"0\":{\"d\":[{\"0\":\"b\",\"1\":\"b\"},{\"0\":\"c\",\"1\":\"c\"}],\"m\":{\"idKey\":\"0\"},\"s\":[\"\\u003cli data-key=\\\"\",\"\\\"\\u003e\",\"\\u003c/li\\u003e\"]}},\"meta\":{\"success\":true,\"errors\":{},\"action\":\"next\"}}",
+      "html": "<ul><li data-key=\"b\">b</li><li data-key=\"c\">c</li></ul>"
+    }
+  ]
+}

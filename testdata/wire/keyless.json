@@ -1,0 +1,88 @@
+{
+  "name": "keyless",
+  "template": "<ul>{{range .Rows}}<li>{{.Text}}{{if .Done}} <b>done</b>{{end}}</li>{{end}}</ul>",
+  "steps": [
+    {
+      "state": {
+        "Rows": [
+          {
+            "ID": "",
+            "Text": "one",
+            "Done": false
+          },
+          {
+            "ID": "",
+            "Text": "two",
+            "Done": false
+          }
+        ]
+      },
+      "message": "{\"tree\":{\"0\":{\"d\":[{\"0\":\"one\",\"1\":\"\",\"_k\":\"3de7b2c486f8\"},{\"0\":\"two\",\"1\":\"\",\"_k\":\"bdc780e59d3f\"}],\"m\":{\"idKey\":\"_k\"},\"s\":[\"\\u003cli\\u003e\",\"\",\"\\u003c/li\\u003e\"]},\"s\":[\"\\u003cul\\u003e\",\"\\u003c/ul\\u003e\"]},\"meta\":{\"success\":true,\"errors\":{},\"capabilities\":[\"progressive_enhancement\"]}}",
+      "html": "<ul><li>one</li><li>two</li></ul>"
+    },
+    {
+      "state": {
+        "Rows": [
+          {
+            "ID": "",
+            "Text": "one",
+            "Done": false
+          },
+          {
+            "ID": "",
+            "Text": "two",
+            "Done": false
+          },
+          {
+            "ID": "",
+            "Text": "three",
+            "Done": false
+          }
+        ]
+      },
+      "message": "{\"tree\":{\"0\":[[\"a\",[{\"0\":\"three\",\"1\":\"\",\"_k\":\"3bca655f2c87\"}]]]},\"meta\":{\"success\":true,\"errors\":{},\"action\":\"next\"}}",
+      "html": "<ul><li>one</li><li>two</li><li>three</li></ul>"
+    },
+    {
+      "state": {
+        "Rows": [
+          {
+            "ID": "",
+            "Text": "one",
+            "Done": false
+          },
+          {
+            "ID": "",
+            "Text": "two",
+            "Done": true
+          },
+          {
+            "ID": "",
+            "Text": "three",
+            "Done": false
+          }
+        ]
+      },
+      "message": "{\"tree\":{\"0\":[[\"r\",\"bdc780e59d3f\"],[\"i\",\"3de7b2c486f8\",{\"0\":\"two\",\"1\":{\"s\":[\" \\u003cb\\u003edone\\u003c/b\\u003e\"]},\"_k\":\"fdcbb3b5104f\"}]]},\"meta\":{\"success\":true,\"errors\":{},\"action\":\"next\"}}",
+      "html": "<ul><li>one</li><li>two <b>done</b></li><li>three</li></ul>"
+    },
+    {
+      "state": {
+        "Rows": [
+          {
+            "ID": "",
+            "Text": "three",
+            "Done": false
+          },
+          {
+            "ID": "",
+            "Text": "one",
+            "Done": false
+          }
+        ]
+      },
+      "message": "{\"tree\":{\"0\":[[\"r\",\"fdcbb3b5104f\"],[\"o\",[\"3bca655f2c87\",\"3de7b2c486f8\"]]]},\"meta\":{\"success\":true,\"errors\":{},\"action\":\"next\"}}",
+      "html": "<ul><li>three</li><li>one</li></ul>"
+    }
+  ]
+}
