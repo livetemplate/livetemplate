@@ -43,7 +43,7 @@ func Lines() []Line {
 		{Name: "verdict", Path: "Verdict", Milestone: "M2"},
 		{Name: "sizes", Path: "Sizes", Milestone: "M2"},
 		{Name: "update number", Path: "Number", Milestone: "M2"},
-		{Name: "unchanged bytes", Path: "Unchanged", Milestone: "M3b"},
+		{Name: "unchanged bytes", Path: "Unchanged", Milestone: "M2"},
 		{Name: "reason of a fault", Path: "Fault", Milestone: "M3b"},
 		{Name: "reason of extra data", Path: "Extra", Milestone: "M3b"},
 	}

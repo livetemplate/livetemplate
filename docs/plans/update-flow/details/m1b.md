@@ -1,6 +1,6 @@
 # M1b: the apps on the current versions
 
-M1b moves handcar, tinkerdown and the docs site to the core and client that M1 releases, and cleans up lvt. From then on their test suites check every later milestone. This is a brief. Its full plan is written when M1 lands.
+M1b moves handcar, tinkerdown and the docs site to the core and client that M1 releases, and cleans up lvt. From then on their test suites check every later milestone. It comes after the releases of M1 and M2, so the apps also get the log of [M2](m2.md). This is a brief. Its full plan is written when M1 lands.
 
 ## Where each app is today
 
@@ -19,7 +19,7 @@ M1b moves handcar, tinkerdown and the docs site to the core and client that M1 r
 - The rule: rows are built in parallel when every variable a row assigns is declared inside that row. The plan needs a test with 300 rows under `-race` for each way to declare a variable, because one natural reading of the rule races.
 
 **handcar**
-- Move core and client in one pull request: `go.mod`, `go.sum`, `handlers/package.json`, `handlers/package-lock.json` and the bundle under `internal/assets/client`. A trial showed that the Go side needs no source change, and that none of the 74 render goldens move.
+- Move core and client in one pull request: `go.mod`, `go.sum`, `handlers/package.json`, `handlers/package-lock.json` and the bundle under `internal/assets/client`. A trial on core `m2` showed that the code compiles and that none of the 74 render goldens move. One Go test fails: `TestRunPage_SocketGate`, because the new core treats a cookie in another way. Find out why first.
 - Write the byte budgets (`e2e/testdata/wire-budgets.json`) twice on the old versions, then once on the new ones. Only the last difference is reviewed.
 - Add `BenchmarkDiffViewUpdate`, because handcar has no benchmark.
 - Run handcar as a guard in the CI of core and client: its Go tests, its 215 jest tests and 23 chosen browser tests on each pull request, and all 415 before a release. One file in handcar lists the 23. From then on a framework change that breaks handcar is seen before it is released.
@@ -27,6 +27,7 @@ M1b moves handcar, tinkerdown and the docs site to the core and client that M1 r
 - Fix two editor features that have never worked. Undo is not cleared after handcar writes an accepted suggestion, and a switch to Editing loses the place. Both fields (`EditWrites` and `EditScrollID` in `internal/review/state.go`) are tagged `json:"-"`, and core leaves such a field out of the template without an error.
 - All browser tests use the one shared failure log, and 23 copies of it go. The first run on the new versions needs good logs.
 - Delete two browser tests that guard core's rules (174 lines), once core has a page fixture for each: a `{{with}}` in a list, and a key made of two values. Their bugs are fixed in core already.
+- Read the log of M2 in the tests. The wire audit reads `LVT_INSPECT=json`, and `parseWireFrame` goes. `TestBlockListsUpdateOneBlock`, `TestFileTreeUpdateOneRow` and `TestE2E_EditWireBudget` read the record, and do not search the message for text. The three saved update messages go (11,601 bytes), because almost each change of the HTML writes them again.
 - Add a test that the client in the bundle is the one that core names. It would fail today.
 
 **tinkerdown**
@@ -34,7 +35,9 @@ M1b moves handcar, tinkerdown and the docs site to the core and client that M1 r
 - Put `data-key` on the rows of the 7 generated lists (`auto_tables.go`, `auto_tasks.go`, `page.go`). An Edit click in a generated table of 200 rows then sends 1,520 bytes in place of 176,408.
 - Put `data-key` in the templates, guides and skill that authors copy: 45 Markdown files hold a list with no key.
 - End a failed action with an error. Today it ends with a success event, so a failed Add clears the form.
-- Use the `server.debug` setting. Today the server logs every full message, with the page's data, and no setting turns it off.
+- Use the `server.debug` setting. Today the server logs every full message, with the page's data, and no setting turns it off. With the setting on, it prints the log of M2, and the line `[WS] Sent` goes.
+- Write the six calls of `sawOp` in the browser tests as Go tests with a WebSocket that read the record. M3b changes the list messages, and these calls break then.
+- Send the page of the browser back to the recorder, because tinkerdown has its own socket. Core gets the function for this here, with its first user.
 - Add a test that the client in the bundle is the one that core names. It would fail today.
 - Release a tinkerdown version, because the docs site loads the client through it.
 

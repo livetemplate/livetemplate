@@ -33,7 +33,7 @@ func TestLinesHaveOneField(t *testing.T) {
 	if want := map[string]int{"Data": 13, "Rules": 23, "Check": 6, "Record": 10}; !reflect.DeepEqual(kinds, want) {
 		t.Errorf("lines by kind: %v, want %v", kinds, want)
 	}
-	if want := map[string]int{"M0b": 4, "M2": 18, "M3a": 4, "M3b": 8, "M4": 11, "M5": 7}; !reflect.DeepEqual(byMilestone, want) {
+	if want := map[string]int{"M0b": 4, "M2": 19, "M3a": 4, "M3b": 7, "M4": 11, "M5": 7}; !reflect.DeepEqual(byMilestone, want) {
 		t.Errorf("lines by milestone: %v, want %v", byMilestone, want)
 	}
 	for _, m := range Milestones() {

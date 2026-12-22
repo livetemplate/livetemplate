@@ -172,7 +172,8 @@ A key is the name of a row in a list.
 
 - Core: the rules of Diff and Retain record their decisions. The tool and a log show them, and they show if the page is correct.
 - Client: record what it changed on the page, and why. Use the number of the update from the server.
-- handcar, tinkerdown and docs site: use the log in their tests.
+- Docs site: show how to read the log, with a small example.
+- handcar and tinkerdown: no change. They get the log in M1b, after they move to the new core.
 - lvt: explain the log in its debugging guide.
 
 ### M3a: server code in one function

@@ -92,7 +92,7 @@ The brief's decisions of 2026-12-20 stay. M0b is its own step after M0, and the 
 - A recorder keeps the last 100 records.
   alternative: keep all records.
   because: the always-on copy runs for weeks, and a record holds whole pages.
-- `POST /updates/{id}/browser` ships in M0b, with no browser caller until M2. It accepts only an `Origin` equal to the scheme and host of the request, so a post with no `Origin` gets 403. A request body is at most 1 MiB.
+- `POST /updates/{id}/browser` ships in M0b, with no browser caller until M2. [M2](m2.md#decisions) replaces it by a message on the connection of the app. It accepts only an `Origin` equal to the scheme and host of the request, so a post with no `Origin` gets 403. A request body is at most 1 MiB.
   alternative: no protection, because it is a debug page.
   because: `details/m6.md` says that M2 and M4 send the record of the browser through this API, and the always-on copy takes writes from a browser.
 - The page goes to `inspect/page.htm` and reads only the API. Remove the step control of the mockup, the slider that shows the lines of each milestone. Each part shows its source, and an example part says "example". A saved record shows all its parts. The page reads `T.template` from `Catalogue.Template` and the title of an update from `Record.Title`. It makes "written by hand" from the source `example`, and the note of an update from the verdict, the fault and `Unchanged`. It does not read `stepInfo`, `connectionStates`, `user`, `clickBytes` or `startNote`. M5 adds the view of the browser, Send the click holds the bytes, and the new update 4 has no fault.
@@ -167,7 +167,7 @@ The brief's decisions of 2026-12-20 stay. M0b is its own step after M0, and the 
 - Audit: map each of the 52 lines of the mockup to one field. Read the decisions of the lists `l` and `j` (the values of a changed row) in updates 2, 3 and 4 against the new recording. Updates 2 and 3 go through `GenerateRangeStreamOperations` and `generateStreamRemovalOps`, and update 4 through `GenerateRangeDifferentialOperations`.
 - [x] `/simplify` on the diff, plus a review of the tests and of the data. The skeptics confirmed 17 findings, and all are fixed.
 - [x] `GOWORK=off go test ./inspect -run TestLinesHaveOneField` passes: 52 lines, each with one field path that exists in `Record`, and no path used twice. A field that is not a line, such as `Title`, has no row. The table has 13 stage values (`Stage.Data`), 23 rule lists, 6 stage checks (Build, Diff, Encode, Merge, Render, Change the page) and 10 other lines.
-- [x] `TestLinesHaveOneField` also asserts M0b 4 lines, M2 18, M3a 4, M3b 8, M4 11 and M5 7.
+- [x] `TestLinesHaveOneField` also asserts M0b 4 lines, M2 18, M3a 4, M3b 8, M4 11 and M5 7. M2 later moved one line from M3b, so it has 19 and M3b has 7.
 - [x] `TestDoneMilestoneHasNoRedLine` fails on a copy of the table where M0b has `Done: true` and one line of M0b is red.
 - [x] `TestRoadmapTable` fails when the block in `details/roadmap.md` differs from the table, and `-update` writes it.
 - [x] `TestAnswersMatchRecording`: each recorded value in `answers.json` equals `recording.json`.
@@ -181,7 +181,7 @@ The brief's decisions of 2026-12-20 stay. M0b is its own step after M0, and the 
 - Learn, Phase B: the first version of the tests passed with 112 of 132 decisions deleted. A test of hand-written data needs planted faults too.
 - Learn, Phase B: these cases have no rule. The full plan of the milestone that owns the list adds the rule, and then the 120 changes.
   - M2, list `p`: Build fails on a later update, and `html/template` does not (`template.go :: Template.generateDiffBasedTree`).
-  - M2, list `c`: the filled slots of the page change, so Diff sends the full tree before it compares a slot.
+  - M2, list `c`: the filled slots of the page change, so Diff sends the full tree before it compares a slot. No longer needed since M1, because Build always gives the same slots for one template. Phase B of [M2](m2.md) deletes that code.
   - M4, list `h`: the element is already equal, so the client does not change it.
   - M4, list `o`: an error with no code. The client writes it to the log and drops it.
   - M5, list `g`: a `search` event ignores the throttle and the debounce.

@@ -14,14 +14,14 @@ The owner approved this roadmap and the plans of all milestones in one review on
 | [M0b](m0b.md) | The visualiser with example data, and the contract with 52 lines that M0b to M5 turn green | no | full | ☑ on the local branch `m0b` |
 | [M1](m1.md) | Tests that compare the browser's page with `html/template`, and one form for a row key | yes, small | full, new version of 2026-12-22 | ☑ local, Phase D waits |
 | [M1b](m1b.md) | handcar, tinkerdown and the docs site on the current versions | no | brief | ☐ |
-| [M2](m2.md) | A readout of why an update was sent, and how large each part is | no | brief | ☐ |
+| [M2](m2.md) | A readout of why an update was sent, and how large each part is | no | full | ☐ in work on the local branch `m2` |
 | [M3a](m3a.md) | The server stages in one function, and template errors at startup | no | brief | ☐ |
 | [M3b](m3b.md) | One fixed place for each value, and a server record that always equals the browser's | yes, large | brief | ☐ |
 | [M4](m4.md) | One path for an update in the browser | no | brief | ☐ |
 | [M5](m5.md) | Replies, one-time messages, and one model for events and the connection | yes | brief | ☐ |
 | [M6](m6.md) | The finished visualiser: rule colours, smallest failing cases, the docs page | no | brief | ☐ |
 
-M0, M0b and M1 have a full plan. Each other plan is written when the milestone before it lands, because each one changes what we know.
+M0, M0b, M1 and M2 have a full plan. Each other plan is written when the milestone before it lands, because each one changes what we know.
 
 These are the 52 lines of the [contract](m0b.md#contract). `inspect/lines.go` holds them, and `go test ./inspect -run TestRoadmapTable -update` writes this table:
 
@@ -29,9 +29,9 @@ These are the 52 lines of the [contract](m0b.md#contract). `inspect/lines.go` ho
 | Milestone | Green | Red |
 |---|---|---|
 | M0b | 4. click: value. up: value. encode: value. down: value | 0 |
-| M2 | 0 | 18. build: value. diff: value, rules c, rules x, rules l, rules j. retain: value, rules p, rules q. patch: value, rules y, rules z. page before. page after. correct page. verdict. sizes. update number |
+| M2 | 0 | 19. build: value. diff: value, rules c, rules x, rules l, rules j. retain: value, rules p, rules q. patch: value, rules y, rules z. page before. page after. correct page. verdict. sizes. update number. unchanged bytes |
 | M3a | 0 | 4. data: value, rules d. build: check. slot names |
-| M3b | 0 | 8. build: rules n, rules k. diff: check. encode: rules i, check. unchanged bytes. reason of a fault. reason of extra data |
+| M3b | 0 | 7. build: rules n, rules k. diff: check. encode: rules i, check. reason of a fault. reason of extra data |
 | M4 | 0 | 11. decode: value, rules o. merge: value, rules u, rules v, check. render: value, rules w, check. patch: rules h, check |
 | M5 | 0 | 7. click: rules e, rules g. up: rules s. action: value, rules m, rules r. down: rules t |
 <!-- lines:end -->
@@ -187,12 +187,11 @@ The details, sizes and tests are in each milestone's own page.
 
 | Repo | Refactor | Goes away |
 |---|---|---|
-| core | Every rule says what it decided and why, with the bytes of each slot | 138 lines of Diff that no update reaches, and 19 silent give-ups |
+| core | Every rule says what it decided and why, with the bytes of each slot. One copy of the list rules, with the same bytes on the wire. One environment variable gives each app the log. | About half of `internal/diff`, and 19 silent give-ups |
 | client | `updateDOM` returns what it did and why | A test-only global counter |
 | lvt | The debug skill reads the readout, not raw frames | One of two copies of a 694-line skill |
-| handcar | One readout line for each update in its logs. The wire audit and three tests read it. | Its own frame parser and 3 saved messages |
-| tinkerdown | Tests and the debug log read the readout | 7 text searches in socket frames |
-| docs | A page on reading an update, with an example | 2 byte limits, and 2 searches of the server log |
+| handcar, tinkerdown | No change. [M1b](m1b.md) gives them the readout, when they move to the new core. | |
+| docs | A page on reading an update, with an example | |
 
 ### M3a: one server function
 
@@ -209,7 +208,7 @@ The details, sizes and tests are in each milestone's own page.
 
 | Repo | Refactor | Goes away |
 |---|---|---|
-| core | Fixed slots from Compile. One row key. One copy of the list rules. A record type, with a check that record plus patch equals the new tree. One encode. Updates can change `<html>` and `<body>`. A warning when client and server versions do not match. The client's types and constants are generated from Go. | 11 of 12 functions that ask what the browser has, and a second encode of every update |
+| core | Fixed slots from Compile. One row key. A record type, with a check that record plus patch equals the new tree. One encode. Updates can change `<html>` and `<body>`. A warning when client and server versions do not match. The client's types and constants are generated from Go. | 11 of 12 functions that ask what the browser has, and a second encode of every update |
 | client | Read the new list shape, in the same release. Skip the rows that did not change. Use the generated types. | Its own copies of core's names |
 | lvt | Tests for two components with an empty and a filled list | Two walkers over raw JSON |
 | handcar | Move core and client together. Three lists get a real `data-key`. Theme and mode on the `<body>` tag. | One wrapper, and one branch of the diff view that two kinds of row share |

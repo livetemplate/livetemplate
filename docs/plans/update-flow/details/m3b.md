@@ -16,13 +16,13 @@ After M3b the list always has one slot of its own. The bugs #542, #555, #619 and
 - Fix each template's static HTML and slot count in Compile, and let Build only fill slots. This is design step 7, and it changes the wire.
 - Make each row key once, in Build, with one list of key attributes for server and client. This is the rest of design step 6. `internal/diff/helpers_keys.go` mostly goes.
 - Answer "does the browser have this static HTML?" in one function. Today 12 functions, 376 lines, answer it.
-- Merge the two copies of the list rules into one. A changed row then stops sending its unchanged text again.
+- Send only the changed values of a changed row. [M2](m2.md) already makes one copy of the list rules, with the same bytes, and counts the bytes that did not change.
 - Make a slot value one of a closed set of kinds. A benchmark compares a sealed interface with a struct that has a kind field, and the owner chooses.
 - Add a build check that fails when a second function answers "does the browser have this static HTML?".
 - Give the record its own type, and write the function that applies a patch to it. Tests and dev mode check after each update that record plus patch equals the new tree. This is design step 8.
 - Generate the client's contract from Go. One Go file defines the list operations, the kinds of value, the reasons for giving up on a list and the key attributes. A command writes the TypeScript types and constants from it, and CI fails when the written file is old.
 - Warn when the client's version does not match core's. The first message carries the version that core names, and the browser console and the server log both say when they differ.
-- Split the size of a message into changes, values that did not change, and the reply, with the record on. Diff keeps only a hash of each old row, so development mode has to keep the full old tree to name the value that did not change.
+- Name the rule that sends values that did not change (the line `reason of extra data`). M2 already keeps the full old tree with the record on, and splits the size of a message.
 - Give the patch its own type and encode it once. Today each update is encoded, decoded and encoded again. This is design step 9.
 - Move the record only after the bytes exist.
 - Build and send every message in one place. Today there are 6 copies in `mount.go`. A push then no longer looks like the reply to a form.

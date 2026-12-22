@@ -26,7 +26,6 @@ The tool gets a record through a small API. An API is the set of requests that a
 |---|---|
 | `GET /updates` | Gives the list of the updates. |
 | `GET /updates/4` | Gives the record of update 4. Each update in the app has a different number, also with two open tabs. |
-| `POST /updates/4/browser` | The browser adds its part of the record. |
 | `GET /saved/bug-622` | Gives a saved set of records, such as those of bug #622. |
 | `GET /contract` | Gives the 52 lines, and the color of each line. |
 
@@ -39,7 +38,7 @@ A line is green when these two conditions are true. If not, it is red.
 1. Core or the client supplied the data. Data that the test made does not count.
 2. The data agrees with the expected answer.
 
-A test runs five updates of a small app in a browser and examines each line. This is the list in the mockup after step M3a:
+A test runs five updates of a small app in a browser and examines each line. This is the list in the mockup after step M3a. The plan then changed: M2 has 19 lines and M3b has 7, so 27 lines are green after M3a.
 
 ![The list in the mockup after step M3a. 26 of 52 lines are green.](mockup/lines.png)
 
@@ -48,9 +47,9 @@ Each line belongs to one step:
 | Step | Lines that become green | Green in total |
 |---|---|---|
 | M0b | 4: the click and the messages, as the server sees them | 4 |
-| M2 | 18 | 22 |
-| M3a | 4 | 26 |
-| M3b | 8 | 34 |
+| M2 | 19 | 23 |
+| M3a | 4 | 27 |
+| M3b | 7 | 34 |
 | M4 | 11 | 45 |
 | M5 | 7 | 52 |
 
