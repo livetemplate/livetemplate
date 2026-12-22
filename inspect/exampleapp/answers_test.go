@@ -1,0 +1,620 @@
+package exampleapp
+
+import (
+	"bytes"
+	"encoding/json"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"iter"
+	"os"
+	"reflect"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/livetemplate/livetemplate/inspect"
+)
+
+const (
+	repos = "https://github.com/livetemplate/"
+	// oldRecording is the recording on v0.39.6, with bug #622.
+	oldRecording = "../../docs/plans/update-flow/research/mockup-recorder/recording.json"
+)
+
+func load[T any](t *testing.T, name string) T {
+	t.Helper()
+	b, err := os.ReadFile(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var v T
+	dec := json.NewDecoder(bytes.NewReader(b))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&v); err != nil {
+		t.Fatalf("%s: %v", name, err)
+	}
+	return v
+}
+
+func answers(t *testing.T) (inspect.Catalogue, []inspect.Record, []Step) {
+	t.Helper()
+	return load[inspect.Catalogue](t, "data/catalogue.json"), load[[]inspect.Record](t, "data/answers.json"), load[[]Step](t, "data/recording.json")
+}
+
+func bug622(t *testing.T) (inspect.Catalogue, []inspect.Record, []Step) {
+	t.Helper()
+	saved := load[inspect.Saved](t, "data/bug-622.json")
+	return saved.Catalogue, saved.Records, load[[]Step](t, oldRecording)
+}
+
+// decisions yields each decision of a record with the id of its rule list.
+func decisions(r inspect.Record) iter.Seq2[string, inspect.Decision] {
+	return func(yield func(string, inspect.Decision) bool) {
+		for _, s := range r.Stages {
+			for id, list := range s.Rules {
+				if list.Value == nil {
+					continue
+				}
+				for _, d := range *list.Value {
+					if !yield(id, d) {
+						return
+					}
+				}
+			}
+		}
+	}
+}
+
+func find(r inspect.Record, rule string) inspect.Decision {
+	for _, d := range decisions(r) {
+		if d.Rule == rule {
+			return d
+		}
+	}
+	return inspect.Decision{}
+}
+
+func TestAnswersMatchRecording(t *testing.T) {
+	t.Run("answers", func(t *testing.T) {
+		cat, records, steps := answers(t)
+		checkRecords(t, cat, records, steps, nil)
+
+		// #623 repaired update 4.
+		r := records[3]
+		if *r.Verdict.Value != inspect.VerdictCorrect {
+			t.Errorf("update 4 is %s", *r.Verdict.Value)
+		}
+		for rule, fn := range map[string]string{
+			"l1": "generateRemovalOps",
+			"l4": "GenerateRangeDifferentialOperations",
+			"v4": "applyDifferentialOpsToRange",
+		} {
+			if d := find(r, rule); !d.Applied || d.Code.Func != fn {
+				t.Errorf("update 4: %s does not apply at %s: %+v", rule, fn, d)
+			}
+		}
+	})
+
+	t.Run("bug-622", func(t *testing.T) {
+		cat, records, steps := bug622(t)
+		// The old recorder kept no page changes for update 1, and kept those
+		// of the later updates more than one time.
+		checkRecords(t, cat, records, steps, []string{"patch"})
+
+		r := records[3]
+		if *r.Verdict.Value != inspect.VerdictWrong || r.Fault.Value == nil {
+			t.Fatalf("update 4 is %s, with fault %v", *r.Verdict.Value, r.Fault.Value)
+		}
+		if f := *r.Fault.Value; f.Stage != "diff" || f.Rule != "l4" || f.Sent == "" || f.NotSent == "" {
+			t.Errorf("the fault of update 4 is %+v, want stage diff and rule l4", f)
+		}
+		follow := map[string]string{"diff": "", "merge": "diff", "render": "diff"}
+		for _, s := range cat.Stages {
+			if _, ok := follow[s.ID]; s.Check != nil && !ok && !r.Stages[s.ID].Check.Value.OK {
+				t.Errorf("the check of %s is not OK", s.ID)
+			}
+		}
+		for stage, follows := range follow {
+			c := *r.Stages[stage].Check.Value
+			if c.OK || c.Follows != follows || string(squeeze(t, c.Got)) != `["1","3"]` || string(squeeze(t, c.Want)) != `["3","1"]` {
+				t.Errorf("the check of %s is %+v", stage, c)
+			}
+		}
+	})
+}
+
+func checkRecords(t *testing.T, cat inspect.Catalogue, records []inspect.Record, steps []Step, notRecorded []string) {
+	t.Helper()
+	if len(records) != 5 || len(steps) != 5 {
+		t.Fatalf("%d records and %d recorded updates, want 5 of each", len(records), len(steps))
+	}
+	for i, r := range records {
+		t.Run(r.Title, func(t *testing.T) {
+			if r.Version != inspect.Version || r.ID != uint64(i+1) || r.Number.Value == nil || *r.Number.Value != i+1 {
+				t.Fatalf("version %d, id %d, number %v", r.Version, r.ID, r.Number.Value)
+			}
+			checkComplete(t, r, notRecorded)
+			if t.Failed() {
+				return // the other checks read each value
+			}
+			checkSlots(t, cat, r)
+			checkDecisions(t, cat, r, steps[i])
+			checkVerdict(t, cat, r, steps[i])
+			var prev *Step
+			if i > 0 {
+				prev = &steps[i-1]
+			}
+			checkRecorded(t, r, steps[i], prev, notRecorded)
+		})
+	}
+}
+
+// checkComplete asserts that each line has a value or says None. Only the
+// data of a stage in notRecorded can be empty.
+func checkComplete(t *testing.T, r inspect.Record, notRecorded []string) {
+	t.Helper()
+	record := normal(t, r)
+	for _, l := range inspect.Lines() {
+		at := record
+		for seg := range strings.SplitSeq(l.Path, ".") {
+			m, _ := at.(map[string]any)
+			at = m[seg]
+		}
+		p, _ := at.(map[string]any)
+		if p["Source"] == "" && slices.ContainsFunc(notRecorded, func(s string) bool { return l.Path == "Stages."+s+".Data" }) {
+			continue
+		}
+		if none, _ := p["None"].(bool); p["Source"] != inspect.SourceExample || none == (p["Value"] != nil) {
+			t.Errorf("%s has at %s: %v", l.Name, l.Path, p)
+		}
+	}
+}
+
+func checkSlots(t *testing.T, cat inspect.Catalogue, r inspect.Record) {
+	t.Helper()
+	for i, s := range *r.Slots.Value {
+		if s.ID != strconv.Itoa(i) || s.Name == "" || !strings.Contains(cat.Template, s.Source) {
+			t.Errorf("slot %d is %+v", i, s)
+		}
+	}
+	if n := len(*r.Slots.Value); n != 3 {
+		t.Errorf("%d slots, want 3", n)
+	}
+}
+
+// checkDecisions asserts the rules of each list. In the mode "first", one rule
+// applies at each place. The rules of a list change must agree with the
+// operations of the recorded message.
+func checkDecisions(t *testing.T, cat inspect.Catalogue, r inspect.Record, s Step) {
+	t.Helper()
+	tree, ops := changes(t, s)
+	places := map[string][]string{}
+	for id, d := range decisions(r) {
+		places[id] = append(places[id], d.At)
+	}
+	var all, sent []string
+	for _, slot := range *r.Slots.Value {
+		all = append(all, slot.Name)
+		if _, ok := tree[slot.ID]; ok {
+			sent = append(sent, slot.Name)
+		}
+	}
+	compared := all
+	if find(r, "c0").Applied {
+		compared = []string{"Page"}
+	}
+	for id, want := range map[string][]string{"c": compared, "u": sent, "w": all} {
+		if !slices.Equal(places[id], want) {
+			t.Errorf("list %s has decisions for %v, want %v", id, places[id], want)
+		}
+	}
+	for _, stage := range cat.Stages {
+		for _, list := range stage.Lists {
+			ds := r.Stages[stage.ID].Rules[list.ID]
+			if ds.None {
+				continue
+			}
+			if len(*ds.Value) == 0 {
+				t.Errorf("list %s has no decision, and is not None", list.ID)
+			}
+			applied := map[string]int{}
+			for _, d := range *ds.Value {
+				if !slices.ContainsFunc(list.Rules, func(r inspect.Rule) bool { return r.ID == d.Rule }) {
+					t.Errorf("list %s has no rule %q", list.ID, d.Rule)
+				}
+				if d.At == "" || !d.Applied && d.Because == "" {
+					t.Errorf("rule %s needs a place, and a reason when it did not apply: %+v", d.Rule, d)
+				}
+				if d.Applied {
+					applied[d.At]++
+				} else {
+					applied[d.At] += 0
+				}
+			}
+			for at, n := range applied {
+				if list.Mode == "first" && n != 1 {
+					t.Errorf("%d rules of list %s apply at %s, want 1", n, list.ID, at)
+				}
+			}
+		}
+	}
+	for i, op := range []string{"r", "u", "a", "o"} {
+		n := strconv.Itoa(i + 1)
+		if got, want := find(r, "l"+n).Applied, slices.Contains(ops, op); got != want {
+			t.Errorf("l%s applied is %v, and the message has the operations %v", n, got, ops)
+		}
+		if got, want := find(r, "v"+n).Applied, slices.Contains(ops, op); got != want {
+			t.Errorf("v%s applied is %v, and the message has the operations %v", n, got, ops)
+		}
+	}
+	if ops != nil && len(*r.Stages["diff"].Rules["l"].Value) != 4 {
+		t.Error("list l must say of each of its 4 rules if it applied")
+	}
+}
+
+// changes returns the tree of the message, and the names of its list
+// operations.
+func changes(t *testing.T, s Step) (map[string]json.RawMessage, []string) {
+	t.Helper()
+	var msg struct{ Tree map[string]json.RawMessage }
+	if err := json.Unmarshal(s.Frames[len(s.Frames)-1].Data, &msg); err != nil {
+		t.Fatal(err)
+	}
+	var ops [][]any
+	if json.Unmarshal(msg.Tree["2"], &ops) != nil {
+		return msg.Tree, nil
+	}
+	var names []string
+	for _, op := range ops {
+		names = append(names, op[0].(string))
+	}
+	return msg.Tree, names
+}
+
+func checkVerdict(t *testing.T, cat inspect.Catalogue, r inspect.Record, s Step) {
+	t.Helper()
+	unchanged, total := 0, 0
+	for _, p := range *r.Sizes.Value {
+		total += p.Bytes
+		if p.Label == "did not change" {
+			unchanged = p.Bytes
+		}
+	}
+	if sent := s.Frames[len(s.Frames)-1].Size; total != sent {
+		t.Errorf("the sizes add up to %d, and the message has %d bytes", total, sent)
+	}
+	if *r.Unchanged.Value != unchanged {
+		t.Errorf("Unchanged is %d, and the sizes have %d", *r.Unchanged.Value, unchanged)
+	}
+	want := inspect.VerdictCorrect
+	switch {
+	case s.Page != s.Expected:
+		want = inspect.VerdictWrong
+	case unchanged > 0:
+		want = inspect.VerdictTooLarge
+	}
+	if *r.Verdict.Value != want {
+		t.Errorf("the verdict is %s, want %s", *r.Verdict.Value, want)
+	}
+	if r.Fault.None != (want != inspect.VerdictWrong) || r.Extra.None != (want != inspect.VerdictTooLarge) {
+		t.Errorf("a %s update has fault %v and extra %v", want, r.Fault.Value, r.Extra.Value)
+	}
+	for _, c := range []*inspect.Cause{r.Fault.Value, r.Extra.Value} {
+		if c == nil {
+			continue
+		}
+		known := slices.ContainsFunc(cat.Stages, func(s inspect.StageInfo) bool {
+			return s.ID == c.Stage && slices.ContainsFunc(s.Lists, func(l inspect.RuleList) bool {
+				return slices.ContainsFunc(l.Rules, func(r inspect.Rule) bool { return r.ID == c.Rule })
+			})
+		})
+		if !known || c.Because == "" || c.Code == (inspect.Location{}) {
+			t.Errorf("the cause is %+v", *c)
+		}
+	}
+	failed := map[string]bool{}
+	for _, stage := range cat.Stages {
+		if stage.Check == nil {
+			continue
+		}
+		c := *r.Stages[stage.ID].Check.Value
+		if c.OK && (c.Follows != "" || c.Got != nil || c.Want != nil) || !c.OK && want != inspect.VerdictWrong {
+			t.Errorf("the check of %s in a %s update is %+v", stage.ID, want, c)
+		}
+		if c.Follows != "" && !failed[c.Follows] {
+			t.Errorf("the check of %s follows %q, which did not fail before it", stage.ID, c.Follows)
+		}
+		failed[stage.ID] = !c.OK
+	}
+}
+
+// checkRecorded compares each value with what the recorder saw in Chrome.
+func checkRecorded(t *testing.T, r inspect.Record, s Step, prev *Step, notRecorded []string) {
+	t.Helper()
+	type obj = map[string]any
+	sent := func(f Frame) obj {
+		msg := squeeze(t, f.Data)
+		if len(msg) != f.Size {
+			t.Fatalf("the frame has %d bytes, and was sent with %d", len(msg), f.Size)
+		}
+		return obj{"Transport": "websocket", "Bytes": f.Size, "Message": string(msg)}
+	}
+	var msg struct{ Tree, Meta json.RawMessage }
+	down := s.Frames[len(s.Frames)-1]
+	if err := json.Unmarshal(down.Data, &msg); err != nil {
+		t.Fatal(err)
+	}
+
+	var click, up, action, before, serverCopy, browserCopy any
+	if prev != nil {
+		var c struct {
+			Action string
+			Data   any
+		}
+		if err := json.Unmarshal(s.Frames[0].Data, &c); err != nil {
+			t.Fatal(err)
+		}
+		click, up = c, sent(s.Frames[0])
+		action = obj{"Before": prev.State, "After": s.State, "Reply": msg.Meta}
+		before, serverCopy, browserCopy = prev.Page, prev.FullTree, inPageOrder(t, *prev)
+	}
+	forms := obj{}
+	for _, q := range []struct{ rule, form string }{{"n1", "the {{else}} part"}, {"q4", "full rows"}, {"q5", "keys and a hash of each row"}} {
+		if find(r, q.rule).Applied {
+			forms["2"] = q.form
+		}
+	}
+	out := sent(down)
+	want := obj{
+		"click":  click,
+		"up":     up,
+		"action": action,
+		"data":   obj{"Names": s.State},
+		"build":  obj{"Tree": s.FullTree},
+		"diff":   obj{"Old": serverCopy, "Changes": msg.Tree},
+		"encode": obj{"Bytes": out["Bytes"], "Message": out["Message"]},
+		"retain": obj{"Tree": s.FullTree, "Forms": forms},
+		"down":   out,
+		"decode": obj{"Changes": msg.Tree},
+		"merge":  obj{"Before": browserCopy, "After": inPageOrder(t, s)},
+		"render": obj{"HTML": s.Page},
+		"patch":  obj{"Changes": s.Mutations},
+	}
+	for _, stage := range notRecorded {
+		delete(want, stage)
+	}
+	equal := func(what string, got, want any) {
+		t.Helper()
+		if !reflect.DeepEqual(normal(t, got), normal(t, want)) {
+			t.Errorf("%s is\n  %s\nthe recording has\n  %s", what, marshal(t, got), marshal(t, want))
+		}
+	}
+	for stage, w := range want {
+		equal("the data of "+stage, r.Stages[stage].Data.Value, w)
+	}
+	equal("the page before", r.Before.Value, before)
+	equal("the page after", r.After.Value, s.Page)
+	equal("the correct page", r.Correct.Value, s.Expected)
+}
+
+var rowKey = regexp.MustCompile(`<li data-key="(\d+)"`)
+
+// inPageOrder is the full tree with its rows in the order of the page. The
+// browser copy has this order, also when it is wrong.
+func inPageOrder(t *testing.T, s Step) any {
+	t.Helper()
+	tree := normal(t, s.FullTree).(map[string]any)
+	list, _ := tree["2"].(map[string]any)
+	rows, _ := list["d"].([]any)
+	if rows == nil {
+		return tree
+	}
+	byKey := map[string]any{}
+	for _, row := range rows {
+		byKey[row.(map[string]any)["0"].(string)] = row
+	}
+	var ordered []any
+	for _, m := range rowKey.FindAllStringSubmatch(s.Page, -1) {
+		ordered = append(ordered, byKey[m[1]])
+	}
+	list["d"] = ordered
+	return tree
+}
+
+func marshal(t *testing.T, v any) []byte {
+	t.Helper()
+	b, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+// normal is v as JSON gives it back.
+func normal(t *testing.T, v any) any {
+	t.Helper()
+	var out any
+	if err := json.Unmarshal(marshal(t, v), &out); err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+// squeeze removes the spaces between the parts of a JSON text, so a recorded
+// frame has its bytes from the wire again.
+func squeeze(t *testing.T, raw json.RawMessage) []byte {
+	t.Helper()
+	var b bytes.Buffer
+	if err := json.Compact(&b, raw); err != nil {
+		t.Fatal(err)
+	}
+	return b.Bytes()
+}
+
+func TestCatalogueMatchesLines(t *testing.T) {
+	var want []string
+	for _, l := range inspect.Lines() {
+		if strings.HasPrefix(l.Path, "Stages.") {
+			want = append(want, l.Path)
+		}
+	}
+	template := ""
+	now, _, _ := answers(t)
+	old, _, _ := bug622(t)
+	for line := range strings.SplitSeq(now.Template, "\n") {
+		template += strings.TrimSpace(line)
+	}
+	if !strings.HasPrefix(template, "<h1>") || !strings.HasSuffix(template, "</ul>") || !strings.Contains(Template, template) {
+		t.Errorf("the template of the catalogue is not the app's template from <h1> to </ul>:\n%s", now.Template)
+	}
+	for name, cat := range map[string]inspect.Catalogue{"catalogue": now, "bug-622": old} {
+		var got []string
+		ids := map[string]bool{}
+		for _, s := range cat.Stages {
+			got = append(got, "Stages."+s.ID+".Data")
+			for _, l := range s.Lists {
+				got = append(got, "Stages."+s.ID+".Rules."+l.ID)
+				if l.Title == "" || l.Mode != "first" && l.Mode != "all" {
+					t.Errorf("%s: list %s has title %q and mode %q", name, l.ID, l.Title, l.Mode)
+				}
+				for _, r := range l.Rules {
+					if ids[r.ID] || !strings.HasPrefix(r.ID, l.ID) || r.When == "" || r.Then == "" {
+						t.Errorf("%s: rule %+v of list %s has an empty text, or an id that is not its own", name, r, l.ID)
+					}
+					ids[r.ID] = true
+				}
+			}
+			if s.Check != nil {
+				got = append(got, "Stages."+s.ID+".Check")
+			}
+			if s.Name == "" || s.Work == "" || s.Promise == "" || len(s.Code) == 0 || !slices.Contains([]string{"browser", "connection", "server"}, s.Side) {
+				t.Errorf("%s: stage %s is not complete: %+v", name, s.ID, s)
+			}
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("%s has the lines\n%v\nthe table has\n%v", name, got, want)
+		}
+	}
+}
+
+func locations(cat inspect.Catalogue, records []inspect.Record) map[inspect.Location]bool {
+	locs := map[inspect.Location]bool{}
+	for _, s := range cat.Stages {
+		for _, c := range s.Code {
+			locs[c] = true
+		}
+		for _, l := range s.Lists {
+			for _, r := range l.Rules {
+				locs[r.Code] = true
+			}
+		}
+	}
+	for _, r := range records {
+		for _, d := range decisions(r) {
+			locs[d.Code] = true
+		}
+		for _, c := range []*inspect.Cause{r.Fault.Value, r.Extra.Value} {
+			if c != nil {
+				locs[c.Code] = true
+			}
+		}
+	}
+	return locs
+}
+
+func TestCodeLocationsExist(t *testing.T) {
+	cat, records, _ := answers(t)
+	now := locations(cat, records)
+	cat, records, _ = bug622(t)
+	for _, v := range []struct {
+		core, client string
+		locs         map[inspect.Location]bool
+	}{{"v0.39.10", "v0.39.8", now}, {"v0.39.6", "v0.39.6", locations(cat, records)}} {
+		for l := range v.locs {
+			repo, tag := "livetemplate", v.core
+			if strings.HasSuffix(l.File, ".ts") {
+				repo, tag = "client", v.client
+			}
+			line, ok := strings.CutPrefix(l.URL, repos+repo+"/blob/"+tag+"/"+l.File+"#L")
+			if _, err := strconv.Atoi(line); !ok || err != nil || l.Func == "" {
+				t.Errorf("the URL of %s :: %s is %s", l.File, l.Func, l.URL)
+			}
+		}
+	}
+
+	core := 0
+	funcs := map[string]map[string]bool{}
+	for l := range now {
+		if strings.HasSuffix(l.File, ".ts") {
+			continue // the client is another repo
+		}
+		core++
+		if funcs[l.File] == nil {
+			funcs[l.File] = declared(t, "../../"+l.File)
+		}
+		if !funcs[l.File][l.Func] {
+			t.Errorf("%s has no function %s", l.File, l.Func)
+		}
+	}
+	t.Logf("%d locations in core exist. The functions of %d locations in the client are not examined.", core, len(now)-core)
+}
+
+// declared returns the functions of a Go file, and a method as Type.Method.
+func declared(t *testing.T, file string) map[string]bool {
+	t.Helper()
+	f, err := parser.ParseFile(token.NewFileSet(), file, nil, parser.SkipObjectResolution)
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := map[string]bool{}
+	for _, d := range f.Decls {
+		fn, ok := d.(*ast.FuncDecl)
+		if !ok {
+			continue
+		}
+		name := fn.Name.Name
+		if fn.Recv != nil {
+			typ := fn.Recv.List[0].Type
+			if star, ok := typ.(*ast.StarExpr); ok {
+				typ = star.X
+			}
+			if id, ok := typ.(*ast.Ident); ok {
+				name = id.Name + "." + name
+			}
+		}
+		names[name] = true
+	}
+	return names
+}
+
+func TestRulesReached(t *testing.T) {
+	cat, records, _ := answers(t)
+	reached := map[string]bool{}
+	for _, r := range records {
+		for _, d := range decisions(r) {
+			if d.Applied {
+				reached[d.Rule] = true
+			}
+		}
+	}
+	total := 0
+	for _, s := range cat.Stages {
+		for _, l := range s.Lists {
+			var ids []string
+			for _, r := range l.Rules {
+				if reached[r.ID] {
+					ids = append(ids, r.ID)
+				}
+			}
+			total += len(l.Rules)
+			t.Logf("list %s: %d of %d rules %v", l.ID, len(ids), len(l.Rules), ids)
+		}
+	}
+	t.Logf("%d of %d rules", len(reached), total)
+	if len(reached) != 45 || total != 120 {
+		t.Errorf("the five updates get to %d of %d rules, want 45 of 120", len(reached), total)
+	}
+}
