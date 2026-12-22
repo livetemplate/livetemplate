@@ -14,6 +14,10 @@ import (
 	"github.com/livetemplate/livetemplate/inspect/exampleapp"
 )
 
+// bareHTML is the rendered page without its styles and scripts, which can hold
+// the same words as the page.
+const bareHTML = `(e=>{e.querySelectorAll("style,script:not([src])").forEach(x=>x.remove());return e.outerHTML})(document.documentElement.cloneNode(true))`
+
 // streams keeps what a browser test sees: each WebSocket frame and each
 // console line of the tab. Ping and pong frames are left out.
 type streams struct {
@@ -85,7 +89,7 @@ func (s *streams) waitToBrowser(t *testing.T, mark int, timeout time.Duration) {
 }
 
 // dumpOnFailure prints the console, the server log, each WebSocket frame and
-// the page's HTML when the test fails.
+// the page's HTML, without its styles and scripts, when the test fails.
 func (s *streams) dumpOnFailure(t *testing.T, ctx context.Context, serverLog func() string) {
 	t.Cleanup(func() {
 		if !t.Failed() {
@@ -94,7 +98,7 @@ func (s *streams) dumpOnFailure(t *testing.T, ctx context.Context, serverLog fun
 		var html string
 		dctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 		defer cancel()
-		_ = chromedp.Run(dctx, chromedp.OuterHTML("html", &html))
+		_ = chromedp.Run(dctx, chromedp.Evaluate(bareHTML, &html))
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		t.Logf("console:\n%s", strings.Join(s.console, "\n"))

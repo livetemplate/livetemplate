@@ -117,6 +117,33 @@ type Saved struct {
 	Records   []Record
 }
 
+// Updates is what GET /updates gives. The page asks for it again and again,
+// so it has the two things that can change while the page is open.
+type Updates struct {
+	Start  string    // differs for each Recorder, so the page sees a restart
+	Status string    // such as "behind: <commit>", or empty
+	List   []Summary // oldest first
+}
+
+type Summary struct {
+	ID    uint64
+	Title string
+}
+
+// Contract is what GET /contract gives.
+type Contract struct {
+	Version int
+	Lines   []Line
+	Saved   []string // the names for GET /saved/{name}
+	Info
+}
+
+// Info is what the app knows about itself.
+type Info struct {
+	Catalogue                Catalogue
+	CoreCommit, ClientCommit string
+}
+
 type StageInfo struct {
 	ID, Name  string
 	Side      string     // "browser", "connection" or "server"
