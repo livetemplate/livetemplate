@@ -243,6 +243,10 @@ func checkDecisions(t *testing.T, cat inspect.Catalogue, r inspect.Record, s Ste
 			t.Errorf("list %s has decisions for %v, want %v", id, places[id], want)
 		}
 	}
+	var texts []string
+	for _, todo := range s.State.Todos {
+		texts = append(texts, todo.Text)
+	}
 	for _, stage := range cat.Stages {
 		for _, list := range stage.Lists {
 			ds := r.Stages[stage.ID].Rules[list.ID]
@@ -259,6 +263,11 @@ func checkDecisions(t *testing.T, cat inspect.Catalogue, r inspect.Record, s Ste
 				}
 				if d.At == "" || !d.Applied && d.Because == "" {
 					t.Errorf("rule %s needs a place, and a reason when it did not apply: %+v", d.Rule, d)
+				}
+				for _, text := range append(texts, s.State.Title, "(done)") {
+					if strings.Contains(d.Because, text) {
+						t.Errorf("the reason of rule %s has the value %q: %s", d.Rule, text, d.Because)
+					}
 				}
 				if d.Applied {
 					applied[d.At]++

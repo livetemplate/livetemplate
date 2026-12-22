@@ -93,6 +93,8 @@ type Part[T any] struct {
 }
 
 // Decision is what one rule said. Because is not empty when Applied is false.
+// It has the keys of rows and counts, and never the value of a slot, because a
+// log shows it.
 //
 // At is "Page" for the whole page, or the path of a slot: the numbers of the
 // slots from the top, and the key of a row as a JSON string in brackets. For

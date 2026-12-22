@@ -306,7 +306,7 @@
      "q": {
       "Source": "example",
       "Value": [
-       {"Rule": "q5", "At": "2", "Applied": true, "Because": "The two rows have the same HTML.", "Code": {"File": "internal/diff/transition.go", "Func": "transitionRangeIfHomogeneous", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/transition.go#L73"}}
+       {"Rule": "q5", "At": "2", "Applied": true, "Because": "All rows have the same HTML.", "Code": {"File": "internal/diff/transition.go", "Func": "transitionRangeIfHomogeneous", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/transition.go#L73"}}
       ]
      }
     }
@@ -805,8 +805,8 @@
      "c": {
       "Source": "example",
       "Value": [
-       {"Rule": "c3", "At": "0", "Applied": true, "Because": "\"Today\" = \"Today\"", "Code": {"File": "internal/diff/tree_compare.go", "Func": "compareDynamicSegments", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/tree_compare.go#L169"}},
-       {"Rule": "c8", "At": "1", "Applied": true, "Because": "2 became 3.", "Code": {"File": "internal/diff/tree_compare.go", "Func": "handleChangedField", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/tree_compare.go#L333"}},
+       {"Rule": "c3", "At": "0", "Applied": true, "Because": "", "Code": {"File": "internal/diff/tree_compare.go", "Func": "compareDynamicSegments", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/tree_compare.go#L169"}},
+       {"Rule": "c8", "At": "1", "Applied": true, "Because": "The value changed.", "Code": {"File": "internal/diff/tree_compare.go", "Func": "handleChangedField", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/tree_compare.go#L333"}},
        {"Rule": "c4", "At": "2", "Applied": true, "Because": "", "Code": {"File": "internal/diff/tree_compare.go", "Func": "handleChangedField", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/tree_compare.go#L309"}}
       ]
      },
@@ -819,10 +819,10 @@
      "l": {
       "Source": "example",
       "Value": [
-       {"Rule": "l1", "At": "2", "Applied": false, "Because": "Rows 1 and 2 are still there.", "Code": {"File": "internal/diff/range_ops.go", "Func": "generateStreamRemovalOps", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/range_ops.go#L463"}},
-       {"Rule": "l2", "At": "2", "Applied": false, "Because": "The hashes of rows 1 and 2 are equal.", "Code": {"File": "internal/diff/range_ops.go", "Func": "generateStreamUpdateOps", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/range_ops.go#L485"}},
-       {"Rule": "l3", "At": "2", "Applied": true, "Because": "Row 3 is not in the server copy.", "Code": {"File": "internal/diff/range_ops.go", "Func": "generateInsertionOps", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/range_ops.go#L729"}},
-       {"Rule": "l4", "At": "2", "Applied": false, "Because": "Rows 1 and 2 stay in the same order.", "Code": {"File": "internal/diff/range_ops.go", "Func": "GenerateRangeStreamOperations", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/range_ops.go#L258"}}
+       {"Rule": "l1", "At": "2", "Applied": false, "Because": "Each row of the old list is in the new list.", "Code": {"File": "internal/diff/range_ops.go", "Func": "generateStreamRemovalOps", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/range_ops.go#L463"}},
+       {"Rule": "l2", "At": "2", "Applied": false, "Because": "No row that stays has a changed value.", "Code": {"File": "internal/diff/range_ops.go", "Func": "generateStreamUpdateOps", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/range_ops.go#L485"}},
+       {"Rule": "l3", "At": "2", "Applied": true, "Because": "Row \"3\" is not in the old list.", "Code": {"File": "internal/diff/range_ops.go", "Func": "generateInsertionOps", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/range_ops.go#L729"}},
+       {"Rule": "l4", "At": "2", "Applied": false, "Because": "The rows that stay have the same order.", "Code": {"File": "internal/diff/range_ops.go", "Func": "GenerateRangeStreamOperations", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/range_ops.go#L258"}}
       ]
      },
      "j": {
@@ -921,7 +921,7 @@
      "q": {
       "Source": "example",
       "Value": [
-       {"Rule": "q5", "At": "2", "Applied": true, "Because": "The three rows have the same HTML.", "Code": {"File": "internal/diff/transition.go", "Func": "transitionRangeIfHomogeneous", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/transition.go#L73"}}
+       {"Rule": "q5", "At": "2", "Applied": true, "Because": "All rows have the same HTML.", "Code": {"File": "internal/diff/transition.go", "Func": "transitionRangeIfHomogeneous", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/transition.go#L73"}}
       ]
      }
     }
@@ -1474,8 +1474,8 @@
      "c": {
       "Source": "example",
       "Value": [
-       {"Rule": "c3", "At": "0", "Applied": true, "Because": "\"Today\" = \"Today\"", "Code": {"File": "internal/diff/tree_compare.go", "Func": "compareDynamicSegments", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/tree_compare.go#L169"}},
-       {"Rule": "c3", "At": "1", "Applied": true, "Because": "3 = 3", "Code": {"File": "internal/diff/tree_compare.go", "Func": "compareDynamicSegments", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/tree_compare.go#L169"}},
+       {"Rule": "c3", "At": "0", "Applied": true, "Because": "", "Code": {"File": "internal/diff/tree_compare.go", "Func": "compareDynamicSegments", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/tree_compare.go#L169"}},
+       {"Rule": "c3", "At": "1", "Applied": true, "Because": "", "Code": {"File": "internal/diff/tree_compare.go", "Func": "compareDynamicSegments", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/tree_compare.go#L169"}},
        {"Rule": "c4", "At": "2", "Applied": true, "Because": "", "Code": {"File": "internal/diff/tree_compare.go", "Func": "handleChangedField", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/tree_compare.go#L309"}}
       ]
      },
@@ -1488,16 +1488,16 @@
      "l": {
       "Source": "example",
       "Value": [
-       {"Rule": "l1", "At": "2", "Applied": false, "Because": "All three rows are still there.", "Code": {"File": "internal/diff/range_ops.go", "Func": "generateStreamRemovalOps", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/range_ops.go#L463"}},
-       {"Rule": "l2", "At": "2", "Applied": true, "Because": "The hash of row 2 changed.", "Code": {"File": "internal/diff/range_ops.go", "Func": "generateStreamUpdateOps", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/range_ops.go#L485"}},
+       {"Rule": "l1", "At": "2", "Applied": false, "Because": "Each row of the old list is in the new list.", "Code": {"File": "internal/diff/range_ops.go", "Func": "generateStreamRemovalOps", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/range_ops.go#L463"}},
+       {"Rule": "l2", "At": "2", "Applied": true, "Because": "A value in row \"2\" changed.", "Code": {"File": "internal/diff/range_ops.go", "Func": "generateStreamUpdateOps", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/range_ops.go#L485"}},
        {"Rule": "l3", "At": "2", "Applied": false, "Because": "No row is new.", "Code": {"File": "internal/diff/range_ops.go", "Func": "generateInsertionOps", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/range_ops.go#L729"}},
-       {"Rule": "l4", "At": "2", "Applied": false, "Because": "The sequence is the same.", "Code": {"File": "internal/diff/range_ops.go", "Func": "GenerateRangeStreamOperations", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/range_ops.go#L258"}}
+       {"Rule": "l4", "At": "2", "Applied": false, "Because": "The rows that stay have the same order.", "Code": {"File": "internal/diff/range_ops.go", "Func": "GenerateRangeStreamOperations", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/range_ops.go#L258"}}
       ]
      },
      "j": {
       "Source": "example",
       "Value": [
-       {"Rule": "j1", "At": "2", "Applied": true, "Because": "The copy of the list became smaller before this update.", "Code": {"File": "internal/diff/range_ops.go", "Func": "generateStreamUpdateOps", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/range_ops.go#L496"}}
+       {"Rule": "j1", "At": "2", "Applied": true, "Because": "The server has only a hash of each row.", "Code": {"File": "internal/diff/range_ops.go", "Func": "generateStreamUpdateOps", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/range_ops.go#L496"}}
       ]
      }
     },
@@ -1596,7 +1596,7 @@
      "q": {
       "Source": "example",
       "Value": [
-       {"Rule": "q4", "At": "2", "Applied": true, "Because": "Row 2 now contains \"(done)\".", "Code": {"File": "internal/diff/transition.go", "Func": "transitionRangeIfHomogeneous", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/transition.go#L55"}}
+       {"Rule": "q4", "At": "2", "Applied": true, "Because": "Row \"2\" has other HTML than the first row.", "Code": {"File": "internal/diff/transition.go", "Func": "transitionRangeIfHomogeneous", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/transition.go#L55"}}
       ]
      }
     }
@@ -1820,7 +1820,7 @@
      "h": {
       "Source": "example",
       "Value": [
-       {"Rule": "h4", "At": "2[\"2\"]", "Applied": true, "Because": "The li is not a field. Its text changed to \"Review PR (done)\".", "Code": {"File": "livetemplate-client.ts", "Func": "updateDOM", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/livetemplate-client.ts#L2426"}},
+       {"Rule": "h4", "At": "2[\"2\"]", "Applied": true, "Because": "The li is not a field. Its text changed.", "Code": {"File": "livetemplate-client.ts", "Func": "updateDOM", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/livetemplate-client.ts#L2426"}},
        {"Rule": "h4", "At": "2", "Applied": true, "Because": "The client also compares the ul around the rows. Its attributes are the same, so no attribute changes.", "Code": {"File": "livetemplate-client.ts", "Func": "updateDOM", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/livetemplate-client.ts#L2426"}}
       ]
      }
@@ -2146,8 +2146,8 @@
      "c": {
       "Source": "example",
       "Value": [
-       {"Rule": "c3", "At": "0", "Applied": true, "Because": "\"Today\" = \"Today\"", "Code": {"File": "internal/diff/tree_compare.go", "Func": "compareDynamicSegments", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/tree_compare.go#L169"}},
-       {"Rule": "c8", "At": "1", "Applied": true, "Because": "3 became 2.", "Code": {"File": "internal/diff/tree_compare.go", "Func": "handleChangedField", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/tree_compare.go#L333"}},
+       {"Rule": "c3", "At": "0", "Applied": true, "Because": "", "Code": {"File": "internal/diff/tree_compare.go", "Func": "compareDynamicSegments", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/tree_compare.go#L169"}},
+       {"Rule": "c8", "At": "1", "Applied": true, "Because": "The value changed.", "Code": {"File": "internal/diff/tree_compare.go", "Func": "handleChangedField", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/tree_compare.go#L333"}},
        {"Rule": "c4", "At": "2", "Applied": true, "Because": "", "Code": {"File": "internal/diff/tree_compare.go", "Func": "handleChangedField", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/tree_compare.go#L309"}}
       ]
      },
@@ -2160,10 +2160,10 @@
      "l": {
       "Source": "example",
       "Value": [
-       {"Rule": "l1", "At": "2", "Applied": true, "Because": "Row 2 is not in the new list.", "Code": {"File": "internal/diff/range_ops.go", "Func": "generateRemovalOps", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/range_ops.go#L696"}},
-       {"Rule": "l2", "At": "2", "Applied": false, "Because": "Rows 1 and 3 have the same values.", "Code": {"File": "internal/diff/range_ops.go", "Func": "hasKeptItemChanged", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/range_ops.go#L720"}},
+       {"Rule": "l1", "At": "2", "Applied": true, "Because": "Row \"2\" is not in the new list.", "Code": {"File": "internal/diff/range_ops.go", "Func": "generateRemovalOps", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/range_ops.go#L696"}},
+       {"Rule": "l2", "At": "2", "Applied": false, "Because": "No row that stays has a changed value.", "Code": {"File": "internal/diff/range_ops.go", "Func": "hasKeptItemChanged", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/range_ops.go#L720"}},
        {"Rule": "l3", "At": "2", "Applied": false, "Because": "No row is new.", "Code": {"File": "internal/diff/range_ops.go", "Func": "generateInsertionOps", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/range_ops.go#L729"}},
-       {"Rule": "l4", "At": "2", "Applied": true, "Because": "Rows 1 and 3 stay, and their order changed from 1, 3 to 3, 1.", "Code": {"File": "internal/diff/range_ops.go", "Func": "GenerateRangeDifferentialOperations", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/range_ops.go#L172"}}
+       {"Rule": "l4", "At": "2", "Applied": true, "Because": "Rows \"1\", \"3\" stay. Their new order is \"3\", \"1\".", "Code": {"File": "internal/diff/range_ops.go", "Func": "GenerateRangeDifferentialOperations", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/range_ops.go#L172"}}
       ]
      },
      "j": {
@@ -2256,7 +2256,7 @@
      "q": {
       "Source": "example",
       "Value": [
-       {"Rule": "q5", "At": "2", "Applied": true, "Because": "The two rows have the same HTML.", "Code": {"File": "internal/diff/transition.go", "Func": "transitionRangeIfHomogeneous", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/transition.go#L73"}}
+       {"Rule": "q5", "At": "2", "Applied": true, "Because": "All rows have the same HTML.", "Code": {"File": "internal/diff/transition.go", "Func": "transitionRangeIfHomogeneous", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/transition.go#L73"}}
       ]
      }
     }
@@ -2771,9 +2771,9 @@
      "c": {
       "Source": "example",
       "Value": [
-       {"Rule": "c3", "At": "0", "Applied": true, "Because": "\"Today\" = \"Today\"", "Code": {"File": "internal/diff/tree_compare.go", "Func": "compareDynamicSegments", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/tree_compare.go#L169"}},
-       {"Rule": "c8", "At": "1", "Applied": true, "Because": "2 became 0.", "Code": {"File": "internal/diff/tree_compare.go", "Func": "handleChangedField", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/tree_compare.go#L333"}},
-       {"Rule": "c5", "At": "2", "Applied": true, "Because": "The list became the {{else}} part, and this part has different HTML.", "Code": {"File": "internal/diff/tree_compare.go", "Func": "handleNestedTreeNodes", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/tree_compare.go#L408"}}
+       {"Rule": "c3", "At": "0", "Applied": true, "Because": "", "Code": {"File": "internal/diff/tree_compare.go", "Func": "compareDynamicSegments", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/tree_compare.go#L169"}},
+       {"Rule": "c8", "At": "1", "Applied": true, "Because": "The value changed.", "Code": {"File": "internal/diff/tree_compare.go", "Func": "handleChangedField", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/tree_compare.go#L333"}},
+       {"Rule": "c5", "At": "2", "Applied": true, "Because": "The old value was a list, and the new value is not.", "Code": {"File": "internal/diff/tree_compare.go", "Func": "handleNestedTreeNodes", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/tree_compare.go#L408"}}
       ]
      },
      "x": {
