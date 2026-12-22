@@ -7,8 +7,8 @@ M1b moves handcar, tinkerdown and the docs site to the core and client that M1 r
 | App | Core | Client | After M1 without this milestone |
 |---|---|---|---|
 | handcar | v0.27.1 | 0.29.1, in its own files | Works, but its tests check an old framework |
-| tinkerdown | v0.25.13, and M0's release after M0 | 0.39.5, in its own files | Core and client from before M1 |
-| docs site | v0.38.0 | 0.37.0 in the demo apps, 0.27.0 in the demos inside pages | Works, with two clients for one server |
+| tinkerdown | v0.39.10 | 0.39.8, in its own files | Core and client from before M1 |
+| docs site | v0.39.10 | The client that core names | Core and client from before M1 |
 
 ## Refactors
 

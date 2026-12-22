@@ -93,6 +93,8 @@ Your apps do not change until I move them to a new version. Before I move an app
 
 At this time, no person uses lvt. Thus, I do no work for old apps from lvt, and I write no instructions for them. If a person starts to use lvt before M1, tell me. At the start of M1, lvt begins to make apps that load the correct client for their core.
 
+For now, the work stays on branches on your computer, as you told me on 2026-12-22. When you tell me to continue on GitHub, these rules apply.
+
 I put most work on the main branch in small changes. Some parts of M1, M3b and M5 change the messages between the server and the browser. After such a change, core and the client must have versions that agree. I do these parts as follows:
 
 1. I work on a branch with the same name in each project that changes.

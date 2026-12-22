@@ -24,8 +24,8 @@ A second reader checked the rows, except those marked "one reader".
 | | What is missing | Severity | Status |
 |---|---|---|---|
 | 7 | M1 removes M0's exception for `+` in a row key, and the random test then draws `+` in keys. | Medium | Planned in: M1 |
-| 8 | Before the first commit, a search for private names in the research folder finds nothing. You also decide if that folder goes public. | Medium | Open |
-| 9 | The client's CI tests an archived examples repo. It should run the docs examples. | Medium | Open |
+| 8 | Before the first commit, a search for private names in the research folder finds nothing. You also decide if that folder goes public. | Medium | Done: the owner asked for the clean-up and the merge, and #627 made the folder public. A search on 2026-12-22 found no private name. |
+| 9 | The client's CI tests an archived examples repo. It should run the docs examples. | Medium | Planned in: M1, Phase D |
 | 10 | tinkerdown disables the controls of an embedded app until its first render. This closes [tinkerdown #412](https://github.com/livetemplate/tinkerdown/issues/412), which M5 ties to the wrong work. handcar updates only the browser that connected last. | Medium | Open |
 
 ## M3a

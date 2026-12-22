@@ -11,8 +11,8 @@ The owner approved this roadmap and the plans of all milestones in one review on
 | Milestone | What you get | Wire changes | Plan | Status |
 |---|---|---|---|---|
 | [M0](m0.md) | Live updates escape values like the first page does. A security fix. | no | full | ☑ v0.39.9 |
-| [M0b](m0b.md) | The visualiser with example data, and the contract with 52 lines that M0b to M5 turn green | no | full | in work |
-| [M1](m1.md) | Tests that compare the browser's page with `html/template`, and one form for a row key | yes, small | full | ☐ |
+| [M0b](m0b.md) | The visualiser with example data, and the contract with 52 lines that M0b to M5 turn green | no | full | ☑ on the local branch `m0b` |
+| [M1](m1.md) | Tests that compare the browser's page with `html/template`, and one form for a row key | yes, small | full, new version of 2026-12-22 | ☐ |
 | [M1b](m1b.md) | handcar, tinkerdown and the docs site on the current versions | no | brief | ☐ |
 | [M2](m2.md) | A readout of why an update was sent, and how large each part is | no | brief | ☐ |
 | [M3a](m3a.md) | The server stages in one function, and template errors at startup | no | brief | ☐ |
@@ -100,6 +100,8 @@ M3a, M3b, M4 and M5 are done only when all of this holds for their stages:
 A fault that was only read in the code gets a failing test before its fix. After each milestone the blog notes get a row, and the contributor walkthrough is brought up to date from M3a on. M6 ends with a draft of the post.
 
 ## How the work ships
+
+The owner decided on 2026-12-22 that the work stays on local branches for now. From M0b Phase B on, each milestone starts on the local branch of the one before it. Nothing is pushed, merged or released until the owner says so. In this time M2 comes after M1, and M1b waits, because it needs the releases of M1. The table shows what happens after that.
 
 Everything that you use keeps working while the roadmap runs: handcar, tinkerdown, the docs site and lvt. Older released versions get no patches once every app has moved.
 

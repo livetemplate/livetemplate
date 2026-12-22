@@ -9,10 +9,10 @@ The apps use old versions. Thus, their tests examine old code:
 | App | Core today | Client today |
 |---|---|---|
 | handcar | v0.27.1 | 0.29.1 |
-| docs site | v0.38.0 | 0.37.0 in the example apps, 0.27.0 in the pages |
-| tinkerdown | v0.25.13 | 0.39.5 |
+| docs site | v0.39.10 | 0.39.8 |
+| tinkerdown | v0.39.10 | 0.39.8 |
 
-The newest versions today are core v0.39.8 and client 0.39.6. tinkerdown and the docs site get a newer core in M0.
+The newest versions are core v0.39.10 and client 0.39.8 (2026-12-22). tinkerdown and the docs site moved to them in M0. Thus, most of the work of M1b is in handcar.
 
 ## What changes
 
