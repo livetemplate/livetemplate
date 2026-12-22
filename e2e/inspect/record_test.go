@@ -5,11 +5,8 @@ import (
 	"context"
 	"encoding/json"
 	"flag"
-	"fmt"
 	"html/template"
 	"log/slog"
-	"net"
-	"net/http"
 	"os"
 	"slices"
 	"strings"
@@ -67,13 +64,7 @@ func TestRecordExample(t *testing.T) {
 	slog.SetDefault(slog.New(slog.NewTextHandler(&serverLog, &slog.HandlerOptions{Level: slog.LevelDebug})))
 	t.Cleanup(func() { slog.SetDefault(prev) })
 
-	var bundle []byte
-	if p := os.Getenv("LVT_CLIENT_BUNDLE"); p != "" {
-		var err error
-		if bundle, err = os.ReadFile(p); err != nil {
-			t.Fatal(err)
-		}
-	}
+	bundle := clientBundle(t)
 
 	var stMu sync.Mutex
 	state := exampleapp.Initial()
@@ -82,16 +73,7 @@ func TestRecordExample(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Chrome in Docker reaches the host at its gateway address, not at
-	// 127.0.0.1, so the server listens on all interfaces.
-	ln, err := net.Listen("tcp", ":0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	srv := &http.Server{Handler: handler}
-	go func() { _ = srv.Serve(ln) }()
-	t.Cleanup(func() { _ = srv.Close() })
-	url := fmt.Sprintf("http://host.docker.internal:%d/", ln.Addr().(*net.TCPAddr).Port)
+	url := serve(t, handler)
 
 	ctx := startChrome(t)
 	ctx, cancel := context.WithTimeout(ctx, 90*time.Second)

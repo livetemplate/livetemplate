@@ -7,13 +7,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -53,10 +51,7 @@ func startCommand(t *testing.T, args ...string) (port, commit string, log *syncB
 		t.Fatal("the binary has no vcs.revision")
 	}
 	log = &syncBuffer{}
-	args = append([]string{"--addr", ":0", "--host", "host.docker.internal"}, args...)
-	if bundle := os.Getenv("LVT_CLIENT_BUNDLE"); bundle != "" && !slices.Contains(args, "--client-bundle") {
-		args = append(args, "--client-bundle", bundle)
-	}
+	args = append([]string{"--addr", ":0", "--host", "host.docker.internal", "--client-bundle", os.Getenv("LVT_CLIENT_BUNDLE")}, args...)
 	cmd := exec.Command(bin, args...)
 	cmd.Stdout, cmd.Stderr = log, log
 	if err := cmd.Start(); err != nil {
@@ -246,16 +241,10 @@ func (l *liveServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 func startLive(t *testing.T) *liveServer {
 	t.Helper()
-	ln, err := net.Listen("tcp", ":0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	l := &liveServer{base: fmt.Sprintf("http://host.docker.internal:%d/inspect/", ln.Addr().(*net.TCPAddr).Port)}
+	l := &liveServer{}
 	mux := http.NewServeMux()
 	mux.Handle("/inspect/", http.StripPrefix("/inspect", l))
-	srv := &http.Server{Handler: mux}
-	go func() { _ = srv.Serve(ln) }()
-	t.Cleanup(func() { _ = srv.Close() })
+	l.base = serve(t, mux) + "inspect/"
 	return l
 }
 

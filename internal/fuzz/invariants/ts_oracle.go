@@ -266,7 +266,6 @@ func OracleRequired() bool { return os.Getenv("LIVETEMPLATE_ORACLE_REQUIRED") ==
 // When LIVETEMPLATE_CLIENT_DIR is set, it looks only there, so that a wrong
 // path does not test another client without a word.
 func FindClientDir() (string, error) {
-	// Allow override via environment variable for CI/custom setups
 	if envPath := os.Getenv("LIVETEMPLATE_CLIENT_DIR"); envPath != "" {
 		if _, err := os.Stat(filepath.Join(envPath, "oracle-server.js")); err != nil {
 			return "", fmt.Errorf("LIVETEMPLATE_CLIENT_DIR has no client: %w", err)

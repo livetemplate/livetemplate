@@ -1,0 +1,51 @@
+{
+  "name": "two-lists",
+  "template": "<div><ul>{{range .A}}<li data-key=\"{{.}}\">{{.}}</li>{{end}}</ul><ol>{{range .B}}<li data-key=\"{{.}}\">{{.}}</li>{{end}}</ol></div>",
+  "steps": [
+    {
+      "state": {
+        "A": [
+          "a",
+          "b"
+        ],
+        "B": [
+          "x",
+          "y",
+          "z"
+        ]
+      },
+      "message": "{\"tree\":{\"0\":{\"d\":[{\"0\":\"a\",\"1\":\"a\"},{\"0\":\"b\",\"1\":\"b\"}],\"m\":{\"idKey\":\"0\"},\"s\":0},\"1\":{\"d\":[{\"0\":\"x\",\"1\":\"x\"},{\"0\":\"y\",\"1\":\"y\"},{\"0\":\"z\",\"1\":\"z\"}],\"m\":{\"idKey\":\"0\"},\"s\":0},\"S\":[[\"\\u003cli data-key=\\\"\",\"\\\"\\u003e\",\"\\u003c/li\\u003e\"]],\"s\":[\"\\u003cdiv\\u003e\\u003cul\\u003e\",\"\\u003c/ul\\u003e\\u003col\\u003e\",\"\\u003c/ol\\u003e\\u003c/div\\u003e\"]},\"meta\":{\"success\":true,\"errors\":{},\"capabilities\":[\"progressive_enhancement\"]}}",
+      "html": "<div><ul><li data-key=\"a\">a</li><li data-key=\"b\">b</li></ul><ol><li data-key=\"x\">x</li><li data-key=\"y\">y</li><li data-key=\"z\">z</li></ol></div>"
+    },
+    {
+      "state": {
+        "A": [
+          "b",
+          "a"
+        ],
+        "B": [
+          "z",
+          "x"
+        ]
+      },
+      "message": "{\"tree\":{\"0\":[[\"o\",[\"b\",\"a\"]]],\"1\":[[\"r\",\"y\"],[\"o\",[\"z\",\"x\"]]]},\"meta\":{\"success\":true,\"errors\":{},\"action\":\"next\"}}",
+      "html": "<div><ul><li data-key=\"b\">b</li><li data-key=\"a\">a</li></ul><ol><li data-key=\"z\">z</li><li data-key=\"x\">x</li></ol></div>",
+      "inPlace": true
+    },
+    {
+      "state": {
+        "A": [
+          "b"
+        ],
+        "B": [
+          "z",
+          "x",
+          "y"
+        ]
+      },
+      "message": "{\"tree\":{\"0\":[[\"r\",\"a\"]],\"1\":[[\"a\",[{\"0\":\"y\",\"1\":\"y\"}]]]},\"meta\":{\"success\":true,\"errors\":{},\"action\":\"next\"}}",
+      "html": "<div><ul><li data-key=\"b\">b</li></ul><ol><li data-key=\"z\">z</li><li data-key=\"x\">x</li><li data-key=\"y\">y</li></ol></div>",
+      "inPlace": true
+    }
+  ]
+}

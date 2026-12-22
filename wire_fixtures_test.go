@@ -9,8 +9,6 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"reflect"
-	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -140,7 +138,7 @@ func wirePage(t *testing.T, std *template.Template, state any) (html, title stri
 func checkWireTree(t *testing.T, clone *Template, state any, step int, message string) {
 	t.Helper()
 	var buf bytes.Buffer
-	tree, _, err := renderUpdateTree(&buf, clone, state, map[string]string{})
+	tree, _, err := renderUpdateTree(&buf, clone, state, nil)
 	if err != nil {
 		t.Fatalf("step %d: %v", step+1, err)
 	}
@@ -151,15 +149,11 @@ func checkWireTree(t *testing.T, clone *Template, state any, step int, message s
 	if err != nil {
 		t.Fatal(err)
 	}
-	var want any
-	if err := json.Unmarshal(b, &want); err != nil {
-		t.Fatal(err)
-	}
-	var sent struct{ Tree any }
+	var sent struct{ Tree json.RawMessage }
 	if err := json.Unmarshal([]byte(message), &sent); err != nil {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(sent.Tree, want) {
+	if !bytes.Equal(sent.Tree, b) {
 		t.Errorf("step %d: the handler sent %s, and renderUpdateTree gives %s", step+1, message, b)
 	}
 }
@@ -167,7 +161,14 @@ func checkWireTree(t *testing.T, clone *Template, state any, step int, message s
 // foundCase reads a case that the random test found. Its states are maps.
 func foundCase(t *testing.T, path string) wireCase {
 	t.Helper()
-	file := readWireFile(t, path)
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var file wireFile
+	if err := json.Unmarshal(b, &file); err != nil {
+		t.Fatalf("%s: %v", path, err)
+	}
 	var steps []wireStep[map[string]any]
 	for _, s := range file.Steps {
 		var state map[string]any
@@ -179,30 +180,22 @@ func foundCase(t *testing.T, path string) wireCase {
 	return newWireCase(file.Name, file.Template, steps...)
 }
 
-func readWireFile(t *testing.T, path string) wireFile {
-	t.Helper()
-	b, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatalf("%v: run go test -run TestWireFixtures . -update", err)
-	}
-	var file wireFile
-	if err := json.Unmarshal(b, &file); err != nil {
-		t.Fatalf("%s: %v", path, err)
-	}
-	return file
-}
-
 func TestWireFixtures(t *testing.T) {
 	cases := wireCases()
-	found, err := filepath.Glob(filepath.Join(wireDir, "found-*.json"))
+	files, err := filepath.Glob(filepath.Join(wireDir, "*.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, path := range found {
-		cases = append(cases, foundCase(t, path))
+	for _, path := range files {
+		if strings.HasPrefix(filepath.Base(path), "found-") {
+			cases = append(cases, foundCase(t, path))
+		}
 	}
 	names := map[string]bool{}
 	for _, c := range cases {
+		if names[c.name+".json"] {
+			t.Errorf("two cases have the name %q", c.name)
+		}
 		names[c.name+".json"] = true
 		t.Run(c.name, func(t *testing.T) {
 			var b bytes.Buffer
@@ -231,11 +224,7 @@ func TestWireFixtures(t *testing.T) {
 			}
 		})
 	}
-	all, err := filepath.Glob(filepath.Join(wireDir, "*.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, path := range all {
+	for _, path := range files {
 		if !names[filepath.Base(path)] {
 			t.Errorf("no case writes %s", path)
 		}
@@ -244,6 +233,7 @@ func TestWireFixtures(t *testing.T) {
 
 type (
 	wireRows struct{ A []string }
+	wireTwo  struct{ A, B []string }
 	wireRow  struct {
 		ID, Text string
 		Done     bool
@@ -304,6 +294,9 @@ func wireCases() []wireCase {
 		// #628: two lists with the same rows, and only one of them in the slot.
 		newWireCase("two-lists-one-slot", `<div>{{if .Grid}}{{range .A}}<b data-key="{{.}}">{{.}}</b>{{end}}{{else}}{{range .A}}<i data-key="{{.}}">{{.}}</i>{{end}}{{end}}</div>`,
 			page(wireSwitch{true, []string{"a", "b"}}), page(wireSwitch{false, []string{"a", "b"}}), inRows(wireSwitch{false, []string{"b", "a"}}), page(wireSwitch{true, []string{"b", "a", "c"}})),
+		// One message changes two lists.
+		newWireCase("two-lists", `<div><ul>{{range .A}}<li data-key="{{.}}">{{.}}</li>{{end}}</ul><ol>{{range .B}}<li data-key="{{.}}">{{.}}</li>{{end}}</ol></div>`,
+			page(wireTwo{[]string{"a", "b"}, []string{"x", "y", "z"}}), inRows(wireTwo{[]string{"b", "a"}, []string{"z", "x"}}), inRows(wireTwo{[]string{"b"}, []string{"z", "x", "y"}})),
 		newWireCase("if-else-nodes", `<div>{{if .N}}<p>{{.N}} of {{.Name}}</p>{{else}}<em>no {{.Name}}</em>{{end}}</div>`,
 			page(wireCount{0, "tea"}), page(wireCount{2, "tea"}), page(wireCount{2, "a & b"}), page(wireCount{0, `"x" <y>`})),
 		// The same static parts come more than one time, so core sends them in a table.
@@ -313,15 +306,5 @@ func wireCases() []wireCase {
 			page(wireCount{0, "Add"}), page(wireCount{1, "Add"}), page(wireCount{1, "<Add>"})),
 		newWireCase("title", `<!DOCTYPE html><html><head><title>{{.Name}} ({{.N}})</title></head><body><p>{{.N}}</p></body></html>`,
 			page(wireCount{1, "Inbox"}), page(wireCount{2, "Inbox"}), page(wireCount{2, "A & B"})),
-	}
-}
-
-func TestWireCasesHaveOneName(t *testing.T) {
-	var names []string
-	for _, c := range wireCases() {
-		if slices.Contains(names, c.name) || strings.HasPrefix(c.name, "found-") {
-			t.Errorf("the name %q is used two times, or belongs to the random test", c.name)
-		}
-		names = append(names, c.name)
 	}
 }

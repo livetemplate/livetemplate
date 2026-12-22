@@ -3,6 +3,7 @@ package inspect
 import (
 	"context"
 	"fmt"
+	"net"
 	"net/http"
 	"os"
 	"os/exec"
@@ -73,4 +74,33 @@ func startChrome(t *testing.T) context.Context {
 		t.Fatalf("connect to Chrome: %v", err)
 	}
 	return ctx
+}
+
+// serve runs h until the test ends. Chrome in Docker reaches the host at its
+// gateway address, not at 127.0.0.1, so the server listens on all interfaces.
+func serve(t *testing.T, h http.Handler) (url string) {
+	t.Helper()
+	ln, err := net.Listen("tcp", ":0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := &http.Server{Handler: h}
+	go func() { _ = srv.Serve(ln) }()
+	t.Cleanup(func() { _ = srv.Close() })
+	return fmt.Sprintf("http://host.docker.internal:%d/", ln.Addr().(*net.TCPAddr).Port)
+}
+
+// clientBundle reads the client in LVT_CLIENT_BUNDLE. Without the variable it
+// is nil, and the test uses the client that core names.
+func clientBundle(t *testing.T) []byte {
+	t.Helper()
+	p := os.Getenv("LVT_CLIENT_BUNDLE")
+	if p == "" {
+		return nil
+	}
+	b, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
 }

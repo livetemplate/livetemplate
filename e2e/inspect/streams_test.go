@@ -90,8 +90,12 @@ func (s *streams) waitToBrowser(t *testing.T, mark int) {
 }
 
 // dumpOnFailure prints the console, the server log, each WebSocket frame and
-// the page's HTML, without its styles and scripts, when the test fails.
+// the page's HTML, without its styles and scripts, when the test fails. In a
+// subtest it prints only what came after this call.
 func (s *streams) dumpOnFailure(t *testing.T, ctx context.Context, serverLog func() string) {
+	s.mu.Lock()
+	frames, console := len(s.frames), len(s.console)
+	s.mu.Unlock()
 	t.Cleanup(func() {
 		if !t.Failed() {
 			return
@@ -102,9 +106,9 @@ func (s *streams) dumpOnFailure(t *testing.T, ctx context.Context, serverLog fun
 		_ = chromedp.Run(dctx, chromedp.Evaluate(bareHTML, &html))
 		s.mu.Lock()
 		defer s.mu.Unlock()
-		t.Logf("console:\n%s", strings.Join(s.console, "\n"))
+		t.Logf("console:\n%s", strings.Join(s.console[console:], "\n"))
 		t.Logf("server log:\n%s", serverLog())
-		for _, f := range s.frames {
+		for _, f := range s.frames[frames:] {
 			t.Logf("ws %s %d %s", f.Dir, f.Size, f.Data)
 		}
 		t.Logf("html:\n%s", html)

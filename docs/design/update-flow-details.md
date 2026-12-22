@@ -4,7 +4,7 @@ When an app's state changes, LiveTemplate sends the browser only what changed, a
 
 Each stage section says what the stage should do and names the code that does it today. Where the code differs from the description, the section ends with **Not true today**. [What to change](#what-to-change) puts those differences in the order to fix them.
 
-The code names were checked against core v0.39.8 and client v0.39.6.
+The code names were checked against core v0.39.10 and client v0.39.8.
 
 ## One change, start to finish
 
