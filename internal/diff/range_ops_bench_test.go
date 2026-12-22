@@ -256,3 +256,32 @@ func BenchmarkRangeDiff_LegacyPartialDelta_Update_WireSize(b *testing.B) {
 	}
 	b.ReportMetric(float64(totalSize)/float64(b.N), "bytes/op")
 }
+
+// BenchmarkRangeDiff_EscapedKeys is a list of 1,000 rows whose keys hold a
+// special character, so that the cost of reading an escaped key shows.
+func BenchmarkRangeDiff_EscapedKeys(b *testing.B) {
+	const rows = 1000
+	escaped := func() *build.TreeNode {
+		tree := createTreeNodeRangeTree(rows)
+		for _, item := range tree.Range.Items {
+			item.(*build.TreeNode).Dynamics[0] = "a&amp;b-" + item.(*build.TreeNode).Dynamics[0].(string)
+		}
+		return tree
+	}
+	for name, change := range map[string]func(items []interface{}){
+		"Update":  func(items []interface{}) { items[rows/2].(*build.TreeNode).Dynamics[fixtureStatusPos] = "updated" },
+		"Reorder": func(items []interface{}) { items[0], items[rows-1] = items[rows-1], items[0] },
+	} {
+		b.Run(name, func(b *testing.B) {
+			tree, newTree := escaped(), escaped()
+			TransitionToStreamMode(tree)
+			change(newTree.Range.Items)
+			b.ReportAllocs()
+			for b.Loop() {
+				if GenerateRangeStreamOperations(tree.Range.StreamState, newTree.Range.Items, tree.Range.Statics, nil, false) == nil {
+					b.Fatal("no operations")
+				}
+			}
+		})
+	}
+}
