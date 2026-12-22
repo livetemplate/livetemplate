@@ -1,0 +1,205 @@
+{
+  "name": "composite-key",
+  "template": "<ul>{{range .Rows}}<li data-key=\"row-{{.ID}}\">{{.Text}}</li>{{end}}</ul>",
+  "steps": [
+    {
+      "state": {
+        "Rows": [
+          {
+            "ID": "a",
+            "Text": "1",
+            "Done": false
+          },
+          {
+            "ID": "b\u0026c",
+            "Text": "2",
+            "Done": false
+          },
+          {
+            "ID": "d\"e",
+            "Text": "3",
+            "Done": false
+          },
+          {
+            "ID": "f'g",
+            "Text": "4",
+            "Done": false
+          },
+          {
+            "ID": "h\u003ci",
+            "Text": "5",
+            "Done": false
+          },
+          {
+            "ID": "j+k",
+            "Text": "6",
+            "Done": false
+          }
+        ]
+      },
+      "message": "{\"tree\":{\"0\":{\"d\":[{\"0\":\"a\",\"1\":\"1\",\"_k\":\"row-a\"},{\"0\":\"b\\u0026amp;c\",\"1\":\"2\",\"_k\":\"row-b\\u0026amp;c\"},{\"0\":\"d\\u0026#34;e\",\"1\":\"3\",\"_k\":\"row-d\\u0026#34;e\"},{\"0\":\"f\\u0026#39;g\",\"1\":\"4\",\"_k\":\"row-f\\u0026#39;g\"},{\"0\":\"h\\u0026lt;i\",\"1\":\"5\",\"_k\":\"row-h\\u0026lt;i\"},{\"0\":\"j\\u0026#43;k\",\"1\":\"6\",\"_k\":\"row-j\\u0026#43;k\"}],\"m\":{\"idKey\":\"_k\"},\"s\":[\"\\u003cli data-key=\\\"row-\",\"\\\"\\u003e\",\"\\u003c/li\\u003e\"]},\"s\":[\"\\u003cul\\u003e\",\"\\u003c/ul\\u003e\"]},\"meta\":{\"success\":true,\"errors\":{},\"capabilities\":[\"progressive_enhancement\"]}}",
+      "html": "<ul><li data-key=\"row-a\">1</li><li data-key=\"row-b&amp;c\">2</li><li data-key=\"row-d&#34;e\">3</li><li data-key=\"row-f&#39;g\">4</li><li data-key=\"row-h&lt;i\">5</li><li data-key=\"row-j&#43;k\">6</li></ul>"
+    },
+    {
+      "state": {
+        "Rows": [
+          {
+            "ID": "j+k",
+            "Text": "6",
+            "Done": false
+          },
+          {
+            "ID": "h\u003ci",
+            "Text": "5",
+            "Done": false
+          },
+          {
+            "ID": "f'g",
+            "Text": "4",
+            "Done": false
+          },
+          {
+            "ID": "d\"e",
+            "Text": "3",
+            "Done": false
+          },
+          {
+            "ID": "b\u0026c",
+            "Text": "2",
+            "Done": false
+          },
+          {
+            "ID": "a",
+            "Text": "1",
+            "Done": false
+          }
+        ]
+      },
+      "message": "{\"tree\":{\"0\":[[\"o\",[\"row-j\\u0026#43;k\",\"row-h\\u0026lt;i\",\"row-f\\u0026#39;g\",\"row-d\\u0026#34;e\",\"row-b\\u0026amp;c\",\"row-a\"]]]},\"meta\":{\"success\":true,\"errors\":{},\"action\":\"next\"}}",
+      "html": "<ul><li data-key=\"row-j&#43;k\">6</li><li data-key=\"row-h&lt;i\">5</li><li data-key=\"row-f&#39;g\">4</li><li data-key=\"row-d&#34;e\">3</li><li data-key=\"row-b&amp;c\">2</li><li data-key=\"row-a\">1</li></ul>",
+      "inPlace": true
+    },
+    {
+      "state": {
+        "Rows": [
+          {
+            "ID": "j+k",
+            "Text": "6",
+            "Done": false
+          },
+          {
+            "ID": "h\u003ci",
+            "Text": "5",
+            "Done": false
+          },
+          {
+            "ID": "f'g",
+            "Text": "4",
+            "Done": false
+          },
+          {
+            "ID": "d\"e",
+            "Text": "3",
+            "Done": false
+          },
+          {
+            "ID": "b\u0026c",
+            "Text": "new",
+            "Done": false
+          },
+          {
+            "ID": "a",
+            "Text": "1",
+            "Done": false
+          }
+        ]
+      },
+      "message": "{\"tree\":{\"0\":[[\"u\",\"row-b\\u0026amp;c\",{\"1\":\"new\"}]]},\"meta\":{\"success\":true,\"errors\":{},\"action\":\"next\"}}",
+      "html": "<ul><li data-key=\"row-j&#43;k\">6</li><li data-key=\"row-h&lt;i\">5</li><li data-key=\"row-f&#39;g\">4</li><li data-key=\"row-d&#34;e\">3</li><li data-key=\"row-b&amp;c\">new</li><li data-key=\"row-a\">1</li></ul>",
+      "inPlace": true
+    },
+    {
+      "state": {
+        "Rows": [
+          {
+            "ID": "j+k",
+            "Text": "6",
+            "Done": false
+          },
+          {
+            "ID": "h\u003ci",
+            "Text": "5",
+            "Done": false
+          },
+          {
+            "ID": "x\u003ey",
+            "Text": "7",
+            "Done": false
+          },
+          {
+            "ID": "f'g",
+            "Text": "4",
+            "Done": false
+          },
+          {
+            "ID": "d\"e",
+            "Text": "3",
+            "Done": false
+          },
+          {
+            "ID": "b\u0026c",
+            "Text": "new",
+            "Done": false
+          },
+          {
+            "ID": "a",
+            "Text": "1",
+            "Done": false
+          }
+        ]
+      },
+      "message": "{\"tree\":{\"0\":[[\"i\",\"row-h\\u0026lt;i\",{\"0\":\"x\\u0026gt;y\",\"1\":\"7\",\"_k\":\"row-x\\u0026gt;y\"}]]},\"meta\":{\"success\":true,\"errors\":{},\"action\":\"next\"}}",
+      "html": "<ul><li data-key=\"row-j&#43;k\">6</li><li data-key=\"row-h&lt;i\">5</li><li data-key=\"row-x&gt;y\">7</li><li data-key=\"row-f&#39;g\">4</li><li data-key=\"row-d&#34;e\">3</li><li data-key=\"row-b&amp;c\">new</li><li data-key=\"row-a\">1</li></ul>",
+      "inPlace": true
+    },
+    {
+      "state": {
+        "Rows": [
+          {
+            "ID": "j+k",
+            "Text": "6",
+            "Done": false
+          },
+          {
+            "ID": "h\u003ci",
+            "Text": "5",
+            "Done": false
+          },
+          {
+            "ID": "x\u003ey",
+            "Text": "7",
+            "Done": false
+          },
+          {
+            "ID": "f'g",
+            "Text": "4",
+            "Done": false
+          },
+          {
+            "ID": "d\"e",
+            "Text": "3",
+            "Done": false
+          },
+          {
+            "ID": "a",
+            "Text": "1",
+            "Done": false
+          }
+        ]
+      },
+      "message": "{\"tree\":{\"0\":[[\"r\",\"row-b\\u0026amp;c\"]]},\"meta\":{\"success\":true,\"errors\":{},\"action\":\"next\"}}",
+      "html": "<ul><li data-key=\"row-j&#43;k\">6</li><li data-key=\"row-h&lt;i\">5</li><li data-key=\"row-x&gt;y\">7</li><li data-key=\"row-f&#39;g\">4</li><li data-key=\"row-d&#34;e\">3</li><li data-key=\"row-a\">1</li></ul>",
+      "inPlace": true
+    }
+  ]
+}

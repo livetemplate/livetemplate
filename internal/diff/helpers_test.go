@@ -1234,21 +1234,15 @@ func TestFindKeyPositionFromStatics_ReturnsNegativeOne(t *testing.T) {
 	}
 }
 
-// The browser decodes a data-key attribute when it parses the row, so a key
-// sent in a range op must be the decoded value too. html/template renders
-// TestParseValue/"hello" as TestParseValue/&#34;hello&#34;, and an op carrying
-// that escaped text never matched the row in the DOM.
-func TestGetItemKey_DecodesHTMLEscapedKey(t *testing.T) {
+// A key goes into an operation as html/template wrote it in the attribute. The
+// client decodes it with the browser's parser when it looks for the row.
+// Go decodes in a different way: 1&notes would become 1¬es.
+func TestGetItemKey_IsAsWritten(t *testing.T) {
 	statics := []string{`<li data-key="`, `">`, `</li>`}
-	for rendered, want := range map[string]string{
-		`TestParseValue/&#34;hello&#34;`: `TestParseValue/"hello"`,
-		`TestParseValue/&#39;world&#39;`: `TestParseValue/'world'`,
-		`a&amp;b&lt;c&gt;`:               `a&b<c>`,
-		`plain-key-1`:                    `plain-key-1`,
-	} {
-		item := &TreeNode{Dynamics: []interface{}{rendered, "label"}}
-		if got, ok := GetItemKey(item, statics); !ok || got != want {
-			t.Errorf("GetItemKey(%q) = %q, %v; want %q", rendered, got, ok, want)
+	for _, key := range []string{`TestParseValue/&#34;hello&#34;`, `a&amp;b&lt;c&gt;`, `a&#43;b`, `1&notes`, `&amp;amp;`, "a\rb", `plain-key-1`} {
+		item := &TreeNode{Dynamics: []interface{}{key, "label"}}
+		if got, ok := GetItemKey(item, statics); !ok || got != key {
+			t.Errorf("GetItemKey(%q) = %q, %v; want the key as written", key, got, ok)
 		}
 	}
 }

@@ -1,7 +1,6 @@
 package diff
 
 import (
-	"html"
 	"regexp"
 
 	"github.com/livetemplate/livetemplate/internal/build"
@@ -59,11 +58,9 @@ func getItemKeyWithPos(item interface{}, keyPos int) (string, bool) {
 	if keyPos >= 0 {
 		if key, exists := itemNode.GetDynamic(keyPos); exists {
 			if keyStr, ok := key.(string); ok {
-				// The dynamic is html/template output, so a key like
-				// a"b arrives as a&#34;b. The browser decodes the data-key
-				// attribute when it parses the row, so the key in a range op
-				// must be decoded too, or the client never finds the row.
-				return html.UnescapeString(keyStr), true
+				// The key goes into an operation as html/template wrote it
+				// (a&#34;b). Only the browser decodes it, with its own parser.
+				return keyStr, true
 			}
 		}
 	}

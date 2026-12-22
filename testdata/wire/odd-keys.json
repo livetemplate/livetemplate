@@ -1,0 +1,45 @@
+{
+  "name": "odd-keys",
+  "template": "<ul>{{range .A}}<li data-key=\"{{.}}\">x</li>{{end}}</ul>",
+  "steps": [
+    {
+      "state": {
+        "A": [
+          "a",
+          "\u0026amp;",
+          "b\rc",
+          "d\u0000e",
+          "/u?a=1\u0026reg=2"
+        ]
+      },
+      "message": "{\"tree\":{\"0\":{\"d\":[{\"0\":\"a\"},{\"0\":\"\\u0026amp;amp;\"},{\"0\":\"b\\rc\"},{\"0\":\"d�e\"},{\"0\":\"/u?a=1\\u0026amp;reg=2\"}],\"m\":{\"idKey\":\"0\"},\"s\":[\"\\u003cli data-key=\\\"\",\"\\\"\\u003ex\\u003c/li\\u003e\"]},\"s\":[\"\\u003cul\\u003e\",\"\\u003c/ul\\u003e\"]},\"meta\":{\"success\":true,\"errors\":{},\"capabilities\":[\"progressive_enhancement\"]}}",
+      "html": "<ul><li data-key=\"a\">x</li><li data-key=\"&amp;amp;\">x</li><li data-key=\"b\rc\">x</li><li data-key=\"d�e\">x</li><li data-key=\"/u?a=1&amp;reg=2\">x</li></ul>"
+    },
+    {
+      "state": {
+        "A": [
+          "/u?a=1\u0026reg=2",
+          "d\u0000e",
+          "b\rc",
+          "\u0026amp;",
+          "a"
+        ]
+      },
+      "message": "{\"tree\":{\"0\":[[\"o\",[\"/u?a=1\\u0026amp;reg=2\",\"d�e\",\"b\\rc\",\"\\u0026amp;amp;\",\"a\"]]]},\"meta\":{\"success\":true,\"errors\":{},\"action\":\"next\"}}",
+      "html": "<ul><li data-key=\"/u?a=1&amp;reg=2\">x</li><li data-key=\"d�e\">x</li><li data-key=\"b\rc\">x</li><li data-key=\"&amp;amp;\">x</li><li data-key=\"a\">x</li></ul>",
+      "inPlace": true
+    },
+    {
+      "state": {
+        "A": [
+          "/u?a=1\u0026reg=2",
+          "\u0026amp;",
+          "a"
+        ]
+      },
+      "message": "{\"tree\":{\"0\":[[\"r\",\"b\\rc\"],[\"r\",\"d�e\"]]},\"meta\":{\"success\":true,\"errors\":{},\"action\":\"next\"}}",
+      "html": "<ul><li data-key=\"/u?a=1&amp;reg=2\">x</li><li data-key=\"&amp;amp;\">x</li><li data-key=\"a\">x</li></ul>",
+      "inPlace": true
+    }
+  ]
+}

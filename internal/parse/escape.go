@@ -13,8 +13,6 @@ import (
 	texttemplate "text/template"
 	"text/template/parse"
 	"unsafe"
-
-	"github.com/livetemplate/livetemplate/internal/keys"
 )
 
 // escaperNames are the funcs that html/template puts into an escaped tree: its
@@ -201,8 +199,6 @@ type slotEscaper struct {
 	// written as fmt writes it, then escaped, because its text can hold '+'.
 	// html/template writes nil as the empty string.
 	plain func(string) string
-	// key keeps '+' as it is in a row key, as the HTML-text escaping did.
-	key bool
 	// html is set when the chain is htmlescaper alone, which writes a
 	// template.HTML as it is.
 	html bool
@@ -235,9 +231,6 @@ func (s *slotEscaper) escape(v any) string {
 	for _, f := range s.chain[1:] {
 		out = f(out)
 	}
-	if s.key {
-		return strings.ReplaceAll(out, "&#43;", "+")
-	}
 	return out
 }
 
@@ -261,50 +254,40 @@ type escapedProgram struct {
 	slots    map[*parse.ActionNode]*slotEscaper
 }
 
-func (p *escapedProgram) walkTree(tree *parse.Tree) error {
-	_, err := p.walk(tree.Root, false)
-	return err
-}
+func (p *escapedProgram) walkTree(tree *parse.Tree) error { return p.walk(tree.Root) }
 
-// walk returns whether the text after n is inside a key attribute's value.
-func (p *escapedProgram) walk(n parse.Node, inKey bool) (bool, error) {
-	var err error
+func (p *escapedProgram) walk(n parse.Node) error {
 	switch n := n.(type) {
 	case *parse.ListNode:
 		if n == nil {
-			return inKey, nil
+			return nil
 		}
 		for _, c := range n.Nodes {
-			if inKey, err = p.walk(c, inKey); err != nil {
-				return inKey, err
+			if err := p.walk(c); err != nil {
+				return err
 			}
-		}
-	case *parse.TextNode:
-		text := string(n.Text)
-		if !inKey || strings.Contains(text, `"`) {
-			_, _, inKey = keys.FindKeyAttr([]string{text})
 		}
 	case *parse.ActionNode:
 		if len(n.Pipe.Decl) == 0 {
-			err = p.addSlot(n, inKey)
+			return p.addSlot(n)
 		}
 	case *parse.IfNode:
-		inKey, err = p.walkBranch(&n.BranchNode, inKey)
+		return p.walkBranch(&n.BranchNode)
 	case *parse.RangeNode:
-		inKey, err = p.walkBranch(&n.BranchNode, inKey)
+		return p.walkBranch(&n.BranchNode)
 	case *parse.WithNode:
-		inKey, err = p.walkBranch(&n.BranchNode, inKey)
+		return p.walkBranch(&n.BranchNode)
 	case *parse.TemplateNode:
-		err = p.addTemplate(n.Name)
+		return p.addTemplate(n.Name)
 	}
-	return inKey, err
+	return nil
 }
 
-func (p *escapedProgram) walkBranch(b *parse.BranchNode, inKey bool) (bool, error) {
-	if _, err := p.walk(b.ElseList, inKey); err != nil {
-		return inKey, err
+func (p *escapedProgram) walkBranch(b *parse.BranchNode) error {
+	if err := p.walk(b.List); err != nil {
+		return err
 	}
-	return p.walk(b.List, inKey)
+	return p.walk(b.ElseList)
 }
 
 func (p *escapedProgram) addTemplate(name string) error {
@@ -325,7 +308,7 @@ func (p *escapedProgram) addTemplate(name string) error {
 // addSlot splits an output action into the user's commands and the trailing
 // escaper chain. html/template merges a trailing html or urlquery of the user's
 // into that chain, so they count as escapers too.
-func (p *escapedProgram) addSlot(n *parse.ActionNode, inKey bool) error {
+func (p *escapedProgram) addSlot(n *parse.ActionNode) error {
 	cmds := n.Pipe.Cmds
 	split := len(cmds)
 	for split > 1 && escaperIdent(cmds[split-1]) != "" {
@@ -346,9 +329,6 @@ func (p *escapedProgram) addSlot(n *parse.ActionNode, inKey bool) error {
 		name := escaperIdent(cmds[split])
 		s.plain = plainEscapers[name]
 		s.html = name == "_html_template_htmlescaper"
-		if inKey && name == "_html_template_attrescaper" {
-			s.plain, s.key = escapeHTMLKeepPlus, true
-		}
 	}
 	p.slots[n] = s
 	return nil

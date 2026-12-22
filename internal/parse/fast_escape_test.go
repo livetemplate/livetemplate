@@ -3,7 +3,6 @@ package parse
 import (
 	"html/template"
 	"math"
-	"strings"
 	"testing"
 )
 
@@ -21,14 +20,10 @@ func fastEscaperOracles(t testing.TB) []struct {
 	call := func(name string) func(string) string {
 		return func(s string) string { return table[name](s) }
 	}
-	out := []struct {
+	var out []struct {
 		name   string
 		fast   func(string) string
 		stdlib func(string) string
-	}{
-		{"key attrescaper", escapeHTMLKeepPlus, func(s string) string {
-			return strings.ReplaceAll(table["_html_template_attrescaper"](s), "&#43;", "+")
-		}},
 	}
 	for name, fast := range plainEscapers {
 		out = append(out, struct {
@@ -110,9 +105,6 @@ func TestPlainSlotScalars(t *testing.T) {
 		name := escaperIdent(node.Pipe.Cmds[len(node.Pipe.Cmds)-1])
 		for _, v := range values {
 			want := table[name](v)
-			if slot.key {
-				want = strings.ReplaceAll(want, "&#43;", "+")
-			}
 			if got := slot.escape(v); got != want {
 				t.Errorf("%s with %T %v gives %q, html/template gives %q", node, v, v, got, want)
 			}

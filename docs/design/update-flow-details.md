@@ -313,7 +313,7 @@ Join rule 2 is one of two cases that break "one slot each": a `{{range}}` that i
 |---|---|---|
 | Build adds no slot and drops none: every field, `{{if}}`, `{{with}}`, `{{range}}` and template call takes one slot in its parent. This is the first promise of [Compile](#1-compile), seen from Build. | The tests named there, and `checkRangeSwitches` in `range_else_range_test.go`. No type. | see Compile |
 | A node has one more static than slots. | `VerifyTreeStructure` in `internal/fuzz/invariants/verifier.go`, `checkTreeInvariant` in `tree_test.go` | none known |
-| A row's key is the text the browser holds in the key attribute. | `TestGetItemKey_DecodesHTMLEscapedKey`, which tests Diff and covers key rule 2 only | #550 |
+| A row's key is the text of the key attribute, as html/template writes it. | `TestRange_EscapedKeys`, and `TestWireFixtures` with the client's `tests/wire-fixtures.test.ts` | #550 |
 | Keys in one list differ, and all come from one rule. | `TestRange_SharedInnerIDIsNotAKey` for key rule 3, `TestRange_RepeatedValuesGetDistinctKeys` for key rule 4. Under key rules 1 and 2 Build does not make keys differ: two rows can share a key, and `TestCompositeKey_RepeatedKeysResendTheRange` checks that Diff then sends the whole list. `TestCompositeKey_SimpleKeyUnchanged` and `TestCompositeKey_MixedBranches` check that one list uses one rule. | #548, #555 |
 | The tree rebuilds to the HTML that html/template gives for the same data. | `TestStdlibParity_*` on fixed templates, and `checkRangeSwitches` in `range_else_range_test.go` after each update of a few fixed templates. Nothing on random templates, and nothing at run time. | #555, #608 |
 
@@ -322,8 +322,7 @@ Join rule 2 is one of two cases that break "one slot each": a `{{range}}` that i
 **Not true today:**
 - No type fixes the slot count. Each handler decides it while it runs. `walkList` copies however many slots a child has and returns a lone list as the body itself (`if len(node.Nodes) == 1`), so four callers wrap the result afterwards: `walkBranch`, `invokeTemplate`, `BuildTree` (`if err == nil && tree.HasRange()`) and `buildRangeTreeWithStatics` (`if items[i].tree.HasRange()`).
 - Build makes the shape again on every update. Because Compile hands over a parse tree, `walkList` joins the static strings each time, and a list takes its row statics from the first row of the data (`firstStatics := items[0].tree.Statics`). No code compares the other rows with it.
-- A key is made twice when it is one slot. Under key rule 2 Build leaves the key in its slot. Diff then finds the slot again (`internal/diff/helpers_keys.go :: FindKeyPositionFromStatics`) and decodes the value with `html.UnescapeString`, or hashes the row (`getItemKeyWithPos`). Under the other key rules `getItemKeyWithPos` returns Build's key.
-- Keys from key rules 1 and 3 are not decoded. `compositeKey` and `wrappedItemKey` build them from escaped slot text, so a key that holds `&` or a quote differs from the attribute in the DOM.
+- A key is made twice when it is one slot. Under key rule 2 Build leaves the key in its slot. Diff then finds the slot again (`internal/diff/helpers_keys.go :: FindKeyPositionFromStatics`) and reads the key there, or hashes the row (`getItemKeyWithPos`). Under the other key rules `getItemKeyWithPos` returns Build's key.
 - The server and the browser disagree on which attributes are keys. `DefaultKeyAttributes` in `internal/keys/generator.go` has eight names, and the client's `KEY_ATTRIBUTES` in `utils/node-key.ts` has two.
 - Nothing compares the two engines on an update. `buildTreeAndTitle` in `template.go` runs html/template each time through `renderHTMLWithData`, and uses that HTML only for the title and for the fallback after a build error. `valueToString` escapes every slot the same way, while html/template escapes by context.
 
@@ -651,7 +650,7 @@ In the running example, "Add a todo" fires merge rule 2 for slot `1`, merge rule
 - When list ops arrive for a slot that holds no list, the raw ops are stored as the slot's value (`No existing range, store operations directly` in `applyUpdate`, and `merged[key] = value` in `deepMergeTreeNodes`). Render interprets them later.
 - Merge calls Patch DOM before it merges the first slot (`rangesToUpdateInPlace`). `opts.canApplyTargeted` searches the live page, stores the rows it finds (`this.live.set(rangePath, range)`), and picks between changing the list in place and changing a `deepClone` of it. The reason it returns is dropped at `return r.ok;`, and `updateDOM` returns `void`, so only unit tests read the reason.
 - Row changes are reported only for a top-level list that is changed in place (`targetedOps.push`). A nested list reports nothing. `changed` comes from comparing `JSON.stringify` output, and list ops always count as changed.
-- The key's form depends on where it is read. `rangeItemKey` uses `_k` as sent and decodes a key that it reads from a slot (`decodeHtml`), and `keyOf` in `range-dom-applier.ts` reads the page. The key slot is kept twice, in the list's `m.idKey` and in `rangeIdKeys`.
+- The key slot is kept twice, in the list's `m.idKey` and in `rangeIdKeys`.
 - `applyUpdate` renders even when `changed` is false. `updateDOM` skips Patch DOM only when the update also holds no statics (`!result.changed && !hasStaticsInTree(update)`).
 - `shouldFullReplace` returns one boolean from several tests. A node with statics that passes none of them is merged (its final `return false`). The root is never replaced.
 
@@ -1247,9 +1246,9 @@ Twelve steps bring the code in line with this page. Each step makes some of the 
 | 11 | In the client's event path: keep the gate, element, data and mark rules in ordered lists, with one path for the document, the window, auto-wired fields and attribute handlers. Send form values as text and let the server convert them by the Go type. | Events as its section describes | client #168, #169 |
 | 12 | Hold the connection as one state value with a table of transitions. Give WebSocket and HTTP one send-and-reply path, and make `disconnect` undo everything that `connect` set up. | Connection as its section describes | client #160 |
 
-Step 1 comes first because a refactor checked only against today's output keeps today's bugs. Two bugs were found while this page was written, and the test in step 1 finds both. The first shows only in the page: the HTML that the client rebuilds is right.
+Step 1 comes first because a refactor checked only against today's output keeps today's bugs. Two bugs were found while this page was written, and the test in step 1 finds both. The first showed only in the page: the HTML that the client rebuilt was right.
 
-- A row whose key holds `"`, `&`, `<`, `>` or `'` was named differently by the server and the browser. Client v0.39.5 fixed a key that is one value. A key made of text plus a value, such as `data-key="row-{{.ID}}"`, still loses rows in a reorder on core v0.39.8.
+- A row whose key holds `"`, `&`, `<`, `>` or `'` was named differently by the server and the browser. Client v0.39.5 fixed a key that is one value. A key made of text plus a value, such as `data-key="row-{{.ID}}"`, still loses rows in a reorder with core v0.39.10 and client v0.39.8. Fixed in M1: a message has the key as written, and `RangeDomApplier` decodes it when it looks for the row (`utils/decode-key.ts`).
 - An update that removed or added a row and also moved one left the list in the old order. Rows `1, 2, 3` that became `3, 1` were sent as `[["r", "2"]]`. This was [#622](https://github.com/livetemplate/livetemplate/issues/622), fixed in v0.39.7: Diff now sends `o` whenever the rows that stay change places (`helpers_range.go :: keptOrderChanged`).
 
 ## When Build fails

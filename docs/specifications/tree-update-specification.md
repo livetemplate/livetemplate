@@ -360,7 +360,11 @@ Item keys are detected by scanning the range statics for key attributes. The fol
 
 The position in the statics array where the attribute is found determines which dynamic slot contains the item key. For example, if `data-key="` appears in `statics[0]`, then `dynamics["0"]` is the key.
 
-**Content-based hashing fallback**: If no key attribute is found in the statics, a content-based hash (FNV-1a, 12 hex characters) is generated from the item's dynamic values. This provides stable keys for items without explicit key attributes, but note that any content change will produce a new hash, resulting in remove+insert operations rather than updates. For best performance, use explicit key attributes (e.g., `data-key`).
+**Key on the row**: When the key is not the whole value of one slot, for example `data-key="row-{{.ID}}"`, each row carries it in the field `"_k"`, and `"m"` is `{"idKey": "_k"}`.
+
+**Form of a key**: A key in an operation and in `"_k"` MUST be the text of the attribute as the HTML source has it: the key `a&b` is sent as `a&amp;b`. The sender MUST NOT decode it. A receiver compares it as text with the keys of its tree. To find the row on the page, a receiver MUST decode it as an HTML attribute value, with the rules of the browser.
+
+**Content-based hashing fallback**: If no key attribute is found in the statics, a content-based hash (FNV-1a, 12 hex characters) is generated from the item's dynamic values. It is in `"_k"` too, and the page has no such key. This provides stable keys for items without explicit key attributes, but note that any content change will produce a new hash, resulting in remove+insert operations rather than updates. For best performance, use explicit key attributes (e.g., `data-key`).
 
 #### Append Operation
 Format: `["a", items, statics]` or `["a", items, statics, metadata]`

@@ -16,7 +16,6 @@ const filterFailsafe = "ZgotmplZ"
 
 var (
 	htmlTable          = replacementTable("\uFFFD", `"&'+<>`)
-	htmlKeepPlusTable  = replacementTable("\uFFFD", `"&'<>`)
 	htmlNospaceTable   = replacementTable("&#xfffd;", "\t\n\v\f\r \"&'+<=>`")
 	htmlEntityForASCII = map[byte]string{
 		'\t': "&#9;", '\n': "&#10;", '\v': "&#11;", '\f': "&#12;", '\r': "&#13;",
@@ -36,9 +35,6 @@ func replacementTable(nul, chars string) *[utf8.RuneSelf]string {
 
 // escapeHTML is htmlescaper and attrescaper for a plain string.
 func escapeHTML(s string) string { return replaceASCII(s, htmlTable) }
-
-// escapeHTMLKeepPlus is attrescaper for a plain string, with '+' kept.
-func escapeHTMLKeepPlus(s string) string { return replaceASCII(s, htmlKeepPlusTable) }
 
 // replaceASCII replaces the ASCII bytes that table names. Every other byte,
 // also of invalid UTF-8, stays as it is, as html/template's badRunes mode does.

@@ -232,9 +232,10 @@ func TestWireFixtures(t *testing.T) {
 }
 
 type (
-	wireRows struct{ A []string }
-	wireTwo  struct{ A, B []string }
-	wireRow  struct {
+	wireRows   struct{ A []string }
+	wireTwo    struct{ A, B []string }
+	wireMarkup struct{ A []template.HTML }
+	wireRow    struct {
 		ID, Text string
 		Done     bool
 	}
@@ -291,6 +292,21 @@ func wireCases() []wireCase {
 		// #623: one update removes a row and moves another.
 		newWireCase("order-and-remove", list,
 			page(rows("a", "b", "c", "d")), inRows(rows("d", "a", "c")), inRows(rows("c", "e", "d"))),
+		// A key that is text and a value: _k has the key as written.
+		newWireCase("composite-key", `<ul>{{range .Rows}}<li data-key="row-{{.ID}}">{{.Text}}</li>{{end}}</ul>`,
+			page(wireTable{[]wireRow{{ID: "a", Text: "1"}, {ID: "b&c", Text: "2"}, {ID: `d"e`, Text: "3"}, {ID: "f'g", Text: "4"}, {ID: "h<i", Text: "5"}, {ID: "j+k", Text: "6"}}}),
+			inRows(wireTable{[]wireRow{{ID: "j+k", Text: "6"}, {ID: "h<i", Text: "5"}, {ID: "f'g", Text: "4"}, {ID: `d"e`, Text: "3"}, {ID: "b&c", Text: "2"}, {ID: "a", Text: "1"}}}),
+			inRows(wireTable{[]wireRow{{ID: "j+k", Text: "6"}, {ID: "h<i", Text: "5"}, {ID: "f'g", Text: "4"}, {ID: `d"e`, Text: "3"}, {ID: "b&c", Text: "new"}, {ID: "a", Text: "1"}}}),
+			inRows(wireTable{[]wireRow{{ID: "j+k", Text: "6"}, {ID: "h<i", Text: "5"}, {ID: "x>y", Text: "7"}, {ID: "f'g", Text: "4"}, {ID: `d"e`, Text: "3"}, {ID: "b&c", Text: "new"}, {ID: "a", Text: "1"}}}),
+			inRows(wireTable{[]wireRow{{ID: "j+k", Text: "6"}, {ID: "h<i", Text: "5"}, {ID: "x>y", Text: "7"}, {ID: "f'g", Text: "4"}, {ID: `d"e`, Text: "3"}, {ID: "a", Text: "1"}}})),
+		// Keys that Go and the browser decode in a different way.
+		newWireCase("odd-keys", `<ul>{{range .A}}<li data-key="{{.}}">x</li>{{end}}</ul>`,
+			page(rows("a", "&amp;", "b\rc", "d\x00e", "/u?a=1&reg=2")), inRows(rows("/u?a=1&reg=2", "d\x00e", "b\rc", "&amp;", "a")), inRows(rows("/u?a=1&reg=2", "&amp;", "a"))),
+		newWireCase("typed-keys", `<ul>{{range .A}}<li data-key="{{.}}">x</li>{{end}}</ul>`,
+			page(wireMarkup{[]template.HTML{"a", "1&notes", "x<b>y</b>&amp;"}}), inRows(wireMarkup{[]template.HTML{"x<b>y</b>&amp;", "1&notes", "a"}}), inRows(wireMarkup{[]template.HTML{"x<b>y</b>&amp;", "a"}})),
+		// The page has each key two times.
+		newWireCase("two-lists-same-keys", `<div><ul>{{range .A}}<li data-key="{{.}}">{{.}}</li>{{end}}</ul><ol>{{range .B}}<li data-key="{{.}}">{{.}}</li>{{end}}</ol></div>`,
+			page(wireTwo{[]string{"a&b", "z"}, []string{"a&b", "z"}}), inRows(wireTwo{[]string{"z", "a&b"}, []string{"a&b", "z"}})),
 		// #628: two lists with the same rows, and only one of them in the slot.
 		newWireCase("two-lists-one-slot", `<div>{{if .Grid}}{{range .A}}<b data-key="{{.}}">{{.}}</b>{{end}}{{else}}{{range .A}}<i data-key="{{.}}">{{.}}</i>{{end}}{{end}}</div>`,
 			page(wireSwitch{true, []string{"a", "b"}}), page(wireSwitch{false, []string{"a", "b"}}), inRows(wireSwitch{false, []string{"b", "a"}}), page(wireSwitch{true, []string{"b", "a", "c"}})),

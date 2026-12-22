@@ -5,6 +5,16 @@ All notable changes to LiveTemplate will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- **A list with a key such as `data-key="row-{{.ID}}"` keeps its rows when a key holds a special character.** When such a list was sorted, each row whose key holds `&`, `"`, `'`, `<` or `>` disappeared from the page, and a removed row stayed. A message now names a row by its key as the HTML source has it (`row-a&amp;b`), and the client decodes the key with the browser's parser when it looks for the row.
+
+### Changed
+
+- **This version needs the client that it names.** With an older client, a list whose keys hold a special character or a `+` can lose rows. A page that loads the client with `{{lvtClientScriptURL}}` gets the correct one. Exact-format goldens with such a key must be generated again: a key in a list operation has its entities, and a `+` in an attribute such as `id` or `data-key` is `&#43;`, as on the first page.
+
 ## [v0.39.10] - 2026-12-21
 
 ### Fixed

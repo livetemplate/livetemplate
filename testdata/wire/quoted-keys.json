@@ -65,7 +65,7 @@
           }
         ]
       },
-      "message": "{\"tree\":{\"0\":[[\"o\",[\"h\\u003ci\\u003e\",\"f'g\",\"d\\\"e\",\"b\\u0026c\",\"a\"]]]},\"meta\":{\"success\":true,\"errors\":{},\"action\":\"next\"}}",
+      "message": "{\"tree\":{\"0\":[[\"o\",[\"h\\u0026lt;i\\u0026gt;\",\"f\\u0026#39;g\",\"d\\u0026#34;e\",\"b\\u0026amp;c\",\"a\"]]]},\"meta\":{\"success\":true,\"errors\":{},\"action\":\"next\"}}",
       "html": "<ul><li data-key=\"h&lt;i&gt;\">5</li><li data-key=\"f&#39;g\">4</li><li data-key=\"d&#34;e\">3</li><li data-key=\"b&amp;c\">2</li><li data-key=\"a\">1</li></ul>",
       "inPlace": true
     },
@@ -99,7 +99,7 @@
           }
         ]
       },
-      "message": "{\"tree\":{\"0\":[[\"u\",\"b\\u0026c\",{\"1\":\"new\"}]]},\"meta\":{\"success\":true,\"errors\":{},\"action\":\"next\"}}",
+      "message": "{\"tree\":{\"0\":[[\"u\",\"b\\u0026amp;c\",{\"1\":\"new\"}]]},\"meta\":{\"success\":true,\"errors\":{},\"action\":\"next\"}}",
       "html": "<ul><li data-key=\"h&lt;i&gt;\">5</li><li data-key=\"f&#39;g\">4</li><li data-key=\"d&#34;e\">3</li><li data-key=\"b&amp;c\">new</li><li data-key=\"a\">1</li></ul>",
       "inPlace": true
     },
@@ -138,7 +138,7 @@
           }
         ]
       },
-      "message": "{\"tree\":{\"0\":[[\"i\",\"h\\u003ci\\u003e\",{\"0\":\"x\\u0026gt;y\",\"1\":\"6\"}]]},\"meta\":{\"success\":true,\"errors\":{},\"action\":\"next\"}}",
+      "message": "{\"tree\":{\"0\":[[\"i\",\"h\\u0026lt;i\\u0026gt;\",{\"0\":\"x\\u0026gt;y\",\"1\":\"6\"}]]},\"meta\":{\"success\":true,\"errors\":{},\"action\":\"next\"}}",
       "html": "<ul><li data-key=\"h&lt;i&gt;\">5</li><li data-key=\"x&gt;y\">6</li><li data-key=\"f&#39;g\">4</li><li data-key=\"d&#34;e\">3</li><li data-key=\"b&amp;c\">new</li><li data-key=\"a\">1</li></ul>",
       "inPlace": true
     },
@@ -172,7 +172,7 @@
           }
         ]
       },
-      "message": "{\"tree\":{\"0\":[[\"r\",\"b\\u0026c\"]]},\"meta\":{\"success\":true,\"errors\":{},\"action\":\"next\"}}",
+      "message": "{\"tree\":{\"0\":[[\"r\",\"b\\u0026amp;c\"]]},\"meta\":{\"success\":true,\"errors\":{},\"action\":\"next\"}}",
       "html": "<ul><li data-key=\"h&lt;i&gt;\">5</li><li data-key=\"x&gt;y\">6</li><li data-key=\"f&#39;g\">4</li><li data-key=\"d&#34;e\">3</li><li data-key=\"a\">1</li></ul>",
       "inPlace": true
     }

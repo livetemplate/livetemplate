@@ -1,0 +1,40 @@
+{
+  "name": "typed-keys",
+  "template": "<ul>{{range .A}}<li data-key=\"{{.}}\">x</li>{{end}}</ul>",
+  "steps": [
+    {
+      "state": {
+        "A": [
+          "a",
+          "1\u0026notes",
+          "x\u003cb\u003ey\u003c/b\u003e\u0026amp;"
+        ]
+      },
+      "message": "{\"tree\":{\"0\":{\"d\":[{\"0\":\"a\"},{\"0\":\"1\\u0026notes\"},{\"0\":\"xy\\u0026amp;\"}],\"m\":{\"idKey\":\"0\"},\"s\":[\"\\u003cli data-key=\\\"\",\"\\\"\\u003ex\\u003c/li\\u003e\"]},\"s\":[\"\\u003cul\\u003e\",\"\\u003c/ul\\u003e\"]},\"meta\":{\"success\":true,\"errors\":{},\"capabilities\":[\"progressive_enhancement\"]}}",
+      "html": "<ul><li data-key=\"a\">x</li><li data-key=\"1&notes\">x</li><li data-key=\"xy&amp;\">x</li></ul>"
+    },
+    {
+      "state": {
+        "A": [
+          "x\u003cb\u003ey\u003c/b\u003e\u0026amp;",
+          "1\u0026notes",
+          "a"
+        ]
+      },
+      "message": "{\"tree\":{\"0\":[[\"o\",[\"xy\\u0026amp;\",\"1\\u0026notes\",\"a\"]]]},\"meta\":{\"success\":true,\"errors\":{},\"action\":\"next\"}}",
+      "html": "<ul><li data-key=\"xy&amp;\">x</li><li data-key=\"1&notes\">x</li><li data-key=\"a\">x</li></ul>",
+      "inPlace": true
+    },
+    {
+      "state": {
+        "A": [
+          "x\u003cb\u003ey\u003c/b\u003e\u0026amp;",
+          "a"
+        ]
+      },
+      "message": "{\"tree\":{\"0\":[[\"r\",\"1\\u0026notes\"]]},\"meta\":{\"success\":true,\"errors\":{},\"action\":\"next\"}}",
+      "html": "<ul><li data-key=\"xy&amp;\">x</li><li data-key=\"a\">x</li></ul>",
+      "inPlace": true
+    }
+  ]
+}

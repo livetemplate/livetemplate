@@ -1,0 +1,35 @@
+{
+  "name": "two-lists-same-keys",
+  "template": "<div><ul>{{range .A}}<li data-key=\"{{.}}\">{{.}}</li>{{end}}</ul><ol>{{range .B}}<li data-key=\"{{.}}\">{{.}}</li>{{end}}</ol></div>",
+  "steps": [
+    {
+      "state": {
+        "A": [
+          "a\u0026b",
+          "z"
+        ],
+        "B": [
+          "a\u0026b",
+          "z"
+        ]
+      },
+      "message": "{\"tree\":{\"0\":{\"d\":[{\"0\":\"a\\u0026amp;b\",\"1\":\"a\\u0026amp;b\"},{\"0\":\"z\",\"1\":\"z\"}],\"m\":{\"idKey\":\"0\"},\"s\":0},\"1\":{\"d\":[{\"0\":\"a\\u0026amp;b\",\"1\":\"a\\u0026amp;b\"},{\"0\":\"z\",\"1\":\"z\"}],\"m\":{\"idKey\":\"0\"},\"s\":0},\"S\":[[\"\\u003cli data-key=\\\"\",\"\\\"\\u003e\",\"\\u003c/li\\u003e\"]],\"s\":[\"\\u003cdiv\\u003e\\u003cul\\u003e\",\"\\u003c/ul\\u003e\\u003col\\u003e\",\"\\u003c/ol\\u003e\\u003c/div\\u003e\"]},\"meta\":{\"success\":true,\"errors\":{},\"capabilities\":[\"progressive_enhancement\"]}}",
+      "html": "<div><ul><li data-key=\"a&amp;b\">a&amp;b</li><li data-key=\"z\">z</li></ul><ol><li data-key=\"a&amp;b\">a&amp;b</li><li data-key=\"z\">z</li></ol></div>"
+    },
+    {
+      "state": {
+        "A": [
+          "z",
+          "a\u0026b"
+        ],
+        "B": [
+          "a\u0026b",
+          "z"
+        ]
+      },
+      "message": "{\"tree\":{\"0\":[[\"o\",[\"z\",\"a\\u0026amp;b\"]]]},\"meta\":{\"success\":true,\"errors\":{},\"action\":\"next\"}}",
+      "html": "<div><ul><li data-key=\"z\">z</li><li data-key=\"a&amp;b\">a&amp;b</li></ul><ol><li data-key=\"a&amp;b\">a&amp;b</li><li data-key=\"z\">z</li></ol></div>",
+      "inPlace": true
+    }
+  ]
+}

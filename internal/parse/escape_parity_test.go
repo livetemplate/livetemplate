@@ -1,7 +1,6 @@
 package parse
 
 import (
-	"encoding/json"
 	"fmt"
 	"html/template"
 	"reflect"
@@ -51,11 +50,13 @@ func escapeParityValues() []any {
 }
 
 // escapeParityPlaces are the places of the Contract matrix, each a template
-// whose {{.V}} html/template escapes with the named chain. Key attributes are
-// left out: their slots keep '+' (see TestEscapeKeySlotKeepsPlus).
+// whose {{.V}} html/template escapes with the named chain.
 var escapeParityPlaces = []struct{ name, src string }{
 	{"text", `<p>{{.V}}</p>`},
 	{"quoted attribute", `<p title="{{.V}}">x</p>`},
+	{"row key", `<ul>{{range .L}}<li data-key="{{.}}">{{.}}</li>{{end}}</ul>`},
+	{"row key of text and a value", `<ul>{{range .L}}<li data-key="row-{{.}}" title="{{.}}">x</li>{{end}}</ul>`},
+	{"id", `<p id="{{.V}}">x</p>`},
 	{"single-quoted attribute", `<p title='{{.V}}'>x</p>`},
 	{"unquoted attribute", `<p title={{.V}}>x</p>`},
 	{"href", `<a href="{{.V}}">x</a>`},
@@ -295,35 +296,5 @@ func TestEscapeRecursiveDefineInAttribute(t *testing.T) {
 	}
 	if _, ok := tmpl.eval.templates["u"]; ok {
 		t.Error("the unescaped original of u is in the registry")
-	}
-}
-
-// TestEscapeKeySlotKeepsPlus: a row key keeps '+' (decision 10), in every slot
-// of the key attribute, and is otherwise escaped as html/template does.
-func TestEscapeKeySlotKeepsPlus(t *testing.T) {
-	cases := []struct{ src, want string }{
-		{`<ul>{{range .L}}<li data-key="{{.}}">{{.}}</li>{{end}}</ul>`, `["a+b\u0026#34;c","a\u0026#43;b\u0026#34;c"]`},
-		{`<ul>{{range .L}}<li id="{{.}}">x</li>{{end}}</ul>`, `["a+b\u0026#34;c"]`},
-		{`<ul>{{range .L}}<li data-key="row-{{.}}">x</li>{{end}}</ul>`, `["a+b\u0026#34;c"]`},
-		{`<ul>{{range .L}}<li data-key="{{.}}-{{.}}" title="{{.}}">x</li>{{end}}</ul>`, `["a+b\u0026#34;c","a+b\u0026#34;c","a\u0026#43;b\u0026#34;c"]`},
-		// keys.FindKeyAttr reads only a double-quoted key, so these are not
-		// row keys, and their slots are escaped as on the page.
-		{`<ul>{{range .L}}<li data-key=row-{{.}} title="{{.}}">x</li>{{end}}</ul>`, `["a\u0026#43;b\u0026#34;c","a\u0026#43;b\u0026#34;c"]`},
-		{`<ul>{{range .L}}<li data-key='row-{{.}}' title="{{.}}">x</li>{{end}}</ul>`, `["a\u0026#43;b\u0026#34;c","a\u0026#43;b\u0026#34;c"]`},
-	}
-	for _, c := range cases {
-		tmpl, err := Parse(c.src, nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		tree, err := BuildTree(tmpl, map[string]any{"L": []any{`a+b"c`}}, &Context{IncludeStatics: true})
-		if err != nil {
-			t.Fatal(err)
-		}
-		item := tree.Dynamics[0].(*TreeNode).Range.Items[0].(*TreeNode)
-		got, _ := json.Marshal(item.Dynamics)
-		if string(got) != c.want {
-			t.Errorf("%s: slots %s, want %s", c.src, got, c.want)
-		}
 	}
 }
