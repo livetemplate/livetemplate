@@ -197,9 +197,9 @@ func checkDecisions(t *testing.T, cat inspect.Catalogue, r inspect.Record, s Ste
 	}
 	var all, sent []string
 	for _, slot := range *r.Slots.Value {
-		all = append(all, slot.Name)
+		all = append(all, slot.ID)
 		if _, ok := tree[slot.ID]; ok {
-			sent = append(sent, slot.Name)
+			sent = append(sent, slot.ID)
 		}
 	}
 	compared := all

@@ -141,13 +141,13 @@
      "n": {
       "Source": "example",
       "Value": [
-       {"Rule": "n2", "At": "List", "Applied": true, "Because": "The list has 2 rows.", "Code": {"File": "internal/parse/range.go", "Func": "handleRange", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/parse/range.go#L30"}}
+       {"Rule": "n2", "At": "2", "Applied": true, "Because": "The list has 2 rows.", "Code": {"File": "internal/parse/range.go", "Func": "handleRange", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/parse/range.go#L30"}}
       ]
      },
      "k": {
       "Source": "example",
       "Value": [
-       {"Rule": "k2", "At": "List", "Applied": true, "Because": "data-key has one value: the ID.", "Code": {"File": "internal/parse/range.go", "Func": "buildRangeTreeWithStatics", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/parse/range.go#L255"}}
+       {"Rule": "k2", "At": "2", "Applied": true, "Because": "data-key has one value: the ID.", "Code": {"File": "internal/parse/range.go", "Func": "buildRangeTreeWithStatics", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/parse/range.go#L255"}}
       ]
      }
     },
@@ -306,7 +306,7 @@
      "q": {
       "Source": "example",
       "Value": [
-       {"Rule": "q5", "At": "List", "Applied": true, "Because": "The two rows have the same HTML.", "Code": {"File": "internal/diff/transition.go", "Func": "transitionRangeIfHomogeneous", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/transition.go#L73"}}
+       {"Rule": "q5", "At": "2", "Applied": true, "Because": "The two rows have the same HTML.", "Code": {"File": "internal/diff/transition.go", "Func": "transitionRangeIfHomogeneous", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/transition.go#L73"}}
       ]
      }
     }
@@ -427,9 +427,9 @@
      "u": {
       "Source": "example",
       "Value": [
-       {"Rule": "u2", "At": "Title", "Applied": true, "Because": "", "Code": {"File": "state/tree-renderer.ts", "Func": "applyUpdate", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/state/tree-renderer.ts#L271"}},
-       {"Rule": "u2", "At": "Count", "Applied": true, "Because": "", "Code": {"File": "state/tree-renderer.ts", "Func": "applyUpdate", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/state/tree-renderer.ts#L271"}},
-       {"Rule": "u3", "At": "List", "Applied": true, "Because": "The browser copy is empty.", "Code": {"File": "state/tree-renderer.ts", "Func": "deepMergeTreeNodes", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/state/tree-renderer.ts#L395"}}
+       {"Rule": "u2", "At": "0", "Applied": true, "Because": "", "Code": {"File": "state/tree-renderer.ts", "Func": "applyUpdate", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/state/tree-renderer.ts#L271"}},
+       {"Rule": "u2", "At": "1", "Applied": true, "Because": "", "Code": {"File": "state/tree-renderer.ts", "Func": "applyUpdate", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/state/tree-renderer.ts#L271"}},
+       {"Rule": "u3", "At": "2", "Applied": true, "Because": "The browser copy is empty.", "Code": {"File": "state/tree-renderer.ts", "Func": "deepMergeTreeNodes", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/state/tree-renderer.ts#L395"}}
       ]
      },
      "v": {
@@ -455,9 +455,9 @@
      "w": {
       "Source": "example",
       "Value": [
-       {"Rule": "w6", "At": "Title", "Applied": true, "Because": "", "Code": {"File": "state/tree-renderer.ts", "Func": "renderValue", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/state/tree-renderer.ts#L741"}},
-       {"Rule": "w6", "At": "Count", "Applied": true, "Because": "", "Code": {"File": "state/tree-renderer.ts", "Func": "renderValue", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/state/tree-renderer.ts#L741"}},
-       {"Rule": "w4", "At": "List", "Applied": true, "Because": "", "Code": {"File": "state/tree-renderer.ts", "Func": "renderValue", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/state/tree-renderer.ts#L667"}}
+       {"Rule": "w6", "At": "0", "Applied": true, "Because": "", "Code": {"File": "state/tree-renderer.ts", "Func": "renderValue", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/state/tree-renderer.ts#L741"}},
+       {"Rule": "w6", "At": "1", "Applied": true, "Because": "", "Code": {"File": "state/tree-renderer.ts", "Func": "renderValue", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/state/tree-renderer.ts#L741"}},
+       {"Rule": "w4", "At": "2", "Applied": true, "Because": "", "Code": {"File": "state/tree-renderer.ts", "Func": "renderValue", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/state/tree-renderer.ts#L667"}}
       ]
      }
     },
@@ -778,13 +778,13 @@
      "n": {
       "Source": "example",
       "Value": [
-       {"Rule": "n2", "At": "List", "Applied": true, "Because": "The list has 3 rows.", "Code": {"File": "internal/parse/range.go", "Func": "handleRange", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/parse/range.go#L30"}}
+       {"Rule": "n2", "At": "2", "Applied": true, "Because": "The list has 3 rows.", "Code": {"File": "internal/parse/range.go", "Func": "handleRange", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/parse/range.go#L30"}}
       ]
      },
      "k": {
       "Source": "example",
       "Value": [
-       {"Rule": "k2", "At": "List", "Applied": true, "Because": "data-key has one value: the ID.", "Code": {"File": "internal/parse/range.go", "Func": "buildRangeTreeWithStatics", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/parse/range.go#L255"}}
+       {"Rule": "k2", "At": "2", "Applied": true, "Because": "data-key has one value: the ID.", "Code": {"File": "internal/parse/range.go", "Func": "buildRangeTreeWithStatics", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/parse/range.go#L255"}}
       ]
      }
     },
@@ -857,24 +857,24 @@
      "c": {
       "Source": "example",
       "Value": [
-       {"Rule": "c3", "At": "Title", "Applied": true, "Because": "\"Today\" = \"Today\"", "Code": {"File": "internal/diff/tree_compare.go", "Func": "compareDynamicSegments", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/tree_compare.go#L169"}},
-       {"Rule": "c8", "At": "Count", "Applied": true, "Because": "2 became 3.", "Code": {"File": "internal/diff/tree_compare.go", "Func": "handleChangedField", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/tree_compare.go#L333"}},
-       {"Rule": "c4", "At": "List", "Applied": true, "Because": "", "Code": {"File": "internal/diff/tree_compare.go", "Func": "handleChangedField", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/tree_compare.go#L309"}}
+       {"Rule": "c3", "At": "0", "Applied": true, "Because": "\"Today\" = \"Today\"", "Code": {"File": "internal/diff/tree_compare.go", "Func": "compareDynamicSegments", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/tree_compare.go#L169"}},
+       {"Rule": "c8", "At": "1", "Applied": true, "Because": "2 became 3.", "Code": {"File": "internal/diff/tree_compare.go", "Func": "handleChangedField", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/tree_compare.go#L333"}},
+       {"Rule": "c4", "At": "2", "Applied": true, "Because": "", "Code": {"File": "internal/diff/tree_compare.go", "Func": "handleChangedField", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/tree_compare.go#L309"}}
       ]
      },
      "x": {
       "Source": "example",
       "Value": [
-       {"Rule": "x9", "At": "List", "Applied": true, "Because": "", "Code": {"File": "internal/diff/range_ops.go", "Func": "GenerateRangeStreamOperations", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/range_ops.go#L276"}}
+       {"Rule": "x9", "At": "2", "Applied": true, "Because": "", "Code": {"File": "internal/diff/range_ops.go", "Func": "GenerateRangeStreamOperations", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/range_ops.go#L276"}}
       ]
      },
      "l": {
       "Source": "example",
       "Value": [
-       {"Rule": "l1", "At": "List", "Applied": false, "Because": "Rows 1 and 2 are still there.", "Code": {"File": "internal/diff/range_ops.go", "Func": "generateStreamRemovalOps", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/range_ops.go#L463"}},
-       {"Rule": "l2", "At": "List", "Applied": false, "Because": "The hashes of rows 1 and 2 are equal.", "Code": {"File": "internal/diff/range_ops.go", "Func": "generateStreamUpdateOps", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/range_ops.go#L485"}},
-       {"Rule": "l3", "At": "List", "Applied": true, "Because": "Row 3 is not in the server copy.", "Code": {"File": "internal/diff/range_ops.go", "Func": "generateInsertionOps", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/range_ops.go#L729"}},
-       {"Rule": "l4", "At": "List", "Applied": false, "Because": "Rows 1 and 2 stay in the same order.", "Code": {"File": "internal/diff/range_ops.go", "Func": "GenerateRangeStreamOperations", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/range_ops.go#L258"}}
+       {"Rule": "l1", "At": "2", "Applied": false, "Because": "Rows 1 and 2 are still there.", "Code": {"File": "internal/diff/range_ops.go", "Func": "generateStreamRemovalOps", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/range_ops.go#L463"}},
+       {"Rule": "l2", "At": "2", "Applied": false, "Because": "The hashes of rows 1 and 2 are equal.", "Code": {"File": "internal/diff/range_ops.go", "Func": "generateStreamUpdateOps", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/range_ops.go#L485"}},
+       {"Rule": "l3", "At": "2", "Applied": true, "Because": "Row 3 is not in the server copy.", "Code": {"File": "internal/diff/range_ops.go", "Func": "generateInsertionOps", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/range_ops.go#L729"}},
+       {"Rule": "l4", "At": "2", "Applied": false, "Because": "Rows 1 and 2 stay in the same order.", "Code": {"File": "internal/diff/range_ops.go", "Func": "GenerateRangeStreamOperations", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/range_ops.go#L258"}}
       ]
      },
      "j": {
@@ -973,7 +973,7 @@
      "q": {
       "Source": "example",
       "Value": [
-       {"Rule": "q5", "At": "List", "Applied": true, "Because": "The three rows have the same HTML.", "Code": {"File": "internal/diff/transition.go", "Func": "transitionRangeIfHomogeneous", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/transition.go#L73"}}
+       {"Rule": "q5", "At": "2", "Applied": true, "Because": "The three rows have the same HTML.", "Code": {"File": "internal/diff/transition.go", "Func": "transitionRangeIfHomogeneous", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/transition.go#L73"}}
       ]
      }
     }
@@ -1115,14 +1115,14 @@
      "u": {
       "Source": "example",
       "Value": [
-       {"Rule": "u2", "At": "Count", "Applied": true, "Because": "", "Code": {"File": "state/tree-renderer.ts", "Func": "applyUpdate", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/state/tree-renderer.ts#L271"}},
-       {"Rule": "u1", "At": "List", "Applied": true, "Because": "", "Code": {"File": "state/tree-renderer.ts", "Func": "applyUpdate", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/state/tree-renderer.ts#L235"}}
+       {"Rule": "u2", "At": "1", "Applied": true, "Because": "", "Code": {"File": "state/tree-renderer.ts", "Func": "applyUpdate", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/state/tree-renderer.ts#L271"}},
+       {"Rule": "u1", "At": "2", "Applied": true, "Because": "", "Code": {"File": "state/tree-renderer.ts", "Func": "applyUpdate", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/state/tree-renderer.ts#L235"}}
       ]
      },
      "v": {
       "Source": "example",
       "Value": [
-       {"Rule": "v3", "At": "List", "Applied": true, "Because": "Row 3 goes to the end.", "Code": {"File": "state/tree-renderer.ts", "Func": "applyDifferentialOpsToRange", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/state/tree-renderer.ts#L543"}}
+       {"Rule": "v3", "At": "2", "Applied": true, "Because": "Row 3 goes to the end.", "Code": {"File": "state/tree-renderer.ts", "Func": "applyDifferentialOpsToRange", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/state/tree-renderer.ts#L543"}}
       ]
      }
     },
@@ -1144,9 +1144,9 @@
      "w": {
       "Source": "example",
       "Value": [
-       {"Rule": "w6", "At": "Title", "Applied": true, "Because": "", "Code": {"File": "state/tree-renderer.ts", "Func": "renderValue", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/state/tree-renderer.ts#L741"}},
-       {"Rule": "w6", "At": "Count", "Applied": true, "Because": "", "Code": {"File": "state/tree-renderer.ts", "Func": "renderValue", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/state/tree-renderer.ts#L741"}},
-       {"Rule": "w2", "At": "List", "Applied": true, "Because": "", "Code": {"File": "state/tree-renderer.ts", "Func": "reconstructFromTree", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/state/tree-renderer.ts#L636"}}
+       {"Rule": "w6", "At": "0", "Applied": true, "Because": "", "Code": {"File": "state/tree-renderer.ts", "Func": "renderValue", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/state/tree-renderer.ts#L741"}},
+       {"Rule": "w6", "At": "1", "Applied": true, "Because": "", "Code": {"File": "state/tree-renderer.ts", "Func": "renderValue", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/state/tree-renderer.ts#L741"}},
+       {"Rule": "w2", "At": "2", "Applied": true, "Because": "", "Code": {"File": "state/tree-renderer.ts", "Func": "reconstructFromTree", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/state/tree-renderer.ts#L636"}}
       ]
      }
     },
@@ -1197,7 +1197,7 @@
      "y": {
       "Source": "example",
       "Value": [
-       {"Rule": "y8", "At": "List", "Applied": true, "Because": "", "Code": {"File": "state/range-dom-applier.ts", "Func": "canApplyTargeted", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/state/range-dom-applier.ts#L200"}}
+       {"Rule": "y8", "At": "2", "Applied": true, "Because": "", "Code": {"File": "state/range-dom-applier.ts", "Func": "canApplyTargeted", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/state/range-dom-applier.ts#L200"}}
       ]
      },
      "z": {
@@ -1209,8 +1209,8 @@
      "h": {
       "Source": "example",
       "Value": [
-       {"Rule": "h4", "At": "Count", "Applied": true, "Because": "The paragraph is not a field.", "Code": {"File": "livetemplate-client.ts", "Func": "updateDOM", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/livetemplate-client.ts#L2426"}},
-       {"Rule": "h4", "At": "List", "Applied": true, "Because": "The client also compares the ul around the rows. Its attributes are the same, so no attribute changes.", "Code": {"File": "livetemplate-client.ts", "Func": "updateDOM", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/livetemplate-client.ts#L2426"}}
+       {"Rule": "h4", "At": "1", "Applied": true, "Because": "The paragraph is not a field.", "Code": {"File": "livetemplate-client.ts", "Func": "updateDOM", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/livetemplate-client.ts#L2426"}},
+       {"Rule": "h4", "At": "2", "Applied": true, "Because": "The client also compares the ul around the rows. Its attributes are the same, so no attribute changes.", "Code": {"File": "livetemplate-client.ts", "Func": "updateDOM", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/livetemplate-client.ts#L2426"}}
       ]
      }
     },
@@ -1454,13 +1454,13 @@
      "n": {
       "Source": "example",
       "Value": [
-       {"Rule": "n2", "At": "List", "Applied": true, "Because": "The list has 3 rows.", "Code": {"File": "internal/parse/range.go", "Func": "handleRange", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/parse/range.go#L30"}}
+       {"Rule": "n2", "At": "2", "Applied": true, "Because": "The list has 3 rows.", "Code": {"File": "internal/parse/range.go", "Func": "handleRange", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/parse/range.go#L30"}}
       ]
      },
      "k": {
       "Source": "example",
       "Value": [
-       {"Rule": "k2", "At": "List", "Applied": true, "Because": "data-key has one value: the ID.", "Code": {"File": "internal/parse/range.go", "Func": "buildRangeTreeWithStatics", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/parse/range.go#L255"}}
+       {"Rule": "k2", "At": "2", "Applied": true, "Because": "data-key has one value: the ID.", "Code": {"File": "internal/parse/range.go", "Func": "buildRangeTreeWithStatics", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/parse/range.go#L255"}}
       ]
      }
     },
@@ -1540,30 +1540,30 @@
      "c": {
       "Source": "example",
       "Value": [
-       {"Rule": "c3", "At": "Title", "Applied": true, "Because": "\"Today\" = \"Today\"", "Code": {"File": "internal/diff/tree_compare.go", "Func": "compareDynamicSegments", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/tree_compare.go#L169"}},
-       {"Rule": "c3", "At": "Count", "Applied": true, "Because": "3 = 3", "Code": {"File": "internal/diff/tree_compare.go", "Func": "compareDynamicSegments", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/tree_compare.go#L169"}},
-       {"Rule": "c4", "At": "List", "Applied": true, "Because": "", "Code": {"File": "internal/diff/tree_compare.go", "Func": "handleChangedField", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/tree_compare.go#L309"}}
+       {"Rule": "c3", "At": "0", "Applied": true, "Because": "\"Today\" = \"Today\"", "Code": {"File": "internal/diff/tree_compare.go", "Func": "compareDynamicSegments", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/tree_compare.go#L169"}},
+       {"Rule": "c3", "At": "1", "Applied": true, "Because": "3 = 3", "Code": {"File": "internal/diff/tree_compare.go", "Func": "compareDynamicSegments", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/tree_compare.go#L169"}},
+       {"Rule": "c4", "At": "2", "Applied": true, "Because": "", "Code": {"File": "internal/diff/tree_compare.go", "Func": "handleChangedField", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/tree_compare.go#L309"}}
       ]
      },
      "x": {
       "Source": "example",
       "Value": [
-       {"Rule": "x9", "At": "List", "Applied": true, "Because": "", "Code": {"File": "internal/diff/range_ops.go", "Func": "GenerateRangeStreamOperations", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/range_ops.go#L276"}}
+       {"Rule": "x9", "At": "2", "Applied": true, "Because": "", "Code": {"File": "internal/diff/range_ops.go", "Func": "GenerateRangeStreamOperations", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/range_ops.go#L276"}}
       ]
      },
      "l": {
       "Source": "example",
       "Value": [
-       {"Rule": "l1", "At": "List", "Applied": false, "Because": "All three rows are still there.", "Code": {"File": "internal/diff/range_ops.go", "Func": "generateStreamRemovalOps", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/range_ops.go#L463"}},
-       {"Rule": "l2", "At": "List", "Applied": true, "Because": "The hash of row 2 changed.", "Code": {"File": "internal/diff/range_ops.go", "Func": "generateStreamUpdateOps", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/range_ops.go#L485"}},
-       {"Rule": "l3", "At": "List", "Applied": false, "Because": "No row is new.", "Code": {"File": "internal/diff/range_ops.go", "Func": "generateInsertionOps", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/range_ops.go#L729"}},
-       {"Rule": "l4", "At": "List", "Applied": false, "Because": "The sequence is the same.", "Code": {"File": "internal/diff/range_ops.go", "Func": "GenerateRangeStreamOperations", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/range_ops.go#L258"}}
+       {"Rule": "l1", "At": "2", "Applied": false, "Because": "All three rows are still there.", "Code": {"File": "internal/diff/range_ops.go", "Func": "generateStreamRemovalOps", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/range_ops.go#L463"}},
+       {"Rule": "l2", "At": "2", "Applied": true, "Because": "The hash of row 2 changed.", "Code": {"File": "internal/diff/range_ops.go", "Func": "generateStreamUpdateOps", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/range_ops.go#L485"}},
+       {"Rule": "l3", "At": "2", "Applied": false, "Because": "No row is new.", "Code": {"File": "internal/diff/range_ops.go", "Func": "generateInsertionOps", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/range_ops.go#L729"}},
+       {"Rule": "l4", "At": "2", "Applied": false, "Because": "The sequence is the same.", "Code": {"File": "internal/diff/range_ops.go", "Func": "GenerateRangeStreamOperations", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/range_ops.go#L258"}}
       ]
      },
      "j": {
       "Source": "example",
       "Value": [
-       {"Rule": "j1", "At": "List", "Applied": true, "Because": "The copy of the list became smaller before this update.", "Code": {"File": "internal/diff/range_ops.go", "Func": "generateStreamUpdateOps", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/range_ops.go#L496"}}
+       {"Rule": "j1", "At": "2", "Applied": true, "Because": "The copy of the list became smaller before this update.", "Code": {"File": "internal/diff/range_ops.go", "Func": "generateStreamUpdateOps", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/range_ops.go#L496"}}
       ]
      }
     },
@@ -1662,7 +1662,7 @@
      "q": {
       "Source": "example",
       "Value": [
-       {"Rule": "q4", "At": "List", "Applied": true, "Because": "Row 2 now contains \"(done)\".", "Code": {"File": "internal/diff/transition.go", "Func": "transitionRangeIfHomogeneous", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/transition.go#L55"}}
+       {"Rule": "q4", "At": "2", "Applied": true, "Because": "Row 2 now contains \"(done)\".", "Code": {"File": "internal/diff/transition.go", "Func": "transitionRangeIfHomogeneous", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/transition.go#L55"}}
       ]
      }
     }
@@ -1815,13 +1815,13 @@
      "u": {
       "Source": "example",
       "Value": [
-       {"Rule": "u1", "At": "List", "Applied": true, "Because": "", "Code": {"File": "state/tree-renderer.ts", "Func": "applyUpdate", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/state/tree-renderer.ts#L235"}}
+       {"Rule": "u1", "At": "2", "Applied": true, "Because": "", "Code": {"File": "state/tree-renderer.ts", "Func": "applyUpdate", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/state/tree-renderer.ts#L235"}}
       ]
      },
      "v": {
       "Source": "example",
       "Value": [
-       {"Rule": "v2", "At": "List", "Applied": true, "Because": "Row 2 gets new values.", "Code": {"File": "state/tree-renderer.ts", "Func": "applyDifferentialOpsToRange", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/state/tree-renderer.ts#L531"}}
+       {"Rule": "v2", "At": "2", "Applied": true, "Because": "Row 2 gets new values.", "Code": {"File": "state/tree-renderer.ts", "Func": "applyDifferentialOpsToRange", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/state/tree-renderer.ts#L531"}}
       ]
      }
     },
@@ -1843,9 +1843,9 @@
      "w": {
       "Source": "example",
       "Value": [
-       {"Rule": "w6", "At": "Title", "Applied": true, "Because": "", "Code": {"File": "state/tree-renderer.ts", "Func": "renderValue", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/state/tree-renderer.ts#L741"}},
-       {"Rule": "w6", "At": "Count", "Applied": true, "Because": "", "Code": {"File": "state/tree-renderer.ts", "Func": "renderValue", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/state/tree-renderer.ts#L741"}},
-       {"Rule": "w2", "At": "List", "Applied": true, "Because": "", "Code": {"File": "state/tree-renderer.ts", "Func": "reconstructFromTree", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/state/tree-renderer.ts#L636"}}
+       {"Rule": "w6", "At": "0", "Applied": true, "Because": "", "Code": {"File": "state/tree-renderer.ts", "Func": "renderValue", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/state/tree-renderer.ts#L741"}},
+       {"Rule": "w6", "At": "1", "Applied": true, "Because": "", "Code": {"File": "state/tree-renderer.ts", "Func": "renderValue", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/state/tree-renderer.ts#L741"}},
+       {"Rule": "w2", "At": "2", "Applied": true, "Because": "", "Code": {"File": "state/tree-renderer.ts", "Func": "reconstructFromTree", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/state/tree-renderer.ts#L636"}}
       ]
      }
     },
@@ -1874,7 +1874,7 @@
      "y": {
       "Source": "example",
       "Value": [
-       {"Rule": "y8", "At": "List", "Applied": true, "Because": "", "Code": {"File": "state/range-dom-applier.ts", "Func": "canApplyTargeted", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/state/range-dom-applier.ts#L200"}}
+       {"Rule": "y8", "At": "2", "Applied": true, "Because": "", "Code": {"File": "state/range-dom-applier.ts", "Func": "canApplyTargeted", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/state/range-dom-applier.ts#L200"}}
       ]
      },
      "z": {
@@ -1886,8 +1886,8 @@
      "h": {
       "Source": "example",
       "Value": [
-       {"Rule": "h4", "At": "Row 2", "Applied": true, "Because": "The li is not a field. Its text changed to \"Review PR (done)\".", "Code": {"File": "livetemplate-client.ts", "Func": "updateDOM", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/livetemplate-client.ts#L2426"}},
-       {"Rule": "h4", "At": "List", "Applied": true, "Because": "The client also compares the ul around the rows. Its attributes are the same, so no attribute changes.", "Code": {"File": "livetemplate-client.ts", "Func": "updateDOM", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/livetemplate-client.ts#L2426"}}
+       {"Rule": "h4", "At": "2[\"2\"]", "Applied": true, "Because": "The li is not a field. Its text changed to \"Review PR (done)\".", "Code": {"File": "livetemplate-client.ts", "Func": "updateDOM", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/livetemplate-client.ts#L2426"}},
+       {"Rule": "h4", "At": "2", "Applied": true, "Because": "The client also compares the ul around the rows. Its attributes are the same, so no attribute changes.", "Code": {"File": "livetemplate-client.ts", "Func": "updateDOM", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/livetemplate-client.ts#L2426"}}
       ]
      }
     },
@@ -2123,13 +2123,13 @@
      "n": {
       "Source": "example",
       "Value": [
-       {"Rule": "n2", "At": "List", "Applied": true, "Because": "The list has 2 rows.", "Code": {"File": "internal/parse/range.go", "Func": "handleRange", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/parse/range.go#L30"}}
+       {"Rule": "n2", "At": "2", "Applied": true, "Because": "The list has 2 rows.", "Code": {"File": "internal/parse/range.go", "Func": "handleRange", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/parse/range.go#L30"}}
       ]
      },
      "k": {
       "Source": "example",
       "Value": [
-       {"Rule": "k2", "At": "List", "Applied": true, "Because": "data-key has one value: the ID.", "Code": {"File": "internal/parse/range.go", "Func": "buildRangeTreeWithStatics", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/parse/range.go#L255"}}
+       {"Rule": "k2", "At": "2", "Applied": true, "Because": "data-key has one value: the ID.", "Code": {"File": "internal/parse/range.go", "Func": "buildRangeTreeWithStatics", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/parse/range.go#L255"}}
       ]
      }
     },
@@ -2212,24 +2212,24 @@
      "c": {
       "Source": "example",
       "Value": [
-       {"Rule": "c3", "At": "Title", "Applied": true, "Because": "\"Today\" = \"Today\"", "Code": {"File": "internal/diff/tree_compare.go", "Func": "compareDynamicSegments", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/tree_compare.go#L169"}},
-       {"Rule": "c8", "At": "Count", "Applied": true, "Because": "3 became 2.", "Code": {"File": "internal/diff/tree_compare.go", "Func": "handleChangedField", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/tree_compare.go#L333"}},
-       {"Rule": "c4", "At": "List", "Applied": true, "Because": "", "Code": {"File": "internal/diff/tree_compare.go", "Func": "handleChangedField", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/tree_compare.go#L309"}}
+       {"Rule": "c3", "At": "0", "Applied": true, "Because": "\"Today\" = \"Today\"", "Code": {"File": "internal/diff/tree_compare.go", "Func": "compareDynamicSegments", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/tree_compare.go#L169"}},
+       {"Rule": "c8", "At": "1", "Applied": true, "Because": "3 became 2.", "Code": {"File": "internal/diff/tree_compare.go", "Func": "handleChangedField", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/tree_compare.go#L333"}},
+       {"Rule": "c4", "At": "2", "Applied": true, "Because": "", "Code": {"File": "internal/diff/tree_compare.go", "Func": "handleChangedField", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/tree_compare.go#L309"}}
       ]
      },
      "x": {
       "Source": "example",
       "Value": [
-       {"Rule": "x9", "At": "List", "Applied": true, "Because": "", "Code": {"File": "internal/diff/range_ops.go", "Func": "GenerateRangeDifferentialOperations", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/range_ops.go#L161"}}
+       {"Rule": "x9", "At": "2", "Applied": true, "Because": "", "Code": {"File": "internal/diff/range_ops.go", "Func": "GenerateRangeDifferentialOperations", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/range_ops.go#L161"}}
       ]
      },
      "l": {
       "Source": "example",
       "Value": [
-       {"Rule": "l1", "At": "List", "Applied": true, "Because": "Row 2 is not in the new list.", "Code": {"File": "internal/diff/range_ops.go", "Func": "generateRemovalOps", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/range_ops.go#L696"}},
-       {"Rule": "l2", "At": "List", "Applied": false, "Because": "Rows 1 and 3 have the same values.", "Code": {"File": "internal/diff/range_ops.go", "Func": "hasKeptItemChanged", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/range_ops.go#L720"}},
-       {"Rule": "l3", "At": "List", "Applied": false, "Because": "No row is new.", "Code": {"File": "internal/diff/range_ops.go", "Func": "generateInsertionOps", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/range_ops.go#L729"}},
-       {"Rule": "l4", "At": "List", "Applied": true, "Because": "Rows 1 and 3 stay, and their order changed from 1, 3 to 3, 1.", "Code": {"File": "internal/diff/range_ops.go", "Func": "GenerateRangeDifferentialOperations", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/range_ops.go#L172"}}
+       {"Rule": "l1", "At": "2", "Applied": true, "Because": "Row 2 is not in the new list.", "Code": {"File": "internal/diff/range_ops.go", "Func": "generateRemovalOps", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/range_ops.go#L696"}},
+       {"Rule": "l2", "At": "2", "Applied": false, "Because": "Rows 1 and 3 have the same values.", "Code": {"File": "internal/diff/range_ops.go", "Func": "hasKeptItemChanged", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/range_ops.go#L720"}},
+       {"Rule": "l3", "At": "2", "Applied": false, "Because": "No row is new.", "Code": {"File": "internal/diff/range_ops.go", "Func": "generateInsertionOps", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/range_ops.go#L729"}},
+       {"Rule": "l4", "At": "2", "Applied": true, "Because": "Rows 1 and 3 stay, and their order changed from 1, 3 to 3, 1.", "Code": {"File": "internal/diff/range_ops.go", "Func": "GenerateRangeDifferentialOperations", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/range_ops.go#L172"}}
       ]
      },
      "j": {
@@ -2322,7 +2322,7 @@
      "q": {
       "Source": "example",
       "Value": [
-       {"Rule": "q5", "At": "List", "Applied": true, "Because": "The two rows have the same HTML.", "Code": {"File": "internal/diff/transition.go", "Func": "transitionRangeIfHomogeneous", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/transition.go#L73"}}
+       {"Rule": "q5", "At": "2", "Applied": true, "Because": "The two rows have the same HTML.", "Code": {"File": "internal/diff/transition.go", "Func": "transitionRangeIfHomogeneous", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/transition.go#L73"}}
       ]
      }
     }
@@ -2468,15 +2468,15 @@
      "u": {
       "Source": "example",
       "Value": [
-       {"Rule": "u2", "At": "Count", "Applied": true, "Because": "", "Code": {"File": "state/tree-renderer.ts", "Func": "applyUpdate", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/state/tree-renderer.ts#L271"}},
-       {"Rule": "u1", "At": "List", "Applied": true, "Because": "", "Code": {"File": "state/tree-renderer.ts", "Func": "applyUpdate", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/state/tree-renderer.ts#L235"}}
+       {"Rule": "u2", "At": "1", "Applied": true, "Because": "", "Code": {"File": "state/tree-renderer.ts", "Func": "applyUpdate", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/state/tree-renderer.ts#L271"}},
+       {"Rule": "u1", "At": "2", "Applied": true, "Because": "", "Code": {"File": "state/tree-renderer.ts", "Func": "applyUpdate", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/state/tree-renderer.ts#L235"}}
       ]
      },
      "v": {
       "Source": "example",
       "Value": [
-       {"Rule": "v1", "At": "List", "Applied": true, "Because": "Row 2 is gone.", "Code": {"File": "state/tree-renderer.ts", "Func": "applyDifferentialOpsToRange", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/state/tree-renderer.ts#L517"}},
-       {"Rule": "v4", "At": "List", "Applied": true, "Because": "The order is now 3, 1.", "Code": {"File": "state/tree-renderer.ts", "Func": "applyDifferentialOpsToRange", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/state/tree-renderer.ts#L584"}}
+       {"Rule": "v1", "At": "2", "Applied": true, "Because": "Row 2 is gone.", "Code": {"File": "state/tree-renderer.ts", "Func": "applyDifferentialOpsToRange", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/state/tree-renderer.ts#L517"}},
+       {"Rule": "v4", "At": "2", "Applied": true, "Because": "The order is now 3, 1.", "Code": {"File": "state/tree-renderer.ts", "Func": "applyDifferentialOpsToRange", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/state/tree-renderer.ts#L584"}}
       ]
      }
     },
@@ -2498,9 +2498,9 @@
      "w": {
       "Source": "example",
       "Value": [
-       {"Rule": "w6", "At": "Title", "Applied": true, "Because": "", "Code": {"File": "state/tree-renderer.ts", "Func": "renderValue", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/state/tree-renderer.ts#L741"}},
-       {"Rule": "w6", "At": "Count", "Applied": true, "Because": "", "Code": {"File": "state/tree-renderer.ts", "Func": "renderValue", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/state/tree-renderer.ts#L741"}},
-       {"Rule": "w2", "At": "List", "Applied": true, "Because": "", "Code": {"File": "state/tree-renderer.ts", "Func": "reconstructFromTree", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/state/tree-renderer.ts#L636"}}
+       {"Rule": "w6", "At": "0", "Applied": true, "Because": "", "Code": {"File": "state/tree-renderer.ts", "Func": "renderValue", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/state/tree-renderer.ts#L741"}},
+       {"Rule": "w6", "At": "1", "Applied": true, "Because": "", "Code": {"File": "state/tree-renderer.ts", "Func": "renderValue", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/state/tree-renderer.ts#L741"}},
+       {"Rule": "w2", "At": "2", "Applied": true, "Because": "", "Code": {"File": "state/tree-renderer.ts", "Func": "reconstructFromTree", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/state/tree-renderer.ts#L636"}}
       ]
      }
     },
@@ -2553,7 +2553,7 @@
      "y": {
       "Source": "example",
       "Value": [
-       {"Rule": "y8", "At": "List", "Applied": true, "Because": "", "Code": {"File": "state/range-dom-applier.ts", "Func": "canApplyTargeted", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/state/range-dom-applier.ts#L200"}}
+       {"Rule": "y8", "At": "2", "Applied": true, "Because": "", "Code": {"File": "state/range-dom-applier.ts", "Func": "canApplyTargeted", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/state/range-dom-applier.ts#L200"}}
       ]
      },
      "z": {
@@ -2565,8 +2565,8 @@
      "h": {
       "Source": "example",
       "Value": [
-       {"Rule": "h4", "At": "Count", "Applied": true, "Because": "The paragraph is not a field.", "Code": {"File": "livetemplate-client.ts", "Func": "updateDOM", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/livetemplate-client.ts#L2426"}},
-       {"Rule": "h4", "At": "List", "Applied": true, "Because": "The client also compares the ul around the rows. Its attributes are the same, so no attribute changes.", "Code": {"File": "livetemplate-client.ts", "Func": "updateDOM", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/livetemplate-client.ts#L2426"}}
+       {"Rule": "h4", "At": "1", "Applied": true, "Because": "The paragraph is not a field.", "Code": {"File": "livetemplate-client.ts", "Func": "updateDOM", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/livetemplate-client.ts#L2426"}},
+       {"Rule": "h4", "At": "2", "Applied": true, "Because": "The client also compares the ul around the rows. Its attributes are the same, so no attribute changes.", "Code": {"File": "livetemplate-client.ts", "Func": "updateDOM", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/livetemplate-client.ts#L2426"}}
       ]
      }
     },
@@ -2768,7 +2768,7 @@
      "n": {
       "Source": "example",
       "Value": [
-       {"Rule": "n1", "At": "List", "Applied": true, "Because": "The list has no rows.", "Code": {"File": "internal/parse/range.go", "Func": "handleEmptyRange", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/parse/range.go#L77"}}
+       {"Rule": "n1", "At": "2", "Applied": true, "Because": "The list has no rows.", "Code": {"File": "internal/parse/range.go", "Func": "handleEmptyRange", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/parse/range.go#L77"}}
       ]
      },
      "k": {
@@ -2837,11 +2837,11 @@
      "c": {
       "Source": "example",
       "Value": [
-       {"Rule": "c3", "At": "Title", "Applied": true, "Because": "\"Today\" = \"Today\"", "Code": {"File": "internal/diff/tree_compare.go", "Func": "compareDynamicSegments", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/tree_compare.go#L169"}},
-       {"Rule": "c8", "At": "Count", "Applied": true, "Because": "2 became 0.", "Code": {"File": "internal/diff/tree_compare.go", "Func": "handleChangedField", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/tree_compare.go#L333"}},
+       {"Rule": "c3", "At": "0", "Applied": true, "Because": "\"Today\" = \"Today\"", "Code": {"File": "internal/diff/tree_compare.go", "Func": "compareDynamicSegments", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/tree_compare.go#L169"}},
+       {"Rule": "c8", "At": "1", "Applied": true, "Because": "2 became 0.", "Code": {"File": "internal/diff/tree_compare.go", "Func": "handleChangedField", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/tree_compare.go#L333"}},
        {
         "Rule": "c5",
-        "At": "List",
+        "At": "2",
         "Applied": true,
         "Because": "The list became the {{else}} part, and this part has different HTML.",
         "Code": {"File": "internal/diff/tree_compare.go", "Func": "handleNestedTreeNodes", "URL": "https://github.com/livetemplate/livetemplate/blob/v0.39.10/internal/diff/tree_compare.go#L408"}
@@ -3030,8 +3030,8 @@
      "u": {
       "Source": "example",
       "Value": [
-       {"Rule": "u2", "At": "Count", "Applied": true, "Because": "", "Code": {"File": "state/tree-renderer.ts", "Func": "applyUpdate", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/state/tree-renderer.ts#L271"}},
-       {"Rule": "u4", "At": "List", "Applied": true, "Because": "A list became a usual part of the page.", "Code": {"File": "state/tree-renderer.ts", "Func": "deepMergeTreeNodes", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/state/tree-renderer.ts#L411"}}
+       {"Rule": "u2", "At": "1", "Applied": true, "Because": "", "Code": {"File": "state/tree-renderer.ts", "Func": "applyUpdate", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/state/tree-renderer.ts#L271"}},
+       {"Rule": "u4", "At": "2", "Applied": true, "Because": "A list became a usual part of the page.", "Code": {"File": "state/tree-renderer.ts", "Func": "deepMergeTreeNodes", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/state/tree-renderer.ts#L411"}}
       ]
      },
      "v": {
@@ -3057,9 +3057,9 @@
      "w": {
       "Source": "example",
       "Value": [
-       {"Rule": "w6", "At": "Title", "Applied": true, "Because": "", "Code": {"File": "state/tree-renderer.ts", "Func": "renderValue", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/state/tree-renderer.ts#L741"}},
-       {"Rule": "w6", "At": "Count", "Applied": true, "Because": "", "Code": {"File": "state/tree-renderer.ts", "Func": "renderValue", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/state/tree-renderer.ts#L741"}},
-       {"Rule": "w5", "At": "List", "Applied": true, "Because": "", "Code": {"File": "state/tree-renderer.ts", "Func": "renderValue", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/state/tree-renderer.ts#L690"}}
+       {"Rule": "w6", "At": "0", "Applied": true, "Because": "", "Code": {"File": "state/tree-renderer.ts", "Func": "renderValue", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/state/tree-renderer.ts#L741"}},
+       {"Rule": "w6", "At": "1", "Applied": true, "Because": "", "Code": {"File": "state/tree-renderer.ts", "Func": "renderValue", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/state/tree-renderer.ts#L741"}},
+       {"Rule": "w5", "At": "2", "Applied": true, "Because": "", "Code": {"File": "state/tree-renderer.ts", "Func": "renderValue", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/state/tree-renderer.ts#L690"}}
       ]
      }
     },
@@ -3122,8 +3122,8 @@
      "h": {
       "Source": "example",
       "Value": [
-       {"Rule": "h4", "At": "Count", "Applied": true, "Because": "The paragraph is not a field.", "Code": {"File": "livetemplate-client.ts", "Func": "updateDOM", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/livetemplate-client.ts#L2426"}},
-       {"Rule": "h4", "At": "List", "Applied": true, "Because": "The ul is not a field. Its rows go, and the row \"Nothing to do\" comes.", "Code": {"File": "livetemplate-client.ts", "Func": "updateDOM", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/livetemplate-client.ts#L2426"}}
+       {"Rule": "h4", "At": "1", "Applied": true, "Because": "The paragraph is not a field.", "Code": {"File": "livetemplate-client.ts", "Func": "updateDOM", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/livetemplate-client.ts#L2426"}},
+       {"Rule": "h4", "At": "2", "Applied": true, "Because": "The ul is not a field. Its rows go, and the row \"Nothing to do\" comes.", "Code": {"File": "livetemplate-client.ts", "Func": "updateDOM", "URL": "https://github.com/livetemplate/client/blob/v0.39.8/livetemplate-client.ts#L2426"}}
       ]
      }
     },

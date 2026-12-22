@@ -564,7 +564,10 @@ const wasteStage=u=>T.stages.find(st=>rec(u,st.id)&&rec(u,st.id).waste);
 /* slots and rows */
 const LIST=T.slots.find(isList), COUNT=T.slots.find(x=>/len /.test(x.source));
 const slotName=sl=>sl.source||"slot "+sl.id;
-const atName=at=>{const sl=T.slots.find(x=>x.name===at||x.id===at);return sl?slotName(sl):at==="Page"?"the full page":"<"+at+">"};
+/* a path such as 2["3"].1: slot 1 of the row "3" in slot 2 */
+const atName=at=>{if(at==="Page")return"the full page";
+  const sl=T.slots.find(x=>x.id===(at.match(/^\d+/)||[])[0]);if(!sl)return"<"+at+">";
+  return slotName(sl)+[...at.slice(sl.id.length).matchAll(/\[("(?:[^"\\]|\\.)*")\]|\.(\d+)/g)].map(m=>m[1]?", row "+m[1]:", slot "+m[2]).join("")};
 const tokens=[...T.template.matchAll(/\{\{(.*?)\}\}/g)];
 const rowSlots=(()=>{const out=[];let inside=false,depth=0;
   for(const m of tokens){const w=m[1].trim();

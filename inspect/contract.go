@@ -91,8 +91,13 @@ type Part[T any] struct {
 }
 
 // Decision is what one rule said. Because is not empty when Applied is false.
+//
+// At is "Page" for the whole page, or the path of a slot: the numbers of the
+// slots from the top, and the key of a row as a JSON string in brackets. For
+// example, 2["3"].1 is slot 1 of the row "3" of the list in slot 2. A rule
+// about a click names the element, such as "form".
 type Decision struct {
-	Rule, At string // At is a slot, an element or "Page"
+	Rule, At string
 	Applied  bool
 	Because  string
 	Code     Location
