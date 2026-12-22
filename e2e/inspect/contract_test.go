@@ -31,7 +31,7 @@ func TestContract(t *testing.T) {
 
 	api := "http://127.0.0.1:" + port + "/inspect/"
 	var list inspect.Updates
-	for range 50 { // core records an update after its send
+	for range 50 { // an update is in the list when it is complete
 		if getJSON(t, api+"updates", &list); len(list.List) >= 5 {
 			break
 		}
@@ -72,7 +72,7 @@ func TestContract(t *testing.T) {
 	// The page of the same app shows these records, and no example data.
 	id := records[3].ID
 	html := openPage(t, ctx, s, fmt.Sprintf("http://host.docker.internal:%s/inspect/#u%d-up", port, id), "#sheet h2", 1280, 800)
-	contains(t, html, linesSay(), "action: <b>tidy</b>", "27", "102 bytes", "core</span>")
+	contains(t, html, linesSay(), "action: <b>tidy</b>", "27", "113 bytes", "core</span>")
 	openStages(t, ctx, s, "http://host.docker.internal:"+port+"/inspect/", id, saved["example"].Catalogue.Stages)
 }
 

@@ -225,6 +225,9 @@ type mountConfig struct {
 	OriginCheck func(*http.Request) bool
 }
 
+// lastConnection is the number of the newest WebSocket connection.
+var lastConnection atomic.Uint64
+
 // liveHandler handles both WebSocket and HTTP requests
 type liveHandler struct {
 	config          mountConfig
@@ -250,7 +253,7 @@ type liveHandler struct {
 	// notFoundHandler answers the handler's 404s (WithNotFoundHandler).
 	notFoundHandler http.Handler
 
-	// inspect records each WebSocket update (WithInspect). nil = off.
+	// inspect records each update (WithInspect). nil = off.
 	inspect *inspect.Recorder
 
 	// Graceful shutdown state
@@ -673,6 +676,7 @@ func (h *liveHandler) handleWebSocket(w http.ResponseWriter, r *http.Request) {
 		State:    typedState, // typed state for peer-fan-out
 		Uploads:  uploadRegistry,
 		Request:  upgrade,
+		Serial:   lastConnection.Add(1),
 	}
 
 	h.registry.Register(connection, h.config.wsBufferSize)
@@ -888,12 +892,13 @@ func (h *liveHandler) handleWebSocket(w http.ResponseWriter, r *http.Request) {
 
 	// Send initial tree
 	var buf bytes.Buffer
+	tr := newTrace(h.inspect, "websocket", "First tree").on(connection.Serial)
 	responseBytes, err := h.renderUpdate(&buf, connTmpl, connSt.state, connSt.getMessages(), &ResponseMetadata{
 		Success:      !connSt.hasErrors(),
 		Errors:       connSt.getErrorsOnly(),
 		Capabilities: h.config.Capabilities,
 		Attributes:   h.config.Attributes,
-	})
+	}, tr)
 	if err != nil {
 		slog.Error("Failed to generate initial tree",
 			slog.String("component", "live_handler"),
@@ -901,10 +906,7 @@ func (h *liveHandler) handleWebSocket(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	err = writeUpdateWebSocket(connection, responseBytes)
-	if h.inspect != nil {
-		h.recordUpdate("First tree", nil, responseBytes, err)
-	}
+	err = tr.send(responseBytes, func(msg []byte) error { return writeUpdateWebSocket(connection, msg) })
 	if err != nil {
 		slog.Error("Failed to send initial tree",
 			slog.String("component", "live_handler"),
@@ -1035,6 +1037,7 @@ eventLoop:
 
 			// Route forms without explicit action to the conventional Submit() method.
 			applyDefaultAction(&msg)
+			tr := newTrace(h.inspect, "websocket", "").on(connection.Serial).asks(msg, rm.data, len(rm.data))
 
 			// Clear previous errors
 			connSt.clearErrors()
@@ -1098,7 +1101,7 @@ eventLoop:
 				Success: !connSt.hasErrors(),
 				Errors:  connSt.getErrorsOnly(),
 				Action:  msg.Action,
-			})
+			}, tr)
 			if err != nil {
 				slog.Error("Template update execution failed",
 					slog.String("component", "live_handler"),
@@ -1106,10 +1109,7 @@ eventLoop:
 				continue
 			}
 
-			err = writeUpdateWebSocket(connection, responseBytes)
-			if h.inspect != nil {
-				h.recordUpdate("", rm.data, responseBytes, err)
-			}
+			err = tr.send(responseBytes, func(msg []byte) error { return writeUpdateWebSocket(connection, msg) })
 			if err != nil {
 				slog.Error("WebSocket write failed",
 					slog.String("component", "live_handler"),
@@ -1528,7 +1528,7 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 				Success:      true,
 				Capabilities: h.config.Capabilities,
 				Attributes:   h.config.Attributes,
-			})
+			}, newTrace(h.inspect, "http", "First tree"))
 			return
 		}
 
@@ -1583,10 +1583,12 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 	// registry (the upload_start registry is gone) and dispatch the field's
 	// upload_<field>_complete action through the normal HTTP path below — which
 	// renders + persists + returns the tree, exactly like the WS completion.
+	var body []byte // the message of the browser, for the record only
 	var httpUploadCompleteAction string
 	var httpUploadCompleteErrs []FieldError
 	if r.Header.Get(uploadPhaseHeader) == "complete" && strings.HasPrefix(ct, "application/json") && len(h.config.UploadConfigs) > 0 {
-		body, readErr := io.ReadAll(io.LimitReader(r.Body, maxUploadHandshakeBytes))
+		var readErr error
+		body, readErr = io.ReadAll(io.LimitReader(r.Body, maxUploadHandshakeBytes))
 		if readErr != nil {
 			http.Error(w, "failed to read request body", http.StatusBadRequest)
 			return
@@ -1671,7 +1673,6 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 
 	var msg message
 	var streamErr error
-
 	if streamingRequest {
 		streamCtx := NewContext(r.Context(), "", nil).withConnectRequest(withoutBody(r))
 		streamCtx = streamCtx.WithUserID(userID)
@@ -1713,7 +1714,11 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 	} else {
 		// Parse message
 		var err error
-		msg, err = parseActionFromHTTP(r)
+		if h.inspect != nil {
+			msg, body, err = parseAndCopyAction(r)
+		} else {
+			msg, err = parseActionFromHTTP(r)
+		}
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
@@ -1807,6 +1812,8 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "action __ping__ is only supported over WebSocket", http.StatusBadRequest)
 		return
 	}
+
+	tr := newTrace(h.inspect, "http", "").asks(msg, body, max(int(r.ContentLength), len(body)))
 
 	// Merge query params with form data (form data takes precedence)
 	mergedData := send.MergeData(queryData, msg.Data)
@@ -1953,19 +1960,19 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 		Success: !connSt.hasErrors(),
 		Errors:  connSt.getErrorsOnly(),
 		Action:  msg.Action,
-	})
+	}, tr)
 }
 
 // writeUpdate answers an HTTP request of the client with an update.
-func (h *liveHandler) writeUpdate(w http.ResponseWriter, tmpl *Template, connSt *connState, meta *ResponseMetadata) {
+func (h *liveHandler) writeUpdate(w http.ResponseWriter, tmpl *Template, connSt *connState, meta *ResponseMetadata, tr *updateTrace) {
 	var buf bytes.Buffer
-	msg, err := h.renderUpdate(&buf, tmpl, connSt.state, connSt.getMessages(), meta)
+	msg, err := h.renderUpdate(&buf, tmpl, connSt.state, connSt.getMessages(), meta, tr)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
-	if _, err := w.Write(append(msg, '\n')); err != nil {
+	if err := tr.send(msg, func(msg []byte) error { _, err := w.Write(append(msg, '\n')); return err }); err != nil {
 		slog.Warn("Failed to write update",
 			slog.String("component", "live_handler"),
 			slog.Any("error", err))
@@ -2794,13 +2801,13 @@ func (h *liveHandler) recordAction(start time.Time, err error) {
 
 // renderUpdate makes the message of tmpl's next update. Each live update is made
 // here, for a WebSocket and for HTTP. buf is only for the work in between, so a
-// connection can use one again and again.
-func (h *liveHandler) renderUpdate(buf *bytes.Buffer, tmpl *Template, data interface{}, messages map[string]string, meta *ResponseMetadata) ([]byte, error) {
-	tree, hasStatics, title, err := renderUpdateTree(buf, tmpl, data, messages)
+// connection can use one again and again. tr is nil without WithInspect.
+func (h *liveHandler) renderUpdate(buf *bytes.Buffer, tmpl *Template, data interface{}, messages map[string]string, meta *ResponseMetadata, tr *updateTrace) ([]byte, error) {
+	tree, hasStatics, title, err := renderUpdateTree(buf, tmpl, data, messages, tr)
 	if err != nil {
 		return nil, err
 	}
-	msg, err := jsonutil.API.Marshal(UpdateResponse{Tree: tree, Title: title, Meta: meta})
+	msg, err := jsonutil.API.Marshal(UpdateResponse{Tree: tree, Title: title, Meta: meta, Number: tr.number()})
 	if err != nil {
 		return nil, fmt.Errorf("failed to marshal response: %w", err)
 	}
@@ -2818,9 +2825,9 @@ func (h *liveHandler) renderUpdate(buf *bytes.Buffer, tmpl *Template, data inter
 // renderUpdateTree renders tmpl's next update into buf and returns it as the
 // live handler sends it: decoded, with repeated statics interned (spec §2.5).
 // It reports whether the update has static HTML.
-func renderUpdateTree(buf *bytes.Buffer, tmpl *Template, data interface{}, messages map[string]string) (tree map[string]interface{}, hasStatics bool, title *string, err error) {
+func renderUpdateTree(buf *bytes.Buffer, tmpl *Template, data interface{}, messages map[string]string, tr *updateTrace) (tree map[string]interface{}, hasStatics bool, title *string, err error) {
 	buf.Reset()
-	title, err = tmpl.executeUpdates(buf, data, messages)
+	title, err = tmpl.executeUpdates(buf, data, tr, messages)
 	if err != nil {
 		return nil, false, nil, fmt.Errorf("template update failed: %w", err)
 	}
@@ -2842,12 +2849,11 @@ func (h *liveHandler) writeUnauthorized(w http.ResponseWriter) {
 // sendUpdate generates and sends a template update to a single connection.
 // If messages is nil, no errors/flash will be included in the template.
 func (h *liveHandler) sendUpdate(conn *session.Connection, data interface{}, messages map[string]string) error {
-	return h.answerWithUpdate(conn, data, messages, nil)
+	return h.sendTraced(conn, data, messages, newTrace(h.inspect, "websocket", "Push"))
 }
 
-// answerWithUpdate is sendUpdate for an update that answers a message of the
-// browser, which is in.
-func (h *liveHandler) answerWithUpdate(conn *session.Connection, data interface{}, messages map[string]string, in []byte) error {
+// sendTraced is sendUpdate for an update whose record has started.
+func (h *liveHandler) sendTraced(conn *session.Connection, data interface{}, messages map[string]string, tr *updateTrace) error {
 	// Use the connection's cloned template for independent tree diffing
 	var buf bytes.Buffer
 
@@ -2857,7 +2863,7 @@ func (h *liveHandler) answerWithUpdate(conn *session.Connection, data interface{
 		return fmt.Errorf("invalid template type in connection")
 	}
 
-	responseBytes, err := h.renderUpdate(&buf, tmpl, data, messages, &ResponseMetadata{Success: true})
+	responseBytes, err := h.renderUpdate(&buf, tmpl, data, messages, &ResponseMetadata{Success: true}, tr.on(conn.Serial))
 	if err != nil {
 		return err
 	}
@@ -2867,11 +2873,7 @@ func (h *liveHandler) answerWithUpdate(conn *session.Connection, data interface{
 	)
 
 	// Send using the connection's Send method (thread-safe)
-	err = conn.Send(WSTextMessage, responseBytes)
-	if h.inspect != nil {
-		h.recordUpdate("Push", in, responseBytes, err)
-	}
-	return err
+	return tr.send(responseBytes, func(msg []byte) error { return conn.Send(WSTextMessage, msg) })
 }
 
 // handlePubSubMessage handles incoming pub/sub broadcast messages from other instances.
@@ -3760,6 +3762,13 @@ func (h *liveHandler) handleUploadComplete(ctx context.Context, rawData []byte, 
 		return fmt.Errorf("invalid upload object type")
 	}
 
+	tr := newTrace(h.inspect, "websocket", "Upload")
+	if tr != nil {
+		if msg, err := parseActionFromWebSocket(rawData); err == nil {
+			tr.asks(msg, rawData, len(rawData))
+		}
+	}
+
 	// Mark all entries as done
 	for _, entryID := range completeMsg.EntryIDs {
 		err := uploadInstance.UpdateEntry(entryID, func(e *uploadtypes.UploadEntry) {
@@ -3830,7 +3839,7 @@ func (h *liveHandler) handleUploadComplete(ctx context.Context, rawData []byte, 
 
 	// Send tree update to current connection to show upload completion immediately
 	// This replaces the old upload_complete response to avoid duplicate messages
-	if err := h.answerWithUpdate(connection, state.state, state.getMessages(), rawData); err != nil {
+	if err := h.sendTraced(connection, state.state, state.getMessages(), tr); err != nil {
 		slog.Warn("Failed to send tree update after upload",
 			slog.String("component", "upload_handler"),
 			slog.Any("error", err))

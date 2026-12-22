@@ -2458,7 +2458,7 @@ func FuzzUserJourneys(f *testing.F) {
 
 			if i == 0 && activity.Type == "visit" {
 				// First render
-				tree = tmpl.generateInitialTreeWithoutRegistry(state, todoTemplate)
+				tree = tmpl.generateInitialTreeWithoutRegistry(state, todoTemplate, nil)
 
 				// Validate first render
 				if err := validator.ValidateUpdate(tree, state, true); err != nil {
@@ -2552,7 +2552,7 @@ func TestSpecificationCompliance(t *testing.T) {
 				var tree *build.TreeNode
 
 				if i == 0 {
-					tree = tmpl.generateInitialTreeWithoutRegistry(state, tt.template)
+					tree = tmpl.generateInitialTreeWithoutRegistry(state, tt.template, nil)
 				} else {
 					if tmpl.lastTree == nil {
 						continue
@@ -2937,7 +2937,7 @@ func TestComplexScenarios(t *testing.T) {
 		state := simulator.GetState()
 
 		if i == 0 {
-			tree := tmpl.generateInitialTreeWithoutRegistry(state, template)
+			tree := tmpl.generateInitialTreeWithoutRegistry(state, template, nil)
 			if err := validator.ValidateUpdate(tree, state, true); err != nil {
 				t.Errorf("Step %d failed: %v", i, err)
 			}

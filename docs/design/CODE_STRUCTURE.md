@@ -19,6 +19,7 @@ livetemplate/
 ├── *.go                    # Core library (15 files)
 ├── internal/
 │   ├── build/              # Tree types, fingerprinting, wrapper injection
+│   ├── codeplace/          # The file, function and line of a decision
 │   ├── compat/             # Backward compatibility wrappers
 │   ├── context/            # Template execution context
 │   ├── diff/               # Tree comparison and update generation
@@ -34,6 +35,7 @@ livetemplate/
 │   ├── upload/             # File upload infrastructure
 │   ├── uploadtypes/        # Upload type definitions
 │   └── util/               # String utility functions
+├── inspect/                # Record of an update, and the page that shows it
 ├── pubsub/                 # Redis pub/sub broadcasting
 ├── testdata/               # Test fixtures, golden files, fuzz corpus
 └── docs/                   # Documentation
@@ -357,25 +359,27 @@ livetemplate/
 
 ---
 
-### Phase 3: Diff — `internal/diff/` (648 lines)
+### Phase 3: Diff — `internal/diff/` (1,061 lines)
 
 **Purpose:** Tree comparison and minimal update generation
 
 **Files:**
 | File | Lines | Purpose |
 |------|-------|---------|
-| `compare.go` | 60 | Comparison of two trees, slot by slot |
-| `list.go` | 236 | Comparison of two lists, and the range operations |
+| `compare.go` | 71 | Comparison of two trees, slot by slot |
+| `list.go` | 261 | Comparison of two lists, and the range operations |
 | `payload.go` | 60 | Values of a row for an update operation |
-| `transition.go` | 111 | Smaller server copy of a list: a key and a hash for each row |
+| `transition.go` | 159 | Smaller server copy of a list: a key and a hash for each row |
+| `rules.go` | 40 | The rules of Diff, each with its id and text |
+| `recorder.go` | 289 | The decisions of one comparison, only with `WithInspect` |
 | `helpers_compare.go` | 100 | Deep comparison (DeepEqual, TreeNodeEqual) |
 | `helpers_keys.go` | 61 | The key of a row |
 | `types.go` | 20 | Type aliases for compatibility |
 
 **Key Functions:**
-- `Compare(oldTree, newTree *TreeNode) *TreeNode` - Returns the slots that differ
-- `compareSlot(oldValue, newValue interface{}) (change interface{}, changed bool)` - Returns what the client needs for one slot
-- `compareList(oldNode, newNode *TreeNode) (ops []interface{}, ok bool)` - Returns the range operations, or `false` when the client needs the full list
+- `Compare(oldTree, newTree *TreeNode, rec *Recorder) *TreeNode` - Returns the slots that differ
+- `compareSlot(oldValue, newValue interface{}, rec *Recorder) (change interface{}, changed bool)` - Returns what the client needs for one slot
+- `compareList(oldNode, newNode *TreeNode, rec *Recorder) (ops []interface{}, ok bool)` - Returns the range operations, or `false` when the client needs the full list
 - `HTMLChanged(oldTree, newTree *TreeNode) bool` - Reports if static HTML changed, at any depth but not inside the rows of a list
 - `TransitionToStreamMode(tree *build.TreeNode)` - Replaces the rows in the server copy with a key and a hash for each row
 
@@ -407,16 +411,18 @@ livetemplate/
 
 ---
 
-### Phase 5: Send — `internal/send/` (270 lines)
+### Phase 5: Send — `internal/send/` (753 lines)
 
 **Purpose:** Action message parsing, update response wrapping, and JSON serialization
 
 **Files:**
 | File | Lines | Purpose |
 |------|-------|---------|
-| `message.go` | 272 | Parse actions from HTTP requests and WebSocket messages |
-| `response.go` | 55 | Update response wrapping |
-| `json.go` | 30 | Ordered JSON serialization |
+| `message.go` | 363 | Parse actions from HTTP requests and WebSocket messages |
+| `response.go` | 80 | Update response wrapping |
+| `statics.go` | 104 | Table of static HTML that a message has one time |
+| `sizes.go` | 191 | Sizes of the parts of a message, only with `WithInspect` |
+| `json.go` | 15 | Ordered JSON serialization |
 
 **Key Functions:**
 - `ParseActionFromHTTP(r *http.Request) (ActionMessage, error)` - Parse action from HTTP
@@ -614,7 +620,7 @@ template.go (Public API & Orchestrator)
 - internal/parse/ (uses internal/build/)
 - internal/diff/ (uses internal/build/)
 - internal/render/ (uses internal/build/)
-- internal/send/ (standalone)
+- internal/send/ (uses inspect/)
 - internal/observe/ (standalone)
 
 **Level 2 (Depends on Level 1 — Public API Support):**
@@ -736,7 +742,7 @@ func (c *CounterController) Increment(state CounterState, ctx *livetemplate.Cont
 | `internal/build/` | 1,577 | Tree types & fingerprinting |
 | `internal/upload/` | 1,037 | File upload infrastructure |
 | `session_stores.go` | 905 | Session storage |
-| `internal/diff/` | 648 | Tree comparison & updates |
+| `internal/diff/` | 1,061 | Tree comparison & updates |
 | `internal/observe/` | 785 | Observability |
 | `internal/session/` | 695 | Connection registry |
 | `pubsub/` | 675 | Redis pub/sub |
@@ -746,7 +752,7 @@ func (c *CounterController) Increment(state CounterState, ctx *livetemplate.Cont
 | `config.go` | 312 | Configuration |
 | `health.go` | 303 | Health checks |
 | `context.go` | 278 | Context type |
-| `internal/send/` | 270 | Message serialization |
+| `internal/send/` | 753 | Message serialization |
 | `internal/keys/` | 241 | Key generation |
 | `internal/render/` | 217 | HTML rendering |
 | `dispatch.go` | 214 | Action dispatch |

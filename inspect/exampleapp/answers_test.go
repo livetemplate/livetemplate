@@ -394,12 +394,15 @@ func checkVerdict(t *testing.T, cat inspect.Catalogue, r inspect.Record, s Step)
 			t.Errorf("the sizes of slot %s add up to %d, and its value has %d bytes", id, slots[id], n)
 		}
 	}
-	var msg struct{ Meta json.RawMessage }
+	var msg struct{ Meta, Number json.RawMessage }
 	if err := json.Unmarshal(s.Frames[len(s.Frames)-1].Data, &msg); err != nil {
 		t.Fatal(err)
 	}
 	reply := len(squeeze(t, msg.Meta))
-	want := map[string]int{"the reply": reply, "the rest": total - reply}
+	want := map[string]int{"the reply": reply, "the rest": total - reply - len(msg.Number)}
+	if n := len(msg.Number); n > 0 { // the old recording has no numbers
+		want["the update number"] = n
+	}
 	for _, n := range slots {
 		want["the rest"] -= n
 	}

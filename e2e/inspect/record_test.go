@@ -5,9 +5,11 @@ import (
 	"context"
 	"encoding/json"
 	"flag"
+	"fmt"
 	"html/template"
 	"log/slog"
 	"os"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -19,6 +21,7 @@ import (
 	"github.com/chromedp/cdproto/runtime"
 	"github.com/chromedp/chromedp"
 	lt "github.com/livetemplate/livetemplate"
+	insp "github.com/livetemplate/livetemplate/inspect"
 	"github.com/livetemplate/livetemplate/inspect/exampleapp"
 )
 
@@ -34,17 +37,16 @@ Object.defineProperty(window,'liveTemplateClient',{get:()=>client,set(c){client=
 c.updateDOM=function(e){o=new MutationObserver(()=>{});o.observe(e,{childList:true,subtree:true,characterData:true,attributes:true});try{return update.apply(this,arguments)}finally{take()}};
 form.handleResponse=function(){take();return reply.apply(this,arguments)}}})}`
 
-// The frame sizes and ops of the five updates on core v0.39.10, from the
-// scouts' recording. "in" is to the server, "out" is to the browser.
+// The frame sizes and ops of the five updates, with the number of the update. "in" is to the server, "out" is to the browser.
 var wantFrames = []struct {
 	in, out []int
 	ops     []string
 }{
-	{out: []int{711}},
-	{in: []int{42}, out: []int{122}},
-	{in: []int{35}, out: []int{128}},
-	{in: []int{27}, out: []int{102}, ops: []string{`["r","2"]`, `["o",["3","1"]]`}},
-	{in: []int{28}, out: []int{144}},
+	{out: []int{722}},
+	{in: []int{42}, out: []int{133}},
+	{in: []int{35}, out: []int{139}},
+	{in: []int{27}, out: []int{113}, ops: []string{`["r","2"]`, `["o",["3","1"]]`}},
+	{in: []int{28}, out: []int{155}},
 }
 
 type userStep struct {
@@ -75,7 +77,7 @@ func TestRecordExample(t *testing.T) {
 	var stMu sync.Mutex
 	state := exampleapp.Initial()
 	ctrl := &exampleapp.Controller{OnState: func(s exampleapp.State) { stMu.Lock(); state = s; stMu.Unlock() }}
-	handler, err := exampleapp.Handler(ctrl, bundle)
+	handler, err := exampleapp.Handler(ctrl, bundle, lt.WithInspect(insp.NewRecorder(insp.Info{}, nil)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -117,7 +119,7 @@ func TestRecordExample(t *testing.T) {
 		st := state
 		stMu.Unlock()
 		steps = append(steps, exampleapp.Step{
-			Name: name, State: st, Frames: s.since(mark),
+			Name: name, State: st, Frames: numbered(s.since(mark), len(steps)+1),
 			FullTree: fullTree(t, live, st), Expected: livePart(t, expect, st),
 			Page: page, Mutations: ms,
 		})
@@ -154,6 +156,20 @@ func TestRecordExample(t *testing.T) {
 	if !bytes.Equal(got, want) {
 		t.Errorf("the recording differs from %s. Run with -record if the change is expected.", path)
 	}
+}
+
+var updateNumber = regexp.MustCompile(`"number":\d+}$`)
+
+// numbered gives the messages of an update the number n. The process counts all
+// updates, so without this the recording depends on the tests before it.
+func numbered(frames []exampleapp.Frame, n int) []exampleapp.Frame {
+	for i, f := range frames {
+		if f.Dir == "to browser" {
+			frames[i].Data = updateNumber.ReplaceAll(f.Data, fmt.Appendf(nil, `"number":%d}`, n))
+			frames[i].Size = len(frames[i].Data)
+		}
+	}
+	return frames
 }
 
 // checkSteps asserts that each page equals html/template's page of the same

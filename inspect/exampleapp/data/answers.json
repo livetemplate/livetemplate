@@ -232,8 +232,8 @@
     "Data": {
      "Source": "example",
      "Value": {
-      "Bytes": 711,
-      "Message": "{\"tree\":{\"0\":\"Today\",\"1\":\"2\",\"2\":{\"d\":[{\"0\":\"1\",\"1\":\"1\",\"2\":\"Write docs\",\"3\":\"\"},{\"0\":\"2\",\"1\":\"2\",\"2\":\"Review PR\",\"3\":\"\"}],\"m\":{\"idKey\":\"0\"},\"s\":[\"\\u003cli data-key=\\\"\",\"\\\" data-id=\\\"\",\"\\\" lvt-on:click=\\\"toggle\\\"\\u003e\",\"\",\"\\u003c/li\\u003e\"]},\"s\":[\"\\u003ch1\\u003e\",\"\\u003c/h1\\u003e\\u003cp\\u003e\",\" to do\\u003c/p\\u003e\\u003cul\\u003e\",\"\\u003c/ul\\u003e\\u003cform name=\\\"add\\\"\\u003e\\u003cinput name=\\\"text\\\"\\u003e\\u003cbutton\\u003eAdd\\u003c/button\\u003e\\u003c/form\\u003e\\u003cbutton name=\\\"tidy\\\"\\u003eClear done and sort\\u003c/button\\u003e\\u003cbutton name=\\\"clear\\\"\\u003eRemove all\\u003c/button\\u003e\"]},\"meta\":{\"success\":true,\"errors\":{},\"capabilities\":[\"progressive_enhancement\"],\"attributes\":[\"lvt-on:click\"]}}"
+      "Bytes": 722,
+      "Message": "{\"tree\":{\"0\":\"Today\",\"1\":\"2\",\"2\":{\"d\":[{\"0\":\"1\",\"1\":\"1\",\"2\":\"Write docs\",\"3\":\"\"},{\"0\":\"2\",\"1\":\"2\",\"2\":\"Review PR\",\"3\":\"\"}],\"m\":{\"idKey\":\"0\"},\"s\":[\"\\u003cli data-key=\\\"\",\"\\\" data-id=\\\"\",\"\\\" lvt-on:click=\\\"toggle\\\"\\u003e\",\"\",\"\\u003c/li\\u003e\"]},\"s\":[\"\\u003ch1\\u003e\",\"\\u003c/h1\\u003e\\u003cp\\u003e\",\" to do\\u003c/p\\u003e\\u003cul\\u003e\",\"\\u003c/ul\\u003e\\u003cform name=\\\"add\\\"\\u003e\\u003cinput name=\\\"text\\\"\\u003e\\u003cbutton\\u003eAdd\\u003c/button\\u003e\\u003c/form\\u003e\\u003cbutton name=\\\"tidy\\\"\\u003eClear done and sort\\u003c/button\\u003e\\u003cbutton name=\\\"clear\\\"\\u003eRemove all\\u003c/button\\u003e\"]},\"meta\":{\"success\":true,\"errors\":{},\"capabilities\":[\"progressive_enhancement\"],\"attributes\":[\"lvt-on:click\"]},\"number\":1}"
      }
     },
     "Rules": {
@@ -300,13 +300,13 @@
      "p": {
       "Source": "example",
       "Value": [
-       {"Rule": "p2", "At": "Page", "Applied": true, "Because": "", "Code": {"File": "template.go", "Func": "Template.buildTreeAndTitle"}}
+       {"Rule": "p2", "At": "Page", "Applied": true, "Because": "", "Code": {"File": "template.go", "Func": "Template.generateInitialTreeWithoutRegistry"}}
       ]
      },
      "q": {
       "Source": "example",
       "Value": [
-       {"Rule": "q5", "At": "2", "Applied": true, "Because": "All rows have the same HTML.", "Code": {"File": "internal/diff/transition.go", "Func": "transitionRangeIfHomogeneous"}}
+       {"Rule": "q5", "At": "2", "Applied": true, "Because": "All rows have the same HTML.", "Code": {"File": "internal/diff/transition.go", "Func": "keepRule"}}
       ]
      }
     }
@@ -316,8 +316,8 @@
      "Source": "example",
      "Value": {
       "Transport": "websocket",
-      "Bytes": 711,
-      "Message": "{\"tree\":{\"0\":\"Today\",\"1\":\"2\",\"2\":{\"d\":[{\"0\":\"1\",\"1\":\"1\",\"2\":\"Write docs\",\"3\":\"\"},{\"0\":\"2\",\"1\":\"2\",\"2\":\"Review PR\",\"3\":\"\"}],\"m\":{\"idKey\":\"0\"},\"s\":[\"\\u003cli data-key=\\\"\",\"\\\" data-id=\\\"\",\"\\\" lvt-on:click=\\\"toggle\\\"\\u003e\",\"\",\"\\u003c/li\\u003e\"]},\"s\":[\"\\u003ch1\\u003e\",\"\\u003c/h1\\u003e\\u003cp\\u003e\",\" to do\\u003c/p\\u003e\\u003cul\\u003e\",\"\\u003c/ul\\u003e\\u003cform name=\\\"add\\\"\\u003e\\u003cinput name=\\\"text\\\"\\u003e\\u003cbutton\\u003eAdd\\u003c/button\\u003e\\u003c/form\\u003e\\u003cbutton name=\\\"tidy\\\"\\u003eClear done and sort\\u003c/button\\u003e\\u003cbutton name=\\\"clear\\\"\\u003eRemove all\\u003c/button\\u003e\"]},\"meta\":{\"success\":true,\"errors\":{},\"capabilities\":[\"progressive_enhancement\"],\"attributes\":[\"lvt-on:click\"]}}"
+      "Bytes": 722,
+      "Message": "{\"tree\":{\"0\":\"Today\",\"1\":\"2\",\"2\":{\"d\":[{\"0\":\"1\",\"1\":\"1\",\"2\":\"Write docs\",\"3\":\"\"},{\"0\":\"2\",\"1\":\"2\",\"2\":\"Review PR\",\"3\":\"\"}],\"m\":{\"idKey\":\"0\"},\"s\":[\"\\u003cli data-key=\\\"\",\"\\\" data-id=\\\"\",\"\\\" lvt-on:click=\\\"toggle\\\"\\u003e\",\"\",\"\\u003c/li\\u003e\"]},\"s\":[\"\\u003ch1\\u003e\",\"\\u003c/h1\\u003e\\u003cp\\u003e\",\" to do\\u003c/p\\u003e\\u003cul\\u003e\",\"\\u003c/ul\\u003e\\u003cform name=\\\"add\\\"\\u003e\\u003cinput name=\\\"text\\\"\\u003e\\u003cbutton\\u003eAdd\\u003c/button\\u003e\\u003c/form\\u003e\\u003cbutton name=\\\"tidy\\\"\\u003eClear done and sort\\u003c/button\\u003e\\u003cbutton name=\\\"clear\\\"\\u003eRemove all\\u003c/button\\u003e\"]},\"meta\":{\"success\":true,\"errors\":{},\"capabilities\":[\"progressive_enhancement\"],\"attributes\":[\"lvt-on:click\"]},\"number\":1}"
      }
     },
     "Rules": {
@@ -507,7 +507,8 @@
     {"At": "2", "Label": "changes", "Bytes": 209},
     {"Label": "page HTML", "Bytes": 353},
     {"Label": "the reply", "Bytes": 101},
-    {"Label": "the rest", "Bytes": 38}
+    {"Label": "the update number", "Bytes": 1},
+    {"Label": "the rest", "Bytes": 48}
    ]
   },
   "Unchanged": {
@@ -845,8 +846,8 @@
     "Data": {
      "Source": "example",
      "Value": {
-      "Bytes": 122,
-      "Message": "{\"tree\":{\"1\":\"3\",\"2\":[[\"a\",[{\"0\":\"3\",\"1\":\"3\",\"2\":\"Ship it\",\"3\":\"\"}]]]},\"meta\":{\"success\":true,\"errors\":{},\"action\":\"add\"}}"
+      "Bytes": 133,
+      "Message": "{\"tree\":{\"1\":\"3\",\"2\":[[\"a\",[{\"0\":\"3\",\"1\":\"3\",\"2\":\"Ship it\",\"3\":\"\"}]]]},\"meta\":{\"success\":true,\"errors\":{},\"action\":\"add\"},\"number\":2}"
      }
     },
     "Rules": {
@@ -925,7 +926,7 @@
      "q": {
       "Source": "example",
       "Value": [
-       {"Rule": "q5", "At": "2", "Applied": true, "Because": "All rows have the same HTML.", "Code": {"File": "internal/diff/transition.go", "Func": "transitionRangeIfHomogeneous"}}
+       {"Rule": "q5", "At": "2", "Applied": true, "Because": "All rows have the same HTML.", "Code": {"File": "internal/diff/transition.go", "Func": "keepRule"}}
       ]
      }
     }
@@ -935,8 +936,8 @@
      "Source": "example",
      "Value": {
       "Transport": "websocket",
-      "Bytes": 122,
-      "Message": "{\"tree\":{\"1\":\"3\",\"2\":[[\"a\",[{\"0\":\"3\",\"1\":\"3\",\"2\":\"Ship it\",\"3\":\"\"}]]]},\"meta\":{\"success\":true,\"errors\":{},\"action\":\"add\"}}"
+      "Bytes": 133,
+      "Message": "{\"tree\":{\"1\":\"3\",\"2\":[[\"a\",[{\"0\":\"3\",\"1\":\"3\",\"2\":\"Ship it\",\"3\":\"\"}]]]},\"meta\":{\"success\":true,\"errors\":{},\"action\":\"add\"},\"number\":2}"
      }
     },
     "Rules": {
@@ -1166,7 +1167,8 @@
     {"At": "1", "Label": "changes", "Bytes": 3},
     {"At": "2", "Label": "changes", "Bytes": 48},
     {"Label": "the reply", "Bytes": 43},
-    {"Label": "the rest", "Bytes": 28}
+    {"Label": "the update number", "Bytes": 1},
+    {"Label": "the rest", "Bytes": 38}
    ]
   },
   "Unchanged": {
@@ -1518,8 +1520,8 @@
     "Data": {
      "Source": "example",
      "Value": {
-      "Bytes": 128,
-      "Message": "{\"tree\":{\"2\":[[\"u\",\"2\",{\"1\":\"2\",\"2\":\"Review PR\",\"3\":{\"s\":[\" (done)\"]}}]]},\"meta\":{\"success\":true,\"errors\":{},\"action\":\"toggle\"}}"
+      "Bytes": 139,
+      "Message": "{\"tree\":{\"2\":[[\"u\",\"2\",{\"1\":\"2\",\"2\":\"Review PR\",\"3\":{\"s\":[\" (done)\"]}}]]},\"meta\":{\"success\":true,\"errors\":{},\"action\":\"toggle\"},\"number\":3}"
      }
     },
     "Rules": {
@@ -1602,7 +1604,7 @@
      "q": {
       "Source": "example",
       "Value": [
-       {"Rule": "q4", "At": "2", "Applied": true, "Because": "Row \"2\" has other HTML than the first row.", "Code": {"File": "internal/diff/transition.go", "Func": "transitionRangeIfHomogeneous"}}
+       {"Rule": "q4", "At": "2", "Applied": true, "Because": "Row \"2\" has other HTML than the first row.", "Code": {"File": "internal/diff/transition.go", "Func": "keepRule"}}
       ]
      }
     }
@@ -1612,8 +1614,8 @@
      "Source": "example",
      "Value": {
       "Transport": "websocket",
-      "Bytes": 128,
-      "Message": "{\"tree\":{\"2\":[[\"u\",\"2\",{\"1\":\"2\",\"2\":\"Review PR\",\"3\":{\"s\":[\" (done)\"]}}]]},\"meta\":{\"success\":true,\"errors\":{},\"action\":\"toggle\"}}"
+      "Bytes": 139,
+      "Message": "{\"tree\":{\"2\":[[\"u\",\"2\",{\"1\":\"2\",\"2\":\"Review PR\",\"3\":{\"s\":[\" (done)\"]}}]]},\"meta\":{\"success\":true,\"errors\":{},\"action\":\"toggle\"},\"number\":3}"
      }
     },
     "Rules": {
@@ -1845,7 +1847,8 @@
     {"At": "2", "Label": "changes", "Bytes": 35},
     {"At": "2", "Label": "did not change", "Bytes": 24},
     {"Label": "the reply", "Bytes": 46},
-    {"Label": "the rest", "Bytes": 23}
+    {"Label": "the update number", "Bytes": 1},
+    {"Label": "the rest", "Bytes": 33}
    ]
   },
   "Unchanged": {
@@ -2189,8 +2192,8 @@
     "Data": {
      "Source": "example",
      "Value": {
-      "Bytes": 102,
-      "Message": "{\"tree\":{\"1\":\"2\",\"2\":[[\"r\",\"2\"],[\"o\",[\"3\",\"1\"]]]},\"meta\":{\"success\":true,\"errors\":{},\"action\":\"tidy\"}}"
+      "Bytes": 113,
+      "Message": "{\"tree\":{\"1\":\"2\",\"2\":[[\"r\",\"2\"],[\"o\",[\"3\",\"1\"]]]},\"meta\":{\"success\":true,\"errors\":{},\"action\":\"tidy\"},\"number\":4}"
      }
     },
     "Rules": {
@@ -2263,7 +2266,7 @@
      "q": {
       "Source": "example",
       "Value": [
-       {"Rule": "q5", "At": "2", "Applied": true, "Because": "All rows have the same HTML.", "Code": {"File": "internal/diff/transition.go", "Func": "transitionRangeIfHomogeneous"}}
+       {"Rule": "q5", "At": "2", "Applied": true, "Because": "All rows have the same HTML.", "Code": {"File": "internal/diff/transition.go", "Func": "keepRule"}}
       ]
      }
     }
@@ -2273,8 +2276,8 @@
      "Source": "example",
      "Value": {
       "Transport": "websocket",
-      "Bytes": 102,
-      "Message": "{\"tree\":{\"1\":\"2\",\"2\":[[\"r\",\"2\"],[\"o\",[\"3\",\"1\"]]]},\"meta\":{\"success\":true,\"errors\":{},\"action\":\"tidy\"}}"
+      "Bytes": 113,
+      "Message": "{\"tree\":{\"1\":\"2\",\"2\":[[\"r\",\"2\"],[\"o\",[\"3\",\"1\"]]]},\"meta\":{\"success\":true,\"errors\":{},\"action\":\"tidy\"},\"number\":4}"
      }
     },
     "Rules": {
@@ -2525,7 +2528,8 @@
     {"At": "1", "Label": "changes", "Bytes": 3},
     {"At": "2", "Label": "changes", "Bytes": 27},
     {"Label": "the reply", "Bytes": 44},
-    {"Label": "the rest", "Bytes": 28}
+    {"Label": "the update number", "Bytes": 1},
+    {"Label": "the rest", "Bytes": 38}
    ]
   },
   "Unchanged": {
@@ -2809,8 +2813,8 @@
     "Data": {
      "Source": "example",
      "Value": {
-      "Bytes": 144,
-      "Message": "{\"tree\":{\"1\":\"0\",\"2\":{\"s\":[\"\\u003cli class=\\\"empty\\\"\\u003eNothing to do\\u003c/li\\u003e\"]}},\"meta\":{\"success\":true,\"errors\":{},\"action\":\"clear\"}}"
+      "Bytes": 155,
+      "Message": "{\"tree\":{\"1\":\"0\",\"2\":{\"s\":[\"\\u003cli class=\\\"empty\\\"\\u003eNothing to do\\u003c/li\\u003e\"]}},\"meta\":{\"success\":true,\"errors\":{},\"action\":\"clear\"},\"number\":5}"
      }
     },
     "Rules": {
@@ -2868,8 +2872,8 @@
      "Source": "example",
      "Value": {
       "Transport": "websocket",
-      "Bytes": 144,
-      "Message": "{\"tree\":{\"1\":\"0\",\"2\":{\"s\":[\"\\u003cli class=\\\"empty\\\"\\u003eNothing to do\\u003c/li\\u003e\"]}},\"meta\":{\"success\":true,\"errors\":{},\"action\":\"clear\"}}"
+      "Bytes": 155,
+      "Message": "{\"tree\":{\"1\":\"0\",\"2\":{\"s\":[\"\\u003cli class=\\\"empty\\\"\\u003eNothing to do\\u003c/li\\u003e\"]}},\"meta\":{\"success\":true,\"errors\":{},\"action\":\"clear\"},\"number\":5}"
      }
     },
     "Rules": {
@@ -3076,7 +3080,8 @@
     {"At": "1", "Label": "changes", "Bytes": 3},
     {"At": "2", "Label": "changes", "Bytes": 68},
     {"Label": "the reply", "Bytes": 45},
-    {"Label": "the rest", "Bytes": 28}
+    {"Label": "the update number", "Bytes": 1},
+    {"Label": "the rest", "Bytes": 38}
    ]
   },
   "Unchanged": {

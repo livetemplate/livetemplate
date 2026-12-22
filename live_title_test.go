@@ -53,7 +53,7 @@ func titleSession(t *testing.T, page string) *Template {
 
 func renderTitle(t *testing.T, tmpl *Template, data any) *string {
 	t.Helper()
-	title, err := tmpl.executeUpdates(io.Discard, data)
+	title, err := tmpl.executeUpdates(io.Discard, data, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

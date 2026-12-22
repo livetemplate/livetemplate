@@ -162,8 +162,28 @@ func TestRecorderLimits(t *testing.T) {
 	for i := range to {
 		to[i].Tags = []todo{{ID: "a", Text: "y"}}
 	}
+	to[0], to[1] = to[1], to[0]
 	rec := record(t, nested, page{List: l}, page{List: to}, true)
-	if len(rec.Decisions) != maxDecisions || rec.LeftOut < 3000 {
-		t.Errorf("%d decisions, and %d left out", len(rec.Decisions), rec.LeftOut)
+	var rules []string
+	for _, d := range rec.Decisions {
+		if d.At == "0" {
+			rules = append(rules, d.Rule.ID)
+		}
+	}
+	if n := len(rec.Decisions); n > maxDecisions+len(rules) || rec.LeftOut < 3000 {
+		t.Errorf("%d decisions, and %d left out", n, rec.LeftOut)
+	}
+	slices.Sort(rules)
+	if got := strings.Join(rules, " "); got != "c4 j2 l1 l2 l3 l4 x9" {
+		t.Errorf("the list has the rules %s", got)
+	}
+
+	// The last row makes the full list necessary, so the decisions about the
+	// rows go, and none of them counts as left out.
+	to[len(to)-1].Tags = []todo{{ID: "a"}, {ID: "a"}}
+	rec = record(t, nested, page{List: l}, page{List: to}, true)
+	d := rec.Decisions[len(rec.Decisions)-1]
+	if rec.LeftOut != 0 || d.Rule != FullInRow || !strings.Contains(d.Because, `two rows of the new list have the key "a"`) {
+		t.Errorf("%d left out, and the last rule is %s: %s", rec.LeftOut, d.Rule.ID, d.Because)
 	}
 }

@@ -38,8 +38,12 @@ type Recorder struct {
 	mux    *http.ServeMux
 
 	mu      sync.RWMutex
-	records []*Record // oldest first
+	started map[uint64]*Record // the records that are not complete
+	records []*Record          // oldest first
 	saved   map[string]Saved
+	watch   []func(Record)
+
+	watching sync.Mutex // one call of a function in watch at a time
 }
 
 // NewRecorder makes a Recorder. inspect.Info{} is enough: the page then has
@@ -49,22 +53,94 @@ func NewRecorder(info Info, status func() string) *Recorder {
 	if len(info.Catalogue.Stages) == 0 {
 		info.Catalogue.Stages = Stages()
 	}
-	rec := &Recorder{info: info, status: status, start: time.Now().Format(time.RFC3339Nano), saved: map[string]Saved{}, mux: http.NewServeMux()}
+	rec := &Recorder{info: info, status: status, start: time.Now().Format(time.RFC3339Nano), saved: map[string]Saved{}, started: map[uint64]*Record{}, mux: http.NewServeMux()}
 	rec.routes()
 	return rec
 }
 
-// Add keeps r under a new id, and returns the id. The caller must not change
-// r after that.
+// NextID gives the id of a record that comes later. The message to the browser
+// has it as its number, so the message needs it before the record exists.
+func (rec *Recorder) NextID() uint64 { return lastID.Add(1) }
+
+// Add keeps a complete record under a new id, and returns the id. The caller
+// must not change r after that.
 func (rec *Recorder) Add(r Record) uint64 {
+	r.ID = rec.NextID()
+	rec.Start(r)
+	rec.Complete(r.ID)
+	return r.ID
+}
+
+// Start keeps a record that is not complete. Its id comes from NextID. Change
+// adds the rest, and Complete ends it. Nobody sees the record before that.
+func (rec *Recorder) Start(r Record) {
 	rec.mu.Lock()
 	defer rec.mu.Unlock()
-	r.Version, r.ID = Version, lastID.Add(1)
-	if len(rec.records) == maxRecords {
+	r.Version = Version
+	rec.started[r.ID] = &r
+}
+
+// Change changes a record between Start and Complete, and reports whether there
+// is one. fn must not change what r.Stages has. It can put a new map in its
+// place.
+func (rec *Recorder) Change(id uint64, fn func(r *Record)) bool {
+	rec.mu.Lock()
+	defer rec.mu.Unlock()
+	r, ok := rec.started[id]
+	if ok {
+		fn(r)
+	}
+	return ok
+}
+
+// Complete puts a record into the list, and calls the functions of OnRecord
+// with it.
+func (rec *Recorder) Complete(id uint64) {
+	rec.mu.Lock()
+	r, ok := rec.started[id]
+	if !ok {
+		rec.mu.Unlock()
+		return
+	}
+	delete(rec.started, id)
+	// An update that waits for its browser can end after a later one.
+	at, _ := slices.BinarySearchFunc(rec.records, id, func(r *Record, id uint64) int { return cmp.Compare(r.ID, id) })
+	rec.records = slices.Insert(rec.records, at, r)
+	if len(rec.records) > maxRecords {
 		rec.records = slices.Delete(rec.records, 0, 1)
 	}
-	rec.records = append(rec.records, &r)
-	return r.ID
+	done, watch := *r, rec.watch
+	rec.mu.Unlock()
+
+	if len(watch) == 0 {
+		return
+	}
+	rec.watching.Lock()
+	defer rec.watching.Unlock()
+	for _, fn := range watch {
+		fn(done)
+	}
+}
+
+// OnRecord adds a function that gets each complete record, one at a time. It
+// runs in the goroutine that completes the record, so it must be fast, and it
+// must not change the record.
+func (rec *Recorder) OnRecord(fn func(Record)) {
+	rec.mu.Lock()
+	defer rec.mu.Unlock()
+	rec.watch = append(slices.Clip(rec.watch), fn)
+}
+
+// Records returns the complete records that the Recorder keeps, oldest first. A test
+// reads them here.
+func (rec *Recorder) Records() []Record {
+	rec.mu.RLock()
+	defer rec.mu.RUnlock()
+	out := make([]Record, len(rec.records))
+	for i, r := range rec.records {
+		out[i] = *r
+	}
+	return out
 }
 
 // Save keeps a set of records under a name, for GET /saved/{name}.
@@ -83,8 +159,8 @@ func (rec *Recorder) find(id uint64) *Record {
 	return nil
 }
 
-// get returns a copy of a record. addBrowser never changes a value that a
-// copy shares, so the caller can use the copy without the lock.
+// get returns a copy of a record. addBrowser and Change never change a value
+// that a copy shares, so the caller can use the copy without the lock.
 func (rec *Recorder) get(id uint64) (Record, bool) {
 	rec.mu.RLock()
 	defer rec.mu.RUnlock()

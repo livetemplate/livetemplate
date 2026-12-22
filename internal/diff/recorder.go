@@ -15,9 +15,9 @@ import (
 
 // Limits of a record. A wide table compares thousands of slots in one update.
 const (
-	maxDecisions = 2000
-	maxNames     = 5  // the rows that a reason names
-	maxName      = 60 // the length of a key in a reason
+	maxDecisions = 2000 // see kept
+	maxNames     = 5    // the rows that a reason names
+	maxName      = 60   // the length of a key in a reason
 )
 
 // Decision is what one rule said at one place. Because has keys and counts, and
@@ -88,10 +88,20 @@ func (r *Recorder) slot(rule *Rule, oldValue, newValue interface{}) {
 	r.add(rule, true, false, why)
 }
 
-// fullList records why the client gets the full list. at is the number of
-// decisions before the rules of the list. The decisions about its rows go,
-// because their changes are not sent.
-func (r *Recorder) fullList(rule *Rule, oldNode, newNode *TreeNode, at int) {
+// mark is a place in the decisions, to go back to.
+type mark struct{ decisions, leftOut int }
+
+func (r *Recorder) mark() mark {
+	if r == nil {
+		return mark{}
+	}
+	return mark{len(r.Decisions), r.LeftOut}
+}
+
+// fullList records why the client gets the full list. before is the mark before
+// the rules of the list. The decisions about its rows go, because their changes
+// are not sent.
+func (r *Recorder) fullList(rule *Rule, oldNode, newNode *TreeNode, before mark) {
 	if r == nil {
 		return
 	}
@@ -111,22 +121,14 @@ func (r *Recorder) fullList(rule *Rule, oldNode, newNode *TreeNode, at int) {
 	case FullPlaces:
 		why = "New rows are in " + strconv.Itoa(newList(oldNode.Range, newNode.Range).insertPlaces()) + " places."
 	case FullInRow:
-		for _, d := range r.Decisions[at:] {
+		for _, d := range r.Decisions[before.decisions:] {
 			if d.Rule.ID[0] == 'x' && d.Rule != ListsChanges {
 				why = "The list at " + d.At + " must go in full: " + strings.TrimSuffix(lower(d.Because), ".") + "."
 			}
 		}
 	}
-	r.Decisions = r.Decisions[:min(at, len(r.Decisions))]
+	r.Decisions, r.LeftOut = r.Decisions[:before.decisions], before.leftOut
 	r.add(rule, true, false, why)
-}
-
-// mark returns the number of decisions, for fullList.
-func (r *Recorder) mark() int {
-	if r == nil {
-		return 0
-	}
-	return len(r.Decisions)
 }
 
 // changes records that a list is sent as changes, and in which form the server
@@ -211,8 +213,22 @@ func (l *list) changed(key string) bool {
 	return !TreeNodeEqual(l.old.Items[oldAt].(*TreeNode), row)
 }
 
+// kept says that a decision has a place also over the limit. These are the ones
+// that explain a wrong page: a stopped rule, the reason for a full list, and the
+// rules of a list that is not in a row.
+func (r *Recorder) kept(rule *Rule, stopped bool) bool {
+	inRow := slices.ContainsFunc(r.path, func(step string) bool { return step[0] == '[' })
+	switch rule.ID[0] {
+	case 'c':
+		return stopped
+	case 'x':
+		return !inRow || rule != ListsChanges
+	}
+	return stopped || !inRow
+}
+
 func (r *Recorder) add(rule *Rule, applied, stopped bool, why string) {
-	if len(r.Decisions) >= maxDecisions {
+	if len(r.Decisions) >= maxDecisions && !r.kept(rule, stopped) {
 		r.LeftOut++
 		return
 	}

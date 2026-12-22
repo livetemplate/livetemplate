@@ -2,6 +2,7 @@ package inspect
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"strings"
 	"testing"
@@ -80,23 +81,56 @@ func TestJudgeAcceptsTheTable(t *testing.T) {
 	}
 }
 
+// changePart changes the part of a line in one record, as JSON.
+func changePart(t *testing.T, r *Record, path string, change func(p map[string]any)) {
+	t.Helper()
+	m, err := decode(*r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	change(partAt(m, path))
+	b, err := json.Marshal(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	*r = Record{}
+	if err := json.Unmarshal(b, r); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestJudgeCatchesLostValue(t *testing.T) {
 	for _, l := range Lines() {
 		if !l.Green {
 			continue
 		}
-		stage := strings.Split(l.Path, ".")[1]
-		for name, change := range map[string]func(*Part[json.RawMessage]){
-			"lost":           func(p *Part[json.RawMessage]) { *p = Part[json.RawMessage]{} },
-			"example":        func(p *Part[json.RawMessage]) { p.Source = SourceExample },
-			"another value":  func(p *Part[json.RawMessage]) { v := json.RawMessage(`{"Bytes":1}`); p.Value = &v },
-			"does not apply": func(p *Part[json.RawMessage]) { p.Value, p.None = nil, true },
+		for name, change := range map[string]func(p map[string]any){
+			"lost":    func(p map[string]any) { p["Source"], p["None"], p["Value"] = "", false, nil },
+			"example": func(p map[string]any) { p["Source"] = SourceExample },
+			"another value": func(p map[string]any) {
+				switch v := p["Value"].(type) {
+				case float64:
+					p["Value"] = v + 1
+				case string:
+					p["Value"] = v + "x"
+				case []any:
+					p["Value"] = v[:len(v)-1]
+				default:
+					p["Value"] = map[string]any{"Bytes": 1}
+				}
+			},
+			"does not apply": func(p map[string]any) { p["None"], p["Value"] = true, nil },
 		} {
-			records := fromCore(t, isGreen)
-			s := records[3].Stages[stage]
-			change(&s.Data)
-			records[3].Stages[stage] = s
-			if names, texts := problems(t, records); len(names) != 1 || names[0] != l.Name || !strings.HasPrefix(texts[0], "update 4: ") {
+			records, at := fromCore(t, isGreen), 0
+			for i := range records { // an update in which the part applies
+				if m, err := decode(records[i]); err != nil {
+					t.Fatal(err)
+				} else if partAt(m, l.Path)["Value"] != nil {
+					at = i
+				}
+			}
+			changePart(t, &records[at], l.Path, change)
+			if names, texts := problems(t, records); len(names) != 1 || names[0] != l.Name || !strings.HasPrefix(texts[0], fmt.Sprintf("update %d: ", at+1)) {
 				t.Errorf("%s, %s: the judge finds %v %v", l.Name, name, names, texts)
 			}
 		}
@@ -113,20 +147,7 @@ func TestJudgeCatchesUnmarkedGreen(t *testing.T) {
 			t.Errorf("%s has the expected answer, and the judge finds %v %v", red.Name, names, texts)
 		}
 		// With the value of one update missing, the line can stay red.
-		r, err := decode(records[2])
-		if err != nil {
-			t.Fatal(err)
-		}
-		p := partAt(r, red.Path)
-		p["Source"] = ""
-		b, err := json.Marshal(r)
-		if err != nil {
-			t.Fatal(err)
-		}
-		records[2] = Record{}
-		if err := json.Unmarshal(b, &records[2]); err != nil {
-			t.Fatal(err)
-		}
+		changePart(t, &records[2], red.Path, func(p map[string]any) { p["Source"] = "" })
 		if names, texts := problems(t, records); names != nil {
 			t.Errorf("%s has only a part of its value, and the judge finds %v %v", red.Name, names, texts)
 		}

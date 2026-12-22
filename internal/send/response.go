@@ -14,6 +14,9 @@ type UpdateResponse struct {
 	// template actions renders differently from the last one this session
 	// sent. The client assigns it to document.title.
 	Title *string `json:"title,omitempty"`
+	// Number is the number of the update, only with WithInspect. The client
+	// sends it back with what it did.
+	Number uint64 `json:"number,omitempty"`
 }
 
 // ResponseMetadata contains information about the action that generated the update.

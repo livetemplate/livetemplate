@@ -332,7 +332,7 @@ Diff compares the new tree with the record of what the browser holds, and writes
 
 **Takes** the new tree from Build and the record that Retain stored after the previous update, both `*build.TreeNode` today. **Returns** a patch, today a `*build.TreeNode` that holds only the changed slots, where a list slot holds list ops as `[]interface{}`. It also returns one decision for each rule that fired.
 
-**Where today:** `template.go :: generateDiffBasedTree` calls `template.go :: compareTreesAndGetChanges`, which calls `internal/diff/compare.go :: Compare`. The list rules are in `internal/diff/list.go :: compareList`.
+**Where today:** `template.go :: generateDiffBasedTree` calls `internal/diff/compare.go :: Compare`. The list rules are in `internal/diff/list.go :: compareList`.
 
 | Part | Kind | What it does | Where |
 |---|---|---|---|
@@ -342,7 +342,7 @@ Diff compares the new tree with the record of what the browser holds, and writes
 | List rules | Rule | Turn an old and a new list into ops, always in this order: removes (`r`), updates (`u`), inserts (`a`, `p`, `i`), reorder (`o`). Or they give up with a reason from the give-up rules below. | `list.go :: compareList`, `removeRows`, `updateRows`, `addRows`, `orderRows` |
 | Row values | Transformer | Writes the values of a changed row for a `u` op. | `list.go :: updateFromRow`, `updateFromHash`, `payload.go :: allValues` |
 | Key reader | Transformer | Reads the key that Build put on each row. | `internal/diff/helpers_keys.go :: getItemKeyWithPos` |
-| Decision | Decision | Names the rule that fired, the slot path and the reason. | not in the code today |
+| Decision | Decision | Names the rule that fired, the slot path and the reason. It exists only with `WithInspect`. | `internal/diff/recorder.go :: Decision` |
 
 **Rules, in order.** The slot rules run for each slot of a node. Diff starts at the root. The two trees come from one template, so they have the same slots. A list is compared with the old value in the same slot.
 
@@ -370,7 +370,7 @@ In the running example, "Add a todo" fires slot rule 2 on slot 1 and slot rule 3
 3. When the new rows are all at the end: one `a`.
 4. Otherwise: one `i` for each new row, after the row before it. A new row that is now the first row goes as a `p`.
 
-Today's code keeps no decision for these sets of rules. `compareList` returns only `false` when it gives up, without the reason names above.
+With `WithInspect`, `internal/diff/recorder.go :: Recorder` keeps a decision for each of these rules. Without it, `compareList` returns only `false` when it gives up, without the reason names above.
 
 | Promise | Checked today by | Broke before in |
 |---|---|---|
@@ -392,7 +392,7 @@ Encode writes one update as JSON bytes: the patch, the page title and the metada
 
 **Takes** the patch (`*build.TreeNode`), the title (`*string`, set only when the page's `<title>` holds a template action and its text is new to the browser) and the metadata (`*send.ResponseMetadata`). **Returns** the message bytes (`[]byte`): one JSON object with the fields `tree`, `meta` and `title`.
 
-**Where today:** `template.go :: func (t *Template) sendResponse`, then `mount.go :: func renderUpdateTree`, then one of six `UpdateResponse{` literals in `mount.go`, for example in `mount.go :: func (h *liveHandler) sendUpdate`.
+**Where today:** `template.go :: func (t *Template) sendResponse`, then `mount.go :: func (h *liveHandler) renderUpdate`, which makes the message of each live update.
 
 | Part | Kind | What it does | Where |
 |---|---|---|---|
@@ -427,12 +427,12 @@ The statics table sends static HTML that repeats within one message once: each s
 **State:** none.
 
 **Not true today:**
-- One update is encoded twice and decoded once. `template.go :: func (t *Template) sendResponse` writes the patch as JSON, `mount.go :: func renderUpdateTree` decodes it to a map so that `send.InternStatics` can run, and `mount.go :: func (h *liveHandler) sendUpdate` encodes the message again.
-- Six `UpdateResponse{` literals in `mount.go` fill the message, and they disagree. `errors` is `null` and `success` is always `true` in `sendUpdate` and in the HTTP page load for JSON (`mount.go :: JS client in HTTP mode`). Three other paths compute both, and the rate-limit reply sets `success` to `false` with one fixed error.
+- One update is encoded twice and decoded once. `template.go :: func (t *Template) sendResponse` writes the patch as JSON, `mount.go :: func renderUpdateTree` decodes it to a map so that `send.InternStatics` can run, and `mount.go :: func (h *liveHandler) renderUpdate` encodes the message again.
+- The callers of `renderUpdate` fill `meta`, and they disagree. `errors` is `null` and `success` is always `true` in `sendTraced` and in the HTTP page load for JSON (`mount.go :: JS client in HTTP mode`). Three other paths compute both. The rate-limit reply has its own `UpdateResponse{` literal, with `success` set to `false` and one fixed error.
 - The node encoder decides. `internal/build/types.go :: func (tn *TreeNode) MarshalJSON` drops a `nil` slot because `nil` means "unchanged", writes a list's row statics over the node's own `s`, and leaves out `d` for a shrunk list.
 - A second encoder exists. Diff writes list update payloads with `internal/build/types.go :: func (tn *TreeNode) ToMap`, called from `internal/diff/list.go :: func updateFromRow`, and it emits no row statics. The oracle tests encode with their own copy, `fuzz_ts_oracle_test.go :: func onTheWire`.
 - The statics table works on decoded JSON, not on the patch. `internal/send/statics.go :: func InternStatics` treats every field `s` that holds an array of strings as statics, and it skips a typed `[]string` without an error.
-- The bytes carry `<` as `\u003c`. On the live wire the last encode decides this: `jsonutil.API.Marshal(response)` for a WebSocket and `encodeUpdate` for HTTP both escape HTML. `MarshalJSON` escapes too (`return jsonutil.API.Marshal(result)`), but `renderUpdateTree` decodes its output first, so that escape reaches only a caller of `ExecuteUpdates`.
+- The bytes carry `<` as `\u003c`. On the live wire the last encode decides this: `renderUpdate` calls `jsonutil.API.Marshal`, which escapes HTML. `MarshalJSON` escapes too (`return jsonutil.API.Marshal(result)`), but `renderUpdateTree` decodes its output first, so that escape reaches only a caller of `ExecuteUpdates`.
 
 ### 6. Retain
 
@@ -447,7 +447,7 @@ Retain makes the new tree the record. To use less memory, it then shrinks each l
 | Record | State | The tree the server believes the browser holds. One for each WebSocket connection. | `template.go`, field `lastTree` |
 | Store rules | Rule | Decide when the record moves forward. | `template.go :: generateInitialTreeWithoutRegistry`, `generateDiffBasedTree` |
 | Shrink walk | Transformer | Visits every list it can reach through slots. It never enters a list's rows. | `transition.go :: TransitionToStreamMode` |
-| Shrink rules | Rule | Decide which lists shrink. | `transition.go :: transitionRangeIfHomogeneous` |
+| Shrink rules | Rule | Decide which lists shrink. | `transition.go :: keepRule` |
 | Shrunk list | Value | Keys in order, one hash of each row's values, the rows' shared fingerprint, and the row shape. The code calls the row shape the exemplar. | `internal/build/types.go :: RangeStreamState` |
 | Row shape | Transformer | Copies one row's shape (static HTML and nested nodes) and drops its values. Diff compares a changed row with it. | `transition.go :: exemplarShape` |
 | Shrunk test | Rule | A list counts as shrunk when its rows are nil and its `StreamState` is set. The node encoder then leaves out `d`. Diff reads `StreamState` itself to know which form the old rows have. | `types.go :: IsStreamMode` |
@@ -462,17 +462,16 @@ Retain makes the new tree the record. To use less memory, it then shrinks each l
 4. When the patch is empty: keep the old record. (`generateDiffBasedTree`)
 5. Otherwise: replace the record with the new tree. (`generateDiffBasedTree`)
 
-*Shrink rules: which lists shrink.* All of them are in `transitionRangeIfHomogeneous`.
+*Shrink rules: which lists shrink.* All of them are in `keepRule`, and `keepSmall` does the work.
 
 1. When the list is already shrunk, or has no rows: leave it.
-2. When the first row is not a node: leave it.
-3. When any row holds a list below it: leave it. Diff needs the old rows to update a nested list in place.
-4. When a row's static HTML or nested nodes differ from the first row's: leave it. The test is a second hash, `CalculateStaticsFingerprint`, which ignores which slots hold text.
-5. Otherwise: keep the keys, the hashes, the fingerprint and the row shape, and drop the rows.
+2. When any row holds a list below it: leave it. Diff needs the old rows to update a nested list in place.
+3. When a row's static HTML or nested nodes differ from the first row's: leave it. The test is a second hash, `CalculateStaticsFingerprint`, which ignores which slots hold text.
+4. Otherwise: keep the keys, the hashes, the fingerprint and the row shape, and drop the rows.
 
-Today's code keeps no decision for either set of rules.
+With `WithInspect`, `inspect_record.go :: updateTrace` keeps a decision for each of these rules.
 
-In the running example, both todos have the same shape after the first render, so the list shrinks to keys `1` and `2` and two hashes. After "Mark todo 2 done", row 2 holds a nested node, so shrink rule 4 leaves the list whole.
+In the running example, both todos have the same shape after the first render, so the list shrinks to keys `1` and `2` and two hashes. After "Mark todo 2 done", row 2 holds a nested node, so shrink rule 3 leaves the list whole.
 
 | Promise | Checked today by | Broke before in |
 |---|---|---|
@@ -489,7 +488,7 @@ In the running example, both todos have the same shape after the first render, s
 - Shrinking runs at the start of the next update, not after Encode. The stored tree is the same pointer as the tree Encode writes (`t.lastTree = tree`, then `return tree`), so `buildTreeAndTitle` delays `diff.TransitionToStreamMode(t.lastTree)` until the bytes are out.
 - The record moves forward before Encode and Send, inside the Diff function (`generateDiffBasedTree`, `t.lastTree = newTree`). When the bytes never arrive, the record is ahead of the browser and nothing notices.
 - The record is the last tree Build made. Nothing applies the patch to it, so no test can compare "record plus patch" with the new tree.
-- Shrinking is redone on every update. Each new tree arrives with whole rows, so `transitionRangeIfHomogeneous` walks every row of every list again.
+- Shrinking is redone on every update. Each new tree arrives with whole rows, so `keepRule` walks every row of every list again.
 - A shrunk list never equals a new list that has rows (`internal/diff/helpers_compare.go :: TreeNodeEqual`, the `rangeItemsEqual` test). So Diff's "equal" rule never fires for a shrunk list or for the nodes above it.
 
 ### 7. Send
@@ -498,7 +497,7 @@ Send hands the message bytes to the browser, as a WebSocket frame or as an HTTP 
 
 **Takes** the message bytes (`[]byte`) and a transport: a `*session.Connection` or an `http.ResponseWriter`. **Returns** an `error`. The bytes leave unchanged.
 
-**Where today:** `internal/session/registry.go :: func (c *Connection) Send` for a WebSocket, `mount.go :: func (h *liveHandler) encodeUpdate` for an HTTP response.
+**Where today:** `internal/session/registry.go :: func (c *Connection) Send` for a WebSocket, `mount.go :: func (h *liveHandler) writeUpdate` for an HTTP response.
 
 | Part | Kind | What it does | Where |
 |---|---|---|---|
@@ -506,8 +505,8 @@ Send hands the message bytes to the browser, as a WebSocket frame or as an HTTP 
 | Queue rules | Rule | Accept the bytes, or refuse them and close the connection. | `internal/session/registry.go :: func (c *Connection) Send` |
 | Send error | Decision | Names the rule that refused the bytes: `ErrConnectionClosed` or `ErrClientTooSlow`. | `internal/session/registry.go :: ErrClientTooSlow` |
 | Write pump | Transformer | Writes each queued message as one frame of the type it was queued with, in queue order. An update is a text frame. One runs for each connection. | `internal/session/registry.go :: func (c *Connection) writePump` |
-| HTTP writer | Transformer | Writes the message as a response body. Its two callers set `Content-Type: application/json` first. | `mount.go :: func (h *liveHandler) encodeUpdate` |
-| Payload meter | Meter | A meter reads the outgoing bytes to count them and changes nothing. This one counts each message and its size. | `mount.go :: func (h *liveHandler) recordSend` |
+| HTTP writer | Transformer | Writes the message as a response body with `Content-Type: application/json`. | `mount.go :: func (h *liveHandler) writeUpdate` |
+| Payload meter | Meter | A meter reads the outgoing bytes to count them and changes nothing. This one counts each message and its size. | `mount.go :: func (h *liveHandler) renderUpdate` |
 | Side messages | Value | Messages that share the socket and skip stages 2 to 6, such as `{"pong":true}` and upload replies. | `action.go :: var pongMessage` |
 
 **Rules, in order.** They decide what happens to the bytes. Rules 1 to 4 run when the bytes are handed over. Rule 5 runs later, in the write pump.
@@ -531,8 +530,8 @@ Today's code reports rules 2 and 4 as a named error, and rules 4 and 5 as a metr
 
 **Not true today:**
 - The transport is chosen before stage 2, and each transport keeps its own record. A WebSocket update renders on `conn.Template`; an HTTP action renders on a template cached for the session group, which is all tabs that share one browser session (`mount.go :: type httpTemplateCacheEntry struct`). The client posts over HTTP while its socket is not open (the client's `livetemplate-client.ts :: WebSocket not ready (state:`), so one browser tree can get patches made against two records.
-- Each transport encodes its own bytes. Three WebSocket update paths call `jsonutil.API.Marshal(response)` and then `Send`, and the rate-limit reply calls `jsonutil.API.Marshal(errorResp)`. The fourth match of that anchor is the upload start reply in `handleUploadStart`. Two HTTP paths call `mount.go :: func (h *liveHandler) encodeUpdate`, which encodes while it writes and adds a newline.
-- A failure after the record changed can leave the connection open. An encode error sends nothing (`mount.go :: "Failed to marshal response"`), and an update that the server starts by itself, when it fails to encode, only logs the error and goes on (`mount.go :: "sendUpdate failed during dispatched action"`). A render that fails leaves the record as it was. The record is then one update ahead of the browser.
+- The bytes are not fully the same on each transport. `renderUpdate` makes them for both, and `writeUpdate` adds a newline for HTTP.
+- A failure after the record changed can leave the connection open. An encode error sends nothing (`mount.go :: "failed to marshal response: %w"`), and an update that the server starts by itself, when it fails to encode, only logs the error and goes on (`mount.go :: "sendUpdate failed during dispatched action"`). A render that fails leaves the record as it was. The record is then one update ahead of the browser.
 - Send does not live in `internal/send`. Most of that package reads inbound actions (`internal/send/message.go :: func ParseActionFromHTTP`), and its one function that sends, `WriteUpdateToWebSocket`, only calls `Send`. `sendUpdate` skips it.
 - The rate-limit reply reuses the update message with `tree` set to `null` (`mount.go :: "_rate_limit"`). Side messages have no common type field, so the client tells them apart by their fields (the client's `livetemplate-client.ts :: private handleWebSocketPayload`).
 

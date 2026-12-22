@@ -86,7 +86,9 @@
 package livetemplate
 
 import (
+	"bytes"
 	"embed"
+	"encoding/json"
 	"fmt"
 	"html"
 	"html/template"
@@ -189,7 +191,7 @@ type Config struct {
 	// ctx.SelfTopic() is ACL-exempt.
 	OpenTopics bool
 
-	// Inspect (WithInspect) records each WebSocket update. nil = off.
+	// Inspect (WithInspect) records each update. nil = off.
 	Inspect *inspect.Recorder
 }
 
@@ -249,11 +251,13 @@ type Template struct {
 	tmpl                   *template.Template
 	wrapperID              string
 	funcs                  template.FuncMap
-	mu                     sync.RWMutex // Protects mutable state fields below
-	lastTree               *treeNode    // Store previous tree segments for comparison
-	dynamicTitle           bool         // the page's <title> holds template actions, so updates carry its text
-	lastTitle              string       // the title text this session last sent or rendered
-	titleSent              bool         // lastTitle has been sent or rendered once
+	mu                     sync.RWMutex    // Protects mutable state fields below
+	lastTree               *treeNode       // Store previous tree segments for comparison
+	lastTreeJSON           json.RawMessage // WithInspect only: lastTree with the rows that TransitionToStreamMode takes out
+	lastTreeOf             *treeNode       // the tree that lastTreeJSON is
+	dynamicTitle           bool            // the page's <title> holds template actions, so updates carry its text
+	lastTitle              string          // the title text this session last sent or rendered
+	titleSent              bool            // lastTitle has been sent or rendered once
 	hasInitialTree         bool
 	fallbackLogged         bool                // this session has logged the build error that sends it to the HTML fallback
 	config                 Config              // Template configuration
@@ -1715,13 +1719,22 @@ func (t *Template) Execute(wr io.Writer, data interface{}, messages ...map[strin
 // It contains both field validation errors and flash messages (prefixed with "_flash:").
 // Field errors affect ResponseMetadata.Success; flash messages don't.
 func (t *Template) ExecuteUpdates(wr io.Writer, data interface{}, messages ...map[string]string) error {
-	_, err := t.executeUpdates(wr, data, messages...)
-	return err
+	tr := newTrace(t.config.Inspect, "", "Update")
+	if tr == nil {
+		_, err := t.executeUpdates(wr, data, nil, messages...)
+		return err
+	}
+	var buf bytes.Buffer
+	if _, err := t.executeUpdates(&buf, data, tr, messages...); err != nil {
+		return err
+	}
+	return tr.send(buf.Bytes(), func(msg []byte) error { _, err := wr.Write(msg); return err })
 }
 
 // executeUpdates is ExecuteUpdates that also returns the page title when it
-// changed in this render (see buildTree), for the live handler's response.
-func (t *Template) executeUpdates(wr io.Writer, data interface{}, messages ...map[string]string) (*string, error) {
+// changed in this render (see buildTree), for the live handler's response. tr
+// gets the record of the update, and is nil without WithInspect.
+func (t *Template) executeUpdates(wr io.Writer, data interface{}, tr *updateTrace, messages ...map[string]string) (*string, error) {
 	if t.tmpl == nil {
 		return nil, fmt.Errorf("template not parsed")
 	}
@@ -1737,8 +1750,9 @@ func (t *Template) executeUpdates(wr io.Writer, data interface{}, messages ...ma
 	// Phase 1: Parse (already completed during New/Parse/ParseFiles/ParseGlob)
 
 	// Phase 2: Build tree structure (includes Phase 3: Diff and Phase 4: Render internally)
-	tree, title, err := t.buildTreeAndTitle(data, msgMap)
+	tree, title, err := t.buildTreeAndTitle(data, msgMap, tr)
 	if err != nil {
+		tr.end()
 		t.metrics.Load().ErrorEncountered()
 		return nil, fmt.Errorf("tree generation failed: %w", err)
 	}
@@ -1846,7 +1860,7 @@ func (t *Template) newBuildContext() *build.Context {
 	return ctx
 }
 
-func (t *Template) generateInitialTreeWithoutRegistry(data interface{}, currentHTML string) *treeNode {
+func (t *Template) generateInitialTreeWithoutRegistry(data interface{}, currentHTML string, tr *updateTrace) *treeNode {
 	ctx := t.newBuildContext()
 
 	tree, err := t.buildTreeWithCache(data, ctx)
@@ -1867,8 +1881,10 @@ func (t *Template) generateInitialTreeWithoutRegistry(data interface{}, currentH
 		// hasInitialTree stays false, so the next render tries again and, while
 		// Build fails, sends the full page.
 		tree = build.CreateHTMLStructureBasedTree(content)
+		tr.keeps("p1", err.Error())
 	} else {
 		t.hasInitialTree = true
+		tr.keeps("p2", "")
 	}
 
 	// Store complete tree as the baseline for comparison
@@ -1879,7 +1895,7 @@ func (t *Template) generateInitialTreeWithoutRegistry(data interface{}, currentH
 
 // generateDiffBasedTree builds the new tree, returns its changes since the
 // server copy, and keeps it as the new copy. Caller must hold t.mu write lock.
-func (t *Template) generateDiffBasedTree(newData interface{}) (*treeNode, error) {
+func (t *Template) generateDiffBasedTree(newData interface{}, tr *updateTrace) (*treeNode, error) {
 	newTree, err := t.buildTreeWithCache(newData, t.newBuildContext())
 	if err != nil {
 		return nil, fmt.Errorf("tree generation failed: %w", err)
@@ -1887,7 +1903,7 @@ func (t *Template) generateDiffBasedTree(newData interface{}) (*treeNode, error)
 
 	m := t.metrics.Load()
 	start := m.Now()
-	changedTree := t.compareTreesAndGetChanges(t.lastTree, newTree)
+	changedTree := diff.Compare(t.lastTree, newTree, tr.recorder())
 	if m != nil {
 		m.TreeDiffed(time.Since(start))
 		if diff.HTMLChanged(t.lastTree, newTree) {
@@ -1896,9 +1912,12 @@ func (t *Template) generateDiffBasedTree(newData interface{}) (*treeNode, error)
 	}
 
 	if !changedTree.HasDynamics() {
+		tr.keeps("p3", "")
+		tr.noChange(newTree)
 		return build.NewTreeNode(), nil
 	}
 	t.lastTree = newTree
+	tr.keeps("p4", "")
 	return changedTree, nil
 }
 
@@ -1906,9 +1925,28 @@ func (t *Template) generateDiffBasedTree(newData interface{}) (*treeNode, error)
 // Internal Helper Methods (Phase 3: Diff)
 // =============================================================================
 
-// compareTreesAndGetChanges compares two trees and returns only changed dynamics
-func (t *Template) compareTreesAndGetChanges(oldTree, newTree *treeNode) *treeNode {
-	return diff.Compare(oldTree, newTree, nil)
+// recordTrees records the trees of an update. It runs with WithInspect only, also
+// without a trace, because the next record needs the server copy as JSON.
+// Caller must hold t.mu write lock.
+func (t *Template) recordTrees(tr *updateTrace, changes *treeNode, page string) {
+	old := t.lastTreeJSON
+	if t.lastTree != t.lastTreeOf {
+		t.lastTreeJSON, t.lastTreeOf = treeJSON(t.lastTree), t.lastTree
+	}
+	if tr == nil {
+		return
+	}
+	tr.old = old
+	tr.trees(treeJSON(changes), t.lastTreeJSON, t.lastTree)
+	tr.page(compat.ExtractTemplateContent(page, t.wrapperID))
+}
+
+func treeJSON(tree *treeNode) json.RawMessage {
+	b, err := send.MarshalOrderedJSON(tree)
+	if err != nil {
+		return nil
+	}
+	return b
 }
 
 // =============================================================================
@@ -2185,7 +2223,7 @@ func (t *Template) validateTreeGeneration() error {
 // It handles both initial renders and subsequent updates internally.
 // Thread-safe: uses single lock acquisition to prevent race conditions.
 func (t *Template) buildTree(data interface{}, messages map[string]string) (*treeNode, error) {
-	tree, _, err := t.buildTreeAndTitle(data, messages)
+	tree, _, err := t.buildTreeAndTitle(data, messages, nil)
 	return tree, err
 }
 
@@ -2195,7 +2233,7 @@ func (t *Template) buildTree(data interface{}, messages map[string]string) (*tre
 // The title is recorded as sent here, under the same lock as the render, so
 // two renders on one session cannot lose each other's change. A response
 // that is never delivered loses its title as it loses its tree diff.
-func (t *Template) buildTreeAndTitle(data interface{}, messages map[string]string) (*treeNode, *string, error) {
+func (t *Template) buildTreeAndTitle(data interface{}, messages map[string]string, tr *updateTrace) (*treeNode, *string, error) {
 	// Build data map ONCE — this performs reflection over the data struct/map.
 	// The result is reused for both HTML rendering and tree building,
 	// eliminating the duplicate reflection that previously occurred in
@@ -2207,6 +2245,7 @@ func (t *Template) buildTreeAndTitle(data interface{}, messages map[string]strin
 	start := m.Now()
 	currentHTML, err := t.renderHTMLWithData(dataWithLvt)
 	if err != nil {
+		tr.failed("p0", err)
 		return nil, nil, err
 	}
 	if m != nil {
@@ -2235,14 +2274,19 @@ func (t *Template) buildTreeAndTitle(data interface{}, messages map[string]strin
 	var treeErr error
 
 	if isFirstRender {
-		tree = t.generateInitialTreeWithoutRegistry(dataWithLvt, currentHTML)
+		tr.firstTree(t.lastTree)
+		tree = t.generateInitialTreeWithoutRegistry(dataWithLvt, currentHTML, tr)
 	} else {
 		// Subsequent renders - use diffing approach
-		tree, treeErr = t.generateDiffBasedTree(dataWithLvt)
+		tree, treeErr = t.generateDiffBasedTree(dataWithLvt, tr)
 	}
 
 	if treeErr != nil {
+		tr.failed("p5", treeErr)
 		return nil, nil, treeErr
+	}
+	if t.config.Inspect != nil {
+		t.recordTrees(tr, tree, currentHTML)
 	}
 
 	var changed *string

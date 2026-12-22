@@ -1,6 +1,9 @@
 package diff
 
 import (
+	"strconv"
+	"strings"
+
 	"github.com/livetemplate/livetemplate/internal/build"
 	"github.com/livetemplate/livetemplate/internal/keys"
 )
@@ -17,7 +20,7 @@ func TransitionToStreamMode(tree *build.TreeNode) {
 		return
 	}
 	if tree.HasRange() {
-		transitionRangeIfHomogeneous(tree.Range)
+		keepSmall(tree.Range)
 	}
 	for _, value := range tree.Dynamics {
 		node, ok := value.(*build.TreeNode)
@@ -28,31 +31,76 @@ func TransitionToStreamMode(tree *build.TreeNode) {
 	}
 }
 
-// transitionRangeIfHomogeneous applies the spec §5a homogeneity check to a
-// single RangeData and, if all items share a statics fingerprint, swaps Items
-// for a RangeStreamState snapshot. No-op for nil/empty/already-transitioned
-// ranges.
-func transitionRangeIfHomogeneous(rd *build.RangeData) {
-	if rd == nil || rd.StreamState != nil || len(rd.Items) == 0 {
-		return
+// keepRule is list q: can the server copy keep only a key and a hash of each
+// row? It returns the id of the rule that applies, the row that says no, and
+// the shape of all rows when the answer is yes.
+func keepRule(rd *build.RangeData) (id string, row int, shape string) {
+	if rd.StreamState != nil || len(rd.Items) == 0 {
+		return "q1", 0, ""
 	}
-	firstItem, ok := rd.Items[0].(*build.TreeNode)
-	if !ok {
-		return
-	}
-	// A list whose rows have lists keeps its full rows. Without them, a change
-	// of one inner row would send the whole outer row again.
-	if nodeContainsNestedRange(firstItem) {
-		return
-	}
-	ref := build.CalculateStaticsFingerprint(firstItem)
-	for _, item := range rd.Items[1:] {
-		itemNode, ok := item.(*build.TreeNode)
-		if !ok || build.CalculateStaticsFingerprint(itemNode) != ref || nodeContainsNestedRange(itemNode) {
-			return
+	for i, item := range rd.Items {
+		node := item.(*build.TreeNode)
+		// A list whose rows have lists keeps its full rows. Without them, a
+		// change of one inner row would send the whole outer row again.
+		if nodeContainsNestedRange(node) {
+			return "q3", i, ""
+		}
+		switch fp := build.CalculateStaticsFingerprint(node); {
+		case i == 0:
+			shape = fp
+		case fp != shape:
+			return "q4", i, ""
 		}
 	}
+	return "q5", 0, shape
+}
 
+// KeptList is how the server copy keeps a list until the next update.
+type KeptList struct {
+	At            string // the path of its slot
+	Rule, Because string // the rule of list q that applies
+	Small         bool   // only a key and a hash of each row
+}
+
+// KeptLists returns the lists that TransitionToStreamMode reaches.
+func KeptLists(tree *build.TreeNode) (lists []KeptList) {
+	var walk func(n *build.TreeNode, at string)
+	walk = func(n *build.TreeNode, at string) {
+		if rd := n.Range; rd != nil {
+			id, row, _ := keepRule(rd)
+			l := KeptList{At: at, Rule: id, Small: id == "q5" || rd.StreamState != nil}
+			name := func() string { return "Row " + some(rowKeys(rd.Items[row:row+1], keyPosition(rd.Statics))) }
+			switch {
+			case l.Rule == "q5":
+				l.Because = "All rows have the same HTML."
+			case l.Rule == "q4":
+				l.Because = name() + " has other HTML than the first row."
+			case l.Rule == "q3":
+				l.Because = name() + " has a list."
+			case l.Small:
+				l.Because = "The copy has only a key and a hash of each row already."
+			default:
+				l.Because = "The list is empty."
+			}
+			lists = append(lists, l)
+		}
+		for i, v := range n.Dynamics {
+			if child, ok := v.(*build.TreeNode); ok {
+				walk(child, strings.TrimPrefix(at+"."+strconv.Itoa(i), "."))
+			}
+		}
+	}
+	walk(tree, "")
+	return lists
+}
+
+// keepSmall replaces the rows of a list by a key and a hash of each, when
+// keepRule says yes.
+func keepSmall(rd *build.RangeData) {
+	id, _, shape := keepRule(rd)
+	if id != "q5" {
+		return
+	}
 	hashes := make([]uint64, len(rd.Items))
 	for i, item := range rd.Items {
 		hashes[i] = keys.ItemHashUint64(item.(*build.TreeNode).Dynamics)
@@ -60,8 +108,8 @@ func transitionRangeIfHomogeneous(rd *build.RangeData) {
 	rd.StreamState = &build.RangeStreamState{
 		Keys:        rowKeys(rd.Items, keyPosition(rd.Statics)),
 		Hashes:      hashes,
-		Fingerprint: ref,
-		Exemplar:    exemplarShape(firstItem),
+		Fingerprint: shape,
+		Exemplar:    exemplarShape(rd.Items[0].(*build.TreeNode)),
 	}
 	rd.Items = nil
 }

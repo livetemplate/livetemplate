@@ -51,7 +51,10 @@ type Connection struct {
 	// Request is a read-only copy of the WebSocket upgrade request, with no
 	// body, for Context.ConnectRequest.
 	Request *http.Request
-	mu      sync.Mutex // Protects writes to Conn
+	// Serial is the number of the connection in this process. A record of an
+	// update has it.
+	Serial uint64
+	mu     sync.Mutex // Protects writes to Conn
 
 	// Async sending infrastructure
 	sendChan   chan *wsMessage // Buffered channel for queued messages

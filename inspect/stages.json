@@ -269,7 +269,7 @@
      {"ID": "p0", "When": "The template returns an error", "Then": "keep the old copy, and send no message", "Code": {"File": "template.go", "Func": "Template.buildTreeAndTitle"}},
      {"ID": "p1", "When": "Build failed on the first update, or on each update since then", "Then": "keep a tree that it makes from the HTML", "Code": {"File": "template.go", "Func": "Template.generateInitialTreeWithoutRegistry"}},
      {"ID": "p5", "When": "A later Build failed", "Then": "keep the old copy, and send no message", "Code": {"File": "template.go", "Func": "Template.buildTreeAndTitle"}},
-     {"ID": "p2", "When": "This is the first update for which Build did not fail", "Then": "keep the full tree", "Code": {"File": "template.go", "Func": "Template.buildTreeAndTitle"}},
+     {"ID": "p2", "When": "This is the first update for which Build did not fail", "Then": "keep the full tree", "Code": {"File": "template.go", "Func": "Template.generateInitialTreeWithoutRegistry"}},
      {"ID": "p3", "When": "Nothing changed", "Then": "keep the old copy", "Code": {"File": "template.go", "Func": "Template.generateDiffBasedTree"}},
      {"ID": "p4", "When": "None of these", "Then": "keep the new tree", "Code": {"File": "template.go", "Func": "Template.generateDiffBasedTree"}}
     ]
@@ -279,10 +279,10 @@
     "Title": "Before the next update, can the copy of the list use less memory?",
     "Mode": "first",
     "Rules": [
-     {"ID": "q1", "When": "The list is empty, or is already small", "Then": "no", "Code": {"File": "internal/diff/transition.go", "Func": "transitionRangeIfHomogeneous"}},
-     {"ID": "q3", "When": "A row contains a list", "Then": "no", "Code": {"File": "internal/diff/transition.go", "Func": "transitionRangeIfHomogeneous"}},
-     {"ID": "q4", "When": "The rows have different HTML", "Then": "no: keep the full rows", "Code": {"File": "internal/diff/transition.go", "Func": "transitionRangeIfHomogeneous"}},
-     {"ID": "q5", "When": "None of these", "Then": "yes: keep the key and a hash of each row, and the form of one row", "Code": {"File": "internal/diff/transition.go", "Func": "transitionRangeIfHomogeneous"}}
+     {"ID": "q1", "When": "The list is empty, or is already small", "Then": "no", "Code": {"File": "internal/diff/transition.go", "Func": "keepRule"}},
+     {"ID": "q3", "When": "A row contains a list", "Then": "no", "Code": {"File": "internal/diff/transition.go", "Func": "keepRule"}},
+     {"ID": "q4", "When": "The rows have different HTML", "Then": "no: keep the full rows", "Code": {"File": "internal/diff/transition.go", "Func": "keepRule"}},
+     {"ID": "q5", "When": "None of these", "Then": "yes: keep the key and a hash of each row, and the form of one row", "Code": {"File": "internal/diff/transition.go", "Func": "keepRule"}}
     ]
    }
   ]

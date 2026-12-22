@@ -1,6 +1,6 @@
 # example
 
-update 1: Open the page, 711 bytes
+update 1: Open the page, 722 bytes
   The page is correct.
   c0 sent: the full tree
      because the server has no copy yet
@@ -8,9 +8,9 @@ update 1: Open the page, 711 bytes
   slot 0, the text in <h1>: 7 bytes
   slot 1, the text in <p>: 3 bytes
   HTML of the template: 353 bytes
-  reply and number: 139 bytes
+  reply and number: 150 bytes
 
-update 2: add, 122 bytes
+update 2: add, 133 bytes
   The page is correct.
   slot 2, the list in <ul>: 48 bytes
     l3 sent: add the row
@@ -18,10 +18,10 @@ update 2: add, 122 bytes
   slot 1, the text in <p>: 3 bytes
     c8 sent: the new value
        because the value changed
-  reply and number: 71 bytes
+  reply and number: 82 bytes
   1 slot not sent: equal
 
-update 3: toggle, 128 bytes
+update 3: toggle, 139 bytes
   The page is correct.
   24 bytes did not change.
   slot 2, the list in <ul>: 59 bytes
@@ -29,10 +29,10 @@ update 3: toggle, 128 bytes
        because a value in row "2" changed
     j1 sent: all values of the row, without a key that is one value
        because the server has only a hash of each row
-  reply and number: 69 bytes
+  reply and number: 80 bytes
   2 slots not sent: equal
 
-update 4: tidy, 102 bytes
+update 4: tidy, 113 bytes
   The page is correct.
   slot 2, the list in <ul>: 27 bytes
     l1 sent: remove the row
@@ -43,10 +43,10 @@ update 4: tidy, 102 bytes
   slot 1, the text in <p>: 3 bytes
     c8 sent: the new value
        because the value changed
-  reply and number: 72 bytes
+  reply and number: 83 bytes
   1 slot not sent: equal
 
-update 5: clear, 144 bytes
+update 5: clear, 155 bytes
   The page is correct.
   slot 2, the part in <ul>: 68 bytes
     c5 sent: this part again
@@ -54,7 +54,7 @@ update 5: clear, 144 bytes
   slot 1, the text in <p>: 3 bytes
     c8 sent: the new value
        because the value changed
-  reply and number: 73 bytes
+  reply and number: 84 bytes
   1 slot not sent: equal
 
 # bug-622

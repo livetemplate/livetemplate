@@ -138,7 +138,7 @@ func wirePage(t *testing.T, std *template.Template, state any) (html, title stri
 func checkWireTree(t *testing.T, clone *Template, state any, step int, message string) {
 	t.Helper()
 	var buf bytes.Buffer
-	tree, _, _, err := renderUpdateTree(&buf, clone, state, nil)
+	tree, _, _, err := renderUpdateTree(&buf, clone, state, nil, nil)
 	if err != nil {
 		t.Fatalf("step %d: %v", step+1, err)
 	}

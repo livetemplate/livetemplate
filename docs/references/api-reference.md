@@ -678,7 +678,7 @@ Options passed to `New()`:
 | `WithProgressiveEnhancement` | `(enabled bool)` | Non-JS form submission support |
 | `WithShutdownTimeout` | `(timeout time.Duration)` | Longest `Shutdown` waits for connections to close; an earlier context deadline still wins (default: no cap) |
 | `WithMetricsDisabled` | `()` | Record no metrics; `MetricsHandler()` answers 404 |
-| `WithInspect` | `(rec *inspect.Recorder)` | For development: record each WebSocket update, and show it on the page that `rec` serves. The records hold user data, and the page has no authentication |
+| `WithInspect` | `(rec *inspect.Recorder)` | For development: record each update (WebSocket, HTTP and `ExecuteUpdates`), and show it on the page that `rec` serves. Each message to the browser then has its number. The records hold user data, and the page has no authentication |
 
 ---
 

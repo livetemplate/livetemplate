@@ -85,7 +85,7 @@ func checkUpdateParity(rt *rapid.T, oracle *invariants.TypeScriptOracle, c gener
 			rt.Fatalf("update %d: "+why+"\nthe case:\n%s", append(append([]any{i}, args...), foundJSON(c, i))...)
 		}
 		var buf bytes.Buffer
-		tree, _, _, err := renderUpdateTree(&buf, clone, state, nil)
+		tree, _, _, err := renderUpdateTree(&buf, clone, state, nil, nil)
 		if err != nil {
 			fail("%v", err)
 		}

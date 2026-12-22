@@ -33,9 +33,9 @@ func (c *directController) UploadAvatarComplete(state directState, ctx *Context)
 	return state, nil
 }
 
-func newDirectServer(t *testing.T, ctrl *directController) (*httptest.Server, []*http.Cookie) {
+func newDirectServer(t *testing.T, ctrl *directController, opts ...Option) (*httptest.Server, []*http.Cookie) {
 	t.Helper()
-	tmpl, err := New("test",
+	tmpl, err := New("test", append(opts,
 		WithWebSocketDisabled(),
 		WithUpload("avatar", UploadConfig{
 			Mode:        UploadModeDirect,
@@ -44,7 +44,7 @@ func newDirectServer(t *testing.T, ctrl *directController) (*httptest.Server, []
 			MaxFileSize: 1 << 20,
 			AutoUpload:  true,
 		}),
-	)
+	)...)
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}

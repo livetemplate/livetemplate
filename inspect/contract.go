@@ -97,6 +97,18 @@ type WireData struct {
 	Message   string
 }
 
+// BuildData is the Data of the stage build.
+type BuildData struct{ Tree json.RawMessage }
+
+// DiffData is the Data of the stage diff.
+type DiffData struct{ Old, Changes json.RawMessage }
+
+// RetainData is the Data of the stage retain.
+type RetainData struct {
+	Tree  json.RawMessage
+	Forms map[string]string
+}
+
 // MessageData is the Data of the stage encode.
 type MessageData struct {
 	Bytes   int

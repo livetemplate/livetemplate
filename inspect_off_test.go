@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -130,8 +131,11 @@ func sendText(t *testing.T, ws *websocket.Conn, msg string) {
 	}
 }
 
+var updateNumber = regexp.MustCompile(`,"number":\d+}$`)
+
 // TestInspectOffSendsSameBytes sends the messages that Chrome sent in the
-// recording of v0.39.10, and compares each byte of the answers.
+// recording, and compares each byte of the answers. Without WithInspect, a
+// message has no number.
 func TestInspectOffSendsSameBytes(t *testing.T) {
 	b, err := os.ReadFile("inspect/exampleapp/data/recording.json")
 	if err != nil {
@@ -170,8 +174,14 @@ func TestInspectOffSendsSameBytes(t *testing.T) {
 						continue
 					}
 					n++
-					if got := waitFrame(t, frames); got != msg.String() {
-						t.Errorf("%s: the server sent\n  %s\nand v0.39.10 sent\n  %s", s.Name, got, msg.String())
+					got, want := waitFrame(t, frames), msg.String()
+					if name == "off" {
+						want = updateNumber.ReplaceAllString(want, "}")
+					} else { // the process counts the updates of all tests
+						got = updateNumber.ReplaceAllString(got, fmt.Sprintf(`,"number":%d}`, n))
+					}
+					if got != want {
+						t.Errorf("%s: the server sent\n  %s\nand the recording has\n  %s", s.Name, got, want)
 					}
 				}
 			}
@@ -257,8 +267,8 @@ func TestInspectRecordsUpdates(t *testing.T) {
 		if want.up != none {
 			up = wire(want.up)
 		}
-		if len(r.Stages) != 4 {
-			t.Errorf("record %d has %d stages, want 4", i, len(r.Stages))
+		if len(r.Stages) != 7 {
+			t.Errorf("record %d has %d stages, want 7", i, len(r.Stages))
 		}
 		for stage, value := range map[string]string{"click": want.click, "up": up, "encode": string(message), "down": wire(sent[i])} {
 			p := r.Stages[stage].Data
