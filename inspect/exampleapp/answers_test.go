@@ -120,8 +120,8 @@ func TestAnswersMatchRecording(t *testing.T) {
 			t.Errorf("update 4 is %s", *r.Verdict.Value)
 		}
 		for rule, fn := range map[string]string{
-			"l1": "generateRemovalOps",
-			"l4": "GenerateRangeDifferentialOperations",
+			"l1": "removeRows",
+			"l4": "orderRows",
 			"v4": "applyDifferentialOpsToRange",
 		} {
 			if d := find(r, rule); !d.Applied || d.Code.Func != fn {

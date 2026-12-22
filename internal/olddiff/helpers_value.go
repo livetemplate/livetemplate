@@ -1,4 +1,4 @@
-package diff
+package olddiff
 
 // IsEmpty checks if a value is considered empty (empty string, empty map, empty slice).
 func IsEmpty(v interface{}) bool {

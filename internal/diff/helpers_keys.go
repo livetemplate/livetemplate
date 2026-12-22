@@ -1,14 +1,10 @@
 package diff
 
 import (
-	"regexp"
 	"slices"
 
-	"github.com/livetemplate/livetemplate/internal/build"
 	"github.com/livetemplate/livetemplate/internal/keys"
 )
-
-var positionPattern = regexp.MustCompile(`^#\d+`)
 
 // FindKeyPositionFromStatics parses the statics array to find which position contains the key.
 // Supports both []string and []interface{} formats for backward compatibility.
@@ -94,38 +90,4 @@ func GenerateItemHash(item interface{}) string {
 		return ""
 	}
 	return keys.GenerateItemHashFromSlice(itemNode.Dynamics)
-}
-
-// ExtractItemKeys extracts the keys from a slice of range items using the statics structure.
-func ExtractItemKeys(items []interface{}, statics interface{}) []string {
-	var result []string
-	for _, item := range items {
-		if itemNode, ok := item.(*TreeNode); ok {
-			if key, ok := GetItemKey(itemNode, statics); ok {
-				result = append(result, key)
-			}
-		}
-	}
-	return result
-}
-
-// DetectPositionField finds the field containing positional display like "#0", "#1", etc.
-// Returns the position as a string key (e.g., "1", "2") for use in wire format.
-func DetectPositionField(itemsByKey map[string]interface{}) string {
-	for _, item := range itemsByKey {
-		if itemNode, ok := item.(*TreeNode); ok {
-			for i, value := range itemNode.Dynamics {
-				if value == nil {
-					continue
-				}
-				if strValue, ok := value.(string); ok {
-					if positionPattern.MatchString(strValue) {
-						return build.PositionKey(i)
-					}
-				}
-			}
-		}
-		break // Only check first item
-	}
-	return ""
 }

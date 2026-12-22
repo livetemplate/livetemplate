@@ -809,24 +809,24 @@
      "c": {
       "Source": "example",
       "Value": [
-       {"Rule": "c3", "At": "0", "Applied": true, "Because": "", "Code": {"File": "internal/diff/tree_compare.go", "Func": "compareDynamicSegments"}},
-       {"Rule": "c8", "At": "1", "Applied": true, "Because": "The value changed.", "Code": {"File": "internal/diff/tree_compare.go", "Func": "handleChangedField"}},
-       {"Rule": "c4", "At": "2", "Applied": true, "Because": "", "Code": {"File": "internal/diff/tree_compare.go", "Func": "handleChangedField"}}
+       {"Rule": "c3", "At": "0", "Applied": true, "Because": "", "Code": {"File": "internal/diff/compare.go", "Func": "compareSlot"}},
+       {"Rule": "c8", "At": "1", "Applied": true, "Because": "The value changed.", "Code": {"File": "internal/diff/compare.go", "Func": "compareSlot"}},
+       {"Rule": "c4", "At": "2", "Applied": true, "Because": "", "Code": {"File": "internal/diff/compare.go", "Func": "compareSlot"}}
       ]
      },
      "x": {
       "Source": "example",
       "Value": [
-       {"Rule": "x9", "At": "2", "Applied": true, "Because": "", "Code": {"File": "internal/diff/range_ops.go", "Func": "GenerateRangeStreamOperations"}}
+       {"Rule": "x9", "At": "2", "Applied": true, "Because": "", "Code": {"File": "internal/diff/list.go", "Func": "compareList"}}
       ]
      },
      "l": {
       "Source": "example",
       "Value": [
-       {"Rule": "l1", "At": "2", "Applied": false, "Because": "Each row of the old list is in the new list.", "Code": {"File": "internal/diff/range_ops.go", "Func": "generateStreamRemovalOps"}},
-       {"Rule": "l2", "At": "2", "Applied": false, "Because": "No row that stays has a changed value.", "Code": {"File": "internal/diff/range_ops.go", "Func": "generateStreamUpdateOps"}},
-       {"Rule": "l3", "At": "2", "Applied": true, "Because": "Row \"3\" is not in the old list.", "Code": {"File": "internal/diff/range_ops.go", "Func": "generateInsertionOps"}},
-       {"Rule": "l4", "At": "2", "Applied": false, "Because": "The rows that stay have the same order.", "Code": {"File": "internal/diff/range_ops.go", "Func": "GenerateRangeStreamOperations"}}
+       {"Rule": "l1", "At": "2", "Applied": false, "Because": "Each row of the old list is in the new list.", "Code": {"File": "internal/diff/list.go", "Func": "removeRows"}},
+       {"Rule": "l2", "At": "2", "Applied": false, "Because": "No row that stays has a changed value.", "Code": {"File": "internal/diff/list.go", "Func": "updateRows"}},
+       {"Rule": "l3", "At": "2", "Applied": true, "Because": "Row \"3\" is not in the old list.", "Code": {"File": "internal/diff/list.go", "Func": "addRows"}},
+       {"Rule": "l4", "At": "2", "Applied": false, "Because": "The rows that stay have the same order.", "Code": {"File": "internal/diff/list.go", "Func": "orderRows"}}
       ]
      },
      "j": {
@@ -1480,30 +1480,30 @@
      "c": {
       "Source": "example",
       "Value": [
-       {"Rule": "c3", "At": "0", "Applied": true, "Because": "", "Code": {"File": "internal/diff/tree_compare.go", "Func": "compareDynamicSegments"}},
-       {"Rule": "c3", "At": "1", "Applied": true, "Because": "", "Code": {"File": "internal/diff/tree_compare.go", "Func": "compareDynamicSegments"}},
-       {"Rule": "c4", "At": "2", "Applied": true, "Because": "", "Code": {"File": "internal/diff/tree_compare.go", "Func": "handleChangedField"}}
+       {"Rule": "c3", "At": "0", "Applied": true, "Because": "", "Code": {"File": "internal/diff/compare.go", "Func": "compareSlot"}},
+       {"Rule": "c3", "At": "1", "Applied": true, "Because": "", "Code": {"File": "internal/diff/compare.go", "Func": "compareSlot"}},
+       {"Rule": "c4", "At": "2", "Applied": true, "Because": "", "Code": {"File": "internal/diff/compare.go", "Func": "compareSlot"}}
       ]
      },
      "x": {
       "Source": "example",
       "Value": [
-       {"Rule": "x9", "At": "2", "Applied": true, "Because": "", "Code": {"File": "internal/diff/range_ops.go", "Func": "GenerateRangeStreamOperations"}}
+       {"Rule": "x9", "At": "2", "Applied": true, "Because": "", "Code": {"File": "internal/diff/list.go", "Func": "compareList"}}
       ]
      },
      "l": {
       "Source": "example",
       "Value": [
-       {"Rule": "l1", "At": "2", "Applied": false, "Because": "Each row of the old list is in the new list.", "Code": {"File": "internal/diff/range_ops.go", "Func": "generateStreamRemovalOps"}},
-       {"Rule": "l2", "At": "2", "Applied": true, "Because": "A value in row \"2\" changed.", "Code": {"File": "internal/diff/range_ops.go", "Func": "generateStreamUpdateOps"}},
-       {"Rule": "l3", "At": "2", "Applied": false, "Because": "No row is new.", "Code": {"File": "internal/diff/range_ops.go", "Func": "generateInsertionOps"}},
-       {"Rule": "l4", "At": "2", "Applied": false, "Because": "The rows that stay have the same order.", "Code": {"File": "internal/diff/range_ops.go", "Func": "GenerateRangeStreamOperations"}}
+       {"Rule": "l1", "At": "2", "Applied": false, "Because": "Each row of the old list is in the new list.", "Code": {"File": "internal/diff/list.go", "Func": "removeRows"}},
+       {"Rule": "l2", "At": "2", "Applied": true, "Because": "A value in row \"2\" changed.", "Code": {"File": "internal/diff/list.go", "Func": "updateRows"}},
+       {"Rule": "l3", "At": "2", "Applied": false, "Because": "No row is new.", "Code": {"File": "internal/diff/list.go", "Func": "addRows"}},
+       {"Rule": "l4", "At": "2", "Applied": false, "Because": "The rows that stay have the same order.", "Code": {"File": "internal/diff/list.go", "Func": "orderRows"}}
       ]
      },
      "j": {
       "Source": "example",
       "Value": [
-       {"Rule": "j1", "At": "2", "Applied": true, "Because": "The server has only a hash of each row.", "Code": {"File": "internal/diff/range_ops.go", "Func": "generateStreamUpdateOps"}}
+       {"Rule": "j1", "At": "2", "Applied": true, "Because": "The server has only a hash of each row.", "Code": {"File": "internal/diff/list.go", "Func": "updateRows"}}
       ]
      }
     },
@@ -1878,7 +1878,7 @@
     "Stage": "diff",
     "Rule": "j1",
     "Because": "The old server copy had only a hash of each row. Thus, Diff cannot see which value changed, and it sends all values of the row, without the key.",
-    "Code": {"File": "internal/diff/range_ops.go", "Func": "generateStreamUpdateOps"}
+    "Code": {"File": "internal/diff/list.go", "Func": "updateRows"}
    }
   }
  },
@@ -2153,24 +2153,24 @@
      "c": {
       "Source": "example",
       "Value": [
-       {"Rule": "c3", "At": "0", "Applied": true, "Because": "", "Code": {"File": "internal/diff/tree_compare.go", "Func": "compareDynamicSegments"}},
-       {"Rule": "c8", "At": "1", "Applied": true, "Because": "The value changed.", "Code": {"File": "internal/diff/tree_compare.go", "Func": "handleChangedField"}},
-       {"Rule": "c4", "At": "2", "Applied": true, "Because": "", "Code": {"File": "internal/diff/tree_compare.go", "Func": "handleChangedField"}}
+       {"Rule": "c3", "At": "0", "Applied": true, "Because": "", "Code": {"File": "internal/diff/compare.go", "Func": "compareSlot"}},
+       {"Rule": "c8", "At": "1", "Applied": true, "Because": "The value changed.", "Code": {"File": "internal/diff/compare.go", "Func": "compareSlot"}},
+       {"Rule": "c4", "At": "2", "Applied": true, "Because": "", "Code": {"File": "internal/diff/compare.go", "Func": "compareSlot"}}
       ]
      },
      "x": {
       "Source": "example",
       "Value": [
-       {"Rule": "x9", "At": "2", "Applied": true, "Because": "", "Code": {"File": "internal/diff/range_ops.go", "Func": "GenerateRangeDifferentialOperations"}}
+       {"Rule": "x9", "At": "2", "Applied": true, "Because": "", "Code": {"File": "internal/diff/list.go", "Func": "compareList"}}
       ]
      },
      "l": {
       "Source": "example",
       "Value": [
-       {"Rule": "l1", "At": "2", "Applied": true, "Because": "Row \"2\" is not in the new list.", "Code": {"File": "internal/diff/range_ops.go", "Func": "generateRemovalOps"}},
-       {"Rule": "l2", "At": "2", "Applied": false, "Because": "No row that stays has a changed value.", "Code": {"File": "internal/diff/range_ops.go", "Func": "hasKeptItemChanged"}},
-       {"Rule": "l3", "At": "2", "Applied": false, "Because": "No row is new.", "Code": {"File": "internal/diff/range_ops.go", "Func": "generateInsertionOps"}},
-       {"Rule": "l4", "At": "2", "Applied": true, "Because": "Rows \"1\", \"3\" stay. Their new order is \"3\", \"1\".", "Code": {"File": "internal/diff/range_ops.go", "Func": "GenerateRangeDifferentialOperations"}}
+       {"Rule": "l1", "At": "2", "Applied": true, "Because": "Row \"2\" is not in the new list.", "Code": {"File": "internal/diff/list.go", "Func": "removeRows"}},
+       {"Rule": "l2", "At": "2", "Applied": false, "Because": "No row that stays has a changed value.", "Code": {"File": "internal/diff/list.go", "Func": "updateRows"}},
+       {"Rule": "l3", "At": "2", "Applied": false, "Because": "No row is new.", "Code": {"File": "internal/diff/list.go", "Func": "addRows"}},
+       {"Rule": "l4", "At": "2", "Applied": true, "Because": "Rows \"1\", \"3\" stay. Their new order is \"3\", \"1\".", "Code": {"File": "internal/diff/list.go", "Func": "orderRows"}}
       ]
      },
      "j": {
@@ -2780,9 +2780,9 @@
      "c": {
       "Source": "example",
       "Value": [
-       {"Rule": "c3", "At": "0", "Applied": true, "Because": "", "Code": {"File": "internal/diff/tree_compare.go", "Func": "compareDynamicSegments"}},
-       {"Rule": "c8", "At": "1", "Applied": true, "Because": "The value changed.", "Code": {"File": "internal/diff/tree_compare.go", "Func": "handleChangedField"}},
-       {"Rule": "c5", "At": "2", "Applied": true, "Because": "The old value was a list, and the new value is not.", "Code": {"File": "internal/diff/tree_compare.go", "Func": "handleNestedTreeNodes"}}
+       {"Rule": "c3", "At": "0", "Applied": true, "Because": "", "Code": {"File": "internal/diff/compare.go", "Func": "compareSlot"}},
+       {"Rule": "c8", "At": "1", "Applied": true, "Because": "The value changed.", "Code": {"File": "internal/diff/compare.go", "Func": "compareSlot"}},
+       {"Rule": "c5", "At": "2", "Applied": true, "Because": "The old value was a list, and the new value is not.", "Code": {"File": "internal/diff/compare.go", "Func": "compareSlot"}}
       ]
      },
      "x": {

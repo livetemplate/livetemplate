@@ -1,4 +1,4 @@
-package diff
+package olddiff
 
 // prepareAndFilterIfNeeded recursively prepares a value and returns it only if non-empty.
 // This helper consolidates the common pattern of prepare + filter logic.

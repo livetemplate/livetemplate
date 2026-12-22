@@ -1904,7 +1904,7 @@ func (t *Template) generateDiffBasedTree(oldHTML, newHTML string, newData interf
 		if m != nil {
 			m.TreeDiffed(time.Since(start))
 			// The diff has already fingerprinted both roots, so this reads cached values.
-			if diff.ClientNeedsStatics(t.lastTree, newTree) {
+			if diff.HTMLChanged(t.lastTree, newTree) {
 				m.FingerprintMismatch()
 			}
 		}
@@ -1944,16 +1944,16 @@ func (t *Template) generateDiffBasedTree(oldHTML, newHTML string, newData interf
 
 // compareTreesAndGetChanges compares two trees and returns only changed dynamics
 func (t *Template) compareTreesAndGetChanges(oldTree, newTree *treeNode) *treeNode {
-	return t.compareTreesAndGetChangesWithContext(oldTree, newTree, false)
+	changes := diff.Compare(oldTree, newTree)
+	if diffCheck != nil {
+		diffCheck(oldTree, newTree, changes)
+	}
+	return changes
 }
 
-// compareTreesAndGetChangesWithContext compares trees with context about whether we're in a new structure
-// insideNewStructure: true if we're inside a structure the client has never seen
-func (t *Template) compareTreesAndGetChangesWithContext(oldTree, newTree *treeNode, insideNewStructure bool) *treeNode {
-	// Calculate range matches once at the top level for the entire tree
-	rangeMatches := diff.FindRangeConstructMatches(oldTree, newTree)
-	return diff.CompareTreesAndGetChangesWithPath(oldTree, newTree, insideNewStructure, "", rangeMatches)
-}
+// diffCheck lets TestDiffSameBytes compare each update with the old code. It
+// goes with internal/olddiff.
+var diffCheck func(oldTree, newTree, changes *treeNode)
 
 // =============================================================================
 // Controller+State Pattern Handle

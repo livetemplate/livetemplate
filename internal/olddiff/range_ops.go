@@ -1,6 +1,6 @@
 // Package diff provides tree comparison and differential update generation for LiveTemplate.
 // It generates minimal operations (insert, update, remove, reorder) to transform one tree into another.
-package diff
+package olddiff
 
 import (
 	"slices"

@@ -168,7 +168,7 @@
   "Work": "Compares the new tree with the old server copy.",
   "Promise": "The old server copy plus the changes is equal to the new tree.",
   "Code": [
-   {"File": "internal/diff/tree_compare.go", "Func": "CompareTreesAndGetChangesWithPath"}
+   {"File": "internal/diff/compare.go", "Func": "Compare"}
   ],
   "Check": {
    "Compares": "The old server copy, plus the changes",
@@ -181,12 +181,12 @@
     "Mode": "first",
     "Rules": [
      {"ID": "c0", "When": "The server has no copy to compare with", "Then": "send the full tree", "Code": {"File": "template.go", "Func": "Template.buildTreeAndTitle"}},
-     {"ID": "c3", "When": "The two values are equal", "Then": "send nothing", "Code": {"File": "internal/diff/tree_compare.go", "Func": "compareDynamicSegments"}},
-     {"ID": "c4", "When": "The old value and the new value are lists", "Then": "use the list rules", "Code": {"File": "internal/diff/tree_compare.go", "Func": "handleChangedField"}},
-     {"ID": "c5", "When": "The HTML around the values changed", "Then": "send this part again", "Code": {"File": "internal/diff/tree_compare.go", "Func": "handleNestedTreeNodes"}},
-     {"ID": "c6", "When": "Both values are parts of the page with the same HTML", "Then": "compare each value in it", "Code": {"File": "internal/diff/tree_compare.go", "Func": "handleNestedTreeNodes"}},
-     {"ID": "c7", "When": "A text became a part of the page", "Then": "send the part", "Code": {"File": "internal/diff/tree_compare.go", "Func": "handleChangedField"}},
-     {"ID": "c8", "When": "None of these", "Then": "send the new value", "Code": {"File": "internal/diff/tree_compare.go", "Func": "handleChangedField"}}
+     {"ID": "c3", "When": "The two values are equal", "Then": "send nothing", "Code": {"File": "internal/diff/compare.go", "Func": "compareSlot"}},
+     {"ID": "c4", "When": "The old value and the new value are lists", "Then": "use the list rules", "Code": {"File": "internal/diff/compare.go", "Func": "compareSlot"}},
+     {"ID": "c5", "When": "The HTML around the values changed", "Then": "send this part again", "Code": {"File": "internal/diff/compare.go", "Func": "compareSlot"}},
+     {"ID": "c6", "When": "Both values are parts of the page with the same HTML", "Then": "compare each value in it", "Code": {"File": "internal/diff/compare.go", "Func": "compareSlot"}},
+     {"ID": "c7", "When": "A text became a part of the page", "Then": "send the part", "Code": {"File": "internal/diff/compare.go", "Func": "compareSlot"}},
+     {"ID": "c8", "When": "None of these", "Then": "send the new value", "Code": {"File": "internal/diff/compare.go", "Func": "compareSlot"}}
     ]
    },
    {
@@ -194,11 +194,11 @@
     "Title": "Must the server send the full list?",
     "Mode": "first",
     "Rules": [
-     {"ID": "x2", "When": "The template of the rows changed, or the place of the key", "Then": "yes: row-statics-changed", "Code": {"File": "internal/diff/range_ops.go", "Func": "GenerateRangeDifferentialOperations"}},
-     {"ID": "x5", "When": "Two rows have the same key", "Then": "yes: repeated-key", "Code": {"File": "internal/diff/range_ops.go", "Func": "GenerateRangeStreamOperations"}},
-     {"ID": "x6", "When": "New rows are in more than three locations", "Then": "yes: scattered-inserts", "Code": {"File": "internal/diff/range_ops.go", "Func": "GenerateRangeStreamOperations"}},
-     {"ID": "x8", "When": "A list inside a row must be sent in full", "Then": "yes: update-not-expressible", "Code": {"File": "internal/diff/range_ops.go", "Func": "generateKeptItemUpdateOps"}},
-     {"ID": "x9", "When": "None of these", "Then": "no: send only the changes", "Code": {"File": "internal/diff/range_ops.go", "Func": "GenerateRangeStreamOperations"}}
+     {"ID": "x2", "When": "The template of the rows changed, or the place of the key", "Then": "yes: row-statics-changed", "Code": {"File": "internal/diff/list.go", "Func": "compareList"}},
+     {"ID": "x5", "When": "Two rows have the same key", "Then": "yes: repeated-key", "Code": {"File": "internal/diff/list.go", "Func": "compareList"}},
+     {"ID": "x6", "When": "New rows are in more than three locations", "Then": "yes: scattered-inserts", "Code": {"File": "internal/diff/list.go", "Func": "compareList"}},
+     {"ID": "x8", "When": "A list inside a row must be sent in full", "Then": "yes: update-not-expressible", "Code": {"File": "internal/diff/list.go", "Func": "compareList"}},
+     {"ID": "x9", "When": "None of these", "Then": "no: send only the changes", "Code": {"File": "internal/diff/list.go", "Func": "compareList"}}
     ]
    },
    {
@@ -206,10 +206,10 @@
     "Title": "Which changes does the list need?",
     "Mode": "all",
     "Rules": [
-     {"ID": "l1", "When": "A row is gone", "Then": "send: remove the row", "Code": {"File": "internal/diff/range_ops.go", "Func": "generateStreamRemovalOps"}},
-     {"ID": "l2", "When": "A row has different values", "Then": "send: update the row", "Code": {"File": "internal/diff/range_ops.go", "Func": "generateStreamUpdateOps"}},
-     {"ID": "l3", "When": "A row is new", "Then": "send: add the row", "Code": {"File": "internal/diff/range_ops.go", "Func": "generateInsertionOps"}},
-     {"ID": "l4", "When": "The rows that stay changed order", "Then": "send: the new order", "Code": {"File": "internal/diff/range_ops.go", "Func": "GenerateRangeDifferentialOperations"}}
+     {"ID": "l1", "When": "A row is gone", "Then": "send: remove the row", "Code": {"File": "internal/diff/list.go", "Func": "removeRows"}},
+     {"ID": "l2", "When": "A row has different values", "Then": "send: update the row", "Code": {"File": "internal/diff/list.go", "Func": "updateRows"}},
+     {"ID": "l3", "When": "A row is new", "Then": "send: add the row", "Code": {"File": "internal/diff/list.go", "Func": "addRows"}},
+     {"ID": "l4", "When": "The rows that stay changed order", "Then": "send: the new order", "Code": {"File": "internal/diff/list.go", "Func": "orderRows"}}
     ]
    },
    {
@@ -217,8 +217,8 @@
     "Title": "Which values of a changed row does the server send?",
     "Mode": "first",
     "Rules": [
-     {"ID": "j1", "When": "The server copy has only a hash of the row", "Then": "send all values of the row, without a key that is one value", "Code": {"File": "internal/diff/range_ops.go", "Func": "generateStreamUpdateOps"}},
-     {"ID": "j2", "When": "The server copy has the full row", "Then": "send only the values that changed", "Code": {"File": "internal/diff/range_ops.go", "Func": "generateKeptItemUpdateOps"}}
+     {"ID": "j1", "When": "The server copy has only a hash of the row", "Then": "send all values of the row, without a key that is one value", "Code": {"File": "internal/diff/list.go", "Func": "updateRows"}},
+     {"ID": "j2", "When": "The server copy has the full row", "Then": "send only the values that changed", "Code": {"File": "internal/diff/list.go", "Func": "updateRows"}}
     ]
    }
   ]
