@@ -395,7 +395,7 @@ func checkRecorded(t *testing.T, r inspect.Record, s Step, prev *Step, notRecord
 		before, serverCopy, browserCopy = prev.Page, prev.FullTree, inPageOrder(t, *prev)
 	}
 	forms := obj{}
-	for _, q := range []struct{ rule, form string }{{"n1", "the {{else}} part"}, {"q4", "full rows"}, {"q5", "keys and a hash of each row"}} {
+	for _, q := range []struct{ rule, form string }{{"q4", "full rows"}, {"q5", "keys and a hash of each row"}} {
 		if find(r, q.rule).Applied {
 			forms["2"] = q.form
 		}

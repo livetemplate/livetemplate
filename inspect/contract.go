@@ -51,7 +51,8 @@ type Record struct {
 //	build   Tree
 //	diff    Old: the server copy. Changes
 //	encode  Bytes, Message
-//	retain  Tree. Forms: how the copy of a list is kept, by slot id
+//	retain  Tree. Forms: how the copy keeps each list, by the path of its slot:
+//	        "full rows" or "keys and a hash of each row"
 //	down    Transport, Bytes, Message
 //	decode  Changes
 //	merge   Before and After: the browser copy

@@ -3308,9 +3308,7 @@
          "</ul><form name=\"add\"><input name=\"text\"><button>Add</button></form><button name=\"tidy\">Clear done and sort</button><button name=\"clear\">Remove all</button>"
         ]
        },
-       "Forms": {
-        "2": "the {{else}} part"
-       }
+       "Forms": {}
       }
      },
      "Rules": {
