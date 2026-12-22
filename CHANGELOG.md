@@ -9,7 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- **A list with a key such as `data-key="row-{{.ID}}"` keeps its rows when a key holds a special character.** When such a list was sorted, each row whose key holds `&`, `"`, `'`, `<` or `>` disappeared from the page, and a removed row stayed. A message now names a row by its key as the HTML source has it (`row-a&amp;b`), and the client decodes the key with the browser's parser when it looks for the row.
+- **A list with a key such as `data-key="row-{{.ID}}"` keeps its rows when a key holds a special character.** When such a list had keys with and without a special character and was sorted, each row whose key holds `&`, `"`, `'`, `<` or `>` disappeared from the page, and a removed row stayed. A list with `data-key="{{.ID}}"` lost a row whose key holds a carriage return, or is a typed value such as `template.HTML("1&notes")`. A message now names a row by its key as the HTML source has it (`row-a&amp;b`), and the client decodes the key with the browser's parser when it looks for the row.
+
+- **A list keeps a row that has no ID yet.** With an empty key in a sorted list, a later update removed that row from the page. With `data-key="{{if .ID}}{{.ID}}{{end}}"`, one row without an ID was enough to lose or double the other rows.
+- **A value that becomes empty in a list row goes from the page.** With `{{if .Show}}<b>{{.Note}}</b>{{end}}` in a row, an update to an empty `Note` was sent without the note, and the page kept the old text. The same held for each value of a row with an `{{if}}` around it.
+- **A key of two values stays correct.** With `data-key="{{.A}}{{.B}}"`, a change of both values that gives the same key sent only the second one, so the page got a wrong key.
 
 ### Changed
 

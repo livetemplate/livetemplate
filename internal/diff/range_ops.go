@@ -5,6 +5,7 @@ package diff
 import (
 	"slices"
 	"sort"
+	"strings"
 
 	"github.com/livetemplate/livetemplate/internal/build"
 	"github.com/livetemplate/livetemplate/internal/keys"
@@ -102,6 +103,18 @@ func (ctx *rangeContext) hasRepeatedKeys() bool {
 	return len(ctx.oldKeySet) != len(ctx.oldKeys) || len(ctx.newByKey) != len(ctx.newKeys)
 }
 
+// lastKeySlot returns the slot of the key when no other slot is in the key
+// attribute, and else -1. A row that keeps its key then keeps this slot. With
+// two slots, as in data-key="{{.A}}{{.B}}", the values can change and give the
+// same key.
+func (ctx *rangeContext) lastKeySlot() int {
+	statics, ok := ctx.statics.([]string)
+	if !ok || ctx.keyPos < 0 || ctx.keyPos+1 >= len(statics) || !strings.Contains(statics[ctx.keyPos+1], `"`) {
+		return -1
+	}
+	return ctx.keyPos
+}
+
 func (ctx *rangeContext) getItemKey(item interface{}) (string, bool) {
 	return getItemKeyWithPos(item, ctx.keyPos)
 }
@@ -123,7 +136,7 @@ func GenerateRangeDifferentialOperations(oldValue, newValue interface{}, stripSt
 	// {{else}} is itself a range switches lists in place. Ops for the new
 	// items would carry the old item template, so the caller sends the new
 	// range whole instead (the keyed counterpart of §5d in stream mode).
-	if itemTemplatesDiffer(oldValue, newValue) {
+	if itemTemplatesDiffer(oldValue, newValue) || keyPlacesDiffer(oldValue, newValue) {
 		return nil
 	}
 
@@ -275,7 +288,7 @@ func GenerateRangeStreamOperations(
 
 	operations := make([]interface{}, 0, 4)
 	operations = generateStreamRemovalOps(streamState.Keys, ctx.newByKey, operations)
-	operations = generateStreamUpdateOps(newItems, newKeys, newHashes, oldHashByKey, reshaped, streamState.Exemplar, ctx.keyPos, operations)
+	operations = generateStreamUpdateOps(newItems, newKeys, newHashes, oldHashByKey, reshaped, streamState.Exemplar, ctx.lastKeySlot(), operations)
 	// Inserts keep nested statics: client renders new DOM without a per-position branch-statics cache.
 	operations = generateInsertionOps(ctx, operations)
 
@@ -322,7 +335,7 @@ func generateKeptItemUpdateOps(ctx *rangeContext, operations []interface{}) ([]i
 		}
 		rangeMatches := FindRangeConstructMatches(oldNode, newNode)
 		itemChanges := CompareTreesAndGetChangesWithPath(oldNode, newNode, false, "", rangeMatches)
-		payload := itemUpdatePayload(itemChanges, ctx.keyPos)
+		payload := itemChanges.ToMap()
 		// Statics are expected after a nested flip, and a nested range's insert may
 		// ride along in the same ["u"]. Without a flip here, statics may still come
 		// from an inner item's flip, inside a nested range's ["u"] (that diff
@@ -440,19 +453,6 @@ func isRangeOps(v []interface{}) bool {
 // rangeOpCodes are the range diff ops of the tree-update specification.
 var rangeOpCodes = map[string]bool{"r": true, "u": true, "i": true, "a": true, "p": true, "o": true}
 
-// itemUpdatePayload converts an item's recursive-diff changes tree into the wire
-// payload map the client deep-merges into the retained item (nested range diffs
-// ride along as {"d": [...]} fields). The key position is dropped: the client
-// already indexes by key, so re-sending it is redundant (matches
-// dynamicsToUpdatePayload).
-func itemUpdatePayload(changes *TreeNode, keyPos int) map[string]interface{} {
-	m := changes.ToMap()
-	if keyPos >= 0 {
-		delete(m, build.PositionKey(keyPos))
-	}
-	return m
-}
-
 // generateStreamRemovalOps: sorted for determinism (mirrors generateRemovalOps).
 func generateStreamRemovalOps(oldKeys []string, newByKey map[string]interface{}, operations []interface{}) []interface{} {
 	sortedOldKeys := make([]string, len(oldKeys))
@@ -511,12 +511,12 @@ func itemUsesRangeTemplate(item *TreeNode, statics interface{}) bool {
 }
 
 // dynamicsToUpdatePayload encodes per proposal §5c: nil → "", nested *TreeNode →
-// stripped, key position omitted. For a reshaped item, ref is the exemplar: a
+// stripped, and the slot keyPos left out when it is a text. For a reshaped item, ref is the exemplar: a
 // nested node keeps statics where its shape differs from ref's matching slot.
 func dynamicsToUpdatePayload(dynamics []interface{}, keyPos int, ref *TreeNode) map[string]interface{} {
 	payload := make(map[string]interface{}, len(dynamics))
 	for i, val := range dynamics {
-		if i == keyPos {
+		if _, isNode := val.(*TreeNode); i == keyPos && !isNode {
 			continue
 		}
 		fieldKey := build.PositionKey(i)
@@ -526,7 +526,7 @@ func dynamicsToUpdatePayload(dynamics []interface{}, keyPos int, ref *TreeNode) 
 		case *TreeNode:
 			// Homogeneous items share nested statics the client already has.
 			if ref == nil {
-				payload[fieldKey] = PrepareTreeForClient(v, true)
+				payload[fieldKey] = withoutStatics(v)
 			} else {
 				refSlot, _ := ref.GetDynamic(i)
 				payload[fieldKey] = prepareAgainst(v, refSlot)
@@ -546,7 +546,7 @@ func dynamicsToUpdatePayload(dynamics []interface{}, keyPos int, ref *TreeNode) 
 func dispatchStreamMode(oldNode *TreeNode, newValue interface{}, clientHasRangeStatics bool) ([]interface{}, bool) {
 	newItems, statics, metadata := extractNewSideRange(newValue)
 	newStatics, _ := statics.([]string)
-	if newItems == nil || (len(newItems) > 0 && !slices.Equal(rangeItemStatics(oldNode), newStatics)) {
+	if newItems == nil || (len(newItems) > 0 && !slices.Equal(rangeItemStatics(oldNode), newStatics)) || keyPlacesDiffer(oldNode, newValue) {
 		return nil, false
 	}
 	ops := GenerateRangeStreamOperations(oldNode.Range.StreamState, newItems, statics, metadata, clientHasRangeStatics)
@@ -872,6 +872,27 @@ func stripStaticsFromOperations(operations []interface{}) []interface{} {
 	return result
 }
 
+// withoutStatics encodes a nested node whose statics the client has. The client
+// merges it, so a slot that is empty now goes as "", or the old text stays.
+func withoutStatics(node *TreeNode) interface{} {
+	if node.HasRange() {
+		return PrepareTreeForClient(node, true)
+	}
+	out := make(map[string]interface{}, len(node.Dynamics))
+	for i, v := range node.Dynamics {
+		key := build.PositionKey(i)
+		switch child := v.(type) {
+		case nil:
+			out[key] = ""
+		case *TreeNode:
+			out[key] = withoutStatics(child)
+		default:
+			out[key] = child
+		}
+	}
+	return out
+}
+
 // prepareAgainst encodes a reshaped item's nested node for a ["u"]: where ref (the
 // exemplar's matching slot) is a node with the same own statics, the client already
 // has them, so they're stripped and its children compared in turn; anywhere else
@@ -895,6 +916,18 @@ func prepareAgainst(node *TreeNode, ref interface{}) interface{} {
 		}
 	}
 	return out
+}
+
+// keyPlacesDiffer reports whether the client reads the rows' keys of two ranges
+// in different places: in a slot, or in "_k". It learns the place with the
+// whole range, or with the first rows of an empty one.
+func keyPlacesDiffer(oldValue, newValue interface{}) bool {
+	oldNode, ok := oldValue.(*TreeNode)
+	if !ok || oldNode.Metadata == nil {
+		return false
+	}
+	newNode, ok := newValue.(*TreeNode)
+	return ok && newNode.Metadata != nil && oldNode.Metadata.IDKey != newNode.Metadata.IDKey
 }
 
 // itemTemplatesDiffer reports whether two ranges both have an item template

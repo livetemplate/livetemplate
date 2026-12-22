@@ -253,11 +253,17 @@ func buildRangeTreeWithStatics(items []rangeItemWithStatics, ctx *Context) (*Tre
 	idKey := build.PositionKey(detectIDKey(firstStatics))
 
 	if hasExplicitKeyAttribute(firstStatics) {
-		// A composite value (data-key="row-{{.A}}-{{.B}}") is not one dynamic the
-		// client can read by position, so key each item by the whole value (#547).
-		if keys, ok := allItemKeys(items, compositeKey); ok {
-			for i, item := range items {
-				item.tree.AutoKey = keys[i]
+		if !keysByPosition(items) {
+			// A composite value (data-key="row-{{.A}}-{{.B}}") is not one dynamic the
+			// client can read by position, so key each item by the whole value (#547).
+			// One composite value is enough: with {{if .ID}}{{.ID}}{{end}} the slot
+			// of a row without an ID is a string, and a node in the other rows.
+			if keys, ok := allItemKeys(items, wholeKey); ok {
+				for i, item := range items {
+					item.tree.AutoKey = keys[i]
+				}
+			} else {
+				keyByHash(items)
 			}
 			idKey = "_k"
 		}
@@ -275,20 +281,7 @@ func buildRangeTreeWithStatics(items []rangeItemWithStatics, ctx *Context) (*Tre
 				item.tree.AutoKey = wrapperKeys[i]
 			}
 		} else {
-			// Equal items hash the same, and repeated keys make every update
-			// resend the whole range. The second and later copies get "-2",
-			// "-3"…, which no 12-hex-digit hash contains; the first keeps its
-			// hash, so every key that didn't repeat is unchanged (#554).
-			seen := make(map[string]int, len(items))
-			for _, item := range items {
-				key := generateItemHash(item.tree)
-				n := seen[key] + 1
-				seen[key] = n
-				if n > 1 {
-					key += "-" + strconv.Itoa(n)
-				}
-				item.tree.AutoKey = key
-			}
+			keyByHash(items)
 		}
 		idKey = "_k"
 	}
@@ -305,6 +298,23 @@ func buildRangeTreeWithStatics(items []rangeItemWithStatics, ctx *Context) (*Tre
 	rangeTree.Range = NewRangeData(itemTrees, firstStatics)
 	rangeTree.Metadata = NewTreeMetadata(idKey)
 	return rangeTree, nil
+}
+
+// keyByHash keys each item by its content. Equal items hash the same, and
+// repeated keys make every update resend the whole range. The second and later
+// copies get "-2", "-3"…, which no 12-hex-digit hash contains; the first keeps
+// its hash, so every key that didn't repeat is unchanged (#554).
+func keyByHash(items []rangeItemWithStatics) {
+	seen := make(map[string]int, len(items))
+	for _, item := range items {
+		key := generateItemHash(item.tree)
+		n := seen[key] + 1
+		seen[key] = n
+		if n > 1 {
+			key += "-" + strconv.Itoa(n)
+		}
+		item.tree.AutoKey = key
+	}
 }
 
 // extractItemDynamics extracts only the dynamics from an item tree (no statics).

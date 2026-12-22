@@ -1,0 +1,46 @@
+{
+  "name": "found-empty-value-in-a-row",
+  "template": "<ul>{{range .Rows}}<li data-key=\"{{.ID}}\">{{.Text}}{{if .Show}}<b>{{.Note}}</b>{{end}}</li>{{end}}</ul>",
+  "steps": [
+    {
+      "state": {
+        "Rows": [
+          {
+            "ID": "a",
+            "Note": "note",
+            "Show": true,
+            "Text": "1"
+          },
+          {
+            "ID": "b",
+            "Note": "note",
+            "Show": true,
+            "Text": "2"
+          }
+        ]
+      },
+      "message": "{\"tree\":{\"0\":{\"d\":[{\"0\":\"a\",\"1\":\"1\",\"2\":{\"0\":\"note\",\"s\":0}},{\"0\":\"b\",\"1\":\"2\",\"2\":{\"0\":\"note\",\"s\":0}}],\"m\":{\"idKey\":\"0\"},\"s\":[\"\\u003cli data-key=\\\"\",\"\\\"\\u003e\",\"\",\"\\u003c/li\\u003e\"]},\"S\":[[\"\\u003cb\\u003e\",\"\\u003c/b\\u003e\"]],\"s\":[\"\\u003cul\\u003e\",\"\\u003c/ul\\u003e\"]},\"meta\":{\"success\":true,\"errors\":{},\"capabilities\":[\"progressive_enhancement\"]}}",
+      "html": "<ul><li data-key=\"a\">1<b>note</b></li><li data-key=\"b\">2<b>note</b></li></ul>"
+    },
+    {
+      "state": {
+        "Rows": [
+          {
+            "ID": "a",
+            "Note": "",
+            "Show": true,
+            "Text": "1"
+          },
+          {
+            "ID": "b",
+            "Note": "note",
+            "Show": true,
+            "Text": "2"
+          }
+        ]
+      },
+      "message": "{\"tree\":{\"0\":[[\"u\",\"a\",{\"1\":\"1\",\"2\":{\"0\":\"\"}}]]},\"meta\":{\"success\":true,\"errors\":{},\"action\":\"next\"}}",
+      "html": "<ul><li data-key=\"a\">1<b></b></li><li data-key=\"b\">2<b>note</b></li></ul>"
+    }
+  ]
+}

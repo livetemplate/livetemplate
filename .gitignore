@@ -61,3 +61,6 @@ go.work.sum
 .uploads/
 .claude/scheduled_tasks.lock
 __pycache__/
+
+# Failures that rapid saves. A real one goes into testdata/wire/found-*.json
+testdata/rapid/

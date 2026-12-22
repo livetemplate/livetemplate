@@ -31,11 +31,43 @@ func detectIDKey(statics []string) int {
 // {{if}}. Items whose first part repeats then keep distinct keys (#547).
 // Otherwise ("", false), and callers keep the position key.
 func compositeKey(node *TreeNode) (string, bool) {
+	if i, lone := loneKeySlot(node.Statics); lone && i < len(node.Dynamics) {
+		if _, isString := node.Dynamics[i].(string); isString {
+			return "", false
+		}
+	}
+	return wholeKey(node)
+}
+
+// loneKeySlot returns the slot of the key attribute, and whether that slot is
+// the attribute's whole value.
+func loneKeySlot(statics []string) (int, bool) {
+	i, rest, ok := keys.FindKeyAttr(statics)
+	return i, ok && rest == "" && i+1 < len(statics) && strings.HasPrefix(statics[i+1], `"`)
+}
+
+// keysByPosition reports whether each item's key is a lone string in the same
+// slot, so that the client can read it there.
+func keysByPosition(items []rangeItemWithStatics) bool {
+	i, lone := loneKeySlot(items[0].tree.Statics)
+	if !lone {
+		return false
+	}
+	for _, item := range items {
+		if v, ok := item.tree.GetDynamic(i); !ok {
+			return false
+		} else if _, isString := v.(string); !isString {
+			return false
+		}
+	}
+	return true
+}
+
+// wholeKey returns the text of the key attribute, or false if there is none or
+// a range is in it.
+func wholeKey(node *TreeNode) (string, bool) {
 	i, rest, ok := keys.FindKeyAttr(node.Statics)
 	if !ok || i >= len(node.Dynamics) || i+1 >= len(node.Statics) {
-		return "", false
-	}
-	if _, isString := node.Dynamics[i].(string); isString && rest == "" && strings.HasPrefix(node.Statics[i+1], `"`) {
 		return "", false
 	}
 	var b strings.Builder
@@ -133,7 +165,7 @@ func wrappedItemKey(item *TreeNode) (string, bool) {
 		}
 		if i, _, ok := keys.FindKeyAttr(child.Statics); ok {
 			if k, ok := compositeKey(child); ok {
-				return k, true
+				return k, k != ""
 			}
 			if v, ok := child.GetDynamic(i); ok {
 				if s, ok := v.(string); ok && s != "" {

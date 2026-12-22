@@ -196,7 +196,7 @@ Today's code keeps no decision for these rules. A rule that fails returns an err
 |---|---|---|
 | A node's slot count depends on the template, never on the data. | Example tests on chosen templates (`TestStdlibParity_RangeItemsMixWith`, `TestRangeElseWithAValue`, `TestRangeAlone`). No type holds a shape to check against. | #542, #555, #619, #621 |
 | The first-page template and the update program agree on where the live region starts and ends. | `TestExtractTemplateBodyContent_TrailingScripts`, on six chosen pages | #435, #540, #563, #599 |
-| For the same data, the first-page template and the update program give the same HTML. | `TestStdlibParity_*`, on chosen templates. Nothing checks random templates, and nothing checks at run time. | #470, #555 |
+| For the same data, the first-page template and the update program give the same HTML. | `TestStdlibParity_*` on chosen templates, and `TestFuzzUpdateParity` on random ones. Nothing checks at run time. | #470, #555 |
 | When the page parses, the update program parses. | nothing (`validateTreeGeneration` returns nil) | |
 | A session's copy holds everything Compile made. | `TestRecursiveTemplate_CloneCarriesDefines` and `TestPrecompute_ScopingSurvivesClone`, for two of the copied fields. `TestAttributeCensus_SurvivesClone` and `TestNew_WithActionAttributes` check two more. | #503 |
 
@@ -276,7 +276,7 @@ Build fills the template's slots with this update's data and returns a full tree
 | `BuildTree` | Hydrator | Walks the program with the data and returns the root node. | `internal/parse/api.go :: BuildTree` |
 | `walkAST` | Rule | Picks the handler for one template node: text, field, `{{if}}`, `{{with}}`, `{{range}}`, template call or comment. | `internal/parse/walker.go :: walkAST` |
 | `walkList` | Hydrator | Joins the children of one template body into one node. | `internal/parse/walker.go :: walkList` |
-| `evaluator` | Transformer | Build's own engine. It computes the value of a template expression without html/template, and `valueToString` escapes that value into slot text. | `internal/parse/eval.go :: evalPipe`, `valueToString` |
+| `evaluator` | Transformer | Build's own engine. It computes the value of a template expression without html/template, and `slotEscaper` runs the escapers that html/template chose for the slot. | `internal/parse/eval.go :: evalPipe`, `internal/parse/escape.go :: slotEscaper` |
 | `walkBranch` | Hydrator | Builds the taken branch of an `{{if}}`, `{{with}}` or `{{else}}` and puts it in one slot. A branch that is not taken and has no `{{else}}` gives the empty string. | `internal/parse/conditional.go :: walkBranch`, `createWrapper` |
 | `handleRange` | Hydrator | Walks the list body once for each row: a slice in its own order, a map in sorted key order. | `internal/parse/range.go :: handleRange`, `iterateSlice`, `iterateMap` |
 | `buildRangeTreeWithStatics` | Rule | Makes the list node: the row statics, each row's slot values and each row's key. | `internal/parse/range.go :: buildRangeTreeWithStatics` |
@@ -285,8 +285,8 @@ Build fills the template's slots with this update's data and returns a full tree
 
 *Key rules: how a row gets its key.* The first match wins, and one rule covers the whole list. A key attribute is an attribute whose name is, or ends with, one of eight names, such as `data-key` or `id`, and whose value comes from the data. So `data-todo-id` counts, and so does `valid`. In the row statics it shows as a piece that ends inside the attribute's quotes, as `<li data-key="` does in the example. An attribute with a fixed value, such as `id="list"`, is never a key (`internal/keys/generator.go :: FindKeyAttr`).
 
-1. When the row statics open a key attribute and every row's value has more than one part (fixed text, two slots or an `{{if}}`): the key is the whole attribute value (`compositeKey`).
-2. When the row statics open a key attribute and one slot is its whole value: the key is that slot's value.
+1. When the row statics open a key attribute and a row's value has more than one part (fixed text, two slots or an `{{if}}`): the key of each row is its whole attribute value (`wholeKey`). When a list is in the attribute, the key is a hash, as in key rule 4.
+2. When the row statics open a key attribute, and in every row one slot with a text is its whole value: the key is that slot's value (`keysByPosition`).
 3. When the row statics have no key attribute, but every row is an `{{if}}`, a `{{with}}` or a `{{template}}` call around a keyed element: the key is that element's key. The element may sit at most four such levels down, and the keys must all differ (`wrappedItemKey`, `allDistinct`).
 4. Otherwise: the key is a 12-character hash of the row's slot values (`generateItemHash`). A repeated hash gets `-2`, `-3` and so on, in list order.
 
@@ -315,7 +315,7 @@ Join rule 2 is one of two cases that break "one slot each": a `{{range}}` that i
 | A node has one more static than slots. | `VerifyTreeStructure` in `internal/fuzz/invariants/verifier.go`, `checkTreeInvariant` in `tree_test.go` | none known |
 | A row's key is the text of the key attribute, as html/template writes it. | `TestRange_EscapedKeys`, and `TestWireFixtures` with the client's `tests/wire-fixtures.test.ts` | #550 |
 | Keys in one list differ, and all come from one rule. | `TestRange_SharedInnerIDIsNotAKey` for key rule 3, `TestRange_RepeatedValuesGetDistinctKeys` for key rule 4. Under key rules 1 and 2 Build does not make keys differ: two rows can share a key, and `TestCompositeKey_RepeatedKeysResendTheRange` checks that Diff then sends the whole list. `TestCompositeKey_SimpleKeyUnchanged` and `TestCompositeKey_MixedBranches` check that one list uses one rule. | #548, #555 |
-| The tree rebuilds to the HTML that html/template gives for the same data. | `TestStdlibParity_*` on fixed templates, and `checkRangeSwitches` in `range_else_range_test.go` after each update of a few fixed templates. Nothing on random templates, and nothing at run time. | #555, #608 |
+| The tree rebuilds to the HTML that html/template gives for the same data. | `TestStdlibParity_*` on fixed templates, and `checkRangeSwitches` in `range_else_range_test.go` after each update of a few fixed templates. `TestFuzzUpdateParity` after each update of random templates. Nothing at run time. | #555, #608 |
 
 **State:** none. Build keeps nothing between updates. Each update builds the full tree again.
 
@@ -324,7 +324,7 @@ Join rule 2 is one of two cases that break "one slot each": a `{{range}}` that i
 - Build makes the shape again on every update. Because Compile hands over a parse tree, `walkList` joins the static strings each time, and a list takes its row statics from the first row of the data (`firstStatics := items[0].tree.Statics`). No code compares the other rows with it.
 - A key is made twice when it is one slot. Under key rule 2 Build leaves the key in its slot. Diff then finds the slot again (`internal/diff/helpers_keys.go :: FindKeyPositionFromStatics`) and reads the key there, or hashes the row (`getItemKeyWithPos`). Under the other key rules `getItemKeyWithPos` returns Build's key.
 - The server and the browser disagree on which attributes are keys. `DefaultKeyAttributes` in `internal/keys/generator.go` has eight names, and the client's `KEY_ATTRIBUTES` in `utils/node-key.ts` has two.
-- Nothing compares the two engines on an update. `buildTreeAndTitle` in `template.go` runs html/template each time through `renderHTMLWithData`, and uses that HTML only for the title and for the fallback after a build error. `valueToString` escapes every slot the same way, while html/template escapes by context.
+- Nothing compares the two engines on an update. `buildTreeAndTitle` in `template.go` runs html/template each time through `renderHTMLWithData`, and uses that HTML only for the title and for the fallback after a build error.
 
 ### 4. Diff
 
@@ -384,7 +384,7 @@ Today's code keeps no decision for these sets of rules. Each of the 19 give-up s
 |---|---|---|
 | The patch, applied to the record, gives the new tree. An empty patch means the browser needs no change. | `fuzz_ts_oracle_test.go`, for its fixed templates. It keeps its own record and never shrinks a list, so it never runs `GenerateRangeStreamOperations`. | #489 |
 | A give-up sends the whole list and none of the ops built so far. "No change" and "give up" are different answers. | `TestGenerateRangeStreamOperations_ScatteredInsertFallback` checks that a give-up returns `nil`. `TestGenerateRangeDifferentialOperations_NoChange` checks only that the length is 0, which a `nil` give-up also passes. No type separates the two answers. | #113 |
-| The key in an op is the key on the browser's DOM row. | `TestGetItemKey_DecodesHTMLEscapedKey`, for a key that is one slot. `internal/fuzz/invariants/verifier.go :: VerifyKeyStability` checks only that a row keeps its key from one render to the next. | #548, #550, #617 |
+| The key in an op is the key in the tree, as html/template wrote it. The client decodes it to find the row on the page. | `TestGetItemKey_IsAsWritten` and `TestRange_EscapedKeys` for the op, and `TestWireFixtures` with the client's `tests/wire-fixtures.test.ts` for the page. `internal/fuzz/invariants/verifier.go :: VerifyKeyStability` checks only that a row keeps its key from one render to the next. | #548, #550, #617 |
 | After the ops run, the browser's list holds the new list's keys in the new order. | `TestRangeOps_EveryChangeOfOrder` | #622 |
 | Static HTML travels only when the browser lacks it. A `u` op never carries the row statics. | `verifier.go :: VerifyUpdateMinimality`, which checks `u` ops and accepts any whole node in a slot | #81, #84 |
 
@@ -392,7 +392,7 @@ Today's code keeps no decision for these sets of rules. Each of the 19 give-up s
 
 **Not true today:**
 - About 11 functions each answer part of the statics question. The root, a nested node and a list row use three different tests: `ClientNeedsStatics` with `hasDynamicsChanged`, `ownStructureChanged`, and `itemChange`.
-- The list rules exist twice, once for a whole list in the record and once for a shrunk list, and their callers four times: `handleMatchedRanges`, `handleRangeMatch`, `handleStreamModeRange`, `handleStreamModeRangeMatch`. For a changed row, the first copy sends only the changed slots (`itemUpdatePayload`), and the second sends every slot except the key (`dynamicsToUpdatePayload`). So "Mark todo 2 done" resends the unchanged text "Review PR".
+- The list rules exist twice, once for a whole list in the record and once for a shrunk list, and their callers four times: `handleMatchedRanges`, `handleRangeMatch`, `handleStreamModeRange`, `handleStreamModeRangeMatch`. For a changed row, the first copy sends only the changed slots (`generateKeptItemUpdateOps`), and the second sends every slot except the key (`dynamicsToUpdatePayload`). So "Mark todo 2 done" resends the unchanged text "Review PR".
 - A shrunk list does not notice a new row template. Give-up rule 2 looks at the static HTML of each new row (`itemUsesRangeTemplate`), and a row from Build carries none, so the rule never fires for a shrunk list. When an `{{if}}` changes from one `{{range}}` to another and the keys and values stay the same, the patch is `{}` and the page keeps the old rows. For a whole list the rule compares the row statics of the two lists (`itemTemplatesDiffer`) and fires. Run on v0.39.8. Fixed in v0.39.10: `dispatchStreamMode` gives up when the list's own row statics change (`rangeItemStatics`).
 - At a slot, "no change" and "give up" get the same answer when the record's list is not shrunk. `tree_compare.go :: handleRangeMatch` passes both to `handleEmptyRangeDiff`, which sends the whole list unless both lists are empty.
 - The slot rules sit in nine functions, and some branches look dead by reading: `handleTopLevelRange`, `handleNewField`, and the flags `insideNewStructure` and `clientHasStructure`, which every caller sets to false.
@@ -441,7 +441,7 @@ The statics table sends static HTML that repeats within one message once: each s
 - One update is encoded twice and decoded once. `template.go :: func (t *Template) sendResponse` writes the patch as JSON, `mount.go :: func renderUpdateTree` decodes it to a map so that `send.InternStatics` can run, and `mount.go :: func (h *liveHandler) sendUpdate` encodes the message again.
 - Six `UpdateResponse{` literals in `mount.go` fill the message, and they disagree. `errors` is `null` and `success` is always `true` in `sendUpdate` and in the HTTP page load for JSON (`mount.go :: JS client in HTTP mode`). Three other paths compute both, and the rate-limit reply sets `success` to `false` with one fixed error.
 - The node encoder decides. `internal/build/types.go :: func (tn *TreeNode) MarshalJSON` drops a `nil` slot because `nil` means "unchanged", writes a list's row statics over the node's own `s`, and leaves out `d` for a shrunk list.
-- A second encoder exists. Diff writes list update payloads with `internal/build/types.go :: func (tn *TreeNode) ToMap`, called from `internal/diff/range_ops.go :: func itemUpdatePayload`, and it emits no row statics. The oracle tests encode with their own copy, `fuzz_ts_oracle_test.go :: func onTheWire`.
+- A second encoder exists. Diff writes list update payloads with `internal/build/types.go :: func (tn *TreeNode) ToMap`, called from `internal/diff/range_ops.go :: func generateKeptItemUpdateOps`, and it emits no row statics. The oracle tests encode with their own copy, `fuzz_ts_oracle_test.go :: func onTheWire`.
 - The statics table works on decoded JSON, not on the patch. `internal/send/statics.go :: func InternStatics` treats every field `s` that holds an array of strings as statics, and it skips a typed `[]string` without an error.
 - The bytes carry `<` as `\u003c`. On the live wire the last encode decides this: `jsonutil.API.Marshal(response)` for a WebSocket and `encodeUpdate` for HTTP both escape HTML. `MarshalJSON` escapes too (`return jsonutil.API.Marshal(result)`), but `renderUpdateTree` decodes its output first, so that escape reaches only a caller of `ExecuteUpdates`.
 
@@ -1233,7 +1233,7 @@ Twelve steps bring the code in line with this page. Each step makes some of the 
 
 | Step | Change | Makes true | Past bugs it would have caught |
 |---|---|---|---|
-| 1 | Add one comparison test: a random template and a sequence of states, html/template's output on one side, the page after the client patches it on the other. It runs through the real update function, with Retain and Encode. The template generator learns the shapes that broke: a page that is only a list, a list with `{{else}}`, an empty list, keys with `"` and `&`, rows without keys, lists in lists, two lists in one slot. | "The two engines agree" and "record plus patch gives the new tree", for every stage at once | #542, #555, #619, #621, #550, and the three bugs found while this page was written |
+| 1 | Done in M1 (`TestFuzzUpdateParity`). Add one comparison test: a random template and a sequence of states, html/template's output on one side, the page after the client patches it on the other. It runs through the real update function, with Retain and Encode. The template generator learns the shapes that broke: a page that is only a list, a list with `{{else}}`, an empty list, keys with `"` and `&`, rows without keys, lists in lists, two lists in one slot. | "The two engines agree" and "record plus patch gives the new tree", for every stage at once | #542, #555, #619, #621, #550, and the three bugs found while this page was written |
 | 2 | Delete code that no update reaches: the dead branches listed under Diff, and the client rules for fields the server never writes, listed under Render and Patch DOM. | Fewer rules to read | |
 | 3 | Put stages 2 to 6 in one function, in order, and make every test and fuzz loop call it. | The stage order is one function to read | |
 | 4 | Make every rule return a decision. The list rules return a named reason when they give up. The client keeps the reason it already computes. | A test or a tool can ask why something was sent | #557, #560 |
@@ -1248,7 +1248,7 @@ Twelve steps bring the code in line with this page. Each step makes some of the 
 
 Step 1 comes first because a refactor checked only against today's output keeps today's bugs. Two bugs were found while this page was written, and the test in step 1 finds both. The first showed only in the page: the HTML that the client rebuilt was right.
 
-- A row whose key holds `"`, `&`, `<`, `>` or `'` was named differently by the server and the browser. Client v0.39.5 fixed a key that is one value. A key made of text plus a value, such as `data-key="row-{{.ID}}"`, still loses rows in a reorder with core v0.39.10 and client v0.39.8. Fixed in M1: a message has the key as written, and `RangeDomApplier` decodes it when it looks for the row (`utils/decode-key.ts`).
+- A row whose key holds `"`, `&`, `<`, `>` or `'` was named differently by the server and the browser. Client v0.39.5 fixed most keys that are one value, but not a key with a carriage return or a typed value with a bare `&`. A key made of text plus a value, such as `data-key="row-{{.ID}}"`, still loses rows in a reorder with core v0.39.10 and client v0.39.8. Fixed in M1: a message has the key as written, and `RangeDomApplier` decodes it when it looks for the row (`utils/decode-key.ts`).
 - An update that removed or added a row and also moved one left the list in the old order. Rows `1, 2, 3` that became `3, 1` were sent as `[["r", "2"]]`. This was [#622](https://github.com/livetemplate/livetemplate/issues/622), fixed in v0.39.7: Diff now sends `o` whenever the rows that stay change places (`helpers_range.go :: keptOrderChanged`).
 
 ## When Build fails

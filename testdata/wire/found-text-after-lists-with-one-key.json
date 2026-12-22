@@ -1,0 +1,49 @@
+{
+  "name": "found-text-after-lists-with-one-key",
+  "template": "<div>{{range .One}}<li data-key=\"{{.ID}}\">{{.Text}}</li>{{else}}<li>none</li>{{end}}<ul>{{range .Two}}<li data-key=\"{{.ID}}\">{{.Text}}</li>{{end}}</ul>{{range .Three}}<li data-key=\"{{.ID}}\">{{.Text}}</li>{{end}}<li>last</li></div>",
+  "steps": [
+    {
+      "state": {
+        "One": [],
+        "Three": [
+          {
+            "ID": "a",
+            "Text": "3"
+          }
+        ],
+        "Two": [
+          {
+            "ID": "a",
+            "Text": "2"
+          }
+        ]
+      },
+      "message": "{\"tree\":{\"0\":{\"s\":[\"\\u003cli\\u003enone\\u003c/li\\u003e\"]},\"1\":{\"d\":[{\"0\":\"a\",\"1\":\"2\"}],\"m\":{\"idKey\":\"0\"},\"s\":0},\"2\":{\"d\":[{\"0\":\"a\",\"1\":\"3\"}],\"m\":{\"idKey\":\"0\"},\"s\":0},\"S\":[[\"\\u003cli data-key=\\\"\",\"\\\"\\u003e\",\"\\u003c/li\\u003e\"]],\"s\":[\"\\u003cdiv\\u003e\",\"\\u003cul\\u003e\",\"\\u003c/ul\\u003e\",\"\\u003cli\\u003elast\\u003c/li\\u003e\\u003c/div\\u003e\"]},\"meta\":{\"success\":true,\"errors\":{},\"capabilities\":[\"progressive_enhancement\"]}}",
+      "html": "<div><li>none</li><ul><li data-key=\"a\">2</li></ul><li data-key=\"a\">3</li><li>last</li></div>"
+    },
+    {
+      "state": {
+        "One": [
+          {
+            "ID": "a",
+            "Text": "1"
+          }
+        ],
+        "Three": [
+          {
+            "ID": "a",
+            "Text": "3"
+          }
+        ],
+        "Two": [
+          {
+            "ID": "a",
+            "Text": "2"
+          }
+        ]
+      },
+      "message": "{\"tree\":{\"0\":{\"d\":[{\"0\":\"a\",\"1\":\"1\"}],\"m\":{\"idKey\":\"0\"},\"s\":[\"\\u003cli data-key=\\\"\",\"\\\"\\u003e\",\"\\u003c/li\\u003e\"]}},\"meta\":{\"success\":true,\"errors\":{},\"action\":\"next\"}}",
+      "html": "<div><li data-key=\"a\">1</li><ul><li data-key=\"a\">2</li></ul><li data-key=\"a\">3</li><li>last</li></div>"
+    }
+  ]
+}

@@ -239,7 +239,8 @@ func (g *templateGenerator) generateRangeItemTemplate(itemShape *StateShape) str
 	var parts []string
 
 	// Generate field references for all fields except ID (which is in the key attribute)
-	for name, ftype := range itemShape.Fields {
+	for _, name := range sorted(itemShape.Fields) {
+		ftype := itemShape.Fields[name]
 		if name == "ID" {
 			continue // ID is in the key attribute
 		}
@@ -284,7 +285,7 @@ func (g *templateGenerator) generateWithConstruct(shape *StateShape, _ int) stri
 
 	// Generate body
 	var parts []string
-	for name := range nestedShape.Fields {
+	for _, name := range sorted(nestedShape.Fields) {
 		parts = append(parts, fmt.Sprintf("<span>{{.%s}}</span>", name))
 	}
 	body := strings.Join(parts, "")

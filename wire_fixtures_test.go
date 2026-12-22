@@ -158,7 +158,8 @@ func checkWireTree(t *testing.T, clone *Template, state any, step int, message s
 	}
 }
 
-// foundCase reads a case that the random test found. Its states are maps.
+// foundCase reads a case that the random test found. Its states are maps, and
+// its name is the name of the file.
 func foundCase(t *testing.T, path string) wireCase {
 	t.Helper()
 	b, err := os.ReadFile(path)
@@ -177,7 +178,7 @@ func foundCase(t *testing.T, path string) wireCase {
 		}
 		steps = append(steps, wireStep[map[string]any]{state, s.InPlace})
 	}
-	return newWireCase(file.Name, file.Template, steps...)
+	return newWireCase(strings.TrimSuffix(filepath.Base(path), ".json"), file.Template, steps...)
 }
 
 func TestWireFixtures(t *testing.T) {
@@ -266,6 +267,29 @@ func wireCases() []wireCase {
 	_, body, _ := strings.Cut(inspectTemplate, "<body>")
 	body, _, _ = strings.Cut(body, "<script")
 
+	table := func(ids ...string) wireTable {
+		text := map[string]string{"a": "1", "b&c": "2", `d"e`: "3", "f'g": "4", "h<i": "5", "j+k": "6", "x>y": "7", "b&c new": "new"}
+		var t wireTable
+		for _, id := range ids {
+			t.Rows = append(t.Rows, wireRow{ID: strings.TrimSuffix(id, " new"), Text: text[id]})
+		}
+		return t
+	}
+	specialKeys := func(name, key string) wireCase {
+		return newWireCase(name, `<ul>{{range .Rows}}<li data-key="`+key+`">{{.Text}}</li>{{end}}</ul>`,
+			page(table("a", "b&c", `d"e`, "f'g", "h<i", "j+k")),
+			inRows(table("j+k", "h<i", "f'g", `d"e`, "b&c", "a")),
+			inRows(table("j+k", "h<i", "f'g", `d"e`, "b&c new", "a")),
+			inRows(table("j+k", "h<i", "x>y", "f'g", `d"e`, "b&c new", "a")),
+			inRows(table("j+k", "h<i", "x>y", "f'g", `d"e`, "a")))
+	}
+	noID := []wireStep[wireTable]{
+		page(wireTable{[]wireRow{{Text: "draft"}, {ID: "a&b", Text: "1"}, {ID: "b", Text: "2"}}}),
+		inRows(wireTable{[]wireRow{{ID: "b", Text: "2"}, {ID: "a&b", Text: "1"}, {Text: "draft"}}}),
+		inRows(wireTable{[]wireRow{{ID: "b", Text: "new"}, {ID: "a&b", Text: "1"}, {Text: "draft 2"}}}),
+		inRows(wireTable{[]wireRow{{ID: "b", Text: "new"}, {Text: "draft 2"}}}),
+	}
+
 	return []wireCase{
 		// The app of the inspect tool, with the five updates of its recording.
 		newWireCase("todo", body,
@@ -273,12 +297,8 @@ func wireCases() []wireCase {
 			inRows(todo(ship, docs)), page(todo())),
 		newWireCase("range-else", `<ul>{{range .A}}<li data-key="{{.}}">{{.}}</li>{{else}}<li>nothing</li>{{end}}</ul>`,
 			page(rows()), page(rows("a")), inRows(rows("a", "b")), page(rows()), page(rows("b", "c"))),
-		newWireCase("quoted-keys", `<ul>{{range .Rows}}<li data-key="{{.ID}}">{{.Text}}</li>{{end}}</ul>`,
-			page(wireTable{[]wireRow{{ID: "a", Text: "1"}, {ID: "b&c", Text: "2"}, {ID: `d"e`, Text: "3"}, {ID: "f'g", Text: "4"}, {ID: "h<i>", Text: "5"}}}),
-			inRows(wireTable{[]wireRow{{ID: "h<i>", Text: "5"}, {ID: "f'g", Text: "4"}, {ID: `d"e`, Text: "3"}, {ID: "b&c", Text: "2"}, {ID: "a", Text: "1"}}}),
-			inRows(wireTable{[]wireRow{{ID: "h<i>", Text: "5"}, {ID: "f'g", Text: "4"}, {ID: `d"e`, Text: "3"}, {ID: "b&c", Text: "new"}, {ID: "a", Text: "1"}}}),
-			inRows(wireTable{[]wireRow{{ID: "h<i>", Text: "5"}, {ID: "x>y", Text: "6"}, {ID: "f'g", Text: "4"}, {ID: `d"e`, Text: "3"}, {ID: "b&c", Text: "new"}, {ID: "a", Text: "1"}}}),
-			inRows(wireTable{[]wireRow{{ID: "h<i>", Text: "5"}, {ID: "x>y", Text: "6"}, {ID: "f'g", Text: "4"}, {ID: `d"e`, Text: "3"}, {ID: "a", Text: "1"}}})),
+		specialKeys("quoted-keys", "{{.ID}}"),
+		specialKeys("composite-key", "row-{{.ID}}"), // _k has the key as written
 		newWireCase("keyless", `<ul>{{range .Rows}}<li>{{.Text}}{{if .Done}} <b>done</b>{{end}}</li>{{end}}</ul>`,
 			page(wireTable{[]wireRow{{Text: "one"}, {Text: "two"}}}), page(wireTable{[]wireRow{{Text: "one"}, {Text: "two"}, {Text: "three"}}}),
 			page(wireTable{[]wireRow{{Text: "one"}, {Text: "two", Done: true}, {Text: "three"}}}), page(wireTable{[]wireRow{{Text: "three"}, {Text: "one"}}})),
@@ -292,21 +312,28 @@ func wireCases() []wireCase {
 		// #623: one update removes a row and moves another.
 		newWireCase("order-and-remove", list,
 			page(rows("a", "b", "c", "d")), inRows(rows("d", "a", "c")), inRows(rows("c", "e", "d"))),
-		// A key that is text and a value: _k has the key as written.
-		newWireCase("composite-key", `<ul>{{range .Rows}}<li data-key="row-{{.ID}}">{{.Text}}</li>{{end}}</ul>`,
-			page(wireTable{[]wireRow{{ID: "a", Text: "1"}, {ID: "b&c", Text: "2"}, {ID: `d"e`, Text: "3"}, {ID: "f'g", Text: "4"}, {ID: "h<i", Text: "5"}, {ID: "j+k", Text: "6"}}}),
-			inRows(wireTable{[]wireRow{{ID: "j+k", Text: "6"}, {ID: "h<i", Text: "5"}, {ID: "f'g", Text: "4"}, {ID: `d"e`, Text: "3"}, {ID: "b&c", Text: "2"}, {ID: "a", Text: "1"}}}),
-			inRows(wireTable{[]wireRow{{ID: "j+k", Text: "6"}, {ID: "h<i", Text: "5"}, {ID: "f'g", Text: "4"}, {ID: `d"e`, Text: "3"}, {ID: "b&c", Text: "new"}, {ID: "a", Text: "1"}}}),
-			inRows(wireTable{[]wireRow{{ID: "j+k", Text: "6"}, {ID: "h<i", Text: "5"}, {ID: "x>y", Text: "7"}, {ID: "f'g", Text: "4"}, {ID: `d"e`, Text: "3"}, {ID: "b&c", Text: "new"}, {ID: "a", Text: "1"}}}),
-			inRows(wireTable{[]wireRow{{ID: "j+k", Text: "6"}, {ID: "h<i", Text: "5"}, {ID: "x>y", Text: "7"}, {ID: "f'g", Text: "4"}, {ID: `d"e`, Text: "3"}, {ID: "a", Text: "1"}}})),
 		// Keys that Go and the browser decode in a different way.
 		newWireCase("odd-keys", `<ul>{{range .A}}<li data-key="{{.}}">x</li>{{end}}</ul>`,
 			page(rows("a", "&amp;", "b\rc", "d\x00e", "/u?a=1&reg=2")), inRows(rows("/u?a=1&reg=2", "d\x00e", "b\rc", "&amp;", "a")), inRows(rows("/u?a=1&reg=2", "&amp;", "a"))),
+		// A row that is not saved has no ID.
+		newWireCase("empty-key", `<ul>{{range .Rows}}<li data-key="{{.ID}}">{{.Text}}</li>{{end}}</ul>`, noID...),
+		newWireCase("empty-key-in-if", `<ul>{{range .Rows}}<li data-key="{{if .ID}}{{.ID}}{{end}}">{{.Text}}</li>{{end}}</ul>`, noID...),
+		// Core cannot send this key, so it sends a hash of the row.
+		newWireCase("list-in-a-key", `<ul>{{range .Groups}}<li data-key="{{range .Items}}{{.}}{{end}}">{{.ID}}</li>{{end}}</ul>`,
+			page(wireNested{[]wireNestedGroup{{"g1", []string{"a", "b"}}, {"g2", []string{"c"}}}}),
+			page(wireNested{[]wireNestedGroup{{"g2", []string{"c"}}, {"g1", []string{"a", "b"}}}}),
+			page(wireNested{[]wireNestedGroup{{"g2", []string{"c", "d"}}}})),
+		// A browser reads the carriage return as a line feed, so two keys are one.
+		newWireCase("merged-keys", `<ul>{{range .Rows}}<li data-key="{{.ID}}">{{.Text}}</li>{{end}}</ul>`,
+			page(wireTable{[]wireRow{{ID: "a", Text: "1"}, {ID: "x\ny", Text: "2"}, {ID: "x\ry", Text: "3"}}}),
+			page(wireTable{[]wireRow{{ID: "x\ry", Text: "3"}, {ID: "x\ny", Text: "2"}, {ID: "a", Text: "1"}}}),
+			page(wireTable{[]wireRow{{ID: "x\ny", Text: "2"}, {ID: "a", Text: "1"}}}),
+			page(wireTable{[]wireRow{{ID: "x\ny", Text: "2"}, {ID: "a", Text: "1"}, {ID: "x\ry", Text: "4"}}})),
 		newWireCase("typed-keys", `<ul>{{range .A}}<li data-key="{{.}}">x</li>{{end}}</ul>`,
 			page(wireMarkup{[]template.HTML{"a", "1&notes", "x<b>y</b>&amp;"}}), inRows(wireMarkup{[]template.HTML{"x<b>y</b>&amp;", "1&notes", "a"}}), inRows(wireMarkup{[]template.HTML{"x<b>y</b>&amp;", "a"}})),
 		// The page has each key two times.
 		newWireCase("two-lists-same-keys", `<div><ul>{{range .A}}<li data-key="{{.}}">{{.}}</li>{{end}}</ul><ol>{{range .B}}<li data-key="{{.}}">{{.}}</li>{{end}}</ol></div>`,
-			page(wireTwo{[]string{"a&b", "z"}, []string{"a&b", "z"}}), inRows(wireTwo{[]string{"z", "a&b"}, []string{"a&b", "z"}})),
+			page(wireTwo{[]string{"a&b", "z"}, []string{"a&b", "z"}}), inRows(wireTwo{[]string{"z", "a&b"}, []string{"a&b", "z"}}), inRows(wireTwo{[]string{"z", "a&b"}, []string{"z", "a&b"}})),
 		// #628: two lists with the same rows, and only one of them in the slot.
 		newWireCase("two-lists-one-slot", `<div>{{if .Grid}}{{range .A}}<b data-key="{{.}}">{{.}}</b>{{end}}{{else}}{{range .A}}<i data-key="{{.}}">{{.}}</i>{{end}}{{end}}</div>`,
 			page(wireSwitch{true, []string{"a", "b"}}), page(wireSwitch{false, []string{"a", "b"}}), inRows(wireSwitch{false, []string{"b", "a"}}), page(wireSwitch{true, []string{"b", "a", "c"}})),

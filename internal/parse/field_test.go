@@ -73,7 +73,7 @@ func TestHandleAction_MissingField(t *testing.T) {
 		t.Fatalf("handleAction failed: %v", err)
 	}
 
-	// Map returns nil for missing keys; valueToString converts nil to ""
+	// Map returns nil for missing keys; the escaper of the slot writes nil as ""
 	if tree.Dynamics[0] != "" {
 		t.Errorf("Expected empty dynamics['0'], got: %v", tree.Dynamics[0])
 	}

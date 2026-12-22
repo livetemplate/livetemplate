@@ -3,7 +3,9 @@ package generators
 
 import (
 	"fmt"
+	"maps"
 	"math/rand"
+	"slices"
 	"strings"
 
 	"pgregory.net/rapid"
@@ -143,16 +145,21 @@ func GenState(shape *StateShape) *rapid.Generator[map[string]any] {
 	})
 }
 
+// sorted gives the names in a fixed order. Rapid can repeat and shorten a
+// failure only when each run draws the values in the same order.
+func sorted[V any](m map[string]V) []string { return slices.Sorted(maps.Keys(m)) }
+
 func genStateFromShape(t *rapid.T, shape *StateShape, depth int) map[string]any {
 	state := make(map[string]any)
 
 	// Generate fields
-	for name, ftype := range shape.Fields {
-		state[name] = genFieldValue(t, ftype, name)
+	for _, name := range sorted(shape.Fields) {
+		state[name] = genFieldValue(t, shape.Fields[name], name)
 	}
 
 	// Generate slices
-	for name, sshape := range shape.Slices {
+	for _, name := range sorted(shape.Slices) {
+		sshape := shape.Slices[name]
 		length := rapid.IntRange(sshape.MinLen, sshape.MaxLen).Draw(t, name+"_len")
 		items := make([]map[string]any, length)
 		for i := 0; i < length; i++ {
@@ -169,8 +176,8 @@ func genStateFromShape(t *rapid.T, shape *StateShape, depth int) map[string]any 
 	}
 
 	// Generate nested shapes
-	for name, nested := range shape.Nested {
-		state[name] = genStateFromShape(t, nested, depth+1)
+	for _, name := range sorted(shape.Nested) {
+		state[name] = genStateFromShape(t, shape.Nested[name], depth+1)
 	}
 
 	return state
@@ -243,12 +250,13 @@ func genStateSimple(rng *rand.Rand, shape *StateShape, depth int) map[string]any
 	state := make(map[string]any)
 
 	// Generate fields
-	for name, ftype := range shape.Fields {
-		state[name] = genFieldValueSimple(rng, ftype, name)
+	for _, name := range sorted(shape.Fields) {
+		state[name] = genFieldValueSimple(rng, shape.Fields[name], name)
 	}
 
 	// Generate slices
-	for name, sshape := range shape.Slices {
+	for _, name := range sorted(shape.Slices) {
+		sshape := shape.Slices[name]
 		length := sshape.MinLen + rng.Intn(sshape.MaxLen-sshape.MinLen+1)
 		items := make([]map[string]any, length)
 		for i := 0; i < length; i++ {
@@ -260,8 +268,8 @@ func genStateSimple(rng *rand.Rand, shape *StateShape, depth int) map[string]any
 	}
 
 	// Generate nested
-	for name, nested := range shape.Nested {
-		state[name] = genStateSimple(rng, nested, depth+1)
+	for _, name := range sorted(shape.Nested) {
+		state[name] = genStateSimple(rng, shape.Nested[name], depth+1)
 	}
 
 	return state

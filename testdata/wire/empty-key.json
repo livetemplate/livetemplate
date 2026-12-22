@@ -1,0 +1,96 @@
+{
+  "name": "empty-key",
+  "template": "<ul>{{range .Rows}}<li data-key=\"{{.ID}}\">{{.Text}}</li>{{end}}</ul>",
+  "steps": [
+    {
+      "state": {
+        "Rows": [
+          {
+            "ID": "",
+            "Text": "draft",
+            "Done": false
+          },
+          {
+            "ID": "a\u0026b",
+            "Text": "1",
+            "Done": false
+          },
+          {
+            "ID": "b",
+            "Text": "2",
+            "Done": false
+          }
+        ]
+      },
+      "message": "{\"tree\":{\"0\":{\"d\":[{\"0\":\"\",\"1\":\"draft\"},{\"0\":\"a\\u0026amp;b\",\"1\":\"1\"},{\"0\":\"b\",\"1\":\"2\"}],\"m\":{\"idKey\":\"0\"},\"s\":[\"\\u003cli data-key=\\\"\",\"\\\"\\u003e\",\"\\u003c/li\\u003e\"]},\"s\":[\"\\u003cul\\u003e\",\"\\u003c/ul\\u003e\"]},\"meta\":{\"success\":true,\"errors\":{},\"capabilities\":[\"progressive_enhancement\"]}}",
+      "html": "<ul><li data-key=\"\">draft</li><li data-key=\"a&amp;b\">1</li><li data-key=\"b\">2</li></ul>"
+    },
+    {
+      "state": {
+        "Rows": [
+          {
+            "ID": "b",
+            "Text": "2",
+            "Done": false
+          },
+          {
+            "ID": "a\u0026b",
+            "Text": "1",
+            "Done": false
+          },
+          {
+            "ID": "",
+            "Text": "draft",
+            "Done": false
+          }
+        ]
+      },
+      "message": "{\"tree\":{\"0\":[[\"o\",[\"b\",\"a\\u0026amp;b\",\"\"]]]},\"meta\":{\"success\":true,\"errors\":{},\"action\":\"next\"}}",
+      "html": "<ul><li data-key=\"b\">2</li><li data-key=\"a&amp;b\">1</li><li data-key=\"\">draft</li></ul>",
+      "inPlace": true
+    },
+    {
+      "state": {
+        "Rows": [
+          {
+            "ID": "b",
+            "Text": "new",
+            "Done": false
+          },
+          {
+            "ID": "a\u0026b",
+            "Text": "1",
+            "Done": false
+          },
+          {
+            "ID": "",
+            "Text": "draft 2",
+            "Done": false
+          }
+        ]
+      },
+      "message": "{\"tree\":{\"0\":[[\"u\",\"b\",{\"1\":\"new\"}],[\"u\",\"\",{\"1\":\"draft 2\"}]]},\"meta\":{\"success\":true,\"errors\":{},\"action\":\"next\"}}",
+      "html": "<ul><li data-key=\"b\">new</li><li data-key=\"a&amp;b\">1</li><li data-key=\"\">draft 2</li></ul>",
+      "inPlace": true
+    },
+    {
+      "state": {
+        "Rows": [
+          {
+            "ID": "b",
+            "Text": "new",
+            "Done": false
+          },
+          {
+            "ID": "",
+            "Text": "draft 2",
+            "Done": false
+          }
+        ]
+      },
+      "message": "{\"tree\":{\"0\":[[\"r\",\"a\\u0026amp;b\"]]},\"meta\":{\"success\":true,\"errors\":{},\"action\":\"next\"}}",
+      "html": "<ul><li data-key=\"b\">new</li><li data-key=\"\">draft 2</li></ul>",
+      "inPlace": true
+    }
+  ]
+}

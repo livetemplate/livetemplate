@@ -1,0 +1,34 @@
+{
+  "name": "found-row-moves-into-the-list-before-it",
+  "template": "<div><ul>{{range .One}}<li data-key=\"{{.ID}}\">{{.Text}}</li>{{end}}</ul>{{if .More}}{{range .Two}}<li data-key=\"{{.ID}}\">{{.Text}}</li>{{end}}<p>more</p>{{end}}</div>",
+  "steps": [
+    {
+      "state": {
+        "More": true,
+        "One": [],
+        "Two": [
+          {
+            "ID": "a",
+            "Text": "1"
+          }
+        ]
+      },
+      "message": "{\"tree\":{\"0\":{\"d\":[],\"s\":[\"\"]},\"1\":{\"0\":{\"d\":[{\"0\":\"a\",\"1\":\"1\"}],\"m\":{\"idKey\":\"0\"},\"s\":[\"\\u003cli data-key=\\\"\",\"\\\"\\u003e\",\"\\u003c/li\\u003e\"]},\"s\":[\"\",\"\\u003cp\\u003emore\\u003c/p\\u003e\"]},\"s\":[\"\\u003cdiv\\u003e\\u003cul\\u003e\",\"\\u003c/ul\\u003e\",\"\\u003c/div\\u003e\"]},\"meta\":{\"success\":true,\"errors\":{},\"capabilities\":[\"progressive_enhancement\"]}}",
+      "html": "<div><ul></ul><li data-key=\"a\">1</li><p>more</p></div>"
+    },
+    {
+      "state": {
+        "More": false,
+        "One": [
+          {
+            "ID": "a",
+            "Text": "1"
+          }
+        ],
+        "Two": []
+      },
+      "message": "{\"tree\":{\"0\":[[\"a\",[{\"0\":\"a\",\"1\":\"1\"}],[\"\\u003cli data-key=\\\"\",\"\\\"\\u003e\",\"\\u003c/li\\u003e\"],{\"idKey\":\"0\"}]],\"1\":\"\"},\"meta\":{\"success\":true,\"errors\":{},\"action\":\"next\"}}",
+      "html": "<div><ul><li data-key=\"a\">1</li></ul></div>"
+    }
+  ]
+}

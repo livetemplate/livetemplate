@@ -1,0 +1,37 @@
+{
+  "name": "found-first-row-with-the-key-of-another-list",
+  "template": "<div><ul>{{range .One}}<li data-key=\"{{.ID}}\">{{.Text}}</li>{{end}}</ul>{{range .Two}}<li data-key=\"{{.ID}}\">{{.Text}}</li>{{end}}</div>",
+  "steps": [
+    {
+      "state": {
+        "One": [],
+        "Two": [
+          {
+            "ID": "b",
+            "Text": "2"
+          }
+        ]
+      },
+      "message": "{\"tree\":{\"0\":{\"d\":[],\"s\":[\"\"]},\"1\":{\"d\":[{\"0\":\"b\",\"1\":\"2\"}],\"m\":{\"idKey\":\"0\"},\"s\":[\"\\u003cli data-key=\\\"\",\"\\\"\\u003e\",\"\\u003c/li\\u003e\"]},\"s\":[\"\\u003cdiv\\u003e\\u003cul\\u003e\",\"\\u003c/ul\\u003e\",\"\\u003c/div\\u003e\"]},\"meta\":{\"success\":true,\"errors\":{},\"capabilities\":[\"progressive_enhancement\"]}}",
+      "html": "<div><ul></ul><li data-key=\"b\">2</li></div>"
+    },
+    {
+      "state": {
+        "One": [
+          {
+            "ID": "b",
+            "Text": "1"
+          }
+        ],
+        "Two": [
+          {
+            "ID": "b",
+            "Text": "2"
+          }
+        ]
+      },
+      "message": "{\"tree\":{\"0\":[[\"a\",[{\"0\":\"b\",\"1\":\"1\"}],[\"\\u003cli data-key=\\\"\",\"\\\"\\u003e\",\"\\u003c/li\\u003e\"],{\"idKey\":\"0\"}]]},\"meta\":{\"success\":true,\"errors\":{},\"action\":\"next\"}}",
+      "html": "<div><ul><li data-key=\"b\">1</li></ul><li data-key=\"b\">2</li></div>"
+    }
+  ]
+}

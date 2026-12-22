@@ -52,6 +52,9 @@ interface TreeNode {
 
   // Metadata (for item key identification)
   "m"?: { idKey: string };
+
+  // Row of a list only: the key, when no single slot holds it (§3.4)
+  "_k"?: string;
 }
 ```
 
@@ -67,7 +70,7 @@ interface TreeNode {
 }
 ```
 
-The TreeNode serializes to a flat JSON object. Custom JSON marshaling ensures that `Dynamics` entries merge into the top-level object alongside reserved keys (`"s"`, `"d"`, `"f"`, `"m"`).
+The TreeNode serializes to a flat JSON object. Custom JSON marshaling ensures that `Dynamics` entries merge into the top-level object alongside reserved keys (`"s"`, `"d"`, `"f"`, `"m"`, `"_k"`).
 
 #### Rules:
 1. The `"s"` key MUST contain an array of strings representing static HTML/text segments, or, on the wire, an integer index into the message's statics table (§2.5)
@@ -360,11 +363,11 @@ Item keys are detected by scanning the range statics for key attributes. The fol
 
 The position in the statics array where the attribute is found determines which dynamic slot contains the item key. For example, if `data-key="` appears in `statics[0]`, then `dynamics["0"]` is the key.
 
-**Key on the row**: When the key is not the whole value of one slot, for example `data-key="row-{{.ID}}"`, each row carries it in the field `"_k"`, and `"m"` is `{"idKey": "_k"}`.
+**Key on the row**: Each row carries its key in the field `"_k"`, and `"m"` is `{"idKey": "_k"}`, in two cases. The key is not the whole value of one slot, for example `data-key="row-{{.ID}}"`. Or the keyed element is inside an `{{if}}`, `{{with}}` or `{{template}}` of the row. In such a list, a row without `"_k"` has the empty key.
 
-**Form of a key**: A key in an operation and in `"_k"` MUST be the text of the attribute as the HTML source has it: the key `a&b` is sent as `a&amp;b`. The sender MUST NOT decode it. A receiver compares it as text with the keys of its tree. To find the row on the page, a receiver MUST decode it as an HTML attribute value, with the rules of the browser.
+**Form of a key**: A key that comes from an attribute, in an operation and in `"_k"`, MUST be the text of the attribute as the HTML source has it: the key `a&b` is sent as `a&amp;b`. The sender MUST NOT decode it. A receiver compares it as text with the keys of its tree. To find the row on the page, a receiver MUST decode it as an HTML attribute value, with the rules of the browser.
 
-**Content-based hashing fallback**: If no key attribute is found in the statics, a content-based hash (FNV-1a, 12 hex characters) is generated from the item's dynamic values. It is in `"_k"` too, and the page has no such key. This provides stable keys for items without explicit key attributes, but note that any content change will produce a new hash, resulting in remove+insert operations rather than updates. For best performance, use explicit key attributes (e.g., `data-key`).
+**Content-based hashing fallback**: If the rows have no key attribute, a content-based hash (FNV-1a, 12 hex characters) is generated from the item's dynamic values. It is in `"_k"` too, and it is on no element of the page. This provides stable keys for items without explicit key attributes, but note that any content change will produce a new hash, resulting in remove+insert operations rather than updates. For best performance, use explicit key attributes (e.g., `data-key`).
 
 #### Append Operation
 Format: `["a", items, statics]` or `["a", items, statics, metadata]`
@@ -697,6 +700,10 @@ Range operations are set directly at the dynamic position (not wrapped in a `{"d
         "idKey": { "type": "string" }
       },
       "description": "Metadata for item key identification"
+    },
+    "_k": {
+      "type": "string",
+      "description": "Key of a list row (§3.4)"
     }
   },
   "patternProperties": {

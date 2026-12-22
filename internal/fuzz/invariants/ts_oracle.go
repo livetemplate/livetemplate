@@ -35,9 +35,8 @@ type TypeScriptOracleRequest struct {
 
 // TypeScriptOracleResponse is received from the oracle server.
 type TypeScriptOracleResponse struct {
-	HTML  string `json:"html"`
-	Tree  any    `json:"tree"`
-	Error string `json:"error"`
+	HTML string `json:"html"`
+	Tree any    `json:"tree"`
 }
 
 // ErrOracleClosed is returned when trying to use a closed oracle.
@@ -92,133 +91,107 @@ func NewTypeScriptOracle(clientDir string) (*TypeScriptOracle, error) {
 // ApplyDiff sends a request to the persistent Node.js process and returns the result.
 // This is equivalent to calling ApplyDiff in the Go oracle but uses the real TypeScript client.
 func (o *TypeScriptOracle) ApplyDiff(oldTree, diffTree *build.TreeNode) (*TypeScriptOracleResponse, error) {
-	o.mu.Lock()
-	defer o.mu.Unlock()
-
-	if o.closed {
-		return nil, ErrOracleClosed
-	}
-
-	// Convert trees to maps for JSON serialization
-	request := TypeScriptOracleRequest{
-		OldTree: TreeToMap(oldTree),
-		Diff:    TreeToMap(diffTree),
-	}
-
-	// Send request as JSON line
-	requestBytes, err := json.Marshal(request)
-	if err != nil {
-		return nil, fmt.Errorf("marshaling request: %w", err)
-	}
-
-	if _, err := o.stdin.Write(append(requestBytes, '\n')); err != nil {
-		return nil, fmt.Errorf("writing request: %w", err)
-	}
-
-	// Read response line with timeout
-	responseChan := make(chan struct {
-		line []byte
-		err  error
-	}, 1)
-
-	go func() {
-		line, err := o.stdout.ReadBytes('\n')
-		responseChan <- struct {
-			line []byte
-			err  error
-		}{line, err}
-	}()
-
-	select {
-	case result := <-responseChan:
-		if result.err != nil {
-			// Try to read stderr for more context
-			stderrBytes := make([]byte, 4096)
-			n, _ := o.stderr.Read(stderrBytes)
-			stderrMsg := ""
-			if n > 0 {
-				stderrMsg = string(stderrBytes[:n])
-			}
-			return nil, fmt.Errorf("reading response: %w (stderr: %s)", result.err, stderrMsg)
-		}
-
-		var response TypeScriptOracleResponse
-		if err := json.Unmarshal(result.line, &response); err != nil {
-			return nil, fmt.Errorf("parsing response: %w (raw: %s)", err, string(result.line))
-		}
-
-		if response.Error != "" {
-			return nil, fmt.Errorf("TypeScript oracle error: %s", response.Error)
-		}
-
-		return &response, nil
-
-	case <-time.After(10 * time.Second):
-		return nil, errors.New("timeout waiting for oracle response")
-	}
+	return o.ApplyDiffRaw(TreeToMap(oldTree), TreeToMap(diffTree))
 }
 
 // ApplyDiffRaw sends raw map data to the oracle (for cases where trees are already converted).
 func (o *TypeScriptOracle) ApplyDiffRaw(oldTree, diffTree map[string]any) (*TypeScriptOracleResponse, error) {
+	var response TypeScriptOracleResponse
+	if err := o.request(TypeScriptOracleRequest{OldTree: oldTree, Diff: diffTree}, &response); err != nil {
+		return nil, err
+	}
+	return &response, nil
+}
+
+// Session is the whole client with one page.
+type Session struct {
+	o  *TypeScriptOracle
+	id int
+}
+
+// SessionResult is what the client did with a message.
+type SessionResult struct {
+	Page     string   `json:"page"`     // the HTML of the page
+	HTML     string   `json:"html"`     // the HTML that the client rebuilds from its tree
+	Want     string   `json:"want"`     // the expected HTML, from the same parser
+	InPlace  int      `json:"inPlace"`  // the lists that changed only their rows, or -1 when the client began with the rows and then compared the whole page
+	Warnings []string `json:"warnings"` // what the client logged
+	Errors   []string `json:"errors"`
+}
+
+// ErrNoSession says that the client is too old for a session.
+var ErrNoSession = errors.New("the client's oracle-server.js has no session: it needs a client after v0.39.8")
+
+// OpenSession opens a page with this HTML in the live part.
+func (o *TypeScriptOracle) OpenSession(html string) (*Session, error) {
+	if _, err := os.Stat(filepath.Join(o.clientDir, "oracle-session.js")); err != nil {
+		return nil, ErrNoSession
+	}
+	var response struct{ Session int }
+	err := o.request(map[string]any{"open": html}, &response)
+	return &Session{o, response.Session}, err
+}
+
+// Apply gives the client a message of the server.
+func (s *Session) Apply(message json.RawMessage, want string) (*SessionResult, error) {
+	var result SessionResult
+	err := s.o.request(map[string]any{"session": s.id, "message": message, "want": want}, &result)
+	return &result, err
+}
+
+// Close removes the page.
+func (s *Session) Close() error {
+	return s.o.request(map[string]any{"session": s.id, "close": true}, &struct{}{})
+}
+
+// request sends one JSON line to the Node.js process, and reads one.
+func (o *TypeScriptOracle) request(request, response any) error {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 
 	if o.closed {
-		return nil, ErrOracleClosed
+		return ErrOracleClosed
 	}
-
-	request := TypeScriptOracleRequest{
-		OldTree: oldTree,
-		Diff:    diffTree,
-	}
-
 	requestBytes, err := json.Marshal(request)
 	if err != nil {
-		return nil, fmt.Errorf("marshaling request: %w", err)
+		return fmt.Errorf("marshaling request: %w", err)
 	}
-
 	if _, err := o.stdin.Write(append(requestBytes, '\n')); err != nil {
-		return nil, fmt.Errorf("writing request: %w", err)
+		return fmt.Errorf("writing request: %w", err)
 	}
 
-	responseChan := make(chan struct {
+	type answer struct {
 		line []byte
 		err  error
-	}, 1)
-
+	}
+	answers := make(chan answer, 1)
 	go func() {
 		line, err := o.stdout.ReadBytes('\n')
-		responseChan <- struct {
-			line []byte
-			err  error
-		}{line, err}
+		answers <- answer{line, err}
 	}()
 
 	select {
-	case result := <-responseChan:
-		if result.err != nil {
+	case a := <-answers:
+		if a.err != nil {
+			// Try to read stderr for more context
 			stderrBytes := make([]byte, 4096)
 			n, _ := o.stderr.Read(stderrBytes)
-			stderrMsg := ""
-			if n > 0 {
-				stderrMsg = string(stderrBytes[:n])
-			}
-			return nil, fmt.Errorf("reading response: %w (stderr: %s)", result.err, stderrMsg)
+			return fmt.Errorf("reading response: %w (stderr: %s)", a.err, stderrBytes[:n])
 		}
-
-		var response TypeScriptOracleResponse
-		if err := json.Unmarshal(result.line, &response); err != nil {
-			return nil, fmt.Errorf("parsing response: %w (raw: %s)", err, string(result.line))
+		var failed struct{ Error string }
+		if err := json.Unmarshal(a.line, &failed); err != nil {
+			return fmt.Errorf("parsing response: %w (raw: %s)", err, a.line)
 		}
-
-		if response.Error != "" {
-			return nil, fmt.Errorf("TypeScript oracle error: %s", response.Error)
+		if failed.Error != "" {
+			return fmt.Errorf("TypeScript oracle error: %s", failed.Error)
 		}
-
-		return &response, nil
-
+		return json.Unmarshal(a.line, response)
 	case <-time.After(10 * time.Second):
-		return nil, errors.New("timeout waiting for oracle response")
+		// The goroutine still waits for this answer, and would take the next one.
+		o.closed = true
+		_ = o.process.Process.Kill()
+		_ = o.process.Wait()
+		return errors.New("timeout waiting for oracle response, so the oracle is stopped")
 	}
 }
 

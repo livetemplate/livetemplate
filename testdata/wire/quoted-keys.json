@@ -26,20 +26,30 @@
             "Done": false
           },
           {
-            "ID": "h\u003ci\u003e",
+            "ID": "h\u003ci",
             "Text": "5",
+            "Done": false
+          },
+          {
+            "ID": "j+k",
+            "Text": "6",
             "Done": false
           }
         ]
       },
-      "message": "{\"tree\":{\"0\":{\"d\":[{\"0\":\"a\",\"1\":\"1\"},{\"0\":\"b\\u0026amp;c\",\"1\":\"2\"},{\"0\":\"d\\u0026#34;e\",\"1\":\"3\"},{\"0\":\"f\\u0026#39;g\",\"1\":\"4\"},{\"0\":\"h\\u0026lt;i\\u0026gt;\",\"1\":\"5\"}],\"m\":{\"idKey\":\"0\"},\"s\":[\"\\u003cli data-key=\\\"\",\"\\\"\\u003e\",\"\\u003c/li\\u003e\"]},\"s\":[\"\\u003cul\\u003e\",\"\\u003c/ul\\u003e\"]},\"meta\":{\"success\":true,\"errors\":{},\"capabilities\":[\"progressive_enhancement\"]}}",
-      "html": "<ul><li data-key=\"a\">1</li><li data-key=\"b&amp;c\">2</li><li data-key=\"d&#34;e\">3</li><li data-key=\"f&#39;g\">4</li><li data-key=\"h&lt;i&gt;\">5</li></ul>"
+      "message": "{\"tree\":{\"0\":{\"d\":[{\"0\":\"a\",\"1\":\"1\"},{\"0\":\"b\\u0026amp;c\",\"1\":\"2\"},{\"0\":\"d\\u0026#34;e\",\"1\":\"3\"},{\"0\":\"f\\u0026#39;g\",\"1\":\"4\"},{\"0\":\"h\\u0026lt;i\",\"1\":\"5\"},{\"0\":\"j\\u0026#43;k\",\"1\":\"6\"}],\"m\":{\"idKey\":\"0\"},\"s\":[\"\\u003cli data-key=\\\"\",\"\\\"\\u003e\",\"\\u003c/li\\u003e\"]},\"s\":[\"\\u003cul\\u003e\",\"\\u003c/ul\\u003e\"]},\"meta\":{\"success\":true,\"errors\":{},\"capabilities\":[\"progressive_enhancement\"]}}",
+      "html": "<ul><li data-key=\"a\">1</li><li data-key=\"b&amp;c\">2</li><li data-key=\"d&#34;e\">3</li><li data-key=\"f&#39;g\">4</li><li data-key=\"h&lt;i\">5</li><li data-key=\"j&#43;k\">6</li></ul>"
     },
     {
       "state": {
         "Rows": [
           {
-            "ID": "h\u003ci\u003e",
+            "ID": "j+k",
+            "Text": "6",
+            "Done": false
+          },
+          {
+            "ID": "h\u003ci",
             "Text": "5",
             "Done": false
           },
@@ -65,15 +75,20 @@
           }
         ]
       },
-      "message": "{\"tree\":{\"0\":[[\"o\",[\"h\\u0026lt;i\\u0026gt;\",\"f\\u0026#39;g\",\"d\\u0026#34;e\",\"b\\u0026amp;c\",\"a\"]]]},\"meta\":{\"success\":true,\"errors\":{},\"action\":\"next\"}}",
-      "html": "<ul><li data-key=\"h&lt;i&gt;\">5</li><li data-key=\"f&#39;g\">4</li><li data-key=\"d&#34;e\">3</li><li data-key=\"b&amp;c\">2</li><li data-key=\"a\">1</li></ul>",
+      "message": "{\"tree\":{\"0\":[[\"o\",[\"j\\u0026#43;k\",\"h\\u0026lt;i\",\"f\\u0026#39;g\",\"d\\u0026#34;e\",\"b\\u0026amp;c\",\"a\"]]]},\"meta\":{\"success\":true,\"errors\":{},\"action\":\"next\"}}",
+      "html": "<ul><li data-key=\"j&#43;k\">6</li><li data-key=\"h&lt;i\">5</li><li data-key=\"f&#39;g\">4</li><li data-key=\"d&#34;e\">3</li><li data-key=\"b&amp;c\">2</li><li data-key=\"a\">1</li></ul>",
       "inPlace": true
     },
     {
       "state": {
         "Rows": [
           {
-            "ID": "h\u003ci\u003e",
+            "ID": "j+k",
+            "Text": "6",
+            "Done": false
+          },
+          {
+            "ID": "h\u003ci",
             "Text": "5",
             "Done": false
           },
@@ -100,20 +115,25 @@
         ]
       },
       "message": "{\"tree\":{\"0\":[[\"u\",\"b\\u0026amp;c\",{\"1\":\"new\"}]]},\"meta\":{\"success\":true,\"errors\":{},\"action\":\"next\"}}",
-      "html": "<ul><li data-key=\"h&lt;i&gt;\">5</li><li data-key=\"f&#39;g\">4</li><li data-key=\"d&#34;e\">3</li><li data-key=\"b&amp;c\">new</li><li data-key=\"a\">1</li></ul>",
+      "html": "<ul><li data-key=\"j&#43;k\">6</li><li data-key=\"h&lt;i\">5</li><li data-key=\"f&#39;g\">4</li><li data-key=\"d&#34;e\">3</li><li data-key=\"b&amp;c\">new</li><li data-key=\"a\">1</li></ul>",
       "inPlace": true
     },
     {
       "state": {
         "Rows": [
           {
-            "ID": "h\u003ci\u003e",
+            "ID": "j+k",
+            "Text": "6",
+            "Done": false
+          },
+          {
+            "ID": "h\u003ci",
             "Text": "5",
             "Done": false
           },
           {
             "ID": "x\u003ey",
-            "Text": "6",
+            "Text": "7",
             "Done": false
           },
           {
@@ -138,21 +158,26 @@
           }
         ]
       },
-      "message": "{\"tree\":{\"0\":[[\"i\",\"h\\u0026lt;i\\u0026gt;\",{\"0\":\"x\\u0026gt;y\",\"1\":\"6\"}]]},\"meta\":{\"success\":true,\"errors\":{},\"action\":\"next\"}}",
-      "html": "<ul><li data-key=\"h&lt;i&gt;\">5</li><li data-key=\"x&gt;y\">6</li><li data-key=\"f&#39;g\">4</li><li data-key=\"d&#34;e\">3</li><li data-key=\"b&amp;c\">new</li><li data-key=\"a\">1</li></ul>",
+      "message": "{\"tree\":{\"0\":[[\"i\",\"h\\u0026lt;i\",{\"0\":\"x\\u0026gt;y\",\"1\":\"7\"}]]},\"meta\":{\"success\":true,\"errors\":{},\"action\":\"next\"}}",
+      "html": "<ul><li data-key=\"j&#43;k\">6</li><li data-key=\"h&lt;i\">5</li><li data-key=\"x&gt;y\">7</li><li data-key=\"f&#39;g\">4</li><li data-key=\"d&#34;e\">3</li><li data-key=\"b&amp;c\">new</li><li data-key=\"a\">1</li></ul>",
       "inPlace": true
     },
     {
       "state": {
         "Rows": [
           {
-            "ID": "h\u003ci\u003e",
+            "ID": "j+k",
+            "Text": "6",
+            "Done": false
+          },
+          {
+            "ID": "h\u003ci",
             "Text": "5",
             "Done": false
           },
           {
             "ID": "x\u003ey",
-            "Text": "6",
+            "Text": "7",
             "Done": false
           },
           {
@@ -173,7 +198,7 @@
         ]
       },
       "message": "{\"tree\":{\"0\":[[\"r\",\"b\\u0026amp;c\"]]},\"meta\":{\"success\":true,\"errors\":{},\"action\":\"next\"}}",
-      "html": "<ul><li data-key=\"h&lt;i&gt;\">5</li><li data-key=\"x&gt;y\">6</li><li data-key=\"f&#39;g\">4</li><li data-key=\"d&#34;e\">3</li><li data-key=\"a\">1</li></ul>",
+      "html": "<ul><li data-key=\"j&#43;k\">6</li><li data-key=\"h&lt;i\">5</li><li data-key=\"x&gt;y\">7</li><li data-key=\"f&#39;g\">4</li><li data-key=\"d&#34;e\">3</li><li data-key=\"a\">1</li></ul>",
       "inPlace": true
     }
   ]

@@ -2,6 +2,7 @@ package diff
 
 import (
 	"regexp"
+	"slices"
 
 	"github.com/livetemplate/livetemplate/internal/build"
 	"github.com/livetemplate/livetemplate/internal/keys"
@@ -62,10 +63,27 @@ func getItemKeyWithPos(item interface{}, keyPos int) (string, bool) {
 				// (a&#34;b). Only the browser decodes it, with its own parser.
 				return keyStr, true
 			}
+			if hasNoText(key) {
+				return "", true // Build leaves out a whole key that is empty
+			}
 		}
 	}
 
 	return GenerateItemHash(itemNode), true
+}
+
+// hasNoText reports a nested node that writes nothing.
+func hasNoText(v interface{}) bool {
+	switch v := v.(type) {
+	case nil:
+		return true
+	case string:
+		return v == ""
+	case *TreeNode:
+		return !v.HasRange() && !slices.ContainsFunc(v.Statics, func(s string) bool { return s != "" }) &&
+			!slices.ContainsFunc(v.Dynamics, func(d interface{}) bool { return !hasNoText(d) })
+	}
+	return false
 }
 
 // GenerateItemHash creates a stable hash for a range item based on its content.

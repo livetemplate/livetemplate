@@ -1,0 +1,63 @@
+{
+  "name": "list-in-a-key",
+  "template": "<ul>{{range .Groups}}<li data-key=\"{{range .Items}}{{.}}{{end}}\">{{.ID}}</li>{{end}}</ul>",
+  "steps": [
+    {
+      "state": {
+        "Groups": [
+          {
+            "ID": "g1",
+            "Items": [
+              "a",
+              "b"
+            ]
+          },
+          {
+            "ID": "g2",
+            "Items": [
+              "c"
+            ]
+          }
+        ]
+      },
+      "message": "{\"tree\":{\"0\":{\"d\":[{\"0\":{\"d\":[{\"0\":\"a\",\"_k\":\"b5194657e902\"},{\"0\":\"b\",\"_k\":\"b515e057e8ff\"}],\"m\":{\"idKey\":\"_k\"},\"s\":0},\"1\":\"g1\",\"_k\":\"0bd219073d2d\"},{\"0\":{\"d\":[{\"0\":\"c\",\"_k\":\"b5127e57e8fd\"}],\"m\":{\"idKey\":\"_k\"},\"s\":0},\"1\":\"g2\",\"_k\":\"7283409127f9\"}],\"m\":{\"idKey\":\"_k\"},\"s\":[\"\\u003cli data-key=\\\"\",\"\\\"\\u003e\",\"\\u003c/li\\u003e\"]},\"S\":[[\"\",\"\"]],\"s\":[\"\\u003cul\\u003e\",\"\\u003c/ul\\u003e\"]},\"meta\":{\"success\":true,\"errors\":{},\"capabilities\":[\"progressive_enhancement\"]}}",
+      "html": "<ul><li data-key=\"ab\">g1</li><li data-key=\"c\">g2</li></ul>"
+    },
+    {
+      "state": {
+        "Groups": [
+          {
+            "ID": "g2",
+            "Items": [
+              "c"
+            ]
+          },
+          {
+            "ID": "g1",
+            "Items": [
+              "a",
+              "b"
+            ]
+          }
+        ]
+      },
+      "message": "{\"tree\":{\"0\":[[\"o\",[\"7283409127f9\",\"0bd219073d2d\"]]]},\"meta\":{\"success\":true,\"errors\":{},\"action\":\"next\"}}",
+      "html": "<ul><li data-key=\"c\">g2</li><li data-key=\"ab\">g1</li></ul>"
+    },
+    {
+      "state": {
+        "Groups": [
+          {
+            "ID": "g2",
+            "Items": [
+              "c",
+              "d"
+            ]
+          }
+        ]
+      },
+      "message": "{\"tree\":{\"0\":[[\"r\",\"0bd219073d2d\"],[\"r\",\"7283409127f9\"],[\"p\",[{\"0\":{\"d\":[{\"0\":\"c\",\"_k\":\"b5127e57e8fd\"},{\"0\":\"d\",\"_k\":\"b50ed857e8f9\"}],\"m\":{\"idKey\":\"_k\"},\"s\":[\"\",\"\"]},\"1\":\"g2\",\"_k\":\"1743da3a0798\"}]]]},\"meta\":{\"success\":true,\"errors\":{},\"action\":\"next\"}}",
+      "html": "<ul><li data-key=\"cd\">g2</li></ul>"
+    }
+  ]
+}
