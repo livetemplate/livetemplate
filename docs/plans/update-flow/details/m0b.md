@@ -112,7 +112,7 @@ The brief's decisions of 2026-12-20 stay. M0b is its own step after M0, and the 
   because: `go run` writes no `vcs.revision`.
 - The always-on copy is a systemd user service with `Restart=always`, as an existing demo service on the same machine does. It listens only on the private network address, at port 8091. A timer looks at main of core and the client every 5 minutes with `git ls-remote` over HTTPS, and rebuilds when a commit changed.
   alternative: update by hand after each merge.
-  because: a person forgets a manual update, and the page then shows old commits. The timer uses HTTPS because it has no SSH agent. Its clones are outside the code folder of the owner, because that folder holds other worktrees and a `go.work`.
+  because: a person forgets a manual update, and the page then shows old commits. While the work stays local, the timer looks at the local branch `m0b` in place of main of core (the owner's yes of 2026-12-22). Two variables at the top of the update script change this back. The timer uses HTTPS because it has no SSH agent. Its clones are outside the code folder of the owner, because that folder holds other worktrees and a `go.work`.
 
 ## Files
 
@@ -121,7 +121,7 @@ The brief's decisions of 2026-12-20 stay. M0b is its own step after M0, and the 
 - (A) `e2e/inspect/chrome_test.go :: startChrome`: Chrome in Docker on a free port, as lvt `testing/chrome.go :: StartDockerChromeOnFreePort` does, with the name prefix `inspect-e2e-chrome-`. It removes only its own container.
 - (A) `e2e/inspect/streams_test.go :: streams`: it keeps the console lines and the WebSocket frames of a tab, less ping and pong. `dumpOnFailure` prints them, the server log and the HTML when a test fails. The server log is a `func() string`, so Phase C passes the output of the child process.
 - (C) `e2e/inspect/saved_test.go :: TestSavedBug622, TestLivePage, TestStagesShowTheirOwnValue, TestClientBundle`.
-- (D, E) `e2e/inspect/contract_test.go :: TestContract` (D), `TestRunningCopy` (E, new?).
+- (D, E) `e2e/inspect/contract_test.go :: TestContract` (D), `TestRunningCopy` (E).
 - (B) `inspect/contract.go`: the types under [Contract](#contract).
 - (D) `inspect/stages.go`, `stages.json`: `Stages()`, the 13 stages and 120 rules of core and the client. They were in `inspect/exampleapp/data/catalogue.json` until Phase D. `NewRecorder` uses them when the app gives none, so the page works for each app.
 - (B) `inspect/lines.go`, `lines_test.go`: the table, `TestLinesHaveOneField`, `TestDoneMilestoneHasNoRedLine`, `TestRoadmapTable`.
@@ -216,12 +216,12 @@ The brief's decisions of 2026-12-20 stay. M0b is its own step after M0, and the 
 - Learn, Phase D: the judge tests planted one wrong value, which was wrong in each field. `TestJudgeComparesEachValue` changes more than 3,000 values, one at a time.
 
 **Phase E: the always-on copy.**
-- Audit: on the dev machine, `systemctl --user list-units --type=service` names the existing demo unit. Copy its `Restart` and `RestartSec` settings.
+- Audit: on the dev machine, `systemctl --user list-units --type=service` names the existing demo unit. Copy its `Restart` and `RestartSec` settings. Done: `Restart=always`, `RestartSec=5`, and `StartLimitIntervalSec=0`, because the private address appears only some seconds after a boot. The machine has a public address, so the bind address matters. Chrome in Docker finds the machine by its name.
 - [ ] `/simplify` on the update script.
 - [ ] The service starts the command with `--host` and each name that the owner uses for the machine, because the page refuses other names. `TestRunningCopy` opens the page with such a name, and not with the IP address.
 - [ ] `systemctl --user is-enabled` prints `enabled` for the service and the timer, and `loginctl show-user` prints `Linger=yes`.
 - [ ] `ss -ltn` shows the port 8091 only on the private network address, and no `*:8091` or `0.0.0.0:8091`.
-- [ ] On the dev machine, after `systemctl --user restart update-flow-example.service`, `cd e2e/inspect && INSPECT_URL=<the address> GOWORK=off go test -run TestRunningCopy` reads the merged core and client commits in the rendered page. With no `INSPECT_URL`, the test skips, so CI skips it.
+- [ ] On the dev machine, after `systemctl --user restart update-flow-example.service`, `cd e2e/inspect && INSPECT_URL=<the address> GOWORK=off go test -run TestRunningCopy` reads the merged core and client commits in the rendered page. `INSPECT_WANT` gives the commits, and `INSPECT_WAIT` the time to wait. With no `INSPECT_URL`, the test skips, so CI skips it.
 - [ ] After a merge into main, `TestRunningCopy` reads the new commit within 10 minutes. Run the update script on a test branch with a build error. Then `journalctl --user -u update-flow-example-update` shows the failure, and `TestRunningCopy` reads "behind" and the old commit.
 - Learn, Phase E:
 

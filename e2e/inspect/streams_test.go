@@ -72,8 +72,9 @@ func (s *streams) since(mark int) []exampleapp.Frame {
 }
 
 // waitToBrowser waits until a frame to the browser comes after mark.
-func (s *streams) waitToBrowser(t *testing.T, mark int, timeout time.Duration) {
+func (s *streams) waitToBrowser(t *testing.T, mark int) {
 	t.Helper()
+	const timeout = 10 * time.Second
 	deadline := time.Now().Add(timeout)
 	for {
 		for _, f := range s.since(mark) {

@@ -188,7 +188,7 @@ func TestSavedBug622(t *testing.T) {
 		if err := chromedp.Run(ctx, chromedp.Navigate("http://host.docker.internal:"+port+"/"), chromedp.WaitVisible("ul", chromedp.ByQuery)); err != nil {
 			t.Fatal(err)
 		}
-		s.waitToBrowser(t, mark, 10*time.Second)
+		s.waitToBrowser(t, mark)
 		if err := chromedp.Run(ctx, chromedp.SendKeys(`input[name=text]`, "Ship it", chromedp.ByQuery), chromedp.Click(`form button`, chromedp.ByQuery),
 			chromedp.WaitVisible(`li[data-key="3"]`, chromedp.ByQuery)); err != nil {
 			t.Fatal(err)

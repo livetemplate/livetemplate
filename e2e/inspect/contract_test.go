@@ -26,7 +26,7 @@ func TestContract(t *testing.T) {
 		if err := chromedp.Run(ctx, u.acts...); err != nil {
 			t.Fatalf("%s: %v", u.name, err)
 		}
-		s.waitToBrowser(t, mark, 10*time.Second)
+		s.waitToBrowser(t, mark)
 	}
 
 	api := "http://127.0.0.1:" + port + "/inspect/"
@@ -115,7 +115,7 @@ func TestRunningCopy(t *testing.T) {
 	if err := chromedp.Run(ctx, chromedp.Navigate(strings.TrimSuffix(url, "inspect/")), chromedp.WaitVisible("ul", chromedp.ByQuery)); err != nil {
 		t.Fatal(err)
 	}
-	s.waitToBrowser(t, mark, 10*time.Second)
+	s.waitToBrowser(t, mark)
 	if err := chromedp.Run(ctx, chromedp.SendKeys(`input[name=text]`, "Ship it", chromedp.ByQuery), chromedp.Click(`form button`, chromedp.ByQuery),
 		chromedp.WaitVisible(`li[data-key="3"]`, chromedp.ByQuery)); err != nil {
 		t.Fatal(err)

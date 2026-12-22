@@ -112,7 +112,7 @@ func TestRecordExample(t *testing.T) {
 		if err := chromedp.Run(ctx, acts...); err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
-		s.waitToBrowser(t, mark, 10*time.Second)
+		s.waitToBrowser(t, mark)
 		var pageList, muts string
 		settle := chromedp.Evaluate(`new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))`, nil,
 			func(p *runtime.EvaluateParams) *runtime.EvaluateParams { return p.WithAwaitPromise(true) })
