@@ -23,14 +23,15 @@ type ckItem struct {
 	K, V string
 }
 
-// ckTree renders data and returns the tree as generic JSON.
-func ckTree(t *testing.T, tmpl *Template, data any) (*treeNode, map[string]any) {
+// ckTree renders data and returns the tree, or the changes since the render
+// before it, as generic JSON.
+func ckTree(t *testing.T, tmpl *Template, data any) map[string]any {
 	t.Helper()
 	tree, err := tmpl.buildTree(data, nil)
 	if err != nil {
 		t.Fatalf("build: %v", err)
 	}
-	return tree, ckJSON(t, tree)
+	return ckJSON(t, tree)
 }
 
 func ckJSON(t *testing.T, tree *treeNode) map[string]any {
@@ -130,7 +131,7 @@ func TestCompositeKey_WrappedRange(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, m := ckTree(t, tmpl, map[string]any{"Rows": ckDiffRows("S")})
+	m := ckTree(t, tmpl, map[string]any{"Rows": ckDiffRows("S")})
 	want := []string{"F1-1", "row-L3-3", "row-L0-4", "row-L0-5", "row-L0-6", "row-L0-7", "row-L0-8", "row-L0-9-composing", "row-L4-10"}
 	if got := ckKeys(t, m); !reflect.DeepEqual(got, want) {
 		t.Fatalf("keys = %v, want %v", got, want)
@@ -144,10 +145,8 @@ func TestCompositeKey_UpdateTargetsTheChangedItem(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t1, m1 := ckTree(t, tmpl, map[string]any{"Rows": ckDiffRows("S")})
-	t2, _ := ckTree(t, tmpl, map[string]any{"Rows": ckDiffRows("Surface")})
-	tmpl.lastTree = t1
-	changes := ckJSON(t, tmpl.compareTreesAndGetChanges(t1, t2))
+	m1 := ckTree(t, tmpl, map[string]any{"Rows": ckDiffRows("S")})
+	changes := ckTree(t, tmpl, map[string]any{"Rows": ckDiffRows("Surface")})
 	ops := ckOps(changes)
 	if len(ops) != 1 || ops[0][0] != "u" {
 		t.Fatalf("ops = %v, want one [\"u\", …]", ops)
@@ -166,7 +165,7 @@ func TestCompositeKey_ExplicitKey(t *testing.T) {
 		t.Fatal(err)
 	}
 	items := []ckItem{{X: 0, Y: 1, V: "one"}, {X: 0, Y: 2, V: "two"}, {X: 1, Y: 1, V: "three"}}
-	_, m := ckTree(t, tmpl, map[string]any{"Items": items})
+	m := ckTree(t, tmpl, map[string]any{"Items": items})
 	if got, want := ckKeys(t, m), []string{"a-0-1", "a-0-2", "a-1-1"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("keys = %v, want %v", got, want)
 	}
@@ -179,7 +178,7 @@ func TestCompositeKey_SimpleKeyUnchanged(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, m := ckTree(t, tmpl, map[string]any{"Items": []ckItem{{K: "a", V: "1"}, {K: "b", V: "2"}}})
+	m := ckTree(t, tmpl, map[string]any{"Items": []ckItem{{K: "a", V: "1"}, {K: "b", V: "2"}}})
 	r := ckRange(m)
 	if idKey := r["m"].(map[string]any)["idKey"]; idKey != "0" {
 		t.Fatalf("idKey = %v, want \"0\"", idKey)
@@ -199,10 +198,8 @@ func TestCompositeKey_RepeatedKeysResendTheRange(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t1, _ := ckTree(t, tmpl, map[string]any{"Items": []ckItem{{K: "x", V: "first"}, {K: "x", V: "second"}}})
-	t2, _ := ckTree(t, tmpl, map[string]any{"Items": []ckItem{{K: "x", V: "first"}, {K: "x", V: "changed"}}})
-	tmpl.lastTree = t1
-	changes := ckJSON(t, tmpl.compareTreesAndGetChanges(t1, t2))
+	ckTree(t, tmpl, map[string]any{"Items": []ckItem{{K: "x", V: "first"}, {K: "x", V: "second"}}})
+	changes := ckTree(t, tmpl, map[string]any{"Items": []ckItem{{K: "x", V: "first"}, {K: "x", V: "changed"}}})
 	if ops := ckOps(changes); len(ops) != 0 {
 		t.Fatalf("repeated keys produced keyed ops %v, want a full range resend", ops)
 	}
@@ -219,7 +216,7 @@ func TestCompositeKey_ConditionalOnlyKey(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, m := ckTree(t, tmpl, map[string]any{"Items": []ckItem{{K: "y", V: "a"}, {V: "b"}}})
+	m := ckTree(t, tmpl, map[string]any{"Items": []ckItem{{K: "y", V: "a"}, {V: "b"}}})
 	if got, want := ckKeys(t, m), []string{"on-a", "off-b"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("keys = %v, want %v", got, want)
 	}
@@ -233,7 +230,7 @@ func TestCompositeKey_MixedBranches(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, m := ckTree(t, tmpl, map[string]any{"Items": []ckItem{{K: "y", V: "plain"}, {X: 0, Y: 1}, {X: 0, Y: 2}}})
+	m := ckTree(t, tmpl, map[string]any{"Items": []ckItem{{K: "y", V: "plain"}, {X: 0, Y: 1}, {X: 0, Y: 2}}})
 	if got, want := ckKeys(t, m), []string{"plain", "n-0-1", "n-0-2"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("keys = %v, want %v", got, want)
 	}

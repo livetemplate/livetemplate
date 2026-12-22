@@ -766,11 +766,6 @@ func TestComplexTemplate(t *testing.T) {
 		t.Fatalf("Failed to parse complex template: %v", err)
 	}
 
-	// Generate initial tree
-	initialTree := tmpl.generateInitialTreeWithoutRegistry(initialData, template)
-
-	// Validate initial tree structure
-
 	// Create updated data with many changes
 	updatedData := PageData{
 		Title: "Updated Page",
@@ -802,14 +797,14 @@ func TestComplexTemplate(t *testing.T) {
 		Version:   "1.0.1",
 	}
 
-	// Generate updated tree
-	tmpl.lastTree = initialTree
-	updatedTree, _ := compat.ParseTemplateToTree("test", template, updatedData)
-	changes := tmpl.compareTreesAndGetChanges(initialTree, updatedTree)
-
-	// Basic validation: check that we got changes
-	if changes == nil {
-		t.Fatal("Expected changes but got nil")
+	update := updateJSON(t, tmpl, initialData, updatedData)
+	for _, want := range []string{"Alice", "(Admin)", "/about", "First Section", "Special", "Featured", "1.0.1"} {
+		if !strings.Contains(update, want) {
+			t.Errorf("the update does not have %q:\n%s", want, update)
+		}
+	}
+	if strings.Contains(update, "© 2025") {
+		t.Errorf("the update sends the copyright line again:\n%s", update)
 	}
 }
 

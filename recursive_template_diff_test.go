@@ -51,19 +51,7 @@ func TestRecursiveTemplate_MinimalUpdate_AddChild(t *testing.T) {
 		},
 	}
 
-	t1, err := tmpl.buildTree(t1Data, nil)
-	if err != nil {
-		t.Fatalf("build t1: %v", err)
-	}
-	t2, err := tmpl.buildTree(t2Data, nil)
-	if err != nil {
-		t.Fatalf("build t2: %v", err)
-	}
-
-	tmpl.lastTree = t1
-	changes := tmpl.compareTreesAndGetChanges(t1, t2)
-	js, _ := json.Marshal(changes.ToMap())
-	update := string(js)
+	update := updateJSON(t, tmpl, t1Data, t2Data)
 	t.Logf("update JSON:\n%s", update)
 
 	// The new node must be present in the update.
@@ -96,20 +84,11 @@ func TestRecursiveTemplate_MinimalUpdate_DepthGrows(t *testing.T) {
 		Children: []fileNode{{Name: "a.go", Path: "/a.go"}},
 	}
 
-	t1, err := tmpl.buildTree(t1Data, nil)
-	if err != nil {
-		t.Fatalf("build t1: %v", err)
+	update := updateJSON(t, tmpl, t1Data, t2Data)
+	var m map[string]interface{}
+	if err := json.Unmarshal([]byte(update), &m); err != nil {
+		t.Fatal(err)
 	}
-	t2, err := tmpl.buildTree(t2Data, nil)
-	if err != nil {
-		t.Fatalf("build t2: %v", err)
-	}
-
-	tmpl.lastTree = t1
-	changes := tmpl.compareTreesAndGetChanges(t1, t2)
-	m := changes.ToMap()
-	js, _ := json.Marshal(m)
-	update := string(js)
 	t.Logf("depth-grows update JSON:\n%s", update)
 
 	// The new child must be present.
@@ -145,8 +124,8 @@ func leaf(name, path string) fileNode {
 	return fileNode{Name: name, Path: path}
 }
 
-// recursiveUpdateJSON parses recursiveTreeSrc, builds t1 then t2, and returns the
-// diff between them as a JSON string. Each child is a {{template "treeNode" .}}
+// recursiveUpdateJSON parses recursiveTreeSrc and returns the update from t1 to
+// t2 as a JSON string. Each child is a {{template "treeNode" .}}
 // invocation, so the range op the diff emits is the proof that range keying
 // descends THROUGH the invocation wrapper.
 func recursiveUpdateJSON(t *testing.T, t1, t2 fileNode) string {
@@ -155,16 +134,24 @@ func recursiveUpdateJSON(t *testing.T, t1, t2 fileNode) string {
 	if err != nil {
 		t.Fatalf("parse: %v", err)
 	}
-	first, err := tmpl.buildTree(t1, nil)
-	if err != nil {
-		t.Fatalf("build t1: %v", err)
+	return updateJSON(t, tmpl, t1, t2)
+}
+
+// updateJSON gives the changes that a live session sends when its data goes
+// from before to after.
+func updateJSON(t *testing.T, tmpl *Template, before, after any) string {
+	t.Helper()
+	if _, err := tmpl.buildTree(before, nil); err != nil {
+		t.Fatalf("build before: %v", err)
 	}
-	second, err := tmpl.buildTree(t2, nil)
+	changes, err := tmpl.buildTree(after, nil)
 	if err != nil {
-		t.Fatalf("build t2: %v", err)
+		t.Fatalf("build after: %v", err)
 	}
-	tmpl.lastTree = first
-	js, _ := json.Marshal(tmpl.compareTreesAndGetChanges(first, second).ToMap())
+	js, err := json.Marshal(changes.ToMap())
+	if err != nil {
+		t.Fatal(err)
+	}
 	return string(js)
 }
 
@@ -214,17 +201,7 @@ func TestRecursiveTemplate_MinimalUpdate_InsertMiddle(t *testing.T) {
 	// a.go's key from the "before" tree is the after-id the insert must anchor on.
 	wantAfter := itemKeys(t, tmpl, before)[0]
 
-	first, err := tmpl.buildTree(before, nil)
-	if err != nil {
-		t.Fatalf("build before: %v", err)
-	}
-	next, err := tmpl.buildTree(after, nil)
-	if err != nil {
-		t.Fatalf("build after: %v", err)
-	}
-	tmpl.lastTree = first
-	js, _ := json.Marshal(tmpl.compareTreesAndGetChanges(first, next).ToMap())
-	update := string(js)
+	update := updateJSON(t, tmpl, before, after)
 	t.Logf("insert-middle update JSON:\n%s", update)
 
 	if !strings.Contains(update, `"i"`) {
@@ -282,17 +259,7 @@ func TestRecursiveTemplate_MinimalUpdate_Remove(t *testing.T) {
 	// by the ["r", id] op.
 	wantRemoved := itemKeys(t, tmpl, before)[1]
 
-	first, err := tmpl.buildTree(before, nil)
-	if err != nil {
-		t.Fatalf("build before: %v", err)
-	}
-	next, err := tmpl.buildTree(after, nil)
-	if err != nil {
-		t.Fatalf("build after: %v", err)
-	}
-	tmpl.lastTree = first
-	js, _ := json.Marshal(tmpl.compareTreesAndGetChanges(first, next).ToMap())
-	update := string(js)
+	update := updateJSON(t, tmpl, before, after)
 	t.Logf("remove update JSON:\n%s", update)
 
 	if !strings.Contains(update, `"r"`) {
@@ -328,17 +295,7 @@ func TestRecursiveTemplate_DescendantScopesToLeaf(t *testing.T) {
 			leaf("sibling.go", "/sibling.go"), // unaffected top-level branch
 		)
 	}
-	first, err := tmpl.buildTree(mk("g.go"), nil)
-	if err != nil {
-		t.Fatalf("build first: %v", err)
-	}
-	next, err := tmpl.buildTree(mk("g-RENAMED.go"), nil)
-	if err != nil {
-		t.Fatalf("build next: %v", err)
-	}
-	tmpl.lastTree = first
-	js, _ := json.Marshal(tmpl.compareTreesAndGetChanges(first, next).ToMap())
-	update := string(js)
+	update := updateJSON(t, tmpl, mk("g.go"), mk("g-RENAMED.go"))
 	t.Logf("descendant-mutation update JSON:\n%s", update)
 
 	// The renamed grandchild is carried (the change reaches the wire).
