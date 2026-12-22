@@ -12,7 +12,7 @@ The owner approved this roadmap and the plans of all milestones in one review on
 |---|---|---|---|---|
 | [M0](m0.md) | Live updates escape values like the first page does. A security fix. | no | full | ☑ v0.39.9 |
 | [M0b](m0b.md) | The visualiser with example data, and the contract with 52 lines that M0b to M5 turn green | no | full | ☑ on the local branch `m0b` |
-| [M1](m1.md) | Tests that compare the browser's page with `html/template`, and one form for a row key | yes, small | full, new version of 2026-12-22 | ☐ |
+| [M1](m1.md) | Tests that compare the browser's page with `html/template`, and one form for a row key | yes, small | full, new version of 2026-12-22 | ☑ local, Phase D waits |
 | [M1b](m1b.md) | handcar, tinkerdown and the docs site on the current versions | no | brief | ☐ |
 | [M2](m2.md) | A readout of why an update was sent, and how large each part is | no | brief | ☐ |
 | [M3a](m3a.md) | The server stages in one function, and template errors at startup | no | brief | ☐ |
