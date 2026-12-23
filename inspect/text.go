@@ -408,7 +408,7 @@ func (t *text) describe(at string) string {
 	element, ok := t.elements[id]
 	if !ok {
 		element = t.element(at)
-		if len(t.names[id]) == 1 { // the rows have the same HTML
+		if element != "" && len(t.names[id]) == 1 { // the rows have the same HTML
 			t.elements[id] = element
 		}
 	}

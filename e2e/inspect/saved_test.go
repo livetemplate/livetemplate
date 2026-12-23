@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"os"
 	"os/exec"
@@ -404,6 +405,23 @@ func TestLivePage(t *testing.T) {
 				}
 			}
 			contains(t, html, "{{.Title}}", "{{range .Todos}}")
+		}
+	})
+
+	t.Run("a wrong tree", func(t *testing.T) {
+		rec := live.restart(info, nil)
+		for at, want := range map[string]string{"2[].2": "The first difference is at {{.Text}}.", "Page": "The first difference is before the first slot."} {
+			r := example.Records[1]
+			r.Stages = maps.Clone(r.Stages)
+			build := r.Stages["build"]
+			build.Check = inspect.Part[inspect.Check]{Source: inspect.SourceCore, Value: &inspect.Check{At: at, Got: json.RawMessage(`"</li>"`), Want: json.RawMessage(`" </li>"`)}}
+			r.Stages["build"] = build
+			id := rec.Add(r)
+			if err := chromedp.Run(ctx, chromedp.Navigate("about:blank")); err != nil {
+				t.Fatal(err)
+			}
+			html := openPage(t, ctx, s, fmt.Sprintf("%s#u%d-build", live.base, id), "#sheet h2", 390, 844)
+			contains(t, html, "Check failed", `has "&lt;/li&gt;"`, `has " &lt;/li&gt;"`, want)
 		}
 	})
 

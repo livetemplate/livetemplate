@@ -6,7 +6,7 @@ A line is one row of the [contract](m0b.md#contract), and the judge marks it gre
 
 ## State
 
-Done: M2 on the local branches `m2` (core `d6503270`, client `9d6fa5b`, lvt `6ea8447`, docs `a0014b2`), and seven trials on 2026-12-23. The owner approved this plan on 2026-12-23. Phase A is done (core `169fb322`, lvt `1fd2ff1`). Phase B is done (core `502bcce5`, lvt `3017882`). Phase C is done (core `d02f56a5`, lvt `0117f39`, docs `e28c873`). Phase D is done (core `3eb8d1a1`, lvt `d30bc99`, docs `23873dc`). Phase E is done (core: the commit that ticks it, lvt `fc9a6f7`, docs `5e47d9e`). Next: Phase F.
+Done: M2 on the local branches `m2` (core `d6503270`, client `9d6fa5b`, lvt `6ea8447`, docs `a0014b2`), and seven trials on 2026-12-23. The owner approved this plan on 2026-12-23. Phase A is done (core `169fb322`, lvt `1fd2ff1`). Phase B is done (core `502bcce5`, lvt `3017882`). Phase C is done (core `d02f56a5`, lvt `0117f39`, docs `e28c873`). Phase D is done (core `3eb8d1a1`, lvt `d30bc99`, docs `23873dc`). Phase E is done (core `bb76eb87`, lvt `fc9a6f7`, docs `5e47d9e`). Next: Phase F.
 
 | Phase | What | Repos | Lines that turn green | Status |
 |---|---|---|---|---|
@@ -259,7 +259,7 @@ The number in brackets is the decision. The letter is the phase. The code of the
 - [ ] `go doc -all . | grep -cE '\) (Funcs|Parse|ParseFiles|ParseGlob|ParseFS|Clone|ExecuteUpdates|SetUploadRegistry)\('` prints 0.
 - [ ] The design document has no **Not true today** line under Compile and Data. The walkthrough follows one update through the code, and `TestCodeLocationsExist` also reads its file and function names.
 - [ ] The suites of lvt, tinkerdown and the docs site pass on the local pair, with the log off and with `LVT_INSPECT=json`. tinkerdown and handcar need a scratch branch for the new functions. No page is `wrong` except `upload-limits`, which M2 lists.
-- [ ] Ten rounds in turns on a quiet machine, option off: `m2`, `m3a`, and `m2` again as a control. No update benchmark is slower than the control, also with `GOMAXPROCS=1`. `CompositeUpdate` has at most 88 allocations (today 95), and `scripts/bench_gate.py` prints `status=pass`.
+- [ ] Ten rounds in turns on a quiet machine, option off: `m2`, `m3a`, and `m2` again as a control. No update benchmark is slower than the control, also with `GOMAXPROCS=1`. `CompositeUpdate` has at most 88 allocations (95 on `m2`, 83 after Phase D), and `scripts/bench_gate.py` prints `status=pass`.
 - **Learn:**
 
 **Phase G: land it.** It starts when the owner says that work goes to GitHub again. M0b, M1, M2 and M1b must be in main first. Then these repos move to the new release:
@@ -294,6 +294,10 @@ The number in brackets is the decision. The letter is the phase. The code of the
 - A state method that gives a `reflect.Value`, and a function that takes one for `.`, do not get the same value as in Go.
 - `Funcs` on a clone changes the functions of all sessions, as before. Phase F removes `Funcs`.
 - Over HTTP, all tabs of one session share one server copy. M5 owns this.
+- In a record, `Slot.Place`, `Slot.Calls` and the `At` of a rule of Compile are texts such as `page.tmpl:2`, and `Slot.Source` can start with `after`. Each reader takes such a text apart again. Two slots can have one `ID`. These types become public with the release of Phase G, so the owner decides about their form before that.
+- Five packages write or read the path of a slot (`2["3"].1`), each with its own code. M3b, which changes the forms of a list in a message, can give it one owner.
+- The boxes for Build, Retain and Merge in the tool show only the first list of a page. M4 replaces these views.
+- `LVT_INSPECT` makes the values of the state as JSON, and the log does not use them. This costs time only when the log is on.
 
 ## Contract
 
@@ -303,7 +307,7 @@ func (d *Data) Call(name string) (reflect.Value, error)   // a method of the sta
 func (d *Data) CallFor(name, field string) (reflect.Value, error) // the same, for a name of a value that can be nil
 
 func (p *Program) Write(w io.Writer, data *Data) error           // the first page, no tree
-func (p *Program) Update(data *Data) (*TreeNode, string, error)  // the tree and the title
+func (p *Program) Update(data *Data, record bool) (Output, error) // the tree and the title; for a record also the page and the slots
 
 func (t *Template) NewPage() *Page
 func (p *Page) Update(w io.Writer, state any, messages ...map[string]string) error
