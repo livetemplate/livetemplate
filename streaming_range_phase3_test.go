@@ -117,10 +117,9 @@ func TestStreamMode_ReconnectResyncEmitsFullTree(t *testing.T) {
 		t.Fatalf("second render: %v", err)
 	}
 
-	// Simulate reconnect: drop lastTree + reset hasInitialTree.
+	// Simulate reconnect: drop lastTree.
 	tmpl.mu.Lock()
 	tmpl.lastTree = nil
-	tmpl.hasInitialTree = false
 	tmpl.mu.Unlock()
 
 	buf.Reset()

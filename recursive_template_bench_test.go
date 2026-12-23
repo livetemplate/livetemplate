@@ -11,7 +11,7 @@ import (
 // These benchmarks characterize the runtime-invocation recursion path (C8)
 // against the status quo it replaces — a whole recursive subtree rendered as one
 // opaque html/template string and shipped as {{.FileBrowserHTML}}. Recursion
-// support renders a recursive {{template}} at all (the flatten path overflows) AND
+// support renders a recursive {{template}} AND
 // keeps it inside the page's reactive tree. With per-leaf recursive range diffing,
 // a deep edit is scoped to a nested ["u", key, …] chain down to the single changed
 // node — see BenchmarkRecursiveUpdate for the wire-size win over the opaque baseline.
@@ -47,7 +47,7 @@ func BenchmarkRecursiveRender(b *testing.B) {
 	b.ReportAllocs()
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		if _, err := parsed.buildTree(data, nil); err != nil {
+		if _, err := buildTree(parsed, data); err != nil {
 			b.Fatalf("buildTree: %v", err)
 		}
 	}
@@ -79,7 +79,7 @@ func BenchmarkRecursiveUpdate(b *testing.B) {
 	// Rename one leaf deep in the tree.
 	mutated.Children[0].Children[0].Children[0].Children[0].Children[0].Name = "renamed.go"
 
-	first, err := parsed.buildTree(base, nil)
+	first, err := buildTree(parsed, base)
 	if err != nil {
 		b.Fatalf("build base: %v", err)
 	}
@@ -89,7 +89,7 @@ func BenchmarkRecursiveUpdate(b *testing.B) {
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		parsed.lastTree = first
-		next, err := parsed.buildTree(mutated, nil)
+		next, err := buildTree(parsed, mutated)
 		if err != nil {
 			b.Fatalf("build mutated: %v", err)
 		}

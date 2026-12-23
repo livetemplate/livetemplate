@@ -28,11 +28,12 @@ func BenchmarkUserJourney(b *testing.B) {
 			state := simulator.GetState()
 
 			if j == 0 {
-				_ = tmpl.generateInitialTreeWithoutRegistry(state, templateStr, nil)
+				firstTree(b, tmpl, state)
 			} else {
 				// Each step builds from the program the template stored, as
 				// an app's updates do. BenchmarkParse measures the parse.
-				newTree, _ := tmpl.buildTreeWithCache(state, tmpl.newBuildContext())
+				out, _ := tmpl.program.Update(state, false)
+				newTree := out.Tree
 				tmpl.compareTreesAndGetChanges(tmpl.lastTree, newTree)
 				tmpl.lastTree = newTree
 			}

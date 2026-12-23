@@ -5,24 +5,7 @@ import (
 	"html/template"
 	"reflect"
 	"testing"
-	"text/template/parse"
 )
-
-// TestParse_SimpleTemplate tests parsing a simple template.
-func TestParse_SimpleTemplate(t *testing.T) {
-	tmpl, err := Parse("<div>{{.Name}}</div>", nil)
-	if err != nil {
-		t.Fatalf("Parse failed: %v", err)
-	}
-
-	if tmpl == nil {
-		t.Fatal("Expected non-nil template")
-	}
-
-	if tmpl.ast == nil {
-		t.Error("Expected non-nil AST")
-	}
-}
 
 // TestParse_WithFuncMap tests parsing with function map.
 func TestParse_WithFuncMap(t *testing.T) {
@@ -68,9 +51,8 @@ func TestBuildTree_SimpleField(t *testing.T) {
 	}
 
 	data := map[string]interface{}{"Name": "John"}
-	ctx := &Context{IncludeStatics: true}
 
-	tree, err := BuildTree(tmpl, data, ctx)
+	tree, err := BuildTree(tmpl, data)
 	if err != nil {
 		t.Fatalf("BuildTree failed: %v", err)
 	}
@@ -92,9 +74,8 @@ func TestBuildTree_NestedFields(t *testing.T) {
 			"Name": "John",
 		},
 	}
-	ctx := &Context{IncludeStatics: true}
 
-	tree, err := BuildTree(tmpl, data, ctx)
+	tree, err := BuildTree(tmpl, data)
 	if err != nil {
 		t.Fatalf("BuildTree failed: %v", err)
 	}
@@ -104,126 +85,16 @@ func TestBuildTree_NestedFields(t *testing.T) {
 	}
 }
 
-// TestWalkAST_TextNode tests text node handling.
-func TestWalkAST_TextNode(t *testing.T) {
-	tmpl, err := template.New("test").Parse("Hello World")
-	if err != nil {
-		t.Fatalf("Parse failed: %v", err)
-	}
-
-	ctx := &Context{IncludeStatics: true}
-	eval := newEvaluator(ctx.FuncMap)
-	tree, err := walkAST(tmpl.Tree.Root, eval, nil, nil, ctx)
-	if err != nil {
-		t.Fatalf("walkAST failed: %v", err)
-	}
-
-	if len(tree.Statics) == 0 {
-		t.Error("Expected statics for text node")
-	}
-}
-
-// TestWalkAST_ActionNode tests action node handling.
-func TestWalkAST_ActionNode(t *testing.T) {
-	tmpl := parseEscaped(t, "{{.Name}}", nil)
-
-	data := map[string]interface{}{"Name": "John"}
-	ctx := &Context{IncludeStatics: true}
-	eval := tmpl.evaluator()
-
-	tree, err := walkAST(tmpl.ast.Root, eval, data, nil, ctx)
-	if err != nil {
-		t.Fatalf("walkAST failed: %v", err)
-	}
-
-	if tree.Dynamics[0] != "John" {
-		t.Errorf("Expected dynamics['0'] = 'John', got: %v", tree.Dynamics[0])
-	}
-}
-
-// TestWalkAST_CommentNode tests comment handling.
-func TestWalkAST_CommentNode(t *testing.T) {
-	tmpl, err := template.New("test").Parse("{{/* comment */}}")
-	if err != nil {
-		t.Fatalf("Parse failed: %v", err)
-	}
-
-	ctx := &Context{IncludeStatics: true}
-	eval := newEvaluator(ctx.FuncMap)
-	tree, err := walkAST(tmpl.Tree.Root, eval, nil, nil, ctx)
-	if err != nil {
-		t.Fatalf("walkAST failed: %v", err)
-	}
-
-	// Comments should produce empty tree
-	if tree.HasDynamics() {
-		t.Error("Expected no dynamics for comment node")
-	}
-}
-
-// TestWalkList_SingleNode tests list with single node.
-func TestWalkList_SingleNode(t *testing.T) {
-	tmpl := parseEscaped(t, "{{.Name}}", nil)
-
-	data := map[string]interface{}{"Name": "John"}
-	ctx := &Context{IncludeStatics: true}
-	eval := tmpl.evaluator()
-
-	tree, err := walkList(tmpl.ast.Root, eval, data, nil, ctx)
-	if err != nil {
-		t.Fatalf("walkList failed: %v", err)
-	}
-
-	if tree.Dynamics[0] != "John" {
-		t.Errorf("Expected dynamics['0'] = 'John', got: %v", tree.Dynamics[0])
-	}
-}
-
-// TestWalkList_MultipleNodes tests list with multiple nodes.
-func TestWalkList_MultipleNodes(t *testing.T) {
-	tmpl := parseEscaped(t, "<div>{{.Name}}</div>", nil)
-
-	data := map[string]interface{}{"Name": "John"}
-	ctx := &Context{IncludeStatics: true}
-	eval := tmpl.evaluator()
-
-	tree, err := walkList(tmpl.ast.Root, eval, data, nil, ctx)
-	if err != nil {
-		t.Fatalf("walkList failed: %v", err)
-	}
-
-	// Should have merged statics from multiple nodes
-	if len(tree.Statics) < 2 {
-		t.Errorf("Expected at least 2 statics, got: %d", len(tree.Statics))
-	}
-}
-
-// TestWalkList_EmptyList tests empty list handling.
-func TestWalkList_EmptyList(t *testing.T) {
-	ctx := &Context{IncludeStatics: true}
-	eval := newEvaluator(ctx.FuncMap)
-	tree, err := walkList(nil, eval, nil, nil, ctx)
-	if err != nil {
-		t.Fatalf("walkList failed: %v", err)
-	}
-
-	// Empty list should return tree with single empty static
-	if len(tree.Statics) != 1 {
-		t.Errorf("Expected 1 static for empty list, got: %d", len(tree.Statics))
-	}
-}
-
-// TestEvalPipe_Simple tests simple dot access via BuildTree.
-func TestEvalPipe_Simple(t *testing.T) {
+// TestPipe_Simple tests simple dot access via BuildTree.
+func TestPipe_Simple(t *testing.T) {
 	tmpl, err := Parse("{{.Name}}", nil)
 	if err != nil {
 		t.Fatalf("Parse failed: %v", err)
 	}
 
 	data := map[string]interface{}{"Name": "John"}
-	ctx := &Context{IncludeStatics: true}
 
-	tree, err := BuildTree(tmpl, data, ctx)
+	tree, err := BuildTree(tmpl, data)
 	if err != nil {
 		t.Fatalf("BuildTree failed: %v", err)
 	}
@@ -233,8 +104,8 @@ func TestEvalPipe_Simple(t *testing.T) {
 	}
 }
 
-// TestEvalPipe_Complex tests complex pipeline via BuildTree.
-func TestEvalPipe_Complex(t *testing.T) {
+// TestPipe_Complex tests complex pipeline via BuildTree.
+func TestPipe_Complex(t *testing.T) {
 	funcMap := template.FuncMap{
 		"len": func(s interface{}) int {
 			return reflect.ValueOf(s).Len()
@@ -248,9 +119,8 @@ func TestEvalPipe_Complex(t *testing.T) {
 	data := map[string]interface{}{
 		"Items": []string{"a", "b", "c"},
 	}
-	ctx := &Context{IncludeStatics: true, FuncMap: funcMap}
 
-	tree, err := BuildTree(tmpl, data, ctx)
+	tree, err := BuildTree(tmpl, data)
 	if err != nil {
 		t.Fatalf("BuildTree failed: %v", err)
 	}
@@ -265,8 +135,8 @@ func TestEvalPipe_Complex(t *testing.T) {
 	}
 }
 
-// TestEvalPipe_WithFuncs tests pipeline with functions via BuildTree.
-func TestEvalPipe_WithFuncs(t *testing.T) {
+// TestPipe_WithFuncs tests pipeline with functions via BuildTree.
+func TestPipe_WithFuncs(t *testing.T) {
 	funcMap := template.FuncMap{
 		"upper": func(s string) string { return s + "_UPPER" },
 	}
@@ -277,87 +147,13 @@ func TestEvalPipe_WithFuncs(t *testing.T) {
 	}
 
 	data := map[string]interface{}{"Name": "John"}
-	ctx := &Context{IncludeStatics: true, FuncMap: funcMap}
 
-	tree, err := BuildTree(tmpl, data, ctx)
+	tree, err := BuildTree(tmpl, data)
 	if err != nil {
 		t.Fatalf("BuildTree failed: %v", err)
 	}
 
 	if tree.Dynamics[0] != "John_UPPER" {
 		t.Errorf("Expected 'John_UPPER', got: %v", tree.Dynamics[0])
-	}
-}
-
-// TestFormatPipe tests pipe formatting.
-func TestFormatPipe(t *testing.T) {
-	tmpl, err := template.New("test").Parse("{{.Name}}")
-	if err != nil {
-		t.Fatalf("Parse failed: %v", err)
-	}
-
-	actionNode := tmpl.Tree.Root.Nodes[0].(*parse.ActionNode)
-	pipeStr := formatPipe(actionNode.Pipe)
-
-	if pipeStr != ".Name" {
-		t.Errorf("Expected '.Name', got: %q", pipeStr)
-	}
-}
-
-// TestIsZeroValue_AllTypes tests zero value detection for all types.
-func TestIsZeroValue_AllTypes(t *testing.T) {
-	tests := []struct {
-		name  string
-		value interface{}
-		want  bool
-	}{
-		{"nil", nil, true},
-		{"zero int", 0, true},
-		{"non-zero int", 42, false},
-		{"zero string", "", true},
-		{"non-zero string", "hello", false},
-		{"false bool", false, true},
-		{"true bool", true, false},
-		{"nil slice", []string(nil), true},
-		{"empty slice", []string{}, true},
-		{"non-empty slice", []string{"a"}, false},
-		{"nil map", map[string]string(nil), true},
-		{"empty map", map[string]string{}, true},
-		{"non-empty map", map[string]string{"a": "b"}, false},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			v := reflect.ValueOf(tt.value)
-			got := isZeroValue(v)
-			if got != tt.want {
-				t.Errorf("isZeroValue(%v) = %v, want %v", tt.value, got, tt.want)
-			}
-		})
-	}
-}
-
-// TestWalkList_ErrorContext tests error reporting with context.
-func TestWalkList_ErrorContext(t *testing.T) {
-	// This tests that errors from child nodes include context.
-	// We test with a template invocation which should fail with an error message.
-	tmpl, err := template.New("test").Parse("{{template \"missing\" .}}")
-	if err != nil {
-		t.Fatalf("Parse failed: %v", err)
-	}
-
-	data := map[string]interface{}{}
-	ctx := &Context{IncludeStatics: true}
-	eval := newEvaluator(ctx.FuncMap)
-
-	_, err = walkList(tmpl.Tree.Root, eval, data, nil, ctx)
-	if err == nil {
-		t.Error("Expected error for template invocation")
-	}
-
-	// Error should contain child node information
-	errMsg := err.Error()
-	if errMsg == "" {
-		t.Error("Expected non-empty error message")
 	}
 }

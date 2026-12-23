@@ -9,14 +9,13 @@ import (
 // These tests lock the supported boundary for argument-accepting template
 // methods (boilerplate-reduction.md item C7). The rule is a consequence of how
 // LiveTemplate renders: State is flattened into a map so the {{.lvt}} namespace
-// can be injected, and that map is consumed by TWO renderers — html/template for
-// the initial HTTP response (renderHTML) and the internal tree evaluator for
-// WebSocket updates (buildTree). html/template cannot call an argument-accepting
+// can be injected, and html/template reads that map, for the page and for
+// the updates. It cannot call an argument-accepting
 // method once its receiver has been flattened into a map key, so a top-level
 // State method that takes arguments is unsupported. The working idiom is to hang
 // such methods off a struct FIELD (a "view helper"), exactly like the framework's
 // own {{.lvt.AriaInvalid "field"}} — the field is stored in the map as a struct
-// value, and both renderers call its methods natively.
+// value, and html/template calls its methods.
 
 // argViews is a view-helper sub-struct: its methods take arguments and are
 // reached through a State field ({{.Views.Display $key}}).
@@ -49,8 +48,7 @@ func TestArgMethod_ViaStructField_InitialRender(t *testing.T) {
 }
 
 // TestArgMethod_ViaStructField_UpdateTree proves the same pattern works through
-// the WebSocket update path. ExecuteUpdates surfaces tree-build errors (Execute
-// swallows them), so this is the honest check for the evaluator phase.
+// the WebSocket update path.
 func TestArgMethod_ViaStructField_UpdateTree(t *testing.T) {
 	tmpl := Must(New("argfieldupd"))
 	if _, err := tmpl.Parse(`<span>{{.Title}}|{{.Views.Display "k1"}}</span>`); err != nil {

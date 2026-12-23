@@ -9,8 +9,7 @@ import (
 )
 
 // Tests for #554: nested ranges over plain values and repeated plain values.
-// The and/or and map-order tests are in internal/parse, because Execute falls
-// back to html/template when livetemplate's evaluator fails.
+// The and/or and map-order tests are in internal/parse.
 
 const wordsTmpl = `<p>{{range split .Words " "}}<b>{{.}}</b>{{end}}</p>`
 

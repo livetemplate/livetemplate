@@ -1,4 +1,4 @@
-package render
+package parse
 
 import (
 	"regexp"
@@ -35,7 +35,7 @@ var bracketAttrPattern = regexp.MustCompile(
 		`(="[^"]*"|='[^']*')?`,
 )
 
-// ExpandBracketAttributes expands multi-action bracket syntax in HTML or template source.
+// expandBrackets expands multi-action bracket syntax in HTML or template source.
 // For example:
 //
 //	lvt-el:addClass:on:[save,delete]:pending="opacity-50"
@@ -47,8 +47,8 @@ var bracketAttrPattern = regexp.MustCompile(
 // Attributes without brackets pass through unchanged. See bracketAttrPattern for
 // which attributes carry bracket syntax.
 //
-// Called at template parse time (in parseInternal) so both the HTTP response path
-// and the WebSocket tree path receive expanded attributes. Bracket syntax inside
+// Compile calls it for each file, so the page and the updates have the same
+// attributes. Bracket syntax inside
 // dynamic template blocks ({{range}}, {{if}}) is correctly expanded since the
 // source is transformed before Go's template parser processes it.
 //
@@ -61,13 +61,15 @@ var bracketAttrPattern = regexp.MustCompile(
 //
 // Template expressions inside bracket action lists (e.g. [{{.Action}},delete]) are
 // detected and left unexpanded to avoid producing invalid attribute names.
-func ExpandBracketAttributes(html string) string {
+func expandBrackets(html string) string {
 	// Fast path: skip regex when no bracket syntax is present.
 	if !strings.Contains(html, ":on:[") {
 		return html
 	}
 
-	return bracketAttrPattern.ReplaceAllStringFunc(html, func(match string) string {
+	// An action in a value can hold a quote.
+	masked, mask, restore := maskActions(html, "")
+	return restore.Replace(bracketAttrPattern.ReplaceAllStringFunc(masked, func(match string) string {
 		parts := bracketAttrPattern.FindStringSubmatch(match)
 		// FindStringSubmatch returns nil (no match) or exactly 5 elements
 		// (1 full match + 4 capture groups). ReplaceAllStringFunc only calls
@@ -90,7 +92,7 @@ func ExpandBracketAttributes(html string) string {
 			}
 			// Template expressions (e.g. {{.Action}}) inside bracket lists would
 			// produce invalid attribute names. Return the match unchanged.
-			if strings.Contains(action, "{{") {
+			if strings.Contains(action, mask) {
 				return match
 			}
 			validActions = append(validActions, action)
@@ -104,5 +106,5 @@ func ExpandBracketAttributes(html string) string {
 			expanded[i] = prefix + action + suffix + value
 		}
 		return strings.Join(expanded, " ")
-	})
+	}))
 }

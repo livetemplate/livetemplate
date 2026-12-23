@@ -7,7 +7,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/livetemplate/livetemplate/internal/compat"
 	"github.com/livetemplate/livetemplate/internal/fuzz/invariants"
 )
 
@@ -166,7 +165,7 @@ func checkRangeSwitches(t *testing.T, page string, states []map[string]any) {
 	if _, err := tmpl.Parse(page); err != nil {
 		t.Fatal(err)
 	}
-	first, err := compat.ParseTemplateToTree("test", page, states[0])
+	first, err := treeOf(page, states[0])
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -174,7 +173,7 @@ func checkRangeSwitches(t *testing.T, page string, states []map[string]any) {
 	std := template.Must(template.New("std").Parse(page))
 	client := invariants.TreeToMap(convertToBuildTree(first))
 	for i, state := range states[1:] {
-		next, err := compat.ParseTemplateToTree("test", page, state)
+		next, err := treeOf(page, state)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -214,11 +213,11 @@ func TestRangeItemWithIf_KeepsOps(t *testing.T) {
 	if _, err := tmpl.Parse(page); err != nil {
 		t.Fatal(err)
 	}
-	before, err := compat.ParseTemplateToTree("test", page, items(false))
+	before, err := treeOf(page, items(false))
 	if err != nil {
 		t.Fatal(err)
 	}
-	after, err := compat.ParseTemplateToTree("test", page, items(true))
+	after, err := treeOf(page, items(true))
 	if err != nil {
 		t.Fatal(err)
 	}

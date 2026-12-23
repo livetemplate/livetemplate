@@ -91,12 +91,11 @@ func BenchmarkBuildTree(b *testing.B) {
 			if err != nil {
 				b.Fatal(err)
 			}
-			ctx := &Context{IncludeStatics: true}
 
 			b.ResetTimer()
 			b.ReportAllocs()
 			for i := 0; i < b.N; i++ {
-				_, err := BuildTree(tmpl, tt.data, ctx)
+				_, err := BuildTree(tmpl, tt.data)
 				if err != nil {
 					b.Fatal(err)
 				}
@@ -131,12 +130,11 @@ func BenchmarkBuildTreeScale(b *testing.B) {
 			if err != nil {
 				b.Fatal(err)
 			}
-			ctx := &Context{IncludeStatics: true}
 
 			b.ResetTimer()
 			b.ReportAllocs()
 			for i := 0; i < b.N; i++ {
-				_, err := BuildTree(tmpl, data, ctx)
+				_, err := BuildTree(tmpl, data)
 				if err != nil {
 					b.Fatal(err)
 				}

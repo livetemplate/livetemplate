@@ -164,3 +164,31 @@ func TestLongestRise(t *testing.T) {
 		}
 	}
 }
+
+// TestVerdictReadsTheText has a tree that lost one value. The browser then shows
+// a wrong page. The correct page must come from the text that html/template
+// wrote, because a page from the tree has the same fault.
+func TestVerdictReadsTheText(t *testing.T) {
+	rec := inspect.NewRecorder(inspect.Info{}, nil)
+	for _, c := range []struct{ value, verdict string }{{"b", inspect.VerdictCorrect}, {"", inspect.VerdictWrong}} {
+		tmpl := Must(Must(New("page", WithInspect(rec))).Parse(`<p>{{.A}}</p><i>{{.B}}</i>`))
+		out, err := tmpl.program.Update(tmpl.dataMap(map[string]string{"A": "a", "B": "b"}, nil), true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out.Tree.Dynamics[1] = c.value
+		tr := newTrace(rec, "", "x")
+		tmpl.recordTrees(tr, tmpl.retain(out.Tree, tr), out.HTML)
+		shown, err := treeHTML(treeJSON(out.Tree))
+		if err != nil {
+			t.Fatal(err)
+		}
+		found, err := samePage(*tr.r.Correct.Value, shown, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if wrong := len(found) > 0; wrong != (c.verdict == inspect.VerdictWrong) {
+			t.Errorf("with the value %q the page is not %s: %+v", c.value, c.verdict, found)
+		}
+	}
+}

@@ -65,7 +65,7 @@ func TestInspectRandomUpdates(t *testing.T) {
 		if err != nil {
 			rt.Fatal(err)
 		}
-		if _, err := tmpl.Parse(c.Template); err != nil {
+		if _, err := tmpl.Funcs(generators.UpdateFuncs).Parse(c.Template); err != nil {
 			rt.Fatal(err)
 		}
 		for i, state := range c.States {
@@ -162,7 +162,7 @@ func TestInspectKeepsRows(t *testing.T) {
 	}
 }
 
-// TestInspectErrors has the three ways in which an update can fail.
+// TestInspectErrors: an update with an error sends no message, and keeps the copy.
 func TestInspectErrors(t *testing.T) {
 	rec := inspect.NewRecorder(inspect.Info{}, nil)
 	var complete []string
@@ -204,17 +204,13 @@ func TestInspectErrors(t *testing.T) {
 		t.Errorf("after an error, slot 0 has the rules %v", got)
 	}
 
-	const stops = `<ul>{{range .}}<li>{{.}}</li>{{if eq . "b"}}{{break}}{{end}}{{end}}</ul>`
-	rs = run(stops, nil, []string{"a"}, []string{"a", "b"})
-	noMessage(rs[1], "p5")
-
 	// A function of OnRecord can use the template.
 	own := inspect.NewRecorder(inspect.Info{}, nil)
-	tmpl := Must(Must(New("page", WithInspect(own))).Parse(stops))
-	own.OnRecord(func(inspect.Record) { _ = tmpl.Execute(io.Discard, []string{"a"}) })
-	_ = tmpl.ExecuteUpdates(io.Discard, []string{"a"})
+	tmpl := Must(Must(New("page", WithInspect(own))).Funcs(bad).Parse(`<p>{{check .}}</p>`))
+	own.OnRecord(func(inspect.Record) { _ = tmpl.Execute(io.Discard, true) })
+	_ = tmpl.ExecuteUpdates(io.Discard, true)
 	ended := make(chan error, 1)
-	go func() { ended <- tmpl.ExecuteUpdates(io.Discard, []string{"a", "b"}) }()
+	go func() { ended <- tmpl.ExecuteUpdates(io.Discard, false) }()
 	select {
 	case err := <-ended:
 		if err == nil {
@@ -224,22 +220,7 @@ func TestInspectErrors(t *testing.T) {
 		t.Fatal("the template is locked during OnRecord")
 	}
 
-	rs = run(stops, nil, []string{"b"}, []string{"b"}, []string{"a"})
-	for i, want := range []string{"p1", "p1", "p2"} {
-		if got := ruleAt(rs[i], "retain", "p", "Page"); !slices.Equal(got, []string{want}) {
-			t.Errorf("update %d has the rules %v, want %s", i+1, got, want)
-		}
-		if got := ruleAt(rs[i], "diff", "c", "Page"); !slices.Equal(got, []string{"c0"}) {
-			t.Errorf("update %d has the rules %v, want c0", i+1, got)
-		}
-		if why := decisions(rs[i], "diff", "c")[0].Because; strings.Contains(why, "no copy") != (i == 0) {
-			t.Errorf("update %d has the reason %q", i+1, why)
-		}
-	}
-	if all := data[inspect.MessageData](t, rs[1], "encode").Bytes; *rs[1].Unchanged.Value < all*3/4 {
-		t.Errorf("the full page came again, and %d of %d bytes did not change", *rs[1].Unchanged.Value, all)
-	}
-	if len(complete) != 8 || complete[1] != "Core sent no message." || complete[0] != "The app sends its updates itself, so no browser answers." {
+	if len(complete) != 3 || complete[1] != "Core sent no message." || complete[0] != "The app sends its updates itself, so no browser answers." {
 		t.Errorf("OnRecord got %q", complete)
 	}
 }

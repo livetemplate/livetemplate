@@ -422,13 +422,6 @@ func ExecuteTemplateWithContext(tmpl *template.Template, data interface{}, messa
 	return executeWithBuffer(tmpl, dataMap)
 }
 
-// ExecuteTemplateWithDataMap executes a template with a pre-built data map.
-// Use this when the data map has already been constructed via BuildDataMap
-// to avoid duplicate reflection.
-func ExecuteTemplateWithDataMap(tmpl *template.Template, dataMap interface{}) ([]byte, error) {
-	return executeWithBuffer(tmpl, dataMap)
-}
-
 func executeWithBuffer(tmpl *template.Template, data interface{}) ([]byte, error) {
 	buf := bufferPool.Get().(*bytes.Buffer)
 	buf.Reset()

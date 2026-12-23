@@ -27,7 +27,7 @@ type ckItem struct {
 // before it, as generic JSON.
 func ckTree(t *testing.T, tmpl *Template, data any) map[string]any {
 	t.Helper()
-	tree, err := tmpl.buildTree(data, nil)
+	tree, err := buildTree(tmpl, data)
 	if err != nil {
 		t.Fatalf("build: %v", err)
 	}

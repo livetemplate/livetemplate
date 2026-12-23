@@ -7,38 +7,6 @@ import (
 	"github.com/livetemplate/livetemplate/internal/keys"
 )
 
-// rangeItemWithStatics holds an item tree for range processing.
-type rangeItemWithStatics struct {
-	tree *TreeNode
-}
-
-// hasExplicitKeyAttribute checks if any key attribute is present in the statics.
-func hasExplicitKeyAttribute(statics []string) bool {
-	_, _, ok := keys.FindKeyAttr(statics)
-	return ok
-}
-
-// detectIDKey detects which dynamic position contains the item ID
-// by scanning statics for key attribute patterns.
-// Returns the integer index of the dynamic position containing the key.
-func detectIDKey(statics []string) int {
-	i, _, _ := keys.FindKeyAttr(statics)
-	return i
-}
-
-// compositeKey returns the whole key-attribute value when it is more than one
-// lone string dynamic: a static prefix or suffix, several dynamics, or a nested
-// {{if}}. Items whose first part repeats then keep distinct keys (#547).
-// Otherwise ("", false), and callers keep the position key.
-func compositeKey(node *TreeNode) (string, bool) {
-	if i, lone := loneKeySlot(node.Statics); lone && i < len(node.Dynamics) {
-		if _, isString := node.Dynamics[i].(string); isString {
-			return "", false
-		}
-	}
-	return wholeKey(node)
-}
-
 // loneKeySlot returns the slot of the key attribute, and whether that slot is
 // the attribute's whole value.
 func loneKeySlot(statics []string) (int, bool) {
@@ -48,13 +16,13 @@ func loneKeySlot(statics []string) (int, bool) {
 
 // keysByPosition reports whether each item's key is a lone string in the same
 // slot, so that the client can read it there.
-func keysByPosition(items []rangeItemWithStatics) bool {
-	i, lone := loneKeySlot(items[0].tree.Statics)
+func keysByPosition(items []*TreeNode) bool {
+	i, lone := loneKeySlot(items[0].Statics)
 	if !lone {
 		return false
 	}
 	for _, item := range items {
-		if v, ok := item.tree.GetDynamic(i); !ok {
+		if v, ok := item.GetDynamic(i); !ok {
 			return false
 		} else if _, isString := v.(string); !isString {
 			return false
@@ -108,73 +76,25 @@ func writeKeyPart(b *strings.Builder, v interface{}) bool {
 	return true
 }
 
-// generateItemHash creates a stable hash for a range item based on its content.
-func generateItemHash(item *TreeNode) string {
-	if item == nil {
-		return ""
-	}
-	return keys.GenerateItemHashFromSlice(item.Dynamics)
-}
-
-// wrappedItemKey returns the explicit data-key of a range item whose real keyed
-// element is hidden one level down inside a parser-created wrapper — the shape
-// both a recursive {{template}} range and an {{if}}-wrapped keyed range produce,
-// where the item's own statics are empty and the <li data-key> lives in the
-// nested child. ({{with}} does not wrap: handleWith delegates straight to
-// walkAST, so it only shows this shape when its body independently contains an
-// {{if}} or {{template}}.) It reads the key value *through* the wrapper without
-// restructuring the item, so the item keeps a stable identity across deep edits
-// (the key is the item's path, not a content hash of its subtree).
+// wrappedItemKey returns the key of a row whose tag with the key is inside an
+// {{if}}, a {{with}} or a template that calls itself. The row then keeps its key
+// when something deep in it changes, and a hash of its content would not.
 //
-// The wrapper is identified by the tag createWrapper set, not by its shape.
-// Shape cannot decide it: `["", ""]` statics plus one nested child describes a
-// conditional wrapper, an invocation wrapper and a plain field node holding a
-// tree alike, so a structural test also matches nodes the parser never wrapped
-// and would key them off a descendant's data-key by coincidence.
-//
-// Any wrapper kind qualifies, deliberately. The child's real data-key is the
-// right identity for a conditional-wrapped item just as much as an invocation-
-// wrapped one, and narrowing this to WrapperInvocation would drop {{if}}-wrapped
-// keyed ranges back to content hashing — a keying regression, not a fix.
-//
-// Returns ("", false) when the item carries a key attribute itself (the ordinary
-// keyed-range path handles that), is not a wrapper, holds more than one nested
-// child, or has no keyed child within the descent limit — callers then fall back
-// to content hashing.
+// It returns false when the row has a key attribute itself, when it has more
+// than one block, or when no key is found after maxWrapperDescent blocks.
 func wrappedItemKey(item *TreeNode) (string, bool) {
-	if item == nil || hasExplicitKeyAttribute(item.Statics) {
+	if _, _, ok := keys.FindKeyAttr(item.Statics); ok {
 		return "", false
 	}
-	// Descend while the node is a wrapper we created, stopping at the first
-	// child that carries a key attribute. Nested constructs stack wrappers —
-	// {{if}}{{if}}<li data-key=…> puts the keyed element two levels down — and
-	// looking only one level down leaves those items on content hashes despite
-	// their having a perfectly good explicit key.
-	//
-	// Descending is safe only because wrappers are tagged: each step checks a
-	// node the parser marked, never a shape that merely resembles one, so this
-	// does not reintroduce guessing.
 	node := item
-	for depth := 0; depth < maxWrapperDescent; depth++ {
-		if !node.Wrapper.IsWrapper() {
+	for depth := 0; depth < maxWrapperDescent && node.Block; depth++ {
+		if node = soleNestedChild(node); node == nil {
 			return "", false
 		}
-		child := soleNestedChild(node)
-		if child == nil {
-			return "", false
+		if _, _, ok := keys.FindKeyAttr(node.Statics); ok {
+			key, ok := wholeKey(node)
+			return key, ok && key != ""
 		}
-		if i, _, ok := keys.FindKeyAttr(child.Statics); ok {
-			if k, ok := compositeKey(child); ok {
-				return k, k != ""
-			}
-			if v, ok := child.GetDynamic(i); ok {
-				if s, ok := v.(string); ok && s != "" {
-					return s, true
-				}
-			}
-			return "", false
-		}
-		node = child
 	}
 	return "", false
 }
@@ -209,18 +129,18 @@ func soleNestedChild(node *TreeNode) *TreeNode {
 // none. It is all-or-nothing so a range never mixes key kinds. It probes the
 // first item before allocating: most ranges fail there, so they don't pay for an
 // N-length slice thrown away on every render.
-func allItemKeys(items []rangeItemWithStatics, keyOf func(*TreeNode) (string, bool)) ([]string, bool) {
+func allItemKeys(items []*TreeNode, keyOf func(*TreeNode) (string, bool)) ([]string, bool) {
 	if len(items) == 0 {
 		return nil, false
 	}
-	first, ok := keyOf(items[0].tree)
+	first, ok := keyOf(items[0])
 	if !ok {
 		return nil, false
 	}
 	out := make([]string, len(items))
 	out[0] = first
 	for i := 1; i < len(items); i++ {
-		key, ok := keyOf(items[i].tree)
+		key, ok := keyOf(items[i])
 		if !ok {
 			return nil, false
 		}

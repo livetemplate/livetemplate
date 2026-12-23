@@ -140,13 +140,13 @@
      "n": {
       "Source": "example",
       "Value": [
-       {"Rule": "n2", "At": "2", "Applied": true, "Because": "The list has 2 rows.", "Code": {"File": "internal/parse/range.go", "Func": "handleRange"}}
+       {"Rule": "n2", "At": "2", "Applied": true, "Because": "The list has 2 rows.", "Code": {"File": "internal/parse/recorder.go", "Func": "recorder.endList"}}
       ]
      },
      "k": {
       "Source": "example",
       "Value": [
-       {"Rule": "k2", "At": "2", "Applied": true, "Because": "data-key has one value: the ID.", "Code": {"File": "internal/parse/range.go", "Func": "buildRangeTreeWithStatics"}}
+       {"Rule": "k2", "At": "2", "Applied": true, "Because": "data-key has one value: the ID.", "Code": {"File": "internal/parse/list.go", "Func": "buildList"}}
       ]
      }
     },
@@ -204,7 +204,7 @@
      "c": {
       "Source": "example",
       "Value": [
-       {"Rule": "c0", "At": "Page", "Applied": true, "Because": "The server has no copy yet.", "Code": {"File": "template.go", "Func": "Template.buildTreeAndTitle"}}
+       {"Rule": "c0", "At": "Page", "Applied": true, "Because": "The server has no copy yet.", "Code": {"File": "template.go", "Func": "Template.retain"}}
       ]
      },
      "x": {
@@ -299,7 +299,7 @@
      "p": {
       "Source": "example",
       "Value": [
-       {"Rule": "p2", "At": "Page", "Applied": true, "Because": "", "Code": {"File": "template.go", "Func": "Template.generateInitialTreeWithoutRegistry"}}
+       {"Rule": "p2", "At": "Page", "Applied": true, "Because": "", "Code": {"File": "template.go", "Func": "Template.retain"}}
       ]
      },
      "q": {
@@ -729,13 +729,13 @@
      "n": {
       "Source": "example",
       "Value": [
-       {"Rule": "n2", "At": "2", "Applied": true, "Because": "The list has 3 rows.", "Code": {"File": "internal/parse/range.go", "Func": "handleRange"}}
+       {"Rule": "n2", "At": "2", "Applied": true, "Because": "The list has 3 rows.", "Code": {"File": "internal/parse/recorder.go", "Func": "recorder.endList"}}
       ]
      },
      "k": {
       "Source": "example",
       "Value": [
-       {"Rule": "k2", "At": "2", "Applied": true, "Because": "data-key has one value: the ID.", "Code": {"File": "internal/parse/range.go", "Func": "buildRangeTreeWithStatics"}}
+       {"Rule": "k2", "At": "2", "Applied": true, "Because": "data-key has one value: the ID.", "Code": {"File": "internal/parse/list.go", "Func": "buildList"}}
       ]
      }
     },
@@ -918,7 +918,7 @@
      "p": {
       "Source": "example",
       "Value": [
-       {"Rule": "p4", "At": "Page", "Applied": true, "Because": "", "Code": {"File": "template.go", "Func": "Template.generateDiffBasedTree"}}
+       {"Rule": "p4", "At": "Page", "Applied": true, "Because": "", "Code": {"File": "template.go", "Func": "Template.retain"}}
       ]
      },
      "q": {
@@ -1393,13 +1393,13 @@
      "n": {
       "Source": "example",
       "Value": [
-       {"Rule": "n2", "At": "2", "Applied": true, "Because": "The list has 3 rows.", "Code": {"File": "internal/parse/range.go", "Func": "handleRange"}}
+       {"Rule": "n2", "At": "2", "Applied": true, "Because": "The list has 3 rows.", "Code": {"File": "internal/parse/recorder.go", "Func": "recorder.endList"}}
       ]
      },
      "k": {
       "Source": "example",
       "Value": [
-       {"Rule": "k2", "At": "2", "Applied": true, "Because": "data-key has one value: the ID.", "Code": {"File": "internal/parse/range.go", "Func": "buildRangeTreeWithStatics"}}
+       {"Rule": "k2", "At": "2", "Applied": true, "Because": "data-key has one value: the ID.", "Code": {"File": "internal/parse/list.go", "Func": "buildList"}}
       ]
      }
     },
@@ -1595,7 +1595,7 @@
      "p": {
       "Source": "example",
       "Value": [
-       {"Rule": "p4", "At": "Page", "Applied": true, "Because": "", "Code": {"File": "template.go", "Func": "Template.generateDiffBasedTree"}}
+       {"Rule": "p4", "At": "Page", "Applied": true, "Because": "", "Code": {"File": "template.go", "Func": "Template.retain"}}
       ]
      },
      "q": {
@@ -2063,13 +2063,13 @@
      "n": {
       "Source": "example",
       "Value": [
-       {"Rule": "n2", "At": "2", "Applied": true, "Because": "The list has 2 rows.", "Code": {"File": "internal/parse/range.go", "Func": "handleRange"}}
+       {"Rule": "n2", "At": "2", "Applied": true, "Because": "The list has 2 rows.", "Code": {"File": "internal/parse/recorder.go", "Func": "recorder.endList"}}
       ]
      },
      "k": {
       "Source": "example",
       "Value": [
-       {"Rule": "k2", "At": "2", "Applied": true, "Because": "data-key has one value: the ID.", "Code": {"File": "internal/parse/range.go", "Func": "buildRangeTreeWithStatics"}}
+       {"Rule": "k2", "At": "2", "Applied": true, "Because": "data-key has one value: the ID.", "Code": {"File": "internal/parse/list.go", "Func": "buildList"}}
       ]
      }
     },
@@ -2256,7 +2256,7 @@
      "p": {
       "Source": "example",
       "Value": [
-       {"Rule": "p4", "At": "Page", "Applied": true, "Because": "", "Code": {"File": "template.go", "Func": "Template.generateDiffBasedTree"}}
+       {"Rule": "p4", "At": "Page", "Applied": true, "Because": "", "Code": {"File": "template.go", "Func": "Template.retain"}}
       ]
      },
      "q": {
@@ -2710,7 +2710,7 @@
      "n": {
       "Source": "example",
       "Value": [
-       {"Rule": "n1", "At": "2", "Applied": true, "Because": "The list has no rows.", "Code": {"File": "internal/parse/range.go", "Func": "handleEmptyRange"}}
+       {"Rule": "n1", "At": "2", "Applied": true, "Because": "The list has no rows.", "Code": {"File": "internal/parse/recorder.go", "Func": "recorder.endList"}}
       ]
      },
      "k": {
@@ -2853,7 +2853,7 @@
      "p": {
       "Source": "example",
       "Value": [
-       {"Rule": "p4", "At": "Page", "Applied": true, "Because": "", "Code": {"File": "template.go", "Func": "Template.generateDiffBasedTree"}}
+       {"Rule": "p4", "At": "Page", "Applied": true, "Because": "", "Code": {"File": "template.go", "Func": "Template.retain"}}
       ]
      },
      "q": {

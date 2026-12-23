@@ -2,8 +2,6 @@ package parse
 
 import (
 	"testing"
-
-	"github.com/livetemplate/livetemplate/internal/build"
 )
 
 // TestVarDeclaration_Basic tests that {{$c := .}} is properly handled
@@ -21,9 +19,7 @@ func TestVarDeclaration_Basic(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Parse error: %v", err)
 	}
-
-	ctx := build.NewContext()
-	tree, err := BuildTree(tmpl, data, ctx)
+	tree, err := BuildTree(tmpl, data)
 	if err != nil {
 		t.Fatalf("BuildTree error: %v", err)
 	}
@@ -72,9 +68,7 @@ func TestVarDeclaration_WithRange(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Parse error: %v", err)
 	}
-
-	ctx := build.NewContext()
-	tree, err := BuildTree(tmpl, data, ctx)
+	tree, err := BuildTree(tmpl, data)
 	if err != nil {
 		t.Fatalf("BuildTree error: %v", err)
 	}
@@ -133,9 +127,7 @@ func TestVarDeclaration_WithIf(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Parse error: %v", err)
 	}
-
-	ctx := build.NewContext()
-	tree, err := BuildTree(tmpl, data, ctx)
+	tree, err := BuildTree(tmpl, data)
 	if err != nil {
 		t.Fatalf("BuildTree error: %v", err)
 	}
@@ -192,9 +184,7 @@ func TestVarDeclaration_NestedRange(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Parse error: %v", err)
 	}
-
-	ctx := build.NewContext()
-	tree, err := BuildTree(tmpl, data, ctx)
+	tree, err := BuildTree(tmpl, data)
 	if err != nil {
 		t.Fatalf("BuildTree error: %v", err)
 	}
@@ -233,9 +223,7 @@ func TestVarDeclaration_MixedWithDot(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Parse error: %v", err)
 	}
-
-	ctx := build.NewContext()
-	tree, err := BuildTree(tmpl, data, ctx)
+	tree, err := BuildTree(tmpl, data)
 	if err != nil {
 		t.Fatalf("BuildTree error: %v", err)
 	}
@@ -264,9 +252,7 @@ func TestVarDeclaration_WithFuncMap(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Parse error: %v", err)
 	}
-
-	ctx := build.NewContext()
-	tree, err := BuildTree(tmpl, data, ctx)
+	tree, err := BuildTree(tmpl, data)
 	if err != nil {
 		t.Fatalf("BuildTree error: %v", err)
 	}
@@ -291,9 +277,7 @@ func TestVarDeclaration_WithRangeVarDecl(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Parse error: %v", err)
 	}
-
-	ctx := build.NewContext()
-	tree, err := BuildTree(tmpl, data, ctx)
+	tree, err := BuildTree(tmpl, data)
 	if err != nil {
 		t.Fatalf("BuildTree error: %v", err)
 	}

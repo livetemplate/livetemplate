@@ -3,10 +3,9 @@ package livetemplate
 import (
 	"errors"
 	"fmt"
-	"regexp"
-	"strconv"
-	"strings"
 	"testing/fstest"
+
+	"github.com/livetemplate/livetemplate/internal/parse"
 )
 
 // Severity classifies a Diagnostic.
@@ -14,7 +13,7 @@ type Severity int
 
 const (
 	// SeverityError marks a problem that prevents a template from being served:
-	// a block that fails to parse is dropped at serve time and renders nothing.
+	// New returns an error for it.
 	SeverityError Severity = iota
 	// SeverityWarning is reserved for problems that degrade a template rather
 	// than break it (the home for data-dependent checks a future sample-data
@@ -36,8 +35,7 @@ func (s Severity) String() string {
 // but no column, and the syntax-layer checks have no hint to offer, so neither
 // field is included rather than shipped always-empty. A column and a hint would
 // return as appended fields — so backward-compatibly — alongside the future
-// sample-data mode, which builds on the reactive parser's positional errors
-// (see Validate).
+// sample-data mode (see Validate).
 type Diagnostic struct {
 	Line     int
 	Severity Severity
@@ -68,7 +66,7 @@ const (
 // Validate parses templateText the way the live renderer does — against the
 // framework's real function set and any supplied component templates — and
 // returns the problems found. An empty slice means the template parses cleanly
-// and will be served rather than silently dropped.
+// and New accepts it.
 //
 // At most one Diagnostic is returned per call today: the underlying parser stops
 // at the first error rather than recovering to find more, so the slice is length
@@ -89,73 +87,27 @@ const (
 //
 // Each call re-parses the supplied component sets from their fs.FS, which suits
 // pre-serve / dev-time validation rather than per-keystroke use against a large
-// component library. Line numbers refer to the supplied text; HTML comments are
-// stripped before parsing (matching serve), so a diagnostic below a multi-line
-// HTML comment can report a line shifted by the comment's height — uncommon in
-// generated blocks.
+// component library. Line numbers refer to the supplied text.
 func Validate(templateText string, opts ...ValidateOption) ([]Diagnostic, error) {
 	var cfg validateConfig
 	for _, o := range opts {
 		o(&cfg)
 	}
 
-	// Parse the text as an in-memory "file" through the same ParseFS path serve
-	// uses (ParseFiles), which clones the component-bearing template so component
-	// definitions resolve — the .Parse method would drop them.
+	// Compile the text as a file in memory, with the components, as New does.
 	memFS := fstest.MapFS{validateFile: {Data: []byte(templateText)}}
 	newOpts := []Option{
 		WithComponentTemplates(cfg.components...),
 		WithParseFS(memFS, validateFile),
 	}
 
-	if _, err := New(validateName, newOpts...); err != nil {
-		// A failure to parse the caller's component SET is the caller's problem,
-		// reported as an infrastructure error. Component templates parse before
-		// the supplied text (New parses them first), so this wrapper is present
-		// only for a bad set — never for a problem in templateText.
-		if isComponentSetError(err) {
-			return nil, fmt.Errorf("livetemplate.Validate: %w", err)
-		}
-		// Everything else is a failure to parse the supplied text: always a
-		// Diagnostic, whatever shape it takes (a stdlib parse error, an
-		// unresolved {{template}} composition, a wrapper-injection failure).
-		return []Diagnostic{diagnosticFromError(err)}, nil
+	_, err := New(validateName, newOpts...)
+	if err == nil {
+		return nil, nil
 	}
-	return nil, nil
-}
-
-func isComponentSetError(err error) bool {
-	return strings.Contains(err.Error(), "failed to parse component templates")
-}
-
-// stdlibParseLoc matches the "template: NAME:LINE:" prefix html/template puts on
-// a parse error, capturing the line. html/template does not report a column, so
-// a "NAME:LINE:COL:" form (should a future Go emit one) is tolerated but the
-// column is discarded rather than captured.
-var stdlibParseLoc = regexp.MustCompile(`template: [^:]*:(\d+)(?::\d+)?: `)
-
-// diagnosticFromError turns a text-parse failure into a Diagnostic. When the
-// underlying html/template parser reported a "NAME:LINE:" location, the line and
-// the parser's own trailing message are used; otherwise (e.g. an unresolved
-// {{template}} composition, which carries no location) the line is 0 and the
-// innermost wrapped message is used.
-func diagnosticFromError(err error) Diagnostic {
-	msg := err.Error()
-	if loc := stdlibParseLoc.FindStringSubmatchIndex(msg); loc != nil {
-		line, _ := strconv.Atoi(msg[loc[2]:loc[3]])
-		return Diagnostic{Line: line, Severity: SeverityError, Message: strings.TrimSpace(msg[loc[1]:])}
+	var fault *parse.Error
+	if !errors.As(err, &fault) || fault.File != validateFile {
+		return nil, fmt.Errorf("livetemplate.Validate: %w", err)
 	}
-	return Diagnostic{Severity: SeverityError, Message: innermostMessage(err)}
-}
-
-// innermostMessage unwraps err to its deepest cause and returns that message —
-// the framework's own wording, stripped of the New/ParseFS wrapper layers.
-func innermostMessage(err error) string {
-	for {
-		next := errors.Unwrap(err)
-		if next == nil {
-			return err.Error()
-		}
-		err = next
-	}
+	return []Diagnostic{{Line: fault.Line, Severity: SeverityError, Message: fault.Msg}}, nil
 }

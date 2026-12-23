@@ -1,0 +1,274 @@
+package parse
+
+import (
+	"errors"
+	"fmt"
+	"html/template"
+	"io"
+	"strings"
+)
+
+// Output is what one run of a page gives.
+type Output struct {
+	Tree  *TreeNode
+	Title string // the text of the <title>, with its entities
+	HTML  string // what html/template wrote for the live part, if the caller wants it
+}
+
+// First writes the whole page to w, and also makes its tree.
+func (p *Program) First(w io.Writer, data any) (Output, error) {
+	r := &recorder{program: p, out: w}
+	if err := p.page.Execute(r, data); err != nil {
+		return Output{}, err
+	}
+	return r.output()
+}
+
+// Write writes the whole page to w and makes no tree.
+func (p *Program) Write(w io.Writer, data any) error {
+	return p.page.Execute(&recorder{program: p, out: w, noTree: true}, data)
+}
+
+// Update runs the title and the live part. html says that the caller wants
+// Output.HTML.
+func (p *Program) Update(data any, html bool) (Output, error) {
+	r := &recorder{program: p}
+	if html {
+		r.html = &strings.Builder{}
+	}
+	if err := p.update.Execute(r, data); err != nil {
+		return Output{}, err
+	}
+	return r.output()
+}
+
+func (r *recorder) output() (Output, error) {
+	if r.tree == nil {
+		return Output{}, errors.New("internal: the page has no live part")
+	}
+	out := Output{Tree: r.tree, Title: r.title}
+	if r.html != nil {
+		out.HTML = r.html.String()
+	}
+	return out, nil
+}
+
+// SetFuncs replaces functions that the page calls.
+func (p *Program) SetFuncs(funcs template.FuncMap) { p.page.Funcs(funcs) }
+
+// recorder makes the tree of the live part from what html/template writes: a
+// text of the template, or else the value of a slot.
+type recorder struct {
+	program *Program
+	out     io.Writer // for the page, or nil
+	tree    *TreeNode
+	open    []frame
+	depth   int
+	text    *strings.Builder // of the open title, or of the open call in an attribute
+	nested  int              // the calls in an attribute that are open inside text
+	title   string
+	noTree  bool
+	html    *strings.Builder // what html/template wrote for the live part, or nil
+}
+
+// frame is a body or a list that has started.
+type frame struct {
+	node  *TreeNode // the body, or the {{else}} of a list
+	body  *shape    // of the body
+	row   *shape    // of the rows, or nil for a body
+	block bool      // the body is of an {{if}}, {{with}} or {{else}}, or a template that calls itself
+	rows  []*TreeNode
+}
+
+func (r *recorder) Write(b []byte) (int, error) {
+	var t *text
+	if len(b) > 0 {
+		t = r.program.texts[&b[0]]
+	}
+	if t == nil || t.mark == static {
+		if len(r.open) > 0 {
+			if r.text == nil && t == nil {
+				if err := r.fill(string(b)); err != nil {
+					return 0, err
+				}
+			}
+			if r.html != nil && r.top().row == nil {
+				r.html.Write(b)
+			}
+		}
+		if r.text != nil {
+			r.text.Write(b)
+		}
+		if r.out != nil {
+			return r.out.Write(b)
+		}
+		return len(b), nil
+	}
+	return len(b), r.marked(t)
+}
+
+func (r *recorder) marked(t *text) error {
+	// The first page has no frames, but the same limit as an update.
+	switch t.mark {
+	case openCall:
+		if r.depth++; r.depth > r.program.maxDepth {
+			return fmt.Errorf("recursive template exceeded the maximum invocation depth of %d (possible infinite recursion in the data; raise the limit with WithMaxTemplateDepth if the nesting is legitimately deeper)", r.program.maxDepth)
+		}
+	case closeCall:
+		r.depth--
+	}
+	if r.text != nil {
+		return r.markedInText(t.mark)
+	}
+	switch t.mark {
+	case openTitle:
+		r.text = &strings.Builder{}
+		return nil
+	case openLive:
+		if !r.noTree {
+			r.start(t.body, false)
+		}
+		return nil
+	}
+	if len(r.open) == 0 {
+		return nil
+	}
+	switch t.mark {
+	case openBody:
+		r.start(t.body, true)
+	case openCall:
+		r.start(t.body, true)
+	case openText:
+		r.text = &strings.Builder{}
+	case closeBody, closeCall:
+		return r.end(false)
+	case noBody:
+		return r.fill("")
+	case openList:
+		r.open = append(r.open, frame{row: t.body})
+	case closeRow:
+		return r.endRow(t.body)
+	case openRow:
+		if err := r.endRow(t.body); err != nil {
+			return err
+		}
+		if r.html != nil {
+			r.html.WriteString(t.body.before)
+		}
+		r.start(t.body, false)
+	case closeList:
+		if err := r.endRow(t.body); err != nil {
+			return err
+		}
+		return r.endList()
+	}
+	return nil
+}
+
+// markedInText reads a mark while a text is open. A template in the text can call
+// one that also has marks, and what that one writes is a part of the text.
+func (r *recorder) markedInText(k mark) error {
+	switch {
+	case k == openText:
+		r.nested++
+	case k == closeText && r.nested > 0:
+		r.nested--
+	case k == closeText:
+		text := r.text.String()
+		r.text = nil
+		return r.fill(text)
+	case k == closeTitle:
+		_, r.title = findTitle(r.text.String())
+		r.text = nil
+	}
+	return nil
+}
+
+func (r *recorder) start(s *shape, block bool) {
+	n := NewTreeNodeWithStatics(s.statics)
+	if s.slots() > 0 {
+		n.Dynamics = make([]any, 0, s.slots())
+	}
+	r.open = append(r.open, frame{node: n, body: s, block: block})
+}
+
+func (r *recorder) top() *frame { return &r.open[len(r.open)-1] }
+
+// fill puts a value into the next slot.
+func (r *recorder) fill(v any) error {
+	f := r.top()
+	if f.body == nil || f.node.HasRange() || len(f.node.Dynamics) == f.body.slots() {
+		return errors.New("internal: html/template wrote a value that has no slot")
+	}
+	f.node.AddDynamic(v)
+	return nil
+}
+
+// end ends a body, and puts it into its slot. cut says that a {{break}} or
+// {{continue}} can have ended it.
+func (r *recorder) end(cut bool) error {
+	f := *r.top()
+	r.open = r.open[:len(r.open)-1]
+	n := f.node
+	for !n.HasRange() && len(n.Dynamics) < f.body.slots() {
+		if !cut || !f.body.stops {
+			return errors.New("internal: html/template wrote no value for a slot")
+		}
+		n.AddDynamic("") // a {{break}} or {{continue}} came before this slot
+	}
+	if len(r.open) == 0 {
+		if n.HasRange() {
+			n = createWrapper(n)
+		}
+		r.tree = n
+		return nil
+	}
+	up := r.top()
+	switch {
+	case up.row != nil && !f.block:
+		up.rows = append(up.rows, n)
+	case up.row != nil:
+		up.node = n // the {{else}} of a list
+	default:
+		return r.put(n)
+	}
+	return nil
+}
+
+// put puts the body of a block into the next slot of the body around it.
+func (r *recorder) put(n *TreeNode) error {
+	if err := r.fill(n); err != nil {
+		return err
+	}
+	r.top().node.Block = true
+	return nil
+}
+
+// endRow ends the open row of a list, and what a {{break}} or {{continue}} left
+// open in it.
+func (r *recorder) endRow(row *shape) error {
+	for r.top().row != row {
+		if r.top().row == nil {
+			if err := r.end(true); err != nil {
+				return err
+			}
+		} else if err := r.endList(); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (r *recorder) endList() error {
+	f := *r.top()
+	r.open = r.open[:len(r.open)-1]
+	if f.node != nil {
+		return r.put(f.node)
+	}
+	list := buildList(f.rows)
+	if up := r.top(); up.body.list {
+		up.node = list
+		return nil
+	}
+	return r.fill(list)
+}

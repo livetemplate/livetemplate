@@ -5,7 +5,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/livetemplate/livetemplate/internal/build"
 	"github.com/livetemplate/livetemplate/internal/parse"
 )
 
@@ -26,7 +25,7 @@ type page struct {
 // cannot make.
 func buildTree(t testing.TB, src string, data any) *TreeNode {
 	t.Helper()
-	tmpl, err := parse.Parse(src, nil)
+	program, err := parse.Compile("page", nil, []parse.Source{{Name: "page", Text: src}}, parse.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -34,11 +33,11 @@ func buildTree(t testing.TB, src string, data any) *TreeNode {
 	if p, ok := data.(page); ok {
 		fields = map[string]any{"Title": p.Title, "On": p.On, "List": p.List, "Other": p.Other}
 	}
-	tree, err := parse.BuildTree(tmpl, fields, build.NewContext())
+	out, err := program.Update(fields, false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return tree
+	return out.Tree
 }
 
 // changes gives what the client gets when the page goes from one state to the

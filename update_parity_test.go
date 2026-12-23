@@ -38,7 +38,8 @@ func getSessionOracle(t *testing.T) *invariants.TypeScriptOracle {
 //
 // When it fails, it prints the shortest case that it finds as JSON. Save the
 // case as testdata/wire/found-<name>.json with the repair, and run
-// go test -run TestWireFixtures . -update.
+// go test -run TestWireFixtures . -update. A saved case has no functions, so
+// write {{range .L1}} for {{range each .L1}} in it.
 func TestFuzzUpdateParity(t *testing.T) {
 	oracle := getSessionOracle(t)
 	updates, onlyRows := 0, 0
@@ -64,12 +65,12 @@ func TestFuzzUpdateParity(t *testing.T) {
 }
 
 func checkUpdateParity(rt *rapid.T, oracle *invariants.TypeScriptOracle, c generators.UpdateCase) (updates, onlyRows int) {
-	std := template.Must(template.New("page").Parse(c.Template))
+	std := template.Must(template.New("page").Funcs(generators.UpdateFuncs).Parse(c.Template))
 	tmpl, err := New("page")
 	if err != nil {
 		rt.Fatal(err)
 	}
-	if _, err := tmpl.Parse(c.Template); err != nil {
+	if _, err := tmpl.Funcs(generators.UpdateFuncs).Parse(c.Template); err != nil {
 		rt.Fatalf("%v\n%s", err, c.Template)
 	}
 	clone, err := tmpl.Clone()
@@ -96,9 +97,6 @@ func checkUpdateParity(rt *rapid.T, oracle *invariants.TypeScriptOracle, c gener
 		tree, _, _, err := renderUpdateTree(&buf, clone, state, nil, nil)
 		if err != nil {
 			fail("%v", err)
-		}
-		if !clone.hasInitialTree {
-			fail("core built no tree")
 		}
 		message, err := json.Marshal(map[string]any{"tree": tree, "meta": map[string]any{"success": true}})
 		if err != nil {

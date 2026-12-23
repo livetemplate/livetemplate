@@ -133,9 +133,7 @@ func TestWithParseFS_WithComponentTemplates(t *testing.T) {
 	if err != nil {
 		t.Fatalf("New() failed: %v", err)
 	}
-	if tmpl.tmpl.Lookup("test:greeting:v1") == nil {
-		t.Error("component 'test:greeting:v1' not found via WithParseFS path — clone-and-extend branch not hit")
-	}
+	wantTemplate(t, tmpl, "test:greeting:v1")
 	var buf bytes.Buffer
 	if err := tmpl.Execute(&buf, nil); err != nil {
 		t.Fatalf("Execute() failed: %v", err)

@@ -3,7 +3,9 @@ package livetemplate
 import (
 	"bytes"
 	"embed"
+	"fmt"
 	"html/template"
+	"strings"
 	"testing"
 )
 
@@ -29,16 +31,7 @@ func TestWithComponentTemplates_Basic(t *testing.T) {
 		t.Fatalf("New() failed: %v", err)
 	}
 
-	// The component templates should be available
-	if tmpl.tmpl == nil {
-		t.Fatal("Template not parsed")
-	}
-
-	// Check that the component template is available
-	componentTmpl := tmpl.tmpl.Lookup("test:greeting:v1")
-	if componentTmpl == nil {
-		t.Error("Component template 'test:greeting:v1' not found")
-	}
+	wantTemplate(t, tmpl, "test:greeting:v1")
 }
 
 // TestWithComponentTemplates_Override tests that project templates can override component templates
@@ -130,15 +123,9 @@ func TestWithComponentTemplates_MultipleComponentSets(t *testing.T) {
 	}
 
 	// Both component templates should be available
-	greetingTmpl := tmpl.tmpl.Lookup("test:greeting:v1")
-	if greetingTmpl == nil {
-		t.Error("Component template 'test:greeting:v1' not found")
-	}
+	wantTemplate(t, tmpl, "test:greeting:v1")
 
-	buttonTmpl := tmpl.tmpl.Lookup("test:button:v1")
-	if buttonTmpl == nil {
-		t.Error("Component template 'test:button:v1' not found")
-	}
+	wantTemplate(t, tmpl, "test:button:v1")
 }
 
 // TestWithComponentTemplates_NilSet tests that nil sets are skipped
@@ -159,10 +146,7 @@ func TestWithComponentTemplates_NilSet(t *testing.T) {
 	}
 
 	// The non-nil component template should still be available
-	componentTmpl := tmpl.tmpl.Lookup("test:greeting:v1")
-	if componentTmpl == nil {
-		t.Error("Component template 'test:greeting:v1' not found")
-	}
+	wantTemplate(t, tmpl, "test:greeting:v1")
 }
 
 // TestWithComponentTemplates_InvalidPattern tests error handling for invalid patterns
@@ -202,4 +186,15 @@ func TestTemplateSet_Creation(t *testing.T) {
 	if set.Funcs == nil {
 		t.Error("Funcs should not be nil")
 	}
+}
+
+// wantTemplate makes sure that a file of tmpl has a {{define}} with the name.
+func wantTemplate(t *testing.T, tmpl *Template, name string) {
+	t.Helper()
+	for _, part := range tmpl.parts {
+		if strings.Contains(part.Text, fmt.Sprintf("{{define %q}}", name)) {
+			return
+		}
+	}
+	t.Errorf("no file has the template %q", name)
 }

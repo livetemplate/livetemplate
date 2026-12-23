@@ -1,0 +1,516 @@
+package parse
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"html/template"
+	"io"
+	"regexp"
+	"slices"
+	"strings"
+	"sync"
+	texttemplate "text/template"
+	"text/template/parse"
+
+	"golang.org/x/net/html"
+)
+
+// Program is a compiled page. html/template runs it, and a recorder watches
+// what html/template writes. So the page and the tree come from one run.
+// All sessions share it, and only SetFuncs changes it.
+type Program struct {
+	Text  string              // the page as one template, with its calls written out
+	Names map[string]struct{} // the names that the page can read
+	Title bool                // updates can change the <title>
+
+	page     *template.Template // the whole page
+	update   *template.Template // the title and the live part
+	texts    map[*byte]*text    // each text of the live part, by the address of its bytes
+	maxDepth int
+}
+
+// Options are what Compile needs besides the files.
+type Options struct {
+	Funcs    template.FuncMap
+	Wrapper  string // the start tag of the <div> around the live part
+	Static   bool   // the page has no live part
+	MaxDepth int    // how deep a template can call itself; 0 is the default
+}
+
+const defaultMaxDepth = 128
+
+// text is what the recorder knows about one text that html/template writes. A
+// mark is a text that Compile puts into the page and that no one sees.
+type text struct {
+	mark mark
+	body *shape
+}
+
+type mark uint8
+
+const (
+	static     mark = iota // HTML of the page
+	openLive               // the live part starts
+	openBody               // the body of an {{if}}, {{with}} or {{else}} starts
+	openCall               // a template that calls itself starts
+	closeBody              // a body ends
+	closeCall              // a template that calls itself ends
+	noBody                 // the {{if}} or {{with}} has no body to show
+	openList               // a {{range}} starts
+	closeRow               // the row before ends, and the guards of the next one start
+	openRow                // a row starts
+	closeList              // the {{range}} ends
+	openText               // a call in an attribute, a script or a title starts: it gives one text
+	closeText              // it ends, and fills one slot
+	openTitle              // the part of the head with the <title> starts
+	closeTitle             // it ends
+)
+
+// shape is the static HTML of one body, with one more text than slots.
+type shape struct {
+	statics []string
+	before  string // what a row writes before its guards let it start
+	list    bool   // the body is one {{range}} and nothing else
+	stops   bool   // a {{break}} or {{continue}} in it can end the row
+}
+
+func (s *shape) slots() int { return len(s.statics) - 1 }
+
+// Compile makes the program of a page. The page is the last file of page that
+// has text outside {{define}}, or else the first {{define}}. If no file has a
+// {{define}}, it is the first file with text. parts are files
+// with {{define}} blocks that the page can call.
+func Compile(name string, parts, page []Source, opts Options) (*Program, error) {
+	if err := probe(); err != nil {
+		return nil, err
+	}
+	return compile(name, parts, page, opts)
+}
+
+func compile(name string, parts, page []Source, opts Options) (*Program, error) {
+	c, root, err := compose(name, parts, page, opts.Funcs)
+	if err != nil {
+		return nil, err
+	}
+	list, err := c.inline(root)
+	if err != nil {
+		return nil, err
+	}
+	called, err := c.called(list)
+	if err != nil {
+		return nil, err
+	}
+	p := &Program{Text: composedText(list, called), Names: map[string]struct{}{}, texts: map[*byte]*text{}, maxDepth: opts.MaxDepth}
+	if p.maxDepth <= 0 {
+		p.maxDepth = defaultMaxDepth
+	}
+	addNames(list, p.Names)
+
+	// The parts of the page are lists in the page, so the update can run them alone.
+	live, head := *list, *list
+	if !opts.Static {
+		cut, err := cutLive(list, root.file.Name)
+		if err != nil {
+			return nil, err
+		}
+		head.Nodes, live.Nodes = cut.before, cut.live
+		wrapped := *list
+		wrapped.Nodes = slices.Concat([]parse.Node{&head, newText(opts.Wrapper + cut.lead), &live, newText(cut.tail + "</div>")}, cut.after)
+		list = &wrapped
+	}
+
+	pageName := name
+	for called[pageName] != nil {
+		pageName += renamed
+	}
+	add := func(set *template.Template, name string, from *parse.Tree, list *parse.ListNode) (*template.Template, error) {
+		tree := *from
+		tree.Name, tree.Root = name, list
+		return set.AddParseTree(name, &tree)
+	}
+	if p.page, err = add(template.New(pageName).Funcs(opts.Funcs), pageName, root.Tree, list); err != nil {
+		return nil, err
+	}
+	for name, body := range called {
+		addNames(body, p.Names)
+		if _, err := add(p.page, name, c.defs[name].Tree, body); err != nil {
+			return nil, err
+		}
+	}
+	if err := p.escape(root.Tree); err != nil {
+		return nil, fileError(err, root.file.Name)
+	}
+	if opts.Static {
+		return p, nil
+	}
+	m := &marker{page: p, called: called, done: map[string]bool{}}
+	title := m.title(&head)
+	if _, err := m.body(&live, openLive); err != nil {
+		return nil, err
+	}
+	p.Title = len(title) > 0
+	p.update.Tree.Root.Nodes = append(title, &live)
+	return p, nil
+}
+
+func newText(s string) *parse.TextNode {
+	return &parse.TextNode{NodeType: parse.NodeText, Text: []byte(s)}
+}
+
+// escape makes html/template escape the page and run nothing of it. The escaper
+// changes the nodes in place, so the update can then use the same nodes.
+func (p *Program) escape(root *parse.Tree) error {
+	const name = "lvt:update"
+	set, err := texttemplate.New(name).Parse(fmt.Sprintf("{{if false}}{{template %q .}}{{end}}", p.page.Name()))
+	if err != nil {
+		return err
+	}
+	tree := *root
+	tree.Name, tree.Root = name, set.Root
+	if p.update, err = p.page.AddParseTree(name, &tree); err != nil {
+		return err
+	}
+	if err = p.update.Execute(io.Discard, nil); err == nil {
+		return nil
+	}
+	if fileError(err, "").File == name {
+		// The {{if}} above has two ends, because the page does not end in text.
+		return errors.New("the page ends inside a tag, an attribute, a script or a style")
+	}
+	return err
+}
+
+// probe makes sure that this version of Go works as the recorder needs it. Go
+// promises none of this:
+//   - text/template writes the bytes of a text itself and not a copy, because the
+//     recorder knows a text by its address.
+//   - Each value is one write, also an empty one.
+//   - The escaper of html/template changes the nodes in place, and only once. If
+//     not, an update has values that nothing escaped.
+var probe = sync.OnceValue(func() error {
+	const page = `{{define "r"}}<u>{{.V}}</u>{{with .N}}{{template "r" .}}{{end}}{{end}}` +
+		`<p title="{{.V}}">{{.V}}{{.E}}</p>{{if .E}}{{else}}a{{end}}{{range .L}}<i>{{.}}</i>{{end}}{{template "r" .}}`
+	const want = `<p title="&lt;&#34;">&lt;&#34;</p>a<i>&lt;</i><i></i><u>&lt;&#34;</u><u>n</u>`
+	const values = `[&lt;&#34; &lt;&#34;  [] [[&lt;] []] [&lt;&#34; [[n ]]]]`
+	data := map[string]any{"V": `<"`, "E": "", "L": []string{"<", ""}, "N": map[string]any{"V": "n", "N": nil}}
+	p, err := compile("probe", nil, []Source{{Name: "probe", Text: page}}, Options{Wrapper: "<div>"})
+	var first, update Output
+	var out strings.Builder
+	if err == nil {
+		first, err = p.First(&out, data)
+	}
+	if err == nil {
+		update, err = p.Update(data, true)
+	}
+	if err == nil && (out.String() != "<div>"+want+"</div>" || update.HTML != want || valuesOf(first.Tree) != values || valuesOf(update.Tree) != values) {
+		err = fmt.Errorf("a test page gives %q and %q", update.HTML, valuesOf(update.Tree))
+	}
+	if err != nil {
+		return fmt.Errorf("livetemplate does not work with this version of Go: %w", err)
+	}
+	return nil
+})
+
+// valuesOf writes the slots of a tree, with [] around each node.
+func valuesOf(n *TreeNode) string {
+	slots := n.Dynamics
+	if n.HasRange() {
+		slots = n.Range.Items
+	}
+	out := make([]string, len(slots))
+	for i, v := range slots {
+		if out[i], _ = v.(string); v != out[i] {
+			out[i] = valuesOf(v.(*TreeNode))
+		}
+	}
+	return "[" + strings.Join(out, " ") + "]"
+}
+
+// marker puts the marks into an escaped page.
+type marker struct {
+	page   *Program
+	called map[string]*parse.ListNode // the templates that call themselves
+	done   map[string]bool            // those that have marks
+}
+
+func (m *marker) mark(k mark, body *shape) *parse.TextNode {
+	n := newText("!")
+	m.page.texts[&n.Text[0]] = &text{mark: k, body: body}
+	return n
+}
+
+var titleStart, titleEnd = regexp.MustCompile(`(?i)<title`), regexp.MustCompile(`(?i)</title[^>]*>?`)
+
+// title puts marks around the part of the head that holds each <title>, if it
+// has an action. It returns the nodes that an update runs to get the title: that
+// part, and the nodes before it that set a variable.
+func (m *marker) title(head *parse.ListNode) []parse.Node {
+	start, end := -1, -1
+	for i, n := range head.Nodes {
+		if start < 0 && textMatches(n, titleStart) {
+			start = i
+		}
+		if textMatches(n, titleEnd) {
+			end = i + 1
+		}
+	}
+	if start < 0 || end <= start || !slices.ContainsFunc(head.Nodes[start:end], isAction) {
+		return nil
+	}
+	before, title, after := head.Nodes[:start], slices.Clone(head.Nodes[start:end]), head.Nodes[end:]
+	if t, ok := title[len(title)-1].(*parse.TextNode); ok {
+		all := titleEnd.FindAllIndex(t.Text, -1)
+		stop := all[len(all)-1][1]
+		title = addText(title[:len(title)-1], t, 0, stop)
+		after = append(addText(nil, t, stop, len(t.Text)), after...)
+	}
+	if t, ok := title[0].(*parse.TextNode); ok {
+		if at, _ := findTitle(string(t.Text)); at > 0 {
+			before = addText(slices.Clone(before), t, 0, at)
+			title = append(addText(nil, t, at, len(t.Text)), title[1:]...)
+		}
+	}
+	title = slices.Concat([]parse.Node{m.mark(openTitle, nil)}, title, []parse.Node{m.mark(closeTitle, nil)})
+	head.Nodes = slices.Concat(before, title, after)
+
+	var update []parse.Node
+	for _, n := range before {
+		if setsVariable(n) {
+			update = append(update, n)
+		}
+	}
+	return append(update, title...)
+}
+
+func isAction(n parse.Node) bool { return n.Type() != parse.NodeText }
+
+// textMatches says that a text in n matches re.
+func textMatches(n parse.Node, re *regexp.Regexp) (found bool) {
+	visit(n, func(n parse.Node) {
+		if t, ok := n.(*parse.TextNode); ok {
+			found = found || re.Match(t.Text)
+		}
+	})
+	return found
+}
+
+// findTitle returns the position of the first <title> of an HTML text, or -1, and
+// the text in it with its entities.
+func findTitle(page string) (int, string) {
+	z := html.NewTokenizer(strings.NewReader(page))
+	for pos := 0; ; pos += len(z.Raw()) {
+		switch z.Next() {
+		case html.ErrorToken:
+			return -1, ""
+		case html.StartTagToken:
+			size := len(z.Raw())
+			if name, _ := z.TagName(); string(name) != "title" {
+				continue
+			}
+			if z.Next() != html.TextToken {
+				return pos, ""
+			}
+			return pos, page[pos+size : pos+size+len(z.Raw())]
+		}
+	}
+}
+
+// setsVariable says that a node before the <title> can change a variable that
+// the title reads.
+func setsVariable(n parse.Node) (sets bool) {
+	if a, ok := n.(*parse.ActionNode); ok {
+		return len(a.Pipe.Decl) > 0
+	}
+	visit(n, func(n parse.Node) {
+		if p, ok := n.(*parse.PipeNode); ok && p.IsAssign {
+			sets = true
+		}
+	})
+	return sets
+}
+
+// template puts marks into a template that calls itself.
+func (m *marker) template(name string) error {
+	if m.done[name] {
+		return nil
+	}
+	m.done[name] = true
+	_, err := m.body(m.page.page.Lookup(name).Tree.Root, openCall)
+	return err
+}
+
+// static makes a text of the page known to the recorder.
+func (m *marker) static(t *parse.TextNode) {
+	m.page.texts[&t.Text[0]] = &text{}
+}
+
+// guards counts the nodes at the start of a row that decide if the row starts,
+// and returns the space that they write in a row that goes on.
+func guards(list []parse.Node) (n int, before string) {
+	var space string
+	for i, node := range list {
+		switch node := node.(type) {
+		case *parse.TextNode:
+			if len(bytes.TrimSpace(node.Text)) > 0 {
+				return n, before
+			}
+			space += string(node.Text)
+		case *parse.ActionNode:
+			if len(node.Pipe.Decl) == 0 {
+				return n, before
+			}
+		case *parse.IfNode:
+			if node.ElseList != nil || !onlyStops(node.List) {
+				return n, before
+			}
+			n, before = i+1, space
+		default:
+			return n, before
+		}
+	}
+	return n, before
+}
+
+// onlyStops says that a body is one {{continue}} or {{break}}, with space.
+func onlyStops(list *parse.ListNode) bool {
+	stops := false
+	for _, n := range list.Nodes {
+		switch n := n.(type) {
+		case *parse.TextNode:
+			if len(bytes.TrimSpace(n.Text)) > 0 {
+				return false
+			}
+		case *parse.BreakNode, *parse.ContinueNode:
+			stops = true
+		default:
+			return false
+		}
+	}
+	return stops
+}
+
+// body puts the marks around and into one body, and returns its shape.
+func (m *marker) body(list *parse.ListNode, open mark) (*shape, error) {
+	in := slices.DeleteFunc(slices.Clone(list.Nodes), func(n parse.Node) bool {
+		t, ok := n.(*parse.TextNode)
+		return ok && len(t.Text) == 0
+	})
+	s := &shape{statics: []string{""}, list: len(in) == 1 && in[0].Type() == parse.NodeRange}
+	var out []parse.Node
+	if open == openRow {
+		if n, before := guards(in); n > 0 {
+			for _, g := range in[:n] {
+				visit(g, func(n parse.Node) {
+					if t, ok := n.(*parse.TextNode); ok && len(t.Text) > 0 {
+						m.static(t)
+					}
+				})
+			}
+			out = append(append(out, m.mark(closeRow, s)), in[:n]...)
+			in = in[n:]
+			s.before, s.statics[0], s.list = before, before, false
+		}
+	}
+	out = append(out, m.mark(open, s))
+	for i, n := range in {
+		if t, ok := n.(*parse.TextNode); ok {
+			m.static(t)
+			s.statics[len(s.statics)-1] += string(t.Text)
+			out = append(out, n)
+			continue
+		}
+		var err error
+		slot := true
+		switch n := n.(type) {
+		case *parse.ActionNode:
+			slot = len(n.Pipe.Decl) == 0
+			out = append(out, n)
+		case *parse.IfNode:
+			err = m.branch(&n.BranchNode)
+			out = append(out, n)
+		case *parse.WithNode:
+			err = m.branch(&n.BranchNode)
+			out = append(out, n)
+		case *parse.RangeNode:
+			var row *shape
+			if row, err = m.body(n.List, openRow); err == nil && n.ElseList != nil {
+				_, err = m.body(n.ElseList, openBody)
+			}
+			out = append(out, m.mark(openList, row), n, m.mark(closeList, row))
+		case *parse.TemplateNode:
+			if m.called[n.Name] != nil {
+				err = m.template(n.Name)
+				out = append(out, n)
+			} else {
+				// html/template made a copy of the template for an attribute, a
+				// script or a title, and gives no access to it.
+				out = append(out, m.mark(openText, nil), n, m.mark(closeText, nil))
+			}
+		case *parse.BreakNode, *parse.ContinueNode:
+			list.Nodes, s.stops = append(out, n), true
+			return s, nil
+		default:
+			err = at(n, "a page cannot have %s", n)
+		}
+		if err != nil {
+			return nil, err
+		}
+		if slot {
+			s.statics = append(s.statics, "")
+		}
+		// Nothing after a {{break}} or {{continue}} runs, so what follows is one
+		// slot, and such a row leaves it empty.
+		if !stops(n) {
+			continue
+		}
+		s.stops = true
+		if rest := in[i+1:]; len(rest) > 0 {
+			after := &parse.ListNode{NodeType: parse.NodeList, Nodes: rest}
+			if _, err := m.body(after, openBody); err != nil {
+				return nil, err
+			}
+			out = append(out, after)
+			s.statics = append(s.statics, "")
+			break
+		}
+	}
+	switch open {
+	case openRow: // the next row or the end of the list ends it
+	case openCall:
+		out = append(out, m.mark(closeCall, nil))
+	default:
+		out = append(out, m.mark(closeBody, nil))
+	}
+	list.Nodes = out
+	return s, nil
+}
+
+func (m *marker) branch(b *parse.BranchNode) error {
+	if _, err := m.body(b.List, openBody); err != nil {
+		return err
+	}
+	if b.ElseList == nil {
+		b.ElseList = &parse.ListNode{NodeType: parse.NodeList, Nodes: []parse.Node{m.mark(noBody, nil)}}
+		return nil
+	}
+	_, err := m.body(b.ElseList, openBody)
+	return err
+}
+
+// stops says that n can end the row that it is in.
+func stops(n parse.Node) bool {
+	switch n := n.(type) {
+	case *parse.BreakNode, *parse.ContinueNode:
+		return true
+	case *parse.IfNode:
+		return stops(n.List) || stops(n.ElseList)
+	case *parse.WithNode:
+		return stops(n.List) || stops(n.ElseList)
+	case *parse.RangeNode: // only its {{else}} is in the row around it
+		return stops(n.ElseList)
+	case *parse.ListNode:
+		return n != nil && slices.ContainsFunc(n.Nodes, stops)
+	}
+	return false
+}

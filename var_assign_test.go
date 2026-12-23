@@ -21,7 +21,7 @@ func TestVarAssign_EachItemSeesTheLastValue(t *testing.T) {
 	if _, err := tmpl.Parse(src); err != nil {
 		t.Fatal(err)
 	}
-	tree, err := tmpl.buildTree(data, nil)
+	tree, err := buildTree(tmpl, data)
 	if err != nil {
 		t.Fatal(err)
 	}

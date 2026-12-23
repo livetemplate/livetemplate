@@ -77,7 +77,7 @@ const lvtAttributePrefix = "lvt-"
 // lifecycleSuffixSeparator splits an attribute name from its action/state
 // suffix. lvt-fx:animate:on:save:pending and lvt-el:addClass:on:click both
 // reduce to the part before ":on:" — the handler-identifying name. Collapsing
-// them matters because bracket expansion (internal/render/bracket_expand.go)
+// them matters because bracket expansion (internal/parse/brackets.go)
 // turns one authored lvt-fx:animate:on:[save,delete]:pending into two
 // attributes, and a census that reported both would grow with the action list
 // while naming the same handler twice.
@@ -105,10 +105,9 @@ const lifecycleSuffixSeparator = ":on:"
 //     an attribute a script sets via setAttribute is invisible to it. That is
 //     the right side to err on — a handler registered for it is not a mistake.
 //
-// Not a limitation: associated templates, in either shape. parseInternal
-// flattens {{define}}/{{template}}/{{block}} into templateStr before this runs,
-// and ParseFiles/ParseFS parse every source into one set before that flatten —
-// so an attribute is censused at its call site whether its {{define}} sits in
+// Not a limitation: associated templates, in either shape. Compile
+// writes each called template in place of its call before this runs, for the
+// files of ParseFiles and ParseFS too, so an attribute is censused at its call site whether its {{define}} sits in
 // the same string or in a separately parsed file.
 func extractAttributeNames(templateStr string) []string {
 	if !strings.Contains(templateStr, lvtAttributePrefix) {

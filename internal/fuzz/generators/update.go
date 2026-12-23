@@ -2,7 +2,10 @@ package generators
 
 import (
 	"fmt"
+	"html/template"
+	"iter"
 	"maps"
+	"reflect"
 	"slices"
 	"strings"
 
@@ -22,9 +25,8 @@ type UpdateCase struct {
 // each:
 //   - links, styles, scripts and typed values (none: TestEscapeParityLive has them)
 //   - a range inside a key (none: the saved case list-in-a-key has it)
-//   - {{template}}, {{block}}, variables, pipes, {{else if}}, and a {{with}}
-//     around more than a value (M3a)
-//   - {{break}} and {{continue}}, which core serves as whole pages (M3a)
+//   - {{template}}, {{block}}, {{else if}}, and a {{with}} around more than a
+//     value (M3a)
 //   - rows of more than one element, rows with text beside the element, lists
 //     more than two levels deep, and two rows with one key (M3b)
 //   - a full page with <head>, and a title (M4)
@@ -44,6 +46,17 @@ var (
 		` data-lvt-key="{{.ID}}"`, ` data-key="{{.ID}}{{.Text}}"`, ` id="{{.ID}}"`, "",
 	}
 )
+
+// UpdateFuncs are the functions that a drawn template can call.
+var UpdateFuncs = template.FuncMap{"each": func(rows any) iter.Seq[any] {
+	return func(yield func(any) bool) {
+		for _, row := range reflect.ValueOf(rows).Seq2() {
+			if !yield(row.Interface()) {
+				return
+			}
+		}
+	}
+}}
 
 // choices are numbers that a part of a case is made from. Only these are
 // drawn, without a look at the rest of the case, and 0 is the simplest choice.
@@ -120,7 +133,7 @@ func (g *updateGen) name(prefix string) string {
 }
 
 func (g *updateGen) part(c *choices, depth int) part {
-	kinds := []func(*choices, int) part{g.listInElement, g.list, g.text, g.branch, g.with}
+	kinds := []func(*choices, int) part{g.listInElement, g.list, g.text, g.branch, g.with, g.number}
 	return kinds[c.pick(len(kinds))](c, depth)
 }
 
@@ -129,9 +142,18 @@ func (g *updateGen) text(c *choices, _ int) part {
 	return textPart(fmt.Sprintf([]string{"<p>{{.%s}}</p>", `<p title="{{.%s}}">x</p>`, "{{.%s}} "}[c.pick(3)], name), name)
 }
 
-func (g *updateGen) with(_ *choices, _ int) part {
+func (g *updateGen) with(c *choices, _ int) part {
 	name := g.name("With")
+	if c.yes() {
+		return textPart("{{with $x := ."+name+"}}<p>{{$x}}</p>{{else}}<i>none</i>{{end}}", name)
+	}
 	return textPart("{{with ."+name+"}}<p>{{.}}</p>{{else}}<i>none</i>{{end}}", name)
+}
+
+// number is a loop over a number, which is the length of a text.
+func (g *updateGen) number(_ *choices, _ int) part {
+	name := g.name("Len")
+	return textPart("<ol>{{range $i := len ."+name+`}}<li data-key="n{{$i}}">{{$i}}</li>{{end}}</ol>`, name)
 }
 
 func textPart(html, name string) part {
@@ -175,10 +197,16 @@ func (g *updateGen) listInElement(c *choices, depth int) part {
 
 // list is a {{range}}. A row has a key, a text, a note behind a condition and,
 // at the top level, sometimes a list of its own. Sometimes a condition stands
-// around the whole row.
+// around the whole row, or a {{continue}} or {{break}} ends the row or the list.
 func (g *updateGen) list(c *choices, depth int) part {
 	name := g.name("L")
-	html := "<li" + updateKeyAttrs[c.pick(len(updateKeyAttrs))] + ">{{.Text}}{{if .Mark}}<b>{{.Note}}</b>{{end}}"
+	stop := "{{if not .Show}}%s{{" + []string{"continue", "break"}[c.pick(2)] + "}}{{end}}"
+	shown := c.pick(8)
+	html := "<li" + updateKeyAttrs[c.pick(len(updateKeyAttrs))] + ">{{.Text}}"
+	if shown == 5 {
+		html += fmt.Sprintf(stop, "</li>")
+	}
+	html += "{{if .Mark}}<b>{{.Note}}</b>{{end}}"
 	otherwise := c.yes()
 	var sub *part
 	if depth == 0 && c.pick(4) == 3 {
@@ -187,10 +215,14 @@ func (g *updateGen) list(c *choices, depth int) part {
 		html += p.html
 	}
 	html += "</li>"
-	if c.pick(4) == 3 {
+	switch shown {
+	case 6:
+		html = fmt.Sprintf(stop, "") + html
+	case 7:
 		html = "{{if .Show}}" + html + "{{end}}"
 	}
-	html = "{{range ." + name + "}}" + html
+	source := []string{".", ".", ".", "each ."}[c.pick(4)]
+	html = "{{range " + source + name + "}}" + html
 	if otherwise {
 		html += "{{else}}<li>none</li>"
 	}

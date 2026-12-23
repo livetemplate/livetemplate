@@ -32,7 +32,7 @@ func TestLogHoldsNoPageText(t *testing.T) {
 			"diff":   {Data: raw(DiffData{Old: *raw(tree).Value, Changes: *raw(tree).Value}), Rules: map[string]Part[[]Decision]{"c": fromClient([]Decision{{Rule: "c8", At: "0", Applied: true}})}},
 			"encode": {Data: raw(MessageData{Bytes: 12, Message: private})},
 			"patch":  {Rules: map[string]Part[[]Decision]{"z": fromClient([]Decision{{Rule: "z3", At: "Page", Applied: true, Because: private}})}},
-			"retain": {Rules: map[string]Part[[]Decision]{"p": fromClient([]Decision{{Rule: "p5", At: "Page", Applied: true, Because: private}})}},
+			"retain": {Rules: map[string]Part[[]Decision]{"p": fromClient([]Decision{{Rule: "p0", At: "Page", Applied: true, Because: private}})}},
 		},
 	}
 	for _, asJSON := range []bool{false, true} {

@@ -95,11 +95,13 @@ import (
 	"io"
 	"io/fs"
 	"log/slog"
+	"maps"
 	"net/http"
 	"os"
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -107,13 +109,11 @@ import (
 
 	"github.com/livetemplate/livetemplate/inspect"
 	"github.com/livetemplate/livetemplate/internal/build"
-	"github.com/livetemplate/livetemplate/internal/compat"
 	"github.com/livetemplate/livetemplate/internal/context"
 	"github.com/livetemplate/livetemplate/internal/diff"
 	"github.com/livetemplate/livetemplate/internal/discovery"
 	"github.com/livetemplate/livetemplate/internal/observe"
 	"github.com/livetemplate/livetemplate/internal/parse"
-	"github.com/livetemplate/livetemplate/internal/render"
 	"github.com/livetemplate/livetemplate/internal/send"
 	"github.com/livetemplate/livetemplate/internal/session"
 	uploadtypes "github.com/livetemplate/livetemplate/internal/uploadtypes"
@@ -253,33 +253,25 @@ type TemplateSet struct {
 // It provides an API similar to html/template.Template but with additional ExecuteUpdates method
 // for generating tree-based updates that can be efficiently transmitted to clients.
 type Template struct {
-	name                   string
-	templateStr            string // The flattened page alone, without recursionDefines: re-parsing a recursive template needs templateStr + recursionDefines
-	tmpl                   *template.Template
-	wrapperID              string
-	funcs                  template.FuncMap
-	mu                     sync.RWMutex    // Protects mutable state fields below
-	lastTree               *treeNode       // Store previous tree segments for comparison
-	lastTreeJSON           json.RawMessage // WithInspect only: lastTree with the rows that TransitionToStreamMode takes out
-	lastTreeOf             *treeNode       // the tree that lastTreeJSON is
-	dynamicTitle           bool            // the page's <title> holds template actions, so updates carry its text
-	lastTitle              string          // the title text this session last sent or rendered
-	titleSent              bool            // lastTitle has been sent or rendered once
-	hasInitialTree         bool
-	fallbackLogged         bool                // this session has logged the build error that sends it to the HTML fallback
-	config                 Config              // Template configuration
-	uploadRegistry         interface{}         // Upload registry for this connection (*upload.Registry)
-	cachedParseTemplate    *parse.Template     // The update program, built when first needed after the source or funcs change; Clone builds it on the master, so clones share it
-	cachedParseErr         error               // Why the update program could not be built; the template is then served by the HTML fallback, and not parsed again
-	cachedBodyContent      string              // Cached body content for the reactive parse: the <body> slice of templateStr (all of it for a fragment), plus recursionDefines (see getOrComputeBodyContent)
-	cachedBodyContentValid bool                // Whether cachedBodyContent has been computed (empty string is valid)
-	recursionDefines       string              // FlattenTemplate's {{define}} blocks for templates on an invocation cycle. Kept out of templateStr, which is the page alone, so nothing that reads it as HTML sees them; appended for the html/template parse and the reactive parse, which needs them to populate the recursion registry (issue #496). Empty for every non-recursive template. MUST be copied in Clone — production renders through per-session clones, so a clone that loses it silently degrades recursion to HTML-string diffing.
-	formSchema             *FormSchema         // Cached schema extracted from templateStr; nil if no rules
-	wiredActions           map[string]struct{} // Cached set of client-wired action names (form/button name=, lvt-on:) extracted from templateStr; immutable after parse; drives the Publish symmetry-collision warning
-	wiredCollisionWarned   *sync.Map           // action -> struct{}: dedups the Publish symmetry-collision slog.Warn to once per action name; shared by pointer across per-session clones so the warning is app-global, not per-connection
-	precomputeAllow        map[string]struct{} // Superset of identifiers referenced by the parsed templates; immutable after parse; scopes eager method precompute in BuildDataMap so unreferenced State methods are never called
-	pending                bool                // True when the current render has pending Async work; set per-render by the event loop, consumed by buildTree
-	attributeCensus        []string            // Sorted set of lvt-* attribute names appearing in templateStr; immutable after parse; advertised on initial render so the client can warn about attributes no handler claims (attribute_census.go)
+	name                 string
+	wrapperID            string
+	program              *parse.Program // the compiled page; clones share it
+	parts                []parse.Source // the files that the next ParseFiles or ParseFS can call: the components, and earlier files
+	templateStr          string         // the page as one template, with its calls written out
+	funcs                template.FuncMap
+	mu                   sync.RWMutex    // Protects mutable state fields below
+	lastTree             *treeNode       // Store previous tree segments for comparison
+	lastTreeJSON         json.RawMessage // WithInspect only: lastTree with the rows that TransitionToStreamMode takes out
+	lastTreeOf           *treeNode       // the tree that lastTreeJSON is
+	lastTitle            string          // the title text this session last sent or rendered
+	titleSent            bool            // lastTitle has been sent or rendered once
+	config               Config
+	uploadRegistry       interface{}         // Upload registry for this connection (*upload.Registry)
+	formSchema           *FormSchema         // Cached schema extracted from templateStr; nil if no rules
+	wiredActions         map[string]struct{} // Cached set of client-wired action names (form/button name=, lvt-on:) extracted from templateStr; immutable after parse; drives the Publish symmetry-collision warning
+	wiredCollisionWarned *sync.Map           // action -> struct{}: dedups the Publish symmetry-collision slog.Warn to once per action name; shared by pointer across per-session clones so the warning is app-global, not per-connection
+	pending              bool                // True when the current render has pending Async work; set per-render by the event loop
+	attributeCensus      []string            // Sorted set of lvt-* attribute names appearing in templateStr; immutable after parse; advertised on initial render so the client can warn about attributes no handler claims (attribute_census.go)
 
 	// metrics records the render phases. It is nil until Handle, and always
 	// when metrics are disabled, so a standalone template records nothing.
@@ -307,9 +299,8 @@ func (t *Template) Funcs(funcMap template.FuncMap) *Template {
 
 	// Update the existing parsed template if one is available.
 	t.mu.Lock()
-	if t.tmpl != nil {
-		t.tmpl = t.tmpl.Funcs(t.funcs)
-		t.invalidateUpdateProgram()
+	if t.program != nil {
+		t.program.SetFuncs(t.funcs)
 	}
 	t.mu.Unlock()
 
@@ -389,9 +380,9 @@ func WithParseFiles(files ...string) Option {
 // its templates embedded in the binary without staging them to a temp directory
 // first.
 //
-// It takes precedence over WithParseFiles and auto-discovery. The first matched
-// file is the main template; the rest are parsed into the same set for
-// composition (same semantics as WithParseFiles). Because it bypasses
+// It takes precedence over WithParseFiles and auto-discovery. The first
+// matched file is the page, and the others give {{define}} blocks that it can call
+// (see ParseFS for the exact rule). Because it bypasses
 // auto-discovery, WithTemplateBaseDir and WithIgnoreTemplateDirs have no effect
 // when WithParseFS wins.
 //
@@ -1205,7 +1196,7 @@ func New(name string, opts ...Option) (*Template, error) {
 	// Parse component templates first (before project templates)
 	// This establishes a base layer of templates that project templates can override
 	if len(config.ComponentTemplates) > 0 {
-		if err := tmpl.parseComponentTemplates(config.ComponentTemplates); err != nil {
+		if err := tmpl.readComponents(config.ComponentTemplates); err != nil {
 			return nil, fmt.Errorf("livetemplate.New(%q): failed to parse component templates: %w", name, err)
 		}
 		if config.DevMode {
@@ -1249,55 +1240,22 @@ func New(name string, opts ...Option) (*Template, error) {
 // Clone creates a deep copy of the template with fresh state.
 // This is useful for creating per-connection template instances that don't interfere with each other.
 func (t *Template) Clone() (*Template, error) {
-	t.ensureUpdateProgram()
 	// Acquire read lock to safely read template fields
 	t.mu.RLock()
-	name := t.name
-	templateStr := t.templateStr
-	wrapperID := t.wrapperID
-	config := t.config
-	tmpl := t.tmpl
-	funcs := t.funcs
-	cachedParse := t.cachedParseTemplate
-	cachedParseErr := t.cachedParseErr
-	bodyContent := t.cachedBodyContent
-	bodyContentValid := t.cachedBodyContentValid
-	recursionDefines := t.recursionDefines
-	formSchema := t.formSchema
-	wiredActions := t.wiredActions
-	wiredCollisionWarned := t.wiredCollisionWarned
-	precomputeAllow := t.precomputeAllow
-	attributeCensus := t.attributeCensus
-	t.mu.RUnlock()
-
-	// Share immutable data from master instead of re-creating per clone.
-	// Go's html/template.Execute() is safe for concurrent use after parsing
-	// (see go.dev/src/html/template/template.go line 118). The template is
-	// never modified after Parse(), so sharing is safe.
 	clone := &Template{
-		name:                   name,
-		templateStr:            templateStr,
-		tmpl:                   tmpl, // Share parsed template (concurrent Execute is safe)
-		wrapperID:              wrapperID,
-		funcs:                  funcs, // Share FuncMap (read-only after Parse)
-		config:                 config,
-		cachedParseTemplate:    cachedParse, // Share parsed AST + builtins
-		cachedParseErr:         cachedParseErr,
-		cachedBodyContent:      bodyContent, // Share extracted body content
-		cachedBodyContentValid: bodyContentValid,
-		// Without this the clone recomputes body content with no recursion
-		// defines, silently degrading recursive templates to HTML-string
-		// diffing — and production renders through clones, so a master-only
-		// test would not notice.
-		recursionDefines:     recursionDefines,
-		dynamicTitle:         t.dynamicTitle,
-		formSchema:           formSchema,           // Share extracted form schema (immutable)
-		wiredActions:         wiredActions,         // Share extracted wired-action set (immutable)
-		wiredCollisionWarned: wiredCollisionWarned, // Share dedup store by pointer (app-global once-per-action warn)
-		precomputeAllow:      precomputeAllow,      // Share referenced-identifier set (immutable after parse)
-		attributeCensus:      attributeCensus,      // Share extracted lvt-* attribute census (immutable)
-		// Don't copy lastData, lastTree, etc. - start fresh per session
+		name:                 t.name,
+		wrapperID:            t.wrapperID,
+		program:              t.program,
+		parts:                t.parts,
+		templateStr:          t.templateStr,
+		funcs:                t.funcs,
+		config:               t.config,
+		formSchema:           t.formSchema,
+		wiredActions:         t.wiredActions,
+		wiredCollisionWarned: t.wiredCollisionWarned,
+		attributeCensus:      t.attributeCensus,
 	}
+	t.mu.RUnlock()
 	clone.metrics.Store(t.metrics.Load())
 
 	return clone, nil
@@ -1324,137 +1282,40 @@ func (t *Template) newUploadRegistry() uploadRegistry {
 // Parse parses text as a template body for the template t.
 // This matches the signature of html/template.Template.Parse().
 func (t *Template) Parse(text string) (*Template, error) {
-	// Normalize template spacing to handle formatter-added spaces
-	// This prevents issues when formatters add spaces like "{{ range" instead of "{{range"
-	text = compat.NormalizeTemplateSpacing(text)
-
-	// Strip HTML comments before parsing so they match html/template (which
-	// drops them in its escape pass) and so a {{define}}/{{block}} living inside
-	// a comment is removed rather than resolved during composition. See #468.
-	text = compat.StripHTMLComments(text)
-
-	// Always generate wrapper ID for consistent update targeting
-	t.wrapperID = compat.GenerateRandomID()
-
-	// First, parse WITHOUT wrapper to check if flattening is needed
-	baseTemplate := template.New(t.name)
-	if len(t.funcs) > 0 {
-		baseTemplate = baseTemplate.Funcs(t.funcs)
+	page := []parse.Source{{Name: t.name, Text: text}}
+	if err := t.compile(nil, page); err != nil {
+		return nil, err
 	}
-	tmpl, err := baseTemplate.Parse(text)
-	if err != nil {
-		return nil, fmt.Errorf("template '%s' parse error: %w", t.name, err)
-	}
-
-	return t.parseInternal(text, tmpl)
-}
-
-// parseInternal handles the common logic for parsing templates:
-// flattening, wrapper injection, final parsing, and validation.
-func (t *Template) parseInternal(text string, baseTemplate *template.Template) (*Template, error) {
-	// recursionDefines holds the {{define}} blocks FlattenTemplate emits for
-	// templates on an invocation cycle, which cannot be inlined. They are not
-	// part of the document: everything that reads it as HTML (the full-document
-	// check, the wrapper, the body slice) sees the page alone. They are appended
-	// where a template parse needs them, so html/template and the reactive parse
-	// can resolve the recursive calls (issue #496).
-	var recursionDefines string
-
-	// Check if template uses composition features and flatten if needed
-	if parse.HasTemplateComposition(baseTemplate) {
-		// Flatten the template to resolve all {{define}}/{{template}}/{{block}}
-		flattenedStr, defines, err := parse.FlattenTemplate(baseTemplate)
-		if err != nil {
-			return nil, fmt.Errorf("template flattening failed: %w", err)
-		}
-
-		// Store flattened version for tree generation (WITHOUT wrapper)
-		// This ensures updates use the flattened template
-		text = flattenedStr
-		recursionDefines = defines
-	}
-
-	// Determine if this is a full HTML document. Computed here (after any
-	// flattening) on the already comment-stripped text — callers strip before
-	// parsing (see #468) — so a `<!DOCTYPE`/`<html` marker that existed only
-	// inside a removed comment cannot route a bare fragment through the
-	// full-document wrapper path.
-	isFullHTML := strings.Contains(text, "<!DOCTYPE") || strings.Contains(text, "<html")
-
-	// Expand multi-action bracket syntax before parsing.
-	// e.g. lvt-el:addClass:on:[save,delete]:pending="X" → individual attributes.
-	// Done at source level so both HTTP rendering (t.tmpl) and WebSocket tree
-	// generation (t.templateStr → buildTreeWithCache) see expanded attributes.
-	text = render.ExpandBracketAttributes(text)
-	recursionDefines = render.ExpandBracketAttributes(recursionDefines)
-
-	// Now add wrapper to the (possibly flattened) template for execution
-	var templateContent string
-	if t.config.StaticPage {
-		templateContent = text
-	} else if isFullHTML {
-		// Inject wrapper div around body content
-		templateContent = compat.InjectWrapperDiv(text, t.wrapperID, t.config.LoadingDisabled)
-	} else {
-		// For standalone templates, wrap the entire content
-		loadingAttr := ""
-		if !t.config.LoadingDisabled {
-			loadingAttr = ` data-lvt-loading="true"`
-		}
-		templateContent = fmt.Sprintf(`<div data-lvt-id="%s"%s>%s</div>`, t.wrapperID, loadingAttr, text)
-	}
-
-	// Parse the template with wrapper for execution
-	// Clone from baseTemplate to preserve component template definitions and funcs
-	wrappedTemplate, err := baseTemplate.Clone()
-	if err != nil {
-		return nil, fmt.Errorf("failed to clone template for wrapper: %w", err)
-	}
-	// Create/update the named template within the cloned set
-	wrappedTemplate = wrappedTemplate.New(t.name)
-	if len(t.funcs) > 0 {
-		wrappedTemplate = wrappedTemplate.Funcs(t.funcs)
-	}
-	tmpl, err := wrappedTemplate.Parse(templateContent + recursionDefines)
-	if err != nil {
-		return nil, fmt.Errorf("failed to parse template with wrapper: %w", err)
-	}
-
-	// Store the template text for tree generation (flattened if it had composition)
-	t.templateStr = text
-	t.dynamicTitle = isFullHTML && strings.Contains(titleSource(text), "{{")
-	t.tmpl = tmpl
-	t.cachedBodyContent = "" // Invalidate cached body content
-	t.cachedBodyContentValid = false
-	t.recursionDefines = recursionDefines
-	t.invalidateUpdateProgram()
-	source := text + recursionDefines
-	t.formSchema = extractFormSchemaFromTemplateStr(source)
-	t.precomputeAllow = parse.CollectReferencedIdentsFromTemplate(tmpl)
-	t.attributeCensus = extractAttributeNames(source)
-	t.wiredActions = extractWiredActionNames(source, t.config.actionAttrRegex)
-	if t.wiredActions != nil {
-		t.wiredCollisionWarned = &sync.Map{}
-	} else {
-		t.wiredCollisionWarned = nil
-	}
-
-	// Validate that tree generation works with this template
-	// This ensures templates with {{define}}/{{block}} are caught during initialization
-	if err := t.validateTreeGeneration(); err != nil {
-		return nil, fmt.Errorf("template validation failed: %w", err)
-	}
-
+	t.parts = page
 	return t, nil
 }
 
-// namedTemplateSource is one template file resolved to its bytes plus a base
-// name, decoupling how sources are read (OS files vs. an fs.FS) from how they are
-// parsed. Both ParseFiles and ParseFS resolve their inputs to these and share
-// parseSources.
-type namedTemplateSource struct {
-	name    string
-	content []byte
+// compile makes the program of the page, and finds in its text what the rest of
+// core needs to know.
+func (t *Template) compile(parts, page []parse.Source) error {
+	t.wrapperID = build.GenerateRandomID()
+	loading := ` data-lvt-loading="true"`
+	if t.config.LoadingDisabled {
+		loading = ""
+	}
+	program, err := parse.Compile(t.name, parts, page, parse.Options{
+		Funcs:    t.funcs,
+		Wrapper:  fmt.Sprintf(`<div data-lvt-id="%s"%s>`, t.wrapperID, loading),
+		Static:   t.config.StaticPage,
+		MaxDepth: t.config.MaxTemplateDepth,
+	})
+	if err != nil {
+		return err
+	}
+	t.program, t.templateStr = program, program.Text
+	t.formSchema = extractFormSchemaFromTemplateStr(t.templateStr)
+	t.attributeCensus = extractAttributeNames(t.templateStr)
+	t.wiredActions = extractWiredActionNames(t.templateStr, t.config.actionAttrRegex)
+	t.wiredCollisionWarned = nil
+	if t.wiredActions != nil {
+		t.wiredCollisionWarned = &sync.Map{}
+	}
+	return nil
 }
 
 // ParseFiles parses the named files and associates the resulting templates with t.
@@ -1464,13 +1325,13 @@ func (t *Template) ParseFiles(filenames ...string) (*Template, error) {
 		return nil, fmt.Errorf("no files specified")
 	}
 
-	sources := make([]namedTemplateSource, len(filenames))
+	sources := make([]parse.Source, len(filenames))
 	for i, filename := range filenames {
 		content, err := os.ReadFile(filename)
 		if err != nil {
 			return nil, fmt.Errorf("failed to read file %s: %w", filename, err)
 		}
-		sources[i] = namedTemplateSource{name: filepath.Base(filename), content: content}
+		sources[i] = parse.Source{Name: filename, Text: string(content)}
 	}
 
 	return t.parseSources(sources)
@@ -1480,11 +1341,10 @@ func (t *Template) ParseFiles(filenames ...string) (*Template, error) {
 // glob patterns and associating the results with t. It mirrors ParseFiles but
 // reads via fs.ReadFile, so embedded templates need not be staged to disk first.
 //
-// Like ParseFiles, the first resolved file is the main template and the rest are
-// parsed into the same set for composition — unlike html/template.ParseFS, which
-// has no first-match-is-main concept. fs.Glob returns matches in lexical order, so
-// a single wildcard pattern (e.g. "templates/*.tmpl") makes the lexically-first
-// match the main template; pass an explicit ordered pattern list when that matters.
+// The first file is the page, and the others give {{define}} blocks that it can
+// call. If a file has {{define}} blocks and more than one file has text outside
+// them, the page is the last file with such text. fs.Glob returns the files in the
+// order of their names, so give each file its own pattern when the order matters.
 //
 // Patterns are resolved in order with no dedup, so a file matched by two overlapping
 // patterns is parsed twice; pass non-overlapping patterns to avoid that.
@@ -1493,7 +1353,7 @@ func (t *Template) ParseFS(fsys fs.FS, patterns ...string) (*Template, error) {
 		return nil, fmt.Errorf("no patterns specified")
 	}
 
-	var sources []namedTemplateSource
+	var sources []parse.Source
 	for _, pattern := range patterns {
 		matches, err := fs.Glob(fsys, pattern)
 		if err != nil {
@@ -1504,7 +1364,7 @@ func (t *Template) ParseFS(fsys fs.FS, patterns ...string) (*Template, error) {
 			if err != nil {
 				return nil, fmt.Errorf("failed to read %s: %w", match, err)
 			}
-			sources = append(sources, namedTemplateSource{name: path.Base(match), content: content})
+			sources = append(sources, parse.Source{Name: match, Text: string(content)})
 		}
 	}
 	if len(sources) == 0 {
@@ -1514,59 +1374,16 @@ func (t *Template) ParseFS(fsys fs.FS, patterns ...string) (*Template, error) {
 	return t.parseSources(sources)
 }
 
-// parseSources parses one or more resolved template sources into t. The first
-// source is the main template; the rest are parsed into the same set for
-// composition. Shared by ParseFiles and ParseFS.
-func (t *Template) parseSources(sources []namedTemplateSource) (*Template, error) {
-	main := sources[0]
-
-	// Use the first source's base name as template name if not already set
+// parseSources compiles the files of a page.
+func (t *Template) parseSources(sources []parse.Source) (*Template, error) {
 	if t.name == "" {
-		t.name = main.name
+		t.name = path.Base(filepath.ToSlash(sources[0].Name))
 	}
-
-	// Normalize template spacing
-	text := compat.NormalizeTemplateSpacing(string(main.content))
-
-	// Strip HTML comments before parsing (see #468).
-	text = compat.StripHTMLComments(text)
-
-	// Always generate wrapper ID for consistent update targeting
-	t.wrapperID = compat.GenerateRandomID()
-
-	// First, parse WITHOUT wrapper to check if flattening is needed
-	// If component templates were already parsed, use that as the base
-	// This allows component templates to be available during parsing and flattening
-	var baseTemplate *template.Template
-	if t.tmpl != nil {
-		// Clone the existing template to preserve component definitions
-		cloned, err := t.tmpl.Clone()
-		if err != nil {
-			return nil, fmt.Errorf("failed to clone template with components: %w", err)
-		}
-		// Create a new named template within the cloned set
-		baseTemplate = cloned.New(t.name)
-	} else {
-		baseTemplate = template.New(t.name)
+	if err := t.compile(t.parts, sources); err != nil {
+		return nil, err
 	}
-	if len(t.funcs) > 0 {
-		baseTemplate = baseTemplate.Funcs(t.funcs)
-	}
-	tmpl, err := baseTemplate.Parse(text)
-	if err != nil {
-		return nil, fmt.Errorf("template '%s' parse error: %w", t.name, err)
-	}
-
-	// Parse additional sources if provided (for template composition)
-	for _, src := range sources[1:] {
-		// Parse additional templates into the same template set
-		// (comments stripped first — see #468).
-		if _, err := tmpl.Parse(compat.StripHTMLComments(string(src.content))); err != nil {
-			return nil, fmt.Errorf("failed to parse file %s: %w", src.name, err)
-		}
-	}
-
-	return t.parseInternal(text, tmpl)
+	t.parts = slices.Concat(t.parts, sources)
+	return t, nil
 }
 
 // ParseGlob parses the template definitions from the files identified by the pattern.
@@ -1584,56 +1401,32 @@ func (t *Template) ParseGlob(pattern string) (*Template, error) {
 	return t.ParseFiles(filenames...)
 }
 
-// parseComponentTemplates parses templates from embedded component libraries.
-// Component templates are parsed first to establish a base layer that project
-// templates can override.
-func (t *Template) parseComponentTemplates(sets []*TemplateSet) error {
+// readComponents reads the files of the component libraries. A project template
+// with the same name replaces one of them, and so does a project function.
+func (t *Template) readComponents(sets []*TemplateSet) error {
+	funcs := template.FuncMap{}
 	for _, set := range sets {
 		if set == nil {
 			continue
 		}
-
-		// Find all files matching the pattern in the embedded filesystem
 		matches, err := fs.Glob(set.FS, set.Pattern)
 		if err != nil {
 			return fmt.Errorf("component %q: invalid glob pattern %q: %w", set.Namespace, set.Pattern, err)
 		}
-
 		if len(matches) == 0 {
 			return fmt.Errorf("component %q: no files match pattern %q", set.Namespace, set.Pattern)
 		}
-
-		// Parse each matching file
+		maps.Copy(funcs, set.Funcs)
 		for _, match := range matches {
 			content, err := fs.ReadFile(set.FS, match)
 			if err != nil {
 				return fmt.Errorf("component %q: failed to read %q: %w", set.Namespace, match, err)
 			}
-
-			// Create or get the base template
-			if t.tmpl == nil {
-				baseTmpl := template.New(t.name)
-				if len(t.funcs) > 0 {
-					baseTmpl = baseTmpl.Funcs(t.funcs)
-				}
-				if set.Funcs != nil {
-					baseTmpl = baseTmpl.Funcs(set.Funcs)
-				}
-				t.tmpl = baseTmpl
-			} else if set.Funcs != nil {
-				// Add component-specific funcs to existing template
-				t.tmpl = t.tmpl.Funcs(set.Funcs)
-			}
-
-			// Parse the template content - this adds any {{define}} blocks to the template set
-			// (comments stripped first to match html/template — see #468).
-			_, err = t.tmpl.Parse(compat.StripHTMLComments(string(content)))
-			if err != nil {
-				return fmt.Errorf("component %q: failed to parse %q: %w", set.Namespace, match, err)
-			}
+			t.parts = append(t.parts, parse.Source{Name: match, Text: string(content)})
 		}
 	}
-
+	maps.Copy(funcs, t.funcs)
+	t.funcs = funcs
 	return nil
 }
 
@@ -1642,22 +1435,15 @@ func (t *Template) parseComponentTemplates(sets []*TemplateSet) error {
 // =============================================================================
 
 // Execute applies a parsed template to the specified data object,
-// writing the output to wr. It orchestrates all 5 phases:
-//
-//	Phase 1: Parse (already done via Parse/ParseFiles/ParseGlob)
-//	Phase 2: Build - Generate tree structure
-//	Phase 3: Diff - Compare with cached state (no-op for first render)
-//	Phase 4: Render - Execute template to HTML
-//	Phase 5: Send - Write HTML response
-//
-// Note: Phases execute in order 1→4→5→2 (Render before Build) to minimize
-// response latency. Tree building for caching happens after sending the response.
+// writing the output to wr. One run of the template makes the page and its tree.
+// The tree is kept, so that the next update can send only what changed. With an
+// error, nothing is written and the kept tree stays as it was.
 //
 // The optional messages parameter provides context for templates via the lvt namespace.
 // It contains both field validation errors and flash messages (prefixed with "_flash:").
 // Field errors affect ResponseMetadata.Success; flash messages don't.
 func (t *Template) Execute(wr io.Writer, data interface{}, messages ...map[string]string) error {
-	if t.tmpl == nil {
+	if t.program == nil {
 		return fmt.Errorf("template not parsed")
 	}
 
@@ -1669,12 +1455,17 @@ func (t *Template) Execute(wr io.Writer, data interface{}, messages ...map[strin
 		msgMap = make(map[string]string)
 	}
 
-	// Phase 1: Parse (already completed during New/Parse/ParseFiles/ParseGlob)
-
-	// Phase 4: Render HTML (done first to get the HTML for output)
 	m := t.metrics.Load()
 	start := m.Now()
-	html, err := t.renderHTML(data, msgMap)
+	dataMap := t.dataMap(data, msgMap)
+	var page bytes.Buffer
+	var out parse.Output
+	var err error
+	if t.config.StaticPage {
+		err = t.program.Write(&page, dataMap)
+	} else {
+		out, err = t.program.First(&page, dataMap)
+	}
 	if err != nil {
 		m.ErrorEncountered()
 		return err
@@ -1682,30 +1473,17 @@ func (t *Template) Execute(wr io.Writer, data interface{}, messages ...map[strin
 	if m != nil {
 		m.TemplateExecuted(time.Since(start))
 	}
-
-	// Phase 5: Send HTML response
-	err = t.sendResponse(wr, html)
-	if err != nil {
+	html := page.String()
+	if fieldErrors := filterFieldErrors(msgMap); len(fieldErrors) > 0 {
+		html = build.InjectAriaInvalid(html, fieldErrors)
+	}
+	if err := t.sendResponse(wr, html); err != nil || t.config.StaticPage {
 		return err
 	}
-
-	if t.config.StaticPage {
-		return nil
-	}
-
-	// Phase 2: Build tree structure for caching (includes Phase 3: Diff internally)
-	// This is done after sending the response for performance
-	_, treeErr := t.buildTree(data, msgMap)
-	if treeErr != nil {
-		// Don't fail if tree generation fails, just skip caching
-		// Log for observability so operators can detect degraded performance
-		m.ErrorEncountered()
-		slog.Warn("Tree building failed, skipping cache update",
-			slog.String("template", t.name),
-			slog.Any("error", treeErr))
-		return nil
-	}
-
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.retain(out.Tree, nil)
+	t.newTitle(out.Title)
 	return nil
 }
 
@@ -1714,9 +1492,9 @@ func (t *Template) Execute(wr io.Writer, data interface{}, messages ...map[strin
 // It orchestrates all 5 phases:
 //
 //	Phase 1: Parse (already done via Parse/ParseFiles/ParseGlob)
-//	Phase 2: Build - Generate tree structure (includes Phase 3: Diff internally)
-//	Phase 3: Diff - Compare with cached tree, return only changes (integrated in Build)
-//	Phase 4: Render - Execute template (integrated in Build)
+//	Phase 2: Build - Execute the template and make the tree
+//	Phase 3: Diff - Compare with the last tree, return only changes
+//	Phase 4: Render - Write the changes as JSON
 //	Phase 5: Send - Write JSON tree response
 //
 // Caching behavior:
@@ -1740,10 +1518,10 @@ func (t *Template) ExecuteUpdates(wr io.Writer, data interface{}, messages ...ma
 }
 
 // executeUpdates is ExecuteUpdates that also returns the page title when it
-// changed in this render (see buildTree), for the live handler's response. tr
+// changed in this render (see buildTreeAndTitle), for the live handler's response. tr
 // gets the record of the update, and is nil without WithInspect.
 func (t *Template) executeUpdates(wr io.Writer, data interface{}, tr *updateTrace, messages ...map[string]string) (*string, error) {
-	if t.tmpl == nil {
+	if t.program == nil {
 		return nil, fmt.Errorf("template not parsed")
 	}
 	tr.of(t.name)
@@ -1774,160 +1552,55 @@ func (t *Template) executeUpdates(wr io.Writer, data interface{}, tr *updateTrac
 // Internal Helper Methods (Phase 2: Build)
 // =============================================================================
 
-// getOrComputeBodyContent returns the cached body content from t.templateStr (the template
-// source with {{}} action syntax), NOT from rendered HTML. The parser needs template actions
-// to identify dynamic slots, so this intentionally uses the source text.
+// retain keeps the new tree as the server copy, and returns what the browser
+// needs: its changes since the last copy, or all of it.
 // Caller must hold t.mu write lock.
-func (t *Template) getOrComputeBodyContent() string {
-	if !t.cachedBodyContentValid {
-		body := t.templateStr
-		if t.wrapperID != "" {
-			body = compat.ExtractTemplateBodyContent(body)
-		}
-		// The reactive parse needs the recursion {{define}} blocks to populate its
-		// registry; templateStr is the page alone, so they are appended here.
-		t.cachedBodyContent = body + t.recursionDefines
-		t.cachedBodyContentValid = true
-	}
-	return t.cachedBodyContent
-}
-
-// invalidateUpdateProgram marks the update program stale when the source or
-// the funcs change. It is built again when it is first needed, so New followed
-// by Funcs parses it once.
-// Caller must hold t.mu write lock, or own t alone.
-func (t *Template) invalidateUpdateProgram() {
-	t.cachedParseTemplate, t.cachedParseErr = nil, nil
-}
-
-// ensureUpdateProgram builds the master's update program before Clone copies
-// it, so every clone shares one program.
-func (t *Template) ensureUpdateProgram() {
-	t.mu.RLock()
-	ready := t.tmpl == nil || t.cachedParseTemplate != nil || t.cachedParseErr != nil
-	t.mu.RUnlock()
-	if ready {
-		return
-	}
-	t.mu.Lock()
-	if t.cachedParseTemplate == nil && t.cachedParseErr == nil {
-		t.buildUpdateProgram()
-	}
-	t.mu.Unlock()
-}
-
-// buildUpdateProgram builds the update program. A failure is kept and logged
-// here, once: the template is then served by the HTML fallback without being
-// parsed again.
-// Caller must hold t.mu write lock, or own t alone.
-func (t *Template) buildUpdateProgram() {
-	t.cachedParseTemplate, t.cachedParseErr = compat.ParseAndCacheTemplate(t.getOrComputeBodyContent(), t.funcs)
-	if t.cachedParseErr != nil {
-		logFallback(t.name, t.cachedParseErr)
-	}
-}
-
-func logFallback(name string, err error) {
-	slog.Warn("Template parsing failed, falling back to HTML structure-based tree",
-		slog.String("template", name),
-		slog.Any("error", err))
-}
-
-// buildTreeWithCache builds a tree using the update program.
-// Caller must hold t.mu write lock.
-func (t *Template) buildTreeWithCache(data interface{}, ctx *build.Context) (*treeNode, error) {
-	if t.cachedParseTemplate == nil && t.cachedParseErr == nil {
-		t.buildUpdateProgram()
-	}
-	if t.cachedParseErr != nil {
-		return nil, t.cachedParseErr
-	}
-	// ctx.FuncMap is set by callers but not used here — builtins were pre-computed
-	// at parse time and stored on cachedParseTemplate (see PrecomputeBuiltins).
-	m := t.metrics.Load()
-	start := m.Now()
-	tree, err := compat.BuildTreeFromCached(t.cachedParseTemplate, data, ctx)
-	if err == nil && m != nil {
-		m.TreeBuilt(time.Since(start))
-	}
-	return tree, err
-}
-
-// generateInitialTreeWithoutRegistry creates tree with statics and dynamics for first render.
-// extractedContent is the pre-extracted HTML content (from wrapper extraction in buildTree).
-// NOTE: This method modifies template state. Caller must hold t.mu write lock.
-// Errors from buildTreeWithCache are absorbed via the HTML structure-based fallback,
-// so this method never propagates failure to the caller.
-// newBuildContext returns a build context seeded from the template's config. Both
-// tree-build entry points use it, so a config field that must reach the build
-// (DevMode, MaxInvocationDepth) is projected in one place and can't drift between
-// the first-render and update paths.
-func (t *Template) newBuildContext() *build.Context {
-	ctx := build.NewContext()
-	ctx.DevMode = t.config.DevMode
-	ctx.MaxInvocationDepth = t.config.MaxTemplateDepth
-	return ctx
-}
-
-func (t *Template) generateInitialTreeWithoutRegistry(data interface{}, currentHTML string, tr *updateTrace) *treeNode {
-	ctx := t.newBuildContext()
-
-	tree, err := t.buildTreeWithCache(data, ctx)
-	if err != nil {
-		// A Parse error was logged when the program was built. An error of
-		// the build itself, as for {{break}}, comes on every render of the
-		// session, so the session logs it once.
-		if t.cachedParseErr == nil && !t.fallbackLogged {
-			t.fallbackLogged = true
-			logFallback(t.name, err)
-		}
-		// Only the fallback reads the page's HTML, so only the fallback
-		// extracts the content from the wrapper.
-		content := currentHTML
-		if t.wrapperID != "" {
-			content = compat.ExtractTemplateContent(currentHTML, t.wrapperID)
-		}
-		// hasInitialTree stays false, so the next render tries again and, while
-		// Build fails, sends the full page.
-		tree = build.CreateHTMLStructureBasedTree(content)
-		tr.keeps("p1", err.Error())
-	} else {
-		t.hasInitialTree = true
+func (t *Template) retain(newTree *treeNode, tr *updateTrace) *treeNode {
+	// The rows of the last tree go at the START of this render. The first
+	// message is the tree itself, so they cannot go before it is sent.
+	diff.TransitionToStreamMode(t.lastTree)
+	if t.lastTree == nil {
+		tr.firstTree()
 		tr.keeps("p2", "")
+		t.lastTree = newTree
+		return newTree
 	}
-
-	// Store complete tree as the baseline for comparison
-	t.lastTree = tree
-
-	return tree
-}
-
-// generateDiffBasedTree builds the new tree, returns its changes since the
-// server copy, and keeps it as the new copy. Caller must hold t.mu write lock.
-func (t *Template) generateDiffBasedTree(newData interface{}, tr *updateTrace) (*treeNode, error) {
-	newTree, err := t.buildTreeWithCache(newData, t.newBuildContext())
-	if err != nil {
-		return nil, fmt.Errorf("tree generation failed: %w", err)
-	}
-
 	m := t.metrics.Load()
 	start := m.Now()
-	changedTree := diff.Compare(t.lastTree, newTree, tr.recorder())
+	changes := diff.Compare(t.lastTree, newTree, tr.recorder())
 	if m != nil {
 		m.TreeDiffed(time.Since(start))
 		if diff.HTMLChanged(t.lastTree, newTree) {
 			m.FingerprintMismatch()
 		}
 	}
-
-	if !changedTree.HasDynamics() {
+	if !changes.HasDynamics() {
 		tr.keeps("p3", "")
 		tr.noChange(newTree)
-		return build.NewTreeNode(), nil
+		return build.NewTreeNode()
 	}
 	t.lastTree = newTree
 	tr.keeps("p4", "")
-	return changedTree, nil
+	return changes
+}
+
+// newTitle returns the text of the title as the browser shows it, or nil if the
+// session has it already. Caller must hold t.mu write lock.
+func (t *Template) newTitle(source string) *string {
+	if !t.program.Title {
+		return nil
+	}
+	title := strings.Join(strings.Fields(html.UnescapeString(source)), " ")
+	if t.titleSent && title == t.lastTitle {
+		return nil
+	}
+	t.lastTitle, t.titleSent = title, true
+	return &title
+}
+
+// dataMap is what the template reads in one render.
+func (t *Template) dataMap(data any, messages map[string]string) any {
+	return context.BuildDataMap(data, messages, t.config.DevMode, t.uploadRegistry, t.program.Names, t.pending)
 }
 
 // =============================================================================
@@ -1937,7 +1610,7 @@ func (t *Template) generateDiffBasedTree(newData interface{}, tr *updateTrace) (
 // recordTrees records the trees of an update. It runs with WithInspect only, also
 // without a trace, because the next record needs the server copy as JSON.
 // Caller must hold t.mu write lock.
-func (t *Template) recordTrees(tr *updateTrace, changes *treeNode, page string) {
+func (t *Template) recordTrees(tr *updateTrace, changes *treeNode, html string) {
 	old := t.lastTreeJSON
 	if t.lastTree != t.lastTreeOf {
 		t.lastTreeJSON, t.lastTreeOf = treeJSON(t.lastTree), t.lastTree
@@ -1947,7 +1620,7 @@ func (t *Template) recordTrees(tr *updateTrace, changes *treeNode, page string) 
 	}
 	tr.old = old
 	tr.trees(treeJSON(changes), t.lastTreeJSON, t.lastTree)
-	tr.page(compat.ExtractTemplateContent(page, t.wrapperID))
+	tr.page(html)
 }
 
 func treeJSON(tree *treeNode) json.RawMessage {
@@ -2214,173 +1887,33 @@ func WithEphemeralSweepTTL(ttl time.Duration) HandleOption {
 	}
 }
 
-// validateTreeGeneration validates that tree generation works with this template
-// Templates with {{define}}/{{block}}/{{template}} are now supported via automatic flattening
-func (t *Template) validateTreeGeneration() error {
-	// Template composition ({{define}}/{{block}}/{{template}}) is now supported
-	// The tree generation process automatically flattens composite templates
-	// No validation needed here - errors will be caught during flattening if they occur
-	return nil
-}
-
-// =============================================================================
-// Phase 2: Build - Tree Construction
-// =============================================================================
-
-// buildTree orchestrates tree building for the current render.
-// This is the main entry point for Phase 2 (Build).
-// It handles both initial renders and subsequent updates internally.
-// Thread-safe: uses single lock acquisition to prevent race conditions.
-func (t *Template) buildTree(data interface{}, messages map[string]string) (*treeNode, error) {
-	tree, _, err := t.buildTreeAndTitle(data, messages, nil)
-	return tree, err
-}
-
-// buildTreeAndTitle is buildTree that also returns the page's title text
-// when the page has a dynamic <title> and this render changed it, or it is
-// the session's first render.
+// buildTreeAndTitle runs the page once. It returns the changes since the last
+// render, and the page's title text when this render changed it, or it is the
+// session's first render.
 // The title is recorded as sent here, under the same lock as the render, so
 // two renders on one session cannot lose each other's change. A response
 // that is never delivered loses its title as it loses its tree diff.
 func (t *Template) buildTreeAndTitle(data interface{}, messages map[string]string, tr *updateTrace) (*treeNode, *string, error) {
-	// Build data map ONCE — this performs reflection over the data struct/map.
-	// The result is reused for both HTML rendering and tree building,
-	// eliminating the duplicate reflection that previously occurred in
-	// renderHTML (via ExecuteTemplateWithContext) and AddLvtToData.
-	dataWithLvt := context.BuildDataMap(data, messages, t.config.DevMode, t.uploadRegistry, t.precomputeAllow, t.pending)
-
-	// Phase 4: Render HTML using pre-built data map (no reflection)
 	m := t.metrics.Load()
 	start := m.Now()
-	currentHTML, err := t.renderHTMLWithData(dataWithLvt)
+	out, err := t.program.Update(t.dataMap(data, messages), tr != nil)
 	if err != nil {
 		tr.failed("p0", err)
 		return nil, nil, err
 	}
 	if m != nil {
-		m.TemplateExecuted(time.Since(start))
+		took := time.Since(start)
+		m.TemplateExecuted(took)
+		m.TreeBuilt(took)
 	}
 
-	// Note: We don't invalidate the expression cache here because:
-	// 1. Cache keys include dataHash, so changed data naturally misses the cache
-	// 2. Cache is intra-render optimization (expressions within a single template execution)
-	// 3. Invalidating on every render would defeat the purpose of caching
-	// The cache will naturally expire as data changes across renders.
-
-	// Acquire lock once for all state reads/writes
 	t.mu.Lock()
 	defer t.mu.Unlock()
-
-	// Transition the previous render's retained tree at the START of this
-	// render. Doing it at the lastTree assignment sites would alias the wire
-	// output on the first render.
-	diff.TransitionToStreamMode(t.lastTree)
-
-	isFirstRender := !t.hasInitialTree
-
-	// Build tree based on render type
-	var tree *treeNode
-	var treeErr error
-
-	if isFirstRender {
-		tr.firstTree(t.lastTree)
-		tree = t.generateInitialTreeWithoutRegistry(dataWithLvt, currentHTML, tr)
-	} else {
-		// Subsequent renders - use diffing approach
-		tree, treeErr = t.generateDiffBasedTree(dataWithLvt, tr)
-	}
-
-	if treeErr != nil {
-		tr.failed("p5", treeErr)
-		return nil, nil, treeErr
-	}
+	changes := t.retain(out.Tree, tr)
 	if t.config.Inspect != nil {
-		t.recordTrees(tr, tree, currentHTML)
+		t.recordTrees(tr, changes, out.HTML)
 	}
-
-	var changed *string
-	if t.dynamicTitle {
-		if title := pageTitle(currentHTML); !t.titleSent || title != t.lastTitle {
-			t.lastTitle, t.titleSent, changed = title, true, &title
-		}
-	}
-
-	return tree, changed, nil
-}
-
-// headEnd finds </head> in the page itself: a lowercased copy can differ in
-// length (İ becomes two bytes more), so its index would not fit the page.
-var headEnd = regexp.MustCompile(`(?i)</head>`)
-
-var titleElement = regexp.MustCompile(`(?is)<title(?:\s[^>]*)?>(.*?)</title>`)
-
-// titleSource returns the content of the <title> element in a page's
-// <head>, or "" when it has none. Only the head is searched, so an SVG's
-// <title> in the body is never taken for the page's.
-func titleSource(page string) string {
-	if end := headEnd.FindStringIndex(page); end != nil {
-		page = page[:end[0]]
-	}
-	if m := titleElement.FindStringSubmatch(page); m != nil {
-		return m[1]
-	}
-	return ""
-}
-
-// pageTitle returns the text of a rendered page's <title>, as the browser
-// shows it: entities decoded and whitespace collapsed.
-func pageTitle(page string) string {
-	return strings.Join(strings.Fields(html.UnescapeString(titleSource(page))), " ")
-}
-
-// =============================================================================
-// Phase 4: Render - HTML Rendering
-// =============================================================================
-
-// renderHTML executes the template and returns the rendered HTML.
-// This is the main entry point for Phase 4 (Render).
-// It handles both full renders and update renders internally.
-func (t *Template) renderHTML(data interface{}, messages map[string]string) (string, error) {
-	if t.tmpl == nil {
-		return "", fmt.Errorf("template not parsed")
-	}
-
-	if messages == nil {
-		messages = make(map[string]string)
-	}
-
-	// Execute template with lvt context
-	htmlBytes, err := context.ExecuteTemplateWithContext(t.tmpl, data, messages, t.config.DevMode, t.uploadRegistry, t.precomputeAllow)
-	if err != nil {
-		return "", err
-	}
-
-	result := string(htmlBytes)
-
-	// Auto-inject aria-invalid="true" on form elements with validation errors.
-	// Only applied in the HTTP response path (renderHTML). The WebSocket tree path
-	// (buildTree → buildTreeWithCache) builds trees from the template AST, not rendered
-	// HTML, so templates should use {{.lvt.AriaInvalid "field"}} for WebSocket updates.
-	if fieldErrors := filterFieldErrors(messages); len(fieldErrors) > 0 {
-		result = build.InjectAriaInvalid(result, fieldErrors)
-	}
-
-	return result, nil
-}
-
-// renderHTMLWithData executes the template with a pre-built data map.
-// Used by buildTree to avoid duplicate reflection.
-func (t *Template) renderHTMLWithData(dataWithLvt interface{}) (string, error) {
-	if t.tmpl == nil {
-		return "", fmt.Errorf("template not parsed")
-	}
-
-	htmlBytes, err := context.ExecuteTemplateWithDataMap(t.tmpl, dataWithLvt)
-	if err != nil {
-		return "", err
-	}
-
-	return string(htmlBytes), nil
+	return changes, t.newTitle(out.Title), nil
 }
 
 // filterFieldErrors returns a map of only field errors (excludes flash messages).

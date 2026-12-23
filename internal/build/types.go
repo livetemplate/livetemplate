@@ -4,8 +4,6 @@ package build
 
 import (
 	"fmt"
-	"html/template"
-	"reflect"
 	"strconv"
 	"sync/atomic"
 
@@ -28,32 +26,6 @@ func PositionKey(index int) string {
 	}
 	return strconv.Itoa(index)
 }
-
-// WrapperKind identifies a node the parser created purely to give a child tree
-// its own dynamic slot. The kinds are structurally identical — telling them
-// apart, or telling them from an ordinary field node, is only possible because
-// the constructor records which one it made.
-type WrapperKind uint8
-
-const (
-	// WrapperNone is the zero value: not a parser-created wrapper. Every node
-	// built anywhere else keeps it, so the marker cannot be acquired by accident.
-	WrapperNone WrapperKind = iota
-
-	// WrapperConditional wraps an {{if}}/{{with}} branch to keep the branch
-	// structure stable for diffing.
-	WrapperConditional
-
-	// WrapperInvocation wraps a {{template}} invocation body. A recursive
-	// subtree's depth varies with the data, so it occupies one slot to keep
-	// those changes from restructuring the parent's statics.
-	WrapperInvocation
-)
-
-// IsWrapper reports whether the parser created this node as a wrapper, of any
-// kind. Consumers that only care "is there a child tree hidden one level down
-// because we put it there" should use this rather than testing a specific kind.
-func (k WrapperKind) IsWrapper() bool { return k != WrapperNone }
 
 // TreeNode represents a node in the template tree structure with type safety.
 // It replaces the old map[string]interface{} representation while maintaining
@@ -83,18 +55,10 @@ type TreeNode struct {
 	// Metadata contains additional information like ID key mappings (key: "m")
 	Metadata *TreeMetadata
 
-	// Wrapper records that the parser created this node as a single-dynamic-slot
-	// wrapper around a child tree, and which construct asked for it. Wrappers are
-	// structurally indistinguishable from each other and from a plain field node
-	// — all carry `["", ""]` statics and one nested child — so consumers that
-	// need to know "the parser wrapped this" must be told, not left to infer it
-	// from shape (issue #497).
-	//
-	// Internal only: MarshalJSON and ToMap build the wire map by naming the
-	// fields they emit, and the structure fingerprint hashes statics and dynamic
-	// shape, so this reaches neither. Two nodes differing only in Wrapper render
-	// identically and share a fingerprint, which is correct.
-	Wrapper WrapperKind
+	// Block says that a slot holds the body of an {{if}} or {{with}}, or a
+	// template that calls itself. The statics and the slots do not show it (#497).
+	// It is not in a message and not in a fingerprint.
+	Block bool
 
 	// dynamicCount tracks the number of non-nil entries in Dynamics for fast HasDynamics.
 	dynamicCount int
@@ -191,112 +155,6 @@ type TreeMetadata struct {
 	IDKey string
 }
 
-// Context provides context for tree generation to determine
-// whether static content should be included in the generated tree.
-// This enables context-aware generation instead of reactive stripping.
-type Context struct {
-	// IsFirstRender indicates this is the initial render where all statics must be included
-	IsFirstRender bool
-
-	// IncludeStatics controls whether static HTML parts are built into the tree.
-	// First render: always true
-	// Updates: false for structures client already has, true for new structures
-	IncludeStatics bool
-
-	// ClientStructures maps field paths to whether the client has seen them.
-	// Used to determine if statics should be included for a specific path.
-	ClientStructures map[string]bool
-
-	// CurrentPath tracks the current field path during recursive tree building.
-	// Format: "0" or "1.2" for nested structures
-	CurrentPath string
-
-	// FuncMap provides the template functions available during tree generation.
-	FuncMap template.FuncMap
-
-	// DevMode indicates whether development mode is enabled.
-	// In DevMode, panics are not caught to aid debugging.
-	DevMode bool
-
-	// TemplateName is the name of the template being built.
-	// Used for expression caching to avoid redundant template executions.
-	TemplateName string
-
-	// InvocationDepth counts how many recursive {{template}} invocations are
-	// currently nested on the build path. Incremented in a per-invocation copy
-	// of the Context (see invokeTemplate), so sibling branches count
-	// independently. Guards against runaway recursion — self-referential data
-	// or a pathologically deep tree — overflowing the Go stack during the walk.
-	InvocationDepth int
-
-	// MaxInvocationDepth caps InvocationDepth. Zero means "use the built-in
-	// default"; a positive value (set via WithMaxTemplateDepth) overrides it.
-	MaxInvocationDepth int
-}
-
-// NewContext creates a context for first render (includes all statics).
-func NewContext() *Context {
-	return &Context{
-		IsFirstRender:    true,
-		IncludeStatics:   true,
-		ClientStructures: make(map[string]bool),
-		CurrentPath:      "",
-	}
-}
-
-// NewUpdateContext creates a context for updates (excludes statics by default).
-func NewUpdateContext(clientStructures map[string]bool) *Context {
-	if clientStructures == nil {
-		clientStructures = make(map[string]bool)
-	}
-	return &Context{
-		IsFirstRender:    false,
-		IncludeStatics:   false,
-		ClientStructures: clientStructures,
-		CurrentPath:      "",
-	}
-}
-
-// ShouldIncludeStatics determines if statics should be included for current path.
-func (ctx *Context) ShouldIncludeStatics() bool {
-	if ctx == nil {
-		// Backward compatibility: default to including statics
-		return true
-	}
-
-	// First render always includes statics
-	if ctx.IsFirstRender {
-		return true
-	}
-
-	// For updates, include statics only if client doesn't have this structure
-	if ctx.CurrentPath != "" {
-		return !ctx.ClientStructures[ctx.CurrentPath]
-	}
-
-	return ctx.IncludeStatics
-}
-
-// WithPath returns a new context with updated CurrentPath.
-// Used for tracking path during recursive tree building.
-func (ctx *Context) WithPath(path string) *Context {
-	if ctx == nil {
-		return &Context{
-			IsFirstRender:  true,
-			IncludeStatics: true,
-			CurrentPath:    path,
-		}
-	}
-
-	newCtx := *ctx
-	if ctx.CurrentPath == "" {
-		newCtx.CurrentPath = path
-	} else {
-		newCtx.CurrentPath = ctx.CurrentPath + "." + path
-	}
-	return &newCtx
-}
-
 // NewTreeNode creates a new TreeNode.
 // The Dynamics slice is lazily allocated on first SetDynamic call.
 func NewTreeNode() *TreeNode {
@@ -348,9 +206,13 @@ func (tn *TreeNode) GrowDynamics(size int) {
 	}
 }
 
+// AddDynamic puts a text or a node into the slot after the last one.
+func (tn *TreeNode) AddDynamic(v any) {
+	tn.Dynamics = append(tn.Dynamics, v)
+	tn.dynamicCount++
+}
+
 // SetDynamic sets a dynamic value at the given index.
-// It includes a type guard to ensure only tree-compatible values are stored.
-// Non-compatible values (like raw structs) are converted to their string representation.
 // The Dynamics slice auto-grows to accommodate the index. Negative indices are ignored.
 func (tn *TreeNode) SetDynamic(index int, value interface{}) {
 	if index < 0 {
@@ -374,12 +236,6 @@ func (tn *TreeNode) SetDynamic(index int, value interface{}) {
 		}
 	}
 
-	// Type guard: only allow tree-compatible values
-	if !isTreeCompatible(value) {
-		// Convert incompatible types (like raw structs) to string representation
-		value = fmt.Sprintf("%v", value)
-	}
-
 	tn.Dynamics[index] = value
 
 	// Update count
@@ -388,82 +244,6 @@ func (tn *TreeNode) SetDynamic(index int, value interface{}) {
 	} else if old != nil && value == nil {
 		tn.dynamicCount--
 	}
-}
-
-// isTreeCompatible checks if a value is suitable for tree dynamics.
-// Tree dynamics should only contain:
-//   - Primitive values (string, int, float, bool)
-//   - TreeNode pointers (for nested tree structures)
-//   - RangeData pointers (for range operations)
-//   - Maps (for serialized data in diff operations)
-//   - Slices and arrays (valid JSON types)
-//
-// Raw structs and struct pointers (other than TreeNode/RangeData) are NOT tree-compatible
-// because they would serialize to JSON objects instead of strings.
-func isTreeCompatible(v interface{}) bool {
-	if v == nil {
-		return true
-	}
-
-	switch v.(type) {
-	// Primitive types - always compatible
-	case string, int, int64, int32, int16, int8, uint, uint64, uint32, uint16, uint8:
-		return true
-	case float64, float32:
-		return true
-	case bool:
-		return true
-
-	// Tree structure types - intentionally allowed (pointers only)
-	case *TreeNode:
-		return true
-	case *RangeData:
-		return true
-
-	// Maps are allowed (used in diff operations and for serialized tree data)
-	case map[string]interface{}:
-		return true
-
-	// Slices of interface{} are allowed (used in RangeData.Items)
-	case []interface{}:
-		return true
-	}
-
-	// For other types, use reflection to check the kind
-	rv := reflect.ValueOf(v)
-	kind := rv.Kind()
-
-	// Dereference pointers to check underlying type
-	if kind == reflect.Pointer {
-		if rv.IsNil() {
-			return true
-		}
-		kind = rv.Elem().Kind()
-	}
-
-	// Slices and arrays are valid JSON types - always compatible
-	if kind == reflect.Slice || kind == reflect.Array {
-		return true
-	}
-
-	// Maps are valid JSON types - always compatible
-	if kind == reflect.Map {
-		return true
-	}
-
-	// Structs (other than TreeNode/RangeData which are handled above) are not tree-compatible
-	// because they would serialize to JSON objects instead of strings
-	if kind == reflect.Struct {
-		return false
-	}
-
-	// Channels, functions, and other special types are not tree-compatible
-	if kind == reflect.Chan || kind == reflect.Func || kind == reflect.UnsafePointer {
-		return false
-	}
-
-	// All other types (including remaining primitives) are compatible
-	return true
 }
 
 // GetDynamic retrieves a dynamic value at the given index.
@@ -750,7 +530,7 @@ func (tn *TreeNode) Clone() *TreeNode {
 		// is dropped unless listed. Losing the kind would make a cloned wrapper
 		// indistinguishable from an ordinary node again — the precise failure
 		// this tag exists to prevent (issue #497).
-		Wrapper: tn.Wrapper,
+		Block: tn.Block,
 	}
 
 	// Clone statics

@@ -1,10 +1,10 @@
-package render
+package parse
 
 import (
 	"testing"
 )
 
-func TestExpandBracketAttributes(t *testing.T) {
+func TestExpandBrackets(t *testing.T) {
 	tests := []struct {
 		name  string
 		input string
@@ -164,6 +164,11 @@ func TestExpandBracketAttributes(t *testing.T) {
 			want:  `<div lvt-on:click="Save" lvt-mod:debounce="300" lvt-nav:no-intercept>`,
 		},
 		{
+			name:  "action with quotes in the value",
+			input: `<b lvt-el:addClass:on:[save,delete]:pending="{{if .A}}{{printf "%s" "k"}}{{end}}">`,
+			want:  `<b lvt-el:addClass:on:save:pending="{{if .A}}{{printf "%s" "k"}}{{end}}" lvt-el:addClass:on:delete:pending="{{if .A}}{{printf "%s" "k"}}{{end}}">`,
+		},
+		{
 			// The namespace must still be a namespace: a bare lvt- attribute with
 			// no colon segment is not a bracket-syntax carrier.
 			name:  "non-namespaced lvt attribute passes through",
@@ -174,9 +179,9 @@ func TestExpandBracketAttributes(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := ExpandBracketAttributes(tt.input)
+			got := expandBrackets(tt.input)
 			if got != tt.want {
-				t.Errorf("ExpandBracketAttributes(%q)\n  got:  %q\n  want: %q", tt.input, got, tt.want)
+				t.Errorf("expandBrackets(%q)\n  got:  %q\n  want: %q", tt.input, got, tt.want)
 			}
 		})
 	}

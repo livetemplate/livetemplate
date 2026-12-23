@@ -59,10 +59,8 @@ func TestRangeBuildLatency_PostPhase7(t *testing.T) {
 		// N=10000 ≈ 60 ms on linux/arm64 8-core) with extra headroom
 		// for shared-runner CI variance from GC pauses (the N=10000
 		// case allocates ~90 MB before GC). Pre-Phase-7 baseline at
-		// N=10k was 306 ms — these gates would trip on regressions
-		// that re-serialised iterateSlice, reverted the type-switch
-		// hash, or re-introduced renderHTMLWithData on the steady
-		// state.
+		// N=10k was 306 ms — these gates would trip on a slower hash
+		// or on a second render of the page.
 		{"N=1000", 1000, int64(50 * time.Millisecond)},
 		{"N=10000", 10000, int64(250 * time.Millisecond)},
 	}

@@ -5,8 +5,6 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
-
-	"github.com/livetemplate/livetemplate/internal/render"
 )
 
 // Keying note for recursive-template range items: each {{range}} item is a
@@ -141,10 +139,10 @@ func recursiveUpdateJSON(t *testing.T, t1, t2 fileNode) string {
 // from before to after.
 func updateJSON(t *testing.T, tmpl *Template, before, after any) string {
 	t.Helper()
-	if _, err := tmpl.buildTree(before, nil); err != nil {
+	if _, err := buildTree(tmpl, before); err != nil {
 		t.Fatalf("build before: %v", err)
 	}
-	changes, err := tmpl.buildTree(after, nil)
+	changes, err := buildTree(tmpl, after)
 	if err != nil {
 		t.Fatalf("build after: %v", err)
 	}
@@ -161,7 +159,7 @@ func updateJSON(t *testing.T, tmpl *Template, before, after any) string {
 // that range keying descends through that wrapper.
 func itemKeys(t *testing.T, tmpl *Template, data fileNode) []string {
 	t.Helper()
-	tree, err := tmpl.buildTree(data, nil)
+	tree, err := buildTree(tmpl, data)
 	if err != nil {
 		t.Fatalf("build for keys: %v", err)
 	}
@@ -317,14 +315,8 @@ func TestRecursiveTemplate_DescendantScopesToLeaf(t *testing.T) {
 	}
 }
 
-// TestRecursiveTemplate_FullDocument_Reactive is a regression guard for a silent
-// C8 bug: FlattenTemplate appends the recursion cycle members as {{define}} blocks
-// AFTER the document, and body extraction for a FULL HTML document used to drop
-// them — leaving the recursion registry empty at serve time, so the whole template
-// degraded to HTML-string diffing (hasInitialTree=false) with none of the reactive
-// tree or per-leaf machinery running. A fragment kept the defines and worked, so
-// the gap was invisible to every fragment-based test. This asserts a full document
-// takes the reactive AST path AND scopes a deep edit to a per-leaf ["u"] chain.
+// TestRecursiveTemplate_FullDocument_Reactive: in a full document, a change deep
+// in a template that calls itself is a chain of ["u"] operations.
 func TestRecursiveTemplate_FullDocument_Reactive(t *testing.T) {
 	const fullDoc = `<!DOCTYPE html><html><head><title>T</title></head><body>` +
 		`{{define "treeNode"}}<li data-key="{{.Path}}"><span>{{.Name}}</span>` +
@@ -344,15 +336,10 @@ func TestRecursiveTemplate_FullDocument_Reactive(t *testing.T) {
 			leaf("sibling.go", "/sibling.go"),
 		)}
 	}
-	if _, err := tmpl.buildTree(mk("g.go"), nil); err != nil {
+	if _, err := buildTree(tmpl, mk("g.go")); err != nil {
 		t.Fatalf("first render: %v", err)
 	}
-	// The reactive AST path must be active — a fallback to HTML-string diffing
-	// (hasInitialTree=false) is the exact silent regression this test guards.
-	if !tmpl.hasInitialTree {
-		t.Fatal("full-document recursive template fell back to HTML-structure diffing (registry drop regressed)")
-	}
-	update, _ := tmpl.buildTree(mk("g-RENAMED.go"), nil)
+	update, _ := buildTree(tmpl, mk("g-RENAMED.go"))
 	js, _ := json.Marshal(update.ToMap())
 	s := string(js)
 	t.Logf("full-doc deep-edit update:\n%s", s)
@@ -367,35 +354,8 @@ func TestRecursiveTemplate_FullDocument_Reactive(t *testing.T) {
 	}
 }
 
-// TestRecursiveTemplate_FirstRenderOverLimit documents the first-render leg of the
-// depth-guard asymmetry (the update leg is covered by _ConfigurableDepth): a
-// finite tree deeper than the configured cap does NOT error on first render — it
-// degrades to the html/template structural fallback, still yielding a usable page
-// (just without the reactive tree for the over-limit levels). This pins the
-// documented "working-but-non-reactive first render, rejected update" behavior.
-func TestRecursiveTemplate_FirstRenderOverLimit(t *testing.T) {
-	tmpl, err := Must(New("test", WithMaxTemplateDepth(3))).Parse(recursiveTreeSrc)
-	if err != nil {
-		t.Fatalf("parse: %v", err)
-	}
-	// depth-6 tree > cap of 3, but finite. First render must not error.
-	tree, err := tmpl.buildTree(chainDir(6), nil)
-	if err != nil {
-		t.Fatalf("first render over the depth cap must degrade, not error, got: %v", err)
-	}
-	html, err := render.TreeToHTML(tree.ToMap())
-	if err != nil {
-		t.Fatalf("fallback tree must still reconstruct to HTML, got: %v", err)
-	}
-	// The page is usable: at least the shallow levels rendered.
-	if !strings.Contains(html, "data-key=") {
-		t.Errorf("degraded first render must still produce a usable page, got:\n%s", html)
-	}
-}
-
 // TestRecursiveTemplate_ExecuteInitialHTML covers the initial page-load path:
-// html/template Execute (t.tmpl, which carries the appended {{define}} blocks)
-// must render a recursive template correctly. This is the HTML the browser gets
+// Execute must render a recursive template correctly. This is the HTML the browser gets
 // on first load, before the reactive tree takes over.
 func TestRecursiveTemplate_ExecuteInitialHTML(t *testing.T) {
 	tmpl, err := Must(New("test")).Parse(recursiveTreeSrc)

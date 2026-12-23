@@ -4,9 +4,6 @@ import (
 	"fmt"
 	"strings"
 	"testing"
-
-	"github.com/livetemplate/livetemplate/internal/compat"
-	"github.com/livetemplate/livetemplate/internal/render"
 )
 
 // chainDir builds a linear chain of `depth` nested directories, each holding the
@@ -58,20 +55,18 @@ func TestRecursiveTemplate_TrailingScriptsOutsideWrapper(t *testing.T) {
 }
 
 // buildTreeHTML parses src, builds the tree through the reactive tree path
-// (parse.BuildTree → walkAST → invokeTemplate — NOT html/template Execute, which
-// would render recursion natively and thus not exercise our code), and
-// reconstructs the HTML the client would render from that tree.
+// and reconstructs the HTML the client would render from that tree.
 func buildTreeHTML(t *testing.T, src string, data interface{}) (string, error) {
 	t.Helper()
 	tmpl, err := Must(New("test")).Parse(src)
 	if err != nil {
 		return "", err
 	}
-	tree, err := tmpl.buildTree(data, nil)
+	tree, err := buildTree(tmpl, data)
 	if err != nil {
 		return "", err
 	}
-	return render.TreeToHTML(tree.ToMap())
+	return htmlOf(tree.ToMap())
 }
 
 // TestRecursiveTemplate_RendersNestedTree is the core proof for C8: a recursive
@@ -148,11 +143,8 @@ func TestRecursiveTemplate_MutualRecursion(t *testing.T) {
 	}
 }
 
-// TestRecursiveTemplate_DepthGuard_TreePath proves the reactive depth guard is
-// the sole thing standing between unbounded recursion and a Go stack overflow on
-// the tree-build path that does NOT go through html/template Execute (which has
-// its own depth limit). compat.ParseTemplateToTree walks straight into
-// parse.BuildTree → invokeTemplate, so our guard must fire on infinite data.
+// TestRecursiveTemplate_DepthGuard_TreePath has data without an end, which stops
+// at our limit of the depth.
 func TestRecursiveTemplate_DepthGuard_TreePath(t *testing.T) {
 	type loopNode struct {
 		Name string
@@ -161,12 +153,10 @@ func TestRecursiveTemplate_DepthGuard_TreePath(t *testing.T) {
 	n := &loopNode{Name: "x"}
 	n.Self = n // infinite: Self is always non-nil
 
-	// The {{define}} block is present in the source, so parse.Parse registers
-	// "loop" as a recursive template even without the flatten step.
 	src := `{{define "loop"}}<div>{{.Name}}{{with .Self}}{{template "loop" .}}{{end}}</div>{{end}}` +
 		`{{template "loop" .}}`
 
-	_, err := compat.ParseTemplateToTree("test", src, n)
+	_, err := treeOf(src, n)
 	if err == nil {
 		t.Fatal("expected the reactive depth guard to stop unbounded recursion, got nil")
 	}
@@ -200,7 +190,7 @@ func TestRecursiveTemplate_DepthGuard_NoCrash(t *testing.T) {
 }
 
 // TestRecursiveTemplate_ConfigurableDepth proves WithMaxTemplateDepth is wired
-// end-to-end from Option → Config → build.Context → invokeTemplate. A first
+// end-to-end, from the option to the recorder. A first
 // render within the limit establishes the reactive tree; a subsequent update
 // that grows past the limit is rejected with a depth error (the update path
 // propagates the guard, unlike the first-render path which degrades to the HTML
@@ -217,10 +207,10 @@ func TestRecursiveTemplate_ConfigurableDepth(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parse: %v", err)
 	}
-	if _, err := tmpl.buildTree(chainDir(2), nil); err != nil {
+	if _, err := buildTree(tmpl, chainDir(2)); err != nil {
 		t.Fatalf("shallow first render (within limit) must succeed, got: %v", err)
 	}
-	_, err = tmpl.buildTree(chainDir(6), nil)
+	_, err = buildTree(tmpl, chainDir(6))
 	if err == nil {
 		t.Fatal("expected a depth error updating past WithMaxTemplateDepth(3), got nil")
 	}

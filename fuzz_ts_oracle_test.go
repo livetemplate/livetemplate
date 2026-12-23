@@ -10,11 +10,9 @@ import (
 	"testing"
 
 	"github.com/livetemplate/livetemplate/internal/build"
-	"github.com/livetemplate/livetemplate/internal/compat"
 	"github.com/livetemplate/livetemplate/internal/fuzz/app"
 	"github.com/livetemplate/livetemplate/internal/fuzz/invariants"
 	"github.com/livetemplate/livetemplate/internal/fuzz/mutations"
-	"github.com/livetemplate/livetemplate/internal/render"
 	"github.com/livetemplate/livetemplate/internal/send"
 	"pgregory.net/rapid"
 )
@@ -78,7 +76,7 @@ func runAsyncFuzzSessionWithTSOracle(t *testing.T, rng *rand.Rand, seed int64, n
 
 	verifier := invariants.NewVerifier(seed)
 
-	initialTree, err := compat.ParseTemplateToTree("test", templateStr, state.ToMap())
+	initialTree, err := treeOf(templateStr, state.ToMap())
 	if err != nil {
 		t.Fatalf("Initial render failed: %v", err)
 	}
@@ -102,7 +100,7 @@ func runAsyncFuzzSessionWithTSOracle(t *testing.T, rng *rand.Rand, seed int64, n
 			continue
 		}
 
-		newTree, err := compat.ParseTemplateToTree("test", templateStr, state.ToMap())
+		newTree, err := treeOf(templateStr, state.ToMap())
 		if err != nil {
 			t.Fatalf("Render failed at cycle %d: %v", cycle, err)
 		}
@@ -136,7 +134,7 @@ func runAsyncFuzzSessionWithTSOracle(t *testing.T, rng *rand.Rand, seed int64, n
 
 		// Compare HTML output - this is what matters for correctness
 		expectedMap := invariants.TreeToMap(newBuildTree)
-		expectedHTML, err := render.TreeToHTML(expectedMap)
+		expectedHTML, err := htmlOf(expectedMap)
 		if err != nil {
 			t.Errorf("Failed to render expected tree at cycle %d: %v", cycle, err)
 			return
@@ -188,7 +186,7 @@ func runModalFuzzSessionWithTSOracle(t *testing.T, rng *rand.Rand, seed int64, n
 
 	verifier := invariants.NewVerifier(seed)
 
-	initialTree, err := compat.ParseTemplateToTree("test", templateStr, state.ToMap())
+	initialTree, err := treeOf(templateStr, state.ToMap())
 	if err != nil {
 		t.Fatalf("Initial render failed: %v", err)
 	}
@@ -210,7 +208,7 @@ func runModalFuzzSessionWithTSOracle(t *testing.T, rng *rand.Rand, seed int64, n
 			continue
 		}
 
-		newTree, err := compat.ParseTemplateToTree("test", templateStr, state.ToMap())
+		newTree, err := treeOf(templateStr, state.ToMap())
 		if err != nil {
 			t.Fatalf("Render failed at cycle %d: %v", cycle, err)
 		}
@@ -234,7 +232,7 @@ func runModalFuzzSessionWithTSOracle(t *testing.T, rng *rand.Rand, seed int64, n
 
 		// Compare HTML output - this is what matters for correctness
 		expectedMap := invariants.TreeToMap(newBuildTree)
-		expectedHTML, err := render.TreeToHTML(expectedMap)
+		expectedHTML, err := htmlOf(expectedMap)
 		if err != nil {
 			t.Errorf("Failed to render expected tree at cycle %d: %v", cycle, err)
 			return
@@ -318,7 +316,7 @@ func runNestedRangeOracleTemplate(t *testing.T, rng *rand.Rand, seed int64, numM
 	state := app.GenNestedRangeState(rng)
 	verifier := invariants.NewVerifier(seed)
 
-	initialTree, err := compat.ParseTemplateToTree("test", templateStr, state.ToMap())
+	initialTree, err := treeOf(templateStr, state.ToMap())
 	if err != nil {
 		t.Fatalf("Initial render failed: %v", err)
 	}
@@ -340,7 +338,7 @@ func runNestedRangeOracleTemplate(t *testing.T, rng *rand.Rand, seed int64, numM
 			continue
 		}
 
-		newTree, err := compat.ParseTemplateToTree("test", templateStr, state.ToMap())
+		newTree, err := treeOf(templateStr, state.ToMap())
 		if err != nil {
 			t.Fatalf("Render failed at cycle %d: %v", cycle, err)
 		}
@@ -362,7 +360,7 @@ func runNestedRangeOracleTemplate(t *testing.T, rng *rand.Rand, seed int64, numM
 		}
 
 		expectedMap := invariants.TreeToMap(newBuildTree)
-		expectedHTML, err := render.TreeToHTML(expectedMap)
+		expectedHTML, err := htmlOf(expectedMap)
 		if err != nil {
 			t.Errorf("Failed to render expected tree at cycle %d: %v", cycle, err)
 			return
@@ -579,7 +577,7 @@ func TestCloseAllModalBug_TSOracle(t *testing.T) {
 	}
 
 	// First render
-	initialTree, err := compat.ParseTemplateToTree("test", app.ModalTemplate, state.ToMap())
+	initialTree, err := treeOf(app.ModalTemplate, state.ToMap())
 	if err != nil {
 		t.Fatalf("Initial render failed: %v", err)
 	}
@@ -595,7 +593,7 @@ func TestCloseAllModalBug_TSOracle(t *testing.T) {
 	}
 
 	// Render after close_all
-	newTree, err := compat.ParseTemplateToTree("test", app.ModalTemplate, state.ToMap())
+	newTree, err := treeOf(app.ModalTemplate, state.ToMap())
 	if err != nil {
 		t.Fatalf("Render after close_all failed: %v", err)
 	}
@@ -613,7 +611,7 @@ func TestCloseAllModalBug_TSOracle(t *testing.T) {
 
 	// Compare HTML output - all 6 modal indicators should be present
 	expectedMap := invariants.TreeToMap(newBuildTree)
-	expectedHTML, err := render.TreeToHTML(expectedMap)
+	expectedHTML, err := htmlOf(expectedMap)
 	if err != nil {
 		t.Errorf("Failed to render expected tree: %v", err)
 		return

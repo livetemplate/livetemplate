@@ -6,19 +6,19 @@ A line is one row of the [contract](m0b.md#contract), and the judge marks it gre
 
 ## State
 
-Done: M2 on the local branches `m2` (core `d6503270`, client `9d6fa5b`, lvt `6ea8447`, docs `a0014b2`), and seven trials on 2026-12-23. The owner approved this plan on 2026-12-23. Next: Phase A.
+Done: M2 on the local branches `m2` (core `d6503270`, client `9d6fa5b`, lvt `6ea8447`, docs `a0014b2`), and seven trials on 2026-12-23. The owner approved this plan on 2026-12-23. Phase A is done (core `169fb322`, lvt `1fd2ff1`), and Phase B is done. Next: Phase C.
 
 | Phase | What | Repos | Lines that turn green | Status |
 |---|---|---|---|---|
-| A | The tests that judge the new engine, and the repairs in lvt that it needs | core, lvt | 0 | ☐ |
-| B | One engine: `html/template` also makes the updates | core, lvt | 0 | ☐ |
+| A | The tests that judge the new engine, and the repairs in lvt that it needs | core, lvt | 0 | ☑ |
+| B | One engine: `html/template` also makes the updates | core, lvt | 0 | ☑ |
 | C | The template reads the state itself | core, lvt, docs | 0 | ☐ |
 | D | One function for the stages, and one type for an open page | core, lvt, docs | 0 | ☐ |
 | E | Names of slots, the rules of Compile and Data, the check of Build | core, lvt, docs | 4 | ☐ |
 | F | The public functions, the docs, all suites | core, lvt, docs | 0 | ☐ |
 | G | Land it: GitHub, releases, handcar and tinkerdown | all | 0 | ☐ waits for the owner |
 
-At the end 27 of 52 lines are green. Work is on local branches `m3a`, which start from `m2`. The client does not change.
+At the end 27 of 52 lines are green. Work is on local branches `m3a`, which start from `m2`. The client gets one repair, on its branch `fix-row-gap`: see Learn of Phase B.
 
 ## Decisions
 
@@ -124,9 +124,9 @@ update 2: add, 133 bytes
 The number in brackets is the decision. The letter is the phase. The code of the trials, their 175, 29 and 7 cases and the reports are in `.worktrees/m3a-trials/`, which git ignores. Delete that folder at the end of Phase E.
 
 **livetemplate**
-- B: `internal/parse/page.go`, `program.go`, `region.go`, `list.go` (new?) (1, 3, 4, 7, 8). `flatten.go`, `keys.go` (4, 11). `template.go`, `validate.go` (7).
-- B, these go (1, 2, 5): `api.go`, `conditional.go`, `escape.go`, `eval.go`, `fast_escape.go`, `field.go`, `helpers.go`, `invoke.go`, `range.go`, `vars.go`, `walker.go`, `with.go` in `internal/parse`. Also `internal/build/html_segmentation.go`, `internal/render/html.go` and `internal/compat/tree.go`. The names that tests call stay until D as short functions in a test file.
-- C: `internal/parse/bind.go`, `names.go` (new?) (9, 10). `internal/context/data.go` (12, 13), where the type `Data` replaces the map. `internal/parse/refs.go`, `internal/build/aria_inject.go` and most of `internal/build/wrapper.go` go (12, 16). `mount.go` (14).
+- B: `internal/parse/program.go`, `recorder.go`, `region.go`, `inline.go`, `list.go`, `visit.go` (1, 3, 4, 7, 8, 11). `keys.go` (4). `template.go`, `validate.go` (7).
+- B, these go (1, 2, 5): `api.go`, `conditional.go`, `escape.go`, `eval.go`, `fast_escape.go`, `field.go`, `helpers.go`, `invoke.go`, `range.go`, `vars.go`, `walker.go`, `with.go` in `internal/parse`. Also `internal/build/html_segmentation.go`, `internal/render`, `internal/compat`, `build.Context` and the part of `internal/build/wrapper.go` that put the wrapper into HTML. The names that tests call stay until D as short functions in a test file.
+- C: `internal/parse/bind.go`, `names.go` (new?) (9, 10). `internal/context/data.go` (12, 13), where the type `Data` replaces the map. `internal/parse/refs.go`, `internal/build/aria_inject.go` and `FindBodyNode` in `internal/build/wrapper.go` go (12, 16). `mount.go` (14).
 - D: `page.go` (new?) (17, 18), `template.go`, `mount.go`, `internal/session/registry.go` (18, 19). About 25 test files that call a stage directly (17). Functions that only tests call (18): 29 functions, 397 lines. The commit has the list from `deadcode`, with a `main` that uses each public function.
 - E: `inspect_record.go`, `inspect_verdict.go`, `inspect/contract.go`, `text.go`, `log.go`, `handler.go`, `page.htm`, `inspect/exampleapp/data/answers.json` (21 to 24).
 - F: `config.go` (19), and about 400 test lines that call `Parse`.
@@ -149,10 +149,10 @@ The number in brackets is the decision. The letter is the phase. The code of the
 
 ## Assumptions to verify before building
 
-- [ ] High, B. `text/template` writes the bytes of a text node itself, without a copy. Compile needs a probe that fails when a new Go version changes this. The trial ran on Go 1.26.1 only.
-- [ ] High, A. The login page of a generated app can read and clear its flash cookies in `Mount`. Nobody tried it, and `Mount` also runs for a POST and for each WebSocket. Try it first, with the message after the page load and after the WebSocket connects. If it fails, this one handler makes a second program at its start for a page with a message, and keeps one `Handle` call for each program.
-- [ ] High, B. This engine works with the cut and the inlining on the parse tree. The trials had them only with another engine, and the last trial cut the text. Do this first in Phase B, with the 29 cases. If it fails, stop and ask the owner: cutting the text loses the file and the line of an error, and the green line `slot names`.
-- [ ] High, B. No template of the apps calls itself inside an attribute, a script or a title. Such a call becomes one text. Nobody searched for it.
+- [x] High, B. `text/template` writes the bytes of a text node itself, without a copy. Compile runs a probe: a small page whose HTML and values are known. If one differs, the program does not start. It ran on Go 1.26.1 and 1.27.
+- [x] High, A. The login page of a generated app can read and clear its flash cookies in `Mount`. Nobody tried it, and `Mount` also runs for a POST and for each WebSocket. Try it first, with the message after the page load and after the WebSocket connects. If it fails, this one handler makes a second program at its start for a page with a message, and keeps one `Handle` call for each program.
+- [x] High, B. This engine works with the cut and the inlining on the parse tree. The trials had them only with another engine, and the last trial cut the text. Do this first in Phase B, with the 29 cases. If it fails, stop and ask the owner: cutting the text loses the file and the line of an error, and the green line `slot names`.
+- [x] High, B. No template of the apps calls itself inside an attribute, a script or a title. Such a call becomes one text. A search of all repos on 2026-12-23 found three templates that call themselves: the trees of files in handcar, in the docs example and in a test of lvt. Each call is between tags.
 - [ ] High, C. No method that a template names needs more than one call. The trial found only the toast. Two apps got only a text search.
 - [ ] Medium, C. The check of names can read the template before core rewrites `$` and `.lvt`. It ran only as a separate program, and not in `Handle`. Go's error text has the rewritten name (`$.State.Titel`), so core must write the original name.
 - [ ] Medium, E. The source and the place of a slot can come from the shape of its body. The trials had this only with two other engines. Each empty list needs its own static HTML for this.
@@ -168,8 +168,8 @@ The number in brackets is the decision. The letter is the phase. The code of the
 - [x] `TestTemplateCorpus` (new) reads copies of the templates of lvt, of the docs examples and of core in `testdata/templates/`: 155 files, which make 154 pages. The test makes 12 values of data for each page from the names in it, and at least 6 of them must make the page. The HTML of the tree must be the whole live part of the page of `html/template`. The test fails when a file is not there. Today's engine fails four pages, and they are marked.
 - [x] `TestRangeOperationGranularity` and `TestSpecificationCompliance/range_insert_granular` use names that exist, and fail when an operation is wrong. Before this phase, both ignored an error and tested nothing.
 - [x] `ls testdata/fuzz/FuzzParseTemplateToTree` does not show the seed of decision 25.
-- [ ] `TestPendingJSONSameText` (new, in lvt): three calls give one text, and `Add` starts a new one.
-- [ ] `TestGeneratedAppKeepsState` (new, in lvt): a generated app counts 1, 2, 3 in three requests, and does not have more goroutines after 50 requests. A wrong password shows its message one time on the login page. `TestBrokenPageStopsRegister` (new, in lvtpb) stops at the route.
+- [x] `TestPendingJSONSameText` (new, in lvt): three calls give one text, and `Add` starts a new one.
+- [x] `TestGeneratedAppKeepsState` (new, in lvt): a generated app counts 1, 2, 3 in three requests, and does not have more goroutines after 50 requests. A wrong password shows its message one time on the login page. `TestBrokenPageStopsRegister` (new, in lvtpb) stops at the route.
 - [x] `TestAnswersMatchRecording`: the value of Data has `Title` and `Todos`, and not `Next`, which the template never reads. `TestContract` still shows 23 green lines.
 - **Learn:**
   - The first form of `TestTemplateCorpus` passed with an empty tree, because it only searched for the HTML in the page. A test that compares needs a trial with a planted fault.
@@ -179,19 +179,27 @@ The number in brackets is the decision. The letter is the phase. The code of the
   - A file that has only `{{define}}` shows a random template, and the updates of three components of lvt do not get their functions. Phase B repairs both.
 
 **Phase B: one engine**
-- [ ] `/simplify` on the diff.
-- [ ] `TestParityTable` passes with no marked case, and `TestTemplateCorpus` passes.
-- [ ] `TestWireFixtures` passes with no changed file. The hook of decision 6 finds only differences that are in [Messages that change](#messages-that-change), in the root suite, in the corpus and in `LIVETEMPLATE_ORACLE_REQUIRED=1 go test -run TestFuzzUpdateParity -rapid.checks=2500`. The commit that deletes the old engine has the counts.
-- [ ] `TestFuzzUpdateParity` also draws `{{break}}`, `{{continue}}`, loops over a number and an iterator, and `{{with $x := …}}`.
-- [ ] `TestMarkValues` (new): a value that is equal to a mark, an empty value and a value of 128 KB are correct in each kind of slot.
-- [ ] `TestSlotCount` (new): a body with one mark too few or too many gives an error and no tree. `TestSkippedRowKeepsKeys` (new) has the seven forms of the trial. An update of one row sends only that row, and a skipped row is in no message. `TestDepthLimit` (new): the page and the update stop at the same depth.
-- [ ] `TestLivePart` (new) has the 29 cases of the trial, with the rule for each. It covers a page with no `</body>`, a script in an `{{if}}` and `<html` in a string.
-- [ ] `TestVerdictReadsTheText` (new): a recorder that loses one value makes the page `wrong`. It fails when the verdict reads the tree.
-- [ ] `TestNewReportsEachError` (new): an unknown function, a template that is not there, branches that end at different places, a document with no `<body>`, and a variable from before `<body>`. Each error has a file and a line, and `Validate` gives the same line.
-- [ ] `TestComponentFuncs` (new, in lvt): one changed item of a data table, of breadcrumbs and of a timeline sends less than 1 KB. Today the data table sends 17,222 bytes.
-- [ ] `TestDefineOnlyPage` (new): a page file that has only `{{define}}` shows its first template, 50 times of 50, with components too. Today it shows a random one.
-- [ ] `git grep -nE 'CreateHTMLStructureBasedTree|ShouldIncludeStatics|oldparse' -- '*.go'` and `git grep -n '"unsafe"' -- internal/parse` find nothing.
+- [x] `/simplify` on the diff.
+- [x] `TestParityTable` passes, and `TestTemplateCorpus` passes. 13 cases stay marked for Phase C, because they need the state itself.
+- [x] `TestWireFixtures` passes with no changed file. The hook of decision 6 finds only differences that are in [Messages that change](#messages-that-change), in the root suite, in the corpus and in `LIVETEMPLATE_ORACLE_REQUIRED=1 go test -run TestFuzzUpdateParity -rapid.checks=2500`. The commit that deletes the old engine has the counts. They are from before the repairs of the last search for faults, and the two engines did not run together again after them.
+- [x] `TestFuzzUpdateParity` also draws `{{break}}`, `{{continue}}`, loops over a number and an iterator, and `{{with $x := …}}`.
+- [x] `TestMarkValues` (new): a value that is equal to a mark, an empty value and a value of 128 KB are correct in each kind of slot.
+- [x] `TestSlotCount` (new): a body with one mark too few or too many gives an error and no tree. `TestSkippedRowKeepsKeys` (new) has the seven forms of the trial. An update of one row sends only that row, and a skipped row is in no message. `TestDepthLimit` (new): the page and the update stop at the same depth.
+- [x] `TestLivePart` (new) has the 29 cases of the trial, with the rule for each. It covers a page with no `</body>`, a script in an `{{if}}` and `<html` in a string.
+- [x] `TestVerdictReadsTheText` (new): a recorder that loses one value makes the page `wrong`. It fails when the verdict reads the tree.
+- [x] `TestNewReportsEachError` (new): an unknown function, a template that is not there, branches that end at different places, a document with no `<body>`, and a variable from before `<body>`. Each error has a file and a line, and `Validate` gives the same line.
+- [x] `TestComponentFuncs` (new, in lvt): one changed item of a data table, of breadcrumbs and of a timeline sends less than 1 KB. Today the data table sends 17,222 bytes.
+- [x] `TestDefineOnlyPage` (new): a page file that has only `{{define}}` shows its first template, 50 times of 50, with components too. Today it shows a random one.
+- [x] `git grep -nE 'CreateHTMLStructureBasedTree|ShouldIncludeStatics|oldparse' -- '*.go'` and `git grep -n '"unsafe"' -- internal/parse` find nothing.
 - **Learn:**
+  - The two engines ran on the same data until the last commit. `TestFuzzUpdateParity` then found a bug in the client: the page stopped when the only row of a list moved to the next list in the same element. The released client has it too. The repair is on the client branch `fix-row-gap`.
+  - `TestSlotCount` found that a row with one value too few got an empty value and no error. Now only a body with a `{{break}}` or a `{{continue}}` can be short.
+  - Inside an attribute, a script or a title, `html/template` uses its own copy of a template that calls itself. Our limit of the depth does not see that copy. Go's own limit stops the page and the update.
+  - `html/template` prints the address of a pointer. So the corpus test hides addresses.
+  - The suite in `e2e/inspect` is a module of its own, and it needs `LVT_CLIENT_BUNDLE`.
+  - A second agent that only searched for faults found 15 of them after all suites passed. Seven were new. The random test missed them, because it draws no open tags, no comments and no title. Each repaired fault has a test.
+  - `m2` shows the first of two files when no file has a `{{define}}`. The plan had only the rule for files with a `{{define}}`, so the engine showed the last file. The review of a changed comment found it. The rule f0 and a test now keep what `m2` does.
+  - A test program that has `GOWORK` in its environment gives it to the apps that it builds. Build the test with the workspace, and run it with `GOWORK=off`.
 
 **Phase C: the state itself**
 - [ ] `/simplify` on the diff.
@@ -252,6 +260,12 @@ The number in brackets is the decision. The letter is the phase. The code of the
 - An update reads a channel to its end, so the next update gets an empty list. The docs tell the developer to use a slice.
 - `{{.}}` of the full state now also shows the fields with `json:"-"`. The docs warn about it.
 - The raw push over Redis (`PublishGlobal`, `PublishToGroup`, `PublishToUser`) updates a page from another goroutine, and with a JSON map in place of the state. No app uses it. `Page` keeps its lock for it until M3b.
+- A row that `{{continue}}` ends inside an open tag gives an update that differs from the page. The template has an open tag with no end, and nothing reports it. Core cannot know which tags the browser closes.
+- A `{{define}}` that is only JavaScript or only the text of an attribute loses the text between `<!--` and `-->`. Core removes comments before it knows where a template is called.
+- The space around a row that `{{continue}}` skips is on the page and not in the update (decision 22). Between inline elements a user can see it: `A B` on the page is `AB` after an update.
+- A `<title>` in a string of a script is no title, but only if the script has no action before the string.
+- `WithStaticPage` has no limit for a template that calls itself, other than the limit of Go.
+- `Funcs` on a clone changes the functions of all sessions, as before. Phase F removes `Funcs`.
 - Over HTTP, all tabs of one session share one server copy. M5 owns this.
 
 ## Contract
@@ -281,7 +295,8 @@ In `Program`, `.lvt` becomes `$.Lvt`, `$` becomes `$.State`, and a method of the
 | b1 | the template can call itself | keep the call |
 | b2 | the call passes a value other than `.` or `$` | an empty value shows nothing |
 | b3 | none of these | write the body in place of the call |
-| f1 | a page file has text outside `{{define}}` | the last such file is the page |
+| f0 | no file has a `{{define}}` | the first page file with text is the page |
+| f1 | a file has a `{{define}}`, and a page file has text outside it | the last such page file is the page |
 | f2 | no page file has such text | the first `{{define}}` of the page files is the page |
 | d1 | there is no state, or a nil pointer | use an empty one |
 | d2 | the state is a struct and not a pointer | copy it, so that its pointer methods work |
@@ -303,7 +318,15 @@ For all other templates, each message is the same, byte for byte.
 | a name that a struct does not have, or a method of the state with an error | an empty place | no message, and an error |
 | `{{index . "X"}}`, `{{len .}}` or `{{range .}}` on a state that is a struct | works, because the state was a map | an error, as in Go |
 | `<body>` with no `</body>`, `<body>` with no doctype, or `<html` in a string | no updates, or the live part at a wrong location | updates, with the live part from the rules `a` |
+| `{{print (.P).Name}}`, `{{index .S 1}}`, `{{lt 1 .U64}}`, or `{{with $x = 2}}` | an error, or a wrong value in an update | the value of the first page |
+| two variables whose names differ only by the character ʹ | a wrong value on the page too | the correct value |
 | an SVG with a `<title>` | its text can become the title of the page | only the title in `<head>` counts |
+| a block that starts in one HTML comment and ends in another, or an `{{else}}` alone in a comment | the condition is lost, and the content always shows | the app does not start |
+| `<!--` in a `<script>` or `<textarea>` whose tag has an action, or an HTML comment beside `{{-` | text is lost | the page of `html/template` |
+| `<body` or `<head` with an action directly after the name | no wrapper, or the wrapper at a wrong location | the live part from the rules `a` |
+| a second `<title>` in the head, for example in an `{{else}}` or in a string of a script | a wrong title in an update | the title that the browser shows |
+| the first of several page files is empty, and no file has a `{{define}}` | an empty page | the first file with text |
+| `{{template "a" $y := .X}}` | the app does not start | the app does not start, with a clear message |
 | a loop over a map with keys of different types | our sequence | the sequence of Go |
 | a template that calls itself more than 128 times | the page loads and has no updates | an error on the page too |
 

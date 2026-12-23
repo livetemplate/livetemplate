@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	"github.com/livetemplate/livetemplate/internal/build"
-	"github.com/livetemplate/livetemplate/internal/compat"
 )
 
 // Specification Compliance Tests - Current Status:
@@ -164,7 +163,7 @@ func TestUpdateSpecification_FirstRender(t *testing.T) {
 				t.Fatalf("Failed to parse template: %v", err)
 			}
 
-			tree, err := compat.ParseTemplateToTree("test", tt.template, tt.data)
+			tree, err := treeOf(tt.template, tt.data)
 			if err != nil {
 				t.Fatalf("Failed to generate tree: %v", err)
 			}
@@ -292,13 +291,13 @@ func TestUpdateSpecification_SubsequentUpdates(t *testing.T) {
 			}
 
 			// Generate initial tree
-			initialTree, err := compat.ParseTemplateToTree("test", tt.template, tt.initial)
+			initialTree, err := treeOf(tt.template, tt.initial)
 			if err != nil {
 				t.Fatalf("Failed to generate initial tree: %v", err)
 			}
 
 			// Generate updated tree
-			updatedTree, err := compat.ParseTemplateToTree("test", tt.template, tt.update)
+			updatedTree, err := treeOf(tt.template, tt.update)
 			if err != nil {
 				t.Fatalf("Failed to generate updated tree: %v", err)
 			}
@@ -418,11 +417,11 @@ func TestUpdateSpecification_RangeOperations(t *testing.T) {
 
 			// Generate initial tree
 			initialData := struct{ Items []Item }{Items: tt.initial}
-			initialTree, _ := compat.ParseTemplateToTree("test", template, initialData)
+			initialTree, _ := treeOf(template, initialData)
 
 			// Generate updated tree
 			updateData := struct{ Items []Item }{Items: tt.update}
-			updatedTree, _ := compat.ParseTemplateToTree("test", template, updateData)
+			updatedTree, _ := treeOf(template, updateData)
 
 			// Get changes
 			tmpl.lastTree = initialTree
@@ -638,7 +637,7 @@ func TestUserJourney_TodoApp(t *testing.T) {
 	// Execute journey steps
 	for _, step := range steps {
 		t.Run(step.name, func(t *testing.T) {
-			tree, err := tmpl.buildTree(step.state, nil)
+			tree, err := buildTree(tmpl, step.state)
 			if err != nil {
 				t.Fatalf("Failed to generate tree: %v", err)
 			}
@@ -815,7 +814,7 @@ func BenchmarkSpecificationCompliance(b *testing.B) {
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		data := struct{ Count int }{Count: i}
-		_, _ = tmpl.buildTree(data, nil)
+		_, _ = buildTree(tmpl, data)
 	}
 }
 

@@ -131,19 +131,14 @@ func wirePage(t *testing.T, std *template.Template, state any) (html, title stri
 	return html, title
 }
 
-// checkWireTree makes sure that core built a tree for the template. When it
-// cannot, it sends the whole page as one value, and the page is then right
-// without testing anything. The random test calls renderUpdateTree too, so
-// both ways must give the same tree.
+// checkWireTree makes sure that renderUpdateTree, which the random test calls,
+// gives the tree of the message.
 func checkWireTree(t *testing.T, clone *Template, state any, step int, message string) {
 	t.Helper()
 	var buf bytes.Buffer
 	tree, _, _, err := renderUpdateTree(&buf, clone, state, nil, nil)
 	if err != nil {
 		t.Fatalf("step %d: %v", step+1, err)
-	}
-	if !clone.hasInitialTree {
-		t.Fatalf("step %d: core built no tree for this template", step+1)
 	}
 	b, err := json.Marshal(tree)
 	if err != nil {

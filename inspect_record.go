@@ -207,15 +207,10 @@ func (tr *updateTrace) recorder() *diff.Recorder {
 
 // firstTree records that the full tree is sent, because there is no copy to
 // compare with.
-func (tr *updateTrace) firstTree(old *build.TreeNode) {
-	if tr == nil {
-		return
+func (tr *updateTrace) firstTree() {
+	if tr != nil {
+		tr.rules("diff", "c", []inspect.Decision{decided("c0", "Page", "The server has no copy yet.", codeplace.Caller(1))})
 	}
-	because := "The server has no copy yet."
-	if old != nil {
-		because = "The server has only the HTML of the page, because Build failed."
-	}
-	tr.rules("diff", "c", []inspect.Decision{decided("c0", "Page", because, codeplace.Caller(1))})
 }
 
 // keeps records rule p: what happens to the server copy.

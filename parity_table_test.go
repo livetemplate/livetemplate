@@ -18,25 +18,25 @@ import (
 // reference. like is the page that html/template runs in its place, for the calls
 // that differ from Go by decision: $ is always the state of the page, a call with
 // an empty value shows nothing, except in a template that calls itself, and a
-// call without a value passes the dot. today says that the engine fails the case
-// now.
+// call without a value passes the dot. fails names the phase of M3a that repairs
+// a case that fails now.
 type parityCase struct {
 	page, like string
-	today      bool
+	fails      string
 }
 
 var parityCases = []parityCase{
 	// loops
-	{page: `{{range 3}}<i>{{.}}</i>{{end}}`, today: true},
-	{page: `{{range $i := .In.N}}{{$i}}{{end}}`, today: true},
-	{page: `{{range .Zero}}x{{else}}none{{end}}`, today: true},
-	{page: `{{range .U8 | printf "%d" | len}}{{.}},{{end}}`, today: true},
+	{page: `{{range 3}}<i>{{.}}</i>{{end}}`},
+	{page: `{{range $i := .In.N}}{{$i}}{{end}}`},
+	{page: `{{range .Zero}}x{{else}}none{{end}}`},
+	{page: `{{range .U8 | printf "%d" | len}}{{.}},{{end}}`},
 	{page: `{{range $i, $x := 3}}{{$i}}{{$x}}{{end}}`},
-	{page: `{{range .Seq}}<i>{{.}}</i>{{end}}`, today: true},
-	{page: `{{range $x := .Seq}}<i>{{$x}}</i>{{end}}`, today: true},
-	{page: `{{range .Seq2}}<i>{{.}}</i>{{end}}`, today: true},
-	{page: `{{range $k, $v := .Seq2}}<i>{{$k}}={{$v}}</i>{{end}}`, today: true},
-	{page: `{{range $i, $x := .Ch}}{{$i}}={{$x}} {{end}}`, today: true},
+	{page: `{{range .Seq}}<i>{{.}}</i>{{end}}`},
+	{page: `{{range $x := .Seq}}<i>{{$x}}</i>{{end}}`},
+	{page: `{{range .Seq2}}<i>{{.}}</i>{{end}}`},
+	{page: `{{range $k, $v := .Seq2}}<i>{{$k}}={{$v}}</i>{{end}}`},
+	{page: `{{range $i, $x := .Ch}}{{$i}}={{$x}} {{end}}`},
 	{page: `{{range .NilAny}}x{{else}}none{{end}}`},
 	{page: `{{range .MNil}}x{{else}}none{{end}}`},
 	{page: `{{range .PP}}x{{end}}`},
@@ -45,25 +45,25 @@ var parityCases = []parityCase{
 	{page: `{{range .MA}}[{{.}}]{{end}}`},
 
 	// break and continue
-	{page: `{{range .L}}<i>{{.}}</i>{{break}}{{end}}`, today: true},
-	{page: `{{range .L}}{{if eq . "y&"}}{{continue}}{{end}}<i>{{.}}</i>{{end}}`, today: true},
-	{page: `{{range .L}}<i>{{.}}</i>{{if eq . "y&"}}{{break}}{{end}}{{end}}`, today: true},
-	{page: `{{range .L}}<i>{{.}}{{if eq . "y&"}}!</i>{{continue}}{{end}}</i>{{end}}`, today: true},
-	{page: `{{range .L}}{{if eq . "x"}}{{continue}}{{end}}<b>{{.}}</b>{{else}}none{{end}}`, today: true},
-	{page: `{{range .L}}{{with .}}{{if eq . "x"}}{{continue}}{{end}}<b>{{.}}</b>{{end}}!{{end}}`, today: true},
-	{page: `{{range .LA}}{{if .}}{{range $.L}}{{if eq . "y&"}}{{break}}{{end}}{{.}}{{end}}{{else}}{{break}}{{end}}|{{end}}`, today: true},
+	{page: `{{range .L}}<i>{{.}}</i>{{break}}{{end}}`},
+	{page: `{{range .L}}{{if eq . "y&"}}{{continue}}{{end}}<i>{{.}}</i>{{end}}`},
+	{page: `{{range .L}}<i>{{.}}</i>{{if eq . "y&"}}{{break}}{{end}}{{end}}`},
+	{page: `{{range .L}}<i>{{.}}{{if eq . "y&"}}!</i>{{continue}}{{end}}</i>{{end}}`},
+	{page: `{{range .L}}{{if eq . "x"}}{{continue}}{{end}}<b>{{.}}</b>{{else}}none{{end}}`},
+	{page: `{{range .L}}{{with .}}{{if eq . "x"}}{{continue}}{{end}}<b>{{.}}</b>{{end}}!{{end}}`},
+	{page: `{{range .LA}}{{if .}}{{range $.L}}{{if eq . "y&"}}{{break}}{{end}}{{.}}{{end}}{{else}}{{break}}{{end}}|{{end}}`},
 
 	// variables
-	{page: `{{with $x := .S}}{{$x}}{{end}}`, today: true},
-	{page: `{{if $x := .S}}{{$x}}{{end}}`, today: true},
-	{page: `{{if $x := .Empty}}a{{else}}[{{$x}}]{{end}}`, today: true},
-	{page: `{{with $x := .P}}{{$x.Name}}{{.Name}}{{end}}`, today: true},
-	{page: `{{if .Empty}}a{{else if $y := .S}}{{$y}}{{end}}`, today: true},
+	{page: `{{with $x := .S}}{{$x}}{{end}}`},
+	{page: `{{if $x := .S}}{{$x}}{{end}}`},
+	{page: `{{if $x := .Empty}}a{{else}}[{{$x}}]{{end}}`},
+	{page: `{{with $x := .P}}{{$x.Name}}{{.Name}}{{end}}`},
+	{page: `{{if .Empty}}a{{else if $y := .S}}{{$y}}{{end}}`},
 	{page: `{{$x := 1}}{{if true}}{{$x = 2}}{{end}}{{$x}}`},
 	{page: `{{$x := 1}}{{range .L}}{{$x = add $x 1}}{{end}}{{$x}}`},
-	{page: `{{$x := 1}}{{if true}}{{$x := 5}}{{$x}}{{end}}{{$x}}`, today: true},
-	{page: `{{$x := 1}}{{with $x = 2}}{{$x}}{{end}}{{$x}}`, today: true},
-	{page: `{{$x := 0}}{{if $x = 3}}{{$x}}{{end}}{{$x}}`, today: true},
+	{page: `{{$x := 1}}{{if true}}{{$x := 5}}{{$x}}{{end}}{{$x}}`},
+	{page: `{{$x := 1}}{{with $x = 2}}{{$x}}{{end}}{{$x}}`},
+	{page: `{{$x := 0}}{{if $x = 3}}{{$x}}{{end}}{{$x}}`},
 	{page: `{{$x := .S | len}}{{$x}}`},
 	{page: `{{$e := ""}}{{range $e = .L}}{{end}}{{$e}}`},
 	{page: `{{$i := 9}}{{range $i, $e := .L}}{{$i}}{{end}}{{$i}}`},
@@ -74,12 +74,12 @@ var parityCases = []parityCase{
 	{page: `{{.P.Add 1 2}}`},
 	{page: `{{"z" | .P.Hint}}`},
 	{page: `{{.P.Many "a" 1 2 3}}`},
-	{page: `{{.In.Ptr}}`, today: true},
-	{page: `{{range .LS}}{{.Ptr}} {{end}}`, today: true},
-	{page: `{{range $r := .LS}}{{$r.Ptr}} {{end}}`, today: true},
-	{page: `{{(index .LS 0).Ptr}}`, today: true},
+	{page: `{{.In.Ptr}}`, fails: "C"},
+	{page: `{{range .LS}}{{.Ptr}} {{end}}`},
+	{page: `{{range $r := .LS}}{{$r.Ptr}} {{end}}`},
+	{page: `{{(index .LS 0).Ptr}}`},
 	{page: `{{range .LS}}{{.Hint .Name}} {{end}}`},
-	{page: `{{with .In}}{{.Ptr}}{{end}}`, today: true},
+	{page: `{{with .In}}{{.Ptr}}{{end}}`, fails: "C"},
 	{page: `{{.In.Fail}}`},
 	{page: `{{.P.F64 1}}`},
 	{page: `{{.P.Any nil}}`},
@@ -88,15 +88,15 @@ var parityCases = []parityCase{
 	{page: `{{.Fn0}}`},
 	{page: `{{.NilP.Hint "x"}}`},
 	{page: `{{(.P).Name}}`},
-	{page: `{{print (.P).Name}}`, today: true},
+	{page: `{{print (.P).Name}}`},
 	{page: `{{if (index .LS 0).Tags}}y{{end}}`},
 	{page: `{{(index .LS 0).Hint "q"}}`},
-	{page: `{{html (.P).Name}}`, today: true},
-	{page: `{{eq (index .LS 0).Name "in"}}`, today: true},
+	{page: `{{html (.P).Name}}`},
+	{page: `{{eq (index .LS 0).Name "in"}}`},
 
 	// names and keys that are not there
-	{page: `{{.Missing}}`, today: true},
-	{page: `{{if .Missing}}a{{end}}`, today: true},
+	{page: `{{.Missing}}`, fails: "C"},
+	{page: `{{if .Missing}}a{{end}}`, fails: "C"},
 	{page: `{{.M.miss}}`},
 	{page: `{{.MA.miss}}`},
 	{page: `{{.MA.miss.deeper}}`},
@@ -113,10 +113,10 @@ var parityCases = []parityCase{
 	{page: `{{.MI.x}}`},
 
 	// empty values
-	{page: `{{with .Struct0}}a{{else}}b{{end}}`, today: true},
+	{page: `{{with .Struct0}}a{{else}}b{{end}}`},
 	{page: `{{with .In}}a{{else}}b{{end}}`},
 	{page: `{{with .St}}a{{else}}b{{end}}`},
-	{page: `{{with .Arr}}a{{else}}b{{end}}`, today: true},
+	{page: `{{with .Arr}}a{{else}}b{{end}}`},
 	{page: `{{if .Struct0}}a{{else}}b{{end}}`},
 	{page: `{{with .Zero}}a{{else}}b{{end}}`},
 	{page: `{{with .Fn}}a{{else}}b{{end}}`},
@@ -125,11 +125,11 @@ var parityCases = []parityCase{
 	{page: `{{eq .I 42.0}}`},
 	{page: `{{eq .I8 .I}}`},
 	{page: `{{eq .U8 200}}`},
-	{page: `{{lt 1 .U64}}`, today: true},
+	{page: `{{lt 1 .U64}}`},
 	{page: `{{lt .I 1.5}}`},
-	{page: `{{eq .NM "nm"}}`, today: true},
+	{page: `{{eq .NM "nm"}}`},
 	{page: `{{eq .S .H}}`},
-	{page: `{{eq .NilP nil}}`, today: true},
+	{page: `{{eq .NilP nil}}`},
 	{page: `{{eq .NilAny nil}}`},
 	{page: `{{eq .P .P}}`},
 	{page: `{{eq .L .L}}`},
@@ -144,7 +144,7 @@ var parityCases = []parityCase{
 	{page: `{{not .Struct0}}`},
 	{page: `{{and 1 0 2}}{{or 0 "" "z"}}`},
 	{page: `{{and}}`},
-	{page: `{{and true .Missing}}`, today: true},
+	{page: `{{and true .Missing}}`, fails: "C"},
 	{page: `{{or true .Missing}}`},
 	{page: `{{or (index .L 9) 1}}`},
 
@@ -168,14 +168,14 @@ var parityCases = []parityCase{
 	{page: `{{print 1 2 "a" "b" 3}}`},
 	{page: `{{println "a"}}`},
 	{page: `{{html "<"}}{{js "'"}}{{urlquery "a b"}}`},
-	{page: `{{"<" | html | print}}`, today: true},
+	{page: `{{"<" | html | print}}`},
 	{page: `{{len .S}}{{len .M}}{{len .NilAny}}`},
 	{page: `{{len .P}}`},
 	{page: `{{slice .S 1 2}}{{slice .L 1}}`},
 	{page: `{{slice .L 1 9}}`},
 	{page: `{{slice .S 0 1 2}}`},
-	{page: `{{slice .Arr 1}}`, today: true},
-	{page: `{{index .S 1}}`, today: true},
+	{page: `{{slice .Arr 1}}`, fails: "C"},
+	{page: `{{index .S 1}}`},
 	{page: `{{index .L 1.0}}`},
 	{page: `{{index .L .U8}}`},
 	{page: `{{index .MI 2}}`},
@@ -192,34 +192,42 @@ var parityCases = []parityCase{
 	{page: `{{upper .NM}}`},
 	{page: `{{upper .NilAny}}`},
 	{page: `{{bad}}`},
-	{page: `{{typ 'a'}}{{typ 1e0}}{{typ .F32}}{{typ .}}`, today: true},
+	{page: `{{typ 'a'}}{{typ 1e0}}{{typ .F32}}{{typ .}}`, fails: "C"},
 	{page: `{{(.P)}}`},
 	{page: `{{((.S))}}`},
 	{page: `{{(1) | add 2}}`},
 	{page: `{{true}}{{false | not}}`},
-	{page: `{{.}}`, today: true},
+	{page: `{{.}}`, fails: "C"},
 	{page: `{{print .Any.Name}}`},
 	{page: `{{.Any.Ptr}}`},
 	{page: `{{.AnyMap.k}}{{.AnyMap.z}}`},
 
+	// one value in more than one place of the HTML
+	{page: `{{range .L}}<a href="{{$.Bad}}" title="{{.}}">{{.}}</a>{{end}}`},
+	{page: `{{if .Zero}}<a href="{{.S}}">{{else}}<a title="{{.S}}">{{end}}x</a>`},
+	{page: `{{if .Empty}}a{{else if .Zero}}b{{else}}c{{end}}`},
+	{page: `<span>{{print "  a \n   b  "}}{{.S}}</span>`},
+
 	// called templates
-	{page: `{{define "a"}}[{{.}}|{{$}}]{{end}}{{template "a" .S}}`, like: `[{{.S}}|{{$}}]`, today: true},
+	{page: `{{define "a"}}[{{.}}|{{$}}]{{end}}{{template "a" .S}}`, like: `[{{.S}}|{{$}}]`, fails: "C"},
 	{page: `{{define "a"}}[{{.}}]{{end}}{{template "a" .Empty}}`, like: `{{with .Empty}}[{{.}}]{{end}}`},
 	{page: `{{define "a"}}<p>head</p>{{end}}{{template "a" .Zero}}`, like: `{{with .Zero}}<p>head</p>{{end}}`},
 	{page: `{{define "a"}}<p>head</p>{{end}}{{template "a" .LE}}`, like: `{{with .LE}}<p>head</p>{{end}}`},
 	{page: `{{define "a"}}<p>head</p>{{end}}{{template "a" nil}}`},
-	{page: `{{define "a"}}<p>head{{.}}</p>{{end}}{{template "a"}}`, like: `<p>head{{.}}</p>`, today: true},
+	{page: `{{define "a"}}<p>head{{.}}</p>{{end}}{{template "a"}}`, like: `<p>head{{.}}</p>`, fails: "C"},
 	{page: `{{define "a"}}{{with .}}x{{else}}none{{end}}{{end}}{{template "a"}}`, like: `{{with .}}x{{else}}none{{end}}`},
 	{page: `{{define "a"}}{{.S}}{{end}}{{template "a"}}`, like: `{{.S}}`},
 	{page: `{{define "a"}}{{$.S}}{{end}}{{template "a" .In}}`, like: `{{$.S}}`},
-	{page: `{{define "a"}}{{$.Name}}{{end}}{{template "a" .In}}`, like: `{{$.Name}}`, today: true},
-	{page: `{{define "a"}}{{$x := 2}}{{$x}}{{end}}{{$x := 1}}{{template "a" .}}{{$x}}`, today: true},
-	{page: `{{define "a"}}{{range .L}}{{$.Tags}}{{end}}{{end}}{{template "a" .}}`, today: true},
+	{page: `{{define "a"}}{{$.Name}}{{end}}{{template "a" .In}}`, like: `{{$.Name}}`, fails: "C"},
+	{page: `{{define "a"}}{{$x := 2}}{{$x}}{{end}}{{$x := 1}}{{template "a" .}}{{$x}}`},
+	{page: `{{define "a"}}{{range .L}}{{$.Tags}}{{end}}{{end}}{{template "a" .}}`, fails: "C"},
 	{page: `{{block "b" .S}}[{{.}}]{{end}}`},
 	{page: `{{block "b" .}}[{{.S}}]{{end}}`},
 	{page: `{{define "r"}}{{.Name}}{{with .Next}}({{template "r" .}}){{end}}{{end}}{{template "r" .P}}`},
-	{page: `{{define "r"}}{{.Name}}{{$.S}}{{with .Next}}({{template "r" .}}){{end}}{{end}}{{template "r" .P}}`, like: `{{with .P}}{{.Name}}{{$.S}}{{with .Next}}({{.Name}}{{$.S}}){{end}}{{end}}`, today: true},
+	{page: `{{define "r"}}{{.Name}}{{$.S}}{{with .Next}}({{template "r" .}}){{end}}{{end}}{{template "r" .P}}`, like: `{{with .P}}{{.Name}}{{$.S}}{{with .Next}}({{.Name}}{{$.S}}){{end}}{{end}}`, fails: "C"},
 	{page: `{{define "r"}}[{{if .}}{{template "r" .Next}}{{end}}]{{end}}{{template "r" .P}}`},
+	{page: `{{define "b"}}{{.}}{{end}}<a href="{{template "b" .Bad}}">{{template "b" .Bad}}</a>`},
+	{page: `{{define "r"}}{{.Name}}{{with .Next}}({{template "r" .}}){{end}}{{end}}<p title="{{template "r" .P}}">{{template "r" .P}}</p>`},
 	{page: `{{template "nope"}}`},
 	{page: `{{if false}}{{template "nope"}}{{end}}`},
 }
@@ -251,6 +259,7 @@ func (p parityInner) F64(f float64) float64          { return f }
 
 type parityState struct {
 	S, Empty string
+	Bad      string // a link that is safe in the first state only
 	H        template.HTML
 	U        template.URL
 	JS       template.JS
@@ -301,7 +310,8 @@ func newParityState(second bool) *parityState {
 	ch <- 4
 	ch <- 5
 	s := &parityState{
-		S: `a "b" <c> & 'd'+`, H: "<b>h</b>", U: "http://x/?a=b&c", JS: "alert(1)",
+		Bad: "/ok",
+		S:   `a "b" <c> & 'd'+`, H: "<b>h</b>", U: "http://x/?a=b&c", JS: "alert(1)",
 		I: 42, I8: -8, U8: 200, U64: 1 << 63, F: 1.5, F32: 2.25, C: 2 + 3i, NM: "nm",
 		P: p, In: in, PP: &p, Any: in, AnyMap: map[string]any{"k": 1, "z": nil},
 		L: []string{"x", "y&", "z"}, LS: []parityInner{in, *leaf},
@@ -318,6 +328,7 @@ func newParityState(second bool) *parityState {
 	}
 	if second {
 		ch <- 6
+		s.Bad = "javascript:alert(1)"
 		p.Name, p.N, leaf.Name = "other", 2, "leaf2"
 		s.In.Name, s.In.N = "in2", 3
 		s.S, s.Empty, s.H, s.U, s.JS = "y&", "full", "<i>i</i>", "javascript:x", "f()"
@@ -500,18 +511,13 @@ func (c parityCase) updates(oracle *invariants.TypeScriptOracle) error {
 // html/template's page. The tree must have the same bytes. The updates need the
 // client, which compares pages as a browser parses them.
 func TestParityTable(t *testing.T) {
-	logs := captureLogs(t)
 	check := func(t *testing.T, c parityCase, run func() error) {
 		t.Helper()
-		logs.Reset()
 		err := run()
-		if err == nil && strings.Contains(logs.String(), "falling back") {
-			err = errors.New("the engine cannot build it, so the HTML fallback made the update")
-		}
 		switch {
-		case err != nil && !c.today:
+		case err != nil && c.fails == "":
 			t.Errorf("%s\n%v", c.page, err)
-		case err == nil && c.today:
+		case err == nil && c.fails != "":
 			t.Errorf("%s\npasses now, so remove its mark", c.page)
 		}
 	}

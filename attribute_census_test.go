@@ -172,9 +172,9 @@ func TestAttributeCensus_CoversAssociatedTemplates(t *testing.T) {
 
 // The harder half of the same claim, and the shape actually worth pinning: the
 // {{define}} lives in a *separately parsed source*, not in the main template's
-// string. ParseFiles/ParseFS parse every source into one set and parseInternal
-// flattens the set, so the census still reaches it — but that is a property of
-// the flatten step, not of the scan, and nothing else would notice if it
+// string. Compile reads all sources and writes each called template in place of
+// its call, so the census still reaches it — but that is a property of
+// Compile, not of the scan, and nothing else would notice if it
 // changed. A regression here silently hollows out the diagnostic for exactly
 // the multi-file template sets most likely to need it.
 func TestAttributeCensus_CoversSeparatelyParsedSources(t *testing.T) {

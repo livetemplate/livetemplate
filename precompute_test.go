@@ -70,7 +70,7 @@ func TestPrecompute_UnreferencedMethodNotCalled(t *testing.T) {
 
 // TestPrecompute_ScopingSurvivesClone guards the per-session render path: production
 // renders through clones, not the master Template, so the allow-set must propagate
-// through Clone. A Clone that dropped precomputeAllow would fall back to nil
+// through Clone. A Clone without the names of the program would fall back to nil
 // (precompute-all) and render identically — the optimization would silently revert
 // with every test still green — so this asserts the skip specifically on the clone.
 func TestPrecompute_ScopingSurvivesClone(t *testing.T) {

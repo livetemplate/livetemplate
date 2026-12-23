@@ -13,14 +13,13 @@ import (
 	"testing"
 
 	"github.com/livetemplate/livetemplate/internal/build"
-	"github.com/livetemplate/livetemplate/internal/compat"
 	"github.com/livetemplate/livetemplate/internal/send"
 )
 
 func TestParseTemplateToTree_HandlesCommentOnly(t *testing.T) {
-	tree, err := compat.ParseTemplateToTree("test", "{{/* nothing */}}", nil)
+	tree, err := treeOf("{{/* nothing */}}", nil)
 	if err != nil {
-		t.Fatalf("compat.ParseTemplateToTree returned error: %v", err)
+		t.Fatalf("treeOf returned error: %v", err)
 	}
 	if tree == nil {
 		t.Fatal("expected tree, got nil")
@@ -40,16 +39,15 @@ func TestParseTemplateToTree_WithFuncMapRange(t *testing.T) {
 	tmplStr := `<ul>{{range split .CSV ","}}<li>{{.}}</li>{{end}}</ul>`
 	data := map[string]string{"CSV": "alpha,beta,gamma"}
 
-	ctx := build.NewContext()
-	ctx.FuncMap = template.FuncMap{
+	funcs := template.FuncMap{
 		"split": func(s, sep string) []string {
 			return strings.Split(s, sep)
 		},
 	}
 
-	tree, err := compat.ParseTemplateToTree("test", tmplStr, data, ctx)
+	tree, err := treeOf(tmplStr, data, funcs)
 	if err != nil {
-		t.Fatalf("compat.ParseTemplateToTree returned error: %v", err)
+		t.Fatalf("treeOf returned error: %v", err)
 	}
 	if !reflect.DeepEqual(tree.Statics, []string{"<ul>", "</ul>"}) {
 		t.Fatalf("unexpected statics: %#v", tree.Statics)
@@ -91,9 +89,9 @@ func TestParseTemplateToTree_NestedConditionals(t *testing.T) {
 		"IsLoading": true,
 	}
 
-	tree, err := compat.ParseTemplateToTree("test", templateStr, data)
+	tree, err := treeOf(templateStr, data)
 	if err != nil {
-		t.Fatalf("compat.ParseTemplateToTree failed: %v", err)
+		t.Fatalf("treeOf failed: %v", err)
 	}
 
 	// Check that tree was generated successfully
@@ -141,9 +139,9 @@ func TestParseTemplateToTree_NestedConditionals_FalseFlags(t *testing.T) {
 		"IsLoading": false,
 	}
 
-	tree, err := compat.ParseTemplateToTree("test", templateStr, data)
+	tree, err := treeOf(templateStr, data)
 	if err != nil {
-		t.Fatalf("compat.ParseTemplateToTree failed: %v", err)
+		t.Fatalf("treeOf failed: %v", err)
 	}
 
 	if tree == nil {
@@ -834,7 +832,7 @@ func TestDeepNesting(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			tree, err := compat.ParseTemplateToTree("test", tt.template, data)
+			tree, err := treeOf(tt.template, data)
 
 			if err != nil {
 				t.Fatalf("❌ Failed at nesting level %d: %v\nTemplate: %s", tt.nesting, err, tt.template)
@@ -912,7 +910,7 @@ func TestTemplateComposition(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			tree, err := compat.ParseTemplateToTree("test", tt.template, data)
+			tree, err := treeOf(tt.template, data)
 
 			if err != nil {
 				t.Fatalf("❌ Failed: %v\nTemplate: %s", err, tt.template)
@@ -936,10 +934,7 @@ func TestTemplateComposition(t *testing.T) {
 	}
 }
 
-// Note: reconstructHTML is defined in tree_test_helpers.go
-
-// FuzzParseTemplateToTree tests the current regex-based parser with random templates
-// This establishes a baseline of what exotic templates work/fail before AST migration
+// FuzzParseTemplateToTree makes a tree from random template texts.
 func FuzzParseTemplateToTree(f *testing.F) {
 	// Seed corpus with known working templates
 	f.Add("<div>{{.Name}}</div>")
@@ -1122,7 +1117,7 @@ func FuzzParseTemplateToTree(f *testing.F) {
 		}
 
 		// Test current AST-based parser
-		tree, err := compat.ParseTemplateToTree("test", templateStr, data)
+		tree, err := treeOf(templateStr, data)
 
 		if err != nil {
 			// Parser failed - this is fine, we're documenting failures
@@ -1399,17 +1394,17 @@ func rangeComprehensionsEqual(d1, d2 interface{}, tree1, tree2 map[string]interf
 // validateTreeRoundTrip performs round-trip validation: Parse → Render → Parse → Compare
 // This is Level 3 validation from the enhanced validation strategy
 func validateTreeRoundTrip(templateStr string, data map[string]interface{}) (bool, string) {
-	tree1, err := compat.ParseTemplateToTree("test", templateStr, data)
+	tree1, err := treeOf(templateStr, data)
 	if err != nil {
 		return false, fmt.Sprintf("first parse failed: %v", err)
 	}
 
-	html, err := compat.RenderTreeToHTML(tree1.ToMap())
+	html, err := htmlOf(tree1.ToMap())
 	if err != nil {
 		return false, fmt.Sprintf("render failed: %v", err)
 	}
 
-	tree2, err := compat.ParseTemplateToTree("test", templateStr, data)
+	tree2, err := treeOf(templateStr, data)
 	if err != nil {
 		return false, fmt.Sprintf("second parse failed: %v", err)
 	}
@@ -1496,13 +1491,13 @@ func validateEmptyToNonEmptyTransition(templateStr string, data map[string]inter
 	emptyData := makeEmptyData(data)
 
 	// Parse with empty data
-	tree1, err := compat.ParseTemplateToTree("test", templateStr, emptyData)
+	tree1, err := treeOf(templateStr, emptyData)
 	if err != nil {
 		return false, fmt.Sprintf("parse with empty data failed: %v", err)
 	}
 
 	// Parse with non-empty data
-	tree2, err := compat.ParseTemplateToTree("test", templateStr, data)
+	tree2, err := treeOf(templateStr, data)
 	if err != nil {
 		return false, fmt.Sprintf("parse with non-empty data failed: %v", err)
 	}
@@ -1514,12 +1509,12 @@ func validateEmptyToNonEmptyTransition(templateStr string, data map[string]inter
 	}
 
 	// Also test the reverse: non-empty→empty
-	tree3, err := compat.ParseTemplateToTree("test", templateStr, data)
+	tree3, err := treeOf(templateStr, data)
 	if err != nil {
 		return false, fmt.Sprintf("second parse with non-empty data failed: %v", err)
 	}
 
-	tree4, err := compat.ParseTemplateToTree("test", templateStr, emptyData)
+	tree4, err := treeOf(templateStr, emptyData)
 	if err != nil {
 		return false, fmt.Sprintf("second parse with empty data failed: %v", err)
 	}
@@ -1614,14 +1609,14 @@ func TestTreeInvariantGuarantee(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			tree, err := compat.ParseTemplateToTree("test", tt.template, tt.data)
+			tree, err := treeOf(tt.template, tt.data)
 			if err != nil {
-				t.Errorf("compat.ParseTemplateToTree() error = %v", err)
+				t.Errorf("treeOf() error = %v", err)
 				return
 			}
 
 			// Check invariant for initial tree generation
-			err = checkTreeInvariant(tree.ToMap(), "compat.ParseTemplateToTree")
+			err = checkTreeInvariant(tree.ToMap(), "treeOf")
 			if err != nil {
 				t.Error(err)
 
@@ -1662,13 +1657,13 @@ func TestTreeInvariantInTemplate(t *testing.T) {
 		Items:  []string{"A", "B", "C"},
 	}
 
-	// Test the compat.ParseTemplateToTree function directly (this is what Template uses internally)
-	tree, err := compat.ParseTemplateToTree("test", templateContent, data)
+	// Test the treeOf function directly (this is what Template uses internally)
+	tree, err := treeOf(templateContent, data)
 	if err != nil {
-		t.Fatalf("compat.ParseTemplateToTree error: %v", err)
+		t.Fatalf("treeOf error: %v", err)
 	}
 
-	err = checkTreeInvariant(tree.ToMap(), "Template compat.ParseTemplateToTree")
+	err = checkTreeInvariant(tree.ToMap(), "Template treeOf")
 	if err != nil {
 		t.Error(err)
 		jsonBytes, _ := json.MarshalIndent(tree, "", "  ")
@@ -1722,12 +1717,12 @@ func TestE2EInvariantGuarantee(t *testing.T) {
 	}
 
 	// Test initial tree generation using the same function as the Template
-	tree, err := compat.ParseTemplateToTree("test", templateContent, data)
+	tree, err := treeOf(templateContent, data)
 	if err != nil {
-		t.Fatalf("compat.ParseTemplateToTree error: %v", err)
+		t.Fatalf("treeOf error: %v", err)
 	}
 
-	err = checkTreeInvariant(tree.ToMap(), "E2E compat.ParseTemplateToTree")
+	err = checkTreeInvariant(tree.ToMap(), "E2E treeOf")
 	if err != nil {
 		t.Error(err)
 		jsonBytes, _ := json.MarshalIndent(tree, "", "  ")
@@ -2458,7 +2453,7 @@ func FuzzUserJourneys(f *testing.F) {
 
 			if i == 0 && activity.Type == "visit" {
 				// First render
-				tree = tmpl.generateInitialTreeWithoutRegistry(state, todoTemplate, nil)
+				tree = firstTree(t, tmpl, state)
 
 				// Validate first render
 				if err := validator.ValidateUpdate(tree, state, true); err != nil {
@@ -2471,7 +2466,7 @@ func FuzzUserJourneys(f *testing.F) {
 				}
 
 				// Generate new tree and compare
-				newTree, err := compat.ParseTemplateToTree("test", todoTemplate, state)
+				newTree, err := treeOf(todoTemplate, state)
 				if err != nil {
 					t.Fatalf("Failed to generate tree: %v", err)
 				}
@@ -2882,12 +2877,12 @@ func TestComplexScenarios(t *testing.T) {
 		state := simulator.GetState()
 
 		if i == 0 {
-			tree := tmpl.generateInitialTreeWithoutRegistry(state, template, nil)
+			tree := firstTree(t, tmpl, state)
 			if err := validator.ValidateUpdate(tree, state, true); err != nil {
 				t.Errorf("Step %d failed: %v", i, err)
 			}
 		} else {
-			newTree, err := compat.ParseTemplateToTree("test", template, state)
+			newTree, err := treeOf(template, state)
 			if err != nil {
 				t.Fatalf("Step %d failed: %v", i, err)
 			}

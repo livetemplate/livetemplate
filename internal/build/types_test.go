@@ -68,105 +68,6 @@ func TestTreeNode_SetDynamic(t *testing.T) {
 	}
 }
 
-// TestTreeNode_SetDynamic_TypeGuard tests that incompatible types are converted to strings.
-func TestTreeNode_SetDynamic_TypeGuard(t *testing.T) {
-	// Define a custom struct (like EditingPosts) that should be converted to string
-	type EditingPosts struct {
-		Title   string
-		Content string
-	}
-
-	node := NewTreeNode()
-
-	// Test: raw struct should be converted to string
-	post := EditingPosts{Title: "Hello", Content: "World"}
-	node.SetDynamic(0, post)
-	if _, ok := node.Dynamics[0].(string); !ok {
-		t.Errorf("Raw struct should be converted to string, got type %T", node.Dynamics[0])
-	}
-
-	// Test: pointer to struct should also be converted to string
-	node.SetDynamic(1, &post)
-	if _, ok := node.Dynamics[1].(string); !ok {
-		t.Errorf("Pointer to struct should be converted to string, got type %T", node.Dynamics[1])
-	}
-
-	// Test: TreeNode pointer should be preserved (allowed type)
-	childTree := NewTreeNode()
-	childTree.SetDynamic(0, "value")
-	node.SetDynamic(2, childTree)
-	if _, ok := node.Dynamics[2].(*TreeNode); !ok {
-		t.Errorf("TreeNode pointer should be preserved, got type %T", node.Dynamics[2])
-	}
-
-	// Test: primitive types should be preserved
-	node.SetDynamic(3, "string value")
-	node.SetDynamic(4, 42)
-	node.SetDynamic(5, true)
-	node.SetDynamic(6, 3.14)
-
-	if node.Dynamics[3] != "string value" {
-		t.Errorf("String should be preserved, got %v", node.Dynamics[3])
-	}
-	if node.Dynamics[4] != 42 {
-		t.Errorf("Int should be preserved, got %v", node.Dynamics[4])
-	}
-	if node.Dynamics[5] != true {
-		t.Errorf("Bool should be preserved, got %v", node.Dynamics[5])
-	}
-	if node.Dynamics[6] != 3.14 {
-		t.Errorf("Float should be preserved, got %v", node.Dynamics[6])
-	}
-}
-
-// TestIsTreeCompatible tests the isTreeCompatible function directly.
-func TestIsTreeCompatible(t *testing.T) {
-	type CustomStruct struct {
-		Field string
-	}
-
-	tests := []struct {
-		name       string
-		value      interface{}
-		compatible bool
-	}{
-		{"nil", nil, true},
-		{"string", "hello", true},
-		{"int", 42, true},
-		{"int64", int64(42), true},
-		{"float64", 3.14, true},
-		{"bool", true, true},
-		{"*TreeNode", NewTreeNode(), true},
-		{"*RangeData", &RangeData{}, true},
-		{"map[string]interface{}", map[string]interface{}{"key": "value"}, true},
-		{"[]interface{}", []interface{}{"a", "b"}, true},
-		// Typed slices should be compatible (valid JSON arrays)
-		{"[]string", []string{"a", "b", "c"}, true},
-		{"[]int", []int{1, 2, 3}, true},
-		{"[]CustomStruct", []CustomStruct{{Field: "a"}, {Field: "b"}}, true},
-		// Arrays should be compatible (valid JSON arrays)
-		{"[3]int", [3]int{1, 2, 3}, true},
-		{"[2]string", [2]string{"a", "b"}, true},
-		// Typed maps should be compatible (valid JSON objects)
-		{"map[string]string", map[string]string{"key": "value"}, true},
-		{"map[string]int", map[string]int{"count": 42}, true},
-		// Raw structs should NOT be compatible
-		{"custom struct", CustomStruct{Field: "test"}, false},
-		{"*custom struct", &CustomStruct{Field: "test"}, false},
-		// Channels and functions should NOT be compatible
-		{"chan int", make(chan int), false},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			result := isTreeCompatible(tt.value)
-			if result != tt.compatible {
-				t.Errorf("isTreeCompatible(%s) = %v, want %v", tt.name, result, tt.compatible)
-			}
-		})
-	}
-}
-
 // TestTreeNode_GetDynamic tests getting dynamic values.
 func TestTreeNode_GetDynamic(t *testing.T) {
 	node := NewTreeNode()
@@ -403,109 +304,6 @@ func TestTreeMetadata_Creation(t *testing.T) {
 
 	if meta.IDKey != "id" {
 		t.Errorf("IDKey = %v, want 'id'", meta.IDKey)
-	}
-}
-
-// TestContext_NewContext tests default context creation.
-func TestContext_NewContext(t *testing.T) {
-	ctx := NewContext()
-
-	if ctx == nil {
-		t.Fatal("NewContext should not return nil")
-	}
-
-	if !ctx.IsFirstRender {
-		t.Error("NewContext should set IsFirstRender=true")
-	}
-
-	if !ctx.IncludeStatics {
-		t.Error("NewContext should set IncludeStatics=true")
-	}
-
-	if ctx.ClientStructures == nil {
-		t.Error("ClientStructures should be initialized")
-	}
-}
-
-// TestContext_NewUpdateContext tests update context creation.
-func TestContext_NewUpdateContext(t *testing.T) {
-	clientStructures := map[string]bool{"0": true}
-	ctx := NewUpdateContext(clientStructures)
-
-	if ctx == nil {
-		t.Fatal("NewUpdateContext should not return nil")
-	}
-
-	if ctx.IsFirstRender {
-		t.Error("NewUpdateContext should set IsFirstRender=false")
-	}
-
-	if ctx.IncludeStatics {
-		t.Error("NewUpdateContext should set IncludeStatics=false")
-	}
-
-	if !reflect.DeepEqual(ctx.ClientStructures, clientStructures) {
-		t.Error("ClientStructures should match provided map")
-	}
-}
-
-// TestContext_ShouldIncludeStatics tests static inclusion logic.
-func TestContext_ShouldIncludeStatics(t *testing.T) {
-	tests := []struct {
-		name string
-		ctx  *Context
-		want bool
-	}{
-		{
-			name: "first render",
-			ctx:  NewContext(),
-			want: true,
-		},
-		{
-			name: "update with no path",
-			ctx:  NewUpdateContext(nil),
-			want: false,
-		},
-		{
-			name: "update with new path",
-			ctx:  NewUpdateContext(map[string]bool{}),
-			want: false,
-		},
-		{
-			name: "nil context (backward compatibility)",
-			ctx:  nil,
-			want: true,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got := tt.ctx.ShouldIncludeStatics()
-			if got != tt.want {
-				t.Errorf("ShouldIncludeStatics() = %v, want %v", got, tt.want)
-			}
-		})
-	}
-}
-
-// TestContext_WithPath tests path tracking.
-func TestContext_WithPath(t *testing.T) {
-	ctx := NewContext()
-	ctx2 := ctx.WithPath("0")
-
-	if ctx2.CurrentPath != "0" {
-		t.Errorf("WithPath('0') set CurrentPath = %v, want '0'", ctx2.CurrentPath)
-	}
-
-	// Nested path
-	ctx3 := ctx2.WithPath("1")
-	if ctx3.CurrentPath != "0.1" {
-		t.Errorf("Nested path = %v, want '0.1'", ctx3.CurrentPath)
-	}
-
-	// Original unchanged
-	if ctx.CurrentPath != "" {
-		t.Error("Original context should be unchanged")
 	}
 }
 
@@ -757,27 +555,11 @@ func TestTreeNode_ToMap_EmitsEmptyD_LegacyEmptyMode(t *testing.T) {
 	}
 }
 
-// TestTreeNode_Clone_CarriesWrapper guards the field against Clone's
-// named-field construction.
-//
-// Clone builds the copy from an explicit field list, so anything added to
-// TreeNode is dropped unless someone remembers to list it. A cloned wrapper
-// silently reverting to WrapperNone is the exact failure the kind exists to
-// prevent: it becomes indistinguishable from an ordinary node again, and
-// through-wrapper range keying falls back to content hashing.
-//
-// No caller in internal/parse clones a tagged node before wrappedItemKey reads
-// it, so this is latent rather than live — but Clone is exported and documented
-// as a deep copy, so "deep copy" should mean it.
-func TestTreeNode_Clone_CarriesWrapper(t *testing.T) {
-	for _, kind := range []WrapperKind{WrapperNone, WrapperConditional, WrapperInvocation} {
-		original := NewTreeNode()
-		original.Statics = []string{"", ""}
-		original.Wrapper = kind
-		original.SetDynamic(0, "x")
-
-		if got := original.Clone().Wrapper; got != kind {
-			t.Errorf("Clone dropped the wrapper kind: got %v, want %v", got, kind)
-		}
+// TestClone_KeepsBlock: a copy of a node still says that it has a block.
+func TestClone_KeepsBlock(t *testing.T) {
+	node := NewTreeNode()
+	node.Block = true
+	if !node.Clone().Block {
+		t.Error("the copy lost Block")
 	}
 }

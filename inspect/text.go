@@ -141,12 +141,11 @@ func (t *text) verdict() {
 	}
 }
 
-// noMessage says why an update has no message, or has the full page. The
-// reason in the record is the text of an error, which can have a value of the
-// app, so it is not in the text.
+// noMessage says why an update has no message. The reason in the record is the
+// text of an error, which can have a value of the app, so it is not in the text.
 func (t *text) noMessage() {
 	for _, d := range t.decisions("retain", "p") {
-		if d.Applied && slices.Contains([]string{"p0", "p1", "p5"}, d.Rule) {
+		if d.Applied && d.Rule == "p0" {
 			t.line(2, "%s: %s", d.Rule, t.rules[d.Rule].When)
 			t.line(5, "%s", t.rules[d.Rule].Then)
 		}

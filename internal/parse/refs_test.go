@@ -1,30 +1,8 @@
 package parse
 
-import (
-	"html/template"
-	"testing"
-	"text/template/parse"
-)
+import "testing"
 
-// treesFromString parses a template (including any associated {{define}} templates)
-// and returns every parse tree, mirroring how the root package feeds
-// t.tmpl.Templates() into CollectReferencedIdents.
-func treesFromString(t *testing.T, src string) []*parse.Tree {
-	t.Helper()
-	tmpl, err := template.New("test").Parse(src)
-	if err != nil {
-		t.Fatalf("parse %q: %v", src, err)
-	}
-	var trees []*parse.Tree
-	for _, assoc := range tmpl.Templates() {
-		if assoc.Tree != nil {
-			trees = append(trees, assoc.Tree)
-		}
-	}
-	return trees
-}
-
-func TestCollectReferencedIdents(t *testing.T) {
+func TestProgramNames(t *testing.T) {
 	tests := []struct {
 		name string
 		src  string
@@ -45,7 +23,11 @@ func TestCollectReferencedIdents(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := CollectReferencedIdents(treesFromString(t, tt.src)...)
+			p, err := Parse(tt.src, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := p.Names
 			for _, want := range tt.want {
 				if _, ok := got[want]; !ok {
 					t.Errorf("missing %q in %v", want, identSet(got))
@@ -55,15 +37,6 @@ func TestCollectReferencedIdents(t *testing.T) {
 				t.Errorf("expected empty set, got %v", identSet(got))
 			}
 		})
-	}
-}
-
-func TestCollectReferencedIdents_NilAndEmpty(t *testing.T) {
-	if got := CollectReferencedIdents(); len(got) != 0 {
-		t.Errorf("no trees: expected empty, got %v", identSet(got))
-	}
-	if got := CollectReferencedIdents(nil, nil); len(got) != 0 {
-		t.Errorf("nil trees: expected empty, got %v", identSet(got))
 	}
 }
 

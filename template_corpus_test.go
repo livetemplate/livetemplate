@@ -97,32 +97,44 @@ func (p corpusPage) goSet(components *template.Template, funcs template.FuncMap)
 	return set.Lookup(string(first[1])), nil
 }
 
-var bodyTag = regexp.MustCompile(`<body[^>]*>`)
+var (
+	bodyTag     = regexp.MustCompile(`<body[^>]*>`)
+	lastScripts = regexp.MustCompile(`(?s)^(\s*<script\b[^>]*>([^<]|<[^/]|</[^s])*</script>)*\s*(</body>.*)?$`)
+)
 
-// sameLive says that html is the live part of a page: the body, or the whole
-// page when it has no body. Scripts at the end of the body are not live.
+// sameLive says that html is the live part of a page: the body without the
+// scripts at its end, or the whole page when it has no body.
 func sameLive(page, html string) bool {
 	if body := bodyTag.FindStringIndex(page); body != nil {
 		page = page[body[1]:]
 	}
 	rest, ok := strings.CutPrefix(strings.TrimSpace(page), strings.TrimSpace(html))
-	rest = strings.TrimSpace(rest)
-	return ok && (rest == "" || strings.HasPrefix(rest, "<script") || strings.HasPrefix(rest, "</body>"))
+	return ok && lastScripts.MatchString(rest)
 }
 
-// corpusToday has the pages that the engine fails now, and why.
-var corpusToday = map[string]string{
-	"lvt/generated/single/comments.tmpl": "a file with only {{define}} shows a random template",
-	"lvt:breadcrumbs:default:v1":         "updates do not get the functions of a component",
-	"lvt:datatable:default:v1":           "updates do not get the functions of a component",
-	"lvt:timeline:default:v1":            "updates do not get the functions of a component",
+// No page of the corpus has a script between live content, so sameLive has its
+// own test. A cut at such a script is the fault that it must find.
+func TestSameLive(t *testing.T) {
+	const page = `<html><body class="x"> <p>a</p><script>if (1</2) {}</script><p>b</p> <script src="c.js"></script> <script>d</script> </body></html>`
+	for html, want := range map[string]bool{
+		`<p>a</p><script>if (1</2) {}</script><p>b</p>`: true,
+		`<p>a</p>`:                              false,
+		`<p>a</p><script>if (1</2) {}</script>`: false,
+		``:                                      false,
+	} {
+		if got := sameLive(page, html); got != want {
+			t.Errorf("sameLive is %v for %q, want %v", got, html, want)
+		}
+	}
+	if !sameLive("<p>a</p>\n", "<p>a</p>") || sameLive("<p>a</p><p>b</p>", "<p>a</p>") {
+		t.Error("a page with no body is live up to its end")
+	}
 }
 
 // TestTemplateCorpus runs the templates of real apps. The first tree must have
 // the HTML of the live part of the page that html/template makes from the same
 // data.
 func TestTemplateCorpus(t *testing.T) {
-	logs := captureLogs(t)
 	files, err := fs.Glob(corpusFiles, componentPattern)
 	if err != nil || len(files) != 43 {
 		t.Fatalf("%d component files, want 43: %v", len(files), err)
@@ -130,16 +142,8 @@ func TestTemplateCorpus(t *testing.T) {
 	components := template.Must(template.New("").Funcs(corpusFuncs()).ParseFS(corpusFiles, componentPattern))
 	for _, page := range corpusPages(t, components) {
 		t.Run(strings.ReplaceAll(page.name, "/", "_"), func(t *testing.T) {
-			logs.Reset()
-			err := page.firstTrees(components)
-			if err == nil && strings.Contains(logs.String(), "falling back") {
-				err = errors.New("the engine cannot build it, so the HTML fallback made the tree")
-			}
-			switch why := corpusToday[page.name]; {
-			case err != nil && why == "":
+			if err := page.firstTrees(components); err != nil {
 				t.Error(err)
-			case err == nil && why != "":
-				t.Errorf("passes now, so remove its mark: %s", why)
 			}
 		})
 	}
@@ -187,7 +191,7 @@ func (p corpusPage) firstTrees(components *template.Template) error {
 		if err != nil {
 			return err
 		}
-		if !sameLive(want.String(), html) {
+		if !sameLive(hideAddresses(want.String()), hideAddresses(html)) {
 			return fmt.Errorf("data %s\nhtml/template: %s\nthe tree:      %s", mustJSON(data), want.String(), html)
 		}
 	}

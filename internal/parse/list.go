@@ -1,0 +1,107 @@
+package parse
+
+import (
+	"strconv"
+
+	"github.com/livetemplate/livetemplate/internal/build"
+	"github.com/livetemplate/livetemplate/internal/keys"
+)
+
+// buildList makes the node of a list from its rows.
+func buildList(items []*TreeNode) *TreeNode {
+	if len(items) == 0 {
+		rangeTree := NewTreeNode()
+		rangeTree.Statics = defaultEmptyStatics
+		rangeTree.Range = NewRangeData([]interface{}{}, nil)
+		return rangeTree
+	}
+
+	// A row whose whole body is one list is the list itself, so it has no
+	// slots, and a row keeps only its slots (#554). Give it a slot of its own, as
+	// a tag around the inner list would.
+	for i := range items {
+		if items[i].HasRange() {
+			items[i] = createWrapper(items[i])
+		}
+	}
+
+	firstStatics := items[0].Statics
+
+	slot, _, keyed := keys.FindKeyAttr(firstStatics)
+	idKey := build.PositionKey(slot)
+
+	if keyed {
+		if !keysByPosition(items) {
+			// A composite value (data-key="row-{{.A}}-{{.B}}") is not one dynamic the
+			// client can read by position, so key each item by the whole value (#547).
+			// One composite value is enough: with {{if .ID}}{{.ID}}{{end}} the slot
+			// of a row without an ID is a string, and a node in the other rows.
+			if itemKeys, ok := allItemKeys(items, wholeKey); ok {
+				for i, item := range items {
+					item.AutoKey = itemKeys[i]
+				}
+			} else {
+				keyByHash(items)
+			}
+			idKey = "_k"
+		}
+	} else {
+		// When every item is an invocation wrapper hiding a real <li data-key>
+		// (the recursive {{template}} range shape), key by that data-key seen
+		// through the wrapper. Stable per-item identity lets the diff engine
+		// scope a deep edit to a nested ["u", key, …] instead of re-sending the
+		// whole enclosing branch. Require ALL items to expose a key — mixing
+		// stable keys with content hashes in one range breaks identity.
+		// And require them to differ: the key inside can belong to something
+		// the rows share, such as the author of two posts.
+		if wrapperKeys, ok := allItemKeys(items, wrappedItemKey); ok && allDistinct(wrapperKeys) {
+			for i, item := range items {
+				item.AutoKey = wrapperKeys[i]
+			}
+		} else {
+			keyByHash(items)
+		}
+		idKey = "_k"
+	}
+
+	// The list has the statics, and a row keeps its key and its slots.
+	itemTrees := make([]interface{}, len(items))
+	for i, item := range items {
+		item.Statics, item.Block = nil, false
+		itemTrees[i] = item
+	}
+
+	rangeTree := NewTreeNode()
+	rangeTree.Statics = firstStatics
+	rangeTree.Range = NewRangeData(itemTrees, firstStatics)
+	rangeTree.Metadata = NewTreeMetadata(idKey)
+	return rangeTree
+}
+
+// keyByHash keys each item by its content. Equal items hash the same, and
+// repeated keys make every update resend the whole range. The second and later
+// copies get "-2", "-3"…, which no 12-hex-digit hash contains; the first keeps
+// its hash, so every key that didn't repeat is unchanged (#554).
+func keyByHash(items []*TreeNode) {
+	seen := make(map[string]int, len(items))
+	for _, item := range items {
+		key := keys.GenerateItemHashFromSlice(item.Dynamics)
+		n := seen[key] + 1
+		seen[key] = n
+		if n > 1 {
+			key += "-" + strconv.Itoa(n)
+		}
+		item.AutoKey = key
+	}
+}
+
+// createWrapper gives a list a slot of its own.
+func createWrapper(list *TreeNode) *TreeNode {
+	wrapper := NewTreeNodeWithStatics(defaultFieldStatics)
+	wrapper.AddDynamic(list)
+	return wrapper
+}
+
+var defaultEmptyStatics = []string{""}
+
+var defaultFieldStatics = []string{"", ""}

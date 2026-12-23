@@ -1,10 +1,8 @@
 package parse
 
 import (
+	"strings"
 	"testing"
-	"text/template/parse"
-
-	"github.com/livetemplate/livetemplate/internal/build"
 )
 
 // TestVarEval_SimpleVarAccess tests that simple variable references evaluate correctly
@@ -42,9 +40,7 @@ func TestVarEval_SimpleVarAccess(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Parse failed: %v", err)
 			}
-
-			ctx := build.NewContext()
-			tree, err := BuildTree(tmpl, tt.data, ctx)
+			tree, err := BuildTree(tmpl, tt.data)
 			if err != nil {
 				t.Fatalf("BuildTree failed: %v", err)
 			}
@@ -95,9 +91,7 @@ func TestVarEval_PartialMatchPrevention(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Parse failed: %v", err)
 			}
-
-			ctx := build.NewContext()
-			tree, err := BuildTree(tmpl, tt.data, ctx)
+			tree, err := BuildTree(tmpl, tt.data)
 			if err != nil {
 				t.Fatalf("BuildTree failed: %v", err)
 			}
@@ -182,9 +176,7 @@ func TestVarEval_NoVarsPlainDotField(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Parse failed: %v", err)
 	}
-
-	ctx := build.NewContext()
-	tree, err := BuildTree(tmpl, data, ctx)
+	tree, err := BuildTree(tmpl, data)
 	if err != nil {
 		t.Fatalf("BuildTree failed: %v", err)
 	}
@@ -198,31 +190,21 @@ func TestVarEval_NoVarsPlainDotField(t *testing.T) {
 	}
 }
 
-// TestVarEval_ErrorPropagation tests that missing struct fields produce empty output
-// (matching Go template behavior where missing fields render as <no value> or empty).
+// TestVarEval_ErrorPropagation tests that a field that a struct does not have is
+// an error, as in html/template, and not an empty value.
 func TestVarEval_ErrorPropagation(t *testing.T) {
 	type Data struct{}
-	tmplStr := `<span>{{.NonExistentField}}</span>`
-	data := Data{}
-
-	tmpl, err := Parse(tmplStr, nil)
+	tmpl, err := Parse(`<span>{{.NonExistentField}}</span>`, nil)
 	if err != nil {
 		t.Fatalf("Parse failed: %v", err)
 	}
-
-	ctx := build.NewContext()
-	tree, err := BuildTree(tmpl, data, ctx)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	d0, _ := tree.GetDynamic(0)
-	if d0 != "" {
-		t.Errorf("expected empty string for missing field, got %q", d0)
+	if _, err := BuildTree(tmpl, Data{}); err == nil || !strings.Contains(err.Error(), "NonExistentField") {
+		t.Fatalf("want an error that names the field, got %v", err)
 	}
 }
 
 // TestVarEval_DotContextAccess tests that expressions mixing variables and dot fields
-// work correctly via handleAction with an evaluator.
+// work correctly.
 func TestVarEval_DotContextAccess(t *testing.T) {
 	tmplStr := `{{$cls := .Class}}{{with .Item}}<div class="{{$cls}}">{{.Type}}</div>{{end}}`
 	data := map[string]interface{}{
@@ -235,62 +217,8 @@ func TestVarEval_DotContextAccess(t *testing.T) {
 	}
 }
 
-// TestVarEval_HandleAction_Direct tests handleAction with an evaluator and varContext directly.
-func TestVarEval_HandleAction_Direct(t *testing.T) {
-	// Extract an ActionNode that references $cls from within a range template
-	// (Go's parser requires $cls to be declared in scope).
-	rangeNode, eval := parseRangeNode(t, "{{range $cls := .Items}}{{$cls}}{{end}}")
-	actionNode := rangeNode.List.Nodes[0].(*parse.ActionNode)
-	varCtx := &varContext{
-		parent: map[string]interface{}{},
-		vars:   newOrderedVars(),
-		dot:    map[string]interface{}{},
-	}
-	varCtx.vars.Set("cls", "primary")
-	ctx := &Context{IncludeStatics: true}
-
-	tree, err := handleAction(actionNode, eval, map[string]interface{}{}, varCtx, ctx)
-	if err != nil {
-		t.Fatalf("handleAction failed: %v", err)
-	}
-
-	d0, ok := tree.GetDynamic(0)
-	if !ok {
-		t.Fatal("missing dynamic 0")
-	}
-	if d0 != "primary" {
-		t.Errorf("dynamic 0 = %v, want primary", d0)
-	}
-}
-
-// TestVarEval_HandleAction_DotField tests handleAction accessing a dot field.
-func TestVarEval_HandleAction_DotField(t *testing.T) {
-	actionNode, eval := parseActionNode(t, "{{.Type}}", nil)
-	varCtx := &varContext{
-		parent: map[string]interface{}{},
-		vars:   newOrderedVars(),
-		dot:    map[string]interface{}{"Type": "button"},
-	}
-	ctx := &Context{IncludeStatics: true}
-
-	tree, err := handleAction(actionNode, eval, map[string]interface{}{}, varCtx, ctx)
-	if err != nil {
-		t.Fatalf("handleAction failed: %v", err)
-	}
-
-	d0, ok := tree.GetDynamic(0)
-	if !ok {
-		t.Fatal("missing dynamic 0")
-	}
-	if d0 != "button" {
-		t.Errorf("dynamic 0 = %v, want button", d0)
-	}
-}
-
-// TestVarEval_HandleAction_MixedVarAndDot tests handleAction with both var and dot field.
-func TestVarEval_HandleAction_MixedVarAndDot(t *testing.T) {
-	// We test through BuildTree since handleAction processes single expressions.
-	// printf is a builtin so no custom FuncMap needed.
+// TestVarEval_MixedVarAndDot has a function with a variable and a field.
+func TestVarEval_MixedVarAndDot(t *testing.T) {
 	tmplStr := `{{$cls := .Class}}{{with .Item}}{{printf "%s %s" $cls .Type}}{{end}}`
 	data := map[string]interface{}{
 		"Class": "primary",

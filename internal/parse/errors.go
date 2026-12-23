@@ -1,42 +1,45 @@
 package parse
 
 import (
+	"errors"
 	"fmt"
-	"strings"
+	"regexp"
+	"strconv"
+	"text/template/parse"
 )
 
-// ParseError provides structured error information from template parsing and tree building.
-type ParseError struct {
-	Phase    string // "parse", "eval", "build"
-	NodeType string // "action", "if", "range", "with", "list", "pipe", "field", etc.
-	Expr     string // The expression being evaluated (if applicable)
-	Pos      int    // Node position in source (from parse.Node.Position())
-	Msg      string // Human-readable message
-	Err      error  // Underlying cause
+// Error is a fault in a template file. Line is 0 when Go gives no line.
+type Error struct {
+	File string
+	Line int
+	Msg  string
 }
 
-func (e *ParseError) Error() string {
-	var b strings.Builder
-	b.WriteString(e.Phase)
-	if e.NodeType != "" {
-		fmt.Fprintf(&b, " [%s]", e.NodeType)
+func (e *Error) Error() string {
+	if e.Line == 0 {
+		return e.File + ": " + e.Msg
 	}
-	if e.Pos > 0 {
-		fmt.Fprintf(&b, " at position %d", e.Pos)
-	}
-	if e.Msg != "" {
-		b.WriteString(": ")
-		b.WriteString(e.Msg)
-	}
-	if e.Err != nil {
-		if e.Msg != "" {
-			fmt.Fprintf(&b, ": %v", e.Err)
-		} else {
-			b.WriteString(": ")
-			b.WriteString(e.Err.Error())
-		}
-	}
-	return b.String()
+	return fmt.Sprintf("%s:%d: %s", e.File, e.Line, e.Msg)
 }
 
-func (e *ParseError) Unwrap() error { return e.Err }
+// at returns msg as an error at the position of n.
+func at(n parse.Node, format string, args ...any) error {
+	loc, _ := (*parse.Tree)(nil).ErrorContext(n)
+	msg := fmt.Sprintf(format, args...)
+	return fileError(errors.New("template: "+loc+": "+msg), msg)
+}
+
+// goError matches the errors of text/template and html/template that name a
+// place: "template: FILE:LINE: ..." and "html/template:FILE:LINE:COLUMN: ...".
+var goError = regexp.MustCompile(`(?s)^(?:template: |html/template:)(.+?):(\d+)(?::\d+)?: (.*)$`)
+
+// fileError gives an error of Go the form of Error. An error with no line gets
+// the name of the file that has the page.
+func fileError(err error, file string) *Error {
+	m := goError.FindStringSubmatch(err.Error())
+	if m == nil {
+		return &Error{File: file, Msg: err.Error()}
+	}
+	line, _ := strconv.Atoi(m[2])
+	return &Error{File: m[1], Line: line, Msg: m[3]}
+}
