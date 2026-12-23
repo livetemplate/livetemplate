@@ -12,7 +12,7 @@ Done: M2 on the local branches `m2` (core `d6503270`, client `9d6fa5b`, lvt `6ea
 |---|---|---|---|---|
 | A | The tests that judge the new engine, and the repairs in lvt that it needs | core, lvt | 0 | ☐ |
 | B | One engine: `html/template` also makes the updates | core, lvt | 0 | ☐ |
-| C | The template reads the state itself | core | 0 | ☐ |
+| C | The template reads the state itself | core, lvt, docs | 0 | ☐ |
 | D | One function for the stages, and one type for an open page | core, lvt, docs | 0 | ☐ |
 | E | Names of slots, the rules of Compile and Data, the check of Build | core, lvt, docs | 4 | ☐ |
 | F | The public functions, the docs, all suites | core, lvt, docs | 0 | ☐ |
@@ -136,11 +136,13 @@ The number in brackets is the decision. The letter is the phase. The code of the
 
 **lvt**
 - A: `components/toast/` (15). `internal/kits/system/`, `internal/generator/parent_injector.go`, `lvtpb/register.go` (20).
+- C: `lvtpb/e2e/testapp/pages/tickets.tmpl` gets the helper of decision 16.
 - B: `components/datatable`, `breadcrumbs`, `timeline` (1), one test each. `e2e/escaping_test.go` (4), which uses `{{break}}` to get the fallback.
 - D: about 50 test lines that call `ExecuteUpdates` (19). E: the skill `debug-rendering` with its test (21).
 - F: `commands/parse.go`, `docs/guides/lvt-cli-guide.md` (19). `internal/generator/templates/` goes, because no code reads it. M1b can delete it first.
 
 **docs**
+- C: `examples/patterns/templates/forms/preserve-inputs.tmpl` and `examples/upload-limits/upload.tmpl` get the helper of decision 16.
 - D: `examples/update-readout/controller.go` (19). F: `examples/patterns/handler.go`, `redacted-form`, `upload-modes`, `upload-autoupload`, `content/getting-started/install.md` (19). `content/reference/`, `content/guides/read-an-update.md` (4, 10, 12, 21).
 
 **handcar and tinkerdown**, in Phase G: the lists under [Phase G](#acceptance-criteria).
