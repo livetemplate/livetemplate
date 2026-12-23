@@ -1112,9 +1112,11 @@ func TestTemplate_WithSessionStore(t *testing.T) {
 	// Test default session store
 	t.Run("default session store", func(t *testing.T) {
 		tmpl := Must(New("test"))
-		if tmpl.config.SessionStore == nil {
-			t.Error("Expected default SessionStore to be set, got nil")
+		if tmpl.config.SessionStore != nil {
+			t.Error("New made a SessionStore, and only Handle needs one")
 		}
+		tmpl = Must(tmpl.Parse(`<p></p>`))
+		tmpl.Handle(&struct{}{}, AsState(&struct{}{}))
 		if _, ok := tmpl.config.SessionStore.(*MemorySessionStore); !ok {
 			t.Errorf("Expected default SessionStore to be *MemorySessionStore, got %T", tmpl.config.SessionStore)
 		}

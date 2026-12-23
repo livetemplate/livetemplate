@@ -1139,8 +1139,7 @@ func normalizeScheme(v string) string {
 func New(name string, opts ...Option) (*Template, error) {
 	// Default configuration
 	config := Config{
-		Upgrader:               NewGorillaUpgrader(), // Default: gorilla with 1KB buffers
-		SessionStore:           NewMemorySessionStore(),
+		Upgrader:               NewGorillaUpgrader(),       // Default: gorilla with 1KB buffers
 		Authenticator:          &AnonymousAuthenticator{},  // Default: browser-based session grouping
 		MessageRateLimit:       10.0,                       // Default: 10 messages/sec
 		MessageRateBurst:       20,                         // Default: burst of 20
@@ -2007,10 +2006,14 @@ func (t *Template) Handle(controller interface{}, state State, opts ...HandleOpt
 	}
 
 	// Determine session store - use the template's configured store (WithSessionStore), else default
-	sessionStore := t.config.SessionStore
-	if sessionStore == nil {
-		sessionStore = NewMemorySessionStore()
+	// The default store has a goroutine, so only a template that serves pages gets
+	// one. Two handlers of one template share it.
+	t.mu.Lock()
+	if t.config.SessionStore == nil {
+		t.config.SessionStore = NewMemorySessionStore()
 	}
+	sessionStore := t.config.SessionStore
+	t.mu.Unlock()
 
 	mountCfg := mountConfig{
 		Template:               t,
