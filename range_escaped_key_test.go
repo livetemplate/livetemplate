@@ -1,7 +1,6 @@
 package livetemplate
 
 import (
-	"bytes"
 	"encoding/json"
 	"html/template"
 	"regexp"
@@ -65,26 +64,18 @@ func checkEscapedKeys(t *testing.T, text string, ids []any) {
 	if _, err := tmpl.Parse(text); err != nil {
 		t.Fatal(err)
 	}
-	clone, err := tmpl.Clone()
-	if err != nil {
-		t.Fatal(err)
-	}
+	browser := tmpl.NewPage()
 	ops := func(state map[string]any) [][]any {
-		var b bytes.Buffer
-		tree, _, _, err := renderUpdateTree(&b, clone, state, nil, nil)
+		message, err := sendTo(browser, state)
 		if err != nil {
 			t.Fatal(err)
 		}
-		raw, err := json.Marshal(tree)
-		if err != nil {
-			t.Fatal(err)
-		}
-		var sent map[string]json.RawMessage
-		if err := json.Unmarshal(raw, &sent); err != nil {
+		var slots map[string]json.RawMessage
+		if err := json.Unmarshal(message.Tree, &slots); err != nil {
 			t.Fatal(err)
 		}
 		var ops [][]any
-		_ = json.Unmarshal(sent["0"], &ops) // the first tree is an object, not operations
+		_ = json.Unmarshal(slots["0"], &ops) // the first tree is an object, not operations
 		return ops
 	}
 

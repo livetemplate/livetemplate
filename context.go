@@ -293,7 +293,7 @@ func (c *Context) BindAndValidate(v interface{}, validate *validator.Validate) e
 	return c.data.BindAndValidate(v, validate)
 }
 
-// HTTP Methods (same as ActionContext)
+// HTTP Methods
 
 // ConnectRequest returns the request that opened this page: the GET of a
 // page load, the POST of an HTTP action, or, for everything that runs on a

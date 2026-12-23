@@ -302,34 +302,6 @@ func (e *PrometheusExporter) Snapshot() MetricsSnapshot {
 	return snapshot
 }
 
-// ParsePrometheusMetrics parses Prometheus text format into a map.
-// Useful for testing.
-func ParsePrometheusMetrics(text string) map[string]float64 {
-	metrics := make(map[string]float64)
-	lines := strings.Split(text, "\n")
-
-	for _, line := range lines {
-		line = strings.TrimSpace(line)
-		// Skip comments and empty lines
-		if line == "" || strings.HasPrefix(line, "#") {
-			continue
-		}
-
-		// Parse metric line: metric_name{labels} value
-		parts := strings.Fields(line)
-		if len(parts) < 2 {
-			continue
-		}
-
-		metricName := parts[0]
-		var value float64
-		_, _ = fmt.Sscanf(parts[1], "%f", &value)
-		metrics[metricName] = value
-	}
-
-	return metrics
-}
-
 // GetMetricNames returns all metric names in sorted order.
 // Useful for documentation and testing.
 func (e *PrometheusExporter) GetMetricNames() []string {

@@ -247,19 +247,9 @@ func ParseCancelUploadMessage(data []byte) (*CancelUploadMessage, error) {
 	return &msg, nil
 }
 
-// SerializeUploadStartResponse serializes UploadStartResponse to JSON.
-func SerializeUploadStartResponse(resp *UploadStartResponse) ([]byte, error) {
-	return jsonutil.API.Marshal(resp)
-}
-
 // SerializeUploadProgressMessage serializes UploadProgressMessage to JSON.
 func SerializeUploadProgressMessage(msg *UploadProgressMessage) ([]byte, error) {
 	return jsonutil.API.Marshal(msg)
-}
-
-// SerializeUploadCompleteResponse serializes UploadCompleteResponse to JSON.
-func SerializeUploadCompleteResponse(resp *UploadCompleteResponse) ([]byte, error) {
-	return jsonutil.API.Marshal(resp)
 }
 
 // SerializeCancelUploadResponse serializes CancelUploadResponse to JSON.

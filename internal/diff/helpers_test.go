@@ -30,9 +30,9 @@ func TestDeepEqual(t *testing.T) {
 	}
 }
 
-// TestGetItemKey_FallbackToHash verifies that GetItemKey falls back to content-based
+// TestRowKey_FallbackToHash verifies that rowKey falls back to content-based
 // hash generation when no key attribute is found in statics.
-func TestGetItemKey_FallbackToHash(t *testing.T) {
+func TestRowKey_FallbackToHash(t *testing.T) {
 	tests := []struct {
 		name           string
 		statics        []string
@@ -92,12 +92,9 @@ func TestGetItemKey_FallbackToHash(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			for i, item := range tt.items {
-				key, exists := GetItemKey(item, tt.statics)
-				if !exists {
-					t.Fatalf("Item %d: GetItemKey should return exists=true, got false", i)
-				}
+				key := rowKey(item, keyPosition(tt.statics))
 				if key == "" {
-					t.Fatalf("Item %d: GetItemKey should return non-empty key", i)
+					t.Fatalf("Item %d has no key", i)
 				}
 
 				if tt.expectHashKeys {
@@ -129,20 +126,20 @@ func TestGetItemKey_FallbackToHash(t *testing.T) {
 // A key goes into an operation as html/template wrote it in the attribute. The
 // client decodes it with the browser's parser when it looks for the row.
 // Go decodes in a different way: 1&notes would become 1¬es.
-func TestGetItemKey_IsAsWritten(t *testing.T) {
+func TestRowKey_IsAsWritten(t *testing.T) {
 	statics := []string{`<li data-key="`, `">`, `</li>`}
 	for _, key := range []string{`TestParseValue/&#34;hello&#34;`, `a&amp;b&lt;c&gt;`, `a&#43;b`, `1&notes`, `&amp;amp;`, "a\rb", `plain-key-1`} {
 		item := &TreeNode{Dynamics: []interface{}{key, "label"}}
-		if got, ok := GetItemKey(item, statics); !ok || got != key {
-			t.Errorf("GetItemKey(%q) = %q, %v; want the key as written", key, got, ok)
+		if got := rowKey(item, keyPosition(statics)); got != key {
+			t.Errorf("the key of %q is %q, want it as written", key, got)
 		}
 	}
 }
 
-// TestGetItemKey_SamePosition0DifferentContent verifies that items with the same
+// TestRowKey_SamePosition0DifferentContent verifies that items with the same
 // value at position 0 but different overall content get DIFFERENT hash keys.
 // This was the core bug - before the fix, all items would get the same key.
-func TestGetItemKey_SamePosition0DifferentContent(t *testing.T) {
+func TestRowKey_SamePosition0DifferentContent(t *testing.T) {
 	// Statics without key attribute - simulates templates like:
 	// {{range .Items}}<div class="{{if .Active}}active{{end}}">{{.Name}}</div>{{end}}
 	statics := []string{`<div class="`, `">`, `</div>`}
@@ -158,9 +155,9 @@ func TestGetItemKey_SamePosition0DifferentContent(t *testing.T) {
 		Dynamics: []interface{}{"", "Charlie"},
 	}
 
-	key1, _ := GetItemKey(item1, statics)
-	key2, _ := GetItemKey(item2, statics)
-	key3, _ := GetItemKey(item3, statics)
+	key1 := rowKey(item1, keyPosition(statics))
+	key2 := rowKey(item2, keyPosition(statics))
+	key3 := rowKey(item3, keyPosition(statics))
 
 	// All keys should be unique despite same value at position 0
 	if key1 == key2 {

@@ -2,13 +2,12 @@ package livetemplate
 
 import (
 	"errors"
+	"github.com/livetemplate/livetemplate/internal/testutil"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/livetemplate/livetemplate/internal/observe"
 )
 
 // MetricsTestState is a simple test state
@@ -128,11 +127,19 @@ func TestLiveHandler_MetricsHandler_Format(t *testing.T) {
 }
 
 type liveMetricsState struct {
-	Count int
-	Big   bool
+	Count  int
+	Big    bool
+	Broken bool
+	None   []int
 }
 
 type liveMetricsController struct{}
+
+// Break gives a state that the template cannot show.
+func (c *liveMetricsController) Break(state liveMetricsState, _ *Context) (liveMetricsState, error) {
+	state.Broken = !state.Broken
+	return state, nil
+}
 
 func (c *liveMetricsController) Inc(state liveMetricsState, _ *Context) (liveMetricsState, error) {
 	state.Count++
@@ -159,7 +166,7 @@ func scrapeMetrics(t *testing.T, handler LiveHandler) map[string]float64 {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("metrics status = %d, want 200", rec.Code)
 	}
-	return observe.ParsePrometheusMetrics(rec.Body.String())
+	return testutil.ParsePrometheusMetrics(rec.Body.String())
 }
 
 // TestLiveHandler_MetricsMoveOnRealTraffic covers #577: every exported metric
@@ -170,7 +177,7 @@ func TestLiveHandler_MetricsMoveOnRealTraffic(t *testing.T) {
 	if err != nil {
 		t.Fatalf("New failed: %v", err)
 	}
-	if tmpl, err = tmpl.Parse(`<div>{{.Count}}</div>{{if .Big}}<p>big {{.Count}}</p>{{end}}`); err != nil {
+	if tmpl, err = tmpl.Parse(`<div>{{.Count}}</div>{{if .Big}}<p>big {{.Count}}</p>{{end}}{{if .Broken}}{{index .None 1}}{{end}}`); err != nil {
 		t.Fatalf("Parse failed: %v", err)
 	}
 	handler := tmpl.Handle(&liveMetricsController{}, AsState(&liveMetricsState{}))
@@ -189,32 +196,27 @@ func TestLiveHandler_MetricsMoveOnRealTraffic(t *testing.T) {
 		sendWSAction(t, ws, action, nil)
 		readWSUpdate(t, ws, 2*time.Second)
 	}
+	sendWSAction(t, ws, "Break", nil) // no message
+	sendWSAction(t, ws, "Break", nil)
+	readWSUpdate(t, ws, 2*time.Second)
 
 	got := scrapeMetrics(t, handler)
-	atLeast := map[string]float64{
-		"livetemplate_actions_processed_total":         4,
-		"livetemplate_action_duration_seconds_count":   4,
-		"livetemplate_templates_executed_total":        5, // initial render + one per action
-		"livetemplate_template_duration_seconds_count": 5,
-		"livetemplate_trees_built_total":               5,
-		"livetemplate_build_duration_seconds_count":    5,
-		"livetemplate_trees_diffed_total":              4,
-		"livetemplate_diff_duration_seconds_count":     4,
-		"livetemplate_full_tree_sends_total":           2, // initial render + the {{if}} flip
-		"livetemplate_dynamics_only_sends_total":       1,
-		"livetemplate_fingerprint_mismatches_total":    1,
-		"livetemplate_update_payload_bytes_count":      5,
-		"livetemplate_update_payload_bytes_sum":        1,
-	}
-	for name, want := range atLeast {
-		if got[name] < want {
-			t.Errorf("%s = %v, want at least %v", name, got[name], want)
-		}
-	}
 	exactly := map[string]float64{
-		"livetemplate_connections_active": 1,
-		"livetemplate_groups_active":      1,
-		"livetemplate_errors_total":       1, // Fail counts; the FieldError from Validate does not
+		"livetemplate_actions_processed_total":         6,
+		"livetemplate_action_duration_seconds_count":   6,
+		"livetemplate_templates_executed_total":        6, // the first message, and one for each action that the template can show
+		"livetemplate_template_duration_seconds_count": 6,
+		"livetemplate_trees_built_total":               6,
+		"livetemplate_build_duration_seconds_count":    6,
+		"livetemplate_trees_diffed_total":              5, // the first message has nothing to compare with
+		"livetemplate_diff_duration_seconds_count":     5,
+		"livetemplate_full_tree_sends_total":           2, // the first message and the {{if}}
+		"livetemplate_dynamics_only_sends_total":       4,
+		"livetemplate_fingerprint_mismatches_total":    1,
+		"livetemplate_update_payload_bytes_count":      6,
+		"livetemplate_connections_active":              1,
+		"livetemplate_groups_active":                   1,
+		"livetemplate_errors_total":                    2, // Fail and the template; not the FieldError of Validate
 	}
 	for name, want := range exactly {
 		if got[name] != want {

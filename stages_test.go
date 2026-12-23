@@ -1,9 +1,9 @@
 package livetemplate
 
 import (
+	"bytes"
 	"encoding/json"
 	"html/template"
-	"testing"
 
 	lvtcontext "github.com/livetemplate/livetemplate/internal/context"
 	"github.com/livetemplate/livetemplate/internal/parse"
@@ -23,21 +23,41 @@ func treeOf(text string, data any, funcs ...template.FuncMap) (*treeNode, error)
 	return out.Tree, err
 }
 
-// firstTree makes the first tree of a page, and keeps it as the server copy.
-func firstTree(t testing.TB, tmpl *Template, data any) *treeNode {
-	t.Helper()
-	out, err := tmpl.program.Update(lvtcontext.NewData(data, nil), false)
-	if err != nil {
-		t.Fatal(err)
-	}
-	tmpl.lastTree = out.Tree
-	return out.Tree
+// sent is a message as the browser reads it.
+type sent struct {
+	Tree  json.RawMessage
+	Title *string
 }
 
-// buildTree returns the changes since the last render.
-func buildTree(tmpl *Template, data any) (*treeNode, error) {
-	tree, _, err := tmpl.buildTreeAndTitle(data, nil, nil)
-	return tree, err
+// sendTo makes the message of an update, as the live handler does.
+func sendTo(page *Page, state any) (sent, error) {
+	message, err := page.update(state, nil, &ResponseMetadata{Success: true}, nil)
+	if err != nil {
+		return sent{}, err
+	}
+	var s sent
+	return s, json.Unmarshal(message, &s)
+}
+
+// wireTo is the tree of the message, with its table of repeated static HTML.
+func wireTo(page *Page, state any) (map[string]any, error) {
+	s, err := sendTo(page, state)
+	if err != nil {
+		return nil, err
+	}
+	var tree map[string]any
+	return tree, json.Unmarshal(s.Tree, &tree)
+}
+
+// changesTo is the tree that an app with its own connection sends. Each part has
+// its static HTML in place.
+func changesTo(page *Page, state any) (map[string]any, error) {
+	var b bytes.Buffer
+	if err := page.Update(&b, state); err != nil {
+		return nil, err
+	}
+	var tree map[string]any
+	return tree, json.Unmarshal(b.Bytes(), &tree)
 }
 
 // htmlOf is the HTML of a full tree that is a map.

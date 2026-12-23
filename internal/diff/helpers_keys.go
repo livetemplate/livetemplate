@@ -14,36 +14,24 @@ func keyPosition(statics []string) int {
 	return -1
 }
 
-// GetItemKey extracts the key from a range item using the statics structure.
-func GetItemKey(item interface{}, statics []string) (string, bool) {
-	return getItemKeyWithPos(item, keyPosition(statics))
-}
-
-// getItemKeyWithPos extracts the key using pre-computed key position.
-func getItemKeyWithPos(item interface{}, keyPos int) (string, bool) {
-	itemNode, ok := item.(*TreeNode)
-	if !ok {
-		return "", false
+// rowKey returns the key of a row, whose slot keyPosition gives.
+func rowKey(row *TreeNode, slot int) string {
+	if row.AutoKey != "" {
+		return row.AutoKey
 	}
-
-	if itemNode.AutoKey != "" {
-		return itemNode.AutoKey, true
-	}
-
-	if keyPos >= 0 {
-		if key, exists := itemNode.GetDynamic(keyPos); exists {
-			if keyStr, ok := key.(string); ok {
+	if slot >= 0 {
+		if v, ok := row.GetDynamic(slot); ok {
+			if key, ok := v.(string); ok {
 				// The key goes into an operation as html/template wrote it
 				// (a&#34;b). Only the browser decodes it, with its own parser.
-				return keyStr, true
+				return key
 			}
-			if hasNoText(key) {
-				return "", true // Build leaves out a whole key that is empty
+			if hasNoText(v) {
+				return "" // Build leaves out a whole key that is empty
 			}
 		}
 	}
-
-	return keys.GenerateItemHashFromSlice(itemNode.Dynamics), true
+	return keys.GenerateItemHashFromSlice(row.Dynamics)
 }
 
 // hasNoText reports a nested node that writes nothing.

@@ -90,11 +90,7 @@ func TestDefineOnlyPage(t *testing.T) {
 			if !strings.Contains(first.String(), "<main><i>x</i><b>x</b></main>") {
 				t.Fatalf("%s: the page is %s", name, first.String())
 			}
-			clone, err := tmpl.Clone()
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := clone.ExecuteUpdates(&update, data); err != nil {
+			if err := tmpl.NewPage().Update(&update, data); err != nil {
 				t.Fatal(err)
 			}
 			html, err := treeHTML(update.Bytes())
@@ -112,14 +108,14 @@ func TestSkippedRowInNoMessage(t *testing.T) {
 		ID, Text string
 		Hidden   bool
 	}
-	tmpl := Must(Must(New("page")).Parse(`<ul>{{range .}}
+	page := Must(Must(New("page")).Parse(`<ul>{{range .}}
   {{if .Hidden}}{{continue}}{{end}}
   <li data-key="{{.ID}}">{{.Text}}</li>
-{{end}}</ul>`))
+{{end}}</ul>`)).NewPage()
 	update := func(rows ...row) string {
 		t.Helper()
 		var b bytes.Buffer
-		if err := tmpl.ExecuteUpdates(&b, rows); err != nil {
+		if err := page.Update(&b, rows); err != nil {
 			t.Fatal(err)
 		}
 		return b.String()

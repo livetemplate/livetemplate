@@ -129,9 +129,8 @@ func TestTreeNode_HasRange(t *testing.T) {
 // TestTreeNode_MarshalJSON tests JSON marshaling.
 func TestTreeNode_MarshalJSON(t *testing.T) {
 	node := &TreeNode{
-		Statics:     []string{"<div>", "</div>"},
-		Dynamics:    []interface{}{"Hello"},
-		Fingerprint: "abc123",
+		Statics:  []string{"<div>", "</div>"},
+		Dynamics: []interface{}{"Hello"},
 	}
 	node.dynamicCount = 1
 
@@ -152,36 +151,6 @@ func TestTreeNode_MarshalJSON(t *testing.T) {
 	if _, has0 := result["0"]; !has0 {
 		t.Error("Marshaled JSON should have '0' key")
 	}
-	if _, hasF := result["f"]; !hasF {
-		t.Error("Marshaled JSON should have 'f' key")
-	}
-}
-
-// TestTreeNode_UnmarshalJSON tests JSON unmarshaling.
-func TestTreeNode_UnmarshalJSON(t *testing.T) {
-	jsonData := `{
-		"s": ["<div>", "</div>"],
-		"0": "Hello",
-		"f": "abc123"
-	}`
-
-	var node TreeNode
-	if err := json.Unmarshal([]byte(jsonData), &node); err != nil {
-		t.Fatalf("Unmarshal failed: %v", err)
-	}
-
-	expectedStatics := []string{"<div>", "</div>"}
-	if !reflect.DeepEqual(node.Statics, expectedStatics) {
-		t.Errorf("Statics = %v, want %v", node.Statics, expectedStatics)
-	}
-
-	if node.Dynamics[0] != "Hello" {
-		t.Errorf("Dynamics[0] = %v, want 'Hello'", node.Dynamics[0])
-	}
-
-	if node.Fingerprint != "abc123" {
-		t.Errorf("Fingerprint = %v, want 'abc123'", node.Fingerprint)
-	}
 }
 
 // TestTreeNode_ToMap tests conversion to map.
@@ -199,78 +168,6 @@ func TestTreeNode_ToMap(t *testing.T) {
 	}
 	if m["0"] != "value" {
 		t.Errorf("Map['0'] = %v, want 'value'", m["0"])
-	}
-}
-
-// TestTreeNode_FromMap tests creation from map.
-func TestTreeNode_FromMap(t *testing.T) {
-	m := map[string]interface{}{
-		"s": []interface{}{"<div>", "</div>"},
-		"0": "value",
-	}
-
-	node, err := FromMap(m)
-	if err != nil {
-		t.Fatalf("FromMap failed: %v", err)
-	}
-
-	if len(node.Statics) != 2 {
-		t.Errorf("Statics length = %d, want 2", len(node.Statics))
-	}
-
-	if node.Dynamics[0] != "value" {
-		t.Errorf("Dynamics[0] = %v, want 'value'", node.Dynamics[0])
-	}
-}
-
-// TestTreeNode_Clone tests deep cloning.
-func TestTreeNode_Clone(t *testing.T) {
-	original := &TreeNode{
-		Statics:     []string{"<div>", "</div>"},
-		Dynamics:    []interface{}{"value"},
-		Fingerprint: "fp123",
-	}
-	original.dynamicCount = 1
-
-	clone := original.Clone()
-
-	// Verify deep copy
-	if !reflect.DeepEqual(clone.Statics, original.Statics) {
-		t.Error("Clone statics should match original")
-	}
-
-	// Modify clone and ensure original unchanged
-	clone.Statics[0] = "<span>"
-	if original.Statics[0] == "<span>" {
-		t.Error("Modifying clone should not affect original")
-	}
-}
-
-// TestTreeNode_NestedClone tests cloning with nested TreeNodes.
-func TestTreeNode_NestedClone(t *testing.T) {
-	nested := &TreeNode{
-		Dynamics: []interface{}{"nested-value"},
-	}
-	nested.dynamicCount = 1
-
-	original := &TreeNode{
-		Dynamics: []interface{}{nested},
-	}
-	original.dynamicCount = 1
-
-	clone := original.Clone()
-
-	clonedNested, ok := clone.Dynamics[0].(*TreeNode)
-	if !ok {
-		t.Fatal("Cloned nested should be *TreeNode")
-	}
-
-	// Modify nested clone
-	clonedNested.SetDynamic(0, "modified")
-
-	// Original nested should be unchanged
-	if nested.Dynamics[0] == "modified" {
-		t.Error("Modifying cloned nested should not affect original")
 	}
 }
 
@@ -307,66 +204,6 @@ func TestTreeMetadata_Creation(t *testing.T) {
 	}
 }
 
-// Items==nil must stay nil through clone — stream-mode detection downstream
-// relies on the nil-ness.
-func TestTreeNode_Clone_PreservesNilItems(t *testing.T) {
-	original := &TreeNode{
-		Range: &RangeData{
-			Items:   nil,
-			Statics: []string{"<li>", "</li>"},
-		},
-	}
-
-	clone := original.Clone()
-
-	if clone.Range == nil {
-		t.Fatal("Clone Range should not be nil")
-	}
-	if clone.Range.Items != nil {
-		t.Errorf("Clone Range.Items should be nil, got %v", clone.Range.Items)
-	}
-	if !reflect.DeepEqual(clone.Range.Statics, original.Range.Statics) {
-		t.Errorf("Clone Range.Statics = %v, want %v", clone.Range.Statics, original.Range.Statics)
-	}
-}
-
-func TestRangeStreamState_DeepClone(t *testing.T) {
-	original := &TreeNode{
-		Range: &RangeData{
-			StreamState: &RangeStreamState{
-				Keys:        []string{"k1", "k2"},
-				Hashes:      []uint64{0xdeadbeef, 0xcafebabe},
-				Fingerprint: "fp123",
-			},
-		},
-	}
-
-	clone := original.Clone()
-
-	if clone.Range == nil || clone.Range.StreamState == nil {
-		t.Fatal("Clone Range.StreamState should not be nil")
-	}
-	if !reflect.DeepEqual(clone.Range.StreamState.Keys, original.Range.StreamState.Keys) {
-		t.Errorf("Clone Keys = %v, want %v", clone.Range.StreamState.Keys, original.Range.StreamState.Keys)
-	}
-	if !reflect.DeepEqual(clone.Range.StreamState.Hashes, original.Range.StreamState.Hashes) {
-		t.Errorf("Clone Hashes = %v, want %v", clone.Range.StreamState.Hashes, original.Range.StreamState.Hashes)
-	}
-	if clone.Range.StreamState.Fingerprint != original.Range.StreamState.Fingerprint {
-		t.Errorf("Clone Fingerprint = %v, want %v", clone.Range.StreamState.Fingerprint, original.Range.StreamState.Fingerprint)
-	}
-
-	// Mutate clone, confirm original unchanged
-	clone.Range.StreamState.Keys[0] = "mutated"
-	if original.Range.StreamState.Keys[0] == "mutated" {
-		t.Error("Mutating clone Keys should not affect original")
-	}
-	clone.Range.StreamState.Hashes[0] = 0xff
-	if original.Range.StreamState.Hashes[0] == 0xff {
-		t.Error("Mutating clone Hashes should not affect original")
-	}
-}
-
 // Items==nil && StreamState!=nil emits {} not {"d": null}.
 func TestTreeNode_MarshalJSON_OmitsD_StreamMode(t *testing.T) {
 	node := &TreeNode{
@@ -395,7 +232,7 @@ func TestTreeNode_MarshalJSON_OmitsD_StreamMode(t *testing.T) {
 	}
 }
 
-func TestTreeNode_MarshalJSON_EmitsD_LegacyMode(t *testing.T) {
+func TestTreeNode_MarshalJSON_EmitsD_RowsMode(t *testing.T) {
 	node := &TreeNode{
 		Range: &RangeData{
 			Items: []interface{}{"item1"},
@@ -413,7 +250,7 @@ func TestTreeNode_MarshalJSON_EmitsD_LegacyMode(t *testing.T) {
 	}
 
 	if _, hasD := result["d"]; !hasD {
-		t.Errorf("Legacy-mode tree should have 'd' key, got %v", result)
+		t.Errorf("Rows-mode tree should have 'd' key, got %v", result)
 	}
 }
 
@@ -435,8 +272,8 @@ func TestTreeNode_ToMap_OmitsD_StreamMode(t *testing.T) {
 	}
 }
 
-// TestTreeNode_ToMap_EmitsD_LegacyMode mirrors MarshalJSON_EmitsD_LegacyMode for ToMap.
-func TestTreeNode_ToMap_EmitsD_LegacyMode(t *testing.T) {
+// TestTreeNode_ToMap_EmitsD_RowsMode mirrors MarshalJSON_EmitsD_RowsMode for ToMap.
+func TestTreeNode_ToMap_EmitsD_RowsMode(t *testing.T) {
 	node := &TreeNode{
 		Range: &RangeData{
 			Items: []interface{}{"item1"},
@@ -446,7 +283,7 @@ func TestTreeNode_ToMap_EmitsD_LegacyMode(t *testing.T) {
 	m := node.ToMap()
 
 	if _, hasD := m["d"]; !hasD {
-		t.Errorf("Legacy-mode tree's ToMap() should have 'd' key, got %v", m)
+		t.Errorf("Rows-mode tree's ToMap() should have 'd' key, got %v", m)
 	}
 }
 
@@ -482,10 +319,10 @@ func TestTreeNode_MarshalJSON_PreservesStatics_StreamMode(t *testing.T) {
 	}
 }
 
-// Boundary case: Items==nil && StreamState==nil (legacy-empty) — the omit
+// Boundary case: Items==nil && StreamState==nil (rows-empty) — the omit
 // guard must NOT fire here; pre-Phase-1 wire output emitted "d": null and
 // that behaviour is preserved.
-func TestTreeNode_MarshalJSON_EmitsNullD_LegacyEmptyMode(t *testing.T) {
+func TestTreeNode_MarshalJSON_EmitsNullD_RowsEmptyMode(t *testing.T) {
 	node := &TreeNode{
 		Range: &RangeData{Items: nil},
 	}
@@ -502,10 +339,10 @@ func TestTreeNode_MarshalJSON_EmitsNullD_LegacyEmptyMode(t *testing.T) {
 
 	v, hasD := result["d"]
 	if !hasD {
-		t.Errorf("Legacy-empty tree should still have 'd' key (preserves prior behaviour), got %v", result)
+		t.Errorf("Rows-empty tree should still have 'd' key (preserves prior behaviour), got %v", result)
 	}
 	if v != nil {
-		t.Errorf("Legacy-empty 'd' should be null, got %v (%T)", v, v)
+		t.Errorf("Rows-empty 'd' should be null, got %v (%T)", v, v)
 	}
 }
 
@@ -518,8 +355,8 @@ func TestRangeData_IsStreamMode(t *testing.T) {
 		want bool
 	}{
 		{"nil receiver", nil, false},
-		{"legacy non-empty", &RangeData{Items: []interface{}{"x"}}, false},
-		{"legacy empty", &RangeData{Items: nil}, false},
+		{"rows non-empty", &RangeData{Items: []interface{}{"x"}}, false},
+		{"rows empty", &RangeData{Items: nil}, false},
 		{"stream mode", &RangeData{Items: nil, StreamState: &RangeStreamState{Keys: []string{"k"}}}, true},
 		{"transitional both set (illegal but defensive)", &RangeData{Items: []interface{}{"x"}, StreamState: &RangeStreamState{}}, false},
 	}
@@ -532,10 +369,10 @@ func TestRangeData_IsStreamMode(t *testing.T) {
 	}
 }
 
-// ToMap parallel of EmitsNullD_LegacyEmptyMode. ToMap pre-Phase-1 emits
+// ToMap parallel of EmitsNullD_RowsEmptyMode. ToMap pre-Phase-1 emits
 // "d": [] (not "d": null) because of the convertedItems := make(...) deep-
 // convert path — that pre-existing shape is preserved by the omit guard.
-func TestTreeNode_ToMap_EmitsEmptyD_LegacyEmptyMode(t *testing.T) {
+func TestTreeNode_ToMap_EmitsEmptyD_RowsEmptyMode(t *testing.T) {
 	node := &TreeNode{
 		Range: &RangeData{Items: nil},
 	}
@@ -544,22 +381,13 @@ func TestTreeNode_ToMap_EmitsEmptyD_LegacyEmptyMode(t *testing.T) {
 
 	v, hasD := m["d"]
 	if !hasD {
-		t.Errorf("Legacy-empty ToMap should still have 'd' key, got %v", m)
+		t.Errorf("Rows-empty ToMap should still have 'd' key, got %v", m)
 	}
 	items, ok := v.([]interface{})
 	if !ok {
-		t.Fatalf("Legacy-empty ToMap 'd' should be []interface{}, got %T (%v)", v, v)
+		t.Fatalf("Rows-empty ToMap 'd' should be []interface{}, got %T (%v)", v, v)
 	}
 	if len(items) != 0 {
-		t.Errorf("Legacy-empty ToMap 'd' should be empty slice, got len=%d", len(items))
-	}
-}
-
-// TestClone_KeepsBlock: a copy of a node still says that it has a block.
-func TestClone_KeepsBlock(t *testing.T) {
-	node := NewTreeNode()
-	node.Block = true
-	if !node.Clone().Block {
-		t.Error("the copy lost Block")
+		t.Errorf("Rows-empty ToMap 'd' should be empty slice, got len=%d", len(items))
 	}
 }

@@ -62,11 +62,11 @@ func buildTreeHTML(t *testing.T, src string, data interface{}) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	tree, err := buildTree(tmpl, data)
+	tree, err := changesTo(tmpl.NewPage(), data)
 	if err != nil {
 		return "", err
 	}
-	return htmlOf(tree.ToMap())
+	return htmlOf(tree)
 }
 
 // TestRecursiveTemplate_RendersNestedTree is the core proof for C8: a recursive
@@ -207,10 +207,11 @@ func TestRecursiveTemplate_ConfigurableDepth(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parse: %v", err)
 	}
-	if _, err := buildTree(tmpl, chainDir(2)); err != nil {
+	page := tmpl.NewPage()
+	if _, err := changesTo(page, chainDir(2)); err != nil {
 		t.Fatalf("shallow first render (within limit) must succeed, got: %v", err)
 	}
-	_, err = buildTree(tmpl, chainDir(6))
+	_, err = changesTo(page, chainDir(6))
 	if err == nil {
 		t.Fatal("expected a depth error updating past WithMaxTemplateDepth(3), got nil")
 	}

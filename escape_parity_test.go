@@ -2,7 +2,6 @@ package livetemplate
 
 import (
 	"bytes"
-	"encoding/json"
 	"fmt"
 	"html/template"
 	"strings"
@@ -120,15 +119,11 @@ func wireHTML(t *testing.T, n map[string]any) string {
 	return b.String()
 }
 
-func renderWire(t *testing.T, tmpl *Template, data any) map[string]any {
+func renderWire(t *testing.T, page *Page, data any) map[string]any {
 	t.Helper()
-	var buf bytes.Buffer
-	if err := tmpl.ExecuteUpdates(&buf, data); err != nil {
-		t.Fatalf("ExecuteUpdates: %v", err)
-	}
-	var tree map[string]any
-	if err := json.Unmarshal(buf.Bytes(), &tree); err != nil {
-		t.Fatalf("wire %s: %v", buf.String(), err)
+	tree, err := changesTo(page, data)
+	if err != nil {
+		t.Fatal(err)
 	}
 	return tree
 }
@@ -152,26 +147,19 @@ func newLiveTemplate(t *testing.T, page string) *Template {
 }
 
 // TestEscapeParityLive: what the client shows on connect, and after an update,
-// is what html/template writes on the first page. Both run on clones, as
-// sessions do. TestParityTable has the lists, because they need the client.
+// is what html/template writes on the first page. TestParityTable has the lists, because they need the client.
 func TestEscapeParityLive(t *testing.T) {
 	for _, row := range liveRows {
 		master := newLiveTemplate(t, row.page)
 		for _, v := range liveValues {
 			want := stdlibPage(t, row.body, liveData(v))
 
-			connect, err := master.Clone()
-			if err != nil {
-				t.Fatal(err)
-			}
+			connect := master.NewPage()
 			if got := wireHTML(t, renderWire(t, connect, liveData(v))); got != want {
 				t.Errorf("%s connect with %T %q\n page:   %s\n client: %s", row.name, v, fmt.Sprint(v), want, got)
 			}
 
-			update, err := master.Clone()
-			if err != nil {
-				t.Fatal(err)
-			}
+			update := master.NewPage()
 			tree := renderWire(t, update, liveData("ok"))
 			tree = mergeWire(tree, renderWire(t, update, liveData(v)))
 			if got := wireHTML(t, tree); got != want {
@@ -185,11 +173,11 @@ func TestEscapeParityLive(t *testing.T) {
 // #ZgotmplZ, on connect and on update.
 func TestEscapeParityLiveHref(t *testing.T) {
 	master := newLiveTemplate(t, `<a href="{{.V}}">x</a>`)
-	connect, _ := master.Clone()
+	connect := master.NewPage()
 	if got := renderWire(t, connect, liveData("javascript:alert(1)"))["0"]; got != "#ZgotmplZ" {
 		t.Errorf("connect slot %q, want #ZgotmplZ", got)
 	}
-	update, _ := master.Clone()
+	update := master.NewPage()
 	renderWire(t, update, liveData("/ok"))
 	if got := renderWire(t, update, liveData("javascript:alert(1)"))["0"]; got != "#ZgotmplZ" {
 		t.Errorf("update slot %q, want #ZgotmplZ", got)
@@ -197,7 +185,7 @@ func TestEscapeParityLiveHref(t *testing.T) {
 }
 
 // Funcs after the parse changes the functions of the first page and of the
-// updates, and the clones share the program.
+// updates.
 func TestFuncsAfterParse(t *testing.T) {
 	const page = `<p>{{tag .V}}</p><a href="{{tag .V}}">x</a>`
 	master := Must(New("live"))
@@ -211,20 +199,11 @@ func TestFuncsAfterParse(t *testing.T) {
 	if err := template.Must(template.New("page").Funcs(v2).Parse(page)).Execute(&want, liveData("x")); err != nil {
 		t.Fatal(err)
 	}
-	for range 2 {
-		c, err := master.Clone()
-		if err != nil {
-			t.Fatal(err)
-		}
-		if got := wireHTML(t, renderWire(t, c, liveData("x"))); got != want.String() {
-			t.Errorf("the update shows %q, want %q", got, want.String())
-		}
-		var first bytes.Buffer
-		if err := c.Execute(&first, liveData("x")); err != nil || !strings.Contains(first.String(), want.String()) {
-			t.Errorf("the first page shows %q (%v), want %q", first.String(), err, want.String())
-		}
-		if c.program != master.program {
-			t.Error("the clone has its own program")
-		}
+	if got := wireHTML(t, renderWire(t, master.NewPage(), liveData("x"))); got != want.String() {
+		t.Errorf("the update shows %q, want %q", got, want.String())
+	}
+	var first bytes.Buffer
+	if err := master.Execute(&first, liveData("x")); err != nil || !strings.Contains(first.String(), want.String()) {
+		t.Errorf("the first page shows %q (%v), want %q", first.String(), err, want.String())
 	}
 }

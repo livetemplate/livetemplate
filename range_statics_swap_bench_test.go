@@ -48,12 +48,13 @@ func benchmarkFullContentSwapPayload(b *testing.B, tmplStr string, n int) {
 	if _, err := tmpl.Parse(tmplStr); err != nil {
 		b.Fatalf("Parse failed: %v", err)
 	}
+	page := tmpl.NewPage()
 
 	d1 := benchState{Lines: benchMakeLines(n, "A")}
 	d2 := benchState{Lines: benchMakeLines(n, "B")}
 
 	// Prime with initial render so subsequent iterations exercise the update path.
-	if err := tmpl.ExecuteUpdates(&bytes.Buffer{}, d1); err != nil {
+	if err := page.Update(&bytes.Buffer{}, d1); err != nil {
 		b.Fatalf("initial render failed: %v", err)
 	}
 
@@ -67,8 +68,8 @@ func benchmarkFullContentSwapPayload(b *testing.B, tmplStr string, n int) {
 		if i%2 == 0 {
 			d = d2
 		}
-		if err := tmpl.ExecuteUpdates(&buf, d); err != nil {
-			b.Fatalf("ExecuteUpdates failed: %v", err)
+		if err := page.Update(&buf, d); err != nil {
+			b.Fatalf("Update failed: %v", err)
 		}
 		totalBytes += int64(buf.Len())
 	}

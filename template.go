@@ -1,86 +1,52 @@
-// Package livetemplate provides a library for building real-time, reactive web applications
-// in Go with minimal code. It uses tree-based DOM diffing to send only what changed over
-// WebSocket or HTTP, inspired by Phoenix LiveView.
+// Package livetemplate makes live web pages from html/template templates. The
+// server keeps what each browser shows, and sends only what changed, over
+// WebSocket or HTTP.
 //
 // # Quick Start
 //
-// Define your application state as a Go struct with methods for each action:
+// The state is a struct with the data of the page. The controller has one method
+// for each action. It gets the state and returns the new one:
 //
-//	type Counter struct {
-//	    Count int
+//	type Counter struct{ Count int }
+//
+//	type CounterController struct{}
+//
+//	func (c *CounterController) Increment(state Counter, ctx *livetemplate.Context) (Counter, error) {
+//	    state.Count++
+//	    return state, nil
 //	}
 //
-//	func (c *Counter) Increment(ctx *livetemplate.ActionContext) error {
-//	    c.Count++
-//	    return nil
-//	}
-//
-//	func (c *Counter) Decrement(ctx *livetemplate.ActionContext) error {
-//	    c.Count--
-//	    return nil
-//	}
-//
-// Actions are automatically dispatched to methods matching the action name
-// (e.g., "increment" → Increment, "add_item" → AddItem).
-//
-// Create a template with `lvt-on:{event}` attributes for event binding:
+// The name of a button is the name of the action. "increment" calls Increment,
+// and "add_item" calls AddItem:
 //
 //	<!-- counter.tmpl -->
 //	<h1>Counter: {{.Count}}</h1>
-//	<button lvt-on:click="increment">+</button>
-//	<button lvt-on:click="decrement">-</button>
+//	<form method="POST"><button name="increment">+</button></form>
 //
-// Wire it up in your main function:
+// [Template.Handle] serves the page:
 //
 //	func main() {
-//	    counter := &Counter{Count: 0}
-//	    tmpl := livetemplate.New("counter")
-//	    http.Handle("/", tmpl.Handle(counter))
+//	    tmpl := livetemplate.Must(livetemplate.New("counter"))
+//	    http.Handle("/", tmpl.Handle(&CounterController{}, livetemplate.AsState(&Counter{})))
 //	    http.ListenAndServe(":8080", nil)
 //	}
 //
-// # How It Works
+// # Updates
 //
-// LiveTemplate separates static and dynamic content in templates:
+// The first message to a browser has the static HTML ("s") and the values:
 //
-//   - Static content (HTML structure, unchanging text) is sent once and cached client-side
-//   - Dynamic content (data values) is sent on every update as a minimal tree diff
-//   - This achieves 50-90% bandwidth reduction compared to sending full HTML
+//	{"s": ["<h1>Counter: ", "</h1>"], "0": "42"}
 //
-// The client library (TypeScript) handles WebSocket communication, event delegation,
-// and applying DOM updates efficiently.
+// Each later message has only the values that changed:
 //
-// # Tree-Based Updates
-//
-// Templates are parsed into a tree structure that separates statics and dynamics:
-//
-//	{
-//	    "s": ["<div>Count: ", "</div>"],  // Statics (cached)
-//	    "0": "42"                          // Dynamic value
-//	}
-//
-// Subsequent updates only send changed dynamic values:
-//
-//	{
-//	    "0": "43"  // Only the changed value
-//	}
+//	{"0": "43"}
 //
 // # Key Types
 //
-//   - Template: Manages template parsing, execution, and update generation
-//   - Store: Interface for application state and action handlers
-//   - ActionContext: Provides action data and utilities in Change() method
-//   - ActionData: Type-safe data extraction and validation
-//   - Broadcaster: Share state updates across instances via Redis Pub/Sub
-//   - SessionStore: Per-session state management
-//
-// # Advanced Features
-//
-//   - Multi-store pattern: Namespace multiple stores in one template
-//   - Peer fan-out: Real-time updates to all connected clients via ctx.Publish
-//   - Server-side validation: Automatic error handling with go-playground/validator
-//   - Form lifecycle events: Client-side hooks for pending, success, error, done
-//   - Focus preservation: Maintains input focus and scroll position during updates
+//   - [Template]: the compiled files of a page
+//   - [Page]: one open page in one browser, for an app with a connection of its own
+//   - [Context]: the data of an action, and what an action can do
+//   - [SessionStore]: keeps the state of a session
 //
 // For complete documentation, see https://github.com/livetemplate/livetemplate
 package livetemplate
@@ -88,9 +54,7 @@ package livetemplate
 import (
 	"bytes"
 	"embed"
-	"encoding/json"
 	"fmt"
-	"html"
 	"html/template"
 	"io"
 	"io/fs"
@@ -110,8 +74,6 @@ import (
 
 	"github.com/livetemplate/livetemplate/inspect"
 	"github.com/livetemplate/livetemplate/internal/build"
-	"github.com/livetemplate/livetemplate/internal/context"
-	"github.com/livetemplate/livetemplate/internal/diff"
 	"github.com/livetemplate/livetemplate/internal/discovery"
 	"github.com/livetemplate/livetemplate/internal/observe"
 	"github.com/livetemplate/livetemplate/internal/parse"
@@ -199,7 +161,7 @@ type Config struct {
 
 	// defaultStore gives the store to use when SessionStore is nil. The first call
 	// makes it, because the store has a goroutine that an app without a handler
-	// does not need. Clones share it, so an app can call Handle on a clone.
+	// does not need.
 	defaultStore func() SessionStore
 }
 
@@ -250,33 +212,24 @@ type TemplateSet struct {
 	Funcs template.FuncMap
 }
 
-// Template represents a live template with caching and tree-based optimization capabilities.
-// It provides an API similar to html/template.Template but with additional ExecuteUpdates method
-// for generating tree-based updates that can be efficiently transmitted to clients.
+// Template is the compiled files of a page. [Template.Handle] serves it
+// as a live page, and [Template.Execute] writes it once.
 type Template struct {
 	name                 string
 	wrapperID            string
-	program              *parse.Program // the compiled page; clones share it
+	program              *parse.Program // the compiled page; all pages share it
 	parts                []parse.Source // the files that the next ParseFiles or ParseFS can call: the components, and earlier files
 	templateStr          string         // the page as one template, with its calls written out
 	funcs                template.FuncMap
-	mu                   sync.RWMutex    // Protects mutable state fields below
-	lastTree             *treeNode       // Store previous tree segments for comparison
-	lastTreeJSON         json.RawMessage // WithInspect only: lastTree with the rows that TransitionToStreamMode takes out
-	lastTreeOf           *treeNode       // the tree that lastTreeJSON is
-	lastTitle            string          // the title text this session last sent or rendered
-	titleSent            bool            // lastTitle has been sent or rendered once
+	mu                   sync.RWMutex // guards funcs
 	config               Config
-	uploadRegistry       interface{}         // Upload registry for this connection (*upload.Registry)
 	formSchema           *FormSchema         // Cached schema extracted from templateStr; nil if no rules
 	wiredActions         map[string]struct{} // Cached set of client-wired action names (form/button name=, lvt-on:) extracted from templateStr; immutable after parse; drives the Publish symmetry-collision warning
-	wiredCollisionWarned *sync.Map           // action -> struct{}: dedups the Publish symmetry-collision slog.Warn to once per action name; shared by pointer across per-session clones so the warning is app-global, not per-connection
-	pending              bool                // True when the current render has pending Async work; set per-render by the event loop
+	wiredCollisionWarned *sync.Map           // action -> struct{}: dedups the Publish symmetry-collision slog.Warn to once per action name; the warning is app-global, not per-connection
 	attributeCensus      []string            // Sorted set of lvt-* attribute names appearing in templateStr; immutable after parse; advertised on initial render so the client can warn about attributes no handler claims (attribute_census.go)
 
 	// metrics records the render phases. It is nil until Handle, and always
 	// when metrics are disabled, so a standalone template records nothing.
-	// Per-session clones share it.
 	metrics atomic.Pointer[observe.Metrics]
 }
 
@@ -291,7 +244,7 @@ func (t *Template) Funcs(funcMap template.FuncMap) *Template {
 	}
 
 	t.mu.Lock()
-	// Clones read the old map, so it does not change.
+	// The program reads the old map, so it does not change.
 	funcs := make(template.FuncMap, len(t.funcs)+len(funcMap))
 	maps.Copy(funcs, t.funcs)
 	maps.Copy(funcs, funcMap)
@@ -932,64 +885,6 @@ func WithShutdownTimeout(timeout time.Duration) Option {
 	}
 }
 
-// New creates a new template with the given name and options.
-//
-// By default, New auto-discovers template files in the current directory and common
-// template directories (templates/, views/, etc.), looking for files with extensions:
-// .tmpl, .html, .gotmpl
-//
-// # Template Discovery
-//
-// The template name is used to find the template file. For example:
-//
-//	livetemplate.New("counter")
-//
-// Will look for counter.tmpl, counter.html, or counter.gotmpl in:
-//   - Current directory
-//   - ./templates/
-//   - ./views/
-//
-// # Options
-//
-// Use functional options to configure the template:
-//
-//	// Override auto-discovery with specific files
-//	tmpl := livetemplate.New("app", livetemplate.WithParseFiles("app.tmpl", "partials.tmpl"))
-//
-//	// Disable WebSocket, use HTTP only
-//	tmpl := livetemplate.New("app", livetemplate.WithWebSocketDisabled())
-//
-//	// Use custom session store
-//	tmpl := livetemplate.New("app", livetemplate.WithSessionStore(myStore))
-//
-//	// Use custom authentication
-//	auth := livetemplate.NewBasicAuthenticator(validateUser)
-//	tmpl := livetemplate.New("app", livetemplate.WithAuthenticator(auth))
-//
-//	// Restrict WebSocket origins (production security)
-//	tmpl := livetemplate.New("app", livetemplate.WithAllowedOrigins([]string{
-//	    "https://yourdomain.com",
-//	}))
-//
-// # Configuration
-//
-// The template is configured with sensible defaults:
-//   - Secure WebSocket origin checking (same-origin only, configurable via WithAllowedOrigins)
-//   - In-memory session store
-//   - Anonymous authenticator (browser-based session grouping)
-//   - Auto-discovery enabled
-//   - Loading indicator enabled
-//   - Production mode (CDN client library)
-//
-// # Environment Variables
-//
-// New reads the LVT_* environment variables (see [LoadEnvConfig]), such as
-// LVT_DEV_MODE and LVT_MAX_CONNECTIONS, and applies them before the options
-// passed in code, so an option in code always wins. A variable that is not set
-// changes nothing. An invalid value makes New return an error.
-//
-// See the With* functions for available options.
-
 // Must is a helper that wraps a call to New and panics if the error is non-nil.
 // It is intended for use in variable initializations and startup code where
 // template initialization failures should be fatal, such as:
@@ -1129,6 +1024,63 @@ func normalizeScheme(v string) string {
 	return ""
 }
 
+// New creates a new template with the given name and options.
+//
+// By default, New auto-discovers template files in the current directory and common
+// template directories (templates/, views/, etc.), looking for files with extensions:
+// .tmpl, .html, .gotmpl
+//
+// # Template Discovery
+//
+// The template name is used to find the template file. For example:
+//
+//	livetemplate.New("counter")
+//
+// Will look for counter.tmpl, counter.html, or counter.gotmpl in:
+//   - Current directory
+//   - ./templates/
+//   - ./views/
+//
+// # Options
+//
+// Use functional options to configure the template:
+//
+//	// Override auto-discovery with specific files
+//	tmpl := livetemplate.New("app", livetemplate.WithParseFiles("app.tmpl", "partials.tmpl"))
+//
+//	// Disable WebSocket, use HTTP only
+//	tmpl := livetemplate.New("app", livetemplate.WithWebSocketDisabled())
+//
+//	// Use custom session store
+//	tmpl := livetemplate.New("app", livetemplate.WithSessionStore(myStore))
+//
+//	// Use custom authentication
+//	auth := livetemplate.NewBasicAuthenticator(validateUser)
+//	tmpl := livetemplate.New("app", livetemplate.WithAuthenticator(auth))
+//
+//	// Restrict WebSocket origins (production security)
+//	tmpl := livetemplate.New("app", livetemplate.WithAllowedOrigins([]string{
+//	    "https://yourdomain.com",
+//	}))
+//
+// # Configuration
+//
+// The template is configured with sensible defaults:
+//   - Secure WebSocket origin checking (same-origin only, configurable via WithAllowedOrigins)
+//   - In-memory session store
+//   - Anonymous authenticator (browser-based session grouping)
+//   - Auto-discovery enabled
+//   - Loading indicator enabled
+//   - Production mode (CDN client library)
+//
+// # Environment Variables
+//
+// New reads the LVT_* environment variables (see [LoadEnvConfig]), such as
+// LVT_DEV_MODE and LVT_MAX_CONNECTIONS, and applies them before the options
+// passed in code, so an option in code always wins. A variable that is not set
+// changes nothing. An invalid value makes New return an error.
+//
+// See the With* functions for available options.
 func New(name string, opts ...Option) (*Template, error) {
 	// Default configuration
 	config := Config{
@@ -1233,48 +1185,6 @@ func New(name string, opts ...Option) (*Template, error) {
 
 	return tmpl, nil
 }
-
-// Clone creates a deep copy of the template with fresh state.
-// This is useful for creating per-connection template instances that don't interfere with each other.
-func (t *Template) Clone() (*Template, error) {
-	// Acquire read lock to safely read template fields
-	t.mu.RLock()
-	clone := &Template{
-		name:                 t.name,
-		wrapperID:            t.wrapperID,
-		program:              t.program,
-		parts:                t.parts,
-		templateStr:          t.templateStr,
-		funcs:                t.funcs,
-		config:               t.config,
-		formSchema:           t.formSchema,
-		wiredActions:         t.wiredActions,
-		wiredCollisionWarned: t.wiredCollisionWarned,
-		attributeCensus:      t.attributeCensus,
-	}
-	t.mu.RUnlock()
-	clone.metrics.Store(t.metrics.Load())
-
-	return clone, nil
-}
-
-// SetUploadRegistry sets the upload registry for this template instance.
-// This should be called after cloning a template for a specific connection.
-func (t *Template) SetUploadRegistry(registry interface{}) {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	t.uploadRegistry = registry
-}
-
-// newUploadRegistry creates a new upload registry instance.
-// This is used internally by the mount handler.
-func (t *Template) newUploadRegistry() uploadRegistry {
-	return newUploadRegistry()
-}
-
-// =============================================================================
-// Phase 1: Parse - Template Parsing
-// =============================================================================
 
 // Parse parses text as a template body for the template t.
 // This matches the signature of html/template.Template.Parse().
@@ -1427,203 +1337,28 @@ func (t *Template) readComponents(sets []*TemplateSet) error {
 	return nil
 }
 
-// =============================================================================
-// Public API - Execution (Orchestrates All 5 Phases)
-// =============================================================================
-
-// Execute applies a parsed template to the specified data object,
-// writing the output to wr. One run of the template makes the page and its tree.
-// The tree is kept, so that the next update can send only what changed. With an
-// error, nothing is written and the kept tree stays as it was.
-//
-// The optional messages parameter provides context for templates via the lvt namespace.
-// It contains both field validation errors and flash messages (prefixed with "_flash:").
-// Field errors affect ResponseMetadata.Success; flash messages don't.
+// Execute writes the full page, as html/template does. It keeps nothing, so it
+// changes no update of an open page. If the template returns an error, Execute
+// writes nothing. messages can have field errors, and flash messages with the
+// prefix "_flash:".
 func (t *Template) Execute(wr io.Writer, data interface{}, messages ...map[string]string) error {
-	if t.program == nil {
-		return fmt.Errorf("template not parsed")
-	}
+	return t.execute(wr, data, optional(messages), nil)
+}
 
-	var msgMap map[string]string
-	if len(messages) > 0 {
-		msgMap = messages[0]
-	}
-	if msgMap == nil {
-		msgMap = make(map[string]string)
-	}
-
+// execute is Execute for a browser that can have uploads.
+func (t *Template) execute(wr io.Writer, state any, messages map[string]string, uploads uploadRegistry) error {
 	m := t.metrics.Load()
 	start := m.Now()
 	var page bytes.Buffer
-	var out parse.Output
-	var err error
-	if t.config.StaticPage {
-		err = t.program.Write(&page, t.newData(data, msgMap))
-	} else {
-		out, err = t.program.First(&page, t.newData(data, msgMap))
-	}
-	if err != nil {
+	if err := t.program.Write(&page, t.data(state, messages, uploads, false)); err != nil {
 		m.ErrorEncountered()
 		return err
 	}
 	if m != nil {
 		m.TemplateExecuted(time.Since(start))
 	}
-	if _, err := wr.Write(page.Bytes()); err != nil || t.config.StaticPage {
-		return err
-	}
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	t.retain(out.Tree, nil)
-	t.newTitle(out.Title)
-	return nil
-}
-
-// ExecuteUpdates generates a tree structure of static and dynamic content
-// that can be used by JavaScript clients to update changed parts efficiently.
-// It orchestrates all 5 phases:
-//
-//	Phase 1: Parse (already done via Parse/ParseFiles/ParseGlob)
-//	Phase 2: Build - Execute the template and make the tree
-//	Phase 3: Diff - Compare with the last tree, return only changes
-//	Phase 4: Render - Write the changes as JSON
-//	Phase 5: Send - Write JSON tree response
-//
-// Caching behavior:
-// - First call: Returns complete tree with static structure ("s" key) and dynamic values
-// - Subsequent calls: Returns only dynamic values that have changed (cache-aware)
-//
-// The optional messages parameter provides context for templates via the lvt namespace.
-// It contains both field validation errors and flash messages (prefixed with "_flash:").
-// Field errors affect ResponseMetadata.Success; flash messages don't.
-func (t *Template) ExecuteUpdates(wr io.Writer, data interface{}, messages ...map[string]string) error {
-	tr := newTrace(t.config.Inspect, "", "Update")
-	if tr == nil {
-		_, err := t.executeUpdates(wr, data, nil, messages...)
-		return err
-	}
-	var buf bytes.Buffer
-	if _, err := t.executeUpdates(&buf, data, tr, messages...); err != nil {
-		return err
-	}
-	return tr.send(buf.Bytes(), func(msg []byte) error { _, err := wr.Write(msg); return err })
-}
-
-// executeUpdates is ExecuteUpdates that also returns the page title when it
-// changed in this render (see buildTreeAndTitle), for the live handler's response. tr
-// gets the record of the update, and is nil without WithInspect.
-func (t *Template) executeUpdates(wr io.Writer, data interface{}, tr *updateTrace, messages ...map[string]string) (*string, error) {
-	if t.program == nil {
-		return nil, fmt.Errorf("template not parsed")
-	}
-	tr.of(t.name)
-
-	var msgMap map[string]string
-	if len(messages) > 0 {
-		msgMap = messages[0]
-	}
-	if msgMap == nil {
-		msgMap = make(map[string]string)
-	}
-
-	// Phase 1: Parse (already completed during New/Parse/ParseFiles/ParseGlob)
-
-	// Phase 2: Build tree structure (includes Phase 3: Diff and Phase 4: Render internally)
-	tree, title, err := t.buildTreeAndTitle(data, msgMap, tr)
-	if err != nil {
-		tr.end()
-		t.metrics.Load().ErrorEncountered()
-		return nil, fmt.Errorf("tree generation failed: %w", err)
-	}
-
-	// Phase 5: Send JSON tree response
-	return title, sendTree(wr, tree)
-}
-
-// =============================================================================
-// Internal Helper Methods (Phase 2: Build)
-// =============================================================================
-
-// retain keeps the new tree as the server copy, and returns what the browser
-// needs: its changes since the last copy, or all of it.
-// Caller must hold t.mu write lock.
-func (t *Template) retain(newTree *treeNode, tr *updateTrace) *treeNode {
-	// The rows of the last tree go at the START of this render. The first
-	// message is the tree itself, so they cannot go before it is sent.
-	diff.TransitionToStreamMode(t.lastTree)
-	if t.lastTree == nil {
-		tr.firstTree()
-		tr.keeps("p2", "")
-		t.lastTree = newTree
-		return newTree
-	}
-	m := t.metrics.Load()
-	start := m.Now()
-	changes := diff.Compare(t.lastTree, newTree, tr.recorder())
-	if m != nil {
-		m.TreeDiffed(time.Since(start))
-		if diff.HTMLChanged(t.lastTree, newTree) {
-			m.FingerprintMismatch()
-		}
-	}
-	if !changes.HasDynamics() {
-		tr.keeps("p3", "")
-		tr.noChange(newTree)
-		return build.NewTreeNode()
-	}
-	t.lastTree = newTree
-	tr.keeps("p4", "")
-	return changes
-}
-
-// newTitle returns the text of the title as the browser shows it, or nil if the
-// session has it already. Caller must hold t.mu write lock.
-func (t *Template) newTitle(source string) *string {
-	if !t.program.Title {
-		return nil
-	}
-	title := strings.Join(strings.Fields(html.UnescapeString(source)), " ")
-	if t.titleSent && title == t.lastTitle {
-		return nil
-	}
-	t.lastTitle, t.titleSent = title, true
-	return &title
-}
-
-// newData is what the template reads in one render.
-func (t *Template) newData(state any, messages map[string]string) *context.Data {
-	lvt := context.NewTemplateContext(messages, t.config.DevMode)
-	lvt.Pending = t.pending
-	lvt.SetUploadRegistry(t.uploadRegistry)
-	return context.NewData(state, lvt)
-}
-
-// =============================================================================
-// Internal Helper Methods (Phase 3: Diff)
-// =============================================================================
-
-// recordTrees records the trees of an update. It runs with WithInspect only, also
-// without a trace, because the next record needs the server copy as JSON.
-// Caller must hold t.mu write lock.
-func (t *Template) recordTrees(tr *updateTrace, changes *treeNode, html string) {
-	old := t.lastTreeJSON
-	if t.lastTree != t.lastTreeOf {
-		t.lastTreeJSON, t.lastTreeOf = treeJSON(t.lastTree), t.lastTree
-	}
-	if tr == nil {
-		return
-	}
-	tr.old = old
-	tr.trees(treeJSON(changes), t.lastTreeJSON, t.lastTree)
-	tr.page(html)
-}
-
-func treeJSON(tree *treeNode) json.RawMessage {
-	b, err := send.MarshalOrderedJSON(tree)
-	if err != nil {
-		return nil
-	}
-	return b
+	_, err := wr.Write(page.Bytes())
+	return err
 }
 
 // =============================================================================
@@ -1663,16 +1398,13 @@ func (t *Template) Handle(controller interface{}, state State, opts ...HandleOpt
 	if t.config.StaticPage {
 		panic("Handle: a WithStaticPage template has no live wrapper; build the live page without it")
 	}
-	if t.program == nil {
-		panic("Handle: the template is not parsed")
-	}
 	// Each page reads a copy of what Inner points to: see cloneStateTyped.
 	value := reflect.Indirect(reflect.ValueOf(state.Inner()))
 	if !value.IsValid() {
 		panic("Handle: the state is nil - use AsState(&YourState{})")
 	}
 	inner := value.Interface()
-	if err := t.program.Prepare(t.newData(inner, nil)); err != nil {
+	if err := t.program.Prepare(t.data(inner, nil, nil, false)); err != nil {
 		panic(fmt.Sprintf("Handle: template %q does not fit its state:\n%v", t.name, err))
 	}
 
@@ -1723,8 +1455,7 @@ func (t *Template) Handle(controller interface{}, state State, opts ...HandleOpt
 	validateLifecycleSignatures(controller, state.Inner())
 
 	limits := session.NewConnectionLimits(mountCfg.MaxConnections, mountCfg.MaxConnectionsPerGroup)
-	// One recorder per template: handlers of the same template share it, and
-	// the template's clones record the render phases into it.
+	// One recorder per template: its handlers and pages share it.
 	var metrics *observe.Metrics
 	var metricsExporter *observe.PrometheusExporter
 	if !t.config.MetricsDisabled {
@@ -1774,7 +1505,6 @@ func (t *Template) Handle(controller interface{}, state State, opts ...HandleOpt
 		ephemeralSweepTTL: sweepTTL,
 		actionGuard:       config.actionGuard,
 		notFoundHandler:   config.notFound,
-		inspect:           t.config.Inspect,
 		shutdownChan:      make(chan struct{}),
 	}
 
@@ -1786,8 +1516,8 @@ func (t *Template) Handle(controller interface{}, state State, opts ...HandleOpt
 		handler.registry.SetDispatchBufferSize(t.config.DispatchBufferSize)
 	}
 
-	// Start periodic sweep of stale HTTP template cache entries
-	go handler.httpTemplateSweepLoop()
+	// Remove the pages of old HTTP sessions from time to time.
+	go handler.httpPageSweepLoop()
 
 	// Start pub/sub subscriber if broadcaster is configured.
 	// Subscribe() must return only after the broadcaster is ready to accept
@@ -1881,58 +1611,14 @@ func WithNotFoundHandler(notFound http.Handler) HandleOption {
 	}
 }
 
-// WithEphemeralSweepTTL sets how long an idle HTTP template cache entry survives
-// in ephemeral mode (state with no lvt:"persist" fields) before the sweep loop
-// evicts it. Defaults to 30 minutes when unset or non-positive. Has no effect in
+// WithEphemeralSweepTTL sets how long the server keeps the page of an idle HTTP
+// session in ephemeral mode (state with no lvt:"persist" fields). Defaults to 30 minutes when unset or non-positive. Has no effect in
 // persistent mode, where eviction follows the SessionStore instead.
 //
-// Eviction runs on a periodic sweep, so an entry may persist up to one sweep
+// Eviction runs on a periodic sweep, so a page may persist up to one sweep
 // interval beyond the TTL; very short TTLs are floored to keep the sweep cheap.
 func WithEphemeralSweepTTL(ttl time.Duration) HandleOption {
 	return func(c *handleConfig) {
 		c.ephemeralSweepTTL = ttl
 	}
-}
-
-// buildTreeAndTitle runs the page once. It returns the changes since the last
-// render, and the page's title text when this render changed it, or it is the
-// session's first render.
-// The title is recorded as sent here, under the same lock as the render, so
-// two renders on one session cannot lose each other's change. A response
-// that is never delivered loses its title as it loses its tree diff.
-func (t *Template) buildTreeAndTitle(data interface{}, messages map[string]string, tr *updateTrace) (*treeNode, *string, error) {
-	m := t.metrics.Load()
-	start := m.Now()
-	out, err := t.program.Update(t.newData(data, messages), tr != nil)
-	if err != nil {
-		tr.failed("p0", err)
-		return nil, nil, err
-	}
-	if m != nil {
-		took := time.Since(start)
-		m.TemplateExecuted(took)
-		m.TreeBuilt(took)
-	}
-
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	changes := t.retain(out.Tree, tr)
-	if t.config.Inspect != nil {
-		t.recordTrees(tr, changes, out.HTML)
-	}
-	return changes, t.newTitle(out.Title), nil
-}
-
-// =============================================================================
-// Phase 5: Send - Response Writing
-// =============================================================================
-
-// sendTree writes a tree as JSON.
-func sendTree(wr io.Writer, tree *treeNode) error {
-	jsonBytes, err := send.MarshalOrderedJSON(tree)
-	if err != nil {
-		return fmt.Errorf("JSON encoding failed: %w", err)
-	}
-	_, err = wr.Write(jsonBytes)
-	return err
 }

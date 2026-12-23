@@ -5,8 +5,8 @@ import (
 	"fmt"
 
 	"github.com/livetemplate/livetemplate/internal/build"
-	"github.com/livetemplate/livetemplate/internal/diff"
 	"github.com/livetemplate/livetemplate/internal/fuzz/mutations"
+	"github.com/livetemplate/livetemplate/internal/keys"
 )
 
 // Violation records a failed invariant check with context for debugging.
@@ -17,7 +17,7 @@ type Violation struct {
 	NewState    any                  // State after mutation
 	OldTree     *build.TreeNode      // Tree before render
 	NewTree     *build.TreeNode      // Tree after render
-	Diff        *build.TreeNode      // Computed diff
+	Message     map[string]any       // What the client gets
 	Mutations   []mutations.Mutation // Mutation sequence that led to failure
 	Seed        int64                // Random seed for reproduction
 }
@@ -32,9 +32,8 @@ func (v *Violation) Error() string {
 // Note: Diff correctness is validated by TypeScript oracle tests (fuzz_ts_oracle_test.go).
 // This verifier focuses on structural invariants that don't require diff application.
 type Verifier struct {
-	seed       int64
-	mutations  []mutations.Mutation
-	violations []Violation
+	seed      int64
+	mutations []mutations.Mutation
 }
 
 // NewVerifier creates a new invariant verifier.
@@ -47,95 +46,30 @@ func (v *Verifier) RecordMutation(m mutations.Mutation) {
 	v.mutations = append(v.mutations, m)
 }
 
-// ClearMutations resets the mutation history.
-func (v *Verifier) ClearMutations() {
-	v.mutations = nil
-}
-
-// GetViolations returns all recorded violations.
-func (v *Verifier) GetViolations() []Violation {
-	return v.violations
-}
-
-// VerifyAll checks all P0 invariants for a render transition.
+// VerifyAll checks one message.
 //
-// Parameters:
-//   - oldState: State before mutation (nil for first render)
-//   - newState: State after mutation
-//   - oldTree: Tree from previous render (nil for first render)
-//   - newTree: Tree from current render
-//   - diffTree: Computed diff between oldTree and newTree
-//   - isFirstRender: True if this is the first render
-//
-// Returns an error if any invariant is violated.
-func (v *Verifier) VerifyAll(
-	oldState, newState any,
-	oldTree, newTree *build.TreeNode,
-	diffTree *build.TreeNode,
-	isFirstRender bool,
-) error {
-	// NOTE: Diff correctness is validated by TypeScript oracle tests (fuzz_ts_oracle_test.go).
-	// The TypeScript oracle uses the production client code as the source of truth.
-
-	// P0: Update Minimality
-	if err := v.VerifyUpdateMinimality(diffTree, isFirstRender); err != nil {
-		return err
+// oldTree and newTree are the full trees before and after it. With no oldTree,
+// VerifyAll does not compare the keys. first is true for the first message of a
+// page, which must have the static HTML.
+func (v *Verifier) VerifyAll(oldTree, newTree *build.TreeNode, message map[string]any, newState any, first bool) error {
+	if first && len(message) > 0 && message["s"] == nil {
+		return v.report(&Violation{Invariant: "UpdateMinimality", Description: "First message has no static HTML", Message: message})
 	}
-
-	// P0: Key Stability
+	if !first && hasRowStatics(message) {
+		return v.report(&Violation{Invariant: "UpdateMinimality", Description: "Message has the static HTML of a row that the client has", Message: message})
+	}
 	if err := v.VerifyKeyStability(oldTree, newTree); err != nil {
 		return err
 	}
-
-	// P1: Tree Structure
 	if err := v.VerifyTreeStructure(newTree); err != nil {
 		return err
 	}
-
-	// P1: No Data Loss (JSON roundtrip)
-	if err := v.VerifyNoDataLoss(newState); err != nil {
-		return err
-	}
-
-	return nil
+	return v.VerifyNoDataLoss(newState)
 }
 
-// VerifyUpdateMinimality checks that updates contain only changed dynamics, not statics.
-//
-// Invariant:
-//   - First render: MUST include statics (client needs them)
-//   - Subsequent updates: MUST NOT include statics (client has them cached)
-func (v *Verifier) VerifyUpdateMinimality(diffTree *build.TreeNode, isFirstRender bool) error {
-	if isFirstRender {
-		// First render must have statics
-		if !treeHasStatics(diffTree) && !isEmptyTree(diffTree) {
-			violation := &Violation{
-				Invariant:   "UpdateMinimality",
-				Description: "First render missing statics",
-				Diff:        diffTree,
-				Mutations:   copyMutations(v.mutations),
-				Seed:        v.seed,
-			}
-			v.violations = append(v.violations, *violation)
-			return violation
-		}
-		return nil
-	}
-
-	// Subsequent updates must NOT have statics (client cached them)
-	if hasUnexpectedStatics(diffTree) {
-		violation := &Violation{
-			Invariant:   "UpdateMinimality",
-			Description: "Update includes unchanged statics (should be stripped)",
-			Diff:        diffTree,
-			Mutations:   copyMutations(v.mutations),
-			Seed:        v.seed,
-		}
-		v.violations = append(v.violations, *violation)
-		return violation
-	}
-
-	return nil
+func (v *Verifier) report(violation *Violation) error {
+	violation.Mutations, violation.Seed = copyMutations(v.mutations), v.seed
+	return violation
 }
 
 // VerifyKeyStability checks that the same list item keeps the same key across renders.
@@ -172,7 +106,6 @@ func (v *Verifier) VerifyKeyStability(oldTree, newTree *build.TreeNode) error {
 						Mutations:   copyMutations(v.mutations),
 						Seed:        v.seed,
 					}
-					v.violations = append(v.violations, *violation)
 					return violation
 				}
 			}
@@ -213,7 +146,6 @@ func verifyTreeStructureRecursive(tree *build.TreeNode, path string, v *Verifier
 				Mutations: copyMutations(v.mutations),
 				Seed:      v.seed,
 			}
-			v.violations = append(v.violations, *violation)
 			return violation
 		}
 	}
@@ -258,7 +190,6 @@ func (v *Verifier) VerifyNoDataLoss(state any) error {
 			Mutations:   copyMutations(v.mutations),
 			Seed:        v.seed,
 		}
-		v.violations = append(v.violations, *violation)
 		return violation
 	}
 
@@ -272,7 +203,6 @@ func (v *Verifier) VerifyNoDataLoss(state any) error {
 			Mutations:   copyMutations(v.mutations),
 			Seed:        v.seed,
 		}
-		v.violations = append(v.violations, *violation)
 		return violation
 	}
 
@@ -284,106 +214,26 @@ func (v *Verifier) VerifyNoDataLoss(state any) error {
 
 // Helper functions
 
-func treeHasStatics(tree *build.TreeNode) bool {
-	if tree == nil {
-		return false
-	}
-	return tree.HasStatics()
-}
-
-func isEmptyTree(tree *build.TreeNode) bool {
-	if tree == nil {
-		return true
-	}
-	return !tree.HasStatics() && !tree.HasDynamics() && !tree.HasRange()
-}
-
-// hasUnexpectedStatics checks if a diff tree contains statics that shouldn't be there.
-// Some statics are expected in updates:
-//   - Range statics when structure changes (e.g., empty→items transition)
-//   - Statics in newly appearing branches (conditional becoming true)
-//
-// But statics should NOT appear for unchanged structures.
-//
-// Note: This check is intentionally lenient. Without access to the old tree,
-// we can't distinguish between:
-//  1. Static-only node for new structure (VALID - needs statics)
-//  2. Static-only node for unchanged structure (INVALID - should be stripped)
-//
-// We err on the side of allowing statics to avoid false positives.
-func hasUnexpectedStatics(tree *build.TreeNode) bool {
-	if tree == nil {
-		return false
-	}
-
-	// Check dynamics for nested statics
-	for _, value := range tree.GetDynamics() {
-		if nested, ok := value.(*build.TreeNode); ok {
-			// Static-only nodes ARE valid in diffs when a conditional becomes true.
-			// The client needs to receive the full structure including statics.
-			// Only flag recursively unexpected statics in nested structures.
-			if hasUnexpectedStatics(nested) {
+// hasRowStatics reports static HTML in the update of a row, in lists of each
+// depth. The client has the template of a row, so an update never repeats it. A
+// part inside the row can be new, and a new row can bring its own HTML.
+func hasRowStatics(v any) bool {
+	switch v := v.(type) {
+	case map[string]any:
+		for key, value := range v {
+			if key != "S" && hasRowStatics(value) { // S has the strings that repeat
 				return true
 			}
 		}
-
-		// Check range operations
-		if ops, ok := value.([]any); ok {
-			for _, op := range ops {
-				if opArray, ok := op.([]any); ok && len(opArray) >= 2 {
-					opType, _ := opArray[0].(string)
-					// Insert, Append, Prepend MAY have statics (for new items).
-					// An update MAY carry statics inside a nested node whose shape
-					// is new (an {{if}} in the item became true), as an ordinary
-					// diff may; never at the item's own level, whose template is
-					// the range's.
-					if opType == "u" && len(opArray) >= 3 {
-						if changes, ok := opArray[2].(map[string]any); ok && updateHasItemStatics(changes) {
-							return true
-						}
-					}
-				}
+	case []any:
+		for _, e := range v {
+			op, ok := e.([]any)
+			if !ok || len(op) < 3 || op[0] != "u" {
+				continue
 			}
-		}
-	}
-
-	return false
-}
-
-// updateHasItemStatics reports item-level statics in a ["u"] payload: at its own
-// level, or in a ["u"] of a nested range op array anywhere inside it (nested range
-// ops follow the same rules as top-level ones; inserts may carry statics).
-func updateHasItemStatics(changes map[string]any) bool {
-	if _, has := changes["s"]; has {
-		return true
-	}
-	var walk func(v any) bool
-	walk = func(v any) bool {
-		switch val := v.(type) {
-		case map[string]any:
-			for _, c := range val {
-				if walk(c) {
-					return true
-				}
+			if changes, ok := op[2].(map[string]any); ok && (changes["s"] != nil || hasRowStatics(changes)) {
+				return true
 			}
-		case []any:
-			for _, e := range val {
-				op, ok := e.([]any)
-				if !ok || len(op) < 3 {
-					continue
-				}
-				if t, _ := op[0].(string); t == "u" {
-					if inner, ok := op[2].(map[string]any); ok && updateHasItemStatics(inner) {
-						return true
-					}
-				}
-			}
-		}
-		return false
-	}
-	for _, v := range changes {
-		if walk(v) {
-			return true
 		}
 	}
 	return false
@@ -476,16 +326,22 @@ func extractItemID(item any) string {
 	return ""
 }
 
-// extractKey extracts the range key from an item using the canonical key
-// extraction logic from the diff package. This checks for auto-generated keys
-// (_k field), key attributes found via statics (id=, data-key=), and falls
-// back to content-based hashing.
+// extractKey returns the key of a row: the key that Build made, the value of the
+// key attribute, or a hash of the values.
 func extractKey(item any, statics []string) string {
-	key, ok := diff.GetItemKey(item, statics)
-	if ok {
-		return key
+	row, ok := item.(*build.TreeNode)
+	if !ok {
+		return ""
 	}
-	return ""
+	if row.AutoKey != "" {
+		return row.AutoKey
+	}
+	if slot, _, ok := keys.FindKeyAttr(statics); ok {
+		if key, ok := row.Dynamics[slot].(string); ok {
+			return key
+		}
+	}
+	return keys.GenerateItemHashFromSlice(row.Dynamics)
 }
 
 func copyMutations(ms []mutations.Mutation) []mutations.Mutation {

@@ -172,17 +172,17 @@ func TestVerdictReadsTheText(t *testing.T) {
 	rec := inspect.NewRecorder(inspect.Info{}, nil)
 	for _, c := range []struct{ value, verdict string }{{"b", inspect.VerdictCorrect}, {"", inspect.VerdictWrong}} {
 		tmpl := Must(Must(New("page", WithInspect(rec))).Parse(`<p>{{.A}}</p><i>{{.B}}</i>`))
-		out, err := tmpl.program.Update(tmpl.newData(map[string]string{"A": "a", "B": "b"}, nil), true)
+		page, tr := tmpl.NewPage(), newTrace(tmpl, "", "x")
+		out, err := page.build(tmpl.data(map[string]string{"A": "a", "B": "b"}, nil, nil, false), tr)
 		if err != nil {
 			t.Fatal(err)
 		}
 		out.Tree.Dynamics[1] = c.value
-		tr := newTrace(rec, "", "x")
-		tmpl.recordTrees(tr, tmpl.retain(out.Tree, tr), out.HTML)
 		shown, err := treeHTML(treeJSON(out.Tree))
 		if err != nil {
 			t.Fatal(err)
 		}
+		page.retain(out, page.diff(out, tr), tr)
 		found, err := samePage(*tr.r.Correct.Value, shown, nil)
 		if err != nil {
 			t.Fatal(err)

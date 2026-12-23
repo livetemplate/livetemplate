@@ -21,9 +21,7 @@ func TestRules(t *testing.T) {
 		}
 		for _, l := range s.Lists {
 			for _, r := range l.Rules {
-				if r.ID != "c0" { // template.go decides it, before it calls Compare
-					want = append(want, Rule{r.ID, r.When, r.Then})
-				}
+				want = append(want, Rule{r.ID, r.When, r.Then})
 			}
 		}
 	}
@@ -120,6 +118,15 @@ func TestDiffRecordsEachRule(t *testing.T) {
 			}
 		})
 	}
+	first := &Recorder{}
+	tree := buildTree(t, rows, list(a))
+	if got := Compare(nil, tree, first); got != tree {
+		t.Errorf("the first tree is %v", got.ToMap())
+	}
+	if d := first.Decisions; len(d) != 1 || d[0].Rule != NoCopy || d[0].At != "Page" || d[0].Code.Func != code["c0"].Func {
+		t.Errorf("the decisions about the first tree are %+v", d)
+	}
+	seen["c0yes"] = true
 	for _, r := range Rules {
 		if !seen[r.ID+"yes"] || r.ID[0] == 'l' && !seen[r.ID+"no"] {
 			t.Errorf("no case has rule %s in each of its answers", r.ID)

@@ -139,18 +139,15 @@ func recursiveUpdateJSON(t *testing.T, t1, t2 fileNode) string {
 // from before to after.
 func updateJSON(t *testing.T, tmpl *Template, before, after any) string {
 	t.Helper()
-	if _, err := buildTree(tmpl, before); err != nil {
+	page := tmpl.NewPage()
+	if _, err := changesTo(page, before); err != nil {
 		t.Fatalf("build before: %v", err)
 	}
-	changes, err := buildTree(tmpl, after)
-	if err != nil {
+	var changes strings.Builder
+	if err := page.Update(&changes, after); err != nil {
 		t.Fatalf("build after: %v", err)
 	}
-	js, err := json.Marshal(changes.ToMap())
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(js)
+	return changes.String()
 }
 
 // itemKeys returns the range-item keys (the "_k" values) of the direct children
@@ -159,11 +156,10 @@ func updateJSON(t *testing.T, tmpl *Template, before, after any) string {
 // that range keying descends through that wrapper.
 func itemKeys(t *testing.T, tmpl *Template, data fileNode) []string {
 	t.Helper()
-	tree, err := buildTree(tmpl, data)
+	m, err := changesTo(tmpl.NewPage(), data)
 	if err != nil {
 		t.Fatalf("build for keys: %v", err)
 	}
-	m := tree.ToMap()
 	root, _ := m["0"].(map[string]interface{})    // the treeNode subtree
 	cond, _ := root["2"].(map[string]interface{}) // the {{if .IsDir}} branch
 	rng, _ := cond["0"].(map[string]interface{})  // the {{range .Children}} node
@@ -336,12 +332,7 @@ func TestRecursiveTemplate_FullDocument_Reactive(t *testing.T) {
 			leaf("sibling.go", "/sibling.go"),
 		)}
 	}
-	if _, err := buildTree(tmpl, mk("g.go")); err != nil {
-		t.Fatalf("first render: %v", err)
-	}
-	update, _ := buildTree(tmpl, mk("g-RENAMED.go"))
-	js, _ := json.Marshal(update.ToMap())
-	s := string(js)
+	s := updateJSON(t, tmpl, mk("g.go"), mk("g-RENAMED.go"))
 	t.Logf("full-doc deep-edit update:\n%s", s)
 	if !strings.Contains(s, "g-RENAMED.go") {
 		t.Errorf("update must carry the renamed deep node:\n%s", s)

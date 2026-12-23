@@ -6,14 +6,14 @@ A line is one row of the [contract](m0b.md#contract), and the judge marks it gre
 
 ## State
 
-Done: M2 on the local branches `m2` (core `d6503270`, client `9d6fa5b`, lvt `6ea8447`, docs `a0014b2`), and seven trials on 2026-12-23. The owner approved this plan on 2026-12-23. Phase A is done (core `169fb322`, lvt `1fd2ff1`), Phase B is done (core `502bcce5`, lvt `3017882`), and Phase C is done. Next: Phase D.
+Done: M2 on the local branches `m2` (core `d6503270`, client `9d6fa5b`, lvt `6ea8447`, docs `a0014b2`), and seven trials on 2026-12-23. The owner approved this plan on 2026-12-23. Phase A is done (core `169fb322`, lvt `1fd2ff1`), Phase B is done (core `502bcce5`, lvt `3017882`), Phase C is done (core `d02f56a5`, lvt `0117f39`, docs `e28c873`), and Phase D is done. Next: Phase E.
 
 | Phase | What | Repos | Lines that turn green | Status |
 |---|---|---|---|---|
 | A | The tests that judge the new engine, and the repairs in lvt that it needs | core, lvt | 0 | ☑ |
 | B | One engine: `html/template` also makes the updates | core, lvt | 0 | ☑ |
 | C | The template reads the state itself | core, lvt, docs | 0 | ☑ |
-| D | One function for the stages, and one type for an open page | core, lvt, docs | 0 | ☐ |
+| D | One function for the stages, and one type for an open page | core, lvt, docs | 0 | ☑ |
 | E | Names of slots, the rules of Compile and Data, the check of Build | core, lvt, docs | 4 | ☐ |
 | F | The public functions, the docs, all suites | core, lvt, docs | 0 | ☐ |
 | G | Land it: GitHub, releases, handcar and tinkerdown | all | 0 | ☐ waits for the owner |
@@ -156,7 +156,7 @@ The number in brackets is the decision. The letter is the phase. The code of the
 - [x] High, C. No method that a template names needs more than one call. A script looked at each method that a template of an app names, in all repos, for a change of its own value, a counter or the time. It found only the toast, which Phase A repaired.
 - [x] Medium, C. The check of names can read the template before core rewrites `$` and `.lvt`. It ran only as a separate program, and not in `Handle`. Go's error text has the rewritten name (`$.State.Titel`), so core must write the original name.
 - [ ] Medium, E. The source and the place of a slot can come from the shape of its body. The trials had this only with two other engines. Each empty list needs its own static HTML for this.
-- [ ] Medium, D. The tests of handcar and lvt that call `Execute` and then `ExecuteUpdates` need only the full tree. Count them before the change.
+- [x] Medium, D. The tests of handcar and lvt that call `Execute` and then `ExecuteUpdates` need only the full tree. There are 2 calls in handcar and 55 in lvt. Each test now makes a page and gives it the first state. Its golden files did not change.
 - [ ] Low, each phase. `git log m3a..origin/main` is empty in each repo after the rebase that starts the phase.
 
 ## Acceptance criteria
@@ -219,13 +219,20 @@ The number in brackets is the decision. The letter is the phase. The code of the
   - A new parse node without a file gives an error with a wrong line. So Compile copies each new node from a small text that it adds to the file of the call.
 
 **Phase D: one function**
-- [ ] `/simplify` on the diff.
-- [ ] `TestUpdateIsTheOnlyPath` (new): an action, a push, an HTTP post and `Page.Update` give the same tree for the same states. `git grep -nE '\b(ParseTemplateToTree|executeUpdates|generateDiffBasedTree)\(' -- '*.go'` finds nothing.
-- [ ] `TestPagesShareNothing` (new, with `-race`): two pages of one template get only their own changes. `TestExecuteKeepsNothing` (new): a page load between two updates changes no byte.
-- [ ] `TestIdlePageKeepsNoRows` (new): after the first update of 1,000 rows, the server copy has no rows. The trial went from 236 KB to 24 KB for each open page.
-- [ ] `TestInspectServerLines` shows the same rules and reasons as at the end of Phase C, without the rule p5, which cannot occur. The rule p1 went with the fallback in Phase B.
-- [ ] `deadcode` finds no function in production code that only tests call, except the two test hooks in `pubsub/redis.go`.
+- [x] `/simplify` on the diff.
+- [x] `TestUpdateIsTheOnlyPath` (new): an action, a push, an HTTP post and `Page.Update` give the same tree for the same states. `git grep -nE '\b(ParseTemplateToTree|executeUpdates|generateDiffBasedTree)\(' -- '*.go'` finds nothing.
+- [x] `TestPagesShareNothing` (new, with `-race`): two pages of one template get only their own changes. `TestExecuteKeepsNothing` (new): a page load between two updates changes no byte. `TestParseKeepsOpenPages` (new): `Parse` does not change an open page.
+- [x] `TestIdlePageKeepsNoRows` (new): after the first update of 1,000 rows, the server copy has no rows. The trial went from 236 KB to 24 KB for each open page.
+- [x] `TestInspectServerLines` shows the same rules and reasons as at the end of Phase C, without the rule p5, which cannot occur. The rule p1 went with the fallback in Phase B.
+- [x] `deadcode` finds no function in production code that only tests call, except the two test hooks in `pubsub/redis.go`.
+- [x] No benchmark is slower than at the end of Phase C, in ten rounds in turns. A page load has 18 allocations and had 27. A small update has 29 and had 31. `testdata/wire` did not change. The suites of lvt, the docs examples and the root package of handcar pass.
 - **Learn:**
+  - A function of `OnRecord` can make a recorded update itself. The old update closed its record while it held the lock of the page, so the two waited for each other. Now `update` closes the record after the lock.
+  - Old tests of the message format could not fail. They looked for a Go type that decoded JSON never has, or read golden files without a call of the library. `TestSpecificationCompliance` and `TestBranchChanges` now compare each message exactly. `TestLiveHandler_MetricsMoveOnRealTraffic` compares exact numbers too.
+  - 61 of 859 tests failed on a planted fault in `compare.go` before the tests moved to `Page`, and 57 of 854 after the move. The difference is only tests that went or got another name.
+  - The allocation gate selects its critical benchmarks by name. The new names `BenchmarkPage_Update` and `BenchmarkPageUpdate` were not in its pattern, nor in that of `make bench-quick`. Both patterns have them now.
+  - The review of the diff found an open page that followed a later `Parse`. The browser then got values in the wrong places. A page now keeps the program that it started with.
+  - The review also found four costs, and this phase leaves them. One metric needs a hash of the page. Two other metrics are now always equal. Each message becomes JSON two times. Diff and Retain both compute the hash of a changed row.
 
 **Phase E: names, rules and the check**
 - [ ] `/simplify` on the diff.
@@ -265,7 +272,7 @@ The number in brackets is the decision. The letter is the phase. The code of the
 - A loop over a number such as 5,000,000,000 can fill the memory, as in `html/template`. Core sets no limit. The docs tell the developer not to use a number from a user.
 - An update reads a channel to its end, so the next update gets an empty list. The docs tell the developer to use a slice.
 - `{{.}}` of the full state now also shows the fields with `json:"-"`. The docs warn about it.
-- The raw push over Redis (`PublishGlobal`, `PublishToGroup`, `PublishToUser`) updates a page from another goroutine, and with a JSON map in place of the state. No app uses it. `Page` keeps its lock for it until M3b.
+- The raw push over Redis (`PublishGlobal`, `PublishToGroup`, `PublishToUser`) updates a page from another goroutine, and with a JSON map in place of the state. No app uses it. `Page` keeps its lock for it until M3b. Two such pushes at the same time can arrive in the wrong order, as before, because the lock ends before the message is in the queue.
 - A row that `{{continue}}` ends inside an open tag gives an update that differs from the page. The template has an open tag with no end, and nothing reports it. Core cannot know which tags the browser closes.
 - A `{{define}}` that is only JavaScript or only the text of an attribute loses the text between `<!--` and `-->`. Core removes comments before it knows where a template is called.
 - The space around a row that `{{continue}}` skips is on the page and not in the update (decision 22). Between inline elements a user can see it: `A B` on the page is `AB` after an update.

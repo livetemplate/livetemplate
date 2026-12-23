@@ -159,7 +159,7 @@ func TestInspectOffSendsSameBytes(t *testing.T) {
 				opts = append(opts, WithInspect(rec))
 			}
 			frames, ws := dialInspectApp(t, ctrl, opts...)
-			if name == "off" && ctrl.h.inspect != nil {
+			if name == "off" && ctrl.h.config.Template.config.Inspect != nil {
 				t.Error("without WithInspect, the handler has a recorder")
 			}
 			n := 0
@@ -353,7 +353,7 @@ func TestInspectRecordsUpload(t *testing.T) {
 	}
 	const raw = `{"action":"upload_complete","upload_name":"avatar","entry_ids":["entry-1"]}`
 	state := &connState{state: persistUploadState{}, messages: map[string]string{}, groupID: "g1"}
-	if err := h.handleUploadComplete(context.Background(), []byte(raw), state, uploads, &session.Connection{GroupID: "g1", Template: tmpl}); err != nil {
+	if err := h.handleUploadComplete(context.Background(), []byte(raw), state, uploads, &session.Connection{GroupID: "g1", Page: tmpl.NewPage()}); err != nil {
 		t.Fatal(err)
 	}
 	r := records(t, rec, 1)[0]

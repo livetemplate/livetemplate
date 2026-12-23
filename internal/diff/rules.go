@@ -9,6 +9,7 @@ type Rule struct{ ID, When, Then string }
 // list x if it needs the full list. The first rule that fits applies. Each rule
 // of list l can apply. List j says which values a changed row sends.
 var (
+	NoCopy       = &Rule{"c0", "The server has no copy to compare with", "send the full tree"}
 	SlotEqual    = &Rule{"c3", "The two values are equal", "send nothing"}
 	SlotLists    = &Rule{"c4", "The old value and the new value are lists", "use the list rules"}
 	SlotHTML     = &Rule{"c5", "The HTML around the values changed", "send this part again"}
@@ -33,7 +34,7 @@ var (
 
 // Rules are the rules above, in the order in which the code tries them.
 var Rules = []*Rule{
-	SlotEqual, SlotLists, SlotHTML, SlotInside, SlotTextPart, SlotValue,
+	NoCopy, SlotEqual, SlotLists, SlotHTML, SlotInside, SlotTextPart, SlotValue,
 	FullRowHTML, FullKeys, FullPlaces, FullInRow, ListsChanges,
 	RowsGone, RowsChanged, RowsNew, RowsOrder,
 	RowHash, RowFull,

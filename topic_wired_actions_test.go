@@ -69,7 +69,7 @@ func TestCompileActionAttributes(t *testing.T) {
 	}
 }
 
-// New compiles the declared names once, and per-session clones share the
+// New compiles the declared names once, and all pages share the
 // wired set Parse built from them.
 func TestNew_WithActionAttributes(t *testing.T) {
 	if _, err := New("test", WithActionAttributes()); err != nil {
@@ -86,11 +86,7 @@ func TestNew_WithActionAttributes(t *testing.T) {
 	if tmpl, err = tmpl.Parse(`<div lvt-x:rating="SetRating"></div>`); err != nil {
 		t.Fatal(err)
 	}
-	clone, err := tmpl.Clone()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !clone.isClientWiredAction("setRating") {
-		t.Error("a clone does not see the declared lvt-x:rating action")
+	if !tmpl.isClientWiredAction("setRating") {
+		t.Error("the template does not see the declared lvt-x:rating action")
 	}
 }

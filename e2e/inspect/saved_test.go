@@ -489,8 +489,9 @@ func TestPageOfARealApp(t *testing.T) {
 	live := startLive(t)
 	rec := live.restart(inspect.Info{}, nil)
 	tmpl := lt.Must(lt.New("orders", lt.WithParseFS(fstest.MapFS{"page.tmpl": {Data: []byte(src.String())}}, "page.tmpl"), lt.WithInspect(rec)))
+	page := tmpl.NewPage()
 	for i := range 3 {
-		if err := tmpl.ExecuteUpdates(io.Discard, map[string]any{"Texts": texts, "Rows": rows}); err != nil {
+		if err := page.Update(io.Discard, map[string]any{"Texts": texts, "Rows": rows}); err != nil {
 			t.Fatal(err)
 		}
 		texts[i], texts[39] = strings.Repeat("long ", 80), fmt.Sprint(i)

@@ -9,7 +9,6 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/livetemplate/livetemplate/internal/build"
 	"github.com/livetemplate/livetemplate/internal/fuzz/app"
 	"github.com/livetemplate/livetemplate/internal/fuzz/invariants"
 	"github.com/livetemplate/livetemplate/internal/fuzz/mutations"
@@ -58,217 +57,6 @@ func TestMain(m *testing.M) {
 	os.Exit(code)
 }
 
-// runAsyncFuzzSessionWithTSOracle runs async fuzz tests using the TypeScript oracle.
-func runAsyncFuzzSessionWithTSOracle(t *testing.T, rng *rand.Rand, seed int64, numCycles int, templateStr string, weights mutations.MutationWeights) {
-	t.Helper()
-
-	oracle := getTSOracle(t)
-
-	tmpl := &Template{
-		templateStr: templateStr,
-	}
-
-	if _, err := tmpl.Parse(templateStr); err != nil {
-		t.Skipf("Template parse error: %v", err)
-	}
-
-	state := app.GenAsyncState(rng)
-
-	verifier := invariants.NewVerifier(seed)
-
-	initialTree, err := treeOf(templateStr, state.ToMap())
-	if err != nil {
-		t.Fatalf("Initial render failed: %v", err)
-	}
-
-	tmpl.lastTree = initialTree
-	initialBuildTree := convertToBuildTree(initialTree)
-	prevBuildTree := initialBuildTree
-	oracleTreeMap := invariants.TreeToMap(initialBuildTree)
-
-	if err := verifier.VerifyAll(nil, state.ToMap(), nil, initialBuildTree, initialBuildTree, true); err != nil {
-		t.Fatalf("First render invariant violation: %v", err)
-	}
-
-	debugMode := true // Set to true to see diff details on error
-
-	for cycle := 0; cycle < numCycles; cycle++ {
-		oldStateMap := state.ToMap()
-
-		mutation := app.GenAsyncMutation(rng, state, weights)
-		if err := app.ApplyAsyncMutation(state, mutation); err != nil {
-			continue
-		}
-
-		newTree, err := treeOf(templateStr, state.ToMap())
-		if err != nil {
-			t.Fatalf("Render failed at cycle %d: %v", cycle, err)
-		}
-
-		diffTree := tmpl.compareTreesAndGetChanges(tmpl.lastTree, newTree)
-		newBuildTree := convertToBuildTree(newTree)
-		diffBuildTree := convertToBuildTree(diffTree)
-
-		// Apply diff using TypeScript oracle
-		// Debug: inspect diffBuildTree before conversion
-		if os.Getenv("DIFF_DEBUG") != "" {
-			debugInspectDiffTree("diffBuildTree", diffBuildTree)
-		}
-		diffMap := onTheWire(t, invariants.TreeToMap(diffBuildTree))
-		if os.Getenv("DIFF_DEBUG") != "" {
-			diffJSON, _ := json.MarshalIndent(diffMap, "", "  ")
-			fmt.Printf("[TEST_DEBUG] diffMap after TreeToMap:\n%s\n", string(diffJSON))
-		}
-		response, err := oracle.ApplyDiffRaw(oracleTreeMap, diffMap)
-		if err != nil {
-			t.Errorf("TypeScript oracle error at cycle %d (seed=%d, mutation=%s): %v", cycle, seed, mutation.Type, err)
-			return
-		}
-
-		// Update oracle tree state for next iteration
-		if response.Tree != nil {
-			if newOracleMap, ok := response.Tree.(map[string]any); ok {
-				oracleTreeMap = newOracleMap
-			}
-		}
-
-		// Compare HTML output - this is what matters for correctness
-		expectedMap := invariants.TreeToMap(newBuildTree)
-		expectedHTML, err := htmlOf(expectedMap)
-		if err != nil {
-			t.Errorf("Failed to render expected tree at cycle %d: %v", cycle, err)
-			return
-		}
-
-		if !htmlEquivalent(response.HTML, expectedHTML) {
-			errMsg := "TypeScript oracle HTML diverged at cycle %d (seed=%d, mutation=%s)\n" +
-				"  Oracle HTML:   %s\n" +
-				"  Expected HTML: %s"
-			if debugMode {
-				diffJSON, _ := json.MarshalIndent(diffMap, "  ", "  ")
-				oracleTreeJSON, _ := json.MarshalIndent(oracleTreeMap, "  ", "  ")
-				errMsg += "\n  Diff sent:\n%s\n  Oracle tree state:\n%s"
-				t.Errorf(errMsg, cycle, seed, mutation.Type,
-					normalizeHTMLForTest(response.HTML), normalizeHTMLForTest(expectedHTML),
-					string(diffJSON), string(oracleTreeJSON))
-			} else {
-				t.Errorf(errMsg, cycle, seed, mutation.Type,
-					normalizeHTMLForTest(response.HTML), normalizeHTMLForTest(expectedHTML))
-			}
-			return
-		}
-
-		if err := verifier.VerifyAll(oldStateMap, state.ToMap(), prevBuildTree, newBuildTree, diffBuildTree, false); err != nil {
-			t.Errorf("Invariant violation at cycle %d (seed=%d): %v", cycle, seed, err)
-			return
-		}
-
-		tmpl.lastTree = newTree
-		prevBuildTree = newBuildTree
-	}
-}
-
-// runModalFuzzSessionWithTSOracle runs modal fuzz tests using the TypeScript oracle.
-func runModalFuzzSessionWithTSOracle(t *testing.T, rng *rand.Rand, seed int64, numCycles int, templateStr string, weights mutations.MutationWeights) {
-	t.Helper()
-
-	oracle := getTSOracle(t)
-
-	tmpl := &Template{
-		templateStr: templateStr,
-	}
-
-	if _, err := tmpl.Parse(templateStr); err != nil {
-		t.Skipf("Template parse error: %v", err)
-	}
-
-	state := app.GenModalState(rng)
-
-	verifier := invariants.NewVerifier(seed)
-
-	initialTree, err := treeOf(templateStr, state.ToMap())
-	if err != nil {
-		t.Fatalf("Initial render failed: %v", err)
-	}
-
-	tmpl.lastTree = initialTree
-	initialBuildTree := convertToBuildTree(initialTree)
-	prevBuildTree := initialBuildTree
-	oracleTreeMap := invariants.TreeToMap(initialBuildTree)
-
-	if err := verifier.VerifyAll(nil, state.ToMap(), nil, initialBuildTree, initialBuildTree, true); err != nil {
-		t.Fatalf("First render invariant violation: %v", err)
-	}
-
-	for cycle := 0; cycle < numCycles; cycle++ {
-		oldStateMap := state.ToMap()
-
-		mutation := app.GenModalMutation(rng, state, weights)
-		if err := app.ApplyModalMutation(state, mutation); err != nil {
-			continue
-		}
-
-		newTree, err := treeOf(templateStr, state.ToMap())
-		if err != nil {
-			t.Fatalf("Render failed at cycle %d: %v", cycle, err)
-		}
-
-		diffTree := tmpl.compareTreesAndGetChanges(tmpl.lastTree, newTree)
-		newBuildTree := convertToBuildTree(newTree)
-		diffBuildTree := convertToBuildTree(diffTree)
-
-		diffMap := onTheWire(t, invariants.TreeToMap(diffBuildTree))
-		response, err := oracle.ApplyDiffRaw(oracleTreeMap, diffMap)
-		if err != nil {
-			t.Errorf("TypeScript oracle error at cycle %d (seed=%d, mutation=%s): %v", cycle, seed, mutation.Type, err)
-			return
-		}
-
-		if response.Tree != nil {
-			if newOracleMap, ok := response.Tree.(map[string]any); ok {
-				oracleTreeMap = newOracleMap
-			}
-		}
-
-		// Compare HTML output - this is what matters for correctness
-		expectedMap := invariants.TreeToMap(newBuildTree)
-		expectedHTML, err := htmlOf(expectedMap)
-		if err != nil {
-			t.Errorf("Failed to render expected tree at cycle %d: %v", cycle, err)
-			return
-		}
-
-		if !htmlEquivalent(response.HTML, expectedHTML) {
-			t.Errorf("TypeScript oracle HTML diverged at cycle %d (seed=%d, mutation=%s)\n"+
-				"  Oracle HTML:   %s\n"+
-				"  Expected HTML: %s",
-				cycle, seed, mutation.Type, normalizeHTMLForTest(response.HTML), normalizeHTMLForTest(expectedHTML))
-			return
-		}
-
-		if err := verifier.VerifyAll(oldStateMap, state.ToMap(), prevBuildTree, newBuildTree, diffBuildTree, false); err != nil {
-			t.Errorf("Invariant violation at cycle %d (seed=%d): %v", cycle, seed, err)
-			return
-		}
-
-		tmpl.lastTree = newTree
-		prevBuildTree = newBuildTree
-	}
-}
-
-// runNestedRangeFuzzSessionWithTSOracle drives the nested-range template (a range
-// whose items each contain nested ranges + conditionals) through the real
-// TypeScript client, comparing the client-applied HTML to the expected render on
-// every cycle. This is the client-application coverage the Go-invariant
-// runNestedRangeFuzzSession lacks — it exercises the per-item ["u", key, <nested
-// ops>] chains the differential range diff now produces for kept-changed
-// nested-range items (previously a full-tree fallback), verifying the client
-// applies them (deepMergeTreeNodes → applyDifferentialOpsToRange) without diverging.
-func runNestedRangeFuzzSessionWithTSOracle(t *testing.T, rng *rand.Rand, seed int64, numMutations int, weights mutations.MutationWeights) {
-	t.Helper()
-	runNestedRangeOracleTemplate(t, rng, seed, numMutations, app.NestedRangeTemplate, weights, true)
-}
-
 // nestedRangeContentHashTemplate mirrors app.NestedRangeTemplate but keys items by
 // data-item (an attribute the diff engine does NOT recognize), so both nesting
 // levels fall to CONTENT-HASH keying instead of stable data-keys. That routes a
@@ -299,101 +87,6 @@ const nestedRangeContentHashTemplate = `<div class="tree-view">
 {{end}}
 </div>`
 
-// stableKeys=false suppresses the KeyStability invariant, which is inherently
-// incompatible with content-hash keys (a content edit changes the item's hash key
-// by design). The oracle HTML comparison and update-minimality checks still run —
-// those are the correctness signals for a content-hash range.
-func runNestedRangeOracleTemplate(t *testing.T, rng *rand.Rand, seed int64, numMutations int, templateStr string, weights mutations.MutationWeights, stableKeys bool) {
-	t.Helper()
-
-	oracle := getTSOracle(t)
-
-	tmpl := &Template{templateStr: templateStr}
-	if _, err := tmpl.Parse(templateStr); err != nil {
-		t.Skipf("Template parse error: %v", err)
-	}
-
-	state := app.GenNestedRangeState(rng)
-	verifier := invariants.NewVerifier(seed)
-
-	initialTree, err := treeOf(templateStr, state.ToMap())
-	if err != nil {
-		t.Fatalf("Initial render failed: %v", err)
-	}
-	tmpl.lastTree = initialTree
-	initialBuildTree := convertToBuildTree(initialTree)
-	prevBuildTree := initialBuildTree
-	oracleTreeMap := invariants.TreeToMap(initialBuildTree)
-
-	if err := verifier.VerifyAll(nil, state.ToMap(), nil, initialBuildTree, initialBuildTree, true); err != nil {
-		t.Fatalf("First render invariant violation: %v", err)
-	}
-
-	for cycle := 0; cycle < numMutations; cycle++ {
-		oldStateMap := state.ToMap()
-
-		mutation := app.GenNestedRangeMutation(rng, state, weights)
-		verifier.RecordMutation(mutation)
-		if err := app.ApplyNestedRangeMutation(state, mutation); err != nil {
-			continue
-		}
-
-		newTree, err := treeOf(templateStr, state.ToMap())
-		if err != nil {
-			t.Fatalf("Render failed at cycle %d: %v", cycle, err)
-		}
-
-		diffTree := tmpl.compareTreesAndGetChanges(tmpl.lastTree, newTree)
-		newBuildTree := convertToBuildTree(newTree)
-		diffBuildTree := convertToBuildTree(diffTree)
-
-		diffMap := onTheWire(t, invariants.TreeToMap(diffBuildTree))
-		response, err := oracle.ApplyDiffRaw(oracleTreeMap, diffMap)
-		if err != nil {
-			t.Errorf("TypeScript oracle error at cycle %d (seed=%d, mutation=%s): %v", cycle, seed, mutation.String(), err)
-			return
-		}
-		if response.Tree != nil {
-			if newOracleMap, ok := response.Tree.(map[string]any); ok {
-				oracleTreeMap = newOracleMap
-			}
-		}
-
-		expectedMap := invariants.TreeToMap(newBuildTree)
-		expectedHTML, err := htmlOf(expectedMap)
-		if err != nil {
-			t.Errorf("Failed to render expected tree at cycle %d: %v", cycle, err)
-			return
-		}
-
-		if !htmlEquivalent(response.HTML, expectedHTML) {
-			diffJSON, _ := json.MarshalIndent(diffMap, "  ", "  ")
-			t.Errorf("TypeScript oracle HTML diverged at cycle %d (seed=%d, mutation=%s)\n"+
-				"  Oracle HTML:   %s\n"+
-				"  Expected HTML: %s\n"+
-				"  Diff sent:\n%s",
-				cycle, seed, mutation.String(),
-				normalizeHTMLForTest(response.HTML), normalizeHTMLForTest(expectedHTML), string(diffJSON))
-			return
-		}
-
-		if stableKeys {
-			if err := verifier.VerifyAll(oldStateMap, state.ToMap(), prevBuildTree, newBuildTree, diffBuildTree, false); err != nil {
-				t.Errorf("Invariant violation at cycle %d (seed=%d): %v", cycle, seed, err)
-				return
-			}
-		} else if err := verifier.VerifyUpdateMinimality(diffBuildTree, false); err != nil {
-			// Content-hash keys are legitimately unstable, so skip KeyStability; the
-			// minimality invariant and the oracle HTML check above still apply.
-			t.Errorf("Minimality violation at cycle %d (seed=%d): %v", cycle, seed, err)
-			return
-		}
-
-		tmpl.lastTree = newTree
-		prevBuildTree = newBuildTree
-	}
-}
-
 // TestFuzzNestedRanges_TSOracle validates that the real TypeScript client correctly
 // applies the diffs produced for nested data-keyed ranges — the per-item ["u"]
 // chains the framework now emits for kept-changed nested-range items. The
@@ -407,7 +100,9 @@ func TestFuzzNestedRanges_TSOracle(t *testing.T) {
 		numMutations := rapid.IntRange(20, 60).Draw(rt, "numMutations")
 
 		rng := rand.New(rand.NewSource(seed))
-		runNestedRangeFuzzSessionWithTSOracle(t, rng, seed, numMutations, weights)
+		session := nestedRangeSession(rng, seed, numMutations, app.NestedRangeTemplate, weights)
+		session.oracle = getTSOracle(t)
+		session.run(t)
 	})
 }
 
@@ -429,7 +124,9 @@ func TestFuzzNestedRanges_UpdateHeavy_TSOracle(t *testing.T) {
 		numMutations := rapid.IntRange(20, 60).Draw(rt, "numMutations")
 
 		rng := rand.New(rand.NewSource(seed))
-		runNestedRangeFuzzSessionWithTSOracle(t, rng, seed, numMutations, weights)
+		session := nestedRangeSession(rng, seed, numMutations, app.NestedRangeTemplate, weights)
+		session.oracle = getTSOracle(t)
+		session.run(t)
 	})
 }
 
@@ -448,14 +145,10 @@ func TestFuzzNestedRangesContentHash_TSOracle(t *testing.T) {
 		numMutations := rapid.IntRange(20, 60).Draw(rt, "numMutations")
 
 		rng := rand.New(rand.NewSource(seed))
-		runNestedRangeOracleTemplate(t, rng, seed, numMutations, nestedRangeContentHashTemplate, weights, false)
+		session := nestedRangeSession(rng, seed, numMutations, nestedRangeContentHashTemplate, weights)
+		session.oracle, session.hashKeys = getTSOracle(t), true
+		session.run(t)
 	})
-}
-
-// htmlEquivalent compares two HTML strings for semantic equivalence.
-// It normalizes whitespace and handles minor formatting differences.
-func htmlEquivalent(a, b string) bool {
-	return normalizeHTMLForTest(a) == normalizeHTMLForTest(b)
 }
 
 // normalizeHTMLForTest normalizes HTML for comparison.
@@ -496,7 +189,9 @@ func TestFuzzAsyncLoading_TSOracle(t *testing.T) {
 		numCycles := rapid.IntRange(15, 40).Draw(rt, "numCycles")
 
 		rng := rand.New(rand.NewSource(seed))
-		runAsyncFuzzSessionWithTSOracle(t, rng, seed, numCycles, app.AsyncTemplate, mutations.AsyncWeights)
+		session := asyncSession(rng, seed, numCycles, app.AsyncTemplate, mutations.AsyncWeights)
+		session.oracle = getTSOracle(t)
+		session.run(t)
 	})
 }
 
@@ -519,7 +214,9 @@ func TestFuzzAsyncItemStates_TSOracle(t *testing.T) {
 		numCycles := rapid.IntRange(20, 50).Draw(rt, "numCycles")
 
 		rng := rand.New(rand.NewSource(seed))
-		runAsyncFuzzSessionWithTSOracle(t, rng, seed, numCycles, app.AsyncTemplate, weights)
+		session := asyncSession(rng, seed, numCycles, app.AsyncTemplate, weights)
+		session.oracle = getTSOracle(t)
+		session.run(t)
 	})
 }
 
@@ -542,7 +239,9 @@ func TestFuzzAsyncOptimistic_TSOracle(t *testing.T) {
 		numCycles := rapid.IntRange(20, 50).Draw(rt, "numCycles")
 
 		rng := rand.New(rand.NewSource(seed))
-		runAsyncFuzzSessionWithTSOracle(t, rng, seed, numCycles, app.AsyncTemplate, weights)
+		session := asyncSession(rng, seed, numCycles, app.AsyncTemplate, weights)
+		session.oracle = getTSOracle(t)
+		session.run(t)
 	})
 }
 
@@ -551,16 +250,6 @@ func TestFuzzAsyncOptimistic_TSOracle(t *testing.T) {
 // must correctly handle the combined structural changes by falling back to full tree
 // replacement when the insertion pattern is too complex.
 func TestCloseAllModalBug_TSOracle(t *testing.T) {
-	oracle := getTSOracle(t)
-
-	tmpl := &Template{
-		templateStr: app.ModalTemplate,
-	}
-
-	if _, err := tmpl.Parse(app.ModalTemplate); err != nil {
-		t.Fatalf("Template parse error: %v", err)
-	}
-
 	// Create initial state with 6 modals (mix of open and closed)
 	// This reproduces the issue where 4 modals change from open to closed,
 	// causing their content-based keys to change simultaneously.
@@ -576,52 +265,10 @@ func TestCloseAllModalBug_TSOracle(t *testing.T) {
 		ActivePanel: "bottom",
 	}
 
-	// First render
-	initialTree, err := treeOf(app.ModalTemplate, state.ToMap())
-	if err != nil {
-		t.Fatalf("Initial render failed: %v", err)
-	}
-
-	tmpl.lastTree = initialTree
-	initialBuildTree := convertToBuildTree(initialTree)
-	oracleTreeMap := invariants.TreeToMap(initialBuildTree)
-
-	// Apply close_all mutation - this closes all 4 open modals simultaneously
-	mutation := mutations.Mutation{Type: mutations.MutCloseAll}
-	if err := app.ApplyModalMutation(state, mutation); err != nil {
-		t.Fatalf("Failed to apply mutation: %v", err)
-	}
-
-	// Render after close_all
-	newTree, err := treeOf(app.ModalTemplate, state.ToMap())
-	if err != nil {
-		t.Fatalf("Render after close_all failed: %v", err)
-	}
-
-	diffTree := tmpl.compareTreesAndGetChanges(tmpl.lastTree, newTree)
-	newBuildTree := convertToBuildTree(newTree)
-	diffBuildTree := convertToBuildTree(diffTree)
-
-	diffMap := onTheWire(t, invariants.TreeToMap(diffBuildTree))
-	response, err := oracle.ApplyDiffRaw(oracleTreeMap, diffMap)
-	if err != nil {
-		t.Errorf("TypeScript oracle error: %v", err)
-		return
-	}
-
-	// Compare HTML output - all 6 modal indicators should be present
-	expectedMap := invariants.TreeToMap(newBuildTree)
-	expectedHTML, err := htmlOf(expectedMap)
-	if err != nil {
-		t.Errorf("Failed to render expected tree: %v", err)
-		return
-	}
-
-	if !htmlEquivalent(response.HTML, expectedHTML) {
-		diffJSON, _ := json.MarshalIndent(diffMap, "", "  ")
-		t.Errorf("HTML mismatch after close_all!\nOracle:   %s\nExpected: %s\nDiff sent:\n%s",
-			normalizeHTMLForTest(response.HTML), normalizeHTMLForTest(expectedHTML), string(diffJSON))
-	}
+	fuzzSession{template: app.ModalTemplate, steps: 1, oracle: getTSOracle(t), state: func() any { return state.ToMap() }, change: func() []mutations.Mutation {
+		m := mutations.Mutation{Type: mutations.MutCloseAll}
+		return one(m, app.ApplyModalMutation(state, m))
+	}}.run(t)
 }
 
 // TestFuzzModalUpdateWhileOpen_TSOracle tests modal updates using TypeScript oracle.
@@ -648,64 +295,26 @@ func TestFuzzModalUpdateWhileOpen_TSOracle(t *testing.T) {
 		numCycles := rapid.IntRange(20, 50).Draw(rt, "numCycles")
 
 		rng := rand.New(rand.NewSource(seed))
-		runModalFuzzSessionWithTSOracle(t, rng, seed, numCycles, app.ModalTemplate, weights)
+		session := modalSession(rng, seed, numCycles, app.ModalTemplate, weights)
+		session.oracle = getTSOracle(t)
+		session.run(t)
 	})
 }
 
-// debugInspectDiffTree inspects a diff tree structure for debugging.
-func debugInspectDiffTree(label string, tree *build.TreeNode) {
-	fmt.Printf("[TEST_DEBUG] === %s ===\n", label)
-	if tree == nil {
-		fmt.Println("[TEST_DEBUG] tree is nil")
-		return
-	}
-	fmt.Printf("[TEST_DEBUG] HasStatics: %v\n", tree.HasStatics())
-	fmt.Printf("[TEST_DEBUG] HasDynamics: %v\n", tree.HasDynamics())
-	fmt.Printf("[TEST_DEBUG] HasRange: %v\n", tree.HasRange())
+// htmlEquivalent compares two HTML texts without their white space.
+func htmlEquivalent(a, b string) bool { return normalizeHTMLForTest(a) == normalizeHTMLForTest(b) }
 
-	// Inspect dynamics
-	for k, v := range tree.GetDynamics() {
-		debugInspectValue(k, v, 1)
-	}
-}
-
-// debugInspectValue recursively inspects a value.
-func debugInspectValue(key string, value interface{}, depth int) {
-	indent := strings.Repeat("  ", depth)
-	switch val := value.(type) {
-	case *build.TreeNode:
-		fmt.Printf("[TEST_DEBUG] %skey=%s: *build.TreeNode hasStatics=%v statics=%v\n",
-			indent, key, val.HasStatics(), val.Statics)
-		for k, v := range val.GetDynamics() {
-			debugInspectValue(k, v, depth+1)
-		}
-	case []interface{}:
-		fmt.Printf("[TEST_DEBUG] %skey=%s: []interface{} len=%d\n", indent, key, len(val))
-		for i, item := range val {
-			debugInspectValue(fmt.Sprintf("[%d]", i), item, depth+1)
-		}
-	case map[string]interface{}:
-		fmt.Printf("[TEST_DEBUG] %skey=%s: map[string]interface{}\n", indent, key)
-		for k, v := range val {
-			debugInspectValue(k, v, depth+1)
-		}
-	default:
-		fmt.Printf("[TEST_DEBUG] %skey=%s: type=%T value=%v\n", indent, key, val, val)
-	}
-}
-
-// onTheWire returns a diff as a client receives it: JSON, with repeated
-// statics interned into the message's "S" table the way the live handler
-// sends it, so the oracle exercises the client's expand step on every diff.
-func onTheWire(t testing.TB, diff map[string]interface{}) map[string]interface{} {
+// onTheWire is the tree with the repeated static HTML in one table, as the live
+// handler sends it.
+func onTheWire(t testing.TB, tree map[string]any) map[string]any {
 	t.Helper()
-	b, err := json.Marshal(diff)
+	b, err := json.Marshal(tree)
 	if err != nil {
-		t.Fatalf("marshal diff: %v", err)
+		t.Fatal(err)
 	}
-	var wire map[string]interface{}
+	var wire map[string]any
 	if err := json.Unmarshal(b, &wire); err != nil {
-		t.Fatalf("unmarshal diff: %v", err)
+		t.Fatal(err)
 	}
 	send.InternStatics(wire)
 	return wire

@@ -57,8 +57,7 @@ func TestClientURLsPointAtBundleFiles(t *testing.T) {
 // TestClientURLTemplateFuncsRender is the end-to-end proof of the consumption
 // path: a full-HTML document can reference lvtClientScriptURL / lvtClientStyleURL
 // with no per-app State field or Funcs registration, and they render the pinned
-// URLs. It renders through a Clone because production renders through per-session
-// clones — a master-only render would pass even if Clone dropped the seeded funcs.
+// URLs.
 func TestClientURLTemplateFuncsRender(t *testing.T) {
 	const doc = `<!DOCTYPE html><html><head>` +
 		`<link rel="stylesheet" href="{{lvtClientStyleURL}}">` +
@@ -73,13 +72,9 @@ func TestClientURLTemplateFuncsRender(t *testing.T) {
 	if _, err := master.Parse(doc); err != nil {
 		t.Fatalf("parse referencing framework funcs: %v", err)
 	}
-	clone, err := master.Clone()
-	if err != nil {
-		t.Fatalf("Clone: %v", err)
-	}
 
 	var buf bytes.Buffer
-	if err := clone.Execute(&buf, nil); err != nil {
+	if err := master.Execute(&buf, nil); err != nil {
 		t.Fatalf("Execute: %v", err)
 	}
 	html := buf.String()
@@ -112,13 +107,9 @@ func TestClientURLTemplateFuncsAreOverridable(t *testing.T) {
 	if _, err := master.Parse(doc); err != nil {
 		t.Fatalf("parse with overridden func: %v", err)
 	}
-	clone, err := master.Clone()
-	if err != nil {
-		t.Fatalf("Clone: %v", err)
-	}
 
 	var buf bytes.Buffer
-	if err := clone.Execute(&buf, nil); err != nil {
+	if err := master.Execute(&buf, nil); err != nil {
 		t.Fatalf("Execute: %v", err)
 	}
 	html := buf.String()

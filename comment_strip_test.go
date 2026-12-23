@@ -6,21 +6,22 @@ import (
 	"testing"
 )
 
-// TestExecuteUpdates_StripsHTMLComments is the regression test for #468: HTML
+// TestPageUpdate_StripsHTMLComments is the regression test for #468: HTML
 // comments must not survive into the static segments shipped to the client,
 // matching html/template (which strips them during its escape pass). This is
 // the issue's own repro promoted to an assertion.
-func TestExecuteUpdates_StripsHTMLComments(t *testing.T) {
+func TestPageUpdate_StripsHTMLComments(t *testing.T) {
 	const src = `<div><!-- SECRET-HTML-COMMENT -->{{.X}}{{/* SECRET-TMPL-COMMENT */}}</div>`
 
 	tmpl := Must(New("cmt"))
 	if _, err := tmpl.Parse(src); err != nil {
 		t.Fatalf("Parse() failed: %v", err)
 	}
+	page := tmpl.NewPage()
 
 	var buf bytes.Buffer
-	if err := tmpl.ExecuteUpdates(&buf, map[string]any{"X": "hi"}); err != nil {
-		t.Fatalf("ExecuteUpdates() failed: %v", err)
+	if err := page.Update(&buf, map[string]any{"X": "hi"}); err != nil {
+		t.Fatalf("Update() failed: %v", err)
 	}
 
 	out := buf.String()
@@ -32,20 +33,21 @@ func TestExecuteUpdates_StripsHTMLComments(t *testing.T) {
 	}
 }
 
-// TestExecuteUpdates_PreservesCommentLikeAttributeValue guards against the
+// TestPageUpdate_PreservesCommentLikeAttributeValue guards against the
 // over-eager-regex failure mode: comment-like text inside an attribute value is
 // real content and must be preserved.
-func TestExecuteUpdates_PreservesCommentLikeAttributeValue(t *testing.T) {
+func TestPageUpdate_PreservesCommentLikeAttributeValue(t *testing.T) {
 	const src = `<div title="<!-- not a comment -->">{{.X}}</div>`
 
 	tmpl := Must(New("attr"))
 	if _, err := tmpl.Parse(src); err != nil {
 		t.Fatalf("Parse() failed: %v", err)
 	}
+	page := tmpl.NewPage()
 
 	var buf bytes.Buffer
-	if err := tmpl.ExecuteUpdates(&buf, map[string]any{"X": "hi"}); err != nil {
-		t.Fatalf("ExecuteUpdates() failed: %v", err)
+	if err := page.Update(&buf, map[string]any{"X": "hi"}); err != nil {
+		t.Fatalf("Update() failed: %v", err)
 	}
 
 	if !strings.Contains(buf.String(), "not a comment") {
@@ -89,12 +91,12 @@ func TestParse_DefineInsideComment_NotResolved(t *testing.T) {
 	}
 }
 
-// TestExecuteUpdates_CommentMarkerInsideAction guards the regression where a
+// TestPageUpdate_CommentMarkerInsideAction guards the regression where a
 // literal `<!--` inside a {{...}} action was mistaken for an HTML comment: the
 // first form silently dropped the action's output, the latter two failed to
 // parse. All must round-trip like html/template (which never strips inside an
 // action).
-func TestExecuteUpdates_CommentMarkerInsideAction(t *testing.T) {
+func TestPageUpdate_CommentMarkerInsideAction(t *testing.T) {
 	cases := []struct {
 		name string
 		src  string
@@ -109,9 +111,10 @@ func TestExecuteUpdates_CommentMarkerInsideAction(t *testing.T) {
 			if _, err := tmpl.Parse(c.src); err != nil {
 				t.Fatalf("Parse() failed (should be valid like on stdlib): %v", err)
 			}
+			page := tmpl.NewPage()
 			var buf bytes.Buffer
-			if err := tmpl.ExecuteUpdates(&buf, map[string]any{"X": "hi", "Sep": "<!--"}); err != nil {
-				t.Fatalf("ExecuteUpdates() failed: %v", err)
+			if err := page.Update(&buf, map[string]any{"X": "hi", "Sep": "<!--"}); err != nil {
+				t.Fatalf("Update() failed: %v", err)
 			}
 		})
 	}

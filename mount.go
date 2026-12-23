@@ -183,9 +183,8 @@ type LiveHandler interface {
 	Func() http.HandlerFunc
 }
 
-// defaultEphemeralSweepTTL is how long idle HTTP template cache entries survive in
-// ephemeral mode before being evicted by the sweep loop, unless overridden via
-// WithEphemeralSweepTTL. 30 minutes balances memory reclamation for abandoned
+// defaultEphemeralSweepTTL is how long the server keeps the page of an idle HTTP
+// session in ephemeral mode, unless overridden via WithEphemeralSweepTTL. 30 minutes balances memory reclamation for abandoned
 // sessions vs keeping diff baselines alive for active users between interactions
 // (e.g., reading a page before submitting a form).
 const defaultEphemeralSweepTTL = 30 * time.Minute
@@ -238,11 +237,11 @@ type liveHandler struct {
 	metricsExporter *observe.PrometheusExporter // nil when metrics are disabled
 	tempFileManager uploadTempFileManager
 	needsStreaming  bool     // true if any field needs the streaming multipart path: Proxied or Volume-with-Dir (static, computed at Handle)
-	httpTemplates   sync.Map // groupID → *httpTemplateCacheEntry (cached for HTTP POST diff optimization)
+	httpPages       sync.Map // groupID → *httpPage (what the browser shows, for the answer to a POST)
 	httpLastPaths   sync.Map // groupID → string (last served request path, for detecting URL changes)
 	pendingMessages sync.Map // groupID → *pendingMessages (messages an HTTP response showed, for the WebSocket connect that follows)
 
-	// ephemeralSweepTTL is the idle TTL for HTTP template cache entries in
+	// ephemeralSweepTTL is the idle TTL for the pages of HTTP sessions in
 	// ephemeral mode (no persist fields). Always positive; defaults to
 	// defaultEphemeralSweepTTL.
 	ephemeralSweepTTL time.Duration
@@ -253,9 +252,6 @@ type liveHandler struct {
 	// notFoundHandler answers the handler's 404s (WithNotFoundHandler).
 	notFoundHandler http.Handler
 
-	// inspect records each update (WithInspect). nil = off.
-	inspect *inspect.Recorder
-
 	// Graceful shutdown state
 	shutdownTimeout time.Duration // WithShutdownTimeout; 0 = only Shutdown's context bounds the wait
 	shutdownOnce    sync.Once
@@ -264,12 +260,11 @@ type liveHandler struct {
 	isShutdown      atomic.Bool
 }
 
-// httpTemplateCacheEntry wraps a cached Template with a mutex.
-// Concurrent HTTP requests for the same groupID (e.g., multiple tabs)
-// must serialize template operations to avoid data races on lastTree/lastData.
-type httpTemplateCacheEntry struct {
+// httpPage is the page of a session group that sends its actions over HTTP. The
+// tabs of one browser share it, so mu lets one request at a time use it.
+type httpPage struct {
 	mu           sync.Mutex
-	tmpl         *Template
+	page         *Page
 	lastAccessed atomic.Int64 // unix timestamp, for time-based eviction in ephemeral mode
 }
 
@@ -620,17 +615,6 @@ func (h *liveHandler) handleWebSocket(w http.ResponseWriter, r *http.Request) {
 		slog.String("remote_addr", r.RemoteAddr),
 		slog.Int64("active_connections", h.limits.ActiveConnections()))
 
-	// Clone template for this connection to avoid state conflicts
-	// Each WebSocket connection needs its own template instance because
-	// ExecuteUpdates() tracks state (lastTree, lastData, etc.)
-	connTmpl, err := h.config.Template.Clone()
-	if err != nil {
-		slog.Error("Failed to clone template",
-			slog.String("component", "live_handler"),
-			slog.Any("error", err))
-		return
-	}
-
 	// Get or create state for this session group.
 	// If persist fields exist, try to restore them from SessionStore.
 	// Otherwise, always start with a fresh clone (ephemeral).
@@ -661,7 +645,8 @@ func (h *liveHandler) handleWebSocket(w http.ResponseWriter, r *http.Request) {
 
 	// Initialize upload registry for this connection
 	uploadRegistry := h.newUploadRegistry()
-	connTmpl.SetUploadRegistry(uploadRegistry)
+	page := h.config.Template.NewPage()
+	page.uploads = uploadRegistry
 
 	// Create Connection and register in registry
 	// A deep copy, so a ConnectRequest that an app keeps after the
@@ -669,22 +654,22 @@ func (h *liveHandler) handleWebSocket(w http.ResponseWriter, r *http.Request) {
 	upgrade := r.Clone(context.Background())
 	upgrade.Body = http.NoBody
 	connection := &session.Connection{
-		Conn:     conn,
-		GroupID:  groupID,
-		UserID:   userID,
-		Template: connTmpl,
-		State:    typedState, // typed state for peer-fan-out
-		Uploads:  uploadRegistry,
-		Request:  upgrade,
-		Serial:   lastConnection.Add(1),
+		Conn:    conn,
+		GroupID: groupID,
+		UserID:  userID,
+		Page:    page,
+		State:   typedState, // typed state for peer-fan-out
+		Uploads: uploadRegistry,
+		Request: upgrade,
+		Serial:  lastConnection.Add(1),
 	}
 
 	h.registry.Register(connection, h.config.wsBufferSize)
 	registered = true
 	defer func() {
 		h.registry.Unregister(connection)
-		if h.inspect != nil {
-			h.inspect.Gone(socketName(connection.Serial))
+		if h.config.Template.config.Inspect != nil {
+			h.config.Template.config.Inspect.Gone(socketName(connection.Serial))
 		}
 		// Logged after Unregister, so the count leaves this connection out (#585).
 		slog.Info("Client disconnected",
@@ -894,9 +879,8 @@ func (h *liveHandler) handleWebSocket(w http.ResponseWriter, r *http.Request) {
 	defer callOnDisconnect(h.config.Controller)
 
 	// Send initial tree
-	var buf bytes.Buffer
-	tr := newTrace(h.inspect, "websocket", "First tree").on(connection.Serial)
-	responseBytes, err := h.renderUpdate(&buf, connTmpl, connSt.state, connSt.getMessages(), &ResponseMetadata{
+	tr := newTrace(h.config.Template, "websocket", "First tree").on(connection.Serial)
+	responseBytes, err := page.update(connSt.state, connSt.getMessages(), &ResponseMetadata{
 		Success:      !connSt.hasErrors(),
 		Errors:       connSt.getErrorsOnly(),
 		Capabilities: h.config.Capabilities,
@@ -1044,7 +1028,7 @@ eventLoop:
 
 			// Route forms without explicit action to the conventional Submit() method.
 			applyDefaultAction(&msg)
-			tr := newTrace(h.inspect, "websocket", "").on(connection.Serial).asks(msg, rm.data, len(rm.data))
+			tr := newTrace(h.config.Template, "websocket", "").on(connection.Serial).asks(msg, rm.data, len(rm.data))
 
 			// Clear previous errors
 			connSt.clearErrors()
@@ -1061,7 +1045,7 @@ eventLoop:
 			actionCtx = actionCtx.WithUploads(uploadRegistry)
 			actionCtx = actionCtx.WithFlashSetter(connSt)
 			actionCtx = actionCtx.WithSession(newLocalSession(h, groupID))
-			if schema := connTmpl.formSchema; schema != nil {
+			if schema := h.config.Template.formSchema; schema != nil {
 				actionCtx = actionCtx.WithFormSchema(schema)
 			}
 
@@ -1101,10 +1085,10 @@ eventLoop:
 			}
 
 			// Set .lvt.Pending for this render: true when the action registered Async work.
-			connTmpl.pending = len(actionCtx.pendingAsync) > 0
+			page.pending.Store(len(actionCtx.pendingAsync) > 0)
 
 			// Generate tree update
-			responseBytes, err := h.renderUpdate(&buf, connTmpl, connSt.state, connSt.getMessages(), &ResponseMetadata{
+			responseBytes, err := page.update(connSt.state, connSt.getMessages(), &ResponseMetadata{
 				Success: !connSt.hasErrors(),
 				Errors:  connSt.getErrorsOnly(),
 				Action:  msg.Action,
@@ -1348,7 +1332,7 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if h.inspect != nil && r.Method == http.MethodPost && r.Header.Get("X-Lvt-Inspect") != "" {
+	if h.config.Template.config.Inspect != nil && r.Method == http.MethodPost && r.Header.Get("X-Lvt-Inspect") != "" {
 		if answer, err := io.ReadAll(io.LimitReader(r.Body, inspect.MaxAnswer+1)); err == nil {
 			h.answers(sessionName(groupID, r.URL.Path), answer)
 		}
@@ -1392,7 +1376,7 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		isNewSession = true
-		h.httpTemplates.Delete(groupID)
+		h.httpPages.Delete(groupID)
 		slog.Debug("Refreshing session for new URL path",
 			slog.String("component", "live_handler"),
 			slog.String("group_id", groupID),
@@ -1414,14 +1398,14 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		if h.persistable == nil {
 			// No persist fields — ephemeral mode.
-			// On GET, delete cached template so first render sends full statics.
+			// On GET, delete the page, so that the first message sends full statics.
 			// On POST, keep cache so responses are incremental diffs.
 			if r.Method == http.MethodGet {
-				h.httpTemplates.Delete(groupID)
+				h.httpPages.Delete(groupID)
 			}
 		} else {
 			isNewSession = true
-			h.httpTemplates.Delete(groupID)
+			h.httpPages.Delete(groupID)
 			slog.Info("Created new session group",
 				slog.String("component", "live_handler"),
 				slog.String("group_id", groupID))
@@ -1533,22 +1517,16 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodGet {
 		if wantsJSON(r) {
 			// JS client in HTTP mode: return initial tree as JSON
-			httpTmpl, cloneErr := h.config.Template.Clone()
-			if cloneErr != nil {
-				http.Error(w, "Failed to clone template", http.StatusInternalServerError)
-				return
-			}
-
-			h.writeUpdate(w, httpTmpl, connSt, &ResponseMetadata{
+			writeUpdate(w, h.config.Template.NewPage(), connSt, &ResponseMetadata{
 				Success:      true,
 				Capabilities: h.config.Capabilities,
 				Attributes:   h.config.Attributes,
-			}, newTrace(h.inspect, "http", "First tree").onSession(groupID, r.URL.Path))
+			}, newTrace(h.config.Template, "http", "First tree").onSession(groupID, r.URL.Path))
 			return
 		}
 
 		// Browser: return initial HTML page
-		writePage(w, h.config.Template, connSt.state, connSt.getMessages())
+		writePage(w, h.config.Template, connSt.state, connSt.getMessages(), nil)
 		return
 	}
 
@@ -1726,7 +1704,7 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 	} else {
 		// Parse message
 		var err error
-		if h.inspect != nil {
+		if h.config.Template.config.Inspect != nil {
 			msg, body, err = parseAndCopyAction(r)
 		} else {
 			msg, err = parseActionFromHTTP(r)
@@ -1825,7 +1803,7 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	tr := newTrace(h.inspect, "http", "").onSession(groupID, r.URL.Path).asks(msg, body, max(int(r.ContentLength), len(body)))
+	tr := newTrace(h.config.Template, "http", "").onSession(groupID, r.URL.Path).asks(msg, body, max(int(r.ContentLength), len(body)))
 
 	// Merge query params with form data (form data takes precedence)
 	mergedData := send.MergeData(queryData, msg.Data)
@@ -1873,37 +1851,6 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 		ts.persist(r.Context())
 	}
 
-	// Get or create cached template for this session group.
-	// Unlike WebSocket (which keeps a clone per connection), HTTP needs
-	// a cache keyed by groupID so that subsequent POSTs can produce
-	// diffs against the previous tree instead of full renders.
-	// A per-entry mutex serializes concurrent requests for the same group
-	// (e.g., multiple browser tabs) to avoid data races on template state.
-	var entry *httpTemplateCacheEntry
-	if cached, ok := h.httpTemplates.Load(groupID); ok {
-		entry = cached.(*httpTemplateCacheEntry)
-	} else {
-		cloned, cloneErr := h.config.Template.Clone()
-		if cloneErr != nil {
-			http.Error(w, "Failed to clone template", http.StatusInternalServerError)
-			return
-		}
-		newEntry := &httpTemplateCacheEntry{tmpl: cloned}
-		newEntry.lastAccessed.Store(time.Now().Unix())
-		if existing, loaded := h.httpTemplates.LoadOrStore(groupID, newEntry); loaded {
-			entry = existing.(*httpTemplateCacheEntry)
-		} else {
-			entry = newEntry
-		}
-	}
-	if h.persistable == nil {
-		entry.lastAccessed.Store(time.Now().Unix())
-	}
-	entry.mu.Lock()
-	defer entry.mu.Unlock()
-	httpTmpl := entry.tmpl
-	httpTmpl.SetUploadRegistry(uploadRegistry)
-
 	if actionErr == nil {
 		h.processTopicPublishes(nil, actionCtx.pendingTopicPublishes())
 	}
@@ -1929,9 +1876,11 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 		if connSt.hasErrors() {
 			// Validation errors: re-render page with errors inline (no redirect)
 			messages := connSt.getMessages()
-			if !writePage(w, httpTmpl, connSt.state, messages) {
+			if !writePage(w, h.config.Template, connSt.state, messages, uploadRegistry) {
 				return
 			}
+			// The browser now shows this page, and not the last update.
+			h.httpPages.Delete(groupID)
 			// Flash messages are preserved so they show in the re-rendered page,
 			// and every message is kept for the page's WebSocket connect.
 			h.parkPendingMessages(groupID, messages)
@@ -1955,8 +1904,16 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// JS client: return JSON tree update (existing behavior)
-	h.writeUpdate(w, httpTmpl, connSt, &ResponseMetadata{
+	// The page of this session group. Its mutex puts the requests of one group
+	// in order.
+	cached, _ := h.httpPages.LoadOrStore(groupID, &httpPage{page: h.config.Template.NewPage()})
+	entry := cached.(*httpPage)
+	entry.lastAccessed.Store(time.Now().Unix())
+	entry.mu.Lock()
+	defer entry.mu.Unlock()
+	entry.page.uploads = uploadRegistry
+
+	writeUpdate(w, entry.page, connSt, &ResponseMetadata{
 		Success: !connSt.hasErrors(),
 		Errors:  connSt.getErrorsOnly(),
 		Action:  msg.Action,
@@ -1965,9 +1922,9 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 
 // writePage answers a request with the full page, or with an error if the page has
 // one. A browser that is gone is no error of the page.
-func writePage(w http.ResponseWriter, tmpl *Template, state any, messages map[string]string) bool {
+func writePage(w http.ResponseWriter, tmpl *Template, state any, messages map[string]string, uploads uploadRegistry) bool {
 	var page bytes.Buffer
-	if err := tmpl.Execute(&page, state, messages); err != nil {
+	if err := tmpl.execute(&page, state, messages, uploads); err != nil {
 		renderFailed(w, err)
 		return false
 	}
@@ -1990,9 +1947,8 @@ func renderFailed(w http.ResponseWriter, err error) {
 }
 
 // writeUpdate answers an HTTP request of the client with an update.
-func (h *liveHandler) writeUpdate(w http.ResponseWriter, tmpl *Template, connSt *connState, meta *ResponseMetadata, tr *updateTrace) {
-	var buf bytes.Buffer
-	msg, err := h.renderUpdate(&buf, tmpl, connSt.state, connSt.getMessages(), meta, tr)
+func writeUpdate(w http.ResponseWriter, page *Page, connSt *connState, meta *ResponseMetadata, tr *updateTrace) {
+	msg, err := page.update(connSt.state, connSt.getMessages(), meta, tr)
 	if err != nil {
 		renderFailed(w, err)
 		return
@@ -2008,7 +1964,7 @@ func (h *liveHandler) writeUpdate(w http.ResponseWriter, tmpl *Template, connSt 
 // newUploadRegistry returns a registry for one connection or HTTP request,
 // with each declared upload set up after the app's UploadResolver.
 func (h *liveHandler) newUploadRegistry() uploadRegistry {
-	registry := h.config.Template.newUploadRegistry()
+	registry := newUploadRegistry()
 	for name := range h.config.UploadConfigs {
 		config, _ := h.uploadConfig(name)
 		if err := registry.CreateUpload(name, config); err != nil {
@@ -2659,8 +2615,8 @@ func (h *liveHandler) handleAsyncCompletion(connSt *connState, connection *sessi
 	// Clear .lvt.Pending and re-render regardless of apply outcome so the
 	// client never gets stuck on a "Loading…" frame. A stream event leaves it
 	// to the Async work that set it.
-	if tmpl, ok := connection.Template.(*Template); ok && !req.Async.Stream {
-		tmpl.pending = false
+	if page, ok := connection.Page.(*Page); ok && !req.Async.Stream {
+		page.pending.Store(false)
 	}
 
 	if applyErr != nil {
@@ -2693,11 +2649,11 @@ func sweepInterval(ephemeral bool, ttl time.Duration) time.Duration {
 	return max(ttl, minSweepInterval)
 }
 
-// httpTemplateSweepLoop periodically removes cached HTTP templates to prevent
+// httpPageSweepLoop periodically removes the pages of HTTP browsers, to prevent
 // unbounded memory growth. In persistent mode, evicts entries whose session no
 // longer exists in the SessionStore. In ephemeral mode (no SessionStore), evicts
 // entries idle for longer than the configured ephemeralSweepTTL.
-func (h *liveHandler) httpTemplateSweepLoop() {
+func (h *liveHandler) httpPageSweepLoop() {
 	ticker := time.NewTicker(sweepInterval(h.persistable == nil, h.ephemeralSweepTTL))
 	defer ticker.Stop()
 
@@ -2706,22 +2662,22 @@ func (h *liveHandler) httpTemplateSweepLoop() {
 		case <-h.shutdownChan:
 			return
 		case <-ticker.C:
-			h.sweepStaleHTTPTemplates()
+			h.sweepStaleHTTPPages()
 		}
 	}
 }
 
-func (h *liveHandler) sweepStaleHTTPTemplates() {
+func (h *liveHandler) sweepStaleHTTPPages() {
 	sweptSessions := make(map[string]struct{})
 
 	if h.persistable == nil {
 		// No persist fields: no SessionStore to check. Evict entries idle longer than the TTL.
 		cutoff := time.Now().Add(-h.ephemeralSweepTTL).Unix()
-		h.httpTemplates.Range(func(key, value any) bool {
+		h.httpPages.Range(func(key, value any) bool {
 			groupID := key.(string)
-			entry := value.(*httpTemplateCacheEntry)
+			entry := value.(*httpPage)
 			if entry.lastAccessed.Load() < cutoff {
-				h.httpTemplates.Delete(groupID)
+				h.httpPages.Delete(groupID)
 				h.httpLastPaths.Delete(groupID)
 				sweptSessions[groupID] = struct{}{}
 			}
@@ -2733,10 +2689,10 @@ func (h *liveHandler) sweepStaleHTTPTemplates() {
 			activeSessions[groupID] = struct{}{}
 		}
 
-		h.httpTemplates.Range(func(key, value any) bool {
+		h.httpPages.Range(func(key, value any) bool {
 			groupID := key.(string)
 			if _, active := activeSessions[groupID]; !active {
-				h.httpTemplates.Delete(groupID)
+				h.httpPages.Delete(groupID)
 				h.httpLastPaths.Delete(groupID)
 				sweptSessions[groupID] = struct{}{}
 			}
@@ -2744,7 +2700,7 @@ func (h *liveHandler) sweepStaleHTTPTemplates() {
 		})
 
 		// Sweep orphaned httpLastPaths entries from GET-only sessions that
-		// never created httpTemplates entries.
+		// never created httpPages entries.
 		h.httpLastPaths.Range(func(key, value any) bool {
 			groupID := key.(string)
 			if _, active := activeSessions[groupID]; !active {
@@ -2756,7 +2712,7 @@ func (h *liveHandler) sweepStaleHTTPTemplates() {
 	}
 
 	if len(sweptSessions) > 0 {
-		slog.Debug("Swept stale HTTP cache entries",
+		slog.Debug("Swept the pages of stale HTTP sessions",
 			slog.Int("sessions", len(sweptSessions)))
 	}
 }
@@ -2825,44 +2781,6 @@ func (h *liveHandler) recordAction(start time.Time, err error) {
 	h.metrics.ErrorEncountered()
 }
 
-// renderUpdate makes the message of tmpl's next update. Each live update is made
-// here, for a WebSocket and for HTTP. buf is only for the work in between, so a
-// connection can use one again and again. tr is nil without WithInspect.
-func (h *liveHandler) renderUpdate(buf *bytes.Buffer, tmpl *Template, data interface{}, messages map[string]string, meta *ResponseMetadata, tr *updateTrace) ([]byte, error) {
-	tree, hasStatics, title, err := renderUpdateTree(buf, tmpl, data, messages, tr)
-	if err != nil {
-		return nil, err
-	}
-	msg, err := jsonutil.API.Marshal(UpdateResponse{Tree: tree, Title: title, Meta: meta, Number: tr.number()})
-	if err != nil {
-		return nil, fmt.Errorf("failed to marshal response: %w", err)
-	}
-	if h.metrics != nil {
-		if hasStatics {
-			h.metrics.FullTreeSent()
-		} else {
-			h.metrics.DynamicsOnlySent()
-		}
-		h.metrics.UpdatePayloadSent(len(msg))
-	}
-	return msg, nil
-}
-
-// renderUpdateTree renders tmpl's next update into buf and returns it as the
-// live handler sends it: decoded, with repeated statics interned (spec §2.5).
-// It reports whether the update has static HTML.
-func renderUpdateTree(buf *bytes.Buffer, tmpl *Template, data interface{}, messages map[string]string, tr *updateTrace) (tree map[string]interface{}, hasStatics bool, title *string, err error) {
-	buf.Reset()
-	title, err = tmpl.executeUpdates(buf, data, tr, messages)
-	if err != nil {
-		return nil, false, nil, fmt.Errorf("template update failed: %w", err)
-	}
-	if err := jsonutil.API.Unmarshal(buf.Bytes(), &tree); err != nil {
-		return nil, false, nil, fmt.Errorf("failed to parse tree: %w", err)
-	}
-	return tree, send.InternStatics(tree), title, nil
-}
-
 // writeUnauthorized sends a 401 response, adding WWW-Authenticate if the
 // authenticator implements ChallengeAuthenticator (e.g., BasicAuthenticator).
 func (h *liveHandler) writeUnauthorized(w http.ResponseWriter) {
@@ -2875,21 +2793,16 @@ func (h *liveHandler) writeUnauthorized(w http.ResponseWriter) {
 // sendUpdate generates and sends a template update to a single connection.
 // If messages is nil, no errors/flash will be included in the template.
 func (h *liveHandler) sendUpdate(conn *session.Connection, data interface{}, messages map[string]string) error {
-	return h.sendTraced(conn, data, messages, newTrace(h.inspect, "websocket", "Push"))
+	return h.sendTraced(conn, data, messages, newTrace(h.config.Template, "websocket", "Push"))
 }
 
 // sendTraced is sendUpdate for an update whose record has started.
 func (h *liveHandler) sendTraced(conn *session.Connection, data interface{}, messages map[string]string, tr *updateTrace) error {
-	// Use the connection's cloned template for independent tree diffing
-	var buf bytes.Buffer
-
-	// Type assert Template from interface{} to *Template
-	tmpl, ok := conn.Template.(*Template)
+	page, ok := conn.Page.(*Page)
 	if !ok {
-		return fmt.Errorf("invalid template type in connection")
+		return fmt.Errorf("the connection has no page")
 	}
-
-	responseBytes, err := h.renderUpdate(&buf, tmpl, data, messages, &ResponseMetadata{Success: true}, tr.on(conn.Serial))
+	responseBytes, err := page.update(data, messages, &ResponseMetadata{Success: true}, tr.on(conn.Serial))
 	if err != nil {
 		return err
 	}
@@ -3788,7 +3701,7 @@ func (h *liveHandler) handleUploadComplete(ctx context.Context, rawData []byte, 
 		return fmt.Errorf("invalid upload object type")
 	}
 
-	tr := newTrace(h.inspect, "websocket", "Upload")
+	tr := newTrace(h.config.Template, "websocket", "Upload")
 	if tr != nil {
 		if msg, err := parseActionFromWebSocket(rawData); err == nil {
 			tr.asks(msg, rawData, len(rawData))

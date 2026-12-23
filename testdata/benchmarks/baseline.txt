@@ -5,15 +5,15 @@ BenchmarkCompositeUpdate-8                       	   48924	     30990 ns/op	    
 BenchmarkE2EUserJourney-8                        	     386	   2960109 ns/op	  632390 B/op	    9705 allocs/op
 BenchmarkCompositeUpdate_LoopbackWS-8            	   14152	     77949 ns/op	    7458 B/op	     104 allocs/op
 BenchmarkDispatchWithState_Cached-8              	 1644878	       807.2 ns/op	      80 B/op	       4 allocs/op
-BenchmarkUserJourney_ExecuteUpdatesOnly-8        	     852	   1295457 ns/op	  279016 B/op	    5683 allocs/op
-BenchmarkTodoApp_ExecuteUpdatesOnly-8            	   10000	    114234 ns/op	   25226 B/op	     556 allocs/op
-BenchmarkRangeOperations_ExecuteUpdatesOnly/add-items-8         	   25729	     46909 ns/op	   11422 B/op	     252 allocs/op
-BenchmarkRangeOperations_ExecuteUpdatesOnly/remove-items-8      	   43473	     28743 ns/op	    7231 B/op	     152 allocs/op
-BenchmarkRangeOperations_ExecuteUpdatesOnly/reorder-items-8     	   35438	     35383 ns/op	    8615 B/op	     186 allocs/op
-BenchmarkRangeOperations_ExecuteUpdatesOnly/update-items-8      	   32955	     35408 ns/op	    8617 B/op	     186 allocs/op
-BenchmarkMultipleSessions_ExecuteUpdatesOnly/sessions-1-8       	  112680	     13140 ns/op	    3078 B/op	      60 allocs/op
-BenchmarkMultipleSessions_ExecuteUpdatesOnly/sessions-10-8      	   10000	    124551 ns/op	   30776 B/op	     599 allocs/op
-BenchmarkMultipleSessions_ExecuteUpdatesOnly/sessions-100-8     	     824	   1387930 ns/op	  307187 B/op	    5968 allocs/op
+BenchmarkUserJourney_UpdateOnly-8        	     852	   1295457 ns/op	  279016 B/op	    5683 allocs/op
+BenchmarkTodoApp_UpdateOnly-8            	   10000	    114234 ns/op	   25226 B/op	     556 allocs/op
+BenchmarkRangeOperations_UpdateOnly/add-items-8         	   25729	     46909 ns/op	   11422 B/op	     252 allocs/op
+BenchmarkRangeOperations_UpdateOnly/remove-items-8      	   43473	     28743 ns/op	    7231 B/op	     152 allocs/op
+BenchmarkRangeOperations_UpdateOnly/reorder-items-8     	   35438	     35383 ns/op	    8615 B/op	     186 allocs/op
+BenchmarkRangeOperations_UpdateOnly/update-items-8      	   32955	     35408 ns/op	    8617 B/op	     186 allocs/op
+BenchmarkMultipleSessions_UpdateOnly/sessions-1-8       	  112680	     13140 ns/op	    3078 B/op	      60 allocs/op
+BenchmarkMultipleSessions_UpdateOnly/sessions-10-8      	   10000	    124551 ns/op	   30776 B/op	     599 allocs/op
+BenchmarkMultipleSessions_UpdateOnly/sessions-100-8     	     824	   1387930 ns/op	  307187 B/op	    5968 allocs/op
 BenchmarkSpecificationCompliance-8                              	  145608	      8620 ns/op	    2011 B/op	      44 allocs/op
 BenchmarkErrorPaths/invalid-template-syntax-8                   	     494	   2197824 ns/op	  369253 B/op	    4090 allocs/op
 BenchmarkErrorPaths/missing-field-8                             	   89290	     13381 ns/op	    3113 B/op	      60 allocs/op
@@ -64,9 +64,9 @@ BenchmarkSystemCard/Chat/Collab/state-clone-8                   	   10000	    11
 BenchmarkSystemCard/Chat/Collab/payload-size-8                  	     492	   2365313 ns/op	      1232 payload-bytes	  631334 B/op	   11408 allocs/op
 BenchmarkTemplateExecute/initial-render-8                       	     540	   2391422 ns/op	  399821 B/op	    4356 allocs/op
 BenchmarkTemplateExecute/subsequent-render-8                    	  102097	     12770 ns/op	    3176 B/op	      64 allocs/op
-BenchmarkTemplateExecuteUpdates/no-changes-8                    	  123727	      9925 ns/op	    2481 B/op	      54 allocs/op
-BenchmarkTemplateExecuteUpdates/small-update-8                  	  128814	      9269 ns/op	    2482 B/op	      54 allocs/op
-BenchmarkTemplateExecuteUpdates/large-update-8                  	   45696	     23497 ns/op	    5469 B/op	     131 allocs/op
+BenchmarkPageUpdate/no-changes-8                    	  123727	      9925 ns/op	    2481 B/op	      54 allocs/op
+BenchmarkPageUpdate/small-update-8                  	  128814	      9269 ns/op	    2482 B/op	      54 allocs/op
+BenchmarkPageUpdate/large-update-8                  	   45696	     23497 ns/op	    5469 B/op	     131 allocs/op
 BenchmarkTemplateComplexity/simple-fields-8                     	   57028	     21686 ns/op	    4825 B/op	     118 allocs/op
 BenchmarkTemplateComplexity/with-conditionals-8                 	   71946	     16212 ns/op	    4137 B/op	      90 allocs/op
 BenchmarkTemplateComplexity/with-ranges-8                       	   31113	     36917 ns/op	    9227 B/op	     206 allocs/op
@@ -75,7 +75,7 @@ BenchmarkTemplateConcurrent/goroutines-1-8                      	  104593	     1
 BenchmarkTemplateConcurrent/goroutines-10-8                     	  108040	     10637 ns/op	    3177 B/op	      64 allocs/op
 BenchmarkTemplateConcurrent/goroutines-100-8                    	  107968	     11660 ns/op	    3181 B/op	      64 allocs/op
 BenchmarkTemplate_Execute-8                                     	   98590	     12612 ns/op	    3337 B/op	      66 allocs/op
-BenchmarkTemplate_ExecuteUpdates-8                              	  129559	      9951 ns/op	    2610 B/op	      56 allocs/op
+BenchmarkPage_Update-8                              	  129559	      9951 ns/op	    2610 B/op	      56 allocs/op
 BenchmarkTopicFanoutByN_EnqueueOnly/N=1-8                       	 1000000	      1013 ns/op	     248 B/op	       6 allocs/op
 BenchmarkTopicFanoutByN_EnqueueOnly/N=5-8                       	  575752	      2706 ns/op	     480 B/op	      10 allocs/op
 BenchmarkTopicFanoutByN_EnqueueOnly/N=10-8                      	  235486	      6045 ns/op	    1080 B/op	      18 allocs/op
@@ -84,7 +84,6 @@ BenchmarkTopicFanoutByN_EnqueueOnly/N=100-8                     	   23413	     5
 BenchmarkTopicPatternScanByP/P=1-8                              	 1000000	      1018 ns/op	     256 B/op	       6 allocs/op
 BenchmarkTopicPatternScanByP/P=10-8                             	  473455	      3796 ns/op	     992 B/op	      24 allocs/op
 BenchmarkTopicPatternScanByP/P=100-8                            	   33962	     31743 ns/op	    8192 B/op	     204 allocs/op
-BenchmarkUserJourney-8                                          	     326	   3269199 ns/op	  967297 B/op	   13236 allocs/op
 BenchmarkUpload_Proxied/64KB-8                                  	   10000	    100438 ns/op	 652.50 MB/s	   19872 B/op	     113 allocs/op
 BenchmarkUpload_Proxied/1MB-8                                   	    1201	    928193 ns/op	1129.70 MB/s	   19875 B/op	     113 allocs/op
 BenchmarkUpload_Proxied/16MB-8                                  	      84	  14564714 ns/op	1151.91 MB/s	   20045 B/op	     113 allocs/op
@@ -106,9 +105,6 @@ BenchmarkWrapperInjection/string-fallback-tokenizer-8 	   84726	     13220 ns/op
 BenchmarkExtractWrapperContent-8                      	  113778	     17248 ns/op	    6024 B/op	      28 allocs/op
 BenchmarkContextOperations/with-statics-8             	   53527	     21475 ns/op	    7440 B/op	      93 allocs/op
 BenchmarkContextOperations/without-statics-8          	   64503	     19811 ns/op	    7440 B/op	      93 allocs/op
-BenchmarkTreeNodeClone/flat-8                         	  321232	      3134 ns/op	    1104 B/op	      13 allocs/op
-BenchmarkTreeNodeClone/nested-small-8                 	   72184	     21767 ns/op	    7440 B/op	      93 allocs/op
-BenchmarkTreeNodeClone/nested-medium-8                	   19849	     57997 ns/op	   22560 B/op	     282 allocs/op
 BenchmarkTreeNodeToMap/flat-8                         	  274152	      4946 ns/op	    2160 B/op	      18 allocs/op
 BenchmarkTreeNodeToMap/nested-small-8                 	   41580	     33244 ns/op	   14400 B/op	     120 allocs/op
 BenchmarkTreeNodeToMap/nested-medium-8                	   12604	    111322 ns/op	   43560 B/op	     363 allocs/op

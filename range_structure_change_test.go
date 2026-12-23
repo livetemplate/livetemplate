@@ -33,16 +33,17 @@ func TestRangeItemStaticsChange_UpdateIsNotDropped(t *testing.T) {
 	}
 
 	// First render: the note is empty, so {{template "note"}} contributes no slot.
+	page := tmpl.NewPage()
 	var buf bytes.Buffer
-	if err := tmpl.Execute(&buf, state{Tags: []string{"go"}, Items: []item{{ID: "a", Body: "hello"}}}); err != nil {
-		t.Fatalf("initial Execute: %v", err)
+	if err := page.Update(&buf, state{Tags: []string{"go"}, Items: []item{{ID: "a", Body: "hello"}}}); err != nil {
+		t.Fatalf("first Update: %v", err)
 	}
 
 	// Second render: the same row, with a note.
 	const note = "now it has a note"
 	buf.Reset()
-	if err := tmpl.ExecuteUpdates(&buf, state{Tags: []string{"go"}, Items: []item{{ID: "a", Body: "hello", Note: note}}}); err != nil {
-		t.Fatalf("ExecuteUpdates: %v", err)
+	if err := page.Update(&buf, state{Tags: []string{"go"}, Items: []item{{ID: "a", Body: "hello", Note: note}}}); err != nil {
+		t.Fatalf("Update: %v", err)
 	}
 	if !strings.Contains(buf.String(), note) {
 		t.Errorf("the changed item never reaches the client: it is absent from the update payload, "+

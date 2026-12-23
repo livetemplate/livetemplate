@@ -7,9 +7,3 @@ import "github.com/livetemplate/livetemplate/internal/jsonutil"
 func MarshalOrderedJSON(tree interface{}) ([]byte, error) {
 	return jsonutil.NoEscape.Marshal(tree)
 }
-
-// MarshalValue marshals a single value to JSON with no HTML escaping.
-// Deprecated: Use MarshalOrderedJSON directly.
-func MarshalValue(value interface{}) ([]byte, error) {
-	return MarshalOrderedJSON(value)
-}

@@ -85,27 +85,6 @@ func TestMarshalOrderedJSON(t *testing.T) {
 	}
 }
 
-func TestMarshalValue(t *testing.T) {
-	// Test that MarshalValue is correctly aliased to MarshalOrderedJSON
-	input := map[string]string{"test": "<div>"}
-
-	result1, err1 := MarshalOrderedJSON(input)
-	result2, err2 := MarshalValue(input)
-
-	if err1 != err2 {
-		t.Errorf("MarshalValue error differs from MarshalOrderedJSON: %v vs %v", err2, err1)
-	}
-
-	if string(result1) != string(result2) {
-		t.Errorf("MarshalValue() = %q, want %q (same as MarshalOrderedJSON)", result2, result1)
-	}
-
-	// Verify HTML is not escaped in MarshalValue
-	if strings.Contains(string(result2), "\\u003c") {
-		t.Error("MarshalValue() should not escape HTML")
-	}
-}
-
 func TestMarshalOrderedJSONNoTrailingNewline(t *testing.T) {
 	// Explicitly test that no trailing newline is present
 	tests := []interface{}{

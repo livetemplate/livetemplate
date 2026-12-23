@@ -61,7 +61,7 @@ func rangeTree() *build.TreeNode {
 }
 
 func updateResponse() *UpdateResponse {
-	return PrepareUpdate(nestedTree(), nil, "")
+	return &UpdateResponse{Tree: nestedTree()}
 }
 
 func actionJSON() []byte {

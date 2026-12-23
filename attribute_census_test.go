@@ -201,31 +201,6 @@ func TestAttributeCensus_CoversSeparatelyParsedSources(t *testing.T) {
 	}
 }
 
-// The census must survive Clone: production renders through per-session clones,
-// so a field the master carries and the clone drops is invisible to every unit
-// test that only inspects the master.
-func TestAttributeCensus_SurvivesClone(t *testing.T) {
-	tmpl, err := New("clone")
-	if err != nil {
-		t.Fatalf("New failed: %v", err)
-	}
-	tmpl, err = tmpl.Parse(`<div lvt-fx:scroll="bottom" lvt-on:click="Save"></div>`)
-	if err != nil {
-		t.Fatalf("Parse failed: %v", err)
-	}
-
-	clone, err := tmpl.Clone()
-	if err != nil {
-		t.Fatalf("Clone failed: %v", err)
-	}
-	if !slices.Equal(clone.attributeCensus, tmpl.attributeCensus) {
-		t.Errorf("clone census = %v, want %v", clone.attributeCensus, tmpl.attributeCensus)
-	}
-	if len(clone.attributeCensus) == 0 {
-		t.Fatal("clone carries an empty census — the test would pass vacuously")
-	}
-}
-
 // Bracket expansion runs before the census, so one authored bracket attribute
 // becomes N expanded ones — and the census still reports a single handler name.
 func TestAttributeCensus_CollapsesExpandedBracketSyntax(t *testing.T) {

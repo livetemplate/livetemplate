@@ -2,7 +2,6 @@ package livetemplate
 
 import (
 	"bytes"
-	"encoding/json"
 	"html/template"
 	"strings"
 	"testing"
@@ -26,17 +25,11 @@ func parseWithSplit(t *testing.T, name, src string) *Template {
 // updates renders each state in turn and returns each render's update as JSON.
 func updates(t *testing.T, tmpl *Template, states ...interface{}) []map[string]any {
 	t.Helper()
-	out := make([]map[string]any, len(states))
+	page, out := tmpl.NewPage(), make([]map[string]any, len(states))
 	for i, s := range states {
-		var buf bytes.Buffer
-		if err := tmpl.ExecuteUpdates(&buf, s); err != nil {
+		var err error
+		if out[i], err = changesTo(page, s); err != nil {
 			t.Fatalf("render %d: %v", i, err)
-		}
-		out[i] = map[string]any{}
-		if buf.Len() > 0 {
-			if err := json.Unmarshal(buf.Bytes(), &out[i]); err != nil {
-				t.Fatalf("render %d: %v in %s", i, err, buf.String())
-			}
 		}
 	}
 	return out

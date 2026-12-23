@@ -107,7 +107,7 @@ func TestLivePartAfterHead(t *testing.T) {
 			continue
 		}
 		var page strings.Builder
-		out, err := p.First(&page, dataOf(map[string]string{"V": "v"}))
+		out, err := p.first(&page, dataOf(map[string]string{"V": "v"}))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -170,7 +170,7 @@ func TestTitle(t *testing.T) {
 				t.Fatal(err)
 			}
 			data := map[string]any{"V": "v", "H": "<i>"}
-			first, err := tmpl.First(&strings.Builder{}, dataOf(data))
+			first, err := tmpl.first(&strings.Builder{}, dataOf(data))
 			if err != nil {
 				t.Fatal(err)
 			}

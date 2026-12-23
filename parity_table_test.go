@@ -385,7 +385,7 @@ func (c parityCase) template() (*Template, error) {
 	if _, err := tmpl.Funcs(parityFuncs).Parse(c.page); err != nil {
 		return nil, err
 	}
-	return tmpl.Clone()
+	return tmpl, nil
 }
 
 // pageAndUpdate runs the page two times for the state: as the first page of a
@@ -397,11 +397,8 @@ func pageAndUpdate(t *testing.T, tmpl *Template, state func() any, messages map[
 	pageErr = tmpl.Execute(&first, state(), messages)
 	_, page, _ = strings.Cut(first.String(), ">")
 	page = strings.TrimSuffix(page, "</div>")
-	clone, err := tmpl.Clone()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if updateErr = clone.ExecuteUpdates(&message, state(), messages); updateErr != nil {
+	var err error
+	if updateErr = tmpl.NewPage().Update(&message, state(), messages); updateErr != nil {
 		return page, message.String(), pageErr, updateErr
 	}
 	if update, err = treeHTML(message.Bytes()); err != nil {
@@ -468,7 +465,7 @@ func (c parityCase) firstTree(second bool) error {
 	tmpl, err := c.template()
 	var b strings.Builder
 	if err == nil {
-		err = tmpl.ExecuteUpdates(&b, newParityState(second))
+		err = tmpl.NewPage().Update(&b, newParityState(second))
 	}
 	if err != nil || wantErr != nil {
 		if (err == nil) != (wantErr == nil) {
@@ -497,11 +494,12 @@ func (c parityCase) updates(oracle *invariants.TypeScriptOracle) error {
 		}
 		return nil
 	}
+	page := tmpl.NewPage()
 	var session *invariants.Session
 	for i, second := range []bool{false, true, false} {
 		want, wantErr := c.goPage(second)
 		var b strings.Builder
-		if err := tmpl.ExecuteUpdates(&b, newParityState(second)); err != nil || wantErr != nil {
+		if err := page.Update(&b, newParityState(second)); err != nil || wantErr != nil {
 			if (err == nil) != (wantErr == nil) {
 				return fmt.Errorf("update %d: html/template: %q, error %v\nthe update: %s, error %v", i, want, wantErr, b.String(), err)
 			}

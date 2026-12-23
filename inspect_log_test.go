@@ -32,8 +32,9 @@ func logApp(t *testing.T) {
 		if _, err := tmpl.Parse(src); err != nil {
 			t.Fatal(err)
 		}
+		page := tmpl.NewPage()
 		for _, s := range states {
-			_ = tmpl.ExecuteUpdates(io.Discard, s)
+			_ = page.Update(io.Discard, s)
 		}
 	}
 	type row struct{ Key, Text string }
@@ -119,14 +120,14 @@ func TestInspectEnvLog(t *testing.T) {
 }
 
 // TestInspectOwnSocket: an app that sends its updates itself has each record
-// before ExecuteUpdates returns.
+// before Update returns.
 func TestInspectOwnSocket(t *testing.T) {
 	rec := inspect.NewRecorder(inspect.Info{}, nil)
 	var last inspect.Record
 	rec.OnRecord(func(r inspect.Record) { last = r })
-	tmpl := livetemplate.Must(livetemplate.Must(livetemplate.New("own", livetemplate.WithInspect(rec))).Parse(`<p>{{.}}</p>`))
+	page := livetemplate.Must(livetemplate.Must(livetemplate.New("own", livetemplate.WithInspect(rec))).Parse(`<p>{{.}}</p>`)).NewPage()
 	for i := range 3 {
-		if err := tmpl.ExecuteUpdates(io.Discard, i); err != nil {
+		if err := page.Update(io.Discard, i); err != nil {
 			t.Fatal(err)
 		}
 		if n := len(rec.Records()); n != i+1 || last.Template != "own" || !last.Verdict.None || last.Note == "" {

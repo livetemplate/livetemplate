@@ -13,9 +13,9 @@ import (
 	"sync"
 
 	"github.com/livetemplate/livetemplate/inspect"
-	"github.com/livetemplate/livetemplate/internal/build"
 	"github.com/livetemplate/livetemplate/internal/codeplace"
 	"github.com/livetemplate/livetemplate/internal/diff"
+	"github.com/livetemplate/livetemplate/internal/parse"
 	"github.com/livetemplate/livetemplate/internal/send"
 )
 
@@ -85,17 +85,20 @@ type updateTrace struct {
 	browser   string // the connection or the session that can answer
 	r         inspect.Record
 	old       json.RawMessage // the server copy before the update
-	built     json.RawMessage // the new tree, when the server copy is another one
 	diff      diff.Recorder
+	noMessage bool // the update ended with an error
 }
 
 // newTrace starts the record of an update that no message of the browser asked
 // for. title is its name until asks gives it one.
-func newTrace(rec *inspect.Recorder, transport, title string) *updateTrace {
+func newTrace(t *Template, transport, title string) *updateTrace {
+	rec := t.config.Inspect
 	if rec == nil {
 		return nil
 	}
-	tr := &updateTrace{rec: rec, transport: transport, r: inspect.Record{ID: rec.NextID(), Title: title, Stages: map[string]inspect.Stage{}}}
+	tr := &updateTrace{rec: rec, transport: transport, r: inspect.Record{
+		ID: rec.NextID(), Title: title, Template: t.name, Stages: map[string]inspect.Stage{},
+	}}
 	tr.none("click", "up")
 	return tr
 }
@@ -120,13 +123,6 @@ func (tr *updateTrace) on(connection uint64) *updateTrace {
 		tr.browser = socketName(connection)
 	}
 	return tr
-}
-
-// of is the template of the update.
-func (tr *updateTrace) of(template string) {
-	if tr != nil {
-		tr.r.Template = template
-	}
 }
 
 // socketName and sessionName name the browser that got an update, so that no
@@ -189,8 +185,8 @@ func (tr *updateTrace) rules(stage, list string, ds []inspect.Decision) {
 	tr.r.Stages[stage] = s
 }
 
-func decided(rule, at, because string, code codeplace.Place) inspect.Decision {
-	return inspect.Decision{Rule: rule, At: at, Applied: true, Because: because, Code: location(code)}
+func decided(rule, because string, code codeplace.Place) inspect.Decision {
+	return inspect.Decision{Rule: rule, At: "Page", Applied: true, Because: because, Code: location(code)}
 }
 
 func location(p codeplace.Place) inspect.Location {
@@ -205,62 +201,45 @@ func (tr *updateTrace) recorder() *diff.Recorder {
 	return &tr.diff
 }
 
-// firstTree records that the full tree is sent, because there is no copy to
-// compare with.
-func (tr *updateTrace) firstTree() {
-	if tr != nil {
-		tr.rules("diff", "c", []inspect.Decision{decided("c0", "Page", "The server has no copy yet.", codeplace.Caller(1))})
-	}
-}
-
 // keeps records rule p: what happens to the server copy.
-func (tr *updateTrace) keeps(rule, because string) {
+func (tr *updateTrace) keeps(rule string) {
 	if tr != nil {
-		tr.rules("retain", "p", []inspect.Decision{decided(rule, "Page", because, codeplace.Caller(1))})
+		tr.rules("retain", "p", []inspect.Decision{decided(rule, "", codeplace.Caller(1))})
 	}
 }
 
-// noChange keeps the new tree of an update in which Diff found no change. The
-// server copy then stays, and shows no change that Diff missed.
-func (tr *updateTrace) noChange(tree *build.TreeNode) {
-	if tr != nil {
-		tr.built = treeJSON(tree)
+// trees records Build, Diff and Retain. was is the server copy of the browser's
+// page, and next is the copy from now on. It returns next as JSON, and the
+// caller gives this back as old in the next update, because a copy does not
+// keep all its rows.
+func (tr *updateTrace) trees(built parse.Output, changes, was, next *treeNode, old json.RawMessage) json.RawMessage {
+	tree := treeJSON(built.Tree)
+	kept := tree
+	if next == was {
+		kept = old
 	}
-}
-
-// trees records Build, Diff and Retain. changes is what Diff found, and copy is
-// the server copy from now on. kept is copy as JSON, because the next update
-// takes the rows out of copy.
-func (tr *updateTrace) trees(changes, kept json.RawMessage, copy *build.TreeNode) {
-	if tr.built == nil {
-		tr.built = kept
+	tr.old = old
+	tr.r.Correct = fromCore(built.HTML)
+	// The new tree and not the copy, so that the record shows a change that Diff missed.
+	tr.data("build", inspect.BuildData{Tree: tree})
+	tr.data("diff", inspect.DiffData{Old: old, Changes: treeJSON(changes)})
+	lists := map[string][]inspect.Decision{}
+	for _, d := range tr.diff.Decisions {
+		list := d.Rule.ID[:1]
+		lists[list] = append(lists[list], inspect.Decision{
+			Rule: d.Rule.ID, At: d.At, Applied: d.Applied, Stopped: d.Stopped, Because: d.Because, Code: location(d.Code),
+		})
 	}
-	tr.data("build", inspect.BuildData{Tree: tr.built})
-	tr.data("diff", inspect.DiffData{Old: tr.old, Changes: changes})
-	if tr.r.Stages["diff"].Rules == nil {
-		lists := map[string][]inspect.Decision{}
-		for _, d := range tr.diff.Decisions {
-			list := d.Rule.ID[:1]
-			lists[list] = append(lists[list], inspect.Decision{
-				Rule: d.Rule.ID, At: d.At, Applied: d.Applied, Stopped: d.Stopped, Because: d.Because, Code: location(d.Code),
-			})
-		}
-		tr.rules("diff", "c", lists["c"])
-		tr.rules("diff", "x", lists["x"])
-		tr.rules("diff", "l", lists["l"])
-		tr.rules("diff", "j", lists["j"])
-		if n := tr.diff.LeftOut; n > 0 {
-			tr.r.Note = fmt.Sprintf("The record leaves out %d decisions of Diff.", n)
-		}
-	} else {
-		for _, list := range []string{"x", "l", "j"} {
-			tr.rules("diff", list, nil)
-		}
+	for _, list := range []string{"c", "x", "l", "j"} {
+		tr.rules("diff", list, lists[list])
+	}
+	if n := tr.diff.LeftOut; n > 0 {
+		tr.r.Note = fmt.Sprintf("The record leaves out %d decisions of Diff.", n)
 	}
 
 	forms := map[string]string{}
 	var q []inspect.Decision
-	for _, l := range diff.KeptLists(copy) {
+	for _, l := range diff.KeptLists(next) {
 		forms[l.At] = "full rows"
 		if l.Small {
 			forms[l.At] = "keys and a hash of each row"
@@ -269,37 +248,41 @@ func (tr *updateTrace) trees(changes, kept json.RawMessage, copy *build.TreeNode
 	}
 	tr.data("retain", inspect.RetainData{Tree: kept, Forms: forms})
 	tr.rules("retain", "q", q)
+	return kept
 }
 
-// keepCode is the code of list q. The rule applies at the start of the next
-// update, so the record of this one cannot ask the code where it is.
+func treeJSON(tree *treeNode) json.RawMessage {
+	b, err := send.MarshalOrderedJSON(tree)
+	if err != nil {
+		return nil
+	}
+	return b
+}
+
+// keepCode is the code of list q. The record is made before the rows leave the
+// copy, so it cannot ask the code where it is.
 var keepCode = inspect.Location{File: "internal/diff/transition.go", Func: "keepRule"}
 
-// page records the correct page, which is html/template's live part.
-func (tr *updateTrace) page(html string) {
-	if tr != nil {
-		tr.r.Correct = fromCore(html)
-	}
-}
-
-// failed records an update that gets no message. end then ends the record.
-func (tr *updateTrace) failed(rule string, err error) {
+// failed records an update that gets no message, and returns its error.
+func (tr *updateTrace) failed(err error) error {
 	if tr == nil {
-		return
+		return err
 	}
-	tr.rules("retain", "p", []inspect.Decision{decided(rule, "Page", err.Error(), codeplace.Caller(1))})
+	tr.noMessage = true
+	tr.rules("retain", "p", []inspect.Decision{decided("p0", err.Error(), codeplace.Caller(1))})
 	tr.none("encode", "down")
 	tr.r.Sizes = inspect.Part[[]inspect.Size]{Source: inspect.SourceCore, None: true}
 	tr.r.Unchanged = inspect.Part[int]{Source: inspect.SourceCore, None: true}
 	tr.r.Number = inspect.Part[int]{Source: inspect.SourceCore, None: true}
 	tr.r.Verdict = inspect.Part[string]{Source: inspect.SourceCore, None: true}
 	tr.r.Note = "Core sent no message."
+	return err
 }
 
-// end ends the record of an update without a message. A function of OnRecord can
-// use the template, so the caller must not hold its lock.
+// end ends the record of an update that has no message. A function of OnRecord
+// can be slow, so the caller must not hold the lock of the page.
 func (tr *updateTrace) end() {
-	if tr != nil {
+	if tr != nil && tr.noMessage {
 		tr.rec.Start(tr.r, "")
 		tr.rec.Complete(tr.r.ID)
 	}
@@ -347,10 +330,11 @@ var answerPrefix = []byte(`{"action":"__inspect__",`)
 // answers takes a message of a browser that is an answer to an update. It is
 // no action, so it comes before the rate limit.
 func (h *liveHandler) answers(browser string, message []byte) bool {
-	if h.inspect == nil || !bytes.HasPrefix(message, answerPrefix) {
+	rec := h.config.Template.config.Inspect
+	if rec == nil || !bytes.HasPrefix(message, answerPrefix) {
 		return false
 	}
-	h.inspect.Answer(browser, message)
+	rec.Answer(browser, message)
 	return true
 }
 

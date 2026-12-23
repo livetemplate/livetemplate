@@ -122,10 +122,12 @@ class BenchGateTest(unittest.TestCase):
         # benchmark names; they must remain in the critical set (this
         # regressed silently once — caught in review of #523).
         for name in (
-            "TodoApp_ExecuteUpdatesOnly",
-            "RangeOperations_ExecuteUpdatesOnly/add-items",
-            "MultipleSessions_ExecuteUpdatesOnly/sessions-10",
-            "UserJourney_ExecuteUpdatesOnly",
+            "TodoApp_UpdateOnly",
+            "RangeOperations_UpdateOnly/add-items",
+            "MultipleSessions_UpdateOnly/sessions-10",
+            "UserJourney_UpdateOnly",
+            "PageUpdate/no-changes",
+            "Page_Update",
         ):
             self.assertTrue(bench_gate.CRITICAL.match(name), name)
             self.assertFalse(bench_gate.EXCLUDED.search(name), name)

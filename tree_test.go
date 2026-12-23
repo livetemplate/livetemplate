@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"html/template"
-	"math/rand"
+	"io"
 	"os"
 	"reflect"
 	"strconv"
@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/livetemplate/livetemplate/internal/build"
+	"github.com/livetemplate/livetemplate/internal/fuzz/mutations"
 	"github.com/livetemplate/livetemplate/internal/send"
 )
 
@@ -165,13 +166,13 @@ func TestParseTemplateToTree_NestedConditionals_FalseFlags(t *testing.T) {
 
 // Helper to marshal value to string for inspection
 func marshalToString(v interface{}) string {
-	bytes, _ := send.MarshalValue(v)
+	bytes, _ := send.MarshalOrderedJSON(v)
 	return string(bytes)
 }
 
-// TestExecuteUpdates_NestedConditionals tests the full flow including JSON serialization
+// TestPageUpdate_NestedConditionals tests the full flow including JSON serialization
 // This mimics what happens during WebSocket message generation
-func TestExecuteUpdates_NestedConditionals(t *testing.T) {
+func TestPageUpdate_NestedConditionals(t *testing.T) {
 	// Create a template with nested conditionals similar to page mode
 	templateStr := `<!DOCTYPE html>
 <html>
@@ -192,6 +193,7 @@ func TestExecuteUpdates_NestedConditionals(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Parse failed: %v", err)
 	}
+	live := tmpl.NewPage()
 
 	// Execute with data
 	data := map[string]interface{}{
@@ -201,9 +203,9 @@ func TestExecuteUpdates_NestedConditionals(t *testing.T) {
 
 	// This mimics what happens in WebSocket initial message
 	var buf strings.Builder
-	err = tmpl.ExecuteUpdates(&buf, data)
+	err = live.Update(&buf, data)
 	if err != nil {
-		t.Fatalf("ExecuteUpdates failed: %v", err)
+		t.Fatalf("Update failed: %v", err)
 	}
 
 	treeJSON := buf.String()
@@ -218,559 +220,6 @@ func TestExecuteUpdates_NestedConditionals(t *testing.T) {
 	}
 }
 
-func TestNewTreeNode(t *testing.T) {
-	tn := build.NewTreeNode()
-
-	if tn == nil {
-		t.Fatal("build.NewTreeNode returned nil")
-	}
-	if tn.Dynamics != nil {
-		t.Error("Dynamics map should be nil (lazy-initialized)")
-	}
-	if len(tn.Statics) != 0 {
-		t.Error("Statics should be empty")
-	}
-
-	// Verify SetDynamic lazy-inits the slice
-	tn.SetDynamic(0, "value")
-	if tn.Dynamics == nil {
-		t.Error("Dynamics slice should be initialized after SetDynamic")
-	}
-}
-
-func TestNewTreeNodeWithStatics(t *testing.T) {
-	statics := []string{"<div>", "</div>"}
-	tn := build.NewTreeNodeWithStatics(statics)
-
-	if tn == nil {
-		t.Fatal("build.NewTreeNodeWithStatics returned nil")
-	}
-	if len(tn.Statics) != 2 {
-		t.Errorf("Expected 2 statics, got %d", len(tn.Statics))
-	}
-	if tn.Statics[0] != "<div>" || tn.Statics[1] != "</div>" {
-		t.Error("Statics not properly initialized")
-	}
-}
-
-func TestTreeNode_SetDynamic(t *testing.T) {
-	tn := build.NewTreeNode()
-
-	tn.SetDynamic(0, "Hello")
-	tn.SetDynamic(1, 42)
-	tn.SetDynamic(2, true)
-
-	if val, ok := tn.GetDynamic(0); !ok || val != "Hello" {
-		t.Error("Failed to get string dynamic")
-	}
-	if val, ok := tn.GetDynamic(1); !ok || val != 42 {
-		t.Error("Failed to get int dynamic")
-	}
-	if val, ok := tn.GetDynamic(2); !ok || val != true {
-		t.Error("Failed to get bool dynamic")
-	}
-}
-
-func TestTreeNode_GetDynamic(t *testing.T) {
-	tn := build.NewTreeNode()
-	tn.SetDynamic(0, "test")
-
-	val, ok := tn.GetDynamic(0)
-	if !ok {
-		t.Error("GetDynamic should return true for existing key")
-	}
-	if val != "test" {
-		t.Errorf("Expected 'test', got %v", val)
-	}
-
-	_, ok = tn.GetDynamic(999)
-	if ok {
-		t.Error("GetDynamic should return false for non-existing key")
-	}
-}
-
-func TestTreeNode_HasStatics(t *testing.T) {
-	tn1 := build.NewTreeNode()
-	if tn1.HasStatics() {
-		t.Error("Empty TreeNode should not have statics")
-	}
-
-	tn2 := build.NewTreeNodeWithStatics([]string{"<div>"})
-	if !tn2.HasStatics() {
-		t.Error("TreeNode with statics should return true")
-	}
-}
-
-func TestTreeNode_HasDynamics(t *testing.T) {
-	tn := build.NewTreeNode()
-	if tn.HasDynamics() {
-		t.Error("Empty TreeNode should not have dynamics")
-	}
-
-	tn.SetDynamic(0, "test")
-	if !tn.HasDynamics() {
-		t.Error("TreeNode with dynamics should return true")
-	}
-}
-
-func TestTreeNode_HasRange(t *testing.T) {
-	tn := build.NewTreeNode()
-	if tn.HasRange() {
-		t.Error("TreeNode without range should return false")
-	}
-
-	tn.Range = build.NewRangeData([]interface{}{}, []string{})
-	if !tn.HasRange() {
-		t.Error("TreeNode with range should return true")
-	}
-}
-
-func TestTreeNode_MarshalJSON(t *testing.T) {
-	tests := []struct {
-		name     string
-		node     *build.TreeNode
-		expected string
-	}{
-		{
-			name:     "empty node",
-			node:     build.NewTreeNode(),
-			expected: `{}`,
-		},
-		{
-			name:     "node with statics only",
-			node:     build.NewTreeNodeWithStatics([]string{"<div>", "</div>"}),
-			expected: `{"s":["<div>","</div>"]}`,
-		},
-		{
-			name: "node with dynamics only",
-			node: func() *build.TreeNode {
-				tn := build.NewTreeNode()
-				tn.SetDynamic(0, "Hello")
-				tn.SetDynamic(1, "World")
-				return tn
-			}(),
-			expected: `{"0":"Hello","1":"World"}`,
-		},
-		{
-			name: "node with statics and dynamics",
-			node: func() *build.TreeNode {
-				tn := build.NewTreeNodeWithStatics([]string{"<h1>", "</h1>"})
-				tn.SetDynamic(0, "Title")
-				return tn
-			}(),
-			expected: `{"0":"Title","s":["<h1>","</h1>"]}`,
-		},
-		{
-			name: "node with fingerprint",
-			node: func() *build.TreeNode {
-				tn := build.NewTreeNode()
-				tn.Fingerprint = "abc123"
-				return tn
-			}(),
-			expected: `{"f":"abc123"}`,
-		},
-		{
-			name: "node with range data",
-			node: func() *build.TreeNode {
-				tn := build.NewTreeNode()
-				tn.Range = build.NewRangeData(
-					[]interface{}{
-						[]interface{}{"u", "item-1"},
-					},
-					[]string{"<li>", "</li>"},
-				)
-				return tn
-			}(),
-			expected: `{"d":[["u","item-1"]],"s":["<li>","</li>"]}`,
-		},
-		{
-			name: "node with metadata",
-			node: func() *build.TreeNode {
-				tn := build.NewTreeNode()
-				tn.Metadata = build.NewTreeMetadata("id")
-				return tn
-			}(),
-			expected: `{"m":{"idKey":"id"}}`,
-		},
-		{
-			name: "complete node",
-			node: func() *build.TreeNode {
-				tn := build.NewTreeNodeWithStatics([]string{"<div>", "</div>"})
-				tn.SetDynamic(0, "Content")
-				tn.Fingerprint = "xyz789"
-				tn.Range = build.NewRangeData([]interface{}{}, []string{})
-				tn.Metadata = build.NewTreeMetadata("key")
-				return tn
-			}(),
-			expected: `{"0":"Content","d":[],"f":"xyz789","m":{"idKey":"key"},"s":["<div>","</div>"]}`,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			data, err := json.Marshal(tt.node)
-			if err != nil {
-				t.Fatalf("MarshalJSON failed: %v", err)
-			}
-
-			// Compare as JSON objects to avoid key ordering issues
-			var expected, actual map[string]interface{}
-			if err := json.Unmarshal([]byte(tt.expected), &expected); err != nil {
-				t.Fatalf("Failed to unmarshal expected JSON: %v", err)
-			}
-			if err := json.Unmarshal(data, &actual); err != nil {
-				t.Fatalf("Failed to unmarshal actual JSON: %v", err)
-			}
-
-			expectedJSON, _ := json.Marshal(expected)
-			actualJSON, _ := json.Marshal(actual)
-			if string(expectedJSON) != string(actualJSON) {
-				t.Errorf("JSON mismatch:\nExpected: %s\nGot: %s", expectedJSON, actualJSON)
-			}
-		})
-	}
-}
-
-func TestTreeNode_UnmarshalJSON(t *testing.T) {
-	tests := []struct {
-		name  string
-		input string
-		check func(*testing.T, *build.TreeNode)
-	}{
-		{
-			name:  "empty object",
-			input: `{}`,
-			check: func(t *testing.T, tn *build.TreeNode) {
-				if tn.HasStatics() || tn.HasDynamics() || tn.Fingerprint != "" {
-					t.Error("Empty JSON should create empty TreeNode")
-				}
-			},
-		},
-		{
-			name:  "statics only",
-			input: `{"s":["<div>","</div>"]}`,
-			check: func(t *testing.T, tn *build.TreeNode) {
-				if len(tn.Statics) != 2 {
-					t.Errorf("Expected 2 statics, got %d", len(tn.Statics))
-				}
-				if tn.Statics[0] != "<div>" || tn.Statics[1] != "</div>" {
-					t.Error("Statics not properly unmarshaled")
-				}
-			},
-		},
-		{
-			name:  "dynamics only",
-			input: `{"0":"Hello","1":"World"}`,
-			check: func(t *testing.T, tn *build.TreeNode) {
-				if val, ok := tn.GetDynamic(0); !ok || val != "Hello" {
-					t.Error("Dynamic 0 not properly unmarshaled")
-				}
-				if val, ok := tn.GetDynamic(1); !ok || val != "World" {
-					t.Error("Dynamic 1 not properly unmarshaled")
-				}
-			},
-		},
-		{
-			name:  "fingerprint",
-			input: `{"f":"abc123"}`,
-			check: func(t *testing.T, tn *build.TreeNode) {
-				if tn.Fingerprint != "abc123" {
-					t.Errorf("Expected fingerprint 'abc123', got '%s'", tn.Fingerprint)
-				}
-			},
-		},
-		{
-			name:  "range data",
-			input: `{"d":[["u","item-1"]]}`,
-			check: func(t *testing.T, tn *build.TreeNode) {
-				if !tn.HasRange() {
-					t.Error("Range data not unmarshaled")
-				}
-				if len(tn.Range.Items) != 1 {
-					t.Errorf("Expected 1 range item, got %d", len(tn.Range.Items))
-				}
-			},
-		},
-		{
-			name:  "metadata",
-			input: `{"m":{"idKey":"id"}}`,
-			check: func(t *testing.T, tn *build.TreeNode) {
-				if tn.Metadata == nil {
-					t.Error("Metadata not unmarshaled")
-				}
-				if tn.Metadata.IDKey != "id" {
-					t.Errorf("Expected IDKey 'id', got '%s'", tn.Metadata.IDKey)
-				}
-			},
-		},
-		{
-			name:  "nested dynamics",
-			input: `{"0":"text","1":{"s":["<span>","</span>"],"0":"nested"}}`,
-			check: func(t *testing.T, tn *build.TreeNode) {
-				val, ok := tn.GetDynamic(1)
-				if !ok {
-					t.Error("Nested dynamic not found")
-				}
-				nested, ok := val.(map[string]interface{})
-				if !ok {
-					t.Error("Nested value should be a map")
-				}
-				if nested["0"] != "nested" {
-					t.Error("Nested dynamic content incorrect")
-				}
-			},
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			var tn build.TreeNode
-			if err := json.Unmarshal([]byte(tt.input), &tn); err != nil {
-				t.Fatalf("UnmarshalJSON failed: %v", err)
-			}
-			tt.check(t, &tn)
-		})
-	}
-}
-
-func TestTreeNode_ToMap(t *testing.T) {
-	tn := build.NewTreeNodeWithStatics([]string{"<div>", "</div>"})
-	tn.SetDynamic(0, "Content")
-	tn.Fingerprint = "xyz789"
-	tn.Range = build.NewRangeData([]interface{}{}, []string{"<li>", "</li>"})
-	tn.Metadata = build.NewTreeMetadata("key")
-
-	m := tn.ToMap()
-
-	if statics, ok := m["s"].([]string); !ok || len(statics) != 2 {
-		t.Error("Statics not properly converted to map")
-	}
-	if m["0"] != "Content" {
-		t.Error("Dynamic not properly converted to map")
-	}
-	if m["f"] != "xyz789" {
-		t.Error("Fingerprint not properly converted to map")
-	}
-	if _, ok := m["d"]; !ok {
-		t.Error("Range data not in map")
-	}
-	if meta, ok := m["m"].(map[string]interface{}); !ok || meta["idKey"] != "key" {
-		t.Error("Metadata not properly converted to map")
-	}
-}
-
-func TestTreeNode_FromMap(t *testing.T) {
-	m := map[string]interface{}{
-		"s": []interface{}{"<div>", "</div>"},
-		"0": "Content",
-		"f": "xyz789",
-		"d": []interface{}{},
-		"m": map[string]interface{}{
-			"idKey": "key",
-		},
-	}
-
-	tn, err := build.FromMap(m)
-	if err != nil {
-		t.Fatalf("FromMap failed: %v", err)
-	}
-
-	if len(tn.Statics) != 2 {
-		t.Error("Statics not properly converted from map")
-	}
-	if val, ok := tn.GetDynamic(0); !ok || val != "Content" {
-		t.Error("Dynamic not properly converted from map")
-	}
-	if tn.Fingerprint != "xyz789" {
-		t.Error("Fingerprint not properly converted from map")
-	}
-	if !tn.HasRange() {
-		t.Error("Range not properly converted from map")
-	}
-	if tn.Metadata == nil || tn.Metadata.IDKey != "key" {
-		t.Error("Metadata not properly converted from map")
-	}
-}
-
-func TestTreeNode_Clone(t *testing.T) {
-	original := build.NewTreeNodeWithStatics([]string{"<div>", "</div>"})
-	original.SetDynamic(0, "Content")
-	original.Fingerprint = "abc123"
-	original.Range = build.NewRangeData([]interface{}{}, []string{"<li>", "</li>"})
-	original.Metadata = build.NewTreeMetadata("id")
-
-	clone := original.Clone()
-
-	// Verify clone has same values
-	if len(clone.Statics) != 2 || clone.Statics[0] != "<div>" {
-		t.Error("Clone statics don't match")
-	}
-	if val, ok := clone.GetDynamic(0); !ok || val != "Content" {
-		t.Error("Clone dynamics don't match")
-	}
-	if clone.Fingerprint != "abc123" {
-		t.Error("Clone fingerprint doesn't match")
-	}
-	if !clone.HasRange() {
-		t.Error("Clone range not copied")
-	}
-	if clone.Metadata == nil || clone.Metadata.IDKey != "id" {
-		t.Error("Clone metadata doesn't match")
-	}
-
-	// Verify clone is independent (modify original)
-	original.SetDynamic(0, "Modified")
-	if val, _ := clone.GetDynamic(0); val == "Modified" {
-		t.Error("Clone should be independent of original")
-	}
-}
-
-func TestTreeNode_NestedClone(t *testing.T) {
-	nested := build.NewTreeNodeWithStatics([]string{"<span>", "</span>"})
-	nested.SetDynamic(0, "Nested")
-
-	parent := build.NewTreeNode()
-	parent.SetDynamic(0, nested)
-
-	clone := parent.Clone()
-
-	// Get nested from clone
-	clonedNested, ok := clone.GetDynamic(0)
-	if !ok {
-		t.Fatal("Nested node not found in clone")
-	}
-	clonedNestedNode, ok := clonedNested.(*build.TreeNode)
-	if !ok {
-		t.Fatal("Cloned nested should be TreeNode")
-	}
-
-	// Modify original nested
-	nested.SetDynamic(0, "Modified")
-
-	// Verify clone's nested is independent
-	if val, _ := clonedNestedNode.GetDynamic(0); val == "Modified" {
-		t.Error("Cloned nested node should be independent")
-	}
-}
-
-func TestRangeData_Creation(t *testing.T) {
-	items := []interface{}{
-		[]interface{}{"u", "item-1"},
-		[]interface{}{"r", "item-2"},
-	}
-	statics := []string{"<li>", "</li>"}
-
-	rd := build.NewRangeData(items, statics)
-
-	if rd == nil {
-		t.Fatal("NewRangeData returned nil")
-	}
-	if len(rd.Items) != 2 {
-		t.Errorf("Expected 2 items, got %d", len(rd.Items))
-	}
-	if len(rd.Statics) != 2 {
-		t.Errorf("Expected 2 statics, got %d", len(rd.Statics))
-	}
-}
-
-func TestTreeMetadata_Creation(t *testing.T) {
-	meta := build.NewTreeMetadata("id")
-
-	if meta == nil {
-		t.Fatal("NewTreeMetadata returned nil")
-	}
-	if meta.IDKey != "id" {
-		t.Errorf("Expected IDKey 'id', got '%s'", meta.IDKey)
-	}
-}
-
-func TestTreeNode_RoundTrip(t *testing.T) {
-	// Create a complex tree
-	original := build.NewTreeNodeWithStatics([]string{"<div>", "</div>"})
-	original.SetDynamic(0, "Content")
-	original.Fingerprint = "abc123"
-
-	// Marshal to JSON
-	data, err := json.Marshal(original)
-	if err != nil {
-		t.Fatalf("Marshal failed: %v", err)
-	}
-
-	// Unmarshal back
-	var restored build.TreeNode
-	if err := json.Unmarshal(data, &restored); err != nil {
-		t.Fatalf("Unmarshal failed: %v", err)
-	}
-
-	// Verify round trip
-	if len(restored.Statics) != 2 {
-		t.Error("Round trip lost statics")
-	}
-	if val, ok := restored.GetDynamic(0); !ok || val != "Content" {
-		t.Error("Round trip lost dynamics")
-	}
-	if restored.Fingerprint != "abc123" {
-		t.Error("Round trip lost fingerprint")
-	}
-}
-
-func TestTreeNode_BackwardCompatibility(t *testing.T) {
-	// This is the old format (map[string]interface{})
-	oldFormat := map[string]interface{}{
-		"s": []interface{}{"<div>", "</div>"},
-		"0": "Hello",
-		"1": map[string]interface{}{
-			"s": []interface{}{"<span>", "</span>"},
-			"0": "World",
-		},
-		"f": "abc123",
-	}
-
-	// Convert old format to JSON
-	oldJSON, err := json.Marshal(oldFormat)
-	if err != nil {
-		t.Fatalf("Failed to marshal old format: %v", err)
-	}
-
-	// Unmarshal into new TreeNode type
-	var tn build.TreeNode
-	if err := json.Unmarshal(oldJSON, &tn); err != nil {
-		t.Fatalf("Failed to unmarshal old format into TreeNode: %v", err)
-	}
-
-	// Verify it was parsed correctly
-	if len(tn.Statics) != 2 {
-		t.Error("Old format statics not parsed correctly")
-	}
-	if val, ok := tn.GetDynamic(0); !ok || val != "Hello" {
-		t.Error("Old format dynamic not parsed correctly")
-	}
-	if tn.Fingerprint != "abc123" {
-		t.Error("Old format fingerprint not parsed correctly")
-	}
-
-	// Marshal back to JSON and verify format matches
-	newJSON, err := json.Marshal(&tn)
-	if err != nil {
-		t.Fatalf("Failed to marshal TreeNode: %v", err)
-	}
-
-	var oldParsed, newParsed map[string]interface{}
-	if err := json.Unmarshal(oldJSON, &oldParsed); err != nil {
-		t.Fatalf("Failed to unmarshal old JSON: %v", err)
-	}
-	if err := json.Unmarshal(newJSON, &newParsed); err != nil {
-		t.Fatalf("Failed to unmarshal new JSON: %v", err)
-	}
-
-	// Both should have the same keys
-	if len(oldParsed) != len(newParsed) {
-		t.Errorf("Key count mismatch: old=%d, new=%d", len(oldParsed), len(newParsed))
-	}
-}
-
-// TestDeepNesting specifically tests regex parser with deeply nested constructs
-// This addresses the concern: "regexes just stop working on deeply nested conditionals"
 func TestDeepNesting(t *testing.T) {
 	data := map[string]interface{}{
 		"A": true,
@@ -1869,6 +1318,7 @@ func TestIDKeyDetection(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Failed to parse template: %v", err)
 			}
+			page := tmpl.NewPage()
 
 			// Test data
 			data := map[string]interface{}{
@@ -1880,7 +1330,7 @@ func TestIDKeyDetection(t *testing.T) {
 
 			// Execute to get initial tree as JSON
 			var buf bytes.Buffer
-			err = tmpl.ExecuteUpdates(&buf, data)
+			err = page.Update(&buf, data)
 			if err != nil {
 				t.Fatalf("Failed to execute template: %v", err)
 			}
@@ -1973,321 +1423,16 @@ type Settings struct {
 	Language      string `json:"language"`
 }
 
-// UpdateValidator tracks and validates tree updates according to specification
-type UpdateValidator struct {
-	FirstRenderSeen bool
-	SentStatics     map[string]bool // Track which fields have sent statics
-	LastTree        map[string]interface{}
-	LastState       interface{}
-	UpdateCount     int
-	Violations      []string
-}
-
-// NewUpdateValidator creates a new validator instance
-func NewUpdateValidator() *UpdateValidator {
-	return &UpdateValidator{
-		SentStatics: make(map[string]bool),
-		Violations:  make([]string, 0),
-	}
-}
-
-// ValidateUpdate checks if an update follows the specification rules
-func (v *UpdateValidator) ValidateUpdate(tree interface{}, state interface{}, isFirst bool) error {
-	// Convert to map for validation
-	var treeMap map[string]interface{}
-	if tn, ok := tree.(*build.TreeNode); ok {
-		treeMap = tn.ToMap()
-	} else if tm, ok := tree.(map[string]interface{}); ok {
-		treeMap = tm
-	} else if tm, ok := tree.(map[string]interface{}); ok {
-		treeMap = map[string]interface{}(tm)
-	} else {
-		return fmt.Errorf("invalid tree type: %T", tree)
-	}
-
-	v.UpdateCount++
-
-	if isFirst {
-		// First render validation
-		if err := v.validateFirstRender(treeMap); err != nil {
-			v.Violations = append(v.Violations, fmt.Sprintf("Update %d (first): %v", v.UpdateCount, err))
-			return err
-		}
-		v.FirstRenderSeen = true
-		v.markStaticsSent(treeMap, "")
-	} else {
-		// Subsequent update validation
-		if !v.FirstRenderSeen {
-			err := fmt.Errorf("received update before first render")
-			v.Violations = append(v.Violations, fmt.Sprintf("Update %d: %v", v.UpdateCount, err))
-			return err
-		}
-
-		if err := v.validateSubsequentUpdate(treeMap); err != nil {
-			v.Violations = append(v.Violations, fmt.Sprintf("Update %d: %v", v.UpdateCount, err))
-			return err
-		}
-	}
-
-	v.LastTree = treeMap
-	v.LastState = state
-	return nil
-}
-
-// validateFirstRender ensures first render has complete statics
-func (v *UpdateValidator) validateFirstRender(tree map[string]interface{}) error {
-	// Must have statics array - JSON unmarshalling creates []interface{}, not []string
-	staticsValue, hasStatics := tree["s"]
-	if !hasStatics {
-		return fmt.Errorf("first render missing 's' (statics) key")
-	}
-
-	// Handle both []string (from code) and []interface{} (from JSON)
-	var staticsLen int
-	switch statics := staticsValue.(type) {
-	case []string:
-		staticsLen = len(statics)
-	case []interface{}:
-		staticsLen = len(statics)
-	default:
-		return fmt.Errorf("'s' key must be string array, got %T", staticsValue)
-	}
-
-	if staticsLen == 0 {
-		return fmt.Errorf("first render has empty statics array")
-	}
-
-	// Count dynamics (numeric keys)
-	dynamicCount := 0
-	for k := range tree {
-		if k != "s" && k != "f" && k != "d" {
-			if _, err := fmt.Sscanf(k, "%d", new(int)); err == nil {
-				dynamicCount++
-			}
-		}
-	}
-
-	// Validate statics array length (should be dynamics + 1 typically)
-	// This is a soft check as templates may vary
-	if staticsLen < dynamicCount {
-		return fmt.Errorf("statics array length %d < dynamic count %d", staticsLen, dynamicCount)
-	}
-
-	return nil
-}
-
-// validateSubsequentUpdate ensures updates only contain changes
-func (v *UpdateValidator) validateSubsequentUpdate(tree map[string]interface{}) error {
-	// Check for unnecessary statics
-	for k, value := range tree {
-		if k == "s" {
-			// Statics should not be sent unless it's a new structure
-			if v.SentStatics[k] {
-				return fmt.Errorf("update contains statics for already-sent field %s", k)
-			}
-		}
-
-		// For nested structures, check recursively
-		if nestedTree, ok := value.(map[string]interface{}); ok {
-			if _, hasStatics := nestedTree["s"]; hasStatics {
-				fieldPath := k
-				if v.SentStatics[fieldPath] {
-					return fmt.Errorf("update contains nested statics for already-sent field %s", fieldPath)
-				}
-			}
-		}
-	}
-
-	// Validate range operations are granular
-	for k, value := range tree {
-		if k == "d" || strings.HasSuffix(k, ".d") {
-			if err := v.validateRangeOperations(value); err != nil {
-				return fmt.Errorf("range operation validation failed: %w", err)
-			}
-		}
-	}
-
-	return nil
-}
-
-// validateRangeOperations ensures range updates are granular
-func (v *UpdateValidator) validateRangeOperations(value interface{}) error {
-	// Check if this is a range operation array
-	if ops, ok := value.([]interface{}); ok {
-		for _, op := range ops {
-			if opArray, ok := op.([]interface{}); ok && len(opArray) > 0 {
-				opType, _ := opArray[0].(string)
-				switch opType {
-				case "i", "r", "u", "o", "a":
-					// Valid granular operations
-					continue
-				default:
-					// If it's not an operation, it might be a full item list
-					// This would be a violation for updates
-					if v.UpdateCount > 1 {
-						return fmt.Errorf("non-granular range update detected (full list instead of operations)")
-					}
-				}
-			}
-		}
-	}
-	return nil
-}
-
-// markStaticsSent tracks which fields have sent their statics
-func (v *UpdateValidator) markStaticsSent(tree map[string]interface{}, prefix string) {
-	for k, value := range tree {
-		fieldPath := prefix + k
-		if k == "s" {
-			v.SentStatics[prefix] = true
-		}
-
-		// Recursively mark nested structures
-		if nestedTree, ok := value.(map[string]interface{}); ok {
-			v.markStaticsSent(nestedTree, fieldPath+".")
-		}
-		if nestedMap, ok := value.(map[string]interface{}); ok {
-			v.markStaticsSent(nestedMap, fieldPath+".")
-		}
-	}
-}
-
-// ActivityGenerator generates random user activities
-type ActivityGenerator struct {
-	Rand *rand.Rand
-}
-
-// NewActivityGenerator creates a new activity generator
-func NewActivityGenerator(seed int64) *ActivityGenerator {
-	return &ActivityGenerator{
-		Rand: rand.New(rand.NewSource(seed)),
-	}
-}
-
-// GenerateJourney creates a random user journey
-func (g *ActivityGenerator) GenerateJourney(length int) UserJourney {
-	journey := make(UserJourney, 0, length)
-
-	// Always start with a visit
-	journey = append(journey, UserActivity{
-		Type: "visit",
-		Data: nil,
-	})
-
-	// Generate random activities
-	activityTypes := []string{"add", "edit", "delete", "reorder", "toggle", "update_field"}
-
-	for i := 1; i < length; i++ {
-		actType := activityTypes[g.Rand.Intn(len(activityTypes))]
-
-		activity := UserActivity{
-			Type: actType,
-		}
-
-		switch actType {
-		case "add":
-			activity.Target = "items"
-			activity.Data = g.generateItem()
-		case "edit":
-			activity.Target = fmt.Sprintf("item_%d", g.Rand.Intn(10))
-			activity.Data = map[string]interface{}{
-				"text": g.generateText(),
-			}
-		case "delete":
-			activity.Target = fmt.Sprintf("item_%d", g.Rand.Intn(10))
-		case "reorder":
-			activity.Target = "items"
-			activity.Data = g.generateOrder(g.Rand.Intn(10) + 1)
-		case "toggle":
-			activity.Target = g.randomChoice([]string{"show_menu", "notifications", "active"})
-		case "update_field":
-			activity.Target = g.randomChoice([]string{"title", "count", "status"})
-			activity.Data = g.generateFieldValue(activity.Target)
-		}
-
-		journey = append(journey, activity)
-	}
-
-	return journey
-}
-
-// generateItem creates a random item
-func (g *ActivityGenerator) generateItem() Item {
-	return Item{
-		ID:       fmt.Sprintf("item_%d", g.Rand.Intn(10000)),
-		Text:     g.generateText(),
-		Complete: g.Rand.Float32() > 0.5,
-		Priority: g.randomChoice([]string{"low", "medium", "high"}),
-		Tags:     g.generateTags(),
-		Metadata: g.generateMetadata(),
-	}
-}
-
-// generateText creates random text content
-func (g *ActivityGenerator) generateText() string {
-	words := []string{"task", "todo", "item", "work", "project", "feature", "bug", "test"}
-	count := g.Rand.Intn(5) + 1
-	result := make([]string, count)
-	for i := 0; i < count; i++ {
-		result[i] = words[g.Rand.Intn(len(words))]
-	}
-	return strings.Join(result, " ")
-}
-
-// generateTags creates random tags
-func (g *ActivityGenerator) generateTags() []string {
-	tags := []string{"urgent", "backend", "frontend", "bug", "feature", "docs"}
-	count := g.Rand.Intn(3)
-	result := make([]string, count)
-	for i := 0; i < count; i++ {
-		result[i] = tags[g.Rand.Intn(len(tags))]
-	}
-	return result
-}
-
-// generateMetadata creates random metadata
-func (g *ActivityGenerator) generateMetadata() map[string]interface{} {
-	meta := make(map[string]interface{})
-	if g.Rand.Float32() > 0.5 {
-		meta["created_at"] = "2025-01-01"
-	}
-	if g.Rand.Float32() > 0.5 {
-		meta["author"] = g.randomChoice([]string{"alice", "bob", "charlie"})
-	}
-	return meta
-}
-
-// generateOrder creates a random order array
-func (g *ActivityGenerator) generateOrder(count int) []string {
-	order := make([]string, count)
-	for i := 0; i < count; i++ {
-		order[i] = fmt.Sprintf("item_%d", i)
-	}
-	// Shuffle
-	for i := range order {
-		j := g.Rand.Intn(i + 1)
-		order[i], order[j] = order[j], order[i]
-	}
-	return order
-}
-
-// generateFieldValue creates a value for a field
-func (g *ActivityGenerator) generateFieldValue(field string) interface{} {
-	switch field {
-	case "title":
-		return g.generateText()
-	case "count":
-		return g.Rand.Intn(100)
-	case "status":
-		return g.randomChoice([]string{"active", "inactive", "pending", "complete"})
-	default:
-		return g.generateText()
-	}
-}
-
-// randomChoice selects a random element from slice
-func (g *ActivityGenerator) randomChoice(choices []string) string {
-	return choices[g.Rand.Intn(len(choices))]
+// journeySession is a page after each activity of a user.
+func journeySession(template string, journey UserJourney) fuzzSession {
+	simulator := NewStateSimulator()
+	simulator.ApplyActivity(journey[0])
+	next := 1
+	return fuzzSession{template: template, steps: len(journey) - 1, state: func() any { return simulator.GetState() }, change: func() []mutations.Mutation {
+		simulator.ApplyActivity(journey[next])
+		next++
+		return []mutations.Mutation{{}}
+	}}
 }
 
 // StateSimulator simulates application state changes based on activities
@@ -2428,66 +1573,7 @@ func FuzzUserJourneys(f *testing.F) {
 			t.Skip("Empty journey")
 		}
 
-		// Create validator and simulator
-		validator := NewUpdateValidator()
-		simulator := NewStateSimulator()
-
-		// Create template
-		tmpl := &Template{
-			templateStr: todoTemplate,
-		}
-
-		// Parse template
-		if _, err := tmpl.Parse(tmpl.templateStr); err != nil {
-			t.Fatalf("Failed to parse template: %v", err)
-		}
-
-		// Execute journey
-		for i, activity := range journey {
-			// Apply activity to state
-			simulator.ApplyActivity(activity)
-			state := simulator.GetState()
-
-			// Generate tree update
-			var tree *build.TreeNode
-
-			if i == 0 && activity.Type == "visit" {
-				// First render
-				tree = firstTree(t, tmpl, state)
-
-				// Validate first render
-				if err := validator.ValidateUpdate(tree, state, true); err != nil {
-					t.Errorf("First render validation failed: %v", err)
-				}
-			} else {
-				// Subsequent update
-				if tmpl.lastTree == nil {
-					t.Skip("No previous tree for comparison")
-				}
-
-				// Generate new tree and compare
-				newTree, err := treeOf(todoTemplate, state)
-				if err != nil {
-					t.Fatalf("Failed to generate tree: %v", err)
-				}
-
-				// Get changes only
-				tree = tmpl.compareTreesAndGetChanges(tmpl.lastTree, newTree)
-
-				// Validate update
-				if err := validator.ValidateUpdate(tree, state, false); err != nil {
-					t.Errorf("Update %d validation failed: %v", i, err)
-				}
-
-				tmpl.lastTree = newTree
-			}
-		}
-
-		// Check for any violations
-		if len(validator.Violations) > 0 {
-			t.Errorf("Specification violations found:\n%s",
-				strings.Join(validator.Violations, "\n"))
-		}
+		journeySession(todoTemplate, journey).run(t)
 	})
 }
 
@@ -2496,6 +1582,7 @@ func FuzzUserJourneys(f *testing.F) {
 // only what changed.
 func TestSpecificationCompliance(t *testing.T) {
 	first, second, third := Item{ID: "1", Text: "First"}, Item{ID: "2", Text: "Second"}, Item{ID: "3", Text: "Third"}
+	done := Item{ID: "1", Text: "First", Complete: true}
 	list := `{{range .Items}}<li data-key="{{.ID}}">{{.Text}}</li>{{end}}`
 
 	tests := []struct {
@@ -2525,13 +1612,61 @@ func TestSpecificationCompliance(t *testing.T) {
 				`{"0":[["i","1",{"0":"2","1":"Second"}]]}`,
 			},
 		},
+		{
+			name:     "no_change",
+			template: `<p>{{.Title}}</p>`,
+			states:   []AppState{{Title: "same"}, {Title: "same"}},
+			want:     []string{`{"0":"same","s":["<p>","</p>"]}`, `{}`},
+		},
+		{
+			name:     "only_changed_fields",
+			template: `<p>{{.Title}} | {{.Status}} | {{.Count}}</p>`,
+			states:   []AppState{{Title: "a", Status: "b", Count: 1}, {Title: "x", Status: "b", Count: 2}},
+			want:     []string{`{"0":"a","1":"b","2":"1","s":["<p>"," | "," | ","</p>"]}`, `{"0":"x","2":"2"}`},
+		},
+		{
+			name:     "other_branch",
+			template: `{{if .ShowMenu}}ON{{else}}OFF{{end}}`,
+			states:   []AppState{{ShowMenu: true}, {}},
+			want:     []string{`{"0":{"s":["ON"]},"s":["",""]}`, `{"0":{"s":["OFF"]}}`},
+		},
+		{
+			name:     "range_reorder_and_remove",
+			template: list,
+			states:   []AppState{{Items: []Item{first, second, third}}, {Items: []Item{third, first, second}}, {Items: []Item{third, second}}},
+			want: []string{
+				`{"0":{"d":[{"0":"1","1":"First"},{"0":"2","1":"Second"},{"0":"3","1":"Third"}],"m":{"idKey":"0"},"s":["<li data-key=\"","\">","</li>"]},"s":["",""]}`,
+				`{"0":[["o",["3","1","2"]]]}`,
+				`{"0":[["r","1"]]}`,
+			},
+		},
+		{
+			// The first row brings the HTML of the rows. After that, no message
+			// repeats it.
+			name:     "todo_journey",
+			template: `<h1>{{.Title}}</h1>{{.Count}}{{if .ShowMenu}}<form>Add</form>{{end}}<ul>{{range .Items}}<li class="{{if .Complete}}done{{end}}" data-id="{{.ID}}">{{.Text}}{{if .Complete}}<b>ok</b>{{end}}</li>{{end}}</ul>`,
+			states: []AppState{
+				{Title: "T", ShowMenu: true},
+				{Title: "T", ShowMenu: true, Count: 1, Items: []Item{first}},
+				{Title: "T", ShowMenu: true, Count: 1, Items: []Item{done}},
+				{Title: "T", ShowMenu: true, Count: 3, Items: []Item{done, second, third}},
+				{Title: "T", Count: 3, Items: []Item{done, second, third}},
+			},
+			want: []string{
+				`{"0":"T","1":"0","2":{"s":["<form>Add</form>"]},"3":{"d":[],"s":[""]},"s":["<h1>","</h1>","","<ul>","</ul>"]}`,
+				`{"1":"1","3":[["a",[{"0":"","1":"1","2":"First","3":""}],["<li class=\"","\" data-id=\"","\">","","</li>"],{"idKey":"1"}]]}`,
+				`{"3":[["u","1",{"0":{"s":["done"]},"2":"First","3":{"s":["<b>ok</b>"]}}]]}`,
+				`{"1":"3","3":[["a",[{"0":"","1":"2","2":"Second","3":""},{"0":"","1":"3","2":"Third","3":""}]]]}`,
+				`{"2":""}`,
+			},
+		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			tmpl := newLiveTemplate(t, tt.template)
+			page := newLiveTemplate(t, tt.template).NewPage()
 			for i, state := range tt.states {
-				got := renderWire(t, tmpl, state)
+				got := renderWire(t, page, state)
 				var want map[string]any
 				if err := json.Unmarshal([]byte(tt.want[i]), &want); err != nil {
 					t.Fatal(err)
@@ -2547,11 +1682,11 @@ func TestSpecificationCompliance(t *testing.T) {
 // TestRangeOperationGranularity gives a list without data-key one more row. The
 // update must be the operation that adds the row, and not the list.
 func TestRangeOperationGranularity(t *testing.T) {
-	tmpl := newLiveTemplate(t, `{{range .Items}}<div>{{.ID}}: {{.Text}}</div>{{end}}`)
+	page := newLiveTemplate(t, `{{range .Items}}<div>{{.ID}}: {{.Text}}</div>{{end}}`).NewPage()
 	items := []Item{{ID: "1", Text: "First"}, {ID: "2", Text: "Second"}, {ID: "3", Text: "Third"}}
-	renderWire(t, tmpl, AppState{Items: items[:2]})
+	renderWire(t, page, AppState{Items: items[:2]})
 
-	update := renderWire(t, tmpl, AppState{Items: items})
+	update := renderWire(t, page, AppState{Items: items})
 	ops, _ := update["0"].([]any)
 	if len(ops) != 1 {
 		t.Fatalf("the update is %v, want one operation", update)
@@ -2606,6 +1741,7 @@ func testEmptyToContent(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Failed to parse template: %v", err)
 	}
+	page := tmpl.NewPage()
 
 	// Start with empty
 	emptyState := AppState{Items: []Item{}}
@@ -2622,15 +1758,19 @@ func testEmptyToContent(t *testing.T) {
 		t.Errorf("Empty state should show 'No items', got: %s", html1)
 	}
 
+	if err := page.Update(io.Discard, emptyState); err != nil {
+		t.Fatal(err)
+	}
+
 	// Add items and get update
 	withItemsState := AppState{
 		Items: []Item{{ID: "1", Text: "First"}},
 	}
 
 	var buf2 bytes.Buffer
-	err = tmpl.ExecuteUpdates(&buf2, withItemsState)
+	err = page.Update(&buf2, withItemsState)
 	if err != nil {
-		t.Fatalf("ExecuteUpdates failed: %v", err)
+		t.Fatalf("Update failed: %v", err)
 	}
 
 	updateJSON := buf2.Bytes()
@@ -2654,6 +1794,7 @@ func testLargeList(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Failed to parse template: %v", err)
 	}
+	page := tmpl.NewPage()
 
 	// Create large list
 	items := make([]Item, 1000)
@@ -2665,7 +1806,7 @@ func testLargeList(t *testing.T) {
 
 	// Execute to get the tree
 	var buf bytes.Buffer
-	err = tmpl.ExecuteUpdates(&buf, state)
+	err = page.Update(&buf, state)
 	if err != nil {
 		t.Fatalf("Failed to handle large list: %v", err)
 	}
@@ -2745,60 +1886,15 @@ func testDeepNesting(t *testing.T) {
 }
 
 func testRapidUpdates(t *testing.T) {
-	templateStr := `<div>{{.Count}}</div>`
-
-	tmpl := Must(New("rapid-updates-test"))
-	_, err := tmpl.Parse(templateStr)
-	if err != nil {
-		t.Fatalf("Failed to parse template: %v", err)
-	}
-
-	validator := NewUpdateValidator()
-
-	// Simulate rapid counter updates
-	for i := 0; i < 100; i++ {
-		state := AppState{Count: i}
-
-		if i == 0 {
-			// First render
-			var buf bytes.Buffer
-			err = tmpl.ExecuteUpdates(&buf, state)
-			if err != nil {
-				t.Fatalf("ExecuteUpdates failed: %v", err)
-			}
-
-			var tree map[string]interface{}
-			err = json.Unmarshal(buf.Bytes(), &tree)
-			if err != nil {
-				t.Fatalf("Failed to parse tree JSON: %v", err)
-			}
-
-			_ = validator.ValidateUpdate(tree, state, true)
-		} else {
-			// Subsequent updates
-			var buf bytes.Buffer
-			err = tmpl.ExecuteUpdates(&buf, state)
-			if err != nil {
-				t.Fatalf("ExecuteUpdates failed: %v", err)
-			}
-
-			var changes map[string]interface{}
-			err = json.Unmarshal(buf.Bytes(), &changes)
-			if err != nil {
-				t.Fatalf("Failed to parse changes JSON: %v", err)
-			}
-
-			// Should only have minimal changes
-			if len(changes) == 0 {
-				t.Errorf("Update %d: Expected at least 1 change, got %d", i, len(changes))
-			}
-
-			_ = validator.ValidateUpdate(changes, state, false)
+	page := Must(Must(New("rapid-updates-test")).Parse(`<div>{{.Count}}</div>`)).NewPage()
+	for i := range 100 {
+		message, err := changesTo(page, AppState{Count: i})
+		if err != nil {
+			t.Fatal(err)
 		}
-	}
-
-	if len(validator.Violations) > 0 {
-		t.Errorf("Rapid updates caused violations: %v", validator.Violations)
+		if i > 0 && !reflect.DeepEqual(message, map[string]any{"0": strconv.Itoa(i)}) {
+			t.Fatalf("update %d sends %v", i, message)
+		}
 	}
 }
 
@@ -2862,39 +1958,7 @@ func TestComplexScenarios(t *testing.T) {
 		{Type: "delete", Target: "2"},
 	}
 
-	tmpl := &Template{
-		templateStr: template,
-	}
-	if _, err := tmpl.Parse(tmpl.templateStr); err != nil {
-		t.Fatal(err)
-	}
-
-	simulator := NewStateSimulator()
-	validator := NewUpdateValidator()
-
-	for i, activity := range journey {
-		simulator.ApplyActivity(activity)
-		state := simulator.GetState()
-
-		if i == 0 {
-			tree := firstTree(t, tmpl, state)
-			if err := validator.ValidateUpdate(tree, state, true); err != nil {
-				t.Errorf("Step %d failed: %v", i, err)
-			}
-		} else {
-			newTree, err := treeOf(template, state)
-			if err != nil {
-				t.Fatalf("Step %d failed: %v", i, err)
-			}
-			changes := tmpl.compareTreesAndGetChanges(tmpl.lastTree, newTree)
-
-			if err := validator.ValidateUpdate(changes, state, false); err != nil {
-				t.Errorf("Step %d failed: %v", i, err)
-			}
-
-			tmpl.lastTree = newTree
-		}
-	}
+	journeySession(template, journey).run(t)
 }
 
 // TestRegressionCases tests specific known issues
@@ -2911,6 +1975,7 @@ func TestRegressionCases(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Failed to parse template: %v", err)
 		}
+		page := tmpl.NewPage()
 
 		state := map[string]interface{}{
 			"title":  "Test",
@@ -2920,7 +1985,7 @@ func TestRegressionCases(t *testing.T) {
 
 		// Execute to get the tree
 		var buf bytes.Buffer
-		err = tmpl.ExecuteUpdates(&buf, state)
+		err = page.Update(&buf, state)
 		if err != nil {
 			t.Fatalf("Failed to handle mixed template: %v", err)
 		}
@@ -2996,17 +2061,18 @@ func TestRangeTreeGeneration(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Failed to parse template: %v", err)
 	}
+	page := tmpl.NewPage()
 
 	// Step 1: Render with empty list (initial WebSocket tree)
-	// This matches the WebSocket flow where initial state is sent via ExecuteUpdates
+	// This matches the WebSocket flow where initial state is sent via Update
 	state1 := &State{
 		PaginatedTodos: []Todo{},
 	}
 
 	var buf1 bytes.Buffer
-	err = tmpl.ExecuteUpdates(&buf1, state1)
+	err = page.Update(&buf1, state1)
 	if err != nil {
-		t.Fatalf("Failed initial ExecuteUpdates: %v", err)
+		t.Fatalf("Failed first Update: %v", err)
 	}
 
 	var initialTree map[string]interface{}
@@ -3025,7 +2091,7 @@ func TestRangeTreeGeneration(t *testing.T) {
 	}
 
 	var buf2 bytes.Buffer
-	err = tmpl.ExecuteUpdates(&buf2, state2)
+	err = page.Update(&buf2, state2)
 	if err != nil {
 		t.Fatalf("Failed update execute: %v", err)
 	}
@@ -3104,7 +2170,7 @@ func TestRangeTreeGeneration(t *testing.T) {
 	}
 
 	var buf3 bytes.Buffer
-	err = tmpl.ExecuteUpdates(&buf3, state3)
+	err = page.Update(&buf3, state3)
 	if err != nil {
 		t.Fatalf("Failed second update execute: %v", err)
 	}
@@ -3181,6 +2247,7 @@ func TestPrependOperation(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Failed to parse template: %v", err)
 	}
+	page := tpl.NewPage()
 
 	// Render with initial items
 	initialData := Data{
@@ -3190,7 +2257,7 @@ func TestPrependOperation(t *testing.T) {
 		},
 	}
 
-	_, err = executeToHTML(tpl, initialData)
+	_, err = executeToHTML(page, initialData)
 	if err != nil {
 		t.Fatalf("Failed to execute initial HTML: %v", err)
 	}
@@ -3205,7 +2272,7 @@ func TestPrependOperation(t *testing.T) {
 		},
 	}
 
-	tree, err := executeToUpdate(tpl, updatedData)
+	tree, err := changesTo(page, updatedData)
 	if err != nil {
 		t.Fatalf("Failed to execute update: %v", err)
 	}
@@ -3263,6 +2330,7 @@ func TestSimplifiedInsertOperation(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Failed to parse template: %v", err)
 	}
+	page := tpl.NewPage()
 
 	initialData := Data{
 		Items: []Item{
@@ -3271,7 +2339,7 @@ func TestSimplifiedInsertOperation(t *testing.T) {
 		},
 	}
 
-	_, err = executeToHTML(tpl, initialData)
+	_, err = executeToHTML(page, initialData)
 	if err != nil {
 		t.Fatalf("Failed to execute initial HTML: %v", err)
 	}
@@ -3285,7 +2353,7 @@ func TestSimplifiedInsertOperation(t *testing.T) {
 		},
 	}
 
-	tree, err := executeToUpdate(tpl, updatedData)
+	tree, err := changesTo(page, updatedData)
 	if err != nil {
 		t.Fatalf("Failed to execute update: %v", err)
 	}
@@ -3338,6 +2406,7 @@ func TestAppendVsPrepend(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Failed to parse template: %v", err)
 		}
+		page := tpl.NewPage()
 
 		initialData := Data{
 			Items: []Item{
@@ -3345,7 +2414,7 @@ func TestAppendVsPrepend(t *testing.T) {
 			},
 		}
 
-		_, err = executeToHTML(tpl, initialData)
+		_, err = executeToHTML(page, initialData)
 		if err != nil {
 			t.Fatalf("Failed to execute initial HTML: %v", err)
 		}
@@ -3359,7 +2428,7 @@ func TestAppendVsPrepend(t *testing.T) {
 			},
 		}
 
-		tree, err := executeToUpdate(tpl, updatedData)
+		tree, err := changesTo(page, updatedData)
 		if err != nil {
 			t.Fatalf("Failed to execute update: %v", err)
 		}
@@ -3380,6 +2449,7 @@ func TestAppendVsPrepend(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Failed to parse template: %v", err)
 		}
+		page := tpl.NewPage()
 
 		initialData := Data{
 			Items: []Item{
@@ -3387,7 +2457,7 @@ func TestAppendVsPrepend(t *testing.T) {
 			},
 		}
 
-		_, err = executeToHTML(tpl, initialData)
+		_, err = executeToHTML(page, initialData)
 		if err != nil {
 			t.Fatalf("Failed to execute initial HTML: %v", err)
 		}
@@ -3401,7 +2471,7 @@ func TestAppendVsPrepend(t *testing.T) {
 			},
 		}
 
-		tree, err := executeToUpdate(tpl, updatedData)
+		tree, err := changesTo(page, updatedData)
 		if err != nil {
 			t.Fatalf("Failed to execute update: %v", err)
 		}
@@ -3435,6 +2505,7 @@ func TestAllOperationTypes(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Failed to parse template: %v", err)
 	}
+	page := tpl.NewPage()
 
 	// Test Update operation
 	t.Run("Update", func(t *testing.T) {
@@ -3444,7 +2515,7 @@ func TestAllOperationTypes(t *testing.T) {
 			},
 		}
 
-		_, err = executeToHTML(tpl, initialData)
+		_, err = executeToHTML(page, initialData)
 		if err != nil {
 			t.Fatalf("Failed to execute initial HTML: %v", err)
 		}
@@ -3455,7 +2526,7 @@ func TestAllOperationTypes(t *testing.T) {
 			},
 		}
 
-		tree, err := executeToUpdate(tpl, updatedData)
+		tree, err := changesTo(page, updatedData)
 		if err != nil {
 			t.Fatalf("Failed to execute update: %v", err)
 		}
@@ -3473,6 +2544,7 @@ func TestAllOperationTypes(t *testing.T) {
 	// Test Remove operation
 	t.Run("Remove", func(t *testing.T) {
 		tpl2, _ := Must(New("remove-op-test")).Parse(tmpl)
+		page2 := tpl2.NewPage()
 
 		initialData := Data{
 			Items: []Item{
@@ -3481,7 +2553,7 @@ func TestAllOperationTypes(t *testing.T) {
 			},
 		}
 
-		_, _ = executeToHTML(tpl2, initialData)
+		_, _ = executeToHTML(page2, initialData)
 
 		updatedData := Data{
 			Items: []Item{
@@ -3489,7 +2561,7 @@ func TestAllOperationTypes(t *testing.T) {
 			},
 		}
 
-		tree, _ := executeToUpdate(tpl2, updatedData)
+		tree, _ := changesTo(page2, updatedData)
 		ops := tree["0"].([]interface{})
 
 		var removeOp []interface{}

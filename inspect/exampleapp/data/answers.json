@@ -204,7 +204,7 @@
      "c": {
       "Source": "example",
       "Value": [
-       {"Rule": "c0", "At": "Page", "Applied": true, "Because": "The server has no copy yet.", "Code": {"File": "template.go", "Func": "Template.retain"}}
+       {"Rule": "c0", "At": "Page", "Applied": true, "Because": "The server has no copy yet.", "Code": {"File": "internal/diff/compare.go", "Func": "Compare"}}
       ]
      },
      "x": {
@@ -299,7 +299,7 @@
      "p": {
       "Source": "example",
       "Value": [
-       {"Rule": "p2", "At": "Page", "Applied": true, "Because": "", "Code": {"File": "template.go", "Func": "Template.retain"}}
+       {"Rule": "p2", "At": "Page", "Applied": true, "Because": "", "Code": {"File": "page.go", "Func": "Page.retain"}}
       ]
      },
      "q": {
@@ -918,7 +918,7 @@
      "p": {
       "Source": "example",
       "Value": [
-       {"Rule": "p4", "At": "Page", "Applied": true, "Because": "", "Code": {"File": "template.go", "Func": "Template.retain"}}
+       {"Rule": "p4", "At": "Page", "Applied": true, "Because": "", "Code": {"File": "page.go", "Func": "Page.retain"}}
       ]
      },
      "q": {
@@ -1595,7 +1595,7 @@
      "p": {
       "Source": "example",
       "Value": [
-       {"Rule": "p4", "At": "Page", "Applied": true, "Because": "", "Code": {"File": "template.go", "Func": "Template.retain"}}
+       {"Rule": "p4", "At": "Page", "Applied": true, "Because": "", "Code": {"File": "page.go", "Func": "Page.retain"}}
       ]
      },
      "q": {
@@ -2256,7 +2256,7 @@
      "p": {
       "Source": "example",
       "Value": [
-       {"Rule": "p4", "At": "Page", "Applied": true, "Because": "", "Code": {"File": "template.go", "Func": "Template.retain"}}
+       {"Rule": "p4", "At": "Page", "Applied": true, "Because": "", "Code": {"File": "page.go", "Func": "Page.retain"}}
       ]
      },
      "q": {
@@ -2853,7 +2853,7 @@
      "p": {
       "Source": "example",
       "Value": [
-       {"Rule": "p4", "At": "Page", "Applied": true, "Because": "", "Code": {"File": "template.go", "Func": "Template.retain"}}
+       {"Rule": "p4", "At": "Page", "Applied": true, "Because": "", "Code": {"File": "page.go", "Func": "Page.retain"}}
       ]
      },
      "q": {

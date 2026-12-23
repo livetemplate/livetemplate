@@ -56,32 +56,3 @@ func TestJSONIterWireFormat_NoEscapePlainMap(t *testing.T) {
 		t.Errorf("NoEscape should preserve literal HTML: %s", output)
 	}
 }
-
-func TestJSONIterWireFormat_RoundTrip(t *testing.T) {
-	original := &build.TreeNode{
-		Statics:     []string{"<div>", "</div>"},
-		Dynamics:    []interface{}{"value0", "value1"},
-		AutoKey:     "key-123",
-		Fingerprint: "fp-abc",
-	}
-
-	data, err := jsonutil.API.Marshal(original)
-	if err != nil {
-		t.Fatalf("Marshal failed: %v", err)
-	}
-
-	var restored build.TreeNode
-	if err := jsonutil.API.Unmarshal(data, &restored); err != nil {
-		t.Fatalf("Unmarshal failed: %v", err)
-	}
-
-	if restored.Dynamics[0] != "value0" || restored.Dynamics[1] != "value1" {
-		t.Errorf("Dynamics mismatch: %v", restored.Dynamics)
-	}
-	if restored.AutoKey != "key-123" {
-		t.Errorf("AutoKey mismatch: %s", restored.AutoKey)
-	}
-	if restored.Fingerprint != "fp-abc" {
-		t.Errorf("Fingerprint mismatch: %s", restored.Fingerprint)
-	}
-}

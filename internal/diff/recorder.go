@@ -63,7 +63,17 @@ func (r *Recorder) leave() {
 	}
 }
 
-// slot records a rule of list c.
+// noCopy records the first tree of a page.
+func (r *Recorder) noCopy() {
+	if r == nil {
+		return
+	}
+	r.path = append(r.path, "Page")
+	r.add(NoCopy, true, false, "The server has no copy yet.")
+	r.leave()
+}
+
+// slot records another rule of list c.
 func (r *Recorder) slot(rule *Rule, oldValue, newValue interface{}) {
 	if r == nil {
 		return

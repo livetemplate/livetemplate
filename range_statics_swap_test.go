@@ -41,19 +41,20 @@ func countStaticsKey(payload []byte) int {
 	return bytes.Count(payload, []byte(`"s":[`))
 }
 
-// renderUpdate primes the template with d1 then returns the wire payload of ExecuteUpdates(d2).
+// renderUpdate returns the second message of a page, after d1 and then d2.
 func renderUpdate(t *testing.T, tmplStr string, d1, d2 interface{}) []byte {
 	t.Helper()
 	tmpl := Must(New("test"))
 	if _, err := tmpl.Parse(tmplStr); err != nil {
 		t.Fatalf("Parse failed: %v", err)
 	}
-	if err := tmpl.ExecuteUpdates(&bytes.Buffer{}, d1); err != nil {
-		t.Fatalf("Initial ExecuteUpdates failed: %v", err)
+	page := tmpl.NewPage()
+	if err := page.Update(&bytes.Buffer{}, d1); err != nil {
+		t.Fatalf("Initial Update failed: %v", err)
 	}
 	var update bytes.Buffer
-	if err := tmpl.ExecuteUpdates(&update, d2); err != nil {
-		t.Fatalf("Update ExecuteUpdates failed: %v", err)
+	if err := page.Update(&update, d2); err != nil {
+		t.Fatalf("Second Update failed: %v", err)
 	}
 	return update.Bytes()
 }
@@ -66,11 +67,12 @@ func TestRangeStatics_InitialRender_IncludesStatics(t *testing.T) {
 	if _, err := tmpl.Parse(tmplStr); err != nil {
 		t.Fatalf("Parse failed: %v", err)
 	}
+	page := tmpl.NewPage()
 	d := rangeFileState{Filename: "a.go", Lines: makeRangeLines(5, "A")}
 
 	var buf bytes.Buffer
-	if err := tmpl.ExecuteUpdates(&buf, d); err != nil {
-		t.Fatalf("ExecuteUpdates failed: %v", err)
+	if err := page.Update(&buf, d); err != nil {
+		t.Fatalf("Update failed: %v", err)
 	}
 
 	if !bytes.Contains(buf.Bytes(), []byte(`"s":`)) {
@@ -177,9 +179,10 @@ func TestRangeStatics_RepeatedSwap_PayloadStable(t *testing.T) {
 	if _, err := tmpl.Parse(tmplStr); err != nil {
 		t.Fatalf("Parse failed: %v", err)
 	}
+	page := tmpl.NewPage()
 
 	// Prime with A.
-	if err := tmpl.ExecuteUpdates(&bytes.Buffer{}, rangeFileState{Lines: makeRangeLines(50, "A1")}); err != nil {
+	if err := page.Update(&bytes.Buffer{}, rangeFileState{Lines: makeRangeLines(50, "A1")}); err != nil {
 		t.Fatalf("initial render failed: %v", err)
 	}
 
@@ -188,7 +191,7 @@ func TestRangeStatics_RepeatedSwap_PayloadStable(t *testing.T) {
 	prefixes := []string{"B", "A2", "B2"}
 	for i, p := range prefixes {
 		var buf bytes.Buffer
-		if err := tmpl.ExecuteUpdates(&buf, rangeFileState{Lines: makeRangeLines(50, p)}); err != nil {
+		if err := page.Update(&buf, rangeFileState{Lines: makeRangeLines(50, p)}); err != nil {
 			t.Fatalf("swap %d failed: %v", i, err)
 		}
 		sizes[i] = buf.Len()
@@ -250,15 +253,16 @@ func TestRangeStatics_AutoKey_AppendIncludesAutoKey(t *testing.T) {
 	if _, err := tmpl.Parse(tmplStr); err != nil {
 		t.Fatalf("Parse failed: %v", err)
 	}
+	page := tmpl.NewPage()
 
 	d1 := map[string]interface{}{"Items": []string{"Apple", "Banana", "Cherry"}}
-	if err := tmpl.ExecuteUpdates(&bytes.Buffer{}, d1); err != nil {
+	if err := page.Update(&bytes.Buffer{}, d1); err != nil {
 		t.Fatalf("initial render failed: %v", err)
 	}
 
 	d2 := map[string]interface{}{"Items": []string{"Apple", "Banana", "Cherry", "Date"}}
 	var update bytes.Buffer
-	if err := tmpl.ExecuteUpdates(&update, d2); err != nil {
+	if err := page.Update(&update, d2); err != nil {
 		t.Fatalf("update failed: %v", err)
 	}
 
@@ -282,12 +286,13 @@ func TestRangeStatics_NestedBranch_AppendIncludesBranchStatics(t *testing.T) {
 	if _, err := tmpl.Parse(tmplStr); err != nil {
 		t.Fatalf("Parse failed: %v", err)
 	}
+	page := tmpl.NewPage()
 
 	d1 := map[string]interface{}{"Items": []item{
 		{Name: "Apple", HasMarker: true, MarkerText: "A"},
 		{Name: "Banana", HasMarker: true, MarkerText: "B"},
 	}}
-	if err := tmpl.ExecuteUpdates(&bytes.Buffer{}, d1); err != nil {
+	if err := page.Update(&bytes.Buffer{}, d1); err != nil {
 		t.Fatalf("initial render failed: %v", err)
 	}
 
@@ -297,7 +302,7 @@ func TestRangeStatics_NestedBranch_AppendIncludesBranchStatics(t *testing.T) {
 		{Name: "Cherry", HasMarker: true, MarkerText: "C"},
 	}}
 	var update bytes.Buffer
-	if err := tmpl.ExecuteUpdates(&update, d2); err != nil {
+	if err := page.Update(&update, d2); err != nil {
 		t.Fatalf("update failed: %v", err)
 	}
 

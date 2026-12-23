@@ -1,0 +1,187 @@
+package livetemplate
+
+import (
+	"encoding/json"
+	"fmt"
+	"html"
+	"io"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/livetemplate/livetemplate/internal/context"
+	"github.com/livetemplate/livetemplate/internal/diff"
+	"github.com/livetemplate/livetemplate/internal/jsonutil"
+	"github.com/livetemplate/livetemplate/internal/parse"
+	"github.com/livetemplate/livetemplate/internal/send"
+)
+
+// Page is one open page in one browser. It keeps what the browser shows, so that
+// an update has only the changes. [Template.Handle] makes a Page for each
+// browser. Only an app with a connection of its own needs [Template.NewPage].
+type Page struct {
+	template *Template
+	program  *parse.Program // a later Parse changes the template, and not an open page
+	uploads  uploadRegistry
+	pending  atomic.Bool // an Async call still runs, see .lvt.Pending
+
+	mu       sync.Mutex      // a push over Redis runs in a goroutine of its own
+	copy     *treeNode       // the tree that the browser shows; nil before the first update
+	copyJSON json.RawMessage // WithInspect only: copy with all its rows
+	title    *string         // the title that the browser shows; nil before the first update
+}
+
+// NewPage makes the Page of one more browser. All pages of a template share its
+// compiled files.
+func (t *Template) NewPage() *Page { return &Page{template: t, program: t.program} }
+
+// Update writes the message that brings the browser to state. The first message
+// has the full page, and each later one has only the changes. messages can have
+// field errors, and flash messages with the prefix "_flash:".
+//
+// If the template returns an error, Update writes nothing and the next message
+// has all changes. If w returns an error, the browser missed a message: make a
+// new Page. A template cannot call Update of its own page.
+func (p *Page) Update(w io.Writer, state any, messages ...map[string]string) error {
+	tr := newTrace(p.template, "", "Update")
+	message, err := p.update(state, optional(messages), nil, tr)
+	if err != nil {
+		return err
+	}
+	return tr.send(message, func(b []byte) error { _, err := w.Write(b); return err })
+}
+
+// update makes the message of one update. Each update of each page is made here.
+// reply is what the browser learns about its action, and nil for an app that
+// sends the message itself. tr is nil without WithInspect.
+func (p *Page) update(state any, messages map[string]string, reply *ResponseMetadata, tr *updateTrace) ([]byte, error) {
+	defer tr.end() // after the unlock, because a function of OnRecord can be slow
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	data := p.template.data(state, messages, p.uploads, p.pending.Load())
+	built, err := p.build(data, tr)
+	if err != nil {
+		return nil, tr.failed(err)
+	}
+	changes := p.diff(built, tr)
+	message, err := p.encode(changes, reply, tr.number())
+	if err != nil {
+		return nil, tr.failed(err)
+	}
+	p.retain(built, changes, tr)
+	return message, nil
+}
+
+// data is what the template reads.
+func (t *Template) data(state any, messages map[string]string, uploads uploadRegistry, pending bool) *context.Data {
+	lvt := context.NewTemplateContext(messages, t.config.DevMode)
+	lvt.Pending = pending
+	lvt.SetUploadRegistry(uploads)
+	return context.NewData(state, lvt)
+}
+
+// build runs the template and makes the new tree and the new title.
+func (p *Page) build(data *context.Data, tr *updateTrace) (parse.Output, error) {
+	m := p.template.metrics.Load()
+	start := m.Now()
+	built, err := p.program.Update(data, tr != nil)
+	if err != nil {
+		m.ErrorEncountered()
+		return built, err
+	}
+	if m != nil {
+		took := time.Since(start)
+		m.TemplateExecuted(took)
+		m.TreeBuilt(took)
+	}
+	return built, nil
+}
+
+// changes is what the browser does not show yet.
+type changes struct {
+	tree  *treeNode
+	title *string // nil if the title is the same, or never changes
+}
+
+// diff compares the new tree and title with those that the browser shows.
+func (p *Page) diff(built parse.Output, tr *updateTrace) changes {
+	m := p.template.metrics.Load()
+	start := m.Now()
+	c := changes{tree: diff.Compare(p.copy, built.Tree, tr.recorder())}
+	if m != nil && p.copy != nil {
+		m.TreeDiffed(time.Since(start))
+		if diff.HTMLChanged(p.copy, built.Tree) {
+			m.FingerprintMismatch()
+		}
+	}
+	if p.program.Title {
+		title := strings.Join(strings.Fields(html.UnescapeString(built.Title)), " ")
+		if p.title == nil || title != *p.title {
+			c.title = &title
+		}
+	}
+	return c
+}
+
+// encode writes the changes as a message. Without a reply, the message is only
+// the tree.
+func (p *Page) encode(c changes, reply *ResponseMetadata, number uint64) ([]byte, error) {
+	tree, err := send.MarshalOrderedJSON(c.tree)
+	if err != nil || reply == nil {
+		return tree, err
+	}
+	var values map[string]any
+	if err := jsonutil.API.Unmarshal(tree, &values); err != nil {
+		return nil, fmt.Errorf("the message is not JSON: %w", err)
+	}
+	hasStatics := send.InternStatics(values)
+	message, err := jsonutil.API.Marshal(UpdateResponse{Tree: values, Title: c.title, Meta: reply, Number: number})
+	if err != nil {
+		return nil, err
+	}
+	if m := p.template.metrics.Load(); m != nil {
+		if hasStatics {
+			m.FullTreeSent()
+		} else {
+			m.DynamicsOnlySent()
+		}
+		m.UpdatePayloadSent(len(message))
+	}
+	return message, nil
+}
+
+// retain keeps what the browser shows after this message. It runs last, because
+// the message and the new tree share their rows, and most lists of the copy keep
+// only a key and a hash of each row.
+func (p *Page) retain(built parse.Output, c changes, tr *updateTrace) {
+	next := built.Tree
+	switch {
+	case p.copy == nil:
+		tr.keeps("p2")
+	case c.tree.HasDynamics():
+		tr.keeps("p4")
+	default:
+		tr.keeps("p3")
+		next = p.copy
+	}
+	if tr != nil {
+		p.copyJSON = tr.trees(built, c.tree, p.copy, next, p.copyJSON)
+	}
+	if next != p.copy {
+		diff.TransitionToStreamMode(next)
+		p.copy = next
+	}
+	if c.title != nil {
+		p.title = c.title
+	}
+}
+
+// optional returns the only value of an optional argument, or the zero value.
+func optional[T any](args []T) (value T) {
+	if len(args) > 0 {
+		value = args[0]
+	}
+	return value
+}

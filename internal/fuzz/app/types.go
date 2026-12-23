@@ -107,26 +107,6 @@ func DefaultNestedRangeState() *NestedRangeState {
 	}
 }
 
-// Clone creates a deep copy of the NestedRangeState.
-func (s *NestedRangeState) Clone() *NestedRangeState {
-	clone := &NestedRangeState{}
-	if s.Categories != nil {
-		clone.Categories = make([]Category, len(s.Categories))
-		for i, cat := range s.Categories {
-			clone.Categories[i] = Category{
-				ID:     cat.ID,
-				Name:   cat.Name,
-				IsOpen: cat.IsOpen,
-			}
-			if cat.Items != nil {
-				clone.Categories[i].Items = make([]Item, len(cat.Items))
-				copy(clone.Categories[i].Items, cat.Items)
-			}
-		}
-	}
-	return clone
-}
-
 // ToMap converts NestedRangeState to map[string]any for template execution.
 func (s *NestedRangeState) ToMap() map[string]any {
 	categories := make([]map[string]any, len(s.Categories))
@@ -245,28 +225,6 @@ func DefaultPaginatedState() *PaginatedState {
 	}
 }
 
-// Clone creates a deep copy of the PaginatedState.
-func (s *PaginatedState) Clone() *PaginatedState {
-	clone := &PaginatedState{
-		Page:        s.Page,
-		PageSize:    s.PageSize,
-		HasMore:     s.HasMore,
-		LoadingMore: s.LoadingMore,
-	}
-
-	if s.Items != nil {
-		clone.Items = make([]Item, len(s.Items))
-		copy(clone.Items, s.Items)
-	}
-
-	if s.VisibleItems != nil {
-		clone.VisibleItems = make([]Item, len(s.VisibleItems))
-		copy(clone.VisibleItems, s.VisibleItems)
-	}
-
-	return clone
-}
-
 // ToMap converts PaginatedState to map[string]any for template execution.
 func (s *PaginatedState) ToMap() map[string]any {
 	visibleItems := make([]map[string]any, len(s.VisibleItems))
@@ -296,20 +254,6 @@ func DefaultModalState() *ModalState {
 		Modals:      nil,
 		ActivePanel: "none",
 	}
-}
-
-// Clone creates a deep copy of the ModalState.
-func (s *ModalState) Clone() *ModalState {
-	clone := &ModalState{
-		ActivePanel: s.ActivePanel,
-	}
-
-	if s.Modals != nil {
-		clone.Modals = make([]Modal, len(s.Modals))
-		copy(clone.Modals, s.Modals)
-	}
-
-	return clone
 }
 
 // ToMap converts ModalState to map[string]any for template execution.
@@ -374,29 +318,6 @@ func DefaultFormState() *FormState {
 	}
 }
 
-// Clone creates a deep copy of the FormState.
-func (s *FormState) Clone() *FormState {
-	clone := &FormState{
-		Fields:     make(map[string]string),
-		Errors:     make(map[string]string),
-		Touched:    make(map[string]bool),
-		Submitting: s.Submitting,
-		Submitted:  s.Submitted,
-	}
-
-	for k, v := range s.Fields {
-		clone.Fields[k] = v
-	}
-	for k, v := range s.Errors {
-		clone.Errors[k] = v
-	}
-	for k, v := range s.Touched {
-		clone.Touched[k] = v
-	}
-
-	return clone
-}
-
 // ToMap converts FormState to map[string]any for template execution.
 func (s *FormState) ToMap() map[string]any {
 	// Convert fields to template-friendly format
@@ -448,29 +369,6 @@ func DefaultAsyncState() *AsyncState {
 		ItemLoading: make(map[string]bool),
 		ItemErrors:  make(map[string]string),
 	}
-}
-
-// Clone creates a deep copy of the AsyncState.
-func (s *AsyncState) Clone() *AsyncState {
-	clone := &AsyncState{
-		Loading:     s.Loading,
-		ItemLoading: make(map[string]bool),
-		ItemErrors:  make(map[string]string),
-	}
-
-	if s.Items != nil {
-		clone.Items = make([]Item, len(s.Items))
-		copy(clone.Items, s.Items)
-	}
-
-	for k, v := range s.ItemLoading {
-		clone.ItemLoading[k] = v
-	}
-	for k, v := range s.ItemErrors {
-		clone.ItemErrors[k] = v
-	}
-
-	return clone
 }
 
 // ToMap converts AsyncState to map[string]any for template execution.
@@ -542,16 +440,6 @@ func DefaultNotificationState() *NotificationState {
 	}
 }
 
-// Clone creates a deep copy of the NotificationState.
-func (s *NotificationState) Clone() *NotificationState {
-	clone := &NotificationState{
-		Notifications: make([]Notification, len(s.Notifications)),
-		MaxVisible:    s.MaxVisible,
-	}
-	copy(clone.Notifications, s.Notifications)
-	return clone
-}
-
 // VisibleNotifications returns the notifications that should be visible.
 func (s *NotificationState) VisibleNotifications() []Notification {
 	if len(s.Notifications) <= s.MaxVisible {
@@ -620,20 +508,6 @@ func DefaultBulkState() *BulkState {
 	}
 }
 
-// Clone creates a deep copy of the BulkState.
-func (s *BulkState) Clone() *BulkState {
-	clone := &BulkState{
-		Items:       make([]Item, len(s.Items)),
-		SelectedIDs: make(map[string]bool),
-		SelectAll:   s.SelectAll,
-	}
-	copy(clone.Items, s.Items)
-	for k, v := range s.SelectedIDs {
-		clone.SelectedIDs[k] = v
-	}
-	return clone
-}
-
 // SelectedCount returns the number of selected items.
 func (s *BulkState) SelectedCount() int {
 	if s.SelectAll {
@@ -659,17 +533,6 @@ func (s *BulkState) AllSelected() bool {
 		return false
 	}
 	return s.SelectAll || s.SelectedCount() == len(s.Items)
-}
-
-// GetSelectedItems returns the list of selected items.
-func (s *BulkState) GetSelectedItems() []Item {
-	var selected []Item
-	for _, item := range s.Items {
-		if s.SelectAll || s.SelectedIDs[item.ID] {
-			selected = append(selected, item)
-		}
-	}
-	return selected
 }
 
 // ToMap converts the BulkState to a map for template rendering.

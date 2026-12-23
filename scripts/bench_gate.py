@@ -30,7 +30,7 @@ import re
 import sys
 
 CRITICAL = re.compile(
-    r"^(E2E|Template|CompareTrees|RangeDiff|PrepareTree|Composite|TopicFanout"
+    r"^(E2E|Template|Page_?Update|CompareTrees|RangeDiff|PrepareTree|Composite|TopicFanout"
     r"|TriggerAction|Upload_|Redis|ChatAppend|WideTable|LargeDoc"
     # The render+diff primitives renamed from BenchmarkE2E* in 2026-07: the
     # honesty rename dropped their E2E prefix, but they still guard the

@@ -1091,7 +1091,7 @@ func TestWebSocketDisabled_DiffOptimization(t *testing.T) {
 	}
 
 	// Step 2: First POST — should include statics ("s" key) since it's the
-	// first time the cached HTTP template renders via ExecuteUpdates
+	// first message of this browser
 	form := url.Values{}
 	form.Set("lvt-action", "Increment")
 	req = httptest.NewRequest("POST", "/", strings.NewReader(form.Encode()))
@@ -1144,7 +1144,7 @@ func TestWebSocketDisabled_DiffOptimization(t *testing.T) {
 	}
 
 	if send.InternStatics(secondTree) {
-		t.Error("Second POST: expected NO statics in tree (diff optimization); got statics — this means the HTTP template cache is not working")
+		t.Error("Second POST: expected NO statics in tree (diff optimization); got statics — this means the page of the session was not kept")
 	}
 }
 
@@ -1273,10 +1273,10 @@ func TestWebSocketDisabled_MultiTabDiffCorrectness(t *testing.T) {
 }
 
 // ============================================================================
-// HTTP Template Cache Sweep Tests
+// HTTP Page Sweep Tests
 // ============================================================================
 
-func TestHTTPTemplateSweep_CleansStaleEntries(t *testing.T) {
+func TestHTTPPageSweep_CleansStaleEntries(t *testing.T) {
 	store := NewMemorySessionStore()
 	tmpl, err := New("test", WithWebSocketDisabled(), WithSessionStore(store))
 	if err != nil {
@@ -1301,7 +1301,7 @@ func TestHTTPTemplateSweep_CleansStaleEntries(t *testing.T) {
 		t.Fatal("Expected session cookie")
 	}
 
-	// Step 2: POST to populate httpTemplates cache
+	// Step 2: POST to populate httpPages cache
 	form := url.Values{}
 	form.Set("lvt-action", "Increment")
 	req = httptest.NewRequest("POST", "/", strings.NewReader(form.Encode()))
@@ -1312,23 +1312,23 @@ func TestHTTPTemplateSweep_CleansStaleEntries(t *testing.T) {
 	handler.ServeHTTP(rec, req)
 
 	// Verify cache entry exists
-	if _, ok := lh.httpTemplates.Load(cookie.Value); !ok {
-		t.Fatal("Expected httpTemplates cache entry after POST")
+	if _, ok := lh.httpPages.Load(cookie.Value); !ok {
+		t.Fatal("Expected httpPages cache entry after POST")
 	}
 
 	// Step 3: Delete session from store (simulates expiry)
 	store.Delete(t.Context(), cookie.Value)
 
 	// Step 4: Run sweep
-	lh.sweepStaleHTTPTemplates()
+	lh.sweepStaleHTTPPages()
 
 	// Step 5: Verify cache entry was cleaned up
-	if _, ok := lh.httpTemplates.Load(cookie.Value); ok {
-		t.Error("Expected httpTemplates cache entry to be swept after session deletion")
+	if _, ok := lh.httpPages.Load(cookie.Value); ok {
+		t.Error("Expected httpPages cache entry to be swept after session deletion")
 	}
 }
 
-func TestHTTPTemplateSweep_PreservesActiveSessions(t *testing.T) {
+func TestHTTPPageSweep_PreservesActiveSessions(t *testing.T) {
 	store := NewMemorySessionStore()
 	tmpl, err := New("test", WithWebSocketDisabled(), WithSessionStore(store))
 	if err != nil {
@@ -1370,20 +1370,20 @@ func TestHTTPTemplateSweep_PreservesActiveSessions(t *testing.T) {
 	store.Delete(t.Context(), cookie1.Value)
 
 	// Run sweep
-	lh.sweepStaleHTTPTemplates()
+	lh.sweepStaleHTTPPages()
 
 	// Session 1 should be swept
-	if _, ok := lh.httpTemplates.Load(cookie1.Value); ok {
+	if _, ok := lh.httpPages.Load(cookie1.Value); ok {
 		t.Error("Expected session 1 cache entry to be swept")
 	}
 
 	// Session 2 should be preserved
-	if _, ok := lh.httpTemplates.Load(cookie2.Value); !ok {
+	if _, ok := lh.httpPages.Load(cookie2.Value); !ok {
 		t.Error("Expected session 2 cache entry to be preserved")
 	}
 }
 
-func TestHTTPTemplateSweep_CleansOrphanedLastPaths(t *testing.T) {
+func TestHTTPPageSweep_CleansOrphanedLastPaths(t *testing.T) {
 	store := NewMemorySessionStore()
 	tmpl, err := New("test", WithWebSocketDisabled(), WithSessionStore(store))
 	if err != nil {
@@ -1398,7 +1398,7 @@ func TestHTTPTemplateSweep_CleansOrphanedLastPaths(t *testing.T) {
 
 	lh := handler.(*liveHandler)
 
-	// Step 1: GET to create session (populates httpLastPaths but NOT httpTemplates)
+	// Step 1: GET to create session (populates httpLastPaths but NOT httpPages)
 	req := httptest.NewRequest("GET", "/page-a", nil)
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
@@ -1413,16 +1413,16 @@ func TestHTTPTemplateSweep_CleansOrphanedLastPaths(t *testing.T) {
 		t.Fatal("Expected httpLastPaths entry after GET")
 	}
 
-	// Verify httpTemplates was NOT populated (GET-only session)
-	if _, ok := lh.httpTemplates.Load(cookie.Value); ok {
-		t.Fatal("Did not expect httpTemplates entry for GET-only session")
+	// Verify httpPages was NOT populated (GET-only session)
+	if _, ok := lh.httpPages.Load(cookie.Value); ok {
+		t.Fatal("Did not expect httpPages entry for GET-only session")
 	}
 
 	// Step 2: Delete session from store (simulates expiry)
 	store.Delete(t.Context(), cookie.Value)
 
 	// Step 3: Run sweep
-	lh.sweepStaleHTTPTemplates()
+	lh.sweepStaleHTTPPages()
 
 	// Step 4: Verify orphaned httpLastPaths entry was cleaned up
 	if _, ok := lh.httpLastPaths.Load(cookie.Value); ok {

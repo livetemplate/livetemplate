@@ -183,7 +183,7 @@ func (m *Metrics) WSDispatchDropped() {
 // Wire format metrics operations
 
 // FullTreeSent records when a full tree (with statics) is sent to the client.
-// This happens on first render or when the structure fingerprint changes.
+// This is the first message, and each one with new static HTML.
 func (m *Metrics) FullTreeSent() {
 	if m == nil {
 		return
@@ -192,7 +192,7 @@ func (m *Metrics) FullTreeSent() {
 }
 
 // DynamicsOnlySent records when only dynamics (no statics) are sent.
-// This happens when structure is unchanged (fingerprints match).
+// This is a message of values only.
 func (m *Metrics) DynamicsOnlySent() {
 	if m == nil {
 		return

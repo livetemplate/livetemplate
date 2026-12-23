@@ -143,7 +143,7 @@ func (t *Template) isClientWiredAction(action string) bool {
 // shouldWarnWiredCollision reports whether ctx.Publish should emit the
 // symmetry-collision warning for action: true iff action is client-wired AND
 // this is the first Publish of it (per template, app-global — the dedup store
-// is shared by pointer across per-session clones). Without the dedup the warn
+// is part of the template, and all pages share it). Without the dedup the warn
 // fires on every Publish, so a per-second feed publishing a wired action name
 // would flood the log; once-per-action matches the "first time it happens in
 // dev" signal the spec intends (proposal §"Design constraints").

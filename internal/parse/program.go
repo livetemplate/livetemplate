@@ -311,7 +311,7 @@ var probe = sync.OnceValue(func() error {
 	var first, update Output
 	var out strings.Builder
 	if err == nil {
-		first, err = p.First(&out, context.NewData(data, nil))
+		first, err = p.first(&out, context.NewData(data, nil))
 	}
 	if err == nil {
 		update, err = p.Update(context.NewData(data, nil), true)

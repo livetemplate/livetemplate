@@ -28,6 +28,7 @@ func TestRange_FixedAttributeIsNotAKey(t *testing.T) {
 			if _, err := tmpl.Parse(`<div>{{range .Team}}<div ` + attr + `>` + body); err != nil {
 				t.Fatal(err)
 			}
+			live := tmpl.NewPage()
 			// held is the key each item has in the client's copy of the range,
 			// read the way the client reads it.
 			var held []string
@@ -35,7 +36,7 @@ func TestRange_FixedAttributeIsNotAKey(t *testing.T) {
 				page(""), page("bad"), page("", dish("1")), page("", dish("1"), dish("2")), page("", dish("2")), page(""),
 			} {
 				var out bytes.Buffer
-				if err := tmpl.ExecuteUpdates(&out, state); err != nil {
+				if err := live.Update(&out, state); err != nil {
 					t.Fatal(err)
 				}
 				var tree map[string]any
@@ -62,6 +63,7 @@ func TestRange_PartlyFixedKey(t *testing.T) {
 		t.Fatal(err)
 	}
 	row := func(id, name string) map[string]string { return map[string]string{"ID": id, "Name": name} }
+	page := tmpl.NewPage()
 	var held []string
 	for _, step := range []struct {
 		rows []map[string]string
@@ -73,7 +75,7 @@ func TestRange_PartlyFixedKey(t *testing.T) {
 		{[]map[string]string{row("2", "new")}, []string{"row-2"}},
 	} {
 		var out bytes.Buffer
-		if err := tmpl.ExecuteUpdates(&out, map[string]any{"Rows": step.rows}); err != nil {
+		if err := page.Update(&out, map[string]any{"Rows": step.rows}); err != nil {
 			t.Fatal(err)
 		}
 		var tree map[string]any
@@ -98,10 +100,11 @@ func TestRange_SharedInnerIDIsNotAKey(t *testing.T) {
 		t.Fatal(err)
 	}
 	post := func(title string) map[string]any { return map[string]any{"Title": title, "Author": "anna"} }
+	page := tmpl.NewPage()
 	var out bytes.Buffer
 	for _, posts := range [][]map[string]any{{post("one"), post("two")}, {post("one"), post("three")}} {
 		out.Reset()
-		if err := tmpl.ExecuteUpdates(&out, map[string]any{"Posts": posts}); err != nil {
+		if err := page.Update(&out, map[string]any{"Posts": posts}); err != nil {
 			t.Fatal(err)
 		}
 	}

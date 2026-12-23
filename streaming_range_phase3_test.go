@@ -3,8 +3,6 @@ package livetemplate
 import (
 	"bytes"
 	"encoding/json"
-	"fmt"
-	"runtime"
 	"strings"
 	"testing"
 
@@ -30,12 +28,13 @@ const homoTodoConditionalTemplate = `<ul>{{if gt (len .Todos) 0}}{{range .Todos}
 // renderTwice renders twice and returns the second render's JSON.
 func renderTwice(t *testing.T, tmpl *Template, s1, s2 interface{}) string {
 	t.Helper()
+	page := tmpl.NewPage()
 	var buf bytes.Buffer
-	if err := tmpl.ExecuteUpdates(&buf, s1); err != nil {
+	if err := page.Update(&buf, s1); err != nil {
 		t.Fatalf("first render: %v", err)
 	}
 	buf.Reset()
-	if err := tmpl.ExecuteUpdates(&buf, s2); err != nil {
+	if err := page.Update(&buf, s2); err != nil {
 		t.Fatalf("second render: %v", err)
 	}
 	return buf.String()
@@ -62,9 +61,8 @@ func TestStreamMode_FiresOnConditionalWrappedRange(t *testing.T) {
 	if !strings.Contains(out, `["u","1",`) {
 		t.Fatalf("expected stream-mode [\"u\", \"1\", ...] op for wrapped range; got: %s", out)
 	}
-	// `"d":[` would mean the range came back as a full items array — the
-	// Phase 1 / het-fallback shape this fix was specifically removing for
-	// conditional-wrapped homogeneous ranges.
+	// `"d":[` would mean the range came back as a full items array — and
+	// not as changes of rows.
 	if strings.Contains(out, `"d":[`) {
 		t.Errorf("conditional-wrapped homogeneous range fell back to legacy full-items shape; got: %s", out)
 	}
@@ -98,32 +96,29 @@ func TestStreamMode_FiresOnSecondRender(t *testing.T) {
 	}
 }
 
-// TestStreamMode_ReconnectResyncEmitsFullTree (item 4) — clear lastTree, render again, expect full tree (not stream ops).
+// TestStreamMode_ReconnectResyncEmitsFullTree : a browser that connects
+// again has a new page, so it gets the full tree.
 func TestStreamMode_ReconnectResyncEmitsFullTree(t *testing.T) {
 	tmpl := Must(New("reconnect"))
 	if _, err := tmpl.Parse(homoTodoTemplate); err != nil {
 		t.Fatalf("parse: %v", err)
 	}
+	page := tmpl.NewPage()
 	state := homoTodoState{Todos: []homoTodo{
 		{ID: "1", Text: "first"},
 		{ID: "2", Text: "second"},
 	}}
 
 	var buf bytes.Buffer
-	if err := tmpl.ExecuteUpdates(&buf, state); err != nil {
+	if err := page.Update(&buf, state); err != nil {
 		t.Fatalf("initial render: %v", err)
 	}
-	if err := tmpl.ExecuteUpdates(&bytes.Buffer{}, state); err != nil {
+	if err := page.Update(&bytes.Buffer{}, state); err != nil {
 		t.Fatalf("second render: %v", err)
 	}
 
-	// Simulate reconnect: drop lastTree.
-	tmpl.mu.Lock()
-	tmpl.lastTree = nil
-	tmpl.mu.Unlock()
-
 	buf.Reset()
-	if err := tmpl.ExecuteUpdates(&buf, state); err != nil {
+	if err := tmpl.NewPage().Update(&buf, state); err != nil {
 		t.Fatalf("post-reconnect render: %v", err)
 	}
 	resync := buf.String()
@@ -204,7 +199,6 @@ func TestStreamMode_FullDynamicsMapInvariant(t *testing.T) {
 	}
 }
 
-// TestStreamMode_HetRangeFallback — once item structures diverge ({{if}} inside range), §5d fallback emits the full new range tree.
 // A new item whose nested shape differs from the stream-mode range's (its {{if}}
 // is false where the others' is true) is appended with a granular ["a"], not a
 // het-fallback full-range replace: it uses the range's own item template, and an
@@ -223,6 +217,7 @@ func TestStreamMode_NewItemOfAnotherShape_Appends(t *testing.T) {
 	if _, err := tmpl.Parse(tmplSrc); err != nil {
 		t.Fatalf("parse: %v", err)
 	}
+	page := tmpl.NewPage()
 
 	// Render 1: one item, all flagged → trivially homogeneous → transitions.
 	s1 := state{Items: []item{{ID: "1", Text: "a", Flagged: true}}}
@@ -234,18 +229,18 @@ func TestStreamMode_NewItemOfAnotherShape_Appends(t *testing.T) {
 	}}
 
 	var buf bytes.Buffer
-	if err := tmpl.ExecuteUpdates(&buf, s1); err != nil {
+	if err := page.Update(&buf, s1); err != nil {
 		t.Fatalf("render 1: %v", err)
 	}
 	buf.Reset()
-	if err := tmpl.ExecuteUpdates(&buf, s2); err != nil {
+	if err := page.Update(&buf, s2); err != nil {
 		t.Fatalf("render 2: %v", err)
 	}
 	out := buf.String()
 
 	// The retained tree holds the full new range (two items), now heterogeneous,
 	// so the next render takes the differential path.
-	rangeNode := tmpl.lastTree.Dynamics[0].(*build.TreeNode)
+	rangeNode := page.copy.Dynamics[0].(*build.TreeNode)
 	if rangeNode.Range == nil || len(rangeNode.Range.Items) != 2 {
 		t.Fatalf("retained range should have 2 items after the append; got: %#v", rangeNode.Range)
 	}
@@ -283,75 +278,4 @@ func findRangeOps(node map[string]interface{}) []interface{} {
 		}
 	}
 	return nil
-}
-
-// TestStreamMode_MemoryRegression (test plan item 2) — measures the heap delta
-// from nilling Range.Items after transition. Renders the SAME state twice;
-// render 2's no-change diff hits the early-return so t.lastTree stays the
-// (now-transitioned) render-1 tree, observable in the assertions.
-func TestStreamMode_MemoryRegression(t *testing.T) {
-	if testing.Short() {
-		t.Skip("memory regression test skipped in -short")
-	}
-
-	for _, n := range []int{10, 100, 1000, 10000} {
-		t.Run(fmt.Sprintf("N=%d", n), func(t *testing.T) {
-			tmpl := Must(New("mem-" + fmt.Sprint(n)))
-			if _, err := tmpl.Parse(homoTodoTemplate); err != nil {
-				t.Fatalf("parse: %v", err)
-			}
-			items := make([]homoTodo, n)
-			for i := 0; i < n; i++ {
-				items[i] = homoTodo{ID: fmt.Sprintf("k%d", i), Text: fmt.Sprintf("text-%d", i)}
-			}
-			state := homoTodoState{Todos: items}
-
-			// First render: builds initial tree (Items populated, no transition yet).
-			if err := tmpl.ExecuteUpdates(&bytes.Buffer{}, state); err != nil {
-				t.Fatalf("render 1: %v", err)
-			}
-
-			// Snapshot heap with items retained in lastTree.
-			runtime.GC()
-			runtime.GC()
-			var withItems runtime.MemStats
-			runtime.ReadMemStats(&withItems)
-
-			// Second render: top-of-buildTree transition fires — Items becomes nil
-			// on lastTree's range, replaced by StreamState.
-			if err := tmpl.ExecuteUpdates(&bytes.Buffer{}, state); err != nil {
-				t.Fatalf("render 2: %v", err)
-			}
-
-			// Verify transition fired.
-			rangeNode := tmpl.lastTree.Dynamics[0].(*build.TreeNode)
-			if rangeNode.Range.StreamState == nil {
-				t.Fatalf("expected stream-mode after second render, but StreamState is nil")
-			}
-			if rangeNode.Range.Items != nil {
-				t.Fatalf("expected Items=nil after transition, got len=%d", len(rangeNode.Range.Items))
-			}
-
-			runtime.GC()
-			runtime.GC()
-			var afterTransition runtime.MemStats
-			runtime.ReadMemStats(&afterTransition)
-
-			// Heap accounting is noisy but the delta should be substantial at
-			// large N. We log the numbers (audit-checkpoint capture) and assert
-			// only a sanity floor — the proposal's ≥4× claim is the design
-			// target, not a CI gate (per-allocator variance in Go can swing
-			// individual measurements by 20-30%).
-			delta := int64(withItems.HeapAlloc) - int64(afterTransition.HeapAlloc)
-			perItem := float64(delta) / float64(n)
-			t.Logf("N=%d: heap with items=%d, after transition=%d, delta=%d (%.1f bytes/item)",
-				n, withItems.HeapAlloc, afterTransition.HeapAlloc, delta, perItem)
-
-			// Sanity floor at large N: transition must shrink the heap, not grow it.
-			// Small N can be dominated by allocator noise, so only assert at N>=1000.
-			if n >= 1000 && delta <= 0 {
-				t.Errorf("expected heap to shrink after transition at N=%d; delta=%d", n, delta)
-			}
-		})
-	}
 }

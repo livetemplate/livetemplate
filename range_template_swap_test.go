@@ -11,7 +11,7 @@ import (
 // TestRangeTemplateSwap: one slot shows the same rows in one of two lists.
 // When the list changes, the keys and the values of the rows stay the same,
 // and only the HTML of a row changes. The update must still show the new
-// list. Each state runs through a clone with ExecuteUpdates, as a live
+// list. One page gets each state, as a live
 // connection does, and the TS oracle applies each update.
 func TestRangeTemplateSwap(t *testing.T) {
 	tasks := []map[string]any{{"ID": "1", "Text": "a"}, {"ID": "2", "Text": "b"}}
@@ -38,14 +38,13 @@ func TestRangeTemplateSwap(t *testing.T) {
 		"auto keys": `<div>{{if .Grid}}{{range .Tasks}}<b>{{.Text}}</b>{{end}}` +
 			`{{else}}{{range .Tasks}}<i>{{.Text}}</i>{{end}}{{end}}</div>`,
 	} {
-		t.Run(name, func(t *testing.T) { checkClonedUpdates(t, page, states) })
+		t.Run(name, func(t *testing.T) { checkUpdates(t, page, states) })
 	}
 }
 
-// checkClonedUpdates renders each state through a clone of a parsed master
-// and checks that the client, after it applies the update, shows what
+// checkUpdates shows each state on one page, and checks that the client, after it applies the update, shows what
 // html/template renders for that state.
-func checkClonedUpdates(t *testing.T, page string, states []map[string]any) {
+func checkUpdates(t *testing.T, page string, states []map[string]any) {
 	t.Helper()
 	oracle := getTSOracle(t)
 	master, err := New("page")
@@ -55,15 +54,12 @@ func checkClonedUpdates(t *testing.T, page string, states []map[string]any) {
 	if _, err := master.Parse(page); err != nil {
 		t.Fatal(err)
 	}
-	tmpl, err := master.Clone()
-	if err != nil {
-		t.Fatal(err)
-	}
+	live := master.NewPage()
 	std := template.Must(template.New("std").Parse(page))
 	var client map[string]any
 	for i, data := range states {
 		var sent bytes.Buffer
-		if err := tmpl.ExecuteUpdates(&sent, data); err != nil {
+		if err := live.Update(&sent, data); err != nil {
 			t.Fatal(err)
 		}
 		var update map[string]any

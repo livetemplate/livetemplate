@@ -649,7 +649,7 @@ func TestHandleUploadComplete_PersistsState(t *testing.T) {
 		t.Fatal("precondition: store should be empty for g1")
 	}
 
-	conn := &session.Connection{GroupID: "g1", UserID: "u1", Template: tmpl}
+	conn := &session.Connection{GroupID: "g1", UserID: "u1", Page: tmpl.NewPage()}
 	state := &connState{state: persistUploadState{}, messages: make(map[string]string), groupID: "g1"}
 	raw := []byte(`{"action":"upload_complete","upload_name":"avatar","entry_ids":["entry-1"]}`)
 
@@ -704,9 +704,9 @@ func TestHandleUploadComplete_DoesNotImplicitlyBroadcastToPeers(t *testing.T) {
 	}
 
 	current := &session.Connection{
-		GroupID:  "upload-group",
-		UserID:   "alice",
-		Template: tmpl,
+		GroupID: "upload-group",
+		UserID:  "alice",
+		Page:    tmpl.NewPage(),
 	}
 	state := &connState{
 		state:    uploadCompleteNoBroadcastState{},

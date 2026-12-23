@@ -5,9 +5,13 @@ import "slices"
 // Compare returns the slots of newTree that differ from oldTree, the server
 // copy. Both trees come from one template, so they have the same slots. A slot
 // of the result has a new value, a part with its changed slots, or the
-// operations that change a list. rec gets the decision of each rule, and is nil
-// when nobody reads them.
+// operations that change a list. Without an oldTree, the result is newTree. rec
+// gets the decision of each rule, and is nil when nobody reads them.
 func Compare(oldTree, newTree *TreeNode, rec *Recorder) *TreeNode {
+	if oldTree == nil {
+		rec.noCopy()
+		return newTree
+	}
 	changes := &TreeNode{}
 	changes.GrowDynamics(len(newTree.Dynamics))
 	for i, newValue := range newTree.Dynamics {

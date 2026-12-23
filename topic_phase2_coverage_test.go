@@ -270,7 +270,7 @@ func TestTopic_Phase2_PublishFromUploadComplete(t *testing.T) {
 		t.Fatalf("AddEntry failed: %v", err)
 	}
 
-	uploader := &session.Connection{GroupID: "uploader-grp", UserID: "alice", Template: tmpl}
+	uploader := &session.Connection{GroupID: "uploader-grp", UserID: "alice", Page: tmpl.NewPage()}
 	state := &connState{state: p2UploadState{}, messages: make(map[string]string), groupID: "uploader-grp"}
 	raw := []byte(`{"action":"upload_complete","upload_name":"avatar","entry_ids":["entry-1"]}`)
 	if err := handler.handleUploadComplete(context.Background(), raw, state, uploadRegistry, uploader); err != nil {

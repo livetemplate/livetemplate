@@ -73,10 +73,7 @@ func checkUpdateParity(rt *rapid.T, oracle *invariants.TypeScriptOracle, c gener
 	if _, err := tmpl.Funcs(generators.UpdateFuncs).Parse(c.Template); err != nil {
 		rt.Fatalf("%v\n%s", err, c.Template)
 	}
-	clone, err := tmpl.Clone()
-	if err != nil {
-		rt.Fatal(err)
-	}
+	page := tmpl.NewPage()
 	var session *invariants.Session
 	for i, state := range c.States {
 		var want strings.Builder
@@ -93,12 +90,7 @@ func checkUpdateParity(rt *rapid.T, oracle *invariants.TypeScriptOracle, c gener
 			rt.Helper()
 			rt.Fatalf("update %d: "+why+"\nthe case:\n%s", append(append([]any{i}, args...), foundJSON(c, i))...)
 		}
-		var buf bytes.Buffer
-		tree, _, _, err := renderUpdateTree(&buf, clone, state, nil, nil)
-		if err != nil {
-			fail("%v", err)
-		}
-		message, err := json.Marshal(map[string]any{"tree": tree, "meta": map[string]any{"success": true}})
+		message, err := page.update(state, nil, &ResponseMetadata{Success: true}, nil)
 		if err != nil {
 			fail("%v", err)
 		}

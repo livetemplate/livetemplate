@@ -11,8 +11,8 @@ import (
 // TransitionToStreamMode replaces Range.Items with a RangeStreamState
 // snapshot for every homogeneous range reachable through the static tree
 // (root plus any TreeNode in Dynamics, including conditional and with
-// branches). Never descends into Range.Items, keeping nested-range-in-item
-// on the legacy path (spec §5a). Caller must hold the lock that protects
+// branches). Never descends into Range.Items, so a
+// list inside a row keeps its rows. Caller must hold the lock that protects
 // tree. Uses CalculateStaticsFingerprint (not GetStructureFingerprint) —
 // the latter falsely classifies [id, "x"] vs [id, nil] as heterogeneous.
 func TransitionToStreamMode(tree *build.TreeNode) {

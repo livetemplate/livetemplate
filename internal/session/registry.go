@@ -26,28 +26,25 @@ type WSConn interface {
 // Each connection belongs to a session group (via groupID) and has a user identity (userID).
 // Multiple connections can share the same groupID (multi-tab) or userID (multi-device).
 //
-// The Template field is per-connection because ExecuteUpdates() maintains state (lastTree, lastData)
-// for tree diffing, which must be independent for each connection.
-//
-// Type Safety Note: Template, State, and Uploads are interface{} to avoid circular imports with the parent
+// Type Safety Note: Page, State, and Uploads are interface{} to avoid circular imports with the parent
 // livetemplate package. Consumers should use type assertions with the safe pattern:
 //
-//	tmpl, ok := conn.Template.(*livetemplate.Template)
+//	page, ok := conn.Page.(*livetemplate.Page)
 //	if !ok {
-//	    return fmt.Errorf("invalid template type")
+//	    return fmt.Errorf("the connection has no page")
 //	}
 //
 // Expected types:
-//   - Template: *livetemplate.Template
+//   - Page: *livetemplate.Page
 //   - State: the per-connection typed State value, updated per-action (for peer fan-out)
 //   - Uploads: *upload.Registry
 type Connection struct {
-	Conn     WSConn      // WebSocket connection
-	GroupID  string      // Session group ID (shared state boundary)
-	UserID   string      // User identity ("" for anonymous)
-	Template interface{} // Per-connection template for tree diffing (*livetemplate.Template)
-	State    interface{} // Per-connection typed State snapshot, updated per-action (for peer fan-out).
-	Uploads  interface{} // Per-connection upload registry (*upload.Registry)
+	Conn    WSConn      // WebSocket connection
+	GroupID string      // Session group ID (shared state boundary)
+	UserID  string      // User identity ("" for anonymous)
+	Page    interface{} // What the browser shows (*livetemplate.Page)
+	State   interface{} // Per-connection typed State snapshot, updated per-action (for peer fan-out).
+	Uploads interface{} // Per-connection upload registry (*upload.Registry)
 	// Request is a read-only copy of the WebSocket upgrade request, with no
 	// body, for Context.ConnectRequest.
 	Request *http.Request

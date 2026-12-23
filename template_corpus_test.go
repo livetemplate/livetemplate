@@ -174,12 +174,8 @@ func (p corpusPage) firstTrees(components *template.Template) error {
 		maps.Copy(goData, data)
 		var want strings.Builder
 		wantErr := set.Execute(&want, goData)
-		clone, err := tmpl.Clone()
-		if err != nil {
-			return err
-		}
 		var got bytes.Buffer
-		err = clone.ExecuteUpdates(&got, data, messages)
+		err := tmpl.NewPage().Update(&got, data, messages)
 		if (wantErr == nil) != (err == nil) {
 			return fmt.Errorf("data %s\nhtml/template: %v\nthe tree: %v", mustJSON(data), wantErr, err)
 		}

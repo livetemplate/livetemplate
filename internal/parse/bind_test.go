@@ -87,7 +87,7 @@ func TestErrorPlace(t *testing.T) {
 			t.Fatalf("%s: %v", c.body, err)
 		}
 		state := bindState{Any: 3, Rest: []any{3}, Func: func() string { return "" }, M: map[string]bindUser{"k": {}}, User: bindUser{Any: 3}, Row: []bindUser{{}}}
-		_, err = p.First(&bytes.Buffer{}, dataOf(state))
+		_, err = p.first(&bytes.Buffer{}, dataOf(state))
 		if err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("the page with %s\n got %v\nwant %s", c.body, err, c.want)
 		}

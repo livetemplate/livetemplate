@@ -147,7 +147,7 @@ func TestFuzzVariables(t *testing.T) {
 		}
 		calls = 0
 		var page bytes.Buffer
-		if _, err := p.First(&page, dataOf(&state)); err != nil {
+		if _, err := p.first(&page, dataOf(&state)); err != nil {
 			rt.Fatalf("%s\n%v", text, err)
 		}
 		if page.String() != want.String()+"</div>" {

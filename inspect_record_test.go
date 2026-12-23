@@ -21,6 +21,7 @@ import (
 	"github.com/gorilla/websocket"
 	"github.com/livetemplate/livetemplate/inspect"
 	"github.com/livetemplate/livetemplate/internal/fuzz/generators"
+	"github.com/livetemplate/livetemplate/internal/parse"
 	"pgregory.net/rapid"
 )
 
@@ -65,12 +66,13 @@ func TestInspectRandomUpdates(t *testing.T) {
 		if err != nil {
 			rt.Fatal(err)
 		}
+		live := tmpl.NewPage()
 		if _, err := tmpl.Funcs(generators.UpdateFuncs).Parse(c.Template); err != nil {
 			rt.Fatal(err)
 		}
 		for i, state := range c.States {
 			var out bytes.Buffer
-			if err := tmpl.ExecuteUpdates(&out, state); err != nil {
+			if err := live.Update(&out, state); err != nil {
 				rt.Fatal(err)
 			}
 			records := rec.Records()
@@ -137,9 +139,9 @@ func TestInspectRandomUpdates(t *testing.T) {
 // so a record must not hold the copy itself.
 func TestInspectKeepsRows(t *testing.T) {
 	rec := inspect.NewRecorder(inspect.Info{}, nil)
-	tmpl := Must(Must(New("page", WithInspect(rec))).Parse(`<ul>{{range .}}<li data-key="{{.}}">{{.}}</li>{{end}}</ul>`))
+	page := Must(Must(New("page", WithInspect(rec))).Parse(`<ul>{{range .}}<li data-key="{{.}}">{{.}}</li>{{end}}</ul>`)).NewPage()
 	for _, rows := range [][]string{{"a", "b"}, {"a", "b"}, {"a", "c"}} {
-		if err := tmpl.ExecuteUpdates(io.Discard, rows); err != nil {
+		if err := page.Update(io.Discard, rows); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -174,8 +176,9 @@ func TestInspectErrors(t *testing.T) {
 		if _, err := tmpl.Funcs(funcs).Parse(src); err != nil {
 			t.Fatal(err)
 		}
+		page := tmpl.NewPage()
 		for _, s := range states {
-			_ = tmpl.ExecuteUpdates(io.Discard, s)
+			_ = page.Update(io.Discard, s)
 		}
 		return rec.Records()[before:]
 	}
@@ -204,20 +207,20 @@ func TestInspectErrors(t *testing.T) {
 		t.Errorf("after an error, slot 0 has the rules %v", got)
 	}
 
-	// A function of OnRecord can use the template.
+	// A function of OnRecord can be slow, so it does not hold the page.
 	own := inspect.NewRecorder(inspect.Info{}, nil)
-	tmpl := Must(Must(New("page", WithInspect(own))).Funcs(bad).Parse(`<p>{{check .}}</p>`))
-	own.OnRecord(func(inspect.Record) { _ = tmpl.Execute(io.Discard, true) })
-	_ = tmpl.ExecuteUpdates(io.Discard, true)
-	ended := make(chan error, 1)
-	go func() { ended <- tmpl.ExecuteUpdates(io.Discard, false) }()
-	select {
-	case err := <-ended:
-		if err == nil {
-			t.Error("the update has no error")
+	page := Must(Must(New("page", WithInspect(own))).Funcs(bad).Parse(`<p>{{check .}}</p>`)).NewPage()
+	calls := 0
+	own.OnRecord(func(inspect.Record) {
+		if calls++; !page.mu.TryLock() {
+			t.Error("the page is locked during OnRecord")
+			return
 		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("the template is locked during OnRecord")
+		page.mu.Unlock()
+	})
+	_, _ = page.Update(io.Discard, true), page.Update(io.Discard, false)
+	if calls != 2 {
+		t.Errorf("OnRecord got %d records, want 2", calls)
 	}
 
 	if len(complete) != 3 || complete[1] != "Core sent no message." || complete[0] != "The app sends its updates itself, so no browser answers." {
@@ -413,9 +416,10 @@ func TestInspectHTTPUpload(t *testing.T) {
 // TestInspectNoChangeKeepsTheNewTree: when Diff misses a change, Build must show
 // the new tree, and Retain the old copy.
 func TestInspectNoChangeKeepsTheNewTree(t *testing.T) {
-	tr := newTrace(inspect.NewRecorder(inspect.Info{}, nil), "", "x")
-	tr.noChange(&treeNode{Statics: []string{"new"}})
-	tr.trees(nil, json.RawMessage(`{"s":["old"]}`), &treeNode{Statics: []string{"old"}})
+	tmpl := Must(New("page", WithInspect(inspect.NewRecorder(inspect.Info{}, nil))))
+	page, tr := tmpl.NewPage(), newTrace(tmpl, "", "x")
+	page.copy, page.copyJSON = &treeNode{Statics: []string{"old"}}, json.RawMessage(`{"s":["old"]}`)
+	page.retain(parse.Output{Tree: &treeNode{Statics: []string{"new"}}}, changes{tree: &treeNode{}}, tr)
 	if b, k := data[inspect.BuildData](t, tr.r, "build"), data[inspect.RetainData](t, tr.r, "retain"); string(b.Tree) != `{"s":["new"]}` || string(k.Tree) != `{"s":["old"]}` {
 		t.Errorf("Build has %s, and Retain has %s", b.Tree, k.Tree)
 	}
@@ -431,13 +435,13 @@ func TestInspectSlowSend(t *testing.T) {
 	rec := inspect.NewRecorder(inspect.Info{}, nil)
 	calls := 0
 	rec.OnRecord(func(inspect.Record) { calls++ })
-	app := func() *Template {
-		return Must(Must(New("page", WithInspect(rec))).Parse(`<p>{{.}}</p>`))
+	app := func() *Page {
+		return Must(Must(New("page", WithInspect(rec))).Parse(`<p>{{.}}</p>`)).NewPage()
 	}
-	err := app().ExecuteUpdates(writerFunc(func(b []byte) (int, error) {
+	err := app().Update(writerFunc(func(b []byte) (int, error) {
 		other := app()
 		for i := range 100 {
-			if err := other.ExecuteUpdates(io.Discard, i); err != nil {
+			if err := other.Update(io.Discard, i); err != nil {
 				return 0, err
 			}
 		}
@@ -477,7 +481,7 @@ func TestInspectRecordBeforeSend(t *testing.T) {
 
 	// The same without a race: look during the send.
 	last := rec.NextID()
-	err := Must(Must(New("page", WithInspect(rec))).Parse(`<p>{{.}}</p>`)).ExecuteUpdates(writerFunc(func(b []byte) (int, error) {
+	err := Must(Must(New("page", WithInspect(rec))).Parse(`<p>{{.}}</p>`)).NewPage().Update(writerFunc(func(b []byte) (int, error) {
 		if !rec.Change(last+1, func(*inspect.Record) {}) {
 			t.Error("the record comes after the send")
 		}

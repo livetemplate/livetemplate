@@ -212,13 +212,10 @@ func TestStateMethodRunsOnce(t *testing.T) {
 		if !slices.Equal(calls, c.want) {
 			t.Errorf("%s: the page calls %q, want %q", c.page, calls, c.want)
 		}
-		clone, err := tmpl.Clone() // each session has a clone
-		if err != nil {
-			t.Fatal(err)
-		}
+		live := tmpl.NewPage()
 		for range 2 {
 			calls = nil
-			if err := clone.ExecuteUpdates(io.Discard, state); err != nil {
+			if err := live.Update(io.Discard, state); err != nil {
 				t.Fatal(err)
 			}
 			if !slices.Equal(calls, c.want) {
@@ -247,18 +244,18 @@ func (s failState) Value() (string, error) {
 // TestStateErrorStopsTheUpdate: an update with an error sends nothing and keeps
 // the server copy. The next good update has all changes.
 func TestStateErrorStopsTheUpdate(t *testing.T) {
-	tmpl := Must(Must(New("page")).Parse(`<b>{{.N}}</b>{{.Value}}{{if eq .Mode "nil"}}{{.Next.N}}{{end}}`))
+	page := Must(Must(New("page")).Parse(`<b>{{.N}}</b>{{.Value}}{{if eq .Mode "nil"}}{{.Next.N}}{{end}}`)).NewPage()
 	update := func(s failState) (string, error) {
 		var b bytes.Buffer
-		err := tmpl.ExecuteUpdates(&b, s)
+		err := page.Update(&b, s)
 		return b.String(), err
 	}
 	if _, err := update(failState{N: 1}); err != nil {
 		t.Fatal(err)
 	}
 	for i, mode := range []string{"error", "panic", "nil"} {
-		copy := tmpl.lastTree
-		if msg, err := update(failState{Mode: mode, N: 10 + i}); err == nil || msg != "" || tmpl.lastTree != copy {
+		copy := page.copy
+		if msg, err := update(failState{Mode: mode, N: 10 + i}); err == nil || msg != "" || page.copy != copy {
 			t.Errorf("%s: message %q, error %v", mode, msg, err)
 		}
 		if msg, err := update(failState{N: 20 + i}); err != nil || msg != fmt.Sprintf(`{"0":"%d"}`, 20+i) {
@@ -416,12 +413,7 @@ func TestOneProgramForEachType(t *testing.T) {
 		var wg sync.WaitGroup
 		for range requests {
 			wg.Go(func() {
-				clone, err := tmpl.Clone()
-				if err != nil {
-					t.Error(err)
-					return
-				}
-				h := clone.Handle(&struct{}{}, AsState(&valState{}))
+				h := tmpl.Handle(&struct{}{}, AsState(&valState{}))
 				defer func() { _ = h.Shutdown(t.Context()) }()
 				w := httptest.NewRecorder()
 				h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/", nil))
@@ -442,21 +434,17 @@ func TestOneProgramForEachType(t *testing.T) {
 	}
 }
 
-// TestFuncsWhileAPageRuns: Funcs on one session and a page of another one read no
-// map that the other one writes. Run it with -race.
+// TestFuncsWhileAPageRuns: a page reads no map that Funcs writes. Run it with
+// -race.
 func TestFuncsWhileAPageRuns(t *testing.T) {
 	one := template.FuncMap{"one": func() int { return 1 }}
 	for range 20 {
 		tmpl := Must(Must(New("page")).Funcs(one).Parse(`{{.Title}}{{.Val}}{{one}}`))
 		var wg sync.WaitGroup
 		for range 4 {
-			clone, err := tmpl.Clone()
-			if err != nil {
-				t.Fatal(err)
-			}
-			wg.Go(func() { clone.Funcs(one) })
+			wg.Go(func() { tmpl.Funcs(one) })
 			wg.Go(func() {
-				if err := clone.Execute(io.Discard, valState{}); err != nil {
+				if err := tmpl.NewPage().Update(io.Discard, valState{}); err != nil {
 					t.Error(err)
 				}
 			})
@@ -465,16 +453,12 @@ func TestFuncsWhileAPageRuns(t *testing.T) {
 	}
 }
 
-// TestFuncsOfTwoClones: a page that compiles later has the functions of both.
-func TestFuncsOfTwoClones(t *testing.T) {
+// TestFuncsTwoTimes: a page that compiles later has the functions of both calls.
+func TestFuncsTwoTimes(t *testing.T) {
 	number := func(n int) func() int { return func() int { return n } }
 	tmpl := Must(Must(New("page")).Funcs(template.FuncMap{"a": number(1), "b": number(1)}).Parse(`{{.Val}} {{a}} {{b}}`))
 	for name, n := range map[string]int{"a": 2, "b": 3} {
-		clone, err := tmpl.Clone()
-		if err != nil {
-			t.Fatal(err)
-		}
-		clone.Funcs(template.FuncMap{name: number(n)})
+		tmpl.Funcs(template.FuncMap{name: number(n)})
 	}
 	var page bytes.Buffer
 	if err := tmpl.Execute(&page, valState{}); err != nil || !strings.Contains(page.String(), "sval 2 3") {

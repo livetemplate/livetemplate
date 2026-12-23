@@ -49,7 +49,7 @@ func newList(oldList, newRange *RangeData) *list {
 func rowKeys(items []interface{}, keySlot int) []string {
 	out := make([]string, len(items))
 	for i, item := range items {
-		out[i], _ = getItemKeyWithPos(item, keySlot)
+		out[i] = rowKey(item.(*TreeNode), keySlot)
 	}
 	return out
 }

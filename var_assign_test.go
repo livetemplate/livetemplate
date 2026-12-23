@@ -21,11 +21,15 @@ func TestVarAssign_EachItemSeesTheLastValue(t *testing.T) {
 	if _, err := tmpl.Parse(src); err != nil {
 		t.Fatal(err)
 	}
-	tree, err := buildTree(tmpl, data)
+	tree, err := changesTo(tmpl.NewPage(), data)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := reconstructHTML(tree); got != want.String() {
+	got, err := htmlOf(tree)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != want.String() {
 		t.Errorf("tree renders %q, html/template %q", got, want.String())
 	}
 }

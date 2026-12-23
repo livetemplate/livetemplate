@@ -25,7 +25,7 @@ func Sizes(msg, old []byte) (sizes []inspect.Size, unchanged int) {
 	}
 	raw, ok := fields["tree"]
 	if !ok {
-		raw = msg // ExecuteUpdates writes only the tree
+		raw = msg // Page.Update writes only the tree
 	}
 	_ = json.Unmarshal(raw, &tree)
 	_ = json.Unmarshal(old, &was)

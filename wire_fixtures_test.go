@@ -83,10 +83,6 @@ func serveWireCase[T any](t *testing.T, name, text string, steps []wireStep[T]) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	clone, err := tmpl.Clone()
-	if err != nil {
-		t.Fatal(err)
-	}
 	initial := steps[0].state
 	srv := httptest.NewServer(tmpl.Handle(ctrl, AsState(&initial)))
 	defer srv.Close()
@@ -109,7 +105,6 @@ func serveWireCase[T any](t *testing.T, name, text string, steps []wireStep[T]) 
 		}
 		step := wireFileStep{State: state, Message: waitFrame(t, frames), InPlace: s.inPlace}
 		step.HTML, step.Title = wirePage(t, std, s.state)
-		checkWireTree(t, clone, s.state, i, step.Message)
 		file.Steps = append(file.Steps, step)
 	}
 	return file
@@ -129,28 +124,6 @@ func wirePage(t *testing.T, std *template.Template, state any) (html, title stri
 		html, _, _ = strings.Cut(body, "</body>")
 	}
 	return html, title
-}
-
-// checkWireTree makes sure that renderUpdateTree, which the random test calls,
-// gives the tree of the message.
-func checkWireTree(t *testing.T, clone *Template, state any, step int, message string) {
-	t.Helper()
-	var buf bytes.Buffer
-	tree, _, _, err := renderUpdateTree(&buf, clone, state, nil, nil)
-	if err != nil {
-		t.Fatalf("step %d: %v", step+1, err)
-	}
-	b, err := json.Marshal(tree)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var sent struct{ Tree json.RawMessage }
-	if err := json.Unmarshal([]byte(message), &sent); err != nil {
-		t.Fatal(err)
-	}
-	if !bytes.Equal(sent.Tree, b) {
-		t.Errorf("step %d: the handler sent %s, and renderUpdateTree gives %s", step+1, message, b)
-	}
 }
 
 // foundCase reads a case that the random test found. Its states are maps, and

@@ -3,7 +3,6 @@
 package build
 
 import (
-	"fmt"
 	"strconv"
 	"sync/atomic"
 
@@ -28,8 +27,7 @@ func PositionKey(index int) string {
 }
 
 // TreeNode represents a node in the template tree structure with type safety.
-// It replaces the old map[string]interface{} representation while maintaining
-// wire format compatibility through custom JSON marshaling.
+// MarshalJSON writes it in the form of a message.
 //
 // TreeNode should not be value-copied after first use of GetStructureFingerprint,
 // as it contains an atomic.Value for fingerprint caching. Always use *TreeNode.
@@ -42,12 +40,9 @@ type TreeNode struct {
 	// nil entries represent unset positions (gaps are allowed).
 	Dynamics []interface{}
 
-	// AutoKey holds the auto-generated key for range items (was "_k" in the old map).
+	// AutoKey holds the auto-generated key for range items.
 	// Non-empty only for TreeNodes that represent items inside a range.
 	AutoKey string
-
-	// Fingerprint is the hash of the tree structure for change detection (key: "f")
-	Fingerprint string
 
 	// Range contains range operation data if this node represents a range (key: "d")
 	Range *RangeData
@@ -98,8 +93,7 @@ func (t *TreeNode) InvalidateStructureFingerprint() {
 // RangeData represents data for range operations in templates.
 // It contains the items being iterated and the static HTML template parts.
 type RangeData struct {
-	// Items is the list of range operations
-	// Can contain: update, remove, append, prepend, insert, reorder operations
+	// Items are the rows, or the range operations of a change.
 	Items []interface{}
 
 	// Statics are the static HTML parts for rendering range items.
@@ -110,15 +104,13 @@ type RangeData struct {
 	// StreamState, when non-nil, indicates this RangeData is in stream mode:
 	// Items is nil (the retained tree no longer holds per-item dynamics) and
 	// stream-mode diffing uses StreamState.Hashes to detect content changes.
-	// nil StreamState means legacy mode (Items is the source of truth).
+	// Without it, Items has the rows.
 	StreamState *RangeStreamState
 }
 
 // IsStreamMode reports whether this RangeData is in stream mode: Items has
 // been dropped from the retained tree and StreamState carries the per-range
-// snapshot. Centralises the condition checked by MarshalJSON/ToMap (and by
-// every Phase 2+ call site that needs to branch on stream-mode shape) so the
-// three-place check can never silently diverge.
+// snapshot.
 func (rd *RangeData) IsStreamMode() bool {
 	return rd != nil && rd.Items == nil && rd.StreamState != nil
 }
@@ -142,8 +134,8 @@ type RangeStreamState struct {
 	// from when the range went to stream mode. Every item had
 	// its shape then, so a later item whose nested shape differs (an {{if}} inside
 	// flipped) is diffed against it to send statics only for the slots that changed.
-	// Only its structure is read, never its values, and nothing mutates it, so a
-	// clone shares it. The client holds exactly this shape for every item while
+	// Only its structure is read, never its values, and nothing mutates
+	// it. The client holds exactly this shape for every item while
 	// the range stays in stream mode: any reshape makes the retained items
 	// heterogeneous, so the next render leaves stream mode.
 	Exemplar *TreeNode
@@ -313,7 +305,6 @@ func (tn *TreeNode) HasRange() bool {
 //   - "s": statics array
 //   - "0", "1", "2", etc.: dynamic values at positions
 //   - "_k": auto-generated key for range items
-//   - "f": fingerprint
 //   - "d": range data
 //   - "m": metadata
 //
@@ -339,11 +330,6 @@ func (tn *TreeNode) MarshalJSON() ([]byte, error) {
 		result["_k"] = tn.AutoKey
 	}
 
-	// Add fingerprint if present
-	if tn.Fingerprint != "" {
-		result["f"] = tn.Fingerprint
-	}
-
 	// Add range data if present
 	if tn.Range != nil {
 		// Omit "d" in stream mode; see RangeStreamState.
@@ -364,87 +350,6 @@ func (tn *TreeNode) MarshalJSON() ([]byte, error) {
 	}
 
 	return jsonutil.API.Marshal(result)
-}
-
-// UnmarshalJSON implements custom JSON unmarshaling from wire format.
-// This allows reading the old map[string]interface{} format into typed TreeNode.
-func (tn *TreeNode) UnmarshalJSON(data []byte) error {
-	var raw map[string]interface{}
-	if err := jsonutil.API.Unmarshal(data, &raw); err != nil {
-		return err
-	}
-
-	for key, value := range raw {
-		switch key {
-		case "s":
-			// Parse statics
-			if statics, ok := value.([]interface{}); ok {
-				tn.Statics = make([]string, len(statics))
-				for i, s := range statics {
-					if str, ok := s.(string); ok {
-						tn.Statics[i] = str
-					} else {
-						return fmt.Errorf("invalid static at index %d: expected string, got %T", i, s)
-					}
-				}
-			} else {
-				return fmt.Errorf("invalid statics: expected array, got %T", value)
-			}
-
-		case "f":
-			// Parse fingerprint
-			if fp, ok := value.(string); ok {
-				tn.Fingerprint = fp
-			} else {
-				return fmt.Errorf("invalid fingerprint: expected string, got %T", value)
-			}
-
-		case "d":
-			// Parse range data
-			if items, ok := value.([]interface{}); ok {
-				if tn.Range == nil {
-					tn.Range = &RangeData{}
-				}
-				tn.Range.Items = items
-			} else {
-				return fmt.Errorf("invalid range data: expected array, got %T", value)
-			}
-
-		case "sm":
-			// StaticsMap removed in v0.8.0 - heterogeneous ranges use full replace
-			// Ignore "sm" for backward compatibility when reading old data
-
-		case "m":
-			// Parse metadata
-			if meta, ok := value.(map[string]interface{}); ok {
-				if idKey, ok := meta["idKey"].(string); ok {
-					tn.Metadata = &TreeMetadata{
-						IDKey: idKey,
-					}
-				}
-			} else {
-				return fmt.Errorf("invalid metadata: expected object, got %T", value)
-			}
-
-		case "_k":
-			// Parse auto-generated key
-			if k, ok := value.(string); ok {
-				tn.AutoKey = k
-			}
-
-		default:
-			// Numeric keys are dynamics — parse to int, route through SetDynamic
-			// for consistent dynamicCount tracking (handles nil, duplicates, type guard)
-			index, err := strconv.Atoi(key)
-			if err != nil {
-				// Skip unknown non-numeric keys
-				continue
-			}
-			tn.SetDynamic(index, value)
-		}
-	}
-
-	return nil
 }
 
 // ToMap converts the TreeNode back to map[string]interface{} format.
@@ -476,11 +381,6 @@ func (tn *TreeNode) ToMap() map[string]interface{} {
 		result["_k"] = tn.AutoKey
 	}
 
-	// Add fingerprint
-	if tn.Fingerprint != "" {
-		result["f"] = tn.Fingerprint
-	}
-
 	// Add range data
 	if tn.Range != nil {
 		// Omit "d" in stream mode; see RangeStreamState.
@@ -502,95 +402,6 @@ func (tn *TreeNode) ToMap() map[string]interface{} {
 	}
 
 	return result
-}
-
-// FromMap creates a TreeNode from a map[string]interface{}.
-// This is useful for converting existing code to use typed TreeNode.
-func FromMap(m map[string]interface{}) (*TreeNode, error) {
-	data, err := jsonutil.API.Marshal(m)
-	if err != nil {
-		return nil, err
-	}
-
-	var tn TreeNode
-	if err := jsonutil.API.Unmarshal(data, &tn); err != nil {
-		return nil, err
-	}
-
-	return &tn, nil
-}
-
-// Clone creates a deep copy of the TreeNode.
-func (tn *TreeNode) Clone() *TreeNode {
-	clone := &TreeNode{
-		Fingerprint:  tn.Fingerprint,
-		AutoKey:      tn.AutoKey,
-		dynamicCount: tn.dynamicCount,
-		// Carried deliberately: Clone builds from named fields, so a new field
-		// is dropped unless listed. Losing the kind would make a cloned wrapper
-		// indistinguishable from an ordinary node again — the precise failure
-		// this tag exists to prevent (issue #497).
-		Block: tn.Block,
-	}
-
-	// Clone statics
-	if len(tn.Statics) > 0 {
-		clone.Statics = make([]string, len(tn.Statics))
-		copy(clone.Statics, tn.Statics)
-	}
-
-	// Clone dynamics
-	if len(tn.Dynamics) > 0 {
-		clone.Dynamics = make([]interface{}, len(tn.Dynamics))
-		for i, v := range tn.Dynamics {
-			// Deep clone nested TreeNodes
-			if nestedNode, ok := v.(*TreeNode); ok {
-				clone.Dynamics[i] = nestedNode.Clone()
-			} else {
-				clone.Dynamics[i] = v
-			}
-		}
-	}
-
-	// Clone range data
-	if tn.Range != nil {
-		clone.Range = &RangeData{}
-		// Preserve nil-ness of Items: stream-mode trees have Items == nil and
-		// must not be promoted to an empty slice during clone.
-		if tn.Range.Items != nil {
-			clone.Range.Items = make([]interface{}, len(tn.Range.Items))
-			copy(clone.Range.Items, tn.Range.Items)
-		}
-		if len(tn.Range.Statics) > 0 {
-			clone.Range.Statics = make([]string, len(tn.Range.Statics))
-			copy(clone.Range.Statics, tn.Range.Statics)
-		}
-		if tn.Range.StreamState != nil {
-			clone.Range.StreamState = &RangeStreamState{
-				Fingerprint: tn.Range.StreamState.Fingerprint,
-				Exemplar:    tn.Range.StreamState.Exemplar, // read-only shape reference
-			}
-			// Use != nil (not len > 0) for consistency with Items above —
-			// preserves empty-but-non-nil slices through clone.
-			if tn.Range.StreamState.Keys != nil {
-				clone.Range.StreamState.Keys = make([]string, len(tn.Range.StreamState.Keys))
-				copy(clone.Range.StreamState.Keys, tn.Range.StreamState.Keys)
-			}
-			if tn.Range.StreamState.Hashes != nil {
-				clone.Range.StreamState.Hashes = make([]uint64, len(tn.Range.StreamState.Hashes))
-				copy(clone.Range.StreamState.Hashes, tn.Range.StreamState.Hashes)
-			}
-		}
-	}
-
-	// Clone metadata
-	if tn.Metadata != nil {
-		clone.Metadata = &TreeMetadata{
-			IDKey: tn.Metadata.IDKey,
-		}
-	}
-
-	return clone
 }
 
 // convertValueToMap recursively converts any *TreeNode pointers in a value to maps.

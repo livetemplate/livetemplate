@@ -96,8 +96,7 @@ func TestParseFS_Composition(t *testing.T) {
 	}
 }
 
-// TestWithParseFS_WithComponentTemplates exercises the clone-and-extend branch in
-// parseSources via the WithParseFS path: when component templates are already
+// TestWithParseFS_WithComponentTemplates uses WithParseFS with components: when component templates are already
 // parsed, the main template (loaded from an fs.FS) must compose with them, same as
 // the WithParseFiles path. main.gotemplate invokes {{template "test:greeting:v1"}}.
 // TestParseFS_SingleGlobLexicalMain confirms the order-sensitive rule: with one

@@ -534,38 +534,6 @@ func TestParseCancelUploadMessage(t *testing.T) {
 	}
 }
 
-func TestSerializeUploadStartResponse(t *testing.T) {
-	resp := &UploadStartResponse{
-		UploadName: "avatar",
-		Entries: []UploadEntryInfo{
-			{
-				EntryID:    "entry-123",
-				ClientName: "photo.jpg",
-				Valid:      true,
-				Error:      "",
-			},
-		},
-	}
-
-	data, err := SerializeUploadStartResponse(resp)
-	if err != nil {
-		t.Fatalf("Failed to serialize: %v", err)
-	}
-
-	// Verify it's valid JSON
-	var parsed UploadStartResponse
-	if err := json.Unmarshal(data, &parsed); err != nil {
-		t.Fatalf("Failed to parse serialized JSON: %v", err)
-	}
-
-	if parsed.UploadName != "avatar" {
-		t.Errorf("Expected upload_name 'avatar', got %q", parsed.UploadName)
-	}
-	if len(parsed.Entries) != 1 {
-		t.Errorf("Expected 1 entry, got %d", len(parsed.Entries))
-	}
-}
-
 func TestSerializeUploadProgressMessage(t *testing.T) {
 	msg := &UploadProgressMessage{
 		Type:       "upload_progress",
@@ -593,29 +561,6 @@ func TestSerializeUploadProgressMessage(t *testing.T) {
 	}
 	if parsed.BytesRecv != 512 {
 		t.Errorf("Expected bytes_recv 512, got %d", parsed.BytesRecv)
-	}
-}
-
-func TestSerializeUploadCompleteResponse(t *testing.T) {
-	resp := &UploadCompleteResponse{
-		UploadName: "avatar",
-		Success:    true,
-		Error:      "",
-	}
-
-	data, err := SerializeUploadCompleteResponse(resp)
-	if err != nil {
-		t.Fatalf("Failed to serialize: %v", err)
-	}
-
-	// Verify it's valid JSON
-	var parsed UploadCompleteResponse
-	if err := json.Unmarshal(data, &parsed); err != nil {
-		t.Fatalf("Failed to parse serialized JSON: %v", err)
-	}
-
-	if !parsed.Success {
-		t.Error("Expected success true")
 	}
 }
 

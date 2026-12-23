@@ -185,7 +185,7 @@ func TestDepthLimit(t *testing.T) {
 			}
 			for _, depth := range []int{max - 1, max, max + 1, max + 2} {
 				d := nested(depth)
-				_, first := p.First(io.Discard, dataOf(d))
+				_, first := p.first(io.Discard, dataOf(d))
 				write := p.Write(io.Discard, dataOf(d))
 				_, update := p.Update(dataOf(d), false)
 				if (first == nil) != (update == nil) || (write == nil) != (update == nil) {

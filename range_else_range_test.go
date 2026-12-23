@@ -6,8 +6,6 @@ import (
 	"html/template"
 	"strings"
 	"testing"
-
-	"github.com/livetemplate/livetemplate/internal/fuzz/invariants"
 )
 
 // TestRangeElseThatIsARange: a range whose {{else}} branch is itself a
@@ -109,7 +107,7 @@ func TestRangeAlone(t *testing.T) {
 }
 
 // TestRangeAloneInBody: a full page whose <body> is only a range, rendered
-// the way a live connection does it: by a clone, with ExecuteUpdates.
+// the way a live connection does it.
 func TestRangeAloneInBody(t *testing.T) {
 	const list = `{{range .Items}}<p data-key="{{.}}">{{.}}</p>{{else}}<i>none</i>{{end}}`
 	for name, body := range map[string]string{"bare": list, "with line breaks": "\n  " + list + "\n"} {
@@ -122,16 +120,13 @@ func TestRangeAloneInBody(t *testing.T) {
 			if _, err := master.Parse(`<!DOCTYPE html><html><head><title>T</title></head><body>` + body + `</body></html>`); err != nil {
 				t.Fatal(err)
 			}
-			tmpl, err := master.Clone()
-			if err != nil {
-				t.Fatal(err)
-			}
+			live := master.NewPage()
 			std := template.Must(template.New("std").Parse(body))
 			var client map[string]any
 			for i, items := range [][]string{{"a"}, {"a", "b"}, {"c", "a", "b"}, {"b", "c"}, {}, {"d"}} {
 				data := map[string]any{"Items": items}
 				var sent bytes.Buffer
-				if err := tmpl.ExecuteUpdates(&sent, data); err != nil {
+				if err := live.Update(&sent, data); err != nil {
 					t.Fatal(err)
 				}
 				var update map[string]any
@@ -165,36 +160,26 @@ func checkRangeSwitches(t *testing.T, page string, states []map[string]any) {
 	if _, err := tmpl.Parse(page); err != nil {
 		t.Fatal(err)
 	}
-	first, err := treeOf(page, states[0])
-	if err != nil {
-		t.Fatal(err)
-	}
-	tmpl.lastTree = first
+	live := tmpl.NewPage()
 	std := template.Must(template.New("std").Parse(page))
-	client := invariants.TreeToMap(convertToBuildTree(first))
-	for i, state := range states[1:] {
-		next, err := treeOf(page, state)
+	client := map[string]any{}
+	for i, state := range states {
+		message, err := wireTo(live, state)
 		if err != nil {
 			t.Fatal(err)
 		}
-		diff := onTheWire(t, invariants.TreeToMap(convertToBuildTree(tmpl.compareTreesAndGetChanges(tmpl.lastTree, next))))
-		got, err := oracle.ApplyDiffRaw(client, diff)
+		got, err := oracle.ApplyDiffRaw(client, message)
 		if err != nil {
-			t.Fatalf("step %d: oracle: %v", i+1, err)
+			t.Fatalf("step %d: oracle: %v", i, err)
 		}
-		var out strings.Builder
-		if err := std.Execute(&out, state); err != nil {
+		var want strings.Builder
+		if err := std.Execute(&want, state); err != nil {
 			t.Fatal(err)
 		}
-		want := out.String()
-		if !htmlEquivalent(got.HTML, want) {
-			sent, _ := json.Marshal(diff)
-			t.Fatalf("step %d (%v): the client shows\n  %s\nwant\n  %s\nupdate sent: %s", i+1, state, normalizeHTMLForTest(got.HTML), normalizeHTMLForTest(want), sent)
+		if !htmlEquivalent(got.HTML, want.String()) {
+			t.Fatalf("step %d (%v): the client shows\n  %s\nwant\n  %s\nupdate sent: %s", i, state, normalizeHTMLForTest(got.HTML), normalizeHTMLForTest(want.String()), mustJSON(message))
 		}
-		if m, ok := got.Tree.(map[string]any); ok {
-			client = m
-		}
-		tmpl.lastTree = next
+		client, _ = got.Tree.(map[string]any)
 	}
 }
 
@@ -213,19 +198,8 @@ func TestRangeItemWithIf_KeepsOps(t *testing.T) {
 	if _, err := tmpl.Parse(page); err != nil {
 		t.Fatal(err)
 	}
-	before, err := treeOf(page, items(false))
-	if err != nil {
-		t.Fatal(err)
-	}
-	after, err := treeOf(page, items(true))
-	if err != nil {
-		t.Fatal(err)
-	}
-	diff, err := json.Marshal(onTheWire(t, invariants.TreeToMap(convertToBuildTree(tmpl.compareTreesAndGetChanges(before, after)))))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(diff), `["u","a"`) || strings.Contains(string(diff), `"b"`) {
+	diff := updateJSON(t, tmpl, items(false), items(true))
+	if !strings.Contains(diff, `["u","a"`) || strings.Contains(diff, `"b"`) {
 		t.Errorf("flipping one item's {{if}} sent %s, want one [\"u\",\"a\", …] op", diff)
 	}
 	checkRangeSwitches(t, page, []map[string]any{items(false), items(true), items(false)})

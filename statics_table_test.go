@@ -23,8 +23,8 @@ func TestStaticsTable(t *testing.T) {
 		}
 		return map[string]any{"L": rows}
 	}
-	tmpl := flipTemplate(t, src)
-	raw, first := flipRender(t, tmpl, state("x"))
+	page := flipPage(t, src)
+	raw, first := flipRender(t, page, state("x"))
 	wire := onTheWire(t, first)
 	b, err := json.Marshal(wire)
 	if err != nil {
@@ -52,6 +52,6 @@ func TestStaticsTable(t *testing.T) {
 	}
 	// A later update through the table applies like any other; flipApply checks
 	// the page against a fresh render.
-	_, update := flipRender(t, tmpl, state("y"))
+	_, update := flipRender(t, page, state("y"))
 	flipApply(t, src, plain.Tree.(map[string]any), update, state("y"), "")
 }

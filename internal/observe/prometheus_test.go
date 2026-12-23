@@ -2,6 +2,7 @@ package observe
 
 import (
 	"bytes"
+	"github.com/livetemplate/livetemplate/internal/testutil"
 	"log/slog"
 	"strings"
 	"testing"
@@ -113,7 +114,7 @@ func TestPrometheusExporter_WriteMetrics(t *testing.T) {
 	}
 
 	// Verify values are correct
-	parsedMetrics := ParsePrometheusMetrics(output)
+	parsedMetrics := testutil.ParsePrometheusMetrics(output)
 
 	if parsedMetrics["livetemplate_actions_processed_total"] != 2 {
 		t.Errorf("Expected 2 actions processed, got %f", parsedMetrics["livetemplate_actions_processed_total"])
@@ -311,7 +312,7 @@ func TestPrometheusExporter_EmptyMetrics(t *testing.T) {
 	}
 
 	// Verify zero values are exported
-	parsedMetrics := ParsePrometheusMetrics(output)
+	parsedMetrics := testutil.ParsePrometheusMetrics(output)
 	if parsedMetrics["livetemplate_actions_processed_total"] != 0 {
 		t.Error("Empty metrics should have zero values")
 	}
@@ -352,7 +353,7 @@ another_metric 123
 test_metric_with_labels{label="value"} 99
 `
 
-	metrics := ParsePrometheusMetrics(input)
+	metrics := testutil.ParsePrometheusMetrics(input)
 
 	if metrics["test_metric"] != 42 {
 		t.Errorf("Expected test_metric=42, got %f", metrics["test_metric"])

@@ -161,7 +161,7 @@ Loaded-machine caveat applies to absolute times; ranking is valid.
 ```
 Duration: 24.65s, samples 30.56s
       cum%   (cumulative, selected)
-     51.6%  Template.ExecuteUpdates            ← the per-action pipeline
+     51.6%  Page.Update                        ← the per-action pipeline
      48.1%  Template.buildTree
      26.4%  runtime.mallocgc                   ← allocation machinery
      19.3%  parse.walkAST / walkList           ← per-render AST walk (finding #5)
@@ -221,7 +221,7 @@ template-file loading in error-path benches, not a hot path.
 - Single interaction (`BenchmarkCompositeUpdate`): **97 allocs, 6.3 KB, 78.7 wireB**
 - Per-subscriber marginal in fan-out: **~92 allocs** (linear N=1→10000)
 - 100-action journey: `BenchmarkE2EUserJourney` (full pipeline, 9705 allocs)
-  vs `BenchmarkUserJourney_ExecuteUpdatesOnly` (the render+diff primitive the
+  vs `BenchmarkUserJourney_UpdateOnly` (the render+diff primitive the
   pre-2026-07 bench of that E2E name actually measured, 5683 allocs) — the old
   bench missed ~40% of allocations and ~60% of wall time per interaction.
 

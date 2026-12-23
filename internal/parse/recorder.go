@@ -17,8 +17,8 @@ type Output struct {
 	HTML  string // what html/template wrote for the live part, if the caller wants it
 }
 
-// First writes the whole page to w, and also makes its tree.
-func (p *Program) First(w io.Writer, data *context.Data) (Output, error) {
+// first writes the whole page to w, and also makes its tree.
+func (p *Program) first(w io.Writer, data *context.Data) (Output, error) {
 	return p.run(data, &recorder{out: w})
 }
 

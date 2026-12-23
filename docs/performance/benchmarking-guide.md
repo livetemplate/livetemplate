@@ -35,7 +35,7 @@ modeled on a named consumer workload:
 **Honesty conventions:**
 - A benchmark must drive the path its name claims. Deliberately narrower
   variants say so in the name: `*_EnqueueOnly` (stops at channel enqueue,
-  no real write pump), `*_ExecuteUpdatesOnly` (render+diff primitive only,
+  no real write pump), `*_UpdateOnly` (render+diff primitive only,
   no dispatch/connection).
 - `*_LoopbackWS` variants re-run a composite bench over real loopback
   WebSockets as a fidelity spot-check for the scripted-conn harness; they
@@ -53,7 +53,7 @@ modeled on a named consumer workload:
 Comprehensive scenarios in root directory:
 
 - **Template Operations:** `template_bench_test.go`
-- **Render+diff primitives (formerly misnamed `BenchmarkE2E*`):** `e2e_bench_test.go` (`*_ExecuteUpdatesOnly`)
+- **Render+diff primitives (formerly misnamed `BenchmarkE2E*`):** `e2e_bench_test.go` (`*_UpdateOnly`)
 - **Tree Operations:** `tree_bench_test.go` (fingerprinting)
 - **Error Handling:** `error_bench_test.go`
 - **Session Operations:** `internal/session/registry_bench_test.go` (async sends through the real write pump, concurrent connections, buffer sizes)

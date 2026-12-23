@@ -34,8 +34,8 @@ func (titleController) Rename(s titleState, ctx *Context) (titleState, error) {
 	return s, nil
 }
 
-// session returns a per-session clone of a parsed page, as the handler uses.
-func titleSession(t *testing.T, page string) *Template {
+// titleSession makes one open page.
+func titleSession(t *testing.T, page string) *Page {
 	t.Helper()
 	tmpl, err := New("title")
 	if err != nil {
@@ -44,20 +44,16 @@ func titleSession(t *testing.T, page string) *Template {
 	if tmpl, err = tmpl.Parse(page); err != nil {
 		t.Fatal(err)
 	}
-	clone, err := tmpl.Clone()
-	if err != nil {
-		t.Fatal(err)
-	}
-	return clone
+	return tmpl.NewPage()
 }
 
-func renderTitle(t *testing.T, tmpl *Template, data any) *string {
+func renderTitle(t *testing.T, page *Page, data any) *string {
 	t.Helper()
-	title, err := tmpl.executeUpdates(io.Discard, data, nil)
+	message, err := sendTo(page, data)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return title
+	return message.Title
 }
 
 func titleText(p *string) string {
@@ -115,10 +111,7 @@ func TestLiveTitle_BlockFromLayout(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tmpl, err := base.Clone()
-	if err != nil {
-		t.Fatal(err)
-	}
+	tmpl := base.NewPage()
 	renderTitle(t, tmpl, titleState{Unread: 1})
 	if got := titleText(renderTitle(t, tmpl, titleState{Unread: 2})); got != "2 new" {
 		t.Errorf("title %q", got)

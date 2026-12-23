@@ -48,15 +48,16 @@ func BenchmarkTemplateExecute(b *testing.B) {
 	})
 }
 
-func BenchmarkTemplateExecuteUpdates(b *testing.B) {
+func BenchmarkPageUpdate(b *testing.B) {
 	tmpl := Must(New("test"))
 	if _, err := tmpl.Parse(`<div>{{.Name}}</div>`); err != nil {
 		b.Fatal(err)
 	}
+	tmplPage := tmpl.NewPage()
 
 	initialData := map[string]interface{}{"Name": "Initial"}
 	var buf bytes.Buffer
-	if err := tmpl.ExecuteUpdates(&buf, initialData); err != nil { // Prime
+	if err := tmplPage.Update(&buf, initialData); err != nil { // Prime
 		b.Fatal(err)
 	}
 
@@ -64,7 +65,7 @@ func BenchmarkTemplateExecuteUpdates(b *testing.B) {
 		b.ReportAllocs()
 		for i := 0; i < b.N; i++ {
 			buf.Reset()
-			err := tmpl.ExecuteUpdates(&buf, initialData)
+			err := tmplPage.Update(&buf, initialData)
 			if err != nil {
 				b.Fatal(err)
 			}
@@ -76,7 +77,7 @@ func BenchmarkTemplateExecuteUpdates(b *testing.B) {
 		b.ReportAllocs()
 		for i := 0; i < b.N; i++ {
 			buf.Reset()
-			err := tmpl.ExecuteUpdates(&buf, data)
+			err := tmplPage.Update(&buf, data)
 			if err != nil {
 				b.Fatal(err)
 			}
@@ -95,6 +96,7 @@ func BenchmarkTemplateExecuteUpdates(b *testing.B) {
 	if _, err := tmplLarge.Parse(largeTemplate); err != nil {
 		b.Fatal(err)
 	}
+	tmplLargePage := tmplLarge.NewPage()
 	largeData := map[string]interface{}{
 		"Title":       "Title",
 		"Description": "Description",
@@ -103,7 +105,7 @@ func BenchmarkTemplateExecuteUpdates(b *testing.B) {
 		"Content":     "Content",
 	}
 	buf.Reset()
-	if err := tmplLarge.ExecuteUpdates(&buf, largeData); err != nil {
+	if err := tmplLargePage.Update(&buf, largeData); err != nil {
 		b.Fatal(err)
 	}
 
@@ -118,7 +120,7 @@ func BenchmarkTemplateExecuteUpdates(b *testing.B) {
 		b.ReportAllocs()
 		for i := 0; i < b.N; i++ {
 			buf.Reset()
-			err := tmplLarge.ExecuteUpdates(&buf, updatedData)
+			err := tmplLargePage.Update(&buf, updatedData)
 			if err != nil {
 				b.Fatal(err)
 			}

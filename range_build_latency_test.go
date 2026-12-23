@@ -74,16 +74,17 @@ func TestRangeBuildLatency_PostPhase7(t *testing.T) {
 
 			state := latencyState{Items: makeLatencyRows(tc.n)}
 
-			if err := tmpl.Execute(io.Discard, state); err != nil {
-				t.Fatalf("initial Execute: %v", err)
+			page := tmpl.NewPage()
+			if err := page.Update(io.Discard, state); err != nil {
+				t.Fatalf("first Update: %v", err)
 			}
-			if err := tmpl.ExecuteUpdates(io.Discard, state); err != nil {
-				t.Fatalf("transition ExecuteUpdates: %v", err)
+			if err := page.Update(io.Discard, state); err != nil {
+				t.Fatalf("transition Update: %v", err)
 			}
 			for i := 0; i < 3; i++ {
 				mutateOneRow(state.Items, i)
-				if err := tmpl.ExecuteUpdates(io.Discard, state); err != nil {
-					t.Fatalf("warm-up ExecuteUpdates iter %d: %v", i, err)
+				if err := page.Update(io.Discard, state); err != nil {
+					t.Fatalf("warm-up Update iter %d: %v", i, err)
 				}
 			}
 
@@ -94,8 +95,8 @@ func TestRangeBuildLatency_PostPhase7(t *testing.T) {
 				mutateOneRow(state.Items, i)
 				buf.Reset()
 				start := time.Now()
-				if err := tmpl.ExecuteUpdates(&buf, state); err != nil {
-					t.Fatalf("sample %d ExecuteUpdates: %v", i, err)
+				if err := page.Update(&buf, state); err != nil {
+					t.Fatalf("sample %d Update: %v", i, err)
 				}
 				durations[i] = time.Since(start).Nanoseconds()
 			}

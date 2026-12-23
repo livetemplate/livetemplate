@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"runtime"
 	"strings"
 	"sync"
@@ -412,18 +413,14 @@ func measureSessionMemory(scenario appScenario, sessionCount int) sessionMemoryR
 	var before runtime.MemStats
 	runtime.ReadMemStats(&before)
 
-	// Create N sessions: clone + execute (populates lastTree)
-	templates := make([]*Template, sessionCount)
-	for i := 0; i < sessionCount; i++ {
-		t, err := master.Clone()
-		if err != nil {
-			panic(fmt.Sprintf("clone failed: %v", err))
-		}
+	// Create N sessions: a page with its server copy
+	pages := make([]*Page, sessionCount)
+	for i := range pages {
+		pages[i] = master.NewPage()
 		buf.Reset()
-		if err := t.Execute(&buf, scenario.InitialState()); err != nil {
-			panic(fmt.Sprintf("execute failed: %v", err))
+		if err := pages[i].Update(&buf, scenario.InitialState()); err != nil {
+			panic(fmt.Sprintf("update failed: %v", err))
 		}
-		templates[i] = t
 	}
 
 	// After measurement
@@ -438,8 +435,8 @@ func measureSessionMemory(scenario appScenario, sessionCount int) sessionMemoryR
 	}
 	perSession := totalMem / uint64(sessionCount)
 
-	// Keep templates alive until after measurement
-	runtime.KeepAlive(templates)
+	// Keep the pages alive until after measurement
+	runtime.KeepAlive(pages)
 
 	return sessionMemoryResult{
 		PerSessionBytes:    perSession,
@@ -463,8 +460,12 @@ func measurePayloadSizes(scenario appScenario) payloadResult {
 	initialSize := buf.Len()
 
 	// Update render
+	page := tmpl.NewPage()
+	if err := page.Update(io.Discard, scenario.InitialState()); err != nil {
+		panic(fmt.Sprintf("update failed: %v", err))
+	}
 	buf.Reset()
-	if err := tmpl.ExecuteUpdates(&buf, scenario.UpdateState(1)); err != nil {
+	if err := page.Update(&buf, scenario.UpdateState(1)); err != nil {
 		panic(fmt.Sprintf("update failed: %v", err))
 	}
 	updateSize := buf.Len()
@@ -518,17 +519,16 @@ func measureStateSerialization(scenario appScenario) serializationResult {
 
 func measureUpdateThroughput(scenario appScenario, sessionCount int) throughputResult {
 	// Create sessions
-	templates := make([]*Template, sessionCount)
+	pages := make([]*Page, sessionCount)
 	for i := 0; i < sessionCount; i++ {
 		tmpl := Must(New("systemcard-throughput"))
 		if _, err := tmpl.Parse(scenario.TemplateStr); err != nil {
 			panic(fmt.Sprintf("parse failed: %v", err))
 		}
-		var buf bytes.Buffer
-		if err := tmpl.Execute(&buf, scenario.InitialState()); err != nil {
-			panic(fmt.Sprintf("execute failed: %v", err))
+		pages[i] = tmpl.NewPage()
+		if err := pages[i].Update(io.Discard, scenario.InitialState()); err != nil {
+			panic(fmt.Sprintf("update failed: %v", err))
 		}
-		templates[i] = tmpl
 	}
 
 	duration := 2 * time.Second
@@ -541,7 +541,7 @@ func measureUpdateThroughput(scenario appScenario, sessionCount int) throughputR
 	var firstErr atomic.Value
 	for idx := 0; idx < sessionCount; idx++ {
 		wg.Add(1)
-		go func(tmpl *Template, session int) {
+		go func(page *Page, session int) {
 			defer wg.Done()
 			var buf bytes.Buffer
 			iteration := 0
@@ -550,7 +550,7 @@ func measureUpdateThroughput(scenario appScenario, sessionCount int) throughputR
 				state := scenario.UpdateState(iteration + session*10000)
 				buf.Reset()
 				start := time.Now()
-				if err := tmpl.ExecuteUpdates(&buf, state); err != nil {
+				if err := page.Update(&buf, state); err != nil {
 					firstErr.CompareAndSwap(nil, err)
 					return
 				}
@@ -558,13 +558,13 @@ func measureUpdateThroughput(scenario appScenario, sessionCount int) throughputR
 				totalOps.Add(1)
 				totalLatencyNs.Add(elapsed.Nanoseconds())
 			}
-		}(templates[idx], idx)
+		}(pages[idx], idx)
 	}
 
 	wg.Wait()
 
 	if v := firstErr.Load(); v != nil {
-		panic(fmt.Sprintf("measureUpdateThroughput: ExecuteUpdates failed: %v", v))
+		panic(fmt.Sprintf("measureUpdateThroughput: Update failed: %v", v))
 	}
 
 	ops := totalOps.Load()
@@ -584,17 +584,16 @@ func measureUpdateThroughput(scenario appScenario, sessionCount int) throughputR
 
 func measureGCPressure(scenario appScenario, sessionCount int) gcResult {
 	// Create sessions
-	templates := make([]*Template, sessionCount)
+	pages := make([]*Page, sessionCount)
 	for i := 0; i < sessionCount; i++ {
 		tmpl := Must(New("systemcard-gc"))
 		if _, err := tmpl.Parse(scenario.TemplateStr); err != nil {
 			panic(fmt.Sprintf("parse failed: %v", err))
 		}
-		var buf bytes.Buffer
-		if err := tmpl.Execute(&buf, scenario.InitialState()); err != nil {
-			panic(fmt.Sprintf("execute failed: %v", err))
+		pages[i] = tmpl.NewPage()
+		if err := pages[i].Update(io.Discard, scenario.InitialState()); err != nil {
+			panic(fmt.Sprintf("update failed: %v", err))
 		}
-		templates[i] = tmpl
 	}
 
 	// Baseline GC stats
@@ -609,7 +608,7 @@ func measureGCPressure(scenario appScenario, sessionCount int) gcResult {
 	var firstErr atomic.Value
 	for idx := 0; idx < sessionCount; idx++ {
 		wg.Add(1)
-		go func(tmpl *Template, session int) {
+		go func(page *Page, session int) {
 			defer wg.Done()
 			var buf bytes.Buffer
 			iteration := 0
@@ -617,26 +616,26 @@ func measureGCPressure(scenario appScenario, sessionCount int) gcResult {
 				iteration++
 				state := scenario.UpdateState(iteration + session*10000)
 				buf.Reset()
-				if err := tmpl.ExecuteUpdates(&buf, state); err != nil {
+				if err := page.Update(&buf, state); err != nil {
 					firstErr.CompareAndSwap(nil, err)
 					return
 				}
 			}
-		}(templates[idx], idx)
+		}(pages[idx], idx)
 	}
 
 	wg.Wait()
 
-	// Surface worker errors: if ExecuteUpdates fails, the GC numbers measure
+	// Surface worker errors: if Update fails, the GC numbers measure
 	// almost no work and would be meaningless. Mirrors measureUpdateThroughput.
 	if v := firstErr.Load(); v != nil {
-		panic(fmt.Sprintf("measureGCPressure: ExecuteUpdates failed: %v", v))
+		panic(fmt.Sprintf("measureGCPressure: Update failed: %v", v))
 	}
 
 	var after runtime.MemStats
 	runtime.ReadMemStats(&after)
 
-	runtime.KeepAlive(templates)
+	runtime.KeepAlive(pages)
 
 	secs := duration.Seconds()
 	pauseDelta := float64(after.PauseTotalNs - before.PauseTotalNs)
@@ -657,14 +656,15 @@ func measureSingleUpdateLatency(scenario appScenario) int64 {
 		panic(fmt.Sprintf("parse failed: %v", err))
 	}
 	var buf bytes.Buffer
-	if err := tmpl.Execute(&buf, scenario.InitialState()); err != nil {
-		panic(fmt.Sprintf("execute failed: %v", err))
+	page := tmpl.NewPage()
+	if err := page.Update(&buf, scenario.InitialState()); err != nil {
+		panic(fmt.Sprintf("update failed: %v", err))
 	}
 
 	// Warm up
 	for i := 0; i < 100; i++ {
 		buf.Reset()
-		_ = tmpl.ExecuteUpdates(&buf, scenario.UpdateState(i))
+		_ = page.Update(&buf, scenario.UpdateState(i))
 	}
 
 	// Measure single-goroutine latency (no contention = actual CPU cost)
@@ -672,7 +672,7 @@ func measureSingleUpdateLatency(scenario appScenario) int64 {
 	start := time.Now()
 	for i := 0; i < iterations; i++ {
 		buf.Reset()
-		_ = tmpl.ExecuteUpdates(&buf, scenario.UpdateState(i+100))
+		_ = page.Update(&buf, scenario.UpdateState(i+100))
 	}
 	return time.Since(start).Nanoseconds() / int64(iterations)
 }
@@ -981,12 +981,8 @@ func BenchmarkSystemCard(b *testing.B) {
 			b.ResetTimer()
 			b.ReportAllocs()
 			for i := 0; i < b.N; i++ {
-				t, err := master.Clone()
-				if err != nil {
-					b.Fatal(err)
-				}
 				buf.Reset()
-				if err := t.Execute(&buf, sc.InitialState()); err != nil {
+				if err := master.NewPage().Update(&buf, sc.InitialState()); err != nil {
 					b.Fatal(err)
 				}
 			}
@@ -998,7 +994,8 @@ func BenchmarkSystemCard(b *testing.B) {
 				b.Fatal(err)
 			}
 			var buf bytes.Buffer
-			if err := tmpl.Execute(&buf, sc.InitialState()); err != nil {
+			page := tmpl.NewPage()
+			if err := page.Update(&buf, sc.InitialState()); err != nil {
 				b.Fatal(err)
 			}
 
@@ -1006,7 +1003,7 @@ func BenchmarkSystemCard(b *testing.B) {
 			b.ReportAllocs()
 			for i := 0; i < b.N; i++ {
 				buf.Reset()
-				if err := tmpl.ExecuteUpdates(&buf, sc.UpdateState(i)); err != nil {
+				if err := page.Update(&buf, sc.UpdateState(i)); err != nil {
 					b.Fatal(err)
 				}
 			}
@@ -1037,7 +1034,8 @@ func BenchmarkSystemCard(b *testing.B) {
 				b.Fatal(err)
 			}
 			var buf bytes.Buffer
-			if err := tmpl.Execute(&buf, sc.InitialState()); err != nil {
+			page := tmpl.NewPage()
+			if err := page.Update(&buf, sc.InitialState()); err != nil {
 				b.Fatal(err)
 			}
 
@@ -1045,7 +1043,7 @@ func BenchmarkSystemCard(b *testing.B) {
 			b.ReportAllocs()
 			for i := 0; i < b.N; i++ {
 				buf.Reset()
-				if err := tmpl.ExecuteUpdates(&buf, sc.UpdateState(i)); err != nil {
+				if err := page.Update(&buf, sc.UpdateState(i)); err != nil {
 					b.Fatal(err)
 				}
 				b.ReportMetric(float64(buf.Len()), "payload-bytes")

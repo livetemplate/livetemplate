@@ -17,7 +17,7 @@ import (
 	"github.com/livetemplate/livetemplate/internal/send"
 )
 
-// HTTP context errors for ActionContext methods
+// HTTP context errors for Context methods
 var (
 	// ErrNoHTTPContext is returned when HTTP methods (SetCookie, Redirect, etc.)
 	// are called from a WebSocket action. These methods require an HTTP response
@@ -632,6 +632,3 @@ func parseActionFromWebSocket(data []byte) (message, error) {
 func writeUpdateWebSocket(conn send.ConnectionSender, update []byte) error {
 	return send.WriteUpdateToWebSocket(conn, update)
 }
-
-// Removed: Generic helper functions (getString, getInt, etc.)
-// Users should use ActionData/ActionContext methods instead

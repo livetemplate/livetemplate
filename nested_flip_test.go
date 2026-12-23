@@ -6,8 +6,8 @@ import (
 	"testing"
 )
 
-// flipTemplate parses src as a fresh template.
-func flipTemplate(t *testing.T, src string) *Template {
+// flipPage makes a page of src.
+func flipPage(t *testing.T, src string) *Page {
 	t.Helper()
 	tmpl, err := New("t")
 	if err != nil {
@@ -16,14 +16,14 @@ func flipTemplate(t *testing.T, src string) *Template {
 	if _, err := tmpl.Parse(src); err != nil {
 		t.Fatal(err)
 	}
-	return tmpl
+	return tmpl.NewPage()
 }
 
-// flipRender runs ExecuteUpdates and returns the wire JSON and its decoded tree.
-func flipRender(t *testing.T, tmpl *Template, data any) (string, map[string]any) {
+// flipRender returns the message as text, and its tree.
+func flipRender(t *testing.T, page *Page, data any) (string, map[string]any) {
 	t.Helper()
 	var b strings.Builder
-	if err := tmpl.ExecuteUpdates(&b, data); err != nil {
+	if err := page.Update(&b, data); err != nil {
 		t.Fatal(err)
 	}
 	var m map[string]any
@@ -49,7 +49,7 @@ func flipApply(t *testing.T, src string, client, update map[string]any, data any
 		t.Fatalf("oracle returned a %T tree, want an object", resp.Tree)
 	}
 	client = m
-	_, fresh := flipRender(t, flipTemplate(t, src), data)
+	_, fresh := flipRender(t, flipPage(t, src), data)
 	want, err := oracle.ApplyDiffRaw(fresh, map[string]any{})
 	if err != nil {
 		t.Fatalf("oracle on the fresh render: %v", err)
@@ -85,11 +85,11 @@ func TestNestedConditionalFlip(t *testing.T) {
 	}
 	for _, sh := range shapes {
 		t.Run(sh.name, func(t *testing.T) {
-			tmpl := flipTemplate(t, sh.src)
-			_, client := flipRender(t, tmpl, state(""))
+			page := flipPage(t, sh.src)
+			_, client := flipRender(t, page, state(""))
 			// on, off, on again: every flip, not just the first.
 			for _, flash := range []string{"on", "", "on"} {
-				wire, update := flipRender(t, tmpl, state(flash))
+				wire, update := flipRender(t, page, state(flash))
 				// A fixed bound on purpose: the flipped slot is a few dozen bytes,
 				// and the bug resent ~360. A bound derived from the first render
 				// would let a partial regression through.
@@ -121,13 +121,13 @@ func TestNestedFlipWithRangeChange(t *testing.T) {
 	state := func(kb []string, flash string) map[string]any {
 		return map[string]any{"KB": kb, "Flash": flash, "Ext": false}
 	}
-	tmpl := flipTemplate(t, src)
-	_, client := flipRender(t, tmpl, state([]string{"a", "b", "c", "d", "e", "f"}, ""))
+	page := flipPage(t, src)
+	_, client := flipRender(t, page, state([]string{"a", "b", "c", "d", "e", "f"}, ""))
 	for i, st := range []map[string]any{
 		state([]string{"a", "b", "c", "d", "e", "f", "g"}, "on"), // add an item and flip on
 		state([]string{"b", "c", "d", "e", "f", "g"}, ""),        // remove one and flip off
 	} {
-		wire, update := flipRender(t, tmpl, st)
+		wire, update := flipRender(t, page, st)
 		if strings.Contains(wire, "<b data-key") || len(wire) > 200 {
 			t.Errorf("step %d sent %d bytes, want the range diffed (no item markup resent): %s", i, len(wire), wire)
 		}
@@ -148,9 +148,9 @@ func TestNestedRangeItemShapeChange(t *testing.T) {
 	state := func(note string) map[string]any {
 		return map[string]any{"Ext": false, "Tags": []string{"go"}, "Items": []item{{ID: "a", Body: "hello", Note: note}}}
 	}
-	tmpl := flipTemplate(t, src)
-	_, client := flipRender(t, tmpl, state(""))
-	wire, update := flipRender(t, tmpl, state("now it has a note"))
+	page := flipPage(t, src)
+	_, client := flipRender(t, page, state(""))
+	wire, update := flipRender(t, page, state("now it has a note"))
 	_, html := flipApply(t, src, client, update, state("now it has a note"), wire)
 	if !strings.Contains(html, "now it has a note") {
 		t.Errorf("the note never reaches the page: %s\nupdate: %s", normalizeHTMLForTest(html), wire)

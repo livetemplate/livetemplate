@@ -391,9 +391,9 @@ failures previously tracked in [#186](https://github.com/livetemplate/livetempla
 ### Benchmark Results
 
 ```
-BenchmarkTemplateExecuteUpdates/no-changes    2263 ns/op   2201 B/op    46 allocs/op
-BenchmarkTemplateExecuteUpdates/small         2305 ns/op   2201 B/op    46 allocs/op
-BenchmarkTemplateExecuteUpdates/large         6739 ns/op   5187 B/op   123 allocs/op
+BenchmarkPageUpdate/no-changes    2263 ns/op   2201 B/op    46 allocs/op
+BenchmarkPageUpdate/small         2305 ns/op   2201 B/op    46 allocs/op
+BenchmarkPageUpdate/large         6739 ns/op   5187 B/op   123 allocs/op
 ```
 
 ### Real-World Examples
@@ -412,17 +412,17 @@ Latency numbers are from Go micro-benchmarks (no network). Update latencies drop
 ### User Journey Performance
 
 Renamed 2026-07-29: the old `BenchmarkE2E*` benchmarks in `e2e_bench_test.go` measured
-only the `ExecuteUpdates` render+diff primitive (no dispatch, no connection) and now
-carry `*_ExecuteUpdatesOnly` names (e.g. `BenchmarkE2ERangeOperations` →
-`BenchmarkRangeOperations_ExecuteUpdatesOnly`). The `BenchmarkE2EUserJourney` name was
+only the `Page.Update` render+diff primitive (no dispatch, no connection) and now
+carry `*_UpdateOnly` names (e.g. `BenchmarkE2ERangeOperations` →
+`BenchmarkRangeOperations_UpdateOnly`). The `BenchmarkE2EUserJourney` name was
 re-pointed at a genuinely end-to-end composite bench (`composite_bench_test.go`) — see
 the composite-pipeline section below. Primitive numbers (2026-03-22, Apple M2):
 
 ```
-BenchmarkRangeOperations_ExecuteUpdatesOnly/add-items      9516 ns/op   9404 B/op   222 allocs/op
-BenchmarkRangeOperations_ExecuteUpdatesOnly/remove-items   5453 ns/op   5495 B/op   124 allocs/op
-BenchmarkRangeOperations_ExecuteUpdatesOnly/reorder-items  6780 ns/op   6776 B/op   157 allocs/op
-BenchmarkRangeOperations_ExecuteUpdatesOnly/update-items   6745 ns/op   6776 B/op   157 allocs/op
+BenchmarkRangeOperations_UpdateOnly/add-items      9516 ns/op   9404 B/op   222 allocs/op
+BenchmarkRangeOperations_UpdateOnly/remove-items   5453 ns/op   5495 B/op   124 allocs/op
+BenchmarkRangeOperations_UpdateOnly/reorder-items  6780 ns/op   6776 B/op   157 allocs/op
+BenchmarkRangeOperations_UpdateOnly/update-items   6745 ns/op   6776 B/op   157 allocs/op
 ```
 
 ## Composite Pipeline & Fan-Out (2026-07-30)
@@ -446,7 +446,7 @@ composite numbers below are ~1.7× the allocations (97 vs 57 per interaction) an
 BenchmarkCompositeUpdate      ~31µs/op     78.7 wireB/op    6325 B/op     97 allocs/op
 BenchmarkCompositeUpdate_LoopbackWS (real socket)  ~75µs/op   7466 B/op   104 allocs/op
 BenchmarkE2EUserJourney (100 actions)  ~3.0ms/op   632 KB/op   9705 allocs/op
-BenchmarkUserJourney_ExecuteUpdatesOnly (primitive)  ~1.2ms/op   279 KB/op   5683 allocs/op
+BenchmarkUserJourney_UpdateOnly (primitive)  ~1.2ms/op   279 KB/op   5683 allocs/op
 ```
 
 One full interaction costs **~97 allocs and ~79 wire bytes**; the render+diff

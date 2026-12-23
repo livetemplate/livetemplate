@@ -234,15 +234,11 @@ func livePart(t *testing.T, tmpl *template.Template, st exampleapp.State) string
 	return h
 }
 
-// fullTree is the first-render tree of st, from a clone that has sent nothing.
+// fullTree is the first-render tree of st, from a new page.
 func fullTree(t *testing.T, live *lt.Template, st exampleapp.State) json.RawMessage {
 	t.Helper()
-	c, err := live.Clone()
-	if err != nil {
-		t.Fatal(err)
-	}
 	var b bytes.Buffer
-	if err := c.ExecuteUpdates(&b, &st); err != nil {
+	if err := live.NewPage().Update(&b, &st); err != nil {
 		t.Fatal(err)
 	}
 	return json.RawMessage(bytes.TrimSpace(b.Bytes()))

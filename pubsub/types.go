@@ -23,7 +23,6 @@ type BroadcastMessage struct {
 	ExcludeConnID string `json:"excludeConnID,omitempty"`
 
 	// Payload contains the actual broadcast data
-	// This will be passed to Template.ExecuteUpdates() on receiving instances
 	Payload []byte `json:"payload"`
 
 	// Timestamp indicates when the message was published

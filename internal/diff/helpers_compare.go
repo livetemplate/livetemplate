@@ -61,10 +61,6 @@ func TreeNodeEqual(a, b *TreeNode) bool {
 		return false
 	}
 
-	if a.Fingerprint != b.Fingerprint {
-		return false
-	}
-
 	if (a.Range == nil) != (b.Range == nil) {
 		return false
 	}

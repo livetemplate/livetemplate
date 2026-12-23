@@ -6,8 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"html/template"
+	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -279,7 +281,7 @@ func TestTemplate_Execute(t *testing.T) {
 	}
 }
 
-func TestTemplate_ExecuteUpdates(t *testing.T) {
+func TestPage_Update(t *testing.T) {
 	tests := []struct {
 		name             string
 		templateText     string
@@ -347,34 +349,35 @@ func TestTemplate_ExecuteUpdates(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Parse() failed: %v", err)
 			}
+			page := tmpl.NewPage()
 
-			// First call to ExecuteUpdates should include static structure
+			// First call of Update should include static structure
 			var initialBuf bytes.Buffer
-			err = tmpl.ExecuteUpdates(&initialBuf, tt.initialData)
+			err = page.Update(&initialBuf, tt.initialData)
 			if err != nil {
-				t.Errorf("ExecuteUpdates() initial call failed: %v", err)
+				t.Errorf("Update() initial call failed: %v", err)
 				return
 			}
 
 			var initialTree map[string]interface{}
 			err = json.Unmarshal(initialBuf.Bytes(), &initialTree)
 			if err != nil {
-				t.Errorf("ExecuteUpdates() initial output is not valid JSON: %v", err)
+				t.Errorf("Update() initial output is not valid JSON: %v", err)
 				return
 			}
 
 			// Verify initial tree structure contains expected keys
 			for _, key := range tt.wantInitialKeys {
 				if _, exists := initialTree[key]; !exists {
-					t.Errorf("ExecuteUpdates() initial tree missing key %q, got keys: %v", key, getKeys(initialTree))
+					t.Errorf("Update() initial tree missing key %q, got keys: %v", key, getKeys(initialTree))
 				}
 			}
 
 			// Second call should be cache-aware
 			var updateBuf bytes.Buffer
-			err = tmpl.ExecuteUpdates(&updateBuf, tt.updatedData)
+			err = page.Update(&updateBuf, tt.updatedData)
 			if err != nil {
-				t.Errorf("ExecuteUpdates() update call failed: %v", err)
+				t.Errorf("Update() update call failed: %v", err)
 				return
 			}
 
@@ -386,7 +389,7 @@ func TestTemplate_ExecuteUpdates(t *testing.T) {
 					var updateTree map[string]interface{}
 					err = json.Unmarshal(updateBytes, &updateTree)
 					if err == nil && len(updateTree) > 0 {
-						t.Errorf("ExecuteUpdates() should return empty update when data unchanged, got: %s", updateBytes)
+						t.Errorf("Update() should return empty update when data unchanged, got: %s", updateBytes)
 					}
 				}
 				return
@@ -395,21 +398,21 @@ func TestTemplate_ExecuteUpdates(t *testing.T) {
 			var updateTree map[string]interface{}
 			err = json.Unmarshal(updateBytes, &updateTree)
 			if err != nil {
-				t.Errorf("ExecuteUpdates() update output is not valid JSON: %v", err)
+				t.Errorf("Update() update output is not valid JSON: %v", err)
 				return
 			}
 
 			// Verify update tree contains expected keys
 			for _, key := range tt.wantUpdateKeys {
 				if _, exists := updateTree[key]; !exists {
-					t.Errorf("ExecuteUpdates() update tree missing key %q, got keys: %v", key, getKeys(updateTree))
+					t.Errorf("Update() update tree missing key %q, got keys: %v", key, getKeys(updateTree))
 				}
 			}
 
 			// Verify static content caching - updates should not contain "s" key
 			if tt.wantStaticCached {
 				if _, hasStatics := updateTree["s"]; hasStatics {
-					t.Errorf("ExecuteUpdates() update should not contain static structure ('s' key) when cached")
+					t.Errorf("Update() update should not contain static structure ('s' key) when cached")
 				}
 			}
 		})
@@ -429,14 +432,15 @@ func TestTemplate_BracketExpansionInTreeStatics(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Parse() failed: %v", err)
 	}
+	page := tmpl.NewPage()
 
-	// ExecuteUpdates produces the tree JSON sent via WebSocket
+	// Update produces the tree JSON sent via WebSocket
 	var buf bytes.Buffer
-	err = tmpl.ExecuteUpdates(&buf, map[string]interface{}{
+	err = page.Update(&buf, map[string]interface{}{
 		"Items": []Item{{Name: "first"}},
 	})
 	if err != nil {
-		t.Fatalf("ExecuteUpdates() failed: %v", err)
+		t.Fatalf("Update() failed: %v", err)
 	}
 
 	output := buf.String()
@@ -477,11 +481,12 @@ func TestTemplate_BracketExpansionInConditionalBlocks(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Parse() failed: %v", err)
 	}
+	page := tmpl.NewPage()
 
 	var buf bytes.Buffer
-	err = tmpl.ExecuteUpdates(&buf, map[string]interface{}{"Show": true})
+	err = page.Update(&buf, map[string]interface{}{"Show": true})
 	if err != nil {
-		t.Fatalf("ExecuteUpdates() failed: %v", err)
+		t.Fatalf("Update() failed: %v", err)
 	}
 
 	output := buf.String()
@@ -496,86 +501,88 @@ func TestTemplate_BracketExpansionInConditionalBlocks(t *testing.T) {
 	}
 }
 
-func TestTemplate_ExecuteUpdates_FlashMessages(t *testing.T) {
+func TestPage_Update_FlashMessages(t *testing.T) {
 	tmpl := Must(New("test"))
 	_, err := tmpl.Parse(`<div>{{if .lvt.HasFlash "success"}}<p>{{.lvt.Flash "success"}}</p>{{end}}</div>`)
 	if err != nil {
 		t.Fatalf("Parse() failed: %v", err)
 	}
+	page := tmpl.NewPage()
 
 	type State struct{}
 
 	// Render 1: No flash messages (baseline)
 	var buf1 bytes.Buffer
-	err = tmpl.ExecuteUpdates(&buf1, State{}, map[string]string{})
+	err = page.Update(&buf1, State{}, map[string]string{})
 	if err != nil {
-		t.Fatalf("ExecuteUpdates() render 1 failed: %v", err)
+		t.Fatalf("Update() render 1 failed: %v", err)
 	}
 
 	// Render 2: Flash message set — should produce update with flash content
 	var buf2 bytes.Buffer
-	err = tmpl.ExecuteUpdates(&buf2, State{}, map[string]string{
+	err = page.Update(&buf2, State{}, map[string]string{
 		"_flash:success": "Item added",
 	})
 	if err != nil {
-		t.Fatalf("ExecuteUpdates() render 2 failed: %v", err)
+		t.Fatalf("Update() render 2 failed: %v", err)
 	}
 
 	updateJSON := buf2.String()
 	if updateJSON == "{}" {
-		t.Fatal("ExecuteUpdates() render 2 returned empty update; expected flash content")
+		t.Fatal("Update() render 2 returned empty update; expected flash content")
 	}
 	if !strings.Contains(updateJSON, "Item added") {
-		t.Errorf("ExecuteUpdates() render 2 should contain flash message, got: %s", updateJSON)
+		t.Errorf("Update() render 2 should contain flash message, got: %s", updateJSON)
 	}
 
 	// Render 3: Flash cleared — should revert (conditional changes back to empty)
 	var buf3 bytes.Buffer
-	err = tmpl.ExecuteUpdates(&buf3, State{}, map[string]string{})
+	err = page.Update(&buf3, State{}, map[string]string{})
 	if err != nil {
-		t.Fatalf("ExecuteUpdates() render 3 failed: %v", err)
+		t.Fatalf("Update() render 3 failed: %v", err)
 	}
 
 	revertJSON := buf3.String()
 	if revertJSON == "{}" {
-		t.Fatal("ExecuteUpdates() render 3 returned empty update; expected revert of flash content")
+		t.Fatal("Update() render 3 returned empty update; expected revert of flash content")
 	}
 	if strings.Contains(revertJSON, "Item added") {
-		t.Errorf("ExecuteUpdates() render 3 should not contain flash message after clear, got: %s", revertJSON)
+		t.Errorf("Update() render 3 should not contain flash message after clear, got: %s", revertJSON)
 	}
 }
 
-func TestTemplate_ExecuteUpdates_FlashWithoutConditional(t *testing.T) {
+func TestPage_Update_FlashWithoutConditional(t *testing.T) {
 	tmpl := Must(New("test"))
 	_, err := tmpl.Parse(`<div><span>{{.lvt.Flash "info"}}</span></div>`)
 	if err != nil {
 		t.Fatalf("Parse() failed: %v", err)
 	}
+	live := tmpl.NewPage()
 
 	type State struct{}
 
 	// Render 1: No flash (baseline)
 	var buf1 bytes.Buffer
-	err = tmpl.ExecuteUpdates(&buf1, State{}, map[string]string{})
+	err = live.Update(&buf1, State{}, map[string]string{})
 	if err != nil {
-		t.Fatalf("ExecuteUpdates() render 1 failed: %v", err)
+		t.Fatalf("Update() render 1 failed: %v", err)
 	}
 
 	// Render 2: Flash set — dynamic value changes from "" to "Hello"
 	var buf2 bytes.Buffer
-	err = tmpl.ExecuteUpdates(&buf2, State{}, map[string]string{
+	err = live.Update(&buf2, State{}, map[string]string{
 		"_flash:info": "Hello",
 	})
 	if err != nil {
-		t.Fatalf("ExecuteUpdates() render 2 failed: %v", err)
+		t.Fatalf("Update() render 2 failed: %v", err)
 	}
 
 	updateJSON := buf2.String()
 	if updateJSON == "{}" {
-		t.Fatal("ExecuteUpdates() render 2 returned empty update; expected flash content")
+		t.Fatal("Update() render 2 returned empty update; expected flash content")
 	}
 	if !strings.Contains(updateJSON, "Hello") {
-		t.Errorf("ExecuteUpdates() render 2 should contain flash value, got: %s", updateJSON)
+		t.Errorf("Update() render 2 should contain flash value, got: %s", updateJSON)
 	}
 }
 
@@ -764,11 +771,12 @@ func TestTemplate_CompileTimeTreeGeneration(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Parse() failed: %v", err)
 			}
+			page := tmpl.NewPage()
 
-			// ExecuteUpdates should work even without prior Execute call
+			// Update should work even without prior Execute call
 			// This tests the compile-time tree generation
 			var buf bytes.Buffer
-			err = tmpl.ExecuteUpdates(&buf, map[string]interface{}{
+			err = page.Update(&buf, map[string]interface{}{
 				"Name":        "Test",
 				"ShowDetails": true,
 				"Details":     "Some details",
@@ -777,14 +785,14 @@ func TestTemplate_CompileTimeTreeGeneration(t *testing.T) {
 			})
 
 			if err != nil {
-				t.Errorf("ExecuteUpdates() failed on first call: %v", err)
+				t.Errorf("Update() failed on first call: %v", err)
 				return
 			}
 
 			var tree map[string]interface{}
 			err = json.Unmarshal(buf.Bytes(), &tree)
 			if err != nil {
-				t.Errorf("ExecuteUpdates() output is not valid JSON: %v", err)
+				t.Errorf("Update() output is not valid JSON: %v", err)
 				return
 			}
 
@@ -846,20 +854,21 @@ func TestTemplate_RuntimeHydrationAndDiffing(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Parse() failed: %v", err)
 			}
+			page := tmpl.NewPage()
 
-			// First ExecuteUpdates call
+			// First Update call
 			var buf1 bytes.Buffer
-			err = tmpl.ExecuteUpdates(&buf1, tt.data1)
+			err = page.Update(&buf1, tt.data1)
 			if err != nil {
-				t.Errorf("ExecuteUpdates() first call failed: %v", err)
+				t.Errorf("Update() first call failed: %v", err)
 				return
 			}
 
-			// Second ExecuteUpdates call
+			// Second Update call
 			var buf2 bytes.Buffer
-			err = tmpl.ExecuteUpdates(&buf2, tt.data2)
+			err = page.Update(&buf2, tt.data2)
 			if err != nil {
-				t.Errorf("ExecuteUpdates() second call failed: %v", err)
+				t.Errorf("Update() second call failed: %v", err)
 				return
 			}
 
@@ -869,7 +878,7 @@ func TestTemplate_RuntimeHydrationAndDiffing(t *testing.T) {
 
 			if tt.wantDifferent {
 				if output1 == output2 {
-					t.Errorf("ExecuteUpdates() should produce different output for different data")
+					t.Errorf("Update() should produce different output for different data")
 				}
 			} else {
 				// For no change, second call should return minimal/empty update
@@ -877,7 +886,7 @@ func TestTemplate_RuntimeHydrationAndDiffing(t *testing.T) {
 				if len(output2) > 2 { // More than empty JSON object
 					err = json.Unmarshal([]byte(output2), &tree2)
 					if err == nil && len(tree2) > 0 {
-						t.Errorf("ExecuteUpdates() should return minimal update when data unchanged, got: %s", output2)
+						t.Errorf("Update() should return minimal update when data unchanged, got: %s", output2)
 					}
 				}
 			}
@@ -950,16 +959,17 @@ func BenchmarkTemplate_Execute(b *testing.B) {
 	}
 }
 
-func BenchmarkTemplate_ExecuteUpdates(b *testing.B) {
+func BenchmarkPage_Update(b *testing.B) {
 	tmpl := Must(New("benchmark"))
 	if _, err := tmpl.Parse("<p>Hello {{.Name}}!</p>"); err != nil {
 		b.Fatalf("Parse failed: %v", err)
 	}
+	page := tmpl.NewPage()
 
 	// Prime the template
 	var initBuf bytes.Buffer
-	if err := tmpl.ExecuteUpdates(&initBuf, map[string]interface{}{"Name": "World"}); err != nil {
-		b.Fatalf("Initial ExecuteUpdates failed: %v", err)
+	if err := page.Update(&initBuf, map[string]interface{}{"Name": "World"}); err != nil {
+		b.Fatalf("Initial Update failed: %v", err)
 	}
 
 	data := map[string]interface{}{"Name": "Alice"}
@@ -967,8 +977,8 @@ func BenchmarkTemplate_ExecuteUpdates(b *testing.B) {
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		var buf bytes.Buffer
-		if err := tmpl.ExecuteUpdates(&buf, data); err != nil {
-			b.Fatalf("ExecuteUpdates failed: %v", err)
+		if err := page.Update(&buf, data); err != nil {
+			b.Fatalf("Update failed: %v", err)
 		}
 	}
 }
@@ -1119,520 +1129,57 @@ func TestTemplate_CombinedOptions(t *testing.T) {
 }
 
 // ----- template_dynamic_structure_test.go -----
-// Helper function to execute template to HTML
-func executeToHTML(t *Template, data interface{}) (string, error) {
+// executeToHTML loads the page with data and connects it, so the next message is
+// an update.
+func executeToHTML(page *Page, data interface{}) (string, error) {
 	var buf bytes.Buffer
-	err := t.Execute(&buf, data)
-	if err != nil {
+	if err := page.template.Execute(&buf, data); err != nil {
 		return "", err
 	}
-	return buf.String(), nil
+	return buf.String(), page.Update(io.Discard, data)
 }
 
-// Helper function to execute template to update (returns tree map)
-func executeToUpdate(t *Template, data interface{}) (map[string]interface{}, error) {
-	var buf bytes.Buffer
-	err := t.ExecuteUpdates(&buf, data)
+// TestBranchChanges sends the static HTML of a branch each time that the branch
+// appears, because the client keeps only the HTML that it shows.
+func TestBranchChanges(t *testing.T) {
+	type state struct {
+		Outer, Inner bool
+		Text         string
+	}
+	const other, outer = `{"0":{"s":["<i>none</i>"]}}`, `{"0":{"0":"","s":["<div>","</div>"]}}`
+	page := Must(Must(New("branches")).Parse(`<main>{{if .Outer}}<div>{{if .Inner}}<p>{{.Text}}</p>{{end}}</div>{{else}}<i>none</i>{{end}}</main>`)).NewPage()
+	html, err := executeToHTML(page, state{Text: "hidden"})
 	if err != nil {
-		return nil, err
+		t.Fatal(err)
 	}
-
-	var tree map[string]interface{}
-	err = json.Unmarshal(buf.Bytes(), &tree)
-	if err != nil {
-		return nil, err
+	if !strings.Contains(html, "<main><i>none</i></main>") {
+		t.Errorf("the first page has the wrong branch: %s", html)
 	}
-	return tree, nil
-}
-
-// TestDynamicModalStructure verifies that modals/dialogs appearing after initial render
-// don't keep resending statics when toggled (hide → show → hide → show).
-// This tests the fix for the stateful structure caching bug.
-func TestDynamicModalStructure(t *testing.T) {
-	tmpl := `<div>
-	<button>Toggle Modal</button>
-	{{if .ShowModal}}
-		<dialog id="modal" class="modal-dialog">
-			<h2>{{.ModalTitle}}</h2>
-			<p>{{.ModalMessage}}</p>
-			<button>Close</button>
-		</dialog>
-	{{end}}
-</div>`
-
-	type Data struct {
-		ShowModal    bool
-		ModalTitle   string
-		ModalMessage string
-	}
-
-	// Render 1: Initial render with NO modal
-	t.Run("1_Initial_NoModal", func(t *testing.T) {
-		tpl, err := Must(New("dynamic-modal-test")).Parse(tmpl)
+	for i, step := range []struct {
+		state state
+		want  string
+	}{
+		{state{Outer: true}, outer},
+		{state{Outer: true, Inner: true, Text: "a"}, `{"0":{"0":{"0":"a","s":["<p>","</p>"]}}}`},
+		{state{Outer: true, Inner: true, Text: "b"}, `{"0":{"0":{"0":"b"}}}`},
+		{state{Outer: true}, `{"0":{"0":""}}`},
+		{state{Outer: true, Inner: true, Text: "b"}, `{"0":{"0":{"0":"b","s":["<p>","</p>"]}}}`},
+		{state{}, other},
+		{state{Outer: true}, outer},
+		{state{}, other},
+	} {
+		got, err := changesTo(page, step.state)
 		if err != nil {
-			t.Fatalf("Failed to parse template: %v", err)
+			t.Fatal(err)
 		}
-
-		data := Data{ShowModal: false}
-		html, err := executeToHTML(tpl, data)
-		if err != nil {
-			t.Fatalf("Failed to execute template: %v", err)
+		var want map[string]any
+		if err := json.Unmarshal([]byte(step.want), &want); err != nil {
+			t.Fatal(err)
 		}
-
-		if len(html) == 0 {
-			t.Fatal("Initial HTML is empty")
-		}
-
-		// Verify modal is not in HTML
-		if contains(html, "modal-dialog") {
-			t.Error("Modal should not be in initial render")
-		}
-		t.Logf("✅ Initial render (no modal): %d bytes", len(html))
-	})
-
-	// Render 2: Show modal (first appearance - should include statics)
-	t.Run("2_FirstShow_WithStatics", func(t *testing.T) {
-		tpl, err := Must(New("dynamic-modal-show1")).Parse(tmpl)
-		if err != nil {
-			t.Fatalf("Failed to parse template: %v", err)
-		}
-
-		// Initial render
-		data1 := Data{ShowModal: false}
-		_, err = executeToHTML(tpl, data1)
-		if err != nil {
-			t.Fatalf("Failed to execute initial HTML: %v", err)
-		}
-
-		// Show modal
-		data2 := Data{
-			ShowModal:    true,
-			ModalTitle:   "Welcome",
-			ModalMessage: "Hello World",
-		}
-		tree, err := executeToUpdate(tpl, data2)
-		if err != nil {
-			t.Fatalf("Failed to execute update: %v", err)
-		}
-		updateJSON, _ := json.MarshalIndent(tree, "", "  ")
-		t.Logf("First modal appearance update:\n%s", updateJSON)
-
-		// The modal structure should be in the update
-		// It should include statics because client has never seen this structure
-		hasModalStructure := false
-		hasStatics := false
-
-		// Check if update contains modal structure
-		for k, v := range tree {
-			if k == "s" {
-				continue // Skip top-level statics
-			}
-
-			// Modal might be in various positions depending on template structure
-			// Look for nested structures that might contain the modal
-			if node, ok := v.(map[string]interface{}); ok {
-				if statics, hasS := node["s"]; hasS {
-					hasStatics = true
-					if staticsArr, ok := statics.([]string); ok {
-						for _, s := range staticsArr {
-							if contains(s, "modal-dialog") || contains(s, "dialog") {
-								hasModalStructure = true
-								break
-							}
-						}
-					}
-				}
-			}
-		}
-
-		if !hasModalStructure {
-			t.Log("Warning: Modal structure not found in expected location")
-			t.Log("This may be due to template structure changes - update test if needed")
-		}
-
-		if hasModalStructure && !hasStatics {
-			t.Error("Modal structure found but statics missing - should include statics on first appearance")
-		}
-
-		t.Logf("✅ First modal show: %d bytes, hasStatics=%v", len(updateJSON), hasStatics)
-	})
-
-	// Render 3: Hide modal
-	t.Run("3_Hide", func(t *testing.T) {
-		tpl, err := Must(New("dynamic-modal-hide")).Parse(tmpl)
-		if err != nil {
-			t.Fatalf("Failed to parse template: %v", err)
-		}
-
-		// Show then hide
-		data1 := Data{ShowModal: true, ModalTitle: "Test", ModalMessage: "Test"}
-		_, err = executeToHTML(tpl, data1)
-		if err != nil {
-			t.Fatalf("Failed to execute initial HTML: %v", err)
-		}
-
-		data2 := Data{ShowModal: false}
-		tree, err := executeToUpdate(tpl, data2)
-		if err != nil {
-			t.Fatalf("Failed to execute update: %v", err)
-		}
-
-		updateJSON, _ := json.Marshal(tree)
-		t.Logf("✅ Hide modal: %d bytes", len(updateJSON))
-	})
-
-	// Render 4: Show modal AGAIN (CRITICAL TEST - should NOT include statics)
-	t.Run("4_SecondShow_WithoutStatics", func(t *testing.T) {
-		tpl, err := Must(New("dynamic-modal-show2")).Parse(tmpl)
-		if err != nil {
-			t.Fatalf("Failed to parse template: %v", err)
-		}
-
-		// Initial: hidden
-		data1 := Data{ShowModal: false}
-		_, err = executeToHTML(tpl, data1)
-		if err != nil {
-			t.Fatalf("Failed to execute initial HTML: %v", err)
-		}
-
-		// First show
-		data2 := Data{ShowModal: true, ModalTitle: "First", ModalMessage: "First Show"}
-		_, err = executeToUpdate(tpl, data2)
-		if err != nil {
-			t.Fatalf("Failed to execute first show update: %v", err)
-		}
-
-		// Hide
-		data3 := Data{ShowModal: false}
-		_, err = executeToUpdate(tpl, data3)
-		if err != nil {
-			t.Fatalf("Failed to execute hide update: %v", err)
-		}
-
-		// Show AGAIN (this is the critical test)
-		data4 := Data{ShowModal: true, ModalTitle: "Second", ModalMessage: "Second Show"}
-		tree, err := executeToUpdate(tpl, data4)
-		if err != nil {
-			t.Fatalf("Failed to execute update: %v", err)
-		}
-		updateJSON, _ := json.MarshalIndent(tree, "", "  ")
-		t.Logf("Second modal appearance update:\n%s", updateJSON)
-
-		// Check if statics are incorrectly included
-		hasRedundantStatics := false
-		for k, v := range tree {
-			if k == "s" {
-				continue
-			}
-
-			if node, ok := v.(map[string]interface{}); ok {
-				if statics, hasS := node["s"]; hasS {
-					if staticsArr, ok := statics.([]string); ok {
-						for _, s := range staticsArr {
-							if contains(s, "modal-dialog") || contains(s, "dialog") {
-								hasRedundantStatics = true
-								t.Errorf("❌ BUG: Modal statics sent again on second appearance!")
-								t.Errorf("   Statics should have been cached from first appearance")
-								break
-							}
-						}
-					}
-				}
-			}
-		}
-
-		if !hasRedundantStatics {
-			t.Log("✅ SUCCESS: Modal statics NOT resent (cached from first appearance)")
-		}
-
-		t.Logf("✅ Second modal show: %d bytes", len(updateJSON))
-	})
-}
-
-// TestConditionalBranchSwitch verifies that switching between conditional branches
-// doesn't keep resending statics for previously-seen branches.
-func TestConditionalBranchSwitch(t *testing.T) {
-	tmpl := `<div>
-	{{if .ShowA}}
-		<div class="panel-a">
-			<h2>Panel A</h2>
-			<p>{{.ValueA}}</p>
-		</div>
-	{{else}}
-		<div class="panel-b">
-			<h2>Panel B</h2>
-			<p>{{.ValueB}}</p>
-		</div>
-	{{end}}
-</div>`
-
-	type Data struct {
-		ShowA  bool
-		ValueA string
-		ValueB string
-	}
-
-	// Initial: Show A
-	t.Run("1_Initial_ShowA", func(t *testing.T) {
-		tpl, err := Must(New("conditional-branch-test")).Parse(tmpl)
-		if err != nil {
-			t.Fatalf("Failed to parse template: %v", err)
-		}
-
-		data := Data{ShowA: true, ValueA: "A1", ValueB: "B1"}
-		html, err := executeToHTML(tpl, data)
-		if err != nil {
-			t.Fatalf("Failed to execute template: %v", err)
-		}
-
-		if !contains(html, "panel-a") {
-			t.Error("Panel A should be in initial render")
-		}
-		if contains(html, "panel-b") {
-			t.Error("Panel B should not be in initial render")
-		}
-
-		t.Log("✅ Initial render shows Panel A")
-	})
-
-	// Switch to B
-	t.Run("2_Switch_ToB", func(t *testing.T) {
-		tpl, err := Must(New("conditional-switch-b")).Parse(tmpl)
-		if err != nil {
-			t.Fatalf("Failed to parse template: %v", err)
-		}
-
-		data1 := Data{ShowA: true, ValueA: "A1", ValueB: "B1"}
-		_, err = executeToHTML(tpl, data1)
-		if err != nil {
-			t.Fatalf("Failed to execute initial HTML: %v", err)
-		}
-
-		data2 := Data{ShowA: false, ValueA: "A2", ValueB: "B2"}
-		tree, err := executeToUpdate(tpl, data2)
-		if err != nil {
-			t.Fatalf("Failed to execute update: %v", err)
-		}
-
-		updateJSON, _ := json.Marshal(tree)
-		t.Logf("✅ Switch to Panel B: %d bytes", len(updateJSON))
-	})
-
-	// Switch back to A (should NOT resend A's statics)
-	t.Run("3_Switch_BackToA", func(t *testing.T) {
-		tpl, err := Must(New("conditional-switch-a")).Parse(tmpl)
-		if err != nil {
-			t.Fatalf("Failed to parse template: %v", err)
-		}
-
-		// Initial: A
-		data1 := Data{ShowA: true, ValueA: "A1", ValueB: "B1"}
-		_, err = executeToHTML(tpl, data1)
-		if err != nil {
-			t.Fatalf("Failed to execute initial HTML: %v", err)
-		}
-
-		// Switch to B
-		data2 := Data{ShowA: false, ValueA: "A2", ValueB: "B2"}
-		_, err = executeToUpdate(tpl, data2)
-		if err != nil {
-			t.Fatalf("Failed to execute switch to B update: %v", err)
-		}
-
-		// Switch back to A
-		data3 := Data{ShowA: true, ValueA: "A3", ValueB: "B3"}
-		tree, err := executeToUpdate(tpl, data3)
-		if err != nil {
-			t.Fatalf("Failed to execute update: %v", err)
-		}
-		updateJSON, _ := json.MarshalIndent(tree, "", "  ")
-		t.Logf("Switch back to Panel A update:\n%s", updateJSON)
-
-		// Check if Panel A's statics are incorrectly resent
-		hasRedundantStatics := false
-		for k, v := range tree {
-			if k == "s" {
-				continue
-			}
-
-			if node, ok := v.(map[string]interface{}); ok {
-				if statics, hasS := node["s"]; hasS {
-					if staticsArr, ok := statics.([]string); ok {
-						for _, s := range staticsArr {
-							if contains(s, "panel-a") {
-								hasRedundantStatics = true
-								t.Errorf("❌ BUG: Panel A statics sent again when returning to branch A!")
-								break
-							}
-						}
-					}
-				}
-			}
-		}
-
-		if !hasRedundantStatics {
-			t.Log("✅ SUCCESS: Panel A statics NOT resent (cached from initial render)")
-		}
-
-		t.Logf("✅ Switch back to A: %d bytes", len(updateJSON))
-	})
-}
-
-// TestNestedDynamicStructures verifies nested conditionals work correctly.
-func TestNestedDynamicStructures(t *testing.T) {
-	tmpl := `<div>
-	{{if .ShowOuter}}
-		<div class="outer">
-			<h2>Outer Container</h2>
-			{{if .ShowInner}}
-				<div class="inner">
-					<p>{{.Message}}</p>
-				</div>
-			{{end}}
-		</div>
-	{{end}}
-</div>`
-
-	type Data struct {
-		ShowOuter bool
-		ShowInner bool
-		Message   string
-	}
-
-	// Show outer only
-	t.Run("1_Outer_Only", func(t *testing.T) {
-		tpl, err := Must(New("nested-outer")).Parse(tmpl)
-		if err != nil {
-			t.Fatalf("Failed to parse template: %v", err)
-		}
-
-		data := Data{ShowOuter: true, ShowInner: false, Message: ""}
-		html, err := executeToHTML(tpl, data)
-		if err != nil {
-			t.Fatalf("Failed to execute template: %v", err)
-		}
-
-		if !contains(html, "outer") {
-			t.Error("Outer should be visible")
-		}
-		if contains(html, "inner") {
-			t.Error("Inner should not be visible")
-		}
-
-		t.Log("✅ Initial: Outer visible, Inner hidden")
-	})
-
-	// Show both (inner appears for first time)
-	t.Run("2_Show_Inner_First_Time", func(t *testing.T) {
-		tpl, err := Must(New("nested-both-1")).Parse(tmpl)
-		if err != nil {
-			t.Fatalf("Failed to parse template: %v", err)
-		}
-
-		data1 := Data{ShowOuter: true, ShowInner: false, Message: ""}
-		_, err = executeToHTML(tpl, data1)
-		if err != nil {
-			t.Fatalf("Failed to execute initial HTML: %v", err)
-		}
-
-		data2 := Data{ShowOuter: true, ShowInner: true, Message: "Hello"}
-		tree, err := executeToUpdate(tpl, data2)
-		if err != nil {
-			t.Fatalf("Failed to execute update: %v", err)
-		}
-
-		updateJSON, _ := json.Marshal(tree)
-		t.Logf("✅ Show inner (first time): %d bytes", len(updateJSON))
-	})
-
-	// Toggle inner (hide, show, hide, show)
-	t.Run("3_Toggle_Inner_Multiple", func(t *testing.T) {
-		tpl, err := Must(New("nested-toggle")).Parse(tmpl)
-		if err != nil {
-			t.Fatalf("Failed to parse template: %v", err)
-		}
-
-		data1 := Data{ShowOuter: true, ShowInner: false, Message: ""}
-		_, err = executeToHTML(tpl, data1)
-		if err != nil {
-			t.Fatalf("Failed to execute initial HTML: %v", err)
-		}
-
-		// Show inner first time
-		data2 := Data{ShowOuter: true, ShowInner: true, Message: "First"}
-		_, err = executeToUpdate(tpl, data2)
-		if err != nil {
-			t.Fatalf("Failed to execute first show update: %v", err)
-		}
-
-		// Hide inner
-		data3 := Data{ShowOuter: true, ShowInner: false, Message: ""}
-		_, err = executeToUpdate(tpl, data3)
-		if err != nil {
-			t.Fatalf("Failed to execute hide update: %v", err)
-		}
-
-		// Show inner AGAIN
-		data4 := Data{ShowOuter: true, ShowInner: true, Message: "Second"}
-		tree, err := executeToUpdate(tpl, data4)
-		if err != nil {
-			t.Fatalf("Failed to execute update: %v", err)
-		}
-		updateJSON, _ := json.MarshalIndent(tree, "", "  ")
-		t.Logf("Show inner (second time) update:\n%s", updateJSON)
-
-		// Verify inner statics not resent
-		hasRedundantStatics := checkForRedundantStatics(tree, "inner")
-		if hasRedundantStatics {
-			t.Error("❌ BUG: Inner statics resent on second appearance")
-		} else {
-			t.Log("✅ SUCCESS: Inner statics NOT resent")
-		}
-
-		t.Logf("✅ Show inner again: %d bytes", len(updateJSON))
-	})
-}
-
-// Helper function to check if a string contains a substring
-func contains(s, substr string) bool {
-	return len(s) > 0 && len(substr) > 0 &&
-		(s == substr || (len(s) >= len(substr) && findSubstring(s, substr)))
-}
-
-func findSubstring(s, substr string) bool {
-	for i := 0; i <= len(s)-len(substr); i++ {
-		if s[i:i+len(substr)] == substr {
-			return true
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("step %d sends %s, want %s", i+1, mustJSON(got), step.want)
 		}
 	}
-	return false
-}
-
-// Helper to check for redundant statics in tree
-func checkForRedundantStatics(tree map[string]interface{}, keyword string) bool {
-	for k, v := range tree {
-		if k == "s" {
-			continue
-		}
-
-		if node, ok := v.(map[string]interface{}); ok {
-			if statics, hasS := node["s"]; hasS {
-				if staticsArr, ok := statics.([]string); ok {
-					for _, s := range staticsArr {
-						if contains(s, keyword) {
-							return true
-						}
-					}
-				}
-			}
-
-			// Recursively check nested structures
-			if checkForRedundantStatics(node, keyword) {
-				return true
-			}
-		}
-	}
-	return false
 }
 
 // ----- template_funcmap_test.go -----
@@ -1648,35 +1195,13 @@ func TestTemplateGenerateTreeWithFuncMap(t *testing.T) {
 		t.Fatalf("Parse failed: %v", err)
 	}
 
-	// Render once to exercise the helper paths used in production.
-	var buf bytes.Buffer
-	if err := tmpl.Execute(&buf, map[string]string{"CSV": "one,two"}); err != nil {
-		t.Fatalf("Execute failed: %v", err)
+	message, err := changesTo(tmpl.NewPage(), map[string]string{"CSV": "one,two"})
+	if err != nil {
+		t.Fatal(err)
 	}
-
-	// After Execute(), check the cached lastTree instead of calling buildTree
-	// (calling it again with same data would generate an empty diff)
-	if tmpl.lastTree == nil {
-		t.Fatalf("expected last tree to be cached")
-	}
-
-	tree := tmpl.lastTree
-	dynamic, ok := tree.GetDynamic(0)
-	if !ok {
-		t.Fatalf("expected dynamic range at position 0")
-	}
-
-	rangeNode, ok := dynamic.(*build.TreeNode)
-	if !ok {
-		t.Fatalf("expected *build.TreeNode for dynamic, got %T", dynamic)
-	}
-
-	if !rangeNode.HasRange() {
-		t.Fatalf("expected range node to have range data")
-	}
-
-	if rangeNode.Range == nil || len(rangeNode.Range.Items) != 2 {
-		t.Fatalf("expected 2 items in range, got %v", rangeNode.Range)
+	list, _ := message["0"].(map[string]any)
+	if rows, _ := list["d"].([]any); len(rows) != 2 {
+		t.Fatalf("want 2 rows, got %v", message)
 	}
 }
 
@@ -1718,6 +1243,7 @@ func TestRangeDynamicDoesNotAppendContent(t *testing.T) {
 	if _, err := tmpl.Parse(string(content)); err != nil {
 		t.Fatalf("parse template: %v", err)
 	}
+	page := tmpl.NewPage()
 
 	state := &testPostsState{
 		Title:          "Posts Management",
@@ -1728,7 +1254,7 @@ func TestRangeDynamicDoesNotAppendContent(t *testing.T) {
 	}
 
 	var buf bytes.Buffer
-	if err := tmpl.ExecuteUpdates(&buf, state); err != nil {
+	if err := page.Update(&buf, state); err != nil {
 		t.Fatalf("initial execute: %v", err)
 	}
 
@@ -1741,7 +1267,7 @@ func TestRangeDynamicDoesNotAppendContent(t *testing.T) {
 	state.TotalCount = 1
 	state.LoadedCount = 1
 	buf.Reset()
-	if err := tmpl.ExecuteUpdates(&buf, state); err != nil {
+	if err := page.Update(&buf, state); err != nil {
 		t.Fatalf("second execute: %v", err)
 	}
 	if testing.Verbose() {

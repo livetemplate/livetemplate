@@ -19,7 +19,7 @@ import (
 //
 // — through the production handler (mount, event loop, registry, pump),
 // faking only the syscall via benchharness.Conn. Contrast with
-// e2e_bench_test.go's *_ExecuteUpdatesOnly benchmarks, which measure the
+// e2e_bench_test.go's *_UpdateOnly benchmarks, which measure the
 // render+diff primitive in isolation.
 
 type compositeBenchState struct {
@@ -200,9 +200,8 @@ func BenchmarkCompositeUpdate(b *testing.B) {
 }
 
 // BenchmarkE2EUserJourney measures a 100-action user journey through the
-// full composite pipeline. It replaces the old bench of the same name, which
-// looped tmpl.ExecuteUpdates in isolation (kept as
-// BenchmarkUserJourney_ExecuteUpdatesOnly for contrast).
+// full composite pipeline. BenchmarkUserJourney_UpdateOnly
+// measures Page.Update alone.
 func BenchmarkE2EUserJourney(b *testing.B) {
 	discardLogs(b)
 	s := startCounterSession(b)

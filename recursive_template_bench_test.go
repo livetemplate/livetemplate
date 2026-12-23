@@ -2,9 +2,9 @@ package livetemplate
 
 import (
 	"bytes"
-	"encoding/json"
 	"fmt"
 	"html/template"
+	"io"
 	"testing"
 )
 
@@ -47,8 +47,8 @@ func BenchmarkRecursiveRender(b *testing.B) {
 	b.ReportAllocs()
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		if _, err := buildTree(parsed, data); err != nil {
-			b.Fatalf("buildTree: %v", err)
+		if err := parsed.NewPage().Update(io.Discard, data); err != nil {
+			b.Fatalf("Update: %v", err)
 		}
 	}
 }
@@ -79,25 +79,21 @@ func BenchmarkRecursiveUpdate(b *testing.B) {
 	// Rename one leaf deep in the tree.
 	mutated.Children[0].Children[0].Children[0].Children[0].Children[0].Name = "renamed.go"
 
-	first, err := buildTree(parsed, base)
-	if err != nil {
-		b.Fatalf("build base: %v", err)
+	page := parsed.NewPage()
+	if err := page.Update(io.Discard, base); err != nil {
+		b.Fatal(err)
 	}
 
-	var updateBytes int
+	var update bytes.Buffer
 	b.ReportAllocs()
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		parsed.lastTree = first
-		next, err := buildTree(parsed, mutated)
-		if err != nil {
-			b.Fatalf("build mutated: %v", err)
+		update.Reset()
+		if err := page.Update(&update, []fileNode{mutated, base}[i%2]); err != nil {
+			b.Fatal(err)
 		}
-		changes := parsed.compareTreesAndGetChanges(first, next)
-		js, _ := json.Marshal(changes.ToMap())
-		updateBytes = len(js)
 	}
-	b.ReportMetric(float64(updateBytes), "update_bytes")
+	b.ReportMetric(float64(update.Len()), "update_bytes")
 }
 
 // BenchmarkOpaqueHTMLBaseline is the status-quo comparison: rendering the same tree

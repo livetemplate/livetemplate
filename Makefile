@@ -49,7 +49,7 @@ bench-compare:
 
 # Quick smoke test (critical benchmarks only)
 bench-quick:
-	GOWORK=off go test -bench='Benchmark(E2E|Template)' -benchmem -timeout=5m ./...
+	GOWORK=off go test -bench='Benchmark(E2E|Template|Page_?Update)' -benchmem -timeout=5m ./...
 
 # Generate system card with capacity planning estimates
 system-card:
