@@ -26,7 +26,7 @@ func (s fuzzSession) run(t *testing.T) {
 	t.Helper()
 	tmpl, err := (&Template{}).Parse(s.template)
 	if err != nil {
-		t.Skipf("Template parse error: %v", err)
+		t.Fatalf("the template does not parse: %v\n%s", err, s.template)
 	}
 	page, verifier := tmpl.NewPage(), invariants.NewVerifier(s.seed)
 	shown := map[string]any{} // what the client has

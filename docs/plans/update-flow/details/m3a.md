@@ -6,7 +6,7 @@ A line is one row of the [contract](m0b.md#contract), and the judge marks it gre
 
 ## State
 
-Done: M2 on the local branches `m2` (core `d6503270`, client `9d6fa5b`, lvt `6ea8447`, docs `a0014b2`), and seven trials on 2026-12-23. The owner approved this plan on 2026-12-23. Phase A is done (core `169fb322`, lvt `1fd2ff1`), Phase B is done (core `502bcce5`, lvt `3017882`), Phase C is done (core `d02f56a5`, lvt `0117f39`, docs `e28c873`), and Phase D is done. Next: Phase E.
+Done: M2 on the local branches `m2` (core `d6503270`, client `9d6fa5b`, lvt `6ea8447`, docs `a0014b2`), and seven trials on 2026-12-23. The owner approved this plan on 2026-12-23. Phase A is done (core `169fb322`, lvt `1fd2ff1`), Phase B is done (core `502bcce5`, lvt `3017882`), Phase C is done (core `d02f56a5`, lvt `0117f39`, docs `e28c873`), and Phase D is done (core `3eb8d1a1`, lvt `d30bc99`, docs `23873dc`). Next: Phase E.
 
 | Phase | What | Repos | Lines that turn green | Status |
 |---|---|---|---|---|
@@ -127,7 +127,7 @@ The number in brackets is the decision. The letter is the phase. The code of the
 - B: `internal/parse/program.go`, `recorder.go`, `region.go`, `inline.go`, `list.go`, `visit.go` (1, 3, 4, 7, 8, 11). `keys.go` (4). `template.go`, `validate.go` (7).
 - B, these go (1, 2, 5): `api.go`, `conditional.go`, `escape.go`, `eval.go`, `fast_escape.go`, `field.go`, `helpers.go`, `invoke.go`, `range.go`, `vars.go`, `walker.go`, `with.go` in `internal/parse`. Also `internal/build/html_segmentation.go`, `internal/render`, `internal/compat`, `build.Context` and the part of `internal/build/wrapper.go` that put the wrapper into HTML. The names that tests call stay until D as short functions in a test file.
 - C: `internal/parse/bind.go`, `names.go`, `errors.go` (9, 10). `internal/context/data.go` (12, 13), where the type `Data` replaces the map. `internal/parse/refs.go`, `internal/build/aria_inject.go` and `FindBodyNode` in `internal/build/wrapper.go` go (12, 16). `mount.go` (14).
-- D: `page.go` (new?) (17, 18), `template.go`, `mount.go`, `internal/session/registry.go` (18, 19). About 25 test files that call a stage directly (17). Functions that only tests call (18): 29 functions, 397 lines. The commit has the list from `deadcode`, with a `main` that uses each public function.
+- D: `page.go` (new?) (17, 18), `template.go`, `mount.go`, `internal/session/registry.go` (18, 19). About 25 test files that call a stage directly (17). Functions that only tests call (18): these went: `Clone`, `UnmarshalJSON` and `FromMap` of `TreeNode`, `GetItemKey`, `GenerateItemHash`, `MarshalValue`, `PrepareUpdate`, `SerializeUpdate`, `PrepareAndSerialize`, `RegistryAccessor`, `SerializeUploadStartResponse` and `SerializeUploadCompleteResponse`. `ParsePrometheusMetrics` is now in `internal/testutil`. `deadcode` found them with a `main` that calls each public function.
 - E: `inspect_record.go`, `inspect_verdict.go`, `inspect/contract.go`, `text.go`, `log.go`, `handler.go`, `page.htm`, `inspect/exampleapp/data/answers.json` (21 to 24).
 - F: `config.go` (19), and about 400 test lines that call `Parse`.
 - Each of B, C and D: `inspect/stages.json` and its tests, when a rule or a function goes. `TestCodeLocationsExist` and `TestRulesReached` fail without this.
@@ -225,13 +225,13 @@ The number in brackets is the decision. The letter is the phase. The code of the
 - [x] `TestIdlePageKeepsNoRows` (new): after the first update of 1,000 rows, the server copy has no rows. The trial went from 236 KB to 24 KB for each open page.
 - [x] `TestInspectServerLines` shows the same rules and reasons as at the end of Phase C, without the rule p5, which cannot occur. The rule p1 went with the fallback in Phase B.
 - [x] `deadcode` finds no function in production code that only tests call, except the two test hooks in `pubsub/redis.go`.
-- [x] No benchmark is slower than at the end of Phase C, in ten rounds in turns. A page load has 18 allocations and had 27. A small update has 29 and had 31. `testdata/wire` did not change. The suites of lvt, the docs examples and the root package of handcar pass.
+- [x] No benchmark is slower than at the end of Phase C, in ten rounds in turns. A page load has 18 allocations and had 27. A small update has 29 and had 31. `BenchmarkRecursiveUpdate` has 14,687 and had 14,631, because the first message now also makes the short form of the server copy. `testdata/wire` did not change. The suites of lvt, the docs examples and the root package of handcar pass.
 - **Learn:**
   - A function of `OnRecord` can make a recorded update itself. The old update closed its record while it held the lock of the page, so the two waited for each other. Now `update` closes the record after the lock.
   - Old tests of the message format could not fail. They looked for a Go type that decoded JSON never has, or read golden files without a call of the library. `TestSpecificationCompliance` and `TestBranchChanges` now compare each message exactly. `TestLiveHandler_MetricsMoveOnRealTraffic` compares exact numbers too.
-  - 61 of 859 tests failed on a planted fault in `compare.go` before the tests moved to `Page`, and 57 of 854 after the move. The difference is only tests that went or got another name.
+  - A planted fault in `compare.go` failed 61 of 859 tests before the tests moved to `Page`. After this phase it fails 63 of 839. Each test that no longer fails went, or got another name.
   - The allocation gate selects its critical benchmarks by name. The new names `BenchmarkPage_Update` and `BenchmarkPageUpdate` were not in its pattern, nor in that of `make bench-quick`. Both patterns have them now.
-  - The review of the diff found an open page that followed a later `Parse`. The browser then got values in the wrong places. A page now keeps the program that it started with.
+  - The review of the diff found an open page that followed a later `Parse`. The browser then got values in the wrong places. A page now keeps the program that it started with. A race of an Async call and a push over Redis was older. `TestPushDuringAsync` finds it with `-race`.
   - The review also found four costs, and this phase leaves them. One metric needs a hash of the page. Two other metrics are now always equal. Each message becomes JSON two times. Diff and Retain both compute the hash of a changed row.
 
 **Phase E: names, rules and the check**
@@ -254,9 +254,10 @@ The number in brackets is the decision. The letter is the phase. The code of the
 - [ ] Ten rounds in turns on a quiet machine, option off: `m2`, `m3a`, and `m2` again as a control. No update benchmark is slower than the control, also with `GOMAXPROCS=1`. `CompositeUpdate` has at most 88 allocations (today 95), and `scripts/bench_gate.py` prints `status=pass`.
 - **Learn:**
 
-**Phase G: land it.** It starts when the owner says that work goes to GitHub again. M0b, M1, M2 and M1b must be in main first. Then handcar and tinkerdown move to the new release:
-- [ ] handcar: `grep -rn 'index \$.KeyHint' templates` finds nothing, the five early returns are gone, and no HTML golden changed.
-- [ ] tinkerdown: `grep -n 'getComponentFuncs' internal/server/websocket.go` finds nothing. 10 connections compile a block one time. A broken block shows its error on the page.
+**Phase G: land it.** It starts when the owner says that work goes to GitHub again. M0b, M1, M2 and M1b must be in main first. Then these repos move to the new release:
+- [ ] lvt and docs: `go.mod` names the new release. Until then, the tests of lvt with the tags `browser` and `http`, `lvtpb` and the docs example `update-readout` compile only with the local core.
+- [ ] handcar: `grep -rn 'index \$.KeyHint' templates` finds nothing, the five early returns are gone, and no HTML golden changed. `tmpl_render_golden_test.go` and `tmpl_update_test.go` make their updates with `NewPage`.
+- [ ] tinkerdown: `grep -n 'getComponentFuncs' internal/server/websocket.go` finds nothing. 10 connections compile a block one time. A broken block shows its error on the page. The two calls of `ExecuteUpdates` in that file use a `Page`.
 
 ## Constraints
 

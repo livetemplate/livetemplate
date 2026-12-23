@@ -2,6 +2,7 @@ package livetemplate
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -38,6 +39,12 @@ var steps = []stepState{
 }
 
 type stepController struct{}
+
+func (stepController) Work(s stepState, ctx *Context) (stepState, error) {
+	Async(ctx, func(context.Context) (int, error) { return 0, nil },
+		func(s stepState, _ int, err error) (stepState, error) { return s, err })
+	return s, nil
+}
 
 func (stepController) Mount(stepState, *Context) (stepState, error) { return steps[0], nil }
 
@@ -254,5 +261,34 @@ func TestParseKeepsOpenPages(t *testing.T) {
 	}
 	if html, err := htmlOf(tree); err != nil || !strings.Contains(html, "<b>3</b>") {
 		t.Errorf("a new page shows %s (%v)", html, err)
+	}
+}
+
+// TestPushDuringAsync: a push over Redis updates the page while an action starts
+// Async work on it. It needs -race.
+func TestPushDuringAsync(t *testing.T) {
+	srv, _, h := setupTopicServerH(t, stepController{}, AsState(&stepState{}), stepPage, WithAuthenticator(headerGroupAuth{}), WithMessageRateLimit(0, 0))
+	tab := openTab(t, srv, "/", "async")
+	payload, err := json.Marshal(steps[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	const rounds = 30
+	pushed := make(chan error, 1)
+	go func() {
+		var err error
+		for range rounds {
+			err = errors.Join(err, h.(*liveHandler).handlePubSubMessage(&pubsub.BroadcastMessage{Scope: pubsub.ScopeGroup, GroupID: "async", Payload: payload}))
+		}
+		pushed <- err
+	}()
+	for range rounds {
+		tab.send(t, "work", nil)
+	}
+	for range 3 * rounds { // each action has a message for the work and one for its result
+		tab.next(t, "an action, a result or a push")
+	}
+	if err := <-pushed; err != nil {
+		t.Error(err)
 	}
 }
