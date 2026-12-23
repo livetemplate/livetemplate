@@ -178,6 +178,20 @@ func TestRecorderLimits(t *testing.T) {
 		t.Errorf("the list has the rules %s", got)
 	}
 
+	var many []todo
+	for i := range 10_000 {
+		many = append(many, todo{ID: fmt.Sprint(i)})
+	}
+	var reason string
+	for _, d := range record(t, rows, page{List: []todo{{ID: "old"}}}, page{List: many}, true).Decisions {
+		if d.Rule == RowsNew {
+			reason = d.Because
+		}
+	}
+	if want := `Rows "0", "1", "2", "3", "4" and 9995 more are not in the old list.`; reason != want {
+		t.Errorf("the reason for 10,000 new rows is %q, want %q", reason, want)
+	}
+
 	// The last row makes the full list necessary, so the decisions about the
 	// rows go, and none of them counts as left out.
 	to[len(to)-1].Tags = []todo{{ID: "a"}, {ID: "a"}}
