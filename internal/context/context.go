@@ -4,43 +4,16 @@
 package context
 
 import (
-	"bytes"
 	"html"
 	"html/template"
 	"reflect"
 	"strings"
-	"sync"
 )
 
 // FlashPrefix is the prefix used to identify flash messages in the unified messages map.
 // Flash messages are stored as "_flash:key" -> "message" in the map.
 // This allows a single map to contain both field errors and flash messages.
 const FlashPrefix = "_flash:"
-
-var bufferPool = sync.Pool{
-	New: func() interface{} { return new(bytes.Buffer) },
-}
-
-// maxPooledBufferBytes caps the capacity of a bytes.Buffer we are willing to
-// return to bufferPool. A single very large template render grows a buffer to
-// that size; without a cap, sync.Pool would retain it (for up to two GC cycles)
-// and bloat idle memory for apps that mix tiny and huge templates.
-const maxPooledBufferBytes = 256 << 10 // 256 KB
-
-// bufferReusable reports whether buf is small enough to be worth returning to
-// bufferPool. Buffers grown past maxPooledBufferBytes by a large render are
-// dropped so sync.Pool cannot pin their capacity.
-func bufferReusable(buf *bytes.Buffer) bool {
-	return buf.Cap() <= maxPooledBufferBytes
-}
-
-// putBuffer returns buf to bufferPool unless it has grown too large to be worth
-// retaining, in which case it is dropped for the GC to reclaim.
-func putBuffer(buf *bytes.Buffer) {
-	if bufferReusable(buf) {
-		bufferPool.Put(buf)
-	}
-}
 
 // TemplateContext provides utility functions for templates via the lvt namespace.
 //
@@ -392,46 +365,4 @@ func (t *TemplateContext) Redact(name string) template.HTML {
 // attaches the blob.
 func (t *TemplateContext) UploadPreview(name string) template.HTML {
 	return template.HTML(`<img data-lvt-upload-preview="` + html.EscapeString(name) + `" alt="" />`)
-}
-
-const (
-	// TemplateContextKey is the key used to access lvt context in templates
-	TemplateContextKey = "lvt"
-)
-
-// ExecuteTemplateWithContext adds lvt context to template execution by augmenting the data.
-//
-// This function handles different types of input data:
-//   - Structs: Fields are copied to a map, using json tags if present
-//   - Maps: Keys are copied to template data
-//   - Nil pointers: Only lvt context is provided
-//   - Primitives: Passed directly to the template as-is (lvt not available)
-//
-// The lvt context is available in templates via {{.lvt}} for structs, maps, and nil pointers.
-// For primitive types (string, int, bool, etc.), lvt context is not available to maintain
-// compatibility with standard Go templates.
-//
-// The messages map contains both field errors and flash messages. Flash messages are
-// identified by the "_flash:" prefix (e.g., "_flash:success" -> "Changes saved!").
-// Field errors affect ResponseMetadata.Success; flash messages don't.
-//
-// Note: If struct fields or map keys conflict with the reserved "lvt" key, they will be
-// skipped to ensure the lvt context remains accessible in templates.
-func ExecuteTemplateWithContext(tmpl *template.Template, data interface{}, messages map[string]string, devMode bool, uploadRegistry interface{}, precomputeAllow map[string]struct{}) ([]byte, error) {
-	dataMap := BuildDataMap(data, messages, devMode, uploadRegistry, precomputeAllow, false)
-	return executeWithBuffer(tmpl, dataMap)
-}
-
-func executeWithBuffer(tmpl *template.Template, data interface{}) ([]byte, error) {
-	buf := bufferPool.Get().(*bytes.Buffer)
-	buf.Reset()
-	err := tmpl.Execute(buf, data)
-	if err != nil {
-		putBuffer(buf)
-		return nil, err
-	}
-	result := make([]byte, buf.Len())
-	copy(result, buf.Bytes())
-	putBuffer(buf)
-	return result, nil
 }

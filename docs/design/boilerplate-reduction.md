@@ -324,6 +324,8 @@ example would return to its documented ~10 lines; checklistkit's 5 builders coll
   continuity vs. durable app data) wasn't documented. → Shipped a "What the session store is
   not for" section in `session.md`; no new API.
 - **C7. Template methods that accept arguments. ✅ RESOLVED (pattern, no core change).**
+  *Replaced by M3a:* the template now reads the state itself, so `{{.LineDisplay $key}}` works on
+  the state too. The text below describes the code before M3a.
   The finding: prereview precomputes predicate results into `map[string]…` that the template
   looks up by key (`state.go:806-808,868-873`: `LineDisplay`, `BlockDiffStatus`,
   `ScrollHeadingBlockKey`), because it assumed a top-level `{{.LineDisplay $key}}` would not

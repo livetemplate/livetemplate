@@ -13,12 +13,82 @@ import (
 // Source is one template file. Errors show its Name.
 type Source struct{ Name, Text string }
 
-// file is a source, and a {{with}} of it. A node knows its file only through a
-// private field, which a copy of the node keeps. So a copy of with can stand
-// at each position of the file.
+// file is a source, and nodes of it to copy. A node knows its file only through a
+// private field, which a copy of the node keeps. So a copy can stand at each
+// position of the file, and an error in it shows the correct line.
 type file struct {
 	Source
-	with *parse.WithNode
+	donors donors
+}
+
+// donors has one node of each kind that Compile adds to a file.
+type donors struct {
+	with     parse.WithNode
+	pipe     parse.PipeNode
+	command  parse.CommandNode
+	chain    parse.ChainNode
+	variable parse.VariableNode
+	text     parse.StringNode
+	field    parse.FieldNode
+	action   parse.ActionNode
+}
+
+// newFile makes the nodes to copy. With these delimiters the parser reads the text
+// of the file as one text, and only the {{with}} after it as an action.
+func newFile(src Source) *file {
+	const left, right = "\x00lvt{", "}lvt\x00"
+	t := parse.New(src.Name)
+	if _, err := t.Parse(src.Text+left+`with ($.A "B").C`+right+left+".D"+right+left+"end"+right, left, right, map[string]*parse.Tree{}); err != nil {
+		panic(err)
+	}
+	with := t.Root.Nodes[len(t.Root.Nodes)-1].(*parse.WithNode)
+	chain := with.Pipe.Cmds[0].Args[0].(*parse.ChainNode)
+	pipe := chain.Node.(*parse.PipeNode)
+	t.Root = nil
+	return &file{src, donors{
+		with: *with, pipe: *pipe, command: *pipe.Cmds[0], chain: *chain,
+		variable: *pipe.Cmds[0].Args[0].(*parse.VariableNode),
+		text:     *pipe.Cmds[0].Args[1].(*parse.StringNode),
+		action:   *with.List.Nodes[0].(*parse.ActionNode),
+		field:    *with.List.Nodes[0].(*parse.ActionNode).Pipe.Cmds[0].Args[0].(*parse.FieldNode),
+	}}
+}
+
+// withAt returns {{with}} at the position of the call n, with its value.
+func (f *file) withAt(n *parse.TemplateNode) *parse.WithNode {
+	with := f.donors.with
+	with.Pos, with.Line, with.Pipe = n.Pos, n.Line, copyNode(n.Pipe).(*parse.PipeNode)
+	return &with
+}
+
+func (f *file) variable(pos parse.Pos, ident []string) *parse.VariableNode {
+	v := f.donors.variable
+	v.Pos, v.Ident = pos, ident
+	return &v
+}
+
+func (f *file) field(pos parse.Pos, name string) *parse.FieldNode {
+	n := f.donors.field
+	n.Pos, n.Ident = pos, []string{name}
+	return &n
+}
+
+// set returns {{name := $.field}}, for a field or a method of context.Data.
+func (f *file) set(name, field string) *parse.ActionNode {
+	action, command, pipe := f.donors.action, f.donors.command, f.donors.pipe
+	command.Args = []parse.Node{f.variable(0, []string{"$", field})}
+	pipe.Decl, pipe.Cmds = []*parse.VariableNode{f.variable(0, []string{name})}, []*parse.CommandNode{&command}
+	action.Pipe = &pipe
+	return &action
+}
+
+// call returns ($.name args), a call of a method of context.Data.
+func (f *file) call(pos parse.Pos, name string, args ...parse.Node) *parse.PipeNode {
+	d := &f.donors
+	command, pipe := d.command, d.pipe
+	command.Pos, command.Args = pos, slices.Concat([]parse.Node{f.variable(pos, []string{"$", name})}, args)
+	pipe.Pos, pipe.Cmds = pos, []*parse.CommandNode{&command}
+	return &pipe
 }
 
 // define is a template: a file, or a {{define}} in it.
@@ -45,7 +115,7 @@ func compose(name string, parts, page []Source, funcs template.FuncMap) (*compos
 			return nil, define{}, err
 		}
 		src.Text = expandBrackets(text)
-		f := &file{Source: src}
+		f := newFile(src)
 		set, err := texttemplate.New(src.Name).Funcs(texttemplate.FuncMap(funcs)).Parse(src.Text)
 		if err != nil {
 			return nil, define{}, fileError(err, src.Name)
@@ -92,11 +162,14 @@ func compose(name string, parts, page []Source, funcs template.FuncMap) (*compos
 
 // inline returns a copy of the text of d with each call replaced by the text of
 // the template that it calls. A call that can come back to itself stays.
-func (c *composer) inline(d define) (*parse.ListNode, error) {
+func (c *composer) inline(d define, made *composed) (*parse.ListNode, error) {
 	list := copyNode(d.Root).(*parse.ListNode)
 	own := variables(list)
 	var err error
 	visit(list, func(n parse.Node) {
+		if pipe, ok := n.(*parse.PipeNode); ok && err == nil && slices.ContainsFunc(pipe.Decl, func(v *parse.VariableNode) bool { return v.Ident[0] == "$" }) {
+			err = at(n, "$ is the state of the page: give the variable a name, such as $x")
+		}
 		l, ok := n.(*parse.ListNode)
 		if !ok || err != nil {
 			return
@@ -104,9 +177,12 @@ func (c *composer) inline(d define) (*parse.ListNode, error) {
 		nodes := l.Nodes
 		l.Nodes = nil
 		for _, n := range nodes {
+			if n.Type() != parse.NodeText && made.files[n] == nil {
+				made.files[n] = d.file // the nodes of a called template have their file already
+			}
 			if t, ok := n.(*parse.TemplateNode); !ok {
 				addNode(l, n)
-			} else if err = c.call(l, t, d, own); err != nil {
+			} else if err = c.call(l, t, d, own, made); err != nil {
 				return
 			}
 		}
@@ -114,7 +190,7 @@ func (c *composer) inline(d define) (*parse.ListNode, error) {
 	return list, err
 }
 
-func (c *composer) call(out *parse.ListNode, n *parse.TemplateNode, in define, own map[string]bool) error {
+func (c *composer) call(out *parse.ListNode, n *parse.TemplateNode, in define, own map[string]bool, made *composed) error {
 	def, ok := c.defs[n.Name]
 	if !ok {
 		return at(n, "no template has the name %q", n.Name)
@@ -123,10 +199,10 @@ func (c *composer) call(out *parse.ListNode, n *parse.TemplateNode, in define, o
 		return at(n, "{{template}} cannot set a variable: set it in an action before the call")
 	}
 	if c.cycles[n.Name] {
-		addNode(out, copyNode(n))
+		addNode(out, n)
 		return nil
 	}
-	body, err := c.inline(def)
+	body, err := c.inline(def, made)
 	if err != nil {
 		return err
 	}
@@ -137,28 +213,11 @@ func (c *composer) call(out *parse.ListNode, n *parse.TemplateNode, in define, o
 		}
 		return nil
 	}
-	with, err := in.file.withAt(n)
-	if err != nil {
-		return err
-	}
+	with := in.file.withAt(n)
 	with.List = body
+	made.files[with], made.page[with] = in.file, n.Pipe.String() == "$"
 	addNode(out, with)
 	return nil
-}
-
-// withAt returns {{with}} at the position of the call n, with its value.
-func (f *file) withAt(n *parse.TemplateNode) (*parse.WithNode, error) {
-	if f.with == nil {
-		t := parse.New(f.Name)
-		t.Mode = parse.SkipFuncCheck
-		if _, err := t.Parse(f.Text+" {{with .}}{{end}}", "", "", map[string]*parse.Tree{}); err != nil {
-			return nil, fileError(err, f.Name)
-		}
-		f.with = t.Root.Nodes[len(t.Root.Nodes)-1].(*parse.WithNode)
-	}
-	with := *f.with
-	with.Pos, with.Line, with.Pipe = n.Pos, n.Line, copyNode(n.Pipe).(*parse.PipeNode)
-	return &with, nil
 }
 
 // addNode adds n to a list. It joins two texts that meet, so that the texts and
@@ -251,7 +310,7 @@ func reaches(from, to string, graph map[string][]string, seen map[string]bool) b
 
 // called returns the templates that list still calls, directly or through each
 // other, with their own calls written out.
-func (c *composer) called(list *parse.ListNode) (map[string]*parse.ListNode, error) {
+func (c *composer) called(list *parse.ListNode, made *composed) (map[string]*parse.ListNode, error) {
 	bodies := map[string]*parse.ListNode{}
 	for next := calls(list); len(next) > 0; {
 		name := next[len(next)-1]
@@ -259,7 +318,7 @@ func (c *composer) called(list *parse.ListNode) (map[string]*parse.ListNode, err
 		if bodies[name] != nil {
 			continue
 		}
-		body, err := c.inline(c.defs[name])
+		body, err := c.inline(c.defs[name], made)
 		if err != nil {
 			return nil, err
 		}

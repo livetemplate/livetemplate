@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"html/template"
 	"io"
+	"maps"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -13,6 +15,7 @@ import (
 	texttemplate "text/template"
 	"text/template/parse"
 
+	"github.com/livetemplate/livetemplate/internal/context"
 	"golang.org/x/net/html"
 )
 
@@ -20,13 +23,31 @@ import (
 // what html/template writes. So the page and the tree come from one run.
 // All sessions share it, and only SetFuncs changes it.
 type Program struct {
-	Text  string              // the page as one template, with its calls written out
-	Names map[string]struct{} // the names that the page can read
-	Title bool                // updates can change the <title>
+	Text  string // the page as one template, with its calls written out
+	Title bool   // updates can change the <title>
 
-	page     *template.Template // the whole page
+	name     string
+	root     define
+	plain    *page           // the page for a state without a method that it names
+	names    map[string]bool // the names of the state in the page
+	composer *composer
+	opts     Options
+	mu       sync.Mutex // protects opts.Funcs
+	types    sync.Map   // reflect.Type of a state -> *typed
+}
+
+// typed is the page for one type of state. Each function works one time.
+type typed struct {
+	page  func() (*page, error)
+	names func() error
+}
+
+// page is a page that html/template can run.
+type page struct {
+	whole    *template.Template // the whole page
 	update   *template.Template // the title and the live part
-	texts    map[*byte]*text    // each text of the live part, by the address of its bytes
+	title    bool
+	texts    map[*byte]*text // each text of the live part, by the address of its bytes
 	maxDepth int
 }
 
@@ -38,7 +59,10 @@ type Options struct {
 	MaxDepth int    // how deep a template can call itself; 0 is the default
 }
 
-const defaultMaxDepth = 128
+const (
+	defaultMaxDepth = 128
+	updateName      = "lvt:update" // the template that an update runs
+)
 
 // text is what the recorder knows about one text that html/template writes. A
 // mark is a text that Compile puts into the page and that no one sees.
@@ -88,39 +112,105 @@ func Compile(name string, parts, page []Source, opts Options) (*Program, error) 
 	return compile(name, parts, page, opts)
 }
 
-func compile(name string, parts, page []Source, opts Options) (*Program, error) {
-	c, root, err := compose(name, parts, page, opts.Funcs)
+func compile(name string, parts, files []Source, opts Options) (*Program, error) {
+	c, root, err := compose(name, parts, files, opts.Funcs)
 	if err != nil {
 		return nil, err
 	}
-	list, err := c.inline(root)
+	if opts.MaxDepth <= 0 {
+		opts.MaxDepth = defaultMaxDepth
+	}
+	p := &Program{name: name, root: root, composer: c, opts: opts}
+	text, err := p.compose()
 	if err != nil {
 		return nil, err
 	}
-	called, err := c.called(list)
+	p.Text = composedText(text.list, text.called)
+	page, err := p.compileFor(nil, text)
 	if err != nil {
 		return nil, err
 	}
-	p := &Program{Text: composedText(list, called), Names: map[string]struct{}{}, texts: map[*byte]*text{}, maxDepth: opts.MaxDepth}
-	if p.maxDepth <= 0 {
-		p.maxDepth = defaultMaxDepth
+	p.plain, p.names, p.Title = page, text.names, page.title
+	return p, nil
+}
+
+// composed is a copy of the page with its calls written out.
+type composed struct {
+	list   *parse.ListNode
+	called map[string]*parse.ListNode // the templates that call themselves
+	files  map[parse.Node]*file       // the file of each node in a list, but not of a text
+	page   map[parse.Node]bool        // the {{with}} nodes of a call that passes $
+	names  map[string]bool            // the names that bind reads from a state of an unknown type
+}
+
+func (p *Program) compose() (*composed, error) {
+	c := &composed{files: map[parse.Node]*file{}, page: map[parse.Node]bool{}, names: map[string]bool{}}
+	var err error
+	if c.list, err = p.composer.inline(p.root, c); err != nil {
+		return nil, err
 	}
-	addNames(list, p.Names)
+	c.called, err = p.composer.called(c.list, c)
+	return c, err
+}
+
+// of returns the page for a type of state, or for a type that is not known. The
+// type changes only how a page calls a method of the state.
+func (p *Program) of(state reflect.Type) *typed {
+	if t, ok := p.types.Load(state); ok {
+		return t.(*typed)
+	}
+	t, _ := p.types.LoadOrStore(state, &typed{
+		page: sync.OnceValues(func() (*page, error) {
+			for name := range p.names {
+				if state != nil && callable(state, name) {
+					text, err := p.compose()
+					if err != nil {
+						return nil, err
+					}
+					return p.compileFor(state, text)
+				}
+			}
+			return p.plain, nil
+		}),
+		names: sync.OnceValue(func() error { return p.checkNames(state) }),
+	})
+	return t.(*typed)
+}
+
+// Prepare compiles the page for the type of the state in data.
+// Its error has each name in the page that this type does not have.
+func (p *Program) Prepare(data *context.Data) error {
+	t := p.of(reflect.TypeOf(data.State))
+	if err := t.names(); err != nil {
+		return err
+	}
+	_, err := t.page()
+	return err
+}
+
+func (p *Program) compileFor(state reflect.Type, composed *composed) (*page, error) {
+	list, called := composed.list, composed.called
+	pg := &page{texts: map[*byte]*text{}, maxDepth: p.opts.MaxDepth}
+	bind(list, composed, state, "State")
+	for name, body := range called {
+		bind(body, composed, state, dotVar)
+		body.Nodes = slices.Insert(body.Nodes, 0, parse.Node(p.composer.defs[name].file.set(dotVar, "Dot")))
+	}
 
 	// The parts of the page are lists in the page, so the update can run them alone.
 	live, head := *list, *list
-	if !opts.Static {
-		cut, err := cutLive(list, root.file.Name)
+	if !p.opts.Static {
+		cut, err := cutLive(list, p.root.file.Name)
 		if err != nil {
 			return nil, err
 		}
 		head.Nodes, live.Nodes = cut.before, cut.live
 		wrapped := *list
-		wrapped.Nodes = slices.Concat([]parse.Node{&head, newText(opts.Wrapper + cut.lead), &live, newText(cut.tail + "</div>")}, cut.after)
+		wrapped.Nodes = slices.Concat([]parse.Node{&head, newText(p.opts.Wrapper + cut.lead), &live, newText(cut.tail + "</div>")}, cut.after)
 		list = &wrapped
 	}
 
-	pageName := name
+	pageName := p.name
 	for called[pageName] != nil {
 		pageName += renamed
 	}
@@ -129,29 +219,53 @@ func compile(name string, parts, page []Source, opts Options) (*Program, error) 
 		tree.Name, tree.Root = name, list
 		return set.AddParseTree(name, &tree)
 	}
-	if p.page, err = add(template.New(pageName).Funcs(opts.Funcs), pageName, root.Tree, list); err != nil {
+	var err error
+	if pg.whole, err = add(template.New(pageName).Funcs(p.funcs()), pageName, p.root.Tree, list); err != nil {
 		return nil, err
 	}
 	for name, body := range called {
-		addNames(body, p.Names)
-		if _, err := add(p.page, name, c.defs[name].Tree, body); err != nil {
+		if _, err := add(pg.whole, name, p.composer.defs[name].Tree, body); err != nil {
 			return nil, err
 		}
 	}
-	if err := p.escape(root.Tree); err != nil {
-		return nil, fileError(err, root.file.Name)
+	if err := pg.escape(p.root.Tree); err != nil {
+		return nil, fileError(err, p.root.file.Name)
 	}
-	if opts.Static {
-		return p, nil
+	if p.opts.Static {
+		return pg, nil
 	}
-	m := &marker{page: p, called: called, done: map[string]bool{}}
+	m := &marker{page: pg, called: called, done: map[string]bool{}}
 	title := m.title(&head)
 	if _, err := m.body(&live, openLive); err != nil {
 		return nil, err
 	}
-	p.Title = len(title) > 0
-	p.update.Tree.Root.Nodes = append(title, &live)
-	return p, nil
+	pg.title = len(title) > 0
+	pg.update.Tree.Root.Nodes = append(title, &live)
+	return pg, nil
+}
+
+func (p *Program) funcs() template.FuncMap {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.opts.Funcs
+}
+
+// SetFuncs adds functions that the page calls, or replaces them.
+func (p *Program) SetFuncs(funcs template.FuncMap) {
+	p.mu.Lock()
+	all := template.FuncMap{} // a page that compiles now still reads the old map
+	maps.Copy(all, p.opts.Funcs)
+	maps.Copy(all, funcs)
+	p.opts.Funcs = all
+	p.mu.Unlock()
+	// A page that compiles now can still have the old functions, so wait for it.
+	p.plain.whole.Funcs(funcs)
+	p.types.Range(func(_, t any) bool {
+		if page, err := t.(*typed).page(); err == nil {
+			page.whole.Funcs(funcs)
+		}
+		return true
+	})
 }
 
 func newText(s string) *parse.TextNode {
@@ -160,21 +274,20 @@ func newText(s string) *parse.TextNode {
 
 // escape makes html/template escape the page and run nothing of it. The escaper
 // changes the nodes in place, so the update can then use the same nodes.
-func (p *Program) escape(root *parse.Tree) error {
-	const name = "lvt:update"
-	set, err := texttemplate.New(name).Parse(fmt.Sprintf("{{if false}}{{template %q .}}{{end}}", p.page.Name()))
+func (p *page) escape(root *parse.Tree) error {
+	set, err := texttemplate.New(updateName).Parse(fmt.Sprintf("{{if false}}{{template %q .}}{{end}}", p.whole.Name()))
 	if err != nil {
 		return err
 	}
 	tree := *root
-	tree.Name, tree.Root = name, set.Root
-	if p.update, err = p.page.AddParseTree(name, &tree); err != nil {
+	tree.Name, tree.Root = updateName, set.Root
+	if p.update, err = p.whole.AddParseTree(updateName, &tree); err != nil {
 		return err
 	}
 	if err = p.update.Execute(io.Discard, nil); err == nil {
 		return nil
 	}
-	if fileError(err, "").File == name {
+	if fileError(err, "").File == updateName {
 		// The {{if}} above has two ends, because the page does not end in text.
 		return errors.New("the page ends inside a tag, an attribute, a script or a style")
 	}
@@ -198,10 +311,10 @@ var probe = sync.OnceValue(func() error {
 	var first, update Output
 	var out strings.Builder
 	if err == nil {
-		first, err = p.First(&out, data)
+		first, err = p.First(&out, context.NewData(data, nil))
 	}
 	if err == nil {
-		update, err = p.Update(data, true)
+		update, err = p.Update(context.NewData(data, nil), true)
 	}
 	if err == nil && (out.String() != "<div>"+want+"</div>" || update.HTML != want || valuesOf(first.Tree) != values || valuesOf(update.Tree) != values) {
 		err = fmt.Errorf("a test page gives %q and %q", update.HTML, valuesOf(update.Tree))
@@ -229,7 +342,7 @@ func valuesOf(n *TreeNode) string {
 
 // marker puts the marks into an escaped page.
 type marker struct {
-	page   *Program
+	page   *page
 	called map[string]*parse.ListNode // the templates that call themselves
 	done   map[string]bool            // those that have marks
 }
@@ -336,7 +449,7 @@ func (m *marker) template(name string) error {
 		return nil
 	}
 	m.done[name] = true
-	_, err := m.body(m.page.page.Lookup(name).Tree.Root, openCall)
+	_, err := m.body(m.page.whole.Lookup(name).Tree.Root, openCall)
 	return err
 }
 
@@ -396,8 +509,11 @@ func (m *marker) body(list *parse.ListNode, open mark) (*shape, error) {
 		t, ok := n.(*parse.TextNode)
 		return ok && len(t.Text) == 0
 	})
-	s := &shape{statics: []string{""}, list: len(in) == 1 && in[0].Type() == parse.NodeRange}
 	var out []parse.Node
+	if open == openCall { // {{$ʹ := $.Dot}} is not a part of the body
+		out, in = in[:1:1], in[1:]
+	}
+	s := &shape{statics: []string{""}, list: len(in) == 1 && in[0].Type() == parse.NodeRange}
 	if open == openRow {
 		if n, before := guards(in); n > 0 {
 			for _, g := range in[:n] {

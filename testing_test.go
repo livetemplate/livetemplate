@@ -2,12 +2,9 @@ package livetemplate
 
 import (
 	"database/sql"
-	"html/template"
 	"log/slog"
 	"strings"
 	"testing"
-
-	lvtcontext "github.com/livetemplate/livetemplate/internal/context"
 )
 
 // PureState contains only serializable data - should pass
@@ -222,32 +219,4 @@ func TestAsState_PureStateDoesNotPanic(t *testing.T) {
 func TestAssertPureState_WithMethods(t *testing.T) {
 	// State structs with methods should pass — methods are not dependencies
 	AssertPureState[StateWithMethods](t)
-}
-
-func TestStateMethodsInTemplates(t *testing.T) {
-	// End-to-end: AssertPureState passes AND methods work in templates via BuildDataMap
-	AssertPureState[StateWithMethods](t)
-
-	state := StateWithMethods{
-		Items:  []string{"alpha", "beta", ""},
-		Filter: "a",
-	}
-	dataMap := lvtcontext.BuildDataMap(state, nil, false, nil, nil, false)
-
-	tmpl, err := template.New("test").Parse(
-		`Count={{.ActiveCount}} Filtered={{len .FilteredItems}} Items={{len .Items}}`)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	var buf strings.Builder
-	if err := tmpl.Execute(&buf, dataMap); err != nil {
-		t.Fatalf("Template execution failed: %v", err)
-	}
-
-	got := buf.String()
-	want := "Count=2 Filtered=2 Items=3"
-	if got != want {
-		t.Errorf("Template output = %q, want %q", got, want)
-	}
 }

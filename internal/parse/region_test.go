@@ -69,7 +69,7 @@ func TestLivePart(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			list, err := comp.inline(root)
+			list, err := comp.inline(root, &composed{files: map[parse.Node]*file{}, page: map[parse.Node]bool{}})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -107,7 +107,7 @@ func TestLivePartAfterHead(t *testing.T) {
 			continue
 		}
 		var page strings.Builder
-		out, err := p.First(&page, map[string]string{"V": "v"})
+		out, err := p.First(&page, dataOf(map[string]string{"V": "v"}))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -125,7 +125,7 @@ func TestTitleRunsNoLoop(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	out, err := p.Update(map[string]any{"V": "v", "L": []string{"a", "b"}}, false)
+	out, err := p.Update(dataOf(map[string]any{"V": "v", "L": []string{"a", "b"}}), false)
 	if err != nil || out.Title != "v" || calls != 0 {
 		t.Errorf("the title is %q, and the loop called its function %d times: %v", out.Title, calls, err)
 	}
@@ -138,7 +138,7 @@ func TestStaticPageHasNoTree(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if out, err := p.Update("v", false); err == nil {
+	if out, err := p.Update(dataOf("v"), false); err == nil {
 		t.Errorf("got the tree %v and no error", out.Tree)
 	}
 }
@@ -170,11 +170,11 @@ func TestTitle(t *testing.T) {
 				t.Fatal(err)
 			}
 			data := map[string]any{"V": "v", "H": "<i>"}
-			first, err := tmpl.First(&strings.Builder{}, data)
+			first, err := tmpl.First(&strings.Builder{}, dataOf(data))
 			if err != nil {
 				t.Fatal(err)
 			}
-			update, err := tmpl.Update(data, true)
+			update, err := tmpl.Update(dataOf(data), true)
 			if err != nil {
 				t.Fatal(err)
 			}

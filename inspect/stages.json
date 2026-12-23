@@ -106,10 +106,10 @@
   "ID": "data",
   "Name": "Data",
   "Side": "server",
-  "Work": "Reads the data that the template needs.",
+  "Work": "Gives the template the state of the app and the lvt helpers.",
   "Promise": "The template finds each name that it reads.",
   "Code": [
-   {"File": "internal/context/data.go", "Func": "BuildDataMap"}
+   {"File": "internal/context/data.go", "Func": "NewData"}
   ],
   "Lists": [
    {
@@ -117,10 +117,9 @@
     "Title": "What is the data of the app?",
     "Mode": "first",
     "Rules": [
-     {"ID": "d1", "When": "It is an empty pointer (nil)", "Then": "give the template only the lvt helpers", "Code": {"File": "internal/context/data.go", "Func": "buildDataMapWithContext"}},
-     {"ID": "d2", "When": "It is a struct", "Then": "copy the fields and call the methods that the template names", "Code": {"File": "internal/context/data.go", "Func": "buildDataMapWithContext"}},
-     {"ID": "d3", "When": "It is a map", "Then": "copy the entries", "Code": {"File": "internal/context/data.go", "Func": "buildDataMapWithContext"}},
-     {"ID": "d4", "When": "None of these", "Then": "give it to the template as it is", "Code": {"File": "internal/context/data.go", "Func": "buildDataMapWithContext"}}
+     {"ID": "d1", "When": "There is no state, or an empty pointer (nil)", "Then": "give the template an empty state", "Code": {"File": "internal/context/data.go", "Func": "NewData"}},
+     {"ID": "d2", "When": "It is a struct", "Then": "copy it, so that methods with a pointer receiver work too", "Code": {"File": "internal/context/data.go", "Func": "NewData"}},
+     {"ID": "d3", "When": "None of these", "Then": "give the template the state itself", "Code": {"File": "internal/context/data.go", "Func": "NewData"}}
     ]
    }
   ]

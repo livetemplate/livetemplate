@@ -10,7 +10,8 @@ import (
 
 // ShutdownState is a test state for shutdown tests
 type ShutdownState struct {
-	Value int
+	Title, Name string
+	Value       int
 }
 
 // ShutdownController is a test controller for shutdown tests

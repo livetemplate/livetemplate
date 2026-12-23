@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"html/template"
 	"testing"
+
+	"github.com/livetemplate/livetemplate/internal/context"
 )
 
 // Parse compiles a text as a page.
@@ -11,9 +13,12 @@ func Parse(text string, funcs template.FuncMap) (*Program, error) {
 	return Compile("temp", nil, []Source{{Name: "temp", Text: text}}, Options{Funcs: funcs})
 }
 
+// dataOf is the data of a page without messages.
+func dataOf(state any) *context.Data { return context.NewData(state, nil) }
+
 // BuildTree makes the tree of a page.
 func BuildTree(p *Program, data any) (*TreeNode, error) {
-	out, err := p.Update(data, false)
+	out, err := p.Update(dataOf(data), false)
 	return out.Tree, err
 }
 

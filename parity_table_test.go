@@ -1,6 +1,7 @@
 package livetemplate
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -18,11 +19,9 @@ import (
 // reference. like is the page that html/template runs in its place, for the calls
 // that differ from Go by decision: $ is always the state of the page, a call with
 // an empty value shows nothing, except in a template that calls itself, and a
-// call without a value passes the dot. fails names the phase of M3a that repairs
-// a case that fails now.
+// call without a value passes the dot.
 type parityCase struct {
 	page, like string
-	fails      string
 }
 
 var parityCases = []parityCase{
@@ -74,12 +73,12 @@ var parityCases = []parityCase{
 	{page: `{{.P.Add 1 2}}`},
 	{page: `{{"z" | .P.Hint}}`},
 	{page: `{{.P.Many "a" 1 2 3}}`},
-	{page: `{{.In.Ptr}}`, fails: "C"},
+	{page: `{{.In.Ptr}}`},
 	{page: `{{range .LS}}{{.Ptr}} {{end}}`},
 	{page: `{{range $r := .LS}}{{$r.Ptr}} {{end}}`},
 	{page: `{{(index .LS 0).Ptr}}`},
 	{page: `{{range .LS}}{{.Hint .Name}} {{end}}`},
-	{page: `{{with .In}}{{.Ptr}}{{end}}`, fails: "C"},
+	{page: `{{with .In}}{{.Ptr}}{{end}}`},
 	{page: `{{.In.Fail}}`},
 	{page: `{{.P.F64 1}}`},
 	{page: `{{.P.Any nil}}`},
@@ -95,8 +94,8 @@ var parityCases = []parityCase{
 	{page: `{{eq (index .LS 0).Name "in"}}`},
 
 	// names and keys that are not there
-	{page: `{{.Missing}}`, fails: "C"},
-	{page: `{{if .Missing}}a{{end}}`, fails: "C"},
+	{page: `{{.Missing}}`},
+	{page: `{{if .Missing}}a{{end}}`},
 	{page: `{{.M.miss}}`},
 	{page: `{{.MA.miss}}`},
 	{page: `{{.MA.miss.deeper}}`},
@@ -144,7 +143,7 @@ var parityCases = []parityCase{
 	{page: `{{not .Struct0}}`},
 	{page: `{{and 1 0 2}}{{or 0 "" "z"}}`},
 	{page: `{{and}}`},
-	{page: `{{and true .Missing}}`, fails: "C"},
+	{page: `{{and true .Missing}}`},
 	{page: `{{or true .Missing}}`},
 	{page: `{{or (index .L 9) 1}}`},
 
@@ -174,7 +173,7 @@ var parityCases = []parityCase{
 	{page: `{{slice .S 1 2}}{{slice .L 1}}`},
 	{page: `{{slice .L 1 9}}`},
 	{page: `{{slice .S 0 1 2}}`},
-	{page: `{{slice .Arr 1}}`, fails: "C"},
+	{page: `{{slice .Arr 1}}`},
 	{page: `{{index .S 1}}`},
 	{page: `{{index .L 1.0}}`},
 	{page: `{{index .L .U8}}`},
@@ -192,12 +191,12 @@ var parityCases = []parityCase{
 	{page: `{{upper .NM}}`},
 	{page: `{{upper .NilAny}}`},
 	{page: `{{bad}}`},
-	{page: `{{typ 'a'}}{{typ 1e0}}{{typ .F32}}{{typ .}}`, fails: "C"},
+	{page: `{{typ 'a'}}{{typ 1e0}}{{typ .F32}}{{typ .}}`},
 	{page: `{{(.P)}}`},
 	{page: `{{((.S))}}`},
 	{page: `{{(1) | add 2}}`},
 	{page: `{{true}}{{false | not}}`},
-	{page: `{{.}}`, fails: "C"},
+	{page: `{{.}}`},
 	{page: `{{print .Any.Name}}`},
 	{page: `{{.Any.Ptr}}`},
 	{page: `{{.AnyMap.k}}{{.AnyMap.z}}`},
@@ -209,22 +208,22 @@ var parityCases = []parityCase{
 	{page: `<span>{{print "  a \n   b  "}}{{.S}}</span>`},
 
 	// called templates
-	{page: `{{define "a"}}[{{.}}|{{$}}]{{end}}{{template "a" .S}}`, like: `[{{.S}}|{{$}}]`, fails: "C"},
+	{page: `{{define "a"}}[{{.}}|{{$}}]{{end}}{{template "a" .S}}`, like: `[{{.S}}|{{$}}]`},
 	{page: `{{define "a"}}[{{.}}]{{end}}{{template "a" .Empty}}`, like: `{{with .Empty}}[{{.}}]{{end}}`},
 	{page: `{{define "a"}}<p>head</p>{{end}}{{template "a" .Zero}}`, like: `{{with .Zero}}<p>head</p>{{end}}`},
 	{page: `{{define "a"}}<p>head</p>{{end}}{{template "a" .LE}}`, like: `{{with .LE}}<p>head</p>{{end}}`},
 	{page: `{{define "a"}}<p>head</p>{{end}}{{template "a" nil}}`},
-	{page: `{{define "a"}}<p>head{{.}}</p>{{end}}{{template "a"}}`, like: `<p>head{{.}}</p>`, fails: "C"},
+	{page: `{{define "a"}}<p>head{{.}}</p>{{end}}{{template "a"}}`, like: `<p>head{{.}}</p>`},
 	{page: `{{define "a"}}{{with .}}x{{else}}none{{end}}{{end}}{{template "a"}}`, like: `{{with .}}x{{else}}none{{end}}`},
 	{page: `{{define "a"}}{{.S}}{{end}}{{template "a"}}`, like: `{{.S}}`},
 	{page: `{{define "a"}}{{$.S}}{{end}}{{template "a" .In}}`, like: `{{$.S}}`},
-	{page: `{{define "a"}}{{$.Name}}{{end}}{{template "a" .In}}`, like: `{{$.Name}}`, fails: "C"},
+	{page: `{{define "a"}}{{$.Name}}{{end}}{{template "a" .In}}`, like: `{{$.Name}}`},
 	{page: `{{define "a"}}{{$x := 2}}{{$x}}{{end}}{{$x := 1}}{{template "a" .}}{{$x}}`},
-	{page: `{{define "a"}}{{range .L}}{{$.Tags}}{{end}}{{end}}{{template "a" .}}`, fails: "C"},
+	{page: `{{define "a"}}{{range .L}}{{$.Tags}}{{end}}{{end}}{{template "a" .}}`},
 	{page: `{{block "b" .S}}[{{.}}]{{end}}`},
 	{page: `{{block "b" .}}[{{.S}}]{{end}}`},
 	{page: `{{define "r"}}{{.Name}}{{with .Next}}({{template "r" .}}){{end}}{{end}}{{template "r" .P}}`},
-	{page: `{{define "r"}}{{.Name}}{{$.S}}{{with .Next}}({{template "r" .}}){{end}}{{end}}{{template "r" .P}}`, like: `{{with .P}}{{.Name}}{{$.S}}{{with .Next}}({{.Name}}{{$.S}}){{end}}{{end}}`, fails: "C"},
+	{page: `{{define "r"}}{{.Name}}{{$.S}}{{with .Next}}({{template "r" .}}){{end}}{{end}}{{template "r" .P}}`, like: `{{with .P}}{{.Name}}{{$.S}}{{with .Next}}({{.Name}}{{$.S}}){{end}}{{end}}`},
 	{page: `{{define "r"}}[{{if .}}{{template "r" .Next}}{{end}}]{{end}}{{template "r" .P}}`},
 	{page: `{{define "b"}}{{.}}{{end}}<a href="{{template "b" .Bad}}">{{template "b" .Bad}}</a>`},
 	{page: `{{define "r"}}{{.Name}}{{with .Next}}({{template "r" .}}){{end}}{{end}}<p title="{{template "r" .P}}">{{template "r" .P}}</p>`},
@@ -389,6 +388,28 @@ func (c parityCase) template() (*Template, error) {
 	return tmpl.Clone()
 }
 
+// pageAndUpdate runs the page two times for the state: as the first page of a
+// browser, without the element that core puts around it, and as the HTML of the
+// first update of a session.
+func pageAndUpdate(t *testing.T, tmpl *Template, state func() any, messages map[string]string) (page, update string, pageErr, updateErr error) {
+	t.Helper()
+	var first, message bytes.Buffer
+	pageErr = tmpl.Execute(&first, state(), messages)
+	_, page, _ = strings.Cut(first.String(), ">")
+	page = strings.TrimSuffix(page, "</div>")
+	clone, err := tmpl.Clone()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if updateErr = clone.ExecuteUpdates(&message, state(), messages); updateErr != nil {
+		return page, message.String(), pageErr, updateErr
+	}
+	if update, err = treeHTML(message.Bytes()); err != nil {
+		t.Fatal(err)
+	}
+	return page, update, pageErr, updateErr
+}
+
 // treeHTML is the HTML of a message that has a full tree, byte for byte.
 func treeHTML(message []byte) (string, error) {
 	var tree map[string]any
@@ -513,12 +534,8 @@ func (c parityCase) updates(oracle *invariants.TypeScriptOracle) error {
 func TestParityTable(t *testing.T) {
 	check := func(t *testing.T, c parityCase, run func() error) {
 		t.Helper()
-		err := run()
-		switch {
-		case err != nil && c.fails == "":
+		if err := run(); err != nil {
 			t.Errorf("%s\n%v", c.page, err)
-		case err == nil && c.fails != "":
-			t.Errorf("%s\npasses now, so remove its mark", c.page)
 		}
 	}
 	t.Run("first tree", func(t *testing.T) {

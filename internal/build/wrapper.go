@@ -4,8 +4,6 @@ import (
 	cryptorand "crypto/rand"
 	"encoding/hex"
 	"fmt"
-
-	"golang.org/x/net/html"
 )
 
 // GenerateRandomID generates a random ID for the wrapper div.
@@ -18,17 +16,4 @@ func GenerateRandomID() string {
 		panic(fmt.Sprintf("crypto/rand.Read failed: %v", err))
 	}
 	return "lvt-" + hex.EncodeToString(b)
-}
-
-// FindBodyNode recursively finds the body element in an HTML document tree.
-func FindBodyNode(n *html.Node) *html.Node {
-	if n.Type == html.ElementNode && n.Data == "body" {
-		return n
-	}
-	for child := n.FirstChild; child != nil; child = child.NextSibling {
-		if found := FindBodyNode(child); found != nil {
-			return found
-		}
-	}
-	return nil
 }

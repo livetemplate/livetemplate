@@ -6,13 +6,13 @@ A line is one row of the [contract](m0b.md#contract), and the judge marks it gre
 
 ## State
 
-Done: M2 on the local branches `m2` (core `d6503270`, client `9d6fa5b`, lvt `6ea8447`, docs `a0014b2`), and seven trials on 2026-12-23. The owner approved this plan on 2026-12-23. Phase A is done (core `169fb322`, lvt `1fd2ff1`), and Phase B is done. Next: Phase C.
+Done: M2 on the local branches `m2` (core `d6503270`, client `9d6fa5b`, lvt `6ea8447`, docs `a0014b2`), and seven trials on 2026-12-23. The owner approved this plan on 2026-12-23. Phase A is done (core `169fb322`, lvt `1fd2ff1`), Phase B is done (core `502bcce5`, lvt `3017882`), and Phase C is done. Next: Phase D.
 
 | Phase | What | Repos | Lines that turn green | Status |
 |---|---|---|---|---|
 | A | The tests that judge the new engine, and the repairs in lvt that it needs | core, lvt | 0 | ☑ |
 | B | One engine: `html/template` also makes the updates | core, lvt | 0 | ☑ |
-| C | The template reads the state itself | core, lvt, docs | 0 | ☐ |
+| C | The template reads the state itself | core, lvt, docs | 0 | ☑ |
 | D | One function for the stages, and one type for an open page | core, lvt, docs | 0 | ☐ |
 | E | Names of slots, the rules of Compile and Data, the check of Build | core, lvt, docs | 4 | ☐ |
 | F | The public functions, the docs, all suites | core, lvt, docs | 0 | ☐ |
@@ -126,7 +126,7 @@ The number in brackets is the decision. The letter is the phase. The code of the
 **livetemplate**
 - B: `internal/parse/program.go`, `recorder.go`, `region.go`, `inline.go`, `list.go`, `visit.go` (1, 3, 4, 7, 8, 11). `keys.go` (4). `template.go`, `validate.go` (7).
 - B, these go (1, 2, 5): `api.go`, `conditional.go`, `escape.go`, `eval.go`, `fast_escape.go`, `field.go`, `helpers.go`, `invoke.go`, `range.go`, `vars.go`, `walker.go`, `with.go` in `internal/parse`. Also `internal/build/html_segmentation.go`, `internal/render`, `internal/compat`, `build.Context` and the part of `internal/build/wrapper.go` that put the wrapper into HTML. The names that tests call stay until D as short functions in a test file.
-- C: `internal/parse/bind.go`, `names.go` (new?) (9, 10). `internal/context/data.go` (12, 13), where the type `Data` replaces the map. `internal/parse/refs.go`, `internal/build/aria_inject.go` and `FindBodyNode` in `internal/build/wrapper.go` go (12, 16). `mount.go` (14).
+- C: `internal/parse/bind.go`, `names.go`, `errors.go` (9, 10). `internal/context/data.go` (12, 13), where the type `Data` replaces the map. `internal/parse/refs.go`, `internal/build/aria_inject.go` and `FindBodyNode` in `internal/build/wrapper.go` go (12, 16). `mount.go` (14).
 - D: `page.go` (new?) (17, 18), `template.go`, `mount.go`, `internal/session/registry.go` (18, 19). About 25 test files that call a stage directly (17). Functions that only tests call (18): 29 functions, 397 lines. The commit has the list from `deadcode`, with a `main` that uses each public function.
 - E: `inspect_record.go`, `inspect_verdict.go`, `inspect/contract.go`, `text.go`, `log.go`, `handler.go`, `page.htm`, `inspect/exampleapp/data/answers.json` (21 to 24).
 - F: `config.go` (19), and about 400 test lines that call `Parse`.
@@ -136,7 +136,7 @@ The number in brackets is the decision. The letter is the phase. The code of the
 
 **lvt**
 - A: `components/toast/` (15). `internal/kits/system/`, `internal/generator/parent_injector.go`, `lvtpb/register.go` (20).
-- C: `lvtpb/e2e/testapp/pages/tickets.tmpl` gets the helper of decision 16.
+- C: `components/toast/templates/container.tmpl` gets a `data-key`: see Learn of Phase C. `embedded_template.tmpl.tmpl` in both kits reads its own section and not `$` (9). The kits write `aria-invalid` themselves, and `tickets.tmpl` has no field that can have an error.
 - B: `components/datatable`, `breadcrumbs`, `timeline` (1), one test each. `e2e/escaping_test.go` (4), which uses `{{break}}` to get the fallback.
 - D: about 50 test lines that call `ExecuteUpdates` (19). E: the skill `debug-rendering` with its test (21).
 - F: `commands/parse.go`, `docs/guides/lvt-cli-guide.md` (19). `internal/generator/templates/` goes, because no code reads it. M1b can delete it first.
@@ -153,8 +153,8 @@ The number in brackets is the decision. The letter is the phase. The code of the
 - [x] High, A. The login page of a generated app can read and clear its flash cookies in `Mount`. Nobody tried it, and `Mount` also runs for a POST and for each WebSocket. Try it first, with the message after the page load and after the WebSocket connects. If it fails, this one handler makes a second program at its start for a page with a message, and keeps one `Handle` call for each program.
 - [x] High, B. This engine works with the cut and the inlining on the parse tree. The trials had them only with another engine, and the last trial cut the text. Do this first in Phase B, with the 29 cases. If it fails, stop and ask the owner: cutting the text loses the file and the line of an error, and the green line `slot names`.
 - [x] High, B. No template of the apps calls itself inside an attribute, a script or a title. Such a call becomes one text. A search of all repos on 2026-12-23 found three templates that call themselves: the trees of files in handcar, in the docs example and in a test of lvt. Each call is between tags.
-- [ ] High, C. No method that a template names needs more than one call. The trial found only the toast. Two apps got only a text search.
-- [ ] Medium, C. The check of names can read the template before core rewrites `$` and `.lvt`. It ran only as a separate program, and not in `Handle`. Go's error text has the rewritten name (`$.State.Titel`), so core must write the original name.
+- [x] High, C. No method that a template names needs more than one call. A script looked at each method that a template of an app names, in all repos, for a change of its own value, a counter or the time. It found only the toast, which Phase A repaired.
+- [x] Medium, C. The check of names can read the template before core rewrites `$` and `.lvt`. It ran only as a separate program, and not in `Handle`. Go's error text has the rewritten name (`$.State.Titel`), so core must write the original name.
 - [ ] Medium, E. The source and the place of a slot can come from the shape of its body. The trials had this only with two other engines. Each empty list needs its own static HTML for this.
 - [ ] Medium, D. The tests of handcar and lvt that call `Execute` and then `ExecuteUpdates` need only the full tree. Count them before the change.
 - [ ] Low, each phase. `git log m3a..origin/main` is empty in each repo after the rebase that starts the phase.
@@ -202,15 +202,21 @@ The number in brackets is the decision. The letter is the phase. The code of the
   - A test program that has `GOWORK` in its environment gives it to the apps that it builds. Build the test with the workspace, and run it with `GOWORK=off`.
 
 **Phase C: the state itself**
-- [ ] `/simplify` on the diff.
-- [ ] `TestPageAndUpdateReadTheSame` (new): 73 templates with a pointer, a struct, a map, a slice, a number and nil as state. The page and the update agree, and both agree with `html/template` where it can execute the template.
-- [ ] `TestStateMethodRunsOnce` (new): a method that 1,000 rows name runs one time on the first page and one time in an update. In a hidden branch it runs zero times. A method with an argument works on both.
-- [ ] `TestStateErrorStopsTheUpdate` (new): an error, a panic and a nil pointer give no message and keep the server copy. The next good update has all changes. The HTTP answer does not have the text of the error.
-- [ ] `TestHandleReportsMissingName` (new): a wrong name in a hidden branch, a `json` name with a hint, and a name behind `any`, which passes. The text has the name that the developer wrote. A state type without methods is examined too.
-- [ ] `TestDollarIsThePage` (new) covers a called template and one that calls itself. `TestOneProgramForEachType` (new): 50 requests that each call `Handle` compile one time, with `-race`.
-- [ ] `TestAriaInvalidHelper` (new): `{{.lvt.AriaInvalid "name"}}` gives the attribute on the page and in an update, and core adds none by itself.
-- [ ] handcar's root package passes in a scratch copy on core `m3a`, with its goldens. An update of its 1,000-line diff has at most 475,000 allocations. Today it has 801,277, and the trial had 451,034.
+- [x] `/simplify` on the diff.
+- [x] `TestPageAndUpdateReadTheSame` (new): 87 templates with a pointer, a nil pointer, a struct, a map, an empty map, a slice, a number and nil as state. The page and the update agree, and both agree with `html/template` where it can execute the template.
+- [x] `TestStateMethodRunsOnce` (new): a method that 1,000 rows name runs one time on the first page and one time in an update. In a hidden branch it runs zero times. A method with an argument works on both.
+- [x] `TestStateErrorStopsTheUpdate` (new): an error, a panic and a nil pointer give no message and keep the server copy. The next good update has all changes. The HTTP answer does not have the text of the error.
+- [x] `TestHandleReportsMissingName` (new): a wrong name in a hidden branch, a `json` name with a hint, and a name behind `any`, which passes. The text has the name that the developer wrote. A state type without methods is examined too.
+- [x] `TestDollarIsThePage` (new) covers a called template and one that calls itself. `TestNoOtherDollar` (new): a template that gives `$` another value stops at `New`. `TestFuncsWhileAPageRuns` (new, with `-race`). `TestOneProgramForEachType` (new): 50 requests that each call `Handle` compile one time, with `-race`.
+- [x] `TestAriaInvalidHelper` (new): `{{.lvt.AriaInvalid "name"}}` gives the attribute on the page and in an update, and core adds none by itself.
+- [x] handcar's root package passes in a scratch copy on core `m3a`, with its goldens. An update of its 1,000-line diff has at most 475,000 allocations. It has 440,565, and it had 781,348 at the end of Phase A. The time went from 156 ms to 105 ms.
 - **Learn:**
+  - The new toast of Phase A showed each toast two times when a dialog opened before it on the page. The browser library pairs elements without a key by position, so it made a new element, and the client showed the old text again. The docs example `todos` found it. Phase A ran only the suites of lvt. From now on, a change in lvt's components also runs the docs examples.
+  - `Handle` first compiled the page for a pointer to the state, but each update reads a copy of the state. For a struct both have the same type. For a map or a number they differ, and `TestHandleOfOtherStates` covers this.
+  - The check of names found a real bug in lvt. The edit form of an embedded resource never opened, because its template used `$` for the argument of the call, and `$` is the page. No error showed it. The browser test now edits a comment.
+  - The search for faults found seven more after all suites passed, and each repaired one has a test. `Handle` refused `{{with 0 | index .Rows}}`. A method ran for each row after `{{$root := .}}`. `Funcs` during a first page could stop the process. The random test drew none of these, so `TestFuzzVariables` (new) draws variables, brackets and scopes.
+  - A template that calls itself took 36 more allocations for each row, because each name in it asked for the value of the call again. Now it asks one time. `BenchmarkRecursiveUpdate` has 14,631 allocations, and Phase A had 20,591.
+  - A new parse node without a file gives an error with a wrong line. So Compile copies each new node from a small text that it adds to the file of the call.
 
 **Phase D: one function**
 - [ ] `/simplify` on the diff.
@@ -265,14 +271,20 @@ The number in brackets is the decision. The letter is the phase. The code of the
 - The space around a row that `{{continue}}` skips is on the page and not in the update (decision 22). Between inline elements a user can see it: `A B` on the page is `AB` after an update.
 - A `<title>` in a string of a script is no title, but only if the script has no action before the string.
 - `WithStaticPage` has no limit for a template that calls itself, other than the limit of Go.
+- A template that calls itself and gets the full state as its argument runs a method of `.` again in each call. `$.List` in it runs one time.
+- The check of names passes a method with a pointer receiver on a value that Go cannot change, such as a row of a map. The page then stops with Go's error, as before.
+- `Handle` refuses a shared template that asks for the type of its value, such as `{{if eq (typ .) "app.User"}}{{.Name}}{{end}}`, when a call gives it another type. Go shows such a page, because it reads the name only for the correct type. No app has one.
+- `Handle` examines the names one time for each type of state. If `Funcs` later gives a function another type of result, a wrong name in its result stops the page and not `Handle`.
+- A state method that gives a `reflect.Value`, and a function that takes one for `.`, do not get the same value as in Go.
 - `Funcs` on a clone changes the functions of all sessions, as before. Phase F removes `Funcs`.
 - Over HTTP, all tabs of one session share one server copy. M5 owns this.
 
 ## Contract
 
 ```go
-type Data struct { State, Dot any; Lvt *TemplateContext } // what a template reads
+type Data struct { State any; Lvt *TemplateContext }       // what a template reads
 func (d *Data) Call(name string) (reflect.Value, error)   // a method of the state, once for each update
+func (d *Data) CallFor(name, field string) (reflect.Value, error) // the same, for a name of a value that can be nil
 
 func (p *Program) Write(w io.Writer, data *Data) error           // the first page, no tree
 func (p *Program) Update(data *Data) (*TreeNode, string, error)  // the tree and the title
@@ -326,6 +338,7 @@ For all other templates, each message is the same, byte for byte.
 | `<body` or `<head` with an action directly after the name | no wrapper, or the wrapper at a wrong location | the live part from the rules `a` |
 | a second `<title>` in the head, for example in an `{{else}}` or in a string of a script | a wrong title in an update | the title that the browser shows |
 | the first of several page files is empty, and no file has a `{{define}}` | an empty page | the first file with text |
+| `{{$ := .X}}`, or `$` as the variable of a `{{with}}` or a `{{range}}` | `$` is the new value | the app does not start, with a clear message |
 | `{{template "a" $y := .X}}` | the app does not start | the app does not start, with a clear message |
 | a loop over a map with keys of different types | our sequence | the sequence of Go |
 | a template that calls itself more than 128 times | the page loads and has no updates | an error on the page too |

@@ -3,6 +3,7 @@ package livetemplate
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"html/template"
 	"os"
@@ -578,81 +579,24 @@ func TestTemplate_ExecuteUpdates_FlashWithoutConditional(t *testing.T) {
 	}
 }
 
-func TestTemplate_AriaInvalidHelper(t *testing.T) {
-	tmpl := Must(New("test"))
-	_, err := tmpl.Parse(`<div><input name="title" type="text" {{.lvt.AriaInvalid "title"}}></div>`)
-	if err != nil {
-		t.Fatalf("Parse() failed: %v", err)
-	}
-
-	type State struct{}
-
-	// With error — should output aria-invalid="true"
-	var buf bytes.Buffer
-	err = tmpl.Execute(&buf, State{}, map[string]string{"title": "Required"})
-	if err != nil {
-		t.Fatalf("Execute() failed: %v", err)
-	}
-	output := buf.String()
-	if !strings.Contains(output, `aria-invalid="true"`) {
-		t.Errorf("expected aria-invalid on input with error, got: %s", output)
-	}
-
-	// Without error — no aria-invalid
-	tmpl2 := Must(New("test2"))
-	tmpl2, _ = tmpl2.Parse(`<div><input name="title" type="text" {{.lvt.AriaInvalid "title"}}></div>`)
-	var buf2 bytes.Buffer
-	err = tmpl2.Execute(&buf2, State{}, map[string]string{})
-	if err != nil {
-		t.Fatalf("Execute() failed: %v", err)
-	}
-	output2 := buf2.String()
-	if strings.Contains(output2, "aria-invalid") {
-		t.Errorf("expected no aria-invalid without errors, got: %s", output2)
-	}
-}
-
-func TestTemplate_AriaInvalidNoDuplication(t *testing.T) {
-	// When template uses AriaInvalid helper AND HTTP auto-injection runs,
-	// aria-invalid should appear exactly once (not twice)
-	tmpl := Must(New("test"))
-	_, err := tmpl.Parse(`<div><input name="title" type="text" {{.lvt.AriaInvalid "title"}}></div>`)
-	if err != nil {
-		t.Fatalf("Parse() failed: %v", err)
-	}
-
-	type State struct{}
-
-	var buf bytes.Buffer
-	err = tmpl.Execute(&buf, State{}, map[string]string{"title": "Required"})
-	if err != nil {
-		t.Fatalf("Execute() failed: %v", err)
-	}
-	output := buf.String()
-	count := strings.Count(output, "aria-invalid")
-	if count != 1 {
-		t.Errorf("expected exactly 1 aria-invalid (no duplication), found %d in: %s", count, output)
-	}
-}
-
-func TestTemplate_AriaInvalidAutoInjection_HTTPPath(t *testing.T) {
-	// Execute adds aria-invalid for a form that is sent without JavaScript.
-	tmpl := Must(New("test"))
-	_, err := tmpl.Parse(`<div><input name="title" type="text"></div>`)
-	if err != nil {
-		t.Fatalf("Parse() failed: %v", err)
-	}
-
-	type State struct{}
-
-	var buf bytes.Buffer
-	err = tmpl.Execute(&buf, State{}, map[string]string{"title": "Required"})
-	if err != nil {
-		t.Fatalf("Execute() failed: %v", err)
-	}
-	output := buf.String()
-	if !strings.Contains(output, `aria-invalid="true"`) {
-		t.Errorf("expected auto-injected aria-invalid in HTTP response, got: %s", output)
+// TestAriaInvalidHelper: only the helper gives the attribute, on the page and in
+// an update. Core adds none by itself.
+func TestAriaInvalidHelper(t *testing.T) {
+	const page = `<input name="title" {{.lvt.AriaInvalid "title"}}><input name="other">`
+	for _, c := range []struct {
+		messages map[string]string
+		want     string
+	}{
+		{nil, `<input name="title" ><input name="other">`},
+		{map[string]string{"title": "Required", "other": "Required"}, `<input name="title" aria-invalid="true"><input name="other">`},
+	} {
+		got, update, pageErr, updateErr := pageAndUpdate(t, Must(Must(New("test")).Parse(page)), func() any { return struct{}{} }, c.messages)
+		if err := errors.Join(pageErr, updateErr); err != nil {
+			t.Fatal(err)
+		}
+		if got != c.want || update != c.want {
+			t.Errorf("the page is  %s\nan update is %s\nwant         %s", got, update, c.want)
+		}
 	}
 }
 

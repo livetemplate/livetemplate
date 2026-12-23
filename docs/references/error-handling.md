@@ -240,7 +240,7 @@ LiveTemplate provides template helpers for displaying errors.
 
 `AriaInvalid` outputs `aria-invalid="true"` when the field has an error, or nothing when it doesn't. `ErrorTag` renders `<small>error message</small>` or nothing. Together they replace the verbose `{{if .lvt.HasError}}...{{end}}` pattern.
 
-**Always use `AriaInvalid` in your templates.** It is required for WebSocket (JS) updates, which is the primary LiveTemplate use case. As a safety net, non-JS form submissions also get automatic `aria-invalid` injection on the HTTP response — but this is a progressive enhancement fallback, not a replacement for the template helper.
+**Always use `AriaInvalid` in your templates.** LiveTemplate does not add `aria-invalid` to a page by itself.
 
 `AriaDisabled` is for related UI elements that should appear disabled *because* errors exist — not for the errored field itself. A field with a validation error is still interactive (the user must fix it), so applying `aria-disabled` to it would incorrectly signal that the element cannot be used. It accepts multiple field names and returns `aria-disabled="true"` if any of them have errors:
 

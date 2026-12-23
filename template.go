@@ -100,6 +100,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -289,18 +290,14 @@ func (t *Template) Funcs(funcMap template.FuncMap) *Template {
 		return t
 	}
 
-	if t.funcs == nil {
-		t.funcs = make(template.FuncMap, len(funcMap))
-	}
-
-	for name, fn := range funcMap {
-		t.funcs[name] = fn
-	}
-
-	// Update the existing parsed template if one is available.
 	t.mu.Lock()
+	// Clones read the old map, so it does not change.
+	funcs := make(template.FuncMap, len(t.funcs)+len(funcMap))
+	maps.Copy(funcs, t.funcs)
+	maps.Copy(funcs, funcMap)
+	t.funcs = funcs
 	if t.program != nil {
-		t.program.SetFuncs(t.funcs)
+		t.program.SetFuncs(funcMap)
 	}
 	t.mu.Unlock()
 
@@ -1457,14 +1454,13 @@ func (t *Template) Execute(wr io.Writer, data interface{}, messages ...map[strin
 
 	m := t.metrics.Load()
 	start := m.Now()
-	dataMap := t.dataMap(data, msgMap)
 	var page bytes.Buffer
 	var out parse.Output
 	var err error
 	if t.config.StaticPage {
-		err = t.program.Write(&page, dataMap)
+		err = t.program.Write(&page, t.newData(data, msgMap))
 	} else {
-		out, err = t.program.First(&page, dataMap)
+		out, err = t.program.First(&page, t.newData(data, msgMap))
 	}
 	if err != nil {
 		m.ErrorEncountered()
@@ -1473,11 +1469,7 @@ func (t *Template) Execute(wr io.Writer, data interface{}, messages ...map[strin
 	if m != nil {
 		m.TemplateExecuted(time.Since(start))
 	}
-	html := page.String()
-	if fieldErrors := filterFieldErrors(msgMap); len(fieldErrors) > 0 {
-		html = build.InjectAriaInvalid(html, fieldErrors)
-	}
-	if err := t.sendResponse(wr, html); err != nil || t.config.StaticPage {
+	if _, err := wr.Write(page.Bytes()); err != nil || t.config.StaticPage {
 		return err
 	}
 	t.mu.Lock()
@@ -1545,7 +1537,7 @@ func (t *Template) executeUpdates(wr io.Writer, data interface{}, tr *updateTrac
 	}
 
 	// Phase 5: Send JSON tree response
-	return title, t.sendResponse(wr, tree)
+	return title, sendTree(wr, tree)
 }
 
 // =============================================================================
@@ -1598,9 +1590,12 @@ func (t *Template) newTitle(source string) *string {
 	return &title
 }
 
-// dataMap is what the template reads in one render.
-func (t *Template) dataMap(data any, messages map[string]string) any {
-	return context.BuildDataMap(data, messages, t.config.DevMode, t.uploadRegistry, t.program.Names, t.pending)
+// newData is what the template reads in one render.
+func (t *Template) newData(state any, messages map[string]string) *context.Data {
+	lvt := context.NewTemplateContext(messages, t.config.DevMode)
+	lvt.Pending = t.pending
+	lvt.SetUploadRegistry(t.uploadRegistry)
+	return context.NewData(state, lvt)
 }
 
 // =============================================================================
@@ -1667,6 +1662,18 @@ func (t *Template) Handle(controller interface{}, state State, opts ...HandleOpt
 	}
 	if t.config.StaticPage {
 		panic("Handle: a WithStaticPage template has no live wrapper; build the live page without it")
+	}
+	if t.program == nil {
+		panic("Handle: the template is not parsed")
+	}
+	// Each page reads a copy of what Inner points to: see cloneStateTyped.
+	value := reflect.Indirect(reflect.ValueOf(state.Inner()))
+	if !value.IsValid() {
+		panic("Handle: the state is nil - use AsState(&YourState{})")
+	}
+	inner := value.Interface()
+	if err := t.program.Prepare(t.newData(inner, nil)); err != nil {
+		panic(fmt.Sprintf("Handle: template %q does not fit its state:\n%v", t.name, err))
 	}
 
 	// Apply options
@@ -1896,7 +1903,7 @@ func WithEphemeralSweepTTL(ttl time.Duration) HandleOption {
 func (t *Template) buildTreeAndTitle(data interface{}, messages map[string]string, tr *updateTrace) (*treeNode, *string, error) {
 	m := t.metrics.Load()
 	start := m.Now()
-	out, err := t.program.Update(t.dataMap(data, messages), tr != nil)
+	out, err := t.program.Update(t.newData(data, messages), tr != nil)
 	if err != nil {
 		tr.failed("p0", err)
 		return nil, nil, err
@@ -1916,52 +1923,16 @@ func (t *Template) buildTreeAndTitle(data interface{}, messages map[string]strin
 	return changes, t.newTitle(out.Title), nil
 }
 
-// filterFieldErrors returns a map of only field errors (excludes flash messages).
-// Returns nil if there are no field errors.
-func filterFieldErrors(messages map[string]string) map[string]string {
-	if messages == nil {
-		return nil
-	}
-	var result map[string]string
-	for k, v := range messages {
-		if !strings.HasPrefix(k, context.FlashPrefix) {
-			if result == nil {
-				result = make(map[string]string)
-			}
-			result[k] = v
-		}
-	}
-	return result
-}
-
 // =============================================================================
 // Phase 5: Send - Response Writing
 // =============================================================================
 
-// sendResponse writes the response to the output writer.
-// This is the main entry point for Phase 5 (Send).
-// For Execute(): sends HTML
-// For ExecuteUpdates(): sends JSON tree
-func (t *Template) sendResponse(wr io.Writer, data interface{}) error {
-	// Check if data is a TreeNode (JSON response) or HTML string
-	switch v := data.(type) {
-	case *treeNode:
-		// Send JSON tree updates
-		jsonBytes, err := send.MarshalOrderedJSON(v)
-		if err != nil {
-			return fmt.Errorf("JSON encoding failed: %w", err)
-		}
-		_, err = wr.Write(jsonBytes)
-		return err
-	case string:
-		// Send HTML
-		_, err := wr.Write([]byte(v))
-		return err
-	case []byte:
-		// Send HTML bytes
-		_, err := wr.Write(v)
-		return err
-	default:
-		return fmt.Errorf("unsupported response type: %T", data)
+// sendTree writes a tree as JSON.
+func sendTree(wr io.Writer, tree *treeNode) error {
+	jsonBytes, err := send.MarshalOrderedJSON(tree)
+	if err != nil {
+		return fmt.Errorf("JSON encoding failed: %w", err)
 	}
+	_, err = wr.Write(jsonBytes)
+	return err
 }

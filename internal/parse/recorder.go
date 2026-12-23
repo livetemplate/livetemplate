@@ -3,9 +3,11 @@ package parse
 import (
 	"errors"
 	"fmt"
-	"html/template"
 	"io"
+	"reflect"
 	"strings"
+
+	"github.com/livetemplate/livetemplate/internal/context"
 )
 
 // Output is what one run of a page gives.
@@ -16,28 +18,42 @@ type Output struct {
 }
 
 // First writes the whole page to w, and also makes its tree.
-func (p *Program) First(w io.Writer, data any) (Output, error) {
-	r := &recorder{program: p, out: w}
-	if err := p.page.Execute(r, data); err != nil {
-		return Output{}, err
-	}
-	return r.output()
+func (p *Program) First(w io.Writer, data *context.Data) (Output, error) {
+	return p.run(data, &recorder{out: w})
 }
 
 // Write writes the whole page to w and makes no tree.
-func (p *Program) Write(w io.Writer, data any) error {
-	return p.page.Execute(&recorder{program: p, out: w, noTree: true}, data)
+func (p *Program) Write(w io.Writer, data *context.Data) error {
+	_, err := p.run(data, &recorder{out: w, noTree: true})
+	return err
 }
 
 // Update runs the title and the live part. html says that the caller wants
 // Output.HTML.
-func (p *Program) Update(data any, html bool) (Output, error) {
-	r := &recorder{program: p}
+func (p *Program) Update(data *context.Data, html bool) (Output, error) {
+	r := &recorder{}
 	if html {
 		r.html = &strings.Builder{}
 	}
-	if err := p.update.Execute(r, data); err != nil {
+	return p.run(data, r)
+}
+
+func (p *Program) run(data *context.Data, r *recorder) (Output, error) {
+	state := reflect.TypeOf(data.State)
+	page, err := p.of(state).page()
+	if err != nil {
 		return Output{}, err
+	}
+	r.page = page
+	part := page.whole
+	if r.out == nil {
+		part = page.update
+	}
+	if err := part.Execute(r, data); err != nil {
+		return Output{}, p.runError(err, state)
+	}
+	if r.noTree {
+		return Output{}, nil
 	}
 	return r.output()
 }
@@ -53,22 +69,19 @@ func (r *recorder) output() (Output, error) {
 	return out, nil
 }
 
-// SetFuncs replaces functions that the page calls.
-func (p *Program) SetFuncs(funcs template.FuncMap) { p.page.Funcs(funcs) }
-
 // recorder makes the tree of the live part from what html/template writes: a
 // text of the template, or else the value of a slot.
 type recorder struct {
-	program *Program
-	out     io.Writer // for the page, or nil
-	tree    *TreeNode
-	open    []frame
-	depth   int
-	text    *strings.Builder // of the open title, or of the open call in an attribute
-	nested  int              // the calls in an attribute that are open inside text
-	title   string
-	noTree  bool
-	html    *strings.Builder // what html/template wrote for the live part, or nil
+	page   *page
+	out    io.Writer // for the page, or nil
+	tree   *TreeNode
+	open   []frame
+	depth  int
+	text   *strings.Builder // of the open title, or of the open call in an attribute
+	nested int              // the calls in an attribute that are open inside text
+	title  string
+	noTree bool
+	html   *strings.Builder // what html/template wrote for the live part, or nil
 }
 
 // frame is a body or a list that has started.
@@ -83,7 +96,7 @@ type frame struct {
 func (r *recorder) Write(b []byte) (int, error) {
 	var t *text
 	if len(b) > 0 {
-		t = r.program.texts[&b[0]]
+		t = r.page.texts[&b[0]]
 	}
 	if t == nil || t.mark == static {
 		if len(r.open) > 0 {
@@ -111,8 +124,8 @@ func (r *recorder) marked(t *text) error {
 	// The first page has no frames, but the same limit as an update.
 	switch t.mark {
 	case openCall:
-		if r.depth++; r.depth > r.program.maxDepth {
-			return fmt.Errorf("recursive template exceeded the maximum invocation depth of %d (possible infinite recursion in the data; raise the limit with WithMaxTemplateDepth if the nesting is legitimately deeper)", r.program.maxDepth)
+		if r.depth++; r.depth > r.page.maxDepth {
+			return fmt.Errorf("recursive template exceeded the maximum invocation depth of %d (possible infinite recursion in the data; raise the limit with WithMaxTemplateDepth if the nesting is legitimately deeper)", r.page.maxDepth)
 		}
 	case closeCall:
 		r.depth--

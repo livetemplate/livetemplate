@@ -1548,10 +1548,7 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 
 		// Browser: return initial HTML page
-		err := h.config.Template.Execute(w, connSt.state, connSt.getMessages())
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-		}
+		writePage(w, h.config.Template, connSt.state, connSt.getMessages())
 		return
 	}
 
@@ -1931,21 +1928,9 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 		// Non-JS client: return HTML response using POST-Redirect-GET pattern
 		if connSt.hasErrors() {
 			// Validation errors: re-render page with errors inline (no redirect)
-			// Write to buffer first to handle template errors gracefully
-			var buf bytes.Buffer
 			messages := connSt.getMessages()
-			if err := httpTmpl.Execute(&buf, connSt.state, messages); err != nil {
-				slog.Error("Template execution failed",
-					slog.String("component", "live_handler"),
-					slog.Any("error", err))
-				http.Error(w, "An error occurred rendering the page. Please try again.", http.StatusInternalServerError)
+			if !writePage(w, httpTmpl, connSt.state, messages) {
 				return
-			}
-			w.Header().Set("Content-Type", "text/html; charset=utf-8")
-			if _, err := w.Write(buf.Bytes()); err != nil {
-				slog.Warn("Failed to write validation error response",
-					slog.String("component", "live_handler"),
-					slog.Any("error", err))
 			}
 			// Flash messages are preserved so they show in the re-rendered page,
 			// and every message is kept for the page's WebSocket connect.
@@ -1978,12 +1963,38 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 	}, tr)
 }
 
+// writePage answers a request with the full page, or with an error if the page has
+// one. A browser that is gone is no error of the page.
+func writePage(w http.ResponseWriter, tmpl *Template, state any, messages map[string]string) bool {
+	var page bytes.Buffer
+	if err := tmpl.Execute(&page, state, messages); err != nil {
+		renderFailed(w, err)
+		return false
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	if _, err := w.Write(page.Bytes()); err != nil {
+		slog.Warn("Failed to write the page",
+			slog.String("component", "live_handler"),
+			slog.Any("error", err))
+	}
+	return true
+}
+
+// renderFailed answers a request whose page has an error. The error has names and
+// values of the app, so only the server log gets it.
+func renderFailed(w http.ResponseWriter, err error) {
+	slog.Error("Template execution failed",
+		slog.String("component", "live_handler"),
+		slog.Any("error", err))
+	http.Error(w, "An error occurred rendering the page. Please try again.", http.StatusInternalServerError)
+}
+
 // writeUpdate answers an HTTP request of the client with an update.
 func (h *liveHandler) writeUpdate(w http.ResponseWriter, tmpl *Template, connSt *connState, meta *ResponseMetadata, tr *updateTrace) {
 	var buf bytes.Buffer
 	msg, err := h.renderUpdate(&buf, tmpl, connSt.state, connSt.getMessages(), meta, tr)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		renderFailed(w, err)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")

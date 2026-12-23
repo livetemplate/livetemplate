@@ -89,7 +89,7 @@
      "d": {
       "Source": "example",
       "Value": [
-       {"Rule": "d2", "At": "Page", "Applied": true, "Because": "State is a struct.", "Code": {"File": "internal/context/data.go", "Func": "buildDataMapWithContext"}}
+       {"Rule": "d2", "At": "Page", "Applied": true, "Because": "State is a struct.", "Code": {"File": "internal/context/data.go", "Func": "NewData"}}
       ]
      }
     }
@@ -672,7 +672,7 @@
      "d": {
       "Source": "example",
       "Value": [
-       {"Rule": "d2", "At": "Page", "Applied": true, "Because": "State is a struct.", "Code": {"File": "internal/context/data.go", "Func": "buildDataMapWithContext"}}
+       {"Rule": "d2", "At": "Page", "Applied": true, "Because": "State is a struct.", "Code": {"File": "internal/context/data.go", "Func": "NewData"}}
       ]
      }
     }
@@ -1332,7 +1332,7 @@
      "d": {
       "Source": "example",
       "Value": [
-       {"Rule": "d2", "At": "Page", "Applied": true, "Because": "State is a struct.", "Code": {"File": "internal/context/data.go", "Func": "buildDataMapWithContext"}}
+       {"Rule": "d2", "At": "Page", "Applied": true, "Because": "State is a struct.", "Code": {"File": "internal/context/data.go", "Func": "NewData"}}
       ]
      }
     }
@@ -2012,7 +2012,7 @@
      "d": {
       "Source": "example",
       "Value": [
-       {"Rule": "d2", "At": "Page", "Applied": true, "Because": "State is a struct.", "Code": {"File": "internal/context/data.go", "Func": "buildDataMapWithContext"}}
+       {"Rule": "d2", "At": "Page", "Applied": true, "Because": "State is a struct.", "Code": {"File": "internal/context/data.go", "Func": "NewData"}}
       ]
      }
     }
@@ -2680,7 +2680,7 @@
      "d": {
       "Source": "example",
       "Value": [
-       {"Rule": "d2", "At": "Page", "Applied": true, "Because": "State is a struct.", "Code": {"File": "internal/context/data.go", "Func": "buildDataMapWithContext"}}
+       {"Rule": "d2", "At": "Page", "Applied": true, "Because": "State is a struct.", "Code": {"File": "internal/context/data.go", "Func": "NewData"}}
       ]
      }
     }

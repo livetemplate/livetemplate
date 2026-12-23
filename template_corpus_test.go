@@ -191,7 +191,9 @@ func (p corpusPage) firstTrees(components *template.Template) error {
 		if err != nil {
 			return err
 		}
-		if !sameLive(hideAddresses(want.String()), hideAddresses(html)) {
+		// A component that prints the whole state must not show lvt.
+		page := strings.ReplaceAll(hideAddresses(want.String()), " lvt:ADDRESS", "")
+		if !sameLive(page, hideAddresses(html)) {
 			return fmt.Errorf("data %s\nhtml/template: %s\nthe tree:      %s", mustJSON(data), want.String(), html)
 		}
 	}

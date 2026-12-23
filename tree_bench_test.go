@@ -32,7 +32,7 @@ func BenchmarkUserJourney(b *testing.B) {
 			} else {
 				// Each step builds from the program the template stored, as
 				// an app's updates do. BenchmarkParse measures the parse.
-				out, _ := tmpl.program.Update(state, false)
+				out, _ := tmpl.program.Update(tmpl.newData(state, nil), false)
 				newTree := out.Tree
 				tmpl.compareTreesAndGetChanges(tmpl.lastTree, newTree)
 				tmpl.lastTree = newTree

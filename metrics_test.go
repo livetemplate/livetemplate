@@ -13,7 +13,8 @@ import (
 
 // MetricsTestState is a simple test state
 type MetricsTestState struct {
-	Value int
+	Title, Name string
+	Value       int
 }
 
 // MetricsTestController is an empty controller for metrics tests

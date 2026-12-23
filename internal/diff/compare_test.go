@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/livetemplate/livetemplate/internal/context"
 	"github.com/livetemplate/livetemplate/internal/parse"
 )
 
@@ -29,11 +30,7 @@ func buildTree(t testing.TB, src string, data any) *TreeNode {
 	if err != nil {
 		t.Fatal(err)
 	}
-	fields := map[string]any{}
-	if p, ok := data.(page); ok {
-		fields = map[string]any{"Title": p.Title, "On": p.On, "List": p.List, "Other": p.Other}
-	}
-	out, err := program.Update(fields, false)
+	out, err := program.Update(context.NewData(data, nil), false)
 	if err != nil {
 		t.Fatal(err)
 	}

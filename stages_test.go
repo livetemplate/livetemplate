@@ -5,10 +5,11 @@ import (
 	"html/template"
 	"testing"
 
+	lvtcontext "github.com/livetemplate/livetemplate/internal/context"
 	"github.com/livetemplate/livetemplate/internal/parse"
 )
 
-// treeOf compiles a template and makes its tree. The template reads data itself.
+// treeOf compiles a template and makes its tree.
 func treeOf(text string, data any, funcs ...template.FuncMap) (*treeNode, error) {
 	var opts parse.Options
 	if len(funcs) > 0 {
@@ -18,14 +19,14 @@ func treeOf(text string, data any, funcs ...template.FuncMap) (*treeNode, error)
 	if err != nil {
 		return nil, err
 	}
-	out, err := p.Update(data, false)
+	out, err := p.Update(lvtcontext.NewData(data, nil), false)
 	return out.Tree, err
 }
 
 // firstTree makes the first tree of a page, and keeps it as the server copy.
 func firstTree(t testing.TB, tmpl *Template, data any) *treeNode {
 	t.Helper()
-	out, err := tmpl.program.Update(data, false)
+	out, err := tmpl.program.Update(lvtcontext.NewData(data, nil), false)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -6,10 +6,13 @@ import (
 	"fmt"
 	"html/template"
 	"io"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/livetemplate/livetemplate/internal/context"
 )
 
 type markState struct {
@@ -56,7 +59,7 @@ func TestMarkValues(t *testing.T) {
 						}
 						d := markState{V: v, Any: value, T: on, L: l, Next: &markState{V: v}}
 						want := stdlibRender(t, text, d, nil)
-						out, err := p.Update(d, true)
+						out, err := p.Update(dataOf(d), true)
 						if err != nil {
 							t.Fatalf("%s %.20q: %v", text, v, err)
 						}
@@ -85,7 +88,11 @@ func TestSlotCount(t *testing.T) {
 			t.Fatal(err)
 		}
 		shapes := map[*shape]bool{}
-		for _, known := range p.texts {
+		page, err := p.of(reflect.TypeOf(dataOf(d).State)).page()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, known := range page.texts {
 			if known.body != nil {
 				shapes[known.body] = true
 			}
@@ -98,7 +105,7 @@ func TestSlotCount(t *testing.T) {
 				}
 				right := s.statics
 				s.statics = append(slices.Clone(right), "")[:len(right)+by]
-				out, err := p.Update(d, false)
+				out, err := p.Update(dataOf(d), false)
 				s.statics = right
 				if tried++; err == nil || !strings.Contains(err.Error(), "internal: html/template wrote") || out.Tree != nil {
 					t.Errorf("%s: %d slots and not %d: tree %v, error %v", text, s.slots()+by, s.slots(), out.Tree, err)
@@ -108,7 +115,7 @@ func TestSlotCount(t *testing.T) {
 		if tried == 0 {
 			t.Errorf("%s: no body was changed", text)
 		}
-		if _, err := p.Update(d, false); err != nil {
+		if _, err := p.Update(dataOf(d), false); err != nil {
 			t.Errorf("%s after the errors: %v", text, err)
 		}
 	}
@@ -131,7 +138,7 @@ func TestSkippedRowKeepsKeys(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			out, err := p.Update(d, false)
+			out, err := p.Update(dataOf(d), false)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -178,9 +185,9 @@ func TestDepthLimit(t *testing.T) {
 			}
 			for _, depth := range []int{max - 1, max, max + 1, max + 2} {
 				d := nested(depth)
-				_, first := p.First(io.Discard, d)
-				write := p.Write(io.Discard, d)
-				_, update := p.Update(d, false)
+				_, first := p.First(io.Discard, dataOf(d))
+				write := p.Write(io.Discard, dataOf(d))
+				_, update := p.Update(dataOf(d), false)
 				if (first == nil) != (update == nil) || (write == nil) != (update == nil) {
 					t.Errorf("%s, depth %d of %d: page %v, page without a tree %v, update %v", page, depth, max, first, write, update)
 				}
@@ -205,7 +212,7 @@ func TestDepthLimitInText(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for name, err := range map[string]error{"page": p.Write(io.Discard, endless), "update": func() error { _, err := p.Update(endless, false); return err }()} {
+		for name, err := range map[string]error{"page": p.Write(io.Discard, context.NewData(endless, nil)), "update": func() error { _, err := p.Update(dataOf(endless), false); return err }()} {
 			if err == nil || !strings.Contains(err.Error(), "exceeded maximum template depth") {
 				t.Errorf("%s, %s: %v", page, name, err)
 			}
@@ -237,11 +244,11 @@ func TestErrorsLeaveNothing(t *testing.T) {
 		wg.Go(func() {
 			for range 50 {
 				for _, l := range []string{"error", "panic"} {
-					if out, err := p.Update(markState{L: []string{"x", l}}, false); err == nil || out.Tree != nil {
+					if out, err := p.Update(dataOf(markState{L: []string{"x", l}}), false); err == nil || out.Tree != nil {
 						t.Errorf("%s: tree %v, error %v", l, out.Tree, err)
 					}
 				}
-				out, err := p.Update(good, i%2 == 0)
+				out, err := p.Update(dataOf(good), i%2 == 0)
 				if err != nil {
 					t.Error(err)
 					return
@@ -251,7 +258,7 @@ func TestErrorsLeaveNothing(t *testing.T) {
 					t.Errorf("tree %q, want %q", html, want)
 				}
 				var page bytes.Buffer
-				if err := p.Write(&page, good); err != nil || page.String() != want+"</div>" {
+				if err := p.Write(&page, dataOf(good)); err != nil || page.String() != want+"</div>" {
 					t.Errorf("page %q, %v", page.String(), err)
 				}
 			}
@@ -271,7 +278,7 @@ func TestCallsOnce(t *testing.T) {
 	if len(calls) > 0 {
 		t.Errorf("Compile called %q", calls)
 	}
-	if _, err := p.Update(markState{L: []string{"x", "y"}}, true); err != nil {
+	if _, err := p.Update(dataOf(markState{L: []string{"x", "y"}}), true); err != nil {
 		t.Fatal(err)
 	}
 	if want := []string{"a", "b", "c", "x", "y"}; !slices.Equal(calls, want) {
