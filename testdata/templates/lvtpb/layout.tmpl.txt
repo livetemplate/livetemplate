@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="{{.Lang}}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>{{block "title" .}}App{{end}}</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@picocss/pico@2.0.6/css/pico.min.css">
+  <link rel="stylesheet" href="{{lvtClientStyleURL}}">
+  <script defer src="{{lvtClientScriptURL}}"></script>
+</head>
+<body>
+  <main class="container">
+    <nav>
+      <ul><li><a href="/"><strong>{{template "title" .}}</strong></a></li></ul>
+      <ul>
+        {{if and .Auth (not .Guest)}}{{/* a guest has no account: it shows as signed out */}}
+        <li><a href="/account" data-testid="auth-email">{{.Auth.email}}</a></li>
+        <li><form method="post" action="/signout" lvt-form:no-intercept style="margin:0"><button class="secondary outline">{{.Text.nav_sign_out}}</button></form></li>
+        {{else}}
+        <li><a href="/signin">{{.Text.nav_sign_in}}</a></li>
+        {{end}}
+        {{if .Languages}}<li><form method="post" action="/lang" lvt-form:no-intercept style="margin:0" aria-label="{{.Text.lang_label}}">
+          <input type="hidden" name="back" value="{{.Path}}">
+          {{range .Languages}}<button name="to" value="{{.}}" class="secondary {{if ne . $.Lang}}outline{{end}}" aria-pressed="{{eq . $.Lang}}" data-testid="lang-{{.}}">{{.}}</button>{{end}}
+        </form></li>{{end}}
+      </ul>
+    </nav>
+    {{.lvt.FlashTag "error"}}
+    {{.lvt.FlashTag "success"}}
+    {{template "page" .}}
+  </main>
+</body>
+</html>

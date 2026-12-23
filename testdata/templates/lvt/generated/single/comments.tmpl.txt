@@ -1,0 +1,66 @@
+{{/* Embedded Comments section — rendered within parent's detail page */}}
+
+{{define "comments:section"}}
+<div id="comments-section" style="margin-top: 2rem; border-top: 1px solid #e5e7eb; padding-top: 1.5rem;">
+  <h3 style="font-size: 1.25rem; font-weight: 600; margin-bottom: 1rem;">Comments ({{.TotalCount}})</h3>
+
+  {{/* Add Form */}}
+  {{template "comments:addForm" .}}
+
+  {{/* List */}}
+  {{template "comments:list" .}}
+</div>
+{{end}}
+
+{{define "comments:addForm"}}
+<div style="margin-bottom: 1.5rem; padding: 1rem; border: 1px solid #e5e7eb; border-radius: 0.5rem; background: #f9fafb;">
+  <form name="comment_add">
+    <div style="display: flex; gap: 0.75rem; align-items: flex-end; flex-wrap: wrap;">
+      <div style="flex: 1; min-width: 120px;">
+        <label style="display: block; font-size: 0.875rem; font-weight: 500; margin-bottom: 0.25rem;">Body</label>
+        <textarea name="body" rows="2" required style="width: 100%; padding: 0.5rem; border: 1px solid #d1d5db; border-radius: 0.375rem;"></textarea>
+      </div>
+      <div>
+        <button type="submit" lvt-form:disable-with="Adding..." style="padding: 0.5rem 1rem; background: #2563eb; color: white; border: none; border-radius: 0.375rem; cursor: pointer;">
+          Add Comment
+        </button>
+      </div>
+    </div>
+  </form>
+</div>
+{{end}}
+
+{{define "comments:list"}}
+{{if gt (len .Items) 0}}
+<div style="display: flex; flex-direction: column; gap: 0.5rem;">
+  {{range .Items}}
+  <div data-key="{{.ID}}" style="display: flex; align-items: center; gap: 0.75rem; padding: 0.75rem 1rem; border: 1px solid #e5e7eb; border-radius: 0.375rem; background: white;">
+    {{if and $.EditingItemID (eq $.EditingItemID .ID)}}
+      {{/* Inline edit form */}}
+      <form name="comment_update" style="display: flex; align-items: center; gap: 0.75rem; flex: 1; flex-wrap: wrap;">
+        <input type="hidden" name="id" value="{{.ID}}">
+        <div style="flex: 1; min-width: 120px;">
+          <textarea name="body" rows="2" required style="width: 100%; padding: 0.375rem; border: 1px solid #d1d5db; border-radius: 0.25rem;">{{$.EditingItem.Body}}</textarea>
+        </div>
+        <button type="submit" style="padding: 0.375rem 0.75rem; background: #16a34a; color: white; border: none; border-radius: 0.25rem; cursor: pointer;">Save</button>
+        <button type="button" lvt-on:click="comment_cancel_edit" style="padding: 0.375rem 0.75rem; background: #6b7280; color: white; border: none; border-radius: 0.25rem; cursor: pointer;">Cancel</button>
+      </form>
+    {{else}}
+      {{/* Display mode */}}
+      <div style="flex: 1;">
+        {{.Body}}
+      </div>
+      <button name="comment_edit" data-id="{{.ID}}" style="padding: 0.25rem 0.5rem; font-size: 0.875rem; background: #e5e7eb; border: none; border-radius: 0.25rem; cursor: pointer;">
+        Edit
+      </button>
+      <button name="comment_delete" data-id="{{.ID}}" style="padding: 0.25rem 0.5rem; font-size: 0.875rem; background: #fee2e2; color: #dc2626; border: none; border-radius: 0.25rem; cursor: pointer;">
+        Delete
+      </button>
+    {{end}}
+  </div>
+  {{end}}
+</div>
+{{else}}
+<p style="color: #6b7280; font-style: italic;">No commentss yet. Add one above.</p>
+{{end}}
+{{end}}

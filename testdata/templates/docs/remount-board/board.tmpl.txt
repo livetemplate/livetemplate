@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="color-scheme" content="light dark">
+    <title>Status board</title>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@picocss/pico@2/css/pico.min.css">
+    <link rel="stylesheet" href="{{lvtClientStyleURL}}">
+    <script defer src="{{lvtClientScriptURL}}"></script>
+</head>
+<body>
+    <main class="container">
+        <h1>Board: <span id="board">{{.Board}}</span></h1>
+        <table id="services">
+            <thead><tr><th scope="col">Service</th><th scope="col">Status</th></tr></thead>
+            <tbody>
+                {{range .Services}}
+                <tr data-key="{{.Name}}"><td>{{.Name}}</td><td class="status" data-status="{{.Status}}">{{.Status}}</td></tr>
+                {{end}}
+            </tbody>
+        </table>
+        <small>Change a status on the admin page. Every open page of this board updates, and pages of the other board get nothing.</small>
+    </main>
+</body>
+</html>

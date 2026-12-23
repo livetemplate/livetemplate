@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="color-scheme" content="light dark">
+    <title>Upload limits</title>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@picocss/pico@2/css/pico.min.css">
+    <link rel="stylesheet" href="{{lvtClientStyleURL}}">
+    <script defer src="{{lvtClientScriptURL}}"></script>
+</head>
+<body>
+    <main class="container">
+        <h1>Upload limits</h1>
+        <article>
+            <header>Admin</header>
+            <form method="POST" name="setLimit">
+                <fieldset role="group">
+                    <select id="kb" name="kb" aria-label="Largest file">
+                        <option value="10" {{if eq .LimitKB 10}}selected{{end}}>10 KB</option>
+                        <option value="100" {{if eq .LimitKB 100}}selected{{end}}>100 KB</option>
+                    </select>
+                    <button type="submit">Set limit</button>
+                </fieldset>
+                {{.lvt.ErrorTag "kb"}}
+            </form>
+            <p>Largest file: <strong id="limit">{{.LimitKB}} KB</strong></p>
+        </article>
+        <form method="POST" name="save" enctype="multipart/form-data">
+            <label for="doc">File
+                <input type="file" id="doc" name="doc">
+            </label>
+            {{if .lvt.HasUploadError "doc"}}<p id="upload-error"><mark>{{.lvt.UploadError "doc"}}</mark></p>{{end}}
+            <button type="submit">Upload</button>
+        </form>
+        {{if .Received}}<p id="received">{{.Received}}</p>{{end}}
+    </main>
+</body>
+</html>

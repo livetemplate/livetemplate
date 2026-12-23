@@ -1,0 +1,12 @@
+{{define "title"}}{{if .CodeFor}}{{.Text.signin_title}}{{else}}{{.Text.code_title}}{{end}}{{end}}
+{{define "page"}}
+<article>
+  <h1>{{template "title" .}}</h1>
+  {{if .CodeFor}}<p>{{.Text.code_for}} <strong>{{.CodeFor}}</strong></p>{{else}}<p>{{.Text.code_hint}}</p>{{end}}
+  <form method="post" lvt-form:no-intercept>
+    {{if not .CodeFor}}<label>{{.Text.code}} <input name="code" inputmode="numeric" autocomplete="one-time-code" required></label>{{end}}
+    <button name="sign-in-code">{{.Text.signin_button}}</button>
+  </form>
+  <p><a href="/signin">{{.Text.start_again}}</a></p>
+</article>
+{{end}}

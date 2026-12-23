@@ -1,0 +1,74 @@
+{{define "lvt:menu:default:v1"}}
+{{$c := .}}
+<style>[data-menu]:not(.open) [data-menu-panel]{display:none}</style>
+<div class="{{$c.Styles.Root}}" data-menu="{{$c.ID}}"
+     lvt-el:removeClass:on:click-away="open">
+  <button
+    type="button"
+    class="{{$c.Styles.TriggerBtn}}"
+    lvt-el:toggleClass:on:click="open" data-lvt-target="closest:[data-menu]"
+    aria-haspopup="true"
+  >
+    {{if $c.TriggerIcon}}<span>{{$c.TriggerIcon}}</span>{{end}}
+    {{if $c.Trigger}}{{$c.Trigger}}{{else}}Menu{{end}}
+    <svg class="{{$c.Styles.TriggerIcon}}" viewBox="0 0 20 20" fill="currentColor">
+      <path fill-rule="evenodd" d="M5.293 7.293a1 1 0 011.414 0L10 10.586l3.293-3.293a1 1 0 111.414 1.414l-4 4a1 1 0 01-1.414 0l-4-4a1 1 0 010-1.414z" clip-rule="evenodd" />
+    </svg>
+  </button>
+
+  <div
+    class="{{$c.Styles.Panel}} {{$c.PositionClass}}"
+    data-menu-panel
+    role="menu"
+    aria-orientation="vertical"
+  >
+    <div class="{{$c.Styles.PanelInner}}">
+      {{range $index, $item := $c.Items}}
+      {{if $item.IsDivider}}
+      <hr class="{{$c.Styles.Divider}}" />
+      {{else if $item.IsHeader}}
+      <div class="{{$c.Styles.SectionHeader}}">
+        {{$item.Label}}
+      </div>
+      {{else}}
+      {{if $item.IsLink}}
+      <a
+        href="{{$item.Href}}"
+        {{if $item.Target}}target="{{$item.Target}}"{{end}}
+        class="{{$c.Styles.Item}} {{or $c.ItemClass $item}}"
+        role="menuitem"
+        {{if $item.Disabled}}aria-disabled="true"{{end}}
+      >
+      {{else}}
+      <button
+        type="button"
+        class="{{$c.Styles.Item}} w-full text-left {{or $c.ItemClass $item}}"
+        role="menuitem"
+        {{if not $item.Disabled}}
+        name="select_{{$c.ID}}"
+        data-item="{{$item.ID}}"
+        {{end}}
+        {{if $item.Disabled}}disabled aria-disabled="true"{{end}}
+      >
+      {{end}}
+        <span class="flex items-center gap-2">
+          {{if $item.HasIcon}}<span class="{{$c.Styles.ItemIcon}}">{{$item.Icon}}</span>{{end}}
+          <span>{{$item.Label}}</span>
+        </span>
+        <span class="flex items-center gap-2">
+          {{if $item.HasBadge}}
+          <span class="{{$c.Styles.Badge}} {{or $c.BadgeClass $item.BadgeColor}}">
+            {{$item.Badge}}
+          </span>
+          {{end}}
+          {{if $item.HasShortcut}}
+          <span class="{{$c.Styles.Shortcut}}">{{$item.Shortcut}}</span>
+          {{end}}
+        </span>
+      {{if $item.IsLink}}</a>{{else}}</button>{{end}}
+      {{end}}
+      {{end}}
+    </div>
+  </div>
+</div>
+{{end}}

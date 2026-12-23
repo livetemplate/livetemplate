@@ -1,0 +1,14 @@
+{{define "content"}}
+<article>
+    <h3>Multi-User Sync</h3>
+    <p><small>Mount subscribes each connection to the <code>patterns/multi-user-sync</code> topic. <code>Increment</code> updates the shared counter, then publishes <code>RefreshCounter</code> to that topic, so every other connection reloads the count from the controller.</small></p>
+
+    <p>Counter: <strong>{{.Counter}}</strong></p>
+
+    <form method="POST">
+        <button name="increment">Increment</button>
+    </form>
+
+    <p><small><strong>Try:</strong> Open this page in a second tab or another browser. Click Increment in either one, and the other follows.</small></p>
+</article>
+{{end}}

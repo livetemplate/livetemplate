@@ -1,0 +1,12 @@
+{{define "title"}}{{.Text.email_change_title}}{{end}}
+{{define "page"}}
+<article>
+  <h1>{{.Text.email_change_title}}</h1>
+  <p>{{.Text.email_change_hint}}</p>
+  <form method="post" lvt-form:no-intercept>
+    <label>{{.Text.password}} <input type="password" name="password" autocomplete="current-password" required {{.lvt.AriaInvalid "password"}}></label>
+    {{.lvt.ErrorTag "password"}}
+    <button name="confirm-email-change">{{.Text.change_email}}</button>
+  </form>
+</article>
+{{end}}

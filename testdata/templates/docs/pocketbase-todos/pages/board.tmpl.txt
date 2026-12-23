@@ -1,0 +1,8 @@
+{{define "title"}}Board{{end}}
+{{define "page"}}
+<h1>Board</h1>
+<ul id="board">
+  {{range .Live.board}}<li data-key="{{.id}}">{{.title}} · {{with .expand}}{{with .owner}}{{.name}}{{end}}{{end}}</li>{{end}}
+</ul>
+{{if index .More "board"}}<form method="post"><input type="hidden" name="list" value="board"><button name="show-more">Show more</button></form>{{end}}
+{{end}}

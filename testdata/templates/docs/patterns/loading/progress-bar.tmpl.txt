@@ -1,0 +1,25 @@
+{{define "content"}}
+<article>
+    <h3>Progress Bar</h3>
+    <p><small>A background goroutine ticks progress from 10% to 100% via WebSocket pushes — no polling.</small></p>
+    {{if or .Running .Done}}
+    <progress value="{{.Progress}}" max="100"></progress>
+    <p><small>{{.Progress}}% complete</small></p>
+    {{end}}
+    {{if .Done}}
+    {{/* FlashTag lives inside the .Done branch. Over a WebSocket a flash
+         stays until ctx.ClearFlash or its FlashExpiry removes it (over HTTP
+         it lasts one response). Outside this branch, "Job complete" could
+         still show after Run Again starts the next job. Inside it, the
+         flash renders only beside a finished bar. */}}
+    {{.lvt.FlashTag "success"}}
+    <form method="POST">
+        <button name="start">Run Again</button>
+    </form>
+    {{else if not .Running}}
+    <form method="POST">
+        <button name="start">Start Job</button>
+    </form>
+    {{end}}
+</article>
+{{end}}

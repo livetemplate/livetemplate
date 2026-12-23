@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="light dark">
+    <title>Read an update</title>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@picocss/pico@2/css/pico.min.css">
+    <link rel="stylesheet" href="{{lvtClientStyleURL}}">
+    <script defer src="{{lvtClientScriptURL}}"></script>
+</head>
+<body>
+    <main class="container">
+        <ul id="rows">
+            {{range .Rows}}
+            <li data-key="{{.ID}}">{{.Name}}</li>
+            {{end}}
+        </ul>
+        <p>
+            <button name="rename">Rename a row</button>
+            <button name="move">Move a row</button>
+            <button name="remove">Remove a row</button>
+            <button name="nothing" class="secondary">Change nothing</button>
+            <button name="reset" class="outline">Start again</button>
+        </p>
+        {{if .Record}}
+        <h2>The message</h2>
+        <pre id="message">{{.Message}}</pre>
+        <h2>The record</h2>
+        <pre id="record">{{.Record}}</pre>
+        {{else}}
+        <p id="hint">Click a button to see the update that it makes.</p>
+        {{end}}
+    </main>
+</body>
+</html>

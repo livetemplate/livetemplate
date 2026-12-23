@@ -1,0 +1,2 @@
+{{define "title"}}Hello{{end}}
+{{define "page"}}<p id="hello">{{.Text.hello}}</p>{{end}}

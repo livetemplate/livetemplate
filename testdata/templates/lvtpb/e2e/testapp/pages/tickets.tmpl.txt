@@ -1,0 +1,10 @@
+{{define "title"}}Tickets{{end}}
+{{define "page"}}
+<h1>Tickets</h1>
+{{.lvt.ErrorTag "_general"}}
+<form method="post" lvt-form:no-intercept><button name="take-number" id="take">Take a number</button></form>
+<ul id="tickets">
+  {{range .Live.tickets}}<li data-key="{{.id}}">{{.number}}</li>{{end}}
+</ul>
+<p id="who">{{with .Auth}}{{.collectionName}}{{else}}nobody{{end}}</p>
+{{end}}

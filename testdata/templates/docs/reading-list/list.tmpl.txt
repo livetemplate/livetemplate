@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Reading list</title>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@picocss/pico@2/css/pico.min.css">
+    <link rel="stylesheet" href="{{lvtClientStyleURL}}">
+    <script defer src="{{lvtClientScriptURL}}"></script>
+</head>
+<body>
+    <main class="container">
+        <form method="POST">
+            <input name="title" placeholder="Add a book" required {{.lvt.AriaInvalid "title"}}>
+            <button name="add">Add</button>
+            {{.lvt.ErrorTag "title"}}
+        </form>
+        <input type="search" name="q" placeholder="Search the list" value="{{.Query}}"
+               lvt-on:input="search" lvt-mod:debounce="300">
+        <ul class="books">
+            {{range .Shown}}<li>{{.}}</li>{{end}}
+        </ul>
+    </main>
+</body>
+</html>

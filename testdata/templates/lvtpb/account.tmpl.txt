@@ -1,0 +1,22 @@
+{{define "title"}}{{.Text.account_title}}{{end}}
+{{define "page"}}
+<article>
+  <h1>{{.Text.account_title}}</h1>
+  {{with .Auth}}
+  <p>{{$.Text.account_email}} <strong data-testid="account-email">{{.email}}</strong>{{if not .verified}} <small data-testid="not-verified">{{$.Text.not_verified}}</small>{{end}}</p>
+  {{if not .verified}}
+  <form method="post" lvt-form:no-intercept>
+    <button name="send-verification" class="secondary">{{$.Text.send_verification}}</button>
+  </form>
+  {{end}}
+  <form method="post" lvt-form:no-intercept>
+    <label>{{$.Text.new_email}} <input type="email" name="newEmail" autocomplete="email" required {{$.lvt.AriaInvalid "newEmail"}}></label>
+    {{$.lvt.ErrorTag "newEmail"}}
+    <button name="change-email">{{$.Text.change_email}}</button>
+  </form>
+  <p><a href="/forgot-password">{{$.Text.change_password}}</a></p>
+  {{else}}
+  <p><a href="/signin">{{.Text.nav_sign_in}}</a> {{.Text.account_sign_in_first}}</p>
+  {{end}}
+</article>
+{{end}}

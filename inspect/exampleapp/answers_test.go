@@ -504,7 +504,7 @@ func checkRecorded(t *testing.T, r inspect.Record, s Step, prev *Step, notRecord
 		"click":  click,
 		"up":     up,
 		"action": action,
-		"data":   obj{"Names": s.State},
+		"data":   obj{"Names": obj{"Title": s.State.Title, "Todos": s.State.Todos}},
 		"build":  obj{"Tree": s.FullTree},
 		"diff":   obj{"Old": serverCopy, "Changes": msg.Tree},
 		"encode": obj{"Bytes": out["Bytes"], "Message": out["Message"]},

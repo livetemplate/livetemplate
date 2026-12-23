@@ -1,0 +1,7 @@
+{{define "title"}}Code {{.Params.code}}{{end}}
+{{define "page"}}
+<h1 id="code">{{.Params.code}}</h1>
+<ul id="coded">{{range .Live.coded}}<li data-key="{{.id}}">{{.title}}</li>{{end}}</ul>
+<a id="about" href="/{{.Params.code}}/about">About</a>
+<form method="post"><input type="hidden" name="n" value="1" id="n"><button id="touch" name="touch">Touch</button></form>
+{{end}}

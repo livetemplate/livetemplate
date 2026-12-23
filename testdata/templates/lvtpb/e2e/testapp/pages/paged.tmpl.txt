@@ -1,0 +1,7 @@
+{{define "title"}}Paged{{end}}
+{{define "page"}}
+<ul id="paged">{{range .Live.paged}}<li data-key="{{.id}}">{{.title}}</li>{{end}}</ul>
+{{if index .More "paged"}}
+<form method="post"><input type="hidden" name="list" value="paged"><button name="show-more">Show more</button></form>
+{{end}}
+{{end}}

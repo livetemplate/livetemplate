@@ -1,0 +1,4 @@
+{{define "title"}}Ghost{{end}}
+{{define "page"}}
+<ul id="ghost">{{range .Live.ghost}}<li>{{.id}}</li>{{end}}</ul>
+{{end}}

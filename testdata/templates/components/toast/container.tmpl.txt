@@ -1,0 +1,17 @@
+{{define "lvt:toast:container:v1"}}
+<style>
+  [data-lvt-toast-stack] { position: fixed; z-index: 50; display: flex; flex-direction: column; gap: .5rem; max-width: 360px; width: calc(100vw - 2rem); pointer-events: none; top: 1rem; right: 1rem; }
+  [data-lvt-toast-item] { background: var(--pico-card-background-color, #fff); border: 1px solid var(--pico-muted-border-color, #ddd); border-radius: var(--pico-border-radius, .25rem); padding: .75rem 1rem; box-shadow: 0 4px 12px rgba(0,0,0,.15); pointer-events: auto; display: flex; align-items: flex-start; gap: .75rem; }
+  [data-lvt-toast-content] { flex: 1; }
+  [data-lvt-toast-content] strong { display: block; margin-bottom: .1rem; }
+  [data-lvt-toast-content] p { margin: 0; }
+  [data-lvt-toast-item] > button { margin: 0; padding: .25rem; width: auto; min-width: auto; background: transparent; border: none; cursor: pointer; color: var(--pico-muted-color, #666); line-height: 1; flex-shrink: 0; }
+</style>
+<span
+  data-toast-trigger="{{.ID}}"
+  data-position="{{.Position}}"
+  {{- with .TakePendingJSON}} data-pending='{{.}}'{{end}}
+  hidden
+  aria-hidden="true"
+></span>
+{{end}}

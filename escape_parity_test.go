@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"html/template"
 	"log/slog"
-	"strconv"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -117,25 +116,9 @@ func mergeWire(old, update map[string]any) map[string]any {
 
 func wireHTML(t *testing.T, n map[string]any) string {
 	t.Helper()
-	statics, ok := n["s"].([]any)
-	if !ok {
-		t.Fatalf("node without statics: %v", n)
-	}
 	var b strings.Builder
-	for i, s := range statics {
-		b.WriteString(s.(string))
-		if i == len(statics)-1 {
-			break
-		}
-		switch d := n[strconv.Itoa(i)].(type) {
-		case nil:
-		case string:
-			b.WriteString(d)
-		case map[string]any:
-			b.WriteString(wireHTML(t, d))
-		default:
-			t.Fatalf("slot %d holds %T", i, d)
-		}
+	if err := writeTree(&b, n, nil); err != nil {
+		t.Fatal(err)
 	}
 	return b.String()
 }

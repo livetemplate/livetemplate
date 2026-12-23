@@ -1,0 +1,5 @@
+{{define "lvt:datepicker:inline:v1"}}
+<div class="{{.Styles.Root}}" data-datepicker="{{.ID}}">
+  {{template "lvt:datepicker:calendar" .}}
+</div>
+{{end}}

@@ -1,0 +1,7 @@
+{{define "title"}}About {{.Params.code}}{{end}}
+{{define "page"}}
+<p id="about-code">About {{.Params.code}}</p>
+<p id="from">{{.QueryParams.from}}</p>
+<a id="to-link" href="?from=link">from link</a>
+<ul id="coded">{{range .Live.coded}}<li data-key="{{.id}}">{{.title}}</li>{{end}}</ul>
+{{end}}

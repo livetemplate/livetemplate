@@ -1,0 +1,3 @@
+{{define "page"}}
+<p>{{.Text.index_runs}} <code>pages/</code> {{.Text.index_or}} <code>/&lt;collection&gt;</code>.</p>
+{{end}}

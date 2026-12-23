@@ -1,0 +1,110 @@
+docs/avatar-upload/avatar-upload.tmpl
+docs/chat/chat.tmpl
+docs/counter/counter.tmpl
+docs/custom-attributes/custom-attributes.tmpl
+docs/dialog-patterns/dialog-patterns.tmpl
+docs/draft-form/draft.tmpl
+docs/file-tree/file-tree.tmpl
+docs/flash-messages/flash.tmpl
+docs/greet-async/greet.tmpl
+docs/greet-loading-server/greet.tmpl
+docs/greet-loading/greet.tmpl
+docs/greet-nojs/nojs.tmpl
+docs/greet-validate/greet.tmpl
+docs/greet-wall/wall.tmpl
+docs/greet/greet.tmpl
+docs/landing-demo/counter.tmpl
+docs/patterns/layout.tmpl docs/patterns/index.tmpl
+docs/patterns/layout.tmpl docs/patterns/realtime/pubsub.tmpl
+docs/patterns/layout.tmpl docs/patterns/navigation/spa-navigation.tmpl
+docs/patterns/layout.tmpl docs/patterns/feedback/animations.tmpl
+docs/patterns/layout.tmpl docs/patterns/feedback/flash-messages.tmpl
+docs/patterns/layout.tmpl docs/patterns/feedback/highlight.tmpl
+docs/patterns/layout.tmpl docs/patterns/feedback/loading-states.tmpl
+docs/patterns/layout.tmpl docs/patterns/forms/bulk-update.tmpl
+docs/patterns/layout.tmpl docs/patterns/forms/click-to-edit.tmpl
+docs/patterns/layout.tmpl docs/patterns/forms/edit-row.tmpl
+docs/patterns/layout.tmpl docs/patterns/forms/file-upload.tmpl
+docs/patterns/layout.tmpl docs/patterns/forms/inline-validation.tmpl
+docs/patterns/layout.tmpl docs/patterns/forms/preserve-inputs.tmpl
+docs/patterns/layout.tmpl docs/patterns/forms/reset-input.tmpl
+docs/patterns/layout.tmpl docs/patterns/lists/click-to-load.tmpl
+docs/patterns/layout.tmpl docs/patterns/lists/delete-row.tmpl
+docs/patterns/layout.tmpl docs/patterns/lists/infinite-scroll.tmpl
+docs/patterns/layout.tmpl docs/patterns/lists/large-table.tmpl
+docs/patterns/layout.tmpl docs/patterns/lists/sortable.tmpl
+docs/patterns/layout.tmpl docs/patterns/lists/value-select.tmpl
+docs/patterns/layout.tmpl docs/patterns/loading/async-operations.tmpl
+docs/patterns/layout.tmpl docs/patterns/loading/lazy-loading.tmpl
+docs/patterns/layout.tmpl docs/patterns/loading/progress-bar.tmpl
+docs/patterns/layout.tmpl docs/patterns/navigation/confirm-dialog.tmpl
+docs/patterns/layout.tmpl docs/patterns/navigation/keyboard-shortcuts.tmpl
+docs/patterns/layout.tmpl docs/patterns/navigation/modal-dialog.tmpl
+docs/patterns/layout.tmpl docs/patterns/navigation/tabs.tmpl
+docs/patterns/layout.tmpl docs/patterns/realtime/live-preview.tmpl
+docs/patterns/layout.tmpl docs/patterns/realtime/multi-user-sync.tmpl
+docs/patterns/layout.tmpl docs/patterns/realtime/presence.tmpl
+docs/patterns/layout.tmpl docs/patterns/realtime/reconnection.tmpl
+docs/patterns/layout.tmpl docs/patterns/realtime/server-push.tmpl
+docs/patterns/layout.tmpl docs/patterns/search/active-search.tmpl
+docs/patterns/layout.tmpl docs/patterns/search/url-filters.tmpl
+docs/live-dashboard/dashboard.tmpl
+docs/live-preview/preview.tmpl
+docs/login/auth.html
+docs/progressive-enhancement/progressive-enhancement.tmpl
+docs/reading-list/list.tmpl
+docs/remount-board/board.tmpl
+docs/seat-picker/seat-picker.tmpl
+docs/shared-notepad/notepad.tmpl
+docs/stream-ticker/ticker.tmpl
+docs/todos/todos.tmpl
+docs/update-readout/readout.tmpl
+docs/upload-autoupload/upload-autoupload.tmpl
+docs/upload-limits/upload.tmpl
+docs/upload-modes/upload-modes.tmpl
+lvt/generated/multi/auth.tmpl
+lvt/generated/multi/az.tmpl
+lvt/generated/multi/home.tmpl
+lvt/generated/multi/pginfinite.tmpl
+lvt/generated/multi/pgloadmore.tmpl
+lvt/generated/multi/pgnumbers.tmpl
+lvt/generated/multi/pgprevnext.tmpl
+lvt/generated/multi/posts.tmpl
+lvt/generated/multi/tags.tmpl
+lvt/generated/simple/appsimple.tmpl
+lvt/generated/single/comments.tmpl
+lvt/generated/single/counter.tmpl
+lvt/generated/single/home.tmpl
+lvt/generated/single/posts.tmpl
+lvt/generated/single/tags.tmpl
+lvt/testdata/conditional.tmpl
+lvt/testdata/e2e/components/input.tmpl
+lvt/testdata/e2e/counter/input.tmpl
+lvt/testdata/e2e/todos/input.tmpl
+lvt/testdata/fixtures/nested.tmpl
+lvt/testdata/range.tmpl
+lvt/testdata/simple.tmpl
+lvtpb/layout.tmpl docs/pocketbase-todos/pages/board.tmpl
+lvtpb/layout.tmpl docs/pocketbase-todos/pages/index.tmpl
+lvtpb/layout.tmpl docs/pocketbase-todos/pages/tasks.tmpl
+lvtpb/layout.tmpl lvtpb/account.tmpl
+lvtpb/layout.tmpl lvtpb/collection.tmpl
+lvtpb/layout.tmpl lvtpb/confirm-email-change.tmpl
+lvtpb/layout.tmpl lvtpb/confirm-verification.tmpl
+lvtpb/layout.tmpl lvtpb/e2e/testapp/pages/board.tmpl
+lvtpb/layout.tmpl lvtpb/e2e/testapp/pages/hello.tmpl
+lvtpb/layout.tmpl lvtpb/e2e/testapp/pages/paged.tmpl
+lvtpb/layout.tmpl lvtpb/e2e/testapp/pages/tasks.tmpl
+lvtpb/layout.tmpl lvtpb/e2e/testapp/pages/tickets.tmpl
+lvtpb/layout.tmpl lvtpb/e2e/testapp/pages/titles.tmpl
+lvtpb/layout.tmpl lvtpb/e2e/testapp/pathpages/code/about.tmpl
+lvtpb/layout.tmpl lvtpb/e2e/testapp/pathpages/code/ghost.tmpl
+lvtpb/layout.tmpl lvtpb/e2e/testapp/pathpages/code/index.tmpl
+lvtpb/layout.tmpl lvtpb/forgot-password.tmpl
+lvtpb/layout.tmpl lvtpb/index.tmpl
+lvtpb/layout.tmpl lvtpb/not-found.tmpl
+lvtpb/layout.tmpl lvtpb/reset-password.tmpl
+lvtpb/layout.tmpl lvtpb/signin-code.tmpl
+lvtpb/layout.tmpl lvtpb/signin.tmpl
+lvtpb/layout.tmpl lvtpb/signup.tmpl
+lvtpb/layout.tmpl lvtpb/testdata/page_all_fields.tmpl

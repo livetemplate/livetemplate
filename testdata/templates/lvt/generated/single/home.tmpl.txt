@@ -1,0 +1,57 @@
+{{define "layout"}}
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>{{.Title}}</title>
+    <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+  </head>
+  <body><div class="max-w-7xl mx-auto px-4 py-8">
+      {{template "content" .}}
+    </div>
+    {{block "scripts" .}}
+      {{if .lvt.DevMode}}
+      <script src="/livetemplate-client.js"></script>
+      {{else}}
+      <script src="{{lvtClientScriptURL}}"></script>
+      {{end}}
+    {{end}}
+  </body>
+</html>
+{{end}}
+
+{{define "content"}}
+  <div class="bg-white shadow rounded-lg p-6 mb-6" style="margin-top: 2rem;">
+    <h1 class="text-3xl font-bold text-gray-900 mb-6">Welcome to {{.Title}}</h1>
+
+    <p class="text-gray-700" style="margin-top: 1rem;">
+      This is your LiveTemplate application. Get started by generating resources:
+    </p>
+
+    <pre class="bg-gray-100 text-gray-800 rounded p-4" style="margin-top: 1rem; padding: 1rem; background: #f5f5f5; border-radius: 4px;">lvt gen users name:string email:string
+lvt migration up
+go run cmd/appsingle/main.go</pre>
+
+    {{if .Resources}}
+    <div style="margin-top: 2rem;">
+      <h2 class="text-xl font-semibold text-gray-700 mb-4">Resources</h2>
+      <ul class="space-y-2" style="margin-top: 1rem;">
+        {{range .Resources}}
+        <li style="margin: 0.5rem 0;">
+          <a href="{{.Path}}" class="text-blue-600 hover:text-blue-800 underline">{{.Name}}</a>
+        </li>
+        {{end}}
+      </ul>
+    </div>
+    {{end}}
+
+    <footer style="margin-top: 2rem; padding-top: 1rem; border-top: 1px solid #e0e0e0;">
+      <p class="text-gray-700" style="font-size: 0.875rem; color: #666;">
+        Last updated: {{.LastUpdated}}
+      </p>
+    </footer>
+  </div>
+{{end}}
+
+{{template "layout" .}}

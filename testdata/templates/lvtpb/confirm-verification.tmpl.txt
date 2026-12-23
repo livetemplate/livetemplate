@@ -1,0 +1,9 @@
+{{define "title"}}{{.Text.verify_title}}{{end}}
+{{define "page"}}
+<article>
+  <h1>{{.Text.verify_title}}</h1>
+  <form method="post" lvt-form:no-intercept>
+    <button name="confirm-verification">{{.Text.verify_button}}</button>
+  </form>
+</article>
+{{end}}

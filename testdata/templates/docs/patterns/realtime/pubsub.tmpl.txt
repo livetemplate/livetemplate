@@ -1,0 +1,37 @@
+{{define "content"}}
+<article>
+    {{/* >>> region:pubsub */}}
+    <h3>Pubsub</h3>
+    <p><small>Mount calls <code>ctx.Subscribe(ctx.SelfTopic())</code> to opt this connection in to peer fan-out; Send then calls <code>ctx.Publish(ctx.SelfTopic(), "NewMessage", nil)</code> to fan the named action out to every other connection that subscribed. Peers receive it as a regular action invocation; their handler reads the shared message log under a mutex and refreshes local state. The publish is queued during the action and executes after it returns successfully.</small></p>
+
+    {{if eq .Username ""}}
+    <form method="POST">
+        <fieldset role="group">
+            <input name="username" placeholder="Pick a name…" aria-label="Username" required>
+            <button name="join">Join</button>
+        </fieldset>
+    </form>
+    {{else}}
+    <p><small>Posting as <strong>{{.Username}}</strong></small></p>
+
+    <div class="messages" lvt-fx:scroll="bottom-sticky">
+        {{range .Messages}}
+        <p data-key="{{.ID}}"><strong>{{.User}}:</strong> {{.Text}}</p>
+        {{else}}
+        <p><small><em>No messages yet — send one to publish it to all subscribed peers.</em></small></p>
+        {{end}}
+    </div>
+
+    <form method="POST">
+        <fieldset role="group">
+            <input name="text" placeholder="Type a message…" aria-label="Message" required>
+            <button name="send">Send</button>
+        </fieldset>
+    </form>
+    {{end}}
+    {{/* <<< region:pubsub */}}
+
+    <p><small><strong>Try:</strong> Open this page in a second tab and Join with a different name. Sending in either tab publishes to both subscribed peers. The shared log lives on the controller; each tab's <code>Username</code> is per-connection (not persisted) so two tabs in the same browser stay independent — see <a href="/apps/patterns/realtime/reconnection">Reconnection Recovery</a> for the persist case.</small></p>
+    <p><small><strong>Limitation:</strong> The shared message log is in-memory and uncapped — production apps would ring-buffer, paginate, or persist to a TTL store. Kept simple here to focus on the Subscribe/Publish mechanism itself.</small></p>
+</article>
+{{end}}

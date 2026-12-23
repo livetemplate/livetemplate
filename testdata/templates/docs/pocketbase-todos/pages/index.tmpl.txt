@@ -1,0 +1,11 @@
+{{define "title"}}pocketbase-todos{{end}}
+{{define "page"}}
+<h1>pocketbase-todos</h1>
+{{with .Auth}}
+<p>Signed in as {{.email}}.</p>
+{{else}}
+<p><a href="/signup">Create an account</a> or <a href="/signin">sign in</a>.</p>
+{{end}}
+<p>Add a collection in the <a href="/_/">dashboard</a>, then open it at <code>/&lt;collection&gt;</code>.
+It updates live when anyone changes a record.</p>
+{{end}}

@@ -1,0 +1,75 @@
+{{define "lvt:modal:confirm:v1"}}
+{{/* CSS is intentionally duplicated across modal templates (confirm/default/sheet).
+     Each template must include its own <style> because LiveTemplate's DOM diffing
+     removes <style> elements not present in the server-rendered HTML. */}}
+<style>
+  [data-modal] { position: fixed; inset: 0; z-index: 40; display: flex; align-items: center; justify-content: center; padding: 1rem; background: rgba(0,0,0,0.5); }
+  [data-modal] > div:last-child > div { background: var(--pico-background-color); border-radius: var(--pico-border-radius); padding: 1.5rem 2rem; max-width: 28rem; width: 100%; box-shadow: 0 20px 60px rgba(0,0,0,0.3); }
+  [data-modal] > div:last-child > div > div:last-child { display: flex; justify-content: flex-end; gap: 0.5rem; margin-top: 1.5rem; }
+  [data-modal] button { width: auto; margin: 0; }
+</style>
+{{if .Open}}
+<div class="{{.Styles.Root}}" data-modal="{{.ID}}" role="alertdialog" aria-modal="true">
+  {{/* Overlay */}}
+  <div class="{{.Styles.Overlay}}" aria-hidden="true"></div>
+
+  {{/* Dialog container */}}
+  <div class="{{.Styles.Container}}">
+    <div class="{{.Styles.Panel}}">
+      {{/* Icon */}}
+      {{if .HasIcon}}
+      {{if .Styles.ShowIconCircle}}
+      <div class="{{.Styles.IconCircle}} {{if .IsDestructive}}{{.Styles.IconCircleDestructive}}{{else}}{{.Styles.IconCircleDefault}}{{end}}">
+        {{if eq .Icon "warning"}}
+        <svg class="{{.Styles.IconSvg}} {{.IconClass}}" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
+        </svg>
+        {{else if eq .Icon "error"}}
+        <svg class="{{.Styles.IconSvg}} {{.IconClass}}" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+        </svg>
+        {{else if eq .Icon "info"}}
+        <svg class="{{.Styles.IconSvg}} {{.IconClass}}" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+        </svg>
+        {{else if eq .Icon "success"}}
+        <svg class="{{.Styles.IconSvg}} {{.IconClass}}" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7" />
+        </svg>
+        {{end}}
+      </div>
+      {{end}}
+      {{end}}
+
+      {{/* Content */}}
+      <div class="{{.Styles.Content}}">
+        {{if .HasTitle}}
+        <h3 class="{{.Styles.Title}}">{{.Title}}</h3>
+        {{end}}
+        {{if .HasMessage}}
+        <p class="{{.Styles.Message}}">{{.Message}}</p>
+        {{end}}
+      </div>
+
+      {{/* Actions */}}
+      <div class="{{.Styles.Actions}}">
+        <button
+          type="button"
+          class="{{.Styles.CancelBtn}}"
+          name="cancel_{{.ID}}"
+        >
+          {{.CancelText}}
+        </button>
+        <button
+          type="button"
+          class="{{.Styles.ConfirmBtnBase}} {{.ConfirmButtonClass}}"
+          name="confirm_{{.ID}}"
+        >
+          {{.ConfirmText}}
+        </button>
+      </div>
+    </div>
+  </div>
+</div>
+{{end}}
+{{end}}

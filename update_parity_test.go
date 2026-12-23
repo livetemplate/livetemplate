@@ -14,14 +14,10 @@ import (
 	"pgregory.net/rapid"
 )
 
-// TestFuzzUpdateParity draws a template and the states of a page. It gives the
-// whole client each message of core, and compares the page and the HTML that
-// the client rebuilds with html/template's page after each one.
-//
-// When it fails, it prints the shortest case that it finds as JSON. Save the
-// case as testdata/wire/found-<name>.json with the repair, and run
-// go test -run TestWireFixtures . -update.
-func TestFuzzUpdateParity(t *testing.T) {
+// getSessionOracle is getTSOracle with a client that can keep a page open. It
+// skips the test if the client is too old for that.
+func getSessionOracle(t *testing.T) *invariants.TypeScriptOracle {
+	t.Helper()
 	oracle := getTSOracle(t)
 	probe, err := oracle.OpenSession("")
 	if errors.Is(err, invariants.ErrNoSession) && !invariants.OracleRequired() {
@@ -33,6 +29,18 @@ func TestFuzzUpdateParity(t *testing.T) {
 	if err := probe.Close(); err != nil {
 		t.Fatal(err)
 	}
+	return oracle
+}
+
+// TestFuzzUpdateParity draws a template and the states of a page. It gives the
+// whole client each message of core, and compares the page and the HTML that
+// the client rebuilds with html/template's page after each one.
+//
+// When it fails, it prints the shortest case that it finds as JSON. Save the
+// case as testdata/wire/found-<name>.json with the repair, and run
+// go test -run TestWireFixtures . -update.
+func TestFuzzUpdateParity(t *testing.T) {
+	oracle := getSessionOracle(t)
 	updates, onlyRows := 0, 0
 	// Rapid draws 100 cases a round. A bug that needs two rare values can need
 	// more than one round. With a fixed seed, each round is the same.

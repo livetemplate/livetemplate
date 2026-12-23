@@ -1,0 +1,12 @@
+{{define "title"}}{{.Collection}}{{end}}
+{{define "page"}}
+<h1>{{.Collection}}</h1>
+<table>
+  <thead><tr>{{range .Fields}}<th>{{.}}</th>{{end}}</tr></thead>
+  <tbody>
+    {{range $row := index .Live .Collection}}
+    <tr data-key="{{$row.id}}">{{range $.Fields}}<td>{{index $row .}}</td>{{end}}</tr>
+    {{end}}
+  </tbody>
+</table>
+{{end}}

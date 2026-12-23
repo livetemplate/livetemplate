@@ -1,0 +1,30 @@
+{{define "title"}}Tasks{{end}}
+{{define "page"}}
+<h1>Tasks</h1>
+{{.lvt.ErrorTag "_general"}}
+<form method="post" id="add">
+  <label>title <input name="title" required {{.lvt.AriaInvalid "title"}}></label>
+  {{.lvt.ErrorTag "title"}}
+  <input type="hidden" name="done" value="false">
+  <label>done <input type="checkbox" name="done"></label>
+  {{.lvt.ErrorTag "done"}}
+  {{/* owner: the create action fills in the signed-in user */}}
+  <button name="create">Add</button>
+</form>
+<form method="post"><button name="clear-done">Clear done</button></form>
+<ul id="tasks">
+  {{range $row := .Live.tasks}}
+  <li data-key="{{$row.id}}">
+    <form method="post" lvt-on:change="update">
+      <input type="hidden" name="id" value="{{$row.id}}">
+      <input name="title" value="{{$row.title}}">
+      <input type="hidden" name="done" value="false">
+      <label><input type="checkbox" name="done" {{if $row.done}}checked{{end}}> done</label>
+      <time>{{$row.created}}</time>
+      <button name="update">Save</button>
+      <button name="delete">Delete</button>
+    </form>
+  </li>
+  {{end}}
+</ul>
+{{end}}

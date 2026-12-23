@@ -1,0 +1,4 @@
+{{define "title"}}Titles{{end}}
+{{define "page"}}
+<ul id="titles">{{range .Live.task_titles}}<li data-key="{{.id}}">{{.title}}</li>{{end}}</ul>
+{{end}}

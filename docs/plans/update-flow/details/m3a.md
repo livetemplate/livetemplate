@@ -163,15 +163,20 @@ The number in brackets is the decision. The letter is the phase. The code of the
 
 **Phase A: the tests first**
 - **Audit:** each new test runs on today's engine, and the commit names each case that fails there. The root tests take 186 of the 300 seconds of the hook, so the corpus and the run with two engines get their own command in CI.
-- [ ] `/simplify` on the diff.
-- [ ] `TestParityTable` (new) has the 175 cases of the trial. Each case compares the page of `html/template`, the first tree and an update. The cases that today's engine fails are marked. Ten cases differ from Go because of the decisions 9 and 11, so they have their own expected values.
-- [ ] `TestTemplateCorpus` (new) reads copies of the templates of lvt, of the docs examples and of core in `testdata/templates/`, about 200 files. The test makes the data from the names in them. The HTML of the tree must be in the page of `html/template`. It fails when a file is not there.
-- [ ] `TestRangeOperationGranularity` and `TestSpecificationCompliance/range_insert_granular` use names that exist, and fail when an operation is wrong. Today both ignore an error and test nothing.
-- [ ] `ls testdata/fuzz/FuzzParseTemplateToTree` does not show the seed of decision 25.
+- [x] `/simplify` on the diff.
+- [x] `TestParityTable` (new) has the 175 cases of the trial. Each case compares the page of `html/template`, the first tree and an update. The 51 cases that today's engine fails are marked, and a marked case that passes is an error. Ten cases differ from Go because of the decisions 9 and 11, so they have their own expected values.
+- [x] `TestTemplateCorpus` (new) reads copies of the templates of lvt, of the docs examples and of core in `testdata/templates/`: 155 files, which make 154 pages. The test makes 12 values of data for each page from the names in it, and at least 6 of them must make the page. The HTML of the tree must be the whole live part of the page of `html/template`. The test fails when a file is not there. Today's engine fails four pages, and they are marked.
+- [x] `TestRangeOperationGranularity` and `TestSpecificationCompliance/range_insert_granular` use names that exist, and fail when an operation is wrong. Before this phase, both ignored an error and tested nothing.
+- [x] `ls testdata/fuzz/FuzzParseTemplateToTree` does not show the seed of decision 25.
 - [ ] `TestPendingJSONSameText` (new, in lvt): three calls give one text, and `Add` starts a new one.
 - [ ] `TestGeneratedAppKeepsState` (new, in lvt): a generated app counts 1, 2, 3 in three requests, and does not have more goroutines after 50 requests. A wrong password shows its message one time on the login page. `TestBrokenPageStopsRegister` (new, in lvtpb) stops at the route.
-- [ ] `TestAnswersMatchRecording`: the value of Data has `Title` and `Todos`, and not `Next`, which the template never reads. `TestContract` still shows 23 green lines.
+- [x] `TestAnswersMatchRecording`: the value of Data has `Title` and `Todos`, and not `Next`, which the template never reads. `TestContract` still shows 23 green lines.
 - **Learn:**
+  - The first form of `TestTemplateCorpus` passed with an empty tree, because it only searched for the HTML in the page. A test that compares needs a trial with a planted fault.
+  - `New("page")` shows a template that has the name `page`, so the layout of the 24 pages of lvtpb was not in the test. The test now uses a name that no file has.
+  - `New` without a source finds each `.tmpl` file under its folder. So the copies have the extra ending `.txt`.
+  - Made data has no methods. In the copies of the components, `or` stands for 26 method calls that have arguments.
+  - A file that has only `{{define}}` shows a random template, and the updates of three components of lvt do not get their functions. Phase B repairs both.
 
 **Phase B: one engine**
 - [ ] `/simplify` on the diff.

@@ -1,0 +1,30 @@
+{{define "title"}}Tasks{{end}}
+{{define "page"}}
+<h1>Tasks</h1>
+{{.lvt.ErrorTag "_general"}}
+<form method="post" id="add" enctype="multipart/form-data">
+  <input name="title" placeholder="New task" {{.lvt.AriaInvalid "title"}}>
+  {{.lvt.ErrorTag "title"}}
+  <input name="code" placeholder="Code" {{.lvt.AriaInvalid "code"}}>
+  {{.lvt.ErrorTag "code"}}
+  <input name="owner" placeholder="Owner id">
+  <input type="file" name="cover">
+  {{if .lvt.HasUploadError "cover"}}<small id="cover-error">{{.lvt.UploadError "cover"}}</small>{{end}}
+  <button name="create">Add</button>
+</form>
+<form method="post"><button name="clear-done">Clear done</button></form>
+<ul id="tasks">
+  {{range .Live.tasks}}
+  <li data-key="{{.id}}">
+    <form method="post" lvt-on:change="update">
+      <input type="hidden" name="id" value="{{.id}}">
+      <input type="hidden" name="done" value="false">
+      <label><input type="checkbox" name="done" {{if .done}}checked{{end}}> {{.title}}</label>
+      {{if .cover}}<a class="cover" href="/files/tasks/{{.id}}/{{.cover}}">{{.cover}}</a>{{end}}
+      <button name="update">Save</button>
+      <button name="delete">Delete</button>
+    </form>
+  </li>
+  {{end}}
+</ul>
+{{end}}

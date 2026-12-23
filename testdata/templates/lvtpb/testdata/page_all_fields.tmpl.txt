@@ -1,0 +1,96 @@
+{{define "title"}}Things{{end}}
+{{define "page"}}
+<h1>Things</h1>
+{{.lvt.ErrorTag "_general"}}
+<form method="post" id="add" enctype="multipart/form-data">
+  <label>title <input name="title" required {{.lvt.AriaInvalid "title"}}></label>
+  {{.lvt.ErrorTag "title"}}
+  <label>body <textarea name="body" {{.lvt.AriaInvalid "body"}}></textarea></label>
+  {{.lvt.ErrorTag "body"}}
+  <label>notes <textarea name="notes" {{.lvt.AriaInvalid "notes"}}></textarea></label>
+  {{.lvt.ErrorTag "notes"}}
+  <label>count <input type="number" step="1" name="count" {{.lvt.AriaInvalid "count"}}></label>
+  {{.lvt.ErrorTag "count"}}
+  <label>price <input type="number" step="any" name="price" {{.lvt.AriaInvalid "price"}}></label>
+  {{.lvt.ErrorTag "price"}}
+  <input type="hidden" name="done" value="false">
+  <label>done <input type="checkbox" name="done"></label>
+  {{.lvt.ErrorTag "done"}}
+  <label>contact <input type="email" name="contact" {{.lvt.AriaInvalid "contact"}}></label>
+  {{.lvt.ErrorTag "contact"}}
+  <label>link <input type="url" name="link" {{.lvt.AriaInvalid "link"}}></label>
+  {{.lvt.ErrorTag "link"}}
+  <label>due <input type="datetime-local" name="due" {{.lvt.AriaInvalid "due"}}></label> {{/* lvtpb saves this time as UTC */}}
+  {{.lvt.ErrorTag "due"}}
+  <label>status <select name="status" {{.lvt.AriaInvalid "status"}}>
+    <option>{{"open"}}</option>
+    <option>{{"a \"b\" <c> {{d}}"}}</option>
+  </select></label>
+  {{.lvt.ErrorTag "status"}}
+  <label>tags <select name="tags" multiple {{.lvt.AriaInvalid "tags"}}>
+    <option>{{"a"}}</option>
+    <option>{{"b"}}</option>
+  </select></label>
+  {{.lvt.ErrorTag "tags"}}
+  {{/* owner: the create action fills in the signed-in user */}}
+  <label>task <select name="task" {{.lvt.AriaInvalid "task"}}>
+    <option value=""></option>
+    {{range $.Live.audit_tasks}}<option value="{{.id}}">{{.title}}</option>{{end}}
+  </select></label>
+  {{.lvt.ErrorTag "task"}}
+  <label>watchers <select name="watchers" multiple {{.lvt.AriaInvalid "watchers"}}>
+    <option value=""></option>
+    {{range $.Live.users}}<option value="{{.id}}">{{.name}}</option>{{end}}
+  </select></label>
+  {{.lvt.ErrorTag "watchers"}}
+  <label>cover <input type="file" name="cover"></label>
+  {{if .lvt.HasUploadError "cover"}}<small>{{.lvt.UploadError "cover"}}</small>{{end}}
+  {{.lvt.ErrorTag "cover"}}
+  <label>photos <input type="file" name="photos" multiple></label>
+  {{if .lvt.HasUploadError "photos"}}<small>{{.lvt.UploadError "photos"}}</small>{{end}}
+  {{.lvt.ErrorTag "photos"}}
+  {{/* meta (json) is not in the form */}}
+  {{/* where (geoPoint) is not in the form */}}
+  <button name="create">Add</button>
+</form>
+<ul id="things">
+  {{range $row := .Live.things}}
+  <li data-key="{{$row.id}}">
+    <form method="post" lvt-on:change="update">
+      <input type="hidden" name="id" value="{{$row.id}}">
+      <input name="title" value="{{$row.title}}">
+      <textarea name="body">{{$row.body}}</textarea>
+      <textarea name="notes">{{$row.notes}}</textarea>
+      <input type="number" step="1" name="count" value="{{$row.count}}">
+      <input type="number" step="any" name="price" value="{{$row.price}}">
+      <input type="hidden" name="done" value="false">
+      <label><input type="checkbox" name="done" {{if $row.done}}checked{{end}}> done</label>
+      <input type="email" name="contact" value="{{$row.contact}}">
+      <input type="url" name="link" value="{{$row.link}}">
+      <time>{{$row.due}}</time>
+      <time>{{$row.created}}</time>
+      <select name="status">
+        {{$v := "open"}}<option {{if eq $row.status $v}}selected{{end}}>{{$v}}</option>
+        {{$v := "a \"b\" <c> {{d}}"}}<option {{if eq $row.status $v}}selected{{end}}>{{$v}}</option>
+      </select>
+      <select name="tags" multiple>
+        {{$v := "a"}}<option {{range $row.tags}}{{if eq . $v}}selected{{end}}{{end}}>{{$v}}</option>
+        {{$v := "b"}}<option {{range $row.tags}}{{if eq . $v}}selected{{end}}{{end}}>{{$v}}</option>
+      </select>
+      <select name="task">
+        <option value=""></option>
+        {{range $.Live.audit_tasks}}<option value="{{.id}}" {{if eq .id $row.task}}selected{{end}}>{{.title}}</option>{{end}}
+      </select>
+      <select name="watchers" multiple>
+        <option value=""></option>
+        {{range $.Live.users}}<option value="{{.id}}" {{$id := .id}}{{range $row.watchers}}{{if eq . $id}}selected{{end}}{{end}}>{{.name}}</option>{{end}}
+      </select>
+      {{with $row.cover}}<a href="/files/things/{{$row.id}}/{{.}}">{{.}}</a>{{end}}
+      {{range $row.photos}}<a href="/files/things/{{$row.id}}/{{.}}">{{.}}</a> {{end}}
+      <button name="update">Save</button>
+      <button name="delete">Delete</button>
+    </form>
+  </li>
+  {{end}}
+</ul>
+{{end}}

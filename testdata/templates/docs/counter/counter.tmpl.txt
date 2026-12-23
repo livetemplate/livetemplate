@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Counter</title>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@picocss/pico@2/css/pico.min.css">
+    <link rel="stylesheet" href="{{lvtClientStyleURL}}">
+    <script defer src="{{lvtClientScriptURL}}"></script>
+</head>
+<body>
+    <main class="container">
+        <h1>Counter: {{.Counter}}</h1>
+        <form method="POST" style="display:inline">
+            <button name="increment">+1</button>
+            <button name="decrement" class="secondary">-1</button>
+        </form>
+    </main>
+</body>
+</html>

@@ -1,0 +1,17 @@
+{{define "content"}}
+<hgroup>
+    <h2>LiveTemplate UI Pattern Recipes</h2>
+    <p>31 focused UI recipes demonstrating progressive complexity</p>
+</hgroup>
+{{range .Categories}}
+<article>
+    <h4>{{.Name}}</h4>
+    {{range .Patterns}}
+    <p>
+        {{if .Implemented}}<a href="/apps/patterns{{.RelPath}}">{{.Name}}</a>{{else}}<small>{{.Name}}</small>{{end}}
+        — <small>{{.Description}}</small>
+    </p>
+    {{end}}
+</article>
+{{end}}
+{{end}}

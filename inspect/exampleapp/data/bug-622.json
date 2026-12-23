@@ -554,8 +554,7 @@
         "Todos": [
          {"ID": 1, "Text": "Write docs", "Done": false},
          {"ID": 2, "Text": "Review PR", "Done": false}
-        ],
-        "Next": 2
+        ]
        }
       }
      },
@@ -1132,8 +1131,7 @@
          {"ID": 1, "Text": "Write docs", "Done": false},
          {"ID": 2, "Text": "Review PR", "Done": false},
          {"ID": 3, "Text": "Ship it", "Done": false}
-        ],
-        "Next": 3
+        ]
        }
       }
      },
@@ -1792,8 +1790,7 @@
          {"ID": 1, "Text": "Write docs", "Done": false},
          {"ID": 2, "Text": "Review PR", "Done": true},
          {"ID": 3, "Text": "Ship it", "Done": false}
-        ],
-        "Next": 3
+        ]
        }
       }
      },
@@ -2472,8 +2469,7 @@
         "Todos": [
          {"ID": 3, "Text": "Ship it", "Done": false},
          {"ID": 1, "Text": "Write docs", "Done": false}
-        ],
-        "Next": 3
+        ]
        }
       }
      },
@@ -3148,8 +3144,7 @@
       "Value": {
        "Names": {
         "Title": "Today",
-        "Todos": [],
-        "Next": 3
+        "Todos": []
        }
       }
      },

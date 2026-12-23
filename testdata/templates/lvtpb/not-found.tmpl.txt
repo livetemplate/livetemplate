@@ -1,0 +1,8 @@
+{{define "title"}}{{.Text.not_found_title}}{{end}}
+{{define "page"}}
+<article data-testid="not-found">
+  <h1>{{.Text.not_found_title}}</h1>
+  <p>{{.Text.not_found_body}}</p>
+  <p><a href="/">{{.Text.not_found_home}}</a></p>
+</article>
+{{end}}

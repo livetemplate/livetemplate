@@ -1,0 +1,9 @@
+{{define "title"}}Board{{end}}
+{{define "page"}}
+<h1>Board</h1>
+<ul id="board">
+  {{range .Live.board}}
+  <li data-key="{{.id}}">{{.title}} <span class="owner">{{with .expand}}{{with .owner}}{{.name}} {{.email}}{{end}}{{end}}</span></li>
+  {{end}}
+</ul>
+{{end}}

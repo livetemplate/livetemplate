@@ -2496,136 +2496,81 @@ func FuzzUserJourneys(f *testing.F) {
 	})
 }
 
-// TestSpecificationCompliance runs specific compliance tests
+// TestSpecificationCompliance compares each message of a page with the one that
+// the specification asks for: the first has the static HTML, and an update has
+// only what changed.
 func TestSpecificationCompliance(t *testing.T) {
+	first, second, third := Item{ID: "1", Text: "First"}, Item{ID: "2", Text: "Second"}, Item{ID: "3", Text: "Third"}
+	list := `{{range .Items}}<li data-key="{{.ID}}">{{.Text}}</li>{{end}}`
+
 	tests := []struct {
 		name     string
 		template string
-		journey  UserJourney
-		wantErr  bool
+		states   []AppState
+		want     []string
 	}{
 		{
 			name:     "first_render_has_statics",
-			template: `<div>{{.title}}</div>`,
-			journey: UserJourney{
-				{Type: "visit"},
-			},
-			wantErr: false,
+			template: `<div>{{.Title}}</div>`,
+			states:   []AppState{{Title: "Test App"}},
+			want:     []string{`{"0":"Test App","s":["<div>","</div>"]}`},
 		},
 		{
 			name:     "update_no_statics",
-			template: `<div>{{.count}}</div>`,
-			journey: UserJourney{
-				{Type: "visit"},
-				{Type: "update_field", Target: "count", Data: 5},
-			},
-			wantErr: false,
+			template: `<div>{{.Count}}</div>`,
+			states:   []AppState{{Count: 0}, {Count: 5}},
+			want:     []string{`{"0":"0","s":["<div>","</div>"]}`, `{"0":"5"}`},
 		},
 		{
 			name:     "range_insert_granular",
-			template: `{{range .items}}<li>{{.text}}</li>{{end}}`,
-			journey: UserJourney{
-				{Type: "visit"},
-				{Type: "add", Target: "items", Data: Item{ID: "1", Text: "First"}},
+			template: list,
+			states:   []AppState{{Items: []Item{first, third}}, {Items: []Item{first, second, third}}},
+			want: []string{
+				`{"0":{"d":[{"0":"1","1":"First"},{"0":"3","1":"Third"}],"m":{"idKey":"0"},"s":["<li data-key=\"","\">","</li>"]},"s":["",""]}`,
+				`{"0":[["i","1",{"0":"2","1":"Second"}]]}`,
 			},
-			wantErr: false,
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			validator := NewUpdateValidator()
-			simulator := NewStateSimulator()
-
-			tmpl := &Template{
-				templateStr: tt.template,
-			}
-
-			if _, err := tmpl.Parse(tmpl.templateStr); err != nil {
-				t.Fatalf("Failed to parse template: %v", err)
-			}
-
-			for i, activity := range tt.journey {
-				simulator.ApplyActivity(activity)
-				state := simulator.GetState()
-
-				var tree *build.TreeNode
-
-				if i == 0 {
-					tree = tmpl.generateInitialTreeWithoutRegistry(state, tt.template, nil)
-				} else {
-					if tmpl.lastTree == nil {
-						continue
-					}
-					newTree, _ := compat.ParseTemplateToTree("test", tt.template, state)
-					tree = tmpl.compareTreesAndGetChanges(tmpl.lastTree, newTree)
-					tmpl.lastTree = newTree
+			tmpl := newLiveTemplate(t, tt.template)
+			for i, state := range tt.states {
+				got := renderWire(t, tmpl, state)
+				var want map[string]any
+				if err := json.Unmarshal([]byte(tt.want[i]), &want); err != nil {
+					t.Fatal(err)
 				}
-
-				if err := validator.ValidateUpdate(tree, state, i == 0); err != nil && !tt.wantErr {
-					t.Errorf("Validation failed: %v", err)
+				if !reflect.DeepEqual(got, want) {
+					t.Errorf("message %d is %v, want %v", i+1, got, want)
 				}
 			}
 		})
 	}
 }
 
-// TestRangeOperationGranularity specifically tests range operation granularity
+// TestRangeOperationGranularity gives a list without data-key one more row. The
+// update must be the operation that adds the row, and not the list.
 func TestRangeOperationGranularity(t *testing.T) {
-	template := `{{range .items}}<div>{{.id}}: {{.text}}</div>{{end}}`
+	tmpl := newLiveTemplate(t, `{{range .Items}}<div>{{.ID}}: {{.Text}}</div>{{end}}`)
+	items := []Item{{ID: "1", Text: "First"}, {ID: "2", Text: "Second"}, {ID: "3", Text: "Third"}}
+	renderWire(t, tmpl, AppState{Items: items[:2]})
 
-	tmpl := &Template{
-		templateStr: template,
+	update := renderWire(t, tmpl, AppState{Items: items})
+	ops, _ := update["0"].([]any)
+	if len(ops) != 1 {
+		t.Fatalf("the update is %v, want one operation", update)
 	}
-
-	if _, err := tmpl.Parse(tmpl.templateStr); err != nil {
-		t.Fatalf("Failed to parse template: %v", err)
+	op, _ := ops[0].([]any)
+	if len(op) < 2 || op[0] != "a" {
+		t.Fatalf("the operation is %v, want a", ops[0])
 	}
-
-	// Initial state with items
-	state1 := AppState{
-		Items: []Item{
-			{ID: "1", Text: "First"},
-			{ID: "2", Text: "Second"},
-		},
+	rows, _ := op[1].([]any)
+	if len(rows) != 1 {
+		t.Fatalf("the operation adds %v, want one row", op[1])
 	}
-
-	// Generate initial tree
-	tree1, _ := compat.ParseTemplateToTree("test", template, state1)
-	tmpl.lastTree = tree1
-
-	// Add one item
-	state2 := AppState{
-		Items: []Item{
-			{ID: "1", Text: "First"},
-			{ID: "2", Text: "Second"},
-			{ID: "3", Text: "Third"},
-		},
-	}
-
-	tree2, _ := compat.ParseTemplateToTree("test", template, state2)
-	changes := tmpl.compareTreesAndGetChanges(tree1, tree2)
-
-	// Verify the update contains only an insert operation
-	if val, ok := changes.GetDynamic(0); ok {
-		if rangeOps, ok := val.([]interface{}); ok {
-			if len(rangeOps) != 1 {
-				t.Errorf("Expected 1 range operation, got %d", len(rangeOps))
-			}
-
-			if op, ok := rangeOps[0].([]interface{}); ok {
-				if op[0] != "i" {
-					t.Errorf("Expected insert operation 'i', got %v", op[0])
-				}
-			}
-		} else {
-			// Check if it's sending the full list (violation)
-			if fullList, ok := val.(map[string]interface{}); ok {
-				if d, hasD := fullList["d"]; hasD {
-					t.Errorf("Update sent full list 'd' instead of granular operation: %v", d)
-				}
-			}
-		}
+	if row, _ := rows[0].(map[string]any); row["0"] != "3" || row["1"] != "Third" {
+		t.Errorf("the new row is %v", rows[0])
 	}
 }
 
@@ -2877,15 +2822,13 @@ func TestComplexScenarios(t *testing.T) {
 	</header>
 
 	<nav class="{{if .ShowMenu}}visible{{else}}hidden{{end}}">
-		{{range .MenuItems}}
-			<a href="{{.Link}}">{{.Text}}</a>
-		{{end}}
+		{{if .Settings.Notifications}}<a href="/news">News</a>{{end}}
 	</nav>
 
 	<main>
 		<section class="stats">
 			<div>Total: {{.Count}}</div>
-			<div>Active: {{.ActiveCount}}</div>
+			<div>Language: {{.Settings.Language}}</div>
 		</section>
 
 		{{range .Items}}
@@ -2927,7 +2870,9 @@ func TestComplexScenarios(t *testing.T) {
 	tmpl := &Template{
 		templateStr: template,
 	}
-	_, _ = tmpl.Parse(tmpl.templateStr)
+	if _, err := tmpl.Parse(tmpl.templateStr); err != nil {
+		t.Fatal(err)
+	}
 
 	simulator := NewStateSimulator()
 	validator := NewUpdateValidator()
@@ -2942,7 +2887,10 @@ func TestComplexScenarios(t *testing.T) {
 				t.Errorf("Step %d failed: %v", i, err)
 			}
 		} else {
-			newTree, _ := compat.ParseTemplateToTree("test", template, state)
+			newTree, err := compat.ParseTemplateToTree("test", template, state)
+			if err != nil {
+				t.Fatalf("Step %d failed: %v", i, err)
+			}
 			changes := tmpl.compareTreesAndGetChanges(tmpl.lastTree, newTree)
 
 			if err := validator.ValidateUpdate(changes, state, false); err != nil {

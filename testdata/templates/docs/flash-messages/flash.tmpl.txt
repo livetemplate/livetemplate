@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="color-scheme" content="light dark">
+    <title>Flash Messages — LiveTemplate</title>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@picocss/pico@2/css/pico.min.css">
+    <link rel="stylesheet" href="{{lvtClientStyleURL}}">
+    <script defer src="{{lvtClientScriptURL}}"></script>
+</head>
+<body>
+    <main class="container">
+        <article>
+            <header>
+                <hgroup>
+                    <h1>{{.Title}}</h1>
+                    <p>Flash notification patterns for LiveTemplate</p>
+                </hgroup>
+            </header>
+
+            {{if .lvt.HasFlash "success"}}
+            <ins style="display:block;text-decoration:none">{{.lvt.Flash "success"}}</ins>
+            {{end}}
+            {{if .lvt.HasFlash "error"}}
+            <del style="display:block;text-decoration:none">{{.lvt.Flash "error"}}</del>
+            {{end}}
+            {{if .lvt.HasFlash "warning"}}
+            <del style="display:block;text-decoration:none">{{.lvt.Flash "warning"}}</del>
+            {{end}}
+            {{if .lvt.HasFlash "info"}}
+            <ins style="display:block;text-decoration:none">{{.lvt.Flash "info"}}</ins>
+            {{end}}
+
+            <form method="POST" name="addItem">
+                <fieldset role="group">
+                    <input type="text"
+                           name="item"
+                           placeholder="Enter item name"
+                           {{.lvt.AriaInvalid "item"}}>
+                    <button type="submit" name="addItem" {{.lvt.AriaDisabled "item"}}>Add</button>
+                </fieldset>
+                {{.lvt.ErrorTag "item"}}
+            </form>
+
+            <fieldset role="group">
+                <button name="clearItems" class="secondary">Clear All</button>
+                <button name="simulateError" class="contrast">Simulate Error</button>
+            </fieldset>
+        </article>
+
+        <article>
+            <header>
+                <strong>Items ({{.ItemCount}})</strong>
+            </header>
+            {{if .Items}}
+            <table>
+                <tbody>
+                {{range .Items}}
+                <tr>
+                    <td>{{.}}</td>
+                    <td>
+                        <form method="POST" name="removeItem" class="inline">
+                            <input type="hidden" name="item" value="{{.}}">
+                            <button type="submit" name="removeItem" class="compact secondary outline">Remove</button>
+                        </form>
+                    </td>
+                </tr>
+                {{end}}
+                </tbody>
+            </table>
+            {{else}}
+            <p><small>No items. Add some above!</small></p>
+            {{end}}
+        </article>
+
+        <details>
+            <summary>About Flash Messages</summary>
+            <ul>
+                <li>Flash messages show once and clear after each action</li>
+                <li>They don't affect <code>ResponseMetadata.Success</code></li>
+                <li>Types: <code>success</code>, <code>error</code>, <code>warning</code>, <code>info</code></li>
+                <li>Set via: <code>ctx.SetFlash("success", "message")</code></li>
+                <li>Render via: <code>.lvt.FlashTag "success"</code> (recommended)</li>
+                <li>Or manually: <code>.lvt.HasFlash "key"</code>, <code>.lvt.Flash "key"</code></li>
+            </ul>
+        </details>
+    </main>
+
+</body>
+</html>

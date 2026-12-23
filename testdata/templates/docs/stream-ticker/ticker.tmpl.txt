@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="color-scheme" content="light dark">
+    <title>Stream ticker</title>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@picocss/pico@2/css/pico.min.css">
+    <link rel="stylesheet" href="{{lvtClientStyleURL}}">
+    <script defer src="{{lvtClientScriptURL}}"></script>
+</head>
+<body>
+    <main class="container">
+        <h1>Prices</h1>
+        <table id="prices">
+            <thead><tr><th scope="col">Symbol</th><th scope="col">Price</th></tr></thead>
+            <tbody>
+                {{range $sym, $v := .Prices}}
+                <tr data-key="{{$sym}}"><td>{{$sym}}</td><td class="value">{{printf "%.2f" $v}}</td></tr>
+                {{else}}
+                <tr><td colspan="2">Waiting for the first price…</td></tr>
+                {{end}}
+            </tbody>
+        </table>
+        <small>Each page reads its own channel of prices. Open a second tab and both update every second.</small>
+    </main>
+</body>
+</html>
