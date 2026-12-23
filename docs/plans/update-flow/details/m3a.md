@@ -6,7 +6,7 @@ A line is one row of the [contract](m0b.md#contract), and the judge marks it gre
 
 ## State
 
-Done: M2 on the local branches `m2` (core `d6503270`, client `9d6fa5b`, lvt `6ea8447`, docs `a0014b2`), and seven trials on 2026-12-23. Next: the owner's review, then Phase A.
+Done: M2 on the local branches `m2` (core `d6503270`, client `9d6fa5b`, lvt `6ea8447`, docs `a0014b2`), and seven trials on 2026-12-23. The owner approved this plan on 2026-12-23. Next: Phase A.
 
 | Phase | What | Repos | Lines that turn green | Status |
 |---|---|---|---|---|
@@ -22,7 +22,7 @@ At the end 27 of 52 lines are green. Work is on local branches `m3a`, which star
 
 ## Decisions
 
-The alternatives and reasons are in [Alternatives](#alternatives), under the same numbers. The owner decides 1, 9, 10, 12, 16 and 19.
+The alternatives and reasons are in [Alternatives](#alternatives), under the same numbers. The owner decided 1, 9, 10, 12, 16 and 19 on 2026-12-23, each as written here.
 
 ```mermaid
 %%{init: {"theme": "base", "themeVariables": {"primaryColor": "#FFFFFF", "primaryBorderColor": "#CED6DF", "primaryTextColor": "#0F1A2B", "lineColor": "#5A6472", "fontSize": "15px"}}}%%

@@ -30,15 +30,15 @@ There are two more problems:
 
 ## Your decisions
 
-The review has a card for each question, with my recommendation. The answers 2, 3 and 7 are the rules of Go, and they come from one change: the template reads the state itself.
+You decided these seven points on 2026-12-23. The points 2, 3 and 7 are the rules of Go, and they come from one change: the template reads the state itself.
 
-1. Which engine makes the updates?
-2. Does a wrong field name stop the app at the start?
-3. Does a method with an error stop the page or the update?
-4. Is `$` always the state of the page?
-5. Do the options of `New` replace the seven functions that change a template later?
-6. Does core stop adding `aria-invalid`?
-7. Do the `json` names of fields stop working in templates?
+1. `html/template` with marks makes the updates.
+2. A wrong field name stops the app at the start.
+3. A method with an error stops the page or the update.
+4. `$` is always the state of the page.
+5. The options of `New` replace the seven functions that change a template later.
+6. Core stops adding `aria-invalid`, and the template does it.
+7. The `json` names of fields stop working in templates.
 
 ## The code after this step
 
