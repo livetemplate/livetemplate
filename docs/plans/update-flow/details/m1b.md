@@ -15,6 +15,7 @@ M1b moves handcar, tinkerdown and the docs site to the core and client that M1 r
 **core**
 - Build rows in parallel again when a row only changes its own variables (`internal/parse/vars.go :: assignsVars`, about 50 lines). Since v0.36.1 such a list is built in order. That makes a 2,000-line diff in handcar about 25% slower: 450 ms for an update, against 350 ms.
 - The same change fixes a race: `{{range $e = .L}}` with 256 rows or more builds in parallel today and loses the last value.
+- [M3a](m3a.md) deletes this code, and an update of a 1,000-line diff then takes 35% less time. So do this item only if M1b is released a long time before M3a.
 - It changes nothing on the wire. If it merges before M1's core release, it needs no release of its own.
 - The rule: rows are built in parallel when every variable a row assigns is declared inside that row. The plan needs a test with 300 rows under `-race` for each way to declare a variable, because one natural reading of the rule races.
 

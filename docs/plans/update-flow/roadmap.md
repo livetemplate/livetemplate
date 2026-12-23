@@ -178,10 +178,10 @@ A key is the name of a row in a list.
 
 ### M3a: server code in one function
 
-- Core: put the server stages from Data to Retain into one function. Examine each template when the app starts, and keep the name of each slot. Find the live part of the page in one location. Write the guide for new contributors again.
-- handcar: use a Go method with a value in its templates, in place of 26 workarounds.
-- tinkerdown: prepare each template one time, and not for each connection.
+- Core: use `html/template` of Go for the updates too, and delete our own engine. Put the server stages from Data to Retain into one function. Examine each template when the app starts, and keep the name of each slot. Find the live part of the page in one location. Write the guide for new contributors again.
 - lvt: test that three of its components send only their changes.
+- handcar, after the release: use a Go method with a value in its templates, in place of 26 workarounds.
+- tinkerdown, after the release: prepare each template one time, and not for each connection.
 - Docs site: delete warnings that are not true after this step.
 
 ### M3b: a correct copy, and one contract

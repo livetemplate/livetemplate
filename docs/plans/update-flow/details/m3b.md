@@ -13,7 +13,7 @@ After M3b the list always has one slot of its own. The bugs #542, #555, #619 and
 ## Refactors
 
 **core**
-- Fix each template's static HTML and slot count in Compile, and let Build only fill slots. This is design step 7, and it changes the wire.
+- Remove the two cases in which a template body does not take one slot each: a list alone in its body, and a call that passes `.`. [M3a](m3a.md) already fixes each body's static HTML and slot count in Compile. This is the rest of design step 7, and it changes the wire.
 - Make each row key once, in Build, with one list of key attributes for server and client. This is the rest of design step 6. `internal/diff/helpers_keys.go` mostly goes.
 - Answer "does the browser have this static HTML?" in one function. Today 12 functions, 376 lines, answer it.
 - Send only the changed values of a changed row. [M2](m2.md) already makes one copy of the list rules, with the same bytes, and counts the bytes that did not change.
@@ -24,7 +24,6 @@ After M3b the list always has one slot of its own. The bugs #542, #555, #619 and
 - Warn when the client's version does not match core's. The first message carries the version that core names, and the browser console and the server log both say when they differ.
 - Name the rule that sends values that did not change (the line `reason of extra data`). M2 already keeps the full old tree with the record on, and splits the size of a message.
 - Give the patch its own type and encode it once. Today each update is encoded, decoded and encoded again. This is design step 9.
-- Move the record only after the bytes exist.
 - Build and send every message in one place. Today there are 6 copies in `mount.go`. A push then no longer looks like the reply to a form.
 - Let an update change the attributes of `<html>` and `<body>`. Today the live part starts inside `<body>`, and a change there sends nothing. The message needs a new field for it.
 - Delete `PublishGlobal`, `PublishToGroup` and `PublishToUser`. They render a page with the message in place of the app's state, and only tests call them.
@@ -64,7 +63,8 @@ A list that changes to another row template, with the same keys and values, send
 
 - **The wire.** A list alone in its parent changes shape. An old client on a new core shows wrong lists, so core and client are one release pair. Every app then moves both.
 - Rows keyed by `id` or `data-id` may fall back to a hash, if the list of key attributes gets shorter. tinkerdown's lists get `data-key` in M1b, for this reason.
-- `ExecuteUpdates` returns the whole message in place of the bare tree.
+- Delete the raw push over Redis (`PublishGlobal`, `PublishToGroup`, `PublishToUser`), and then the lock of `Page`. No app uses it, topics replaced it, and it updates a page from the wrong state.
+- `Page.Update`, which was `ExecuteUpdates` before M3a, returns the whole message in place of the bare tree.
 
 ## Done when
 

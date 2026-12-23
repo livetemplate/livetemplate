@@ -63,7 +63,7 @@ One Go file defines the messages. It contains the changes to a list, the kinds o
 
   I prevent this with an earlier release of the client. With the old messages, it skips all rows without changes. A speed test must pass before I change the messages.
 - Today, core accepts many attributes as the key of a row, for example `id`, `data-id` and, by error, `data-testid`. After M3b, fewer attributes can be the key of a row. `data-key` always stays, and the full plan gives the full list. All other rows need a `data-key`. Without it, an update can replace the full row, and the user can lose text in it. Three lists in handcar need a `data-key`, and I add it.
-- Today, the core function `ExecuteUpdates` returns only the data. After M3b, it returns the full message. tinkerdown uses this function, and I change it at the same time.
+- After M3a, the core function `Page.Update` returns only the data. After M3b, it returns the full message. tinkerdown uses this function, and I change it at the same time.
 - I delete the core functions `PublishGlobal`, `PublishToGroup` and `PublishToUser`. They send an incorrect page today, and only tests call them.
 - After M3b, an old client gets no security fixes, unless I prepare a way for this before M3b. Question 4 is about this.
 

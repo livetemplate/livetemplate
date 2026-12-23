@@ -1,74 +1,140 @@
-# M3a: the server code for an update in one function
+# M3a: one engine, and one function for an update
 
-M3a puts the server code for an update into one function. Core also examines each template when the app starts.
+After M3a, a template that works when the browser loads the page also works in an update. The server code for an update is in one function that you can read from top to bottom.
+
+You approved a shorter version of this page earlier. After that, I made seven trial versions of the code, and they showed a simpler solution. This page is different from the approved one in these points:
+
+- **One engine.** Go's `html/template` also makes the updates. Our own engine goes. The earlier page kept the two engines.
+- **`{{break}}` and `{{continue}}` work.** The earlier page said that such an app does not start.
+- **A field with the tag `json:"-"` works.** The earlier page said that such an app does not start.
+- **A field name that does not exist stops the app at the start.** Today, the page shows an empty place.
+- **handcar and tinkerdown change after the release of M3a**, because they need the new functions. Before the release, I test them only on temporary branches.
 
 ## The problem
 
-The code is in 13 functions, and many tests use only some of them. Thus, a test can miss a bug.
+Today, core has two engines for the same template. `html/template` of Go makes the first page. Our own code makes the updates. Our code must do all that `html/template` does. It does not.
 
-There is also a second problem. Some templates work when the browser loads the page, but not in an update. Examples are a template with `{{break}}` or `{{continue}}`, and a loop over a number. If core cannot use a template from the start, the server sends the full page for each update. If the bad part runs only later, for example in an `{{if}}`, that update fails. The app starts without an error, and the developer finds the problem late.
+This is an example. A page shows a summary with two numbers:
+
+```html
+{{with .Summary}}<p>{{.Added}} added, {{.Removed}} removed</p>{{end}}
+```
+
+When the two numbers are 0, the first page shows "0 added, 0 removed". The next update removes the text, because our engine thinks that `.Summary` is empty. handcar has this bug. M3a repairs it, and handcar does not have to change.
+
+The trials found more than 30 types of template with a difference. For some of them, the server sends the full page in each update. Our engine also had to escape each value in the same way as `html/template`. In v0.39.8 it did not, and that was the security bug.
+
+The second problem: the steps of one update are in 12 different functions, and many tests use only some of them. Thus, a test can miss a bug.
 
 ## The code after this step
 
-One function contains the server stages from Data to Retain, in their sequence. M5 does the stage Send.
-
 ```go
-data    := Data(state)            // read the data of the app
-tree    := Build(program, data)   // put the data into the template
-changes := Diff(serverCopy, tree) // find the changes
-message := Encode(changes)        // write the message
-serverCopy = Retain(tree)         // keep the new copy
+data    := p.data(state)     // the state of the app
+tree    := p.build(data)     // html/template puts the state into the template
+changes := p.diff(tree)      // find the changes
+message := p.encode(changes) // write the message
+p.retain(tree)               // keep the tree, to compare it with the next one
 ```
 
-`program` is the prepared template. `tree` is the template with its values. `serverCopy` shows the data that the browser has.
+`p` is one open page in one browser. `tree` is the template with its values.
 
-The stages Compile and Data also get the [seven kinds of part](roadmap.md#the-parts-of-each-stage), for example rules, decisions and promises. Compile prepares the template when the app starts.
+This is how one engine makes the page and the updates:
 
-Today, core finds the live part of the page in four locations. The live part is the part that updates can change. After M3a, only Compile finds it.
+1. When the app starts, core puts small marks into the template, between the HTML and the values.
+2. `html/template` writes the page with these marks.
+3. For the first page, core removes the marks.
+4. For an update, core cuts the text at the marks. The parts are the tree.
+
+Thus, `html/template` escapes each value, and no code of ours does.
 
 ## What changes for a developer
 
-- If a template works for the first page but not for an update, the app does not start. The error gives the reason. This includes a template with `{{break}}` or `{{continue}}`. A loop over a number works in an update after M3a.
-- If a template uses a field with the tag `json:"-"`, the app does not start. Today, the page shows an empty location and no error.
-- A template can give a value to a Go method, for example `{{.Hint "save"}}`. Today, this does not work in an update.
-- The log of M2 shows the name of each slot from the template, for example `{{range .Todos}}`, and not a number.
+| What the template or the app has | Today | After M3a |
+|---|---|---|
+| `{{break}}`, `{{continue}}`, a loop over a number | The full page in each update, or an error | A normal update |
+| A method with a value, `{{.Hint "save"}}` | An error | The value |
+| A field with the tag `json:"-"` | An empty place | The value |
+| A name that does not exist, `{{.Titel}}` | An empty place | The app does not start. The error gives the file and the line. |
+| A method that gives an error | An empty place | The page or the update stops with this error |
+| The `json` name of a field, `{{.title}}` for `Title` | The value | The app does not start. The error gives the correct name. |
+| `{{$.Title}}` in a template that calls itself | `$` is the value that the call gives | `$` is the state of the page, as in all other templates |
+| A form field with an error | Core adds `aria-invalid` to the first page only | Core adds nothing. The template uses `{{.lvt.AriaInvalid "name"}}`, which works on the page and in updates. |
+| `tmpl.Funcs(…)` after `New` | Works | An option of `New`: `WithFuncs(…)` |
 
-The guide for new contributors is not correct: it explains five phases that the code does not have. I write it again. M3b, M4 and M5 then each add their stages.
+Core can find a wrong name at the start only when the Go type shows it. In other locations, for example a field of the type `any`, the error comes when that part of the template operates. A key that a map does not have stays an empty place.
+
+When a method gives an error, the user of the app sees a short fixed text and not the Go error. The server log has the Go error. An update that stops sends nothing, and the next good update sends all the changes.
+
+These functions go, because each of them changes a template after `New` examined it: `Funcs`, `Parse`, `ParseFiles`, `ParseGlob`, `ParseFS`, `Clone` and `SetUploadRegistry`. `WithFuncs` and `WithParseText` are new options of `New`. `ExecuteUpdates` becomes `page.Update`. Only tinkerdown, one docs example and tests use it.
+
+The log of M2 then shows the text, the file and the line of each slot. A slot is a location in the template for a value:
+
+```text
+update 2: add, 133 bytes
+  The page is correct.
+  page.tmpl:2 {{range .Todos}} in <ul>: 48 bytes
+    l3 sent: add the row
+```
+
+## The speed
+
+I measured a trial version with pages of handcar on this computer on 2026-12-23. The time is for one update:
+
+| Page | Today | After M3a |
+|---|---|---|
+| A small page | 3.5 ms | 2.3 ms |
+| Changes in a file of 1,000 lines | 170 ms | 110 ms |
+| A Markdown page of 300 blocks | 30 ms | 26 ms |
+
+A second trial version was faster: approximately 25% on lists of 10,000 rows, and 2 to 10% on the pages of handcar. But it reads private parts of Go and contains a copy of the code that escapes values, so I did not select it.
+
+The start of handcar takes less than 0.1 seconds more. An open page with 1,000 rows keeps 24 KB on the server. Today, it keeps 236 KB.
+
+## The work
+
+1. **The tests.** I write tests with 175 types of template, and with approximately 200 templates from core, lvt and the docs. Before the new engine, I also repair two things in lvt: the messages that close by themselves, and the generated apps.
+2. **The engine.** The old engine stays until the two engines make the same messages, apart from the changes in the list below. Then I delete approximately 2,600 lines and add approximately 650.
+3. **The state.** The template reads the state of the app directly.
+4. **One function.** All updates and all tests use it.
+5. **The names.** Four more checks of the visualizer become green. Then 27 of 52 are green. The other checks belong to later steps, mainly in the client.
+6. **The functions for apps and the docs.** I also rewrite the guide for new contributors.
+
+All this work stays on branches on your computer. The release is a separate step, and it waits for you.
 
 ## What changes in the other projects
 
-- handcar replaces 26 workarounds in its templates with direct calls of a Go method.
-- tinkerdown prepares each template one time for a page, and not for each connection.
-- Three components of lvt send only their changes: the data table, the breadcrumbs and the timeline. Today, they send all their data.
-- The docs site deletes three warnings about templates. Six other warnings change. They tell the developer that the app does not start.
+- lvt: the data table, the breadcrumbs and the timeline send only their changes. For a table of 50 rows, one changed row sends less than 1 KB. Today, it sends 17 KB.
+- lvt: the generated apps start their page handler one time, and not for each request.
+- lvt: the messages that close by themselves (toasts) work when a page reads them one time or many times.
+- Docs site: four examples use `WithFuncs`. The page about templates loses most of its warnings.
+- handcar: 26 workarounds in its templates go, after the release.
+- tinkerdown: it prepares each template one time for all connections, after the release.
 
 ## What can break
 
-- Some apps that start today do not start after M3a. There are two causes: a template that does not work in an update, or a field with the tag `json:"-"`. The full plan gives the list of such templates.
-- Today, a template can use the `json` name of a field, for example `{{.title}}` for the field `Title`. After M3a, this can stop, and the developer must then write `{{.Title}}`. I decide this in the full plan, after I examine your apps.
-- If a page has no `</body>` tag, core can select a different live part. A part of the page then starts or stops to update.
-- Core calls a Go method in a template one time for the first page. Today, it calls the method two times. The short notices of lvt need the two calls today, and I change them.
-
-Before the release, I examine all your apps for these cases.
+- **An app can stop on an error that was an empty place before.** A program compared the templates of handcar and the docs with their Go types, and it found no such name. I examine all apps again before the release.
+- **Go can change.** The marks work because Go writes the HTML of a template without a copy. The documents of Go do not promise this. If a new Go version changes it, the app does not start. Thus, it cannot show incorrect data. A test with the next Go version finds this early.
+- **Some messages change.** Most of them belong to templates with an incorrect or slow update today. But some templates work today and will give an error: a wrong field name, a `json` name, a method with an error, `{{len .}}` or `{{index . "X"}}` on the state itself, and a template that calls itself more than 128 times. I found none of these in your apps. The [full plan](details/m3a.md#messages-that-change) has the list. For all other templates, each message is the same, byte for byte.
+- **A loop over a number with many zeros fills the memory.** Go has the same problem today on the first page. The docs give a warning.
 
 ## Tests
 
-- The 4 lines of this step in the [list of the tool](m0b.md#from-red-to-green) are green.
-- M1 saves a set of example messages. M3a must write the same messages, byte for byte. Only the cases in this document can be different.
-- For the same data, the log of M2 gives the same decisions before and after M3a.
-- All browser tests of the apps pass.
-- Core always does the check of Build in tests and in development. Question 2 is only about production. It compares the HTML of the new tree with the page from `html/template`.
-- Compile and Data are complete: the document is true, each rule records its decision, each promise has a test, and an update is not slower. These are the [four conditions](roadmap.md#the-parts-of-each-stage).
+- 27 checks of the tool are green.
+- The saved messages of M1 are the same, byte for byte.
+- The random test of M1 also uses `{{break}}`, `{{continue}}` and loops over numbers.
+- The tests of lvt, tinkerdown and the docs site pass, with the log off and with the log on. The visualizer shows one known error, which is older: the `upload-limits` page.
+- No update is slower than in M2.
 
-## Questions for later
+## Your decisions
 
-You can answer later. I ask these two questions in the full plan:
+The review has a card for each question, with my recommendation:
 
-1. Template A calls template B with `{{template "B" .User}}`. In B, our `$` is the data of the full page. In the templates of Go, `$` is only `.User`. Do we keep our meaning? I recommend yes, with an explanation in the docs. handcar uses our meaning in 29 locations.
-2. Today, core makes the page two times for each update: with our code, and with `html/template` of Go. We use the second page as the correct page.
-
-   Before core makes it, core puts template B into template A. Thus, `$` has our meaning in the two pages. An exception is a template that calls itself, and the full plan decides this case.
-
-   Today, core does not compare the two pages. It uses the second page for the title, and when our code fails. After M3a, core uses it only to find bugs. I recommend to make it in tests, in development and when the log of M2 is on. In production, I recommend to stop it, because it uses time. You lose no protection that you have today. Do you agree?
+1. Do we use one engine, or do we repair our own engine?
+2. Does a wrong field name stop the app at the start?
+3. Does a method with an error stop the page?
+4. Is `$` always the state of the page?
+5. Do the options of `New` replace the seven functions that change a template later?
+6. Does core stop adding `aria-invalid`?
+7. Do the `json` names of fields stop working in templates?
 
 [Details for the agent](details/m3a.md)

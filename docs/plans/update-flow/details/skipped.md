@@ -33,10 +33,10 @@ A second reader checked the rows, except those marked "one reader".
 | | What is missing | Severity | Status |
 |---|---|---|---|
 | 11 | Compile and Data record which rule fired. | High | Planned in: M3a |
-| 12 | `html/template` keeps running on updates in development mode, as a live check. M3a suggests tests only, and M6 needs the comparison. | High | Planned in: M3a, question 2 |
-| 13 | What a method that fails does, on the first page and in an update. | Medium | Open |
-| 14 | What `$` means in a template that calls itself. Today it differs from the rule for other templates. | Low | Open |
-| 15 | A field with an error is marked `aria-invalid` on the first page only (one reader). The code of a stage also moves to the package with its name (one reader). | Low | Open |
+| 12 | `html/template` keeps running on updates in development mode, as a live check. | High | Planned in: M3a, decisions 1 and 22. `html/template` makes each update, so no second page is necessary |
+| 13 | What a method that fails does, on the first page and in an update. | Medium | Planned in: M3a, decision 12 |
+| 14 | What `$` means in a template that calls itself. Today it differs from the rule for other templates. | Low | Planned in: M3a, decision 9 |
+| 15 | A field with an error is marked `aria-invalid` on the first page only (one reader). The code of a stage also moves to the package with its name (one reader). | Low | Planned in: M3a, decisions 16 and 17 |
 
 ## M3b
 

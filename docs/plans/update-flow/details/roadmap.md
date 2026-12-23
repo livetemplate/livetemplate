@@ -15,7 +15,7 @@ The owner approved this roadmap and the plans of all milestones in one review on
 | [M1](m1.md) | Tests that compare the browser's page with `html/template`, and one form for a row key | yes, small | full, new version of 2026-12-22 | ☑ local, Phase D waits |
 | [M1b](m1b.md) | handcar, tinkerdown and the docs site on the current versions | no | brief | ☐ |
 | [M2](m2.md) | A readout of why an update was sent, and how large each part is | no | full | ☑ on the local branches `m2`. Phase F, land it, waits for the owner |
-| [M3a](m3a.md) | The server stages in one function, and template errors at startup | no | brief | ☐ |
+| [M3a](m3a.md) | One template engine, the server stages in one function, and template errors at startup | no | full, new version of 2026-12-23 | ☐ |
 | [M3b](m3b.md) | One fixed place for each value, and a server record that always equals the browser's | yes, large | brief | ☐ |
 | [M4](m4.md) | One path for an update in the browser | no | brief | ☐ |
 | [M5](m5.md) | Replies, one-time messages, and one model for events and the connection | yes | brief | ☐ |
@@ -197,11 +197,11 @@ The details, sizes and tests are in each milestone's own page.
 
 | Repo | Refactor | Goes away |
 |---|---|---|
-| core | One function for the server stages. One cut of the live part of a page. Templates are checked at startup. Templates can call a method with an argument. Updates know the functions of component templates. | The fallback that sends the whole page, 34 functions that only tests call, and the five-phase docs |
+| core | `html/template` also makes the updates. One function for the server stages. One cut of the live part of a page. Templates are checked at startup. Templates read the state itself, and can call a method with an argument. Updates know the functions of component templates. | Our own template engine, about 2,600 lines. The fallback that sends the whole page, 29 functions that only tests call, and the five-phase docs |
 | client | No change | |
-| lvt | Live-update tests for three components: data table, breadcrumbs, timeline. The debug skill checks exported names only. | Whole-HTML updates from those three, and 8 pinned core file names |
-| handcar | Call methods with an argument in templates | 26 map lookups, and up to 65 more later |
-| tinkerdown | Compile each block once for a page | Its second list of template functions |
+| lvt | Live-update tests for three components: data table, breadcrumbs, timeline. Generated apps call `Handle` once. | Whole-HTML updates from those three |
+| handcar, after the release | Call methods with an argument in templates | 26 map lookups |
+| tinkerdown, after the release | Compile each block once for a page | Its second list of template functions |
 | docs | Rewrite the template support page | 9 caveats |
 
 ### M3b: shapes and record
