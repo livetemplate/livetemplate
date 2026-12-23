@@ -1116,9 +1116,9 @@ func TestTemplate_WithSessionStore(t *testing.T) {
 			t.Error("New made a SessionStore, and only Handle needs one")
 		}
 		tmpl = Must(tmpl.Parse(`<p></p>`))
-		tmpl.Handle(&struct{}{}, AsState(&struct{}{}))
-		if _, ok := tmpl.config.SessionStore.(*MemorySessionStore); !ok {
-			t.Errorf("Expected default SessionStore to be *MemorySessionStore, got %T", tmpl.config.SessionStore)
+		store := tmpl.Handle(&struct{}{}, AsState(&struct{}{})).(*liveHandler).config.SessionStore
+		if _, ok := store.(*MemorySessionStore); !ok {
+			t.Errorf("Expected default SessionStore to be *MemorySessionStore, got %T", store)
 		}
 	})
 

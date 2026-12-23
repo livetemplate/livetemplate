@@ -195,6 +195,11 @@ type Config struct {
 	Inspect *inspect.Recorder
 
 	inspectLog string // LVT_INSPECT: "log", "json" or empty
+
+	// defaultStore gives the store to use when SessionStore is nil. The first call
+	// makes it, because the store has a goroutine that an app without a handler
+	// does not need. Clones share it, so an app can call Handle on a clone.
+	defaultStore func() SessionStore
 }
 
 // =============================================================================
@@ -1158,6 +1163,7 @@ func New(name string, opts ...Option) (*Template, error) {
 		opt(&config)
 	}
 	config.startInspectLog()
+	config.defaultStore = sync.OnceValue(func() SessionStore { return NewMemorySessionStore() })
 
 	// WithTopicACL and WithOpenTopics are mutually exclusive. Detected here at
 	// New() — not inside the With*() calls — so the result is order-independent:
@@ -2006,14 +2012,10 @@ func (t *Template) Handle(controller interface{}, state State, opts ...HandleOpt
 	}
 
 	// Determine session store - use the template's configured store (WithSessionStore), else default
-	// The default store has a goroutine, so only a template that serves pages gets
-	// one. Two handlers of one template share it.
-	t.mu.Lock()
-	if t.config.SessionStore == nil {
-		t.config.SessionStore = NewMemorySessionStore()
-	}
 	sessionStore := t.config.SessionStore
-	t.mu.Unlock()
+	if sessionStore == nil {
+		sessionStore = t.config.defaultStore()
+	}
 
 	mountCfg := mountConfig{
 		Template:               t,

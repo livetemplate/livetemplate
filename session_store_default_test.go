@@ -35,4 +35,18 @@ func TestNewStartsNoGoroutine(t *testing.T) {
 	if one.config.SessionStore == nil || one.config.SessionStore != two.config.SessionStore {
 		t.Error("two handlers of one template must share the default store")
 	}
+
+	// An app can clone its template for each request and call Handle on the clone.
+	master := Must(Must(New("page")).Parse(`<p>{{.}}</p>`))
+	var stores []SessionStore
+	for range 2 {
+		clone, err := master.Clone()
+		if err != nil {
+			t.Fatal(err)
+		}
+		stores = append(stores, clone.Handle(&struct{}{}, AsState(&state)).(*liveHandler).config.SessionStore)
+	}
+	if stores[0] != stores[1] {
+		t.Error("two clones of one template must share the default store")
+	}
 }
