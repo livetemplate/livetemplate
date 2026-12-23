@@ -82,3 +82,16 @@ func TestWithParseText(t *testing.T) {
 		}
 	}
 }
+
+// TestNewWithoutName: the template gets the name of its first file. A text has none.
+func TestNewWithoutName(t *testing.T) {
+	for want, opt := range map[string]Option{
+		"simple.html": WithParseFiles("testdata/simple.html"),
+		"page.tmpl":   WithParseFS(fstest.MapFS{"views/page.tmpl": {Data: []byte("<p></p>")}}, "views/*"),
+		"":            WithParseText("<p></p>"),
+	} {
+		if tmpl := Must(New("", opt)); tmpl.name != want {
+			t.Errorf("the name is %q, want %q", tmpl.name, want)
+		}
+	}
+}

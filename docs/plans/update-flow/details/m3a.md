@@ -252,7 +252,7 @@ The number in brackets is the decision. The letter is the phase. The code of the
   - The review of the diff found that the page of the tool looked for a heading and one list, as the example app has them. It now takes the values of each slot from the record. The views of a passed check in Patch, Merge and Render still read `li[data-key]`, and M4 replaces them.
   - The review also found that a record held each value of the state in full, with no limit. A value of more than 64 KB now shows only its size.
   - Two templates with one name in one recorder share one entry of `GET /templates/{name}`. The last one stays.
-  - A new release of `sqlc` on 2026-12-23 stopped the Docker build of each new lvt app, because the app named no version of it. lvt `8daaf49` names one. The released lvt has the same problem, so Phase G is late for this repair: it can go out alone.
+  - A new release of `sqlc` on 2026-12-23 stopped the Docker build of each new lvt app, because the app named no version of it. lvt v0.15.6 names one, released on 2026-12-23 before the rest of M3a.
 
 **Phase F: public functions, docs, suites**
 - [x] `/simplify` on the diff.
@@ -274,6 +274,7 @@ The number in brackets is the decision. The letter is the phase. The code of the
   - For the new functions, tinkerdown gets 6 lines and loses 11, with a file system in memory. handcar changes only in two test files.
 
 **Phase G: land it.** It starts when the owner says that work goes to GitHub again. M0b, M1, M2 and M1b must be in main first. Then these repos move to the new release:
+- [ ] Before the core release: an lvt release whose `single` kit names the version of core in `go.mod.tmpl`. Today it has `latest`, so a new app of the released lvt gets the new core and does not compile, because its handlers call `Clone` and `ParseFiles`.
 - [ ] lvt and docs: `go.mod` names the new release. Until then, the tests of lvt with the tags `browser` and `http`, `lvtpb` and the docs example `update-readout` compile only with the local core.
 - [ ] handcar: `grep -rn 'index \$.KeyHint' templates` finds nothing, the five early returns are gone, and no HTML golden changed. `tmpl_render_golden_test.go` and `tmpl_update_test.go` make their updates with `NewPage`.
 - [ ] tinkerdown: `grep -n 'getComponentFuncs' internal/server/websocket.go` finds nothing. 10 connections compile a block one time. A broken block shows its error on the page. The two calls of `ExecuteUpdates` in that file use a `Page`.

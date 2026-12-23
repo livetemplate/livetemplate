@@ -1128,7 +1128,7 @@ func New(name string, opts ...Option) (*Template, error) {
 	if err != nil {
 		return nil, fmt.Errorf("livetemplate.New(%q): %w", name, err)
 	}
-	if name == "" {
+	if name == "" && page[0].Name != "" {
 		name = path.Base(filepath.ToSlash(page[0].Name))
 	}
 
