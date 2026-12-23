@@ -271,6 +271,16 @@ details[open]>summary::before{transform:rotate(45deg)}
 .rg>.c.sus:not(.c~.c.sus~.c){box-shadow:inset 4px 0 0 var(--fault)}
 .c.sus span{background:var(--fault);color:var(--paper);font-weight:700}
 .tabs{display:none}
+.pl{font:400 12.5px/1.3 var(--mono);color:var(--soft);overflow-wrap:anywhere;text-align:left}.lk.pl{font-weight:400;min-height:24px;padding:2px 0;margin:0}
+.sn1 .pl,.kv dt .pl,.by{display:block}.by{font-size:12.5px;color:var(--soft)}.by .pl{display:inline-block;margin-right:6px}.be .pl{margin-left:6px}
+#template{width:min(920px,100vw - 24px);max-width:none;max-height:min(86vh,900px);margin:auto;padding:14px 20px 20px;border:3px solid var(--ink);background:var(--paper);color:var(--ink);overflow:auto}
+#template::backdrop{background:rgb(11 15 26/.55)}
+#template .top{position:sticky;top:-14px;margin:-14px 0 8px;padding:14px 0 8px;background:var(--paper);display:flex;justify-content:space-between;gap:16px;align-items:baseline;border-bottom:1px solid var(--rule);z-index:1}
+#template h3{margin:18px 0 6px}#template .grp{padding:8px 0}
+.file{margin:0;padding:8px 0;font:400 13.5px/1.55 var(--mono);background:color-mix(in srgb,var(--ink) 6%,transparent);list-style:decimal outside}
+.file li{margin-left:44px;padding:0 10px 0 8px;white-space:pre-wrap;overflow-wrap:anywhere}.file li::marker{color:var(--soft);font-size:12px}
+.file li[aria-current]{background:var(--paper);box-shadow:inset 4px 0 var(--ink);font-weight:600}.file li[aria-current]::marker{color:var(--ink);font-weight:700}
+.cr{display:grid;grid-template-columns:minmax(0,170px) minmax(0,1fr);gap:2px 14px;padding:5px 0;font-size:14.5px}.cr .code{grid-column:2;font-size:13px;color:var(--soft);min-height:24px;padding:0;margin:0}
 .later{border-top:1px dashed var(--soft);padding:10px 0 9px 20px;color:var(--soft);font-size:14.5px}
 .later b{font-weight:700}
 footer{margin:0 40px 28px;font-size:13px;line-height:1.5;color:var(--soft)}
@@ -360,6 +370,7 @@ footer p{max-width:110ch}
 }
 @media (min-width:900px) and (max-width:1279.9px){#band .nm1{display:none}}
 @media (max-width:659.9px){
+  .cr{grid-template-columns:minmax(0,1fr)}.cr .code{grid-column:1}#template{padding:14px 14px 18px}.file li{margin-left:36px;padding:0 6px}
   #about{padding:6px 14px}
   #about .log>div{grid-template-columns:78px minmax(0,1fr);gap:8px}
   .tool{margin:0;padding:8px 14px 20px}
@@ -424,6 +435,7 @@ footer p{max-width:110ch}
   </main>
 </div>
 <footer></footer>
+<dialog id="template" aria-label="The template"></dialog>
 <script type="module">
 const $=s=>document.querySelector(s);
 const NS="http://www.w3.org/2000/svg";
@@ -456,30 +468,34 @@ const toCode=c=>{if(!c||!c.File)return null;const line=c.Line||(c.URL||"").split
 let RELEASE="";
 
 /* a tree of the message as text: the values stand between the static parts */
-const weave=(st,v,tab)=>(typeof st==="number"?(tab||[])[st]||[]:st||[]).map((x,i,a)=>x+(i<a.length-1?markup(v[i],tab):"")).join("");
+const statics=(st,tab)=>(typeof st==="number"?(tab||[])[st]:st)||[];
+const weave=(st,v,tab)=>statics(st,tab).map((x,i,a)=>x+(i<a.length-1?markup(v[i],tab):"")).join("");
 function markup(v,tab){if(v==null)return"";if(typeof v!=="object")return String(v);if(Array.isArray(v))return"";
   return v.d?v.d.map(row=>weave(v.s,row,tab)).join(""):weave(v.s,v,tab)}
 const textIn=html=>parse(html).textContent;
-function toTree(t,slots){if(!t)return null;const values={};let rows=[];
+/* A list with no rows can show other HTML, from its {{else}}. */
+function toTree(t,slots){if(!t)return null;const values={};
   for(const sl of slots){const v=t[sl.id];
-    if(v&&v.d)values[sl.id]=rows=v.d.map(row=>({key:row[(v.m||{}).idKey||"0"],text:textIn(weave(v.s,row,t.S))}));
-    else values[sl.id]=isList(sl)?[]:textIn(markup(v,t.S))}
-  return{raw:t,values,rows}}
-const isList=sl=>sl.list||/range/.test(sl.source);
-/* Without the names of the slots, the trees give the numbers of the slots. A slot with rows is a list. */
-function slotsOf(records){const named=records.map(q=>val(q.Slots)).find(q=>q&&q.length);
-  if(named)return named.map(q=>({id:q.ID,name:q.Name,source:q.Source}));
-  const lists=new Map();
-  for(const q of records){const D=id=>val(((q.Stages||{})[id]||{}).Data)||{};
-    for(const t of[D("build").Tree,D("retain").Tree,D("diff").Old,D("diff").Changes,D("merge").After])for(const k in t||{})if(/^\d+$/.test(k))lists.set(k,lists.get(k)||!!(t[k]&&(t[k].d||Array.isArray(t[k]))))}
-  return[...lists].sort((a,b)=>a[0]-b[0]).map(([id,list])=>({id,name:"slot "+id,source:"",list}))}
+    if(v&&v.d)values[sl.id]=rowsIn(v,t.S);
+    else values[sl.id]=isList(sl)?Object.assign([],{instead:textIn(markup(v,t.S))}):textIn(markup(v,t.S))}
+  return{raw:t,values,rows:values[(slots.find(isList)||{}).id]||[]}}
+const rowsIn=(v,tab)=>v.d.map(row=>({key:row[idKeyOf(v)],text:textIn(weave(v.s,row,tab))}));
+const idKeyOf=list=>((list||{}).m||{}).idKey||"0";
+const isList=sl=>/^\{\{range\b/.test(sl.source);
+/* The slots of the page, and all slots by ID. The rows of a list can show different actions in one slot.
+   An update without a tree has no slots. */
+function slotsOf(q){const by=new Map();
+  for(const x of val(q.Slots)||[]){const sl={id:x.ID,source:short(x.Source),place:x.Place,calls:x.Calls||[]};by.set(sl.id,[...(by.get(sl.id)||[]),sl])}
+  return{by,top:[...by].filter(([id])=>/^\d+$/.test(id)).map(([,l])=>l[0])};}
+const short=t=>[...t].length>80?[...t].slice(0,80).join("")+"\u2026":t;
 
 /* the text of a message, and what it says. Another app can send any text. */
 function toMessage(d){let m=null;try{m=JSON.parse(d.Message)}catch(e){}
   return{bytes:d.Bytes??null,raw:d.Message||"",meta:m&&m.meta||{}}}
-function toUpdate(x,slots,stages){
+function toUpdate(x,stages){
+  const{top:slots,by:slotBy}=slotsOf(x);
   const D=id=>val(((x.Stages||{})[id]||{}).Data)||{},click=val(((x.Stages||{}).click||{}).Data),extra=val(x.Extra),fault=val(x.Fault);
-  const u={id:String(x.ID),title:x.Title||"Update "+x.ID,record:x,number:val(x.Number),verdict:val(x.Verdict),
+  const u={slots,slotBy,template:x.Template||"",id:String(x.ID),title:x.Title||"Update "+x.ID,record:x,number:val(x.Number),verdict:val(x.Verdict),
     clickMessage:click&&{action:click.Action,data:click.Data||{}},toServer:D("up").Message||"",clickBytes:D("up").Bytes,transport:id=>D(id).Transport||"not known",
     sent:{encode:toMessage(D("encode")),down:toMessage(D("down"))},
     before:D("action").Before,after:D("action").After,reply:D("action").Reply||{},names:D("data").Names||{},
@@ -492,14 +508,14 @@ function toUpdate(x,slots,stages){
   for(const st of stages){const q=(x.Stages||{})[st.id]||{};if((q.Data||{}).None){u.stages[st.id]=null;continue}
     const o=u.stages[st.id]={decisions:[],no:[]};
     for(const g of st.ruleGroups)for(const d of val((q.Rules||{})[g.id])||[])(d.Applied?o.decisions:o.no).push({group:g.id,rule:d.Rule,at:d.At==="Page"?null:d.At,because:d.Because,stopped:d.Stopped,code:toCode(d.Code)});
-    const c=val(q.Check);if(c)o.check={ok:c.OK,got:c.Got,want:c.Want,follows:c.Follows,text:c.OK?"":says(st.check.compares,c.Got)+" "+says(st.check.with,c.Want)}}
-  if(extra&&u.stages[extra.Stage])u.stages[extra.Stage].waste=Object.assign({rule:extra.Rule,text:extra.Because},sameValues(u,slots));
+    const c=val(q.Check);if(c)o.check={ok:c.OK,got:c.Got,want:c.Want,follows:c.Follows,text:c.OK?"":says(st.check.compares,c.Got)+" "+says(st.check.with,c.Want)+(c.At?" The first difference is "+(c.At==="Page"?"before the first slot":"at "+atName(c.At,u))+".":"")}}
+  if(extra&&u.stages[extra.Stage])u.stages[extra.Stage].waste=Object.assign({rule:extra.Rule,text:extra.Because},sameValues(u));
   u.note=noteOf(u);return u}
-const says=(who,v)=>who+" has "+(Array.isArray(v)?"the rows "+v.join(", "):JSON.stringify(v))+".";
+const says=(who,v)=>who+" has "+(Array.isArray(v)?"the rows "+v.join(", "):v===""?"nothing":JSON.stringify(v))+".";
 /* the values of a changed row that the old server copy already had */
-function sameValues(u,slots){const old=u.serverCopyBefore,keys=new Set(),text=[];
-  for(const sl of slots)for(const o of Array.isArray(u.changed.diff[sl.id])?u.changed.diff[sl.id]:[]){if(o[0]!=="u"||!old)continue;
-    const list=old.raw[sl.id]||{},row=(list.d||[]).find(q=>q[(list.m||{}).idKey||"0"]===o[1]);if(!row)continue;
+function sameValues(u){const old=u.serverCopyBefore,keys=new Set(),text=[];
+  for(const sl of u.slots)for(const o of Array.isArray(u.changed.diff[sl.id])?u.changed.diff[sl.id]:[]){if(o[0]!=="u"||!old)continue;
+    const list=old.raw[sl.id]||{},row=(list.d||[]).find(q=>q[idKeyOf(list)]===o[1]);if(!row)continue;
     for(const[k,v]of Object.entries(o[2]))if(JSON.stringify(row[k])===JSON.stringify(v)){keys.add(k);text.push(wire(k)+":"+wire(v)+",")}}
   return{same:keys,part:text.join("")}}
 function noteOf(u){
@@ -514,15 +530,15 @@ function toStage(x){const path="Stages."+x.ID+".";
 const wire=o=>JSON.stringify(o).replace(/</g,"\\u003c").replace(/>/g,"\\u003e").replace(/&/g,"\\u0026");
 async function load(){
   const contract=await get("contract");RELEASE=contract.Release;let cat=contract.Catalogue,records,all;
-  let start,status,last=0;
-  if(SET){status=(await get("updates")).Status;const q=await get("saved/"+SET);cat=q.Catalogue;records=q.Records;all=records.length}
+  let start,status,last=0,templates=null;
+  if(SET){status=(await get("updates")).Status;const q=await get("saved/"+SET);cat=q.Catalogue;records=q.Records;templates=q.Templates||[];all=records.length}
   else{const l=await get("updates"),ids=l.List.map(q=>q.ID),open=Number((location.hash.match(/^#u(\d+)/)||[])[1]),pick=ids.slice(-NEWEST);
     if(ids.includes(open)&&!pick.includes(open))pick.unshift(open);
     all=ids.length;({Start:start,Status:status}=l);last=ids[ids.length-1]||0;
     /* a record can go away between the two requests */
     records=(await Promise.all(pick.map(id=>get("updates/"+id).catch(()=>null)))).filter(Boolean)}
-  const slots=slotsOf(records),stages=(cat.Stages||[]).map(toStage);
-  return{contract,start,status,last,all,template:cat.Template||"",slots,stages,updates:records.map(q=>toUpdate(q,slots,stages)),
+  const stages=(cat.Stages||[]).map(toStage);
+  return{contract,start,status,last,all,templates,compile:cat.Compile&&cat.Compile.ID?toStage(cat.Compile):null,stages,updates:records.map(q=>toUpdate(q,stages)),
     since:{slotNames:"Slots",pageBefore:"Before",pageAfter:"After",pageCorrect:"Correct",verdict:"Verdict",messageParts:"Sizes",updateId:"Number"}}}
 const T=await load().catch(e=>{$("main").replaceChildren(h("div",{class:"empty"},h("p",{},"The page cannot read the records: "+e.message+".")));throw e});
 
@@ -553,54 +569,52 @@ const wasteStage=u=>T.stages.find(st=>rec(u,st.id)&&rec(u,st.id).waste);
  if(bad.length)console.error("records: "+bad.join(" | "))}
 
 /* slots and rows */
-const LIST=T.slots.find(isList), COUNT=T.slots.find(x=>/len /.test(x.source));
+const listOf=u=>u.slots.find(isList);
+/* the slots at a path, without the keys of the rows, and their actions */
+function slotsAt(u,at){return u.slotBy.get(at.replace(/\["(?:[^"\\]|\\.)*"\]/g,"[]"))||[]}
+function sourcesOf(l){return[...new Set(l.map(x=>x.source))].join(" or ")}
 const slotName=sl=>sl.source||"slot "+sl.id;
 /* a path such as 2["3"].1: slot 1 of the row "3" in slot 2 */
-const atName=at=>{if(at==="Page")return"the full page";
-  const sl=T.slots.find(x=>x.id===(at.match(/^\d+/)||[])[0]);if(!sl)return"<"+at+">";
-  return slotName(sl)+[...at.slice(sl.id.length).matchAll(/\[("(?:[^"\\]|\\.)*")\]|\.(\d+)/g)].map(m=>m[1]?", row "+JSON.stringify(brief(JSON.parse(m[1]))):", slot "+m[2]).join("")};
-const tokens=[...T.template.matchAll(/\{\{(.*?)\}\}/g)];
-const rowSlots=(()=>{const out=[];let inside=false,depth=0;
-  for(const m of tokens){const w=m[1].trim();
-    if(!inside){if(/^range\b/.test(w))inside=true;continue}
-    if(depth===0&&(w==="else"||w==="end"))break;
-    if(w==="end"){depth--;continue}
-    if(w==="else")continue;
-    if(depth===0){const at=T.template.slice(0,m.index).match(/([\w:-]+)="$/);out.push({src:m[0],attr:at&&at[1],text:/^if\b/.test(w)?T.template.slice(m.index+m[0].length).split("\x7b\x7b")[0]:null})}
-    if(/^(if|with|range)\b/.test(w))depth++}
-  return out})();
-const rowSlotName=i=>{const r=rowSlots[i];return r?(r.attr?r.attr+'="'+r.src+'"':r.src):"slot "+i+" of the row"};
-const slotOfTag=t=>T.slots.find(sl=>{const m=[...T.template.slice(0,T.template.indexOf(sl.source)).matchAll(/<(\w+)[^>]*>/g)].pop();return m&&m[1]===t});
-const EMPTY=(()=>{const m=T.template.match(/\{\{else\}\}\s*(<li(?![^>]*data-key)[\s\S]*?<\/li>)/);return m?new DOMParser().parseFromString(m[1],"text/html").body.textContent+" (no rows)":"no rows"})();
-const treeValue=(t,sl)=>t.values?t.values[sl.id]:sl===LIST?t.rows:sl===COUNT?t.count:t.title;
+function atName(at,u=cur){if(at==="Page")return"the full page";
+  const known=slotsAt(u,at),key=(at.match(/\["(?:[^"\\]|\\.)*"\]/g)||[]).pop();
+  return known.length?sourcesOf(known)+(key?", row "+JSON.stringify(brief(JSON.parse(key)[0])):""):"slot "+at}
+/* the slot i in a row of a list, with the attribute that has it */
+function rowSlot(u,sl,i){const known=u.slotBy.get(sl.id+"[]."+i);if(!known)return null;
+  const has=[u.newTree,u.serverCopyBefore].find(t=>t&&(t.raw[sl.id]||{}).d),s=has?statics(has.raw[sl.id].s,has.raw.S)[i]||"":"",attr=(s.match(/([\w:-]+)=["']?[^"'<>]*$/)||[])[1],src=sourcesOf(known);
+  return{src,attr,part:/^\{\{(if|with|range|template)\b/.test(src),name:attr?attr+'="'+src+'"':src}}
+const rowSlotName=(u,sl,i)=>(rowSlot(u,sl,i)||{name:"slot "+i+" of the row"}).name;
+/* the slot of the page in an element with this tag, if no other element has the tag */
+function slotOfTag(u,tag){const t=u.newTree;if(!t||!/^[\w-]+$/.test(tag)||(markup(t.raw,t.raw.S).match(new RegExp("<"+tag+"\\b","g"))||[]).length!==1)return null;
+  let html="";const st=statics(t.raw.s,t.raw.S),l=u.slots.filter(sl=>{html=st.slice(0,+sl.id+1).join("");const m=[...html.matchAll(/<(\w+)[^>]*>/g)].pop();return m&&m[1]===tag});return l.length===1?l[0]:null}
+const noRows=t=>(t?t+" (no rows)":"no rows");
+const treeValue=(t,sl)=>t.values?t.values[sl.id]:sl===listOf(cur)?t.rows:/^\{\{len /.test(sl.source)?t.count:t.title;
 
 /* The recorded HTML of the example app. The browser parser reads it, and it never enters this page as
    markup. M3a to M4 give each stage a value that needs no such reader. */
 const readPage=html=>{if(html==null)return null;const b=parse(html),q=t=>(b.querySelector(t)||{}).textContent||"",p=q("p");
-  return{title:q("h1"),countText:p,count:parseInt(p,10),
-    rows:[...b.querySelectorAll("li[data-key]")].map(l=>({key:l.dataset.key,text:l.textContent})),
-    empty:(b.querySelector("li:not([data-key])")||{}).textContent||null}};
+  return{title:q("h1"),count:parseInt(p,10),
+    rows:Object.assign([...b.querySelectorAll("li[data-key]")].map(l=>({key:l.dataset.key,text:l.textContent})),{instead:(b.querySelector("li:not([data-key])")||{}).textContent||""})}};
 const textOf=(u,key)=>{for(const t of[u.newTree,u.serverCopyBefore]){const r=t&&t.rows.find(x=>x.key===key);if(r)return r.text}return""};
 const keysOf=rows=>rows.map(r=>r.key);
-const ID_KEY=LIST&&T.updates.map(u=>((u.newTree||{raw:{}}).raw[LIST.id]||{}).m).filter(Boolean).map(m=>m.idKey)[0]||"0";
+const keyIn=(u,sl)=>idKeyOf([u.newTree,u.serverCopyBefore].map(t=>t&&t.raw[sl.id]).find(v=>v&&v.d));
 /* A key can be a long number of letters, and a list can be long. A box shows the start and the end of a key. */
 const brief=k=>(k=String(k)).length>14?k.slice(0,6)+"\u2026"+k.slice(-6):k;
 const briefs=l=>l.length>8?[...l.slice(0,8).map(brief),plural(l.length-8,"more row")]:l.map(brief);
 const rowsWord=keys=>!keys.length?"no rows":(keys.length===1?"row ":"rows ")+join(briefs(keys));
 
 /* the changes in a message, in words */
-function changes(u,by){const all=u.changed[by];return T.slots.map(sl=>{const v=all[sl.id];
+function changes(u,by){const all=u.changed[by];return u.slots.map(sl=>{const v=all[sl.id],id=keyIn(u,sl);
   if(v===undefined)return{sl,kind:"none"};
   if(typeof v==="string")return{sl,kind:"text",label:"text",say:long(v)};
-  if(Array.isArray(v))return{sl,kind:"ops",label:"list changes",ops:v.map(op),say:v.map(o=>op(o).say).join(", ")};
-  if(v.d)return{sl,kind:"full",label:"part",rows:v.d,say:"the full list"};
-  return{sl,kind:"part",label:"part",say:(t=>EMPTY.startsWith(t+" (")?EMPTY:t)(textIn(markup(v,all.S)))}})}
-function op(o){const c=o[0];
+  if(Array.isArray(v))return{sl,kind:"ops",label:"list changes",ops:v.map(o=>op(o,id)),say:v.map(o=>op(o,id).say).join(", ")};
+  if(v.d)return{sl,kind:"full",label:"part",rows:rowsIn(v,all.S),say:"the full list"};
+  return{sl,kind:"part",label:"part",say:(t=>isList(sl)?noRows(t):t)(textIn(markup(v,all.S)))}})}
+function op(o,id){const c=o[0];
   if(c==="r")return{say:"remove row "+brief(o[1])};
   if(c==="u")return{say:"update row "+brief(o[1]),key:o[1],vals:o[2]};
-  if(c==="a")return{say:"add "+rowsWord(o[1].map(r=>r[ID_KEY])),vals:o[1].length===1?o[1][0]:null,where:" at the end"};
-  if(c==="p")return{say:"add "+rowsWord(o[1].map(r=>r[ID_KEY]))+" at the start"};
-  if(c==="i")return{say:"add "+rowsWord([o[2]].flat().map(r=>r[ID_KEY]))+" after row "+brief(o[1])};
+  if(c==="a")return{say:"add "+rowsWord(o[1].map(r=>r[id])),vals:o[1].length===1?o[1][0]:null,where:" at the end"};
+  if(c==="p")return{say:"add "+rowsWord(o[1].map(r=>r[id]))+" at the start"};
+  if(c==="i")return{say:"add "+rowsWord([o[2]].flat().map(r=>r[id]))+" after row "+brief(o[1])};
   if(c==="o")return{say:"new order "+briefs(o[1]).join(", ")};
   return{say:long(JSON.stringify(o))}}
 const sent=(u,by)=>changes(u,by).filter(c=>c.kind!=="none");
@@ -621,9 +635,9 @@ function pageChanges(u){const b=readPage(u.pageBefore),a=readPage(u.pageAfter),r
   const out=[];
   if(rem.length)out.push({w:"Removed",p:what(rem),t:texts(rem)});
   if(put.length)out.push({w:"Added",p:what(put),t:texts(put)});
-  for(const t of txt){const r=t.match(/\[data-key=(.+)\]$/),sl=slotOfTag(t),o=r&&b&&b.rows.find(x=>x.key===r[1]),n=r&&a.rows.find(x=>x.key===r[1]);
+  for(const t of txt){const r=t.match(/\[data-key=(.+)\]$/),sl=r?null:slotOfTag(u,t),was=sl&&u.serverCopyBefore&&u.serverCopyBefore.values[sl.id],o=r&&b&&b.rows.find(x=>x.key===r[1]),n=r&&a.rows.find(x=>x.key===r[1]);
     if(r)out.push({w:"Changed the text of",p:"row "+r[1],t:o&&n?'"'+o.text+'" became "'+n.text+'"':""});
-    else out.push({w:"Changed the text of",p:sl&&vis(T.since.slotNames)?sl.source:"<"+t+">",code:true,t:b&&sl===COUNT?'"'+b.countText+'" became "'+a.countText+'"':""})}
+    else out.push({w:"Changed the text of",p:sl&&vis(T.since.slotNames)?sl.source:"<"+t+">",code:true,t:typeof was==="string"?'"'+was+'" became "'+u.newTree.values[sl.id]+'"':""})}
   for(const k in attr)out.push({w:"Changed the attribute",p:k,code:true,t:plural(attr[k],"time"),times:true});
   return out}
 
@@ -694,9 +708,9 @@ function small(u,big){const n=T.stages.length,g=big?28:16,H=big?30:14,y=H/2,x=i=
 
 /* ---------- drawings of a value ---------- */
 const keys=(k,want)=>k.length?h("span",{class:"keys"},k.slice(0,8).map((x,i)=>h("span",{class:"key"+(want&&want[i]!==x?" bad":""),title:x},brief(x))),k.length>8?" and "+(k.length-8)+" more":null):"no rows";
-const formOf=u=>(LIST&&u&&u.serverCopyForm[LIST.id])||null, keysOnly=f=>/hash/.test(f||"");
+const formOf=u=>(u&&u.serverCopyForm[(listOf(u)||{}).id])||null, keysOnly=f=>/hash/.test(f||"");
 const SOME=12, long=t=>(t=String(t)).length>200?t.slice(0,200)+"\u2026 ("+t.length+" characters)":t;
-function rowList(rows,o){o=o||{};if(!rows.length)return h("div",{},o.tree?EMPTY:"no rows");
+function rowList(rows,o){o=o||{};if(!rows.length)return h("div",{},noRows(rows.instead));
   return h("div",{class:"rows"},rows.length>SOME?h("div",{class:"soft"},rows.length+" rows. The first "+SOME+":"):null,rows.slice(0,SOME).map((r,i)=>{const bad=o.want&&o.want[i]!==r.key;
     return h("div",{class:"row"+(bad?" bad":"")+(o.ghost?" gh":"")},h("span",{class:"key",title:r.key},brief(r.key)),h("span",{class:"tx"},hashed(r,o.ghost)),bad?h("span",{class:"tag"},"wrong place"):null)}))}
 const num=n=>h("span",{class:"num"},n," ",h("small",{},"bytes"));
@@ -712,8 +726,9 @@ const asRow=(o,i)=>{if(!o||typeof o!=="object")return{key:String(i+1),text:Strin
   return{key:id?String(o[id]):String(i+1),text:rest.filter(([,v])=>v!==false).map(([k,v])=>v===true?k.toLowerCase():typeof v==="object"?JSON.stringify(v):String(v)).join(", ")}};
 const goValue=v=>Array.isArray(v)?rowList(v.map(asRow)):v===null?"no value":typeof v==="object"?JSON.stringify(v):String(v);
 const goTable=o=>kv(Object.entries(o||{}).map(([k,v])=>[k,goValue(v),null,1]));
-const dataNames=u=>{const seen=T.slots.map(sl=>(sl.source.match(/\.(\w+)/)||[])[1]).filter((n,i,a)=>n&&a.indexOf(n)===i);
-  return(seen.length?seen:Object.keys(u.names)).map(n=>["."+n,u.names[n]])};
+/* the names that the template reads, in its order. The template of a list without rows has no row names. */
+const dataNames=u=>{const first=[...u.slotBy.values()].flat().flatMap(x=>[...x.source.matchAll(/\.(\w+)/g)].map(m=>m[1])),at=n=>(i=>i<0?first.length:i)(first.indexOf(n));
+  return Object.keys(u.names).sort((a,b)=>at(a)-at(b)).map(n=>[n==="."?n:"."+n,u.names[n]===null&&u.slots.some(sl=>isList(sl)&&sl.source.includes("."+n))?[]:u.names[n]])};
 /* a name from the template is code, a slot number is a word */
 const N=t=>/^slot /.test(t)?h("span",{},t):C(t);
 const S=(...k)=>h("span",{},k), C=t=>h("code",{},t);
@@ -730,7 +745,7 @@ const mini={
   click:u=>[(c=>c&&h("span",{class:"cap"},'button "'+c+'"'))(buttonOf(u)),S("action: ",h("b",{},u.clickMessage.action)),...Object.entries(u.clickMessage.data).map(([k,v])=>S(k+": ",h("b",{},String(v))))],
   up:u=>num(u.clickBytes),
   action:u=>{const l=Object.values(u.after||{}).filter(Array.isArray);return l.length?l.map(goValue):goTable(u.after)},
-  data:u=>dataNames(u).map(([n,v])=>S(C(n)," ",Array.isArray(v)?keys(keysOf(v.map(asRow))):v===null?"no rows":h("b",{},goValue(v)))),
+  data:u=>dataNames(u).map(([n,v])=>S(C(n)," ",Array.isArray(v)?keys(keysOf(v.map(asRow))):h("b",{},goValue(v)))),
   build:u=>[h("span",{class:"cap"},"new tree"),S(keys(keysOf(u.newTree.rows)))],
   diff:u=>first(sent(u,"diff"),"slot",c=>S(N(slotName(c.sl)),h("b",{style:"display:block"},c.say))),
   encode:u=>has("Sizes")?[sizeBar(u),srcIn("Sizes","Stages.encode.Data")]:num(u.sent.encode.bytes),
@@ -738,7 +753,7 @@ const mini={
   down:u=>[num(u.sent.down.bytes),has("Number")?h("span",{class:"cap"},"update "+u.number,srcIn("Number","Stages.down.Data")):null],
   decode:u=>first(sent(u,"decode"),"slot",c=>S(h("span",{class:"soft"},c.label+": "),h("b",{},c.say))),
   merge:u=>[h("span",{class:"cap"},"browser copy"),S(keys(keysOf(u.browserAfter.rows),wantOf(u,"merge")))],
-  render:u=>{const p=readPage(u.html),w=wantOf(u,"render");return p.empty?p.empty:rowList(p.rows,{want:w}).childNodes.length?h("span",{class:"rows"},p.rows.map((r,i)=>h("span",{class:"row"+(w&&w[i]!==r.key?" bad":"")},C("<li>"),r.text))):null},
+  render:u=>{const p=readPage(u.html),w=wantOf(u,"render");return p.rows.instead?p.rows.instead:rowList(p.rows,{want:w}).childNodes.length?h("span",{class:"rows"},p.rows.map((r,i)=>h("span",{class:"row"+(w&&w[i]!==r.key?" bad":"")},C("<li>"),r.text))):null},
   patch:u=>{const c=pageChanges(u);return c.length?c.map(x=>S(changeLine(x))):S("Nothing changed.")}};
 
 /* ---------- the page of the app, with a mark on each change ---------- */
@@ -808,9 +823,29 @@ function appPage(html,role,u){if(html==null)return h("div",{class:"hole"},role==
     const m=d.querySelector("[data-ins]");if(m)d.documentElement.scrollTop=Math.max(0,m.getBoundingClientRect().top-40)});
   return[f,list.length?h("ul",{class:"dl"},list.slice(0,4).map(d=>h("li",{},tell(d,wrong))),list.length>4?h("li",{class:"soft"},plural(list.length-4,"more difference")+"."):null):null]}
 
+/* ---------- the template: its files and the rules of Compile ---------- */
+/* the file and line of an action. The button opens the file there. */
+const canOpen=u=>!!u.template&&(!T.templates||T.templates.some(t=>t.Name===u.template));
+const placeButton=(u,place)=>canOpen(u)?h("button",{class:"lk pl","data-place":place,on:()=>showTemplate(u,place)},place):h("span",{class:"pl"},place);
+const placeOf=sl=>sl.place?[placeButton(cur,sl.place),sl.calls.length?h("span",{class:"by"},"called at ",[...sl.calls].reverse().map(c=>placeButton(cur,c))):null]:null;
+const placesOf=(u,at)=>[...new Map(slotsAt(u,at).map(sl=>[sl.place+sl.calls,sl])).values()].map(placeOf);
+async function showTemplate(u,place){
+  const box=$("#template"),from=document.activeElement,put=(...kids)=>box.replaceChildren(h("div",{class:"top"},h("h2",{},"Template "+u.template),h("button",{class:"lk",on:()=>box.close()},"Close")),...add(h("div",{}),kids).childNodes);
+  box.onclose=()=>{if(from&&from.isConnected)from.focus()};
+  let t;try{t=T.templates?T.templates.find(x=>x.Name===u.template):await get("templates/"+encodeURIComponent(u.template))}catch(e){t=null}
+  if(!t){put(h("p",{},"The app does not have the files of this template."));if(!box.open)box.showModal();return}
+  const[,name,line]=(place||"").match(/^(.*):(\d+)$/)||[];
+  const file=f=>keep("file-"+u.template+f.Name,f.Name===name||(t.Files||[]).length===1,h("details",{class:"raw","data-file":f.Name},h("summary",{},f.Name),
+    h("ol",{class:"file"},f.Text.split("\n").map((l,i)=>h("li",{"aria-current":f.Name===name&&i+1===+line?"true":null},l||" ")))));
+  const lists=(T.compile?T.compile.ruleGroups:[]).map(g=>[g,(t.Rules||{})[g.id]||[]]).filter(([,l])=>l.length);
+  put((t.Files||[]).map(file),lists.length?h("h3",{},"How Compile read these files"):null,lists.map(([g,l])=>h("div",{class:"grp"},h("p",{},h("b",{},g.title)),l.map(d=>{const q=g.rules.find(x=>x.id===d.Rule);
+    return h("div",{class:"cr"},d.At==="Page"?h("span",{class:"pl"},"the page"):placeButton(u,d.At),h("span",{},q?stop(q.when)+" "+stop(cap(q.then))+" ":"",q&&q.when===d.Because.replace(/\.$/,"")?null:h("span",{class:"soft"},stop(d.Because))),codeLink(toCode(d.Code)))}))));
+  if(!box.open)box.showModal();
+  const at=box.querySelector("[aria-current]");if(at){at.closest("details").open=true;at.scrollIntoView({block:"center"})}else box.scrollTop=0}
+
 /* ---------- the open stage: values ---------- */
-const kv=rows=>h("dl",{class:"kv"},rows.filter(Boolean).map(([k,v,cls,code])=>h("div",{class:cls||null},h("dt",{},code?C(k):k),h("dd",{},v))));
-const treeTable=(t,o)=>kv(T.slots.map(sl=>{const v=treeValue(t,sl);return[slotName(sl),Array.isArray(v)?rowList(v,Object.assign({tree:1},o)):long(v),null,!!sl.source]}));
+const kv=rows=>h("dl",{class:"kv"},rows.filter(Boolean).map(([k,v,cls,code,place])=>h("div",{class:cls||null},h("dt",{},code?C(k):k,place),h("dd",{},v))));
+const treeTable=(t,o)=>kv(cur.slots.map(sl=>{const v=treeValue(t,sl);return[slotName(sl),Array.isArray(v)?rowList(v,o):long(v),null,!!sl.source,placeOf(sl)]}));
 const opened={};
 const keep=(key,def,e)=>{e.open=key in opened?opened[key]:def;e.addEventListener("toggle",()=>{opened[key]=e.open});return e};
 const raw=(key,title,nodes)=>keep("raw-"+key,false,h("details",{class:"raw"},h("summary",{"data-f":"raw-"+key},title),h("pre",{},nodes)));
@@ -822,10 +857,10 @@ function changeCell(u,c,labels){const named=!!c.sl.source;
   if(c.kind==="none")return h("span",{class:"soft"},"no change, not sent");
   const lab=labels?h("span",{class:"sub"},"Label: "+c.label):null;
   if(c.kind==="ops")return[c.ops.map(o=>[h("div",{},o.say+(o.where||"")),
-    o.vals&&!labels?kv(Object.entries(o.vals).map(([k,v])=>{const no=unneeded(u,k);return[rowSlotName(+k),[h("span",{},scalar(v)),no?h("span",{class:"sub"},"not necessary, did not change"):null],no?"un":null,named]})):null]),lab];
-  if(c.kind==="full")return[h("div",{},"the full list"),labels?null:rowList(c.rows.map(r=>({key:r[ID_KEY],text:r[rowSlots.findIndex(x=>!x.attr)]}))),lab];
+    o.vals&&!labels?kv(Object.entries(o.vals).map(([k,v])=>{const no=unneeded(u,k);return[rowSlotName(u,c.sl,k),[h("span",{},scalar(v)),no?h("span",{class:"sub"},"not necessary, did not change"):null],no?"un":null,named,placesOf(u,c.sl.id+"[]."+k)]})):null]),lab];
+  if(c.kind==="full")return[h("div",{},"the full list"),labels?null:rowList(c.rows),lab];
   return[c.say,lab]}
-const changeTable=(u,by,labels)=>kv(changes(u,by).map(c=>[slotName(c.sl),changeCell(u,c,labels),c.kind==="ops"&&c.ops.some(o=>o.vals)&&!labels?"stack":null,!!c.sl.source]));
+const changeTable=(u,by,labels)=>kv(changes(u,by).map(c=>[slotName(c.sl),changeCell(u,c,labels),c.kind==="ops"&&c.ops.some(o=>o.vals)&&!labels?"stack":null,!!c.sl.source,placeOf(c.sl)]));
 const messageOut=(u,by)=>{const m=u.sent[by],k=Object.keys(m.meta);return[num(m.bytes),has("Sizes")?h("div",{style:"margin:4px 0 6px;max-width:330px"},sizeBar(u),srcIn("Sizes","Stages."+by+".Data")):null,k.length?h("p",{class:"d"},"The reply tells the browser the result. It contains: "+join(k)+"."):null,raw("down","Show the raw message",rawMessage(u,by))]};
 const prev=u=>T.updates[T.updates.indexOf(u)-1];
 const ghost=(u)=>({ghost:keysOnly(formOf(u))?formOf(u):null});
@@ -835,14 +870,14 @@ const io={
   up:u=>({i:[{t:"The action",since:"click",f:()=>actionTable(u)}],o:[{t:"The message to the server",since:"up",f:()=>u.clickBytes==null?actionTable(u):[num(u.clickBytes),raw("up","Show the raw message",soft(u.toServer))]},{t:"The connection",since:"up",f:()=>h("p",{},cap(u.transport("up")))}]}),
   action:u=>({i:[{t:"The message",since:"click",f:()=>actionTable(u)},{t:"The data before",since:"action",f:()=>goTable(u.before)}],
     o:[{t:"The data after",since:"action",f:()=>goTable(u.after)},{t:"The reply",since:"action",f:()=>kv([["Action",u.reply.action],["Result",u.reply.success?"successful":"not successful"]])}]}),
-  data:u=>({i:[{t:"The data of the app",since:"action",f:()=>goTable(u.after)}],o:[{t:"The names for the template",since:"data",f:()=>kv(dataNames(u).map(([n,v])=>[n,v===null?"no rows":goValue(v),null,1]))}]}),
-  build:u=>({i:[{t:"The names for the template",since:"data",f:()=>kv(dataNames(u).map(([n,v])=>[n,v===null?"no rows":goValue(v),null,1]))}],o:[{t:"The new tree",since:"build",f:()=>treeTable(u.newTree)}]}),
+  data:u=>({i:[{t:"The data of the app",since:"action",f:()=>goTable(u.after)}],o:[{t:"The names for the template",since:"data",f:()=>kv(dataNames(u).map(([n,v])=>[n,goValue(v),null,1]))}]}),
+  build:u=>({i:[{t:"The names for the template",since:"data",f:()=>kv(dataNames(u).map(([n,v])=>[n,goValue(v),null,1]))}],o:[{t:"The new tree",since:"build",f:()=>treeTable(u.newTree)}]}),
   encode:u=>({i:[{t:"The changes",since:"diff",f:()=>changeTable(u,"diff")}],o:[{t:"The message to the browser",since:"encode",f:()=>messageOut(u,"encode")}]}),
   down:u=>({i:[{t:"The message",since:"encode",f:()=>messageOut(u,"encode")}],o:[{t:"The message on the connection",since:"down",f:()=>[messageOut(u,"down"),has("Number")?h("p",{},"This is update "+u.number+". The number connects the server record with the browser record.",srcIn("Number","Stages.down.Data")):null]},{t:"The connection",since:"down",f:()=>h("p",{},cap(u.transport("down")))}]}),
   decode:u=>({i:[{t:"The message",since:"down",f:()=>messageOut(u,"down")}],o:[{t:"The changes, with a label for each value",since:"decode",f:()=>changeTable(u,"decode",true)}]}),
   patch:u=>({i:[{t:"The HTML from Render",since:"render",f:()=>treeTable(readPage(u.html),{want:wantOf(u,"render")})}],
     o:[{t:"The changes to the page",since:"patch",f:()=>{const all=pageChanges(u),c=all.slice(0,100),left=u.leftOut+all.length-c.length,more=left?h("p",{class:"soft"},"The first "+c.length+", and "+plural(left,"more change")+"."):null;return c.length?h("div",{},more,h("dl",{class:"kv"},c.map(x=>h("div",{class:"stack"},h("dd",{},changeLine(x)),x.t&&!x.times?h("dd",{class:"soft",style:"font-weight:400"},x.t):null)))):h("p",{},"Nothing changed. The page already has this content.")}}]})};
-const treeCell=(t,sl,o)=>{if(!t)return h("span",{class:"soft"},"no copy yet");const v=treeValue(t,sl);return Array.isArray(v)?rowList(v,Object.assign({tree:1},o)):long(v)};
+const treeCell=(t,sl,o)=>{if(!t)return h("span",{class:"soft"},"no copy yet");const v=treeValue(t,sl);return Array.isArray(v)?rowList(v,o):long(v)};
 const changeOf=(u,sl,by)=>changes(u,by).find(c=>c.sl===sl);
 const slotTables={
   diff:u=>[{t:"The old server copy",since:"diff",f:sl=>treeCell(u.serverCopyBefore,sl,u.serverCopyBefore?ghost(prev(u)):null)},{t:"The new tree",since:"build",f:sl=>treeCell(u.newTree,sl)},{t:"The changes",since:"diff",out:1,f:sl=>changeCell(u,changeOf(u,sl,"diff"))}],
@@ -851,12 +886,12 @@ const slotTables={
   render:u=>[{t:"The browser copy",since:"merge",f:sl=>treeCell(u.browserAfter,sl,{want:wantOf(u,"merge")})},{t:"The HTML",since:"render",out:1,f:sl=>treeCell(readPage(u.html),sl,{want:wantOf(u,"render")})}]};
 function slotTable(u,st,sinceOf){const cols=slotTables[st.id](u),seen=c=>vis(sinceOf(c.since)),first=cols.findIndex(c=>!c.out);
   const same=sl=>st.id==="diff"&&changeOf(u,sl,"diff").kind==="none"||st.id==="merge"&&changeOf(u,sl,"decode").kind==="none";
-  const shown=T.slots.length<=SOME?T.slots:T.slots.some(same)?T.slots.filter(sl=>!same(sl)):T.slots.slice(0,SOME);
+  const shown=u.slots.length<=SOME?u.slots:u.slots.some(same)?u.slots.filter(sl=>!same(sl)):u.slots.slice(0,SOME);
   return h("div",{class:"slots",style:"--n:"+cols.length},
     h("div",{class:"sl hd"},h("span",{},srcIn("Slots","Stages."+st.id+".Data")),cols.map((c,i)=>h("div",{class:c.out?"out":null},h("h3",{},c.out?"What went out":i===first?"What came in":"\u00a0"),h("h4",{},c.t,src(sinceOf(c.since)))))),
-    shown.map(sl=>h("div",{class:"sl"+(same(sl)?" same":"")},h("div",{class:"sn1"},N(slotName(sl))),
+    shown.map(sl=>h("div",{class:"sl"+(same(sl)?" same":"")},h("div",{class:"sn1"},N(slotName(sl)),placeOf(sl)),
       cols.map(c=>h("div",{class:"sc"+(c.out?" out":"")},h("span",{class:"lb"},c.t),h("div",{},seen(c)?safe(()=>c.f(sl)):h("span",{class:"pen"},stepName(sinceOf(c.since))+" records it.")))))),
-    T.slots.length>shown.length?h("p",{class:"soft",style:"padding:8px 0;border-top:1px solid var(--rule)"},plural(T.slots.length-shown.length,"more slot")+(T.slots.some(same)?" without a change.":".")):null
+    u.slots.length>shown.length?h("p",{class:"soft",style:"padding:8px 0;border-top:1px solid var(--rule)"},plural(u.slots.length-shown.length,"more slot")+(u.slots.some(same)?" without a change.":".")):null
     )}
 const WORDS=[[/\bslots?\b|\{\{/i,"slot","one position for a value in the template"],[/\btree/i,"tree","the values of the page, each in its slot"],[/\bhash(es)?\b/i,"hash","a short number that stands for the content"],
   [/\bkeys?\b/i,"key","the name of a row, here the number in the box"],[/server copy/i,"server copy","the tree that the server keeps for the next Diff"],[/browser copy/i,"browser copy","the tree that the browser keeps"],[/\bWebSocket\b/,"WebSocket","a connection that stays open in the two directions"],
@@ -901,7 +936,7 @@ function ruleGroup(u,st,g){
   const ru=(r,x)=>{const t=thenOf(r),code=x?codeOf(u,st,r.id):null,plain=share&&r!==g.rules[g.rules.length-1];
     return[h("div",{},x&&x.sus?h("span",{class:"tg"},"This rule explains the fault."):x&&x.res.some(q=>q.hit&&q.hit.stopped)?h("span",{class:"tg"},"This change was necessary, and the rule did not apply."):null,h("span",{class:"wh"},stop(r.when)),
       plain?(/^(yes|no)$/.test(r.then)||INNER.test(r.then)?null:" "+stop(cap(t.t))):share?" The answer is "+stop(r.then):" "+stop(cap(t.t)),
-      x?x.res.map((q,i)=>q.hit&&q.hit.because?h("span",{class:"be"+on(i),"data-c":i},many?h("span",{class:"nph"},N(atName(q.hit.at)),": "):null,stop(q.hit.because)):null):null),code?h("div",{class:"cd"},codeLink(code)):null]};
+      x?x.res.map((q,i)=>q.hit&&q.hit.because?h("span",{class:"be"+on(i),"data-c":i},many?h("span",{class:"nph"},N(atName(q.hit.at)),": "):null,stop(q.hit.because),q.hit.at?placesOf(u,q.hit.at):null):null):null),code?h("div",{class:"cd"},codeLink(code)):null]};
   const defs=words(g.rules.map(r=>r.when+" "+r.then).join(" "),defined),miss=g.rules.filter(r=>!codeOf(u,st,r.id)).length;
   const gap=miss?h("p",{class:"how"},miss===g.rules.length?"The record does not have the code location of these rules.":"The record does not have the code location of "+(miss===1?"1 rule":miss+" rules")+" in this list."):null;
   if(!e){add(bd,[share?h("p",{class:"how"},"If one of these conditions is true, the answer is "+share+"."):null,defs.node,h("div",{class:"rg bare",style:"--n:0"},g.rules.map(r=>h("div",{class:"ru"},ru(r))))]);return d}
@@ -953,6 +988,7 @@ function drawAbout(u){const c=T.contract,commit=(name,v)=>h("p",{},name+" commit
   $("#about").replaceChildren(commit("core",c.CoreCommit),commit("client",c.ClientCommit),...[T.status?h("p",{class:"status"},T.status):null,
     h("nav",{"aria-label":"The sets of records"},h("a",{class:"lk",href:BASE,"aria-current":SET?null:"page"},"This app, live"),(c.Saved||[]).map(n=>h("a",{class:"lk",href:BASE+"saved/"+n,"aria-current":n===SET?"page":null},"Saved: "+n))),
     ...board(),
+    u&&canOpen(u)?h("button",{class:"lk","data-f":"template",on:()=>showTemplate(u)},"Show the template"):null,
     u?h("button",{class:"lk","data-f":"text","aria-expanded":String(asText),on:()=>{asText=!asText;drawAbout(u);$('[data-f="text"]').focus()}},asText?"Close the text":"Read this update as text"):null,
     u&&asText?h("div",{class:"log",role:"region","aria-label":"The records as text",tabindex:0},logOf(u)):null].filter(Boolean))}
 const bytesOf=u=>u.messageBytes==null?"":u.messageBytes+" bytes";
@@ -964,7 +1000,7 @@ function drawHead(u0){
       return h("button",{"data-f":"u-"+u.id,"aria-current":u===u0?"true":null,"aria-label":"Update "+u.id+": "+u.title+". "+cap(v.w)+". "+bytesOf(u)+"."+(F?" The fault starts at "+F.st.name+".":""),on:()=>go({u:u.id,st:focusStage(u)})},
         h("span",{class:"t"},u.id,h("span",{class:"tt"}," "+u.title)),h("span",{class:"s"},ico(v.k),h("b",{class:v.k},v.w),h("span",{class:"by1"},bytesOf(u))),small(u))})))))}
 /* the values that an update sends again, and the values that the browser needs */
-function extraOf(u){const no=[],yes=[];let key=null;for(const c of changes(u,"diff"))for(const o of c.ops||[])for(const[k,v]of Object.entries(o.vals||{})){const r=rowSlots[+k],f=r&&!r.text&&r.src.match(/\.(\w+)/);
+function extraOf(u){const no=[],yes=[];let key=null;for(const c of changes(u,"diff"))for(const o of c.ops||[])for(const[k,v]of Object.entries(o.vals||{})){const r=rowSlot(u,c.sl,k),f=r&&!r.part&&r.src.match(/\.(\w+)/);
     if(unneeded(u,k)){no.push(f?(/^[A-Z][a-z]/.test(f[1])?f[1].toLowerCase():f[1]):scalar(v));key=o.key}else if(scalar(v)!=="empty")yes.push('"'+scalar(v)+'"')}
   return no.length?{no:"the "+join(no)+" of row "+key,yes:"only "+join(yes)}:null}
 /* a rule that did not apply, where the recorder says that the change was necessary */
@@ -1098,9 +1134,9 @@ function checkPart(u,st){const c=checkOf(u,st);
   if(!c)return[h("h3",{},"No check for this update"),h("p",{},"The check of this stage does not apply.")];
   if(!c.ok&&Array.isArray(c.got)&&Array.isArray(c.want))return h("div",{},h("h3",{},"Check failed"+why,fl),ribbons(u,st,c));
   if(!c.ok)return h("div",{},h("h3",{},"Check failed"+why,fl),h("p",{},c.text));
-  const t=readPage(st.id==="patch"?u.pageAfter:u.pageCorrect),val=()=>rowList(t.rows,{tree:1});
+  const t=readPage(st.id==="patch"?u.pageAfter:u.pageCorrect),val=()=>rowList(t.rows);
   const eqv=f=>h("div",{class:"equal"},h("div",{},h("span",{class:f?"soft":null},st.check.compares),f&&f()),h("span",{class:"sg","aria-hidden":"true"},"="),sr("is equal to"),h("div",{},h("span",{class:f?"soft":null},st.check.with),f&&f()));
-  return h("div",{},h("h3",{},"Check passed",fl),st.id==="encode"?[eqv(),h("p",{class:"soft"},"Only for this check, the server reads its own message again. The check does not measure the size.")]:eqv(val))}
+  return h("div",{},h("h3",{},"Check passed",fl),st.id==="build"?eqv():st.id==="encode"?[eqv(),h("p",{class:"soft"},"Only for this check, the server reads its own message again. The check does not measure the size.")]:eqv(val))}
 /* one sentence with the result of the stage */
 function result(u,st){const c=checkOf(u,st);
   if(verdict(u).k==="wrong"&&!faultOf(u)){const no=(rec(u,st.id).no||[]).length,g=no&&st.ruleGroups.find(q=>q.rules.some(r=>r.id===rec(u,st.id).no[0].rule));
@@ -1186,9 +1222,8 @@ async function look(){
     if(fresh.length){
       if(!T.updates.length){location.reload();return}
       const add=(await Promise.all(fresh.map(id=>get("updates/"+id).catch(()=>null)))).filter(Boolean);
-      if(!T.slots.length&&slotsOf(add).length){location.reload();return}
       T.last=ids[ids.length-1];T.all=ids.length;
-      T.updates.push(...add.map(q=>toUpdate(q,T.slots,T.stages)));
+      T.updates.push(...add.map(q=>toUpdate(q,T.stages)));
       const open=T.updates.find(u=>u.id===state.u),newest=T.updates.slice(-NEWEST);
       T.updates.splice(0,T.updates.length,...(open&&!newest.includes(open)?[open]:[]),...newest)}
     if((fresh.length||status)&&cur)show(true);else if(status)drawAbout(null)}

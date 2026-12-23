@@ -403,7 +403,7 @@ func TestLivePage(t *testing.T) {
 					t.Errorf("update %s: the page says %q", r.Title, no)
 				}
 			}
-			contains(t, html, "slot 0", "slot 2")
+			contains(t, html, "{{.Title}}", "{{range .Todos}}")
 		}
 	})
 
@@ -519,7 +519,7 @@ func TestPageOfARealApp(t *testing.T) {
 		t.Errorf("list c has %d slots, want 41 or more", n)
 	}
 	heads := eval[string](t, ctx, `[...document.querySelector('[data-group="l"]').closest('details').querySelectorAll('.th[data-c]')].map(e=>e.textContent).join(' | ')`)
-	if !strings.HasPrefix(heads, "slot 40 | slot 40, row ") && !strings.Contains(heads, " | slot 40") {
+	if !strings.Contains(heads, "{{range .Tags}}, row ") || !strings.Contains(heads, " | {{range .Rows}}") {
 		t.Errorf("list l has the columns %q, want the outer and the inner list", heads)
 	}
 	openStages(t, ctx, s, live.base, records[2].ID, inspect.Stages())
@@ -608,6 +608,7 @@ func upToM2(r inspect.Record) inspect.Record {
 		out.Stages[id] = s
 	}
 	out.Before, out.After, out.Correct, out.Verdict, out.Sizes, out.Number, out.Unchanged = r.Before, r.After, r.Correct, r.Verdict, r.Sizes, r.Number, r.Unchanged
+	out.Slots = r.Slots
 	return out
 }
 

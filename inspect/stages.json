@@ -1,5 +1,47 @@
 [
  {
+  "ID": "compile",
+  "Name": "Compile",
+  "Side": "server",
+  "Work": "Reads the template files and makes one program from them, one time for each template.",
+  "Promise": "The page and each update come from one run of html/template.",
+  "Code": [
+   {"File": "internal/parse/program.go", "Func": "Compile"}
+  ],
+  "Lists": [
+   {
+    "ID": "f",
+    "Title": "Which file is the page?",
+    "Mode": "first",
+    "Rules": [
+     {"ID": "f0", "When": "No file has a {{define}}", "Then": "the first page file with text is the page", "Code": {"File": "internal/parse/inline.go", "Func": "compose"}},
+     {"ID": "f1", "When": "A page file has text outside {{define}}", "Then": "the last such file is the page", "Code": {"File": "internal/parse/inline.go", "Func": "compose"}},
+     {"ID": "f2", "When": "None of these", "Then": "the first {{define}} of the page files is the page", "Code": {"File": "internal/parse/inline.go", "Func": "compose"}}
+    ]
+   },
+   {
+    "ID": "b",
+    "Title": "What does a {{template}} call become?",
+    "Mode": "first",
+    "Rules": [
+     {"ID": "b1", "When": "The template can call itself", "Then": "keep the call", "Code": {"File": "internal/parse/inline.go", "Func": "composer.call"}},
+     {"ID": "b2", "When": "The call passes a value other than . or $", "Then": "write the template in place of the call, and show nothing for an empty value", "Code": {"File": "internal/parse/inline.go", "Func": "composer.call"}},
+     {"ID": "b3", "When": "None of these", "Then": "write the template in place of the call", "Code": {"File": "internal/parse/inline.go", "Func": "composer.call"}}
+    ]
+   },
+   {
+    "ID": "a",
+    "Title": "Which part of the page can change?",
+    "Mode": "first",
+    "Rules": [
+     {"ID": "a0", "When": "The template has the option WithStaticPage", "Then": "no part, and no updates", "Code": {"File": "internal/parse/program.go", "Func": "Program.compileFor"}},
+     {"ID": "a1", "When": "The page has no doctype, <html>, <head> or <body>", "Then": "the full page", "Code": {"File": "internal/parse/region.go", "Func": "cutLive"}},
+     {"ID": "a2", "When": "The page has a <body>", "Then": "the content of <body>, up to the scripts at its end", "Code": {"File": "internal/parse/region.go", "Func": "cutLive"}}
+    ]
+   }
+  ]
+ },
+ {
   "ID": "click",
   "Name": "Click",
   "Side": "browser",

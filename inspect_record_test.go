@@ -11,6 +11,7 @@ import (
 	"net/http/cookiejar"
 	"net/http/httptest"
 	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -55,6 +56,8 @@ func ruleAt(r inspect.Record, stage, list, at string) (ids []string) {
 	return ids
 }
 
+var inspectRow = regexp.MustCompile(`\["(?:[^"\\]|\\.)*"\]`)
+
 // TestInspectRandomUpdates holds the record against the message, for random
 // templates. A branch of Diff that records nothing, or twice, fails here.
 func TestInspectRandomUpdates(t *testing.T) {
@@ -66,10 +69,10 @@ func TestInspectRandomUpdates(t *testing.T) {
 		if err != nil {
 			rt.Fatal(err)
 		}
-		live := tmpl.NewPage()
 		if _, err := tmpl.Funcs(generators.UpdateFuncs).Parse(c.Template); err != nil {
 			rt.Fatal(err)
 		}
+		live := tmpl.NewPage()
 		for i, state := range c.States {
 			var out bytes.Buffer
 			if err := live.Update(&out, state); err != nil {
@@ -95,6 +98,21 @@ func TestInspectRandomUpdates(t *testing.T) {
 			for _, s := range *r.Sizes.Value {
 				if s.Label == "the rest" && s.Bytes > names {
 					fail("the rest has %d bytes: %+v", s.Bytes, *r.Sizes.Value)
+				}
+			}
+			if c := r.Stages["build"].Check.Value; !c.OK {
+				fail("the check of build has %s, want %s", c.Got, c.Want)
+			}
+			ids := map[string]bool{"Page": true}
+			for _, s := range *r.Slots.Value {
+				ids[s.ID] = true
+				if !strings.HasPrefix(strings.TrimPrefix(s.Source, "after "), "{{") || !strings.HasPrefix(s.Place, "page:") {
+					fail("a slot is %+v", s)
+				}
+			}
+			for _, d := range slices.Concat(decisions(r, "diff", "c"), decisions(r, "diff", "x"), decisions(r, "diff", "l"), decisions(r, "diff", "j")) {
+				if id := inspectRow.ReplaceAllString(d.At, "[]"); !ids[id] {
+					fail("rule %s is at %s, and the slots are %+v", d.Rule, d.At, *r.Slots.Value)
 				}
 			}
 			if i == 0 {

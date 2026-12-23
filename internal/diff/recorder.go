@@ -11,6 +11,7 @@ import (
 	"github.com/livetemplate/livetemplate/internal/build"
 	"github.com/livetemplate/livetemplate/internal/codeplace"
 	"github.com/livetemplate/livetemplate/internal/keys"
+	"github.com/livetemplate/livetemplate/internal/util"
 )
 
 // Limits of a record. A wide table compares thousands of slots in one update.
@@ -270,10 +271,7 @@ func names(keys []string, one, more string) string {
 func some(keys []string) string {
 	shown := make([]string, 0, maxNames)
 	for _, k := range keys[:min(len(keys), maxNames)] {
-		if len(k) > maxName {
-			k = strings.ToValidUTF8(k[:maxName], "") + "…"
-		}
-		shown = append(shown, quote(k))
+		shown = append(shown, quote(util.Excerpt(k, maxName)))
 	}
 	out := strings.Join(shown, ", ")
 	if n := len(keys) - maxNames; n > 0 {

@@ -24,7 +24,7 @@ const shownSlots = 3
 //
 // The text has the keys of rows, and no other value of the app.
 func WriteText(w io.Writer, stages []StageInfo, r Record, all bool) error {
-	t := &text{r: r, all: all, rules: map[string]Rule{}}
+	t := &text{r: r, all: all, rules: map[string]Rule{}, names: slotNames(r), elements: map[string]string{}}
 	for _, s := range stages {
 		for _, l := range s.Lists {
 			for _, q := range l.Rules {
@@ -38,6 +38,7 @@ func WriteText(w io.Writer, stages []StageInfo, r Record, all bool) error {
 	}
 	t.head()
 	t.verdict()
+	t.build()
 	t.noMessage()
 	t.slots()
 	if all {
@@ -57,11 +58,13 @@ func WriteText(w io.Writer, stages []StageInfo, r Record, all bool) error {
 }
 
 type text struct {
-	b     bytes.Buffer
-	r     Record
-	all   bool
-	rules map[string]Rule
-	tree  map[string]any // the new tree, which names the slots
+	b        bytes.Buffer
+	r        Record
+	all      bool
+	rules    map[string]Rule
+	names    map[string][]string // the actions of each slot, by Slot.ID
+	elements map[string]string   // the element of each slot, by Slot.ID
+	tree     map[string]any      // the new tree, which has the element of a slot
 }
 
 func (t *text) line(depth int, format string, args ...any) {
@@ -139,6 +142,20 @@ func (t *text) verdict() {
 	if unchanged != "" {
 		t.line(2, "%s", unchanged)
 	}
+}
+
+// build says at which slot the new tree is not the page of html/template. The HTML
+// there can have a value of the app, so it is not in the text.
+func (t *text) build() {
+	c := t.r.Stages["build"].Check.Value
+	if c == nil || c.OK {
+		return
+	}
+	at := "the start of the page"
+	if c.At != "Page" {
+		at = t.describe(c.At)
+	}
+	t.line(2, "THE NEW TREE IS WRONG at %s.", at)
 }
 
 // noMessage says why an update has no message. The reason in the record is the
@@ -252,19 +269,22 @@ func (t *text) slots() {
 func (t *text) decision(depth int, at string, d Decision) {
 	q := t.rules[d.Rule]
 	what, sends := sending(q.Then)
+	sent := d.Applied && sends
+	stopped := d.Stopped || !d.Applied && t.all && sends
+	if !sent && !stopped && !t.all {
+		return
+	}
 	in := ""
 	if d.At != at {
-		in = " in slot " + safe(d.At)
+		in = " at " + t.describe(d.At)
 	}
 	switch {
-	case d.Applied && sends:
+	case sent:
 		t.line(depth, "%s sent%s: %s", safe(d.Rule), in, what)
-	case d.Stopped, !d.Applied && t.all && sends:
+	case stopped:
 		t.line(depth, "%s NOT sent%s: %s", safe(d.Rule), in, what)
-	case t.all:
-		t.rule(depth, in, d)
 	default:
-		return
+		t.rule(depth, in, d)
 	}
 	because := d.Because
 	if because == "" && !strings.HasPrefix(q.When, "None of these") {
@@ -343,13 +363,66 @@ func safe(s string) string {
 	return s
 }
 
-// describe names a slot by the HTML before it, such as "slot 2, the list in
-// <ul>", because a slot has no name yet.
-func (t *text) describe(at string) string {
-	name := "slot " + safe(at)
-	if t.tree == nil {
-		return name
+// maxSource is how much of an action a text shows.
+const maxSource = 80
+
+// rowKey is the key of a row in a path.
+var rowKey = regexp.MustCompile(`\["(?:[^"\\]|\\.)*"\]`)
+
+// slotNames gives the places and the actions of each slot, by Slot.ID.
+func slotNames(r Record) map[string][]string {
+	names := map[string][]string{}
+	if r.Slots.Value == nil {
+		return names
 	}
+	for _, s := range *r.Slots.Value {
+		source := []rune(s.Source)
+		if len(source) > maxSource {
+			source = append(source[:maxSource], '…')
+		}
+		name := s.Place + " " + string(source)
+		if n := len(s.Calls); n > 0 {
+			name += ", called at " + s.Calls[n-1]
+		}
+		names[s.ID] = append(names[s.ID], name)
+	}
+	return names
+}
+
+// nameOf returns the name of the slot at a path. The rows of a list can show
+// different actions there.
+func nameOf(names map[string][]string, at string) string {
+	return strings.Join(names[slotOf(at)], " or ")
+}
+
+// slotOf returns the Slot.ID of a path.
+func slotOf(at string) string { return rowKey.ReplaceAllString(at, "[]") }
+
+// describe names a slot by its action and its element:
+//
+//	page.tmpl:2 {{.Text}} in <li> of row "3"
+//
+// A record of another program can have no actions. The name is then the path.
+func (t *text) describe(at string) string {
+	id, name := slotOf(at), nameOf(t.names, at)
+	element, ok := t.elements[id]
+	if !ok {
+		element = t.element(at)
+		if len(t.names[id]) == 1 { // the rows have the same HTML
+			t.elements[id] = element
+		}
+	}
+	if name == "" {
+		name = "slot " + at
+	} else if keys := rowKey.FindAllString(at, -1); len(keys) > 0 {
+		key := keys[len(keys)-1]
+		element += " of row " + key[1:len(key)-1]
+	}
+	return safe(name + element)
+}
+
+// element returns the element or the attribute that has the slot.
+func (t *text) element(at string) string {
 	var html strings.Builder
 	var node any = t.tree
 	for _, step := range pathStep.FindAllStringSubmatch(at, -1) {
@@ -363,7 +436,7 @@ func (t *text) describe(at string) string {
 		parts, _ := m["s"].([]any)
 		i, err := strconv.Atoi(step[2])
 		if err != nil || i >= len(parts) {
-			return name
+			return ""
 		}
 		for _, p := range parts[:i+1] {
 			s, _ := p.(string)
@@ -371,17 +444,10 @@ func (t *text) describe(at string) string {
 		}
 		node = m[step[2]]
 	}
-	kind := "the text"
-	if m, ok := node.(map[string]any); ok {
-		kind = "the part"
-		if _, ok := m["d"]; ok {
-			kind = "the list"
-		}
-	}
 	if in := placeOf(html.String()); in != "" {
-		return name + ", " + kind + " in " + in
+		return " in " + in
 	}
-	return name + ", " + kind
+	return ""
 }
 
 var pathStep = regexp.MustCompile(`\[("(?:[^"\\]|\\.)*")\]|(\d+)`)

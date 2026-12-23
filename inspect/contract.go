@@ -5,7 +5,7 @@ package inspect
 import "encoding/json"
 
 // Version changes when the shape of Record or Catalogue changes.
-const Version = 2
+const Version = 3
 
 // The values of Part.Source.
 const (
@@ -67,7 +67,9 @@ type Kept struct{ Path, Attr, Because string }
 //	click   Action, Data
 //	up      Transport, Bytes, Message
 //	action  Before and After: the state. Reply: the "meta" of the message
-//	data    Names: the data that the template reads, by name
+//	data    Names: the data that the template reads, by name. A method that did not
+//	        run is not there. A value that JSON does not have is its type, and a value
+//	        of more than 64 KB is its size
 //	build   Tree
 //	diff    Old: the server copy. Changes
 //	encode  Bytes, Message
@@ -96,6 +98,9 @@ type WireData struct {
 	Bytes     int
 	Message   string
 }
+
+// NamesData is the Data of the stage data. The name "." is the full state.
+type NamesData struct{ Names map[string]json.RawMessage }
 
 // BuildData is the Data of the stage build.
 type BuildData struct{ Tree json.RawMessage }
@@ -140,9 +145,11 @@ type Decision struct {
 }
 
 // Check compares the result of a stage with a value that the stage did not
-// make.
+// make. The check of build has the HTML from the first difference on, and At is the
+// slot there, or "Page" before the first slot.
 type Check struct {
 	OK        bool
+	At        string // the ID of a slot, or empty
 	Got, Want json.RawMessage
 	Follows   string // the id of an earlier stage whose check failed
 }
@@ -162,7 +169,26 @@ type Size struct {
 	Bytes     int
 }
 
-type Slot struct{ ID, Name, Source string }
+// Slot is a slot of the new tree. Two slots can have one ID: the rows of a list
+// can show different parts of the template.
+type Slot struct {
+	ID     string   // its path, with [] in place of the key of a row: 2[].1
+	Source string   // the action as in the file, without its body: {{range .Todos}}
+	Place  string   // the file and the line of the action: page.tmpl:12
+	Calls  []string // the places of the {{template}} calls around it, outermost first
+}
+
+// Template is what Compile did with the files of a template. It happens one time,
+// before the first update.
+type Template struct {
+	Name  string
+	Files []File
+	Rules map[string][]Decision // by rule list id. At is "Page", or a file and a line
+}
+
+// File is a template file as the developer wrote it. Slot.Place starts with its
+// Name.
+type File struct{ Name, Text string }
 
 // Location is a function. A decision of core also has the line of the code that
 // decided. URL is only in a saved set, and points to a release tag.
@@ -174,14 +200,15 @@ type Location struct {
 // Catalogue describes the stages and their rules. It does not change from
 // update to update.
 type Catalogue struct {
-	Template string
-	Stages   []StageInfo // in the order of an update
+	Compile StageInfo   // it runs one time for each template, before the updates
+	Stages  []StageInfo // in the order of an update
 }
 
 // Saved is a set of records from an earlier version, with the rules of that
 // version. A rule can say something else today.
 type Saved struct {
 	Catalogue Catalogue
+	Templates []Template
 	Records   []Record
 }
 

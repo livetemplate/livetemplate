@@ -41,7 +41,7 @@ func load[T any](t *testing.T, name string) T {
 
 func answers(t *testing.T) (inspect.Catalogue, []inspect.Record, []Step) {
 	t.Helper()
-	return inspect.Catalogue{Template: shownTemplate, Stages: inspect.Stages()}, load[[]inspect.Record](t, "data/answers.json"), load[[]Step](t, "data/recording.json")
+	return inspect.Catalogue{Compile: inspect.Compile(), Stages: inspect.Stages()}, load[[]inspect.Record](t, "data/answers.json"), load[[]Step](t, "data/recording.json")
 }
 
 func bug622(t *testing.T) (inspect.Catalogue, []inspect.Record, []Step) {
@@ -175,7 +175,7 @@ func checkRecords(t *testing.T, cat inspect.Catalogue, records []inspect.Record,
 			if t.Failed() {
 				return // the other checks read each value
 			}
-			checkSlots(t, cat, r)
+			checkSlots(t, r)
 			checkDecisions(t, cat, r, steps[i])
 			checkVerdict(t, cat, r, steps[i])
 			var prev *Step
@@ -208,15 +208,25 @@ func checkComplete(t *testing.T, r inspect.Record, notRecorded []string) {
 	}
 }
 
-func checkSlots(t *testing.T, cat inspect.Catalogue, r inspect.Record) {
+// checkSlots asserts each slot of the page and of a row, with the action at its
+// line of the template file.
+func checkSlots(t *testing.T, r inspect.Record) {
 	t.Helper()
-	for i, s := range *r.Slots.Value {
-		if s.ID != strconv.Itoa(i) || s.Name == "" || !strings.Contains(cat.Template, s.Source) {
-			t.Errorf("slot %d is %+v", i, s)
+	want := []string{"0", "1", "2", "2[].0", "2[].1", "2[].2", "2[].3"}
+	if r.ID == 5 { // the list is empty
+		want = want[:3]
+	}
+	lines := strings.Split(Template, "\n")
+	var got []string
+	for _, s := range *r.Slots.Value {
+		got = append(got, s.ID)
+		file, line, _ := strings.Cut(s.Place, ":")
+		if n, err := strconv.Atoi(line); err != nil || file != "page.tmpl" || s.Source == "" || !strings.Contains(lines[n-1], s.Source) {
+			t.Errorf("slot %s is %+v", s.ID, s)
 		}
 	}
-	if n := len(*r.Slots.Value); n != 3 {
-		t.Errorf("%d slots, want 3", n)
+	if !slices.Equal(got, want) {
+		t.Errorf("the slots are %v, want %v", got, want)
 	}
 }
 
@@ -232,6 +242,9 @@ func checkDecisions(t *testing.T, cat inspect.Catalogue, r inspect.Record, s Ste
 	}
 	var all, sent []string
 	for _, slot := range *r.Slots.Value {
+		if strings.Contains(slot.ID, "[]") {
+			continue // the lists are about the slots of the page
+		}
 		all = append(all, slot.ID)
 		if _, ok := tree[slot.ID]; ok {
 			sent = append(sent, slot.ID)
@@ -598,15 +611,8 @@ func TestCatalogueMatchesLines(t *testing.T) {
 			want = append(want, l.Path)
 		}
 	}
-	template := ""
 	now, _, _ := answers(t)
 	old, _, _ := bug622(t)
-	for line := range strings.SplitSeq(now.Template, "\n") {
-		template += strings.TrimSpace(line)
-	}
-	if !strings.HasPrefix(template, "<h1>") || !strings.HasSuffix(template, "</ul>") || !strings.Contains(Template, template) {
-		t.Errorf("the template of the catalogue is not the app's template from <h1> to </ul>:\n%s", now.Template)
-	}
 	for name, cat := range map[string]inspect.Catalogue{"catalogue": now, "bug-622": old} {
 		var got []string
 		ids := map[string]bool{}
@@ -639,7 +645,7 @@ func TestCatalogueMatchesLines(t *testing.T) {
 
 func locations(cat inspect.Catalogue, records []inspect.Record) map[inspect.Location]bool {
 	locs := map[inspect.Location]bool{}
-	for _, s := range cat.Stages {
+	for _, s := range append(cat.Stages, cat.Compile) {
 		for _, c := range s.Code {
 			locs[c] = true
 		}

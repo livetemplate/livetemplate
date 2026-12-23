@@ -2,6 +2,7 @@ package livetemplate
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -9,11 +10,13 @@ import (
 	"maps"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 
 	"github.com/livetemplate/livetemplate/inspect"
 	"github.com/livetemplate/livetemplate/internal/codeplace"
+	"github.com/livetemplate/livetemplate/internal/context"
 	"github.com/livetemplate/livetemplate/internal/diff"
 	"github.com/livetemplate/livetemplate/internal/parse"
 	"github.com/livetemplate/livetemplate/internal/send"
@@ -34,8 +37,9 @@ import (
 // It is for development. Each browser sends its page back after each update, so
 // that rec can compare it with the correct page, and the updates are slower.
 // The records hold what your users send and see, also what they type into a
-// form, and the page has no authentication. Behind a proxy, the check of the
-// host name does not help.
+// form. They hold the state that the template reads, and the template files. The
+// page has no authentication. Behind a proxy, the check of the host name does not
+// help.
 func WithInspect(rec *inspect.Recorder) Option {
 	if rec != nil {
 		rec.SetCompare(samePage)
@@ -208,6 +212,112 @@ func (tr *updateTrace) keeps(rule string) {
 	}
 }
 
+// reads records Data: what the template reads from the state of the app. It calls
+// no method of the state.
+func (tr *updateTrace) reads(data *context.Data, names []string) {
+	read := inspect.NamesData{Names: map[string]json.RawMessage{}}
+	for _, name := range names {
+		if v, ok := data.Read(name); ok {
+			read.Names[name] = valueJSON(v)
+		}
+	}
+	tr.data("data", read)
+	rule, because := data.Rule()
+	tr.rules("data", "d", []inspect.Decision{decided(rule, because, codeplace.Place{File: "internal/context/data.go", Func: "NewData"})})
+}
+
+// maxValue is how much of one value of the app a record holds.
+const maxValue = 64 << 10
+
+// valueJSON returns a value of the app as JSON, or its type if JSON does not have
+// it. A method of the value that makes its JSON can panic, and the update must go on.
+func valueJSON(v any) (out json.RawMessage) {
+	defer func() {
+		if recover() != nil || out == nil {
+			out, _ = json.Marshal(fmt.Sprintf("a value of the type %T", v))
+		}
+	}()
+	out, err := json.Marshal(v)
+	if err != nil {
+		return nil
+	}
+	if len(out) > maxValue {
+		out, _ = json.Marshal(fmt.Sprintf("a value of %d bytes", len(out)))
+	}
+	return out
+}
+
+// slots records the slots of the new tree, and the check of Build.
+func (tr *updateTrace) slots(built parse.Output) {
+	slots := make([]inspect.Slot, len(built.Slots))
+	for i, s := range built.Slots {
+		slots[i] = inspect.Slot{ID: s.ID, Source: s.Source, Place: s.Place.String()}
+		for _, c := range s.Calls {
+			if call := c.String(); call != slots[i].Place { // a {{block}} is on one line
+				slots[i].Calls = append(slots[i].Calls, call)
+			}
+		}
+	}
+	tr.r.Slots = fromCore(slots)
+
+	c := inspect.Check{OK: true}
+	if d := built.Check(); d != nil {
+		c.OK, c.At = false, cmp.Or(d.Slot, "Page")
+		c.Got, _ = json.Marshal(d.Got)
+		c.Want, _ = json.Marshal(d.Want)
+	}
+	s := tr.r.Stages["build"]
+	s.Check = fromCore(c)
+	tr.r.Stages["build"] = s
+}
+
+// shorten gives each file on the disk a name for a record: its path from the folder
+// of the program, or else from the folder that has all such files.
+func shorten(sources []parse.Source) {
+	here, _ := os.Getwd()
+	common := ""
+	inside := func(dir, file string) (string, bool) {
+		in, err := filepath.Rel(dir, file)
+		return in, err == nil && filepath.IsLocal(in)
+	}
+	var far []int
+	for i, s := range sources {
+		if !filepath.IsAbs(s.Name) {
+			continue
+		}
+		if in, ok := inside(here, s.Name); ok {
+			sources[i].Shown = in
+			continue
+		}
+		far = append(far, i)
+		common = cmp.Or(common, filepath.Dir(s.Name))
+		for _, ok := inside(common, s.Name); !ok && common != filepath.Dir(common); _, ok = inside(common, s.Name) {
+			common = filepath.Dir(common)
+		}
+	}
+	for _, i := range far {
+		sources[i].Shown, _ = inside(common, sources[i].Name)
+	}
+}
+
+// recordCompile gives the recorder the files of a template, and the rules that
+// Compile used for them.
+func (t *Template) recordCompile(sources []parse.Source, rules []parse.Decision) {
+	info := inspect.Template{Name: t.name, Rules: map[string][]inspect.Decision{}}
+	for _, s := range sources {
+		info.Files = append(info.Files, inspect.File{Name: cmp.Or(s.Shown, s.Name), Text: s.Text})
+	}
+	for _, d := range rules {
+		x := decided(d.Rule, d.Because, d.Code)
+		if d.At.File != "" {
+			x.At = d.At.String()
+		}
+		list := d.Rule[:1]
+		info.Rules[list] = append(info.Rules[list], x)
+	}
+	t.config.Inspect.SetTemplate(info)
+}
+
 // trees records Build, Diff and Retain. was is the server copy of the browser's
 // page, and next is the copy from now on. It returns next as JSON, and the
 // caller gives this back as old in the next update, because a copy does not
@@ -222,6 +332,7 @@ func (tr *updateTrace) trees(built parse.Output, changes, was, next *treeNode, o
 	tr.r.Correct = fromCore(built.HTML)
 	// The new tree and not the copy, so that the record shows a change that Diff missed.
 	tr.data("build", inspect.BuildData{Tree: tree})
+	tr.slots(built)
 	tr.data("diff", inspect.DiffData{Old: old, Changes: treeJSON(changes)})
 	lists := map[string][]inspect.Decision{}
 	for _, d := range tr.diff.Decisions {

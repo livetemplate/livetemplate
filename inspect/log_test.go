@@ -24,11 +24,13 @@ func TestLogHoldsNoPageText(t *testing.T) {
 		Title: "save" + control, Template: "app", Before: str(private), After: str(private), Correct: str(private), Verdict: str(VerdictWrong),
 		Differences: []Difference{{Path: "ul > li[data-key=\"a\\nb\"]", Kind: "text", Got: private, Want: private}},
 		Kept:        []Kept{{Path: "form/input", Because: "focus"}},
+		Slots:       fromClient([]Slot{{ID: "0", Source: "{{.Text}}", Place: "page.tmpl:7"}}),
 		Sizes:       Part[[]Size]{Value: &[]Size{{At: "0", Label: "changes", Bytes: 9}, {Label: "the rest", Bytes: 3}}},
 		Stages: map[string]Stage{
 			"click":  {Data: raw(ClickData{Action: "save", Data: map[string]string{"text": private}})},
 			"up":     {Data: raw(WireData{Message: private})},
-			"build":  {Data: raw(BuildData{Tree: *raw(tree).Value})},
+			"data":   {Data: raw(map[string]any{"Names": map[string]string{"Text": private}})},
+			"build":  {Data: raw(BuildData{Tree: *raw(tree).Value}), Check: fromClient(Check{At: "0", Got: *raw(private).Value, Want: *raw(private).Value})},
 			"diff":   {Data: raw(DiffData{Old: *raw(tree).Value, Changes: *raw(tree).Value}), Rules: map[string]Part[[]Decision]{"c": fromClient([]Decision{{Rule: "c8", At: "0", Applied: true}})}},
 			"encode": {Data: raw(MessageData{Bytes: 12, Message: private})},
 			"patch":  {Rules: map[string]Part[[]Decision]{"z": fromClient([]Decision{{Rule: "z3", At: "Page", Applied: true, Because: private}})}},
@@ -40,7 +42,7 @@ func TestLogHoldsNoPageText(t *testing.T) {
 		rec := NewLog(&log, asJSON)
 		rec.Add(r)
 		text := log.String()
-		if !strings.Contains(text, "save") || !strings.Contains(text, "c8") || !strings.Contains(text, "li[data-key=") {
+		if !strings.Contains(text, "save") || !strings.Contains(text, "c8") || !strings.Contains(text, "li[data-key=") || strings.Count(text, "page.tmpl:7 {{.Text}}") < 2 {
 			t.Errorf("the log is\n%s", text)
 		}
 		if strings.Contains(text, private) {

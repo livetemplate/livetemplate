@@ -1,8 +1,9 @@
 [
  {
-  "Version": 2,
+  "Version": 3,
   "ID": 1,
   "Title": "Open the page",
+  "Template": "page",
   "Number": {
    "Source": "example",
    "Value": 1
@@ -12,18 +13,45 @@
    "Value": [
     {
      "ID": "0",
-     "Name": "Title",
-     "Source": "{{.Title}}"
+     "Source": "{{.Title}}",
+     "Place": "page.tmpl:2",
+     "Calls": null
     },
     {
      "ID": "1",
-     "Name": "Count",
-     "Source": "{{len .Todos}}"
+     "Source": "{{len .Todos}}",
+     "Place": "page.tmpl:2",
+     "Calls": null
     },
     {
      "ID": "2",
-     "Name": "List",
-     "Source": "{{range .Todos}}"
+     "Source": "{{range .Todos}}",
+     "Place": "page.tmpl:2",
+     "Calls": null
+    },
+    {
+     "ID": "2[].0",
+     "Source": "{{.ID}}",
+     "Place": "page.tmpl:2",
+     "Calls": null
+    },
+    {
+     "ID": "2[].1",
+     "Source": "{{.ID}}",
+     "Place": "page.tmpl:2",
+     "Calls": null
+    },
+    {
+     "ID": "2[].2",
+     "Source": "{{.Text}}",
+     "Place": "page.tmpl:2",
+     "Calls": null
+    },
+    {
+     "ID": "2[].3",
+     "Source": "{{if .Done}}",
+     "Place": "page.tmpl:2",
+     "Calls": null
     }
    ]
   },
@@ -540,9 +568,10 @@
   }
  },
  {
-  "Version": 2,
+  "Version": 3,
   "ID": 2,
   "Title": "Add \"Ship it\"",
+  "Template": "page",
   "Number": {
    "Source": "example",
    "Value": 2
@@ -552,18 +581,45 @@
    "Value": [
     {
      "ID": "0",
-     "Name": "Title",
-     "Source": "{{.Title}}"
+     "Source": "{{.Title}}",
+     "Place": "page.tmpl:2",
+     "Calls": null
     },
     {
      "ID": "1",
-     "Name": "Count",
-     "Source": "{{len .Todos}}"
+     "Source": "{{len .Todos}}",
+     "Place": "page.tmpl:2",
+     "Calls": null
     },
     {
      "ID": "2",
-     "Name": "List",
-     "Source": "{{range .Todos}}"
+     "Source": "{{range .Todos}}",
+     "Place": "page.tmpl:2",
+     "Calls": null
+    },
+    {
+     "ID": "2[].0",
+     "Source": "{{.ID}}",
+     "Place": "page.tmpl:2",
+     "Calls": null
+    },
+    {
+     "ID": "2[].1",
+     "Source": "{{.ID}}",
+     "Place": "page.tmpl:2",
+     "Calls": null
+    },
+    {
+     "ID": "2[].2",
+     "Source": "{{.Text}}",
+     "Place": "page.tmpl:2",
+     "Calls": null
+    },
+    {
+     "ID": "2[].3",
+     "Source": "{{if .Done}}",
+     "Place": "page.tmpl:2",
+     "Calls": null
     }
    ]
   },
@@ -1199,9 +1255,10 @@
   }
  },
  {
-  "Version": 2,
+  "Version": 3,
   "ID": 3,
   "Title": "Mark \"Review PR\" as done",
+  "Template": "page",
   "Number": {
    "Source": "example",
    "Value": 3
@@ -1211,18 +1268,45 @@
    "Value": [
     {
      "ID": "0",
-     "Name": "Title",
-     "Source": "{{.Title}}"
+     "Source": "{{.Title}}",
+     "Place": "page.tmpl:2",
+     "Calls": null
     },
     {
      "ID": "1",
-     "Name": "Count",
-     "Source": "{{len .Todos}}"
+     "Source": "{{len .Todos}}",
+     "Place": "page.tmpl:2",
+     "Calls": null
     },
     {
      "ID": "2",
-     "Name": "List",
-     "Source": "{{range .Todos}}"
+     "Source": "{{range .Todos}}",
+     "Place": "page.tmpl:2",
+     "Calls": null
+    },
+    {
+     "ID": "2[].0",
+     "Source": "{{.ID}}",
+     "Place": "page.tmpl:2",
+     "Calls": null
+    },
+    {
+     "ID": "2[].1",
+     "Source": "{{.ID}}",
+     "Place": "page.tmpl:2",
+     "Calls": null
+    },
+    {
+     "ID": "2[].2",
+     "Source": "{{.Text}}",
+     "Place": "page.tmpl:2",
+     "Calls": null
+    },
+    {
+     "ID": "2[].3",
+     "Source": "{{if .Done}}",
+     "Place": "page.tmpl:2",
+     "Calls": null
     }
    ]
   },
@@ -1883,9 +1967,10 @@
   }
  },
  {
-  "Version": 2,
+  "Version": 3,
   "ID": 4,
   "Title": "Clear done and sort",
+  "Template": "page",
   "Number": {
    "Source": "example",
    "Value": 4
@@ -1895,18 +1980,45 @@
    "Value": [
     {
      "ID": "0",
-     "Name": "Title",
-     "Source": "{{.Title}}"
+     "Source": "{{.Title}}",
+     "Place": "page.tmpl:2",
+     "Calls": null
     },
     {
      "ID": "1",
-     "Name": "Count",
-     "Source": "{{len .Todos}}"
+     "Source": "{{len .Todos}}",
+     "Place": "page.tmpl:2",
+     "Calls": null
     },
     {
      "ID": "2",
-     "Name": "List",
-     "Source": "{{range .Todos}}"
+     "Source": "{{range .Todos}}",
+     "Place": "page.tmpl:2",
+     "Calls": null
+    },
+    {
+     "ID": "2[].0",
+     "Source": "{{.ID}}",
+     "Place": "page.tmpl:2",
+     "Calls": null
+    },
+    {
+     "ID": "2[].1",
+     "Source": "{{.ID}}",
+     "Place": "page.tmpl:2",
+     "Calls": null
+    },
+    {
+     "ID": "2[].2",
+     "Source": "{{.Text}}",
+     "Place": "page.tmpl:2",
+     "Calls": null
+    },
+    {
+     "ID": "2[].3",
+     "Source": "{{if .Done}}",
+     "Place": "page.tmpl:2",
+     "Calls": null
     }
    ]
   },
@@ -2558,9 +2670,10 @@
   }
  },
  {
-  "Version": 2,
+  "Version": 3,
   "ID": 5,
   "Title": "Remove all",
+  "Template": "page",
   "Number": {
    "Source": "example",
    "Value": 5
@@ -2570,18 +2683,21 @@
    "Value": [
     {
      "ID": "0",
-     "Name": "Title",
-     "Source": "{{.Title}}"
+     "Source": "{{.Title}}",
+     "Place": "page.tmpl:2",
+     "Calls": null
     },
     {
      "ID": "1",
-     "Name": "Count",
-     "Source": "{{len .Todos}}"
+     "Source": "{{len .Todos}}",
+     "Place": "page.tmpl:2",
+     "Calls": null
     },
     {
      "ID": "2",
-     "Name": "List",
-     "Source": "{{range .Todos}}"
+     "Source": "{{range .Todos}}",
+     "Place": "page.tmpl:2",
+     "Calls": null
     }
    ]
   },

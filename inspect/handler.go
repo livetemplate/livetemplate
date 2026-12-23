@@ -32,6 +32,7 @@ var policy = func() string {
 //	GET  /updates               the ids and titles of the records
 //	GET  /updates/{id}          one record
 //	GET  /saved/{name}          a saved set, or the page when a person opens it
+//	GET  /templates/{name}      the files of a template, and the rules of Compile
 //	GET  /contract              the lines, the catalogue and the commits
 func (rec *Recorder) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if !rec.allowed(r.Host) {
@@ -63,6 +64,7 @@ func (rec *Recorder) routes() {
 	rec.mux.HandleFunc("GET /contract", func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, rec.contract()) })
 	rec.mux.HandleFunc("GET /updates", func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, rec.updates()) })
 	rec.mux.HandleFunc("GET /updates/{id}", rec.getUpdate)
+	rec.mux.HandleFunc("GET /templates/{name...}", rec.getTemplate)
 	rec.mux.HandleFunc("GET /saved/{name}", rec.getSaved)
 }
 
@@ -74,6 +76,17 @@ func (rec *Recorder) getUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, u)
+}
+
+func (rec *Recorder) getTemplate(w http.ResponseWriter, r *http.Request) {
+	rec.mu.RLock()
+	t, ok := rec.template[r.PathValue("name")]
+	rec.mu.RUnlock()
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+	writeJSON(w, t)
 }
 
 func (rec *Recorder) getSaved(w http.ResponseWriter, r *http.Request) {

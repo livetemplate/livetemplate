@@ -1205,16 +1205,25 @@ func (t *Template) compile(parts, page []parse.Source) error {
 	if t.config.LoadingDisabled {
 		loading = ""
 	}
+	files := slices.Concat(parts, page)
+	if t.config.Inspect != nil {
+		shorten(files)
+		parts, page = files[:len(parts)], files[len(parts):]
+	}
 	program, err := parse.Compile(t.name, parts, page, parse.Options{
 		Funcs:    t.funcs,
 		Wrapper:  fmt.Sprintf(`<div data-lvt-id="%s"%s>`, t.wrapperID, loading),
 		Static:   t.config.StaticPage,
 		MaxDepth: t.config.MaxTemplateDepth,
+		Record:   t.config.Inspect != nil,
 	})
 	if err != nil {
 		return err
 	}
 	t.program, t.templateStr = program, program.Text
+	if t.config.Inspect != nil {
+		t.recordCompile(files, program.Rules)
+	}
 	t.formSchema = extractFormSchemaFromTemplateStr(t.templateStr)
 	t.attributeCensus = extractAttributeNames(t.templateStr)
 	t.wiredActions = extractWiredActionNames(t.templateStr, t.config.actionAttrRegex)

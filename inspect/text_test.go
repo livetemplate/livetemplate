@@ -29,7 +29,7 @@ func TestTextOfAnotherApp(t *testing.T) {
 		{Rule: "c3", At: "3", Applied: true},
 	}}}
 	r := Record{
-		ID: 7, Template: "list\n", Note: "The browser did not answer in 5 seconds.", Kept: []Kept{{}},
+		ID: 7, Template: "list\n", Slots: fromClient([]Slot{{ID: "0", Source: "{{.Title}}", Place: "page.tmpl:3"}}), Note: "The browser did not answer in 5 seconds.", Kept: []Kept{{}},
 		Sizes: Part[[]Size]{Value: &[]Size{
 			{At: "0", Label: "changes", Bytes: 1}, {At: "1", Label: "changes", Bytes: 1},
 			{At: `2.0["x y"].1`, Label: "changes", Bytes: 9}, {At: `2.0["x y"].0`, Label: "changes", Bytes: 8},
@@ -41,12 +41,31 @@ func TestTextOfAnotherApp(t *testing.T) {
   The page was not compared.
   The browser did not answer in 5 seconds.
   1 place not compared, because the browser keeps them.
-  slot 2.0["x y"].1, the text in <td>: 9 bytes
+  slot 2.0["x y"].1 in <td>: 9 bytes
     c8 sent: the new value
        because the value changed
-  slot 2.0["x y"].0, the text in class of <td>: 8 bytes
-  slot 0, the text in title of <p>: 1 byte
+  slot 2.0["x y"].0 in class of <td>: 8 bytes
+  page.tmpl:3 {{.Title}} in title of <p>: 1 byte
   2 slots more: 2 bytes
+  1 slot not sent: equal
+`)
+
+	// A rule in a row has the action, the element and the key of the row. Two rows
+	// can show different actions in one slot. A long action is cut.
+	long := "{{" + strings.Repeat("é", 90) + "}}"
+	r.Note, r.Kept, r.Stages["diff"].Rules["l"] = "", nil, Part[[]Decision]{Value: &[]Decision{{Rule: "l2", At: `2.0["x y"].1`, Applied: true}}}
+	r.Sizes = Part[[]Size]{Value: &[]Size{{At: "2.0", Label: "changes", Bytes: 9}}}
+	r.Slots = fromClient([]Slot{
+		{ID: "2.0", Source: "{{range .Rows}}", Place: "page.tmpl:4", Calls: []string{"app.tmpl:1", "app.tmpl:2"}},
+		{ID: "2.0[].1", Source: "{{.Text}}", Place: "page.tmpl:5"}, {ID: "2.0[].1", Source: long, Place: "page.tmpl:6"},
+	})
+	checkText(t, r, false, `update 7 of "list\n": "sell\x1b[2J"
+  The page was not compared.
+  page.tmpl:4 {{range .Rows}}, called at app.tmpl:2 in <tbody>: 9 bytes
+    c8 sent at page.tmpl:5 {{.Text}} or page.tmpl:6 `+long[:2+2*78]+`… in <td> of row "x y": the new value
+       because the value changed
+    l2 sent at page.tmpl:5 {{.Text}} or page.tmpl:6 `+long[:2+2*78]+`… in <td> of row "x y": update the row
+       because a row has different values
   1 slot not sent: equal
 `)
 
@@ -68,7 +87,7 @@ func TestTextOfAnotherApp(t *testing.T) {
   slot 1: 9 bytes
   slot 2: 9 bytes
   slot 3: 1 byte
-    l1 NOT sent in slot 3["b"].1: remove the row
+    l1 NOT sent at slot 3["b"].1: remove the row
        it was stopped
   1 slot more: 1 byte
   slot 5: not sent

@@ -29,3 +29,11 @@ func ToSnakeCase(s string) string {
 
 	return result.String()
 }
+
+// Excerpt returns the first bytes of s, at most n, and "…" if s is longer.
+func Excerpt(s string, n int) string {
+	if len(s) > n {
+		return strings.ToValidUTF8(s[:n], "") + "…"
+	}
+	return s
+}

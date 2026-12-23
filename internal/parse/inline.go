@@ -1,6 +1,7 @@
 package parse
 
 import (
+	"cmp"
 	"html/template"
 	"maps"
 	"slices"
@@ -11,7 +12,10 @@ import (
 )
 
 // Source is one template file. Errors show its Name.
-type Source struct{ Name, Text string }
+type Source struct {
+	Name, Text string
+	Shown      string // the name in a Place, or empty for Name
+}
 
 // file is a source, and nodes of it to copy. A node knows its file only through a
 // private field, which a copy of the node keeps. So a copy can stand at each
@@ -20,6 +24,8 @@ type file struct {
 	Source
 	donors donors
 }
+
+func (f *file) shown() string { return cmp.Or(f.Shown, f.Name) }
 
 // donors has one node of each kind that Compile adds to a file.
 type donors struct {
@@ -101,6 +107,7 @@ type define struct {
 type composer struct {
 	defs   map[string]define
 	cycles map[string]bool // the templates that can call themselves
+	chose  Decision        // the rule that chose the page
 }
 
 // compose reads the files and returns the page with its calls written out. page
@@ -150,19 +157,25 @@ func compose(name string, parts, page []Source, funcs template.FuncMap) (*compos
 		}
 	}
 	if len(c.defs) == 1 && firstMain.Tree != nil && len(calls(root.Root)) == 0 {
-		root, c.defs[name] = firstMain, firstMain // no file has a {{define}}
+		root, c.defs[name] = firstMain, firstMain
+		c.chose = decide("f0", "No file has a {{define}}.")
 	} else if root.Tree == nil && first.Tree != nil {
 		root = c.defs[first.Name]
-	} else if root.Tree == nil {
-		root = c.defs[name] // an empty page
+		c.chose = decide("f2", "No page file has text outside {{define}}, and %q is the first {{define}}.", first.Name)
+	} else {
+		if root.Tree == nil {
+			root = c.defs[name] // an empty page
+		}
+		c.chose = decide("f1", "It is the last page file with text outside {{define}}.")
 	}
+	c.chose.At = Place{File: root.file.shown(), Line: 1}
 	c.findCycles()
 	return c, root, nil
 }
 
 // inline returns a copy of the text of d with each call replaced by the text of
 // the template that it calls. A call that can come back to itself stays.
-func (c *composer) inline(d define, made *composed) (*parse.ListNode, error) {
+func (c *composer) inline(d define, made *composed, calls []Place) (*parse.ListNode, error) {
 	list := copyNode(d.Root).(*parse.ListNode)
 	own := variables(list)
 	var err error
@@ -179,6 +192,7 @@ func (c *composer) inline(d define, made *composed) (*parse.ListNode, error) {
 		for _, n := range nodes {
 			if n.Type() != parse.NodeText && made.files[n] == nil {
 				made.files[n] = d.file // the nodes of a called template have their file already
+				made.note(n, d.file, calls)
 			}
 			if t, ok := n.(*parse.TemplateNode); !ok {
 				addNode(l, n)
@@ -199,23 +213,34 @@ func (c *composer) call(out *parse.ListNode, n *parse.TemplateNode, in define, o
 		return at(n, "{{template}} cannot set a variable: set it in an action before the call")
 	}
 	if c.cycles[n.Name] {
+		made.decided(n, decide("b1", "The template %q can call itself.", n.Name))
 		addNode(out, n)
 		return nil
 	}
-	body, err := c.inline(def, made)
+	body, err := c.inline(def, made, made.callsTo(n))
 	if err != nil {
 		return err
 	}
 	rename(body, own)
 	if n.Pipe == nil || n.Pipe.String() == "." {
+		made.decided(n, decide("b3", "The template %q gets the value around the call.", n.Name))
 		for _, b := range body.Nodes {
 			addNode(out, b)
 		}
 		return nil
 	}
+	page := n.Pipe.String() == "$"
+	if page {
+		made.decided(n, decide("b3", "The template %q gets the state of the page.", n.Name))
+	} else {
+		made.decided(n, decide("b2", "The template %q gets %s.", n.Name, n.Pipe))
+	}
 	with := in.file.withAt(n)
 	with.List = body
-	made.files[with], made.page[with] = in.file, n.Pipe.String() == "$"
+	made.files[with], made.page[with] = in.file, page
+	if made.origins != nil {
+		made.origins[with] = made.origins[n]
+	}
 	addNode(out, with)
 	return nil
 }
@@ -318,7 +343,7 @@ func (c *composer) called(list *parse.ListNode, made *composed) (map[string]*par
 		if bodies[name] != nil {
 			continue
 		}
-		body, err := c.inline(c.defs[name], made)
+		body, err := c.inline(c.defs[name], made, nil)
 		if err != nil {
 			return nil, err
 		}

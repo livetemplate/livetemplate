@@ -13,8 +13,8 @@ import (
 // region is a page in three parts. Only live can change in an update.
 type region struct {
 	before, live, after []parse.Node
-	rule                string // the rule that chose the cut
-	lead, tail          string // the space around live, which only the page keeps
+	rule                Decision // the rule that chose the cut
+	lead, tail          string   // the space around live, which only the page keeps
 }
 
 // cutLive finds the live part of a page. The first rule that fits decides:
@@ -39,10 +39,10 @@ func cutLive(page *parse.ListNode, file string) (region, error) {
 		if tags.document {
 			return region{}, &Error{File: file, Msg: "the page has no <body> tag: write <body> around the part that updates can change, or use WithStaticPage"}
 		}
-		return region{live: page.Nodes, rule: "a1"}, nil
+		return region{live: page.Nodes, rule: decide("a1", "The page has no doctype, <html>, <head> or <body>.")}, nil
 	}
 
-	r := region{rule: "a2"}
+	r := region{rule: decide("a2", "The page has a <body>.")}
 	from, to := tags.open, tags.end(doc.Len())
 	for i, n := range page.Nodes {
 		start := doc.nodes[i].start

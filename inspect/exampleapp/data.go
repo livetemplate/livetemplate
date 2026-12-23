@@ -8,17 +8,13 @@ import (
 	"github.com/livetemplate/livetemplate/inspect"
 )
 
-// shownTemplate is the part of Template from <h1> to </ul>, with a line for
-// each element.
-const shownTemplate = `<h1>{{.Title}}</h1>
-<p>{{len .Todos}} to do</p>
-<ul>
-  {{range .Todos}}
-  <li data-key="{{.ID}}" data-id="{{.ID}}" lvt-on:click="toggle">{{.Text}}{{if .Done}} (done){{end}}</li>
-  {{else}}
-  <li class="empty">Nothing to do</li>
-  {{end}}
-</ul>`
+// Compiled is what Compile does with Template.
+func Compiled() inspect.Template {
+	return inspect.Template{Name: "page", Files: []inspect.File{{Name: "page.tmpl", Text: Template}}, Rules: map[string][]inspect.Decision{
+		"f": {{Rule: "f0", At: "page.tmpl:1", Applied: true, Because: "No file has a {{define}}.", Code: inspect.Location{File: "internal/parse/inline.go", Func: "compose"}}},
+		"a": {{Rule: "a2", At: "Page", Applied: true, Because: "The page has a <body>.", Code: inspect.Location{File: "internal/parse/region.go", Func: "cutLive"}}},
+	}}
+}
 
 var (
 	//go:embed data/answers.json
@@ -31,8 +27,9 @@ var (
 // on v0.39.10 with the expected answers. "bug-622" is the same five updates
 // on v0.39.6, where update 4 sent a wrong page.
 func Saved() (map[string]inspect.Saved, error) {
-	var bug inspect.Saved
-	example := inspect.Saved{Catalogue: inspect.Catalogue{Template: shownTemplate, Stages: inspect.Stages()}}
+	templates := []inspect.Template{Compiled()}
+	bug := inspect.Saved{Templates: templates}
+	example := inspect.Saved{Catalogue: inspect.Catalogue{Compile: inspect.Compile(), Stages: inspect.Stages()}, Templates: templates}
 	for _, f := range []struct {
 		name string
 		data []byte

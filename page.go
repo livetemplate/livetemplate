@@ -62,6 +62,9 @@ func (p *Page) update(state any, messages map[string]string, reply *ResponseMeta
 
 	data := p.template.data(state, messages, p.uploads, p.pending.Load())
 	built, err := p.build(data, tr)
+	if tr != nil {
+		tr.reads(data, p.program.Names())
+	}
 	if err != nil {
 		return nil, tr.failed(err)
 	}

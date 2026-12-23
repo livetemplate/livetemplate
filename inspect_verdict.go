@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/livetemplate/livetemplate/inspect"
+	"github.com/livetemplate/livetemplate/internal/util"
 	"golang.org/x/net/html"
 	"golang.org/x/net/html/atom"
 )
@@ -201,17 +202,11 @@ func attrsOf(n *html.Node) map[string]string {
 
 func (c *pageComparison) add(path, kind, got, want string) {
 	const most = 300
-	short := func(s string) string {
-		if len(s) > most {
-			return strings.ToValidUTF8(s[:most], "") + "…"
-		}
-		return s
-	}
 	if len(path) > most {
 		path = "…" + strings.ToValidUTF8(path[len(path)-most:], "")
 	}
 	if len(c.found) < maxDifferences {
-		c.found = append(c.found, inspect.Difference{Path: path, Kind: kind, Got: short(got), Want: short(want)})
+		c.found = append(c.found, inspect.Difference{Path: path, Kind: kind, Got: util.Excerpt(got, most), Want: util.Excerpt(want, most)})
 	}
 }
 

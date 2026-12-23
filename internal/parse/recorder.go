@@ -14,7 +14,10 @@ import (
 type Output struct {
 	Tree  *TreeNode
 	Title string // the text of the <title>, with its entities
-	HTML  string // what html/template wrote for the live part, if the caller wants it
+
+	// These are for a record.
+	HTML  string // what html/template wrote for the live part
+	Slots []Slot // the slots that the run filled, with Options.Record
 }
 
 // first writes the whole page to w, and also makes its tree.
@@ -28,12 +31,12 @@ func (p *Program) Write(w io.Writer, data *context.Data) error {
 	return err
 }
 
-// Update runs the title and the live part. html says that the caller wants
-// Output.HTML.
-func (p *Program) Update(data *context.Data, html bool) (Output, error) {
+// Update runs the title and the live part. record says that the caller wants the
+// parts of Output for a record.
+func (p *Program) Update(data *context.Data, record bool) (Output, error) {
 	r := &recorder{}
-	if html {
-		r.html = &strings.Builder{}
+	if record {
+		r.notes = &notes{bodies: map[*TreeNode]*shape{}, lists: map[*TreeNode]*Origin{}}
 	}
 	return p.run(data, r)
 }
@@ -63,8 +66,8 @@ func (r *recorder) output() (Output, error) {
 		return Output{}, errors.New("internal: the page has no live part")
 	}
 	out := Output{Tree: r.tree, Title: r.title}
-	if r.html != nil {
-		out.HTML = r.html.String()
+	if r.notes != nil {
+		out.HTML, out.Slots = r.notes.html.String(), r.notes.slots(r.tree)
 	}
 	return out, nil
 }
@@ -81,7 +84,7 @@ type recorder struct {
 	nested int              // the calls in an attribute that are open inside text
 	title  string
 	noTree bool
-	html   *strings.Builder // what html/template wrote for the live part, or nil
+	notes  *notes // for a record, or nil
 }
 
 // frame is a body or a list that has started.
@@ -105,8 +108,8 @@ func (r *recorder) Write(b []byte) (int, error) {
 					return 0, err
 				}
 			}
-			if r.html != nil && r.top().row == nil {
-				r.html.Write(b)
+			if r.notes != nil && r.top().row == nil {
+				r.notes.html.Write(b)
 			}
 		}
 		if r.text != nil {
@@ -165,8 +168,8 @@ func (r *recorder) marked(t *text) error {
 		if err := r.endRow(t.body); err != nil {
 			return err
 		}
-		if r.html != nil {
-			r.html.WriteString(t.body.before)
+		if r.notes != nil {
+			r.notes.html.WriteString(t.body.before)
 		}
 		r.start(t.body, false)
 	case closeList:
@@ -201,6 +204,9 @@ func (r *recorder) start(s *shape, block bool) {
 	n := NewTreeNodeWithStatics(s.statics)
 	if s.slots() > 0 {
 		n.Dynamics = make([]any, 0, s.slots())
+	}
+	if r.notes != nil {
+		r.notes.bodies[n] = s
 	}
 	r.open = append(r.open, frame{node: n, body: s, block: block})
 }
@@ -278,8 +284,11 @@ func (r *recorder) endList() error {
 	if f.node != nil {
 		return r.put(f.node)
 	}
-	list := buildList(f.rows)
-	if up := r.top(); up.body.list {
+	list, up := buildList(f.rows), r.top()
+	if r.notes != nil {
+		r.notes.lists[list] = up.body.from[len(up.node.Dynamics)]
+	}
+	if up.body.list {
 		up.node = list
 		return nil
 	}

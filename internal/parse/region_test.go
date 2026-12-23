@@ -69,7 +69,7 @@ func TestLivePart(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			list, err := comp.inline(root, &composed{files: map[parse.Node]*file{}, page: map[parse.Node]bool{}})
+			list, err := comp.inline(root, &composed{files: map[parse.Node]*file{}, page: map[parse.Node]bool{}}, nil)
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -199,21 +199,12 @@ func TestInspectOffSendsSameBytes(t *testing.T) {
 // of these tests are no browsers, so their connections count as closed.
 func records(t *testing.T, rec *inspect.Recorder, n int) []inspect.Record {
 	t.Helper()
-	get := func(path string, v any) {
-		w := httptest.NewRecorder()
-		r := httptest.NewRequest("GET", path, nil)
-		r.Host = "localhost"
-		rec.ServeHTTP(w, r)
-		if err := json.Unmarshal(w.Body.Bytes(), v); err != nil {
-			t.Fatalf("%s: %v: %s", path, err, w.Body)
-		}
-	}
 	var list inspect.Updates
 	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(5 * time.Millisecond) {
 		for i := range lastConnection.Load() + 1 {
 			rec.Gone(socketName(i))
 		}
-		if get("/updates", &list); len(list.List) >= n || time.Now().After(deadline) {
+		if getJSON(t, rec, "/updates", &list); len(list.List) >= n || time.Now().After(deadline) {
 			break
 		}
 	}
@@ -222,7 +213,7 @@ func records(t *testing.T, rec *inspect.Recorder, n int) []inspect.Record {
 	}
 	out := make([]inspect.Record, n)
 	for i, s := range list.List {
-		get(fmt.Sprintf("/updates/%d", s.ID), &out[i])
+		getJSON(t, rec, fmt.Sprintf("/updates/%d", s.ID), &out[i])
 	}
 	return out
 }
@@ -271,8 +262,8 @@ func TestInspectRecordsUpdates(t *testing.T) {
 		if want.up != none {
 			up = wire(want.up)
 		}
-		if len(r.Stages) != 7 {
-			t.Errorf("record %d has %d stages, want 7", i, len(r.Stages))
+		if len(r.Stages) != 8 {
+			t.Errorf("record %d has %d stages, want 8", i, len(r.Stages))
 		}
 		for stage, value := range map[string]string{"click": want.click, "up": up, "encode": string(message), "down": wire(sent[i])} {
 			p := r.Stages[stage].Data

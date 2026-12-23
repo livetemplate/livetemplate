@@ -42,6 +42,7 @@ type Recorder struct {
 	started  map[uint64]*waiting // the records that are not complete
 	records  []*Record           // oldest first
 	saved    map[string]Saved
+	template map[string]Template
 	keep     int // the number of records in the list
 	bytes    int // of the records in the list
 	log      func(Record)
@@ -60,7 +61,10 @@ func NewRecorder(info Info, status func() string) *Recorder {
 	if len(info.Catalogue.Stages) == 0 {
 		info.Catalogue.Stages = Stages()
 	}
-	rec := &Recorder{info: info, status: status, keep: maxRecords, start: time.Now().Format(time.RFC3339Nano), saved: map[string]Saved{}, started: map[uint64]*waiting{}, pages: map[pageKey]lastPage{}, browsers: map[string]*browser{}, mux: http.NewServeMux()}
+	if info.Catalogue.Compile.ID == "" {
+		info.Catalogue.Compile = Compile()
+	}
+	rec := &Recorder{info: info, status: status, keep: maxRecords, start: time.Now().Format(time.RFC3339Nano), saved: map[string]Saved{}, template: map[string]Template{}, started: map[uint64]*waiting{}, pages: map[pageKey]lastPage{}, browsers: map[string]*browser{}, mux: http.NewServeMux()}
 	rec.routes()
 	return rec
 }
@@ -158,6 +162,11 @@ func (r *Record) weight() int {
 			n += len(*p.Value)
 		}
 	}
+	if r.Slots.Value != nil {
+		for _, s := range *r.Slots.Value {
+			n += 100 + len(s.ID) + len(s.Source) + len(s.Place)
+		}
+	}
 	for _, s := range r.Stages {
 		if s.Data.Value != nil {
 			n += len(*s.Data.Value)
@@ -192,6 +201,16 @@ func (rec *Recorder) Records() []Record {
 		out[i] = *r
 	}
 	return out
+}
+
+// SetTemplate keeps what Compile did with a template, for GET /templates/{name}. A
+// template with the same name takes the place of the one before.
+func (rec *Recorder) SetTemplate(t Template) {
+	rec.mu.Lock()
+	defer rec.mu.Unlock()
+	if rec.keep > 0 {
+		rec.template[t.Name] = t
+	}
 }
 
 // Save keeps a set of records under a name, for GET /saved/{name}.

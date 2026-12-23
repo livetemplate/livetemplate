@@ -203,6 +203,24 @@ func TestHandler(t *testing.T) {
 		}
 	})
 
+	t.Run("templates", func(t *testing.T) {
+		rec, srv := newServer(t)
+		rec.SetTemplate(Template{Name: "a/b c", Files: []File{{"page.tmpl", "old"}}})
+		rec.SetTemplate(Template{Name: "a/b c", Files: []File{{"page.tmpl", "<p>"}}})
+		if got := getJSON[Template](t, srv.URL+"/inspect/templates/a%2Fb%20c"); len(got.Files) != 1 || got.Files[0].Text != "<p>" {
+			t.Errorf("the template is %+v", got)
+		}
+		for _, name := range []string{"page.tmpl", "handler.go", "..%2Fhandler.go", ""} { // it reads no file
+			if resp, _ := get(t, srv.URL+"/inspect/templates/"+name); resp.StatusCode != http.StatusNotFound {
+				t.Errorf("GET templates/%s: %s, want 404", name, resp.Status)
+			}
+		}
+		log := NewLog(io.Discard, false)
+		if log.SetTemplate(Template{Name: "a"}); len(log.template) != 0 {
+			t.Error("a recorder that only writes a log keeps a template")
+		}
+	})
+
 	t.Run("page", func(t *testing.T) {
 		_, srv := newServer(t)
 		resp, body := get(t, srv.URL+"/inspect/")
@@ -226,9 +244,9 @@ func TestHandler(t *testing.T) {
 
 	t.Run("saved", func(t *testing.T) {
 		rec, srv := newServer(t)
-		rec.Save("bug", Saved{Catalogue: Catalogue{Template: "<p>"}, Records: []Record{{ID: 4, Title: "four"}}})
+		rec.Save("bug", Saved{Templates: []Template{{Name: "page"}}, Records: []Record{{ID: 4, Title: "four"}}})
 		s := getJSON[Saved](t, srv.URL+"/inspect/saved/bug")
-		if len(s.Records) != 1 || s.Records[0].ID != 4 || s.Records[0].Title != "four" || s.Catalogue.Template != "<p>" {
+		if len(s.Records) != 1 || s.Records[0].ID != 4 || s.Records[0].Title != "four" || s.Templates[0].Name != "page" {
 			t.Errorf("saved set %+v", s)
 		}
 		resp, body := get(t, srv.URL+"/inspect/saved/bug", "Accept", "text/html,*/*")

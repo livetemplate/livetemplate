@@ -6,7 +6,7 @@ A line is one row of the [contract](m0b.md#contract), and the judge marks it gre
 
 ## State
 
-Done: M2 on the local branches `m2` (core `d6503270`, client `9d6fa5b`, lvt `6ea8447`, docs `a0014b2`), and seven trials on 2026-12-23. The owner approved this plan on 2026-12-23. Phase A is done (core `169fb322`, lvt `1fd2ff1`), Phase B is done (core `502bcce5`, lvt `3017882`), Phase C is done (core `d02f56a5`, lvt `0117f39`, docs `e28c873`), and Phase D is done (core `3eb8d1a1`, lvt `d30bc99`, docs `23873dc`). Next: Phase E.
+Done: M2 on the local branches `m2` (core `d6503270`, client `9d6fa5b`, lvt `6ea8447`, docs `a0014b2`), and seven trials on 2026-12-23. The owner approved this plan on 2026-12-23. Phase A is done (core `169fb322`, lvt `1fd2ff1`). Phase B is done (core `502bcce5`, lvt `3017882`). Phase C is done (core `d02f56a5`, lvt `0117f39`, docs `e28c873`). Phase D is done (core `3eb8d1a1`, lvt `d30bc99`, docs `23873dc`). Phase E is done (core: the commit that ticks it, lvt `fc9a6f7`, docs `5e47d9e`). Next: Phase F.
 
 | Phase | What | Repos | Lines that turn green | Status |
 |---|---|---|---|---|
@@ -14,7 +14,7 @@ Done: M2 on the local branches `m2` (core `d6503270`, client `9d6fa5b`, lvt `6ea
 | B | One engine: `html/template` also makes the updates | core, lvt | 0 | ☑ |
 | C | The template reads the state itself | core, lvt, docs | 0 | ☑ |
 | D | One function for the stages, and one type for an open page | core, lvt, docs | 0 | ☑ |
-| E | Names of slots, the rules of Compile and Data, the check of Build | core, lvt, docs | 4 | ☐ |
+| E | Names of slots, the rules of Compile and Data, the check of Build | core, lvt, docs | 4 | ☑ |
 | F | The public functions, the docs, all suites | core, lvt, docs | 0 | ☐ |
 | G | Land it: GitHub, releases, handcar and tinkerdown | all | 0 | ☐ waits for the owner |
 
@@ -155,7 +155,7 @@ The number in brackets is the decision. The letter is the phase. The code of the
 - [x] High, B. No template of the apps calls itself inside an attribute, a script or a title. Such a call becomes one text. A search of all repos on 2026-12-23 found three templates that call themselves: the trees of files in handcar, in the docs example and in a test of lvt. Each call is between tags.
 - [x] High, C. No method that a template names needs more than one call. A script looked at each method that a template of an app names, in all repos, for a change of its own value, a counter or the time. It found only the toast, which Phase A repaired.
 - [x] Medium, C. The check of names can read the template before core rewrites `$` and `.lvt`. It ran only as a separate program, and not in `Handle`. Go's error text has the rewritten name (`$.State.Titel`), so core must write the original name.
-- [ ] Medium, E. The source and the place of a slot can come from the shape of its body. The trials had this only with two other engines. Each empty list needs its own static HTML for this.
+- [x] Medium, E. The source and the place of a slot can come from the shape of its body. The trials had this only with two other engines. An empty list needs no static HTML of its own: the recorder keeps the action that made each list.
 - [x] Medium, D. The tests of handcar and lvt that call `Execute` and then `ExecuteUpdates` need only the full tree. There are 2 calls in handcar and 55 in lvt. Each test now makes a page and gives it the first state. Its golden files did not change.
 - [ ] Low, each phase. `git log m3a..origin/main` is empty in each repo after the rebase that starts the phase.
 
@@ -235,16 +235,24 @@ The number in brackets is the decision. The letter is the phase. The code of the
   - The review also found four costs, and this phase leaves them. One metric needs a hash of the page. Two other metrics are now always equal. Each message becomes JSON two times. Diff and Retain both compute the hash of a changed row.
 
 **Phase E: names, rules and the check**
-- [ ] `/simplify` on the diff.
-- [ ] `TestContract` shows green: `data: value`, `data: rules d`, `build: check`, `slot names`. It prints 27 green and 25 red lines. `Milestones()` has M3a with `Done: true`.
-- [ ] `TestAnswersMatchRecording`: each slot has `ID`, `Source` and `Place`, also `2[].0` to `2[].3` in the updates 1 to 4.
-- [ ] `TestRecordCallsNoMethod` (new): the log on or off, a method of the state runs the same number of times.
-- [ ] `TestToolShowsTemplate` (new, in Chrome): a click on a slot opens `page.tmpl` at its line, on a screen of 390 pixels too.
-- [ ] `TestPlaces` (new) has a page of three files, with a slot in a row, in an `{{else}}`, in a called template and in a component. Each slot has the correct file and line, also after an HTML comment of several lines.
-- [ ] `TestCheckFindsAPlantedBug` (new): static HTML that lost a space makes the check of Build red, and names the slot.
-- [ ] `TestCompileRules` (new): one record for each rule of the lists `a`, `b` and `f`. `TestRules` compares them with `inspect/stages.json`.
-- [ ] `TestLogHoldsNoPageText` and `TestInspectPrivate` pass with the new text. `TestDebugRenderingSkill` in lvt passes.
+- [x] `/simplify` on the diff.
+- [x] `TestContract` shows green: `data: value`, `data: rules d`, `build: check`, `slot names`. It prints 27 green and 25 red lines. `Milestones()` has M3a with `Done: true`.
+- [x] `TestAnswersMatchRecording`: each slot has `ID`, `Source` and `Place`, also `2[].0` to `2[].3` in the updates 1 to 4.
+- [x] `TestRecordCallsNoMethod` (new): the log on or off, a method of the state runs the same number of times.
+- [x] `TestToolShowsTemplate` (new, in Chrome): a click on a slot opens `page.tmpl` at its line, on a screen of 390 pixels too.
+- [x] `TestPlaces` (new) has a page of three files, with a slot in a row, in an `{{else}}`, in a called template and in a component. Each slot has the correct file and line, also after an HTML comment of several lines.
+- [x] `TestCheckFindsAPlantedBug` (new): static HTML that lost a space makes the check of Build red, and names the slot.
+- [x] `TestCompileRules` (new): one template for each rule of the lists `a`, `b` and `f`. It compares each rule, with the file and the function of its code, with `inspect/stages.json`. `TestSlotsOfLists` (new) has the names in lists without rows, in `{{else}}` and after a `{{break}}`. `TestInspectRandomUpdates` drew 6,000 templates: each decision of Diff finds a slot with a source and a place, and the check of Build is OK.
+- [x] With the option off, no update benchmark is slower than at the end of Phase D, in ten rounds in turns. The allocations and the bytes of an update are the same.
+- [x] `TestLogHoldsNoPageText` and `TestInspectPrivate` pass with the new text. `TestDebugRenderingSkill` in lvt passes. The browser and HTTP suites of lvt and lvtpb and the docs examples pass too.
 - **Learn:**
+  - The first recorder wrote the path of each slot while it made the tree. A list can take the place of the block around it, so the recorder needed an exception for each such case. Now it keeps the body of each node and the action of each list, and one walk of the finished tree gives all names.
+  - Two rows with different branches put two actions in one slot. A record then has two slots with one ID, and the log joins the names with "or".
+  - A page keeps the program that it starts with, and the random test called `NewPage` before `Parse`. The new names showed it: the test had examined the empty default template and not the random one.
+  - The review of the diff found that the page of the tool looked for a heading and one list, as the example app has them. It now takes the values of each slot from the record. The views of a passed check in Patch, Merge and Render still read `li[data-key]`, and M4 replaces them.
+  - The review also found that a record held each value of the state in full, with no limit. A value of more than 64 KB now shows only its size.
+  - Two templates with one name in one recorder share one entry of `GET /templates/{name}`. The last one stays.
+  - A new release of `sqlc` on 2026-12-23 stopped the Docker build of each new lvt app, because the app named no version of it. lvt `8daaf49` names one. The released lvt has the same problem, so Phase G is late for this repair: it can go out alone.
 
 **Phase F: public functions, docs, suites**
 - [ ] `/simplify` on the diff.
@@ -301,6 +309,7 @@ func (t *Template) NewPage() *Page
 func (p *Page) Update(w io.Writer, state any, messages ...map[string]string) error
 
 type Slot struct { ID, Source, Place string; Calls []string } // "2[].1", "{{.Text}}", "page.tmpl:2"
+type Check struct { OK bool; At string; Got, Want json.RawMessage; Follows string } // At: the slot of the first difference
 ```
 
 In `Program`, `.lvt` becomes `$.Lvt`, `$` becomes `$.State`, and a method of the state becomes `($.Call "Name")`. The developer sees the original text in each error, log line and slot.

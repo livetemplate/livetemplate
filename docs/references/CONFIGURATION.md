@@ -141,7 +141,7 @@ Write one record to stderr for each update, without a change in the code of the 
 
 **Use case**: Find out why a page is wrong, or why an update is large. To see the records on a page, use the option `WithInspect`.
 
-**CAUTION**: Do not use this variable in an app with real users. Each browser then sends its full page back after each update, and the updates are slower. The log has the keys of rows, and no other value of the app.
+**CAUTION**: Do not use this variable in an app with real users. Each browser then sends its full page back after each update, and the updates are slower. The log has the keys of rows and the actions of the templates, and no other value of the app.
 
 #### `LVT_DEV_MODE`
 

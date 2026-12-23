@@ -12,7 +12,8 @@ import (
 // Log writes each complete record to w: as text for a person, or as one line of
 // JSON for a program. A second call replaces the first one.
 //
-// The log has the keys of rows, and no other value of the app.
+// The log has the keys of rows and the actions of the templates, and no other value
+// of the app.
 func (rec *Recorder) Log(w io.Writer, asJSON bool) {
 	write := func(r Record) { _ = WriteText(w, rec.info.Catalogue.Stages, r, false) }
 	if asJSON {
@@ -45,6 +46,7 @@ type logLine struct {
 	Verdict     string    `json:"verdict"` // empty without one, and note says why
 	Note        string    `json:"note,omitempty"`
 	Differences []logDiff `json:"differences,omitempty"`
+	WrongTree   *logSlot  `json:"wrongTree,omitempty"` // where the new tree is not the page of html/template
 	Slots       []logSlot `json:"slots"`
 	Rules       []logRule `json:"rules"`
 }
@@ -56,12 +58,14 @@ type logDiff struct {
 
 type logSlot struct {
 	At    string `json:"at"`
-	Bytes int    `json:"bytes"`
+	Slot  string `json:"slot,omitempty"` // its action, with the file and the line
+	Bytes int    `json:"bytes,omitempty"`
 }
 
 type logRule struct {
 	ID      string `json:"id"`
 	At      string `json:"at"`
+	Slot    string `json:"slot,omitempty"`
 	Applied bool   `json:"applied"`
 	Stopped bool   `json:"stopped,omitempty"`
 	Because string `json:"because,omitempty"`
@@ -69,6 +73,10 @@ type logRule struct {
 
 func lineOf(r Record) logLine {
 	l := logLine{Number: r.ID, Template: r.Template, Action: r.Title, Note: r.Note, Slots: []logSlot{}, Rules: []logRule{}}
+	names := slotNames(r)
+	if c := r.Stages["build"].Check.Value; c != nil && !c.OK {
+		l.WrongTree = &logSlot{At: c.At, Slot: nameOf(names, c.At)}
+	}
 	if r.Verdict.Value != nil {
 		l.Verdict = *r.Verdict.Value
 	}
@@ -90,7 +98,7 @@ func lineOf(r Record) logLine {
 				continue
 			}
 			at[s.At] = len(l.Slots)
-			l.Slots = append(l.Slots, logSlot{s.At, s.Bytes})
+			l.Slots = append(l.Slots, logSlot{s.At, nameOf(names, s.At), s.Bytes})
 		}
 	}
 	for _, s := range Stages() {
@@ -104,7 +112,7 @@ func lineOf(r Record) logLine {
 				if s.ID != "diff" {
 					because = "" // it can be the text of an error, or of a browser
 				}
-				l.Rules = append(l.Rules, logRule{d.Rule, d.At, d.Applied, d.Stopped, because})
+				l.Rules = append(l.Rules, logRule{d.Rule, d.At, nameOf(names, d.At), d.Applied, d.Stopped, because})
 			}
 		}
 	}

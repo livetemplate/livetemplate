@@ -177,6 +177,7 @@ func (b *binder) arg(n parse.Node, args bool) parse.Node {
 		case dotVar:
 			return b.file.variable(n.Pos, []string{dotVar})
 		case "State":
+			b.whole()
 			return b.file.field(n.Pos, "State")
 		}
 	case *parse.FieldNode:
@@ -199,10 +200,20 @@ func (b *binder) arg(n parse.Node, args bool) parse.Node {
 		case b.once(n.Ident[1:], args):
 			return b.call(n.Pos, n.Ident[1:])
 		default:
+			if len(n.Ident) == 1 {
+				b.whole()
+			}
 			n.Ident = slices.Concat([]string{"$", "State"}, n.Ident[1:])
 		}
 	}
 	return n
+}
+
+// whole notes that the page reads the state as one value.
+func (b *binder) whole() {
+	if b.state == nil {
+		b.calls.names["."] = true
+	}
 }
 
 // once says that a name of the state is a method that Data.Call can run.

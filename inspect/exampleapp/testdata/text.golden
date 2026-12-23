@@ -1,30 +1,30 @@
 # example
 
-update 1: Open the page, 722 bytes
+update 1 of page: Open the page, 722 bytes
   The page is correct.
   c0 sent: the full tree
      because the server has no copy yet
-  slot 2, the list in <ul>: 209 bytes
-  slot 0, the text in <h1>: 7 bytes
-  slot 1, the text in <p>: 3 bytes
+  page.tmpl:2 {{range .Todos}} in <ul>: 209 bytes
+  page.tmpl:2 {{.Title}} in <h1>: 7 bytes
+  page.tmpl:2 {{len .Todos}} in <p>: 3 bytes
   HTML of the template: 353 bytes
   reply and number: 150 bytes
 
-update 2: add, 133 bytes
+update 2 of page: add, 133 bytes
   The page is correct.
-  slot 2, the list in <ul>: 48 bytes
+  page.tmpl:2 {{range .Todos}} in <ul>: 48 bytes
     l3 sent: add the row
        because row "3" is not in the old list
-  slot 1, the text in <p>: 3 bytes
+  page.tmpl:2 {{len .Todos}} in <p>: 3 bytes
     c8 sent: the new value
        because the value changed
   reply and number: 82 bytes
   1 slot not sent: equal
 
-update 3: toggle, 139 bytes
+update 3 of page: toggle, 139 bytes
   The page is correct.
   24 bytes did not change.
-  slot 2, the list in <ul>: 59 bytes
+  page.tmpl:2 {{range .Todos}} in <ul>: 59 bytes
     l2 sent: update the row
        because a value in row "2" changed
     j1 sent: all values of the row, without a key that is one value
@@ -32,26 +32,26 @@ update 3: toggle, 139 bytes
   reply and number: 80 bytes
   2 slots not sent: equal
 
-update 4: tidy, 113 bytes
+update 4 of page: tidy, 113 bytes
   The page is correct.
-  slot 2, the list in <ul>: 27 bytes
+  page.tmpl:2 {{range .Todos}} in <ul>: 27 bytes
     l1 sent: remove the row
        because row "2" is not in the new list
     l4 sent: the new order
        because rows "1", "3" stay
        their new order is "3", "1"
-  slot 1, the text in <p>: 3 bytes
+  page.tmpl:2 {{len .Todos}} in <p>: 3 bytes
     c8 sent: the new value
        because the value changed
   reply and number: 83 bytes
   1 slot not sent: equal
 
-update 5: clear, 155 bytes
+update 5 of page: clear, 155 bytes
   The page is correct.
-  slot 2, the part in <ul>: 68 bytes
+  page.tmpl:2 {{range .Todos}} in <ul>: 68 bytes
     c5 sent: this part again
        because the old value was a list, and the new value is not
-  slot 1, the text in <p>: 3 bytes
+  page.tmpl:2 {{len .Todos}} in <p>: 3 bytes
     c8 sent: the new value
        because the value changed
   reply and number: 84 bytes
@@ -59,31 +59,31 @@ update 5: clear, 155 bytes
 
 # bug-622
 
-update 1: Open the page, 711 bytes
+update 1 of page: Open the page, 711 bytes
   The page is correct.
   c0 sent: the full tree
      because the server has no copy yet
-  slot 2, the list in <ul>: 209 bytes
-  slot 0, the text in <h1>: 7 bytes
-  slot 1, the text in <p>: 3 bytes
+  page.tmpl:2 {{range .Todos}} in <ul>: 209 bytes
+  page.tmpl:2 {{.Title}} in <h1>: 7 bytes
+  page.tmpl:2 {{len .Todos}} in <p>: 3 bytes
   HTML of the template: 353 bytes
   reply and number: 139 bytes
 
-update 2: add, 122 bytes
+update 2 of page: add, 122 bytes
   The page is correct.
-  slot 2, the list in <ul>: 48 bytes
+  page.tmpl:2 {{range .Todos}} in <ul>: 48 bytes
     l3 sent: add the row
        because row "3" is not in the old list
-  slot 1, the text in <p>: 3 bytes
+  page.tmpl:2 {{len .Todos}} in <p>: 3 bytes
     c8 sent: the new value
        because the value changed
   reply and number: 71 bytes
   1 slot not sent: equal
 
-update 3: toggle, 128 bytes
+update 3 of page: toggle, 128 bytes
   The page is correct.
   24 bytes did not change.
-  slot 2, the list in <ul>: 59 bytes
+  page.tmpl:2 {{range .Todos}} in <ul>: 59 bytes
     l2 sent: update the row
        because a value in row "2" changed
     j1 sent: all the values of the row
@@ -91,28 +91,28 @@ update 3: toggle, 128 bytes
   reply and number: 69 bytes
   2 slots not sent: equal
 
-update 4: tidy, 86 bytes
+update 4 of page: tidy, 86 bytes
   THE PAGE IS WRONG.
   ul > li[data-key="1"] is in the wrong place
-  slot 2, the list in <ul>: 11 bytes
+  page.tmpl:2 {{range .Todos}} in <ul>: 11 bytes
     l1 sent: remove the row
        because row "2" is not in the new list
     l4 NOT sent: the new order
        rows "1", "3" stay
        their new order is "3", "1"
        row "2" is only in the old list
-  slot 1, the text in <p>: 3 bytes
+  page.tmpl:2 {{len .Todos}} in <p>: 3 bytes
     c8 sent: the new value
        because the value changed
   reply and number: 72 bytes
   1 slot not sent: equal
 
-update 5: clear, 144 bytes
+update 5 of page: clear, 144 bytes
   The page is correct.
-  slot 2, the part in <ul>: 68 bytes
+  page.tmpl:2 {{range .Todos}} in <ul>: 68 bytes
     c5 sent: this part again
        because the old value was a list, and the new value is not
-  slot 1, the text in <p>: 3 bytes
+  page.tmpl:2 {{len .Todos}} in <p>: 3 bytes
     c8 sent: the new value
        because the value changed
   reply and number: 73 bytes
@@ -120,10 +120,10 @@ update 5: clear, 144 bytes
 
 # bug-622, update 4, all rules
 
-update 4: tidy, 86 bytes
+update 4 of page: tidy, 86 bytes
   THE PAGE IS WRONG.
   ul > li[data-key="1"] is in the wrong place
-  slot 2, the list in <ul>: 11 bytes
+  page.tmpl:2 {{range .Todos}} in <ul>: 11 bytes
     c4 applied: use the list rules
        because the slot contains the same list
     x9 applied: no: send only the changes
@@ -137,10 +137,10 @@ update 4: tidy, 86 bytes
        rows "1", "3" stay
        their new order is "3", "1"
        row "2" is only in the old list
-  slot 1, the text in <p>: 3 bytes
+  page.tmpl:2 {{len .Todos}} in <p>: 3 bytes
     c8 sent: the new value
        because the value changed
-  slot 0, the text in <h1>: not sent
+  page.tmpl:2 {{.Title}} in <h1>: not sent
     c3 applied: send nothing
        because the two values are equal
   reply and number: 72 bytes

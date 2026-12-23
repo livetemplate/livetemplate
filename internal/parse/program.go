@@ -23,8 +23,9 @@ import (
 // what html/template writes. So the page and the tree come from one run.
 // All sessions share it, and only SetFuncs changes it.
 type Program struct {
-	Text  string // the page as one template, with its calls written out
-	Title bool   // updates can change the <title>
+	Text  string     // the page as one template, with its calls written out
+	Title bool       // updates can change the <title>
+	Rules []Decision // the rules of Compile, with Options.Record
 
 	name     string
 	root     define
@@ -49,6 +50,7 @@ type page struct {
 	title    bool
 	texts    map[*byte]*text // each text of the live part, by the address of its bytes
 	maxDepth int
+	rule     Decision // the rule that chose the live part
 }
 
 // Options are what Compile needs besides the files.
@@ -57,6 +59,7 @@ type Options struct {
 	Wrapper  string // the start tag of the <div> around the live part
 	Static   bool   // the page has no live part
 	MaxDepth int    // how deep a template can call itself; 0 is the default
+	Record   bool   // keep the rules and the origin of each slot, for Update with record
 }
 
 const (
@@ -94,12 +97,18 @@ const (
 // shape is the static HTML of one body, with one more text than slots.
 type shape struct {
 	statics []string
-	before  string // what a row writes before its guards let it start
-	list    bool   // the body is one {{range}} and nothing else
-	stops   bool   // a {{break}} or {{continue}} in it can end the row
+	before  string    // what a row writes before its guards let it start
+	list    bool      // the body is one {{range}} and nothing else
+	stops   bool      // a {{break}} or {{continue}} in it can end the row
+	from    []*Origin // of each slot; nil ones without Options.Record
 }
 
 func (s *shape) slots() int { return len(s.statics) - 1 }
+
+// slot ends the static HTML before a slot, which an action fills.
+func (s *shape) slot(from *Origin) {
+	s.statics, s.from = append(s.statics, ""), append(s.from, from)
+}
 
 // Compile makes the program of a page. The page is the last file of page that
 // has text outside {{define}}, or else the first {{define}}. If no file has a
@@ -131,6 +140,9 @@ func compile(name string, parts, files []Source, opts Options) (*Program, error)
 		return nil, err
 	}
 	p.plain, p.names, p.Title = page, text.names, page.title
+	if opts.Record {
+		p.Rules = append([]Decision{c.chose, page.rule}, text.calls...)
+	}
 	return p, nil
 }
 
@@ -141,12 +153,18 @@ type composed struct {
 	files  map[parse.Node]*file       // the file of each node in a list, but not of a text
 	page   map[parse.Node]bool        // the {{with}} nodes of a call that passes $
 	names  map[string]bool            // the names that bind reads from a state of an unknown type
+
+	origins map[parse.Node]*Origin // of each action, or nil without Options.Record
+	calls   []Decision             // the rules b
 }
 
 func (p *Program) compose() (*composed, error) {
 	c := &composed{files: map[parse.Node]*file{}, page: map[parse.Node]bool{}, names: map[string]bool{}}
+	if p.opts.Record {
+		c.origins = map[parse.Node]*Origin{}
+	}
 	var err error
-	if c.list, err = p.composer.inline(p.root, c); err != nil {
+	if c.list, err = p.composer.inline(p.root, c, nil); err != nil {
 		return nil, err
 	}
 	c.called, err = p.composer.called(c.list, c)
@@ -204,7 +222,7 @@ func (p *Program) compileFor(state reflect.Type, composed *composed) (*page, err
 		if err != nil {
 			return nil, err
 		}
-		head.Nodes, live.Nodes = cut.before, cut.live
+		head.Nodes, live.Nodes, pg.rule = cut.before, cut.live, cut.rule
 		wrapped := *list
 		wrapped.Nodes = slices.Concat([]parse.Node{&head, newText(p.opts.Wrapper + cut.lead), &live, newText(cut.tail + "</div>")}, cut.after)
 		list = &wrapped
@@ -232,9 +250,10 @@ func (p *Program) compileFor(state reflect.Type, composed *composed) (*page, err
 		return nil, fileError(err, p.root.file.Name)
 	}
 	if p.opts.Static {
+		pg.rule = decide("a0", "The template has the option WithStaticPage.")
 		return pg, nil
 	}
-	m := &marker{page: pg, called: called, done: map[string]bool{}}
+	m := &marker{page: pg, called: called, origins: composed.origins, done: map[string]bool{}}
 	title := m.title(&head)
 	if _, err := m.body(&live, openLive); err != nil {
 		return nil, err
@@ -249,6 +268,10 @@ func (p *Program) funcs() template.FuncMap {
 	defer p.mu.Unlock()
 	return p.opts.Funcs
 }
+
+// Names returns the names of the state that the page reads, sorted. The name "."
+// is the state as one value.
+func (p *Program) Names() []string { return slices.Sorted(maps.Keys(p.names)) }
 
 // SetFuncs adds functions that the page calls, or replaces them.
 func (p *Program) SetFuncs(funcs template.FuncMap) {
@@ -342,9 +365,10 @@ func valuesOf(n *TreeNode) string {
 
 // marker puts the marks into an escaped page.
 type marker struct {
-	page   *page
-	called map[string]*parse.ListNode // the templates that call themselves
-	done   map[string]bool            // those that have marks
+	page    *page
+	called  map[string]*parse.ListNode // the templates that call themselves
+	done    map[string]bool            // those that have marks
+	origins map[parse.Node]*Origin
 }
 
 func (m *marker) mark(k mark, body *shape) *parse.TextNode {
@@ -573,7 +597,7 @@ func (m *marker) body(list *parse.ListNode, open mark) (*shape, error) {
 			return nil, err
 		}
 		if slot {
-			s.statics = append(s.statics, "")
+			s.slot(m.origins[n])
 		}
 		// Nothing after a {{break}} or {{continue}} runs, so what follows is one
 		// slot, and such a row leaves it empty.
@@ -587,7 +611,7 @@ func (m *marker) body(list *parse.ListNode, open mark) (*shape, error) {
 				return nil, err
 			}
 			out = append(out, after)
-			s.statics = append(s.statics, "")
+			s.slot(m.origins[n].after())
 			break
 		}
 	}
