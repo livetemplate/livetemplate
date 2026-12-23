@@ -2,9 +2,13 @@ package inspect
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
-	"slices"
+	"io"
+	"math/rand/v2"
+	"runtime"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -20,13 +24,16 @@ func answerTo(number uint64) string {
 func started(t *testing.T, r Record) (rec *Recorder, id uint64, done chan Record) {
 	t.Helper()
 	rec = NewRecorder(Info{}, nil)
-	rec.SetCompare(func(correct, after string, _ []Kept) (d []Difference) {
+	rec.SetCompare(func(correct, after string, _ []Kept) (d []Difference, err error) {
+		if after == "too deep" {
+			return nil, errors.New("it is too deep")
+		}
 		if correct != after {
 			for range 5 {
 				d = append(d, Difference{Path: "p", Kind: "text"})
 			}
 		}
-		return d
+		return d, nil
 	})
 	done = make(chan Record, 10)
 	rec.OnRecord(func(r Record) { done <- r })
@@ -97,6 +104,12 @@ func TestVerdict(t *testing.T) {
 	if r := answered(Record{}, same); !r.Verdict.None || r.Note == "" {
 		t.Errorf("no correct page: %+v", r)
 	}
+	for from, note := range map[string]string{`<p>b</p>`: "it is too deep", `"after"`: "larger than 8 MiB"} {
+		to := map[string]string{`<p>b</p>`: "too deep", `"after"`: `"none":"size","x"`}[from]
+		if r := answered(correctPage("<p>b</p>"), func(s string) string { return strings.Replace(s, from, to, 1) }); !r.Verdict.None || !strings.Contains(r.Note, note) {
+			t.Errorf("%s: %+v", note, r)
+		}
+	}
 	if r := answered(correctPage("<p>x</p>"), func(s string) string { return strings.Replace(s, "z3", "z2", 1) }); !r.Verdict.None || !strings.Contains(r.Note, "suggestions") {
 		t.Errorf("the browser waits: %+v", r)
 	}
@@ -119,7 +132,7 @@ func TestAnswerIsRefused(t *testing.T) {
 	for _, bad := range []string{
 		`{`, `{"data":{}}`, answerTo(id + 1000),
 		with(`"z3"`, `"y4"`), with(`"z3"`, `"nope"`), with(`"y":[]`, `"p":[]`), with(`"Page"`, `"page"`), with(`"Page"`, "\"2[\\\"a\\\"] \x1b\""),
-		with(`"p1"`, `""`), with(`"p1"`, `"`+strings.Repeat("a", 33)+`"`), with(`"because":""`, `"because":"`+strings.Repeat("a", 1001)+`"`),
+		with(`"p1"`, `""`), with(`"p1"`, `"`+strings.Repeat("a", 33)+`"`), with(`"because":""`, `"because":"`+strings.Repeat("a", maxText+1)+`"`), with(`"kept":[]`, `"none":"other"`), with(`"kept":[]`, `"kept":"p"`),
 		with(`"kept":[]`, `"kept":[{"path":"p","because":"other"}]`), with(`"<p>b</p>"`, `"`+strings.Repeat("a", MaxAnswer)+`"`),
 		with(`"kept":[]`, `"kept":[`+strings.Repeat(`{"path":"p","because":"focus"},`, maxPlaces)+`{"path":"p","because":"focus"}]`),
 	} {
@@ -145,7 +158,7 @@ func TestAnswerIsRefused(t *testing.T) {
 func (rec *Recorder) busy() bool {
 	rec.mu.Lock()
 	defer rec.mu.Unlock()
-	return rec.working
+	return len(rec.browsers) > 0
 }
 
 func TestNoAnswer(t *testing.T) {
@@ -218,30 +231,120 @@ func TestPageBefore(t *testing.T) {
 	if r := send(next(), id4, "p2"); !r.Before.None {
 		t.Errorf("another page: %+v", r.Before)
 	}
-	for i := range maxRecords + 20 {
+	for i := range 20 {
 		send(next(), 0, fmt.Sprint("q", i))
 	}
-	if len(rec.pages) != maxRecords {
-		t.Errorf("the recorder keeps %d pages", len(rec.pages))
+	if len(rec.pages) != 4 {
+		t.Errorf("the recorder keeps %d pages of one browser, want 4", len(rec.pages))
 	}
 }
 
-// TestAnswerTakesPart fills all lines that the browser fills.
-func TestAnswerTakesPart(t *testing.T) {
-	rec, id, done := started(t, correctPage("<p>b</p>"))
-	rec.Sent(id)
-	rec.Answer("a", []byte(answerTo(id)))
-	r := complete(t, done)
-	var fromBrowser []string
-	for _, l := range Lines() {
-		if l.Milestone == "M2" && strings.Contains(l.Name, "patch") || slices.Contains([]string{"page before", "page after", "verdict"}, l.Name) {
-			fromBrowser = append(fromBrowser, l.Name)
+// TestAnswerMemory: a browser that sends large answers must not fill the memory,
+// also when it sends them for a log that keeps no record.
+func TestAnswerMemory(t *testing.T) {
+	large := strings.Repeat("a", 7<<20)
+	for name, rec := range map[string]*Recorder{"recorder": NewRecorder(Info{}, nil), "log": NewLog(io.Discard, true)} {
+		done := make(chan Record, 1)
+		rec.OnRecord(func(r Record) { done <- r })
+		for i := range 12 {
+			from, id := fmt.Sprint("browser ", i), rec.NextID()
+			rec.Start(Record{ID: id}, from)
+			rec.Sent(id)
+			rec.Answer(from, []byte(strings.Replace(answerTo(id), "<p>b</p>", large, 1)))
+			if r := complete(t, done); len(*r.After.Value) != len(large) {
+				t.Fatal("the answer is refused")
+			}
+		}
+		pages := 0
+		for _, p := range rec.pages {
+			pages += len(p.after)
+		}
+		if most := map[string]int{"recorder": maxPages, "log": 0}[name]; pages > most {
+			t.Errorf("the %s keeps %d bytes of pages, want at most %d", name, pages, most)
+		}
+		if rec.bytes > maxBytes || name == "log" && len(rec.Records()) != 0 {
+			t.Errorf("the %s keeps %d records with %d bytes", name, len(rec.Records()), rec.bytes)
 		}
 	}
-	if len(fromBrowser) != 6 {
-		t.Fatalf("%d lines: %v", len(fromBrowser), fromBrowser)
+
+	// A long list stops early, and a browser without an update gets no turn.
+	rec, id, _ := started(t, Record{})
+	rec.Sent(id)
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	rec.readAnswer("a", []byte(strings.Replace(answerTo(id), `"kept":[]`, `"kept":[`+strings.Repeat("{},", 2_000_000)+`{}]`, 1)))
+	runtime.ReadMemStats(&after)
+	if used := (after.TotalAlloc - before.TotalAlloc) >> 20; used > 100 {
+		t.Errorf("a list with 2,000,000 places used %d MiB", used)
 	}
-	if r.Before.Source == "" || r.After.Source == "" || r.Verdict.Source == "" || len(r.Stages["patch"].Rules) != 2 || r.Stages["patch"].Data.Source == "" {
-		t.Errorf("a line has no value: %+v", r)
+	rec.Answer("b", []byte(answerTo(id)))
+	if rec.busy() {
+		t.Error("an answer of a browser that has no update is read")
 	}
+}
+
+// TestAnswerSequences calls the functions of a record in each random sequence.
+// Each record must be complete one time, and one with an answer keeps it.
+func TestAnswerSequences(t *testing.T) {
+	defer func(d time.Duration) { answerTime = d }(answerTime)
+	answerTime = time.Millisecond
+	rec := NewRecorder(Info{}, nil)
+	rec.SetCompare(func(string, string, []Kept) ([]Difference, error) { return nil, nil })
+	var mu sync.Mutex
+	done := map[uint64]int{}
+	rec.OnRecord(func(r Record) {
+		mu.Lock()
+		defer mu.Unlock()
+		done[r.ID]++
+		if (r.After.Value != nil) == r.Verdict.None {
+			t.Errorf("a record has a page and no verdict, or the reverse: %+v", r)
+		}
+	})
+	const each = 200
+	var wg sync.WaitGroup
+	for b := range 6 {
+		wg.Go(func() {
+			from, random := fmt.Sprint("browser ", b), rand.New(rand.NewPCG(uint64(b), 1))
+			for range each {
+				id := rec.NextID()
+				rec.Start(correctPageRecord(id), from)
+				steps := []func(){
+					func() { rec.Sent(id) }, func() { rec.Answer(from, []byte(answerTo(id))) }, func() { rec.Answer(from, []byte(answerTo(id))) },
+					func() { rec.NoAnswer(id, "not sent") }, func() { time.Sleep(time.Duration(random.IntN(1500)) * time.Microsecond) },
+				}
+				if random.IntN(10) == 0 {
+					steps = append(steps, func() { rec.Gone(from) })
+				}
+				random.Shuffle(len(steps), func(i, j int) { steps[i], steps[j] = steps[j], steps[i] })
+				for _, step := range steps[:1+random.IntN(len(steps))] {
+					step()
+				}
+				rec.Sent(id)
+			}
+		})
+	}
+	wg.Wait()
+	time.Sleep(20 * time.Millisecond)
+	for rec.busy() {
+		time.Sleep(time.Millisecond)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(done) != 6*each {
+		t.Errorf("%d records are complete, want %d", len(done), 6*each)
+	}
+	for id, n := range done {
+		if n != 1 {
+			t.Errorf("update %d is complete %d times", id, n)
+		}
+	}
+	if len(rec.started) != 0 {
+		t.Errorf("%d records still wait", len(rec.started))
+	}
+}
+
+func correctPageRecord(id uint64) Record {
+	r := correctPage("<p>b</p>")
+	r.ID = id
+	return r
 }

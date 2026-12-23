@@ -193,6 +193,8 @@ type Config struct {
 
 	// Inspect (WithInspect) records each update. nil = off.
 	Inspect *inspect.Recorder
+
+	inspectLog string // LVT_INSPECT: "log", "json" or empty
 }
 
 // =============================================================================
@@ -1156,6 +1158,7 @@ func New(name string, opts ...Option) (*Template, error) {
 	for _, opt := range append(envOpts, opts...) {
 		opt(&config)
 	}
+	config.startInspectLog()
 
 	// WithTopicACL and WithOpenTopics are mutually exclusive. Detected here at
 	// New() — not inside the With*() calls — so the result is order-independent:
@@ -1738,6 +1741,7 @@ func (t *Template) executeUpdates(wr io.Writer, data interface{}, tr *updateTrac
 	if t.tmpl == nil {
 		return nil, fmt.Errorf("template not parsed")
 	}
+	tr.of(t.name)
 
 	var msgMap map[string]string
 	if len(messages) > 0 {

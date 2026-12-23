@@ -1,6 +1,7 @@
 package livetemplate
 
 import (
+	"cmp"
 	"fmt"
 	"maps"
 	"slices"
@@ -17,31 +18,80 @@ import (
 //
 // It does not compare the places that the client keeps on purpose: those in
 // kept, and those that the page itself shows, see clientOwns.
-func samePage(correct, after string, kept []inspect.Kept) []inspect.Difference {
+func samePage(correct, after string, kept []inspect.Kept) ([]inspect.Difference, error) {
+	if err := writtenByBrowser(after); err != nil {
+		return nil, err
+	}
+	got, err := pageNode(after)
+	if err != nil {
+		return nil, err
+	}
+	want, err := pageNode(correct)
+	if err != nil {
+		return nil, err
+	}
 	c := pageComparison{kept: map[string]bool{}}
 	for _, k := range kept {
 		c.kept[k.Path+"@"+k.Attr] = true
 	}
-	c.children(pageNode(after), pageNode(correct), "", "")
-	return c.found
+	c.children(got, want, "", "")
+	return c.found, nil
 }
+
+// maxDifferences is where the comparison stops. A record shows three.
+const maxDifferences = 3
 
 type pageComparison struct {
 	kept  map[string]bool // path@attribute, or path@ for the element
 	found []inspect.Difference
 }
 
-// pageNode parses the live part.
-func pageNode(page string) *html.Node {
+// pageNode parses the live part. It reads the content of <noscript> as elements,
+// because the client does this too for a page with a script.
+func pageNode(page string) (*html.Node, error) {
 	root := &html.Node{Type: html.ElementNode, Data: "div", DataAtom: atom.Div}
-	nodes, err := html.ParseFragment(strings.NewReader(strings.TrimSpace(page)), root)
+	nodes, err := html.ParseFragmentWithOptions(strings.NewReader(strings.TrimSpace(page)), root, html.ParseOptionEnableScripting(false))
 	if err != nil {
-		return root
+		return nil, err // more than 512 elements in each other
 	}
 	for _, n := range nodes {
 		root.AppendChild(n)
 	}
-	return root
+	return root, nil
+}
+
+// writtenByBrowser refuses HTML that a browser does not write for an element of
+// its page. A user can send anything, and the parser needs minutes for some of
+// it: the time for many <html> tags, or for end tags without an element, grows
+// with the square of their number.
+func writtenByBrowser(page string) error {
+	const maxTags = 500_000
+	open := map[string]int{}
+	z := html.NewTokenizer(strings.NewReader(page))
+	for tags := 0; ; tags++ {
+		kind := z.Next()
+		if kind == html.ErrorToken {
+			return nil
+		}
+		if tags > maxTags {
+			return fmt.Errorf("it has more than %d tags and texts", maxTags)
+		}
+		if kind != html.StartTagToken && kind != html.SelfClosingTagToken && kind != html.EndTagToken {
+			continue
+		}
+		b, _ := z.TagName()
+		tag := string(b)
+		switch {
+		case tag == "html" || tag == "head" || tag == "body" || tag == "frameset":
+			return fmt.Errorf("it has a tag <%s>", tag)
+		case kind == html.StartTagToken:
+			open[tag]++
+		case kind == html.EndTagToken:
+			if open[tag]--; open[tag] < 0 {
+				return fmt.Errorf("it has an end tag </%.40q> without an element", tag)
+			}
+		}
+	}
 }
 
 // child is a node with the name that pairs it with one of the other page.
@@ -66,7 +116,7 @@ func childrenOf(n *html.Node, path, show string) (out []child) {
 		k := child{Node: c, name: "text", show: show}
 		switch c.Type {
 		case html.TextNode:
-			k.text = strings.ReplaceAll(strings.ReplaceAll(c.Data, "\r\n", "\n"), "\r", "\n")
+			k.text = sameText(c.Data)
 			if n.Data == "pre" || n.Data == "textarea" || n.Data == "listing" {
 				// The page as text loses one line break here each time that it is
 				// read.
@@ -87,10 +137,11 @@ func childrenOf(n *html.Node, path, show string) (out []child) {
 			if tags[c.Data] > 1 {
 				k.path += fmt.Sprintf("[%d]", seen[c.Data])
 			}
-			if key := keyOfNode(c); key != "" {
-				k.name += key
+			key, id := keyOfNode(c)
+			k.name += key + id
+			if key != "" {
 				k.show += key
-			} else if tags[c.Data] > 1 {
+			} else if tags[c.Data] > 1 { // an id can be a value of the app, so it is not shown
 				k.show += fmt.Sprintf(":nth-of-type(%d)", seen[c.Data])
 			}
 			if path != "" {
@@ -109,13 +160,29 @@ func childrenOf(n *html.Node, path, show string) (out []child) {
 	return out
 }
 
-func keyOfNode(n *html.Node) string {
-	for _, name := range []string{"data-key", "data-lvt-key", "id"} {
-		if v, ok := attrsOf(n)[name]; ok && v != "" {
-			return fmt.Sprintf("[%s=%q]", name, v)
+// keyOfNode gives the key of a row, or else the id of an element.
+func keyOfNode(n *html.Node) (key, id string) {
+	attrs := attrsOf(n)
+	for _, name := range []string{"data-key", "data-lvt-key"} {
+		if v := attrs[name]; v != "" {
+			return fmt.Sprintf("[%s=%q]", name, v), ""
 		}
 	}
-	return ""
+	if v := attrs["id"]; v != "" {
+		return "", "#" + v
+	}
+	return "", ""
+}
+
+// sameText gives the text as a browser has it: a line break is one LF, and
+// bytes that are no UTF-8 are one U+FFFD.
+func sameText(s string) string {
+	s = strings.ReplaceAll(strings.ReplaceAll(s, "\r\n", "\n"), "\r", "\n")
+	s = strings.ToValidUTF8(s, "\ufffd")
+	for strings.Contains(s, "\ufffd\ufffd") {
+		s = strings.ReplaceAll(s, "\ufffd\ufffd", "\ufffd")
+	}
+	return s
 }
 
 func attrsOf(n *html.Node) map[string]string {
@@ -126,7 +193,7 @@ func attrsOf(n *html.Node) map[string]string {
 			name = a.Namespace + ":" + name
 		}
 		if _, twice := attrs[name]; !twice { // a browser takes the first
-			attrs[name] = a.Val
+			attrs[name] = sameText(a.Val)
 		}
 	}
 	return attrs
@@ -140,11 +207,35 @@ func (c *pageComparison) add(path, kind, got, want string) {
 		}
 		return s
 	}
-	c.found = append(c.found, inspect.Difference{Path: path, Kind: kind, Got: short(got), Want: short(want)})
+	if len(path) > most {
+		path = "…" + strings.ToValidUTF8(path[len(path)-most:], "")
+	}
+	if len(c.found) < maxDifferences {
+		c.found = append(c.found, inspect.Difference{Path: path, Kind: kind, Got: short(got), Want: short(want)})
+	}
+}
+
+// stays says that the client leaves this element of the page alone. The server
+// can give it another key or id, so its place pairs it.
+func (c *pageComparison) stays(k child) bool {
+	_, ignored := attrsOf(k.Node)["lvt-ignore"]
+	return ignored || c.kept[k.path+"@"]
 }
 
 func (c *pageComparison) children(got, want *html.Node, path, show string) {
 	gs, ws := childrenOf(got, path, show), childrenOf(want, path, show)
+	places := map[string]bool{}
+	for i, g := range gs {
+		if g.Type == html.ElementNode && c.stays(g) {
+			places[g.path] = true
+			gs[i].name = "stays " + g.path
+		}
+	}
+	for i, w := range ws {
+		if places[w.path] {
+			ws[i].name = "stays " + w.path
+		}
+	}
 	at := make(map[string]int, len(gs))
 	for i, g := range gs {
 		at[g.name] = i
@@ -163,7 +254,7 @@ func (c *pageComparison) children(got, want *html.Node, path, show string) {
 		}
 	}
 	for _, g := range gs {
-		if inWant[g.name] || c.kept[g.path+"@"] {
+		if inWant[g.name] || places[g.path] {
 			continue
 		}
 		if g.Type == html.TextNode {
@@ -173,8 +264,14 @@ func (c *pageComparison) children(got, want *html.Node, path, show string) {
 		}
 	}
 	for i, inPlace := range longestRise(order) {
+		if len(c.found) >= maxDifferences {
+			return
+		}
 		g, w := gs[order[i]], common[i]
 		if g.Type == html.TextNode {
+			if !inPlace && strings.TrimSpace(g.text) != "" {
+				c.add(cmp.Or(show, "the page"), "place", "", "")
+			}
 			if g.text != w.text {
 				c.text(show, g.text, w.text)
 			}
@@ -188,10 +285,7 @@ func (c *pageComparison) children(got, want *html.Node, path, show string) {
 }
 
 func (c *pageComparison) text(show, got, want string) {
-	if show == "" {
-		show = "the page"
-	}
-	c.add(show, "text", got, want)
+	c.add(cmp.Or(show, "the page"), "text", got, want)
 }
 
 func nodeText(n *html.Node) string {
@@ -201,11 +295,10 @@ func nodeText(n *html.Node) string {
 }
 
 func (c *pageComparison) element(g, w child) {
-	got, want := attrsOf(g.Node), attrsOf(w.Node)
-	_, ignored := got["lvt-ignore"]
-	if ignored || c.kept[g.path+"@"] {
+	if c.stays(g) {
 		return
 	}
+	got, want := attrsOf(g.Node), attrsOf(w.Node)
 	_, redacted := want["data-lvt-redact"]
 	names := maps.Clone(got)
 	maps.Copy(names, want)
@@ -237,16 +330,10 @@ func clientOwns(n *html.Node, name string, got map[string]string, inGot, inWant 
 		return !inGot
 	case strings.HasPrefix(name, "data-lvt-"): // a mark of the client
 		return !inWant
-	case name == "style": // lvt-fx: animates with it
-		for attr := range got {
-			if strings.HasPrefix(attr, "lvt-fx:") {
-				return true
-			}
-		}
 	case name == "src":
 		return has("data-lvt-upload-preview") // a file on the device
-	case name == "open":
-		return n.Data == "dialog" && inGot || n.Data == "details" && has("lvt-ignore-attrs")
+	case name == "open": // the user opens and closes them
+		return n.Data == "dialog" || n.Data == "details"
 	}
 	return has("lvt-ignore-attrs") && !inWant
 }

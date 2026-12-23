@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -161,6 +162,72 @@ func TestInspectWithoutWebSocket(t *testing.T) {
 	for i, r := range records[first:] {
 		if v := verdict(r); v != inspect.VerdictCorrect || r.After.Value == nil || !strings.Contains(*r.After.Value, fmt.Sprintf("<p>%d</p>", i+1)) {
 			t.Errorf("click %d is %q, with the page %+v", i+1, v, r.After)
+		}
+	}
+}
+
+type price struct {
+	ID string
+	N  int
+}
+
+type pricesState struct{ Rows []price }
+
+type pricesCtrl struct{}
+
+func (pricesCtrl) Up(s pricesState, _ *lt.Context) (pricesState, error) {
+	s.Rows = slices.Clone(s.Rows)
+	s.Rows[1].N++
+	return s, nil
+}
+
+// TestInspectNamesTheScriptOfAnApp: a script of the app changes a row that the
+// update does not touch, so the change stays. The tool must name the place.
+func TestInspectNamesTheScriptOfAnApp(t *testing.T) {
+	rec := inspect.NewRecorder(inspect.Info{}, nil)
+	url := serveApp(t, clientBundle(t), `<!DOCTYPE html><html><head><title>S</title></head><body><ul>{{range .Rows}}<li data-key="{{.ID}}">{{.N}} EUR</li>{{end}}</ul><button name="up">Up</button>
+<script>addEventListener("click",()=>{document.querySelector("li").textContent="9 EUR"},true)</script><script src="/client.js"></script></body></html>`,
+		pricesCtrl{}, &pricesState{Rows: []price{{"tea", 1}, {"milk", 2}}}, lt.WithInspect(rec))
+	ctx, _ := startTab(t, func() string { return "the server runs in the test" })
+	if err := chromedp.Run(ctx, chromedp.Navigate(url)); err != nil {
+		t.Fatal(err)
+	}
+	recordsOf(t, rec, 1)
+	if err := chromedp.Run(ctx, chromedp.Click(`button[name=up]`)); err != nil {
+		t.Fatal(err)
+	}
+	r := recordsOf(t, rec, 2)[1]
+	if d := r.Differences; verdict(r) != inspect.VerdictWrong || len(d) != 1 || d[0].Path != `ul > li[data-key="tea"]` || d[0].Kind != "text" || d[0].Got != "9 EUR" {
+		t.Errorf("the page is %q, with the differences %+v", verdict(r), d)
+	}
+}
+
+// TestSamePageInChrome writes hard HTML into a page of Chrome, and reads it
+// back. The tool must find that the page is correct.
+func TestSamePageInChrome(t *testing.T) {
+	rec := inspect.NewRecorder(inspect.Info{}, nil)
+	_ = lt.WithInspect(rec) // it sets the comparison
+	ctx, _ := startTab(t, func() string { return "no server" })
+	for i, page := range []string{
+		"<pre>\n\nx\n</pre>", "<textarea>\n\n a\n</textarea>", "<p>a\r\nb\rc</p>", `<p class="a" class="b" title='"'>&amp;&lt;&nbsp;&copy;</p>`,
+		`<table>text<tr><td>1</td></tr><p>out</p></table>`, `<table><caption>c</caption><thead><tr><th>h</th></tr></thead><tr><td>1<td>2</table>`,
+		`<select><option value="1" selected>one<option>two</select>`, `<select><optgroup label="g"><option>a</option></optgroup></select>`,
+		`<ul><li>a<li>b<ul><li>c</ul></ul>`, `<p>a<div>b</div>c</p>`, `<b><i>a</b>b</i>`, `<a href="1">a<a href="2">b</a>`,
+		`<svg viewBox="0 0 1 1"><linearGradient id="g"/><a xlink:href="#g"><path d="M0 0"/></a><foreignObject><p>x</p></foreignObject></svg>`, `<math><mi>x</mi></math>`,
+		`<template><p>a</p></template><noscript><p>b</p></noscript>`, `<!-- c --><p>a<!-- d -->b</p>`, `<input value="a" disabled><br/><img src="data:," alt="">`,
+		`<button name="a"><span>x</span></button><details open><summary>s</summary>t</details><dialog open>d</dialog>`, "<script>if (1 < 2 && 3) {}</script><style>a > b {}</style>",
+	} {
+		id := rec.NextID()
+		rec.Start(inspect.Record{ID: id, Correct: inspect.Part[string]{Source: inspect.SourceExample, Value: &page}}, "chrome")
+		rec.Sent(id)
+		after := eval[string](t, ctx, `(()=>{const d=document.createElement("div");d.innerHTML=`+quote(page)+`;document.body.replaceChildren(d);return d.innerHTML})()`)
+		b, err := json.Marshal(map[string]any{"action": "__inspect__", "data": map[string]any{"number": id, "page": "p", "after": after}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		rec.Answer("chrome", b)
+		if r := recordsOf(t, rec, i+1)[i]; verdict(r) != inspect.VerdictCorrect {
+			t.Errorf("%s\nin Chrome is\n%s\n%s: %+v", page, after, verdict(r), r.Differences)
 		}
 	}
 }

@@ -390,7 +390,7 @@ With `WithInspect`, `internal/diff/recorder.go :: Recorder` keeps a decision for
 
 Encode writes one update as JSON bytes: the patch, the page title and the metadata.
 
-**Takes** the patch (`*build.TreeNode`), the title (`*string`, set only when the page's `<title>` holds a template action and its text is new to the browser) and the metadata (`*send.ResponseMetadata`). **Returns** the message bytes (`[]byte`): one JSON object with the fields `tree`, `meta` and `title`.
+**Takes** the patch (`*build.TreeNode`), the title (`*string`, set only when the page's `<title>` holds a template action and its text is new to the browser) and the metadata (`*send.ResponseMetadata`). **Returns** the message bytes (`[]byte`): one JSON object with the fields `tree`, `meta` and `title`. With `WithInspect`, it also has the field `number`.
 
 **Where today:** `template.go :: func (t *Template) sendResponse`, then `mount.go :: func (h *liveHandler) renderUpdate`, which makes the message of each live update.
 
@@ -401,7 +401,7 @@ Encode writes one update as JSON bytes: the patch, the page title and the metada
 | Statics table | Transformer | Moves repeated static HTML to `S`. An update that marks two todos done carries `[" (done)"]` once. | `internal/send/statics.go :: func InternStatics` |
 | Table order | Transformer | Sorts the table by content, so the same patch always gets the same indexes. | `internal/send/statics.go :: func compareStatics` |
 | Metadata | Value | `success`, `errors`, `action`, `capabilities`, `attributes`. | `internal/send/response.go :: type ResponseMetadata struct` |
-| Message | Value | The object that holds `tree` (the patch), `meta` and `title`. | `internal/send/response.go :: type UpdateResponse struct` |
+| Message | Value | The object that holds `tree` (the patch), `meta`, `title`, and `number` with `WithInspect`. | `internal/send/response.go :: type UpdateResponse struct` |
 | Message encoder | Transformer | Writes the message as bytes. | `mount.go :: jsonutil.API.Marshal(response)` |
 
 **Wire fields of a node.** Encode has no rules, because Diff already chose what to send. A node is a JSON object with these fields:
@@ -577,7 +577,7 @@ In the running example no message has an `S` table, so `expandStaticsTable` retu
 
 **Not true today:**
 - No slot is tagged. One shape test decides what is list ops. It is written twice: the function `isDiffOps`, which `applyUpdate`, `rangesToUpdateInPlace` and `deepMergeTreeNodes` call, and a copy inside `renderValue` (`typeof value[0][0] === "string"`). It accepts any array whose first element is an array that starts with a string.
-- An HTTP action response skips message routing. `sendHTTP`, `doSendHTTPMultipart`, `postUploadMultipart` and `postUploadCompleteHTTP` call `applyServerResponse` directly. So rules 2 to 5 do not run: no first-update step, no `meta.capabilities`, no bound-field scan, no message count and no `lvt:updated` event. Only the statics table is expanded, by a second call inside `TreeRenderer.applyUpdate`.
+- An HTTP action response skips message routing. `sendHTTP`, `doSendHTTPMultipart`, `postUploadMultipart` and `postUploadCompleteHTTP` call `applyServerResponse` directly. So rules 2 to 5 do not run: no first-update step, no `meta.capabilities` and no bound-field scan. Only the statics table is expanded, by a second call inside `TreeRenderer.applyUpdate`.
 - `expandStaticsTable` runs twice on the WebSocket path (`expandStaticsTable(response.tree)` and `expandStaticsTable(update)`). It rewrites the message in place, so a bad index leaves the tree half expanded.
 - Nothing checks the parsed object. A message of an unknown type reaches rule 5, sets `isInitialized`, and then throws inside `applyUpdate`. The server's rate-limit reply does the same, because its `tree` is `null`: the throw comes before `handleResponse`, so the form never gets the `_rate_limit` error.
 - One `try` in `transport/websocket.ts` wraps `JSON.parse` and all of Merge, Render and Patch DOM. So every later failure is logged as `Failed to parse WebSocket message`, the rest of the update is skipped, and the server is not told. What ran before the failure stays. A failure in Render leaves the client tree changed and the page unchanged. A failure in Patch DOM can leave the page partly or fully patched, with the form lifecycle (`handleResponse`) not run.
@@ -636,7 +636,7 @@ In the running example, "Add a todo" fires merge rule 2 for slot `1`, merge rule
 **Not true today:**
 - Three interpreters read list ops: `applyDifferentialOpsToRange` (the client tree), `applyDifferentialOperations` (during Render, on raw ops stored in a slot) and `RangeDomApplier.apply` in `state/range-dom-applier.ts` (the live rows). They disagree. For an `a` op whose rows are null the first adds a null row and the second adds nothing. For an unknown op code the first two skip the op and the third fails.
 - When list ops arrive for a slot that holds no list, the raw ops are stored as the slot's value (`No existing range, store operations directly` in `applyUpdate`, and `merged[key] = value` in `deepMergeTreeNodes`). Render interprets them later.
-- Merge calls Patch DOM before it merges the first slot (`rangesToUpdateInPlace`). `opts.canApplyTargeted` searches the live page, stores the rows it finds (`this.live.set(rangePath, range)`), and picks between changing the list in place and changing a `deepClone` of it. The reason it returns is dropped at `return r.ok;`, and `updateDOM` returns `void`, so only unit tests read the reason.
+- Merge calls Patch DOM before it merges the first slot (`rangesToUpdateInPlace`). `opts.canApplyTargeted` searches the live page, stores the rows it finds (`this.live.set(rangePath, range)`), and picks between changing the list in place and changing a `deepClone` of it. `updateDOM` returns the rule and the reason for each list (`UpdateRules`, list `y`), and the event `lvt:updated` has them.
 - Row changes are reported only for a top-level list that is changed in place (`targetedOps.push`). A nested list reports nothing. `changed` comes from comparing `JSON.stringify` output, and list ops always count as changed.
 - The key slot is kept twice, in the list's `m.idKey` and in `rangeIdKeys`.
 - `applyUpdate` renders even when `changed` is false. `updateDOM` skips Patch DOM only when the update also holds no statics (`!result.changed && !hasStaticsInTree(update)`).
@@ -693,7 +693,7 @@ In the browser the list is changed in place for "Add a todo", so rule 2 fires fo
 
 Patch DOM changes the live page until it shows what the client tree holds, and then runs the page's hooks.
 
-**Takes** the row changes from Merge (today the raw list ops, `TargetedRangeOp[]`), the HTML from Render (`string`, with one empty placeholder element where each in-place list's rows belong), the live wrapper (`Element`) and the message's `ResponseMetadata`. **Returns** the patched page and one Decision for each list and each fallback. Today `updateDOM` returns `void`.
+**Takes** the row changes from Merge (today the raw list ops, `TargetedRangeOp[]`), the HTML from Render (`string`, with one empty placeholder element where each in-place list's rows belong), the live wrapper (`Element`) and the message's `ResponseMetadata`. **Returns** the patched page and one Decision for each list and each fallback. Today `updateDOM` returns `UpdateRules`: list `y` for the lists, and list `z` for the page.
 
 **Where today:** `livetemplate-client.ts :: updateDOM`, `state/range-dom-applier.ts :: canApplyTargeted`, `apply`, `planMorph`, and `state/frame-morph.ts :: planFrames`.
 
@@ -701,7 +701,7 @@ In the running example, "Add a todo" and "Mark todo 2 done" carry list ops and p
 
 | Part | Kind | What it does | Where |
 |---|---|---|---|
-| `canApplyTargeted` | Rule | Checks one list and finds its rows in the page. Answers `{ok, reason}` and remembers the rows. | `state/range-dom-applier.ts :: canApplyTargeted`, `findRows` |
+| `canApplyTargeted` | Rule | Checks one list and finds its rows in the page. Answers `{ok, rule, reason}` and remembers the rows. | `state/range-dom-applier.ts :: canApplyTargeted`, `findRows` |
 | `apply` | Rule | One rule for each op (`r`, `u`, `i`, `a`, `p`, `o`): removes, morphs, inserts or moves the remembered rows. Returns `null` when an op cannot be applied. | `state/range-dom-applier.ts :: apply` |
 | `renderAndParse` | Hydrator | Fills the row statics with one row from the client tree and parses the result into one element. | `state/range-dom-applier.ts :: renderAndParse`, `parseSingleRow` |
 | `planMorph` | Rule | Matches the parts of the page outside the list's rows with the same parts of the HTML from Render. Returns the work to run, or nothing when a pair is not certain. | `state/range-dom-applier.ts :: planMorph`, `state/frame-morph.ts :: planFrames` |
@@ -714,7 +714,7 @@ After the three hydrators, `runRegisteredHandlers` (`attribute-registry.ts`) run
 
 When the message has a title, `applyServerResponse` sets `document.title` last, also when page rule 1 or 2 left the page as it is.
 
-**Rules, in order.** In the in-place rules and the morph rules the first match wins. In the page rules, rules 1 to 3 are tried first, rules 4 to 7 apply in order to a list that got a yes, and rule 8 applies after any morph. Today in-place rules 3 to 7 return a reason string, and the caller drops it, as [Merge](#9-merge) says. Page rules 2, 4, 5 and 8 write a log line and the others leave nothing.
+**Rules, in order.** In the in-place rules and the morph rules the first match wins. In the page rules, rules 1 to 3 are tried first, rules 4 to 7 apply in order to a list that got a yes, and rule 8 applies after any morph. `updateDOM` returns the in-place rule of each list and the page rules that it used. Page rules 2, 4, 5 and 8 also write a log line.
 
 *In-place rules: may this list's rows be changed in place?* "No" means the rows are morphed with the rest of the page.
 
@@ -1179,7 +1179,7 @@ After rules 6 and 7 the loop renders, and the reply carries the action's name in
 - Seven of those ten replace their listener under a key that holds the wrapper id. A page swap to another handler changes the id, so the old window, click-away, focus-trap and focus listeners and the old autofocus observer stay beside the new ones. `setupReactiveAttributeListeners` has no key: each connect adds four more listeners to `document`. Read from the code, not run.
 - A tab-return reconnect arms less than a connect. `resetSessionState` drops the saved focus and the scroll observers, and only `connect` arms them again (`focusManager.attach`, `setupInfiniteScrollObserver`). So focus restore and infinite scroll stay off after `performVisibilityReconnect`. The first message arms the rest again: the client tree, the bound fields and the first-message step. Bound fields are the form fields the client wires to send on change. The first-message step releases the first-load lock and opens the hash target. The heartbeat and the event listeners were never stopped.
 - The early queue covers `connect` only. During `performVisibilityReconnect` the queue stays null. From `live`, a message sent while the probe runs is dropped with `No transport available`. So is a message sent during the GET that follows a failed open. A message sent while the new socket opens goes as an HTTP POST under send rule 4. From `lost`, every message goes as an HTTP POST under send rule 2.
-- Four of the five `applyServerResponse` call sites are HTTP replies: `sendHTTP`, `doSendHTTPMultipart`, `postUploadMultipart` and `postUploadCompleteHTTP`. They skip `handleWebSocketPayload`. So an HTTP reply gets no test for an error message (`{"type":"error",...}`, as in server set-up rule 9), no `meta.capabilities` or `meta.attributes`, no bound-field scan, no first-message step, no message count and no `lvt:updated`. The per-action loading bar counts down only on `lvt:updated`, so in `http` and `lost` it never counts down. Read, not run.
+- Four of the five `applyServerResponse` call sites are HTTP replies: `sendHTTP`, `doSendHTTPMultipart`, `postUploadMultipart` and `postUploadCompleteHTTP`. They skip `handleWebSocketPayload`. So an HTTP reply gets no test for an error message (`{"type":"error",...}`, as in server set-up rule 9), no `meta.capabilities` or `meta.attributes`, no bound-field scan, and no first-message step. Read, not run.
 - A POST that fails only logs `Failed to send HTTP request`. Nothing releases the waiting form, and no `lvt:disconnected` comes in `http`. Read, not run.
 - `handleNavigationResponse` tests `if (!this.useHTTP)` right after `this.disconnect()`, which sets `useHTTP` to false. The guard is always true, so the page swap connects in every state. The comment above it says HTTP mode skips the connect.
 - Two reconnects exist. The option `autoReconnect`, off by default, reopens the socket inside `WebSocketTransport.scheduleReconnect`. It runs no probe and no `resetSessionState`, so the new connection's first tree merges into the old client tree. Read, not run. The client passes no `onReconnectFailed`, so the end of its ten tries is not reported.

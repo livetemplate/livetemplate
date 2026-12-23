@@ -484,7 +484,7 @@ function toUpdate(x,slots,stages){
     sent:{encode:toMessage(D("encode")),down:toMessage(D("down"))},
     before:D("action").Before,after:D("action").After,reply:D("action").Reply||{},names:D("data").Names||{},
     serverCopyBefore:toTree(D("diff").Old,slots),newTree:toTree(D("build").Tree,slots),keptTree:toTree(D("retain").Tree,slots),changed:{diff:D("diff").Changes||{},decode:D("decode").Changes||{}},
-    browserBefore:toTree(D("merge").Before,slots),browserAfter:toTree(D("merge").After,slots),html:D("render").HTML,pageChanges:D("patch").Changes||[],
+    browserBefore:toTree(D("merge").Before,slots),browserAfter:toTree(D("merge").After,slots),html:D("render").HTML,pageChanges:D("patch").Changes||[],leftOut:D("patch").LeftOut||0,
     serverCopyForm:D("retain").Forms||{},pageBefore:val(x.Before),pageAfter:val(x.After),pageCorrect:val(x.Correct),
     messageParts:(val(x.Sizes)||[]).map(p=>({at:p.At,label:p.Label,bytes:p.Bytes,unchanged:p.Label==="did not change"})),
     fault:fault&&{stage:fault.Stage,rule:fault.Rule,why:fault.Because,sent:fault.Sent,notSent:fault.NotSent},stages:{}};
@@ -841,7 +841,7 @@ const io={
   down:u=>({i:[{t:"The message",since:"encode",f:()=>messageOut(u,"encode")}],o:[{t:"The message on the connection",since:"down",f:()=>[messageOut(u,"down"),has("Number")?h("p",{},"This is update "+u.number+". The number connects the server record with the browser record.",srcIn("Number","Stages.down.Data")):null]},{t:"The connection",since:"down",f:()=>h("p",{},cap(u.transport("down")))}]}),
   decode:u=>({i:[{t:"The message",since:"down",f:()=>messageOut(u,"down")}],o:[{t:"The changes, with a label for each value",since:"decode",f:()=>changeTable(u,"decode",true)}]}),
   patch:u=>({i:[{t:"The HTML from Render",since:"render",f:()=>treeTable(readPage(u.html),{want:wantOf(u,"render")})}],
-    o:[{t:"The changes to the page",since:"patch",f:()=>{const c=pageChanges(u);return c.length?h("dl",{class:"kv"},c.map(x=>h("div",{class:"stack"},h("dd",{},changeLine(x)),x.t&&!x.times?h("dd",{class:"soft",style:"font-weight:400"},x.t):null))):h("p",{},"Nothing changed. The page already has this content.")}}]})};
+    o:[{t:"The changes to the page",since:"patch",f:()=>{const all=pageChanges(u),c=all.slice(0,100),left=u.leftOut+all.length-c.length,more=left?h("p",{class:"soft"},"The first "+c.length+", and "+plural(left,"more change")+"."):null;return c.length?h("div",{},more,h("dl",{class:"kv"},c.map(x=>h("div",{class:"stack"},h("dd",{},changeLine(x)),x.t&&!x.times?h("dd",{class:"soft",style:"font-weight:400"},x.t):null)))):h("p",{},"Nothing changed. The page already has this content.")}}]})};
 const treeCell=(t,sl,o)=>{if(!t)return h("span",{class:"soft"},"no copy yet");const v=treeValue(t,sl);return Array.isArray(v)?rowList(v,Object.assign({tree:1},o)):long(v)};
 const changeOf=(u,sl,by)=>changes(u,by).find(c=>c.sl===sl);
 const slotTables={

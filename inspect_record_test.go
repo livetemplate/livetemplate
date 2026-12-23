@@ -13,10 +13,12 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"testing/fstest"
 	"time"
 
+	"github.com/gorilla/websocket"
 	"github.com/livetemplate/livetemplate/inspect"
 	"github.com/livetemplate/livetemplate/internal/fuzz/generators"
 	"pgregory.net/rapid"
@@ -612,4 +614,83 @@ func TestInspectBrowserAnswer(t *testing.T) {
 			t.Errorf("the record says %q", v)
 		}
 	})
+}
+
+// TestInspectAtTheSameTime has two browsers that click and answer, pushes from
+// the server, and readers of the API. It is for go test -race.
+func TestInspectAtTheSameTime(t *testing.T) {
+	rec, ctrl := inspect.NewRecorder(inspect.Info{}, nil), &inspectCtrl{}
+	var mu sync.Mutex
+	done := map[uint64]int{}
+	rec.OnRecord(func(r inspect.Record) {
+		mu.Lock()
+		defer mu.Unlock()
+		done[r.ID]++
+		_ = inspect.WriteText(io.Discard, inspect.Stages(), r, true)
+	})
+	const clicks = 15
+	var wg sync.WaitGroup
+	numbers := make(chan uint64, 1000)
+	browser := func(frames <-chan string, ws *websocket.Conn, h *liveHandler) {
+		next := func() {
+			n := numberOf(t, waitFrame(t, frames))
+			numbers <- n
+			sendText(t, ws, answerTo(n, "x"))
+		}
+		next()
+		conn := h.registry.GetAll()[0]
+		for range clicks {
+			sendText(t, ws, `{"action":"add","data":{"text":"a"}}`)
+			next()
+			pushed := make(chan error, 1)
+			go func() { pushed <- h.sendUpdate(conn, inspectState{Title: "pushed"}, nil) }()
+			next()
+			if err := <-pushed; err != nil {
+				t.Error(err)
+			}
+		}
+	}
+	for range 2 {
+		c := *ctrl
+		frames, ws := dialInspectApp(t, &c, WithInspect(rec), WithMessageRateLimit(1000, 1000))
+		wg.Go(func() { browser(frames, ws, c.h) })
+	}
+	stop := make(chan struct{})
+	var readers sync.WaitGroup
+	for range 2 {
+		readers.Go(func() {
+			for {
+				select {
+				case <-stop:
+					return
+				default:
+				}
+				for _, r := range rec.Records() {
+					w := httptest.NewRecorder()
+					req := httptest.NewRequest("GET", fmt.Sprintf("/updates/%d", r.ID), nil)
+					req.Host = "localhost"
+					rec.ServeHTTP(w, req)
+				}
+			}
+		})
+	}
+	wg.Wait()
+	close(numbers)
+	const want = 2 * (1 + 2*clicks)
+	for deadline := time.Now().Add(5 * time.Second); len(rec.Records()) < want && time.Now().Before(deadline); {
+		time.Sleep(5 * time.Millisecond)
+	}
+	close(stop)
+	readers.Wait()
+	mu.Lock()
+	defer mu.Unlock()
+	for n := range numbers {
+		if done[n] != 1 {
+			t.Errorf("update %d has %d records", n, done[n])
+		}
+		delete(done, n)
+	}
+	if len(done) != 0 || len(rec.Records()) != want {
+		t.Errorf("%d records, and %d that no browser got", len(rec.Records()), len(done))
+	}
 }

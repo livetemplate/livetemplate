@@ -12,9 +12,12 @@ import (
 	"time"
 )
 
-// maxRecords is the number of records that a Recorder keeps. A record holds
-// whole pages, and an app can run for weeks.
-const maxRecords = 100
+// A Recorder keeps the last maxRecords records, and at most about maxBytes. A
+// record holds whole pages, and an app can run for weeks.
+const (
+	maxRecords = 100
+	maxBytes   = 64 << 20
+)
 
 // lastID is one count for the process, so two recorders never give two
 // updates the same id.
@@ -35,15 +38,17 @@ type Recorder struct {
 	start  string
 	mux    *http.ServeMux
 
-	mu      sync.RWMutex
-	started map[uint64]*waiting // the records that are not complete
-	records []*Record           // oldest first
-	saved   map[string]Saved
-	watch   []func(Record)
-	compare func(correct, after string, kept []Kept) []Difference
-	work    []func() // what browsers sent, and not read yet
-	working bool
-	pages   map[string]lastPage // by the id of the load of a page
+	mu       sync.RWMutex
+	started  map[uint64]*waiting // the records that are not complete
+	records  []*Record           // oldest first
+	saved    map[string]Saved
+	keep     int // the number of records in the list
+	bytes    int // of the records in the list
+	log      func(Record)
+	watch    []func(Record)
+	compare  Compare
+	browsers map[string]*browser // those whose answers nobody read yet
+	pages    map[pageKey]lastPage
 
 	watching sync.Mutex // one call of a function in watch at a time
 }
@@ -55,7 +60,7 @@ func NewRecorder(info Info, status func() string) *Recorder {
 	if len(info.Catalogue.Stages) == 0 {
 		info.Catalogue.Stages = Stages()
 	}
-	rec := &Recorder{info: info, status: status, start: time.Now().Format(time.RFC3339Nano), saved: map[string]Saved{}, started: map[uint64]*waiting{}, pages: map[string]lastPage{}, mux: http.NewServeMux()}
+	rec := &Recorder{info: info, status: status, keep: maxRecords, start: time.Now().Format(time.RFC3339Nano), saved: map[string]Saved{}, started: map[uint64]*waiting{}, pages: map[pageKey]lastPage{}, browsers: map[string]*browser{}, mux: http.NewServeMux()}
 	rec.routes()
 	return rec
 }
@@ -113,11 +118,20 @@ func (rec *Recorder) Complete(id uint64) {
 	r := w.r
 	// An update that waits for its browser can end after a later one.
 	at, _ := slices.BinarySearchFunc(rec.records, id, func(r *Record, id uint64) int { return cmp.Compare(r.ID, id) })
-	rec.records = slices.Insert(rec.records, at, r)
-	if len(rec.records) > maxRecords {
-		rec.records = slices.Delete(rec.records, 0, 1)
+	if rec.keep > 0 {
+		rec.records = slices.Insert(rec.records, at, r)
+		rec.bytes += r.weight()
 	}
+	old := 0
+	for len(rec.records)-old > 1 && (len(rec.records)-old > rec.keep || rec.bytes > maxBytes) {
+		rec.bytes -= rec.records[old].weight()
+		old++
+	}
+	rec.records = slices.Delete(rec.records, 0, old)
 	done, watch := *r, rec.watch
+	if rec.log != nil {
+		watch = append(slices.Clip(watch), rec.log)
+	}
 	rec.mu.Unlock()
 
 	if len(watch) == 0 {
@@ -128,6 +142,35 @@ func (rec *Recorder) Complete(id uint64) {
 	for _, fn := range watch {
 		fn(done)
 	}
+}
+
+// weight is about the number of bytes that a record holds.
+func (r *Record) weight() int {
+	n := 0
+	for _, k := range r.Kept {
+		n += 50 + len(k.Path) + len(k.Attr)
+	}
+	for _, d := range r.Differences {
+		n += 50 + len(d.Path) + len(d.Got) + len(d.Want)
+	}
+	for _, p := range []Part[string]{r.Before, r.After, r.Correct} {
+		if p.Value != nil {
+			n += len(*p.Value)
+		}
+	}
+	for _, s := range r.Stages {
+		if s.Data.Value != nil {
+			n += len(*s.Data.Value)
+		}
+		for _, l := range s.Rules {
+			if l.Value != nil {
+				for _, d := range *l.Value {
+					n += 200 + len(d.At) + len(d.Because)
+				}
+			}
+		}
+	}
+	return n
 }
 
 // OnRecord adds a function that gets each complete record, one at a time. It

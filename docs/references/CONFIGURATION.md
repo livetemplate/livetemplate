@@ -130,6 +130,19 @@ WebSocket send buffer size per connection (async message queuing).
 
 ### Application Mode
 
+#### `LVT_INSPECT`
+
+Write one record to stderr for each update, without a change in the code of the app. A record says if the page in the browser is correct. It also has the bytes of each change, and the rule that sent it.
+
+- **Type**: String
+- **Default**: empty, which writes nothing
+- **Accepted values**: `log` (text for a person), `json` (one line of JSON for each update). With another value, `New()` returns an error.
+- **Example**: `LVT_INSPECT=log go run .`
+
+**Use case**: Find out why a page is wrong, or why an update is large. To see the records on a page, use the option `WithInspect`.
+
+**CAUTION**: Do not use this variable in an app with real users. Each browser then sends its full page back after each update, and the updates are slower. The log has the keys of rows, and no other value of the app.
+
 #### `LVT_DEV_MODE`
 
 Enable development mode.

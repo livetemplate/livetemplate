@@ -1,0 +1,99 @@
+package inspect
+
+import (
+	"bytes"
+	"encoding/json"
+	"strings"
+	"testing"
+)
+
+// TestLogHoldsNoPageText: a log goes to files and to other people.
+func TestLogHoldsNoPageText(t *testing.T) {
+	const private = "private"
+	const control = "\u009b\u202e\U000e0001"
+	str := func(v string) Part[string] { return Part[string]{Source: SourceCore, Value: &v} }
+	raw := func(v any) Part[json.RawMessage] {
+		b, err := json.Marshal(v)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return fromClient(json.RawMessage(b))
+	}
+	tree := map[string]any{"s": []string{"<ul title='" + private + "'>", "</ul>"}, "0": private}
+	r := Record{
+		Title: "save" + control, Template: "app", Before: str(private), After: str(private), Correct: str(private), Verdict: str(VerdictWrong),
+		Differences: []Difference{{Path: "ul > li[data-key=\"a\\nb\"]", Kind: "text", Got: private, Want: private}},
+		Kept:        []Kept{{Path: "form/input", Because: "focus"}},
+		Sizes:       Part[[]Size]{Value: &[]Size{{At: "0", Label: "changes", Bytes: 9}, {Label: "the rest", Bytes: 3}}},
+		Stages: map[string]Stage{
+			"click":  {Data: raw(ClickData{Action: "save", Data: map[string]string{"text": private}})},
+			"up":     {Data: raw(WireData{Message: private})},
+			"build":  {Data: raw(BuildData{Tree: *raw(tree).Value})},
+			"diff":   {Data: raw(DiffData{Old: *raw(tree).Value, Changes: *raw(tree).Value}), Rules: map[string]Part[[]Decision]{"c": fromClient([]Decision{{Rule: "c8", At: "0", Applied: true}})}},
+			"encode": {Data: raw(MessageData{Bytes: 12, Message: private})},
+			"patch":  {Rules: map[string]Part[[]Decision]{"z": fromClient([]Decision{{Rule: "z3", At: "Page", Applied: true, Because: private}})}},
+			"retain": {Rules: map[string]Part[[]Decision]{"p": fromClient([]Decision{{Rule: "p5", At: "Page", Applied: true, Because: private}})}},
+		},
+	}
+	for _, asJSON := range []bool{false, true} {
+		var log bytes.Buffer
+		rec := NewLog(&log, asJSON)
+		rec.Add(r)
+		text := log.String()
+		if !strings.Contains(text, "save") || !strings.Contains(text, "c8") || !strings.Contains(text, "li[data-key=") {
+			t.Errorf("the log is\n%s", text)
+		}
+		if strings.Contains(text, private) {
+			t.Errorf("the log has a value of the app:\n%s", text)
+		}
+		if strings.ContainsAny(text, control) {
+			t.Errorf("the log has a control character: %q", text)
+		}
+		if asJSON {
+			var line logLine
+			if err := json.Unmarshal([]byte(text), &line); err != nil || line.Action != "save"+control {
+				t.Errorf("the line is not the same JSON: %v, %q", err, line.Action)
+			}
+		}
+		if asJSON && strings.Count(text, "\n") != 1 {
+			t.Errorf("the record has more than one line:\n%s", text)
+		}
+		if len(rec.Records()) != 0 {
+			t.Error("a recorder that only writes a log keeps a record")
+		}
+	}
+}
+
+func TestRecorderLimits(t *testing.T) {
+	rec := NewRecorder(Info{}, nil)
+	page := func(mib int) Record {
+		p := strings.Repeat("a", mib<<20)
+		return Record{After: Part[string]{Value: &p}}
+	}
+	size := func() (n int) {
+		for _, r := range rec.Records() {
+			n += len(*r.After.Value)
+		}
+		return n
+	}
+	for range maxRecords + 5 {
+		rec.Add(page(0))
+	}
+	if n := len(rec.Records()); n != maxRecords {
+		t.Errorf("%d records", n)
+	}
+	for range 12 {
+		rec.Add(page(10))
+	}
+	if n := size(); n != 60<<20 {
+		t.Errorf("the records hold %d bytes, want 6 of 10 MiB", n)
+	}
+	large := rec.Add(page(70))
+	if l := rec.Records(); len(l) != 1 || l[0].ID != large {
+		t.Errorf("a record that is larger than the limit must stay alone: %d records", len(l))
+	}
+	small := rec.Add(page(1))
+	if l := rec.Records(); len(l) != 1 || l[0].ID != small || rec.bytes != l[0].weight() {
+		t.Errorf("%d records, and %d bytes", len(l), rec.bytes)
+	}
+}

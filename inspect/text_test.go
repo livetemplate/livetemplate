@@ -76,7 +76,7 @@ func TestTextOfAnotherApp(t *testing.T) {
        it was stopped
   title of the page: 5 bytes
   reply: 4 bytes
-  1 slot not sent: equal
+  2 slots not sent: equal
 `)
 	r.Stages["diff"].Rules["l"] = Part[[]Decision]{}
 	unknown := "incorrect"

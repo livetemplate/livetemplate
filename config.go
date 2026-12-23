@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -101,6 +102,14 @@ type EnvConfig struct {
 	// Set to false if the server is directly reachable by clients without a proxy.
 	// Environment: LVT_TRUST_FORWARDED_HEADERS (true/false, 1/0)
 	TrustForwardedHeaders bool
+
+	// InspectLog writes one text ("log") or one line of JSON ("json") to stderr
+	// for each update: if the page in the browser is correct, and the size and
+	// the rule of each change. Do not use it in an app with real users: each
+	// browser then sends its page back, and the updates are slower.
+	// Default: "", which writes nothing
+	// Environment: LVT_INSPECT (log or json)
+	InspectLog string
 }
 
 // LoadEnvConfig loads configuration from environment variables.
@@ -267,6 +276,8 @@ func LoadEnvConfig() (*EnvConfig, error) {
 		config.TrustForwardedHeaders = b
 	}
 
+	config.InspectLog = os.Getenv("LVT_INSPECT")
+
 	return config, nil
 }
 
@@ -323,6 +334,10 @@ func (c *EnvConfig) ToOptions() []Option {
 		opts = append(opts, WithProgressiveEnhancement(false))
 	}
 
+	if c.InspectLog != "" {
+		opts = append(opts, func(config *Config) { config.inspectLog = c.InspectLog })
+	}
+
 	// WebSocketBufferSize: skip when it matches New()'s hardcoded default,
 	// since emitting the option would be a no-op.
 	if c.WebSocketBufferSize > 0 && c.WebSocketBufferSize != defaultWebSocketBufferSize {
@@ -376,6 +391,10 @@ func (c *EnvConfig) Validate() error {
 
 	if c.WebSocketBufferSize <= 0 {
 		return fmt.Errorf("WebSocketBufferSize must be positive, got %d", c.WebSocketBufferSize)
+	}
+
+	if !slices.Contains([]string{"", "log", "json"}, c.InspectLog) {
+		return fmt.Errorf("invalid LVT_INSPECT %q: must be log or json", c.InspectLog)
 	}
 
 	if _, ok := slogLevels[c.LogLevel]; !ok {

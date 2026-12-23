@@ -226,7 +226,7 @@ func (t *text) slots() {
 			for _, d := range rules[s] {
 				t.decision(4, s, d)
 			}
-		} else if slices.ContainsFunc(rules[s], func(d Decision) bool { return d.Rule == "c3" }) {
+		} else if slices.ContainsFunc(rules[s], func(d Decision) bool { return d.Rule == "c3" || d.Rule == "c4" }) {
 			equal++
 		}
 	}

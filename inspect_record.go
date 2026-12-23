@@ -5,9 +5,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log/slog"
 	"maps"
 	"net/http"
+	"os"
 	"strings"
+	"sync"
 
 	"github.com/livetemplate/livetemplate/inspect"
 	"github.com/livetemplate/livetemplate/internal/build"
@@ -41,6 +44,37 @@ func WithInspect(rec *inspect.Recorder) Option {
 		c.Inspect = rec
 	}
 }
+
+// startInspectLog turns the log of LVT_INSPECT on, for an app that knows nothing
+// about it. A recorder of the app writes the log too. All other templates of the
+// process share one, which keeps no record.
+func (c *Config) startInspectLog() {
+	if c.inspectLog == "" {
+		return
+	}
+	warnInspectLog.Do(func() {
+		slog.Warn("LVT_INSPECT is on: each browser sends its page back to this server, and the updates are slower. Do not use it in an app with real users.",
+			slog.String("component", "inspect"))
+	})
+	switch asJSON := c.inspectLog == "json"; {
+	case c.Inspect != nil:
+		c.Inspect.Log(toStderr{}, asJSON)
+	case asJSON:
+		WithInspect(sharedJSONLog())(c)
+	default:
+		WithInspect(sharedTextLog())(c)
+	}
+}
+
+var (
+	warnInspectLog sync.Once
+	sharedTextLog  = sync.OnceValue(func() *inspect.Recorder { return inspect.NewLog(toStderr{}, false) })
+	sharedJSONLog  = sync.OnceValue(func() *inspect.Recorder { return inspect.NewLog(toStderr{}, true) })
+)
+
+type toStderr struct{}
+
+func (toStderr) Write(b []byte) (int, error) { return os.Stderr.Write(b) }
 
 // updateTrace makes the record of one update. The code that starts the update
 // makes the trace, and gives it to each stage as an argument. A nil trace
@@ -86,6 +120,13 @@ func (tr *updateTrace) on(connection uint64) *updateTrace {
 		tr.browser = socketName(connection)
 	}
 	return tr
+}
+
+// of is the template of the update.
+func (tr *updateTrace) of(template string) {
+	if tr != nil {
+		tr.r.Template = template
+	}
 }
 
 // socketName and sessionName name the browser that got an update, so that no

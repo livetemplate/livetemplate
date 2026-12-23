@@ -1,7 +1,9 @@
 package inspect
 
 import (
+	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"regexp"
@@ -11,11 +13,12 @@ import (
 
 // Limits of what a browser can send. Each user of the app can send it.
 const (
-	MaxAnswer  = 8 << 20 // bytes of one answer
-	maxWaiting = 10      // answers that wait for the comparison
-	maxText    = 1000    // bytes of a path or a reason
-	maxPlaces  = 10000   // rules, kept places or changes in one answer
-	maxShown   = 3       // differences in a record
+	MaxAnswer  = 8 << 20       // bytes of one answer
+	maxWaiting = 4 * MaxAnswer // bytes of the answers that nobody read yet
+	maxPages   = 16 << 20      // bytes of the pages for the next page before
+	maxText    = 10_000        // bytes of a path or a reason
+	maxPlaces  = 10_000        // rules, kept places or changes in one answer
+	maxShown   = 3             // differences in a record
 )
 
 // answerTime is how long a record waits for its browser.
@@ -24,18 +27,53 @@ var answerTime = 5 * time.Second
 // answer is what the client did with one update, in the form in which it sends
 // it. Without Before, the page before is the page after of the answer Last.
 type answer struct {
-	Number uint64
-	Page   string // a random id for each load of the page
-	Last   uint64
-	Before *string
-	After  string
-	Patch  []PatchChange
-	Rules  map[string][]Decision
-	Kept   []Kept
+	Number  uint64
+	Page    string // a random id for each load of the page
+	None    string // why the client sends no page
+	Last    uint64
+	Before  *string
+	After   string
+	Patch   few[PatchChange]
+	LeftOut int
+	Rules   map[string]few[Decision]
+	Kept    few[Kept]
+}
+
+// notes say why a client sends no page.
+var notes = map[string]string{
+	"size":    "The page in the browser is larger than 8 MiB.",
+	"private": "The page in the browser is in an element with data-lvt-redact.",
+}
+
+// few is a list with a limit. It stops to read a longer one, which can take a
+// hundred times the memory of its text.
+type few[T any] []T
+
+func (l *few[T]) UnmarshalJSON(b []byte) error {
+	d := json.NewDecoder(bytes.NewReader(b))
+	if t, err := d.Token(); err != nil || t == nil {
+		return err
+	} else if t != json.Delim('[') {
+		return errors.New("not a list")
+	}
+	for d.More() {
+		if len(*l) >= maxPlaces {
+			return errors.New("too many places")
+		}
+		var v T
+		if err := d.Decode(&v); err != nil {
+			return err
+		}
+		*l = append(*l, v)
+	}
+	return nil
 }
 
 // PatchData is the Data of the stage patch.
-type PatchData struct{ Changes []PatchChange }
+type PatchData struct {
+	Changes []PatchChange
+	LeftOut int `json:",omitempty"` // changes that the client did not send
+}
 
 // PatchChange is one change of the page, as a MutationObserver reports it.
 // Target is an element, such as li[data-key=2].
@@ -52,15 +90,27 @@ type waiting struct {
 	r *Record
 	// from is the only connection or session that can answer, or empty when no
 	// browser can.
-	from           string
-	sent, answered bool
-	ready          bool // the record has the browser's part, or gets none
-	timer          *time.Timer
+	from  string
+	sent  bool
+	ready bool // the record has the browser's part, or gets none
+	timer *time.Timer
 }
 
-// SetCompare sets the function that compares the correct page with the page in
-// the browser. WithInspect sets it.
-func (rec *Recorder) SetCompare(fn func(correct, after string, kept []Kept) []Difference) {
+// browser is the work for one connection or session. Each has its own
+// goroutine while there is work, so that nobody waits for the page of another
+// one.
+type browser struct {
+	work    []func()
+	answers int // in work
+	bytes   int // of the answers
+}
+
+// Compare compares the correct page with the page in the browser. It gives an
+// error when it cannot read one of them.
+type Compare func(correct, after string, kept []Kept) ([]Difference, error)
+
+// SetCompare sets the function that makes the verdict. WithInspect sets it.
+func (rec *Recorder) SetCompare(fn Compare) {
 	rec.mu.Lock()
 	defer rec.mu.Unlock()
 	rec.compare = fn
@@ -85,9 +135,15 @@ func (rec *Recorder) Sent(id uint64) {
 	}
 }
 
-// NoAnswer completes a record for which no browser answers. note says why.
+// NoAnswer completes a record for which no browser answers. note says why. A
+// record with an answer keeps it.
 func (rec *Recorder) NoAnswer(id uint64, note string) {
-	rec.Change(id, func(r *Record) { r.noVerdict(note) })
+	rec.mu.Lock()
+	if w, ok := rec.started[id]; ok && !w.ready {
+		w.ready = true
+		w.r.noVerdict(note)
+	}
+	rec.mu.Unlock()
 	rec.Complete(id)
 }
 
@@ -99,7 +155,7 @@ func (r *Record) noVerdict(note string) {
 func (rec *Recorder) Gone(from string) {
 	rec.mu.Lock()
 	defer rec.mu.Unlock()
-	rec.later(func() { rec.gone(from) }) // after the answers that came before
+	rec.later(from, 0, func() { rec.gone(from) }) // after the answers that came before
 }
 
 func (rec *Recorder) gone(from string) {
@@ -115,7 +171,7 @@ func (rec *Recorder) gone(from string) {
 			sent = append(sent, id)
 		}
 	}
-	maps.DeleteFunc(rec.pages, func(_ string, p lastPage) bool { return p.from == from })
+	rec.forgetPages(func(k pageKey) bool { return k.from == from })
 	rec.mu.Unlock()
 	slices.Sort(sent)
 	for _, id := range sent {
@@ -125,33 +181,62 @@ func (rec *Recorder) gone(from string) {
 
 // Answer takes the message of a browser about an update. from must be the one
 // that Start got. Another goroutine reads it, so the connection does not wait
-// for the comparison.
+// for the comparison. A browser has one answer for each update that waits.
 func (rec *Recorder) Answer(from string, message []byte) {
 	rec.mu.Lock()
 	defer rec.mu.Unlock()
-	if from != "" && len(message) <= MaxAnswer && len(rec.work) < maxWaiting {
-		rec.later(func() { rec.readAnswer(from, message) })
+	waiting := 0
+	for _, w := range rec.started {
+		if w.from == from && !w.ready {
+			waiting++
+		}
+	}
+	mine, all := 0, 0
+	for name, b := range rec.browsers {
+		all += b.bytes
+		if name == from {
+			mine = b.answers
+		}
+	}
+	// One more, because an answer still counts for a moment after its record is
+	// ready.
+	if waiting > 0 && mine <= waiting && len(message) <= MaxAnswer && all+len(message) <= maxWaiting {
+		rec.later(from, len(message), func() { rec.readAnswer(from, message) })
 	}
 }
 
-// later does the work of the browsers in one goroutine, in order. The caller
-// holds the lock.
-func (rec *Recorder) later(fn func()) {
-	rec.work = append(rec.work, fn)
-	if rec.working {
+// later does the work for one browser in order. size is the size of an answer,
+// or 0. The caller holds the lock.
+func (rec *Recorder) later(from string, size int, fn func()) {
+	b, working := rec.browsers[from]
+	if !working {
+		b = &browser{}
+		rec.browsers[from] = b
+	}
+	done := func() {}
+	if size > 0 {
+		b.answers, b.bytes = b.answers+1, b.bytes+size
+		done = func() { b.answers, b.bytes = b.answers-1, b.bytes-size }
+	}
+	b.work = append(b.work, func() {
+		fn()
+		rec.mu.Lock()
+		defer rec.mu.Unlock()
+		done()
+	})
+	if working {
 		return
 	}
-	rec.working = true
 	go func() {
 		for {
 			rec.mu.Lock()
-			if len(rec.work) == 0 {
-				rec.working = false
+			if len(b.work) == 0 {
+				delete(rec.browsers, from)
 				rec.mu.Unlock()
 				return
 			}
-			next := rec.work[0]
-			rec.work = rec.work[1:]
+			next := b.work[0]
+			b.work = slices.Delete(b.work, 0, 1)
 			rec.mu.Unlock()
 			next()
 		}
@@ -170,27 +255,24 @@ func (rec *Recorder) readAnswer(from string, message []byte) {
 	if !ok {
 		return
 	}
-	patch, err := json.Marshal(PatchData{Changes: append([]PatchChange{}, a.Patch...)})
+	patch, err := json.Marshal(PatchData{Changes: append([]PatchChange{}, a.Patch...), LeftOut: max(0, a.LeftOut)})
 	if err != nil {
 		return
 	}
 
 	rec.mu.Lock()
 	w, ok := rec.started[a.Number]
-	if !ok || w.from != from || w.answered || w.ready {
+	if !ok || w.from != from || w.ready {
 		rec.mu.Unlock()
 		return
 	}
-	w.answered = true
-	if a.Before == nil {
-		if last, ok := rec.pages[a.Page]; ok && last.number == a.Last && last.from == from {
-			a.Before = &last.after
-		}
+	key := pageKey{from, a.Page}
+	if last, ok := rec.pages[key]; ok && a.Before == nil && last.number == a.Last {
+		a.Before = &last.after
 	}
-	if _, known := rec.pages[a.Page]; !known && len(rec.pages) >= maxRecords {
-		rec.forgetOldestPage()
+	if a.None == "" {
+		rec.keepPage(key, lastPage{a.Number, a.After})
 	}
-	rec.pages[a.Page] = lastPage{from, a.Number, a.After}
 	r, compare := *w.r, rec.compare
 	rec.mu.Unlock()
 
@@ -203,8 +285,11 @@ func (rec *Recorder) readAnswer(from string, message []byte) {
 		return
 	}
 	w.r.Verdict, w.r.Note, w.r.Differences, w.r.Kept = r.Verdict, r.Note, r.Differences, a.Kept
-	w.r.After = fromClient(a.After)
-	w.r.Before = Part[string]{Source: SourceClient, None: true}
+	none := Part[string]{Source: SourceClient, None: true}
+	w.r.Before, w.r.After = none, none
+	if a.None == "" {
+		w.r.After = fromClient(a.After)
+	}
 	if a.Before != nil {
 		w.r.Before = fromClient(*a.Before)
 	}
@@ -219,27 +304,56 @@ func (rec *Recorder) readAnswer(from string, message []byte) {
 	}
 }
 
-// lastPage is the page after the last answer from one load of the page.
+// lastPage is the page after the last answer from one load of a page.
 type lastPage struct {
-	from   string
 	number uint64
 	after  string
 }
 
-func (rec *Recorder) forgetOldestPage() {
-	oldest, number := "", ^uint64(0)
-	for id, p := range rec.pages {
-		if p.number < number {
-			oldest, number = id, p.number
+type pageKey struct{ from, page string }
+
+// keepPage keeps a page for the next answer. A browser has at most 4 pages, so
+// that it does not push out the ones of the others.
+func (rec *Recorder) keepPage(key pageKey, p lastPage) {
+	if rec.keep == 0 { // a log does not show the page before
+		return
+	}
+	rec.pages[key] = p
+	forget := func(over func(n, bytes int) bool, of func(pageKey) bool) {
+		for {
+			n, bytes := 0, 0
+			var oldest pageKey
+			for k, q := range rec.pages {
+				if !of(k) {
+					continue
+				}
+				if n == 0 || q.number < rec.pages[oldest].number {
+					oldest = k
+				}
+				n, bytes = n+1, bytes+len(q.after)
+			}
+			if n == 0 || !over(n, bytes) {
+				return
+			}
+			delete(rec.pages, oldest)
 		}
 	}
-	delete(rec.pages, oldest)
+	forget(func(n, _ int) bool { return n > 4 }, func(k pageKey) bool { return k.from == key.from })
+	forget(func(n, bytes int) bool { return n > maxRecords || bytes > maxPages }, func(pageKey) bool { return true })
+}
+
+func (rec *Recorder) forgetPages(of func(pageKey) bool) {
+	maps.DeleteFunc(rec.pages, func(k pageKey, _ lastPage) bool { return of(k) })
 }
 
 func fromClient[T any](v T) Part[T] { return Part[T]{Source: SourceClient, Value: &v} }
 
 // verdict compares the pages.
-func (r *Record) verdict(a answer, compare func(correct, after string, kept []Kept) []Difference) {
+func (r *Record) verdict(a answer, compare Compare) {
+	if a.None != "" {
+		r.noVerdict(notes[a.None])
+		return
+	}
 	for _, d := range a.Rules["z"] {
 		if d.Rule == "z2" && d.Applied {
 			r.noVerdict("The browser changes its page at a later update, because the focus is in a field with suggestions.")
@@ -250,11 +364,16 @@ func (r *Record) verdict(a answer, compare func(correct, after string, kept []Ke
 		r.noVerdict("There is no correct page to compare with.")
 		return
 	}
-	r.Differences = compare(*r.Correct.Value, a.After, a.Kept)
-	bytes := 0
+	differences, err := compare(*r.Correct.Value, a.After, a.Kept)
+	if err != nil {
+		r.noVerdict("The page cannot be compared: " + err.Error() + ".")
+		return
+	}
+	r.Differences = differences
+	size := 0
 	if r.Sizes.Value != nil {
 		for _, s := range *r.Sizes.Value {
-			bytes += s.Bytes
+			size += s.Bytes
 		}
 	}
 	verdict := VerdictCorrect
@@ -262,7 +381,7 @@ func (r *Record) verdict(a answer, compare func(correct, after string, kept []Ke
 	case len(r.Differences) > 0:
 		verdict = VerdictWrong
 		r.Differences = r.Differences[:min(len(r.Differences), maxShown)]
-	case r.Unchanged.Value != nil && *r.Unchanged.Value*2 > bytes:
+	case r.Unchanged.Value != nil && *r.Unchanged.Value*2 > size:
 		verdict = VerdictTooLarge
 	}
 	r.Verdict = Part[string]{Source: SourceCore, Value: &verdict}
@@ -271,7 +390,7 @@ func (r *Record) verdict(a answer, compare func(correct, after string, kept []Ke
 var (
 	slotPath = regexp.MustCompile(`^(Page|\d+(\["([^"\\]|\\.)*"\])?(\.\d+(\["([^"\\]|\\.)*"\])?)*)$`)
 	pageID   = regexp.MustCompile(`^[a-z0-9]{1,32}$`)
-	keptFor  = []string{"focus", "guard", "popover", "datalist", "page"}
+	keptFor  = []string{"focus", "guard", "popover", "datalist", "page", "redact"}
 )
 
 // patchRules checks an answer, and gives its decisions with the code of the
@@ -281,7 +400,7 @@ func (rec *Recorder) patchRules(a answer) (map[string]Part[[]Decision], bool) {
 	for _, ds := range a.Rules {
 		places += len(ds)
 	}
-	if places > maxPlaces || !pageID.MatchString(a.Page) {
+	if places > maxPlaces || !pageID.MatchString(a.Page) || a.None != "" && notes[a.None] == "" {
 		return nil, false
 	}
 	for _, k := range a.Kept {
