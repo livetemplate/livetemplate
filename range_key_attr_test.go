@@ -21,11 +21,8 @@ func TestRange_FixedAttributeIsNotAKey(t *testing.T) {
 	}
 	for _, attr := range []string{`data-testid="list"`, `id="list"`, `data-testid="t" class="list"`} {
 		t.Run(attr, func(t *testing.T) {
-			tmpl, err := New("fixed-attr")
+			tmpl, err := New("fixed-attr", WithParseText(`<div>{{range .Team}}<div `+attr+`>`+body))
 			if err != nil {
-				t.Fatal(err)
-			}
-			if _, err := tmpl.Parse(`<div>{{range .Team}}<div ` + attr + `>` + body); err != nil {
 				t.Fatal(err)
 			}
 			live := tmpl.NewPage()
@@ -55,11 +52,8 @@ func TestRange_FixedAttributeIsNotAKey(t *testing.T) {
 // TestRange_PartlyFixedKey: the key in id="row-{{.ID}}" is the whole value, for
 // the server and the client alike.
 func TestRange_PartlyFixedKey(t *testing.T) {
-	tmpl, err := New("partly-fixed-key")
+	tmpl, err := New("partly-fixed-key", WithParseText(`<ul>{{range .Rows}}<li id="row-{{.ID}}">{{.Name}}</li>{{end}}</ul>`))
 	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := tmpl.Parse(`<ul>{{range .Rows}}<li id="row-{{.ID}}">{{.Name}}</li>{{end}}</ul>`); err != nil {
 		t.Fatal(err)
 	}
 	row := func(id, name string) map[string]string { return map[string]string{"ID": id, "Name": name} }
@@ -92,11 +86,8 @@ func TestRange_PartlyFixedKey(t *testing.T) {
 // TestRange_SharedInnerIDIsNotAKey: when two rows hold the same id inside an
 // {{if}}, that id is not their key. A change to one then sends only that row.
 func TestRange_SharedInnerIDIsNotAKey(t *testing.T) {
-	tmpl, err := New("shared-inner-id")
+	tmpl, err := New("shared-inner-id", WithParseText(`<ul>{{range .Posts}}<li data-testid="row"><b>{{.Title}}</b>{{if .Author}}<a data-user-id="{{.Author}}">by</a>{{end}}</li>{{end}}</ul>`))
 	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := tmpl.Parse(`<ul>{{range .Posts}}<li data-testid="row"><b>{{.Title}}</b>{{if .Author}}<a data-user-id="{{.Author}}">by</a>{{end}}</li>{{end}}</ul>`); err != nil {
 		t.Fatal(err)
 	}
 	post := func(title string) map[string]any { return map[string]any{"Title": title, "Author": "anna"} }

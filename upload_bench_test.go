@@ -114,11 +114,8 @@ func BenchmarkUpload_Proxied(b *testing.B) {
 			tmpl := Must(New("upload-bench",
 				WithMessageRateLimit(0, 0),
 				WithProgressiveEnhancement(true), // pin the 303 PRG response path
-				WithUpload("file", UploadConfig{Mode: UploadModeProxied, MaxFileSize: 64 << 20}),
+				WithUpload("file", UploadConfig{Mode: UploadModeProxied, MaxFileSize: 64 << 20}), WithParseText(uploadBenchTemplate),
 			))
-			if _, err := tmpl.Parse(uploadBenchTemplate); err != nil {
-				b.Fatalf("Parse failed: %v", err)
-			}
 			handler := tmpl.Handle(ctrl, AsState(&uploadBenchState{}))
 			body, contentType := buildMultipartUpload(b, "file", size)
 
@@ -143,11 +140,8 @@ func BenchmarkUpload_Volume(b *testing.B) {
 			tmpl := Must(New("upload-bench",
 				WithMessageRateLimit(0, 0),
 				WithProgressiveEnhancement(true), // pin the 303 PRG response path
-				WithUpload("file", UploadConfig{Mode: UploadModeVolume, MaxFileSize: 64 << 20, Dir: dir}),
+				WithUpload("file", UploadConfig{Mode: UploadModeVolume, MaxFileSize: 64 << 20, Dir: dir}), WithParseText(uploadBenchTemplate),
 			))
-			if _, err := tmpl.Parse(uploadBenchTemplate); err != nil {
-				b.Fatalf("Parse failed: %v", err)
-			}
 			handler := tmpl.Handle(&uploadBenchController{}, AsState(&uploadBenchState{}))
 			body, contentType := buildMultipartUpload(b, "file", size)
 

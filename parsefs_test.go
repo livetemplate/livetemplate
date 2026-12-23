@@ -15,7 +15,7 @@ var parseFSTestData embed.FS
 //go:embed testdata/project/main.gotemplate
 var parseFSProjectData embed.FS
 
-// wrapperIDPattern matches the random per-parse wrapper token so two renders of
+// wrapperIDPattern matches the random wrapper token of each New so two renders of
 // the same template (which differ only in that token) can be compared for parity.
 var wrapperIDPattern = regexp.MustCompile(`data-lvt-id="[^"]*"`)
 
@@ -29,23 +29,17 @@ func renderNormalized(t *testing.T, tmpl *Template, data interface{}) string {
 }
 
 // TestParseFS_RendersSameAsParseFiles is the golden-parity check: the same
-// template parsed from disk (ParseFiles) and from an fs.FS (ParseFS) must render
+// template from disk (WithParseFiles) and from an fs.FS (WithParseFS) must render
 // identically once the random wrapper id is normalized.
 func TestParseFS_RendersSameAsParseFiles(t *testing.T) {
 	data := map[string]interface{}{"Title": "Hi", "Content": "Body text"}
 
-	fromFiles := Must(New("test"))
-	if _, err := fromFiles.ParseFiles("testdata/simple.html"); err != nil {
-		t.Fatalf("ParseFiles() failed: %v", err)
-	}
+	fromFiles := Must(New("test", WithParseFiles("testdata/simple.html")))
 
-	fromFS := Must(New("test"))
-	if _, err := fromFS.ParseFS(parseFSTestData, "testdata/simple.html"); err != nil {
-		t.Fatalf("ParseFS() failed: %v", err)
-	}
+	fromFS := Must(New("test", WithParseFS(parseFSTestData, "testdata/simple.html")))
 
 	if got, want := renderNormalized(t, fromFS, data), renderNormalized(t, fromFiles, data); got != want {
-		t.Errorf("ParseFS render != ParseFiles render\n ParseFS:   %s\n ParseFiles: %s", got, want)
+		t.Errorf("WithParseFS and WithParseFiles render differently\n ParseFS:   %s\n ParseFiles: %s", got, want)
 	}
 }
 
@@ -80,25 +74,16 @@ func TestWithParseFS_PrecedenceOverParseFiles(t *testing.T) {
 // TestParseFS_Composition parses a main template plus a {{define}} partial from
 // separate fs.FS entries into one set.
 func TestParseFS_Composition(t *testing.T) {
-	fromFiles := Must(New("test"))
-	if _, err := fromFiles.ParseFiles("testdata/layout.html", "testdata/content.html"); err != nil {
-		t.Fatalf("ParseFiles() failed: %v", err)
-	}
+	fromFiles := Must(New("test", WithParseFiles("testdata/layout.html", "testdata/content.html")))
 
-	fromFS := Must(New("test"))
-	if _, err := fromFS.ParseFS(parseFSTestData, "testdata/layout.html", "testdata/content.html"); err != nil {
-		t.Fatalf("ParseFS() failed: %v", err)
-	}
+	fromFS := Must(New("test", WithParseFS(parseFSTestData, "testdata/layout.html", "testdata/content.html")))
 
 	data := map[string]interface{}{"Title": "T", "Heading": "H", "Body": "B"}
 	if got, want := renderNormalized(t, fromFS, data), renderNormalized(t, fromFiles, data); got != want {
-		t.Errorf("ParseFS composition render != ParseFiles\n ParseFS:    %s\n ParseFiles: %s", got, want)
+		t.Errorf("WithParseFS and WithParseFiles render a layout differently\n ParseFS:    %s\n ParseFiles: %s", got, want)
 	}
 }
 
-// TestWithParseFS_WithComponentTemplates uses WithParseFS with components: when component templates are already
-// parsed, the main template (loaded from an fs.FS) must compose with them, same as
-// the WithParseFiles path. main.gotemplate invokes {{template "test:greeting:v1"}}.
 // TestParseFS_SingleGlobLexicalMain confirms the order-sensitive rule: with one
 // wildcard pattern matching several files, fs.Glob's lexical order makes the
 // lexically-first match the main template (rendered by Execute), and the rest
@@ -119,12 +104,9 @@ func TestParseFS_SingleGlobLexicalMain(t *testing.T) {
 	}
 }
 
+// TestWithParseFS_WithComponentTemplates: a page from an fs.FS can call a component.
 func TestWithParseFS_WithComponentTemplates(t *testing.T) {
-	set := &TemplateSet{
-		FS:        testComponentFS,
-		Pattern:   "testdata/components/*.gotemplate",
-		Namespace: "test",
-	}
+	set := componentSet()
 	tmpl, err := New("test",
 		WithComponentTemplates(set),
 		WithParseFS(parseFSProjectData, "testdata/project/main.gotemplate"),
@@ -132,14 +114,7 @@ func TestWithParseFS_WithComponentTemplates(t *testing.T) {
 	if err != nil {
 		t.Fatalf("New() failed: %v", err)
 	}
-	wantTemplate(t, tmpl, "test:greeting:v1")
-	var buf bytes.Buffer
-	if err := tmpl.Execute(&buf, nil); err != nil {
-		t.Fatalf("Execute() failed: %v", err)
-	}
-	if !bytes.Contains(buf.Bytes(), []byte("Main Template")) {
-		t.Errorf("expected main template composed with component, got: %s", buf.String())
-	}
+	wantHTML(t, tmpl, "Main Template", "Hello from component!")
 }
 
 func TestParseFS_Errors(t *testing.T) {
@@ -156,9 +131,8 @@ func TestParseFS_Errors(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			tmpl := Must(New("test"))
-			if _, err := tmpl.ParseFS(fsys, tt.patterns...); err == nil {
-				t.Errorf("ParseFS(%v) expected error, got nil", tt.patterns)
+			if _, err := New("test", WithParseFS(fsys, tt.patterns...)); err == nil {
+				t.Errorf("WithParseFS(%v) expected error, got nil", tt.patterns)
 			}
 		})
 	}

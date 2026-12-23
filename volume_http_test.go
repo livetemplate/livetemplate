@@ -44,13 +44,10 @@ func TestVolumeUpload_HTTPMultipart_StagesToDir(t *testing.T) {
 
 	tmpl, err := New("test",
 		WithWebSocketDisabled(),
-		WithUpload("volume", UploadConfig{Mode: UploadModeVolume, Dir: dir, AutoUpload: true}),
+		WithUpload("volume", UploadConfig{Mode: UploadModeVolume, Dir: dir, AutoUpload: true}), WithParseText(`<div>{{.Path}}</div>`),
 	)
 	if err != nil {
 		t.Fatalf("New: %v", err)
-	}
-	if tmpl, err = tmpl.Parse(`<div>{{.Path}}</div>`); err != nil {
-		t.Fatalf("Parse: %v", err)
 	}
 
 	server := httptest.NewServer(tmpl.Handle(ctrl, AsState(&volumeState{})))
@@ -140,13 +137,10 @@ func TestVolumeUpload_HTTPStart_NoOrphanFile(t *testing.T) {
 	dir := t.TempDir()
 	tmpl, err := New("test",
 		WithWebSocketDisabled(),
-		WithUpload("volume", UploadConfig{Mode: UploadModeVolume, Dir: dir, AutoUpload: true}),
+		WithUpload("volume", UploadConfig{Mode: UploadModeVolume, Dir: dir, AutoUpload: true}), WithParseText(`<div></div>`),
 	)
 	if err != nil {
 		t.Fatalf("New: %v", err)
-	}
-	if tmpl, err = tmpl.Parse(`<div></div>`); err != nil {
-		t.Fatalf("Parse: %v", err)
 	}
 	server := httptest.NewServer(tmpl.Handle(&volumeController{}, AsState(&volumeState{})))
 	t.Cleanup(server.Close)

@@ -20,12 +20,9 @@ func TestUploadResolver_KeepsDeclaredStorage(t *testing.T) {
 			c.Mode = UploadModeProxied // not allowed to change
 			c.Dir = "/elsewhere"       // not allowed to change
 			return c
-		}),
+		}), WithParseText(`<div></div>`),
 	)
 	if err != nil {
-		t.Fatal(err)
-	}
-	if tmpl, err = tmpl.Parse(`<div></div>`); err != nil {
 		t.Fatal(err)
 	}
 	h := tmpl.Handle(&volumeController{}, AsState(&volumeState{})).(*liveHandler)
@@ -57,12 +54,9 @@ func TestUploadResolver_ReadsConfigPerUpload(t *testing.T) {
 		WithUploadResolver(func(_ string, c UploadConfig) UploadConfig {
 			c.MaxFileSize = maxSize.Load()
 			return c
-		}),
+		}), WithParseText(`<div>{{.Path}}</div>`),
 	)
 	if err != nil {
-		t.Fatal(err)
-	}
-	if tmpl, err = tmpl.Parse(`<div>{{.Path}}</div>`); err != nil {
 		t.Fatal(err)
 	}
 	server := httptest.NewServer(tmpl.Handle(ctrl, AsState(&volumeState{})))
@@ -112,12 +106,9 @@ func TestUploadResolver_NegativeLimitKeepsDeclared(t *testing.T) {
 	} {
 		tmpl, err := New("test",
 			WithUpload("cover", UploadConfig{MaxFileSize: 10, MaxEntries: 1}),
-			WithUploadResolver(func(_ string, c UploadConfig) UploadConfig { bad(&c); return c }),
+			WithUploadResolver(func(_ string, c UploadConfig) UploadConfig { bad(&c); return c }), WithParseText(`<div></div>`),
 		)
 		if err != nil {
-			t.Fatal(err)
-		}
-		if tmpl, err = tmpl.Parse(`<div></div>`); err != nil {
 			t.Fatal(err)
 		}
 		h := tmpl.Handle(&volumeController{}, AsState(&volumeState{})).(*liveHandler)

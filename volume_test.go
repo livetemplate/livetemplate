@@ -127,13 +127,10 @@ func TestUploadStartResponse_CarriesChunkSize(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			tmpl, err := New("chunk-size",
 				WithAuthenticator(&fixedGroupAuth{groupID: t.Name()}),
-				WithUpload("scan", UploadConfig{Mode: UploadModeVolume, Dir: t.TempDir(), ChunkSize: tc.chunkSize}),
+				WithUpload("scan", UploadConfig{Mode: UploadModeVolume, Dir: t.TempDir(), ChunkSize: tc.chunkSize}), WithParseText(`<div>{{.Count}}</div>`),
 			)
 			if err != nil {
 				t.Fatalf("New: %v", err)
-			}
-			if tmpl, err = tmpl.Parse(`<div>{{.Count}}</div>`); err != nil {
-				t.Fatalf("Parse: %v", err)
 			}
 			server := httptest.NewServer(tmpl.Handle(&chunkSizeController{}, AsState(&chunkSizeState{})))
 			defer server.Close()

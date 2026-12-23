@@ -319,22 +319,18 @@ func (c *validateFormController) Submit(s validateFormState, ctx *Context) (vali
 }
 
 func TestMount_AutoWiresFormSchema_HTTP(t *testing.T) {
-	tmpl, err := New("autowire-http")
-	if err != nil {
-		t.Fatalf("New failed: %v", err)
-	}
-	tmpl, err = tmpl.Parse(`<div>
+	tmpl, err := New("autowire-http", WithParseText(`<div>
 		<form method="POST">
 			<input type="email" name="email" required>
 			<input type="text" name="name" required minlength="3">
 		</form>
-	</div>`)
+	</div>`))
 	if err != nil {
-		t.Fatalf("Parse failed: %v", err)
+		t.Fatalf("New failed: %v", err)
 	}
 
 	if tmpl.formSchema == nil {
-		t.Fatal("Template.formSchema should be populated after Parse")
+		t.Fatal("Template.formSchema should be populated by New")
 	}
 	if len(tmpl.formSchema.Rules) != 2 {
 		t.Fatalf("Expected 2 rules cached on template, got %d", len(tmpl.formSchema.Rules))
@@ -367,22 +363,18 @@ func TestMount_AutoWiresFormSchema_HTTP(t *testing.T) {
 }
 
 func TestMount_AutoWiresFormSchema_WS(t *testing.T) {
-	tmpl, err := New("autowire-ws")
-	if err != nil {
-		t.Fatalf("New failed: %v", err)
-	}
-	tmpl, err = tmpl.Parse(`<div>
+	tmpl, err := New("autowire-ws", WithParseText(`<div>
 		<form method="POST">
 			<input type="email" name="email" required>
 			<input type="text" name="name" required minlength="3">
 		</form>
-	</div>`)
+	</div>`))
 	if err != nil {
-		t.Fatalf("Parse failed: %v", err)
+		t.Fatalf("New failed: %v", err)
 	}
 
 	if tmpl.formSchema == nil {
-		t.Fatal("Template.formSchema should be populated after Parse")
+		t.Fatal("Template.formSchema should be populated by New")
 	}
 
 	handler := tmpl.Handle(&validateFormController{}, AsState(&validateFormState{}))
@@ -428,12 +420,9 @@ func TestMount_AutoWiresFormSchema_NoFormFields(t *testing.T) {
 	// Templates without input/textarea/select rules should leave formSchema
 	// nil so the auto-wire branch in mount.go is a no-op (preserves existing
 	// behavior for non-form templates).
-	tmpl, err := New("autowire-noform")
+	tmpl, err := New("autowire-noform", WithParseText(`<div>{{.Title}}</div>`))
 	if err != nil {
 		t.Fatalf("New failed: %v", err)
-	}
-	if _, err := tmpl.Parse(`<div>{{.Title}}</div>`); err != nil {
-		t.Fatalf("Parse failed: %v", err)
 	}
 	if tmpl.formSchema != nil {
 		t.Errorf("Expected formSchema=nil for template without inputs, got %+v", tmpl.formSchema)
@@ -587,12 +576,9 @@ const fnvTemplate = `<div>
 
 func newFNVHandler(t *testing.T) http.Handler {
 	t.Helper()
-	tmpl, err := New("fnv")
+	tmpl, err := New("fnv", WithParseText(fnvTemplate))
 	if err != nil {
 		t.Fatalf("New failed: %v", err)
-	}
-	if _, err := tmpl.Parse(fnvTemplate); err != nil {
-		t.Fatalf("Parse failed: %v", err)
 	}
 	if tmpl.formSchema == nil || !tmpl.formSchema.NoValidateSubmitters["save-draft"] {
 		t.Fatalf("expected save-draft auto-wired into NoValidateSubmitters, got %+v", tmpl.formSchema)
@@ -683,12 +669,9 @@ func TestFormNoValidate_NoJS_ValuedButtonBoundary(t *testing.T) {
 // submitter is the formnovalidate button, so validation is skipped — exercising
 // submitter≠action over WS, distinct from the HTTP path.
 func TestFormNoValidate_WS_ExplicitSubmitter(t *testing.T) {
-	tmpl, err := New("fnv-ws")
+	tmpl, err := New("fnv-ws", WithParseText(fnvTemplate))
 	if err != nil {
 		t.Fatalf("New failed: %v", err)
-	}
-	if _, err := tmpl.Parse(fnvTemplate); err != nil {
-		t.Fatalf("Parse failed: %v", err)
 	}
 	handler := tmpl.Handle(&fnvController{}, AsState(&fnvState{}))
 	server := httptest.NewServer(handler)

@@ -6,6 +6,12 @@
 **Go Version:** 1.26.1
 **Architecture:** linux/arm64 (Neoverse-N1, 8 cores, shared machine at load ~10)
 
+> **Finding 5 is fixed, and the profiles are older than the fix.** Since the
+> release after v0.39.10, `html/template` runs a compiled page for each update, and
+> the walk over the parse tree (`walkAST`, `newOrderedVars`, `buildRangeItemVarCtx`,
+> `Template.buildTree`) does not exist. One `BenchmarkCompositeUpdate` needs
+> 82 allocations, not 97. The other findings have the same cause as before.
+
 > **Reading the numbers.** The 2026-07 profiles were captured on a loaded shared
 > machine. pprof percentages are shares of this process's own samples and remain
 > valid for *ranking*; allocs/op and wireB/op are exact and machine-independent;

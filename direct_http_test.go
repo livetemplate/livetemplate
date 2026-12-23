@@ -43,13 +43,10 @@ func newDirectServer(t *testing.T, ctrl *directController, opts ...Option) (*htt
 			Accept:      []string{"image/png"},
 			MaxFileSize: 1 << 20,
 			AutoUpload:  true,
-		}),
+		}), WithParseText(`<div>{{.Ref}}</div>`),
 	)...)
 	if err != nil {
 		t.Fatalf("New: %v", err)
-	}
-	if tmpl, err = tmpl.Parse(`<div>{{.Ref}}</div>`); err != nil {
-		t.Fatalf("Parse: %v", err)
 	}
 	server := httptest.NewServer(tmpl.Handle(ctrl, AsState(&directState{})))
 	t.Cleanup(server.Close)

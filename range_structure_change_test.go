@@ -27,10 +27,7 @@ func TestRangeItemStaticsChange_UpdateIsNotDropped(t *testing.T) {
 		Items []item
 	}
 
-	tmpl := Must(New("notes"))
-	if _, err := tmpl.Parse(src); err != nil {
-		t.Fatalf("parse: %v", err)
-	}
+	tmpl := Must(New("notes", WithParseText(src)))
 
 	// First render: the note is empty, so {{template "note"}} contributes no slot.
 	page := tmpl.NewPage()

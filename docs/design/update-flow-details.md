@@ -4,7 +4,7 @@ When an app's state changes, LiveTemplate sends the browser only what changed, a
 
 Each stage section says what the stage should do and names the code that does it today. Where the code differs from the description, the section ends with **Not true today**. [What to change](#what-to-change) puts those differences in the order to fix them.
 
-The code names were checked against core v0.39.10 and client v0.39.8.
+The code names in core are those of milestone M3a, which comes after v0.39.10. `TestCodeLocationsExist` finds each one that does not exist. The code names in the client are those of client v0.39.8.
 
 ## One change, start to finish
 
@@ -58,7 +58,7 @@ All five are real output of v0.39.6. Each JSON object shown above is the `tree` 
 ## Words used on this page
 
 - **Static HTML**, or statics: the HTML of a template that never changes. It is `s` in a message.
-- **Slot**: a place in the static HTML where a value goes. Each `{{.Field}}`, `{{if}}`, `{{with}}`, `{{range}}` and `{{template}}` takes one slot. Today two cases differ, and [Build](#3-build) names them.
+- **Slot**: a place in the static HTML where a value goes. Each `{{.Field}}`, `{{if}}`, `{{with}}` and `{{range}}` takes one slot. A `{{template}}` call takes the slots of the template that it calls. A body that is only one `{{range}}` has no slot, because the list takes its place.
 - **Node**: N+1 pieces of static HTML and the N slot values between them. A slot value is text or another node.
 - **Shape**: a node's static HTML and which of its slots hold a value. The full shape adds the shape of every node below it. A fingerprint is a hash of the full shape.
 - **Slot path**: the slot numbers that lead from the root to a node, joined with dots.
@@ -78,15 +78,15 @@ All five are real output of v0.39.6. Each JSON object shown above is the `tree` 
 - **In place**: Patch DOM changes a list's rows in the page with the list ops. It morphs only a row that an op updates, and leaves the other rows alone.
 - **Placeholder**: one empty row that Render writes where the rows of such a list belong.
 - **Tag**: a label that Decode puts on each slot value. It says if the value is text, a node or list ops.
-- **The two engines**: html/template, which renders the first page, and Build, which makes every tree: the one in the first message and the one for each update. Both read the same template and must give the same HTML.
+- **Mark**: a text that Compile puts into the template and that no one sees. It tells Build where a body, a list or a row starts and ends.
 
 ## The eleven stages
 
 ```mermaid
 %%{init: {"theme": "base", "themeVariables": {"primaryColor": "#FFFFFF", "primaryBorderColor": "#CED6DF", "primaryTextColor": "#0F1A2B", "lineColor": "#5A6472", "fontSize": "15px"}}}%%
 flowchart TD
-    compile["1 Compile: template text to update program, once"] e1@--> build["3 Build: fill the slots"]
-    data["2 Data: state to data map"] e2@--> build
+    compile["1 Compile: template files to a program, once"] e1@--> build["3 Build: fill the slots"]
+    data["2 Data: state and lvt helpers"] e2@--> build
     build e3@--> diff["4 Diff: find what changed"]
     record["Record: the server copy of the browser tree"] e4@-->|from the last update| diff
     diff e5@--> encode["5 Encode: patch to JSON"]
@@ -123,9 +123,9 @@ Server stages are yellow, browser stages are blue, and the two things kept betwe
 
 | Stage | Runs | Takes | Returns |
 |---|---|---|---|
-| 1 Compile | server, once per template | template text | a template for the first page, a program for updates, the names the template reads |
-| 2 Data | server, each update | the session's state | the data map the template reads |
-| 3 Build | server, each update | program, data map | the full tree of this render |
+| 1 Compile | server, once per template | template files | a program, and the names the template reads |
+| 2 Data | server, each update | the session's state | the data the template reads |
+| 3 Build | server, each update | program, data | the full tree of this render |
 | 4 Diff | server, each update | new tree, record | a patch |
 | 5 Encode | server, each update | patch, title, metadata | message bytes |
 | 6 Retain | server, each update, after Encode | new tree from Build | the new record |
@@ -157,174 +157,140 @@ Seven stages hold most of the rules: Compile, Build, Diff, Retain, Decode, Merge
 
 ### 1. Compile
 
-Compile turns a template's text into what the later stages need, once per template. That is an html/template for the first page load, a program for updates, the shape of each template body, and the allowed names: every name the template reads.
+Compile turns the template files into one program, once per template. html/template runs the program for the first page and for each update, so the two cannot disagree.
 
-**Takes** template text (`string`, from `Template.Parse` or from files), a `template.FuncMap`, and the `Config` switches `StaticPage` (no live updates) and `LoadingDisabled` (no loading bar in the first page). **Returns** the first-page template (`*template.Template` from html/template, kept in `Template.tmpl`), the update program (`*parse.Template`, kept in `Template.cachedParseTemplate`), the shape of each template body, and the allowed names.
+**Takes** the files (`[]parse.Source`) and `parse.Options`: the functions of the app, the start tag of the wrapper, `WithStaticPage` (no live region) and the depth limit for a template that calls itself. **Returns** a `*parse.Program`, or an error with the file and the line. The program never changes after that, and all sessions share it.
 
-**Where today:** `template.go :: New`, then `template.go :: Parse` or `parseSources`, then `template.go :: parseInternal`. The update program is made later, in `template.go :: buildTreeWithCache`, which calls `internal/parse/api.go :: Parse`.
+**Where today:** `template.go :: New` reads the files and calls `internal/parse/program.go :: Compile`.
 
 | Part | Kind | What it does | Where |
 |---|---|---|---|
-| Template text | Value | The page as the developer wrote it. With several files, the first is the page and the others add `{{define}}` blocks. | `template.go :: parseSources` |
-| Clean | Transformer | Tidies the spacing inside `{{ }}` and removes HTML comments, because html/template drops comments too. | `internal/build/wrapper.go :: NormalizeTemplateSpacing`, `internal/compat/comments.go :: StripHTMLComments` |
-| Flatten | Transformer | Writes each `{{template}}` call out as the body it calls, so one text holds the whole page. | `internal/parse/flatten.go :: FlattenTemplate` |
-| Bracket attributes | Transformer | Writes the short form of an `lvt-` attribute that names several actions out as one attribute for each action. It runs after Flatten, and before the first-page template and the update program are parsed. | `internal/render/bracket_expand.go :: ExpandBracketAttributes` |
-| Live region | Rule | Picks the part of the page that updates can change, and puts `<div data-lvt-id>` around it. | `template.go :: parseInternal` (`isFullHTML :=`), `internal/build/wrapper.go :: InjectWrapperDiv` |
-| First-page template | Value | The html/template parse of the page with the div in it. | `template.go :: parseInternal` (`wrappedTemplate.Parse`) |
-| Update program | Value | The parse tree of the live region, the template functions, and the bodies of recursive templates. Build reads it. | `internal/parse/api.go :: Parse` |
-| Shape | Value | For each template body, its static HTML and its slot count, fixed before any data arrives. The row of a list is one such body. | not in the code today |
-| Allowed names | Value | Every name the template can read. Data uses it to pick which methods to call. | `internal/parse/refs.go :: CollectReferencedIdentsFromTemplate` |
+| Files | Value | The files of the page, and the files with `{{define}}` blocks that it can call. | `template_files.go :: Config.readPage`, `template_files.go :: Config.readComponents` |
+| Clean | Transformer | Removes HTML comments, because html/template drops them too, and keeps the line numbers. Writes the short form of an `lvt-` attribute that names several actions as one attribute for each action. | `internal/parse/comments.go :: stripComments`, `internal/parse/brackets.go :: expandBrackets` |
+| Inline | Transformer | Writes each `{{template}}` call as the body that it calls. Each action keeps the file and the line that it came from. | `internal/parse/inline.go :: composer.inline` |
+| Bind | Transformer | Changes each name of the state to a read of `context.Data`. `{{.Title}}` becomes a read of `$.State.Title`. | `internal/parse/bind.go :: bind` |
+| Live region | Rule | Picks the part of the page that updates can change. | `internal/parse/region.go :: cutLive` |
+| Escape | Transformer | Runs the page once with nothing to show. html/template then adds its escapers to the page, and the update uses the same nodes. | `internal/parse/program.go :: page.escape` |
+| Marks | Transformer | Puts marks around each body, list and row, and records the static HTML of each body. | `internal/parse/program.go :: marker.body` |
+| Shape | Value | The static HTML and the slot count of one body, fixed before any data arrives. | `internal/parse/program.go :: shape` |
+| Name check | Rule | Finds each name in the page that the type of the state does not have. `Handle` runs it. | `internal/parse/names.go :: Program.checkNames` |
 
-**First page load today:** `mount.go :: handleHTTP` calls `template.go :: Execute` for the HTML. Each WebSocket connection then gets its own copy of the template from `template.go :: Clone`.
+Go promises none of what the marks need, for example that text/template writes the bytes of a text and not a copy. `internal/parse/program.go :: probe` runs a small page at the first `New`. If a version of Go works differently, `New` returns an error.
 
-**Rules, in order.**
+**Rules, in order.** With `WithInspect`, the program keeps a decision for each rule.
+
+*Which file is the page*
+1. When no file has a `{{define}}`: the first file with text.
+2. When a file has text outside `{{define}}`: the last such file.
+3. Otherwise: the first `{{define}}`.
 
 *Where the live region goes*
-1. When the template is a static page (`WithStaticPage`): add no live region and make no update program.
-2. When the text is a full page: the live region is the content of `<body>`, up to the run of `<script>` tags that ends the body.
-3. Otherwise: the live region is the whole text.
+1. When the template has `WithStaticPage`: nowhere, and the template has no updates.
+2. When the page has no doctype, `<html>`, `<head>` or `<body>`: the whole page.
+3. When the page has a `<body>`: its content, up to the run of `<script>` tags that ends it.
+
+Any other page is an error. So is a `<body>` tag inside an `{{if}}`, `{{with}}` or `{{range}}`.
 
 *What a `{{template}}` call becomes*
-1. When the called template can reach itself through its own calls: keep the call, and keep its body once as a `{{define}}` block for Build to run.
-2. When the called template is not defined: stop with an error.
-3. When the call passes a value other than `.`: write `{{with VALUE}}`, then the body, then `{{end}}`.
-4. Otherwise: write the body in place of the call.
-
-Today's code keeps no decision for these rules. A rule that fails returns an error. A rule that succeeds leaves no trace.
+1. When the called template can reach itself through its own calls: the call stays, and the template gets a slot of its own.
+2. When the call passes a value other than `.` or `$`: a `{{with}}` around the body. It shows nothing for an empty value.
+3. Otherwise: the body in place of the call.
 
 | Promise | Checked today by | Broke before in |
 |---|---|---|
-| A node's slot count depends on the template, never on the data. | Example tests on chosen templates (`TestStdlibParity_RangeItemsMixWith`, `TestRangeElseWithAValue`, `TestRangeAlone`). No type holds a shape to check against. | #542, #555, #619, #621 |
-| The first-page template and the update program agree on where the live region starts and ends. | `TestExtractTemplateBodyContent_TrailingScripts`, on six chosen pages | #435, #540, #563, #599 |
-| For the same data, the first-page template and the update program give the same HTML. | `TestStdlibParity_*` on chosen templates, and `TestFuzzUpdateParity` on random ones. Nothing checks at run time. | #470, #555 |
-| When the page parses, the update program parses. | nothing (`validateTreeGeneration` returns nil) | |
-| A session's copy holds everything Compile made. | `TestRecursiveTemplate_CloneCarriesDefines` and `TestPrecompute_ScopingSurvivesClone`, for two of the copied fields. `TestAttributeCensus_SurvivesClone` and `TestNew_WithActionAttributes` check two more. | #503 |
+| A node's slot count depends on the template, never on the data. | `TestSlotCount`, and Build at run time: a value without a slot, or a slot without a value, is an error. | #542, #555, #619, #621 |
+| The first page and the update give the same HTML for the same data. | One run of one program makes both. `TestPageAndUpdateReadTheSame` | #435, #470, #540, #555, #563, #599 |
+| The app does not start with a template that an update cannot show. | `New` and `Handle` return or panic with the file and the line: `TestNewReportsEachError`, `TestHandleReportsMissingName` | the cases under #470 |
+| All sessions share one program for each type of state. | `TestOneProgramForEachType` | #503 |
 
-**State:** the first-page template, the update program and the allowed names. They stay on the `Template` for the life of the process, every session's copy shares them, and nothing in them changes after Compile.
-
-**Not true today:**
-- Compile is three parses in two places. `Parse` and `parseInternal` each parse the text with html/template, and `buildTreeWithCache` parses the live region again at the first render after startup (`if t.cachedParseTemplate == nil`). That is normally the first page load on the shared `Template`, and each later session's copy takes the result.
-- The live region is cut twice: `InjectWrapperDiv` cuts it for the first page and `ExtractTemplateBodyContent` cuts it for the update program. They share `locateBodyAndTrailingScripts` only when the text holds `{{`, and they disagree when `<body>` or `</body>` is missing.
-- No shape exists, so Build finds the slots while it reads data. [Build](#3-build) lists what follows from that.
-- Nothing checks the update program at startup. When the live region does not parse alone, `generateInitialTreeWithoutRegistry` logs a warning and cuts a tree from rendered HTML with `build.CreateHTMLStructureBasedTree`, on every update. [Build](#3-build) says what else that HTML is used for.
-- The first page is rendered on the shared `Template` (`h.config.Template.Execute` in `handleHTTP`), so the shared one holds the last visitor's `lastTree`. `Clone` copies fields from a hand-written list (`clone := &Template{`), so a new field is empty in every session until someone adds it there.
+**State:** the program, for the life of the process.
 
 ### 2. Data
 
-Data turns the session's state into the map that the template reads, once per update. In the running example the map has three entries: `Title`, `Todos` and `lvt`.
+Data puts the session's state and the `lvt` helpers together, once per update.
 
-**Takes** the session state (`interface{}`, usually a pointer to the app's state struct), the field errors and flash messages (`map[string]string`) and the allowed names from Compile (`map[string]struct{}`). It also takes three values for this render: dev mode, the upload registry and the pending flag. The pending flag is set at the render of each WebSocket action: true when that action started background work with `Async`. It keeps that value for the server's own renders on the connection until the work ends. **Returns** the data map (`map[string]interface{}`), where the entry `lvt` holds a `*TemplateContext`.
+**Takes** the session state (`any`, usually a pointer to the app's state struct) and a `*context.TemplateContext` with the field errors, the flash messages, dev mode, the uploads and the pending flag. The pending flag is true while background work that `Async` started is not complete. **Returns** a `*context.Data`.
 
-**Where today:** `template.go :: buildTreeAndTitle` calls `internal/context/data.go :: BuildDataMap`, which calls `buildDataMapWithContext`.
+**Where today:** `page.go :: Template.data` calls `internal/context/data.go :: NewData`.
 
 | Part | Kind | What it does | Where |
 |---|---|---|---|
-| Session state | Value | The app's state after the action ran. Data reads it and does not change it. | `mount.go :: renderUpdateTree` (the `data` argument) |
-| Data map | Value | One entry for each name the template can read at the top level. html/template and Build read this one map. | `internal/context/data.go :: buildDataMapWithContext` |
-| `lvt` | Value | What the template reads as `{{.lvt.Error "name"}}` and the like: errors, flash messages, dev mode, pending, uploads. | `internal/context/context.go :: NewTemplateContext` |
-| Field copy | Transformer | Copies each exported field into the map under its Go name, and under its `json` tag name too. | `buildDataMapWithContext` (`case reflect.Struct`) |
-| Method calls | Rule | Calls each method the template names and stores the result. A map has no methods, so a method that is not called here is lost. | `internal/context/data.go :: getMethodMeta`, `methodAllowed`, `safeMethodCall` |
-| Method table | State | For each Go type, the methods that take no arguments and return a value, or a value and an error. It is a cache: it can be rebuilt at any time. | `internal/context/data.go :: methodMetaCache` |
+| Session state | Value | The app's state after the action ran. | `internal/context/data.go :: Data` |
+| `lvt` | Value | What the template reads as `{{.lvt.Error "name"}}` and the like. | `internal/context/context.go :: NewTemplateContext` |
+| Method calls | Rule | Runs a method of the state when the first part of the page needs it, and once per update. The other parts read the same result. | `internal/context/data.go :: Data.Call` |
 
-**Rules, in order.**
+There is no copy of the state in a map. The template reads the Go value, so a field, a method with arguments and a method with a pointer receiver work as they do in html/template. A name in a `json` tag does not work.
 
-*State rules: what the state is*
-1. When the state is a nil pointer: return a map that holds only `lvt`.
-2. When the state is a struct, or points to one: copy its fields, call its methods as the struct rules say, then add `lvt`.
-3. When the state is a map, or points to one: copy every entry except `lvt`, then add `lvt`.
-4. Otherwise: return the state as it is, with no `lvt`.
+**Rules, in order.** They say what the template gets as the state. With `WithInspect`, `Data.Rule` gives the decision.
 
-*Struct rules: what a struct puts in the map, fields first, then methods*
-1. When a field is unexported or tagged `json:"-"`: leave it out.
-2. Otherwise: store the field under its Go name and under its `json` tag name.
-3. When a method takes arguments, or the template never names it: do not call it.
-4. When the map already holds the method's name: do not call it, so the field wins.
-5. When the call panics or returns an error: leave the method out.
-6. Otherwise: store the method's result under its name.
-
-Today's code keeps no decision for these rules. Struct rule 5 writes a log line (`slog.Warn` for an error, `slog.Debug` for a panic), and state rule 3 drops a map entry named `lvt` with a `slog.Warn`. The other rules leave no trace.
+1. When there is no state, or a nil pointer: an empty state.
+2. When the state is a struct: a pointer to a copy, so that methods with a pointer receiver work.
+3. Otherwise: the state itself.
 
 | Promise | Checked today by | Broke before in |
 |---|---|---|
-| The map holds every name the template can read from the state. | `TestCollectReferencedIdents`, `TestPrecompute_IndexStringLiteralRenders`. Nothing compares the allowed names with what Build reads. | #254 |
-| html/template and Build read the same map in one update. | nothing. It holds because `buildTreeAndTitle` passes one variable to both. | |
-| `lvt` is always in the map. | `TestBuildDataMap_LvtContextAlwaysPresent` for a struct, `TestExecuteTemplateWithContext_MapLvtCollision` for a map. It is false under state rule 4. | |
-| A method the template never names is not called. | `TestPrecompute_UnreferencedMethodNotCalled`, `TestBuildDataMap_AllowSetScopesMethods` | |
-| A method that fails does not stop the update. | `TestBuildDataMap_PanickingMethodSkipped`, `TestBuildDataMap_ErrorMethodOmittedWhenNonNil` | |
+| The template finds every name that it reads. | `TestHandleReportsMissingName`, for each name whose type is known before the app runs. | #254 |
+| A method of the state runs at most once in an update, and only when the page reads it. | `TestCallsOnce` | |
+| `lvt` is there for every kind of state. | `TestNewData` | |
+| A method that fails stops the page or the update. The browser keeps the last correct page. | `TestErrorsLeaveNothing` | |
 
-**State:** nothing about a session. The method table lasts for the life of the process and holds only facts about Go types.
-
-**Not true today:**
-- The first page load runs Data twice. `template.go :: Execute` calls `renderHTML`, which builds a map inside `context.ExecuteTemplateWithContext`, and then calls `buildTree`, which builds a second one. Each named method runs twice.
-- Those two maps can differ: `ExecuteTemplateWithContext` passes `false` for the pending flag, and `buildTreeAndTitle` passes `t.pending`.
-- The result is not always a map. State rule 4 (`default:` followed by `return data`) hands the state back as it is, so the return type is `interface{}` and the template has no `lvt`.
-- A map whose keys are not strings loses entries. `keyStr := key.String()` gives the same text, `<int Value>`, for every `int` key, so the entries overwrite each other.
-- Only the top level becomes a map. A nested struct stays a Go value, and html/template and Build each read its fields with their own code: html/template with its own reflection, Build with `resolveFieldChain` in `internal/parse/eval.go`. A `json` tag name works only at the top level.
-- html/template stops with the error when a method fails. Here Data drops the method from the map before html/template runs, so html/template never sees the failure. The page shows nothing for that name and the update goes out.
+**State:** none. The results of the methods live for one update.
 
 ### 3. Build
 
-Build fills the template's slots with this update's data and returns a full tree.
+Build runs the program with this update's data and returns a full tree.
 
-**Takes** the program from Compile (`*parse.Template`), the data from Data (`interface{}`, in practice a map) and a build context (`*build.Context`) that carries dev mode and the depth limit for recursive templates. **Returns** a full tree (`*build.TreeNode`): every node holds its static HTML and its slot values, and every list row holds its key. An error returns no tree.
+**Takes** the program from Compile and the data from Data. **Returns** a `parse.Output`: the full tree (`*build.TreeNode`) and the text of the `<title>`. Every node holds its static HTML and its slot values, and every list row holds its key. An error returns no tree.
 
-**Where today:** `internal/parse/api.go :: BuildTree`, reached from `template.go :: buildTreeWithCache` through `internal/compat/tree.go :: BuildTreeFromCached`.
+**Where today:** `page.go :: Page.build` calls `internal/parse/recorder.go :: Program.Update`.
+
+html/template executes the page and writes it to a recorder. Each write is one of three things:
+
+- A mark. The recorder opens or closes a body, a list or a row.
+- A text of the template. It is static HTML, and Compile put it into the shape already.
+- Any other text. It is the value of the next slot, and html/template escaped it.
+
+The recorder knows a text of the template by the address of its bytes, so a value with the same characters is still a value.
 
 | Part | Kind | What it does | Where |
 |---|---|---|---|
 | `TreeNode` | Value | One node: N+1 static strings and N slots. A slot holds text or a nested node, and a nested node can be a list. | `internal/build/types.go :: TreeNode` |
-| `BuildTree` | Hydrator | Walks the program with the data and returns the root node. | `internal/parse/api.go :: BuildTree` |
-| `walkAST` | Rule | Picks the handler for one template node: text, field, `{{if}}`, `{{with}}`, `{{range}}`, template call or comment. | `internal/parse/walker.go :: walkAST` |
-| `walkList` | Hydrator | Joins the children of one template body into one node. | `internal/parse/walker.go :: walkList` |
-| `evaluator` | Transformer | Build's own engine. It computes the value of a template expression without html/template, and `slotEscaper` runs the escapers that html/template chose for the slot. | `internal/parse/eval.go :: evalPipe`, `internal/parse/escape.go :: slotEscaper` |
-| `walkBranch` | Hydrator | Builds the taken branch of an `{{if}}`, `{{with}}` or `{{else}}` and puts it in one slot. A branch that is not taken and has no `{{else}}` gives the empty string. | `internal/parse/conditional.go :: walkBranch`, `createWrapper` |
-| `handleRange` | Hydrator | Walks the list body once for each row: a slice in its own order, a map in sorted key order. | `internal/parse/range.go :: handleRange`, `iterateSlice`, `iterateMap` |
-| `buildRangeTreeWithStatics` | Rule | Makes the list node: the row statics, each row's slot values and each row's key. | `internal/parse/range.go :: buildRangeTreeWithStatics` |
+| Recorder | Hydrator | Fills the shapes of Compile with what html/template writes. | `internal/parse/recorder.go :: recorder.Write` |
+| List | Rule | Makes the list node: the row statics, each row's slot values and each row's key. | `internal/parse/list.go :: buildList` |
+| Check | Rule | With `WithInspect` and in the tests: compares the HTML of the tree with the text that html/template wrote in the same run. | `internal/parse/check.go :: Output.Check` |
 
-**Rules, in order.** Today's code keeps no decision for these rules.
+**Rules, in order.**
 
 *Key rules: how a row gets its key.* The first match wins, and one rule covers the whole list. A key attribute is an attribute whose name is, or ends with, one of eight names, such as `data-key` or `id`, and whose value comes from the data. So `data-todo-id` counts, and so does `valid`. In the row statics it shows as a piece that ends inside the attribute's quotes, as `<li data-key="` does in the example. An attribute with a fixed value, such as `id="list"`, is never a key (`internal/keys/generator.go :: FindKeyAttr`).
 
-1. When the row statics open a key attribute and a row's value has more than one part (fixed text, two slots or an `{{if}}`): the key of each row is its whole attribute value (`wholeKey`). When a list is in the attribute, the key is a hash, as in key rule 4.
-2. When the row statics open a key attribute, and in every row one slot with a text is its whole value: the key is that slot's value (`keysByPosition`).
-3. When the row statics have no key attribute, but every row is an `{{if}}`, a `{{with}}` or a `{{template}}` call around a keyed element: the key is that element's key. The element may sit at most four such levels down, and the keys must all differ (`wrappedItemKey`, `allDistinct`).
-4. Otherwise: the key is a 12-character hash of the row's slot values (`generateItemHash`). A repeated hash gets `-2`, `-3` and so on, in list order.
+1. When the row statics open a key attribute and a row's value has more than one part (fixed text, two slots or an `{{if}}`): the key of each row is its whole attribute value (`internal/parse/keys.go :: wholeKey`). When a list is in the attribute, the key is a hash, as in key rule 4.
+2. When the row statics open a key attribute, and in every row one slot with a text is its whole value: the key is that slot's value (`internal/parse/keys.go :: keysByPosition`).
+3. When the row statics have no key attribute, but every row is an `{{if}}`, a `{{with}}` or a `{{template}}` call around a keyed element: the key is that element's key. The element may sit at most four such levels down, and the keys must all differ (`internal/parse/keys.go :: wrappedItemKey`, `internal/parse/keys.go :: allDistinct`).
+4. Otherwise: the key is a 12-character hash of the row's slot values (`internal/parse/list.go :: keyByHash`). A repeated hash gets `-2`, `-3` and so on, in list order.
 
 In the example key rule 2 fires. The key of "Review PR" is `2`, and `"m":{"idKey":"0"}` tells the browser to read keys from slot 0. Under key rules 1, 3 and 4 each row carries its key as `_k`, and `idKey` is `_k`.
 
-*Empty-list rules: what a `{{range}}` gives when its data is nil or has no elements* (`handleEmptyRange`).
+*Empty-list rules: what a `{{range}}` gives when it has no rows* (`internal/parse/recorder.go :: recorder.endList`).
 
-1. When the `{{range}}` has an `{{else}}`: build that branch as a plain node in the list's slot.
-2. Otherwise: make a list with no rows and no row statics. Its `s` in the message is `[""]`, and the browser gets the row statics with the first rows.
+1. When the `{{range}}` has an `{{else}}`: that branch as a plain node in the list's slot.
+2. Otherwise: a list with no rows and no row statics. Its `s` in the message is `[""]`, and the browser gets the row statics with the first rows.
 
-*Join rules: how Build joins the children of one template body today (`walkList`).* The first match wins.
-
-1. When the child declares or assigns a variable: bind the variable and add nothing to the node.
-2. When the child is a list and the body has no other child: return the list node as the whole result.
-3. When the child is a list and the body has other children: put the list node in the next slot.
-4. When the child gives no static HTML: skip it. This is the path for a comment, but the parser drops comments before Build, so the rule does not fire today.
-5. Otherwise (text, field, `{{if}}`, `{{with}}`, template call): join the child's first static to the parent's last static, append its other statics, and copy its slot values into the parent's next slots.
-
-Text has no slot, so join rule 5 only makes a static longer. A field and a branch each come back as a node with one slot, so join rule 5 gives each of them one slot in the parent. In the example the root gets three slots: the title, the count and the list. Each row also gets three: the ID, the text and the `{{if}}`.
-
-Join rule 2 is one of two cases that break "one slot each": a `{{range}}` that is alone in its body takes no slot of its own. The other case is a `{{template}}` call that passes `.` or passes no value, which Compile wrote in place of the call. It takes as many slots as its body has, and none when the body is only text. Step 7 of [What to change](#what-to-change) removes both.
+*Skipped parts.* A `{{continue}}` at the start of a row skips the row: the list has one row less. A `{{break}}` or `{{continue}}` further down ends the row, and each slot after it holds the empty string.
 
 | Promise | Checked today by | Broke before in |
 |---|---|---|
-| Build adds no slot and drops none: every field, `{{if}}`, `{{with}}`, `{{range}}` and template call takes one slot in its parent. This is the first promise of [Compile](#1-compile), seen from Build. | The tests named there, and `checkRangeSwitches` in `range_else_range_test.go`. No type. | see Compile |
-| A node has one more static than slots. | `VerifyTreeStructure` in `internal/fuzz/invariants/verifier.go`, `checkTreeInvariant` in `tree_test.go` | none known |
+| Build adds no slot and drops none. This is the first promise of [Compile](#1-compile), seen from Build. | The recorder: `internal/parse/recorder.go :: recorder.fill` and `internal/parse/recorder.go :: recorder.end` return an error. | see Compile |
+| A node has one more static than slots. | `TestSlotCount`, `internal/fuzz/invariants/verifier.go :: Verifier.VerifyTreeStructure` | none known |
 | A row's key is the text of the key attribute, as html/template writes it. | `TestRange_EscapedKeys`, and `TestWireFixtures` with the client's `tests/wire-fixtures.test.ts` | #550 |
-| Keys in one list differ, and all come from one rule. | `TestRange_SharedInnerIDIsNotAKey` for key rule 3, `TestRange_RepeatedValuesGetDistinctKeys` for key rule 4. Under key rules 1 and 2 Build does not make keys differ: two rows can share a key, and `TestCompositeKey_RepeatedKeysResendTheRange` checks that Diff then sends the whole list. `TestCompositeKey_SimpleKeyUnchanged` and `TestCompositeKey_MixedBranches` check that one list uses one rule. | #548, #555 |
-| The tree rebuilds to the HTML that html/template gives for the same data. | `TestStdlibParity_*` on fixed templates, and `checkRangeSwitches` in `range_else_range_test.go` after each update of a few fixed templates. `TestFuzzUpdateParity` after each update of random templates. Nothing at run time. | #555, #608 |
+| Keys in one list differ, and all come from one rule. | `TestRange_SharedInnerIDIsNotAKey` for key rule 3, `TestRange_RepeatedValuesGetDistinctKeys` for key rule 4. Under key rules 1 and 2 two rows can share a key, and `TestCompositeKey_RepeatedKeysResendTheRange` checks that Diff then sends the whole list. | #548, #555 |
+| The tree rebuilds to the HTML that html/template wrote. | `TestFuzzUpdateParity` after each update of random templates, `TestStdlibParity_*` on fixed ones, and `Output.Check` at run time with `WithInspect`. | #555, #608 |
 
-**State:** none. Build keeps nothing between updates. Each update builds the full tree again.
+**State:** none. Each update builds the full tree again.
 
 **Not true today:**
-- No type fixes the slot count. Each handler decides it while it runs. `walkList` copies however many slots a child has and returns a lone list as the body itself (`if len(node.Nodes) == 1`), so four callers wrap the result afterwards: `walkBranch`, `invokeTemplate`, `BuildTree` (`if err == nil && tree.HasRange()`) and `buildRangeTreeWithStatics` (`if items[i].tree.HasRange()`).
-- Build makes the shape again on every update. Because Compile hands over a parse tree, `walkList` joins the static strings each time, and a list takes its row statics from the first row of the data (`firstStatics := items[0].tree.Statics`). No code compares the other rows with it.
-- A key is made twice when it is one slot. Under key rule 2 Build leaves the key in its slot. Diff then finds the slot again (`internal/diff/helpers_keys.go :: FindKeyPositionFromStatics`) and reads the key there, or hashes the row (`getItemKeyWithPos`). Under the other key rules `getItemKeyWithPos` returns Build's key.
+- A key is made twice when it is one slot. Under key rule 2 Build leaves the key in its slot. Diff then finds the slot again (`internal/diff/helpers_keys.go :: keyPosition`) and reads the key there (`internal/diff/helpers_keys.go :: rowKey`). Step M3b of the roadmap gives each row its key once.
+- A body that is only one `{{range}}` has no slot of its own, and an empty list has no row statics. The browser and Diff each have rules for these two forms. M3b removes them, because that changes the message.
 - The server and the browser disagree on which attributes are keys. `DefaultKeyAttributes` in `internal/keys/generator.go` has eight names, and the client's `KEY_ATTRIBUTES` in `utils/node-key.ts` has two.
-- Nothing compares the two engines on an update. `buildTreeAndTitle` in `template.go` runs html/template each time through `renderHTMLWithData`, and uses that HTML only for the title and for the fallback after a build error.
 
 ### 4. Diff
 
@@ -332,16 +298,16 @@ Diff compares the new tree with the record of what the browser holds, and writes
 
 **Takes** the new tree from Build and the record that Retain stored after the previous update, both `*build.TreeNode` today. **Returns** a patch, today a `*build.TreeNode` that holds only the changed slots, where a list slot holds list ops as `[]interface{}`. It also returns one decision for each rule that fired.
 
-**Where today:** `template.go :: generateDiffBasedTree` calls `internal/diff/compare.go :: Compare`. The list rules are in `internal/diff/list.go :: compareList`.
+**Where today:** `page.go :: Page.diff` calls `internal/diff/compare.go :: Compare`. The list rules are in `internal/diff/list.go :: compareList`.
 
 | Part | Kind | What it does | Where |
 |---|---|---|---|
 | Patch | Value | A tree that holds only the changed slots. A slot holds text, a nested patch, a whole node with its static HTML, or list ops. | `internal/build/types.go :: TreeNode` |
-| Slot rules | Rule | Say what Diff does with one slot of a node. The slot rules below. | `compare.go :: compareSlot` |
-| Statics question | Rule | Answers "does the browser need the static HTML of this node again?" It compares the static HTML and the slot count of the node itself, and asks if only one of the two nodes is a list. A change further down is found in its own slot. | `compare.go :: ownHTMLChanged` |
-| List rules | Rule | Turn an old and a new list into ops, always in this order: removes (`r`), updates (`u`), inserts (`a`, `p`, `i`), reorder (`o`). Or they give up with a reason from the give-up rules below. | `list.go :: compareList`, `removeRows`, `updateRows`, `addRows`, `orderRows` |
-| Row values | Transformer | Writes the values of a changed row for a `u` op. | `list.go :: updateFromRow`, `updateFromHash`, `payload.go :: allValues` |
-| Key reader | Transformer | Reads the key that Build put on each row. | `internal/diff/helpers_keys.go :: getItemKeyWithPos` |
+| Slot rules | Rule | Say what Diff does with one slot of a node. The slot rules below. | `internal/diff/compare.go :: compareSlot` |
+| Statics question | Rule | Answers "does the browser need the static HTML of this node again?" It compares the static HTML and the slot count of the node itself, and asks if only one of the two nodes is a list. A change further down is found in its own slot. | `internal/diff/compare.go :: ownHTMLChanged` |
+| List rules | Rule | Turn an old and a new list into ops, always in this order: removes (`r`), updates (`u`), inserts (`a`, `p`, `i`), reorder (`o`). Or they give up with a reason from the give-up rules below. | `internal/diff/list.go :: compareList`, `removeRows`, `updateRows`, `addRows`, `orderRows` |
+| Row values | Transformer | Writes the values of a changed row for a `u` op. | `internal/diff/list.go :: updateFromRow`, `updateFromHash`, `internal/diff/payload.go :: allValues` |
+| Key reader | Transformer | Reads the key that Build put on each row. | `internal/diff/helpers_keys.go :: rowKey` |
 | Decision | Decision | Names the rule that fired, the slot path and the reason. It exists only with `WithInspect`. | `internal/diff/recorder.go :: Decision` |
 
 **Rules, in order.** The slot rules run for each slot of a node. Diff starts at the root. The two trees come from one template, so they have the same slots. A list is compared with the old value in the same slot.
@@ -376,14 +342,14 @@ With `WithInspect`, `internal/diff/recorder.go :: Recorder` keeps a decision for
 |---|---|---|
 | The patch, applied to the record, gives the new tree. An empty patch means the browser needs no change. | `TestFuzzUpdateParity`, for random templates and the real record. `fuzz_ts_oracle_test.go`, for its fixed templates. The second one keeps its own record and never shrinks a list. | #489 |
 | A give-up sends the whole list and none of the ops built so far. "No change" and "give up" are different answers. | `TestCompare` and `TestCompareManyPlaces`, for both forms of the record. `compareList` returns the ops and a second value, `ok`, so the two answers differ. | #113 |
-| The key in an op is the key in the tree, as html/template wrote it. The client decodes it to find the row on the page. | `TestGetItemKey_IsAsWritten` and `TestRange_EscapedKeys` for the op, and `TestWireFixtures` with the client's `tests/wire-fixtures.test.ts` for the page. `internal/fuzz/invariants/verifier.go :: VerifyKeyStability` checks only that a row keeps its key from one render to the next. | #548, #550, #617 |
+| The key in an op is the key in the tree, as html/template wrote it. The client decodes it to find the row on the page. | `TestRange_EscapedKeys` for the op, and `TestWireFixtures` with the client's `tests/wire-fixtures.test.ts` for the page. `internal/fuzz/invariants/verifier.go :: Verifier.VerifyKeyStability` checks only that a row keeps its key from one render to the next. | #548, #550, #617 |
 | After the ops run, the browser's list holds the new list's keys in the new order. | `TestCompare` for chosen changes, `TestFuzzUpdateParity` for random ones | #622 |
-| Static HTML travels only when the browser lacks it. A `u` op never carries the row statics. | `verifier.go :: VerifyUpdateMinimality`, which checks `u` ops and accepts any whole node in a slot | #81, #84 |
+| Static HTML travels only when the browser lacks it. A `u` op never carries the row statics. | `internal/fuzz/invariants/verifier.go :: Verifier.VerifyAll`, which checks `u` ops and accepts any whole node in a slot | #81, #84 |
 
 **State:** none of its own. Diff reads the record that Retain keeps. The key lookups (`list`) live for one update.
 
 **Not true today:**
-- Five functions each answer part of the statics question: `ownHTMLChanged` for a node, `rowHTMLChanged` for the rows of a list, and `updateFromHash`, `updateFromRow` and `prepareAgainst` for one row. Then `containsUnexplainedStatics` looks for static HTML in the finished `u` op.
+- Five functions each answer part of the statics question: `ownHTMLChanged` for a node, `rowHTMLChanged` for the rows of a list, and `updateFromHash`, `updateFromRow` and `valueAgainst` for one row. Then `holdsHTML` looks for static HTML in the finished `u` op.
 - The two forms of the record give different `u` ops. With full rows, the op has only the changed slots (`updateFromRow`). A hash does not tell which value changed, so for a shrunk list the op has every slot except a key that is the whole value of one slot of the row (`updateFromHash`). So "Mark todo 2 done" resends the unchanged text "Review PR".
 
 ### 5. Encode
@@ -392,17 +358,17 @@ Encode writes one update as JSON bytes: the patch, the page title and the metada
 
 **Takes** the patch (`*build.TreeNode`), the title (`*string`, set only when the page's `<title>` holds a template action and its text is new to the browser) and the metadata (`*send.ResponseMetadata`). **Returns** the message bytes (`[]byte`): one JSON object with the fields `tree`, `meta` and `title`. With `WithInspect`, it also has the field `number`.
 
-**Where today:** `template.go :: func (t *Template) sendResponse`, then `mount.go :: func (h *liveHandler) renderUpdate`, which makes the message of each live update.
+**Where today:** `page.go :: Page.encode`.
 
 | Part | Kind | What it does | Where |
 |---|---|---|---|
-| Patch | Value | The patch from Diff. | `internal/build/types.go :: type TreeNode struct` |
-| Node encoder | Transformer | Writes one node as a JSON object with the wire fields below. | `internal/build/types.go :: func (tn *TreeNode) MarshalJSON` |
-| Statics table | Transformer | Moves repeated static HTML to `S`. An update that marks two todos done carries `[" (done)"]` once. | `internal/send/statics.go :: func InternStatics` |
-| Table order | Transformer | Sorts the table by content, so the same patch always gets the same indexes. | `internal/send/statics.go :: func compareStatics` |
-| Metadata | Value | `success`, `errors`, `action`, `capabilities`, `attributes`. | `internal/send/response.go :: type ResponseMetadata struct` |
-| Message | Value | The object that holds `tree` (the patch), `meta`, `title`, and `number` with `WithInspect`. | `internal/send/response.go :: type UpdateResponse struct` |
-| Message encoder | Transformer | Writes the message as bytes. | `mount.go :: jsonutil.API.Marshal(response)` |
+| Patch | Value | The patch from Diff. | `internal/build/types.go :: TreeNode` |
+| Node encoder | Transformer | Writes one node as a JSON object with the wire fields below. | `internal/build/types.go :: TreeNode.MarshalJSON` |
+| Statics table | Transformer | Moves repeated static HTML to `S`. An update that marks two todos done carries `[" (done)"]` once. | `internal/send/statics.go :: InternStatics` |
+| Table order | Transformer | Sorts the table by content, so the same patch always gets the same indexes. | `internal/send/statics.go :: compareStatics` |
+| Metadata | Value | `success`, `errors`, `action`, `capabilities`, `attributes`. | `internal/send/response.go :: ResponseMetadata` |
+| Message | Value | The object that holds `tree` (the patch), `meta`, `title`, and `number` with `WithInspect`. | `internal/send/response.go :: UpdateResponse` |
+| Message encoder | Transformer | Writes the message as bytes. | `page.go :: Page.encode` |
 
 **Wire fields of a node.** Encode has no rules, because Diff already chose what to send. A node is a JSON object with these fields:
 
@@ -420,47 +386,48 @@ The statics table sends static HTML that repeats within one message once: each s
 |---|---|---|
 | Every `s` index has an entry in the `S` of the same message. | `internal/send/statics_test.go :: TestInternStatics`; `statics_table_test.go :: TestStaticsTable` | none known |
 | The same patch always gets the same table indexes. | `internal/send/statics_test.go :: TestInternStaticsDeterministic` | none known |
-| A slot holds only text, a node, a list or list ops. | `internal/build/types.go :: func isTreeCompatible`, at run time in `SetDynamic`. A node built as a struct literal skips it. | #74 |
+| A slot holds only text, a node, a list or list ops. | nothing at run time. Build puts only these in a slot (`internal/parse/recorder.go :: recorder.fill`). | #74 |
 | Only the wire fields reach the bytes. | nothing. `MarshalJSON` names each field by hand. | none known |
 | Every message has `tree` and `meta`, and `meta.errors` is an object. | nothing | none known |
 
 **State:** none.
 
 **Not true today:**
-- One update is encoded twice and decoded once. `template.go :: func (t *Template) sendResponse` writes the patch as JSON, `mount.go :: func renderUpdateTree` decodes it to a map so that `send.InternStatics` can run, and `mount.go :: func (h *liveHandler) renderUpdate` encodes the message again.
-- The callers of `renderUpdate` fill `meta`, and they disagree. `errors` is `null` and `success` is always `true` in `sendTraced` and in the HTTP page load for JSON (`mount.go :: JS client in HTTP mode`). Three other paths compute both. The rate-limit reply has its own `UpdateResponse{` literal, with `success` set to `false` and one fixed error.
-- The node encoder decides. `internal/build/types.go :: func (tn *TreeNode) MarshalJSON` drops a `nil` slot because `nil` means "unchanged", writes a list's row statics over the node's own `s`, and leaves out `d` for a shrunk list.
-- A second encoder exists. Diff writes list update payloads with `internal/build/types.go :: func (tn *TreeNode) ToMap`, called from `internal/diff/list.go :: func updateFromRow`, and it emits no row statics. The oracle tests encode with their own copy, `fuzz_ts_oracle_test.go :: func onTheWire`.
-- The statics table works on decoded JSON, not on the patch. `internal/send/statics.go :: func InternStatics` treats every field `s` that holds an array of strings as statics, and it skips a typed `[]string` without an error.
-- The bytes carry `<` as `\u003c`. On the live wire the last encode decides this: `renderUpdate` calls `jsonutil.API.Marshal`, which escapes HTML. `MarshalJSON` escapes too (`return jsonutil.API.Marshal(result)`), but `renderUpdateTree` decodes its output first, so that escape reaches only a caller of `ExecuteUpdates`.
+- One update is encoded twice and decoded once. `page.go :: Page.encode` writes the patch as JSON, decodes it to a map so that `send.InternStatics` can run, and encodes the message again.
+- The callers of `Page.update` fill `meta`, and they disagree: `success` is always `true` in `mount.go :: liveHandler.sendTraced`. The rate-limit reply has its own `UpdateResponse{` literal, with `success` set to `false` and one fixed error.
+- The node encoder decides. `internal/build/types.go :: TreeNode.MarshalJSON` drops a `nil` slot because `nil` means "unchanged", writes a list's row statics over the node's own `s`, and leaves out `d` for a shrunk list.
+- A second encoder exists. Diff writes list update payloads with `internal/build/types.go :: TreeNode.ToMap`, called from `internal/diff/list.go :: updateFromRow`, and it emits no row statics. 
+- The statics table works on decoded JSON, not on the patch. `internal/send/statics.go :: InternStatics` treats every field `s` that holds an array of strings as statics, and it skips a typed `[]string` without an error.
+- The bytes carry `<` as `\u003c`, because `jsonutil.API.Marshal` escapes HTML.
 
 ### 6. Retain
 
 Retain makes the new tree the record. To use less memory, it then shrinks each list whose rows all have one shape: it keeps the keys and one hash for each row, and drops the rows.
 
-**Takes** the new tree from Build (`*build.TreeNode`), once Encode has written the patch. **Returns** nothing. It replaces the record, today the field `Template.lastTree` (`*build.TreeNode`), where a shrunk list holds a `*build.RangeStreamState`.
+**Takes** the new tree from Build, the patch from Diff and the title, once Encode has written the message. **Returns** nothing. It replaces the record, the field `copy` of a `Page`, where a shrunk list holds a `*build.RangeStreamState`.
 
-**Where today:** `template.go :: generateInitialTreeWithoutRegistry` (`t.lastTree = tree`), `template.go :: generateDiffBasedTree` (`t.lastTree = newTree`), `template.go :: buildTreeAndTitle` (`diff.TransitionToStreamMode(t.lastTree)`), and `internal/diff/transition.go :: TransitionToStreamMode`.
+**Where today:** `page.go :: Page.retain`, the last call in `page.go :: Page.update`.
+
+A `Page` is what the server keeps for one page of one browser: the record, the title, the uploads and the pending flag. Everything else is in the `Template`, which all sessions share.
 
 | Part | Kind | What it does | Where |
 |---|---|---|---|
-| Record | State | The tree the server believes the browser holds. One for each WebSocket connection. | `template.go`, field `lastTree` |
-| Store rules | Rule | Decide when the record moves forward. | `template.go :: generateInitialTreeWithoutRegistry`, `generateDiffBasedTree` |
-| Shrink walk | Transformer | Visits every list it can reach through slots. It never enters a list's rows. | `transition.go :: TransitionToStreamMode` |
-| Shrink rules | Rule | Decide which lists shrink. | `transition.go :: keepRule` |
+| Record | State | The tree the server believes the browser holds. One for each `Page`. | `page.go :: Page` |
+| Store rules | Rule | Decide when the record moves forward. | `page.go :: Page.retain` |
+| Shrink walk | Transformer | Visits every list it can reach through slots. It never enters a list's rows. | `internal/diff/transition.go :: TransitionToStreamMode` |
+| Shrink rules | Rule | Decide which lists shrink. | `internal/diff/transition.go :: keepRule` |
 | Shrunk list | Value | Keys in order, one hash of each row's values, the rows' shared fingerprint, and the row shape. The code calls the row shape the exemplar. | `internal/build/types.go :: RangeStreamState` |
-| Row shape | Transformer | Copies one row's shape (static HTML and nested nodes) and drops its values. Diff compares a changed row with it. | `transition.go :: exemplarShape` |
-| Shrunk test | Rule | A list counts as shrunk when its rows are nil and its `StreamState` is set. The node encoder then leaves out `d`. Diff reads `StreamState` itself to know which form the old rows have. | `types.go :: IsStreamMode` |
+| Row shape | Transformer | Copies one row's shape (static HTML and nested nodes) and drops its values. Diff compares a changed row with it. | `internal/diff/transition.go :: exemplarShape` |
+| Shrunk test | Rule | A list counts as shrunk when its rows are nil and its `StreamState` is set. The node encoder then leaves out `d`. Diff reads `StreamState` itself to know which form the old rows have. | `internal/build/types.go :: RangeData.IsStreamMode` |
 
 **Rules, in order.**
 
 *Store rules: when the record moves forward.*
 
-1. When the first Build fails: store the tree cut from the rendered HTML, and treat the next update as a first render. (`generateInitialTreeWithoutRegistry`)
-2. When this is the first render: store the full tree. (`generateInitialTreeWithoutRegistry`)
-3. When html/template or a later Build fails: keep the old record and send nothing. (`buildTreeAndTitle`, `generateDiffBasedTree`)
-4. When the patch is empty: keep the old record. (`generateDiffBasedTree`)
-5. Otherwise: replace the record with the new tree. (`generateDiffBasedTree`)
+1. When Build or Encode fails: keep the old record and send nothing. The next message has all changes.
+2. When this is the first update: store the full tree.
+3. When the patch is empty: keep the old record.
+4. Otherwise: replace the record with the new tree.
 
 *Shrink rules: which lists shrink.* All of them are in `keepRule`, and `keepSmall` does the work.
 
@@ -475,21 +442,19 @@ In the running example, both todos have the same shape after the first render, s
 
 | Promise | Checked today by | Broke before in |
 |---|---|---|
-| The record equals the tree the browser holds. | nothing | none known |
+| The record equals the tree the browser holds. | The browser sends its tree back with `WithInspect`, and the check of Merge compares the two. Nothing in an app with users. | none known |
 | A shrunk list has one hash for each key, in render order. | `TestTransitionToStreamMode_HomogeneousFires` checks both counts and the order of the hashes. `TestTransitionToStreamMode_RootRangeFires` checks the order of the keys. | none known |
 | Shrinking never touches a list inside a row, or a list whose rows hold lists. | `TestTransitionToStreamMode_NestedRangesNotTransitioned` | none known |
-| While a list stays shrunk, every row in the browser has the kept row shape. | `TestExemplarShape`, `TestPrepareAgainst`, `TestRangeItemFlipAllThenOne` | none known |
-| Shrinking runs only after the tree's bytes were written. | nothing; one comment in `template.go :: buildTreeAndTitle` states it | none known |
+| While a list stays shrunk, every row in the browser has the kept row shape. | `TestExemplarShape`, `TestValueAgainst`, `TestRangeItemFlipAllThenOne` | none known |
+| Shrinking runs only after the tree's bytes were written. | the order of the calls in `Page.update`, the only path of an update (`TestUpdateIsTheOnlyPath`) | none known |
 
-**State:** the record (`Template.lastTree`), the first-render switch (`Template.hasInitialTree`), a `RangeStreamState` inside each shrunk list, and a cached fingerprint on every node (`GetStructureFingerprint`).
+**State:** the record and the title, a `RangeStreamState` inside each shrunk list, and a cached fingerprint on every node (`GetStructureFingerprint`).
 
 **Not true today:**
-- Retain is not a stage in the code. Two assignments in `template.go` (`t.lastTree = tree`, `t.lastTree = newTree`) and `transition.go :: TransitionToStreamMode` do its work.
-- Shrinking runs at the start of the next update, not after Encode. The stored tree is the same pointer as the tree Encode writes (`t.lastTree = tree`, then `return tree`), so `buildTreeAndTitle` delays `diff.TransitionToStreamMode(t.lastTree)` until the bytes are out.
-- The record moves forward before Encode and Send, inside the Diff function (`generateDiffBasedTree`, `t.lastTree = newTree`). When the bytes never arrive, the record is ahead of the browser and nothing notices.
+- The record moves forward before Send. When the bytes never arrive, the record is ahead of the browser. Send then closes the connection, and the browser starts from a first message.
 - The record is the last tree Build made. Nothing applies the patch to it, so no test can compare "record plus patch" with the new tree.
 - Shrinking is redone on every update. Each new tree arrives with whole rows, so `keepRule` walks every row of every list again.
-- A shrunk list never equals a new list that has rows (`internal/diff/helpers_compare.go :: TreeNodeEqual`, the `rangeItemsEqual` test). So Diff's "equal" rule never fires for a shrunk list or for the nodes above it.
+- A shrunk list never equals a new list that has rows (`internal/diff/helpers_compare.go :: TreeNodeEqual`). So Diff's "equal" rule never fires for a shrunk list or for the nodes above it.
 
 ### 7. Send
 
@@ -497,17 +462,17 @@ Send hands the message bytes to the browser, as a WebSocket frame or as an HTTP 
 
 **Takes** the message bytes (`[]byte`) and a transport: a `*session.Connection` or an `http.ResponseWriter`. **Returns** an `error`. The bytes leave unchanged.
 
-**Where today:** `internal/session/registry.go :: func (c *Connection) Send` for a WebSocket, `mount.go :: func (h *liveHandler) writeUpdate` for an HTTP response.
+**Where today:** `internal/session/registry.go :: Connection.Send` for a WebSocket, `mount.go :: writeUpdate` for an HTTP response.
 
 | Part | Kind | What it does | Where |
 |---|---|---|---|
-| Send queue | State | Holds a connection's messages until the write pump takes them. It has room for 50 by default. | `internal/session/registry.go :: sendChan` |
-| Queue rules | Rule | Accept the bytes, or refuse them and close the connection. | `internal/session/registry.go :: func (c *Connection) Send` |
+| Send queue | State | Holds a connection's messages until the write pump takes them. It has room for 50 by default. | `internal/session/registry.go :: Connection` |
+| Queue rules | Rule | Accept the bytes, or refuse them and close the connection. | `internal/session/registry.go :: Connection.Send` |
 | Send error | Decision | Names the rule that refused the bytes: `ErrConnectionClosed` or `ErrClientTooSlow`. | `internal/session/registry.go :: ErrClientTooSlow` |
-| Write pump | Transformer | Writes each queued message as one frame of the type it was queued with, in queue order. An update is a text frame. One runs for each connection. | `internal/session/registry.go :: func (c *Connection) writePump` |
-| HTTP writer | Transformer | Writes the message as a response body with `Content-Type: application/json`. | `mount.go :: func (h *liveHandler) writeUpdate` |
-| Payload meter | Meter | A meter reads the outgoing bytes to count them and changes nothing. This one counts each message and its size. | `mount.go :: func (h *liveHandler) renderUpdate` |
-| Side messages | Value | Messages that share the socket and skip stages 2 to 6, such as `{"pong":true}` and upload replies. | `action.go :: var pongMessage` |
+| Write pump | Transformer | Writes each queued message as one frame of the type it was queued with, in queue order. An update is a text frame. One runs for each connection. | `internal/session/registry.go :: Connection.writePump` |
+| HTTP writer | Transformer | Writes the message as a response body with `Content-Type: application/json`. | `mount.go :: writeUpdate` |
+| Payload meter | Meter | A meter reads the outgoing bytes to count them and changes nothing. This one counts each message and its size. | `page.go :: Page.encode` |
+| Side messages | Value | Messages that share the socket and skip stages 2 to 6, such as `{"pong":true}` and upload replies. | `action.go :: pongMessage` |
 
 **Rules, in order.** They decide what happens to the bytes. Rules 1 to 4 run when the bytes are handed over. Rule 5 runs later, in the write pump.
 
@@ -529,11 +494,10 @@ Today's code reports rules 2 and 4 as a named error, and rules 4 and 5 as a metr
 **State:** the send queue, one for each WebSocket connection. An HTTP response keeps nothing.
 
 **Not true today:**
-- The transport is chosen before stage 2, and each transport keeps its own record. A WebSocket update renders on `conn.Template`; an HTTP action renders on a template cached for the session group, which is all tabs that share one browser session (`mount.go :: type httpTemplateCacheEntry struct`). The client posts over HTTP while its socket is not open (the client's `livetemplate-client.ts :: WebSocket not ready (state:`), so one browser tree can get patches made against two records.
-- The bytes are not fully the same on each transport. `renderUpdate` makes them for both, and `writeUpdate` adds a newline for HTTP.
-- A failure after the record changed can leave the connection open. An encode error sends nothing (`mount.go :: "failed to marshal response: %w"`), and an update that the server starts by itself, when it fails to encode, only logs the error and goes on (`mount.go :: "sendUpdate failed during dispatched action"`). A render that fails leaves the record as it was. The record is then one update ahead of the browser.
-- Send does not live in `internal/send`. Most of that package reads inbound actions (`internal/send/message.go :: func ParseActionFromHTTP`), and its one function that sends, `WriteUpdateToWebSocket`, only calls `Send`. `sendUpdate` skips it.
-- The rate-limit reply reuses the update message with `tree` set to `null` (`mount.go :: "_rate_limit"`). Side messages have no common type field, so the client tells them apart by their fields (the client's `livetemplate-client.ts :: private handleWebSocketPayload`).
+- The transport is chosen before stage 2, and each transport keeps its own record. Each WebSocket connection has a `Page`; an HTTP action uses a `Page` that all tabs of one browser session share (`mount.go :: httpPage`). The client posts over HTTP while its socket is not open (the client's `livetemplate-client.ts :: WebSocket not ready (state:`), so one browser tree can get patches made against two records.
+- The bytes are not fully the same on each transport. `Page.update` makes them for both, and `writeUpdate` adds a newline for HTTP.
+- Send does not live in `internal/send`. Most of that package reads inbound actions (`internal/send/message.go :: ParseActionFromHTTP`), and its one function that sends, `WriteUpdateToWebSocket`, only calls `Send`. `sendUpdate` skips it.
+- The rate-limit reply reuses the update message with `tree` set to `null` (`mount.go :: liveHandler.handleWebSocket`). Side messages have no common type field, so the client tells them apart by their fields (the client's `livetemplate-client.ts :: private handleWebSocketPayload`).
 
 ### 8. Decode
 
@@ -772,7 +736,7 @@ When the message has a title, `applyServerResponse` sets `document.title` last, 
 - Morph rule 4 ignores `data-lvt-force-update` from the server, so the server cannot change the field that has the focus. `shouldSkipUpdate` looks for the attribute on the live element, and the client removes it there after each morph. Run in jsdom. Anchor: `dom/focus-manager.ts :: shouldSkipUpdate`.
 - A removed element gets different hooks on each path. `fireHookOnSubtree` runs `lvt-destroyed` on every descendant, and `discard` and morphdom run it on the removed node and its keyed descendants only. Anchor: `state/range-dom-applier.ts :: fireHookOnSubtree`; `state/frame-morph.ts :: discard`.
 - For a list that is alone in its element, the remembered rows are all the children of that element (`wholeContainer`, `changedByPage`). They include rows that the page made, and they can lack rows that the page removed.
-- `canApplyTargeted` reads an `sm` field of the list for in-place rules 4 and 5 (`if (rangeStructure.sm && typeof rangeStructure.sm === "object")`). No server code writes that field: `internal/build/types.go :: TreeNode.UnmarshalJSON` only skips it (`case "sm":`).
+- `canApplyTargeted` reads an `sm` field of the list for in-place rules 4 and 5 (`if (rangeStructure.sm && typeof rangeStructure.sm === "object")`). No server code writes that field.
 
 ## From the page back to the server
 
@@ -784,7 +748,7 @@ Events turns something the user does in the page into an action message, and on 
 
 **Takes** a browser event (`Event`) and the live page inside the wrapper. The event carries its type, its target, and for some types a key or the clicked submit button. Events also takes one fact from [Connection](#b-connection): whether a transport is chosen. A transport is the way messages travel: the WebSocket, or HTTP posts when no socket opens. **Returns** an action message, a JSON object `{action, data, submitter?}`, handed to the Connection stage through `send`. `action` is the name, `data` holds the values, and `submitter` names the clicked submit button. It also returns one decision for each event: which rule sent, held or dropped it. Today the message is an untyped object (`const message: any = { action, data: {} }`), and no decision exists.
 
-**Where today:** `dom/event-delegation.ts :: setupEventDelegation` and `setupWindowEventDelegation`; `livetemplate-client.ts :: parseValue` and `send`; `state/form-lifecycle-manager.ts :: setActiveSubmission`; `state/change-auto-wirer.ts :: wireElements`; `attribute-registry.ts :: registerAttribute`. The server half is `mount.go :: handleWebSocket` (the loop labelled `eventLoop:`) and `handleHTTP`, then `dispatch.go :: DispatchWithState`.
+**Where today:** `dom/event-delegation.ts :: setupEventDelegation` and `setupWindowEventDelegation`; `livetemplate-client.ts :: parseValue` and `send`; `state/form-lifecycle-manager.ts :: setActiveSubmission`; `state/change-auto-wirer.ts :: wireElements`; `attribute-registry.ts :: registerAttribute`. The server half is `mount.go :: liveHandler.handleWebSocket` (the loop labelled `eventLoop:`) and `handleHTTP`, then `dispatch.go :: DispatchWithState`.
 
 This markup has a form, a button outside a form and a row that names an action:
 
@@ -904,16 +868,16 @@ A field found through its `value` or its text listens for `input`. A checkbox or
 
 **Takes** the message bytes: a WebSocket text frame, or the body of an HTTP POST as JSON, as a URL-encoded form or as a multipart form. **Returns** the session's state after the call, the field errors and the pending flag. [Data](#2-data) takes all three.
 
-**Where today:** `internal/send/message.go :: ParseActionFromWebSocket` and `ParseActionFromHTTP`; `action.go :: applyDefaultAction` and `resolveSubmitButton`; `mount.go :: dispatchFromClient` and `guardAction`; `dispatch.go :: DispatchWithState`; `action.go :: Bind` and `bind_coerce.go :: coerceForBind`.
+**Where today:** `internal/send/message.go :: ParseActionFromWebSocket` and `ParseActionFromHTTP`; `action.go :: applyDefaultAction` and `resolveSubmitButton`; `mount.go :: liveHandler.dispatchFromClient` and `guardAction`; `dispatch.go :: DispatchWithState`; `action.go :: ActionData.Bind` and `bind_coerce.go :: coerceForBind`.
 
 | Part | Kind | What it does | Where |
 |---|---|---|---|
 | Message reader | Transformer | Turns the bytes into `ActionMessage {Action, Submitter, Data}`. A JSON number becomes a `float64`. | `internal/send/message.go :: ParseActionFromWebSocket`, `ParseActionFromHTTP`, `parseURLEncodedForm`, `parseMultipartForm` |
-| Message rules | Rule | Sort a WebSocket message into refused, ping, upload, navigate or action. | `mount.go :: handleWebSocket` |
+| Message rules | Rule | Sort a WebSocket message into refused, ping, upload, navigate or action. | `mount.go :: liveHandler.handleWebSocket` |
 | Name rules | Rule | Pick the method for an action name. | `action.go :: applyDefaultAction`; `dispatch.go :: methodNameToActions`, `buildMethodCacheNewSignature` |
-| Action guard | Rule | The app's own check, run before each action a client sends. | `mount.go :: dispatchFromClient`, `guardAction`; set with `WithActionGuard` |
+| Action guard | Rule | The app's own check, run before each action a client sends. | `mount.go :: liveHandler.dispatchFromClient`, `guardAction`; set with `WithActionGuard` |
 | Call | Transformer | Calls `Method(state, ctx)` and returns the new state and an error. | `dispatch.go :: DispatchWithState` |
-| Typed reads | Transformer | Give a method the values of `data` as Go types. | `action.go :: Bind`, `GetStringOk`, `GetIntOk`, `GetFloatOk`, `GetBoolOk`; `bind_coerce.go :: coerceForBind` |
+| Typed reads | Transformer | Give a method the values of `data` as Go types. | `action.go :: ActionData.Bind`, `GetStringOk`, `GetIntOk`, `GetFloatOk`, `GetBoolOk`; `bind_coerce.go :: coerceForBind` |
 | Method table | State | For each controller and state type, the action names and their methods. It is a cache. | `dispatch.go :: methodCacheNewSignature` |
 
 *Message rules: what the server does with one WebSocket message.* The first match wins.
@@ -940,9 +904,9 @@ A field found through its `value` or its text listens for `input`. A checkbox or
 4. When the method returns any other error: keep the state and store the error under `_general`.
 5. Otherwise: the returned state becomes the session's state.
 
-On a WebSocket and on an HTTP JSON post the server then renders (`renderUpdateTree`), and [Data](#2-data) begins. A plain form post gets a redirect, or the full page when there are errors.
+On a WebSocket and on an HTTP JSON post the server then renders (`Page.update`), and [Data](#2-data) begins. A plain form post gets a redirect, or the full page when there are errors.
 
-An action that `Publish` or `TriggerAction` starts skips the message rules and run rule 1. When its method returns an error, the server keeps the state, stores no error and sends nothing (`mount.go :: handleDispatchedAction`).
+An action that `Publish` or `TriggerAction` starts skips the message rules and run rule 1. When its method returns an error, the server keeps the state, stores no error and sends nothing (`mount.go :: liveHandler.handleDispatchedAction`).
 
 *Read rules: how a method reads `data`.* They exist because one field arrives as different JSON types: a number or a string from the client's value rules, and always a string from a plain form post.
 
@@ -999,7 +963,7 @@ An action that `Publish` or `TriggerAction` starts skips the message rules and r
 - An action with no method is silent. The server stores no error and writes no log, and the reply says `success: true` (`if !errors.Is(actionErr, ErrMethodNotFound)`). So a wrong name in `lvt-on:click` runs nothing, and a form's `lvt:success` fires.
 - The client's rate limiter and the server's rate limit know nothing of each other. [Decode](#8-decode) says what happens to the server's `_rate_limit` reply.
 - `lvt:pending` is dispatched before the redaction runs, so a listener reads the raw value of a `data-lvt-redact` field in the event's `detail` (`const handleAction`).
-- A render that fails on a WebSocket sends no reply, so a waiting form stays locked until the next message or a disconnect (`mount.go :: handleWebSocket`). Read, not run.
+- A render that fails on a WebSocket sends no reply, so a waiting form stays locked until the next message or a disconnect (`mount.go :: liveHandler.handleWebSocket`). Read, not run.
 
 ### B. Connection
 
@@ -1007,12 +971,12 @@ Connection carries every message between the browser and the server, in both dir
 
 **Takes** in the browser: the wrapper (`Element`) with the attributes the server wrote, outgoing messages from the Events stage (`{action, data}`, typed `any` today) and events. The events are socket open, close and message, timers, `visibilitychange`, `pageshow`, `online`, link clicks and `popstate`. On the server it takes an `*http.Request`: a probe (the HEAD request that asks if the handler takes WebSocket), a page load, an action or a WebSocket upgrade. **Returns** in the browser: message text for [Decode](#8-decode) from either transport, each outgoing message to the server once, and one Decision for each change of state. On the server it returns the first page as HTML, or a registered `*session.Connection` whose first tree is in the queue of [Send](#7-send). Today no single value holds the state, and no Decision exists.
 
-**Where today:** in the browser, `livetemplate-client.ts :: autoInit`, `connect`, `send`, `performVisibilityReconnect` and `disconnect`; `transport/websocket.ts :: WebSocketManager.connect`; `dom/link-interceptor.ts :: navigate`, then `livetemplate-client.ts :: handleNavigationResponse`. On the server, `mount.go :: ServeHTTP`, `handleHTTP` and `handleWebSocket`; `internal/session/registry.go :: Register`. Files that end in `.ts` are in the client, and files that end in `.go` are in core.
+**Where today:** in the browser, `livetemplate-client.ts :: autoInit`, `connect`, `send`, `performVisibilityReconnect` and `disconnect`; `transport/websocket.ts :: WebSocketManager.connect`; `dom/link-interceptor.ts :: navigate`, then `livetemplate-client.ts :: handleNavigationResponse`. On the server, `mount.go :: liveHandler.ServeHTTP`, `handleHTTP` and `handleWebSocket`; `internal/session/registry.go :: ConnectionRegistry.Register`. Files that end in `.ts` are in the client, and files that end in `.go` are in core.
 
 | Part | Kind | What it does | Where |
 |---|---|---|---|
 | Connection state | State | One value with six named states. It says where a message goes now. | Not one value today. Five fields and the socket's `readyState` spell it, as the state table below shows. A sixth, `isInitialized`, marks the first message. |
-| Wrapper attributes | Value | What the client knows before it connects. The server writes `data-lvt-id` and, unless loading is turned off, `data-lvt-loading="true"`. The page author may add `data-lvt-heartbeat-ms`, `data-lvt-loading-debounce-ms` and `data-lvt-debug`, on the wrapper or on `<body>`. | `template.go :: parseInternal`, `internal/build/wrapper.go :: InjectWrapperDiv`; read in `livetemplate-client.ts :: autoInit` |
+| Wrapper attributes | Value | What the client knows before it connects. The server writes `data-lvt-id` and, unless loading is turned off, `data-lvt-loading="true"`. The page author may add `data-lvt-heartbeat-ms`, `data-lvt-loading-debounce-ms` and `data-lvt-debug`, on the wrapper or on `<body>`. | `template.go :: Template.compile`; read in `livetemplate-client.ts :: autoInit` |
 | First-load lock | Rule | Shows the loading bar and disables every input, textarea, select and button inside a form in the wrapper, from the start of the script until the first message. It runs when the wrapper has `data-lvt-loading="true"`. | `autoInit`, `dom/loading-indicator.ts :: show`, `dom/form-disabler.ts :: disable`; released in `livetemplate-client.ts :: handleWebSocketPayload` |
 | Transport choice | Rule | Picks WebSocket or HTTP and gives the reason. | `transport/websocket.ts :: WebSocketManager.connect`, `checkWebSocketAvailability`, `fetchInitialState` |
 | Early queue | State | Holds the messages sent while a transport is being chosen. They leave in order once the choice is made. | `livetemplate-client.ts`, field `pendingSends`; `flushPendingSends` |
@@ -1028,13 +992,13 @@ Connection carries every message between the browser and the server, in both dir
 | Loading bar | State | The bar of the first-load lock. When the page sets `data-lvt-loading-debounce-ms`, the bar also shows while an action waits: it counts `lvt:pending` up and `lvt:updated` down. | `dom/loading-indicator.ts :: show`, `hide`, `enablePerActionIndicator` |
 | Teardown | Rule | Undoes what connect set up and returns to `idle`. | `livetemplate-client.ts :: disconnect` |
 | Transition | Decision | Names the state left, the event and the state entered. | Not in the code today. Three events (`lvt:connected`, `lvt:disconnected`, `lvt:reconnected`) and log lines stand in for it. |
-| WebSocket header | Value | Tells the probe whether this handler takes WebSocket upgrades. The server writes `X-LiveTemplate-WebSocket` on every HTTP response. The upgrade handshake does not carry it. | `mount.go :: ServeHTTP` |
-| Session | State | Who sent the request and which session group it belongs to. A session group is the set of requests that share stored state: by default all tabs of one browser. An anonymous group travels in the `livetemplate-id` cookie. A signed-in user's group comes from the identity. | `mount.go :: handleHTTP` and `handleWebSocket` (`Authenticator.Identify`, `GetSessionGroup`), `setCookieIfNew` |
-| HTTP handler | Rule | Answers a probe with headers only, a GET with the first page or the first tree, and a POST with an action reply. Mount is the controller method that loads the state for a request. It runs before the page and before each action. OnConnect is the controller method that runs once for each new WebSocket connection. | `mount.go :: handleHTTP` |
-| Connection set-up | Rule | Turns an upgrade request into a registered connection with its own template copy, its state and its first tree. | `mount.go :: handleWebSocket` |
-| Registry | State | Every open connection, found by session group, by user and by topic. Registering makes the connection's send queue and starts its write pump. | `internal/session/registry.go :: Register`, `Unregister` |
-| Parked messages | State | The flash messages and field errors that an HTTP response showed. They wait up to 10 seconds for the page's connect, so the first tree shows them too. | `mount.go :: parkPendingMessages`, `takePendingMessages` |
-| Read pump and event loop | Rule | Read one frame at a time and run it: a ping, an upload message, `__navigate__` or an action. | `mount.go :: handleWebSocket` (`readChan`, `eventLoop:`) |
+| WebSocket header | Value | Tells the probe whether this handler takes WebSocket upgrades. The server writes `X-LiveTemplate-WebSocket` on every HTTP response. The upgrade handshake does not carry it. | `mount.go :: liveHandler.ServeHTTP` |
+| Session | State | Who sent the request and which session group it belongs to. A session group is the set of requests that share stored state: by default all tabs of one browser. An anonymous group travels in the `livetemplate-id` cookie. A signed-in user's group comes from the identity. | `mount.go :: liveHandler.handleHTTP` and `handleWebSocket` (`Authenticator.Identify`, `GetSessionGroup`), `setCookieIfNew` |
+| HTTP handler | Rule | Answers a probe with headers only, a GET with the first page or the first tree, and a POST with an action reply. Mount is the controller method that loads the state for a request. It runs before the page and before each action. OnConnect is the controller method that runs once for each new WebSocket connection. | `mount.go :: liveHandler.handleHTTP` |
+| Connection set-up | Rule | Turns an upgrade request into a registered connection with its own template copy, its state and its first tree. | `mount.go :: liveHandler.handleWebSocket` |
+| Registry | State | Every open connection, found by session group, by user and by topic. Registering makes the connection's send queue and starts its write pump. | `internal/session/registry.go :: ConnectionRegistry.Register`, `Unregister` |
+| Parked messages | State | The flash messages and field errors that an HTTP response showed. They wait up to 10 seconds for the page's connect, so the first tree shows them too. | `mount.go :: liveHandler.parkPendingMessages`, `takePendingMessages` |
+| Read pump and event loop | Rule | Read one frame at a time and run it: a ping, an upload message, `__navigate__` or an action. | `mount.go :: liveHandler.handleWebSocket` (`readChan`, `eventLoop:`) |
 
 **The connection state.** The client is in one of six states. The state names are this page's own: no code uses them today.
 
@@ -1134,7 +1098,7 @@ Back and forward (`popstate`) enter at rule 4 and never take rule 5. Rules 4, 5 
 2. When `Identify` fails: answer 401. When `GetSessionGroup` fails: answer 500.
 3. When the connection limit is reached: answer 503, `Service at capacity, please try again later`.
 4. Upgrade the request, with the session cookie in the handshake.
-5. Copy the template (`Clone`), so that this connection has its own empty record.
+5. Make a `Page`, so that this connection has its own empty record.
 6. When the session group has stored `lvt:"persist"` fields: start from them and call the connect a reconnect. Otherwise start from fresh state.
 7. Register the connection. Every later exit unregisters it and closes the socket.
 8. Take the messages that an HTTP response parked for this session group.
@@ -1195,21 +1159,20 @@ After rules 6 and 7 the loop renders, and the reply carries the action's name in
 - A page swap leaves out what only `autoInit` does. `disconnect` turns the per-action loading bar off and only `autoInit` turns it on. The swap copies `data-lvt-id` and no other wrapper attribute, so the first-load lock does not run for the new page.
 - `autoInit` connects the first `[data-lvt-id]` on the page and no other.
 - Five places choose a transport for an outgoing message: `send`, the submit branch of `dom/event-delegation.ts :: setupEventDelegation`, `sendNavigate`, `heartbeatTick` and `dispatchUpload`. They test readiness in different ways. `send` tests `useHTTP` and then `readyState`. `canSendNavigate` and the upload path test `!useHTTP && readyState === 1`. `sendNavigate` tests `readyState` alone.
-- In HTTP mode the server renders the first tree on a template copy that it then drops (`mount.go :: JS client in HTTP mode`). Action replies render on another copy, kept for the session group. [Send](#7-send) lists what follows from one record for each transport.
+- In HTTP mode the server makes the first tree with a `Page` that it then drops (`mount.go :: liveHandler.handleHTTP`). Action replies use another `Page`, kept for the session group. [Send](#7-send) lists what follows from one record for each transport.
 - A first-tree GET that fails only logs `Failed to fetch initial state`. No first message arrives, so the first-load lock stays on (`transport/websocket.ts :: fetchInitialState`). Read, not run.
 - No code path removes the `popstate` listener (`dom/link-interceptor.ts :: setup`). After `disconnect()` a back or forward step still fetches the page and connects again. Read, not run.
 - In `http` the client dispatches no `lvt:connected` and starts no heartbeat. Both run only when a socket opens.
 
 ## What apps work around
 
-Three apps are built on LiveTemplate: handcar, tinkerdown and the docs site. Each carries code or written rules for something the stages above do not give them. The steps in [What to change](#what-to-change) cover the first two rows. The other four have no step yet.
+Three apps are built on LiveTemplate: handcar, tinkerdown and the docs site. Each carries code or written rules for something the stages above do not give them. The steps in [What to change](#what-to-change) cover the first two rows. The other three have no step yet.
 
 | What an app cannot do | What the app does today | Where it belongs |
 |---|---|---|
 | See why an update had its size | Reads socket frames by hand, and keeps its own byte budget for each step of a test | Diff and Encode: step 4 |
 | Trust that the page matches the state | Keeps tests that guard framework behaviour | Every stage: step 1 |
 | Send the browser a one-time message, or read the reply to an action | Adds counter fields to state and reads them from attributes | Send, Decode and Events |
-| Call a method with an argument in a template | Writes one method with no argument for each value, and a map for each lookup | Data |
 | Use one stage without the rest | Copies the event layer and the connection code | Events and Connection |
 | Know that the client matches the server | Pins both by hand, with no check when they differ | Connection |
 
@@ -1223,13 +1186,13 @@ Twelve steps bring the code in line with this page. Each step makes some of the 
 |---|---|---|---|
 | 1 | Done in M1 (`TestFuzzUpdateParity`). Add one comparison test: a random template and a sequence of states, html/template's output on one side, the page after the client patches it on the other. It runs through the real update function, with Retain and Encode. The template generator learns the shapes that broke: a page that is only a list, a list with `{{else}}`, an empty list, keys with `"` and `&`, rows without keys, lists in lists, two lists in one slot. | "The two engines agree" and "record plus patch gives the new tree", for every stage at once | #542, #555, #619, #621, #550, and the three bugs found while this page was written |
 | 2 | Delete code that no update reaches: the client rules for fields the server never writes, listed under Render and Patch DOM. | Fewer rules to read | |
-| 3 | Put stages 2 to 6 in one function, in order, and make every test and fuzz loop call it. | The stage order is one function to read | |
-| 4 | Make every rule return a decision. The list rules return a named reason when they give up. The client keeps the reason it already computes. | A test or a tool can ask why something was sent | #557, #560 |
-| 5 | Cut the live region once, in Compile. | Compile: the first page and the update program agree on the live region | #435, #540, #563, #599 |
-| 6 | Make each row's key once, in Build, and send it as written: the text that stands in the attribute, with no decoding on the server. The browser compares keys in its tree as plain text and decodes a key only where it looks up a row in the page, with its own parser. Keep one list of key attributes for server and client. | Build: a row's key is the text as written, and keys in one list differ. Merge: two keys are equal when their text is equal | #548, #550, #617 |
-| 7 | Fix each template body's static HTML and slot count in Compile. Build fills them. The two cases that break "one slot each" go, which changes the wire format. | Compile and Build: slot count depends on the template, never on the data | #542, #555, #619, #621 |
+| 3 | Done in M3a (`page.go :: Page.update`). Put stages 2 to 6 in one function, in order, and make every test and fuzz loop call it. | The stage order is one function to read | |
+| 4 | Done in M2 for the server and the client's list rules. Make every rule return a decision. The list rules return a named reason when they give up. The client keeps the reason it already computes. | A test or a tool can ask why something was sent | #557, #560 |
+| 5 | Done in M3a. Cut the live region once, in Compile. | Compile: the first page and an update agree on the live region | #435, #540, #563, #599 |
+| 6 | Partly done in M1: a message has the key as written. M3b does the rest. Make each row's key once, in Build, and send it as written: the text that stands in the attribute, with no decoding on the server. The browser compares keys in its tree as plain text and decodes a key only where it looks up a row in the page, with its own parser. Keep one list of key attributes for server and client. | Build: a row's key is the text as written, and keys in one list differ. Merge: two keys are equal when their text is equal | #548, #550, #617 |
+| 7 | Done in M3a, but for the two cases, which M3b removes. Fix each template body's static HTML and slot count in Compile. Build fills them. The two cases that break "one slot each" go: a body that is only one list, and an empty list without row statics. This changes the wire format. | Compile and Build: slot count depends on the template, never on the data | #542, #555, #619, #621 |
 | 8 | Give the record its own type, add a Go function that applies a patch to it, and answer the statics question in one function. A test, and dev mode, check after each update that the record with the patch applied equals the new tree. | Diff: the patch applied to the record gives the new tree. Retain: the record equals the tree the browser holds | #489, #556, #557, #604 |
-| 9 | Give the patch its own type, encode it once, and run Retain after Encode. | Encode: one encoder and one set of wire fields. Retain: the record moves only after the bytes exist | |
+| 9 | Partly done in M3a: Retain runs after Encode. M3b does the rest. Give the patch its own type, encode it once, and run Retain after Encode. | Encode: one encoder and one set of wire fields. Retain: the record moves only after the bytes exist | |
 | 10 | In the client: tag values in Decode, keep one list-op interpreter, keep the page out of Merge, and make Render pure. | Decode, Merge, Render and Patch DOM as their sections describe | client #186, #193 |
 | 11 | In the client's event path: keep the gate, element, data and mark rules in ordered lists, with one path for the document, the window, auto-wired fields and attribute handlers. Send form values as text and let the server convert them by the Go type. | Events as its section describes | client #168, #169 |
 | 12 | Hold the connection as one state value with a table of transitions. Give WebSocket and HTTP one send-and-reply path, and make `disconnect` undo everything that `connect` set up. | Connection as its section describes | client #160 |
@@ -1237,21 +1200,20 @@ Twelve steps bring the code in line with this page. Each step makes some of the 
 Step 1 comes first because a refactor checked only against today's output keeps today's bugs. Two bugs were found while this page was written, and the test in step 1 finds both. The first showed only in the page: the HTML that the client rebuilt was right.
 
 - A row whose key holds `"`, `&`, `<`, `>` or `'` was named differently by the server and the browser. Client v0.39.5 fixed most keys that are one value, but not a key with a carriage return or a typed value with a bare `&`. A key made of text plus a value, such as `data-key="row-{{.ID}}"`, still loses rows in a reorder with core v0.39.10 and client v0.39.8. Fixed in M1: a message has the key as written, and `RangeDomApplier` decodes it when it looks for the row (`utils/decode-key.ts`).
-- An update that removed or added a row and also moved one left the list in the old order. Rows `1, 2, 3` that became `3, 1` were sent as `[["r", "2"]]`. This was [#622](https://github.com/livetemplate/livetemplate/issues/622), fixed in v0.39.7: Diff now sends `o` whenever the rows that stay change places (`list.go :: orderRows`).
+- An update that removed or added a row and also moved one left the list in the old order. Rows `1, 2, 3` that became `3, 1` were sent as `[["r", "2"]]`. This was [#622](https://github.com/livetemplate/livetemplate/issues/622), fixed in v0.39.7: Diff now sends `o` whenever the rows that stay change places (`internal/diff/list.go :: orderRows`).
 
-## When Build fails
+## When a template has an error
 
-A template that Build cannot run leaves this pipeline. When Build returns an error on a session's first render, the server cuts a tree out of the rendered HTML (`internal/build/html_segmentation.go :: CreateHTMLStructureBasedTree`) and sends that. While Build keeps failing, every update carries the whole page. A template that uses `{{break}}` or `{{continue}}` takes this fallback today when the session's first render reaches that action. When a later render reaches it first, that update fails with the error `tree generation failed` and no fallback runs.
+`New` returns an error for a template that it cannot compile, and `Handle` panics when the page reads a name that the state does not have. Both name the file and the line, so the app does not start with such a template.
 
-The fallback exists because Compile does not check the update program. With that check, such a template fails when the app starts, and the fallback can go.
+Some errors show only with the data, for example an `index` out of range or a method that returns an error. A page load then answers with status 500. An update sends nothing, the server logs the error, and the browser keeps the last correct page.
 
 ## Open questions
 
 | Question | Severity | Status |
 |---|---|---|
-| Does html/template stay on the update path as a check, or only in tests? It is the only place where both engines see the same data, and it runs on every update. | High | Open |
 | Step 7 changes the wire format for a list that is the only content of its parent. Is that change accepted? | High | Open |
-| Do the WebSocket and the HTTP fallback share one record? Today each transport renders on its own template. Read from the code, not reproduced. | High | Open |
+| Do the WebSocket and the HTTP fallback share one record? Today each transport has its own `Page`. Read from the code, not reproduced. | High | Open |
 | How does the server learn that the browser did not apply a message? Today the record moves forward with no answer from the browser. | Medium | Open |
 | Is a slot value a sealed interface or a struct with a kind field? A benchmark decides. | Medium | Open |
 | Which form does a row key take on the wire? Decided: the text as written. The server decodes nothing, and the browser decodes a key only to find a row in the page. Go's decoders differ from a browser's attribute parser in five kinds of input, so a key decoded on the server can name a row the page does not have. | High | Decided |

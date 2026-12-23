@@ -12,10 +12,10 @@ import (
 // them out, so the client does not add a second copy inside the wrapper
 // (#595).
 func TestTrailingScripts_NotInLiveUpdates(t *testing.T) {
-	tmpl, err := Must(New("page")).Parse(`<!DOCTYPE html><html><head><title>t</title></head><body>
+	tmpl, err := New("page", WithParseText(`<!DOCTYPE html><html><head><title>t</title></head><body>
 <p>{{.Seen}}</p>
 <script src="/client.js" defer></script>
-</body></html>`)
+</body></html>`))
 	if err != nil {
 		t.Fatal(err)
 	}

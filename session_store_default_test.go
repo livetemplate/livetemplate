@@ -12,7 +12,7 @@ import (
 func TestNewStartsNoGoroutine(t *testing.T) {
 	before := runtime.NumGoroutine()
 	for i := range 50 {
-		page := Must(Must(New("page")).Parse(`<p>{{.}}</p>`)).NewPage()
+		page := Must(New("page", WithParseText(`<p>{{.}}</p>`))).NewPage()
 		if err := page.Update(io.Discard, i); err != nil {
 			t.Fatal(err)
 		}
@@ -29,7 +29,7 @@ func TestNewStartsNoGoroutine(t *testing.T) {
 		t.Errorf("50 templates started %d goroutines", after-before)
 	}
 
-	tmpl := Must(Must(New("page")).Parse(`<p>{{.}}</p>`))
+	tmpl := Must(New("page", WithParseText(`<p>{{.}}</p>`)))
 	state := struct{}{}
 	one, two := tmpl.Handle(&struct{}{}, AsState(&state)).(*liveHandler), tmpl.Handle(&struct{}{}, AsState(&state)).(*liveHandler)
 	if one.config.SessionStore == nil || one.config.SessionStore != two.config.SessionStore {

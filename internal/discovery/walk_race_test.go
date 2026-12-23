@@ -109,7 +109,7 @@ func TestDiscoverTemplateFiles_ToleratesVanishingPaths(t *testing.T) {
 	}()
 
 	for i := 0; i < 400; i++ {
-		files, err := DiscoverTemplateFiles(root, nil)
+		files, err := DiscoverTemplateFiles(root, "", nil)
 		if err != nil {
 			t.Fatalf("iteration %d: discovery failed while a sibling tree was being removed: %v", i, err)
 		}
@@ -144,7 +144,7 @@ func TestDiscoverTemplateFiles_SkipsUploadsDir(t *testing.T) {
 		t.Fatalf("seed upload: %v", err)
 	}
 
-	files, err := DiscoverTemplateFiles(root, nil)
+	files, err := DiscoverTemplateFiles(root, "", nil)
 	if err != nil {
 		t.Fatalf("discovery: %v", err)
 	}
@@ -163,7 +163,7 @@ func TestDiscoverTemplateFiles_SkipsUploadsDir(t *testing.T) {
 // wrong path into a silent empty result.
 func TestDiscoverTemplateFiles_MissingBaseDirStillErrors(t *testing.T) {
 	missing := filepath.Join(t.TempDir(), "does-not-exist")
-	if _, err := DiscoverTemplateFiles(missing, nil); err == nil {
+	if _, err := DiscoverTemplateFiles(missing, "", nil); err == nil {
 		t.Error("expected an error for a base directory that does not exist")
 	}
 }

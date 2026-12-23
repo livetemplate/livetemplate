@@ -42,7 +42,7 @@ const ClientStyleURL = clientCDNBase + "/livetemplate.css"
 // frameworkTemplateFuncs are the template functions livetemplate provides to
 // every template automatically (seeded into the FuncMap in New, before parsing,
 // so a full-HTML document can reference the pinned client bundle with no per-app
-// wiring — no State field, no manual Funcs registration):
+// wiring — no State field, no function of its own):
 //
 //	<script src="{{ lvtClientScriptURL }}" defer></script>
 //	<link rel="stylesheet" href="{{ lvtClientStyleURL }}">

@@ -300,10 +300,10 @@ func (c *bindFormController) Add(state bindFormState, ctx *Context) (bindFormSta
 
 func newBindFormServer(t *testing.T) *httptest.Server {
 	t.Helper()
-	tmpl := Must(Must(New("bindform")).Parse(`<div><p id="last">{{.Last}}</p>
+	tmpl := Must(New("bindform", WithParseText(`<div><p id="last">{{.Last}}</p>
 <form method="POST" name="add">
 <input name="name"><input type="number" step="0.01" name="price"><input name="zip"><input type="number" name="qty">
-<button>Add</button></form></div>`))
+<button>Add</button></form></div>`)))
 	srv := httptest.NewServer(tmpl.Handle(&bindFormController{}, AsState(&bindFormState{})))
 	t.Cleanup(srv.Close)
 	return srv

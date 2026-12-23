@@ -25,11 +25,7 @@ func (c *requestController) Leave(s requestState, ctx *Context) (requestState, e
 
 func requestHandler(t *testing.T, c *requestController) LiveHandler {
 	t.Helper()
-	tmpl := Must(New("request"))
-	tmpl, err := tmpl.Parse(`<div>{{.lvt.FlashTag "success"}}</div>`)
-	if err != nil {
-		t.Fatal(err)
-	}
+	tmpl := Must(New("request", WithParseText(`<div>{{.lvt.FlashTag "success"}}</div>`)))
 	return tmpl.Handle(c, AsState(&requestState{}))
 }
 

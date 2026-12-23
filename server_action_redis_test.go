@@ -36,12 +36,9 @@ func TestServerAction_SubscribeInsideIsNotStalled(t *testing.T) {
 	publisher := pubsub.NewRedisBroadcaster(client)
 	defer func() { _ = publisher.Close() }()
 
-	tmpl, err := New("reentrant", WithAuthenticator(&fixedUserAuth{groupID: "reentrant-g", userID: "reentrant-u"}), WithPubSubBroadcaster(subscriber), WithOpenTopics())
+	tmpl, err := New("reentrant", WithAuthenticator(&fixedUserAuth{groupID: "reentrant-g", userID: "reentrant-u"}), WithPubSubBroadcaster(subscriber), WithOpenTopics(), WithParseText("<div>Count: {{.Count}}</div>"))
 	if err != nil {
 		t.Fatalf("New: %v", err)
-	}
-	if tmpl, err = tmpl.Parse("<div>Count: {{.Count}}</div>"); err != nil {
-		t.Fatalf("Parse: %v", err)
 	}
 	server := httptest.NewServer(tmpl.Handle(&reentrantSubController{}, AsState(&testHandleState{})))
 	defer server.Close()
@@ -69,12 +66,9 @@ func TestServerAction_NextClientActionSeesItsState(t *testing.T) {
 	publisher := pubsub.NewRedisBroadcaster(client)
 	defer func() { _ = publisher.Close() }()
 
-	tmpl, err := New("server-then-client", WithAuthenticator(&fixedUserAuth{groupID: "stc-g", userID: "stc-u"}), WithPubSubBroadcaster(subscriber))
+	tmpl, err := New("server-then-client", WithAuthenticator(&fixedUserAuth{groupID: "stc-g", userID: "stc-u"}), WithPubSubBroadcaster(subscriber), WithParseText("<div>Count: {{.Count}}</div>"))
 	if err != nil {
 		t.Fatalf("New: %v", err)
-	}
-	if tmpl, err = tmpl.Parse("<div>Count: {{.Count}}</div>"); err != nil {
-		t.Fatalf("Parse: %v", err)
 	}
 	server := httptest.NewServer(tmpl.Handle(&testHandleController{}, AsState(&testHandleState{})))
 	defer server.Close()

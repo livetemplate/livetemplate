@@ -57,11 +57,8 @@ func checkEscapedKeys(t *testing.T, text string, ids []any) {
 		}
 		return map[string]any{"Rows": state.Rows}, attrs
 	}
-	tmpl, err := New("page")
+	tmpl, err := New("page", WithParseText(text))
 	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := tmpl.Parse(text); err != nil {
 		t.Fatal(err)
 	}
 	browser := tmpl.NewPage()

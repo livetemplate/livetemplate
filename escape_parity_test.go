@@ -6,7 +6,6 @@ import (
 	"html/template"
 	"strings"
 	"testing"
-	"testing/fstest"
 )
 
 // liveRow is one page of TestEscapeParityLive. body is the part of page that
@@ -139,7 +138,7 @@ func stdlibPage(t *testing.T, src string, data any) string {
 
 func newLiveTemplate(t *testing.T, page string) *Template {
 	t.Helper()
-	tmpl, err := New("live", WithParseFS(fstest.MapFS{"page.tmpl": &fstest.MapFile{Data: []byte(page)}}, "page.tmpl"))
+	tmpl, err := New("live", WithParseText(page))
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -181,29 +180,5 @@ func TestEscapeParityLiveHref(t *testing.T) {
 	renderWire(t, update, liveData("/ok"))
 	if got := renderWire(t, update, liveData("javascript:alert(1)"))["0"]; got != "#ZgotmplZ" {
 		t.Errorf("update slot %q, want #ZgotmplZ", got)
-	}
-}
-
-// Funcs after the parse changes the functions of the first page and of the
-// updates.
-func TestFuncsAfterParse(t *testing.T) {
-	const page = `<p>{{tag .V}}</p><a href="{{tag .V}}">x</a>`
-	master := Must(New("live"))
-	master.Funcs(template.FuncMap{"tag": func(s string) string { return "v1:" + s }})
-	if _, err := master.Parse(page); err != nil {
-		t.Fatal(err)
-	}
-	v2 := template.FuncMap{"tag": func(s string) template.HTML { return template.HTML("<b>v2:" + s + "</b>") }}
-	master.Funcs(v2)
-	var want bytes.Buffer
-	if err := template.Must(template.New("page").Funcs(v2).Parse(page)).Execute(&want, liveData("x")); err != nil {
-		t.Fatal(err)
-	}
-	if got := wireHTML(t, renderWire(t, master.NewPage(), liveData("x"))); got != want.String() {
-		t.Errorf("the update shows %q, want %q", got, want.String())
-	}
-	var first bytes.Buffer
-	if err := master.Execute(&first, liveData("x")); err != nil || !strings.Contains(first.String(), want.String()) {
-		t.Errorf("the first page shows %q (%v), want %q", first.String(), err, want.String())
 	}
 }

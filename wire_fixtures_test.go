@@ -11,7 +11,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"testing/fstest"
 
 	"github.com/gorilla/websocket"
 )
@@ -79,7 +78,7 @@ func serveWireCase[T any](t *testing.T, name, text string, steps []wireStep[T]) 
 	for _, s := range steps {
 		ctrl.states = append(ctrl.states, s.state)
 	}
-	tmpl, err := New("page", WithParseFS(fstest.MapFS{"page.tmpl": {Data: []byte(text)}}, "page.tmpl"), WithPermissiveOriginCheck())
+	tmpl, err := New("page", WithParseText(text), WithPermissiveOriginCheck())
 	if err != nil {
 		t.Fatal(err)
 	}

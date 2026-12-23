@@ -1,9 +1,7 @@
 package livetemplate
 
 import (
-	"bytes"
 	"embed"
-	"fmt"
 	"html/template"
 	"strings"
 	"testing"
@@ -16,11 +14,7 @@ var testComponentFS embed.FS
 
 // TestWithComponentTemplates_Basic tests basic component template registration
 func TestWithComponentTemplates_Basic(t *testing.T) {
-	set := &TemplateSet{
-		FS:        testComponentFS,
-		Pattern:   "testdata/components/*.gotemplate",
-		Namespace: "test",
-	}
+	set := componentSet()
 
 	// Create template with component templates and a project template
 	tmpl, err := New("test",
@@ -31,16 +25,12 @@ func TestWithComponentTemplates_Basic(t *testing.T) {
 		t.Fatalf("New() failed: %v", err)
 	}
 
-	wantTemplate(t, tmpl, "test:greeting:v1")
+	wantHTML(t, tmpl, "Hello from component!")
 }
 
 // TestWithComponentTemplates_Override tests that project templates can override component templates
 func TestWithComponentTemplates_Override(t *testing.T) {
-	set := &TemplateSet{
-		FS:        testComponentFS,
-		Pattern:   "testdata/components/*.gotemplate",
-		Namespace: "test",
-	}
+	set := componentSet()
 
 	// Create template with component templates
 	tmpl, err := New("test",
@@ -51,32 +41,13 @@ func TestWithComponentTemplates_Override(t *testing.T) {
 		t.Fatalf("New() failed: %v", err)
 	}
 
-	// Execute the template that overrides the component
-	var buf bytes.Buffer
-	err = tmpl.Execute(&buf, nil)
-	if err != nil {
-		t.Fatalf("Execute() failed: %v", err)
-	}
-
-	output := buf.String()
-	// The output should contain the project's override, not the component's original
-	if !bytes.Contains([]byte(output), []byte("Override Version")) {
-		t.Errorf("Expected override template to be used, got: %s", output)
-	}
+	wantHTML(t, tmpl, "Override Version")
 }
 
 // TestWithComponentTemplates_WithFuncs tests component templates with custom functions
 func TestWithComponentTemplates_WithFuncs(t *testing.T) {
-	set := &TemplateSet{
-		FS:        testComponentFS,
-		Pattern:   "testdata/components/*.gotemplate",
-		Namespace: "test",
-		Funcs: template.FuncMap{
-			"testFunc": func() string {
-				return "custom-function-result"
-			},
-		},
-	}
+	set := componentSet()
+	set.Funcs = template.FuncMap{"testFunc": func() string { return "custom-function-result" }}
 
 	// Create template with component templates and custom funcs
 	tmpl, err := New("test",
@@ -87,17 +58,7 @@ func TestWithComponentTemplates_WithFuncs(t *testing.T) {
 		t.Fatalf("New() failed: %v", err)
 	}
 
-	// Execute the template that uses the custom function
-	var buf bytes.Buffer
-	err = tmpl.Execute(&buf, nil)
-	if err != nil {
-		t.Fatalf("Execute() failed: %v", err)
-	}
-
-	output := buf.String()
-	if !bytes.Contains([]byte(output), []byte("custom-function-result")) {
-		t.Errorf("Expected custom function to be available, got: %s", output)
-	}
+	wantHTML(t, tmpl, "custom-function-result")
 }
 
 // TestWithComponentTemplates_MultipleComponentSets tests multiple component sets
@@ -116,25 +77,19 @@ func TestWithComponentTemplates_MultipleComponentSets(t *testing.T) {
 	// Create template with multiple component template sets
 	tmpl, err := New("test",
 		WithComponentTemplates(set1, set2),
-		WithParseFiles("testdata/project/main.gotemplate"),
+		WithParseText(`{{template "test:greeting:v1"}}{{template "test:button:v1"}}`),
 	)
 	if err != nil {
 		t.Fatalf("New() failed: %v", err)
 	}
 
 	// Both component templates should be available
-	wantTemplate(t, tmpl, "test:greeting:v1")
-
-	wantTemplate(t, tmpl, "test:button:v1")
+	wantHTML(t, tmpl, "Hello from component!", "Click me")
 }
 
 // TestWithComponentTemplates_NilSet tests that nil sets are skipped
 func TestWithComponentTemplates_NilSet(t *testing.T) {
-	set := &TemplateSet{
-		FS:        testComponentFS,
-		Pattern:   "testdata/components/*.gotemplate",
-		Namespace: "test",
-	}
+	set := componentSet()
 
 	// Create template with a nil set in the middle
 	tmpl, err := New("test",
@@ -146,7 +101,7 @@ func TestWithComponentTemplates_NilSet(t *testing.T) {
 	}
 
 	// The non-nil component template should still be available
-	wantTemplate(t, tmpl, "test:greeting:v1")
+	wantHTML(t, tmpl, "Hello from component!")
 }
 
 // TestWithComponentTemplates_InvalidPattern tests error handling for invalid patterns
@@ -188,13 +143,13 @@ func TestTemplateSet_Creation(t *testing.T) {
 	}
 }
 
-// wantTemplate makes sure that a file of tmpl has a {{define}} with the name.
-func wantTemplate(t *testing.T, tmpl *Template, name string) {
+// wantHTML makes sure that the page of tmpl has each text.
+func wantHTML(t *testing.T, tmpl *Template, texts ...string) {
 	t.Helper()
-	for _, part := range tmpl.parts {
-		if strings.Contains(part.Text, fmt.Sprintf("{{define %q}}", name)) {
-			return
+	page := renderNormalized(t, tmpl, nil)
+	for _, text := range texts {
+		if !strings.Contains(page, text) {
+			t.Errorf("the page does not have %q:\n%s", text, page)
 		}
 	}
-	t.Errorf("no file has the template %q", name)
 }

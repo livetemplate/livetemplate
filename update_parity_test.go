@@ -66,12 +66,9 @@ func TestFuzzUpdateParity(t *testing.T) {
 
 func checkUpdateParity(rt *rapid.T, oracle *invariants.TypeScriptOracle, c generators.UpdateCase) (updates, onlyRows int) {
 	std := template.Must(template.New("page").Funcs(generators.UpdateFuncs).Parse(c.Template))
-	tmpl, err := New("page")
+	tmpl, err := New("page", WithFuncs(generators.UpdateFuncs), WithParseText(c.Template))
 	if err != nil {
 		rt.Fatal(err)
-	}
-	if _, err := tmpl.Funcs(generators.UpdateFuncs).Parse(c.Template); err != nil {
-		rt.Fatalf("%v\n%s", err, c.Template)
 	}
 	page := tmpl.NewPage()
 	var session *invariants.Session

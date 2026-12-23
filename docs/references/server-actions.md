@@ -352,11 +352,9 @@ func (c *PricesController) Mount(s PricesState, ctx *livetemplate.Context) (Pric
 }
 
 func main() {
-    tmpl, err := livetemplate.New("prices")
+    tmpl, err := livetemplate.New("prices", livetemplate.WithParseText(
+        `<ul>{{range $sym, $v := .Prices}}<li>{{$sym}}: {{$v}}</li>{{end}}</ul>`))
     if err != nil {
-        log.Fatal(err)
-    }
-    if _, err := tmpl.Parse(`<ul>{{range $sym, $v := .Prices}}<li>{{$sym}}: {{$v}}</li>{{end}}</ul>`); err != nil {
         log.Fatal(err)
     }
 

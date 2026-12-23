@@ -241,65 +241,35 @@ func (c *TodoController) OnDisconnect() {
 
 ## State methods in templates
 
-Exported zero-arg methods on your State type are callable from templates just like
-fields — `{{.ActiveCount}}` resolves to `ActiveCount()`'s return value. Methods
-returning `(T, error)` are omitted (with a warning) when the error is non-nil.
-
-Because LiveTemplate converts State to a map before rendering, these methods are
-*precomputed* — but only for methods your templates actually reference. A method that
-appears nowhere in any template is never called, so an expensive or side-effecting
-helper you keep on State but don't render costs nothing.
-
-Two caveats:
-
-- **Conditional references still run.** The scoping is by name, not by reachability:
-  `{{if .Show}}{{.Expensive}}{{end}}` still calls `Expensive()` on every render even
-  when `.Show` is false, because the name appears in the template text. Keep genuinely
-  expensive work in an action method, not a render-time State method.
-- **Prefer methods without side effects.** Precompute timing is an implementation
-  detail; a State method should compute a view of the state, not mutate anything or
-  perform I/O.
-
-### Methods that take arguments (view helpers)
-
-Sometimes you want a method that takes a key and returns a per-item view — e.g. a
-CSS class for a given row, or a formatted label for a given id. **Put it on a struct
-field, not on the top-level State**, and call it through that field:
+A template can call an exported method of your State type, with or without arguments:
 
 ```go
-type RowViews struct{ selected map[string]bool }
+type BoardState struct {
+    Rows     []Row
+    Selected map[string]bool
+}
 
-func (v RowViews) Class(id string) string {
-    if v.selected[id] {
+func (s BoardState) Count() int { return len(s.Rows) }
+
+func (s BoardState) Class(id string) string {
+    if s.Selected[id] {
         return "row selected"
     }
     return "row"
 }
-
-type BoardState struct {
-    Rows  []Row
-    Views RowViews // a "view helper" sub-struct
-}
 ```
 
 ```html
+<h2>{{.Count}} rows</h2>
 {{range .Rows}}
-  <div class="{{$.Views.Class .ID}}">{{.Label}}</div>
+  <div data-key="{{.ID}}" class="{{$.Class .ID}}">{{.Label}}</div>
 {{end}}
 ```
 
-This works in both the initial HTTP render and WebSocket updates, and replaces the
-common workaround of precomputing a `map[string]string` in an action and looking it
-up by key in the template. It is the same shape as the framework's built-in
-`{{.lvt.AriaInvalid "field"}}`.
-
-**Why the field matters — top-level arg-methods are not supported.** LiveTemplate
-converts State to a map before rendering (to inject the `{{.lvt}}` namespace), and
-Go's `html/template` cannot call an argument-accepting method once its receiver is a
-map key — `{{.Class .ID}}` directly on State fails with *"Class is not a method but
-has arguments"*. A struct **field** is stored in the map as a struct value, so both
-renderers call its methods natively. Zero-arg State methods are unaffected (they are
-precomputed, as above); only *argument-accepting* methods need the field.
+- A method without arguments runs one time in an update, when the first part of the page needs it. In an `{{if}}` that is false, it does not run.
+- A method with arguments runs at each place.
+- If a method returns an error, the page load or the update stops, and the browser keeps the last correct page.
+- A method must only read the state. Do slow work, such as a database query, in an action.
 
 ## Context API
 

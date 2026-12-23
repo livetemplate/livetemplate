@@ -43,10 +43,7 @@ func renderTwice(t *testing.T, tmpl *Template, s1, s2 interface{}) string {
 // Integration regression: a homogeneous range wrapped in {{if}} must still
 // emit stream-mode ["u"] on the second render, not the legacy "d":[…] shape.
 func TestStreamMode_FiresOnConditionalWrappedRange(t *testing.T) {
-	tmpl := Must(New("stream-fires-conditional"))
-	if _, err := tmpl.Parse(homoTodoConditionalTemplate); err != nil {
-		t.Fatalf("parse: %v", err)
-	}
+	tmpl := Must(New("stream-fires-conditional", WithParseText(homoTodoConditionalTemplate)))
 	s1 := homoTodoState{Todos: []homoTodo{
 		{ID: "1", Text: "first"},
 		{ID: "2", Text: "second"},
@@ -70,10 +67,7 @@ func TestStreamMode_FiresOnConditionalWrappedRange(t *testing.T) {
 
 // TestStreamMode_FiresOnSecondRender — after a homogeneous first render, the second render must route through stream mode.
 func TestStreamMode_FiresOnSecondRender(t *testing.T) {
-	tmpl := Must(New("stream-fires"))
-	if _, err := tmpl.Parse(homoTodoTemplate); err != nil {
-		t.Fatalf("parse: %v", err)
-	}
+	tmpl := Must(New("stream-fires", WithParseText(homoTodoTemplate)))
 	s1 := homoTodoState{Todos: []homoTodo{
 		{ID: "1", Text: "first"},
 		{ID: "2", Text: "second"},
@@ -99,10 +93,7 @@ func TestStreamMode_FiresOnSecondRender(t *testing.T) {
 // TestStreamMode_ReconnectResyncEmitsFullTree : a browser that connects
 // again has a new page, so it gets the full tree.
 func TestStreamMode_ReconnectResyncEmitsFullTree(t *testing.T) {
-	tmpl := Must(New("reconnect"))
-	if _, err := tmpl.Parse(homoTodoTemplate); err != nil {
-		t.Fatalf("parse: %v", err)
-	}
+	tmpl := Must(New("reconnect", WithParseText(homoTodoTemplate)))
 	page := tmpl.NewPage()
 	state := homoTodoState{Todos: []homoTodo{
 		{ID: "1", Text: "first"},
@@ -149,10 +140,7 @@ func TestStreamMode_FullDynamicsMapInvariant(t *testing.T) {
 		Items []item
 	}
 
-	tmpl := Must(New("full-dyn-map"))
-	if _, err := tmpl.Parse(tmplSrc); err != nil {
-		t.Fatalf("parse: %v", err)
-	}
+	tmpl := Must(New("full-dyn-map", WithParseText(tmplSrc)))
 
 	s1 := state{Items: []item{
 		{ID: "1", Text: "alpha", Author: "alice", Tag: "x"},
@@ -213,10 +201,7 @@ func TestStreamMode_NewItemOfAnotherShape_Appends(t *testing.T) {
 		Items []item
 	}
 
-	tmpl := Must(New("new-item-other-shape"))
-	if _, err := tmpl.Parse(tmplSrc); err != nil {
-		t.Fatalf("parse: %v", err)
-	}
+	tmpl := Must(New("new-item-other-shape", WithParseText(tmplSrc)))
 	page := tmpl.NewPage()
 
 	// Render 1: one item, all flagged → trivially homogeneous → transitions.

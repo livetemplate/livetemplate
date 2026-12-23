@@ -333,7 +333,7 @@ func TestInspectFailedSend(t *testing.T) {
 // upload with the message of the browser, and not as a push.
 func TestInspectRecordsUpload(t *testing.T) {
 	rec := inspect.NewRecorder(inspect.Info{}, nil)
-	tmpl := Must(Must(New("test", WithUpload("avatar", UploadConfig{}), WithInspect(rec))).Parse(`<div>{{.Ref}}</div>`))
+	tmpl := Must(New("test", WithUpload("avatar", UploadConfig{}), WithInspect(rec), WithParseText(`<div>{{.Ref}}</div>`)))
 	h := tmpl.Handle(&persistUploadController{}, AsState(&persistUploadState{})).(*liveHandler)
 	uploads := upload.NewRegistry()
 	if err := uploads.CreateUpload("avatar", UploadConfig{}); err != nil {

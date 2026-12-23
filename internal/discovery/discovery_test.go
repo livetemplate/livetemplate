@@ -3,6 +3,7 @@ package discovery
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 )
 
@@ -30,7 +31,7 @@ func TestDiscoverTemplateFiles(t *testing.T) {
 	}
 
 	// Test discovery
-	files, err := DiscoverTemplateFiles(tmpDir, nil)
+	files, err := DiscoverTemplateFiles(tmpDir, "", nil)
 	if err != nil {
 		t.Fatalf("DiscoverTemplateFiles failed: %v", err)
 	}
@@ -85,7 +86,7 @@ func TestDiscoverTemplateFiles_WithIgnoreDirs(t *testing.T) {
 	}
 
 	// Test discovery with custom ignore
-	files, err := DiscoverTemplateFiles(tmpDir, []string{"ignored"})
+	files, err := DiscoverTemplateFiles(tmpDir, "", []string{"ignored"})
 	if err != nil {
 		t.Fatalf("DiscoverTemplateFiles failed: %v", err)
 	}
@@ -104,7 +105,7 @@ func TestDiscoverTemplateFiles_WithIgnoreDirs(t *testing.T) {
 func TestDiscoverTemplateFiles_EmptyDirectory(t *testing.T) {
 	tmpDir := t.TempDir()
 
-	files, err := DiscoverTemplateFiles(tmpDir, nil)
+	files, err := DiscoverTemplateFiles(tmpDir, "", nil)
 	if err != nil {
 		t.Fatalf("DiscoverTemplateFiles failed: %v", err)
 	}
@@ -116,194 +117,55 @@ func TestDiscoverTemplateFiles_EmptyDirectory(t *testing.T) {
 
 // TestDiscoverTemplateFiles_NonexistentDirectory verifies error handling
 func TestDiscoverTemplateFiles_NonexistentDirectory(t *testing.T) {
-	_, err := DiscoverTemplateFiles("/nonexistent/path/that/does/not/exist", nil)
+	_, err := DiscoverTemplateFiles("/nonexistent/path/that/does/not/exist", "", nil)
 	if err == nil {
 		t.Error("Expected error for nonexistent directory, got nil")
 	}
 }
 
-// TestDiscoverTemplateFiles_EmptyBaseDir verifies runtime.Caller fallback
-func TestDiscoverTemplateFiles_EmptyBaseDir(t *testing.T) {
-	// When baseDir is empty, it tries runtime.Caller with multiple depths
-	// This will likely return nil since we're in a test context
-	files, err := DiscoverTemplateFiles("", nil)
-
-	// Should not error, just return empty or nil
-	if err != nil {
-		t.Fatalf("Expected no error for empty baseDir, got: %v", err)
-	}
-
-	// Files can be nil or empty
-	_ = files
-}
-
-// TestDiscoverTemplateFiles_MultipleCallDepths verifies runtime.Caller tries multiple depths
-func TestDiscoverTemplateFiles_MultipleCallDepths(t *testing.T) {
-	// Create a temporary directory with test template
-	tmpDir := t.TempDir()
-	testFile := filepath.Join(tmpDir, "test.tmpl")
-	f, err := os.Create(testFile)
-	if err != nil {
-		t.Fatalf("Failed to create test file: %v", err)
-	}
-	if err := f.Close(); err != nil {
-		t.Errorf("Failed to close test file: %v", err)
-	}
-
-	// Test with explicit baseDir - should always work
-	files, err := DiscoverTemplateFiles(tmpDir, nil)
-	if err != nil {
-		t.Fatalf("DiscoverTemplateFiles with explicit baseDir failed: %v", err)
-	}
-
-	if len(files) != 1 {
-		t.Errorf("Expected 1 template file, got %d", len(files))
-	}
-
-	// Test with empty baseDir through wrapper functions to simulate different depths
-	callFromDepth2 := func() ([]string, error) {
-		return DiscoverTemplateFiles("", nil)
-	}
-
-	callFromDepth3 := func() ([]string, error) {
-		return callFromDepth2()
-	}
-
-	callFromDepth4 := func() ([]string, error) {
-		return callFromDepth3()
-	}
-
-	// Try calling from different depths - should handle all gracefully
-	for i, fn := range []func() ([]string, error){callFromDepth2, callFromDepth3, callFromDepth4} {
-		files, err := fn()
-		if err != nil {
-			t.Errorf("Call depth %d: unexpected error: %v", i+2, err)
-		}
-		// We don't verify files content here because runtime.Caller may or may not work
-		// depending on call depth - we just verify it doesn't crash
-		_ = files
-	}
-}
-
-// TestDiscoverTemplateFiles_SmartFallback verifies smart fallback behavior
-// When runtime.Caller fails, should try ./templates if it exists, otherwise use .
-func TestDiscoverTemplateFiles_SmartFallback(t *testing.T) {
-	// Save current directory to restore later
-	originalDir, err := os.Getwd()
-	if err != nil {
-		t.Fatalf("Failed to get current directory: %v", err)
-	}
-	defer func() {
-		if err := os.Chdir(originalDir); err != nil {
-			t.Errorf("Failed to restore directory: %v", err)
-		}
-	}()
-
-	t.Run("fallback to templates directory when it exists", func(t *testing.T) {
-		// Create temporary directory structure
-		tmpDir := t.TempDir()
-		templatesDir := filepath.Join(tmpDir, "templates")
-		if err := os.MkdirAll(templatesDir, 0755); err != nil {
-			t.Fatalf("Failed to create templates directory: %v", err)
-		}
-
-		// Create template file in ./templates
-		templateFile := filepath.Join(templatesDir, "test.tmpl")
-		f, err := os.Create(templateFile)
-		if err != nil {
-			t.Fatalf("Failed to create template file: %v", err)
-		}
-		if err := f.Close(); err != nil {
-			t.Errorf("Failed to close template file: %v", err)
-		}
-
-		// Change to tmpDir so ./templates is accessible
-		if err := os.Chdir(tmpDir); err != nil {
-			t.Fatalf("Failed to change directory: %v", err)
-		}
-
-		// Call with empty baseDir - should fall back to ./templates
-		files, err := DiscoverTemplateFiles("", nil)
-		if err != nil {
-			t.Fatalf("DiscoverTemplateFiles failed: %v", err)
-		}
-
-		// Should find the template file
-		if len(files) != 1 {
-			t.Errorf("Expected 1 template file with ./templates fallback, got %d", len(files))
-		}
-	})
-
-	t.Run("fallback to current directory when templates does not exist", func(t *testing.T) {
-		// Create temporary directory WITHOUT templates subdirectory
-		tmpDir := t.TempDir()
-
-		// Create template file directly in tmpDir
-		templateFile := filepath.Join(tmpDir, "colocated.tmpl")
-		f, err := os.Create(templateFile)
-		if err != nil {
-			t.Fatalf("Failed to create template file: %v", err)
-		}
-		if err := f.Close(); err != nil {
-			t.Errorf("Failed to close template file: %v", err)
-		}
-
-		// Change to tmpDir
-		if err := os.Chdir(tmpDir); err != nil {
-			t.Fatalf("Failed to change directory: %v", err)
-		}
-
-		// Call with empty baseDir - should fall back to . (current directory)
-		files, err := DiscoverTemplateFiles("", nil)
-		if err != nil {
-			t.Fatalf("DiscoverTemplateFiles failed: %v", err)
-		}
-
-		// Should find the colocated template file
-		if len(files) != 1 {
-			t.Errorf("Expected 1 template file with . fallback, got %d", len(files))
-		}
-	})
-
-	t.Run("nested discovery from current directory", func(t *testing.T) {
-		// Create directory structure with nested templates
-		tmpDir := t.TempDir()
-		subDir := filepath.Join(tmpDir, "views", "auth")
-		if err := os.MkdirAll(subDir, 0755); err != nil {
-			t.Fatalf("Failed to create subdirectory: %v", err)
-		}
-
-		// Create templates at different levels
-		files := map[string]string{
-			filepath.Join(tmpDir, "root.tmpl"):           "root",
-			filepath.Join(tmpDir, "views", "index.tmpl"): "views",
-			filepath.Join(subDir, "login.tmpl"):          "nested",
-		}
-
-		for path := range files {
-			f, err := os.Create(path)
+// TestSearchOrder: without a base directory, the folder of the caller comes first,
+// then ./templates, and the working directory only when there is no ./templates.
+func TestSearchOrder(t *testing.T) {
+	for _, tt := range []struct {
+		name   string
+		files  []string // in a new folder; the caller is in its folder app
+		caller bool
+		want   []string
+	}{
+		{"beside the caller", []string{"app/a.tmpl", "app/views/b.html", "templates/c.tmpl"}, true, []string{"app/a.tmpl", "app/views/b.html"}},
+		{"no template beside the caller", []string{"app/main.txt", "templates/c.tmpl", "d.tmpl"}, true, []string{"templates/c.tmpl"}},
+		{"the source is not on this machine", []string{"templates/c.tmpl"}, true, []string{"templates/c.tmpl"}},
+		{"no caller", []string{"app/a.tmpl", "templates/c.tmpl"}, false, []string{"templates/c.tmpl"}},
+		{"no caller and no ./templates", []string{"d.tmpl", "views/auth/e.tmpl"}, false, []string{"d.tmpl", "views/auth/e.tmpl"}},
+		{"no template", []string{"app/main.txt"}, true, nil},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			t.Chdir(dir)
+			for _, file := range tt.files {
+				if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(file, nil, 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			caller := ""
+			if tt.caller {
+				caller = filepath.Join(dir, "app", "main.go")
+			}
+			got, err := DiscoverTemplateFiles("", caller, nil)
 			if err != nil {
-				t.Fatalf("Failed to create template file %s: %v", path, err)
+				t.Fatal(err)
 			}
-			if err := f.Close(); err != nil {
-				t.Errorf("Failed to close template file %s: %v", path, err)
+			for i, file := range got {
+				if in, err := filepath.Rel(dir, file); err == nil {
+					got[i] = in
+				}
 			}
-		}
-
-		// Change to tmpDir
-		if err := os.Chdir(tmpDir); err != nil {
-			t.Fatalf("Failed to change directory: %v", err)
-		}
-
-		// Call with empty baseDir - should discover all nested templates
-		discoveredFiles, err := DiscoverTemplateFiles("", nil)
-		if err != nil {
-			t.Fatalf("DiscoverTemplateFiles failed: %v", err)
-		}
-
-		// Should find all 3 template files (recursive discovery)
-		if len(discoveredFiles) != 3 {
-			t.Errorf("Expected 3 template files with nested discovery, got %d", len(discoveredFiles))
-		}
-	})
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("found %q, want %q", got, tt.want)
+			}
+		})
+	}
 }

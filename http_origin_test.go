@@ -47,11 +47,8 @@ func TestHTTPActionOriginCheck(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			tmpl, err := New("origin-check", c.opts...)
+			tmpl, err := New("origin-check", append(c.opts, WithParseText(`<div>{{.N}}</div>`))...)
 			if err != nil {
-				t.Fatal(err)
-			}
-			if tmpl, err = tmpl.Parse(`<div>{{.N}}</div>`); err != nil {
 				t.Fatal(err)
 			}
 			ctrl := &originCountController{}
@@ -80,11 +77,8 @@ func TestHTTPActionOriginCheck(t *testing.T) {
 func TestSharedUpgraderKeepsPolicyPerTemplate(t *testing.T) {
 	shared := NewGorillaUpgrader()
 	build := func(origin string) (http.Handler, *originCountController) {
-		tmpl, err := New("shared-"+origin, WithUpgrader(shared), WithAllowedOrigins([]string{origin}))
+		tmpl, err := New("shared-"+origin, WithUpgrader(shared), WithAllowedOrigins([]string{origin}), WithParseText(`<div>{{.N}}</div>`))
 		if err != nil {
-			t.Fatal(err)
-		}
-		if tmpl, err = tmpl.Parse(`<div>{{.N}}</div>`); err != nil {
 			t.Fatal(err)
 		}
 		ctrl := &originCountController{}
@@ -109,11 +103,8 @@ func TestSharedUpgraderKeepsPolicyPerTemplate(t *testing.T) {
 // cross-site link or image may; only requests that can dispatch an action are
 // checked.
 func TestHTTPGetSkipsOriginCheck(t *testing.T) {
-	tmpl, err := New("origin-get")
+	tmpl, err := New("origin-get", WithParseText(`<div>{{.N}}</div>`))
 	if err != nil {
-		t.Fatal(err)
-	}
-	if tmpl, err = tmpl.Parse(`<div>{{.N}}</div>`); err != nil {
 		t.Fatal(err)
 	}
 	handler := tmpl.Handle(&originCountController{}, AsState(&originCountState{}))

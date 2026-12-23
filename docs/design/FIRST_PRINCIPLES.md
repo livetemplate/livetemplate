@@ -33,7 +33,8 @@
 ### 4. html/template Compatibility is Required
 **Public API must match Go's standard html/template package.**
 
-- Methods: `Parse()`, `ParseFiles()`, `ParseGlob()`, `Execute()`
+- `html/template` runs the page, on the first load and in each update
+- `New` takes the files, or the text, and your functions
 - Template composition: `{{define}}`, `{{template}}`, `{{block}}`
 - All constructs: `{{if}}`, `{{range}}`, `{{with}}`, `{{$.Field}}`
 - Automatic HTML escaping for security

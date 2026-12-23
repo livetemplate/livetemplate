@@ -12,7 +12,7 @@ import (
 // to the app. The handshake must carry the session cookie, or the browser
 // starts a new session on every connect.
 func TestWebSocketHandshakeSetsSessionCookie(t *testing.T) {
-	tmpl, err := Must(New("ws-cookie", WithDevMode(true))).Parse(`<div>hello</div>`)
+	tmpl, err := New("ws-cookie", WithDevMode(true), WithParseText(`<div>hello</div>`))
 	if err != nil {
 		t.Fatal(err)
 	}

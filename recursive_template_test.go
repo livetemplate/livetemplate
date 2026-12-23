@@ -41,7 +41,7 @@ const recursiveTreeSrc = `{{define "treeNode"}}<li data-key="{{.Path}}"><span>{{
 func TestRecursiveTemplate_TrailingScriptsOutsideWrapper(t *testing.T) {
 	src := `<!DOCTYPE html><html><body><main>` + recursiveTreeSrc + `</main>` + "\n" +
 		`<script src="/a.js"></script>` + "\n" + `</body></html>`
-	tmpl, err := Must(New("test")).Parse(src)
+	tmpl, err := New("test", WithParseText(src))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -58,7 +58,7 @@ func TestRecursiveTemplate_TrailingScriptsOutsideWrapper(t *testing.T) {
 // and reconstructs the HTML the client would render from that tree.
 func buildTreeHTML(t *testing.T, src string, data interface{}) (string, error) {
 	t.Helper()
-	tmpl, err := Must(New("test")).Parse(src)
+	tmpl, err := New("test", WithParseText(src))
 	if err != nil {
 		return "", err
 	}
@@ -203,7 +203,7 @@ func TestRecursiveTemplate_ConfigurableDepth(t *testing.T) {
 
 	// Lowered limit of 3: first render a shallow tree (within the limit) to
 	// establish the reactive baseline, then update to a deep tree.
-	tmpl, err := Must(New("test", WithMaxTemplateDepth(3))).Parse(recursiveTreeSrc)
+	tmpl, err := New("test", WithMaxTemplateDepth(3), WithParseText(recursiveTreeSrc))
 	if err != nil {
 		t.Fatalf("parse: %v", err)
 	}

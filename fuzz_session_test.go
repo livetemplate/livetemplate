@@ -24,7 +24,7 @@ type fuzzSession struct {
 
 func (s fuzzSession) run(t *testing.T) {
 	t.Helper()
-	tmpl, err := (&Template{}).Parse(s.template)
+	tmpl, err := New("fuzz", WithParseText(s.template))
 	if err != nil {
 		t.Fatalf("the template does not parse: %v\n%s", err, s.template)
 	}

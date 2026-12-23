@@ -92,13 +92,9 @@ func (c *triggerActionTestController) DataLoaded(state triggerActionTestState, c
 func TestLocalSession_TriggerActionFromOnConnect(t *testing.T) {
 	auth := &fixedUserAuth{groupID: "local-session-group", userID: "test-user"}
 
-	tmpl, err := New("test", WithAuthenticator(auth))
+	tmpl, err := New("test", WithAuthenticator(auth), WithParseText("<div>Pushed: {{.Pushed}}</div>"))
 	if err != nil {
 		t.Fatalf("New failed: %v", err)
-	}
-	tmpl, err = tmpl.Parse("<div>Pushed: {{.Pushed}}</div>")
-	if err != nil {
-		t.Fatalf("Parse failed: %v", err)
 	}
 
 	// Cancel context that the spawned OnConnect goroutine honours so
@@ -168,13 +164,9 @@ func TestLocalSession_TriggerActionFromOnConnect(t *testing.T) {
 func TestLocalSession_TriggerActionDisconnectedReturnsError(t *testing.T) {
 	auth := &fixedUserAuth{groupID: "disconnect-group", userID: "disconnect-user"}
 
-	tmpl, err := New("test", WithAuthenticator(auth))
+	tmpl, err := New("test", WithAuthenticator(auth), WithParseText("<div>{{.Pushed}}</div>"))
 	if err != nil {
 		t.Fatalf("New failed: %v", err)
-	}
-	tmpl, err = tmpl.Parse("<div>{{.Pushed}}</div>")
-	if err != nil {
-		t.Fatalf("Parse failed: %v", err)
 	}
 
 	// cancelCtx is unused in this test (no OnConnect goroutine is
@@ -324,13 +316,9 @@ func TestLocalSession_TriggerActionFromDispatchedLogsDebug(t *testing.T) {
 
 	auth := &fixedUserAuth{groupID: "chained-trigger-group", userID: "chained-user"}
 
-	tmpl, err := New("test", WithAuthenticator(auth))
+	tmpl, err := New("test", WithAuthenticator(auth), WithParseText("<div>{{.First}}|{{.Second}}</div>"))
 	if err != nil {
 		t.Fatalf("New failed: %v", err)
-	}
-	tmpl, err = tmpl.Parse("<div>{{.First}}|{{.Second}}</div>")
-	if err != nil {
-		t.Fatalf("Parse failed: %v", err)
 	}
 
 	cancelCtx, cancel := context.WithCancel(context.Background())
@@ -420,13 +408,9 @@ func TestLocalSession_TriggerActionFromDispatchedLogsDebug(t *testing.T) {
 // this still validates the wiring change.
 func TestLocalSession_FromDispatchedFlag(t *testing.T) {
 	auth := &fixedUserAuth{groupID: "g", userID: "u"}
-	tmpl, err := New("t", WithAuthenticator(auth))
+	tmpl, err := New("t", WithAuthenticator(auth), WithParseText("<div></div>"))
 	if err != nil {
 		t.Fatalf("New failed: %v", err)
-	}
-	tmpl, err = tmpl.Parse("<div></div>")
-	if err != nil {
-		t.Fatalf("Parse failed: %v", err)
 	}
 	handler := tmpl.Handle(
 		&triggerActionTestController{done: make(chan struct{}), cancelCtx: context.Background()},

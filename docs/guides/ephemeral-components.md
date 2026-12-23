@@ -112,7 +112,7 @@ Use the provided component template to render the trigger span:
 {{ template "lvt:toast:container:v1" .Toasts }}
 ```
 
-This renders a hidden `<span data-toast-trigger="..." data-pending='...'>` when messages are queued. The pending JSON is drained during rendering. Because LiveTemplate evaluates dynamic template expressions twice per action (once for HTML output, once for the diff tree), `TakePendingJSON()` must be explicitly idempotent — the first call drains and caches; the second returns the cached value.
+This renders a hidden `<span data-toast-trigger="..." data-pending='...'>` when messages are queued. `TakePendingJSON()` moves the new messages into the page. It returns the same text until the next `Add`, so an unrelated update does not change the span, and the browser shows each list one time. Keep the container outside an `{{if}}` that can close and open again.
 
 ---
 
@@ -174,37 +174,25 @@ Follow the same pattern for any short-lived UI element (alert banners, confirmat
 
 ### 1. Server: queue data in state, drain on render
 
-Add the component to state as a non-persistent field. Provide `TakePendingJSON()`-style drain method that is idempotent across LiveTemplate's double-evaluation:
+Add the component to state as a non-persistent field. Give it a method like `TakePendingJSON()`, which returns the same text until there is new data:
 
 ```go
 // In your component:
 func (c *MyComponent) TakePendingJSON() string {
-    if c.hasNewData {
+    if len(c.data) > 0 {
         b, err := json.Marshal(c.data)
         if err != nil {
-            // Log the error; return empty so the client directive is a no-op.
-            log.Printf("mycomponent: failed to marshal pending data: %v", err)
-            c.data = nil
-            c.hasNewData = false
-            return ""
+            log.Printf("mycomponent: marshal pending data: %v", err)
+            return c.pendingJSON
         }
-        c.renderedJSON = string(b)
+        c.pendingJSON = string(b)
         c.data = nil
-        c.hasNewData = false
-        return c.renderedJSON
     }
-    result := c.renderedJSON
-    c.renderedJSON = ""
-    return result
+    return c.pendingJSON
 }
 ```
 
-> **Note**: Always handle the `json.Marshal` error. Silently discarding it (e.g., `b, _ := json.Marshal(...)`) can hide bugs — for example, a field with an unsupported type will produce empty output with no indication of failure.
-
-The three-call contract:
-1. **First call** (HTML render pass): marshals data, caches the JSON, clears the queue, returns the JSON.
-2. **Second call** (diff-tree pass): returns the cached JSON and clears the cache. Both passes see the same value, so the diff is correct.
-3. **Any further call** (next action, no new data): returns `""` — the data has been consumed.
+Do not ignore the error of `json.Marshal`. A field with a type that JSON does not have then shows nothing, and nobody sees why.
 
 ### 2. Template: emit CSS + trigger span
 
@@ -263,7 +251,7 @@ handleAlertDirectives(element);
 | Anti-pattern | Why it fails |
 | --- | --- |
 | Render full toast HTML in the template | Unnecessary diff traffic; server must be involved in dismissal |
-| Call `TakePendingJSON()` only once | LiveTemplate double-evaluates; the diff tree sees empty string |
+| Return `""` on the second call of `TakePendingJSON()` | The next update changes the span, and a list that returns to it shows again |
 | Store toast messages with `lvt:"persist"` | Toasts re-appear after page reload; stale state in session store |
 | Write custom JS in the app template | Breaks the framework's progressive-complexity contract |
 

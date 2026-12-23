@@ -171,12 +171,9 @@ func (c *selfSyncController) Bump(s syncState, _ *Context) (syncState, error) {
 
 func setupTopicServer(t *testing.T, ctrl interface{}, st State, tmplStr string, opts ...Option) (*httptest.Server, string) {
 	t.Helper()
-	tmpl, err := New("test", opts...)
+	tmpl, err := New("test", append(opts, WithParseText(tmplStr))...)
 	if err != nil {
 		t.Fatalf("New failed: %v", err)
-	}
-	if tmpl, err = tmpl.Parse(tmplStr); err != nil {
-		t.Fatalf("Parse failed: %v", err)
 	}
 	server := httptest.NewServer(tmpl.Handle(ctrl, st))
 	wsURL := "ws" + strings.TrimPrefix(server.URL, "http") + "/"

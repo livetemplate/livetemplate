@@ -5,7 +5,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"runtime"
 )
 
 // ignoredTemplateDirs lists directories we skip during auto-discovery to avoid vendor assets.
@@ -48,41 +47,25 @@ func walkErrAction(root, path string, d fs.DirEntry, err error) error {
 	return nil
 }
 
-// DiscoverTemplateFiles searches for template files in the specified directory and subdirectories.
-// If baseDir is empty, attempts to determine the caller's directory using runtime.Caller (for backward compatibility).
-// If no templates are found and baseDir was auto-detected, tries smart fallback (./templates or .).
-func DiscoverTemplateFiles(baseDir string, customIgnoreDirs []string) ([]string, error) {
-	var autoDetected bool
-	originalBaseDir := baseDir
+func isDir(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && info.IsDir()
+}
 
-	// If no base directory provided, try to determine caller's directory for backward compatibility
-	if baseDir == "" {
-		autoDetected = true
-		// Try multiple call stack depths to find the caller's directory
-		// This handles cases where intermediate function calls add frames
-		// Try depths 2, 3, and 4 (most common scenarios)
-		for depth := 2; depth <= 4; depth++ {
-			_, filename, _, ok := runtime.Caller(depth)
-			if !ok {
-				continue
-			}
-			dir := filepath.Dir(filename)
-			// Verify the directory exists and is accessible
-			if _, err := filepath.Abs(dir); err == nil {
-				baseDir = dir
-				break
-			}
+// DiscoverTemplateFiles searches for template files in baseDir and its subdirectories.
+// If baseDir is empty, it searches the directory of caller, the Go file that asks for
+// the template. If there are no templates, or the directory is not on this machine, it
+// tries ./templates, or . without that one.
+func DiscoverTemplateFiles(baseDir, caller string, customIgnoreDirs []string) ([]string, error) {
+	autoDetected := baseDir == ""
+	fallbackDir := "."
+	if autoDetected {
+		if isDir("./templates") {
+			fallbackDir = "./templates"
 		}
-
-		// If we still couldn't determine the base directory, use smart fallback immediately
-		if baseDir == "" {
-			// Try ./templates first (common convention)
-			if _, err := os.Stat("./templates"); err == nil {
-				baseDir = "./templates"
-			} else {
-				// Fall back to current directory (for colocated templates)
-				baseDir = "."
-			}
+		baseDir = fallbackDir
+		if dir := filepath.Dir(caller); caller != "" && isDir(dir) {
+			baseDir = dir
 		}
 	}
 
@@ -127,24 +110,9 @@ func DiscoverTemplateFiles(baseDir string, customIgnoreDirs []string) ([]string,
 		return nil, err
 	}
 
-	// If auto-detected (not explicitly provided), no templates found, and we haven't tried smart fallback yet
-	// then try the smart fallback paths
-	if autoDetected && len(files) == 0 && originalBaseDir == "" {
-		// Runtime.Caller might have returned a path that doesn't have templates (e.g., Go build cache)
-		// Try smart fallback: ./templates first, then current directory
-		var fallbackDir string
-		if _, err := os.Stat("./templates"); err == nil {
-			fallbackDir = "./templates"
-		} else {
-			fallbackDir = "."
-		}
-
-		// Only try fallback if it's different from what runtime.Caller found
-		if fallbackDir != baseDir {
-			fallbackFiles, fallbackErr := searchDir(fallbackDir)
-			if fallbackErr == nil && len(fallbackFiles) > 0 {
-				return fallbackFiles, nil
-			}
+	if autoDetected && len(files) == 0 && fallbackDir != baseDir {
+		if fallbackFiles, err := searchDir(fallbackDir); err == nil {
+			return fallbackFiles, nil
 		}
 	}
 

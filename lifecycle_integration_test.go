@@ -48,13 +48,9 @@ func (c *onDisconnectTestController) OnDisconnect() {
 func TestOnDisconnect_FiresOnWebSocketClose(t *testing.T) {
 	ctrl := &onDisconnectTestController{disconnectCh: make(chan struct{}, 1)}
 
-	tmpl, err := New("test")
+	tmpl, err := New("test", WithParseText("<div>{{.Count}}</div>"))
 	if err != nil {
 		t.Fatalf("New failed: %v", err)
-	}
-	tmpl, err = tmpl.Parse("<div>{{.Count}}</div>")
-	if err != nil {
-		t.Fatalf("Parse failed: %v", err)
 	}
 
 	handler := tmpl.Handle(ctrl, AsState(&onDisconnectTestState{}))
@@ -94,13 +90,9 @@ func TestOnDisconnect_FiresOnWebSocketClose(t *testing.T) {
 func TestOnDisconnect_FiresOnAbruptClose(t *testing.T) {
 	ctrl := &onDisconnectTestController{disconnectCh: make(chan struct{}, 1)}
 
-	tmpl, err := New("test")
+	tmpl, err := New("test", WithParseText("<div>{{.Count}}</div>"))
 	if err != nil {
 		t.Fatalf("New failed: %v", err)
-	}
-	tmpl, err = tmpl.Parse("<div>{{.Count}}</div>")
-	if err != nil {
-		t.Fatalf("Parse failed: %v", err)
 	}
 
 	handler := tmpl.Handle(ctrl, AsState(&onDisconnectTestState{}))
@@ -188,18 +180,12 @@ func (c *flashBroadcastController) PeerSync(state flashBroadcastState, ctx *Cont
 func TestPublishToSelfTopic_PeerCanSetFlash(t *testing.T) {
 	auth := &fixedGroupAuth{groupID: "flash-broadcast-group"}
 
-	tmpl, err := New("test", WithAuthenticator(auth))
-	if err != nil {
-		t.Fatalf("New failed: %v", err)
-	}
 	// Template renders both flash slots so we can verify propagation by
 	// inspecting the wire-format tree dynamics instead of relying on
 	// internal state.
-	tmpl, err = tmpl.Parse(
-		`<div>{{.Counter}}|s:{{.lvt.Flash "success"}}|i:{{.lvt.Flash "info"}}</div>`,
-	)
+	tmpl, err := New("test", WithAuthenticator(auth), WithParseText(`<div>{{.Counter}}|s:{{.lvt.Flash "success"}}|i:{{.lvt.Flash "info"}}</div>`))
 	if err != nil {
-		t.Fatalf("Parse failed: %v", err)
+		t.Fatalf("New failed: %v", err)
 	}
 
 	handler := tmpl.Handle(&flashBroadcastController{}, AsState(&flashBroadcastState{}))
@@ -291,13 +277,9 @@ func (c *wsCtxCancelController) Mount(state wsCtxCancelState, ctx *Context) (wsC
 func TestWebSocketLifecycleCtx_CancelsOnDisconnect(t *testing.T) {
 	ctrl := &wsCtxCancelController{captured: make(chan context.Context, 1)}
 
-	tmpl, err := New("test")
+	tmpl, err := New("test", WithParseText("<div>{{.Count}}</div>"))
 	if err != nil {
 		t.Fatalf("New failed: %v", err)
-	}
-	tmpl, err = tmpl.Parse("<div>{{.Count}}</div>")
-	if err != nil {
-		t.Fatalf("Parse failed: %v", err)
 	}
 
 	handler := tmpl.Handle(ctrl, AsState(&wsCtxCancelState{}))

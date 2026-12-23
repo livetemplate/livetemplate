@@ -133,10 +133,7 @@ func BenchmarkTopicFanout_LoopbackWS(b *testing.B) {
 	discardLogs(b)
 	const n = 10
 
-	tmpl := Must(New("fanout-loopback", WithMessageRateLimit(0, 0), WithOpenTopics()))
-	if _, err := tmpl.Parse(topicFanoutTemplate); err != nil {
-		b.Fatalf("Parse failed: %v", err)
-	}
+	tmpl := Must(New("fanout-loopback", WithMessageRateLimit(0, 0), WithOpenTopics(), WithParseText(topicFanoutTemplate)))
 	server := httptest.NewServer(tmpl.Handle(&topicFanoutController{}, AsState(&topicFanoutState{})))
 	defer server.Close()
 	wsURL := "ws" + strings.TrimPrefix(server.URL, "http")

@@ -10,6 +10,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/livetemplate/livetemplate/internal/build"
 	"github.com/livetemplate/livetemplate/internal/context"
 	"github.com/livetemplate/livetemplate/internal/diff"
 	"github.com/livetemplate/livetemplate/internal/jsonutil"
@@ -17,12 +18,13 @@ import (
 	"github.com/livetemplate/livetemplate/internal/send"
 )
 
+type treeNode = build.TreeNode
+
 // Page is one open page in one browser. It keeps what the browser shows, so that
 // an update has only the changes. [Template.Handle] makes a Page for each
 // browser. Only an app with a connection of its own needs [Template.NewPage].
 type Page struct {
 	template *Template
-	program  *parse.Program // a later Parse changes the template, and not an open page
 	uploads  uploadRegistry
 	pending  atomic.Bool // an Async call still runs, see .lvt.Pending
 
@@ -34,7 +36,7 @@ type Page struct {
 
 // NewPage makes the Page of one more browser. All pages of a template share its
 // compiled files.
-func (t *Template) NewPage() *Page { return &Page{template: t, program: t.program} }
+func (t *Template) NewPage() *Page { return &Page{template: t} }
 
 // Update writes the message that brings the browser to state. The first message
 // has the full page, and each later one has only the changes. messages can have
@@ -63,7 +65,7 @@ func (p *Page) update(state any, messages map[string]string, reply *ResponseMeta
 	data := p.template.data(state, messages, p.uploads, p.pending.Load())
 	built, err := p.build(data, tr)
 	if tr != nil {
-		tr.reads(data, p.program.Names())
+		tr.reads(data, p.template.program.Names())
 	}
 	if err != nil {
 		return nil, tr.failed(err)
@@ -89,7 +91,7 @@ func (t *Template) data(state any, messages map[string]string, uploads uploadReg
 func (p *Page) build(data *context.Data, tr *updateTrace) (parse.Output, error) {
 	m := p.template.metrics.Load()
 	start := m.Now()
-	built, err := p.program.Update(data, tr != nil)
+	built, err := p.template.program.Update(data, tr != nil)
 	if err != nil {
 		m.ErrorEncountered()
 		return built, err
@@ -119,7 +121,7 @@ func (p *Page) diff(built parse.Output, tr *updateTrace) changes {
 			m.FingerprintMismatch()
 		}
 	}
-	if p.program.Title {
+	if p.template.program.Title {
 		title := strings.Join(strings.Fields(html.UnescapeString(built.Title)), " ")
 		if p.title == nil || title != *p.title {
 			c.title = &title

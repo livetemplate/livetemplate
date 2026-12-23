@@ -2,7 +2,7 @@
 
 When the data of an app changes, LiveTemplate sends only the changes to the browser. The browser then changes only those parts of the page. This document explains one such update.
 
-This document describes the code after the last step of the [roadmap](../plans/update-flow/roadmap.md). The current code does the same work, but it mixes some stages or does them in a different sequence. Each step of the roadmap makes this document true for more stages.
+This document describes the code after the last step of the [roadmap](../plans/update-flow/roadmap.md). After step M3a, the stages on the server do their work in this sequence. The stages in the browser still mix some of their work, and step M4 changes that.
 
 ## An example
 
@@ -128,7 +128,7 @@ An update is correct when these three promises are true:
 
 One question is open: does a new value from the server also replace the text in a field while the user types in that field? The owner of the projects decides this in step M4.
 
-Most old bugs broke one of these promises. Today, no code examines promise 1 while an app runs. If the browser cannot apply an update, the server does not know this.
+Most old bugs broke one of these promises. With `LVT_INSPECT=log`, a running app compares promises 1 and 2 after each update and writes a line about them. Without it, no code examines them while an app runs. If the browser cannot apply an update, the server does not know this.
 
 ## The way back
 
@@ -138,14 +138,10 @@ The connection between the browser and the server is one value with six named st
 
 ## The problems today
 
-The roadmap fixes these problems in steps. Each step has a name, for example M0. No step is complete.
+The roadmap fixes these problems in steps. Each step has a name, for example M0. The steps M0 to M3a are complete.
 
 | Problem | Example | Step |
 |---|---|---|
-| An update does not make sure that a value is safe in its location. | A link from a user can start code. | M0 |
-| Almost no test compares the page with the correct page. | A list lost rows, and no test failed. | M1 |
-| We do not see the reason for an update. | In handcar, a small change sent approximately 420 KB. We did not find this for five months. | M2 |
-| Some templates work for the first page, but not for a small update. | The server sends the full page for each change. | M3a |
 | A message can have a different form when a list becomes empty. | This caused four bugs. We fixed them, but the cause is still there. | M3b |
 | Three parts of the client read the changes to a list. | They do not agree, and each part has different bugs. | M4 |
 | The client has special code for each item that the user can change. | This code does not include all cases. Thus, handcar repairs its page after an update. | M4 |

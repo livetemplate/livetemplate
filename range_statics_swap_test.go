@@ -44,10 +44,7 @@ func countStaticsKey(payload []byte) int {
 // renderUpdate returns the second message of a page, after d1 and then d2.
 func renderUpdate(t *testing.T, tmplStr string, d1, d2 interface{}) []byte {
 	t.Helper()
-	tmpl := Must(New("test"))
-	if _, err := tmpl.Parse(tmplStr); err != nil {
-		t.Fatalf("Parse failed: %v", err)
-	}
+	tmpl := Must(New("test", WithParseText(tmplStr)))
 	page := tmpl.NewPage()
 	if err := page.Update(&bytes.Buffer{}, d1); err != nil {
 		t.Fatalf("Initial Update failed: %v", err)
@@ -63,10 +60,7 @@ func renderUpdate(t *testing.T, tmplStr string, d1, d2 interface{}) []byte {
 func TestRangeStatics_InitialRender_IncludesStatics(t *testing.T) {
 	tmplStr := `<div class="diff">{{range .Lines}}<div class="line-row" data-key="{{.ID}}"><span class="kind">{{.Kind}}</span><span class="ln">{{.LineNo}}</span><span class="content">{{.HighlightedContent}}</span></div>{{end}}</div>`
 
-	tmpl := Must(New("test"))
-	if _, err := tmpl.Parse(tmplStr); err != nil {
-		t.Fatalf("Parse failed: %v", err)
-	}
+	tmpl := Must(New("test", WithParseText(tmplStr)))
 	page := tmpl.NewPage()
 	d := rangeFileState{Filename: "a.go", Lines: makeRangeLines(5, "A")}
 
@@ -175,10 +169,7 @@ func TestRangeStatics_SingleItemSwap(t *testing.T) {
 func TestRangeStatics_RepeatedSwap_PayloadStable(t *testing.T) {
 	tmplStr := `<div class="diff">{{range .Lines}}<div class="line-row" data-key="{{.ID}}"><span class="kind">{{.Kind}}</span><span class="ln">{{.LineNo}}</span></div>{{end}}</div>`
 
-	tmpl := Must(New("test"))
-	if _, err := tmpl.Parse(tmplStr); err != nil {
-		t.Fatalf("Parse failed: %v", err)
-	}
+	tmpl := Must(New("test", WithParseText(tmplStr)))
 	page := tmpl.NewPage()
 
 	// Prime with A.
@@ -249,10 +240,7 @@ func truncate(b []byte, n int) string {
 func TestRangeStatics_AutoKey_AppendIncludesAutoKey(t *testing.T) {
 	tmplStr := `<ul>{{range .Items}}<li>{{.}}</li>{{end}}</ul>`
 
-	tmpl := Must(New("test"))
-	if _, err := tmpl.Parse(tmplStr); err != nil {
-		t.Fatalf("Parse failed: %v", err)
-	}
+	tmpl := Must(New("test", WithParseText(tmplStr)))
 	page := tmpl.NewPage()
 
 	d1 := map[string]interface{}{"Items": []string{"Apple", "Banana", "Cherry"}}
@@ -282,10 +270,7 @@ func TestRangeStatics_NestedBranch_AppendIncludesBranchStatics(t *testing.T) {
 		MarkerText string
 	}
 
-	tmpl := Must(New("test"))
-	if _, err := tmpl.Parse(tmplStr); err != nil {
-		t.Fatalf("Parse failed: %v", err)
-	}
+	tmpl := Must(New("test", WithParseText(tmplStr)))
 	page := tmpl.NewPage()
 
 	d1 := map[string]interface{}{"Items": []item{

@@ -181,7 +181,7 @@ func messages(t *testing.T, page *Page, states []stepState, between func()) (all
 // TestPagesShareNothing runs the pages of one template at the same time. Each
 // page writes the same messages as when it is alone.
 func TestPagesShareNothing(t *testing.T) {
-	tmpl := Must(Must(New("page")).Parse(stepPage))
+	tmpl := Must(New("page", WithParseText(stepPage)))
 	var all sync.WaitGroup
 	for n := range 8 {
 		var states []stepState
@@ -190,7 +190,7 @@ func TestPagesShareNothing(t *testing.T) {
 			state.Title = fmt.Sprintf("page %d, state %d", n, i)
 			states = append(states, state)
 		}
-		alone := messages(t, Must(Must(New("page")).Parse(stepPage)).NewPage(), states, nil)
+		alone := messages(t, Must(New("page", WithParseText(stepPage))).NewPage(), states, nil)
 		page := tmpl.NewPage()
 		all.Go(func() {
 			got := messages(t, page, states, nil)
@@ -205,7 +205,7 @@ func TestPagesShareNothing(t *testing.T) {
 
 // TestExecuteKeepsNothing: a page load between two updates changes no message.
 func TestExecuteKeepsNothing(t *testing.T) {
-	tmpl := Must(Must(New("page")).Parse(stepPage))
+	tmpl := Must(New("page", WithParseText(stepPage)))
 	want := messages(t, tmpl.NewPage(), steps, nil)
 	got := messages(t, tmpl.NewPage(), steps, func() {
 		if err := tmpl.Execute(io.Discard, stepState{Title: "other"}); err != nil {
@@ -225,7 +225,7 @@ func TestIdlePageKeepsNoRows(t *testing.T) {
 	for i := range 1000 {
 		state.Rows = append(state.Rows, stepRow{fmt.Sprint(i), text})
 	}
-	page := Must(Must(New("page")).Parse(stepPage)).NewPage()
+	page := Must(New("page", WithParseText(stepPage))).NewPage()
 	if err := page.Update(io.Discard, state); err != nil {
 		t.Fatal(err)
 	}
@@ -235,32 +235,6 @@ func TestIdlePageKeepsNoRows(t *testing.T) {
 	}
 	if b, err := json.Marshal(page.copy); err != nil || bytes.Contains(b, []byte(text)) {
 		t.Errorf("the copy has the text of a row (error %v)", err)
-	}
-}
-
-// TestParseKeepsOpenPages: a page that is open keeps the files that it started
-// with, and a new page gets the new ones.
-func TestParseKeepsOpenPages(t *testing.T) {
-	tmpl := Must(Must(New("reparse")).Parse(`<p>{{.N}}</p><q>{{.Title}}</q>`))
-	open := tmpl.NewPage()
-	for i, want := range []string{"", `{"0":"2","1":"b"}`} {
-		var got bytes.Buffer
-		if err := open.Update(&got, map[string]any{"N": i + 1, "Title": string(rune('a' + i))}); err != nil {
-			t.Fatal(err)
-		}
-		if want != "" && got.String() != want {
-			t.Errorf("the open page got %s, want %s", got.String(), want)
-		}
-		if _, err := tmpl.Parse(`<b>{{.N}}</b>`); err != nil {
-			t.Fatal(err)
-		}
-	}
-	tree, err := changesTo(tmpl.NewPage(), map[string]any{"N": 3})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if html, err := htmlOf(tree); err != nil || !strings.Contains(html, "<b>3</b>") {
-		t.Errorf("a new page shows %s (%v)", html, err)
 	}
 }
 

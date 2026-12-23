@@ -14,11 +14,7 @@ const wordsTmpl = `<p>{{range split .Words " "}}<b>{{.}}</b>{{end}}</p>`
 
 func parseWithSplit(t *testing.T, name, src string) *Template {
 	t.Helper()
-	tmpl := Must(New(name))
-	tmpl.Funcs(template.FuncMap{"split": strings.Split})
-	if _, err := tmpl.Parse(src); err != nil {
-		t.Fatalf("parse: %v", err)
-	}
+	tmpl := Must(New(name, WithFuncs(template.FuncMap{"split": strings.Split}), WithParseText(src)))
 	return tmpl
 }
 
@@ -126,10 +122,7 @@ func TestRange_NestedMapRangeKeepsStreamMode(t *testing.T) {
 		Fields map[string]interface{}
 	}
 	type state struct{ Rows []row }
-	tmpl := Must(New("nested-map"))
-	if _, err := tmpl.Parse(`<ol>{{range .Rows}}<li data-key="{{.Seq}}"><span>{{range $k, $v := .Fields}}<i>{{$k}}={{$v}}</i>{{end}}</span></li>{{end}}</ol>`); err != nil {
-		t.Fatalf("parse: %v", err)
-	}
+	tmpl := Must(New("nested-map", WithParseText(`<ol>{{range .Rows}}<li data-key="{{.Seq}}"><span>{{range $k, $v := .Fields}}<i>{{$k}}={{$v}}</i>{{end}}</span></li>{{end}}</ol>`)))
 	// Enough fields that Go's random map order can't repeat by chance.
 	r1 := row{Seq: "1", Fields: map[string]interface{}{
 		"to": "x@example.com", "subject": "hi", "n": 3, "a": 1, "b": 2, "c": 3, "d": 4, "e": 5}}

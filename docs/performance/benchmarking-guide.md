@@ -8,15 +8,14 @@ This guide explains how to run, interpret, and contribute to LiveTemplate's perf
 
 ## Benchmark Organization
 
-### Phase-Specific Benchmarks
+### Benchmarks of one stage
 
-Benchmarks co-located with their phase code:
+These are next to the code of the stage:
 
-- **Phase 1 (Parse):** `internal/parse/parse_bench_test.go`
-- **Phase 2 (Build):** `internal/build/build_bench_test.go`
-- **Phase 3 (Diff):** `internal/diff/diff_bench_test.go`
-- **Phase 4 (Render):** `internal/render/render_bench_test.go`
-- **Phase 5 (Send):** `internal/send/send_bench_test.go`
+- **Compile and Build:** `internal/parse/parse_bench_test.go`
+- **The tree type:** `internal/build/build_bench_test.go`
+- **Diff:** `internal/diff/list_bench_test.go`
+- **Encode:** `internal/send/send_bench_test.go`
 
 ### Composite-Pipeline Benchmarks (added 2026-07-30)
 

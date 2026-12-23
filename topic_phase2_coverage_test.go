@@ -235,12 +235,9 @@ func (c *p2UploadController) UploadAvatarComplete(s p2UploadState, ctx *Context)
 // 5. ctx.Publish from an upload-complete handler drains and dispatches to a
 // peer subscribed to that topic (handleUploadComplete drives processTopicPublishes).
 func TestTopic_Phase2_PublishFromUploadComplete(t *testing.T) {
-	tmpl, err := New("test", WithUpload("avatar", UploadConfig{}))
+	tmpl, err := New("test", WithUpload("avatar", UploadConfig{}), WithParseText(`<div>{{.Avatar}}</div>`))
 	if err != nil {
 		t.Fatalf("New failed: %v", err)
-	}
-	if tmpl, err = tmpl.Parse(`<div>{{.Avatar}}</div>`); err != nil {
-		t.Fatalf("Parse failed: %v", err)
 	}
 
 	registry := session.NewConnectionRegistry()

@@ -28,11 +28,11 @@ func (c *AppController) Increment(state AppState, ctx *livetemplate.Context) (Ap
 }
 
 func main() {
-    tmpl, err := livetemplate.New("app")
+    tmpl, err := livetemplate.New("app",
+        livetemplate.WithParseText(`<h1>Count: {{.Count}}</h1><button name="increment">+</button>`))
     if err != nil {
         log.Fatal(err)
     }
-    tmpl.Parse(`<h1>Count: {{.Count}}</h1><button name="increment">+</button>`)
 
     handler := tmpl.Handle(&AppController{}, livetemplate.AsState(&AppState{}))
     http.Handle("/", handler)
@@ -44,7 +44,7 @@ func main() {
 
 ## Template
 
-The `Template` type manages template parsing, execution, and tree-based update generation.
+A `Template` is the compiled files of a page. `New` makes it, and nothing changes it after that.
 
 ### Creating Templates
 
@@ -52,7 +52,7 @@ The `Template` type manages template parsing, execution, and tree-based update g
 func New(name string, opts ...Option) (*Template, error)
 ```
 
-Creates a new template with the given name and options. Auto-discovers template files in the caller's directory.
+`New` finds the template files in the directory of the caller, or takes the page from one of the options `WithParseFiles`, `WithParseFS` and `WithParseText`. It compiles the page one time. If a template has an error, `New` returns it with the file and the line.
 
 ```go
 tmpl, err := livetemplate.New("todos",
@@ -61,31 +61,18 @@ tmpl, err := livetemplate.New("todos",
 )
 ```
 
-### Parsing
-
 ```go
-func (t *Template) Parse(text string) (*Template, error)
+//go:embed templates
+var files embed.FS
+
+tmpl, err := livetemplate.New("shop",
+    livetemplate.WithParseFS(files, "templates/shop.tmpl", "templates/row.tmpl"),
+    livetemplate.WithFuncs(template.FuncMap{"money": money}))
 ```
 
-Parses a template string. Supports `{{define}}`, `{{block}}`, and `{{template}}` composition via automatic flattening.
+With more than one file, the first file is the page, and the others give `{{define}}` blocks that it can call. If a file has `{{define}}` blocks and more than one file has text outside them, the page is the last file with such text.
 
-```go
-func (t *Template) ParseFiles(filenames ...string) (*Template, error)
-```
-
-Parses template files. The first file is the main template; additional files provide definitions.
-
-```go
-func (t *Template) ParseGlob(pattern string) (*Template, error)
-```
-
-Parses all template files matching the glob pattern.
-
-```go
-func (t *Template) Funcs(funcMap template.FuncMap) *Template
-```
-
-Registers custom template functions. Must be called before `Parse` or `ParseFiles`.
+A function of `WithFuncs` replaces one with the same name that comes with the framework, for example `lvtClientScriptURL`, or with a component.
 
 ### Mounting
 
@@ -93,7 +80,7 @@ Registers custom template functions. Must be called before `Parse` or `ParseFile
 func (t *Template) Handle(controller interface{}, state State, opts ...HandleOption) LiveHandler
 ```
 
-Creates an HTTP/WebSocket handler from a controller and initial state. The controller is a singleton holding dependencies; state is cloned per session.
+Creates an HTTP/WebSocket handler from a controller and initial state. The controller is a singleton holding dependencies; state is cloned per session. `Handle` panics if the page reads a name that the type of the state does not have, because an update cannot show it.
 
 ```go
 handler := tmpl.Handle(&TodoController{DB: db}, livetemplate.AsState(&TodoState{}))
@@ -107,6 +94,22 @@ handler := tmpl.Handle(&TodoController{DB: db}, livetemplate.AsState(&TodoState{
 
 > The session store is set at construction via `WithSessionStore` (a `New` option), not per-handler.
 
+### A connection of your own
+
+```go
+func (t *Template) NewPage() *Page
+func (p *Page) Update(w io.Writer, state any, messages ...map[string]string) error
+```
+
+An app that does not use `Handle` makes one `Page` for each open page of a browser. The first message of `Update` has the full page, and each later one has only the changes.
+
+```go
+page := tmpl.NewPage()
+if err := page.Update(conn, state); err != nil {
+    return err // the browser missed a message: make a new Page
+}
+```
+
 ---
 
 ## Validate
@@ -115,9 +118,9 @@ handler := tmpl.Handle(&TodoController{DB: db}, livetemplate.AsState(&TodoState{
 func Validate(templateText string, opts ...ValidateOption) ([]Diagnostic, error)
 ```
 
-Parses `templateText` the way the live renderer does — against the framework's real function set and any supplied component templates — and returns the problems found. An empty slice means the template parses cleanly and will be served rather than silently dropped.
+Compiles `templateText` as `New` does, with the functions of the framework and the options that you give, and returns the problems. An empty slice means that `New` accepts the template.
 
-**Why this exists:** `Execute` and `ExecuteUpdates` catch a first-render failure and fall back to an HTML-structure tree. A malformed template — an unclosed `{{range}}`, an unknown function, an unresolved `{{template}}` — therefore renders *degraded* and returns no error. A tool that wants to reject a bad template **before** serving it had nothing to call. `Validate` is that call.
+Use `Validate` in a tool that edits or stores templates, so that it can refuse a bad one and show the line. `New` returns the same errors, but as a Go error and not as data.
 
 ```go
 type Diagnostic struct {
@@ -129,7 +132,7 @@ type Diagnostic struct {
 
 | Severity | Meaning |
 |---|---|
-| `SeverityError` | A problem that prevents the template from being served: the block is dropped at serve time and renders nothing. |
+| `SeverityError` | A problem that prevents the template from being served: `New` returns an error for it. |
 | `SeverityWarning` | Reserved for problems that degrade a template rather than break it — the home for the data-dependent checks a future sample-data mode would surface. Not emitted today. |
 
 **Diagnostics are not errors.** The returned `error` is reserved for infrastructure failures — a component set that itself fails to parse, or an internal fault. A template that does not parse is *always* reported as a `Diagnostic`, never as an `error`. This mirrors the shape of a linter: problems in the input are data, not errors.
@@ -153,23 +156,18 @@ if len(diags) > 0 {
 
 **At most one diagnostic per call today.** The underlying parser stops at the first error rather than recovering, so the slice has length 0 or 1. The slice shape anticipates the multi-error reporting a recovering pass could add.
 
-### Validating templates that use components
+### Validating templates that use functions or components
 
-```go
-func WithValidateComponents(sets ...*TemplateSet) ValidateOption
-```
-
-Makes the given component template sets available, so a template invoking `{{template "ns:name" .}}` resolves the same way it does at serve time. Pass the same sets you pass to `New(WithComponentTemplates(...))`; **without them a component reference is reported — correctly — as an unresolved template.**
+Give `Validate` the same functions and component sets as `New`. Without them, it reports each one that the template uses as an error. `ValidateOption` is the type `Option`, and `WithValidateComponents` is a second name of `WithComponentTemplates`.
 
 ```go
 diags, err := livetemplate.Validate(text,
-    livetemplate.WithValidateComponents(uiKit),
+    livetemplate.WithComponentTemplates(uiKit),
+    livetemplate.WithFuncs(template.FuncMap{"money": money}),
 )
 ```
 
 Each call re-parses the supplied component sets from their `fs.FS`. That suits pre-serve and dev-time validation rather than per-keystroke use against a large component library.
-
-> **Line-number caveat:** HTML comments are stripped before parsing (matching serve), so a diagnostic below a multi-line HTML comment can report a line shifted by the comment's height.
 
 ---
 
@@ -656,7 +654,7 @@ Options passed to `New()`:
 
 | Option | Signature | Description |
 |--------|-----------|-------------|
-| `WithDevMode` | `(enabled bool)` | Enable dev mode: allows all WS origins, verbose logging, `{{.lvt.DevMode}}` |
+| `WithDevMode` | `(enabled bool)` | Enable dev mode: allows all WS origins, sets `{{.lvt.DevMode}}` |
 | `WithSessionStore` | `(store SessionStore)` | Set session store |
 | `WithAuthenticator` | `(auth Authenticator)` | Set authenticator |
 | `WithAllowedOrigins` | `(origins []string)` | Allowed WebSocket origins |
@@ -671,6 +669,8 @@ Options passed to `New()`:
 | `WithUpgrader` | `(upgrader *websocket.Upgrader)` | Custom WebSocket upgrader |
 | `WithParseFiles` | `(files ...string)` | Explicit template files |
 | `WithParseFS` | `(fsys fs.FS, patterns ...string)` | Templates from an `fs.FS` (e.g. `embed.FS`); precedence over `WithParseFiles` |
+| `WithParseText` | `(text string)` | The page as text. Not together with `WithParseFiles` or `WithParseFS` |
+| `WithFuncs` | `(funcs template.FuncMap)` | Functions that the templates can call. More than one `WithFuncs` adds up |
 | `WithTemplateBaseDir` | `(dir string)` | Template discovery base dir |
 | `WithIgnoreTemplateDirs` | `(dirs ...string)` | Skip directories during discovery |
 | `WithUpload` | `(name string, config UploadConfig)` | Configure upload field |
@@ -679,7 +679,7 @@ Options passed to `New()`:
 | `WithProgressiveEnhancement` | `(enabled bool)` | Non-JS form submission support |
 | `WithShutdownTimeout` | `(timeout time.Duration)` | Longest `Shutdown` waits for connections to close; an earlier context deadline still wins (default: no cap) |
 | `WithMetricsDisabled` | `()` | Record no metrics; `MetricsHandler()` answers 404 |
-| `WithInspect` | `(rec *inspect.Recorder)` | For development: record each update (WebSocket, HTTP and `ExecuteUpdates`), and show it on the page that `rec` serves. Each message to the browser then has its number. The records hold user data, and the page has no authentication |
+| `WithInspect` | `(rec *inspect.Recorder)` | For development: record each update (WebSocket, HTTP and `Page.Update`), and show it on the page that `rec` serves. Each message to the browser then has its number. The records hold user data, and the page has no authentication |
 
 ---
 

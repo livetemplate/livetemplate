@@ -19,17 +19,13 @@ import (
 // have the word "private".
 func logApp(t *testing.T) {
 	run := func(name, src string, opts []livetemplate.Option, states ...any) {
-		tmpl, err := livetemplate.New(name, opts...)
-		if err != nil {
-			t.Fatal(err)
-		}
-		tmpl = tmpl.Funcs(map[string]any{"check": func(s string) (string, error) {
+		tmpl, err := livetemplate.New(name, append([]livetemplate.Option{livetemplate.WithFuncs(map[string]any{"check": func(s string) (string, error) {
 			if s == "fail" {
 				return "", os.NewSyscallError("private error", os.ErrInvalid)
 			}
 			return s, nil
-		}})
-		if _, err := tmpl.Parse(src); err != nil {
+		}}), livetemplate.WithParseText(src)}, opts...)...)
+		if err != nil {
 			t.Fatal(err)
 		}
 		page := tmpl.NewPage()
@@ -125,7 +121,7 @@ func TestInspectOwnSocket(t *testing.T) {
 	rec := inspect.NewRecorder(inspect.Info{}, nil)
 	var last inspect.Record
 	rec.OnRecord(func(r inspect.Record) { last = r })
-	page := livetemplate.Must(livetemplate.Must(livetemplate.New("own", livetemplate.WithInspect(rec))).Parse(`<p>{{.}}</p>`)).NewPage()
+	page := livetemplate.Must(livetemplate.New("own", livetemplate.WithInspect(rec), livetemplate.WithParseText(`<p>{{.}}</p>`))).NewPage()
 	for i := range 3 {
 		if err := page.Update(io.Discard, i); err != nil {
 			t.Fatal(err)

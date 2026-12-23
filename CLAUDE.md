@@ -28,7 +28,7 @@ See `docs/guides/progressive-complexity.md` for the full walkthrough.
 
 ## Architecture
 
-5 operational phases: **Parse -> Build -> Diff -> Render -> Send**, each in `internal/{phase}/`. Supporting packages: `internal/keys/`, `internal/session/`, `internal/observe/`, `internal/upload/`, `internal/fuzz/`.
+`New` runs **Compile** once (`internal/parse`). Then `Page.update` (`page.go`) runs the stages of each update in order: **Data** (`internal/context`), **Build** (`internal/parse`), **Diff** (`internal/diff`), **Encode** (`internal/send`), **Retain** (`internal/diff`). **Send** (`internal/session`) writes the bytes. Every update of every page takes this path. Supporting packages: `internal/build/` (the tree type), `internal/keys/`, `internal/observe/`, `internal/upload/`, `internal/fuzz/`, `inspect/` (records and the visualiser).
 
 See `docs/design/ARCHITECTURE.md` for design decisions and `docs/design/CODE_STRUCTURE.md` for the complete file-by-file map.
 
@@ -40,7 +40,6 @@ type TreeNode struct {
     Statics     []string                // Static HTML parts (key: "s")
     Dynamics    []interface{}           // Dynamic content indexed by position (keys: "0", "1", etc.)
     AutoKey     string                  // Range item key, replaces previous "_k" map key
-    Fingerprint string                  // Structure hash (key: "f")
     Range       *RangeData              // Range operation data (key: "d")
     Metadata    *TreeMetadata           // Additional metadata (key: "m")
 }
@@ -49,17 +48,16 @@ type TreeNode struct {
 - Custom JSON marshaling maintains wire format compatibility (numeric keys for dynamics)
 - Can be nested for complex templates
 
-### Key Constructs
-- `FieldConstruct`: Simple field replacement `{{.Field}}`
-- `ConditionalConstruct`: If/else branches `{{if .Cond}}...{{else}}...{{end}}`
-- `RangeConstruct`: Iteration `{{range .Items}}...{{end}}`
-- `WithConstruct`: Context switching `{{with .Item}}...{{end}}`
-- `TemplateInvokeConstruct`: Template invocation `{{template "name" .}}`
+### Program and Page
+- `parse.Program`: the compiled page. It is an `html/template` with marks in it, and never changes after `New`. All sessions share it.
+- `Page`: what the server keeps for one page of one browser: the copy of its tree, its title and its uploads. `tmpl.NewPage()` makes one, and `page.Update(w, state)` writes the next message.
+- `context.Data`: what the template reads: `State` and `Lvt`. Compile rewrites `{{.Title}}` to a read of `$.State.Title`.
 
 ## Testing Strategy
 
 ### Test Files Structure
-- `template_test.go`: Core template functionality tests (includes key injection tests)
+- `template_test.go`: Core template functionality tests
+- `update_parity_test.go`: Random templates and updates; the page after each update must equal the page that html/template makes
 - `tree_test.go`: Tree structure invariant validation
 - `e2e_update_spec_test.go`: Tree update specification compliance tests
 - Internal package tests: `internal/*/`
@@ -83,8 +81,8 @@ go test -v ./...
 # Run specific test categories
 go test -run TestTemplate -v          # Template engine tests
 go test -run TestTreeInvariant -v     # Tree invariant tests
-go test -run TestKeyInjection -v      # Key injection tests
-go test -run TestE2EUpdateSpec -v     # Update spec compliance tests
+go test -run TestFuzzUpdateParity -v  # Random updates, compared with html/template
+go test -run TestInspect -v           # Records of updates
 
 # Run with timeout
 go test -v ./... -timeout=30s
@@ -102,16 +100,15 @@ go test -v ./... -timeout=30s
 4. **Maintain idiomatic Go** - Follow Go best practices
 
 ### Template Processing Flow
-1. **Parse**: Template string -> Compiled template structure
-2. **Execute**: First render generates initial tree with statics and dynamics
-3. **Update**: Subsequent renders generate minimal update trees
-4. **Diff**: Compare trees to produce update operations
+1. **Compile**: the files -> one program (`internal/parse/program.go :: Compile`). An error has the file and the line
+2. **Handle**: compares the names in the page with the type of the state, and panics for a name that is not there
+3. **First page**: `Template.Execute` runs the program and writes the HTML
+4. **Update**: `Page.update` runs the same program into a recorder, which makes a tree. Diff compares it with the copy of the last tree
 
-### Key Generation Strategy
-- Uses wrapper-based approach with sequential key generation
-- Keys are stable within a single render
-- Supports any data type without special handling
-- Keys reset between renders for consistency
+### Row Keys
+- A row with a key attribute (`data-key`, `id` and others, see `internal/keys/generator.go`) has the text of this attribute as its key
+- Any other row has a hash of its values as its key. The key changes when a value changes
+- `internal/parse/list.go :: buildList` picks the rule, and one rule covers the whole list
 
 ### Best Practices: `data-key` Attributes in Range Templates
 
@@ -255,19 +252,16 @@ The pre-commit hook prints linter-specific fix guidance for AI assistants when l
 
 ## Common Tasks
 
-### Adding New Template Construct
-1. Add handling logic in the appropriate `internal/parse/` file (e.g., `field.go`, `conditional.go`, `range.go`, `with.go`)
-2. For new construct types, create a new file in `internal/parse/` following existing patterns
-3. Add parser logic in `internal/parse/parse.go`
-4. Update type definitions in `internal/parse/types.go` if needed
-5. Write tests in appropriate test files
-6. Ensure backward compatibility if modifying existing constructs
+### Changing How a Template Becomes Slots
+html/template runs every action, so a new function or action of Go needs no code here. To change the slots:
+1. Change `marker.body` in `internal/parse/program.go` (which parts get a mark) and `recorder.marked` in `internal/parse/recorder.go` (what a mark does)
+2. Run `go test ./internal/parse` and `go test -run TestFuzzUpdateParity .`
+3. If a rule changes, change `inspect/stages.json` and `docs/design/update-flow-details.md` in the same commit
 
-### Debugging Tree Generation
-1. Use `TreeNode.GetStructureFingerprint()` to track structural changes
-2. Check `lastTree` vs current tree in Template
-3. Validate tree structure with `validateTreeStructure()`
-4. Use golden files for regression testing
+### Debugging an Update
+1. Start the app with `LVT_INSPECT=log`. For each update it writes what was sent, which rule sent it, and if the page is correct
+2. For the trees and the template next to each other, use the option `WithInspect`
+3. `TestInspect*` tests show how to read a record in a test
 
 ### Updating Client Library
 The TypeScript client is maintained in a separate repository at `github.com/livetemplate/client` (locally `../client`).
@@ -278,15 +272,15 @@ The TypeScript client is maintained in a separate repository at `github.com/live
 
 ## Performance Considerations
 
-1. **Tree Diffing**: O(n) complexity for most operations
-2. **Memory**: Trees are kept in memory for diffing
+1. **Build and Diff**: each grows with the size of the page, not with the size of the change
+2. **Memory**: Trees are kept in memory for diffing. Of a long list, the server keeps a key and a hash for each row
 3. **Fingerprinting**: FNV-1a hashing for change detection
-4. **Key Generation**: Sequential integers for minimal overhead
+4. **Row keys**: a hash for each row without a key attribute. `data-key` is cheaper, and the key stays when a value changes
 
 ## Security Notes
 
-1. **HTML Escaping**: The first page is html/template output. For live updates, `parse.Parse` makes html/template escape the update program's own parse tree (`internal/parse/escape.go`). Each slot then runs the escaper chain that html/template chose for its context, on the value with its type. So a slot is escaped as the same slot on the first page. A row key goes into a message as the same text (`a&amp;b`), and only the client decodes it, with the browser's parser. `TestRange_EscapedKeys`, `TestEscapeParity` and `TestEscapeParityLive` check this. The HTML fallback matches the first page as a DOM, not byte for byte.
-2. **Fail closed**: If Parse cannot read html/template's escapers, or an output action has none, the template is served by the HTML fallback. The fallback parses html/template's output and writes its text escaped again (`internal/render/html.go :: Node`).
+1. **HTML Escaping**: html/template escapes the first page and each update, and both come from one program. The recorder only reads what html/template writes. A row key goes into a message as the same text (`a&amp;b`), and only the client decodes it, with the browser's parser. `TestRange_EscapedKeys`, `TestEscapeParity` and `TestEscapeParityLive` check this.
+2. **Fail closed**: `internal/parse/program.go :: probe` runs a test page at the first `New`. If this version of Go does not work as the recorder needs, `New` returns an error. A template with an error does not start the app.
 3. **Wrapper IDs**: Random generation prevents conflicts
 
 ## Troubleshooting
@@ -299,10 +293,8 @@ The TypeScript client is maintained in a separate repository at `github.com/live
 - For browser E2E test failures, see lvt repository
 
 ### Tree Generation Issues
-- Validate template syntax
-- Check construct parsing order
-- Verify hydration logic matches compilation
-- Test with simpler templates first
+- An error `internal: html/template wrote a value that has no slot` is a bug in Compile (`marker.body`), not in the app
+- Find the smallest template that fails, and add it to `internal/parse/program_test.go`
 
 ### Async WebSocket Issues
 

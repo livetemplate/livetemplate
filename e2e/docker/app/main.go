@@ -145,17 +145,13 @@ func main() {
 	auth := &fixedGroupAuth{groupID: "e2e-test-group"}
 
 	opts := []livetemplate.Option{
-		livetemplate.WithTemplateBaseDir("/app"),
+		livetemplate.WithParseText(chatTemplate),
 		livetemplate.WithAuthenticator(auth),
 		livetemplate.WithPubSubBroadcaster(broadcaster),
 		livetemplate.WithSessionStore(livetemplate.NewRedisSessionStore(rdb)),
 	}
 
 	tmpl, err := livetemplate.New("chat", opts...)
-	if err != nil {
-		log.Fatal(err)
-	}
-	tmpl, err = tmpl.Parse(chatTemplate)
 	if err != nil {
 		log.Fatal(err)
 	}

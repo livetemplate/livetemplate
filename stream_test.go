@@ -159,11 +159,8 @@ func (c *pendingStreamController) Load(s pendingStreamState, ctx *Context) (pend
 // A stream event while Async work runs must not clear .lvt.Pending.
 func TestStream_EventKeepsAsyncPending(t *testing.T) {
 	ctrl := &pendingStreamController{streamController: streamController{feed: make(chan string)}, release: make(chan struct{})}
-	tmpl, err := New("test")
+	tmpl, err := New("test", WithParseText(`<div>{{.lvt.Pending}} {{.Last}}</div>`))
 	if err != nil {
-		t.Fatal(err)
-	}
-	if tmpl, err = tmpl.Parse(`<div>{{.lvt.Pending}} {{.Last}}</div>`); err != nil {
 		t.Fatal(err)
 	}
 	server := httptest.NewServer(tmpl.Handle(ctrl, AsState(&pendingStreamState{})))

@@ -80,7 +80,6 @@ func canonicalActionKey(name string) string { return toSnakeCase(name) }
 // style-mismatched ctx.Publish still collides. {{…}} directives are stripped
 // first (mirrors extractFormSchemaFromTemplateStr) so a dynamic name="{{.X}}" /
 // lvt-on value collapses to empty and is skipped rather than recorded.
-// Returns nil when nothing is wired (the accessor treats nil as "no match").
 func extractWiredActionNames(templateStr string, actionAttrs *regexp.Regexp) map[string]struct{} {
 	stripped := templateDirectiveRegex.ReplaceAllString(templateStr, "")
 	set := make(map[string]struct{})
@@ -121,23 +120,7 @@ func extractWiredActionNames(templateStr string, actionAttrs *regexp.Regexp) map
 		addValues(actionAttrs)
 	}
 
-	if len(set) == 0 {
-		return nil
-	}
 	return set
-}
-
-// isClientWiredAction reports whether action is wired to a client element in
-// this template, comparing by canonicalActionKey so a style mismatch (e.g.
-// Publish "Save" vs <button name="save">) still matches. Used by ctx.Publish
-// for the symmetry-collision warning. The set is immutable after parse (same
-// contract as formSchema), so no lock.
-func (t *Template) isClientWiredAction(action string) bool {
-	if t == nil || t.wiredActions == nil {
-		return false
-	}
-	_, ok := t.wiredActions[canonicalActionKey(action)]
-	return ok
 }
 
 // shouldWarnWiredCollision reports whether ctx.Publish should emit the
@@ -148,14 +131,11 @@ func (t *Template) isClientWiredAction(action string) bool {
 // would flood the log; once-per-action matches the "first time it happens in
 // dev" signal the spec intends (proposal §"Design constraints").
 func (t *Template) shouldWarnWiredCollision(action string) bool {
-	if !t.isClientWiredAction(action) {
+	// "Save" and <button name="save"> are one action, and warn once.
+	key := canonicalActionKey(action)
+	if _, wired := t.wiredActions[key]; !wired {
 		return false
 	}
-	if t.wiredCollisionWarned == nil {
-		return true // no dedup store (e.g. hand-built Template) — fail loud
-	}
-	// Key the dedup on the canonical form so "Save" then "save" (one logical
-	// collision) warns once, not once per style.
-	_, loaded := t.wiredCollisionWarned.LoadOrStore(canonicalActionKey(action), struct{}{})
-	return !loaded
+	_, warned := t.warnedActions.LoadOrStore(key, struct{}{})
+	return !warned
 }

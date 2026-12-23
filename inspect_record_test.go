@@ -65,11 +65,8 @@ func TestInspectRandomUpdates(t *testing.T) {
 	rapid.Check(t, func(rt *rapid.T) {
 		c := generators.GenUpdateCase().Draw(rt, "case")
 		rec := inspect.NewRecorder(inspect.Info{}, nil)
-		tmpl, err := New("page", WithInspect(rec))
+		tmpl, err := New("page", WithInspect(rec), WithFuncs(generators.UpdateFuncs), WithParseText(c.Template))
 		if err != nil {
-			rt.Fatal(err)
-		}
-		if _, err := tmpl.Funcs(generators.UpdateFuncs).Parse(c.Template); err != nil {
 			rt.Fatal(err)
 		}
 		live := tmpl.NewPage()
@@ -157,7 +154,7 @@ func TestInspectRandomUpdates(t *testing.T) {
 // so a record must not hold the copy itself.
 func TestInspectKeepsRows(t *testing.T) {
 	rec := inspect.NewRecorder(inspect.Info{}, nil)
-	page := Must(Must(New("page", WithInspect(rec))).Parse(`<ul>{{range .}}<li data-key="{{.}}">{{.}}</li>{{end}}</ul>`)).NewPage()
+	page := Must(New("page", WithInspect(rec), WithParseText(`<ul>{{range .}}<li data-key="{{.}}">{{.}}</li>{{end}}</ul>`))).NewPage()
 	for _, rows := range [][]string{{"a", "b"}, {"a", "b"}, {"a", "c"}} {
 		if err := page.Update(io.Discard, rows); err != nil {
 			t.Fatal(err)
@@ -190,10 +187,7 @@ func TestInspectErrors(t *testing.T) {
 	run := func(src string, funcs map[string]any, states ...any) []inspect.Record {
 		t.Helper()
 		before := len(rec.Records())
-		tmpl := Must(New("page", WithInspect(rec)))
-		if _, err := tmpl.Funcs(funcs).Parse(src); err != nil {
-			t.Fatal(err)
-		}
+		tmpl := Must(New("page", WithInspect(rec), WithFuncs(funcs), WithParseText(src)))
 		page := tmpl.NewPage()
 		for _, s := range states {
 			_ = page.Update(io.Discard, s)
@@ -227,7 +221,7 @@ func TestInspectErrors(t *testing.T) {
 
 	// A function of OnRecord can be slow, so it does not hold the page.
 	own := inspect.NewRecorder(inspect.Info{}, nil)
-	page := Must(Must(New("page", WithInspect(own))).Funcs(bad).Parse(`<p>{{check .}}</p>`)).NewPage()
+	page := Must(New("page", WithInspect(own), WithFuncs(bad), WithParseText(`<p>{{check .}}</p>`))).NewPage()
 	calls := 0
 	own.OnRecord(func(inspect.Record) {
 		if calls++; !page.mu.TryLock() {
@@ -454,7 +448,7 @@ func TestInspectSlowSend(t *testing.T) {
 	calls := 0
 	rec.OnRecord(func(inspect.Record) { calls++ })
 	app := func() *Page {
-		return Must(Must(New("page", WithInspect(rec))).Parse(`<p>{{.}}</p>`)).NewPage()
+		return Must(New("page", WithInspect(rec), WithParseText(`<p>{{.}}</p>`))).NewPage()
 	}
 	err := app().Update(writerFunc(func(b []byte) (int, error) {
 		other := app()
@@ -499,7 +493,7 @@ func TestInspectRecordBeforeSend(t *testing.T) {
 
 	// The same without a race: look during the send.
 	last := rec.NextID()
-	err := Must(Must(New("page", WithInspect(rec))).Parse(`<p>{{.}}</p>`)).NewPage().Update(writerFunc(func(b []byte) (int, error) {
+	err := Must(New("page", WithInspect(rec), WithParseText(`<p>{{.}}</p>`))).NewPage().Update(writerFunc(func(b []byte) (int, error) {
 		if !rec.Change(last+1, func(*inspect.Record) {}) {
 			t.Error("the record comes after the send")
 		}

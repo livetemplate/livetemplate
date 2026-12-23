@@ -17,10 +17,7 @@ func TestVarAssign_EachItemSeesTheLastValue(t *testing.T) {
 	if err := template.Must(template.New("t").Parse(src)).Execute(&want, data); err != nil {
 		t.Fatal(err)
 	}
-	tmpl := Must(New("t"))
-	if _, err := tmpl.Parse(src); err != nil {
-		t.Fatal(err)
-	}
+	tmpl := Must(New("t", WithParseText(src)))
 	tree, err := changesTo(tmpl.NewPage(), data)
 	if err != nil {
 		t.Fatal(err)

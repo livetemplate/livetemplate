@@ -110,14 +110,7 @@ func TestComplexTemplate(t *testing.T) {
 	}
 
 	// Parse and generate initial tree
-	tmpl := &Template{
-		templateStr: template,
-		wrapperID:   "test-wrapper",
-	}
-
-	if _, err := tmpl.Parse(tmpl.templateStr); err != nil {
-		t.Fatalf("Failed to parse complex template: %v", err)
-	}
+	tmpl := Must(New("spec", WithParseText(template)))
 
 	// Create updated data with many changes
 	updatedData := PageData{
@@ -163,13 +156,7 @@ func TestComplexTemplate(t *testing.T) {
 
 // BenchmarkSpecificationCompliance benchmarks tree generation overhead
 func BenchmarkSpecificationCompliance(b *testing.B) {
-	template := `<div>{{.Count}}</div>`
-	tmpl := &Template{
-		templateStr: template,
-	}
-	_, _ = tmpl.Parse(tmpl.templateStr)
-
-	page := tmpl.NewPage()
+	page := Must(New("spec", WithParseText(`<div>{{.Count}}</div>`))).NewPage()
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		data := struct{ Count int }{Count: i}

@@ -201,12 +201,14 @@ livetemplate/
 ├── ws_gorilla.go        # Gorilla WebSocket implementation
 ├── upload.go            # File upload public API
 ├── testing.go           # AssertPureState test helper
-├── internal/            # Internal packages (5-phase architecture)
-│   ├── parse/           # Phase 1: Template parsing (AST evaluation)
-│   ├── build/           # Phase 2: Tree types, fingerprinting, wrapper injection
-│   ├── diff/            # Phase 3: Tree comparison and update generation
-│   ├── render/          # Phase 4: HTML rendering
-│   ├── send/            # Phase 5: Message parsing and serialization
+├── page.go              # The path of each update
+├── inspect/             # Records of updates, and the page that shows them
+├── internal/            # Internal packages
+│   ├── parse/           # Compile and Build: the page as a program, and the tree of each run
+│   ├── context/         # Data: what a template reads
+│   ├── build/           # The tree type
+│   ├── diff/            # Diff and Retain: what changed, and the server copy
+│   ├── send/            # Encode: messages and JSON
 │   ├── session/         # WebSocket connection registry
 │   ├── observe/         # Metrics and Prometheus export
 │   ├── keys/            # Range item key generation
@@ -218,7 +220,7 @@ livetemplate/
 └── scripts/             # Development scripts
 ```
 
-For the complete file-by-file map with line counts and dependencies, see [docs/design/CODE_STRUCTURE.md](docs/design/CODE_STRUCTURE.md).
+[docs/design/CODE_STRUCTURE.md](docs/design/CODE_STRUCTURE.md) lists each file.
 
 **Note:** The client library, CLI tool, and examples are now in separate repositories:
 - Client: https://github.com/livetemplate/client
@@ -507,7 +509,7 @@ Look for issues labeled `good first issue` - these are:
    - Improve E2E tests
    - Add edge case tests
 
-4. **HTTP/WebSocket handling** (`mount.go`, `session.go`, `context.go`)
+4. **HTTP/WebSocket handling** (`mount.go`, `page.go`, `context.go`)
    - Controller+State pattern implementation
    - Session management improvements
    - Performance optimizations
@@ -520,7 +522,7 @@ Look for issues labeled `good first issue` - these are:
 ### Learning the Codebase
 
 1. **Start with the Contributor Walkthrough**
-   - [`docs/guides/new-contributor-walkthrough.md`](docs/guides/new-contributor-walkthrough.md) - **START HERE!** Comprehensive guide to the 5-phase architecture with links to all code and tests
+   - [`docs/guides/new-contributor-walkthrough.md`](docs/guides/new-contributor-walkthrough.md) - Start here. It follows one update through the code
 
 2. **Read the architecture docs**
    - `CLAUDE.md` - Development guidelines

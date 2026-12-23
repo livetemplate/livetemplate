@@ -34,6 +34,9 @@ For statistically confident timing comparisons, use `make bench-10x` with `bench
 
 ---
 
+> **These numbers are older than the present engine.** Since the release after v0.39.10,
+> `html/template` runs each update. For numbers of your own machine, run `make bench`.
+>
 > **Benchmark Environment:** Go 1.26.0, arm64 (Apple M2). Numbers updated 2026-03-22,
 > except where a section carries its own date. The composite-pipeline and fan-out
 > sections below are dated 2026-07-30 and were measured on linux/arm64 (Neoverse-N1,
@@ -53,237 +56,16 @@ For statistically confident timing comparisons, use `make bench-10x` with `bench
 > map allocations in Dynamics, sharing sentinel statics, pooling bytes.Buffer, and deduplicating
 > reflection lookups.
 
-## Architectural Overview
+## Where the time goes
 
-LiveTemplate implements a 5-phase architecture optimized for minimal updates:
+One update runs the page once with `html/template`, compares the new tree with the server copy, and writes the changes as JSON. [How an update works](../design/update-flow.md) explains the stages.
 
-```
-Parse → Build → Diff → Render → Send
-```
+- Data, Build and Diff grow with the size of the page: the server runs the whole template for each update, also when one value changed.
+- Encode and Send grow with the size of the change.
 
-**First Render:** Parse → Build → Render → Send (includes statics in tree)
-**Updates:** Build (includes Diff) → Send (excludes statics from tree)
+So a long list makes an update slower, but not larger. [Known bottlenecks](known-bottlenecks.md) has the profiles.
 
-This architecture enables:
-- **85%+ bandwidth savings** on updates vs full renders
-- **Sub-millisecond update latency** for typical changes
-- **O(n) complexity** for most operations
-
-## Phase 1: Parse
-
-### Operations
-
-- Template parsing (Go `html/template` AST)
-- AST walking and construct identification
-- Expression evaluation with caching
-- Tree structure compilation
-
-### Complexity
-
-- **Template parsing:** O(template size)
-- **AST walking:** O(nodes in AST)
-- **Expression evaluation:** O(expression complexity), direct reflection-based
-
-### Optimizations
-
-1. **Custom AST Evaluator**
-   - Walks `PipeNode`/`CommandNode` directly via reflection
-   - No template re-parsing or string serialization
-   - No global caches needed — evaluation is fast enough without caching
-
-2. **Lazy Structure Fingerprinting**
-   - `GetStructureFingerprint()` uses O(1) cache lookup for subsequent calls
-   - FNV-1a 128-bit truncated to 64 bits for compact representation
-
-### Benchmark Results
-
-```
-BenchmarkParse/simple            2995 ns/op    5248 B/op     47 allocs/op
-BenchmarkParse/conditional       4332 ns/op    6008 B/op     68 allocs/op
-BenchmarkParse/range             4032 ns/op    5840 B/op     63 allocs/op
-BenchmarkBuildTree/simple         398 ns/op     672 B/op     14 allocs/op
-BenchmarkBuildTree/cond-true      678 ns/op    1328 B/op     27 allocs/op
-BenchmarkBuildTree/range-small   2445 ns/op    3955 B/op     90 allocs/op
-BenchmarkBuildTreeScale/small-10       6916 ns/op   11576 B/op    266 allocs/op
-BenchmarkBuildTreeScale/medium-100    63388 ns/op  109862 B/op   2516 allocs/op
-BenchmarkBuildTreeScale/large-1000   662906 ns/op 1096212 B/op  25763 allocs/op
-```
-
-### Key Findings
-
-- Simple template parsing: ~3.0µs with 47 allocations
-- BuildTree/simple down to ~398ns / 14 allocs (from 1216ns / 27 allocs) — Dynamics slice + shared statics
-- BuildTree allocations reduced 48-29% across all variants
-- BuildTreeScale/large-1000: 25763 allocs (was 34775) — 26% fewer allocations
-- Tree building dominates for large datasets (100+ items)
-- Memory usage scales predictably: ~1.1 MB per 1000 items (was ~1.7 MB)
-
-## Phase 2: Build
-
-### Operations
-
-- TreeNode creation and manipulation
-- Static/dynamic separation
-- Fingerprint calculation (tree hashing)
-- Wrapper div injection
-- Context management (with/without statics)
-
-### Complexity
-
-- **Tree construction:** O(n) where n = number of nodes
-- **Fingerprint calculation:** O(n), hashes entire tree
-- **Wrapper injection:** O(html length)
-
-### Optimizations
-
-1. **Single Lock Strategy**
-   - Acquire lock once for all state operations
-   - Minimizes lock contention
-   - Read-heavy operations outside lock
-
-2. **Custom JSON Marshaling**
-   - TreeNode.MarshalJSON() maintains key order
-   - Optimized for wire format
-
-3. **Fingerprint Caching**
-   - FNV-1a hash of tree structure (replaced MD5 in commit 1e351ca)
-   - Fast equality check without deep comparison
-   - Cached until tree changes
-
-4. **Dynamics `[]interface{}` Slice** *(PR #220)*
-   - Replaced `map[string]interface{}` with `[]interface{}` for Dynamics
-   - Eliminates map allocation, hash overhead, and string key storage
-   - Index-based access via `PositionKey` cached string table
-
-5. **Shared Sentinel Statics** *(PR #224)*
-   - Empty `[]string{}` statics shared across TreeNodes instead of allocating per-node
-   - `sync.Pool` for `bytes.Buffer` in JSON marshaling and HTML rendering
-   - `PositionKey` cached string table avoids repeated `strconv.Itoa` calls
-
-6. **Reflection Deduplication** *(PR #224)*
-   - Deduplicated reflection lookups for controller/state method dispatch
-   - Cached method resolution per type
-
-### Benchmark Results
-
-```
-BenchmarkTreeNodeCreation/flat           411.5 ns/op    1264 B/op    17 allocs/op
-BenchmarkTreeNodeMarshalJSON/nested-small  47939 ns/op   27942 B/op   358 allocs/op
-BenchmarkWrapperInjection/full-html      3267 ns/op    7096 B/op    37 allocs/op
-```
-
-### Key Findings
-
-- Flat tree creation: ~412ns / 17 allocs (was ~624ns / 19 allocs) — Dynamics slice eliminates map overhead
-- JSON marshaling is the primary cost for nested structures
-- Wrapper injection adds minimal overhead (~3.3µs)
-
-## Phase 3: Diff
-
-### Operations
-
-- Tree comparison (deep equality)
-- Range differential generation
-- Update/Insert/Remove/Reorder operations
-- Client preparation (static stripping)
-
-### Complexity
-
-- **Tree comparison:** O(n) where n = nodes in tree
-- **Range diff:** O(m) where m = items in range
-- **Static stripping:** O(n), single pass
-
-### Optimizations
-
-1. **Fingerprint-Based Static Stripping**
-   - Structure fingerprints (FNV-1a, 64-bit) compared between old/new trees
-   - When fingerprints match, client already has statics cached — updates omit static arrays
-   - When fingerprints differ (structural change), full tree with statics is resent
-   - Replaced the earlier `ClientStructureRegistry` (LRU, max 1000 entries), removed in PR #86
-   - **Result: 65%+ size reduction** between updates
-
-2. **Deep Equality Checks**
-   - Only compare changed values
-   - Skip comparison on identical fingerprints
-
-3. **Differential Range Operations**
-   - Minimal operations for list changes
-   - Reuses existing DOM nodes on client
-   - Operations: `["u", key, updates]`, `["i", after, pos, data]`, `["r", key]`, `["o", [keys]]`
-
-4. **Pre-computed Range Context** *(Added in commit b9faf28)*
-   - `rangeContext` pre-computes key maps and positions once per range diff
-   - DeepEqual fast paths for string, int, float64, bool (avoids reflect.DeepEqual)
-   - Package-level compiled regex for position field detection
-
-5. **Pass-through Result Map** *(PR #224)*
-   - `findRangeConstructsRecursive` passes result map through recursion instead of allocating intermediate maps
-   - `PositionGetter` interface for zero-allocation dynamic position access
-
-### Benchmark Results
-
-```
-BenchmarkCompareTreesNoChanges          134.6 ns/op   288 B/op     2 allocs/op
-BenchmarkCompareTreesSmallChange         60.66 ns/op   144 B/op     2 allocs/op
-BenchmarkCompareTreesLargeChange/10      200.4 ns/op   288 B/op     2 allocs/op
-BenchmarkCompareTreesLargeChange/100    1322 ns/op    1920 B/op     2 allocs/op
-BenchmarkRangeDiffUpdate                2231 ns/op   14104 B/op    16 allocs/op
-BenchmarkRangeDiffInsert                2238 ns/op   14104 B/op    16 allocs/op
-BenchmarkRangeDiffRemove                2258 ns/op   14104 B/op    16 allocs/op
-BenchmarkRangeDiff_TreeNode_Update     26724 ns/op   33459 B/op   128 allocs/op
-BenchmarkRangeDiff_TreeNode_Reorder    13438 ns/op   21116 B/op    22 allocs/op
-BenchmarkRangeDiff_TreeNode_LargeList 317231 ns/op  449505 B/op  1038 allocs/op
-```
-
-### Key Findings
-
-- No-change detection: ~135ns (was ~257ns) — 48% faster with Dynamics slice
-- Small changes detected in ~61ns (was ~177ns) — 66% faster
-- Large tree comparison/100: 1322ns / 2 allocs (was 6288ns / 12 allocs) — 79% faster, 83% fewer allocs
-- Range operations average ~2.2µs regardless of operation type
-- TreeNode range diff operations ~44% faster (e.g., Update 26.7µs vs 48.2µs)
-- Memory usage scales linearly with changed nodes
-
-## Phase 4: Render
-
-### Operations
-
-- HTML node rendering
-- Tree to HTML conversion
-- Void element handling
-
-### Complexity
-
-- **Node rendering:** O(n) where n = nodes in tree
-
-### Optimizations
-
-1. **Efficient String Building**
-   - Uses `strings.Builder` for concatenation
-   - Reduces allocations
-
-2. **Void Element Handling**
-   - Correct self-closing tags (`<br>`, `<img>`, etc.)
-   - Single map lookup per element
-
-### Benchmark Results
-
-```
-BenchmarkNodeRender                81.89 ns/op   56 B/op      3 allocs/op
-BenchmarkTreeToHTML/simple         139.2 ns/op   64 B/op      4 allocs/op
-BenchmarkTreeToHTML/nested         250.7 ns/op   144 B/op     7 allocs/op
-BenchmarkTreeToHTMLScale/small-10  853.2 ns/op   544 B/op     16 allocs/op
-BenchmarkTreeToHTMLScale/medium-100 7146 ns/op   3721 B/op    109 allocs/op
-BenchmarkTreeToHTMLScale/large-1000 73113 ns/op  66995 B/op   1017 allocs/op
-```
-
-### Key Findings
-
-- Single node rendering: ~82ns (minimal overhead)
-- HTML conversion scales linearly: ~73µs per 1000 nodes
-- Memory efficient: ~67 KB for 1000-node trees
-
-## Phase 5: Send
+## Send
 
 ### Operations
 
@@ -374,19 +156,6 @@ connection (production behavior) instead of failing, which also resolved the int
 failures previously tracked in [#186](https://github.com/livetemplate/livetemplate/issues/186).
 
 ## End-to-End Performance
-
-### Template Operations
-
-**Initial Render Pipeline:**
-1. Parse (if not cached)
-2. Build tree WITH statics
-3. Render HTML
-4. Send (includes full tree)
-
-**Update Pipeline:**
-1. Build tree WITH statics (for comparison)
-2. Diff against previous tree
-3. Send (statics stripped)
 
 ### Benchmark Results
 
@@ -587,63 +356,6 @@ From benchmark allocations:
 - **Subsequent render:** ~3 KB allocated (`BenchmarkTemplateExecute/subsequent-render`)
 - **Small update:** ~2.2 KB allocated
 - **Large update:** ~5.2 KB allocated
-
-### Cache Memory
-
-**Parse Caches:**
-- Unbounded growth (relies on GC)
-- Typical size: Scales with unique template count
-
-**Fingerprint Cache:**
-- Lazy-computed per TreeNode via `GetStructureFingerprint()`
-- O(1) comparison via cached fingerprint values
-- No LRU or eviction — lifetime tied to tree nodes
-- No separate data structure; fingerprint stored directly on `TreeNode`
-
-### Allocation Patterns
-
-From memory profiling:
-
-- **Hot paths:** Tree building, reflection-based data map construction, JSON marshaling
-- **Remaining allocations are dominated by Go runtime/stdlib costs** — TreeNode struct heap
-  escapes (22.7%), reflection (12.7%), `text/template` internals (3.3%). These cannot be
-  eliminated without replacing core Go mechanisms.
-
-## Optimization Status
-
-See [Known Bottlenecks](known-bottlenecks.md) for detailed profiling analysis.
-
-### Diminishing Returns (as of 2026-03-23)
-
-The library has reached a practical optimization floor for allocation-based improvements.
-The remaining hotspots are:
-
-1. **TreeNode struct allocation (22.7%)** — investigated `sync.Pool` recycling, rejected
-   (only -2.7% gain; Go's GC may drop pool entries at any time). Would require arena allocation
-   or replacing the tree-based architecture to improve further.
-2. **Reflection overhead (12.7%)** — already deduplicated (PR #224). Further reduction
-   requires code generation, which adds build complexity for modest gains.
-3. **stdlib template execution (3.3%)** — Go's `text/template` internals; cannot optimize
-   without replacing the template engine.
-
-### Completed Optimizations
-
-1. **PR #219: Parse alloc reduction** — eliminated redundant HTML parsing, cached AST, pre-computed builtins. 50-57% allocation reduction per render.
-2. **PR #220: Dynamics map to slice** — replaced `map[string]interface{}` with `[]interface{}` for Dynamics. -20.6% geomean across all benchmarks.
-3. **PR #224: Shared statics, buffer pool, reflection dedup** — shared sentinel statics, `sync.Pool` for `bytes.Buffer`, deduplicated reflection. -9.7% geomean.
-4. **FNV-1a fingerprinting** (commit 1e351ca) — 43-47% faster fingerprinting, dropped from 5.93% CPU to <1%
-5. **rangeContext optimization** (commit b9faf28) — 59% faster range diff, 54% fewer allocs
-6. **Fingerprint caching** — lazy-computed on TreeNode, O(1) comparison
-
-### Cumulative Impact (PRs #219 + #220 + #224 vs pre-optimization baseline)
-
-| Metric | Before | After | Change |
-|--------|--------|-------|--------|
-| Small update allocs | 154 | 46 | **-70%** |
-| Subsequent render allocs | 170 | 61 | **-64%** |
-| E2E user journey allocs | 16,174 | 5,083 | **-69%** |
-| Concurrent session allocs | 170 | 61 | **-64%** |
-| Small update latency | ~10µs | ~2µs | **-80%** |
 
 ## Performance Testing
 

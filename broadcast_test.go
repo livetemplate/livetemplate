@@ -76,15 +76,11 @@ func setupBroadcastTestServer(t *testing.T, opts ...Option) (*httptest.Server, s
 
 	// Use fixedGroupAuth so all connections share one group
 	auth := &fixedGroupAuth{groupID: "test-group"}
-	allOpts := append([]Option{WithAuthenticator(auth)}, opts...)
+	allOpts := append([]Option{WithAuthenticator(auth), WithParseText("<div>{{.Count}} - {{.Message}}</div>")}, opts...)
 
 	tmpl, err := New("test", allOpts...)
 	if err != nil {
 		t.Fatalf("New failed: %v", err)
-	}
-	tmpl, err = tmpl.Parse("<div>{{.Count}} - {{.Message}}</div>")
-	if err != nil {
-		t.Fatalf("Parse failed: %v", err)
 	}
 
 	ctrl := &broadcastTestController{}
@@ -334,13 +330,9 @@ func TestPublish_ExplicitRefreshDispatchesToPeers(t *testing.T) {
 		return username == "alice" && password == "pass", nil
 	})
 
-	tmpl, err := New("test", WithAuthenticator(auth))
+	tmpl, err := New("test", WithAuthenticator(auth), WithParseText("<div>{{len .Items}} items</div>"))
 	if err != nil {
 		t.Fatalf("New failed: %v", err)
-	}
-	tmpl, err = tmpl.Parse("<div>{{len .Items}} items</div>")
-	if err != nil {
-		t.Fatalf("Parse failed: %v", err)
 	}
 
 	ctrl := &syncController{DB: db}
@@ -419,13 +411,9 @@ func scrapePublishesSent(t *testing.T, handler LiveHandler) int {
 // the other two, so the counter must advance by exactly 2.
 func TestPublish_IncrementsPublishesSentPerSubscriber(t *testing.T) {
 	auth := &fixedGroupAuth{groupID: "metrics-group"}
-	tmpl, err := New("test", WithAuthenticator(auth))
+	tmpl, err := New("test", WithAuthenticator(auth), WithParseText("<div>{{.Count}} - {{.Message}}</div>"))
 	if err != nil {
 		t.Fatalf("New failed: %v", err)
-	}
-	tmpl, err = tmpl.Parse("<div>{{.Count}} - {{.Message}}</div>")
-	if err != nil {
-		t.Fatalf("Parse failed: %v", err)
 	}
 
 	handler := tmpl.Handle(&broadcastTestController{}, AsState(&broadcastTestState{}))

@@ -38,7 +38,7 @@ func benchTree(depth, branch int, prefix string) fileNode {
 // reactive tree — subsequent edits re-render in place with DOM-state preservation
 // rather than replacing an opaque innerHTML blob — but it is a real cost, not free.
 func BenchmarkRecursiveRender(b *testing.B) {
-	parsed, err := Must(New("bench")).Parse(recursiveTreeSrc)
+	parsed, err := New("bench", WithParseText(recursiveTreeSrc))
 	if err != nil {
 		b.Fatalf("parse: %v", err)
 	}
@@ -70,7 +70,7 @@ func BenchmarkRecursiveRender(b *testing.B) {
 // escape hatch. The trade is CPU: the reactive path rebuilds + diffs the tree
 // (~20x an opaque Execute), buying the minimal payload and in-place DOM updates.
 func BenchmarkRecursiveUpdate(b *testing.B) {
-	parsed, err := Must(New("bench")).Parse(recursiveTreeSrc)
+	parsed, err := New("bench", WithParseText(recursiveTreeSrc))
 	if err != nil {
 		b.Fatalf("parse: %v", err)
 	}

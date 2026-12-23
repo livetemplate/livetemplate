@@ -105,10 +105,9 @@ const lifecycleSuffixSeparator = ":on:"
 //     an attribute a script sets via setAttribute is invisible to it. That is
 //     the right side to err on — a handler registered for it is not a mistake.
 //
-// Not a limitation: associated templates, in either shape. Compile
-// writes each called template in place of its call before this runs, for the
-// files of ParseFiles and ParseFS too, so an attribute is censused at its call site whether its {{define}} sits in
-// the same string or in a separately parsed file.
+// Not a limitation: a template that the page calls. Compile writes each called
+// template in place of its call before this runs, so an attribute is censused at
+// its call site, in whichever file its {{define}} is.
 func extractAttributeNames(templateStr string) []string {
 	if !strings.Contains(templateStr, lvtAttributePrefix) {
 		return nil

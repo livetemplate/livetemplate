@@ -2,6 +2,7 @@ package livetemplate
 
 import (
 	"embed"
+	"html/template"
 	"testing"
 )
 
@@ -142,5 +143,17 @@ func TestValidate_BrokenComponentSetIsInfraError(t *testing.T) {
 	}
 	if len(diags) != 0 {
 		t.Errorf("expected no diagnostics alongside an infra error, got %+v", diags)
+	}
+}
+
+// TestValidate_Funcs: Validate knows the functions that New gets.
+func TestValidate_Funcs(t *testing.T) {
+	const page = `<p>{{money .Total}}</p>`
+	if diags, err := Validate(page); err != nil || len(diags) != 1 {
+		t.Fatalf("without the function: %v, %v", diags, err)
+	}
+	money := WithFuncs(template.FuncMap{"money": func(any) string { return "" }})
+	if diags, err := Validate(page, money); err != nil || len(diags) != 0 {
+		t.Fatalf("with the function: %v, %v", diags, err)
 	}
 }

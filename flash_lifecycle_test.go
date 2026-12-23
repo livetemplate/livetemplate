@@ -234,15 +234,11 @@ func (c *flashIntegController) ClearFlashAction(state flashIntegState, ctx *Cont
 //  4. "Increment" succeeds. Flash was already evicted in step 3, so slot 0 in
 //     the success tree is ABSENT (no change to emit).
 func TestFlashExpiryPrunedBeforeErrorRender(t *testing.T) {
-	tmpl, err := New("test")
-	if err != nil {
-		t.Fatalf("New: %v", err)
-	}
 	// Slot 0 = Flash("status"), slot 1 = Counter. Positions are stable because
 	// the template string is defined inline here and won't drift independently.
-	tmpl, err = tmpl.Parse(`<span class="flash">{{.lvt.Flash "status"}}</span><span class="count">{{.Counter}}</span>`)
+	tmpl, err := New("test", WithParseText(`<span class="flash">{{.lvt.Flash "status"}}</span><span class="count">{{.Counter}}</span>`))
 	if err != nil {
-		t.Fatalf("Parse: %v", err)
+		t.Fatalf("New: %v", err)
 	}
 
 	handler := tmpl.Handle(&flashIntegController{}, AsState(&flashIntegState{}))
@@ -323,14 +319,9 @@ func TestFlashExpiryPrunedBeforeErrorRender(t *testing.T) {
 // appear in the Increment diff. The test asserts slot 0 is absent from the
 // Increment response, which fails if flash was cleared between renders.
 func TestFlashSurvivesSubsequentWSAction(t *testing.T) {
-	tmpl, err := New("test")
+	tmpl, err := New("test", WithParseText(`<span class="flash">{{.lvt.Flash "info"}}</span><span class="count">{{.Counter}}</span>`))
 	if err != nil {
 		t.Fatalf("New: %v", err)
-	}
-	// Template slot 0 = Flash("info"), slot 1 = Counter.
-	tmpl, err = tmpl.Parse(`<span class="flash">{{.lvt.Flash "info"}}</span><span class="count">{{.Counter}}</span>`)
-	if err != nil {
-		t.Fatalf("Parse: %v", err)
 	}
 
 	handler := tmpl.Handle(&flashIntegController{}, AsState(&flashIntegState{}))
@@ -412,14 +403,9 @@ func (c *flashNavTestController) ShowFlash(state flashNavTestState, ctx *Context
 //     would mean flash was cleared by the navigate path — the regression.
 func TestFlashSurvivesNavigateAction(t *testing.T) {
 	auth := &fixedGroupAuth{groupID: t.Name()}
-	tmpl, err := New("test", WithAuthenticator(auth))
+	tmpl, err := New("test", WithAuthenticator(auth), WithParseText(`<span class="flash">{{.lvt.Flash "info"}}</span><span class="sel">{{.Selected}}</span>`))
 	if err != nil {
 		t.Fatalf("New: %v", err)
-	}
-	// Template slot 0 = Flash("info"), slot 1 = Selected.
-	tmpl, err = tmpl.Parse(`<span class="flash">{{.lvt.Flash "info"}}</span><span class="sel">{{.Selected}}</span>`)
-	if err != nil {
-		t.Fatalf("Parse: %v", err)
 	}
 
 	handler := tmpl.Handle(&flashNavTestController{}, AsState(&flashNavTestState{}))
@@ -481,14 +467,9 @@ func TestFlashSurvivesNavigateAction(t *testing.T) {
 //     change is positively emitted (slot 0 = ""), proving the public API
 //     wired the expiry through to the prune path.
 func TestFlashExpiryThroughPublicAPI(t *testing.T) {
-	tmpl, err := New("test")
+	tmpl, err := New("test", WithParseText(`<span class="flash">{{.lvt.Flash "status"}}</span><span class="count">{{.Counter}}</span>`))
 	if err != nil {
 		t.Fatalf("New: %v", err)
-	}
-	// Template slot 0 = Flash("status"), slot 1 = Counter.
-	tmpl, err = tmpl.Parse(`<span class="flash">{{.lvt.Flash "status"}}</span><span class="count">{{.Counter}}</span>`)
-	if err != nil {
-		t.Fatalf("Parse: %v", err)
 	}
 
 	handler := tmpl.Handle(&flashIntegController{}, AsState(&flashIntegState{}))
@@ -543,14 +524,10 @@ func TestFlashExpiryThroughPublicAPI(t *testing.T) {
 // Flow: ShowFlash sets flash → slot 0 appears in diff.
 // ClearFlashAction calls ctx.ClearFlash("info") → slot 0 appears as "" (cleared).
 func TestClearFlashThroughPublicAPI(t *testing.T) {
-	tmpl, err := New("test")
+	// Slot 0 = Flash("info"), slot 1 = Counter. Template defined inline — positions stable.
+	tmpl, err := New("test", WithParseText(`<span class="flash">{{.lvt.Flash "info"}}</span><span class="count">{{.Counter}}</span>`))
 	if err != nil {
 		t.Fatalf("New: %v", err)
-	}
-	// Slot 0 = Flash("info"), slot 1 = Counter. Template defined inline — positions stable.
-	tmpl, err = tmpl.Parse(`<span class="flash">{{.lvt.Flash "info"}}</span><span class="count">{{.Counter}}</span>`)
-	if err != nil {
-		t.Fatalf("Parse: %v", err)
 	}
 
 	handler := tmpl.Handle(&flashIntegController{}, AsState(&flashIntegState{}))

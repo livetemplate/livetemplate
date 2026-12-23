@@ -42,13 +42,9 @@ func setupNavigateTestServer(t *testing.T, opts ...Option) (*httptest.Server, st
 	// state bleed if tests ever run in parallel against a shared session store.
 	auth := &fixedGroupAuth{groupID: t.Name()}
 
-	tmpl, err := New("test", append([]Option{WithAuthenticator(auth)}, opts...)...)
+	tmpl, err := New("test", append([]Option{WithAuthenticator(auth), WithParseText(`<div class="sel">{{.Selected}}</div><div class="count">{{.MountCount}}</div>`)}, opts...)...)
 	if err != nil {
 		t.Fatalf("New failed: %v", err)
-	}
-	tmpl, err = tmpl.Parse(`<div class="sel">{{.Selected}}</div><div class="count">{{.MountCount}}</div>`)
-	if err != nil {
-		t.Fatalf("Parse failed: %v", err)
 	}
 
 	ctrl := &navigateTestController{}
@@ -261,13 +257,9 @@ func (c *navigateBroadcastTestController) RefreshGreeting(state navigateBroadcas
 // update; Tab 2 receives the RefreshGreeting handler update.
 func TestNavigateAction_BroadcastFromMountOnNavigate_DispatchesToOtherWS(t *testing.T) {
 	auth := &fixedGroupAuth{groupID: t.Name()}
-	tmpl, err := New("test", WithAuthenticator(auth))
+	tmpl, err := New("test", WithAuthenticator(auth), WithParseText(`<div class="sel">{{.Selected}}</div><div class="greet">{{.Greeting}}</div><div class="count">{{.MountCount}}</div>`))
 	if err != nil {
 		t.Fatalf("New: %v", err)
-	}
-	tmpl, err = tmpl.Parse(`<div class="sel">{{.Selected}}</div><div class="greet">{{.Greeting}}</div><div class="count">{{.MountCount}}</div>`)
-	if err != nil {
-		t.Fatalf("Parse: %v", err)
 	}
 	handler := tmpl.Handle(&navigateBroadcastTestController{}, AsState(&navigateBroadcastTestState{}))
 	server := httptest.NewServer(handler)
@@ -331,13 +323,9 @@ func (c *navigateErrorController) Mount(state navigateTestState, ctx *Context) (
 // do not partially mutate state.
 func TestNavigateActionMountErrorLeavesStateUnchanged(t *testing.T) {
 	auth := &fixedGroupAuth{groupID: t.Name()}
-	tmpl, err := New("test", WithAuthenticator(auth))
+	tmpl, err := New("test", WithAuthenticator(auth), WithParseText(`<div class="sel">{{.Selected}}</div><div class="count">{{.MountCount}}</div>`))
 	if err != nil {
 		t.Fatalf("New: %v", err)
-	}
-	tmpl, err = tmpl.Parse(`<div class="sel">{{.Selected}}</div><div class="count">{{.MountCount}}</div>`)
-	if err != nil {
-		t.Fatalf("Parse: %v", err)
 	}
 
 	handler := tmpl.Handle(&navigateErrorController{}, AsState(&navigateTestState{}))
@@ -393,13 +381,9 @@ type noMountController struct{}
 // response without changing state. This verifies that callMount's no-method
 // path (lifecycle.go) works correctly end-to-end for the navigate action.
 func TestNavigateActionNoMountMethodIsNoOpRerender(t *testing.T) {
-	tmpl, err := New("test")
+	tmpl, err := New("test", WithParseText(`<div>{{.Selected}}</div>`))
 	if err != nil {
 		t.Fatalf("New: %v", err)
-	}
-	tmpl, err = tmpl.Parse(`<div>{{.Selected}}</div>`)
-	if err != nil {
-		t.Fatalf("Parse: %v", err)
 	}
 
 	handler := tmpl.Handle(&noMountController{}, AsState(&navigateTestState{}))
@@ -461,12 +445,9 @@ func (c *navigateKindController) Mount(state navigateKindState, ctx *Context) (n
 // reports the connect kind the WebSocket had when it connected, and never
 // IsInitialMount.
 func TestNavigateReMountKeepsConnectKind(t *testing.T) {
-	tmpl, err := New("test", WithAuthenticator(&fixedGroupAuth{groupID: t.Name()}))
+	tmpl, err := New("test", WithAuthenticator(&fixedGroupAuth{groupID: t.Name()}), WithParseText(`<div>{{.Kind}}</div>`))
 	if err != nil {
 		t.Fatalf("New failed: %v", err)
-	}
-	if tmpl, err = tmpl.Parse(`<div>{{.Kind}}</div>`); err != nil {
-		t.Fatalf("Parse failed: %v", err)
 	}
 	server := httptest.NewServer(tmpl.Handle(&navigateKindController{}, AsState(&navigateKindState{})))
 	defer server.Close()

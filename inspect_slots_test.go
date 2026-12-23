@@ -149,7 +149,7 @@ func TestSlotsOfLists(t *testing.T) {
 		{`<b>{{range .L}}<p>{{len .}}{{if not .}}</p>{{continue}}{{end}}{{index . 0}}</p>{{end}}</b>`, state{L: some}, "0 {{range .L}}|0[].0 {{len .}}|0[].1 {{if not .}}|0[].2 after {{if not .}}|0[].2.0 {{index . 0}}"},
 	} {
 		rec := inspect.NewRecorder(inspect.Info{}, nil)
-		r := recordOf(t, rec, Must(Must(New("page", WithInspect(rec))).Parse(c.page)).NewPage(), c.state)
+		r := recordOf(t, rec, Must(New("page", WithInspect(rec), WithParseText(c.page))).NewPage(), c.state)
 		var got []string
 		for _, s := range *r.Slots.Value {
 			got = append(got, s.ID+" "+s.Source)
@@ -180,7 +180,7 @@ func getJSON(t *testing.T, h http.Handler, path string, v any) {
 // without it.
 func TestCheckFindsAPlantedBug(t *testing.T) {
 	rec := inspect.NewRecorder(inspect.Info{}, nil)
-	page := Must(Must(New("page", WithInspect(rec))).Parse(`<h1>{{.Title}}</h1><ul>{{range .Rows}}<li>{{.}} </li>{{end}}</ul>`)).NewPage()
+	page := Must(New("page", WithInspect(rec), WithParseText(`<h1>{{.Title}}</h1><ul>{{range .Rows}}<li>{{.}} </li>{{end}}</ul>`))).NewPage()
 	update := func() inspect.Check {
 		t.Helper()
 		r := recordOf(t, rec, page, map[string]any{"Title": "secret", "Rows": []string{"a", "b"}})
@@ -291,7 +291,7 @@ func TestRecordCallsNoMethod(t *testing.T) {
 	run := func(opts ...Option) []string {
 		t.Helper()
 		var calls []string
-		p := Must(Must(New("page", opts...)).Parse(page)).NewPage()
+		p := Must(New("page", append(opts, WithParseText(page))...)).NewPage()
 		for range 2 {
 			if err := p.Update(io.Discard, countingState{Title: "t", Bad: func() string { return "" }, calls: &calls}); err != nil {
 				t.Fatal(err)
@@ -328,7 +328,7 @@ func TestDataRules(t *testing.T) {
 		{map[string]any{"A": 1, "B": 2}, "d3", "State is a map.", `{"A":1}`},
 	} {
 		rec := inspect.NewRecorder(inspect.Info{}, nil)
-		r := recordOf(t, rec, Must(Must(New("page", WithInspect(rec))).Parse(`<p>{{.A}}</p>`)).NewPage(), c.state)
+		r := recordOf(t, rec, Must(New("page", WithInspect(rec), WithParseText(`<p>{{.A}}</p>`))).NewPage(), c.state)
 		d := decisions(r, "data", "d")
 		if len(d) != 1 || d[0].Rule != c.rule || d[0].Because != c.because {
 			t.Errorf("%#v has %+v, want %s: %s", c.state, d, c.rule, c.because)

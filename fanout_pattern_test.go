@@ -157,14 +157,10 @@ func TestFanout_SharedGroupRequiresTopicACL(t *testing.T) {
 // fanoutServer builds a handler + httptest server for the pattern controller.
 func fanoutServer(t *testing.T, ctrl *fanoutController, opts ...Option) (LiveHandler, string, func()) {
 	t.Helper()
-	allOpts := append([]Option{WithAuthenticator(&perUserGroupAuth{})}, opts...)
+	allOpts := append([]Option{WithAuthenticator(&perUserGroupAuth{}), WithParseText("<div>{{.Tick}}</div>")}, opts...)
 	tmpl, err := New("dash", allOpts...)
 	if err != nil {
 		t.Fatalf("New failed: %v", err)
-	}
-	tmpl, err = tmpl.Parse("<div>{{.Tick}}</div>")
-	if err != nil {
-		t.Fatalf("Parse failed: %v", err)
 	}
 	handler := tmpl.Handle(ctrl, AsState(&fanoutState{}))
 	server := httptest.NewServer(handler)

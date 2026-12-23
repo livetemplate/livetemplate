@@ -171,7 +171,7 @@ func TestLongestRise(t *testing.T) {
 func TestVerdictReadsTheText(t *testing.T) {
 	rec := inspect.NewRecorder(inspect.Info{}, nil)
 	for _, c := range []struct{ value, verdict string }{{"b", inspect.VerdictCorrect}, {"", inspect.VerdictWrong}} {
-		tmpl := Must(Must(New("page", WithInspect(rec))).Parse(`<p>{{.A}}</p><i>{{.B}}</i>`))
+		tmpl := Must(New("page", WithInspect(rec), WithParseText(`<p>{{.A}}</p><i>{{.B}}</i>`)))
 		page, tr := tmpl.NewPage(), newTrace(tmpl, "", "x")
 		out, err := page.build(tmpl.data(map[string]string{"A": "a", "B": "b"}, nil, nil, false), tr)
 		if err != nil {

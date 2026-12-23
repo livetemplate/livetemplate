@@ -35,7 +35,6 @@ type EnvConfig struct {
 
 	// DevMode enables development mode features.
 	// - Allows all WebSocket origins (disables the same-origin/CSRF check — never in production)
-	// - More verbose logging
 	// - Exposes {{.lvt.DevMode}} to templates
 	// Environment: LVT_DEV_MODE (true/false, 1/0)
 	DevMode bool

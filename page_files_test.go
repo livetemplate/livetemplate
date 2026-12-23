@@ -77,7 +77,7 @@ func TestDefineOnlyPage(t *testing.T) {
 	components := &TemplateSet{FS: corpusFiles, Pattern: componentPattern, Funcs: corpusFuncs()}
 	for name, opts := range map[string][]Option{"alone": nil, "with components": {WithComponentTemplates(components)}} {
 		for range 50 {
-			opts := append([]Option{WithParseFS(fstest.MapFS{"page.tmpl": {Data: []byte(page)}}, "page.tmpl")}, opts...)
+			opts := append(opts, WithParseText(page))
 			tmpl, err := New("page", opts...)
 			if err != nil {
 				t.Fatal(err)
@@ -108,10 +108,10 @@ func TestSkippedRowInNoMessage(t *testing.T) {
 		ID, Text string
 		Hidden   bool
 	}
-	page := Must(Must(New("page")).Parse(`<ul>{{range .}}
+	page := Must(New("page", WithParseText(`<ul>{{range .}}
   {{if .Hidden}}{{continue}}{{end}}
   <li data-key="{{.ID}}">{{.Text}}</li>
-{{end}}</ul>`)).NewPage()
+{{end}}</ul>`))).NewPage()
 	update := func(rows ...row) string {
 		t.Helper()
 		var b bytes.Buffer

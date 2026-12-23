@@ -113,7 +113,7 @@ func ckDiffRows(draft string) []ckRow {
 // TestCompositeKey_WrappedRange: the {{if}}-wrapped range (prereview's diff rows)
 // keys each item by its whole data-key, including the conditional suffix.
 func TestCompositeKey_WrappedRange(t *testing.T) {
-	tmpl, err := Must(New("test")).Parse(ckDiffSrc)
+	tmpl, err := New("test", WithParseText(ckDiffSrc))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -128,7 +128,7 @@ func TestCompositeKey_WrappedRange(t *testing.T) {
 // TestCompositeKey_UpdateTargetsTheChangedItem: one draft change is one ["u"]
 // op, under the same key the initial tree gave that item.
 func TestCompositeKey_UpdateTargetsTheChangedItem(t *testing.T) {
-	tmpl, err := Must(New("test")).Parse(ckDiffSrc)
+	tmpl, err := New("test", WithParseText(ckDiffSrc))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -148,7 +148,7 @@ func TestCompositeKey_UpdateTargetsTheChangedItem(t *testing.T) {
 // TestCompositeKey_ExplicitKey: a key in the item's own statics (no wrapper)
 // with a prefix and two parts.
 func TestCompositeKey_ExplicitKey(t *testing.T) {
-	tmpl, err := Must(New("test")).Parse(`<ul>{{range .Items}}<li data-key="a-{{.X}}-{{.Y}}">{{.V}}</li>{{end}}</ul>`)
+	tmpl, err := New("test", WithParseText(`<ul>{{range .Items}}<li data-key="a-{{.X}}-{{.Y}}">{{.V}}</li>{{end}}</ul>`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -163,7 +163,7 @@ func TestCompositeKey_ExplicitKey(t *testing.T) {
 // TestCompositeKey_SimpleKeyUnchanged: a key that is exactly one dynamic keeps
 // its position idKey and carries no _k, so the wire format doesn't move.
 func TestCompositeKey_SimpleKeyUnchanged(t *testing.T) {
-	tmpl, err := Must(New("test")).Parse(`<ul>{{range .Items}}<li data-key="{{.K}}">{{.V}}</li>{{end}}</ul>`)
+	tmpl, err := New("test", WithParseText(`<ul>{{range .Items}}<li data-key="{{.K}}">{{.V}}</li>{{end}}</ul>`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -184,7 +184,7 @@ func TestCompositeKey_SimpleKeyUnchanged(t *testing.T) {
 // address one item, so a change is a full range resend, never a ["u"] op that
 // the client would apply to the first item holding the key.
 func TestCompositeKey_RepeatedKeysResendTheRange(t *testing.T) {
-	tmpl, err := Must(New("test")).Parse(`<ul>{{range .Items}}<li data-key="{{.K}}">{{.V}}</li>{{end}}</ul>`)
+	tmpl, err := New("test", WithParseText(`<ul>{{range .Items}}<li data-key="{{.K}}">{{.V}}</li>{{end}}</ul>`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -203,7 +203,7 @@ func TestCompositeKey_RepeatedKeysResendTheRange(t *testing.T) {
 // not a string) is flattened like any composite key, so the client never reads
 // an object as the key.
 func TestCompositeKey_ConditionalOnlyKey(t *testing.T) {
-	tmpl, err := Must(New("test")).Parse(`<ul>{{range .Items}}<li data-key="{{if .K}}on-{{.V}}{{else}}off-{{.V}}{{end}}">{{.V}}</li>{{end}}</ul>`)
+	tmpl, err := New("test", WithParseText(`<ul>{{range .Items}}<li data-key="{{if .K}}on-{{.V}}{{else}}off-{{.V}}{{end}}">{{.V}}</li>{{end}}</ul>`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -218,7 +218,7 @@ func TestCompositeKey_ConditionalOnlyKey(t *testing.T) {
 // simple key and a branch with a composite one both key through _k, so one
 // range never mixes key kinds.
 func TestCompositeKey_MixedBranches(t *testing.T) {
-	tmpl, err := Must(New("test")).Parse(`<ul>{{range .Items}}{{if .K}}<li data-key="{{.V}}">a</li>{{else}}<li data-key="n-{{.X}}-{{.Y}}">b</li>{{end}}{{end}}</ul>`)
+	tmpl, err := New("test", WithParseText(`<ul>{{range .Items}}{{if .K}}<li data-key="{{.V}}">a</li>{{else}}<li data-key="n-{{.X}}-{{.Y}}">b</li>{{end}}{{end}}</ul>`))
 	if err != nil {
 		t.Fatal(err)
 	}

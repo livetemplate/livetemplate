@@ -154,7 +154,7 @@ func TestPageAndUpdateReadTheSame(t *testing.T) {
 				var want bytes.Buffer
 				wantErr := template.Must(template.New("page").Parse(c.like)).Execute(&want, state.ref())
 
-				tmpl := Must(Must(New("page", WithLoadingDisabled())).Parse(c.page))
+				tmpl := Must(New("page", WithLoadingDisabled(), WithParseText(c.page)))
 				page, update, pageErr, updateErr := pageAndUpdate(t, tmpl, state.make, messages)
 				if (pageErr != nil) != (wantErr != nil) || (updateErr != nil) != (wantErr != nil) {
 					t.Errorf("%s\nhtml/template: %v\nthe page:      %v\nan update:     %v", c.page, wantErr, pageErr, updateErr)
@@ -205,7 +205,7 @@ func TestStateMethodRunsOnce(t *testing.T) {
 	} {
 		var calls []string
 		state := &countState{Items: make([]int, 1000), calls: &calls}
-		tmpl := Must(Must(New("page")).Parse(c.page))
+		tmpl := Must(New("page", WithParseText(c.page)))
 		if err := tmpl.Execute(io.Discard, state); err != nil {
 			t.Fatal(err)
 		}
@@ -244,7 +244,7 @@ func (s failState) Value() (string, error) {
 // TestStateErrorStopsTheUpdate: an update with an error sends nothing and keeps
 // the server copy. The next good update has all changes.
 func TestStateErrorStopsTheUpdate(t *testing.T) {
-	page := Must(Must(New("page")).Parse(`<b>{{.N}}</b>{{.Value}}{{if eq .Mode "nil"}}{{.Next.N}}{{end}}`)).NewPage()
+	page := Must(New("page", WithParseText(`<b>{{.N}}</b>{{.Value}}{{if eq .Mode "nil"}}{{.Next.N}}{{end}}`))).NewPage()
 	update := func(s failState) (string, error) {
 		var b bytes.Buffer
 		err := page.Update(&b, s)
@@ -282,7 +282,7 @@ func TestErrorPageHasNoGoError(t *testing.T) {
 	old := slog.Default()
 	defer slog.SetDefault(old)
 
-	tmpl := Must(Must(New("page")).Parse(`<b>{{.N}}</b>{{.Value}}`))
+	tmpl := Must(New("page", WithParseText(`<b>{{.N}}</b>{{.Value}}`)))
 	srv := httptest.NewServer(tmpl.Handle(failController{}, AsState(&failState{})))
 	defer srv.Close()
 	for _, c := range []struct {
@@ -338,7 +338,7 @@ func TestHandleReportsMissingName(t *testing.T) {
 		{"{{.A}}\n{{range .B}}{{end}}", []string{"page:1: {{.A}}", "page:2: {{.B}}"}},
 		{"{{.Any.Deep.Name}}{{.Title}}{{.lvt.DevMode}}", nil},
 	} {
-		tmpl := Must(Must(New("page")).Parse(c.page))
+		tmpl := Must(New("page", WithParseText(c.page)))
 		got := func() (got string) {
 			defer func() {
 				if r := recover(); r != nil {
@@ -370,7 +370,7 @@ func TestHandleOfOtherStates(t *testing.T) {
 		{`{{range .}}{{.}} {{end}}`, AsState(&list{"ok"})},
 		{`{{if eq . 7}}ok {{end}}`, AsState(func() *int { n := 7; return &n }())},
 	} {
-		tmpl := Must(Must(New("page")).Parse(c.page))
+		tmpl := Must(New("page", WithParseText(c.page)))
 		w := httptest.NewRecorder()
 		tmpl.Handle(&struct{}{}, c.state).ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/", nil))
 		if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "ok ") {
@@ -385,7 +385,7 @@ func TestDollarIsThePage(t *testing.T) {
 		`{{define "self"}}<b>{{.Name}} of {{$.Title}}{{$.Hint "h"}}{{with .Boss}}{{template "self" .}}{{end}}</b>{{end}}` +
 		`{{template "called" .User}}{{template "self" .PUser}}`
 	const want = `<i>u of T&lt;</i><b>p of T&lt;hint-h<b>boss of T&lt;hint-h</b></b>`
-	got, update, pageErr, updateErr := pageAndUpdate(t, Must(Must(New("page")).Parse(page)), func() any { return newPageState() }, nil)
+	got, update, pageErr, updateErr := pageAndUpdate(t, Must(New("page", WithParseText(page))), func() any { return newPageState() }, nil)
 	if err := errors.Join(pageErr, updateErr); err != nil {
 		t.Fatal(err)
 	}
@@ -405,7 +405,7 @@ func (s valState) Val() string { return "sval" }
 // first one compiles the page for the type of the state.
 func TestOneProgramForEachType(t *testing.T) {
 	page := strings.Repeat(`<p class="{{.Title}}">{{.Val}}{{with .User}}{{.Name}}{{end}}</p>`, 300)
-	tmpl := Must(Must(New("page", WithMetricsDisabled())).Parse(page))
+	tmpl := Must(New("page", WithMetricsDisabled(), WithParseText(page)))
 	allocations := func(requests int) uint64 {
 		var before, after runtime.MemStats
 		runtime.GC()
@@ -431,37 +431,5 @@ func TestOneProgramForEachType(t *testing.T) {
 	t.Logf("the first request makes %d allocations, and each next one %d", first, next)
 	if next > first/3 {
 		t.Errorf("a request makes %d allocations, and the first one %d", next, first)
-	}
-}
-
-// TestFuncsWhileAPageRuns: a page reads no map that Funcs writes. Run it with
-// -race.
-func TestFuncsWhileAPageRuns(t *testing.T) {
-	one := template.FuncMap{"one": func() int { return 1 }}
-	for range 20 {
-		tmpl := Must(Must(New("page")).Funcs(one).Parse(`{{.Title}}{{.Val}}{{one}}`))
-		var wg sync.WaitGroup
-		for range 4 {
-			wg.Go(func() { tmpl.Funcs(one) })
-			wg.Go(func() {
-				if err := tmpl.NewPage().Update(io.Discard, valState{}); err != nil {
-					t.Error(err)
-				}
-			})
-		}
-		wg.Wait()
-	}
-}
-
-// TestFuncsTwoTimes: a page that compiles later has the functions of both calls.
-func TestFuncsTwoTimes(t *testing.T) {
-	number := func(n int) func() int { return func() int { return n } }
-	tmpl := Must(Must(New("page")).Funcs(template.FuncMap{"a": number(1), "b": number(1)}).Parse(`{{.Val}} {{a}} {{b}}`))
-	for name, n := range map[string]int{"a": 2, "b": 3} {
-		tmpl.Funcs(template.FuncMap{name: number(n)})
-	}
-	var page bytes.Buffer
-	if err := tmpl.Execute(&page, valState{}); err != nil || !strings.Contains(page.String(), "sval 2 3") {
-		t.Errorf("%s %v", page.String(), err)
 	}
 }

@@ -28,7 +28,7 @@ import (
 // {{template "treeNode" .}} invocation (a nested wrapper subtree), so this also
 // verifies data-key extraction descends through the invocation wrapper.
 func TestRecursiveTemplate_MinimalUpdate_AddChild(t *testing.T) {
-	tmpl, err := Must(New("test")).Parse(recursiveTreeSrc)
+	tmpl, err := New("test", WithParseText(recursiveTreeSrc))
 	if err != nil {
 		t.Fatalf("parse: %v", err)
 	}
@@ -68,7 +68,7 @@ func TestRecursiveTemplate_MinimalUpdate_AddChild(t *testing.T) {
 // directory with children), the newly-appearing structure must carry its statics
 // ("s") — the client has never seen that level, so it can't have them cached.
 func TestRecursiveTemplate_MinimalUpdate_DepthGrows(t *testing.T) {
-	tmpl, err := Must(New("test")).Parse(recursiveTreeSrc)
+	tmpl, err := New("test", WithParseText(recursiveTreeSrc))
 	if err != nil {
 		t.Fatalf("parse: %v", err)
 	}
@@ -128,7 +128,7 @@ func leaf(name, path string) fileNode {
 // descends THROUGH the invocation wrapper.
 func recursiveUpdateJSON(t *testing.T, t1, t2 fileNode) string {
 	t.Helper()
-	tmpl, err := Must(New("test")).Parse(recursiveTreeSrc)
+	tmpl, err := New("test", WithParseText(recursiveTreeSrc))
 	if err != nil {
 		t.Fatalf("parse: %v", err)
 	}
@@ -185,7 +185,7 @@ func itemKeys(t *testing.T, tmpl *Template, data fileNode) []string {
 // data-key value — its path — read through the wrapper by wrappedItemKey, not a
 // content hash of the subtree; see the file-level note.)
 func TestRecursiveTemplate_MinimalUpdate_InsertMiddle(t *testing.T) {
-	tmpl, err := Must(New("test")).Parse(recursiveTreeSrc)
+	tmpl, err := New("test", WithParseText(recursiveTreeSrc))
 	if err != nil {
 		t.Fatalf("parse: %v", err)
 	}
@@ -245,7 +245,7 @@ func TestRecursiveTemplate_MinimalUpdate_Remove(t *testing.T) {
 	before := dirWith(leaf("a.go", "/a.go"), leaf("b.go", "/b.go"), leaf("c.go", "/c.go"))
 	after := dirWith(leaf("a.go", "/a.go"), leaf("c.go", "/c.go"))
 
-	tmpl, err := Must(New("test")).Parse(recursiveTreeSrc)
+	tmpl, err := New("test", WithParseText(recursiveTreeSrc))
 	if err != nil {
 		t.Fatalf("parse: %v", err)
 	}
@@ -276,7 +276,7 @@ func TestRecursiveTemplate_MinimalUpdate_Remove(t *testing.T) {
 // enclosing branch. This is the payload win from keying recursive items by their
 // data-key through the invocation wrapper plus the differential per-item diff.
 func TestRecursiveTemplate_DescendantScopesToLeaf(t *testing.T) {
-	tmpl, err := Must(New("test")).Parse(recursiveTreeSrc)
+	tmpl, err := New("test", WithParseText(recursiveTreeSrc))
 	if err != nil {
 		t.Fatalf("parse: %v", err)
 	}
@@ -320,7 +320,7 @@ func TestRecursiveTemplate_FullDocument_Reactive(t *testing.T) {
 		`<ul id="tree">{{template "treeNode" .Root}}</ul></body></html>`
 	type fullDocState struct{ Root fileNode }
 
-	tmpl, err := Must(New("fulldoc")).Parse(fullDoc)
+	tmpl, err := New("fulldoc", WithParseText(fullDoc))
 	if err != nil {
 		t.Fatalf("parse: %v", err)
 	}
@@ -349,7 +349,7 @@ func TestRecursiveTemplate_FullDocument_Reactive(t *testing.T) {
 // Execute must render a recursive template correctly. This is the HTML the browser gets
 // on first load, before the reactive tree takes over.
 func TestRecursiveTemplate_ExecuteInitialHTML(t *testing.T) {
-	tmpl, err := Must(New("test")).Parse(recursiveTreeSrc)
+	tmpl, err := New("test", WithParseText(recursiveTreeSrc))
 	if err != nil {
 		t.Fatalf("parse: %v", err)
 	}

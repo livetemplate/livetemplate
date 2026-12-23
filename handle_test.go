@@ -65,13 +65,9 @@ func (c *testHandleController) Increment(state testHandleState, ctx *Context) (t
 }
 
 func TestHandle_ReturnsLiveHandler(t *testing.T) {
-	tmpl, err := New("test")
+	tmpl, err := New("test", WithParseText("<div>{{.Count}}</div>"))
 	if err != nil {
 		t.Fatalf("New failed: %v", err)
-	}
-	tmpl, err = tmpl.Parse("<div>{{.Count}}</div>")
-	if err != nil {
-		t.Fatalf("Parse failed: %v", err)
 	}
 
 	ctrl := &testHandleController{}
@@ -88,13 +84,9 @@ func TestHandle_ReturnsLiveHandler(t *testing.T) {
 }
 
 func TestHandle_PanicsOnNilController(t *testing.T) {
-	tmpl, err := New("test")
+	tmpl, err := New("test", WithParseText("<div>test</div>"))
 	if err != nil {
 		t.Fatalf("New failed: %v", err)
-	}
-	tmpl, err = tmpl.Parse("<div>test</div>")
-	if err != nil {
-		t.Fatalf("Parse failed: %v", err)
 	}
 
 	defer func() {
@@ -107,13 +99,9 @@ func TestHandle_PanicsOnNilController(t *testing.T) {
 }
 
 func TestHandle_PanicsOnNilState(t *testing.T) {
-	tmpl, err := New("test")
+	tmpl, err := New("test", WithParseText("<div>test</div>"))
 	if err != nil {
 		t.Fatalf("New failed: %v", err)
-	}
-	tmpl, err = tmpl.Parse("<div>test</div>")
-	if err != nil {
-		t.Fatalf("Parse failed: %v", err)
 	}
 
 	defer func() {
@@ -126,13 +114,9 @@ func TestHandle_PanicsOnNilState(t *testing.T) {
 }
 
 func TestHandle_ServesHTTP(t *testing.T) {
-	tmpl, err := New("test")
+	tmpl, err := New("test", WithParseText("<div>Count: {{.Count}}</div>"))
 	if err != nil {
 		t.Fatalf("New failed: %v", err)
-	}
-	tmpl, err = tmpl.Parse("<div>Count: {{.Count}}</div>")
-	if err != nil {
-		t.Fatalf("Parse failed: %v", err)
 	}
 
 	ctrl := &testHandleController{}
@@ -160,13 +144,9 @@ func TestHandle_ServesHTTP(t *testing.T) {
 func TestHandle_StateCloning(t *testing.T) {
 	// This test verifies that the State interface's serialization
 	// is used for cloning, not struct copying
-	tmpl, err := New("test")
+	tmpl, err := New("test", WithParseText("<div>{{.Count}}</div>"))
 	if err != nil {
 		t.Fatalf("New failed: %v", err)
-	}
-	tmpl, err = tmpl.Parse("<div>{{.Count}}</div>")
-	if err != nil {
-		t.Fatalf("Parse failed: %v", err)
 	}
 
 	originalState := &testHandleState{Count: 100}
@@ -251,16 +231,12 @@ func (c *peTestController) Add(state peTestState, ctx *Context) (peTestState, er
 }
 
 func TestProgressiveEnhancement_NonJSFormWithErrors(t *testing.T) {
-	tmpl, err := New("test")
-	if err != nil {
-		t.Fatalf("New failed: %v", err)
-	}
-	tmpl, err = tmpl.Parse(`<div>
+	tmpl, err := New("test", WithParseText(`<div>
 		{{if .lvt.HasError "title"}}<span class="error">{{.lvt.Error "title"}}</span>{{end}}
 		<form method="POST"><input name="title"></form>
-	</div>`)
+	</div>`))
 	if err != nil {
-		t.Fatalf("Parse failed: %v", err)
+		t.Fatalf("New failed: %v", err)
 	}
 
 	handler := tmpl.Handle(&peTestController{}, AsState(&peTestState{}))
@@ -299,16 +275,12 @@ func TestProgressiveEnhancement_NonJSFormWithErrors(t *testing.T) {
 // button is the empty field that names an action, so Add runs and its field
 // error renders inline, for urlencoded and multipart posts.
 func TestProgressiveEnhancement_NonJSButtonBesideEmptyInput(t *testing.T) {
-	tmpl, err := New("test")
-	if err != nil {
-		t.Fatalf("New failed: %v", err)
-	}
-	tmpl, err = tmpl.Parse(`<div>
+	tmpl, err := New("test", WithParseText(`<div>
 		{{if .lvt.HasError "title"}}<span class="error">{{.lvt.Error "title"}}</span>{{end}}
 		<form method="POST"><input name="title"><input name="note"><button name="add">Add</button></form>
-	</div>`)
+	</div>`))
 	if err != nil {
-		t.Fatalf("Parse failed: %v", err)
+		t.Fatalf("New failed: %v", err)
 	}
 	handler := tmpl.Handle(&peTestController{}, AsState(&peTestState{}))
 
@@ -382,13 +354,9 @@ func TestResolveSubmitButton(t *testing.T) {
 }
 
 func TestProgressiveEnhancement_NonJSFormSuccess(t *testing.T) {
-	tmpl, err := New("test")
+	tmpl, err := New("test", WithParseText(`<div>{{range .Items}}<p>{{.}}</p>{{end}}</div>`))
 	if err != nil {
 		t.Fatalf("New failed: %v", err)
-	}
-	tmpl, err = tmpl.Parse(`<div>{{range .Items}}<p>{{.}}</p>{{end}}</div>`)
-	if err != nil {
-		t.Fatalf("Parse failed: %v", err)
 	}
 
 	handler := tmpl.Handle(&peTestController{}, AsState(&peTestState{}))
@@ -427,13 +395,9 @@ func TestProgressiveEnhancement_NonJSFormSuccess(t *testing.T) {
 }
 
 func TestProgressiveEnhancement_JSClientStillGetsJSON(t *testing.T) {
-	tmpl, err := New("test")
+	tmpl, err := New("test", WithParseText(`<div>{{range .Items}}<p>{{.}}</p>{{end}}</div>`))
 	if err != nil {
 		t.Fatalf("New failed: %v", err)
-	}
-	tmpl, err = tmpl.Parse(`<div>{{range .Items}}<p>{{.}}</p>{{end}}</div>`)
-	if err != nil {
-		t.Fatalf("Parse failed: %v", err)
 	}
 
 	handler := tmpl.Handle(&peTestController{}, AsState(&peTestState{}))
@@ -462,13 +426,9 @@ func TestProgressiveEnhancement_JSClientStillGetsJSON(t *testing.T) {
 }
 
 func TestProgressiveEnhancement_Disabled(t *testing.T) {
-	tmpl, err := New("test", WithProgressiveEnhancement(false))
+	tmpl, err := New("test", WithProgressiveEnhancement(false), WithParseText(`<div>{{range .Items}}<p>{{.}}</p>{{end}}</div>`))
 	if err != nil {
 		t.Fatalf("New failed: %v", err)
-	}
-	tmpl, err = tmpl.Parse(`<div>{{range .Items}}<p>{{.}}</p>{{end}}</div>`)
-	if err != nil {
-		t.Fatalf("Parse failed: %v", err)
 	}
 
 	handler := tmpl.Handle(&peTestController{}, AsState(&peTestState{}))
@@ -498,13 +458,9 @@ func TestProgressiveEnhancement_Disabled(t *testing.T) {
 }
 
 func TestProgressiveEnhancement_FlashCookieConsumed(t *testing.T) {
-	tmpl, err := New("test")
+	tmpl, err := New("test", WithParseText(`<div>{{if .lvt.HasFlash "success"}}<p class="flash">{{.lvt.Flash "success"}}</p>{{end}}{{range .Items}}<p>{{.}}</p>{{end}}</div>`))
 	if err != nil {
 		t.Fatalf("New failed: %v", err)
-	}
-	tmpl, err = tmpl.Parse(`<div>{{if .lvt.HasFlash "success"}}<p class="flash">{{.lvt.Flash "success"}}</p>{{end}}{{range .Items}}<p>{{.}}</p>{{end}}</div>`)
-	if err != nil {
-		t.Fatalf("Parse failed: %v", err)
 	}
 
 	handler := tmpl.Handle(&peTestController{}, AsState(&peTestState{}))
@@ -619,13 +575,9 @@ func newWSDisabledHandler(t *testing.T, opts ...Option) LiveHandler {
 	t.Helper()
 	baseOpts := []Option{WithWebSocketDisabled()}
 	baseOpts = append(baseOpts, opts...)
-	tmpl, err := New("test", baseOpts...)
+	tmpl, err := New("test", append(baseOpts, WithParseText(`<div>Count: {{.Count}}{{if .Message}} Message: {{.Message}}{{end}}{{range .Items}} Item: {{.}}{{end}}{{if .lvt.HasError "title"}} Error: {{.lvt.Error "title"}}{{end}}</div>`))...)
 	if err != nil {
 		t.Fatalf("New failed: %v", err)
-	}
-	tmpl, err = tmpl.Parse(`<div>Count: {{.Count}}{{if .Message}} Message: {{.Message}}{{end}}{{range .Items}} Item: {{.}}{{end}}{{if .lvt.HasError "title"}} Error: {{.lvt.Error "title"}}{{end}}</div>`)
-	if err != nil {
-		t.Fatalf("Parse failed: %v", err)
 	}
 	return tmpl.Handle(&wsDisabledController{}, AsState(&wsDisabledState{}))
 }
@@ -648,13 +600,9 @@ func TestWebSocketDisabled_ResponseHeader(t *testing.T) {
 			if tt.wsDisabled {
 				opts = append(opts, WithWebSocketDisabled())
 			}
-			tmpl, err := New("test", opts...)
+			tmpl, err := New("test", append(opts, WithParseText("<div>{{.Count}}</div>"))...)
 			if err != nil {
 				t.Fatalf("New failed: %v", err)
-			}
-			tmpl, err = tmpl.Parse("<div>{{.Count}}</div>")
-			if err != nil {
-				t.Fatalf("Parse failed: %v", err)
 			}
 
 			handler := tmpl.Handle(&wsDisabledController{}, AsState(&wsDisabledState{}))
@@ -704,13 +652,9 @@ func TestWebSocketDisabled_UpgradeRejected(t *testing.T) {
 }
 
 func TestWebSocketDisabled_GETRendersHTML(t *testing.T) {
-	tmpl, err := New("test", WithWebSocketDisabled())
+	tmpl, err := New("test", WithWebSocketDisabled(), WithParseText("<div>Count: {{.Count}}</div>"))
 	if err != nil {
 		t.Fatalf("New failed: %v", err)
-	}
-	tmpl, err = tmpl.Parse("<div>Count: {{.Count}}</div>")
-	if err != nil {
-		t.Fatalf("Parse failed: %v", err)
 	}
 
 	handler := tmpl.Handle(&wsDisabledController{}, AsState(&wsDisabledState{Count: 42}))
@@ -903,13 +847,9 @@ func (c *mountObsController) Increment(s mountObsState, _ *Context) (mountObsSta
 
 func TestPersistentMode_MountOnPostReceivesPersistedState(t *testing.T) {
 	ctrl := &mountObsController{}
-	tmpl, err := New("test", WithWebSocketDisabled())
+	tmpl, err := New("test", WithWebSocketDisabled(), WithParseText("<div>Count: {{.Count}}</div>"))
 	if err != nil {
 		t.Fatalf("New failed: %v", err)
-	}
-	tmpl, err = tmpl.Parse("<div>Count: {{.Count}}</div>")
-	if err != nil {
-		t.Fatalf("Parse failed: %v", err)
 	}
 	handler := tmpl.Handle(ctrl, AsState(&mountObsState{}))
 
@@ -964,13 +904,9 @@ func TestPersistentMode_MountOnPostReceivesPersistedState(t *testing.T) {
 
 func TestWithEphemeralSweepTTL(t *testing.T) {
 	build := func(opts ...HandleOption) *liveHandler {
-		tmpl, err := New("test")
+		tmpl, err := New("test", WithParseText("<div>{{.Count}}</div>"))
 		if err != nil {
 			t.Fatalf("New failed: %v", err)
-		}
-		tmpl, err = tmpl.Parse("<div>{{.Count}}</div>")
-		if err != nil {
-			t.Fatalf("Parse failed: %v", err)
 		}
 		return tmpl.Handle(&wsDisabledController{}, AsState(&wsDisabledState{}), opts...).(*liveHandler)
 	}
@@ -1278,13 +1214,9 @@ func TestWebSocketDisabled_MultiTabDiffCorrectness(t *testing.T) {
 
 func TestHTTPPageSweep_CleansStaleEntries(t *testing.T) {
 	store := NewMemorySessionStore()
-	tmpl, err := New("test", WithWebSocketDisabled(), WithSessionStore(store))
+	tmpl, err := New("test", WithWebSocketDisabled(), WithSessionStore(store), WithParseText("<div>{{.Count}}</div>"))
 	if err != nil {
 		t.Fatalf("New failed: %v", err)
-	}
-	tmpl, err = tmpl.Parse("<div>{{.Count}}</div>")
-	if err != nil {
-		t.Fatalf("Parse failed: %v", err)
 	}
 
 	handler := tmpl.Handle(&wsDisabledController{}, AsState(&wsDisabledState{}))
@@ -1330,13 +1262,9 @@ func TestHTTPPageSweep_CleansStaleEntries(t *testing.T) {
 
 func TestHTTPPageSweep_PreservesActiveSessions(t *testing.T) {
 	store := NewMemorySessionStore()
-	tmpl, err := New("test", WithWebSocketDisabled(), WithSessionStore(store))
+	tmpl, err := New("test", WithWebSocketDisabled(), WithSessionStore(store), WithParseText("<div>{{.Count}}</div>"))
 	if err != nil {
 		t.Fatalf("New failed: %v", err)
-	}
-	tmpl, err = tmpl.Parse("<div>{{.Count}}</div>")
-	if err != nil {
-		t.Fatalf("Parse failed: %v", err)
 	}
 
 	handler := tmpl.Handle(&wsDisabledController{}, AsState(&wsDisabledState{}))
@@ -1385,13 +1313,9 @@ func TestHTTPPageSweep_PreservesActiveSessions(t *testing.T) {
 
 func TestHTTPPageSweep_CleansOrphanedLastPaths(t *testing.T) {
 	store := NewMemorySessionStore()
-	tmpl, err := New("test", WithWebSocketDisabled(), WithSessionStore(store))
+	tmpl, err := New("test", WithWebSocketDisabled(), WithSessionStore(store), WithParseText("<div>{{.Count}}</div>"))
 	if err != nil {
 		t.Fatalf("New failed: %v", err)
-	}
-	tmpl, err = tmpl.Parse("<div>{{.Count}}</div>")
-	if err != nil {
-		t.Fatalf("Parse failed: %v", err)
 	}
 
 	handler := tmpl.Handle(&wsDisabledController{}, AsState(&wsDisabledState{}))
@@ -1884,13 +1808,9 @@ func (c *failingMountController) Increment(state wsDisabledState, ctx *Context) 
 func TestWebSocketDisabled_PathChangeMountFailureRetry(t *testing.T) {
 	ctrl := &failingMountController{failNext: make(chan struct{}, 1)}
 
-	tmpl, err := New("test", WithWebSocketDisabled())
+	tmpl, err := New("test", WithWebSocketDisabled(), WithParseText(`<div>Count: {{.Count}}{{if .Message}} Message: {{.Message}}{{end}}</div>`))
 	if err != nil {
 		t.Fatalf("New failed: %v", err)
-	}
-	tmpl, err = tmpl.Parse(`<div>Count: {{.Count}}{{if .Message}} Message: {{.Message}}{{end}}</div>`)
-	if err != nil {
-		t.Fatalf("Parse failed: %v", err)
 	}
 	handler := tmpl.Handle(ctrl, AsState(&wsDisabledState{}))
 
@@ -2008,13 +1928,9 @@ func capsContain(caps []interface{}, name string) bool {
 }
 
 func TestHandle_CapabilitiesInInitialRender(t *testing.T) {
-	tmpl, err := New("test", WithProgressiveEnhancement(false))
+	tmpl, err := New("test", WithProgressiveEnhancement(false), WithParseText("<div>{{.Name}}</div>"))
 	if err != nil {
 		t.Fatalf("New failed: %v", err)
-	}
-	tmpl, err = tmpl.Parse("<div>{{.Name}}</div>")
-	if err != nil {
-		t.Fatalf("Parse failed: %v", err)
 	}
 
 	handler := tmpl.Handle(&capControllerWithChange{}, AsState(&capState{Name: "test"}))
@@ -2029,13 +1945,9 @@ func TestHandle_NoCapabilitiesWithoutChangeMethod(t *testing.T) {
 	// Disable progressive enhancement so the only candidate capability is
 	// "change". With it disabled and no Change() method, no capabilities
 	// should be advertised.
-	tmpl, err := New("test", WithProgressiveEnhancement(false))
+	tmpl, err := New("test", WithProgressiveEnhancement(false), WithParseText("<div>{{.Name}}</div>"))
 	if err != nil {
 		t.Fatalf("New failed: %v", err)
-	}
-	tmpl, err = tmpl.Parse("<div>{{.Name}}</div>")
-	if err != nil {
-		t.Fatalf("Parse failed: %v", err)
 	}
 
 	handler := tmpl.Handle(&capControllerWithoutChange{}, AsState(&capState{Name: "test"}))
@@ -2047,13 +1959,9 @@ func TestHandle_NoCapabilitiesWithoutChangeMethod(t *testing.T) {
 }
 
 func TestHandle_CapabilitiesInWebSocketInitialRender(t *testing.T) {
-	tmpl, err := New("test", WithProgressiveEnhancement(false))
+	tmpl, err := New("test", WithProgressiveEnhancement(false), WithParseText("<div>{{.Name}}</div>"))
 	if err != nil {
 		t.Fatalf("New failed: %v", err)
-	}
-	tmpl, err = tmpl.Parse("<div>{{.Name}}</div>")
-	if err != nil {
-		t.Fatalf("Parse failed: %v", err)
 	}
 
 	ctrl := &capControllerWithChange{}
@@ -2101,13 +2009,9 @@ func TestHandle_CapabilitiesInWebSocketInitialRender(t *testing.T) {
 }
 
 func TestHandle_CapabilitiesValidateDetected(t *testing.T) {
-	tmpl, err := New("test", WithProgressiveEnhancement(false))
+	tmpl, err := New("test", WithProgressiveEnhancement(false), WithParseText("<div>{{.Name}}</div>"))
 	if err != nil {
 		t.Fatalf("New failed: %v", err)
-	}
-	tmpl, err = tmpl.Parse("<div>{{.Name}}</div>")
-	if err != nil {
-		t.Fatalf("Parse failed: %v", err)
 	}
 
 	handler := tmpl.Handle(&capControllerWithValidate{}, AsState(&capState{Name: "test"}))
@@ -2122,13 +2026,9 @@ func TestHandle_CapabilitiesValidateDetected(t *testing.T) {
 }
 
 func TestHandle_CapabilitiesValidateAndChange(t *testing.T) {
-	tmpl, err := New("test", WithProgressiveEnhancement(false))
+	tmpl, err := New("test", WithProgressiveEnhancement(false), WithParseText("<div>{{.Name}}</div>"))
 	if err != nil {
 		t.Fatalf("New failed: %v", err)
-	}
-	tmpl, err = tmpl.Parse("<div>{{.Name}}</div>")
-	if err != nil {
-		t.Fatalf("Parse failed: %v", err)
 	}
 
 	handler := tmpl.Handle(&capControllerWithChangeAndValidate{}, AsState(&capState{Name: "test"}))
@@ -2140,13 +2040,9 @@ func TestHandle_CapabilitiesValidateAndChange(t *testing.T) {
 }
 
 func TestHandle_CapabilitiesValidateOmittedWithoutMethod(t *testing.T) {
-	tmpl, err := New("test", WithProgressiveEnhancement(false))
+	tmpl, err := New("test", WithProgressiveEnhancement(false), WithParseText("<div>{{.Name}}</div>"))
 	if err != nil {
 		t.Fatalf("New failed: %v", err)
-	}
-	tmpl, err = tmpl.Parse("<div>{{.Name}}</div>")
-	if err != nil {
-		t.Fatalf("Parse failed: %v", err)
 	}
 
 	handler := tmpl.Handle(&capControllerWithChange{}, AsState(&capState{Name: "test"}))
@@ -2160,14 +2056,10 @@ func TestHandle_CapabilitiesValidateOmittedWithoutMethod(t *testing.T) {
 func TestHandle_CapabilitiesUploadDetected(t *testing.T) {
 	tmpl, err := New("test",
 		WithProgressiveEnhancement(false),
-		WithUpload("attachment", UploadConfig{}),
+		WithUpload("attachment", UploadConfig{}), WithParseText("<div>{{.Name}}</div>"),
 	)
 	if err != nil {
 		t.Fatalf("New failed: %v", err)
-	}
-	tmpl, err = tmpl.Parse("<div>{{.Name}}</div>")
-	if err != nil {
-		t.Fatalf("Parse failed: %v", err)
 	}
 
 	handler := tmpl.Handle(&capControllerWithoutChange{}, AsState(&capState{Name: "test"}))
@@ -2179,13 +2071,9 @@ func TestHandle_CapabilitiesUploadDetected(t *testing.T) {
 }
 
 func TestHandle_CapabilitiesUploadOmittedWithoutConfig(t *testing.T) {
-	tmpl, err := New("test", WithProgressiveEnhancement(false))
+	tmpl, err := New("test", WithProgressiveEnhancement(false), WithParseText("<div>{{.Name}}</div>"))
 	if err != nil {
 		t.Fatalf("New failed: %v", err)
-	}
-	tmpl, err = tmpl.Parse("<div>{{.Name}}</div>")
-	if err != nil {
-		t.Fatalf("Parse failed: %v", err)
 	}
 
 	handler := tmpl.Handle(&capControllerWithChange{}, AsState(&capState{Name: "test"}))
@@ -2199,13 +2087,9 @@ func TestHandle_CapabilitiesUploadOmittedWithoutConfig(t *testing.T) {
 func TestHandle_CapabilitiesProgressiveEnhancementDefault(t *testing.T) {
 	// ProgressiveEnhancement defaults to true and is advertised whenever the
 	// option is enabled.
-	tmpl, err := New("test")
+	tmpl, err := New("test", WithParseText("<div>{{.Name}}</div>"))
 	if err != nil {
 		t.Fatalf("New failed: %v", err)
-	}
-	tmpl, err = tmpl.Parse("<div>{{.Name}}</div>")
-	if err != nil {
-		t.Fatalf("Parse failed: %v", err)
 	}
 
 	handler := tmpl.Handle(&capControllerWithoutChange{}, AsState(&capState{Name: "test"}))
@@ -2217,13 +2101,9 @@ func TestHandle_CapabilitiesProgressiveEnhancementDefault(t *testing.T) {
 }
 
 func TestHandle_CapabilitiesProgressiveEnhancementDisabled(t *testing.T) {
-	tmpl, err := New("test", WithProgressiveEnhancement(false))
+	tmpl, err := New("test", WithProgressiveEnhancement(false), WithParseText("<div>{{.Name}}</div>"))
 	if err != nil {
 		t.Fatalf("New failed: %v", err)
-	}
-	tmpl, err = tmpl.Parse("<div>{{.Name}}</div>")
-	if err != nil {
-		t.Fatalf("Parse failed: %v", err)
 	}
 
 	handler := tmpl.Handle(&capControllerWithoutChange{}, AsState(&capState{Name: "test"}))
@@ -2249,13 +2129,9 @@ func (a *fixedGroupAuthHandle) GetSessionGroup(_ *http.Request, _ string) (strin
 func TestFaviconDoesNotResetState(t *testing.T) {
 	auth := &fixedGroupAuthHandle{groupID: "favicon-test"}
 
-	tmpl, err := New("test", WithAuthenticator(auth))
+	tmpl, err := New("test", WithAuthenticator(auth), WithParseText("<div>{{.Count}}</div>"))
 	if err != nil {
 		t.Fatalf("New failed: %v", err)
-	}
-	tmpl, err = tmpl.Parse("<div>{{.Count}}</div>")
-	if err != nil {
-		t.Fatalf("Parse failed: %v", err)
 	}
 
 	ctrl := &testHandleController{}
@@ -2318,13 +2194,9 @@ func TestHandle_NoCapabilitiesInWebSocketWithoutChangeMethod(t *testing.T) {
 	// Disable progressive enhancement so the only candidate capability is
 	// "change". With it disabled and no Change() method, no capabilities
 	// should be advertised.
-	tmpl, err := New("test", WithProgressiveEnhancement(false))
+	tmpl, err := New("test", WithProgressiveEnhancement(false), WithParseText("<div>{{.Name}}</div>"))
 	if err != nil {
 		t.Fatalf("New failed: %v", err)
-	}
-	tmpl, err = tmpl.Parse("<div>{{.Name}}</div>")
-	if err != nil {
-		t.Fatalf("Parse failed: %v", err)
 	}
 
 	ctrl := &capControllerWithoutChange{}
@@ -2427,13 +2299,9 @@ func treeDynamic(t *testing.T, raw []byte, key string) string {
 func TestPerConnectionState_WSActionPersistsToStore(t *testing.T) {
 	auth := &fixedGroupAuth{groupID: "persist-test"}
 
-	tmpl, err := New("test", WithAuthenticator(auth))
+	tmpl, err := New("test", WithAuthenticator(auth), WithParseText("<div>Count: {{.Count}}</div>"))
 	if err != nil {
 		t.Fatalf("New failed: %v", err)
-	}
-	tmpl, err = tmpl.Parse("<div>Count: {{.Count}}</div>")
-	if err != nil {
-		t.Fatalf("Parse failed: %v", err)
 	}
 
 	ctrl := &testHandleController{}
@@ -2490,13 +2358,9 @@ func TestPerConnectionState_WSActionPersistsToStore(t *testing.T) {
 func TestPerConnectionState_ActionPersistsAcrossReconnect(t *testing.T) {
 	auth := &fixedGroupAuth{groupID: "dispatch-persist-test"}
 
-	tmpl, err := New("test", WithAuthenticator(auth))
+	tmpl, err := New("test", WithAuthenticator(auth), WithParseText("<div>{{.Count}} - {{.Message}}</div>"))
 	if err != nil {
 		t.Fatalf("New failed: %v", err)
-	}
-	tmpl, err = tmpl.Parse("<div>{{.Count}} - {{.Message}}</div>")
-	if err != nil {
-		t.Fatalf("Parse failed: %v", err)
 	}
 
 	ctrl := &testHandleController{}
@@ -2547,13 +2411,9 @@ func TestPerConnectionState_ActionPersistsAcrossReconnect(t *testing.T) {
 func TestPerConnectionState_NoAutoFanOut(t *testing.T) {
 	auth := &fixedGroupAuth{groupID: "no-auto-fanout-test"}
 
-	tmpl, err := New("test", WithAuthenticator(auth))
+	tmpl, err := New("test", WithAuthenticator(auth), WithParseText("<div>Count: {{.Count}}</div>"))
 	if err != nil {
 		t.Fatalf("New failed: %v", err)
-	}
-	tmpl, err = tmpl.Parse("<div>Count: {{.Count}}</div>")
-	if err != nil {
-		t.Fatalf("Parse failed: %v", err)
 	}
 
 	ctrl := &testEphemeralController{}
@@ -2642,14 +2502,10 @@ func TestPerConnectionState_ServerActionPersists(t *testing.T) {
 
 	tmpl, err := New("test",
 		WithAuthenticator(auth),
-		WithPubSubBroadcaster(subscriber),
+		WithPubSubBroadcaster(subscriber), WithParseText("<div>Count: {{.Count}}</div>"),
 	)
 	if err != nil {
 		t.Fatalf("New failed: %v", err)
-	}
-	tmpl, err = tmpl.Parse("<div>Count: {{.Count}}</div>")
-	if err != nil {
-		t.Fatalf("Parse failed: %v", err)
 	}
 
 	ctrl := &testHandleController{}
@@ -2704,13 +2560,9 @@ func TestPerConnectionState_ServerActionPersists(t *testing.T) {
 func TestStatePersistence_WSActionPersisted(t *testing.T) {
 	auth := &fixedGroupAuth{groupID: "persist-default-test"}
 
-	tmpl, err := New("test", WithAuthenticator(auth))
+	tmpl, err := New("test", WithAuthenticator(auth), WithParseText("<div>Count: {{.Count}}</div>"))
 	if err != nil {
 		t.Fatalf("New failed: %v", err)
-	}
-	tmpl, err = tmpl.Parse("<div>Count: {{.Count}}</div>")
-	if err != nil {
-		t.Fatalf("Parse failed: %v", err)
 	}
 
 	ctrl := &testHandleController{}
@@ -2762,13 +2614,9 @@ func TestStatePersistence_WSActionPersisted(t *testing.T) {
 func TestEphemeral_WSReconnectFresh(t *testing.T) {
 	auth := &fixedGroupAuth{groupID: "ephemeral-ws-test"}
 
-	tmpl, err := New("test", WithAuthenticator(auth))
+	tmpl, err := New("test", WithAuthenticator(auth), WithParseText("<div>Count: {{.Count}}</div>"))
 	if err != nil {
 		t.Fatalf("New failed: %v", err)
-	}
-	tmpl, err = tmpl.Parse("<div>Count: {{.Count}}</div>")
-	if err != nil {
-		t.Fatalf("Parse failed: %v", err)
 	}
 
 	ctrl := &testEphemeralController{}
@@ -2816,13 +2664,9 @@ func TestEphemeral_WSReconnectFresh(t *testing.T) {
 func TestEphemeral_WSActionInMemory(t *testing.T) {
 	auth := &fixedGroupAuth{groupID: "ephemeral-ws-inmem-test"}
 
-	tmpl, err := New("test", WithAuthenticator(auth))
+	tmpl, err := New("test", WithAuthenticator(auth), WithParseText("<div>Count: {{.Count}}</div>"))
 	if err != nil {
 		t.Fatalf("New failed: %v", err)
-	}
-	tmpl, err = tmpl.Parse("<div>Count: {{.Count}}</div>")
-	if err != nil {
-		t.Fatalf("Parse failed: %v", err)
 	}
 
 	ctrl := &testEphemeralController{}
@@ -2876,13 +2720,9 @@ func TestEphemeral_WSActionInMemory(t *testing.T) {
 // TestEphemeral_HTTPGetAlwaysFresh verifies that every HTTP GET with
 // ephemeral state starts with fresh state (Mount called each time).
 func TestEphemeral_HTTPGetAlwaysFresh(t *testing.T) {
-	tmpl, err := New("test", WithWebSocketDisabled())
+	tmpl, err := New("test", WithWebSocketDisabled(), WithParseText("<div>Count: {{.Count}}</div>"))
 	if err != nil {
 		t.Fatalf("New failed: %v", err)
-	}
-	tmpl, err = tmpl.Parse("<div>Count: {{.Count}}</div>")
-	if err != nil {
-		t.Fatalf("Parse failed: %v", err)
 	}
 
 	ctrl := &testEphemeralController{}
@@ -2950,13 +2790,9 @@ func TestEphemeral_HTTPGetAlwaysFresh(t *testing.T) {
 // TestEphemeral_HTTPPostWorks verifies that HTTP POST actions still
 // work in ephemeral mode (Mount runs before action).
 func TestEphemeral_HTTPPostWorks(t *testing.T) {
-	tmpl, err := New("test", WithWebSocketDisabled())
+	tmpl, err := New("test", WithWebSocketDisabled(), WithParseText("<div>Count: {{.Count}}</div>"))
 	if err != nil {
 		t.Fatalf("New failed: %v", err)
-	}
-	tmpl, err = tmpl.Parse("<div>Count: {{.Count}}</div>")
-	if err != nil {
-		t.Fatalf("Parse failed: %v", err)
 	}
 
 	ctrl := &testEphemeralController{}
@@ -2980,13 +2816,9 @@ func TestEphemeral_HTTPPostWorks(t *testing.T) {
 
 // TestMount_RunsOnHTTPPost verifies Mount() runs on POST requests (not just GET).
 func TestMount_RunsOnHTTPPost(t *testing.T) {
-	tmpl, err := New("test", WithWebSocketDisabled())
+	tmpl, err := New("test", WithWebSocketDisabled(), WithParseText(`<div>Count: {{.Count}}{{if .Message}} Message: {{.Message}}{{end}}</div>`))
 	if err != nil {
 		t.Fatalf("New failed: %v", err)
-	}
-	tmpl, err = tmpl.Parse(`<div>Count: {{.Count}}{{if .Message}} Message: {{.Message}}{{end}}</div>`)
-	if err != nil {
-		t.Fatalf("Parse failed: %v", err)
 	}
 
 	ctrl := &testEphemeralController{}
@@ -3014,13 +2846,9 @@ func TestMount_RunsOnHTTPPost(t *testing.T) {
 func TestMount_RunsOnWSReconnect(t *testing.T) {
 	auth := &fixedGroupAuth{groupID: "mount-ws-reconnect-test"}
 
-	tmpl, err := New("test", WithAuthenticator(auth))
+	tmpl, err := New("test", WithAuthenticator(auth), WithParseText("<div>{{.Count}} - {{.Message}}</div>"))
 	if err != nil {
 		t.Fatalf("New failed: %v", err)
-	}
-	tmpl, err = tmpl.Parse("<div>{{.Count}} - {{.Message}}</div>")
-	if err != nil {
-		t.Fatalf("Parse failed: %v", err)
 	}
 
 	ctrl := &testEphemeralController{}
@@ -3065,13 +2893,9 @@ func TestMount_RunsOnWSReconnect(t *testing.T) {
 func TestEphemeral_DispatchedActionNotPersisted(t *testing.T) {
 	auth := &fixedGroupAuth{groupID: "ephemeral-dispatch-test"}
 
-	tmpl, err := New("test", WithAuthenticator(auth))
+	tmpl, err := New("test", WithAuthenticator(auth), WithParseText("<div>{{.Count}} - {{.Message}}</div>"))
 	if err != nil {
 		t.Fatalf("New failed: %v", err)
-	}
-	tmpl, err = tmpl.Parse("<div>{{.Count}} - {{.Message}}</div>")
-	if err != nil {
-		t.Fatalf("Parse failed: %v", err)
 	}
 
 	ctrl := &broadcastTestController{}
@@ -3154,13 +2978,9 @@ func (f *fakeBroadcaster) RegisterGroupActionHandler(_ pubsub.GroupActionHandler
 func TestHandle_PubSubSubscribeFailureSkipsRegistrations(t *testing.T) {
 	fb := &fakeBroadcaster{subscribeErr: errors.New("redis unreachable")}
 
-	tmpl, err := New("test", WithPubSubBroadcaster(fb))
+	tmpl, err := New("test", WithPubSubBroadcaster(fb), WithParseText("<div>{{.Count}}</div>"))
 	if err != nil {
 		t.Fatalf("New failed: %v", err)
-	}
-	tmpl, err = tmpl.Parse("<div>{{.Count}}</div>")
-	if err != nil {
-		t.Fatalf("Parse failed: %v", err)
 	}
 
 	_ = tmpl.Handle(&testHandleController{}, AsState(&testHandleState{}))
@@ -3179,13 +2999,9 @@ func TestHandle_PubSubSubscribeFailureSkipsRegistrations(t *testing.T) {
 func TestHandle_PubSubSubscribeSuccessRegistersAll(t *testing.T) {
 	fb := &fakeBroadcaster{}
 
-	tmpl, err := New("test", WithPubSubBroadcaster(fb))
+	tmpl, err := New("test", WithPubSubBroadcaster(fb), WithParseText("<div>{{.Count}}</div>"))
 	if err != nil {
 		t.Fatalf("New failed: %v", err)
-	}
-	tmpl, err = tmpl.Parse("<div>{{.Count}}</div>")
-	if err != nil {
-		t.Fatalf("Parse failed: %v", err)
 	}
 
 	_ = tmpl.Handle(&testHandleController{}, AsState(&testHandleState{}))
@@ -3239,13 +3055,9 @@ func (c *connectKindController) OnConnect(state connectKindState, ctx *Context) 
 func TestIsInitialMount_OnHTTPGet(t *testing.T) {
 	auth := &fixedGroupAuth{groupID: "connect-kind-http"}
 
-	tmpl, err := New("test", WithAuthenticator(auth))
+	tmpl, err := New("test", WithAuthenticator(auth), WithParseText("<div>im={{.InitialMountWS}} rc={{.ReconnectWS}}</div>"))
 	if err != nil {
 		t.Fatalf("New failed: %v", err)
-	}
-	tmpl, err = tmpl.Parse("<div>im={{.InitialMountWS}} rc={{.ReconnectWS}}</div>")
-	if err != nil {
-		t.Fatalf("Parse failed: %v", err)
 	}
 
 	handler := tmpl.Handle(&connectKindController{}, AsState(&connectKindState{}))
@@ -3286,13 +3098,9 @@ func TestIsInitialMount_OnHTTPGet(t *testing.T) {
 func TestIsReconnect_OnHTTPGetThenWSConnect(t *testing.T) {
 	auth := &fixedGroupAuth{groupID: "connect-kind-http-then-ws"}
 
-	tmpl, err := New("test", WithAuthenticator(auth))
+	tmpl, err := New("test", WithAuthenticator(auth), WithParseText("<div>im={{.InitialMountWS}} rc={{.ReconnectWS}} c={{.Count}}</div>"))
 	if err != nil {
 		t.Fatalf("New failed: %v", err)
-	}
-	tmpl, err = tmpl.Parse("<div>im={{.InitialMountWS}} rc={{.ReconnectWS}} c={{.Count}}</div>")
-	if err != nil {
-		t.Fatalf("Parse failed: %v", err)
 	}
 
 	handler := tmpl.Handle(&connectKindController{}, AsState(&connectKindState{}))
@@ -3334,13 +3142,9 @@ func TestIsReconnect_OnHTTPGetThenWSConnect(t *testing.T) {
 func TestIsReconnect_OnWSReconnect(t *testing.T) {
 	auth := &fixedGroupAuth{groupID: "connect-kind-ws"}
 
-	tmpl, err := New("test", WithAuthenticator(auth))
+	tmpl, err := New("test", WithAuthenticator(auth), WithParseText("<div>im={{.InitialMountWS}} rc={{.ReconnectWS}} c={{.Count}}</div>"))
 	if err != nil {
 		t.Fatalf("New failed: %v", err)
-	}
-	tmpl, err = tmpl.Parse("<div>im={{.InitialMountWS}} rc={{.ReconnectWS}} c={{.Count}}</div>")
-	if err != nil {
-		t.Fatalf("Parse failed: %v", err)
 	}
 
 	handler := tmpl.Handle(&connectKindController{}, AsState(&connectKindState{}))
@@ -3396,13 +3200,9 @@ func (reloadSelfController) ReloadSelf(s reloadSelfState, ctx *Context) (reloadS
 // the mount. Before the fix, "" failed validation, the action errored, and the
 // POST re-rendered in place with no redirect at all.
 func TestRedirect_RelativeSelf_UnderStripPrefix(t *testing.T) {
-	tmpl, err := New("test")
+	tmpl, err := New("test", WithParseText(`<div>hits {{.Hits}}</div>`))
 	if err != nil {
 		t.Fatalf("New failed: %v", err)
-	}
-	tmpl, err = tmpl.Parse(`<div>hits {{.Hits}}</div>`)
-	if err != nil {
-		t.Fatalf("Parse failed: %v", err)
 	}
 	handler := tmpl.Handle(&reloadSelfController{}, AsState(&reloadSelfState{}))
 
@@ -3483,13 +3283,9 @@ func TestPRGFallback_RelativeSelf_UnderStripPrefix(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			tmpl, err := New("test")
+			tmpl, err := New("test", WithParseText(`<div>hits {{.Hits}}</div>`))
 			if err != nil {
 				t.Fatalf("New failed: %v", err)
-			}
-			tmpl, err = tmpl.Parse(`<div>hits {{.Hits}}</div>`)
-			if err != nil {
-				t.Fatalf("Parse failed: %v", err)
 			}
 			handler := tmpl.Handle(&prgFallbackController{}, AsState(&prgFallbackState{}))
 

@@ -44,10 +44,7 @@ func benchMakeLines(n int, prefix string) []benchLine {
 }
 
 func benchmarkFullContentSwapPayload(b *testing.B, tmplStr string, n int) {
-	tmpl := Must(New("test"))
-	if _, err := tmpl.Parse(tmplStr); err != nil {
-		b.Fatalf("Parse failed: %v", err)
-	}
+	tmpl := Must(New("test", WithParseText(tmplStr)))
 	page := tmpl.NewPage()
 
 	d1 := benchState{Lines: benchMakeLines(n, "A")}

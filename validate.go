@@ -3,7 +3,7 @@ package livetemplate
 import (
 	"errors"
 	"fmt"
-	"testing/fstest"
+	"slices"
 
 	"github.com/livetemplate/livetemplate/internal/parse"
 )
@@ -42,30 +42,21 @@ type Diagnostic struct {
 	Message  string
 }
 
-type validateConfig struct {
-	components []*TemplateSet
-}
+// ValidateOption configures Validate. It is an Option, so Validate can take the
+// options that New gets, such as WithFuncs.
+type ValidateOption = Option
 
-// ValidateOption configures Validate.
-type ValidateOption func(*validateConfig)
-
-// WithValidateComponents makes the given component template sets available to
-// Validate, so a template that invokes {{template "ns:name" .}} resolves the
-// same way it does at serve time. Pass the same sets you pass to
-// New(WithComponentTemplates(...)); without them, a component reference is
-// (correctly) reported as an unresolved template.
+// WithValidateComponents is WithComponentTemplates. Give Validate the same sets as
+// New. Without them, {{template "ns:name" .}} is reported as an unresolved template.
 func WithValidateComponents(sets ...*TemplateSet) ValidateOption {
-	return func(c *validateConfig) { c.components = append(c.components, sets...) }
+	return WithComponentTemplates(sets...)
 }
 
-const (
-	validateName = "__lvt_validate__"
-	validateFile = "__lvt_validate__.tmpl"
-)
+const validateName = "__lvt_validate__"
 
 // Validate parses templateText the way the live renderer does — against the
-// framework's real function set and any supplied component templates — and
-// returns the problems found. An empty slice means the template parses cleanly
+// framework's real function set, and the functions and component templates in
+// opts — and returns the problems found. An empty slice means the template parses cleanly
 // and New accepts it.
 //
 // At most one Diagnostic is returned per call today: the underlying parser stops
@@ -89,24 +80,12 @@ const (
 // pre-serve / dev-time validation rather than per-keystroke use against a large
 // component library. Line numbers refer to the supplied text.
 func Validate(templateText string, opts ...ValidateOption) ([]Diagnostic, error) {
-	var cfg validateConfig
-	for _, o := range opts {
-		o(&cfg)
-	}
-
-	// Compile the text as a file in memory, with the components, as New does.
-	memFS := fstest.MapFS{validateFile: {Data: []byte(templateText)}}
-	newOpts := []Option{
-		WithComponentTemplates(cfg.components...),
-		WithParseFS(memFS, validateFile),
-	}
-
-	_, err := New(validateName, newOpts...)
+	_, err := New(validateName, append(slices.Clone(opts), WithParseText(templateText))...)
 	if err == nil {
 		return nil, nil
 	}
 	var fault *parse.Error
-	if !errors.As(err, &fault) || fault.File != validateFile {
+	if !errors.As(err, &fault) || fault.File != validateName {
 		return nil, fmt.Errorf("livetemplate.Validate: %w", err)
 	}
 	return []Diagnostic{{Line: fault.Line, Severity: SeverityError, Message: fault.Msg}}, nil

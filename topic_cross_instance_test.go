@@ -36,12 +36,9 @@ import (
 // call the out-of-band handler.Publish entry point (V8).
 func setupTopicServerH(t *testing.T, ctrl interface{}, st State, tmplStr string, opts ...Option) (*httptest.Server, string, LiveHandler) {
 	t.Helper()
-	tmpl, err := New("test", opts...)
+	tmpl, err := New("test", append(opts, WithParseText(tmplStr))...)
 	if err != nil {
 		t.Fatalf("New failed: %v", err)
-	}
-	if tmpl, err = tmpl.Parse(tmplStr); err != nil {
-		t.Fatalf("Parse failed: %v", err)
 	}
 	h := tmpl.Handle(ctrl, st)
 	server := httptest.NewServer(h)

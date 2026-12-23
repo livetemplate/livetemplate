@@ -21,7 +21,7 @@ import (
 
 // Program is a compiled page. html/template runs it, and a recorder watches
 // what html/template writes. So the page and the tree come from one run.
-// All sessions share it, and only SetFuncs changes it.
+// All sessions share it, and it never changes.
 type Program struct {
 	Text  string     // the page as one template, with its calls written out
 	Title bool       // updates can change the <title>
@@ -29,12 +29,11 @@ type Program struct {
 
 	name     string
 	root     define
-	plain    *page           // the page for a state without a method that it names
-	names    map[string]bool // the names of the state in the page
+	plain    *page    // the page for a state without a method that it names
+	names    []string // the names of the state in the page, sorted
 	composer *composer
 	opts     Options
-	mu       sync.Mutex // protects opts.Funcs
-	types    sync.Map   // reflect.Type of a state -> *typed
+	types    sync.Map // reflect.Type of a state -> *typed
 }
 
 // typed is the page for one type of state. Each function works one time.
@@ -139,7 +138,7 @@ func compile(name string, parts, files []Source, opts Options) (*Program, error)
 	if err != nil {
 		return nil, err
 	}
-	p.plain, p.names, p.Title = page, text.names, page.title
+	p.plain, p.names, p.Title = page, slices.Sorted(maps.Keys(text.names)), page.title
 	if opts.Record {
 		p.Rules = append([]Decision{c.chose, page.rule}, text.calls...)
 	}
@@ -179,7 +178,7 @@ func (p *Program) of(state reflect.Type) *typed {
 	}
 	t, _ := p.types.LoadOrStore(state, &typed{
 		page: sync.OnceValues(func() (*page, error) {
-			for name := range p.names {
+			for _, name := range p.names {
 				if state != nil && callable(state, name) {
 					text, err := p.compose()
 					if err != nil {
@@ -238,7 +237,7 @@ func (p *Program) compileFor(state reflect.Type, composed *composed) (*page, err
 		return set.AddParseTree(name, &tree)
 	}
 	var err error
-	if pg.whole, err = add(template.New(pageName).Funcs(p.funcs()), pageName, p.root.Tree, list); err != nil {
+	if pg.whole, err = add(template.New(pageName).Funcs(p.opts.Funcs), pageName, p.root.Tree, list); err != nil {
 		return nil, err
 	}
 	for name, body := range called {
@@ -263,33 +262,9 @@ func (p *Program) compileFor(state reflect.Type, composed *composed) (*page, err
 	return pg, nil
 }
 
-func (p *Program) funcs() template.FuncMap {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	return p.opts.Funcs
-}
-
 // Names returns the names of the state that the page reads, sorted. The name "."
 // is the state as one value.
-func (p *Program) Names() []string { return slices.Sorted(maps.Keys(p.names)) }
-
-// SetFuncs adds functions that the page calls, or replaces them.
-func (p *Program) SetFuncs(funcs template.FuncMap) {
-	p.mu.Lock()
-	all := template.FuncMap{} // a page that compiles now still reads the old map
-	maps.Copy(all, p.opts.Funcs)
-	maps.Copy(all, funcs)
-	p.opts.Funcs = all
-	p.mu.Unlock()
-	// A page that compiles now can still have the old functions, so wait for it.
-	p.plain.whole.Funcs(funcs)
-	p.types.Range(func(_, t any) bool {
-		if page, err := t.(*typed).page(); err == nil {
-			page.whole.Funcs(funcs)
-		}
-		return true
-	})
-}
+func (p *Program) Names() []string { return p.names }
 
 func newText(s string) *parse.TextNode {
 	return &parse.TextNode{NodeType: parse.NodeText, Text: []byte(s)}

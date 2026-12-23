@@ -4,81 +4,47 @@
 
 LiveTemplate is a reactive web framework for Go that uses tree-based DOM diffing to send minimal updates to clients. This document explains the system architecture, design decisions, and operational flow.
 
-**New contributor?** Start with the [Contributor Walkthrough](guides/new-contributor-walkthrough.md) for a hands-on introduction to the 5-phase architecture with code examples and test links.
+**New contributor?** Start with the [contributor walkthrough](../guides/new-contributor-walkthrough.md), which follows one update through the code.
 
 ## System Flow
 
-```
-┌────────────────────────────────────────────────────────────────┐
-│                     User Action (Browser)                       │
-└──────────────────────────┬─────────────────────────────────────┘
-                           ↓
-┌────────────────────────────────────────────────────────────────┐
-│  Phase 1: PARSE                                                 │
-│  Package: internal/parse/                                       │
-│  Input:   Template string                                       │
-│  Output:  Parsed AST                                            │
-│  Job:     Convert Go template syntax to executable form         │
-└──────────────────────────┬─────────────────────────────────────┘
-                           ↓
-┌────────────────────────────────────────────────────────────────┐
-│  Phase 2: BUILD                                                 │
-│  Package: internal/build/                                       │
-│  Input:   Parsed AST + Data                                     │
-│  Output:  Tree structure                                        │
-│  Job:     Generate tree separating statics from dynamics        │
-└──────────────────────────┬─────────────────────────────────────┘
-                           ↓
-┌────────────────────────────────────────────────────────────────┐
-│  Phase 3: DIFF                                                  │
-│  Package: internal/diff/                                        │
-│  Input:   Old tree + New tree                                   │
-│  Output:  Minimal changes                                       │
-│  Job:     Calculate what changed                                │
-└──────────────────────────┬─────────────────────────────────────┘
-                           ↓
-┌────────────────────────────────────────────────────────────────┐
-│  Phase 4: RENDER                                                │
-│  Package: internal/render/                                      │
-│  Input:   Tree or Changes                                       │
-│  Output:  HTML (for testing and validation)                     │
-│  Job:     HTML rendering                                        │
-└──────────────────────────┬─────────────────────────────────────┘
-                           ↓
-┌────────────────────────────────────────────────────────────────┐
-│  Phase 5: SEND                                                  │
-│  Package: internal/send/                                        │
-│  Input:   Tree updates + action data                            │
-│  Output:  Serialized JSON messages                              │
-│  Job:     Message parsing and serialization                     │
-└────────────────────────────────────────────────────────────────┘
-                           ↓
-                    Client applies update
-```
+`New` compiles the template files into one program, one time. Then each update goes through six stages on the server:
+
+| Stage | Takes | Returns | Code |
+|---|---|---|---|
+| Compile, one time | template files | a program that `html/template` can run | `internal/parse/program.go :: Compile` |
+| Data | the state of the session | the data that the template reads | `internal/context/data.go :: NewData` |
+| Build | the program and the data | a tree: static HTML and the values of its slots | `internal/parse/recorder.go :: Program.Update` |
+| Diff | the new tree and the server copy of the old one | the changes | `internal/diff/compare.go :: Compare` |
+| Encode | the changes | the message, as JSON | `page.go :: Page.encode` |
+| Retain | the new tree | the next server copy | `page.go :: Page.retain` |
+| Send | the message | bytes on a WebSocket or in an HTTP response | `internal/session/registry.go :: Connection.Send` |
+
+`page.go :: Page.update` calls Data to Retain, in this sequence. No update takes a different path. The browser then does four more stages, which are in the repository of the client. [How an update works](update-flow.md) explains all of them.
 
 ## Package Structure
 
-| Package | Phase | Responsibility |
+| Package | Stage | Responsibility |
 |---------|-------|----------------|
-| `internal/parse/` | 1: Parse | Template parsing into tree structures via custom AST evaluation |
-| `internal/build/` | 2: Build | Tree types, fingerprinting, wrapper injection |
-| `internal/diff/` | 3: Diff | Tree comparison and minimal update generation |
-| `internal/render/` | 4: Render | HTML rendering |
-| `internal/send/` | 5: Send | Action message parsing, update serialization |
-| `internal/keys/` | Support | Sequential key generation for range items |
+| `internal/parse/` | Compile, Build | The program, and the recorder that makes a tree from what `html/template` writes |
+| `internal/build/` | Build | The type of a tree, and hashes of its static HTML |
+| `internal/diff/` | Diff, Retain | Comparison of two trees, and the small form of a list in the server copy |
+| `internal/send/` | Encode, Send | Parsing of an action, the message, and its table of repeated HTML |
+| `internal/keys/` | Build, Diff | The key attributes, and the hash that is the key of a row without one |
 | `internal/session/` | Support | WebSocket connection registry with async write pump |
 | `internal/observe/` | Support | Operational metrics and Prometheus export |
-| `internal/context/` | Support | Template execution context |
+| `internal/context/` | Data | The state and the `lvt` helpers that a template reads |
 | `internal/upload/` | Support | File upload infrastructure |
 | `internal/uploadtypes/` | Support | Upload type definitions |
 | `internal/discovery/` | Support | Template file auto-discovery |
-| `internal/compat/` | Support | Backward compatibility wrappers |
+| `internal/codeplace/` | Support | File, function and line of a rule, for a record |
+| `inspect/` | Top-level | The record of one update, the page that shows it, and the log |
 | `internal/util/` | Support | String utility functions |
 | `internal/testutil/` | Support | Test utilities (Redis helpers) |
 | `internal/fuzz/` | Support | Fuzz testing framework |
 | `pubsub/` | Top-level | Redis pub/sub for distributed broadcasting |
 
-For the complete file-by-file map with line counts and dependencies, see [CODE_STRUCTURE.md](CODE_STRUCTURE.md).
+[CODE_STRUCTURE.md](CODE_STRUCTURE.md) lists each file.
 
 ## Design Decisions
 
@@ -139,86 +105,13 @@ For the complete file-by-file map with line counts and dependencies, see [CODE_S
 - ❌ Requires server round-trip for interactions
 - ✅ But: Perfect for admin dashboards, internal tools, forms
 
-### Why Operational Phase Packages?
+### Why One Engine?
 
-**Decision:** Packages named `parse`, `build`, `diff`, `render`, `send`
+**Decision:** `html/template` renders the first page and each update
 
-**Benefits:**
-- ✅ Self-documenting code structure
-- ✅ Import list shows execution flow
-- ✅ New developers can follow the pipeline
-- ✅ Clear separation of concerns
-- ✅ Easy to find code (operation → package)
+**Rationale:** Two engines that read one template can disagree. An older version had its own evaluator for updates, and most of its bugs were a value or an escape that differed from the first page. Now a recorder reads what `html/template` writes, and the tree comes from that. So every function and every rule of Go templates also works in an update.
 
-**Example:**
-```go
-import (
-    "github.com/livetemplate/livetemplate/internal/parse"   // Phase 1
-    "github.com/livetemplate/livetemplate/internal/build"   // Phase 2
-    "github.com/livetemplate/livetemplate/internal/diff"    // Phase 3
-    "github.com/livetemplate/livetemplate/internal/render"  // Phase 4
-    "github.com/livetemplate/livetemplate/internal/send"    // Phase 5
-)
-```
-
-## Code Composition Patterns
-
-### Orchestrator → Coordinator → Helper Pattern
-
-Large operations are broken into three levels:
-
-**1. Orchestrator (25-35 lines)**
-- Public API entry point
-- Calls coordinators in sequence
-- Handles errors and logging
-- Example: `diff.Compute()`
-
-**2. Coordinators (20-30 lines)**
-- Handle one aspect of the operation
-- Call multiple helpers
-- Example: `computeUpdates()`, `computeInserts()`
-
-**3. Helpers (<15 lines)**
-- Do ONE thing well
-- Pure functions when possible
-- Example: `extractItemKey()`, `haveSameKeys()`
-
-### Example: Range Diffing
-
-```go
-// Orchestrator (25 lines)
-func ComputeRangeDiff(old, new *build.Tree) []RangeOperation {
-    oldItems, oldKeys := extractRangeItems(old)
-    newItems, newKeys := extractRangeItems(new)
-
-    if isPureReorder(oldItems, newItems, oldKeys, newKeys) {
-        return []RangeOperation{createReorderOp(newKeys)}
-    }
-
-    ops := []RangeOperation{}
-    ops = append(ops, computeUpdates(oldItems, newItems, oldKeys, newKeys)...)
-    ops = append(ops, computeInserts(oldItems, newItems, oldKeys, newKeys)...)
-    ops = append(ops, computeRemoves(oldItems, newItems, oldKeys, newKeys)...)
-    return ops
-}
-
-// Coordinator (20-30 lines each)
-func computeUpdates(oldItems, newItems []interface{}, oldKeys, newKeys []string) []RangeOperation
-func computeInserts(oldItems, newItems []interface{}, oldKeys, newKeys []string) []RangeOperation
-func computeRemoves(oldItems, newItems []interface{}, oldKeys, newKeys []string) []RangeOperation
-
-// Helpers (<15 lines each)
-func extractRangeItems(tree *build.Tree) ([]interface{}, []string)
-func extractItemKey(item interface{}) string
-func isPureReorder(oldItems, newItems []interface{}, oldKeys, newKeys []string) bool
-func haveSameKeys(keys1, keys2 []string) bool
-```
-
-**Benefits:**
-- Easy to understand (each function fits on screen)
-- Easy to test (each function independently testable)
-- Easy to modify (change one aspect without affecting others)
-- Self-documenting (function names explain intent)
+**Trade-off:** An update runs the full template again, also for the parts that did not change. Diff finds what changed.
 
 ## Performance Characteristics
 
@@ -230,17 +123,12 @@ func haveSameKeys(keys1, keys2 []string) bool
 ### Tree Building
 - **Frequency:** Every render
 - **Complexity:** O(n) where n = data size
-- **Optimization:** Cached parse tree
+- **Optimization:** The program and the static HTML of each part are made one time
 
 ### Tree Diffing
 - **Frequency:** Every update (not first render)
 - **Complexity:** O(n) where n = tree node count
 - **Optimization:** Early exit on no changes, range operation detection
-
-### Rendering
-- **Frequency:** Every render/update
-- **Complexity:** O(n) where n = output size
-- **Optimization:** Pre-allocated buffers
 
 ## Wire Format Optimization
 
@@ -288,9 +176,9 @@ Client uses cached statics + new dynamics to rebuild DOM.
 ## Security Considerations
 
 ### HTML Escaping
-- The first page is html/template output.
-- A live update escapes each slot with the escaper chain that html/template chose for the slot's context. `parse.Parse` gets the chains by making html/template escape the update program's parse tree in place, once per template. A typed value (`template.URL`, `HTML`, `JS`, `CSS`, `HTMLAttr`) is trusted only in the context its type names, as on the first page.
-- A template that the update program cannot build is served by the HTML fallback. It parses html/template's output, and it escapes the text again when it writes it back.
+- `html/template` escapes the first page and each update. Both come from one program, so a value has the same text in both. A typed value (`template.URL`, `HTML`, `JS`, `CSS`, `HTMLAttr`) is trusted only in the context that its type names.
+- If this version of Go works differently from what the recorder needs, `New` returns an error (`internal/parse/program.go :: probe`).
+- A template with an error does not start the app. There is no other path that serves it.
 
 ### WebSocket Authentication
 - Configurable `Authenticator` interface
@@ -325,7 +213,7 @@ Emitted periodically via slog:
 - Gauges: active_connections, active_groups
 - Histograms: p50/p95/p99 latencies
 
-See [OBSERVABILITY.md](OBSERVABILITY.md) for complete guide.
+See [OBSERVABILITY.md](../guides/OBSERVABILITY.md) for complete guide.
 
 ## Future Optimizations
 
@@ -343,7 +231,7 @@ See [OBSERVABILITY.md](OBSERVABILITY.md) for complete guide.
 
 ## Related Documentation
 
-- [OBSERVABILITY.md](OBSERVABILITY.md) - Logging and metrics guide
+- [OBSERVABILITY.md](../guides/OBSERVABILITY.md) - Logging and metrics guide
 - [ROADMAP.md](../../ROADMAP.md) - Project roadmap
 - [CODE_STRUCTURE.md](CODE_STRUCTURE.md) - Codebase organization
 - [API Reference](https://pkg.go.dev/github.com/livetemplate/livetemplate) - Go package docs

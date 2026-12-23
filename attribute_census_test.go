@@ -147,21 +147,17 @@ func TestExtractAttributeNames_SortedIndependentOfSourceOrder(t *testing.T) {
 	}
 }
 
-// Associated templates are flattened into templateStr before the census runs,
+// Compile writes each called template out before the census runs,
 // so an attribute that only appears inside a {{define}} block still lands in the
 // census. This is measured rather than assumed because the whole value of a
 // server-side census over a client-side DOM scan is that it sees template text
 // the browser has not rendered yet.
 func TestAttributeCensus_CoversAssociatedTemplates(t *testing.T) {
-	tmpl, err := New("assoc")
+	tmpl, err := New("assoc", WithParseText(`
+{{define "row"}}<li lvt-fx:highlight="new"></li>{{end}}
+<ul lvt-scroll-sentinel>{{range .Items}}{{template "row" .}}{{end}}</ul>`))
 	if err != nil {
 		t.Fatalf("New failed: %v", err)
-	}
-	tmpl, err = tmpl.Parse(`
-{{define "row"}}<li lvt-fx:highlight="new"></li>{{end}}
-<ul lvt-scroll-sentinel>{{range .Items}}{{template "row" .}}{{end}}</ul>`)
-	if err != nil {
-		t.Fatalf("Parse failed: %v", err)
 	}
 
 	want := []string{"lvt-fx:highlight", "lvt-scroll-sentinel"}
@@ -186,13 +182,9 @@ func TestAttributeCensus_CoversSeparatelyParsedSources(t *testing.T) {
 			`{{define "row"}}<li lvt-fx:highlight="new"></li>{{end}}`)},
 	}
 
-	tmpl, err := New("multisource")
+	tmpl, err := New("multisource", WithParseFS(fsys, "*.tmpl"))
 	if err != nil {
 		t.Fatalf("New failed: %v", err)
-	}
-	tmpl, err = tmpl.ParseFS(fsys, "*.tmpl")
-	if err != nil {
-		t.Fatalf("ParseFS failed: %v", err)
 	}
 
 	want := []string{"lvt-fx:highlight", "lvt-scroll-sentinel"}
@@ -204,13 +196,9 @@ func TestAttributeCensus_CoversSeparatelyParsedSources(t *testing.T) {
 // Bracket expansion runs before the census, so one authored bracket attribute
 // becomes N expanded ones — and the census still reports a single handler name.
 func TestAttributeCensus_CollapsesExpandedBracketSyntax(t *testing.T) {
-	tmpl, err := New("bracket")
+	tmpl, err := New("bracket", WithParseText(`<div lvt-fx:animate:on:[save,delete,archive]:pending="pulse"></div>`))
 	if err != nil {
 		t.Fatalf("New failed: %v", err)
-	}
-	tmpl, err = tmpl.Parse(`<div lvt-fx:animate:on:[save,delete,archive]:pending="pulse"></div>`)
-	if err != nil {
-		t.Fatalf("Parse failed: %v", err)
 	}
 
 	want := []string{"lvt-fx:animate"}
@@ -271,13 +259,9 @@ func metaAttributes(t *testing.T, meta map[string]interface{}) []string {
 
 func censusHandler(t *testing.T, templateStr string) http.Handler {
 	t.Helper()
-	tmpl, err := New("census", WithProgressiveEnhancement(false))
+	tmpl, err := New("census", WithProgressiveEnhancement(false), WithParseText(templateStr))
 	if err != nil {
 		t.Fatalf("New failed: %v", err)
-	}
-	tmpl, err = tmpl.Parse(templateStr)
-	if err != nil {
-		t.Fatalf("Parse failed: %v", err)
 	}
 	return tmpl.Handle(&censusController{}, AsState(&censusState{Name: "test"}))
 }

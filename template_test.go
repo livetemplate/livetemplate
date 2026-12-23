@@ -7,8 +7,6 @@ import (
 	"fmt"
 	"html/template"
 	"io"
-	"os"
-	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -113,20 +111,8 @@ func TestTemplate_Parse(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			tmpl := Must(New("test"))
-			result, err := tmpl.Parse(tt.templateText)
-
-			if (err != nil) != tt.wantErr {
-				t.Errorf("Parse() error = %v, wantErr %v", err, tt.wantErr)
-				return
-			}
-
-			if !tt.wantErr && result == nil {
-				t.Errorf("Parse() returned nil template without error")
-			}
-
-			if !tt.wantErr && result != tmpl {
-				t.Errorf("Parse() should return the same template instance")
+			if _, err := New("test", WithParseText(tt.templateText)); (err != nil) != tt.wantErr {
+				t.Errorf("New() error = %v, wantErr %v", err, tt.wantErr)
 			}
 		})
 	}
@@ -158,27 +144,15 @@ func TestTemplate_ParseFiles(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			tmpl := Must(New("test"))
-			result, err := tmpl.ParseFiles(tt.filenames...)
-
-			if (err != nil) != tt.wantErr {
-				t.Errorf("ParseFiles() error = %v, wantErr %v", err, tt.wantErr)
-				return
-			}
-
-			if !tt.wantErr && result == nil {
-				t.Errorf("ParseFiles() returned nil template without error")
-			}
-
-			if !tt.wantErr && result != tmpl {
-				t.Errorf("ParseFiles() should return the same template instance")
+			if _, err := New("test", WithParseFiles(tt.filenames...)); (err != nil) != tt.wantErr {
+				t.Errorf("New() error = %v, wantErr %v", err, tt.wantErr)
 			}
 		})
 	}
 }
 
 func TestNoLoadingMark(t *testing.T) {
-	tmpl := Must(Must(New("test", WithLoadingDisabled())).Parse("<p>{{.Name}}</p>"))
+	tmpl := Must(New("test", WithLoadingDisabled(), WithParseText("<p>{{.Name}}</p>")))
 	var buf bytes.Buffer
 	if err := tmpl.Execute(&buf, map[string]string{"Name": "a"}); err != nil {
 		t.Fatal(err)
@@ -248,14 +222,10 @@ func TestTemplate_Execute(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			tmpl := Must(New("test"))
-			_, err := tmpl.Parse(tt.templateText)
-			if err != nil {
-				t.Fatalf("Parse() failed: %v", err)
-			}
+			tmpl := Must(New("test", WithParseText(tt.templateText)))
 
 			var buf bytes.Buffer
-			err = tmpl.Execute(&buf, tt.data)
+			err := tmpl.Execute(&buf, tt.data)
 
 			if (err != nil) != tt.wantErr {
 				t.Errorf("Execute() error = %v, wantErr %v", err, tt.wantErr)
@@ -344,16 +314,12 @@ func TestPage_Update(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			tmpl := Must(New("test"))
-			_, err := tmpl.Parse(tt.templateText)
-			if err != nil {
-				t.Fatalf("Parse() failed: %v", err)
-			}
+			tmpl := Must(New("test", WithParseText(tt.templateText)))
 			page := tmpl.NewPage()
 
 			// First call of Update should include static structure
 			var initialBuf bytes.Buffer
-			err = page.Update(&initialBuf, tt.initialData)
+			err := page.Update(&initialBuf, tt.initialData)
 			if err != nil {
 				t.Errorf("Update() initial call failed: %v", err)
 				return
@@ -427,16 +393,12 @@ func TestTemplate_BracketExpansionInTreeStatics(t *testing.T) {
 		Name string
 	}
 
-	tmpl := Must(New("test"))
-	_, err := tmpl.Parse(`<ul>{{range .Items}}<li lvt-el:addClass:on:[save,delete]:pending="loading">{{.Name}}</li>{{end}}</ul>`)
-	if err != nil {
-		t.Fatalf("Parse() failed: %v", err)
-	}
+	tmpl := Must(New("test", WithParseText(`<ul>{{range .Items}}<li lvt-el:addClass:on:[save,delete]:pending="loading">{{.Name}}</li>{{end}}</ul>`)))
 	page := tmpl.NewPage()
 
 	// Update produces the tree JSON sent via WebSocket
 	var buf bytes.Buffer
-	err = page.Update(&buf, map[string]interface{}{
+	err := page.Update(&buf, map[string]interface{}{
 		"Items": []Item{{Name: "first"}},
 	})
 	if err != nil {
@@ -476,15 +438,11 @@ func TestTemplate_BracketExpansionInTreeStatics(t *testing.T) {
 
 func TestTemplate_BracketExpansionInConditionalBlocks(t *testing.T) {
 	// Verify bracket expansion works inside {{if}} blocks in the WebSocket tree path.
-	tmpl := Must(New("test"))
-	_, err := tmpl.Parse(`<div>{{if .Show}}<span lvt-el:addClass:on:[save,delete]:pending="loading">hi</span>{{end}}</div>`)
-	if err != nil {
-		t.Fatalf("Parse() failed: %v", err)
-	}
+	tmpl := Must(New("test", WithParseText(`<div>{{if .Show}}<span lvt-el:addClass:on:[save,delete]:pending="loading">hi</span>{{end}}</div>`)))
 	page := tmpl.NewPage()
 
 	var buf bytes.Buffer
-	err = page.Update(&buf, map[string]interface{}{"Show": true})
+	err := page.Update(&buf, map[string]interface{}{"Show": true})
 	if err != nil {
 		t.Fatalf("Update() failed: %v", err)
 	}
@@ -502,18 +460,14 @@ func TestTemplate_BracketExpansionInConditionalBlocks(t *testing.T) {
 }
 
 func TestPage_Update_FlashMessages(t *testing.T) {
-	tmpl := Must(New("test"))
-	_, err := tmpl.Parse(`<div>{{if .lvt.HasFlash "success"}}<p>{{.lvt.Flash "success"}}</p>{{end}}</div>`)
-	if err != nil {
-		t.Fatalf("Parse() failed: %v", err)
-	}
+	tmpl := Must(New("test", WithParseText(`<div>{{if .lvt.HasFlash "success"}}<p>{{.lvt.Flash "success"}}</p>{{end}}</div>`)))
 	page := tmpl.NewPage()
 
 	type State struct{}
 
 	// Render 1: No flash messages (baseline)
 	var buf1 bytes.Buffer
-	err = page.Update(&buf1, State{}, map[string]string{})
+	err := page.Update(&buf1, State{}, map[string]string{})
 	if err != nil {
 		t.Fatalf("Update() render 1 failed: %v", err)
 	}
@@ -552,18 +506,14 @@ func TestPage_Update_FlashMessages(t *testing.T) {
 }
 
 func TestPage_Update_FlashWithoutConditional(t *testing.T) {
-	tmpl := Must(New("test"))
-	_, err := tmpl.Parse(`<div><span>{{.lvt.Flash "info"}}</span></div>`)
-	if err != nil {
-		t.Fatalf("Parse() failed: %v", err)
-	}
+	tmpl := Must(New("test", WithParseText(`<div><span>{{.lvt.Flash "info"}}</span></div>`)))
 	live := tmpl.NewPage()
 
 	type State struct{}
 
 	// Render 1: No flash (baseline)
 	var buf1 bytes.Buffer
-	err = live.Update(&buf1, State{}, map[string]string{})
+	err := live.Update(&buf1, State{}, map[string]string{})
 	if err != nil {
 		t.Fatalf("Update() render 1 failed: %v", err)
 	}
@@ -597,7 +547,7 @@ func TestAriaInvalidHelper(t *testing.T) {
 		{nil, `<input name="title" ><input name="other">`},
 		{map[string]string{"title": "Required", "other": "Required"}, `<input name="title" aria-invalid="true"><input name="other">`},
 	} {
-		got, update, pageErr, updateErr := pageAndUpdate(t, Must(Must(New("test")).Parse(page)), func() any { return struct{}{} }, c.messages)
+		got, update, pageErr, updateErr := pageAndUpdate(t, Must(New("test", WithParseText(page))), func() any { return struct{}{} }, c.messages)
 		if err := errors.Join(pageErr, updateErr); err != nil {
 			t.Fatal(err)
 		}
@@ -608,17 +558,13 @@ func TestAriaInvalidHelper(t *testing.T) {
 }
 
 func TestTemplate_ErrorTagIntegration(t *testing.T) {
-	tmpl := Must(New("test"))
-	_, err := tmpl.Parse(`<div><input name="title" type="text">{{.lvt.ErrorTag "title"}}</div>`)
-	if err != nil {
-		t.Fatalf("Parse() failed: %v", err)
-	}
+	tmpl := Must(New("test", WithParseText(`<div><input name="title" type="text">{{.lvt.ErrorTag "title"}}</div>`)))
 
 	type State struct{}
 
 	// With error — should render <small> tag
 	var buf bytes.Buffer
-	err = tmpl.Execute(&buf, State{}, map[string]string{"title": "Required"})
+	err := tmpl.Execute(&buf, State{}, map[string]string{"title": "Required"})
 	if err != nil {
 		t.Fatalf("Execute() failed: %v", err)
 	}
@@ -628,8 +574,7 @@ func TestTemplate_ErrorTagIntegration(t *testing.T) {
 	}
 
 	// Without error — should render nothing for ErrorTag
-	tmpl2 := Must(New("test2"))
-	tmpl2, _ = tmpl2.Parse(`<div><input name="title" type="text">{{.lvt.ErrorTag "title"}}</div>`)
+	tmpl2 := Must(New("test2", WithParseText(`<div><input name="title" type="text">{{.lvt.ErrorTag "title"}}</div>`)))
 	var buf2 bytes.Buffer
 	err = tmpl2.Execute(&buf2, State{}, map[string]string{})
 	if err != nil {
@@ -642,17 +587,13 @@ func TestTemplate_ErrorTagIntegration(t *testing.T) {
 }
 
 func TestTemplate_AriaDisabledHelper(t *testing.T) {
-	tmpl := Must(New("test"))
-	_, err := tmpl.Parse(`<div><input name="title" type="text" {{.lvt.AriaDisabled "title"}}></div>`)
-	if err != nil {
-		t.Fatalf("Parse() failed: %v", err)
-	}
+	tmpl := Must(New("test", WithParseText(`<div><input name="title" type="text" {{.lvt.AriaDisabled "title"}}></div>`)))
 
 	type State struct{}
 
 	// With error — should output aria-disabled="true"
 	var buf bytes.Buffer
-	err = tmpl.Execute(&buf, State{}, map[string]string{"title": "Required"})
+	err := tmpl.Execute(&buf, State{}, map[string]string{"title": "Required"})
 	if err != nil {
 		t.Fatalf("Execute() failed: %v", err)
 	}
@@ -662,11 +603,7 @@ func TestTemplate_AriaDisabledHelper(t *testing.T) {
 	}
 
 	// Without error — no aria-disabled
-	tmpl2 := Must(New("test2"))
-	tmpl2, err = tmpl2.Parse(`<div><input name="title" type="text" {{.lvt.AriaDisabled "title"}}></div>`)
-	if err != nil {
-		t.Fatalf("Parse() failed: %v", err)
-	}
+	tmpl2 := Must(New("test2", WithParseText(`<div><input name="title" type="text" {{.lvt.AriaDisabled "title"}}></div>`)))
 	var buf2 bytes.Buffer
 	err = tmpl2.Execute(&buf2, State{}, map[string]string{})
 	if err != nil {
@@ -679,17 +616,13 @@ func TestTemplate_AriaDisabledHelper(t *testing.T) {
 }
 
 func TestTemplate_FlashTagIntegration(t *testing.T) {
-	tmpl := Must(New("test"))
-	_, err := tmpl.Parse(`<div>{{.lvt.FlashTag "success"}}</div>`)
-	if err != nil {
-		t.Fatalf("Parse() failed: %v", err)
-	}
+	tmpl := Must(New("test", WithParseText(`<div>{{.lvt.FlashTag "success"}}</div>`)))
 
 	type State struct{}
 
 	// With flash — should render <output> tag with role="status"
 	var buf bytes.Buffer
-	err = tmpl.Execute(&buf, State{}, map[string]string{"_flash:success": "Done!"})
+	err := tmpl.Execute(&buf, State{}, map[string]string{"_flash:success": "Done!"})
 	if err != nil {
 		t.Fatalf("Execute() failed: %v", err)
 	}
@@ -699,11 +632,7 @@ func TestTemplate_FlashTagIntegration(t *testing.T) {
 	}
 
 	// Without flash — should render nothing for FlashTag
-	tmpl2 := Must(New("test2"))
-	tmpl2, err = tmpl2.Parse(`<div>{{.lvt.FlashTag "success"}}</div>`)
-	if err != nil {
-		t.Fatalf("Parse() failed: %v", err)
-	}
+	tmpl2 := Must(New("test2", WithParseText(`<div>{{.lvt.FlashTag "success"}}</div>`)))
 	var buf2 bytes.Buffer
 	err = tmpl2.Execute(&buf2, State{}, map[string]string{})
 	if err != nil {
@@ -715,11 +644,7 @@ func TestTemplate_FlashTagIntegration(t *testing.T) {
 	}
 
 	// Error flash — should render <output> tag with role="alert"
-	tmpl3 := Must(New("test3"))
-	tmpl3, err = tmpl3.Parse(`<div>{{.lvt.FlashTag "error"}}</div>`)
-	if err != nil {
-		t.Fatalf("Parse() failed: %v", err)
-	}
+	tmpl3 := Must(New("test3", WithParseText(`<div>{{.lvt.FlashTag "error"}}</div>`)))
 	var buf3 bytes.Buffer
 	err = tmpl3.Execute(&buf3, State{}, map[string]string{"_flash:error": "Something failed"})
 	if err != nil {
@@ -766,17 +691,13 @@ func TestTemplate_CompileTimeTreeGeneration(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			tmpl := Must(New("test"))
-			_, err := tmpl.Parse(tt.templateText)
-			if err != nil {
-				t.Fatalf("Parse() failed: %v", err)
-			}
+			tmpl := Must(New("test", WithParseText(tt.templateText)))
 			page := tmpl.NewPage()
 
 			// Update should work even without prior Execute call
 			// This tests the compile-time tree generation
 			var buf bytes.Buffer
-			err = page.Update(&buf, map[string]interface{}{
+			err := page.Update(&buf, map[string]interface{}{
 				"Name":        "Test",
 				"ShowDetails": true,
 				"Details":     "Some details",
@@ -849,16 +770,12 @@ func TestTemplate_RuntimeHydrationAndDiffing(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			tmpl := Must(New("test"))
-			_, err := tmpl.Parse(tt.templateText)
-			if err != nil {
-				t.Fatalf("Parse() failed: %v", err)
-			}
+			tmpl := Must(New("test", WithParseText(tt.templateText)))
 			page := tmpl.NewPage()
 
 			// First Update call
 			var buf1 bytes.Buffer
-			err = page.Update(&buf1, tt.data1)
+			err := page.Update(&buf1, tt.data1)
 			if err != nil {
 				t.Errorf("Update() first call failed: %v", err)
 				return
@@ -920,14 +837,10 @@ func TestTemplate_HtmlTemplateCompatibility(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Test that our Template behaves similarly to html/template for basic operations
-			tmpl := Must(New("test"))
-			_, err := tmpl.Parse(tt.templateText)
-			if err != nil {
-				t.Fatalf("Parse() failed: %v", err)
-			}
+			tmpl := Must(New("test", WithParseText(tt.templateText)))
 
 			var buf bytes.Buffer
-			err = tmpl.Execute(&buf, tt.data)
+			err := tmpl.Execute(&buf, tt.data)
 			if err != nil {
 				t.Errorf("Execute() failed: %v", err)
 			}
@@ -944,10 +857,7 @@ func TestTemplate_HtmlTemplateCompatibility(t *testing.T) {
 
 // Benchmark tests for performance characteristics
 func BenchmarkTemplate_Execute(b *testing.B) {
-	tmpl := Must(New("benchmark"))
-	if _, err := tmpl.Parse("<p>Hello {{.Name}}!</p>"); err != nil {
-		b.Fatalf("Parse failed: %v", err)
-	}
+	tmpl := Must(New("benchmark", WithParseText("<p>Hello {{.Name}}!</p>")))
 	data := map[string]interface{}{"Name": "World"}
 
 	b.ResetTimer()
@@ -960,10 +870,7 @@ func BenchmarkTemplate_Execute(b *testing.B) {
 }
 
 func BenchmarkPage_Update(b *testing.B) {
-	tmpl := Must(New("benchmark"))
-	if _, err := tmpl.Parse("<p>Hello {{.Name}}!</p>"); err != nil {
-		b.Fatalf("Parse failed: %v", err)
-	}
+	tmpl := Must(New("benchmark", WithParseText("<p>Hello {{.Name}}!</p>")))
 	page := tmpl.NewPage()
 
 	// Prime the template
@@ -1072,11 +979,10 @@ func TestTemplate_WithAllowedOrigins(t *testing.T) {
 func TestTemplate_WithSessionStore(t *testing.T) {
 	// Test default session store
 	t.Run("default session store", func(t *testing.T) {
-		tmpl := Must(New("test"))
+		tmpl := Must(New("test", WithParseText(`<p></p>`)))
 		if tmpl.config.SessionStore != nil {
 			t.Error("New made a SessionStore, and only Handle needs one")
 		}
-		tmpl = Must(tmpl.Parse(`<p></p>`))
 		store := tmpl.Handle(&struct{}{}, AsState(&struct{}{})).(*liveHandler).config.SessionStore
 		if _, ok := store.(*MemorySessionStore); !ok {
 			t.Errorf("Expected default SessionStore to be *MemorySessionStore, got %T", store)
@@ -1147,7 +1053,7 @@ func TestBranchChanges(t *testing.T) {
 		Text         string
 	}
 	const other, outer = `{"0":{"s":["<i>none</i>"]}}`, `{"0":{"0":"","s":["<div>","</div>"]}}`
-	page := Must(Must(New("branches")).Parse(`<main>{{if .Outer}}<div>{{if .Inner}}<p>{{.Text}}</p>{{end}}</div>{{else}}<i>none</i>{{end}}</main>`)).NewPage()
+	page := Must(New("branches", WithParseText(`<main>{{if .Outer}}<div>{{if .Inner}}<p>{{.Text}}</p>{{end}}</div>{{else}}<i>none</i>{{end}}</main>`))).NewPage()
 	html, err := executeToHTML(page, state{Text: "hidden"})
 	if err != nil {
 		t.Fatal(err)
@@ -1184,16 +1090,11 @@ func TestBranchChanges(t *testing.T) {
 
 // ----- template_funcmap_test.go -----
 func TestTemplateGenerateTreeWithFuncMap(t *testing.T) {
-	tmpl := Must(New("funcMap"))
-	tmpl.Funcs(template.FuncMap{
+	tmpl := Must(New("funcMap", WithFuncs(template.FuncMap{
 		"split": func(s, sep string) []string {
 			return strings.Split(s, sep)
 		},
-	})
-
-	if _, err := tmpl.Parse(`<ul>{{range split .CSV ","}}<li>{{.}}</li>{{end}}</ul>`); err != nil {
-		t.Fatalf("Parse failed: %v", err)
-	}
+	}), WithParseText(`<ul>{{range split .CSV ","}}<li>{{.}}</li>{{end}}</ul>`)))
 
 	message, err := changesTo(tmpl.NewPage(), map[string]string{"CSV": "one,two"})
 	if err != nil {
@@ -1232,18 +1133,7 @@ type testPostsState struct {
 
 // TestRangeDynamicDoesNotAppendContent ensures that range item dynamics keep field boundaries
 func TestRangeDynamicDoesNotAppendContent(t *testing.T) {
-	tmpl := Must(New("posts", WithDevMode(true)))
-
-	templatePath := filepath.Join("testdata", "golden", "resource_template.tmpl.golden")
-	content, err := os.ReadFile(templatePath)
-	if err != nil {
-		t.Fatalf("read template: %v", err)
-	}
-
-	if _, err := tmpl.Parse(string(content)); err != nil {
-		t.Fatalf("parse template: %v", err)
-	}
-	page := tmpl.NewPage()
+	page := Must(New("posts", WithParseFiles("testdata/golden/resource_template.tmpl.golden"))).NewPage()
 
 	state := &testPostsState{
 		Title:          "Posts Management",
@@ -1394,10 +1284,7 @@ func TestTemplateParity_DollarInRange(t *testing.T) {
 			}
 
 			// Test with LiveTemplate
-			lvtTmpl := Must(New("test"))
-			if _, err := lvtTmpl.Parse(tt.tmpl); err != nil {
-				t.Fatalf("LiveTemplate parse error: %v", err)
-			}
+			lvtTmpl := Must(New("test", WithParseText(tt.tmpl)))
 
 			var lvtBuf bytes.Buffer
 			if err := lvtTmpl.Execute(&lvtBuf, tt.data); err != nil {
@@ -1467,10 +1354,7 @@ func TestTemplateParity_DotInRange(t *testing.T) {
 			stdResult := stdBuf.String()
 
 			// Test with LiveTemplate
-			lvtTmpl := Must(New("test"))
-			if _, err := lvtTmpl.Parse(tt.tmpl); err != nil {
-				t.Fatalf("LiveTemplate parse error: %v", err)
-			}
+			lvtTmpl := Must(New("test", WithParseText(tt.tmpl)))
 
 			var lvtBuf bytes.Buffer
 			if err := lvtTmpl.Execute(&lvtBuf, tt.data); err != nil {
@@ -1568,10 +1452,7 @@ func TestTemplateParity_VariablesInRange(t *testing.T) {
 			stdResult := stdBuf.String()
 
 			// Test with LiveTemplate
-			lvtTmpl := Must(New("test"))
-			if _, err := lvtTmpl.Parse(tt.tmpl); err != nil {
-				t.Fatalf("LiveTemplate parse error: %v", err)
-			}
+			lvtTmpl := Must(New("test", WithParseText(tt.tmpl)))
 
 			var lvtBuf bytes.Buffer
 			if err := lvtTmpl.Execute(&lvtBuf, tt.data); err != nil {
@@ -1607,10 +1488,7 @@ func parityTest(t *testing.T, tmpl string, data interface{}) {
 	stdResult := stdBuf.String()
 
 	// Test with LiveTemplate
-	lvtTmpl := Must(New("test"))
-	if _, err := lvtTmpl.Parse(tmpl); err != nil {
-		t.Fatalf("LiveTemplate parse error: %v", err)
-	}
+	lvtTmpl := Must(New("test", WithParseText(tmpl)))
 
 	var lvtBuf bytes.Buffer
 	if err := lvtTmpl.Execute(&lvtBuf, data); err != nil {

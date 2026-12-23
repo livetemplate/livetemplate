@@ -19,13 +19,9 @@ import (
 // first render must still carry the message, or the client replaces it with
 // an empty slot moments after it appeared.
 func TestFlash_SurvivesWebSocketConnectAfterPRG(t *testing.T) {
-	tmpl, err := New("test", WithDevMode(true))
+	tmpl, err := New("test", WithDevMode(true), WithParseText(`<div>{{if .lvt.HasFlash "success"}}<p class="flash">{{.lvt.Flash "success"}}</p>{{end}}</div>`))
 	if err != nil {
 		t.Fatalf("New failed: %v", err)
-	}
-	tmpl, err = tmpl.Parse(`<div>{{if .lvt.HasFlash "success"}}<p class="flash">{{.lvt.Flash "success"}}</p>{{end}}</div>`)
-	if err != nil {
-		t.Fatalf("Parse failed: %v", err)
 	}
 	srv := httptest.NewServer(tmpl.Handle(&peTestController{}, AsState(&peTestState{})))
 	t.Cleanup(srv.Close)
@@ -102,13 +98,9 @@ func TestFlash_SurvivesWebSocketConnectAfterPRG(t *testing.T) {
 // the page's WebSocket connects. The connect's first render must still carry
 // the error, or the client wipes it moments after it appeared.
 func TestFieldErrors_SurviveWebSocketConnect(t *testing.T) {
-	tmpl, err := New("test", WithDevMode(true))
+	tmpl, err := New("test", WithDevMode(true), WithParseText(`<div>{{if .lvt.HasError "title"}}<span class="error">{{.lvt.Error "title"}}</span>{{end}}</div>`))
 	if err != nil {
 		t.Fatalf("New failed: %v", err)
-	}
-	tmpl, err = tmpl.Parse(`<div>{{if .lvt.HasError "title"}}<span class="error">{{.lvt.Error "title"}}</span>{{end}}</div>`)
-	if err != nil {
-		t.Fatalf("Parse failed: %v", err)
 	}
 	srv := httptest.NewServer(tmpl.Handle(&peTestController{}, AsState(&peTestState{})))
 	t.Cleanup(srv.Close)
@@ -172,11 +164,7 @@ func (c *flashErrController) Add(s peTestState, ctx *Context) (peTestState, erro
 // error and flash both reach the next WebSocket connect, only that one, and
 // none after a reload.
 func TestPendingMessages_ErrorsAndFlashOnceAndNotAfterReload(t *testing.T) {
-	tmpl, err := New("test", WithDevMode(true))
-	if err != nil {
-		t.Fatal(err)
-	}
-	tmpl, err = tmpl.Parse(`<div>{{.lvt.Error "title"}}|{{.lvt.Flash "error"}}</div>`)
+	tmpl, err := New("test", WithDevMode(true), WithParseText(`<div>{{.lvt.Error "title"}}|{{.lvt.Flash "error"}}</div>`))
 	if err != nil {
 		t.Fatal(err)
 	}

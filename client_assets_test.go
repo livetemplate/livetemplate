@@ -63,14 +63,11 @@ func TestClientURLTemplateFuncsRender(t *testing.T) {
 		`<link rel="stylesheet" href="{{lvtClientStyleURL}}">` +
 		`</head><body><script src="{{lvtClientScriptURL}}" defer></script></body></html>`
 
-	master, err := livetemplate.New("client-funcs-test")
+	// html/template refuses a template that calls a function that it does not have,
+	// so this fails if New does not add the functions of the framework.
+	master, err := livetemplate.New("client-funcs-test", livetemplate.WithParseText(doc))
 	if err != nil {
 		t.Fatalf("New: %v", err)
-	}
-	// Parse must succeed: html/template rejects a template referencing an
-	// undefined func, so this fails loudly if the funcs were not seeded.
-	if _, err := master.Parse(doc); err != nil {
-		t.Fatalf("parse referencing framework funcs: %v", err)
 	}
 
 	var buf bytes.Buffer
@@ -86,26 +83,18 @@ func TestClientURLTemplateFuncsRender(t *testing.T) {
 	}
 }
 
-// TestClientURLTemplateFuncsAreOverridable locks the behavior documented on
-// (*Template).Funcs and in client_assets.go: because Funcs merges into the same
-// FuncMap by name, a user-registered func with the same name overrides the
-// framework-seeded one. A self-hoster who wants same-origin URLs uses this to
-// point lvtClientScriptURL at their own path without writing a new tag.
+// TestClientURLTemplateFuncsAreOverridable: a function of WithFuncs replaces one of
+// the framework with the same name, as client_assets.go says. An app that serves
+// the client itself uses this to point lvtClientScriptURL at its own path.
 func TestClientURLTemplateFuncsAreOverridable(t *testing.T) {
 	const doc = `<script src="{{lvtClientScriptURL}}"></script>`
 	const selfHosted = "/assets/livetemplate-client.js"
 
-	master, err := livetemplate.New("client-funcs-override-test")
+	master, err := livetemplate.New("client-funcs-override-test", livetemplate.WithFuncs(template.FuncMap{
+		"lvtClientScriptURL": func() string { return selfHosted },
+	}), livetemplate.WithParseText(doc))
 	if err != nil {
 		t.Fatalf("New: %v", err)
-	}
-	// Register the override before parsing, so the parse-time FuncMap already
-	// carries the user value rather than the framework default.
-	master.Funcs(template.FuncMap{
-		"lvtClientScriptURL": func() string { return selfHosted },
-	})
-	if _, err := master.Parse(doc); err != nil {
-		t.Fatalf("parse with overridden func: %v", err)
 	}
 
 	var buf bytes.Buffer

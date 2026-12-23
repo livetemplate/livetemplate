@@ -7,7 +7,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Breaking
+
+- **A template and its functions go to `New`.** The methods `Parse`, `ParseFiles`, `ParseGlob`, `ParseFS` and `Funcs` are gone. Use the options `WithParseText`, `WithParseFiles`, `WithParseFS` and `WithFuncs`. For a glob, use `WithParseFS(os.DirFS(dir), pattern)`.
+
+  ```go
+  tmpl, err := livetemplate.New("shop",
+      livetemplate.WithParseText(`<p>{{money .Total}}</p>`),
+      livetemplate.WithFuncs(template.FuncMap{"money": money}))
+  ```
+
+- **An app with its own connection uses a `Page`.** `Clone`, `ExecuteUpdates` and `SetUploadRegistry` are gone. `tmpl.NewPage()` gives one open page, and `page.Update(w, state)` writes its next message.
+- **An app does not start if a template reads a name that its state does not have.** `Handle` panics with the file, the line and the name. Before, the place stayed empty.
+- **A method of the state that returns an error stops the page load or the update.** Before, the place stayed empty.
+- **`$` is always the state**, also in a template that calls itself, where it was the argument of the call.
+- **A template reads the state itself, not a map of it.** `{{index . "Name"}}`, `{{len .}}` and `{{range .}}` on a struct are errors, as in Go. `{{.}}` shows fields with `json:"-"` too.
+- **An HTML comment holds whole blocks.** A block that starts in one comment and ends in another is an error of `New`.
+
+### Added
+
+- **An update can use everything that `html/template` can.** `html/template` now runs each update too. A template with `{{break}}`, `{{continue}}`, or a range over a number, a channel or an iterator sent the full page each time, and now sends only the changes.
+- **A method of the state can have arguments**: `{{$.Class .ID}}`.
+- **The functions of an app work with each source of a page**, also when `New` finds the files itself. `Validate` takes the same options as `New`.
+- **`WithInspect` records each update**, and `LVT_INSPECT=log` writes to the log which rule sent each part, with the file and the line of the template.
+
 ### Fixed
+
+- **An update shows what the first page shows.** An update could show a wrong value for a method with a pointer receiver on a row, for `eq .X nil`, and for an inner variable with the name of an outer one. It showed nothing for `{{with .S}}` when all fields of the struct are zero.
+- **`.lvt` works in a range, in a `{{with}}` and in a called template.**
+- **An app that finds its templates itself starts on another machine.** `New` looks beside the Go file that calls it. Where that folder does not exist, such as in a container, `New` returned an error. It now uses `./templates`, or the working directory.
 
 - **A list with a key such as `data-key="row-{{.ID}}"` keeps its rows when a key holds a special character.** When such a list had keys with and without a special character and was sorted, each row whose key holds `&`, `"`, `'`, `<` or `>` disappeared from the page, and a removed row stayed. A list with `data-key="{{.ID}}"` lost a row whose key holds a carriage return, or is a typed value such as `template.HTML("1&notes")`. A message now names a row by its key as the HTML source has it (`row-a&amp;b`), and the client decodes the key with the browser's parser when it looks for the row.
 

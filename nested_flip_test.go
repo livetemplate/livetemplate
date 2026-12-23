@@ -9,11 +9,8 @@ import (
 // flipPage makes a page of src.
 func flipPage(t *testing.T, src string) *Page {
 	t.Helper()
-	tmpl, err := New("t")
+	tmpl, err := New("t", WithParseText(src))
 	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := tmpl.Parse(src); err != nil {
 		t.Fatal(err)
 	}
 	return tmpl.NewPage()

@@ -188,11 +188,7 @@ func TestPageUpdate_NestedConditionals(t *testing.T) {
 </body>
 </html>`
 
-	tmpl := Must(New("test"))
-	_, err := tmpl.Parse(templateStr)
-	if err != nil {
-		t.Fatalf("Parse failed: %v", err)
-	}
+	tmpl := Must(New("test", WithParseText(templateStr)))
 	live := tmpl.NewPage()
 
 	// Execute with data
@@ -203,7 +199,7 @@ func TestPageUpdate_NestedConditionals(t *testing.T) {
 
 	// This mimics what happens in WebSocket initial message
 	var buf strings.Builder
-	err = live.Update(&buf, data)
+	err := live.Update(&buf, data)
 	if err != nil {
 		t.Fatalf("Update failed: %v", err)
 	}
@@ -1314,7 +1310,7 @@ func TestIDKeyDetection(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Create template
-			tmpl, err := Must(New("test")).Parse(tt.template)
+			tmpl, err := New("test", WithParseText(tt.template))
 			if err != nil {
 				t.Fatalf("Failed to parse template: %v", err)
 			}
@@ -1736,11 +1732,7 @@ func TestEdgeCases(t *testing.T) {
 func testEmptyToContent(t *testing.T) {
 	templateStr := `{{range .Items}}<div>{{.Text}}</div>{{else}}No items{{end}}`
 
-	tmpl := Must(New("empty-to-content-test"))
-	_, err := tmpl.Parse(templateStr)
-	if err != nil {
-		t.Fatalf("Failed to parse template: %v", err)
-	}
+	tmpl := Must(New("empty-to-content-test", WithParseText(templateStr)))
 	page := tmpl.NewPage()
 
 	// Start with empty
@@ -1748,7 +1740,7 @@ func testEmptyToContent(t *testing.T) {
 
 	// First render
 	var buf1 bytes.Buffer
-	err = tmpl.Execute(&buf1, emptyState)
+	err := tmpl.Execute(&buf1, emptyState)
 	if err != nil {
 		t.Fatalf("Execute failed: %v", err)
 	}
@@ -1789,11 +1781,7 @@ func testEmptyToContent(t *testing.T) {
 func testLargeList(t *testing.T) {
 	templateStr := `{{range .Items}}<div>{{.ID}}</div>{{end}}`
 
-	tmpl := Must(New("large-list-test"))
-	_, err := tmpl.Parse(templateStr)
-	if err != nil {
-		t.Fatalf("Failed to parse template: %v", err)
-	}
+	tmpl := Must(New("large-list-test", WithParseText(templateStr)))
 	page := tmpl.NewPage()
 
 	// Create large list
@@ -1806,7 +1794,7 @@ func testLargeList(t *testing.T) {
 
 	// Execute to get the tree
 	var buf bytes.Buffer
-	err = page.Update(&buf, state)
+	err := page.Update(&buf, state)
 	if err != nil {
 		t.Fatalf("Failed to handle large list: %v", err)
 	}
@@ -1859,11 +1847,7 @@ func testDeepNesting(t *testing.T) {
 		{{end}}{{end}}{{end}}{{end}}{{end}}
 	{{end}}{{end}}{{end}}{{end}}{{end}}`
 
-	tmpl := Must(New("deep-nesting-test"))
-	_, err := tmpl.Parse(templateStr)
-	if err != nil {
-		t.Fatalf("Failed to parse template: %v", err)
-	}
+	tmpl := Must(New("deep-nesting-test", WithParseText(templateStr)))
 
 	state := map[string]interface{}{
 		"l1": true, "l2": true, "l3": true, "l4": true, "l5": true,
@@ -1872,7 +1856,7 @@ func testDeepNesting(t *testing.T) {
 
 	// Execute to get HTML
 	var buf bytes.Buffer
-	err = tmpl.Execute(&buf, state)
+	err := tmpl.Execute(&buf, state)
 	if err != nil {
 		t.Fatalf("Failed to handle deep nesting: %v", err)
 	}
@@ -1886,7 +1870,7 @@ func testDeepNesting(t *testing.T) {
 }
 
 func testRapidUpdates(t *testing.T) {
-	page := Must(Must(New("rapid-updates-test")).Parse(`<div>{{.Count}}</div>`)).NewPage()
+	page := Must(New("rapid-updates-test", WithParseText(`<div>{{.Count}}</div>`))).NewPage()
 	for i := range 100 {
 		message, err := changesTo(page, AppState{Count: i})
 		if err != nil {
@@ -1970,11 +1954,7 @@ func TestRegressionCases(t *testing.T) {
 			{{range .items}}<li>{{.}}</li>{{end}}
 			<footer>{{.footer}}</footer>`
 
-		tmpl := Must(New("mixed-template-test"))
-		_, err := tmpl.Parse(templateStr)
-		if err != nil {
-			t.Fatalf("Failed to parse template: %v", err)
-		}
+		tmpl := Must(New("mixed-template-test", WithParseText(templateStr)))
 		page := tmpl.NewPage()
 
 		state := map[string]interface{}{
@@ -1985,7 +1965,7 @@ func TestRegressionCases(t *testing.T) {
 
 		// Execute to get the tree
 		var buf bytes.Buffer
-		err = page.Update(&buf, state)
+		err := page.Update(&buf, state)
 		if err != nil {
 			t.Fatalf("Failed to handle mixed template: %v", err)
 		}
@@ -2056,11 +2036,7 @@ func TestRangeTreeGeneration(t *testing.T) {
 </table>
 `
 
-	tmpl := Must(New("test"))
-	_, err := tmpl.Parse(templateStr)
-	if err != nil {
-		t.Fatalf("Failed to parse template: %v", err)
-	}
+	tmpl := Must(New("test", WithParseText(templateStr)))
 	page := tmpl.NewPage()
 
 	// Step 1: Render with empty list (initial WebSocket tree)
@@ -2070,7 +2046,7 @@ func TestRangeTreeGeneration(t *testing.T) {
 	}
 
 	var buf1 bytes.Buffer
-	err = page.Update(&buf1, state1)
+	err := page.Update(&buf1, state1)
 	if err != nil {
 		t.Fatalf("Failed first Update: %v", err)
 	}
@@ -2243,7 +2219,7 @@ func TestPrependOperation(t *testing.T) {
 	}
 
 	// Initial render with existing items
-	tpl, err := Must(New("prepend-test")).Parse(tmpl)
+	tpl, err := New("prepend-test", WithParseText(tmpl))
 	if err != nil {
 		t.Fatalf("Failed to parse template: %v", err)
 	}
@@ -2326,7 +2302,7 @@ func TestSimplifiedInsertOperation(t *testing.T) {
 	}
 
 	// Initial render
-	tpl, err := Must(New("insert-test")).Parse(tmpl)
+	tpl, err := New("insert-test", WithParseText(tmpl))
 	if err != nil {
 		t.Fatalf("Failed to parse template: %v", err)
 	}
@@ -2402,7 +2378,7 @@ func TestAppendVsPrepend(t *testing.T) {
 	}
 
 	t.Run("Append", func(t *testing.T) {
-		tpl, err := Must(New("append-test")).Parse(tmpl)
+		tpl, err := New("append-test", WithParseText(tmpl))
 		if err != nil {
 			t.Fatalf("Failed to parse template: %v", err)
 		}
@@ -2445,7 +2421,7 @@ func TestAppendVsPrepend(t *testing.T) {
 	})
 
 	t.Run("Prepend", func(t *testing.T) {
-		tpl, err := Must(New("prepend-vs-append-test")).Parse(tmpl)
+		tpl, err := New("prepend-vs-append-test", WithParseText(tmpl))
 		if err != nil {
 			t.Fatalf("Failed to parse template: %v", err)
 		}
@@ -2501,7 +2477,7 @@ func TestAllOperationTypes(t *testing.T) {
 		Items []Item
 	}
 
-	tpl, err := Must(New("all-ops-test")).Parse(tmpl)
+	tpl, err := New("all-ops-test", WithParseText(tmpl))
 	if err != nil {
 		t.Fatalf("Failed to parse template: %v", err)
 	}
@@ -2543,7 +2519,7 @@ func TestAllOperationTypes(t *testing.T) {
 
 	// Test Remove operation
 	t.Run("Remove", func(t *testing.T) {
-		tpl2, _ := Must(New("remove-op-test")).Parse(tmpl)
+		tpl2, _ := New("remove-op-test", WithParseText(tmpl))
 		page2 := tpl2.NewPage()
 
 		initialData := Data{

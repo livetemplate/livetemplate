@@ -5,7 +5,7 @@ This directory contains all documentation for the LiveTemplate core library. For
 ## Getting Started
 
 - **[Main README](../README.md)** - Quick start, examples, and project overview
-- **[New Contributor Walkthrough](guides/new-contributor-walkthrough.md)** - 5-phase architecture walkthrough with links to code
+- **[Contributor walkthrough](guides/new-contributor-walkthrough.md)** - Follows one update through the code
 - **[Contributing Guide](../CONTRIBUTING.md)** - Development setup, testing, and PR process
 
 ## References
@@ -21,7 +21,7 @@ Complete API references, configuration, and specifications:
 - **[Navigate Action](references/navigate.md)** - `__navigate__` reserved action invariants and Mount semantics
 - **[Session Management](references/session.md)** - State safety, session stores, and connection management
 - **[PubSub](references/pubsub.md)** - Distributed broadcasting, Redis channel schema, subscription lifecycle
-- **[Template Support Matrix](references/template-support-matrix.md)** - Supported Go template features
+- **[What a template can use](references/template-support-matrix.md)** - What an update sends for each construct, and the errors
 - **[API Reference](references/api-reference.md)** - Go library API reference
 - **[Configuration](references/CONFIGURATION.md)** - Environment variables, connection limits, WebSocket settings
 - **[File Uploads](references/uploads.md)** - Phoenix LiveView-inspired upload system
@@ -34,7 +34,7 @@ Step-by-step guides and tutorials:
 - **[Standard HTML Reactivity](guides/standard-html-reactivity.md)** - Why standard HTML is LiveTemplate's key differentiator vs htmx, Livewire, LiveView
 - **[Progressive Complexity Guide](guides/progressive-complexity.md)** - Standard HTML first, `lvt-*` only when needed
 - **[Ephemeral Components Guide](guides/ephemeral-components.md)** - Client-side toasts, banners, alerts
-- **[New Contributor Walkthrough](guides/new-contributor-walkthrough.md)** - 5-phase architecture walkthrough
+- **[Contributor walkthrough](guides/new-contributor-walkthrough.md)** - Follows one update through the code
 
 For `lvt` CLI documentation (code generation, auth, migrations), see the [lvt repository](https://github.com/livetemplate/lvt).
 
@@ -42,7 +42,7 @@ For `lvt` CLI documentation (code generation, auth, migrations), see the [lvt re
 
 System architecture and design documents:
 
-- **[Architecture Overview](design/ARCHITECTURE.md)** - 5-phase system flow, package structure, and design decisions
+- **[Architecture Overview](design/ARCHITECTURE.md)** - The stages of an update, the packages, and design decisions
 - **[Code Structure](design/CODE_STRUCTURE.md)** - File-by-file codebase organization
 - **[First Principles](design/FIRST_PRINCIPLES.md)** - Core design principles and philosophy
 - **[Multi-Session Isolation](design/multi-session-isolation.md)** - Session isolation and multi-user design
@@ -52,7 +52,6 @@ System architecture and design documents:
 Formal specifications for the tree-update protocol:
 
 - **[Tree Update Specification](specifications/tree-update-specification.md)** - Wire format, update sequences, and client caching rules
-- **[Tree Update Fallback Addendum](specifications/tree-update-fallback-addendum.md)** - HTML fallback behavior
 - **[Test Scenarios](specifications/test-scenarios.md)** - Specification test cases
 
 ## Performance
@@ -82,7 +81,6 @@ Active feature proposals and RFCs:
 Active implementation tracking:
 
 - **[Architecture Improvements](roadmap/ARCHITECTURE_IMPROVEMENTS.md)** - Client simplification (Phase 6B/6C)
-- **[HTML Fallback Coverage](roadmap/html-fallback-coverage.md)** - HTML fallback implementation coverage
 
 ## Design & Planning History
 

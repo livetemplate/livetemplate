@@ -154,7 +154,6 @@ Enable development mode.
 
 **Features when enabled**:
 - Allows **all** WebSocket origins — disables the same-origin/CSRF check, so `WithPermissiveOriginCheck()` is redundant in dev (**never enable in production**)
-- More verbose logging
 - Exposes `{{.lvt.DevMode}}` to templates
 
 **Use case**: Local development and debugging.
@@ -189,10 +188,10 @@ Enable non-JS form submission support via POST-Redirect-GET pattern.
 Base directory for template auto-discovery.
 
 - **Type**: String (file path)
-- **Default**: Empty (uses `runtime.Caller` detection)
+- **Default**: Empty. `New` searches the directory of the Go file that calls it. If that has no templates or does not exist, `New` searches `./templates`, or the working directory if there is no `./templates`.
 - **Example**: `LVT_TEMPLATE_BASE_DIR=./templates`
 
-**Use case**: Override automatic template directory detection. Useful in containerized deployments where `runtime.Caller` may resolve to an unexpected path.
+**Use case**: Name the directory yourself, for example when a container has the templates in another place.
 
 #### `LVT_MAX_TEMPLATE_DEPTH`
 

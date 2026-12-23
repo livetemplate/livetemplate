@@ -64,10 +64,7 @@ func newCompositeApp(tb testing.TB, templateSrc string, controller interface{}, 
 		// turn measured ops into rate-limit error responses.
 		WithMessageRateLimit(0, 0),
 	}, opts...)
-	tmpl := Must(New("composite-bench", opts...))
-	if _, err := tmpl.Parse(templateSrc); err != nil {
-		tb.Fatalf("Parse failed: %v", err)
-	}
+	tmpl := Must(New("composite-bench", append(opts, WithParseText(templateSrc))...))
 	return &compositeApp{handler: tmpl.Handle(controller, state), upgrader: upgrader}
 }
 
@@ -222,10 +219,7 @@ func BenchmarkE2EUserJourney(b *testing.B) {
 // harness fake got too cheap to be meaningful. Not part of the CI gate.
 func BenchmarkCompositeUpdate_LoopbackWS(b *testing.B) {
 	discardLogs(b)
-	tmpl := Must(New("composite-loopback", WithMessageRateLimit(0, 0)))
-	if _, err := tmpl.Parse(benchCounterTemplate); err != nil {
-		b.Fatalf("Parse failed: %v", err)
-	}
+	tmpl := Must(New("composite-loopback", WithMessageRateLimit(0, 0), WithParseText(benchCounterTemplate)))
 	handler := tmpl.Handle(&compositeBenchController{}, AsState(&compositeBenchState{}))
 	server := httptest.NewServer(handler)
 	defer server.Close()

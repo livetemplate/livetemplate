@@ -67,10 +67,7 @@ func TestRangeBuildLatency_PostPhase7(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			tmpl := Must(New("phase7-latency"))
-			if _, err := tmpl.Parse(latencyTemplate); err != nil {
-				t.Fatalf("parse: %v", err)
-			}
+			tmpl := Must(New("phase7-latency", WithParseText(latencyTemplate)))
 
 			state := latencyState{Items: makeLatencyRows(tc.n)}
 

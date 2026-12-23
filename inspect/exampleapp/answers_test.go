@@ -6,6 +6,7 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"io/fs"
 	"iter"
 	"os"
 	"reflect"
@@ -689,31 +690,88 @@ func TestCodeLocationsExist(t *testing.T) {
 	}
 
 	core := 0
-	funcs := map[string]map[string]bool{}
 	for l := range now {
 		if strings.HasSuffix(l.File, ".ts") {
 			continue // the client is another repo
 		}
 		core++
-		if funcs[l.File] == nil {
-			funcs[l.File] = declared(t, "../../"+l.File)
-		}
-		if !funcs[l.File][l.Func] {
+		if !declared(t, "../../"+l.File)[l.Func] {
 			t.Errorf("%s has no function %s", l.File, l.Func)
 		}
 	}
 	t.Logf("%d locations in core exist. The functions of %d locations in the client are not examined.", core, len(now)-core)
 }
 
-// declared returns the functions of a Go file, and a method as Type.Method.
+// TestCodeNamesInDocs finds a name of a file, a function or a type that the
+// documents about the code still have after the code lost it. It also finds a file
+// that docs/design/CODE_STRUCTURE.md does not have.
+func TestCodeNamesInDocs(t *testing.T) {
+	name := regexp.MustCompile("`([\\w/.-]+\\.go)(?: :: ([^`]+))?`")
+	named := map[string]bool{}
+	for _, doc := range []string{"docs/guides/new-contributor-walkthrough.md", "docs/design/ARCHITECTURE.md", "docs/design/update-flow-details.md", "docs/design/CODE_STRUCTURE.md"} {
+		text, err := os.ReadFile("../../" + doc)
+		if err != nil {
+			t.Fatal(err)
+		}
+		clear(named)
+		for _, m := range name.FindAllStringSubmatch(string(text), -1) {
+			named[m[1]] = true
+			file := "../../" + m[1]
+			if _, err := os.Stat(file); err != nil {
+				t.Errorf("%s: there is no file %s", doc, m[1])
+			} else if m[2] != "" && !declared(t, file)[m[2]] {
+				t.Errorf("%s: %s has no %s", doc, m[1], m[2])
+			}
+		}
+		if len(named) < 5 {
+			t.Errorf("%s has only %d names of files", doc, len(named))
+		}
+	}
+
+	forTests := []string{"internal/fuzz", "internal/testutil", "internal/benchharness", "e2e", "docs", "testdata"}
+	err := fs.WalkDir(os.DirFS("../.."), ".", func(path string, d fs.DirEntry, err error) error {
+		switch {
+		case err != nil:
+			return err
+		case d.IsDir() && (slices.Contains(forTests, path) || path != "." && strings.HasPrefix(path, ".")):
+			return fs.SkipDir
+		case strings.HasSuffix(path, ".go") && !strings.HasSuffix(path, "_test.go") && !named[path]:
+			t.Errorf("docs/design/CODE_STRUCTURE.md does not have the file %s", path)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Error(err)
+	}
+}
+
+var declaredIn = map[string]map[string]bool{} // what declared found, for each file
+
+// declared returns the names that a Go file declares, and a method as Type.Method.
 func declared(t *testing.T, file string) map[string]bool {
 	t.Helper()
+	if names := declaredIn[file]; names != nil {
+		return names
+	}
 	f, err := parser.ParseFile(token.NewFileSet(), file, nil, parser.SkipObjectResolution)
 	if err != nil {
 		t.Fatal(err)
 	}
 	names := map[string]bool{}
+	declaredIn[file] = names
 	for _, d := range f.Decls {
+		if gen, ok := d.(*ast.GenDecl); ok {
+			for _, s := range gen.Specs {
+				switch s := s.(type) {
+				case *ast.TypeSpec:
+					names[s.Name.Name] = true
+				case *ast.ValueSpec:
+					for _, name := range s.Names {
+						names[name.Name] = true
+					}
+				}
+			}
+		}
 		fn, ok := d.(*ast.FuncDecl)
 		if !ok {
 			continue

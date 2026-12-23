@@ -1415,7 +1415,7 @@ Optimized (M3): 30 KB
 **Components of Connection Memory:**
 - WebSocket connection buffer: 8-16 KB
 - Go goroutine stack: 2-8 KB
-- Template state (lastData, lastTree): 20-100 KB (depends on state size)
+- State and the server copy of the page: 20-100 KB (depends on state size)
 - Connection metadata: 1-5 KB
 
 **Example Calculations:**

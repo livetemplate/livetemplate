@@ -49,12 +49,9 @@ func TestPreviewUpload_SynthesizesMetadataEntry(t *testing.T) {
 // TestUploadPreviewHelper verifies the template helper emits the placeholder the
 // client fills with a local object URL.
 func TestUploadPreviewHelper(t *testing.T) {
-	tmpl, err := New("test", WithUpload("draft", UploadConfig{Mode: UploadModePreview}))
+	tmpl, err := New("test", WithUpload("draft", UploadConfig{Mode: UploadModePreview}), WithParseText(`<div>{{.lvt.UploadPreview "draft"}}</div>`))
 	if err != nil {
 		t.Fatalf("New: %v", err)
-	}
-	if _, err := tmpl.Parse(`<div>{{.lvt.UploadPreview "draft"}}</div>`); err != nil {
-		t.Fatalf("Parse: %v", err)
 	}
 
 	var sb strings.Builder

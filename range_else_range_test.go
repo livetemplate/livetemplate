@@ -113,11 +113,8 @@ func TestRangeAloneInBody(t *testing.T) {
 	for name, body := range map[string]string{"bare": list, "with line breaks": "\n  " + list + "\n"} {
 		t.Run(name, func(t *testing.T) {
 			oracle := getTSOracle(t)
-			master, err := New("page")
+			master, err := New("page", WithParseText(`<!DOCTYPE html><html><head><title>T</title></head><body>`+body+`</body></html>`))
 			if err != nil {
-				t.Fatal(err)
-			}
-			if _, err := master.Parse(`<!DOCTYPE html><html><head><title>T</title></head><body>` + body + `</body></html>`); err != nil {
 				t.Fatal(err)
 			}
 			live := master.NewPage()
@@ -156,10 +153,7 @@ func TestRangeAloneInBody(t *testing.T) {
 func checkRangeSwitches(t *testing.T, page string, states []map[string]any) {
 	t.Helper()
 	oracle := getTSOracle(t)
-	tmpl := &Template{templateStr: page}
-	if _, err := tmpl.Parse(page); err != nil {
-		t.Fatal(err)
-	}
+	tmpl := Must(New("page", WithParseText(page)))
 	live := tmpl.NewPage()
 	std := template.Must(template.New("std").Parse(page))
 	client := map[string]any{}
@@ -194,10 +188,7 @@ func TestRangeItemWithIf_KeepsOps(t *testing.T) {
 			map[string]any{"ID": "b", "T": "eggs", "Done": false},
 		}}
 	}
-	tmpl := &Template{templateStr: page}
-	if _, err := tmpl.Parse(page); err != nil {
-		t.Fatal(err)
-	}
+	tmpl := Must(New("page", WithParseText(page)))
 	diff := updateJSON(t, tmpl, items(false), items(true))
 	if !strings.Contains(diff, `["u","a"`) || strings.Contains(diff, `"b"`) {
 		t.Errorf("flipping one item's {{if}} sent %s, want one [\"u\",\"a\", …] op", diff)

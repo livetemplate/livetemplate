@@ -13,10 +13,7 @@ func BenchmarkTemplateExecute(b *testing.B) {
 		data := map[string]interface{}{"Name": "Test"}
 		b.ReportAllocs()
 		for i := 0; i < b.N; i++ {
-			tmpl := Must(New("test"))
-			if _, err := tmpl.Parse(`<div>{{.Name}}</div>`); err != nil {
-				b.Fatal(err)
-			}
+			tmpl := Must(New("test", WithParseText(`<div>{{.Name}}</div>`)))
 			var buf bytes.Buffer
 			err := tmpl.Execute(&buf, data)
 			if err != nil {
@@ -26,10 +23,7 @@ func BenchmarkTemplateExecute(b *testing.B) {
 	})
 
 	b.Run("subsequent-render", func(b *testing.B) {
-		tmpl := Must(New("test"))
-		if _, err := tmpl.Parse(`<div>{{.Name}}</div>`); err != nil {
-			b.Fatal(err)
-		}
+		tmpl := Must(New("test", WithParseText(`<div>{{.Name}}</div>`)))
 		data := map[string]interface{}{"Name": "Test"}
 		var buf bytes.Buffer
 		if err := tmpl.Execute(&buf, data); err != nil { // Prime the cache
@@ -49,10 +43,7 @@ func BenchmarkTemplateExecute(b *testing.B) {
 }
 
 func BenchmarkPageUpdate(b *testing.B) {
-	tmpl := Must(New("test"))
-	if _, err := tmpl.Parse(`<div>{{.Name}}</div>`); err != nil {
-		b.Fatal(err)
-	}
+	tmpl := Must(New("test", WithParseText(`<div>{{.Name}}</div>`)))
 	tmplPage := tmpl.NewPage()
 
 	initialData := map[string]interface{}{"Name": "Initial"}
@@ -92,10 +83,7 @@ func BenchmarkPageUpdate(b *testing.B) {
 		<div>{{.Content}}</div>
 	</div>`
 
-	tmplLarge := Must(New("large"))
-	if _, err := tmplLarge.Parse(largeTemplate); err != nil {
-		b.Fatal(err)
-	}
+	tmplLarge := Must(New("large", WithParseText(largeTemplate)))
 	tmplLargePage := tmplLarge.NewPage()
 	largeData := map[string]interface{}{
 		"Title":       "Title",
@@ -166,11 +154,7 @@ func BenchmarkTemplateComplexity(b *testing.B) {
 
 	for _, tt := range tests {
 		b.Run(tt.name, func(b *testing.B) {
-			tmpl := Must(New("test"))
-			_, err := tmpl.Parse(tt.template)
-			if err != nil {
-				b.Fatal(err)
-			}
+			tmpl := Must(New("test", WithParseText(tt.template)))
 
 			var buf bytes.Buffer
 			b.ResetTimer()
@@ -189,11 +173,7 @@ func BenchmarkTemplateComplexity(b *testing.B) {
 // Concurrent operations
 
 func BenchmarkTemplateConcurrent(b *testing.B) {
-	tmpl := Must(New("test"))
-	_, err := tmpl.Parse(`<div>{{.Name}}</div>`)
-	if err != nil {
-		b.Fatal(err)
-	}
+	tmpl := Must(New("test", WithParseText(`<div>{{.Name}}</div>`)))
 
 	data := map[string]interface{}{"Name": "Test"}
 

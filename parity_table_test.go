@@ -378,11 +378,8 @@ func (c parityCase) goPage(second bool) (string, error) {
 }
 
 func (c parityCase) template() (*Template, error) {
-	tmpl, err := New("page")
+	tmpl, err := New("page", WithFuncs(parityFuncs), WithParseText(c.page))
 	if err != nil {
-		return nil, err
-	}
-	if _, err := tmpl.Funcs(parityFuncs).Parse(c.page); err != nil {
 		return nil, err
 	}
 	return tmpl, nil

@@ -82,13 +82,9 @@ func (c *asyncTestController) Increment(state asyncTestState, ctx *Context) (asy
 
 func setupAsyncTestServer(t *testing.T, ctrl *asyncTestController, opts ...Option) string {
 	t.Helper()
-	tmpl, err := New("test", opts...)
+	tmpl, err := New("test", append(opts, WithParseText("<div>{{.Loading}} {{.Name}} {{.Counter}}</div>"))...)
 	if err != nil {
 		t.Fatalf("New failed: %v", err)
-	}
-	tmpl, err = tmpl.Parse("<div>{{.Loading}} {{.Name}} {{.Counter}}</div>")
-	if err != nil {
-		t.Fatalf("Parse failed: %v", err)
 	}
 	handler := tmpl.Handle(ctrl, AsState(&asyncTestState{}))
 	server := httptest.NewServer(handler)
@@ -308,13 +304,9 @@ func (c *asyncErrorController) Fail(state asyncErrorState, ctx *Context) (asyncE
 }
 
 func TestAsync_ApplyErrorClearsPendingAndReRenders(t *testing.T) {
-	tmpl, err := New("test")
+	tmpl, err := New("test", WithParseText(`<div>{{.lvt.Pending}} {{.Status}}</div>`))
 	if err != nil {
 		t.Fatalf("New failed: %v", err)
-	}
-	tmpl, err = tmpl.Parse(`<div>{{.lvt.Pending}} {{.Status}}</div>`)
-	if err != nil {
-		t.Fatalf("Parse failed: %v", err)
 	}
 	handler := tmpl.Handle(&asyncErrorController{}, AsState(&asyncErrorState{}))
 	server := httptest.NewServer(handler)
@@ -375,13 +367,9 @@ func (c *asyncPanicController) Boom(state asyncPanicState, ctx *Context) (asyncP
 }
 
 func TestAsync_WorkPanicRecoveredAsError(t *testing.T) {
-	tmpl, err := New("test")
+	tmpl, err := New("test", WithParseText(`<div>{{.Result}}</div>`))
 	if err != nil {
 		t.Fatalf("New failed: %v", err)
-	}
-	tmpl, err = tmpl.Parse(`<div>{{.Result}}</div>`)
-	if err != nil {
-		t.Fatalf("Parse failed: %v", err)
 	}
 	handler := tmpl.Handle(&asyncPanicController{}, AsState(&asyncPanicState{}))
 	server := httptest.NewServer(handler)
@@ -433,13 +421,9 @@ func (c *asyncApplyPanicController) Crash(state asyncApplyPanicState, ctx *Conte
 }
 
 func TestAsync_ApplyPanicRecoveredAndReRenders(t *testing.T) {
-	tmpl, err := New("test")
+	tmpl, err := New("test", WithParseText(`<div>{{.lvt.Pending}} {{.Status}}</div>`))
 	if err != nil {
 		t.Fatalf("New failed: %v", err)
-	}
-	tmpl, err = tmpl.Parse(`<div>{{.lvt.Pending}} {{.Status}}</div>`)
-	if err != nil {
-		t.Fatalf("Parse failed: %v", err)
 	}
 	handler := tmpl.Handle(&asyncApplyPanicController{}, AsState(&asyncApplyPanicState{}))
 	server := httptest.NewServer(handler)
@@ -512,15 +496,11 @@ func TestLvtPending_TrueOnRender1_FalseOnRender2(t *testing.T) {
 	gate := make(chan struct{})
 	ctrl := &pendingTemplateController{workGate: gate}
 
-	tmpl, err := New("test")
-	if err != nil {
-		t.Fatalf("New failed: %v", err)
-	}
 	// Use {{.lvt.Pending}} directly (renders "true"/"false") to avoid
 	// nested conditional sub-trees in the diff.
-	tmpl, err = tmpl.Parse(`<div>{{.lvt.Pending}} {{.Name}}</div>`)
+	tmpl, err := New("test", WithParseText(`<div>{{.lvt.Pending}} {{.Name}}</div>`))
 	if err != nil {
-		t.Fatalf("Parse failed: %v", err)
+		t.Fatalf("New failed: %v", err)
 	}
 
 	handler := tmpl.Handle(ctrl, AsState(&pendingTemplateState{}))
@@ -565,13 +545,9 @@ func TestLvtPending_PerRenderSemantics(t *testing.T) {
 	gate := make(chan struct{})
 	ctrl := &asyncTestController{workGate: gate}
 
-	tmpl, err := New("test")
+	tmpl, err := New("test", WithParseText(`<div>{{.lvt.Pending}} {{.Loading}} {{.Name}} {{.Counter}}</div>`))
 	if err != nil {
 		t.Fatalf("New failed: %v", err)
-	}
-	tmpl, err = tmpl.Parse(`<div>{{.lvt.Pending}} {{.Loading}} {{.Name}} {{.Counter}}</div>`)
-	if err != nil {
-		t.Fatalf("Parse failed: %v", err)
 	}
 	handler := tmpl.Handle(ctrl, AsState(&asyncTestState{}))
 	server := httptest.NewServer(handler)
@@ -612,13 +588,9 @@ func TestLvtPending_PerRenderSemantics(t *testing.T) {
 }
 
 func TestLvtPending_FalseForNonAsyncActions(t *testing.T) {
-	tmpl, err := New("test")
+	tmpl, err := New("test", WithParseText(`<div>{{.lvt.Pending}} {{.Count}}</div>`))
 	if err != nil {
 		t.Fatalf("New failed: %v", err)
-	}
-	tmpl, err = tmpl.Parse(`<div>{{.lvt.Pending}} {{.Count}}</div>`)
-	if err != nil {
-		t.Fatalf("Parse failed: %v", err)
 	}
 
 	handler := tmpl.Handle(&testHandleController{}, AsState(&testHandleState{}))

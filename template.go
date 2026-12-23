@@ -61,11 +61,11 @@ import (
 	"log/slog"
 	"maps"
 	"net/http"
-	"os"
 	"path"
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -74,7 +74,6 @@ import (
 
 	"github.com/livetemplate/livetemplate/inspect"
 	"github.com/livetemplate/livetemplate/internal/build"
-	"github.com/livetemplate/livetemplate/internal/discovery"
 	"github.com/livetemplate/livetemplate/internal/observe"
 	"github.com/livetemplate/livetemplate/internal/parse"
 	"github.com/livetemplate/livetemplate/internal/send"
@@ -82,28 +81,6 @@ import (
 	uploadtypes "github.com/livetemplate/livetemplate/internal/uploadtypes"
 	"github.com/livetemplate/livetemplate/pubsub"
 )
-
-// =============================================================================
-// Internal Type Aliases (Not Part of Public API)
-// =============================================================================
-//
-// IMPORTANT: These type aliases exist in the main package (not internal/) to support
-// Template's implementation and same-package test files, but are NOT part of the stable
-// public API. External users should NOT depend on these types - they may change without notice.
-//
-// Why lowercase (unexported)?
-// - These are true internal implementation details
-// - Only Template methods and same-package tests need access
-// - External packages cannot and should not use them
-//
-// These aliases exist to:
-// - Provide convenient access to internal types within this package
-// - Maintain clean imports without exposing internal packages publicly
-// - Support backward compatibility for internal test code
-
-// treeNode is an internal alias for build.TreeNode.
-// Used internally by Template for tree caching and comparison.
-type treeNode = build.TreeNode
 
 // =============================================================================
 // Configuration
@@ -124,9 +101,11 @@ type Config struct {
 	TemplateFiles          []string                            // If set, overrides auto-discovery
 	TemplateFS             fs.FS                               // If set (WithParseFS), templates are parsed from this fs.FS; takes precedence over TemplateFiles and auto-discovery
 	TemplateFSPatterns     []string                            // Glob patterns matched against TemplateFS
+	TemplateText           *string                             // WithParseText: the page itself; no file is read for it
+	TemplateFuncs          template.FuncMap                    // WithFuncs: the functions that the templates can call
 	TemplateBaseDir        string                              // Base directory for template auto-discovery (default: directory of calling code via runtime.Caller)
 	IgnoreTemplateDirs     []string                            // Additional directories to ignore during auto-discovery
-	DevMode                bool                                // Development mode: allows ALL WebSocket origins (disables the same-origin/CSRF check — never in production), exposes {{.lvt.DevMode}} to templates, enables debug logging
+	DevMode                bool                                // Development mode: allows ALL WebSocket origins (disables the same-origin/CSRF check — never in production), exposes {{.lvt.DevMode}} to templates
 	MaxTemplateDepth       int                                 // Max recursive {{template}} nesting depth during tree generation (0 = built-in default of 128)
 	MaxConnections         int64                               // Maximum total connections (0 = unlimited)
 	MaxConnectionsPerGroup int64                               // Maximum connections per group (0 = unlimited)
@@ -141,7 +120,6 @@ type Config struct {
 	TrustForwardedHeaders  bool                                // Trust forwarded scheme headers (X-Forwarded-Proto, RFC 7239 Forwarded) for scheme detection (default: true)
 	DispatchBufferSize     int                                 // Broadcast dispatch channel buffer per connection (default: 16)
 	ActionAttributes       []string                            // WithActionAttributes: custom attributes whose value is an action name
-	actionAttrRegex        *regexp.Regexp                      // compiled from ActionAttributes by New; nil when none are declared
 	MetricsDisabled        bool                                // WithMetricsDisabled: record no metrics; MetricsHandler answers 404
 	ShutdownTimeout        time.Duration                       // WithShutdownTimeout: longest Shutdown waits for connections to close (0 = only the caller's context bounds it)
 
@@ -212,49 +190,24 @@ type TemplateSet struct {
 	Funcs template.FuncMap
 }
 
-// Template is the compiled files of a page. [Template.Handle] serves it
-// as a live page, and [Template.Execute] writes it once.
+// Template is the compiled files of a page. [New] makes it, and nothing changes
+// it after that. [Template.Handle] serves it as a live page, and
+// [Template.Execute] writes it once.
 type Template struct {
-	name                 string
-	wrapperID            string
-	program              *parse.Program // the compiled page; all pages share it
-	parts                []parse.Source // the files that the next ParseFiles or ParseFS can call: the components, and earlier files
-	templateStr          string         // the page as one template, with its calls written out
-	funcs                template.FuncMap
-	mu                   sync.RWMutex // guards funcs
-	config               Config
-	formSchema           *FormSchema         // Cached schema extracted from templateStr; nil if no rules
-	wiredActions         map[string]struct{} // Cached set of client-wired action names (form/button name=, lvt-on:) extracted from templateStr; immutable after parse; drives the Publish symmetry-collision warning
-	wiredCollisionWarned *sync.Map           // action -> struct{}: dedups the Publish symmetry-collision slog.Warn to once per action name; the warning is app-global, not per-connection
-	attributeCensus      []string            // Sorted set of lvt-* attribute names appearing in templateStr; immutable after parse; advertised on initial render so the client can warn about attributes no handler claims (attribute_census.go)
+	name    string
+	config  Config
+	program *parse.Program // the compiled page; all pages share it
+
+	// What the page says in its text.
+	formSchema      *FormSchema         // the rules of its form fields; nil if it has none
+	wiredActions    map[string]struct{} // the names of actions in it (form/button name=, lvt-on:), for the warning of Publish
+	attributeCensus []string            // the lvt-* attributes in it, sorted (attribute_census.go)
+
+	warnedActions sync.Map // the names of wiredActions that Publish warned about
 
 	// metrics records the render phases. It is nil until Handle, and always
 	// when metrics are disabled, so a standalone template records nothing.
 	metrics atomic.Pointer[observe.Metrics]
-}
-
-// Funcs registers a template.FuncMap that will be applied to all template parsing and execution.
-//
-// Funcs merge into the map by name, so a func registered here overrides any
-// framework-seeded func with the same name (e.g. lvtClientScriptURL /
-// lvtClientStyleURL, which New seeds by default — see client_assets.go).
-func (t *Template) Funcs(funcMap template.FuncMap) *Template {
-	if len(funcMap) == 0 {
-		return t
-	}
-
-	t.mu.Lock()
-	// The program reads the old map, so it does not change.
-	funcs := make(template.FuncMap, len(t.funcs)+len(funcMap))
-	maps.Copy(funcs, t.funcs)
-	maps.Copy(funcs, funcMap)
-	t.funcs = funcs
-	if t.program != nil {
-		t.program.SetFuncs(funcMap)
-	}
-	t.mu.Unlock()
-
-	return t
 }
 
 // UpdateResponse wraps a tree update with metadata for form lifecycle.
@@ -325,6 +278,33 @@ func WithParseFiles(files ...string) Option {
 	}
 }
 
+// WithParseText uses text as the page and reads no file for it. The page can call
+// the templates of WithComponentTemplates. It cannot be used with WithParseFiles or
+// WithParseFS, and New returns an error for the two together.
+//
+//	tmpl, err := livetemplate.New("counter",
+//	    livetemplate.WithParseText(`<p>{{.Count}}</p><button name="increment">+</button>`))
+func WithParseText(text string) Option {
+	return func(c *Config) {
+		c.TemplateText = &text
+	}
+}
+
+// WithFuncs adds functions that the templates can call. If the option is used more
+// than one time, the functions add up. A function replaces one with the same name
+// that comes with the framework (such as lvtClientScriptURL) or with a component.
+//
+//	tmpl, err := livetemplate.New("shop",
+//	    livetemplate.WithFuncs(template.FuncMap{"money": money}))
+func WithFuncs(funcs template.FuncMap) Option {
+	return func(c *Config) {
+		if c.TemplateFuncs == nil {
+			c.TemplateFuncs = template.FuncMap{}
+		}
+		maps.Copy(c.TemplateFuncs, funcs)
+	}
+}
+
 // WithParseFS parses templates from an fs.FS (e.g. an embed.FS) matching the
 // given glob patterns, instead of reading files from disk. This lets an app ship
 // its templates embedded in the binary without staging them to a temp directory
@@ -332,9 +312,12 @@ func WithParseFiles(files ...string) Option {
 //
 // It takes precedence over WithParseFiles and auto-discovery. The first
 // matched file is the page, and the others give {{define}} blocks that it can call
-// (see ParseFS for the exact rule). Because it bypasses
-// auto-discovery, WithTemplateBaseDir and WithIgnoreTemplateDirs have no effect
-// when WithParseFS wins.
+// (see "Which file is the page" at [New]). fs.Glob returns the files in the order
+// of their names, so give each file its own pattern when the order matters. A file
+// that two patterns match is read twice.
+//
+// Because it bypasses auto-discovery, WithTemplateBaseDir and
+// WithIgnoreTemplateDirs have no effect when WithParseFS wins.
 //
 // Example:
 //
@@ -406,8 +389,7 @@ func WithStaticPage() Option {
 // Because dev mode already relaxes the origin check, WithPermissiveOriginCheck is
 // redundant alongside it; you do not need both for local development.
 //
-// Dev mode also exposes {{.lvt.DevMode}} to templates and enables extra debug
-// logging (parsed/discovered template counts).
+// Dev mode also exposes {{.lvt.DevMode}} to templates.
 func WithDevMode(enabled bool) Option {
 	return func(c *Config) {
 		c.DevMode = enabled
@@ -519,10 +501,10 @@ func WithTrustForwardedHeaders(trust bool) Option {
 // In production, use WithAllowedOrigins() instead to specify trusted origins.
 //
 // For local development you usually want WithDevMode(true) instead, which
-// already allows all origins (see its docs) plus enables debug logging and the
-// {{.lvt.DevMode}} template flag. Reach for WithPermissiveOriginCheck only when
-// you need to disable origin checking WITHOUT the other dev-mode effects — e.g.
-// a public endpoint whose CSRF protection is handled externally.
+// already allows all origins (see its docs) and sets {{.lvt.DevMode}}. Reach for
+// WithPermissiveOriginCheck only when you need to disable origin checking WITHOUT
+// {{.lvt.DevMode}} — e.g. a public endpoint whose CSRF protection is handled
+// externally.
 func WithPermissiveOriginCheck() Option {
 	return func(c *Config) {
 		c.PermissiveOriginCheck = true
@@ -1041,6 +1023,12 @@ func normalizeScheme(v string) string {
 //   - ./templates/
 //   - ./views/
 //
+// # Which file is the page
+//
+// With more than one file, the first file is the page, and the others give
+// {{define}} blocks that it can call. If a file has {{define}} blocks and more than
+// one file has text outside them, the page is the last file with such text.
+//
 // # Options
 //
 // Use functional options to configure the template:
@@ -1118,7 +1106,6 @@ func New(name string, opts ...Option) (*Template, error) {
 	if err != nil {
 		return nil, err
 	}
-	config.actionAttrRegex = actionAttrRegex
 
 	// Resolve the origin policy once, after options are applied. Handle installs
 	// it on its own copy of the upgrader and on the HTTP action path.
@@ -1127,92 +1114,49 @@ func New(name string, opts ...Option) (*Template, error) {
 		gu.setManagedCheckOrigin(config.originCheck)
 	}
 
-	// Log DevMode configuration for debugging
+	// A function of the app replaces one of the framework, and both replace one of a
+	// component.
+	funcs := template.FuncMap{}
+	components, err := config.readComponents(funcs)
+	if err != nil {
+		return nil, fmt.Errorf("livetemplate.New(%q): %w", name, err)
+	}
+	maps.Copy(funcs, frameworkTemplateFuncs())
+	maps.Copy(funcs, config.TemplateFuncs)
+	_, caller, _, _ := runtime.Caller(1)
+	page, err := config.readPage(name, caller)
+	if err != nil {
+		return nil, fmt.Errorf("livetemplate.New(%q): %w", name, err)
+	}
+	if name == "" {
+		name = path.Base(filepath.ToSlash(page[0].Name))
+	}
+
+	tmpl := &Template{name: name, config: config}
+	if err := tmpl.compile(components, page, funcs, actionAttrRegex); err != nil {
+		return nil, fmt.Errorf("livetemplate.New(%q): %w", name, err)
+	}
 	slog.Debug("Template created",
 		slog.String("name", name),
-		slog.Bool("dev_mode", config.DevMode))
-
-	tmpl := &Template{
-		name:   name,
-		config: config,
-	}
-
-	// Seed framework-provided template functions (e.g. lvtClientScriptURL) before
-	// any parse path runs — html/template requires referenced funcs to exist at
-	// parse time. User funcs from (*Template).Funcs merge on top of these.
-	tmpl.funcs = frameworkTemplateFuncs()
-
-	// Parse component templates first (before project templates)
-	// This establishes a base layer of templates that project templates can override
-	if len(config.ComponentTemplates) > 0 {
-		if err := tmpl.readComponents(config.ComponentTemplates); err != nil {
-			return nil, fmt.Errorf("livetemplate.New(%q): failed to parse component templates: %w", name, err)
-		}
-		if config.DevMode {
-			slog.Debug("Parsed component template sets",
-				slog.Int("count", len(config.ComponentTemplates)))
-		}
-	}
-
-	// Parse from an explicit fs.FS (WithParseFS) first — it takes precedence over
-	// file paths and auto-discovery.
-	if config.TemplateFS != nil {
-		if _, err := tmpl.ParseFS(config.TemplateFS, config.TemplateFSPatterns...); err != nil {
-			return nil, fmt.Errorf("livetemplate.New(%q): failed to parse templates from fs.FS with patterns %v: %w", name, config.TemplateFSPatterns, err)
-		}
-	} else if len(config.TemplateFiles) == 0 {
-		// Auto-discover and parse templates if not explicitly provided
-		// Use TemplateBaseDir from config if provided, otherwise fall back to runtime.Caller
-		files, err := discovery.DiscoverTemplateFiles(config.TemplateBaseDir, config.IgnoreTemplateDirs)
-		if err != nil {
-			return nil, fmt.Errorf("livetemplate.New(%q): template auto-discovery failed in %q: %w", name, config.TemplateBaseDir, err)
-		}
-		if len(files) == 0 {
-			return nil, fmt.Errorf("livetemplate.New(%q): no template files found in %q (ignored: %v)", name, config.TemplateBaseDir, config.IgnoreTemplateDirs)
-		}
-		if config.DevMode {
-			slog.Debug("Auto-discovered template files",
-				slog.Int("count", len(files)))
-		}
-		if _, err := tmpl.ParseFiles(files...); err != nil {
-			return nil, fmt.Errorf("livetemplate.New(%q): failed to parse discovered files %v: %w", name, files, err)
-		}
-	} else {
-		if _, err := tmpl.ParseFiles(config.TemplateFiles...); err != nil {
-			return nil, fmt.Errorf("livetemplate.New(%q): failed to parse template files %v: %w", name, config.TemplateFiles, err)
-		}
-	}
-
+		slog.Bool("dev_mode", config.DevMode),
+		slog.Int("files", len(page)),
+		slog.Int("component_files", len(components)))
 	return tmpl, nil
 }
 
-// Parse parses text as a template body for the template t.
-// This matches the signature of html/template.Template.Parse().
-func (t *Template) Parse(text string) (*Template, error) {
-	page := []parse.Source{{Name: t.name, Text: text}}
-	if err := t.compile(nil, page); err != nil {
-		return nil, err
-	}
-	t.parts = page
-	return t, nil
-}
-
 // compile makes the program of the page, and finds in its text what the rest of
-// core needs to know.
-func (t *Template) compile(parts, page []parse.Source) error {
-	t.wrapperID = build.GenerateRandomID()
+// core needs to know. actionAttrs finds the attributes of WithActionAttributes, or is nil.
+func (t *Template) compile(components, page []parse.Source, funcs template.FuncMap, actionAttrs *regexp.Regexp) error {
 	loading := ` data-lvt-loading="true"`
 	if t.config.LoadingDisabled {
 		loading = ""
 	}
-	files := slices.Concat(parts, page)
 	if t.config.Inspect != nil {
-		shorten(files)
-		parts, page = files[:len(parts)], files[len(parts):]
+		shorten(page)
 	}
-	program, err := parse.Compile(t.name, parts, page, parse.Options{
-		Funcs:    t.funcs,
-		Wrapper:  fmt.Sprintf(`<div data-lvt-id="%s"%s>`, t.wrapperID, loading),
+	program, err := parse.Compile(t.name, components, page, parse.Options{
+		Funcs:    funcs,
+		Wrapper:  fmt.Sprintf(`<div data-lvt-id="%s"%s>`, build.GenerateRandomID(), loading),
 		Static:   t.config.StaticPage,
 		MaxDepth: t.config.MaxTemplateDepth,
 		Record:   t.config.Inspect != nil,
@@ -1220,129 +1164,13 @@ func (t *Template) compile(parts, page []parse.Source) error {
 	if err != nil {
 		return err
 	}
-	t.program, t.templateStr = program, program.Text
+	t.program = program
 	if t.config.Inspect != nil {
-		t.recordCompile(files, program.Rules)
+		t.recordCompile(slices.Concat(components, page), program.Rules)
 	}
-	t.formSchema = extractFormSchemaFromTemplateStr(t.templateStr)
-	t.attributeCensus = extractAttributeNames(t.templateStr)
-	t.wiredActions = extractWiredActionNames(t.templateStr, t.config.actionAttrRegex)
-	t.wiredCollisionWarned = nil
-	if t.wiredActions != nil {
-		t.wiredCollisionWarned = &sync.Map{}
-	}
-	return nil
-}
-
-// ParseFiles parses the named files and associates the resulting templates with t.
-// This matches the signature of html/template.Template.ParseFiles().
-func (t *Template) ParseFiles(filenames ...string) (*Template, error) {
-	if len(filenames) == 0 {
-		return nil, fmt.Errorf("no files specified")
-	}
-
-	sources := make([]parse.Source, len(filenames))
-	for i, filename := range filenames {
-		content, err := os.ReadFile(filename)
-		if err != nil {
-			return nil, fmt.Errorf("failed to read file %s: %w", filename, err)
-		}
-		sources[i] = parse.Source{Name: filename, Text: string(content)}
-	}
-
-	return t.parseSources(sources)
-}
-
-// ParseFS parses templates from an fs.FS (e.g. an embed.FS), resolving the given
-// glob patterns and associating the results with t. It mirrors ParseFiles but
-// reads via fs.ReadFile, so embedded templates need not be staged to disk first.
-//
-// The first file is the page, and the others give {{define}} blocks that it can
-// call. If a file has {{define}} blocks and more than one file has text outside
-// them, the page is the last file with such text. fs.Glob returns the files in the
-// order of their names, so give each file its own pattern when the order matters.
-//
-// Patterns are resolved in order with no dedup, so a file matched by two overlapping
-// patterns is parsed twice; pass non-overlapping patterns to avoid that.
-func (t *Template) ParseFS(fsys fs.FS, patterns ...string) (*Template, error) {
-	if len(patterns) == 0 {
-		return nil, fmt.Errorf("no patterns specified")
-	}
-
-	var sources []parse.Source
-	for _, pattern := range patterns {
-		matches, err := fs.Glob(fsys, pattern)
-		if err != nil {
-			return nil, fmt.Errorf("glob pattern %q: %w", pattern, err)
-		}
-		for _, match := range matches {
-			content, err := fs.ReadFile(fsys, match)
-			if err != nil {
-				return nil, fmt.Errorf("failed to read %s: %w", match, err)
-			}
-			sources = append(sources, parse.Source{Name: match, Text: string(content)})
-		}
-	}
-	if len(sources) == 0 {
-		return nil, fmt.Errorf("no files match patterns: %v", patterns)
-	}
-
-	return t.parseSources(sources)
-}
-
-// parseSources compiles the files of a page.
-func (t *Template) parseSources(sources []parse.Source) (*Template, error) {
-	if t.name == "" {
-		t.name = path.Base(filepath.ToSlash(sources[0].Name))
-	}
-	if err := t.compile(t.parts, sources); err != nil {
-		return nil, err
-	}
-	t.parts = slices.Concat(t.parts, sources)
-	return t, nil
-}
-
-// ParseGlob parses the template definitions from the files identified by the pattern.
-// This matches the signature of html/template.Template.ParseGlob().
-func (t *Template) ParseGlob(pattern string) (*Template, error) {
-	filenames, err := filepath.Glob(pattern)
-	if err != nil {
-		return nil, fmt.Errorf("glob pattern error: %w", err)
-	}
-
-	if len(filenames) == 0 {
-		return nil, fmt.Errorf("no files match pattern: %s", pattern)
-	}
-
-	return t.ParseFiles(filenames...)
-}
-
-// readComponents reads the files of the component libraries. A project template
-// with the same name replaces one of them, and so does a project function.
-func (t *Template) readComponents(sets []*TemplateSet) error {
-	funcs := template.FuncMap{}
-	for _, set := range sets {
-		if set == nil {
-			continue
-		}
-		matches, err := fs.Glob(set.FS, set.Pattern)
-		if err != nil {
-			return fmt.Errorf("component %q: invalid glob pattern %q: %w", set.Namespace, set.Pattern, err)
-		}
-		if len(matches) == 0 {
-			return fmt.Errorf("component %q: no files match pattern %q", set.Namespace, set.Pattern)
-		}
-		maps.Copy(funcs, set.Funcs)
-		for _, match := range matches {
-			content, err := fs.ReadFile(set.FS, match)
-			if err != nil {
-				return fmt.Errorf("component %q: failed to read %q: %w", set.Namespace, match, err)
-			}
-			t.parts = append(t.parts, parse.Source{Name: match, Text: string(content)})
-		}
-	}
-	maps.Copy(funcs, t.funcs)
-	t.funcs = funcs
+	t.formSchema = extractFormSchemaFromTemplateStr(program.Text)
+	t.attributeCensus = extractAttributeNames(program.Text)
+	t.wiredActions = extractWiredActionNames(program.Text, actionAttrs)
 	return nil
 }
 
@@ -1460,7 +1288,6 @@ func (t *Template) Handle(controller interface{}, state State, opts ...HandleOpt
 	}
 
 	mountCfg.Capabilities = detectCapabilities(controller, state.Inner(), &mountCfg)
-	mountCfg.Attributes = t.attributeCensus
 	validateLifecycleSignatures(controller, state.Inner())
 
 	limits := session.NewConnectionLimits(mountCfg.MaxConnections, mountCfg.MaxConnectionsPerGroup)

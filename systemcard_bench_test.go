@@ -396,10 +396,7 @@ type capacityEstimate struct {
 
 func measureSessionMemory(scenario appScenario, sessionCount int) sessionMemoryResult {
 	// Parse master template
-	master := Must(New("systemcard-mem"))
-	if _, err := master.Parse(scenario.TemplateStr); err != nil {
-		panic(fmt.Sprintf("parse failed: %v", err))
-	}
+	master := Must(New("systemcard-mem", WithParseText(scenario.TemplateStr)))
 
 	// Initial render on master to ensure it's fully initialized
 	var buf bytes.Buffer
@@ -447,10 +444,7 @@ func measureSessionMemory(scenario appScenario, sessionCount int) sessionMemoryR
 }
 
 func measurePayloadSizes(scenario appScenario) payloadResult {
-	tmpl := Must(New("systemcard-payload"))
-	if _, err := tmpl.Parse(scenario.TemplateStr); err != nil {
-		panic(fmt.Sprintf("parse failed: %v", err))
-	}
+	tmpl := Must(New("systemcard-payload", WithParseText(scenario.TemplateStr)))
 
 	// Initial render
 	var buf bytes.Buffer
@@ -521,10 +515,7 @@ func measureUpdateThroughput(scenario appScenario, sessionCount int) throughputR
 	// Create sessions
 	pages := make([]*Page, sessionCount)
 	for i := 0; i < sessionCount; i++ {
-		tmpl := Must(New("systemcard-throughput"))
-		if _, err := tmpl.Parse(scenario.TemplateStr); err != nil {
-			panic(fmt.Sprintf("parse failed: %v", err))
-		}
+		tmpl := Must(New("systemcard-throughput", WithParseText(scenario.TemplateStr)))
 		pages[i] = tmpl.NewPage()
 		if err := pages[i].Update(io.Discard, scenario.InitialState()); err != nil {
 			panic(fmt.Sprintf("update failed: %v", err))
@@ -586,10 +577,7 @@ func measureGCPressure(scenario appScenario, sessionCount int) gcResult {
 	// Create sessions
 	pages := make([]*Page, sessionCount)
 	for i := 0; i < sessionCount; i++ {
-		tmpl := Must(New("systemcard-gc"))
-		if _, err := tmpl.Parse(scenario.TemplateStr); err != nil {
-			panic(fmt.Sprintf("parse failed: %v", err))
-		}
+		tmpl := Must(New("systemcard-gc", WithParseText(scenario.TemplateStr)))
 		pages[i] = tmpl.NewPage()
 		if err := pages[i].Update(io.Discard, scenario.InitialState()); err != nil {
 			panic(fmt.Sprintf("update failed: %v", err))
@@ -651,10 +639,7 @@ func measureGCPressure(scenario appScenario, sessionCount int) gcResult {
 }
 
 func measureSingleUpdateLatency(scenario appScenario) int64 {
-	tmpl := Must(New("systemcard-latency"))
-	if _, err := tmpl.Parse(scenario.TemplateStr); err != nil {
-		panic(fmt.Sprintf("parse failed: %v", err))
-	}
+	tmpl := Must(New("systemcard-latency", WithParseText(scenario.TemplateStr)))
 	var buf bytes.Buffer
 	page := tmpl.NewPage()
 	if err := page.Update(&buf, scenario.InitialState()); err != nil {
@@ -969,10 +954,7 @@ func BenchmarkSystemCard(b *testing.B) {
 		sc := sc
 
 		b.Run(sc.Name+"/session-memory", func(b *testing.B) {
-			master := Must(New("sc-bench"))
-			if _, err := master.Parse(sc.TemplateStr); err != nil {
-				b.Fatal(err)
-			}
+			master := Must(New("sc-bench", WithParseText(sc.TemplateStr)))
 			var buf bytes.Buffer
 			if err := master.Execute(&buf, sc.InitialState()); err != nil {
 				b.Fatal(err)
@@ -989,10 +971,7 @@ func BenchmarkSystemCard(b *testing.B) {
 		})
 
 		b.Run(sc.Name+"/update", func(b *testing.B) {
-			tmpl := Must(New("sc-bench"))
-			if _, err := tmpl.Parse(sc.TemplateStr); err != nil {
-				b.Fatal(err)
-			}
+			tmpl := Must(New("sc-bench", WithParseText(sc.TemplateStr)))
 			var buf bytes.Buffer
 			page := tmpl.NewPage()
 			if err := page.Update(&buf, sc.InitialState()); err != nil {
@@ -1029,10 +1008,7 @@ func BenchmarkSystemCard(b *testing.B) {
 		})
 
 		b.Run(sc.Name+"/payload-size", func(b *testing.B) {
-			tmpl := Must(New("sc-bench"))
-			if _, err := tmpl.Parse(sc.TemplateStr); err != nil {
-				b.Fatal(err)
-			}
+			tmpl := Must(New("sc-bench", WithParseText(sc.TemplateStr)))
 			var buf bytes.Buffer
 			page := tmpl.NewPage()
 			if err := page.Update(&buf, sc.InitialState()); err != nil {

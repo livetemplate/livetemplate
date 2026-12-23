@@ -411,11 +411,7 @@ func TestCookieAuthenticator_ThroughHandler(t *testing.T) {
 		for _, action := range []string{"login", "logout"} {
 			t.Run(tc.name+"/"+action, func(t *testing.T) {
 				auth := NewCookieAuthenticator("app_auth", signInLookup)
-				tmpl := Must(New("signin", append(tc.opts, WithAuthenticator(auth))...))
-				tmpl, err := tmpl.Parse(`<div>sign in</div>`)
-				if err != nil {
-					t.Fatal(err)
-				}
+				tmpl := Must(New("signin", append(tc.opts, WithAuthenticator(auth), WithParseText(`<div>sign in</div>`))...))
 				h := tmpl.Handle(&signInController{auth: auth}, AsState(&signInState{}))
 
 				req := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(url.Values{"lvt-action": {action}}.Encode()))
@@ -459,7 +455,7 @@ func (c *signInWSController) Logout(s signInState, ctx *Context) (signInState, e
 // has no HTTP response, so SignIn and SignOut return ErrNoHTTPContext.
 func TestCookieAuthenticator_ThroughWebSocket(t *testing.T) {
 	auth := NewCookieAuthenticator("app_auth", signInLookup)
-	tmpl, err := Must(New("signin", WithAuthenticator(auth), WithDevMode(true))).Parse(`<div>sign in</div>`)
+	tmpl, err := New("signin", WithAuthenticator(auth), WithDevMode(true), WithParseText(`<div>sign in</div>`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -517,7 +513,7 @@ func TestCookieAuthenticator_ThroughStreamingUpload(t *testing.T) {
 				WithAuthenticator(auth),
 				WithUpload("file", UploadConfig{Mode: UploadModeProxied, MaxFileSize: 1 << 20}),
 			)
-			tmpl, err := Must(New("signin-upload", opts...)).Parse(`<div>sign in</div>`)
+			tmpl, err := New("signin-upload", append(opts, WithParseText(`<div>sign in</div>`))...)
 			if err != nil {
 				t.Fatal(err)
 			}

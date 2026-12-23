@@ -47,11 +47,8 @@ func TestRangeTemplateSwap(t *testing.T) {
 func checkUpdates(t *testing.T, page string, states []map[string]any) {
 	t.Helper()
 	oracle := getTSOracle(t)
-	master, err := New("page")
+	master, err := New("page", WithParseText(page))
 	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := master.Parse(page); err != nil {
 		t.Fatal(err)
 	}
 	live := master.NewPage()

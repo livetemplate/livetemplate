@@ -13,10 +13,7 @@ import (
 func TestPageUpdate_StripsHTMLComments(t *testing.T) {
 	const src = `<div><!-- SECRET-HTML-COMMENT -->{{.X}}{{/* SECRET-TMPL-COMMENT */}}</div>`
 
-	tmpl := Must(New("cmt"))
-	if _, err := tmpl.Parse(src); err != nil {
-		t.Fatalf("Parse() failed: %v", err)
-	}
+	tmpl := Must(New("cmt", WithParseText(src)))
 	page := tmpl.NewPage()
 
 	var buf bytes.Buffer
@@ -39,10 +36,7 @@ func TestPageUpdate_StripsHTMLComments(t *testing.T) {
 func TestPageUpdate_PreservesCommentLikeAttributeValue(t *testing.T) {
 	const src = `<div title="<!-- not a comment -->">{{.X}}</div>`
 
-	tmpl := Must(New("attr"))
-	if _, err := tmpl.Parse(src); err != nil {
-		t.Fatalf("Parse() failed: %v", err)
-	}
+	tmpl := Must(New("attr", WithParseText(src)))
 	page := tmpl.NewPage()
 
 	var buf bytes.Buffer
@@ -63,10 +57,7 @@ func TestPageUpdate_PreservesCommentLikeAttributeValue(t *testing.T) {
 func TestParse_FullHTMLMarkerOnlyInComment_StillWraps(t *testing.T) {
 	const src = `<!-- <!DOCTYPE html> --><div>{{.X}}</div>`
 
-	tmpl := Must(New("dt"))
-	if _, err := tmpl.Parse(src); err != nil {
-		t.Fatalf("Parse() failed: %v", err)
-	}
+	tmpl := Must(New("dt", WithParseText(src)))
 
 	var buf bytes.Buffer
 	if err := tmpl.Execute(&buf, map[string]any{"X": "hi"}); err != nil {
@@ -85,8 +76,7 @@ func TestParse_FullHTMLMarkerOnlyInComment_StillWraps(t *testing.T) {
 func TestParse_DefineInsideComment_NotResolved(t *testing.T) {
 	const src = `<!-- {{define "footer"}}© Corp{{end}} -->{{template "footer" .}}`
 
-	tmpl := Must(New("dc"))
-	if _, err := tmpl.Parse(src); err == nil {
+	if _, err := New("dc", WithParseText(src)); err == nil {
 		t.Fatal("expected an error: a {{define}} inside a comment should be stripped, leaving template \"footer\" undefined")
 	}
 }
@@ -107,10 +97,7 @@ func TestPageUpdate_CommentMarkerInsideAction(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			tmpl := Must(New("act"))
-			if _, err := tmpl.Parse(c.src); err != nil {
-				t.Fatalf("Parse() failed (should be valid like on stdlib): %v", err)
-			}
+			tmpl := Must(New("act", WithParseText(c.src)))
 			page := tmpl.NewPage()
 			var buf bytes.Buffer
 			if err := page.Update(&buf, map[string]any{"X": "hi", "Sep": "<!--"}); err != nil {

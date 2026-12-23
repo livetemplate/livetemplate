@@ -11,8 +11,7 @@ func BenchmarkErrorPaths(b *testing.B) {
 	b.Run("invalid-template-syntax", func(b *testing.B) {
 		b.ReportAllocs()
 		for i := 0; i < b.N; i++ {
-			tmpl := Must(New("error"))
-			_, err := tmpl.Parse(`<div>{{.Invalid syntax here`)
+			_, err := New("error", WithParseText(`<div>{{.Invalid syntax here`))
 			if err == nil {
 				b.Fatal("expected parse error")
 			}
@@ -20,11 +19,7 @@ func BenchmarkErrorPaths(b *testing.B) {
 	})
 
 	b.Run("missing-field", func(b *testing.B) {
-		tmpl := Must(New("test"))
-		_, err := tmpl.Parse(`<div>{{.NonExistent}}</div>`)
-		if err != nil {
-			b.Fatal(err)
-		}
+		tmpl := Must(New("test", WithParseText(`<div>{{.NonExistent}}</div>`)))
 
 		data := map[string]interface{}{"Other": "value"}
 		var buf bytes.Buffer
@@ -42,11 +37,7 @@ func BenchmarkErrorPaths(b *testing.B) {
 	})
 
 	b.Run("nil-data", func(b *testing.B) {
-		tmpl := Must(New("test"))
-		_, err := tmpl.Parse(`<div>{{.Name}}</div>`)
-		if err != nil {
-			b.Fatal(err)
-		}
+		tmpl := Must(New("test", WithParseText(`<div>{{.Name}}</div>`)))
 
 		var buf bytes.Buffer
 
@@ -64,15 +55,11 @@ func BenchmarkErrorPaths(b *testing.B) {
 	b.Run("empty-template", func(b *testing.B) {
 		b.ReportAllocs()
 		for i := 0; i < b.N; i++ {
-			tmpl := Must(New("empty"))
-			_, err := tmpl.Parse("")
-			if err != nil {
-				b.Fatal(err)
-			}
+			tmpl := Must(New("empty", WithParseText("")))
 
 			var buf bytes.Buffer
 			data := map[string]interface{}{"Name": "Test"}
-			err = tmpl.Execute(&buf, data)
+			err := tmpl.Execute(&buf, data)
 			if err != nil {
 				b.Fatal(err)
 			}

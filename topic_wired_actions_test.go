@@ -69,8 +69,7 @@ func TestCompileActionAttributes(t *testing.T) {
 	}
 }
 
-// New compiles the declared names once, and all pages share the
-// wired set Parse built from them.
+// New finds the declared names in the page, and all pages share them.
 func TestNew_WithActionAttributes(t *testing.T) {
 	if _, err := New("test", WithActionAttributes()); err != nil {
 		t.Errorf("WithActionAttributes() with no names: %v, want no error", err)
@@ -79,14 +78,11 @@ func TestNew_WithActionAttributes(t *testing.T) {
 		t.Errorf(`WithActionAttributes("LVT-ON:Click"): error = %v, want one quoting the name as given`, err)
 	}
 
-	tmpl, err := New("test", WithActionAttributes("lvt-x:rating"))
+	tmpl, err := New("test", WithActionAttributes("lvt-x:rating"), WithParseText(`<div lvt-x:rating="SetRating"></div>`))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if tmpl, err = tmpl.Parse(`<div lvt-x:rating="SetRating"></div>`); err != nil {
-		t.Fatal(err)
-	}
-	if !tmpl.isClientWiredAction("setRating") {
+	if !tmpl.shouldWarnWiredCollision("setRating") {
 		t.Error("the template does not see the declared lvt-x:rating action")
 	}
 }

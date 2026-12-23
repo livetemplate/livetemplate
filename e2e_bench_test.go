@@ -30,11 +30,7 @@ func updateJourney(page *Page, activities []Activity) error {
 }
 
 func BenchmarkUserJourney_UpdateOnly(b *testing.B) {
-	tmpl := Must(New("counter"))
-	_, err := tmpl.Parse(`<div><button>{{.Count}}</button></div>`)
-	if err != nil {
-		b.Fatal(err)
-	}
+	tmpl := Must(New("counter", WithParseText(`<div><button>{{.Count}}</button></div>`)))
 
 	activities := make([]Activity, 100)
 	for i := 0; i < 100; i++ {
@@ -61,11 +57,7 @@ func BenchmarkUserJourney_UpdateOnly(b *testing.B) {
 }
 
 func BenchmarkTodoApp_UpdateOnly(b *testing.B) {
-	tmpl := Must(New("todos"))
-	_, err := tmpl.Parse(`<ul>{{range .Items}}<li>{{.Text}}</li>{{end}}</ul>`)
-	if err != nil {
-		b.Fatal(err)
-	}
+	tmpl := Must(New("todos", WithParseText(`<ul>{{range .Items}}<li>{{.Text}}</li>{{end}}</ul>`)))
 
 	initialData := map[string]interface{}{
 		"Items": []map[string]interface{}{},
@@ -108,11 +100,7 @@ func BenchmarkTodoApp_UpdateOnly(b *testing.B) {
 }
 
 func BenchmarkRangeOperations_UpdateOnly(b *testing.B) {
-	tmpl := Must(New("list"))
-	_, err := tmpl.Parse(`<ul>{{range .Items}}<li>{{.}}</li>{{end}}</ul>`)
-	if err != nil {
-		b.Fatal(err)
-	}
+	tmpl := Must(New("list", WithParseText(`<ul>{{range .Items}}<li>{{.}}</li>{{end}}</ul>`)))
 
 	baseItems := []string{"a", "b", "c"}
 	var buf bytes.Buffer
@@ -180,10 +168,7 @@ func BenchmarkMultipleSessions_UpdateOnly(b *testing.B) {
 			pages := make([]*Page, sessionCount)
 			buffers := make([]bytes.Buffer, sessionCount)
 			for i := 0; i < sessionCount; i++ {
-				tmpl := Must(New("session"))
-				if _, err := tmpl.Parse(template); err != nil {
-					b.Fatal(err)
-				}
+				tmpl := Must(New("session", WithParseText(template)))
 				page := tmpl.NewPage()
 				if err := page.Update(&buffers[i], map[string]interface{}{"Count": 0}); err != nil {
 					b.Fatal(err)

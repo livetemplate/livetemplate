@@ -11,7 +11,6 @@ RUN GOWORK=off go mod tidy && GOWORK=off CGO_ENABLED=0 go build -o /chat-server 
 
 FROM alpine:3.21
 COPY --from=builder /chat-server /chat-server
-RUN mkdir -p /app && echo "" > /app/chat.html
 WORKDIR /app
 EXPOSE 8080
 CMD ["/chat-server"]

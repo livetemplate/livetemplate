@@ -60,7 +60,7 @@ func (c *pageLoadController) Look(s pageLoadState, _ *Context) (pageLoadState, e
 
 func pageLoadHandler(t *testing.T, c *pageLoadController) LiveHandler {
 	t.Helper()
-	tmpl, err := Must(New("page-load")).Parse(`<div>{{.Shown}}</div>`)
+	tmpl, err := New("page-load", WithParseText(`<div>{{.Shown}}</div>`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -164,7 +164,7 @@ func TestPageLoadMount_PostUnchanged(t *testing.T) {
 // Mount's ErrNotFound, as a 404 even when the page writes no status; a
 // request that asks for JSON keeps the plain 404.
 func TestPageLoadMount_NotFoundHandler(t *testing.T) {
-	tmpl, err := Must(New("page-load")).Parse(`<div>{{.Shown}}</div>`)
+	tmpl, err := New("page-load", WithParseText(`<div>{{.Shown}}</div>`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -214,7 +214,7 @@ func TestStaticPage_NoLiveWrapper(t *testing.T) {
 // TestNotFoundHandler_EmptyAndHeaders: a not-found handler that writes
 // nothing still answers 404, and a header it sets stays.
 func TestNotFoundHandler_EmptyAndHeaders(t *testing.T) {
-	tmpl, err := Must(New("page-load")).Parse(`<div>{{.Shown}}</div>`)
+	tmpl, err := New("page-load", WithParseText(`<div>{{.Shown}}</div>`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -231,7 +231,7 @@ func TestNotFoundHandler_EmptyAndHeaders(t *testing.T) {
 // TestStaticPage_HandlePanics: Handle refuses a static template, which has
 // no wrapper for the client to connect to.
 func TestStaticPage_HandlePanics(t *testing.T) {
-	tmpl, err := New("gone", WithStaticPage(), WithParseFS(fstest.MapFS{"gone.tmpl": {Data: []byte(`<p>gone</p>`)}}, "gone.tmpl"))
+	tmpl, err := New("gone", WithStaticPage(), WithParseText(`<p>gone</p>`))
 	if err != nil {
 		t.Fatal(err)
 	}

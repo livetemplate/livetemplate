@@ -6,7 +6,7 @@ A line is one row of the [contract](m0b.md#contract), and the judge marks it gre
 
 ## State
 
-Done: M2 on the local branches `m2` (core `d6503270`, client `9d6fa5b`, lvt `6ea8447`, docs `a0014b2`), and seven trials on 2026-12-23. The owner approved this plan on 2026-12-23. Phase A is done (core `169fb322`, lvt `1fd2ff1`). Phase B is done (core `502bcce5`, lvt `3017882`). Phase C is done (core `d02f56a5`, lvt `0117f39`, docs `e28c873`). Phase D is done (core `3eb8d1a1`, lvt `d30bc99`, docs `23873dc`). Phase E is done (core `bb76eb87`, lvt `fc9a6f7`, docs `5e47d9e`). Next: Phase F.
+Done: M2 on the local branches `m2` (core `d6503270`, client `9d6fa5b`, lvt `6ea8447`, docs `a0014b2`), and seven trials on 2026-12-23. The owner approved this plan on 2026-12-23. Phase A is done (core `169fb322`, lvt `1fd2ff1`). Phase B is done (core `502bcce5`, lvt `3017882`). Phase C is done (core `d02f56a5`, lvt `0117f39`, docs `e28c873`). Phase D is done (core `3eb8d1a1`, lvt `d30bc99`, docs `23873dc`). Phase E is done (core `bb76eb87`, lvt `fc9a6f7`, docs `5e47d9e`). The code and the docs of Phase F are done (lvt `463a391`, docs `e3b467e`). Next: the benchmark of Phase F.
 
 | Phase | What | Repos | Lines that turn green | Status |
 |---|---|---|---|---|
@@ -255,12 +255,23 @@ The number in brackets is the decision. The letter is the phase. The code of the
   - A new release of `sqlc` on 2026-12-23 stopped the Docker build of each new lvt app, because the app named no version of it. lvt `8daaf49` names one. The released lvt has the same problem, so Phase G is late for this repair: it can go out alone.
 
 **Phase F: public functions, docs, suites**
-- [ ] `/simplify` on the diff.
-- [ ] `go doc -all . | grep -cE '\) (Funcs|Parse|ParseFiles|ParseGlob|ParseFS|Clone|ExecuteUpdates|SetUploadRegistry)\('` prints 0.
-- [ ] The design document has no **Not true today** line under Compile and Data. The walkthrough follows one update through the code, and `TestCodeLocationsExist` also reads its file and function names.
-- [ ] The suites of lvt, tinkerdown and the docs site pass on the local pair, with the log off and with `LVT_INSPECT=json`. tinkerdown and handcar need a scratch branch for the new functions. No page is `wrong` except `upload-limits`, which M2 lists.
+- [x] `/simplify` on the diff.
+- [x] `go doc -all . | grep -cE '\) (Funcs|Parse|ParseFiles|ParseGlob|ParseFS|Clone|ExecuteUpdates|SetUploadRegistry)\('` prints 0.
+- [x] The design document has no **Not true today** line under Compile and Data. The walkthrough follows one update through the code, and `TestCodeNamesInDocs` also reads its file and function names.
+- [x] The suites of lvt, tinkerdown and the docs site pass on the local pair, with the log off and with `LVT_INSPECT=json`. tinkerdown and handcar need a scratch branch for the new functions. No page is `wrong` except `upload-limits`, which M2 lists.
+  - Each repo ran with the log off and on: lvt with 75 HTTP and 58 browser tests, the docs examples, the docs site with 46 tests, and tinkerdown with 2,042 tests and subtests. `lvtpb` ran with the log off. The browser compared 197 updates in lvt and 246 in the docs site, and all are correct.
+  - 14 tests of `lvtpb` and tinkerdown build a program that names the released core. They pass with the local core in its place.
+  - The Docker test of core passes, with two servers, Redis and Chrome (`e2e/docker`). No make target and no hook runs it, and one unused line of its image is gone.
+  - handcar fails only in `TestRunPage_SocketGate`, which [M1b](m1b.md) repairs. Its HTML goldens did not change.
 - [ ] Ten rounds in turns on a quiet machine, option off: `m2`, `m3a`, and `m2` again as a control. No update benchmark is slower than the control, also with `GOMAXPROCS=1`. `CompositeUpdate` has at most 88 allocations (95 on `m2`, 83 after Phase D), and `scripts/bench_gate.py` prints `status=pass`.
 - **Learn:**
+  - The review of the diff found a real fault. Discovery looked for the caller of `New` by a count of the calls between them, and Phase F put one more call there. `New` then searched the folder of the library and not of the app. No test in core could see it, because the tests are in the folder of the library. `New` now finds its caller, and `TestNewFindsTemplatesBesideCaller` calls it from another package.
+  - The new test of the search order found an older fault. If the folder of the source is not on the machine, such as in a container, `New` gave an error and did not try `./templates`. The released core has this fault. It is repaired here.
+  - The old walkthrough showed a form of message that core never sent. `TestWalkthroughMessages` now makes each message of the walkthrough with its template. `TestCodeNamesInDocs` replaces `TestCodeLocationsExist`. It reads the names of files and functions in four documents, and `CODE_STRUCTURE.md` must list each Go file.
+  - Two documents described the old HTML fallback, and nothing else. Both are gone.
+  - The functions of an app did not work with auto-discovery before. With options, one rule covers all sources of a page.
+  - `Validate` had an option type of its own, and could not get the functions of an app. It now takes the options of `New`.
+  - For the new functions, tinkerdown gets 6 lines and loses 11, with a file system in memory. handcar changes only in two test files.
 
 **Phase G: land it.** It starts when the owner says that work goes to GitHub again. M0b, M1, M2 and M1b must be in main first. Then these repos move to the new release:
 - [ ] lvt and docs: `go.mod` names the new release. Until then, the tests of lvt with the tags `browser` and `http`, `lvtpb` and the docs example `update-readout` compile only with the local core.
@@ -290,13 +301,15 @@ The number in brackets is the decision. The letter is the phase. The code of the
 - A template that calls itself and gets the full state as its argument runs a method of `.` again in each call. `$.List` in it runs one time.
 - The check of names passes a method with a pointer receiver on a value that Go cannot change, such as a row of a map. The page then stops with Go's error, as before.
 - `Handle` refuses a shared template that asks for the type of its value, such as `{{if eq (typ .) "app.User"}}{{.Name}}{{end}}`, when a call gives it another type. Go shows such a page, because it reads the name only for the correct type. No app has one.
-- `Handle` examines the names one time for each type of state. If `Funcs` later gives a function another type of result, a wrong name in its result stops the page and not `Handle`.
 - A state method that gives a `reflect.Value`, and a function that takes one for `.`, do not get the same value as in Go.
-- `Funcs` on a clone changes the functions of all sessions, as before. Phase F removes `Funcs`.
 - Over HTTP, all tabs of one session share one server copy. M5 owns this.
 - In a record, `Slot.Place`, `Slot.Calls` and the `At` of a rule of Compile are texts such as `page.tmpl:2`, and `Slot.Source` can start with `after`. Each reader takes such a text apart again. Two slots can have one `ID`. These types become public with the release of Phase G, so the owner decides about their form before that.
 - Five packages write or read the path of a slot (`2["3"].1`), each with its own code. M3b, which changes the forms of a list in a message, can give it one owner.
 - The boxes for Build, Retain and Merge in the tool show only the first list of a page. M4 replaces these views.
+- With components, the last page file with text is the page. Without components, two page files without a `{{define}}` give the first one. This is the old rule `f0`, and a component changes which file is the page, with no error.
+- A component library can have files only from an `embed.FS`, but a page can have them from each `fs.FS`.
+- lvt has its own list of the functions of core, in `internal/corefuncs`. A new function of core is an error in `lvt parse` until this list has it.
+- 13 docs examples copy their templates to the disk before `New`. `WithParseFS` makes this unnecessary.
 - `LVT_INSPECT` makes the values of the state as JSON, and the log does not use them. This costs time only when the log is on.
 
 ## Contract

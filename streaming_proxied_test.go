@@ -97,13 +97,9 @@ func postProxiedFile(t *testing.T, serverURL string, cookies []*http.Cookie, fil
 
 func newProxiedServer(t *testing.T, cfg UploadConfig, ctrl *proxiedController) (*httptest.Server, []*http.Cookie) {
 	t.Helper()
-	tmpl, err := New("test", WithUpload("doc", cfg))
+	tmpl, err := New("test", WithUpload("doc", cfg), WithParseText(`<div>{{.Ref}}</div>`))
 	if err != nil {
 		t.Fatalf("New failed: %v", err)
-	}
-	tmpl, err = tmpl.Parse(`<div>{{.Ref}}</div>`)
-	if err != nil {
-		t.Fatalf("Parse failed: %v", err)
 	}
 	server := httptest.NewServer(tmpl.Handle(ctrl, AsState(&proxiedState{})))
 	t.Cleanup(server.Close)
@@ -223,9 +219,8 @@ func TestMixedProxiedVolume_StagesBothInOneRequest(t *testing.T) {
 	ctrl := &mixedController{}
 	tmpl := Must(New("test",
 		WithUpload("doc", UploadConfig{Mode: UploadModeProxied}),
-		WithUpload("scan", UploadConfig{Mode: UploadModeVolume, Dir: volumeDir}),
+		WithUpload("scan", UploadConfig{Mode: UploadModeVolume, Dir: volumeDir}), WithParseText(`<div>ok</div>`),
 	))
-	tmpl = Must(tmpl.Parse(`<div>ok</div>`))
 	server := httptest.NewServer(tmpl.Handle(ctrl, AsState(&mixedState{})))
 	t.Cleanup(server.Close)
 	t.Cleanup(func() { _ = os.RemoveAll(".uploads") })

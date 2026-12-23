@@ -158,7 +158,9 @@ func (p corpusPage) firstTrees(components *template.Template) error {
 	if err != nil {
 		return err
 	}
-	set, err := p.goSet(components, tmpl.funcs)
+	funcs := corpusFuncs()
+	maps.Copy(funcs, frameworkTemplateFuncs())
+	set, err := p.goSet(components, funcs)
 	if err != nil {
 		return err
 	}

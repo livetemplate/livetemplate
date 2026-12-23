@@ -17,7 +17,7 @@ import (
 // runs, also in a part that is hidden now. A type that Compile cannot know, such as
 // any interface, is nil here, and each name of it passes.
 func (p *Program) checkNames(state reflect.Type) error {
-	c := &nameCheck{composer: p.composer, funcs: p.funcs(), done: map[calledWith]bool{}}
+	c := &nameCheck{composer: p.composer, funcs: p.opts.Funcs, done: map[calledWith]bool{}}
 	c.template(p.root, state, state)
 	return errors.Join(c.errs...)
 }

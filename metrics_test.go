@@ -173,12 +173,9 @@ func scrapeMetrics(t *testing.T, handler LiveHandler) map[string]float64 {
 // that names something on the connect, dispatch, render and send paths moves
 // when a real WebSocket client drives those paths.
 func TestLiveHandler_MetricsMoveOnRealTraffic(t *testing.T) {
-	tmpl, err := New("live-metrics", WithAuthenticator(&fixedGroupAuth{groupID: t.Name()}))
+	tmpl, err := New("live-metrics", WithAuthenticator(&fixedGroupAuth{groupID: t.Name()}), WithParseText(`<div>{{.Count}}</div>{{if .Big}}<p>big {{.Count}}</p>{{end}}{{if .Broken}}{{index .None 1}}{{end}}`))
 	if err != nil {
 		t.Fatalf("New failed: %v", err)
-	}
-	if tmpl, err = tmpl.Parse(`<div>{{.Count}}</div>{{if .Big}}<p>big {{.Count}}</p>{{end}}{{if .Broken}}{{index .None 1}}{{end}}`); err != nil {
-		t.Fatalf("Parse failed: %v", err)
 	}
 	handler := tmpl.Handle(&liveMetricsController{}, AsState(&liveMetricsState{}))
 	server := httptest.NewServer(handler)
@@ -244,12 +241,9 @@ func TestLiveHandler_MetricsMoveOnRealTraffic(t *testing.T) {
 // TestLiveHandler_MetricsDisabled covers #573: with metrics off the handler
 // still serves actions, records nothing and exposes no metrics endpoint.
 func TestLiveHandler_MetricsDisabled(t *testing.T) {
-	tmpl, err := New("metrics-disabled", WithMetricsDisabled(), WithAuthenticator(&fixedGroupAuth{groupID: t.Name()}))
+	tmpl, err := New("metrics-disabled", WithMetricsDisabled(), WithAuthenticator(&fixedGroupAuth{groupID: t.Name()}), WithParseText(`<div>{{.Count}}</div>`))
 	if err != nil {
 		t.Fatalf("New failed: %v", err)
-	}
-	if tmpl, err = tmpl.Parse(`<div>{{.Count}}</div>`); err != nil {
-		t.Fatalf("Parse failed: %v", err)
 	}
 	handler := tmpl.Handle(&liveMetricsController{}, AsState(&liveMetricsState{}))
 	server := httptest.NewServer(handler)

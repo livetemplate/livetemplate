@@ -37,11 +37,8 @@ func (titleController) Rename(s titleState, ctx *Context) (titleState, error) {
 // titleSession makes one open page.
 func titleSession(t *testing.T, page string) *Page {
 	t.Helper()
-	tmpl, err := New("title")
+	tmpl, err := New("title", WithParseText(page))
 	if err != nil {
-		t.Fatal(err)
-	}
-	if tmpl, err = tmpl.Parse(page); err != nil {
 		t.Fatal(err)
 	}
 	return tmpl.NewPage()
@@ -122,11 +119,8 @@ func TestLiveTitle_BlockFromLayout(t *testing.T) {
 // dynamic title, and an action that changes it sends the new text in the
 // update; an action that leaves it alone sends none.
 func TestLiveTitle_OverWebSocket(t *testing.T) {
-	tmpl, err := New("title")
+	tmpl, err := New("title", WithParseText(titlePage))
 	if err != nil {
-		t.Fatal(err)
-	}
-	if tmpl, err = tmpl.Parse(titlePage); err != nil {
 		t.Fatal(err)
 	}
 	srv := httptest.NewServer(tmpl.Handle(titleController{}, AsState(&titleState{Unread: 3, Name: "Inbox"})))
@@ -176,11 +170,8 @@ func TestLiveTitle_OverWebSocket(t *testing.T) {
 // The page load renders the title, so an action sends it only when it
 // changes.
 func TestLiveTitle_OverHTTP(t *testing.T) {
-	tmpl, err := New("title")
+	tmpl, err := New("title", WithParseText(titlePage))
 	if err != nil {
-		t.Fatal(err)
-	}
-	if tmpl, err = tmpl.Parse(titlePage); err != nil {
 		t.Fatal(err)
 	}
 	srv := httptest.NewServer(tmpl.Handle(titleController{}, AsState(&titleState{Unread: 3, Name: "Inbox"})))

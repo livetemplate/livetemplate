@@ -8,18 +8,7 @@ All limitations verified against the current codebase.
 
 ## Template Features
 
-These Go template constructs trigger a fallback to HTML segmentation, which produces coarser diffs (no range operations, larger update payloads). Templates still render correctly — only the diff granularity is affected.
-
-| Construct | Workaround | Status |
-|-----------|-----------|--------|
-| Dynamic template indirection (`{{template (printf ...)}}`) | Use static template names | By design (fallback) |
-| Channel ranges (`{{range .Stream}}`) | Collect channel to slice before passing to template | Blocked on Go templates |
-| Integer literal ranges (`{{range 3}}`) | Range over a pre-built slice | Blocked on Go templates |
-| `{{break}}` / `{{continue}}` (Go 1.23+) | Restructure template logic to avoid control flow | Planned — LiveTemplate parser doesn't yet handle BreakNode/ContinueNode |
-| `{{block}}` with dynamic template names | Use `{{template "name" .}}` with static names | By design (fallback) |
-| `iter.Seq` ranges | Collect iterator to slice before passing to template | Blocked on Go templates |
-
-See [HTML Fallback Coverage](../roadmap/html-fallback-coverage.md) for test coverage details and [Template Support Matrix](template-support-matrix.md) for full Go template feature support.
+A template can use everything that `html/template` accepts. [What a template can use](template-support-matrix.md) lists the errors that you can get.
 
 ---
 
@@ -92,7 +81,6 @@ Use `ctx.IsHTTP()` to check which transport is active in an action method.
 |-----------|--------|--------|
 | TreeNode allocations (22.7% of memory) | Inherent cost of tree-based diffing architecture | Investigated — `sync.Pool` yielded only 2.7% allocation reduction, not worth the complexity |
 | State cloning JSON round-trip | Per-session cost on first request | Keep state small; subsequent renders are fast (~3 KB, 61 allocs) |
-| HTML fallback parsing (3.05% of allocations) | Triggered by unsupported template constructs (see Template Features above) | Improve template construct coverage to reduce fallback frequency |
 
 See [Known Bottlenecks](../performance/known-bottlenecks.md) for detailed profiling data and optimization history.
 
@@ -102,6 +90,5 @@ See [Known Bottlenecks](../performance/known-bottlenecks.md) for detailed profil
 
 - [Roadmap](../../ROADMAP.md) — Planned improvements and feature timeline
 - [Session Reference — State Safety](session.md#state-safety) — Enforcement layers for state purity and session isolation
-- [Template Support Matrix](template-support-matrix.md) — Supported Go template features
-- [HTML Fallback Coverage](../roadmap/html-fallback-coverage.md) — Fallback trigger test coverage
+- [What a template can use](template-support-matrix.md) — What an update sends for each construct, and the errors
 - [Known Bottlenecks](../performance/known-bottlenecks.md) — Performance profiling and optimization

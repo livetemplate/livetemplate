@@ -501,13 +501,9 @@ func ExamplePresigner() {
 }
 
 func TestHandle_NilTempFileManager_WithoutUploadConfig(t *testing.T) {
-	tmpl, err := New("test")
+	tmpl, err := New("test", WithParseText("<div>{{.Count}}</div>"))
 	if err != nil {
 		t.Fatalf("New failed: %v", err)
-	}
-	tmpl, err = tmpl.Parse("<div>{{.Count}}</div>")
-	if err != nil {
-		t.Fatalf("Parse failed: %v", err)
 	}
 
 	ctrl := &testHandleController{}
@@ -525,13 +521,9 @@ func TestHandle_TempFileManagerInitialized_WithUploadConfig(t *testing.T) {
 	tmpl, err := New("test", WithUpload("avatar", UploadConfig{
 		Accept:     []string{"image/png"},
 		MaxEntries: 1,
-	}))
+	}), WithParseText("<div>{{.Count}}</div>"))
 	if err != nil {
 		t.Fatalf("New failed: %v", err)
-	}
-	tmpl, err = tmpl.Parse("<div>{{.Count}}</div>")
-	if err != nil {
-		t.Fatalf("Parse failed: %v", err)
 	}
 
 	ctrl := &testHandleController{}
@@ -563,13 +555,9 @@ func TestHandle_NoTempFileManager_ForNonVolumeModes(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			tmpl, err := New("test", WithUpload("file", tc.config))
+			tmpl, err := New("test", WithUpload("file", tc.config), WithParseText("<div>{{.Count}}</div>"))
 			if err != nil {
 				t.Fatalf("New failed: %v", err)
-			}
-			tmpl, err = tmpl.Parse("<div>{{.Count}}</div>")
-			if err != nil {
-				t.Fatalf("Parse failed: %v", err)
 			}
 			handler := tmpl.Handle(&testHandleController{}, AsState(&testHandleState{}))
 			lh := handler.(*liveHandler)
@@ -628,9 +616,8 @@ func TestHandleUploadComplete_PersistsState(t *testing.T) {
 	store := NewMemorySessionStore()
 	tmpl := Must(New("test",
 		WithUpload("avatar", UploadConfig{}),
-		WithSessionStore(store),
+		WithSessionStore(store), WithParseText(`<div>{{.Ref}}</div>`),
 	))
-	tmpl = Must(tmpl.Parse(`<div>{{.Ref}}</div>`))
 	handler := tmpl.Handle(&persistUploadController{}, AsState(&persistUploadState{})).(*liveHandler)
 
 	uploadRegistry := upload.NewRegistry()
@@ -663,13 +650,9 @@ func TestHandleUploadComplete_PersistsState(t *testing.T) {
 }
 
 func TestHandleUploadComplete_DoesNotImplicitlyBroadcastToPeers(t *testing.T) {
-	tmpl, err := New("test", WithUpload("avatar", UploadConfig{}))
+	tmpl, err := New("test", WithUpload("avatar", UploadConfig{}), WithParseText(`<div>{{.AvatarPath}}</div>`))
 	if err != nil {
 		t.Fatalf("New failed: %v", err)
-	}
-	tmpl, err = tmpl.Parse(`<div>{{.AvatarPath}}</div>`)
-	if err != nil {
-		t.Fatalf("Parse failed: %v", err)
 	}
 
 	registry := session.NewConnectionRegistry()
@@ -750,13 +733,9 @@ func TestHTTPMultipartUpload_FilesAvailableInAction(t *testing.T) {
 		Accept:      []string{"image/png"},
 		MaxFileSize: 5 * 1024 * 1024,
 		MaxEntries:  1,
-	}))
+	}), WithParseText(`<div>{{.AvatarPath}}</div>`))
 	if err != nil {
 		t.Fatalf("New failed: %v", err)
-	}
-	tmpl, err = tmpl.Parse(`<div>{{.AvatarPath}}</div>`)
-	if err != nil {
-		t.Fatalf("Parse failed: %v", err)
 	}
 
 	ctrl := &multipartUploadController{}
@@ -860,13 +839,9 @@ func TestHTTPMultipartUpload_FilesAvailableInAction(t *testing.T) {
 
 func TestHTTPMultipartUpload_NoUploadConfig_NoFiles(t *testing.T) {
 	// Without WithUpload(), multipart files should be ignored
-	tmpl, err := New("test")
+	tmpl, err := New("test", WithParseText(`<div>ok</div>`))
 	if err != nil {
 		t.Fatalf("New failed: %v", err)
-	}
-	tmpl, err = tmpl.Parse(`<div>ok</div>`)
-	if err != nil {
-		t.Fatalf("Parse failed: %v", err)
 	}
 
 	ctrl := &testHandleController{}

@@ -50,8 +50,7 @@ type guardFixture struct {
 func newGuardFixture(t *testing.T) *guardFixture {
 	t.Helper()
 	f := &guardFixture{ctrl: &guardController{}}
-	tmpl := Must(Must(New("guard")).Parse(
-		`<div><span id="count">{{.Count}}</span><form method="POST"><button name="lvt-action" value="Increment">+</button></form></div>`))
+	tmpl := Must(New("guard", WithParseText(`<div><span id="count">{{.Count}}</span><form method="POST"><button name="lvt-action" value="Increment">+</button></form></div>`)))
 	f.h = tmpl.Handle(f.ctrl, AsState(&guardState{}), WithActionGuard(func(ctx *Context) error {
 		f.calls.Add(1)
 		if err := f.refuse.Load(); err != nil {
@@ -133,7 +132,7 @@ func TestActionGuard_HTTPPost(t *testing.T) {
 // TestActionGuard_HTTPPostNotFoundHandler: a form POST refused with
 // ErrNotFound shows WithNotFoundHandler's page, with status 404.
 func TestActionGuard_HTTPPostNotFoundHandler(t *testing.T) {
-	tmpl := Must(Must(New("guard")).Parse(`<div>{{.Count}}</div>`))
+	tmpl := Must(New("guard", WithParseText(`<div>{{.Count}}</div>`)))
 	h := tmpl.Handle(&guardController{}, AsState(&guardState{}),
 		WithActionGuard(func(*Context) error { return ErrNotFound }),
 		WithNotFoundHandler(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -222,11 +221,8 @@ func TestActionGuard_HTTPMultipartStagesNothing(t *testing.T) {
 	ctrl := &volumeController{}
 	tmpl := Must(New("guard-upload",
 		WithWebSocketDisabled(),
-		WithUpload("volume", UploadConfig{Mode: UploadModeVolume, Dir: dir, AutoUpload: true}),
+		WithUpload("volume", UploadConfig{Mode: UploadModeVolume, Dir: dir, AutoUpload: true}), WithParseText(`<div>{{.Path}}</div>`),
 	))
-	if _, err := tmpl.Parse(`<div>{{.Path}}</div>`); err != nil {
-		t.Fatal(err)
-	}
 	srv := httptest.NewServer(tmpl.Handle(ctrl, AsState(&volumeState{}),
 		WithActionGuard(func(*Context) error { return ErrNotFound })))
 	t.Cleanup(srv.Close)
@@ -272,11 +268,8 @@ func TestActionGuard_HTTPMultipartNames(t *testing.T) {
 	ctrl := &volumeController{}
 	tmpl := Must(New("guard-upload-once",
 		WithWebSocketDisabled(),
-		WithUpload("volume", UploadConfig{Mode: UploadModeVolume, Dir: t.TempDir(), AutoUpload: true}),
+		WithUpload("volume", UploadConfig{Mode: UploadModeVolume, Dir: t.TempDir(), AutoUpload: true}), WithParseText(`<div>{{.Path}}</div>`),
 	))
-	if _, err := tmpl.Parse(`<div>{{.Path}}</div>`); err != nil {
-		t.Fatal(err)
-	}
 	var mu sync.Mutex
 	var seen []string
 	var refuse atomic.Bool

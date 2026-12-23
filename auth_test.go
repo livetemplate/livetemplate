@@ -384,13 +384,9 @@ func TestBasicAuth_401_IncludesWWWAuthenticateHeader(t *testing.T) {
 		return username == "admin" && password == "secret", nil
 	})
 
-	tmpl, err := New("test", WithAuthenticator(auth))
+	tmpl, err := New("test", WithAuthenticator(auth), WithParseText("<div>test</div>"))
 	if err != nil {
 		t.Fatalf("New failed: %v", err)
-	}
-	tmpl, err = tmpl.Parse("<div>test</div>")
-	if err != nil {
-		t.Fatalf("Parse failed: %v", err)
 	}
 
 	handler := tmpl.Handle(&authTestController{}, AsState(&authTestState{}))

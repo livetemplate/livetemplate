@@ -38,8 +38,7 @@ func (c *stdlibController) Increment(state stdlibState, ctx *Context) (stdlibSta
 
 func newStdlibHandler(t *testing.T, opts ...Option) LiveHandler {
 	t.Helper()
-	tmpl := Must(Must(New("stdlib", opts...)).Parse(
-		`<div><span id="count">{{.Count}}</span><form method="POST"><button name="lvt-action" value="Increment">+</button></form></div>`))
+	tmpl := Must(New("stdlib", append(opts, WithParseText(`<div><span id="count">{{.Count}}</span><form method="POST"><button name="lvt-action" value="Increment">+</button></form></div>`))...))
 	return tmpl.Handle(&stdlibController{}, AsState(&stdlibState{}))
 }
 
