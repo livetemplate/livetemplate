@@ -230,7 +230,7 @@ The number in brackets is the decision. The letter is the phase. The code of the
 - [x] `/simplify` on the diff.
 - [x] `TestUpdateIsTheOnlyPath` (new): an action, a push, an HTTP post and `Page.Update` give the same tree for the same states. `git grep -nE '\b(ParseTemplateToTree|executeUpdates|generateDiffBasedTree)\(' -- '*.go'` finds nothing.
 - [x] `TestPagesShareNothing` (new, with `-race`): two pages of one template get only their own changes. `TestExecuteKeepsNothing` (new): a page load between two updates changes no byte. `TestParseKeepsOpenPages` (new): `Parse` does not change an open page.
-- [x] `TestIdlePageKeepsNoRows` (new): after the first update of 1,000 rows, the server copy has no rows. The trial went from 236 KB to 24 KB for each open page.
+- [x] `TestIdlePageKeepsNoRows` (new): after the first update of 1,000 rows, the server copy has no rows. The trial went from 236 KB to 24 KB for each open page, probably without the text of the keys. Measured again on 2026-12-24, with that text: 221 KB and 38 KB.
 - [x] `TestInspectServerLines` shows the same rules and reasons as at the end of Phase C, without the rule p5, which cannot occur. The rule p1 went with the fallback in Phase B.
 - [x] `deadcode` finds no function in production code that only tests call, except the two test hooks in `pubsub/redis.go`.
 - [x] No benchmark is slower than at the end of Phase C, in ten rounds in turns. A page load has 18 allocations and had 27. A small update has 29 and had 31. `BenchmarkRecursiveUpdate` has 14,687 and had 14,631, because the first message now also makes the short form of the server copy. `testdata/wire` did not change. The suites of lvt, the docs examples and the root package of handcar pass.

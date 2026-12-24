@@ -36,8 +36,8 @@ The steps are in this sequence. They change six projects:
 | [M1b](m1b.md) | Your apps use the newest core and client. | handcar moves from an old version to the new version. |
 | [M2](m2.md) | A log that shows the reason and the size of each update. | Nothing that we know. A test makes sure that the log does not make an update slower. |
 | [M3a](m3a.md) | The server code for an update in one function. You see the errors of a template when the app starts. | An app does not start if an update cannot use one of its templates. |
-| [M3b](m3b.md) | A server that always has a correct copy of the page data. One contract for the messages. | A page with an old client shows incorrect lists. Some rows need a `data-key`. |
-| [M4](m4.md) | The browser code for an update in four clear stages. One rule for the text and the selections of the user. | You decide in M4 if the server can replace text while the user types. I remove some LiveTemplate attributes. You approve the list in the full plan of M4. |
+| [M3b](m3b.md) | Correct replies when an action fails. Smaller messages for a changed row. The last checks of the server in the tool. | An app that uses the result of each update. A change from a different person has no result after this step. |
+| [M4](m4.md) | The browser code for an update in four clear stages. One rule for the text and the selections of the user. One contract for the messages. | A page with an old client shows incorrect lists. Some rows need a `data-key`. You decide in M4 if the server can replace text while the user types. I remove some LiveTemplate attributes. You approve the list in the full plan of M4. |
 | [M5](m5.md) | The code for clicks and for the connection, in clear stages. | Form values arrive as text. I remove more LiveTemplate attributes. |
 | [M6](m6.md) | The complete tool: each rule gets a color, and the docs site and tinkerdown show the tool. | Nothing in an update changes. The tool shows the data of the page. Thus, it is not for apps with real users. |
 
@@ -95,7 +95,7 @@ At this time, no person uses lvt. Thus, I do no work for old apps from lvt, and 
 
 For now, the work stays on branches on your computer, as you told me on 2026-12-22. When you tell me to continue on GitHub, these rules apply.
 
-I put most work on the main branch in small changes. Some parts of M1, M3b and M5 change the messages between the server and the browser. After such a change, core and the client must have versions that agree. I do these parts as follows:
+I put most work on the main branch in small changes. Some parts of M1, M3b, M4 and M5 change the messages between the server and the browser. After such a change, core and the client must have versions that agree. I do these parts as follows:
 
 1. I work on a branch with the same name in each project that changes.
 2. I ask you to approve the merge when the tests of core, the client, lvt and your apps pass, and updates are not slower. For M1, the tests of handcar come later, in M1b.
@@ -109,11 +109,11 @@ I can find a different security problem during the work. If this occurs, I tell 
 
 1. I write the fix of M0 in a private area on GitHub. The fix and these pages become public only after the release.
 2. tinkerdown gets this fix in M0, and not in M1b.
-3. From M3b, the browser console and the server log show a warning if the versions of core and the client do not agree. Between M1 and M3b, there is no warning.
+3. From M4, the browser console and the server log show a warning if the versions of core and the client do not agree. Between M1 and M4, there is no warning. This was M3b until 2026-12-24, when you moved it.
 4. I fix bugs in the old versions until all your apps use the new versions. After that, I stop.
 5. The first version of the tool is a step of its own, M0b. It comes immediately after the security fix.
 6. The tool is a page in core. A copy with the example app runs all the time on the devbox.
-7. The [bug of the two lists](m3b.md#known-bug-that-comes-before-m3b) gets its own small release after M0, and before M0b. Core v0.39.10 has the fix.
+7. The [bug of the two lists](https://github.com/livetemplate/livetemplate/pull/628) gets its own small release after M0, and before M0b. Core v0.39.10 has the fix.
 8. The [private form field](m0.md) gets its fix in M0, with a release of the client.
 
 ## Risks
@@ -184,20 +184,21 @@ A key is the name of a row in a list.
 - tinkerdown, after the release: prepare each template one time, and not for each connection.
 - Docs site: delete warnings that are not true after this step.
 
-### M3b: a correct copy, and one contract
+### M3b: correct replies and small messages
 
-- Core: define the contract for the messages in one Go file. Use one form for the message of a list. Decide in one function what the browser already has.
-- Client: use the types that a command makes from the contract.
-- handcar, tinkerdown and docs site: move to the new core and client together.
-- lvt: test two components with empty lists and full lists.
+- Core: give each action one reply. Send only the changed values of a row. Write each message in one step. Add the checks of Diff and Encode.
+- Client: open a form when a request fails.
+- lvt and docs site: update the saved messages.
+- handcar and tinkerdown: no change now. They move to the new core after the release.
 
 ### M4: browser code in four stages
 
-- Core: mark the lines of this step as green in the list of the tool.
+- Core: define the contract for the messages in one Go file. Use one form for the message of a list. Use one list of key attributes. Decide in one function what the browser already has. Change the `<html>` and `<body>` tags in an update.
+- Client: use the types that a command makes from the contract. Show a warning when the versions do not agree.
 - Client: divide one large function into four stages. Use one method to change a list. Use one rule for the text and the selections of the user.
-- handcar: delete code that repairs the page after an update.
+- handcar: delete code that repairs the page after an update. Add a `data-key` to three lists.
 - tinkerdown: when an update fails, ask the server for the full page data.
-- lvt: send an update to the page in 13 browser tests. Today, these pages do not get an update.
+- lvt: test two components with empty lists and full lists. Send an update to the page in 13 browser tests. Today, these pages do not get an update.
 - Docs site: explain the one rule, and delete the warnings that it replaces.
 
 ### M5: clicks, replies and the connection

@@ -101,7 +101,7 @@ I compared 48 speed tests of M2 and M3a on this computer, in ten rounds. No upda
 
 **The start of an app is slower.** handcar takes 450 ms from its start to its second update, and it took 388 ms. This occurs one time, when the app starts. A larger part of the work is now before the first person opens the page: `New` and `Handle` together take 420 ms, and they took 229 ms. M2 did the other part at the first update.
 
-**An open page needs less memory.** An open page with 1,000 rows kept 24 KB on the server in a trial, and 236 KB before. The code now does the same as the trial, and a test makes sure that the server keeps no rows.
+**An open page needs less memory.** An open page with 1,000 rows, with one text in each row, keeps 38 KB on the server. With full rows, as before M3a, it is 221 KB. This page said 24 KB and 236 KB before 2026-12-24, but that trial probably did not count the text of the keys. A test makes sure that the server keeps no rows.
 
 ## What is done
 

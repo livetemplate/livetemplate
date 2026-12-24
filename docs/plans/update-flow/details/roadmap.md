@@ -16,12 +16,12 @@ The owner approved this roadmap and the plans of all milestones in one review on
 | [M1b](m1b.md) | handcar, tinkerdown and the docs site on the current versions | no | brief | ☐ |
 | [M2](m2.md) | A readout of why an update was sent, and how large each part is | no | full | ☑ on the local branches `m2`. Phase F, land it, waits for the owner |
 | [M3a](m3a.md) | One template engine, the server stages in one function, and template errors at startup | no | full, new version of 2026-12-23 | ☑ on the local branches `m3a`. Phase G, land it, waits for the owner |
-| [M3b](m3b.md) | One fixed place for each value, and a server record that always equals the browser's | yes, large | brief | ☐ |
-| [M4](m4.md) | One path for an update in the browser | no | brief | ☐ |
+| [M3b](m3b.md) | One reply for each action, changed values only, and the checks of Diff and Encode | yes, small | full, new version of 2026-12-24 | ☐ |
+| [M4](m4.md) | One path for an update in the browser, and one wire form of a list | yes, large | brief | ☐ |
 | [M5](m5.md) | Replies, one-time messages, and one model for events and the connection | yes | brief | ☐ |
 | [M6](m6.md) | The finished visualiser: rule colours, smallest failing cases, the docs page | no | brief | ☐ |
 
-M0, M0b, M1, M2 and M3a have a full plan. Each other plan is written when the milestone before it lands, because each one changes what we know.
+M0, M0b, M1, M2, M3a and M3b have a full plan. Each other plan is written when the milestone before it lands, because each one changes what we know.
 
 These are the 52 lines of the [contract](m0b.md#contract). `inspect/lines.go` holds them, and `go test ./inspect -run TestRoadmapTable -update` writes this table:
 
@@ -48,7 +48,7 @@ flowchart LR
     m1 e2@--> m1b["M1b apps on current versions"]
     m1b e3@--> m2["M2 readout"]
     m2 e4@--> m3a["M3a one server function"]
-    m3a e5@--> m3b["M3b shapes and record"]
+    m3a e5@--> m3b["M3b replies and checks"]
     m3b e6@--> m4["M4 browser stages"]
     m4 e7@--> m5["M5 events and connection"]
     m5 e8@--> m6["M6 visualiser"]
@@ -108,7 +108,7 @@ Everything that you use keeps working while the roadmap runs: handcar, tinkerdow
 | Work | Where it happens |
 |---|---|
 | No change to the messages: M0, M0b, M2, M3a, M6, and the larger part of M1, M4 and M5 | Small pull requests into main, with normal releases. M0 goes through a private advisory first. |
-| A change to the messages: parts of M1, M3b and M5 | One branch with the same name in each repo that changes. They merge together at parity, and the client and core release as a pair. |
+| A change to the messages: parts of M1, M3b, M4 and M5 | One branch with the same name in each repo that changes. They merge together at parity, and the client and core release as a pair. |
 | An app | Its own pull request, after its full browser suite passes on the new pair. Until then it stays on its pinned versions. |
 | A security patch | Main, then a patch release |
 
@@ -123,7 +123,7 @@ Two things come before the first change to the messages, in M1. CI learns to tes
 
 ### The order of the releases
 
-A change to the wire passes through these releases, in this order. M1, M3b and M5 do it. In M1 it stops at lvt, and M1b brings it to the apps.
+A change to the wire passes through these releases, in this order. M1, M3b, M4 and M5 do it. In M1 it stops at lvt, and M1b brings it to the apps.
 
 ```mermaid
 %%{init: {"theme": "base", "themeVariables": {"primaryColor": "#FFFFFF", "primaryBorderColor": "#CED6DF", "primaryTextColor": "#0F1A2B", "lineColor": "#5A6472", "fontSize": "15px"}}}%%
@@ -204,25 +204,26 @@ The details, sizes and tests are in each milestone's own page.
 | tinkerdown, after the release | Compile each block once for a page | Its second list of template functions |
 | docs | Rewrite the template support page | 9 caveats |
 
-### M3b: shapes and record
+### M3b: replies, changed values and checks
 
 | Repo | Refactor | Goes away |
 |---|---|---|
-| core | Fixed slots from Compile. One row key. A record type, with a check that record plus patch equals the new tree. One encode. Updates can change `<html>` and `<body>`. A warning when client and server versions do not match. The client's types and constants are generated from Go. | 11 of 12 functions that ask what the browser has, and a second encode of every update |
-| client | Read the new list shape, in the same release. Skip the rows that did not change. Use the generated types. | Its own copies of core's names |
-| lvt | Tests for two components with an empty and a filled list | Two walkers over raw JSON |
-| handcar | Move core and client together. Three lists get a real `data-key`. Theme and mode on the `<body>` tag. | One wrapper, and one branch of the diff view that two kinds of row share |
-| tinkerdown | Send the same message as the live handler | About 150 KB of the first message for a table of 200 rows |
+| core | One reply for each action. A hash for each text of a row. One encode. The checks of Diff and Encode. | The second encode of every update, and the raw push over Redis (about 340 lines) |
+| client | A failed request opens the form that waits for it | |
+| lvt | New saved messages | |
 | docs | Capture the printed server messages again | |
+| tinkerdown, after the release | Send the same message as the live handler | About 150 KB of the first message for a table of 200 rows |
 
 ### M4: the browser stages
 
+The first seven parts come from the old plan of M3b. The owner moved them on 2026-12-24 ([M3b, decision 1](m3b.md#decisions)).
+
 | Repo | Refactor | Goes away |
 |---|---|---|
-| core | Mark the lines of M4 as green in the contract table | |
-| client | Decode, Merge, Render and Patch as four stages, on the generated types. One rule for what the user owns. A switch in the test build that breaks a stage on purpose. | About 2,100 lines: the second list interpreter, the in-place row path, and features with no user |
-| lvt | Thirteen still-page tests become live ones | The 500 ms sort guard in generated pages |
-| handcar | Page handlers that the framework starts and stops. A comment count opens its row at once. | Up to 759 lines of handler upkeep, up to 184 lines of page repair, 2 wrappers and up to 31 fixed keys |
+| core | One wire form of a list, with fixed slots from Compile. One row key, made once. One list of key attributes. One function for static HTML. Updates can change `<html>` and `<body>`. A warning when client and server versions do not match. The client's types and constants are generated from Go. Mark the lines of M4 as green in the contract table. | The two forms of a list, and four of the five functions that ask what the browser has |
+| client | Decode, Merge, Render and Patch as four stages, on the generated types. Read the new list shape, in the same release. Skip the rows that did not change. One rule for what the user owns. A switch in the test build that breaks a stage on purpose. | About 2,100 lines: the second list interpreter, the in-place row path, and features with no user |
+| lvt | Thirteen still-page tests become live ones. Tests for two components with an empty and a filled list. | The 500 ms sort guard in generated pages, and two walkers over raw JSON |
+| handcar | Page handlers that the framework starts and stops. A comment count opens its row at once. Three lists get a real `data-key`. Theme and mode on the `<body>` tag. | Up to 759 lines of handler upkeep, up to 184 lines of page repair, 3 wrappers and up to 31 fixed keys. One branch of the diff view that two kinds of row share. |
 | tinkerdown | Call the new entry, and ask for a full tree when an update could not be applied | 3 attribute names |
 | docs | Show the real stages. Measure the large table again. | About 8 caveats, and the table's push code if it is fast enough |
 
@@ -269,7 +270,7 @@ The smaller questions are at the end of each milestone's page. These change the 
 | 1 | M0 goes first, and this plan stays out of the public repo until that fix is released. Agreed? | Yes | High | Decided: yes |
 | 2 | M3 was one milestone. It is two here, because it held seven design steps and two risky moves. Agreed? | Yes | Medium | Decided: yes |
 | 3 | The apps get their own milestone, M1b, because nobody has run handcar's 415 browser tests on the new client. Agreed? | Yes | Medium | Decided: yes |
-| 4 | Does the warning about a client and server mismatch ship in M3b or in M5? | M3b, as a warning | Medium | Decided: M3b |
+| 4 | Does the warning about a client and server mismatch ship in M3b or in M5? | M4, as a warning | Medium | Decided: M3b, and moved to M4 on 2026-12-24 |
 | 5 | Where does the work happen while everything keeps working? | Main, with a branch for each change to the messages | High | Decided: yes |
 | 6 | What has to keep working? | Your own apps | High | Decided: yes |
 
@@ -286,7 +287,7 @@ The studies found these too. Each one needs a place, or a decision to leave it o
 | One rule for a change that the page makes before the server answers | handcar's editor | Half in M4, half in M5. It needs its own design. |
 | The first page holds every row of a list, and 10,000 rows are slow in the browser. No code in core sends only the rows in view. | docs | Its own item after M4 |
 | tinkerdown's own CI runs none of its browser tests ([#297](https://github.com/livetemplate/tinkerdown/issues/297)) | tinkerdown | M1b |
-| A branch that opens again is sent whole, about 69 KB for handcar's Library | handcar | A decision in M3b |
+| A branch that opens again is sent whole, about 69 KB for handcar's Library | handcar | Nothing now. It is 10 KB compressed (M3b, decision 1). |
 | The 69 browser tests of lvt's PocketBase module run in no core or client job | lvt | M1b |
 
 ## Risks

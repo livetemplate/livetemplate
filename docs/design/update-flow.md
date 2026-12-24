@@ -18,7 +18,7 @@ This template shows a list of tasks:
 </ul>
 ```
 
-The browser first loads the page as usual HTML. Then it opens a connection to the server. The first message contains all parts of the page. The two messages in this example have the current format, which step M3b changes:
+The browser first loads the page as usual HTML. Then it opens a connection to the server. The first message contains all parts of the page. The two messages in this example have the current format, which step M4 changes:
 
 ```json
 {
@@ -142,7 +142,7 @@ The roadmap fixes these problems in steps. Each step has a name, for example M0.
 
 | Problem | Example | Step |
 |---|---|---|
-| A message can have a different form when a list becomes empty. | This caused four bugs. We fixed them, but the cause is still there. | M3b |
+| A message can have a different form when a list becomes empty. | This caused four bugs. We fixed them, but the cause is still there. | M4 |
 | Three parts of the client read the changes to a list. | They do not agree, and each part has different bugs. | M4 |
 | The client has special code for each item that the user can change. | This code does not include all cases. Thus, handcar repairs its page after an update. | M4 |
 | The app can lose a click. | The user clicks while the client connects again. | M5 |

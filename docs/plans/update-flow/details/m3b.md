@@ -1,86 +1,324 @@
-# M3b: fixed shapes, one record and one encoder
+# Plan: M3b, one reply for each action, changed values only, and the checks of Diff and Encode
 
-M3b makes the server's record always equal to what the browser holds, and gives each slot one fixed place. It is the large wire change of the roadmap, so it ships as one release of core and client together. This is a brief. Its full plan is written when M3a lands.
+M3b repairs the replies of the server, sends only the changed values of a row, and gives Diff and Encode a check. It replaces the brief of 2026-12-20, which is on branch `m3a`. The owner's short page is [m3b.md](../m3b.md).
 
-This is the problem it removes. Today the number of slots depends on the data:
+A line is one row of the [contract](m0b.md#contract). A push is an update that no action of this browser caused.
 
-| Template | List has rows | List is empty |
+## State
+
+Done: the audit of the brief and five trials (2026-12-24). The owner decided 1, 10 and 20 on 2026-12-24. Next: Phase 0.
+
+| Phase | What | Repos | Lines | Status |
+|---|---|---|---|---|
+| 0 | The repair of the stuck browser and the cut uploads goes from `main` into `m3a` | core | 0 | ☐ |
+| A | One reply for each action, and a right copy without a WebSocket | core, client | 0 | ☐ |
+| B | The raw push over Redis goes | core, docs | 0 | ☐ |
+| C | One encoder, and one message for all apps | core, lvt, docs | 0 | ☐ |
+| D | Only the changed values of a row | core, client, lvt | 0 | ☐ |
+| E | The checks of Diff and Encode, the rules of Build and Encode | core | 7 | ☐ |
+| F | All suites, the speed, the docs | all | 0 | ☐ |
+| G | Land it with M0b to M3a | all | 0 | ☐ waits for the owner |
+
+At the end 34 of 52 lines are green. Work is on local branches `m3b`. They start from `m3a` in core, lvt and docs, and from `fix-row-gap` in the client.
+
+The trial patches are in the owner's cache folder `livetemplate-m3b`, outside the repo. Use them as a source, not as commits.
+
+## Decisions
+
+The owner decided 1, 10 and 20 on 2026-12-24, each as written here.
+
+**Scope**
+
+1. The wire form of a list, the generated contract, the list of key attributes, the `<html>` field, the version warning, the one function for static HTML and the one key for each row move to M4.
+   - alternative: all of them in M3b, as in the brief
+   - because: 40,000 random cases (104,724 updates) found no bug in today's form, and M4 writes the only reader again. Two questions of the brief get no work. A new Go type for a slot saved only 7 to 11% of the allocations. A hidden part that opens again costs 10 KB compressed in handcar's Library. The messages of M3b work with client 0.39.8, so the warning has nothing to say before M4
+
+**Replies (Phase A)**
+
+2. A template error and the rate limit get a refusal: see [Contract](#contract). The text is fixed, and the log has the Go error. The rate limit refuses before it reads the message, so its refusal has no action name.
+   - alternative: send the Go error text | because: M3a decision 14 keeps it off the page
+   - alternative: read the message first | because: a refused message must cost no JSON parsing
+3. A failed upload action gets a normal reply: the tree, `success: false`, the errors of the app and its action. The reply is also `success: false` when a file did not arrive complete.
+   - alternative: a refusal | because: the page must show the errors that the app set
+4. Async work of an action whose template fails still runs.
+   - alternative: none considered
+5. A push has no `meta`. `errors` is always an object, and `Page.encode` sets it.
+   - alternative: a field `push: true` | because: today's client already updates the page and leaves the form alone when `meta` is missing
+6. Without a WebSocket, a GET drops the kept page. A failed write, or a request context that ended, drops it too, under the lock of the entry. The HTML answer with errors gets the same rule.
+   - alternative: the browser sends the number of its last update | because: that needs the reply design of M5
+7. When the HTTP request of the waiting form fails, the client makes the refusal itself and gives it to `handleResponse`. The text stays in the form. A failed request of another element opens no form. `tree: null` from an older core is an empty tree.
+   - alternative: only unlock the form | because: `lvt:done` and `lvt:error` would not fire, and a page that waits for them stays busy
+
+**Redis (Phase B)**
+
+8. `PublishGlobal`, `PublishToGroup`, `PublishToUser`, `BroadcastMessage`, `BroadcastScope` and `MessageHandler` go. The four methods of `DynamicSubscriber` for group and user go. `Subscribe(handler)` becomes `Start()`, which opens the connection and the receive loop. Then `Page.mu` goes, and `pending` is a plain bool.
+   - alternative: keep them deprecated | because: no app calls them, and they render the wrong state
+
+**Encode (Phase C)**
+
+9. One encoder writes the message in one pass from the tree, with today's bytes. Build uses it for the hash of a row without a key. `Page.Update` keeps its signature and writes the tree, the title and the table `S`, without `meta`.
+   - alternative: also write `<`, `>` and `&` plain | because: it saves 3.5% after gzip and changes each saved message
+   - alternative: `Page.Update` also takes a reply | because: M5 designs the reply
+
+**Changed values (Phase D)**
+
+10. A small list keeps one 64-bit hash for each text of each row, at each depth, in one flat array.
+    - alternative: 32 bits, 48 KB and not 65 KB for 1,000 rows of four texts | because: a wrong match leaves an old value until it changes again or the page loads again
+    - alternative: one hash for each row, as today | because: it cannot tell which value changed
+11. The hash is `hash/maphash` with a seed for each process.
+    - alternative: FNV over JSON text, as today | because: Diff and Retain then need 22,029 allocations and not 31 for one changed value
+12. Diff gives its hashes to Retain, only when both lists have the same kind of key.
+    - alternative: Retain makes them again | because: a list without a change then keeps its old arrays
+13. A list whose keys are hashes of its rows keeps the key and one seeded 64-bit hash of each row, for each shape of row. `buildList` sets a flag for it. If a key stays and the hash differs, the list goes in full.
+    - alternative: only the keys | because: a key is 48 bits of a hash without a seed, so a user could search for two texts with one key
+14. Rules `j1` and `j2` become one: "send only the values that changed".
+15. `TreeNodeEqual` compares `Range.StreamState`.
+    - alternative: none considered
+    - because: a list with one row and an empty list with the same HTML are equal today
+
+**Checks (Phase E)**
+
+16. Both checks run after the write, and only when the tool or its log runs (`WithInspect` or `LVT_INSPECT`). On a socket they run in the event loop, and over HTTP after the lock of the kept page is released. The record is complete only after them.
+    - alternative: also in `WithDevMode` | because: that option turns off the origin check (M3a)
+17. The check of Diff uses the full old tree, and the check of Encode uses the typed changes. Neither uses code of Diff or `MarshalJSON`.
+    - alternative: the small copy | because: it did not find a planted bad hash
+18. Rule `i` is None for a message without static HTML. The contract gets four more example updates: a real fault (`bug-622.json`), extra data (rule `x6`), a table `S` with two entries, and an empty list.
+    - alternative: only the five updates | because: a constant None turns two of the lines green
+19. A fault in the browser leaves `Fault` empty and the page "wrong" until M4. A refusal is the message in the record of its action.
+
+**After M3b**
+
+20. M4 comes next, on local branches. The release of M0b to M3b and M1b come later, and before the work of M6 in handcar and tinkerdown.
+    - alternative: release after M3b, then M1b | because: the owner keeps all work local for now
+
+## Files to modify
+
+| Repo | Files | Decisions |
 |---|---|---|
-| `<ul>{{range .A}}…{{end}}</ul>` | the list takes the place of its parent | the parent has one slot with no list |
+| core | `mount.go`, `action.go` | 2 to 6, 8 |
+| core | `page.go`, `template.go`, about 30 root tests that call `page.Update` | 5, 8, 9 |
+| core | `pubsub/redis.go`, `pubsub/types.go`, `docs/references/pubsub.md` | 8 |
+| core | `internal/send/encode.go` (new?), `internal/send/json.go`, `internal/send/statics.go`, `internal/build/types.go`, `internal/keys/hash.go` | 9, 11 |
+| core | `internal/diff/list.go`, `compare.go`, `transition.go`, `payload.go`, `rules.go`, `helpers_compare.go`, `internal/parse/list.go` | 10 to 15 |
+| core | `inspect_check.go` (new?), `internal/send/apply.go` (new?), `inspect_record.go`, `inspect/recorder.go`, `inspect/browser.go`, `inspect/lines.go`, `inspect/stages.json`, `inspect/exampleapp/data/` | 14, 16 to 19 |
+| core | `docs/design/update-flow.md`, `update-flow-details.md`, `CODE_STRUCTURE.md`, `docs/references/api-reference.md`, `docs/specifications/tree-update-specification.md`, `CHANGELOG.md` | all |
+| client | `livetemplate-client.ts`, `state/form-lifecycle-manager.ts`, `dom/loading-indicator.ts` | 5, 7 |
+| lvt | `e2e/testdata/e2e/todos/*.golden.json`, `e2e/wire_format_test.go`, `e2e/livetemplate_core_test.go`, `e2e/component_funcs_test.go`, `lvtpb/audit_m4_test.go` | 5, 9, 10 |
+| docs | `examples/update-readout/`, `content/guides/scaling.md`, `content/client/index.md`, `content/reference/client-attributes.md` | 5, 8, 9 |
 
-After M3b the list always has one slot of its own. The bugs #542, #555, #619 and #621 came from this.
+In M1b, tinkerdown passes `tree` of the message to `updateDOM`, which already expands table `S`. handcar's saved update payloads change.
 
-## Refactors
+## Assumptions to verify before building
 
-**core**
-- Remove the two cases in which a template body does not take one slot each: a list alone in its body, and a call that passes `.`. [M3a](m3a.md) already fixes each body's static HTML and slot count in Compile. This is the rest of design step 7, and it changes the wire.
-- Make each row key once, in Build, with one list of key attributes for server and client. This is the rest of design step 6. `internal/diff/helpers_keys.go` mostly goes.
-- Answer "does the browser have this static HTML?" in one function. Today 12 functions, 376 lines, answer it.
-- Send only the changed values of a changed row. [M2](m2.md) already makes one copy of the list rules, with the same bytes, and counts the bytes that did not change.
-- Make a slot value one of a closed set of kinds. A benchmark compares a sealed interface with a struct that has a kind field, and the owner chooses.
-- Add a build check that fails when a second function answers "does the browser have this static HTML?".
-- Give the record its own type, and write the function that applies a patch to it. Tests and dev mode check after each update that record plus patch equals the new tree. This is design step 8.
-- Generate the client's contract from Go. One Go file defines the list operations, the kinds of value, the reasons for giving up on a list and the key attributes. A command writes the TypeScript types and constants from it, and CI fails when the written file is old.
-- Warn when the client's version does not match core's. The first message carries the version that core names, and the browser console and the server log both say when they differ.
-- Name the rule that sends values that did not change (the line `reason of extra data`). M2 already keeps the full old tree with the record on, and splits the size of a message.
-- Give the patch its own type and encode it once. Today each update is encoded, decoded and encoded again. This is design step 9.
-- Build and send every message in one place. Today there are 6 copies in `mount.go`. A push then no longer looks like the reply to a form.
-- Let an update change the attributes of `<html>` and `<body>`. Today the live part starts inside `<body>`, and a change there sends nothing. The message needs a new field for it.
-- Delete `PublishGlobal`, `PublishToGroup` and `PublishToUser`. They render a page with the message in place of the app's state, and only tests call them.
-- Offer the same path to an app that has its own socket, so that it gets the same bytes as the live handler.
+- No app reads `lvt:updated`, `lvt:success`, `lvt:done`, `lvt:error` or `meta` after a push in a way that decision 5 breaks: search handcar, tinkerdown, docs, lvt and the other apps of the owner.
+- An Async result needs no `meta` to open its form, because the action already got its reply.
+- Client 0.39.8 applies an update of a row with only some of its values, and a push without `meta`. Run the new fixtures against it, not only against `fix-row-gap`.
 
-**client**
-- Read the new shape in the same release (`state/tree-renderer.ts`, `state/row-space.ts`, `state/range-dom-applier.ts`). The wire fixtures check it.
-- Build the new way to change a list here, and not in M4: a row that did not change becomes an empty marker, and the patch leaves that row alone. The fixed slots put a list inside a `{{template}}` call one level deeper, and today's fast path sees only top-level lists. Without this, handcar and the large table example get slow. The old path stays until M4.
-- Set the attributes of `<html>` and `<body>` from the new field.
-- Use the generated types and constants in place of the client's own copies. The key attributes are the first case: core knows eight today, and the client two (`data-key` and `data-lvt-key`). The full plan decides the one list for both sides.
+## Phases
 
-**lvt**
-- Add a test with an empty and a filled list for the data table and the searchable dropdown. No component template has a list alone in its parent, so their messages may not change.
-- The browser wire test reads core's patch type, if core exports it. Its own two walkers go (about 50 lines).
+### Phase 0: take the repair
 
-**handcar**
-- Move core and client together.
-- Put theme and mode on the `<body>` tag. One wrapper goes. The hidden element beside it holds the Escape key, and goes in M5.
-- Give three lists a real `data-key`: the markers and boxes in `htmlview.tmpl`, and the entries in `toc.tmpl`. Core takes their `data-id` as a key today, and the browser does not.
-- Write one part of the diff view the natural way again. Two kinds of row share a branch today, only to keep updates small.
+**Acceptance**
 
-**tinkerdown**
-- Send what the live handler sends, in place of the bare tree. The first message for a generated table of 200 rows falls from 173,612 bytes to about 19,000.
-- End a failed action with an error event. Today it ends with a success event.
-- Server and bundle move in one pull request.
+- [ ] `git merge-base --is-ancestor` shows that `m3a` has the repair commit of `main`.
+- [ ] `TestStuckBrowser*` and the upload tests of the repair pass on `m3a`, and so do all other core tests.
+- [ ] A list of the parts of `faults.patch` that the repair replaces: `internal/session/registry.go`, `slow_client_test.go`, `stuck_browser_test.go`.
 
-**docs**
-- Capture the printed server messages again, and fix one test that reads slots by number.
+**Learn**: —
 
-## Known bug, found 2026-12-20
+### Phase A: one reply for each action
 
-Fixed in core v0.39.10 (#628): `dispatchStreamMode` compares the item template of the old list (`rangeItemStatics`) with the new one and falls back when a non-empty list changes it. `TestRangeTemplateSwap` and lvt's `TestE2E_RangeTemplateSwap` cover it. The text below records the bug as found.
+**Audit**
 
-A list that changes to another row template, with the same keys and values, sends `{}`. In `GenerateRangeStreamOperations` the shape check compares each new row with the fingerprint of the old rows, but rows from Build carry no static HTML of their own, so the check never sees a new template. Run on v0.39.8 with `{{if .Grid}}{{range}}<b …>{{else}}{{range}}<i …>{{end}}{{end}}`: the second and third update are `{}`, and a later row change sends only `["u","2",{"1":"c"}]`. The differential path compares the list's own statics and is right. The fix is to keep the list's statics, or their fingerprint, in `RangeStreamState`. It needs a failing test first, and a benchmark, because this is the path of large lists.
+- [ ] The tests of `faults.patch` fail for each fault that is left after Phase 0.
+- [ ] A list of all calls of `sendTraced` and `sendUpdate`, each marked as reply or push.
+- [ ] A test posts a file, sends an action through the socket, and posts again. It shows if the kept HTTP page is behind (see Known gaps).
 
-## What it breaks
+**Implementation**: decisions 2 to 7.
 
-- **The wire.** A list alone in its parent changes shape. An old client on a new core shows wrong lists, so core and client are one release pair. Every app then moves both.
-- Rows keyed by `id` or `data-id` may fall back to a hash, if the list of key attributes gets shorter. tinkerdown's lists get `data-key` in M1b, for this reason.
-- Delete the raw push over Redis (`PublishGlobal`, `PublishToGroup`, `PublishToUser`), and then the lock of `Page`. No app uses it, topics replaced it, and it updates a page from the wrong state.
-- `Page.Update`, which was `ExecuteUpdates` before M3a, returns the whole message in place of the bare tree.
+**Acceptance**
 
-## Done when
+- [ ] `/simplify` on the diff.
+- [ ] `TestTemplateErrorAnswersTheAction`, `TestTemplateErrorKeepsAsyncWork`, `TestFailedUploadAction` and `TestRateLimitAnswerHasATree` pass. The first one also finds the Go error in the log and not in the message.
+- [ ] `TestCutUploadAnswersFailure` (new?): a file that did not arrive complete gives `success: false`.
+- [ ] `TestPushHasNoMeta` (new?): a push, an Async result and a stream event have no `meta`.
+- [ ] `TestLostHTTPAnswer`, `TestLostHTTPAnswerBeforeAWaitingPost`, `TestBrowserLeavesDuringAPost` and `TestReloadOverHTTPStartsANewPage` pass.
+- [ ] `TestHTMLAnswerDropsThePage` (new?): an HTML answer with errors, while a second post waits.
+- [ ] `TestErrorsIsAnObject` passes for each message with `meta`.
+- [ ] client: jest tests for status 500, a network error, a failed request of another element, `tree: null`, and a push during a waiting form. In each one, the typed text stays. After a failed request of the waiting form, `lvt:error` and `lvt:done` fire.
+- [ ] client 0.39.8 with a refusal, a push without `meta` and a failed upload: the same jest cases show what works and what needs the new client.
+- [ ] client: a jest test shows that an update without `meta` does not hide the loading bar of a running action.
+- [ ] `e2e/inspect`: in Chrome, a form with typed text opens after a template error, status 500, a network failure and the rate limit. It stays locked, with its text, when a push arrives first.
 
-- core: the random test of M1 runs with the dev-mode check on, and covers a lone list, `{{else}}` and lists in lists. No **Not true today** line is left under stages 1 to 6 of the design document.
-- core: one state gives the same bytes through the live handler and through the library call.
-- core and client: a CI step writes the generated TypeScript file again and fails when it differs from the one in the repo. The client holds no second list of key attributes: `grep -n 'KEY_ATTRIBUTES = ' utils/node-key.ts` finds nothing.
-- client: `npx jest wire-fixtures` passes on the fixtures that the core branch writes, and a list inside a `{{template}}` call skips its unchanged rows.
-- handcar: `make e2e` passes, and `BenchmarkDiffViewUpdate` is no slower.
-- tinkerdown: the first message for the 200-row table is under 25,000 bytes.
-- docs: `go test ./e2e -run TestReadingListOnLanding` passes with the new message on the landing page.
+**Learn**: —
 
-## Risk
+### Phase B: the raw push goes
 
-- **High: the order inside the milestone.** The new list path in the client lands before the fixed slots in core. Act: the client releases it first, on today's wire.
+**Audit**
 
-## Questions for you
+- [ ] `grep` finds no caller of the removed functions in the repos of [Files](#files-to-modify), handcar and tinkerdown.
+- [ ] A list of the tests in `pubsub/redis_test.go`: deleted, or moved to a group action.
 
-- Decided on 2026-12-20: the bug of two lists in one slot gets its own small release after M0 and before M0b, if the benchmark stays green. If it does not, the owner decides again.
-- Do you accept the wire change for a list that is alone in its parent?
+**Implementation**: decision 8.
+
+**Acceptance**
+
+- [ ] `/simplify` on the diff.
+- [ ] `go doc` finds none of the removed names, and `go test -race ./pubsub` passes against a real Redis with `Start()`.
+- [ ] `TestUpdateIsTheOnlyPath` and `TestPushDuringAsync` pass with a group action, 20 times with `-race`.
+- [ ] `go doc livetemplate.Page.Update` says that one goroutine at a time can call it, and that messages go in the same sequence.
+
+**Learn**: —
+
+### Phase C: one encoder, one message
+
+**Audit**
+
+- [ ] `TestWireFixtures` and the comparison with the old encoder pass before the change.
+
+**Implementation**: decision 9. The old encoder moves into the test.
+
+**Acceptance**
+
+- [ ] `/simplify` on the diff.
+- [ ] `TestWireFixtures` passes without `-update`.
+- [ ] `TestEncodeRandom` passes: random trees with more than 10 slots, bad UTF-8 and equal static HTML in different arrays.
+- [ ] The root tests with the old encoder beside the new one find no difference (`LVT_ORACLE=1`).
+- [ ] `TestOneMessage` (new?): after the first message, `Page.Update` and a push of the live handler write the same bytes for one state.
+- [ ] `TestEncodeAllocs` (new?): at most 5 allocations for the first page of 1,000 rows.
+
+**Learn**: —
+
+### Phase D: only the changed values
+
+**Audit**
+
+- [ ] The saved messages that change are only these: 3 of 27 wire fixtures, 7 cases of `TestCompare`, one message of `TestSpecificationCompliance`, `TestStreamMode_FullDynamicsMapInvariant`, `TestTransitionToStreamMode_HomogeneousFires`, the lvt goldens, and update 3 of the example app.
+- [ ] `TestShrunkListIsNotEmpty` fails before the change.
+
+**Implementation**: decisions 10 to 15. The memory limits of `TestRangeRetainedMemory_LegacyVsStream` go from 4.0 and 5.0 to 3.0 and 3.8. The recording of the example app is made again in Chrome.
+
+**Acceptance**
+
+- [ ] `/simplify` on the diff.
+- [ ] `TestShrunkListIsNotEmpty` passes, and `TestLastRowGoes` still passes for 22 forms of a list.
+- [ ] `TestSmallIsAsFull` passes: the message from the small copy is the message from the full rows, except for a list with a repeated key.
+- [ ] `TestSameKeyOtherRow` (new?): a list with hash keys goes in full when a key stays and its row differs.
+- [ ] `TestHashesOfDiffAreKept` (new?): an unchanged list keeps its old arrays, and a list that changes its kind of key gets new ones.
+- [ ] `TestDiffAllocs` (new?): at most 40 allocations in Diff and Retain for one changed value in 1,000 rows.
+- [ ] `TestNoHashLeaves` (new?): two processes write the same messages and the same records for the same updates.
+- [ ] `inspect/stages.json` and `internal/diff/rules.go` have no rule `j2`.
+- [ ] `TestFuzzUpdateParity` passes with 4,000 cases on four seeds.
+- [ ] client: `npx jest wire-fixtures` passes with `LIVETEMPLATE_FIXTURES_REQUIRED=1`, on `m3b` and on 0.39.8.
+- [ ] `TestOpenPageMemory` (new?): an open page with 1,000 rows of four texts keeps at most 70 KB. The table of `BenchmarkWideTableAction` without a `data-key` keeps at most 20 KB.
+- [ ] `TestChangedValueIsSmall` (new?): one changed value in the list of `BenchmarkRangeDiff_Stream/Update/1000` is at most 40 bytes.
+
+**Learn**: —
+
+### Phase E: the checks
+
+**Audit**
+
+- [ ] Each of the [13 planted faults](#planted-faults) still applies to the code.
+
+**Implementation**: decisions 16 to 19. `Build` notes rules `n` and `k` when it makes the list. The recording and `answers.json` are made again, and the owner sees each answer that changes (updates 2 and 4: rule `i` is None).
+
+**Acceptance**
+
+- [ ] `/simplify` on the diff.
+- [ ] `TestInspectServerLines`: 28 server lines are green.
+- [ ] `TestApplyFixtures` and `TestApplyRandom` pass: old tree plus message is the new tree, for 27 fixtures and 5,000 random cases.
+- [ ] `TestPlantedFaults` (new?): each fault turns its line, fixture or random case red.
+- [ ] `TestJudgeCatchesLostValue` passes with the four new examples of decision 18.
+- [ ] `TestChecksAfterTheWrite` (new?): the browser gets the bytes while a slow check still runs, and the record is complete only after the check.
+- [ ] A jest or Chrome test plants a fault in the browser: `Fault` is empty, and the page is "wrong".
+- [ ] `TestInspectErrors`: the record of a refused action has the refusal, and a push with a template error says that core sent nothing.
+- [ ] `TestInspectOffSendsSameBytes` passes, and the allocations with the log off do not change.
+- [ ] `TestContract` in `e2e/inspect`: the page of the tool shows "34 of 52 lines are green".
+
+**Learn**: —
+
+### Phase F: all suites, the speed, the docs
+
+**Acceptance**
+
+- [ ] `/simplify` on the full diff.
+- [ ] All tests of core, client, lvt, `lvtpb` and docs pass on the local branches, browser suites included.
+- [ ] The first message of the 200-row table in a copy of tinkerdown is less than 25,000 bytes.
+- [ ] 48 benchmarks, `m3a` against `m3b`, six runs in turns: `benchstat` shows no growth of B/op or allocs/op. Growth of sec/op stays below 5%, or has p ≥ 0.05. `TestOpenPageMemory` judges the kept memory.
+- [ ] In `update-flow-details.md`, each "Not true today" line under Build, Diff, Encode and Retain is gone, except five. M4 owns the key made twice, the two forms of a list and the key attributes. The bytes `\u003c` and the record that moves before Send stay.
+- [ ] `details/m4.md` and `details/m5.md` list the gaps below, and `details/m5.md` no longer lists what Phase A did.
+
+**Learn**: —
+
+### Phase G: land it
+
+- [ ] The owner approves the merge and the releases of M0b to M3b.
+- [ ] Client first, then core, then lvt on the same day.
+
+## Constraints
+
+- No push, pull request or release until the owner says so.
+- The bytes of a message change only in Phase A (replies), Phase C (`Page.Update`) and Phase D (rows). Each commit says which saved messages it changes.
+- The seeded hashes never go into Redis, a record or a message.
+- With the log off, an update does no work for the tool.
+- One heavy job at a time, through `heavy`. A commit runs the tests of its own repo, and the browser suites of lvt and docs run once, in Phase F.
+- The always-on copy of the tool stays on branch `m0b`.
+
+## Known gaps
+
+M5 owns these:
+
+- Without a WebSocket, a small reply can get lost with no error on the server. In a trial, the server saw the end of the connection in 3 to 27 of 40 runs.
+- Without a WebSocket, all tabs of one browser share the kept page. A change in one tab can be missing in the other.
+- A page with a WebSocket still posts a file over HTTP. The two copies on the server do not know each other.
+- The client opens a waiting form for each message with `meta`, and does not compare the action. Thus, the reply to an upload, to a typed text or to a refused ping can open a form too early.
+- A template error in a push is only logged.
+
+M4 owns this: the client puts a row without an end tag in the wrong place when text follows the list.
+
+No step owns these: a list whose rows have different shapes, or a list in its rows, keeps the full rows if it has a `data-key` (798 KB and 267 KB in the trial). A small list with a repeated key goes in full at each update.
+
+## Contract
+
+| Message of the server | `tree` | `meta` |
+|---|---|---|
+| First tree | full | `success: true`, `errors: {}`, capabilities |
+| Reply to an action or an upload | the changes | `success`, `errors` by field, `action` |
+| Refusal | `{}` | `success: false`, `errors: {"_general": text}` and `action`, or `errors: {"_rate_limit": text}` without `action` |
+| Push, Async result, stream event | the changes | none |
+
+The rules that change in `inspect/stages.json`. List `q` has the sequence `q1`, `q2`, `q3`, `q4`, `q5`:
+
+| ID | When | Then |
+|---|---|---|
+| `j1` | A row changed | Send only the values that changed |
+| `q2` | The keys are hashes of the rows | Yes: keep the key and one hash of each row |
+| `q5` | None of these | Yes: keep the key and a hash of each text, and the form of one row |
+| `p0` | The template returns an error | Keep the old copy, and send a refusal if this is a reply |
+
+### Planted faults
+
+| Fault | Where | What must go red |
+|---|---|---|
+| No new order when a row is gone | `orderRows` | check of Diff |
+| Two texts of one length are equal | `DeepEqual` | check of Diff |
+| An update of a row leaves out slot 3 | `allValues` | check of Diff |
+| No row is removed | `removeRows` | check of Diff |
+| The hash of a row skips its last slot | `internal/keys/hash.go` | fixtures |
+| A row goes after the wrong row | `addRows` | fixtures |
+| Encode loses slot 1 | `Page.encode` | check of Encode |
+| The encoder loses slot 2 | `TreeNode.MarshalJSON` | check of Encode |
+| Each part gets number 0 in table `S` | `InternStatics` | random test |
+| HTML that occurs one time goes into `S` | `InternStatics` | rules `i` |
+| Build loses the rows of a list | `recorder.endList` | rules `n` |
+| No key is one value | `internal/parse/keys.go` | rules `k` |
+| No list becomes small | `keepRule` | reason of extra data |
+
+Phases C and D replace some of these functions. The fault then moves to the new function.
+
+## Risks
+
+- **High: a push without `meta` changes what an app sees.** `lvt:updated` then has no `success`. Act: the search in Assumptions comes first. If an app needs it, decision 5 goes back to the owner.
+- **High: a check that is always green.** The two checks passed in all five example updates of the trial. Act: Phase E starts with the planted faults, and a line turns green only with a fault that makes it red.
+- **Medium: `mount.go` changed in the repair on `main` and in M3a.** Act: Phase 0 is a step of its own, with all core tests.
