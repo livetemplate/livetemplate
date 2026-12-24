@@ -266,7 +266,7 @@ The number in brackets is the decision. The letter is the phase. The code of the
 - [x] Ten rounds in turns on a quiet machine, option off: `m2`, `m3a`, and `m2` again as a control. No update benchmark is slower than the control, also with `GOMAXPROCS=1`. `CompositeUpdate` has at most 88 allocations (96 on `m2`, 83 after Phase D).
   - None of the 48 benchmarks is slower than `m2`. With 8 cores, 46 are faster and two show no clear difference. With 1 core, all are faster. Most updates take 15 to 40% less time. The control differs from `m2` by at most 6%.
   - `CompositeUpdate` has 83 allocations.
-- [ ] `scripts/bench_gate.py` prints `status=pass`. It prints `warn`, because an upload has 129 allocations and the saved baseline has 113. `m2` has 136. [Issue #606](https://github.com/livetemplate/livetemplate/issues/606) has the same warning for `main`.
+- [ ] `scripts/bench_gate.py` prints `status=pass`. It prints `warn`, because an upload has 129 allocations and the saved baseline has 113. `m2` has 136. [Issue #606](https://github.com/livetemplate/livetemplate/issues/606) has the same warning for `main`. `Upload_Preview` is over the limit too, with 21 allocations and not 19. The saved baseline is from 2026-07-30.
 - **Learn:**
   - The review of the diff found a real fault. Discovery looked for the caller of `New` by a count of the calls between them, and Phase F put one more call there. `New` then searched the folder of the library and not of the app. No test in core could see it, because the tests are in the folder of the library. `New` now finds its caller, and `TestNewFindsTemplatesBesideCaller` calls it from another package.
   - The new test of the search order found an older fault. If the folder of the source is not on the machine, such as in a container, `New` gave an error and did not try `./templates`. The released core has this fault. It is repaired here.
@@ -279,7 +279,12 @@ The number in brackets is the decision. The letter is the phase. The code of the
   - For the new functions, tinkerdown gets 6 lines and loses 11, with a file system in memory. handcar changes only in two test files.
 
 **Phase G: land it.** It starts when the owner says that work goes to GitHub again. M0b, M1, M2 and M1b must be in main first. Then these repos move to the new release:
-- [ ] Before the core release: an lvt release whose `single` kit names the version of core in `go.mod.tmpl`. Today it has `latest`, so a new app of the released lvt gets the new core and does not compile, because its handlers call `Clone` and `ParseFiles`.
+- [ ] A new app of the released lvt still compiles after the release of core. Three ways bring the new core into such an app, and its handlers call `Clone` and `ParseFiles`:
+  - The kits `single` and `simple` have `livetemplate latest` in `go.mod.tmpl`.
+  - `lvt gen auth` runs `go get github.com/livetemplate/lvt@latest`, and that lvt names a version of core. This also changes an app of the kit `multi`.
+  - `go mod tidy` takes the latest `lvt/testing` and `lvt/components` for a generated app.
+
+  Before the core release, an lvt release must write its own version and the version of core at these three places. Or the owner accepts that an older lvt makes an app that does not compile, until the user updates lvt.
 - [ ] lvt and docs: `go.mod` names the new release. Until then, the tests of lvt with the tags `browser` and `http`, `lvtpb` and the docs example `update-readout` compile only with the local core.
 - [ ] handcar: `grep -rn 'index \$.KeyHint' templates` finds nothing, the five early returns are gone, and no HTML golden changed. `tmpl_render_golden_test.go` and `tmpl_update_test.go` make their updates with `NewPage`.
 - [ ] tinkerdown: `grep -n 'getComponentFuncs' internal/server/websocket.go` finds nothing. 10 connections compile a block one time. A broken block shows its error on the page. The two calls of `ExecuteUpdates` in that file use a `Page`.
@@ -387,7 +392,7 @@ For all other templates, each message is the same, byte for byte.
 
 - **High: an app stops on an error that was an empty place before.** Act: the check of names in `Handle`, the search of all apps, and the owner's answer to decision 10.
 - **High: a new Go version changes how `text/template` writes.** Act: the probe in Compile stops the app at the start, and a CI job runs on the next Go version.
-- **Medium: a long list builds on one core now.** Rows were built in parallel from 256 rows. The trial was faster on all pages, for example 94 ms and not 109 ms for 10,000 rows. Act: the benchmark of Phase F, and stop for the owner if one page is slower. Result: no page is slower. With 8 cores, 1,000 rows take 12.7 ms and took 15.9 ms, and `WideTableAction` takes 11.2 ms and took 15.0 ms.
+- **Medium: a long list builds on one core now.** Rows were built in parallel from 256 rows. The trial was faster on all pages, for example 94 ms and not 109 ms for 10,000 rows. Act: the benchmark of Phase F, and stop for the owner if one page is slower. Result: no page is slower. With 8 cores, a chat of 10,000 messages takes 82 ms and took 108 ms, and `WideTableAction` takes 11.2 ms and took 15.0 ms. A document of 100 files with 500 lines takes 430 ms and took 514 ms.
 - **Medium: `New` and the first `Handle` compile.** With handcar's templates, `New` takes 315 ms and took 238 ms, and `New` with `Handle` takes 420 ms and took 229 ms. `m2` did a part of this work at the first update. From the start to the second update, handcar takes 450 ms and took 388 ms. This happens one time, when the app starts. Act: `TestOneProgramForEachType`.
 - **Medium: four branches stand on each other, and main moves.** Act: rebase at the start of each phase, and ask the owner about a release at the end of M3a.
 
