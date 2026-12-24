@@ -154,8 +154,8 @@ func TestTopic_Phase2_CrossInstanceRoundTripVsGroupAction(t *testing.T) {
 		t.Fatalf("RegisterGroupActionHandler: %v", err)
 	}
 	// The single pump must be running for either handler to fire.
-	if err := bB.Subscribe(func(*pubsub.BroadcastMessage) error { return nil }); err != nil {
-		t.Fatalf("Subscribe: %v", err)
+	if err := bB.Start(); err != nil {
+		t.Fatalf("Start: %v", err)
 	}
 	if err := bB.SubscribeToTopicChannel("lat/topic"); err != nil {
 		t.Fatalf("SubscribeToTopicChannel: %v", err)

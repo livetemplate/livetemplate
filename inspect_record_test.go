@@ -219,17 +219,11 @@ func TestInspectErrors(t *testing.T) {
 		t.Errorf("after an error, slot 0 has the rules %v", got)
 	}
 
-	// A function of OnRecord can be slow, so it does not hold the page.
+	// An update without a message calls OnRecord too.
 	own := inspect.NewRecorder(inspect.Info{}, nil)
 	page := Must(New("page", WithInspect(own), WithFuncs(bad), WithParseText(`<p>{{check .}}</p>`))).NewPage()
 	calls := 0
-	own.OnRecord(func(inspect.Record) {
-		if calls++; !page.mu.TryLock() {
-			t.Error("the page is locked during OnRecord")
-			return
-		}
-		page.mu.Unlock()
-	})
+	own.OnRecord(func(inspect.Record) { calls++ })
 	_, _ = page.Update(io.Discard, true), page.Update(io.Discard, false)
 	if calls != 2 {
 		t.Errorf("OnRecord got %d records, want 2", calls)

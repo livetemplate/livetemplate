@@ -757,7 +757,7 @@ Built-in: `NewSessionStoreHealthChecker(store)`, `NewRedisHealthChecker(store)`.
 
 ## PubSub (Cross-Instance Peer Fan-Out)
 
-Package `pubsub` provides cross-instance messaging for horizontally scaled deployments. See the [PubSub Reference](pubsub.md) for the complete API including `Broadcaster`, `DynamicSubscriber`, the `livetemplate:broadcast:*` channel namespace, channel schema, and subscription lifecycle.
+Package `pubsub` provides cross-instance messaging for horizontally scaled deployments. See the [PubSub Reference](pubsub.md) for the complete API including `Broadcaster`, `DynamicSubscriber`, the Redis channels, and subscription lifecycle.
 
 ---
 

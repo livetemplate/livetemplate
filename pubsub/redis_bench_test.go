@@ -49,8 +49,8 @@ func newRelayPair(tb testing.TB, addr, topic string) (brA *RedisBroadcaster, hit
 		tb.Fatalf("RegisterTopicActionHandler: %v", err)
 	}
 	// The pump must be running for the topic handler to fire.
-	if err := brB.Subscribe(func(*BroadcastMessage) error { return nil }); err != nil {
-		tb.Fatalf("Subscribe: %v", err)
+	if err := brB.Start(); err != nil {
+		tb.Fatalf("Start: %v", err)
 	}
 	if err := brB.SubscribeToTopicChannel(topic); err != nil {
 		tb.Fatalf("SubscribeToTopicChannel: %v", err)

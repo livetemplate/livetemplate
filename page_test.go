@@ -116,11 +116,7 @@ func TestUpdateIsTheOnlyPath(t *testing.T) {
 		acting.send(t, "show", map[string]any{"step": i})
 		got["action"] = append(got["action"], acting.next(t, "the action")["tree"].(map[string]any))
 
-		payload, err := json.Marshal(steps[i])
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := h.handlePubSubMessage(&pubsub.BroadcastMessage{Scope: pubsub.ScopeGroup, GroupID: "push", Payload: payload}); err != nil {
+		if err := h.handleGroupActionMessage(&pubsub.GroupActionMessage{GroupID: "push", Action: "show", Data: map[string]any{"step": i}}); err != nil {
 			t.Fatal(err)
 		}
 		got["push"] = append(got["push"], pushed.next(t, "the push")["tree"].(map[string]any))
@@ -237,21 +233,17 @@ func TestIdlePageKeepsNoRows(t *testing.T) {
 	}
 }
 
-// TestPushDuringAsync: a push over Redis updates the page while an action starts
-// Async work on it. It needs -race.
+// TestPushDuringAsync: actions from another server arrive while an action starts
+// Async work on the page. The page has no lock, so this test needs -race.
 func TestPushDuringAsync(t *testing.T) {
-	srv, _, h := setupTopicServerH(t, stepController{}, AsState(&stepState{}), stepPage, WithAuthenticator(headerGroupAuth{}), WithMessageRateLimit(0, 0))
-	tab := openTab(t, srv, "/", "async")
-	payload, err := json.Marshal(steps[0])
-	if err != nil {
-		t.Fatal(err)
-	}
 	const rounds = 30
+	srv, _, h := setupTopicServerH(t, stepController{}, AsState(&stepState{}), stepPage, WithAuthenticator(headerGroupAuth{}), WithMessageRateLimit(0, 0), WithDispatchBufferSize(3*rounds))
+	tab := openTab(t, srv, "/", "async")
 	pushed := make(chan error, 1)
 	go func() {
 		var err error
 		for range rounds {
-			err = errors.Join(err, h.(*liveHandler).handlePubSubMessage(&pubsub.BroadcastMessage{Scope: pubsub.ScopeGroup, GroupID: "async", Payload: payload}))
+			err = errors.Join(err, h.(*liveHandler).handleGroupActionMessage(&pubsub.GroupActionMessage{GroupID: "async", Action: "show", Data: map[string]any{"step": 0}}))
 		}
 		pushed <- err
 	}()

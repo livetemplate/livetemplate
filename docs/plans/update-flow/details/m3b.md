@@ -6,13 +6,13 @@ A line is one row of the [contract](m0b.md#contract). A push is an update that n
 
 ## State
 
-Done: the audit of the brief, five trials, Phase 0 and Phase A (2026-12-24). The owner decided 1, 10 and 20 on 2026-12-24. Next: Phase B.
+Done: the audit of the brief, five trials, and Phases 0, A and B (2026-12-24). The owner decided 1, 10 and 20 on 2026-12-24. Next: Phase C.
 
 | Phase | What | Repos | Lines | Status |
 |---|---|---|---|---|
 | 0 | The repair of the stuck browser and the cut uploads goes from `main` into `m3a` | core | 0 | ☑ |
 | A | One reply for each action, and a right copy without a WebSocket | core, client | 0 | ☑ |
-| B | The raw push over Redis goes | core, docs | 0 | ☐ |
+| B | The raw push over Redis goes | core, docs | 0 | ☑ |
 | C | One encoder, and one message for all apps | core, lvt, docs | 0 | ☐ |
 | D | Only the changed values of a row | core, client, lvt | 0 | ☐ |
 | E | The checks of Diff and Encode, the rules of Build and Encode | core | 7 | ☐ |
@@ -162,19 +162,24 @@ In M1b, tinkerdown passes `tree` of the message to `updateDOM`, which already ex
 
 **Audit**
 
-- [ ] `grep` finds no caller of the removed functions in the repos of [Files](#files-to-modify), handcar and tinkerdown.
-- [ ] A list of the tests in `pubsub/redis_test.go`: deleted, or moved to a group action.
+- [x] `grep` finds no caller of the removed functions in the repos of [Files](#files-to-modify), handcar and tinkerdown. Only core itself, its docs and `scaling.md` in docs named them.
+- [x] The tests in `pubsub/redis_test.go`. Deleted, because their method is gone or a second test does the same: `PublishGlobal`, `PublishToGroup`, `PublishToUser`, `SubscribeAndReceive`, `GroupBroadcast`, `UserBroadcast`. All others now use a group action or a user action. New: `Start`, `CloseStopsStart`.
 
 **Implementation**: decision 8.
 
 **Acceptance**
 
-- [ ] `/simplify` on the diff.
-- [ ] `go doc` finds none of the removed names, and `go test -race ./pubsub` passes against a real Redis with `Start()`.
-- [ ] `TestUpdateIsTheOnlyPath` and `TestPushDuringAsync` pass with a group action, 20 times with `-race`.
-- [ ] `go doc livetemplate.Page.Update` says that one goroutine at a time can call it, and that messages go in the same sequence.
+- [x] `/simplify` on the diff: three reviewers, for cleanup, concurrency, and tests with docs.
+- [x] `go doc` finds none of the removed names, and `go test -race ./pubsub` passes against a real Redis with `Start()`.
+- [x] `TestUpdateIsTheOnlyPath` and `TestPushDuringAsync` pass with a group action, 20 times with `-race`.
+- [x] `go doc livetemplate.Page.Update` says that one goroutine at a time can call it, and that messages go in the same sequence.
 
-**Learn**: —
+**Learn**
+
+- The global channel had a second job: its answer showed that Redis works, and a ring client panics without a channel. `Start` subscribes to `livetemplate:start` for this, and nobody writes to it.
+- `Close` did not stop a `Start` that waits for a Redis without an answer. go-redis reads only the deadline of a context, not its cancel. `TestRedisBroadcaster_CloseStopsStart` failed before the repair.
+- A broadcaster with `GroupActionSubscriber` and without `DynamicSubscriber` got no group actions. The two are now independent.
+- `pubsub.md` was wrong in four places before this phase: it named functions that are gone, said that nobody unsubscribes, and gave the wrong direction and the wrong timeout for a failed start.
 
 ### Phase C: one encoder, one message
 

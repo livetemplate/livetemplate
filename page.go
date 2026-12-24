@@ -6,8 +6,6 @@ import (
 	"html"
 	"io"
 	"strings"
-	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/livetemplate/livetemplate/internal/build"
@@ -26,9 +24,8 @@ type treeNode = build.TreeNode
 type Page struct {
 	template *Template
 	uploads  uploadRegistry
-	pending  atomic.Bool // an Async call still runs, see .lvt.Pending
+	pending  bool // an Async call still runs, see .lvt.Pending
 
-	mu       sync.Mutex      // a push over Redis runs in a goroutine of its own
 	copy     *treeNode       // the tree that the browser shows; nil before the first update
 	copyJSON json.RawMessage // WithInspect only: copy with all its rows
 	title    *string         // the title that the browser shows; nil before the first update
@@ -44,7 +41,10 @@ func (t *Template) NewPage() *Page { return &Page{template: t} }
 //
 // If the template returns an error, Update writes nothing and the next message
 // has all changes. If w returns an error, the browser missed a message: make a
-// new Page. A template cannot call Update of its own page.
+// new Page.
+//
+// Only one goroutine at a time can call Update, and the messages must go to the
+// browser in the same sequence. A template cannot call Update of its own page.
 func (p *Page) Update(w io.Writer, state any, messages ...map[string]string) error {
 	tr := newTrace(p.template, "", "Update")
 	message, err := p.update(state, optional(messages), onlyTree, tr)
@@ -61,11 +61,9 @@ var onlyTree = new(ResponseMetadata)
 // reply is what the browser learns about its action, and nil for a push, which
 // answers no action. tr is nil without WithInspect.
 func (p *Page) update(state any, messages map[string]string, reply *ResponseMetadata, tr *updateTrace) ([]byte, error) {
-	defer tr.end() // after the unlock, because a function of OnRecord can be slow
-	p.mu.Lock()
-	defer p.mu.Unlock()
+	defer tr.end()
 
-	data := p.template.data(state, messages, p.uploads, p.pending.Load())
+	data := p.template.data(state, messages, p.uploads, p.pending)
 	built, err := p.build(data, tr)
 	if tr != nil {
 		tr.reads(data, p.template.program.Names())

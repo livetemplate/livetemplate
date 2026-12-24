@@ -20,33 +20,23 @@ var _ GroupActionSubscriber = (*RedisBroadcaster)(nil)
 var _ TopicActionBroadcaster = (*RedisBroadcaster)(nil)
 var _ TopicChannelSubscriber = (*RedisBroadcaster)(nil)
 
-// Redis channel schema:
-// livetemplate:broadcast:global           -> Global broadcasts (all instances, all connections)
-// livetemplate:broadcast:group:{groupID}  -> Group-specific broadcasts
-// livetemplate:broadcast:user:{userID}    -> User-specific broadcasts
-
+// The names of the Redis channels.
 const (
-	channelGlobal       = "livetemplate:broadcast:global"
-	channelGroup        = "livetemplate:broadcast:group:"
-	channelUser         = "livetemplate:broadcast:user:"
+	channelStart        = "livetemplate:start"              // Nobody writes here. Its answer shows that Redis works, before a user or group subscribes
 	channelServerAction = "livetemplate:action:user:"       // Server-initiated actions channel
 	channelGroupAction  = "livetemplate:groupaction:group:" // Group-scoped broadcast actions channel
 	channelTopic        = "livetemplate:topic:"             // Pub/sub topic actions channel (exact SUBSCRIBE; Phase 3 adds PSUBSCRIBE)
 )
 
-// RedisBroadcaster implements distributed broadcasting using Redis Pub/Sub.
-//
-// Features:
-// - Publishes messages to Redis channels for cross-instance distribution
-// - Subscribes to channels and fans out messages to local connections
-// - Local-first optimization: skips Redis for same-instance broadcasts
-// - Automatic reconnection on Redis failures
-// - Metrics for broadcast latency tracking
+// RedisBroadcaster sends actions to the other instances of an app, and gets
+// theirs, over Redis Pub/Sub. It ignores its own messages, because an instance
+// runs an action for its own connections before it publishes. If the connection
+// to Redis stops, it connects again and subscribes to the same channels.
 type RedisBroadcaster struct {
 	client              redis.UniversalClient
 	pubsub              *redis.PubSub
 	instanceID          string
-	handler             MessageHandler
+	started             bool
 	serverActionHandler ServerActionHandler
 	groupActionHandler  GroupActionHandler
 	topicActionHandler  GroupActionHandler // topic messages reuse the GroupActionMessage envelope + handler signature
@@ -137,7 +127,9 @@ func WithReconnectDelay(delay time.Duration) RedisBroadcasterOption {
 
 // NewRedisBroadcaster creates a new Redis-backed broadcaster.
 //
-// The client parameter can be any redis.UniversalClient (single-node, cluster, ring, sentinel).
+// The client parameter can be any redis.UniversalClient (single-node, cluster,
+// sentinel). Of a ring, only one with a single server works, because all
+// subscriptions use one connection.
 //
 // Example:
 //
@@ -165,63 +157,6 @@ func NewRedisBroadcaster(client redis.UniversalClient, opts ...RedisBroadcasterO
 	}
 
 	return b
-}
-
-// PublishGlobal publishes a message to all instances.
-//
-// The message will be received by all instances and fanned out to all their local connections.
-func (b *RedisBroadcaster) PublishGlobal(payload []byte) error {
-	msg := &BroadcastMessage{
-		Type:       "broadcast",
-		Scope:      ScopeGlobal,
-		Payload:    payload,
-		Timestamp:  time.Now(),
-		InstanceID: b.instanceID,
-	}
-
-	return b.publishJSON(channelGlobal, msg)
-}
-
-// PublishToGroup publishes a message to all instances for a specific group.
-//
-// The message will be received by all instances and fanned out to connections in the target group.
-func (b *RedisBroadcaster) PublishToGroup(groupID string, payload []byte) error {
-	if groupID == "" {
-		return fmt.Errorf("groupID cannot be empty")
-	}
-
-	msg := &BroadcastMessage{
-		Type:       "broadcast",
-		Scope:      ScopeGroup,
-		GroupID:    groupID,
-		Payload:    payload,
-		Timestamp:  time.Now(),
-		InstanceID: b.instanceID,
-	}
-
-	channel := channelGroup + groupID
-	return b.publishJSON(channel, msg)
-}
-
-// PublishToUser publishes a message to all instances for a specific user.
-//
-// The message will be received by all instances and fanned out to connections for the target user.
-func (b *RedisBroadcaster) PublishToUser(userID string, payload []byte) error {
-	if userID == "" {
-		return fmt.Errorf("userID cannot be empty")
-	}
-
-	msg := &BroadcastMessage{
-		Type:       "broadcast",
-		Scope:      ScopeUser,
-		UserID:     userID,
-		Payload:    payload,
-		Timestamp:  time.Now(),
-		InstanceID: b.instanceID,
-	}
-
-	channel := channelUser + userID
-	return b.publishJSON(channel, msg)
 }
 
 // PublishServerAction publishes a server-initiated action to all instances for a user.
@@ -273,52 +208,50 @@ func (b *RedisBroadcaster) publishJSON(channel string, msg interface{}) error {
 	return nil
 }
 
-// Subscribe starts listening for broadcast messages.
+// Start opens the connection to Redis and handles the messages that arrive. Call
+// it before the first SubscribeTo method.
 //
-// The handler will be called for each received message and should fan out
-// the message to relevant local connections.
-//
-// Subscribe confirms the Redis subscription (blocking until Redis responds),
-// then starts a background goroutine for message processing and returns.
-// If Redis is unreachable and the client has no DialTimeout configured,
-// this blocks indefinitely. Always configure a DialTimeout on the Redis client.
-func (b *RedisBroadcaster) Subscribe(handler MessageHandler) error {
-	if handler == nil {
-		return fmt.Errorf("handler cannot be nil")
-	}
-
+// If Redis is unreachable, Start returns an error after the DialTimeout of the
+// client, which is 5 seconds by default. If Redis accepts the connection and then
+// gives no answer, Start waits until Close.
+func (b *RedisBroadcaster) Start() error {
 	b.mu.Lock()
-	if b.handler != nil {
+	if b.started {
 		b.mu.Unlock()
-		return fmt.Errorf("already subscribed")
+		return fmt.Errorf("already started")
 	}
-	b.handler = handler
-
-	// Subscribe to global channel (all broadcasts)
-	// Individual group/user channels will be subscribed dynamically as needed
-	b.pubsub = b.client.Subscribe(b.ctx, channelGlobal)
+	b.started = true
 	b.mu.Unlock()
 
-	// Wait for subscription confirmation
-	if _, err := b.pubsub.Receive(b.ctx); err != nil {
-		b.mu.Lock()
-		_ = b.pubsub.Close()
-		b.pubsub = nil
-		b.handler = nil
-		b.mu.Unlock()
-		return fmt.Errorf("failed to subscribe: %w", err)
+	ps, err := b.open() // without the lock, so that Close can stop it
+
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if err != nil {
+		b.started = false
+		return fmt.Errorf("failed to start: %w", err)
 	}
-
-	slog.Info("Subscribed to channel",
-		slog.String("component", "redis_broadcaster"),
-		slog.String("channel", channelGlobal),
-		slog.String("instance_id", b.instanceID))
-
-	// Start message processing goroutine
+	if b.closed {
+		_ = ps.Close()
+		return fmt.Errorf("broadcaster is closed")
+	}
+	b.pubsub = ps
 	b.wg.Add(1)
-	go b.processMessages()
-
+	go b.processMessages(ps.ChannelWithSubscriptions())
 	return nil
+}
+
+// open connects to Redis, subscribes to channels and waits for the first answer.
+func (b *RedisBroadcaster) open(channels ...string) (*redis.PubSub, error) {
+	ps := b.client.Subscribe(b.ctx, append([]string{channelStart}, channels...)...)
+	// A context without a deadline does not stop a read that waits.
+	stop := context.AfterFunc(b.ctx, func() { _ = ps.Close() })
+	defer stop()
+	if _, err := ps.Receive(b.ctx); err != nil {
+		_ = ps.Close()
+		return nil, err
+	}
+	return ps, nil
 }
 
 // RegisterServerActionHandler starts listening for server action messages.
@@ -350,22 +283,6 @@ func (b *RedisBroadcaster) SubscribeToServerAction(userID string) error {
 		return fmt.Errorf("userID cannot be empty")
 	}
 	return b.subscribeTo(channelServerAction+userID, "server action", subExact)
-}
-
-// SubscribeToGroup subscribes to broadcasts for a specific group.
-func (b *RedisBroadcaster) SubscribeToGroup(groupID string) error {
-	if groupID == "" {
-		return fmt.Errorf("groupID cannot be empty")
-	}
-	return b.subscribeTo(channelGroup+groupID, "group", subExact)
-}
-
-// SubscribeToUser subscribes to broadcasts for a specific user.
-func (b *RedisBroadcaster) SubscribeToUser(userID string) error {
-	if userID == "" {
-		return fmt.Errorf("userID cannot be empty")
-	}
-	return b.subscribeTo(channelUser+userID, "user", subExact)
 }
 
 // PublishGroupAction publishes a group-scoped action to all instances.
@@ -513,7 +430,7 @@ func (b *RedisBroadcaster) UnsubscribeFromTopicPattern(pattern string) error {
 // network call. Production code leaves this nil.
 //
 // Access is mutex-guarded: trySubscribe runs on whatever goroutine called
-// SubscribeToGroup (a test or background goroutine) and is also reached from
+// SubscribeToGroupAction (a test or background goroutine) and is also reached from
 // reconnect()'s channel replay on the processMessages goroutine, while a test
 // installs/restores it from the test goroutine, so a bare package global would
 // data-race under -race. Use currentSubscribeHook / setSubscribeHook, never the
@@ -803,14 +720,14 @@ func (b *RedisBroadcaster) trySubscribe(channel, label string, kind subKind) err
 		// Distinguish two cases for the caller:
 		//   * reconnecting = true  → transient (reconnect in progress); the
 		//     retry loop should wait for the new pubsub.
-		//   * reconnecting = false → permanent (Subscribe never called); the
+		//   * reconnecting = false → permanent (Start never called); the
 		//     normal 3-attempt budget should fail fast.
 		reconnecting := b.reconnecting
 		b.mu.Unlock()
 		if reconnecting {
 			return fmt.Errorf("%s: %w", label, errPubsubNotReady)
 		}
-		return fmt.Errorf("not subscribed")
+		return fmt.Errorf("not started")
 	}
 	// Already subscribed (refcount > 0): bump the count, skip the network call.
 	// The Redis subscription is shared; the next caller's UnsubscribeDynamic
@@ -879,25 +796,6 @@ func (b *RedisBroadcaster) trySubscribe(channel, label string, kind subKind) err
 		slog.String("channel", channel),
 		slog.Int("refcount", count))
 	return nil
-}
-
-// UnsubscribeFromGroup decrements the refcount for a group channel.
-// When the refcount reaches zero, issues a Redis UNSUBSCRIBE and removes
-// the channel from the tracking map. Pairs with SubscribeToGroup.
-func (b *RedisBroadcaster) UnsubscribeFromGroup(groupID string) error {
-	if groupID == "" {
-		return fmt.Errorf("groupID cannot be empty")
-	}
-	return b.unsubscribeFrom(channelGroup+groupID, "group", subExact)
-}
-
-// UnsubscribeFromUser decrements the refcount for a user channel.
-// Pairs with SubscribeToUser.
-func (b *RedisBroadcaster) UnsubscribeFromUser(userID string) error {
-	if userID == "" {
-		return fmt.Errorf("userID cannot be empty")
-	}
-	return b.unsubscribeFrom(channelUser+userID, "user", subExact)
 }
 
 // UnsubscribeFromServerAction decrements the refcount for a server action channel.
@@ -971,21 +869,10 @@ func (b *RedisBroadcaster) unsubscribeFrom(channel, label string, kind subKind) 
 	return nil
 }
 
-// processMessages continuously receives and processes messages from Redis.
-func (b *RedisBroadcaster) processMessages() {
+// processMessages handles the messages of ch, and after a reconnect those of the
+// new connection.
+func (b *RedisBroadcaster) processMessages(ch <-chan interface{}) {
 	defer b.wg.Done()
-
-	// Get channel reference safely with read lock
-	b.mu.RLock()
-	if b.pubsub == nil {
-		b.mu.RUnlock()
-		slog.Error("Pubsub is nil, cannot process messages",
-			slog.String("component", "redis_broadcaster"),
-			slog.String("instance_id", b.instanceID))
-		return
-	}
-	ch := b.pubsub.ChannelWithSubscriptions()
-	b.mu.RUnlock()
 
 	for {
 		select {
@@ -1059,31 +946,8 @@ func (b *RedisBroadcaster) handleMessage(redisMsg *redis.Message) error {
 	case "topic_action":
 		return b.handleTopicActionMessage(redisMsg)
 	default:
-		return b.handleBroadcastMessage(redisMsg)
+		return fmt.Errorf("unknown message type %q", typeCheck.Type)
 	}
-}
-
-// handleBroadcastMessage processes a broadcast message.
-func (b *RedisBroadcaster) handleBroadcastMessage(redisMsg *redis.Message) error {
-	var msg BroadcastMessage
-	if err := jsonutil.API.Unmarshal([]byte(redisMsg.Payload), &msg); err != nil {
-		return fmt.Errorf("failed to unmarshal broadcast message: %w", err)
-	}
-
-	// Call the handler to fan out to local connections
-	b.mu.RLock()
-	handler := b.handler
-	b.mu.RUnlock()
-
-	if handler == nil {
-		return fmt.Errorf("no broadcast handler registered")
-	}
-
-	if err := handler(&msg); err != nil {
-		return fmt.Errorf("broadcast handler failed: %w", err)
-	}
-
-	return nil
 }
 
 // handleServerActionMessage processes a server action message.
@@ -1100,7 +964,7 @@ func (b *RedisBroadcaster) handleServerActionMessage(redisMsg *redis.Message) er
 // handleMessage already did a partial parse (Type + InstanceID) to route and
 // dropped own-instance messages. This does a fresh FULL unmarshal of the same
 // payload — the established route-then-decode pattern shared by the
-// server/broadcast/topic handlers (a small, deliberate cost on the
+// server and topic handlers (a small, deliberate cost on the
 // cross-instance path; not refactored to a single decode here because the
 // group-action dispatch path is shared with the pub/sub-topic rollout and
 // kept stable). The msg.InstanceID re-check is a cheap redundant guard against
@@ -1248,10 +1112,9 @@ func (b *RedisBroadcaster) reconnect() error {
 	b.reconnecting = true
 	b.wakeConfirmWaiters()
 
-	// Snapshot channels (global + all dynamic exact channels) and patterns
+	// Snapshot channels (all dynamic exact channels) and patterns
 	// (PSUBSCRIBE globs) to replay onto the one new PubSub.
-	channels := make([]string, 0, 1+len(b.subscribedChannels))
-	channels = append(channels, channelGlobal)
+	channels := make([]string, 0, len(b.subscribedChannels))
 	for ch := range b.subscribedChannels {
 		channels = append(channels, ch)
 	}
@@ -1282,11 +1145,9 @@ func (b *RedisBroadcaster) reconnect() error {
 	case <-time.After(delay):
 	}
 
-	// Re-subscribe to all exact channels at once (outside any lock); the
-	// single Receive is the connectivity smoke-test.
-	newPubSub := b.client.Subscribe(b.ctx, channels...)
-	if _, err := newPubSub.Receive(b.ctx); err != nil {
-		_ = newPubSub.Close()
+	// Re-subscribe to all exact channels at once (outside any lock).
+	newPubSub, err := b.open(channels...)
+	if err != nil {
 		return fmt.Errorf("failed to resubscribe: %w", err)
 	}
 

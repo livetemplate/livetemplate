@@ -750,7 +750,7 @@ func uploadConfigsNeedStreaming(configs map[string]uploadtypes.UploadConfig) boo
 
 // WithPubSubBroadcaster enables distributed peer-fan-out across multiple application instances.
 //
-// When set, ctx.Publish calls (and the framework-internal group/user/global scopes) are
+// When set, ctx.Publish calls (and Session.TriggerAction) are
 // republished to Redis Pub/Sub via the configured pubsub.Broadcaster. Each instance subscribes
 // to these channels and fans the messages out to its local WebSocket connections.
 //
@@ -1361,13 +1361,15 @@ func (t *Template) Handle(controller interface{}, state State, opts ...HandleOpt
 	go handler.httpPageSweepLoop()
 
 	// Start pub/sub subscriber if broadcaster is configured.
-	// Subscribe() must return only after the broadcaster is ready to accept
+	// Start() must return only after the broadcaster is ready to accept
 	// dynamic per-connection SubscribeTo* calls, so calling it synchronously
 	// here avoids races before WebSocket connections begin using pub/sub.
 	// If the backing store (e.g. Redis) is unreachable, this blocks until
 	// the client's configured dial timeout fires.
+	// A broadcaster starts once, so a second Handle with the same one gets an
+	// error here and no messages from other instances.
 	if mountCfg.PubSubBroadcaster != nil {
-		if err := mountCfg.PubSubBroadcaster.Subscribe(handler.handlePubSubMessage); err != nil {
+		if err := mountCfg.PubSubBroadcaster.Start(); err != nil {
 			slog.Warn("Pub/sub subscriber failed - cross-instance dispatch disabled",
 				slog.Any("error", err))
 		} else {
@@ -1384,14 +1386,6 @@ func (t *Template) Handle(controller interface{}, state State, opts ...HandleOpt
 				}
 			}
 
-			// One topicActionHandler per broadcaster: a second Handle() sharing
-			// this *RedisBroadcaster gets "already subscribed to topic actions"
-			// here, which is logged and swallowed (consistent with the
-			// RegisterGroupActionHandler/RegisterServerActionHandler pattern above) — that
-			// second handler then silently receives NO cross-instance topic
-			// actions for its whole lifetime. Operators must give each Handle()
-			// its own broadcaster. Contract recorded for Phase 6 docs in
-			// learnings/phase-2.md "Open questions".
 			if tab, ok := mountCfg.PubSubBroadcaster.(pubsub.TopicActionBroadcaster); ok {
 				if err := tab.RegisterTopicActionHandler(handler.handleTopicActionMessage); err != nil {
 					slog.Error("Failed to subscribe to topic actions",

@@ -388,8 +388,7 @@ func (tr *updateTrace) failed(err error) error {
 	return err
 }
 
-// end ends the record of an update that has no message. A function of OnRecord
-// can be slow, so the caller must not hold the lock of the page.
+// end ends the record of an update that has no message.
 func (tr *updateTrace) end() {
 	if tr != nil && tr.noMessage {
 		tr.rec.Start(tr.r, "")

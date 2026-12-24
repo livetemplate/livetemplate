@@ -2943,15 +2943,12 @@ func TestEphemeral_DispatchedActionNotPersisted(t *testing.T) {
 }
 
 type fakeBroadcaster struct {
-	subscribeErr      error
-	subscribeCalls    int
+	startErr          error
+	startCalls        int
 	serverActionCalls int
 	groupActionCalls  int
 }
 
-func (f *fakeBroadcaster) PublishGlobal(_ []byte) error            { return nil }
-func (f *fakeBroadcaster) PublishToGroup(_ string, _ []byte) error { return nil }
-func (f *fakeBroadcaster) PublishToUser(_ string, _ []byte) error  { return nil }
 func (f *fakeBroadcaster) PublishServerAction(_ string, _ string, _ map[string]interface{}) error {
 	return nil
 }
@@ -2960,9 +2957,9 @@ func (f *fakeBroadcaster) PublishGroupAction(_ string, _ string, _ map[string]in
 }
 func (f *fakeBroadcaster) Close() error { return nil }
 
-func (f *fakeBroadcaster) Subscribe(_ pubsub.MessageHandler) error {
-	f.subscribeCalls++
-	return f.subscribeErr
+func (f *fakeBroadcaster) Start() error {
+	f.startCalls++
+	return f.startErr
 }
 
 func (f *fakeBroadcaster) RegisterServerActionHandler(_ pubsub.ServerActionHandler) error {
@@ -2975,8 +2972,8 @@ func (f *fakeBroadcaster) RegisterGroupActionHandler(_ pubsub.GroupActionHandler
 	return nil
 }
 
-func TestHandle_PubSubSubscribeFailureSkipsRegistrations(t *testing.T) {
-	fb := &fakeBroadcaster{subscribeErr: errors.New("redis unreachable")}
+func TestHandle_PubSubStartFailureSkipsRegistrations(t *testing.T) {
+	fb := &fakeBroadcaster{startErr: errors.New("redis unreachable")}
 
 	tmpl, err := New("test", WithPubSubBroadcaster(fb), WithParseText("<div>{{.Count}}</div>"))
 	if err != nil {
@@ -2985,18 +2982,18 @@ func TestHandle_PubSubSubscribeFailureSkipsRegistrations(t *testing.T) {
 
 	_ = tmpl.Handle(&testHandleController{}, AsState(&testHandleState{}))
 
-	if fb.subscribeCalls != 1 {
-		t.Errorf("Subscribe should be called once, got %d", fb.subscribeCalls)
+	if fb.startCalls != 1 {
+		t.Errorf("Start should be called once, got %d", fb.startCalls)
 	}
 	if fb.serverActionCalls != 0 {
-		t.Errorf("RegisterServerActionHandler must NOT be called when Subscribe fails, got %d", fb.serverActionCalls)
+		t.Errorf("RegisterServerActionHandler must NOT be called when Start fails, got %d", fb.serverActionCalls)
 	}
 	if fb.groupActionCalls != 0 {
-		t.Errorf("RegisterGroupActionHandler must NOT be called when Subscribe fails, got %d", fb.groupActionCalls)
+		t.Errorf("RegisterGroupActionHandler must NOT be called when Start fails, got %d", fb.groupActionCalls)
 	}
 }
 
-func TestHandle_PubSubSubscribeSuccessRegistersAll(t *testing.T) {
+func TestHandle_PubSubStartSuccessRegistersAll(t *testing.T) {
 	fb := &fakeBroadcaster{}
 
 	tmpl, err := New("test", WithPubSubBroadcaster(fb), WithParseText("<div>{{.Count}}</div>"))
@@ -3006,8 +3003,8 @@ func TestHandle_PubSubSubscribeSuccessRegistersAll(t *testing.T) {
 
 	_ = tmpl.Handle(&testHandleController{}, AsState(&testHandleState{}))
 
-	if fb.subscribeCalls != 1 {
-		t.Errorf("Subscribe should be called once, got %d", fb.subscribeCalls)
+	if fb.startCalls != 1 {
+		t.Errorf("Start should be called once, got %d", fb.startCalls)
 	}
 	if fb.serverActionCalls != 1 {
 		t.Errorf("RegisterServerActionHandler should be called once, got %d", fb.serverActionCalls)

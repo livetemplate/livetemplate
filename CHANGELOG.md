@@ -17,7 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
       livetemplate.WithFuncs(template.FuncMap{"money": money}))
   ```
 
-- **An app with its own connection uses a `Page`.** `Clone`, `ExecuteUpdates` and `SetUploadRegistry` are gone. `tmpl.NewPage()` gives one open page, and `page.Update(w, state)` writes its next message.
+- **An app with its own connection uses a `Page`.** `Clone`, `ExecuteUpdates` and `SetUploadRegistry` are gone. `tmpl.NewPage()` gives one open page, and `page.Update(w, state)` writes its next message. Only one goroutine at a time can call `Update` of a page.
 - **An app does not start if a template reads a name that its state does not have.** `Handle` panics with the file, the line and the name. Before, the place stayed empty.
 - **A method of the state that returns an error stops the page load or the update.** Before, the place stayed empty.
 - **`$` is always the state**, also in a template that calls itself, where it was the argument of the call.
@@ -26,6 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`ConnectRequest()` has no form values in an HTTP action.** Use `ctx.GetString`.
 - **`WithParseFS` together with `WithParseFiles` is an error of `New`.** Before, `New` did not read the files of `WithParseFiles`.
 - **The metrics `livetemplate_build_duration_seconds` and `livetemplate_fingerprint_mismatches_total` are gone.** One run of the template now makes the tree, so `livetemplate_template_duration_seconds` has the time. `livetemplate_full_tree_sends_total` counts the messages with static HTML.
+- **`pubsub` no longer sends a finished page.** `PublishGlobal`, `PublishToGroup`, `PublishToUser`, `BroadcastMessage`, `BroadcastScope` and `MessageHandler` are gone, with `SubscribeToGroup`, `SubscribeToUser` and their `Unsubscribe` methods. They showed one state to many browsers, also where it was not the state of that page. Use `ctx.Publish`, `handler.Publish` or `Session.TriggerAction`, which run an action for each page. A broadcaster of your own has `Start() error` in place of `Subscribe(handler)`.
 
 ### Added
 
@@ -51,6 +52,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The answer to an upload says if it failed.** `lvt:success` fired when the action of an upload returned an error, or when a file did not arrive complete. The answer now has the action, the errors and `success: false`, and the page can show the errors. The errors of a form that the user submitted with the file stay on the page.
 - **Without a WebSocket, a page does not miss a change after a lost answer.** When an answer did not arrive, after a reload, or after a WebSocket that closed again, the next answer had only the changes since a page that the browser did not show. It now has the full page. The answer of an action that calls `ctx.Redirect` has no update in its body, because the browser does not read it.
 - **`errors` is always an object in a message.** It was `null` in the first message and in some others, so `Object.keys(event.detail.errors)` could fail.
+
+- **`Close` of a `RedisBroadcaster` stops a start that waits.** If Redis accepted the connection and then gave no answer, `Handle` waited, also after `Close`.
 
 ### Changed
 

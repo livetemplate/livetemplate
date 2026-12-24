@@ -330,9 +330,9 @@ The TypeScript client is maintained in a separate repository at `github.com/live
 - Subscriptions are created automatically during WebSocket setup via `DynamicSubscriber` type assertion
 
 **Server hangs at startup (Handle() never returns):**
-- `Subscribe()` blocks until Redis confirms the subscription
-- If Redis is unreachable and the client has no `DialTimeout`, this blocks indefinitely
-- Fix: configure `DialTimeout` on the Redis client (e.g. `&redis.Options{DialTimeout: 5 * time.Second}`)
+- `Start()` of the broadcaster waits until Redis answers
+- An unreachable Redis gives a warning after the `DialTimeout` of the client (5 seconds by default). Then the app runs without messages from other instances
+- A Redis that accepts the connection and then gives no answer blocks `Start()`. Restart Redis or the app
 
 **Subscriptions lost after Redis reconnection:**
 - Should auto-recover: `reconnect()` replays all tracked channels from `subscribedChannels` map

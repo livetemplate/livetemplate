@@ -1,11 +1,13 @@
 package pubsub
 
 import (
+	"bufio"
 	"bytes"
 	"errors"
 	"fmt"
 	"log"
 	"log/slog"
+	"net"
 	"strings"
 	"sync"
 	"testing"
@@ -15,7 +17,7 @@ import (
 	"github.com/redis/go-redis/v9"
 )
 
-// errTestHandlerNilMsg is returned by test MessageHandler closures when the
+// errTestHandlerNilMsg is returned by test handlers when the
 // broadcast layer delivers a nil message. The defensive return turns these
 // closures into real contract validators (and stops unparam from flagging
 // them as always-nil-result).
@@ -39,436 +41,194 @@ func waitFor(cond func() bool) bool {
 	return cond()
 }
 
+// newTestBroadcaster closes the broadcaster after the test.
+func newTestBroadcaster(t *testing.T, client redis.UniversalClient) *RedisBroadcaster {
+	t.Helper()
+	b := NewRedisBroadcaster(client)
+	t.Cleanup(func() {
+		if err := b.Close(); err != nil {
+			t.Errorf("Failed to close the broadcaster: %v", err)
+		}
+	})
+	return b
+}
+
+// listen starts b and sends each action of the group to the channel it returns.
+func listen(t *testing.T, b *RedisBroadcaster, group string) <-chan *GroupActionMessage {
+	t.Helper()
+	got := make(chan *GroupActionMessage, 16)
+	if err := b.RegisterGroupActionHandler(func(msg *GroupActionMessage) error {
+		if msg == nil {
+			return errTestHandlerNilMsg
+		}
+		got <- msg
+		return nil
+	}); err != nil {
+		t.Fatalf("RegisterGroupActionHandler failed: %v", err)
+	}
+	if err := b.Start(); err != nil {
+		t.Fatalf("Start failed: %v", err)
+	}
+	if err := b.SubscribeToGroupAction(group); err != nil {
+		t.Fatalf("SubscribeToGroupAction failed: %v", err)
+	}
+	return got
+}
+
+// publish sends one action to the group.
+func publish(t *testing.T, b *RedisBroadcaster, group, action string) {
+	t.Helper()
+	if err := b.PublishGroupAction(group, action, map[string]interface{}{"k": "v"}); err != nil {
+		t.Fatalf("PublishGroupAction failed: %v", err)
+	}
+}
+
+// receive returns the next action, and fails the test if none arrives.
+func receive(t *testing.T, got <-chan *GroupActionMessage) *GroupActionMessage {
+	t.Helper()
+	select {
+	case msg := <-got:
+		return msg
+	case <-time.After(5 * time.Second):
+		t.Fatal("no action arrived")
+		return nil
+	}
+}
+
 // getTestRedisClient returns a Redis client for testing using testcontainers.
 func getTestRedisClient(t *testing.T) redis.UniversalClient {
 	return testutil.GetTestRedisClient(t)
 }
 
-func TestRedisBroadcaster_PublishGlobal(t *testing.T) {
-	client := getTestRedisClient(t)
-	defer func() {
-		if err := client.Close(); err != nil {
-			t.Errorf("Failed to close client: %v", err)
-		}
-	}()
-
-	broadcaster := NewRedisBroadcaster(client)
-	defer func() {
-		if err := broadcaster.Close(); err != nil {
-			t.Errorf("Failed to close broadcaster: %v", err)
-		}
-	}()
-
-	payload := []byte(`{"action": "test"}`)
-	err := broadcaster.PublishGlobal(payload)
-	if err != nil {
-		t.Fatalf("PublishGlobal failed: %v", err)
-	}
-}
-
-func TestRedisBroadcaster_PublishToGroup(t *testing.T) {
-	client := getTestRedisClient(t)
-	defer func() {
-		if err := client.Close(); err != nil {
-			t.Errorf("Failed to close client: %v", err)
-		}
-	}()
-
-	broadcaster := NewRedisBroadcaster(client)
-	defer func() {
-		if err := broadcaster.Close(); err != nil {
-			t.Errorf("Failed to close broadcaster: %v", err)
-		}
-	}()
-
-	payload := []byte(`{"action": "test"}`)
-	err := broadcaster.PublishToGroup("group-123", payload)
-	if err != nil {
-		t.Fatalf("PublishToGroup failed: %v", err)
-	}
-}
-
-func TestRedisBroadcaster_PublishToUser(t *testing.T) {
-	client := getTestRedisClient(t)
-	defer func() {
-		if err := client.Close(); err != nil {
-			t.Errorf("Failed to close client: %v", err)
-		}
-	}()
-
-	broadcaster := NewRedisBroadcaster(client)
-	defer func() {
-		if err := broadcaster.Close(); err != nil {
-			t.Errorf("Failed to close broadcaster: %v", err)
-		}
-	}()
-
-	payload := []byte(`{"action": "test"}`)
-	err := broadcaster.PublishToUser("user-123", payload)
-	if err != nil {
-		t.Fatalf("PublishToUser failed: %v", err)
-	}
-}
-
-func TestRedisBroadcaster_SubscribeAndReceive(t *testing.T) {
-	client := getTestRedisClient(t)
-	defer func() {
-		if err := client.Close(); err != nil {
-			t.Errorf("Failed to close client: %v", err)
-		}
-	}()
-
-	broadcaster1 := NewRedisBroadcaster(client)
-	defer func() {
-		if err := broadcaster1.Close(); err != nil {
-			t.Errorf("Failed to close broadcaster1: %v", err)
-		}
-	}()
-
-	broadcaster2 := NewRedisBroadcaster(client)
-	defer func() {
-		if err := broadcaster2.Close(); err != nil {
-			t.Errorf("Failed to close broadcaster2: %v", err)
-		}
-	}()
-
-	// Set up receiver
-	var received sync.WaitGroup
-	received.Add(1)
-
-	var receivedMsg *BroadcastMessage
-	handler := func(msg *BroadcastMessage) error {
-		if msg == nil {
-			return errTestHandlerNilMsg
-		}
-		receivedMsg = msg
-		received.Done()
-		return nil
-	}
-
-	// Subscribe synchronously — Subscribe() blocks until the Redis SUBSCRIBE
-	// is confirmed, so no sleep is needed afterward.
-	if err := broadcaster2.Subscribe(handler); err != nil {
-		t.Fatalf("Subscribe failed: %v", err)
-	}
-
-	// Publish from broadcaster1
-	payload := []byte(`{"test": "data"}`)
-	if err := broadcaster1.PublishGlobal(payload); err != nil {
-		t.Fatalf("PublishGlobal failed: %v", err)
-	}
-
-	// Wait for message with timeout
-	done := make(chan bool, 1)
-	go func() {
-		received.Wait()
-		done <- true
-	}()
-
-	select {
-	case <-done:
-		// Success
-	case <-time.After(5 * time.Second):
-		t.Fatal("Timeout waiting for broadcast message")
-	}
-
-	// Verify message
-	if receivedMsg == nil {
-		t.Fatal("No message received")
-	}
-
-	if receivedMsg.Type != "broadcast" {
-		t.Errorf("Expected Type='broadcast', got '%s'", receivedMsg.Type)
-	}
-
-	if receivedMsg.Scope != ScopeGlobal {
-		t.Errorf("Expected Scope=ScopeGlobal, got '%s'", receivedMsg.Scope)
-	}
-
-	if string(receivedMsg.Payload) != string(payload) {
-		t.Errorf("Expected Payload=%s, got %s", string(payload), string(receivedMsg.Payload))
-	}
-
-	if receivedMsg.InstanceID == "" {
-		t.Error("Expected InstanceID to be set")
-	}
-}
-
+// An instance runs its own actions itself, so it ignores its own messages.
 func TestRedisBroadcaster_LocalOptimization(t *testing.T) {
 	client := getTestRedisClient(t)
-	defer func() {
-		if err := client.Close(); err != nil {
-			t.Errorf("Failed to close client: %v", err)
-		}
-	}()
-
-	broadcaster := NewRedisBroadcaster(client)
-	defer func() {
-		if err := broadcaster.Close(); err != nil {
-			t.Errorf("Failed to close broadcaster: %v", err)
-		}
-	}()
-
-	// Set up receiver
-	var receivedCount int
-	handler := func(msg *BroadcastMessage) error {
+	defer func() { _ = client.Close() }()
+	own, other := newTestBroadcaster(t, client), newTestBroadcaster(t, client)
+	group := listen(t, own, "g1")
+	user := make(chan string, 2)
+	if err := own.RegisterServerActionHandler(func(msg *ServerActionMessage) error {
 		if msg == nil {
 			return errTestHandlerNilMsg
 		}
-		receivedCount++
+		user <- msg.Action
 		return nil
+	}); err != nil {
+		t.Fatalf("RegisterServerActionHandler failed: %v", err)
+	}
+	if err := own.SubscribeToServerAction("u1"); err != nil {
+		t.Fatalf("SubscribeToServerAction failed: %v", err)
 	}
 
-	// Subscribe synchronously — Subscribe() blocks until Redis SUBSCRIBE confirms.
-	if err := broadcaster.Subscribe(handler); err != nil {
-		t.Fatalf("Subscribe failed: %v", err)
-	}
-
-	// Publish from same instance
-	payload := []byte(`{"test": "data"}`)
-	if err := broadcaster.PublishGlobal(payload); err != nil {
-		t.Fatalf("PublishGlobal failed: %v", err)
-	}
-
-	// Negative assertion: this test verifies a message is NOT received (local
-	// optimization filters own-instance messages). A bounded sleep is the
-	// honest way to assert "nothing happened within N ms" — there is no
-	// state change to poll for.
-	time.Sleep(200 * time.Millisecond)
-
-	// Should not receive own message (local-first optimization)
-	if receivedCount != 0 {
-		t.Errorf("Expected receivedCount=0 (local optimization), got %d", receivedCount)
-	}
-}
-
-func TestRedisBroadcaster_GroupBroadcast(t *testing.T) {
-	client := getTestRedisClient(t)
-	defer func() {
-		if err := client.Close(); err != nil {
-			t.Errorf("Failed to close client: %v", err)
+	for _, sender := range []struct {
+		b      *RedisBroadcaster
+		action string
+	}{{own, "own"}, {other, "other"}} {
+		if err := sender.b.PublishServerAction("u1", sender.action, nil); err != nil {
+			t.Fatalf("PublishServerAction failed: %v", err)
 		}
-	}()
-
-	broadcaster1 := NewRedisBroadcaster(client)
-	defer func() {
-		if err := broadcaster1.Close(); err != nil {
-			t.Errorf("Failed to close broadcaster1: %v", err)
-		}
-	}()
-
-	broadcaster2 := NewRedisBroadcaster(client)
-	defer func() {
-		if err := broadcaster2.Close(); err != nil {
-			t.Errorf("Failed to close broadcaster2: %v", err)
-		}
-	}()
-
-	// Set up receiver
-	var received sync.WaitGroup
-	received.Add(1)
-
-	var receivedMsg *BroadcastMessage
-	handler := func(msg *BroadcastMessage) error {
-		if msg == nil {
-			return errTestHandlerNilMsg
-		}
-		receivedMsg = msg
-		received.Done()
-		return nil
+		publish(t, sender.b, "g1", sender.action)
 	}
-
-	// Subscribe synchronously — Subscribe() blocks until the Redis SUBSCRIBE
-	// is confirmed, so no sleep is needed afterward.
-	if err := broadcaster2.Subscribe(handler); err != nil {
-		t.Fatalf("Subscribe failed: %v", err)
+	// The last message has arrived, so the ones before it have too.
+	if msg := receive(t, group); msg.Action != "other" {
+		t.Errorf("the instance got its own group action %q", msg.Action)
 	}
-
-	if err := broadcaster2.SubscribeToGroup("group-123"); err != nil {
-		t.Fatalf("SubscribeToGroup failed: %v", err)
-	}
-
-	// Publish to group
-	payload := []byte(`{"test": "group-data"}`)
-	if err := broadcaster1.PublishToGroup("group-123", payload); err != nil {
-		t.Fatalf("PublishToGroup failed: %v", err)
-	}
-
-	// Wait for message with timeout
-	done := make(chan bool, 1)
-	go func() {
-		received.Wait()
-		done <- true
-	}()
-
-	select {
-	case <-done:
-		// Success
-	case <-time.After(5 * time.Second):
-		t.Fatal("Timeout waiting for group broadcast message")
-	}
-
-	// Verify message
-	if receivedMsg == nil {
-		t.Fatal("No message received")
-	}
-
-	if receivedMsg.Scope != ScopeGroup {
-		t.Errorf("Expected Scope=ScopeGroup, got '%s'", receivedMsg.Scope)
-	}
-
-	if receivedMsg.GroupID != "group-123" {
-		t.Errorf("Expected GroupID='group-123', got '%s'", receivedMsg.GroupID)
-	}
-}
-
-func TestRedisBroadcaster_UserBroadcast(t *testing.T) {
-	client := getTestRedisClient(t)
-	defer func() {
-		if err := client.Close(); err != nil {
-			t.Errorf("Failed to close client: %v", err)
-		}
-	}()
-
-	broadcaster1 := NewRedisBroadcaster(client)
-	defer func() {
-		if err := broadcaster1.Close(); err != nil {
-			t.Errorf("Failed to close broadcaster1: %v", err)
-		}
-	}()
-
-	broadcaster2 := NewRedisBroadcaster(client)
-	defer func() {
-		if err := broadcaster2.Close(); err != nil {
-			t.Errorf("Failed to close broadcaster2: %v", err)
-		}
-	}()
-
-	// Set up receiver
-	var received sync.WaitGroup
-	received.Add(1)
-
-	var receivedMsg *BroadcastMessage
-	handler := func(msg *BroadcastMessage) error {
-		if msg == nil {
-			return errTestHandlerNilMsg
-		}
-		receivedMsg = msg
-		received.Done()
-		return nil
-	}
-
-	// Subscribe() blocks until Redis ACKs the global SUBSCRIBE.
-	if err := broadcaster2.Subscribe(handler); err != nil {
-		t.Fatalf("Subscribe failed: %v", err)
-	}
-
-	// SubscribeToUser returns once Redis confirms the SUBSCRIBE.
-	if err := broadcaster2.SubscribeToUser("user-456"); err != nil {
-		t.Fatalf("SubscribeToUser failed: %v", err)
-	}
-
-	// Publish to user
-	payload := []byte(`{"test": "user-data"}`)
-	if err := broadcaster1.PublishToUser("user-456", payload); err != nil {
-		t.Fatalf("PublishToUser failed: %v", err)
-	}
-
-	// Wait for message with timeout
-	done := make(chan bool, 1)
-	go func() {
-		received.Wait()
-		done <- true
-	}()
-
-	select {
-	case <-done:
-		// Success
-	case <-time.After(5 * time.Second):
-		t.Fatal("Timeout waiting for user broadcast message")
-	}
-
-	// Verify message
-	if receivedMsg == nil {
-		t.Fatal("No message received")
-	}
-
-	if receivedMsg.Scope != ScopeUser {
-		t.Errorf("Expected Scope=ScopeUser, got '%s'", receivedMsg.Scope)
-	}
-
-	if receivedMsg.UserID != "user-456" {
-		t.Errorf("Expected UserID='user-456', got '%s'", receivedMsg.UserID)
+	if action := <-user; action != "other" {
+		t.Errorf("the instance got its own user action %q", action)
 	}
 }
 
 func TestRedisBroadcaster_MultipleSubscribers(t *testing.T) {
 	client := getTestRedisClient(t)
-	defer func() {
-		if err := client.Close(); err != nil {
-			t.Errorf("Failed to close client: %v", err)
-		}
-	}()
+	defer func() { _ = client.Close() }()
+	first := listen(t, newTestBroadcaster(t, client), "g1")
+	second := listen(t, newTestBroadcaster(t, client), "g1")
 
-	broadcaster1 := NewRedisBroadcaster(client)
-	defer func() {
-		if err := broadcaster1.Close(); err != nil {
-			t.Errorf("Failed to close broadcaster1: %v", err)
-		}
-	}()
+	publish(t, newTestBroadcaster(t, client), "g1", "tick")
+	receive(t, first)
+	receive(t, second)
+}
 
-	broadcaster2 := NewRedisBroadcaster(client)
-	defer func() {
-		if err := broadcaster2.Close(); err != nil {
-			t.Errorf("Failed to close broadcaster2: %v", err)
-		}
-	}()
+func TestRedisBroadcaster_Start(t *testing.T) {
+	client := getTestRedisClient(t)
+	defer func() { _ = client.Close() }()
 
-	broadcaster3 := NewRedisBroadcaster(client)
-	defer func() {
-		if err := broadcaster3.Close(); err != nil {
-			t.Errorf("Failed to close broadcaster3: %v", err)
-		}
-	}()
-
-	// Set up receivers
-	var received sync.WaitGroup
-	received.Add(2)
-
-	handler := func(msg *BroadcastMessage) error {
-		if msg == nil {
-			return errTestHandlerNilMsg
-		}
-		received.Done()
-		return nil
+	b := newTestBroadcaster(t, client)
+	if err := b.Start(); err != nil {
+		t.Fatalf("Start failed: %v", err)
+	}
+	if err := b.Start(); err == nil {
+		t.Error("a second Start gave no error")
 	}
 
-	// Subscribe both synchronously — Subscribe() blocks until Redis confirms.
-	if err := broadcaster2.Subscribe(handler); err != nil {
-		t.Fatalf("broadcaster2 Subscribe failed: %v", err)
-	}
-	if err := broadcaster3.Subscribe(handler); err != nil {
-		t.Fatalf("broadcaster3 Subscribe failed: %v", err)
+	closed := NewRedisBroadcaster(client)
+	_ = closed.Close()
+	if err := closed.Start(); err == nil {
+		t.Error("Start after Close gave no error")
 	}
 
-	// Publish from broadcaster1
-	payload := []byte(`{"test": "multi"}`)
-	if err := broadcaster1.PublishGlobal(payload); err != nil {
-		t.Fatalf("PublishGlobal failed: %v", err)
+	// An app can try again after an error.
+	gone := redis.NewClient(&redis.Options{Addr: "127.0.0.1:1", DialTimeout: 100 * time.Millisecond, MaxRetries: -1})
+	defer func() { _ = gone.Close() }()
+	late := newTestBroadcaster(t, gone)
+	for range 2 {
+		if err := late.Start(); err == nil || strings.Contains(err.Error(), "already") {
+			t.Errorf("Start without a Redis gave %v", err)
+		}
 	}
 
-	// Wait for messages with timeout
-	done := make(chan bool, 1)
+	// A ring panics without a channel. One with two servers does not work.
+	ring := redis.NewRing(&redis.RingOptions{Addrs: map[string]string{"one": client.(*redis.Client).Options().Addr}})
+	defer func() { _ = ring.Close() }()
+	got := listen(t, newTestBroadcaster(t, ring), "g1")
+	publish(t, b, "g1", "tick")
+	receive(t, got)
+}
+
+// Close stops a Start that waits for a Redis that accepts the connection and
+// then gives no answer.
+func TestRedisBroadcaster_CloseStopsStart(t *testing.T) {
+	server, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = server.Close() }()
+	waits := make(chan struct{})
 	go func() {
-		received.Wait()
-		done <- true
+		conn, err := server.Accept()
+		if err != nil {
+			return
+		}
+		for lines := bufio.NewScanner(conn); lines.Scan(); {
+			switch strings.ToLower(lines.Text()) {
+			case "hello", "client":
+				_, _ = conn.Write([]byte("-ERR unknown command\r\n"))
+			case "subscribe":
+				close(waits)
+			}
+		}
 	}()
 
+	client := redis.NewClient(&redis.Options{Addr: server.Addr().String(), DisableIdentity: true})
+	defer func() { _ = client.Close() }()
+	b := NewRedisBroadcaster(client)
+	started := make(chan error, 1)
+	go func() { started <- b.Start() }()
 	select {
-	case <-done:
-		// Success - both subscribers received the message
+	case <-waits:
+	case err := <-started:
+		t.Fatalf("Start did not wait: %v", err)
+	}
+	if err := b.Close(); err != nil {
+		t.Errorf("Close failed: %v", err)
+	}
+	select {
+	case err := <-started:
+		if err == nil {
+			t.Error("Start gave no error after Close")
+		}
 	case <-time.After(5 * time.Second):
-		t.Fatal("Timeout waiting for broadcast to multiple subscribers")
+		t.Error("Start still waits after Close")
 	}
 }
 
@@ -483,10 +243,8 @@ func TestRedisBroadcaster_Close(t *testing.T) {
 	broadcaster := NewRedisBroadcaster(client)
 
 	// Subscribe synchronously before closing.
-	if err := broadcaster.Subscribe(func(msg *BroadcastMessage) error {
-		return nil
-	}); err != nil {
-		t.Fatalf("Subscribe failed: %v", err)
+	if err := broadcaster.Start(); err != nil {
+		t.Fatalf("Start failed: %v", err)
 	}
 
 	// Close broadcaster
@@ -495,7 +253,7 @@ func TestRedisBroadcaster_Close(t *testing.T) {
 	}
 
 	// Try to publish after close (should fail)
-	err := broadcaster.PublishGlobal([]byte("test"))
+	err := broadcaster.PublishGroupAction("g1", "tick", nil)
 	if err == nil {
 		t.Error("Expected error when publishing after close")
 	}
@@ -516,7 +274,7 @@ func TestRedisBroadcaster_EmptyGroupID(t *testing.T) {
 		}
 	}()
 
-	err := broadcaster.PublishToGroup("", []byte("test"))
+	err := broadcaster.PublishGroupAction("", "tick", nil)
 	if err == nil {
 		t.Error("Expected error for empty groupID")
 	}
@@ -537,7 +295,7 @@ func TestRedisBroadcaster_EmptyUserID(t *testing.T) {
 		}
 	}()
 
-	err := broadcaster.PublishToUser("", []byte("test"))
+	err := broadcaster.PublishServerAction("", "tick", nil)
 	if err == nil {
 		t.Error("Expected error for empty userID")
 	}
@@ -566,7 +324,6 @@ func TestRedisBroadcaster_ReconnectPreservesDynamicSubscriptions(t *testing.T) {
 	}()
 
 	var mu sync.Mutex
-	var broadcastMsgs []*BroadcastMessage
 	var serverActionMsgs []*ServerActionMessage
 
 	if err := subscriber.RegisterServerActionHandler(func(msg *ServerActionMessage) error {
@@ -578,22 +335,8 @@ func TestRedisBroadcaster_ReconnectPreservesDynamicSubscriptions(t *testing.T) {
 		t.Fatalf("RegisterServerActionHandler failed: %v", err)
 	}
 
-	if err := subscriber.Subscribe(func(msg *BroadcastMessage) error {
-		mu.Lock()
-		broadcastMsgs = append(broadcastMsgs, msg)
-		mu.Unlock()
-		return nil
-	}); err != nil {
-		t.Fatalf("Subscribe failed: %v", err)
-	}
-
 	// Subscribe to dynamic channels before reconnect (all synchronous).
-	if err := subscriber.SubscribeToGroup("g1"); err != nil {
-		t.Fatalf("SubscribeToGroup failed: %v", err)
-	}
-	if err := subscriber.SubscribeToUser("u1"); err != nil {
-		t.Fatalf("SubscribeToUser failed: %v", err)
-	}
+	groupActions := listen(t, subscriber, "g1")
 	if err := subscriber.SubscribeToServerAction("u1"); err != nil {
 		t.Fatalf("SubscribeToServerAction failed: %v", err)
 	}
@@ -620,51 +363,22 @@ func TestRedisBroadcaster_ReconnectPreservesDynamicSubscriptions(t *testing.T) {
 	}
 
 	// Publish to all channel types after reconnect
-	if err := publisher.PublishGlobal([]byte(`{"test": "global"}`)); err != nil {
-		t.Fatalf("PublishGlobal failed: %v", err)
-	}
-	if err := publisher.PublishToGroup("g1", []byte(`{"test": "group"}`)); err != nil {
-		t.Fatalf("PublishToGroup failed: %v", err)
-	}
-	if err := publisher.PublishToUser("u1", []byte(`{"test": "user"}`)); err != nil {
-		t.Fatalf("PublishToUser failed: %v", err)
-	}
+	publish(t, publisher, "g1", "tick")
 	if err := publisher.PublishServerAction("u1", "tick", nil); err != nil {
 		t.Fatalf("PublishServerAction failed: %v", err)
 	}
 
-	// Poll for all expected messages to arrive.
-	if !waitFor(func() bool {
+	if msg := receive(t, groupActions); msg.GroupID != "g1" {
+		t.Errorf("an action of group %q arrived, want g1", msg.GroupID)
+	}
+	waitFor(func() bool {
 		mu.Lock()
 		defer mu.Unlock()
-		return len(broadcastMsgs) >= 3 && len(serverActionMsgs) >= 1
-	}) {
-		mu.Lock()
-		gotB, gotS := len(broadcastMsgs), len(serverActionMsgs)
-		mu.Unlock()
-		t.Fatalf("timeout waiting for messages after reconnect: broadcasts=%d (want 3), serverActions=%d (want 1)", gotB, gotS)
-	}
+		return len(serverActionMsgs) >= 1
+	})
 
 	mu.Lock()
 	defer mu.Unlock()
-
-	if len(broadcastMsgs) != 3 {
-		t.Fatalf("Expected 3 broadcast messages (global+group+user), got %d", len(broadcastMsgs))
-	}
-
-	scopes := map[BroadcastScope]bool{}
-	for _, msg := range broadcastMsgs {
-		scopes[msg.Scope] = true
-	}
-	if !scopes[ScopeGlobal] {
-		t.Error("Missing global broadcast after reconnect")
-	}
-	if !scopes[ScopeGroup] {
-		t.Error("Missing group broadcast after reconnect")
-	}
-	if !scopes[ScopeUser] {
-		t.Error("Missing user broadcast after reconnect")
-	}
 
 	if len(serverActionMsgs) != 1 {
 		t.Fatalf("Expected 1 server action message, got %d", len(serverActionMsgs))
@@ -689,25 +403,23 @@ func TestRedisBroadcaster_SubscribeDedup(t *testing.T) {
 		}
 	}()
 
-	if err := broadcaster.Subscribe(func(msg *BroadcastMessage) error {
-		return nil
-	}); err != nil {
-		t.Fatalf("Subscribe failed: %v", err)
+	if err := broadcaster.Start(); err != nil {
+		t.Fatalf("Start failed: %v", err)
 	}
 
 	// First subscription should succeed
-	if err := broadcaster.SubscribeToGroup("g1"); err != nil {
-		t.Fatalf("First SubscribeToGroup failed: %v", err)
+	if err := broadcaster.SubscribeToGroupAction("g1"); err != nil {
+		t.Fatalf("First SubscribeToGroupAction failed: %v", err)
 	}
 
 	// Second subscription to same group should be a no-op (dedup)
-	if err := broadcaster.SubscribeToGroup("g1"); err != nil {
-		t.Fatalf("Second SubscribeToGroup failed: %v", err)
+	if err := broadcaster.SubscribeToGroupAction("g1"); err != nil {
+		t.Fatalf("Second SubscribeToGroupAction failed: %v", err)
 	}
 
 	// Different group should succeed
-	if err := broadcaster.SubscribeToGroup("g2"); err != nil {
-		t.Fatalf("SubscribeToGroup for g2 failed: %v", err)
+	if err := broadcaster.SubscribeToGroupAction("g2"); err != nil {
+		t.Fatalf("SubscribeToGroupAction for g2 failed: %v", err)
 	}
 
 	// Verify subscribedChannels has exactly 2 group entries
@@ -720,11 +432,11 @@ func TestRedisBroadcaster_SubscribeDedup(t *testing.T) {
 	}
 
 	// Same dedup for user channels
-	if err := broadcaster.SubscribeToUser("u1"); err != nil {
-		t.Fatalf("First SubscribeToUser failed: %v", err)
+	if err := broadcaster.SubscribeToServerAction("u1"); err != nil {
+		t.Fatalf("First SubscribeToServerAction failed: %v", err)
 	}
-	if err := broadcaster.SubscribeToUser("u1"); err != nil {
-		t.Fatalf("Second SubscribeToUser failed: %v", err)
+	if err := broadcaster.SubscribeToServerAction("u1"); err != nil {
+		t.Fatalf("Second SubscribeToServerAction failed: %v", err)
 	}
 
 	broadcaster.mu.RLock()
@@ -737,149 +449,33 @@ func TestRedisBroadcaster_SubscribeDedup(t *testing.T) {
 	}
 }
 
-func TestRedisBroadcaster_CrossInstanceGroupBroadcast(t *testing.T) {
+func TestRedisBroadcaster_CrossInstanceGroupAction(t *testing.T) {
 	client := getTestRedisClient(t)
-	defer func() {
-		if err := client.Close(); err != nil {
-			t.Errorf("Failed to close client: %v", err)
-		}
-	}()
+	defer func() { _ = client.Close() }()
+	got := listen(t, newTestBroadcaster(t, client), "tenant-42")
 
-	// Instance A: publisher
-	instanceA := NewRedisBroadcaster(client)
-	defer func() {
-		if err := instanceA.Close(); err != nil {
-			t.Errorf("Failed to close instanceA: %v", err)
-		}
-	}()
-
-	// Instance B: subscriber with dynamic group subscription
-	instanceB := NewRedisBroadcaster(client)
-	defer func() {
-		if err := instanceB.Close(); err != nil {
-			t.Errorf("Failed to close instanceB: %v", err)
-		}
-	}()
-
-	var received sync.WaitGroup
-	received.Add(1)
-
-	var receivedMsg *BroadcastMessage
-	if err := instanceB.Subscribe(func(msg *BroadcastMessage) error {
-		receivedMsg = msg
-		received.Done()
-		return nil
-	}); err != nil {
-		t.Fatalf("Subscribe failed: %v", err)
+	sender := newTestBroadcaster(t, client)
+	publish(t, sender, "tenant-42", "tick")
+	msg := receive(t, got)
+	if msg.Type != "group_action" || msg.GroupID != "tenant-42" || msg.Action != "tick" || msg.Data["k"] != "v" {
+		t.Errorf("the action is %+v", msg)
 	}
-
-	if err := instanceB.SubscribeToGroup("tenant-42"); err != nil {
-		t.Fatalf("SubscribeToGroup failed: %v", err)
-	}
-
-	// Instance A publishes to that group
-	if err := instanceA.PublishToGroup("tenant-42", []byte(`{"update": "new-data"}`)); err != nil {
-		t.Fatalf("PublishToGroup failed: %v", err)
-	}
-
-	done := make(chan bool, 1)
-	go func() {
-		received.Wait()
-		done <- true
-	}()
-
-	select {
-	case <-done:
-		// Success
-	case <-time.After(5 * time.Second):
-		t.Fatal("Timeout: instance B did not receive group broadcast from instance A")
-	}
-
-	if receivedMsg == nil {
-		t.Fatal("No message received")
-	}
-	if receivedMsg.Scope != ScopeGroup {
-		t.Errorf("Expected Scope=ScopeGroup, got '%s'", receivedMsg.Scope)
-	}
-	if receivedMsg.GroupID != "tenant-42" {
-		t.Errorf("Expected GroupID='tenant-42', got '%s'", receivedMsg.GroupID)
+	if msg.InstanceID != sender.instanceID || msg.Seq != 1 {
+		t.Errorf("the action comes from %q with number %d, want %q with number 1", msg.InstanceID, msg.Seq, sender.instanceID)
 	}
 }
 
 func TestRedisBroadcaster_UnsubscribedGroupNotReceived(t *testing.T) {
 	client := getTestRedisClient(t)
-	defer func() {
-		if err := client.Close(); err != nil {
-			t.Errorf("Failed to close client: %v", err)
-		}
-	}()
+	defer func() { _ = client.Close() }()
+	got := listen(t, newTestBroadcaster(t, client), "group-A")
 
-	publisher := NewRedisBroadcaster(client)
-	defer func() {
-		if err := publisher.Close(); err != nil {
-			t.Errorf("Failed to close publisher: %v", err)
-		}
-	}()
-
-	subscriber := NewRedisBroadcaster(client)
-	defer func() {
-		if err := subscriber.Close(); err != nil {
-			t.Errorf("Failed to close subscriber: %v", err)
-		}
-	}()
-
-	var mu sync.Mutex
-	var received []*BroadcastMessage
-
-	if err := subscriber.Subscribe(func(msg *BroadcastMessage) error {
-		mu.Lock()
-		received = append(received, msg)
-		mu.Unlock()
-		return nil
-	}); err != nil {
-		t.Fatalf("Subscribe failed: %v", err)
-	}
-
-	// Subscribe to group-A only, NOT group-B.
-	if err := subscriber.SubscribeToGroup("group-A"); err != nil {
-		t.Fatalf("SubscribeToGroup failed: %v", err)
-	}
-
-	// Publish to group-B first, then group-A. Both publishes use the same
-	// Redis connection ordering, so by the time group-A's message arrives at
-	// the subscriber, group-B's would have arrived too if it were going to.
-	// Thus polling for the group-A arrival lets us deterministically assert
-	// group-B was filtered out.
-	if err := publisher.PublishToGroup("group-B", []byte(`{"test": "should-not-arrive"}`)); err != nil {
-		t.Fatalf("PublishToGroup failed: %v", err)
-	}
-	if err := publisher.PublishToGroup("group-A", []byte(`{"test": "should-arrive"}`)); err != nil {
-		t.Fatalf("PublishToGroup failed: %v", err)
-	}
-
-	// Poll for the group-A message to land — its arrival is the synchronization
-	// point that guarantees group-B's would have arrived too if not filtered.
-	if !waitFor(func() bool {
-		mu.Lock()
-		defer mu.Unlock()
-		for _, m := range received {
-			if m.GroupID == "group-A" {
-				return true
-			}
-		}
-		return false
-	}) {
-		t.Fatalf("group-A message did not arrive within %v", waitForTimeout)
-	}
-
-	mu.Lock()
-	defer mu.Unlock()
-
-	if len(received) != 1 {
-		t.Fatalf("Expected 1 message (group-A only), got %d", len(received))
-	}
-	if received[0].GroupID != "group-A" {
-		t.Errorf("Expected GroupID='group-A', got '%s'", received[0].GroupID)
+	// Redis keeps the sequence, so the action of group-B would arrive first.
+	sender := newTestBroadcaster(t, client)
+	publish(t, sender, "group-B", "tick")
+	publish(t, sender, "group-A", "tick")
+	if msg := receive(t, got); msg.GroupID != "group-A" {
+		t.Errorf("an action of %q arrived", msg.GroupID)
 	}
 }
 
@@ -898,9 +494,8 @@ func TestSubscribeTo_RetrySucceedsAfterTransientFailure(t *testing.T) {
 		}
 	}()
 
-	handler := func(msg *BroadcastMessage) error { return nil }
-	if err := broadcaster.Subscribe(handler); err != nil {
-		t.Fatalf("Subscribe failed: %v", err)
+	if err := broadcaster.Start(); err != nil {
+		t.Fatalf("Start failed: %v", err)
 	}
 
 	// Save the real pubsub, then nil it out to simulate transient failure
@@ -948,7 +543,7 @@ func TestSubscribeTo_ExhaustsRetriesWhenPubSubNil(t *testing.T) {
 		}
 	}()
 
-	// Don't call Subscribe — pubsub stays nil, all 3 attempts should fail
+	// Don't call Start — pubsub stays nil, all 3 attempts should fail
 	err := broadcaster.subscribeTo("test:fail-channel", "test", subExact)
 	if err == nil {
 		t.Fatal("subscribeTo should fail when pubsub is permanently nil")
@@ -1010,9 +605,8 @@ func TestSubscribeTo_DeduplicatesAlreadySubscribed(t *testing.T) {
 		}
 	}()
 
-	handler := func(msg *BroadcastMessage) error { return nil }
-	if err := broadcaster.Subscribe(handler); err != nil {
-		t.Fatalf("Subscribe failed: %v", err)
+	if err := broadcaster.Start(); err != nil {
+		t.Fatalf("Start failed: %v", err)
 	}
 
 	channel := "test:dedup-channel"
@@ -1031,7 +625,7 @@ func TestSubscribeTo_DeduplicatesAlreadySubscribed(t *testing.T) {
 // so a slow Subscribe on one channel must not block concurrent publish or
 // subscribe operations. The test uses subscribeHook to make one Subscribe
 // pause inside trySubscribe, then asserts the racing Publish and the racing
-// SubscribeToGroup on a different channel both complete quickly.
+// SubscribeToGroupAction on a different channel both complete quickly.
 func TestSubscribeTo_DoesNotBlockConcurrentOperations(t *testing.T) {
 	client := getTestRedisClient(t)
 	defer func() {
@@ -1047,10 +641,8 @@ func TestSubscribeTo_DoesNotBlockConcurrentOperations(t *testing.T) {
 		}
 	}()
 
-	if err := broadcaster.Subscribe(func(msg *BroadcastMessage) error {
-		return nil
-	}); err != nil {
-		t.Fatalf("Subscribe failed: %v", err)
+	if err := broadcaster.Start(); err != nil {
+		t.Fatalf("Start failed: %v", err)
 	}
 
 	// Inject a hook that holds inside trySubscribe (after lock release, before
@@ -1071,7 +663,7 @@ func TestSubscribeTo_DoesNotBlockConcurrentOperations(t *testing.T) {
 	// Start the slow subscribe in a goroutine.
 	slowDone := make(chan error, 1)
 	go func() {
-		slowDone <- broadcaster.SubscribeToGroup("slow-group")
+		slowDone <- broadcaster.SubscribeToGroupAction("slow-group")
 	}()
 
 	// Wait for the slow subscribe to enter the hook (i.e. it has released
@@ -1087,26 +679,26 @@ func TestSubscribeTo_DoesNotBlockConcurrentOperations(t *testing.T) {
 	// With the bug, this would block until the slow Subscribe completes.
 	pubDone := make(chan error, 1)
 	go func() {
-		pubDone <- broadcaster.PublishGlobal([]byte(`{"test": "concurrent"}`))
+		pubDone <- broadcaster.PublishGroupAction("g1", "tick", nil)
 	}()
 
 	select {
 	case err := <-pubDone:
 		if err != nil {
-			t.Fatalf("PublishGlobal failed: %v", err)
+			t.Fatalf("PublishGroupAction failed: %v", err)
 		}
 	case <-time.After(500 * time.Millisecond):
 		close(release)
-		t.Fatal("PublishGlobal blocked while a peer SubscribeToGroup was in flight (#215 regression)")
+		t.Fatal("PublishGroupAction blocked while a peer SubscribeToGroupAction was in flight (#215 regression)")
 	}
 
-	// Concurrent SubscribeToGroup on a *different* channel must also not block.
+	// Concurrent SubscribeToGroupAction on a *different* channel must also not block.
 	// Note: this call still goes through the same hook (the fix preserves
 	// Subscribe-on-different-channel as concurrent at the b.mu level — the hook
 	// stalls in the network-call window, not under the lock — so we expect
 	// this goroutine to also reach hookEntered without contending on b.mu).
 	// We verify the lock-side property by having a fast operation that only
-	// touches b.mu (PublishGlobal above) succeed; that's the load-bearing assertion.
+	// touches b.mu (PublishGroupAction above) succeed; that's the load-bearing assertion.
 
 	// Release the held subscribe and let it complete.
 	close(release)
@@ -1114,10 +706,10 @@ func TestSubscribeTo_DoesNotBlockConcurrentOperations(t *testing.T) {
 	select {
 	case err := <-slowDone:
 		if err != nil {
-			t.Fatalf("SubscribeToGroup failed after release: %v", err)
+			t.Fatalf("SubscribeToGroupAction failed after release: %v", err)
 		}
 	case <-time.After(2 * time.Second):
-		t.Fatal("slow SubscribeToGroup did not complete after release")
+		t.Fatal("slow SubscribeToGroupAction did not complete after release")
 	}
 }
 
@@ -1146,10 +738,8 @@ func TestReconnect_DoesNotBlockConcurrentPublish(t *testing.T) {
 		}
 	}()
 
-	if err := broadcaster.Subscribe(func(msg *BroadcastMessage) error {
-		return nil
-	}); err != nil {
-		t.Fatalf("Subscribe failed: %v", err)
+	if err := broadcaster.Start(); err != nil {
+		t.Fatalf("Start failed: %v", err)
 	}
 
 	// Hook fires after reconnect() has released its initial lock and is about
@@ -1180,13 +770,13 @@ func TestReconnect_DoesNotBlockConcurrentPublish(t *testing.T) {
 
 	// Publish must not block on the lock while reconnect() is sleeping.
 	start := time.Now()
-	if err := broadcaster.PublishGlobal([]byte(`{"test": "during-reconnect"}`)); err != nil {
-		t.Fatalf("PublishGlobal failed during reconnect: %v", err)
+	if err := broadcaster.PublishGroupAction("g1", "tick", nil); err != nil {
+		t.Fatalf("PublishGroupAction failed during reconnect: %v", err)
 	}
 	elapsed := time.Since(start)
 
 	if elapsed > 200*time.Millisecond {
-		t.Fatalf("PublishGlobal blocked for %v during reconnect sleep (#215 regression — should be <200ms)", elapsed)
+		t.Fatalf("PublishGroupAction blocked for %v during reconnect sleep (#215 regression — should be <200ms)", elapsed)
 	}
 
 	// reconnect() must still complete successfully.
@@ -1217,8 +807,8 @@ func TestReconnect_InterruptibleByContextCancel(t *testing.T) {
 
 	broadcaster := NewRedisBroadcaster(client, WithReconnectDelay(5*time.Second))
 
-	if err := broadcaster.Subscribe(func(msg *BroadcastMessage) error { return nil }); err != nil {
-		t.Fatalf("Subscribe failed: %v", err)
+	if err := broadcaster.Start(); err != nil {
+		t.Fatalf("Start failed: %v", err)
 	}
 
 	hookEntered := make(chan struct{})
@@ -1269,7 +859,7 @@ func TestReconnect_InterruptibleByContextCancel(t *testing.T) {
 
 // TestSubscribeTo_SucceedsDuringReconnectWindow verifies the fix for the
 // follow-up issue surfaced in PR #389 review: with b.pubsub == nil during
-// reconnect, a concurrent SubscribeToGroup must not fail-fast inside its
+// reconnect, a concurrent SubscribeToGroupAction must not fail-fast inside its
 // 3×100ms retry budget. The extended retry window (bounded by reconnectDelay)
 // keeps retrying until reconnect installs the new pubsub, then succeeds.
 func TestSubscribeTo_SucceedsDuringReconnectWindow(t *testing.T) {
@@ -1289,10 +879,8 @@ func TestSubscribeTo_SucceedsDuringReconnectWindow(t *testing.T) {
 		}
 	}()
 
-	if err := broadcaster.Subscribe(func(msg *BroadcastMessage) error {
-		return nil
-	}); err != nil {
-		t.Fatalf("Subscribe failed: %v", err)
+	if err := broadcaster.Start(); err != nil {
+		t.Fatalf("Start failed: %v", err)
 	}
 
 	hookEntered := make(chan struct{})
@@ -1313,7 +901,7 @@ func TestSubscribeTo_SucceedsDuringReconnectWindow(t *testing.T) {
 	}()
 
 	// Wait until reconnect is in its sleep window — this is the worst case
-	// for SubscribeToGroup because pubsub is observably nil for the full
+	// for SubscribeToGroupAction because pubsub is observably nil for the full
 	// reconnectDelay.
 	select {
 	case <-hookEntered:
@@ -1321,21 +909,21 @@ func TestSubscribeTo_SucceedsDuringReconnectWindow(t *testing.T) {
 		t.Fatal("reconnect never reached the hook")
 	}
 
-	// SubscribeToGroup MUST succeed even though it lands during the
+	// SubscribeToGroupAction MUST succeed even though it lands during the
 	// pubsub-is-nil window. With the bug (3×100ms fail-fast), this would
-	// return "not subscribed" well before reconnect installs the new pubsub.
+	// return "not started" well before reconnect installs the new pubsub.
 	subDone := make(chan error, 1)
 	go func() {
-		subDone <- broadcaster.SubscribeToGroup("late-subscribe-group")
+		subDone <- broadcaster.SubscribeToGroupAction("late-subscribe-group")
 	}()
 
 	select {
 	case err := <-subDone:
 		if err != nil {
-			t.Fatalf("SubscribeToGroup failed during reconnect window: %v", err)
+			t.Fatalf("SubscribeToGroupAction failed during reconnect window: %v", err)
 		}
 	case <-time.After(3 * time.Second):
-		t.Fatal("SubscribeToGroup did not complete within reconnect window")
+		t.Fatal("SubscribeToGroupAction did not complete within reconnect window")
 	}
 
 	// reconnect must complete successfully too.
@@ -1368,21 +956,21 @@ func TestRedisBroadcaster_SubscribeRefcount_Increments(t *testing.T) {
 		}
 	}()
 
-	if err := broadcaster.Subscribe(func(msg *BroadcastMessage) error { return nil }); err != nil {
-		t.Fatalf("Subscribe failed: %v", err)
+	if err := broadcaster.Start(); err != nil {
+		t.Fatalf("Start failed: %v", err)
 	}
 
 	for i := 0; i < 3; i++ {
-		if err := broadcaster.SubscribeToGroup("g1"); err != nil {
-			t.Fatalf("SubscribeToGroup attempt %d failed: %v", i+1, err)
+		if err := broadcaster.SubscribeToGroupAction("g1"); err != nil {
+			t.Fatalf("SubscribeToGroupAction attempt %d failed: %v", i+1, err)
 		}
 	}
 
 	broadcaster.mu.RLock()
-	count := broadcaster.subscribedChannels[channelGroup+"g1"]
+	count := broadcaster.subscribedChannels[channelGroupAction+"g1"]
 	broadcaster.mu.RUnlock()
 	if count != 3 {
-		t.Errorf("Expected refcount=3 after 3 SubscribeToGroup calls, got %d", count)
+		t.Errorf("Expected refcount=3 after 3 SubscribeToGroupAction calls, got %d", count)
 	}
 }
 
@@ -1404,23 +992,23 @@ func TestRedisBroadcaster_SubscribeRefcount_DecrementsKeepsEntry(t *testing.T) {
 		}
 	}()
 
-	if err := broadcaster.Subscribe(func(msg *BroadcastMessage) error { return nil }); err != nil {
-		t.Fatalf("Subscribe failed: %v", err)
+	if err := broadcaster.Start(); err != nil {
+		t.Fatalf("Start failed: %v", err)
 	}
 
-	if err := broadcaster.SubscribeToGroup("g1"); err != nil {
-		t.Fatalf("first SubscribeToGroup failed: %v", err)
+	if err := broadcaster.SubscribeToGroupAction("g1"); err != nil {
+		t.Fatalf("first SubscribeToGroupAction failed: %v", err)
 	}
-	if err := broadcaster.SubscribeToGroup("g1"); err != nil {
-		t.Fatalf("second SubscribeToGroup failed: %v", err)
+	if err := broadcaster.SubscribeToGroupAction("g1"); err != nil {
+		t.Fatalf("second SubscribeToGroupAction failed: %v", err)
 	}
 
-	if err := broadcaster.UnsubscribeFromGroup("g1"); err != nil {
-		t.Fatalf("UnsubscribeFromGroup failed: %v", err)
+	if err := broadcaster.UnsubscribeFromGroupAction("g1"); err != nil {
+		t.Fatalf("UnsubscribeFromGroupAction failed: %v", err)
 	}
 
 	broadcaster.mu.RLock()
-	count, present := broadcaster.subscribedChannels[channelGroup+"g1"]
+	count, present := broadcaster.subscribedChannels[channelGroupAction+"g1"]
 	broadcaster.mu.RUnlock()
 	if !present {
 		t.Fatal("channel should still be tracked after partial unsubscribe (refcount > 0)")
@@ -1449,39 +1037,39 @@ func TestRedisBroadcaster_SubscribeRefcount_ZeroRemovesEntry(t *testing.T) {
 		}
 	}()
 
-	if err := broadcaster.Subscribe(func(msg *BroadcastMessage) error { return nil }); err != nil {
-		t.Fatalf("Subscribe failed: %v", err)
+	if err := broadcaster.Start(); err != nil {
+		t.Fatalf("Start failed: %v", err)
 	}
 
-	if err := broadcaster.SubscribeToGroup("g-removable"); err != nil {
-		t.Fatalf("SubscribeToGroup failed: %v", err)
+	if err := broadcaster.SubscribeToGroupAction("g-removable"); err != nil {
+		t.Fatalf("SubscribeToGroupAction failed: %v", err)
 	}
-	if err := broadcaster.SubscribeToGroup("g-removable"); err != nil {
-		t.Fatalf("second SubscribeToGroup failed: %v", err)
+	if err := broadcaster.SubscribeToGroupAction("g-removable"); err != nil {
+		t.Fatalf("second SubscribeToGroupAction failed: %v", err)
 	}
 
-	if err := broadcaster.UnsubscribeFromGroup("g-removable"); err != nil {
-		t.Fatalf("first UnsubscribeFromGroup failed: %v", err)
+	if err := broadcaster.UnsubscribeFromGroupAction("g-removable"); err != nil {
+		t.Fatalf("first UnsubscribeFromGroupAction failed: %v", err)
 	}
-	if err := broadcaster.UnsubscribeFromGroup("g-removable"); err != nil {
-		t.Fatalf("second UnsubscribeFromGroup failed: %v", err)
+	if err := broadcaster.UnsubscribeFromGroupAction("g-removable"); err != nil {
+		t.Fatalf("second UnsubscribeFromGroupAction failed: %v", err)
 	}
 
 	broadcaster.mu.RLock()
-	_, present := broadcaster.subscribedChannels[channelGroup+"g-removable"]
+	_, present := broadcaster.subscribedChannels[channelGroupAction+"g-removable"]
 	broadcaster.mu.RUnlock()
 	if present {
 		t.Fatal("channel should be removed from subscribedChannels after refcount reaches 0")
 	}
 
-	// A subsequent SubscribeToGroup on the same channel must succeed and
+	// A subsequent SubscribeToGroupAction on the same channel must succeed and
 	// re-establish a refcount of 1 (i.e. trigger a fresh SUBSCRIBE rather
 	// than piggybacking on a stale entry).
-	if err := broadcaster.SubscribeToGroup("g-removable"); err != nil {
-		t.Fatalf("re-SubscribeToGroup after teardown failed: %v", err)
+	if err := broadcaster.SubscribeToGroupAction("g-removable"); err != nil {
+		t.Fatalf("re-SubscribeToGroupAction after teardown failed: %v", err)
 	}
 	broadcaster.mu.RLock()
-	count := broadcaster.subscribedChannels[channelGroup+"g-removable"]
+	count := broadcaster.subscribedChannels[channelGroupAction+"g-removable"]
 	broadcaster.mu.RUnlock()
 	if count != 1 {
 		t.Errorf("Expected fresh refcount=1 after re-subscribe, got %d", count)
@@ -1508,12 +1096,6 @@ func TestRedisBroadcaster_UnsubscribeOnNeverSubscribed(t *testing.T) {
 		}
 	}()
 
-	if err := broadcaster.UnsubscribeFromGroup("never-subscribed"); err != nil {
-		t.Errorf("UnsubscribeFromGroup on unknown channel should be a no-op, got: %v", err)
-	}
-	if err := broadcaster.UnsubscribeFromUser("never-subscribed-user"); err != nil {
-		t.Errorf("UnsubscribeFromUser on unknown channel should be a no-op, got: %v", err)
-	}
 	if err := broadcaster.UnsubscribeFromServerAction("never-subscribed-user"); err != nil {
 		t.Errorf("UnsubscribeFromServerAction on unknown channel should be a no-op, got: %v", err)
 	}
@@ -1523,8 +1105,7 @@ func TestRedisBroadcaster_UnsubscribeOnNeverSubscribed(t *testing.T) {
 }
 
 // TestRedisBroadcaster_UnsubscribeAllScopes verifies that Unsubscribe*
-// methods work for all four channel scopes (group, user, server action,
-// group action), tearing each down independently.
+// methods work for both channel scopes (server action and group action).
 func TestRedisBroadcaster_UnsubscribeAllScopes(t *testing.T) {
 	client := getTestRedisClient(t)
 	defer func() {
@@ -1540,16 +1121,10 @@ func TestRedisBroadcaster_UnsubscribeAllScopes(t *testing.T) {
 		}
 	}()
 
-	if err := broadcaster.Subscribe(func(msg *BroadcastMessage) error { return nil }); err != nil {
-		t.Fatalf("Subscribe failed: %v", err)
+	if err := broadcaster.Start(); err != nil {
+		t.Fatalf("Start failed: %v", err)
 	}
 
-	if err := broadcaster.SubscribeToGroup("g-all"); err != nil {
-		t.Fatalf("SubscribeToGroup failed: %v", err)
-	}
-	if err := broadcaster.SubscribeToUser("u-all"); err != nil {
-		t.Fatalf("SubscribeToUser failed: %v", err)
-	}
 	if err := broadcaster.SubscribeToServerAction("u-all"); err != nil {
 		t.Fatalf("SubscribeToServerAction failed: %v", err)
 	}
@@ -1558,18 +1133,12 @@ func TestRedisBroadcaster_UnsubscribeAllScopes(t *testing.T) {
 	}
 
 	broadcaster.mu.RLock()
-	if len(broadcaster.subscribedChannels) != 4 {
+	if len(broadcaster.subscribedChannels) != 2 {
 		broadcaster.mu.RUnlock()
-		t.Fatalf("Expected 4 tracked channels, got %d", len(broadcaster.subscribedChannels))
+		t.Fatalf("Expected 2 tracked channels, got %d", len(broadcaster.subscribedChannels))
 	}
 	broadcaster.mu.RUnlock()
 
-	if err := broadcaster.UnsubscribeFromGroup("g-all"); err != nil {
-		t.Fatalf("UnsubscribeFromGroup failed: %v", err)
-	}
-	if err := broadcaster.UnsubscribeFromUser("u-all"); err != nil {
-		t.Fatalf("UnsubscribeFromUser failed: %v", err)
-	}
 	if err := broadcaster.UnsubscribeFromServerAction("u-all"); err != nil {
 		t.Fatalf("UnsubscribeFromServerAction failed: %v", err)
 	}
@@ -1611,60 +1180,27 @@ func TestRedisBroadcaster_RefcountSurvivesUnsubscribeUntilZero(t *testing.T) {
 		}
 	}()
 
-	var receivedCount int
-	var receivedMu sync.Mutex
-	if err := subscriber.Subscribe(func(msg *BroadcastMessage) error {
-		if msg == nil {
-			return errTestHandlerNilMsg
-		}
-		receivedMu.Lock()
-		receivedCount++
-		receivedMu.Unlock()
-		return nil
-	}); err != nil {
-		t.Fatalf("Subscribe failed: %v", err)
+	// Two "connections" subscribe to the same group. Only the first one sends a
+	// SUBSCRIBE to Redis, the second one only adds to the count.
+	got := listen(t, subscriber, "shared")
+	if err := subscriber.SubscribeToGroupAction("shared"); err != nil {
+		t.Fatalf("second SubscribeToGroupAction failed: %v", err)
 	}
 
-	// Two "connections" both subscribe to the same group channel. Only the
-	// first 0→1 transition issues a real Redis SUBSCRIBE; the second is a
-	// refcount bump that doesn't touch the network.
-	if err := subscriber.SubscribeToGroup("shared"); err != nil {
-		t.Fatalf("first SubscribeToGroup failed: %v", err)
+	// The first one disconnects, and actions must still arrive.
+	if err := subscriber.UnsubscribeFromGroupAction("shared"); err != nil {
+		t.Fatalf("first UnsubscribeFromGroupAction failed: %v", err)
 	}
-	if err := subscriber.SubscribeToGroup("shared"); err != nil {
-		t.Fatalf("second SubscribeToGroup failed: %v", err)
-	}
-
-	// First "connection" disconnects.
-	if err := subscriber.UnsubscribeFromGroup("shared"); err != nil {
-		t.Fatalf("first UnsubscribeFromGroup failed: %v", err)
-	}
-
-	// Channel must still be live: a publish should still reach the subscriber.
-	if err := publisher.PublishToGroup("shared", []byte(`{"k":"v"}`)); err != nil {
-		t.Fatalf("PublishToGroup failed: %v", err)
-	}
-
-	// Poll for the broadcast to arrive — refcount > 0 means the channel is
-	// still live, so the publish must reach us.
-	if !waitFor(func() bool {
-		receivedMu.Lock()
-		defer receivedMu.Unlock()
-		return receivedCount >= 1
-	}) {
-		receivedMu.Lock()
-		gotAfterPartial := receivedCount
-		receivedMu.Unlock()
-		t.Fatalf("Subscriber should still receive after partial unsubscribe (refcount > 0); receivedCount=%d", gotAfterPartial)
-	}
+	publish(t, publisher, "shared", "tick")
+	receive(t, got)
 
 	// Second disconnect: refcount → 0, channel torn down.
-	if err := subscriber.UnsubscribeFromGroup("shared"); err != nil {
-		t.Fatalf("second UnsubscribeFromGroup failed: %v", err)
+	if err := subscriber.UnsubscribeFromGroupAction("shared"); err != nil {
+		t.Fatalf("second UnsubscribeFromGroupAction failed: %v", err)
 	}
 
 	subscriber.mu.RLock()
-	_, present := subscriber.subscribedChannels[channelGroup+"shared"]
+	_, present := subscriber.subscribedChannels[channelGroupAction+"shared"]
 	subscriber.mu.RUnlock()
 	if present {
 		t.Fatal("channel must be removed from subscribedChannels after final unsubscribe")
@@ -1709,9 +1245,9 @@ func TestRedisBroadcaster_ReconnectPreservesPatternSubscriptions(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("RegisterTopicActionHandler failed: %v", err)
 	}
-	// Subscribe() starts the processMessages pump and creates b.pubsub.
-	if err := subscriber.Subscribe(func(*BroadcastMessage) error { return nil }); err != nil {
-		t.Fatalf("Subscribe failed: %v", err)
+	// Start() starts the processMessages pump and creates b.pubsub.
+	if err := subscriber.Start(); err != nil {
+		t.Fatalf("Start failed: %v", err)
 	}
 	// The wildcard subscription under test (PSUBSCRIBE livetemplate:topic:room/*).
 	if err := subscriber.SubscribeToTopicPattern("room/*"); err != nil {
@@ -1790,8 +1326,8 @@ func TestSubscribeTo_ReturnsOnlyOnceRedisHasTheSubscription(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("RegisterTopicActionHandler failed: %v", err)
 	}
-	if err := subscriber.Subscribe(func(*BroadcastMessage) error { return nil }); err != nil {
-		t.Fatalf("Subscribe failed: %v", err)
+	if err := subscriber.Start(); err != nil {
+		t.Fatalf("Start failed: %v", err)
 	}
 
 	const n = 100
@@ -1840,16 +1376,17 @@ func newUnpumpedBroadcaster(t *testing.T) *RedisBroadcaster {
 	client := getTestRedisClient(t)
 	b := NewRedisBroadcaster(client, WithReconnectDelay(10*time.Millisecond))
 	t.Cleanup(func() { _ = b.Close() })
-	b.pubsub = client.Subscribe(b.ctx, channelGlobal)
-	if _, err := b.pubsub.Receive(b.ctx); err != nil {
-		t.Fatalf("Receive failed: %v", err)
+	ps, err := b.open()
+	if err != nil {
+		t.Fatalf("open failed: %v", err)
 	}
+	b.pubsub = ps
 	return b
 }
 
 func startPump(b *RedisBroadcaster) {
 	b.wg.Add(1)
-	go b.processMessages()
+	go b.processMessages(b.pubsub.ChannelWithSubscriptions())
 }
 
 func confirmWaiterCount(b *RedisBroadcaster, kind subKind, channel string) int {

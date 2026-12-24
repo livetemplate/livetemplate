@@ -53,15 +53,14 @@ The core interface that all broadcaster implementations must satisfy:
 
 ```go
 type Broadcaster interface {
-    PublishGlobal(payload []byte) error
-    PublishToGroup(groupID string, payload []byte) error
-    PublishToUser(userID string, payload []byte) error
     PublishServerAction(userID string, action string, data map[string]interface{}) error
-    Subscribe(handler MessageHandler) error
-    SubscribeServerActions(handler ServerActionHandler) error
+    Start() error
+    RegisterServerActionHandler(handler ServerActionHandler) error
     Close() error
 }
 ```
+
+`Handle` calls `Start` once. It connects to Redis and waits for the answer. If Redis is unreachable, `Start` returns an error after the `DialTimeout` of the client (5 seconds by default). The app then works, but messages from other instances do not reach its pages.
 
 `RedisBroadcaster` is the built-in implementation using Redis Pub/Sub.
 
@@ -71,9 +70,8 @@ An optional interface for broadcasters that support per-scope channel subscripti
 
 ```go
 type DynamicSubscriber interface {
-    SubscribeToGroup(groupID string) error
-    SubscribeToUser(userID string) error
     SubscribeToServerAction(userID string) error
+    UnsubscribeFromServerAction(userID string) error
 }
 ```
 
@@ -83,24 +81,21 @@ type DynamicSubscriber interface {
 
 ```go
 if ds, ok := broadcaster.(pubsub.DynamicSubscriber); ok {
-    ds.SubscribeToGroup(groupID)
-    ds.SubscribeToUser(userID)
     ds.SubscribeToServerAction(userID)
 }
 ```
 
 This happens automatically — no application code needed. If the broadcaster doesn't implement `DynamicSubscriber` (e.g., a custom implementation that handles channel management differently), the assertion returns false and subscriptions are skipped.
 
-## Broadcast Scopes
+## What an Instance Can Send
+
+Each message has an action and its data, never a finished page. The instance that gets it runs the action for each connection of that group, user or topic, so each page shows its own state.
 
 | Method | Scope | Use Case |
 |--------|-------|----------|
-| `PublishGlobal(payload)` | All connections | System announcements |
-| `PublishToGroup(groupID, payload)` | Session group | Collaborative editing |
-| `PublishToUser(userID, payload)` | All user's connections | Notifications |
 | `PublishServerAction(userID, action, data)` | User's action handler | Server-initiated actions |
 | `PublishGroupAction(groupID, action, data)` | Group's action handler | Cross-instance fan-out backing `Session.TriggerAction` — invoked by `localSession.TriggerAction` for server-initiated actions, independent of any user-level Publish |
-| `PublishToTopic(topic, msg)` | Topic subscribers | Cross-instance leg of `ctx.Publish` / `handler.Publish` — relayed only for topics the local instance has subscribers for, exact-match `SUBSCRIBE` or wildcard `PSUBSCRIBE` |
+| `PublishToTopic(topic, action, data)` | Topic subscribers | Cross-instance leg of `ctx.Publish` / `handler.Publish` — relayed only for topics the local instance has subscribers for, exact-match `SUBSCRIBE` or wildcard `PSUBSCRIBE` |
 
 `GroupActionMessage` is used by `Session.TriggerAction` for cross-instance delivery of server-initiated actions (the `(groupID, action, data)` triple is mirrored verbatim). Unlike `ServerActionMessage` (user-scoped), it targets all connections in a session group. Each receiving instance dispatches the action on local connections via their event loop. `ctx.Publish` and `handler.Publish` ride a parallel `TopicActionMessage` channel (`PublishToTopic`) — the wire carries a `Topic` field on the envelope, the `Seq` field provides per-instance monotonic ordering, and a bounded in-process `(instanceID, seq)` seen-ring deduplicates the SUBSCRIBE+PSUBSCRIBE double-fire for cross-instance wildcard topics.
 
@@ -110,11 +105,10 @@ Each scope maps to a dedicated Redis Pub/Sub channel:
 
 | Channel Pattern | Scope | Description |
 |----------------|-------|-------------|
-| `livetemplate:broadcast:global` | Global | All instances subscribe at startup |
-| `livetemplate:broadcast:group:{groupID}` | Group | Subscribed when a connection joins a group |
-| `livetemplate:broadcast:user:{userID}` | User | Subscribed when an authenticated user connects |
+| `livetemplate:start` | None | All instances subscribe at startup, to see that Redis answers. No instance publishes to it |
 | `livetemplate:action:user:{userID}` | ServerAction | Subscribed when an authenticated user connects |
 | `livetemplate:groupaction:group:{groupID}` | GroupAction | Subscribed when a connection joins a group |
+| `livetemplate:topic:{topic}` | Topic | Subscribed when a connection subscribes to the topic |
 
 Per-scope channels provide **transport-level data isolation**: an instance only receives messages for groups and users it has active connections for.
 
@@ -124,27 +118,20 @@ Per-scope channels provide **transport-level data isolation**: an instance only 
 
 When a WebSocket connection is established, the handler automatically subscribes to the relevant Redis channels:
 
-1. **Group channel** — always (every connection has a groupID)
-2. **User channel** — if authenticated (userID is non-empty)
-3. **Server action channel** — if authenticated
+1. **Group action channel** — always (every connection has a groupID)
+2. **Server action channel** — if authenticated (userID is non-empty)
 
 ### Deduplication
 
-Multiple connections can share the same groupID (e.g., multiple tabs in the same browser session) or userID (e.g., multiple devices). The `subscribedChannels` map inside `RedisBroadcaster` tracks active subscriptions and prevents duplicate Redis `SUBSCRIBE` calls. Calling `SubscribeToGroup("g1")` ten times results in only one Redis subscription.
+Multiple connections can share the same groupID (e.g., multiple tabs in the same browser session) or userID (e.g., multiple devices). The `subscribedChannels` map inside `RedisBroadcaster` tracks active subscriptions and prevents duplicate Redis `SUBSCRIBE` calls. Calling `SubscribeToGroupAction("g1")` ten times results in only one Redis subscription.
 
 ### Reconnect Replay
 
 If the Redis connection drops, `RedisBroadcaster` automatically reconnects and replays all tracked subscriptions atomically. The `subscribedChannels` map serves double duty: dedup during normal operation, and replay source during reconnection.
 
-### No Unsubscribe
+### On WebSocket Disconnect
 
-When the last connection for a group or user disconnects, the Redis subscription is **not** removed. This is by design:
-
-- **Harmless**: When a message arrives for a group with no local connections, `GetByGroup()` returns an empty slice and the fan-out loop is a no-op
-- **Self-healing**: Instance restarts (deploys) clear all stale subscriptions
-- **Simpler**: No reference counting or coordinated unsubscribe logic needed
-
-This is a known trade-off that can be optimized with reference counting in the future if Redis subscription cardinality becomes a concern.
+`subscribedChannels` counts the connections of each channel. When the last connection of a group or user disconnects, the instance sends `UNSUBSCRIBE` to Redis.
 
 ## Data Isolation
 
@@ -262,9 +249,9 @@ With a broadcaster, each instance subscribes to one Redis channel for each signe
 
 Two failure modes operators need to know about, neither of which is a code-change item — both surface in logs only:
 
-**`SubscribeToTopicActions` init failure at `Handle()` ⇒ cross-instance topic-receive leg dead for that instance.** The handler subscribes to the `livetemplate:topic_action:*` channel at startup (in `Template.Handle()`). If that subscribe fails (Redis unreachable, network issue, etc.) the failure is **logged-only and the handler continues** — identical to the pre-existing `SubscribeGroupActions` / `SubscribeServerActions` init pattern at the same site (deliberately consistent). The local instance keeps serving HTTP and WS, but **every cross-instance topic Publish from other instances is silently dropped** for that instance until restart. Per-topic channel-subscribe failures only break one topic; this *init* failure breaks all topics.
+**If `Start` fails in `Handle()`, the instance gets no messages from other instances until it restarts.** It serves HTTP and WebSocket, and its own messages reach the others when Redis is back. The log has a warning with `Pub/sub subscriber failed - cross-instance dispatch disabled`. With more than one instance, make it an alarm.
 
-Grep for `event=topic_action_subscribe_failed` in production logs (the structured slog attribute emitted by `template.go` alongside the `Failed to subscribe to topic actions` ERROR); treat a hit as a deploy-blocking alarm on multi-instance setups.
+A broadcaster serves one `Handle()`. A second `Handle()` with the same broadcaster logs `Pub/sub subscriber failed` too, and gets no messages from other instances. Give each `Handle()` its own broadcaster.
 
 **`Publish` local fan-out is non-blocking, drops on a full per-connection buffer.** Same backpressure model as `Session.TriggerAction` (and as the pre-v0.10.0 peer-fan-out API it replaced). Surfaced via the existing `wsBufferFull` / `wsSlowClientCloses` metrics; tuned via `WithWebSocketBufferSize` / `LVT_WS_BUFFER_SIZE`. Not a regression — accepted pre-existing model.
 
@@ -281,8 +268,8 @@ Grep for `event=topic_action_subscribe_failed` in production logs (the structure
 
 **High Redis Pub/Sub memory:**
 - Each instance subscribes only to channels for its active groups/users
-- Stale subscriptions (groups/users that disconnected) are harmless but accumulate until restart
-- Monitor with `redis-cli pubsub numsub livetemplate:broadcast:global`
+- Count the instances that listen with `redis-cli pubsub numsub livetemplate:start`
+- List the channels in use with `redis-cli pubsub channels 'livetemplate:*'`
 
 ## See Also
 

@@ -763,90 +763,41 @@ func (h *liveHandler) handleWebSocket(w http.ResponseWriter, r *http.Request) {
 	// Subscribe to scoped pub/sub channels for cross-instance broadcasting.
 	// Subscribers retry internally; errors here mean retries were exhausted.
 	//
-	// Each successful Subscribe* increments a refcount in the broadcaster.
-	// The matching deferred Unsubscribe* below decrements on disconnect so
-	// idle channels are torn down (#214). Only successful subscribes are
-	// recorded so partial-failure setup paths don't over-release.
-	if ds, ok := h.config.PubSubBroadcaster.(pubsub.DynamicSubscriber); ok {
-		var (
-			subscribedGroup        bool
-			subscribedGroupAction  bool
-			subscribedUser         bool
-			subscribedServerAction bool
-		)
-		gas, hasGroupAction := h.config.PubSubBroadcaster.(pubsub.GroupActionSubscriber)
-
-		if err := ds.SubscribeToGroup(groupID); err != nil {
-			slog.Error("Failed to subscribe to group channel",
+	// The broadcaster counts the connections of each channel, so each successful
+	// subscribe has one unsubscribe.
+	if gas, ok := h.config.PubSubBroadcaster.(pubsub.GroupActionSubscriber); ok {
+		if err := gas.SubscribeToGroupAction(groupID); err != nil {
+			slog.Error("Failed to subscribe to group action channel",
 				slog.String("component", "live_handler"),
 				slog.String("group_id", groupID),
 				slog.Any("error", err))
 		} else {
-			subscribedGroup = true
-		}
-		if hasGroupAction {
-			if err := gas.SubscribeToGroupAction(groupID); err != nil {
-				slog.Error("Failed to subscribe to group action channel",
-					slog.String("component", "live_handler"),
-					slog.String("group_id", groupID),
-					slog.Any("error", err))
-			} else {
-				subscribedGroupAction = true
-			}
-		}
-		if userID != "" {
-			if err := ds.SubscribeToUser(userID); err != nil {
-				slog.Error("Failed to subscribe to user channel",
-					slog.String("component", "live_handler"),
-					slog.String("user_id", userID),
-					slog.Any("error", err))
-			} else {
-				subscribedUser = true
-			}
-			if err := ds.SubscribeToServerAction(userID); err != nil {
-				slog.Error("Failed to subscribe to server action channel",
-					slog.String("component", "live_handler"),
-					slog.String("user_id", userID),
-					slog.Any("error", err))
-			} else {
-				subscribedServerAction = true
-			}
-		}
-
-		defer func() {
-			if subscribedGroup {
-				if err := ds.UnsubscribeFromGroup(groupID); err != nil {
-					slog.Warn("Failed to unsubscribe from group channel",
-						slog.String("component", "live_handler"),
-						slog.String("group_id", groupID),
-						slog.Any("error", err))
-				}
-			}
-			if subscribedGroupAction {
+			defer func() {
 				if err := gas.UnsubscribeFromGroupAction(groupID); err != nil {
 					slog.Warn("Failed to unsubscribe from group action channel",
 						slog.String("component", "live_handler"),
 						slog.String("group_id", groupID),
 						slog.Any("error", err))
 				}
-			}
-			if subscribedUser {
-				if err := ds.UnsubscribeFromUser(userID); err != nil {
-					slog.Warn("Failed to unsubscribe from user channel",
-						slog.String("component", "live_handler"),
-						slog.String("user_id", userID),
-						slog.Any("error", err))
-				}
-			}
-			if subscribedServerAction {
+			}()
+		}
+	}
+	if ds, ok := h.config.PubSubBroadcaster.(pubsub.DynamicSubscriber); ok && userID != "" {
+		if err := ds.SubscribeToServerAction(userID); err != nil {
+			slog.Error("Failed to subscribe to server action channel",
+				slog.String("component", "live_handler"),
+				slog.String("user_id", userID),
+				slog.Any("error", err))
+		} else {
+			defer func() {
 				if err := ds.UnsubscribeFromServerAction(userID); err != nil {
 					slog.Warn("Failed to unsubscribe from server action channel",
 						slog.String("component", "live_handler"),
 						slog.String("user_id", userID),
 						slog.Any("error", err))
 				}
-			}
-		}()
+			}()
+		}
 	}
 
 	// Create connection state (messages are per-connection, not shared)
@@ -1123,7 +1074,7 @@ eventLoop:
 			}
 
 			// Set .lvt.Pending for this render: true when the action registered Async work.
-			page.pending.Store(len(actionCtx.pendingAsync) > 0)
+			page.pending = len(actionCtx.pendingAsync) > 0
 
 			// Generate tree update
 			if err := h.sendTraced(connection, connSt.state, connSt.getMessages(), connSt.reply(msg.Action), tr); err != nil {
@@ -2655,7 +2606,7 @@ func (h *liveHandler) handleAsyncCompletion(connSt *connState, connection *sessi
 	// client never gets stuck on a "Loading…" frame. A stream event leaves it
 	// to the Async work that set it.
 	if page, ok := connection.Page.(*Page); ok && !req.Async.Stream {
-		page.pending.Store(false)
+		page.pending = false
 	}
 
 	if applyErr != nil {
@@ -2859,78 +2810,6 @@ func (h *liveHandler) sendTraced(conn *session.Connection, data interface{}, mes
 
 	// Send using the connection's Send method (thread-safe)
 	return tr.send(responseBytes, func(msg []byte) error { return conn.Send(WSTextMessage, msg) })
-}
-
-// handlePubSubMessage handles incoming pub/sub broadcast messages from other instances.
-//
-// This is called by the RedisBroadcaster subscriber when a message is received.
-// It deserializes the payload and fans it out to relevant local connections.
-func (h *liveHandler) handlePubSubMessage(msg *pubsub.BroadcastMessage) error {
-	// Deserialize the payload
-	var data interface{}
-	if err := jsonutil.API.Unmarshal(msg.Payload, &data); err != nil {
-		return fmt.Errorf("failed to unmarshal payload: %w", err)
-	}
-
-	// Fan out based on message scope
-	switch msg.Scope {
-	case pubsub.ScopeGlobal:
-		// Broadcast to all local connections
-		connections := h.registry.GetAll()
-		for _, conn := range connections {
-			if err := h.sendUpdate(conn, data, nil); err != nil {
-				slog.Warn("Failed to send broadcast",
-					slog.String("component", "pubsub_handler"),
-					slog.String("scope", "global"),
-					slog.Any("error", err))
-			}
-		}
-		slog.Debug("Fanned out broadcast",
-			slog.String("component", "pubsub_handler"),
-			slog.String("scope", "global"),
-			slog.Int("count", len(connections)))
-
-	case pubsub.ScopeGroup:
-		// Broadcast to all connections in the group
-		connections := h.registry.GetByGroup(msg.GroupID)
-		for _, conn := range connections {
-			if err := h.sendUpdate(conn, data, nil); err != nil {
-				slog.Warn("Failed to send broadcast",
-					slog.String("component", "pubsub_handler"),
-					slog.String("scope", "group"),
-					slog.String("target_id", msg.GroupID),
-					slog.Any("error", err))
-			}
-		}
-		slog.Debug("Fanned out broadcast",
-			slog.String("component", "pubsub_handler"),
-			slog.String("scope", "group"),
-			slog.String("target_id", msg.GroupID),
-			slog.Int("count", len(connections)))
-
-	case pubsub.ScopeUser:
-		// Broadcast to all connections for the user
-		connections := h.registry.GetByUser(msg.UserID)
-		for _, conn := range connections {
-			if err := h.sendUpdate(conn, data, nil); err != nil {
-				slog.Warn("Failed to send broadcast",
-					slog.String("component", "pubsub_handler"),
-					slog.String("scope", "user"),
-					slog.String("target_id", msg.UserID),
-					slog.Any("error", err))
-			}
-		}
-		slog.Debug("Fanned out broadcast",
-			slog.String("component", "pubsub_handler"),
-			slog.String("scope", "user"),
-			slog.String("target_id", msg.UserID),
-			slog.Int("count", len(connections)))
-
-	default:
-		return fmt.Errorf("unknown broadcast scope: %s", msg.Scope)
-	}
-
-	return nil
 }
 
 // handleGroupActionMessage handles incoming group action messages from other instances.
