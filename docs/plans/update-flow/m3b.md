@@ -83,7 +83,7 @@ The warning moves to M4, because M4 is the step where an old client can stop wor
 
 ## What can break
 
-- **An app that listens to each update.** Core tells the script of the page if an update was a success. After M3b, only the first message and the reply to an action have this result. A change from a different person, a timer or background work has no result. The layouts of lvt use it, but only for their own form. Before I start, I examine all your apps for this.
+- **An app that listens to each update.** Core tells the script of the page if an update was a success. After M3b, only the first message and the reply to an action have this result. A change from a different person, a timer or background work has no result. The layouts of lvt use it, but only for their own form. I examined your apps on 2026-12-24, and none uses the result of a message that is not a reply.
 - **An app with its own code for Redis.** Redis connects two or more servers of the same app. Two Go interfaces for this code lose functions, and one gets a new function. I found no app that has such code.
 - **The speed.** An update must not be slower than after M3a. I compare the same 48 speed tests again. The limit is 5%, because the times on this computer are not exact.
 

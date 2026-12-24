@@ -199,7 +199,11 @@ func TestUploadOfAnotherSizeIsRefused(t *testing.T) {
 			id := u.start(10)[0]
 			u.chunk(id, sent)
 			u.complete(id)
-			if b := u.wait("did not arrive complete"); bytes.Contains(b, []byte("[0.bin")) {
+			b := u.wait(`"action":"upload_scan_complete"`)
+			if !bytes.Contains(b, []byte(`"success":false`)) || !bytes.Contains(b, []byte(`"scan":"`)) || !bytes.Contains(b, []byte("did not arrive complete")) {
+				t.Errorf("the answer does not say that the file failed: %s", b)
+			}
+			if bytes.Contains(b, []byte("[0.bin")) {
 				t.Errorf("the action got the file: %s", b)
 			}
 			u.wantFiles(0)
@@ -288,6 +292,9 @@ func TestFailedWriteShowsTheError(t *testing.T) {
 		u.chunk(id, 16<<10)
 	}
 	u.complete(id)
+	if b := u.wait(`"action":"upload_scan_complete"`); !bytes.Contains(b, []byte(`"success":false`)) {
+		t.Errorf("the answer for the first file does not say that it failed: %s", b)
+	}
 	u.chunk(next, 10)
 	u.complete(next)
 	u.wait("[0.bin 10]")

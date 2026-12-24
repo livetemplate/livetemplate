@@ -294,12 +294,8 @@ func TestNavigateAction_BroadcastFromMountOnNavigate_DispatchesToOtherWS(t *test
 	resp2 := readWSUpdate(t, ws2, 2*time.Second)
 	assertTreeSlot(t, "tab2 broadcast from navigate Mount", resp2, "1", "hello-from-beta")
 
-	meta2, ok := resp2["meta"].(map[string]interface{})
-	if !ok {
-		t.Fatalf("tab2 response has no meta: %#v", resp2)
-	}
-	if success, _ := meta2["success"].(bool); !success {
-		t.Errorf("tab2 broadcast meta.success = false, want true; meta = %#v", meta2)
+	if !isPush(resp2) {
+		t.Errorf("tab2 expected a push, got %#v", resp2)
 	}
 }
 

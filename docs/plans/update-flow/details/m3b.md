@@ -6,12 +6,12 @@ A line is one row of the [contract](m0b.md#contract). A push is an update that n
 
 ## State
 
-Done: the audit of the brief and five trials (2026-12-24). The owner decided 1, 10 and 20 on 2026-12-24. Next: Phase 0.
+Done: the audit of the brief, five trials, Phase 0 and Phase A (2026-12-24). The owner decided 1, 10 and 20 on 2026-12-24. Next: Phase B.
 
 | Phase | What | Repos | Lines | Status |
 |---|---|---|---|---|
-| 0 | The repair of the stuck browser and the cut uploads goes from `main` into `m3a` | core | 0 | ☐ |
-| A | One reply for each action, and a right copy without a WebSocket | core, client | 0 | ☐ |
+| 0 | The repair of the stuck browser and the cut uploads goes from `main` into `m3a` | core | 0 | ☑ |
+| A | One reply for each action, and a right copy without a WebSocket | core, client | 0 | ☑ |
 | B | The raw push over Redis goes | core, docs | 0 | ☐ |
 | C | One encoder, and one message for all apps | core, lvt, docs | 0 | ☐ |
 | D | Only the changed values of a row | core, client, lvt | 0 | ☐ |
@@ -38,15 +38,15 @@ The owner decided 1, 10 and 20 on 2026-12-24, each as written here.
 2. A template error and the rate limit get a refusal: see [Contract](#contract). The text is fixed, and the log has the Go error. The rate limit refuses before it reads the message, so its refusal has no action name.
    - alternative: send the Go error text | because: M3a decision 14 keeps it off the page
    - alternative: read the message first | because: a refused message must cost no JSON parsing
-3. A failed upload action gets a normal reply: the tree, `success: false`, the errors of the app and its action. The reply is also `success: false` when a file did not arrive complete.
+3. A failed upload action gets a normal reply: the tree, `success: false`, the errors of the app and its action. The reply is also `success: false` when a file did not arrive complete, or when the user removed it. The reply has only the errors of this upload, and the errors of a form stay on the page.
    - alternative: a refusal | because: the page must show the errors that the app set
 4. Async work of an action whose template fails still runs.
    - alternative: none considered
 5. A push has no `meta`. `errors` is always an object, and `Page.encode` sets it.
    - alternative: a field `push: true` | because: today's client already updates the page and leaves the form alone when `meta` is missing
-6. Without a WebSocket, a GET drops the kept page. A failed write, or a request context that ended, drops it too, under the lock of the entry. The HTML answer with errors gets the same rule.
+6. Without a WebSocket, a GET drops the kept page. A failed write, or a request context that ended, drops it too, under the lock of the entry. The HTML answer with errors and the first tree of a WebSocket get the same rule. A GET drops the page at its start and at its end, because a post can run in between. An action that calls `ctx.Redirect` gets no update, because the browser does not read the body of a redirect.
    - alternative: the browser sends the number of its last update | because: that needs the reply design of M5
-7. When the HTTP request of the waiting form fails, the client makes the refusal itself and gives it to `handleResponse`. The text stays in the form. A failed request of another element opens no form. `tree: null` from an older core is an empty tree.
+7. When the HTTP request of the waiting form fails, the client makes the refusal itself and gives it to `handleResponse`. The text stays in the form. A failed request of another element opens no form. `tree: null` from an older core is an empty tree. When a request ends on a page that is not JSON after a redirect, the client goes to that page.
    - alternative: only unlock the form | because: `lvt:done` and `lvt:error` would not fire, and a page that waits for them stays busy
 
 **Redis (Phase B)**
@@ -120,37 +120,42 @@ In M1b, tinkerdown passes `tree` of the message to `updateDOM`, which already ex
 
 **Acceptance**
 
-- [ ] `git merge-base --is-ancestor` shows that `m3a` has the repair commit of `main`.
-- [ ] `TestStuckBrowser*` and the upload tests of the repair pass on `m3a`, and so do all other core tests.
-- [ ] A list of the parts of `faults.patch` that the repair replaces: `internal/session/registry.go`, `slow_client_test.go`, `stuck_browser_test.go`.
+- [x] `git merge-base --is-ancestor` shows that `m3a` has the repair commit of `main`.
+- [x] `TestStuckBrowser*` and the upload tests of the repair pass on `m3a`, and so do all other core tests.
+- [x] A list of the parts of `faults.patch` that the repair replaces: `internal/session/registry.go`, `slow_client_test.go`, `stuck_browser_test.go`.
 
-**Learn**: —
+**Learn**: nothing new.
 
 ### Phase A: one reply for each action
 
 **Audit**
 
-- [ ] The tests of `faults.patch` fail for each fault that is left after Phase 0.
-- [ ] A list of all calls of `sendTraced` and `sendUpdate`, each marked as reply or push.
-- [ ] A test posts a file, sends an action through the socket, and posts again. It shows if the kept HTTP page is behind (see Known gaps).
+- [x] The tests of `faults.patch` fail for each fault that is left after Phase 0.
+- [x] A list of all calls of `sendTraced` and `sendUpdate`, each marked as reply or push.
+- [x] A test posts a file, sends an action through the socket, and posts again. It shows if the kept HTTP page is behind (see Known gaps).
 
 **Implementation**: decisions 2 to 7.
 
 **Acceptance**
 
-- [ ] `/simplify` on the diff.
-- [ ] `TestTemplateErrorAnswersTheAction`, `TestTemplateErrorKeepsAsyncWork`, `TestFailedUploadAction` and `TestRateLimitAnswerHasATree` pass. The first one also finds the Go error in the log and not in the message.
-- [ ] `TestCutUploadAnswersFailure` (new?): a file that did not arrive complete gives `success: false`.
-- [ ] `TestPushHasNoMeta` (new?): a push, an Async result and a stream event have no `meta`.
-- [ ] `TestLostHTTPAnswer`, `TestLostHTTPAnswerBeforeAWaitingPost`, `TestBrowserLeavesDuringAPost` and `TestReloadOverHTTPStartsANewPage` pass.
-- [ ] `TestHTMLAnswerDropsThePage` (new?): an HTML answer with errors, while a second post waits.
-- [ ] `TestErrorsIsAnObject` passes for each message with `meta`.
-- [ ] client: jest tests for status 500, a network error, a failed request of another element, `tree: null`, and a push during a waiting form. In each one, the typed text stays. After a failed request of the waiting form, `lvt:error` and `lvt:done` fire.
-- [ ] client 0.39.8 with a refusal, a push without `meta` and a failed upload: the same jest cases show what works and what needs the new client.
-- [ ] client: a jest test shows that an update without `meta` does not hide the loading bar of a running action.
-- [ ] `e2e/inspect`: in Chrome, a form with typed text opens after a template error, status 500, a network failure and the rate limit. It stays locked, with its text, when a push arrives first.
+- [x] `/simplify` on the diff. A review by eight agents had it as one of its three topics. It confirmed 16 of 21 findings. Six of them change what core does, and each of these repairs has a test that fails without it.
+- [x] `TestTemplateErrorAnswersTheAction`, `TestTemplateErrorKeepsAsyncWork`, `TestFailedUploadAction` and `TestRateLimitAnswerHasATree` pass. The first one also finds the Go error in the log and not in the message.
+- [x] `TestUploadOfAnotherSizeIsRefused`: a file that did not arrive complete gives `success: false`.
+- [x] `TestPushHasNoMeta`: a push, an Async result and a stream event have no `meta`.
+- [x] `TestLostHTTPAnswer`, `TestLostHTTPAnswerBeforeAWaitingPost`, `TestBrowserLeavesDuringAPost` and `TestReloadOverHTTPStartsANewPage` pass.
+- [x] `TestHTMLAnswerDropsThePage`: an HTML answer with errors, while a second post waits. `TestPostDuringAPageLoad`, `TestSocketStartsANewPage` and `TestRedirectKeepsThePage` pass too.
+- [x] `TestErrorsIsAnObject` passes for each message with `meta`.
+- [x] client: jest tests for status 500, a network error, a failed request of another element, `tree: null`, and a push during a waiting form. In each one, the typed text stays. After a failed request of the waiting form, `lvt:error` and `lvt:done` fire.
+- [x] client 0.39.8 with a refusal, a push without `meta` and a failed upload: the same jest cases show what works and what needs the new client.
+- [x] client: a jest test shows that an update without `meta` does not hide the loading bar of a running action.
+- [x] `e2e/inspect`: in Chrome, a form with typed text opens after a template error, status 500, a network failure and the rate limit. It stays locked, with its text, when a push arrives first.
 
-**Learn**: —
+**Learn**
+
+- Replies: the first tree, the answer to an action over both transports, the answer to `upload_complete`, and the refusals. Pushes: a group action, the results of `Async` and `Stream`, the raw push over Redis (3 places), and the update after `upload_start` or a bad chunk.
+- The test with the two copies on the server shows the gap. A post sets a number to 1, the socket sets it to 2, and the next post sets it to 1. The answer is empty, and the browser shows 2. M5 owns this.
+- Client 0.39.8 with the new core: a refusal opens the form and keeps its text, and a failed upload shows its errors. A push without `meta` changes the page, and the form waits. Only the loading bar goes too early. A failed request, `tree: null` and a redirect need the new client.
+- A form opened after a successful action that redirected, with the text "The request failed". Only the review found this, because each test had an answer in JSON.
 
 ### Phase B: the raw push goes
 
@@ -274,6 +279,7 @@ M5 owns these:
 - A page with a WebSocket still posts a file over HTTP. The two copies on the server do not know each other.
 - The client opens a waiting form for each message with `meta`, and does not compare the action. Thus, the reply to an upload, to a typed text or to a refused ping can open a form too early.
 - A template error in a push is only logged.
+- Without a WebSocket, two posts at the same time can arrive in the wrong sequence. The client applies each answer when it arrives.
 
 M4 owns this: the client puts a row without an end tag in the wrong place when text follows the list.
 

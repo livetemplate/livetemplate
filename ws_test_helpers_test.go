@@ -181,6 +181,14 @@ func sendWSActionWithSubmitter(t *testing.T, ws *websocket.Conn, action, submitt
 	}
 }
 
+// isPush reports whether a message is a change of the page that answers no action
+// of this browser.
+func isPush(message map[string]any) bool {
+	tree, _ := message["tree"].(map[string]any)
+	_, reply := message["meta"]
+	return len(tree) > 0 && !reply
+}
+
 // assertTreeSlot checks that the parsed WS update response has the given
 // value at tree slot key. Navigate responses are tree UPDATES containing
 // only changed dynamic slot values, so this is the correct way to verify

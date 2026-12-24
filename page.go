@@ -47,16 +47,19 @@ func (t *Template) NewPage() *Page { return &Page{template: t} }
 // new Page. A template cannot call Update of its own page.
 func (p *Page) Update(w io.Writer, state any, messages ...map[string]string) error {
 	tr := newTrace(p.template, "", "Update")
-	message, err := p.update(state, optional(messages), nil, tr)
+	message, err := p.update(state, optional(messages), onlyTree, tr)
 	if err != nil {
 		return err
 	}
 	return tr.send(message, func(b []byte) error { _, err := w.Write(b); return err })
 }
 
+// onlyTree is the reply for an app that sends the message itself.
+var onlyTree = new(ResponseMetadata)
+
 // update makes the message of one update. Each update of each page is made here.
-// reply is what the browser learns about its action, and nil for an app that
-// sends the message itself. tr is nil without WithInspect.
+// reply is what the browser learns about its action, and nil for a push, which
+// answers no action. tr is nil without WithInspect.
 func (p *Page) update(state any, messages map[string]string, reply *ResponseMetadata, tr *updateTrace) ([]byte, error) {
 	defer tr.end() // after the unlock, because a function of OnRecord can be slow
 	p.mu.Lock()
@@ -126,11 +129,10 @@ func (p *Page) diff(built parse.Output, tr *updateTrace) changes {
 	return c
 }
 
-// encode writes the changes as a message. Without a reply, the message is only
-// the tree.
+// encode writes the changes as a message.
 func (p *Page) encode(c changes, reply *ResponseMetadata, number uint64) ([]byte, error) {
 	tree, err := send.MarshalOrderedJSON(c.tree)
-	if err != nil || reply == nil {
+	if err != nil || reply == onlyTree {
 		return tree, err
 	}
 	var values map[string]any
@@ -138,6 +140,9 @@ func (p *Page) encode(c changes, reply *ResponseMetadata, number uint64) ([]byte
 		return nil, fmt.Errorf("the message is not JSON: %w", err)
 	}
 	hasStatics := send.InternStatics(values)
+	if reply != nil && reply.Errors == nil {
+		reply.Errors = map[string]string{} // an app reads Object.keys(event.detail.errors)
+	}
 	message, err := jsonutil.API.Marshal(UpdateResponse{Tree: values, Title: c.title, Meta: reply, Number: number})
 	if err != nil {
 		return nil, err

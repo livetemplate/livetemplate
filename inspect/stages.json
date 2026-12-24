@@ -306,7 +306,7 @@
     "Title": "Does the server copy change?",
     "Mode": "first",
     "Rules": [
-     {"ID": "p0", "When": "The template returns an error", "Then": "keep the old copy, and send no message", "Code": {"File": "page.go", "Func": "Page.update"}},
+     {"ID": "p0", "When": "The template returns an error", "Then": "keep the old copy, and send a refusal if this is a reply", "Code": {"File": "page.go", "Func": "Page.update"}},
      {"ID": "p2", "When": "This is the first update", "Then": "keep the full tree", "Code": {"File": "page.go", "Func": "Page.retain"}},
      {"ID": "p3", "When": "Nothing changed", "Then": "keep the old copy", "Code": {"File": "page.go", "Func": "Page.retain"}},
      {"ID": "p4", "When": "None of these", "Then": "keep the new tree", "Code": {"File": "page.go", "Func": "Page.retain"}}

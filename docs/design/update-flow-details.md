@@ -543,7 +543,7 @@ In the running example no message has an `S` table, so `expandStaticsTable` retu
 - No slot is tagged. One shape test decides what is list ops. It is written twice: the function `isDiffOps`, which `applyUpdate`, `rangesToUpdateInPlace` and `deepMergeTreeNodes` call, and a copy inside `renderValue` (`typeof value[0][0] === "string"`). It accepts any array whose first element is an array that starts with a string.
 - An HTTP action response skips message routing. `sendHTTP`, `doSendHTTPMultipart`, `postUploadMultipart` and `postUploadCompleteHTTP` call `applyServerResponse` directly. So rules 2 to 5 do not run: no first-update step, no `meta.capabilities` and no bound-field scan. Only the statics table is expanded, by a second call inside `TreeRenderer.applyUpdate`.
 - `expandStaticsTable` runs twice on the WebSocket path (`expandStaticsTable(response.tree)` and `expandStaticsTable(update)`). It rewrites the message in place, so a bad index leaves the tree half expanded.
-- Nothing checks the parsed object. A message of an unknown type reaches rule 5, sets `isInitialized`, and then throws inside `applyUpdate`. The server's rate-limit reply does the same, because its `tree` is `null`: the throw comes before `handleResponse`, so the form never gets the `_rate_limit` error.
+- Nothing checks the parsed object. A message of an unknown type reaches rule 5, sets `isInitialized`, and then throws inside `applyUpdate`.
 - One `try` in `transport/websocket.ts` wraps `JSON.parse` and all of Merge, Render and Patch DOM. So every later failure is logged as `Failed to parse WebSocket message`, the rest of the update is skipped, and the server is not told. What ran before the failure stays. A failure in Render leaves the client tree changed and the page unchanged. A failure in Patch DOM can leave the page partly or fully patched, with the form lifecycle (`handleResponse`) not run.
 - Message types are told apart in four ways: a `pong` field, a `type` string, field-presence tests for uploads, and "everything else is an update".
 
@@ -845,7 +845,7 @@ When a `submit` event gets an action, the client calls `preventDefault`, so the 
 
 The client holds the `disabled` and `aria-busy` attributes, so a morph that lands before the reply leaves them on (`holdAttr`). [Patch DOM](#11-patch-dom) clears the marks when it calls `handleResponse`. A dropped socket clears them too (`lvt:disconnected`).
 
-Two parts of the client listen for `lvt:pending` on `document`, in the capture phase. The first runs the `lvt-el:…:on:pending` attributes, and those that name the message's action (`dom/reactive-attributes.ts :: setupReactiveAttributeListeners`). The second is the per-action loading bar. When the wrapper or `<body>` has `data-lvt-loading-debounce-ms="N"`, each `lvt:pending` adds one to a count. The bar shows when the count is still above zero N ms later, and each `lvt:updated` takes one off (`dom/loading-indicator.ts :: enablePerActionIndicator`).
+Two parts of the client listen for `lvt:pending` on `document`, in the capture phase. The first runs the `lvt-el:…:on:pending` attributes, and those that name the message's action (`dom/reactive-attributes.ts :: setupReactiveAttributeListeners`). The second is the per-action loading bar. When the wrapper or `<body>` has `data-lvt-loading-debounce-ms="N"`, each `lvt:pending` adds one to a count. The bar shows when the count is still above zero N ms later, and the `lvt:updated` of each reply takes one off (`dom/loading-indicator.ts :: enablePerActionIndicator`).
 
 *Window rules: what a window listener does.* The listener visits each element in the wrapper that has a non-empty `lvt-on:window:<type>`, in page order. Every element that passes sends its own message.
 
@@ -882,7 +882,7 @@ A field found through its `value` or its text listens for `input`. A checkbox or
 
 *Message rules: what the server does with one WebSocket message.* The first match wins.
 
-1. When the connection sent more messages than its rate limit allows: reply with `success: false` and the error `_rate_limit`, and run nothing. The default is 10 messages a second with a burst of 20.
+1. When the connection sent more messages than its rate limit allows: send a refusal with the error `_rate_limit`, and run nothing. A refusal is a reply with an empty tree and `success: false`. The default is 10 messages a second with a burst of 20.
 2. When the bytes are not a JSON message: log `Failed to parse message` and drop them.
 3. When the action is `__ping__`: reply `{"pong":true}` and stop.
 4. When the action is `upload_start`, `upload_chunk`, `upload_complete` or `cancel_upload`: hand the message to the upload code and stop. (`handleUploadAction`)
@@ -924,7 +924,7 @@ An action that `Publish` or `TriggerAction` starts skips the message rules and r
 | `data` holds what each field shows when the action goes out. | `tests/event-delegation.test.ts`, `sends array of values for multiple same-name checkboxes` and `preserves password field values as strings (not parsed to numbers)`; `tests/parse-value.test.ts`. No client unit test uses `lvt-on:input`, `lvt-on:search` or `lvt-mod:debounce` on an element, or sends a `change` event to an `lvt-on:change` element. | client #13, #19, #78, client commits 3d5b5e9 and 58cf0c2 |
 | A method reads a field the same way on every transport. | core `TestGetBoolOk_TransportParity`, `TestBind_WebSocketFormFrames`, `TestBind_PlainFormPost`. They check the server's reads. Nothing checks what the client sends against them. | core #531, #580 |
 | An action made before the transport is chosen is not lost. | `tests/attribute-client-lifecycle.test.ts`, `queues a built-in lvt-on:click made while the socket is connecting` and `leaves a form submit to the browser until the first transport is chosen` | client #168, #169 |
-| A form that waits for its reply stays locked until the reply, and is unlocked after it. | `tests/submit-lock-morph.test.ts`; `tests/form-lifecycle-manager.test.ts`, `unlocks a form that has a button named reset` | client #182, #183 |
+| A form that waits for its reply stays locked until the reply, and is unlocked after it. | `tests/submit-lock-morph.test.ts`; `tests/form-lifecycle-manager.test.ts`, `unlocks a form that has a button named reset`; `tests/waiting-form.test.ts`, for a failed request, a refusal and a push; `e2e/inspect` `TestWaitingFormInChrome` | client #182, #183 |
 | Every action that goes out sets a pending mark, and its own reply clears it. | nothing. No test checks that the listener dispatches `lvt:pending`. | none known |
 | An action name reaches one method or none, and never a lifecycle method. | core `TestMethodNameToActions`, `TestLifecycleMethodsAreNotActions`, `TestResolveSubmitButton` | core #590, #609 |
 | The action guard runs before every action a client sends. | core `TestActionGuard_WebSocket`, `TestActionGuard_HTTPPost`, `TestActionGuard_UploadStart` | none known |
@@ -953,7 +953,7 @@ An action that `Publish` or `TriggerAction` starts skips the message rules and r
 - The clicked button's `value` overwrites a form field named `value`, and its `data-*` attributes overwrite fields with the same names.
 - A form with `lvt-on:submit` skips element rules 3 and 4. So `lvt-form:no-intercept` is ignored on it, and the message carries no `submitter`, no button `value` and no button `data-*`. Core's comment on `Context.Submitter` says the client sends the submitter in that case.
 - Only a form submit sets pending marks. A click, a `change` or `input` action, a window binding, the auto-wirer and an attribute handler set none. `event-spec.ts` says `lvt:pending` is dispatched on the element that started an action.
-- The marks are not tied to their reply. `handleResponse` does not read `meta.action`, so the next message with `meta` unlocks the form that waits, and a server push carries `meta` with `success: true`. The loading bar counts up on a form submit only and down on every `lvt:updated`.
+- The marks are not tied to their reply. `handleResponse` does not read `meta.action`, so the next reply unlocks the form that waits, also when it answers an upload or a typed text. The loading bar counts up on a form submit only and down on every reply. A push has no `meta`, so it does neither.
 - Events picks a transport in one case. A form with a chosen file goes out through `sendHTTPMultipart` even when the socket is open, and never through `send`.
 - The first-load lock and gate rule 1 cover the same moment. The lock, when `data-lvt-loading="true"` is set, disables the controls until the first message. Gate rule 1 leaves a submit to the browser until a transport is chosen.
 - The change auto-wirer is a second event path. It adds a listener to each element and runs none of the gates. It reads `lvt-debounce`, while core's guide `docs/guides/progressive-complexity.md` shows `lvt-mod:debounce` for the same field. It skips `lvt-input` and `lvt-change`, two names that `lvt-on:` replaced, so a field with `lvt-on:input` is wired too and sends two actions. It redacts nothing.
@@ -961,9 +961,9 @@ An action that `Publish` or `TriggerAction` starts skips the message rules and r
 - No timer is cancelled. `throttle` and `debounce` return no handle, so a held action still reaches `send` after `disconnect`. The window listeners are replaced at the next `connect` with the same wrapper id and never removed. After a navigation that changes the wrapper id, the old and the new listener both run.
 - The server's rules exist twice, in `handleWebSocket` and in `handleHTTP`, and they differ. An empty action becomes `submit` on a WebSocket and stays empty in an HTTP JSON post. HTTP adds the URL's query values to `data` (`send.MergeData`). A form post picks the clicked button from the form's empty fields (`resolveSubmitButton`). Only a WebSocket has a rate limit. A guard error that is `ErrNotFound` answers 404 on HTTP.
 - An action with no method is silent. The server stores no error and writes no log, and the reply says `success: true` (`if !errors.Is(actionErr, ErrMethodNotFound)`). So a wrong name in `lvt-on:click` runs nothing, and a form's `lvt:success` fires.
-- The client's rate limiter and the server's rate limit know nothing of each other. [Decode](#8-decode) says what happens to the server's `_rate_limit` reply.
+- The client's rate limiter and the server's rate limit know nothing of each other. The form opens and gets the server's `_rate_limit` error.
 - `lvt:pending` is dispatched before the redaction runs, so a listener reads the raw value of a `data-lvt-redact` field in the event's `detail` (`const handleAction`).
-- A render that fails on a WebSocket sends no reply, so a waiting form stays locked until the next message or a disconnect (`mount.go :: liveHandler.handleWebSocket`). Read, not run.
+- A render that fails in a push is only logged. A render that fails for an action sends a refusal, and the page stays as it was.
 
 ### B. Connection
 
@@ -1110,7 +1110,7 @@ Back and forward (`popstate`) enter at rule 4 and never take rule 5. Rules 4, 5 
 *Server message rules: what the event loop does with one frame.*
 
 1. When the read fails: leave the loop. The connection is unregistered.
-2. When the connection is over its rate limit: send a reply with no tree and the error `_rate_limit`.
+2. When the connection is over its rate limit: send a refusal with the error `_rate_limit`.
 3. When the frame does not parse: log `Failed to parse message` and go on.
 4. When the action is `__ping__`: send `{"pong":true}`.
 5. When the action is an upload message: hand it to the upload code.
@@ -1144,7 +1144,7 @@ After rules 6 and 7 the loop renders, and the reply carries the action's name in
 - A tab-return reconnect arms less than a connect. `resetSessionState` drops the saved focus and the scroll observers, and only `connect` arms them again (`focusManager.attach`, `setupInfiniteScrollObserver`). So focus restore and infinite scroll stay off after `performVisibilityReconnect`. The first message arms the rest again: the client tree, the bound fields and the first-message step. Bound fields are the form fields the client wires to send on change. The first-message step releases the first-load lock and opens the hash target. The heartbeat and the event listeners were never stopped.
 - The early queue covers `connect` only. During `performVisibilityReconnect` the queue stays null. From `live`, a message sent while the probe runs is dropped with `No transport available`. So is a message sent during the GET that follows a failed open. A message sent while the new socket opens goes as an HTTP POST under send rule 4. From `lost`, every message goes as an HTTP POST under send rule 2.
 - Four of the five `applyServerResponse` call sites are HTTP replies: `sendHTTP`, `doSendHTTPMultipart`, `postUploadMultipart` and `postUploadCompleteHTTP`. They skip `handleWebSocketPayload`. So an HTTP reply gets no test for an error message (`{"type":"error",...}`, as in server set-up rule 9), no `meta.capabilities` or `meta.attributes`, no bound-field scan, and no first-message step. Read, not run.
-- A POST that fails only logs `Failed to send HTTP request`. Nothing releases the waiting form, and no `lvt:disconnected` comes in `http`. Read, not run.
+- A POST that fails and that no form waits for only logs `Failed to send HTTP request`. A form that waits opens, and gets `lvt:done` and `lvt:error`.
 - `handleNavigationResponse` tests `if (!this.useHTTP)` right after `this.disconnect()`, which sets `useHTTP` to false. The guard is always true, so the page swap connects in every state. The comment above it says HTTP mode skips the connect.
 - Two reconnects exist. The option `autoReconnect`, off by default, reopens the socket inside `WebSocketTransport.scheduleReconnect`. It runs no probe and no `resetSessionState`, so the new connection's first tree merges into the old client tree. Read, not run. The client passes no `onReconnectFailed`, so the end of its ten tries is not reported.
 - A closed socket is not a state. The close runs `onDisconnected` and starts nothing. Until the next heartbeat tick the fields say `live`, and each message takes send rule 4. With the heartbeat off, a socket that closes while the tab is visible is reopened only by a return from the back-forward cache or by a link click that swaps the page.
@@ -1153,7 +1153,7 @@ After rules 6 and 7 the loop renders, and the reply carries the action's name in
 - The transport rules guess a fact the server could state. The server writes the WebSocket header on the page response and writes the wrapper, yet the client sends a HEAD request before every connect and reconnect.
 - The server guesses "reconnect" from stored state. The first connect after a page load of a state with `lvt:"persist"` fields counts as a reconnect (`TestIsReconnect_OnHTTPGetThenWSConnect`). The client does not say which one it is.
 - The page is rendered twice, once by `handleHTTP` and once by the connect, from two states. The parked messages patch one difference for 10 seconds, and a second tab of the group can take them first.
-- The rate limit runs before the ping rule. A ping over the limit gets the `_rate_limit` reply and no pong, so the client's pong deadline reconnects. [Decode](#8-decode) says what that reply does in the client.
+- The rate limit runs before the ping rule. A ping over the limit gets the `_rate_limit` reply and no pong, so the client's pong deadline reconnects. That reply also opens a form that waits.
 - The link rules test no modifier key, so a click with Ctrl or Cmd held navigates in place. Read, not run.
 - `FormDisabler.enable` removes `disabled` from a control it did not lock. `resetSessionState` calls it, so after a reconnect a control that the server rendered disabled is enabled until the first message. Read, not run.
 - A page swap leaves out what only `autoInit` does. `disconnect` turns the per-action loading bar off and only `autoInit` turns it on. The swap copies `data-lvt-id` and no other wrapper attribute, so the first-load lock does not run for the new page.

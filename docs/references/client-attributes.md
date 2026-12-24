@@ -301,16 +301,18 @@ document.addEventListener('lvt:success', (e) => {
 ```javascript
 form.addEventListener('lvt:success', (e) => {
     console.log(e.detail);
-    // {
-    //   action: "save",
-    //   data: {...},
-    //   meta: {
-    //     success: true,
-    //     errors: {}
-    //   }
-    // }
+    // { action: "save", success: true, errors: {} }
 });
 ```
+
+A form also gets `lvt:done` and `lvt:error` when no action ran. The form then opens and keeps the typed text. `errors` has one of these names:
+
+| Name | Cause |
+|---|---|
+| `_general` | The request failed, or the page has an error in its template. The server log has the error. |
+| `_rate_limit` | The browser sent more messages than `WithMessageRateLimit` allows. |
+
+An update that another user, `Async` or `Stream` causes fires none of these events.
 
 ---
 

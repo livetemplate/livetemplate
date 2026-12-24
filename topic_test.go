@@ -273,7 +273,7 @@ func TestTopic_V2_SelfSyncAnonymous(t *testing.T) {
 	sendWSAction(t, tab1, "add", map[string]interface{}{"text": "anon-item"})
 	_ = readWSUpdate(t, tab1, 3*time.Second)
 
-	if u := readWSUpdate(t, tab2, 3*time.Second); u["meta"] == nil {
+	if u := readWSUpdate(t, tab2, 3*time.Second); !isPush(u) {
 		t.Fatalf("V2: tab2 expected anonymous self-sync dispatch, got %v", u)
 	}
 }
@@ -433,7 +433,7 @@ func TestTopic_V4_CrossUserPublicTopic(t *testing.T) {
 
 	sendWSAction(t, a, "ping", nil)
 	_ = readWSUpdate(t, a, 3*time.Second) // a's own response
-	if u := readWSUpdate(t, b, 3*time.Second); u["meta"] == nil {
+	if u := readWSUpdate(t, b, 3*time.Second); !isPush(u) {
 		t.Fatalf("V4: peer b expected Pong dispatch on public/feed, got %v", u)
 	}
 	expectNoMessage(t, a, 300*time.Millisecond, "V4: publisher received its own Publish")
@@ -613,7 +613,7 @@ func TestTopic_V12_SubscribeOnHTTPGet(t *testing.T) {
 	defer func() { _ = b.Close() }()
 	sendWSAction(t, b, "ping", nil)
 	_ = readWSUpdate(t, b, 3*time.Second)
-	if u := readWSUpdate(t, a, 3*time.Second); u["meta"] == nil {
+	if u := readWSUpdate(t, a, 3*time.Second); !isPush(u) {
 		t.Fatalf("V12: WS subscription did not materialize (peer Publish not delivered): %v", u)
 	}
 }
@@ -639,7 +639,10 @@ func (c *inActionSubController) Fire(s probeState, ctx *Context) (probeState, er
 	_ = ctx.Publish("t", "Hit", nil)
 	return s, nil
 }
-func (c *inActionSubController) Hit(s probeState, _ *Context) (probeState, error) { return s, nil }
+func (c *inActionSubController) Hit(s probeState, _ *Context) (probeState, error) {
+	s.N++
+	return s, nil
+}
 
 type mountSubController struct{ inActionSubController }
 
@@ -662,7 +665,7 @@ func TestTopic_V21_InActionSubscribeNotReconnectDurable(t *testing.T) {
 	defer func() { _ = pub.Close() }()
 	sendWSAction(t, pub, "fire", nil)
 	_ = readWSUpdate(t, pub, 3*time.Second)
-	if u := readWSUpdate(t, sub, 3*time.Second); u["meta"] == nil {
+	if u := readWSUpdate(t, sub, 3*time.Second); !isPush(u) {
 		t.Fatalf("V21 precondition: in-action subscriber should receive the pre-drop Publish")
 	}
 
@@ -689,7 +692,7 @@ func TestTopic_V21_InActionSubscribeNotReconnectDurable(t *testing.T) {
 	defer func() { _ = pubM.Close() }()
 	sendWSAction(t, pubM, "fire", nil)
 	_ = readWSUpdate(t, pubM, 3*time.Second)
-	if u := readWSUpdate(t, m2, 3*time.Second); u["meta"] == nil {
+	if u := readWSUpdate(t, m2, 3*time.Second); !isPush(u) {
 		t.Errorf("V21: Mount-established subscription must survive reconnect")
 	}
 }

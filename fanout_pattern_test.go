@@ -177,11 +177,9 @@ func fanoutSubscriberCount(handler LiveHandler, topic string) int {
 	return len(h.registry.GetByTopicExcept(topic, nil, segmentMatch))
 }
 
-// assertRefreshedTo reads the next WS message and fails unless it is a
-// successful tree update whose slot-0 value equals want — the observable proof
-// that the out-of-band dispatch re-ran Refresh and re-rendered with new data.
-// (Out-of-band dispatch responses carry no meta.action, so tree state — not an
-// action echo — is the correct signal.)
+// assertRefreshedTo reads the next WS message and fails unless it is a push whose
+// slot-0 value equals want — the observable proof that the out-of-band dispatch
+// re-ran Refresh and re-rendered with new data.
 func assertRefreshedTo(t *testing.T, who string, ws *websocket.Conn, want string) {
 	t.Helper()
 	got := readWSMessage(ws, 3*time.Second)
@@ -189,17 +187,11 @@ func assertRefreshedTo(t *testing.T, who string, ws *websocket.Conn, want string
 		t.Errorf("%s: never received out-of-band Refresh dispatch", who)
 		return
 	}
-	meta, _ := got["meta"].(map[string]interface{})
-	if meta == nil || meta["success"] != true {
-		t.Errorf("%s: expected a successful tree update, got %v", who, got)
+	if !isPush(got) {
+		t.Errorf("%s: expected a push, got %v", who, got)
 		return
 	}
-	tree, _ := got["tree"].(map[string]interface{})
-	if tree == nil {
-		t.Errorf("%s: dispatch carried no tree: %v", who, got)
-		return
-	}
-	if v := tree["0"]; v != want {
+	if v := got["tree"].(map[string]any)["0"]; v != want {
 		t.Errorf("%s: refresh rendered slot0=%v, want %q", who, v, want)
 	}
 }

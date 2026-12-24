@@ -157,7 +157,7 @@ Rules:
 
 ### 2.6 Page Title
 
-The update message has the tree under `"tree"`, the action's result under `"meta"`, and, when the page title changed, its new text under `"title"`:
+The update message has the tree under `"tree"`, the action's result under `"meta"` (see 2.7), and, when the page title changed, its new text under `"title"`:
 
 ```json
 { "tree": { "0": "0 unread" }, "meta": { "success": true, "errors": {} }, "title": "Inbox" }
@@ -169,6 +169,23 @@ Rules:
 3. The title is recorded when it is rendered. A response that never reaches the client loses its title the way it loses its tree changes: the next change sends it again, and the next connection sends it in full.
 4. The value is the text the browser shows: entities are decoded and runs of whitespace become one space. A receiver assigns it to `document.title`, which never parses it as HTML.
 5. A receiver that ignores `"title"` still renders the page correctly; only the tab's title stays as it was.
+
+### 2.7 Replies and Pushes
+
+`"meta"` says that the message answers something that this browser sent. A push is an update that no action of this browser caused: an action from another tab or another user, the result of `Async`, or an event of `Stream`.
+
+| Message | `"tree"` | `"meta"` |
+|---|---|---|
+| First tree | full | `"success": true`, `"errors": {}`, capabilities |
+| Reply to an action or an upload | the changes | `"success"`, `"errors"` by field, `"action"` |
+| Refusal | `{}` | `"success": false`, and `"errors"` with `"_general"` and the `"action"`, or with `"_rate_limit"` and no `"action"` |
+| Push | the changes | none |
+
+Rules:
+1. `"errors"` is always an object, and never `null`.
+2. A server MUST answer each action. When the template returns an error, the server sends a refusal with a fixed text and writes the error to its log. The page stays as it was, and the next action works again.
+3. A receiver MUST NOT open a form that waits for its reply because of a push.
+4. The reply to `upload_complete` has the action `upload_<field>_complete`. It has `"success": false` when a file did not arrive complete, when the user removed it, or when the action returned an error.
 
 ## 3. Template Construct Specifications
 

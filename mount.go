@@ -264,6 +264,7 @@ type liveHandler struct {
 type httpPage struct {
 	mu           sync.Mutex
 	page         *Page
+	stale        atomic.Bool  // the browser has a newer page than this one
 	lastAccessed atomic.Int64 // unix timestamp, for time-based eviction in ephemeral mode
 }
 
@@ -277,22 +278,66 @@ type wsReadMessage struct {
 type flashKey string
 
 type connState struct {
-	state       interface{}              // Typed state (cloned per session)
-	messages    map[string]string        // keys: field errors (plain) + flash (prefixed with "_flash:"); note: flashExpiry below uses bare keys (typed as flashKey)
-	flashExpiry map[flashKey]time.Time   // keys: bare flash key WITHOUT "_flash:" prefix (typed flashKey, see comment above)
-	messagesMu  sync.RWMutex             // Mutex for thread-safe message access
-	groupID     string                   // Session/group ID for this connection
-	uploadDir   string                   // Folder for the uploads of this connection, if UploadConfig.Dir is empty
-	connectKind ConnectKind              // How the WebSocket connected (new connect or reconnect); zero on HTTP requests. A navigate re-mount reports it.
-	savedSync   []byte                   // The lvt:"persist,sync" fields as this tab last saved or took them; nil before that.
-	mountData   map[string]interface{}   // Query params of the latest connect or navigate Mount; a Remount reuses them.
-	streams     map[string]runningStream // Stream calls by key; touched only on the event loop.
+	state        interface{}              // Typed state (cloned per session)
+	messages     map[string]string        // keys: field errors (plain) + flash (prefixed with "_flash:"); note: flashExpiry below uses bare keys (typed as flashKey)
+	uploadErrors map[string]string        // the part of messages that the last upload action set
+	flashExpiry  map[flashKey]time.Time   // keys: bare flash key WITHOUT "_flash:" prefix (typed flashKey, see comment above)
+	messagesMu   sync.RWMutex             // Mutex for thread-safe message access
+	groupID      string                   // Session/group ID for this connection
+	uploadDir    string                   // Folder for the uploads of this connection, if UploadConfig.Dir is empty
+	connectKind  ConnectKind              // How the WebSocket connected (new connect or reconnect); zero on HTTP requests. A navigate re-mount reports it.
+	savedSync    []byte                   // The lvt:"persist,sync" fields as this tab last saved or took them; nil before that.
+	mountData    map[string]interface{}   // Query params of the latest connect or navigate Mount; a Remount reuses them.
+	streams      map[string]runningStream // Stream calls by key; touched only on the event loop.
 }
 
 func (c *connState) setError(field, message string) {
 	c.messagesMu.Lock()
 	defer c.messagesMu.Unlock()
 	c.messages[field] = message
+}
+
+func (c *connState) setErrors(errs map[string]string) {
+	for field, message := range errs {
+		c.setError(field, message)
+	}
+}
+
+// setUploadErrors replaces the errors of the last upload. The errors of a form
+// that the user submitted with the file stay on the page.
+func (c *connState) setUploadErrors(errs map[string]string) {
+	c.messagesMu.Lock()
+	for field, message := range c.uploadErrors {
+		if c.messages[field] == message {
+			delete(c.messages, field)
+		}
+	}
+	c.uploadErrors = errs
+	c.messagesMu.Unlock()
+	c.setErrors(errs)
+}
+
+// reply gives the result of an action, for the browser that sent it.
+func (c *connState) reply(action string) *ResponseMetadata {
+	return &ResponseMetadata{Success: !c.hasErrors(), Errors: c.getErrorsOnly(), Action: action}
+}
+
+// actionErrors gives the error of an action by field.
+func actionErrors(err error) map[string]string {
+	errs := map[string]string{}
+	switch e := err.(type) {
+	case FieldError:
+		errs[e.Field] = e.Message
+	case MultiError:
+		for _, fieldErr := range e {
+			errs[fieldErr.Field] = fieldErr.Message
+		}
+	default:
+		if !errors.Is(err, ErrMethodNotFound) {
+			errs["_general"] = err.Error()
+		}
+	}
+	return errs
 }
 
 func (c *connState) clearErrors() {
@@ -307,6 +352,7 @@ func (c *connState) clearErrors() {
 		}
 	}
 	c.messages = newMessages
+	c.uploadErrors = nil
 }
 
 func (c *connState) getMessages() map[string]string {
@@ -904,6 +950,7 @@ func (h *liveHandler) handleWebSocket(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	h.dropHTTPPage(groupID) // from an earlier time without a socket
 	err = tr.send(responseBytes, func(msg []byte) error { return writeUpdateWebSocket(connection, msg) })
 	if err != nil {
 		slog.Error("Failed to send initial tree",
@@ -986,16 +1033,7 @@ eventLoop:
 			// Rate limiting check. The messages of an upload that the server
 			// accepted do not count: a dropped one would cut the file short.
 			if limiter != nil && !takeUploadMessage(rm.data, uploadRegistry) && !limiter.Allow() {
-				errorResp := UpdateResponse{
-					Tree: nil,
-					Meta: &ResponseMetadata{
-						Success: false,
-						Errors:  map[string]string{"_rate_limit": "Too many requests. Please slow down."},
-					},
-				}
-				if respBytes, err := jsonutil.API.Marshal(errorResp); err == nil {
-					_ = writeUpdateWebSocket(connection, respBytes)
-				}
+				_ = writeRefusal(connection, "", "_rate_limit", "Too many requests. Please slow down.")
 				continue
 			}
 
@@ -1073,19 +1111,7 @@ eventLoop:
 				newState, actionErr = h.dispatchFromClient(connSt.state, actionCtx)
 			}
 			if actionErr != nil {
-				// Handle errors
-				switch e := actionErr.(type) {
-				case FieldError:
-					connSt.setError(e.Field, e.Message)
-				case MultiError:
-					for _, fieldErr := range e {
-						connSt.setError(fieldErr.Field, fieldErr.Message)
-					}
-				default:
-					if !errors.Is(actionErr, ErrMethodNotFound) {
-						connSt.setError("_general", actionErr.Error())
-					}
-				}
+				connSt.setErrors(actionErrors(actionErr))
 			} else {
 				connSt.state = newState
 			}
@@ -1100,20 +1126,7 @@ eventLoop:
 			page.pending.Store(len(actionCtx.pendingAsync) > 0)
 
 			// Generate tree update
-			responseBytes, err := page.update(connSt.state, connSt.getMessages(), &ResponseMetadata{
-				Success: !connSt.hasErrors(),
-				Errors:  connSt.getErrorsOnly(),
-				Action:  msg.Action,
-			}, tr)
-			if err != nil {
-				slog.Error("Template update execution failed",
-					slog.String("component", "live_handler"),
-					slog.Any("error", err))
-				continue
-			}
-
-			err = tr.send(responseBytes, func(msg []byte) error { return writeUpdateWebSocket(connection, msg) })
-			if err != nil {
+			if err := h.sendTraced(connection, connSt.state, connSt.getMessages(), connSt.reply(msg.Action), tr); err != nil {
 				slog.Error("WebSocket write failed",
 					slog.String("component", "live_handler"),
 					slog.Any("error", err))
@@ -1377,6 +1390,14 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	// A page load gives the browser a new page, so the next answer to a post has
+	// the full page too. A post can come and go while this request runs, or come
+	// before this function returns, so do it at both ends.
+	if r.Method == http.MethodGet {
+		h.dropHTTPPage(groupID)
+		defer h.dropHTTPPage(groupID)
+	}
+
 	if pathChanged {
 		// Path changed — use fresh state for the new URL (persist fields reset).
 		typedState, err = h.cloneStateTyped()
@@ -1388,7 +1409,6 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		isNewSession = true
-		h.httpPages.Delete(groupID)
 		slog.Debug("Refreshing session for new URL path",
 			slog.String("component", "live_handler"),
 			slog.String("group_id", groupID),
@@ -1408,16 +1428,9 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "Internal server error", http.StatusInternalServerError)
 			return
 		}
-		if h.persistable == nil {
-			// No persist fields — ephemeral mode.
-			// On GET, delete the page, so that the first message sends full statics.
-			// On POST, keep cache so responses are incremental diffs.
-			if r.Method == http.MethodGet {
-				h.httpPages.Delete(groupID)
-			}
-		} else {
+		if h.persistable != nil {
 			isNewSession = true
-			h.httpPages.Delete(groupID)
+			h.dropHTTPPage(groupID)
 			slog.Info("Created new session group",
 				slog.String("component", "live_handler"),
 				slog.String("group_id", groupID))
@@ -1783,17 +1796,10 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 	// Surface a streaming-upload failure as a field error before dispatch, so the
 	// follow-on action still runs (and reads whatever uploads did succeed).
 	if streamErr != nil {
-		switch e := streamErr.(type) {
-		case FieldError:
+		if e, ok := streamErr.(*upload.ValidationError); ok {
 			connSt.setError(e.Field, e.Message)
-		case MultiError:
-			for _, fe := range e {
-				connSt.setError(fe.Field, fe.Message)
-			}
-		case *upload.ValidationError:
-			connSt.setError(e.Field, e.Message)
-		default:
-			connSt.setError("_general", streamErr.Error())
+		} else {
+			connSt.setErrors(actionErrors(streamErr))
 		}
 	}
 
@@ -1844,18 +1850,7 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if actionErr != nil {
-		switch e := actionErr.(type) {
-		case FieldError:
-			connSt.setError(e.Field, e.Message)
-		case MultiError:
-			for _, fieldErr := range e {
-				connSt.setError(fieldErr.Field, fieldErr.Message)
-			}
-		default:
-			if !errors.Is(actionErr, ErrMethodNotFound) {
-				connSt.setError("_general", actionErr.Error())
-			}
-		}
+		connSt.setErrors(actionErrors(actionErr))
 	} else {
 		connSt.state = newState
 	}
@@ -1875,16 +1870,15 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 			slog.Int("dropped", len(dropped)))
 	}
 
+	// The action answered with ctx.Redirect, which also wrote the flash cookie. The
+	// browser throws the body of a redirect away, so it must not get an update.
+	if actionCtx.didRedirect() {
+		return
+	}
+
 	// Check if we should return HTML for progressive enhancement
 	// Progressive enhancement is enabled AND client does not want JSON
 	if h.config.ProgressiveEnhancement && !wantsJSON(r) {
-		// If the action handler already sent a redirect (via ctx.Redirect()),
-		// skip the PRG redirect to avoid a superfluous redirect response.
-		// Context.Redirect already wrote the flash cookie.
-		if actionCtx.didRedirect() {
-			return
-		}
-
 		// Non-JS client: return HTML response using POST-Redirect-GET pattern
 		if connSt.hasErrors() {
 			// Validation errors: re-render page with errors inline (no redirect)
@@ -1893,7 +1887,7 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			// The browser now shows this page, and not the last update.
-			h.httpPages.Delete(groupID)
+			h.dropHTTPPage(groupID)
 			// Flash messages are preserved so they show in the re-rendered page,
 			// and every message is kept for the page's WebSocket connect.
 			h.parkPendingMessages(groupID, messages)
@@ -1924,13 +1918,26 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 	entry.lastAccessed.Store(time.Now().Unix())
 	entry.mu.Lock()
 	defer entry.mu.Unlock()
+	if entry.stale.Swap(false) {
+		entry.page = h.config.Template.NewPage()
+	}
 	entry.page.uploads = uploadRegistry
 
-	writeUpdate(w, entry.page, connSt, &ResponseMetadata{
-		Success: !connSt.hasErrors(),
-		Errors:  connSt.getErrorsOnly(),
-		Action:  msg.Action,
-	}, tr)
+	arrived := writeUpdate(w, entry.page, connSt, connSt.reply(msg.Action), tr)
+	// The browser does not show what this page keeps. net/http takes a small
+	// answer without an error also when the browser is gone, so ask the context.
+	if !arrived || r.Context().Err() != nil {
+		entry.stale.Store(true)
+	}
+}
+
+// dropHTTPPage makes the next answer to a post of this group have the full page.
+// It does not wait for the lock of the page, because a post can hold it while it
+// writes to a slow browser.
+func (h *liveHandler) dropHTTPPage(groupID string) {
+	if entry, ok := h.httpPages.Load(groupID); ok {
+		entry.(*httpPage).stale.Store(true)
+	}
 }
 
 // writePage answers a request with the full page, or with an error if the page has
@@ -1956,22 +1963,41 @@ func renderFailed(w http.ResponseWriter, err error) {
 	slog.Error("Template execution failed",
 		slog.String("component", "live_handler"),
 		slog.Any("error", err))
-	http.Error(w, "An error occurred rendering the page. Please try again.", http.StatusInternalServerError)
+	http.Error(w, pageErrorText, http.StatusInternalServerError)
 }
 
-// writeUpdate answers an HTTP request of the client with an update.
-func writeUpdate(w http.ResponseWriter, page *Page, connSt *connState, meta *ResponseMetadata, tr *updateTrace) {
+const pageErrorText = "An error occurred rendering the page. Please try again."
+
+// writeRefusal answers an action that changes nothing on the page. The browser
+// holds the form until its answer comes. The tree is empty and not null, because
+// the client reads it.
+func writeRefusal(conn *session.Connection, action, field, text string) error {
+	b, err := jsonutil.API.Marshal(UpdateResponse{
+		Tree: struct{}{},
+		Meta: &ResponseMetadata{Errors: map[string]string{field: text}, Action: action},
+	})
+	if err != nil {
+		return err
+	}
+	return writeUpdateWebSocket(conn, b)
+}
+
+// writeUpdate answers an HTTP request of the client with an update. It returns
+// false when the browser misses an update that page already keeps.
+func writeUpdate(w http.ResponseWriter, page *Page, connSt *connState, meta *ResponseMetadata, tr *updateTrace) bool {
 	msg, err := page.update(connSt.state, connSt.getMessages(), meta, tr)
 	if err != nil {
 		renderFailed(w, err)
-		return
+		return true
 	}
 	w.Header().Set("Content-Type", "application/json")
 	if err := tr.send(msg, func(msg []byte) error { _, err := w.Write(append(msg, '\n')); return err }); err != nil {
 		slog.Warn("Failed to write update",
 			slog.String("component", "live_handler"),
 			slog.Any("error", err))
+		return false
 	}
+	return true
 }
 
 // newUploadRegistry returns a registry for one connection or HTTP request,
@@ -2803,19 +2829,26 @@ func (h *liveHandler) writeUnauthorized(w http.ResponseWriter) {
 	http.Error(w, "Unauthorized", http.StatusUnauthorized)
 }
 
-// sendUpdate generates and sends a template update to a single connection.
+// sendUpdate sends a push: an update that answers no action of this browser.
 // If messages is nil, no errors/flash will be included in the template.
 func (h *liveHandler) sendUpdate(conn *session.Connection, data interface{}, messages map[string]string) error {
-	return h.sendTraced(conn, data, messages, newTrace(h.config.Template, "websocket", "Push"))
+	return h.sendTraced(conn, data, messages, nil, newTrace(h.config.Template, "websocket", "Push"))
 }
 
-// sendTraced is sendUpdate for an update whose record has started.
-func (h *liveHandler) sendTraced(conn *session.Connection, data interface{}, messages map[string]string, tr *updateTrace) error {
+// sendTraced sends an update whose record has started. reply is nil for a push.
+// The browser waits for a reply, so it gets a refusal when the page has an error.
+func (h *liveHandler) sendTraced(conn *session.Connection, data interface{}, messages map[string]string, reply *ResponseMetadata, tr *updateTrace) error {
 	page, ok := conn.Page.(*Page)
 	if !ok {
 		return fmt.Errorf("the connection has no page")
 	}
-	responseBytes, err := page.update(data, messages, &ResponseMetadata{Success: true}, tr.on(conn.Serial))
+	responseBytes, err := page.update(data, messages, reply, tr.on(conn.Serial))
+	if err != nil && reply != nil {
+		slog.Error("Template update execution failed",
+			slog.String("component", "live_handler"),
+			slog.Any("error", err))
+		return writeRefusal(conn, reply.Action, "_general", pageErrorText)
+	}
 	if err != nil {
 		return err
 	}
@@ -3822,18 +3855,25 @@ func (h *liveHandler) handleUploadComplete(ctx context.Context, rawData []byte, 
 	// Mark all entries as done. A file that came in chunks must have the size
 	// that the client announced.
 	arrived := false
+	failed := map[string]string{} // for the reply. The page has {{.lvt.UploadError}}
 	for _, entryID := range completeMsg.EntryIDs {
 		entry := uploadInstance.GetEntry(entryID)
-		if entry != nil && entry.Error != "" {
+		if entry == nil { // the user removed or replaced the file
+			failed[completeMsg.UploadName] = "the file did not arrive complete, upload it again"
 			continue
 		}
-		if entry != nil && !entry.Done && entry.TempPath != "" && entry.BytesRecv != entry.ClientSize {
+		if entry.Error != "" {
+			failed[completeMsg.UploadName] = entry.Error
+			continue
+		}
+		if !entry.Done && entry.TempPath != "" && entry.BytesRecv != entry.ClientSize {
 			slog.Warn("Upload is not complete",
 				slog.String("component", "upload_handler"),
 				slog.String("entry_id", entryID),
 				slog.Int64("bytes_received", entry.BytesRecv),
 				slog.Int64("bytes_announced", entry.ClientSize))
 			failUpload(uploadInstance, entry)
+			failed[completeMsg.UploadName] = entry.Error
 			continue
 		}
 		err := uploadInstance.UpdateEntry(entryID, func(e *uploadtypes.UploadEntry) {
@@ -3853,18 +3893,12 @@ func (h *liveHandler) handleUploadComplete(ctx context.Context, rawData []byte, 
 	// Get completed valid entries
 	completedEntries := uploadInstance.GetCompletedEntries()
 
-	// Prepare response
-	response := &upload.UploadCompleteResponse{
-		UploadName: completeMsg.UploadName,
-		Success:    true,
-		Error:      "",
-	}
+	var appErrors map[string]string
+	uploadAction := fmt.Sprintf("upload_%s_complete", completeMsg.UploadName)
 
 	// Hybrid approach: Trigger action with special upload action name
 	// Controllers can handle "upload_<field>_complete" action
 	if arrived && len(completedEntries) > 0 {
-		uploadAction := fmt.Sprintf("upload_%s_complete", completeMsg.UploadName)
-
 		// Create Context for action dispatch
 		actionCtx := NewContext(ctx, uploadAction, make(map[string]interface{})).withConnectRequest(connection.Request)
 		actionCtx = actionCtx.WithUploads(uploadRegistry)
@@ -3882,8 +3916,7 @@ func (h *liveHandler) handleUploadComplete(ctx context.Context, rawData []byte, 
 				slog.String("component", "upload_handler"),
 				slog.String("action", uploadAction),
 				slog.Any("error", actionErr))
-			response.Success = false
-			response.Error = actionErr.Error()
+			appErrors = actionErrors(actionErr)
 		} else if actionErr == nil {
 			state.state = newState
 			// Persist the upload result so it survives a page refresh, matching
@@ -3904,9 +3937,10 @@ func (h *liveHandler) handleUploadComplete(ctx context.Context, rawData []byte, 
 		}
 	}
 
-	// Send tree update to current connection to show upload completion immediately
-	// This replaces the old upload_complete response to avoid duplicate messages
-	if err := h.sendTraced(connection, state.state, state.getMessages(), tr); err != nil {
+	state.setUploadErrors(appErrors)
+	maps.Copy(failed, appErrors)
+	reply := &ResponseMetadata{Success: len(failed) == 0, Errors: failed, Action: uploadAction}
+	if err := h.sendTraced(connection, state.state, state.getMessages(), reply, tr); err != nil {
 		slog.Warn("Failed to send tree update after upload",
 			slog.String("component", "upload_handler"),
 			slog.Any("error", err))

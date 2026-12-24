@@ -46,8 +46,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A value that becomes empty in a list row goes from the page.** With `{{if .Show}}<b>{{.Note}}</b>{{end}}` in a row, an update to an empty `Note` was sent without the note, and the page kept the old text. The same held for each value of a row with an `{{if}}` around it.
 - **A key of two values stays correct.** With `data-key="{{.A}}{{.B}}"`, a change of both values that gives the same key sent only the second one, so the page got a wrong key.
 
+- **A form opens when the template has an error.** The server sent no answer over a WebSocket, so the form stayed locked. It now gets an answer with `success: false` and a fixed text under `_general`. The server log has the error of the template.
+- **A form opens when the user clicks too frequently.** The answer of the rate limit had `"tree": null`, which stopped the client. It now has an empty tree.
+- **The answer to an upload says if it failed.** `lvt:success` fired when the action of an upload returned an error, or when a file did not arrive complete. The answer now has the action, the errors and `success: false`, and the page can show the errors. The errors of a form that the user submitted with the file stay on the page.
+- **Without a WebSocket, a page does not miss a change after a lost answer.** When an answer did not arrive, after a reload, or after a WebSocket that closed again, the next answer had only the changes since a page that the browser did not show. It now has the full page. The answer of an action that calls `ctx.Redirect` has no update in its body, because the browser does not read it.
+- **`errors` is always an object in a message.** It was `null` in the first message and in some others, so `Object.keys(event.detail.errors)` could fail.
+
 ### Changed
 
+- **An update that no action of this browser caused has no `meta`.** Such an update comes from another tab or user, from `Async` or from `Stream`. It had `"meta": {"success": true}`, so the client opened and cleared a form that still waited for its own answer. A script that reads `event.detail.success` of `lvt:updated` gets `undefined` for such an update.
 - **This version needs the client that it names.** With an older client, a list whose keys hold a special character or a `+` can lose rows. A page that loads the client with `{{lvtClientScriptURL}}` gets the correct one. Exact-format goldens with such a key must be generated again: a key in a list operation has its entities, and a `+` in an attribute such as `id` or `data-key` is `&#43;`, as on the first page.
 
 ## [v0.39.11] - 2026-12-24

@@ -79,13 +79,6 @@ type UploadCompleteMessage struct {
 	EntryIDs   []string `json:"entry_ids"`   // Entry IDs to mark complete
 }
 
-// UploadCompleteResponse is sent by server after ConsumeUpload.
-type UploadCompleteResponse struct {
-	UploadName string `json:"upload_name"` // Field name
-	Success    bool   `json:"success"`     // Whether ConsumeUpload succeeded
-	Error      string `json:"error"`       // Error message if failed
-}
-
 // UploadCompleteHTTPMessage is the WebSocket-disabled completion (issue #448).
 // Over WebSocket the per-connection registry carries the presigned entry from
 // upload_start → upload_complete, but stateless HTTP gives each request a fresh

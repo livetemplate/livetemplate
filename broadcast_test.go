@@ -172,12 +172,8 @@ func TestHTTPPost_Publish_DispatchesToWebSocket(t *testing.T) {
 		t.Fatal("WS never received broadcast from HTTP POST")
 	}
 
-	meta, ok := update["meta"].(map[string]interface{})
-	if !ok {
-		t.Fatal("Expected meta in update")
-	}
-	if meta["success"] != true {
-		t.Errorf("Expected success=true in broadcast update, got %v", meta["success"])
+	if !isPush(update) {
+		t.Errorf("Expected a push, got %v", update)
 	}
 }
 
@@ -221,9 +217,8 @@ func TestWSAction_Publish_DispatchesToOtherWS(t *testing.T) {
 
 	// Tab 2 should receive the SyncMessage broadcast
 	update2 := readWSUpdate(t, ws2, 3*time.Second)
-	meta2, _ := update2["meta"].(map[string]interface{})
-	if meta2["success"] != true {
-		t.Errorf("Tab 2 expected success=true, got %v", meta2["success"])
+	if !isPush(update2) {
+		t.Errorf("Tab 2 expected a push, got %v", update2)
 	}
 
 	// Tab 1 (sender) should NOT receive the broadcast dispatch.
@@ -371,9 +366,8 @@ func TestPublish_ExplicitRefreshDispatchesToPeers(t *testing.T) {
 	}
 
 	update2 := readWSUpdate(t, ws2, 3*time.Second)
-	meta2, _ := update2["meta"].(map[string]interface{})
-	if meta2["success"] != true {
-		t.Errorf("Tab 2 expected success=true from Refresh dispatch, got %v", meta2["success"])
+	if !isPush(update2) {
+		t.Errorf("Tab 2 expected the push of Refresh, got %v", update2)
 	}
 
 	items := db.getItems("alice")
