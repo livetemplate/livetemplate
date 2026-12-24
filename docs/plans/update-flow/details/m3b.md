@@ -304,6 +304,7 @@ In M1b, tinkerdown passes `tree` of the message to `updateDOM`, which already ex
 
 - [ ] The owner approves the merge and the releases of M0b to M3b.
 - [ ] Client first, then core, then lvt on the same day.
+- [ ] Before the client release, each app that loads the newest client gets a fixed version. With core 0.39.10, the client of M3b shows 9 of 25 saved updates wrong, and client 0.39.8 shows 12. Three of the 9 are right with client 0.39.8: `quoted-keys`, `two-lists-same-keys` and `typed-keys`.
 
 ## Constraints
 
