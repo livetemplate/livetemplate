@@ -6,8 +6,10 @@
 **Go Version:** 1.26.1
 **Architecture:** linux/arm64 (Neoverse-N1, 8 cores, shared machine at load ~10)
 
-> **Finding 5 is fixed, and the profiles are older than the fix.** Since the
-> release after v0.39.10, `html/template` runs a compiled page for each update, and
+> **Findings 4 and 5 are fixed, and the profiles are older than the fixes.** In
+> the release after v0.39.11, the server copy of a list has seeded 64-bit hashes,
+> which Diff makes without a text for each row (`internal/diff/small.go`).
+> Also, `html/template` runs a compiled page for each update, and
 > the walk over the parse tree (`walkAST`, `newOrderedVars`, `buildRangeItemVarCtx`,
 > `Template.buildTree`) does not exist. One `BenchmarkCompositeUpdate` needs
 > 83 allocations, not 97. The other findings have the same cause as before.
@@ -240,6 +242,10 @@ template-file loading in error-path benches, not a hot path.
 
 ### Streaming Range Retention (Phase 5, 2026-05-01)
 
+> In the release after v0.39.11, the copy has a hash for each text, not one for
+> each row. Rows of four texts need about 58 bytes each. The wire trade-off below
+> is gone, because an update has only the values that changed.
+
 Homogeneous ranges retain a per-range snapshot (`RangeStreamState{Keys, Hashes,
 Fingerprint}`) instead of per-item `*TreeNode`s. Measured by
 `internal/diff/range_memory_test.go` (HeapAlloc delta, 8 retained trees,
@@ -265,9 +271,7 @@ allocations are the follow-up.
    (finding #1). The only fix that changes the O(total items)-per-action
    ceiling. High effort, build-path invasive. Prerequisite: priority 2 makes
    the memoization check nearly free.
-2. **[Medium — new 2026-07-30] Streaming-range hash allocation removal**
-   (finding #4). Self-contained in `internal/keys`/`internal/diff`; ~12% of
-   composite allocations.
+2. **[Done 2026-12-24] Streaming-range hash allocation removal** (finding #4).
 3. **[Medium — new 2026-07-30] Serialization: sorted-map encoder audit +
    shared fan-out marshal** (finding #3). Up to N-1 redundant marshals per
    publish removed.
@@ -291,12 +295,13 @@ allocations are the follow-up.
       d1a8ba8d)* — the migration moved the floor; serialization is now 16.5%
       cum of composite allocations (finding #3) and the follow-ups are the
       sorted-map audit and shared fan-out marshal.
+- [x] Streaming-range hash without string materialization *(2026-12-24, in the
+      release after v0.39.11, [#524](https://github.com/livetemplate/livetemplate/issues/524))*
 - [~] TreeNode struct pooling *(investigated 2026-03-23 — not viable, see
       Priorities)*
 
 ### Open
 - [ ] **Partial re-render / unchanged-subtree memoization** (Priority 1 — finding #1) — [#526](https://github.com/livetemplate/livetemplate/issues/526)
-- [ ] **Streaming-range hash without string materialization** (Priority 2 — finding #4) — [#524](https://github.com/livetemplate/livetemplate/issues/524)
 - [ ] **Sorted-map encoder audit + shared fan-out marshal** (Priority 3 — finding #3) — [#525](https://github.com/livetemplate/livetemplate/issues/525)
 - [ ] Debug-mode warning on per-render re-keying of large ranges (finding #6, optional) — [#527](https://github.com/livetemplate/livetemplate/issues/527)
 - [ ] Allocation budget tests (`testing.AllocsPerRun` pinned to

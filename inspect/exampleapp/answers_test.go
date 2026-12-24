@@ -105,7 +105,7 @@ func find(r inspect.Record, rule string) inspect.Decision {
 func TestAnswersMatchRecording(t *testing.T) {
 	t.Run("answers", func(t *testing.T) {
 		cat, records, steps := answers(t)
-		checkRecords(t, cat, records, steps, nil)
+		checkRecords(t, cat, records, steps, "keys and hashes", nil)
 
 		var changes []int
 		for _, s := range steps {
@@ -135,7 +135,7 @@ func TestAnswersMatchRecording(t *testing.T) {
 		cat, records, steps := bug622(t)
 		// The old recorder kept no page changes for update 1, and kept those
 		// of the later updates more than one time.
-		checkRecords(t, cat, records, steps, []string{"patch"})
+		checkRecords(t, cat, records, steps, "keys and a hash of each row", []string{"patch"})
 
 		r := records[3]
 		if *r.Verdict.Value != inspect.VerdictWrong || r.Fault.Value == nil {
@@ -162,7 +162,7 @@ func TestAnswersMatchRecording(t *testing.T) {
 	})
 }
 
-func checkRecords(t *testing.T, cat inspect.Catalogue, records []inspect.Record, steps []Step, notRecorded []string) {
+func checkRecords(t *testing.T, cat inspect.Catalogue, records []inspect.Record, steps []Step, small string, notRecorded []string) {
 	t.Helper()
 	if len(records) != 5 || len(steps) != 5 {
 		t.Fatalf("%d records and %d recorded updates, want 5 of each", len(records), len(steps))
@@ -183,7 +183,7 @@ func checkRecords(t *testing.T, cat inspect.Catalogue, records []inspect.Record,
 			if i > 0 {
 				prev = &steps[i-1]
 			}
-			checkRecorded(t, r, steps[i], prev, notRecorded)
+			checkRecorded(t, r, steps[i], prev, small, notRecorded)
 		})
 	}
 }
@@ -475,8 +475,9 @@ func checkVerdict(t *testing.T, cat inspect.Catalogue, r inspect.Record, s Step)
 	}
 }
 
-// checkRecorded compares each value with what the recorder saw in Chrome.
-func checkRecorded(t *testing.T, r inspect.Record, s Step, prev *Step, notRecorded []string) {
+// checkRecorded compares each value with what the recorder saw in Chrome. small
+// is the name of the small form of a list in that version.
+func checkRecorded(t *testing.T, r inspect.Record, s Step, prev *Step, small string, notRecorded []string) {
 	t.Helper()
 	type obj = map[string]any
 	sent := func(f Frame) obj {
@@ -507,7 +508,7 @@ func checkRecorded(t *testing.T, r inspect.Record, s Step, prev *Step, notRecord
 		before, serverCopy, browserCopy = prev.Page, prev.FullTree, inPageOrder(t, *prev)
 	}
 	forms := obj{}
-	for _, q := range []struct{ rule, form string }{{"q4", "full rows"}, {"q5", "keys and a hash of each row"}} {
+	for _, q := range []struct{ rule, form string }{{"q4", "full rows"}, {"q5", small}} {
 		if find(r, q.rule).Applied {
 			forms["2"] = q.form
 		}

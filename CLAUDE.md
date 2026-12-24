@@ -150,7 +150,7 @@ This is implemented by `Compare(oldTree, newTree)` (`internal/diff/compare.go`),
 **Key Architectural Points**:
 - Trees are ALWAYS generated WITH statics (ensures consistent comparison)
 - `compareSlot` decides what the client needs for one slot. The first case that fits decides
-- A list is compared with the old value in the same slot (`internal/diff/list.go :: compareList`). There is one list algorithm for both forms of the server copy: full rows, or a key and a hash for each row
+- A list is compared with the old value in the same slot (`internal/diff/list.go :: compareList`). There is one list algorithm for both forms of the server copy: full rows, or keys and hashes
 - This is NOT a "reactive fix" - it's the correct implementation of specification
 - Result: Updates are ~10% the size of full renders (statics are largest part)
 
@@ -169,7 +169,7 @@ func ownHTMLChanged(oldNode, newNode *TreeNode) bool {
 
 `ownHTMLChanged` looks only at the node itself. A change further down is found in its own slot, so an `{{if}}` that changes deep in the page does not send every ancestor again. For two lists, `rowHTMLChanged` compares the statics of the rows. If they differ, the server sends the full list.
 
-**Most lists** keep only a key and a hash for each row: the lists whose rows have one shape and no list inside. `CalculateStaticsFingerprint` (`internal/build/fingerprint.go`) hashes the static HTML of a row, so that Retain and Diff find a row whose shape changed.
+**Most lists** keep no rows (`internal/diff/small.go`). If the rows have one shape and no list inside, the copy has the key of each row, a hash of each text and the shape of one row. So an update sends only the values that changed. If the keys are hashes of the rows, the copy has the key and one more hash of each row, for each shape.
 
 **Key functions**:
 - `Compare(oldTree, newTree)` — Returns the slots that differ (`internal/diff/compare.go`)
@@ -266,8 +266,8 @@ The TypeScript client is maintained in a separate repository at `github.com/live
 ## Performance Considerations
 
 1. **Build and Diff**: each grows with the size of the page, not with the size of the change
-2. **Memory**: Trees are kept in memory for diffing. Of most lists, the server keeps only a key and a hash for each row
-3. **Row hashes**: FNV-1a, one for each row of such a list
+2. **Memory**: Trees are kept in memory for diffing. Of most lists, the server keeps only keys and hashes
+3. **Hashes of a list**: `hash/maphash`, 64 bits for each text. The seed is new in each process, so a hash must never go into a message or a record
 4. **Row keys**: a hash for each row without a key attribute. `data-key` is cheaper, and the key stays when a value changes
 
 ## Security Notes

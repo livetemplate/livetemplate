@@ -340,7 +340,7 @@
        ]
       },
       "Forms": {
-       "2": "keys and a hash of each row"
+       "2": "keys and hashes"
       }
      }
     },
@@ -1008,7 +1008,7 @@
        ]
       },
       "Forms": {
-       "2": "keys and a hash of each row"
+       "2": "keys and hashes"
       }
      }
     },
@@ -1609,8 +1609,6 @@
          "u",
          "2",
          {
-          "1": "2",
-          "2": "Review PR",
           "3": {
            "s": [
             " (done)"
@@ -1649,7 +1647,7 @@
      "j": {
       "Source": "example",
       "Value": [
-       {"Rule": "j1", "At": "2", "Applied": true, "Because": "The server has only a hash of each row.", "Code": {"File": "internal/diff/list.go", "Func": "updateRows"}}
+       {"Rule": "j1", "At": "2", "Applied": true, "Because": "", "Code": {"File": "internal/diff/list.go", "Func": "updateRows"}}
       ]
      }
     },
@@ -1664,8 +1662,8 @@
     "Data": {
      "Source": "example",
      "Value": {
-      "Bytes": 139,
-      "Message": "{\"tree\":{\"2\":[[\"u\",\"2\",{\"1\":\"2\",\"2\":\"Review PR\",\"3\":{\"s\":[\" (done)\"]}}]]},\"meta\":{\"success\":true,\"errors\":{},\"action\":\"toggle\"},\"number\":3}"
+      "Bytes": 115,
+      "Message": "{\"tree\":{\"2\":[[\"u\",\"2\",{\"3\":{\"s\":[\" (done)\"]}}]]},\"meta\":{\"success\":true,\"errors\":{},\"action\":\"toggle\"},\"number\":3}"
      }
     },
     "Rules": {
@@ -1758,8 +1756,8 @@
      "Source": "example",
      "Value": {
       "Transport": "websocket",
-      "Bytes": 139,
-      "Message": "{\"tree\":{\"2\":[[\"u\",\"2\",{\"1\":\"2\",\"2\":\"Review PR\",\"3\":{\"s\":[\" (done)\"]}}]]},\"meta\":{\"success\":true,\"errors\":{},\"action\":\"toggle\"},\"number\":3}"
+      "Bytes": 115,
+      "Message": "{\"tree\":{\"2\":[[\"u\",\"2\",{\"3\":{\"s\":[\" (done)\"]}}]]},\"meta\":{\"success\":true,\"errors\":{},\"action\":\"toggle\"},\"number\":3}"
      }
     },
     "Rules": {
@@ -1781,8 +1779,6 @@
          "u",
          "2",
          {
-          "1": "2",
-          "2": "Review PR",
           "3": {
            "s": [
             " (done)"
@@ -1989,7 +1985,6 @@
    "Source": "example",
    "Value": [
     {"At": "2", "Label": "changes", "Bytes": 35},
-    {"At": "2", "Label": "did not change", "Bytes": 24},
     {"Label": "the reply", "Bytes": 46},
     {"Label": "the update number", "Bytes": 1},
     {"Label": "the rest", "Bytes": 33}
@@ -1997,7 +1992,7 @@
   },
   "Unchanged": {
    "Source": "example",
-   "Value": 24
+   "Value": 0
   },
   "Before": {
    "Source": "example",
@@ -2021,12 +2016,8 @@
   },
   "Extra": {
    "Source": "example",
-   "Value": {
-    "Stage": "diff",
-    "Rule": "j1",
-    "Because": "The old server copy had only a hash of each row. Thus, Diff cannot see which value changed, and it sends all values of the row, without the key.",
-    "Code": {"File": "internal/diff/list.go", "Func": "updateRows"}
-   }
+   "None": true
+
   }
  },
  {
@@ -2444,7 +2435,7 @@
        ]
       },
       "Forms": {
-       "2": "keys and a hash of each row"
+       "2": "keys and hashes"
       }
      }
     },

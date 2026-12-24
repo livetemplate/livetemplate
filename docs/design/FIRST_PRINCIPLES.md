@@ -53,9 +53,9 @@
 ### 6. Code Organization Follows Single Responsibility
 **Each package has one clear purpose with minimal coupling.**
 
-- `internal/parse/`: Template parsing into constructs (parser.go, constructs.go, compile.go, hydrate.go)
-- `internal/build/`: Tree construction and operations (builder.go, tree_ops.go, fingerprint.go)
-- `internal/diff/`: Tree comparison and update generation (compare.go, list.go, payload.go)
+- `internal/parse/`: Compiles a template and runs it into a tree (program.go, recorder.go, list.go)
+- `internal/build/`: The type of a tree and its JSON (types.go, encode.go)
+- `internal/diff/`: Tree comparison and update generation (compare.go, list.go, small.go)
 - `internal/observe/`: Production-ready logging and metrics
 - Core library: Orchestrates internal packages, provides public API
 - **Never mix concerns** - parsing doesn't diff, building doesn't parse

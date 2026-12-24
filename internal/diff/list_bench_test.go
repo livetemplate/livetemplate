@@ -71,7 +71,7 @@ func benchmarkList(b *testing.B, rows int, change string, hashes bool, key func(
 	b.ReportMetric(float64(len(size)), "wire-bytes")
 }
 
-// BenchmarkRangeDiff_Stream is a list whose server copy has a hash of each row.
+// BenchmarkRangeDiff_Stream is a list whose server copy has a hash of each text.
 func BenchmarkRangeDiff_Stream(b *testing.B) { benchmarkLists(b, true) }
 
 // BenchmarkRangeDiff_Rows is a list whose server copy has the full rows.

@@ -352,7 +352,7 @@ func (tr *updateTrace) trees(built parse.Output, changes, was, next *treeNode, o
 	for _, l := range diff.KeptLists(next) {
 		forms[l.At] = "full rows"
 		if l.Small {
-			forms[l.At] = "keys and a hash of each row"
+			forms[l.At] = "keys and hashes"
 		}
 		q = append(q, inspect.Decision{Rule: l.Rule, At: l.At, Applied: true, Because: l.Because, Code: keepCode})
 	}

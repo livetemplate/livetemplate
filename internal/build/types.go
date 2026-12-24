@@ -46,7 +46,7 @@ type TreeNode struct {
 
 	// Block says that a slot holds the body of an {{if}} or {{with}}, or a
 	// template that calls itself. The statics and the slots do not show it (#497).
-	// It is not in a message and not in a fingerprint.
+	// It is not in a message.
 	Block bool
 
 	// dynamicCount tracks the number of non-nil entries in Dynamics for fast HasDynamics.
@@ -69,6 +69,12 @@ type RangeData struct {
 	// stream-mode diffing uses StreamState.Hashes to detect content changes.
 	// Without it, Items has the rows.
 	StreamState *RangeStreamState
+
+	// HashKeys says that the key of each row is a hash of its content.
+	HashKeys bool
+
+	// Next is the StreamState of these rows, when Diff made it for Retain.
+	Next *RangeStreamState
 }
 
 // IsStreamMode reports whether this RangeData is in stream mode: Items has
@@ -79,28 +85,20 @@ func (rd *RangeData) IsStreamMode() bool {
 }
 
 // RangeStreamState holds the per-range snapshot used by stream-mode range
-// diffing in place of full per-item TreeNodes: the item keys in render order,
-// the per-item content hashes parallel to those keys, and the shape that all
-// rows had.
+// diffing in place of full per-item TreeNodes. internal/diff/small.go makes it.
 type RangeStreamState struct {
-	// Keys holds the item keys in render order; parallel to Hashes.
+	// Keys holds the item keys in render order.
 	Keys []string
 
-	// Hashes is the per-item FNV-1a 64-bit content hash; parallel to Keys.
+	// Hashes has the hashes of the rows, one row after the other. A row has one
+	// hash for each text in it, in the order of the page, without the text that is
+	// its key. When Exemplar is nil, it has one hash of all its content.
 	Hashes []uint64
 
-	// Fingerprint is the shape that all rows had. A row with another shape gets
-	// the HTML of its changed parts, found with Exemplar.
-	Fingerprint string
-
-	// Exemplar is the shape of one item (statics and nested structure, no values)
-	// from when the range went to stream mode. Every item had
-	// its shape then, so a later item whose nested shape differs (an {{if}} inside
-	// flipped) is diffed against it to send statics only for the slots that changed.
-	// Only its structure is read, never its values, and nothing mutates
-	// it. The client holds exactly this shape for every item while
-	// the range stays in stream mode: any reshape makes the retained items
-	// heterogeneous, so the next render leaves stream mode.
+	// Exemplar is the shape that each row has in the browser: its HTML and its
+	// parts, without a value. It is nil when the keys are hashes of the rows
+	// (HashKeys). A row with another shape gets the HTML of only the parts that
+	// differ.
 	Exemplar *TreeNode
 }
 

@@ -171,7 +171,7 @@ func TestInspectKeepsRows(t *testing.T) {
 		if want := []string{"p2", "p3", "p4"}[i]; !slices.Equal(ruleAt(r, "retain", "p", "Page"), []string{want}) {
 			t.Errorf("update %d has the rules %v, want %s", i+1, decisions(r, "retain", "p"), want)
 		}
-		if kept.Forms["0"] != "keys and a hash of each row" || !strings.Contains(string(kept.Tree), `"d":[`) {
+		if kept.Forms["0"] != "keys and hashes" || !strings.Contains(string(kept.Tree), `"d":[`) {
 			t.Errorf("update %d keeps %+v", i+1, kept)
 		}
 	}

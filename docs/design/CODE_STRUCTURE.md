@@ -83,11 +83,11 @@ These files are the package `livetemplate`, which an app imports.
 | `internal/context/context.go` | The `lvt` helpers: errors, flash messages and uploads |
 | `internal/build/types.go` | `TreeNode` |
 | `internal/build/encode.go` | Writes a tree as JSON. HTML that repeats in a message goes only one time |
-| `internal/build/fingerprint.go` | A hash of the static HTML of a row, to find a row whose shape changed |
 | `internal/build/wrapper.go` | The random ID of the `<div>` around the live part |
 | `internal/diff/compare.go` | `Compare`: the slots that changed |
 | `internal/diff/list.go` | The operations of a list |
-| `internal/diff/payload.go` | The values of one row for an update of this row |
+| `internal/diff/small.go` | The small form of a list, with hashes in place of its rows, and how Diff compares with it |
+| `internal/diff/payload.go` | Finds static HTML in the update of a row |
 | `internal/diff/helpers_compare.go` | Compares two values |
 | `internal/diff/helpers_keys.go` | Reads the key of a row from the tree |
 | `internal/diff/transition.go` | Makes the server copy of a list smaller |

@@ -35,7 +35,7 @@
           }
         ]
       },
-      "message": "{\"tree\":{\"0\":[[\"u\",\"ab\",{\"0\":\"a\",\"1\":\"b\",\"2\":\"1\"}]]},\"meta\":{\"success\":true,\"errors\":{},\"action\":\"next\"}}",
+      "message": "{\"tree\":{\"0\":[[\"u\",\"ab\",{\"0\":\"a\",\"1\":\"b\"}]]},\"meta\":{\"success\":true,\"errors\":{},\"action\":\"next\"}}",
       "html": "<ul><li data-key=\"ab\">1</li><li data-key=\"cd\">2</li></ul>"
     },
     {

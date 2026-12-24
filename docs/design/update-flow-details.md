@@ -47,20 +47,20 @@ An update starts when an action changes the app's state: the user submits a form
 | Change | Message |
 |---|---|
 | Add a todo | `{"1": "3", "2": [["a", [{"0": "3", "1": "Ship it", "2": ""}]]]}` |
-| Mark todo 2 done | `{"2": [["u", "2", {"1": "Review PR", "2": {"s": [" (done)"]}}]]}` |
+| Mark todo 2 done | `{"2": [["u", "2", {"2": {"s": [" (done)"]}}]]}` |
 | Remove all | `{"1": "0", "2": {"s": ["<li class=\"empty\">Nothing to do</li>"]}}` |
 | Add one back | `{"1": "1", "2": {"s": ["<li data-key=\"", "\">", "", "</li>"], "d": [{"0": "4", "1": "Rest", "2": ""}], "m": {"idKey": "0"}}}` |
 
-The first two change the list with list ops: `a` appends a row and `u` updates the row with key `2`. The `u` message also sends "Review PR" again, although it did not change. [Diff](#4-diff) lists that under **Not true today**. The last two replace the whole of slot `2`. When the list became empty, the `{{else}}` text took its place. When a todo came back, a new list took the place of the `{{else}}` text.
+The first two change the list with list ops: `a` appends a row and `u` updates the row with key `2`. The `u` message has only the slot that changed, and not the text "Review PR". The last two replace the whole of slot `2`. When the list became empty, the `{{else}}` text took its place. When a todo came back, a new list took the place of the `{{else}}` text.
 
-All five are real output of v0.39.6. Each JSON object shown above is the `tree` field of its message. In the first message that field is the whole tree. In every later message it is a patch: only what changed. The message also holds the metadata, and the page title when the title changed. Its bytes write `<` as `\u003c`. The metadata says if the user's action, such as a form submit, succeeded, and it lists any field errors.
+All five are real output: the message for "Mark todo 2 done" of M3b, and the others of v0.39.6. Each JSON object shown above is the `tree` field of its message. In the first message that field is the whole tree. In every later message it is a patch: only what changed. The message also holds the metadata, and the page title when the title changed. Its bytes write `<` as `\u003c`. The metadata says if the user's action, such as a form submit, succeeded, and it lists any field errors.
 
 ## Words used on this page
 
 - **Static HTML**, or statics: the HTML of a template that never changes. It is `s` in a message.
 - **Slot**: a place in the static HTML where a value goes. Each `{{.Field}}`, `{{if}}`, `{{with}}` and `{{range}}` takes one slot. A `{{template}}` call takes the slots of the template that it calls. A body that is only one `{{range}}` has no slot, because the list takes its place.
 - **Node**: N+1 pieces of static HTML and the N slot values between them. A slot value is text or another node.
-- **Shape**: a node's static HTML and which of its slots hold a value. The full shape adds the shape of every node below it. A fingerprint is a hash of the static HTML of a row, at every depth.
+- **Shape**: a node's static HTML and which of its slots hold a value. The full shape adds the shape of every node below it.
 - **Slot path**: the slot numbers that lead from the root to a node, joined with dots.
 - **Template body**: the text of the live region, of one branch of a `{{range}}`, `{{if}}` or `{{with}}`, or of one `{{define}}` block.
 - **Tree**: the root node and everything in its slots.
@@ -70,7 +70,7 @@ All five are real output of v0.39.6. Each JSON object shown above is the `tree` 
 - **Patch**: the part of a tree that changed, with list ops for the lists.
 - **List op**: one change to the rows of a list. `r` removes a row, `u` updates a row, `a` adds rows at the end, `p` adds rows at the front, `i` inserts rows after a given row, and `o` reorders the rows.
 - **Record**: the tree the server believes the browser holds. The server keeps one for each WebSocket connection.
-- **Shrunk list**: a list in the record whose rows the server dropped to use less memory. It kept the row statics, the keys, one hash for each row, one hash of the rows' shared shape and the row shape. The code calls this stream mode.
+- **Shrunk list**: a list in the record whose rows the server dropped to use less memory. It kept the row statics, the keys and hashes of the texts. [Retain](#6-retain) has the details. The code calls this stream mode.
 - **Client tree**: the tree the browser holds.
 - **Live region**: the part of the page that updates can change. For a full page it is the content of `<body>`. The server puts a `<div data-lvt-id>` around it, called the wrapper.
 - **Page**: the browser's live elements, the DOM.
@@ -306,7 +306,7 @@ Diff compares the new tree with the record of what the browser holds, and writes
 | Slot rules | Rule | Say what Diff does with one slot of a node. The slot rules below. | `internal/diff/compare.go :: compareSlot` |
 | Statics question | Rule | Answers "does the browser need the static HTML of this node again?" It compares the static HTML and the slot count of the node itself, and asks if only one of the two nodes is a list. A change further down is found in its own slot. | `internal/diff/compare.go :: ownHTMLChanged` |
 | List rules | Rule | Turn an old and a new list into ops, always in this order: removes (`r`), updates (`u`), inserts (`a`, `p`, `i`), reorder (`o`). Or they give up with a reason from the give-up rules below. | `internal/diff/list.go :: compareList`, `removeRows`, `updateRows`, `addRows`, `orderRows` |
-| Row values | Transformer | Writes the values of a changed row for a `u` op. | `internal/diff/list.go :: updateFromRow`, `updateFromHash`, `internal/diff/payload.go :: allValues` |
+| Row values | Transformer | Writes the values that changed in a row for a `u` op. | `internal/diff/list.go :: updateFromRow` for full rows, `internal/diff/small.go :: changedValues` for a shrunk list |
 | Key reader | Transformer | Reads the key that Build put on each row. | `internal/diff/helpers_keys.go :: rowKey` |
 | Decision | Decision | Names the rule that fired, the slot path and the reason. It exists only with `WithInspect`. | `internal/diff/recorder.go :: Decision` |
 
@@ -322,12 +322,13 @@ Diff compares the new tree with the record of what the browser holds, and writes
 
 In the running example, "Add a todo" fires slot rule 2 on slot 1 and slot rule 3 on slot 2. "Remove all" fires slot rule 4 on slot 2, because the `{{else}}` node took the list's place.
 
-*Give-up rules: when the list rules give up.* Diff then sends the whole list. Each rule returns a named reason. There is one list algorithm for both forms of the record: full rows, or a key and a hash for each row. Rule 4 applies only to full rows, because a shrunk list has no list in its rows.
+*Give-up rules: when the list rules give up.* Diff then sends the whole list. Each rule returns a named reason. There is one list algorithm for both forms of the record, full rows and a [shrunk list](#6-retain), and both give the same ops. The one exception is a list with a repeated key. Rule 4 applies only to full rows. In a shrunk list, a row that holds a list has a hash as its key, so a change in it makes a new row. Rule 5 applies only to a shrunk list.
 
 1. When the two lists have different row statics, or their keys are in different slots: give up with `row-statics-changed`. An empty list has no row statics, so it fits each list. (`rowHTMLChanged`)
 2. When two rows in one list have the same key: give up with `repeated-key`. (`compareList`)
 3. When new rows sit in more than three separate places: give up with `scattered-inserts`. New rows that stand together are one place. (`insertPlaces`)
 4. When a row that is in both lists changed, but its nested patch is empty or carries static HTML that a `u` op must not carry, for example a whole inner list in a row whose own HTML did not change: give up with `update-not-expressible`. (`updateFromRow`, `holdsHTML`)
+5. When the keys are hashes of the rows, and a row that stays has another content: give up with `repeated-key`. The new row has the key of another old row. (`internal/diff/small.go :: updateSmallRows`)
 
 *Insert rules: which op carries the new rows.* The first match wins. (`addRows`)
 
@@ -349,8 +350,7 @@ With `WithInspect`, `internal/diff/recorder.go :: Recorder` keeps a decision for
 **State:** none of its own. Diff reads the record that Retain keeps. The key lookups (`list`) live for one update.
 
 **Not true today:**
-- Five functions each answer part of the statics question: `ownHTMLChanged` for a node, `rowHTMLChanged` for the rows of a list, and `updateFromHash`, `updateFromRow` and `valueAgainst` for one row. Then `holdsHTML` looks for static HTML in the finished `u` op.
-- The two forms of the record give different `u` ops. With full rows, the op has only the changed slots (`updateFromRow`). A hash does not tell which value changed, so for a shrunk list the op has every slot except a key that is the whole value of one slot of the row (`updateFromHash`). So "Mark todo 2 done" resends the unchanged text "Review PR".
+- Four functions each answer part of the statics question: `ownHTMLChanged` for a node, `rowHTMLChanged` for the rows of a list, and `updateFromRow` and `changedValues` for one row. Then `holdsHTML` looks for static HTML in the finished `u` op.
 
 ### 5. Encode
 
@@ -401,7 +401,7 @@ The statics table sends static HTML that repeats within one message once: each s
 
 ### 6. Retain
 
-Retain makes the new tree the record. To use less memory, it then shrinks each list whose rows all have one shape: it keeps the keys and one hash for each row, and drops the rows.
+Retain makes the new tree the record. To use less memory, it then shrinks most lists: it keeps the keys and hashes of the texts, and drops the rows.
 
 **Takes** the new tree from Build, the patch from Diff and the title, once Encode has written the message. **Returns** nothing. It replaces the record, the field `copy` of a `Page`, where a shrunk list holds a `*build.RangeStreamState`.
 
@@ -415,7 +415,8 @@ A `Page` is what the server keeps for one page of one browser: the record, the t
 | Store rules | Rule | Decide when the record moves forward. | `page.go :: Page.retain` |
 | Shrink walk | Transformer | Visits every list it can reach through slots. It never enters a list's rows. | `internal/diff/transition.go :: TransitionToStreamMode` |
 | Shrink rules | Rule | Decide which lists shrink. | `internal/diff/transition.go :: keepRule` |
-| Shrunk list | Value | Keys in order, one hash of each row's values, the rows' shared fingerprint, and the row shape. The code calls the row shape the exemplar. | `internal/build/types.go :: RangeStreamState` |
+| Shrunk list | Value | The keys in order, and a hash for each text of each row, without the key. It also has the row shape, which the code calls the exemplar. When the keys are hashes of the rows, it has one more hash for each row, and no row shape. | `internal/build/types.go :: RangeStreamState`, `internal/diff/small.go :: small` |
+| Hash | Transformer | Makes 64 bits from a text, with a seed that is new in each process. No hash is in a message or in a record. | `internal/diff/small.go :: textHash`, `rowHash` |
 | Row shape | Transformer | Copies one row's shape (static HTML and nested nodes) and drops its values. Diff compares a changed row with it. | `internal/diff/transition.go :: exemplarShape` |
 | Shrunk test | Rule | A list counts as shrunk when its rows are nil and its `StreamState` is set. The node encoder then leaves out `d`. Diff reads `StreamState` itself to know which form the old rows have. | `internal/build/types.go :: RangeData.IsStreamMode` |
 
@@ -432,19 +433,24 @@ A `Page` is what the server keeps for one page of one browser: the record, the t
 
 1. When the list is already shrunk, or has no rows: leave it.
 2. When any row holds a list below it: leave it. Diff needs the old rows to update a nested list in place.
-3. When a row's static HTML or nested nodes differ from the first row's: leave it. The test is a hash, `CalculateStaticsFingerprint`, which ignores which slots hold text.
-4. Otherwise: keep the keys, the hashes, the fingerprint and the row shape, and drop the rows.
+3. When a row's static HTML or nested nodes differ from the first row's: leave it. A slot can hold a text in one row and be empty in another. (`internal/diff/small.go :: sameHTML`)
+4. Otherwise: keep the keys, the hashes and the row shape, and drop the rows.
+
+Rules 2 and 3 do not apply to a list whose keys are hashes of its rows. A row with another content has another key there, so Diff never looks inside a row.
+
+Diff makes the hashes of the new rows to compare them, and leaves them for Retain in `RangeData.Next`. When no row changed or moved, Retain keeps the old hashes.
 
 With `WithInspect`, `inspect_record.go :: updateTrace` keeps a decision for each of these rules.
 
-In the running example, both todos have the same shape after the first render, so the list shrinks to keys `1` and `2` and two hashes. After "Mark todo 2 done", row 2 holds a nested node, so shrink rule 3 leaves the list whole.
+In the running example, both todos have the same shape after the first render, so the list shrinks to the keys `1` and `2` and a hash of each title. After "Mark todo 2 done", row 2 holds a nested node, so shrink rule 3 leaves the list whole.
 
 | Promise | Checked today by | Broke before in |
 |---|---|---|
 | The record equals the tree the browser holds. | The browser sends its tree back with `WithInspect`, and the check of Merge compares the two. Nothing in an app with users. | none known |
-| A shrunk list has one hash for each key, in render order. | `TestTransitionToStreamMode_HomogeneousFires` checks both counts and the order of the hashes. `TestTransitionToStreamMode_RootRangeFires` checks the order of the keys. | none known |
-| Shrinking never touches a list inside a row, or a list whose rows hold lists. | `TestTransitionToStreamMode_NestedRangesNotTransitioned` | none known |
-| While a list stays shrunk, every row in the browser has the kept row shape. | `TestExemplarShape`, `TestValueAgainst`, `TestRangeItemFlipAllThenOne` | none known |
+| Each row of a shrunk list has the same number of hashes, in render order. | `TestTransitionToStreamMode_HomogeneousFires` checks both counts and the order of the hashes. `TestTransitionToStreamMode_RootRangeFires` checks the order of the keys. | none known |
+| Shrinking never touches a list inside a row that stays. A list with keys from the data keeps its rows when they hold lists. | `TestTransitionToStreamMode_NestedRangesNotTransitioned` | none known |
+| While a list with keys from the data stays shrunk, every row in the browser has the kept row shape. | `TestExemplarShape`, `TestSmallIsAsFull`, `TestRangeItemFlipAllThenOne` | none known |
+| When the key of a row is a hash, its second hash covers all of its content. | `TestSameKeyOtherRow`, for a text, a part and an inner list | none known |
 | Shrinking runs only after the tree's bytes were written. | the order of the calls in `Page.update`, the only path of an update (`TestUpdateIsTheOnlyPath`) | none known |
 
 **State:** the record and the title, and a `RangeStreamState` inside each shrunk list.
@@ -452,7 +458,7 @@ In the running example, both todos have the same shape after the first render, s
 **Not true today:**
 - The record moves forward before Send. When the bytes never arrive, the record is ahead of the browser. Send then closes the connection, and the browser starts from a first message.
 - The record is the last tree Build made. Nothing applies the patch to it, so no test can compare "record plus patch" with the new tree.
-- Shrinking is redone on every update. Each new tree arrives with whole rows, so `keepRule` walks every row of every list again.
+- Shrinking is redone on every update. Each new tree arrives with whole rows, so Diff makes the hashes of every row of every list again.
 - A shrunk list never equals a new list that has rows (`internal/diff/helpers_compare.go :: TreeNodeEqual`). So Diff's "equal" rule never fires for a shrunk list or for the nodes above it.
 
 ### 7. Send

@@ -21,14 +21,13 @@ update 2 of page: add, 133 bytes
   reply and number: 82 bytes
   1 slot not sent: equal
 
-update 3 of page: toggle, 139 bytes
+update 3 of page: toggle, 115 bytes
   The page is correct.
-  24 bytes did not change.
-  page.tmpl:2 {{range .Todos}} in <ul>: 59 bytes
+  page.tmpl:2 {{range .Todos}} in <ul>: 35 bytes
     l2 sent: update the row
        because a value in row "2" changed
-    j1 sent: all values of the row, without a key that is one value
-       because the server has only a hash of each row
+    j1 sent: only the values that changed
+       because a row that stays has different values
   reply and number: 80 bytes
   2 slots not sent: equal
 

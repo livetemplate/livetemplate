@@ -258,8 +258,7 @@
     "Title": "Which values of a changed row does the server send?",
     "Mode": "first",
     "Rules": [
-     {"ID": "j1", "When": "The server copy has only a hash of the row", "Then": "send all values of the row, without a key that is one value", "Code": {"File": "internal/diff/list.go", "Func": "updateRows"}},
-     {"ID": "j2", "When": "The server copy has the full row", "Then": "send only the values that changed", "Code": {"File": "internal/diff/list.go", "Func": "updateRows"}}
+     {"ID": "j1", "When": "A row that stays has different values", "Then": "send only the values that changed", "Code": {"File": "internal/diff/list.go", "Func": "updateRows"}}
     ]
    }
   ]
@@ -318,9 +317,10 @@
     "Mode": "first",
     "Rules": [
      {"ID": "q1", "When": "The list is empty, or is already small", "Then": "no", "Code": {"File": "internal/diff/transition.go", "Func": "keepRule"}},
+     {"ID": "q6", "When": "The key of each row is a hash of the row", "Then": "yes: keep the key and one hash of each row", "Code": {"File": "internal/diff/transition.go", "Func": "keepRule"}},
      {"ID": "q3", "When": "A row contains a list", "Then": "no", "Code": {"File": "internal/diff/transition.go", "Func": "keepRule"}},
      {"ID": "q4", "When": "The rows have different HTML", "Then": "no: keep the full rows", "Code": {"File": "internal/diff/transition.go", "Func": "keepRule"}},
-     {"ID": "q5", "When": "None of these", "Then": "yes: keep the key and a hash of each row, and the form of one row", "Code": {"File": "internal/diff/transition.go", "Func": "keepRule"}}
+     {"ID": "q5", "When": "None of these", "Then": "yes: keep the key and a hash of each text, and the form of one row", "Code": {"File": "internal/diff/transition.go", "Func": "keepRule"}}
     ]
    }
   ]

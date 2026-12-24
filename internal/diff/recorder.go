@@ -8,9 +8,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/livetemplate/livetemplate/internal/build"
 	"github.com/livetemplate/livetemplate/internal/codeplace"
-	"github.com/livetemplate/livetemplate/internal/keys"
 	"github.com/livetemplate/livetemplate/internal/util"
 )
 
@@ -128,6 +126,9 @@ func (r *Recorder) fullList(rule *Rule, oldNode, newNode *TreeNode, before mark)
 		why = "Two rows of the new list have the key " + quote(repeated(l.newKeys)) + "."
 		if len(l.newAt) == len(l.newKeys) {
 			why = "Two rows of the old list have the key " + quote(repeated(l.oldKeys)) + "."
+			if len(l.oldAt) == len(l.oldKeys) {
+				why = "A new row has the key of another old row."
+			}
 		}
 	case FullPlaces:
 		why = "New rows are in " + strconv.Itoa(newList(oldNode.Range, newNode.Range).insertPlaces()) + " places."
@@ -142,17 +143,11 @@ func (r *Recorder) fullList(rule *Rule, oldNode, newNode *TreeNode, before mark)
 	r.add(rule, true, false, why)
 }
 
-// changes records that a list is sent as changes, and in which form the server
-// has the old rows.
+// changes records that a list, or a row, is sent as changes.
 func (r *Recorder) changes(rule *Rule) {
-	if r == nil {
-		return
+	if r != nil {
+		r.add(rule, true, false, "")
 	}
-	why := ""
-	if rule == RowHash {
-		why = "The server has only a hash of each row."
-	}
-	r.add(rule, true, false, why)
 }
 
 // rows records a rule of list l. It finds itself which rows are gone, new or
@@ -219,7 +214,10 @@ func (r *Recorder) rows(rule *Rule, l *list, applied bool) {
 func (l *list) changed(key string) bool {
 	oldAt, row := l.oldAt[key], l.new.Items[l.newAt[key]].(*TreeNode)
 	if s := l.old.StreamState; s != nil {
-		return keys.ItemHashUint64(row.Dynamics) != s.Hashes[oldAt] || build.CalculateStaticsFingerprint(row) != s.Fingerprint
+		if s.Exemplar != nil && !sameHTML(s.Exemplar, row) {
+			return true
+		}
+		return !slices.Equal(appendHashes(nil, s, row, textKeySlot(l.new.Statics, l.keySlot)), hashesOf(s, oldAt))
 	}
 	return !TreeNodeEqual(l.old.Items[oldAt].(*TreeNode), row)
 }

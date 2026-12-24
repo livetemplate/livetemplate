@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"hash/fnv"
 	"strconv"
-	"strings"
 
 	"github.com/livetemplate/livetemplate/internal/build"
 )
@@ -17,44 +16,24 @@ const (
 	HashPrefixLength = 12
 )
 
-// GenerateItemHashFromSlice creates a stable hash from a dynamics slice.
-// This avoids the overhead of converting []interface{} to map[string]interface{}
-// when the dynamics are already in slice form. Nil entries are skipped.
+// GenerateItemHashFromSlice is the key of a row without a key attribute: a hash
+// of its slots. It skips a nil slot.
 func GenerateItemHashFromSlice(dynamics []interface{}) string {
-	return hashParts(buildHashParts(dynamics))
-}
-
-// ItemHashUint64 hashes the given dynamics slice with FNV-1a 64-bit and returns
-// the raw uint64. Mirrors GenerateItemHashFromSlice's value-formatting (same
-// formatHashPart helper, same skip-nil rule), but returns the raw uint64
-// instead of the 12-char hex prefix.
-//
-// nil-skip: nil entries are skipped — only non-nil entries' positions are
-// encoded into the hash. A trailing-nil and a missing-trailing-position
-// produce the same hash (consistent with the existing hashing rule).
-//
-// nil-vs-"" divergence: [nil, "x"] hashes to a different value than
-// ["", "x"] because the empty-string entry IS included (formatted as
-// `0:""`), while the nil entry is skipped entirely. A transition from
-// "field set to empty" to "field omitted entirely" is correctly detected
-// as a content change.
-//
-// empty/nil input: an empty or nil dynamics slice produces FNV-1a's
-// offset-basis constant (0xcbf29ce484222325) — a stable, non-zero,
-// distinguishable hash for the "empty range item" case.
-func ItemHashUint64(dynamics []interface{}) uint64 {
-	content := strings.Join(buildHashParts(dynamics), "|")
+	buf := make([]byte, 0, 256)
+	for i, val := range dynamics {
+		if val == nil {
+			continue
+		}
+		if len(buf) > 0 {
+			buf = append(buf, '|')
+		}
+		buf = strconv.AppendInt(buf, int64(i), 10)
+		buf = append(buf, ':')
+		buf = appendJSONValue(buf, val)
+	}
 	hasher := fnv.New64a()
-	hasher.Write([]byte(content))
-	return hasher.Sum64()
-}
-
-func formatHashPart(key string, val interface{}) string {
-	buf := make([]byte, 0, len(key)+1+16)
-	buf = append(buf, key...)
-	buf = append(buf, ':')
-	buf = appendJSONValue(buf, val)
-	return string(buf)
+	hasher.Write(buf)
+	return hex.EncodeToString(hasher.Sum(nil))[:HashPrefixLength]
 }
 
 // appendJSONValue appends a byte-equivalent encoding of val to buf, matching
@@ -62,10 +41,8 @@ func formatHashPart(key string, val interface{}) string {
 // paths cover the LargeTable hot types (string, int variants, bool); the
 // fallback defers to json.Marshal so unknown types stay byte-stable.
 //
-// Wire-stability invariant: changing this function without preserving exact
-// byte output for any type silently flips RangeStreamState.Hashes for that
-// type, breaking stream-mode transition fingerprints across upgrades. The
-// regression gate is TestFormatHashPart_ByteEquivalentToJSON.
+// Other bytes for a type change the key of each row without a key attribute, and
+// with it the saved messages. TestAppendJSONValue_ByteEquivalentToJSON checks it.
 func appendJSONValue(buf []byte, val interface{}) []byte {
 	switch v := val.(type) {
 	case string:
@@ -139,30 +116,4 @@ func needsJSONEscape(s string) bool {
 		}
 	}
 	return false
-}
-
-func hashParts(parts []string) string {
-	content := strings.Join(parts, "|")
-	hasher := fnv.New64a()
-	hasher.Write([]byte(content))
-	hash := hex.EncodeToString(hasher.Sum(nil))
-
-	if len(hash) >= HashPrefixLength {
-		return hash[:HashPrefixLength]
-	}
-	return hash
-}
-
-// buildHashParts formats the dynamics slice into ordered hash parts (skipping
-// nil entries). Shared by GenerateItemHashFromSlice and ItemHashUint64 so the
-// two hash functions can never silently diverge in their input encoding.
-func buildHashParts(dynamics []interface{}) []string {
-	var parts []string
-	for i, val := range dynamics {
-		if val == nil {
-			continue
-		}
-		parts = append(parts, formatHashPart(strconv.Itoa(i), val))
-	}
-	return parts
 }

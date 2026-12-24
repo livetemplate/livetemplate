@@ -70,7 +70,7 @@
         ],
         "Next": 0
       },
-      "message": "{\"tree\":{\"2\":[[\"u\",\"2\",{\"1\":\"2\",\"2\":\"Review PR\",\"3\":{\"s\":[\" (done)\"]}}]]},\"meta\":{\"success\":true,\"errors\":{},\"action\":\"next\"}}",
+      "message": "{\"tree\":{\"2\":[[\"u\",\"2\",{\"3\":{\"s\":[\" (done)\"]}}]]},\"meta\":{\"success\":true,\"errors\":{},\"action\":\"next\"}}",
       "html": "<h1>Today</h1><p>3 to do</p><ul><li data-key=\"1\" data-id=\"1\" lvt-on:click=\"toggle\">Write docs</li><li data-key=\"2\" data-id=\"2\" lvt-on:click=\"toggle\">Review PR (done)</li><li data-key=\"3\" data-id=\"3\" lvt-on:click=\"toggle\">Ship it</li></ul><form name=\"add\"><input name=\"text\"><button>Add</button></form><button name=\"tidy\">Clear done and sort</button><button name=\"clear\">Remove all</button>",
       "inPlace": true
     },

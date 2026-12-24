@@ -14,8 +14,8 @@ import (
 //
 // Thresholds are per-N because fixed per-Range overhead (TreeNode/RangeData/
 // StreamState struct headers + Statics slice) dilutes the per-item win at
-// small N. The asymptotic ratio at N=1k+ is ~6x; at N=10 fixed overhead
-// dominates and the realistic floor is ~2x. CI thresholds sit below observed
+// small N. The asymptotic ratio at N=1k+ is ~4.5x; at N=10 fixed overhead
+// dominates and the ratio is ~2.5x. CI thresholds sit below observed
 // ratios with margin for GC jitter; §7 prose carries the measured numbers.
 
 // retainedTreesPerSample holds the live set used for one ReadMemStats sample.
@@ -39,9 +39,9 @@ func TestRangeRetainedMemory_LegacyVsStream(t *testing.T) {
 		// regression case (legacy/stream ratio collapses) with ~26% headroom
 		// against CI runner variance.
 		{"N=10", 10, 1.4},
-		{"N=100", 100, 4.0},
-		{"N=1000", 1000, 5.0},
-		{"N=10000", 10000, 5.0},
+		{"N=100", 100, 3.0},
+		{"N=1000", 1000, 3.8},
+		{"N=10000", 10000, 3.8},
 	}
 
 	for _, tc := range cases {

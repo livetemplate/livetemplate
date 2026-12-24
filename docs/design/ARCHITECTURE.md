@@ -27,7 +27,7 @@ LiveTemplate is a reactive web framework for Go that uses tree-based DOM diffing
 | Package | Stage | Responsibility |
 |---------|-------|----------------|
 | `internal/parse/` | Compile, Build | The program, and the recorder that makes a tree from what `html/template` writes |
-| `internal/build/` | Build, Encode | The type of a tree, hashes of its static HTML, and how it becomes JSON with the table of repeated HTML |
+| `internal/build/` | Build, Encode | The type of a tree, and how it becomes JSON with the table of repeated HTML |
 | `internal/diff/` | Diff, Retain | Comparison of two trees, and the small form of a list in the server copy |
 | `internal/send/` | Encode, Send | Parsing of an action, and the message |
 | `internal/keys/` | Build, Diff | The key attributes, and the hash that is the key of a row without one |
@@ -170,7 +170,7 @@ Client uses cached statics + new dynamics to rebuild DOM.
 
 ### Structure Comparison
 - **No registry**: The server compares the statics of the two nodes directly
-- **One list algorithm**: A list is compared with the old value in the same slot. The algorithm is the same for both forms of the server copy: full rows, or a key and a hash for each row (`internal/diff/list.go :: compareList`)
+- **One list algorithm**: A list is compared with the old value in the same slot. The algorithm is the same for both forms of the server copy: full rows, or keys and hashes (`internal/diff/list.go :: compareList`)
 - **Full list as the fallback**: If operations cannot carry a change of a list, the server sends the full list
 
 ## Security Considerations

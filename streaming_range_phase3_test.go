@@ -2,7 +2,6 @@ package livetemplate
 
 import (
 	"bytes"
-	"encoding/json"
 	"strings"
 	"testing"
 
@@ -20,75 +19,6 @@ type homoTodoState struct {
 }
 
 const homoTodoTemplate = `<ul>{{range .Todos}}<li data-key="{{.ID}}">{{.Text}}</li>{{end}}</ul>`
-
-// Range wrapped in {{if}} — its TreeNode sits under the conditional branch's
-// Dynamics rather than at the root. Locks in the recursive transition.
-const homoTodoConditionalTemplate = `<ul>{{if gt (len .Todos) 0}}{{range .Todos}}<li data-key="{{.ID}}">{{.Text}}</li>{{end}}{{end}}</ul>`
-
-// renderTwice renders twice and returns the second render's JSON.
-func renderTwice(t *testing.T, tmpl *Template, s1, s2 interface{}) string {
-	t.Helper()
-	page := tmpl.NewPage()
-	var buf bytes.Buffer
-	if err := page.Update(&buf, s1); err != nil {
-		t.Fatalf("first render: %v", err)
-	}
-	buf.Reset()
-	if err := page.Update(&buf, s2); err != nil {
-		t.Fatalf("second render: %v", err)
-	}
-	return buf.String()
-}
-
-// Integration regression: a homogeneous range wrapped in {{if}} must still
-// emit stream-mode ["u"] on the second render, not the legacy "d":[…] shape.
-func TestStreamMode_FiresOnConditionalWrappedRange(t *testing.T) {
-	tmpl := Must(New("stream-fires-conditional", WithParseText(homoTodoConditionalTemplate)))
-	s1 := homoTodoState{Todos: []homoTodo{
-		{ID: "1", Text: "first"},
-		{ID: "2", Text: "second"},
-	}}
-	s2 := homoTodoState{Todos: []homoTodo{
-		{ID: "1", Text: "FIRST"},
-		{ID: "2", Text: "second"},
-	}}
-
-	out := renderTwice(t, tmpl, s1, s2)
-
-	if !strings.Contains(out, `["u","1",`) {
-		t.Fatalf("expected stream-mode [\"u\", \"1\", ...] op for wrapped range; got: %s", out)
-	}
-	// `"d":[` would mean the range came back as a full items array — and
-	// not as changes of rows.
-	if strings.Contains(out, `"d":[`) {
-		t.Errorf("conditional-wrapped homogeneous range fell back to legacy full-items shape; got: %s", out)
-	}
-}
-
-// TestStreamMode_FiresOnSecondRender — after a homogeneous first render, the second render must route through stream mode.
-func TestStreamMode_FiresOnSecondRender(t *testing.T) {
-	tmpl := Must(New("stream-fires", WithParseText(homoTodoTemplate)))
-	s1 := homoTodoState{Todos: []homoTodo{
-		{ID: "1", Text: "first"},
-		{ID: "2", Text: "second"},
-	}}
-	s2 := homoTodoState{Todos: []homoTodo{
-		{ID: "1", Text: "FIRST"}, // text changed
-		{ID: "2", Text: "second"},
-	}}
-
-	out := renderTwice(t, tmpl, s1, s2)
-
-	// Stream-mode emits whole-item dynamics; legacy emits partial deltas.
-	if !strings.Contains(out, `["u","1",`) {
-		t.Fatalf("expected stream-mode [\"u\", \"1\", ...] op, got: %s", out)
-	}
-	// Regression gate (test plan item 8): a stream-mode no-content-add render
-	// must NOT emit ["a", ...], which would take the old list as an empty one.
-	if strings.Contains(out, `["a",`) {
-		t.Errorf("unexpected [\"a\", ...] op — the old list was taken as empty; output: %s", out)
-	}
-}
 
 // TestStreamMode_ReconnectResyncEmitsFullTree : a browser that connects
 // again has a new page, so it gets the full tree.
@@ -125,64 +55,33 @@ func TestStreamMode_ReconnectResyncEmitsFullTree(t *testing.T) {
 	}
 }
 
-// TestStreamMode_FullDynamicsMapInvariant (test plan item 9) — every stream-mode
-// ["u"] payload must include every dynamic position (with "" for absent / nil),
-// not just the changed positions. Proposal §5c.
-func TestStreamMode_FullDynamicsMapInvariant(t *testing.T) {
-	// Template with multiple dynamic positions per item — Done is intentionally
-	// kept as a scalar boolean (no {{if}}) so items stay homogeneous and stream
-	// mode actually fires.
-	const tmplSrc = `<ul>{{range .Items}}<li data-key="{{.ID}}">{{.Text}} {{.Author}} {{.Tag}}</li>{{end}}</ul>`
-	type item struct {
-		ID, Text, Author, Tag string
-	}
-	type state struct {
-		Items []item
-	}
-
-	tmpl := Must(New("full-dyn-map", WithParseText(tmplSrc)))
-
-	s1 := state{Items: []item{
-		{ID: "1", Text: "alpha", Author: "alice", Tag: "x"},
-		{ID: "2", Text: "beta", Author: "bob", Tag: "y"},
-	}}
-	s2 := state{Items: []item{
-		{ID: "1", Text: "ALPHA", Author: "alice", Tag: "x"}, // only Text changed
-		{ID: "2", Text: "beta", Author: "bob", Tag: "y"},
-	}}
-
-	out := renderTwice(t, tmpl, s1, s2)
-
-	// Locate the ["u","1",{...}] op and verify the payload map carries every
-	// non-key position (1, 2, 3 — position 0 is the key column, omitted).
-	var parsed map[string]interface{}
-	if err := json.Unmarshal([]byte(out), &parsed); err != nil {
-		t.Fatalf("json parse failed: %v\noutput: %s", err, out)
-	}
-	rangeOps := findRangeOps(parsed)
-	if rangeOps == nil {
-		t.Fatalf("no range ops found in output: %s", out)
-	}
-	var updateOp []interface{}
-	for _, op := range rangeOps {
-		if arr, ok := op.([]interface{}); ok && len(arr) >= 3 && arr[0] == "u" && arr[1] == "1" {
-			updateOp = arr
-			break
+// TestStreamMode_OnlyChangedValues: the server keeps no rows, and the ["u"] of a
+// row has only the value that changed.
+func TestStreamMode_OnlyChangedValues(t *testing.T) {
+	const list = `<ul>{{range .Items}}<li data-key="{{.ID}}">{{.Text}} {{.Author}} {{.Tag}}</li>{{end}}</ul>`
+	type item struct{ ID, Text, Author, Tag string }
+	type state struct{ Items []item }
+	for name, c := range map[string][2]string{
+		"alone":    {list, `{"tree":{"0":[["u","1",{"1":"ALPHA"}]]}}`},
+		"in an if": {`{{if .Items}}` + list + `{{end}}`, `{"tree":{"0":{"0":[["u","1",{"1":"ALPHA"}]]}}}`},
+	} {
+		page := newLiveTemplate(t, c[0]).NewPage()
+		var out bytes.Buffer
+		for _, text := range []string{"alpha", "ALPHA"} {
+			out.Reset()
+			if err := page.Update(&out, state{[]item{{"1", text, "alice", "x"}, {"2", "beta", "bob", "y"}}}); err != nil {
+				t.Fatal(err)
+			}
 		}
-	}
-	if updateOp == nil {
-		t.Fatalf(`no ["u", "1", ...] op found in: %s`, out)
-	}
-	payload, ok := updateOp[2].(map[string]interface{})
-	if !ok {
-		t.Fatalf("update op payload is not a map: %T", updateOp[2])
-	}
-	// Per §5c: every non-key position present. Item template positions: 0=ID
-	// (key, omitted), 1=Text, 2=Author, 3=Tag. Payload must have 1, 2, 3 — not
-	// just position 1 (the changed one).
-	for _, pos := range []string{"1", "2", "3"} {
-		if _, present := payload[pos]; !present {
-			t.Errorf("payload missing position %q (full-dynamics-map invariant); payload: %v", pos, payload)
+		if got := strings.TrimSpace(out.String()); got != c[1] {
+			t.Errorf("%s: the message is %s, want %s", name, got, c[1])
+		}
+		node := page.copy
+		for node.Range == nil {
+			node = node.Dynamics[0].(*treeNode)
+		}
+		if !node.Range.IsStreamMode() {
+			t.Errorf("%s: the copy has rows", name)
 		}
 	}
 }
@@ -240,27 +139,4 @@ func TestStreamMode_NewItemOfAnotherShape_Appends(t *testing.T) {
 	if !strings.Contains(out, `["a",`) || !strings.Contains(out, `"2"`) || strings.Contains(out, `"a","1"`) {
 		t.Errorf("want a granular [\"a\"] for item 2 only; got: %s", out)
 	}
-}
-
-// findRangeOps walks the parsed wire tree looking for a position whose value
-// is an op-array (each element is itself a []interface{} op tuple). Skips
-// reserved wire keys ("s" statics, "f" fingerprint, "m" metadata) — Go map
-// iteration is randomized, so the candidate must be shape-validated.
-func findRangeOps(node map[string]interface{}) []interface{} {
-	for k, v := range node {
-		if k == "s" || k == "f" || k == "m" {
-			continue
-		}
-		if arr, ok := v.([]interface{}); ok && len(arr) > 0 {
-			if _, isOpTuple := arr[0].([]interface{}); isOpTuple {
-				return arr
-			}
-		}
-		if nested, ok := v.(map[string]interface{}); ok {
-			if found := findRangeOps(nested); found != nil {
-				return found
-			}
-		}
-	}
-	return nil
 }

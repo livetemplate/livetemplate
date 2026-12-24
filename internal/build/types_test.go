@@ -210,9 +210,8 @@ func TestTreeNode_MarshalJSON_OmitsD_StreamMode(t *testing.T) {
 		Range: &RangeData{
 			Items: nil,
 			StreamState: &RangeStreamState{
-				Keys:        []string{"k1"},
-				Hashes:      []uint64{0x1},
-				Fingerprint: "fp",
+				Keys:   []string{"k1"},
+				Hashes: []uint64{0x1},
 			},
 		},
 	}

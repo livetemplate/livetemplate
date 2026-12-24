@@ -61,10 +61,8 @@ func TestMain(m *testing.M) {
 // data-item (an attribute the diff engine does NOT recognize), so both nesting
 // levels fall to CONTENT-HASH keying instead of stable data-keys. That routes a
 // content edit through remove+insert (a changed item's hash key is new, so it is
-// not "kept") rather than the per-item ["u"] path — the path apps like checklistkit
-// (data-item), devbox-dash (data-issue) and prereview's bank (data-ref) actually
-// take. Suppressing the stream-mode transition for these nested-range-containing
-// ranges (this change) moves them onto the differential path, so exercise it.
+// not "kept") rather than the per-item ["u"] path. The server keeps one hash of
+// each outer row, with its inner list.
 const nestedRangeContentHashTemplate = `<div class="tree-view">
 {{range .Categories}}
     <div data-item="cat-{{.ID}}" class="category">
@@ -131,12 +129,10 @@ func TestFuzzNestedRanges_UpdateHeavy_TSOracle(t *testing.T) {
 }
 
 // TestFuzzNestedRangesContentHash_TSOracle validates the content-hash-keyed nested
-// range (data-item, unrecognized by the diff engine → content-hash keys). This
-// change suppresses the stream-mode transition for nested-range-containing ranges,
-// moving these onto the differential path where a content edit becomes
-// remove+insert (the item's hash key is new). Confirms the client applies that
-// correctly — the shape real apps (checklistkit/devbox/prereview) use, which the
-// id=-keyed nested fuzz above does not cover.
+// range (data-item, unrecognized by the diff engine → content-hash keys). A
+// content edit becomes remove+insert, because the item's hash key is new.
+// Confirms that the client applies it correctly, which the id=-keyed nested fuzz
+// above does not cover.
 func TestFuzzNestedRangesContentHash_TSOracle(t *testing.T) {
 	weights := mutations.NestedRangeWeights
 

@@ -65,6 +65,10 @@ func TreeNodeEqual(a, b *TreeNode) bool {
 		return false
 	}
 	if a.Range != nil {
+		// A small list has no rows here, and is not equal to an empty list.
+		if a.Range.StreamState != b.Range.StreamState {
+			return false
+		}
 		if !rangeItemsEqual(a.Range.Items, b.Range.Items) {
 			return false
 		}

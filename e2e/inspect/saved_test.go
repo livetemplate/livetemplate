@@ -182,8 +182,17 @@ func TestSavedBug622(t *testing.T) {
 	t.Run("the example", func(t *testing.T) {
 		html := openPage(t, ctx, s, base+"saved/example#u4-diff", "#sheet h2", 1280, 800)
 		contains(t, html, "Correct.", "The rows that stay changed order", "new order 3, 1", "example</span>")
-		html = openPage(t, ctx, s, base+"saved/example#u3-diff", "#why", 390, 844)
-		contains(t, html, "24 of 139 bytes did not change", "Correct.", "The extra data starts at Diff", "the ID and text of row 2")
+		html = openPage(t, ctx, s, base+"saved/example#u3-diff", "#sheet h2", 390, 844)
+		contains(t, html, "115 bytes", "Correct.")
+		if strings.Contains(html, "did not change") {
+			t.Error("update 3 has bytes that did not change")
+		}
+	})
+
+	// v0.39.6 sent all values of a row when one of them changed.
+	t.Run("extra data", func(t *testing.T) {
+		html := openPage(t, ctx, s, base+"saved/bug-622#u3-diff", "#why", 390, 844)
+		contains(t, html, "24 of 128 bytes did not change", "Correct.", "The extra data starts at Diff", "the ID and text of row 2")
 	})
 
 	t.Run("the app of the command", func(t *testing.T) {

@@ -150,7 +150,7 @@ var encodeCheck func(c changes, reply *ResponseMetadata, number uint64, message 
 
 // retain keeps what the browser shows after this message. It runs last, because
 // the message and the new tree share their rows, and most lists of the copy keep
-// only a key and a hash of each row.
+// only keys and hashes of the rows.
 func (p *Page) retain(built parse.Output, c changes, tr *updateTrace) {
 	next := built.Tree
 	switch {

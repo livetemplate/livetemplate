@@ -39,7 +39,7 @@
           }
         ]
       },
-      "message": "{\"tree\":{\"0\":[[\"u\",\"a\",{\"1\":\"1\",\"2\":{\"0\":\"\"}}]]},\"meta\":{\"success\":true,\"errors\":{},\"action\":\"next\"}}",
+      "message": "{\"tree\":{\"0\":[[\"u\",\"a\",{\"2\":{\"0\":\"\"}}]]},\"meta\":{\"success\":true,\"errors\":{},\"action\":\"next\"}}",
       "html": "<ul><li data-key=\"a\">1<b></b></li><li data-key=\"b\">2<b>note</b></li></ul>"
     }
   ]

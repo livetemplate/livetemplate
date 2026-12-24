@@ -44,7 +44,7 @@ var wantFrames = []struct {
 }{
 	{out: []int{722}},
 	{in: []int{42}, out: []int{133}},
-	{in: []int{35}, out: []int{139}},
+	{in: []int{35}, out: []int{115}},
 	{in: []int{27}, out: []int{113}, ops: []string{`["r","2"]`, `["o",["3","1"]]`}},
 	{in: []int{28}, out: []int{155}},
 }
@@ -241,7 +241,11 @@ func fullTree(t *testing.T, live *lt.Template, st exampleapp.State) json.RawMess
 	if err := live.NewPage().Update(&b, &st); err != nil {
 		t.Fatal(err)
 	}
-	return json.RawMessage(bytes.TrimSpace(b.Bytes()))
+	var msg struct{ Tree json.RawMessage }
+	if err := json.Unmarshal(b.Bytes(), &msg); err != nil {
+		t.Fatal(err)
+	}
+	return msg.Tree
 }
 
 type syncBuffer struct {

@@ -4,9 +4,6 @@ import (
 	"slices"
 	"sort"
 	"strings"
-
-	"github.com/livetemplate/livetemplate/internal/build"
-	"github.com/livetemplate/livetemplate/internal/keys"
 )
 
 // maxInsertPlaces is the number of places with new rows that operations can
@@ -14,7 +11,7 @@ import (
 const maxInsertPlaces = 3
 
 // list is a list before and after a change. The server copy has the old rows in
-// one of two forms: the full rows (old.Items), or a key and a hash of each row
+// one of two forms: the full rows (old.Items), or keys and hashes
 // (old.StreamState).
 type list struct {
 	old, new         *RangeData
@@ -37,7 +34,12 @@ func newList(oldList, newRange *RangeData) *list {
 		l.oldKeys = rowKeys(oldList.Items, l.keySlot)
 	}
 	l.newKeys = rowKeys(newRange.Items, l.keySlot)
-	l.oldAt, l.newAt = placeOf(l.oldKeys), placeOf(l.newKeys)
+	l.oldAt = placeOf(l.oldKeys)
+	if slices.Equal(l.oldKeys, l.newKeys) {
+		l.newAt = l.oldAt
+		return l
+	}
+	l.newAt = placeOf(l.newKeys)
 	for _, k := range l.newKeys {
 		if !l.isOld(k) {
 			l.added = append(l.added, k)
@@ -86,8 +88,9 @@ func compareList(oldNode, newNode *TreeNode, rec *Recorder) (ops []interface{}, 
 		return nil, false
 	}
 	ops = removeRows(l, make([]interface{}, 0, 4), rec)
-	if ops, ok = updateRows(l, ops, rec); !ok {
-		rec.fullList(FullInRow, oldNode, newNode, before)
+	ops, full := updateRows(l, ops, rec)
+	if full != nil {
+		rec.fullList(full, oldNode, newNode, before)
 		return nil, false
 	}
 	ops = addRows(l, newNode.Metadata, ops, rec)
@@ -142,49 +145,37 @@ func removeRows(l *list, ops []interface{}, rec *Recorder) []interface{} {
 	return ops
 }
 
-// updateRows sends what changed in the rows that stay. ok is false when an
-// update cannot carry the change of a row.
-func updateRows(l *list, ops []interface{}, rec *Recorder) (_ []interface{}, ok bool) {
-	keySlot, before := l.textKeySlot(), len(ops)
-	for i, key := range l.newKeys {
-		at, stays := l.oldAt[key]
-		if !stays {
-			continue
+// updateRows sends the values that changed in the rows that stay. full is the
+// rule that applies when the client needs the full list.
+func updateRows(l *list, ops []interface{}, rec *Recorder) (_ []interface{}, full *Rule) {
+	before := len(ops)
+	if l.old.StreamState != nil {
+		var ok bool
+		if ops, ok = updateSmallRows(l, ops); !ok {
+			return nil, FullKeys
 		}
-		row := l.new.Items[i].(*TreeNode)
-		var payload map[string]interface{}
-		if hashes := l.old.StreamState; hashes != nil {
-			payload = updateFromHash(hashes, at, row, keySlot)
-		} else {
+	} else {
+		for i, key := range l.newKeys {
+			at, stays := l.oldAt[key]
+			if !stays {
+				continue
+			}
 			rec.enterRow(key)
-			payload, ok = updateFromRow(l.old.Items[at].(*TreeNode), row, rec)
+			payload, ok := updateFromRow(l.old.Items[at].(*TreeNode), l.new.Items[i].(*TreeNode), rec)
 			rec.leave()
 			if !ok {
-				return nil, false
+				return nil, FullInRow
 			}
-		}
-		if payload != nil {
-			ops = append(ops, []interface{}{"u", key, payload})
+			if payload != nil {
+				ops = append(ops, []interface{}{"u", key, payload})
+			}
 		}
 	}
 	rec.rows(RowsChanged, l, len(ops) > before)
 	if len(ops) > before {
-		if l.old.StreamState != nil {
-			rec.changes(RowHash)
-		} else {
-			rec.changes(RowFull)
-		}
+		rec.changes(RowValues)
 	}
-	return ops, true
-}
-
-// updateFromHash returns all values of a row that changed, because a hash does
-// not tell which value changed. The key stays, so its slot is not sent.
-func updateFromHash(old *RangeStreamState, at int, row *TreeNode, keySlot int) map[string]interface{} {
-	if keys.ItemHashUint64(row.Dynamics) == old.Hashes[at] && build.CalculateStaticsFingerprint(row) == old.Fingerprint {
-		return nil
-	}
-	return allValues(row.Dynamics, keySlot, old.Exemplar)
+	return ops, nil
 }
 
 // updateFromRow returns the values of a row that changed.
@@ -195,7 +186,7 @@ func updateFromRow(old, row *TreeNode, rec *Recorder) (payload map[string]interf
 	payload = Compare(old, row, rec).ToMap()
 	// A list in the row that must go in full brings the HTML of its rows, which
 	// an update carries only when the HTML of the row changed too.
-	if holdsHTML(payload) && build.CalculateStaticsFingerprint(row) == build.CalculateStaticsFingerprint(old) {
+	if holdsHTML(payload) && sameHTML(old, row) {
 		return nil, false
 	}
 	return payload, len(payload) > 0
@@ -205,12 +196,11 @@ func updateFromRow(old, row *TreeNode, rec *Recorder) (payload map[string]interf
 // attribute, and else -1. A row that keeps its key then keeps this slot. With
 // two slots, as in data-key="{{.A}}{{.B}}", the values can change and give the
 // same key.
-func (l *list) textKeySlot() int {
-	s := l.new.Statics
-	if l.keySlot < 0 || l.keySlot+1 >= len(s) || !strings.Contains(s[l.keySlot+1], `"`) {
+func textKeySlot(statics []string, keySlot int) int {
+	if keySlot < 0 || keySlot+1 >= len(statics) || !strings.Contains(statics[keySlot+1], `"`) {
 		return -1
 	}
-	return l.keySlot
+	return keySlot
 }
 
 // addRows puts the new rows at the start, at the end, or after a row.

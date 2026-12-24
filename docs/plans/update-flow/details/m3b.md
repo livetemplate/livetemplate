@@ -6,7 +6,7 @@ A line is one row of the [contract](m0b.md#contract). A push is an update that n
 
 ## State
 
-Done: the audit of the brief, five trials, and Phases 0, A, B and C (2026-12-24). The owner decided 1, 10 and 20 on 2026-12-24. Next: Phase D.
+Done: the audit of the brief, five trials, and Phases 0, A, B, C and D (2026-12-24). The owner decided 1, 10 and 20 on 2026-12-24. Next: Phase E.
 
 | Phase | What | Repos | Lines | Status |
 |---|---|---|---|---|
@@ -14,7 +14,7 @@ Done: the audit of the brief, five trials, and Phases 0, A, B and C (2026-12-24)
 | A | One reply for each action, and a right copy without a WebSocket | core, client | 0 | ☑ |
 | B | The raw push over Redis goes | core, docs | 0 | ☑ |
 | C | One encoder, and one message for all apps | core, lvt, docs | 0 | ☑ |
-| D | Only the changed values of a row | core, client, lvt | 0 | ☐ |
+| D | Only the changed values of a row | core, lvt, docs | 0 | ☑ |
 | E | The checks of Diff and Encode, the rules of Build and Encode | core | 7 | ☐ |
 | F | All suites, the speed, the docs | all | 0 | ☐ |
 | G | Land it with M0b to M3a | all | 0 | ☐ waits for the owner |
@@ -31,7 +31,7 @@ The owner decided 1, 10 and 20 on 2026-12-24, each as written here.
 
 1. The wire form of a list, the generated contract, the list of key attributes, the `<html>` field, the version warning, the one function for static HTML and the one key for each row move to M4.
    - alternative: all of them in M3b, as in the brief
-   - because: 40,000 random cases (104,724 updates) found no bug in today's form, and M4 writes the only reader again. Two questions of the brief get no work. A new Go type for a slot saved only 7 to 11% of the allocations. A hidden part that opens again costs 10 KB compressed in handcar's Library. The messages of M3b work with client 0.39.8, so the warning has nothing to say before M4
+   - because: 40,000 random cases (104,724 updates) found no bug in today's form, and M4 writes the only reader again. Two questions of the brief get no work. A new Go type for a slot saved only 7 to 11% of the allocations. A hidden part that opens again costs 10 KB compressed in handcar's Library. M3b makes no message that client 0.39.8 cannot read, so the warning has nothing new to say before M4
 
 **Replies (Phase A)**
 
@@ -69,7 +69,7 @@ The owner decided 1, 10 and 20 on 2026-12-24, each as written here.
     - alternative: FNV over JSON text, as today | because: Diff and Retain then need 22,029 allocations and not 31 for one changed value
 12. Diff gives its hashes to Retain, only when both lists have the same kind of key.
     - alternative: Retain makes them again | because: a list without a change then keeps its old arrays
-13. A list whose keys are hashes of its rows keeps the key and one seeded 64-bit hash of each row, for each shape of row. `buildList` sets a flag for it. If a key stays and the hash differs, the list goes in full.
+13. A list whose keys are hashes of its rows keeps the key and one seeded 64-bit hash of each row, for each shape of row. `buildList` sets a flag for it. If a key stays and the hash differs, the list goes in full (rule `x5`). The record of Retain gets rule `q6` for such a list.
     - alternative: only the keys | because: a key is 48 bits of a hash without a seed, so a user could search for two texts with one key
 14. Rules `j1` and `j2` become one: "send only the values that changed".
 15. `TreeNodeEqual` compares `Range.StreamState`.
@@ -99,7 +99,7 @@ The owner decided 1, 10 and 20 on 2026-12-24, each as written here.
 | core | `page.go`, `template.go`, about 30 root tests that call `page.Update` | 5, 8, 9 |
 | core | `pubsub/redis.go`, `pubsub/types.go`, `docs/references/pubsub.md` | 8 |
 | core | `internal/build/encode.go`, `internal/send/encode.go`, `internal/build/types.go`, `internal/keys/hash.go`. `internal/send/json.go` and `statics.go` are gone | 9, 11 |
-| core | `internal/diff/list.go`, `compare.go`, `transition.go`, `payload.go`, `rules.go`, `helpers_compare.go`, `internal/parse/list.go` | 10 to 15 |
+| core | `internal/diff/list.go`, `compare.go`, `transition.go`, `payload.go`, `rules.go`, `helpers_compare.go`, `internal/diff/small.go`, `internal/parse/list.go` | 10 to 15 |
 | core | `inspect_check.go` (new?), `internal/send/apply.go` (new?), `inspect_record.go`, `inspect/recorder.go`, `inspect/browser.go`, `inspect/lines.go`, `inspect/stages.json`, `inspect/exampleapp/data/` | 14, 16 to 19 |
 | core | `docs/design/update-flow.md`, `update-flow-details.md`, `CODE_STRUCTURE.md`, `docs/references/api-reference.md`, `docs/specifications/tree-update-specification.md`, `CHANGELOG.md` | all |
 | client | `livetemplate-client.ts`, `state/form-lifecycle-manager.ts`, `dom/loading-indicator.ts` | 5, 7 |
@@ -194,7 +194,7 @@ In M1b, tinkerdown passes `tree` of the message to `updateDOM`, which already ex
 - [x] `/simplify` on the diff: three reviewers, for correctness, quality, and tests with docs.
 - [x] `TestWireFixtures` passes without `-update`.
 - [x] `TestEncodeRandom` passes: random trees with more than 10 slots, bad UTF-8 and equal static HTML in different arrays.
-- [x] The root tests with the old encoder beside the new one find no difference (`LVT_ORACLE=1`), in more than 1.5 million messages.
+- [x] The root tests with the old encoder beside the new one find no difference (`LVT_ORACLE=1`), in 1,474,250 messages.
 - [x] `TestOneMessage`: after the first message, `Page.Update` and a push of the live handler write the same bytes for one state.
 - [x] `TestEncodeAllocs`: at most 5 allocations for the first page of 1,000 rows.
 
@@ -212,27 +212,35 @@ In M1b, tinkerdown passes `tree` of the message to `updateDOM`, which already ex
 
 **Audit**
 
-- [ ] The saved messages that change are only these: 3 of 27 wire fixtures, 7 cases of `TestCompare`, one message of `TestSpecificationCompliance`, `TestStreamMode_FullDynamicsMapInvariant`, `TestTransitionToStreamMode_HomogeneousFires`, the lvt goldens, and update 3 of the example app.
-- [ ] `TestShrunkListIsNotEmpty` fails before the change.
+- [x] The saved messages that change are only these: 3 of 27 wire fixtures, 7 cases of `TestCompare`, one message of `TestSpecificationCompliance`, `TestStreamMode_FullDynamicsMapInvariant`, `TestTransitionToStreamMode_HomogeneousFires`, one lvt golden, and update 3 of the example app.
+- [x] `TestShrunkListIsNotEmpty` fails before the change. `TestLastRowGoes` already passed.
 
 **Implementation**: decisions 10 to 15. The memory limits of `TestRangeRetainedMemory_LegacyVsStream` go from 4.0 and 5.0 to 3.0 and 3.8. The recording of the example app is made again in Chrome.
 
 **Acceptance**
 
-- [ ] `/simplify` on the diff.
-- [ ] `TestShrunkListIsNotEmpty` passes, and `TestLastRowGoes` still passes for 22 forms of a list.
-- [ ] `TestSmallIsAsFull` passes: the message from the small copy is the message from the full rows, except for a list with a repeated key.
-- [ ] `TestSameKeyOtherRow` (new?): a list with hash keys goes in full when a key stays and its row differs.
-- [ ] `TestHashesOfDiffAreKept` (new?): an unchanged list keeps its old arrays, and a list that changes its kind of key gets new ones.
-- [ ] `TestDiffAllocs` (new?): at most 40 allocations in Diff and Retain for one changed value in 1,000 rows.
-- [ ] `TestNoHashLeaves` (new?): two processes write the same messages and the same records for the same updates.
-- [ ] `inspect/stages.json` and `internal/diff/rules.go` have no rule `j2`.
-- [ ] `TestFuzzUpdateParity` passes with 4,000 cases on four seeds.
-- [ ] client: `npx jest wire-fixtures` passes with `LIVETEMPLATE_FIXTURES_REQUIRED=1`, on `m3b` and on 0.39.8.
-- [ ] `TestOpenPageMemory` (new?): an open page with 1,000 rows of four texts keeps at most 70 KB. The table of `BenchmarkWideTableAction` without a `data-key` keeps at most 20 KB.
-- [ ] `TestChangedValueIsSmall` (new?): one changed value in the list of `BenchmarkRangeDiff_Stream/Update/1000` is at most 40 bytes.
+- [x] `/simplify` on the diff: three reviewers, for correctness, cleanup, and tests with docs. The first one found no fault in 223,809 random updates.
+- [x] `TestShrunkListIsNotEmpty` passes, and `TestLastRowGoes` still passes for 22 forms of a list.
+- [x] `TestSmallIsAsFull` passes: the message from the small copy is the message from the full rows, except for a list with a repeated key.
+- [x] `TestSameKeyOtherRow`: a list with hash keys goes in full when a key stays and its row differs.
+- [x] `TestHashesOfDiffAreKept`: an unchanged list keeps its old arrays, and a list that changes its kind of key gets new ones.
+- [x] `TestDiffAllocs`: at most 40 allocations in Diff and Retain for one changed value in 1,000 rows.
+- [x] `TestNoHashLeaves`: two processes write the same messages and the same records for the same updates.
+- [x] `inspect/stages.json` and `internal/diff/rules.go` have no rule `j2`.
+- [x] `TestFuzzUpdateParity` passes with 4,000 cases on four seeds.
+- [x] client: `npx jest wire-fixtures` passes with `LIVETEMPLATE_FIXTURES_REQUIRED=1` on `m3b`. On 0.39.8 the 3 changed fixtures pass. The same 11 others fail there with the messages from before this phase and with the new ones.
+- [x] `TestOpenPageMemory`: an open page with 1,000 rows of four texts keeps at most 70 KB (it is 58 KB). The table of `BenchmarkWideTableAction` without a `data-key` keeps at most 20 KB (it is 3 KB).
+- [x] `TestChangedValueIsSmall`: one changed value in the list of `BenchmarkRangeDiff_Stream/Update/1000` is 40 bytes.
+- [x] `e2e/inspect` in Chrome: all tests of the tool pass.
 
-**Learn**: —
+**Learn**
+
+- After Phase C, the recorder of the example app saved the first message as the tree. That message now has the tree in `tree`, so the recording was wrong. The hook of core does not run `e2e/inspect`. Thus, each phase that changes a message must run it.
+- Client 0.39.8 fails 11 of the 27 fixtures, for example each list with a special character in a key. The earlier text of the plan said that all pass.
+- `newList` made two equal maps when no key changed. Without the second one, a list of 1,000 rows without a change needs 0.20 ms and not 0.30 ms.
+- `internal/build/fingerprint.go` had only one caller left, so it is gone. `sameHTML` compares the rows directly.
+- The third reviewer planted about 25 faults. The tests did not see seven of them, for example a hash that ignores an inner list, and a small list that nobody made. The new tests now find each of the seven.
+- The example app now has no update with extra data. `bug-622.json` still has one, from v0.39.6. Phase E adds one for the judge (decision 18).
 
 ### Phase E: the checks
 

@@ -28,8 +28,7 @@ var (
 	RowsNew     = &Rule{"l3", "A row is new", "send: add the row"}
 	RowsOrder   = &Rule{"l4", "The rows that stay changed order", "send: the new order"}
 
-	RowHash = &Rule{"j1", "The server copy has only a hash of the row", "send all values of the row, without a key that is one value"}
-	RowFull = &Rule{"j2", "The server copy has the full row", "send only the values that changed"}
+	RowValues = &Rule{"j1", "A row that stays has different values", "send only the values that changed"}
 )
 
 // Rules are the rules above, in the order in which the code tries them.
@@ -37,5 +36,5 @@ var Rules = []*Rule{
 	NoCopy, SlotEqual, SlotLists, SlotHTML, SlotInside, SlotTextPart, SlotValue,
 	FullRowHTML, FullKeys, FullPlaces, FullInRow, ListsChanges,
 	RowsGone, RowsChanged, RowsNew, RowsOrder,
-	RowHash, RowFull,
+	RowValues,
 }

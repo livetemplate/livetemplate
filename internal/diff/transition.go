@@ -5,16 +5,11 @@ import (
 	"strings"
 
 	"github.com/livetemplate/livetemplate/internal/build"
-	"github.com/livetemplate/livetemplate/internal/keys"
 )
 
-// TransitionToStreamMode replaces Range.Items with a RangeStreamState
-// snapshot for every homogeneous range reachable through the static tree
-// (root plus any TreeNode in Dynamics, including conditional and with
-// branches). Never descends into Range.Items, so a
-// list inside a row keeps its rows. Caller must hold the lock that protects
-// tree. CalculateStaticsFingerprint ignores which slots hold text, so [id, "x"]
-// and [id, nil] have the same shape.
+// TransitionToStreamMode makes each list that keepRule allows small. It visits
+// the lists of the page, and never the rows, so a list inside a row that stays
+// keeps its rows.
 func TransitionToStreamMode(tree *build.TreeNode) {
 	if tree == nil {
 		return
@@ -31,35 +26,36 @@ func TransitionToStreamMode(tree *build.TreeNode) {
 	}
 }
 
-// keepRule is list q: can the server copy keep only a key and a hash of each
-// row? It returns the id of the rule that applies, the row that says no, and
-// the shape of all rows when the answer is yes.
-func keepRule(rd *build.RangeData) (id string, row int, shape string) {
+// keepRule is list q: can the server copy keep only keys and hashes of the rows?
+// It returns the id of the rule that applies, and the row that says no.
+func keepRule(rd *build.RangeData) (id string, row int) {
 	if rd.StreamState != nil || len(rd.Items) == 0 {
-		return "q1", 0, ""
+		return "q1", 0
 	}
+	if rd.HashKeys {
+		return "q6", 0
+	}
+	first := rd.Items[0].(*build.TreeNode)
 	for i, item := range rd.Items {
 		node := item.(*build.TreeNode)
 		// A list whose rows have lists keeps its full rows. Without them, a
 		// change of one inner row would send the whole outer row again.
-		if nodeContainsNestedRange(node) {
-			return "q3", i, ""
-		}
-		switch fp := build.CalculateStaticsFingerprint(node); {
-		case i == 0:
-			shape = fp
-		case fp != shape:
-			return "q4", i, ""
+		switch {
+		case i > 0 && sameHTML(first, node):
+		case hasList(node):
+			return "q3", i
+		case i > 0:
+			return "q4", i
 		}
 	}
-	return "q5", 0, shape
+	return "q5", 0
 }
 
 // KeptList is how the server copy keeps a list until the next update.
 type KeptList struct {
 	At            string // the path of its slot
 	Rule, Because string // the rule of list q that applies
-	Small         bool   // only a key and a hash of each row
+	Small         bool   // only keys and hashes of the rows
 }
 
 // KeptLists returns the lists that TransitionToStreamMode reaches.
@@ -67,10 +63,12 @@ func KeptLists(tree *build.TreeNode) (lists []KeptList) {
 	var walk func(n *build.TreeNode, at string)
 	walk = func(n *build.TreeNode, at string) {
 		if rd := n.Range; rd != nil {
-			id, row, _ := keepRule(rd)
-			l := KeptList{At: at, Rule: id, Small: id == "q5" || rd.StreamState != nil}
+			id, row := keepRule(rd)
+			l := KeptList{At: at, Rule: id, Small: id == "q5" || id == "q6" || rd.StreamState != nil}
 			name := func() string { return "Row " + some(rowKeys(rd.Items[row:row+1], keyPosition(rd.Statics))) }
 			switch {
+			case l.Rule == "q6":
+				l.Because = "The key of each row is a hash of its content."
 			case l.Rule == "q5":
 				l.Because = "All rows have the same HTML."
 			case l.Rule == "q4":
@@ -78,7 +76,7 @@ func KeptLists(tree *build.TreeNode) (lists []KeptList) {
 			case l.Rule == "q3":
 				l.Because = name() + " has a list."
 			case l.Small:
-				l.Because = "The copy has only a key and a hash of each row already."
+				l.Because = "The copy has only keys and hashes already."
 			default:
 				l.Because = "The list is empty."
 			}
@@ -94,64 +92,41 @@ func KeptLists(tree *build.TreeNode) (lists []KeptList) {
 	return lists
 }
 
-// keepSmall replaces the rows of a list by a key and a hash of each, when
-// keepRule says yes.
+// keepSmall replaces the rows of a list by keys and hashes, when keepRule says
+// yes. Diff made them already for most lists.
 func keepSmall(rd *build.RangeData) {
-	id, _, shape := keepRule(rd)
-	if id != "q5" {
-		return
+	next := rd.Next
+	if next == nil {
+		if id, _ := keepRule(rd); id != "q5" && id != "q6" {
+			return
+		}
+		next = small(rd)
 	}
-	hashes := make([]uint64, len(rd.Items))
-	for i, item := range rd.Items {
-		hashes[i] = keys.ItemHashUint64(item.(*build.TreeNode).Dynamics)
-	}
-	rd.StreamState = &build.RangeStreamState{
-		Keys:        rowKeys(rd.Items, keyPosition(rd.Statics)),
-		Hashes:      hashes,
-		Fingerprint: shape,
-		Exemplar:    exemplarShape(rd.Items[0].(*build.TreeNode)),
-	}
-	rd.Items = nil
+	rd.StreamState, rd.Items, rd.Next = next, nil, nil
 }
 
-// exemplarShape copies only what prepareAgainst reads from an item: its statics,
-// whether each slot is empty, text or a nested node, and nested nodes' shapes.
-// Values are dropped, so the stream state keeps one item's structure, not its
-// content.
+// exemplarShape copies the shape of a row: its statics, and the shape of the
+// parts in its slots. The slot of a text is empty.
 func exemplarShape(node *build.TreeNode) *build.TreeNode {
 	out := &build.TreeNode{Statics: node.Statics}
-	if node.Range != nil {
-		out.Range = &build.RangeData{Statics: node.Range.Statics}
-	}
 	if len(node.Dynamics) > 0 {
 		out.Dynamics = make([]interface{}, len(node.Dynamics))
 		for i, v := range node.Dynamics {
-			switch child := v.(type) {
-			case nil:
-			case *build.TreeNode:
-				out.Dynamics[i] = exemplarShape(child)
-			default:
-				out.Dynamics[i] = ""
+			if part, ok := v.(*build.TreeNode); ok {
+				out.Dynamics[i] = exemplarShape(part)
 			}
 		}
 	}
 	return out
 }
 
-// nodeContainsNestedRange reports whether any TreeNode reachable through node's
-// dynamics is a range construct. A range whose items contain nested ranges is
-// kept off the stream-mode transition and diffed item-by-item, so a deep edit
-// scopes to a nested ["u", key, …] instead of re-sending the branch.
-func nodeContainsNestedRange(node *TreeNode) bool {
-	if node == nil {
-		return false
+// hasList reports a list in a row, at each depth.
+func hasList(node *TreeNode) bool {
+	if node.Range != nil {
+		return true
 	}
-	for _, d := range node.Dynamics {
-		child, ok := d.(*TreeNode)
-		if !ok {
-			continue
-		}
-		if child.HasRange() || nodeContainsNestedRange(child) {
+	for _, v := range node.Dynamics {
+		if part, ok := v.(*TreeNode); ok && hasList(part) {
 			return true
 		}
 	}

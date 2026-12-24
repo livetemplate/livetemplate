@@ -2,7 +2,6 @@ package keys
 
 import (
 	"encoding/json"
-	"strconv"
 	"testing"
 
 	"github.com/livetemplate/livetemplate/internal/build"
@@ -61,95 +60,9 @@ func TestGenerateItemHashFromSlice_Nil(t *testing.T) {
 	}
 }
 
-func TestItemHashUint64_Deterministic(t *testing.T) {
-	dynamics := []interface{}{"title", "content"}
-	h1 := ItemHashUint64(dynamics)
-	h2 := ItemHashUint64(dynamics)
-	if h1 != h2 {
-		t.Errorf("Hash should be deterministic, got: %d and %d", h1, h2)
-	}
-}
-
-func TestItemHashUint64_NilVsEmptyString(t *testing.T) {
-	// Per godoc: nil entries are SKIPPED; "" entries are INCLUDED. So
-	// [nil, "x"] and ["", "x"] must produce DIFFERENT hashes — proves the
-	// nil-vs-"" divergence promise (a transition from "field set to empty"
-	// to "field omitted entirely" is detected as a content change).
-	withNil := []interface{}{nil, "x"}
-	withEmpty := []interface{}{"", "x"}
-	if ItemHashUint64(withNil) == ItemHashUint64(withEmpty) {
-		t.Error("[nil, \"x\"] and [\"\", \"x\"] should produce DIFFERENT hashes")
-	}
-}
-
-func TestItemHashUint64_PositionMatters(t *testing.T) {
-	h1 := ItemHashUint64([]interface{}{"a", "b"})
-	h2 := ItemHashUint64([]interface{}{"b", "a"})
-	if h1 == h2 {
-		t.Error("Different positional orderings should produce different hashes")
-	}
-}
-
-func TestItemHashUint64_NilEntriesSkipped(t *testing.T) {
-	// nil is skipped but position is preserved by formatHashPart's index key.
-	// [nil, "x"] formats as `1:"x"`; [nil, nil, "x"] formats as `2:"x"`.
-	// Different position keys → different hashes.
-	h1 := ItemHashUint64([]interface{}{nil, "x"})
-	h2 := ItemHashUint64([]interface{}{nil, nil, "x"})
-	if h1 == h2 {
-		t.Error("Position of non-nil entry should affect hash even when prior entries are all nil")
-	}
-}
-
-func TestItemHashUint64_CollisionStress_NoDupesIn10k(t *testing.T) {
-	// Mirrors TestFingerprintStress_NoDuplicatesIn10kStructures pattern:
-	// 10k synthetic dynamics with one varying field, all hashes must be unique.
-	const count = 10000
-	seen := make(map[uint64]int, count)
-	for i := 0; i < count; i++ {
-		h := ItemHashUint64([]interface{}{"item-" + strconv.Itoa(i), "x"})
-		if prev, exists := seen[h]; exists {
-			t.Fatalf("collision: input %d and input %d both hash to %d", prev, i, h)
-		}
-		seen[h] = i
-	}
-}
-
-// TestItemHashUint64_NestedTreeNode locks in the load-bearing assumption that
-// formatHashPart's json.Marshal correctly captures nested *TreeNode content.
-// The stream-mode range diff (proposal §5b) hashes whole items via
-// ItemHashUint64; if a TreeNode value were stringified as a pointer or struct
-// header, content-equivalent items would hash differently and the algorithm
-// would emit spurious updates on every render. Phase 1 backfill — was in the
-// original Phase 1 plan but dropped during execution; advisor flagged it as
-// load-bearing for Phase 2 correctness.
-func TestItemHashUint64_NestedTreeNode(t *testing.T) {
-	makeNested := func(value string) *build.TreeNode {
-		return &build.TreeNode{
-			Statics:  []string{"<span>", "</span>"},
-			Dynamics: []interface{}{value},
-		}
-	}
-
-	dyn1 := []interface{}{"id1", makeNested("inner")}
-	dyn2 := []interface{}{"id1", makeNested("inner")}
-	if ItemHashUint64(dyn1) != ItemHashUint64(dyn2) {
-		t.Error("Two structurally-identical items with same nested content must hash equal")
-	}
-
-	dyn3 := []interface{}{"id1", makeNested("changed")}
-	if ItemHashUint64(dyn1) == ItemHashUint64(dyn3) {
-		t.Error("Items differing only in nested-TreeNode content must hash differently")
-	}
-}
-
-// TestFormatHashPart_ByteEquivalentToJSON locks the wire-stable contract that
-// formatHashPart's output is `{key}:{json.Marshal(val)}` for every supported
-// type. The Phase 7 type-direct hash optimization (replacing reflective
-// json.Marshal with strconv-based fast paths for common types) MUST preserve
-// this byte-for-byte. Any divergence flips RangeStreamState.Hashes for that
-// type, breaking stream-mode transition fingerprints across upgrades.
-func TestFormatHashPart_ByteEquivalentToJSON(t *testing.T) {
+// TestAppendJSONValue_ByteEquivalentToJSON: the fast ways write the bytes of
+// json.Marshal. Other bytes change the key of each row without a key attribute.
+func TestAppendJSONValue_ByteEquivalentToJSON(t *testing.T) {
 	cases := []struct {
 		name string
 		val  interface{}
@@ -187,25 +100,24 @@ func TestFormatHashPart_ByteEquivalentToJSON(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			got := formatHashPart("k", tc.val)
-			jsonBytes, err := json.Marshal(tc.val)
+			got := string(appendJSONValue(nil, tc.val))
+			want, err := json.Marshal(tc.val)
 			if err != nil {
 				t.Fatalf("baseline json.Marshal(%T) failed: %v", tc.val, err)
 			}
-			want := "k:" + string(jsonBytes)
-			if got != want {
-				t.Errorf("formatHashPart drift for %T(%v):\n  got  %q\n  want %q", tc.val, tc.val, got, want)
+			if got != string(want) {
+				t.Errorf("other bytes for %T(%v):\n  got  %q\n  want %q", tc.val, tc.val, got, want)
 			}
 		})
 	}
 }
 
-// TestFormatHashPart_ManySlots: the names of the slots are in the order of text,
+// TestAppendJSONValue_ManySlots: the names of the slots are in the order of text,
 // so a row without a key attribute keeps the key it had.
-func TestFormatHashPart_ManySlots(t *testing.T) {
+func TestAppendJSONValue_ManySlots(t *testing.T) {
 	node := &build.TreeNode{Dynamics: []any{"a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l"}}
-	want := `k:{"0":"a","1":"b","10":"k","11":"l","2":"c","3":"d","4":"e","5":"f","6":"g","7":"h","8":"i","9":"j"}`
-	if got := formatHashPart("k", node); got != want {
+	want := `{"0":"a","1":"b","10":"k","11":"l","2":"c","3":"d","4":"e","5":"f","6":"g","7":"h","8":"i","9":"j"}`
+	if got := string(appendJSONValue(nil, node)); got != want {
 		t.Errorf("got  %s\nwant %s", got, want)
 	}
 }

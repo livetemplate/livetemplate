@@ -417,15 +417,15 @@ Example:
 Format: `["u", itemId, changes]`
 
 The `changes` object MUST include every dynamic position that changed, and MAY
-include positions that did not change. A position that is empty now has the empty
-string `""`. If the key is the whole value of one slot of the item itself, it is in
+include positions that did not change. The server of this library does not send
+them. A position that is empty now has the empty string `""`. If the key is the whole value of one slot of the item itself, it is in
 `itemId` and not in `changes`. If the element with the key is inside an `{{if}}`, a
 `{{with}}` or a `{{template}}` of the item, `changes` can have the key too.
 
 **Consumer contract:** the receiver MUST put each value of `changes` into the
 item, and MUST keep each position that is not in `changes`.
 
-Example (key at position 0, positions 1 and 2 are sent):
+Example (key at position 0, positions 1 and 2 changed):
 ```json
 ["u", "item-1", {"1": "Author A", "2": "Updated Text"}]
 ```
@@ -442,7 +442,7 @@ statics (`"s"`) when the tree's shape is new to the client, for example when an
 
 Example (the item's `{{if .Mark}} x="1"{{end}}` attribute became true):
 ```json
-["u", "row00", {"1": {"s": [" x=\"1\""]}, "2": "text"}]
+["u", "row00", {"1": {"s": [" x=\"1\""]}}]
 ```
 
 #### Reorder Operation
@@ -506,7 +506,7 @@ The function `Compare()` compares the new tree with the server copy of the last 
 
 ### 4.3 Range Differential Algorithm
 
-The function `compareList()` compares a list with the old value in the same slot. The server copy has the old items in one of two forms: the full items, or a key and a hash for each item. The algorithm is the same for both forms:
+The function `compareList()` compares a list with the old value in the same slot. The server copy has the old items in one of two forms: the full items, or the key of each item and hashes of its texts. The algorithm is the same for both forms:
 
 ```
 1. Send the full list if one of these is true:
@@ -514,6 +514,8 @@ The function `compareList()` compares a list with the old value in the same slot
      slots. An empty list has no row statics, so it fits each list
    - Two items in one list have the same key
    - New items are in more than three separate places
+   - The keys are hashes of the items, and an old and a new item with the same
+     key have different content
 
 2. Generate operations in order:
    a. Removals: ["r", itemId] for items in old but not new
@@ -526,7 +528,7 @@ The function `compareList()` compares a list with the old value in the same slot
    the item did not change
 ```
 
-With a hash for each item, the server cannot tell which value changed. Then `changes` has all values of the item, except the key, if one slot of the item itself is the whole key attribute.
+`changes` has only the values that changed, in both forms. A value that is now empty is `""`.
 
 ## 5. Validation Rules
 

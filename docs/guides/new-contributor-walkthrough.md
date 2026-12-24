@@ -122,7 +122,7 @@ The program is an `html/template` with marks in it. No one sees a mark. It tells
 | Build | Runs the program. A recorder reads what `html/template` writes: a mark, HTML of the template, or a value for the next slot. The result is the new tree. | `internal/parse/recorder.go :: Program.Update` |
 | Diff | Compares the new tree with the copy of what the browser has. | `internal/diff/compare.go :: Compare`, `internal/diff/list.go :: compareList` |
 | Encode | Writes the changes as JSON. | `page.go :: Page.encode` |
-| Retain | Keeps the new tree as the copy. For most lists, it keeps only the key and a hash of each row. | `page.go :: Page.retain`, `internal/diff/transition.go :: TransitionToStreamMode` |
+| Retain | Keeps the new tree as the copy. For most lists, it keeps the key of each row and a hash of each text, and no rows. | `page.go :: Page.retain`, `internal/diff/transition.go :: TransitionToStreamMode` |
 
 The first page load uses the same program. `mount.go :: writePage` runs it and writes the HTML to the browser. So the first page and an update always agree on a value and how it is escaped.
 

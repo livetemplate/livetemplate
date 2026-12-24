@@ -80,7 +80,7 @@ func TestDiffRecordsEachRule(t *testing.T) {
 		{"the else part", rows, list(a), list(), false, []string{"c5 yes at 0: The old value was a list, and the new value is not."}},
 		{"a list again", rows, list(), list(a), false, []string{"c5 yes at 0: The new value is a list, and the old value was not."}},
 		{"all rows of list l", rows, list(a, b, todo{ID: "d"}), list(b, edit(a, "x"), c), false, []string{
-			"c4 yes at 0: ", `l1 yes at 0: Row "d" is not in the new list.`, `l2 yes at 0: A value in row "a" changed.`, "j1 yes at 0: The server has only a hash of each row.",
+			"c4 yes at 0: ", `l1 yes at 0: Row "d" is not in the new list.`, `l2 yes at 0: A value in row "a" changed.`, "j1 yes at 0: ",
 			`l3 yes at 0: Row "c" is not in the old list.`, `l4 yes at 0: Rows "b", "a" stay. Their new order is "b", "a".`, "x9 yes at 0: "}},
 		{"one new row", rows, list(a, b), list(a, b, c), false, []string{
 			"c4 yes at 0: ", "l1 no at 0: Each row of the old list is in the new list.", "l2 no at 0: No row that stays has a changed value.",
@@ -91,7 +91,10 @@ func TestDiffRecordsEachRule(t *testing.T) {
 		{"full rows", rows, list(a, b), list(a, edit(b, "x")), true, []string{
 			"c4 yes at 0: ", "l1 no at 0: Each row of the old list is in the new list.",
 			`c3 yes at 0["b"].0: `, `c8 yes at 0["b"].1: The value changed.`, `c3 yes at 0["b"].2: `,
-			`l2 yes at 0: A value in row "b" changed.`, "j2 yes at 0: ", "l3 no at 0: No row is new.", "l4 no at 0: The rows that stay have the same order.", "x9 yes at 0: "}},
+			`l2 yes at 0: A value in row "b" changed.`, "j1 yes at 0: ", "l3 no at 0: No row is new.", "l4 no at 0: The rows that stay have the same order.", "x9 yes at 0: "}},
+		{"another part in a row", rowParts, list(a, b), list(a, todo{ID: "b", Text: "B", Done: true}), false, []string{
+			"c4 yes at 0: ", "l1 no at 0: Each row of the old list is in the new list.", `l2 yes at 0: A value in row "b" changed.`, "j1 yes at 0: ",
+			"l3 no at 0: No row is new.", "l4 no at 0: The rows that stay have the same order.", "x9 yes at 0: "}},
 		{"the template of the rows", swap, page{On: true, List: []todo{a}}, page{List: []todo{a}}, false, []string{"c4 yes at 0: ", "x2 yes at 0: The static HTML of the rows changed."}},
 		{"the place of the key", ifKey, list(todo{ID: "a"}), list(todo{ID: "a", Done: true}), false, []string{"c4 yes at 0: ", "x2 yes at 0: The key is in another slot of the rows."}},
 		{"two new rows with one key", rows, list(a), list(a, a), false, []string{"c4 yes at 0: ", `x5 yes at 0: Two rows of the new list have the key "a".`}},
@@ -181,7 +184,7 @@ func TestRecorderLimits(t *testing.T) {
 		t.Errorf("%d decisions, and %d left out", n, rec.LeftOut)
 	}
 	slices.Sort(rules)
-	if got := strings.Join(rules, " "); got != "c4 j2 l1 l2 l3 l4 x9" {
+	if got := strings.Join(rules, " "); got != "c4 j1 l1 l2 l3 l4 x9" {
 		t.Errorf("the list has the rules %s", got)
 	}
 

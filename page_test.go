@@ -213,7 +213,7 @@ func TestExecuteKeepsNothing(t *testing.T) {
 }
 
 // TestIdlePageKeepsNoRows: after the first update, the server copy has a key and
-// a hash of each row, and no text of it.
+// hashes of each row, and no text of it.
 func TestIdlePageKeepsNoRows(t *testing.T) {
 	const text = "a long text that only a row has"
 	state := stepState{Title: "a"}

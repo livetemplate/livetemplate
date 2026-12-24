@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"github.com/livetemplate/livetemplate/internal/build"
-	"github.com/livetemplate/livetemplate/internal/keys"
 )
 
 // homoItemRangeTree builds a top-level tree containing one Range with
@@ -55,14 +54,10 @@ func TestTransitionToStreamMode_HomogeneousFires(t *testing.T) {
 	if len(ss.Keys) != 3 || len(ss.Hashes) != 3 {
 		t.Errorf("StreamState should have 3 keys and 3 hashes, got Keys=%v Hashes=%v", ss.Keys, ss.Hashes)
 	}
-	if ss.Fingerprint == "" {
-		t.Errorf("StreamState.Fingerprint should be set")
-	}
-	// Hashes must be deterministic from the original items' dynamics.
+	// The key has no hash, and each other text has one.
 	for i, item := range originalItems {
-		expected := keys.ItemHashUint64(item.(*build.TreeNode).Dynamics)
-		if ss.Hashes[i] != expected {
-			t.Errorf("Hashes[%d] = %d, want %d", i, ss.Hashes[i], expected)
+		if want := textHash(item.(*build.TreeNode).Dynamics[1]); ss.Hashes[i] != want {
+			t.Errorf("Hashes[%d] = %d, want %d", i, ss.Hashes[i], want)
 		}
 	}
 }

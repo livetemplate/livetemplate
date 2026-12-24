@@ -28,7 +28,7 @@ func buildList(items []*TreeNode) *TreeNode {
 	firstStatics := items[0].Statics
 
 	slot, _, keyed := keys.FindKeyAttr(firstStatics)
-	idKey := build.PositionKey(slot)
+	idKey, hashKeys := build.PositionKey(slot), false
 
 	if keyed {
 		if !keysByPosition(items) {
@@ -42,6 +42,7 @@ func buildList(items []*TreeNode) *TreeNode {
 				}
 			} else {
 				keyByHash(items)
+				hashKeys = true
 			}
 			idKey = "_k"
 		}
@@ -60,6 +61,7 @@ func buildList(items []*TreeNode) *TreeNode {
 			}
 		} else {
 			keyByHash(items)
+			hashKeys = true
 		}
 		idKey = "_k"
 	}
@@ -74,6 +76,7 @@ func buildList(items []*TreeNode) *TreeNode {
 	rangeTree := NewTreeNode()
 	rangeTree.Statics = firstStatics
 	rangeTree.Range = NewRangeData(itemTrees, firstStatics)
+	rangeTree.Range.HashKeys = hashKeys
 	rangeTree.Metadata = NewTreeMetadata(idKey)
 	return rangeTree
 }

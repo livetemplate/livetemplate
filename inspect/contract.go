@@ -77,7 +77,7 @@ type Kept struct{ Path, Attr, Because string }
 //	diff    Old: the server copy. Changes
 //	encode  Bytes, Message
 //	retain  Tree. Forms: how the copy keeps each list, by the path of its slot:
-//	        "full rows" or "keys and a hash of each row"
+//	        "full rows" or "keys and hashes"
 //	down    Transport, Bytes, Message
 //	decode  Changes
 //	merge   Before and After: the browser copy
