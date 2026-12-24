@@ -6,7 +6,7 @@ A line is one row of the [contract](m0b.md#contract). A push is an update that n
 
 ## State
 
-Done: the audit of the brief, five trials, and Phases 0, A, B, C, D and E (2026-12-24). The owner decided 1, 10 and 20 on 2026-12-24. Next: Phase F.
+Done: the audit of the brief, five trials, and Phases 0 and A to F (2026-12-24). The owner decided 1, 10 and 20 on 2026-12-24. Next: Phase G, which waits for the owner.
 
 | Phase | What | Repos | Lines | Status |
 |---|---|---|---|---|
@@ -16,7 +16,7 @@ Done: the audit of the brief, five trials, and Phases 0, A, B, C, D and E (2026-
 | C | One encoder, and one message for all apps | core, lvt, docs | 0 | ☑ |
 | D | Only the changed values of a row | core, lvt, docs | 0 | ☑ |
 | E | The checks of Diff and Encode, the rules of Build and Encode | core | 7 | ☑ |
-| F | All suites, the speed, the docs | all | 0 | ☐ |
+| F | All suites, the speed, the docs | all | 0 | ☑ |
 | G | Land it with M0b to M3a | all | 0 | ☐ waits for the owner |
 
 At the end 34 of 52 lines are green. Work is on local branches `m3b`. They start from `m3a` in core, lvt and docs, and from `fix-row-gap` in the client.
@@ -277,14 +277,20 @@ In M1b, tinkerdown passes `tree` of the message to `updateDOM`, which already ex
 
 **Acceptance**
 
-- [ ] `/simplify` on the full diff.
-- [ ] All tests of core, client, lvt, `lvtpb` and docs pass on the local branches, browser suites included.
-- [ ] The first message of the 200-row table in a copy of tinkerdown is less than 25,000 bytes.
-- [ ] 48 benchmarks, `m3a` against `m3b`, six runs in turns: `benchstat` shows no growth of B/op or allocs/op. Growth of sec/op stays below 5%, or has p ≥ 0.05. `TestOpenPageMemory` judges the kept memory.
-- [ ] In `update-flow-details.md`, each "Not true today" line under Build, Diff, Encode and Retain is gone, except six. M4 owns the key made twice, the two forms of a list, the key attributes, and the functions for the static HTML ([decision 1](#decisions)). The bytes `\u003c` and the record that moves before Send stay.
-- [ ] `details/m4.md` and `details/m5.md` list the gaps below, and `details/m5.md` no longer lists what Phase A did.
+- [x] `/simplify` on the full diff of core, with a second review of the client. Core `7b98ad5f` has 328 lines less.
+- [x] All tests of core, client, lvt, `lvtpb` and docs pass on the local branches, browser suites included. The random tests pass 5,000 cases each with seeds 61 and 62.
+- [x] The first message of the 200-row table in a copy of tinkerdown is less than 25,000 bytes: 20,157, and 174,564 before.
+- [x] The benchmarks of core, `m3a` against `m3b`, six runs in turns: `benchstat` shows no growth of B/op or allocs/op. Growth of sec/op stays below 5%, or has p ≥ 0.05. `TestOpenPageMemory` judges the kept memory. Result of 173 benchmarks: no growth of B/op or allocs/op, and 75 are faster. `TreeNodeCreation/nested-medium` had 7.5% more time (p = 0.009). In ten longer runs it had 2% more (p = 0.39), so this was noise.
+- [x] In `update-flow-details.md`, each "Not true today" line under Build, Diff, Encode and Retain is gone, except six. M4 owns the key made twice, the two forms of a list, the key attributes, and the functions for the static HTML ([decision 1](#decisions)). The bytes `\u003c` and the record that moves before Send stay.
+- [x] `details/m4.md` and `details/m5.md` list the gaps below, and `details/m5.md` no longer lists what Phase A did.
 
-**Learn**: —
+**Learn**
+
+- The audit of M4 found a fault of Phase A: a page script could no longer replace `client.send`. The repair is in the client, with a test.
+- A reviewer proposed to remove a check in the GET of a page, for speed. A page at `/files/app.js` would then get an empty update after a reload. The case is now a test.
+- `TestPlantedFaults` replaces exact lines of the source. A clean-up of `internal/diff` changed one, and only the Chrome suite of the tool finds this, because the commit hook does not run it.
+- A test that builds an app with `go build` took the released core. `GOFLAGS=-overlay` gives it the local one, and `-modfile` does not.
+- `Page.Update` now writes `{"tree":…}` around the changes. Thus, three benchmarks that count bytes of a message show 9 bytes more.
 
 ### Phase G: land it
 

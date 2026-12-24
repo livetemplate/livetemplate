@@ -16,7 +16,7 @@ The owner approved this roadmap and the plans of all milestones in one review on
 | [M1b](m1b.md) | handcar, tinkerdown and the docs site on the current versions | no | brief | ☐ |
 | [M2](m2.md) | A readout of why an update was sent, and how large each part is | no | full | ☑ on the local branches `m2`. Phase F, land it, waits for the owner |
 | [M3a](m3a.md) | One template engine, the server stages in one function, and template errors at startup | no | full, new version of 2026-12-23 | ☑ on the local branches `m3a`. Phase G, land it, waits for the owner |
-| [M3b](m3b.md) | One reply for each action, changed values only, and the checks of Diff and Encode | yes, small | full, new version of 2026-12-24 | ☐ |
+| [M3b](m3b.md) | One reply for each action, changed values only, and the checks of Diff and Encode | yes, small | full, new version of 2026-12-24 | ☑ on the local branches `m3b`. Phase G, land it, waits for the owner |
 | [M4](m4.md) | One path for an update in the browser, and one wire form of a list | yes, large | brief | ☐ |
 | [M5](m5.md) | Replies, one-time messages, and one model for events and the connection | yes | brief | ☐ |
 | [M6](m6.md) | The finished visualiser: rule colours, smallest failing cases, the docs page | no | brief | ☐ |

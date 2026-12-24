@@ -499,7 +499,7 @@ Today's code reports rules 2 and 4 as a named error, and rules 4 and 5 as a metr
 - The transport is chosen before stage 2, and each transport keeps its own record. Each WebSocket connection has a `Page`; an HTTP action uses a `Page` that all tabs of one browser session share (`mount.go :: httpPage`). The client posts over HTTP while its socket is not open (the client's `livetemplate-client.ts :: WebSocket not ready (state:`), so one browser tree can get patches made against two records.
 - The bytes are not fully the same on each transport. `Page.update` makes them for both, and `writeUpdate` adds a newline for HTTP.
 - Send does not live in `internal/send`. Most of that package reads inbound actions (`internal/send/message.go :: ParseActionFromHTTP`), and its one function that sends, `WriteUpdateToWebSocket`, only calls `Send`. `sendUpdate` skips it.
-- The rate-limit reply reuses the update message with `tree` set to `null` (`mount.go :: liveHandler.handleWebSocket`). Side messages have no common type field, so the client tells them apart by their fields (the client's `livetemplate-client.ts :: private handleWebSocketPayload`).
+- A refusal, such as the rate-limit reply, is an update message with an empty `tree` (`mount.go :: writeRefusal`). Side messages have no common type field, so the client tells them apart by their fields (the client's `livetemplate-client.ts :: private handleWebSocketPayload`).
 
 ### 8. Decode
 

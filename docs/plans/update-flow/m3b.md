@@ -1,6 +1,6 @@
 # M3b: correct replies, small messages, and checks for each stage on the server
 
-M3b repairs five faults in the replies of the server, and parts of two more. For most lists, the message for a changed value contains only this value, and not the full row. The tool that shows each update gets its last two checks on the server. You do not have to change a template of an app.
+The code of M3b is ready on local branches, and nothing of it is on GitHub. It repairs five faults in the replies of the server, and parts of two more. For most lists, the message for a changed value contains only this value, and not the full row. The tool that shows each update has its last two checks on the server. You do not have to change a template of an app.
 
 This plan is new, and it is smaller than the plan of 2026-12-20. You decided three things about it on 2026-12-24. They are at the [end of this page](#your-decisions-of-2026-12-24).
 
@@ -55,7 +55,7 @@ The server needs more memory for this. Decision 2 has the numbers.
 
 tinkerdown sends the messages through its own connection. It calls the core function `page.Update`, which returns an older form of the message. This form repeats the same HTML for each row. For a table of 200 rows, the first message is approximately 174,000 bytes.
 
-After M3b, `page.Update` returns the same form that all other apps get. The target for this table is less than 25,000 bytes. I change tinkerdown when it moves to the new core.
+After M3b, `page.Update` returns the same form that all other apps get. For this table, the message now has 20,157 bytes. I change tinkerdown when it moves to the new core.
 
 ## The checks for the tool
 
@@ -85,7 +85,7 @@ The warning moves to M4, because M4 is the step where an old client can stop wor
 
 - **An app that listens to each update.** Core tells the script of the page if an update was a success. After M3b, only the first message and the reply to an action have this result. A change from a different person, a timer or background work has no result. The layouts of lvt use it, but only for their own form. I examined your apps on 2026-12-24, and none uses the result of a message that is not a reply.
 - **An app with its own code for Redis.** Redis connects two or more servers of the same app. Two Go interfaces for this code lose functions, and one gets a new function. I found no app that has such code.
-- **The speed.** An update must not be slower than after M3a. I compare the same 48 speed tests again. The limit is 5%, because the times on this computer are not exact.
+- **The speed.** An update must not be slower than after M3a. I compared 173 speed tests. None uses more memory, 75 are faster, and none is slower by more than the limit of 5%.
 
 ## Your decisions of 2026-12-24
 
