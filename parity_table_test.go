@@ -407,7 +407,7 @@ func pageAndUpdate(t *testing.T, tmpl *Template, state func() any, messages map[
 // treeHTML is the HTML of a message that has a full tree, byte for byte.
 func treeHTML(message []byte) (string, error) {
 	var tree map[string]any
-	if err := json.Unmarshal(message, &tree); err != nil {
+	if err := readTree(message, &tree); err != nil {
 		return "", err
 	}
 	var b strings.Builder
@@ -511,7 +511,7 @@ func (c parityCase) updates(oracle *invariants.TypeScriptOracle) error {
 			}
 			defer func() { _ = session.Close() }()
 		}
-		message := hideAddresses(`{"tree":` + b.String() + `,"meta":{"success":true}}`)
+		message := hideAddresses(b.String())
 		got, err := session.Apply(json.RawMessage(message), want)
 		if err != nil {
 			return fmt.Errorf("update %d: %w", i, err)

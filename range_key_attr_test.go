@@ -2,7 +2,6 @@ package livetemplate
 
 import (
 	"bytes"
-	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
@@ -37,7 +36,7 @@ func TestRange_FixedAttributeIsNotAKey(t *testing.T) {
 					t.Fatal(err)
 				}
 				var tree map[string]any
-				if err := json.Unmarshal(out.Bytes(), &tree); err != nil {
+				if err := readTree(out.Bytes(), &tree); err != nil {
 					t.Fatal(err)
 				}
 				held = applyToHeldKeys(t, held, tree["0"])
@@ -73,7 +72,7 @@ func TestRange_PartlyFixedKey(t *testing.T) {
 			t.Fatal(err)
 		}
 		var tree map[string]any
-		if err := json.Unmarshal(out.Bytes(), &tree); err != nil {
+		if err := readTree(out.Bytes(), &tree); err != nil {
 			t.Fatal(err)
 		}
 		held = applyToHeldKeys(t, held, tree["0"])

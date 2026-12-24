@@ -1,7 +1,6 @@
 package livetemplate
 
 import (
-	"encoding/json"
 	"fmt"
 	"math/rand"
 	"os"
@@ -12,7 +11,6 @@ import (
 	"github.com/livetemplate/livetemplate/internal/fuzz/app"
 	"github.com/livetemplate/livetemplate/internal/fuzz/invariants"
 	"github.com/livetemplate/livetemplate/internal/fuzz/mutations"
-	"github.com/livetemplate/livetemplate/internal/send"
 	"pgregory.net/rapid"
 )
 
@@ -45,7 +43,9 @@ func getTSOracle(t *testing.T) *invariants.TypeScriptOracle {
 
 // TestMain sets up and tears down global test resources.
 func TestMain(m *testing.M) {
+	compared := compareEncoders()
 	code := m.Run()
+	compared()
 
 	// Cleanup: close the TypeScript oracle if it was started
 	if globalTSOracle != nil {
@@ -303,19 +303,3 @@ func TestFuzzModalUpdateWhileOpen_TSOracle(t *testing.T) {
 
 // htmlEquivalent compares two HTML texts without their white space.
 func htmlEquivalent(a, b string) bool { return normalizeHTMLForTest(a) == normalizeHTMLForTest(b) }
-
-// onTheWire is the tree with the repeated static HTML in one table, as the live
-// handler sends it.
-func onTheWire(t testing.TB, tree map[string]any) map[string]any {
-	t.Helper()
-	b, err := json.Marshal(tree)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var wire map[string]any
-	if err := json.Unmarshal(b, &wire); err != nil {
-		t.Fatal(err)
-	}
-	send.InternStatics(wire)
-	return wire
-}

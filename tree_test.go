@@ -14,7 +14,6 @@ import (
 
 	"github.com/livetemplate/livetemplate/internal/build"
 	"github.com/livetemplate/livetemplate/internal/fuzz/mutations"
-	"github.com/livetemplate/livetemplate/internal/send"
 )
 
 func TestParseTemplateToTree_HandlesCommentOnly(t *testing.T) {
@@ -166,7 +165,7 @@ func TestParseTemplateToTree_NestedConditionals_FalseFlags(t *testing.T) {
 
 // Helper to marshal value to string for inspection
 func marshalToString(v interface{}) string {
-	bytes, _ := send.MarshalOrderedJSON(v)
+	bytes, _ := json.Marshal(v)
 	return string(bytes)
 }
 
@@ -1333,7 +1332,7 @@ func TestIDKeyDetection(t *testing.T) {
 
 			// Parse JSON output
 			var tree map[string]interface{}
-			err = json.Unmarshal(buf.Bytes(), &tree)
+			err = readTree(buf.Bytes(), &tree)
 			if err != nil {
 				t.Fatalf("Failed to parse JSON output: %v", err)
 			}
@@ -1801,7 +1800,7 @@ func testLargeList(t *testing.T) {
 
 	// Parse the JSON tree
 	var tree map[string]interface{}
-	err = json.Unmarshal(buf.Bytes(), &tree)
+	err = readTree(buf.Bytes(), &tree)
 	if err != nil {
 		t.Fatalf("Failed to parse tree JSON: %v", err)
 	}
@@ -1972,7 +1971,7 @@ func TestRegressionCases(t *testing.T) {
 
 		// Parse tree
 		var tree map[string]interface{}
-		err = json.Unmarshal(buf.Bytes(), &tree)
+		err = readTree(buf.Bytes(), &tree)
 		if err != nil {
 			t.Fatalf("Failed to parse tree JSON: %v", err)
 		}
@@ -2052,7 +2051,7 @@ func TestRangeTreeGeneration(t *testing.T) {
 	}
 
 	var initialTree map[string]interface{}
-	if err := json.Unmarshal(buf1.Bytes(), &initialTree); err != nil {
+	if err := readTree(buf1.Bytes(), &initialTree); err != nil {
 		t.Fatalf("Failed to parse initial tree JSON: %v", err)
 	}
 
@@ -2074,7 +2073,7 @@ func TestRangeTreeGeneration(t *testing.T) {
 
 	// Parse the update tree
 	var tree map[string]interface{}
-	if err := json.Unmarshal(buf2.Bytes(), &tree); err != nil {
+	if err := readTree(buf2.Bytes(), &tree); err != nil {
 		t.Fatalf("Failed to parse update JSON: %v", err)
 	}
 
@@ -2152,7 +2151,7 @@ func TestRangeTreeGeneration(t *testing.T) {
 	}
 
 	var tree2 map[string]interface{}
-	if err := json.Unmarshal(buf3.Bytes(), &tree2); err != nil {
+	if err := readTree(buf3.Bytes(), &tree2); err != nil {
 		t.Fatalf("Failed to parse second update JSON: %v", err)
 	}
 

@@ -152,7 +152,7 @@ Rules:
 2. A receiver MUST resolve every index (at any depth, including inside range items and op payloads) before merging the message into its state, so its state only ever holds arrays.
 3. A message with no repeated statics has no `"S"`; one with `"S"` and an index outside it is malformed.
 4. Only `"s"` keys are interned. The positional statics of a `["i"]`/`["a"]`/`["p"]` op stay arrays.
-5. The server interns when sending, after the diff, so §2.3's rules about when statics are sent are unchanged. `Page.Update` writes the tree without the table; the live handler adds it.
+5. The server interns when sending, after the diff, so §2.3's rules about when statics are sent are unchanged. `Page.Update` and the live handler write the same message.
 6. A receiver that doesn't implement the table renders a broken page, so a server that sends `"S"` requires a client that reads it (`@livetemplate/client` v0.26.0 or later).
 
 ### 2.6 Page Title

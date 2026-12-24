@@ -178,7 +178,7 @@ func TestVerdictReadsTheText(t *testing.T) {
 			t.Fatal(err)
 		}
 		out.Tree.Dynamics[1] = c.value
-		shown, err := treeHTML(treeJSON(out.Tree))
+		shown, err := treeHTML(slices.Concat([]byte(`{"tree":`), treeJSON(out.Tree), []byte("}")))
 		if err != nil {
 			t.Fatal(err)
 		}

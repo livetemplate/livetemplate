@@ -101,7 +101,7 @@ func (t *Template) NewPage() *Page
 func (p *Page) Update(w io.Writer, state any, messages ...map[string]string) error
 ```
 
-An app that does not use `Handle` makes one `Page` for each open page of a browser. The first message of `Update` has the full page, and each later one has only the changes.
+An app that does not use `Handle` makes one `Page` for each open page of a browser. The first message of `Update` has the full page, and each later one has only the changes. It is the message that `Handle` sends for a push: an object with `tree`, and `title` when the title of the page changed. The client reads it as it is.
 
 ```go
 page := tmpl.NewPage()

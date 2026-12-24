@@ -84,7 +84,7 @@ func TestInspectRandomUpdates(t *testing.T) {
 			if len(records) != i+1 {
 				fail("%d records after %d updates", len(records), i+1)
 			}
-			sum, names := 0, 2
+			sum, names := 0, len(`{"tree":{}}`)
 			for _, s := range *r.Sizes.Value {
 				sum += s.Bytes
 				names += 8 * (1 + strings.Count(s.At, "."))
@@ -115,10 +115,11 @@ func TestInspectRandomUpdates(t *testing.T) {
 			if i == 0 {
 				continue
 			}
-			var sent map[string]json.RawMessage
-			if err := json.Unmarshal(out.Bytes(), &sent); err != nil {
+			var message struct{ Tree map[string]json.RawMessage }
+			if err := json.Unmarshal(out.Bytes(), &message); err != nil {
 				rt.Fatal(err)
 			}
+			sent := message.Tree
 			var was map[string]json.RawMessage
 			if err := json.Unmarshal(data[inspect.DiffData](t, r, "diff").Old, &was); err != nil {
 				rt.Fatal(err)

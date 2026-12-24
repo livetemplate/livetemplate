@@ -2,7 +2,6 @@ package livetemplate
 
 import (
 	"bytes"
-	"encoding/json"
 	"strings"
 	"testing"
 )
@@ -84,7 +83,7 @@ func TestRecursiveTemplate_MinimalUpdate_DepthGrows(t *testing.T) {
 
 	update := updateJSON(t, tmpl, t1Data, t2Data)
 	var m map[string]interface{}
-	if err := json.Unmarshal([]byte(update), &m); err != nil {
+	if err := readTree([]byte(update), &m); err != nil {
 		t.Fatal(err)
 	}
 	t.Logf("depth-grows update JSON:\n%s", update)

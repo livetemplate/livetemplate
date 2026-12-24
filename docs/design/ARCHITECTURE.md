@@ -27,9 +27,9 @@ LiveTemplate is a reactive web framework for Go that uses tree-based DOM diffing
 | Package | Stage | Responsibility |
 |---------|-------|----------------|
 | `internal/parse/` | Compile, Build | The program, and the recorder that makes a tree from what `html/template` writes |
-| `internal/build/` | Build | The type of a tree, and hashes of its static HTML |
+| `internal/build/` | Build, Encode | The type of a tree, hashes of its static HTML, and how it becomes JSON with the table of repeated HTML |
 | `internal/diff/` | Diff, Retain | Comparison of two trees, and the small form of a list in the server copy |
-| `internal/send/` | Encode, Send | Parsing of an action, the message, and its table of repeated HTML |
+| `internal/send/` | Encode, Send | Parsing of an action, and the message |
 | `internal/keys/` | Build, Diff | The key attributes, and the hash that is the key of a row without one |
 | `internal/session/` | Support | WebSocket connection registry with async write pump |
 | `internal/observe/` | Support | Operational metrics and Prometheus export |

@@ -59,14 +59,14 @@ func TestRangeItemFlip(t *testing.T) {
 			page := flipPage(t, sh.src)
 			_, client := flipRender(t, page, state(nil, "text"))
 			for _, st := range steps {
-				wire, update := flipRender(t, page, state(st.mark, st.text))
+				wire, _ := flipRender(t, page, state(st.mark, st.text))
 				// Under 150 bytes per changed item; the bug resent ~750.
 				if len(wire) > 150*st.items || strings.Count(wire, `"u"`) != st.items {
 					t.Errorf("%s: sent %d bytes, want %d [\"u\"] op(s) under %d bytes: %s",
 						st.what, len(wire), st.items, 150*st.items, wire)
 				}
 				var html string
-				client, html = flipApply(t, sh.src, client, update, state(st.mark, st.text), wire)
+				client, html = flipApply(t, sh.src, client, state(st.mark, st.text), wire)
 				if !strings.Contains(html, ">edited<") && st.text == "edited" {
 					t.Errorf("%s: the text change is missing from the page: %s", st.what, normalizeHTMLForTest(html))
 				}
@@ -98,9 +98,9 @@ func TestRangeItemFlipAllThenOne(t *testing.T) {
 		{"row 3 flips back off", append(append([]int{}, all[:3]...), all[4:]...)},
 		{"row 3 flips on again", all},
 	} {
-		wire, update := flipRender(t, page, state(st.mark))
+		wire, _ := flipRender(t, page, state(st.mark))
 		var html string
-		client, html = flipApply(t, src, client, update, state(st.mark), wire)
+		client, html = flipApply(t, src, client, state(st.mark), wire)
 		if want := strings.Count(html, `x="1"`); want != len(st.mark) {
 			t.Errorf("%s: %d rows show the attribute, want %d: %s", st.what, want, len(st.mark), wire)
 		}
@@ -123,8 +123,8 @@ func TestRangeItemFlipWithNestedInsert(t *testing.T) {
 	}
 	page := flipPage(t, src)
 	_, client := flipRender(t, page, state(false, "x"))
-	wire, update := flipRender(t, page, state(true, "x", "z"))
-	_, html := flipApply(t, src, client, update, state(true, "x", "z"), wire)
+	wire, _ := flipRender(t, page, state(true, "x", "z"))
+	_, html := flipApply(t, src, client, state(true, "x", "z"), wire)
 	if !strings.Contains(html, `<b data-key="z">z</b>`) || !strings.Contains(html, `x="1"`) || strings.Contains(wire, `data-key=\"b\"`) {
 		t.Errorf("want the flip and the new sub-item on row a only; page %s\nupdate %s", normalizeHTMLForTest(html), wire)
 	}

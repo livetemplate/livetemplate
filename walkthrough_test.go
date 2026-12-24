@@ -48,14 +48,15 @@ func TestWalkthroughMessages(t *testing.T) {
 		if err := page.Update(&out, step.state); err != nil {
 			t.Fatal(err)
 		}
-		var got, want any
+		var got struct{ Tree any }
+		var want any
 		if err := json.Unmarshal(out.Bytes(), &got); err != nil {
 			t.Fatal(err)
 		}
 		if err := json.Unmarshal([]byte(step.want), &want); err != nil {
 			t.Fatal(err)
 		}
-		if !reflect.DeepEqual(got, want) {
+		if !reflect.DeepEqual(got.Tree, want) {
 			t.Errorf("message %d is\n%s\nand the page shows\n%s", i+1, out.String(), step.want)
 		}
 	}

@@ -39,13 +39,13 @@ func TestNestedRangeItemFlip(t *testing.T) {
 	page := flipPage(t, src)
 	_, client := flipRender(t, page, state(false))
 	for _, reply := range []bool{true, false, true} {
-		wire, update := flipRender(t, page, state(reply))
+		wire, _ := flipRender(t, page, state(reply))
 		// The bug resent all 30 lines (~1.5 KB here); one card's flip is far smaller.
 		if len(wire) > 200 || strings.Contains(wire, `"L00"`) {
 			t.Errorf("reply=%v sent %d bytes, want a nested [\"u\"] for card c1 only: %s", reply, len(wire), wire)
 		}
 		var html string
-		client, html = flipApply(t, src, client, update, state(reply), wire)
+		client, html = flipApply(t, src, client, state(reply), wire)
 		if strings.Contains(html, "<b>reply</b>") != reply {
 			t.Errorf("reply=%v: the page is wrong: %s", reply, normalizeHTMLForTest(html))
 		}
@@ -79,12 +79,12 @@ func TestNestedRangeItemGainsThread(t *testing.T) {
 	page := flipPage(t, src)
 	_, client := flipRender(t, page, state())
 	for _, replies := range [][]string{{"first"}, {"first", "second"}} {
-		wire, update := flipRender(t, page, state(replies...))
+		wire, _ := flipRender(t, page, state(replies...))
 		if strings.Contains(wire, `"L00"`) || len(wire) > 400 {
 			t.Errorf("%d replies: sent %d bytes, want a nested [\"u\"] for card c1 only: %s", len(replies), len(wire), wire)
 		}
 		var html string
-		client, html = flipApply(t, src, client, update, state(replies...), wire)
+		client, html = flipApply(t, src, client, state(replies...), wire)
 		if !strings.Contains(html, "<b>"+replies[len(replies)-1]+"</b>") {
 			t.Errorf("%d replies: the newest reply is missing: %s", len(replies), normalizeHTMLForTest(html))
 		}
@@ -119,12 +119,12 @@ func TestNestedRangeThreeLevels(t *testing.T) {
 	page := flipPage(t, src)
 	_, client := flipRender(t, page, state(false))
 	for _, liked := range []bool{true, false} {
-		wire, update := flipRender(t, page, state(liked))
+		wire, _ := flipRender(t, page, state(liked))
 		if strings.Contains(wire, `"L00"`) || strings.Contains(wire, `"r2"`) || len(wire) > 250 {
 			t.Errorf("liked=%v: sent %d bytes, want a [\"u\"] chain down to reply r1: %s", liked, len(wire), wire)
 		}
 		var html string
-		client, html = flipApply(t, src, client, update, state(liked), wire)
+		client, html = flipApply(t, src, client, state(liked), wire)
 		if strings.Contains(html, "<b>liked</b>") != liked {
 			t.Errorf("liked=%v: the page is wrong: %s", liked, normalizeHTMLForTest(html))
 		}
@@ -165,11 +165,11 @@ func TestNestedRangeFallbackResendsOuter(t *testing.T) {
 	}
 	page := flipPage(t, src)
 	_, client := flipRender(t, page, state(base))
-	wire, update := flipRender(t, page, state(scattered))
+	wire, _ := flipRender(t, page, state(scattered))
 	if !strings.Contains(wire, `"L00"`) {
 		t.Errorf("want the outer range resent, got %d bytes: %s", len(wire), wire)
 	}
-	_, html := flipApply(t, src, client, update, state(scattered), wire)
+	_, html := flipApply(t, src, client, state(scattered), wire)
 	if !strings.Contains(html, `<s data-key="s24">s24</s>`) {
 		t.Errorf("the scattered replies are missing: %s", normalizeHTMLForTest(html))
 	}
@@ -199,11 +199,11 @@ func TestContiguousInsert(t *testing.T) {
 			page := flipPage(t, src)
 			_, client := flipRender(t, page, map[string]any{"L": base})
 			next := map[string]any{"L": withRun(n)}
-			wire, update := flipRender(t, page, next)
+			wire, _ := flipRender(t, page, next)
 			if strings.Contains(wire, `"r00"`) || !strings.Contains(wire, `"i"`) {
 				t.Errorf("want [\"i\"] ops for the run only, got %d bytes: %s", len(wire), wire)
 			}
-			flipApply(t, src, client, update, next, wire)
+			flipApply(t, src, client, next, wire)
 		})
 	}
 	// Runs placed by index into base: each run is one insertion point, so up to
@@ -236,11 +236,11 @@ func TestContiguousInsert(t *testing.T) {
 			page := flipPage(t, src)
 			_, client := flipRender(t, page, map[string]any{"L": base})
 			next := map[string]any{"L": runsAt(tc.at...)}
-			wire, update := flipRender(t, page, next)
+			wire, _ := flipRender(t, page, next)
 			if got := strings.Contains(wire, `"r00"`); got != tc.fallback {
 				t.Errorf("resent the range = %v, want %v: %s", got, tc.fallback, wire)
 			}
-			flipApply(t, src, client, update, next, wire)
+			flipApply(t, src, client, next, wire)
 		})
 	}
 	t.Run("scattered at five places", func(t *testing.T) {
@@ -254,10 +254,10 @@ func TestContiguousInsert(t *testing.T) {
 			}
 		}
 		next := map[string]any{"L": scattered}
-		wire, update := flipRender(t, page, next)
+		wire, _ := flipRender(t, page, next)
 		if !strings.Contains(wire, `"r00"`) {
 			t.Errorf("scattered inserts at five places should still resend the range: %s", wire)
 		}
-		flipApply(t, src, client, update, next, wire)
+		flipApply(t, src, client, next, wire)
 	})
 }

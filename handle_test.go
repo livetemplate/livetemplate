@@ -16,7 +16,6 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
-	"github.com/livetemplate/livetemplate/internal/send"
 	"github.com/livetemplate/livetemplate/internal/testutil"
 	"github.com/livetemplate/livetemplate/pubsub"
 )
@@ -1051,7 +1050,7 @@ func TestWebSocketDisabled_DiffOptimization(t *testing.T) {
 		t.Fatal("First POST: expected 'tree' to be an object")
 	}
 
-	if !send.InternStatics(firstTree) {
+	if !moveToTable(firstTree) {
 		t.Error("First POST: expected statics ('s' key) in tree for initial render")
 	}
 
@@ -1079,7 +1078,7 @@ func TestWebSocketDisabled_DiffOptimization(t *testing.T) {
 		t.Fatal("Second POST: expected 'tree' to be an object")
 	}
 
-	if send.InternStatics(secondTree) {
+	if moveToTable(secondTree) {
 		t.Error("Second POST: expected NO statics in tree (diff optimization); got statics — this means the page of the session was not kept")
 	}
 }

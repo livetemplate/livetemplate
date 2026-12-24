@@ -143,9 +143,10 @@ func (tr *updateTrace) onSession(groupID, path string) *updateTrace {
 	return tr
 }
 
-// number is the number that the message has, or 0 for no number.
+// number is the number that the message has. It is 0 without WithInspect, and
+// when an app sends the message itself, because no browser answers core then.
 func (tr *updateTrace) number() uint64 {
-	if tr == nil {
+	if tr == nil || tr.transport == "" {
 		return 0
 	}
 	return tr.r.ID
@@ -361,7 +362,7 @@ func (tr *updateTrace) trees(built parse.Output, changes, was, next *treeNode, o
 }
 
 func treeJSON(tree *treeNode) json.RawMessage {
-	b, err := send.MarshalOrderedJSON(tree)
+	b, err := tree.MarshalJSON()
 	if err != nil {
 		return nil
 	}

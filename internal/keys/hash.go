@@ -7,6 +7,8 @@ import (
 	"hash/fnv"
 	"strconv"
 	"strings"
+
+	"github.com/livetemplate/livetemplate/internal/build"
 )
 
 const (
@@ -93,9 +95,13 @@ func appendJSONValue(buf []byte, val interface{}) []byte {
 			return append(buf, "true"...)
 		}
 		return append(buf, "false"...)
+	case *build.TreeNode:
+		if b, err := v.AppendJSON(buf); err == nil {
+			return b
+		}
 	}
 	// Fallback: defer to json.Marshal (preserves byte-stability for slices,
-	// maps, structs, floats, *TreeNode, and any unknown user type).
+	// maps, structs, floats, and any unknown user type).
 	jsonBytes, err := json.Marshal(val)
 	if err != nil {
 		return append(buf, fmt.Sprintf("<unhashable:%T>", val)...)

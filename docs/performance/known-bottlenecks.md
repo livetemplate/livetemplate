@@ -76,10 +76,11 @@ subtrees would eliminate most TreeNode churn as a side effect.
 2.11% (2026-03, pre-json-iterator, full-suite) — the wire-format marshal now
 runs once per receiver per action, so fan-out multiplies it.
 
-**Candidate optimizations:** (a) audit whether the sorted-map encoder config is
-needed on the hot path — the tree wire format already emits ordered keys via the
-custom `MarshalJSON` (expected: several % of total allocs); (b) marshal the
-response envelope once per publish and share the byte slice across subscribers
+**Since M3b (2026-12-24):** `internal/build/encode.go` writes the bytes with
+no maps. The first page of 1,000 rows in `BenchmarkEncode` has 8 allocations, and
+had 55,184. The percentages above are from before.
+
+**Candidate optimization:** marshal the response envelope once per publish and share the byte slice across subscribers
 whose diff is identical (the chat/topic push case — today each of N identical
 updates is re-marshaled). Expected impact at N=100 fan-out: removes up to N-1
 redundant marshals per publish.

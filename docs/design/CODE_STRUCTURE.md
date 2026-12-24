@@ -81,7 +81,8 @@ These files are the package `livetemplate`, which an app imports.
 | `internal/parse/types.go` | Short names for the types of `internal/build` |
 | `internal/context/data.go` | `Data`: the state and the `lvt` helpers of one update |
 | `internal/context/context.go` | The `lvt` helpers: errors, flash messages and uploads |
-| `internal/build/types.go` | `TreeNode`, and how it becomes JSON |
+| `internal/build/types.go` | `TreeNode` |
+| `internal/build/encode.go` | Writes a tree as JSON. HTML that repeats in a message goes only one time |
 | `internal/build/fingerprint.go` | A hash of the static HTML of a row, to find a row whose shape changed |
 | `internal/build/wrapper.go` | The random ID of the `<div>` around the live part |
 | `internal/diff/compare.go` | `Compare`: the slots that changed |
@@ -95,9 +96,8 @@ These files are the package `livetemplate`, which an app imports.
 | `internal/diff/types.go` | Short names for the types of `internal/build` |
 | `internal/send/message.go` | Reads an action from HTTP or a WebSocket |
 | `internal/send/response.go` | The fields of a message to the browser |
-| `internal/send/statics.go` | Sends HTML that repeats in a message only one time |
+| `internal/send/encode.go` | Writes the bytes of a message |
 | `internal/send/sizes.go` | The bytes of each slot, only for a record |
-| `internal/send/json.go` | Writes a tree as JSON |
 
 ## Other internal packages
 

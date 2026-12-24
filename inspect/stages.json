@@ -283,8 +283,8 @@
     "Title": "Does the same HTML occur more than one time in the message?",
     "Mode": "first",
     "Rules": [
-     {"ID": "i1", "When": "Yes", "Then": "write it one time, and use a number in each location", "Code": {"File": "internal/send/statics.go", "Func": "InternStatics"}},
-     {"ID": "i2", "When": "None of these", "Then": "write the HTML in its location", "Code": {"File": "internal/send/statics.go", "Func": "InternStatics"}}
+     {"ID": "i1", "When": "Yes", "Then": "write it one time, and use a number in each location", "Code": {"File": "internal/build/encode.go", "Func": "staticHTML.table"}},
+     {"ID": "i2", "When": "None of these", "Then": "write the HTML in its location", "Code": {"File": "internal/build/encode.go", "Func": "staticHTML.table"}}
     ]
    }
   ]

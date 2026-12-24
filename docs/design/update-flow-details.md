@@ -356,19 +356,19 @@ With `WithInspect`, `internal/diff/recorder.go :: Recorder` keeps a decision for
 
 Encode writes one update as JSON bytes: the patch, the page title and the metadata.
 
-**Takes** the patch (`*build.TreeNode`), the title (`*string`, set only when the page's `<title>` holds a template action and its text is new to the browser) and the metadata (`*send.ResponseMetadata`). **Returns** the message bytes (`[]byte`): one JSON object with the fields `tree`, `meta` and `title`. With `WithInspect`, it also has the field `number`.
+**Takes** the patch (`*build.TreeNode`), the title (`*string`, set only when the page's `<title>` holds a template action and its text is new to the browser) and the metadata (`*send.ResponseMetadata`). **Returns** the message bytes (`[]byte`): one JSON object with the field `tree`. It has `meta` when it answers an action, `title` when the title is new, and `number` with `WithInspect`.
 
 **Where today:** `page.go :: Page.encode`.
 
 | Part | Kind | What it does | Where |
 |---|---|---|---|
 | Patch | Value | The patch from Diff. | `internal/build/types.go :: TreeNode` |
-| Node encoder | Transformer | Writes one node as a JSON object with the wire fields below. | `internal/build/types.go :: TreeNode.MarshalJSON` |
-| Statics table | Transformer | Moves repeated static HTML to `S`. An update that marks two todos done carries `[" (done)"]` once. | `internal/send/statics.go :: InternStatics` |
-| Table order | Transformer | Sorts the table by content, so the same patch always gets the same indexes. | `internal/send/statics.go :: compareStatics` |
+| Node encoder | Transformer | Writes one node as a JSON object with the wire fields below. The hash of a row without a key uses it too. | `internal/build/encode.go :: treeWriter.node` |
+| Statics table | Transformer | Moves repeated static HTML to `S`. An update that marks two todos done carries `[" (done)"]` once. | `internal/build/encode.go :: WriteTree` |
+| Table order | Transformer | Sorts the table by content, so the same patch always gets the same indexes. | `internal/build/encode.go :: staticHTML.table` |
 | Metadata | Value | `success`, `errors`, `action`, `capabilities`, `attributes`. | `internal/send/response.go :: ResponseMetadata` |
 | Message | Value | The object that holds `tree` (the patch), `meta`, `title`, and `number` with `WithInspect`. | `internal/send/response.go :: UpdateResponse` |
-| Message encoder | Transformer | Writes the message as bytes. | `page.go :: Page.encode` |
+| Message encoder | Transformer | Writes the message as bytes, for an update and for the refusal of an action. | `internal/send/encode.go :: Encode` |
 
 **Wire fields of a node.** Encode has no rules, because Diff already chose what to send. A node is a JSON object with these fields:
 
@@ -384,21 +384,20 @@ The statics table sends static HTML that repeats within one message once: each s
 
 | Promise | Checked today by | Broke before in |
 |---|---|---|
-| Every `s` index has an entry in the `S` of the same message. | `internal/send/statics_test.go :: TestInternStatics`; `statics_table_test.go :: TestStaticsTable` | none known |
-| The same patch always gets the same table indexes. | `internal/send/statics_test.go :: TestInternStaticsDeterministic` | none known |
+| Every `s` index has an entry in the `S` of the same message. | `internal/build/encode_test.go :: TestWriteTree`; `statics_table_test.go :: TestStaticsTable` | none known |
+| The same patch always gets the same table indexes. | `internal/build/encode_test.go :: TestWriteTree` | none known |
 | A slot holds only text, a node, a list or list ops. | nothing at run time. Build puts only these in a slot (`internal/parse/recorder.go :: recorder.fill`). | #74 |
-| Only the wire fields reach the bytes. | nothing. `MarshalJSON` names each field by hand. | none known |
-| Every message has `tree` and `meta`, and `meta.errors` is an object. | nothing | none known |
+| Only the wire fields reach the bytes. | `encode_test.go :: TestEncodeRandom` compares the bytes with an encoder that shares no code with this one. | none known |
+| `Page.Update` and a push write the same bytes for one state. | `encode_test.go :: TestOneMessage` | none known |
+| Every message has `tree`. The answer to an action also has `meta`, and `meta.errors` is an object. | nothing | none known |
 
 **State:** none.
 
 **Not true today:**
-- One update is encoded twice and decoded once. `page.go :: Page.encode` writes the patch as JSON, decodes it to a map so that `send.InternStatics` can run, and encodes the message again.
-- The callers of `Page.update` fill `meta`, and they disagree: `success` is always `true` in `mount.go :: liveHandler.sendTraced`. The rate-limit reply has its own `UpdateResponse{` literal, with `success` set to `false` and one fixed error.
-- The node encoder decides. `internal/build/types.go :: TreeNode.MarshalJSON` drops a `nil` slot because `nil` means "unchanged", writes a list's row statics over the node's own `s`, and leaves out `d` for a shrunk list.
+- The refusal of an action does not go through `Page.update`. `mount.go :: writeRefusal` gives an empty tree to `Encode`.
+- The node encoder decides. `internal/build/encode.go :: treeWriter.node` drops a `nil` slot because `nil` means "unchanged", writes a list's row statics over the node's own `s`, and leaves out `d` for a shrunk list.
 - A second encoder exists. Diff writes list update payloads with `internal/build/types.go :: TreeNode.ToMap`, called from `internal/diff/list.go :: updateFromRow`, and it emits no row statics. 
-- The statics table works on decoded JSON, not on the patch. `internal/send/statics.go :: InternStatics` treats every field `s` that holds an array of strings as statics, and it skips a typed `[]string` without an error.
-- The bytes carry `<` as `\u003c`, because `jsonutil.API.Marshal` escapes HTML.
+- The bytes carry `<` as `\u003c`, because `internal/build/encode.go :: treeWriter.value` and `treeWriter.texts` escape HTML in each string.
 
 ### 6. Retain
 
@@ -649,7 +648,7 @@ In the browser the list is changed in place for "Add a todo", so rule 2 fires fo
 - Render writes state. `renderValue` stores every list it meets in `rangeState` and `rangeIdKeys` (`const stateKey = statePath || fieldKey || ""`).
 - Render interprets list ops. When a slot holds raw ops, `renderValue` calls `applyDifferentialOperations`, which writes `this.treeState[statePath]` with the dotted slot path as one top-level field. For a nested slot path the raw ops stay in their slot, so each later render applies them again.
 - Three rules print a value that Merge should never leave. An array that is not list ops is written as its elements joined (the `value.map` after the list-op test in `renderValue`). A node with slots and no statics is written as its slots joined (`Handle objects with only numeric keys`). Any other object writes nothing (`Skipping plain object value`). All three hide a broken promise.
-- `renderRangeStructure` renders an `else` field for an empty list (`if (rangeNode["else"])`). No server code writes that field: `internal/build/types.go :: TreeNode.MarshalJSON` writes only the wire fields listed under [Encode](#5-encode).
+- `renderRangeStructure` renders an `else` field for an empty list (`if (rangeNode["else"])`). No server code writes that field: `internal/build/encode.go :: treeWriter.node` writes only the wire fields listed under [Encode](#5-encode).
 - `reconstructFromTree` deletes every `<root>` and `</root>` from its output at each level (`html.replace(/<root>/g, "")`). Nothing in the core repo writes that tag.
 - Render does not run as its own stage. `applyUpdate` merges and renders in one call, and Merge's loop decides the placeholders (`placeholders.set`). A list left without a placeholder means "render everything", and `updateDOM` logs that as `one or more targeted DOM ops failed`.
 

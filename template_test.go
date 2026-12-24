@@ -326,7 +326,7 @@ func TestPage_Update(t *testing.T) {
 			}
 
 			var initialTree map[string]interface{}
-			err = json.Unmarshal(initialBuf.Bytes(), &initialTree)
+			err = readTree(initialBuf.Bytes(), &initialTree)
 			if err != nil {
 				t.Errorf("Update() initial output is not valid JSON: %v", err)
 				return
@@ -351,18 +351,14 @@ func TestPage_Update(t *testing.T) {
 
 			// Handle empty updates (no changes)
 			if len(tt.wantUpdateKeys) == 0 {
-				if len(updateBytes) > 2 { // Allow for empty JSON object "{}"
-					var updateTree map[string]interface{}
-					err = json.Unmarshal(updateBytes, &updateTree)
-					if err == nil && len(updateTree) > 0 {
-						t.Errorf("Update() should return empty update when data unchanged, got: %s", updateBytes)
-					}
+				if string(updateBytes) != `{"tree":{}}` {
+					t.Errorf("Update() should return empty update when data unchanged, got: %s", updateBytes)
 				}
 				return
 			}
 
 			var updateTree map[string]interface{}
-			err = json.Unmarshal(updateBytes, &updateTree)
+			err = readTree(updateBytes, &updateTree)
 			if err != nil {
 				t.Errorf("Update() update output is not valid JSON: %v", err)
 				return
@@ -711,7 +707,7 @@ func TestTemplate_CompileTimeTreeGeneration(t *testing.T) {
 			}
 
 			var tree map[string]interface{}
-			err = json.Unmarshal(buf.Bytes(), &tree)
+			err = readTree(buf.Bytes(), &tree)
 			if err != nil {
 				t.Errorf("Update() output is not valid JSON: %v", err)
 				return
@@ -799,12 +795,8 @@ func TestTemplate_RuntimeHydrationAndDiffing(t *testing.T) {
 				}
 			} else {
 				// For no change, second call should return minimal/empty update
-				var tree2 map[string]interface{}
-				if len(output2) > 2 { // More than empty JSON object
-					err = json.Unmarshal([]byte(output2), &tree2)
-					if err == nil && len(tree2) > 0 {
-						t.Errorf("Update() should return minimal update when data unchanged, got: %s", output2)
-					}
+				if output2 != `{"tree":{}}` {
+					t.Errorf("Update() should return minimal update when data unchanged, got: %s", output2)
 				}
 			}
 		})
@@ -1165,7 +1157,7 @@ func TestRangeDynamicDoesNotAppendContent(t *testing.T) {
 	}
 
 	var tree map[string]interface{}
-	if err := json.Unmarshal(buf.Bytes(), &tree); err != nil {
+	if err := readTree(buf.Bytes(), &tree); err != nil {
 		t.Fatalf("unmarshal tree: %v", err)
 	}
 

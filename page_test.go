@@ -96,11 +96,11 @@ func TestUpdateIsTheOnlyPath(t *testing.T) {
 	own := h.config.Template.NewPage()
 	var want []map[string]any
 	for _, state := range steps {
-		tree, err := changesTo(own, state)
+		tree, err := wireTo(own, state)
 		if err != nil {
 			t.Fatal(err)
 		}
-		want = append(want, onTheWire(t, tree))
+		want = append(want, tree)
 	}
 	if ops, _ := want[2]["2"].([]any); len(ops) == 0 {
 		t.Fatalf("the last message has no change of the list: %v", want[2])

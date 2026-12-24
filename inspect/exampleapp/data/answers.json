@@ -288,7 +288,7 @@
      "i": {
       "Source": "example",
       "Value": [
-       {"Rule": "i2", "At": "Page", "Applied": true, "Because": "", "Code": {"File": "internal/send/statics.go", "Func": "InternStatics"}}
+       {"Rule": "i2", "At": "Page", "Applied": true, "Because": "", "Code": {"File": "internal/build/encode.go", "Func": "staticHTML.table"}}
       ]
      }
     },
@@ -950,7 +950,7 @@
      "i": {
       "Source": "example",
       "Value": [
-       {"Rule": "i2", "At": "Page", "Applied": true, "Because": "", "Code": {"File": "internal/send/statics.go", "Func": "InternStatics"}}
+       {"Rule": "i2", "At": "Page", "Applied": true, "Because": "", "Code": {"File": "internal/build/encode.go", "Func": "staticHTML.table"}}
       ]
      }
     },
@@ -1672,7 +1672,7 @@
      "i": {
       "Source": "example",
       "Value": [
-       {"Rule": "i2", "At": "Page", "Applied": true, "Because": "", "Code": {"File": "internal/send/statics.go", "Func": "InternStatics"}}
+       {"Rule": "i2", "At": "Page", "Applied": true, "Because": "", "Code": {"File": "internal/build/encode.go", "Func": "staticHTML.table"}}
       ]
      }
     },
@@ -2392,7 +2392,7 @@
      "i": {
       "Source": "example",
       "Value": [
-       {"Rule": "i2", "At": "Page", "Applied": true, "Because": "", "Code": {"File": "internal/send/statics.go", "Func": "InternStatics"}}
+       {"Rule": "i2", "At": "Page", "Applied": true, "Because": "", "Code": {"File": "internal/build/encode.go", "Func": "staticHTML.table"}}
       ]
      }
     },
@@ -3025,7 +3025,7 @@
      "i": {
       "Source": "example",
       "Value": [
-       {"Rule": "i2", "At": "Page", "Applied": true, "Because": "", "Code": {"File": "internal/send/statics.go", "Func": "InternStatics"}}
+       {"Rule": "i2", "At": "Page", "Applied": true, "Because": "", "Code": {"File": "internal/build/encode.go", "Func": "staticHTML.table"}}
       ]
      }
     },

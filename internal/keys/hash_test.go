@@ -183,6 +183,7 @@ func TestFormatHashPart_ByteEquivalentToJSON(t *testing.T) {
 		{"slice_fallback", []int{1, 2, 3}},
 		{"map_fallback", map[string]int{"a": 1, "b": 2}},
 		{"float64_simple", 3.14},
+		{"node", &build.TreeNode{Statics: []string{"<b>", "</b>"}, Dynamics: []any{"a & \xff", nil, "日"}}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -196,5 +197,15 @@ func TestFormatHashPart_ByteEquivalentToJSON(t *testing.T) {
 				t.Errorf("formatHashPart drift for %T(%v):\n  got  %q\n  want %q", tc.val, tc.val, got, want)
 			}
 		})
+	}
+}
+
+// TestFormatHashPart_ManySlots: the names of the slots are in the order of text,
+// so a row without a key attribute keeps the key it had.
+func TestFormatHashPart_ManySlots(t *testing.T) {
+	node := &build.TreeNode{Dynamics: []any{"a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l"}}
+	want := `k:{"0":"a","1":"b","10":"k","11":"l","2":"c","3":"d","4":"e","5":"f","6":"g","7":"h","8":"i","9":"j"}`
+	if got := formatHashPart("k", node); got != want {
+		t.Errorf("got  %s\nwant %s", got, want)
 	}
 }

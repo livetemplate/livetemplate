@@ -23,10 +23,7 @@ func Sizes(msg, old []byte) (sizes []inspect.Size, unchanged int) {
 	if json.Unmarshal(msg, &fields) != nil {
 		return []inspect.Size{{Label: "the rest", Bytes: len(msg)}}, 0
 	}
-	raw, ok := fields["tree"]
-	if !ok {
-		raw = msg // Page.Update writes only the tree
-	}
+	raw := fields["tree"]
 	_ = json.Unmarshal(raw, &tree)
 	_ = json.Unmarshal(old, &was)
 	c := &counter{known: map[int]bool{}}

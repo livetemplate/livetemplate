@@ -4,8 +4,6 @@ package build
 
 import (
 	"strconv"
-
-	"github.com/livetemplate/livetemplate/internal/jsonutil"
 )
 
 var positionKeys [100]string
@@ -26,7 +24,7 @@ func PositionKey(index int) string {
 }
 
 // TreeNode represents a node in the template tree structure with type safety.
-// MarshalJSON writes it in the form of a message.
+// encode.go writes it in the form of a message.
 type TreeNode struct {
 	// Statics are the static HTML parts of the template (key: "s")
 	Statics []string
@@ -263,58 +261,6 @@ func (tn *TreeNode) HasDynamics() bool {
 // HasRange returns true if the node represents a range.
 func (tn *TreeNode) HasRange() bool {
 	return tn.Range != nil
-}
-
-// MarshalJSON implements custom JSON marshaling to maintain wire format compatibility.
-// The TreeNode is marshaled as a map[string]interface{} with keys:
-//   - "s": statics array
-//   - "0", "1", "2", etc.: dynamic values at positions
-//   - "_k": auto-generated key for range items
-//   - "d": range data
-//   - "m": metadata
-//
-// This ensures that the typed TreeNode serializes to the same JSON format as the
-// original map[string]interface{} representation.
-func (tn *TreeNode) MarshalJSON() ([]byte, error) {
-	result := make(map[string]interface{})
-
-	// Add statics if present
-	if len(tn.Statics) > 0 {
-		result["s"] = tn.Statics
-	}
-
-	// Add dynamics — iterate by index, skip nil entries
-	for i, v := range tn.Dynamics {
-		if v != nil {
-			result[PositionKey(i)] = v
-		}
-	}
-
-	// Add auto-generated key if present
-	if tn.AutoKey != "" {
-		result["_k"] = tn.AutoKey
-	}
-
-	// Add range data if present
-	if tn.Range != nil {
-		// Omit "d" in stream mode; see RangeStreamState.
-		if !tn.Range.IsStreamMode() {
-			result["d"] = tn.Range.Items
-		}
-		// Include statics for range items
-		if len(tn.Range.Statics) > 0 {
-			result["s"] = tn.Range.Statics
-		}
-	}
-
-	// Add metadata if present
-	if tn.Metadata != nil {
-		result["m"] = map[string]interface{}{
-			"idKey": tn.Metadata.IDKey,
-		}
-	}
-
-	return jsonutil.API.Marshal(result)
 }
 
 // ToMap converts the TreeNode back to map[string]interface{} format.

@@ -1,6 +1,7 @@
 package send
 
-// UpdateResponse represents a tree update response sent to the client.
+// UpdateResponse is the form of a message to the client. [Encode] writes its
+// fields by hand, so a new field needs a line there too.
 type UpdateResponse struct {
 	Tree interface{}       `json:"tree"` // Opaque tree update (internal format)
 	Meta *ResponseMetadata `json:"meta,omitempty"`

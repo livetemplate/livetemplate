@@ -2,8 +2,11 @@ package send
 
 import (
 	"encoding/json"
+	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/livetemplate/livetemplate/internal/build"
 )
 
 // TestResponseMetadata_JSONMarshaling tests metadata JSON structure.
@@ -60,19 +63,10 @@ func TestResponseMetadata_OmitEmpty(t *testing.T) {
 
 // TestUpdateResponse_JSONStructure tests the complete response structure.
 func TestUpdateResponse_JSONStructure(t *testing.T) {
-	resp := &UpdateResponse{
-		Tree: map[string]interface{}{
-			"s": []string{"<div>", "</div>"},
-			"0": "value",
-		},
-		Meta: &ResponseMetadata{
-			Success: true,
-			Errors:  map[string]string{},
-			Action:  "test",
-		},
-	}
-
-	bytes, err := json.Marshal(resp)
+	tree := &build.TreeNode{Statics: []string{"<div>", "</div>"}, Dynamics: []any{"value"}}
+	meta := &ResponseMetadata{Success: true, Errors: map[string]string{}, Action: "test"}
+	title := "A title"
+	bytes, _, err := Encode(tree, meta, &title, 7)
 	if err != nil {
 		t.Fatalf("Expected no error, got: %v", err)
 	}
@@ -91,9 +85,16 @@ func TestUpdateResponse_JSONStructure(t *testing.T) {
 		t.Error("Expected 'meta' at top level")
 	}
 
-	// Should only have these two keys
-	if len(decoded) != 2 {
-		t.Errorf("Expected 2 top-level keys, got: %d", len(decoded))
+	// Encode writes each field of UpdateResponse, and no other field.
+	fields := reflect.TypeFor[UpdateResponse]()
+	for i := range fields.NumField() {
+		name, _, _ := strings.Cut(fields.Field(i).Tag.Get("json"), ",")
+		if decoded[name] == nil {
+			t.Errorf("the message has no field %q: %s", name, bytes)
+		}
+	}
+	if len(decoded) != fields.NumField() {
+		t.Errorf("the message has other fields: %s", bytes)
 	}
 }
 

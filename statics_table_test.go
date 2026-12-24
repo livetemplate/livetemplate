@@ -24,18 +24,21 @@ func TestStaticsTable(t *testing.T) {
 		return map[string]any{"L": rows}
 	}
 	page := flipPage(t, src)
-	raw, first := flipRender(t, page, state("x"))
-	wire := onTheWire(t, first)
-	b, err := json.Marshal(wire)
+	message, first := flipRender(t, page, state("x"))
+	raw, err := json.Marshal(first)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if n := strings.Count(string(b), "line-row"); n != 1 {
+	var sent struct{ Tree map[string]any }
+	if err := json.Unmarshal([]byte(message), &sent); err != nil {
+		t.Fatal(err)
+	}
+	if n := strings.Count(message, "line-row"); n != 1 {
 		t.Errorf("line-row appears %d times on the wire, want once", n)
 	}
 	// What is left is the rows' own values; the repeated markup is gone.
-	if len(b)*3 > len(raw) {
-		t.Errorf("interned first render is %d bytes (was %d), want under a third", len(b), len(raw))
+	if len(message)*3 > len(raw) {
+		t.Errorf("interned first render is %d bytes (was %d), want under a third", len(message), len(raw))
 	}
 
 	oracle := getTSOracle(t)
@@ -43,7 +46,7 @@ func TestStaticsTable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	interned, err := oracle.ApplyDiffRaw(map[string]any{}, wire)
+	interned, err := oracle.ApplyDiffRaw(map[string]any{}, sent.Tree)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -52,6 +55,6 @@ func TestStaticsTable(t *testing.T) {
 	}
 	// A later update through the table applies like any other; flipApply checks
 	// the page against a fresh render.
-	_, update := flipRender(t, page, state("y"))
-	flipApply(t, src, plain.Tree.(map[string]any), update, state("y"), "")
+	wire, _ := flipRender(t, page, state("y"))
+	flipApply(t, src, plain.Tree.(map[string]any), state("y"), wire)
 }

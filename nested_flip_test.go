@@ -24,20 +24,24 @@ func flipRender(t *testing.T, page *Page, data any) (string, map[string]any) {
 		t.Fatal(err)
 	}
 	var m map[string]any
-	if err := json.Unmarshal([]byte(b.String()), &m); err != nil {
+	if err := readTree([]byte(b.String()), &m); err != nil {
 		t.Fatalf("decode %s: %v", b.String(), err)
 	}
 	return b.String(), m
 }
 
-// flipApply applies update to the client tree with the TypeScript oracle (the
+// flipApply applies the message wire to the client tree with the oracle (the
 // real client) and checks the page matches a fresh first render of data, drawn by
 // the same client so both sides use one renderer. It returns the new client tree
 // and the page HTML.
-func flipApply(t *testing.T, src string, client, update map[string]any, data any, wire string) (map[string]any, string) {
+func flipApply(t *testing.T, src string, client map[string]any, data any, wire string) (map[string]any, string) {
 	t.Helper()
 	oracle := getTSOracle(t)
-	resp, err := oracle.ApplyDiffRaw(client, onTheWire(t, update))
+	var sent struct{ Tree map[string]any }
+	if err := json.Unmarshal([]byte(wire), &sent); err != nil {
+		t.Fatal(err)
+	}
+	resp, err := oracle.ApplyDiffRaw(client, sent.Tree)
 	if err != nil {
 		t.Fatalf("oracle: %v", err)
 	}
@@ -86,7 +90,7 @@ func TestNestedConditionalFlip(t *testing.T) {
 			_, client := flipRender(t, page, state(""))
 			// on, off, on again: every flip, not just the first.
 			for _, flash := range []string{"on", "", "on"} {
-				wire, update := flipRender(t, page, state(flash))
+				wire, _ := flipRender(t, page, state(flash))
 				// A fixed bound on purpose: the flipped slot is a few dozen bytes,
 				// and the bug resent ~360. A bound derived from the first render
 				// would let a partial regression through.
@@ -94,7 +98,7 @@ func TestNestedConditionalFlip(t *testing.T) {
 					t.Errorf("flash=%q sent %d bytes, want only the flipped slot (no range markup): %s", flash, len(wire), wire)
 				}
 				var html string
-				client, html = flipApply(t, sh.src, client, update, state(flash), wire)
+				client, html = flipApply(t, sh.src, client, state(flash), wire)
 				if strings.Contains(html, "<p>on</p>") != (flash != "") {
 					t.Errorf("flash=%q: the toast is wrong on the page: %s", flash, normalizeHTMLForTest(html))
 				}
@@ -124,11 +128,11 @@ func TestNestedFlipWithRangeChange(t *testing.T) {
 		state([]string{"a", "b", "c", "d", "e", "f", "g"}, "on"), // add an item and flip on
 		state([]string{"b", "c", "d", "e", "f", "g"}, ""),        // remove one and flip off
 	} {
-		wire, update := flipRender(t, page, st)
+		wire, _ := flipRender(t, page, st)
 		if strings.Contains(wire, "<b data-key") || len(wire) > 200 {
 			t.Errorf("step %d sent %d bytes, want the range diffed (no item markup resent): %s", i, len(wire), wire)
 		}
-		client, _ = flipApply(t, src, client, update, st, wire)
+		client, _ = flipApply(t, src, client, st, wire)
 	}
 }
 
@@ -147,8 +151,8 @@ func TestNestedRangeItemShapeChange(t *testing.T) {
 	}
 	page := flipPage(t, src)
 	_, client := flipRender(t, page, state(""))
-	wire, update := flipRender(t, page, state("now it has a note"))
-	_, html := flipApply(t, src, client, update, state("now it has a note"), wire)
+	wire, _ := flipRender(t, page, state("now it has a note"))
+	_, html := flipApply(t, src, client, state("now it has a note"), wire)
 	if !strings.Contains(html, "now it has a note") {
 		t.Errorf("the note never reaches the page: %s\nupdate: %s", normalizeHTMLForTest(html), wire)
 	}

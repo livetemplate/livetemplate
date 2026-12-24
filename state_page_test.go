@@ -258,7 +258,7 @@ func TestStateErrorStopsTheUpdate(t *testing.T) {
 		if msg, err := update(failState{Mode: mode, N: 10 + i}); err == nil || msg != "" || page.copy != copy {
 			t.Errorf("%s: message %q, error %v", mode, msg, err)
 		}
-		if msg, err := update(failState{N: 20 + i}); err != nil || msg != fmt.Sprintf(`{"0":"%d"}`, 20+i) {
+		if msg, err := update(failState{N: 20 + i}); err != nil || msg != fmt.Sprintf(`{"tree":{"0":"%d"}}`, 20+i) {
 			t.Errorf("after %s: message %q, error %v", mode, msg, err)
 		}
 	}

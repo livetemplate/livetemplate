@@ -161,7 +161,7 @@ go run ./cmd/inspect-example
 | Change what a value looks like in the tree | `internal/parse/recorder.go :: recorder.Write` |
 | Change how a row gets its key | `internal/parse/list.go :: buildList` |
 | Change what an update sends | `internal/diff/compare.go :: compareSlot`, `internal/diff/list.go :: compareList` |
-| Change a field of the message | `internal/send/response.go :: UpdateResponse`, and the client |
+| Change a field of the message | `internal/send/encode.go :: Encode`, `internal/send/response.go :: UpdateResponse`, and the client |
 | Add an option of `New` | `template.go :: Config` |
 | Add a helper to `{{.lvt}}` | `internal/context/context.go :: TemplateContext` |
 | Change how a session or a tab gets its state | `mount.go :: liveHandler`, `internal/session/registry.go :: ConnectionRegistry` |

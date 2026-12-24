@@ -126,14 +126,14 @@ func TestRangeAloneInBody(t *testing.T) {
 				if err := live.Update(&sent, data); err != nil {
 					t.Fatal(err)
 				}
-				var update map[string]any
+				var update struct{ Tree map[string]any }
 				if err := json.Unmarshal(sent.Bytes(), &update); err != nil {
 					t.Fatalf("step %d: %v in %s", i, err, sent.String())
 				}
-				if _, ok := update["d"]; ok {
+				if _, ok := update.Tree["d"]; ok {
 					t.Fatalf("step %d: the list is at the root, not in a slot: %s", i, sent.String())
 				}
-				got, err := oracle.ApplyDiffRaw(client, update)
+				got, err := oracle.ApplyDiffRaw(client, update.Tree)
 				if err != nil {
 					t.Fatalf("step %d: oracle: %v", i, err)
 				}

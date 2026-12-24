@@ -6,14 +6,14 @@ A line is one row of the [contract](m0b.md#contract). A push is an update that n
 
 ## State
 
-Done: the audit of the brief, five trials, and Phases 0, A and B (2026-12-24). The owner decided 1, 10 and 20 on 2026-12-24. Next: Phase C.
+Done: the audit of the brief, five trials, and Phases 0, A, B and C (2026-12-24). The owner decided 1, 10 and 20 on 2026-12-24. Next: Phase D.
 
 | Phase | What | Repos | Lines | Status |
 |---|---|---|---|---|
 | 0 | The repair of the stuck browser and the cut uploads goes from `main` into `m3a` | core | 0 | ☑ |
 | A | One reply for each action, and a right copy without a WebSocket | core, client | 0 | ☑ |
 | B | The raw push over Redis goes | core, docs | 0 | ☑ |
-| C | One encoder, and one message for all apps | core, lvt, docs | 0 | ☐ |
+| C | One encoder, and one message for all apps | core, lvt, docs | 0 | ☑ |
 | D | Only the changed values of a row | core, client, lvt | 0 | ☐ |
 | E | The checks of Diff and Encode, the rules of Build and Encode | core | 7 | ☐ |
 | F | All suites, the speed, the docs | all | 0 | ☐ |
@@ -80,7 +80,7 @@ The owner decided 1, 10 and 20 on 2026-12-24, each as written here.
 
 16. Both checks run after the write, and only when the tool or its log runs (`WithInspect` or `LVT_INSPECT`). On a socket they run in the event loop, and over HTTP after the lock of the kept page is released. The record is complete only after them.
     - alternative: also in `WithDevMode` | because: that option turns off the origin check (M3a)
-17. The check of Diff uses the full old tree, and the check of Encode uses the typed changes. Neither uses code of Diff or `MarshalJSON`.
+17. The check of Diff uses the full old tree, and the check of Encode uses the typed changes. Neither uses code of Diff or of the encoder.
     - alternative: the small copy | because: it did not find a planted bad hash
 18. Rule `i` is None for a message without static HTML. The contract gets four more example updates: a real fault (`bug-622.json`), extra data (rule `x6`), a table `S` with two entries, and an empty list.
     - alternative: only the five updates | because: a constant None turns two of the lines green
@@ -98,13 +98,13 @@ The owner decided 1, 10 and 20 on 2026-12-24, each as written here.
 | core | `mount.go`, `action.go` | 2 to 6, 8 |
 | core | `page.go`, `template.go`, about 30 root tests that call `page.Update` | 5, 8, 9 |
 | core | `pubsub/redis.go`, `pubsub/types.go`, `docs/references/pubsub.md` | 8 |
-| core | `internal/send/encode.go` (new?), `internal/send/json.go`, `internal/send/statics.go`, `internal/build/types.go`, `internal/keys/hash.go` | 9, 11 |
+| core | `internal/build/encode.go`, `internal/send/encode.go`, `internal/build/types.go`, `internal/keys/hash.go`. `internal/send/json.go` and `statics.go` are gone | 9, 11 |
 | core | `internal/diff/list.go`, `compare.go`, `transition.go`, `payload.go`, `rules.go`, `helpers_compare.go`, `internal/parse/list.go` | 10 to 15 |
 | core | `inspect_check.go` (new?), `internal/send/apply.go` (new?), `inspect_record.go`, `inspect/recorder.go`, `inspect/browser.go`, `inspect/lines.go`, `inspect/stages.json`, `inspect/exampleapp/data/` | 14, 16 to 19 |
 | core | `docs/design/update-flow.md`, `update-flow-details.md`, `CODE_STRUCTURE.md`, `docs/references/api-reference.md`, `docs/specifications/tree-update-specification.md`, `CHANGELOG.md` | all |
 | client | `livetemplate-client.ts`, `state/form-lifecycle-manager.ts`, `dom/loading-indicator.ts` | 5, 7 |
 | lvt | `e2e/testdata/e2e/todos/*.golden.json`, `e2e/wire_format_test.go`, `e2e/livetemplate_core_test.go`, `e2e/component_funcs_test.go`, `lvtpb/audit_m4_test.go` | 5, 9, 10 |
-| docs | `examples/update-readout/`, `content/guides/scaling.md`, `content/client/index.md`, `content/reference/client-attributes.md` | 5, 8, 9 |
+| docs | `examples/update-readout/`, `content/guides/read-an-update.md`, `content/guides/scaling.md`, `content/client/index.md`, `content/reference/client-attributes.md` | 5, 8, 9 |
 
 In M1b, tinkerdown passes `tree` of the message to `updateDOM`, which already expands table `S`. handcar's saved update payloads change.
 
@@ -185,20 +185,28 @@ In M1b, tinkerdown passes `tree` of the message to `updateDOM`, which already ex
 
 **Audit**
 
-- [ ] `TestWireFixtures` and the comparison with the old encoder pass before the change.
+- [x] `TestWireFixtures` and the comparison with the old encoder pass before the change: 239,259 messages of the root tests are equal.
 
 **Implementation**: decision 9. The old encoder moves into the test.
 
 **Acceptance**
 
-- [ ] `/simplify` on the diff.
-- [ ] `TestWireFixtures` passes without `-update`.
-- [ ] `TestEncodeRandom` passes: random trees with more than 10 slots, bad UTF-8 and equal static HTML in different arrays.
-- [ ] The root tests with the old encoder beside the new one find no difference (`LVT_ORACLE=1`).
-- [ ] `TestOneMessage` (new?): after the first message, `Page.Update` and a push of the live handler write the same bytes for one state.
-- [ ] `TestEncodeAllocs` (new?): at most 5 allocations for the first page of 1,000 rows.
+- [x] `/simplify` on the diff: three reviewers, for correctness, quality, and tests with docs.
+- [x] `TestWireFixtures` passes without `-update`.
+- [x] `TestEncodeRandom` passes: random trees with more than 10 slots, bad UTF-8 and equal static HTML in different arrays.
+- [x] The root tests with the old encoder beside the new one find no difference (`LVT_ORACLE=1`), in more than 1.5 million messages.
+- [x] `TestOneMessage`: after the first message, `Page.Update` and a push of the live handler write the same bytes for one state.
+- [x] `TestEncodeAllocs`: at most 5 allocations for the first page of 1,000 rows.
 
-**Learn**: —
+**Learn**
+
+- The encoder walks the tree two times: first it counts the static HTML, and then it writes. The trial wrote one time and filled holes in the text later, with much more code. The bytes are written only one time in both.
+- The old encoder in the test shares no code with the new one. The encoder of the trial test called `MarshalJSON`, which this phase replaces, so it compared the new code with itself.
+- `TestWireFixtures` does not see a wrong sequence of more than 10 slots. Only `TestEncodeRandom` does.
+- A byte that is not UTF-8 is now `\ufffd` in a message, and before it was the character itself. JSON reads both as the same text.
+- `BenchmarkEncode`, old and new in turns: 10.8 ms and 0.38 ms for the first page of 1,000 rows, 7.7 and 1.4 µs for one row, 4.1 and 1.0 µs for one text.
+- With the race detector, `sync.Pool` drops buffers, so a test that counts allocations fails there. The hook runs without `-race` and CI runs with it. Only the review found this. Such a test skips when `raceEnabled` is true.
+- The guide "Read an update" in docs shows the message of `Page.Update`, so its example changed. Two saved messages of lvt now have a table `S`.
 
 ### Phase D: only the changed values
 
@@ -321,9 +329,9 @@ The rules that change in `inspect/stages.json`. List `q` has the sequence `q1`, 
 | The hash of a row skips its last slot | `internal/keys/hash.go` | fixtures |
 | A row goes after the wrong row | `addRows` | fixtures |
 | Encode loses slot 1 | `Page.encode` | check of Encode |
-| The encoder loses slot 2 | `TreeNode.MarshalJSON` | check of Encode |
-| Each part gets number 0 in table `S` | `InternStatics` | random test |
-| HTML that occurs one time goes into `S` | `InternStatics` | rules `i` |
+| The encoder loses slot 2 | `treeWriter.node` | check of Encode |
+| Each part gets number 0 in table `S` | `staticHTML.table` | random test |
+| HTML that occurs one time goes into `S` | `staticHTML.table` | rules `i` |
 | Build loses the rows of a list | `recorder.endList` | rules `n` |
 | No key is one value | `internal/parse/keys.go` | rules `k` |
 | No list becomes small | `keepRule` | reason of extra data |

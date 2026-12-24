@@ -17,7 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
       livetemplate.WithFuncs(template.FuncMap{"money": money}))
   ```
 
-- **An app with its own connection uses a `Page`.** `Clone`, `ExecuteUpdates` and `SetUploadRegistry` are gone. `tmpl.NewPage()` gives one open page, and `page.Update(w, state)` writes its next message. Only one goroutine at a time can call `Update` of a page.
+- **An app with its own connection uses a `Page`.** `Clone`, `ExecuteUpdates` and `SetUploadRegistry` are gone. `tmpl.NewPage()` gives one open page, and `page.Update(w, state)` writes its next message. Only one goroutine at a time can call `Update` of a page. A message is an object with `tree`, and `title` when the title changed. `ExecuteUpdates` wrote only the tree.
 - **An app does not start if a template reads a name that its state does not have.** `Handle` panics with the file, the line and the name. Before, the place stayed empty.
 - **A method of the state that returns an error stops the page load or the update.** Before, the place stayed empty.
 - **`$` is always the state**, also in a template that calls itself, where it was the argument of the call.

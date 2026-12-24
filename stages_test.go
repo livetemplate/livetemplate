@@ -3,6 +3,7 @@ package livetemplate
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"html/template"
 
 	lvtcontext "github.com/livetemplate/livetemplate/internal/context"
@@ -49,20 +50,52 @@ func wireTo(page *Page, state any) (map[string]any, error) {
 	return tree, json.Unmarshal(s.Tree, &tree)
 }
 
-// changesTo is the tree that an app with its own connection sends. Each part has
-// its static HTML in place.
+// readTree reads the tree of a message, and puts the static HTML of the table S
+// back in its places.
+func readTree(message []byte, tree *map[string]any) error {
+	var m struct{ Tree map[string]any }
+	if err := json.Unmarshal(message, &m); err != nil {
+		return err
+	}
+	if m.Tree == nil {
+		return fmt.Errorf("the message has no tree: %s", message)
+	}
+	table, _ := m.Tree["S"].([]any)
+	delete(m.Tree, "S")
+	var fill func(v any)
+	fill = func(v any) {
+		switch v := v.(type) {
+		case map[string]any:
+			for name, value := range v {
+				if i, ok := value.(float64); ok && name == "s" {
+					v[name] = table[int(i)]
+				}
+				fill(value)
+			}
+		case []any:
+			for _, item := range v {
+				fill(item)
+			}
+		}
+	}
+	fill(m.Tree)
+	*tree = m.Tree
+	return nil
+}
+
+// changesTo is the tree of the next message of a page.
 func changesTo(page *Page, state any) (map[string]any, error) {
 	var b bytes.Buffer
 	if err := page.Update(&b, state); err != nil {
 		return nil, err
 	}
 	var tree map[string]any
-	return tree, json.Unmarshal(b.Bytes(), &tree)
+	return tree, readTree(b.Bytes(), &tree)
 }
 
 // htmlOf is the HTML of a full tree that is a map.
 func htmlOf(tree map[string]any) (string, error) {
-	b, err := json.Marshal(tree)
+	b, err := json.Marshal(map[string]any{"tree": tree})
 	if err != nil {
 		return "", err
 	}
