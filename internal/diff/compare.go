@@ -67,9 +67,3 @@ func ownHTMLChanged(oldNode, newNode *TreeNode) bool {
 		len(oldNode.Dynamics) != len(newNode.Dynamics) ||
 		!slices.Equal(oldNode.Statics, newNode.Statics)
 }
-
-// HTMLChanged reports whether static HTML of the page changed, at any depth but
-// not inside the rows of a list.
-func HTMLChanged(oldTree, newTree *TreeNode) bool {
-	return oldTree.GetStructureFingerprint() != newTree.GetStructureFingerprint()
-}

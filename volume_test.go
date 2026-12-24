@@ -74,15 +74,11 @@ func TestDirectUpload_NilExternal_NoPanic(t *testing.T) {
 // stages under the session temp tree (.uploads), preserving the legacy
 // stage-then-app-moves pattern.
 func TestVolumeUpload_EphemeralWithoutDir(t *testing.T) {
+	t.Chdir(t.TempDir()) // for .uploads
 	tfm, err := upload.NewTempFileManager("")
 	if err != nil {
 		t.Fatalf("NewTempFileManager: %v", err)
 	}
-	t.Cleanup(func() {
-		if err := os.RemoveAll(".uploads"); err != nil {
-			t.Logf("cleanup .uploads failed: %v", err)
-		}
-	})
 
 	reg := upload.NewRegistry()
 	if err := reg.CreateUpload("scan", UploadConfig{Mode: UploadModeVolume}); err != nil {

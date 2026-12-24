@@ -70,7 +70,7 @@ tmpl, err := livetemplate.New("shop",
     livetemplate.WithFuncs(template.FuncMap{"money": money}))
 ```
 
-With more than one file, the first file is the page, and the others give `{{define}}` blocks that it can call. If a file has `{{define}}` blocks and more than one file has text outside them, the page is the last file with such text.
+With more than one file, the first file is the page, and the others give `{{define}}` blocks that it can call. If one of these files has `{{define}}` blocks and more than one has text outside them, the page is the last file with such text. The files of a component library do not count.
 
 A function of `WithFuncs` replaces one with the same name that comes with the framework, for example `lvtClientScriptURL`, or with a component.
 
@@ -258,7 +258,7 @@ Primarily useful in tests. In production, Context is created internally and pass
 | `Session` | `() Session` | Returns the Session for server-initiated actions |
 | `IsHTTP` | `() bool` | Whether ctx can write the HTTP response: in an HTTP post action, and in Mount on a page load |
 | `Request` | `() *http.Request` | The HTTP request of an action that arrived as an HTTP post, or of a page load in Mount. `nil` in any other Mount and over the WebSocket |
-| `ConnectRequest` | `() *http.Request` | The request that opened the page: the page GET, the HTTP post, or the WebSocket upgrade for Mount on connect, actions, remounts and peer actions on that connection. Read-only, with an empty body; over the WebSocket its cookies are as of connect time |
+| `ConnectRequest` | `() *http.Request` | The request that opened the page: the page GET, the HTTP post, or the WebSocket upgrade for Mount on connect, actions, remounts and peer actions on that connection. Read-only, with an empty body and no form values (use `ctx.GetString`); over the WebSocket its cookies are as of connect time |
 | `SelfTopic` | `() string` | Returns the reserved-namespace topic (`lvt:session:<groupID>`) that identifies this session's own connections. ACL-exempt — always subscribable. |
 | `Subscribe` | `(topic string) error` | Subscribes the calling connection to a topic. `SelfTopic()` bypasses the ACL; developer topics run `WithTopicACL`. Returns `*TopicForbiddenError` when the ACL denies. |
 | `Unsubscribe` | `(topic string) error` | Removes the calling connection's subscription. |
@@ -668,7 +668,7 @@ Options passed to `New()`:
 | `WithCookieMaxAge` | `(maxAge time.Duration)` | Session cookie max age |
 | `WithUpgrader` | `(upgrader *websocket.Upgrader)` | Custom WebSocket upgrader |
 | `WithParseFiles` | `(files ...string)` | Explicit template files |
-| `WithParseFS` | `(fsys fs.FS, patterns ...string)` | Templates from an `fs.FS` (e.g. `embed.FS`); precedence over `WithParseFiles` |
+| `WithParseFS` | `(fsys fs.FS, patterns ...string)` | Templates from an `fs.FS` (e.g. `embed.FS`). An error together with `WithParseFiles` |
 | `WithParseText` | `(text string)` | The page as text. Not together with `WithParseFiles` or `WithParseFS` |
 | `WithFuncs` | `(funcs template.FuncMap)` | Functions that the templates can call. More than one `WithFuncs` adds up |
 | `WithTemplateBaseDir` | `(dir string)` | Template discovery base dir |

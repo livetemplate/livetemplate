@@ -11,7 +11,7 @@ import (
 // Compiled is what Compile does with Template.
 func Compiled() inspect.Template {
 	return inspect.Template{Name: "page", Files: []inspect.File{{Name: "page.tmpl", Text: Template}}, Rules: map[string][]inspect.Decision{
-		"f": {{Rule: "f0", At: "page.tmpl:1", Applied: true, Because: "No file has a {{define}}.", Code: inspect.Location{File: "internal/parse/inline.go", Func: "compose"}}},
+		"f": {{Rule: "f0", At: "Page", Place: inspect.Place{File: "page.tmpl", Line: 1}, Applied: true, Because: "No page file has a {{define}}.", Code: inspect.Location{File: "internal/parse/inline.go", Func: "compose"}}},
 		"a": {{Rule: "a2", At: "Page", Applied: true, Because: "The page has a <body>.", Code: inspect.Location{File: "internal/parse/region.go", Func: "cutLive"}}},
 	}}
 }

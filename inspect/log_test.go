@@ -24,7 +24,7 @@ func TestLogHoldsNoPageText(t *testing.T) {
 		Title: "save" + control, Template: "app", Before: str(private), After: str(private), Correct: str(private), Verdict: str(VerdictWrong),
 		Differences: []Difference{{Path: "ul > li[data-key=\"a\\nb\"]", Kind: "text", Got: private, Want: private}},
 		Kept:        []Kept{{Path: "form/input", Because: "focus"}},
-		Slots:       fromClient([]Slot{{ID: "0", Source: "{{.Text}}", Place: "page.tmpl:7"}}),
+		Slots:       fromClient([]Slot{{ID: "0", Source: "{{.Text}}", Place: Place{"page.tmpl", 7}}}),
 		Sizes:       Part[[]Size]{Value: &[]Size{{At: "0", Label: "changes", Bytes: 9}, {Label: "the rest", Bytes: 3}}},
 		Stages: map[string]Stage{
 			"click":  {Data: raw(ClickData{Action: "save", Data: map[string]string{"text": private}})},

@@ -60,7 +60,7 @@ All five are real output of v0.39.6. Each JSON object shown above is the `tree` 
 - **Static HTML**, or statics: the HTML of a template that never changes. It is `s` in a message.
 - **Slot**: a place in the static HTML where a value goes. Each `{{.Field}}`, `{{if}}`, `{{with}}` and `{{range}}` takes one slot. A `{{template}}` call takes the slots of the template that it calls. A body that is only one `{{range}}` has no slot, because the list takes its place.
 - **Node**: N+1 pieces of static HTML and the N slot values between them. A slot value is text or another node.
-- **Shape**: a node's static HTML and which of its slots hold a value. The full shape adds the shape of every node below it. A fingerprint is a hash of the full shape.
+- **Shape**: a node's static HTML and which of its slots hold a value. The full shape adds the shape of every node below it. A fingerprint is a hash of the static HTML of a row, at every depth.
 - **Slot path**: the slot numbers that lead from the root to a node, joined with dots.
 - **Template body**: the text of the live region, of one branch of a `{{range}}`, `{{if}}` or `{{with}}`, or of one `{{define}}` block.
 - **Tree**: the root node and everything in its slots.
@@ -180,9 +180,9 @@ Go promises none of what the marks need, for example that text/template writes t
 **Rules, in order.** With `WithInspect`, the program keeps a decision for each rule.
 
 *Which file is the page*
-1. When no file has a `{{define}}`: the first file with text.
-2. When a file has text outside `{{define}}`: the last such file.
-3. Otherwise: the first `{{define}}`.
+1. When no page file has a `{{define}}`: the first page file with text.
+2. When a page file has text outside `{{define}}`: the last such file.
+3. Otherwise: the first `{{define}}` of the page files.
 
 *Where the live region goes*
 1. When the template has `WithStaticPage`: nowhere, and the template has no updates.
@@ -377,7 +377,7 @@ Encode writes one update as JSON bytes: the patch, the page title and the metada
 - `d`: a list's rows, one node for each row.
 - `m`: list metadata. Its `idKey` names where a row's key is: a slot number or `_k`. In the running example it is `"0"`, the `data-key` slot.
 - `_k`: a row's key, when no single slot holds it.
-- `f`: a fingerprint. The encoder writes it when the field is set, and no build or diff code sets it.
+- `f`: reserved. The server does not send it.
 - `S`: the statics table, on the root node only.
 
 The statics table sends static HTML that repeats within one message once: each statics array that occurs twice or more moves to `S`, and each node that used it carries its index as `s`. An index points only into the `S` of its own message. So Decode puts each array back in its place and drops `S`, and no later stage sees the table.
@@ -433,7 +433,7 @@ A `Page` is what the server keeps for one page of one browser: the record, the t
 
 1. When the list is already shrunk, or has no rows: leave it.
 2. When any row holds a list below it: leave it. Diff needs the old rows to update a nested list in place.
-3. When a row's static HTML or nested nodes differ from the first row's: leave it. The test is a second hash, `CalculateStaticsFingerprint`, which ignores which slots hold text.
+3. When a row's static HTML or nested nodes differ from the first row's: leave it. The test is a hash, `CalculateStaticsFingerprint`, which ignores which slots hold text.
 4. Otherwise: keep the keys, the hashes, the fingerprint and the row shape, and drop the rows.
 
 With `WithInspect`, `inspect_record.go :: updateTrace` keeps a decision for each of these rules.
@@ -448,7 +448,7 @@ In the running example, both todos have the same shape after the first render, s
 | While a list stays shrunk, every row in the browser has the kept row shape. | `TestExemplarShape`, `TestValueAgainst`, `TestRangeItemFlipAllThenOne` | none known |
 | Shrinking runs only after the tree's bytes were written. | the order of the calls in `Page.update`, the only path of an update (`TestUpdateIsTheOnlyPath`) | none known |
 
-**State:** the record and the title, a `RangeStreamState` inside each shrunk list, and a cached fingerprint on every node (`GetStructureFingerprint`).
+**State:** the record and the title, and a `RangeStreamState` inside each shrunk list.
 
 **Not true today:**
 - The record moves forward before Send. When the bytes never arrive, the record is ahead of the browser. Send then closes the connection, and the browser starts from a first message.

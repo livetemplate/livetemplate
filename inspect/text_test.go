@@ -29,7 +29,7 @@ func TestTextOfAnotherApp(t *testing.T) {
 		{Rule: "c3", At: "3", Applied: true},
 	}}}
 	r := Record{
-		ID: 7, Template: "list\n", Slots: fromClient([]Slot{{ID: "0", Source: "{{.Title}}", Place: "page.tmpl:3"}}), Note: "The browser did not answer in 5 seconds.", Kept: []Kept{{}},
+		ID: 7, Template: "list\n", Slots: fromClient([]Slot{{ID: "0", Source: "{{.Title}}", Place: Place{"page.tmpl", 3}}}), Note: "The browser did not answer in 5 seconds.", Kept: []Kept{{}},
 		Sizes: Part[[]Size]{Value: &[]Size{
 			{At: "0", Label: "changes", Bytes: 1}, {At: "1", Label: "changes", Bytes: 1},
 			{At: `2.0["x y"].1`, Label: "changes", Bytes: 9}, {At: `2.0["x y"].0`, Label: "changes", Bytes: 8},
@@ -56,8 +56,8 @@ func TestTextOfAnotherApp(t *testing.T) {
 	r.Note, r.Kept, r.Stages["diff"].Rules["l"] = "", nil, Part[[]Decision]{Value: &[]Decision{{Rule: "l2", At: `2.0["x y"].1`, Applied: true}}}
 	r.Sizes = Part[[]Size]{Value: &[]Size{{At: "2.0", Label: "changes", Bytes: 9}}}
 	r.Slots = fromClient([]Slot{
-		{ID: "2.0", Source: "{{range .Rows}}", Place: "page.tmpl:4", Calls: []string{"app.tmpl:1", "app.tmpl:2"}},
-		{ID: "2.0[].1", Source: "{{.Text}}", Place: "page.tmpl:5"}, {ID: "2.0[].1", Source: long, Place: "page.tmpl:6"},
+		{ID: "2.0", Source: "{{range .Rows}}", Place: Place{"page.tmpl", 4}, Calls: []Place{{"app.tmpl", 1}, {"app.tmpl", 2}}},
+		{ID: "2.0[].1", Source: "{{.Text}}", Place: Place{"page.tmpl", 5}}, {ID: "2.0[].1", Source: long, Place: Place{"page.tmpl", 6}},
 	})
 	checkText(t, r, false, `update 7 of "list\n": "sell\x1b[2J"
   The page was not compared.

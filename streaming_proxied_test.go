@@ -97,17 +97,13 @@ func postProxiedFile(t *testing.T, serverURL string, cookies []*http.Cookie, fil
 
 func newProxiedServer(t *testing.T, cfg UploadConfig, ctrl *proxiedController) (*httptest.Server, []*http.Cookie) {
 	t.Helper()
+	t.Chdir(t.TempDir()) // for .uploads
 	tmpl, err := New("test", WithUpload("doc", cfg), WithParseText(`<div>{{.Ref}}</div>`))
 	if err != nil {
 		t.Fatalf("New failed: %v", err)
 	}
 	server := httptest.NewServer(tmpl.Handle(ctrl, AsState(&proxiedState{})))
 	t.Cleanup(server.Close)
-	t.Cleanup(func() {
-		if err := os.RemoveAll(".uploads"); err != nil {
-			t.Logf("cleanup .uploads failed: %v", err)
-		}
-	})
 
 	resp, err := http.Get(server.URL + "/")
 	if err != nil {
@@ -215,6 +211,7 @@ func (c *mixedController) Submit(s mixedState, ctx *Context) (mixedState, error)
 // sharing a streaming (Proxied) multipart request is staged to disk rather than
 // silently dropped.
 func TestMixedProxiedVolume_StagesBothInOneRequest(t *testing.T) {
+	t.Chdir(t.TempDir()) // for .uploads
 	volumeDir := t.TempDir()
 	ctrl := &mixedController{}
 	tmpl := Must(New("test",
@@ -223,7 +220,6 @@ func TestMixedProxiedVolume_StagesBothInOneRequest(t *testing.T) {
 	))
 	server := httptest.NewServer(tmpl.Handle(ctrl, AsState(&mixedState{})))
 	t.Cleanup(server.Close)
-	t.Cleanup(func() { _ = os.RemoveAll(".uploads") })
 
 	resp, err := http.Get(server.URL + "/")
 	if err != nil {

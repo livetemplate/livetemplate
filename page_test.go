@@ -9,7 +9,6 @@ import (
 	"io"
 	"mime/multipart"
 	"net/http"
-	"os"
 	"reflect"
 	"strings"
 	"sync"
@@ -139,7 +138,7 @@ func TestUpdateIsTheOnlyPath(t *testing.T) {
 // TestHTMLAnswerStartsANewPage: after an HTML answer with an error, the browser
 // shows another page than the last update. So the next update has the full page.
 func TestHTMLAnswerStartsANewPage(t *testing.T) {
-	t.Cleanup(func() { _ = os.RemoveAll(".uploads") })
+	t.Chdir(t.TempDir()) // for .uploads
 	srv, _, _ := setupTopicServerH(t, stepController{}, AsState(&stepState{}), stepPage,
 		WithAuthenticator(headerGroupAuth{}), WithUpload("photo", uploadtypes.UploadConfig{}))
 	full := postStep(t, srv.URL, 0)

@@ -204,12 +204,10 @@ func TestLiveHandler_MetricsMoveOnRealTraffic(t *testing.T) {
 		"livetemplate_templates_executed_total":        6, // the first message, and one for each action that the template can show
 		"livetemplate_template_duration_seconds_count": 6,
 		"livetemplate_trees_built_total":               6,
-		"livetemplate_build_duration_seconds_count":    6,
 		"livetemplate_trees_diffed_total":              5, // the first message has nothing to compare with
 		"livetemplate_diff_duration_seconds_count":     5,
 		"livetemplate_full_tree_sends_total":           2, // the first message and the {{if}}
 		"livetemplate_dynamics_only_sends_total":       4,
-		"livetemplate_fingerprint_mismatches_total":    1,
 		"livetemplate_update_payload_bytes_count":      6,
 		"livetemplate_connections_active":              1,
 		"livetemplate_groups_active":                   1,

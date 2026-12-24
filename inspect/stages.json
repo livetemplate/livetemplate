@@ -14,7 +14,7 @@
     "Title": "Which file is the page?",
     "Mode": "first",
     "Rules": [
-     {"ID": "f0", "When": "No file has a {{define}}", "Then": "the first page file with text is the page", "Code": {"File": "internal/parse/inline.go", "Func": "compose"}},
+     {"ID": "f0", "When": "No page file has a {{define}}", "Then": "the first page file with text is the page", "Code": {"File": "internal/parse/inline.go", "Func": "compose"}},
      {"ID": "f1", "When": "A page file has text outside {{define}}", "Then": "the last such file is the page", "Code": {"File": "internal/parse/inline.go", "Func": "compose"}},
      {"ID": "f2", "When": "None of these", "Then": "the first {{define}} of the page files is the page", "Code": {"File": "internal/parse/inline.go", "Func": "compose"}}
     ]

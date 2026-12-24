@@ -380,9 +380,9 @@ func slotNames(r Record) map[string][]string {
 		if len(source) > maxSource {
 			source = append(source[:maxSource], '…')
 		}
-		name := s.Place + " " + string(source)
+		name := s.Place.String() + " " + string(source)
 		if n := len(s.Calls); n > 0 {
-			name += ", called at " + s.Calls[n-1]
+			name += ", called at " + s.Calls[n-1].String()
 		}
 		names[s.ID] = append(names[s.ID], name)
 	}

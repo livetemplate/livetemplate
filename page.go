@@ -97,9 +97,8 @@ func (p *Page) build(data *context.Data, tr *updateTrace) (parse.Output, error) 
 		return built, err
 	}
 	if m != nil {
-		took := time.Since(start)
-		m.TemplateExecuted(took)
-		m.TreeBuilt(took)
+		m.TemplateExecuted(time.Since(start))
+		m.TreeBuilt()
 	}
 	return built, nil
 }
@@ -117,9 +116,6 @@ func (p *Page) diff(built parse.Output, tr *updateTrace) changes {
 	c := changes{tree: diff.Compare(p.copy, built.Tree, tr.recorder())}
 	if m != nil && p.copy != nil {
 		m.TreeDiffed(time.Since(start))
-		if diff.HTMLChanged(p.copy, built.Tree) {
-			m.FingerprintMismatch()
-		}
 	}
 	if p.template.program.Title {
 		title := strings.Join(strings.Fields(html.UnescapeString(built.Title)), " ")

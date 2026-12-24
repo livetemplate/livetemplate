@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"os/exec"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -101,5 +102,28 @@ func TestInspectServerLines(t *testing.T) {
 	}
 	if !t.Failed() {
 		t.Logf("%d server lines are green", len(lines))
+	}
+}
+
+// TestCompiledExample: the template of the saved sets, which exampleapp writes by
+// hand, is what Compile gives today.
+func TestCompiledExample(t *testing.T) {
+	rec := inspect.NewRecorder(inspect.Info{}, nil)
+	if _, err := exampleapp.New(livetemplate.WithInspect(rec)); err != nil {
+		t.Fatal(err)
+	}
+	w := httptest.NewRecorder()
+	rec.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "http://localhost/templates/page", nil))
+	var got inspect.Template
+	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	for _, list := range got.Rules {
+		for i := range list {
+			list[i].Code.Line = 0
+		}
+	}
+	if want := exampleapp.Compiled(); !reflect.DeepEqual(got, want) {
+		t.Errorf("Compile gives\n%+v\nand the example has\n%+v", got, want)
 	}
 }

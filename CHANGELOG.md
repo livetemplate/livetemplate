@@ -23,6 +23,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`$` is always the state**, also in a template that calls itself, where it was the argument of the call.
 - **A template reads the state itself, not a map of it.** `{{index . "Name"}}`, `{{len .}}` and `{{range .}}` on a struct are errors, as in Go. `{{.}}` shows fields with `json:"-"` too.
 - **An HTML comment holds whole blocks.** A block that starts in one comment and ends in another is an error of `New`.
+- **`ConnectRequest()` has no form values in an HTTP action.** Use `ctx.GetString`.
+- **`WithParseFS` together with `WithParseFiles` is an error of `New`.** Before, `New` did not read the files of `WithParseFiles`.
+- **The metrics `livetemplate_build_duration_seconds` and `livetemplate_fingerprint_mismatches_total` are gone.** One run of the template now makes the tree, so `livetemplate_template_duration_seconds` has the time. `livetemplate_full_tree_sends_total` counts the messages with static HTML.
 
 ### Added
 

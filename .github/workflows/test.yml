@@ -67,6 +67,28 @@ jobs:
       env:
         CGO_ENABLED: 1
 
+  next-go:
+    name: Newest Go
+    runs-on: ubuntu-latest
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+
+    - name: Set up Go
+      uses: actions/setup-go@v5
+      with:
+        go-version: '1.26'
+        cache: false # the other jobs have the same cache key
+
+    # The recorder needs html/template to write the text of a template without a
+    # copy, and Go does not promise this. The list has release candidates too.
+    - name: Run the tests on the newest Go, also a release candidate
+      run: |
+        version=$(curl -fsSL 'https://go.dev/dl/?mode=json&include=all' | jq -er '.[0].version')
+        echo "Go version: $version"
+        GOTOOLCHAIN="$version" go test -timeout=300s ./...
+
   release-script-tests:
     name: Release Script Tests
     runs-on: ubuntu-latest

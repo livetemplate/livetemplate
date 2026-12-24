@@ -83,7 +83,7 @@ func TestLivePart(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			text := func(nodes []parse.Node) string { return (&parse.ListNode{Nodes: nodes}).String() }
+			text := func(nodes []parse.Node) string { return composedText(&parse.ListNode{Nodes: nodes}, nil) }
 			if got := text(r.before) + r.lead + "|" + text(r.live) + "|" + r.tail + text(r.after); got != c.want {
 				t.Errorf("got  %s\nwant %s", got, c.want)
 			}

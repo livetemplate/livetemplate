@@ -39,6 +39,7 @@ func (c *volumeController) UploadVolumeComplete(state volumeState, ctx *Context)
 // POST falls into the ephemeral Tier-1 path and stages under .uploads, ignoring
 // Dir — this test fails on that code.
 func TestVolumeUpload_HTTPMultipart_StagesToDir(t *testing.T) {
+	t.Chdir(t.TempDir()) // for .uploads
 	dir := t.TempDir()
 	ctrl := &volumeController{}
 
@@ -52,11 +53,6 @@ func TestVolumeUpload_HTTPMultipart_StagesToDir(t *testing.T) {
 
 	server := httptest.NewServer(tmpl.Handle(ctrl, AsState(&volumeState{})))
 	t.Cleanup(server.Close)
-	t.Cleanup(func() {
-		if err := os.RemoveAll(".uploads"); err != nil {
-			t.Logf("cleanup .uploads: %v", err)
-		}
-	})
 
 	getResp, err := http.Get(server.URL + "/")
 	if err != nil {

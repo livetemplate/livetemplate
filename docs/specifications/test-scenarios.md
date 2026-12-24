@@ -252,7 +252,7 @@ Steps:
      Validate:
        - Single append operation (item at end)
        - Format: ["a", items, statics]
-       - Statics stripped if fingerprint unchanged
+       - Statics stripped if they did not change
 
   4. Complete_First:
      Action: Mark first as complete
@@ -429,7 +429,7 @@ Updates:
 
 Expected:
   - Each update contains only "0": "new_value"
-  - No statics resent (fingerprint unchanged)
+  - No statics resent (static HTML unchanged)
   - Updates queued properly via async WebSocket send
 ```
 
@@ -480,7 +480,6 @@ Structure:
 Validate:
   - Tree structure maintains depth
   - Updates affect only changed level
-  - Structure fingerprints computed correctly at each level
 ```
 
 ### 5.3 Special Characters
@@ -511,7 +510,7 @@ Expected:
   - Tree structure correct
 ```
 
-### 5.5 Fingerprint Edge Cases
+### 5.5 Static HTML Edge Cases
 
 #### Test: Same Content, Different Structure
 ```yaml
@@ -520,7 +519,7 @@ New Template: <span>{{.Text}}</span>
 Data: {Text: "Same"}
 
 Expected:
-  - Structure fingerprints differ
+  - Static HTML differs
   - Statics re-sent with update
 ```
 
@@ -531,7 +530,7 @@ Old Data: {Text: "Hello"}
 New Data: {Text: "World"}
 
 Expected:
-  - Structure fingerprints match
+  - Static HTML is the same
   - Only dynamic value sent (no statics)
 ```
 
@@ -570,7 +569,6 @@ Validate:
 | Large list update | 1000 | < 50ms | < 100KB |
 | Deep nesting | 10 levels | < 10ms | < 5KB |
 | Complex template | 50 fields | < 20ms | < 20KB |
-| Fingerprint comparison | any | O(1) | negligible |
 
 ### 6.2 Memory Tests
 
@@ -580,12 +578,10 @@ Scenario: 10000 update cycles
 Monitor:
   - Memory growth
   - Goroutine leaks
-  - Fingerprint cache size
 
 Expected:
   - Stable memory usage
   - No goroutine accumulation
-  - Fingerprint cache bounded (one per TreeNode)
 ```
 
 ## 7. Regression Tests
@@ -624,7 +620,7 @@ Template: {{if .Active}}ON{{else}}OFF{{end}}
 Transition: Active: true → false
 
 Validate:
-  - Fingerprint comparison detects structure change
+  - The comparison detects the structure change
   - New branch statics sent to client
 ```
 
@@ -668,16 +664,8 @@ Properties:
      For any list operation O:
      Operation affects only target items
 
-  4. Fingerprint_Deterministic:
-     Same static structure → Same fingerprint
-     Different structure → Different fingerprint (with high probability)
-
-  5. Round_Trip_Preservation:
+  4. Round_Trip_Preservation:
      Tree → HTML → Parse → Tree (identical)
-
-  6. Fingerprint_Ignores_Values:
-     Two trees with same structure but different dynamic values
-     MUST produce the same structure fingerprint
 ```
 
 ## 9. Validation Criteria
@@ -687,13 +675,12 @@ Properties:
 - **Specification Compliance**: 100% adherence
 - **Update Efficiency**: < 10% overhead
 - **Operation Granularity**: 100% granular (where possible; complex patterns fall back to full replacement)
-- **Statics Redundancy**: 0% after first render (when fingerprint unchanged)
+- **Statics Redundancy**: 0% after first render (when static HTML unchanged)
 
 ### 9.2 Performance Metrics
 
 - **Tree Generation**: O(n) complexity verified
 - **Diff Computation**: O(m) for m changes
-- **Fingerprint Comparison**: O(1) after initial computation
 - **Memory Usage**: Linear with template size
 - **Update Latency**: < 10ms p99
 
@@ -785,7 +772,7 @@ Delete: Remove operation
 ```yaml
 Show: Condition true, content appears
 Hide: Condition false, empty string (or static-only TreeNode)
-Toggle: Only dynamic changes (fingerprint may differ for static-only branches)
+Toggle: Only dynamic changes (static HTML can differ for static-only branches)
 ```
 
 ### Pattern: Form States

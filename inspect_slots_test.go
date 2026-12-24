@@ -28,9 +28,9 @@ func recordOf(t *testing.T, rec *inspect.Recorder, page *Page, state any) inspec
 
 func slotLines(r inspect.Record) (lines []string) {
 	for _, s := range *r.Slots.Value {
-		line := s.ID + " " + s.Place + " " + s.Source
-		if len(s.Calls) > 0 {
-			line += " < " + strings.Join(s.Calls, " < ")
+		line := s.ID + " " + s.Place.String() + " " + s.Source
+		for _, c := range s.Calls {
+			line += " < " + c.String()
 		}
 		lines = append(lines, line)
 	}
@@ -119,7 +119,7 @@ func TestPlaces(t *testing.T) {
 		}
 	}
 	for _, s := range *r.Slots.Value {
-		if file, _, _ := strings.Cut(s.Place, ":"); !slices.Contains(names, file) {
+		if !slices.Contains(names, s.Place.File) {
 			t.Errorf("%s is in none of the files %v", s.Place, names)
 		}
 	}
@@ -243,8 +243,8 @@ func TestCompileRules(t *testing.T) {
 					t.Errorf("%v: a decision is %+v", c.files, d)
 				}
 				reached[d.Rule] = inspect.Location{File: d.Code.File, Func: d.Code.Func}
-				if d.At != "Page" && d.Rule != "f0" {
-					d.Rule += "@" + d.At
+				if d.Place.File != "" && d.Rule != "f0" {
+					d.Rule += "@" + d.Place.String()
 				}
 				got = append(got, d.Rule)
 			}

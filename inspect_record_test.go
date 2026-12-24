@@ -103,7 +103,7 @@ func TestInspectRandomUpdates(t *testing.T) {
 			ids := map[string]bool{"Page": true}
 			for _, s := range *r.Slots.Value {
 				ids[s.ID] = true
-				if !strings.HasPrefix(strings.TrimPrefix(s.Source, "after "), "{{") || !strings.HasPrefix(s.Place, "page:") {
+				if !strings.HasPrefix(strings.TrimPrefix(s.Source, "after "), "{{") || s.Place.File != "page" || s.Place.Line < 1 {
 					fail("a slot is %+v", s)
 				}
 			}

@@ -175,10 +175,3 @@ func TestCompareManyPlaces(t *testing.T) {
 		}
 	}
 }
-
-func TestHTMLChanged(t *testing.T) {
-	from, same, other := buildTree(t, branch, page{Title: "x"}), buildTree(t, branch, page{Title: "y"}), buildTree(t, branch, page{Title: "x", On: true})
-	if HTMLChanged(from, same) || !HTMLChanged(from, other) {
-		t.Error("only another branch changes the HTML of the page")
-	}
-}

@@ -66,7 +66,7 @@ func TestToolShowsTemplate(t *testing.T) {
 		if got := open(`.sn1 [data-place="page.tmpl:2"]`); got != "page.tmpl|"+strings.Split(exampleapp.Template, "\n")[1] {
 			t.Errorf("at %d, the example shows %q", size[0], got)
 		}
-		contains(t, eval[string](t, ctx, `document.querySelector('#template').textContent`), "No file has a {{define}}.", "The page has a <body>.")
+		contains(t, eval[string](t, ctx, `document.querySelector('#template').textContent`), "No page file has a {{define}}.", "page.tmpl:1", "The page has a <body>.")
 		shut()
 
 		html = openPage(t, ctx, s, fmt.Sprintf("%s#u%d-diff", live.base, id), "#sheet h2", size[0], size[1])

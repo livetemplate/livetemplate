@@ -123,7 +123,7 @@ func (e *PrometheusExporter) WriteMetrics(w io.Writer) error {
 		"Total number of publish dispatch drops (dispatch channel full)",
 		e.metrics.wsDispatchDropped.Load())
 
-	// Wire format metrics (fingerprint-based diff tracking)
+	// Wire format metrics
 	e.writeCounter(&sb, "livetemplate_full_tree_sends_total",
 		"Total number of sends with statics (first render or structure changed)",
 		e.metrics.fullTreeSends.Load())
@@ -131,10 +131,6 @@ func (e *PrometheusExporter) WriteMetrics(w io.Writer) error {
 	e.writeCounter(&sb, "livetemplate_dynamics_only_sends_total",
 		"Total number of sends without statics (structure unchanged)",
 		e.metrics.dynamicsOnlySends.Load())
-
-	e.writeCounter(&sb, "livetemplate_fingerprint_mismatches_total",
-		"Total number of structure fingerprint mismatches detected",
-		e.metrics.fingerprintMismatches.Load())
 
 	// Update payload size histogram (bytes)
 	e.writeSizeHistogram(&sb, "livetemplate_update_payload_bytes",
@@ -146,11 +142,6 @@ func (e *PrometheusExporter) WriteMetrics(w io.Writer) error {
 	e.writeHistogram(&sb, "livetemplate_template_duration_seconds",
 		"Template execution duration distribution",
 		e.metrics.templateDurations)
-
-	// Tree building durations
-	e.writeHistogram(&sb, "livetemplate_build_duration_seconds",
-		"Tree building duration distribution",
-		e.metrics.buildDurations)
 
 	// Tree diffing durations
 	e.writeHistogram(&sb, "livetemplate_diff_duration_seconds",
@@ -259,8 +250,6 @@ type MetricsSnapshot struct {
 	TemplateP50 int64
 	TemplateP95 int64
 	TemplateP99 int64
-	BuildP50    int64
-	BuildP95    int64
 	DiffP50     int64
 	DiffP95     int64
 	ActionP50   int64
@@ -286,8 +275,6 @@ func (e *PrometheusExporter) Snapshot() MetricsSnapshot {
 		TemplateP50: e.metrics.templateDurations.Percentile(50),
 		TemplateP95: e.metrics.templateDurations.Percentile(95),
 		TemplateP99: e.metrics.templateDurations.Percentile(99),
-		BuildP50:    e.metrics.buildDurations.Percentile(50),
-		BuildP95:    e.metrics.buildDurations.Percentile(95),
 		DiffP50:     e.metrics.diffDurations.Percentile(50),
 		DiffP95:     e.metrics.diffDurations.Percentile(95),
 		ActionP50:   e.metrics.actionDurations.Percentile(50),
@@ -316,7 +303,6 @@ func (e *PrometheusExporter) GetMetricNames() []string {
 		"livetemplate_publishes_sent_total",
 		"livetemplate_errors_total",
 		"livetemplate_template_duration_seconds",
-		"livetemplate_build_duration_seconds",
 		"livetemplate_diff_duration_seconds",
 		"livetemplate_action_duration_seconds",
 		"livetemplate_websocket_buffer_full_total",
@@ -326,7 +312,6 @@ func (e *PrometheusExporter) GetMetricNames() []string {
 		"livetemplate_websocket_dispatch_dropped_total",
 		"livetemplate_full_tree_sends_total",
 		"livetemplate_dynamics_only_sends_total",
-		"livetemplate_fingerprint_mismatches_total",
 		"livetemplate_update_payload_bytes",
 	}
 	sort.Strings(names)

@@ -6,7 +6,7 @@ A line is one row of the [contract](m0b.md#contract), and the judge marks it gre
 
 ## State
 
-Done: M2 on the local branches `m2` (core `d6503270`, client `9d6fa5b`, lvt `6ea8447`, docs `a0014b2`), and seven trials on 2026-12-23. The owner approved this plan on 2026-12-23. Phase A is done (core `169fb322`, lvt `1fd2ff1`). Phase B is done (core `502bcce5`, lvt `3017882`). Phase C is done (core `d02f56a5`, lvt `0117f39`, docs `e28c873`). Phase D is done (core `3eb8d1a1`, lvt `d30bc99`, docs `23873dc`). Phase E is done (core `bb76eb87`, lvt `fc9a6f7`, docs `5e47d9e`). Phase F is done (core `651a1ffc`, lvt `e5e01ae`, docs `e3b467e`), except the line about `bench_gate.py`. Next: the owner decides about that line and about Phase G.
+Done: M2 on the local branches `m2` (core `d6503270`, client `9d6fa5b`, lvt `6ea8447`, docs `a0014b2`), and seven trials on 2026-12-23. The owner approved this plan on 2026-12-23. Phase A is done (core `169fb322`, lvt `1fd2ff1`). Phase B is done (core `502bcce5`, lvt `3017882`). Phase C is done (core `d02f56a5`, lvt `0117f39`, docs `e28c873`). Phase D is done (core `3eb8d1a1`, lvt `d30bc99`, docs `23873dc`). Phase E is done (core `bb76eb87`, lvt `fc9a6f7`, docs `5e47d9e`). Phase F is done (core `651a1ffc`, lvt `e5e01ae`, docs `e3b467e`). The owner answered five questions on 2026-12-24, and the answers are built (decisions 27 to 31). Next: the plan for M3b, on local branches. Phase G waits for the owner.
 
 | Phase | What | Repos | Lines that turn green | Status |
 |---|---|---|---|---|
@@ -15,14 +15,14 @@ Done: M2 on the local branches `m2` (core `d6503270`, client `9d6fa5b`, lvt `6ea
 | C | The template reads the state itself | core, lvt, docs | 0 | ☑ |
 | D | One function for the stages, and one type for an open page | core, lvt, docs | 0 | ☑ |
 | E | Names of slots, the rules of Compile and Data, the check of Build | core, lvt, docs | 4 | ☑ |
-| F | The public functions, the docs, all suites | core, lvt, docs | 0 | ☐ one line waits for the owner |
+| F | The public functions, the docs, all suites | core, lvt, docs | 0 | ☑ |
 | G | Land it: GitHub, releases, handcar and tinkerdown | all | 0 | ☐ waits for the owner |
 
 At the end 27 of 52 lines are green. Work is on local branches `m3a`, which start from `m2`. The client gets one repair, on its branch `fix-row-gap`: see Learn of Phase B.
 
 ## Decisions
 
-The alternatives and reasons are in [Alternatives](#alternatives), under the same numbers. The owner decided 1, 9, 10, 12, 16 and 19 on 2026-12-23, each as written here.
+The alternatives and reasons are in [Alternatives](#alternatives), under the same numbers. The owner decided 1, 9, 10, 12, 16 and 19 on 2026-12-23, and 27 to 31 on 2026-12-24, each as written here.
 
 ```mermaid
 %%{init: {"theme": "base", "themeVariables": {"primaryColor": "#FFFFFF", "primaryBorderColor": "#CED6DF", "primaryTextColor": "#0F1A2B", "lineColor": "#5A6472", "fontSize": "15px"}}}%%
@@ -97,6 +97,14 @@ flowchart LR
 
 25. Each commit and each suite runs in its own systemd scope with a memory limit. The fuzz seed `{{range 5555555555555555}}` goes before the new engine arrives, because the new engine can execute it.
 26. A bug that the new check finds is repaired in the same phase, unless a later milestone owns it.
+
+**After the review of the end (2026-12-24)**
+
+27. M3b comes next, and all work stays local. Phase G lands core first, and lvt on the same day.
+28. `handleHTTP` makes one copy of the request for all its contexts. The copy has no body and no form values. Then the baseline of `bench_gate.py` is saved again.
+29. A place in a record is `Place{File, Line}`: `Slot.Place`, `Slot.Calls` and the new `Decision.Place` for the rules of Compile. The log, the text and the page of the tool show `page.tmpl:2` as before.
+30. The metrics `livetemplate_build_duration_seconds` and `livetemplate_fingerprint_mismatches_total` go, and the structure hash of a page goes with them. The hash of the shape of a row stays.
+31. Rule `f0` looks only at the files of the page. `WithParseFS` with `WithParseFiles` is an error. A CI job runs all tests on the newest Go, release candidates included.
 
 ## What a developer sees
 
@@ -266,7 +274,8 @@ The number in brackets is the decision. The letter is the phase. The code of the
 - [x] Ten rounds in turns on a quiet machine, option off: `m2`, `m3a`, and `m2` again as a control. No update benchmark is slower than the control, also with `GOMAXPROCS=1`. `CompositeUpdate` has at most 88 allocations (96 on `m2`, 83 after Phase D).
   - None of the 48 benchmarks is slower than `m2`. With 8 cores, 46 are faster and two show no clear difference. With 1 core, all are faster. Most updates take 15 to 40% less time. The control differs from `m2` by at most 6%.
   - `CompositeUpdate` has 83 allocations.
-- [ ] `scripts/bench_gate.py` prints `status=pass`. It prints `warn`, because an upload has 129 allocations and the saved baseline has 113. `m2` has 136. [Issue #606](https://github.com/livetemplate/livetemplate/issues/606) has the same warning for `main`. `Upload_Preview` is over the limit too, with 21 allocations and not 19. The saved baseline is from 2026-07-30.
+- [x] `scripts/bench_gate.py` prints `status=pass` for a second run against the new baseline: 170 rows on 2026-12-24. This shows that the numbers are stable, not that nothing got slower.
+- [x] The old baseline (its rows are from 2026-07-30 to 2026-12-23) against the new one, 102 rows with the same name: one warning, `Upload_Preview` with 21 allocations and not 19 (+10.5%). M3a did not add it: when the benchmark runs alone, it gives 20 on `m2` and 20 on `m3a`. The full run gives 21. All benchmarks that are missing in the new file are no longer in the code.
 - **Learn:**
   - The review of the diff found a real fault. Discovery looked for the caller of `New` by a count of the calls between them, and Phase F put one more call there. `New` then searched the folder of the library and not of the app. No test in core could see it, because the tests are in the folder of the library. `New` now finds its caller, and `TestNewFindsTemplatesBesideCaller` calls it from another package.
   - The new test of the search order found an older fault. If the folder of the source is not on the machine, such as in a container, `New` gave an error and did not try `./templates`. The released core has this fault. It is repaired here.
@@ -276,15 +285,19 @@ The number in brackets is the decision. The letter is the phase. The code of the
   - `Validate` had an option type of its own, and could not get the functions of an app. It now takes the options of `New`.
   - `BenchmarkRecursiveRender`, `BenchmarkRecursiveUpdate` and `BenchmarkSpecificationCompliance` measured only a part of an update on `m2`, and all of it here. `RecursiveRender` looked 1.9 times slower for this reason. The comparison used a copy of the `m2` tests that does the same work.
   - Most of the extra allocations of an upload come from `Context.ConnectRequest` (#600). One upload copies its request three times, with 18 allocations, also if the app never asks for it.
+  - Go 1.27 prints a node with the delimiters of its own parse. Compile copies nodes from a text with private delimiters, so `Program.Text` had them. `New` reads the form fields and the action names from this text. No released core has the fault. The tests found it when they ran on Go 1.27.5 for the first time, and `composedText` repairs it.
+  - Only a metric read the structure hash of the page. The hash had 20 tests and 7 benchmarks of its own.
+  - The review of these changes found that `exampleapp.Compiled` is a copy by hand, and that no test compared it with Compile. `TestCompiledExample` does it now.
   - For the new functions, tinkerdown gets 6 lines and loses 11, with a file system in memory. handcar changes only in two test files.
 
 **Phase G: land it.** It starts when the owner says that work goes to GitHub again. M0b, M1, M2 and M1b must be in main first. Then these repos move to the new release:
-- [ ] A new app of the released lvt still compiles after the release of core. Three ways bring the new core into such an app, and its handlers call `Clone` and `ParseFiles`:
-  - The kits `single` and `simple` have `livetemplate latest` in `go.mod.tmpl`.
-  - `lvt gen auth` runs `go get github.com/livetemplate/lvt@latest`, and that lvt names a version of core. This also changes an app of the kit `multi`.
+- [ ] A new app of the released lvt still compiles after the release of core. Three ways bring the new core into such an app, and its generated pages call `Clone` and `ParseFiles`:
+  - The kits `single` and `simple` have `livetemplate latest` in `go.mod.tmpl`. Only the pages of `lvt gen resource`, `view` and `auth` call the two functions, so an app of `simple` still compiles.
+  - `lvt gen auth` runs `go get github.com/livetemplate/lvt@latest`, and that lvt names a version of core. So an app of the kit `multi` gets the new core after the next release of lvt, and not after the release of core. An older app gets it in the same way.
   - `go mod tidy` takes the latest `lvt/testing` and `lvt/components` for a generated app.
 
-  Before the core release, an lvt release must write its own version and the version of core at these three places. Or the owner accepts that an older lvt makes an app that does not compile, until the user updates lvt.
+  The owner decided the order (27): first core, then lvt on the same day. The new lvt writes its own version and the version of core at these three places. The pages of lvt v0.15.6 do not compile with the new core, until the user updates lvt.
+- [ ] The job `next-go` in `.github/workflows/test.yml` passes on GitHub. On 2026-12-24, `go test ./...` of core passes on this computer with Go 1.27.5 and 1.28rc1. The browser tests in `e2e/inspect` ran only with Go 1.26.
 - [ ] lvt and docs: `go.mod` names the new release. Until then, the tests of lvt with the tags `browser` and `http`, `lvtpb` and the docs example `update-readout` compile only with the local core.
 - [ ] handcar: `grep -rn 'index \$.KeyHint' templates` finds nothing, the five early returns are gone, and no HTML golden changed. `tmpl_render_golden_test.go` and `tmpl_update_test.go` make their updates with `NewPage`.
 - [ ] tinkerdown: `grep -n 'getComponentFuncs' internal/server/websocket.go` finds nothing. 10 connections compile a block one time. A broken block shows its error on the page. The two calls of `ExecuteUpdates` in that file use a `Page`.
@@ -314,10 +327,9 @@ The number in brackets is the decision. The letter is the phase. The code of the
 - `Handle` refuses a shared template that asks for the type of its value, such as `{{if eq (typ .) "app.User"}}{{.Name}}{{end}}`, when a call gives it another type. Go shows such a page, because it reads the name only for the correct type. No app has one.
 - A state method that gives a `reflect.Value`, and a function that takes one for `.`, do not get the same value as in Go.
 - Over HTTP, all tabs of one session share one server copy. M5 owns this.
-- In a record, `Slot.Place`, `Slot.Calls` and the `At` of a rule of Compile are texts such as `page.tmpl:2`, and `Slot.Source` can start with `after`. Each reader takes such a text apart again. Two slots can have one `ID`. These types become public with the release of Phase G, so the owner decides about their form before that.
+- Two slots can have one `ID`, when the rows of a list show different parts of the template. `Slot.Source` starts with `after` for the slot that holds the rest of a row, after an action that can end the row.
 - Five packages write or read the path of a slot (`2["3"].1`), each with its own code. M3b, which changes the forms of a list in a message, can give it one owner.
 - The boxes for Build, Retain and Merge in the tool show only the first list of a page. M4 replaces these views.
-- With components, the last page file with text is the page. Without components, two page files without a `{{define}}` give the first one. This is the old rule `f0`, and a component changes which file is the page, with no error.
 - A component library can have files only from an `embed.FS`, but a page can have them from each `fs.FS`.
 - lvt has its own list of the functions of core, in `internal/corefuncs`. A new function of core is an error in `lvt parse` until this list has it.
 - 13 docs examples copy their templates to the disk before `New`. `WithParseFS` makes this unnecessary.
@@ -336,7 +348,8 @@ func (p *Program) Update(data *Data, record bool) (Output, error) // the tree an
 func (t *Template) NewPage() *Page
 func (p *Page) Update(w io.Writer, state any, messages ...map[string]string) error
 
-type Slot struct { ID, Source, Place string; Calls []string } // "2[].1", "{{.Text}}", "page.tmpl:2"
+type Place struct { File string; Line int }
+type Slot struct { ID, Source string; Place Place; Calls []Place } // "2[].1", "{{.Text}}"
 type Check struct { OK bool; At string; Got, Want json.RawMessage; Follows string } // At: the slot of the first difference
 ```
 
@@ -352,7 +365,7 @@ In `Program`, `.lvt` becomes `$.Lvt`, `$` becomes `$.State`, and a method of the
 | b1 | the template can call itself | keep the call |
 | b2 | the call passes a value other than `.` or `$` | an empty value shows nothing |
 | b3 | none of these | write the body in place of the call |
-| f0 | no file has a `{{define}}` | the first page file with text is the page |
+| f0 | no page file has a `{{define}}` | the first page file with text is the page |
 | f1 | a file has a `{{define}}`, and a page file has text outside it | the last such page file is the page |
 | f2 | no page file has such text | the first `{{define}}` of the page files is the page |
 | d1 | there is no state, or a nil pointer | use an empty one |
@@ -391,8 +404,8 @@ For all other templates, each message is the same, byte for byte.
 ## Risks you would act on
 
 - **High: an app stops on an error that was an empty place before.** Act: the check of names in `Handle`, the search of all apps, and the owner's answer to decision 10.
-- **High: a new Go version changes how `text/template` writes.** Act: the probe in Compile stops the app at the start, and a CI job runs on the next Go version.
-- **Medium: a long list builds on one core now.** Rows were built in parallel from 256 rows. The trial was faster on all pages, for example 94 ms and not 109 ms for 10,000 rows. Act: the benchmark of Phase F, and stop for the owner if one page is slower. Result: no page is slower. With 8 cores, a chat of 10,000 messages takes 82 ms and took 108 ms, and `WideTableAction` takes 11.2 ms and took 15.0 ms. A document of 100 files with 500 lines takes 430 ms and took 514 ms.
+- **High: a new Go version changes how `text/template` writes.** Act: the probe in Compile stops the app at the start, and the CI job `next-go` runs all tests on the newest Go.
+- **Medium: a long list builds on one core now.** Rows were built in parallel from 256 rows. The trial was faster on all pages, for example 94 ms and not 109 ms for 10,000 rows. Act: the benchmark of Phase F, and stop for the owner if one page is slower. Result: no page is slower. With 8 cores, a chat of 10,000 messages takes 82 ms and took 108 ms, and `WideTableAction` takes 11.2 ms and took 15.0 ms. A chat of 1,000 messages takes 10.8 ms and took 14.0 ms. A document of 100 files with 500 lines takes 430 ms and took 514 ms.
 - **Medium: `New` and the first `Handle` compile.** With handcar's templates, `New` takes 315 ms and took 238 ms, and `New` with `Handle` takes 420 ms and took 229 ms. `m2` did a part of this work at the first update. From the start to the second update, handcar takes 450 ms and took 388 ms. This happens one time, when the app starts. Act: `TestOneProgramForEachType`.
 - **Medium: four branches stand on each other, and main moves.** Act: rebase at the start of each phase, and ask the owner about a release at the end of M3a.
 
@@ -406,7 +419,7 @@ For all other templates, each message is the same, byte for byte.
 6. alternative: replace it in one commit. because: the same method found faults in Phase B of M2.
 7. alternative: `New` only parses, and `Handle` finds each error. because: `tinkerdown validate` and tests call only `New`. alternative: compile again for each connection. because: it takes 85 ms for a large page.
 8. alternative: guess, as today. because: such a page gets no updates, and nobody sees why. No app has one.
-9. alternative: the argument, as in Go. because: handcar reads the page through `$` in 23 calls. alternative: today's two rules. because: no app uses the second one.
+9. alternative: the argument, as in Go. because: handcar reads the page through `$` in many templates. The trial changed 23 calls. alternative: today's two rules. because: no app uses the second one.
 10. alternative: an error only when that part runs. because: a wrong name in a hidden part is then found late. alternative: an empty place, as today. because: nobody sees it.
 11. alternative: real calls, and Go's rule for an empty value. because: pages of today change, and the messages need new rules. M3b can decide it.
 12. alternative: keep the map, and add calls with arguments. because: the map needs its own rules for fields, methods and names, 370 lines. alternative for `json:"-"`: an error at the start, as in the brief. because: the field works, and two features of handcar need it. alternative for `json` names: keep them. because: only tests of core use them. alternative for errors: an empty place and a log line. because: the same error in a nested value stops the page today.
@@ -424,3 +437,8 @@ For all other templates, each message is the same, byte for byte.
 24. alternative: open an editor. because: the tool can be on another machine.
 25. alternative: a request to be careful. because: a trial filled the memory two times on 2026-12-23, and each time the full session stopped.
 26. alternative: none considered.
+27. alternative: release M0b to M3a now. because: the owner wants no work on GitHub that is not useful yet. alternative: an lvt release with fixed versions before core. because: it is one more release, and lvt has no other users today.
+28. alternative: save new numbers and keep three copies. because: the copies cost 13 allocations in each upload, and no app needs them.
+29. alternative: one text. because: each reader must cut it, and the type becomes public with the release.
+30. alternative: keep both. because: one has the time of another metric, and the other one takes 7% of a small update.
+31. alternative: the last file wins with components. because: a component library must not change which file is the page. alternative: only the tests of `internal/parse` in the job. because: the other packages use Go internals too, and the full suite finds more.

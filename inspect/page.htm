@@ -485,7 +485,7 @@ const isList=sl=>/^\{\{range\b/.test(sl.source);
 /* The slots of the page, and all slots by ID. The rows of a list can show different actions in one slot.
    An update without a tree has no slots. */
 function slotsOf(q){const by=new Map();
-  for(const x of val(q.Slots)||[]){const sl={id:x.ID,source:short(x.Source),place:x.Place,calls:x.Calls||[]};by.set(sl.id,[...(by.get(sl.id)||[]),sl])}
+  for(const x of val(q.Slots)||[]){const sl={id:x.ID,source:short(x.Source),place:x.Place&&x.Place.File?x.Place:null,calls:x.Calls||[]};by.set(sl.id,[...(by.get(sl.id)||[]),sl])}
   return{by,top:[...by].filter(([id])=>/^\d+$/.test(id)).map(([,l])=>l[0])};}
 const short=t=>[...t].length>80?[...t].slice(0,80).join("")+"\u2026":t;
 
@@ -826,20 +826,21 @@ function appPage(html,role,u){if(html==null)return h("div",{class:"hole"},role==
 /* ---------- the template: its files and the rules of Compile ---------- */
 /* the file and line of an action. The button opens the file there. */
 const canOpen=u=>!!u.template&&(!T.templates||T.templates.some(t=>t.Name===u.template));
-const placeButton=(u,place)=>canOpen(u)?h("button",{class:"lk pl","data-place":place,on:()=>showTemplate(u,place)},place):h("span",{class:"pl"},place);
+const lineOf=p=>p.File+":"+p.Line;
+const placeButton=(u,p)=>canOpen(u)?h("button",{class:"lk pl","data-place":lineOf(p),on:()=>showTemplate(u,p)},lineOf(p)):h("span",{class:"pl"},lineOf(p));
 const placeOf=sl=>sl.place?[placeButton(cur,sl.place),sl.calls.length?h("span",{class:"by"},"called at ",[...sl.calls].reverse().map(c=>placeButton(cur,c))):null]:null;
-const placesOf=(u,at)=>[...new Map(slotsAt(u,at).map(sl=>[sl.place+sl.calls,sl])).values()].map(placeOf);
+const placesOf=(u,at)=>[...new Map(slotsAt(u,at).map(sl=>[JSON.stringify([sl.place,sl.calls]),sl])).values()].map(placeOf);
 async function showTemplate(u,place){
   const box=$("#template"),from=document.activeElement,put=(...kids)=>box.replaceChildren(h("div",{class:"top"},h("h2",{},"Template "+u.template),h("button",{class:"lk",on:()=>box.close()},"Close")),...add(h("div",{}),kids).childNodes);
   box.onclose=()=>{if(from&&from.isConnected)from.focus()};
   let t;try{t=T.templates?T.templates.find(x=>x.Name===u.template):await get("templates/"+encodeURIComponent(u.template))}catch(e){t=null}
   if(!t){put(h("p",{},"The app does not have the files of this template."));if(!box.open)box.showModal();return}
-  const[,name,line]=(place||"").match(/^(.*):(\d+)$/)||[];
+  const{File:name,Line:line}=place||{};
   const file=f=>keep("file-"+u.template+f.Name,f.Name===name||(t.Files||[]).length===1,h("details",{class:"raw","data-file":f.Name},h("summary",{},f.Name),
-    h("ol",{class:"file"},f.Text.split("\n").map((l,i)=>h("li",{"aria-current":f.Name===name&&i+1===+line?"true":null},l||" ")))));
+    h("ol",{class:"file"},f.Text.split("\n").map((l,i)=>h("li",{"aria-current":f.Name===name&&i+1===line?"true":null},l||" ")))));
   const lists=(T.compile?T.compile.ruleGroups:[]).map(g=>[g,(t.Rules||{})[g.id]||[]]).filter(([,l])=>l.length);
   put((t.Files||[]).map(file),lists.length?h("h3",{},"How Compile read these files"):null,lists.map(([g,l])=>h("div",{class:"grp"},h("p",{},h("b",{},g.title)),l.map(d=>{const q=g.rules.find(x=>x.id===d.Rule);
-    return h("div",{class:"cr"},d.At==="Page"?h("span",{class:"pl"},"the page"):placeButton(u,d.At),h("span",{},q?stop(q.when)+" "+stop(cap(q.then))+" ":"",q&&q.when===d.Because.replace(/\.$/,"")?null:h("span",{class:"soft"},stop(d.Because))),codeLink(toCode(d.Code)))}))));
+    return h("div",{class:"cr"},d.Place?placeButton(u,d.Place):h("span",{class:"pl"},"the page"),h("span",{},q?stop(q.when)+" "+stop(cap(q.then))+" ":"",q&&q.when===d.Because.replace(/\.$/,"")?null:h("span",{class:"soft"},stop(d.Because))),codeLink(toCode(d.Code)))}))));
   if(!box.open)box.showModal();
   const at=box.querySelector("[aria-current]");if(at){at.closest("details").open=true;at.scrollIntoView({block:"center"})}else box.scrollTop=0}
 

@@ -15,6 +15,9 @@ import (
 // readPage reads the files of the page, or takes its text. caller is the Go file
 // that called New.
 func (c *Config) readPage(name, caller string) ([]parse.Source, error) {
+	if c.TemplateFS != nil && len(c.TemplateFiles) > 0 {
+		return nil, errors.New("WithParseFS cannot be used with WithParseFiles")
+	}
 	if c.TemplateText != nil {
 		if c.TemplateFS != nil || len(c.TemplateFiles) > 0 {
 			return nil, errors.New("WithParseText cannot be used with WithParseFiles or WithParseFS")

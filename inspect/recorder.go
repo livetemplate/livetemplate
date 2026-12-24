@@ -164,7 +164,7 @@ func (r *Record) weight() int {
 	}
 	if r.Slots.Value != nil {
 		for _, s := range *r.Slots.Value {
-			n += 100 + len(s.ID) + len(s.Source) + len(s.Place)
+			n += 100 + len(s.ID) + len(s.Source) + len(s.Place.File)
 		}
 	}
 	for _, s := range r.Stages {

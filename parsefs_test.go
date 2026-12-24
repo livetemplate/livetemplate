@@ -43,8 +43,7 @@ func TestParseFS_RendersSameAsParseFiles(t *testing.T) {
 	}
 }
 
-// TestWithParseFS_ViaNew exercises the New() precedence wiring: WithParseFS parses
-// straight from the embed.FS, no temp-file staging.
+// TestWithParseFS_ViaNew parses straight from the embed.FS, no temp-file staging.
 func TestWithParseFS_ViaNew(t *testing.T) {
 	tmpl := Must(New("app", WithParseFS(parseFSTestData, "testdata/simple.html")))
 	out := renderNormalized(t, tmpl, map[string]interface{}{"Title": "Embedded", "Content": "works"})
@@ -52,22 +51,6 @@ func TestWithParseFS_ViaNew(t *testing.T) {
 		if !strings.Contains(out, want) {
 			t.Errorf("output missing %q, got: %s", want, out)
 		}
-	}
-}
-
-// TestWithParseFS_PrecedenceOverParseFiles verifies WithParseFS wins when both it
-// and WithParseFiles are configured.
-func TestWithParseFS_PrecedenceOverParseFiles(t *testing.T) {
-	fsys := fstest.MapFS{
-		"tpl/main.html": &fstest.MapFile{Data: []byte(`<div>from-fs {{.V}}</div>`)},
-	}
-	tmpl := Must(New("app",
-		WithParseFiles("testdata/simple.html"),
-		WithParseFS(fsys, "tpl/*.html"),
-	))
-	out := renderNormalized(t, tmpl, map[string]interface{}{"V": "value"})
-	if !strings.Contains(out, "from-fs value") {
-		t.Errorf("expected the fs.FS template to win, got: %s", out)
 	}
 }
 

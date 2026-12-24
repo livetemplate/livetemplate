@@ -75,7 +75,10 @@ Browser-based chromedp E2E tests are maintained in the lvt repository:
 
 ### Running Tests
 ```bash
-# Run all tests
+# Run all tests, the root package in parts at the same time
+scripts/test.sh
+
+# Run all tests without the script
 go test -v ./...
 
 # Run specific test categories
@@ -166,21 +169,11 @@ func ownHTMLChanged(oldNode, newNode *TreeNode) bool {
 
 `ownHTMLChanged` looks only at the node itself. A change further down is found in its own slot, so an `{{if}}` that changes deep in the page does not send every ancestor again. For two lists, `rowHTMLChanged` compares the statics of the rows. If they differ, the server sends the full list.
 
-**Fingerprints** are FNV-1a hashes of the static structure. `HTMLChanged` compares the structure fingerprints of the two root nodes for the metric `livetemplate_fingerprint_mismatches_total`. They do not decide what the server sends. A second hash, `CalculateStaticsFingerprint`, finds a list row whose shape changed.
-
-**What gets fingerprinted** (`internal/build/fingerprint.go`):
-- Statics arrays (the HTML template parts between dynamic slots)
-- Dynamic key positions (e.g., "there's a dynamic at position 0, 1, 2")
-- Nested TreeNode structure (recursively)
-- Range statics (item template structure)
-- NOT dynamic values — two trees with identical structure but different content produce the same fingerprint
+**Most lists** keep only a key and a hash for each row: the lists whose rows have one shape and no list inside. `CalculateStaticsFingerprint` (`internal/build/fingerprint.go`) hashes the static HTML of a row, so that Retain and Diff find a row whose shape changed.
 
 **Key functions**:
-- `CalculateStructureFingerprint(tree)` — Computes FNV-1a 128-bit truncated to 64 bits (16 hex chars) of static structure (`internal/build/fingerprint.go`)
-- `TreeNode.GetStructureFingerprint()` — Lazy-computes and caches fingerprint on first access (`internal/build/types.go`)
 - `Compare(oldTree, newTree)` — Returns the slots that differ (`internal/diff/compare.go`)
 - `ownHTMLChanged(oldNode, newNode)` — Returns true if the client needs the statics of a nested node again (`internal/diff/compare.go`)
-- `HTMLChanged(oldTree, newTree)` — Returns true if static HTML changed, at any depth but not inside the rows of a list (`internal/diff/compare.go`)
 - `compareList(oldNode, newNode)` — Returns the range operations, or `false` when the client needs the full list (`internal/diff/list.go`)
 
 ### Wrapper ID Injection
@@ -273,8 +266,8 @@ The TypeScript client is maintained in a separate repository at `github.com/live
 ## Performance Considerations
 
 1. **Build and Diff**: each grows with the size of the page, not with the size of the change
-2. **Memory**: Trees are kept in memory for diffing. Of a long list, the server keeps a key and a hash for each row
-3. **Fingerprinting**: FNV-1a hashing for change detection
+2. **Memory**: Trees are kept in memory for diffing. Of most lists, the server keeps only a key and a hash for each row
+3. **Row hashes**: FNV-1a, one for each row of such a list
 4. **Row keys**: a hash for each row without a key attribute. `data-key` is cheaper, and the key stays when a value changes
 
 ## Security Notes

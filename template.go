@@ -99,7 +99,7 @@ type Config struct {
 	LoadingDisabled        bool                                // Disables automatic loading indicator on page load
 	StaticPage             bool                                // WithStaticPage: Execute renders plain HTML, with no live wrapper
 	TemplateFiles          []string                            // If set, overrides auto-discovery
-	TemplateFS             fs.FS                               // If set (WithParseFS), templates are parsed from this fs.FS; takes precedence over TemplateFiles and auto-discovery
+	TemplateFS             fs.FS                               // If set (WithParseFS), templates are parsed from this fs.FS; overrides auto-discovery, and TemplateFiles must be empty
 	TemplateFSPatterns     []string                            // Glob patterns matched against TemplateFS
 	TemplateText           *string                             // WithParseText: the page itself; no file is read for it
 	TemplateFuncs          template.FuncMap                    // WithFuncs: the functions that the templates can call
@@ -310,14 +310,14 @@ func WithFuncs(funcs template.FuncMap) Option {
 // its templates embedded in the binary without staging them to a temp directory
 // first.
 //
-// It takes precedence over WithParseFiles and auto-discovery. The first
-// matched file is the page, and the others give {{define}} blocks that it can call
-// (see "Which file is the page" at [New]). fs.Glob returns the files in the order
-// of their names, so give each file its own pattern when the order matters. A file
-// that two patterns match is read twice.
+// It overrides auto-discovery, and New returns an error if the app also uses
+// WithParseFiles. The first matched file is the page, and the others give
+// {{define}} blocks that it can call (see "Which file is the page" at [New]).
+// fs.Glob returns the files in the order of their names, so give each file its own
+// pattern when the order matters. A file that two patterns match is read twice.
 //
 // Because it bypasses auto-discovery, WithTemplateBaseDir and
-// WithIgnoreTemplateDirs have no effect when WithParseFS wins.
+// WithIgnoreTemplateDirs have no effect with it.
 //
 // Example:
 //
@@ -1026,8 +1026,9 @@ func normalizeScheme(v string) string {
 // # Which file is the page
 //
 // With more than one file, the first file is the page, and the others give
-// {{define}} blocks that it can call. If a file has {{define}} blocks and more than
-// one file has text outside them, the page is the last file with such text.
+// {{define}} blocks that it can call. If one of these files has {{define}} blocks
+// and more than one has text outside them, the page is the last file with such
+// text. The files of a component library do not count.
 //
 // # Options
 //

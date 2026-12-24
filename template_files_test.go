@@ -65,7 +65,7 @@ func TestFuncsWithOneName(t *testing.T) {
 }
 
 // TestWithParseText: the text is the page, and it can call a component. New reads
-// no other file, and stops if the app gives files too.
+// no other file.
 func TestWithParseText(t *testing.T) {
 	if got := pageOf(t, WithParseText(`{{template "test:button:v1"}}`), WithComponentTemplates(componentSet())); !strings.Contains(got, "Click me") {
 		t.Errorf("the page has no component: %q", got)
@@ -73,12 +73,39 @@ func TestWithParseText(t *testing.T) {
 	if got := pageOf(t, WithParseText("")); got != "" {
 		t.Errorf("the page of an empty text is %q", got)
 	}
-	file := fstest.MapFS{"page.tmpl": {Data: []byte("<p></p>")}}
-	for name, opt := range map[string]Option{"WithParseFiles": WithParseFiles("testdata/simple.html"), "WithParseFS": WithParseFS(file, "page.tmpl")} {
-		for _, opts := range [][]Option{{opt, WithParseText("<p></p>")}, {WithParseText("<p></p>"), opt}} {
-			if _, err := New("page", opts...); err == nil || !strings.Contains(err.Error(), "WithParseText cannot be used with") {
-				t.Errorf("with %s, New gives %v", name, err)
+}
+
+// TestOneSourceOfThePage: New stops if the app gives the page in two ways.
+func TestOneSourceOfThePage(t *testing.T) {
+	text := WithParseText("<p></p>")
+	files := WithParseFiles("testdata/simple.html")
+	fsys := WithParseFS(fstest.MapFS{"page.tmpl": {Data: []byte("<p></p>")}}, "page.tmpl")
+	for _, c := range []struct {
+		a, b Option
+		want string
+	}{
+		{text, files, "WithParseText cannot be used with"},
+		{text, fsys, "WithParseText cannot be used with"},
+		{files, fsys, "WithParseFS cannot be used with"},
+	} {
+		for _, opts := range [][]Option{{c.a, c.b}, {c.b, c.a}} {
+			if _, err := New("page", opts...); err == nil || !strings.Contains(err.Error(), c.want) {
+				t.Errorf("New gives %v, want %q", err, c.want)
 			}
+		}
+	}
+}
+
+// TestFirstFileIsThePage: a component library does not change which of two page
+// files is the page.
+func TestFirstFileIsThePage(t *testing.T) {
+	button := `{{template "test:button:v1"}}`
+	for _, files := range []fstest.MapFS{
+		{"a.tmpl": {Data: []byte("<p>first</p>")}, "b.tmpl": {Data: []byte("<p>last</p>")}},
+		{"a.tmpl": {Data: []byte("<p>first</p>" + button)}, "b.tmpl": {Data: []byte("<p>last</p>" + button)}},
+	} {
+		if got := pageOf(t, WithParseFS(files, "*.tmpl"), WithComponentTemplates(componentSet())); !strings.Contains(got, "first") {
+			t.Errorf("the page is %q", got)
 		}
 	}
 }

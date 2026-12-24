@@ -110,9 +110,9 @@ func (s *shape) slot(from *Origin) {
 }
 
 // Compile makes the program of a page. The page is the last file of page that
-// has text outside {{define}}, or else the first {{define}}. If no file has a
-// {{define}}, it is the first file with text. parts are files
-// with {{define}} blocks that the page can call.
+// has text outside {{define}}, or else the first {{define}}. If no file of page
+// has a {{define}}, it is the first one with text. parts are files with {{define}}
+// blocks that the page can call.
 func Compile(name string, parts, page []Source, opts Options) (*Program, error) {
 	if err := probe(); err != nil {
 		return nil, err

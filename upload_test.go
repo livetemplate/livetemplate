@@ -542,6 +542,7 @@ func TestHandle_TempFileManagerInitialized_WithUploadConfig(t *testing.T) {
 // create a temp file manager (and therefore must not fail at startup on a
 // read-only working directory — the deploy-time failure that motivated #447).
 func TestHandle_NoTempFileManager_ForNonVolumeModes(t *testing.T) {
+	t.Chdir(t.TempDir()) // for .uploads
 	cases := []struct {
 		name     string
 		config   UploadConfig
@@ -577,9 +578,6 @@ func TestHandle_NoTempFileManager_ForNonVolumeModes(t *testing.T) {
 		t.Errorf("non-upload action: expected handled=false,nil err; got %v,%v", handled, err)
 	}
 
-	if err := os.RemoveAll(".uploads"); err != nil {
-		t.Logf("cleanup .uploads failed: %v", err)
-	}
 }
 
 type uploadCompleteNoBroadcastState struct {
@@ -729,6 +727,7 @@ func (c *multipartUploadController) UpdateProfile(state multipartUploadState, ct
 }
 
 func TestHTTPMultipartUpload_FilesAvailableInAction(t *testing.T) {
+	t.Chdir(t.TempDir()) // for .uploads
 	tmpl, err := New("test", WithUpload("avatar", UploadConfig{
 		Accept:      []string{"image/png"},
 		MaxFileSize: 5 * 1024 * 1024,
@@ -742,13 +741,6 @@ func TestHTTPMultipartUpload_FilesAvailableInAction(t *testing.T) {
 	handler := tmpl.Handle(ctrl, AsState(&multipartUploadState{}))
 	server := httptest.NewServer(handler)
 	defer server.Close()
-
-	// Clean up temp uploads after test
-	defer func() {
-		if err := os.RemoveAll(".uploads"); err != nil {
-			t.Logf("cleanup .uploads failed: %v", err)
-		}
-	}()
 
 	// GET first to establish session
 	resp, err := http.Get(server.URL + "/")

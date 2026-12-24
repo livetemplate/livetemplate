@@ -32,7 +32,7 @@ func TestPrometheusExporter_WriteMetrics(t *testing.T) {
 	metrics.ActionProcessed(time.Millisecond)
 	metrics.TemplateExecuted(10 * time.Millisecond)
 	metrics.TemplateExecuted(20 * time.Millisecond)
-	metrics.TreeBuilt(5 * time.Millisecond)
+	metrics.TreeBuilt()
 	metrics.TreeDiffed(3 * time.Millisecond)
 	metrics.PublishSent()
 	metrics.ErrorEncountered()
@@ -68,7 +68,6 @@ func TestPrometheusExporter_WriteMetrics(t *testing.T) {
 		"livetemplate_publishes_sent_total",
 		"livetemplate_errors_total",
 		"livetemplate_template_duration_seconds",
-		"livetemplate_build_duration_seconds",
 		"livetemplate_diff_duration_seconds",
 		"livetemplate_action_duration_seconds",
 	}

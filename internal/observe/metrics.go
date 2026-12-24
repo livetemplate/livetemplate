@@ -29,10 +29,9 @@ type Metrics struct {
 	wsWriteErrors      atomic.Int64 // Total count of WebSocket write errors
 	wsDispatchDropped  atomic.Int64 // Total count of publish dispatch drops (channel full)
 
-	// Wire format metrics (fingerprint-based diff tracking)
-	fullTreeSends         atomic.Int64 // Total sends with statics (structure changed or first render)
-	dynamicsOnlySends     atomic.Int64 // Total sends without statics (structure unchanged)
-	fingerprintMismatches atomic.Int64 // Total fingerprint mismatches (structure changes detected)
+	// Wire format metrics
+	fullTreeSends     atomic.Int64 // Total sends with statics (structure changed or first render)
+	dynamicsOnlySends atomic.Int64 // Total sends without statics (structure unchanged)
 
 	// Gauges (atomic for thread safety)
 	activeConnections atomic.Int64
@@ -43,7 +42,6 @@ type Metrics struct {
 
 	// Histograms (track duration distributions)
 	templateDurations *DurationHistogram
-	buildDurations    *DurationHistogram
 	diffDurations     *DurationHistogram
 	actionDurations   *DurationHistogram
 
@@ -56,7 +54,6 @@ func NewMetrics(logger *slog.Logger) *Metrics {
 	return &Metrics{
 		logger:             logger,
 		templateDurations:  NewDurationHistogram(),
-		buildDurations:     NewDurationHistogram(),
 		diffDurations:      NewDurationHistogram(),
 		actionDurations:    NewDurationHistogram(),
 		updatePayloadBytes: NewSizeHistogram(),
@@ -92,13 +89,13 @@ func (m *Metrics) TemplateExecuted(duration time.Duration) {
 	m.templateDurations.Record(duration)
 }
 
-// TreeBuilt records tree building.
-func (m *Metrics) TreeBuilt(duration time.Duration) {
+// TreeBuilt counts the trees. TemplateExecuted has the time, because one run of
+// the template also makes the tree.
+func (m *Metrics) TreeBuilt() {
 	if m == nil {
 		return
 	}
 	m.treesBuilt.Add(1)
-	m.buildDurations.Record(duration)
 }
 
 // TreeDiffed records tree diffing.
@@ -200,14 +197,6 @@ func (m *Metrics) DynamicsOnlySent() {
 	m.dynamicsOnlySends.Add(1)
 }
 
-// FingerprintMismatch records when a structure change is detected via fingerprint comparison.
-func (m *Metrics) FingerprintMismatch() {
-	if m == nil {
-		return
-	}
-	m.fingerprintMismatches.Add(1)
-}
-
 // UpdatePayloadSent records the size of an update payload sent to the client.
 func (m *Metrics) UpdatePayloadSent(sizeBytes int) {
 	if m == nil {
@@ -243,10 +232,9 @@ func (m *Metrics) emit() {
 		"ws_slow_client_closes", m.wsSlowClientCloses.Load(),
 		"ws_write_errors", m.wsWriteErrors.Load(),
 
-		// Wire format counters (fingerprint-based diff tracking)
+		// Wire format counters
 		"full_tree_sends", m.fullTreeSends.Load(),
 		"dynamics_only_sends", m.dynamicsOnlySends.Load(),
-		"fingerprint_mismatches", m.fingerprintMismatches.Load(),
 
 		// Gauges
 		"active_connections", m.activeConnections.Load(),
@@ -257,10 +245,6 @@ func (m *Metrics) emit() {
 		"template_p50_ms", m.templateDurations.Percentile(50),
 		"template_p95_ms", m.templateDurations.Percentile(95),
 		"template_p99_ms", m.templateDurations.Percentile(99),
-
-		// Histogram percentiles (tree building)
-		"build_p50_ms", m.buildDurations.Percentile(50),
-		"build_p95_ms", m.buildDurations.Percentile(95),
 
 		// Histogram percentiles (tree diffing)
 		"diff_p50_ms", m.diffDurations.Percentile(50),

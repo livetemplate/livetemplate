@@ -300,7 +300,8 @@ func (c *Context) BindAndValidate(v interface{}, validate *validator.Validate) e
 // WebSocket connection (Mount on connect, actions, remounts, server and
 // peer actions), that connection's upgrade request. It is for what only
 // the request knows, such as the client's address, its headers and its
-// cookies. Treat it as read-only. Its body is empty, and on a WebSocket
+// cookies. Treat it as read-only: all actions of an HTTP request share one
+// copy. Its body and its form are empty, and on a WebSocket
 // its cookies are as they were when the connection opened. A peer action
 // sees the request of the connection it runs on, not the sender's. Over
 // the WebSocket its Context() is not the request's: use the action's ctx.

@@ -210,13 +210,12 @@ func TestMemorySessionStore_Cleanup(t *testing.T) {
 		t.Fatal("group-1 should exist")
 	}
 
-	// Wait for TTL to expire plus two cleanup intervals (to ensure cleanup ran)
-	time.Sleep(ttl + 2*cleanupInterval + 50*time.Millisecond)
-
-	// Verify sessions are cleaned up
-	groups := store.List(context.Background())
-	if len(groups) != 0 {
-		t.Errorf("Expected 0 groups after cleanup, got %d", len(groups))
+	deadline := time.Now().Add(5 * time.Second)
+	for len(store.List(context.Background())) != 0 {
+		if time.Now().After(deadline) {
+			t.Fatalf("5s after a TTL of %v, the store has %d groups, want 0", ttl, len(store.List(context.Background())))
+		}
+		time.Sleep(cleanupInterval)
 	}
 }
 

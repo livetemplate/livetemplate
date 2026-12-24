@@ -82,7 +82,7 @@ These files are the package `livetemplate`, which an app imports.
 | `internal/context/data.go` | `Data`: the state and the `lvt` helpers of one update |
 | `internal/context/context.go` | The `lvt` helpers: errors, flash messages and uploads |
 | `internal/build/types.go` | `TreeNode`, and how it becomes JSON |
-| `internal/build/fingerprint.go` | Hashes of the static HTML of a tree |
+| `internal/build/fingerprint.go` | A hash of the static HTML of a row, to find a row whose shape changed |
 | `internal/build/wrapper.go` | The random ID of the `<div>` around the live part |
 | `internal/diff/compare.go` | `Compare`: the slots that changed |
 | `internal/diff/list.go` | The operations of a list |

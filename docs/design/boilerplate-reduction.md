@@ -77,8 +77,8 @@ var tmplFS embed.FS
 tmpl := livetemplate.Must(livetemplate.New("app", livetemplate.WithParseFS(tmplFS, "templates/*.tmpl")))
 ```
 
-Precedence (mirrors the existing `WithParseFiles`-overrides-auto-discovery rule):
-`WithParseFS` > `WithParseFiles` > auto-discovery. The first matched file is the main
+`WithParseFS` overrides auto-discovery, as `WithParseFiles` does. `New` returns an error for an app
+that uses both. The first matched file is the main
 template; the rest parse into the same set for composition.
 
 #### A2. `context.Background()` in actions discards request cancellation — document `ctx`

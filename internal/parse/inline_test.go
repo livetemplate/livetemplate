@@ -87,8 +87,8 @@ func TestCallThatSetsVariable(t *testing.T) {
 	}
 }
 
-// TestWhichFileIsThePage: the first file, but with a {{define}} in a file, the last
-// one that has text outside it.
+// TestWhichFileIsThePage: the first file, but with a {{define}} in a page file, the
+// last one that has text outside it. Other files do not change this.
 func TestWhichFileIsThePage(t *testing.T) {
 	for _, c := range []struct {
 		parts, files []string
@@ -99,7 +99,9 @@ func TestWhichFileIsThePage(t *testing.T) {
 		{nil, []string{`A{{template "x"}}`, `{{define "x"}}X{{end}}`}, "AX"},
 		{nil, []string{`{{define "x"}}X{{end}}`, `B{{template "x"}}`}, "BX"},
 		{nil, []string{`{{define "x"}}X{{end}}A`, `{{define "y"}}Y{{end}}B`}, "B"},
-		{[]string{`{{define "x"}}X{{end}}`}, []string{`A`, `B`}, "B"},
+		{[]string{`{{define "x"}}X{{end}}`}, []string{`A`, `B`}, "A"},
+		{[]string{`{{define "x"}}X{{end}}`}, []string{`A{{template "x"}}`, `B{{template "x"}}`}, "AX"},
+		{[]string{`{{define "x"}}X{{end}}`}, []string{`A{{define "x"}}{{end}}`, `B`}, "B"},
 	} {
 		sources := func(texts []string) (out []Source) {
 			for i, text := range texts {

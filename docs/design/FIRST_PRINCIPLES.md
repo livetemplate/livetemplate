@@ -149,7 +149,6 @@
 - Tree generation: O(n) where n = template size
 - Diff computation: O(m) where m = changed nodes
 - Update size: < 10% of full render (50-90% reduction typical)
-- Fingerprint comparison: O(1)
 - Range operations: Affect only changed items, never full list
 
 ## When to Update This Document

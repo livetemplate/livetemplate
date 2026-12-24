@@ -151,7 +151,7 @@ fi
 
 # Step 3: Run all Go tests with increased timeout for slow e2e tests
 echo "🧪 Running Go tests..."
-if GOWORK=off go test -v ./... -timeout=300s; then
+if bash scripts/test.sh; then
     echo "✅ All Go tests passed"
 else
     echo "❌ Go tests failed - commit blocked"

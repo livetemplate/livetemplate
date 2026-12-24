@@ -39,10 +39,12 @@ type donors struct {
 	action   parse.ActionNode
 }
 
+// The delimiters of the nodes to copy.
+const left, right = "\x00lvt{", "}lvt\x00"
+
 // newFile makes the nodes to copy. With these delimiters the parser reads the text
 // of the file as one text, and only the {{with}} after it as an action.
 func newFile(src Source) *file {
-	const left, right = "\x00lvt{", "}lvt\x00"
 	t := parse.New(src.Name)
 	if _, err := t.Parse(src.Text+left+`with ($.A "B").C`+right+left+".D"+right+left+"end"+right, left, right, map[string]*parse.Tree{}); err != nil {
 		panic(err)
@@ -116,6 +118,7 @@ type composer struct {
 func compose(name string, parts, page []Source, funcs template.FuncMap) (*composer, define, error) {
 	c := &composer{defs: map[string]define{}, cycles: map[string]bool{}}
 	var root, first, firstMain define
+	defines := false // a page file has a {{define}}
 	for i, src := range slices.Concat(parts, page) {
 		text, err := stripComments(src)
 		if err != nil {
@@ -134,6 +137,7 @@ func compose(name string, parts, page []Source, funcs template.FuncMap) (*compos
 			if main {
 				defName = name
 			}
+			defines = defines || i >= len(parts) && !main
 			empty := parse.IsEmptyTree(d.Root)
 			if old, ok := c.defs[defName]; ok && empty {
 				continue
@@ -156,9 +160,10 @@ func compose(name string, parts, page []Source, funcs template.FuncMap) (*compos
 			first = firstHere
 		}
 	}
-	if len(c.defs) == 1 && firstMain.Tree != nil && len(calls(root.Root)) == 0 {
+	isFile := func(called string) bool { return called == name || c.defs[called].Tree == nil }
+	if !defines && firstMain.Tree != nil && !slices.ContainsFunc(calls(root.Root), isFile) {
 		root, c.defs[name] = firstMain, firstMain
-		c.chose = decide("f0", "No file has a {{define}}.")
+		c.chose = decide("f0", "No page file has a {{define}}.")
 	} else if root.Tree == nil && first.Tree != nil {
 		root = c.defs[first.Name]
 		c.chose = decide("f2", "No page file has text outside {{define}}, and %q is the first {{define}}.", first.Name)
@@ -353,12 +358,13 @@ func (c *composer) called(list *parse.ListNode, made *composed) (map[string]*par
 	return bodies, nil
 }
 
-// composedText writes a composed page as one template text.
+// composedText writes a composed page as one template text. Since Go 1.27 a node
+// prints the delimiters of its own parse, and those of a copied node are not {{ }}.
 func composedText(page *parse.ListNode, called map[string]*parse.ListNode) string {
 	var b strings.Builder
 	b.WriteString(page.String())
 	for _, name := range slices.Sorted(maps.Keys(called)) {
 		b.WriteString("{{define " + strconv.Quote(name) + "}}" + called[name].String() + "{{end}}")
 	}
-	return b.String()
+	return strings.NewReplacer(left, "{{", right, "}}").Replace(b.String())
 }

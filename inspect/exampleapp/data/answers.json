@@ -14,43 +14,64 @@
     {
      "ID": "0",
      "Source": "{{.Title}}",
-     "Place": "page.tmpl:2",
+     "Place": {
+      "File": "page.tmpl",
+      "Line": 2
+     },
      "Calls": null
     },
     {
      "ID": "1",
      "Source": "{{len .Todos}}",
-     "Place": "page.tmpl:2",
+     "Place": {
+      "File": "page.tmpl",
+      "Line": 2
+     },
      "Calls": null
     },
     {
      "ID": "2",
      "Source": "{{range .Todos}}",
-     "Place": "page.tmpl:2",
+     "Place": {
+      "File": "page.tmpl",
+      "Line": 2
+     },
      "Calls": null
     },
     {
      "ID": "2[].0",
      "Source": "{{.ID}}",
-     "Place": "page.tmpl:2",
+     "Place": {
+      "File": "page.tmpl",
+      "Line": 2
+     },
      "Calls": null
     },
     {
      "ID": "2[].1",
      "Source": "{{.ID}}",
-     "Place": "page.tmpl:2",
+     "Place": {
+      "File": "page.tmpl",
+      "Line": 2
+     },
      "Calls": null
     },
     {
      "ID": "2[].2",
      "Source": "{{.Text}}",
-     "Place": "page.tmpl:2",
+     "Place": {
+      "File": "page.tmpl",
+      "Line": 2
+     },
      "Calls": null
     },
     {
      "ID": "2[].3",
      "Source": "{{if .Done}}",
-     "Place": "page.tmpl:2",
+     "Place": {
+      "File": "page.tmpl",
+      "Line": 2
+     },
      "Calls": null
     }
    ]
@@ -582,43 +603,64 @@
     {
      "ID": "0",
      "Source": "{{.Title}}",
-     "Place": "page.tmpl:2",
+     "Place": {
+      "File": "page.tmpl",
+      "Line": 2
+     },
      "Calls": null
     },
     {
      "ID": "1",
      "Source": "{{len .Todos}}",
-     "Place": "page.tmpl:2",
+     "Place": {
+      "File": "page.tmpl",
+      "Line": 2
+     },
      "Calls": null
     },
     {
      "ID": "2",
      "Source": "{{range .Todos}}",
-     "Place": "page.tmpl:2",
+     "Place": {
+      "File": "page.tmpl",
+      "Line": 2
+     },
      "Calls": null
     },
     {
      "ID": "2[].0",
      "Source": "{{.ID}}",
-     "Place": "page.tmpl:2",
+     "Place": {
+      "File": "page.tmpl",
+      "Line": 2
+     },
      "Calls": null
     },
     {
      "ID": "2[].1",
      "Source": "{{.ID}}",
-     "Place": "page.tmpl:2",
+     "Place": {
+      "File": "page.tmpl",
+      "Line": 2
+     },
      "Calls": null
     },
     {
      "ID": "2[].2",
      "Source": "{{.Text}}",
-     "Place": "page.tmpl:2",
+     "Place": {
+      "File": "page.tmpl",
+      "Line": 2
+     },
      "Calls": null
     },
     {
      "ID": "2[].3",
      "Source": "{{if .Done}}",
-     "Place": "page.tmpl:2",
+     "Place": {
+      "File": "page.tmpl",
+      "Line": 2
+     },
      "Calls": null
     }
    ]
@@ -1269,43 +1311,64 @@
     {
      "ID": "0",
      "Source": "{{.Title}}",
-     "Place": "page.tmpl:2",
+     "Place": {
+      "File": "page.tmpl",
+      "Line": 2
+     },
      "Calls": null
     },
     {
      "ID": "1",
      "Source": "{{len .Todos}}",
-     "Place": "page.tmpl:2",
+     "Place": {
+      "File": "page.tmpl",
+      "Line": 2
+     },
      "Calls": null
     },
     {
      "ID": "2",
      "Source": "{{range .Todos}}",
-     "Place": "page.tmpl:2",
+     "Place": {
+      "File": "page.tmpl",
+      "Line": 2
+     },
      "Calls": null
     },
     {
      "ID": "2[].0",
      "Source": "{{.ID}}",
-     "Place": "page.tmpl:2",
+     "Place": {
+      "File": "page.tmpl",
+      "Line": 2
+     },
      "Calls": null
     },
     {
      "ID": "2[].1",
      "Source": "{{.ID}}",
-     "Place": "page.tmpl:2",
+     "Place": {
+      "File": "page.tmpl",
+      "Line": 2
+     },
      "Calls": null
     },
     {
      "ID": "2[].2",
      "Source": "{{.Text}}",
-     "Place": "page.tmpl:2",
+     "Place": {
+      "File": "page.tmpl",
+      "Line": 2
+     },
      "Calls": null
     },
     {
      "ID": "2[].3",
      "Source": "{{if .Done}}",
-     "Place": "page.tmpl:2",
+     "Place": {
+      "File": "page.tmpl",
+      "Line": 2
+     },
      "Calls": null
     }
    ]
@@ -1981,43 +2044,64 @@
     {
      "ID": "0",
      "Source": "{{.Title}}",
-     "Place": "page.tmpl:2",
+     "Place": {
+      "File": "page.tmpl",
+      "Line": 2
+     },
      "Calls": null
     },
     {
      "ID": "1",
      "Source": "{{len .Todos}}",
-     "Place": "page.tmpl:2",
+     "Place": {
+      "File": "page.tmpl",
+      "Line": 2
+     },
      "Calls": null
     },
     {
      "ID": "2",
      "Source": "{{range .Todos}}",
-     "Place": "page.tmpl:2",
+     "Place": {
+      "File": "page.tmpl",
+      "Line": 2
+     },
      "Calls": null
     },
     {
      "ID": "2[].0",
      "Source": "{{.ID}}",
-     "Place": "page.tmpl:2",
+     "Place": {
+      "File": "page.tmpl",
+      "Line": 2
+     },
      "Calls": null
     },
     {
      "ID": "2[].1",
      "Source": "{{.ID}}",
-     "Place": "page.tmpl:2",
+     "Place": {
+      "File": "page.tmpl",
+      "Line": 2
+     },
      "Calls": null
     },
     {
      "ID": "2[].2",
      "Source": "{{.Text}}",
-     "Place": "page.tmpl:2",
+     "Place": {
+      "File": "page.tmpl",
+      "Line": 2
+     },
      "Calls": null
     },
     {
      "ID": "2[].3",
      "Source": "{{if .Done}}",
-     "Place": "page.tmpl:2",
+     "Place": {
+      "File": "page.tmpl",
+      "Line": 2
+     },
      "Calls": null
     }
    ]
@@ -2684,19 +2768,28 @@
     {
      "ID": "0",
      "Source": "{{.Title}}",
-     "Place": "page.tmpl:2",
+     "Place": {
+      "File": "page.tmpl",
+      "Line": 2
+     },
      "Calls": null
     },
     {
      "ID": "1",
      "Source": "{{len .Todos}}",
-     "Place": "page.tmpl:2",
+     "Place": {
+      "File": "page.tmpl",
+      "Line": 2
+     },
      "Calls": null
     },
     {
      "ID": "2",
      "Source": "{{range .Todos}}",
-     "Place": "page.tmpl:2",
+     "Place": {
+      "File": "page.tmpl",
+      "Line": 2
+     },
      "Calls": null
     }
    ]

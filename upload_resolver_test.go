@@ -5,7 +5,6 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"sync/atomic"
 	"testing"
 )
@@ -44,6 +43,7 @@ func TestUploadResolver_KeepsDeclaredStorage(t *testing.T) {
 
 // A limit the resolver returns applies to the next request with no restart.
 func TestUploadResolver_ReadsConfigPerUpload(t *testing.T) {
+	t.Chdir(t.TempDir()) // for .uploads
 	dir := t.TempDir()
 	var maxSize atomic.Int64
 	maxSize.Store(4)
@@ -61,7 +61,6 @@ func TestUploadResolver_ReadsConfigPerUpload(t *testing.T) {
 	}
 	server := httptest.NewServer(tmpl.Handle(ctrl, AsState(&volumeState{})))
 	t.Cleanup(server.Close)
-	t.Cleanup(func() { _ = os.RemoveAll(".uploads") })
 
 	upload := func() string {
 		t.Helper()

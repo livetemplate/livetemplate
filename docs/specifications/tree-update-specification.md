@@ -19,7 +19,6 @@ A tree node represents the separation of static and dynamic content in templates
 type TreeNode struct {
     Statics     []string                // Static HTML parts (key: "s")
     Dynamics    map[string]interface{}  // Dynamic content (keys: "0", "1", etc.)
-    Fingerprint string                  // Full value fingerprint (key: "f")
     Range       *RangeData             // Range operation data (key: "d")
     Metadata    *TreeMetadata          // Additional metadata (key: "m")
 }
@@ -47,7 +46,7 @@ interface TreeNode {
   // Range data array (for iteration constructs)
   "d"?: any[];
 
-  // Structure fingerprint (for change detection)
+  // Reserved. The server does not send it
   "f"?: string;
 
   // Metadata (for item key identification)
@@ -65,7 +64,6 @@ interface TreeNode {
   "0": "Dynamic content",
   "1": { "s": ["<span>", "</span>"], "0": "Nested" },
   "d": [{ "0": "id-1", "1": "Item 1" }],
-  "f": "abc123def456ab78",
   "m": { "idKey": "0" }
 }
 ```
@@ -76,30 +74,14 @@ The TreeNode serializes to a flat JSON object. Custom JSON marshaling ensures th
 1. The `"s"` key MUST contain an array of strings representing static HTML/text segments, or, on the wire, an integer index into the message's statics table (§2.5)
 2. Numeric string keys (`"0"`, `"1"`, etc.) MUST be used for dynamic content slots
 3. The `"d"` key MUST be used exclusively for range construct data
-4. The `"f"` key contains the structure fingerprint (16 hex characters, FNV-1a)
+4. The `"f"` key is reserved. The server does not send it
 5. The `"m"` key contains metadata such as the `idKey` for item identification
 6. Numeric keys MUST be ordered sequentially starting from `"0"`
 7. Empty dynamics MAY be represented as empty strings `""`
 
-### 2.2 Structure Fingerprinting
+### 2.2 Statics of a Nested Node
 
-A structure fingerprint is a hash of the static HTML of a tree, at every depth but not inside the items of a list. The server uses it to count the updates that change static HTML. It does not use it to decide what a slot needs (§4.2).
-
-**What gets fingerprinted:**
-- Statics arrays (the HTML template parts between dynamic slots)
-- Dynamic key positions (that a dynamic exists at position 0, 1, 2, etc.)
-- Nested TreeNode structure (recursively)
-- Range statics (the item template structure)
-
-**What is NOT fingerprinted:**
-- Dynamic values (two trees with identical structure but different content produce the same fingerprint)
-
-**Algorithm:**
-1. FNV-1a hash of the static structure, truncated to 64 bits (16 hex characters)
-2. Lazy-computed and cached on first access via `GetStructureFingerprint()`
-3. Subsequent comparisons are O(1) using cached values
-
-**Statics of a nested node:** The server compares the node's own statics directly to decide if the client needs them again:
+The server compares the node's own statics directly to decide if the client needs them again:
 ```go
 func ownHTMLChanged(oldNode, newNode *TreeNode) bool {
     return (oldNode.Range == nil) != (newNode.Range == nil) ||
@@ -488,12 +470,9 @@ Each item gets title from root context.
 
 ## 4. Update Generation Algorithm
 
-### 4.1 Structure Fingerprinting
+### 4.1 Static HTML
 
-1. Calculate FNV-1a hash of static structure only (not dynamic values)
-2. Truncate to 64 bits (16 hex characters) for compact representation
-3. Cache fingerprint on first access (lazy computation)
-4. Compare the fingerprints of two trees to find if static HTML changed, at any depth but not inside the items of a list
+The server compares the static HTML of two nodes directly (§2.2). It keeps no hash of a page.
 
 ### 4.2 Tree Comparison
 
@@ -552,7 +531,6 @@ With a hash for each item, the server cannot tell which value changed. Then `cha
 - No gaps in numeric key sequence
 - `"d"` key exclusive to range constructs
 - Each range item MUST have a unique identifier (detected from key attributes in statics, or generated via content-based hashing as fallback)
-- Structure fingerprints MUST be deterministic (same structure produces same fingerprint)
 
 ## 6. Performance Requirements
 
@@ -564,8 +542,6 @@ With a hash for each item, the server cannot tell which value changed. Then `cha
 ### 6.2 Processing Time
 - Tree generation: O(n) where n = template size
 - Diff computation: O(m) where m = changed nodes
-- Fingerprint comparison: O(1) after initial computation
-- Fingerprint computation: O(n) where n = static structure size (computed once, cached)
 
 ## 7. Error Handling
 
@@ -681,7 +657,7 @@ Range operations are set directly at the dynamic position (not wrapped in a `{"d
     },
     "f": {
       "type": "string",
-      "description": "Structure fingerprint (16 hex chars)"
+      "description": "Reserved. The server does not send it"
     },
     "m": {
       "type": "object",

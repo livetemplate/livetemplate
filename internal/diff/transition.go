@@ -13,8 +13,8 @@ import (
 // (root plus any TreeNode in Dynamics, including conditional and with
 // branches). Never descends into Range.Items, so a
 // list inside a row keeps its rows. Caller must hold the lock that protects
-// tree. Uses CalculateStaticsFingerprint (not GetStructureFingerprint) —
-// the latter falsely classifies [id, "x"] vs [id, nil] as heterogeneous.
+// tree. CalculateStaticsFingerprint ignores which slots hold text, so [id, "x"]
+// and [id, nil] have the same shape.
 func TransitionToStreamMode(tree *build.TreeNode) {
 	if tree == nil {
 		return

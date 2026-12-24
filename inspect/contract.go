@@ -2,7 +2,10 @@
 // changed page, and the lines that say which parts of it core records today.
 package inspect
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"fmt"
+)
 
 // Version changes when the shape of Record or Catalogue changes.
 const Version = 3
@@ -135,9 +138,11 @@ type Part[T any] struct {
 // At is "Page" for the whole page, or the path of a slot: the numbers of the
 // slots from the top, and the key of a row as a JSON string in brackets. For
 // example, 2["3"].1 is slot 1 of the row "3" of the list in slot 2. A rule
-// about a click names the element, such as "form".
+// about a click names the element, such as "form". For a rule of Compile it is
+// "Page", and Place is the line in the template, if the rule has one.
 type Decision struct {
 	Rule, At string
+	Place    Place `json:",omitzero"`
 	Applied  bool
 	Stopped  bool // the rule did not apply, and the change was necessary
 	Because  string
@@ -172,22 +177,30 @@ type Size struct {
 // Slot is a slot of the new tree. Two slots can have one ID: the rows of a list
 // can show different parts of the template.
 type Slot struct {
-	ID     string   // its path, with [] in place of the key of a row: 2[].1
-	Source string   // the action as in the file, without its body: {{range .Todos}}
-	Place  string   // the file and the line of the action: page.tmpl:12
-	Calls  []string // the places of the {{template}} calls around it, outermost first
+	ID     string  // its path, with [] in place of the key of a row: 2[].1
+	Source string  // the action as in the file, without its body: {{range .Todos}}
+	Place  Place   // the action
+	Calls  []Place // the {{template}} calls around it, outermost first
 }
+
+// Place is a line of a template file. File is the Name of a File.
+type Place struct {
+	File string
+	Line int
+}
+
+// String returns the place as in an error of Go: page.tmpl:12.
+func (p Place) String() string { return fmt.Sprintf("%s:%d", p.File, p.Line) }
 
 // Template is what Compile did with the files of a template. It happens one time,
 // before the first update.
 type Template struct {
 	Name  string
 	Files []File
-	Rules map[string][]Decision // by rule list id. At is "Page", or a file and a line
+	Rules map[string][]Decision // by rule list id. Place is the file or the call that the rule is about
 }
 
-// File is a template file as the developer wrote it. Slot.Place starts with its
-// Name.
+// File is a template file as the developer wrote it.
 type File struct{ Name, Text string }
 
 // Location is a function. A decision of core also has the line of the code that

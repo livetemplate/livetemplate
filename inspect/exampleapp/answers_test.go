@@ -221,8 +221,7 @@ func checkSlots(t *testing.T, r inspect.Record) {
 	var got []string
 	for _, s := range *r.Slots.Value {
 		got = append(got, s.ID)
-		file, line, _ := strings.Cut(s.Place, ":")
-		if n, err := strconv.Atoi(line); err != nil || file != "page.tmpl" || s.Source == "" || !strings.Contains(lines[n-1], s.Source) {
+		if s.Place.File != "page.tmpl" || s.Source == "" || !strings.Contains(lines[s.Place.Line-1], s.Source) {
 			t.Errorf("slot %s is %+v", s.ID, s)
 		}
 	}

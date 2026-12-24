@@ -251,9 +251,9 @@ func valueJSON(v any) (out json.RawMessage) {
 func (tr *updateTrace) slots(built parse.Output) {
 	slots := make([]inspect.Slot, len(built.Slots))
 	for i, s := range built.Slots {
-		slots[i] = inspect.Slot{ID: s.ID, Source: s.Source, Place: s.Place.String()}
+		slots[i] = inspect.Slot{ID: s.ID, Source: s.Source, Place: inspect.Place(s.Place)}
 		for _, c := range s.Calls {
-			if call := c.String(); call != slots[i].Place { // a {{block}} is on one line
+			if call := inspect.Place(c); call != slots[i].Place { // a {{block}} is on one line
 				slots[i].Calls = append(slots[i].Calls, call)
 			}
 		}
@@ -309,9 +309,7 @@ func (t *Template) recordCompile(sources []parse.Source, rules []parse.Decision)
 	}
 	for _, d := range rules {
 		x := decided(d.Rule, d.Because, d.Code)
-		if d.At.File != "" {
-			x.At = d.At.String()
-		}
+		x.Place = inspect.Place(d.At)
 		list := d.Rule[:1]
 		info.Rules[list] = append(info.Rules[list], x)
 	}

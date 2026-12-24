@@ -1424,7 +1424,8 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodGet && !isAssetRequest {
 		connectKind = ConnectKindInitialMount
 	}
-	lifecycleCtx := NewContext(ctx, "", queryData).withConnectRequest(withoutBody(r))
+	connectReq := withoutBody(r)
+	lifecycleCtx := NewContext(ctx, "", queryData).withConnectRequest(connectReq)
 	lifecycleCtx = lifecycleCtx.WithUserID(userID)
 	lifecycleCtx = lifecycleCtx.WithGroupID(groupID)
 	lifecycleCtx = lifecycleCtx.WithTopicSubscriber(h.topicSubscriberFor(nil, r))
@@ -1600,7 +1601,7 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 	// The action's name is in a part, so the guard sees "upload" here. The
 	// action itself passes the guard again, by its own name, before it runs.
 	if h.actionGuard != nil && strings.HasPrefix(ct, "multipart/form-data") && len(h.config.UploadConfigs) > 0 {
-		guardCtx := NewContext(r.Context(), "upload", nil).withConnectRequest(withoutBody(r))
+		guardCtx := NewContext(r.Context(), "upload", nil).withConnectRequest(connectReq)
 		guardCtx = h.withHTTP(guardCtx.WithUserID(userID).WithGroupID(groupID), w, r)
 		if err := h.guardAction(guardCtx); err != nil {
 			if errors.Is(err, ErrNotFound) {
@@ -1663,7 +1664,7 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 	var msg message
 	var streamErr error
 	if streamingRequest {
-		streamCtx := NewContext(r.Context(), "", nil).withConnectRequest(withoutBody(r))
+		streamCtx := NewContext(r.Context(), "", nil).withConnectRequest(connectReq)
 		streamCtx = streamCtx.WithUserID(userID)
 		streamCtx = streamCtx.WithGroupID(groupID)
 		streamCtx = streamCtx.WithTopicSubscriber(h.topicSubscriberFor(nil, r))
@@ -1808,7 +1809,7 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 	mergedData := send.MergeData(queryData, msg.Data)
 
 	// Create Context for action dispatch (with HTTP context for SetCookie, Redirect)
-	actionCtx := NewContext(r.Context(), msg.Action, mergedData).withConnectRequest(withoutBody(r))
+	actionCtx := NewContext(r.Context(), msg.Action, mergedData).withConnectRequest(connectReq)
 	actionCtx = actionCtx.withSubmitter(msg.Submitter)
 	actionCtx = actionCtx.WithUserID(userID)
 	actionCtx = actionCtx.WithGroupID(groupID)
