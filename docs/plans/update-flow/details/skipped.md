@@ -51,10 +51,10 @@ A second reader checked the rows, except those marked "one reader".
 
 | | What is missing | Severity | Status |
 |---|---|---|---|
-| 20 | When an update cannot be applied, the client gets a full tree: by a reconnect, or by a new request over HTTP. | High | Open |
-| 21 | Open popovers count as state that the user owns. handcar's menus wait for this. | Medium | Open |
-| 22 | The corrections from the client study for the features that M4 deletes. Some have a user, or a part that must stay. | Medium | Open |
-| 23 | Rows that the page made itself are lost with one way to change a list (one reader). You decide if that is fine. | Medium | Open |
+| 20 | When an update cannot be applied, the client gets a full tree: by a message over the WebSocket, or by a new request over HTTP. | High | Planned in: M4a, decisions 15 to 17 |
+| 21 | Open popovers count as state that the user owns. handcar's menus wait for this. | Medium | Planned in: M4b |
+| 22 | The corrections from the client study for the features that M4 deletes. Some have a user, or a part that must stay. | Medium | Planned in: M4a, decisions 3 and 4 |
+| 23 | Rows that the page made itself are lost with one way to change a list (one reader). You decide if that is fine. | Medium | Planned in: M4b, decision 4. Only handcar's editor adds rows |
 | 24 | A test entry for people who write page handlers, and one shape for those handlers. The loading bar uses classes and not inline styles. | Low | Open |
 
 ## M5

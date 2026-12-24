@@ -8,7 +8,6 @@ The pages of the steps M3a, M3b, M4 and M5 also have questions at their end.
 
 | Question | When you decide |
 |---|---|
-| When the browser cannot apply an update, the page stays incorrect until the user loads it again. In M4, tinkerdown starts to ask the server for the full page data. Do I add this to all apps? I recommend yes. | M4 |
 | Do I make the folder with my research public? If you say yes, I first remove the names of private projects. | After I release M0, before these pages become public |
 | Do core and the client stay two releases, or become one release? | After M1 |
 | The server (Go) and the client (TypeScript) both have code that changes a list. A browser can also run Go code, if I compile it to WebAssembly. The page then loads more data. Do I write Merge and Render in Go, so that the server and the browser use the same code? I recommend this only if the two codes continue to give different results. | After M4 |

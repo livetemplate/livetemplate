@@ -37,7 +37,7 @@ The steps are in this sequence. They change six projects:
 | [M2](m2.md) | A log that shows the reason and the size of each update. | Nothing that we know. A test makes sure that the log does not make an update slower. |
 | [M3a](m3a.md) | The server code for an update in one function. You see the errors of a template when the app starts. | An app does not start if an update cannot use one of its templates. |
 | [M3b](m3b.md) | Correct replies when an action fails. Smaller messages for a changed row. The last checks of the server in the tool. | An app that uses the result of each update. A change from a different person has no result after this step. |
-| [M4](m4.md) | The browser code for an update in four clear stages. One rule for the text and the selections of the user. One contract for the messages. | A page with an old client shows incorrect lists. Some rows need a `data-key`. You decide in M4 if the server can replace text while the user types. I remove some LiveTemplate attributes. You approve the list in the full plan of M4. |
+| [M4](m4.md) | The browser code for an update in four clear stages, in two steps. M4a: a failed update repairs itself. M4b: an update keeps the text and the selections of the user. | Some lists need a `data-key`. I remove some LiveTemplate attributes that no app uses. |
 | [M5](m5.md) | The code for clicks and for the connection, in clear stages. | Form values arrive as text. I remove more LiveTemplate attributes. |
 | [M6](m6.md) | The complete tool: each rule gets a color, and the docs site and tinkerdown show the tool. | Nothing in an update changes. The tool shows the data of the page. Thus, it is not for apps with real users. |
 
@@ -193,11 +193,11 @@ A key is the name of a row in a list.
 
 ### M4: browser code in four stages
 
-- Core: define the contract for the messages in one Go file. Use one form for the message of a list. Use one list of key attributes. Decide in one function what the browser already has. Change the `<html>` and `<body>` tags in an update.
-- Client: use the types that a command makes from the contract. Show a warning when the versions do not agree.
+- Core: use one list of key attributes, and make the key of each row one time. Change the `<html>` and `<body>` tags in an update. Send the full page data when the client asks for it.
+- Client: delete the code that no app uses. Show a warning when the versions do not agree. When an update fails, ask the server for the full page data.
 - Client: divide one large function into four stages. Use one method to change a list. Use one rule for the text and the selections of the user.
 - handcar: delete code that repairs the page after an update. Add a `data-key` to three lists.
-- tinkerdown: when an update fails, ask the server for the full page data.
+- tinkerdown: when an update fails, ask the server for the full page data. Add a `data-key` to 27 lists.
 - lvt: test two components with empty lists and full lists. Send an update to the page in 13 browser tests. Today, these pages do not get an update.
 - Docs site: explain the one rule, and delete the warnings that it replaces.
 

@@ -17,11 +17,12 @@ The owner approved this roadmap and the plans of all milestones in one review on
 | [M2](m2.md) | A readout of why an update was sent, and how large each part is | no | full | ☑ on the local branches `m2`. Phase F, land it, waits for the owner |
 | [M3a](m3a.md) | One template engine, the server stages in one function, and template errors at startup | no | full, new version of 2026-12-23 | ☑ on the local branches `m3a`. Phase G, land it, waits for the owner |
 | [M3b](m3b.md) | One reply for each action, changed values only, and the checks of Diff and Encode | yes, small | full, new version of 2026-12-24 | ☑ on the local branches `m3b`. Phase G, land it, waits for the owner |
-| [M4](m4.md) | One path for an update in the browser, and one wire form of a list | yes, large | brief | ☐ |
+| [M4](m4.md), step [M4a](m4a.md) | One reader for a message, the right key for a row, and a way back after a failure | yes, small | full, new version of 2026-12-24 | ☐ |
+| [M4](m4.md), step [M4b](m4b.md) | One way to change the page, and one rule for what the user owns | yes, small | brief | ☐ |
 | [M5](m5.md) | Replies, one-time messages, and one model for events and the connection | yes | brief | ☐ |
 | [M6](m6.md) | The finished visualiser: rule colours, smallest failing cases, the docs page | no | brief | ☐ |
 
-M0, M0b, M1, M2, M3a and M3b have a full plan. Each other plan is written when the milestone before it lands, because each one changes what we know.
+M0, M0b, M1, M2, M3a, M3b and M4a have a full plan. Each other plan is written when the milestone before it lands, because each one changes what we know.
 
 These are the 52 lines of the [contract](m0b.md#contract). `inspect/lines.go` holds them, and `go test ./inspect -run TestRoadmapTable -update` writes this table:
 
@@ -216,12 +217,12 @@ The details, sizes and tests are in each milestone's own page.
 
 ### M4: the browser stages
 
-The first seven parts come from the old plan of M3b. The owner moved them on 2026-12-24 ([M3b, decision 1](m3b.md#decisions)).
+The audit of 2026-12-24 divided M4 into [M4a](m4a.md) and [M4b](m4b.md). Their plans have the reasons for what does not come.
 
 | Repo | Refactor | Goes away |
 |---|---|---|
-| core | One wire form of a list, with fixed slots from Compile. One row key, made once. One list of key attributes. One function for static HTML. Updates can change `<html>` and `<body>`. A warning when client and server versions do not match. The client's types and constants are generated from Go. Mark the lines of M4 as green in the contract table. | The two forms of a list, and four of the five functions that ask what the browser has |
-| client | Decode, Merge, Render and Patch as four stages, on the generated types. Read the new list shape, in the same release. Skip the rows that did not change. One rule for what the user owns. A switch in the test build that breaks a stage on purpose. | About 2,100 lines: the second list interpreter, the in-place row path, and features with no user |
+| core | One row key, made once. One list of key attributes. Updates can change `<html>` and `<body>`. A warning when client and server versions do not match. The full tree when the client asks for it. A number for each action, in M4b. Mark the lines of M4 as green in the contract table. | Rule `x8`, which sends a list in a row again in full |
+| client | Decode, Merge, Render and Patch as four stages. Skip the rows that did not change. One rule for what the user owns. A switch in the test build that breaks a stage on purpose. | About 2,400 lines: the second list interpreter, the in-place row path, and features with no user |
 | lvt | Thirteen still-page tests become live ones. Tests for two components with an empty and a filled list. | The 500 ms sort guard in generated pages, and two walkers over raw JSON |
 | handcar | Page handlers that the framework starts and stops. A comment count opens its row at once. Three lists get a real `data-key`. Theme and mode on the `<body>` tag. | Up to 759 lines of handler upkeep, up to 184 lines of page repair, 3 wrappers and up to 31 fixed keys. One branch of the diff view that two kinds of row share. |
 | tinkerdown | Call the new entry, and ask for a full tree when an update could not be applied | 3 attribute names |
@@ -283,7 +284,7 @@ The studies found these too. Each one needs a place, or a decision to leave it o
 | Rules about sessions and state: which field survives a reload, a new tab or a new connection. The docs need 26 caveats to explain them. | Every app | A milestone after M5 |
 | One `Context` type serves a page load, a click and a push, and each allows other calls. 15 caveats. | Every app | M5, or a milestone after it |
 | A pushed action can be lost, or arrive twice, around a reconnect. 27 caveats. | docs examples | A milestone after M5 |
-| Elements with no key are paired by position, so a new banner rebuilds what stands below it. It is the reason for most of handcar's extra wrappers. | handcar | M4. Client pull request #176 tries a fix. |
+| Elements with no key are paired by position, so a new banner rebuilds what stands below it. It is the reason for most of handcar's extra wrappers. | handcar | M4b, by the place in the template |
 | One rule for a change that the page makes before the server answers | handcar's editor | Half in M4, half in M5. It needs its own design. |
 | The first page holds every row of a list, and 10,000 rows are slow in the browser. No code in core sends only the rows in view. | docs | Its own item after M4 |
 | tinkerdown's own CI runs none of its browser tests ([#297](https://github.com/livetemplate/tinkerdown/issues/297)) | tinkerdown | M1b |

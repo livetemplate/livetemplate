@@ -1,0 +1,232 @@
+# Plan: M4a, one reader for a message, the right key for a row, and a way back after a failure
+
+M4a changes how the browser reads a message, up to the new tree of the client. M4b changes how the browser changes the page. The owner's short page for both is [m4.md](../m4.md). The brief of M4b is [m4b.md](m4b.md).
+
+A line is one row of the [contract](m0b.md#contract). A push is an update that no action of this browser caused.
+
+## State
+
+Done: the audit of the brief, with trials in copies of core and the client, and a second agent that tried to refute the results (2026-12-24). Next: the owner's decisions 1, 2, 5, 6, 8, 12 and 18, then Phase A.
+
+| Phase | What | Repos | Lines | Status |
+|---|---|---|---|---|
+| A | Delete what nothing uses | client, core, lvt, docs | 0 | ☐ |
+| B | One list of key attributes, and rule `x8` goes | core, client, lvt, docs | 0 | ☐ |
+| C | Decode: one function reads each message | client, core | 2 | ☐ |
+| D | Merge gives a new tree, and a failed update asks for the full tree | client, core | 4 | ☐ |
+| E | The attributes of `<html>` and `<body>` | core, client, docs | 0 | ☐ |
+| F | All suites, the speed, the docs | all | 0 | ☐ |
+
+At the end 40 of 52 lines are green. Work is on local branches `m4a`, which start from `m3b`.
+
+## Decisions
+
+**Scope**
+
+1. M4 becomes two steps. M4a has the messages, the keys and the recovery. M4b has Render, the rule for what the user owns, the pairing of elements without a key, and the deletion of the row path.
+   - alternative: one plan for all of M4 | because: the audit found 26 decisions and 10 commits in the client, which is more than one review can hold. M4a needs none of M4b
+2. The new wire form of a list with fixed slots does not come.
+   - alternative: build it, as M3b planned | because: the trial repairs no bug, removes 33 lines of core and none of the client, and rule `x2` stays
+
+**What goes (Phase A)**
+
+3. These parts of the client go: the second list interpreter, the reads of `else`, `sm`, `<root>` and arrays, `data-lvt-force-update`, `lvt-mounted`, `lvt-updated`, `lvt-destroyed`, `lvt-fx:*:on:*`, the hydration of a shadow root, `lvt-scroll-away`, `lvt-form:emit-submitter`, `lvt-no-intercept` and `utils/testing.ts`. The names `lvt-form:no-intercept` and `lvt-nav:no-intercept` stay.
+   - alternative: keep them deprecated | because: no app template uses one of them, and the owner decided before that names go without a phase of deprecation
+4. `lvt-debounce` stays until M5.
+   - alternative: delete it here | because: it is the only setting for the wait of `Change()`, and the docs have a recipe with it
+5. These public names of the npm package go: `loadAndApplyUpdate`, `compareHTML`, `applyUpdate`, `applyUpdateToHTML`, `reset`, `getStaticStructure`. These stay: `getTreeState`, `send`, `isReady`, `ws`, `connect`, `disconnect`, `updateDOM` and the names for page handlers.
+   - alternative: keep all until version 1.0 | because: a search in all apps on this computer found no user
+
+**Keys (Phase B)**
+
+6. The key of a row comes from `data-key`, and else from `id`. The name must be exact, the value must have an action in it, and the attribute must be on the first tag of the row. Core and the client have the same list, and a test compares them. `data-lvt-key` goes too. A template with another key attribute moves to `data-key`, and names that only end with one of the old names count as other.
+   - In the client, `id` is a key only for the rows of a list. Render knows the rows, so it remembers their ids. An element outside a list pairs as today. Otherwise, an element whose `id` changes is made again, and the text in it goes away. A trial of this rule passes all tests of the client but one, which is about `data-lvt-key`
+   - alternative: only `data-key` | because: one list in the docs has only an `id`
+   - alternative: the client accepts all eight names of core | because: a button with `data-id` in a row would become a row key, and an attribute that is not unique can win over `data-key`
+7. Core makes the key of a row one time, in Build. Diff and Retain read it from the list.
+   - alternative: leave it | because: it removes 77 lines, and decision 6 changes the same code
+8. Rule `x8` goes, with `holdsHTML`. The one function for all static HTML does not come.
+   - alternative: one function, as the brief says | because: today there are four small functions with 37 lines, and two answer other questions
+   - because: five new inner rows cost 958 bytes and not 82,821, and today's client shows the right page
+
+**Decode (Phase C)**
+
+9. `state/decode.ts` turns the text of a message into one of these: a page, an error, an upload message, a pong. The WebSocket, an HTTP answer, an upload answer and the first state all use it. Then one function acts on the result, and it also gets the submission and the address of an HTTP answer.
+   - alternative: only move the checks of the WebSocket | because: the WebSocket and HTTP have different checks for the same messages today
+10. The reply to a cancelled upload gets a `type`, and is no page. The client accepts the form without a `type` too.
+    - alternative: none considered | because: today it fires `lvt:updated`
+11. Each message with a full tree has `"wire": 4`. The client sends its number as `data.wire` of `__ping__`, and the server writes one warning for each connection with another number or none. The client writes one warning to the console. A person raises the number by hand when a message changes.
+    - alternative: compare the versions of core and the client | because: most releases do not change the messages, so the warning would be wrong most of the time
+12. The Go file that makes the types of the client moves to M5, where the messages of the way back get their form.
+    - alternative: make it here | because: the audit found no wrong type except the list of key attributes, and a test holds that list equal
+
+**Merge (Phase D)**
+
+13. Merge returns a new tree, and shares each node that did not change. It changes neither the message nor the old tree, and the state that `TreeRenderer` has beside the tree follows the same rule. The row path and the fallbacks get the new tree as an argument, because they read the stored tree today. The client stores the new tree when the page changed, when nothing had to change, and when rule `z2` puts the change off. It does not store it after an error.
+    - alternative: a copy of the full tree before each update | because: that costs more on a page with 10,000 rows
+    - because: a trial of the audit shares 9,999 of 10,000 rows. It still changes the message, and it accepts an unknown change without an error, so decisions 13 and 14 need more than the trial
+14. An unknown change, or a change to a list that the client does not have, is an error of Merge.
+    - alternative: a warning in the log, as today | because: the page would then stay wrong without a sign
+15. After an error in Merge, Render or Patch, the client asks for the full tree one time. Over the WebSocket it sends `__full__`. The server forgets its copies of this page, also the one for HTTP, and answers with the state that it has. This does not clear the errors of the form. Over HTTP the client makes a GET for JSON, which runs Mount as a reload does. `updateDOM` returns `ok` beside the rules that it returns since M2, so tinkerdown can ask through its own connection.
+    - An answer without the full HTML counts as a failure, because an older core ignores `__full__` and sends a normal update
+    - alternative: connect again | because: a new connection runs Mount and loses the fields of the state that no store has
+16. Until the full tree arrives, the client applies no other tree, because the server's copy is already ahead. Today the next update can skip the part that failed, and that part then stays old with no error. It keeps the `meta` of the failed update and of each message in between. After the full tree it uses them in their sequence, so a waiting form opens with its own result.
+    - alternative: use each `meta` at once | because: the form would open on a page that does not show the change
+17. When the full tree fails too, the client fires `lvt:error` with the code `update_failed` on the wrapper, and opens the waiting forms with the result that the server gave. Until the next action of the user, it applies no update and does not ask again, because its tree is too old for a change. A refusal by the rate limit is no failure: the client asks again after one second.
+    - alternative: load the page again | because: a page with a fault in its template would load again without end
+
+20. The client parses the HTML of an update in a document that is not shown. HTML with a `<noscript>` stays in the shown document, because it parses differently there.
+    - alternative: wait for M4b | because: one line takes a change beside 10,000 rows from 25 s to 0.5 s. When a script has read the form of each row, Chrome parses slowly in the shown document
+
+**The page around the wrapper (Phase E)**
+
+18. A changed attribute of `<html>` or `<body>` goes in the message field `tags`, for example `"tags":{"html":{"lang":"de"}}`. `null` removes the attribute. A message with a full tree has all attributes that contain an action. So the client knows the old value of the server, and removes only the classes that came from it.
+    - alternative: `New` refuses an action in these tags | because: the layout of lvt and three templates of other apps have one, and handcar has its theme on an extra element because of this gap
+19. After a link to another page of the app, both tags get the attributes of the new page. The client saves the attributes when it starts, and treats these as the server's. What a script adds later stays. This is a bug of today, and Phase C repairs it also without decision 18.
+    - alternative: replace all attributes | because: a theme that a script set would go away
+
+## Files to modify
+
+| Repo | Files | Decisions |
+|---|---|---|
+| client | `state/tree-renderer.ts`, `state/statics-table.ts`, `state/decode.ts` (new), `state/merge.ts` (new), `oracle-server.js` | 3, 9, 13, 14 |
+| client | `livetemplate-client.ts`, `event-spec.ts`, `types.ts` | 3, 5, 9 to 11, 15 to 20 |
+| client | `dom/directives.ts`, `dom/event-delegation.ts`, `dom/scroll-away.ts`, `dom/builtin-handlers.ts`, `dom/focus-manager.ts`, `dom/client-owned-state.ts`, `dom/link-interceptor.ts`, `state/change-auto-wirer.ts`, `attribute-census.ts`, `utils/testing.ts`, `utils/legacy-attr.ts` | 3 |
+| client | `state/range-dom-applier.ts` | 3, 6, 13 |
+| client | `utils/node-key.ts`, `utils/repeated-keys.ts`, `utils/control-key.ts`, `dom/duplicate-keys.ts`, `state/frame-morph.ts` | 6 |
+| client | `state/update-record.ts`, `CHANGELOG.md` | 9, 13, 15 |
+| core | `internal/keys/generator.go`, `internal/parse/keys.go`, `internal/parse/list.go`, `internal/build/types.go`, `internal/diff/helpers_keys.go`, `small.go`, `transition.go` | 6, 7 |
+| core | `internal/diff/list.go`, `payload.go`, `rules.go`, `recorder.go` | 8 |
+| core | `mount.go`, `action.go`, `page.go`, `internal/upload/protocol.go` | 10, 11, 15 |
+| core | `internal/parse/region.go`, `program.go`, `recorder.go` | 18 |
+| core | `internal/send/encode.go`, `response.go`, `apply.go`, `sizes.go` | 11, 18 |
+| core | `inspect/stages.json`, `inspect/lines.go`, `inspect/lines_test.go`, `inspect/browser.go`, `inspect_record.go`, `inspect_verdict.go`, `inspect_check.go`, `inspect/page.htm` | 1, 3, 6, 8, 9, 13, 18 |
+| core | `internal/parse/brackets_test.go`, `attribute_census.go`, `inspect_verdict_test.go` | 3 |
+| core | `internal/fuzz/` | 3, 6, 7 |
+| core | `docs/design/update-flow-details.md`, `docs/specifications/tree-update-specification.md`, `docs/references/client-attributes.md`, `docs/references/progressive-complexity-reference.md`, `CHANGELOG.md` | all |
+| lvt | `e2e/attribute_registry_test.go`, `lvtpb/templates/layout.tmpl` and the other template that the warning of decision 6 names | 3, 6 |
+| docs | `content/reference/client-attributes.md`, `content/guides/progressive-complexity.md`, the pages about `data-key`, one example for decision 18 | 3, 6, 15, 18 |
+
+In M1b, tinkerdown moves 27 lists to `data-key`, removes the names of decision 3 from `vocabulary.go`, and asks for a full tree when `updateDOM` fails. handcar moves 3 lists, and other apps 15. `docs` moves 1 list in Phase B.
+
+## Assumptions to verify before building
+
+- `__full__` has no trial yet, and it is the largest part without one. Build it one time over the WebSocket and one time over HTTP before the other code of Phase D. Show that the server forgets both copies, that the state and the errors of the form stay, and what a push does that comes between.
+- The four patches of the audit for Phase A apply on the client head of M3b. The core patches for decisions 7, 8 and 18 do not, because the changes of a row have a new type. Write them again.
+- What each rule of list `o` must show. Only an update with a number has a record today, so errors, pongs and upload messages have none.
+- What a row does after rule `x8` goes, if its change has no value.
+- A page script that replaces `client.send` still sees each action after Phase C.
+- A JSON GET gives the full tree for a page that has a query in its address, and its Mount has no effect that a reload does not have.
+- No app of the owner reads a reply to a cancelled upload.
+- The random test makes lists inside rows that go in full. Today it never does, so extend it before decision 8.
+
+## Phases
+
+Each phase starts with its audit, and changes this plan before the code.
+
+### Phase A: delete
+
+`inspect/lines.go` also gets the milestones M4a (6 lines) and M4b (5 lines) in place of M4.
+
+**Acceptance**
+
+- [ ] `/simplify` on the diff.
+- [ ] A test of the client has the list of names in decisions 3 and 5. It finds none of them in the source, the exports and the attribute census. `tests/public-api-surface.test.ts` has the names that stay.
+- [ ] `git grep` for the attributes of decision 3 finds only changelogs, plans and archives, in core, client, lvt and docs.
+- [ ] The full suite of the client passes with core's saved updates. The eight tests `Test*_TSOracle` in core run, and none is skipped.
+- [ ] The minified bundle is smaller than 140,000 bytes. It has 150,507 before this phase.
+
+### Phase B: keys
+
+**Acceptance**
+
+- [ ] `/simplify` on the diff.
+- [ ] A test in core and a test in the client read the same saved list of key attributes. Each fails when one side changes.
+- [ ] In a browser: the user types in row one of a list with `id` as its key, and a new row comes on top. The text stays in its row. The test fails before the change.
+- [ ] In a browser: an `<input>` outside a list has the focus and text, and its `id` changes. The element and the text stay.
+- [ ] `TestKeyAttributes` (new): a row that starts with text, with a comment or with `{{if}}`, a fixed `id`, and `data-testid` before `data-key`. One changed text in 1,000 rows costs less than 200 bytes.
+- [ ] `git grep -n 'keyPosition\|rowKey' internal/diff` finds nothing: Diff reads the key from the list.
+- [ ] `TestApplyRandom` and `TestFuzzUpdateParity` first make lists inside rows that go in full. They pass with `-rapid.checks=5000` and two seeds, before and after rule `x8` goes.
+- [ ] `git grep -wE '"x8"|holdsHTML'` finds nothing in the Go code and in `stages.json`.
+- [ ] `TestOldKeyAttribute` (new): `New` gives no error for a template with an old key attribute, with a name such as `data-user-id`, or with a key without double quotes. The log has one warning with the file and the line.
+- [ ] The Chrome suites of docs and lvt pass. Do not wait for Phase F, because a key changes how a page is compared.
+
+### Phase C: Decode
+
+Core accepts the rules of Decode and Merge from the browser first. Otherwise `inspect/browser.go` drops the full answer of the browser.
+
+**Acceptance**
+
+- [ ] `/simplify` on the diff.
+- [ ] One table of messages runs over the WebSocket and over HTTP, and gives the same events: an error, a refusal, a cancelled upload, a pong, a page. The start of an upload gives the same value to the upload code.
+- [ ] A cancelled upload fires no `lvt:updated`.
+- [ ] `TestWireNumber` (new): a client with another number, or with none, gives one warning in the server log. A client with the right number gives none. A test of the client does the same for the console.
+- [ ] In a browser: a hidden tab connects again, and then an update keeps the focus and the selection in a text field, and a list with infinite scroll loads more.
+- [ ] In a browser: after a link to a page with another `lang` and `class`, both tags have the new values. A theme that a script set after the start stays.
+- [ ] The lines `value` and `rules o` of Decode are green.
+
+### Phase D: Merge and the repair
+
+**Acceptance**
+
+- [ ] `/simplify` on the diff.
+- [ ] After each saved update and each random update, the old tree and the message are unchanged, and an unchanged row is the same object in both trees.
+- [ ] An unknown change, and a change to a list that the client does not have, are errors of Merge.
+- [ ] A test flag of the client breaks Merge. The check of Merge fails, and no other check before it.
+- [ ] In a browser, over the WebSocket and over HTTP: Patch fails one time while a form waits, and a push arrives before the full tree. The page is right without a click of the user, the form opens, and `lvt:done` fires one time with the right `success`. Over the WebSocket, the state on the server keeps a field that has no `lvt:"persist"`, and the page keeps the errors of the fields. Text that the user typed in a different field stays.
+- [ ] In a browser: Patch fails one time on a row, and the next updates change only other rows. The missed row gets its new value. The test fails before the change.
+- [ ] With a core that does not know `__full__`, the page gets one `lvt:error`, and does not wait without end.
+- [ ] A template that always fails in the browser makes one request and one `lvt:error` for each action of the user, also when pushes arrive.
+- [ ] A page with a WebSocket posts a file over HTTP after a repair, and no second error comes.
+- [ ] `updateDOM` returns `ok: false` after an error and `ok: true` otherwise, and a caller that sends the full tree then gets a correct page.
+- [ ] The record of a failed update arrives at the tool, with the stage that failed.
+- [ ] Merge for 10,000 rows, median of 15 in Chrome, with the row path on: one changed, added or removed row takes less than 2 ms more than on `m3b`. A change of all rows takes less than a fifth of the time. The script of the measurement is in `e2e/inspect`.
+- [ ] In Chrome, a change beside 10,000 rows with a form in each row takes less than 1 s, median of 3. HTML with a `<noscript>` and with a custom element gives the same page as before.
+- [ ] The four lines of Merge are green.
+
+### Phase E: the attributes of the page
+
+**Acceptance**
+
+- [ ] `/simplify` on the diff.
+- [ ] In a browser, an action changes `lang` of `<html>` and `data-theme` of `<body>`, removes one class of the server, and removes one attribute. A class that a script set stays.
+- [ ] A page without an action in these tags has no `tags` in its messages.
+- [ ] `TestEscapeParityLive` has these attributes: a value with a quote and an entity arrives as on the first page.
+- [ ] A planted fault in `tags` turns the check of Encode red.
+
+### Phase F: end
+
+**Acceptance**
+
+- [ ] All suites of core, client, lvt, lvtpb and docs pass on the final code, with the tool's own Chrome suite.
+- [ ] The benchmarks of core against M3b, six runs in turns: bytes and allocations do not grow. The time grows by less than 5%, or the difference is not significant.
+- [ ] A scan of all app templates on this computer gives the list of rows whose key changes, and the count agrees with the owner's page.
+- [ ] No "Not true today" line of the design document is left under Decode and Merge. Under Build and Diff, only the two forms of a list stay ([decision 2](#decisions)), and the text says that they stay.
+- [ ] A fresh reader of the changed docs pages answers three questions correctly: which attribute is the key of a row, what the page does after a failed update, and what `<html>` can change.
+
+## Constraints
+
+- `updateDOM(element, tree, meta)` keeps its arguments, because tinkerdown calls it. It must accept a tree with the table `S`.
+- handcar's editor cancels updates with `lvt-guard` and `lvt:before-update`. Both keep their behavior in M4a.
+- Core's Chrome suite in `e2e/inspect` is a module of its own, and the commit hook does not run it. Run it after each phase that changes a message.
+- A test that builds an app with `go build` takes the released core. Give it the local core with `GOFLAGS=-overlay`.
+- Nothing is pushed or released.
+
+## Known gaps
+
+- Text in a field can still go away when an update replaces its element. M4b owns this.
+- The number arrives with the first ping, after 20 seconds. The server does not see the version of a client that leaves before, that has no ping, or that uses HTTP. The console of the browser shows the warning at once.
+- A theme that a script in `<head>` sets before the client starts can go away after a link, because the client takes it for the server's.
+- A row without an end tag goes in the wrong place when text follows the list. M4b owns this, because Render changes there.
+
+## Contract
+
+The message that asks for the full tree, from the browser: `{"action":"__full__"}`. No method of the controller can have this name, and `Publish` and HTTP refuse it. The answer has the full tree and `"meta":{"success":true,"action":"__full__"}`. Its number of the message format is in `"wire"`.
+
+The key attributes, best first: `data-key`, `id`.
+
+## Risks to act on
+
+- **High: a wrong copy in Merge.** A shared node that a later update changes in place would change the old tree too. Act: the test build freezes each stored tree with `Object.freeze`, so such a write throws.
+- **High: the repair hides the result of an action, or applies a change to an old tree.** Act: decision 16, and the test in Phase D with a waiting form and a push in between.
+- **Medium: a list loses its key in an app template.** Act: the warning of Phase B names the file and the line, and Phase F scans all app templates on this computer.
