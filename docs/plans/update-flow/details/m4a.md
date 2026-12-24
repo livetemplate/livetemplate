@@ -6,11 +6,11 @@ A line is one row of the [contract](m0b.md#contract). A push is an update that n
 
 ## State
 
-Done: the audit of the brief, with trials in copies of core and the client, and a second agent that tried to refute the results (2026-12-24). Next: the owner's decisions 1, 2, 5, 6, 8, 12 and 18, then Phase A.
+Done: the audit of the brief, with trials in copies of core and the client, and a second agent that tried to refute the results (2026-12-24). The owner agreed to decisions 1, 2, 5, 6, 8, 12 and 18 on 2026-12-24. Phase A is done (2026-12-24). Next: Phase B.
 
 | Phase | What | Repos | Lines | Status |
 |---|---|---|---|---|
-| A | Delete what nothing uses | client, core, lvt, docs | 0 | ☐ |
+| A | Delete what nothing uses | client, core, lvt, docs | 0 | ☑ |
 | B | One list of key attributes, and rule `x8` goes | core, client, lvt, docs | 0 | ☐ |
 | C | Decode: one function reads each message | client, core | 2 | ☐ |
 | D | Merge gives a new tree, and a failed update asks for the full tree | client, core | 4 | ☐ |
@@ -32,6 +32,7 @@ At the end 40 of 52 lines are green. Work is on local branches `m4a`, which star
 
 3. These parts of the client go: the second list interpreter, the reads of `else`, `sm`, `<root>` and arrays, `data-lvt-force-update`, `lvt-mounted`, `lvt-updated`, `lvt-destroyed`, `lvt-fx:*:on:*`, the hydration of a shadow root, `lvt-scroll-away`, `lvt-form:emit-submitter`, `lvt-no-intercept` and `utils/testing.ts`. The names `lvt-form:no-intercept` and `lvt-nav:no-intercept` stay.
    - alternative: keep them deprecated | because: no app template uses one of them, and the owner decided before that names go without a phase of deprecation
+   - The list of attributes that core puts in the page keeps the names with `lvt-fx:` whole. Otherwise, core cuts `:on:click`, and the client writes no warning for a name that went
 4. `lvt-debounce` stays until M5.
    - alternative: delete it here | because: it is the only setting for the wait of `Change()`, and the docs have a recipe with it
 5. These public names of the npm package go: `loadAndApplyUpdate`, `compareHTML`, `applyUpdate`, `applyUpdateToHTML`, `reset`, `getStaticStructure`. These stay: `getTreeState`, `send`, `isReady`, `ws`, `connect`, `disconnect`, `updateDOM` and the names for page handlers.
@@ -130,11 +131,16 @@ Each phase starts with its audit, and changes this plan before the code.
 
 **Acceptance**
 
-- [ ] `/simplify` on the diff.
-- [ ] A test of the client has the list of names in decisions 3 and 5. It finds none of them in the source, the exports and the attribute census. `tests/public-api-surface.test.ts` has the names that stay.
-- [ ] `git grep` for the attributes of decision 3 finds only changelogs, plans and archives, in core, client, lvt and docs.
-- [ ] The full suite of the client passes with core's saved updates. The eight tests `Test*_TSOracle` in core run, and none is skipped.
-- [ ] The minified bundle is smaller than 140,000 bytes. It has 150,507 before this phase.
+- [x] `/simplify` on the diff. Render lost its slot paths and one function. Two reviewers read the diff, and their findings are repaired.
+- [x] A test of the client has the list of names in decisions 3 and 5. It finds none of them in the source, the exports and the attribute census. `tests/public-api-surface.test.ts` has the names that stay.
+- [x] `git grep` for the attributes of decision 3 finds only changelogs, plans, proposals and archives, in core, client, lvt and docs. Two places name them on purpose: the tests that look for them, and the table "Removed attributes" of the docs.
+- [x] The full suite of the client passes with core's saved updates (1,630 tests). The eight tests `Test*_TSOracle` in core run, and none is skipped.
+- [x] The minified bundle is smaller than 140,000 bytes. It had 150,507 before this phase, and has 137,366 after it.
+
+**Learn**
+
+- The audit patches deleted tests of behavior that stays: `lvt-form:no-intercept`, the attributes of an element that comes beside the rows, and focus that a script moves during an update. New tests check these, and each fails when its code is broken.
+- The eight tests with the client skip without a word when only the browser bundle was built. They need `npm run build`, and `LIVETEMPLATE_ORACLE_REQUIRED=1` makes a skip an error.
 
 ### Phase B: keys
 
@@ -171,7 +177,7 @@ Core accepts the rules of Decode and Merge from the browser first. Otherwise `in
 
 - [ ] `/simplify` on the diff.
 - [ ] After each saved update and each random update, the old tree and the message are unchanged, and an unchanged row is the same object in both trees.
-- [ ] An unknown change, and a change to a list that the client does not have, are errors of Merge.
+- [ ] An unknown change, and a change to a list that the client does not have, are errors of Merge. This includes list operations deeper in a part that Merge stores as sent: after Phase A they stay in the tree with no error.
 - [ ] A test flag of the client breaks Merge. The check of Merge fails, and no other check before it.
 - [ ] In a browser, over the WebSocket and over HTTP: Patch fails one time while a form waits, and a push arrives before the full tree. The page is right without a click of the user, the form opens, and `lvt:done` fires one time with the right `success`. Over the WebSocket, the state on the server keeps a field that has no `lvt:"persist"`, and the page keeps the errors of the fields. Text that the user typed in a different field stays.
 - [ ] In a browser: Patch fails one time on a row, and the next updates change only other rows. The missed row gets its new value. The test fails before the change.

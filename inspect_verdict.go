@@ -300,7 +300,7 @@ func (c *pageComparison) element(g, w child) {
 	for _, name := range slices.Sorted(maps.Keys(names)) {
 		gv, inGot := got[name]
 		wv, inWant := want[name]
-		if gv == wv && inGot == inWant || c.kept[g.path+"@"+name] || redacted && name == "value" || clientOwns(g.Node, name, got, inGot, inWant) {
+		if gv == wv && inGot == inWant || c.kept[g.path+"@"+name] || redacted && name == "value" || clientOwns(g.Node, name, got, inWant) {
 			continue
 		}
 		show := func(v string, in bool) string {
@@ -318,11 +318,9 @@ func (c *pageComparison) element(g, w child) {
 
 // clientOwns says that the client changes this attribute by its own rules, which
 // the element itself shows.
-func clientOwns(n *html.Node, name string, got map[string]string, inGot, inWant bool) bool {
+func clientOwns(n *html.Node, name string, got map[string]string, inWant bool) bool {
 	has := func(attr string) bool { _, ok := got[attr]; return ok }
 	switch {
-	case name == "data-lvt-force-update": // the client uses it one time, and removes it
-		return !inGot
 	case strings.HasPrefix(name, "data-lvt-"): // a mark of the client
 		return !inWant
 	case name == "src":

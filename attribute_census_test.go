@@ -64,8 +64,13 @@ func TestExtractAttributeNames(t *testing.T) {
 			// Collapsing it is what keeps the census from growing with the
 			// action list after bracket expansion.
 			name:  "lifecycle suffix collapses to the handler name",
-			input: `<div lvt-fx:animate:on:save:pending="x" lvt-fx:animate:on:delete:pending="x"></div>`,
-			want:  []string{"lvt-fx:animate"},
+			input: `<div lvt-el:addClass:on:save:pending="x" lvt-el:addClass:on:delete:pending="x"></div>`,
+			want:  []string{"lvt-el:addClass"},
+		},
+		{
+			name:  "an effect with a trigger stays whole, so that the client warns",
+			input: `<div lvt-fx:animate="fade" lvt-fx:animate:on:click="fade"></div>`,
+			want:  []string{"lvt-fx:animate", "lvt-fx:animate:on:click"},
 		},
 		{
 			name:  "dom event trigger suffix collapses",
@@ -86,13 +91,13 @@ func TestExtractAttributeNames(t *testing.T) {
 		},
 		{
 			name:  "dynamic method segment with lifecycle tail is discarded",
-			input: `<div lvt-fx:{{.Kind}}:on:save:pending="x"></div>`,
+			input: `<div lvt-el:{{.Kind}}:on:save:pending="x" lvt-fx:{{.Kind}}:on:click="x"></div>`,
 			want:  nil,
 		},
 		{
 			name:  "dynamic action segment keeps the handler name",
-			input: `<div lvt-fx:animate:on:{{.Action}}:pending="x"></div>`,
-			want:  []string{"lvt-fx:animate"},
+			input: `<div lvt-el:addClass:on:{{.Action}}:pending="x"></div>`,
+			want:  []string{"lvt-el:addClass"},
 		},
 		{
 			name:  "attribute inside a range body is censused",
@@ -196,12 +201,12 @@ func TestAttributeCensus_CoversSeparatelyParsedSources(t *testing.T) {
 // Bracket expansion runs before the census, so one authored bracket attribute
 // becomes N expanded ones — and the census still reports a single handler name.
 func TestAttributeCensus_CollapsesExpandedBracketSyntax(t *testing.T) {
-	tmpl, err := New("bracket", WithParseText(`<div lvt-fx:animate:on:[save,delete,archive]:pending="pulse"></div>`))
+	tmpl, err := New("bracket", WithParseText(`<div lvt-el:addClass:on:[save,delete,archive]:pending="pulse"></div>`))
 	if err != nil {
 		t.Fatalf("New failed: %v", err)
 	}
 
-	want := []string{"lvt-fx:animate"}
+	want := []string{"lvt-el:addClass"}
 	if !slices.Equal(tmpl.attributeCensus, want) {
 		t.Errorf("census = %v, want %v", tmpl.attributeCensus, want)
 	}

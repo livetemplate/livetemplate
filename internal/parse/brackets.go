@@ -11,7 +11,7 @@ import (
 //
 // The namespace is any lvt- prefix, not a fixed el|fx|form list, so an app-defined
 // attribute gets the same bracket syntax the built-ins have —
-// lvt-x:tooltip:on:[save,delete]:pending expands exactly like lvt-fx:animate does.
+// lvt-x:tooltip:on:[save,delete]:pending expands exactly like lvt-el:addClass does.
 // Without that, custom attributes would be second-class purely because this regex
 // enumerates the namespaces it knew about when it was written.
 //

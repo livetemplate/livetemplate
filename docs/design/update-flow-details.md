@@ -564,7 +564,7 @@ Merge applies the decoded patch to the browser's copy of the tree and reports wh
 | `deepMergeTreeNodes` | Hydrator | Fills the stored node's slots with the patch's values and keeps its statics. | `tree-renderer.ts` |
 | `shouldFullReplace` | Rule | Says whether a node that arrives with statics is a different node from the stored one. | `tree-renderer.ts` |
 | List-op interpreter | Rule | Changes a list's rows, one op at a time. | `tree-renderer.ts :: applyDifferentialOpsToRange` |
-| Key finder | Index: a lookup from a key to a row | Finds a row by `_k`, or by the slot that `rangeIdKeys` names for the list's slot path. The list-op interpreter copies the list's `m.idKey` there before it runs the ops. | `tree-renderer.ts :: rangeItemKey`, `indexOfItemKey` |
+| Key finder | Index: a lookup from a key to a row | Finds a row by `_k`, or by the slot that the list's `m.idKey` names. | `tree-renderer.ts :: rangeItemKey`, `indexOfItemKey` |
 | Row changes | Value | For each changed list: its slot path, and which rows were removed, updated, inserted or moved. Today it is the raw list ops, with the row statics, the slot that holds the key, and the list itself as it is after the ops (`range`). | `types.ts :: TargetedRangeOp` |
 
 **Rules, in order.** Today's code keeps no decision for these rules. The debug lines name paths and not rules: `Structure transition at path` for a replaced node, `[applyDiffOpsToRange] path=` for each run of the list-op interpreter, and `Applying diff ops at path` for list ops in a nested slot. A missed `r` leaves a debug line too.
@@ -576,6 +576,8 @@ Merge applies the decoded patch to the browser's copy of the tree and reports wh
 3. When the value is a node and the slot holds no node: store the node as sent.
 4. When the value is a node with statics and `shouldFullReplace` finds a different node: replace the stored node. It finds one in three cases. One node is a list and the other is not. The stored node holds a list below it and the new one holds none. The stored node has a slot that the new one lacks.
 5. Otherwise: merge. Apply these rules to each slot the value names, and keep every stored slot it does not name. When both nodes are lists, the new `d` replaces the stored rows whole; rows are not merged one by one. The statics `s` of any node are replaced only when the patch sends them, as it does when an `{{if}}` changes to a branch with the same slots. The stored `m` is dropped whenever the patch has `d`, and the patch's `m` takes its place if it has one.
+
+When the value is list ops and the slot holds no list, Merge throws an error and the page does not change. It does not see list ops deeper in a part that it stores as sent. These stay in the tree, and Render writes nothing for them.
 
 *Op rules: what each list op does, in the order the message gives them.*
 
@@ -592,19 +594,17 @@ In the running example, "Add a todo" fires merge rule 2 for slot `1`, merge rule
 | Promise | Checked today by | Broke before in |
 |---|---|---|
 | After Merge returns, the client tree is the truth, whatever happens to the page. | Go fuzz tests that drive `TreeRenderer` through `oracle-server.js`; `tests/range-siblings.test.ts`, `random updates` | none known |
-| Every node in the client tree has statics, and no slot holds raw list ops. | nothing | client #8, client #9, client #20 |
+| Every node in the client tree has statics, and no slot holds raw list ops. | `tests/tree-renderer.test.ts` (`throws for operations on a slot without a list`) | client #8, client #9, client #20 |
 | A node from another template branch replaces the stored node and never merges into it. | `tests/tree-renderer.test.ts`, `applyUpdate - range to non-range transition`, for lists only. `tests/conditional-slot-transition.test.ts` checks text to node and back, and its node to node step passes by merging | client #16, client #20, client #164 |
 | Every row of a keyed list has a key that an op's key equals exactly. | nothing in Merge; `RangeDomApplier.canApplyTargeted` (stage 11) refuses to change a list in place when one of its rows has no key (reason `item without a key`) | client #18, client #193 |
 | `changed: false` means Render and Patch DOM have nothing to do. | nothing. `tests/loading-lifecycle-empty-diff.test.ts` checks only that the form lifecycle still ends when `updateDOM` skips the page | client #128 |
 
-**State:** the client tree (`treeState`). Today Merge also keeps two side tables, `rangeState` and `rangeIdKeys`: a second record of each list's rows, statics and key slot, stored by path. For a list inside a row the path is not a plain slot path: Merge writes `<list>.item.<slot>` for every row, and Render writes `<list>.<row index>.<slot>`. Only `reset` clears them.
+**State:** the client tree (`treeState`).
 
 **Not true today:**
-- Three interpreters read list ops: `applyDifferentialOpsToRange` (the client tree), `applyDifferentialOperations` (during Render, on raw ops stored in a slot) and `RangeDomApplier.apply` in `state/range-dom-applier.ts` (the live rows). They disagree. For an `a` op whose rows are null the first adds a null row and the second adds nothing. For an unknown op code the first two skip the op and the third fails.
-- When list ops arrive for a slot that holds no list, the raw ops are stored as the slot's value (`No existing range, store operations directly` in `applyUpdate`, and `merged[key] = value` in `deepMergeTreeNodes`). Render interprets them later.
+- Two interpreters read list ops: `applyDifferentialOpsToRange` (the client tree) and `RangeDomApplier.apply` in `state/range-dom-applier.ts` (the live rows). They disagree. For an `a` op whose rows are null the first adds a null row. For an unknown op code the first skips the op and the second fails.
 - Merge calls Patch DOM before it merges the first slot (`rangesToUpdateInPlace`). `opts.canApplyTargeted` searches the live page, stores the rows it finds (`this.live.set(rangePath, range)`), and picks between changing the list in place and changing a `deepClone` of it. `updateDOM` returns the rule and the reason for each list (`UpdateRules`, list `y`), and the event `lvt:updated` has them.
 - Row changes are reported only for a top-level list that is changed in place (`targetedOps.push`). A nested list reports nothing. `changed` comes from comparing `JSON.stringify` output, and list ops always count as changed.
-- The key slot is kept twice, in the list's `m.idKey` and in `rangeIdKeys`.
 - `applyUpdate` renders even when `changed` is false. `updateDOM` skips Patch DOM only when the update also holds no statics (`!result.changed && !hasStaticsInTree(update)`).
 - `shouldFullReplace` returns one boolean from several tests. A node with statics that passes none of them is merged (its final `return false`). The root is never replaced.
 
@@ -614,13 +614,12 @@ Render fills the cached static HTML with the client tree's slot values and retur
 
 **Takes** the client tree (`TreeNode`) and, for each list that Patch DOM changes in place, a placeholder (`Map<string, string>`, from the list's slot path to HTML). Patch DOM's in-place rules run before Render and say which lists these are. **Returns** the HTML as a `string`.
 
-**Where today:** `state/tree-renderer.ts :: TreeRenderer.reconstructFromTree`, with `renderValue`, `renderRangeStructure` and `renderRangeItem`. `applyUpdate` calls it as its last step. `renderState` is the public entry for a full render with no placeholders.
+**Where today:** `state/tree-renderer.ts :: TreeRenderer.reconstructFromTree`, with `renderValue` and `renderRangeItem`. `applyUpdate` calls it as its last step. `renderState` is the public entry for a full render with no placeholders.
 
 | Part | Kind | What it does | Where |
 |---|---|---|---|
 | `reconstructFromTree` | Hydrator | Writes a node's statics in order and puts slot `i` after static `i`. | `tree-renderer.ts` |
 | `renderValue` | Rule | Picks how one slot value becomes HTML. | `tree-renderer.ts` |
-| `renderRangeStructure` | Hydrator | Renders a list: the row statics, once for each row in `d`. | `tree-renderer.ts` |
 | `renderRangeItem` | Hydrator | Fills the list's row statics with one row's slots. Patch DOM also calls it to build a single row. | `tree-renderer.ts` |
 | `rangePlaceholder` | Transformer | Writes one empty row element that stands for a list whose rows Patch DOM changes in place. | `tree-renderer.ts` |
 | `renderState` | Hydrator | Renders the whole client tree with no placeholders. Patch DOM calls it when it gives up on changing rows in place and morphs the whole wrapper. | `tree-renderer.ts` |
@@ -648,16 +647,12 @@ In the browser the list is changed in place for "Add a todo", so rule 2 fires fo
 **State:** none.
 
 **Not true today:**
-- Render writes state. `renderValue` stores every list it meets in `rangeState` and `rangeIdKeys` (`const stateKey = statePath || fieldKey || ""`).
-- Render interprets list ops. When a slot holds raw ops, `renderValue` calls `applyDifferentialOperations`, which writes `this.treeState[statePath]` with the dotted slot path as one top-level field. For a nested slot path the raw ops stay in their slot, so each later render applies them again.
-- Three rules print a value that Merge should never leave. An array that is not list ops is written as its elements joined (the `value.map` after the list-op test in `renderValue`). A node with slots and no statics is written as its slots joined (`Handle objects with only numeric keys`). Any other object writes nothing (`Skipping plain object value`). All three hide a broken promise.
-- `renderRangeStructure` renders an `else` field for an empty list (`if (rangeNode["else"])`). No server code writes that field: `internal/build/encode.go :: treeWriter.node` writes only the wire fields listed under [Encode](#5-encode).
-- `reconstructFromTree` deletes every `<root>` and `</root>` from its output at each level (`html.replace(/<root>/g, "")`). Nothing in the core repo writes that tag.
+- A value that Merge must never leave writes nothing in the page: an array, or an object with no statics (`Skipping a value that is no part of the page`). The log shows it only with debug output.
 - Render does not run as its own stage. `applyUpdate` merges and renders in one call, and Merge's loop decides the placeholders (`placeholders.set`). A list left without a placeholder means "render everything", and `updateDOM` logs that as `one or more targeted DOM ops failed`.
 
 ### 11. Patch DOM
 
-Patch DOM changes the live page until it shows what the client tree holds, and then runs the page's hooks.
+Patch DOM changes the live page until it shows what the client tree holds, and then runs the attribute handlers.
 
 **Takes** the row changes from Merge (today the raw list ops, `TargetedRangeOp[]`), the HTML from Render (`string`, with one empty placeholder element where each in-place list's rows belong), the live wrapper (`Element`) and the message's `ResponseMetadata`. **Returns** the patched page and one Decision for each list and each fallback. Today `updateDOM` returns `UpdateRules`: list `y` for the lists, and list `z` for the page.
 
@@ -684,7 +679,7 @@ When the message has a title, `applyServerResponse` sets `document.title` last, 
 
 *In-place rules: may this list's rows be changed in place?* "No" means the rows are morphed with the rest of the page.
 
-1. When the list is not a top-level slot that already holds a list, the row statics do not start with an HTML tag, or the message carries top-level statics: no. The same when the list's node holds an `else` field, which no server code writes, and the ops only remove rows, as many as the list has or more. A list that was empty on the first render has the row statics `[""]`, so its first rows always take the whole-wrapper morph.
+1. When the list is not a top-level slot that already holds a list, the row statics do not start with an HTML tag, or the message carries top-level statics: no. A list that was empty on the first render has the row statics `[""]`, so its first rows always take the whole-wrapper morph.
 2. When page rule 2 left the page unchanged on an earlier update, so the page is behind the client tree: no.
 3. When the list has no structure or no statics: no. Reasons: `no range structure`, `no statics`.
 4. When the row's first HTML tag has no `data-key` or `data-lvt-key`: no. Reason: `no data-key attribute on the row itself`.
@@ -696,15 +691,15 @@ When the message has a title, `applyServerResponse` sets `document.title` last, 
 *Page rules: what happens to the page?*
 
 1. When Merge changed nothing and the message carries no static HTML: leave the page, run `handleResponse`, stop.
-2. When the focused field is an input with a `<datalist>` and the HTML holds no `data-lvt-force-update`: leave the page, mark it as behind, stop. No timer runs: the page catches up at a later update that comes when no such field has the focus.
+2. When the focused field is an input with a `<datalist>`: leave the page, mark it as behind, stop. No timer runs: the page catches up at a later update that comes when no such field has the focus.
 3. When no list got a yes from the in-place rules: morph the whole wrapper.
-4. When a list with a yes has no placeholder in the HTML: apply no op, render the whole client tree and morph the wrapper. This happens when the list's node holds an `else` field, which no server code writes, and its last row went through ops that are not all `r` ops.
+4. When a list with a yes has no placeholder in the HTML: apply no op, render the whole client tree and morph the wrapper. No message of the server is known to cause this.
 5. When `apply` cannot apply an op: stop, render the whole client tree and morph the wrapper. Because the client tree already holds the final state, no rollback is needed.
 6. When `planMorph` returns no plan: render the whole client tree and morph the wrapper.
 7. When `planMorph` returns a plan: run it, so only the parts of the page outside the rows are morphed.
 8. When the morph throws: render the whole client tree and morph the wrapper once more.
 
-*Morph rules: what the morph does with an element that is in the page and in the new HTML* (`onBeforeElUpdated`). When the new element has `data-lvt-force-update`, rules 1, 2, 3, 5 and 6 do not apply.
+*Morph rules: what the morph does with an element that is in the page and in the new HTML* (`onBeforeElUpdated`).
 
 1. When the element has `lvt-guard` and the page cancels its `lvt:before-update` event: leave the element and everything in it.
 2. When the element has `lvt-ignore`: leave the element and everything in it.
@@ -718,9 +713,8 @@ When the message has a title, `applyServerResponse` sets `document.title` last, 
 |---|---|---|
 | After an update the page equals a whole render of the client tree, whichever path ran. | `tests/range-siblings.test.ts` compares the page with `renderState` after each update, with 400 seeded random sequences. It covers lists and the parts of the page outside them, in jsdom. | client #186, #193 |
 | When the in-place rules say yes, the remembered rows are that list's rows and nothing else. | Runtime checks in `findRows`; `tests/range-siblings.test.ts` | client #193 |
-| Nothing inside an `lvt-ignore` or `lvt-guard` element changes on either path, unless the page allows it or the server sends `data-lvt-force-update` on that element. An `lvt-ignore` element is skipped, and an `lvt-guard` element changes only when the page's guard says yes. | `tests/range-dom-applier.test.ts` (`lvt-ignore` around the rows), `tests/guard.test.ts` (a guarded element and a guarded row), `tests/range-siblings.test.ts` (`asks lvt-guard before it changes a row`) | client #193 |
-| What the user typed, ticked, chose or opened survives, unless the server changed that value or sent `data-lvt-force-update`. | `tests/preserve.test.ts`, `tests/control-key.test.ts`, `tests/focus-manager.test.ts` | client #32, #81, #188 |
-| `lvt-mounted` runs once for each element added and `lvt-destroyed` once for each element removed, whichever path made the change. | No test compares the paths. The row ops (`tests/range-dom-applier.test.ts`) and the morph around the rows (`tests/range-siblings.test.ts`) each have tests. The whole-wrapper morph has two tests in `tests/range-siblings.test.ts`: in one an `lvt-mounted` hook runs (`stays where a hook put it during the update`), and one checks that `lvt-destroyed` does not run for a field that moves (`does not run the destroy hook of a field that moves elsewhere`). No test counts the hooks of an element that the whole-wrapper morph adds or removes. | none known |
+| Nothing inside an `lvt-ignore` or `lvt-guard` element changes on either path unless the page allows it. An `lvt-ignore` element is skipped, and an `lvt-guard` element changes only when the page's guard says yes. | `tests/range-dom-applier.test.ts` (`lvt-ignore` around the rows), `tests/guard.test.ts` (a guarded element and a guarded row), `tests/range-siblings.test.ts` (`asks lvt-guard before it changes a row`) | client #193 |
+| What the user typed, ticked, chose or opened survives, unless the server changed that value. | `tests/preserve.test.ts`, `tests/control-key.test.ts`, `tests/focus-manager.test.ts` | client #32, #81, #188 |
 
 **State:**
 - `live`: the rows of each in-place list, for one update.
@@ -731,14 +725,11 @@ When the message has a title, `applyServerResponse` sets `document.title` last, 
 - `ownedState` and `heldAttrs`: the classes and attributes the page set itself.
 
 **Not true today:**
-- Patch DOM has its own list-op interpreter, one of the three that [Merge](#9-merge) lists. It disagrees with the one in Merge: an insert with a missing anchor is dropped in the client tree and fails in the page. Anchor: `state/range-dom-applier.ts :: apply`, `switch (opType)`; `state/tree-renderer.ts :: applyDifferentialOpsToRange`.
+- Patch DOM has its own list-op interpreter, one of the two that [Merge](#9-merge) lists. It disagrees with the one in Merge: an insert with a missing anchor is dropped in the client tree and fails in the page. Anchor: `state/range-dom-applier.ts :: apply`, `switch (opType)`; `state/tree-renderer.ts :: applyDifferentialOpsToRange`.
 - The two fallback parses in `updateDOM` set `innerHTML` and skip the `DOMParser` step that client #72 added for a page with a `<script>` tag. Read, not run.
 - A fallback is a `null` or an `undefined` with no reason. `planMorph` and `planFrames` return `undefined` from ten places and log nothing, and a missing placeholder logs "targeted DOM ops failed" although no op ran. Anchor: `livetemplate-client.ts :: updateDOM`, `if (!morphAroundRows)`.
 - The "page is behind" mark is not reliable. `domBehindState` is cleared before the morph runs, a morph that throws twice leaves it false, and the deferred path skips `handleResponse`. Page rule 1 does not read the mark, so an update that changes nothing leaves the page behind. Anchor: `livetemplate-client.ts :: updateDOM`, `this.domBehindState = false;` before `try {`.
-- Morph rule 4 ignores `data-lvt-force-update` from the server, so the server cannot change the field that has the focus. `shouldSkipUpdate` looks for the attribute on the live element, and the client removes it there after each morph. Run in jsdom. Anchor: `dom/focus-manager.ts :: shouldSkipUpdate`.
-- A removed element gets different hooks on each path. `fireHookOnSubtree` runs `lvt-destroyed` on every descendant, and `discard` and morphdom run it on the removed node and its keyed descendants only. Anchor: `state/range-dom-applier.ts :: fireHookOnSubtree`; `state/frame-morph.ts :: discard`.
 - For a list that is alone in its element, the remembered rows are all the children of that element (`wholeContainer`, `changedByPage`). They include rows that the page made, and they can lack rows that the page removed.
-- `canApplyTargeted` reads an `sm` field of the list for in-place rules 4 and 5 (`if (rangeStructure.sm && typeof rangeStructure.sm === "object")`). No server code writes that field.
 
 ## From the page back to the server
 
@@ -774,7 +765,7 @@ Two more words are used below. A **gate** is a rule that can hold or drop an eve
 |---|---|---|---|
 | Document listeners | Listener: a function the browser calls when an event of one type reaches a node | One for each event type. Each runs the gate rules and the element rules. | `dom/event-delegation.ts :: setupEventDelegation`, `DELEGATED_EVENT_TYPES`, `delegatedEventTypes` |
 | Window listeners | Listener | One for each of six event types. They serve `lvt-on:window:<type>`. | `dom/event-delegation.ts :: setupWindowEventDelegation` |
-| Element rules | Rule | Find the element that names an action, and the action name. | `setupEventDelegation` (the loop `while (element && element !== currentWrapper.parentElement)`), `utils/legacy-attr.ts :: hasNoInterceptOptOut` |
+| Element rules | Rule | Find the element that names an action, and the action name. | `setupEventDelegation` (the loop `while (element && element !== currentWrapper.parentElement)`) |
 | Gate rules | Rule | Say if the event sends an action now, later or never. | `setupEventDelegation`; `keyFilterMatches`; `EventDelegationContext.hasTransport` |
 | Rate limiter | Rule | Holds or drops repeated events from one element. | `utils/rate-limit.ts :: throttle`, `debounce` |
 | Data collector | Transformer | Reads form fields and `data-*` attributes into `data`. | `setupEventDelegation` (`const handleAction`), `extractButtonData` |
@@ -809,7 +800,7 @@ An `lvt-key` value is a key name such as `Enter`, or modifiers and a key joined 
 
 1. When the element has `lvt-on:<event type>`: the action is the attribute's value. An empty value counts as an action only when rules 2 to 4 give none. An empty `lvt-on:click` on the button of rule 2 takes the button's `name`, and an empty `lvt-on:submit` on a form takes rules 3 and 4.
 2. When the event is `click` and the element is a `<button>` with a `name`, outside any form, not disabled, not `type="reset"` and without `commandfor`: the action is the button's `name`.
-3. When the event is `submit` and the element is a `<form>` with `lvt-form:no-intercept`, or with the old name `lvt-no-intercept`: no action, so the browser posts the form. With `lvt-form:emit-submitter`, the client first writes the clicked button's name into a hidden `lvt-submitter` input.
+3. When the event is `submit` and the element is a `<form>` with `lvt-form:no-intercept`: no action, so the browser posts the form.
 4. When the event is `submit` and the element is any other `<form>`: the action is the first of these that is set: the form's `lvt-form:action`, the `name` of the clicked `<button>`, the form's `name`, and then `submit`.
 5. Otherwise: the element names no action, and the walk goes on to its parent.
 
@@ -1137,10 +1128,10 @@ After rules 6 and 7 the loop renders, and the reply carries the action's name in
 **State:** in the browser, the connection state, the early queue and the live URL: the address that the next POST and the next socket use. The browser also keeps the failure count, the retry time, the heartbeat timer, the pong deadline and the time the tab hid. The link rules keep the address they last showed (`LinkInterceptor.currentHref`). On the server, each connection keeps its registry entry, its template copy with the record, its state (`connState`), its send queue and its upload registry. Each session group keeps the stored `lvt:"persist"` fields and, for up to 10 seconds, the parked messages.
 
 **Not true today:**
-- No value holds the state. 21 fields of `LiveTemplateClient` hold parts of it. Six decide the state: `transportChosen`, `pendingSends`, `useHTTP`, `wsRetryFailures`, `reconnecting`, `isInitialized`. Four mirror or guard it: `ws`, `connectGeneration`, `navigationEpoch`, `liveUrlOverride`. Six are timers and times: `heartbeatMs`, `heartbeatTimer`, `pongDeadlineTimer`, `visibilityReconnectTimer`, `hiddenAt`, `wsRetryAt`. Four hold the return triggers: `visibilityHandlerAttached`, `visibilityHandler`, `pageshowHandler`, `onlineHandler`. One is dead: `sessionCookie` is declared and never used.
+- No value holds the state. 20 fields of `LiveTemplateClient` hold parts of it. Six decide the state: `transportChosen`, `pendingSends`, `useHTTP`, `wsRetryFailures`, `reconnecting`, `isInitialized`. Four mirror or guard it: `ws`, `connectGeneration`, `navigationEpoch`, `liveUrlOverride`. Six are timers and times: `heartbeatMs`, `heartbeatTimer`, `pongDeadlineTimer`, `visibilityReconnectTimer`, `hiddenAt`, `wsRetryAt`. Four hold the return triggers: `visibilityHandlerAttached`, `visibilityHandler`, `pageshowHandler`, `onlineHandler`.
 - `transport/websocket.ts` holds six more fields: `transport` and `liveUrlOverride` on `WebSocketManager`, and `socket`, `reconnectTimer`, `manuallyClosed` and `reconnectAttempts` on `WebSocketTransport`. The live URL is kept twice.
 - Four tests answer "was this attempt replaced?": `connectGeneration` in `connect`, `navigationEpoch` in `handleNavigationResponse`, the cleared `reconnecting` flag in `performVisibilityReconnect`, and the `AbortController` in `navigate`.
-- Connect and disconnect are two lists kept by hand. `connect` makes 17 set-up calls and `onConnected` makes one. `disconnect` undoes eight: `attachRegistryRoot`, `setupDOMEventTriggerDelegation`, `setupHashLink`, `setupFxLifecycleListeners`, the two scroll observers, `setupVisibilityReconnect` and `startHeartbeat`.
+- Connect and disconnect are two lists kept by hand. `connect` makes 16 set-up calls and `onConnected` makes one. `disconnect` undoes seven: `attachRegistryRoot`, `setupDOMEventTriggerDelegation`, `setupHashLink`, the two scroll observers, `setupVisibilityReconnect` and `startHeartbeat`.
 - The other ten have no teardown in `disconnect`: `setupEventDelegation`, `setupWindowEventDelegation`, `setupClickAwayDelegation`, `setupToastClickOutside`, `setupFocusTrapDelegation`, `setupAutofocusDelegation`, `linkInterceptor.setup`, `setupReactiveAttributeListeners`, `setupInvokerPolyfill` and `focusManager.attach`. `teardownForWrapper` removes the first and the click listener of the seventh, and only the page swap calls it. `focusManager.reset` clears fields and leaves its two listeners.
 - Seven of those ten replace their listener under a key that holds the wrapper id. A page swap to another handler changes the id, so the old window, click-away, focus-trap and focus listeners and the old autofocus observer stay beside the new ones. `setupReactiveAttributeListeners` has no key: each connect adds four more listeners to `document`. Read from the code, not run.
 - A tab-return reconnect arms less than a connect. `resetSessionState` drops the saved focus and the scroll observers, and only `connect` arms them again (`focusManager.attach`, `setupInfiniteScrollObserver`). So focus restore and infinite scroll stay off after `performVisibilityReconnect`. The first message arms the rest again: the client tree, the bound fields and the first-message step. Bound fields are the form fields the client wires to send on change. The first-message step releases the first-load lock and opens the hash target. The heartbeat and the event listeners were never stopped.

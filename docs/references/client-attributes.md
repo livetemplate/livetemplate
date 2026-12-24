@@ -353,6 +353,8 @@ These execute client-side with no server round-trip.
 | `click-away` | (synthetic) | Close when clicking outside element |
 | Any other | Corresponding DOM event | Custom behavior |
 
+To change a different element, name it with `data-lvt-target`. It takes `#id`, or `closest:selector` for the nearest element around this one.
+
 ### Available Methods
 
 | Method | Description | Param |
@@ -511,7 +513,7 @@ When the same reactive attribute applies to multiple actions, use bracket syntax
 </button>
 ```
 
-Bracket expansion works for **any** `lvt-<namespace>:` prefix — the built-in `lvt-el:*`, `lvt-fx:*` and `lvt-form:*`, and app-defined ones such as `lvt-x:tooltip:on:[save,delete]:pending` — including boolean attributes (no `="value"`). Bracket syntax works everywhere in templates, including inside `{{range}}` and `{{if}}` blocks.
+Bracket expansion works for **any** `lvt-<namespace>:` prefix — the built-in `lvt-el:*` and `lvt-form:*`, and app-defined ones such as `lvt-x:tooltip:on:[save,delete]:pending` — including boolean attributes (no `="value"`). Bracket syntax works everywhere in templates, including inside `{{range}}` and `{{if}}` blocks.
 
 > **Note:** Attribute values must be quoted (`="..."` or `='...'`). Unquoted values like `lvt-el:addClass:on:[a,b]:pending=loading` will produce incorrect output. Bracket expansion operates on raw template source, so patterns inside `<script>` or `<style>` blocks would also be expanded if they match — though the full `lvt-<ns>:<method>:on:[…]:<state>` shape makes false matches unlikely in practice.
 
@@ -644,8 +646,6 @@ Control scroll behavior after DOM updates.
 
 **`bottom-sticky` first-run behavior:** On the first encounter (fresh element), `bottom-sticky` scrolls to bottom unconditionally using `scrollTo()` with `behavior: "instant"` (a [valid Web API value](https://developer.mozilla.org/en-US/docs/Web/API/Element/scrollTo) that jumps without animation). Subsequent updates only scroll if the user is within the threshold. Use `data-key` on the scrollable element to reset this when content changes (e.g., switching chat sessions).
 
-> `data-lvt-target` resolution for scroll effects triggered by DOM events is described in [Target Resolution](#target-resolution).
-
 ### Highlight Directives
 
 Temporarily highlight elements after updates.
@@ -683,45 +683,7 @@ Apply entrance animations to elements.
 | `lvt-fx:animate` | Animation type: `fade`, `slide`, `scale` |
 | `--lvt-animate-duration` | CSS custom property: duration (default: 300ms) |
 
-### Trigger Types
-
-`lvt-fx:` attributes support three trigger modes:
-
-**Implicit (no `:on:`)** -- fires on every DOM content update:
-
-```html
-<div lvt-fx:scroll="bottom-sticky">...</div>
-<div lvt-fx:highlight="flash">...</div>
-```
-
-**Lifecycle (`:on:{state}`)** -- fires on action lifecycle state:
-
-```html
-<div lvt-fx:highlight:on:success="flash">Saved!</div>
-<div lvt-fx:highlight:on:save:success="flash">Save confirmed</div>
-```
-
-**DOM Event (`:on:{event}`)** -- fires on any native DOM event:
-
-```html
-<div lvt-fx:highlight:on:click="flash">Click to highlight</div>
-<div lvt-fx:highlight:on:mouseenter="flash">Hover to highlight</div>
-<div lvt-fx:animate:on:click="fade">Click to animate</div>
-```
-
-#### Target Resolution
-
-DOM event triggers resolve `data-lvt-target` before applying the effect. This lets a button control a different element:
-
-```html
-<button lvt-fx:scroll:on:click="bottom"
-        data-lvt-target="#chat-log"
-        aria-label="Scroll to bottom">↓</button>
-```
-
-The button scrolls `#chat-log` to the bottom on click. Without `data-lvt-target`, the effect applies to the trigger element itself. `data-lvt-target` supports `#id` resolution and `closest:selector` (walks up the DOM from the trigger element, equivalent to `element.closest(selector)`).
-
-`data-lvt-target` is also used by [`lvt-scroll-away`](#scroll-away-visibility) to identify which scrollable container to observe.
+The directives run after every DOM content update. To change the look of an element on a DOM event or on a state of an action, use a class with [`lvt-el:`](#reactive-attributes).
 
 ### Scroll Sentinel (Infinite Scroll)
 
@@ -742,39 +704,6 @@ Triggers a `load_more` action when the element scrolls into view, enabling infin
 The action name `load_more` is hardcoded and not configurable. It maps to a `LoadMore()` handler on the server via livetemplate's standard snake_case-to-PascalCase action routing. The handler increments a page counter and returns more items. Conditionally render the sentinel with `{{if .HasMore}}` so it disappears when all items are loaded. The observer automatically cascades — if the sentinel is still visible after new items load, it fires again.
 
 The `data-key="sentinel"` ensures stable identity across re-renders so morphdom patches correctly when surrounding content changes. One sentinel per page is the expected use case — the action name is not configurable.
-
-### Scroll-Away Visibility
-
-Show or hide an element based on scroll position of a target container. When the user scrolls away from the specified edge beyond a threshold, the element gains a `visible` class; when they return, it's removed.
-
-```html
-<button class="scroll-bottom-btn"
-        lvt-scroll-away="bottom"
-        data-lvt-target="#chat-log"
-        style="--lvt-scroll-threshold: 200"
-        aria-label="Scroll to bottom">↓</button>
-```
-
-| Attribute | Description |
-|-----------|-------------|
-| `lvt-scroll-away` | Edge to watch: `bottom` |
-| `data-lvt-target` | Scrollable container to observe (required). See [Target Resolution](#target-resolution) |
-| `--lvt-scroll-threshold` | CSS custom property: pixel distance from edge to toggle visibility (default: `200`). The CSS property is read independently by each directive — `lvt-fx:scroll` defaults to `100` and `lvt-scroll-away` defaults to `200` when the property is absent. Parsed as an integer; `px` suffix is accepted but optional |
-
-The directive toggles a `visible` class on the element — your CSS controls the actual show/hide:
-
-```css
-.scroll-bottom-btn { display: none; }
-.scroll-bottom-btn.visible { display: flex; }
-```
-
-Pairs naturally with `lvt-fx:scroll:on:click="bottom"` on the same element:
-
-```html
-<button lvt-fx:scroll:on:click="bottom"
-        lvt-scroll-away="bottom"
-        data-lvt-target="#chat-log">↓</button>
-```
 
 ---
 
@@ -820,7 +749,7 @@ One that the user did not change follows the server. When the server renders it 
 <label><input type="checkbox" name="select" value="item-1"> Item 1</label>
 ```
 
-**Exception — `lvt-on:click` controls are server-authoritative.** A checkbox or radio with an `lvt-on:click` handler routes its own toggle to the server, which echoes back the authoritative `checked` state in its re-render. There is no pending local-only selection to protect, so the server's rendered value wins automatically — without needing `data-lvt-force-update`. This is what makes a server-driven toggle (e.g. a todo checkbox) reflect correctly.
+**Exception — `lvt-on:click` controls are server-authoritative.** A checkbox or radio with an `lvt-on:click` handler routes its own toggle to the server, which echoes back the authoritative `checked` state in its re-render. There is no pending local-only selection to protect, so the server's rendered value wins automatically. This is what makes a server-driven toggle (e.g. a todo checkbox) reflect correctly.
 
 ```html
 <!-- Server owns the checked state; clicking routes the toggle to the server -->
@@ -829,13 +758,11 @@ One that the user did not change follows the server. When the server renders it 
 
 If instead you want the user's selection to win for a checkbox that *also* sends a click to the server (e.g. a click handler that only logs a side effect), use `lvt-on:change` — only `lvt-on:click` opts into server authority.
 
-**Radio group caveat:** Browser mutual exclusion fires synchronously during the morphdom pass. If you need to force-reset a radio group from the server, make the server send the authoritative state (via `lvt-on:click` or `data-lvt-force-update`) on *all* radios in the group, not just the one being checked.
+**Radio group caveat:** Browser mutual exclusion fires synchronously during the morphdom pass. If you need to force-reset a radio group from the server, make the server send the authoritative state (via `lvt-on:click`) on *all* radios in the group, not just the one being checked.
 
 ### Dialog Open State
 
-When a `<dialog>` is opened via `showModal()`, the browser adds it to the top layer — a special rendering context above all other content. The `open` attribute alone doesn't preserve this state; morphdom's attribute sync and child reconciliation can disrupt the top-layer positioning even when `open` is retained. The client prevents this by skipping the entire dialog element and its subtree while `open` is present. The server continues sending updates while the dialog is open, but the client skips the dialog subtree during morphdom (the rest of the page still updates normally). After the dialog closes, the next server update reconciles the dialog's DOM with the current server state.
-
-Adding `data-lvt-force-update` to the `<dialog>` overrides this skip: the client applies morphdom to the dialog's content while it remains open, allowing the server to update dialog contents in real time (e.g., live validation feedback inside a modal form).
+A `<dialog>` that the user opened stays open when an update arrives, and the update changes its content. An update does not close it. The user, a script or a successful form in it closes it.
 
 ```html
 <!-- Dialog stays open across server refreshes -->
@@ -859,7 +786,7 @@ Native `<datalist>` dropdowns are fragile — ANY DOM mutation on the page (not 
 </datalist>
 ```
 
-When the user blurs the input, the deferred morphdom pass runs, applying all pending changes (not just to the datalist, but to the entire page). Adding `data-lvt-force-update` to the connected `<input>` overrides this deferral, allowing the morphdom pass to proceed immediately even while the datalist dropdown is open.
+After the input loses focus, the next update applies all pending changes (not just to the datalist, but to the entire page).
 
 ### Focused Input Elements
 
@@ -869,8 +796,6 @@ Any form element that currently has focus is skipped during morphdom updates, pr
 <!-- User typing here won't be interrupted by server updates -->
 <input type="text" name="search" value="{{.Query}}">
 ```
-
-To override this for a specific input — e.g., when a server-controlled value must always win — add `data-lvt-force-update` to the element.
 
 ### Client-Applied Classes and Attributes (`lvt-el:`)
 
@@ -892,22 +817,15 @@ You do **not** need `lvt-ignore-attrs` here — see the note under [Manual Prese
 
 **Requires `@livetemplate/client` v0.18.1 or newer.**
 
-### Overriding with `data-lvt-force-update`
+### When the server's value wins
 
-All automatic preservation behaviors can be overridden by adding `data-lvt-force-update` to the element in the server template. When present, the server's value wins over the client-side state. The client strips the attribute from the live DOM after applying the update; because it lives in the server template, the server re-sends it on every render, so it continuously forces the server value.
-
-```html
-<!-- Server always controls this checkbox -->
-<input type="checkbox" name="locked" data-lvt-force-update {{if .Locked}}checked{{end}}>
-```
-
-| Preserved State | Mechanism | Override |
-|-----------|-------------|---------|
-| Checkbox/radio `checked` that the user changed | Property copied to virtual DOM | `data-lvt-force-update` on the input, or an `lvt-on:click` handler (auto server-authoritative) |
-| Dialog `open` | morphdom update skipped while dialog is open | `data-lvt-force-update` on the dialog |
-| Datalist dropdown | Entire morphdom pass deferred while datalist input focused | `data-lvt-force-update` on the connected `<input>` (overrides deferral for the entire pass) |
-| Focused input elements | morphdom update skipped | `data-lvt-force-update` on the input |
-| Client-applied `lvt-el:` classes/attrs | Overlay record re-applied to the incoming element before morphdom | Server re-owns automatically once its output agrees; the record self-cleans |
+| Preserved State | The server's value wins |
+|-----------|-------------|
+| Checkbox/radio `checked` that the user changed | When the input has an `lvt-on:click` handler. With `lvt-on:change` on it or around it, when the server renders another `checked` than last time |
+| Dialog `open` | Never while the dialog is open |
+| Datalist dropdown | At the next update after the input loses focus |
+| Focused input elements | When the element has no focus and the server renders another value than last time |
+| Client-applied `lvt-el:` classes/attrs | When the server's output agrees with what the client applied |
 
 ### Manual Preservation with `lvt-ignore`
 
@@ -919,7 +837,7 @@ For cases where automatic preservation doesn't cover your needs, two attributes 
 
   > **Not the tool for `lvt-el:` state.** `lvt-ignore-attrs` only copies attributes the incoming element *lacks*, and any element using `toggleClass` already carries a server-emitted base `class` — so `class` was always skipped and the client's token was lost anyway. Classes and attributes applied by `lvt-el:` are preserved automatically; see [Client-Applied Classes and Attributes](#client-applied-classes-and-attributes-lvt-el).
 
-Both can be overridden by `data-lvt-force-update` when the server needs to take control — adding it to an `lvt-ignore` element re-enables morphdom for that subtree for the current update.
+The client reads both on the live element. When the server stops sending one of them, the live element keeps it. A script must remove it, or the element needs another `data-key`.
 
 ---
 
@@ -1065,14 +983,13 @@ Complete reference of all `lvt-*` and `data-*` template attributes.
 | `lvt-fx:highlight` | Highlight effect | `lvt-fx:highlight="flash"` |
 | `lvt-fx:animate` | Entrance animation | `lvt-fx:animate="fade"` |
 
-Directives use CSS custom properties for configuration: `--lvt-scroll-behavior`, `--lvt-scroll-threshold`, `--lvt-highlight-color`, `--lvt-highlight-duration`, `--lvt-animate-duration`. DOM event triggers resolve `data-lvt-target` to apply effects to a different element.
+Directives use CSS custom properties for configuration: `--lvt-scroll-behavior`, `--lvt-scroll-threshold`, `--lvt-highlight-color`, `--lvt-highlight-duration`, `--lvt-animate-duration`.
 
 ### Standalone Directive Attributes
 
 | Attribute | Description | Example |
 |-----------|-------------|---------|
 | `lvt-scroll-sentinel` | Infinite-scroll trigger (IntersectionObserver sends hardcoded `load_more` action) | `<div lvt-scroll-sentinel>` |
-| `lvt-scroll-away` | Show/hide based on scroll position | `lvt-scroll-away="bottom"` |
 
 ### Upload Attributes
 
@@ -1087,7 +1004,6 @@ Directives use CSS custom properties for configuration: `--lvt-scroll-behavior`,
 |-----------|-------------|---------|
 | `lvt-ignore` | Skip this element and its entire subtree during morphdom diff. Checked on the live DOM (`fromEl`), usable from both templates and client JS. Equivalent to Phoenix LiveView's `phx-update="ignore"` | `<div lvt-ignore class="map-widget">` |
 | `lvt-ignore-attrs` | Skip attribute diffing but still diff children. Preserves client-set attributes (e.g. `open` on `<details>`) while keeping child content server-managed. Not needed for `lvt-el:`-applied classes/attrs, which are preserved automatically | `<details lvt-ignore-attrs>` |
-| `data-lvt-force-update` | Override all preservation (automatic, `lvt-ignore`, and `lvt-ignore-attrs`); server value wins. Client strips it after processing; server re-sends it each render | `<input type="checkbox" data-lvt-force-update>` |
 
 ### Identity Attributes
 
@@ -1206,7 +1122,7 @@ The client diffs this against the attributes it actually has handlers for and wa
 
 **Associated templates are covered.** An attribute inside a `{{define}}` block is censused at its `{{template "x" .}}` call site, whether the block lives in the same template string or in a separate file loaded via `ParseFiles`/`ParseFS`.
 
-**What is reported.** Attribute names in attribute position, reduced to the part before `:on:` — `lvt-fx:animate:on:save:pending` and `lvt-fx:animate:on:delete:pending` both report as `lvt-fx:animate`, so the census names handlers rather than growing with your action list. Case is preserved (`lvt-el:addClass`, not `lvt-el:addclass`).
+**What is reported.** Attribute names in attribute position, reduced to the part before `:on:` — `lvt-el:addClass:on:save:pending` and `lvt-el:addClass:on:delete:pending` both report as `lvt-el:addClass`, so the census names handlers rather than growing with your action list. A name with `lvt-fx:` stays whole, because `lvt-fx:` takes no `:on:`. The client then warns about it. Case is preserved (`lvt-el:addClass`, not `lvt-el:addclass`).
 
 **What is not reported, so an absent warning is never proof of correctness:**
 

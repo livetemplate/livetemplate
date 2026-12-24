@@ -46,7 +46,7 @@
 - Standard HTML forms work without any `lvt-*` attributes (auto-intercept, auto-submit)
 - Action routing uses `button name` and `form name` before `lvt-form:action`
 - Template expressions (`{{.Field}}`) in `value=` attributes ARE binding declarations
-- `lvt-*` attributes reserved for non-HTML behaviors: debounce, reactive DOM, hooks, loading states
+- `lvt-*` attributes reserved for non-HTML behaviors: debounce, reactive DOM, loading states
 - Three transport modes degrade gracefully: WebSocket → fetch → no-JS POST
 - **Never require `lvt-*` for something standard HTML already handles**
 

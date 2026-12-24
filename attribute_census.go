@@ -75,16 +75,21 @@ var (
 const lvtAttributePrefix = "lvt-"
 
 // lifecycleSuffixSeparator splits an attribute name from its action/state
-// suffix. lvt-fx:animate:on:save:pending and lvt-el:addClass:on:click both
+// suffix. lvt-el:reset:on:save:success and lvt-el:addClass:on:click both
 // reduce to the part before ":on:" — the handler-identifying name. Collapsing
 // them matters because bracket expansion (internal/parse/brackets.go)
-// turns one authored lvt-fx:animate:on:[save,delete]:pending into two
+// turns one authored lvt-el:addClass:on:[save,delete]:pending into two
 // attributes, and a census that reported both would grow with the action list
 // while naming the same handler twice.
 //
 // The separator is unambiguous: lvt-on:click contains "-on:", not ":on:", so
 // event-routing attributes are never truncated.
 const lifecycleSuffixSeparator = ":on:"
+
+// effectPrefix starts the attributes that run after every update. They take no
+// trigger, so a name with one stays whole: the client has no handler for it and
+// warns. Cut, it would look like the effect itself and do nothing in silence.
+const effectPrefix = "lvt-fx:"
 
 // extractAttributeNames returns the sorted, deduplicated set of lvt-* attribute
 // names appearing in attribute position in templateStr, each reduced to its
@@ -143,10 +148,13 @@ func normalizeAttributeName(raw string) string {
 	if !strings.HasPrefix(raw, lvtAttributePrefix) {
 		return ""
 	}
-	raw, _, _ = strings.Cut(raw, lifecycleSuffixSeparator)
+	name, _, _ := strings.Cut(raw, lifecycleSuffixSeparator)
 	// A bare namespace is what a dynamic name collapses to — limitation 1 above.
-	if raw == lvtAttributePrefix || strings.HasSuffix(raw, ":") {
+	if name == lvtAttributePrefix || strings.HasSuffix(name, ":") {
 		return ""
 	}
-	return raw
+	if strings.HasPrefix(raw, effectPrefix) {
+		return raw
+	}
+	return name
 }

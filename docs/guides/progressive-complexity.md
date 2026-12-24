@@ -3,7 +3,7 @@
 LiveTemplate follows a two-tier progressive complexity model:
 
 - **Tier 1: Standard HTML** — forms, buttons, links, dialogs, validation. No custom attributes.
-- **Tier 2: `lvt-*` Attributes** — debounce, reactive DOM, lifecycle hooks. Only when HTML can't express it.
+- **Tier 2: `lvt-*` Attributes** — debounce, reactive DOM, scrolling. Only when HTML can't express it.
 
 What follows is Tier 1, from the simplest case up to a full application.
 
@@ -713,15 +713,7 @@ Scroll modes: `bottom` (always scroll to bottom), `bottom-sticky` (scroll only i
 
 CSS custom properties: `--lvt-scroll-behavior`, `--lvt-scroll-threshold`, `--lvt-highlight-color`, `--lvt-highlight-duration`, `--lvt-animate-duration`.
 
-Directives also support lifecycle and DOM event triggers via `:on:` syntax. Without `:on:`, the directive fires on every DOM content update. With `:on:{state}`, it fires on a lifecycle state. With `:on:{event}`, it fires on a native DOM event:
-
-```html
-<!-- Highlight on successful save action -->
-<div lvt-fx:highlight:on:save:success="flash">Save confirmed</div>
-
-<!-- Highlight on click (DOM event trigger, no server round-trip) -->
-<div lvt-fx:highlight:on:click="flash">Click to highlight</div>
-```
+Directives run on every DOM content update.
 
 See [Client Attributes Reference — Directives](../references/client-attributes.md#directives) for all scroll, highlight, and animation options.
 

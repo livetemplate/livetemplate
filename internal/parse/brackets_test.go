@@ -31,11 +31,6 @@ func TestExpandBrackets(t *testing.T) {
 			want:  `<div lvt-el:addClass:on:pending="X">`,
 		},
 		{
-			name:  "lvt-fx bracket expansion",
-			input: `<div lvt-fx:highlight:on:[save,update]:success="flash">`,
-			want:  `<div lvt-fx:highlight:on:save:success="flash" lvt-fx:highlight:on:update:success="flash">`,
-		},
-		{
 			name:  "lvt-form bracket expansion boolean attr",
 			input: `<form lvt-form:preserve:on:[create,edit]:error>`,
 			want:  `<form lvt-form:preserve:on:create:error lvt-form:preserve:on:edit:error>`,

@@ -143,7 +143,7 @@ The roadmap fixes these problems in steps. Each step has a name, for example M0.
 | Problem | Example | Step |
 |---|---|---|
 | A message can have a different form when a list becomes empty. | This caused four bugs. We fixed them, but the cause is still there. | M4 |
-| Three parts of the client read the changes to a list. | They do not agree, and each part has different bugs. | M4 |
+| Two parts of the client read the changes to a list. | They do not agree, and each part has different bugs. | M4 |
 | The client has special code for each item that the user can change. | This code does not include all cases. Thus, handcar repairs its page after an update. | M4 |
 | The app can lose a click. | The user clicks while the client connects again. | M5 |
 | An unknown action reports success. | A developer types an incorrect name for an action, and sees no error. | M5 |

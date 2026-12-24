@@ -57,7 +57,7 @@ func TestSamePage(t *testing.T) {
 		{name: "a redacted field that lost its class", correct: `<input data-lvt-redact class="a">`, after: `<input data-lvt-redact>`, want: "attribute input[class]"},
 		{name: "lvt-ignore", correct: `<div lvt-ignore><p>a</p></div>`, after: `<div lvt-ignore class="x"><canvas></canvas></div>`},
 		{name: "lvt-ignore-attrs", correct: `<div lvt-ignore-attrs title="a">1</div>`, after: `<div lvt-ignore-attrs title="b" class="x">2</div>`, want: "attribute div[title], text div"},
-		{name: "marks of the client", correct: `<p data-lvt-force-update>a</p><dialog>b</dialog>`, after: `<p data-lvt-iv-done="1">a</p><dialog open="">b</dialog>`},
+		{name: "marks of the client", correct: `<p>a</p><dialog>b</dialog>`, after: `<p data-lvt-iv-done="1">a</p><dialog open="">b</dialog>`},
 		{name: "a style", correct: `<p>a</p>`, after: `<p style="color:red">a</p>`, want: "attribute p[style]"},
 	} {
 		var got []string

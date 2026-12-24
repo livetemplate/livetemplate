@@ -432,7 +432,7 @@
     "Title": "What does this slot become?",
     "Mode": "first",
     "Rules": [
-     {"ID": "w1", "When": "The slot has no value", "Then": "write nothing", "Code": {"File": "state/tree-renderer.ts", "Func": "reconstructFromTree"}},
+     {"ID": "w1", "When": "The slot has no value", "Then": "write nothing", "Code": {"File": "state/tree-renderer.ts", "Func": "renderValue"}},
      {"ID": "w2", "When": "The page changes the rows of this list directly", "Then": "write a placeholder", "Code": {"File": "state/tree-renderer.ts", "Func": "reconstructFromTree"}},
      {"ID": "w3", "When": "The value is null", "Then": "write nothing", "Code": {"File": "state/tree-renderer.ts", "Func": "renderValue"}},
      {"ID": "w4", "When": "The value is a list", "Then": "write each row", "Code": {"File": "state/tree-renderer.ts", "Func": "renderValue"}},

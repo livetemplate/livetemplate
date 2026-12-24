@@ -28,6 +28,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`WithParseFS` together with `WithParseFiles` is an error of `New`.** Before, `New` did not read the files of `WithParseFiles`.
 - **The metrics `livetemplate_build_duration_seconds` and `livetemplate_fingerprint_mismatches_total` are gone.** One run of the template now makes the tree, so `livetemplate_template_duration_seconds` has the time. `livetemplate_full_tree_sends_total` counts the messages with static HTML.
 - **`pubsub` no longer sends a finished page.** `PublishGlobal`, `PublishToGroup`, `PublishToUser`, `BroadcastMessage`, `BroadcastScope` and `MessageHandler` are gone, with `SubscribeToGroup`, `SubscribeToUser` and their `Unsubscribe` methods. They showed one state to many browsers, also where it was not the state of that page. Use `ctx.Publish`, `handler.Publish` or `Session.TriggerAction`, which run an action for each page. A broadcaster of your own has `Start() error` in place of `Subscribe(handler)`. The Redis channels `livetemplate:broadcast:*` are gone too, and each server subscribes to `livetemplate:start`. Allow this channel in a Redis ACL, and count the servers with `redis-cli pubsub numsub livetemplate:start`.
+- **`lvt-fx:` takes no trigger.** The next client removes `lvt-fx:highlight:on:click` and the other names with `:on:`. The list of attributes in the page keeps such a name whole, so that this client writes a warning for it.
 
 ### Added
 
