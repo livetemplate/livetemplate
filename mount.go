@@ -3855,7 +3855,7 @@ func (h *liveHandler) handleUploadComplete(ctx context.Context, rawData []byte, 
 	// Mark all entries as done. A file that came in chunks must have the size
 	// that the client announced.
 	arrived := false
-	failed := map[string]string{} // for the reply. The page has {{.lvt.UploadError}}
+	failed := map[string]string{} // the errors of this upload, by field
 	for _, entryID := range completeMsg.EntryIDs {
 		entry := uploadInstance.GetEntry(entryID)
 		if entry == nil { // the user removed or replaced the file
@@ -3893,7 +3893,6 @@ func (h *liveHandler) handleUploadComplete(ctx context.Context, rawData []byte, 
 	// Get completed valid entries
 	completedEntries := uploadInstance.GetCompletedEntries()
 
-	var appErrors map[string]string
 	uploadAction := fmt.Sprintf("upload_%s_complete", completeMsg.UploadName)
 
 	// Hybrid approach: Trigger action with special upload action name
@@ -3916,7 +3915,7 @@ func (h *liveHandler) handleUploadComplete(ctx context.Context, rawData []byte, 
 				slog.String("component", "upload_handler"),
 				slog.String("action", uploadAction),
 				slog.Any("error", actionErr))
-			appErrors = actionErrors(actionErr)
+			maps.Copy(failed, actionErrors(actionErr))
 		} else if actionErr == nil {
 			state.state = newState
 			// Persist the upload result so it survives a page refresh, matching
@@ -3937,8 +3936,7 @@ func (h *liveHandler) handleUploadComplete(ctx context.Context, rawData []byte, 
 		}
 	}
 
-	state.setUploadErrors(appErrors)
-	maps.Copy(failed, appErrors)
+	state.setUploadErrors(failed)
 	reply := &ResponseMetadata{Success: len(failed) == 0, Errors: failed, Action: uploadAction}
 	if err := h.sendTraced(connection, state.state, state.getMessages(), reply, tr); err != nil {
 		slog.Warn("Failed to send tree update after upload",

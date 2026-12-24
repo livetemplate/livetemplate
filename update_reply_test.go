@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -213,7 +214,7 @@ func (c *uploadReplyController) UploadPhotoComplete(stepState, *Context) (stepSt
 func TestFailedUploadAction(t *testing.T) {
 	t.Chdir(t.TempDir()) // for .uploads
 	c := &uploadReplyController{}
-	const page = stepPage + `{{if .lvt.HasError "title"}}<u>{{.lvt.Error "title"}}</u>{{end}}{{if eq .Title "bad"}}{{index "" 5}}{{end}}`
+	const page = stepPage + `{{if .lvt.HasError "title"}}<u>{{.lvt.Error "title"}}</u>{{end}}{{if .lvt.HasError "photo"}}<u>{{.lvt.Error "photo"}}</u>{{end}}{{if eq .Title "bad"}}{{index "" 5}}{{end}}`
 	tmpl := Must(New("page", WithUpload("photo", UploadConfig{}), WithParseText(page)))
 	h := tmpl.Handle(c, AsState(&stepState{})).(*liveHandler)
 	registry := upload.NewRegistry()
@@ -238,7 +239,8 @@ func TestFailedUploadAction(t *testing.T) {
 		{"other error", "1", stepState{}, errors.New("the disk is full"), map[string]any{"_general": "the disk is full"}, "map[3:]"},
 		{"error of the template", "1", stepState{Title: "bad"}, nil, map[string]any{"_general": pageErrorText}, "map[]"},
 		{"no error", "1", stepState{Title: "good"}, nil, map[string]any{}, "map[0:good]"},
-		{"a file that is gone", "2", stepState{}, nil, map[string]any{"photo": "the file did not arrive complete, upload it again"}, "map[]"},
+		{"a file that is gone", "2", stepState{}, nil, map[string]any{"photo": "the file did not arrive complete, upload it again"}, "the file did not arrive complete"},
+		{"the file again", "1", stepState{Title: "good"}, nil, map[string]any{}, "map[6:]"},
 	} {
 		c.next, c.err = step.next, step.err
 		socket.all = nil
@@ -256,8 +258,12 @@ func TestFailedUploadAction(t *testing.T) {
 		if got := fmt.Sprint(socket.all[0]["tree"]); !strings.Contains(got, step.tree) {
 			t.Errorf("%s: the change of the page is %s, want %s", step.name, got, step.tree)
 		}
-		if st.getMessages()["title"] != "no title" {
-			t.Errorf("%s: the error of the form is gone", step.name)
+		want := map[string]string{"title": "no title"}
+		for field, message := range step.errors {
+			want[field] = message.(string)
+		}
+		if step.name != "error of the template" && !maps.Equal(st.getMessages(), want) {
+			t.Errorf("%s: the page has the errors %v, want %v", step.name, st.getMessages(), want)
 		}
 	}
 }

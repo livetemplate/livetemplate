@@ -38,7 +38,7 @@ The owner decided 1, 10 and 20 on 2026-12-24, each as written here.
 2. A template error and the rate limit get a refusal: see [Contract](#contract). The text is fixed, and the log has the Go error. The rate limit refuses before it reads the message, so its refusal has no action name.
    - alternative: send the Go error text | because: M3a decision 14 keeps it off the page
    - alternative: read the message first | because: a refused message must cost no JSON parsing
-3. A failed upload action gets a normal reply: the tree, `success: false`, the errors of the app and its action. The reply is also `success: false` when a file did not arrive complete, or when the user removed it. The reply has only the errors of this upload, and the errors of a form stay on the page.
+3. A failed upload action gets a normal reply: the tree, `success: false`, the errors of the app and its action. The reply is also `success: false` when a file did not arrive complete, or when the user removed it. The reply has only the errors of this upload. The page shows them too, until the next upload, and the errors of a form stay.
    - alternative: a refusal | because: the page must show the errors that the app set
 4. Async work of an action whose template fails still runs.
    - alternative: none considered
@@ -46,7 +46,7 @@ The owner decided 1, 10 and 20 on 2026-12-24, each as written here.
    - alternative: a field `push: true` | because: today's client already updates the page and leaves the form alone when `meta` is missing
 6. Without a WebSocket, a GET drops the kept page. A failed write, or a request context that ended, drops it too, under the lock of the entry. The HTML answer with errors and the first tree of a WebSocket get the same rule. A GET drops the page at its start and at its end, because a post can run in between. An action that calls `ctx.Redirect` gets no update, because the browser does not read the body of a redirect.
    - alternative: the browser sends the number of its last update | because: that needs the reply design of M5
-7. When the HTTP request of the waiting form fails, the client makes the refusal itself and gives it to `handleResponse`. The text stays in the form. A failed request of another element opens no form. `tree: null` from an older core is an empty tree. When a request ends on a page that is not JSON after a redirect, the client goes to that page.
+7. When the HTTP request of the waiting form fails, the client makes the refusal itself and gives it to `handleResponse`. The text stays in the form. A failed request of another element opens no form. `tree: null` from an older core is an empty tree. Only the answer to its own request opens a form that was sent over HTTP. A lost socket, a new connection or another message does not open it. When an action redirects to another page, the client goes to that page.
    - alternative: only unlock the form | because: `lvt:done` and `lvt:error` would not fire, and a page that waits for them stays busy
 
 **Redis (Phase B)**
@@ -156,6 +156,7 @@ In M1b, tinkerdown passes `tree` of the message to `updateDOM`, which already ex
 - The test with the two copies on the server shows the gap. A post sets a number to 1, the socket sets it to 2, and the next post sets it to 1. The answer is empty, and the browser shows 2. M5 owns this.
 - Client 0.39.8 with the new core: a refusal opens the form and keeps its text, and a failed upload shows its errors. A push without `meta` changes the page, and the form waits. Only the loading bar goes too early. A failed request, `tree: null` and a redirect need the new client.
 - A form opened after a successful action that redirected, with the text "The request failed". Only the review found this, because each test had an answer in JSON.
+- The first repair of a form that lost its socket was incomplete. The first message of the new connection still opened the form, and an answer after it gave no event. A second review found this. A test of a lost connection must also connect again.
 
 ### Phase B: the raw push goes
 
@@ -279,6 +280,7 @@ M5 owns these:
 - A page with a WebSocket still posts a file over HTTP. The two copies on the server do not know each other.
 - The client opens a waiting form for each message with `meta`, and does not compare the action. Thus, the reply to an upload, to a typed text or to a refused ping can open a form too early.
 - A template error in a push is only logged.
+- Without a WebSocket, an action that redirects to another live page loses its flash message. The browser's request follows the redirect and uses the message, and then the client loads that page again.
 - Without a WebSocket, two posts at the same time can arrive in the wrong sequence. The client applies each answer when it arrives.
 
 M4 owns this: the client puts a row without an end tag in the wrong place when text follows the list.
