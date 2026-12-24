@@ -487,7 +487,7 @@ Today's code reports rules 2 and 4 as a named error, and rules 4 and 5 as a metr
 | Promise | Checked today by | Broke before in |
 |---|---|---|
 | The bytes are the same on every transport. | nothing | none known |
-| A slow browser cannot block the server. | nothing. The benchmarks in `internal/session/registry_bench_test.go` meet `ErrClientTooSlow` and assert nothing. | #56 |
+| A slow browser cannot block the server. | `stuck_browser_test.go :: TestStuckBrowserStopsNobody`; `internal/session/slow_client_test.go :: TestStuckClientStopsNobody` and `TestSlowClientGetsNoGap` | #56 |
 | A closed connection refuses new bytes. | `internal/session/registry_async_test.go :: TestSendAfterClose` | none known |
 | Refused bytes close the connection, so the browser reconnects and starts from a first render. | nothing | none known |
 

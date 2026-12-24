@@ -57,6 +57,7 @@ type Connection struct {
 	sendChan   chan *wsMessage // Buffered channel for queued messages
 	done       chan struct{}   // Signal for graceful shutdown
 	pumpExited chan struct{}   // Signals writePump has exited cleanly
+	doneOnce   sync.Once       // Closes done
 	closeOnce  sync.Once       // Prevents double-close race conditions
 	metrics    MetricsRecorder // Optional: metrics recorder for observability
 
@@ -287,6 +288,9 @@ func (c *Connection) Send(messageType int, data []byte) error {
 			c.metrics.WSBufferFull()
 			c.metrics.WSSlowClientClose()
 		}
+		// The browser misses this message, so the queue takes no later one. The
+		// rest of Close waits for the pump.
+		c.stop()
 		go func() {
 			if err := c.Close(); err != nil {
 				slog.Warn("failed to close slow client connection",
@@ -336,12 +340,7 @@ func (c *Connection) Close() error {
 
 	c.closeOnce.Do(func() {
 		// 1. Signal writePump to stop (if not already signaled)
-		select {
-		case <-c.done:
-			// Already closed
-		default:
-			close(c.done)
-		}
+		c.stop()
 
 		// 2. Wait for writePump to exit (with timeout)
 		select {
@@ -353,9 +352,8 @@ func (c *Connection) Close() error {
 				slog.String("user_id", c.UserID))
 		}
 
-		// 3. Close the WebSocket connection
-		c.mu.Lock()
-		defer c.mu.Unlock()
+		// 3. Close the WebSocket connection. Without c.mu: a pump that still writes
+		// holds it, and only this close ends its write.
 		if c.Conn != nil {
 			if err := c.Conn.Close(); err != nil {
 				slog.Debug("WebSocket close returned error (may be expected if already closed)",
@@ -366,6 +364,9 @@ func (c *Connection) Close() error {
 	})
 	return nil
 }
+
+// stop makes the queue refuse all later messages.
+func (c *Connection) stop() { c.doneOnce.Do(func() { close(c.done) }) }
 
 // writePump runs as a background goroutine per connection.
 // Dequeues messages from sendChan and writes to WebSocket.
@@ -395,7 +396,10 @@ func (c *Connection) writePump() {
 			if err != nil {
 				if c.metrics != nil {
 					c.metrics.WSWriteError()
+					c.metrics.WSAddBufferSize(-1)
 				}
+				c.stop()
+				c.drainSendChannel(false)
 				slog.Warn("WebSocket write failed, closing connection",
 					slog.Any("error", err),
 					slog.Int("message_type", msg.messageType),
@@ -410,20 +414,20 @@ func (c *Connection) writePump() {
 			}
 		case <-c.done:
 			// Drain remaining messages before closing
-			c.drainSendChannel()
+			c.drainSendChannel(true)
 			return
 		}
 	}
 }
 
-// drainSendChannel attempts to send remaining queued messages.
-// Non-blocking (uses default case) for graceful shutdown.
-func (c *Connection) drainSendChannel() {
+// drainSendChannel takes the messages that are left out of the queue, and
+// writes them if write is true. It does not wait for new ones.
+func (c *Connection) drainSendChannel(write bool) {
 	for {
 		select {
 		case msg := <-c.sendChan:
 			// Skip write if connection is nil (for testing)
-			if c.Conn != nil {
+			if write && c.Conn != nil {
 				c.mu.Lock()
 				_ = c.Conn.WriteMessage(msg.messageType, msg.data)
 				c.mu.Unlock()
@@ -549,6 +553,20 @@ func (r *ConnectionRegistry) Register(conn *Connection, bufferSize int) {
 //
 // Should be called when a WebSocket connection closes to prevent memory leaks.
 func (r *ConnectionRegistry) Unregister(conn *Connection) {
+	r.remove(conn)
+
+	// Close AFTER removing from the indexes, and without the lock: to close a
+	// browser that takes no bytes takes seconds.
+	if err := conn.Close(); err != nil {
+		slog.Debug("connection close during unregister returned error",
+			slog.Any("error", err),
+			slog.String("group_id", conn.GroupID))
+	}
+}
+
+// remove takes conn out of the indexes and stops its queue. Both happen under
+// r.mu, so SubscribeConnectionToTopic cannot add a removed connection again.
+func (r *ConnectionRegistry) remove(conn *Connection) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
@@ -595,13 +613,8 @@ func (r *ConnectionRegistry) Unregister(conn *Connection) {
 		}
 	}
 	conn.subscribedTopics = nil
-
-	// Close the connection AFTER removing from indexes.
-	// This signals the done channel, which EnqueueDispatch checks before sending.
-	if err := conn.Close(); err != nil {
-		slog.Debug("connection close during unregister returned error",
-			slog.Any("error", err),
-			slog.String("group_id", conn.GroupID))
+	if conn.done != nil {
+		conn.stop()
 	}
 }
 
@@ -679,8 +692,8 @@ func isPatternTopic(topic string) bool {
 // ref-count. conn.subscribedTopics is lazily allocated here.
 //
 // Liveness short-circuit: if conn is already shutting down, drop the subscribe
-// silently (mirrors EnqueueDispatch). Unregister() closes conn.done via
-// conn.Close() *while holding r.mu*, so a closed done observed under this same
+// silently (mirrors EnqueueDispatch). Unregister() closes conn.done
+// *while holding r.mu*, so a closed done observed under this same
 // lock means Unregister has run (or is committed) for conn — re-inserting here
 // would resurrect a dead connection into byTopic/byTopicPattern that
 // Unregister's topic-GC can never reclaim (the conn never Unregisters again).

@@ -624,7 +624,7 @@ func TestHandleUploadComplete_PersistsState(t *testing.T) {
 	}
 	uploadObj := uploadRegistry.GetUpload("avatar").(*upload.Upload)
 	if err := uploadObj.AddEntry(&uploadtypes.UploadEntry{
-		ID: "entry-1", ClientName: "a.txt", ClientType: "text/plain", ClientSize: 1,
+		ID: "entry-1", ClientName: "a.txt", ClientType: "text/plain", ClientSize: 1, BytesRecv: 1,
 		TempPath: "/tmp/a.txt", Valid: true,
 	}); err != nil {
 		t.Fatalf("AddEntry: %v", err)
@@ -679,6 +679,7 @@ func TestHandleUploadComplete_DoesNotImplicitlyBroadcastToPeers(t *testing.T) {
 		ClientName: "avatar.txt",
 		ClientType: "text/plain",
 		ClientSize: 1,
+		BytesRecv:  1,
 		TempPath:   "/tmp/avatar.txt",
 	}); err != nil {
 		t.Fatalf("AddEntry failed: %v", err)
