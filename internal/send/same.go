@@ -97,7 +97,13 @@ func same(got, want any, at string) *Difference {
 	}
 	for _, i := range slotNumbers(g, w) {
 		k := build.PositionKey(i)
-		if d := same(g[k], w[k], slotAt(at, k)); d != nil {
+		gv, inGot := g[k]
+		wv, inWant := w[k]
+		if inGot != inWant { // null is not the same as no slot
+			at = slotAt(at, k)
+			return not("form", formAt(gv, inGot), formAt(wv, inWant))
+		}
+		if d := same(gv, wv, slotAt(at, k)); d != nil {
 			return d
 		}
 	}
@@ -180,6 +186,14 @@ func sameOps(got, want []any, at string) *Difference {
 		}
 	}
 	return nil
+}
+
+// formAt is form for a slot that can be missing.
+func formAt(v any, has bool) string {
+	if has && v == nil {
+		return "null"
+	}
+	return form(v)
 }
 
 // form names the kind of a value.

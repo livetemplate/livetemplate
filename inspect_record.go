@@ -454,6 +454,9 @@ func (tr *updateTrace) send(msg []byte, write func([]byte) error) error {
 // it after the write and without a lock of the page. The browser then has its message,
 // and only the next update of the same connection waits for the checks.
 func (tr *updateTrace) finish() {
+	if tr != nil && tr.checked.ended != nil {
+		defer close(tr.checked.ended)
+	}
 	switch {
 	case tr == nil:
 	case tr.noMessage:
@@ -470,11 +473,18 @@ func (tr *updateTrace) finish() {
 }
 
 // finishLater is finish for a request over HTTP. The browser has its reply only when
-// the request ends, so the checks do not run in it.
+// the request ends, so the checks do not run in it. They wait for those of the update
+// before it, because a wrong update changes what the next record says.
 func (tr *updateTrace) finishLater() {
-	if tr != nil {
-		go tr.finish()
+	if tr == nil {
+		return
 	}
+	go func() {
+		if before := tr.checked.before; before != nil {
+			<-before
+		}
+		tr.finish()
+	}()
 }
 
 // answerPrefix is the start of the message in which a browser says what it did

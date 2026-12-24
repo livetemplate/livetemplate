@@ -25,6 +25,7 @@ type checked struct {
 	old, new, changes *treeNode
 	title             *string
 	fault             *atomic.Uint64 // see Page
+	before, ended     chan struct{}  // closed when the checks of the last and of this update end
 }
 
 // wrote records rule i: what the encoder did with the static HTML.

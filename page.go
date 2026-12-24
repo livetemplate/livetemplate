@@ -29,6 +29,7 @@ type Page struct {
 
 	full  *treeNode     // WithInspect only: copy with all its rows
 	fault atomic.Uint64 // WithInspect only: the first update that the server sent wrong, or 0
+	ended chan struct{} // WithInspect only: closed when the checks of the last update end
 }
 
 // NewPage makes the Page of one more browser. All pages of a template share its
@@ -165,7 +166,8 @@ func (p *Page) retain(built parse.Output, c changes, tr *updateTrace) {
 		next = p.copy
 	}
 	if tr != nil {
-		tr.checked = checked{old: p.full, new: built.Tree.WithRows(), changes: c.tree.WithRows(), title: c.title, fault: &p.fault}
+		tr.checked = checked{old: p.full, new: built.Tree.WithRows(), changes: c.tree.WithRows(), title: c.title, fault: &p.fault, before: p.ended, ended: make(chan struct{})}
+		p.ended = tr.checked.ended
 		if next != p.copy {
 			p.full = tr.checked.new
 		}

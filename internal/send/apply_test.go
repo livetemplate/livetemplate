@@ -31,6 +31,8 @@ func TestSameFindsEachDifference(t *testing.T) {
 		{"no static HTML", `{"0":{"0":"a"}}`, `{"0":{"s":["",""],"0":"a"}}`, "0", "html"},
 		{"a slot too few", `{"0":"a"}`, `{"0":"a","1":"b"}`, "1", "form"},
 		{"a slot too many", `{"0":"a","12":"b"}`, `{"0":"a"}`, "12", "form"},
+		{"a slot with null", `{"0":"a","1":null}`, `{"0":"a"}`, "1", "form"},
+		{"a slot with null in an update of a row", `{"0":[["u","a",{"1":"x","2":null}]]}`, `{"0":[["u","a",{"1":"x"}]]}`, `0["a"].2`, "form"},
 		{"a text and a part", `{"0":"a"}`, `{"0":{"s":["a"]}}`, "0", "form"},
 		{"a list and a part", `{"0":{"d":[]}}`, `{"0":{"s":["a"]}}`, "0", "form"},
 		{"an empty list", list("0", ``, ``), list("0", `"<li>"`, `{"0":"a"}`), "0", "html"},

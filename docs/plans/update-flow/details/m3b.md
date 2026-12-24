@@ -78,7 +78,7 @@ The owner decided 1, 10 and 20 on 2026-12-24, each as written here.
 
 **Checks (Phase E)**
 
-16. Both checks run after the write, and only when the tool or its log runs (`WithInspect` or `LVT_INSPECT`). On a socket they run in the event loop. Over HTTP they run in a goroutine, after the lock of the kept page is released. The record is complete only after them.
+16. Both checks run after the write, and only when the tool or its log runs (`WithInspect` or `LVT_INSPECT`). On a socket they run in the event loop. Over HTTP they run in a goroutine, after the lock of the kept page is released, and wait for the checks of the update before. The record is complete only after them.
     - alternative: also in `WithDevMode` | because: that option turns off the origin check (M3a)
 17. The check of Diff uses the full old tree, and the check of Encode uses the typed changes. Neither uses code of Diff or of the encoder.
     - alternative: the small copy | because: it did not find a planted bad hash
@@ -258,7 +258,8 @@ In M1b, tinkerdown passes `tree` of the message to `updateDOM`, which already ex
 - [x] `TestPlantedFaults`: each fault turns its line red, and the record of a fault in Diff or Encode has the correct rule. `TestChecksNameTheRule` compares the full reason, and runs with each commit.
 - [x] `TestJudgeCatchesLostValue` passes with `bug-622.json`, and `TestInspectMoreExamples` with the three examples in `more.json`.
 - [x] `TestChecksAfterTheWrite`: the browser gets the bytes while a slow check still runs, and the record is complete only after the check.
-- [x] `TestFaultInTheBrowser` in Chrome plants a fault in the browser: `Fault` is empty, and the page is "wrong". After a wrong update of the server, the next record names that update and does not blame the browser.
+- [x] `TestFaultInTheBrowser` in Chrome plants a fault in the browser: `Fault` is empty, and the page is "wrong".
+- [x] After a wrong update of the server, the next record names that update, and the tool does not blame the browser: `TestChecksNameTheRule`, `TestLogNamesTheFault`, and "an earlier fault" in `TestLivePage` in Chrome. Over HTTP the checks run in the order of the updates (`TestChecksInOrder`).
 - [x] `TestInspectRefusal`: the record of a refused action has the refusal, and a push with a template error says that core sent nothing.
 - [x] `TestInspectOffSendsSameBytes` passes, and `BenchmarkPageUpdate` has the same allocs/op as before Phase E with the log off.
 - [x] `TestContract` in `e2e/inspect`: the page of the tool shows "34 of 52 lines are green".
@@ -270,6 +271,7 @@ In M1b, tinkerdown passes `tree` of the message to `updateDOM`, which already ex
 - Two row keys that differ only in bytes that are not UTF-8 are one key in a message. Diff takes them as two, so an update can change the wrong row. The check of Diff now finds this. The one key of each row in M4 repairs it.
 - After Phase D, no form of a list gives more data than the other. "No list becomes small" is thus a fault of Retain only.
 - The size of an update did not count the values in a list inside a row.
+- A planted fault that no test sees is a missing test until it is proven to have no effect. One such line was removed and came back: it finds a `null` in a message.
 
 ### Phase F: all suites, the speed, the docs
 

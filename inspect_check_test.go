@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/livetemplate/livetemplate/inspect"
 	"github.com/livetemplate/livetemplate/internal/fuzz/generators"
@@ -272,5 +273,42 @@ func TestChecksStop(t *testing.T) {
 		if n := records[i].Note; !strings.HasPrefix(n, want) || !strings.Contains(n, "The checks of the server stopped with an error.") {
 			t.Errorf("the note of update %d is %q", i+1, n)
 		}
+	}
+}
+
+// TestChecksInOrder: over HTTP, the checks of a second request can start before those of
+// the first one. The second record must still say that the first update was wrong.
+func TestChecksInOrder(t *testing.T) {
+	rec := inspect.NewRecorder(inspect.Info{}, nil)
+	complete := make(chan inspect.Record, 3)
+	rec.OnRecord(func(r inspect.Record) { complete <- r })
+	tmpl := Must(New("page", WithInspect(rec), WithParseText(`<p>{{.}}</p>`)))
+	page := tmpl.NewPage()
+	var traces []*updateTrace
+	for _, state := range []string{"a", "b", "c"} {
+		tr := newTrace(tmpl, "http", "x")
+		message, err := page.update(state, nil, nil, tr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := tr.send(message, func([]byte) error { return nil }); err != nil {
+			t.Fatal(err)
+		}
+		tr.noAnswer = "No browser answers."
+		traces = append(traces, tr)
+	}
+	traces[0].finishLater()
+	<-complete
+	traces[1].checked.changes = &treeNode{}
+	traces[2].finishLater()
+	select {
+	case r := <-complete:
+		t.Fatalf("update %d did not wait for the checks of the one before it", r.ID)
+	case <-time.After(50 * time.Millisecond):
+	}
+	traces[1].finishLater()
+	second, third := <-complete, <-complete
+	if second.Fault.None || third.Earlier != second.ID {
+		t.Errorf("the second record has the fault %+v, and the third one names %d", second.Fault, third.Earlier)
 	}
 }
