@@ -3,11 +3,13 @@ package livetemplate_test
 import (
 	"bytes"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -30,7 +32,7 @@ func TestInspectServerLines(t *testing.T) {
 		cmd := exec.Command(os.Args[0], "-test.run=^TestInspectServerLines$", "-test.v")
 		cmd.Env = append(os.Environ(), "INSPECT_SERVER_LINES=1")
 		out, err := cmd.CombinedOutput()
-		if err != nil || !bytes.Contains(out, []byte("21 server lines are green")) {
+		if err != nil || !bytes.Contains(out, []byte("28 server lines are green")) {
 			t.Fatalf("%v\n%s", err, out)
 		}
 		return
@@ -100,8 +102,59 @@ func TestInspectServerLines(t *testing.T) {
 			t.Errorf("%s: %s", r.Name, r.Problem)
 		}
 	}
+	logFaults(t, records)
 	if !t.Failed() {
 		t.Logf("%d server lines are green", len(lines))
+	}
+}
+
+// logFaults writes the faults that core found. TestPlantedFaults reads them.
+func logFaults(t *testing.T, records []inspect.Record) {
+	for _, r := range records {
+		if r.Fault.Value != nil {
+			t.Logf("update %d: the fault is %+v", r.ID, r.Fault.Value)
+		}
+	}
+}
+
+// TestInspectMoreExamples judges the lines of M3b on updates for which the five
+// updates of the example app have no value, such as extra data.
+func TestInspectMoreExamples(t *testing.T) {
+	b, err := os.ReadFile("inspect/exampleapp/data/more.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var examples []struct {
+		Name, Template string
+		States         []map[string]any
+		Record         inspect.Record
+	}
+	if err := json.Unmarshal(b, &examples); err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range examples {
+		rec := inspect.NewRecorder(inspect.Info{}, nil)
+		page := livetemplate.Must(livetemplate.New("page", livetemplate.WithInspect(rec), livetemplate.WithParseText(e.Template))).NewPage()
+		for _, s := range e.States {
+			if err := page.Update(io.Discard, s); err != nil {
+				t.Fatal(err)
+			}
+		}
+		lines := slices.DeleteFunc(inspect.Lines(), func(l inspect.Line) bool { return l.Milestone != "M3b" && l.Path != "Unchanged" })
+		records := rec.Records()
+		logFaults(t, records)
+		results, err := inspect.Judge(lines, records[len(records)-1:], []inspect.Record{e.Record})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(results) != 8 {
+			t.Errorf("%d lines, want 8", len(results))
+		}
+		for _, r := range results {
+			if r.Problem != "" {
+				t.Errorf("%s, %s: %s", e.Name, r.Name, r.Problem)
+			}
+		}
 	}
 }
 

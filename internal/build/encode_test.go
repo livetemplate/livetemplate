@@ -43,7 +43,7 @@ func TestWriteTree(t *testing.T) {
 				html := WriteTree(s, c.tree)
 				got, err := string(s.Buffer()), s.Error
 				jsonutil.API.ReturnStream(s)
-				if err != nil || got != c.want || html != c.html {
+				if err != nil || got != c.want || (html.Parts > 0) != c.html {
 					t.Fatalf("got  %s, static HTML %v, error %v\nwant %s", got, html, err, c.want)
 				}
 			}

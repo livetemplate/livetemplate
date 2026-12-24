@@ -10,6 +10,7 @@ import (
 
 	"github.com/gorilla/websocket"
 
+	"github.com/livetemplate/livetemplate/inspect"
 	"github.com/livetemplate/livetemplate/internal/build"
 	"github.com/livetemplate/livetemplate/internal/jsonutil"
 	"github.com/livetemplate/livetemplate/internal/send"
@@ -86,7 +87,7 @@ func TestEncodeRandom(t *testing.T) {
 			{Errors: map[string]string{"b": text(), "a": "<", "c\n": "x"}, Capabilities: []string{"x", text()}, Attributes: []string{"lvt-on:click"}},
 		} {
 			number := uint64(r.Intn(3))
-			got, err := page.encode(c, reply, number)
+			got, err := page.encode(c, reply, numbered(number))
 			want, wantErr := oldEncode(c, reply, number)
 			if err != nil || wantErr != nil || !sameMessage(got, want) {
 				t.Fatalf("seed %d: errors %v, %v\ngot  %s\nwant %s", seed, err, wantErr, got, want)
@@ -105,6 +106,11 @@ func TestEncodeRandom(t *testing.T) {
 	if tables == 0 || wide == 0 {
 		t.Errorf("%d messages have a table, and %d nodes have many slots", tables, wide)
 	}
+}
+
+// numbered is the trace of a message with this number.
+func numbered(number uint64) *updateTrace {
+	return &updateTrace{transport: "websocket", r: inspect.Record{ID: number, Stages: map[string]inspect.Stage{}}}
 }
 
 // TestOneMessage: after the first message, Page.Update and a push of the live
@@ -209,7 +215,7 @@ func BenchmarkEncode(b *testing.B) {
 			reply := &ResponseMetadata{Success: true}
 			b.ReportAllocs()
 			for b.Loop() {
-				if _, err := page.encode(c, reply, 0); err != nil {
+				if _, err := page.encode(c, reply, nil); err != nil {
 					b.Fatal(err)
 				}
 			}

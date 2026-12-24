@@ -47,6 +47,8 @@ type logLine struct {
 	Note        string    `json:"note,omitempty"`
 	Differences []logDiff `json:"differences,omitempty"`
 	WrongTree   *logSlot  `json:"wrongTree,omitempty"` // where the new tree is not the page of html/template
+	Fault       *logFault `json:"fault,omitempty"`
+	Earlier     uint64    `json:"earlier,omitempty"` // the first update of this page that the server sent wrong
 	Slots       []logSlot `json:"slots"`
 	Rules       []logRule `json:"rules"`
 }
@@ -54,6 +56,13 @@ type logLine struct {
 type logDiff struct {
 	Path string `json:"path"`
 	Kind string `json:"kind"`
+}
+
+type logFault struct {
+	Stage   string `json:"stage"`
+	Rule    string `json:"rule,omitempty"`
+	Sent    string `json:"sent,omitempty"`
+	NotSent string `json:"notSent,omitempty"`
 }
 
 type logSlot struct {
@@ -72,10 +81,13 @@ type logRule struct {
 }
 
 func lineOf(r Record) logLine {
-	l := logLine{Number: r.ID, Template: r.Template, Action: r.Title, Note: r.Note, Slots: []logSlot{}, Rules: []logRule{}}
+	l := logLine{Number: r.ID, Template: r.Template, Action: r.Title, Note: r.Note, Earlier: r.Earlier, Slots: []logSlot{}, Rules: []logRule{}}
 	names := slotNames(r)
 	if c := r.Stages["build"].Check.Value; c != nil && !c.OK {
 		l.WrongTree = &logSlot{At: c.At, Slot: nameOf(names, c.At)}
+	}
+	if f := r.Fault.Value; f != nil {
+		l.Fault = &logFault{f.Stage, f.Rule, f.Sent, f.NotSent}
 	}
 	if r.Verdict.Value != nil {
 		l.Verdict = *r.Verdict.Value

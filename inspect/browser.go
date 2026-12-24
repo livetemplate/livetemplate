@@ -8,6 +8,7 @@ import (
 	"maps"
 	"regexp"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -148,7 +149,7 @@ func (rec *Recorder) NoAnswer(id uint64, note string) {
 }
 
 func (r *Record) noVerdict(note string) {
-	r.Verdict, r.Note = Part[string]{Source: SourceCore, None: true}, note
+	r.Verdict, r.Note = Part[string]{Source: SourceCore, None: true}, strings.TrimSpace(note+" "+r.Note)
 }
 
 // Gone says that a connection closed, so its browser sends no more answers.
@@ -442,4 +443,21 @@ func (rec *Recorder) patchRules(a answer) (map[string]Part[[]Decision], bool) {
 		}
 	}
 	return out, true
+}
+
+func (r *Record) isWrong() bool { return r.Verdict.Value != nil && *r.Verdict.Value == VerdictWrong }
+
+// serverIsRight reports a wrong page of an update that passed each check of the server.
+func (r *Record) serverIsRight() bool {
+	passed := func(stage string) bool { c := r.Stages[stage].Check.Value; return c != nil && c.OK }
+	return r.isWrong() && passed("diff") && passed("encode")
+}
+
+// openFault says that the reason of a fault is not known, when the page is wrong and no
+// check of this update failed. The fault is then in an earlier update, or in the browser,
+// whose stages have no check yet.
+func (r *Record) openFault() {
+	if r.isWrong() && r.Fault.None {
+		r.Fault = Part[Cause]{}
+	}
 }

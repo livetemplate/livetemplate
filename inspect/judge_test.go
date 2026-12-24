@@ -8,18 +8,19 @@ import (
 	"testing"
 )
 
-func readAnswers(t *testing.T) []Record {
+func load[T any](t *testing.T, file string) (v T) {
 	t.Helper()
-	b, err := os.ReadFile("exampleapp/data/answers.json")
+	b, err := os.ReadFile("exampleapp/data/" + file)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var answers []Record
-	if err := json.Unmarshal(b, &answers); err != nil {
-		t.Fatal(err)
+	if err := json.Unmarshal(b, &v); err != nil {
+		t.Fatalf("%s: %v", file, err)
 	}
-	return answers
+	return v
 }
+
+func readAnswers(t *testing.T) []Record { return load[[]Record](t, "answers.json") }
 
 // fromCore returns the answers as if core recorded the parts of the lines
 // that keep reports true for.
@@ -121,7 +122,7 @@ func TestJudgeCatchesLostValue(t *testing.T) {
 			},
 			"does not apply": func(p map[string]any) { p["None"], p["Value"] = true, nil },
 		} {
-			records, at := fromCore(t, isGreen), 0
+			records, at := fromCore(t, isGreen), -1
 			for i := range records { // an update in which the part applies
 				if m, err := decode(records[i]); err != nil {
 					t.Fatal(err)
@@ -129,12 +130,46 @@ func TestJudgeCatchesLostValue(t *testing.T) {
 					at = i
 				}
 			}
+			if at < 0 { // it applies in no update of the example app
+				lostInMore(t, l, name, change)
+				continue
+			}
 			changePart(t, &records[at], l.Path, change)
 			if names, texts := problems(t, records); len(names) != 1 || names[0] != l.Name || !strings.HasPrefix(texts[0], fmt.Sprintf("update %d: ", at+1)) {
 				t.Errorf("%s, %s: the judge finds %v %v", l.Name, name, names, texts)
 			}
 		}
 	}
+}
+
+// lostInMore is TestJudgeCatchesLostValue for the reasons of a fault and of extra data,
+// which only the updates with bug 622 have.
+func lostInMore(t *testing.T, l Line, name string, change func(p map[string]any)) {
+	t.Helper()
+	for i, a := range load[Saved](t, "bug-622.json").Records {
+		if m, err := decode(a); err != nil {
+			t.Fatal(err)
+		} else if partAt(m, l.Path)["Value"] == nil {
+			continue
+		}
+		record := a
+		changePart(t, &record, l.Path, func(p map[string]any) { p["Source"] = SourceCore })
+		for want, r := range map[bool]Record{false: record, true: a} {
+			if want {
+				r = record
+				changePart(t, &r, l.Path, change)
+			}
+			results, err := Judge([]Line{l}, []Record{r}, []Record{a})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if (results[0].Problem != "") != want {
+				t.Errorf("%s, %s, example %d: the judge finds %q", l.Name, name, i, results[0].Problem)
+			}
+		}
+		return
+	}
+	t.Errorf("no example has a value for %s", l.Name)
 }
 
 func TestJudgeCatchesUnmarkedGreen(t *testing.T) {
@@ -194,16 +229,8 @@ func TestJudgeComparesFactsOnly(t *testing.T) {
 
 // TestJudgeComparesEachValue changes each value of each line, one at a time.
 func TestJudgeComparesEachValue(t *testing.T) {
-	var saved Saved
-	b, err := os.ReadFile("exampleapp/data/bug-622.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := json.Unmarshal(b, &saved); err != nil {
-		t.Fatal(err)
-	}
 	changed := 0
-	for _, r := range append(readAnswers(t), saved.Records...) {
+	for _, r := range append(readAnswers(t), load[Saved](t, "bug-622.json").Records...) {
 		want, err := decode(r)
 		if err != nil {
 			t.Fatal(err)

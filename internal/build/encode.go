@@ -22,16 +22,22 @@ func (tn *TreeNode) AppendJSON(buf []byte) ([]byte, error) {
 	return append(buf, s.Buffer()...), s.Error
 }
 
-// WriteTree writes the tree of a message, and reports whether it has static
-// HTML. Static HTML that occurs more than once goes into the table "S" of the
-// root (tree-update spec §2.5), so WriteTree first counts it and then writes.
-func WriteTree(s *jsoniter.Stream, tree *TreeNode) (hasStatics bool) {
+// Statics counts the static HTML of a message.
+type Statics struct {
+	Parts int // the places with static HTML
+	Table int // the texts in the table "S", which are in more than one place
+}
+
+// WriteTree writes the tree of a message, and counts its static HTML. Static HTML
+// that occurs more than once goes into the table "S" of the root (tree-update
+// spec §2.5), so WriteTree first counts it and then writes.
+func WriteTree(s *jsoniter.Stream, tree *TreeNode) Statics {
 	h := htmlPool.Get().(*staticHTML)
 	defer h.free()
 	h.countNode(tree)
-	table := h.table()
+	table, all := h.table()
 	treeWriter{Stream: s, places: h.places}.node(tree, table)
-	return len(h.arrays) > 0
+	return Statics{Parts: all, Table: len(table)}
 }
 
 // treeWriter writes the keys of each object in the order of their text: 0, 1,
@@ -196,6 +202,7 @@ func (w treeWriter) comma(i int) {
 type staticHTML struct {
 	arrays []countedArray
 	places map[array]int // the index in arrays, and after table() that in the table
+	rows   int           // the static HTML of first rows, which never goes into the table
 }
 
 type countedArray struct {
@@ -214,7 +221,7 @@ var htmlPool = sync.Pool{New: func() any { return &staticHTML{places: map[array]
 
 func (h *staticHTML) free() {
 	clear(h.arrays)
-	h.arrays = h.arrays[:0]
+	h.arrays, h.rows = h.arrays[:0], 0
 	clear(h.places)
 	htmlPool.Put(h)
 }
@@ -237,6 +244,11 @@ func (h *staticHTML) countValue(v any) {
 	case *TreeNode:
 		h.countNode(v)
 	case []any:
+		if len(v) > 2 && v[0] == "a" {
+			if parts, ok := v[2].([]string); ok && len(parts) > 0 {
+				h.rows++
+			}
+		}
 		for _, item := range v {
 			h.countValue(item)
 		}
@@ -265,14 +277,16 @@ func (h *staticHTML) count(parts []string) {
 }
 
 // table returns the static HTML that occurs more than once, in the order of its
-// text, so that the same tree always gives the same message.
-func (h *staticHTML) table() (table [][]string) {
+// text, so that the same tree always gives the same message. all counts each place.
+func (h *staticHTML) table() (table [][]string, all int) {
+	all = h.rows
 	slices.SortFunc(h.arrays, func(a, b countedArray) int { return slices.Compare(a.parts, b.parts) })
 	for rest := h.arrays; len(rest) > 0; {
 		same, uses := 0, 0
 		for ; same < len(rest) && slices.Equal(rest[same].parts, rest[0].parts); same++ {
 			uses += rest[same].uses
 		}
+		all += uses
 		place := -1
 		if uses > 1 {
 			place = len(table)
@@ -283,5 +297,5 @@ func (h *staticHTML) table() (table [][]string) {
 		}
 		rest = rest[same:]
 	}
-	return table
+	return table, all
 }

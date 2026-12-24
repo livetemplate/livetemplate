@@ -17,7 +17,7 @@ type Line struct {
 
 // Milestones returns the milestones that have lines, in their order.
 func Milestones() []Milestone {
-	return []Milestone{{ID: "M0b", Done: true}, {ID: "M2", Done: true}, {ID: "M3a", Done: true}, {ID: "M3b"}, {ID: "M4"}, {ID: "M5"}}
+	return []Milestone{{ID: "M0b", Done: true}, {ID: "M2", Done: true}, {ID: "M3a", Done: true}, {ID: "M3b", Done: true}, {ID: "M4"}, {ID: "M5"}}
 }
 
 // Lines returns the 52 lines of the contract, in the order of an update.
@@ -27,9 +27,9 @@ func Lines() []Line {
 		green(value("up", "M0b")), rules("up", "s", "M5"),
 		value("action", "M5"), rules("action", "m", "M5"), rules("action", "r", "M5"),
 		green(value("data", "M3a")), green(rules("data", "d", "M3a")),
-		green(value("build", "M2")), rules("build", "n", "M3b"), rules("build", "k", "M3b"), green(check("build", "M3a")),
-		green(value("diff", "M2")), green(rules("diff", "c", "M2")), green(rules("diff", "x", "M2")), green(rules("diff", "l", "M2")), green(rules("diff", "j", "M2")), check("diff", "M3b"),
-		green(value("encode", "M0b")), rules("encode", "i", "M3b"), check("encode", "M3b"),
+		green(value("build", "M2")), green(rules("build", "n", "M3b")), green(rules("build", "k", "M3b")), green(check("build", "M3a")),
+		green(value("diff", "M2")), green(rules("diff", "c", "M2")), green(rules("diff", "x", "M2")), green(rules("diff", "l", "M2")), green(rules("diff", "j", "M2")), green(check("diff", "M3b")),
+		green(value("encode", "M0b")), green(rules("encode", "i", "M3b")), green(check("encode", "M3b")),
 		green(value("retain", "M2")), green(rules("retain", "p", "M2")), green(rules("retain", "q", "M2")),
 		green(value("down", "M0b")), rules("down", "t", "M5"),
 		value("decode", "M4"), rules("decode", "o", "M4"),
@@ -44,8 +44,8 @@ func Lines() []Line {
 		{Name: "sizes", Path: "Sizes", Milestone: "M2", Green: true},
 		{Name: "update number", Path: "Number", Milestone: "M2", Green: true},
 		{Name: "unchanged bytes", Path: "Unchanged", Milestone: "M2", Green: true},
-		{Name: "reason of a fault", Path: "Fault", Milestone: "M3b"},
-		{Name: "reason of extra data", Path: "Extra", Milestone: "M3b"},
+		{Name: "reason of a fault", Path: "Fault", Milestone: "M3b", Green: true},
+		{Name: "reason of extra data", Path: "Extra", Milestone: "M3b", Green: true},
 	}
 }
 

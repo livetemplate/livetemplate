@@ -58,6 +58,7 @@ These files are the package `livetemplate`, which an app imports.
 | `upload.go` | The types of an upload |
 | `upload_init.go` | Connects the types to `internal/upload` |
 | `inspect_record.go` | `WithInspect`, and the record of an update while it runs |
+| `inspect_check.go` | Checks the results of Diff and Encode after the write, and names the rule of a fault or of extra data |
 | `inspect_verdict.go` | Compares the page in the browser with the correct page |
 
 ## The stages of an update
@@ -76,6 +77,7 @@ These files are the package `livetemplate`, which an app imports.
 | `internal/parse/recorder.go` | Makes the tree from what `html/template` writes |
 | `internal/parse/list.go` | Makes a list from its rows, and picks the rule for the keys |
 | `internal/parse/keys.go` | Reads the key of a row |
+| `internal/parse/lists.go` | The rules that each list used, for a record |
 | `internal/parse/origin.go` | The file, the line and the action of each slot, for a record |
 | `internal/parse/check.go` | Compares the HTML of a tree with the text of `html/template` |
 | `internal/parse/types.go` | Short names for the types of `internal/build` |
@@ -98,6 +100,8 @@ These files are the package `livetemplate`, which an app imports.
 | `internal/send/response.go` | The fields of a message to the browser |
 | `internal/send/encode.go` | Writes the bytes of a message |
 | `internal/send/sizes.go` | The bytes of each slot, only for a record |
+| `internal/send/apply.go` | Reads a message as a browser does, only for a check |
+| `internal/send/same.go` | Finds the first difference of two trees, only for a check |
 
 ## Other internal packages
 
@@ -105,6 +109,7 @@ These files are the package `livetemplate`, which an app imports.
 |---|---|
 | `internal/keys/generator.go` | Finds the attribute that is the key of a row |
 | `internal/keys/hash.go` | The key of a row without such an attribute |
+| `internal/keys/step.go` | A key as text in the path of a slot |
 | `internal/session/registry.go` | The open connections, their send queues, and which session, user and topic each one has |
 | `internal/session/limits.go` | The largest number of connections |
 | `internal/observe/metrics.go` | The counters and times of the library |

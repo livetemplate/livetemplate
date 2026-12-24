@@ -1,0 +1,78 @@
+[
+ {
+  "Name": "new rows in four places",
+  "Template": "<ul>{{range .Rows}}<li data-key=\"{{.ID}}\">{{.Text}}</li>{{end}}</ul>",
+  "States": [
+   {"Rows": [{"ID": "a", "Text": "A"}, {"ID": "b", "Text": "B"}, {"ID": "c", "Text": "C"}, {"ID": "d", "Text": "D"}]},
+   {"Rows": [{"ID": "1", "Text": "x"}, {"ID": "a", "Text": "A"}, {"ID": "2", "Text": "x"}, {"ID": "b", "Text": "B"}, {"ID": "3", "Text": "x"}, {"ID": "c", "Text": "C"}, {"ID": "4", "Text": "x"}, {"ID": "d", "Text": "D"}]}
+  ],
+  "Record": {
+   "Stages": {
+    "build": {
+     "Rules": {
+      "n": {"Source": "example", "Value": [{"Rule": "n2", "At": "0", "Applied": true, "Because": "The list has 8 rows.", "Code": {"File": "internal/parse/recorder.go", "Func": "recorder.endList"}}]},
+      "k": {"Source": "example", "Value": [{"Rule": "k2", "At": "0", "Applied": true, "Because": "data-key has one value: the ID.", "Code": {"File": "internal/parse/list.go", "Func": "buildList"}}]}
+     }
+    },
+    "diff": {"Check": {"Source": "example", "Value": {"OK": true}}},
+    "encode": {
+     "Rules": {"i": {"Source": "example", "Value": [{"Rule": "i2", "At": "Page", "Applied": true, "Because": "Only the rows have static HTML.", "Code": {"File": "internal/build/encode.go", "Func": "staticHTML.table"}}]}},
+     "Check": {"Source": "example", "Value": {"OK": true}}
+    }
+   },
+   "Unchanged": {"Source": "example", "Value": 90},
+   "Fault": {"Source": "example", "None": true},
+   "Extra": {"Source": "example", "Value": {"Stage": "diff", "Rule": "x6", "Because": "New rows are in 4 places.", "Code": {"File": "internal/diff/list.go", "Func": "compareList"}}}
+  }
+ },
+ {
+  "Name": "a table with two entries",
+  "Template": "<ul>{{range .Rows}}<li data-key=\"{{.ID}}\">{{if .On}}<b>{{.ID}}</b>{{else}}<i>{{.ID}}</i>{{end}}</li>{{end}}</ul>",
+  "States": [
+   {"Rows": [{"ID": "a", "On": true}, {"ID": "b", "On": false}, {"ID": "c", "On": true}, {"ID": "d", "On": false}]}
+  ],
+  "Record": {
+   "Stages": {
+    "build": {
+     "Rules": {
+      "n": {"Source": "example", "Value": [{"Rule": "n2", "At": "0", "Applied": true, "Because": "The list has 4 rows.", "Code": {"File": "internal/parse/recorder.go", "Func": "recorder.endList"}}]},
+      "k": {"Source": "example", "Value": [{"Rule": "k2", "At": "0", "Applied": true, "Because": "data-key has one value: the ID.", "Code": {"File": "internal/parse/list.go", "Func": "buildList"}}]}
+     }
+    },
+    "diff": {"Check": {"Source": "example", "Value": {"OK": true}}},
+    "encode": {
+     "Rules": {"i": {"Source": "example", "Value": [{"Rule": "i1", "At": "Page", "Applied": true, "Because": "Two rows have a <b>, and two rows have an <i>.", "Code": {"File": "internal/build/encode.go", "Func": "staticHTML.table"}}]}},
+     "Check": {"Source": "example", "Value": {"OK": true}}
+    }
+   },
+   "Unchanged": {"Source": "example", "Value": 0},
+   "Fault": {"Source": "example", "None": true},
+   "Extra": {"Source": "example", "None": true}
+  }
+ },
+ {
+  "Name": "a list without rows and without an {{else}}",
+  "Template": "<ul>{{range .Rows}}<li>{{.Text}}</li>{{end}}</ul>",
+  "States": [
+   {"Rows": []}
+  ],
+  "Record": {
+   "Stages": {
+    "build": {
+     "Rules": {
+      "n": {"Source": "example", "Value": [{"Rule": "n1", "At": "0", "Applied": true, "Because": "The list has no rows.", "Code": {"File": "internal/parse/recorder.go", "Func": "recorder.endList"}}]},
+      "k": {"Source": "example", "None": true}
+     }
+    },
+    "diff": {"Check": {"Source": "example", "Value": {"OK": true}}},
+    "encode": {
+     "Rules": {"i": {"Source": "example", "Value": [{"Rule": "i2", "At": "Page", "Applied": true, "Because": "The page and the empty list have static HTML.", "Code": {"File": "internal/build/encode.go", "Func": "staticHTML.table"}}]}},
+     "Check": {"Source": "example", "Value": {"OK": true}}
+    }
+   },
+   "Unchanged": {"Source": "example", "Value": 0},
+   "Fault": {"Source": "example", "None": true},
+   "Extra": {"Source": "example", "None": true}
+  }
+ }
+]

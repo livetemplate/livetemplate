@@ -33,7 +33,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **An update can use everything that `html/template` can.** `html/template` now runs each update too. A template with `{{break}}`, `{{continue}}`, or a range over a number, a channel or an iterator sent the full page each time, and now sends only the changes.
 - **A method of the state can have arguments**: `{{$.Class .ID}}`.
 - **The functions of an app work with each source of a page**, also when `New` finds the files itself. `Validate` takes the same options as `New`.
-- **`WithInspect` records each update**, and `LVT_INSPECT=log` writes to the log which rule sent each part, with the file and the line of the template.
+- **`WithInspect` records each update**, and `LVT_INSPECT=log` writes to the log which rule sent each part, with the file and the line of the template. After each update, the server checks its own message. If a stage of the server made the page wrong, the record and the log name this stage, and its rule if there is one.
 
 ### Fixed
 

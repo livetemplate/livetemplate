@@ -425,7 +425,8 @@ func TestInspectHTTPUpload(t *testing.T) {
 func TestInspectNoChangeKeepsTheNewTree(t *testing.T) {
 	tmpl := Must(New("page", WithInspect(inspect.NewRecorder(inspect.Info{}, nil))))
 	page, tr := tmpl.NewPage(), newTrace(tmpl, "", "x")
-	page.copy, page.copyJSON = &treeNode{Statics: []string{"old"}}, json.RawMessage(`{"s":["old"]}`)
+	page.copy = &treeNode{Statics: []string{"old"}}
+	page.full = page.copy
 	page.retain(parse.Output{Tree: &treeNode{Statics: []string{"new"}}}, changes{tree: &treeNode{}}, tr)
 	if b, k := data[inspect.BuildData](t, tr.r, "build"), data[inspect.RetainData](t, tr.r, "retain"); string(b.Tree) != `{"s":["new"]}` || string(k.Tree) != `{"s":["old"]}` {
 		t.Errorf("Build has %s, and Retain has %s", b.Tree, k.Tree)

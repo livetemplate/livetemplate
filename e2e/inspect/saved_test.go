@@ -425,12 +425,68 @@ func TestLivePage(t *testing.T) {
 			build := r.Stages["build"]
 			build.Check = inspect.Part[inspect.Check]{Source: inspect.SourceCore, Value: &inspect.Check{At: at, Got: json.RawMessage(`"</li>"`), Want: json.RawMessage(`" </li>"`)}}
 			r.Stages["build"] = build
+			r.Fault = inspect.Part[inspect.Cause]{Source: inspect.SourceCore, Value: &inspect.Cause{Stage: "build", Because: "The trees differ."}}
 			id := rec.Add(r)
 			if err := chromedp.Run(ctx, chromedp.Navigate("about:blank")); err != nil {
 				t.Fatal(err)
 			}
 			html := openPage(t, ctx, s, fmt.Sprintf("%s#u%d-build", live.base, id), "#sheet h2", 390, 844)
 			contains(t, html, "Check failed", `has "&lt;/li&gt;"`, `has " &lt;/li&gt;"`, want)
+			if strings.Contains(html, "Show the rule that explains the fault") {
+				t.Error("a fault without a rule has a button for its rule")
+			}
+		}
+	})
+
+	// The check of Diff says in words what is different, and only rows have ribbons.
+	t.Run("a failed check", func(t *testing.T) {
+		rec := live.restart(info, nil)
+		for _, c := range []struct{ kind, got, want, says string }{
+			{"html", `["<i>","</i>"]`, `["<b>","</b>"]`, "has the HTML &lt;i&gt;…&lt;/i&gt;."},
+			{"form", `"nothing"`, `"a text"`, "has nothing."},
+			{"form", `["remove row 1"]`, `["remove row 1","update row 2"]`, "has the changes remove row 1, update row 2."},
+			{"op", `"there is no row"`, `null`, "The browser cannot use the message: there is no row."},
+			{"value", `"a"`, `"b"`, `has "b".`},
+		} {
+			r := example.Records[1]
+			r.Stages = maps.Clone(r.Stages)
+			diff := r.Stages["diff"]
+			diff.Check = inspect.Part[inspect.Check]{Source: inspect.SourceCore, Value: &inspect.Check{At: "2", Kind: c.kind, Got: json.RawMessage(c.got), Want: json.RawMessage(c.want)}}
+			r.Stages["diff"] = diff
+			r.Fault = inspect.Part[inspect.Cause]{Source: inspect.SourceCore, Value: &inspect.Cause{Stage: "diff", Because: "A test."}}
+			id := rec.Add(r)
+			if err := chromedp.Run(ctx, chromedp.Navigate("about:blank")); err != nil {
+				t.Fatal(err)
+			}
+			html := openPage(t, ctx, s, fmt.Sprintf("%s#u%d-diff", live.base, id), "#sheet h2", 1280, 800)
+			contains(t, html, "Check failed", c.says)
+			if strings.Contains(html, "has null") || strings.Contains(html, "has the rows") {
+				t.Errorf("a difference of the kind %s shows as null or as rows", c.kind)
+			}
+		}
+	})
+
+	// An update after a wrong one does not blame the browser.
+	t.Run("an earlier fault", func(t *testing.T) {
+		rec := live.restart(info, nil)
+		first := rec.Add(example.Records[1])
+		r := example.Records[2]
+		wrong, ok := inspect.VerdictWrong, inspect.Part[inspect.Check]{Source: inspect.SourceCore, Value: &inspect.Check{OK: true}}
+		r.Stages = maps.Clone(r.Stages)
+		for _, id := range []string{"diff", "encode"} {
+			st := r.Stages[id]
+			st.Check = ok
+			r.Stages[id] = st
+		}
+		r.Verdict, r.Fault, r.Earlier = inspect.Part[string]{Source: inspect.SourceCore, Value: &wrong}, inspect.Part[inspect.Cause]{Source: inspect.SourceCore, None: true}, first
+		id := rec.Add(r)
+		html := openPage(t, ctx, s, fmt.Sprintf("%s#u%d", live.base, id), "#why h2", 1280, 800)
+		contains(t, html, "The server sent a wrong update before this one.", fmt.Sprintf("Show update %d", first))
+		if strings.Contains(html, "The fault is in the browser.") {
+			t.Error("the page blames the browser")
+		}
+		if err := chromedp.Run(ctx, chromedp.Click(`[data-f="earlier"]`), chromedp.WaitVisible(fmt.Sprintf(`[data-f="u-%d"][aria-current="true"]`, first))); err != nil {
+			t.Errorf("the button does not show the earlier update: %v", err)
 		}
 	})
 

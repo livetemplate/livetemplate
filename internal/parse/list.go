@@ -8,7 +8,7 @@ import (
 )
 
 // buildList makes the node of a list from its rows.
-func buildList(items []*TreeNode) *TreeNode {
+func buildList(items []*TreeNode, n *notes) *TreeNode {
 	if len(items) == 0 {
 		rangeTree := NewTreeNode()
 		rangeTree.Statics = defaultEmptyStatics
@@ -27,6 +27,7 @@ func buildList(items []*TreeNode) *TreeNode {
 
 	firstStatics := items[0].Statics
 
+	rangeTree := NewTreeNode()
 	slot, _, keyed := keys.FindKeyAttr(firstStatics)
 	idKey, hashKeys := build.PositionKey(slot), false
 
@@ -40,11 +41,15 @@ func buildList(items []*TreeNode) *TreeNode {
 				for i, item := range items {
 					item.AutoKey = itemKeys[i]
 				}
+				n.ruled(rangeTree, "k1", "The value of the key attribute is not only one text.", 0)
 			} else {
 				keyByHash(items)
 				hashKeys = true
+				n.ruled(rangeTree, "k4", "The key attribute has a list in it.", 0)
 			}
 			idKey = "_k"
+		} else {
+			n.ruled(rangeTree, "k2", "The key attribute has one value, that of slot #.", slot)
 		}
 	} else {
 		// When every item is an invocation wrapper hiding a real <li data-key>
@@ -59,9 +64,11 @@ func buildList(items []*TreeNode) *TreeNode {
 			for i, item := range items {
 				item.AutoKey = wrapperKeys[i]
 			}
+			n.ruled(rangeTree, "k3", "Each row has its key inside one block, and the keys are different.", 0)
 		} else {
 			keyByHash(items)
 			hashKeys = true
+			n.ruled(rangeTree, "k4", "Core finds no key for each row, or two rows have the same key.", 0)
 		}
 		idKey = "_k"
 	}
@@ -73,7 +80,6 @@ func buildList(items []*TreeNode) *TreeNode {
 		itemTrees[i] = item
 	}
 
-	rangeTree := NewTreeNode()
 	rangeTree.Statics = firstStatics
 	rangeTree.Range = NewRangeData(itemTrees, firstStatics)
 	rangeTree.Range.HashKeys = hashKeys

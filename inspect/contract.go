@@ -47,6 +47,7 @@ type Record struct {
 	Template    string       // the name of the template
 	Connection  uint64       // one number for each connection, or 0 for HTTP
 	Note        string       // why the record has no verdict
+	Earlier     uint64       // the first update of this page that the server sent wrong, or 0
 	Differences []Difference // at most three, when the page is wrong
 	Kept        []Kept       // the places that the verdict does not compare
 }
@@ -151,12 +152,14 @@ type Decision struct {
 
 // Check compares the result of a stage with a value that the stage did not
 // make. The check of build has the HTML from the first difference on, and At is the
-// slot there, or "Page" before the first slot.
+// slot there, or "Page" before the first slot. The checks of diff and encode have the
+// first value that is not equal, and At is its path, as in a Decision.
 type Check struct {
 	OK        bool
-	At        string // the ID of a slot, or empty
-	Got, Want json.RawMessage
-	Follows   string // the id of an earlier stage whose check failed
+	At        string          // the ID or the path of a slot, or empty
+	Kind      string          `json:",omitempty"` // what Got and Want are: "value", "html", "rows", "key", "form", "op", "title", "message", or empty
+	Got, Want json.RawMessage // Want is null if nothing fits
+	Follows   string          // the id of an earlier stage whose check failed
 }
 
 type Cause struct {

@@ -1,10 +1,7 @@
 package livetemplate
 
 import (
-	"encoding/json"
 	"fmt"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -123,15 +120,7 @@ func TestSamePageRefuses(t *testing.T) {
 // difference between a page and itself.
 func TestSamePageSaved(t *testing.T) {
 	pages := 0
-	files, err := filepath.Glob(filepath.Join(wireDir, "*.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, path := range files {
-		var f wireFile
-		if b, err := os.ReadFile(path); err != nil || json.Unmarshal(b, &f) != nil {
-			t.Fatalf("%s: %v", path, err)
-		}
+	for _, f := range wireFiles(t) {
 		for i, s := range f.Steps {
 			pages++
 			if d := differences(t, s.HTML, s.HTML); d != nil {

@@ -116,6 +116,7 @@ type notes struct {
 	html   strings.Builder       // what html/template wrote for the live part
 	bodies map[*TreeNode]*shape  // of each body
 	lists  map[*TreeNode]*Origin // of each list
+	rules  map[*TreeNode][]ListRule
 }
 
 // slots returns the slots of the tree in the order of the page. Two actions can

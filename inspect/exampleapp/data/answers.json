@@ -949,9 +949,7 @@
     "Rules": {
      "i": {
       "Source": "example",
-      "Value": [
-       {"Rule": "i2", "At": "Page", "Applied": true, "Because": "", "Code": {"File": "internal/build/encode.go", "Func": "staticHTML.table"}}
-      ]
+      "None": true
      }
     },
     "Check": {
@@ -2382,9 +2380,7 @@
     "Rules": {
      "i": {
       "Source": "example",
-      "Value": [
-       {"Rule": "i2", "At": "Page", "Applied": true, "Because": "", "Code": {"File": "internal/build/encode.go", "Func": "staticHTML.table"}}
-      ]
+      "None": true
      }
     },
     "Check": {

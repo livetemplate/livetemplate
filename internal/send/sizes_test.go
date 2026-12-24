@@ -29,7 +29,7 @@ func TestSizesAddUp(t *testing.T) {
 		}
 		for i, step := range saved.Steps {
 			messages++
-			sizes, unchanged := Sizes([]byte(step.Message), nil)
+			sizes, unchanged, _ := Sizes([]byte(step.Message), nil)
 			sum := 0
 			for _, s := range sizes {
 				sum += s.Bytes
@@ -83,7 +83,7 @@ func TestUnchangedBytes(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			got, unchanged := Sizes([]byte(`{"tree":`+string(b)+`}`), []byte(c.old))
+			got, unchanged, _ := Sizes([]byte(`{"tree":`+string(b)+`}`), []byte(c.old))
 			if !reflect.DeepEqual(got, c.want) || unchanged != c.unchanged {
 				t.Errorf("%d bytes did not change, and the sizes are\n  %+v\nwant %d and\n  %+v", unchanged, got, c.unchanged, c.want)
 			}

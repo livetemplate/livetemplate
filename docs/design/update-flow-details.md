@@ -341,7 +341,7 @@ With `WithInspect`, `internal/diff/recorder.go :: Recorder` keeps a decision for
 
 | Promise | Checked today by | Broke before in |
 |---|---|---|
-| The patch, applied to the record, gives the new tree. An empty patch means the browser needs no change. | `TestFuzzUpdateParity`, for random templates and the real record. `fuzz_ts_oracle_test.go`, for its fixed templates. The second one keeps its own record and never shrinks a list. | #489 |
+| The patch, applied to the record, gives the new tree. An empty patch means the browser needs no change. | With `WithInspect`, the check of Diff after each update: `internal/send/apply.go :: Apply` applies the patch to the full old tree. In tests, `TestChecksRandom` and `TestFuzzUpdateParity`, for random templates. | #489 |
 | A give-up sends the whole list and none of the ops built so far. "No change" and "give up" are different answers. | `TestCompare` and `TestCompareManyPlaces`, for both forms of the record. `compareList` returns the ops and a second value, `ok`, so the two answers differ. | #113 |
 | The key in an op is the key in the tree, as html/template wrote it. The client decodes it to find the row on the page. | `TestRange_EscapedKeys` for the op, and `TestWireFixtures` with the client's `tests/wire-fixtures.test.ts` for the page. `internal/fuzz/invariants/verifier.go :: Verifier.VerifyKeyStability` checks only that a row keeps its key from one render to the next. | #548, #550, #617 |
 | After the ops run, the browser's list holds the new list's keys in the new order. | `TestCompare` for chosen changes, `TestFuzzUpdateParity` for random ones | #622 |
@@ -389,6 +389,7 @@ The statics table sends static HTML that repeats within one message once: each s
 | A slot holds only text, a node, a list or list ops. | nothing at run time. Build puts only these in a slot (`internal/parse/recorder.go :: recorder.fill`). | #74 |
 | Only the wire fields reach the bytes. | `encode_test.go :: TestEncodeRandom` compares the bytes with an encoder that shares no code with this one. | none known |
 | `Page.Update` and a push write the same bytes for one state. | `encode_test.go :: TestOneMessage` | none known |
+| The message, read again, is the patch that Diff gave. | With `WithInspect`, the check of Encode after each update: `internal/send/apply.go :: Decode` reads the message, and `internal/send/same.go :: Same` compares it. In tests, `TestChecksRandom`. | none known |
 | Every message has `tree`. The answer to an action also has `meta`, and `meta.errors` is an object. | nothing | none known |
 
 **State:** none.
@@ -457,7 +458,7 @@ In the running example, both todos have the same shape after the first render, s
 
 **Not true today:**
 - The record moves forward before Send. When the bytes never arrive, the record is ahead of the browser. Send then closes the connection, and the browser starts from a first message.
-- The record is the last tree Build made. Nothing applies the patch to it, so no test can compare "record plus patch" with the new tree.
+- The record is the last tree that Build made. Only the check of Diff applies the patch to the old tree, and it runs only with `WithInspect` and in tests.
 - Shrinking is redone on every update. Each new tree arrives with whole rows, so Diff makes the hashes of every row of every list again.
 - A shrunk list never equals a new list that has rows (`internal/diff/helpers_compare.go :: TreeNodeEqual`). So Diff's "equal" rule never fires for a shrunk list or for the nodes above it.
 
@@ -1196,8 +1197,8 @@ Twelve steps bring the code in line with this page. Each step makes some of the 
 | 5 | Done in M3a. Cut the live region once, in Compile. | Compile: the first page and an update agree on the live region | #435, #540, #563, #599 |
 | 6 | Partly done in M1: a message has the key as written. M4 does the rest. Make each row's key once, in Build, and send it as written: the text that stands in the attribute, with no decoding on the server. The browser compares keys in its tree as plain text and decodes a key only where it looks up a row in the page, with its own parser. Keep one list of key attributes for server and client. | Build: a row's key is the text as written, and keys in one list differ. Merge: two keys are equal when their text is equal | #548, #550, #617 |
 | 7 | Done in M3a, but for the two cases, which M4 removes. Fix each template body's static HTML and slot count in Compile. Build fills them. The two cases that break "one slot each" go: a body that is only one list, and an empty list without row statics. This changes the wire format. | Compile and Build: slot count depends on the template, never on the data | #542, #555, #619, #621 |
-| 8 | Give the record its own type, add a Go function that applies a patch to it, and answer the statics question in one function. A test, and dev mode, check after each update that the record with the patch applied equals the new tree. | Diff: the patch applied to the record gives the new tree. Retain: the record equals the tree the browser holds | #489, #556, #557, #604 |
-| 9 | Partly done in M3a: Retain runs after Encode. M3b does the rest. Give the patch its own type, encode it once, and run Retain after Encode. | Encode: one encoder and one set of wire fields. Retain: the record moves only after the bytes exist | |
+| 8 | Partly done in M3b: `internal/send/apply.go :: Apply` applies a patch, and the check of Diff compares. M4 does the rest. Give the record its own type, add a Go function that applies a patch to it, and answer the statics question in one function. A test, and dev mode, check after each update that the record with the patch applied equals the new tree. | Diff: the patch applied to the record gives the new tree. Retain: the record equals the tree the browser holds | #489, #556, #557, #604 |
+| 9 | Partly done in M3a: Retain runs after Encode. M3b added one encoder for the message. M4 does the rest. Give the patch its own type, encode it once, and run Retain after Encode. | Encode: one encoder and one set of wire fields. Retain: the record moves only after the bytes exist | |
 | 10 | In the client: tag values in Decode, keep one list-op interpreter, keep the page out of Merge, and make Render pure. | Decode, Merge, Render and Patch DOM as their sections describe | client #186, #193 |
 | 11 | In the client's event path: keep the gate, element, data and mark rules in ordered lists, with one path for the document, the window, auto-wired fields and attribute handlers. Send form values as text and let the server convert them by the Go type. | Events as its section describes | client #168, #169 |
 | 12 | Hold the connection as one state value with a table of transitions. Give WebSocket and HTTP one send-and-reply path, and make `disconnect` undo everything that `connect` set up. | Connection as its section describes | client #160 |

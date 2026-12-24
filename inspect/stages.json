@@ -194,7 +194,7 @@
     "Title": "What is the key of a row?",
     "Mode": "first",
     "Rules": [
-     {"ID": "k1", "When": "In a row, the key attribute has more than one part, or its value is an {{if}} or {{with}}", "Then": "use the full text of the attribute in each row", "Code": {"File": "internal/parse/keys.go", "Func": "wholeKey"}},
+     {"ID": "k1", "When": "In a row, the key attribute has more than one part, or its value is an {{if}} or {{with}}", "Then": "use the full text of the attribute in each row", "Code": {"File": "internal/parse/list.go", "Func": "buildList"}},
      {"ID": "k2", "When": "In each row, the key attribute is one value", "Then": "use this value", "Code": {"File": "internal/parse/list.go", "Func": "buildList"}},
      {"ID": "k3", "When": "Each row has its key inside one {{if}}, {{with}} or {{template}}, and no key repeats", "Then": "use the key of that element", "Code": {"File": "internal/parse/list.go", "Func": "buildList"}},
      {"ID": "k4", "When": "None of these", "Then": "calculate a key from the values of the row, and add a number to a repeated key", "Code": {"File": "internal/parse/list.go", "Func": "buildList"}}

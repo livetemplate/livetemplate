@@ -132,7 +132,7 @@ WebSocket send buffer size per connection (async message queuing).
 
 #### `LVT_INSPECT`
 
-Write one record to stderr for each update, without a change in the code of the app. A record says if the page in the browser is correct. It also has the bytes of each change, and the rule that sent it.
+Write one record to stderr for each update, without a change in the code of the app. A record says if the page in the browser is correct. It also has the bytes of each change, and the rule that sent it. If a stage of the server made the page wrong, the record names this stage, and its rule if there is one. If the server made no mistake, the text says that the fault is in the browser. A line of JSON then has the verdict `wrong` and no `fault`. If an earlier update of the page was wrong, the record has its number, in JSON as `earlier`.
 
 - **Type**: String
 - **Default**: empty, which writes nothing

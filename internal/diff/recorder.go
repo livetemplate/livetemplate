@@ -1,14 +1,13 @@
 package diff
 
 import (
-	"bytes"
-	"encoding/json"
 	"fmt"
 	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/livetemplate/livetemplate/internal/codeplace"
+	"github.com/livetemplate/livetemplate/internal/keys"
 	"github.com/livetemplate/livetemplate/internal/util"
 )
 
@@ -52,7 +51,7 @@ func (r *Recorder) enterSlot(i int) {
 
 func (r *Recorder) enterRow(key string) {
 	if r != nil {
-		r.path = append(r.path, "["+quote(key)+"]")
+		r.path = append(r.path, keys.Step(key))
 	}
 }
 
@@ -123,9 +122,9 @@ func (r *Recorder) fullList(rule *Rule, oldNode, newNode *TreeNode, before mark)
 		}
 	case FullKeys:
 		l := newList(oldNode.Range, newNode.Range)
-		why = "Two rows of the new list have the key " + quote(repeated(l.newKeys)) + "."
+		why = "Two rows of the new list have the key " + keys.Quote(repeated(l.newKeys)) + "."
 		if len(l.newAt) == len(l.newKeys) {
-			why = "Two rows of the old list have the key " + quote(repeated(l.oldKeys)) + "."
+			why = "Two rows of the old list have the key " + keys.Quote(repeated(l.oldKeys)) + "."
 			if len(l.oldAt) == len(l.oldKeys) {
 				why = "A new row has the key of another old row."
 			}
@@ -259,20 +258,20 @@ func repeated(keys []string) string {
 }
 
 // names is a list of rows with a verb, such as `Rows "1", "3" are`.
-func names(keys []string, one, more string) string {
-	if len(keys) == 1 {
-		return "Row " + some(keys) + " " + one
+func names(rows []string, one, more string) string {
+	if len(rows) == 1 {
+		return "Row " + some(rows) + " " + one
 	}
-	return "Rows " + some(keys) + " " + more
+	return "Rows " + some(rows) + " " + more
 }
 
-func some(keys []string) string {
+func some(rows []string) string {
 	shown := make([]string, 0, maxNames)
-	for _, k := range keys[:min(len(keys), maxNames)] {
-		shown = append(shown, quote(util.Excerpt(k, maxName)))
+	for _, k := range rows[:min(len(rows), maxNames)] {
+		shown = append(shown, keys.Quote(util.Excerpt(k, maxName)))
 	}
 	out := strings.Join(shown, ", ")
-	if n := len(keys) - maxNames; n > 0 {
+	if n := len(rows) - maxNames; n > 0 {
 		out += fmt.Sprintf(" and %d more", n)
 	}
 	return out
@@ -283,13 +282,4 @@ func lower(s string) string {
 		return ""
 	}
 	return strings.ToLower(s[:1]) + s[1:]
-}
-
-// quote writes a key as a JSON string, and leaves & and < readable.
-func quote(key string) string {
-	var b bytes.Buffer
-	enc := json.NewEncoder(&b)
-	enc.SetEscapeHTML(false)
-	_ = enc.Encode(key) // a string always encodes
-	return strings.TrimSuffix(b.String(), "\n")
 }

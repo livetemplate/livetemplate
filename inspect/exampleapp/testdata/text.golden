@@ -93,6 +93,10 @@ update 3 of page: toggle, 128 bytes
 update 4 of page: tidy, 86 bytes
   THE PAGE IS WRONG.
   ul > li[data-key="1"] is in the wrong place
+  THE FAULT IS IN Diff.
+     rule: l4
+     sent: remove row 2
+     not sent: the new order 3, 1
   page.tmpl:2 {{range .Todos}} in <ul>: 11 bytes
     l1 sent: remove the row
        because row "2" is not in the new list
@@ -122,6 +126,10 @@ update 5 of page: clear, 144 bytes
 update 4 of page: tidy, 86 bytes
   THE PAGE IS WRONG.
   ul > li[data-key="1"] is in the wrong place
+  THE FAULT IS IN Diff.
+     rule: l4
+     sent: remove row 2
+     not sent: the new order 3, 1
   page.tmpl:2 {{range .Todos}} in <ul>: 11 bytes
     c4 applied: use the list rules
        because the slot contains the same list

@@ -18,6 +18,10 @@ type Output struct {
 	// These are for a record.
 	HTML  string // what html/template wrote for the live part
 	Slots []Slot // the slots that the run filled, with Options.Record
+	// Lists are the decisions of lists n and k, and ListsLeftOut counts those over
+	// the limit.
+	Lists        []ListRule
+	ListsLeftOut int
 }
 
 // first writes the whole page to w, and also makes its tree.
@@ -36,7 +40,7 @@ func (p *Program) Write(w io.Writer, data *context.Data) error {
 func (p *Program) Update(data *context.Data, record bool) (Output, error) {
 	r := &recorder{}
 	if record {
-		r.notes = &notes{bodies: map[*TreeNode]*shape{}, lists: map[*TreeNode]*Origin{}}
+		r.notes = &notes{bodies: map[*TreeNode]*shape{}, lists: map[*TreeNode]*Origin{}, rules: map[*TreeNode][]ListRule{}}
 	}
 	return p.run(data, r)
 }
@@ -68,6 +72,7 @@ func (r *recorder) output() (Output, error) {
 	out := Output{Tree: r.tree, Title: r.title}
 	if r.notes != nil {
 		out.HTML, out.Slots = r.notes.html.String(), r.notes.slots(r.tree)
+		out.Lists, out.ListsLeftOut = r.notes.listRules(r.tree)
 	}
 	return out, nil
 }
@@ -282,9 +287,15 @@ func (r *recorder) endList() error {
 	f := *r.top()
 	r.open = r.open[:len(r.open)-1]
 	if f.node != nil {
+		r.notes.ruled(f.node, "n1", "The list has no rows.", 0)
 		return r.put(f.node)
 	}
-	list, up := buildList(f.rows), r.top()
+	list, up := buildList(f.rows, r.notes), r.top()
+	if len(f.rows) == 0 {
+		r.notes.ruled(list, "n1", "The list has no rows.", 0)
+	} else {
+		r.notes.ruled(list, "n2", "The list has # rows.", len(f.rows))
+	}
 	if r.notes != nil {
 		r.notes.lists[list] = up.body.from[len(up.node.Dynamics)]
 	}

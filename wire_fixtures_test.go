@@ -45,6 +45,27 @@ type wireFileStep struct {
 	InPlace bool `json:"inPlace,omitempty"`
 }
 
+// wireFiles reads all files of testdata/wire.
+func wireFiles(t *testing.T) (files []wireFile) {
+	t.Helper()
+	paths, err := filepath.Glob(filepath.Join(wireDir, "*.json"))
+	if err != nil || len(paths) == 0 {
+		t.Fatalf("no file in %s: %v", wireDir, err)
+	}
+	for _, path := range paths {
+		b, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var f wireFile
+		if err := json.Unmarshal(b, &f); err != nil {
+			t.Fatalf("%s: %v", path, err)
+		}
+		files = append(files, f)
+	}
+	return files
+}
+
 // wireCase is a case with the type of its states erased. A case with a typed
 // value needs its own struct, because the live handler copies the state
 // through JSON, and any loses the type.

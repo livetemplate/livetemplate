@@ -31,7 +31,7 @@ These are the 52 lines of the [contract](m0b.md#contract). `inspect/lines.go` ho
 | M0b | 4. click: value. up: value. encode: value. down: value | 0 |
 | M2 | 19. build: value. diff: value, rules c, rules x, rules l, rules j. retain: value, rules p, rules q. patch: value, rules y, rules z. page before. page after. correct page. verdict. sizes. update number. unchanged bytes | 0 |
 | M3a | 4. data: value, rules d. build: check. slot names | 0 |
-| M3b | 0 | 7. build: rules n, rules k. diff: check. encode: rules i, check. reason of a fault. reason of extra data |
+| M3b | 7. build: rules n, rules k. diff: check. encode: rules i, check. reason of a fault. reason of extra data | 0 |
 | M4 | 0 | 11. decode: value, rules o. merge: value, rules u, rules v, check. render: value, rules w, check. patch: rules h, check |
 | M5 | 0 | 7. click: rules e, rules g. up: rules s. action: value, rules m, rules r. down: rules t |
 <!-- lines:end -->

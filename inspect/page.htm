@@ -508,10 +508,10 @@ function toUpdate(x,stages){
   for(const st of stages){const q=(x.Stages||{})[st.id]||{};if((q.Data||{}).None){u.stages[st.id]=null;continue}
     const o=u.stages[st.id]={decisions:[],no:[]};
     for(const g of st.ruleGroups)for(const d of val((q.Rules||{})[g.id])||[])(d.Applied?o.decisions:o.no).push({group:g.id,rule:d.Rule,at:d.At==="Page"?null:d.At,because:d.Because,stopped:d.Stopped,code:toCode(d.Code)});
-    const c=val(q.Check);if(c)o.check={ok:c.OK,got:c.Got,want:c.Want,follows:c.Follows,text:c.OK?"":says(st.check.compares,c.Got)+" "+says(st.check.with,c.Want)+(c.At?" The first difference is "+(c.At==="Page"?"before the first slot":"at "+atName(c.At,u))+".":"")}}
+    const c=val(q.Check);if(c)o.check={ok:c.OK,kind:c.Kind,got:c.Got,want:c.Want,follows:c.Follows,text:c.OK?"":says(st.check.compares,c.Got,c.Kind)+(c.Want==null?"":" "+says(st.check.with,c.Want,c.Kind))+(c.At?" The first difference is "+(c.At==="Page"?"before the first slot":"at "+atName(c.At,u))+".":"")}}
   if(extra&&u.stages[extra.Stage])u.stages[extra.Stage].waste=Object.assign({rule:extra.Rule,text:extra.Because},sameValues(u));
   u.note=noteOf(u);return u}
-const says=(who,v)=>who+" has "+(Array.isArray(v)?"the rows "+v.join(", "):v===""?"nothing":JSON.stringify(v))+".";
+const says=(who,v,kind)=>kind==="op"||kind==="message"?"The browser cannot use the message: "+v+".":who+" has "+(kind==="form"&&typeof v==="string"?v:kind==="form"?"the changes "+v.join(", "):Array.isArray(v)?(kind==="html"?"the HTML "+v.join("\u2026"):"the rows "+v.join(", ")):v===""?"nothing":JSON.stringify(v))+".";
 /* the values of a changed row that the old server copy already had */
 function sameValues(u){const old=u.serverCopyBefore,keys=new Set(),text=[];
   for(const sl of u.slots)for(const o of Array.isArray(u.changed.diff[sl.id])?u.changed.diff[sl.id]:[]){if(o[0]!=="u"||!old)continue;
@@ -1017,12 +1017,16 @@ function drawBand(u){const v=verdict(u),F=faultOf(u),W=wasteOf(u),quiet=v.k==="u
     const w=h("div",{id:"why",class:v.k==="wrong"?null:"ex"});
     const dl=l=>h("dl",{},l.map(([t,d,s1])=>[h("dt",{},t+":"),h("dd",{class:s1?"s1":null},d)]));
     const side=(st,id,t)=>{const c=id&&codeOf(u,st,id);return h("div",{class:"r"},c?h("p",{class:"rl"},h("b",{},t),ruleButton(st,id)):null,c?h("p",{},codeLink(c)):null,c?null:h("p",{class:"nav"},id?ruleButton(st,id):link(st)))};
-    if(F)add(w,[h("h2",{},"The fault starts at "+F.st.name+".",src(F.f?"Fault":F.st.check.since)),h("div",{class:"g"},F.f?dl([["Sent",stop(F.f.sent),1],["Not sent",stop(F.f.notSent),1],["Why",F.f.why]]):null,side(F.st,F.f&&F.f.rule,"The condition that said no:"))]);
-    else if(W){const x=extraOf(u);add(w,[h("h2",{},"The extra data starts at "+W.st.name+".",src("Extra")),h("div",{class:"g"},dl([x&&["Sent again",stop(x.no),1],x&&["Necessary",stop(x.yes),1],["Why",W.w.text]].filter(Boolean)),side(W.st,W.w.rule,"The function that sends the row:"))])}
+    if(F)add(w,[h("h2",{},"The fault starts at "+F.st.name+".",src(F.f?"Fault":F.st.check.since)),h("div",{class:"g"},F.f?dl([F.f.sent&&["Sent",stop(F.f.sent),1],F.f.notSent&&["Not sent",stop(F.f.notSent),1],["Why",F.f.why]].filter(Boolean)):null,side(F.st,F.f&&F.f.rule,F.f&&((rec(u,F.st.id)||{}).no||[]).some(d=>d.rule===F.f.rule&&d.stopped)?"The condition that said no:":"The rule that applied:"))]);
+    else if(W){const x=extraOf(u);add(w,[h("h2",{},"The extra data starts at "+W.st.name+".",src("Extra")),h("div",{class:"g"},dl([x&&["Sent again",stop(x.no),1],x&&["Necessary",stop(x.yes),1],["Why",W.w.text]].filter(Boolean)),side(W.st,W.w.rule,"The rule that sent the data:"))])}
     else if(v.k!=="wrong")add(w,h("p",{},h("span",{class:"pen"},stepName("Extra"))," shows which data did not change, and why the server sent it."));
     else if(missed(u)){const{st,no,g,r}=missed(u);
       add(w,[h("h2",{},st.name+" did not make a change that was necessary.",src(g.since)),h("div",{class:"g"},dl([["Not sent",stop(thenOf(r).t.replace(/^send: /,"")),1],["The rule",stop(r.when)],["The values",no.because]]),
         h("div",{class:"r"},h("p",{},h("button",{class:"lk","data-f":"rule",on:()=>toRule(st.id,'[data-group="'+g.id+'"]')},"Show this rule"))))])}
+    else if(u.record.Earlier)
+      add(w,[h("h2",{},"The server sent a wrong update before this one."),h("p",{},"This page can be wrong since update "+u.record.Earlier+". The checks of this update passed. ",T.updates.some(q=>q.id===String(u.record.Earlier))?h("button",{class:"lk","data-f":"earlier",on:()=>go({u:String(u.record.Earlier),st:null})},"Show update "+u.record.Earlier):null)]);
+    else if(["diff","encode"].every(id=>(checkOf(u,stage(id))||{}).ok))
+      add(w,[h("h2",{},"The fault is in the browser."),h("p",{},"The checks of the server passed. ",h("span",{class:"pen"},stepName("Stages.merge.Check"))," adds the checks of the browser.")]);
     else{const st=T.stages.find(x=>(rec(u,x.id)||{}).no&&x.ruleGroups.some(g=>vis(g.since)&&g.rules.some(r=>rec(u,x.id).no.some(q=>q.rule===r.id)))),n=st&&rec(u,st.id).no;
       add(w,[h("h2",{},"The tool does not know yet which stage is wrong."),h("p",{},[h("span",{class:"pen"},stepName("Fault"))," adds this. "],st?"But "+st.name+" recorded "+plural(n.length,"rule")+" that did not fit, each with its reason. Read these reasons to find the cause.":""),
         st?h("p",{},h("button",{class:"lk","data-f":"rule",on:()=>toRule(st.id,'[data-group="'+st.ruleGroups.find(g=>g.rules.some(r=>r.id===n[0].rule)).id+'"]')},"Show these reasons")):null])}
@@ -1133,7 +1137,7 @@ function checkPart(u,st){const c=checkOf(u,st);
   const fl=src(st.check.since);
   const why=c&&c.follows?", because of "+stage(c.follows).name:"";
   if(!c)return[h("h3",{},"No check for this update"),h("p",{},"The check of this stage does not apply.")];
-  if(!c.ok&&Array.isArray(c.got)&&Array.isArray(c.want))return h("div",{},h("h3",{},"Check failed"+why,fl),ribbons(u,st,c));
+  if(!c.ok&&(!c.kind||c.kind==="rows")&&Array.isArray(c.got)&&Array.isArray(c.want))return h("div",{},h("h3",{},"Check failed"+why,fl),ribbons(u,st,c));
   if(!c.ok)return h("div",{},h("h3",{},"Check failed"+why,fl),h("p",{},c.text));
   const t=readPage(st.id==="patch"?u.pageAfter:u.pageCorrect),val=()=>rowList(t.rows);
   const eqv=f=>h("div",{class:"equal"},h("div",{},h("span",{class:f?"soft":null},st.check.compares),f&&f()),h("span",{class:"sg","aria-hidden":"true"},"="),sr("is equal to"),h("div",{},h("span",{class:f?"soft":null},st.check.with),f&&f()));
@@ -1165,8 +1169,8 @@ function drawSheet(u){const sh=$("#sheet"),st=stage(state.st);
   const mark=s("svg",{viewBox:"0 0 24 24",class:isF?"":"n"},shape[q.k]());
   const arr=s("svg",{class:"arr",viewBox:"0 0 20 20"},s("path",{d:"M2 1L19 10L2 19Z",fill:own==="bad"?"var(--fault)":own==="void"?"var(--soft)":"var(--ink)"}));
   const notes=[];
-  if(W&&W.st===st)notes.push(h("p",{class:"memo"},h("b",{},stop(u.note)+" "),W.w.text),W.w.rule?h("p",{style:"margin-top:8px"},ruleButton(st,W.w.rule,"Show the rule that sends the row")):null);
-  if(isF&&F.f)notes.push(h("p",{style:"margin-top:8px"},ruleButton(st,F.f.rule,"Show the rule that explains the fault")));
+  if(W&&W.st===st)notes.push(h("p",{class:"memo"},h("b",{},stop(u.note)+" "),W.w.text),W.w.rule?h("p",{style:"margin-top:8px"},ruleButton(st,W.w.rule,"Show the rule that sent the data")):null);
+  if(isF&&F.f&&F.f.rule)notes.push(h("p",{style:"margin-top:8px"},ruleButton(st,F.f.rule,"Show the rule that explains the fault")));
   const seg=k=>h("i",{class:"seg "+(railKind(k)||"ok")}),slash=()=>s("svg",{class:"cut",viewBox:"0 0 20 20"},s("path",{d:"M2 19L8 1M9 19L15 1",stroke:"var(--fault)","stroke-width":3,"stroke-linecap":"round"}));
   const flow=slotTables[st.id]?h("div",{class:"flow two"},h("section",{class:"k"},h("div",{class:"rail lead","aria-hidden":"true"},seg(kin),isF?slash():null,mark,seg(own)),checkPart(u,st),notes),
       h("section",{class:"o"},rail(railKind(own),arr),slotTable(u,st,sinceOf),st.id==="render"&&vis(st.valueSince)?raw("html","Show the raw HTML",u.html):null)):

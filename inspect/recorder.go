@@ -120,6 +120,7 @@ func (rec *Recorder) Complete(id uint64) {
 		w.timer.Stop()
 	}
 	r := w.r
+	r.openFault()
 	// An update that waits for its browser can end after a later one.
 	at, _ := slices.BinarySearchFunc(rec.records, id, func(r *Record, id uint64) int { return cmp.Compare(r.ID, id) })
 	if rec.keep > 0 {

@@ -1,10 +1,10 @@
 package livetemplate
 
 import (
-	"encoding/json"
 	"html"
 	"io"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/livetemplate/livetemplate/internal/build"
@@ -24,9 +24,11 @@ type Page struct {
 	uploads  uploadRegistry
 	pending  bool // an Async call still runs, see .lvt.Pending
 
-	copy     *treeNode       // the tree that the browser shows; nil before the first update
-	copyJSON json.RawMessage // WithInspect only: copy with all its rows
-	title    *string         // the title that the browser shows; nil before the first update
+	copy  *treeNode // the tree that the browser shows; nil before the first update
+	title *string   // the title that the browser shows; nil before the first update
+
+	full  *treeNode     // WithInspect only: copy with all its rows
+	fault atomic.Uint64 // WithInspect only: the first update that the server sent wrong, or 0
 }
 
 // NewPage makes the Page of one more browser. All pages of a template share its
@@ -45,6 +47,7 @@ func (t *Template) NewPage() *Page { return &Page{template: t} }
 // browser in the same sequence. A template cannot call Update of its own page.
 func (p *Page) Update(w io.Writer, state any, messages ...map[string]string) error {
 	tr := newTrace(p.template, "", "Update")
+	defer tr.finish()
 	message, err := p.update(state, optional(messages), nil, tr)
 	if err != nil {
 		return err
@@ -54,10 +57,8 @@ func (p *Page) Update(w io.Writer, state any, messages ...map[string]string) err
 
 // update makes the message of one update. Each update of each page is made here.
 // reply is what the browser learns about its action, and nil for an update that
-// answers no action. tr is nil without WithInspect.
+// answers no action. tr is nil without WithInspect, and the caller finishes it.
 func (p *Page) update(state any, messages map[string]string, reply *ResponseMetadata, tr *updateTrace) ([]byte, error) {
-	defer tr.end()
-
 	data := p.template.data(state, messages, p.uploads, p.pending)
 	built, err := p.build(data, tr)
 	if tr != nil {
@@ -67,7 +68,7 @@ func (p *Page) update(state any, messages map[string]string, reply *ResponseMeta
 		return nil, tr.failed(err)
 	}
 	changes := p.diff(built, tr)
-	message, err := p.encode(changes, reply, tr.number())
+	message, err := p.encode(changes, reply, tr)
 	if err != nil {
 		return nil, tr.failed(err)
 	}
@@ -123,19 +124,20 @@ func (p *Page) diff(built parse.Output, tr *updateTrace) changes {
 }
 
 // encode writes the changes as a message.
-func (p *Page) encode(c changes, reply *ResponseMetadata, number uint64) ([]byte, error) {
+func (p *Page) encode(c changes, reply *ResponseMetadata, tr *updateTrace) ([]byte, error) {
 	if reply != nil && reply.Errors == nil {
 		reply.Errors = map[string]string{} // an app reads Object.keys(event.detail.errors)
 	}
-	message, hasStatics, err := send.Encode(c.tree, reply, c.title, number)
+	message, statics, err := send.Encode(c.tree, reply, c.title, tr.number())
 	if err != nil {
 		return nil, err
 	}
 	if encodeCheck != nil {
-		encodeCheck(c, reply, number, message)
+		encodeCheck(c, reply, tr.number(), message)
 	}
+	tr.wrote(statics)
 	if m := p.template.metrics.Load(); m != nil {
-		if hasStatics {
+		if statics.Parts > 0 {
 			m.FullTreeSent()
 		} else {
 			m.DynamicsOnlySent()
@@ -163,7 +165,11 @@ func (p *Page) retain(built parse.Output, c changes, tr *updateTrace) {
 		next = p.copy
 	}
 	if tr != nil {
-		p.copyJSON = tr.trees(built, c.tree, p.copy, next, p.copyJSON)
+		tr.checked = checked{old: p.full, new: built.Tree.WithRows(), changes: c.tree.WithRows(), title: c.title, fault: &p.fault}
+		if next != p.copy {
+			p.full = tr.checked.new
+		}
+		tr.trees(built, c.tree, next, p.full)
 	}
 	if next != p.copy {
 		diff.TransitionToStreamMode(next)

@@ -895,6 +895,7 @@ func (h *liveHandler) handleWebSocket(w http.ResponseWriter, r *http.Request) {
 		Attributes:   h.config.Template.attributeCensus,
 	}, tr)
 	if err != nil {
+		tr.finish()
 		slog.Error("Failed to generate initial tree",
 			slog.String("component", "live_handler"),
 			slog.Any("error", err))
@@ -903,6 +904,7 @@ func (h *liveHandler) handleWebSocket(w http.ResponseWriter, r *http.Request) {
 
 	h.dropHTTPPage(groupID) // from an earlier time without a socket
 	err = tr.send(responseBytes, func(msg []byte) error { return writeUpdateWebSocket(connection, msg) })
+	tr.finish()
 	if err != nil {
 		slog.Error("Failed to send initial tree",
 			slog.String("component", "live_handler"),
@@ -984,7 +986,7 @@ eventLoop:
 			// Rate limiting check. The messages of an upload that the server
 			// accepted do not count: a dropped one would cut the file short.
 			if limiter != nil && !takeUploadMessage(rm.data, uploadRegistry) && !limiter.Allow() {
-				_ = writeRefusal(connection, "", "_rate_limit", "Too many requests. Please slow down.")
+				_ = writeRefusal(connection, "", "_rate_limit", "Too many requests. Please slow down.", nil)
 				continue
 			}
 
@@ -1494,11 +1496,13 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodGet {
 		if wantsJSON(r) {
 			// JS client in HTTP mode: return initial tree as JSON
+			tr := newTrace(h.config.Template, "http", "First tree").onSession(groupID, r.URL.Path)
+			defer tr.finishLater()
 			writeUpdate(w, h.config.Template.NewPage(), connSt, &ResponseMetadata{
 				Success:      true,
 				Capabilities: h.config.Capabilities,
 				Attributes:   h.config.Template.attributeCensus,
-			}, newTrace(h.config.Template, "http", "First tree").onSession(groupID, r.URL.Path))
+			}, tr)
 			return
 		}
 
@@ -1862,6 +1866,8 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	defer tr.finishLater()
+
 	// The page of this session group. Its mutex puts the requests of one group
 	// in order.
 	cached, _ := h.httpPages.LoadOrStore(groupID, &httpPage{page: h.config.Template.NewPage()})
@@ -1922,12 +1928,14 @@ const pageErrorText = "An error occurred rendering the page. Please try again."
 // writeRefusal answers an action that changes nothing on the page. The browser
 // holds the form until its answer comes. The tree is empty and not null, because
 // the client reads it.
-func writeRefusal(conn *session.Connection, action, field, text string) error {
+func writeRefusal(conn *session.Connection, action, field, text string, tr *updateTrace) error {
 	b, _, err := send.Encode(&treeNode{}, &ResponseMetadata{Errors: map[string]string{field: text}, Action: action}, nil, 0)
 	if err != nil {
 		return err
 	}
-	return writeUpdateWebSocket(conn, b)
+	err = writeUpdateWebSocket(conn, b)
+	tr.refuses(b, err)
+	return err
 }
 
 // writeUpdate answers an HTTP request of the client with an update. It returns
@@ -2790,12 +2798,13 @@ func (h *liveHandler) sendTraced(conn *session.Connection, data interface{}, mes
 	if !ok {
 		return fmt.Errorf("the connection has no page")
 	}
+	defer tr.finish()
 	responseBytes, err := page.update(data, messages, reply, tr.on(conn.Serial))
 	if err != nil && reply != nil {
 		slog.Error("Template update execution failed",
 			slog.String("component", "live_handler"),
 			slog.Any("error", err))
-		return writeRefusal(conn, reply.Action, "_general", pageErrorText)
+		return writeRefusal(conn, reply.Action, "_general", pageErrorText, tr)
 	}
 	if err != nil {
 		return err

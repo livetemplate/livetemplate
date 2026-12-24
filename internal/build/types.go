@@ -199,6 +199,28 @@ func (tn *TreeNode) SetDynamic(index int, value interface{}) {
 	}
 }
 
+// WithRows copies the nodes outside the rows of a list, so that the copy keeps its
+// rows when Retain takes them out of tn. The rows are the same ones.
+func (tn *TreeNode) WithRows() *TreeNode {
+	if tn == nil {
+		return nil
+	}
+	out := *tn
+	if tn.Range != nil {
+		list := *tn.Range
+		list.Next = nil
+		out.Range = &list
+	}
+	out.Dynamics = make([]interface{}, len(tn.Dynamics))
+	for i, v := range tn.Dynamics {
+		if n, ok := v.(*TreeNode); ok {
+			v = n.WithRows()
+		}
+		out.Dynamics[i] = v
+	}
+	return &out
+}
+
 // GetDynamic retrieves a dynamic value at the given index.
 func (tn *TreeNode) GetDynamic(index int) (interface{}, bool) {
 	if index < 0 || index >= len(tn.Dynamics) {
@@ -259,6 +281,20 @@ func (tn *TreeNode) HasDynamics() bool {
 // HasRange returns true if the node represents a range.
 func (tn *TreeNode) HasRange() bool {
 	return tn.Range != nil
+}
+
+// RowKey returns the key of a row, whose list has the key in the slot idKey.
+func (tn *TreeNode) RowKey(idKey string) string {
+	if tn.AutoKey != "" {
+		return tn.AutoKey
+	}
+	for i, v := range tn.Dynamics {
+		if PositionKey(i) == idKey {
+			key, _ := v.(string)
+			return key
+		}
+	}
+	return ""
 }
 
 // ToMap converts the TreeNode back to map[string]interface{} format.

@@ -39,6 +39,7 @@ func WriteText(w io.Writer, stages []StageInfo, r Record, all bool) error {
 	t.head()
 	t.verdict()
 	t.build()
+	t.fault(stages)
 	t.noMessage()
 	t.slots()
 	if all {
@@ -156,6 +157,36 @@ func (t *text) build() {
 		at = t.describe(c.At)
 	}
 	t.line(2, "THE NEW TREE IS WRONG at %s.", at)
+}
+
+// fault says which stage and which rule made the page wrong.
+func (t *text) fault(stages []StageInfo) {
+	if f := t.r.Fault.Value; f != nil && f.Stage != "build" { // build tells it itself
+		name := f.Stage
+		if i := slices.IndexFunc(stages, func(s StageInfo) bool { return s.ID == f.Stage }); i >= 0 {
+			name = stages[i].Name
+		}
+		in := ""
+		if c := t.r.Stages[f.Stage].Check.Value; c != nil && !c.OK && c.At != "" && c.At != "Page" {
+			in = " at " + t.describe(c.At)
+		}
+		t.line(2, "THE FAULT IS IN %s%s.", name, in)
+		if f.Rule != "" {
+			t.line(5, "rule: %s", safe(f.Rule))
+		}
+		if f.Sent != "" {
+			t.line(5, "sent: %s", safe(f.Sent))
+		}
+		if f.NotSent != "" {
+			t.line(5, "not sent: %s", safe(f.NotSent))
+		}
+	} else if t.r.serverIsRight() {
+		if t.r.Earlier != 0 {
+			t.line(2, "The server sent a wrong update %d, and this page can be wrong since then.", t.r.Earlier)
+			return
+		}
+		t.line(2, "The checks of the server passed, so the fault is in the browser.")
+	}
 }
 
 // noMessage says why an update has no message. The reason in the record is the

@@ -90,7 +90,10 @@ type updateTrace struct {
 	r         inspect.Record
 	old       json.RawMessage // the server copy before the update
 	diff      diff.Recorder
-	noMessage bool // the update ended with an error
+	checked   checked
+	message   []byte // the message of the update, or nil after an error
+	noAnswer  string // why no browser answers, or empty
+	noMessage bool   // the update ended with an error
 }
 
 // newTrace starts the record of an update that no message of the browser asked
@@ -156,6 +159,9 @@ func fromCore[T any](v T) inspect.Part[T] {
 	return inspect.Part[T]{Source: inspect.SourceCore, Value: &v}
 }
 
+// noPart is a part that does not apply to the update.
+func noPart[T any]() inspect.Part[T] { return inspect.Part[T]{Source: inspect.SourceCore, None: true} }
+
 // data sets the data of a stage. A value that JSON does not have leaves the
 // stage without data.
 func (tr *updateTrace) data(stage string, v any) {
@@ -172,7 +178,7 @@ func (tr *updateTrace) data(stage string, v any) {
 func (tr *updateTrace) none(stages ...string) {
 	for _, stage := range stages {
 		s := tr.r.Stages[stage]
-		s.Data = inspect.Part[json.RawMessage]{Source: inspect.SourceCore, None: true}
+		s.Data = noPart[json.RawMessage]()
 		tr.r.Stages[stage] = s
 	}
 }
@@ -183,7 +189,7 @@ func (tr *updateTrace) rules(stage, list string, ds []inspect.Decision) {
 		s.Rules = map[string]inspect.Part[[]inspect.Decision]{}
 	}
 	if len(ds) == 0 {
-		s.Rules[list] = inspect.Part[[]inspect.Decision]{Source: inspect.SourceCore, None: true}
+		s.Rules[list] = noPart[[]inspect.Decision]()
 	} else {
 		s.Rules[list] = fromCore(ds)
 	}
@@ -317,22 +323,23 @@ func (t *Template) recordCompile(sources []parse.Source, rules []parse.Decision)
 	t.config.Inspect.SetTemplate(info)
 }
 
-// trees records Build, Diff and Retain. was is the server copy of the browser's
-// page, and next is the copy from now on. It returns next as JSON, and the
-// caller gives this back as old in the next update, because a copy does not
-// keep all its rows.
-func (tr *updateTrace) trees(built parse.Output, changes, was, next *treeNode, old json.RawMessage) json.RawMessage {
+// trees records Build, Diff and Retain. next is the server copy from now on, and
+// full is next with all its rows, because a copy does not keep all of them.
+func (tr *updateTrace) trees(built parse.Output, changes, next, full *treeNode) {
 	tree := treeJSON(built.Tree)
 	kept := tree
-	if next == was {
-		kept = old
+	if full != tr.checked.new {
+		kept = treeJSON(full)
 	}
-	tr.old = old
+	if tr.checked.old != nil {
+		tr.old = treeJSON(tr.checked.old)
+	}
 	tr.r.Correct = fromCore(built.HTML)
 	// The new tree and not the copy, so that the record shows a change that Diff missed.
 	tr.data("build", inspect.BuildData{Tree: tree})
 	tr.slots(built)
-	tr.data("diff", inspect.DiffData{Old: old, Changes: treeJSON(changes)})
+	tr.lists(built)
+	tr.data("diff", inspect.DiffData{Old: tr.old, Changes: treeJSON(changes)})
 	lists := map[string][]inspect.Decision{}
 	for _, d := range tr.diff.Decisions {
 		list := d.Rule.ID[:1]
@@ -344,7 +351,7 @@ func (tr *updateTrace) trees(built parse.Output, changes, was, next *treeNode, o
 		tr.rules("diff", list, lists[list])
 	}
 	if n := tr.diff.LeftOut; n > 0 {
-		tr.r.Note = fmt.Sprintf("The record leaves out %d decisions of Diff.", n)
+		tr.r.Note = strings.TrimSpace(tr.r.Note + fmt.Sprintf(" The record leaves out %d decisions of Diff.", n))
 	}
 
 	forms := map[string]string{}
@@ -358,7 +365,6 @@ func (tr *updateTrace) trees(built parse.Output, changes, was, next *treeNode, o
 	}
 	tr.data("retain", inspect.RetainData{Tree: kept, Forms: forms})
 	tr.rules("retain", "q", q)
-	return kept
 }
 
 func treeJSON(tree *treeNode) json.RawMessage {
@@ -381,21 +387,33 @@ func (tr *updateTrace) failed(err error) error {
 	tr.noMessage = true
 	tr.rules("retain", "p", []inspect.Decision{decided("p0", err.Error(), codeplace.Caller(1))})
 	tr.none("encode", "down")
-	tr.r.Sizes = inspect.Part[[]inspect.Size]{Source: inspect.SourceCore, None: true}
-	tr.r.Unchanged = inspect.Part[int]{Source: inspect.SourceCore, None: true}
-	tr.r.Number = inspect.Part[int]{Source: inspect.SourceCore, None: true}
-	tr.r.Verdict = inspect.Part[string]{Source: inspect.SourceCore, None: true}
+	tr.noChecks()
+	tr.r.Sizes = noPart[[]inspect.Size]()
+	tr.r.Unchanged = noPart[int]()
+	tr.r.Number = noPart[int]()
+	tr.r.Verdict = noPart[string]()
 	tr.r.Note = "Core sent no message."
 	return err
 }
 
-// end ends the record of an update that has no message.
-func (tr *updateTrace) end() {
-	if tr != nil && tr.noMessage {
-		tr.rec.Start(tr.r, "")
-		tr.rec.Complete(tr.r.ID)
+// refuses records the message that the browser gets in place of an update. err says
+// if core could send it.
+func (tr *updateTrace) refuses(msg []byte, err error) {
+	if tr == nil {
+		return
 	}
+	tr.data("encode", inspect.MessageData{Bytes: len(msg), Message: string(msg)})
+	sizes, _, _ := send.Sizes(msg, tr.old)
+	tr.r.Sizes = fromCore(sizes)
+	if err != nil {
+		tr.r.Note = notSentNote
+		return
+	}
+	tr.data("down", inspect.WireData{Transport: tr.transport, Bytes: len(msg), Message: string(msg)})
+	tr.r.Note = "Core refused the action, and the page did not change."
 }
+
+const notSentNote = "Core could not send the message."
 
 // send keeps the record, and then sends the message. In this sequence, an answer
 // of the browser always finds the record.
@@ -403,16 +421,21 @@ func (tr *updateTrace) send(msg []byte, write func([]byte) error) error {
 	if tr == nil {
 		return write(msg)
 	}
+	tr.message = msg
 	tr.data("encode", inspect.MessageData{Bytes: len(msg), Message: string(msg)})
-	sizes, unchanged := send.Sizes(msg, tr.old)
+	sizes, unchanged, same := send.Sizes(msg, tr.old)
 	tr.r.Sizes, tr.r.Unchanged = fromCore(sizes), fromCore(unchanged)
+	tr.extra(same)
 	if tr.transport != "" {
 		tr.r.Number = fromCore(int(tr.r.ID))
 	}
 	tr.rec.Start(tr.r, tr.browser)
 	if err := write(msg); err != nil {
-		tr.rec.NoAnswer(tr.r.ID, "Core could not send the message.")
+		tr.noAnswer = notSentNote
 		return err
+	}
+	if tr.transport == "" {
+		tr.noAnswer = "The app sends its updates itself, so no browser answers."
 	}
 	tr.rec.Change(tr.r.ID, func(r *inspect.Record) {
 		next := &updateTrace{r: *r}
@@ -424,12 +447,34 @@ func (tr *updateTrace) send(msg []byte, write func([]byte) error) error {
 		}
 		*r = next.r
 	})
-	if tr.transport == "" {
-		tr.rec.NoAnswer(tr.r.ID, "The app sends its updates itself, so no browser answers.")
-	} else {
-		tr.rec.Sent(tr.r.ID)
-	}
 	return nil
+}
+
+// finish checks the update and ends its record. The one who started the trace calls
+// it after the write and without a lock of the page. The browser then has its message,
+// and only the next update of the same connection waits for the checks.
+func (tr *updateTrace) finish() {
+	switch {
+	case tr == nil:
+	case tr.noMessage:
+		tr.rec.Start(tr.r, "")
+		tr.rec.Complete(tr.r.ID)
+	case tr.message != nil:
+		tr.checks()
+		if tr.noAnswer != "" {
+			tr.rec.NoAnswer(tr.r.ID, tr.noAnswer)
+		} else {
+			tr.rec.Sent(tr.r.ID)
+		}
+	}
+}
+
+// finishLater is finish for a request over HTTP. The browser has its reply only when
+// the request ends, so the checks do not run in it.
+func (tr *updateTrace) finishLater() {
+	if tr != nil {
+		go tr.finish()
+	}
 }
 
 // answerPrefix is the start of the message in which a browser says what it did

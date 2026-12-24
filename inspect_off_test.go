@@ -114,7 +114,13 @@ func dialInspectApp(t *testing.T, ctrl *inspectCtrl, opts ...Option) (<-chan str
 	}
 	state := inspectState{Title: "Today", Next: 2, Todos: []inspectTodo{{1, "Write docs", false}, {2, "Review PR", false}}}
 	ctrl.h = tmpl.Handle(ctrl, AsState(&state)).(*liveHandler)
-	srv := httptest.NewServer(ctrl.h)
+	return dialFrames(t, ctrl.h)
+}
+
+// dialFrames opens a WebSocket to h, and gives the messages that come.
+func dialFrames(t *testing.T, h http.Handler) (<-chan string, *websocket.Conn) {
+	t.Helper()
+	srv := httptest.NewServer(h)
 	t.Cleanup(srv.Close)
 	ws, resp, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(srv.URL, "http"), http.Header{"Origin": {srv.URL}})
 	if err != nil {

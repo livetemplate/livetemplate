@@ -6,7 +6,7 @@ A line is one row of the [contract](m0b.md#contract). A push is an update that n
 
 ## State
 
-Done: the audit of the brief, five trials, and Phases 0, A, B, C and D (2026-12-24). The owner decided 1, 10 and 20 on 2026-12-24. Next: Phase E.
+Done: the audit of the brief, five trials, and Phases 0, A, B, C, D and E (2026-12-24). The owner decided 1, 10 and 20 on 2026-12-24. Next: Phase F.
 
 | Phase | What | Repos | Lines | Status |
 |---|---|---|---|---|
@@ -15,7 +15,7 @@ Done: the audit of the brief, five trials, and Phases 0, A, B, C and D (2026-12-
 | B | The raw push over Redis goes | core, docs | 0 | ☑ |
 | C | One encoder, and one message for all apps | core, lvt, docs | 0 | ☑ |
 | D | Only the changed values of a row | core, lvt, docs | 0 | ☑ |
-| E | The checks of Diff and Encode, the rules of Build and Encode | core | 7 | ☐ |
+| E | The checks of Diff and Encode, the rules of Build and Encode | core | 7 | ☑ |
 | F | All suites, the speed, the docs | all | 0 | ☐ |
 | G | Land it with M0b to M3a | all | 0 | ☐ waits for the owner |
 
@@ -78,13 +78,13 @@ The owner decided 1, 10 and 20 on 2026-12-24, each as written here.
 
 **Checks (Phase E)**
 
-16. Both checks run after the write, and only when the tool or its log runs (`WithInspect` or `LVT_INSPECT`). On a socket they run in the event loop, and over HTTP after the lock of the kept page is released. The record is complete only after them.
+16. Both checks run after the write, and only when the tool or its log runs (`WithInspect` or `LVT_INSPECT`). On a socket they run in the event loop. Over HTTP they run in a goroutine, after the lock of the kept page is released. The record is complete only after them.
     - alternative: also in `WithDevMode` | because: that option turns off the origin check (M3a)
 17. The check of Diff uses the full old tree, and the check of Encode uses the typed changes. Neither uses code of Diff or of the encoder.
     - alternative: the small copy | because: it did not find a planted bad hash
-18. Rule `i` is None for a message without static HTML. The contract gets four more example updates: a real fault (`bug-622.json`), extra data (rule `x6`), a table `S` with two entries, and an empty list.
+18. Rule `i` is None for a message without static HTML. The contract gets four more example updates: a real fault (`bug-622.json`), and in `more.json` extra data (rule `x6`), a table `S` with two entries, and an empty list.
     - alternative: only the five updates | because: a constant None turns two of the lines green
-19. A fault in the browser leaves `Fault` empty and the page "wrong" until M4. A refusal is the message in the record of its action.
+19. A fault in the browser leaves `Fault` empty and the page "wrong" until M4. After a wrong update of the server, each later record of the page has its number in `Earlier`, because the page can still be wrong. A refusal is the message in the record of its action.
 
 **After M3b**
 
@@ -100,7 +100,7 @@ The owner decided 1, 10 and 20 on 2026-12-24, each as written here.
 | core | `pubsub/redis.go`, `pubsub/types.go`, `docs/references/pubsub.md` | 8 |
 | core | `internal/build/encode.go`, `internal/send/encode.go`, `internal/build/types.go`, `internal/keys/hash.go`. `internal/send/json.go` and `statics.go` are gone | 9, 11 |
 | core | `internal/diff/list.go`, `compare.go`, `transition.go`, `payload.go`, `rules.go`, `helpers_compare.go`, `internal/diff/small.go`, `internal/parse/list.go` | 10 to 15 |
-| core | `inspect_check.go` (new?), `internal/send/apply.go` (new?), `inspect_record.go`, `inspect/recorder.go`, `inspect/browser.go`, `inspect/lines.go`, `inspect/stages.json`, `inspect/exampleapp/data/` | 14, 16 to 19 |
+| core | `inspect_check.go`, `internal/send/apply.go`, `internal/send/same.go`, `internal/send/sizes.go`, `internal/parse/lists.go`, `internal/keys/step.go`, `inspect_record.go`, `inspect/recorder.go`, `inspect/browser.go`, `inspect/lines.go`, `inspect/stages.json`, `inspect/page.htm`, `inspect/exampleapp/data/` (with `more.json`) | 14, 16 to 19 |
 | core | `docs/design/update-flow.md`, `update-flow-details.md`, `CODE_STRUCTURE.md`, `docs/references/api-reference.md`, `docs/specifications/tree-update-specification.md`, `CHANGELOG.md` | all |
 | client | `livetemplate-client.ts`, `state/form-lifecycle-manager.ts`, `dom/loading-indicator.ts` | 5, 7 |
 | lvt | `e2e/testdata/e2e/todos/*.golden.json`, `e2e/wire_format_test.go`, `e2e/livetemplate_core_test.go`, `e2e/component_funcs_test.go`, `lvtpb/audit_m4_test.go` | 5, 9, 10 |
@@ -246,24 +246,30 @@ In M1b, tinkerdown passes `tree` of the message to `updateDOM`, which already ex
 
 **Audit**
 
-- [ ] Each of the [13 planted faults](#planted-faults) still applies to the code.
+- [x] Each of the [planted faults](#planted-faults) still applies to the code. Eleven did. Two had no effect after Phase D and changed, and one is new.
 
 **Implementation**: decisions 16 to 19. `Build` notes rules `n` and `k` when it makes the list. The recording and `answers.json` are made again, and the owner sees each answer that changes (updates 2 and 4: rule `i` is None).
 
 **Acceptance**
 
-- [ ] `/simplify` on the diff.
-- [ ] `TestInspectServerLines`: 28 server lines are green.
-- [ ] `TestApplyFixtures` and `TestApplyRandom` pass: old tree plus message is the new tree, for 27 fixtures and 5,000 random cases.
-- [ ] `TestPlantedFaults` (new?): each fault turns its line, fixture or random case red.
-- [ ] `TestJudgeCatchesLostValue` passes with the four new examples of decision 18.
-- [ ] `TestChecksAfterTheWrite` (new?): the browser gets the bytes while a slow check still runs, and the record is complete only after the check.
-- [ ] A jest or Chrome test plants a fault in the browser: `Fault` is empty, and the page is "wrong".
-- [ ] `TestInspectErrors`: the record of a refused action has the refusal, and a push with a template error says that core sent nothing.
-- [ ] `TestInspectOffSendsSameBytes` passes, and the allocations with the log off do not change.
-- [ ] `TestContract` in `e2e/inspect`: the page of the tool shows "34 of 52 lines are green".
+- [x] `/simplify` on the diff. One of three reviewers did it, and the other two looked for bugs and weak tests.
+- [x] `TestInspectServerLines`: 28 server lines are green.
+- [x] `TestApplyFixtures` and `TestApplyRandom` pass: old tree plus message is the new tree, for 27 fixtures and 5,000 random cases (`-rapid.checks=5000`; a commit runs 100). `TestChecksRandom` does the same for the checks in a record.
+- [x] `TestPlantedFaults`: each fault turns its line red, and the record of a fault in Diff or Encode has the correct rule. `TestChecksNameTheRule` compares the full reason, and runs with each commit.
+- [x] `TestJudgeCatchesLostValue` passes with `bug-622.json`, and `TestInspectMoreExamples` with the three examples in `more.json`.
+- [x] `TestChecksAfterTheWrite`: the browser gets the bytes while a slow check still runs, and the record is complete only after the check.
+- [x] `TestFaultInTheBrowser` in Chrome plants a fault in the browser: `Fault` is empty, and the page is "wrong". After a wrong update of the server, the next record names that update and does not blame the browser.
+- [x] `TestInspectRefusal`: the record of a refused action has the refusal, and a push with a template error says that core sent nothing.
+- [x] `TestInspectOffSendsSameBytes` passes, and `BenchmarkPageUpdate` has the same allocs/op as before Phase E with the log off.
+- [x] `TestContract` in `e2e/inspect`: the page of the tool shows "34 of 52 lines are green".
 
-**Learn**: —
+**Learn**
+
+- The full tree of an update starts right again after a fault. Thus, the next update passed its checks, and the text blamed the browser. `Record.Earlier` now has the number of the first wrong update of the page.
+- A check needs a test that makes it fail. 62 of 90 faults that a reviewer planted in the checks passed the tests of a commit, because all pages in them were correct.
+- Two row keys that differ only in bytes that are not UTF-8 are one key in a message. Diff takes them as two, so an update can change the wrong row. The check of Diff now finds this. The one key of each row in M4 repairs it.
+- After Phase D, no form of a list gives more data than the other. "No list becomes small" is thus a fault of Retain only.
+- The size of an update did not count the values in a list inside a row.
 
 ### Phase F: all suites, the speed, the docs
 
@@ -328,23 +334,26 @@ The rules that change in `inspect/stages.json`. List `q` has the sequence `q1`, 
 
 ### Planted faults
 
+`TestPlantedFaults` in `e2e/inspect/faults_test.go` has each of them.
+
 | Fault | Where | What must go red |
 |---|---|---|
 | No new order when a row is gone | `orderRows` | check of Diff |
-| Two texts of one length are equal | `DeepEqual` | check of Diff |
-| An update of a row leaves out slot 3 | `allValues` | check of Diff |
+| Two texts of one length are equal | `textHash`, `DeepEqual` | check of Diff |
+| An update of a row leaves out slot 3 | `changedValues` | check of Diff |
 | No row is removed | `removeRows` | check of Diff |
-| The hash of a row skips its last slot | `internal/keys/hash.go` | fixtures |
-| A row goes after the wrong row | `addRows` | fixtures |
+| The key and the hash of a row skip its last slot | `internal/keys/hash.go`, `writeNode` | check of Diff |
+| A row goes after the wrong row | `addRows` | check of Diff |
 | Encode loses slot 1 | `Page.encode` | check of Encode |
-| The encoder loses slot 2 | `treeWriter.node` | check of Encode |
-| Each part gets number 0 in table `S` | `staticHTML.table` | random test |
+| The encoder loses slot 2 | `treeWriter.slots` | check of Encode |
+| Each part gets number 0 in table `S` | `staticHTML.table` | check of Encode |
 | HTML that occurs one time goes into `S` | `staticHTML.table` | rules `i` |
 | Build loses the rows of a list | `recorder.endList` | rules `n` |
 | No key is one value | `internal/parse/keys.go` | rules `k` |
-| No list becomes small | `keepRule` | reason of extra data |
+| An update of a row has a value that did not change | `changedValues` | reason of extra data |
+| No list becomes small | `keepRule` | rules `q` |
 
-Phases C and D replace some of these functions. The fault then moves to the new function.
+Phases C and D replaced some of these functions, so the faults moved to the new ones. After Phase D, a full list and a small list give the same update. Thus, "no list becomes small" no longer sends extra data, and a new fault takes its place.
 
 ## Risks
 
