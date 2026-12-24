@@ -87,19 +87,6 @@ func TestTreeNode_GetDynamic(t *testing.T) {
 	}
 }
 
-// TestTreeNode_HasStatics tests static detection.
-func TestTreeNode_HasStatics(t *testing.T) {
-	node := NewTreeNode()
-	if node.HasStatics() {
-		t.Error("Empty node should not have statics")
-	}
-
-	node.Statics = []string{"<div>", "</div>"}
-	if !node.HasStatics() {
-		t.Error("Node with statics should return true")
-	}
-}
-
 // TestTreeNode_HasDynamics tests dynamic detection.
 func TestTreeNode_HasDynamics(t *testing.T) {
 	node := NewTreeNode()
@@ -132,7 +119,6 @@ func TestTreeNode_MarshalJSON(t *testing.T) {
 		Statics:  []string{"<div>", "</div>"},
 		Dynamics: []interface{}{"Hello"},
 	}
-	node.dynamicCount = 1
 
 	data, err := json.Marshal(node)
 	if err != nil {
@@ -150,24 +136,6 @@ func TestTreeNode_MarshalJSON(t *testing.T) {
 	}
 	if _, has0 := result["0"]; !has0 {
 		t.Error("Marshaled JSON should have '0' key")
-	}
-}
-
-// TestTreeNode_ToMap tests conversion to map.
-func TestTreeNode_ToMap(t *testing.T) {
-	node := &TreeNode{
-		Statics:  []string{"<div>", "</div>"},
-		Dynamics: []interface{}{"value"},
-	}
-	node.dynamicCount = 1
-
-	m := node.ToMap()
-
-	if m["s"] == nil {
-		t.Error("Map should have 's' key")
-	}
-	if m["0"] != "value" {
-		t.Errorf("Map['0'] = %v, want 'value'", m["0"])
 	}
 }
 
@@ -253,39 +221,6 @@ func TestTreeNode_MarshalJSON_EmitsD_RowsMode(t *testing.T) {
 	}
 }
 
-// TestTreeNode_ToMap_OmitsD_StreamMode mirrors MarshalJSON_OmitsD_StreamMode for ToMap.
-func TestTreeNode_ToMap_OmitsD_StreamMode(t *testing.T) {
-	node := &TreeNode{
-		Range: &RangeData{
-			Items: nil,
-			StreamState: &RangeStreamState{
-				Keys: []string{"k1"},
-			},
-		},
-	}
-
-	m := node.ToMap()
-
-	if _, hasD := m["d"]; hasD {
-		t.Errorf("Stream-mode tree's ToMap() should NOT have 'd' key, got %v", m)
-	}
-}
-
-// TestTreeNode_ToMap_EmitsD_RowsMode mirrors MarshalJSON_EmitsD_RowsMode for ToMap.
-func TestTreeNode_ToMap_EmitsD_RowsMode(t *testing.T) {
-	node := &TreeNode{
-		Range: &RangeData{
-			Items: []interface{}{"item1"},
-		},
-	}
-
-	m := node.ToMap()
-
-	if _, hasD := m["d"]; !hasD {
-		t.Errorf("Rows-mode tree's ToMap() should have 'd' key, got %v", m)
-	}
-}
-
 // TestTreeNode_MarshalJSON_PreservesStatics_StreamMode guards against tying
 // "s" emission to "d" emission: stream-mode trees omit "d" but must still
 // emit "s" so the client can render items from cached statics.
@@ -365,28 +300,5 @@ func TestRangeData_IsStreamMode(t *testing.T) {
 				t.Errorf("IsStreamMode() = %v, want %v", got, tt.want)
 			}
 		})
-	}
-}
-
-// ToMap parallel of EmitsNullD_RowsEmptyMode. ToMap pre-Phase-1 emits
-// "d": [] (not "d": null) because of the convertedItems := make(...) deep-
-// convert path — that pre-existing shape is preserved by the omit guard.
-func TestTreeNode_ToMap_EmitsEmptyD_RowsEmptyMode(t *testing.T) {
-	node := &TreeNode{
-		Range: &RangeData{Items: nil},
-	}
-
-	m := node.ToMap()
-
-	v, hasD := m["d"]
-	if !hasD {
-		t.Errorf("Rows-empty ToMap should still have 'd' key, got %v", m)
-	}
-	items, ok := v.([]interface{})
-	if !ok {
-		t.Fatalf("Rows-empty ToMap 'd' should be []interface{}, got %T (%v)", v, v)
-	}
-	if len(items) != 0 {
-		t.Errorf("Rows-empty ToMap 'd' should be empty slice, got len=%d", len(items))
 	}
 }

@@ -100,10 +100,10 @@ func same(got, want any, at string) *Difference {
 		gv, inGot := g[k]
 		wv, inWant := w[k]
 		if inGot != inWant { // null is not the same as no slot
-			at = slotAt(at, k)
+			at = keys.Slot(at, k)
 			return not("form", formAt(gv, inGot), formAt(wv, inWant))
 		}
-		if d := same(gv, wv, slotAt(at, k)); d != nil {
+		if d := same(gv, wv, keys.Slot(at, k)); d != nil {
 			return d
 		}
 	}

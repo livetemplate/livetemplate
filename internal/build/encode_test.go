@@ -23,7 +23,7 @@ func TestWriteTree(t *testing.T) {
 	}{
 		{"rows and operations", &TreeNode{Statics: []string{"<p>", "</p>"}, Dynamics: []any{
 			&TreeNode{Range: &RangeData{Statics: []string{"", ""}, Items: []any{row(text("a", "<i>", "</i>")), row(text("b", "<i>", "</i>"))}}},
-			[]any{[]any{"u", "k", map[string]any{"0": map[string]any{"0": "c", "s": []string{"<i>", "</i>"}}}}},
+			[]any{[]any{"u", "k", &TreeNode{Dynamics: []any{text("c", "<i>", "</i>")}}}},
 		}}, `{"0":{"d":[{"0":{"0":"a","s":0}},{"0":{"0":"b","s":0}}],"s":["",""]},"1":[["u","k",{"0":{"0":"c","s":0}}]],"S":[["\u003ci\u003e","\u003c/i\u003e"]],"s":["\u003cp\u003e","\u003c/p\u003e"]}`, true},
 		{"nothing repeats", &TreeNode{Statics: []string{"p"}, Dynamics: []any{text("a", "i")}},
 			`{"0":{"0":"a","s":["i"]},"s":["p"]}`, true},
@@ -31,9 +31,9 @@ func TestWriteTree(t *testing.T) {
 			`{"0":{"0":"a","s":["ab","c"]},"1":{"0":"b","s":["a","bc"]}}`, true},
 		{"the root uses the table too", &TreeNode{Statics: []string{"b"}, Dynamics: []any{text("a", "b")}},
 			`{"0":{"0":"a","s":0},"S":[["b"]],"s":0}`, true},
-		{"the order of the table", &TreeNode{Dynamics: []any{[]any{[]any{"u", "k", map[string]any{
-			"0": map[string]any{"s": []string{"y"}}, "1": map[string]any{"s": []string{"x"}},
-			"2": map[string]any{"s": []string{"x"}}, "3": map[string]any{"s": []string{"y"}}}}}}},
+		{"the order of the table", &TreeNode{Dynamics: []any{[]any{[]any{"u", "k", &TreeNode{Dynamics: []any{
+			&TreeNode{Statics: []string{"y"}}, &TreeNode{Statics: []string{"x"}},
+			&TreeNode{Statics: []string{"x"}}, &TreeNode{Statics: []string{"y"}}}}}}}},
 			`{"0":[["u","k",{"0":{"s":1},"1":{"s":0},"2":{"s":0},"3":{"s":1}}]],"S":[["x"],["y"]]}`, true},
 		{"no static HTML", &TreeNode{Dynamics: []any{"a"}}, `{"0":"a"}`, false},
 	} {

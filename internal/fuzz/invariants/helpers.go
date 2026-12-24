@@ -15,11 +15,11 @@ func TreeToMap(tree *build.TreeNode) map[string]any {
 
 	result := make(map[string]any)
 
-	if tree.HasStatics() {
+	if len(tree.Statics) > 0 {
 		result["s"] = tree.Statics
 	}
 
-	for k, v := range tree.GetDynamics() {
+	for k, v := range slots(tree) {
 		result[k] = convertValue(v)
 	}
 
@@ -42,6 +42,20 @@ func TreeToMap(tree *build.TreeNode) map[string]any {
 	}
 
 	return result
+}
+
+// slots has each slot that is not nil, and the key of the row.
+func slots(tree *build.TreeNode) map[string]any {
+	m := make(map[string]any, len(tree.Dynamics)+1)
+	for i, v := range tree.Dynamics {
+		if v != nil {
+			m[build.PositionKey(i)] = v
+		}
+	}
+	if tree.AutoKey != "" {
+		m["_k"] = tree.AutoKey
+	}
+	return m
 }
 
 // convertValue converts any value, handling nested TreeNodes and maps.

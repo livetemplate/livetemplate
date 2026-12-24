@@ -281,7 +281,7 @@ In M1b, tinkerdown passes `tree` of the message to `updateDOM`, which already ex
 - [ ] All tests of core, client, lvt, `lvtpb` and docs pass on the local branches, browser suites included.
 - [ ] The first message of the 200-row table in a copy of tinkerdown is less than 25,000 bytes.
 - [ ] 48 benchmarks, `m3a` against `m3b`, six runs in turns: `benchstat` shows no growth of B/op or allocs/op. Growth of sec/op stays below 5%, or has p ≥ 0.05. `TestOpenPageMemory` judges the kept memory.
-- [ ] In `update-flow-details.md`, each "Not true today" line under Build, Diff, Encode and Retain is gone, except five. M4 owns the key made twice, the two forms of a list and the key attributes. The bytes `\u003c` and the record that moves before Send stay.
+- [ ] In `update-flow-details.md`, each "Not true today" line under Build, Diff, Encode and Retain is gone, except six. M4 owns the key made twice, the two forms of a list, the key attributes, and the functions for the static HTML ([decision 1](#decisions)). The bytes `\u003c` and the record that moves before Send stay.
 - [ ] `details/m4.md` and `details/m5.md` list the gaps below, and `details/m5.md` no longer lists what Phase A did.
 
 **Learn**: —

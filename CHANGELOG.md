@@ -18,7 +18,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   ```
 
 - **An app with its own connection uses a `Page`.** `Clone`, `ExecuteUpdates` and `SetUploadRegistry` are gone. `tmpl.NewPage()` gives one open page, and `page.Update(w, state)` writes its next message. Only one goroutine at a time can call `Update` of a page. A message is an object with `tree`, and `title` when the title changed. `ExecuteUpdates` wrote only the tree.
-- **An app does not start if a template reads a name that its state does not have.** `Handle` panics with the file, the line and the name. Before, the place stayed empty.
+- **An app does not start if a template reads a name that its state does not have.** `Handle` panics with the file, the line and the name. Before, the place stayed empty. A page that `Execute` writes without `Handle`, such as one with `WithStaticPage`, does not have this check at the start: `Execute` returns the error. So write each such page in a test.
+- **Core does not add `aria-invalid` to a field with an error.** It did so on a page over HTTP, but not in a live update. Put `{{.lvt.AriaInvalid "title"}}` in the field.
 - **A method of the state that returns an error stops the page load or the update.** Before, the place stayed empty.
 - **`$` is always the state**, also in a template that calls itself, where it was the argument of the call.
 - **A template reads the state itself, not a map of it.** `{{index . "Name"}}`, `{{len .}}` and `{{range .}}` on a struct are errors, as in Go. `{{.}}` shows fields with `json:"-"` too.
@@ -26,7 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`ConnectRequest()` has no form values in an HTTP action.** Use `ctx.GetString`.
 - **`WithParseFS` together with `WithParseFiles` is an error of `New`.** Before, `New` did not read the files of `WithParseFiles`.
 - **The metrics `livetemplate_build_duration_seconds` and `livetemplate_fingerprint_mismatches_total` are gone.** One run of the template now makes the tree, so `livetemplate_template_duration_seconds` has the time. `livetemplate_full_tree_sends_total` counts the messages with static HTML.
-- **`pubsub` no longer sends a finished page.** `PublishGlobal`, `PublishToGroup`, `PublishToUser`, `BroadcastMessage`, `BroadcastScope` and `MessageHandler` are gone, with `SubscribeToGroup`, `SubscribeToUser` and their `Unsubscribe` methods. They showed one state to many browsers, also where it was not the state of that page. Use `ctx.Publish`, `handler.Publish` or `Session.TriggerAction`, which run an action for each page. A broadcaster of your own has `Start() error` in place of `Subscribe(handler)`.
+- **`pubsub` no longer sends a finished page.** `PublishGlobal`, `PublishToGroup`, `PublishToUser`, `BroadcastMessage`, `BroadcastScope` and `MessageHandler` are gone, with `SubscribeToGroup`, `SubscribeToUser` and their `Unsubscribe` methods. They showed one state to many browsers, also where it was not the state of that page. Use `ctx.Publish`, `handler.Publish` or `Session.TriggerAction`, which run an action for each page. A broadcaster of your own has `Start() error` in place of `Subscribe(handler)`. The Redis channels `livetemplate:broadcast:*` are gone too, and each server subscribes to `livetemplate:start`. Allow this channel in a Redis ACL, and count the servers with `redis-cli pubsub numsub livetemplate:start`.
 
 ### Added
 
@@ -47,7 +48,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A value that becomes empty in a list row goes from the page.** With `{{if .Show}}<b>{{.Note}}</b>{{end}}` in a row, an update to an empty `Note` was sent without the note, and the page kept the old text. The same held for each value of a row with an `{{if}}` around it.
 - **A key of two values stays correct.** With `data-key="{{.A}}{{.B}}"`, a change of both values that gives the same key sent only the second one, so the page got a wrong key.
 
-- **A form opens when the template has an error.** The server sent no answer over a WebSocket, so the form stayed locked. It now gets an answer with `success: false` and a fixed text under `_general`. The server log has the error of the template.
+- **A form opens when the template has an error.** The server sent no answer over a WebSocket, so the form stayed locked. It now gets an answer with `success: false` and a fixed text under `_general`. The server log has the error of the template. Over HTTP, the answer with status 500 has the same kind of fixed text, and no longer the error of Go.
 - **A form opens when the user clicks too frequently.** The answer of the rate limit had `"tree": null`, which stopped the client. It now has an empty tree.
 - **The answer to an upload says if it failed.** `lvt:success` fired when the action of an upload returned an error, or when a file did not arrive complete. The answer now has the action, the errors and `success: false`, and the page can show the errors. The errors of a form that the user submitted with the file stay on the page.
 - **Without a WebSocket, a page does not miss a change after a lost answer.** When an answer did not arrive, after a reload, or after a WebSocket that closed again, the next answer had only the changes since a page that the browser did not show. It now has the full page. The answer of an action that calls `ctx.Redirect` has no update in its body, because the browser does not read it.
@@ -60,7 +61,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **An update that no action of this browser caused has no `meta`.** Such an update comes from another tab or user, from `Async` or from `Stream`. It had `"meta": {"success": true}`, so the client opened and cleared a form that still waited for its own answer. A script that reads `event.detail.success` of `lvt:updated` gets `undefined` for such an update.
 - **An update of a list row has only the values that changed.** It had all values of the row. When one value of a wide row changes, the message is now much smaller. The client does not need a change for this, but exact-format goldens with a `u` operation must be generated again.
 - **An open page uses less memory for its lists.** A list of 1,000 rows with four texts keeps about 58 KB on the server.
-- **This version needs the client that it names.** With an older client, a list whose keys hold a special character or a `+` can lose rows. A page that loads the client with `{{lvtClientScriptURL}}` gets the correct one. Exact-format goldens with such a key must be generated again: a key in a list operation has its entities, and a `+` in an attribute such as `id` or `data-key` is `&#43;`, as on the first page.
+- **This version needs the client that it names.** With an older client, a list whose keys hold a special character or a `+` can lose rows. A page that loads the client with `{{lvtClientScriptURL}}` gets the correct one. A page that was open during the deploy keeps the old client until the user loads it again. Exact-format goldens with such a key must be generated again: a key in a list operation has its entities, and a `+` in an attribute such as `id` or `data-key` is `&#43;`, as on the first page.
 
 ## [v0.39.11] - 2026-12-24
 

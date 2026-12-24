@@ -440,6 +440,25 @@ func TestReloadOverHTTPStartsANewPage(t *testing.T) {
 	}
 }
 
+// TestAPageLoadFreesTheOldCopy: after a GET nobody needs the page that the last post
+// kept, so the server does not keep its tree. The address of a page can look like a file.
+func TestAPageLoadFreesTheOldCopy(t *testing.T) {
+	_, _, h := setupTopicServerH(t, stepController{}, AsState(&stepState{}), stepPage, WithAuthenticator(headerGroupAuth{}))
+	for _, path := range []string{"/", "/files/app.js"} {
+		showStep(t, h, 1)
+		get := stepRequest(0)
+		get.Method, get.URL.Path = http.MethodGet, path
+		answer(t, h, get)
+		entry, _ := h.(*liveHandler).httpPages.Load("http")
+		if entry.(*httpPage).page.copy != nil {
+			t.Errorf("%s: the server keeps the tree of a page that no browser shows", path)
+		}
+		if tree := showStep(t, h, 1); tree["s"] == nil {
+			t.Errorf("%s: the answer after the reload is %v, want the full page", path, tree)
+		}
+	}
+}
+
 // TestPostDuringAPageLoad: the browser shows the page of the GET at the end, so the
 // post that ran at the same time must not be the base of the next answer.
 func TestPostDuringAPageLoad(t *testing.T) {

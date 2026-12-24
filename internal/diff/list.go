@@ -161,13 +161,13 @@ func updateRows(l *list, ops []interface{}, rec *Recorder) (_ []interface{}, ful
 				continue
 			}
 			rec.enterRow(key)
-			payload, ok := updateFromRow(l.old.Items[at].(*TreeNode), l.new.Items[i].(*TreeNode), rec)
+			changes, ok := updateFromRow(l.old.Items[at].(*TreeNode), l.new.Items[i].(*TreeNode), rec)
 			rec.leave()
 			if !ok {
 				return nil, FullInRow
 			}
-			if payload != nil {
-				ops = append(ops, []interface{}{"u", key, payload})
+			if changes != nil {
+				ops = append(ops, []interface{}{"u", key, changes})
 			}
 		}
 	}
@@ -179,17 +179,17 @@ func updateRows(l *list, ops []interface{}, rec *Recorder) (_ []interface{}, ful
 }
 
 // updateFromRow returns the values of a row that changed.
-func updateFromRow(old, row *TreeNode, rec *Recorder) (payload map[string]interface{}, ok bool) {
+func updateFromRow(old, row *TreeNode, rec *Recorder) (changes *TreeNode, ok bool) {
 	if TreeNodeEqual(old, row) {
 		return nil, true
 	}
-	payload = Compare(old, row, rec).ToMap()
+	changes = Compare(old, row, rec)
 	// A list in the row that must go in full brings the HTML of its rows, which
 	// an update carries only when the HTML of the row changed too.
-	if holdsHTML(payload) && sameHTML(old, row) {
+	if holdsHTML(changes) && sameHTML(old, row) {
 		return nil, false
 	}
-	return payload, len(payload) > 0
+	return changes, changes.HasDynamics()
 }
 
 // textKeySlot is the slot of the key when no other slot is in the key

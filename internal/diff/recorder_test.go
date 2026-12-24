@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/livetemplate/livetemplate/inspect"
+	"github.com/livetemplate/livetemplate/internal/fuzz/invariants"
 )
 
 // TestRules compares the rules with the list of rules that a reader sees.
@@ -37,8 +38,8 @@ func record(t *testing.T, src string, from, to page, hashes bool) *Recorder {
 		TransitionToStreamMode(oldTree)
 	}
 	newTree := buildTree(t, src, to)
-	with := fmt.Sprint(Compare(oldTree, newTree, rec).ToMap())
-	if without := fmt.Sprint(Compare(oldTree, newTree, nil).ToMap()); with != without {
+	with := fmt.Sprint(invariants.TreeToMap(Compare(oldTree, newTree, rec)))
+	if without := fmt.Sprint(invariants.TreeToMap(Compare(oldTree, newTree, nil))); with != without {
 		t.Errorf("the recorder changes the update from\n  %s\nto\n  %s", without, with)
 	}
 	return rec
@@ -124,7 +125,7 @@ func TestDiffRecordsEachRule(t *testing.T) {
 	first := &Recorder{}
 	tree := buildTree(t, rows, list(a))
 	if got := Compare(nil, tree, first); got != tree {
-		t.Errorf("the first tree is %v", got.ToMap())
+		t.Errorf("the first tree is %v", invariants.TreeToMap(got))
 	}
 	if d := first.Decisions; len(d) != 1 || d[0].Rule != NoCopy || d[0].At != "Page" || d[0].Code.Func != code["c0"].Func {
 		t.Errorf("the decisions about the first tree are %+v", d)

@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/livetemplate/livetemplate/internal/build"
+	"github.com/livetemplate/livetemplate/internal/fuzz/invariants"
 	"github.com/livetemplate/livetemplate/internal/fuzz/mutations"
 )
 
@@ -100,7 +101,7 @@ func TestParseTemplateToTree_NestedConditionals(t *testing.T) {
 	}
 
 	// The tree should have statics array
-	statics, ok := tree.ToMap()["s"]
+	statics, ok := invariants.TreeToMap(tree)["s"]
 	if !ok {
 		t.Fatal("Expected 's' key in tree")
 	}
@@ -149,7 +150,7 @@ func TestParseTemplateToTree_NestedConditionals_FalseFlags(t *testing.T) {
 	}
 
 	// Check statics don't contain raw template expressions
-	statics, ok := tree.ToMap()["s"]
+	statics, ok := invariants.TreeToMap(tree)["s"]
 	if !ok {
 		t.Fatal("Expected 's' key in tree")
 	}
@@ -283,7 +284,7 @@ func TestDeepNesting(t *testing.T) {
 			}
 
 			// Verify tree invariant
-			if err := checkTreeInvariant(tree.ToMap(), tt.name); err != nil {
+			if err := checkTreeInvariant(invariants.TreeToMap(tree), tt.name); err != nil {
 				t.Fatalf("❌ Invariant violation at level %d: %v\nTree: %+v", tt.nesting, err, tree)
 			}
 
@@ -361,7 +362,7 @@ func TestTemplateComposition(t *testing.T) {
 			}
 
 			// Verify tree invariant
-			if err := checkTreeInvariant(tree.ToMap(), tt.name); err != nil {
+			if err := checkTreeInvariant(invariants.TreeToMap(tree), tt.name); err != nil {
 				t.Fatalf("❌ Invariant violation: %v\nTree: %+v", err, tree)
 			}
 
@@ -573,7 +574,7 @@ func FuzzParseTemplateToTree(f *testing.F) {
 		// strategy (AST walking + flat execution for mixed patterns) can produce
 		// trees that violate len(statics) = len(dynamics) + 1 for complex templates.
 		// This is expected and documented behavior. The E2E tests verify correctness.
-		if !validateTreeStructure(tree.ToMap()) {
+		if !validateTreeStructure(invariants.TreeToMap(tree)) {
 			t.Errorf("Invalid tree structure\nTemplate: %q\nTree: %+v",
 				templateStr, tree)
 		}
@@ -581,7 +582,7 @@ func FuzzParseTemplateToTree(f *testing.F) {
 		// Level 2: Verify tree can be rendered
 		// This ensures the tree structure is not just syntactically valid
 		// but also semantically correct and can be reconstructed into HTML
-		if !validateTreeRenders(tree.ToMap()) {
+		if !validateTreeRenders(invariants.TreeToMap(tree)) {
 			t.Errorf("Tree cannot be rendered\nTemplate: %q\nTree: %+v",
 				templateStr, tree)
 		}
@@ -843,7 +844,7 @@ func validateTreeRoundTrip(templateStr string, data map[string]interface{}) (boo
 		return false, fmt.Sprintf("first parse failed: %v", err)
 	}
 
-	html, err := htmlOf(tree1.ToMap())
+	html, err := htmlOf(invariants.TreeToMap(tree1))
 	if err != nil {
 		return false, fmt.Sprintf("render failed: %v", err)
 	}
@@ -853,7 +854,7 @@ func validateTreeRoundTrip(templateStr string, data map[string]interface{}) (boo
 		return false, fmt.Sprintf("second parse failed: %v", err)
 	}
 
-	if !treesEqual(tree1.ToMap(), tree2.ToMap()) {
+	if !treesEqual(invariants.TreeToMap(tree1), invariants.TreeToMap(tree2)) {
 		return false, fmt.Sprintf("trees not equal\nHTML: %q\nTree1: %+v\nTree2: %+v", html, tree1, tree2)
 	}
 
@@ -947,7 +948,7 @@ func validateEmptyToNonEmptyTransition(templateStr string, data map[string]inter
 	}
 
 	// Validate transition between the two trees
-	ok, msg := validateTreeTransition(tree1.ToMap(), tree2.ToMap())
+	ok, msg := validateTreeTransition(invariants.TreeToMap(tree1), invariants.TreeToMap(tree2))
 	if !ok {
 		return false, fmt.Sprintf("empty→non-empty transition failed: %s", msg)
 	}
@@ -963,7 +964,7 @@ func validateEmptyToNonEmptyTransition(templateStr string, data map[string]inter
 		return false, fmt.Sprintf("second parse with empty data failed: %v", err)
 	}
 
-	ok, msg = validateTreeTransition(tree3.ToMap(), tree4.ToMap())
+	ok, msg = validateTreeTransition(invariants.TreeToMap(tree3), invariants.TreeToMap(tree4))
 	if !ok {
 		return false, fmt.Sprintf("non-empty→empty transition failed: %s", msg)
 	}
@@ -1060,7 +1061,7 @@ func TestTreeInvariantGuarantee(t *testing.T) {
 			}
 
 			// Check invariant for initial tree generation
-			err = checkTreeInvariant(tree.ToMap(), "treeOf")
+			err = checkTreeInvariant(invariants.TreeToMap(tree), "treeOf")
 			if err != nil {
 				t.Error(err)
 
@@ -1107,7 +1108,7 @@ func TestTreeInvariantInTemplate(t *testing.T) {
 		t.Fatalf("treeOf error: %v", err)
 	}
 
-	err = checkTreeInvariant(tree.ToMap(), "Template treeOf")
+	err = checkTreeInvariant(invariants.TreeToMap(tree), "Template treeOf")
 	if err != nil {
 		t.Error(err)
 		jsonBytes, _ := json.MarshalIndent(tree, "", "  ")
@@ -1166,7 +1167,7 @@ func TestE2EInvariantGuarantee(t *testing.T) {
 		t.Fatalf("treeOf error: %v", err)
 	}
 
-	err = checkTreeInvariant(tree.ToMap(), "E2E treeOf")
+	err = checkTreeInvariant(invariants.TreeToMap(tree), "E2E treeOf")
 	if err != nil {
 		t.Error(err)
 		jsonBytes, _ := json.MarshalIndent(tree, "", "  ")

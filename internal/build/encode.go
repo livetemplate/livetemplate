@@ -132,30 +132,9 @@ func (w treeWriter) value(v any) {
 			w.value(item)
 		}
 		w.WriteArrayEnd()
-	case map[string]any:
-		w.object(v)
 	default:
 		w.WriteVal(v)
 	}
-}
-
-func (w treeWriter) object(m map[string]any) {
-	var few [16]string
-	names := few[:0]
-	for name := range m {
-		names = append(names, name)
-	}
-	slices.Sort(names)
-	w.WriteObjectStart()
-	for _, name := range names {
-		w.field(name)
-		if parts, ok := m[name].([]string); ok && name == "s" {
-			w.statics(parts)
-		} else {
-			w.value(m[name])
-		}
-	}
-	w.WriteObjectEnd()
 }
 
 func (w treeWriter) statics(parts []string) {
@@ -251,14 +230,6 @@ func (h *staticHTML) countValue(v any) {
 		}
 		for _, item := range v {
 			h.countValue(item)
-		}
-	case map[string]any:
-		for name, value := range v {
-			if parts, ok := value.([]string); ok && name == "s" {
-				h.count(parts)
-			} else {
-				h.countValue(value)
-			}
 		}
 	}
 }

@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/livetemplate/livetemplate/internal/build"
 	"github.com/livetemplate/livetemplate/internal/codeplace"
 	"github.com/livetemplate/livetemplate/internal/keys"
 	"github.com/livetemplate/livetemplate/internal/util"
@@ -34,30 +35,32 @@ type Decision struct {
 // two values and not from the rule, because a wrong rule has a wrong reason.
 type Recorder struct {
 	Decisions []Decision
-	LeftOut   int // the decisions over the limit
-	path      []string
+	LeftOut   int      // the decisions over the limit
+	paths     []string // the place now is the last one
+}
+
+func (r *Recorder) at() string {
+	if len(r.paths) == 0 {
+		return ""
+	}
+	return r.paths[len(r.paths)-1]
 }
 
 func (r *Recorder) enterSlot(i int) {
-	if r == nil {
-		return
+	if r != nil {
+		r.paths = append(r.paths, keys.Slot(r.at(), build.PositionKey(i)))
 	}
-	step := strconv.Itoa(i)
-	if len(r.path) > 0 {
-		step = "." + step
-	}
-	r.path = append(r.path, step)
 }
 
 func (r *Recorder) enterRow(key string) {
 	if r != nil {
-		r.path = append(r.path, keys.Step(key))
+		r.paths = append(r.paths, r.at()+keys.Step(key))
 	}
 }
 
 func (r *Recorder) leave() {
 	if r != nil {
-		r.path = r.path[:len(r.path)-1]
+		r.paths = r.paths[:len(r.paths)-1]
 	}
 }
 
@@ -66,7 +69,7 @@ func (r *Recorder) noCopy() {
 	if r == nil {
 		return
 	}
-	r.path = append(r.path, "Page")
+	r.paths = append(r.paths, "Page")
 	r.add(NoCopy, true, false, "The server has no copy yet.")
 	r.leave()
 }
@@ -225,7 +228,7 @@ func (l *list) changed(key string) bool {
 // that explain a wrong page: a stopped rule, the reason for a full list, and the
 // rules of a list that is not in a row.
 func (r *Recorder) kept(rule *Rule, stopped bool) bool {
-	inRow := slices.ContainsFunc(r.path, func(step string) bool { return step[0] == '[' })
+	inRow := strings.Contains(r.at(), "[")
 	switch rule.ID[0] {
 	case 'c':
 		return stopped
@@ -241,7 +244,7 @@ func (r *Recorder) add(rule *Rule, applied, stopped bool, why string) {
 		return
 	}
 	r.Decisions = append(r.Decisions, Decision{
-		Rule: rule, At: strings.Join(r.path, ""), Applied: applied, Stopped: stopped, Because: why,
+		Rule: rule, At: r.at(), Applied: applied, Stopped: stopped, Because: why,
 		Code: codeplace.Caller(2), // the rule called a method, and the method called add
 	})
 }

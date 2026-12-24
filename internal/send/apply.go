@@ -131,20 +131,13 @@ func apply(old, change any, at string) (any, error) {
 		if _, has := was[k]; !has {
 			return nil, misfit(at, "the message changes the slot %s, which the browser does not have", k)
 		}
-		value, err := apply(was[k], v, slotAt(at, k))
+		value, err := apply(was[k], v, keys.Slot(at, k))
 		if err != nil {
 			return nil, err
 		}
 		next[k] = value
 	}
 	return next, nil
-}
-
-func slotAt(at, slot string) string {
-	if at == "" {
-		return slot
-	}
-	return at + "." + slot
 }
 
 func rowAt(at, key string) string { return at + keys.Step(key) }

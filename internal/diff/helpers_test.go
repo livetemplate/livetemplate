@@ -12,12 +12,11 @@ func TestDeepEqual(t *testing.T) {
 	}{
 		{"identical strings", "hello", "hello", true},
 		{"different strings", "hello", "world", false},
-		{"identical ints", 42, 42, true},
-		{"different ints", 42, 43, false},
-		{"both nil", nil, nil, true},
+		{"text and part", "hello", &TreeNode{Statics: []string{"hello"}}, false},
+		{"part and text", &TreeNode{Statics: []string{"hello"}}, "hello", false},
+		{"equal parts", &TreeNode{Statics: []string{"<b>", "</b>"}, Dynamics: []any{"a"}}, &TreeNode{Statics: []string{"<b>", "</b>"}, Dynamics: []any{"a"}}, true},
+		{"parts with another text", &TreeNode{Statics: []string{"<b>", "</b>"}, Dynamics: []any{"a"}}, &TreeNode{Statics: []string{"<b>", "</b>"}, Dynamics: []any{"b"}}, false},
 		{"one nil", nil, "value", false},
-		{"identical maps", map[string]interface{}{"key": "value"}, map[string]interface{}{"key": "value"}, true},
-		{"different maps", map[string]interface{}{"key": "value1"}, map[string]interface{}{"key": "value2"}, false},
 	}
 
 	for _, tt := range tests {

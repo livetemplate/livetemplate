@@ -314,7 +314,7 @@ Diff compares the new tree with the record of what the browser holds, and writes
 
 *Slot rules: what Diff does with one slot of a node.* The first match wins. Rule 4 asks the statics question. (`compareSlot`)
 
-1. When the old and the new value are equal: send nothing. (`DeepEqual`)
+1. When the old and the new value are equal: send nothing. A [shrunk list](#6-retain) has no rows, so it is never equal to a list with rows, and neither is a node around it. The next rules then find that nothing changed. (`DeepEqual`)
 2. When one of the two values is text: send the new value. A node goes whole, with its static HTML.
 3. When both values are lists: run the list rules and send the ops. When there are no ops, send nothing. When the list rules give up, send the whole new list. (`compareList`)
 4. When the node's own static HTML or slot count changed, or only one of the two nodes is a list: send the whole new node. (`ownHTMLChanged`)
@@ -350,7 +350,7 @@ With `WithInspect`, `internal/diff/recorder.go :: Recorder` keeps a decision for
 **State:** none of its own. Diff reads the record that Retain keeps. The key lookups (`list`) live for one update.
 
 **Not true today:**
-- Four functions each answer part of the statics question: `ownHTMLChanged` for a node, `rowHTMLChanged` for the rows of a list, and `updateFromRow` and `changedValues` for one row. Then `holdsHTML` looks for static HTML in the finished `u` op.
+- Several functions each answer part of the statics question: `ownHTMLChanged` for a node, `rowHTMLChanged` for the rows of a list, and `updateFromRow` and `changedValues` for one row. Then `holdsHTML` looks for static HTML in the finished `u` op. M4 owns this.
 
 ### 5. Encode
 
@@ -368,7 +368,7 @@ Encode writes one update as JSON bytes: the patch, the page title and the metada
 | Table order | Transformer | Sorts the table by content, so the same patch always gets the same indexes. | `internal/build/encode.go :: staticHTML.table` |
 | Metadata | Value | `success`, `errors`, `action`, `capabilities`, `attributes`. | `internal/send/response.go :: ResponseMetadata` |
 | Message | Value | The object that holds `tree` (the patch), `meta`, `title`, and `number` with `WithInspect`. | `internal/send/response.go :: UpdateResponse` |
-| Message encoder | Transformer | Writes the message as bytes, for an update and for the refusal of an action. | `internal/send/encode.go :: Encode` |
+| Message encoder | Transformer | Writes the message as bytes. The refusal of an action takes no other stage: `mount.go :: writeRefusal` gives an empty tree to it. | `internal/send/encode.go :: Encode` |
 
 **Wire fields of a node.** Encode has no rules, because Diff already chose what to send. A node is a JSON object with these fields:
 
@@ -379,6 +379,8 @@ Encode writes one update as JSON bytes: the patch, the page title and the metada
 - `_k`: a row's key, when no single slot holds it.
 - `f`: reserved. The server does not send it.
 - `S`: the statics table, on the root node only.
+
+Three things are not in the message. A slot that did not change is `nil` in the patch and gets no field. A list has no static HTML of its own, so `s` is that of its rows. A shrunk list has no `d`.
 
 The statics table sends static HTML that repeats within one message once: each statics array that occurs twice or more moves to `S`, and each node that used it carries its index as `s`. An index points only into the `S` of its own message. So Decode puts each array back in its place and drops `S`, and no later stage sees the table.
 
@@ -395,14 +397,11 @@ The statics table sends static HTML that repeats within one message once: each s
 **State:** none.
 
 **Not true today:**
-- The refusal of an action does not go through `Page.update`. `mount.go :: writeRefusal` gives an empty tree to `Encode`.
-- The node encoder decides. `internal/build/encode.go :: treeWriter.node` drops a `nil` slot because `nil` means "unchanged", writes a list's row statics over the node's own `s`, and leaves out `d` for a shrunk list.
-- A second encoder exists. Diff writes list update payloads with `internal/build/types.go :: TreeNode.ToMap`, called from `internal/diff/list.go :: updateFromRow`, and it emits no row statics. 
 - The bytes carry `<` as `\u003c`, because `internal/build/encode.go :: treeWriter.value` and `treeWriter.texts` escape HTML in each string.
 
 ### 6. Retain
 
-Retain makes the new tree the record. To use less memory, it then shrinks most lists: it keeps the keys and hashes of the texts, and drops the rows.
+Retain makes the new tree the record. It does not apply the patch to the old record, and only the check of [Diff](#4-diff) does that. To use less memory, it then shrinks most lists: it keeps the keys and hashes of the texts, and drops the rows.
 
 **Takes** the new tree from Build, the patch from Diff and the title, once Encode has written the message. **Returns** nothing. It replaces the record, the field `copy` of a `Page`, where a shrunk list holds a `*build.RangeStreamState`.
 
@@ -439,7 +438,7 @@ A `Page` is what the server keeps for one page of one browser: the record, the t
 
 Rules 2 and 3 do not apply to a list whose keys are hashes of its rows. A row with another content has another key there, so Diff never looks inside a row.
 
-Diff makes the hashes of the new rows to compare them, and leaves them for Retain in `RangeData.Next`. When no row changed or moved, Retain keeps the old hashes.
+Build makes each list with all its rows, so each update makes the hashes of all rows again. Diff makes them to compare the rows, and leaves them for Retain in `RangeData.Next`. When no row changed or moved, Retain keeps the old hashes.
 
 With `WithInspect`, `inspect_record.go :: updateTrace` keeps a decision for each of these rules.
 
@@ -458,9 +457,6 @@ In the running example, both todos have the same shape after the first render, s
 
 **Not true today:**
 - The record moves forward before Send. When the bytes never arrive, the record is ahead of the browser. Send then closes the connection, and the browser starts from a first message.
-- The record is the last tree that Build made. Only the check of Diff applies the patch to the old tree, and it runs only with `WithInspect` and in tests.
-- Shrinking is redone on every update. Each new tree arrives with whole rows, so Diff makes the hashes of every row of every list again.
-- A shrunk list never equals a new list that has rows (`internal/diff/helpers_compare.go :: TreeNodeEqual`). So Diff's "equal" rule never fires for a shrunk list or for the nodes above it.
 
 ### 7. Send
 

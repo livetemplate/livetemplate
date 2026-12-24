@@ -3,6 +3,8 @@ package parse
 import (
 	"strings"
 
+	"github.com/livetemplate/livetemplate/internal/build"
+	"github.com/livetemplate/livetemplate/internal/keys"
 	"github.com/livetemplate/livetemplate/internal/util"
 )
 
@@ -65,7 +67,7 @@ func (c *check) node(n *TreeNode, statics []string, path string) *Difference {
 		if i >= len(n.Dynamics) {
 			break
 		}
-		before = slotID(path, i)
+		before = keys.Slot(path, build.PositionKey(i))
 		c.last = before
 		var d *Difference
 		if nested, ok := n.Dynamics[i].(*TreeNode); ok {

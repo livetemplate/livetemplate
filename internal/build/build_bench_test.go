@@ -78,29 +78,6 @@ func BenchmarkTreeNodeMarshalJSON(b *testing.B) {
 
 // Additional TreeNode operations
 
-func BenchmarkTreeNodeToMap(b *testing.B) {
-	tests := []struct {
-		name    string
-		depth   int
-		breadth int
-	}{
-		{"flat", 1, 5},
-		{"nested-small", 3, 3},
-		{"nested-medium", 4, 3},
-	}
-
-	for _, tt := range tests {
-		b.Run(tt.name, func(b *testing.B) {
-			tree := createTestTree(tt.depth, tt.breadth)
-			b.ResetTimer()
-			b.ReportAllocs()
-			for i := 0; i < b.N; i++ {
-				_ = tree.ToMap()
-			}
-		})
-	}
-}
-
 func BenchmarkGenerateRandomID(b *testing.B) {
 	b.ReportAllocs()
 	for i := 0; i < b.N; i++ {

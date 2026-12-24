@@ -7,6 +7,14 @@ import (
 	"unicode/utf8"
 )
 
+// Slot is the path of a slot in the part at path, as in 2.1. The page has the path "".
+func Slot(path, slot string) string {
+	if path == "" {
+		return slot
+	}
+	return path + "." + slot
+}
+
 // Step is a row in the path of a slot: its key in brackets, as in 2["a"].1.
 func Step(key string) string { return "[" + Quote(key) + "]" }
 

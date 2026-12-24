@@ -4,6 +4,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/livetemplate/livetemplate/internal/build"
 	"github.com/livetemplate/livetemplate/internal/codeplace"
 	"github.com/livetemplate/livetemplate/internal/keys"
 )
@@ -49,7 +50,7 @@ func (n *notes) listRules(tree *TreeNode) (list []ListRule, leftOut int) {
 		}
 		for i, v := range node.Dynamics {
 			if nested, ok := v.(*TreeNode); ok {
-				walk(nested, slotID(path, i))
+				walk(nested, keys.Slot(path, build.PositionKey(i)))
 			}
 		}
 	}

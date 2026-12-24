@@ -4,8 +4,6 @@ import (
 	"encoding/binary"
 	"hash/maphash"
 	"slices"
-
-	"github.com/livetemplate/livetemplate/internal/build"
 )
 
 // The small form of a list has hashes in place of its rows, see
@@ -160,8 +158,8 @@ func updateSmallRows(l *list, ops []interface{}) (_ []interface{}, ok bool) {
 		if old.Exemplar == nil {
 			return nil, false
 		}
-		if payload, _ := changedValues(old.Exemplar, row, skip, hashesOf(old, at)); payload != nil {
-			ops = append(ops, []interface{}{"u", key, payload})
+		if changes, _ := changedValues(old.Exemplar, row, skip, hashesOf(old, at)); changes != nil {
+			ops = append(ops, []interface{}{"u", key, changes})
 		}
 	}
 	switch {
@@ -179,13 +177,13 @@ func updateSmallRows(l *list, ops []interface{}) (_ []interface{}, ok bool) {
 
 // changedValues gives the values of a row whose hash is not in hashes, which
 // has the hashes of the old row. It also returns the hashes after those of shape.
-func changedValues(shape, row *TreeNode, skip int, hashes []uint64) (map[string]interface{}, []uint64) {
-	var out map[string]interface{}
+func changedValues(shape, row *TreeNode, skip int, hashes []uint64) (out *TreeNode, _ []uint64) {
 	set := func(i int, v interface{}) {
 		if out == nil {
-			out = map[string]interface{}{}
+			out = &TreeNode{}
+			out.GrowDynamics(len(row.Dynamics))
 		}
-		out[build.PositionKey(i)] = v
+		out.SetDynamic(i, v)
 	}
 	for i, v := range row.Dynamics {
 		known := shape.Dynamics[i]
@@ -193,7 +191,7 @@ func changedValues(shape, row *TreeNode, skip int, hashes []uint64) (map[string]
 		part, isPart := v.(*TreeNode)
 		switch {
 		case wasPart && isPart && !ownHTMLChanged(knownPart, part):
-			var inside map[string]interface{}
+			var inside *TreeNode
 			if inside, hashes = changedValues(knownPart, part, -1, hashes); inside != nil {
 				set(i, inside)
 			}

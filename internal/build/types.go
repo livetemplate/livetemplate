@@ -3,6 +3,7 @@
 package build
 
 import (
+	"slices"
 	"strconv"
 )
 
@@ -30,8 +31,8 @@ type TreeNode struct {
 	Statics []string
 
 	// Dynamics is a slice of dynamic content indexed by position (keys: "0", "1", "2", etc.)
-	// Values can be: string, TreeNode, RangeData, or any JSON-serializable type.
-	// nil entries represent unset positions (gaps are allowed).
+	// Build puts a string or a *TreeNode in each slot. In the changes of Diff, a slot
+	// can also have the operations of a list, and nil is a slot that did not change.
 	Dynamics []interface{}
 
 	// AutoKey holds the auto-generated key for range items.
@@ -48,9 +49,6 @@ type TreeNode struct {
 	// template that calls itself. The statics and the slots do not show it (#497).
 	// It is not in a message.
 	Block bool
-
-	// dynamicCount tracks the number of non-nil entries in Dynamics for fast HasDynamics.
-	dynamicCount int
 }
 
 // RangeData represents data for range operations in templates.
@@ -162,7 +160,6 @@ func (tn *TreeNode) GrowDynamics(size int) {
 // AddDynamic puts a text or a node into the slot after the last one.
 func (tn *TreeNode) AddDynamic(v any) {
 	tn.Dynamics = append(tn.Dynamics, v)
-	tn.dynamicCount++
 }
 
 // SetDynamic sets a dynamic value at the given index.
@@ -176,27 +173,7 @@ func (tn *TreeNode) SetDynamic(index int, value interface{}) {
 		copy(newDyn, tn.Dynamics)
 		tn.Dynamics = newDyn
 	}
-
-	old := tn.Dynamics[index]
-
-	// If dynamicCount is stale (0 but slice has non-nil entries, e.g. from struct
-	// literal construction), recompute it before updating to maintain the invariant.
-	if tn.dynamicCount == 0 && old != nil {
-		for _, v := range tn.Dynamics {
-			if v != nil {
-				tn.dynamicCount++
-			}
-		}
-	}
-
 	tn.Dynamics[index] = value
-
-	// Update count
-	if old == nil && value != nil {
-		tn.dynamicCount++
-	} else if old != nil && value == nil {
-		tn.dynamicCount--
-	}
 }
 
 // WithRows copies the nodes outside the rows of a list, so that the copy keeps its
@@ -230,52 +207,9 @@ func (tn *TreeNode) GetDynamic(index int) (interface{}, bool) {
 	return v, v != nil
 }
 
-// GetDynamics returns the dynamics as a map[string]interface{} for backward compatibility.
-// This implements the DynamicsGetter interface from internal/keys package.
-// The map is constructed lazily on each call.
-func (tn *TreeNode) GetDynamics() map[string]interface{} {
-	if tn.dynamicCount == 0 && len(tn.Dynamics) == 0 && tn.AutoKey == "" {
-		return nil
-	}
-	capacity := tn.dynamicCount
-	if capacity == 0 {
-		capacity = len(tn.Dynamics)
-	}
-	m := make(map[string]interface{}, capacity+1)
-	for i, v := range tn.Dynamics {
-		if v != nil {
-			m[PositionKey(i)] = v
-		}
-	}
-	if tn.AutoKey != "" {
-		m["_k"] = tn.AutoKey
-	}
-	return m
-}
-
-// DynamicLen returns the number of non-nil dynamic entries.
-func (tn *TreeNode) DynamicLen() int {
-	if tn.dynamicCount > 0 {
-		return tn.dynamicCount
-	}
-	// Fallback: count directly for struct-literal constructed nodes
-	count := 0
-	for _, v := range tn.Dynamics {
-		if v != nil {
-			count++
-		}
-	}
-	return count
-}
-
-// HasStatics returns true if the node has static parts.
-func (tn *TreeNode) HasStatics() bool {
-	return len(tn.Statics) > 0
-}
-
 // HasDynamics returns true if the node has dynamic content.
 func (tn *TreeNode) HasDynamics() bool {
-	return tn.DynamicLen() > 0
+	return slices.ContainsFunc(tn.Dynamics, func(v any) bool { return v != nil })
 }
 
 // HasRange returns true if the node represents a range.
@@ -295,83 +229,4 @@ func (tn *TreeNode) RowKey(idKey string) string {
 		}
 	}
 	return ""
-}
-
-// ToMap converts the TreeNode back to map[string]interface{} format.
-// This is useful for gradual migration and interop with existing code.
-func (tn *TreeNode) ToMap() map[string]interface{} {
-	result := make(map[string]interface{})
-
-	// Add statics
-	if len(tn.Statics) > 0 {
-		result["s"] = tn.Statics
-	}
-
-	// Add dynamics — iterate by index
-	for i, v := range tn.Dynamics {
-		if v == nil {
-			continue
-		}
-		key := PositionKey(i)
-		// Recursively convert nested TreeNodes
-		if nestedNode, ok := v.(*TreeNode); ok {
-			result[key] = nestedNode.ToMap()
-		} else {
-			result[key] = v
-		}
-	}
-
-	// Add auto-generated key
-	if tn.AutoKey != "" {
-		result["_k"] = tn.AutoKey
-	}
-
-	// Add range data
-	if tn.Range != nil {
-		// Omit "d" in stream mode; see RangeStreamState.
-		if !tn.Range.IsStreamMode() {
-			// Recursively convert any nested TreeNodes in range items
-			convertedItems := make([]interface{}, len(tn.Range.Items))
-			for i, item := range tn.Range.Items {
-				convertedItems[i] = convertValueToMap(item)
-			}
-			result["d"] = convertedItems
-		}
-	}
-
-	// Add metadata
-	if tn.Metadata != nil {
-		result["m"] = map[string]interface{}{
-			"idKey": tn.Metadata.IDKey,
-		}
-	}
-
-	return result
-}
-
-// convertValueToMap recursively converts any *TreeNode pointers in a value to maps.
-// This is used to ensure complete conversion in ToMap() for nested structures.
-func convertValueToMap(value interface{}) interface{} {
-	switch v := value.(type) {
-	case *TreeNode:
-		// Convert TreeNode to map
-		return v.ToMap()
-	case map[string]interface{}:
-		// Recursively convert any TreeNodes in the map
-		result := make(map[string]interface{}, len(v))
-		for key, val := range v {
-			result[key] = convertValueToMap(val)
-		}
-		return result
-	case []interface{}:
-		// Recursively convert any TreeNodes in slices
-		result := make([]interface{}, len(v))
-		for i, val := range v {
-			result[i] = convertValueToMap(val)
-		}
-		return result
-	default:
-		// Return other types as-is
-		return value
-	}
 }

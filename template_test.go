@@ -2116,7 +2116,7 @@ func reconstructHTML(tree *build.TreeNode) string {
 		return ""
 	}
 
-	if !tree.HasStatics() {
+	if len(tree.Statics) == 0 {
 		return ""
 	}
 

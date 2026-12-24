@@ -1,10 +1,8 @@
 package diff
 
 import (
-	"strconv"
-	"strings"
-
 	"github.com/livetemplate/livetemplate/internal/build"
+	"github.com/livetemplate/livetemplate/internal/keys"
 )
 
 // TransitionToStreamMode makes each list that keepRule allows small. It visits
@@ -84,7 +82,7 @@ func KeptLists(tree *build.TreeNode) (lists []KeptList) {
 		}
 		for i, v := range n.Dynamics {
 			if child, ok := v.(*build.TreeNode); ok {
-				walk(child, strings.TrimPrefix(at+"."+strconv.Itoa(i), "."))
+				walk(child, keys.Slot(at, build.PositionKey(i)))
 			}
 		}
 	}

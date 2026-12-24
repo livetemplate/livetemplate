@@ -703,7 +703,7 @@ func (b *RedisBroadcaster) subscribeTo(channel, label string, kind subKind) erro
 // Reference counting: every successful trySubscribe increments the channel's
 // refcount, regardless of whether a Redis SUBSCRIBE was actually issued.
 // The Redis SUBSCRIBE only fires on the 0→1 transition; subsequent callers
-// piggyback on the existing subscription. Symmetrically, UnsubscribeDynamic
+// piggyback on the existing subscription. Symmetrically, unsubscribeFrom
 // decrements the refcount and only issues UNSUBSCRIBE on the 1→0 transition.
 //
 // A duplicate Redis SUBSCRIBE issued by a racing call is harmless — the
@@ -730,7 +730,7 @@ func (b *RedisBroadcaster) trySubscribe(channel, label string, kind subKind) err
 		return fmt.Errorf("not started")
 	}
 	// Already subscribed (refcount > 0): bump the count, skip the network call.
-	// The Redis subscription is shared; the next caller's UnsubscribeDynamic
+	// The Redis subscription is shared; the next caller's unsubscribeFrom
 	// only tears it down when the count returns to zero.
 	refcounts := b.refcounts(kind)
 	if refcounts[channel] > 0 {
@@ -952,11 +952,22 @@ func (b *RedisBroadcaster) handleMessage(redisMsg *redis.Message) error {
 
 // handleServerActionMessage processes a server action message.
 func (b *RedisBroadcaster) handleServerActionMessage(redisMsg *redis.Message) error {
-	return dispatchTypedMessage(redisMsg, func() func(*ServerActionMessage) error {
-		b.mu.RLock()
-		defer b.mu.RUnlock()
-		return b.serverActionHandler
-	})
+	var msg ServerActionMessage
+	if err := jsonutil.API.Unmarshal([]byte(redisMsg.Payload), &msg); err != nil {
+		return fmt.Errorf("failed to unmarshal server action message: %w", err)
+	}
+
+	b.mu.RLock()
+	handler := b.serverActionHandler
+	b.mu.RUnlock()
+
+	if handler == nil {
+		slog.Warn("No server action handler registered, ignoring message",
+			slog.String("component", "redis_broadcaster"))
+		return nil
+	}
+
+	return handler(&msg)
 }
 
 // handleGroupActionMessage processes a group action message.
@@ -1041,25 +1052,6 @@ func (b *RedisBroadcaster) handleTopicActionMessage(redisMsg *redis.Message) err
 
 	if handler == nil {
 		slog.Warn("No topic action handler registered, ignoring message",
-			slog.String("component", "redis_broadcaster"))
-		return nil
-	}
-
-	return handler(&msg)
-}
-
-// dispatchTypedMessage unmarshals a Redis message into a typed struct, retrieves
-// the handler via getHandler, and calls it. Used by handleServerActionMessage
-// and handleGroupActionMessage to avoid repeating the unmarshal+dispatch pattern.
-func dispatchTypedMessage[T any](redisMsg *redis.Message, getHandler func() func(*T) error) error {
-	var msg T
-	if err := jsonutil.API.Unmarshal([]byte(redisMsg.Payload), &msg); err != nil {
-		return fmt.Errorf("failed to unmarshal message: %w", err)
-	}
-
-	handler := getHandler()
-	if handler == nil {
-		slog.Warn("No handler registered, ignoring message",
 			slog.String("component", "redis_broadcaster"))
 		return nil
 	}

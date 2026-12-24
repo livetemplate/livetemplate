@@ -1,35 +1,20 @@
 package diff
 
-import (
-	"reflect"
-	"slices"
-)
+import "slices"
 
-// DeepEqual compares two values deeply.
-// For TreeNode pointers, it uses TreeNodeEqual to ignore internal cache fields.
-// Fast paths for common types avoid reflect.DeepEqual overhead.
-func DeepEqual(a, b interface{}) bool {
-	switch av := a.(type) {
-	case string:
-		bv, ok := b.(string)
-		return ok && av == bv
-	case *TreeNode:
-		bv, ok := b.(*TreeNode)
-		return ok && TreeNodeEqual(av, bv)
-	case int:
-		bv, ok := b.(int)
-		return ok && av == bv
-	case float64:
-		bv, ok := b.(float64)
-		return ok && av == bv
-	case bool:
-		bv, ok := b.(bool)
-		return ok && av == bv
+// DeepEqual compares two slots. A slot has a text or a part.
+func DeepEqual(a, b any) bool {
+	if text, ok := a.(string); ok {
+		other, ok := b.(string)
+		return ok && text == other
 	}
-	return reflect.DeepEqual(a, b)
+	part, isPart := a.(*TreeNode)
+	other, isOther := b.(*TreeNode)
+	return isPart && isOther && TreeNodeEqual(part, other)
 }
 
-// TreeNodeEqual compares two TreeNodes for equality, ignoring internal cache fields.
+// TreeNodeEqual compares what two nodes give to the browser. It does not compare
+// Block, HashKeys and Next: they follow from the rows, or are not in a message.
 // Pointer identity is checked first to handle shared references and prevent
 // infinite recursion on cyclic graphs.
 func TreeNodeEqual(a, b *TreeNode) bool {

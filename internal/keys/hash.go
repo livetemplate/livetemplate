@@ -3,7 +3,6 @@ package keys
 import (
 	"encoding/hex"
 	"encoding/json"
-	"fmt"
 	"hash/fnv"
 	"strconv"
 
@@ -36,54 +35,16 @@ func GenerateItemHashFromSlice(dynamics []interface{}) string {
 	return hex.EncodeToString(hasher.Sum(nil))[:HashPrefixLength]
 }
 
-// appendJSONValue appends a byte-equivalent encoding of val to buf, matching
-// what encoding/json.Marshal would produce for every supported type. The fast
-// paths cover the LargeTable hot types (string, int variants, bool); the
-// fallback defers to json.Marshal so unknown types stay byte-stable.
+// appendJSONValue appends the JSON of a slot, which has a text or a part.
 //
-// Other bytes for a type change the key of each row without a key attribute, and
-// with it the saved messages. TestAppendJSONValue_ByteEquivalentToJSON checks it.
-func appendJSONValue(buf []byte, val interface{}) []byte {
-	switch v := val.(type) {
-	case string:
-		return appendJSONString(buf, v)
-	case int:
-		return strconv.AppendInt(buf, int64(v), 10)
-	case int64:
-		return strconv.AppendInt(buf, v, 10)
-	case int32:
-		return strconv.AppendInt(buf, int64(v), 10)
-	case int16:
-		return strconv.AppendInt(buf, int64(v), 10)
-	case int8:
-		return strconv.AppendInt(buf, int64(v), 10)
-	case uint:
-		return strconv.AppendUint(buf, uint64(v), 10)
-	case uint64:
-		return strconv.AppendUint(buf, v, 10)
-	case uint32:
-		return strconv.AppendUint(buf, uint64(v), 10)
-	case uint16:
-		return strconv.AppendUint(buf, uint64(v), 10)
-	case uint8:
-		return strconv.AppendUint(buf, uint64(v), 10)
-	case bool:
-		if v {
-			return append(buf, "true"...)
-		}
-		return append(buf, "false"...)
-	case *build.TreeNode:
-		if b, err := v.AppendJSON(buf); err == nil {
-			return b
-		}
+// Other bytes change the key of each row without a key attribute, and with it the
+// saved messages. TestAppendJSONValue_ByteEquivalentToJSON checks it.
+func appendJSONValue(buf []byte, val any) []byte {
+	if part, ok := val.(*build.TreeNode); ok {
+		buf, _ = part.AppendJSON(buf) // a tree of texts always encodes
+		return buf
 	}
-	// Fallback: defer to json.Marshal (preserves byte-stability for slices,
-	// maps, structs, floats, and any unknown user type).
-	jsonBytes, err := json.Marshal(val)
-	if err != nil {
-		return append(buf, fmt.Sprintf("<unhashable:%T>", val)...)
-	}
-	return append(buf, jsonBytes...)
+	return appendJSONString(buf, val.(string))
 }
 
 // appendJSONString writes a JSON-encoded string to buf. Fast path for ASCII

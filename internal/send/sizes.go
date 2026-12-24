@@ -8,6 +8,7 @@ import (
 
 	"github.com/livetemplate/livetemplate/inspect"
 	"github.com/livetemplate/livetemplate/internal/jsonutil"
+	"github.com/livetemplate/livetemplate/internal/keys"
 )
 
 // Sizes divides the bytes of a message. Each slot that Diff compared has its
@@ -43,18 +44,19 @@ func Sizes(msg, old []byte) (sizes []inspect.Size, unchanged int, same map[strin
 		_ = json.Unmarshal(raw, &values)
 		for _, i := range slotNumbers(values) {
 			key, value := strconv.Itoa(i), values[strconv.Itoa(i)]
+			at := keys.Slot(at, key)
 			var v any
 			_ = json.Unmarshal(value, &v)
 			part, isPart := v.(map[string]any)
 			before, _ := was[key].(map[string]any)
 			if isPart && part["s"] == nil && part["d"] == nil {
-				slots(value, before, at+key+".")
+				slots(value, before, at)
 				continue
 			}
-			n := min(c.value(at+key, was[key], v), len(value))
+			n := min(c.value(at, was[key], v), len(value))
 			unchanged += n
-			add(at+key, "changes", len(value)-n)
-			add(at+key, "did not change", n)
+			add(at, "changes", len(value)-n)
+			add(at, "did not change", n)
 		}
 	}
 	slots(raw, was, "")
@@ -139,7 +141,7 @@ func (c *counter) fields(at string, old, now map[string]any, key string) (n int)
 				n += size(k) + 1 + size(v) + 1
 			}
 		case isPart, isOps && k != "s":
-			same := c.value(slotAt(at, k), old[k], v)
+			same := c.value(keys.Slot(at, k), old[k], v)
 			if n += same; same > 0 && same == size(v) {
 				n += size(k) + 2
 			}
@@ -148,7 +150,7 @@ func (c *counter) fields(at string, old, now map[string]any, key string) (n int)
 			if k == "s" {
 				c.at[at] += size(v)
 			} else {
-				c.at[slotAt(at, k)] += size(v)
+				c.at[keys.Slot(at, k)] += size(v)
 			}
 		}
 	}

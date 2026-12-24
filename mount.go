@@ -979,7 +979,7 @@ eventLoop:
 				break eventLoop
 			}
 
-			if h.answers(socketName(connection.Serial), rm.data) {
+			if h.config.Template.config.Inspect != nil && h.answers(socketName(connection.Serial), rm.data) {
 				continue
 			}
 
@@ -1893,7 +1893,12 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 // writes to a slow browser.
 func (h *liveHandler) dropHTTPPage(groupID string) {
 	if entry, ok := h.httpPages.Load(groupID); ok {
-		entry.(*httpPage).stale.Store(true)
+		entry := entry.(*httpPage)
+		entry.stale.Store(true)
+		if entry.mu.TryLock() { // nobody needs the old copy, so free its memory
+			entry.page = h.config.Template.NewPage()
+			entry.mu.Unlock()
+		}
 	}
 }
 
@@ -2825,7 +2830,7 @@ func (h *liveHandler) sendTraced(conn *session.Connection, data interface{}, mes
 // target group via their DispatchChan, ensuring state mutations happen in each
 // connection's event loop goroutine.
 // Note: own-instance messages are already filtered by RedisBroadcaster.handleMessage
-// (line ~434 in redis.go) before routing here. No InstanceID check needed.
+// before routing here. No InstanceID check needed.
 func (h *liveHandler) handleGroupActionMessage(msg *pubsub.GroupActionMessage) error {
 	connections := h.registry.GetByGroup(msg.GroupID)
 	if len(connections) == 0 {

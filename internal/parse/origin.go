@@ -10,6 +10,7 @@ import (
 
 	"github.com/livetemplate/livetemplate/internal/build"
 	"github.com/livetemplate/livetemplate/internal/codeplace"
+	"github.com/livetemplate/livetemplate/internal/keys"
 )
 
 // Place is a line of a template file.
@@ -102,14 +103,6 @@ func (c *composed) decided(n *parse.TemplateNode, d Decision) {
 	}
 }
 
-// slotID is the path of a slot in the body at path.
-func slotID(path string, i int) string {
-	if path == "" {
-		return build.PositionKey(i)
-	}
-	return path + "." + build.PositionKey(i)
-}
-
 // notes is what the recorder keeps for a record: the page, and what names the slots
 // of the finished tree.
 type notes struct {
@@ -137,7 +130,7 @@ func (n *notes) slots(tree *TreeNode) []Slot {
 			return
 		}
 		for i, v := range node.Dynamics {
-			id, from := slotID(path, i), (*Origin)(nil)
+			id, from := keys.Slot(path, build.PositionKey(i)), (*Origin)(nil)
 			if body := n.bodies[node]; body != nil {
 				from = body.from[i]
 			}

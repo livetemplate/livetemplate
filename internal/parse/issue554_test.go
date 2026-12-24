@@ -6,6 +6,8 @@ import (
 	"html/template"
 	"strings"
 	"testing"
+
+	"github.com/livetemplate/livetemplate/internal/fuzz/invariants"
 )
 
 // buildJSON builds src's tree for data and returns it as JSON, failing the
@@ -20,7 +22,7 @@ func buildJSON(t *testing.T, src string, funcs template.FuncMap, data interface{
 	if err != nil {
 		t.Fatalf("build %q: %v", src, err)
 	}
-	b, err := json.Marshal(tree.ToMap())
+	b, err := json.Marshal(invariants.TreeToMap(tree))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -126,7 +128,7 @@ func TestRangeMapKeysSorted(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				b, _ := json.Marshal(tree.ToMap())
+				b, _ := json.Marshal(invariants.TreeToMap(tree))
 				if got := itemValues(t, string(b)); got != tt.want {
 					t.Fatalf("render %d: keys %q, want %q", i, got, tt.want)
 				}

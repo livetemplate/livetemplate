@@ -128,14 +128,14 @@ func verifyTreeStructureRecursive(tree *build.TreeNode, path string, v *Verifier
 	}
 
 	// Only check if this is a full tree (not a diff-only update)
-	if !tree.HasStatics() {
+	if len(tree.Statics) == 0 {
 		return nil // Diff-only, no structure check needed
 	}
 
 	// Check statics/dynamics ratio for non-range nodes
 	if !tree.HasRange() {
 		staticsLen := len(tree.Statics)
-		dynamicsLen := len(tree.GetDynamics())
+		dynamicsLen := len(slots(tree))
 
 		if staticsLen != dynamicsLen+1 {
 			violation := &Violation{
@@ -151,7 +151,7 @@ func verifyTreeStructureRecursive(tree *build.TreeNode, path string, v *Verifier
 	}
 
 	// Check nested structures
-	for k, value := range tree.GetDynamics() {
+	for k, value := range slots(tree) {
 		if nested, ok := value.(*build.TreeNode); ok {
 			if err := verifyTreeStructureRecursive(nested, path+"."+k, v); err != nil {
 				return err
@@ -251,7 +251,7 @@ func extractAllRanges(tree *build.TreeNode, path string) map[string]*build.Range
 		ranges[path] = tree.Range
 	}
 
-	for k, value := range tree.GetDynamics() {
+	for k, value := range slots(tree) {
 		childPath := path
 		if path != "" {
 			childPath += "."

@@ -26,7 +26,7 @@ func TestPlantedFaults(t *testing.T) {
 		{"no new order when a row is gone", "diff", "l4", []change{{list, "if stays && at < last {", "if stays && at < last && len(l.newKeys)-len(l.added) == len(l.oldKeys) {"}}},
 		{"two texts of one length are equal", "diff", "c3", []change{
 			{small, "return maphash.String(seed, v.(string))", "return uint64(len(v.(string)))"},
-			{"internal/diff/helpers_compare.go", "return ok && av == bv\n\tcase *TreeNode", "return ok && len(av) == len(bv)\n\tcase *TreeNode"},
+			{"internal/diff/helpers_compare.go", "return ok && text == other", "return ok && len(text) == len(other)"},
 		}},
 		{"an update of a row leaves out slot 3", "diff", "l2", []change{{small, "if isPart || textHash(v) != hashes[0] {", "if i != 3 && (isPart || textHash(v) != hashes[0]) {"}}},
 		{"no row is removed", "diff", "l1", []change{{list, "for _, k := range gone {", "for _, k := range gone[:0] {"}}},

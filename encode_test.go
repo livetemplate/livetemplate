@@ -56,7 +56,7 @@ func TestEncodeRandom(t *testing.T) {
 				case k == 4:
 					n.SetDynamic(i, []any{
 						[]any{"r", text()},
-						[]any{"u", text(), map[string]any{"0": text(), "12": node(depth - 1), "2": "x", "s": statics(), "m": map[string]any{"idKey": "_k"}}},
+						[]any{"u", text(), &build.TreeNode{Statics: statics(), Dynamics: []any{text(), nil, "x", nil, nil, nil, nil, nil, nil, nil, nil, nil, node(depth - 1)}, Metadata: &build.TreeMetadata{IDKey: "_k"}}},
 						[]any{"a", []any{node(0), node(0)}, statics(), map[string]any{"idKey": "0"}},
 						[]any{"o", []string{text(), text()}},
 					})
