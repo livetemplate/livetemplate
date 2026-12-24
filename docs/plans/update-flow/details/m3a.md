@@ -6,7 +6,7 @@ A line is one row of the [contract](m0b.md#contract), and the judge marks it gre
 
 ## State
 
-Done: M2 on the local branches `m2` (core `d6503270`, client `9d6fa5b`, lvt `6ea8447`, docs `a0014b2`), and seven trials on 2026-12-23. The owner approved this plan on 2026-12-23. Phase A is done (core `169fb322`, lvt `1fd2ff1`). Phase B is done (core `502bcce5`, lvt `3017882`). Phase C is done (core `d02f56a5`, lvt `0117f39`, docs `e28c873`). Phase D is done (core `3eb8d1a1`, lvt `d30bc99`, docs `23873dc`). Phase E is done (core `bb76eb87`, lvt `fc9a6f7`, docs `5e47d9e`). The code and the docs of Phase F are done (lvt `463a391`, docs `e3b467e`). Next: the benchmark of Phase F.
+Done: M2 on the local branches `m2` (core `d6503270`, client `9d6fa5b`, lvt `6ea8447`, docs `a0014b2`), and seven trials on 2026-12-23. The owner approved this plan on 2026-12-23. Phase A is done (core `169fb322`, lvt `1fd2ff1`). Phase B is done (core `502bcce5`, lvt `3017882`). Phase C is done (core `d02f56a5`, lvt `0117f39`, docs `e28c873`). Phase D is done (core `3eb8d1a1`, lvt `d30bc99`, docs `23873dc`). Phase E is done (core `bb76eb87`, lvt `fc9a6f7`, docs `5e47d9e`). Phase F is done (core `651a1ffc`, lvt `e5e01ae`, docs `e3b467e`), except the line about `bench_gate.py`. Next: the owner decides about that line and about Phase G.
 
 | Phase | What | Repos | Lines that turn green | Status |
 |---|---|---|---|---|
@@ -15,7 +15,7 @@ Done: M2 on the local branches `m2` (core `d6503270`, client `9d6fa5b`, lvt `6ea
 | C | The template reads the state itself | core, lvt, docs | 0 | ☑ |
 | D | One function for the stages, and one type for an open page | core, lvt, docs | 0 | ☑ |
 | E | Names of slots, the rules of Compile and Data, the check of Build | core, lvt, docs | 4 | ☑ |
-| F | The public functions, the docs, all suites | core, lvt, docs | 0 | ☐ |
+| F | The public functions, the docs, all suites | core, lvt, docs | 0 | ☐ one line waits for the owner |
 | G | Land it: GitHub, releases, handcar and tinkerdown | all | 0 | ☐ waits for the owner |
 
 At the end 27 of 52 lines are green. Work is on local branches `m3a`, which start from `m2`. The client gets one repair, on its branch `fix-row-gap`: see Learn of Phase B.
@@ -263,7 +263,10 @@ The number in brackets is the decision. The letter is the phase. The code of the
   - 14 tests of `lvtpb` and tinkerdown build a program that names the released core. They pass with the local core in its place.
   - The Docker test of core passes, with two servers, Redis and Chrome (`e2e/docker`). No make target and no hook runs it, and one unused line of its image is gone.
   - handcar fails only in `TestRunPage_SocketGate`, which [M1b](m1b.md) repairs. Its HTML goldens did not change.
-- [ ] Ten rounds in turns on a quiet machine, option off: `m2`, `m3a`, and `m2` again as a control. No update benchmark is slower than the control, also with `GOMAXPROCS=1`. `CompositeUpdate` has at most 88 allocations (95 on `m2`, 83 after Phase D), and `scripts/bench_gate.py` prints `status=pass`.
+- [x] Ten rounds in turns on a quiet machine, option off: `m2`, `m3a`, and `m2` again as a control. No update benchmark is slower than the control, also with `GOMAXPROCS=1`. `CompositeUpdate` has at most 88 allocations (96 on `m2`, 83 after Phase D).
+  - None of the 48 benchmarks is slower than `m2`. With 8 cores, 46 are faster and two show no clear difference. With 1 core, all are faster. Most updates take 15 to 40% less time. The control differs from `m2` by at most 6%.
+  - `CompositeUpdate` has 83 allocations.
+- [ ] `scripts/bench_gate.py` prints `status=pass`. It prints `warn`, because an upload has 129 allocations and the saved baseline has 113. `m2` has 136. [Issue #606](https://github.com/livetemplate/livetemplate/issues/606) has the same warning for `main`.
 - **Learn:**
   - The review of the diff found a real fault. Discovery looked for the caller of `New` by a count of the calls between them, and Phase F put one more call there. `New` then searched the folder of the library and not of the app. No test in core could see it, because the tests are in the folder of the library. `New` now finds its caller, and `TestNewFindsTemplatesBesideCaller` calls it from another package.
   - The new test of the search order found an older fault. If the folder of the source is not on the machine, such as in a container, `New` gave an error and did not try `./templates`. The released core has this fault. It is repaired here.
@@ -271,6 +274,8 @@ The number in brackets is the decision. The letter is the phase. The code of the
   - Two documents described the old HTML fallback, and nothing else. Both are gone.
   - The functions of an app did not work with auto-discovery before. With options, one rule covers all sources of a page.
   - `Validate` had an option type of its own, and could not get the functions of an app. It now takes the options of `New`.
+  - `BenchmarkRecursiveRender`, `BenchmarkRecursiveUpdate` and `BenchmarkSpecificationCompliance` measured only a part of an update on `m2`, and all of it here. `RecursiveRender` looked 1.9 times slower for this reason. The comparison used a copy of the `m2` tests that does the same work.
+  - Most of the extra allocations of an upload come from `Context.ConnectRequest` (#600). One upload copies its request three times, with 18 allocations, also if the app never asks for it.
   - For the new functions, tinkerdown gets 6 lines and loses 11, with a file system in memory. handcar changes only in two test files.
 
 **Phase G: land it.** It starts when the owner says that work goes to GitHub again. M0b, M1, M2 and M1b must be in main first. Then these repos move to the new release:
@@ -382,8 +387,8 @@ For all other templates, each message is the same, byte for byte.
 
 - **High: an app stops on an error that was an empty place before.** Act: the check of names in `Handle`, the search of all apps, and the owner's answer to decision 10.
 - **High: a new Go version changes how `text/template` writes.** Act: the probe in Compile stops the app at the start, and a CI job runs on the next Go version.
-- **Medium: a long list builds on one core now.** Rows were built in parallel from 256 rows. The trial was faster on all pages, for example 94 ms and not 109 ms for 10,000 rows. Act: the benchmark of Phase F, and stop for the owner if one page is slower.
-- **Medium: `New` and the first `Handle` compile.** With handcar's templates, `New` takes 312 ms and took 232 ms. Act: `TestOneProgramForEachType`, and a number in Phase F.
+- **Medium: a long list builds on one core now.** Rows were built in parallel from 256 rows. The trial was faster on all pages, for example 94 ms and not 109 ms for 10,000 rows. Act: the benchmark of Phase F, and stop for the owner if one page is slower. Result: no page is slower. With 8 cores, 1,000 rows take 12.7 ms and took 15.9 ms, and `WideTableAction` takes 11.2 ms and took 15.0 ms.
+- **Medium: `New` and the first `Handle` compile.** With handcar's templates, `New` takes 315 ms and took 238 ms, and `New` with `Handle` takes 420 ms and took 229 ms. `m2` did a part of this work at the first update. From the start to the second update, handcar takes 450 ms and took 388 ms. This happens one time, when the app starts. Act: `TestOneProgramForEachType`.
 - **Medium: four branches stand on each other, and main moves.** Act: rebase at the start of each phase, and ask the owner about a release at the end of M3a.
 
 ## Alternatives

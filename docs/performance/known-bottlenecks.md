@@ -10,7 +10,7 @@
 > release after v0.39.10, `html/template` runs a compiled page for each update, and
 > the walk over the parse tree (`walkAST`, `newOrderedVars`, `buildRangeItemVarCtx`,
 > `Template.buildTree`) does not exist. One `BenchmarkCompositeUpdate` needs
-> 82 allocations, not 97. The other findings have the same cause as before.
+> 83 allocations, not 97. The other findings have the same cause as before.
 
 > **Reading the numbers.** The 2026-07 profiles were captured on a loaded shared
 > machine. pprof percentages are shares of this process's own samples and remain
