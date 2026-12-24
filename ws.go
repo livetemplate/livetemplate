@@ -14,6 +14,9 @@ import (
 // WSConn is the interface for a WebSocket connection.
 // Implementations can wrap gorilla/websocket, gws, gobwas/ws, coder/websocket,
 // or any other WebSocket library.
+//
+// Close can be called while WriteMessage runs, and must end that write. Without
+// this, a browser that takes no more bytes keeps its connection open.
 type WSConn interface {
 	ReadMessage() (messageType int, p []byte, err error)
 	WriteMessage(messageType int, data []byte) error

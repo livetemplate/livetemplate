@@ -516,6 +516,7 @@ S3 keys are sanitized using `filepath.Base()` to extract filename only.
 
 - Created in system temp dir with restricted permissions
 - Random entry IDs prevent guessing
+- A chunked file gets no more bytes than the browser announced, so `MaxFileSize` also limits the real size
 - Automatic cleanup on connection close
 
 ## Performance
@@ -557,6 +558,10 @@ When `ChunkSize` is 0 the reply has no `chunk_size` and the client uses its own 
   without a change listener (see
   [#453](https://github.com/livetemplate/livetemplate/issues/453))
 
+### "did not arrive complete"
+
+Core shows this error on the upload's field when the file has fewer or more bytes than the browser announced, or when core cannot write it, for example on a full disk. Core removes the file, and the upload's action does not run. The server log has the reason. Show the error with `{{.lvt.UploadError "fieldName"}}`. It goes away when the user uploads to the same field again.
+
 ### Progress Not Updating
 
 - Progress events require chunked uploads (default 256KB chunks)
@@ -571,7 +576,7 @@ When `ChunkSize` is 0 the reply has no `chunk_size` and the client uses its own 
 
 ### Temporary Files Not Cleaned Up
 
-- Temp files are cleaned automatically on WebSocket disconnect
+- When a WebSocket disconnects, core removes the temp files of its own uploads, and the files that forms of the same session posted
 - For HTTP-only mode, implement cleanup in your action handler
 - Check system temp directory permissions if files persist
 
