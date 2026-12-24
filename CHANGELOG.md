@@ -5,6 +5,25 @@ All notable changes to LiveTemplate will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Security
+
+- **A browser that takes no more bytes no longer blocks the other browsers.** When its queue was full, core waited for its socket while it held the lock of all connections. Thus, no other browser got a page. A laptop that sleeps could cause this, and also a client on purpose. Now core waits without the lock, and closes the socket after 5 seconds.
+- **A file cannot get more bytes than the client announced.** `MaxFileSize` was compared only with the announced size, so a client could announce a small file and send a large one. Now such an upload ends, and its file is removed.
+
+### Fixed
+
+- **A large or fast upload over the WebSocket arrives whole.** The limit for messages per second (`WithMessageRateLimit`, 10 by default) also counted the chunks of a file and dropped some of them. The action then got a shorter file as complete. Now the messages of an accepted upload do not count, up to the number that a file of this size needs.
+- **An upload with missing bytes is an error, not a complete file.** Core compares the received size with the announced size. If they differ, core removes the file, the action does not run, and `{{.lvt.UploadError "field"}}` shows the error.
+- **A tab that closes no longer removes the upload of another tab.** The uploads of one session shared a folder for temporary files, and core removed this folder when a tab closed. Now each connection has its own folder. A part of a file no longer stays in `UploadConfig.Dir` when the connection ends.
+- **A refused file no longer takes a place of `MaxEntries`.** With `MaxEntries: 1`, a file that was too large stopped each later upload to the same field until the next page load. Also, the error now goes away when the user uploads again.
+- **A page that missed a message gets no later one.** When the queue of a slow browser was full, core dropped a message and could still send the next one, so the page could show wrong content. Now the connection ends at the first dropped message, and the client connects again.
+
+### Changed
+
+- **`WSConn.Close` can be called while `WriteMessage` runs, and must end that write.** This matters only for an app that brings its own WebSocket library. gorilla/websocket does this.
+
 ## [v0.39.10] - 2026-12-21
 
 ### Fixed

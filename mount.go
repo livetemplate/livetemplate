@@ -281,6 +281,7 @@ type connState struct {
 	flashExpiry map[flashKey]time.Time   // keys: bare flash key WITHOUT "_flash:" prefix (typed flashKey, see comment above)
 	messagesMu  sync.RWMutex             // Mutex for thread-safe message access
 	groupID     string                   // Session/group ID for this connection
+	uploadDir   string                   // Folder for the uploads of this connection, if UploadConfig.Dir is empty
 	connectKind ConnectKind              // How the WebSocket connected (new connect or reconnect); zero on HTTP requests. A navigate re-mount reports it.
 	savedSync   []byte                   // The lvt:"persist,sync" fields as this tab last saved or took them; nil before that.
 	mountData   map[string]interface{}   // Query params of the latest connect or navigate Mount; a Remount reuses them.
@@ -692,11 +693,21 @@ func (h *liveHandler) handleWebSocket(w http.ResponseWriter, r *http.Request) {
 	if userID != "" {
 		defer h.holdTopicChannel(UserTopic(userID))()
 	}
+	// The uploads of a connection have their own folder, so that no other tab
+	// or page removes them. The folder of the group has files of form posts.
+	uploadDir, err := upload.GenerateEntryID()
+	if err != nil {
+		slog.Error("Failed to name the upload folder",
+			slog.String("component", "live_handler"),
+			slog.Any("error", err))
+		return
+	}
 	defer func() {
+		removeUnfinishedUploads(uploadRegistry)
 		if h.tempFileManager == nil {
 			return
 		}
-		if err := h.tempFileManager.RemoveSession(groupID); err != nil {
+		if err := errors.Join(h.tempFileManager.RemoveSession(uploadDir), h.tempFileManager.RemoveSession(groupID)); err != nil {
 			slog.Warn("Failed to clean up temp files",
 				slog.String("component", "live_handler"),
 				slog.String("group_id", groupID),
@@ -802,6 +813,7 @@ func (h *liveHandler) handleWebSocket(w http.ResponseWriter, r *http.Request) {
 		state:       typedState,
 		messages:    make(map[string]string),
 		groupID:     groupID,
+		uploadDir:   uploadDir,
 		connectKind: ConnectKindNewConnect,
 	}
 	if isReconnect {
@@ -986,8 +998,9 @@ eventLoop:
 				break eventLoop
 			}
 
-			// Rate limiting check
-			if limiter != nil && !limiter.Allow() {
+			// Rate limiting check. The messages of an upload that the server
+			// accepted do not count: a dropped one would cut the file short.
+			if limiter != nil && !takeUploadMessage(rm.data, uploadRegistry) && !limiter.Allow() {
 				errorResp := UpdateResponse{
 					Tree: nil,
 					Meta: &ResponseMetadata{
@@ -3296,7 +3309,7 @@ func (h *liveHandler) handleUploadAction(ctx context.Context, rawData []byte, ms
 	case "upload_start":
 		return true, h.handleUploadStart(rawData, state, uploadRegistry, connection)
 	case "upload_chunk":
-		return true, h.handleUploadChunk(rawData, uploadRegistry, connection)
+		return true, h.handleUploadChunk(rawData, state, uploadRegistry, connection)
 	case "upload_complete":
 		return true, h.handleUploadComplete(ctx, rawData, state, uploadRegistry, connection)
 	default: // cancel_upload — gate switch above guarantees only upload actions reach here
@@ -3532,7 +3545,17 @@ func (h *liveHandler) handleUploadStart(rawData []byte, state *connState, upload
 			return err
 		}
 	}
-	response, err := h.buildUploadStartResponse(rawData, state.groupID, uploadRegistry, false)
+	// A new choice of files replaces the ones that failed.
+	hadFailed := false
+	if registry, ok := uploadRegistry.(*upload.Registry); ok {
+		if startMsg, err := upload.ParseUploadStartMessage(rawData); err == nil {
+			if u := registry.GetAllUploads()[startMsg.UploadName]; u != nil {
+				hadFailed = u.RemoveFailed()
+			}
+		}
+	}
+
+	response, err := h.buildUploadStartResponse(rawData, state.uploadDir, uploadRegistry, false)
 	if err != nil {
 		return err
 	}
@@ -3547,10 +3570,11 @@ func (h *liveHandler) handleUploadStart(rawData []byte, state *connState, upload
 		return fmt.Errorf("failed to send upload_start response: %w", err)
 	}
 
-	// Note: We don't send a tree update here because upload entries are created
-	// client-side based on the UploadStartResponse. Tree updates happen after
-	// upload completion when store data actually changes.
-
+	// The client creates the new entries from this response, so the page needs
+	// an update only to take an old error away.
+	if hadFailed {
+		return h.sendUpdate(connection, state.state, state.getMessages())
+	}
 	return nil
 }
 
@@ -3738,9 +3762,127 @@ func (h *liveHandler) buildUploadStartResponse(rawData []byte, sessionID string,
 	return response, nil
 }
 
+// findUploadEntry returns an entry and the upload it belongs to, or nil.
+func findUploadEntry(registry *upload.Registry, entryID string) (*upload.Upload, *uploadtypes.UploadEntry) {
+	for _, u := range registry.GetAllUploads() {
+		if entry := u.GetEntry(entryID); entry != nil {
+			return u, entry
+		}
+	}
+	return nil, nil
+}
+
+// takeUploadMessage reports whether a message belongs to an upload that the
+// server accepted, and takes it from the budget of this upload. It reads the
+// message only while an upload has a budget. Without one, a message that the
+// rate limit refuses costs no JSON parsing.
+func takeUploadMessage(data []byte, uploads uploadRegistry) bool {
+	registry, ok := uploads.(*upload.Registry)
+	if !ok {
+		return false
+	}
+	all := registry.GetAllUploads()
+	open := false
+	for _, u := range all {
+		open = open || u.HasBudget()
+	}
+	if !open {
+		return false
+	}
+	var msg struct {
+		Action     string   `json:"action"`
+		UploadName string   `json:"upload_name"`
+		EntryID    string   `json:"entry_id"`
+		EntryIDs   []string `json:"entry_ids"`
+	}
+	if err := jsonutil.API.Unmarshal(data, &msg); err != nil {
+		return false
+	}
+	switch msg.Action {
+	case "upload_chunk", "cancel_upload":
+		for _, u := range all {
+			if u.TakeMessage(msg.EntryID, msg.Action == "cancel_upload") {
+				return true
+			}
+		}
+	case "upload_complete":
+		u := all[msg.UploadName]
+		if u == nil || len(msg.EntryIDs) == 0 {
+			return false
+		}
+		free := true
+		for _, id := range msg.EntryIDs {
+			free = u.TakeMessage(id, true) && free
+		}
+		return free
+	}
+	return false
+}
+
+// failUpload ends an upload that cannot become whole. Its file goes, and its
+// entry stays with the error until the next upload to the same field.
+func failUpload(u *upload.Upload, entry *uploadtypes.UploadEntry) {
+	removeUploadFile(entry.TempPath)
+	_ = u.UpdateEntry(entry.ID, func(e *uploadtypes.UploadEntry) {
+		e.Valid = false
+		e.Error = e.ClientName + " did not arrive complete, upload it again"
+		e.TempPath = ""
+	})
+}
+
+func removeUploadFile(path string) {
+	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+		slog.Warn("Failed to remove upload file",
+			slog.String("component", "upload_handler"),
+			slog.String("path", path),
+			slog.Any("error", err))
+	}
+}
+
+// removeUnfinishedUploads removes the parts of files that a closed connection
+// leaves in the folders of the app (UploadConfig.Dir).
+func removeUnfinishedUploads(uploads uploadRegistry) {
+	registry, ok := uploads.(*upload.Registry)
+	if !ok {
+		return
+	}
+	for _, u := range registry.GetAllUploads() {
+		for _, entry := range u.GetEntries() {
+			if u.Config.Dir != "" && !entry.Done && entry.TempPath != "" {
+				removeUploadFile(entry.TempPath)
+			}
+		}
+	}
+}
+
+// appendChunk adds a chunk to the file of an entry. MaxFileSize was checked
+// against the announced size, so the file never gets more bytes than that.
+func appendChunk(entry *uploadtypes.UploadEntry, chunkBase64 string) (written int, err error) {
+	chunk, err := base64.StdEncoding.DecodeString(chunkBase64)
+	if err != nil {
+		return 0, fmt.Errorf("failed to decode chunk: %w", err)
+	}
+	if len(chunk) == 0 {
+		return 0, errors.New("the chunk is empty")
+	}
+	if entry.BytesRecv+int64(len(chunk)) > entry.ClientSize {
+		return 0, fmt.Errorf("more bytes than the announced %d", entry.ClientSize)
+	}
+	file, err := os.OpenFile(entry.TempPath, os.O_WRONLY|os.O_APPEND, 0600)
+	if err != nil {
+		return 0, fmt.Errorf("failed to open upload file: %w", err)
+	}
+	written, err = file.Write(chunk)
+	// A buffered write can fail here.
+	if err := errors.Join(err, file.Close()); err != nil {
+		return 0, fmt.Errorf("failed to write chunk: %w", err)
+	}
+	return written, nil
+}
+
 // handleUploadChunk processes upload_chunk action from WebSocket client.
 // Client sends base64-encoded chunk data, server decodes and appends to temp file.
-func (h *liveHandler) handleUploadChunk(rawData []byte, uploadRegistry uploadRegistry, connection *session.Connection) error {
+func (h *liveHandler) handleUploadChunk(rawData []byte, state *connState, uploadRegistry uploadRegistry, connection *session.Connection) error {
 	// Parse upload_chunk message from raw WebSocket data
 	chunkMsg, err := upload.ParseUploadChunkMessage(rawData)
 	if err != nil {
@@ -3753,54 +3895,23 @@ func (h *liveHandler) handleUploadChunk(rawData []byte, uploadRegistry uploadReg
 		return fmt.Errorf("invalid upload registry type")
 	}
 
-	// Find which upload this entry belongs to
-	var targetUpload *upload.Upload
-	for _, uploadObj := range registry.GetAllUploads() {
-		if uploadObj.GetEntry(chunkMsg.EntryID) != nil {
-			targetUpload = uploadObj
-			break
-		}
-	}
-
-	if targetUpload == nil {
+	targetUpload, entry := findUploadEntry(registry, chunkMsg.EntryID)
+	if entry == nil {
 		return fmt.Errorf("entry %q not found in any upload", chunkMsg.EntryID)
 	}
 
-	// Get the entry
-	entry := targetUpload.GetEntry(chunkMsg.EntryID)
-	if entry == nil {
-		return fmt.Errorf("entry %q not found", chunkMsg.EntryID)
+	if entry.Error != "" {
+		return nil // The client sent this chunk before it saw the error.
+	}
+	if !entry.Valid || entry.Done {
+		return fmt.Errorf("entry %q takes no chunks (done: %t)", chunkMsg.EntryID, entry.Done)
 	}
 
-	// Check if entry is valid
-	if !entry.Valid {
-		return fmt.Errorf("entry %q is invalid: %s", chunkMsg.EntryID, entry.Error)
-	}
-
-	// Decode base64 chunk
-	chunkData, err := base64.StdEncoding.DecodeString(chunkMsg.ChunkBase64)
+	written, err := appendChunk(entry, chunkMsg.ChunkBase64)
 	if err != nil {
-		return fmt.Errorf("failed to decode chunk: %w", err)
-	}
-
-	// Open temp file and append chunk
-	tempFile, err := os.OpenFile(entry.TempPath, os.O_WRONLY|os.O_APPEND, 0600)
-	if err != nil {
-		return fmt.Errorf("failed to open temp file: %w", err)
-	}
-
-	// Write chunk
-	written, err := tempFile.Write(chunkData)
-	if err != nil {
-		if closeErr := tempFile.Close(); closeErr != nil {
-			return fmt.Errorf("failed to write chunk: %w (close error: %v)", err, closeErr)
-		}
-		return fmt.Errorf("failed to write chunk: %w", err)
-	}
-
-	// Close file and check for errors (buffered writes may fail here)
-	if err := tempFile.Close(); err != nil {
-		return fmt.Errorf("failed to close temp file: %w", err)
+		failUpload(targetUpload, entry)
+		sendErr := h.sendUpdate(connection, state.state, state.getMessages())
+		return errors.Join(fmt.Errorf("upload %q ended by a chunk: %w", entry.ID, err), sendErr)
 	}
 
 	// Update entry progress
@@ -3869,8 +3980,23 @@ func (h *liveHandler) handleUploadComplete(ctx context.Context, rawData []byte, 
 		return fmt.Errorf("invalid upload object type")
 	}
 
-	// Mark all entries as done
+	// Mark all entries as done. A file that came in chunks must have the size
+	// that the client announced.
+	arrived := false
 	for _, entryID := range completeMsg.EntryIDs {
+		entry := uploadInstance.GetEntry(entryID)
+		if entry != nil && entry.Error != "" {
+			continue
+		}
+		if entry != nil && !entry.Done && entry.TempPath != "" && entry.BytesRecv != entry.ClientSize {
+			slog.Warn("Upload is not complete",
+				slog.String("component", "upload_handler"),
+				slog.String("entry_id", entryID),
+				slog.Int64("bytes_received", entry.BytesRecv),
+				slog.Int64("bytes_announced", entry.ClientSize))
+			failUpload(uploadInstance, entry)
+			continue
+		}
 		err := uploadInstance.UpdateEntry(entryID, func(e *uploadtypes.UploadEntry) {
 			e.Done = true
 			e.Progress = 100
@@ -3880,7 +4006,9 @@ func (h *liveHandler) handleUploadComplete(ctx context.Context, rawData []byte, 
 				slog.String("component", "upload_handler"),
 				slog.String("entry_id", entryID),
 				slog.Any("error", err))
+			continue
 		}
+		arrived = true
 	}
 
 	// Get completed valid entries
@@ -3895,7 +4023,7 @@ func (h *liveHandler) handleUploadComplete(ctx context.Context, rawData []byte, 
 
 	// Hybrid approach: Trigger action with special upload action name
 	// Controllers can handle "upload_<field>_complete" action
-	if len(completedEntries) > 0 {
+	if arrived && len(completedEntries) > 0 {
 		uploadAction := fmt.Sprintf("upload_%s_complete", completeMsg.UploadName)
 
 		// Create Context for action dispatch
@@ -3964,15 +4092,7 @@ func (h *liveHandler) handleCancelUpload(rawData []byte, uploadRegistry uploadRe
 		return fmt.Errorf("invalid upload registry type")
 	}
 
-	// Find which upload this entry belongs to
-	var targetUpload *upload.Upload
-	for _, uploadObj := range registry.GetAllUploads() {
-		if uploadObj.GetEntry(cancelMsg.EntryID) != nil {
-			targetUpload = uploadObj
-			break
-		}
-	}
-
+	targetUpload, entry := findUploadEntry(registry, cancelMsg.EntryID)
 	response := &upload.CancelUploadResponse{
 		EntryID: cancelMsg.EntryID,
 		Success: true,
@@ -3984,9 +4104,7 @@ func (h *liveHandler) handleCancelUpload(rawData []byte, uploadRegistry uploadRe
 			slog.String("component", "upload_handler"),
 			slog.String("entry_id", cancelMsg.EntryID))
 	} else {
-		// Get entry to find temp file path
-		entry := targetUpload.GetEntry(cancelMsg.EntryID)
-		if entry != nil && entry.TempPath != "" {
+		if entry.TempPath != "" {
 			// Remove temp file directly
 			if err := os.Remove(entry.TempPath); err != nil {
 				slog.Warn("Failed to remove temp file for entry",

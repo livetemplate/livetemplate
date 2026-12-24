@@ -20,6 +20,7 @@ type Upload struct {
 	Name    string                              // Field name (e.g., "avatar")
 	Config  uploadtypes.UploadConfig            // Upload configuration
 	Entries map[string]*uploadtypes.UploadEntry // entry ID → entry
+	budget  map[string]int                      // entry ID → messages left, see TakeMessage
 	mu      sync.RWMutex
 }
 
@@ -91,7 +92,13 @@ func (u *Upload) AddEntry(entry *uploadtypes.UploadEntry) error {
 	entry.CreatedAt = time.Now()
 
 	// Validate count limit
-	if err := ValidateCount(len(u.Entries)+1, u.Config); err != nil {
+	count := 1
+	for _, e := range u.Entries {
+		if e.Error == "" {
+			count++
+		}
+	}
+	if err := ValidateCount(count, u.Config); err != nil {
 		entry.Valid = false
 		entry.Error = err.Error()
 		u.Entries[entry.ID] = entry
@@ -108,7 +115,46 @@ func (u *Upload) AddEntry(entry *uploadtypes.UploadEntry) error {
 
 	entry.Valid = true
 	u.Entries[entry.ID] = entry
+	if !entry.Done { // the browser keeps the file of a preview
+		if u.budget == nil {
+			u.budget = make(map[string]int)
+		}
+		u.budget[entry.ID] = messageBudget(entry.ClientSize, u.Config.ChunkSize)
+	}
 	return nil
+}
+
+// messageBudget is the number of messages that a file of this size needs: its
+// chunks, one of them not full, the complete message and a cancel message. A
+// client can choose its chunk size, but smaller chunks than 16 KB get no more.
+func messageBudget(size int64, chunkSize int) int {
+	chunk := int64(16 << 10)
+	if chunkSize > 0 {
+		chunk = min(chunk, int64(chunkSize))
+	}
+	return int(size/chunk) + 3
+}
+
+// TakeMessage reports whether an accepted entry can send one more message
+// that no rate limit counts, and takes it from the budget of the entry. The
+// last message of an entry ends its budget.
+func (u *Upload) TakeMessage(entryID string, last bool) bool {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	left := u.budget[entryID]
+	if left <= 1 || last {
+		delete(u.budget, entryID)
+	} else {
+		u.budget[entryID] = left - 1
+	}
+	return left > 0
+}
+
+// HasBudget reports whether an entry can still send messages, see TakeMessage.
+func (u *Upload) HasBudget() bool {
+	u.mu.RLock()
+	defer u.mu.RUnlock()
+	return len(u.budget) > 0
 }
 
 // GetEntry returns an entry by ID.
@@ -179,6 +225,22 @@ func (u *Upload) RemoveEntry(entryID string) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	delete(u.Entries, entryID)
+	delete(u.budget, entryID)
+}
+
+// RemoveFailed removes the entries that have an error, and reports whether
+// there was one. They keep their budget, because the client can still send
+// chunks of them.
+func (u *Upload) RemoveFailed() bool {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	before := len(u.Entries)
+	for id, entry := range u.Entries {
+		if entry.Error != "" {
+			delete(u.Entries, id)
+		}
+	}
+	return len(u.Entries) < before
 }
 
 // ClearEntries removes all entries.
@@ -186,6 +248,7 @@ func (u *Upload) ClearEntries() {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	u.Entries = make(map[string]*uploadtypes.UploadEntry)
+	u.budget = nil
 }
 
 // HasError returns true if any entry has an error.

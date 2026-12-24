@@ -265,7 +265,7 @@ func TestTopic_Phase2_PublishFromUploadComplete(t *testing.T) {
 		t.Fatal("expected *upload.Upload")
 	}
 	if err := uploadObj.AddEntry(&uploadtypes.UploadEntry{
-		ID: "entry-1", ClientName: "a.txt", ClientType: "text/plain", ClientSize: 1, TempPath: "/tmp/a.txt",
+		ID: "entry-1", ClientName: "a.txt", ClientType: "text/plain", ClientSize: 1, BytesRecv: 1, TempPath: "/tmp/a.txt",
 	}); err != nil {
 		t.Fatalf("AddEntry failed: %v", err)
 	}
