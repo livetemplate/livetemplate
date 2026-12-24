@@ -279,6 +279,13 @@ In M1b, tinkerdown passes `tree` of the message to `updateDOM`, which already ex
 
 - [x] `/simplify` on the full diff of core, with a second review of the client. Core `7b98ad5f` has 328 lines less.
 - [x] All tests of core, client, lvt, `lvtpb` and docs pass on the local branches, browser suites included. The random tests pass 5,000 cases each with seeds 61 and 62.
+  - The client also passes on the final code with core's saved updates: 1,700 tests.
+  - With its switch on, the test of an idle WebSocket in `lvtpb` (`TestAudit_A3_WebSocketOutlivesServerTimeouts`) passes without the race detector. With it, the detector finds a race in the cron timer of PocketBase at shutdown.
+  - `TestEditModalReopenFix` in lvt asked for its app at a wrong address, so it never ran on Linux. With the repair and a running app, it passes.
+  - Not run in docs: 35 picture checks, which ask Claude to judge a screenshot.
+  - Not run in lvt: two tools that take screenshots of a running app, and the tests that deploy to Fly or Docker.
+  - Not run in the client: one test that is switched off in the source, about a shadow root in a template. The plan of M4 deletes this code.
+  - Not run in `e2e/inspect`: `TestRunningCopy`, which needs the address of the always-on copy.
 - [x] The first message of the 200-row table in a copy of tinkerdown is less than 25,000 bytes: 20,157, and 174,564 before.
 - [x] The benchmarks of core, `m3a` against `m3b`, six runs in turns: `benchstat` shows no growth of B/op or allocs/op. Growth of sec/op stays below 5%, or has p ≥ 0.05. `TestOpenPageMemory` judges the kept memory. Result of 173 benchmarks: no growth of B/op or allocs/op, and 75 are faster. `TreeNodeCreation/nested-medium` had 7.5% more time (p = 0.009). In ten longer runs it had 2% more (p = 0.39), so this was noise.
 - [x] In `update-flow-details.md`, each "Not true today" line under Build, Diff, Encode and Retain is gone, except six. M4 owns the key made twice, the two forms of a list, the key attributes, and the functions for the static HTML ([decision 1](#decisions)). The bytes `\u003c` and the record that moves before Send stay.
@@ -290,7 +297,8 @@ In M1b, tinkerdown passes `tree` of the message to `updateDOM`, which already ex
 - A reviewer proposed to remove a check in the GET of a page, for speed. A page at `/files/app.js` would then get an empty update after a reload. The case is now a test.
 - `TestPlantedFaults` replaces exact lines of the source. A clean-up of `internal/diff` changed one, and only the Chrome suite of the tool finds this, because the commit hook does not run it.
 - A test that builds an app with `go build` took the released core. `GOFLAGS=-overlay` gives it the local one, and `-modfile` does not.
-- `Page.Update` now writes `{"tree":…}` around the changes. Thus, three benchmarks that count bytes of a message show 9 bytes more.
+- `Page.Update` now writes `{"tree":…}` around the changes, so each message has 9 bytes more. `RangeFullSwap_Simple`, `RecursiveUpdate` and `Counter/Dashboard/payload-size` show this. Compare such sizes with a fixed number of rounds, because the size depends on the round.
+- The 173 benchmarks have no wide row. A trial with 200 rows, 40 columns and one changed value in each row gives 4.0 MB per update, and 7.5 MB in `m3a`. The message has 5,996 bytes, and 114,897 in `m3a`.
 
 ### Phase G: land it
 
