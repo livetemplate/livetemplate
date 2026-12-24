@@ -31,24 +31,28 @@ func TestStuckBrowserStopsNobody(t *testing.T) {
 	for n := range 12 {
 		sendWSAction(t, stuck, "grow", map[string]any{"n": n})
 	}
-	time.Sleep(500 * time.Millisecond) // the queue is full, and core closes the page
-
-	opened := make(chan struct{})
-	go func() {
-		ws, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(srv.URL, "http"), http.Header{"X-Group": {"other"}})
-		if err != nil {
-			return
+	open := func(when string) {
+		opened := make(chan struct{})
+		go func() {
+			ws, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(srv.URL, "http"), http.Header{"X-Group": {"other"}})
+			if err != nil {
+				return
+			}
+			defer func() { _ = ws.Close() }()
+			if _, _, err := ws.ReadMessage(); err == nil {
+				close(opened)
+			}
+		}()
+		select {
+		case <-opened:
+		case <-time.After(3 * time.Second):
+			t.Errorf("%s, another browser gets no page for 3 seconds", when)
 		}
-		defer func() { _ = ws.Close() }()
-		if _, _, err := ws.ReadMessage(); err == nil {
-			close(opened)
-		}
-	}()
-	select {
-	case <-opened:
-	case <-time.After(10 * time.Second):
-		t.Error("another browser gets no page for 10 seconds")
 	}
+	time.Sleep(500 * time.Millisecond)
+	open("while an answer waits for room in the queue")
+	time.Sleep(5 * time.Second)
+	open("while core closes the page")
 	// Core waits 5 seconds for the last messages, and then closes the socket.
 	deadline := time.Now().Add(8 * time.Second)
 	for time.Now().Before(deadline) {

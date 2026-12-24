@@ -669,7 +669,7 @@ type mockConnectionSender struct {
 	sendError  error
 }
 
-func (m *mockConnectionSender) Send(messageType int, data []byte) error {
+func (m *mockConnectionSender) Reply(messageType int, data []byte) error {
 	m.sendCalled = true
 	m.lastData = data
 	return m.sendError

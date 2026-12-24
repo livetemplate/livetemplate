@@ -2952,6 +2952,15 @@ func (h *liveHandler) writeUnauthorized(w http.ResponseWriter) {
 // sendUpdate generates and sends a template update to a single connection.
 // If messages is nil, no errors/flash will be included in the template.
 func (h *liveHandler) sendUpdate(conn *session.Connection, data interface{}, messages map[string]string) error {
+	return h.sendUpdateWith(conn, conn.Send, data, messages)
+}
+
+// sendReply is sendUpdate for the answer to a message of the browser of conn.
+func (h *liveHandler) sendReply(conn *session.Connection, data interface{}, messages map[string]string) error {
+	return h.sendUpdateWith(conn, conn.Reply, data, messages)
+}
+
+func (h *liveHandler) sendUpdateWith(conn *session.Connection, send func(int, []byte) error, data interface{}, messages map[string]string) error {
 	// Use the connection's cloned template for independent tree diffing
 	var buf bytes.Buffer
 
@@ -2992,8 +3001,7 @@ func (h *liveHandler) sendUpdate(conn *session.Connection, data interface{}, mes
 		slog.Bool("includes_statics", includesStatics),
 	)
 
-	// Send using the connection's Send method (thread-safe)
-	return conn.Send(WSTextMessage, responseBytes)
+	return send(WSTextMessage, responseBytes)
 }
 
 // handlePubSubMessage handles incoming pub/sub broadcast messages from other instances.
@@ -3566,14 +3574,14 @@ func (h *liveHandler) handleUploadStart(rawData []byte, state *connState, upload
 		return fmt.Errorf("failed to marshal upload_start response: %w", err)
 	}
 
-	if err := connection.Send(WSTextMessage, responseData); err != nil {
+	if err := connection.Reply(WSTextMessage, responseData); err != nil {
 		return fmt.Errorf("failed to send upload_start response: %w", err)
 	}
 
 	// The client creates the new entries from this response, so the page needs
 	// an update only to take an old error away.
 	if hadFailed {
-		return h.sendUpdate(connection, state.state, state.getMessages())
+		return h.sendReply(connection, state.state, state.getMessages())
 	}
 	return nil
 }
@@ -3910,7 +3918,7 @@ func (h *liveHandler) handleUploadChunk(rawData []byte, state *connState, upload
 	written, err := appendChunk(entry, chunkMsg.ChunkBase64)
 	if err != nil {
 		failUpload(targetUpload, entry)
-		sendErr := h.sendUpdate(connection, state.state, state.getMessages())
+		sendErr := h.sendReply(connection, state.state, state.getMessages())
 		return errors.Join(fmt.Errorf("upload %q ended by a chunk: %w", entry.ID, err), sendErr)
 	}
 
@@ -4067,7 +4075,7 @@ func (h *liveHandler) handleUploadComplete(ctx context.Context, rawData []byte, 
 
 	// Send tree update to current connection to show upload completion immediately
 	// This replaces the old upload_complete response to avoid duplicate messages
-	if err := h.sendUpdate(connection, state.state, state.getMessages()); err != nil {
+	if err := h.sendReply(connection, state.state, state.getMessages()); err != nil {
 		slog.Warn("Failed to send tree update after upload",
 			slog.String("component", "upload_handler"),
 			slog.Any("error", err))

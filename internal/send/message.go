@@ -312,16 +312,15 @@ func ParseActionFromWebSocket(data []byte) (ActionMessage, error) {
 	return msg, nil
 }
 
-// WriteUpdateToWebSocket writes a tree update to WebSocket connection (internal protocol).
-// Uses async Send() method to avoid blocking on slow clients.
+// WriteUpdateToWebSocket writes the answer to a message of the browser.
 func WriteUpdateToWebSocket(conn ConnectionSender, update []byte) error {
-	return conn.Send(wsTextMessage, update)
+	return conn.Reply(wsTextMessage, update)
 }
 
 // ConnectionSender is an interface for sending WebSocket messages asynchronously.
 // Implemented by *session.Connection.
 type ConnectionSender interface {
-	Send(messageType int, data []byte) error
+	Reply(messageType int, data []byte) error
 }
 
 // QueryParamsToData converts URL query parameters to action data map.

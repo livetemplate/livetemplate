@@ -254,6 +254,21 @@ func (c *Connection) isDone() bool {
 // Note: Send returns immediately without waiting for actual delivery.
 // Actual message transmission happens in the background writePump goroutine.
 func (c *Connection) Send(messageType int, data []byte) error {
+	return c.queue(messageType, data, 0)
+}
+
+// replyWait is how long Reply waits for a socket that takes no message.
+const replyWait = 5 * time.Second
+
+// Reply queues the answer to a message of this browser. If the queue is full, it
+// waits for room, so many messages at once get all their answers. Only the event
+// loop of the connection can call it, because a stuck browser must stop no other
+// goroutine. A socket that takes no message for replyWait is closed as in Send.
+func (c *Connection) Reply(messageType int, data []byte) error {
+	return c.queue(messageType, data, replyWait)
+}
+
+func (c *Connection) queue(messageType int, data []byte, wait time.Duration) error {
 	// If channels not initialized, fall back to sync send (for tests)
 	if c.sendChan == nil {
 		// Allow nil Conn for testing (mock connections)
@@ -273,16 +288,25 @@ func (c *Connection) Send(messageType int, data []byte) error {
 	}
 
 	// Try to queue message for async delivery
+	msg := &wsMessage{messageType, data}
+	queued := false
 	select {
-	case c.sendChan <- &wsMessage{messageType, data}:
-		// Record buffer size metric
-		if c.metrics != nil {
-			c.metrics.WSAddBufferSize(1)
-		}
-		return nil // Message queued successfully
-	case <-c.done:
-		return ErrConnectionClosed
+	case c.sendChan <- msg:
+		queued = true
 	default:
+		if wait > 0 {
+			timer := time.NewTimer(wait)
+			defer timer.Stop()
+			select {
+			case c.sendChan <- msg:
+				queued = true
+			case <-c.done:
+				return ErrConnectionClosed
+			case <-timer.C:
+			}
+		}
+	}
+	if !queued {
 		// Buffer full - client is too slow, close connection
 		if c.metrics != nil {
 			c.metrics.WSBufferFull()
@@ -301,6 +325,10 @@ func (c *Connection) Send(messageType int, data []byte) error {
 		}()
 		return ErrClientTooSlow
 	}
+	if c.metrics != nil {
+		c.metrics.WSAddBufferSize(1)
+	}
+	return nil
 }
 
 var (
