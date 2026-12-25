@@ -6,14 +6,14 @@ A line is one row of the [contract](m0b.md#contract). A push is an update that n
 
 ## State
 
-Done: the audit of the brief, with trials in copies of core and the client, and a second agent that tried to refute the results (2026-12-24). The owner agreed to decisions 1, 2, 5, 6, 8, 12 and 18 on 2026-12-24. Phase A is done (2026-12-24), and Phases B and C (2026-12-25). Next: Phase D.
+Done: the audit of the brief, with trials in copies of core and the client, and a second agent that tried to refute the results (2026-12-24). The owner agreed to decisions 1, 2, 5, 6, 8, 12 and 18 on 2026-12-24. Phase A is done (2026-12-24), and Phases B, C and D (2026-12-25). Next: Phase E.
 
 | Phase | What | Repos | Lines | Status |
 |---|---|---|---|---|
 | A | Delete what nothing uses | client, core, lvt, docs | 0 | ☑ |
 | B | One list of key attributes, and rule `x8` goes | core, client, lvt, docs | 0 | ☑ |
 | C | Decode: one function reads each message | client, core | 2 | ☑ |
-| D | Merge gives a new tree, and a failed update asks for the full tree | client, core | 4 | ☐ |
+| D | Merge gives a new tree, and a failed update asks for the full tree | client, core | 4 | ☑ |
 | E | The attributes of `<html>` and `<body>` | core, client, docs | 0 | ☐ |
 | F | All suites, the speed, the docs | all | 0 | ☐ |
 
@@ -74,7 +74,7 @@ At the end 40 of 52 lines are green. Work is on local branches `m4a`, which star
 15. After an error in Merge, Render or Patch, the client asks for the full tree one time. Over the WebSocket it sends `__full__`. The server forgets its copies of this page, also the one for HTTP, and answers with the state that it has. This does not clear the errors of the form. Over HTTP the client makes a GET for JSON, which runs Mount as a reload does. `updateDOM` returns `ok` beside the rules that it returns since M2, so tinkerdown can ask through its own connection.
     - An answer without the full HTML counts as a failure, because an older core ignores `__full__` and sends a normal update
     - alternative: connect again | because: a new connection runs Mount and loses the fields of the state that no store has
-16. Until the full tree arrives, the client applies no other tree, because the server's copy is already ahead. Today the next update can skip the part that failed, and that part then stays old with no error. It keeps the `meta` of the failed update and of each message in between. After the full tree it uses them in their sequence, so a waiting form opens with its own result.
+16. Until the full tree arrives, the client applies no other tree, because the server's copy is already ahead. Today the next update can skip the part that failed, and that part then stays old with no error. It keeps the `meta` of the failed update and of each message in between. After the full tree it uses them in their sequence, so a waiting form opens with its own result. An answer over HTTP on a page with a WebSocket comes from another copy on the server, so the client applies its tree one more time after the full tree.
     - alternative: use each `meta` at once | because: the form would open on a page that does not show the change
 17. When the full tree fails too, the client fires `lvt:error` with the code `update_failed` on the wrapper, and opens the waiting forms with the result that the server gave. Until the next action of the user, it applies no update and does not ask again, because its tree is too old for a change. A refusal by the rate limit is no failure: the client asks again after one second.
     - alternative: load the page again | because: a page with a fault in its template would load again without end
@@ -191,20 +191,30 @@ Core accepts the rules of Decode and Merge from the browser first. Otherwise `in
 
 **Acceptance**
 
-- [ ] `/simplify` on the diff.
-- [ ] After each saved update and each random update, the old tree and the message are unchanged, and an unchanged row is the same object in both trees.
-- [ ] An unknown change, and a change to a list that the client does not have, are errors of Merge. This includes list operations deeper in a part that Merge stores as sent: after Phase A they stay in the tree with no error.
-- [ ] A test flag of the client breaks Merge. The check of Merge fails, and no other check before it.
-- [ ] In a browser, over the WebSocket and over HTTP: Patch fails one time while a form waits, and a push arrives before the full tree. The page is right without a click of the user, the form opens, and `lvt:done` fires one time with the right `success`. Over the WebSocket, the state on the server keeps a field that has no `lvt:"persist"`, and the page keeps the errors of the fields. Text that the user typed in a different field stays.
-- [ ] In a browser: Patch fails one time on a row, and the next updates change only other rows. The missed row gets its new value. The test fails before the change.
-- [ ] With a core that does not know `__full__`, the page gets one `lvt:error`, and does not wait without end.
-- [ ] A template that always fails in the browser makes one request and one `lvt:error` for each action of the user, also when pushes arrive.
-- [ ] A page with a WebSocket posts a file over HTTP after a repair, and no second error comes.
-- [ ] `updateDOM` returns `ok: false` after an error and `ok: true` otherwise, and a caller that sends the full tree then gets a correct page.
-- [ ] The record of a failed update arrives at the tool, with the stage that failed.
-- [ ] Merge for 10,000 rows, median of 15 in Chrome, with the row path on: one changed, added or removed row takes less than 2 ms more than on `m3b`. A change of all rows takes less than a fifth of the time. The script of the measurement is in `e2e/inspect`.
-- [ ] In Chrome, a change beside 10,000 rows with a form in each row takes less than 1 s, median of 3. HTML with a `<noscript>` and with a custom element gives the same page as before.
-- [ ] The four lines of Merge are green.
+- [x] `/simplify` on the diff.
+- [x] After each saved update and each random update, the old tree and the message are unchanged, and an unchanged row is the same object in both trees.
+- [x] An unknown change, and a change to a list that the client does not have, are errors of Merge. This includes list operations deeper in a part that Merge stores as sent: after Phase A they stay in the tree with no error.
+- [x] A test flag of the client breaks Merge. The check of Merge fails, and no other check before it.
+- [x] In a browser, over the WebSocket and over HTTP: Patch fails one time while a form waits, and a push arrives before the full tree. The page is right without a click of the user, the form opens, and `lvt:done` fires one time with the right `success`. Over the WebSocket, the state on the server keeps a field that has no `lvt:"persist"`, and the page keeps the errors of the fields. Text that the user typed in a different field stays.
+- [x] In a browser: Patch fails one time on a row, and the next updates change only other rows. The missed row gets its new value. The test fails before the change.
+- [x] With a core that does not know `__full__`, the page gets one `lvt:error`, and does not wait without end.
+- [x] A template that always fails in the browser makes one request and one `lvt:error` for each action of the user, also when pushes arrive.
+- [x] A page with a WebSocket posts a file over HTTP after a repair, and no second error comes.
+- [x] `updateDOM` returns `ok: false` after an error and `ok: true` otherwise, and a caller that sends the full tree then gets a correct page.
+- [x] The record of a failed update arrives at the tool, with the stage that failed.
+- [x] Merge for 10,000 rows, median of 15 in Chrome, with the row path on: one changed, added or removed row takes less than 2 ms more than on `m3b`. A change of all rows takes less than a fifth of the time. The script of the measurement is in `e2e/inspect`.
+- [x] In Chrome, a change beside 10,000 rows with a form in each row takes less than 1 s, median of 3. HTML with a `<noscript>` and with a custom element gives the same page as before.
+- [x] The four lines of Merge are green.
+
+**Learn**
+
+- An answer over HTTP changes another copy on the server than the WebSocket has. The full tree of the WebSocket does not have this change, so the client keeps the answer and applies it again. A reviewer found this, not the tests of the plan.
+- Merge marked a removed row as a hole, and it read all holes as rows with one key. So it was slow for each removed row: 2,000 of 10,000 rows took 11 to 14 s. A test now counts how often Merge reads a key.
+- Merge in Chrome with 10,000 rows, for M3b and for M4a: one changed row 0.5 and 1.8 ms, one added row 1.0 and 2.6 ms, one removed row 0.5 and 1.8 ms, all rows 1,380 and 15 to 38 ms. The whole update of all rows takes 1.1 s and not 4.0 s, because the browser still reads and compares each row. M4b removes this work.
+- The first removal in a new page takes 52 ms with M3b and 64 ms with M4a for the whole update. Each later one takes 10 and 11 ms. A profile shows no function of Merge in this difference.
+- The parts of an upload are actions of the client, and not acts of the user. They opened the way for a new request each time, so a page that always fails sent one request for each part.
+- A check in core can end after the browser is right again. It then named an older fault for a later update. The page now has a new place for the fault after each full tree.
+- Core compares the tree of the browser only if it is not much larger than its own, because a small message can stand for a large tree.
 
 ### Phase E: the attributes of the page
 

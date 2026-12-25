@@ -120,7 +120,7 @@ Browser-level chromedp tests live in the lvt repo at `e2e/livetemplate_core_test
 
 ## Related: the `__ping__` reserved action (liveness heartbeat)
 
-`__ping__` is the other reserved WebSocket-only action. A client sends
+`__ping__` is another reserved WebSocket-only action. A client sends
 `{action: "__ping__"}` and the server replies with exactly `{"pong":true}` —
 a bare liveness reply, **not** an `UpdateResponse` (no `tree`, no `meta`). The
 reply is short-circuited in the event loop *after* the message rate limiter but
@@ -136,6 +136,12 @@ pong as a dead socket, then reconnects. The server half is just the echo;
 non-heartbeat clients that never send `__ping__` see no behavior change. The
 client half lives in the separate [`client`](https://github.com/livetemplate/client)
 repo (`data-lvt-heartbeat-ms`).
+
+## Related: the `__full__` reserved action
+
+A client sends `{action: "__full__"}` when it could not apply an update. The server answers with the full
+page, and runs neither an action nor `Mount`. See
+[A Change That Does Not Fit](../specifications/tree-update-specification.md#29-a-change-that-does-not-fit).
 
 ---
 

@@ -27,9 +27,9 @@ type Page struct {
 	copy  *treeNode // the tree that the browser shows; nil before the first update
 	title *string   // the title that the browser shows; nil before the first update
 
-	full  *treeNode     // WithInspect only: copy with all its rows
-	fault atomic.Uint64 // WithInspect only: the first update that the server sent wrong, or 0
-	ended chan struct{} // WithInspect only: closed when the checks of the last update end
+	full  *treeNode      // WithInspect only: copy with all its rows
+	fault *atomic.Uint64 // WithInspect only: the first update that the server sent wrong since the last full page, or 0
+	ended chan struct{}  // WithInspect only: closed when the checks of the last update end
 }
 
 // NewPage makes the Page of one more browser. All pages of a template share its
@@ -75,6 +75,12 @@ func (p *Page) update(state any, messages map[string]string, reply *ResponseMeta
 	}
 	p.retain(built, changes, tr)
 	return message, nil
+}
+
+// forget makes the next message have the full page. After it, the browser is right
+// again, so an older fault says nothing about later updates.
+func (p *Page) forget() {
+	p.copy, p.title, p.full, p.fault = nil, nil, nil, nil
 }
 
 // data is what the template reads.
@@ -166,7 +172,10 @@ func (p *Page) retain(built parse.Output, c changes, tr *updateTrace) {
 		next = p.copy
 	}
 	if tr != nil {
-		tr.checked = checked{old: p.full, new: built.Tree.WithRows(), changes: c.tree.WithRows(), title: c.title, fault: &p.fault, before: p.ended, ended: make(chan struct{})}
+		if p.fault == nil {
+			p.fault = new(atomic.Uint64)
+		}
+		tr.checked = checked{old: p.full, new: built.Tree.WithRows(), changes: c.tree.WithRows(), title: c.title, fault: p.fault, before: p.ended, ended: make(chan struct{})}
 		p.ended = tr.checked.ended
 		if next != p.copy {
 			p.full = tr.checked.new

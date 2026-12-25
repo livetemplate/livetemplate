@@ -16,8 +16,8 @@ import (
 // answerTo is a correct answer of a browser to an update.
 func answerTo(number uint64) string {
 	return fmt.Sprintf(`{"action":"__inspect__","data":{"number":%d,"page":"p1","before":"<p>a</p>","after":"<p>b</p>",
-		"changes":{"0":"b"},"patch":[{"type":"characterData","target":"p","added":[],"removed":[]}],
-		"rules":{"o":[{"rule":"o5","at":"Page","applied":true,"because":"It is a page."}],"y":[],"z":[{"rule":"z3","at":"Page","applied":true,"because":""}]},"kept":[]}}`, number)
+		"changes":{"0":"b"},"treeBefore":{"0":"a"},"tree":{"0":"b"},"patch":[{"type":"characterData","target":"p","added":[],"removed":[]}],
+		"rules":{"o":[{"rule":"o5","at":"Page","applied":true,"because":"It is a page."}],"u":[{"rule":"u2","at":"0","applied":true,"because":""}],"v":[],"y":[],"z":[{"rule":"z3","at":"Page","applied":true,"because":""}]},"kept":[]}}`, number)
 }
 
 // started is a recorder with one update that waits for the browser "a".
@@ -35,6 +35,7 @@ func started(t *testing.T, r Record) (rec *Recorder, id uint64, done chan Record
 		}
 		return d, nil
 	})
+	rec.SetCompareTrees(func(got, want json.RawMessage) Check { return Check{OK: string(got) == string(want), At: "0"} })
 	done = make(chan Record, 10)
 	rec.OnRecord(func(r Record) { done <- r })
 	r.ID = rec.NextID()
@@ -54,7 +55,9 @@ func complete(t *testing.T, done chan Record) Record {
 }
 
 func correctPage(page string, sizes ...int) Record {
-	r := Record{Correct: Part[string]{Source: SourceCore, Value: &page}}
+	built := json.RawMessage(`{"Tree":{"0":"b"}}`)
+	r := Record{Correct: Part[string]{Source: SourceCore, Value: &page}, Fault: Part[Cause]{Source: SourceCore, None: true},
+		Stages: map[string]Stage{"build": {Data: Part[json.RawMessage]{Source: SourceCore, Value: &built}}}}
 	if len(sizes) == 2 { // all, and unchanged
 		r.Sizes.Value, r.Unchanged.Value = &[]Size{{Bytes: sizes[0]}}, &sizes[1]
 	}
@@ -88,6 +91,10 @@ func TestAnswer(t *testing.T) {
 		if o := *decode.Rules["o"].Value; string(*decode.Data.Value) != `{"Changes":{"0":"b"}}` || o[0].Rule != "o5" || o[0].Code.Func != "decode" {
 			t.Errorf("%s first, decode gave %s, and %+v", first, *decode.Data.Value, decode.Rules)
 		}
+		merge := r.Stages["merge"]
+		if u := *merge.Rules["u"].Value; string(*merge.Data.Value) != `{"Before":{"0":"a"},"After":{"0":"b"}}` || u[0].Code.Func != "inFull" || !merge.Rules["v"].None || !merge.Check.Value.OK {
+			t.Errorf("%s first, merge gave %s, and %+v", first, *merge.Data.Value, merge)
+		}
 	}
 }
 
@@ -104,6 +111,25 @@ func TestVerdict(t *testing.T) {
 	}
 	if r := answered(correctPage("<p>b</p>", 100, 51), same); *r.Verdict.Value != VerdictTooLarge {
 		t.Errorf("51 of 100 bytes did not change: %+v", r)
+	}
+	wrongTree := func(s string) string { return strings.Replace(s, `"tree":{"0":"b"}`, `"tree":{"0":"x"}`, 1) }
+	if r := answered(correctPage("<p>x</p>"), wrongTree); r.Fault.Value == nil || r.Fault.Value.Stage != "merge" || r.Stages["merge"].Check.Value.OK {
+		t.Errorf("the tree of the browser is wrong: %+v", r)
+	}
+	bad := correctPage("<p>x</p>")
+	bad.Stages["diff"] = Stage{Check: Part[Check]{Source: SourceCore, Value: &Check{}}}
+	bad.Fault = Part[Cause]{Source: SourceCore, Value: &Cause{Stage: "diff"}}
+	if r := answered(bad, wrongTree); r.Fault.Value.Stage != "diff" || r.Stages["merge"].Check.Value.Follows != "diff" {
+		t.Errorf("the message was wrong already: %+v", r)
+	}
+	failed := func(s string) string {
+		return strings.Replace(s, `"kept":[]`, `"failed":{"stage":"patch","because":"no parent"}`, 1)
+	}
+	if r := answered(correctPage("<p>x</p>"), failed); r.Fault.Value == nil || *r.Fault.Value != (Cause{Stage: "patch", Because: "no parent"}) || !strings.Contains(r.Note, "asked for the full page") {
+		t.Errorf("Patch failed: %+v", r)
+	}
+	if r := answered(correctPage("<p>x</p>"), same); r.Fault.None || r.Fault.Value != nil {
+		t.Errorf("a wrong page has no known reason: %+v", r.Fault)
 	}
 	if r := answered(Record{}, same); !r.Verdict.None || r.Note == "" {
 		t.Errorf("no correct page: %+v", r)
@@ -135,7 +161,7 @@ func TestAnswerIsRefused(t *testing.T) {
 	rec.Answer("", []byte(good))
 	for _, bad := range []string{
 		`{`, `{"data":{}}`, answerTo(id + 1000),
-		with(`"z3"`, `"y4"`), with(`"z3"`, `"nope"`), with(`"y":[]`, `"p":[]`), with(`"o5"`, `"z3"`), with(`{"0":"b"}`, `["b"]`), with(`"Page"`, `"page"`), with(`"Page"`, "\"2[\\\"a\\\"] \x1b\""),
+		with(`"z3"`, `"y4"`), with(`"z3"`, `"nope"`), with(`"y":[]`, `"p":[]`), with(`"o5"`, `"z3"`), with(`{"0":"b"}`, `["b"]`), with(`"tree":{"0":"b"}`, `"tree":["b"]`), with(`"kept":[]`, `"failed":{"stage":"diff","because":""}`), with(`"kept":[]`, `"failed":{"stage":"patch","because":"`+strings.Repeat("a", maxText+1)+`"}`), with(`"Page"`, `"page"`), with(`"Page"`, "\"2[\\\"a\\\"] \x1b\""),
 		with(`"p1"`, `""`), with(`"p1"`, `"`+strings.Repeat("a", 33)+`"`), with(`"because":""`, `"because":"`+strings.Repeat("a", maxText+1)+`"`), with(`"kept":[]`, `"none":"other"`), with(`"kept":[]`, `"kept":"p"`),
 		with(`"kept":[]`, `"kept":[{"path":"p","because":"other"}]`), with(`"<p>b</p>"`, `"`+strings.Repeat("a", MaxAnswer)+`"`),
 		with(`"kept":[]`, `"kept":[`+strings.Repeat(`{"path":"p","because":"focus"},`, maxPlaces)+`{"path":"p","because":"focus"}]`),
@@ -351,4 +377,31 @@ func correctPageRecord(id uint64) Record {
 	r := correctPage("<p>b</p>")
 	r.ID = id
 	return r
+}
+
+// TestAnswerOfALongList has the most that the client sends of each list.
+func TestAnswerOfALongList(t *testing.T) {
+	rec, id, done := started(t, correctPage("<p>b</p>"))
+	rec.Sent(id)
+	list := func(one string, n int) string { return "[" + strings.Repeat(one+",", n-1) + one + "]" }
+	rule := func(name string) string {
+		return list(`{"rule":"`+name+`","at":"0","applied":true,"because":""}`, 2000)
+	}
+	answer := answerTo(id)
+	for old, all := range map[string]string{
+		`"v":[]`:    `"v":` + rule("v2"),
+		`"y":[]`:    `"y":` + rule("y9"),
+		`"kept":[]`: `"kept":` + list(`{"path":"p","because":"focus"}`, 5000),
+		`"u":[{"rule":"u2","at":"0","applied":true,"because":""}]`:                `"u":` + rule("u2"),
+		`"patch":[{"type":"characterData","target":"p","added":[],"removed":[]}]`: `"patch":` + list(`{"type":"characterData","target":"p","added":[],"removed":[]}`, 2000),
+	} {
+		if !strings.Contains(answer, old) {
+			t.Fatalf("%s is not in the answer", old)
+		}
+		answer = strings.Replace(answer, old, all, 1)
+	}
+	rec.Answer("a", []byte(answer))
+	if r := complete(t, done); r.Verdict.Value == nil || *r.Verdict.Value != VerdictCorrect {
+		t.Errorf("the verdict is %+v: %s", r.Verdict, r.Note)
+	}
 }

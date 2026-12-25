@@ -314,6 +314,8 @@ A form also gets `lvt:done` and `lvt:error` when no action ran. The form then op
 
 An update that another user, `Async` or `Stream` causes fires none of these events.
 
+If the client cannot apply an update, it asks the server for the full page one time, and the page is then right. If this fails too, `lvt:error` fires on the element with `data-lvt-id`, and `detail.code` is `update_failed`. The page can then show old values until the next action of the user.
+
 ---
 
 ## Reactive Attributes

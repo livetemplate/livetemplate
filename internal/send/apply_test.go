@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -85,35 +86,33 @@ func TestSameFindsEachDifference(t *testing.T) {
 
 const twoRows = `{"s":["<ul>","</ul>"],"0":{"d":[{"0":"a","1":"x"},{"0":"b","1":{"d":[{"0":"c"},{"0":"d"}],"s":["<b>"],"m":{"idKey":"0"}}}],"s":["<li>"],"m":{"idKey":"0"}},"1":"t"}`
 
-// TestApplyMisfits has one change that a browser cannot do for each error.
+// TestApplyMisfits has one change that a browser cannot do for each error. The
+// client reads the same file in tests/merge.test.ts.
 func TestApplyMisfits(t *testing.T) {
-	for _, c := range []struct{ change, at, op, problem string }{
-		{`{"2":"a"}`, "Page", "", "the slot 2"},
-		{`{"1":{"0":"a"}}`, "1", "", "changes a part"},
-		{`{"0":{"0":"a"}}`, "0", "", "changes a part"},
-		{`{"1":[["r","a"]]}`, "1", "", "changes a list"},
-		{`{"0":[["r","z"]]}`, "0", "r", `names the row "z"`},
-		{`{"0":[["u","z",{"1":"y"}]]}`, "0", "u", `names the row "z"`},
-		{`{"0":[["i","z",{"0":"y"}]]}`, "0", "i", `names the row "z"`},
-		{`{"0":[["r","a"],["u","a",{"1":"y"}]]}`, "0", "u", `names the row "a"`},
-		{`{"0":[["u","a"]]}`, "0", "u", "has no row"},
-		{`{"0":[["u","a",{"7":"y"}]]}`, `0["a"]`, "u", "the slot 7"},
-		{`{"0":[["u","b",{"1":[["r","z"]]}]]}`, `0["b"].1`, "r", `names the row "z"`},
-		{`{"0":[["a","x"]]}`, "0", "a", "has no rows"},
-		{`{"0":[["o",["b"]]]}`, "0", "o", "has 1 rows, and the list has 2"},
-		{`{"0":[["o",["b","b"]]]}`, "0", "o", `has the row "b"`},
-		{`{"0":[["o",["b","z"]]]}`, "0", "o", `has the row "z"`},
-		{`{"0":[["q","a"]]}`, "0", "q", "there is no operation"},
-		{`{"0":[["r"]]}`, "0", "", "without a value"},
-	} {
-		old := value(t, twoRows)
-		_, err := Apply(old, value(t, c.change))
-		var m *Misfit
-		if !errors.As(err, &m) || m.At != c.at || m.Op != c.op || !strings.Contains(m.Problem, c.problem) {
-			t.Errorf("%s: %+v, want %q at %s", c.change, err, c.problem, c.at)
+	b, err := os.ReadFile("../../testdata/misfits.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var saved struct {
+		Tree    json.RawMessage
+		Misfits []struct {
+			Change          json.RawMessage
+			At, Op, Problem string
 		}
-		if d := Same(old, value(t, twoRows)); d != nil {
-			t.Errorf("%s changed the old tree: %+v", c.change, d)
+	}
+	if err := json.Unmarshal(b, &saved); err != nil {
+		t.Fatal(err)
+	}
+	tree := string(saved.Tree)
+	for _, c := range saved.Misfits {
+		old := value(t, tree)
+		_, err := Apply(old, value(t, string(c.Change)))
+		var m *Misfit
+		if !errors.As(err, &m) || m.At != c.At || m.Op != c.Op || !strings.Contains(m.Problem, c.Problem) {
+			t.Errorf("%s: %+v, want %q at %s", c.Change, err, c.Problem, c.At)
+		}
+		if d := Same(old, value(t, tree)); d != nil {
+			t.Errorf("%s changed the old tree: %+v", c.Change, d)
 		}
 	}
 	if _, err := Apply(nil, value(t, `{"0":"a"}`)); err == nil {

@@ -99,6 +99,12 @@ func warnOfWire(client any) {
 		slog.Int("server_format", send.Wire))
 }
 
+// actionFull is a reserved WebSocket-only action name. A client sends it when it
+// could not do an update, so its page is wrong. The event loop forgets what the
+// browser shows and answers with the full page. The state, the errors of the
+// fields and the running Async calls stay. Over HTTP a GET for JSON does the same.
+const actionFull = "__full__"
+
 // pongMessage is the fixed reply to an actionPing. Distinct top-level `pong`
 // key so the client recognises it before the normal tree-update path (it has no
 // Tree to morph). Kept as a package var so the write path allocates nothing.

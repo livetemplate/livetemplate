@@ -130,7 +130,7 @@ Server stages are yellow, browser stages are blue, and the two things kept betwe
 | 5 Encode | server, each update | patch, title, metadata | message bytes |
 | 6 Retain | server, each update, after Encode | new tree from Build | the new record |
 | 7 Send | server, each update | message bytes, a connection | an error when the bytes are refused |
-| 8 Decode | browser, each message | message text | the decoded message: patch, title and metadata, with a tag on each value |
+| 8 Decode | browser, each message | message text | the decoded message: patch, title and metadata |
 | 9 Merge | browser, each message | decoded patch, client tree | the new client tree, the row changes |
 | 10 Render | browser, each message | client tree, the lists changed in place | HTML |
 | 11 Patch DOM | browser, each message | HTML, row changes | the changed page |
@@ -503,9 +503,9 @@ Today's code reports rules 2 and 4 as a named error, and rules 4 and 5 as a metr
 
 ### 8. Decode
 
-Decode parses a message from the server, hands it to the right handler, and gives Merge the decoded patch, in which every slot value carries a tag.
+Decode parses a message from the server, hands it to the right handler, and gives Merge the decoded patch.
 
-**Takes** the message text: a WebSocket frame (`MessageEvent<string>.data`) or an HTTP JSON body. **Returns** a `Message`: its kind (pong, error, upload or page), the rule that decided it, and for a page the `UpdateResponse {tree, meta?, title?, wire?}` of `types.ts`, in which every `s` is an array. Each transport uses it. Then `livetemplate-client.ts :: act` acts on the result. `tree` is a `TreeNode`, typed `[key: string]: any`, and no value has a tag.
+**Takes** the message text: a WebSocket frame (`MessageEvent<string>.data`) or an HTTP JSON body. **Returns** a `Message`: its kind (pong, error, upload or page), the rule that decided it, and for a page the `UpdateResponse {tree, meta?, title?, wire?}` of `types.ts`, in which every `s` is an array. Each transport uses it. Then `livetemplate-client.ts :: act` acts on the result.
 
 **Where today:** `state/decode.ts :: decode`, then `livetemplate-client.ts :: act`.
 
@@ -514,7 +514,6 @@ Decode parses a message from the server, hands it to the right handler, and give
 | Message text to object | Transformer | Parses the JSON. A text that is no message is an error, and nothing changes. | `state/decode.ts :: decode` |
 | Message routing | Rule | Sorts a message into pong, error, upload reply or update. Only an update goes on to Merge. | `state/decode.ts :: decode` |
 | `expandStaticsTable` | Hydrator | Fills each `"s": <number>` with its array from the root `S` table, then deletes `S`. | `state/statics-table.ts` |
-| Slot tagging | Transformer | Marks each slot value as text, node or list ops. | Does not exist today |
 | Decoded message | Value | The patch, the metadata (`meta`) and the page title. | `types.ts :: UpdateResponse` |
 | Bound-field scan | Detector: code that reads a template fact out of the text of statics | Finds form fields whose value is a slot, so the client can listen for changes to them. | `state/change-auto-wirer.ts :: analyzeStatics` |
 | First-update flag | State | Records that the first update arrived, so the loading bar is hidden once. | `livetemplate-client.ts`, `isInitialized` |
@@ -531,80 +530,61 @@ Decode parses a message from the server, hands it to the right handler, and give
    - When the tree is full: compare the number of the message format with the client's, and warn one time if they differ.
    - Read `meta.capabilities` and `meta.attributes`, run the bound-field scan and hand the patch to Merge.
 
-In the running example no message has an `S` table, so `expandStaticsTable` returns at its first check. In "Add a todo", Decode tags slot `1` as text and slot `2` as list ops. In "Remove all", it tags slot `2` as a node.
+In the running example no message has an `S` table, so `expandStaticsTable` returns at its first check.
 
 | Promise | Checked today by | Broke before in |
 |---|---|---|
 | Every `s` that Merge sees is an array, never a table index. | `expandStaticsTable` throws `statics table has no entry`, but only when the message has an `S` table; `tests/statics-table.test.ts` | none known |
 | An update has a `tree` object. | `decode` makes an error of a message without one; `tests/decode.test.ts`. A `tree` that is `null`, from an older core, becomes an empty tree. | client #121 |
-| Each slot value carries its tag, so Merge and Render do not guess what it is. | nothing | none known |
 | A message from any transport passes the same Decode. | `tests/decode.test.ts` sends one table of messages over the WebSocket, as the answer to an action and as the answer to an upload, and expects the same events | none known |
 
 **State:** `isInitialized` (the first message was seen) and `ChangeAutoWirer.boundFields` (the field names found so far; the map only grows until `resetSessionState` clears it through `teardown`). Decode keeps no part of the tree.
 
-**Not true today:**
-- No slot is tagged. One shape test decides what is list ops. It is written twice: the function `isDiffOps`, which `applyUpdate`, `rangesToUpdateInPlace` and `deepMergeTreeNodes` call, and a copy inside `renderValue` (`typeof value[0][0] === "string"`). It accepts any array whose first element is an array that starts with a string.
-- One `try` in `transport/websocket.ts` is around Decode and all of Merge, Render and Patch DOM. After a failure, the rest of the update is skipped, and the server is not told. What ran before the failure stays. A failure in Render leaves the client tree changed and the page unchanged. A failure in Patch DOM can leave the page partly or fully patched, with the form lifecycle (`handleResponse`) not run.
-- Message types are told apart in three ways: a `pong` field, a `type` string and field-presence tests for uploads.
-
 ### 9. Merge
 
-Merge applies the decoded patch to the browser's copy of the tree and reports which rows changed.
+Merge applies the decoded patch to the browser's copy of the tree. It gives a new tree and says which rows of each list changed.
 
-**Takes** the decoded patch (`TreeNode`) and the client tree (`TreeRenderer.treeState`, also a `TreeNode`). **Returns** the updated client tree and the row changes. Today the row changes are `TargetedRangeOp[]` inside `UpdateResult {html, changed, dom?, targetedOps?}`, which also carries the HTML that Render makes.
+**Takes** the client tree and the decoded patch, both a `TreeNode`. **Returns** a `Merged`: the new tree, `changed`, and for each changed list its old node and the old place of each row. It changes neither the old tree nor the patch. The new tree shares each part that stays the same, so two equal objects are an equal part of the page.
 
-**Where today:** `state/tree-renderer.ts :: TreeRenderer.applyUpdate`, with `deepMergeTreeNodes` and `applyDifferentialOpsToRange`. `livetemplate-client.ts :: updateDOM` calls it.
+**Where today:** `state/merge.ts :: merge`. `state/tree-renderer.ts :: applyUpdate` calls it, and `keep` stores the new tree when the page shows it.
 
 | Part | Kind | What it does | Where |
 |---|---|---|---|
-| Client tree | State | The page as a tree: every statics array received, the current slot values, each list's rows `d` and key slot `m.idKey`. | `tree-renderer.ts`, `private treeState` |
-| Merge rules | Rule | Choose, for each slot in the patch, between running list ops, replacing and merging. | `applyUpdate` (root), `deepMergeTreeNodes` (nested) |
-| `deepMergeTreeNodes` | Hydrator | Fills the stored node's slots with the patch's values and keeps its statics. | `tree-renderer.ts` |
-| `shouldFullReplace` | Rule | Says whether a node that arrives with statics is a different node from the stored one. | `tree-renderer.ts` |
-| List-op interpreter | Rule | Changes a list's rows, one op at a time. | `tree-renderer.ts :: applyDifferentialOpsToRange` |
-| Key finder | Index: a lookup from a key to a row | Finds a row by `_k`, or by the slot that the list's `m.idKey` names. | `tree-renderer.ts :: rangeItemKey`, `indexOfItemKey` |
-| Row changes | Value | For each changed list: its slot path, and which rows were removed, updated, inserted or moved. Today it is the raw list ops, with the row statics, the slot that holds the key, and the list itself as it is after the ops (`range`). | `types.ts :: TargetedRangeOp` |
+| Client tree | State | The page as a tree: each static HTML, the current slot values, each list's rows `d` and key slot `m.idKey`. | `tree-renderer.ts`, `private tree` |
+| Merge rules | Rule | Choose what happens to each slot in the patch. | `merge.ts :: mergeValue`, `inFull` |
+| List-op interpreter | Rule | Changes the rows of a list, one op at a time. | `merge.ts :: mergeList` |
+| Key finder | Index: a lookup from a key to a row | Finds a row by `_k`, or by the slot that the list's `m.idKey` names. Few lookups walk the rows, and more make a map first. | `merge.ts :: rowKey` |
+| `Misfit` | Value | A change that does not fit the tree: the path of the slot, the operation and the problem. | `merge.ts :: Misfit` |
 
-**Rules, in order.** Today's code keeps no decision for these rules. The debug lines name paths and not rules: `Structure transition at path` for a replaced node, `[applyDiffOpsToRange] path=` for each run of the list-op interpreter, and `Applying diff ops at path` for list ops in a nested slot. A missed `r` leaves a debug line too.
+**Rules, in order.** The client sends the decision for each slot with its answer (list `u`), and one for each list op (list `v`).
 
-*Merge rules: what Merge does with each slot the patch names.*
+*Merge rules: what Merge does with each slot the patch names.* The form of the value decides, and Merge guesses nothing.
 
-1. When the value is list ops: run the list-op interpreter on the list in that slot.
-2. When the value is text: replace the slot's value. Today's code stores a null the same way, but no server path found writes a null slot.
-3. When the value is a node and the slot holds no node: store the node as sent.
-4. When the value is a node with statics and `shouldFullReplace` finds a different node: replace the stored node. It finds one in three cases. One node is a list and the other is not. The stored node holds a list below it and the new one holds none. The stored node has a slot that the new one lacks.
-5. Otherwise: merge. Apply these rules to each slot the value names, and keep every stored slot it does not name. When both nodes are lists, the new `d` replaces the stored rows whole; rows are not merged one by one. The statics `s` of any node are replaced only when the patch sends them, as it does when an `{{if}}` changes to a branch with the same slots. The stored `m` is dropped whenever the patch has `d`, and the patch's `m` takes its place if it has one.
-
-When the value is list ops and the slot holds no list, Merge throws an error and the page does not change. It does not see list ops deeper in a part that it stores as sent. These stay in the tree, and Render writes nothing for them.
+1. When the value is an array: run its list ops on the list in that slot.
+2. When the value is text: replace the slot's value.
+3. When the value has its own static HTML or its own rows: replace the part. If it is equal to the old one, the old object stays.
+4. Otherwise: apply these rules to each slot the value names, and keep every slot it does not name.
 
 *Op rules: what each list op does, in the order the message gives them.*
 
 1. When the op is `["r", key]`: remove the row with that key.
 2. When the op is `["u", key, changes]`: merge `changes` into that row with the merge rules.
-3. When the op is `["a", rows, statics?, meta?]`: add the rows at the end. Statics that come with the op become the list's row statics. `meta.idKey` becomes the list's key slot and replaces one the list already has. The server sends `meta` only when the list had no rows.
-4. When the op is `["p", rows, statics?]`: add the rows at the front.
-5. When the op is `["i", afterKey, row]`: put the row right after the row with `afterKey`. The server sends one row object for each `i` op. The client also takes an array of rows.
-6. When the op is `["o", keys]`: put the rows in the order of `keys` and drop every row not named.
-7. When a key names no row, or the op code is not one of the six: skip the op.
+3. When the op is `["a", rows, statics?, meta?]`: add the rows at the end. Statics that come with the op become the list's row statics. `meta.idKey` becomes the list's key slot. The server sends `meta` only when the list had no rows. `["p", rows, statics?]` adds the rows at the front, and `["i", afterKey, row]` puts one row after the row with `afterKey`.
+4. When the op is `["o", keys]`: put the rows in the order of `keys`.
 
-In the running example, "Add a todo" fires merge rule 2 for slot `1`, merge rule 1 for slot `2`, and then op rule 3. "Mark todo 2 done" fires op rule 2. Row 2's slot `2` held the text `""`, so the node `{"s":[" (done)"]}` is stored as sent (merge rule 3). "Remove all" and "Add one back" both fire merge rule 4: the `{{else}}` node replaces the list, and then a new list replaces that node.
+A change that does not fit is an error, and Merge then gives no tree. These changes do not fit: an op for a slot that has no list, a key that names no row, an op with another code, an order that does not have each row one time, a slot that the client does not have, and list ops in a part that comes in full. Core refuses the same messages in its check of [Diff](#4-diff). `testdata/misfits.json` has one of each, and the tests of both read it. [After an update that fails](#after-an-update-that-fails) says what the client does then.
+
+In the running example, "Add a todo" fires merge rule 2 for slot `1`, merge rule 1 for slot `2`, and then op rule 3. "Mark todo 2 done" fires op rule 2. Row 2's slot `3` held the text `""`, so the node `{"s":[" (done)"]}` replaces it (merge rule 3). "Remove all" and "Add one back" both fire merge rule 3.
 
 | Promise | Checked today by | Broke before in |
 |---|---|---|
-| After Merge returns, the client tree is the truth, whatever happens to the page. | Go fuzz tests that drive `TreeRenderer` through `oracle-server.js`; `tests/range-siblings.test.ts`, `random updates` | none known |
-| Every node in the client tree has statics, and no slot holds raw list ops. | `tests/tree-renderer.test.ts` (`throws for operations on a slot without a list`), only for a slot that the client has. Nothing checks list ops deeper in a part that Merge stores as sent | client #8, client #9, client #20 |
-| A node from another template branch replaces the stored node and never merges into it. | `tests/tree-renderer.test.ts`, `applyUpdate - range to non-range transition`, for lists only. `tests/conditional-slot-transition.test.ts` checks text to node and back, and its node to node step passes by merging | client #16, client #20, client #164 |
-| Every row of a keyed list has a key that an op's key equals exactly. | nothing in Merge; `RangeDomApplier.canApplyTargeted` (stage 11) refuses to change a list in place when one of its rows has no key (reason `item without a key`) | client #18, client #193 |
+| The client tree is equal to the new tree on the server. | the check of Merge in each record (`inspect_check.go :: sameTree`), and the Go fuzz tests that run the client's code | none known |
+| Merge does not change its input, and an unchanged row is the same object in both trees. | `tests/helpers/frozen-merge.ts`, in the tests with the saved updates and in those with random ones | none known |
+| Every node in the client tree has statics, and no slot holds raw list ops. | `tests/merge.test.ts`, with `testdata/misfits.json` | client #8, client #9, client #20 |
+| A node from another template branch replaces the stored node and never merges into it. | `tests/tree-renderer.test.ts` and `tests/conditional-slot-transition.test.ts` | client #16, client #20, client #164 |
 | `changed: false` means Render and Patch DOM have nothing to do. | nothing. `tests/loading-lifecycle-empty-diff.test.ts` checks only that the form lifecycle still ends when `updateDOM` skips the page | client #128 |
 
-**State:** the client tree (`treeState`).
-
-**Not true today:**
-- Two interpreters read list ops: `applyDifferentialOpsToRange` (the client tree) and `RangeDomApplier.apply` in `state/range-dom-applier.ts` (the live rows). They disagree. For an `a` op whose rows are null the first adds a null row. For an unknown op code the first skips the op and the second fails.
-- Merge calls Patch DOM before it merges the first slot (`rangesToUpdateInPlace`). `opts.canApplyTargeted` searches the live page, stores the rows it finds (`this.live.set(rangePath, range)`), and picks between changing the list in place and changing a `deepClone` of it. `updateDOM` returns the rule and the reason for each list (`UpdateRules`, list `y`), and the event `lvt:updated` has them.
-- Row changes are reported only for a top-level list that is changed in place (`targetedOps.push`). A nested list reports nothing. `changed` comes from comparing `JSON.stringify` output, and list ops always count as changed.
-- `applyUpdate` renders even when `changed` is false. `updateDOM` skips Patch DOM only when the update also holds no statics (`!result.changed && !hasStaticsInTree(update)`).
-- `shouldFullReplace` returns one boolean from several tests. A node with statics that passes none of them is merged (its final `return false`). The root is never replaced.
+**State:** the client tree (`tree`).
 
 ### 10. Render
 
@@ -612,7 +592,7 @@ Render fills the cached static HTML with the client tree's slot values and retur
 
 **Takes** the client tree (`TreeNode`) and, for each list that Patch DOM changes in place, a placeholder (`Map<string, string>`, from the list's slot path to HTML). Patch DOM's in-place rules run before Render and say which lists these are. **Returns** the HTML as a `string`.
 
-**Where today:** `state/tree-renderer.ts :: TreeRenderer.reconstructFromTree`, with `renderValue` and `renderRangeItem`. `applyUpdate` calls it as its last step. `renderState` is the public entry for a full render with no placeholders.
+**Where today:** `state/tree-renderer.ts :: TreeRenderer.reconstructFromTree`, with `renderValue` and `renderRangeItem`. `applyUpdate` calls it as its last step. `render` gives the HTML of a tree with no placeholders.
 
 | Part | Kind | What it does | Where |
 |---|---|---|---|
@@ -620,7 +600,7 @@ Render fills the cached static HTML with the client tree's slot values and retur
 | `renderValue` | Rule | Picks how one slot value becomes HTML. | `tree-renderer.ts` |
 | `renderRangeItem` | Hydrator | Fills the list's row statics with one row's slots. Patch DOM also calls it to build a single row. | `tree-renderer.ts` |
 | `rangePlaceholder` | Transformer | Writes one empty row element that stands for a list whose rows Patch DOM changes in place. | `tree-renderer.ts` |
-| `renderState` | Hydrator | Renders the whole client tree with no placeholders. Patch DOM calls it when it gives up on changing rows in place and morphs the whole wrapper. | `tree-renderer.ts` |
+| `render` | Hydrator | Renders a whole tree with no placeholders. Patch DOM calls it when it gives up on changing rows in place and morphs the whole wrapper. | `tree-renderer.ts` |
 | HTML | Value | The HTML of everything inside the wrapper. | `types.ts :: UpdateResult`, field `html` |
 
 **Rules, in order.** *Render rules: how one slot of a node becomes HTML.* Today's code keeps no decision for these rules.
@@ -632,11 +612,11 @@ Render fills the cached static HTML with the client tree's slot values and retur
 5. When the value is a node: fill its statics with its slots, by these rules.
 6. When the value is text: write it as sent. The server has already escaped it.
 
-In the browser the list is changed in place for "Add a todo", so rule 2 fires for slot `2` and Render writes `<h1>Today</h1><p>3 to do</p><ul><li data-lvt-targeted-skip="2"></li></ul>`. With no placeholder, as `renderState` renders, after "Mark todo 2 done" Render writes the root statics around `Today`, `3` and the list. The list writes its row statics `<li data-key="`, `">`, `` and `</li>` three times. Row 2's last slot is the node `{"s":[" (done)"]}`, which writes ` (done)`. The result is `<h1>Today</h1><p>3 to do</p><ul><li data-key="1">Write docs</li><li data-key="2">Review PR (done)</li><li data-key="3">Ship it</li></ul>`.
+In the browser the list is changed in place for "Add a todo", so rule 2 fires for slot `2` and Render writes `<h1>Today</h1><p>3 to do</p><ul><li data-lvt-targeted-skip="2"></li></ul>`. With no placeholder, as `render` does it, after "Mark todo 2 done" Render writes the root statics around `Today`, `3` and the list. The list writes its row statics `<li data-key="`, `">`, `` and `</li>` three times. Row 2's last slot is the node `{"s":[" (done)"]}`, which writes ` (done)`. The result is `<h1>Today</h1><p>3 to do</p><ul><li data-key="1">Write docs</li><li data-key="2">Review PR (done)</li><li data-key="3">Ship it</li></ul>`.
 
 | Promise | Checked today by | Broke before in |
 |---|---|---|
-| Render is pure: the same tree gives the same HTML, and the tree is unchanged. | nothing | none known |
+| Render is pure: the same tree gives the same HTML, and the tree is unchanged. | the tests with `tests/helpers/frozen-merge.ts` render frozen trees | none known |
 | The HTML covers the whole live region, with one placeholder row for each list that Patch DOM changes in place. | a check in `updateDOM` (`placeholders.has(rangePath)`); `tests/tree-renderer.test.ts`, `returns targetedOps and emits placeholder when canApplyTargeted true` | client #186, client #193 |
 | Text is written as sent. | `tests/tree-renderer.test.ts`, `keeps an escaped value escaped` | client #175 |
 | All rows of one list use the same row statics. | nothing | client #12, client #17 |
@@ -645,8 +625,8 @@ In the browser the list is changed in place for "Add a todo", so rule 2 fires fo
 **State:** none.
 
 **Not true today:**
-- A value that Merge must never leave writes nothing in the page: an array, or an object with no statics (`Skipping a value that is no part of the page`). The log shows it only with debug output.
-- Render does not run as its own stage. `applyUpdate` merges and renders in one call, and Merge's loop decides the placeholders (`placeholders.set`). A list left without a placeholder means "render everything", and `updateDOM` logs that as `one or more targeted DOM ops failed`.
+- Render does not run as its own stage. `applyUpdate` first asks the page which lists it can change in place (`rangesToUpdateInPlace`), then it runs Merge and Render. A list left without a placeholder means "render everything". M4b removes the placeholders.
+- `applyUpdate` renders even when Merge changed nothing.
 
 ### 11. Patch DOM
 
@@ -695,7 +675,7 @@ When the message has a title, `actOnPage` sets `document.title` last, also when 
 5. When `apply` cannot apply an op: stop, render the whole client tree and morph the wrapper. Because the client tree already holds the final state, no rollback is needed.
 6. When `planMorph` returns no plan: render the whole client tree and morph the wrapper.
 7. When `planMorph` returns a plan: run it, so only the parts of the page outside the rows are morphed.
-8. When the morph throws: render the whole client tree and morph the wrapper once more.
+8. When the morph throws: render the whole client tree and morph the wrapper once more, at most two times. If it still throws, the update failed.
 
 *Morph rules: what the morph does with an element that is in the page and in the new HTML* (`onBeforeElUpdated`).
 
@@ -709,7 +689,7 @@ When the message has a title, `actOnPage` sets `document.title` last, also when 
 
 | Promise | Checked today by | Broke before in |
 |---|---|---|
-| After an update the page equals a whole render of the client tree, whichever path ran. | `tests/range-siblings.test.ts` compares the page with `renderState` after each update, with 400 seeded random sequences. It covers lists and the parts of the page outside them, in jsdom. | client #186, #193 |
+| After an update the page equals a whole render of the client tree, whichever path ran. | `tests/range-siblings.test.ts` compares the page with `render` after each update, with 400 seeded random sequences. It covers lists and the parts of the page outside them, in jsdom. | client #186, #193 |
 | When the in-place rules say yes, the remembered rows are that list's rows and nothing else. | Runtime checks in `findRows`; `tests/range-siblings.test.ts` | client #193 |
 | Nothing inside an `lvt-ignore` or `lvt-guard` element changes on either path unless the page allows it. An `lvt-ignore` element is skipped, and an `lvt-guard` element changes only when the page's guard says yes. | `tests/range-dom-applier.test.ts` (`lvt-ignore` around the rows), `tests/guard.test.ts` (a guarded element and a guarded row), `tests/range-siblings.test.ts` (`asks lvt-guard before it changes a row`) | client #193 |
 | What the user typed, ticked, chose or opened survives, unless the server changed that value. | `tests/preserve.test.ts`, `tests/control-key.test.ts`, `tests/focus-manager.test.ts` | client #32, #81, #188 |
@@ -717,17 +697,31 @@ When the message has a title, `actOnPage` sets `document.title` last, also when 
 **State:**
 - `live`: the rows of each in-place list, for one update.
 - `emptied`: containers whose last row was removed in place.
-- `domBehindState`: the page is behind the client tree.
+- `domBehindState`: the page is behind the client tree, because page rule 2 left it or an update failed.
+- `repair`: which updates the client still takes. See [After an update that fails](#after-an-update-that-fails).
 - `lastFocusedElement`: the saved focus and caret.
 - `lastRenderedChecked`: what the server last rendered for each checkbox and radio.
 - `ownedState` and `heldAttrs`: the classes and attributes the page set itself.
 
 **Not true today:**
-- Patch DOM has its own list-op interpreter, one of the two that [Merge](#9-merge) lists. It disagrees with the one in Merge: an insert with a missing anchor is dropped in the client tree and fails in the page. Anchor: `state/range-dom-applier.ts :: apply`, `switch (opType)`; `state/tree-renderer.ts :: applyDifferentialOpsToRange`.
+- Patch DOM has its own list-op interpreter (`state/range-dom-applier.ts :: apply`), beside the one in [Merge](#9-merge). M4b removes it.
 - The two fallback parses in `updateDOM` set `innerHTML` and skip the `DOMParser` step that client #72 added for a page with a `<script>` tag. Read, not run.
 - A fallback is a `null` or an `undefined` with no reason. `planMorph` and `planFrames` return `undefined` from ten places and log nothing, and a missing placeholder logs "targeted DOM ops failed" although no op ran. Anchor: `livetemplate-client.ts :: updateDOM`, `if (!morphAroundRows)`.
-- The "page is behind" mark is not reliable. `domBehindState` is cleared before the morph runs, a morph that throws twice leaves it false, and the deferred path skips `handleResponse`. Page rule 1 does not read the mark, so an update that changes nothing leaves the page behind. Anchor: `livetemplate-client.ts :: updateDOM`, `this.domBehindState = false;` before `try {`.
 - For a list that is alone in its element, the remembered rows are all the children of that element (`wholeContainer`, `changedByPage`). They include rows that the page made, and they can lack rows that the page removed.
+
+### After an update that fails
+
+An error in Merge, Render or Patch DOM can leave a part of the page old. The server does not know this, and its next message has only the next changes. So the client asks for the full page one time, and the page is then right again without an act of the user.
+
+**Where today:** `state/repair.ts :: Repair`, and in core `mount.go`, at `actionFull`.
+
+1. Over the WebSocket, the client sends the action `__full__`. The server forgets its copy of the page and answers with the full tree. The state and the errors of the fields stay, because Mount does not run. Over HTTP, the client gets the page again as JSON, and Mount runs as on a reload.
+2. Until the full tree arrives, the client applies no other tree, because the server's copy is already ahead. It keeps what each message says about an action. After the full tree, the forms that wait open in their sequence, each with its own result.
+   An answer over HTTP on a page with a WebSocket is a change of another copy on the server, so the full tree does not have it. The client keeps this answer and applies it one more time after the full tree. It also keeps it when the connection is new.
+3. When the server refuses `__full__` because of the rate limit, the client asks again after one second.
+4. When the full tree fails too, or does not come, the client fires `lvt:error` with the code `update_failed` on the wrapper and opens the forms. It asks again only after the user did something, and the parts of an upload do not count. So a page that always fails makes no endless requests.
+
+`updateDOM` also returns `ok`, and `failed` with the stage. An app that calls it with its own connection, as tinkerdown does, then sends for the full tree itself, and calls `updateDOM` again with the same `meta`. A record of a failed update names the stage as the fault.
 
 ## From the page back to the server
 
@@ -1182,7 +1176,7 @@ Twelve steps bring the code in line with this page. Each step makes some of the 
 | 7 | Done in M3a, but for the two cases, which M4 removes. Fix each template body's static HTML and slot count in Compile. Build fills them. The two cases that break "one slot each" go: a body that is only one list, and an empty list without row statics. This changes the wire format. | Compile and Build: slot count depends on the template, never on the data | #542, #555, #619, #621 |
 | 8 | Partly done in M3b: `internal/send/apply.go :: Apply` applies a patch, and the check of Diff compares. M4 does the rest. Give the record its own type, add a Go function that applies a patch to it, and answer the statics question in one function. A test, and dev mode, check after each update that the record with the patch applied equals the new tree. | Diff: the patch applied to the record gives the new tree. Retain: the record equals the tree the browser holds | #489, #556, #557, #604 |
 | 9 | Partly done in M3a: Retain runs after Encode. M3b added one encoder for the message. M4 does the rest. Give the patch its own type, encode it once, and run Retain after Encode. | Encode: one encoder and one set of wire fields. Retain: the record moves only after the bytes exist | |
-| 10 | In the client: tag values in Decode, keep one list-op interpreter, keep the page out of Merge, and make Render pure. | Decode, Merge, Render and Patch DOM as their sections describe | client #186, #193 |
+| 10 | Partly done in M4a: Merge is one function that changes nothing it gets, and Decode is one function. M4b does the rest: one list-op interpreter, and no page in Render. | Decode, Merge, Render and Patch DOM as their sections describe | client #186, #193 |
 | 11 | In the client's event path: keep the gate, element, data and mark rules in ordered lists, with one path for the document, the window, auto-wired fields and attribute handlers. Send form values as text and let the server convert them by the Go type. | Events as its section describes | client #168, #169 |
 | 12 | Hold the connection as one state value with a table of transitions. Give WebSocket and HTTP one send-and-reply path, and make `disconnect` undo everything that `connect` set up. | Connection as its section describes | client #160 |
 

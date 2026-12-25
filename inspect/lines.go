@@ -33,7 +33,7 @@ func Lines() []Line {
 		green(value("retain", "M2")), green(rules("retain", "p", "M2")), green(rules("retain", "q", "M2")),
 		green(value("down", "M0b")), rules("down", "t", "M5"),
 		green(value("decode", "M4a")), green(rules("decode", "o", "M4a")),
-		value("merge", "M4a"), rules("merge", "u", "M4a"), rules("merge", "v", "M4a"), check("merge", "M4a"),
+		green(value("merge", "M4a")), green(rules("merge", "u", "M4a")), green(rules("merge", "v", "M4a")), green(check("merge", "M4a")),
 		value("render", "M4b"), rules("render", "w", "M4b"), check("render", "M4b"),
 		green(value("patch", "M2")), green(rules("patch", "y", "M2")), green(rules("patch", "z", "M2")), rules("patch", "h", "M4b"), check("patch", "M4b"),
 		{Name: "slot names", Path: "Slots", Milestone: "M3a", Green: true},

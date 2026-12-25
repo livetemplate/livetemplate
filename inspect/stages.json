@@ -380,7 +380,7 @@
   "Promise": "The browser copy is equal to the new tree on the server.",
   "Keeps": "browser",
   "Code": [
-   {"File": "state/tree-renderer.ts", "Func": "applyUpdate"}
+   {"File": "state/merge.ts", "Func": "merge"}
   ],
   "Check": {
    "Compares": "The browser copy",
@@ -392,11 +392,10 @@
     "Title": "What happens to this slot?",
     "Mode": "first",
     "Rules": [
-     {"ID": "u1", "When": "The value is a set of list changes", "Then": "change the rows of the list", "Code": {"File": "state/tree-renderer.ts", "Func": "applyUpdate"}},
-     {"ID": "u2", "When": "The value is a text", "Then": "replace the text", "Code": {"File": "state/tree-renderer.ts", "Func": "applyUpdate"}},
-     {"ID": "u3", "When": "The slot contains no part of the page", "Then": "keep the new part", "Code": {"File": "state/tree-renderer.ts", "Func": "deepMergeTreeNodes"}},
-     {"ID": "u4", "When": "The new part has its own HTML, and a slot or a list of the old part is gone, or only the new part is a list", "Then": "replace the part", "Code": {"File": "state/tree-renderer.ts", "Func": "deepMergeTreeNodes"}},
-     {"ID": "u5", "When": "None of these", "Then": "change what the message contains, and keep the rest", "Code": {"File": "state/tree-renderer.ts", "Func": "deepMergeTreeNodes"}}
+     {"ID": "u1", "When": "The value is a set of list changes", "Then": "change the rows of the list", "Code": {"File": "state/merge.ts", "Func": "mergeList"}},
+     {"ID": "u2", "When": "The value is a text", "Then": "replace the text", "Code": {"File": "state/merge.ts", "Func": "inFull"}},
+     {"ID": "u3", "When": "The value has its own HTML", "Then": "replace the part, if it is not equal", "Code": {"File": "state/merge.ts", "Func": "inFull"}},
+     {"ID": "u4", "When": "None of these", "Then": "change the slots that the message contains, and keep the rest", "Code": {"File": "state/merge.ts", "Func": "mergeValue"}}
     ]
    },
    {
@@ -404,10 +403,10 @@
     "Title": "What does each list change do?",
     "Mode": "all",
     "Rules": [
-     {"ID": "v1", "When": "The change is: remove a row", "Then": "delete the row with this key", "Code": {"File": "state/tree-renderer.ts", "Func": "applyDifferentialOpsToRange"}},
-     {"ID": "v2", "When": "The change is: update a row", "Then": "change the values of the row", "Code": {"File": "state/tree-renderer.ts", "Func": "applyDifferentialOpsToRange"}},
-     {"ID": "v3", "When": "The change is: add rows", "Then": "put the new rows into the list", "Code": {"File": "state/tree-renderer.ts", "Func": "applyDifferentialOpsToRange"}},
-     {"ID": "v4", "When": "The change is: a new order", "Then": "move the rows", "Code": {"File": "state/tree-renderer.ts", "Func": "applyDifferentialOpsToRange"}}
+     {"ID": "v1", "When": "The change is: remove a row", "Then": "delete the row with this key", "Code": {"File": "state/merge.ts", "Func": "mergeList"}},
+     {"ID": "v2", "When": "The change is: update a row", "Then": "change the values of the row", "Code": {"File": "state/merge.ts", "Func": "mergeList"}},
+     {"ID": "v3", "When": "The change is: add rows", "Then": "put the new rows into the list", "Code": {"File": "state/merge.ts", "Func": "mergeList"}},
+     {"ID": "v4", "When": "The change is: a new order", "Then": "move the rows", "Code": {"File": "state/merge.ts", "Func": "mergeList"}}
     ]
    }
   ]

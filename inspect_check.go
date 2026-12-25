@@ -162,6 +162,17 @@ func checkOf(got, want any, err error) (inspect.Check, *send.Difference) {
 	return failedCheck(d), d
 }
 
+// sameTree is the check of Merge: got is the tree in the browser.
+func sameTree(got, want json.RawMessage) inspect.Check {
+	var g, w map[string]any
+	err := errors.New("the tree of the browser is much larger than the tree of the server")
+	if len(got) <= 2*len(want)+10_000 { // small parts need 50 times their size in memory
+		err = errors.Join(json.Unmarshal(got, &g), json.Unmarshal(want, &w))
+	}
+	check, _ := checkOf(g, w, err)
+	return check
+}
+
 func failedCheck(d *send.Difference) inspect.Check {
 	show := func(v any) json.RawMessage {
 		if s, ok := v.(string); ok {

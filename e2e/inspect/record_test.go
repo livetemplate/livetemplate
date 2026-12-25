@@ -104,8 +104,7 @@ func TestRecordExample(t *testing.T) {
 		}
 		s.waitToBrowser(t, mark)
 		var page, muts string
-		settle := chromedp.Evaluate(`new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))`, nil,
-			func(p *runtime.EvaluateParams) *runtime.EvaluateParams { return p.WithAwaitPromise(true) })
+		settle := chromedp.Evaluate(`new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))`, nil, awaitPromise)
 		if err := chromedp.Run(ctx, settle,
 			chromedp.Evaluate(`document.querySelector('[data-lvt-id]').innerHTML`, &page),
 			chromedp.Evaluate(`JSON.stringify(window.__m.splice(0))`, &muts)); err != nil {

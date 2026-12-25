@@ -2,6 +2,7 @@ package inspect
 
 import (
 	"cmp"
+	"encoding/json"
 	"maps"
 	"net/http"
 	"regexp"
@@ -38,18 +39,19 @@ type Recorder struct {
 	start  string
 	mux    *http.ServeMux
 
-	mu       sync.RWMutex
-	started  map[uint64]*waiting // the records that are not complete
-	records  []*Record           // oldest first
-	saved    map[string]Saved
-	template map[string]Template
-	keep     int // the number of records in the list
-	bytes    int // of the records in the list
-	log      func(Record)
-	watch    []func(Record)
-	compare  Compare
-	browsers map[string]*browser // those whose answers nobody read yet
-	pages    map[pageKey]lastPage
+	mu           sync.RWMutex
+	started      map[uint64]*waiting // the records that are not complete
+	records      []*Record           // oldest first
+	saved        map[string]Saved
+	template     map[string]Template
+	keep         int // the number of records in the list
+	bytes        int // of the records in the list
+	log          func(Record)
+	watch        []func(Record)
+	compare      Compare
+	compareTrees func(got, want json.RawMessage) Check
+	browsers     map[string]*browser // those whose answers nobody read yet
+	pages        map[pageKey]lastPage
 
 	watching sync.Mutex // one call of a function in watch at a time
 }
@@ -120,7 +122,7 @@ func (rec *Recorder) Complete(id uint64) {
 		w.timer.Stop()
 	}
 	r := w.r
-	r.openFault()
+	r.browserFault(w.failed)
 	// An update that waits for its browser can end after a later one.
 	at, _ := slices.BinarySearchFunc(rec.records, id, func(r *Record, id uint64) int { return cmp.Compare(r.ID, id) })
 	if rec.keep > 0 {

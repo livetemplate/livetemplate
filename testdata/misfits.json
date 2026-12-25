@@ -1,0 +1,28 @@
+{
+  "comment": "Changes that a browser cannot do. Core and the client both refuse each one, with the same words.",
+  "tree": {"s": ["<ul>", "</ul>", ""], "0": {"d": [{"0": "a", "1": "x"}, {"0": "b", "1": {"d": [{"0": "c"}, {"0": "d"}], "s": ["<b>", "</b>"], "m": {"idKey": "0"}}}], "s": ["<li>", "", "</li>"], "m": {"idKey": "0"}}, "1": "t"},
+  "misfits": [
+    {"change": {"2": "a"}, "at": "Page", "op": "", "problem": "the slot 2"},
+    {"change": {"1": {"0": "a"}}, "at": "1", "op": "", "problem": "changes a part"},
+    {"change": {"0": {"0": "a"}}, "at": "0", "op": "", "problem": "changes a part"},
+    {"change": {"1": [["r", "a"]]}, "at": "1", "op": "", "problem": "changes a list"},
+    {"change": {"0": [["r", "z"]]}, "at": "0", "op": "r", "problem": "names the row \"z\""},
+    {"change": {"0": [["u", "z", {"1": "y"}]]}, "at": "0", "op": "u", "problem": "names the row \"z\""},
+    {"change": {"0": [["i", "z", {"0": "y"}]]}, "at": "0", "op": "i", "problem": "names the row \"z\""},
+    {"change": {"0": [["r", "a"], ["u", "a", {"1": "y"}]]}, "at": "0", "op": "u", "problem": "names the row \"a\""},
+    {"change": {"0": [["u", "a"]]}, "at": "0", "op": "u", "problem": "has no row"},
+    {"change": {"0": [["u", "a", {"7": "y"}]]}, "at": "0[\"a\"]", "op": "u", "problem": "the slot 7"},
+    {"change": {"0": [["u", "b", {"1": [["r", "z"]]}]]}, "at": "0[\"b\"].1", "op": "r", "problem": "names the row \"z\""},
+    {"change": {"0": [["a", "x"]]}, "at": "0", "op": "a", "problem": "has no rows"},
+    {"change": {"0": [["o", ["b"]]]}, "at": "0", "op": "o", "problem": "has 1 rows, and the list has 2"},
+    {"change": {"0": [["o", ["b", "b"]]]}, "at": "0", "op": "o", "problem": "has the row \"b\""},
+    {"change": {"0": [["o", ["b", "z"]]]}, "at": "0", "op": "o", "problem": "has the row \"z\""},
+    {"change": {"0": [["q", "a"]]}, "at": "0", "op": "q", "problem": "there is no operation"},
+    {"change": {"0": [["r"]]}, "at": "0", "op": "", "problem": "without a value"},
+    {"change": {"2": [["r", "a"]]}, "at": "Page", "op": "", "problem": "the slot 2"},
+    {"change": {"1": {"s": ["<b>", "</b>"], "0": [["r", "a"]]}}, "at": "1", "op": "", "problem": "comes in full"},
+    {"change": {"0": [["a", [{"0": "e", "1": [["r", "c"]]}]]]}, "at": "0", "op": "a", "problem": "comes in full"},
+    {"change": {"0": [["i", "a", {"0": "e", "1": {"d": [{"0": [["r", "c"]]}], "s": ["<b>", "</b>"]}}]]}, "at": "0", "op": "i", "problem": "comes in full"},
+    {"change": {"0": [["i", "a"]]}, "at": "0", "op": "i", "problem": "has no row"}
+  ]
+}
