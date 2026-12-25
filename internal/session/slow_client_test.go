@@ -167,24 +167,81 @@ type brokenSocket struct{ slowSocket }
 func (*brokenSocket) WriteMessage(int, []byte) error { return errors.New("the socket is closed") }
 
 // TestFailedWriteLeavesNoQueue: the metric counts no message of a connection
-// that ended.
+// that ended. The first write that fails is a message or a pong.
 func TestFailedWriteLeavesNoQueue(t *testing.T) {
-	gauge := &queueGauge{}
-	registry := NewConnectionRegistry()
-	registry.SetMetrics(gauge)
-	conn := &Connection{Conn: &brokenSocket{}, GroupID: "g"}
-	conn.mu.Lock() // the pump waits, so the queue fills
-	registry.Register(conn, 10)
-	for range 5 {
-		if err := conn.Send(wsTextMessage, nil); err != nil {
-			t.Fatal(err)
+	for _, messages := range []int{0, 5} {
+		for _, pong := range []bool{false, true} {
+			gauge := &queueGauge{}
+			registry := NewConnectionRegistry()
+			registry.SetMetrics(gauge)
+			conn := &Connection{Conn: &brokenSocket{}, GroupID: "g"}
+			conn.mu.Lock() // the pump waits, so the queue fills
+			registry.Register(conn, 10)
+			if pong {
+				conn.Pong()
+			}
+			for range messages {
+				if err := conn.Send(wsTextMessage, nil); err != nil {
+					t.Fatal(err)
+				}
+			}
+			conn.mu.Unlock()
+			if pong || messages > 0 {
+				<-conn.pumpExited // the write that failed ends the connection
+			}
+			registry.Unregister(conn)
+			if n := gauge.size.Load(); n != 0 {
+				t.Errorf("after %d messages (pong: %t), the metric has %d messages of a closed connection", messages, pong, n)
+			}
 		}
 	}
-	conn.mu.Unlock()
-	registry.Unregister(conn)
-	if n := gauge.size.Load(); n != 0 {
-		t.Errorf("the metric has %d messages of a closed connection", n)
+}
+
+// TestSendBesideAFailedWrite: a message that comes at the moment when the pump ends
+// does not stay in the metric.
+func TestSendBesideAFailedWrite(t *testing.T) {
+	for range 5000 {
+		gauge := &queueGauge{}
+		registry := NewConnectionRegistry()
+		registry.SetMetrics(gauge)
+		conn := &Connection{Conn: &brokenSocket{}, GroupID: "g"}
+		registry.Register(conn, 100)
+		var senders sync.WaitGroup
+		for range 4 {
+			senders.Go(func() {
+				for range 20 {
+					_ = conn.Send(wsTextMessage, nil)
+				}
+			})
+		}
+		senders.Wait()
+		registry.Unregister(conn)
+		for start := time.Now(); gauge.size.Load() != 0; runtime.Gosched() { // the pump can still take the last ones
+			if time.Since(start) > 5*time.Second {
+				t.Fatalf("the metric has %d messages of a closed connection", gauge.size.Load())
+			}
+		}
 	}
+}
+
+// TestPongTakesNoPlace: 1,000 pongs for a browser that takes nothing leave the only
+// place of the queue free, and the connection stays open.
+func TestPongTakesNoPlace(t *testing.T) {
+	socket := &stuckSocket{writing: make(chan struct{}, 1), closed: make(chan struct{})}
+	conn := &Connection{Conn: socket, GroupID: "g"}
+	registry := NewConnectionRegistry()
+	registry.Register(conn, 1)
+	conn.Pong()
+	<-socket.writing
+	for range 1000 {
+		conn.Pong()
+	}
+	if err := conn.Send(wsTextMessage, nil); err != nil {
+		t.Errorf("a message after the pongs: %v", err)
+	}
+	_ = socket.Close()
+	registry.Unregister(conn)
+	conn.Pong() // after the end, it does nothing
 }
 
 // TestReplyWaitsForRoom: 200 answers go through a queue of one place, and a socket

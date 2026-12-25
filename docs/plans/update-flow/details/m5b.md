@@ -6,7 +6,7 @@ The transport is the way of a message: WebSocket or HTTP. A push is an update th
 
 ## State
 
-Done: the audits, the answers of the owner (2026-12-25), and the code and the speed of Phase A. The audit of Phase B is also done: two audits, and one agent that tried to refute them. Step 1 of Phase B is done too. Next: steps 2 and 3 of Phase B, the browser tests of docs for Phase A, and the owner's answer to the question in decision 6.
+Done: the audits, the answers of the owner (2026-12-25), and the code and the speed of Phase A. The audit of Phase B is also done: two audits, and one agent that tried to refute them. Steps 1 and 2 of Phase B are done too. Next: step 3 of Phase B, the browser tests of docs for Phase A, and the owner's answer to the question in decision 6.
 
 M5a and `ctx.ResetField` of M4b are on this branch. Step 4 of Phase B and all work in the client wait for the last repairs of M5a. They need a branch of the client that has M5a and M4b.
 
@@ -40,9 +40,12 @@ The owner's rule of 2026-12-25: a decision must be good for every customer of Li
    - alternative: the reader runs the actions under a lock, which saves one goroutine | because: it then cannot answer a ping during an action
    - As today, one message waits in the channel and one in the reader. Then the reader stops, and TCP holds the rest. While it waits, it sends a pong each second
      - alternative: a queue of 64 messages, or a refusal | because: the queue holds up to 64 MiB for one browser. After a refusal, the client counts earlier good clicks as lost
-   - `Connection.Pong` (new) sets a mark and never waits. Only the writer goroutine writes. In the client, each message of the WebSocket ends the wait for the pong, but an answer over HTTP does not
+   - `Connection.Pong` (new) sets a mark and never waits. The mark takes no place in the send queue, because a queue of one place then closes the connection. Only the writer goroutine writes. In the client, each message of the WebSocket ends the wait for the pong, but an answer over HTTP does not
      - alternative: `Connection.Reply` | because: it can wait 5 seconds, and then it closes the connection
-   - The rate limit also permits the messages that a browser can send at the permitted speed while a method ran: its time multiplied by the limit. This permission ends when no message waits. So a flood behind a slow action is still refused
+   - The rate limit also permits the messages that a browser can send at the permitted speed while a method ran: its time multiplied by the limit. This permission ends after one second without a message. So a flood behind a slow action is still refused
+     - The bucket of the limit fills above its burst only while the reader waits for the loop, because TCP then holds the messages. The bucket is a small type in core, because `golang.org/x/time/rate` always stops at the burst
+     - alternative: judge each message by the time when it arrived | because: the reader takes the third click only after the action, so 39 of 41 clicks have the same time. The clock of the limiter has the same fault
+     - One second, and not "the queue is empty" | because: the queue is also empty for a moment while TCP still holds messages
      - because: in a trial, 20 of 41 clicks at a permitted speed got "Too many requests" after a slow action
 3. One function takes a message and gives a reply. The table [Causes](#contract) says what each cause does, and it becomes a table in the code. A transport reads the message before it, and writes the reply after it.
    - alternative: one function for WebSocket and HTTP actions only | because: there are five copies today, and the copies for a push and for Async have faults of their own
@@ -192,6 +195,7 @@ Steps, each with its own commit:
 1. `TestEachCause` gets the values of this plan, and the status and the headers of each answer over HTTP. New lines: an error and a panic after a redirect, `http.ErrAbortHandler`, and a panic of the guard and of the store. Also an undeclared upload field, a refused file in each mode, the guard for a request with a file, and `OnUpload` that asks for work.
    - Done. The constant `asyncErrorOnPage` in the test has the answer to the question in decision 6
 2. The reader, `Pong` and the rate limit (decision 2).
+   - Done. `inspect/stages.json` still has the ping as rule `m3`, until step 8
 3. A connection that opens while `Shutdown` runs gets the close message. The folder for each request with files. The comment about the context of `Mount`.
 4. The refused start of an upload (decision 8).
 5. One helper for all panics (decision 9).

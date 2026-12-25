@@ -76,8 +76,8 @@ const actionSync = "__sync__"
 const actionClose = "__close__"
 
 // actionPing is a reserved WebSocket-only action name for the client liveness
-// heartbeat. The event loop replies with a tiny pong and skips the
-// action/render pipeline entirely — it exists so a client can detect a
+// heartbeat. The reader replies with a tiny pong, also while an action runs, and
+// the message does not get to the event loop — it exists so a client can detect a
 // dead/zombie socket (one that still reports OPEN but whose TCP is gone, a
 // documented mobile behaviour) by the ABSENCE of a pong within its timeout, and
 // reconnect. No controller method named "__ping__" is required.
@@ -107,11 +107,6 @@ func warnOfWire(client any) {
 // browser shows and answers with the full page. The state, the errors of the
 // fields and the running Async calls stay. Over HTTP a GET for JSON does the same.
 const actionFull = "__full__"
-
-// pongMessage is the fixed reply to an actionPing. Distinct top-level `pong`
-// key so the client recognises it before the normal tree-update path (it has no
-// Tree to morph). Kept as a package var so the write path allocates nothing.
-var pongMessage = []byte(`{"pong":true}`)
 
 // applyDefaultAction sets the action to defaultFormAction for forms that
 // submitted without explicit action routing. Called only for browser form

@@ -13,7 +13,7 @@ require (
 	github.com/redis/go-redis/v9 v9.17.2
 	github.com/testcontainers/testcontainers-go/modules/redis v0.39.0
 	golang.org/x/net v0.49.0
-	golang.org/x/time v0.14.0
+	golang.org/x/time v0.14.0 // indirect
 	pgregory.net/rapid v1.2.0
 )
 

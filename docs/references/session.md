@@ -560,6 +560,14 @@ tmpl := livetemplate.New("app",
 
 Set `messagesPerSecond = 0` to disable rate limiting (not recommended for production).
 
+Messages can wait on the network while an action runs. After a slow action, the
+limit also permits the messages that the browser could send in this time at the
+sustained rate. So a user who clicks at a permitted speed gets no refusal. After one
+second without a message, only the burst is left.
+
+The [ping of the client](navigate.md#related-the-__ping__-reserved-action-liveness-heartbeat)
+and the messages of an accepted upload do not count.
+
 ### Message Size
 
 A browser can send messages of up to 1 MiB. Without a limit, one visitor can fill the memory of the server. If a form of your app has more text than this, set a higher limit:

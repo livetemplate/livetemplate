@@ -476,7 +476,7 @@ Send hands the message bytes to the browser, as a WebSocket frame or as an HTTP 
 | Write pump | Transformer | Writes each queued message as one frame of the type it was queued with, in queue order. An update is a text frame. One runs for each connection. | `internal/session/registry.go :: Connection.writePump` |
 | HTTP writer | Transformer | Writes the message as a response body with `Content-Type: application/json`. | `mount.go :: writeUpdate` |
 | Payload meter | Meter | A meter reads the outgoing bytes to count them and changes nothing. This one counts each message and its size. | `page.go :: Page.encode` |
-| Side messages | Value | Messages that share the socket and skip stages 2 to 6, such as `{"pong":true}` and upload replies. | `action.go :: pongMessage` |
+| Side messages | Value | Messages that share the socket and skip stages 2 to 6, such as `{"pong":true}` and upload replies. | `internal/session/registry.go :: PongMessage` |
 
 **Rules, in order.** They decide what happens to the bytes. Rules 1 to 4 run when the bytes are handed over. Rule 5 runs later, in the write pump.
 
@@ -868,11 +868,11 @@ A field found through its `value` or its text listens for `input`. A checkbox or
 | Typed reads | Transformer | Give a method the values of `data` as Go types. | `action.go :: ActionData.Bind`, `GetStringOk`, `GetIntOk`, `GetFloatOk`, `GetBoolOk`; `bind_coerce.go :: coerceForBind` |
 | Method table | State | For each controller and state type, the action names and their methods. It is a cache. | `dispatch.go :: methodCacheNewSignature` |
 
-*Message rules: what the server does with one WebSocket message.* The first match wins.
+*Message rules: what the server does with one WebSocket message.* The reader answers a ping of at most 256 bytes with `{"pong":true}`, so a ping does not wait for an action (`connection.go :: socket.ping`). These rules are for each other message. The first match wins.
 
 1. When the connection sent more messages than its rate limit allows: send a refusal with the error `_rate_limit`, and run nothing. A refusal is a reply with an empty tree and `success: false`. The default is 10 messages a second with a burst of 20.
 2. When the bytes are not a JSON message: log `Failed to parse message` and drop them.
-3. When the action is `__ping__`: reply `{"pong":true}` and stop.
+3. When the action is `__ping__`, in a larger message: reply `{"pong":true}` and stop.
 4. When the action is `upload_start`, `upload_chunk`, `upload_complete` or `cancel_upload`: hand the message to the upload code and stop. (`handleUploadAction`)
 5. When the action is `__navigate__`: run Mount again with `data` as the query values. (`remount`)
 6. Otherwise: apply the name rules and the run rules.
@@ -986,7 +986,7 @@ Connection carries every message between the browser and the server, in both dir
 | Connection set-up | Rule | Turns an upgrade request into a registered connection with its own template copy, its state and its first tree. | `connection.go :: socket.open` |
 | Registry | State | Every open connection, found by session group, by user and by topic. Registering makes the connection's send queue and starts its write pump. | `internal/session/registry.go :: ConnectionRegistry.Register`, `Unregister` |
 | Parked messages | State | The flash messages and field errors that an HTTP response showed. They wait up to 10 seconds for the page's connect, so the first tree shows them too. | `mount.go :: liveHandler.parkPendingMessages`, `takePendingMessages` |
-| Read pump and event loop | Rule | Read one frame at a time and run it: a ping, an upload message, `__navigate__` or an action. | `connection.go :: socket.read` and `connection.go :: socket.loop` |
+| Read pump and event loop | Rule | The read pump answers a ping. The event loop runs each other frame, one at a time: an upload message, `__navigate__` or an action. | `connection.go :: socket.read` and `connection.go :: socket.loop` |
 
 **The connection state.** The client is in one of six states. The state names are this page's own: no code uses them today.
 
@@ -1094,14 +1094,14 @@ Back and forward (`popstate`) enter at rule 5 and never take rule 6. Rules 5, 6 
 9. Run Mount with the query of the upgrade request. When Mount fails on a denied topic: send `{"type":"error","code":"topic_forbidden","topic":"..."}` and go on. When it fails for another reason: close.
 10. Run OnConnect. An error is logged and the set-up goes on.
 11. Build the first tree, add the metadata (`success`, `errors`, `capabilities`, `attributes`) and hand the bytes to Send. This is where [Send](#7-send) takes over.
-12. Start the read pump and the event loop.
+12. Start the event loop. The read pump runs since the connection is registered, so a ping gets its pong while `Mount` runs.
 
 *Server message rules: what the event loop does with one frame.*
 
-1. When the read fails: leave the loop. The connection is unregistered.
+1. When the read fails: leave the loop. The connection is unregistered. A ping of at most 256 bytes does not get to the loop, because the read pump answers it.
 2. When the connection is over its rate limit: read only the action and its number, and send a refusal with the error `_rate_limit`.
 3. When the frame does not parse: log `Failed to parse message` and go on.
-4. When the action is `__ping__`: send `{"pong":true}`.
+4. When the action is `__ping__`, in a larger frame: send `{"pong":true}`.
 5. When the action is an upload message: hand it to the upload code.
 6. When the action is `__navigate__`: run Mount again with the message's data.
 7. Otherwise: run the action, as the Events stage describes.
@@ -1140,7 +1140,6 @@ After rules 6 and 7 the loop renders, and the reply carries the action's name in
 - The transport rules guess a fact the server could state. The server writes the WebSocket header on the page response and writes the wrapper, yet the client sends a HEAD request before every connect and reconnect.
 - The server guesses "reconnect" from stored state. The first connect after a page load of a state with `lvt:"persist"` fields counts as a reconnect (`TestIsReconnect_OnHTTPGetThenWSConnect`). The client does not say which one it is.
 - The page is rendered twice, once by `handleHTTP` and once by the connect, from two states. The parked messages patch one difference for 10 seconds, and a second tab of the group can take them first.
-- The rate limit runs before the ping rule. A ping over the limit gets the `_rate_limit` reply and no pong, so the client's pong deadline reconnects. That reply also opens a form that waits.
 - `FormDisabler.enable` removes `disabled` from a control it did not lock. `resetSessionState` calls it, so after a reconnect a control that the server rendered disabled is enabled until the first message. Read, not run.
 - A page swap leaves out what only `autoInit` does. `disconnect` turns the per-action loading bar off and only `autoInit` turns it on. The swap copies `data-lvt-id` and no other wrapper attribute, so the first-load lock does not run for the new page.
 - `autoInit` connects the first `[data-lvt-id]` on the page and no other.

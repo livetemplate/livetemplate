@@ -26,6 +26,7 @@ import (
 	"time"
 
 	"github.com/livetemplate/livetemplate/internal/send"
+	"github.com/livetemplate/livetemplate/internal/session"
 )
 
 // phaseB chooses the lines of the table that Phase B of the plan M5b changes.
@@ -445,7 +446,7 @@ func (s *causeSocket) SetReadLimit(int64) {}
 func (s *causeSocket) add(message string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if message == string(pongMessage) {
+	if message == string(session.PongMessage) {
 		message = fmt.Sprint("pong after ", time.Since(s.since))
 	}
 	s.got = append(s.got, message)
@@ -1651,7 +1652,7 @@ func eachCause() []cause {
 		}, want: effects{
 			ran:   []string{"guard slow"},
 			page:  firstValues,
-			this:  []string{`reply to "slow" (n=7):`, changesInPhaseB("pong after 3.5s", "pong after 0s")},
+			this:  []string{`reply to "slow" (n=7):`, "pong after 0s"},
 			saved: []string{"stored=0 synced=0"},
 		}},
 		// One click waits in the channel and one in the reader, so the ping stays in the
@@ -1666,7 +1667,7 @@ func eachCause() []cause {
 			page: firstValues,
 			this: []string{
 				`reply to "slow" (n=7):`, `reply to "submit" (n=7):`, `reply to "submit" (n=7):`,
-				changesInPhaseB("", "pong after 1s"), changesInPhaseB("", "pong after 2s"), changesInPhaseB("", "pong after 3s"), "pong after 3.5s",
+				"pong after 1s", "pong after 2s", "pong after 3s", "pong after 3.5s",
 			},
 			saved: []string{"stored=0 synced=0"},
 		}},
@@ -1692,7 +1693,7 @@ func eachCause() []cause {
 		{rule: "m1", name: "rate limit for a ping", over: "socket", opts: oneMessage, before: showNameError, do: onSocket(ping()), want: effects{
 			page:   firstValues + " name=too short",
 			errors: "name: too short",
-			this:   []string{changesInPhaseB(`reply to "": `+tooMany, "pong after 0s")},
+			this:   []string{"pong after 0s"},
 		}},
 		{rule: "m2", name: "rate limit for a ping of more than 256 bytes", over: "socket", opts: oneMessage, before: showNameError, do: onSocket(ping() + strings.Repeat(" ", 256)), want: effects{
 			page:   firstValues + " name=too short",

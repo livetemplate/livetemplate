@@ -1,22 +1,25 @@
 package livetemplate
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"log/slog"
 	"net/http"
+	"time"
 
 	"github.com/livetemplate/livetemplate/internal/send"
 	"github.com/livetemplate/livetemplate/internal/session"
 	"github.com/livetemplate/livetemplate/internal/upload"
 	"github.com/livetemplate/livetemplate/pubsub"
-	"golang.org/x/time/rate"
 )
 
 // wsReadMessage carries data from the read goroutine to the event loop.
 type wsReadMessage struct {
 	data []byte
 	err  error
+	at   time.Time     // when the reader got it
+	held time.Duration // how long the message before it waited for the loop
 }
 
 // hijackerHint names the one way stdlib middleware breaks a LiveTemplate
@@ -47,8 +50,9 @@ type socket struct {
 	connSt         *connState
 	page           *Page
 	uploadRegistry uploadRegistry
-	limiter        *rate.Limiter // nil without a limit
-	pinged         bool
+	limit          *messageLimit      // nil without a limit
+	messages       chan wsReadMessage // from read to loop
+	pinged         bool               // only the reader uses it
 
 	undo []func() // what close must do, in the sequence of open
 }
@@ -85,6 +89,10 @@ func (s *socket) open(w http.ResponseWriter) bool {
 	if !ok {
 		return false
 	}
+	// The reader starts here, so that the browser also gets a pong while Mount runs.
+	s.limit = s.h.newMessageLimit()
+	s.messages = make(chan wsReadMessage, 1)
+	go s.read()
 	s.subscribe()
 
 	// Create connection state (messages are per-connection, not shared)
@@ -109,7 +117,6 @@ func (s *socket) open(w http.ResponseWriter) bool {
 	// and all of this connection's streams end with its event loop.
 	s.atClose(func() { stopStreams(s.connSt) })
 	startStreams(s.connSt, s.connection, lifecycleCtx.pendingStreamOps())
-	s.limiter = s.h.newMessageLimiter()
 	return true
 }
 
@@ -486,79 +493,144 @@ func (s *socket) sendFirstTree() bool {
 	return true
 }
 
-// newMessageLimiter creates the rate limiter of one connection (prevents DoS
-// attacks). It returns nil if the app set no limit.
-func (h *liveHandler) newMessageLimiter() *rate.Limiter {
-	if h.config.Template.config.MessageRateLimit <= 0 {
-		return nil
-	}
-	burst := h.config.Template.config.MessageRateBurst
-	if burst < 1 {
-		burst = 1
-	}
-	return rate.NewLimiter(rate.Limit(h.config.Template.config.MessageRateLimit), burst)
+// messageLimit is a token bucket for the messages of one browser (prevents DoS
+// attacks). While the reader waits for the loop, the network holds the messages,
+// and nobody knows when the browser sent them. In this time the bucket fills above
+// burst, so a slow action causes no refusal at a permitted speed. In each period, at
+// most burst plus the messages of the permitted rate pass.
+type messageLimit struct {
+	perSecond, burst, tokens float64
+	last                     time.Time // when the message before came
 }
 
-// read sends each message of the browser to readChan, until the connection ends.
-func (s *socket) read(readChan chan<- wsReadMessage) {
-	defer close(readChan)
+// newMessageLimit returns nil if the app set no limit.
+func (h *liveHandler) newMessageLimit() *messageLimit {
+	config := h.config.Template.config
+	if config.MessageRateLimit <= 0 {
+		return nil
+	}
+	burst := float64(max(config.MessageRateBurst, 1))
+	return &messageLimit{perSecond: config.MessageRateLimit, burst: burst, tokens: burst, last: time.Now()}
+}
+
+// came fills the bucket for the time since the message before. After one second in
+// which the reader got nothing, the network holds no message, and what is above
+// burst goes away.
+func (l *messageLimit) came(m wsReadMessage) {
+	reading := m.at.Sub(l.last) - m.held
+	l.last = m.at
+	l.tokens += m.held.Seconds() * l.perSecond
+	full := l.burst
+	if reading < time.Second {
+		full = max(full, l.tokens)
+	}
+	l.tokens = min(full, l.tokens+reading.Seconds()*l.perSecond)
+}
+
+func (l *messageLimit) allow() bool {
+	if l.tokens < 1 {
+		return false
+	}
+	l.tokens--
+	return true
+}
+
+// read answers the pings of the browser and gives each other message to the loop,
+// until the connection ends. It never waits for the browser to take a message.
+func (s *socket) read() {
+	defer close(s.messages)
+	var held time.Duration
 	for {
 		_, data, err := s.conn.ReadMessage()
-		// If both readChan and Done are ready, Go's select may pick Done,
-		// discarding the error. The event loop still exits via readChan close.
-		select {
-		case readChan <- wsReadMessage{data: data, err: err}:
-		case <-s.connection.Done():
+		if err == nil && s.ping(data) {
+			continue
+		}
+		m := wsReadMessage{data: data, err: err, at: time.Now(), held: held}
+		if !s.pass(m) || err != nil {
 			return
 		}
-		if err != nil {
-			return
+		held = time.Since(m.at)
+	}
+}
+
+// maxPing is the size of the largest ping that does not count for the rate limit.
+// The one of the client has 40 bytes.
+const maxPing = 256
+
+var pingName = []byte(actionPing)
+
+// ping answers a ping, and reports whether data is one.
+func (s *socket) ping(data []byte) bool {
+	if len(data) > maxPing || !bytes.Contains(data, pingName) {
+		return false
+	}
+	msg, err := parseActionFromWebSocket(data)
+	if err != nil || msg.Action != actionPing {
+		return false
+	}
+	if !s.pinged {
+		s.pinged = true
+		warnOfWire(msg.Data["wire"])
+	}
+	s.connection.Pong()
+	return true
+}
+
+// pass gives a message to the loop. While it waits for room, it cannot read a ping,
+// so it sends a pong each second. It returns false when the connection ended.
+func (s *socket) pass(m wsReadMessage) bool {
+	select {
+	case s.messages <- m:
+		return true
+	default:
+	}
+	var second <-chan time.Time
+	if m.err == nil {
+		ticker := time.NewTicker(time.Second)
+		defer ticker.Stop()
+		second = ticker.C
+	}
+	for {
+		select {
+		case s.messages <- m:
+			return true
+		case <-s.connection.Done():
+			return false
+		case <-second:
+			s.connection.Pong()
 		}
 	}
 }
 
 // loop runs the messages of the browser and the actions of the server, one at a
-// time, until the connection ends.
+// time, until the connection ends. Only this goroutine changes the state, so it
+// needs no lock.
+//
+// While it runs one, one message of the browser waits in s.messages and one in the
+// reader, and the network holds the rest. A longer queue makes nothing faster, and
+// it lets a browser fill the memory of the server.
 func (s *socket) loop() {
 	var reserve stackReserve
 	reserve.touch()
 
-	// Start the read goroutine: reads from WebSocket and sends to readChan.
-	// This decouples WebSocket reads from state mutations, allowing the event
-	// loop to also process broadcast dispatches via DispatchChan.
-	// Buffer of 1: deliberately serializes client messages with dispatch processing.
-	// During dispatch handling, read blocks after buffering one message.
-	// This bounds memory and ensures state mutations are strictly sequential.
-	// Tradeoff: slow dispatched actions (e.g., DB calls) pause client message processing.
-	//
-	// This size is intentionally fixed (there is no WithReadBufferSize option). A
-	// larger buffer would not improve latency or throughput even for bursty client
-	// input (rapid typing, autocomplete): the event loop still applies messages one
-	// at a time, so a deeper buffer only changes WHERE messages wait (this Go channel
-	// vs the OS socket buffer), not how fast they are processed. The send buffer
-	// (WithWebSocketBufferSize) is configurable because it addresses a different
-	// problem — slow clients on the write path.
-	readChan := make(chan wsReadMessage, 1)
-	go s.read(readChan)
-
-	// Event loop: processes both client messages (readChan) and
-	// broadcast action dispatches (DispatchChan) serially.
-	// All state mutations happen in this single goroutine — no mutex needed.
 	for {
 		select {
-		case rm, ok := <-readChan:
+		case m, ok := <-s.messages:
 			if !ok {
 				return
 			}
-			if rm.err != nil {
-				if WSIsUnexpectedCloseError(rm.err, WSCloseGoingAway, WSCloseAbnormalClosure) {
+			if m.err != nil {
+				if WSIsUnexpectedCloseError(m.err, WSCloseGoingAway, WSCloseAbnormalClosure) {
 					slog.Warn("WebSocket error",
 						slog.String("component", "live_handler"),
-						slog.Any("error", rm.err))
+						slog.Any("error", m.err))
 				}
 				return
 			}
-			if !s.message(rm.data) {
+			if s.limit != nil {
+				s.limit.came(m)
+			}
+			if !s.message(m.data) {
 				return
 			}
 
@@ -589,7 +661,7 @@ func (s *socket) message(data []byte) bool {
 
 	// Rate limiting check. The messages of an upload that the server
 	// accepted do not count: a dropped one would cut the file short.
-	if s.limiter != nil && !takeUploadMessage(data, s.uploadRegistry) && !s.limiter.Allow() {
+	if s.limit != nil && !takeUploadMessage(data, s.uploadRegistry) && !s.limit.allow() {
 		action, n := send.ReadActionHead(data)
 		if action != actionFull { // for this one the client asks again, and no form waits
 			action = ""
@@ -607,8 +679,8 @@ func (s *socket) message(data []byte) bool {
 		return true
 	}
 
-	if msg.Action == actionPing {
-		s.pong(msg)
+	if msg.Action == actionPing { // a large one, see maxPing
+		s.connection.Pong()
 		return true
 	}
 
@@ -630,27 +702,6 @@ func (s *socket) message(data []byte) bool {
 	}
 
 	return s.act(msg, data)
-}
-
-// pong is the liveness heartbeat: reply with a tiny pong and skip the whole
-// action/render pipeline. The client sends actionPing on a timer and
-// treats a missing pong as a dead/zombie socket → reconnect. It is cheap,
-// so it stays ahead of the upload/dispatch machinery.
-func (s *socket) pong(msg message) {
-	if !s.pinged {
-		s.pinged = true
-		warnOfWire(msg.Data["wire"])
-	}
-	if err := writeUpdateWebSocket(s.connection, pongMessage); err != nil {
-		// Debug, and the loop continues (act logs an Error and ends the loop):
-		// a failed send means Connection.Send already Close()d the conn
-		// internally (ErrClientTooSlow/ErrConnectionClosed), so the read side
-		// unwinds the loop on its own. A dropped pong is also self-correcting —
-		// the client's next tick reconnects.
-		slog.Debug("pong write failed",
-			slog.String("component", "live_handler"),
-			slog.Any("error", err))
-	}
 }
 
 // sendFullPage answers a browser that asks for the full page.

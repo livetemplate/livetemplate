@@ -125,10 +125,15 @@ Browser-level chromedp tests live in the lvt repo at `e2e/livetemplate_core_test
 `__ping__` is another reserved WebSocket-only action. A client sends
 `{action: "__ping__"}` and the server replies with exactly `{"pong":true}` —
 a bare liveness reply, **not** an `UpdateResponse` (no `tree`, no `meta`). The
-reply is short-circuited in the event loop *after* the message rate limiter but
-*before* the action/render pipeline, so a ping neither runs Mount/dispatch nor
-perturbs connection state, and a flood of pings is throttled like any other
-message.
+goroutine that reads the WebSocket sends it, so the pong also comes while an action
+or `Mount` runs. A ping runs no action and changes no state.
+
+If more than one message of the browser waits for a slow action, the server cannot
+read a ping. It then sends a pong each second without one.
+
+A ping does not count for `WithMessageRateLimit`. Many pings at once can get one
+pong. A ping of more than 256 bytes is handled as an action is: it waits for its turn,
+and it counts for the limit.
 
 It exists because browsers cannot send WebSocket ping *control frames* from JS,
 so a client that wants to detect a dead — or **zombie** (still reports `OPEN`

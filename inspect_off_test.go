@@ -232,7 +232,7 @@ func TestInspectRecordsUpdates(t *testing.T) {
 
 	// These get no record: a ping, and a message that is not JSON.
 	sendText(t, ws, `{"action":"__ping__"}`)
-	if f := waitFrame(t, frames); f != string(pongMessage) {
+	if f := waitFrame(t, frames); f != string(session.PongMessage) {
 		t.Fatalf("a ping gives %s", f)
 	}
 	sendText(t, ws, `{`)

@@ -1,6 +1,7 @@
 package livetemplate
 
 import (
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -63,34 +64,28 @@ func TestPingDoesNotPerturbConnection(t *testing.T) {
 	assertTreeSlot(t, "navigate after pings", resp, "0", "beta")
 }
 
-// TestPingIsSubjectToRateLimit pins that pings pass through the per-connection
-// message rate limiter — the `__ping__` short-circuit sits AFTER `limiter.Allow()`,
-// so a flood of pings is throttled like any other message and can't be used to
-// bypass the limit.
+// TestPingIsSubjectToRateLimit: a ping is no action, so 50 of them use no message
+// of the limit. A ping of more than 256 bytes counts, because core parses it.
 func TestPingIsSubjectToRateLimit(t *testing.T) {
-	// Burst 1: the first message is allowed, the second is throttled.
-	server, wsURL := setupNavigateTestServer(t, WithMessageRateLimit(1, 1))
+	server, wsURL := setupNavigateTestServer(t, WithMessageRateLimit(0.001, 1))
 	defer server.Close()
 	ws := connectWS(t, wsURL)
 	defer func() { _ = ws.Close() }()
+	large := map[string]any{"text": strings.Repeat(" ", maxPing)}
 
-	// Send both before reading so no token refills between them.
-	sendWSAction(t, ws, actionPing, nil)
-	sendWSAction(t, ws, actionPing, nil)
-
-	first := readWSUpdate(t, ws, 2*time.Second)
-	if pong, _ := first["pong"].(bool); !pong {
-		t.Fatalf("first ping should get a pong, got %#v", first)
+	for range 50 {
+		sendWSAction(t, ws, actionPing, nil)
+		if got := readWSUpdate(t, ws, 2*time.Second); got["pong"] != true {
+			t.Fatalf("a small ping gets %v, want a pong", got)
+		}
 	}
-
-	second := readWSUpdate(t, ws, 2*time.Second)
-	meta, ok := second["meta"].(map[string]interface{})
-	if !ok {
-		t.Fatalf("throttled ping should be an UpdateResponse with meta, got %#v", second)
+	sendWSAction(t, ws, actionPing, large)
+	if got := readWSUpdate(t, ws, 2*time.Second); got["pong"] != true {
+		t.Fatalf("the first large ping gets %v, want a pong", got)
 	}
-	errs, _ := meta["errors"].(map[string]interface{})
-	if _, limited := errs["_rate_limit"]; !limited {
-		t.Errorf("second ping should be rate-limited (meta.errors._rate_limit), got %#v", meta)
+	sendWSAction(t, ws, actionPing, large)
+	if got := fmt.Sprint(readWSUpdate(t, ws, 2*time.Second)); !strings.Contains(got, "_rate_limit") {
+		t.Errorf("the second large ping gets %s, want a refusal", got)
 	}
 }
 

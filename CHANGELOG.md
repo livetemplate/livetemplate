@@ -54,6 +54,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A slow action does not close the connection.** The answer to the ping of the client waited behind an action or a `Mount` that was still running. After some seconds, the client took the connection for dead and connected again. Now the pong comes at once. If several clicks wait for the action, the server sends a pong each second.
+- **Clicks during a slow action get no "Too many requests".** The clicks wait on the network and then arrive at one moment. The limit of `WithMessageRateLimit` counted them as a flood, also if the user clicked at a permitted speed. A real flood is still refused. The ping of the client does not count any more.
+- **The metric of the send buffer goes back to 0 when a write fails.** A message that came at this moment stayed in the metric.
 - **A choice of too many files gives a reason.** Over a WebSocket, core refused it without an answer. Now the answer has one error for all the files.
 - **`len (.lvt.Uploads "photo")` works on the first page.** `.lvt.Uploads` gave nil before the connection was open, so the page had status 500. Now it gives an empty list.
 - **Back shows the page, not JSON.** Without a WebSocket, the client asks the address of the page for JSON, and the browser could show this answer after Back. Each JSON answer now has `Cache-Control: no-store`, also when the app sets `Cache-Control` for its page. Each answer has `Vary: Accept`, so a page in a cache is not the answer to the client.

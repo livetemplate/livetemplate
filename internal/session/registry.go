@@ -55,6 +55,7 @@ type Connection struct {
 
 	// Async sending infrastructure
 	sendChan   chan *wsMessage // Buffered channel for queued messages
+	pong       chan struct{}   // Holds one mark: the pump writes a pong next
 	done       chan struct{}   // Signal for graceful shutdown
 	pumpExited chan struct{}   // Signals writePump has exited cleanly
 	doneOnce   sync.Once       // Closes done
@@ -276,6 +277,22 @@ func (c *Connection) Reply(messageType int, data []byte) error {
 	return c.queue(messageType, data, replyWait)
 }
 
+// PongMessage is the reply to a ping of the browser. The key `pong` at the top level
+// tells the client that it is no update.
+var PongMessage = []byte(`{"pong":true}`)
+
+var pongFrame = &wsMessage{messageType: 1, data: PongMessage} // 1 is a text message
+
+// Pong tells the browser that the connection works. It never waits and never
+// closes the connection, so the goroutine that reads can call it. It takes no
+// place in the send queue. Pongs that are not written yet become one.
+func (c *Connection) Pong() {
+	select {
+	case c.pong <- struct{}{}:
+	default:
+	}
+}
+
 func (c *Connection) queue(messageType int, data []byte, wait time.Duration) error {
 	// If channels not initialized, fall back to sync send (for tests)
 	if c.sendChan == nil {
@@ -335,6 +352,11 @@ func (c *Connection) queue(messageType int, data []byte, wait time.Duration) err
 	}
 	if c.metrics != nil {
 		c.metrics.WSAddBufferSize(1)
+	}
+	select {
+	case <-c.pumpExited: // it ended after the check above, and writes no more
+		c.drainSendChannel(false)
+	default:
 	}
 	return nil
 }
@@ -409,7 +431,10 @@ func (c *Connection) stop() { c.doneOnce.Do(func() { close(c.done) }) }
 // Ensures goroutines never leak via defer cleanup.
 func (c *Connection) writePump() {
 	defer func() {
+		c.drainSendChannel(false)
 		close(c.pumpExited) // Signal that writePump has exited
+		// A Send that did not see pumpExited put its message before this.
+		c.drainSendChannel(false)
 		if err := c.Close(); err != nil {
 			slog.Debug("connection close in writePump returned error",
 				slog.Any("error", err),
@@ -418,42 +443,45 @@ func (c *Connection) writePump() {
 	}()
 
 	for {
+		var msg *wsMessage
+		var err error
 		select {
-		case msg := <-c.sendChan:
-			// Skip write if connection is nil (for testing)
-			if c.Conn == nil {
-				continue
-			}
-
-			c.mu.Lock()
-			err := c.Conn.WriteMessage(msg.messageType, msg.data)
-			c.mu.Unlock()
-
-			if err != nil {
-				if c.metrics != nil {
-					c.metrics.WSWriteError()
-					c.metrics.WSAddBufferSize(-1)
-				}
-				c.stop()
-				c.drainSendChannel(false)
-				slog.Warn("WebSocket write failed, closing connection",
-					slog.Any("error", err),
-					slog.Int("message_type", msg.messageType),
-					slog.String("group_id", c.GroupID),
-					slog.String("user_id", c.UserID))
-				return
-			}
-
-			// Message sent successfully, decrement buffer size
+		case msg = <-c.sendChan:
+			err = c.write(msg)
 			if c.metrics != nil {
 				c.metrics.WSAddBufferSize(-1)
 			}
+		case <-c.pong:
+			msg = pongFrame
+			err = c.write(msg)
 		case <-c.done:
 			// Drain remaining messages before closing
 			c.drainSendChannel(true)
 			return
 		}
+		if err != nil {
+			if c.metrics != nil {
+				c.metrics.WSWriteError()
+			}
+			c.stop()
+			slog.Warn("WebSocket write failed, closing connection",
+				slog.Any("error", err),
+				slog.Int("message_type", msg.messageType),
+				slog.String("group_id", c.GroupID),
+				slog.String("user_id", c.UserID))
+			return
+		}
 	}
+}
+
+// write is only for the pump, because a WebSocket permits one writer.
+func (c *Connection) write(msg *wsMessage) error {
+	if c.Conn == nil { // in tests
+		return nil
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.Conn.WriteMessage(msg.messageType, msg.data)
 }
 
 // drainSendChannel takes the messages that are left out of the queue, and
@@ -462,11 +490,8 @@ func (c *Connection) drainSendChannel(write bool) {
 	for {
 		select {
 		case msg := <-c.sendChan:
-			// Skip write if connection is nil (for testing)
-			if write && c.Conn != nil {
-				c.mu.Lock()
-				_ = c.Conn.WriteMessage(msg.messageType, msg.data)
-				c.mu.Unlock()
+			if write {
+				_ = c.write(msg)
 			}
 			// Decrement buffer size metric for drained message
 			if c.metrics != nil {
@@ -557,6 +582,7 @@ func (r *ConnectionRegistry) Register(conn *Connection, bufferSize int) {
 	// Initialize async sending infrastructure
 	conn.sendChan = make(chan *wsMessage, bufferSize)
 	conn.done = make(chan struct{})
+	conn.pong = make(chan struct{}, 1)
 	conn.pumpExited = make(chan struct{})
 	conn.metrics = r.metrics // Set metrics from registry
 	dispatchBuf := r.dispatchBufferSize

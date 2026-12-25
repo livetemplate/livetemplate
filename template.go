@@ -615,9 +615,13 @@ func WithWebSocketCompression() Option {
 // Default: 10 messages/sec with burst of 20.
 // Set messagesPerSecond = 0 to disable rate limiting (not recommended for production).
 //
-// The messages of an accepted upload do not count, up to the number that a file
-// of the announced size needs. UploadConfig.MaxFileSize and MaxEntries limit the
-// files.
+// Messages that wait while an action runs are not refused for that: after a slow
+// action, the limit also permits what the browser could send in this time at
+// messagesPerSecond.
+//
+// The ping of the client does not count. The messages of an accepted upload do not
+// count, up to the number that a file of the announced size needs.
+// UploadConfig.MaxFileSize and MaxEntries limit the files.
 //
 // Example:
 //
