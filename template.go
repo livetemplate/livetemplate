@@ -166,6 +166,7 @@ type Config struct {
 	MaxConnectionsPerGroup int64                               // Maximum connections per group (0 = unlimited)
 	MessageRateLimit       float64                             // Messages per second per connection (0 = unlimited, default 10)
 	MessageRateBurst       int                                 // Burst capacity for rate limiting (default 20)
+	MaxMessageSize         int64                               // Largest message of a browser in bytes (0 = unlimited, default 1 MiB)
 	CookieMaxAge           time.Duration                       // Session cookie max age (default: 1 year)
 	UploadConfigs          map[string]uploadtypes.UploadConfig // Upload field configurations
 	UploadResolver         UploadResolver                      // Adjusts declared upload limits per connection (WithUploadResolver)
@@ -693,6 +694,19 @@ func WithMessageRateLimit(messagesPerSecond float64, burstCapacity int) Option {
 	}
 }
 
+// WithMaxMessageSize sets the size in bytes of the largest message that a browser
+// can send: an action with its form values, over the WebSocket or as JSON over
+// HTTP. Without a limit, one visitor can fill the memory of the server.
+//
+// Default: 1 MiB. 0 means unlimited. A larger message ends the connection with the
+// close code 1009, or gets the status 413 over HTTP. A chunk of an upload always
+// fits: if UploadConfig.ChunkSize needs more, the limit of the WebSocket goes up.
+func WithMaxMessageSize(bytes int64) Option {
+	return func(c *Config) {
+		c.MaxMessageSize = bytes
+	}
+}
+
 // WithCookieMaxAge sets the maximum age for session cookies.
 //
 // The cookie is used to maintain anonymous user sessions across page reloads.
@@ -1139,6 +1153,7 @@ func New(name string, opts ...Option) (*Template, error) {
 		Authenticator:          &AnonymousAuthenticator{},  // Default: browser-based session grouping
 		MessageRateLimit:       10.0,                       // Default: 10 messages/sec
 		MessageRateBurst:       20,                         // Default: burst of 20
+		MaxMessageSize:         1 << 20,                    // Default: 1 MiB
 		CookieMaxAge:           365 * 24 * time.Hour,       // Default: 1 year
 		WebSocketBufferSize:    defaultWebSocketBufferSize, // Override via WithWebSocketBufferSize or EnvConfig
 		ProgressiveEnhancement: true,                       // Default: enabled for non-JS form support

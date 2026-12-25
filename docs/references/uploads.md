@@ -537,6 +537,8 @@ The server sends the value to the client as `chunk_size`, in bytes, in its reply
 
 When `ChunkSize` is 0 the reply has no `chunk_size` and the client uses its own default. A client older than the one that reads `chunk_size` ignores the field and keeps sending 256KB chunks.
 
+A larger `ChunkSize` also raises the limit of `WithMaxMessageSize` for the WebSocket, so that each chunk fits.
+
 - Smaller chunks = more overhead, better progress granularity
 - Larger chunks = less overhead, coarser progress updates
 

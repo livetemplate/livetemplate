@@ -2,8 +2,11 @@ package livetemplate
 
 import (
 	"errors"
+	"fmt"
+	"io"
 	"net/http"
 	"sync"
+	"time"
 
 	"github.com/gorilla/websocket"
 )
@@ -108,13 +111,31 @@ func (g *GorillaUpgrader) setManagedCheckOrigin(fn func(*http.Request) bool) {
 
 // gorillaConn wraps gorilla's *websocket.Conn to implement WSConn.
 type gorillaConn struct {
-	conn *websocket.Conn
+	conn      *websocket.Conn
+	readLimit int64
 }
 
+// SetReadLimit sets the largest message that ReadMessage accepts. 0 = no limit.
+// gorilla's own limit counts compressed bytes, so a small message could still
+// fill the memory.
+func (c *gorillaConn) SetReadLimit(limit int64) { c.readLimit = limit }
+
 func (c *gorillaConn) ReadMessage() (int, []byte, error) {
-	messageType, data, err := c.conn.ReadMessage()
+	messageType, r, err := c.conn.NextReader()
+	if err != nil {
+		return messageType, nil, convertGorillaError(err)
+	}
+	if c.readLimit > 0 {
+		r = io.LimitReader(r, c.readLimit+1)
+	}
+	data, err := io.ReadAll(r)
 	if err != nil {
 		return messageType, data, convertGorillaError(err)
+	}
+	if c.readLimit > 0 && int64(len(data)) > c.readLimit {
+		tooBig := &WSCloseError{Code: WSCloseMessageTooBig, Text: fmt.Sprintf("message over %d bytes", c.readLimit)}
+		_ = c.conn.WriteControl(websocket.CloseMessage, WSFormatCloseMessage(tooBig.Code, tooBig.Text), time.Now().Add(time.Second))
+		return messageType, nil, tooBig
 	}
 	return messageType, data, nil
 }

@@ -17,6 +17,12 @@ import (
 //
 // Close can be called while WriteMessage runs, and must end that write. Without
 // this, a browser that takes no more bytes keeps its connection open.
+//
+// Give the implementation a method SetReadLimit(limit int64) too. Core calls it
+// before the first ReadMessage, with the largest message in bytes that a browser can
+// send. ReadMessage must not keep more than this in memory, and must count the
+// bytes after decompression. For a larger message it returns a *WSCloseError with
+// the code WSCloseMessageTooBig.
 type WSConn interface {
 	ReadMessage() (messageType int, p []byte, err error)
 	WriteMessage(messageType int, data []byte) error
@@ -53,6 +59,7 @@ const (
 	WSCloseGoingAway       = 1001
 	WSCloseProtocolError   = 1002
 	WSCloseAbnormalClosure = 1006
+	WSCloseMessageTooBig   = 1009
 	WSCloseServiceRestart  = 1012
 
 	// WSCloseByServer is the close code LiveHandler.Close sends: the
@@ -82,6 +89,8 @@ func WSCloseStatusText(code int) string {
 		return "protocol error"
 	case WSCloseAbnormalClosure:
 		return "abnormal closure"
+	case WSCloseMessageTooBig:
+		return "message too big"
 	case WSCloseServiceRestart:
 		return "service restart"
 	default:

@@ -666,6 +666,7 @@ Options passed to `New()`:
 | `WithWebSocketBufferSize` | `(size int)` | WebSocket send buffer size |
 | `WithLoadingDisabled` | `()` | Disable loading indicator |
 | `WithMessageRateLimit` | `(messagesPerSecond float64, burstCapacity int)` | WebSocket rate limiting |
+| `WithMaxMessageSize` | `(bytes int64)` | Largest message of a browser, over the WebSocket or as JSON over HTTP (default 1 MiB, 0 = unlimited) |
 | `WithCookieMaxAge` | `(maxAge time.Duration)` | Session cookie max age |
 | `WithUpgrader` | `(upgrader *websocket.Upgrader)` | Custom WebSocket upgrader |
 | `WithParseFiles` | `(files ...string)` | Explicit template files |
