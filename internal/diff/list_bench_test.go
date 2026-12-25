@@ -20,7 +20,7 @@ func createTreeNodeRangeTree(rows int) *build.TreeNode {
 		n := strconv.Itoa(i)
 		items[i] = &build.TreeNode{Dynamics: []interface{}{"item-" + n, "Item " + n, "active"}}
 	}
-	return &build.TreeNode{Range: &build.RangeData{Items: items, Statics: []string{`<li data-key="`, `">`, ` - `, `</li>`}}}
+	return &build.TreeNode{Range: keyedRange([]string{`<li data-key="`, `">`, ` - `, `</li>`}, items...)}
 }
 
 func listPage(list *build.TreeNode) *build.TreeNode {

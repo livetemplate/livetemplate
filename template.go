@@ -1170,6 +1170,11 @@ func (t *Template) compile(components, page []parse.Source, funcs template.FuncM
 		return err
 	}
 	t.program = program
+	for _, list := range program.Keyless {
+		slog.Warn("The rows of a list have no key, so a changed row goes to the browser in full and can lose its focus and its state there. "+
+			"Use data-key, or else id, on the first tag of the row, with the value in double quotes",
+			slog.String("list", list.Place.String()), slog.String("not_a_key", list.Attribute))
+	}
 	if t.config.Inspect != nil {
 		t.recordCompile(slices.Concat(components, page), program.Rules)
 	}

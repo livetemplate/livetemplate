@@ -110,7 +110,7 @@ func TestExtraRules(t *testing.T) {
 		{"a hash", list, state{A: rows("a", "b")}, state{A: on}, "j1"},
 		{"a repeated key", list, state{A: rows("a", "b")}, state{A: rows("a", "b", "b")}, "x5"},
 		{"four places", list, state{A: rows("a", "b", "c", "d")}, state{A: rows("1", "a", "2", "b", "3", "c", "4", "d")}, "x6"},
-		{"a list in a row", deep, state{A: sub("a", "b", "c", "d")}, state{A: sub("1", "a", "2", "b", "3", "c", "4", "d")}, "x8"},
+		{"a list in a row", deep, state{A: sub("a", "b", "c", "d")}, state{A: sub("1", "a", "2", "b", "3", "c", "4", "d")}, "x6"},
 		{"another list", `<ul>{{if .On}}{{range .A}}<li data-key="{{.ID}}">{{.Text}}</li>{{end}}{{else}}{{range .A}}<b data-key="{{.ID}}">{{.Text}}</b>{{end}}{{end}}</ul>`, state{A: rows("a")}, state{On: true, A: rows("a")}, "x2"},
 		{"only new values", list, state{A: rows("a")}, state{A: rows("a", "b")}, ""},
 		{"a hash in a list in a row", `<ul>{{range .A}}<li data-key="{{.ID}}"><ol>{{range .Sub}}<li data-key="{{.ID}}">{{if .On}}<b>{{.Text}}</b>{{else}}<i>{{.Text}}</i>{{end}}</li>{{end}}</ol></li>{{end}}</ul>`,
@@ -133,7 +133,7 @@ func TestExtraRules(t *testing.T) {
 		reasons := map[string]string{
 			"c5": "Diff sends this part of the page with all its values. ", "c8": "The two texts differ only in bytes that are not UTF-8, and a message cannot have them. ",
 			"j1": "Another part of the template shows in the row, and Diff sends this part with all its values. ",
-			"x2": "Diff sends the full list. ", "x5": "Diff sends the full list. ", "x6": "Diff sends the full list. ", "x8": "Diff sends the full list. ",
+			"x2": "Diff sends the full list. ", "x5": "Diff sends the full list. ", "x6": "Diff sends the full list. ",
 		}
 		if e := r.Extra.Value; e != nil && (!strings.HasPrefix(e.Because, strings.TrimSpace(reasons[c.want])) || c.want[0] == 'x' && e.Because == strings.TrimSpace(reasons[c.want]) || e.Code.File == "") {
 			t.Errorf("%s: the reason is %+v", c.name, e)

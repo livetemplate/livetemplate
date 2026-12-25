@@ -165,12 +165,12 @@ func TestCompareManyPlaces(t *testing.T) {
 		if full := strings.HasPrefix(got, `{"0":{"d":[`); full != c.full {
 			t.Errorf("%d new rows in each of %d places: the full list is sent: %v, want %v", c.each, c.places, full, c.full)
 		}
-		// The same change in the list of a row: an update of the row cannot
-		// carry a full list, so the outer list goes in full too.
+		// The same change in the list of a row: the update of the row has the
+		// full inner list, and the other rows stay.
 		row := func(l []todo) page { return page{List: []todo{{ID: "x", Tags: l}, {ID: "y"}}} }
 		got = changes(t, nested, row(old), row(between(c.places, c.each)), true)
-		if full := strings.HasPrefix(got, `{"0":{"d":[`); full != c.full {
-			t.Errorf("%d new rows in each of %d places of an inner list: the outer list is sent in full: %v, want %v", c.each, c.places, full, c.full)
+		if full := strings.HasPrefix(got, `{"0":[["u","x",{"2":{"d":[`); full != c.full || !strings.HasPrefix(got, `{"0":[["u","x",{`) {
+			t.Errorf("%d new rows in each of %d places of an inner list: the inner list is sent in full: %v, want %v. The message is %s", c.each, c.places, full, c.full, got)
 		}
 	}
 }
@@ -181,7 +181,7 @@ func TestCompareManyPlaces(t *testing.T) {
 func TestShrunkListIsNotEmpty(t *testing.T) {
 	list := func(rows ...interface{}) *TreeNode {
 		n := build.NewTreeNodeWithStatics([]string{"<ul>", "</ul>"})
-		n.Range = build.NewRangeData(rows, []string{`<li data-key="`, `">`, "</li>"})
+		n.Range = keyedRange([]string{`<li data-key="`, `">`, "</li>"}, rows...)
 		n.Metadata = build.NewTreeMetadata("0")
 		return n
 	}

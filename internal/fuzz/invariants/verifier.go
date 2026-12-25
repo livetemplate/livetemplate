@@ -6,7 +6,6 @@ import (
 
 	"github.com/livetemplate/livetemplate/internal/build"
 	"github.com/livetemplate/livetemplate/internal/fuzz/mutations"
-	"github.com/livetemplate/livetemplate/internal/keys"
 )
 
 // Violation records a failed invariant check with context for debugging.
@@ -286,9 +285,8 @@ func buildIDKeyMap(rangeData *build.RangeData) map[string]string {
 		return idToKey
 	}
 
-	for _, item := range rangeData.Items {
-		id := extractItemID(item)
-		key := extractKey(item, rangeData.Statics)
+	for i, item := range rangeData.Items {
+		id, key := extractItemID(item), rangeData.Keys[i]
 		if id != "" && key != "" {
 			idToKey[id] = key
 		}
@@ -324,24 +322,6 @@ func extractItemID(item any) string {
 		}
 	}
 	return ""
-}
-
-// extractKey returns the key of a row: the key that Build made, the value of the
-// key attribute, or a hash of the values.
-func extractKey(item any, statics []string) string {
-	row, ok := item.(*build.TreeNode)
-	if !ok {
-		return ""
-	}
-	if row.AutoKey != "" {
-		return row.AutoKey
-	}
-	if slot, _, ok := keys.FindKeyAttr(statics); ok {
-		if key, ok := row.Dynamics[slot].(string); ok {
-			return key
-		}
-	}
-	return keys.GenerateItemHashFromSlice(row.Dynamics)
 }
 
 func copyMutations(ms []mutations.Mutation) []mutations.Mutation {

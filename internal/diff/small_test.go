@@ -111,8 +111,7 @@ func TestSmallIsAsFull(t *testing.T) {
 }
 
 func repeatedKey(list *RangeData) bool {
-	keys := rowKeys(list.Items, keyPosition(list.Statics))
-	return len(placeOf(keys)) < len(keys)
+	return len(placeOf(list.Keys)) < len(list.Keys)
 }
 
 // smallList is the server copy of the list of a page.
@@ -144,7 +143,9 @@ func TestSameKeyOtherRow(t *testing.T) {
 			t.Fatalf("%s: want one hash of each row, got %+v", name, list.StreamState)
 		}
 		next := buildTree(t, page1, page{List: []todo{first, rows[1]}})
-		next.Dynamics[0].(*TreeNode).Range.Items[1].(*TreeNode).AutoKey = list.StreamState.Keys[1]
+		nextList := next.Dynamics[0].(*TreeNode).Range
+		nextList.Keys[1] = list.StreamState.Keys[1]
+		nextList.Items[1].(*TreeNode).AutoKey = nextList.Keys[1]
 		rec := &Recorder{}
 		got, err := json.Marshal(Compare(old, next, rec))
 		if err != nil {

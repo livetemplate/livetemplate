@@ -1282,16 +1282,16 @@ func TestIDKeyDetection(t *testing.T) {
 			description:   "Should detect data-key attribute at position 0",
 		},
 		{
-			name:          "key attribute",
-			template:      `{{range .Items}}<span key="{{.ItemID}}">{{.Text}}</span>{{end}}`,
-			expectedIDKey: "0",
-			description:   "Should detect key attribute at position 0",
+			name:          "data-key wins over id",
+			template:      `{{range .Items}}<p id="{{.ID}}" data-key="{{.UID}}">{{.Content}}</p>{{end}}`,
+			expectedIDKey: "1",
+			description:   "Should prefer data-key to an id before it",
 		},
 		{
-			name:          "data-lvt-key attribute",
-			template:      `{{range .Items}}<p data-lvt-key="{{.UID}}">{{.Content}}</p>{{end}}`,
-			expectedIDKey: "0",
-			description:   "Should detect data-lvt-key attribute at position 0",
+			name:          "another attribute",
+			template:      `{{range .Items}}<span data-user-id="{{.ItemID}}">{{.Text}}</span>{{end}}`,
+			expectedIDKey: "_k",
+			description:   "Should not take another attribute for a key",
 		},
 		{
 			name:          "ID at second position",
@@ -1548,7 +1548,7 @@ func FuzzUserJourneys(f *testing.F) {
 	{{end}}
 	<ul>
 	{{range .Items}}
-		<li data-id="{{.ID}}">
+		<li data-key="{{.ID}}">
 			{{.Text}}
 			{{if .Complete}}✓{{else}}○{{end}}
 			Priority: {{.Priority}}
@@ -1640,7 +1640,7 @@ func TestSpecificationCompliance(t *testing.T) {
 			// The first row brings the HTML of the rows. After that, no message
 			// repeats it.
 			name:     "todo_journey",
-			template: `<h1>{{.Title}}</h1>{{.Count}}{{if .ShowMenu}}<form>Add</form>{{end}}<ul>{{range .Items}}<li class="{{if .Complete}}done{{end}}" data-id="{{.ID}}">{{.Text}}{{if .Complete}}<b>ok</b>{{end}}</li>{{end}}</ul>`,
+			template: `<h1>{{.Title}}</h1>{{.Count}}{{if .ShowMenu}}<form>Add</form>{{end}}<ul>{{range .Items}}<li class="{{if .Complete}}done{{end}}" data-key="{{.ID}}">{{.Text}}{{if .Complete}}<b>ok</b>{{end}}</li>{{end}}</ul>`,
 			states: []AppState{
 				{Title: "T", ShowMenu: true},
 				{Title: "T", ShowMenu: true, Count: 1, Items: []Item{first}},
@@ -1650,7 +1650,7 @@ func TestSpecificationCompliance(t *testing.T) {
 			},
 			want: []string{
 				`{"0":"T","1":"0","2":{"s":["<form>Add</form>"]},"3":{"d":[],"s":[""]},"s":["<h1>","</h1>","","<ul>","</ul>"]}`,
-				`{"1":"1","3":[["a",[{"0":"","1":"1","2":"First","3":""}],["<li class=\"","\" data-id=\"","\">","","</li>"],{"idKey":"1"}]]}`,
+				`{"1":"1","3":[["a",[{"0":"","1":"1","2":"First","3":""}],["<li class=\"","\" data-key=\"","\">","","</li>"],{"idKey":"1"}]]}`,
 				`{"3":[["u","1",{"0":{"s":["done"]},"3":{"s":["<b>ok</b>"]}}]]}`,
 				`{"1":"3","3":[["a",[{"0":"","1":"2","2":"Second","3":""},{"0":"","1":"3","2":"Third","3":""}]]]}`,
 				`{"2":""}`,
@@ -1907,7 +1907,7 @@ func TestComplexScenarios(t *testing.T) {
 		</section>
 
 		{{range .Items}}
-		<article data-id="{{.ID}}" class="{{if .Complete}}done{{end}}">
+		<article data-key="{{.ID}}" class="{{if .Complete}}done{{end}}">
 			<h3>{{.Text}}</h3>
 			{{if .Tags}}
 				<div class="tags">

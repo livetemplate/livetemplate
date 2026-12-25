@@ -31,8 +31,6 @@ func DefaultTemplateConfig() TemplateConfig {
 		KeyAttributes: []string{
 			`id="{{.ID}}"`,
 			`data-key="{{.ID}}"`,
-			`key="{{.ID}}"`,
-			`data-lvt-key="{{.ID}}"`,
 		},
 	}
 }

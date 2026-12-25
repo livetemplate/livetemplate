@@ -134,12 +134,6 @@ func (r *Recorder) fullList(rule *Rule, oldNode, newNode *TreeNode, before mark)
 		}
 	case FullPlaces:
 		why = "New rows are in " + strconv.Itoa(newList(oldNode.Range, newNode.Range).insertPlaces()) + " places."
-	case FullInRow:
-		for _, d := range r.Decisions[before.decisions:] {
-			if d.Rule.ID[0] == 'x' && d.Rule != ListsChanges {
-				why = "The list at " + d.At + " must go in full: " + strings.TrimSuffix(lower(d.Because), ".") + "."
-			}
-		}
 	}
 	r.Decisions, r.LeftOut = r.Decisions[:before.decisions], before.leftOut
 	r.add(rule, true, false, why)
@@ -219,7 +213,7 @@ func (l *list) changed(key string) bool {
 		if s.Exemplar != nil && !sameHTML(s.Exemplar, row) {
 			return true
 		}
-		return !slices.Equal(appendHashes(nil, s, row, textKeySlot(l.new.Statics, l.keySlot)), hashesOf(s, oldAt))
+		return !slices.Equal(appendHashes(nil, s, row, l.new.KeySlot), hashesOf(s, oldAt))
 	}
 	return !TreeNodeEqual(l.old.Items[oldAt].(*TreeNode), row)
 }

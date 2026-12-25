@@ -815,7 +815,7 @@ func TestRulesReached(t *testing.T) {
 		}
 	}
 	t.Logf("%d of %d rules", len(reached), total)
-	if len(reached) != 45 || total != 113 {
-		t.Errorf("the five updates get to %d of %d rules, want 45 of 113", len(reached), total)
+	if len(reached) != 45 || total != 112 {
+		t.Errorf("the five updates get to %d of %d rules, want 45 of 112", len(reached), total)
 	}
 }

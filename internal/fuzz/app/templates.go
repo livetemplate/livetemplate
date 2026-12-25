@@ -119,7 +119,7 @@ const ModalTemplate = `<div class="modal-container">
     {{if .HasOpenModal}}
     <div class="modal-backdrop">
         {{range .Modals}}
-            <div data-modal-id="{{.ID}}" class="modal-wrapper">
+            <div data-key="{{.ID}}" class="modal-wrapper">
             {{if .IsOpen}}
             <div class="modal priority-{{.Priority}}">
                 <h2>{{.Title}}</h2>

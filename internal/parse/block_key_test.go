@@ -19,11 +19,11 @@ func keyedChild() *TreeNode {
 func TestWrappedItemKeyNeedsBlock(t *testing.T) {
 	row := NewTreeNodeWithStatics(defaultFieldStatics)
 	row.AddDynamic(keyedChild())
-	if key, ok := wrappedItemKey(row); ok {
+	if key, ok := new(keyAttr).wrappedItemKey(row); ok {
 		t.Errorf("a row without a block has the key %q", key)
 	}
 	row.Block = true
-	if key, ok := wrappedItemKey(row); !ok || key != "/a.go" {
+	if key, ok := new(keyAttr).wrappedItemKey(row); !ok || key != "/a.go" {
 		t.Errorf("a row with a block has the key %q, %v", key, ok)
 	}
 }

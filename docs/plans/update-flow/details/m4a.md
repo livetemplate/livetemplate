@@ -6,12 +6,12 @@ A line is one row of the [contract](m0b.md#contract). A push is an update that n
 
 ## State
 
-Done: the audit of the brief, with trials in copies of core and the client, and a second agent that tried to refute the results (2026-12-24). The owner agreed to decisions 1, 2, 5, 6, 8, 12 and 18 on 2026-12-24. Phase A is done (2026-12-24). Next: Phase B.
+Done: the audit of the brief, with trials in copies of core and the client, and a second agent that tried to refute the results (2026-12-24). The owner agreed to decisions 1, 2, 5, 6, 8, 12 and 18 on 2026-12-24. Phase A is done (2026-12-24), and Phase B (2026-12-25). Next: Phase C.
 
 | Phase | What | Repos | Lines | Status |
 |---|---|---|---|---|
 | A | Delete what nothing uses | client, core, lvt, docs | 0 | ☑ |
-| B | One list of key attributes, and rule `x8` goes | core, client, lvt, docs | 0 | ☐ |
+| B | One list of key attributes, and rule `x8` goes | core, client, lvt, docs | 0 | ☑ |
 | C | Decode: one function reads each message | client, core | 2 | ☐ |
 | D | Merge gives a new tree, and a failed update asks for the full tree | client, core | 4 | ☐ |
 | E | The attributes of `<html>` and `<body>` | core, client, docs | 0 | ☐ |
@@ -42,6 +42,8 @@ At the end 40 of 52 lines are green. Work is on local branches `m4a`, which star
 
 6. The key of a row comes from `data-key`, and else from `id`. The name must be exact, the value must have an action in it, and the attribute must be on the first tag of the row. Core and the client have the same list, and a test compares them. `data-lvt-key` goes too. A template with another key attribute moves to `data-key`, and names that only end with one of the old names count as other.
    - In the client, `id` is a key only for the rows of a list. Render knows the rows, so it remembers their ids. An element outside a list pairs as today. Otherwise, an element whose `id` changes is made again, and the text in it goes away. A trial of this rule passes all tests of the client but one, which is about `data-lvt-key`
+   - The build found two more parts of this rule. A row by `id` and a row by `data-key` with the same value have different keys, because two lists of one page can show the same items. An `<option>` has the key of its row in its own key, so it does not move to the select of another row
+   - A row whose `id` changes while the user types in it is made again, and the text goes. Before, the browser paired such a row by its position. The docs say to use a `data-key` that does not change
    - alternative: only `data-key` | because: one list in the docs has only an `id`
    - alternative: the client accepts all eight names of core | because: a button with `data-id` in a row would become a row key, and an attribute that is not unique can win over `data-key`
 7. Core makes the key of a row one time, in Build. Diff and Retain read it from the list.
@@ -63,9 +65,10 @@ At the end 40 of 52 lines are green. Work is on local branches `m4a`, which star
 
 **Merge (Phase D)**
 
-13. Merge returns a new tree, and shares each node that did not change. It changes neither the message nor the old tree, and the state that `TreeRenderer` has beside the tree follows the same rule. The row path and the fallbacks get the new tree as an argument, because they read the stored tree today. The client stores the new tree when the page changed, when nothing had to change, and when rule `z2` puts the change off. It does not store it after an error.
+13. Merge returns a new tree, and shares each node that did not change. It changes neither the message nor the old tree, and the state that `TreeRenderer` has beside the tree follows the same rule. The row path and the fallbacks get the new tree as an argument, because they read the stored tree today. `state/merge.ts` returns the new tree, whether it changed, and for each changed list the old list and the old place of each row. The client stores the new tree when the page changed, when nothing had to change, and when rule `z2` puts the change off. It does not store it after an error.
+    - The old places have no user in M4a. Render in M4b needs them, and `merge.ts` is then written one time. A trial of M4b ran the row path of today on this form, and all saved updates passed
     - alternative: a copy of the full tree before each update | because: that costs more on a page with 10,000 rows
-    - because: a trial of the audit shares 9,999 of 10,000 rows. It still changes the message, and it accepts an unknown change without an error, so decisions 13 and 14 need more than the trial
+    - because: a trial of the audit shares 9,999 of 10,000 rows. It still changes the message. It also accepts an unknown change, list changes for a slot without a list, and an insert after an unknown key, all without an error. So decisions 13 and 14 need more than the trial
 14. An unknown change, or a change to a list that the client does not have, is an error of Merge.
     - alternative: a warning in the log, as today | because: the page would then stay wrong without a sign
 15. After an error in Merge, Render or Patch, the client asks for the full tree one time. Over the WebSocket it sends `__full__`. The server forgets its copies of this page, also the one for HTTP, and answers with the state that it has. This does not clear the errors of the form. Over HTTP the client makes a GET for JSON, which runs Mount as a reload does. `updateDOM` returns `ok` beside the rules that it returns since M2, so tinkerdown can ask through its own connection.
@@ -146,16 +149,22 @@ Each phase starts with its audit, and changes this plan before the code.
 
 **Acceptance**
 
-- [ ] `/simplify` on the diff.
-- [ ] A test in core and a test in the client read the same saved list of key attributes. Each fails when one side changes.
-- [ ] In a browser: the user types in row one of a list with `id` as its key, and a new row comes on top. The text stays in its row. The test fails before the change.
-- [ ] In a browser: an `<input>` outside a list has the focus and text, and its `id` changes. The element and the text stay.
-- [ ] `TestKeyAttributes` (new): a row that starts with text, with a comment or with `{{if}}`, a fixed `id`, and `data-testid` before `data-key`. One changed text in 1,000 rows costs less than 200 bytes.
-- [ ] `git grep -n 'keyPosition\|rowKey' internal/diff` finds nothing: Diff reads the key from the list.
-- [ ] `TestApplyRandom` and `TestFuzzUpdateParity` first make lists inside rows that go in full. They pass with `-rapid.checks=5000` and two seeds, before and after rule `x8` goes.
-- [ ] `git grep -wE '"x8"|holdsHTML'` finds nothing in the Go code and in `stages.json`.
-- [ ] `TestOldKeyAttribute` (new): `New` gives no error for a template with an old key attribute, with a name such as `data-user-id`, or with a key without double quotes. The log has one warning with the file and the line.
-- [ ] The Chrome suites of docs and lvt pass. Do not wait for Phase F, because a key changes how a page is compared.
+- [x] `/simplify` on the diff. Four reviewers read the diff, and their confirmed findings are repaired. The key stays in two places: the list that Build makes and the list that Retain stores.
+- [x] A test in core and a test in the client read the same saved list of key attributes. Each fails when one side changes.
+- [x] In a browser: the user types in row one of a list with `id` as its key, and a new row comes on top. The text stays in its row. `TestRowIDsInChrome` has six lists of this kind, and all six fail with the client of Phase A.
+- [x] In a browser: an `<input>` outside a list has the focus and text, and its `id` changes. The element and the text stay.
+- [x] `TestKeyAttributes` (new): a row that starts with text, with a comment or with `{{if}}`, a fixed `id`, and `data-testid` before `data-key`. One changed text in 1,000 rows costs less than 200 bytes.
+- [x] `git grep -n 'keyPosition\|rowKey' internal/diff` finds nothing: Diff reads the key from the list.
+- [x] `TestApplyRandom` and `TestFuzzUpdateParity` first make lists inside rows that go in full. They pass with `-rapid.checks=5000` and the seeds 11 and 22, before and after rule `x8` goes.
+- [x] `git grep -wE '"x8"|holdsHTML'` finds nothing in the Go code and in `stages.json`.
+- [x] `TestOldKeyAttribute` (new): `New` gives no error for a template with an old key attribute, with a name such as `data-user-id`, or with a key without double quotes. The log has one warning with the file and the line.
+- [x] The Chrome suites of docs and lvt pass. Do not wait for Phase F, because a key changes how a page is compared.
+
+**Learn**
+
+- A client that remembers the ids of the rows must do this only when it applies the tree. When an update waits for a hidden tab or for the user, the page still has the old rows.
+- One list can have its key attribute in different places, when the row starts with an `{{if}}`. So the client looks for it in each row, and core looks for it in each shape of the row.
+- A planted fault names a line of the source. When that line changes, the test plants nothing and fails. The commit hook does not run this test, so run `e2e/inspect` also after a change that keeps all messages.
 
 ### Phase C: Decode
 
@@ -223,6 +232,8 @@ Core accepts the rules of Decode and Merge from the browser first. Otherwise `in
 - Text in a field can still go away when an update replaces its element. M4b owns this.
 - The number arrives with the first ping, after 20 seconds. The server does not see the version of a client that leaves before, that has no ping, or that uses HTTP. The console of the browser shows the warning at once.
 - A theme that a script in `<head>` sets before the client starts can go away after a link, because the client takes it for the server's.
+- Two lists with `data-key` and the same values can lose an input when one of them appears before the other. This is an older fault, and the pairing of M4b must repair it. Its proof is a list of links that appears before a list of cards with inputs.
+- After `class="a{{if .B}} b"{{else}}"{{end}}`, core finds no key attribute, because the quote closes in a block. `New` writes the warning.
 - A row without an end tag goes in the wrong place when text follows the list. M4b owns this, because Render changes there.
 
 ## Contract

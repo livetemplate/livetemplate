@@ -27,6 +27,8 @@ type Program struct {
 	Title bool       // updates can change the <title>
 	Rules []Decision // the rules of Compile, with Options.Record
 
+	Keyless []Keyless // the lists whose rows only seem to have a key
+
 	name     string
 	root     define
 	plain    *page    // the page for a state without a method that it names
@@ -50,6 +52,7 @@ type page struct {
 	texts    map[*byte]*text // each text of the live part, by the address of its bytes
 	maxDepth int
 	rule     Decision // the rule that chose the live part
+	keyless  []Keyless
 }
 
 // Options are what Compile needs besides the files.
@@ -100,7 +103,12 @@ type shape struct {
 	list    bool      // the body is one {{range}} and nothing else
 	stops   bool      // a {{break}} or {{continue}} in it can end the row
 	from    []*Origin // of each slot; nil ones without Options.Record
+	nodes   []nodeSlot
 }
+
+// nodeSlot is a slot with a node in it. It holds one of the bodies, or the list
+// of a {{range}} if there are none.
+type nodeSlot struct{ bodies []*shape }
 
 func (s *shape) slots() int { return len(s.statics) - 1 }
 
@@ -138,7 +146,7 @@ func compile(name string, parts, files []Source, opts Options) (*Program, error)
 	if err != nil {
 		return nil, err
 	}
-	p.plain, p.names, p.Title = page, slices.Sorted(maps.Keys(text.names)), page.title
+	p.plain, p.names, p.Title, p.Keyless = page, slices.Sorted(maps.Keys(text.names)), page.title, page.keyless
 	if opts.Record {
 		p.Rules = append([]Decision{c.chose, page.rule}, text.calls...)
 	}
@@ -252,13 +260,14 @@ func (p *Program) compileFor(state reflect.Type, composed *composed) (*page, err
 		pg.rule = decide("a0", "The template has the option WithStaticPage.")
 		return pg, nil
 	}
-	m := &marker{page: pg, called: called, origins: composed.origins, done: map[string]bool{}}
+	m := &marker{page: pg, called: called, files: composed.files, origins: composed.origins, templates: map[string]*shape{}}
 	title := m.title(&head)
 	if _, err := m.body(&live, openLive); err != nil {
 		return nil, err
 	}
 	pg.title = len(title) > 0
 	pg.update.Tree.Root.Nodes = append(title, &live)
+	pg.keyless = m.keyless()
 	return pg, nil
 }
 
@@ -340,10 +349,18 @@ func valuesOf(n *TreeNode) string {
 
 // marker puts the marks into an escaped page.
 type marker struct {
-	page    *page
-	called  map[string]*parse.ListNode // the templates that call themselves
-	done    map[string]bool            // those that have marks
-	origins map[parse.Node]*Origin
+	page      *page
+	called    map[string]*parse.ListNode // the templates that call themselves
+	templates map[string]*shape          // those that have marks
+	files     map[parse.Node]*file
+	origins   map[parse.Node]*Origin
+	lists     []listOf
+}
+
+// listOf is a {{range}} and the shape of its rows.
+type listOf struct {
+	at  *parse.RangeNode
+	row *shape
 }
 
 func (m *marker) mark(k mark, body *shape) *parse.TextNode {
@@ -443,13 +460,13 @@ func setsVariable(n parse.Node) (sets bool) {
 }
 
 // template puts marks into a template that calls itself.
-func (m *marker) template(name string) error {
-	if m.done[name] {
-		return nil
+func (m *marker) template(name string) (*shape, error) {
+	if s := m.templates[name]; s != nil {
+		return s, nil
 	}
-	m.done[name] = true
-	_, err := m.body(m.page.whole.Lookup(name).Tree.Root, openCall)
-	return err
+	s := &shape{}
+	m.templates[name] = s
+	return s, m.fill(s, m.page.whole.Lookup(name).Tree.Root, openCall)
 }
 
 // static makes a text of the page known to the recorder.
@@ -504,6 +521,12 @@ func onlyStops(list *parse.ListNode) bool {
 
 // body puts the marks around and into one body, and returns its shape.
 func (m *marker) body(list *parse.ListNode, open mark) (*shape, error) {
+	s := &shape{}
+	return s, m.fill(s, list, open)
+}
+
+// fill is body for a shape that others can already know.
+func (m *marker) fill(s *shape, list *parse.ListNode, open mark) error {
 	in := slices.DeleteFunc(slices.Clone(list.Nodes), func(n parse.Node) bool {
 		t, ok := n.(*parse.TextNode)
 		return ok && len(t.Text) == 0
@@ -512,7 +535,7 @@ func (m *marker) body(list *parse.ListNode, open mark) (*shape, error) {
 	if open == openCall { // {{$ʹ := $.Dot}} is not a part of the body
 		out, in = in[:1:1], in[1:]
 	}
-	s := &shape{statics: []string{""}, list: len(in) == 1 && in[0].Type() == parse.NodeRange}
+	s.statics, s.list = []string{""}, len(in) == 1 && in[0].Type() == parse.NodeRange
 	if open == openRow {
 		if n, before := guards(in); n > 0 {
 			for _, g := range in[:n] {
@@ -542,20 +565,24 @@ func (m *marker) body(list *parse.ListNode, open mark) (*shape, error) {
 			slot = len(n.Pipe.Decl) == 0
 			out = append(out, n)
 		case *parse.IfNode:
-			err = m.branch(&n.BranchNode)
+			err = m.branch(s, &n.BranchNode)
 			out = append(out, n)
 		case *parse.WithNode:
-			err = m.branch(&n.BranchNode)
+			err = m.branch(s, &n.BranchNode)
 			out = append(out, n)
 		case *parse.RangeNode:
 			var row *shape
 			if row, err = m.body(n.List, openRow); err == nil && n.ElseList != nil {
 				_, err = m.body(n.ElseList, openBody)
 			}
+			m.lists = append(m.lists, listOf{n, row})
+			s.nodes = append(s.nodes, nodeSlot{})
 			out = append(out, m.mark(openList, row), n, m.mark(closeList, row))
 		case *parse.TemplateNode:
 			if m.called[n.Name] != nil {
-				err = m.template(n.Name)
+				var called *shape
+				called, err = m.template(n.Name)
+				s.nodes = append(s.nodes, nodeSlot{[]*shape{called}})
 				out = append(out, n)
 			} else {
 				// html/template made a copy of the template for an attribute, a
@@ -564,12 +591,12 @@ func (m *marker) body(list *parse.ListNode, open mark) (*shape, error) {
 			}
 		case *parse.BreakNode, *parse.ContinueNode:
 			list.Nodes, s.stops = append(out, n), true
-			return s, nil
+			return nil
 		default:
 			err = at(n, "a page cannot have %s", n)
 		}
 		if err != nil {
-			return nil, err
+			return err
 		}
 		if slot {
 			s.slot(m.origins[n])
@@ -582,9 +609,11 @@ func (m *marker) body(list *parse.ListNode, open mark) (*shape, error) {
 		s.stops = true
 		if rest := in[i+1:]; len(rest) > 0 {
 			after := &parse.ListNode{NodeType: parse.NodeList, Nodes: rest}
-			if _, err := m.body(after, openBody); err != nil {
-				return nil, err
+			body, err := m.body(after, openBody)
+			if err != nil {
+				return err
 			}
+			s.nodes = append(s.nodes, nodeSlot{[]*shape{body}})
 			out = append(out, after)
 			s.slot(m.origins[n].after())
 			break
@@ -598,19 +627,27 @@ func (m *marker) body(list *parse.ListNode, open mark) (*shape, error) {
 		out = append(out, m.mark(closeBody, nil))
 	}
 	list.Nodes = out
-	return s, nil
+	return nil
 }
 
-func (m *marker) branch(b *parse.BranchNode) error {
-	if _, err := m.body(b.List, openBody); err != nil {
+// branch puts the marks into an {{if}} or a {{with}} of the body of s.
+func (m *marker) branch(s *shape, b *parse.BranchNode) error {
+	then, err := m.body(b.List, openBody)
+	if err != nil {
 		return err
 	}
+	bodies := []*shape{then}
 	if b.ElseList == nil {
 		b.ElseList = &parse.ListNode{NodeType: parse.NodeList, Nodes: []parse.Node{m.mark(noBody, nil)}}
-		return nil
+	} else {
+		other, err := m.body(b.ElseList, openBody)
+		if err != nil {
+			return err
+		}
+		bodies = append(bodies, other)
 	}
-	_, err := m.body(b.ElseList, openBody)
-	return err
+	s.nodes = append(s.nodes, nodeSlot{bodies})
+	return nil
 }
 
 // stops says that n can end the row that it is in.

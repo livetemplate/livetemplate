@@ -24,13 +24,20 @@ func homoItemRangeTree(count int) *build.TreeNode {
 		Dynamics: []interface{}{
 			&build.TreeNode{
 				Statics: []string{"<ul>", "</ul>"},
-				Range: &build.RangeData{
-					Items:   items,
-					Statics: itemStatics,
-				},
+				Range:   keyedRange(itemStatics, items...),
 			},
 		},
 	}
+}
+
+// keyedRange is a list as Build makes it for rows with their key in slot 0.
+func keyedRange(statics []string, items ...interface{}) *build.RangeData {
+	list := build.NewRangeData(items, statics)
+	list.KeySlot = 0
+	for _, item := range items {
+		list.Keys = append(list.Keys, item.(*build.TreeNode).Dynamics[0].(string))
+	}
+	return list
 }
 
 func keyForIdx(i int) string {
@@ -135,10 +142,7 @@ func TestTransitionToStreamMode_NestedRangesNotTransitioned(t *testing.T) {
 	}
 	innerRangeNode := &build.TreeNode{
 		Statics: []string{"<div>", "</div>"},
-		Range: &build.RangeData{
-			Items:   innerItems,
-			Statics: innerStatics,
-		},
+		Range:   keyedRange(innerStatics, innerItems...),
 	}
 
 	outerItemStatics := []string{`<li data-key="`, `">`, `</li>`}
@@ -152,10 +156,7 @@ func TestTransitionToStreamMode_NestedRangesNotTransitioned(t *testing.T) {
 		Dynamics: []interface{}{
 			&build.TreeNode{
 				Statics: []string{"<ul>", "</ul>"},
-				Range: &build.RangeData{
-					Items:   []interface{}{outerItem},
-					Statics: outerItemStatics,
-				},
+				Range:   keyedRange(outerItemStatics, outerItem),
 			},
 		},
 	}
@@ -193,13 +194,10 @@ func TestTransitionToStreamMode_RangeWrappedInConditionalFires(t *testing.T) {
 	itemStatics := []string{`<li data-key="`, `">`, `</li>`}
 	rangeNode := &build.TreeNode{
 		Statics: []string{"<ul>", "</ul>"},
-		Range: &build.RangeData{
-			Statics: itemStatics,
-			Items: []interface{}{
-				&build.TreeNode{Statics: itemStatics, Dynamics: []interface{}{"a", "alpha"}},
-				&build.TreeNode{Statics: itemStatics, Dynamics: []interface{}{"b", "beta"}},
-			},
-		},
+		Range: keyedRange(itemStatics,
+			&build.TreeNode{Statics: itemStatics, Dynamics: []interface{}{"a", "alpha"}},
+			&build.TreeNode{Statics: itemStatics, Dynamics: []interface{}{"b", "beta"}},
+		),
 	}
 	conditionalBranch := &build.TreeNode{
 		Statics:  []string{"<div>", "</div>"},
@@ -233,13 +231,10 @@ func TestTransitionToStreamMode_RootRangeFires(t *testing.T) {
 	itemStatics := []string{`<li data-key="`, `">`, `</li>`}
 	tree := &build.TreeNode{
 		Statics: itemStatics,
-		Range: &build.RangeData{
-			Statics: itemStatics,
-			Items: []interface{}{
-				&build.TreeNode{Statics: itemStatics, Dynamics: []interface{}{"a", "alpha"}},
-				&build.TreeNode{Statics: itemStatics, Dynamics: []interface{}{"b", "beta"}},
-			},
-		},
+		Range: keyedRange(itemStatics,
+			&build.TreeNode{Statics: itemStatics, Dynamics: []interface{}{"a", "alpha"}},
+			&build.TreeNode{Statics: itemStatics, Dynamics: []interface{}{"b", "beta"}},
+		),
 	}
 
 	TransitionToStreamMode(tree)
@@ -253,5 +248,17 @@ func TestTransitionToStreamMode_RootRangeFires(t *testing.T) {
 	ss := tree.Range.StreamState
 	if len(ss.Keys) != 2 || ss.Keys[0] != "a" || ss.Keys[1] != "b" {
 		t.Errorf("Expected keys [a, b], got %v", ss.Keys)
+	}
+}
+
+// exemplarShape keeps the structure and drops the values.
+func TestExemplarShape(t *testing.T) {
+	in := &TreeNode{Statics: []string{"<p>", "|", "</p>"}, Dynamics: []interface{}{
+		"secret value", &TreeNode{Statics: []string{"<b>", "</b>"}, Dynamics: []interface{}{"inner value"}}, nil,
+	}}
+	out := exemplarShape(in)
+	inner, ok := out.Dynamics[1].(*TreeNode)
+	if out.Dynamics[0] != nil || !ok || inner.Dynamics[0] != nil || out.Dynamics[2] != nil || len(inner.Statics) != 2 {
+		t.Errorf("want the statics and the parts, without a value: %#v", out)
 	}
 }

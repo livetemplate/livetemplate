@@ -109,7 +109,7 @@ go test -v ./... -timeout=30s
 4. **Update**: `Page.update` runs the same program into a recorder, which makes a tree. Diff compares it with the copy of the last tree
 
 ### Row Keys
-- A row with a key attribute (`data-key`, `id` and others, see `internal/keys/generator.go`) has the text of this attribute as its key
+- The key attribute of a row is `data-key`, or else `id`. It is on the first tag of the row, and its value is in double quotes and has an action in it (`internal/keys/generator.go`). The key of the row is the text of this attribute
 - Any other row has a hash of its values as its key. The key changes when a value changes
 - `internal/parse/list.go :: buildList` picks the rule, and one rule covers the whole list
 

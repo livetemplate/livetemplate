@@ -7,40 +7,45 @@ import (
 	"github.com/livetemplate/livetemplate/internal/keys"
 )
 
-// loneKeySlot returns the slot of the key attribute, and whether that slot is
-// the attribute's whole value.
-func loneKeySlot(statics []string) (int, bool) {
-	i, rest, ok := keys.FindKeyAttr(statics)
-	return i, ok && rest == "" && i+1 < len(statics) && strings.HasPrefix(statics[i+1], `"`)
+// keyAttr is where the key attribute is in some static HTML. Rows of one body have
+// the same HTML, so it is searched once for them and not for each row.
+type keyAttr struct {
+	statics []string
+	slot    int    // the first slot in the value
+	value   string // the text of the value before this slot
+	ok      bool
 }
 
-// keysByPosition reports whether each item's key is a lone string in the same
+func (a *keyAttr) in(statics []string) bool {
+	if len(a.statics) == 0 || len(a.statics) != len(statics) || &a.statics[0] != &statics[0] {
+		a.statics = statics
+		a.slot, a.value, a.ok = keys.FindKeyAttr(statics)
+	}
+	return a.ok
+}
+
+// keysByPosition returns the key of each item, if it is a lone string in the same
 // slot, so that the client can read it there.
-func keysByPosition(items []*TreeNode) bool {
-	i, lone := loneKeySlot(items[0].Statics)
-	if !lone {
-		return false
+func (a *keyAttr) keysByPosition(items []*TreeNode) ([]string, bool) {
+	if a.value != "" || !strings.HasPrefix(a.statics[a.slot+1], `"`) {
+		return nil, false
 	}
-	for _, item := range items {
-		if v, ok := item.GetDynamic(i); !ok {
-			return false
-		} else if _, isString := v.(string); !isString {
-			return false
-		}
-	}
-	return true
+	return allItemKeys(items, func(item *TreeNode) (string, bool) {
+		v, _ := item.GetDynamic(a.slot)
+		key, ok := v.(string)
+		return key, ok
+	})
 }
 
 // wholeKey returns the text of the key attribute, or false if there is none or
 // a range is in it.
-func wholeKey(node *TreeNode) (string, bool) {
-	i, rest, ok := keys.FindKeyAttr(node.Statics)
-	if !ok || i >= len(node.Dynamics) || i+1 >= len(node.Statics) {
+func (a *keyAttr) wholeKey(node *TreeNode) (string, bool) {
+	if !a.in(node.Statics) {
 		return "", false
 	}
 	var b strings.Builder
-	b.WriteString(rest)
-	for j := i; j < len(node.Dynamics) && j+1 < len(node.Statics); j++ {
+	b.WriteString(a.value)
+	for j := a.slot; j < len(node.Dynamics) && j+1 < len(node.Statics); j++ {
 		if !writeKeyPart(&b, node.Dynamics[j]) {
 			return "", false
 		}
@@ -80,19 +85,16 @@ func writeKeyPart(b *strings.Builder, v interface{}) bool {
 // {{if}}, a {{with}} or a template that calls itself. The row then keeps its key
 // when something deep in it changes, and a hash of its content would not.
 //
-// It returns false when the row has a key attribute itself, when it has more
-// than one block, or when no key is found after maxWrapperDescent blocks.
-func wrappedItemKey(item *TreeNode) (string, bool) {
-	if _, _, ok := keys.FindKeyAttr(item.Statics); ok {
-		return "", false
-	}
+// It returns false when the row has more than one block, or when no key is found
+// after maxWrapperDescent blocks.
+func (a *keyAttr) wrappedItemKey(item *TreeNode) (string, bool) {
 	node := item
 	for depth := 0; depth < maxWrapperDescent && node.Block; depth++ {
 		if node = soleNestedChild(node); node == nil {
 			return "", false
 		}
-		if _, _, ok := keys.FindKeyAttr(node.Statics); ok {
-			key, ok := wholeKey(node)
+		if a.in(node.Statics) {
+			key, ok := a.wholeKey(node)
 			return key, ok && key != ""
 		}
 	}

@@ -238,7 +238,6 @@
      {"ID": "x2", "When": "The template of the rows changed, or the place of the key", "Then": "yes: row-statics-changed", "Code": {"File": "internal/diff/list.go", "Func": "compareList"}},
      {"ID": "x5", "When": "Two rows have the same key", "Then": "yes: repeated-key", "Code": {"File": "internal/diff/list.go", "Func": "compareList"}},
      {"ID": "x6", "When": "New rows are in more than three locations", "Then": "yes: scattered-inserts", "Code": {"File": "internal/diff/list.go", "Func": "compareList"}},
-     {"ID": "x8", "When": "A list inside a row must be sent in full", "Then": "yes: update-not-expressible", "Code": {"File": "internal/diff/list.go", "Func": "compareList"}},
      {"ID": "x9", "When": "None of these", "Then": "no: send only the changes", "Code": {"File": "internal/diff/list.go", "Func": "compareList"}}
     ]
    },
@@ -464,7 +463,7 @@
      {"ID": "y1", "When": "The list is not a direct part of the page", "Then": "no", "Code": {"File": "state/tree-renderer.ts", "Func": "rangesToUpdateInPlace"}},
      {"ID": "y3", "When": "The client does not know the HTML of a row, or a row does not start with an element", "Then": "no", "Code": {"File": "state/tree-renderer.ts", "Func": "rangesToUpdateInPlace"}},
      {"ID": "y2", "When": "The page is behind the browser copy", "Then": "no", "Code": {"File": "livetemplate-client.ts", "Func": "updateDOM"}},
-     {"ID": "y4", "When": "The row has no data-key", "Then": "no", "Code": {"File": "state/range-dom-applier.ts", "Func": "canApplyTargeted"}},
+     {"ID": "y4", "When": "The first tag of the row has no key", "Then": "no", "Code": {"File": "state/range-dom-applier.ts", "Func": "canApplyTargeted"}},
      {"ID": "y9", "When": "Two keys are one key on the page", "Then": "no", "Code": {"File": "state/range-dom-applier.ts", "Func": "canApplyTargeted"}},
      {"ID": "y5", "When": "A row is not one element, or it contains a list", "Then": "no", "Code": {"File": "state/range-dom-applier.ts", "Func": "canApplyTargeted"}},
      {"ID": "y6", "When": "The client cannot tell for certain which elements are these rows", "Then": "no", "Code": {"File": "state/range-dom-applier.ts", "Func": "canApplyTargeted"}},

@@ -102,7 +102,9 @@ func TestDiffRecordsEachRule(t *testing.T) {
 		{"two old rows with one key", rows, list(b, a, a), list(a), false, []string{"c4 yes at 0: ", `x5 yes at 0: Two rows of the old list have the key "a".`}},
 		{"new rows in many places", rows, list(old...), list(scattered...), false, []string{"c4 yes at 0: ", "x6 yes at 0: New rows are in 6 places."}},
 		{"an inner list must go in full", nested, inside(old...), inside(scattered...), false, []string{
-			"c4 yes at 0: ", `x8 yes at 0: The list at 0["x&#34;]"].2 must go in full: new rows are in 6 places.`}},
+			"c4 yes at 0: ", "l1 no at 0: Each row of the old list is in the new list.",
+			`c3 yes at 0["x&#34;]"].0: `, `c3 yes at 0["x&#34;]"].1: `, `c4 yes at 0["x&#34;]"].2: `, `x6 yes at 0["x&#34;]"].2: New rows are in 6 places.`,
+			`l2 yes at 0: A value in row "x&#34;]" changed.`, "j1 yes at 0: ", "l3 no at 0: No row is new.", "l4 no at 0: The rows that stay have the same order.", "x9 yes at 0: "}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			var got []string
@@ -203,12 +205,12 @@ func TestRecorderLimits(t *testing.T) {
 		t.Errorf("the reason for 10,000 new rows is %q, want %q", reason, want)
 	}
 
-	// The last row makes the full list necessary, so the decisions about the
-	// rows go, and none of them counts as left out.
+	// The list in the last row goes in full. The reason stays, also when other
+	// decisions about rows are left out.
 	to[len(to)-1].Tags = []todo{{ID: "a"}, {ID: "a"}}
 	rec = record(t, nested, page{List: l}, page{List: to}, true)
-	d := rec.Decisions[len(rec.Decisions)-1]
-	if rec.LeftOut != 0 || d.Rule != FullInRow || !strings.Contains(d.Because, `two rows of the new list have the key "a"`) {
-		t.Errorf("%d left out, and the last rule is %s: %s", rec.LeftOut, d.Rule.ID, d.Because)
+	i := slices.IndexFunc(rec.Decisions, func(d Decision) bool { return d.Rule == FullKeys })
+	if rec.LeftOut == 0 || i < 0 || rec.Decisions[i].Because != `Two rows of the new list have the key "a".` {
+		t.Errorf("%d left out, and the rule of the full inner list is decision %d", rec.LeftOut, i)
 	}
 }

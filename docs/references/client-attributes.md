@@ -821,7 +821,8 @@ You do **not** need `lvt-ignore-attrs` here — see the note under [Manual Prese
 
 | Preserved State | The server's value wins |
 |-----------|-------------|
-| Checkbox/radio `checked` that the user changed | When the input has an `lvt-on:click` handler. With `lvt-on:change` on it or around it, when the server renders another `checked` than last time |
+| Checkbox `checked` that the user changed | When the server renders another `checked` than last time, or when the input has an `lvt-on:click` handler |
+| Radio group in which the user made a choice | The same, but another `checked` counts only with `lvt-on:change` on the radio or around it |
 | Dialog `open` | Never while the dialog is open |
 | Datalist dropdown | At the next update after the input loses focus |
 | Focused input elements | When the element has no focus and the server renders another value than last time |

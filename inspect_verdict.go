@@ -164,10 +164,8 @@ func childrenOf(n *html.Node, path, show string) (out []child) {
 // keyOfNode gives the key of a row, or else the id of an element.
 func keyOfNode(n *html.Node) (key, id string) {
 	attrs := attrsOf(n)
-	for _, name := range []string{"data-key", "data-lvt-key"} {
-		if v := attrs[name]; v != "" {
-			return fmt.Sprintf("[%s=%q]", name, v), ""
-		}
+	if v := attrs["data-key"]; v != "" {
+		return fmt.Sprintf("[data-key=%q]", v), ""
 	}
 	if v := attrs["id"]; v != "" {
 		return "", "#" + v

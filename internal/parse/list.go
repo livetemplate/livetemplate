@@ -2,6 +2,7 @@ package parse
 
 import (
 	"strconv"
+	"strings"
 
 	"github.com/livetemplate/livetemplate/internal/build"
 	"github.com/livetemplate/livetemplate/internal/keys"
@@ -28,27 +29,28 @@ func buildList(items []*TreeNode, n *notes) *TreeNode {
 	firstStatics := items[0].Statics
 
 	rangeTree := NewTreeNode()
-	slot, _, keyed := keys.FindKeyAttr(firstStatics)
-	idKey, hashKeys := build.PositionKey(slot), false
+	var attr keyAttr
+	keyed, slot := attr.in(firstStatics), attr.slot
+	idKey, hashKeys, rowKeys := build.PositionKey(slot), false, []string(nil)
 
 	if keyed {
-		if !keysByPosition(items) {
+		if texts, ok := attr.keysByPosition(items); !ok {
 			// A composite value (data-key="row-{{.A}}-{{.B}}") is not one dynamic the
 			// client can read by position, so key each item by the whole value (#547).
 			// One composite value is enough: with {{if .ID}}{{.ID}}{{end}} the slot
 			// of a row without an ID is a string, and a node in the other rows.
-			if itemKeys, ok := allItemKeys(items, wholeKey); ok {
+			if rowKeys, ok = allItemKeys(items, attr.wholeKey); ok {
 				for i, item := range items {
-					item.AutoKey = itemKeys[i]
+					item.AutoKey = rowKeys[i]
 				}
 				n.ruled(rangeTree, "k1", "The value of the key attribute is not only one text.", 0)
 			} else {
-				keyByHash(items)
-				hashKeys = true
+				rowKeys, hashKeys = keyByHash(items), true
 				n.ruled(rangeTree, "k4", "The key attribute has a list in it.", 0)
 			}
 			idKey = "_k"
 		} else {
+			rowKeys = texts
 			n.ruled(rangeTree, "k2", "The key attribute has one value, that of slot #.", slot)
 		}
 	} else {
@@ -60,14 +62,14 @@ func buildList(items []*TreeNode, n *notes) *TreeNode {
 		// stable keys with content hashes in one range breaks identity.
 		// And require them to differ: the key inside can belong to something
 		// the rows share, such as the author of two posts.
-		if wrapperKeys, ok := allItemKeys(items, wrappedItemKey); ok && allDistinct(wrapperKeys) {
+		var ok bool
+		if rowKeys, ok = allItemKeys(items, attr.wrappedItemKey); ok && allDistinct(rowKeys) {
 			for i, item := range items {
-				item.AutoKey = wrapperKeys[i]
+				item.AutoKey = rowKeys[i]
 			}
 			n.ruled(rangeTree, "k3", "Each row has its key inside one block, and the keys are different.", 0)
 		} else {
-			keyByHash(items)
-			hashKeys = true
+			rowKeys, hashKeys = keyByHash(items), true
 			n.ruled(rangeTree, "k4", "Core finds no key for each row, or two rows have the same key.", 0)
 		}
 		idKey = "_k"
@@ -82,7 +84,12 @@ func buildList(items []*TreeNode, n *notes) *TreeNode {
 
 	rangeTree.Statics = firstStatics
 	rangeTree.Range = NewRangeData(itemTrees, firstStatics)
-	rangeTree.Range.HashKeys = hashKeys
+	rangeTree.Range.Keys, rangeTree.Range.HashKeys = rowKeys, hashKeys
+	if keyed && strings.Contains(firstStatics[slot+1], `"`) {
+		// No other slot is in the key attribute. With two slots, as in
+		// data-key="{{.A}}{{.B}}", the values can change and give the same key.
+		rangeTree.Range.KeySlot = slot
+	}
 	rangeTree.Metadata = NewTreeMetadata(idKey)
 	return rangeTree
 }
@@ -91,17 +98,18 @@ func buildList(items []*TreeNode, n *notes) *TreeNode {
 // repeated keys make every update resend the whole range. The second and later
 // copies get "-2", "-3"…, which no 12-hex-digit hash contains; the first keeps
 // its hash, so every key that didn't repeat is unchanged (#554).
-func keyByHash(items []*TreeNode) {
-	seen := make(map[string]int, len(items))
-	for _, item := range items {
+func keyByHash(items []*TreeNode) []string {
+	seen, out := make(map[string]int, len(items)), make([]string, len(items))
+	for i, item := range items {
 		key := keys.GenerateItemHashFromSlice(item.Dynamics)
 		n := seen[key] + 1
 		seen[key] = n
 		if n > 1 {
 			key += "-" + strconv.Itoa(n)
 		}
-		item.AutoKey = key
+		item.AutoKey, out[i] = key, key
 	}
+	return out
 }
 
 // createWrapper gives a list a slot of its own.

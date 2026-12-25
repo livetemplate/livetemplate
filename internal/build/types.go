@@ -68,6 +68,14 @@ type RangeData struct {
 	// Without it, Items has the rows.
 	StreamState *RangeStreamState
 
+	// Keys are the keys of the rows, as html/template wrote them (a&#34;b). Only
+	// the browser decodes them. A small list has them in StreamState.
+	Keys []string
+
+	// KeySlot is the slot that has only the key of its row, or -1. A row that
+	// keeps its key then keeps this slot.
+	KeySlot int
+
 	// HashKeys says that the key of each row is a hash of its content.
 	HashKeys bool
 
@@ -125,6 +133,7 @@ func NewRangeData(items []interface{}, statics []string) *RangeData {
 	return &RangeData{
 		Items:   items,
 		Statics: statics,
+		KeySlot: -1,
 	}
 }
 

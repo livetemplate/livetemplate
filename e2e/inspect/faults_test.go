@@ -40,7 +40,7 @@ func TestPlantedFaults(t *testing.T) {
 		{"each part gets number 0 in the table", "encode", "i1", []change{{encode, "place = len(table)", "place = 0"}}},
 		{"HTML that occurs one time goes into the table", "encode: rules i", "", []change{{encode, "if uses > 1 {", "if uses > 0 {"}}},
 		{"Build loses the rows of a list", "build: rules n", "", []change{{"internal/parse/recorder.go", "up.rows = append(up.rows, n)", "if len(n.Statics) == 0 || !strings.Contains(n.Statics[0], \"<li\") {\n\t\t\tup.rows = append(up.rows, n)\n\t\t}"}}},
-		{"no key is one value", "build: rules k", "", []change{{"internal/parse/keys.go", `return i, ok && rest == ""`, `return i, false && ok && rest == ""`}}},
+		{"no key is one value", "build: rules k", "", []change{{"internal/parse/keys.go", `if a.value != "" ||`, `if true || a.value != "" ||`}}},
 		{"an update of a row has a value that did not change", "reason of extra data", "", []change{{small, "if isPart || textHash(v) != hashes[0] {", "if true {"}}},
 		{"no list becomes small", "retain: rules q", "", []change{{"internal/diff/transition.go", `return "q5", 0`, `return "q4", 0`}}},
 	} {

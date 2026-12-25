@@ -392,5 +392,5 @@ func (tr *updateTrace) extra(same map[string]int) {
 
 // sendsAll is true for a rule that sends a value which can be the old one.
 func sendsAll(d inspect.Decision) bool {
-	return d.Applied && slices.Contains([]string{"c5", "c8", "x2", "x5", "x6", "x8", "j1"}, d.Rule)
+	return d.Applied && slices.Contains([]string{"c5", "c8", "x2", "x5", "x6", "j1"}, d.Rule)
 }

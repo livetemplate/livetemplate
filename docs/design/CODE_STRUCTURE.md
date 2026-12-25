@@ -77,6 +77,7 @@ These files are the package `livetemplate`, which an app imports.
 | `internal/parse/recorder.go` | Makes the tree from what `html/template` writes |
 | `internal/parse/list.go` | Makes a list from its rows, and picks the rule for the keys |
 | `internal/parse/keys.go` | Reads the key of a row |
+| `internal/parse/keyless.go` | Finds the lists whose rows only seem to have a key, for the warning of `New` |
 | `internal/parse/lists.go` | The rules that each list used, for a record |
 | `internal/parse/origin.go` | The file, the line and the action of each slot, for a record |
 | `internal/parse/check.go` | Compares the HTML of a tree with the text of `html/template` |
@@ -89,9 +90,7 @@ These files are the package `livetemplate`, which an app imports.
 | `internal/diff/compare.go` | `Compare`: the slots that changed |
 | `internal/diff/list.go` | The operations of a list |
 | `internal/diff/small.go` | The small form of a list, with hashes in place of its rows, and how Diff compares with it |
-| `internal/diff/payload.go` | Finds static HTML in the update of a row |
 | `internal/diff/helpers_compare.go` | Compares two values |
-| `internal/diff/helpers_keys.go` | Reads the key of a row from the tree |
 | `internal/diff/transition.go` | Makes the server copy of a list smaller |
 | `internal/diff/rules.go` | The rules of Diff, with their text |
 | `internal/diff/recorder.go` | The decisions of one comparison, only for a record |

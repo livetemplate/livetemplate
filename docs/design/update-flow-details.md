@@ -261,11 +261,13 @@ The recorder knows a text of the template by the address of its bytes, so a valu
 
 **Rules, in order.**
 
-*Key rules: how a row gets its key.* The first match wins, and one rule covers the whole list. A key attribute is an attribute whose name is, or ends with, one of eight names, such as `data-key` or `id`, and whose value comes from the data. So `data-todo-id` counts, and so does `valid`. In the row statics it shows as a piece that ends inside the attribute's quotes, as `<li data-key="` does in the example. An attribute with a fixed value, such as `id="list"`, is never a key (`internal/keys/generator.go :: FindKeyAttr`).
+*Key rules: how a row gets its key.* The first match wins, and one rule covers the whole list. The key attribute is `data-key`, or else `id` (`testdata/key-attributes.json`, which core and the client both test against). It is on the first HTML tag of the row, its value is in double quotes, and the value comes from the data. In the row statics it shows as a piece that ends inside the attribute's quotes, as `<li data-key="` does in the example. An attribute with a fixed value, such as `id="list"`, is never a key (`internal/keys/generator.go :: FindKeyAttr`).
 
-1. When the row statics open a key attribute and a row's value has more than one part (fixed text, two slots or an `{{if}}`): the key of each row is its whole attribute value (`internal/parse/keys.go :: wholeKey`). When a list is in the attribute, the key is a hash, as in key rule 4.
-2. When the row statics open a key attribute, and in every row one slot with a text is its whole value: the key is that slot's value (`internal/parse/keys.go :: keysByPosition`).
-3. When the row statics have no key attribute, but every row is an `{{if}}`, a `{{with}}` or a `{{template}}` call around a keyed element: the key is that element's key. The element may sit at most four such levels down, and the keys must all differ (`internal/parse/keys.go :: wrappedItemKey`, `internal/parse/keys.go :: allDistinct`).
+An older core took more names for a key, such as `data-user-id`. If a row has only an attribute like that, `New` writes one warning with the file and the line of the `{{range}}` (`internal/parse/keyless.go :: findKey`).
+
+1. When the row statics open a key attribute and a row's value has more than one part (fixed text, two slots or an `{{if}}`): the key of each row is its whole attribute value (`internal/parse/keys.go :: keyAttr.wholeKey`). When a list is in the attribute, the key is a hash, as in key rule 4.
+2. When the row statics open a key attribute, and in every row one slot with a text is its whole value: the key is that slot's value (`internal/parse/keys.go :: keyAttr.keysByPosition`).
+3. When the row statics have no key attribute, but every row is an `{{if}}`, a `{{with}}` or a `{{template}}` call around a keyed element: the key is that element's key. The element may sit at most four such levels down, and the keys must all differ (`internal/parse/keys.go :: keyAttr.wrappedItemKey`, `internal/parse/keys.go :: allDistinct`).
 4. Otherwise: the key is a 12-character hash of the row's slot values (`internal/parse/list.go :: keyByHash`). A repeated hash gets `-2`, `-3` and so on, in list order.
 
 In the example key rule 2 fires. The key of "Review PR" is `2`, and `"m":{"idKey":"0"}` tells the browser to read keys from slot 0. Under key rules 1, 3 and 4 each row carries its key as `_k`, and `idKey` is `_k`.
@@ -288,9 +290,7 @@ In the example key rule 2 fires. The key of "Review PR" is `2`, and `"m":{"idKey
 **State:** none. Each update builds the full tree again.
 
 **Not true today:**
-- A key is made twice when it is one slot. Under key rule 2 Build leaves the key in its slot. Diff then finds the slot again (`internal/diff/helpers_keys.go :: keyPosition`) and reads the key there (`internal/diff/helpers_keys.go :: rowKey`). Step M4 of the roadmap gives each row its key once.
 - A body that is only one `{{range}}` has no slot of its own, and an empty list has no row statics. The browser and Diff each have rules for these two forms. M4 removes them, because that changes the message.
-- The server and the browser disagree on which attributes are keys. `DefaultKeyAttributes` in `internal/keys/generator.go` has eight names, and the client's `KEY_ATTRIBUTES` in `utils/node-key.ts` has two.
 
 ### 4. Diff
 
@@ -306,8 +306,7 @@ Diff compares the new tree with the record of what the browser holds, and writes
 | Slot rules | Rule | Say what Diff does with one slot of a node. The slot rules below. | `internal/diff/compare.go :: compareSlot` |
 | Statics question | Rule | Answers "does the browser need the static HTML of this node again?" It compares the static HTML and the slot count of the node itself, and asks if only one of the two nodes is a list. A change further down is found in its own slot. | `internal/diff/compare.go :: ownHTMLChanged` |
 | List rules | Rule | Turn an old and a new list into ops, always in this order: removes (`r`), updates (`u`), inserts (`a`, `p`, `i`), reorder (`o`). Or they give up with a reason from the give-up rules below. | `internal/diff/list.go :: compareList`, `removeRows`, `updateRows`, `addRows`, `orderRows` |
-| Row values | Transformer | Writes the values that changed in a row for a `u` op. | `internal/diff/list.go :: updateFromRow` for full rows, `internal/diff/small.go :: changedValues` for a shrunk list |
-| Key reader | Transformer | Reads the key that Build put on each row. | `internal/diff/helpers_keys.go :: rowKey` |
+| Row values | Transformer | Writes the values that changed in a row for a `u` op. | `internal/diff/list.go :: updateRows` for full rows, `internal/diff/small.go :: changedValues` for a shrunk list |
 | Decision | Decision | Names the rule that fired, the slot path and the reason. It exists only with `WithInspect`. | `internal/diff/recorder.go :: Decision` |
 
 **Rules, in order.** The slot rules run for each slot of a node. Diff starts at the root. The two trees come from one template, so they have the same slots. A list is compared with the old value in the same slot.
@@ -322,13 +321,14 @@ Diff compares the new tree with the record of what the browser holds, and writes
 
 In the running example, "Add a todo" fires slot rule 2 on slot 1 and slot rule 3 on slot 2. "Remove all" fires slot rule 4 on slot 2, because the `{{else}}` node took the list's place.
 
-*Give-up rules: when the list rules give up.* Diff then sends the whole list. Each rule returns a named reason. There is one list algorithm for both forms of the record, full rows and a [shrunk list](#6-retain), and both give the same ops. The one exception is a list with a repeated key. Rule 4 applies only to full rows. In a shrunk list, a row that holds a list has a hash as its key, so a change in it makes a new row. Rule 5 applies only to a shrunk list.
+*Give-up rules: when the list rules give up.* Diff then sends the whole list. Each rule returns a named reason. There is one list algorithm for both forms of the record, full rows and a [shrunk list](#6-retain), and both give the same ops. The one exception is a list with a repeated key. Rule 4 applies only to a shrunk list.
 
 1. When the two lists have different row statics, or their keys are in different slots: give up with `row-statics-changed`. An empty list has no row statics, so it fits each list. (`rowHTMLChanged`)
 2. When two rows in one list have the same key: give up with `repeated-key`. (`compareList`)
 3. When new rows sit in more than three separate places: give up with `scattered-inserts`. New rows that stand together are one place. (`insertPlaces`)
-4. When a row that is in both lists changed, but its nested patch is empty or carries static HTML that a `u` op must not carry, for example a whole inner list in a row whose own HTML did not change: give up with `update-not-expressible`. (`updateFromRow`, `holdsHTML`)
-5. When the keys are hashes of the rows, and a row that stays has another content: give up with `repeated-key`. The new row has the key of another old row. (`internal/diff/small.go :: updateSmallRows`)
+4. When the keys are hashes of the rows, and a row that stays has another content: give up with `repeated-key`. The new row has the key of another old row. (`internal/diff/small.go :: updateSmallRows`)
+
+When a list inside a row gives up, only that list goes in full. The `u` op of the row carries it, and the other rows of the outer list stay.
 
 *Insert rules: which op carries the new rows.* The first match wins. (`addRows`)
 
@@ -350,7 +350,7 @@ With `WithInspect`, `internal/diff/recorder.go :: Recorder` keeps a decision for
 **State:** none of its own. Diff reads the record that Retain keeps. The key lookups (`list`) live for one update.
 
 **Not true today:**
-- Several functions each answer part of the statics question: `ownHTMLChanged` for a node, `rowHTMLChanged` for the rows of a list, and `updateFromRow` and `changedValues` for one row. Then `holdsHTML` looks for static HTML in the finished `u` op. M4 owns this.
+- Several functions each answer part of the statics question: `ownHTMLChanged` for a node, `rowHTMLChanged` for the rows of a list, and `changedValues` for one row of a shrunk list. M4 owns this.
 
 ### 5. Encode
 
@@ -594,7 +594,7 @@ In the running example, "Add a todo" fires merge rule 2 for slot `1`, merge rule
 | Promise | Checked today by | Broke before in |
 |---|---|---|
 | After Merge returns, the client tree is the truth, whatever happens to the page. | Go fuzz tests that drive `TreeRenderer` through `oracle-server.js`; `tests/range-siblings.test.ts`, `random updates` | none known |
-| Every node in the client tree has statics, and no slot holds raw list ops. | `tests/tree-renderer.test.ts` (`throws for operations on a slot without a list`) | client #8, client #9, client #20 |
+| Every node in the client tree has statics, and no slot holds raw list ops. | `tests/tree-renderer.test.ts` (`throws for operations on a slot without a list`), only for a slot that the client has. Nothing checks list ops deeper in a part that Merge stores as sent | client #8, client #9, client #20 |
 | A node from another template branch replaces the stored node and never merges into it. | `tests/tree-renderer.test.ts`, `applyUpdate - range to non-range transition`, for lists only. `tests/conditional-slot-transition.test.ts` checks text to node and back, and its node to node step passes by merging | client #16, client #20, client #164 |
 | Every row of a keyed list has a key that an op's key equals exactly. | nothing in Merge; `RangeDomApplier.canApplyTargeted` (stage 11) refuses to change a list in place when one of its rows has no key (reason `item without a key`) | client #18, client #193 |
 | `changed: false` means Render and Patch DOM have nothing to do. | nothing. `tests/loading-lifecycle-empty-diff.test.ts` checks only that the form lifecycle still ends when `updateDOM` skips the page | client #128 |
@@ -666,7 +666,7 @@ In the running example, "Add a todo" and "Mark todo 2 done" carry list ops and p
 | `apply` | Rule | One rule for each op (`r`, `u`, `i`, `a`, `p`, `o`): removes, morphs, inserts or moves the remembered rows. Returns `null` when an op cannot be applied. | `state/range-dom-applier.ts :: apply` |
 | `renderAndParse` | Hydrator | Fills the row statics with one row from the client tree and parses the result into one element. | `state/range-dom-applier.ts :: renderAndParse`, `parseSingleRow` |
 | `planMorph` | Rule | Matches the parts of the page outside the list's rows with the same parts of the HTML from Render. Returns the work to run, or nothing when a pair is not certain. | `state/range-dom-applier.ts :: planMorph`, `state/frame-morph.ts :: planFrames` |
-| `morphdom` with `morphdomOptions` | Transformer | Walks the live wrapper and a detached copy parsed from the HTML, and changes the live one to match. Its callbacks are rules: `getNodeKey` pairs elements, and `onBeforeElUpdated` holds the morph rules below. `morphByKey` wraps these callbacks and adds one rule: when a key is in the live tree twice, it stops before any change and runs morphdom with keys that also say where each element is. | `livetemplate-client.ts :: updateDOM` (`const morphdomOptions`). The whole-wrapper morph and the row morph call it through `utils/repeated-keys.ts :: morphByKey`. The morph around the rows calls `morphdom` directly in `state/frame-morph.ts :: updateChildren`. |
+| `morphdom` with `morphdomOptions` | Transformer | Walks the live wrapper and a detached copy parsed from the HTML, and changes the live one to match. Its callbacks are rules: `getNodeKey` pairs elements by `data-key`, by the `id` of a row whose list has it as the key, or by the name of a form field (`utils/node-key.ts :: NodeKeys`, `utils/control-key.ts`). The `id` of any other element pairs nothing. And `onBeforeElUpdated` holds the morph rules below. `morphByKey` wraps these callbacks and adds one rule: when a key is in the live tree twice, it stops before any change and runs morphdom with keys that also say where each element is. | `livetemplate-client.ts :: updateDOM` (`const morphdomOptions`). The whole-wrapper morph and the row morph call it through `utils/repeated-keys.ts :: morphByKey`. The morph around the rows calls `morphdom` directly in `state/frame-morph.ts :: updateChildren`. |
 | `hydrateRedactedTokens` | Hydrator | Fills each `[data-lvt-redact]` element from `localStorage`. | `dom/redact.ts :: hydrateRedactedTokens` |
 | `hydratePreviews` | Hydrator | Points each `[data-lvt-upload-preview]` element at its local preview URL. | `upload/upload-handler.ts :: hydratePreviews` |
 | `restoreFocusedElement` | Hydrator | Puts focus and the caret back on the field that `rememberFocus` saved before the morph. | `dom/focus-manager.ts :: restoreFocusedElement` |
@@ -682,7 +682,7 @@ When the message has a title, `applyServerResponse` sets `document.title` last, 
 1. When the list is not a top-level slot that already holds a list, the row statics do not start with an HTML tag, or the message carries top-level statics: no. A list that was empty on the first render has the row statics `[""]`, so its first rows always take the whole-wrapper morph.
 2. When page rule 2 left the page unchanged on an earlier update, so the page is behind the client tree: no.
 3. When the list has no structure or no statics: no. Reasons: `no range structure`, `no statics`.
-4. When the row's first HTML tag has no `data-key` or `data-lvt-key`: no. Reason: `no data-key attribute on the row itself`.
+4. When the row's first HTML tag has no key attribute: no. Reason: `no key attribute on the row itself`. The client finds the key attribute as core does (`utils/node-key.ts :: keyAttribute`).
 5. When the list of rows is missing, a row has no key, a row is more than one element, or a row holds a list: no. Reasons: `no rows`, `item without a key`, `row of several elements`, `nested-range item`.
 6. When the page does not show these rows next to each other in one place: no. A list that is alone in its element also gets a yes when the page itself added, moved or removed rows there, as long as no other element holds one of the list's keys. An empty list gets a yes only when an earlier in-place update removed its last row and the list is alone in its element. Reason: `rows not found in DOM for certain`.
 7. When the rows' container, or any element from it up to the wrapper, has `lvt-ignore` or `lvt-guard`: no. Reason: `lvt-ignore or lvt-guard ancestor`.

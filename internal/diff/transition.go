@@ -63,7 +63,7 @@ func KeptLists(tree *build.TreeNode) (lists []KeptList) {
 		if rd := n.Range; rd != nil {
 			id, row := keepRule(rd)
 			l := KeptList{At: at, Rule: id, Small: id == "q5" || id == "q6" || rd.StreamState != nil}
-			name := func() string { return "Row " + some(rowKeys(rd.Items[row:row+1], keyPosition(rd.Statics))) }
+			name := func() string { return "Row " + some(rd.Keys[row:row+1]) }
 			switch {
 			case l.Rule == "q6":
 				l.Because = "The key of each row is a hash of its content."
@@ -100,7 +100,7 @@ func keepSmall(rd *build.RangeData) {
 		}
 		next = small(rd)
 	}
-	rd.StreamState, rd.Items, rd.Next = next, nil, nil
+	rd.StreamState, rd.Items, rd.Keys, rd.Next = next, nil, nil, nil
 }
 
 // exemplarShape copies the shape of a row: its statics, and the shape of the

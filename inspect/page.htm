@@ -764,7 +764,7 @@ const SANDBOX="allow-same-origin";
 const FRAME="<style>body{margin:0;padding:6px;font:13px/1.35 system-ui,sans-serif;color:#18213f;background:#fff;overflow-wrap:break-word}*{animation:none!important;transition:none!important}h1{font-size:1.25em;margin:.2em 0}ul{padding-left:1.4em;margin:.3em 0}"+
   "[data-ins]{outline:2px solid #18213f;outline-offset:1px;background:rgba(24,33,63,.09)}[data-ins~=wrong]{outline:2.5px solid #bd0f2b;background:#fdecee}[data-ins~=removed]{text-decoration:line-through}[data-ins~=clicked]{outline:3px dashed #18213f}"+
   "[data-ins]::after{content:' ' attr(data-ins);font:700 11px system-ui;color:#4d5775}[data-ins~=wrong]::after{color:#bd0f2b}noscript{display:none!important}</style>";
-const keyOf=e=>e.nodeType!==1?null:e.getAttribute("data-key")??e.getAttribute("data-lvt-key");
+const keyOf=e=>e.nodeType!==1?null:e.getAttribute("data-key");
 const kidsOf=e=>[...e.childNodes].filter(n=>n.nodeType!==8&&!(n.nodeType===3&&!n.nodeValue.trim()));
 const nameOf=e=>{const k=keyOf(e);return e.localName+(k!==null?'[data-key="'+k+'"]':e.getAttribute("id")?"#"+e.getAttribute("id"):e.classList[0]?"."+e.classList[0]:"")};
 const elementOf=n=>n.nodeType===1?n:n.parentElement;

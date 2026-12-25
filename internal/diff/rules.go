@@ -20,7 +20,6 @@ var (
 	FullRowHTML  = &Rule{"x2", "The template of the rows changed, or the place of the key", "yes: row-statics-changed"}
 	FullKeys     = &Rule{"x5", "Two rows have the same key", "yes: repeated-key"}
 	FullPlaces   = &Rule{"x6", "New rows are in more than three locations", "yes: scattered-inserts"}
-	FullInRow    = &Rule{"x8", "A list inside a row must be sent in full", "yes: update-not-expressible"}
 	ListsChanges = &Rule{"x9", "None of these", "no: send only the changes"}
 
 	RowsGone    = &Rule{"l1", "A row is gone", "send: remove the row"}
@@ -34,7 +33,7 @@ var (
 // Rules are the rules above, in the order in which the code tries them.
 var Rules = []*Rule{
 	NoCopy, SlotEqual, SlotLists, SlotHTML, SlotInside, SlotTextPart, SlotValue,
-	FullRowHTML, FullKeys, FullPlaces, FullInRow, ListsChanges,
+	FullRowHTML, FullKeys, FullPlaces, ListsChanges,
 	RowsGone, RowsChanged, RowsNew, RowsOrder,
 	RowValues,
 }

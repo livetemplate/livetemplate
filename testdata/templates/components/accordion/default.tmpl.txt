@@ -2,7 +2,7 @@
 {{$c := .}}
 <div class="{{$c.Styles.Root}}" data-accordion="{{$c.ID}}">
   {{range $c.Items}}
-  <div class="{{if .Disabled}}{{$c.Styles.ItemDisabled}}{{end}}">
+  <div data-key="{{.ID}}" class="{{if .Disabled}}{{$c.Styles.ItemDisabled}}{{end}}">
     <button
       type="button"
       id="accordion-header-{{$c.ID}}-{{.ID}}"

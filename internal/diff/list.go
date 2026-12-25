@@ -3,7 +3,6 @@ package diff
 import (
 	"slices"
 	"sort"
-	"strings"
 )
 
 // maxInsertPlaces is the number of places with new rows that operations can
@@ -18,22 +17,13 @@ type list struct {
 	oldKeys, newKeys []string
 	oldAt, newAt     map[string]int // the place of each key
 	added            []string       // the keys that only the new list has, in order
-	keySlot          int            // the slot of a row that has its key, or -1
 }
 
 func newList(oldList, newRange *RangeData) *list {
-	l := &list{old: oldList, new: newRange}
-	statics := newRange.Statics
-	if len(newRange.Items) == 0 {
-		statics = oldList.Statics // an empty list has no HTML of a row
-	}
-	l.keySlot = keyPosition(statics)
+	l := &list{old: oldList, new: newRange, oldKeys: oldList.Keys, newKeys: newRange.Keys}
 	if s := oldList.StreamState; s != nil {
 		l.oldKeys = s.Keys
-	} else {
-		l.oldKeys = rowKeys(oldList.Items, l.keySlot)
 	}
-	l.newKeys = rowKeys(newRange.Items, l.keySlot)
 	l.oldAt = placeOf(l.oldKeys)
 	if slices.Equal(l.oldKeys, l.newKeys) {
 		l.newAt = l.oldAt
@@ -46,14 +36,6 @@ func newList(oldList, newRange *RangeData) *list {
 		}
 	}
 	return l
-}
-
-func rowKeys(items []interface{}, keySlot int) []string {
-	out := make([]string, len(items))
-	for i, item := range items {
-		out[i] = rowKey(item.(*TreeNode), keySlot)
-	}
-	return out
 }
 
 func placeOf(keys []string) map[string]int {
@@ -88,9 +70,8 @@ func compareList(oldNode, newNode *TreeNode, rec *Recorder) (ops []interface{}, 
 		return nil, false
 	}
 	ops = removeRows(l, make([]interface{}, 0, 4), rec)
-	ops, full := updateRows(l, ops, rec)
-	if full != nil {
-		rec.fullList(full, oldNode, newNode, before)
+	if ops, ok = updateRows(l, ops, rec); !ok {
+		rec.fullList(FullKeys, oldNode, newNode, before)
 		return nil, false
 	}
 	ops = addRows(l, newNode.Metadata, ops, rec)
@@ -145,14 +126,13 @@ func removeRows(l *list, ops []interface{}, rec *Recorder) []interface{} {
 	return ops
 }
 
-// updateRows sends the values that changed in the rows that stay. full is the
-// rule that applies when the client needs the full list.
-func updateRows(l *list, ops []interface{}, rec *Recorder) (_ []interface{}, full *Rule) {
+// updateRows sends the values that changed in the rows that stay. ok is false
+// when a row has the key of another old row.
+func updateRows(l *list, ops []interface{}, rec *Recorder) (_ []interface{}, ok bool) {
 	before := len(ops)
 	if l.old.StreamState != nil {
-		var ok bool
 		if ops, ok = updateSmallRows(l, ops); !ok {
-			return nil, FullKeys
+			return nil, false
 		}
 	} else {
 		for i, key := range l.newKeys {
@@ -161,46 +141,19 @@ func updateRows(l *list, ops []interface{}, rec *Recorder) (_ []interface{}, ful
 				continue
 			}
 			rec.enterRow(key)
-			changes, ok := updateFromRow(l.old.Items[at].(*TreeNode), l.new.Items[i].(*TreeNode), rec)
+			if old, row := l.old.Items[at].(*TreeNode), l.new.Items[i].(*TreeNode); !TreeNodeEqual(old, row) {
+				if changes := Compare(old, row, rec); changes.HasDynamics() {
+					ops = append(ops, []interface{}{"u", key, changes})
+				}
+			}
 			rec.leave()
-			if !ok {
-				return nil, FullInRow
-			}
-			if changes != nil {
-				ops = append(ops, []interface{}{"u", key, changes})
-			}
 		}
 	}
 	rec.rows(RowsChanged, l, len(ops) > before)
 	if len(ops) > before {
 		rec.changes(RowValues)
 	}
-	return ops, nil
-}
-
-// updateFromRow returns the values of a row that changed.
-func updateFromRow(old, row *TreeNode, rec *Recorder) (changes *TreeNode, ok bool) {
-	if TreeNodeEqual(old, row) {
-		return nil, true
-	}
-	changes = Compare(old, row, rec)
-	// A list in the row that must go in full brings the HTML of its rows, which
-	// an update carries only when the HTML of the row changed too.
-	if holdsHTML(changes) && sameHTML(old, row) {
-		return nil, false
-	}
-	return changes, changes.HasDynamics()
-}
-
-// textKeySlot is the slot of the key when no other slot is in the key
-// attribute, and else -1. A row that keeps its key then keeps this slot. With
-// two slots, as in data-key="{{.A}}{{.B}}", the values can change and give the
-// same key.
-func textKeySlot(statics []string, keySlot int) int {
-	if keySlot < 0 || keySlot+1 >= len(statics) || !strings.Contains(statics[keySlot+1], `"`) {
-		return -1
-	}
-	return keySlot
+	return ops, true
 }
 
 // addRows puts the new rows at the start, at the end, or after a row.

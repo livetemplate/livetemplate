@@ -43,7 +43,7 @@ var (
 	// only rows for these. "" is a list without a key.
 	updateKeyAttrs = []string{
 		` data-key="{{.ID}}"`, ` data-key="row-{{.ID}}"`, ` data-key="{{if .ID}}{{.ID}}{{end}}"`,
-		` data-lvt-key="{{.ID}}"`, ` data-key="{{.ID}}{{.Text}}"`, ` id="{{.ID}}"`, "",
+		` id="{{.Text}}" data-key="{{.ID}}"`, ` data-user-id="{{.ID}}"`, ` data-key="{{.ID}}{{.Text}}"`, ` id="{{.ID}}"`, "",
 	}
 )
 
@@ -93,7 +93,7 @@ func GenUpdateCase() *rapid.Generator[UpdateCase] {
 		state := map[string]any{}
 		// The numbers of a part and of its first values are drawn together, so
 		// that rapid can remove a part.
-		for _, c := range rapid.SliceOfN(genChoices(60), 1, 4).Draw(t, "parts") {
+		for _, c := range rapid.SliceOfN(genChoices(150), 1, 4).Draw(t, "parts") {
 			p := g.part(&choices{numbers: c.numbers[:15]}, 0)
 			p.fill(&choices{numbers: c.numbers[15:]}, state)
 			parts = append(parts, p)
@@ -106,7 +106,7 @@ func GenUpdateCase() *rapid.Generator[UpdateCase] {
 		if len(parts) > 1 || !strings.HasPrefix(c.Template, "{{range") {
 			c.Template = "<div>" + c.Template + "</div>"
 		}
-		changes := rapid.SliceOfN(genChoices(16), 1, 3)
+		changes := rapid.SliceOfN(genChoices(40), 1, 3)
 		for _, update := range rapid.SliceOfN(changes, 1, 5).Draw(t, "updates") {
 			state = maps.Clone(state)
 			for _, change := range update {
@@ -248,7 +248,10 @@ func (g *updateGen) list(c *choices, depth int) part {
 			rows := slices.Clone(state[name].([]map[string]any))
 			change := "add"
 			if len(rows) > 0 {
-				change = []string{"move", "remove", "add", "text", "row", "clear"}[c.pick(6)]
+				change = []string{"move", "remove", "add", "text", "row", "spread", "clear"}[c.pick(7)]
+				if sub != nil && c.yes() {
+					change = "row" // the list in the row
+				}
 			}
 			at := c.pick(len(rows) + 1)
 			i := min(at, len(rows)-1)
@@ -262,6 +265,10 @@ func (g *updateGen) list(c *choices, depth int) part {
 			case "add":
 				if len(rows) < 8 {
 					rows = slices.Insert(rows, at, newRow(c, rows))
+				}
+			case "spread": // new rows in so many places that core sends the full list
+				for i := 0; i <= len(rows) && len(rows) < 10; i += 2 {
+					rows = slices.Insert(rows, i, newRow(c, rows))
 				}
 			case "clear":
 				rows = []map[string]any{}

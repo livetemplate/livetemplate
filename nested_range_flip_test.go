@@ -131,11 +131,10 @@ func TestNestedRangeThreeLevels(t *testing.T) {
 	}
 }
 
-// TestNestedRangeFallbackResendsOuter: when a range three levels down resends
-// itself (inserts at five scattered places), its item list carries statics for a
-// range the client already has. A kept item's ["u"] does not carry those, so the
-// outer range is resent whole. The page must still come out right.
-func TestNestedRangeFallbackResendsOuter(t *testing.T) {
+// TestNestedRangeFallbackKeepsOuter: when a range three levels down goes in full
+// (inserts at five scattered places), only that range goes. The ranges around it
+// send a ["u"] for the one row that holds it.
+func TestNestedRangeFallbackKeepsOuter(t *testing.T) {
 	src := `<div>{{range .L}}<p data-key="{{.K}}">{{.K}}{{range .Cards}}<i data-key="{{.ID}}">{{.ID}}` +
 		`{{range .Replies}}<s data-key="{{.}}">{{.}}</s>{{end}}</i>{{end}}</p>{{end}}</div>`
 	type card struct {
@@ -166,8 +165,8 @@ func TestNestedRangeFallbackResendsOuter(t *testing.T) {
 	page := flipPage(t, src)
 	_, client := flipRender(t, page, state(base))
 	wire, _ := flipRender(t, page, state(scattered))
-	if !strings.Contains(wire, `"L00"`) {
-		t.Errorf("want the outer range resent, got %d bytes: %s", len(wire), wire)
+	if strings.Contains(wire, `"L00"`) || !strings.HasPrefix(wire, `{"tree":{"0":[["u","L05",{"2":[["u","c1",{"2":{"d":[`) {
+		t.Errorf("want only the inner range in full, got %d bytes: %s", len(wire), wire)
 	}
 	_, html := flipApply(t, src, client, state(scattered), wire)
 	if !strings.Contains(html, `<s data-key="s24">s24</s>`) {

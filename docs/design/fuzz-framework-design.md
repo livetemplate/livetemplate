@@ -114,7 +114,7 @@ func genRangeConstruct(t *rapid.T, comp TemplateComplexity, depth int) string {
     // Generate key attribute with 80% probability
     keyAttr := ""
     if rapid.Float32().Draw(t, "has_key") < 0.8 {
-        keyType := rapid.SampledFrom([]string{"id", "data-key", "key", "data-id"}).Draw(t, "key_type")
+        keyType := rapid.SampledFrom([]string{"id", "data-key"}).Draw(t, "key_type")
         keyAttr = fmt.Sprintf(` %s="{{.ID}}"`, keyType)
     }
 

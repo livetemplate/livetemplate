@@ -22,7 +22,7 @@
         {{end}}
         {{if .Languages}}<li><form method="post" action="/lang" lvt-form:no-intercept style="margin:0" aria-label="{{.Text.lang_label}}">
           <input type="hidden" name="back" value="{{.Path}}">
-          {{range .Languages}}<button name="to" value="{{.}}" class="secondary {{if ne . $.Lang}}outline{{end}}" aria-pressed="{{eq . $.Lang}}" data-testid="lang-{{.}}">{{.}}</button>{{end}}
+          {{range .Languages}}<button data-key="{{.}}" name="to" value="{{.}}" class="secondary {{if ne . $.Lang}}outline{{end}}" aria-pressed="{{eq . $.Lang}}" data-testid="lang-{{.}}">{{.}}</button>{{end}}
         </form></li>{{end}}
       </ul>
     </nav>

@@ -14,14 +14,12 @@ var seed = maphash.MakeSeed()
 
 // small makes the small form of the rows of a list, which keepRule allows.
 func small(rd *RangeData) *RangeStreamState {
-	keySlot := keyPosition(rd.Statics)
-	s := &RangeStreamState{Keys: rowKeys(rd.Items, keySlot)}
+	s := &RangeStreamState{Keys: rd.Keys}
 	if !rd.HashKeys {
 		s.Exemplar = exemplarShape(rd.Items[0].(*TreeNode))
 	}
-	skip := textKeySlot(rd.Statics, keySlot)
 	for i, item := range rd.Items {
-		s.Hashes = appendHashes(s.Hashes, s, item.(*TreeNode), skip)
+		s.Hashes = appendHashes(s.Hashes, s, item.(*TreeNode), rd.KeySlot)
 		if i == 0 {
 			s.Hashes = slices.Grow(s.Hashes, len(s.Hashes)*(len(rd.Items)-1))
 		}
@@ -131,7 +129,7 @@ func sameHTML(a, b *TreeNode) bool {
 // form until a row differs or moves, so a list without a change needs no memory.
 func updateSmallRows(l *list, ops []interface{}) (_ []interface{}, ok bool) {
 	old := l.old.StreamState
-	skip := textKeySlot(l.new.Statics, l.keySlot)
+	skip := l.new.KeySlot
 	next := len(l.newKeys) > 0 && l.old.HashKeys == l.new.HashKeys // it can be made
 	var made, buf []uint64                                         // made is nil while the rows are the first old rows
 	for i, key := range l.newKeys {

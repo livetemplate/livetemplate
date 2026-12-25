@@ -23,7 +23,7 @@ func TestWholeKey(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			got, ok := wholeKey(tc.node)
+			got, ok := new(keyAttr).wholeKey(tc.node)
 			if got != tc.want || ok != tc.wantOK {
 				t.Fatalf("wholeKey = (%q, %v), want (%q, %v)", got, ok, tc.want, tc.wantOK)
 			}
