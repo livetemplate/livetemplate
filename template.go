@@ -1434,7 +1434,8 @@ type handleConfig struct {
 // completion. An error refuses the action: the controller method does not
 // run and the state stays as it was. ErrNotFound answers an HTTP POST with
 // 404; any other error, and every refusal on a WebSocket, shows as the
-// "_general" error. Mount, navigation and actions the server triggers
+// "_general" error. A refused start of an upload on a WebSocket shows nothing
+// yet, and the log has a warning. Mount, navigation and actions the server triggers
 // (TriggerAction, a publish to a topic) are not guarded.
 //
 // Use it for a check that must hold for every action of a handler, such as
