@@ -186,3 +186,29 @@ func TestFailedWriteLeavesNoQueue(t *testing.T) {
 		t.Errorf("the metric has %d messages of a closed connection", n)
 	}
 }
+
+// TestReplyWaitsForRoom: 200 answers go through a queue of one place, and a socket
+// that takes nothing is closed when the time is over.
+func TestReplyWaitsForRoom(t *testing.T) {
+	socket := &slowSocket{}
+	conn := &Connection{Conn: socket, GroupID: "g"}
+	registry := NewConnectionRegistry()
+	registry.Register(conn, 1)
+	for n := range uint32(200) {
+		if err := conn.Reply(wsTextMessage, binary.BigEndian.AppendUint32(nil, n)); err != nil {
+			t.Fatalf("answer %d: %v", n, err)
+		}
+	}
+	registry.Unregister(conn)
+	if len(socket.got) != 200 {
+		t.Errorf("the browser got %d answers, want 200", len(socket.got))
+	}
+
+	conn = &Connection{sendChan: make(chan *wsMessage, 1), done: make(chan struct{}), pumpExited: make(chan struct{})}
+	defer close(conn.pumpExited)
+	for i, want := range []error{nil, ErrClientTooSlow, ErrConnectionClosed} {
+		if err := conn.queue(wsTextMessage, nil, 10*time.Millisecond); err != want {
+			t.Errorf("answer %d to a stuck browser returns %v, want %v", i, err, want)
+		}
+	}
+}

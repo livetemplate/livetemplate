@@ -39,6 +39,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Many small files at once get uploaded.** About 20 files at once filled the queue of the connection, and core closed it. An answer to a message of the browser now waits for room in the queue.
 - **An update shows what the first page shows.** An update could show a wrong value for a method with a pointer receiver on a row, for `eq .X nil`, and for an inner variable with the name of an outer one. It showed nothing for `{{with .S}}` when all fields of the struct are zero.
 - **`.lvt` works in a range, in a `{{with}}` and in a called template.**
 - **An app that finds its templates itself starts on another machine.** `New` looks beside the Go file that calls it. Where that folder does not exist, such as in a container, `New` returned an error. It now uses `./templates`, or the working directory.

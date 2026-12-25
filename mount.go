@@ -1085,7 +1085,7 @@ eventLoop:
 			page.pending = len(actionCtx.pendingAsync) > 0
 
 			// Generate tree update
-			if err := h.sendTraced(connection, connSt.state, connSt.getMessages(), connSt.reply(msg.Action), tr); err != nil {
+			if err := h.sendTraced(connection, connection.Reply, connSt.state, connSt.getMessages(), connSt.reply(msg.Action), tr); err != nil {
 				slog.Error("WebSocket write failed",
 					slog.String("component", "live_handler"),
 					slog.Any("error", err))
@@ -2799,12 +2799,18 @@ func (h *liveHandler) writeUnauthorized(w http.ResponseWriter) {
 // sendUpdate sends a push: an update that answers no action of this browser.
 // If messages is nil, no errors/flash will be included in the template.
 func (h *liveHandler) sendUpdate(conn *session.Connection, data interface{}, messages map[string]string) error {
-	return h.sendTraced(conn, data, messages, nil, newTrace(h.config.Template, "websocket", "Push"))
+	return h.sendTraced(conn, conn.Send, data, messages, nil, newTrace(h.config.Template, "websocket", "Push"))
 }
 
-// sendTraced sends an update whose record has started. reply is nil for a push.
+// sendReply is sendUpdate for the answer to a message of the browser of conn.
+func (h *liveHandler) sendReply(conn *session.Connection, data interface{}, messages map[string]string) error {
+	return h.sendTraced(conn, conn.Reply, data, messages, nil, newTrace(h.config.Template, "websocket", "Push"))
+}
+
+// sendTraced sends an update whose record has started. write is Send or Reply of
+// the connection, and reply is nil for a push.
 // The browser waits for a reply, so it gets a refusal when the page has an error.
-func (h *liveHandler) sendTraced(conn *session.Connection, data interface{}, messages map[string]string, reply *ResponseMetadata, tr *updateTrace) error {
+func (h *liveHandler) sendTraced(conn *session.Connection, write func(int, []byte) error, data interface{}, messages map[string]string, reply *ResponseMetadata, tr *updateTrace) error {
 	page, ok := conn.Page.(*Page)
 	if !ok {
 		return fmt.Errorf("the connection has no page")
@@ -2825,8 +2831,7 @@ func (h *liveHandler) sendTraced(conn *session.Connection, data interface{}, mes
 		slog.Int("payload_bytes", len(responseBytes)),
 	)
 
-	// Send using the connection's Send method (thread-safe)
-	return tr.send(responseBytes, func(msg []byte) error { return conn.Send(WSTextMessage, msg) })
+	return tr.send(responseBytes, func(msg []byte) error { return write(WSTextMessage, msg) })
 }
 
 // handleGroupActionMessage handles incoming group action messages from other instances.
@@ -3327,14 +3332,14 @@ func (h *liveHandler) handleUploadStart(rawData []byte, state *connState, upload
 		return fmt.Errorf("failed to marshal upload_start response: %w", err)
 	}
 
-	if err := connection.Send(WSTextMessage, responseData); err != nil {
+	if err := connection.Reply(WSTextMessage, responseData); err != nil {
 		return fmt.Errorf("failed to send upload_start response: %w", err)
 	}
 
 	// The client creates the new entries from this response, so the page needs
 	// an update only to take an old error away.
 	if hadFailed {
-		return h.sendUpdate(connection, state.state, state.getMessages())
+		return h.sendReply(connection, state.state, state.getMessages())
 	}
 	return nil
 }
@@ -3671,7 +3676,7 @@ func (h *liveHandler) handleUploadChunk(rawData []byte, state *connState, upload
 	written, err := appendChunk(entry, chunkMsg.ChunkBase64)
 	if err != nil {
 		failUpload(targetUpload, entry)
-		sendErr := h.sendUpdate(connection, state.state, state.getMessages())
+		sendErr := h.sendReply(connection, state.state, state.getMessages())
 		return errors.Join(fmt.Errorf("upload %q ended by a chunk: %w", entry.ID, err), sendErr)
 	}
 
@@ -3834,7 +3839,7 @@ func (h *liveHandler) handleUploadComplete(ctx context.Context, rawData []byte, 
 
 	state.setUploadErrors(failed)
 	reply := &ResponseMetadata{Success: len(failed) == 0, Errors: failed, Action: uploadAction}
-	if err := h.sendTraced(connection, state.state, state.getMessages(), reply, tr); err != nil {
+	if err := h.sendTraced(connection, connection.Reply, state.state, state.getMessages(), reply, tr); err != nil {
 		slog.Warn("Failed to send tree update after upload",
 			slog.String("component", "upload_handler"),
 			slog.Any("error", err))
