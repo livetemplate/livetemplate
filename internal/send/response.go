@@ -15,6 +15,13 @@ type Outside struct {
 // Tags has attributes by the name of the tag.
 type Tags map[string]map[string]*string
 
+// Cause is what an update says about the action of this browser that caused it.
+// The zero value is a push.
+type Cause struct {
+	Reply   *ResponseMetadata // nil for an update that is no reply
+	Answers uint64            // the number of the action, or 0
+}
+
 // UpdateResponse is the form of a message to the client. [Encode] writes its
 // fields by hand, so a new field needs a line there too.
 type UpdateResponse struct {
@@ -30,6 +37,10 @@ type UpdateResponse struct {
 	Tags Tags `json:"tags,omitempty"`
 	// Wire is [Wire] in each message with a full tree.
 	Wire int `json:"wire,omitempty"`
+	// Answers is the number that the client gave the action which caused the
+	// update. It is in the reply, which has Meta, and in the later results of the
+	// action, which have none. A push has no number.
+	Answers uint64 `json:"answers,omitempty"`
 	// Number is the number of the update, only with WithInspect. The client
 	// sends it back with what it did.
 	Number uint64 `json:"number,omitempty"`

@@ -77,6 +77,7 @@ type UploadCompleteMessage struct {
 	Action     string   `json:"action"`      // Always "upload_complete"
 	UploadName string   `json:"upload_name"` // Field name
 	EntryIDs   []string `json:"entry_ids"`   // Entry IDs to mark complete
+	N          uint64   `json:"n"`           // Number of the action, see send.ActionMessage
 }
 
 // UploadCompleteHTTPMessage is the WebSocket-disabled completion (issue #448).

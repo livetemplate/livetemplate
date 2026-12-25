@@ -1,6 +1,6 @@
 # M4b: an update keeps the work of the user, and large lists are fast
 
-M4b is the second step of [M4](m4.md). After it, an update from the server does not remove what the user types, selects or opens. Most changes of a list with 10,000 rows show in less than half a second. You answered the six questions of this plan on 2026-12-25, and [your answers](#your-answers) are in it. One answer adds a new command, and I have [one question](#the-new-command-for-a-field) about it.
+M4b is the second step of [M4](m4.md). After it, an update from the server does not remove what the user types, selects or opens. Most changes of a list with 10,000 rows show in less than half a second. You answered the questions of this plan and approved it on 2026-12-25. [Your answers](#your-answers) are in it, and one of them adds [a new command](#the-new-command-for-a-field). The first part, the numbers and the form values, is done.
 
 These words have one meaning on this page:
 
@@ -22,7 +22,7 @@ These faults occur in Chrome with the code of today.
 | 5 | The user opens a `<details>` element, and an update changes a different part | It closes | It stays open (question 2) |
 | 6 | An update changes the content of an open popover | The old content stays | The new content shows (question 2) |
 | 7 | The user types a new text while a form waits for its reply | The reply empties the form | The new text stays |
-| 8 | The user types `007` in a form | The app gets the number 7 | The app gets `007` |
+| 8 | The user types the word `true` in a text field | `ctx.GetString` gives an empty text | It gives `true` |
 
 ## Large lists
 

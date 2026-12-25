@@ -28,6 +28,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`WithParseFS` together with `WithParseFiles` is an error of `New`.** Before, `New` did not read the files of `WithParseFiles`.
 - **The metrics `livetemplate_build_duration_seconds` and `livetemplate_fingerprint_mismatches_total` are gone.** One run of the template now makes the tree, so `livetemplate_template_duration_seconds` has the time. `livetemplate_full_tree_sends_total` counts the messages with static HTML.
 - **`pubsub` no longer sends a finished page.** `PublishGlobal`, `PublishToGroup`, `PublishToUser`, `BroadcastMessage`, `BroadcastScope` and `MessageHandler` are gone, with `SubscribeToGroup`, `SubscribeToUser` and their `Unsubscribe` methods. They showed one state to many browsers, also where it was not the state of that page. Use `ctx.Publish`, `handler.Publish` or `Session.TriggerAction`, which run an action for each page. A broadcaster of your own has `Start() error` in place of `Subscribe(handler)`. The Redis channels `livetemplate:broadcast:*` are gone too, and each server subscribes to `livetemplate:start`. Allow this channel in a Redis ACL, and count the servers with `redis-cli pubsub numsub livetemplate:start`.
+- **The value of a form field is text for the handler.** The client sent `10` as a number and `true` as a bool. Now `ctx.Get("qty")` returns the string that the user typed, with its spaces, as in a form post without JavaScript. `GetInt`, `GetFloat`, `GetBool` and `Bind` give the types. `GetBool` is false for the text `10`. A checkbox still arrives as a bool, and several with the same name as a list. The value of a button and of a `data-*` attribute is still a number or a bool when its text looks like one.
+- **Only spaces do not fill a required field.** `ValidateForm` and `BindAndValidate` refuse them. The state gets the text as typed.
+- **`ValidateForm` refuses a text that is no number in a field with `min` or `max`.** The error is "must be a number". Before, `abc` and `1,000` passed, and `GetInt` then gave 0.
 - **`lvt-fx:` takes no trigger.** The next client removes `lvt-fx:highlight:on:click` and the other names with `:on:`. The list of attributes in the page keeps such a name whole, so that this client writes a warning for it.
 
 ### Added
@@ -39,8 +42,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **An update can change the attributes of `<html>` and `<body>`.** An action in one of these tags, such as `<html lang="{{.Lang}}">` or `<body class="{{if .Dark}}dark{{end}}">`, now follows the state. Before, it changed only after a reload. A class or an attribute that a script added stays. It needs the client release that knows `tags`.
 - **The action `__full__` gives the full page.** The client sends it over the WebSocket after an update that it could not apply. The state and the errors of the fields stay.
+- **An update names the action that caused it.** The client sends a number `n` with each action over the WebSocket, and core repeats it as `answers`. The reply has it, and also the result of `Async`, and what the action triggers in its own tab with `Session.TriggerAction` while it runs. An event of `Stream` has none.
 
 ### Fixed
+
+- **`GetInt`, `GetFloat`, `Bind` and `ValidateForm` read a number as the user typed it.** They remove the spaces around it, and read `1e3` as 1000. Before, `max="5"` did not refuse ` 10 `. `GetFloat` no longer reads `inf`, `nan` and hexadecimal text, as `Bind` already did not.
 
 - **A browser cannot fill the memory with one message.** A message over the WebSocket or a JSON body can have 1 MiB, and `WithMaxMessageSize` changes this. Before, there was no limit. An app with its own `WSUpgrader` needs a method `SetReadLimit` on its connections.
 - **Many small files at once get uploaded.** About 20 files at once filled the queue of the connection, and core closed it. An answer to a message of the browser now waits for room in the queue.
@@ -64,7 +70,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- **An update that no action of this browser caused has no `meta`.** Such an update comes from another tab or user, from `Async` or from `Stream`. It had `"meta": {"success": true}`, so the client opened and cleared a form that still waited for its own answer. A script that reads `event.detail.success` of `lvt:updated` gets `undefined` for such an update.
+- **An update that is no reply has no `meta`.** Such an update comes from another tab or user, from `Async` or from `Stream`. It had `"meta": {"success": true}`, so the client opened and cleared a form that still waited for its own answer. A script that reads `event.detail.success` of `lvt:updated` gets `undefined` for such an update.
 - **An update of a list row has only the values that changed.** It had all values of the row. When one value of a wide row changes, the message is now much smaller. The client does not need a change for this, but exact-format goldens with a `u` operation must be generated again.
 - **An open page uses less memory for its lists.** A list of 1,000 rows with four texts keeps about 58 KB on the server.
 - **This version needs the client that it names.** With an older client, a list whose keys hold a special character or a `+` can lose rows. A page that loads the client with `{{lvtClientScriptURL}}` gets the correct one. A page that was open during the deploy keeps the old client until the user loads it again. Exact-format goldens with such a key must be generated again: a key in a list operation has its entities, and a `+` in an attribute such as `id` or `data-key` is `&#43;`, as on the first page.

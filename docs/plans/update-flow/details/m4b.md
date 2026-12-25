@@ -6,11 +6,11 @@ A push is an update that no action of this browser caused. The row path is the c
 
 ## State
 
-Done: the audit, with trials in copies of core and the client, a second agent that tried to refute the results, and a review of the rule for edits (2026-12-25). The owner answered the six questions on 2026-12-25. Next: the name and the form of `ResetField`, then Phase A.
+Done: the audit, with trials in copies of core and the client, a second agent that tried to refute the results, and a review of the rule for edits (2026-12-25). The owner answered the seven questions and approved the plan on 2026-12-25. Phase A is done (2026-12-25). Next: Phase B. Phase C is in work.
 
 | Phase | What | Repos | Lines | Waits for | Status |
 |---|---|---|---|---|---|
-| A | A number for each action, and form values as text | core, client | 0 | client: nothing. core: M4a Phase E | ☐ |
+| A | A number for each action, and form values as text | core, client | 0 | client: nothing. core: M4a Phase E | ☑ |
 | B | The rule for what the user owns | client, core | 0 | A, M4a Phase D | ☐ |
 | C | Scan only the added elements | client | 0 | nothing | ☐ |
 | D | Our own comparison of the page, with the pairing | client | 0 | M4a, C | ☐ |
@@ -34,17 +34,19 @@ The trial patches are in the owner's cache folder `livetemplate-m4b`, outside th
 
 **The number of an action (Phase A)**
 
-3. The client sends a number `n` with each action over the WebSocket. Each update that this action causes repeats it as `answers`, beside `tree`: the reply, an Async result, and `Session.TriggerAction` to the calling tab while the action runs. A goroutine that keeps the session and calls it later causes a push.
+3. The client sends a number `n` with each action over the WebSocket. Each update that this action causes repeats it as `answers`, beside `tree`: the reply, an Async result, and `Session.TriggerAction` to the calling tab while the action runs. A goroutine that keeps the session and calls it later causes a push. An event of `Stream` is a push too, and so is what a triggered action triggers.
    - alternative: in `meta` for replies | because: an update with `meta` opens and empties a waiting form, so an Async result cannot have it
 4. Core reads `n` before the rate limit, so a refusal has it too. Each action of the app has a number, and also `__navigate__` and `upload_complete`. `__ping__`, `__full__`, `__inspect__`, `upload_start`, `upload_chunk` and `cancel_upload` have none.
    - because: a refused ping has the form of a refused action. Without the number, it would count as the answer to the oldest action
 5. The messages over HTTP have no number, because `fetch` pairs each request with its answer. The client counts these requests too. An answer that arrives after the answer to a later request does not replace the text of a field that the later request sent.
 6. If the socket closes, its open actions count as lost. An action over the socket also counts as lost when the reply to a later action over the same socket arrives. Core gives no reply to a message that it cannot read.
-7. The values of a form go to the server as text. `GetInt`, `GetFloat`, `Bind` and the `min` and `max` of `ValidateForm` remove spaces first. They read `1e3` as 1000, because a number field permits it. A bool reads only the words that `GetBool` reads today, so `10` is not true any more.
-   - alternative: keep the guess of the client | because: today `007` arrives as 7, `1.50` as 1.5, and `GetString` gives an empty text when the user types `true`
+7. The values of a form go to the server as text. `GetInt`, `GetFloat`, `Bind` and the `min` and `max` of `ValidateForm` remove spaces first. They read `1e3` as 1000, because a number field permits it. Whole numbers are read from the text, so they are exact above 2^53. `ValidateForm` refuses a text that is no number in a field with `min` or `max`. A bool reads only the words that `GetBool` reads today, so `10` is not true any more.
+   - alternative: keep the guess of the client | because: today `10` arrives as a number, so core must guess the text again, and `GetString` gives an empty text when the user types `true`
 8. The text goes as typed, with its spaces. `required` in core refuses a value that has only spaces. For this, `BindAndValidate` validates a copy in which such a text is empty. **Owner, question 5.**
    - because: the validator does not permit a new meaning for `required`
-   - alternative: the client removes spaces at both ends, as today | because: a form without JavaScript sends them, and an app cannot get them back
+   - All other rules check the text as typed. Otherwise 5,000 spaces pass `max=50`
+   - The validator reports only the first rule that fails, so `min=2,required` hides `required`. `BindAndValidate` reads the `validate` tag of the field for this case
+   - alternative: the client removes spaces at both ends, as today for numbers | because: a form without JavaScript sends them, and an app cannot get them back
 9. The values of `data-*` attributes and of buttons keep the guess in M4b.
    - alternative: all values as text | because: they come from the app and not from the user, and the docs and handcar read many numbers from them
 
@@ -171,11 +173,19 @@ Each phase starts with its audit, and changes this plan before the code.
 
 **Acceptance**
 
-- [ ] `/simplify` on the diff.
-- [ ] A Go test has a reply, a reply without a change, an error, an unknown action, a template error, a refusal of the rate limit, a link, the end of an upload, an Async result and `TriggerAction`. Each has the correct number. A push, a ping, `__full__`, the first tree and HTTP have none.
-- [ ] The client of M4a on the new core, and the new client on the core of M4a, pass their suites.
-- [ ] `TestFormValuesAsText`: `007`, `1.50`, `+4412`, a number with 20 digits and `true` arrive as typed. `GetInt` reads `" 10 "`, and `max=5` refuses it. `GetInt` and `Bind` read `1e3` as 1000. The value of a button and of a `data-*` attribute arrives as today.
-- [ ] `required` refuses three spaces, in `ValidateForm` and in `BindAndValidate`. The state then still has the three spaces.
+- [x] `/simplify` on the diff.
+- [x] A Go test has a reply, a reply without a change, an error, an unknown action, a template error, a refusal of the rate limit, a link, the end of an upload, an Async result and `TriggerAction`. Each has the correct number. A push, a ping, `__full__`, the first tree and HTTP have none.
+- [x] The client of M4a on the new core, and the new client on the core of M4a, pass their suites.
+- [x] `TestFormValuesAsText`: `007`, `1.50`, `+4412`, a number with 20 digits and `true` arrive as typed. `GetInt` reads `" 10 "`, and `max=5` refuses it. `GetInt` and `Bind` read `1e3` as 1000. The value of a button and of a `data-*` attribute arrives as today.
+- [x] `required` refuses three spaces, in `ValidateForm` and in `BindAndValidate`. The state then still has the three spaces.
+
+**Learn**
+
+- `TestTwoTabs` of the docs examples failed one time with the client of M4a on the new core. Its log is lost. After that it passed 55 repeats and one more full run. Phase H must keep the log if it fails again.
+- The number of an action ends when the action returns. Before that change, a goroutine that called much later still had it.
+- A page can send one message object again, for example from a throttled event. So each send takes a new number.
+- An app can keep a session in its controller. The session held its connection, and with it the page of a closed browser. Now it has only the number of the connection.
+- A `required` behind another rule is not found for a validator with an alias or a different tag name.
 
 ### Phase B: what the user owns
 

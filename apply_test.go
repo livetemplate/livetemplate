@@ -87,7 +87,7 @@ func TestApplyRandom(t *testing.T) {
 			if err := tmpl.NewPage().Update(&fresh, state); err != nil {
 				rt.Fatal(err)
 			}
-			message, err := live.update(state, nil, &ResponseMetadata{Success: true}, nil)
+			message, err := live.update(state, nil, send.Cause{Reply: &ResponseMetadata{Success: true}}, nil)
 			if err != nil {
 				rt.Fatal(err)
 			}

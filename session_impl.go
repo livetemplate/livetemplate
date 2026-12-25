@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"sync/atomic"
 
 	"github.com/livetemplate/livetemplate/internal/session"
 	"github.com/livetemplate/livetemplate/pubsub"
@@ -36,6 +37,10 @@ type localSession struct {
 	handler        *liveHandler
 	groupID        string
 	fromDispatched bool // set by newLocalSessionFromDispatched; enables #337 observability log
+
+	// A session can live longer than its connection, so it holds no pointer to it.
+	caller  uint64        // Serial of the connection whose action has this session, or 0
+	answers atomic.Uint64 // the number of that action while it runs, then 0
 }
 
 // newLocalSession constructs a localSession scoped to a specific session
@@ -44,6 +49,18 @@ type localSession struct {
 func newLocalSession(handler *liveHandler, groupID string) *localSession {
 	return &localSession{handler: handler, groupID: groupID}
 }
+
+// newCallerSession is newLocalSession for action n of the browser of caller. What
+// the action triggers in the caller has its number. What a goroutine of the
+// action triggers after ended is a push.
+func newCallerSession(handler *liveHandler, caller *session.Connection, n uint64) *localSession {
+	s := newLocalSession(handler, caller.GroupID)
+	s.caller = caller.Serial
+	s.answers.Store(n)
+	return s
+}
+
+func (s *localSession) ended() { s.answers.Store(0) }
 
 func newLocalSessionFromDispatched(handler *liveHandler, groupID string) *localSession {
 	return &localSession{handler: handler, groupID: groupID, fromDispatched: true}
@@ -166,7 +183,11 @@ func (s *localSession) TriggerAction(action string, data map[string]interface{})
 	// loop. The connection's own goroutine dequeues, runs the controller
 	// method, and sends the diff back over WebSocket.
 	for _, conn := range connections {
-		conn.EnqueueDispatch(&session.DispatchRequest{Action: action, Data: payload})
+		req := &session.DispatchRequest{Action: action, Data: payload}
+		if conn.Serial == s.caller {
+			req.Answers = s.answers.Load()
+		}
+		conn.EnqueueDispatch(req)
 	}
 
 	// Remote fan-out: publish to Redis for other instances. The local

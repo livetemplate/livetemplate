@@ -61,7 +61,7 @@ func TestContract(t *testing.T) {
 	// The page of the same app shows these records, and no example data.
 	id := records[3].ID
 	html := openPage(t, ctx, s, fmt.Sprintf("http://host.docker.internal:%s/inspect/#u%d-up", port, id), "#sheet h2", 1280, 800)
-	contains(t, html, linesSay(), "action: <b>tidy</b>", "27", "113 bytes", "core</span>")
+	contains(t, html, linesSay(), "action: <b>tidy</b>", "33", "125 bytes", "core</span>")
 	openStages(t, ctx, s, "http://host.docker.internal:"+port+"/inspect/", id, saved["example"].Catalogue.Stages)
 }
 

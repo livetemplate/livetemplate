@@ -203,7 +203,7 @@ func (s *FormSchema) Validate(data map[string]interface{}) error {
 
 		fieldName := formatFieldName(rule.Field)
 
-		if rule.Required && (!exists || strVal == "") {
+		if rule.Required && strings.TrimSpace(strVal) == "" {
 			errs = append(errs, FieldError{Field: toSnakeCase(rule.Field), Message: fmt.Sprintf("%s is required", fieldName)})
 			continue
 		}
@@ -236,14 +236,17 @@ func (s *FormSchema) Validate(data map[string]interface{}) error {
 			errs = append(errs, FieldError{Field: toSnakeCase(rule.Field), Message: fmt.Sprintf("%s must be at most %d characters", fieldName, rule.MaxLength)})
 		}
 
-		if rule.HasMin || rule.HasMax {
-			if numVal, err := strconv.ParseFloat(strVal, 64); err == nil {
-				if rule.HasMin && numVal < rule.Min {
-					errs = append(errs, FieldError{Field: toSnakeCase(rule.Field), Message: fmt.Sprintf("%s must be at least %g", fieldName, rule.Min)})
-				}
-				if rule.HasMax && numVal > rule.Max {
-					errs = append(errs, FieldError{Field: toSnakeCase(rule.Field), Message: fmt.Sprintf("%s must be at most %g", fieldName, rule.Max)})
-				}
+		// GetInt and Bind take only spaces for an empty number field.
+		if (rule.HasMin || rule.HasMax) && strings.TrimSpace(strVal) != "" {
+			numVal, ok := parseDecimal(strVal, 64)
+			if _, isText := val.(string); isText && !ok {
+				errs = append(errs, FieldError{Field: toSnakeCase(rule.Field), Message: fmt.Sprintf("%s must be a number", fieldName)})
+			}
+			if ok && rule.HasMin && numVal < rule.Min {
+				errs = append(errs, FieldError{Field: toSnakeCase(rule.Field), Message: fmt.Sprintf("%s must be at least %g", fieldName, rule.Min)})
+			}
+			if ok && rule.HasMax && numVal > rule.Max {
+				errs = append(errs, FieldError{Field: toSnakeCase(rule.Field), Message: fmt.Sprintf("%s must be at most %g", fieldName, rule.Max)})
 			}
 		}
 

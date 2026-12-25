@@ -94,6 +94,12 @@ Data can be passed via hidden inputs, button `value`, or `data-*` attributes:
 - Button value: `ctx.GetString("value")`
 - `data-*` on button: `ctx.GetString("key")`
 
+The value of a form field reaches the handler as text, as the user typed it. Checkboxes are different: when the client sends a form, one checkbox is a bool, and several checkboxes with the same name are a list of the ticked values. The [API reference](api-reference.md#data-extraction) shows how to read a checkbox.
+
+For a number, use `GetInt`, `GetFloat` or `Bind`. They remove the spaces around it, and read `1e3` as 1000.
+
+The value of a button and of a `data-*` attribute is a number or a bool when its text looks like one. `GetString` gives the text of such a number back.
+
 ### Action Resolution Order
 
 The client resolves the action name in this order (first match wins):

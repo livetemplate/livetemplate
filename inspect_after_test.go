@@ -191,7 +191,7 @@ func TestInspectRefusal(t *testing.T) {
 		t.Errorf("the record of a refusal that core did not send is %+v", r)
 	}
 
-	if err := h.sendUpdate(conn, refusedState{Bad: true}, nil); err == nil {
+	if err := h.sendUpdate(conn, refusedState{Bad: true}, nil, 0); err == nil {
 		t.Fatal("a push of a page with an error succeeded")
 	}
 	if r := <-done; r.Note != "Core sent no message." || !r.Stages["down"].Data.None || !r.Fault.None {

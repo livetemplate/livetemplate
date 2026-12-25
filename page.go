@@ -48,7 +48,7 @@ func (t *Template) NewPage() *Page { return &Page{template: t} }
 func (p *Page) Update(w io.Writer, state any, messages ...map[string]string) error {
 	tr := newTrace(p.template, "", "Update")
 	defer tr.finish()
-	message, err := p.update(state, optional(messages), nil, tr)
+	message, err := p.update(state, optional(messages), send.Cause{}, tr)
 	if err != nil {
 		return err
 	}
@@ -58,7 +58,7 @@ func (p *Page) Update(w io.Writer, state any, messages ...map[string]string) err
 // update makes the message of one update. Each update of each page is made here.
 // reply is what the browser learns about its action, and nil for an update that
 // answers no action. tr is nil without WithInspect, and the caller finishes it.
-func (p *Page) update(state any, messages map[string]string, reply *ResponseMetadata, tr *updateTrace) ([]byte, error) {
+func (p *Page) update(state any, messages map[string]string, cause send.Cause, tr *updateTrace) ([]byte, error) {
 	data := p.template.data(state, messages, p.uploads, p.pending)
 	built, err := p.build(data, tr)
 	if tr != nil {
@@ -68,7 +68,7 @@ func (p *Page) update(state any, messages map[string]string, reply *ResponseMeta
 		return nil, tr.failed(err)
 	}
 	changes := p.diff(built, tr)
-	message, err := p.encode(changes, reply, tr)
+	message, err := p.encode(changes, cause, tr)
 	if err != nil {
 		return nil, tr.failed(err)
 	}
@@ -158,16 +158,16 @@ func (old pageTags) diff(tags pageTags) send.Tags {
 }
 
 // encode writes the changes as a message.
-func (p *Page) encode(c changes, reply *ResponseMetadata, tr *updateTrace) ([]byte, error) {
-	if reply != nil && reply.Errors == nil {
+func (p *Page) encode(c changes, cause send.Cause, tr *updateTrace) ([]byte, error) {
+	if reply := cause.Reply; reply != nil && reply.Errors == nil {
 		reply.Errors = map[string]string{} // an app reads Object.keys(event.detail.errors)
 	}
-	message, statics, err := send.Encode(c.tree, reply, c.Outside, tr.number())
+	message, statics, err := send.Encode(c.tree, cause, c.Outside, tr.number())
 	if err != nil {
 		return nil, err
 	}
 	if encodeCheck != nil {
-		encodeCheck(c, reply, tr.number(), message)
+		encodeCheck(c, cause, tr.number(), message)
 	}
 	tr.wrote(statics)
 	if m := p.template.metrics.Load(); m != nil {
@@ -182,7 +182,7 @@ func (p *Page) encode(c changes, reply *ResponseMetadata, tr *updateTrace) ([]by
 }
 
 // encodeCheck is set only by tests.
-var encodeCheck func(c changes, reply *ResponseMetadata, number uint64, message []byte)
+var encodeCheck func(c changes, cause send.Cause, number uint64, message []byte)
 
 // retain keeps what the browser shows after this message. It runs last, because
 // the message and the new tree share their rows, and most lists of the copy keep

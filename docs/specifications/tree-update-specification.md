@@ -188,20 +188,44 @@ Rules:
 
 ### 2.7 Replies and Pushes
 
-`"meta"` says that the message answers something that this browser sent. A push is an update that no action of this browser caused: an action from another tab or another user, the result of `Async`, or an event of `Stream`.
+`"meta"` says that the message is the reply to something that this browser sent. An action can cause more updates after its reply. These later results have no `"meta"`.
 
-| Message | `"tree"` | `"meta"` |
-|---|---|---|
-| First tree | full | `"success": true`, `"errors": {}`, capabilities |
-| Reply to an action or an upload | the changes | `"success"`, `"errors"` by field, `"action"` |
-| Refusal | `{}` | `"success": false`, and `"errors"` with `"_general"` and the `"action"`, or with `"_rate_limit"` and no `"action"` but for `__full__` |
-| Push | the changes | none |
+The client gives each action over the WebSocket a number, `"n"`:
+
+```json
+{ "action": "save", "data": { "title": "Milk" }, "n": 7 }
+```
+
+The server repeats the number as `"answers"` in the reply, and in each later result. A later result is the result of `Async`, or an update that the action itself triggers in its own tab with `Session.TriggerAction` while it runs. So the client knows which action an update belongs to, also when it sent several:
+
+```json
+{ "tree": { "0": "Milk" }, "meta": { "success": true, "errors": {}, "action": "save" }, "answers": 7 }
+{ "tree": { "1": "Saved in the archive" }, "answers": 7 }
+```
+
+The first tree and the full page have no number. Every other update is a push, and has none too. Most pushes come from another tab or another user. These come from an action of this tab, and are pushes too:
+
+- An event of `Stream`.
+- An update from an action that a triggered action triggers.
+- An update from a goroutine that keeps the session of an action, and calls `TriggerAction` after the action returned.
+
+| Message | `"tree"` | `"meta"` | `"answers"` |
+|---|---|---|---|
+| First tree | full | `"success": true`, `"errors": {}`, capabilities | none |
+| Reply to an action, a link (`__navigate__`) or the end of an upload | the changes | `"success"`, `"errors"` by field, `"action"` | the number |
+| Refusal | `{}` | `"success": false`, and `"errors"` with `"_general"` and the `"action"`, or with `"_rate_limit"` and no `"action"` but for `__full__` | the number |
+| Later result | the changes | none | the number |
+| Push | the changes | none | none |
+| Full page (`__full__`) | full | `"action": "__full__"` | none |
 
 Rules:
 1. `"errors"` is always an object, and never `null`.
 2. A server MUST answer each action. When the template returns an error, the server sends a refusal with a fixed text and writes the error to its log. The page stays as it was, and the next action works again.
-3. A receiver MUST NOT open a form that waits for its reply because of a push.
+3. A receiver MUST NOT open a form that waits for its reply because of a message without `"meta"`.
 4. The reply to `upload_complete` has the action `upload_<field>_complete`. It has `"success": false` when a file did not arrive complete, when the user removed it, or when the action returned an error.
+5. A client counts from 1, and MUST NOT use a number again. Without `"n"`, the updates have no `"answers"`.
+6. `__ping__`, `__full__`, `upload_start`, `upload_chunk` and `cancel_upload` have no number. An HTTP request has none too, because its response is its answer.
+7. The server handles the messages of one WebSocket in their sequence, and gives no reply to a message that it cannot read. So when a reply arrives, each earlier action without a reply gets none.
 
 ### 2.8 Number of the Message Format
 

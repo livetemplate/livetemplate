@@ -472,7 +472,7 @@ func TestInspectRecordBeforeSend(t *testing.T) {
 	conn := ctrl.h.registry.GetAll()[0]
 	for i := range 100 {
 		sent := make(chan error, 1)
-		go func() { sent <- ctrl.h.sendUpdate(conn, inspectState{Title: strings.Repeat("x", i)}, nil) }()
+		go func() { sent <- ctrl.h.sendUpdate(conn, inspectState{Title: strings.Repeat("x", i)}, nil, 0) }()
 		var msg struct{ Number uint64 }
 		if err := json.Unmarshal([]byte(waitFrame(t, frames)), &msg); err != nil {
 			t.Fatal(err)
@@ -636,7 +636,7 @@ func TestInspectAtTheSameTime(t *testing.T) {
 			sendText(t, ws, `{"action":"add","data":{"text":"a"}}`)
 			next()
 			pushed := make(chan error, 1)
-			go func() { pushed <- h.sendUpdate(conn, inspectState{Title: "pushed"}, nil) }()
+			go func() { pushed <- h.sendUpdate(conn, inspectState{Title: "pushed"}, nil, 0) }()
 			next()
 			if err := <-pushed; err != nil {
 				t.Error(err)

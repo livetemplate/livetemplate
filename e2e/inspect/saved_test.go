@@ -183,7 +183,7 @@ func TestSavedBug622(t *testing.T) {
 		html := openPage(t, ctx, s, base+"saved/example#u4-diff", "#sheet h2", 1280, 800)
 		contains(t, html, "Correct.", "The rows that stay changed order", "new order 3, 1", "example</span>")
 		html = openPage(t, ctx, s, base+"saved/example#u3-diff", "#sheet h2", 390, 844)
-		contains(t, html, "115 bytes", "Correct.")
+		contains(t, html, "127 bytes", "Correct.")
 		if strings.Contains(html, "did not change") {
 			t.Error("update 3 has bytes that did not change")
 		}
@@ -663,7 +663,7 @@ func TestStagesShowTheirOwnValue(t *testing.T) {
 	live := startLive(t)
 	id := live.restart(inspect.Info{Catalogue: saved["example"].Catalogue}, nil).Add(r)
 	ctx, s := startTab(t, func() string { return "the server runs in the test" })
-	for stage, want := range map[string]string{"encode": "113", "down": "999", "diff": "new order 3, 1", "decode": "777", "retain": "888"} {
+	for stage, want := range map[string]string{"encode": "125", "down": "999", "diff": "new order 3, 1", "decode": "777", "retain": "888"} {
 		if err := chromedp.Run(ctx, chromedp.Navigate("about:blank")); err != nil {
 			t.Fatal(err)
 		}

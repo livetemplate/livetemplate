@@ -164,7 +164,6 @@ func TestBind_RejectsWhatIsNotANumber(t *testing.T) {
 		{"price": "NaN"},
 		{"price": "Infinity"},
 		{"qty": "9.50"},
-		{"qty": "1e3"},
 		{"count": "256"},
 		{"count": "-1"},
 		{"active": "maybe"},

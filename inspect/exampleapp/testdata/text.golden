@@ -10,7 +10,7 @@ update 1 of page: Open the page, 731 bytes
   HTML of the template: 353 bytes
   reply and number: 159 bytes
 
-update 2 of page: add, 133 bytes
+update 2 of page: add, 145 bytes
   The page is correct.
   page.tmpl:2 {{range .Todos}} in <ul>: 48 bytes
     l3 sent: add the row
@@ -18,20 +18,20 @@ update 2 of page: add, 133 bytes
   page.tmpl:2 {{len .Todos}} in <p>: 3 bytes
     c8 sent: the new value
        because the value changed
-  reply and number: 82 bytes
+  reply and number: 94 bytes
   1 slot not sent: equal
 
-update 3 of page: toggle, 115 bytes
+update 3 of page: toggle, 127 bytes
   The page is correct.
   page.tmpl:2 {{range .Todos}} in <ul>: 35 bytes
     l2 sent: update the row
        because a value in row "2" changed
     j1 sent: only the values that changed
        because a row that stays has different values
-  reply and number: 80 bytes
+  reply and number: 92 bytes
   2 slots not sent: equal
 
-update 4 of page: tidy, 113 bytes
+update 4 of page: tidy, 125 bytes
   The page is correct.
   page.tmpl:2 {{range .Todos}} in <ul>: 27 bytes
     l1 sent: remove the row
@@ -42,10 +42,10 @@ update 4 of page: tidy, 113 bytes
   page.tmpl:2 {{len .Todos}} in <p>: 3 bytes
     c8 sent: the new value
        because the value changed
-  reply and number: 83 bytes
+  reply and number: 95 bytes
   1 slot not sent: equal
 
-update 5 of page: clear, 155 bytes
+update 5 of page: clear, 167 bytes
   The page is correct.
   page.tmpl:2 {{range .Todos}} in <ul>: 68 bytes
     c5 sent: this part again
@@ -53,7 +53,7 @@ update 5 of page: clear, 155 bytes
   page.tmpl:2 {{len .Todos}} in <p>: 3 bytes
     c8 sent: the new value
        because the value changed
-  reply and number: 84 bytes
+  reply and number: 96 bytes
   1 slot not sent: equal
 
 # bug-622
