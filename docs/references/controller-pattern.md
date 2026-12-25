@@ -284,13 +284,17 @@ of `context.Background()`.
 
 ```go
 func (c *TodoController) Add(state TodoState, ctx *livetemplate.Context) (TodoState, error) {
-    // ✅ ctx is a context.Context — propagates cancellation when the request/connection ends
+    // ✅ ctx is a context.Context: it has the values of the request, and ends with it
     if err := c.DB.InsertTodo(ctx, todo); err != nil {
         return state, err
     }
     return state, nil
 }
 ```
+
+Over HTTP, the context ends when the browser goes away. Over a WebSocket, it ends after the
+connection, but not while `Mount`, `OnConnect` or an action still runs. So give a slow call its
+own time limit there, such as `context.WithTimeout(ctx, 5*time.Second)`.
 
 Reaching for `context.Background()` inside an action instead silently discards that
 cancellation and any deadline or trace attached to the request:

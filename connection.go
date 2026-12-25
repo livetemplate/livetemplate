@@ -396,7 +396,9 @@ func (s *socket) subscribe() {
 // streams to start.
 func (s *socket) mount() (*Context, bool) {
 	ctx := s.r.Context()
-	// Use r.Context() (not context.Background()) so Mount/OnConnect cancel on disconnect (#303).
+	// This context ends when the handler returns, after the loop (#303). So work that
+	// Mount starts in a goroutine ends with the connection. Mount itself does not see
+	// that the browser is gone, because net/http no longer reads the connection.
 	wsQueryData := send.QueryParamsToData(s.r)
 	s.connSt.mountData = wsQueryData
 	lifecycleCtx := NewContext(ctx, "", wsQueryData).withConnectRequest(s.connection.Request)

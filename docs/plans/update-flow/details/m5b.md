@@ -6,7 +6,7 @@ The transport is the way of a message: WebSocket or HTTP. A push is an update th
 
 ## State
 
-Done: the audits, the answers of the owner (2026-12-25), and the code and the speed of Phase A. The audit of Phase B is also done: two audits, and one agent that tried to refute them. Steps 1 and 2 of Phase B are done too. Next: step 3 of Phase B, the browser tests of docs for Phase A, and the owner's answer to the question in decision 6.
+Done: the audits, the answers of the owner (2026-12-25), and the code and the speed of Phase A. The audit of Phase B is also done: two audits, and one agent that tried to refute them. Steps 1 to 3 of Phase B are done too. Next: step 4 of Phase B, the browser tests of docs for Phase A, and the owner's answer to the question in decision 6.
 
 M5a and `ctx.ResetField` of M4b are on this branch. Step 4 of Phase B and all work in the client wait for the last repairs of M5a. They need a branch of the client that has M5a and M4b.
 
@@ -197,9 +197,10 @@ Steps, each with its own commit:
 2. The reader, `Pong` and the rate limit (decision 2).
    - Done. `inspect/stages.json` still has the ping as rule `m3`, until step 8
 3. A connection that opens while `Shutdown` runs gets the close message. The folder for each request with files. The comment about the context of `Mount`.
-   - `Shutdown` is done. A WebSocket counts under a lock, and it looks for a shutdown again after it is in the registry
-   - The folder is done. It has a random name, because the name of the session group comes from the cookie of the browser. With a changed cookie, the end of a WebSocket removed any folder of the server. The released versions have this fault
+   - Done. A WebSocket counts under a lock, and it looks for a shutdown again after it is in the registry
+   - The folder has a random name, because the name of the session group comes from the cookie of the browser. With a changed cookie, the end of a WebSocket removed any folder of the server. The released versions have this fault
    - Core also removes the files that `net/http` writes for a large form, because `net/http` does not do it for a copy of the request
+   - The context of `Mount` over a WebSocket ends after the connection, but not while `Mount` runs. The docs now say it
 4. The refused start of an upload (decision 8).
 5. One helper for all panics (decision 9).
 6. The one function with the rules of today: first the WebSocket, then uploads and HTTP. `TestEachCause` passes with `phaseB = false`. Then measure the speed.

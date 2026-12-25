@@ -88,9 +88,8 @@ func (c *TimerController) OnDisconnect() {
 ```
 
 **Context (`ctx`):**
-- Contains cancellation signal - cancelled when WebSocket disconnects
-- Use for background goroutines to know when to stop
-- Pass to database calls for timeout/cancellation support
+- Ends after the WebSocket connection. A background goroutine reads `ctx.Done()` to know when to stop
+- Does not end while `Mount`, `OnConnect` or an action still runs, also if the browser is gone. Give a slow call its own time limit, such as `context.WithTimeout(ctx, 5*time.Second)`
 
 ### Complete Timer Example
 
