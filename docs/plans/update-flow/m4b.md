@@ -1,6 +1,6 @@
 # M4b: an update keeps the work of the user, and large lists are fast
 
-M4b is the second step of [M4](m4.md). After it, an update from the server does not remove what the user types, selects or opens. Most changes of a list with 10,000 rows show in less than half a second. You answered the questions of this plan and approved it on 2026-12-25. [Your answers](#your-answers) are in it, and one of them adds [a new command](#the-new-command-for-a-field). Two parts are done: the numbers and the form values, and the search for new elements after an update.
+M4b is the second step of [M4](m4.md). After it, an update from the server does not remove what the user types, selects or opens. Most changes of a list with 10,000 rows show in less than half a second. You answered the questions of this plan and approved it on 2026-12-25. [Your answers](#your-answers) are in it, and one of them adds [a new command](#the-new-command-for-a-field). Two parts are done: the numbers and the form values, and the search for new elements after an update. [Two new questions](#two-new-questions) came up before the next part.
 
 These words have one meaning on this page:
 
@@ -67,6 +67,20 @@ The changes in handcar and tinkerdown come when each app moves to the new versio
 | 4 | Do we need a command that sets one field? | Yes, a command in core. See the next section |
 | 5 | Do spaces at the start and the end of a text go to the app? | Yes, as typed. A required field still refuses a text with only spaces |
 | 6 | Does a row go away if a page script added it and the server does not know it? | Yes. An app can protect such a row with the attribute `lvt-guard` |
+
+## Two new questions
+
+Before I build the rule for the text of the user, two agents tried it with many cases. They found two cases that need your decision.
+
+**Question 8: the app cleans a text while the user types.** Some apps save each change of a field during the typing. An app can also remove spaces at the end of the text. The user types `John `, stops for a moment, and types `Smith`. With the rule that you approved, the reply to the automatic save writes `John` in the field. The result is `JohnSmith`.
+
+I recommend that the reply to an automatic save does not write in the field in which the user types. The cleaned text shows when the user leaves the field. The reply to a click or to a sent form writes at once.
+
+One loss stays possible, also with my recommendation. The user has text in a field that is not saved, and clicks a button for something else. If the reply also has a change of another person for this field, this change replaces the text. The browser cannot know which part of a reply comes from the click.
+
+**Question 9: where do the next letters go after an update?** Today, the client puts the cursor back in the last text field. It does this also if the user is now on a button or in a text editor. In a test, letters for the editor went into a different field.
+
+I recommend that the cursor stays where the user put it. This has a cost. In a chat, the user clicks Send, and the cursor stays on the button. Today it goes back to the message field. If the user sends with the Enter key, nothing changes. In M5c, an app gets a command that puts the cursor in a field.
 
 ## The new command for a field
 
