@@ -19,6 +19,7 @@ type ActionMessage struct {
 	Action    string                 `json:"action"`              // Action name, may include store prefix (e.g., "counter.increment")
 	Submitter string                 `json:"submitter,omitempty"` // Optional explicit submitter name (e.g. SubmitEvent.submitter.name); used as Action when Action is empty.
 	Data      map[string]interface{} `json:"data"`                // All values from forms, inputs, data attributes, etc.
+	N         uint64                 `json:"n,omitempty"`         // Number of the action over a WebSocket, 0 without one. See UpdateResponse.Answers.
 }
 
 // resolveSubmitterFallback fills msg.Action from msg.Submitter when Action
@@ -310,6 +311,19 @@ func ParseActionFromWebSocket(data []byte) (ActionMessage, error) {
 	}
 
 	return msg, nil
+}
+
+// ReadActionHead reads the action of a message and its number, and skips the data.
+// Both are empty for a message that it cannot read.
+func ReadActionHead(data []byte) (action string, n uint64) {
+	var head struct {
+		Action string `json:"action"`
+		N      uint64 `json:"n"`
+	}
+	if jsonutil.API.Unmarshal(data, &head) != nil {
+		return "", 0
+	}
+	return head.Action, head.N
 }
 
 // WriteUpdateToWebSocket writes the answer to a message of the browser.

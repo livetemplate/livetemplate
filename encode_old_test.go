@@ -16,7 +16,7 @@ import (
 // The encoder of core v0.39 shares no code with the new one, so the tests can
 // compare the two. It turns the tree into maps, writes and reads them as JSON,
 // moves repeated static HTML into the table, and writes the message.
-func oldEncode(c changes, reply *ResponseMetadata, number uint64) ([]byte, error) {
+func oldEncode(c changes, cause send.Cause, number uint64) ([]byte, error) {
 	tree, err := jsonutil.API.Marshal(oldValue(c.tree))
 	if err != nil {
 		return nil, err
@@ -26,7 +26,7 @@ func oldEncode(c changes, reply *ResponseMetadata, number uint64) ([]byte, error
 		return nil, err
 	}
 	moveToTable(values)
-	message := UpdateResponse{Tree: values, Title: c.Title, Tags: c.Tags, Meta: reply, Number: number}
+	message := UpdateResponse{Tree: values, Title: c.Title, Tags: c.Tags, Meta: cause.Reply, Answers: cause.Answers, Number: number}
 	if len(c.tree.Statics) > 0 {
 		message.Wire = send.Wire
 	}
@@ -147,8 +147,8 @@ func compareEncoders() (end func()) {
 	if os.Getenv("LVT_ORACLE") == "" {
 		return func() {}
 	}
-	encodeCheck = func(c changes, reply *ResponseMetadata, number uint64, got []byte) {
-		want, err := oldEncode(c, reply, number)
+	encodeCheck = func(c changes, cause send.Cause, number uint64, got []byte) {
+		want, err := oldEncode(c, cause, number)
 		if err != nil || !sameMessage(got, want) {
 			panic(fmt.Sprintf("the encoders differ (%v)\ngot  %s\nwant %s", err, got, want))
 		}

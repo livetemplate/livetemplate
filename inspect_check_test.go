@@ -12,6 +12,7 @@ import (
 
 	"github.com/livetemplate/livetemplate/inspect"
 	"github.com/livetemplate/livetemplate/internal/fuzz/generators"
+	"github.com/livetemplate/livetemplate/internal/send"
 	"pgregory.net/rapid"
 )
 
@@ -216,7 +217,7 @@ func TestChecksNameTheRule(t *testing.T) {
 				t.Fatal(err)
 			}
 			tr := newTrace(tmpl, "", "x")
-			msg, err := p.update(c.to, nil, nil, tr)
+			msg, err := p.update(c.to, nil, send.Cause{}, tr)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -295,7 +296,7 @@ func TestChecksInOrder(t *testing.T) {
 	var traces []*updateTrace
 	for _, state := range []string{"a", "b", "c"} {
 		tr := newTrace(tmpl, "http", "x")
-		message, err := page.update(state, nil, nil, tr)
+		message, err := page.update(state, nil, send.Cause{}, tr)
 		if err != nil {
 			t.Fatal(err)
 		}

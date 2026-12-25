@@ -4,10 +4,13 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"math"
 	"net/http"
 	"net/url"
 	"reflect"
+	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -180,13 +183,14 @@ func NewActionData(data map[string]interface{}) *ActionData {
 
 // Bind unmarshals the data into a struct.
 //
-// A scalar is converted to the type of the field it lands in, so a handler
-// binds the same way whether the form came over the WebSocket or as a plain
-// POST. The two do not agree on types: a POST sends every field as a string,
-// and the client sends a number or a bool when the text looks like one.
+// A scalar is converted to the type of the field it lands in. The value of a
+// form field is the text that the user typed, with its spaces. Over the WebSocket, a
+// checkbox is a bool, and several with the same name are a list. The value of a
+// button or a data-* attribute is a number or a bool when its text looks like one.
 //
-//   - A string into a number field is parsed as a decimal: "9.50" is 9.5, and
-//     "01234" into an int is 1234.
+//   - A string into a number field is parsed as a decimal, without the spaces
+//     around it: "9.50" is 9.5, and "01234" and "1e3" into an int are 1234 and
+//     1000.
 //   - A number or bool into a string field becomes its text: 90210 is "90210".
 //     A string is never touched, so "01234" keeps its zero.
 //   - A string or number into a bool field follows GetBoolOk.
@@ -208,17 +212,120 @@ func (a *ActionData) Bind(v interface{}) error {
 	return jsonutil.API.Unmarshal(b, v)
 }
 
-// BindAndValidate binds data to struct and validates it in one step
+// BindAndValidate binds data to struct and validates it in one step. A text of
+// only spaces does not satisfy a required tag, and v still gets it as typed.
 func (a *ActionData) BindAndValidate(v interface{}, validate *validator.Validate) error {
+	// The errors of v when each text of only spaces is empty. The next Bind writes
+	// the same fields as typed.
+	var blank validator.ValidationErrors
+	if data, found := withoutBlanks(a.raw); found && newActionData(data.(map[string]interface{})).Bind(v) == nil {
+		blank, _ = validate.Struct(v).(validator.ValidationErrors)
+	}
 	if err := a.Bind(v); err != nil {
 		return err
 	}
 
-	if err := validate.Struct(v); err != nil {
+	err := validate.Struct(v)
+	if len(blank) > 0 {
+		typed, _ := err.(validator.ValidationErrors)
+		if errs := addMissing(typed, blank, reflect.TypeOf(v).Elem()); len(errs) > 0 {
+			err = errs
+		}
+	}
+	if err != nil {
 		return ValidationToMultiError(err)
 	}
 
 	return nil
+}
+
+// addMissing returns the errors of a struct of type t: typed are those of the data as
+// typed, and blank those with each text of only spaces empty. A required field
+// that is empty in blank replaces its error in typed.
+func addMissing(typed, blank validator.ValidationErrors, t reflect.Type) (errs validator.ValidationErrors) {
+	has := func(errs validator.ValidationErrors, e validator.FieldError) bool {
+		return slices.ContainsFunc(errs, func(o validator.FieldError) bool { return o.Namespace() == e.Namespace() })
+	}
+	for _, e := range blank {
+		if strings.HasPrefix(e.ActualTag(), "required") {
+			errs = append(errs, e)
+		} else if !has(typed, e) && isRequired(t, e) {
+			errs = append(errs, missingError{e})
+		}
+	}
+	for _, e := range typed {
+		if !has(errs, e) {
+			errs = append(errs, e)
+		}
+	}
+	return errs
+}
+
+// missingError is the error of a rule before required, for a text of only spaces.
+type missingError struct{ validator.FieldError }
+
+func (missingError) Tag() string { return "required" }
+
+var namespaceIndex = regexp.MustCompile(`\[[^\]]*\]`)
+
+// isRequired reports whether the field of e has the rule required. The validator
+// reports only the first rule that fails, so the tag of the field must say it.
+func isRequired(t reflect.Type, e validator.FieldError) bool {
+	path := strings.TrimPrefix(e.StructNamespace(), t.Name()+".")
+	var tag reflect.StructTag
+	for _, name := range strings.Split(namespaceIndex.ReplaceAllString(path, ""), ".") {
+		for t.Kind() == reflect.Pointer || t.Kind() == reflect.Slice || t.Kind() == reflect.Array || t.Kind() == reflect.Map {
+			t = t.Elem()
+		}
+		if t.Kind() != reflect.Struct {
+			return false
+		}
+		f, ok := t.FieldByName(name)
+		if !ok {
+			return false
+		}
+		t, tag = f.Type, f.Tag
+	}
+	rules := strings.Split(tag.Get("validate"), ",")
+	for range namespaceIndex.FindAllString(e.StructField(), -1) { // an element has the rules after dive
+		rules = rules[slices.Index(rules, "dive")+1:]
+	}
+	if i := slices.Index(rules, "dive"); i >= 0 {
+		rules = rules[:i]
+	}
+	return slices.Contains(rules, "required")
+}
+
+// withoutBlanks returns v with each text of only spaces empty, in a copy, and
+// reports whether v has one.
+func withoutBlanks(v interface{}) (without interface{}, found bool) {
+	switch v := v.(type) {
+	case string:
+		return "", v != "" && strings.TrimSpace(v) == ""
+	case map[string]interface{}:
+		c := v
+		for key, value := range v {
+			if value, ok := withoutBlanks(value); ok {
+				if !found {
+					c, found = maps.Clone(v), true
+				}
+				c[key] = value
+			}
+		}
+		return c, found
+	case []interface{}:
+		c := v
+		for i, value := range v {
+			if value, ok := withoutBlanks(value); ok {
+				if !found {
+					c, found = slices.Clone(v), true
+				}
+				c[i] = value
+			}
+		}
+		return c, found
+	}
+	return nil, false
 }
 
 // Raw returns the underlying map for direct access
@@ -241,8 +348,8 @@ func (a *ActionData) GetString(key string) string {
 // Returns (value, true) if key exists and value is a string or number.
 // Returns ("", false) if key doesn't exist or value cannot be converted to string.
 //
-// This method handles both string values and JSON numbers (float64), since
-// the client-side parseValue() may convert numeric strings like "1" to numbers.
+// This method handles both string values and JSON numbers (float64), since the
+// client converts the text "1" of a button or a data-* attribute to a number.
 func (a *ActionData) GetStringOk(key string) (string, bool) {
 	// Handle string values directly
 	if v, ok := a.raw[key].(string); ok {
@@ -273,7 +380,8 @@ func (a *ActionData) GetInt(key string) int {
 // Accepts native Go numeric types (int, int32, int64, float32, float64, etc.)
 // and numeric strings from form fields and data-* attributes. Native numeric
 // support matters for Session.TriggerAction, where callers pass Go-native
-// values rather than JSON-unmarshaled ones.
+// values rather than JSON-unmarshaled ones. A string can have spaces around the
+// number, and "1e3" is 1000.
 //
 // Overflow and bounds safety:
 //
@@ -330,7 +438,7 @@ func (a *ActionData) GetIntOk(key string) (int, bool) {
 	case float64:
 		return floatToIntOk(v)
 	case string:
-		if i, err := strconv.Atoi(v); err == nil {
+		if i, err := strconv.Atoi(wholeNumber(v)); err == nil {
 			return i, true
 		}
 	}
@@ -343,7 +451,8 @@ func (a *ActionData) GetIntOk(key string) (int, bool) {
 func floatToIntOk(v float64) (int, bool) {
 	// NaN takes the v != math.Trunc(v) branch (NaN != anything, including
 	// NaN itself) and is rejected. ±Inf is rejected by the bounds checks.
-	if v < math.MinInt || v > math.MaxInt || v != math.Trunc(v) {
+	// math.MaxInt itself is no float64: it rounds up to a value out of the range.
+	if v < math.MinInt || v >= -math.MinInt || v != math.Trunc(v) {
 		return 0, false
 	}
 	return int(v), true
@@ -367,7 +476,8 @@ func (a *ActionData) GetFloat(key string) float64 {
 // Accepts native Go numeric types (int, int32, int64, float32, float64, etc.)
 // and numeric strings from form fields and data-* attributes. Native numeric
 // support matters for Session.TriggerAction, where callers pass Go-native
-// values rather than JSON-unmarshaled ones.
+// values rather than JSON-unmarshaled ones. A string can have spaces around the
+// number, and must be a finite decimal number.
 //
 // Precision note: float64 has a 53-bit mantissa, so integer values larger
 // than 2^53 (int64 and uint64) lose precision during conversion. Callers
@@ -401,7 +511,7 @@ func (a *ActionData) GetFloatOk(key string) (float64, bool) {
 		// Values above 2^53 lose precision. See doc comment.
 		return float64(v), true
 	case string:
-		if f, err := strconv.ParseFloat(v, 64); err == nil {
+		if f, ok := parseDecimal(v, 64); ok {
 			return f, true
 		}
 	}
@@ -429,12 +539,12 @@ func (a *ActionData) GetBool(key string) bool {
 //
 //   - bool — the WebSocket path. The client serializes a lone checkbox as
 //     input.checked and discards its value attribute.
-//   - "1" / "on" / "true" — the no-JS POST path, where every field is a string.
-//     A browser posts a checked box as its value attribute, or as "on" when it
+//   - "1" / "on" / "true" — the text of a hidden or text input, and each field of
+//     the no-JS POST path. A browser posts a checked box as its value attribute, or as "on" when it
 //     has none. An unchecked box is not posted at all and so lands here as an
 //     absent key, correctly yielding (false, false).
-//   - 1 / 0 — a hidden or text input whose value looks numeric. The client's
-//     parseValue() coerces it to a JSON number, which unmarshals to float64.
+//   - 1 / 0 — a button or a data-* attribute whose text looks numeric. The client
+//     sends a JSON number, which unmarshals to float64.
 //     Every Go numeric width GetFloatOk accepts is read the same way, since
 //     Session.TriggerAction takes a map[string]interface{} a caller fills
 //     with native values. NaN and ±Inf are rejected rather than read as true.

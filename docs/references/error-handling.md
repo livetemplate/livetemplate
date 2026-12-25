@@ -133,7 +133,7 @@ Common validation tags:
 
 | Tag | Description | Example |
 |-----|-------------|---------|
-| `required` | Field must not be empty | `validate:"required"` |
+| `required` | Field must not be empty. In `BindAndValidate`, only spaces are empty too | `validate:"required"` |
 | `min` | Minimum value/length | `validate:"min=3"` |
 | `max` | Maximum value/length | `validate:"max=100"` |
 | `email` | Valid email format | `validate:"email"` |

@@ -90,9 +90,9 @@ func TestEncodeRandom(t *testing.T) {
 			nil, {Success: true, Errors: map[string]string{}, Action: text()},
 			{Errors: map[string]string{"b": text(), "a": "<", "c\n": "x"}, Capabilities: []string{"x", text()}, Attributes: []string{"lvt-on:click"}},
 		} {
-			number := uint64(r.Intn(3))
-			got, err := page.encode(c, reply, numbered(number))
-			want, wantErr := oldEncode(c, reply, number)
+			answers, number := uint64(r.Intn(3)), uint64(r.Intn(3))
+			got, err := page.encode(c, send.Cause{Reply: reply, Answers: answers}, numbered(number))
+			want, wantErr := oldEncode(c, send.Cause{Reply: reply, Answers: answers}, number)
 			if err != nil || wantErr != nil || !sameMessage(got, want) {
 				t.Fatalf("seed %d: errors %v, %v\ngot  %s\nwant %s", seed, err, wantErr, got, want)
 			}
@@ -152,7 +152,7 @@ func TestEncodeAllocs(t *testing.T) {
 	}
 	_, c := changesOf(t, listState{"One", encodeRows(1000)})
 	n := testing.AllocsPerRun(50, func() {
-		if _, _, err := send.Encode(c.tree, nil, c.Outside, 0); err != nil {
+		if _, _, err := send.Encode(c.tree, send.Cause{}, c.Outside, 0); err != nil {
 			t.Fatal(err)
 		}
 	})
@@ -219,7 +219,7 @@ func BenchmarkEncode(b *testing.B) {
 			reply := &ResponseMetadata{Success: true}
 			b.ReportAllocs()
 			for b.Loop() {
-				if _, err := page.encode(c, reply, nil); err != nil {
+				if _, err := page.encode(c, send.Cause{Reply: reply}, nil); err != nil {
 					b.Fatal(err)
 				}
 			}

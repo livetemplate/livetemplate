@@ -139,17 +139,18 @@
   "frames": [
    {
     "dir": "to server",
-    "bytes": 42,
+    "bytes": 48,
     "data": {
      "action": "add",
      "data": {
       "text": "Ship it"
-     }
+     },
+     "n": 1
     }
    },
    {
     "dir": "to browser",
-    "bytes": 133,
+    "bytes": 145,
     "data": {
      "tree": {
       "1": "3",
@@ -172,6 +173,7 @@
       "errors": {},
       "action": "add"
      },
+     "answers": 1,
      "number": 2
     }
    }
@@ -263,17 +265,18 @@
   "frames": [
    {
     "dir": "to server",
-    "bytes": 35,
+    "bytes": 41,
     "data": {
      "action": "toggle",
      "data": {
       "id": 2
-     }
+     },
+     "n": 2
     }
    },
    {
     "dir": "to browser",
-    "bytes": 115,
+    "bytes": 127,
     "data": {
      "tree": {
       "2": [
@@ -295,6 +298,7 @@
       "errors": {},
       "action": "toggle"
      },
+     "answers": 2,
      "number": 3
     }
    }
@@ -377,15 +381,16 @@
   "frames": [
    {
     "dir": "to server",
-    "bytes": 27,
+    "bytes": 33,
     "data": {
      "action": "tidy",
-     "data": {}
+     "data": {},
+     "n": 3
     }
    },
    {
     "dir": "to browser",
-    "bytes": 113,
+    "bytes": 125,
     "data": {
      "tree": {
       "1": "2",
@@ -408,6 +413,7 @@
       "errors": {},
       "action": "tidy"
      },
+     "answers": 3,
      "number": 4
     }
    }
@@ -493,15 +499,16 @@
   "frames": [
    {
     "dir": "to server",
-    "bytes": 28,
+    "bytes": 34,
     "data": {
      "action": "clear",
-     "data": {}
+     "data": {},
+     "n": 4
     }
    },
    {
     "dir": "to browser",
-    "bytes": 155,
+    "bytes": 167,
     "data": {
      "tree": {
       "1": "0",
@@ -516,6 +523,7 @@
       "errors": {},
       "action": "clear"
      },
+     "answers": 4,
      "number": 5
     }
    }

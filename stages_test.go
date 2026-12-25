@@ -8,6 +8,7 @@ import (
 
 	lvtcontext "github.com/livetemplate/livetemplate/internal/context"
 	"github.com/livetemplate/livetemplate/internal/parse"
+	"github.com/livetemplate/livetemplate/internal/send"
 )
 
 // treeOf compiles a template and makes its tree.
@@ -33,7 +34,7 @@ type sent struct {
 
 // sendTo makes the message of an update, as the live handler does.
 func sendTo(page *Page, state any) (sent, error) {
-	message, err := page.update(state, nil, &ResponseMetadata{Success: true}, nil)
+	message, err := page.update(state, nil, send.Cause{Reply: &ResponseMetadata{Success: true}}, nil)
 	if err != nil {
 		return sent{}, err
 	}

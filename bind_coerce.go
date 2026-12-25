@@ -1,6 +1,7 @@
 package livetemplate
 
 import (
+	"cmp"
 	"encoding"
 	"encoding/json"
 	"math"
@@ -15,11 +16,10 @@ var (
 )
 
 // coerceForBind returns a copy of v reshaped so it decodes into a value of
-// type t. Action data reaches Bind untyped: a no-JS form POST sends every
-// field as a string, and the client's parseValue() guesses a type from the
-// text alone, so "9.50" arrives as a string and "90210" as a number whatever
-// the Go field is. Only the destination type can settle it, so the scalar is
-// converted here, where that type is known.
+// type t. Action data reaches Bind untyped: the value of a form field is the
+// text that the user typed, but a checkbox is a bool or a list, and for a button or
+// a data-* attribute the client guesses a type from the text alone. Only the destination type can settle it,
+// so the scalar is converted here, where that type is known.
 //
 // The second result is false when the value should be left out altogether: an
 // empty string bound to a number or bool is an empty form control, not a
@@ -57,8 +57,7 @@ func coerceForBind(v interface{}, t reflect.Type) (interface{}, bool) {
 		}
 	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
 		if s, ok := v.(string); ok {
-			s = strings.TrimSpace(s)
-			if s == "" {
+			if s = wholeNumber(s); s == "" {
 				return nil, false
 			}
 			if n, err := strconv.ParseInt(s, 10, t.Bits()); err == nil {
@@ -67,8 +66,7 @@ func coerceForBind(v interface{}, t reflect.Type) (interface{}, bool) {
 		}
 	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
 		if s, ok := v.(string); ok {
-			s = strings.TrimSpace(s)
-			if s == "" {
+			if s = wholeNumber(s); s == "" {
 				return nil, false
 			}
 			if n, err := strconv.ParseUint(s, 10, t.Bits()); err == nil {
@@ -77,8 +75,7 @@ func coerceForBind(v interface{}, t reflect.Type) (interface{}, bool) {
 		}
 	case reflect.Float32, reflect.Float64:
 		if s, ok := v.(string); ok {
-			s = strings.TrimSpace(s)
-			if s == "" {
+			if strings.TrimSpace(s) == "" {
 				return nil, false
 			}
 			if f, ok := parseDecimal(s, t.Bits()); ok {
@@ -209,8 +206,8 @@ func scalarToString(v interface{}) (string, bool) {
 }
 
 // formatNumber formats f the way JavaScript's Number.prototype.toString does.
-// The client turns a form value into a number only when that formatting gives
-// back the text the user typed, so this recovers the text.
+// The client turns the text of a button or a data-* attribute into a number only
+// when that formatting gives the text back, so this recovers the text.
 func formatNumber(f float64) string {
 	format := byte('f')
 	if abs := math.Abs(f); abs != 0 && (abs < 1e-6 || abs >= 1e21) {
@@ -227,18 +224,44 @@ func formatNumber(f float64) string {
 	return string(b)
 }
 
-// parseDecimal parses a finite decimal number. strconv.ParseFloat alone also
-// accepts hex floats, digit separators, "inf" and "nan", none of which a form
-// field means as a number.
+// parseDecimal parses a finite decimal number, also with spaces around it.
+// strconv.ParseFloat alone also accepts hex floats, digit separators, "inf" and
+// "nan", none of which a form field means as a number.
 func parseDecimal(s string, bits int) (float64, bool) {
 	if strings.ContainsAny(s, "xXpP_") {
 		return 0, false
 	}
-	f, err := strconv.ParseFloat(s, bits)
+	f, err := strconv.ParseFloat(strings.TrimSpace(s), bits)
 	if err != nil || math.IsNaN(f) || math.IsInf(f, 0) {
 		return 0, false
 	}
 	return f, true
+}
+
+// wholeNumber removes the spaces around s, and writes a whole number such as 1e3
+// or 10.0 with digits only. It works on the text, because a float64 rounds.
+func wholeNumber(s string) string {
+	s = strings.TrimSpace(s)
+	if !strings.ContainsAny(s, ".eE") {
+		return s
+	}
+	if _, ok := parseDecimal(s, 64); !ok {
+		return s
+	}
+	mantissa, exponent, _ := strings.Cut(strings.ToLower(s), "e")
+	number := strings.TrimLeft(mantissa, "+-")
+	sign := mantissa[:len(mantissa)-len(number)]
+	whole, fraction, _ := strings.Cut(number, ".")
+	digits := strings.TrimRight(whole+fraction, "0")
+	if digits == "" {
+		return sign + "0"
+	}
+	shift, err := strconv.Atoi(cmp.Or(exponent, "0"))
+	zeros := len(whole) + shift - len(digits)
+	if err != nil || zeros < 0 {
+		return s
+	}
+	return sign + digits + strings.Repeat("0", zeros)
 }
 
 // parseFormBool reads the strings an HTML form uses for a boolean. Any other

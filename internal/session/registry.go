@@ -109,6 +109,10 @@ type DispatchRequest struct {
 	Data   map[string]interface{}
 	Kind   DispatchKind
 
+	// Answers is the number of the action of this connection that caused the
+	// request, and 0 for a push. See send.UpdateResponse.
+	Answers uint64
+
 	// Non-nil for KindAsyncCompletion; nil for KindAction.
 	Async *AsyncCompletion
 }

@@ -358,7 +358,7 @@ With `WithInspect`, `internal/diff/recorder.go :: Recorder` keeps a decision for
 
 Encode writes one update as JSON bytes: the patch, the page title, the page tags and the metadata.
 
-**Takes** the patch (`*build.TreeNode`), what changed outside the live region (`send.Outside`: the text of the `<title>`, and the attributes of `<html>` and `<body>`) and the metadata (`*send.ResponseMetadata`). **Returns** the message bytes (`[]byte`): one JSON object with the field `tree`. It has `meta` when it answers an action, `title` when the title is new, `tags` when an attribute of `<html>` or `<body>` changed, and `number` with `WithInspect`.
+**Takes** the patch (`*build.TreeNode`), what changed outside the live region (`send.Outside`: the text of the `<title>`, and the attributes of `<html>` and `<body>`) and the metadata (`*send.ResponseMetadata`). **Returns** the message bytes (`[]byte`): one JSON object with the field `tree`. It has `meta` when it is a reply, `answers` with the number of the action that caused it, `title` when the title is new, `tags` when an attribute of `<html>` or `<body>` changed, and `number` with `WithInspect`.
 
 **Where today:** `page.go :: Page.encode`.
 
@@ -369,7 +369,7 @@ Encode writes one update as JSON bytes: the patch, the page title, the page tags
 | Statics table | Transformer | Moves repeated static HTML to `S`. An update that marks two todos done carries `[" (done)"]` once. | `internal/build/encode.go :: WriteTree` |
 | Table order | Transformer | Sorts the table by content, so the same patch always gets the same indexes. | `internal/build/encode.go :: staticHTML.table` |
 | Metadata | Value | `success`, `errors`, `action`, `capabilities`, `attributes`. | `internal/send/response.go :: ResponseMetadata` |
-| Message | Value | The object that holds `tree` (the patch), `meta`, `title`, `tags`, and `number` with `WithInspect`. | `internal/send/response.go :: UpdateResponse` |
+| Message | Value | The object that holds `tree` (the patch), `meta`, `title`, `tags`, `answers`, and `number` with `WithInspect`. | `internal/send/response.go :: UpdateResponse` |
 | Message encoder | Transformer | Writes the message as bytes. The refusal of an action takes no other stage: `mount.go :: writeRefusal` gives an empty tree to it. | `internal/send/encode.go :: Encode` |
 
 **Wire fields of a node.** Encode has no rules, because Diff already chose what to send. A node is a JSON object with these fields:
@@ -507,7 +507,7 @@ Today's code reports rules 2 and 4 as a named error, and rules 4 and 5 as a metr
 
 Decode parses a message from the server, hands it to the right handler, and gives Merge the decoded patch.
 
-**Takes** the message text: a WebSocket frame (`MessageEvent<string>.data`) or an HTTP JSON body. **Returns** a `Message`: its kind (pong, error, upload or page), the rule that decided it, and for a page the `UpdateResponse {tree, meta?, title?, tags?, wire?}` of `types.ts`, in which every `s` is an array. Each transport uses it. Then `livetemplate-client.ts :: act` acts on the result.
+**Takes** the message text: a WebSocket frame (`MessageEvent<string>.data`) or an HTTP JSON body. **Returns** a `Message`: its kind (pong, error, upload or page), the rule that decided it, and for a page the `UpdateResponse {tree, meta?, title?, tags?, wire?, answers?}` of `types.ts`, in which every `s` is an array. Each transport uses it. Then `livetemplate-client.ts :: act` acts on the result.
 
 **Where today:** `state/decode.ts :: decode`, then `livetemplate-client.ts :: act`.
 
@@ -763,13 +763,14 @@ Two more words are used below. A **gate** is a rule that can hold or drop an eve
 | Gate rules | Rule | Say if the event sends an action now, later or never. | `setupEventDelegation`; `keyFilterMatches`; `EventDelegationContext.hasTransport` |
 | Rate limiter | Rule | Holds or drops repeated events from one element. | `utils/rate-limit.ts :: throttle`, `debounce` |
 | Data collector | Transformer | Reads form fields and `data-*` attributes into `data`. | `setupEventDelegation` (`const handleAction`), `extractButtonData` |
-| `parseValue` | Rule | Guesses from a field's text if the value is a number, a boolean or a string. | `livetemplate-client.ts :: parseValue` |
+| `parseValue` | Rule | Guesses from the text of a button or a `data-*` attribute if the value is a number, a boolean or a string. | `livetemplate-client.ts :: parseValue` |
 | Redaction | Transformer | Keeps the value of a `data-lvt-redact` field in the browser and sends `{redacted: true, field}` in its place. | `dom/redact.ts :: redactActionData`, `redactFormData` |
 | Pending marks | State | The lock on the form that waits, and the `lvt:pending` event. | `state/form-lifecycle-manager.ts :: setActiveSubmission`; `dom/client-owned-state.ts :: holdAttr` |
 | First-load lock | State | When the wrapper has `data-lvt-loading="true"`: disables every input, textarea, select and button inside a `<form>` in the wrapper until the first message arrives. A button outside a form stays enabled. | `dom/form-disabler.ts :: FormDisabler`, called from `livetemplate-client.ts :: autoInit` |
 | Change auto-wirer | Rule | Sends a `change` action when the user edits a field whose value is a slot. | `state/change-auto-wirer.ts :: wireElements`, `attachListener` |
 | Attribute handlers | Value | Code from the page that handles its own `lvt-*` attribute and may send actions. | `attribute-registry.ts :: registerAttribute`, `installAttributeQueue`, `SendFn` |
-| Action message | Value | `{action, data, submitter?}`. | no shared type today; `attribute-registry.ts :: SendFn`, `state/change-auto-wirer.ts :: ChangeMessage` and `event-spec.ts :: PendingEvent` each name `{action, data}` |
+| Open actions | State | Counts the actions, and knows which of them wait for their answer. Nothing on the page uses it yet. | `state/open-actions.ts :: OpenActions` |
+| Action message | Value | `{action, data, submitter?, n?}`. `n` is the number of the action, only over a WebSocket. | no shared type today; `attribute-registry.ts :: SendFn`, `state/change-auto-wirer.ts :: ChangeMessage` and `event-spec.ts :: PendingEvent` each name `{action, data}` |
 | Decision | Decision | Names the gate that fired, the element and the reason. | not in the code today |
 
 **Listeners today.** `setupEventDelegation` adds one listener to `document` for each of 17 event types, in the bubble phase (`document.addEventListener(eventType, listener, false)`). The types are `click`, `submit`, `change`, `input`, `search`, `keydown`, `keyup`, `focus`, `blur`, `mouseenter`, `mouseleave` and the six drag types. `setupWindowEventDelegation` adds one listener to `window` for each of `keydown`, `keyup`, `scroll`, `resize`, `focus` and `blur`. Neither function listens in the capture phase. An event first travels down from `document` to its target (capture) and then, for most types, back up (bubble). A bubble listener on `document` never hears a type that does not bubble. Both run in `connect`, before the socket opens.
@@ -804,11 +805,11 @@ When a `submit` event gets an action, the client calls `preventDefault`, so the 
 
 1. When the element is a `<form>`: add one entry for each named field.
    - One checkbox with its own name sends `true` or `false`. Two or more checkboxes that share a name send the list of the ticked boxes' values.
-   - A password field sends its text as typed. A file is left out. A field that shares a checkbox's name is left out. A field that shares the clicked button's name is left out. The button itself is never in the browser's form data.
-   - Every other field sends its value through the value rules.
-   - The clicked button then adds its `value` as `data.value` when it is not empty, and each of its `data-*` attributes except `data-key`, all through the value rules. Its `name` becomes the message's `submitter`.
-2. When the event is `change`, `input` or `search` and the element is an input, a `<select>` or a `<textarea>`: add one entry. Its name is the element's `name`, or `value` when the element has none. Its value is the element's `value`, through the value rules.
-3. When the element is the button of element rule 2: add its `value` as `data.value`, and each `data-*` attribute except `data-key`.
+   - A file is left out. A field that shares a checkbox's name is left out. A field that shares the clicked button's name is left out. The button itself is never in the browser's form data.
+   - Every other field sends its text as typed.
+   - The clicked button then adds its `value` as `data.value` when it is not empty, and each of its `data-*` attributes except `data-key`, through the value rules. Its `name` becomes the message's `submitter`.
+2. When the event is `change`, `input` or `search` and the element is an input, a `<select>` or a `<textarea>`: add one entry. Its name is the element's `name`, or `value` when the element has none. Its value is the element's `value`, as text.
+3. When the element is the button of element rule 2: add its `value` as `data.value`, and each `data-*` attribute except `data-key`, through the value rules.
 4. When the element is neither a form nor that button: add each `data-*` attribute except `data-key` and `data-lvt-id`, through the value rules. The entry's name is the attribute's name after `data-`.
 5. When the event is `drop`: add `dragSourceKey`, the key stored at `dragstart`, and `dragTargetKey`, the nearest `data-key` at or above the element.
 6. When the element is, or holds, a field with `data-lvt-redact`: store that field's value in `localStorage` and put `{redacted: true, field}` in its place.
@@ -847,7 +848,7 @@ Two parts of the client listen for `lvt:pending` on `document`, in the capture p
 3. When the element is a `<button>` or an input of type `hidden`, `submit` or `button`: leave it.
 4. When the listener fires: wait 300 ms, or the number in the element's `lvt-debounce`, then send `{"action":"change","data":{"<name>":<value>}}`.
 
-A field found through its `value` or its text listens for `input`. A checkbox or radio found through its `checked` attribute listens for `change`, and so does a `<select>`. Such a checkbox sends `true` or `false`. Every other field sends its text as typed, without the value rules.
+A field found through its `value` or its text listens for `input`. A checkbox or radio found through its `checked` attribute listens for `change`, and so does a `<select>`. Such a checkbox sends `true` or `false`. Every other field sends its text as typed.
 
 **Custom attribute handlers.** A page script registers a handler with `registerAttribute`, or pushes it on `window.lvtAttributes` before the client loads (`installAttributeQueue`). A declarative handler names one attribute and gets a call for each element that has it. A low-level handler gets one `setup` call for the whole wrapper. A handler that sets `needsServerChannel` gets the client's `send`: as `ctx.send` in the first kind, and as `send` in the second kind's `setup`. Its message goes to the Connection stage as it is. A handler can also list event types in `delegatedEvents`. The document listeners then hear those types, so `lvt-on:<type>` names an action for a custom event.
 
@@ -859,7 +860,7 @@ A field found through its `value` or its text listens for `input`. A checkbox or
 
 | Part | Kind | What it does | Where |
 |---|---|---|---|
-| Message reader | Transformer | Turns the bytes into `ActionMessage {Action, Submitter, Data}`. A JSON number becomes a `float64`. | `internal/send/message.go :: ParseActionFromWebSocket`, `ParseActionFromHTTP`, `parseURLEncodedForm`, `parseMultipartForm` |
+| Message reader | Transformer | Turns the bytes into `ActionMessage {Action, Submitter, Data, N}`. A JSON number becomes a `float64`. | `internal/send/message.go :: ParseActionFromWebSocket`, `ParseActionFromHTTP`, `parseURLEncodedForm`, `parseMultipartForm` |
 | Message rules | Rule | Sort a WebSocket message into refused, ping, upload, navigate or action. | `mount.go :: liveHandler.handleWebSocket` |
 | Name rules | Rule | Pick the method for an action name. | `action.go :: applyDefaultAction`; `dispatch.go :: methodNameToActions`, `buildMethodCacheNewSignature` |
 | Action guard | Rule | The app's own check, run before each action a client sends. | `mount.go :: liveHandler.dispatchFromClient`, `guardAction`; set with `WithActionGuard` |
@@ -895,12 +896,12 @@ On a WebSocket and on an HTTP JSON post the server then renders (`Page.update`),
 
 An action that `Publish` or `TriggerAction` starts skips the message rules and run rule 1. When its method returns an error, the server keeps the state, stores no error and sends nothing (`mount.go :: liveHandler.handleDispatchedAction`).
 
-*Read rules: how a method reads `data`.* They exist because one field arrives as different JSON types: a number or a string from the client's value rules, and always a string from a plain form post.
+*Read rules: how a method reads `data`.* A form field arrives as a string. A checkbox arrives as a bool or a list from the client (data rule 1), and as a string or a list from a plain form post. A button and a `data-*` attribute arrive as the type that the client's value rules chose.
 
-1. When the method calls `ctx.Bind(&v)`: convert each value to the type of the Go field it lands in. A string becomes a number or a bool, a number or a bool becomes a string, and an empty string for a number or bool field counts as absent.
-2. When it calls `ctx.GetInt`, which reads through `GetIntOk`: accept a whole number or a string of digits, and refuse `1.7`. A refused value reads as 0.
+1. When the method calls `ctx.Bind(&v)`: convert each value to the type of the Go field it lands in. A string becomes a number or a bool, a number or a bool becomes a string, and an empty string or only spaces for a number or bool field counts as absent. For a number, the spaces around it do not count, and `1e3` is 1000. `BindAndValidate` refuses only spaces in a `required` field.
+2. When it calls `ctx.GetInt`, which reads through `GetIntOk`: accept a whole number or its text, read as in rule 1, and refuse `1.7`. A refused value reads as 0.
 3. When it calls `GetBoolOk`: accept a boolean, a number, and the strings `true`, `1`, `on`, `false`, `0` and `off`.
-4. When it calls `ctx.GetString`, which reads through `GetStringOk`: accept a string, and give a number back as the text the user typed (`formatNumber`). A boolean is refused, so the typed text `true` reads as the empty string.
+4. When it calls `ctx.GetString`, which reads through `GetStringOk`: accept a string, and give a number back as its text on the page (`formatNumber`). A boolean is refused, so `data-ok="true"` reads as the empty string.
 
 `GetIntOk` and the other `Ok` getters are methods of `ActionData`. The `Context` has `Bind`, `GetString`, `GetInt`, `GetFloat`, `GetBool`, `Has` and `Get`.
 
@@ -908,8 +909,8 @@ An action that `Publish` or `TriggerAction` starts skips the message rules and r
 |---|---|---|
 | One event sends at most one action, from the nearest element that names one. | `tests/event-delegation.test.ts`, `lvt-on:click takes priority over orphan button name` and `button inside form routes through form submit, not orphan path`. No test has two nested elements that each name an action. Nothing checks the document and window listeners together, and both send for one key press. | none known |
 | A key binding fires for the keys it names, and never for a browser shortcut such as Ctrl+C. | `tests/event-delegation.test.ts`, `keyFilterMatches (lvt-key)` and `window keydown skip-when-typing guard`. No client unit test uses `lvt-on:keydown` or `lvt-on:keyup` without `window:`. | client commit 117b4fc (v0.18.2) |
-| `data` holds what each field shows when the action goes out. | `tests/event-delegation.test.ts`, `sends array of values for multiple same-name checkboxes` and `preserves password field values as strings (not parsed to numbers)`; `tests/parse-value.test.ts`. No client unit test uses `lvt-on:input`, `lvt-on:search` or `lvt-mod:debounce` on an element, or sends a `change` event to an `lvt-on:change` element. | client #13, #19, #78, client commits 3d5b5e9 and 58cf0c2 |
-| A method reads a field the same way on every transport. | core `TestGetBoolOk_TransportParity`, `TestBind_WebSocketFormFrames`, `TestBind_PlainFormPost`. They check the server's reads. Nothing checks what the client sends against them. | core #531, #580 |
+| `data` holds what each field shows when the action goes out. | `tests/event-delegation.test.ts`, `sends array of values for multiple same-name checkboxes` and `preserves password field values as strings (not parsed to numbers)`; `tests/action-number.test.ts`, `sends the values of a form as text, and those of buttons and data attributes as before`; `tests/parse-value.test.ts`. No client unit test uses `lvt-on:input`, `lvt-on:search` or `lvt-mod:debounce` on an element, or sends a `change` event to an `lvt-on:change` element. | client #13, #19, #78, client commits 3d5b5e9 and 58cf0c2 |
+| A method reads a field the same way on every transport. | core `TestGetBoolOk_TransportParity`, `TestBind_WebSocketFormFrames`, `TestBind_PlainFormPost`, `TestFormValuesAsText`. They check the server's reads. Nothing checks what the client sends against them. | core #531, #580 |
 | An action made before the transport is chosen is not lost. | `tests/attribute-client-lifecycle.test.ts`, `queues a built-in lvt-on:click made while the socket is connecting` and `leaves a form submit to the browser until the first transport is chosen` | client #168, #169 |
 | A form that waits for its reply stays locked until the reply, and is unlocked after it. | `tests/submit-lock-morph.test.ts`; `tests/form-lifecycle-manager.test.ts`, `unlocks a form that has a button named reset`; `tests/waiting-form.test.ts`, for a failed request, a refusal and a push; `e2e/inspect` `TestWaitingFormInChrome` | client #182, #183 |
 | Every action that goes out sets a pending mark, and its own reply clears it. | nothing. No test checks that the listener dispatches `lvt:pending`. | none known |
@@ -933,7 +934,7 @@ An action that `Publish` or `TriggerAction` starts skips the message rules and r
 - The window listener repeats the document listener: the key gate, the `data-*` loop and the rate limiter are written twice. The two copies differ. `lvt-mod:skip-when-typing` works only on a window binding. A throttled or debounced window binding keeps the message of its first event and sends that one every time (`throttle(handleAction, limit)`, `debounce(handleAction, wait)`). A window binding redacts nothing.
 - Data rule 2 is written three times, for `HTMLInputElement`, `HTMLSelectElement` and `HTMLTextAreaElement`. The three bodies are the same.
 - The `data-*` loop is written three times, and one copy differs: `extractButtonData` leaves out `data-key` only.
-- The value rules guess a fact that the server could state. The Go field's type says if `90210` is a number or a ZIP code, and `Bind` already converts by that type. Core carries `formatNumber`, `GetStringOk` and `coerceForBind` to undo the guess, and one app wrote its own helpers for it.
+- For a button and a `data-*` attribute, the value rules guess a fact that the server could state. The Go field's type says if `90210` is a number or a ZIP code, and `Bind` already converts by that type. Core has `formatNumber` to undo the guess.
 - The value rules send `null` for the text `Infinity`. `parseFloat` reads it as a number, it prints back as the same text, and JSON has no such number.
 - `lvt-on:change` on a checkbox sends the box's `value`, which is `on` by default, both when the user ticks it and when the user clears it. Only a form submit and the change auto-wirer read `checked`.
 - Fields that share a name send only the last value. This holds for a `<select multiple>` and for two text inputs with one name (`message.data[key] =` inside `formData.forEach`). A plain form post gives the server a list for the same form (`parseURLEncodedForm`).
@@ -1097,14 +1098,14 @@ Back and forward (`popstate`) enter at rule 4 and never take rule 5. Rules 4, 5 
 *Server message rules: what the event loop does with one frame.*
 
 1. When the read fails: leave the loop. The connection is unregistered.
-2. When the connection is over its rate limit: send a refusal with the error `_rate_limit`.
+2. When the connection is over its rate limit: read only the action and its number, and send a refusal with the error `_rate_limit`.
 3. When the frame does not parse: log `Failed to parse message` and go on.
 4. When the action is `__ping__`: send `{"pong":true}`.
 5. When the action is an upload message: hand it to the upload code.
 6. When the action is `__navigate__`: run Mount again with the message's data.
 7. Otherwise: run the action, as the Events stage describes.
 
-After rules 6 and 7 the loop renders, and the reply carries the action's name in `meta.action`.
+After rules 6 and 7 the loop renders, and the reply carries the action's name in `meta.action` and its number in `answers`.
 
 | Promise | Checked today by | Broke before in |
 |---|---|---|

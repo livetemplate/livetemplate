@@ -42,10 +42,10 @@ HTML validation attributes are extracted by `ctx.ValidateForm()`:
 
 | HTML Attribute | Server Validation |
 |---|---|
-| `required` | Field must not be empty |
+| `required` | Field must not be empty. Only spaces are empty too |
 | `type="email"` | Must be valid email format |
 | `type="url"` | Must be valid URL |
-| `type="number"` | Must be numeric |
+| `type="number"` | Must be a number, if the field has `min` or `max` |
 | `minlength="N"` | Minimum N characters |
 | `maxlength="N"` | Maximum N characters |
 | `min="N"` | Numeric minimum |

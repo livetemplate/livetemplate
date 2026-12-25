@@ -237,7 +237,7 @@ func TestIdlePageKeepsNoRows(t *testing.T) {
 // Async work on the page. The page has no lock, so this test needs -race.
 func TestPushDuringAsync(t *testing.T) {
 	const rounds = 30
-	srv, _, h := setupTopicServerH(t, stepController{}, AsState(&stepState{}), stepPage, WithAuthenticator(headerGroupAuth{}), WithMessageRateLimit(0, 0), WithDispatchBufferSize(3*rounds))
+	srv, _, h := setupTopicServerH(t, stepController{}, AsState(&stepState{}), stepPage, WithAuthenticator(headerGroupAuth{}), WithMessageRateLimit(0, 0), WithDispatchBufferSize(3*rounds), WithWebSocketBufferSize(3*rounds+1))
 	tab := openTab(t, srv, "/", "async")
 	pushed := make(chan error, 1)
 	go func() {

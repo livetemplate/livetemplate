@@ -11,6 +11,7 @@ import (
 
 	"github.com/livetemplate/livetemplate/internal/fuzz/generators"
 	"github.com/livetemplate/livetemplate/internal/fuzz/invariants"
+	"github.com/livetemplate/livetemplate/internal/send"
 	"pgregory.net/rapid"
 )
 
@@ -87,7 +88,7 @@ func checkUpdateParity(rt *rapid.T, oracle *invariants.TypeScriptOracle, c gener
 			rt.Helper()
 			rt.Fatalf("update %d: "+why+"\nthe case:\n%s", append(append([]any{i}, args...), foundJSON(c, i))...)
 		}
-		message, err := page.update(state, nil, &ResponseMetadata{Success: true}, nil)
+		message, err := page.update(state, nil, send.Cause{Reply: &ResponseMetadata{Success: true}}, nil)
 		if err != nil {
 			fail("%v", err)
 		}

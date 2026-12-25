@@ -891,12 +891,12 @@ func (h *liveHandler) handleWebSocket(w http.ResponseWriter, r *http.Request) {
 
 	// Send initial tree
 	tr := newTrace(h.config.Template, "websocket", "First tree").on(connection.Serial)
-	responseBytes, err := page.update(connSt.state, connSt.getMessages(), &ResponseMetadata{
+	responseBytes, err := page.update(connSt.state, connSt.getMessages(), send.Cause{Reply: &ResponseMetadata{
 		Success:      !connSt.hasErrors(),
 		Errors:       connSt.getErrorsOnly(),
 		Capabilities: h.config.Capabilities,
 		Attributes:   h.config.Template.attributeCensus,
-	}, tr)
+	}}, tr)
 	if err != nil {
 		tr.finish()
 		slog.Error("Failed to generate initial tree",
@@ -991,11 +991,11 @@ eventLoop:
 			// Rate limiting check. The messages of an upload that the server
 			// accepted do not count: a dropped one would cut the file short.
 			if limiter != nil && !takeUploadMessage(rm.data, uploadRegistry) && !limiter.Allow() {
-				action := ""
-				if len(rm.data) < 64 && bytes.Contains(rm.data, []byte(`"`+actionFull+`"`)) {
-					action = actionFull // the client asks again, and no form waits for it
+				action, n := send.ReadActionHead(rm.data)
+				if action != actionFull { // for this one the client asks again, and no form waits
+					action = ""
 				}
-				_ = writeRefusal(connection, action, "_rate_limit", "Too many requests. Please slow down.", nil)
+				_ = writeRefusal(connection, action, "_rate_limit", "Too many requests. Please slow down.", n, nil)
 				continue
 			}
 
@@ -1034,7 +1034,7 @@ eventLoop:
 				page.forget()
 				h.dropHTTPPage(groupID)
 				tr := newTrace(h.config.Template, "websocket", "Full page").on(connection.Serial)
-				if err := h.sendTraced(connection, connection.Reply, connSt.state, connSt.getMessages(), connSt.reply(actionFull), tr); err != nil {
+				if err := h.sendTraced(connection, connection.Reply, connSt.state, connSt.getMessages(), send.Cause{Reply: connSt.reply(actionFull)}, tr); err != nil {
 					slog.Error("Failed to send the full page",
 						slog.String("component", "live_handler"),
 						slog.Any("error", err))
@@ -1072,7 +1072,8 @@ eventLoop:
 			actionCtx = actionCtx.WithTopicSubscriber(h.topicSubscriberFor(connection, r))
 			actionCtx = actionCtx.WithUploads(uploadRegistry)
 			actionCtx = actionCtx.WithFlashSetter(connSt)
-			actionCtx = actionCtx.WithSession(newLocalSession(h, groupID))
+			own := newCallerSession(h, connection, msg.N)
+			actionCtx = actionCtx.WithSession(own)
 			if schema := h.config.Template.formSchema; schema != nil {
 				actionCtx = actionCtx.WithFormSchema(schema)
 			}
@@ -1088,6 +1089,7 @@ eventLoop:
 			} else {
 				newState, actionErr = h.dispatchFromClient(connSt.state, actionCtx)
 			}
+			own.ended()
 			if actionErr != nil {
 				connSt.setErrors(actionErrors(actionErr))
 			} else {
@@ -1104,7 +1106,7 @@ eventLoop:
 			page.pending = len(actionCtx.pendingAsync) > 0
 
 			// Generate tree update
-			if err := h.sendTraced(connection, connection.Reply, connSt.state, connSt.getMessages(), connSt.reply(msg.Action), tr); err != nil {
+			if err := h.sendTraced(connection, connection.Reply, connSt.state, connSt.getMessages(), send.Cause{Reply: connSt.reply(msg.Action), Answers: msg.N}, tr); err != nil {
 				slog.Error("WebSocket write failed",
 					slog.String("component", "live_handler"),
 					slog.Any("error", err))
@@ -1113,7 +1115,7 @@ eventLoop:
 
 			// Spawn async continuations after render #1 reaches the client.
 			for _, cont := range actionCtx.pendingAsyncOps() {
-				spawnAsyncWork(connection, cont)
+				spawnAsyncWork(connection, cont, msg.N)
 			}
 			startStreams(connSt, connection, actionCtx.pendingStreamOps())
 
@@ -1992,8 +1994,8 @@ const pageErrorText = "An error occurred rendering the page. Please try again."
 // writeRefusal answers an action that changes nothing on the page. The browser
 // holds the form until its answer comes. The tree is empty and not null, because
 // the client reads it.
-func writeRefusal(conn *session.Connection, action, field, text string, tr *updateTrace) error {
-	b, _, err := send.Encode(&treeNode{}, &ResponseMetadata{Errors: map[string]string{field: text}, Action: action}, send.Outside{}, 0)
+func writeRefusal(conn *session.Connection, action, field, text string, answers uint64, tr *updateTrace) error {
+	b, _, err := send.Encode(&treeNode{}, send.Cause{Reply: &ResponseMetadata{Errors: map[string]string{field: text}, Action: action}, Answers: answers}, send.Outside{}, 0)
 	if err != nil {
 		return err
 	}
@@ -2005,7 +2007,7 @@ func writeRefusal(conn *session.Connection, action, field, text string, tr *upda
 // writeUpdate answers an HTTP request of the client with an update. It returns
 // false when the browser misses an update that page already keeps.
 func writeUpdate(w http.ResponseWriter, page *Page, connSt *connState, meta *ResponseMetadata, tr *updateTrace) bool {
-	msg, err := page.update(connSt.state, connSt.getMessages(), meta, tr)
+	msg, err := page.update(connSt.state, connSt.getMessages(), send.Cause{Reply: meta}, tr)
 	if err != nil {
 		renderFailed(w, err)
 		return true
@@ -2593,7 +2595,7 @@ func (h *liveHandler) handleDispatchedAction(connSt *connState, connection *sess
 			slog.Int("dropped", len(dropped)))
 	}
 
-	if err := h.sendUpdate(connection, connSt.state, connSt.getMessages()); err != nil {
+	if err := h.sendUpdate(connection, connSt.state, connSt.getMessages(), req.Answers); err != nil {
 		slog.Warn("sendUpdate failed during dispatched action",
 			slog.String("component", "live_handler"),
 			slog.String("action", req.Action),
@@ -2606,8 +2608,9 @@ func (h *liveHandler) handleDispatchedAction(connSt *connState, connection *sess
 
 // spawnAsyncWork launches a goroutine for an Async continuation. The goroutine
 // runs work under a context tied to the connection's lifetime; on completion it
-// enqueues the result onto DispatchChan as KindAsyncCompletion.
-func spawnAsyncWork(connection *session.Connection, cont asyncContinuation) {
+// enqueues the result onto DispatchChan as KindAsyncCompletion. answers is the
+// number of the action.
+func spawnAsyncWork(connection *session.Connection, cont asyncContinuation, answers uint64) {
 	go func() {
 		ctx, cancel := context.WithCancel(context.Background())
 		go func() {
@@ -2638,7 +2641,8 @@ func spawnAsyncWork(connection *session.Connection, cont asyncContinuation) {
 		}
 
 		connection.EnqueueDispatch(&session.DispatchRequest{
-			Kind: session.KindAsyncCompletion,
+			Kind:    session.KindAsyncCompletion,
+			Answers: answers,
 			Async: &session.AsyncCompletion{
 				Result: result,
 				Err:    err,
@@ -2689,7 +2693,7 @@ func (h *liveHandler) handleAsyncCompletion(connSt *connState, connection *sessi
 		ts.persist(context.Background())
 	}
 
-	if err := h.sendUpdate(connection, connSt.state, connSt.getMessages()); err != nil {
+	if err := h.sendUpdate(connection, connSt.state, connSt.getMessages(), req.Answers); err != nil {
 		slog.Warn("sendUpdate failed during "+what+" completion",
 			slog.String("component", "live_handler"),
 			slog.Any("error", err))
@@ -2849,32 +2853,34 @@ func (h *liveHandler) writeUnauthorized(w http.ResponseWriter) {
 	http.Error(w, "Unauthorized", http.StatusUnauthorized)
 }
 
-// sendUpdate sends a push: an update that answers no action of this browser.
+// sendUpdate sends an update that is no reply. answers is the number of the action
+// of this browser that caused it, and 0 for a push.
 // If messages is nil, no errors/flash will be included in the template.
-func (h *liveHandler) sendUpdate(conn *session.Connection, data interface{}, messages map[string]string) error {
-	return h.sendTraced(conn, conn.Send, data, messages, nil, newTrace(h.config.Template, "websocket", "Push"))
+func (h *liveHandler) sendUpdate(conn *session.Connection, data interface{}, messages map[string]string, answers uint64) error {
+	return h.sendTraced(conn, conn.Send, data, messages, send.Cause{Answers: answers}, newTrace(h.config.Template, "websocket", "Push"))
 }
 
-// sendReply is sendUpdate for the answer to a message of the browser of conn.
+// sendReply is sendUpdate for the answer to a message of the browser of conn that
+// has no number.
 func (h *liveHandler) sendReply(conn *session.Connection, data interface{}, messages map[string]string) error {
-	return h.sendTraced(conn, conn.Reply, data, messages, nil, newTrace(h.config.Template, "websocket", "Push"))
+	return h.sendTraced(conn, conn.Reply, data, messages, send.Cause{}, newTrace(h.config.Template, "websocket", "Push"))
 }
 
 // sendTraced sends an update whose record has started. write is Send or Reply of
-// the connection, and reply is nil for a push.
+// the connection.
 // The browser waits for a reply, so it gets a refusal when the page has an error.
-func (h *liveHandler) sendTraced(conn *session.Connection, write func(int, []byte) error, data interface{}, messages map[string]string, reply *ResponseMetadata, tr *updateTrace) error {
+func (h *liveHandler) sendTraced(conn *session.Connection, write func(int, []byte) error, data interface{}, messages map[string]string, cause send.Cause, tr *updateTrace) error {
 	page, ok := conn.Page.(*Page)
 	if !ok {
 		return fmt.Errorf("the connection has no page")
 	}
 	defer tr.finish()
-	responseBytes, err := page.update(data, messages, reply, tr.on(conn.Serial))
-	if err != nil && reply != nil {
+	responseBytes, err := page.update(data, messages, cause, tr.on(conn.Serial))
+	if err != nil && cause.Reply != nil {
 		slog.Error("Template update execution failed",
 			slog.String("component", "live_handler"),
 			slog.Any("error", err))
-		return writeRefusal(conn, reply.Action, "_general", pageErrorText, tr)
+		return writeRefusal(conn, cause.Reply.Action, "_general", pageErrorText, cause.Answers, tr)
 	}
 	if err != nil {
 		return err
@@ -3859,11 +3865,13 @@ func (h *liveHandler) handleUploadComplete(ctx context.Context, rawData []byte, 
 		actionCtx = actionCtx.WithGroupID(connection.GroupID)
 		actionCtx = actionCtx.WithTopicSubscriber(h.topicSubscriberFor(connection, nil))
 		actionCtx = actionCtx.WithFlashSetter(state)
-		actionCtx = actionCtx.WithSession(newLocalSession(h, connection.GroupID))
+		own := newCallerSession(h, connection, completeMsg.N)
+		actionCtx = actionCtx.WithSession(own)
 
 		// Dispatch action using Controller+State pattern
 		ts := h.beginTabSync(state, connectPath(connection), connection)
 		newState, actionErr := h.dispatchFromClient(state.state, actionCtx)
+		own.ended()
 		if actionErr != nil && !errors.Is(actionErr, ErrMethodNotFound) {
 			slog.Warn("Upload action failed",
 				slog.String("component", "upload_handler"),
@@ -3892,7 +3900,7 @@ func (h *liveHandler) handleUploadComplete(ctx context.Context, rawData []byte, 
 
 	state.setUploadErrors(failed)
 	reply := &ResponseMetadata{Success: len(failed) == 0, Errors: failed, Action: uploadAction}
-	if err := h.sendTraced(connection, connection.Reply, state.state, state.getMessages(), reply, tr); err != nil {
+	if err := h.sendTraced(connection, connection.Reply, state.state, state.getMessages(), send.Cause{Reply: reply, Answers: completeMsg.N}, tr); err != nil {
 		slog.Warn("Failed to send tree update after upload",
 			slog.String("component", "upload_handler"),
 			slog.Any("error", err))
