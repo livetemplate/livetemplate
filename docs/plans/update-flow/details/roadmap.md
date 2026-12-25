@@ -18,7 +18,7 @@ The owner approved this roadmap and the plans of all milestones in one review on
 | [M3a](m3a.md) | One template engine, the server stages in one function, and template errors at startup | no | full, new version of 2026-12-23 | ☑ on the local branches `m3a`. Phase G, land it, waits for the owner |
 | [M3b](m3b.md) | One reply for each action, changed values only, and the checks of Diff and Encode | yes, small | full, new version of 2026-12-24 | ☑ on the local branches `m3b`. Phase G, land it, waits for the owner |
 | [M4](m4.md), step [M4a](m4a.md) | One reader for a message, the right key for a row, and a way back after a failure | yes, small | full, new version of 2026-12-24 | ☐ |
-| [M4](m4.md), step [M4b](m4b.md) | One way to change the page, and one rule for what the user owns | yes, small | brief | ☐ |
+| [M4](m4.md), step [M4b](m4b.md) | One way to change the page, and one rule for what the user owns | yes, small | full | ☐ |
 | [M5](m5.md) | Replies, one-time messages, and one model for events and the connection | yes | brief | ☐ |
 | [M6](m6.md) | The finished visualiser: rule colours, smallest failing cases, the docs page | no | brief | ☐ |
 
