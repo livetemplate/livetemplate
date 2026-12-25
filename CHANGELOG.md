@@ -63,6 +63,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`GetInt`, `GetFloat`, `Bind` and `ValidateForm` read a number as the user typed it.** They remove the spaces around it, and read `1e3` as 1000. Before, `max="5"` did not refuse ` 10 `. `GetFloat` no longer reads `inf`, `nan` and hexadecimal text, as `Bind` already did not.
 
 - **A browser cannot fill the memory with one message.** A message over the WebSocket or a JSON body can have 1 MiB, and `WithMaxMessageSize` changes this. Before, there was no limit. An app with its own `WSUpgrader` needs a method `SetReadLimit` on its connections.
+- **`Shutdown` also closes a WebSocket that opens at the same moment.** Before, core sent no close message to it, and `Shutdown` waited for it until its time limit. A slow sign-in or a slow network could cause this.
 - **Many small files at once get uploaded.** About 20 files at once filled the queue of the connection, and core closed it. An answer to a message of the browser now waits for room in the queue.
 - **A result of `Async` always arrives while the connection is open.** When many updates waited for one page, core dropped the result. The page then did not show it, and `{{.lvt.Pending}}` stayed true. Now the result waits for its turn.
 - **An update shows what the first page shows.** An update could show a wrong value for a method with a pointer receiver on a row, for `eq .X nil`, and for an inner variable with the name of an outer one. It showed nothing for `{{with .S}}` when all fields of the struct are zero.

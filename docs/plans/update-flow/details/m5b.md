@@ -197,6 +197,7 @@ Steps, each with its own commit:
 2. The reader, `Pong` and the rate limit (decision 2).
    - Done. `inspect/stages.json` still has the ping as rule `m3`, until step 8
 3. A connection that opens while `Shutdown` runs gets the close message. The folder for each request with files. The comment about the context of `Mount`.
+   - `Shutdown` is done. A WebSocket counts under a lock, and it looks for a shutdown again after it is in the registry
 4. The refused start of an upload (decision 8).
 5. One helper for all panics (decision 9).
 6. The one function with the rules of today: first the WebSocket, then uploads and HTTP. `TestEachCause` passes with `phaseB = false`. Then measure the speed.

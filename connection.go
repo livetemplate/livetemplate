@@ -58,14 +58,10 @@ type socket struct {
 }
 
 func (h *liveHandler) handleWebSocket(w http.ResponseWriter, r *http.Request) {
-	// Check if shutting down - reject new connections
-	if h.isShutdown.Load() {
+	if !h.enter() {
 		http.Error(w, "Service is shutting down", http.StatusServiceUnavailable)
 		return
 	}
-
-	// Track this connection goroutine for graceful shutdown
-	h.shutdownWg.Add(1)
 	defer h.shutdownWg.Done()
 
 	s := &socket{h: h, r: r}
@@ -73,6 +69,18 @@ func (h *liveHandler) handleWebSocket(w http.ResponseWriter, r *http.Request) {
 	if s.open(w) {
 		s.loop()
 	}
+}
+
+// enter counts one more WebSocket for Shutdown to wait for. It returns false after
+// Shutdown started.
+func (h *liveHandler) enter() bool {
+	h.shutdownMu.Lock()
+	defer h.shutdownMu.Unlock()
+	if h.isShutdown.Load() {
+		return false
+	}
+	h.shutdownWg.Add(1)
+	return true
 }
 
 // open makes the connection and sends the first tree. If it returns false, the
@@ -87,6 +95,12 @@ func (s *socket) open(w http.ResponseWriter) bool {
 	}
 	uploadDir, ok := s.register(typedState)
 	if !ok {
+		return false
+	}
+	// Shutdown closes the connections in the registry. It did not see this one if it
+	// looked before register, for example while the upgrade was slow.
+	if s.h.isShutdown.Load() {
+		_ = s.connection.Send(WSCloseMessage, shutdownMessage())
 		return false
 	}
 	// The reader starts here, so that the browser also gets a pong while Mount runs.

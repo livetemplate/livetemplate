@@ -254,7 +254,8 @@ type liveHandler struct {
 	shutdownTimeout time.Duration // WithShutdownTimeout; 0 = only Shutdown's context bounds the wait
 	shutdownOnce    sync.Once
 	shutdownChan    chan struct{}
-	shutdownWg      sync.WaitGroup
+	shutdownWg      sync.WaitGroup // the WebSockets, from enter to the end
+	shutdownMu      sync.Mutex     // so that no WebSocket enters after Shutdown started to wait
 	isShutdown      atomic.Bool
 
 	warnNoReadLimit sync.Once
@@ -2465,6 +2466,8 @@ func (h *liveHandler) handleServerActionMessage(msg *pubsub.ServerActionMessage)
 	return nil
 }
 
+func shutdownMessage() []byte { return WSFormatCloseMessage(WSCloseGoingAway, "Server shutting down") }
+
 // Shutdown gracefully shuts down the LiveHandler.
 //
 // It stops accepting new WebSocket connections, sends close frames to all
@@ -2485,7 +2488,9 @@ func (h *liveHandler) Shutdown(ctx context.Context) error {
 			slog.String("component", "live_handler"))
 
 		// Mark as shutting down (stops accepting new connections)
+		h.shutdownMu.Lock()
 		h.isShutdown.Store(true)
+		h.shutdownMu.Unlock()
 		close(h.shutdownChan)
 
 		// Get all active connections
@@ -2495,7 +2500,7 @@ func (h *liveHandler) Shutdown(ctx context.Context) error {
 			slog.Int("count", len(connections)))
 
 		// Send close frames to all connections
-		closeMessage := WSFormatCloseMessage(WSCloseGoingAway, "Server shutting down")
+		closeMessage := shutdownMessage()
 		for _, conn := range connections {
 			// Send close frame (best effort, ignore errors)
 			if conn.Conn != nil {

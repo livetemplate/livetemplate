@@ -3,9 +3,14 @@ package livetemplate
 import (
 	"context"
 	"errors"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/gorilla/websocket"
 )
 
 // ShutdownState is a test state for shutdown tests
@@ -241,4 +246,126 @@ func TestLiveHandler_Shutdown_ContextDeadlineWins(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("Shutdown waited past the caller's deadline")
 	}
+}
+
+// slowOpening is an app that waits at one step while a WebSocket opens.
+type slowOpening struct {
+	AnonymousAuthenticator
+	*GorillaUpgrader
+	at      string
+	arrived chan struct{}
+	goOn    chan struct{}
+}
+
+func (o *slowOpening) wait(at string) {
+	if o.at == at {
+		o.arrived <- struct{}{}
+		<-o.goOn
+	}
+}
+
+func (o *slowOpening) Identify(*http.Request) (string, error) {
+	o.wait("Identify")
+	return "", nil
+}
+
+func (o *slowOpening) Upgrade(w http.ResponseWriter, r *http.Request, header http.Header) (WSConn, error) {
+	o.wait("before the handshake")
+	conn, err := o.GorillaUpgrader.Upgrade(w, r, header)
+	o.wait("after the handshake")
+	return conn, err
+}
+
+func (o *slowOpening) Mount(s ShutdownState, _ *Context) (ShutdownState, error) {
+	o.wait("Mount")
+	return s, nil
+}
+
+func (o *slowOpening) serve(t *testing.T) (h *liveHandler, wsURL string) {
+	h = Must(New("shutdown-open", WithParseText(`<p>{{.Title}}</p>`), WithAuthenticator(o), WithUpgrader(o))).
+		Handle(o, AsState(&ShutdownState{})).(*liveHandler)
+	server := httptest.NewServer(h)
+	t.Cleanup(server.Close)
+	return h, "ws" + strings.TrimPrefix(server.URL, "http")
+}
+
+// openUntilClosed opens a WebSocket and returns the error that ends it.
+func openUntilClosed(wsURL string) error {
+	ws, resp, err := websocket.DefaultDialer.Dial(wsURL, nil)
+	if err != nil {
+		if resp != nil && resp.StatusCode == http.StatusServiceUnavailable {
+			return errRefused
+		}
+		return err
+	}
+	defer func() { _ = ws.Close() }()
+	_ = ws.SetReadDeadline(time.Now().Add(10 * time.Second))
+	for {
+		if _, _, err := ws.ReadMessage(); err != nil {
+			return err
+		}
+	}
+}
+
+var errRefused = errors.New("status 503")
+
+func TestShutdownDuringOpen(t *testing.T) {
+	for _, at := range []string{"Identify", "before the handshake", "after the handshake", "Mount"} {
+		t.Run(at, func(t *testing.T) {
+			app := &slowOpening{GorillaUpgrader: NewGorillaUpgrader(), at: at, arrived: make(chan struct{}), goOn: make(chan struct{})}
+			h, wsURL := app.serve(t)
+			ended := make(chan error, 1)
+			go func() { ended <- openUntilClosed(wsURL) }()
+			<-app.arrived
+
+			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+			defer cancel()
+			down := make(chan error, 1)
+			go func() { down <- h.Shutdown(ctx) }()
+			for !h.isShutdown.Load() {
+				time.Sleep(time.Millisecond)
+			}
+			select {
+			case err := <-down:
+				t.Fatalf("Shutdown did not wait for the WebSocket that opens: %v", err)
+			case <-time.After(20 * time.Millisecond):
+			}
+			close(app.goOn)
+
+			if err := <-down; err != nil {
+				t.Errorf("Shutdown: %v", err)
+			}
+			if err := <-ended; !websocket.IsCloseError(err, websocket.CloseGoingAway) {
+				t.Errorf("the browser got %v, want the close message of Shutdown", err)
+			}
+			if err := openUntilClosed(wsURL); err != errRefused {
+				t.Errorf("a WebSocket after Shutdown got %v, want %v", err, errRefused)
+			}
+		})
+	}
+
+	t.Run("many at the same moment", func(t *testing.T) {
+		h, wsURL := (&slowOpening{GorillaUpgrader: NewGorillaUpgrader()}).serve(t)
+		const browsers = 30
+		ended := make(chan error, browsers)
+		for range browsers {
+			go func() { ended <- openUntilClosed(wsURL) }()
+		}
+		for h.registry.Count() == 0 {
+			time.Sleep(100 * time.Microsecond)
+		}
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		defer cancel()
+		if err := h.Shutdown(ctx); err != nil {
+			t.Errorf("Shutdown: %v", err)
+		}
+		if n := h.registry.Count(); n != 0 {
+			t.Errorf("%d connections are open after Shutdown", n)
+		}
+		for range browsers {
+			if err := <-ended; err != errRefused && !websocket.IsCloseError(err, websocket.CloseGoingAway) {
+				t.Errorf("a browser got %v, want the close message or %v", err, errRefused)
+			}
+		}
+	})
 }
