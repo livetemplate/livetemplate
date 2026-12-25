@@ -6,7 +6,7 @@ A push is an update that no action of this browser caused. The row path is the c
 
 ## State
 
-Done: the audit, with trials in copies of core and the client, a second agent that tried to refute the results, and a review of the rule for edits (2026-12-25). Next: the answers of the owner, then Phase A.
+Done: the audit, with trials in copies of core and the client, a second agent that tried to refute the results, and a review of the rule for edits (2026-12-25). The owner answered the six questions on 2026-12-25. Next: the name and the form of `ResetField`, then Phase A.
 
 | Phase | What | Repos | Lines | Waits for | Status |
 |---|---|---|---|---|---|
@@ -66,8 +66,12 @@ The trial patches are in the owner's cache folder `livetemplate-m4b`, outside th
     - The client keeps the value from before the first edit until it writes a value that is different from the text of the user. With a save for each key, the value from before the last key would look like a new value of the server
 14. The answer to `__full__` is not a new connection, and it answers no action. The client applies it first, as a push, while the held saves still count as open. Then the rule reads each reply that Repair holds, in its sequence, with its `answers`.
     - because: in the trial it counted all sent saves as answered, and a push then replaced the text of a save that was still open
-15. The rule needs no command that sets one field. A form that succeeded resets its fields, and its dialog closes, as today. **Owner, question 4.**
-    - alternative: a command of the server for one field | because: the cases that are left behave as today, and no app uses the old attribute for them. They are in [Known gaps](#known-gaps)
+15. `ctx.ResetField(names ...string)` makes a field show the value of the server again, also if this value did not change. A name is the `name` of a field or the `id` of an element. For `<details>`, a dialog or a popover, it sets the open state of the template. The update has the names as `reset`. **Owner, question 4.**
+    - alternative: `ctx.SetField(name, value)` | because: the page then shows a value that the state does not have, and the next update does not repair it. The owner decides this in the question on the short page
+    - alternative: no command | because: the owner wants one. A form that succeeded still resets its fields, and its dialog closes, without a command
+    - In a reply, an edit that started after the action stays. In a push, the command removes each edit of the field, because the app asked for it. While the user composes a character, it waits (decision 16)
+    - An update with `reset` goes out also if nothing else changed. A name that is not in the page does nothing, and the client writes a warning in the console
+    - A form POST without JavaScript needs no names, because the browser gets a full new page
 16. While the user composes a character, for example in Japanese, each write to this field waits.
 17. If the client writes a value in the field with the focus, the caret, the selection and its direction stay with their words. The scroll position stays too.
 18. The reset of a form after its reply leaves the edits that came after the submit: text, ticks and files.
@@ -131,6 +135,7 @@ The trial patches are in the owner's cache folder `livetemplate-m4b`, outside th
 
 | Repo | Files | Decisions |
 |---|---|---|
+| core | `context.go`, `reset_field_test.go` (new), `CHANGELOG.md` | 15 |
 | core | `action.go`, `mount.go`, `session_impl.go`, `page.go`, `internal/send/message.go`, `internal/send/encode.go`, `internal/send/response.go`, `internal/session/registry.go`, `async.go` | 3 to 6 |
 | core | `action.go`, `formvalidation.go` | 7, 8 |
 | core | `inspect/stages.json`, `inspect/lines.go`, `inspect/browser.go`, `inspect/page.htm`, `inspect_check.go` | 10, 19, 32, 35, 36 |
@@ -145,11 +150,12 @@ The trial patches are in the owner's cache folder `livetemplate-m4b`, outside th
 | client | `state/update-record.ts`, `tests/update-record.test.ts`, `oracle-session.js` | 32, 35, 36 |
 | lvt | the two handler templates with the guard of 500 ms, their golden files, `e2e/rendering_test.go`, `e2e/attribute_registry_test.go`, `e2e/escaped_key_test.go` | 21, 32 |
 | docs | `content/reference/client-attributes.md` (table "What survives an update"), `examples/patterns/patterns_test.go`, the Large Table example | 10, 11, 21, 32 to 34 |
-| docs | `content/reference/api.md`, `content/guides/standard-html-reactivity.md`, `content/recipes/formnovalidate.md` | 7 to 9 |
+| docs | `content/reference/api.md`, `content/guides/standard-html-reactivity.md`, `content/recipes/formnovalidate.md` | 7 to 9, 15 |
 
 ## Assumptions to verify before building
 
 - An open list of suggestions stays open in Chrome while other parts of the page change (decision 19).
+- No trial had `ctx.ResetField` (decision 15). The audit of Phase B builds one first, and finds out if a queued update for a slow browser keeps the names.
 - No trial had decisions 11, 12 and 13 in one build, and no random run had an action that refuses a save. The random test of Phase B must have both before the rule counts as correct.
 - The trial of decision 11 had random runs only for text. For ticks and choices it has only the single cases in Chrome.
 - The trials used the client from before M4a Phase B. That phase notes the ids of all rows at each update. If Render skips a row, its id must still be noted.
@@ -185,6 +191,8 @@ Each phase starts with its audit, and changes this plan before the code.
 - [ ] A field with a list of suggestions: the list stays open while another part of the page changes.
 - [ ] A field in a long text keeps its scroll position. After the server changes an attribute that `lvt-el:setAttr` set, the value of the server shows.
 - [ ] One changed row in 10,000 rows with radio buttons takes at most 5% more than with the client of M4a. The trial read all groups at each update, and took 263 ms and not 160 ms.
+- [ ] `TestResetField` in Go, and in Chrome with a real server. A button outside the form empties a field that is already empty on the server. It also closes a dialog that the user opened, and sets a checkbox, a radio group and a select back. Text that the user types after the click stays. A push with the command replaces an edit. An action that changes only this sends an update.
+- [ ] `TestResetField` also runs over HTTP, and with two fields that have the same name.
 - [ ] Text composition in Chrome: a push changes nothing during the composition, and the composed text stays.
 - [ ] The caret: 19 named cases and 20,000 random pairs.
 - [ ] After a submit, new text, a new tick and a new file stay when the reply arrives.
@@ -268,7 +276,7 @@ Each phase starts with its audit, and changes this plan before the code.
 
 ## Known gaps
 
-- The server cannot bring back a value that it already has, outside a form that succeeded. Examples: `Change()` saves `a `, and the server keeps `a`. A button empties a field that is already empty on the server. An action wants to close a dialog that the user opened, with no form in it.
+- The server brings back a value that it already has only after a form succeeded, or with `ctx.ResetField`. An example: `Change()` saves `a `, and the server keeps `a`. The field then shows `a ` until the app uses the command.
 - A refused tick or choice stays if the element has `lvt-on:change` and not `lvt-on:click`. The docs say it.
 - If each row is two elements, such as `<dt>` and `<dd>`, elements without a key can still be made again. The trial lost 477 of 74,322, and today's client loses 5,260.
 - `contenteditable` is not in the rule. A page script that sets a value without an `input` event is not visible to it.
@@ -276,11 +284,11 @@ Each phase starts with its audit, and changes this plan before the code.
 
 ## Contract
 
-The message of an action: `{"action":"save","data":{…},"n":7}`. The updates that it causes have `"answers":7` beside `"tree"`.
+The message of an action: `{"action":"save","data":{…},"n":7}`. The updates that it causes have `"answers":7` beside `"tree"`. An update after `ctx.ResetField("note")` also has `"reset":["note"]`.
 
 The page keeps the value of the server in the attribute: `value`, `checked`, `selected`, or the text of a `<textarea>`. Each update writes the attributes at once, also in the field with the focus. "Changed" compares with this attribute, and not with the tree. The table decides only what the field shows. If a new attribute changes the choice of the user, the client puts the choice back.
 
-An edit ends when the field is equal to the value of the server and no save of it is open. The first row that fits decides:
+An edit ends when the field is equal to the value of the server and no save of it is open. If the update names the field in `reset`, decision 15 decides, before the table. Otherwise the first row that fits decides:
 
 | | When | The client |
 |---|---|---|

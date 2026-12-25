@@ -1,6 +1,6 @@
 # M4b: an update keeps the work of the user, and large lists are fast
 
-M4b is the second step of [M4](m4.md). After it, an update from the server does not remove what the user types, selects or opens. Most changes of a list with 10,000 rows show in less than half a second. The plan needs your answers to [six questions](#questions-for-you), and this page describes the result with the answers that I recommend.
+M4b is the second step of [M4](m4.md). After it, an update from the server does not remove what the user types, selects or opens. Most changes of a list with 10,000 rows show in less than half a second. You answered the six questions of this plan on 2026-12-25, and [your answers](#your-answers) are in it. One answer adds a new command, and I have [one question](#the-new-command-for-a-field) about it.
 
 These words have one meaning on this page:
 
@@ -31,13 +31,17 @@ After M4b, sorting a list of 10,000 rows takes about 2 seconds, and not almost 9
 | Change in a list of 10,000 rows | Today | After M4a | After M4b (trial) |
 |---|---|---|---|
 | Change one row | 0.38 s | 0.12 s | 0.09 s |
-| Add a row at the start | 0.82 s | 0.79 s | 0.39 s |
+| Add a row at the start | 0.69 s | 0.68 s | 0.08 s |
 | Remove a row | 0.38 s | 0.36 s | 0.09 s |
 | Sort the list | 8.8 s | 8.6 s | 2.1 s |
 | Change all rows | 5.1 s | 1.9 s | 1.3 s |
 | Change a text beside a list with a form in each row | 25.6 s | 0.4 s | 0.02 s |
 
-"Today" is the client before M4a. The trial had an earlier version of the way that elements keep their place. It also did not have the rule for the text of the user. So Phase F measures again. In the first four rows, most of the time that stays is the layout. That is the work of the browser itself, and M4b does not change it.
+"Today" is the client before M4a. The trial had an earlier version of the way that elements keep their place. It also did not have the rule for the text of the user. So Phase F measures again.
+
+In the first four rows, most of the time that stays is the layout. That is the work of the browser itself, and M4b does not change it.
+
+If the new row has the longest text of a column, adding it takes 0.38 s after M4b. The browser then makes the column wider and calculates the layout of all 10,000 rows again. An app can prevent this with the CSS rule `table-layout: fixed`, because the columns then keep their width.
 
 ## How it works
 
@@ -53,50 +57,33 @@ After M4b, sorting a list of 10,000 rows takes about 2 seconds, and not almost 9
 
 The changes in handcar and tinkerdown come when each app moves to the new version, not in M4b.
 
-## Questions for you
+## Your answers
 
-### 1. Does a push replace text that the user typed and did not send?
+| | Question | Your answer |
+|---|---|---|
+| 1 | A push has a new value for a field in which the user typed. What shows? | The text of the user stays. This changes your decision of 2026-12-20 |
+| 2 | Is this rule the same for checkboxes, radio buttons, selects, `<details>`, dialogs and popovers? | Yes. But if the server opens or closes a `<details>`, dialog or popover, the server always wins |
+| 3 | The connection stopped, and the server lost a text that the user saved. What shows? | The saved text of the user |
+| 4 | Do we need a command that sets one field? | Yes, a command in core. See the next section |
+| 5 | Do spaces at the start and the end of a text go to the app? | Yes, as typed. A required field still refuses a text with only spaces |
+| 6 | Does a row go away if a page script added it and the server does not know it? | Yes. An app can protect such a row with the attribute `lvt-guard` |
 
-An example: the field has `red`. Anna types `blue` and does not save. Ben saves `green`.
+## The new command for a field
 
-- **No, the text of Anna stays** (I recommend this). Anna sees `blue`, and no sign of `green`. When she saves, `blue` replaces `green`. If her action does not store this field, she then sees `green`.
-- **Yes, the push wins,** as you decided on 2026-12-20. Anna sees `green`, and `blue` is gone. Undo does not bring it back.
+The command makes a field show the value of the server again. An example: a button outside the form empties the field `note`. The field on the server is already empty, so without a command the browser changes nothing.
 
-If Anna did not change the field, she sees `green` in both cases. If she starts an action herself after she typed, for example with a button that loads a template, the answer can always replace her text.
+```go
+func (c *Notes) Clear(state NotesState, ctx *livetemplate.Context) (NotesState, error) {
+	state.Note = ""
+	ctx.ResetField("note")
+	return state, nil
+}
+```
 
-I tested this in Chrome with random clicks, letters and pushes, and about 680 typed letters for each rule. Your rule of 2026-12-20 lost 68 letters. The rule that I recommend lost none. Today's client lost 135, because it protects only the field that has the focus.
+The command has no value of its own, because the template already gives the field its value from the state. So the page and the state cannot be different. The name is the `name` of the field or the `id` of an element. With the `id` of a dialog, the command closes a dialog that the user opened.
 
-### 2. Is this rule the same for checkboxes, radio buttons, selects, `<details>`, dialogs and popovers?
+If the user types in the field after the click, this new text stays.
 
-- **Yes, one rule for all** (I recommend this). It repairs faults 3 to 6. For `<details>`, dialogs and popovers there is one difference. If the server opens or closes one, the server always wins. The reason is that the browser does not send what the user opened.
-- **No, only for text.** The special code for each type stays, with its faults.
-
-### 3. The connection stopped and came back, and the server lost the text that the user saved. What shows?
-
-This occurs if the app does not keep the field with the tag `lvt:"persist"`. An example: the field has `red`, and Anna saves `blue`. The connection stops for a moment. The server starts with a new state, and it has `red` again.
-
-- **`blue` shows** (I recommend this). Today it is the same. The page then shows a text that the server does not have, and nobody tells Anna. Her next save sends it again. If the server has a third value, such as `green`, then `green` shows. A text that the server did not accept always stays.
-- **`red` shows.** The page is always equal to the server, but a short stop of the connection removes a saved text.
-
-### 4. Do we need a command that sets one field?
-
-A form becomes empty after its action succeeded, and its dialog closes. This does not change. For all other cases, the browser writes a field only when its value on the server changes. So a button outside the form cannot empty a field that is already empty on the server. It also cannot close a dialog that the user opened. Today it cannot do this either.
-
-- **No command now** (I recommend this). The plan has these cases as a known gap. M4a removed an old attribute for them, `data-lvt-force-update`, and no app of yours used it.
-- **A command in core,** for example to empty a field from an action. It is a new public function, and I did not build or test it.
-
-### 5. Do spaces at the start and the end of a text go to the app?
-
-Today the client removes them. A form without JavaScript sends them.
-
-- **Yes, as typed** (I recommend this). An app gets the same text with and without JavaScript. The cost: `"Anna "` and `"Anna"` are two names, so an app that compares names must remove the spaces. I also change the check for a required field in core, so that a text with only spaces is still refused.
-- **No, the client removes them, as today.** No app changes, but an app cannot get such spaces.
-
-### 6. Does a row go away if a page script added it and the server does not know it?
-
-You asked me to find the apps first. Only the text editor of handcar adds such rows. It protects them with the attribute `lvt-guard`. With this attribute, an app can refuse an update of one element.
-
-- **Yes, the list of the server wins** (I recommend this). An app can protect its rows with `lvt-guard`, or with `lvt-ignore` on the element around the list. With `lvt-ignore`, the client does not change what is in the element.
-- **No, such rows stay.** The new code must then find and keep them. The list on the page can then be different from the list on the server.
+I did not build this command yet. Phase B builds and tests it.
 
 [Details for the agent](details/m4b.md)
