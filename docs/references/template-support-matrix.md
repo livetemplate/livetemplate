@@ -15,6 +15,7 @@ This page lists what is special in LiveTemplate: what an update sends for each c
 | `define`, `template`, `block` | `{{template "row" .}}` | The same as if the template was written in that place |
 | A template that calls itself | `{{define "node"}}{{range .Kids}}{{template "node" .}}{{end}}{{end}}` | Only the changes at the depth where they are |
 | An action in the `<title>` | `<title>({{.Unread}}) Inbox</title>` | The new title, if its text changed |
+| An action in the `<html>` or `<body>` tag | `<body class="{{if .Dark}}dark{{end}}">` | The attributes that changed. A class or an attribute that a script added stays |
 | A call in an attribute or a script | `<a class="{{template "classes" .}}">` | The full text of the call, if it changed |
 
 A `range` can read a slice, a map, a number, a channel or an iterator. A channel gives each value one time, so the next update does not show the old values. Use a slice for a list that stays. Do not use a number from a user, because `{{range .N}}` makes that many rows and has no limit.

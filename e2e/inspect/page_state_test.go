@@ -2,6 +2,7 @@ package inspect
 
 import (
 	"net/http"
+	"strconv"
 	"testing"
 
 	"github.com/chromedp/chromedp"
@@ -110,5 +111,46 @@ func TestLinkChangesPageTags(t *testing.T) {
 	follow("/one")
 	if got, want := eval[string](t, ctx, tags), `class=home data-theme=dark lang=en | class=menu-open wide data-page=one`; got != want {
 		t.Errorf("back on page one the tags have %q, want %q", got, want)
+	}
+}
+
+type lookState struct {
+	Lang          string `lvt:"persist"`
+	Dark, Compact bool   `lvt:"persist"`
+}
+
+type lookCtrl struct{}
+
+func (lookCtrl) Change(s lookState, _ *lt.Context) (lookState, error) {
+	return lookState{Lang: "de", Dark: !s.Dark}, nil
+}
+
+// TestUpdateChangesPageTags: an action changes the attributes of <html> and <body>.
+// What a script set stays, also before the client started, and a style that reads an attribute follows it.
+func TestUpdateChangesPageTags(t *testing.T) {
+	const page = `<!DOCTYPE html><html lang="{{.Lang}}" class="light"><head><title>L</title><script>document.documentElement.className="light js"</script><style>body{color:rgb(1,1,1)}[data-theme=dark]{color:rgb(9,9,9)}</style></head>` +
+		`<body data-theme="{{if .Dark}}dark{{else}}light{{end}}" class="wide{{if .Compact}} compact{{end}}" {{if .Compact}}data-rows="3"{{end}} @click="x > 1">` +
+		`<button name="change">Change</button><script src="/client.js"></script></body></html>`
+	for name, opts := range map[string][]lt.Option{"WebSocket": nil, "HTTP": {lt.WithWebSocketDisabled()}} {
+		t.Run(name, func(t *testing.T) {
+			ctx, _ := startTab(t, func() string { return "the server runs in the test" })
+			url := serveApp(t, clientBundle(t), page, lookCtrl{}, &lookState{Lang: "en", Compact: true}, opts...)
+			if err := chromedp.Run(ctx, chromedp.Navigate(url), chromedp.WaitReady("body")); err != nil {
+				t.Fatal(err)
+			}
+			waitFor(t, ctx, "the client", `!!window.liveTemplateClient&&liveTemplateClient.isReady()`)
+			look := func(want string) {
+				t.Helper()
+				if err := chromedp.Run(ctx, chromedp.Click(`button`)); err != nil {
+					t.Fatal(err)
+				}
+				waitFor(t, ctx, want, `(b=>[document.documentElement.lang,document.documentElement.className,[...b.attributes].map(a=>a.name+"="+a.value).sort().join(" "),getComputedStyle(b).color].join(" | "))(document.body)===`+strconv.Quote(want))
+			}
+			if err := chromedp.Run(ctx, chromedp.Evaluate(`document.body.classList.add("menu-open")`, nil)); err != nil {
+				t.Fatal(err)
+			}
+			look("de | light js | @click=x > 1 class=wide menu-open data-theme=dark | rgb(9, 9, 9)")
+			look("de | light js | @click=x > 1 class=wide menu-open data-theme=light | rgb(1, 1, 1)")
+		})
 	}
 }

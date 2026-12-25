@@ -126,8 +126,8 @@ func TestTitleRunsNoLoop(t *testing.T) {
 		t.Fatal(err)
 	}
 	out, err := p.Update(dataOf(map[string]any{"V": "v", "L": []string{"a", "b"}}), false)
-	if err != nil || out.Title != "v" || calls != 0 {
-		t.Errorf("the title is %q, and the loop called its function %d times: %v", out.Title, calls, err)
+	if err != nil || out.Title == nil || *out.Title != "v" || calls != 0 {
+		t.Errorf("the title is %v, and the loop called its function %d times: %v", out.Title, calls, err)
 	}
 }
 
@@ -145,7 +145,7 @@ func TestStaticPageHasNoTree(t *testing.T) {
 
 func TestTitle(t *testing.T) {
 	for _, c := range []struct{ name, head, want string }{
-		{"no action", `<title>a</title>`, ""},
+		{"no action", `<title>a</title>`, "none"},
 		{"action", `<title>a {{.V}}</title>`, "a v"},
 		{"empty start", `<title>{{.V}}</title>`, "v"},
 		{"attribute", `<title lang="x">{{.V}} b</title>`, "v b"},
@@ -160,9 +160,10 @@ func TestTitle(t *testing.T) {
 		{"script before it", `<script>var t = "<title>{{.H}}</title>"</script><title>{{.V}}</title>`, "v"},
 		{"script with no action before it", `<script>var t = "<title>x</title>"</script><title>{{.V}}</title>`, "v"},
 		{"bracket in an attribute", `<title data-x="a>b">{{.V}}</title>`, "v"},
+		{"in one action with <html>", `</head>{{with .}}<html><head><title>{{.V}}</title></head>{{end}}<head>`, "v"},
 		{"no title now", `{{if not .V}}<title>x</title>{{end}}`, ""},
 		{"text after it", `<title>{{.V}}</title><style>a{}</style>{{.V}}`, "v"},
-		{"entities", `<title>&lt;{{.H}}</title>`, "&lt;&lt;i&gt;"},
+		{"entities", `<title>&lt;{{.H}}</title>`, "<<i>"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			tmpl, err := Parse(`<html><head>`+c.head+`</head><body><p>{{.V}}</p></body></html>`, nil)
@@ -178,8 +179,14 @@ func TestTitle(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if first.Title != c.want || update.Title != c.want || tmpl.Title != (c.name != "no action") {
-				t.Errorf("first %q, update %q, dynamic %v, want %q", first.Title, update.Title, tmpl.Title, c.want)
+			for _, title := range []*string{first.Title, update.Title} {
+				got := "none"
+				if title != nil {
+					got = *title
+				}
+				if got != c.want {
+					t.Errorf("title %q, want %q", got, c.want)
+				}
 			}
 			if update.HTML != "<p>v</p>" {
 				t.Errorf("live part %q", update.HTML)

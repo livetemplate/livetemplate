@@ -26,7 +26,7 @@ func oldEncode(c changes, reply *ResponseMetadata, number uint64) ([]byte, error
 		return nil, err
 	}
 	moveToTable(values)
-	message := UpdateResponse{Tree: values, Title: c.title, Meta: reply, Number: number}
+	message := UpdateResponse{Tree: values, Title: c.Title, Tags: c.Tags, Meta: reply, Number: number}
 	if len(c.tree.Statics) > 0 {
 		message.Wire = send.Wire
 	}

@@ -127,10 +127,10 @@ Server stages are yellow, browser stages are blue, and the two things kept betwe
 | 2 Data | server, each update | the session's state | the data the template reads |
 | 3 Build | server, each update | program, data | the full tree of this render |
 | 4 Diff | server, each update | new tree, record | a patch |
-| 5 Encode | server, each update | patch, title, metadata | message bytes |
+| 5 Encode | server, each update | patch, title, page tags, metadata | message bytes |
 | 6 Retain | server, each update, after Encode | new tree from Build | the new record |
 | 7 Send | server, each update | message bytes, a connection | an error when the bytes are refused |
-| 8 Decode | browser, each message | message text | the decoded message: patch, title and metadata |
+| 8 Decode | browser, each message | message text | the decoded message: patch, title, page tags and metadata |
 | 9 Merge | browser, each message | decoded patch, client tree | the new client tree, the row changes |
 | 10 Render | browser, each message | client tree, the lists changed in place | HTML |
 | 11 Patch DOM | browser, each message | HTML, row changes | the changed page |
@@ -189,6 +189,8 @@ Go promises none of what the marks need, for example that text/template writes t
 2. When the page has no doctype, `<html>`, `<head>` or `<body>`: the whole page.
 3. When the page has a `<body>`: its content, up to the run of `<script>` tags that ends it.
 
+An update also runs the tags `<html>`, `<title>` and `<body>` outside the live region, if they have an action (`marker.outside`). It runs nothing else there, only a node before such a tag that sets a variable.
+
 Any other page is an error. So is a `<body>` tag inside an `{{if}}`, `{{with}}` or `{{range}}`.
 
 *What a `{{template}}` call becomes*
@@ -240,7 +242,7 @@ There is no copy of the state in a map. The template reads the Go value, so a fi
 
 Build runs the program with this update's data and returns a full tree.
 
-**Takes** the program from Compile and the data from Data. **Returns** a `parse.Output`: the full tree (`*build.TreeNode`) and the text of the `<title>`. Every node holds its static HTML and its slot values, and every list row holds its key. An error returns no tree.
+**Takes** the program from Compile and the data from Data. **Returns** a `parse.Output`: the full tree (`*build.TreeNode`), the text of the `<title>` and the attributes of `<html>` and `<body>`, for a tag that has an action. Every node holds its static HTML and its slot values, and every list row holds its key. An error returns no tree.
 
 **Where today:** `page.go :: Page.build` calls `internal/parse/recorder.go :: Program.Update`.
 
@@ -354,9 +356,9 @@ With `WithInspect`, `internal/diff/recorder.go :: Recorder` keeps a decision for
 
 ### 5. Encode
 
-Encode writes one update as JSON bytes: the patch, the page title and the metadata.
+Encode writes one update as JSON bytes: the patch, the page title, the page tags and the metadata.
 
-**Takes** the patch (`*build.TreeNode`), the title (`*string`, set only when the page's `<title>` holds a template action and its text is new to the browser) and the metadata (`*send.ResponseMetadata`). **Returns** the message bytes (`[]byte`): one JSON object with the field `tree`. It has `meta` when it answers an action, `title` when the title is new, and `number` with `WithInspect`.
+**Takes** the patch (`*build.TreeNode`), what changed outside the live region (`send.Outside`: the text of the `<title>`, and the attributes of `<html>` and `<body>`) and the metadata (`*send.ResponseMetadata`). **Returns** the message bytes (`[]byte`): one JSON object with the field `tree`. It has `meta` when it answers an action, `title` when the title is new, `tags` when an attribute of `<html>` or `<body>` changed, and `number` with `WithInspect`.
 
 **Where today:** `page.go :: Page.encode`.
 
@@ -367,7 +369,7 @@ Encode writes one update as JSON bytes: the patch, the page title and the metada
 | Statics table | Transformer | Moves repeated static HTML to `S`. An update that marks two todos done carries `[" (done)"]` once. | `internal/build/encode.go :: WriteTree` |
 | Table order | Transformer | Sorts the table by content, so the same patch always gets the same indexes. | `internal/build/encode.go :: staticHTML.table` |
 | Metadata | Value | `success`, `errors`, `action`, `capabilities`, `attributes`. | `internal/send/response.go :: ResponseMetadata` |
-| Message | Value | The object that holds `tree` (the patch), `meta`, `title`, and `number` with `WithInspect`. | `internal/send/response.go :: UpdateResponse` |
+| Message | Value | The object that holds `tree` (the patch), `meta`, `title`, `tags`, and `number` with `WithInspect`. | `internal/send/response.go :: UpdateResponse` |
 | Message encoder | Transformer | Writes the message as bytes. The refusal of an action takes no other stage: `mount.go :: writeRefusal` gives an empty tree to it. | `internal/send/encode.go :: Encode` |
 
 **Wire fields of a node.** Encode has no rules, because Diff already chose what to send. A node is a JSON object with these fields:
@@ -403,11 +405,11 @@ The statics table sends static HTML that repeats within one message once: each s
 
 Retain makes the new tree the record. It does not apply the patch to the old record, and only the check of [Diff](#4-diff) does that. To use less memory, it then shrinks most lists: it keeps the keys and hashes of the texts, and drops the rows.
 
-**Takes** the new tree from Build, the patch from Diff and the title, once Encode has written the message. **Returns** nothing. It replaces the record, the field `copy` of a `Page`, where a shrunk list holds a `*build.RangeStreamState`.
+**Takes** the new tree from Build, the patch from Diff, the title and the page tags, once Encode has written the message. **Returns** nothing. It replaces the record, the field `copy` of a `Page`, where a shrunk list holds a `*build.RangeStreamState`.
 
 **Where today:** `page.go :: Page.retain`, the last call in `page.go :: Page.update`.
 
-A `Page` is what the server keeps for one page of one browser: the record, the title, the uploads and the pending flag. Everything else is in the `Template`, which all sessions share.
+A `Page` is what the server keeps for one page of one browser: the record, the title, the attributes of `<html>` and `<body>`, the uploads and the pending flag. Everything else is in the `Template`, which all sessions share.
 
 | Part | Kind | What it does | Where |
 |---|---|---|---|
@@ -453,7 +455,7 @@ In the running example, both todos have the same shape after the first render, s
 | When the key of a row is a hash, its second hash covers all of its content. | `TestSameKeyOtherRow`, for a text, a part and an inner list | none known |
 | Shrinking runs only after the tree's bytes were written. | the order of the calls in `Page.update`, the only path of an update (`TestUpdateIsTheOnlyPath`) | none known |
 
-**State:** the record and the title, and a `RangeStreamState` inside each shrunk list.
+**State:** the record, the title and the page tags, and a `RangeStreamState` inside each shrunk list.
 
 **Not true today:**
 - The record moves forward before Send. When the bytes never arrive, the record is ahead of the browser. Send then closes the connection, and the browser starts from a first message.
@@ -505,7 +507,7 @@ Today's code reports rules 2 and 4 as a named error, and rules 4 and 5 as a metr
 
 Decode parses a message from the server, hands it to the right handler, and gives Merge the decoded patch.
 
-**Takes** the message text: a WebSocket frame (`MessageEvent<string>.data`) or an HTTP JSON body. **Returns** a `Message`: its kind (pong, error, upload or page), the rule that decided it, and for a page the `UpdateResponse {tree, meta?, title?, wire?}` of `types.ts`, in which every `s` is an array. Each transport uses it. Then `livetemplate-client.ts :: act` acts on the result.
+**Takes** the message text: a WebSocket frame (`MessageEvent<string>.data`) or an HTTP JSON body. **Returns** a `Message`: its kind (pong, error, upload or page), the rule that decided it, and for a page the `UpdateResponse {tree, meta?, title?, tags?, wire?}` of `types.ts`, in which every `s` is an array. Each transport uses it. Then `livetemplate-client.ts :: act` acts on the result.
 
 **Where today:** `state/decode.ts :: decode`, then `livetemplate-client.ts :: act`.
 
@@ -514,7 +516,7 @@ Decode parses a message from the server, hands it to the right handler, and give
 | Message text to object | Transformer | Parses the JSON. A text that is no message is an error, and nothing changes. | `state/decode.ts :: decode` |
 | Message routing | Rule | Sorts a message into pong, error, upload reply or update. Only an update goes on to Merge. | `state/decode.ts :: decode` |
 | `expandStaticsTable` | Hydrator | Fills each `"s": <number>` with its array from the root `S` table, then deletes `S`. | `state/statics-table.ts` |
-| Decoded message | Value | The patch, the metadata (`meta`) and the page title. | `types.ts :: UpdateResponse` |
+| Decoded message | Value | The patch, the metadata (`meta`), the page title and the page tags. | `types.ts :: UpdateResponse` |
 | Bound-field scan | Detector: code that reads a template fact out of the text of statics | Finds form fields whose value is a slot, so the client can listen for changes to them. | `state/change-auto-wirer.ts :: analyzeStatics` |
 | First-update flag | State | Records that the first update arrived, so the loading bar is hidden once. | `livetemplate-client.ts`, `isInitialized` |
 
@@ -651,7 +653,7 @@ In the running example, "Add a todo" and "Mark todo 2 done" carry list ops and p
 
 After the three hydrators, `runRegisteredHandlers` (`attribute-registry.ts`) runs the `lvt-*` attribute handlers, `wireElements` (`state/change-auto-wirer.ts`) wires change listeners, and `handleResponse` (`state/form-lifecycle-manager.ts`) fires `lvt:done` and then `lvt:success` or `lvt:error` on the form. After a success `handleResponse` also closes an open `<dialog>` around the form. It then clears the form, unless the form has `lvt-form:preserve`.
 
-When the message has a title, `actOnPage` sets `document.title` last, also when page rule 1 or 2 left the page as it is.
+When the message has a title or `tags`, `actOnPage` changes `document.title` and the attributes of `<html>` and `<body>` last, also when page rule 1 or 2 left the page as it is. `dom/page-tags.ts :: PageTags` has the attributes that the server gave last. It gets the first ones from the wrapper of the first page (`data-lvt-tags`), because a script in the `<head>` runs before the client. Only a difference from these goes on the page, so what a script added stays.
 
 **Rules, in order.** In the in-place rules and the morph rules the first match wins. In the page rules, rules 1 to 3 are tried first, rules 4 to 7 apply in order to a list that got a yes, and rule 8 applies after any morph. `updateDOM` returns the in-place rule of each list and the page rules that it used. Page rules 2, 4, 5 and 8 also write a log line.
 

@@ -19,18 +19,18 @@ import (
 // *build.TreeNode, or the map that JSON gives for it.
 
 // Decode reads a message again: the tree with its static HTML back in each place,
-// and the title.
-func Decode(message []byte) (tree map[string]any, title *string, err error) {
+// and what changes outside the live part.
+func Decode(message []byte) (tree map[string]any, outside Outside, err error) {
 	var m struct {
-		Tree  map[string]any
-		Title *string
+		Tree map[string]any
+		Outside
 	}
 	if err := json.Unmarshal(message, &m); err != nil {
-		return nil, nil, err
+		return nil, Outside{}, err
 	}
 	table, _ := m.Tree["S"].([]any)
 	delete(m.Tree, "S")
-	return m.Tree, m.Title, putStatics(m.Tree, table)
+	return m.Tree, m.Outside, putStatics(m.Tree, table)
 }
 
 func putStatics(v any, table []any) error {

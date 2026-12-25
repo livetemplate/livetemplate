@@ -79,7 +79,11 @@ func TestEncodeRandom(t *testing.T) {
 		c := changes{tree: node(3)}
 		if r.Intn(2) == 0 {
 			title := text()
-			c.title = &title
+			c.Title = &title
+		}
+		if r.Intn(2) == 0 {
+			value := text()
+			c.Tags = send.Tags{"html": {"lang": &value, text(): nil}, "body": {}}
 		}
 		page := Must(New("page", WithParseText("x"))).NewPage()
 		for _, reply := range []*ResponseMetadata{
@@ -148,7 +152,7 @@ func TestEncodeAllocs(t *testing.T) {
 	}
 	_, c := changesOf(t, listState{"One", encodeRows(1000)})
 	n := testing.AllocsPerRun(50, func() {
-		if _, _, err := send.Encode(c.tree, nil, c.title, 0); err != nil {
+		if _, _, err := send.Encode(c.tree, nil, c.Outside, 0); err != nil {
 			t.Fatal(err)
 		}
 	})

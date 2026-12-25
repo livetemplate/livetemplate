@@ -154,7 +154,7 @@ func TestChecksNameTheRule(t *testing.T) {
 		return s
 	}
 	with := func(s state, change func(*state)) state { change(&s); return s }
-	const page = `<!DOCTYPE html><html><head><title>{{.P}}</title></head><body><ul>{{range .Rows}}<li data-key="{{.ID}}">{{.T}}</li>{{end}}</ul><p>{{.P}}</p></body></html>`
+	const page = `<!DOCTYPE html><html lang="{{.P}}"><head><title>{{.P}}</title></head><body><ul>{{range .Rows}}<li data-key="{{.ID}}">{{.T}}</li>{{end}}</ul><p>{{.P}}</p></body></html>`
 	list := func(ops ...any) func(*updateTrace) {
 		return func(tr *updateTrace) { tr.checked.changes.Dynamics = []any{ops} }
 	}
@@ -200,6 +200,7 @@ func TestChecksNameTheRule(t *testing.T) {
 		}, "diff", "l3", "add rows", "the slot of the key of the rows of 0", "0", "0", "key"},
 		{"another text in the message", rows("12"), newP, message(`"1":"new"`, `"1":"nwe"`), "encode", "", "", "", "", "1", "value"},
 		{"another title in the message", rows("12"), newP, message(`"title":"new"`, `"title":"nwe"`), "encode", "", "", "", "", "Page", "title"},
+		{"another attribute of <html>", rows("12"), newP, message(`"lang":"new"`, `"lang":"nwe"`), "encode", "", "", "", "", "Page", "tags"},
 		{"a message that is no JSON", state{}, rows("1"), message(`}`, `]`), "encode", "i2", "", "", "", "Page", "message"},
 		{"a wrong tree", rows("12"), newP, func(tr *updateTrace) {
 			s := tr.r.Stages["build"]

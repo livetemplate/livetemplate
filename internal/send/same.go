@@ -14,7 +14,7 @@ type Difference struct {
 	At string
 	// Kind is "value", "html" (the static HTML of a part or of the rows), "rows"
 	// (the keys, in their order), "key" (the slot of the key) or "form" (what kind of
-	// value it is). The caller adds "title", "message" (nobody can read it) and "op"
+	// value it is). The caller adds "title", "tags", "message" (nobody can read it) and "op"
 	// (an operation that a browser cannot do), whose name is then in Op.
 	Kind, Op  string
 	Got, Want any // texts, or lists of texts

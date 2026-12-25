@@ -20,7 +20,7 @@ func TestApplyFixtures(t *testing.T) {
 		var shown any
 		title := ""
 		for i, s := range f.Steps {
-			tree, newTitle, err := send.Decode([]byte(s.Message))
+			tree, outside, err := send.Decode([]byte(s.Message))
 			if err != nil {
 				t.Fatalf("%s, step %d: %v", f.Name, i+1, err)
 			}
@@ -29,8 +29,8 @@ func TestApplyFixtures(t *testing.T) {
 				t.Errorf("%s, step %d: %v", f.Name, i+1, err)
 				break
 			}
-			if newTitle != nil {
-				title = *newTitle
+			if outside.Title != nil {
+				title = *outside.Title
 			}
 			got, err := treeHTML([]byte(`{"tree":` + jsonOf(t, shown) + `}`))
 			if err != nil {

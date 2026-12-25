@@ -1,6 +1,7 @@
 package parse
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -8,12 +9,16 @@ import (
 	"strings"
 
 	"github.com/livetemplate/livetemplate/internal/context"
+	"golang.org/x/net/html"
 )
 
 // Output is what one run of a page gives.
 type Output struct {
-	Tree  *TreeNode
-	Title string // the text of the <title>, with its entities
+	Tree *TreeNode
+
+	// These are for the page around the live part, and only if the tag has an action.
+	Title *string                      // the text of the <title>
+	Tags  map[string]map[string]string // the attributes of <html> and <body>
 
 	// These are for a record.
 	HTML  string // what html/template wrote for the live part
@@ -35,7 +40,7 @@ func (p *Program) Write(w io.Writer, data *context.Data) error {
 	return err
 }
 
-// Update runs the title and the live part. record says that the caller wants the
+// Update runs the tags outside the live part, and the live part. record says that the caller wants the
 // parts of Output for a record.
 func (p *Program) Update(data *context.Data, record bool) (Output, error) {
 	r := &recorder{}
@@ -69,7 +74,7 @@ func (r *recorder) output() (Output, error) {
 	if r.tree == nil {
 		return Output{}, errors.New("internal: the page has no live part")
 	}
-	out := Output{Tree: r.tree, Title: r.title}
+	out := Output{Tree: r.tree, Title: r.title, Tags: r.tags}
 	if r.notes != nil {
 		out.HTML, out.Slots = r.notes.html.String(), r.notes.slots(r.tree)
 		out.Lists, out.ListsLeftOut = r.notes.listRules(r.tree)
@@ -85,9 +90,10 @@ type recorder struct {
 	tree   *TreeNode
 	open   []frame
 	depth  int
-	text   *strings.Builder // of the open title, or of the open call in an attribute
+	text   *strings.Builder // of the open tag outside the live part, or of the open call in an attribute
 	nested int              // the calls in an attribute that are open inside text
-	title  string
+	title  *string
+	tags   map[string]map[string]string
 	noTree bool
 	notes  *notes // for a record, or nil
 }
@@ -139,12 +145,14 @@ func (r *recorder) marked(t *text) error {
 		r.depth--
 	}
 	if r.text != nil {
-		return r.markedInText(t.mark)
+		return r.markedInText(t)
 	}
 	switch t.mark {
-	case openTitle:
+	case openOutside:
 		r.text = &strings.Builder{}
 		return nil
+	case wrapperTags:
+		return r.writeTags()
 	case openLive:
 		if !r.noTree {
 			r.start(t.body, false)
@@ -188,8 +196,8 @@ func (r *recorder) marked(t *text) error {
 
 // markedInText reads a mark while a text is open. A template in the text can call
 // one that also has marks, and what that one writes is a part of the text.
-func (r *recorder) markedInText(k mark) error {
-	switch {
+func (r *recorder) markedInText(t *text) error {
+	switch k := t.mark; {
 	case k == openText:
 		r.nested++
 	case k == closeText && r.nested > 0:
@@ -198,11 +206,52 @@ func (r *recorder) markedInText(k mark) error {
 		text := r.text.String()
 		r.text = nil
 		return r.fill(text)
-	case k == closeTitle:
-		_, r.title = findTitle(r.text.String())
+	case k == closeOutside:
+		for _, tag := range t.tags {
+			r.outside(tag, r.text.String())
+		}
 		r.text = nil
 	}
 	return nil
+}
+
+// outside keeps what the page has for a tag outside the live part.
+func (r *recorder) outside(tag, page string) {
+	if tag == "title" && r.noTree {
+		return // the first page does not need it
+	}
+	from, _, attributes, text := findTag(page, tag)
+	if tag == "title" {
+		title := strings.Join(strings.Fields(text), " ")
+		r.title = &title
+		return
+	}
+	if from < 0 {
+		return
+	}
+	all := make(map[string]string, len(attributes))
+	for _, a := range attributes {
+		if _, ok := all[a.Key]; !ok { // a browser takes the first of two
+			all[a.Key] = a.Val
+		}
+	}
+	if r.tags == nil {
+		r.tags = map[string]map[string]string{}
+	}
+	r.tags[tag] = all
+}
+
+// writeTags writes the attributes of <html> and <body> into the start tag of the
+// wrapper.
+func (r *recorder) writeTags() error {
+	if r.out == nil || len(r.tags) == 0 {
+		return nil
+	}
+	tags, err := json.Marshal(r.tags)
+	if err == nil {
+		_, err = fmt.Fprintf(r.out, ` data-lvt-tags="%s"`, html.EscapeString(string(tags)))
+	}
+	return err
 }
 
 func (r *recorder) start(s *shape, block bool) {

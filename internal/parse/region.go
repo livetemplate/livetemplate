@@ -43,28 +43,37 @@ func cutLive(page *parse.ListNode, file string) (region, error) {
 	}
 
 	r := region{rule: decide("a2", "The page has a <body>.")}
-	from, to := tags.open, tags.end(doc.Len())
-	for i, n := range page.Nodes {
-		start := doc.nodes[i].start
-		if t, ok := n.(*parse.TextNode); ok {
-			a := min(max(from-start, 0), len(t.Text))
-			z := min(max(to-start, a), len(t.Text))
-			r.before = addText(r.before, t, 0, a)
-			r.live = addText(r.live, t, a, z)
-			r.after = addText(r.after, t, z, len(t.Text))
-			continue
-		}
-		switch {
-		case start < from:
-			r.before = append(r.before, n)
-		case start < to:
-			r.live = append(r.live, n)
-		default:
-			r.after = append(r.after, n)
-		}
+	starts := make([]int, len(page.Nodes))
+	for i := range starts {
+		starts[i] = doc.nodes[i].start
 	}
+	r.before, r.live, r.after = cut(page.Nodes, starts, tags.open, tags.end(doc.Len()))
 	r.trim()
 	return r, r.checkVariables()
+}
+
+// cut cuts a list at two positions. starts has the position of each node. An action is
+// in part as a whole if a piece of it is.
+func cut(list []parse.Node, starts []int, from, to int) (before, part, after []parse.Node) {
+	for i, n := range list {
+		start := starts[i]
+		t, ok := n.(*parse.TextNode)
+		switch {
+		case ok:
+			a := min(max(from-start, 0), len(t.Text))
+			z := min(max(to-start, a), len(t.Text))
+			before = addText(before, t, 0, a)
+			part = addText(part, t, a, z)
+			after = addText(after, t, z, len(t.Text))
+		case start >= to:
+			after = append(after, n)
+		case i+1 < len(list) && starts[i+1] <= from:
+			before = append(before, n)
+		default:
+			part = append(part, n)
+		}
+	}
+	return before, part, after
 }
 
 // document is a template as a browser sees it: each action is one space and one

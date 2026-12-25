@@ -73,6 +73,7 @@ func Sizes(msg, old []byte) (sizes []inspect.Size, unchanged int, same map[strin
 	}
 	add("", "table of static HTML", len(page["S"]))
 	add("", "title", len(fields["title"]))
+	add("", "attributes of <html> and <body>", len(fields["tags"]))
 	add("", "the reply", len(fields["meta"]))
 	add("", "the update number", len(fields["number"]))
 	add("", "the rest", rest)

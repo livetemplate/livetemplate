@@ -6,7 +6,7 @@ A line is one row of the [contract](m0b.md#contract). A push is an update that n
 
 ## State
 
-Done: the audit of the brief, with trials in copies of core and the client, and a second agent that tried to refute the results (2026-12-24). The owner agreed to decisions 1, 2, 5, 6, 8, 12 and 18 on 2026-12-24. Phase A is done (2026-12-24), and Phases B, C and D (2026-12-25). Next: Phase E.
+Done: the audit of the brief, with trials in copies of core and the client, and a second agent that tried to refute the results (2026-12-24). The owner agreed to decisions 1, 2, 5, 6, 8, 12 and 18 on 2026-12-24. Phase A is done (2026-12-24), and Phases B, C, D and E (2026-12-25). Next: Phase F.
 
 | Phase | What | Repos | Lines | Status |
 |---|---|---|---|---|
@@ -14,7 +14,7 @@ Done: the audit of the brief, with trials in copies of core and the client, and 
 | B | One list of key attributes, and rule `x8` goes | core, client, lvt, docs | 0 | ☑ |
 | C | Decode: one function reads each message | client, core | 2 | ☑ |
 | D | Merge gives a new tree, and a failed update asks for the full tree | client, core | 4 | ☑ |
-| E | The attributes of `<html>` and `<body>` | core, client, docs | 0 | ☐ |
+| E | The attributes of `<html>` and `<body>` | core, client, docs | 0 | ☑ |
 | F | All suites, the speed, the docs | all | 0 | ☐ |
 
 At the end 40 of 52 lines are green. Work is on local branches `m4a`, which start from `m3b`.
@@ -84,7 +84,7 @@ At the end 40 of 52 lines are green. Work is on local branches `m4a`, which star
 
 **The page around the wrapper (Phase E)**
 
-18. A changed attribute of `<html>` or `<body>` goes in the message field `tags`, for example `"tags":{"html":{"lang":"de"}}`. `null` removes the attribute. A message with a full tree has all attributes that contain an action. So the client knows the old value of the server, and removes only the classes that came from it.
+18. A changed attribute of `<html>` or `<body>` goes in the message field `tags`, for example `"tags":{"html":{"lang":"de"}}`. `null` removes the attribute. A message with a full tree has all attributes of a tag that has an action. The wrapper of the first page has them too, in `data-lvt-tags`. So the client knows the old value of the server, and removes only the classes that came from it. It does not read them from the page at its start, because a script in the `<head>` can change the tags before.
     - alternative: `New` refuses an action in these tags | because: the layout of lvt and three templates of other apps have one, and handcar has its theme on an extra element because of this gap
 19. After a link to another page of the app, both tags get the attributes of the new page. The client saves the attributes when it starts, and treats these as the server's. What a script adds later stays. This is a bug of today, and Phase C repairs it also without decision 18.
     - alternative: replace all attributes | because: a theme that a script set would go away
@@ -220,11 +220,17 @@ Core accepts the rules of Decode and Merge from the browser first. Otherwise `in
 
 **Acceptance**
 
-- [ ] `/simplify` on the diff.
-- [ ] In a browser, an action changes `lang` of `<html>` and `data-theme` of `<body>`, removes one class of the server, and removes one attribute. A class that a script set stays.
-- [ ] A page without an action in these tags has no `tags` in its messages.
-- [ ] `TestEscapeParityLive` has these attributes: a value with a quote and an entity arrives as on the first page.
-- [ ] A planted fault in `tags` turns the check of Encode red.
+- [x] `/simplify` on the diff.
+- [x] In a browser, an action changes `lang` of `<html>` and `data-theme` of `<body>`, removes one class of the server, and removes one attribute. A class that a script set stays.
+- [x] A page without an action in these tags has no `tags` in its messages.
+- [x] `TestEscapeParityLiveTags` has these attributes: a value with a quote and an entity arrives as on the first page.
+- [x] A planted fault in `tags` turns the check of Encode red.
+
+**Learn**
+
+- A script in the `<head>` runs before the client. The client took a class of this script for a class of the server, and the first update removed it. So the server now writes on the wrapper what it gave.
+- One action can hold more than one tag, for example `{{template "head" .}}` with `<html>`, `<title>` and `<body>` in it. A mark thus has a list of tags, and the live title works in these templates too.
+- A record of a page needs the tags of each message. Otherwise the check of Encode compares two pages with one of them missing.
 
 ### Phase F: end
 
@@ -248,7 +254,7 @@ Core accepts the rules of Decode and Merge from the browser first. Otherwise `in
 
 - Text in a field can still go away when an update replaces its element. M4b owns this.
 - The number arrives with the first ping, after 20 seconds. The server does not see the version of a client that leaves before, that has no ping, or that uses HTTP. The console of the browser shows the warning at once.
-- A theme that a script in `<head>` sets before the client starts can go away after a link, because the client takes it for the server's.
+- A theme that a script in `<head>` sets before the client starts can go away after a link, because the client takes it for the server's. This is only for a page whose `<html>` and `<body>` have no action. The others name the attributes of the server in `data-lvt-tags`.
 - Two lists with `data-key` and the same values can lose an input when one of them appears before the other. This is an older fault, and the pairing of M4b must repair it. Its proof is a list of links that appears before a list of cards with inputs.
 - After `class="a{{if .B}} b"{{else}}"{{end}}`, core finds no key attribute, because the quote closes in a block. `New` writes the warning.
 - A row without an end tag goes in the wrong place when text follows the list. M4b owns this, because Render changes there.

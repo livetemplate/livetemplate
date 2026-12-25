@@ -170,6 +170,22 @@ Rules:
 4. The value is the text the browser shows: entities are decoded and runs of whitespace become one space. A receiver assigns it to `document.title`, which never parses it as HTML.
 5. A receiver that ignores `"title"` still renders the page correctly; only the tab's title stays as it was.
 
+#### Attributes of `<html>` and `<body>`
+
+These tags are outside the live part of the page, as the title is. When one of them holds a template action, a change goes under `"tags"`:
+
+```json
+{ "tree": { "0": "Hallo" }, "tags": { "html": { "lang": "de", "dir": null } } }
+```
+
+Rules:
+1. `null` removes the attribute. The value of any other attribute is its text, with entities decoded.
+2. A message with a full tree has all attributes of each such tag, also those without an action. An attribute that is not there is then not on the page of the server. A tag without attributes is `{}`.
+3. A tag that no template action writes, and that is in no action, never goes in a message.
+4. A receiver MUST compare the attributes with those that the server gave before, and change only the difference. For `class`, it compares the single classes. So it keeps what a script on the page added.
+5. The wrapper of the first page has the attributes of these tags as JSON in `data-lvt-tags`, in the form of rule 2. A script in the `<head>` can change the tags before the receiver starts, so the receiver MUST take the first attributes of the server from there.
+6. An attribute name can be one that only an HTML parser accepts, such as `@click`.
+
 ### 2.7 Replies and Pushes
 
 `"meta"` says that the message answers something that this browser sent. A push is an update that no action of this browser caused: an action from another tab or another user, the result of `Async`, or an event of `Stream`.

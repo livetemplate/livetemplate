@@ -1993,7 +1993,7 @@ const pageErrorText = "An error occurred rendering the page. Please try again."
 // holds the form until its answer comes. The tree is empty and not null, because
 // the client reads it.
 func writeRefusal(conn *session.Connection, action, field, text string, tr *updateTrace) error {
-	b, _, err := send.Encode(&treeNode{}, &ResponseMetadata{Errors: map[string]string{field: text}, Action: action}, nil, 0)
+	b, _, err := send.Encode(&treeNode{}, &ResponseMetadata{Errors: map[string]string{field: text}, Action: action}, send.Outside{}, 0)
 	if err != nil {
 		return err
 	}
