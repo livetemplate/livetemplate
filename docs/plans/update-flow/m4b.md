@@ -1,6 +1,6 @@
 # M4b: an update keeps the work of the user, and large lists are fast
 
-M4b is the second step of [M4](m4.md). After it, an update from the server does not remove what the user types, selects or opens. Most changes of a list with 10,000 rows show in less than half a second. You answered the questions of this plan and approved it on 2026-12-25. [Your answers](#your-answers) are in it, and one of them adds [a new command](#the-new-command-for-a-field). The first part, the numbers and the form values, is done.
+M4b is the second step of [M4](m4.md). After it, an update from the server does not remove what the user types, selects or opens. Most changes of a list with 10,000 rows show in less than half a second. You answered the questions of this plan and approved it on 2026-12-25. [Your answers](#your-answers) are in it, and one of them adds [a new command](#the-new-command-for-a-field). Two parts are done: the numbers and the form values, and the search for new elements after an update.
 
 These words have one meaning on this page:
 
@@ -52,7 +52,7 @@ If the new row has the longest text of a column, adding it takes 0.38 s after M4
 ## What can break
 
 - **An app that needs a number from a form.** Form values become text. `ctx.GetInt` and `ctx.Bind` still give numbers. I found one app with a problem: tinkerdown sorts the prices of a new table as text. I repair it when it moves to this version.
-- **A page script that changes the page.** If a script adds a row to a list of the server, the next change of the list removes it (question 6). If a script sets a class on a row, the class stays until the server changes the row. Today, both depend on the type of the update. If a script adds an element with an `lvt-` attribute, the client does not see the attribute. The docs will say how to add it.
+- **A page script that changes the page.** If a script adds a row to a list of the server, the next change of the list removes it (question 6). If a script sets a class on a row, the class stays until the server changes the row. Today, both depend on the type of the update. If a script adds an element with an `lvt-` attribute, the client connects it at the next update, as today.
 - **A new client with an old core.** A late reply can remove text. So core goes out first. An old client works with the new core as today.
 
 The changes in handcar and tinkerdown come when each app moves to the new version, not in M4b.

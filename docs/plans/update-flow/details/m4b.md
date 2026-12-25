@@ -6,13 +6,13 @@ A push is an update that no action of this browser caused. The row path is the c
 
 ## State
 
-Done: the audit, with trials in copies of core and the client, a second agent that tried to refute the results, and a review of the rule for edits (2026-12-25). The owner answered the seven questions and approved the plan on 2026-12-25. Phase A is done (2026-12-25). Next: Phase B. Phase C is in work.
+Done: the audit, with trials in copies of core and the client, a second agent that tried to refute the results, and a review of the rule for edits (2026-12-25). The owner answered the seven questions and approved the plan on 2026-12-25. Phases A and C are done (2026-12-25). Next: Phase B.
 
 | Phase | What | Repos | Lines | Waits for | Status |
 |---|---|---|---|---|---|
 | A | A number for each action, and form values as text | core, client | 0 | client: nothing. core: M4a Phase E | ☑ |
 | B | The rule for what the user owns | client, core | 0 | A, M4a Phase D | ☐ |
-| C | Scan only the added elements | client | 0 | nothing | ☐ |
+| C | Scan only the added elements | client | 0 | nothing | ☑ |
 | D | Our own comparison of the page, with the pairing | client | 0 | M4a, C | ☐ |
 | E | Render skips equal rows, and the row path goes | client, core | 0 | B, D | ☐ |
 | F | The checks of Render and Patch, and their rules | core, client | 5 | E | ☐ |
@@ -86,8 +86,8 @@ The trial patches are in the owner's cache folder `livetemplate-m4b`, outside th
 **The scan (Phase C)**
 
 21. The client looks for `lvt-*` attributes only in added elements and in elements that got a new `lvt-*` attribute. After a failed update it looks at the full page. Handlers with `onElement` still see each element at each update, so the client keeps a list of their elements.
-    - alternative: scan the full page each time | because: it takes 6 s when 10,000 rows with a form are sorted
-    - An element that a page script adds later is not connected. Today the next update connects it. The docs say how to connect it
+    - alternative: scan the full page each time | because: after each update it reads the whole page. With 10,000 rows with a form, a look at the page took 190 ms and now takes 33 ms. A sort stays at 7 s in this phase, because Chrome moves such rows slowly. In a trial, the new comparison of Phase D repairs it
+    - An element that a page script adds is connected at the next update that changes the page, as today. The first plan did not connect it, but five of the ten faults that the attack found came from this. An observer of the browser notes such an element, so no full scan is necessary
 
 **The comparison and the pairing (Phase D)**
 
@@ -212,11 +212,18 @@ Each phase starts with its audit, and changes this plan before the code.
 
 **Acceptance**
 
-- [ ] `/simplify` on the diff.
-- [ ] A handler with `onElement` still runs for each element at each update.
-- [ ] After a failed update, an element that the update added has its handlers.
-- [ ] An element that gets a new `lvt-*` attribute in an update has its handler.
-- [ ] A test counts the elements that a scan reads after one changed row of 1,000. It fails before the change.
+- [x] `/simplify` on the diff.
+- [x] A handler with `onElement` still runs for each element at each update.
+- [x] After a failed update, an element that the update added has its handlers.
+- [x] An element that gets a new `lvt-*` attribute in an update has its handler.
+- [x] A test counts the elements that a scan reads after one changed row of 1,000. It fails before the change.
+
+**Learned**
+
+- A sort adds no element, so this phase does not make it faster. The time is in the comparison and in Chrome, which moves elements slowly after a script held each form.
+- Phase D must call `changes.patch()` before it starts, `changes.add()` for each new element, and `forgetChanges()` if it stops halfway (`state/changes.ts`).
+- A script that added an element since the last look keeps the observer on during the next update. A sort of 10,000 rows then takes 0.1 s longer.
+- With `Change()` on, the trial of Phase D sorted 10,000 rows in 6.9 s, and without it in 0.36 s. The cause is not known. Phase D must find it.
 
 ### Phase D: our own comparison, with the pairing
 
