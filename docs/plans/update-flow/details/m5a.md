@@ -42,13 +42,16 @@ The owner's rule of 2026-12-25: a decision must be good for every customer of Li
    - because: the client requests the address of the page as JSON, and Back then shows this answer from the cache
 7. The second record gets the photo of the first one (A2 of the short page). The repair moves to M5f, with [the rule for files](m5.md#m5f-files-over-http). The owner approved it for M5a first, and agreed to the move on 2026-12-25.
    - because: M5f sends files over HTTP. The parts for a new connection, for the wait of a submit and for a page without a WebSocket would then be built two times. All of M5 comes out together, so no customer gets the repair later
-   - Four repairs stay in M5a, because they are correct with each rule:
+   - Six repairs stay in M5a, because they are correct with each rule:
      - An update that changes only the look of a file input keeps its file: `class`, `style`, `disabled`, `aria-invalid` or `aria-describedby`. Today, each change empties it, also in a usual form
-     - If a different attribute of the input changes, or the `id`, `name`, `action`, buttons or hidden fields of its form, the input is empty as today. An attack put the file of record 1 into record 2 with the first version, which kept the file after each change
+     - If a different attribute of the input changes, or the `id`, `name`, `action`, buttons or hidden fields of its form, the input is empty as today. The same applies if the key of a row around it changes
+     - The client reads this on the real page before and after each update (`utils/chosen-files.ts`). The first two versions predicted it from the new HTML. Two attacks put the file of record 1 into record 2 with them, the second one in 10 ways
      - One case is worse than today: only the look changes, and nothing in the form names the new record. Then the file stays. The client cannot know it. An `id` with the record on the input repairs it, and the rule of M5f ends this case
      - A file that core refused, or that did not arrive, goes out of the input. Otherwise the browser reports no change when the user selects the same file again. M5f decides this again, because its proposal keeps such a file
      - An input without a name has `lvt-upload` as its key. Today, an error text in front of it replaces the input, and the file is gone
      - A submit finds each input of its form, also one with `form="..."` outside it
+     - Each choice of files has its own record in `upload/upload-handler.ts`, and a file goes only if its input still shows it. Before, a submit with `AutoUpload: false` sent a file that the user had replaced, and the file of a different record or form
+     - A field with a name such as `matches` or `parentNode` hides this member of its form. The client reads the members that it needs from the prototype. Otherwise a click failed, or the tab stopped
      - In the mode Proxied, a submit during an upload does not start the upload a second time. Today, `OnUpload` runs two times for one file
 8. The login limit counts four actions: login, register, magic link and forgot password. There are two counts. For one account or email: 5 at once, and then one in 10 seconds. For one address: 50 at once, and then one each second. A page load does not count.
    - For a password, the count of 5 is for the email at one address. All addresses together have 50 at once, and then one each second. Otherwise one computer can lock a person out for ever
@@ -79,7 +82,7 @@ The owner's rule of 2026-12-25: a decision must be good for every customer of Li
 |---|---|---|
 | client | `dom/event-delegation.ts`, `dom/link-interceptor.ts`, `dom/cancelled.ts` (new), `dom/hash-link.ts`, `dom/invoker-polyfill.ts`, `utils/rate-limit.ts`, `tests/cancelled.test.ts` (new), `tests/navigation.test.ts`, `CHANGELOG.md` | 2 to 5 |
 | core | `mount.go`, `direct_uploads.go` (new), `session_stores.go`, `internal/upload/registry.go`, `internal/upload/protocol.go`, `internal/send/message.go`, `CHANGELOG.md`, `docs/references/uploads.md`, `docs/references/client-attributes.md`, `docs/specifications/tree-update-specification.md` | 4, 6, 11, 12 |
-| client | `upload/upload-handler.ts`, `dom/event-delegation.ts`, `livetemplate-client.ts`, `utils/control-key.ts` | 7 |
+| client | `upload/upload-handler.ts`, `dom/event-delegation.ts`, `livetemplate-client.ts`, `utils/chosen-files.ts` (new), `utils/node-key.ts`, `utils/control-key.ts`, `dom/form-methods.ts` | 7 |
 | lvt | `pkg/ratelimit/`, `internal/generator/auth.go`, `internal/kits/system/multi/templates/app/main.go.tmpl`, the auth templates | 8 |
 | lvt | `components/tooltip/`, `components/rating/`, `components/tagsinput/` | 9 |
 | lvt | `internal/kits/system/{simple,single}/components/layout.tmpl` (deleted), their `kit.yaml`, `commands/gen.go`, the four resource templates of the kits, `internal/generator/templates/resource/handler.go.tmpl`, `testdata/golden/` | 10 |
@@ -106,7 +109,7 @@ Phase B
 - [ ] `/simplify` on the diff.
 - [ ] `TestBackShowsPage` in Chrome, without a WebSocket: after Back, the type of the page is `text/html`.
 - [ ] `TestRfRefFromBrowser` of the audit passes: core refuses an address that it did not give, with and without a WebSocket. The example `upload-modes` still uploads in Chrome. Two servers with one store accept the address of the other one, also when both write at the same moment.
-- [ ] `TestActionGuard_UploadStart` has the HTTP case. It fails before the change.
+- [ ] `TestActionGuard_UploadStartOverHTTP` passes. It fails before the change.
 
 Phase C
 
@@ -122,9 +125,11 @@ Phase D
 - [ ] `/simplify` on the diff.
 - [ ] In Chrome: a refused form sets `aria-invalid` and a class on its file input. The input keeps its file, with and without `lvt-upload`. It fails before the change. With `lvt-upload`, this is the time before the upload is complete. After it, the input is empty as today, until M5f.
 - [ ] In Chrome: the file of record 1 does not go into record 2, if the update changes the form or the input. The same file can be selected again after a refusal.
-- [ ] An update of a list with one file input in each row is not slower than before the change.
+- [ ] An update of a list with 2,000 rows and one file input in each row is not slower than before the change. The test has four forms of the list, each with and without a selected file.
 - [ ] In Chrome: an input with `lvt-upload` and no name keeps its file when an error text comes in front of it. It fails before the change.
 - [ ] A submit sends a file from an input with `form="..."` outside the form, and starts its upload with `AutoUpload: false`.
+- [ ] `file-input-records.test.ts` in the client: 400 random pages get a random update. No changed input keeps a file of a different record.
+- [ ] `upload-files.test.ts` in the client: two choices before the first answer, two files with one name, and a submit after the input shows a different file.
 - [ ] Proxied: a submit during the upload runs `OnUpload` one time.
 
 Phase E
