@@ -1,0 +1,34 @@
+name: Routers E2E
+
+on:
+  push:
+    branches: [ main ]
+    paths-ignore:
+      - 'docs/**'
+      - '**/*.md'
+      - 'LICENSE'
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  routers-e2e:
+    name: Routers E2E
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GOWORK: 'off'
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+
+    # PocketBase needs a newer Go than core.
+    - name: Set up Go
+      uses: actions/setup-go@v5
+      with:
+        go-version: '1.27'
+        cache-dependency-path: e2e/routers/go.sum
+
+    - name: Read the request of a page behind each router
+      working-directory: e2e/routers
+      run: go vet ./... && go test -race -timeout=300s ./...

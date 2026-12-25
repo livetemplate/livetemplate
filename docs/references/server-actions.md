@@ -629,7 +629,7 @@ substitute your concrete tick interval and action data:
 
 ```go
 func (c *Ctrl) OnConnect(state State, ctx *livetemplate.Context) (State, error) {
-    session := ctx.Session() // always non-nil in lifecycle methods; see handleWebSocket in mount.go
+    session := ctx.Session() // always non-nil in lifecycle methods; see socket.mount in connection.go
     go func() {
         const maxTicks = 60 // pick a horizon appropriate to the job
         for i := 0; i < maxTicks; i++ {

@@ -739,13 +739,13 @@
      "m": {
       "Source": "example",
       "Value": [
-       {"Rule": "m6", "At": "Page", "Applied": true, "Because": "", "Code": {"File": "mount.go", "Func": "liveHandler.handleWebSocket"}}
+       {"Rule": "m6", "At": "Page", "Applied": true, "Because": "", "Code": {"File": "connection.go", "Func": "socket.act"}}
       ]
      },
      "r": {
       "Source": "example",
       "Value": [
-       {"Rule": "r5", "At": "Page", "Applied": true, "Because": "The method returned no error.", "Code": {"File": "mount.go", "Func": "liveHandler.handleWebSocket"}}
+       {"Rule": "r5", "At": "Page", "Applied": true, "Because": "The method returned no error.", "Code": {"File": "connection.go", "Func": "socket.act"}}
       ]
      }
     }
@@ -1446,13 +1446,13 @@
      "m": {
       "Source": "example",
       "Value": [
-       {"Rule": "m6", "At": "Page", "Applied": true, "Because": "", "Code": {"File": "mount.go", "Func": "liveHandler.handleWebSocket"}}
+       {"Rule": "m6", "At": "Page", "Applied": true, "Because": "", "Code": {"File": "connection.go", "Func": "socket.act"}}
       ]
      },
      "r": {
       "Source": "example",
       "Value": [
-       {"Rule": "r5", "At": "Page", "Applied": true, "Because": "The method returned no error.", "Code": {"File": "mount.go", "Func": "liveHandler.handleWebSocket"}}
+       {"Rule": "r5", "At": "Page", "Applied": true, "Because": "The method returned no error.", "Code": {"File": "connection.go", "Func": "socket.act"}}
       ]
      }
     }
@@ -2169,13 +2169,13 @@
      "m": {
       "Source": "example",
       "Value": [
-       {"Rule": "m6", "At": "Page", "Applied": true, "Because": "", "Code": {"File": "mount.go", "Func": "liveHandler.handleWebSocket"}}
+       {"Rule": "m6", "At": "Page", "Applied": true, "Because": "", "Code": {"File": "connection.go", "Func": "socket.act"}}
       ]
      },
      "r": {
       "Source": "example",
       "Value": [
-       {"Rule": "r5", "At": "Page", "Applied": true, "Because": "The method returned no error.", "Code": {"File": "mount.go", "Func": "liveHandler.handleWebSocket"}}
+       {"Rule": "r5", "At": "Page", "Applied": true, "Because": "The method returned no error.", "Code": {"File": "connection.go", "Func": "socket.act"}}
       ]
      }
     }
@@ -2851,13 +2851,13 @@
      "m": {
       "Source": "example",
       "Value": [
-       {"Rule": "m6", "At": "Page", "Applied": true, "Because": "", "Code": {"File": "mount.go", "Func": "liveHandler.handleWebSocket"}}
+       {"Rule": "m6", "At": "Page", "Applied": true, "Because": "", "Code": {"File": "connection.go", "Func": "socket.act"}}
       ]
      },
      "r": {
       "Source": "example",
       "Value": [
-       {"Rule": "r5", "At": "Page", "Applied": true, "Because": "The method returned no error.", "Code": {"File": "mount.go", "Func": "liveHandler.handleWebSocket"}}
+       {"Rule": "r5", "At": "Page", "Applied": true, "Because": "The method returned no error.", "Code": {"File": "connection.go", "Func": "socket.act"}}
       ]
      }
     }

@@ -122,12 +122,12 @@
     "Title": "What is this message?",
     "Mode": "first",
     "Rules": [
-     {"ID": "m1", "When": "The browser sent too many messages", "Then": "reply with an error", "Code": {"File": "mount.go", "Func": "liveHandler.handleWebSocket"}},
-     {"ID": "m2", "When": "The message is not correct JSON", "Then": "drop the message", "Code": {"File": "mount.go", "Func": "liveHandler.handleWebSocket"}},
-     {"ID": "m3", "When": "It is a ping", "Then": "reply with a pong", "Code": {"File": "mount.go", "Func": "liveHandler.handleWebSocket"}},
+     {"ID": "m1", "When": "The browser sent too many messages", "Then": "reply with an error", "Code": {"File": "connection.go", "Func": "socket.message"}},
+     {"ID": "m2", "When": "The message is not correct JSON", "Then": "drop the message", "Code": {"File": "connection.go", "Func": "socket.message"}},
+     {"ID": "m3", "When": "It is a ping", "Then": "reply with a pong", "Code": {"File": "connection.go", "Func": "socket.message"}},
      {"ID": "m4", "When": "It is a part of a file upload", "Then": "give it to the upload code", "Code": {"File": "mount.go", "Func": "liveHandler.handleUploadAction"}},
-     {"ID": "m5", "When": "It is a link to the same page", "Then": "run Mount again", "Code": {"File": "mount.go", "Func": "liveHandler.handleWebSocket"}},
-     {"ID": "m6", "When": "None of these", "Then": "run the action", "Code": {"File": "mount.go", "Func": "liveHandler.handleWebSocket"}}
+     {"ID": "m5", "When": "It is a link to the same page", "Then": "run Mount again", "Code": {"File": "connection.go", "Func": "socket.act"}},
+     {"ID": "m6", "When": "None of these", "Then": "run the action", "Code": {"File": "connection.go", "Func": "socket.act"}}
     ]
    },
    {
@@ -137,9 +137,9 @@
     "Rules": [
      {"ID": "r2", "When": "No method has this name", "Then": "keep the old data, and reply with success", "Code": {"File": "dispatch.go", "Func": "DispatchWithState"}},
      {"ID": "r1", "When": "The app does not permit the action", "Then": "keep the old data and show an error", "Code": {"File": "mount.go", "Func": "liveHandler.dispatchFromClient"}},
-     {"ID": "r3", "When": "The method returns errors for fields", "Then": "keep the old data and show the errors", "Code": {"File": "mount.go", "Func": "liveHandler.handleWebSocket"}},
-     {"ID": "r4", "When": "The method returns another error", "Then": "keep the old data and show an error", "Code": {"File": "mount.go", "Func": "liveHandler.handleWebSocket"}},
-     {"ID": "r5", "When": "None of these", "Then": "use the new data", "Code": {"File": "mount.go", "Func": "liveHandler.handleWebSocket"}}
+     {"ID": "r3", "When": "The method returns errors for fields", "Then": "keep the old data and show the errors", "Code": {"File": "connection.go", "Func": "socket.act"}},
+     {"ID": "r4", "When": "The method returns another error", "Then": "keep the old data and show an error", "Code": {"File": "connection.go", "Func": "socket.act"}},
+     {"ID": "r5", "When": "None of these", "Then": "use the new data", "Code": {"File": "connection.go", "Func": "socket.act"}}
     ]
    }
   ]

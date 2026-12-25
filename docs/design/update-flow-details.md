@@ -715,7 +715,7 @@ When the message has a title or `tags`, `actOnPage` changes `document.title` and
 
 An error in Merge, Render or Patch DOM can leave a part of the page old. The server does not know this, and its next message has only the next changes. So the client asks for the full page one time, and the page is then right again without an act of the user.
 
-**Where today:** `state/repair.ts :: Repair`, and in core `mount.go`, at `actionFull`.
+**Where today:** `state/repair.ts :: Repair`, and in core `connection.go :: socket.sendFullPage`.
 
 1. Over the WebSocket, the client sends the action `__full__`. The server forgets its copy of the page and answers with the full tree. The state and the errors of the fields stay, because Mount does not run. Over HTTP, the client gets the page again as JSON, and Mount runs as on a reload.
 2. Until the full tree arrives, the client applies no other tree, because the server's copy is already ahead. It keeps what each message says about an action. After the full tree, the forms that wait open in their sequence, each with its own result.
@@ -735,7 +735,7 @@ Events turns something the user does in the page into an action message, and on 
 
 **Takes** a browser event (`Event`) and the live page inside the wrapper. The event carries its type, its target, and for some types a key or the clicked submit button. Events also takes one fact from [Connection](#b-connection): whether a transport is chosen. A transport is the way messages travel: the WebSocket, or HTTP posts when no socket opens. **Returns** an action message, a JSON object `{action, data, submitter?}`, handed to the Connection stage through `send`. `action` is the name, `data` holds the values, and `submitter` names the clicked submit button. It also returns one decision for each event: which rule sent, held or dropped it. Today the message is an untyped object (`const message: any = { action, data: {} }`), and no decision exists.
 
-**Where today:** `dom/event-delegation.ts :: setupEventDelegation` and `setupWindowEventDelegation`; `livetemplate-client.ts :: parseValue` and `send`; `state/form-lifecycle-manager.ts :: setActiveSubmission`; `state/change-auto-wirer.ts :: wireElements`; `attribute-registry.ts :: registerAttribute`. The server half is `mount.go :: liveHandler.handleWebSocket` (the loop labelled `eventLoop:`) and `handleHTTP`, then `dispatch.go :: DispatchWithState`.
+**Where today:** `dom/event-delegation.ts :: setupEventDelegation` and `setupWindowEventDelegation`; `livetemplate-client.ts :: parseValue` and `send`; `state/form-lifecycle-manager.ts :: setActiveSubmission`; `state/change-auto-wirer.ts :: wireElements`; `attribute-registry.ts :: registerAttribute`. The server half is `connection.go :: socket.loop` and `mount.go :: liveHandler.handleHTTP`, then `dispatch.go :: DispatchWithState`.
 
 This markup has a form, a button outside a form and a row that names an action:
 
@@ -861,7 +861,7 @@ A field found through its `value` or its text listens for `input`. A checkbox or
 | Part | Kind | What it does | Where |
 |---|---|---|---|
 | Message reader | Transformer | Turns the bytes into `ActionMessage {Action, Submitter, Data, N}`. A JSON number becomes a `float64`. | `internal/send/message.go :: ParseActionFromWebSocket`, `ParseActionFromHTTP`, `parseURLEncodedForm`, `parseMultipartForm` |
-| Message rules | Rule | Sort a WebSocket message into refused, ping, upload, navigate or action. | `mount.go :: liveHandler.handleWebSocket` |
+| Message rules | Rule | Sort a WebSocket message into refused, ping, upload, navigate or action. | `connection.go :: socket.message` |
 | Name rules | Rule | Pick the method for an action name. | `action.go :: applyDefaultAction`; `dispatch.go :: methodNameToActions`, `buildMethodCacheNewSignature` |
 | Action guard | Rule | The app's own check, run before each action a client sends. | `mount.go :: liveHandler.dispatchFromClient`, `guardAction`; set with `WithActionGuard` |
 | Call | Transformer | Calls `Method(state, ctx)` and returns the new state and an error. | `dispatch.go :: DispatchWithState` |
@@ -947,7 +947,7 @@ An action that `Publish` or `TriggerAction` starts skips the message rules and r
 - The change auto-wirer is a second event path. It adds a listener to each element and runs none of the gates. It reads `lvt-debounce`, while core's guide `docs/guides/progressive-complexity.md` shows `lvt-mod:debounce` for the same field. It skips `lvt-input` and `lvt-change`, two names that `lvt-on:` replaced, so a field with `lvt-on:input` is wired too and sends two actions. It redacts nothing.
 - An attribute handler's message passes no gate, sets no mark and is not redacted. `send` returns nothing, so a handler cannot wait for the reply to its action. A handler cannot tell the document listener that an event is its own.
 - No timer is cancelled. `throttle` and `debounce` return no handle, so a held action still reaches `send` after `disconnect`. The window listeners are replaced at the next `connect` with the same wrapper id and never removed. After a navigation that changes the wrapper id, the old and the new listener both run.
-- The server's rules exist twice, in `handleWebSocket` and in `handleHTTP`, and they differ. An empty action becomes `submit` on a WebSocket and stays empty in an HTTP JSON post. HTTP adds the URL's query values to `data` (`send.MergeData`). A form post picks the clicked button from the form's empty fields (`resolveSubmitButton`). Only a WebSocket has a rate limit. A guard error that is `ErrNotFound` answers 404 on HTTP.
+- The server's rules exist twice, in `connection.go :: socket` and in `mount.go :: liveHandler.handleHTTP`, and they differ. An empty action becomes `submit` on a WebSocket and stays empty in an HTTP JSON post. HTTP adds the URL's query values to `data` (`send.MergeData`). A form post picks the clicked button from the form's empty fields (`resolveSubmitButton`). Only a WebSocket has a rate limit. A guard error that is `ErrNotFound` answers 404 on HTTP.
 - An action with no method is silent. The server stores no error and writes no log, and the reply says `success: true` (`if !errors.Is(actionErr, ErrMethodNotFound)`). So a wrong name in `lvt-on:click` runs nothing, and a form's `lvt:success` fires.
 - The client's rate limiter and the server's rate limit know nothing of each other. The form opens and gets the server's `_rate_limit` error.
 - `lvt:pending` is dispatched before the redaction runs, so a listener reads the raw value of a `data-lvt-redact` field in the event's `detail` (`const handleAction`).
@@ -959,7 +959,7 @@ Connection carries every message between the browser and the server, in both dir
 
 **Takes** in the browser: the wrapper (`Element`) with the attributes the server wrote, outgoing messages from the Events stage (`{action, data}`, typed `any` today) and events. The events are socket open, close and message, timers, `visibilitychange`, `pageshow`, `online`, link clicks and `popstate`. On the server it takes an `*http.Request`: a probe (the HEAD request that asks if the handler takes WebSocket), a page load, an action or a WebSocket upgrade. **Returns** in the browser: message text for [Decode](#8-decode) from either transport, each outgoing message to the server once, and one Decision for each change of state. On the server it returns the first page as HTML, or a registered `*session.Connection` whose first tree is in the queue of [Send](#7-send). Today no single value holds the state, and no Decision exists.
 
-**Where today:** in the browser, `livetemplate-client.ts :: autoInit`, `connect`, `send`, `performVisibilityReconnect` and `disconnect`; `transport/websocket.ts :: WebSocketManager.connect`; `dom/link-interceptor.ts :: navigate`, then `livetemplate-client.ts :: handleNavigationResponse`. On the server, `mount.go :: liveHandler.ServeHTTP`, `handleHTTP` and `handleWebSocket`; `internal/session/registry.go :: ConnectionRegistry.Register`. Files that end in `.ts` are in the client, and files that end in `.go` are in core.
+**Where today:** in the browser, `livetemplate-client.ts :: autoInit`, `connect`, `send`, `performVisibilityReconnect` and `disconnect`; `transport/websocket.ts :: WebSocketManager.connect`; `dom/link-interceptor.ts :: navigate`, then `livetemplate-client.ts :: handleNavigationResponse`. On the server, `mount.go :: liveHandler.ServeHTTP` and `handleHTTP`, `connection.go :: liveHandler.handleWebSocket`; `internal/session/registry.go :: ConnectionRegistry.Register`. Files that end in `.ts` are in the client, and files that end in `.go` are in core.
 
 | Part | Kind | What it does | Where |
 |---|---|---|---|
@@ -981,12 +981,12 @@ Connection carries every message between the browser and the server, in both dir
 | Teardown | Rule | Undoes what connect set up and returns to `idle`. | `livetemplate-client.ts :: disconnect` |
 | Transition | Decision | Names the state left, the event and the state entered. | Not in the code today. Three events (`lvt:connected`, `lvt:disconnected`, `lvt:reconnected`) and log lines stand in for it. |
 | WebSocket header | Value | Tells the probe whether this handler takes WebSocket upgrades. The server writes `X-LiveTemplate-WebSocket` on every HTTP response. The upgrade handshake does not carry it. | `mount.go :: liveHandler.ServeHTTP` |
-| Session | State | Who sent the request and which session group it belongs to. A session group is the set of requests that share stored state: by default all tabs of one browser. An anonymous group travels in the `livetemplate-id` cookie. A signed-in user's group comes from the identity. | `mount.go :: liveHandler.handleHTTP` and `handleWebSocket` (`Authenticator.Identify`, `GetSessionGroup`), `setCookieIfNew` |
+| Session | State | Who sent the request and which session group it belongs to. A session group is the set of requests that share stored state: by default all tabs of one browser. An anonymous group travels in the `livetemplate-id` cookie. A signed-in user's group comes from the identity. | `mount.go :: liveHandler.handleHTTP` and `connection.go :: socket.accept` (`Authenticator.Identify`, `GetSessionGroup`), `setCookieIfNew` |
 | HTTP handler | Rule | Answers a probe with headers only, a GET with the first page or the first tree, and a POST with an action reply. Mount is the controller method that loads the state for a request. It runs before the page and before each action. OnConnect is the controller method that runs once for each new WebSocket connection. | `mount.go :: liveHandler.handleHTTP` |
-| Connection set-up | Rule | Turns an upgrade request into a registered connection with its own template copy, its state and its first tree. | `mount.go :: liveHandler.handleWebSocket` |
+| Connection set-up | Rule | Turns an upgrade request into a registered connection with its own template copy, its state and its first tree. | `connection.go :: socket.open` |
 | Registry | State | Every open connection, found by session group, by user and by topic. Registering makes the connection's send queue and starts its write pump. | `internal/session/registry.go :: ConnectionRegistry.Register`, `Unregister` |
 | Parked messages | State | The flash messages and field errors that an HTTP response showed. They wait up to 10 seconds for the page's connect, so the first tree shows them too. | `mount.go :: liveHandler.parkPendingMessages`, `takePendingMessages` |
-| Read pump and event loop | Rule | Read one frame at a time and run it: a ping, an upload message, `__navigate__` or an action. | `mount.go :: liveHandler.handleWebSocket` (`readChan`, `eventLoop:`) |
+| Read pump and event loop | Rule | Read one frame at a time and run it: a ping, an upload message, `__navigate__` or an action. | `connection.go :: socket.read` and `connection.go :: socket.loop` |
 
 **The connection state.** The client is in one of six states. The state names are this page's own: no code uses them today.
 
@@ -1080,7 +1080,7 @@ Back and forward (`popstate`) enter at rule 4 and never take rule 5. Rules 4, 5 
 3. When the fetched page has a wrapper: disconnect, take its id and its content into the live wrapper, scroll to the top, set the live URL to the address, and connect. A connect that fails reloads the page.
 4. Otherwise: disconnect and put the content of the fetched `<body>` in the wrapper. The state stays `idle`.
 
-*Server set-up rules: from upgrade request to first tree* (`handleWebSocket`). Each failure ends the request.
+*Server set-up rules: from upgrade request to first tree* (`connection.go :: liveHandler.handleWebSocket`). Each failure ends the request.
 
 1. When the server is shutting down: answer 503.
 2. When `Identify` fails: answer 401. When `GetSessionGroup` fails: answer 500.

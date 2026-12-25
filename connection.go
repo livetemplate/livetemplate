@@ -1,0 +1,741 @@
+package livetemplate
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"net/http"
+
+	"github.com/livetemplate/livetemplate/internal/send"
+	"github.com/livetemplate/livetemplate/internal/session"
+	"github.com/livetemplate/livetemplate/internal/upload"
+	"github.com/livetemplate/livetemplate/pubsub"
+	"golang.org/x/time/rate"
+)
+
+// wsReadMessage carries data from the read goroutine to the event loop.
+type wsReadMessage struct {
+	data []byte
+	err  error
+}
+
+// hijackerHint names the one way stdlib middleware breaks a LiveTemplate
+// handler: an upgrade takes over the raw connection, so it needs the writer to
+// implement http.Hijacker, and middleware that wraps the writer (logging, gzip,
+// status capture) hides Hijack unless it forwards the method. GET and POST keep
+// rendering, so the symptom is "the page renders but never goes live" — and the
+// upgrader's own error names Hijacker but not the middleware that caused it.
+//
+// It is attached whenever the writer is not hijackable, which need not be what
+// the accompanying error reports: an upgrader may reject the handshake earlier
+// (a disallowed Origin, say) and never reach the hijack. So the wording states
+// the writer defect and its consequence rather than claiming to be the reported
+// cause — it is a second failure the upgrade would have hit regardless.
+const hijackerHint = "the http.ResponseWriter does not implement http.Hijacker, so this upgrade could not have " +
+	"succeeded regardless of the error above: middleware in front of this handler is wrapping the writer without " +
+	"forwarding Hijack — either forward it, or leave the writer unwrapped when livetemplate.WSIsUpgrade(r) is true"
+
+// socket is one WebSocket of one page: open sets it up, read takes messages
+// from the browser, loop runs them, and close ends it.
+type socket struct {
+	h               *liveHandler
+	r               *http.Request // the upgrade request
+	userID, groupID string
+
+	conn           WSConn
+	connection     *session.Connection // nil until the registry has it
+	connSt         *connState
+	page           *Page
+	uploadRegistry uploadRegistry
+	limiter        *rate.Limiter // nil without a limit
+	pinged         bool
+
+	undo []func() // what close must do, in the sequence of open
+}
+
+func (h *liveHandler) handleWebSocket(w http.ResponseWriter, r *http.Request) {
+	// Check if shutting down - reject new connections
+	if h.isShutdown.Load() {
+		http.Error(w, "Service is shutting down", http.StatusServiceUnavailable)
+		return
+	}
+
+	// Track this connection goroutine for graceful shutdown
+	h.shutdownWg.Add(1)
+	defer h.shutdownWg.Done()
+
+	s := &socket{h: h, r: r}
+	defer s.close()
+	if s.open(w) {
+		s.loop()
+	}
+}
+
+// open makes the connection and sends the first tree. If it returns false, the
+// socket cannot be used, and close still has to run.
+func (s *socket) open(w http.ResponseWriter) bool {
+	if !s.accept(w) || !s.upgrade(w) || !s.acquireSlot() {
+		return false
+	}
+	typedState, isReconnect, ok := s.loadState()
+	if !ok {
+		return false
+	}
+	uploadDir, ok := s.register(typedState)
+	if !ok {
+		return false
+	}
+	s.subscribe()
+
+	// Create connection state (messages are per-connection, not shared)
+	s.connSt = &connState{
+		state:       typedState,
+		messages:    make(map[string]string),
+		groupID:     s.groupID,
+		uploadDir:   uploadDir,
+		connectKind: ConnectKindNewConnect,
+	}
+	if isReconnect {
+		s.connSt.connectKind = ConnectKindReconnect
+	}
+	s.h.takePendingMessages(s.groupID, s.connSt)
+
+	lifecycleCtx, ok := s.mount()
+	if !ok || !s.sendFirstTree() {
+		return false
+	}
+
+	// Streams started in Mount begin once the first render reaches the client,
+	// and all of this connection's streams end with its event loop.
+	s.atClose(func() { stopStreams(s.connSt) })
+	startStreams(s.connSt, s.connection, lifecycleCtx.pendingStreamOps())
+	s.limiter = s.h.newMessageLimiter()
+	return true
+}
+
+// atClose makes close call f. The last f runs first.
+func (s *socket) atClose(f func()) { s.undo = append(s.undo, f) }
+
+// close undoes the steps of open that ran. Each step is a defer, so a panic in
+// one of them does not stop the others.
+func (s *socket) close() {
+	for _, f := range s.undo {
+		defer f()
+	}
+}
+
+// accept finds the user and the session group of the request, and refuses the
+// request if there is no space for one more connection.
+func (s *socket) accept(w http.ResponseWriter) bool {
+	// Authenticate user and get session group
+	var err error
+	s.userID, err = s.h.config.Authenticator.Identify(s.r)
+	if err != nil {
+		slog.Error("Authentication failed",
+			slog.String("component", "live_handler"),
+			slog.Any("error", err))
+		s.h.writeUnauthorized(w)
+		return false
+	}
+
+	s.groupID, err = s.h.config.Authenticator.GetSessionGroup(s.r, s.userID)
+	if err != nil {
+		slog.Error("Failed to get session group",
+			slog.String("component", "live_handler"),
+			slog.Any("error", err))
+		http.Error(w, "Internal server error", http.StatusInternalServerError)
+		return false
+	}
+
+	// Check connection limits before upgrading
+	if !s.h.limits.CanAccept(s.groupID) {
+		stats := s.h.limits.Stats()
+		slog.Warn("Connection rejected (at capacity)",
+			slog.String("component", "live_handler"),
+			slog.Int64("active", stats.ActiveConnections),
+			slog.Int64("max", stats.MaxConnections),
+			slog.String("group_id", s.groupID),
+			slog.Int64("group_count", s.h.limits.GroupConnectionCount(s.groupID)),
+			slog.Int64("max_per_group", stats.MaxPerGroup))
+		http.Error(w, "Service at capacity, please try again later", http.StatusServiceUnavailable)
+		return false
+	}
+
+	setCookieIfNew(w, s.r, s.userID, s.groupID, s.h.config.CookieMaxAge)
+	return true
+}
+
+// upgrade answers the request with the handshake of the WebSocket.
+func (s *socket) upgrade(w http.ResponseWriter) bool {
+	// Upgrade to WebSocket after authentication and limit check succeeds.
+	// An upgrader writes the handshake itself and leaves out w's headers, so
+	// the cookies set on w go in by hand.
+	var handshake http.Header
+	if cookies := w.Header().Values("Set-Cookie"); len(cookies) > 0 {
+		handshake = http.Header{"Set-Cookie": cookies}
+	}
+	conn, err := s.h.config.Upgrader.Upgrade(w, s.r, handshake)
+	if err != nil {
+		attrs := []any{
+			slog.String("component", "live_handler"),
+			slog.Any("error", err),
+		}
+		if _, ok := w.(http.Hijacker); !ok {
+			attrs = append(attrs, slog.String("hint", hijackerHint))
+		}
+		slog.Error("WebSocket upgrade failed", attrs...)
+		return false
+	}
+	s.conn = conn
+	// Once the connection is registered, Unregister closes the socket, so
+	// this closes it only on the paths that return before that (#586).
+	s.atClose(func() {
+		if s.connection != nil {
+			return
+		}
+		if err := s.conn.Close(); err != nil {
+			slog.Warn("WebSocket close error",
+				slog.String("component", "live_handler"),
+				slog.Any("error", err))
+		}
+	})
+	return true
+}
+
+// acquireSlot counts this connection. Another request can take the last slot
+// after accept.
+func (s *socket) acquireSlot() bool {
+	// Acquire connection slot (increment counters)
+	if err := s.h.limits.Acquire(s.groupID); err != nil {
+		slog.Error("Failed to acquire connection slot",
+			slog.String("component", "live_handler"),
+			slog.Any("error", err))
+		if writeErr := s.conn.WriteMessage(WSCloseMessage, WSFormatCloseMessage(WSCloseServiceRestart, "Service at capacity")); writeErr != nil {
+			slog.Warn("Failed to send close message",
+				slog.String("component", "live_handler"),
+				slog.Any("error", writeErr))
+		}
+		return false
+	}
+	s.atClose(func() { s.h.limits.Release(s.groupID) })
+
+	slog.Info("Client connected",
+		slog.String("component", "live_handler"),
+		slog.String("user_id", s.userID),
+		slog.String("group_id", s.groupID),
+		slog.String("remote_addr", s.r.RemoteAddr),
+		slog.Int64("active_connections", s.h.limits.ActiveConnections()))
+	return true
+}
+
+// loadState gives the data that the page starts from. isReconnect is true if
+// the session group has stored fields.
+func (s *socket) loadState() (typedState interface{}, isReconnect, ok bool) {
+	// Get or create state for this session group.
+	// If persist fields exist, try to restore them from SessionStore.
+	// Otherwise, always start with a fresh clone (ephemeral).
+	if restored, ok := s.h.restorePersistedState(s.r.Context(), s.groupID); ok {
+		return restored, true, true
+	}
+	typedState, err := s.h.cloneStateTyped()
+	if err != nil {
+		slog.Error("Failed to clone state",
+			slog.String("component", "live_handler"),
+			slog.Any("error", err))
+		return nil, false, false
+	}
+	if s.h.persistable == nil {
+		slog.Debug("Using fresh state (no persist fields)",
+			slog.String("component", "live_handler"),
+			slog.String("group_id", s.groupID))
+	} else {
+		slog.Info("Created new session group",
+			slog.String("component", "live_handler"),
+			slog.String("group_id", s.groupID))
+	}
+	return typedState, false, true
+}
+
+// register makes the connection known to the handler, with a page and a folder
+// for its uploads.
+func (s *socket) register(typedState interface{}) (uploadDir string, ok bool) {
+	// Initialize upload registry for this connection
+	s.uploadRegistry = s.h.newUploadRegistry()
+	s.page = s.h.config.Template.NewPage()
+	s.page.uploads = s.uploadRegistry
+	s.h.limitMessages(s.conn, s.uploadRegistry)
+
+	// Create Connection and register in registry
+	// A deep copy, so a ConnectRequest that an app keeps after the
+	// connection closes shares nothing with the server's request.
+	upgrade := s.r.Clone(context.Background())
+	upgrade.Body = http.NoBody
+	connection := &session.Connection{
+		Conn:    s.conn,
+		GroupID: s.groupID,
+		UserID:  s.userID,
+		Page:    s.page,
+		State:   typedState, // typed state for peer-fan-out
+		Uploads: s.uploadRegistry,
+		Request: upgrade,
+		Serial:  lastConnection.Add(1),
+	}
+
+	s.h.registry.Register(connection, s.h.config.wsBufferSize)
+	s.connection = connection
+	s.atClose(func() {
+		s.h.registry.Unregister(s.connection)
+		if s.h.config.Template.config.Inspect != nil {
+			s.h.config.Template.config.Inspect.Gone(socketName(s.connection.Serial))
+		}
+		// Logged after Unregister, so the count leaves this connection out (#585).
+		slog.Info("Client disconnected",
+			slog.String("component", "live_handler"),
+			slog.String("user_id", s.userID),
+			slog.String("group_id", s.groupID),
+			slog.Int("remaining_connections", s.h.registry.Count()))
+	})
+	// Added after the Unregister step so that close runs this first, while
+	// conn.subscribedTopics is still live (Unregister nils it). Balances the
+	// cross-instance topic SUBSCRIBEs relayed during this connection's life.
+	s.atClose(func() { s.h.releaseRelayedTopics(s.connection) })
+	// A signed-in connection listens on its user topic's channel for Close
+	// from other instances, without a topic subscription: Publish to that
+	// topic still reaches only pages that subscribed (#588).
+	if s.userID != "" {
+		s.atClose(s.h.holdTopicChannel(UserTopic(s.userID)))
+	}
+	// The uploads of a connection have their own folder, so that no other tab
+	// or page removes them. The folder of the group has files of form posts.
+	uploadDir, err := upload.GenerateEntryID()
+	if err != nil {
+		slog.Error("Failed to name the upload folder",
+			slog.String("component", "live_handler"),
+			slog.Any("error", err))
+		return "", false
+	}
+	s.atClose(func() {
+		removeUnfinishedUploads(s.uploadRegistry)
+		if s.h.tempFileManager == nil {
+			return
+		}
+		if err := errors.Join(s.h.tempFileManager.RemoveSession(uploadDir), s.h.tempFileManager.RemoveSession(s.groupID)); err != nil {
+			slog.Warn("Failed to clean up temp files",
+				slog.String("component", "live_handler"),
+				slog.String("group_id", s.groupID),
+				slog.Any("error", err))
+		}
+	})
+	slog.Debug("Registered connection",
+		slog.String("component", "live_handler"),
+		slog.Int("total_connections", s.h.registry.Count()),
+		slog.Int("total_groups", s.h.registry.GroupCount()))
+	return uploadDir, true
+}
+
+// subscribe takes the actions that other instances send to this session group
+// and this user.
+func (s *socket) subscribe() {
+	// Subscribe to scoped pub/sub channels for cross-instance broadcasting.
+	// Subscribers retry internally; errors here mean retries were exhausted.
+	//
+	// The broadcaster counts the connections of each channel, so each successful
+	// subscribe has one unsubscribe.
+	if gas, ok := s.h.config.PubSubBroadcaster.(pubsub.GroupActionSubscriber); ok {
+		if err := gas.SubscribeToGroupAction(s.groupID); err != nil {
+			slog.Error("Failed to subscribe to group action channel",
+				slog.String("component", "live_handler"),
+				slog.String("group_id", s.groupID),
+				slog.Any("error", err))
+		} else {
+			s.atClose(func() {
+				if err := gas.UnsubscribeFromGroupAction(s.groupID); err != nil {
+					slog.Warn("Failed to unsubscribe from group action channel",
+						slog.String("component", "live_handler"),
+						slog.String("group_id", s.groupID),
+						slog.Any("error", err))
+				}
+			})
+		}
+	}
+	if ds, ok := s.h.config.PubSubBroadcaster.(pubsub.DynamicSubscriber); ok && s.userID != "" {
+		if err := ds.SubscribeToServerAction(s.userID); err != nil {
+			slog.Error("Failed to subscribe to server action channel",
+				slog.String("component", "live_handler"),
+				slog.String("user_id", s.userID),
+				slog.Any("error", err))
+		} else {
+			s.atClose(func() {
+				if err := ds.UnsubscribeFromServerAction(s.userID); err != nil {
+					slog.Warn("Failed to unsubscribe from server action channel",
+						slog.String("component", "live_handler"),
+						slog.String("user_id", s.userID),
+						slog.Any("error", err))
+				}
+			})
+		}
+	}
+}
+
+// mount runs Mount and OnConnect. It returns their context, which has the
+// streams to start.
+func (s *socket) mount() (*Context, bool) {
+	ctx := s.r.Context()
+	// Use r.Context() (not context.Background()) so Mount/OnConnect cancel on disconnect (#303).
+	wsQueryData := send.QueryParamsToData(s.r)
+	s.connSt.mountData = wsQueryData
+	lifecycleCtx := NewContext(ctx, "", wsQueryData).withConnectRequest(s.connection.Request)
+	lifecycleCtx = lifecycleCtx.WithUserID(s.userID)
+	lifecycleCtx = lifecycleCtx.WithGroupID(s.groupID)
+	lifecycleCtx = lifecycleCtx.WithTopicSubscriber(s.h.topicSubscriberFor(s.connection, s.r))
+	lifecycleCtx = lifecycleCtx.WithFlashSetter(s.connSt)
+	lifecycleCtx = lifecycleCtx.WithSession(newLocalSession(s.h, s.groupID))
+	lifecycleCtx = lifecycleCtx.WithConnectKind(s.connSt.connectKind)
+
+	// Call Mount on every WebSocket connect (new session AND reconnect).
+	// Mount() refreshes state from the database, ensuring actions always
+	// work with fresh data. Keep Mount cheap — it runs on every connect.
+	newState, err := callMount(s.h.config.Controller, s.connSt.state, lifecycleCtx)
+	if err != nil {
+		// Non-TopicForbidden Mount error: genuine server fault → log and close
+		// (close unregisters the connection, which closes the WS).
+		var tfe *TopicForbiddenError
+		if !errors.As(err, &tfe) {
+			s.h.metrics.ErrorEncountered()
+			slog.Error("Mount failed",
+				slog.String("component", "live_handler"),
+				slog.Any("error", err))
+			return nil, false
+		}
+		// ACL-denied ctx.Subscribe in WS-connect Mount: expected access-control
+		// outcome, not a server fault. Emit the envelope so the TS client
+		// surfaces it as lvt:error, then keep the connection open — closing
+		// trips the client's auto-reconnect into a re-Mount → re-deny → storm
+		// (V14 / phase-4.md). Fall through with the controller's returned
+		// newState: for the canonical `return s, err`, that is the pre-Subscribe
+		// state and is correct; if the controller mutates `s` before the denied
+		// Subscribe, that partially-modified state is silently adopted (no
+		// rollback, consistent with Go error-handling conventions — callers
+		// who need a clean rollback must not mutate before a may-deny Subscribe).
+		s.h.sendTopicForbiddenEnvelope(s.connection, tfe.Topic)
+		slog.Warn("Mount Subscribe denied by topic ACL; surfaced to client, connection kept open",
+			slog.String("component", "live_handler"),
+			slog.String("event", "topic_acl_denied_keep_open"),
+			slog.String("topic", tfe.Topic),
+			slog.Any("error", err))
+	}
+	s.connSt.state = newState
+	s.h.persistState(ctx, s.groupID, s.connSt.state)
+
+	// Call OnConnect lifecycle method
+	newState, err = callOnConnect(s.h.config.Controller, s.connSt.state, lifecycleCtx)
+	if err != nil {
+		slog.Warn("OnConnect failed",
+			slog.String("component", "live_handler"),
+			slog.Any("error", err))
+		// Continue anyway - OnConnect errors are non-fatal
+	} else {
+		s.connSt.state = newState
+	}
+
+	// Drain ctx.Publish issued from Mount/OnConnect (post-persistState, so a
+	// reconciler re-reading shared state sees committed data). Per the spec
+	// (§"Publish on the GET-phase Mount is not a no-op"), Publish in Mount IS
+	// processed and fans out on every connect/load — the documented footgun
+	// callers guard with ctx.IsInitialMount() / ctx.IsReconnect().
+	s.h.processTopicPublishes(s.connection, lifecycleCtx.pendingTopicPublishes())
+
+	if dropped := lifecycleCtx.pendingAsyncOps(); len(dropped) > 0 {
+		slog.Warn("Async() calls in Mount/OnConnect are ignored (Async is only supported inside action handlers)",
+			slog.String("component", "live_handler"),
+			slog.Int("dropped", len(dropped)))
+	}
+
+	// Schedule OnDisconnect call when WebSocket closes
+	s.atClose(func() { callOnDisconnect(s.h.config.Controller) })
+	return lifecycleCtx, true
+}
+
+// sendFirstTree sends the full page.
+func (s *socket) sendFirstTree() bool {
+	// Send initial tree
+	tr := newTrace(s.h.config.Template, "websocket", "First tree").on(s.connection.Serial)
+	responseBytes, err := s.page.update(s.connSt.state, s.connSt.getMessages(), send.Cause{Reply: &ResponseMetadata{
+		Success:      !s.connSt.hasErrors(),
+		Errors:       s.connSt.getErrorsOnly(),
+		Capabilities: s.h.config.Capabilities,
+		Attributes:   s.h.config.Template.attributeCensus,
+	}}, tr)
+	if err != nil {
+		tr.finish()
+		slog.Error("Failed to generate initial tree",
+			slog.String("component", "live_handler"),
+			slog.Any("error", err))
+		return false
+	}
+
+	s.h.dropHTTPPage(s.groupID) // from an earlier time without a socket
+	err = tr.send(responseBytes, func(msg []byte) error { return writeUpdateWebSocket(s.connection, msg) })
+	tr.finish()
+	if err != nil {
+		slog.Error("Failed to send initial tree",
+			slog.String("component", "live_handler"),
+			slog.Any("error", err))
+		return false
+	}
+	return true
+}
+
+// newMessageLimiter creates the rate limiter of one connection (prevents DoS
+// attacks). It returns nil if the app set no limit.
+func (h *liveHandler) newMessageLimiter() *rate.Limiter {
+	if h.config.Template.config.MessageRateLimit <= 0 {
+		return nil
+	}
+	burst := h.config.Template.config.MessageRateBurst
+	if burst < 1 {
+		burst = 1
+	}
+	return rate.NewLimiter(rate.Limit(h.config.Template.config.MessageRateLimit), burst)
+}
+
+// read sends each message of the browser to readChan, until the connection ends.
+func (s *socket) read(readChan chan<- wsReadMessage) {
+	defer close(readChan)
+	for {
+		_, data, err := s.conn.ReadMessage()
+		// If both readChan and Done are ready, Go's select may pick Done,
+		// discarding the error. The event loop still exits via readChan close.
+		select {
+		case readChan <- wsReadMessage{data: data, err: err}:
+		case <-s.connection.Done():
+			return
+		}
+		if err != nil {
+			return
+		}
+	}
+}
+
+// loop runs the messages of the browser and the actions of the server, one at a
+// time, until the connection ends.
+func (s *socket) loop() {
+	var reserve stackReserve
+	reserve.touch()
+
+	// Start the read goroutine: reads from WebSocket and sends to readChan.
+	// This decouples WebSocket reads from state mutations, allowing the event
+	// loop to also process broadcast dispatches via DispatchChan.
+	// Buffer of 1: deliberately serializes client messages with dispatch processing.
+	// During dispatch handling, read blocks after buffering one message.
+	// This bounds memory and ensures state mutations are strictly sequential.
+	// Tradeoff: slow dispatched actions (e.g., DB calls) pause client message processing.
+	//
+	// This size is intentionally fixed (there is no WithReadBufferSize option). A
+	// larger buffer would not improve latency or throughput even for bursty client
+	// input (rapid typing, autocomplete): the event loop still applies messages one
+	// at a time, so a deeper buffer only changes WHERE messages wait (this Go channel
+	// vs the OS socket buffer), not how fast they are processed. The send buffer
+	// (WithWebSocketBufferSize) is configurable because it addresses a different
+	// problem — slow clients on the write path.
+	readChan := make(chan wsReadMessage, 1)
+	go s.read(readChan)
+
+	// Event loop: processes both client messages (readChan) and
+	// broadcast action dispatches (DispatchChan) serially.
+	// All state mutations happen in this single goroutine — no mutex needed.
+	for {
+		select {
+		case rm, ok := <-readChan:
+			if !ok {
+				return
+			}
+			if rm.err != nil {
+				if WSIsUnexpectedCloseError(rm.err, WSCloseGoingAway, WSCloseAbnormalClosure) {
+					slog.Warn("WebSocket error",
+						slog.String("component", "live_handler"),
+						slog.Any("error", rm.err))
+				}
+				return
+			}
+			if !s.message(rm.data) {
+				return
+			}
+
+		case req := <-s.connection.DispatchChan:
+			if req.Kind == session.KindAsyncCompletion {
+				s.h.handleAsyncCompletion(s.connSt, s.connection, req)
+				continue
+			}
+			s.h.handleDispatchedAction(s.connSt, s.connection, req, s.userID, s.r)
+		}
+	}
+}
+
+// stackReserve keeps the stack of a waiting loop at 8 KB. The garbage collector
+// halves a stack that uses less than a quarter of its space, and the next update
+// then has to grow it again. With 1,000 viewers, updates took 25% more time.
+type stackReserve [3 << 10]byte
+
+//go:noinline
+func (r *stackReserve) touch() { r[0] = 1 }
+
+// message runs one message of the browser. It returns false when the reply to an
+// action cannot go out, and then the connection ends.
+func (s *socket) message(data []byte) bool {
+	if s.h.config.Template.config.Inspect != nil && s.h.answers(socketName(s.connection.Serial), data) {
+		return true
+	}
+
+	// Rate limiting check. The messages of an upload that the server
+	// accepted do not count: a dropped one would cut the file short.
+	if s.limiter != nil && !takeUploadMessage(data, s.uploadRegistry) && !s.limiter.Allow() {
+		action, n := send.ReadActionHead(data)
+		if action != actionFull { // for this one the client asks again, and no form waits
+			action = ""
+		}
+		_ = writeRefusal(s.connection, action, "_rate_limit", "Too many requests. Please slow down.", n, nil)
+		return true
+	}
+
+	// Parse message
+	msg, err := parseActionFromWebSocket(data)
+	if err != nil {
+		slog.Warn("Failed to parse message",
+			slog.String("component", "live_handler"),
+			slog.Any("error", err))
+		return true
+	}
+
+	if msg.Action == actionPing {
+		s.pong(msg)
+		return true
+	}
+
+	if msg.Action == actionFull {
+		s.sendFullPage()
+		return true
+	}
+
+	// Check if this is an upload-related action
+	uploadHandled, err := s.h.handleUploadAction(s.r.Context(), data, msg, s.connSt, s.uploadRegistry, s.connection)
+	if err != nil {
+		slog.Warn("Upload action error",
+			slog.String("component", "live_handler"),
+			slog.Any("error", err))
+		return true
+	}
+	if uploadHandled {
+		return true
+	}
+
+	return s.act(msg, data)
+}
+
+// pong is the liveness heartbeat: reply with a tiny pong and skip the whole
+// action/render pipeline. The client sends actionPing on a timer and
+// treats a missing pong as a dead/zombie socket → reconnect. It is cheap,
+// so it stays ahead of the upload/dispatch machinery.
+func (s *socket) pong(msg message) {
+	if !s.pinged {
+		s.pinged = true
+		warnOfWire(msg.Data["wire"])
+	}
+	if err := writeUpdateWebSocket(s.connection, pongMessage); err != nil {
+		// Debug, and the loop continues (act logs an Error and ends the loop):
+		// a failed send means Connection.Send already Close()d the conn
+		// internally (ErrClientTooSlow/ErrConnectionClosed), so the read side
+		// unwinds the loop on its own. A dropped pong is also self-correcting —
+		// the client's next tick reconnects.
+		slog.Debug("pong write failed",
+			slog.String("component", "live_handler"),
+			slog.Any("error", err))
+	}
+}
+
+// sendFullPage answers a browser that asks for the full page.
+func (s *socket) sendFullPage() {
+	s.page.forget()
+	s.h.dropHTTPPage(s.groupID)
+	tr := newTrace(s.h.config.Template, "websocket", "Full page").on(s.connection.Serial)
+	if err := s.h.sendTraced(s.connection, s.connection.Reply, s.connSt.state, s.connSt.getMessages(), send.Cause{Reply: s.connSt.reply(actionFull)}, tr); err != nil {
+		slog.Error("Failed to send the full page",
+			slog.String("component", "live_handler"),
+			slog.Any("error", err))
+	}
+}
+
+// act runs an action or a link to the same page, and replies with the changes.
+// It returns false when the reply cannot go out.
+func (s *socket) act(msg message, data []byte) bool {
+	// Route forms without explicit action to the conventional Submit() method.
+	applyDefaultAction(&msg)
+	tr := newTrace(s.h.config.Template, "websocket", "").on(s.connection.Serial).asks(msg, data, len(data))
+
+	// Clear previous errors
+	s.connSt.clearErrors()
+
+	actionCtx, own := s.actionContext(msg)
+
+	// actionNavigate re-runs Mount with msg.Data as query params. Rebind
+	// actionCtx itself (not a discarded copy) so ctx.Publish calls in
+	// Mount land on the context that processTopicPublishes reads.
+	var newState interface{}
+	var actionErr error
+	ts := s.h.beginTabSync(s.connSt, connectPath(s.connection), s.connection)
+	if msg.Action == actionNavigate {
+		actionCtx, newState, actionErr = s.h.remount(s.connSt, actionCtx, msg.Data, "navigate")
+	} else {
+		newState, actionErr = s.h.dispatchFromClient(s.connSt.state, actionCtx)
+	}
+	own.ended()
+	if actionErr != nil {
+		s.connSt.setErrors(actionErrors(actionErr))
+	} else {
+		s.connSt.state = newState
+	}
+
+	if actionErr == nil {
+		ts.persist(s.r.Context())
+		s.connection.State = s.connSt.state
+		s.h.processTopicPublishes(s.connection, actionCtx.pendingTopicPublishes())
+	}
+
+	// Set .lvt.Pending for this render: true when the action registered Async work.
+	s.page.pending = len(actionCtx.pendingAsync) > 0
+
+	// Generate tree update
+	if err := s.h.sendTraced(s.connection, s.connection.Reply, s.connSt.state, s.connSt.getMessages(), send.Cause{Reply: s.connSt.reply(msg.Action), Answers: msg.N}, tr); err != nil {
+		slog.Error("WebSocket write failed",
+			slog.String("component", "live_handler"),
+			slog.Any("error", err))
+		return false
+	}
+
+	// Spawn async continuations after render #1 reaches the client.
+	for _, cont := range actionCtx.pendingAsyncOps() {
+		spawnAsyncWork(s.connection, cont, msg.N)
+	}
+	startStreams(s.connSt, s.connection, actionCtx.pendingStreamOps())
+	return true
+}
+
+// actionContext creates the Context for action dispatch.
+func (s *socket) actionContext(msg message) (*Context, *localSession) {
+	// Note: Query params from initial WS connection are NOT included here.
+	// They're already available in Mount/OnConnect via wsQueryData.
+	// WebSocket actions use only msg.Data from the client message.
+	actionCtx := NewContext(s.r.Context(), msg.Action, msg.Data).withConnectRequest(s.connection.Request)
+	actionCtx = actionCtx.withSubmitter(msg.Submitter)
+	actionCtx = actionCtx.WithUserID(s.userID)
+	actionCtx = actionCtx.WithGroupID(s.groupID)
+	actionCtx = actionCtx.WithTopicSubscriber(s.h.topicSubscriberFor(s.connection, s.r))
+	actionCtx = actionCtx.WithUploads(s.uploadRegistry)
+	actionCtx = actionCtx.WithFlashSetter(s.connSt)
+	own := newCallerSession(s.h, s.connection, msg.N)
+	actionCtx = actionCtx.WithSession(own)
+	if schema := s.h.config.Template.formSchema; schema != nil {
+		actionCtx = actionCtx.WithFormSchema(schema)
+	}
+	return actionCtx, own
+}

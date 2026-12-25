@@ -24,7 +24,7 @@ type topicErrorEnvelope struct {
 // envelope to conn. It is queued on the connection's send buffer and delivered
 // by writePump like any other frame. Phase 4 (V14) finalized the keep-open
 // decision Phase 1 deferred: an ACL-denied Subscribe in the WS-connect Mount
-// emits this envelope and the connection STAYS OPEN (the caller in mount.go
+// emits this envelope and the connection STAYS OPEN (socket.mount
 // falls through to the normal connect lifecycle instead of returning/closing)
 // — so the TS client receives it as an lvt:error CustomEvent without a
 // disconnect/auto-reconnect storm.
@@ -195,8 +195,8 @@ func (s *liveTopicSubscriber) shouldWarnWiredCollision(action string) bool {
 
 // releaseRelayedTopics relays a Redis UNSUBSCRIBE for every topic the
 // connection still holds, balancing the SUBSCRIBEs registerTopic relayed.
-// It MUST run before registry.Unregister nils conn.subscribedTopics — the
-// deferred call site is registered after the Unregister defer so LIFO ordering
+// It MUST run before registry.Unregister nils conn.subscribedTopics —
+// socket.register adds this step after the Unregister step, so socket.close
 // runs it first (registry.SubscribedTopics still sees the live set). Topics
 // explicitly ctx.Unsubscribed earlier were already removed from the set and
 // relay-released by unregisterTopic, so they are not double-released here.

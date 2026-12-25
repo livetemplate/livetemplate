@@ -6,7 +6,7 @@ The transport is the way of a message: WebSocket or HTTP. A push is an update th
 
 ## State
 
-Done: the audit, a second agent that tried to refute it, a third that looked for gaps, a trial of the memory, and the answers of the owner (2026-12-25). Next: Phase A, when M5a and M4b Phase A are complete.
+Done: the audit, a second agent that tried to refute it, a third that looked for gaps, a trial of the memory, the answers of the owner (2026-12-25), and the code and the speed of Phase A. Next: the browser tests of docs for Phase A. Phase B starts when M5a and `ctx.ResetField` of M4b are on this branch.
 
 | Phase | What | Repos | Lines | Waits for | Status |
 |---|---|---|---|---|---|
@@ -118,13 +118,13 @@ The owner's rule of 2026-12-25: a decision must be good for every customer of Li
 
 | Repo | Files | Decisions |
 |---|---|---|
-| core | `mount.go`, `connection.go` (new), `run.go` (new), `page.go`, `async.go`, `session_impl.go` | 1 to 9, 15 |
+| core | `mount.go`, `connection.go` (new), `run.go` (new), `page.go`, `async.go`, `stream.go`, `topic_runtime.go`, `session_impl.go`, `each_cause_test.go` (new) | 1 to 9, 15 |
 | core | `state.go`, the stores in `internal/session/`, `internal/session/registry.go` | 10, 11, 17, 18 |
 | core | `page_id.go` (new), `internal/send/response.go`, `internal/send/message.go`, `internal/upload/protocol.go` | 7, 8, 12 to 14 |
 | core | `context.go`, `topic_context.go`, `template.go`, `mount.go` | 14, 16, 19 |
-| core | `e2e/connmem/` (new, the program that measures the memory), `e2e/routers/` (new, with its own `go.mod`, so core gets no new dependency) | 17 to 19 |
+| core | `e2e/connmem/` (new, the program that measures the memory), `e2e/routers/` (new, with its own `go.mod`, so core gets no new dependency), `.github/workflows/routers-e2e.yml` (new) | 17 to 19 |
 | core | `inspect/stages.json`, `inspect/lines.go`, `inspect/browser.go`, `inspect/page.htm`, `inspect/exampleapp/data/`, `e2e/inspect/` | 4 |
-| core | `CLAUDE.md`, `docs/design/update-flow-details.md`, `docs/design/CODE_STRUCTURE.md`, `docs/references/`, `docs/specifications/tree-update-specification.md`, `CHANGELOG.md` | all |
+| core | `CLAUDE.md`, `docs/design/update-flow-details.md`, `docs/design/CODE_STRUCTURE.md`, `docs/references/`, `docs/specifications/tree-update-specification.md`, `docs/guides/new-contributor-walkthrough.md`, `CONTRIBUTING.md`, `CHANGELOG.md` | all |
 | client | `livetemplate-client.ts`, `transport/`, `upload/`, `types.ts`, `state/decode.ts` (from M4a), `state/open-actions.ts` (from M4b) | 7, 8, 12 to 14 |
 | lvt | `e2e/` (the test for the helpers of `Mount`) | 16 |
 | docs | `content/recipes/pubsub.md` and `api.md`, `controller-pattern.md`, `navigate.md`, `server-actions.md` in `content/reference/`, the five demos without a WebSocket | 14 to 16, 19 |
@@ -143,14 +143,40 @@ Each phase starts with its audit, and changes this plan before the code. `heavy`
 
 - [ ] `/simplify` on the diff.
 - [ ] All tests of core pass with no changed test, also with `-race`. The browser tests of docs pass.
-- [ ] The speed, with `heavy --measure`. In a trial, one run was 12% to 18% slower with 100 viewers.
-- [ ] `connmem` with 1,000 viewers and two streams: at most 60 KB for each viewer.
+- [x] The speed, with `heavy --measure`. On one processor, the median of each benchmark is at most 4% slower than before, except one. That one had rounds between 18 and 45 ms for the same old code, and its fastest round is 2% slower.
+- [x] On eight processors, 100 viewers take 1.27 ms, and it was 1.25 and 1.29 ms (25 rounds). With 1,000 viewers, the medians are 6% to 8% faster, but the rounds differ by a factor of two.
+- [x] `connmem` with 1,000 viewers and two streams: at most 60 KB for each viewer. It was 73.6 KB, and now it is 57.9 KB.
+- [x] A test with 35 cases compares each call, log line and message of the old and the new code, in sequence. They are the same.
+
+What this phase showed:
+
+- Small functions alone made an update for 1,000 viewers 25% slower. The garbage collector halves the stack of a waiting loop, and the next update grows it again. This costs approximately 4 microseconds for each viewer.
+- A reserve of 3 KB on the stack of the loop stops this. The speed is then the same as before. The memory is 57.9 KB, and without the reserve it was 49.9 KB.
+- The numbers in decision 19 are from before this phase, so Phase F measures them again.
+- The function names in `inspect/exampleapp/data/answers.json` change when code moves. No other test data changed.
+- Three faults are older than this phase. Phase B decides where each one goes:
+  - A connection can open while `Shutdown` runs. It then gets no close message, and `Shutdown` can wait until its time limit.
+  - When one WebSocket closes, core deletes the upload folder of the session group. A form post of a different tab can still use it.
+  - A comment says that `Mount` stops when the browser goes away. It does not stop.
 
 ### Phase B: one function
 
+`TestEachCause` has 71 lines, and 26 of them have a value of today and a value of this plan. Phase B makes the second value true. The audit of the phase must answer these points first. Phase A found them with this test:
+
+- With a slow action and two waiting clicks, the reader stops and does not read the ping. Decide how many messages can wait, and what happens above this number.
+- `Connection.Reply` can wait 5 seconds, so the reader must not use it for the pong. Name a different way.
+- The client sends the `name` of a form as its action. So `<form name="filter">` without a method `Filter` gets the error of decision 5. An empty action name in a JSON request also gets it.
+- A missing method that is optional does not save and does not publish, as today.
+- A remount and an action of a different tab still remove the field errors. Decision 6 says that only an action of this page does. Make them agree.
+- For an HTTP action beside a WebSocket, "never its own Publish" needs the page id of Phase D. The Async over HTTP needs Phase E.
+- A refused start of an upload over HTTP has the status 403 today. Decide if it keeps the status and also gets a reason for each file. Each refused file needs its own id.
+- An event of a stream also sends nothing after a template error. A panic in an Async result has no stack in the log, and the user gets no error.
+- After an action that failed, its Async and its stream still start, but its Publish does not go. Decide one rule.
+- A second action while an Async runs sets `.lvt.Pending` to false, so "Loading" ends too early.
+
 - [ ] `/simplify` on the diff.
 - [ ] `TestEachCause`: a table with each cause on each transport compares the state, the errors, the reply and the save.
-- [ ] `TestM5PongWaitsForASlowAction`, `TestM5PushDropsErrors`, `TestM5TemplateErrorInPush` and `TestM5Guard` of the audit pass. They fail before the change.
+- [ ] `TestM5PongWaitsForASlowAction`, `TestM5PushDropsErrors` and `TestM5TemplateErrorInPush` of the audit pass. They fail before the change. `TestM5Guard` proves nothing, and the two lines of `TestEachCause` about the guard take its place.
 - [ ] A client test shows that an error without a page fires `lvt:error` and does not change the page. In Chrome, a refused upload shows its reason at the field.
 - [ ] An unknown action gives the error on both transports. `submit` without a method, the end of an upload and a push give none.
 - [ ] A panic in an action gives an error, and the next action works.
@@ -186,8 +212,11 @@ Each phase starts with its audit, and changes this plan before the code. `heavy`
 
 - [ ] `/simplify` on the diff.
 - [ ] The audit first measures decisions 17 and 18 with the handler that stays, and writes the numbers here.
-- [ ] `connmem` with 1,000 viewers and two streams: at most 32 KB for each viewer after 5 updates. Without streams and before the first update: at most 18 KB. If decision 19 does not go in, the first limit is 55 KB.
+- [ ] `connmem` with 1,000 viewers and two streams: at most 32 KB for each viewer after 5 updates. Without streams and before the first update: at most 18 KB. If decision 19 does not go in, the audit of this phase sets a limit below the 57.9 KB of Phase A.
+- [ ] The audit looks for a way without the reserve of 3 KB that is as fast. For example, a few goroutines with a large stack make the updates of all viewers. After M5g, one shared update needs no large stack for each viewer.
 - [ ] A panic in each place of decision 19 does not stop the process.
+- [ ] Of the real routers, only chi can show the fault, because PocketBase makes a new event for each request. The fourth router below is the important one. A trial with an early return failed with chi and with the fourth router in each run.
+- [ ] A topic check gets the original request, and not the copy of decision 18. With an early return it read the address of a different request. The repair is part of decision 19.
 - [ ] `TestRequestValuesAfterOpen` with `net/http`, chi and the router of PocketBase: while 100 other requests arrive, an action reads the values of its own request, or gets an error. A fourth router, made for this test, uses all of its memory again and changes it at once. If one case shows a value of a different request, this commit does not go in, and the owner gets the result.
 - [ ] Shutdown, `MaxConnections` and `WithActionGuard` work as before. `TestCompositeHarnessSerializes` and `TestFanoutHarnessOneFramePerSession` wait for the end of the connection and not for the handler.
 - [ ] The speed, with `heavy --measure`, for each of the three commits. In the trial, an update to 1,000 viewers with 20 rows on 8 processors was approximately 15% slower with the changes of this phase. The audit finds the cause first.

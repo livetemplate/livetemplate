@@ -137,8 +137,8 @@ func startStreams(connSt *connState, connection *session.Connection, ops []strea
 	}
 }
 
-// stopStreams cancels every running stream of a connection. The event loop
-// defers it, so a stream ends when its connection does.
+// stopStreams cancels every running stream of a connection. socket.close calls
+// it, so a stream ends when its connection does.
 func stopStreams(connSt *connState) {
 	for _, rs := range connSt.streams {
 		rs.cancel()

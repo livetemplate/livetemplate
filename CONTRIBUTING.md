@@ -186,7 +186,8 @@ The core library has automated CI checks that test LVT and examples against your
 ```
 livetemplate/
 ├── template.go          # Main API — Template type and orchestrator
-├── mount.go             # Controller+State pattern, HTTP/WebSocket handlers
+├── mount.go             # Controller+State pattern, HTTP handler, uploads
+├── connection.go        # One WebSocket: open, read, loop, close
 ├── context.go           # Unified Context type for action handlers
 ├── state.go             # State interface and AsState wrapper
 ├── action.go            # Action data binding (ActionData, FieldError, MultiError)
@@ -509,7 +510,7 @@ Look for issues labeled `good first issue` - these are:
    - Improve E2E tests
    - Add edge case tests
 
-4. **HTTP/WebSocket handling** (`mount.go`, `page.go`, `context.go`)
+4. **HTTP/WebSocket handling** (`mount.go`, `connection.go`, `page.go`, `context.go`)
    - Controller+State pattern implementation
    - Session management improvements
    - Performance optimizations
