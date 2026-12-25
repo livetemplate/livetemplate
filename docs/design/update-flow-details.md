@@ -1065,13 +1065,14 @@ Each of these reconnects starts 500 ms later (`scheduleVisibilityReconnect`). It
 *Link rules: what a click on a link does* (`setup`, then `navigate`).
 
 1. When the click is not on a link inside the wrapper: ignore it.
-2. When the link goes to another origin, has a `target` other than `_self`, has `download` or `lvt-nav:no-intercept`, or is not http or https: leave it to the browser (`shouldSkip`).
-3. When the link has the page's own path and query and a fragment: open the element the fragment names if the hash-link code knows it (`isHashLinkTarget`), and stop.
-4. When the path and the query equal the current ones: stop.
-5. When only the query differs, the click is a link click and the state is `live`: send `__navigate__` with the query as its data, then push the address to the history.
-6. Otherwise: fetch the page as HTML. A failed fetch, or an answer that is not 2xx, loads the address in full. A good answer pushes the final address, after any redirect, and goes to the page-swap rules. For back and forward the browser already shows the address, so nothing is pushed.
+2. When a script of the page cancelled the click, or Ctrl, Cmd, Shift or Alt is down, or the button is not the first one: leave it to the browser.
+3. When the link goes to another origin, has a `target` other than `_self`, has `download` or `lvt-nav:no-intercept`, or is not http or https: leave it to the browser (`shouldSkip`).
+4. When the link has the page's own path and query and a fragment: open the element the fragment names if the hash-link code knows it (`isHashLinkTarget`), and stop.
+5. When the path and the query equal the current ones: stop.
+6. When only the query differs, the click is a link click and the state is `live`: send `__navigate__` with the query as its data, then push the address to the history.
+7. Otherwise: fetch the page as HTML. A failed fetch, or an answer that is not 2xx, loads the address in full. A good answer pushes the final address, after any redirect, and goes to the page-swap rules. For back and forward the browser already shows the address, so nothing is pushed.
 
-Back and forward (`popstate`) enter at rule 4 and never take rule 5. Rules 4, 5 and 6 abort a fetch that is still in flight.
+Back and forward (`popstate`) enter at rule 5 and never take rule 6. Rules 5, 6 and 7 abort a fetch that is still in flight.
 
 *Page-swap rules: what a fetched page becomes* (`handleNavigationResponse`). With no live wrapper the rules do nothing. The page title is set first.
 
@@ -1140,7 +1141,6 @@ After rules 6 and 7 the loop renders, and the reply carries the action's name in
 - The server guesses "reconnect" from stored state. The first connect after a page load of a state with `lvt:"persist"` fields counts as a reconnect (`TestIsReconnect_OnHTTPGetThenWSConnect`). The client does not say which one it is.
 - The page is rendered twice, once by `handleHTTP` and once by the connect, from two states. The parked messages patch one difference for 10 seconds, and a second tab of the group can take them first.
 - The rate limit runs before the ping rule. A ping over the limit gets the `_rate_limit` reply and no pong, so the client's pong deadline reconnects. That reply also opens a form that waits.
-- The link rules test no modifier key, so a click with Ctrl or Cmd held navigates in place. Read, not run.
 - `FormDisabler.enable` removes `disabled` from a control it did not lock. `resetSessionState` calls it, so after a reconnect a control that the server rendered disabled is enabled until the first message. Read, not run.
 - A page swap leaves out what only `autoInit` does. `disconnect` turns the per-action loading bar off and only `autoInit` turns it on. The swap copies `data-lvt-id` and no other wrapper attribute, so the first-load lock does not run for the new page.
 - `autoInit` connects the first `[data-lvt-id]` on the page and no other.

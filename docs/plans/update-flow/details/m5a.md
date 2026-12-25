@@ -4,7 +4,7 @@ M5a repairs faults of the released versions. Each repair is small and does not w
 
 ## State
 
-Done: the audit, and a second agent that tried to refute it (2026-12-25). The owner answered the questions and approved the plan (2026-12-25). Phases A, B and C are in work. Phase D has four small repairs of file inputs. I propose to move the larger repair, decision 7, to M5f. The owner did not answer this yet.
+Done: the audit, and a second agent that tried to refute it (2026-12-25). The owner answered the questions and approved the plan (2026-12-25). Phases A, B and C are in work. Phase D has four small repairs of file inputs. The larger repair, decision 7, moved to M5f. The owner agreed on 2026-12-25.
 
 | Phase | What | Repos | Status |
 |---|---|---|---|
@@ -40,10 +40,13 @@ The owner's rule of 2026-12-25: a decision must be good for every customer of Li
    - alternative: none considered
 6. The JSON answer of a page has `Vary: Accept` and `Cache-Control: no-store`.
    - because: the client requests the address of the page as JSON, and Back then shows this answer from the cache
-7. The second record gets the photo of the first one (A2 of the short page). I propose to repair this in M5f, with [the rule for files](m5.md#m5f-files-over-http). The owner approved it for M5a, so the owner decides.
+7. The second record gets the photo of the first one (A2 of the short page). The repair moves to M5f, with [the rule for files](m5.md#m5f-files-over-http). The owner approved it for M5a first, and agreed to the move on 2026-12-25.
    - because: M5f sends files over HTTP. The parts for a new connection, for the wait of a submit and for a page without a WebSocket would then be built two times. All of M5 comes out together, so no customer gets the repair later
    - Four repairs stay in M5a, because they are correct with each rule:
-     - An update that changes an attribute of a file input keeps its file. Today, `aria-invalid` or a class empties it, also in a usual form
+     - An update that changes only the look of a file input keeps its file: `class`, `style`, `disabled`, `aria-invalid` or `aria-describedby`. Today, each change empties it, also in a usual form
+     - If a different attribute of the input changes, or the `id`, `name`, `action`, buttons or hidden fields of its form, the input is empty as today. An attack put the file of record 1 into record 2 with the first version, which kept the file after each change
+     - One case is worse than today: only the look changes, and nothing in the form names the new record. Then the file stays. The client cannot know it. An `id` with the record on the input repairs it, and the rule of M5f ends this case
+     - A file that core refused, or that did not arrive, goes out of the input. Otherwise the browser reports no change when the user selects the same file again. M5f decides this again, because its proposal keeps such a file
      - An input without a name has `lvt-upload` as its key. Today, an error text in front of it replaces the input, and the file is gone
      - A submit finds each input of its form, also one with `form="..."` outside it
      - In the mode Proxied, a submit during an upload does not start the upload a second time. Today, `OnUpload` runs two times for one file
@@ -117,7 +120,9 @@ Phase C
 Phase D
 
 - [ ] `/simplify` on the diff.
-- [ ] In Chrome: a refused form sets `aria-invalid` and a class on its file input. The input keeps its file, with and without `lvt-upload`. It fails before the change.
+- [ ] In Chrome: a refused form sets `aria-invalid` and a class on its file input. The input keeps its file, with and without `lvt-upload`. It fails before the change. With `lvt-upload`, this is the time before the upload is complete. After it, the input is empty as today, until M5f.
+- [ ] In Chrome: the file of record 1 does not go into record 2, if the update changes the form or the input. The same file can be selected again after a refusal.
+- [ ] An update of a list with one file input in each row is not slower than before the change.
 - [ ] In Chrome: an input with `lvt-upload` and no name keeps its file when an error text comes in front of it. It fails before the change.
 - [ ] A submit sends a file from an input with `form="..."` outside the form, and starts its upload with `AutoUpload: false`.
 - [ ] Proxied: a submit during the upload runs `OnUpload` one time.

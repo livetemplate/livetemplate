@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"html"
 	"io"
-	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -241,35 +240,14 @@ func TestDirectAddressOnOtherServer(t *testing.T) {
 				t.Errorf("List gives the addresses as sessions: %s", got)
 			}
 
-			logged := captureLog(t)
+			logged := captureSlog(t)
 			alone := addressServer(t).URL
 			wantRefused(t, p.complete(alone, "doc", address), address)
-			if !strings.Contains(logged(), "SessionStore") {
-				t.Errorf("the log does not name the SessionStore: %s", logged())
+			if !strings.Contains(logged.String(), "must share one SessionStore") {
+				t.Errorf("the log does not name the SessionStore: %s", logged.String())
 			}
 		})
 	}
-}
-
-func captureLog(t *testing.T) func() string {
-	t.Helper()
-	var mu sync.Mutex
-	var buf bytes.Buffer
-	old := slog.Default()
-	slog.SetDefault(slog.New(slog.NewTextHandler(lockedWriter{&mu, &buf}, nil)))
-	t.Cleanup(func() { slog.SetDefault(old) })
-	return func() string { mu.Lock(); defer mu.Unlock(); return buf.String() }
-}
-
-type lockedWriter struct {
-	mu *sync.Mutex
-	w  io.Writer
-}
-
-func (l lockedWriter) Write(b []byte) (int, error) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return l.w.Write(b)
 }
 
 // badStore is a store that cannot keep the addresses.
@@ -303,7 +281,7 @@ func TestDirectUploadNeedsAStoreThatKeepsIt(t *testing.T) {
 			memory := NewMemorySessionStore()
 			t.Cleanup(memory.Close)
 			bad.SessionStore = memory
-			logged := captureLog(t)
+			logged := captureSlog(t)
 			url := addressServer(t, WithSessionStore(bad)).URL
 			p := newPerson(t, url)
 			e := p.start(url, "a.txt")[0]
@@ -313,8 +291,8 @@ func TestDirectUploadNeedsAStoreThatKeepsIt(t *testing.T) {
 			if strings.Contains(e.Error, "disk full") {
 				t.Errorf("the browser got the error of the store: %s", e.Error)
 			}
-			if !strings.Contains(logged(), "SessionStore") {
-				t.Errorf("the log does not name the SessionStore: %s", logged())
+			if !strings.Contains(logged.String(), directStoreFailed) {
+				t.Errorf("the log does not name the SessionStore: %s", logged.String())
 			}
 
 			// Over a WebSocket the connection knows the address, so the upload works.

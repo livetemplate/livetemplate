@@ -84,7 +84,7 @@ func postUpload(t *testing.T, url, phase, body string, cookies []*http.Cookie) *
 
 // TestDirectUpload_CompleteOverHTTP is the #448 regression: with the WebSocket
 // disabled, Direct's upload_start presigns over HTTP and upload_complete
-// reconstructs the entry from client-asserted metadata so upload_<field>_complete
+// finds the file in the SessionStore so upload_<field>_complete
 // runs and GetCompletedUploads returns the ExternalRef.
 func TestDirectUpload_CompleteOverHTTP(t *testing.T) {
 	ctrl := &directController{}
@@ -149,10 +149,9 @@ func TestDirectUpload_CompleteOverHTTP(t *testing.T) {
 	}
 }
 
-// TestDirectUpload_CompleteOverHTTP_RejectsBadMetadata verifies a client-asserted
-// entry that violates the field config (wrong type) is not recorded as completed
-// — the ref is not trusted into state.
-func TestDirectUpload_CompleteOverHTTP_RejectsBadMetadata(t *testing.T) {
+// TestDirectUpload_CompleteOverHTTP_RejectsUnknownFile verifies a file that no
+// upload_start named is a field error, and is not recorded as completed.
+func TestDirectUpload_CompleteOverHTTP_RejectsUnknownFile(t *testing.T) {
 	ctrl := &directController{}
 	server, cookies := newDirectServer(t, ctrl)
 
@@ -165,7 +164,7 @@ func TestDirectUpload_CompleteOverHTTP_RejectsBadMetadata(t *testing.T) {
 		t.Fatalf("status = %d, want 200 (field error, not transport error); body=%s", resp.StatusCode, body)
 	}
 	if ctrl.savedRef != "" {
-		t.Errorf("rejected metadata must not be recorded as completed, but ref %q was read", ctrl.savedRef)
+		t.Errorf("an unknown file must not be recorded as completed, but ref %q was read", ctrl.savedRef)
 	}
 }
 
