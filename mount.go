@@ -3444,11 +3444,9 @@ func (h *liveHandler) handleUploadStart(ctx context.Context, rawData []byte, sta
 	}
 	// A new choice of files replaces the ones that failed.
 	hadFailed := false
-	if registry, ok := uploadRegistry.(*upload.Registry); ok {
-		if startMsg, err := upload.ParseUploadStartMessage(rawData); err == nil {
-			if u := registry.GetAllUploads()[startMsg.UploadName]; u != nil {
-				hadFailed = u.RemoveFailed()
-			}
+	if startMsg, err := upload.ParseUploadStartMessage(rawData); err == nil {
+		if u, err := findUpload(uploadRegistry, startMsg.UploadName); err == nil {
+			hadFailed = u.RemoveFailed()
 		}
 	}
 
@@ -3869,21 +3867,9 @@ func (h *liveHandler) handleUploadComplete(ctx context.Context, rawData []byte, 
 		return fmt.Errorf("invalid upload_complete message: %w", err)
 	}
 
-	// Type assert to get concrete Registry type
-	registry, ok := uploadRegistry.(*upload.Registry)
-	if !ok {
-		return fmt.Errorf("invalid upload registry type")
-	}
-
-	// Get upload object
-	uploadObj := registry.GetUpload(completeMsg.UploadName)
-	if uploadObj == nil {
-		return fmt.Errorf("upload %q not found", completeMsg.UploadName)
-	}
-
-	uploadInstance, ok := uploadObj.(*upload.Upload)
-	if !ok {
-		return fmt.Errorf("invalid upload object type")
+	uploadInstance, err := findUpload(uploadRegistry, completeMsg.UploadName)
+	if err != nil {
+		return err
 	}
 
 	tr := newTrace(h.config.Template, "websocket", "Upload")

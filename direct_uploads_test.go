@@ -18,15 +18,18 @@ func directHandler(t *testing.T) (*liveHandler, *MemorySessionStore) {
 	return &liveHandler{config: mountConfig{SessionStore: memory}}, memory
 }
 
+// giveNumbered gives the session "me" the addresses first to first+count-1.
+func giveNumbered(ctx context.Context, h *liveHandler, first, count int) error {
+	files := make([]*UploadEntry, count)
+	for i := range files {
+		files[i] = &UploadEntry{ID: "id", ClientName: "a.txt", ExternalRef: fmt.Sprint("https://b.example/", first+i)}
+	}
+	return h.giveDirect(ctx, "me", "doc", files)
+}
+
 func TestDirectAddressesHaveALimit(t *testing.T) {
 	h, memory := directHandler(t)
-	give := func(first, count int) error {
-		var files []*UploadEntry
-		for i := range count {
-			files = append(files, &UploadEntry{ID: "id", ClientName: "a.txt", ExternalRef: fmt.Sprint("https://b.example/", first+i)})
-		}
-		return h.giveDirect(t.Context(), "me", "doc", files)
-	}
+	give := func(first, count int) error { return giveNumbered(t.Context(), h, first, count) }
 	known := func(i int) bool {
 		file, err := h.directUpload(t.Context(), directFileKey("me", "doc", fmt.Sprint("https://b.example/", i), "a.txt", 0))
 		if err != nil {
@@ -84,21 +87,14 @@ func TestNoUploadWaitsForOldAddresses(t *testing.T) {
 	h, memory := directHandler(t)
 	store := &slowDeleteStore{SessionStore: memory}
 	h.config.SessionStore = store
-	give := func(ctx context.Context, from, count int) error {
-		var files []*UploadEntry
-		for i := range count {
-			files = append(files, &UploadEntry{ID: "id", ExternalRef: fmt.Sprint("https://b.example/", from+i)})
-		}
-		return h.giveDirect(ctx, "me", "doc", files)
-	}
-	if err := give(t.Context(), 0, maxDirectFiles); err != nil {
+	if err := giveNumbered(t.Context(), h, 0, maxDirectFiles); err != nil {
 		t.Fatal(err)
 	}
 	ctx, leave := context.WithCancel(t.Context())
 	other := make(chan error, 1)
 	store.during = func() {
 		leave() // the browser is gone, but the old addresses still go
-		go func() { other <- give(t.Context(), 5000, 1) }()
+		go func() { other <- giveNumbered(t.Context(), h, 5000, 1) }()
 		select {
 		case err := <-other:
 			other <- err
@@ -106,7 +102,7 @@ func TestNoUploadWaitsForOldAddresses(t *testing.T) {
 			t.Error("a start with the same lock waits for the Delete of the store")
 		}
 	}
-	if err := give(ctx, 2000, 10); err != nil {
+	if err := giveNumbered(ctx, h, 2000, 10); err != nil {
 		t.Fatal(err)
 	}
 	if err := <-other; err != nil {
@@ -206,7 +202,7 @@ func TestDirectUploadsWithOneAddress(t *testing.T) {
 
 // One message can name many files that the server does not know.
 func TestDirectUploadRefusesManyFilesOnce(t *testing.T) {
-	logged := captureLog(t)
+	logged := captureSlog(t)
 	url := addressServer(t).URL
 	p := newPerson(t, url)
 	complete := func(count int, more ...string) string {
@@ -218,8 +214,8 @@ func TestDirectUploadRefusesManyFilesOnce(t *testing.T) {
 	if !strings.Contains(answer, "1 files [doc a.txt application/octet-stream 5 "+address+"]") || strings.Count(answer, refusedAddress) != 3 {
 		t.Errorf("want the known file and one error: %.500s", answer)
 	}
-	if n := strings.Count(logged(), "level=WARN"); n != 1 || !strings.Contains(logged(), "files=900") {
-		t.Errorf("%d warnings, want one with the count: %.500s", n, logged())
+	if n := strings.Count(logged.String(), "level=WARN"); n != 1 || !strings.Contains(logged.String(), "files=900") {
+		t.Errorf("%d warnings, want one with the count: %.500s", n, logged.String())
 	}
 	if answer := complete(maxDirectFiles + 1); !strings.Contains(answer, "too many files") {
 		t.Errorf("more files than the server keeps: %.300s", answer)
