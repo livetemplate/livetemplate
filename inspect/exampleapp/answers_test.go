@@ -123,7 +123,7 @@ func TestAnswersMatchRecording(t *testing.T) {
 		for rule, fn := range map[string]string{
 			"l1": "removeRows",
 			"l4": "orderRows",
-			"v4": "applyDifferentialOpsToRange",
+			"v4": "mergeList",
 		} {
 			if d := find(r, rule); !d.Applied || d.Code.Func != fn {
 				t.Errorf("update 4: %s does not apply at %s: %+v", rule, fn, d)
@@ -238,7 +238,9 @@ func checkDecisions(t *testing.T, cat inspect.Catalogue, r inspect.Record, s Ste
 	tree, ops := changes(t, s)
 	places := map[string][]string{}
 	for id, d := range decisions(r) {
-		places[id] = append(places[id], d.At)
+		if !strings.Contains(d.At, "[") {
+			places[id] = append(places[id], d.At)
+		}
 	}
 	var all, sent []string
 	for _, slot := range *r.Slots.Value {
@@ -253,6 +255,9 @@ func checkDecisions(t *testing.T, cat inspect.Catalogue, r inspect.Record, s Ste
 	compared := all
 	if find(r, "c0").Applied {
 		compared = []string{"Page"}
+	}
+	if find(r, "u3").At == "Page" { // a message with the page in full
+		sent = []string{"Page"}
 	}
 	for id, want := range map[string][]string{"c": compared, "u": sent, "w": all} {
 		if !slices.Equal(places[id], want) {
@@ -815,7 +820,7 @@ func TestRulesReached(t *testing.T) {
 		}
 	}
 	t.Logf("%d of %d rules", len(reached), total)
-	if len(reached) != 45 || total != 112 {
-		t.Errorf("the five updates get to %d of %d rules, want 45 of 112", len(reached), total)
+	if len(reached) != 45 || total != 111 {
+		t.Errorf("the five updates get to %d of %d rules, want 45 of 111", len(reached), total)
 	}
 }

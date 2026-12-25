@@ -43,6 +43,7 @@ import (
 func WithInspect(rec *inspect.Recorder) Option {
 	if rec != nil {
 		rec.SetCompare(samePage)
+		rec.SetCompareTrees(sameTree)
 	}
 	return func(c *Config) {
 		c.Inspect = rec

@@ -189,6 +189,39 @@ func TestFaultInTheBrowser(t *testing.T) {
 	contains(t, openPage(t, ctx, s, fmt.Sprintf("%s#u%d", live.base, id), "#why h2", 1280, 800), "The fault is in the browser.", "The checks of the server passed.")
 }
 
+// TestMergeFaultInTheBrowser: a slot of the browser copy is wrong. The check of Merge
+// finds it, and no check before it.
+func TestMergeFaultInTheBrowser(t *testing.T) {
+	saved, err := exampleapp.Saved()
+	if err != nil {
+		t.Fatal(err)
+	}
+	info, log := inspect.Info{Catalogue: saved["example"].Catalogue}, &syncBuffer{}
+	rec := inspect.NewRecorder(info, nil)
+	rec.Log(log, false)
+	const page = `<!DOCTYPE html><html><head><title>W</title></head><body><p>{{.Word}}</p><i>{{len .Word}}</i><button name="next">Next</button><script src="/client.js"></script></body></html>`
+	ctx, s := startTab(t, log.String)
+	if err := chromedp.Run(ctx, chromedp.Navigate(serveApp(t, clientBundle(t), page, wordCtrl{}, &wordState{Word: "worded"}, lt.WithInspect(rec))), chromedp.WaitVisible("button")); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, ctx, "the client", `!!window.liveTemplateClient&&liveTemplateClient.isReady()&&liveTemplateClient.messageCount>0`)
+	if err := chromedp.Run(ctx, chromedp.Evaluate(`{const r=liveTemplateClient.treeRenderer;r.keep({...r.tree,1:"7"})}`, nil), chromedp.Click("button")); err != nil {
+		t.Fatal(err)
+	}
+	r := recordsOf(t, rec, 2)[1]
+	if f := r.Fault.Value; verdict(r) != inspect.VerdictWrong || f == nil || f.Stage != "merge" {
+		t.Errorf("the update is %q with the fault %+v, want wrong at merge", verdict(r), f)
+	}
+	for id, ok := range map[string]bool{"diff": true, "encode": true, "merge": false} {
+		if c := r.Stages[id].Check.Value; c == nil || c.OK != ok || !ok && c.At != "1" {
+			t.Errorf("the check of %s is %+v", id, c)
+		}
+	}
+	live := startLive(t)
+	id := live.restart(info, nil).Add(r)
+	contains(t, openPage(t, ctx, s, fmt.Sprintf("%s#u%d-merge", live.base, id), "#sheet h2", 1280, 800), "The fault starts at Merge.")
+}
+
 func sameJSON(t *testing.T, a, b json.RawMessage) bool {
 	t.Helper()
 	var x, y any

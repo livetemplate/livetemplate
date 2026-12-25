@@ -19,18 +19,18 @@ import (
 // *build.TreeNode, or the map that JSON gives for it.
 
 // Decode reads a message again: the tree with its static HTML back in each place,
-// and the title.
-func Decode(message []byte) (tree map[string]any, title *string, err error) {
+// and what changes outside the live part.
+func Decode(message []byte) (tree map[string]any, outside Outside, err error) {
 	var m struct {
-		Tree  map[string]any
-		Title *string
+		Tree map[string]any
+		Outside
 	}
 	if err := json.Unmarshal(message, &m); err != nil {
-		return nil, nil, err
+		return nil, Outside{}, err
 	}
 	table, _ := m.Tree["S"].([]any)
 	delete(m.Tree, "S")
-	return m.Tree, m.Title, putStatics(m.Tree, table)
+	return m.Tree, m.Outside, putStatics(m.Tree, table)
 }
 
 func putStatics(v any, table []any) error {
@@ -120,7 +120,7 @@ func apply(old, change any, at string) (any, error) {
 	}
 	part, ok := fields(change)
 	if !ok || part["s"] != nil || part["d"] != nil {
-		return change, nil // a text, or a part with its HTML
+		return change, inFull(change, at) // a text, or a part with its HTML
 	}
 	was, ok := fields(old)
 	if !ok || was["d"] != nil {
@@ -138,6 +138,35 @@ func apply(old, change any, at string) (any, error) {
 		next[k] = value
 	}
 	return next, nil
+}
+
+// inFull gives an error when a part that comes in full has changes of a list: there
+// is no list that they change.
+func inFull(v any, at string) error {
+	m, ok := v.(map[string]any)
+	if !ok {
+		if _, ok := v.([]any); ok {
+			return misfit(at, "the message has changes of a list in a part that comes in full")
+		}
+		return nil
+	}
+	for k, v := range m {
+		switch k {
+		case "s", "m":
+		case "d":
+			rows, _ := v.([]any)
+			for _, r := range rows {
+				if err := inFull(r, at); err != nil {
+					return err
+				}
+			}
+		default:
+			if err := inFull(v, at); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 func rowAt(at, key string) string { return at + keys.Step(key) }
@@ -234,6 +263,9 @@ func applyOps(old any, ops []any, at string) (any, error) {
 			case len(op) < 3:
 				return nil, opError(name, misfit(at, "the operation %q has no row", name))
 			case name == "i":
+				if err := inFull(op[2], at); err != nil {
+					return nil, opError(name, err)
+				}
 				put(i+1, op[2])
 			default:
 				row, err := apply(rows[i], op[2], rowAt(at, names[i]))
@@ -246,6 +278,11 @@ func applyOps(old any, ops []any, at string) (any, error) {
 			added, ok := op[1].([]any)
 			if !ok {
 				return nil, opError(name, misfit(at, "the operation %q has no rows", name))
+			}
+			for _, r := range added {
+				if err := inFull(r, at); err != nil {
+					return nil, opError(name, err)
+				}
 			}
 			if len(op) > 2 {
 				next["s"] = op[2]

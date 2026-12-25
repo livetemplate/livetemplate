@@ -23,7 +23,7 @@ import (
 // after the update, so the checks need no lock.
 type checked struct {
 	old, new, changes *treeNode
-	title             *string
+	outside           send.Outside
 	fault             *atomic.Uint64 // see Page
 	before, ended     chan struct{}  // closed when the checks of the last and of this update end
 }
@@ -100,11 +100,10 @@ func (tr *updateTrace) checks() {
 	shown, err := send.Apply(c.old, c.changes)
 	ofDiff, d := checkOf(shown, c.new, err)
 
-	tree, title, err := send.Decode(tr.message)
+	tree, outside, err := send.Decode(tr.message)
 	ofEncode, e := checkOf(tree, c.changes, err)
 	if ofEncode.OK {
-		if e = send.Same(text(title), text(c.title)); e != nil {
-			e.Kind = "title"
+		if e = sameOutside(outside, c.outside); e != nil {
 			ofEncode = failedCheck(e)
 		}
 	}
@@ -135,6 +134,35 @@ func (tr *updateTrace) checks() {
 	})
 }
 
+// sameOutside compares what two updates change outside the live part.
+func sameOutside(got, want send.Outside) *send.Difference {
+	if d := send.Same(text(got.Title), text(want.Title)); d != nil {
+		d.Kind = "title"
+		return d
+	}
+	if d := send.Same(linesOf(got.Tags), linesOf(want.Tags)); d != nil {
+		d.Kind = "tags"
+		return d
+	}
+	return nil
+}
+
+func linesOf(tags send.Tags) string {
+	var lines []string
+	for tag, attributes := range tags {
+		lines = append(lines, "<"+tag+">")
+		for name, value := range attributes {
+			line := "<" + tag + "> without " + name
+			if value != nil {
+				line = "<" + tag + "> " + name + "=" + *value
+			}
+			lines = append(lines, line)
+		}
+	}
+	slices.Sort(lines)
+	return strings.Join(lines, "\n")
+}
+
 func text(s *string) any {
 	if s == nil {
 		return nil
@@ -160,6 +188,17 @@ func checkOf(got, want any, err error) (inspect.Check, *send.Difference) {
 		return inspect.Check{OK: true}, nil
 	}
 	return failedCheck(d), d
+}
+
+// sameTree is the check of Merge: got is the tree in the browser.
+func sameTree(got, want json.RawMessage) inspect.Check {
+	var g, w map[string]any
+	err := errors.New("the tree of the browser is much larger than the tree of the server")
+	if len(got) <= 2*len(want)+10_000 { // small parts need 50 times their size in memory
+		err = errors.Join(json.Unmarshal(got, &g), json.Unmarshal(want, &w))
+	}
+	check, _ := checkOf(g, w, err)
+	return check
 }
 
 func failedCheck(d *send.Difference) inspect.Check {

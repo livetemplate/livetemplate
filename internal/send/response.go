@@ -6,6 +6,15 @@ package send
 // older server cannot read it.
 const Wire = 4
 
+// Outside is what an update changes outside the live part of the page.
+type Outside struct {
+	Title *string // nil if it did not change
+	Tags  Tags
+}
+
+// Tags has attributes by the name of the tag.
+type Tags map[string]map[string]*string
+
 // UpdateResponse is the form of a message to the client. [Encode] writes its
 // fields by hand, so a new field needs a line there too.
 type UpdateResponse struct {
@@ -15,6 +24,10 @@ type UpdateResponse struct {
 	// template actions renders differently from the last one this session
 	// sent. The client assigns it to document.title.
 	Title *string `json:"title,omitempty"`
+	// Tags has the attributes of <html> and <body> that changed, for a tag that
+	// holds a template action. nil removes an attribute. With a full tree, it has
+	// all attributes of such a tag.
+	Tags Tags `json:"tags,omitempty"`
 	// Wire is [Wire] in each message with a full tree.
 	Wire int `json:"wire,omitempty"`
 	// Number is the number of the update, only with WithInspect. The client

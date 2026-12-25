@@ -4,8 +4,11 @@ import (
 	"bytes"
 	"fmt"
 	"html/template"
+	"reflect"
 	"strings"
 	"testing"
+
+	"golang.org/x/net/html"
 )
 
 // liveRow is one page of TestEscapeParityLive. body is the part of page that
@@ -164,6 +167,48 @@ func TestEscapeParityLive(t *testing.T) {
 			if got := wireHTML(t, tree); got != want {
 				t.Errorf("%s update with %T %q\n page:   %s\n client: %s", row.name, v, fmt.Sprint(v), want, got)
 			}
+		}
+	}
+}
+
+// TestEscapeParityLiveTags: the attributes of <html> and <body> in a message are
+// those that the browser reads on the first page.
+func TestEscapeParityLiveTags(t *testing.T) {
+	const page = `<!DOCTYPE html><html lang="{{.V}}" data-a='{{.V}}' data-b={{.V}}><head></head><body {{.V}} onload="f({{.V}})" style="color: {{.V}}" title="&amp;{{.V}}"><p>x</p></body></html>`
+	master := newLiveTemplate(t, page)
+	for _, v := range append([]any{`a"b&amp;c`}, liveValues...) {
+		doc, err := html.Parse(strings.NewReader(stdlibPage(t, page, liveData(v))))
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := map[string]map[string]string{}
+		for n := range doc.Descendants() {
+			if n.Data == "html" || n.Data == "body" {
+				want[n.Data] = map[string]string{}
+				for _, a := range n.Attr {
+					want[n.Data][a.Key] = a.Val
+				}
+			}
+		}
+		update := master.NewPage()
+		got := map[string]map[string]string{"html": {}, "body": {}}
+		for _, v := range []any{"ok", v} {
+			message, err := sendTo(update, liveData(v))
+			if err != nil {
+				t.Fatal(err)
+			}
+			for tag, attributes := range message.Tags {
+				for name, value := range attributes {
+					if value == nil {
+						delete(got[tag], name)
+					} else {
+						got[tag][name] = *value
+					}
+				}
+			}
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("%T %q\n page:   %q\n client: %q", v, fmt.Sprint(v), want, got)
 		}
 	}
 }

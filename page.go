@@ -1,9 +1,7 @@
 package livetemplate
 
 import (
-	"html"
 	"io"
-	"strings"
 	"sync/atomic"
 	"time"
 
@@ -25,11 +23,12 @@ type Page struct {
 	pending  bool // an Async call still runs, see .lvt.Pending
 
 	copy  *treeNode // the tree that the browser shows; nil before the first update
-	title *string   // the title that the browser shows; nil before the first update
+	title *string   // the title that the browser shows; nil if it never changes
+	tags  pageTags  // the attributes of <html> and <body> that the server gave
 
-	full  *treeNode     // WithInspect only: copy with all its rows
-	fault atomic.Uint64 // WithInspect only: the first update that the server sent wrong, or 0
-	ended chan struct{} // WithInspect only: closed when the checks of the last update end
+	full  *treeNode      // WithInspect only: copy with all its rows
+	fault *atomic.Uint64 // WithInspect only: the first update that the server sent wrong since the last full page, or 0
+	ended chan struct{}  // WithInspect only: closed when the checks of the last update end
 }
 
 // NewPage makes the Page of one more browser. All pages of a template share its
@@ -77,6 +76,12 @@ func (p *Page) update(state any, messages map[string]string, reply *ResponseMeta
 	return message, nil
 }
 
+// forget makes the next message have the full page. After it, the browser is right
+// again, so an older fault says nothing about later updates.
+func (p *Page) forget() {
+	p.copy, p.title, p.tags, p.full, p.fault = nil, nil, nil, nil, nil
+}
+
 // data is what the template reads.
 func (t *Template) data(state any, messages map[string]string, uploads uploadRegistry, pending bool) *context.Data {
 	lvt := context.NewTemplateContext(messages, t.config.DevMode)
@@ -85,7 +90,7 @@ func (t *Template) data(state any, messages map[string]string, uploads uploadReg
 	return context.NewData(state, lvt)
 }
 
-// build runs the template and makes the new tree and the new title.
+// build runs the template and makes the new tree, title and tags.
 func (p *Page) build(data *context.Data, tr *updateTrace) (parse.Output, error) {
 	m := p.template.metrics.Load()
 	start := m.Now()
@@ -103,11 +108,11 @@ func (p *Page) build(data *context.Data, tr *updateTrace) (parse.Output, error) 
 
 // changes is what the browser does not show yet.
 type changes struct {
-	tree  *treeNode
-	title *string // nil if the title is the same, or never changes
+	tree *treeNode
+	send.Outside
 }
 
-// diff compares the new tree and title with those that the browser shows.
+// diff compares the new page with the one that the browser shows.
 func (p *Page) diff(built parse.Output, tr *updateTrace) changes {
 	m := p.template.metrics.Load()
 	start := m.Now()
@@ -115,13 +120,41 @@ func (p *Page) diff(built parse.Output, tr *updateTrace) changes {
 	if m != nil && p.copy != nil {
 		m.TreeDiffed(time.Since(start))
 	}
-	if p.template.program.Title {
-		title := strings.Join(strings.Fields(html.UnescapeString(built.Title)), " ")
-		if p.title == nil || title != *p.title {
-			c.title = &title
+	if built.Title != nil && (p.title == nil || *built.Title != *p.title) {
+		c.Title = built.Title
+	}
+	c.Tags = p.tags.diff(built.Tags)
+	return c
+}
+
+// pageTags has the attributes of <html> and <body>, by tag.
+type pageTags map[string]map[string]string
+
+// diff returns the attributes that changed, and all of them for a new page. nil says
+// that an attribute goes away.
+func (old pageTags) diff(tags pageTags) send.Tags {
+	var changed send.Tags
+	for tag, attributes := range tags {
+		was := old[tag]
+		c := map[string]*string{}
+		for name, value := range attributes {
+			if v, ok := was[name]; !ok || v != value {
+				c[name] = &value
+			}
+		}
+		for name := range was {
+			if _, ok := attributes[name]; !ok {
+				c[name] = nil
+			}
+		}
+		if old == nil || len(c) > 0 {
+			if changed == nil {
+				changed = send.Tags{}
+			}
+			changed[tag] = c
 		}
 	}
-	return c
+	return changed
 }
 
 // encode writes the changes as a message.
@@ -129,7 +162,7 @@ func (p *Page) encode(c changes, reply *ResponseMetadata, tr *updateTrace) ([]by
 	if reply != nil && reply.Errors == nil {
 		reply.Errors = map[string]string{} // an app reads Object.keys(event.detail.errors)
 	}
-	message, statics, err := send.Encode(c.tree, reply, c.title, tr.number())
+	message, statics, err := send.Encode(c.tree, reply, c.Outside, tr.number())
 	if err != nil {
 		return nil, err
 	}
@@ -166,7 +199,10 @@ func (p *Page) retain(built parse.Output, c changes, tr *updateTrace) {
 		next = p.copy
 	}
 	if tr != nil {
-		tr.checked = checked{old: p.full, new: built.Tree.WithRows(), changes: c.tree.WithRows(), title: c.title, fault: &p.fault, before: p.ended, ended: make(chan struct{})}
+		if p.fault == nil {
+			p.fault = new(atomic.Uint64)
+		}
+		tr.checked = checked{old: p.full, new: built.Tree.WithRows(), changes: c.tree.WithRows(), outside: c.Outside, fault: p.fault, before: p.ended, ended: make(chan struct{})}
 		p.ended = tr.checked.ended
 		if next != p.copy {
 			p.full = tr.checked.new
@@ -177,9 +213,7 @@ func (p *Page) retain(built parse.Output, c changes, tr *updateTrace) {
 		diff.TransitionToStreamMode(next)
 		p.copy = next
 	}
-	if c.title != nil {
-		p.title = c.title
-	}
+	p.title, p.tags = built.Title, built.Tags
 }
 
 // optional returns the only value of an optional argument, or the zero value.

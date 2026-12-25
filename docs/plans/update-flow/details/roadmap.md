@@ -17,7 +17,7 @@ The owner approved this roadmap and the plans of all milestones in one review on
 | [M2](m2.md) | A readout of why an update was sent, and how large each part is | no | full | ☑ on the local branches `m2`. Phase F, land it, waits for the owner |
 | [M3a](m3a.md) | One template engine, the server stages in one function, and template errors at startup | no | full, new version of 2026-12-23 | ☑ on the local branches `m3a`. Phase G, land it, waits for the owner |
 | [M3b](m3b.md) | One reply for each action, changed values only, and the checks of Diff and Encode | yes, small | full, new version of 2026-12-24 | ☑ on the local branches `m3b`. Phase G, land it, waits for the owner |
-| [M4](m4.md), step [M4a](m4a.md) | One reader for a message, the right key for a row, and a way back after a failure | yes, small | full, new version of 2026-12-24 | ☐ |
+| [M4](m4.md), step [M4a](m4a.md) | One reader for a message, the right key for a row, and a way back after a failure | yes, small | full, new version of 2026-12-24 | ☑ on the local branches `m4a`. To land it waits for the owner |
 | [M4](m4.md), step [M4b](m4b.md) | One way to change the page, and one rule for what the user owns | yes, small | full | ☐ |
 | [M5](m5.md) | Replies, one-time messages, and one model for events and the connection | yes | brief | ☐ |
 | [M6](m6.md) | The finished visualiser: rule colours, smallest failing cases, the docs page | no | brief | ☐ |
@@ -33,7 +33,7 @@ These are the 52 lines of the [contract](m0b.md#contract). `inspect/lines.go` ho
 | M2 | 19. build: value. diff: value, rules c, rules x, rules l, rules j. retain: value, rules p, rules q. patch: value, rules y, rules z. page before. page after. correct page. verdict. sizes. update number. unchanged bytes | 0 |
 | M3a | 4. data: value, rules d. build: check. slot names | 0 |
 | M3b | 7. build: rules n, rules k. diff: check. encode: rules i, check. reason of a fault. reason of extra data | 0 |
-| M4a | 2. decode: value, rules o | 4. merge: value, rules u, rules v, check |
+| M4a | 6. decode: value, rules o. merge: value, rules u, rules v, check | 0 |
 | M4b | 0 | 5. render: value, rules w, check. patch: rules h, check |
 | M5 | 0 | 7. click: rules e, rules g. up: rules s. action: value, rules m, rules r. down: rules t |
 <!-- lines:end -->
@@ -225,7 +225,7 @@ The audit of 2026-12-24 divided M4 into [M4a](m4a.md) and [M4b](m4b.md). Their p
 | core | One row key, made once. One list of key attributes. Updates can change `<html>` and `<body>`. A warning when client and server versions do not match. The full tree when the client asks for it. A number for each action, in M4b. Mark the lines of M4 as green in the contract table. | Rule `x8`, which sends a list in a row again in full |
 | client | Decode, Merge, Render and Patch as four stages. Skip the rows that did not change. One rule for what the user owns. A switch in the test build that breaks a stage on purpose. | About 2,400 lines: the second list interpreter, the in-place row path, and features with no user |
 | lvt | Thirteen still-page tests become live ones. Tests for two components with an empty and a filled list. | The 500 ms sort guard in generated pages, and two walkers over raw JSON |
-| handcar | Page handlers that the framework starts and stops. A comment count opens its row at once. Three lists get a real `data-key`. Theme and mode on the `<body>` tag. | Up to 759 lines of handler upkeep, up to 184 lines of page repair, 3 wrappers and up to 31 fixed keys. One branch of the diff view that two kinds of row share. |
+| handcar | Page handlers that the framework starts and stops. A comment count opens its row at once. Four lists get a real `data-key`. Theme and mode on the `<body>` tag. | Up to 759 lines of handler upkeep, up to 184 lines of page repair, 3 wrappers and up to 31 fixed keys. One branch of the diff view that two kinds of row share. |
 | tinkerdown | Call the new entry, and ask for a full tree when an update could not be applied | 3 attribute names |
 | docs | Show the real stages. Measure the large table again. | About 8 caveats, and the table's push code if it is fast enough |
 

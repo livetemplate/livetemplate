@@ -991,7 +991,11 @@ eventLoop:
 			// Rate limiting check. The messages of an upload that the server
 			// accepted do not count: a dropped one would cut the file short.
 			if limiter != nil && !takeUploadMessage(rm.data, uploadRegistry) && !limiter.Allow() {
-				_ = writeRefusal(connection, "", "_rate_limit", "Too many requests. Please slow down.", nil)
+				action := ""
+				if len(rm.data) < 64 && bytes.Contains(rm.data, []byte(`"`+actionFull+`"`)) {
+					action = actionFull // the client asks again, and no form waits for it
+				}
+				_ = writeRefusal(connection, action, "_rate_limit", "Too many requests. Please slow down.", nil)
 				continue
 			}
 
@@ -1020,6 +1024,18 @@ eventLoop:
 					// so the read side unwinds the loop on its own. A dropped pong is
 					// also self-correcting — the client's next tick reconnects.
 					slog.Debug("pong write failed",
+						slog.String("component", "live_handler"),
+						slog.Any("error", err))
+				}
+				continue
+			}
+
+			if msg.Action == actionFull {
+				page.forget()
+				h.dropHTTPPage(groupID)
+				tr := newTrace(h.config.Template, "websocket", "Full page").on(connection.Serial)
+				if err := h.sendTraced(connection, connection.Reply, connSt.state, connSt.getMessages(), connSt.reply(actionFull), tr); err != nil {
+					slog.Error("Failed to send the full page",
 						slog.String("component", "live_handler"),
 						slog.Any("error", err))
 				}
@@ -1811,15 +1827,12 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 		connSt.setError(fe.Field, fe.Message)
 	}
 
-	// __navigate__ and __ping__ are WebSocket-only reserved actions. Reject early
+	// These reserved actions are only for the WebSocket. Reject early
 	// so HTTP clients get a clear "wrong transport" error instead of a confusing
 	// ErrMethodNotFound fall-through (no controller method by these names exists).
-	if msg.Action == actionNavigate {
-		http.Error(w, "action __navigate__ is only supported over WebSocket", http.StatusBadRequest)
-		return
-	}
-	if msg.Action == actionPing {
-		http.Error(w, "action __ping__ is only supported over WebSocket", http.StatusBadRequest)
+	switch msg.Action {
+	case actionNavigate, actionPing, actionFull:
+		http.Error(w, "action "+msg.Action+" is only supported over WebSocket", http.StatusBadRequest)
 		return
 	}
 
@@ -1980,7 +1993,7 @@ const pageErrorText = "An error occurred rendering the page. Please try again."
 // holds the form until its answer comes. The tree is empty and not null, because
 // the client reads it.
 func writeRefusal(conn *session.Connection, action, field, text string, tr *updateTrace) error {
-	b, _, err := send.Encode(&treeNode{}, &ResponseMetadata{Errors: map[string]string{field: text}, Action: action}, nil, 0)
+	b, _, err := send.Encode(&treeNode{}, &ResponseMetadata{Errors: map[string]string{field: text}, Action: action}, send.Outside{}, 0)
 	if err != nil {
 		return err
 	}

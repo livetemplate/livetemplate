@@ -28,6 +28,7 @@ func treeOf(text string, data any, funcs ...template.FuncMap) (*treeNode, error)
 type sent struct {
 	Tree  json.RawMessage
 	Title *string
+	Tags  map[string]map[string]*string
 }
 
 // sendTo makes the message of an update, as the live handler does.

@@ -154,7 +154,7 @@ func TestChecksNameTheRule(t *testing.T) {
 		return s
 	}
 	with := func(s state, change func(*state)) state { change(&s); return s }
-	const page = `<!DOCTYPE html><html><head><title>{{.P}}</title></head><body><ul>{{range .Rows}}<li data-key="{{.ID}}">{{.T}}</li>{{end}}</ul><p>{{.P}}</p></body></html>`
+	const page = `<!DOCTYPE html><html lang="{{.P}}"><head><title>{{.P}}</title></head><body><ul>{{range .Rows}}<li data-key="{{.ID}}">{{.T}}</li>{{end}}</ul><p>{{.P}}</p></body></html>`
 	list := func(ops ...any) func(*updateTrace) {
 		return func(tr *updateTrace) { tr.checked.changes.Dynamics = []any{ops} }
 	}
@@ -200,6 +200,7 @@ func TestChecksNameTheRule(t *testing.T) {
 		}, "diff", "l3", "add rows", "the slot of the key of the rows of 0", "0", "0", "key"},
 		{"another text in the message", rows("12"), newP, message(`"1":"new"`, `"1":"nwe"`), "encode", "", "", "", "", "1", "value"},
 		{"another title in the message", rows("12"), newP, message(`"title":"new"`, `"title":"nwe"`), "encode", "", "", "", "", "Page", "title"},
+		{"another attribute of <html>", rows("12"), newP, message(`"lang":"new"`, `"lang":"nwe"`), "encode", "", "", "", "", "Page", "tags"},
 		{"a message that is no JSON", state{}, rows("1"), message(`}`, `]`), "encode", "i2", "", "", "", "Page", "message"},
 		{"a wrong tree", rows("12"), newP, func(tr *updateTrace) {
 			s := tr.r.Stages["build"]
@@ -247,6 +248,13 @@ func TestChecksNameTheRule(t *testing.T) {
 			}
 			if r.Earlier != 0 || !after.Fault.None || after.Earlier != r.ID {
 				t.Errorf("update %d names the earlier update %d. The next one has the fault %+v and names %d", r.ID, r.Earlier, after.Fault, after.Earlier)
+			}
+			p.forget() // the browser asked for the full page
+			if err := p.Update(io.Discard, next); err != nil {
+				t.Fatal(err)
+			}
+			if full := rec.Records()[3]; full.Earlier != 0 {
+				t.Errorf("the full page names the earlier update %d", full.Earlier)
 			}
 		})
 	}
@@ -310,5 +318,20 @@ func TestChecksInOrder(t *testing.T) {
 	second, third := <-complete, <-complete
 	if second.Fault.None || third.Earlier != second.ID {
 		t.Errorf("the second record has the fault %+v, and the third one names %d", second.Fault, third.Earlier)
+	}
+}
+
+// TestSameTreeRefusesAFlood: small parts need much more memory than their text.
+func TestSameTreeRefusesAFlood(t *testing.T) {
+	flood := json.RawMessage(`{"0":[` + strings.Repeat(`{"0":0},`, 100_000) + `{}]}`)
+	allocated := testing.Benchmark(func(b *testing.B) {
+		for b.Loop() {
+			if sameTree(flood, json.RawMessage(`{"0":"a"}`)).OK {
+				b.Fatal("the trees are equal")
+			}
+		}
+	}).AllocedBytesPerOp()
+	if allocated > 100_000 {
+		t.Errorf("the check needs %d bytes", allocated)
 	}
 }

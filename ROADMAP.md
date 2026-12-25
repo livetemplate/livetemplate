@@ -22,7 +22,6 @@ Remaining documentation and metrics work from the scalability milestones (M1/M2)
 
 Deferred work from the architecture improvements — Phase 6A complete, remaining 6B/6C estimated 3-4 days:
 
-- [ ] Simplify `deepMergeTreeNodes` in the client
 - [ ] Code quality pass — remove redundant type checks, extract helpers
 - [ ] Fix E2E test isolation (chromedp tests currently excluded from CI)
 

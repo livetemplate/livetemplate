@@ -157,7 +157,7 @@ type Decision struct {
 type Check struct {
 	OK        bool
 	At        string          // the ID or the path of a slot, or empty
-	Kind      string          `json:",omitempty"` // what Got and Want are: "value", "html", "rows", "key", "form", "op", "title", "message", or empty
+	Kind      string          `json:",omitempty"` // what Got and Want are: "value", "html", "rows", "key", "form", "op", "title", "tags", "message", or empty
 	Got, Want json.RawMessage // Want is null if nothing fits
 	Follows   string          // the id of an earlier stage whose check failed
 }

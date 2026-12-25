@@ -226,6 +226,7 @@ Each phase starts with its audit, and changes this plan before the code.
 - [ ] A list with keys in `id` keeps its elements after two updates that change other rows.
 - [ ] The random test of Phase D passes, and it compares the full page after each step.
 - [ ] `TestLargeList` with 1,000 and 10,000 rows, median of 10, in turns with the client of M4a: no operation is more than 5% slower, also with a focused field in a row and after a drag. The script for a sort of 10,000 rows takes less than 1 s, and for a change beside them less than 100 ms.
+- [ ] The first removal of a row in a new page with 10,000 rows takes no longer than with the client of M3b, in balanced runs. M3b needs 55 ms and M4a 66 ms.
 - [ ] After a drag, the next update shows the rows in the sequence of the server. A row that a page script added goes, and with `lvt-guard` it stays. A class that a script gave to a row stays until the server changes the row.
 - [ ] A small page, such as the counter, is at most 5% slower than with the client of M4a, median of 10, in turns.
 - [ ] The four files of the row path are gone, and no source file has their names.

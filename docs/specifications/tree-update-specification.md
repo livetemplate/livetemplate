@@ -170,6 +170,22 @@ Rules:
 4. The value is the text the browser shows: entities are decoded and runs of whitespace become one space. A receiver assigns it to `document.title`, which never parses it as HTML.
 5. A receiver that ignores `"title"` still renders the page correctly; only the tab's title stays as it was.
 
+#### Attributes of `<html>` and `<body>`
+
+These tags are outside the live part of the page, as the title is. When one of them holds a template action, a change goes under `"tags"`:
+
+```json
+{ "tree": { "0": "Hallo" }, "tags": { "html": { "lang": "de", "dir": null } } }
+```
+
+Rules:
+1. `null` removes the attribute. The value of any other attribute is its text, with entities decoded.
+2. A message with a full tree has all attributes of each such tag, also those without an action. An attribute that is not there is then not on the page of the server. A tag without attributes is `{}`.
+3. A tag that no template action writes, and that is in no action, never goes in a message.
+4. A receiver MUST compare the attributes with those that the server gave before, and change only the difference. For `class`, it compares the single classes. So it keeps what a script on the page added.
+5. The wrapper of the first page has the attributes of these tags as JSON in `data-lvt-tags`, in the form of rule 2. A script in the `<head>` can change the tags before the receiver starts, so the receiver MUST take the first attributes of the server from there.
+6. An attribute name can be one that only an HTML parser accepts, such as `@click`.
+
 ### 2.7 Replies and Pushes
 
 `"meta"` says that the message answers something that this browser sent. A push is an update that no action of this browser caused: an action from another tab or another user, the result of `Async`, or an event of `Stream`.
@@ -178,7 +194,7 @@ Rules:
 |---|---|---|
 | First tree | full | `"success": true`, `"errors": {}`, capabilities |
 | Reply to an action or an upload | the changes | `"success"`, `"errors"` by field, `"action"` |
-| Refusal | `{}` | `"success": false`, and `"errors"` with `"_general"` and the `"action"`, or with `"_rate_limit"` and no `"action"` |
+| Refusal | `{}` | `"success": false`, and `"errors"` with `"_general"` and the `"action"`, or with `"_rate_limit"` and no `"action"` but for `__full__` |
 | Push | the changes | none |
 
 Rules:
@@ -199,6 +215,28 @@ Rules:
 1. The client sends its own number with each `__ping__`: `{"action":"__ping__","data":{"wire":4}}`.
 2. When the numbers differ, or a side sends none, the other side writes one warning: the server for each connection, the client for each page. The connection stays open.
 3. The number goes up only when an older client or an older server cannot read a changed message. A release does not change it.
+
+### 2.9 A Change That Does Not Fit
+
+A receiver MUST refuse a message that does not fit its copy of the page, and change nothing. These messages do not fit:
+1. List operations for a slot that holds no list, or in a part that comes in full.
+2. An operation with a key that names no row, or with another code than the six in this document.
+3. A new order that does not name each row one time.
+4. A change of a slot that the receiver does not have.
+
+`testdata/misfits.json` has these messages with the text of each error. The tests of core and of the client read it.
+
+The client then asks for the full page over the WebSocket:
+
+```json
+{ "action": "__full__" }
+```
+
+Rules:
+1. The server answers with the full tree, and `"meta"` has the action `__full__`. No action runs, so the state and the errors of the fields stay.
+2. The client MUST NOT apply another tree before the full one.
+3. A refusal with `"_rate_limit"` and this action means that the client asks again later. Any other answer without the full tree means that the server does not know the action, or that the template has an error. The client then asks only after the next act of the user.
+4. Over HTTP the server answers `__full__` with status 400. The client gets the page as JSON (`GET` with `Accept: application/json`).
 
 ## 3. Template Construct Specifications
 

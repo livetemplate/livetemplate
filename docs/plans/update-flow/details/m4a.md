@@ -6,16 +6,16 @@ A line is one row of the [contract](m0b.md#contract). A push is an update that n
 
 ## State
 
-Done: the audit of the brief, with trials in copies of core and the client, and a second agent that tried to refute the results (2026-12-24). The owner agreed to decisions 1, 2, 5, 6, 8, 12 and 18 on 2026-12-24. Phase A is done (2026-12-24), and Phases B and C (2026-12-25). Next: Phase D.
+Done: the audit of the brief, with trials in copies of core and the client, and a second agent that tried to refute the results (2026-12-24). The owner agreed to decisions 1, 2, 5, 6, 8, 12 and 18 on 2026-12-24. Phase A is done (2026-12-24), and Phases B, C, D, E and F (2026-12-25), but for one box of Phase F: core uses a little more memory than M3b, and `Parse` takes more time. The owner decides if this is good enough. Next: M4b. To land M4a waits for the owner.
 
 | Phase | What | Repos | Lines | Status |
 |---|---|---|---|---|
 | A | Delete what nothing uses | client, core, lvt, docs | 0 | ☑ |
 | B | One list of key attributes, and rule `x8` goes | core, client, lvt, docs | 0 | ☑ |
 | C | Decode: one function reads each message | client, core | 2 | ☑ |
-| D | Merge gives a new tree, and a failed update asks for the full tree | client, core | 4 | ☐ |
-| E | The attributes of `<html>` and `<body>` | core, client, docs | 0 | ☐ |
-| F | All suites, the speed, the docs | all | 0 | ☐ |
+| D | Merge gives a new tree, and a failed update asks for the full tree | client, core | 4 | ☑ |
+| E | The attributes of `<html>` and `<body>` | core, client, docs | 0 | ☑ |
+| F | All suites, the speed, the docs | all | 0 | ☑ but for the speed box |
 
 At the end 40 of 52 lines are green. Work is on local branches `m4a`, which start from `m3b`.
 
@@ -74,7 +74,7 @@ At the end 40 of 52 lines are green. Work is on local branches `m4a`, which star
 15. After an error in Merge, Render or Patch, the client asks for the full tree one time. Over the WebSocket it sends `__full__`. The server forgets its copies of this page, also the one for HTTP, and answers with the state that it has. This does not clear the errors of the form. Over HTTP the client makes a GET for JSON, which runs Mount as a reload does. `updateDOM` returns `ok` beside the rules that it returns since M2, so tinkerdown can ask through its own connection.
     - An answer without the full HTML counts as a failure, because an older core ignores `__full__` and sends a normal update
     - alternative: connect again | because: a new connection runs Mount and loses the fields of the state that no store has
-16. Until the full tree arrives, the client applies no other tree, because the server's copy is already ahead. Today the next update can skip the part that failed, and that part then stays old with no error. It keeps the `meta` of the failed update and of each message in between. After the full tree it uses them in their sequence, so a waiting form opens with its own result.
+16. Until the full tree arrives, the client applies no other tree, because the server's copy is already ahead. Today the next update can skip the part that failed, and that part then stays old with no error. It keeps the `meta` of the failed update and of each message in between. After the full tree it uses them in their sequence, so a waiting form opens with its own result. An answer over HTTP on a page with a WebSocket comes from another copy on the server, so the client applies its tree one more time after the full tree.
     - alternative: use each `meta` at once | because: the form would open on a page that does not show the change
 17. When the full tree fails too, the client fires `lvt:error` with the code `update_failed` on the wrapper, and opens the waiting forms with the result that the server gave. Until the next action of the user, it applies no update and does not ask again, because its tree is too old for a change. A refusal by the rate limit is no failure: the client asks again after one second.
     - alternative: load the page again | because: a page with a fault in its template would load again without end
@@ -84,7 +84,7 @@ At the end 40 of 52 lines are green. Work is on local branches `m4a`, which star
 
 **The page around the wrapper (Phase E)**
 
-18. A changed attribute of `<html>` or `<body>` goes in the message field `tags`, for example `"tags":{"html":{"lang":"de"}}`. `null` removes the attribute. A message with a full tree has all attributes that contain an action. So the client knows the old value of the server, and removes only the classes that came from it.
+18. A changed attribute of `<html>` or `<body>` goes in the message field `tags`, for example `"tags":{"html":{"lang":"de"}}`. `null` removes the attribute. A message with a full tree has all attributes of a tag that has an action. The wrapper of the first page has them too, in `data-lvt-tags`. So the client knows the old value of the server, and removes only the classes that came from it. It does not read them from the page at its start, because a script in the `<head>` can change the tags before.
     - alternative: `New` refuses an action in these tags | because: the layout of lvt and three templates of other apps have one, and handcar has its theme on an extra element because of this gap
 19. After a link to another page of the app, both tags get the attributes of the new page. The client saves the attributes when it starts, and treats these as the server's. What a script adds later stays. This is a bug of today, and Phase C repairs it also without decision 18.
     - alternative: replace all attributes | because: a theme that a script set would go away
@@ -111,7 +111,7 @@ At the end 40 of 52 lines are green. Work is on local branches `m4a`, which star
 | lvt | `e2e/attribute_registry_test.go`, `lvtpb/templates/layout.tmpl` and the other template that the warning of decision 6 names | 3, 6 |
 | docs | `content/reference/client-attributes.md`, `content/guides/progressive-complexity.md`, the pages about `data-key`, one example for decision 18 | 3, 6, 15, 18 |
 
-In M1b, tinkerdown moves 27 lists to `data-key`, removes the names of decision 3 from `vocabulary.go`, and asks for a full tree when `updateDOM` fails. handcar moves 3 lists, and other apps 15. `docs` moves 1 list in Phase B.
+In M1b, tinkerdown moves 25 lists to `data-key`, removes the names of decision 3 from `vocabulary.go`, and asks for a full tree when `updateDOM` fails. handcar moves 4 lists, and other apps 5. `docs` moves 1 list and lvt 2 in Phase B.
 
 ## Assumptions to verify before building
 
@@ -191,40 +191,69 @@ Core accepts the rules of Decode and Merge from the browser first. Otherwise `in
 
 **Acceptance**
 
-- [ ] `/simplify` on the diff.
-- [ ] After each saved update and each random update, the old tree and the message are unchanged, and an unchanged row is the same object in both trees.
-- [ ] An unknown change, and a change to a list that the client does not have, are errors of Merge. This includes list operations deeper in a part that Merge stores as sent: after Phase A they stay in the tree with no error.
-- [ ] A test flag of the client breaks Merge. The check of Merge fails, and no other check before it.
-- [ ] In a browser, over the WebSocket and over HTTP: Patch fails one time while a form waits, and a push arrives before the full tree. The page is right without a click of the user, the form opens, and `lvt:done` fires one time with the right `success`. Over the WebSocket, the state on the server keeps a field that has no `lvt:"persist"`, and the page keeps the errors of the fields. Text that the user typed in a different field stays.
-- [ ] In a browser: Patch fails one time on a row, and the next updates change only other rows. The missed row gets its new value. The test fails before the change.
-- [ ] With a core that does not know `__full__`, the page gets one `lvt:error`, and does not wait without end.
-- [ ] A template that always fails in the browser makes one request and one `lvt:error` for each action of the user, also when pushes arrive.
-- [ ] A page with a WebSocket posts a file over HTTP after a repair, and no second error comes.
-- [ ] `updateDOM` returns `ok: false` after an error and `ok: true` otherwise, and a caller that sends the full tree then gets a correct page.
-- [ ] The record of a failed update arrives at the tool, with the stage that failed.
-- [ ] Merge for 10,000 rows, median of 15 in Chrome, with the row path on: one changed, added or removed row takes less than 2 ms more than on `m3b`. A change of all rows takes less than a fifth of the time. The script of the measurement is in `e2e/inspect`.
-- [ ] In Chrome, a change beside 10,000 rows with a form in each row takes less than 1 s, median of 3. HTML with a `<noscript>` and with a custom element gives the same page as before.
-- [ ] The four lines of Merge are green.
+- [x] `/simplify` on the diff.
+- [x] After each saved update and each random update, the old tree and the message are unchanged, and an unchanged row is the same object in both trees.
+- [x] An unknown change, and a change to a list that the client does not have, are errors of Merge. This includes list operations deeper in a part that Merge stores as sent: after Phase A they stay in the tree with no error.
+- [x] A test flag of the client breaks Merge. The check of Merge fails, and no other check before it.
+- [x] In a browser, over the WebSocket and over HTTP: Patch fails one time while a form waits, and a push arrives before the full tree. The page is right without a click of the user, the form opens, and `lvt:done` fires one time with the right `success`. Over the WebSocket, the state on the server keeps a field that has no `lvt:"persist"`, and the page keeps the errors of the fields. Text that the user typed in a different field stays.
+- [x] In a browser: Patch fails one time on a row, and the next updates change only other rows. The missed row gets its new value. The test fails before the change.
+- [x] With a core that does not know `__full__`, the page gets one `lvt:error`, and does not wait without end.
+- [x] A template that always fails in the browser makes one request and one `lvt:error` for each action of the user, also when pushes arrive.
+- [x] A page with a WebSocket posts a file over HTTP after a repair, and no second error comes.
+- [x] `updateDOM` returns `ok: false` after an error and `ok: true` otherwise, and a caller that sends the full tree then gets a correct page.
+- [x] The record of a failed update arrives at the tool, with the stage that failed.
+- [x] Merge for 10,000 rows, median of 15 in Chrome, with the row path on: one changed, added or removed row takes less than 2 ms more than on `m3b`. A change of all rows takes less than a fifth of the time. The script of the measurement is in `e2e/inspect`.
+- [x] In Chrome, a change beside 10,000 rows with a form in each row takes less than 1 s, median of 3. HTML with a `<noscript>` and with a custom element gives the same page as before.
+- [x] The four lines of Merge are green.
+
+**Learn**
+
+- An answer over HTTP changes another copy on the server than the WebSocket has. The full tree of the WebSocket does not have this change, so the client keeps the answer and applies it again. A reviewer found this, not the tests of the plan.
+- Merge marked a removed row as a hole, and it read all holes as rows with one key. So it was slow for each removed row: 2,000 of 10,000 rows took 11 to 14 s. A test now counts how often Merge reads a key.
+- Merge in Chrome with 10,000 rows, for M3b and for M4a: one changed row 0.5 and 1.8 ms, one added row 1.0 and 2.6 ms, one removed row 0.5 and 1.8 ms, all rows 1,380 and 15 to 38 ms. The whole update of all rows takes 1.1 s and not 4.0 s, because the browser still reads and compares each row. M4b removes this work.
+- The first removal in a new page takes 11 ms more than with M3b, for the whole update of 10,000 rows. Four runs in turns gave 56 and 55 ms for M3b, and 67 and 66 ms for M4a. Each later removal takes 10 and 11 ms. A profile shows no function of Merge in this difference. M4b replaces the code that changes the page, so M4b measures this again.
+- The parts of an upload are actions of the client, and not acts of the user. They opened the way for a new request each time, so a page that always fails sent one request for each part.
+- A check in core can end after the browser is right again. It then named an older fault for a later update. The page now has a new place for the fault after each full tree.
+- Core compares the tree of the browser only if it is not much larger than its own, because a small message can stand for a large tree.
 
 ### Phase E: the attributes of the page
 
 **Acceptance**
 
-- [ ] `/simplify` on the diff.
-- [ ] In a browser, an action changes `lang` of `<html>` and `data-theme` of `<body>`, removes one class of the server, and removes one attribute. A class that a script set stays.
-- [ ] A page without an action in these tags has no `tags` in its messages.
-- [ ] `TestEscapeParityLive` has these attributes: a value with a quote and an entity arrives as on the first page.
-- [ ] A planted fault in `tags` turns the check of Encode red.
+- [x] `/simplify` on the diff.
+- [x] In a browser, an action changes `lang` of `<html>` and `data-theme` of `<body>`, removes one class of the server, and removes one attribute. A class that a script set stays.
+- [x] A page without an action in these tags has no `tags` in its messages.
+- [x] `TestEscapeParityLiveTags` has these attributes: a value with a quote and an entity arrives as on the first page.
+- [x] A planted fault in `tags` turns the check of Encode red.
+
+**Learn**
+
+- A script in the `<head>` runs before the client. The client took a class of this script for a class of the server, and the first update removed it. So the server now writes on the wrapper what it gave.
+- One action can hold more than one tag, for example `{{template "head" .}}` with `<html>`, `<title>` and `<body>` in it. A mark thus has a list of tags, and the live title works in these templates too.
+- A record of a page needs the tags of each message. Otherwise the check of Encode compares two pages with one of them missing.
 
 ### Phase F: end
 
 **Acceptance**
 
-- [ ] All suites of core, client, lvt, lvtpb and docs pass on the final code, with the tool's own Chrome suite.
+- [x] All suites of core, client, lvt, lvtpb and docs pass on the final code, with the tool's own Chrome suite. In core only `TestRunningCopy` does not run, because it needs the running copy. In lvt and docs, the tests that need Fly.io, a real deployment, an app that you start by hand or an outside AI service do not run.
 - [ ] The benchmarks of core against M3b, six runs in turns: bytes and allocations do not grow. The time grows by less than 5%, or the difference is not significant.
-- [ ] A scan of all app templates on this computer gives the list of rows whose key changes, and the count agrees with the owner's page.
-- [ ] No "Not true today" line of the design document is left under Decode and Merge. Under Build and Diff, only the two forms of a list stay ([decision 2](#decisions)), and the text says that they stay.
-- [ ] A fresh reader of the changed docs pages answers three questions correctly: which attribute is the key of a row, what the page does after a failed update, and what `<html>` can change.
+  Not met as written. The owner decides if this is good enough. The mean time is the same, and Diff takes 9 to 47% less time in most tests, and 2% more in one.
+  - A list has one slice with its keys now. So Build uses 16 bytes more for each row, and an update of a list uses 1 to 3% more bytes.
+  - The limit for a message costs 1 allocation of about 22 bytes for each message.
+  - `Parse` takes about 20 µs (13 to 23%) and 13 KiB more for each template, because it looks for `<html>`, `<title>` and `<body>`. This happens one time, when the app starts.
+  - `GetByGroupExcept` takes 6% more time (64 ns) in 20 runs. Its code did not change.
+- [x] A scan of all app templates on this computer gives the list of rows whose key changes, and the count agrees with the owner's page. The scan found 37 lists: 25 in tinkerdown, 4 in handcar, 2 in lvt, 1 in docs and 5 in other apps. It could not read 3 pages of tinkerdown.
+- [x] No "Not true today" line of the design document is left under Decode and Merge. Under Build, only the two forms of a list stay ([decision 2](#decisions)), and the text says that they stay. Under Diff, only the line about the three functions stays ([known gaps](#known-gaps)).
+- [x] A fresh reader of the changed docs pages answers three questions correctly: which attribute is the key of a row, what the page does after a failed update, and what `<html>` can change.
+
+**Learn**
+
+- In the tests that send without a pause, more connections close as too slow: 120 and not 25 in `ConcurrentSend`. The cause is that `Send` is about 25% faster since the repair for uploads, so a queue of the same size is full sooner. A trial with the old `select` gave the old numbers. Fewer messages were lost than before.
+- The browser suite of `lvtpb` builds the `lvt` program in a second step. That step used the released core, and the pages used the released client. A run for a milestone must give both to each build.
+- `go test` without `-v` prints no skipped test. A run with `-v` found two: one browser test of docs needs a second setting, and one test of lvt always skipped, because it never made the Go code of the queries. Both run now.
+- A program from a worktree has the commit of the main checkout in it, because Go looks for a `.git` folder. In a copy outside of the repository it has none.
+- A new reader answered the three questions, but had to guess what happens to text in a field after a failed update. The page now has a section for this.
 
 ## Constraints
 
@@ -236,9 +265,10 @@ Core accepts the rules of Decode and Merge from the browser first. Otherwise `in
 
 ## Known gaps
 
+- Three functions of Diff answer the question if the browser needs the static HTML again, one for each form of a value. The design wants one function. The owner agreed on 2026-12-24 that they stay, because no bug comes from this. An own type for the record and for the patch has no milestone.
 - Text in a field can still go away when an update replaces its element. M4b owns this.
 - The number arrives with the first ping, after 20 seconds. The server does not see the version of a client that leaves before, that has no ping, or that uses HTTP. The console of the browser shows the warning at once.
-- A theme that a script in `<head>` sets before the client starts can go away after a link, because the client takes it for the server's.
+- A theme that a script in `<head>` sets before the client starts can go away after a link, because the client takes it for the server's. This is only for a page whose `<html>` and `<body>` have no action. The others name the attributes of the server in `data-lvt-tags`.
 - Two lists with `data-key` and the same values can lose an input when one of them appears before the other. This is an older fault, and the pairing of M4b must repair it. Its proof is a list of links that appears before a list of cards with inputs.
 - After `class="a{{if .B}} b"{{else}}"{{end}}`, core finds no key attribute, because the quote closes in a block. `New` writes the warning.
 - A row without an end tag goes in the wrong place when text follows the list. M4b owns this, because Render changes there.

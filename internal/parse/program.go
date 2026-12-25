@@ -8,7 +8,6 @@ import (
 	"io"
 	"maps"
 	"reflect"
-	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -24,7 +23,6 @@ import (
 // All sessions share it, and it never changes.
 type Program struct {
 	Text  string     // the page as one template, with its calls written out
-	Title bool       // updates can change the <title>
 	Rules []Decision // the rules of Compile, with Options.Record
 
 	Keyless []Keyless // the lists whose rows only seem to have a key
@@ -47,9 +45,8 @@ type typed struct {
 // page is a page that html/template can run.
 type page struct {
 	whole    *template.Template // the whole page
-	update   *template.Template // the title and the live part
-	title    bool
-	texts    map[*byte]*text // each text of the live part, by the address of its bytes
+	update   *template.Template // the tags outside the live part, and the live part
+	texts    map[*byte]*text    // each text of the live part, by the address of its bytes
 	maxDepth int
 	rule     Decision // the rule that chose the live part
 	keyless  []Keyless
@@ -74,26 +71,28 @@ const (
 type text struct {
 	mark mark
 	body *shape
+	tags []string // of closeOutside
 }
 
 type mark uint8
 
 const (
-	static     mark = iota // HTML of the page
-	openLive               // the live part starts
-	openBody               // the body of an {{if}}, {{with}} or {{else}} starts
-	openCall               // a template that calls itself starts
-	closeBody              // a body ends
-	closeCall              // a template that calls itself ends
-	noBody                 // the {{if}} or {{with}} has no body to show
-	openList               // a {{range}} starts
-	closeRow               // the row before ends, and the guards of the next one start
-	openRow                // a row starts
-	closeList              // the {{range}} ends
-	openText               // a call in an attribute, a script or a title starts: it gives one text
-	closeText              // it ends, and fills one slot
-	openTitle              // the part of the head with the <title> starts
-	closeTitle             // it ends
+	static       mark = iota // HTML of the page
+	openLive                 // the live part starts
+	openBody                 // the body of an {{if}}, {{with}} or {{else}} starts
+	openCall                 // a template that calls itself starts
+	closeBody                // a body ends
+	closeCall                // a template that calls itself ends
+	noBody                   // the {{if}} or {{with}} has no body to show
+	openList                 // a {{range}} starts
+	closeRow                 // the row before ends, and the guards of the next one start
+	openRow                  // a row starts
+	closeList                // the {{range}} ends
+	openText                 // a call in an attribute, a script or a title starts: it gives one text
+	closeText                // it ends, and fills one slot
+	openOutside              // a part with some of outsideTags starts
+	closeOutside             // it ends
+	wrapperTags              // the end of the start tag of the wrapper
 )
 
 // shape is the static HTML of one body, with one more text than slots.
@@ -146,7 +145,7 @@ func compile(name string, parts, files []Source, opts Options) (*Program, error)
 	if err != nil {
 		return nil, err
 	}
-	p.plain, p.names, p.Title, p.Keyless = page, slices.Sorted(maps.Keys(text.names)), page.title, page.keyless
+	p.plain, p.names, p.Keyless = page, slices.Sorted(maps.Keys(text.names)), page.keyless
 	if opts.Record {
 		p.Rules = append([]Decision{c.chose, page.rule}, text.calls...)
 	}
@@ -261,12 +260,14 @@ func (p *Program) compileFor(state reflect.Type, composed *composed) (*page, err
 		return pg, nil
 	}
 	m := &marker{page: pg, called: called, files: composed.files, origins: composed.origins, templates: map[string]*shape{}}
-	title := m.title(&head)
+	outside := m.outside(&head)
+	if len(outside) > 0 {
+		m.tagsOnWrapper(list, p.opts.Wrapper)
+	}
 	if _, err := m.body(&live, openLive); err != nil {
 		return nil, err
 	}
-	pg.title = len(title) > 0
-	pg.update.Tree.Root.Nodes = append(title, &live)
+	pg.update.Tree.Root.Nodes = append(outside, &live)
 	pg.keyless = m.keyless()
 	return pg, nil
 }
@@ -369,84 +370,109 @@ func (m *marker) mark(k mark, body *shape) *parse.TextNode {
 	return n
 }
 
-var titleStart, titleEnd = regexp.MustCompile(`(?i)<title`), regexp.MustCompile(`(?i)</title[^>]*>?`)
+// outside puts marks around each tag of the head that an action writes or is in,
+// if an update can change the tag: <html>, <title> and <body>. It returns the nodes
+// that an update runs to get them: these parts, and the nodes before them that set
+// a variable.
+func (m *marker) outside(head *parse.ListNode) []parse.Node {
+	var update, page []parse.Node // page is the head with the marks
+	rest := head.Nodes
+	for i, tag := range outsideTags {
+		before, part, after := cutTag(rest, tag)
+		if !slices.ContainsFunc(part, isAction) {
+			continue
+		}
+		for _, n := range before {
+			if setsVariable(n) {
+				update = append(update, n)
+			}
+		}
+		end := m.mark(closeOutside, nil)
+		for _, tag := range outsideTags[i:] { // one action can hold more than one of them
+			if _, in, _ := cutTag(part, tag); in != nil {
+				t := m.page.texts[&end.Text[0]]
+				t.tags = append(t.tags, tag)
+			}
+		}
+		part = slices.Concat([]parse.Node{m.mark(openOutside, nil)}, part, []parse.Node{end})
+		page, update, rest = slices.Concat(page, before, part), append(update, part...), after
+	}
+	head.Nodes = append(page, rest...)
+	return update
+}
 
-// title puts marks around the part of the head that holds each <title>, if it
-// has an action. It returns the nodes that an update runs to get the title: that
-// part, and the nodes before it that set a variable.
-func (m *marker) title(head *parse.ListNode) []parse.Node {
-	start, end := -1, -1
-	for i, n := range head.Nodes {
-		if start < 0 && textMatches(n, titleStart) {
-			start = i
-		}
-		if textMatches(n, titleEnd) {
-			end = i + 1
-		}
+// tagsOnWrapper cuts the start tag of the wrapper, and puts a mark before its end.
+// There the first page has the attributes of <html> and <body>. A script in the head
+// can change these tags before the client starts, so the client cannot read there
+// what the server gave.
+func (m *marker) tagsOnWrapper(page *parse.ListNode, wrapper string) {
+	at := strings.LastIndexByte(wrapper, '>')
+	if at < 0 {
+		return
 	}
-	if start < 0 || end <= start || !slices.ContainsFunc(head.Nodes[start:end], isAction) {
-		return nil
-	}
-	before, title, after := head.Nodes[:start], slices.Clone(head.Nodes[start:end]), head.Nodes[end:]
-	if t, ok := title[len(title)-1].(*parse.TextNode); ok {
-		all := titleEnd.FindAllIndex(t.Text, -1)
-		stop := all[len(all)-1][1]
-		title = addText(title[:len(title)-1], t, 0, stop)
-		after = append(addText(nil, t, stop, len(t.Text)), after...)
-	}
-	if t, ok := title[0].(*parse.TextNode); ok {
-		if at, _ := findTitle(string(t.Text)); at > 0 {
-			before = addText(slices.Clone(before), t, 0, at)
-			title = append(addText(nil, t, at, len(t.Text)), title[1:]...)
+	for i, n := range page.Nodes {
+		if t, ok := n.(*parse.TextNode); ok && strings.HasPrefix(string(t.Text), wrapper) {
+			parts := append(addText(nil, t, 0, at), m.mark(wrapperTags, nil))
+			page.Nodes = slices.Replace(page.Nodes, i, i+1, addText(parts, t, at, len(t.Text))...)
+			return
 		}
 	}
-	title = slices.Concat([]parse.Node{m.mark(openTitle, nil)}, title, []parse.Node{m.mark(closeTitle, nil)})
-	head.Nodes = slices.Concat(before, title, after)
+}
 
-	var update []parse.Node
-	for _, n := range before {
-		if setsVariable(n) {
-			update = append(update, n)
+// outsideTags are the tags outside the live part that can change, in the sequence
+// of the page.
+var outsideTags = []string{"html", "title", "body"}
+
+// cutTag cuts a list around a tag, and for <title> also around its text.
+func cutTag(list []parse.Node, tag string) (before, part, after []parse.Node) {
+	doc := document{}
+	starts := make([]int, len(list))
+	for i, n := range list {
+		starts[i] = doc.Len()
+		doc.add(n, true)
+	}
+	from, to, _, _ := findTag(doc.String(), tag)
+	if from < 0 {
+		return list, nil, nil
+	}
+	return cut(list, starts, from, to)
+}
+
+// findTag finds a tag in an HTML text. For <title> it also gives its text, and to is
+// after its end. If the page has the tag more than one time, as in the branches of an
+// action, the last one ends it, and attributes has those of all. from is -1 if there
+// is no such tag.
+func findTag(page, tag string) (from, to int, attributes []html.Attribute, text string) {
+	from = -1
+	z := html.NewTokenizer(strings.NewReader(page))
+	for start, end, first := 0, 0, -1; ; start = end {
+		kind := z.Next()
+		end += len(z.Raw())
+		switch kind {
+		case html.ErrorToken:
+			return from, to, attributes, text
+		case html.TextToken:
+			if start == first {
+				text = string(z.Text())
+			}
+		case html.StartTagToken, html.SelfClosingTagToken:
+			if t := z.Token(); t.Data == tag {
+				if from < 0 {
+					from, first = start, end
+				}
+				to, attributes = end, append(attributes, t.Attr...)
+			}
+		case html.EndTagToken:
+			if name, _ := z.TagName(); tag == "title" && string(name) == tag {
+				to = end
+			}
 		}
 	}
-	return append(update, title...)
 }
 
 func isAction(n parse.Node) bool { return n.Type() != parse.NodeText }
 
-// textMatches says that a text in n matches re.
-func textMatches(n parse.Node, re *regexp.Regexp) (found bool) {
-	visit(n, func(n parse.Node) {
-		if t, ok := n.(*parse.TextNode); ok {
-			found = found || re.Match(t.Text)
-		}
-	})
-	return found
-}
-
-// findTitle returns the position of the first <title> of an HTML text, or -1, and
-// the text in it with its entities.
-func findTitle(page string) (int, string) {
-	z := html.NewTokenizer(strings.NewReader(page))
-	for pos := 0; ; pos += len(z.Raw()) {
-		switch z.Next() {
-		case html.ErrorToken:
-			return -1, ""
-		case html.StartTagToken:
-			size := len(z.Raw())
-			if name, _ := z.TagName(); string(name) != "title" {
-				continue
-			}
-			if z.Next() != html.TextToken {
-				return pos, ""
-			}
-			return pos, page[pos+size : pos+size+len(z.Raw())]
-		}
-	}
-}
-
-// setsVariable says that a node before the <title> can change a variable that
-// the title reads.
+// setsVariable says that a node can change a variable that a later node reads.
 func setsVariable(n parse.Node) (sets bool) {
 	if a, ok := n.(*parse.ActionNode); ok {
 		return len(a.Pipe.Decl) > 0
