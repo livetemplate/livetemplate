@@ -1017,7 +1017,7 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "failed to read request body", http.StatusBadRequest)
 			return
 		}
-		response, buildErr := h.buildUploadStartResponse(body, groupID, uploadRegistry, true)
+		response, buildErr := h.buildUploadStartResponse(body, "", uploadRegistry, true)
 		if buildErr != nil {
 			http.Error(w, buildErr.Error(), http.StatusBadRequest)
 			return
@@ -1075,8 +1075,20 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 	// runs, so an upload passes the action guard before any part is read.
 	// The action's name is in a part, so the guard sees "upload" here. The
 	// action itself passes the guard again, by its own name, before it runs.
-	if strings.HasPrefix(ct, "multipart/form-data") && len(h.config.UploadConfigs) > 0 && !h.guardUpload(w, r, connectReq, userID, groupID, "upload") {
-		return
+	var uploadDir string // for the files of this request, if UploadConfig.Dir is empty
+	if strings.HasPrefix(ct, "multipart/form-data") && len(h.config.UploadConfigs) > 0 {
+		if !h.guardUpload(w, r, connectReq, userID, groupID, "upload") {
+			return
+		}
+		// A random name, and not the group ID: the browser can choose that text, and
+		// two requests of one group can run at the same time.
+		if uploadDir, err = upload.GenerateEntryID(); err != nil {
+			slog.Error("Failed to name the upload folder",
+				slog.String("component", "live_handler"),
+				slog.Any("error", err))
+			http.Error(w, "Internal server error", http.StatusInternalServerError)
+			return
+		}
 	}
 
 	// Byte-level progress: wrap the multipart body before any parsing so both the
@@ -1130,6 +1142,9 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 	var msg message
 	var streamErr error
 	if streamingRequest {
+		if h.tempFileManager != nil {
+			defer removeUploadFolder(h.tempFileManager, uploadDir)
+		}
 		streamCtx := NewContext(r.Context(), "", nil).withConnectRequest(connectReq)
 		streamCtx = streamCtx.WithUserID(userID)
 		streamCtx = streamCtx.WithGroupID(groupID)
@@ -1154,7 +1169,7 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 			// staged to disk rather than dropped (Direct/Preview carry no bytes
 			// here, so non-Volume parts are skipped inside stageVolumePart).
 			func(part *multipart.Part) error {
-				return h.stageVolumePart(part, uploadRegistry, groupID)
+				return h.stageVolumePart(part, uploadRegistry, uploadDir)
 			},
 		)
 		streamErr = serr
@@ -1177,6 +1192,17 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			r.Body = io.NopCloser(bytes.NewReader(body)) // a body that ends too early is no valid JSON
+		}
+
+		// net/http removes the files that it writes for a large form, but not if the
+		// handler has a copy of the request, as behind http.StripPrefix. If the app
+		// read the form before, its files belong to the app.
+		if r.MultipartForm == nil {
+			defer func() {
+				if r.MultipartForm != nil {
+					_ = r.MultipartForm.RemoveAll()
+				}
+			}()
 		}
 
 		// Parse message
@@ -1209,6 +1235,7 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 						slog.String("component", "live_handler"),
 						slog.Any("error", tempErr))
 				} else {
+					defer removeUploadFolder(tempMgr, uploadDir)
 					for name := range h.config.UploadConfigs {
 						u := registry.GetUpload(name)
 						if u == nil {
@@ -1218,7 +1245,7 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 						if !ok {
 							continue
 						}
-						entries, err := upload.ParseMultipartUpload(r, name, upl.Config, groupID, tempMgr)
+						entries, err := upload.ParseMultipartUpload(r, name, upl.Config, uploadDir, tempMgr)
 						if err != nil {
 							// No files for this field or parse error — not fatal
 							slog.Debug("Multipart upload parse",
@@ -2765,10 +2792,10 @@ func (h *liveHandler) reconstructHTTPUploadComplete(ctx context.Context, body []
 }
 
 // stageVolumePart writes a Volume file part that shares a streaming (Proxied)
-// request to disk — retained under Dir, or staged to the session temp dir —
+// request to disk — retained under Dir, or in the folder of the request —
 // instead of dropping it. Non-Volume parts (Direct/Preview carry no bytes here)
 // are skipped. MaxFileSize/Accept are enforced as on the WS-chunk path.
-func (h *liveHandler) stageVolumePart(part *multipart.Part, uploadRegistry uploadRegistry, sessionID string) error {
+func (h *liveHandler) stageVolumePart(part *multipart.Part, uploadRegistry uploadRegistry, uploadDir string) error {
 	field := part.FormName()
 	cfg, ok := h.requestUploadConfig(uploadRegistry, field)
 	if !ok || cfg.Mode != uploadtypes.UploadModeVolume {
@@ -2787,7 +2814,7 @@ func (h *liveHandler) stageVolumePart(part *multipart.Part, uploadRegistry uploa
 	if cfg.Dir != "" {
 		dstPath, err = upload.CreateRetainedFile(cfg.Dir, field, entryID)
 	} else if tfm, ok := h.tempFileManager.(*upload.TempFileManager); ok && tfm != nil {
-		dstPath, err = tfm.CreateTempFile(sessionID, field, entryID)
+		dstPath, err = tfm.CreateTempFile(uploadDir, field, entryID)
 	} else {
 		return &upload.ValidationError{Field: field, Message: "uploads unavailable: temp file manager not initialized"}
 	}
@@ -2907,7 +2934,7 @@ func (h *liveHandler) handleUploadStart(ctx context.Context, rawData []byte, sta
 // for the WebSocket-disabled HTTP fallback, where a Volume field's bytes arrive
 // via a later multipart POST (stageVolumePart) rather than chunks — so it must
 // not pre-create the chunk staging file, which would orphan an empty file at Dir.
-func (h *liveHandler) buildUploadStartResponse(rawData []byte, sessionID string, uploadRegistry uploadRegistry, overHTTP bool) (*upload.UploadStartResponse, error) {
+func (h *liveHandler) buildUploadStartResponse(rawData []byte, uploadDir string, uploadRegistry uploadRegistry, overHTTP bool) (*upload.UploadStartResponse, error) {
 	// Parse upload_start message from raw transport data
 	startMsg, err := upload.ParseUploadStartMessage(rawData)
 	if err != nil {
@@ -3048,13 +3075,13 @@ func (h *liveHandler) buildUploadStartResponse(rawData []byte, sessionID string,
 			} else {
 				// Create the staging file the chunk handler appends to. With Dir set
 				// the file is retained there (the app owns its lifecycle); otherwise
-				// it stages under the session temp dir and is cleaned on disconnect.
+				// it stages in the folder of the connection and is cleaned on disconnect.
 				var tempPath string
 				var err error
 				if dir := uploadInstance.Config.Dir; dir != "" {
 					tempPath, err = upload.CreateRetainedFile(dir, startMsg.UploadName, entryID)
 				} else if tfm, ok := h.tempFileManager.(*upload.TempFileManager); ok && tfm != nil {
-					tempPath, err = tfm.CreateTempFile(sessionID, startMsg.UploadName, entryID)
+					tempPath, err = tfm.CreateTempFile(uploadDir, startMsg.UploadName, entryID)
 				} else {
 					entryInfo.Error = "uploads unavailable: temp file manager not initialized"
 					break
@@ -3157,6 +3184,15 @@ func removeUploadFile(path string) {
 		slog.Warn("Failed to remove upload file",
 			slog.String("component", "upload_handler"),
 			slog.String("path", path),
+			slog.Any("error", err))
+	}
+}
+
+// removeUploadFolder removes the files of one connection or one request.
+func removeUploadFolder(files uploadTempFileManager, name string) {
+	if err := files.RemoveSession(name); err != nil {
+		slog.Warn("Failed to remove an upload folder",
+			slog.String("component", "upload_handler"),
 			slog.Any("error", err))
 	}
 }

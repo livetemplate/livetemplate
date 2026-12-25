@@ -327,7 +327,7 @@ func (s *socket) register(typedState interface{}) (uploadDir string, ok bool) {
 		s.atClose(s.h.holdTopicChannel(UserTopic(s.userID)))
 	}
 	// The uploads of a connection have their own folder, so that no other tab
-	// or page removes them. The folder of the group has files of form posts.
+	// or page removes them.
 	uploadDir, err := upload.GenerateEntryID()
 	if err != nil {
 		slog.Error("Failed to name the upload folder",
@@ -337,14 +337,8 @@ func (s *socket) register(typedState interface{}) (uploadDir string, ok bool) {
 	}
 	s.atClose(func() {
 		removeUnfinishedUploads(s.uploadRegistry)
-		if s.h.tempFileManager == nil {
-			return
-		}
-		if err := errors.Join(s.h.tempFileManager.RemoveSession(uploadDir), s.h.tempFileManager.RemoveSession(s.groupID)); err != nil {
-			slog.Warn("Failed to clean up temp files",
-				slog.String("component", "live_handler"),
-				slog.String("group_id", s.groupID),
-				slog.Any("error", err))
+		if s.h.tempFileManager != nil {
+			removeUploadFolder(s.h.tempFileManager, uploadDir)
 		}
 	})
 	slog.Debug("Registered connection",

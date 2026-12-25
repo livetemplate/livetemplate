@@ -28,10 +28,20 @@ The mode is delivered to the client per-entry, so the same markup and the same
 
 ### Volume — staged to the server's disk
 
-`Mode: UploadModeVolume` (the default) stages bytes to the server's filesystem.
-With `Dir` set the file is **retained** there and the app owns its lifecycle; with
-no `Dir` it stages to a temp dir that is cleaned up when the connection closes
-(the legacy stage-then-move pattern). Read the path from `entry.TempPath`.
+`Mode: UploadModeVolume` (the default) writes the bytes to the server's filesystem.
+Read the path from `entry.TempPath`.
+
+With `Dir`, the file stays there, and your app decides when to remove it.
+
+Without `Dir`, the file is temporary. Move it in the action that gets it, because core
+removes it:
+
+| The file came with | Core removes it |
+|---|---|
+| The WebSocket | When this connection closes |
+| A form post over HTTP | At the end of the request |
+
+An action over HTTP must not store `entry.TempPath` for a later action.
 
 ### Direct — browser uploads straight to cloud storage
 
@@ -224,7 +234,7 @@ func (c *ProfileController) SaveProfile(state ProfileState, ctx *livetemplate.Co
 
     // File uploads are available via ctx.GetCompletedUploads()
     for _, entry := range ctx.GetCompletedUploads("avatar") {
-        // entry.TempPath: server-side temporary file path
+        // entry.TempPath: the file on the server. Without Dir, move it now
         // entry.ClientName: original filename
         // entry.ClientType: MIME type
         // entry.ClientSize: file size in bytes
@@ -531,10 +541,10 @@ S3 keys are sanitized using `filepath.Base()` to extract filename only.
 
 ### Temporary File Security
 
-- Created in system temp dir with restricted permissions
-- Random entry IDs prevent guessing
+- Core writes a file without `Dir` below `.uploads/.tmp` in the working directory of the server. Do not serve this folder to browsers
+- The names of the folder and the file are random
 - A chunked file gets no more bytes than the browser announced, so `MaxFileSize` also limits the real size
-- Automatic cleanup on connection close
+- Core removes the file at the end of [its connection or its request](#volume--staged-to-the-servers-disk)
 
 ## Performance
 
@@ -604,9 +614,9 @@ Core shows this error for a Direct upload without a WebSocket, when it has no re
 
 ### Temporary Files Not Cleaned Up
 
-- When a WebSocket disconnects, core removes the temp files of its own uploads, and the files that forms of the same session posted
-- For HTTP-only mode, implement cleanup in your action handler
-- Check system temp directory permissions if files persist
+- A file with `Dir` stays until your app removes it
+- After a crash of the server, its files below `.uploads/.tmp` stay. Remove them while no server runs in this working directory
+- If core cannot remove a folder, the server log has "Failed to remove an upload folder" with the reason
 
 ### External Upload (S3) Errors
 

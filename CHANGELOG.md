@@ -33,10 +33,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`ValidateForm` refuses a text that is no number in a field with `min` or `max`.** The error is "must be a number". Before, `abc` and `1,000` passed, and `GetInt` then gave 0.
 - **`lvt-fx:` takes no trigger.** The next client removes `lvt-fx:highlight:on:click` and the other names with `:on:`. The list of attributes in the page keeps such a name whole, so that this client writes a warning for it.
 
+- **The file of a form post goes at the end of the request, if its field has no `UploadConfig.Dir`.** Before, it stayed until a tab of the same session closed. Move the file in the action that gets it, or set `Dir`. An app that stores `TempPath` for a later action must change. A file that came over the WebSocket still stays until this connection closes.
 - **A Direct upload without a WebSocket needs a `SessionStore` that keeps `[]byte` values.** Both stores of core do. Several servers need one store that they share.
 
 ### Security
 
+- **A browser cannot make core remove or write files outside `.uploads/.tmp`.** The name of the folder for uploads without `Dir` came from the session group, and a browser can choose this text in its cookie. With a changed cookie, core could write an upload into a different folder of the server. When the connection closed, core removed that folder with all that was in it. This concerns each app with an upload in the mode Volume, which is the default. Now the name of each folder is random.
 - **A browser cannot give your app an address of its own as a Direct upload.** Without a WebSocket, core took any address from the browser as `ExternalRef`. An app that opens this address on the server could read an internal page for an attacker. Now core takes only an address that it gave to this session, for this file and field, in the last 24 hours. The name, the type and the size are those of the start of the upload. A session has room for 1,000 addresses. The client does not change. An app only needs a change if its own `SessionStore` does not keep `[]byte` values, see above.
 - **`WithActionGuard` also checks the start of an upload without a WebSocket.** Before, `X-Lvt-Upload: start` got an answer from a page whose guard refuses everything, and for a Direct upload this answer has an address of your storage. The guard sees the action `upload_start`, as over a WebSocket.
 
@@ -64,6 +66,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **A browser cannot fill the memory with one message.** A message over the WebSocket or a JSON body can have 1 MiB, and `WithMaxMessageSize` changes this. Before, there was no limit. An app with its own `WSUpgrader` needs a method `SetReadLimit` on its connections.
 - **`Shutdown` also closes a WebSocket that opens at the same moment.** Before, core sent no close message to it, and `Shutdown` waited for it until its time limit. A slow sign-in or a slow network could cause this.
+- **A tab that closes removes no file of a form post that still runs.** The files of all form posts of a session shared one folder, and core removed it when a tab closed. Now each request with files has its own folder.
+- **A form post with a large file leaves no file behind.** For a form above 32 MB, `net/http` writes a file into the temporary folder of the system. Behind `http.StripPrefix`, or other middleware that copies the request, nobody removed it. A file in a field of an app without a Volume upload also stayed in `.uploads/.tmp`.
+- **An app with `Dir` works if core cannot make `.uploads`.** Each WebSocket that closed gave a panic in the log.
 - **Many small files at once get uploaded.** About 20 files at once filled the queue of the connection, and core closed it. An answer to a message of the browser now waits for room in the queue.
 - **A result of `Async` always arrives while the connection is open.** When many updates waited for one page, core dropped the result. The page then did not show it, and `{{.lvt.Pending}}` stayed true. Now the result waits for its turn.
 - **An update shows what the first page shows.** An update could show a wrong value for a method with a pointer receiver on a row, for `eq .X nil`, and for an inner variable with the name of an outer one. It showed nothing for `{{with .S}}` when all fields of the struct are zero.
