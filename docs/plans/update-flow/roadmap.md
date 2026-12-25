@@ -197,7 +197,7 @@ A key is the name of a row in a list.
 - Client: delete the code that no app uses. Show a warning when the versions do not agree. When an update fails, ask the server for the full page data.
 - Client: divide one large function into four stages. Use one method to change a list. Use one rule for the text and the selections of the user.
 - handcar: delete code that repairs the page after an update. Add a `data-key` to three lists.
-- tinkerdown: when an update fails, ask the server for the full page data. Add a `data-key` to 27 lists.
+- tinkerdown: when an update fails, ask the server for the full page data. Add a `data-key` to 25 lists.
 - lvt: test two components with empty lists and full lists. Send an update to the page in 13 browser tests. Today, these pages do not get an update.
 - Docs site: explain the one rule, and delete the warnings that it replaces.
 

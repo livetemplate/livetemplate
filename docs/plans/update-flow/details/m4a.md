@@ -6,7 +6,7 @@ A line is one row of the [contract](m0b.md#contract). A push is an update that n
 
 ## State
 
-Done: the audit of the brief, with trials in copies of core and the client, and a second agent that tried to refute the results (2026-12-24). The owner agreed to decisions 1, 2, 5, 6, 8, 12 and 18 on 2026-12-24. Phase A is done (2026-12-24), and Phases B, C, D and E (2026-12-25). Next: Phase F.
+Done: the audit of the brief, with trials in copies of core and the client, and a second agent that tried to refute the results (2026-12-24). The owner agreed to decisions 1, 2, 5, 6, 8, 12 and 18 on 2026-12-24. Phase A is done (2026-12-24), and Phases B, C, D, E and F (2026-12-25), but for one box of Phase F: core uses a little more memory than M3b, and the owner decides if this is good enough. Next: M4b. To land M4a waits for the owner.
 
 | Phase | What | Repos | Lines | Status |
 |---|---|---|---|---|
@@ -15,7 +15,7 @@ Done: the audit of the brief, with trials in copies of core and the client, and 
 | C | Decode: one function reads each message | client, core | 2 | ☑ |
 | D | Merge gives a new tree, and a failed update asks for the full tree | client, core | 4 | ☑ |
 | E | The attributes of `<html>` and `<body>` | core, client, docs | 0 | ☑ |
-| F | All suites, the speed, the docs | all | 0 | ☐ |
+| F | All suites, the speed, the docs | all | 0 | ☑ but for the memory |
 
 At the end 40 of 52 lines are green. Work is on local branches `m4a`, which start from `m3b`.
 
@@ -111,7 +111,7 @@ At the end 40 of 52 lines are green. Work is on local branches `m4a`, which star
 | lvt | `e2e/attribute_registry_test.go`, `lvtpb/templates/layout.tmpl` and the other template that the warning of decision 6 names | 3, 6 |
 | docs | `content/reference/client-attributes.md`, `content/guides/progressive-complexity.md`, the pages about `data-key`, one example for decision 18 | 3, 6, 15, 18 |
 
-In M1b, tinkerdown moves 27 lists to `data-key`, removes the names of decision 3 from `vocabulary.go`, and asks for a full tree when `updateDOM` fails. handcar moves 3 lists, and other apps 15. `docs` moves 1 list in Phase B.
+In M1b, tinkerdown moves 25 lists to `data-key`, removes the names of decision 3 from `vocabulary.go`, and asks for a full tree when `updateDOM` fails. handcar moves 4 lists, and other apps 5. `docs` moves 1 list and lvt 2 in Phase B.
 
 ## Assumptions to verify before building
 
@@ -211,7 +211,7 @@ Core accepts the rules of Decode and Merge from the browser first. Otherwise `in
 - An answer over HTTP changes another copy on the server than the WebSocket has. The full tree of the WebSocket does not have this change, so the client keeps the answer and applies it again. A reviewer found this, not the tests of the plan.
 - Merge marked a removed row as a hole, and it read all holes as rows with one key. So it was slow for each removed row: 2,000 of 10,000 rows took 11 to 14 s. A test now counts how often Merge reads a key.
 - Merge in Chrome with 10,000 rows, for M3b and for M4a: one changed row 0.5 and 1.8 ms, one added row 1.0 and 2.6 ms, one removed row 0.5 and 1.8 ms, all rows 1,380 and 15 to 38 ms. The whole update of all rows takes 1.1 s and not 4.0 s, because the browser still reads and compares each row. M4b removes this work.
-- The first removal in a new page takes 52 ms with M3b and 64 ms with M4a for the whole update. Each later one takes 10 and 11 ms. A profile shows no function of Merge in this difference.
+- The first removal in a new page takes 11 ms more than with M3b, for the whole update of 10,000 rows. Four runs in turns gave 56 and 55 ms for M3b, and 67 and 66 ms for M4a. Each later removal takes 10 and 11 ms. A profile shows no function of Merge in this difference. M4b replaces the code that changes the page, so M4b measures this again.
 - The parts of an upload are actions of the client, and not acts of the user. They opened the way for a new request each time, so a page that always fails sent one request for each part.
 - A check in core can end after the browser is right again. It then named an older fault for a later update. The page now has a new place for the fault after each full tree.
 - Core compares the tree of the browser only if it is not much larger than its own, because a small message can stand for a large tree.
@@ -236,11 +236,18 @@ Core accepts the rules of Decode and Merge from the browser first. Otherwise `in
 
 **Acceptance**
 
-- [ ] All suites of core, client, lvt, lvtpb and docs pass on the final code, with the tool's own Chrome suite.
+- [x] All suites of core, client, lvt, lvtpb and docs pass on the final code, with the tool's own Chrome suite. `TestRunningCopy` needs the running copy, so it does not run here.
 - [ ] The benchmarks of core against M3b, six runs in turns: bytes and allocations do not grow. The time grows by less than 5%, or the difference is not significant.
-- [ ] A scan of all app templates on this computer gives the list of rows whose key changes, and the count agrees with the owner's page.
-- [ ] No "Not true today" line of the design document is left under Decode and Merge. Under Build and Diff, only the two forms of a list stay ([decision 2](#decisions)), and the text says that they stay.
-- [ ] A fresh reader of the changed docs pages answers three questions correctly: which attribute is the key of a row, what the page does after a failed update, and what `<html>` can change.
+  Not met as written. The mean time is the same, and Diff takes 9 to 47% less time in most tests, and 2% more in one. But a list has one slice with its keys now, so Build uses 16 bytes more for each row, and an update of a list 1 to 3% more bytes. `Parse` takes about 20 µs and 13 KiB more for each template, because it looks for `<html>`, `<title>` and `<body>`. This happens one time, when the app starts. The owner decides if this is good enough.
+- [x] A scan of all app templates on this computer gives the list of rows whose key changes, and the count agrees with the owner's page. The scan found 37 lists: 25 in tinkerdown, 4 in handcar, 2 in lvt, 1 in docs and 5 in other apps. It could not read 3 pages of tinkerdown.
+- [x] No "Not true today" line of the design document is left under Decode and Merge. Under Build, only the two forms of a list stay ([decision 2](#decisions)), and the text says that they stay. Under Diff, only the line about the three functions stays ([known gaps](#known-gaps)).
+- [x] A fresh reader of the changed docs pages answers three questions correctly: which attribute is the key of a row, what the page does after a failed update, and what `<html>` can change.
+
+**Learn**
+
+- The browser suite of `lvtpb` builds the `lvt` program in a second step. That step used the released core, and the pages used the released client. A run for a milestone must give both to each build.
+- A program from a worktree has the commit of the main checkout in it, because Go looks for a `.git` folder. In a copy outside of the repository it has none.
+- A new reader answered the three questions, but had to guess what happens to text in a field after a failed update. The page now has a section for this.
 
 ## Constraints
 
@@ -252,6 +259,7 @@ Core accepts the rules of Decode and Merge from the browser first. Otherwise `in
 
 ## Known gaps
 
+- Three functions of Diff answer the question if the browser needs the static HTML again, one for each form of a value. The design wants one function. The owner agreed on 2026-12-24 that they stay, because no bug comes from this. An own type for the record and for the patch has no milestone.
 - Text in a field can still go away when an update replaces its element. M4b owns this.
 - The number arrives with the first ping, after 20 seconds. The server does not see the version of a client that leaves before, that has no ping, or that uses HTTP. The console of the browser shows the warning at once.
 - A theme that a script in `<head>` sets before the client starts can go away after a link, because the client takes it for the server's. This is only for a page whose `<html>` and `<body>` have no action. The others name the attributes of the server in `data-lvt-tags`.

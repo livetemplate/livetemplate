@@ -292,7 +292,7 @@ In the example key rule 2 fires. The key of "Review PR" is `2`, and `"m":{"idKey
 **State:** none. Each update builds the full tree again.
 
 **Not true today:**
-- A body that is only one `{{range}}` has no slot of its own, and an empty list has no row statics. The browser and Diff each have rules for these two forms. M4 removes them, because that changes the message.
+- A body that is only one `{{range}}` has no slot of its own, and an empty list has no row statics. The browser and Diff each have rules for these two forms. The two forms stay: a trial of one form for both removed 33 lines of core and none of the client, and it repaired no bug.
 
 ### 4. Diff
 
@@ -352,7 +352,7 @@ With `WithInspect`, `internal/diff/recorder.go :: Recorder` keeps a decision for
 **State:** none of its own. Diff reads the record that Retain keeps. The key lookups (`list`) live for one update.
 
 **Not true today:**
-- Several functions each answer part of the statics question: `ownHTMLChanged` for a node, `rowHTMLChanged` for the rows of a list, and `changedValues` for one row of a shrunk list. M4 owns this.
+- Three functions answer the statics question, one for each form of a value: `ownHTMLChanged` for a node, `rowHTMLChanged` for the rows of a list, and `changedValues` for one row of a shrunk list. No bug comes from this, so they stay.
 
 ### 5. Encode
 
@@ -500,7 +500,7 @@ Today's code reports rules 2 and 4 as a named error, and rules 4 and 5 as a metr
 **Not true today:**
 - The transport is chosen before stage 2, and each transport keeps its own record. Each WebSocket connection has a `Page`; an HTTP action uses a `Page` that all tabs of one browser session share (`mount.go :: httpPage`). The client posts over HTTP while its socket is not open (the client's `livetemplate-client.ts :: WebSocket not ready (state:`), so one browser tree can get patches made against two records.
 - The bytes are not fully the same on each transport. `Page.update` makes them for both, and `writeUpdate` adds a newline for HTTP.
-- Send does not live in `internal/send`. Most of that package reads inbound actions (`internal/send/message.go :: ParseActionFromHTTP`), and its one function that sends, `WriteUpdateToWebSocket`, only calls `Send`. `sendUpdate` skips it.
+- Send does not live in `internal/send`. Most of that package reads inbound actions (`internal/send/message.go :: ParseActionFromHTTP`), and its one function that sends, `WriteUpdateToWebSocket`, only calls `Reply`. `sendTraced` skips it.
 - A refusal, such as the rate-limit reply, is an update message with an empty `tree` (`mount.go :: writeRefusal`). The reply to a cancelled upload has the type `upload_cancelled`. The replies to the start and the end of an upload have no type, so the client tells them apart by their fields (the client's `state/decode.ts :: decode`).
 
 ### 8. Decode
@@ -1174,10 +1174,10 @@ Twelve steps bring the code in line with this page. Each step makes some of the 
 | 3 | Done in M3a (`page.go :: Page.update`). Put stages 2 to 6 in one function, in order, and make every test and fuzz loop call it. | The stage order is one function to read | |
 | 4 | Done in M2 for the server and the client's list rules. Make every rule return a decision. The list rules return a named reason when they give up. The client keeps the reason it already computes. | A test or a tool can ask why something was sent | #557, #560 |
 | 5 | Done in M3a. Cut the live region once, in Compile. | Compile: the first page and an update agree on the live region | #435, #540, #563, #599 |
-| 6 | Partly done in M1: a message has the key as written. M4 does the rest. Make each row's key once, in Build, and send it as written: the text that stands in the attribute, with no decoding on the server. The browser compares keys in its tree as plain text and decodes a key only where it looks up a row in the page, with its own parser. Keep one list of key attributes for server and client. | Build: a row's key is the text as written, and keys in one list differ. Merge: two keys are equal when their text is equal | #548, #550, #617 |
-| 7 | Done in M3a, but for the two cases, which M4 removes. Fix each template body's static HTML and slot count in Compile. Build fills them. The two cases that break "one slot each" go: a body that is only one list, and an empty list without row statics. This changes the wire format. | Compile and Build: slot count depends on the template, never on the data | #542, #555, #619, #621 |
-| 8 | Partly done in M3b: `internal/send/apply.go :: Apply` applies a patch, and the check of Diff compares. M4 does the rest. Give the record its own type, add a Go function that applies a patch to it, and answer the statics question in one function. A test, and dev mode, check after each update that the record with the patch applied equals the new tree. | Diff: the patch applied to the record gives the new tree. Retain: the record equals the tree the browser holds | #489, #556, #557, #604 |
-| 9 | Partly done in M3a: Retain runs after Encode. M3b added one encoder for the message. M4 does the rest. Give the patch its own type, encode it once, and run Retain after Encode. | Encode: one encoder and one set of wire fields. Retain: the record moves only after the bytes exist | |
+| 6 | Done in M1 and M4a. Make each row's key once, in Build, and send it as written: the text that stands in the attribute, with no decoding on the server. The browser compares keys in its tree as plain text and decodes a key only where it looks up a row in the page, with its own parser. Keep one list of key attributes for server and client. | Build: a row's key is the text as written, and keys in one list differ. Merge: two keys are equal when their text is equal | #548, #550, #617 |
+| 7 | Done in M3a, but for two cases, which stay: a body that is only one list, and an empty list without row statics. Fix each template body's static HTML and slot count in Compile. Build fills them. | Compile and Build: slot count depends on the template, never on the data | #542, #555, #619, #621 |
+| 8 | Partly done in M3b: `internal/send/apply.go :: Apply` applies a patch, and the check of Diff compares. M4a added the check of Merge. The three functions of the statics question stay. An own type for the record has no milestone. Give the record its own type, add a Go function that applies a patch to it, and answer the statics question in one function. A test, and dev mode, check after each update that the record with the patch applied equals the new tree. | Diff: the patch applied to the record gives the new tree. Retain: the record equals the tree the browser holds | #489, #556, #557, #604 |
+| 9 | Partly done in M3a: Retain runs after Encode. M3b added one encoder for the message. No milestone owns the rest, an own type for the patch. Give the patch its own type, encode it once, and run Retain after Encode. | Encode: one encoder and one set of wire fields. Retain: the record moves only after the bytes exist | |
 | 10 | Partly done in M4a: Merge is one function that changes nothing it gets, and Decode is one function. M4b does the rest: one list-op interpreter, and no page in Render. | Decode, Merge, Render and Patch DOM as their sections describe | client #186, #193 |
 | 11 | In the client's event path: keep the gate, element, data and mark rules in ordered lists, with one path for the document, the window, auto-wired fields and attribute handlers. Send form values as text and let the server convert them by the Go type. | Events as its section describes | client #168, #169 |
 | 12 | Hold the connection as one state value with a table of transitions. Give WebSocket and HTTP one send-and-reply path, and make `disconnect` undo everything that `connect` set up. | Connection as its section describes | client #160 |
@@ -1204,5 +1204,5 @@ Some errors show only with the data, for example an `index` out of range or a me
 | Which form does a row key take on the wire? Decided: the text as written. The server decodes nothing, and the browser decodes a key only to find a row in the page. Go's decoders differ from a browser's attribute parser in five kinds of input, so a key decoded on the server can name a row the page does not have. | High | Decided |
 | Does every row carry `_k`, so that the browser never reads a key from a slot? | Medium | Open |
 | Does Retain store the new tree, as this page says, or apply the patch to the record? Storing is cheaper. Applying makes the record a true model of the browser, and needs Merge written in Go for production. | Medium | Open |
-| Are the TypeScript types and constants for the wire (list ops, value tags, message types, key attributes, give-up reasons) generated from one Go source? Decided: yes, from milestone M4. Message types join in M5. | Medium | Decided |
+| Are the TypeScript types and constants for the wire (list ops, value tags, message types, key attributes, give-up reasons) generated from one Go source? Decided: yes, in milestone M5, with the message types. | Medium | Decided |
 | Does a list inside another node get the in-place path in Patch DOM? Today only a top-level list does. | Low | Open |
