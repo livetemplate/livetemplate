@@ -499,55 +499,53 @@ Today's code reports rules 2 and 4 as a named error, and rules 4 and 5 as a metr
 - The transport is chosen before stage 2, and each transport keeps its own record. Each WebSocket connection has a `Page`; an HTTP action uses a `Page` that all tabs of one browser session share (`mount.go :: httpPage`). The client posts over HTTP while its socket is not open (the client's `livetemplate-client.ts :: WebSocket not ready (state:`), so one browser tree can get patches made against two records.
 - The bytes are not fully the same on each transport. `Page.update` makes them for both, and `writeUpdate` adds a newline for HTTP.
 - Send does not live in `internal/send`. Most of that package reads inbound actions (`internal/send/message.go :: ParseActionFromHTTP`), and its one function that sends, `WriteUpdateToWebSocket`, only calls `Send`. `sendUpdate` skips it.
-- A refusal, such as the rate-limit reply, is an update message with an empty `tree` (`mount.go :: writeRefusal`). Side messages have no common type field, so the client tells them apart by their fields (the client's `livetemplate-client.ts :: private handleWebSocketPayload`).
+- A refusal, such as the rate-limit reply, is an update message with an empty `tree` (`mount.go :: writeRefusal`). The reply to a cancelled upload has the type `upload_cancelled`. The replies to the start and the end of an upload have no type, so the client tells them apart by their fields (the client's `state/decode.ts :: decode`).
 
 ### 8. Decode
 
 Decode parses a message from the server, hands it to the right handler, and gives Merge the decoded patch, in which every slot value carries a tag.
 
-**Takes** the message text: a WebSocket frame (`MessageEvent<string>.data`) or an HTTP JSON body. **Returns** the decoded message, `UpdateResponse {tree, meta?, title?}` in `types.ts`, in which every `s` is an array and every slot value carries a tag that says what it is: text, node or list ops. Today `tree` is a `TreeNode`, typed `[key: string]: any`, and no value carries a tag.
+**Takes** the message text: a WebSocket frame (`MessageEvent<string>.data`) or an HTTP JSON body. **Returns** a `Message`: its kind (pong, error, upload or page), the rule that decided it, and for a page the `UpdateResponse {tree, meta?, title?, wire?}` of `types.ts`, in which every `s` is an array. Each transport uses it. Then `livetemplate-client.ts :: act` acts on the result. `tree` is a `TreeNode`, typed `[key: string]: any`, and no value has a tag.
 
-**Where today:** `transport/websocket.ts :: WebSocketManager.connect` (its `onMessage` callback), then `livetemplate-client.ts :: handleWebSocketPayload`, then `state/statics-table.ts :: expandStaticsTable`.
+**Where today:** `state/decode.ts :: decode`, then `livetemplate-client.ts :: act`.
 
 | Part | Kind | What it does | Where |
 |---|---|---|---|
-| Message text to object | Transformer | Parses the JSON. | `transport/websocket.ts`, `JSON.parse(event.data)`; `fetchInitialState` for the first message in HTTP mode |
-| Message routing | Rule | Sorts a message into pong, error, upload reply or update. Only an update goes on to Merge. | `livetemplate-client.ts :: handleWebSocketPayload` |
+| Message text to object | Transformer | Parses the JSON. A text that is no message is an error, and nothing changes. | `state/decode.ts :: decode` |
+| Message routing | Rule | Sorts a message into pong, error, upload reply or update. Only an update goes on to Merge. | `state/decode.ts :: decode` |
 | `expandStaticsTable` | Hydrator | Fills each `"s": <number>` with its array from the root `S` table, then deletes `S`. | `state/statics-table.ts` |
 | Slot tagging | Transformer | Marks each slot value as text, node or list ops. | Does not exist today |
 | Decoded message | Value | The patch, the metadata (`meta`) and the page title. | `types.ts :: UpdateResponse` |
 | Bound-field scan | Detector: code that reads a template fact out of the text of statics | Finds form fields whose value is a slot, so the client can listen for changes to them. | `state/change-auto-wirer.ts :: analyzeStatics` |
 | First-update flag | State | Records that the first update arrived, so the loading bar is hidden once. | `livetemplate-client.ts`, `isInitialized` |
 
-**Rules, in order.** *Routing rules: which handler gets a message.* Today's code keeps no decision for these rules. Rule 1 writes a log line. Rule 3 writes one only when it drops the message. Rule 4 writes one for a complete message. For a start message the `catch` that logs `Error handling upload start response` never fires: the upload handler is `async`, so a failure inside it is a rejected promise that nothing awaits.
+**Rules, in order.** *Routing rules: which handler gets a message.* The first rule that fits decides. Only a message that rule 5 takes can have a record. The client then sends the decision with its answer.
 
-1. When the text is not valid JSON: log an error and drop the message.
+1. When the text is not valid JSON, or no rule below knows its kind: log an error and drop the message.
 2. When the object has a `pong` field: clear the heartbeat deadline and stop.
-3. When `type` is `"error"`: dispatch `lvt:error` on the wrapper with the code and topic, and stop. Without a string `code`, or before the wrapper exists, warn and drop.
-4. When the object is an upload message (`type` is `"upload_progress"`, or it has `upload_name` with `entries` or `success`): hand a progress or start message to the upload handler, only log a complete message, and stop.
-5. Otherwise: treat the message as an update. Do these steps in order:
+3. When `type` is `"error"`: dispatch `lvt:error` on the wrapper with the code and topic, and stop. Without a string `code`, rule 1 applies.
+4. When the object is an upload message: hand a progress or start message to the upload handler, only log a complete message, do nothing for the reply to a cancel, and stop. These are the forms: `type` is `"upload_progress"` or `"upload_cancelled"`, or it has `upload_name` with `entries` or `success`. An older core sends the reply to a cancel without a type, with `entry_id` and `success`.
+5. When the object has a `tree`: treat the message as an update. Do these steps in order:
    - On the first message, hide the loading bar and enable the forms.
    - When the page has no wrapper: drop the message.
-   - Read `meta.capabilities` and `meta.attributes`, expand the statics table, run the bound-field scan, tag the slots and hand the decoded patch to Merge.
+   - When the tree is full: compare the number of the message format with the client's, and warn one time if they differ.
+   - Read `meta.capabilities` and `meta.attributes`, run the bound-field scan and hand the patch to Merge.
 
 In the running example no message has an `S` table, so `expandStaticsTable` returns at its first check. In "Add a todo", Decode tags slot `1` as text and slot `2` as list ops. In "Remove all", it tags slot `2` as a node.
 
 | Promise | Checked today by | Broke before in |
 |---|---|---|
 | Every `s` that Merge sees is an array, never a table index. | `expandStaticsTable` throws `statics table has no entry`, but only when the message has an `S` table; `tests/statics-table.test.ts` | none known |
-| An update has a `tree` object. | nothing; the parsed object is cast to `UpdateResponse` without a check | client #121 |
+| An update has a `tree` object. | `decode` makes an error of a message without one; `tests/decode.test.ts`. A `tree` that is `null`, from an older core, becomes an empty tree. | client #121 |
 | Each slot value carries its tag, so Merge and Render do not guess what it is. | nothing | none known |
-| A message from any transport passes the same Decode. | nothing | none known |
+| A message from any transport passes the same Decode. | `tests/decode.test.ts` sends one table of messages over the WebSocket, as the answer to an action and as the answer to an upload, and expects the same events | none known |
 
 **State:** `isInitialized` (the first message was seen) and `ChangeAutoWirer.boundFields` (the field names found so far; the map only grows until `resetSessionState` clears it through `teardown`). Decode keeps no part of the tree.
 
 **Not true today:**
 - No slot is tagged. One shape test decides what is list ops. It is written twice: the function `isDiffOps`, which `applyUpdate`, `rangesToUpdateInPlace` and `deepMergeTreeNodes` call, and a copy inside `renderValue` (`typeof value[0][0] === "string"`). It accepts any array whose first element is an array that starts with a string.
-- An HTTP action response skips message routing. `sendHTTP`, `doSendHTTPMultipart`, `postUploadMultipart` and `postUploadCompleteHTTP` call `applyServerResponse` directly. So rules 2 to 5 do not run: no first-update step, no `meta.capabilities` and no bound-field scan. Only the statics table is expanded, by a second call inside `TreeRenderer.applyUpdate`.
-- `expandStaticsTable` runs twice on the WebSocket path (`expandStaticsTable(response.tree)` and `expandStaticsTable(update)`). It rewrites the message in place, so a bad index leaves the tree half expanded.
-- Nothing checks the parsed object. A message of an unknown type reaches rule 5, sets `isInitialized`, and then throws inside `applyUpdate`.
-- One `try` in `transport/websocket.ts` wraps `JSON.parse` and all of Merge, Render and Patch DOM. So every later failure is logged as `Failed to parse WebSocket message`, the rest of the update is skipped, and the server is not told. What ran before the failure stays. A failure in Render leaves the client tree changed and the page unchanged. A failure in Patch DOM can leave the page partly or fully patched, with the form lifecycle (`handleResponse`) not run.
-- Message types are told apart in four ways: a `pong` field, a `type` string, field-presence tests for uploads, and "everything else is an update".
+- One `try` in `transport/websocket.ts` is around Decode and all of Merge, Render and Patch DOM. After a failure, the rest of the update is skipped, and the server is not told. What ran before the failure stays. A failure in Render leaves the client tree changed and the page unchanged. A failure in Patch DOM can leave the page partly or fully patched, with the form lifecycle (`handleResponse`) not run.
+- Message types are told apart in three ways: a `pong` field, a `type` string and field-presence tests for uploads.
 
 ### 9. Merge
 
@@ -673,7 +671,7 @@ In the running example, "Add a todo" and "Mark todo 2 done" carry list ops and p
 
 After the three hydrators, `runRegisteredHandlers` (`attribute-registry.ts`) runs the `lvt-*` attribute handlers, `wireElements` (`state/change-auto-wirer.ts`) wires change listeners, and `handleResponse` (`state/form-lifecycle-manager.ts`) fires `lvt:done` and then `lvt:success` or `lvt:error` on the form. After a success `handleResponse` also closes an open `<dialog>` around the form. It then clears the form, unless the form has `lvt-form:preserve`.
 
-When the message has a title, `applyServerResponse` sets `document.title` last, also when page rule 1 or 2 left the page as it is.
+When the message has a title, `actOnPage` sets `document.title` last, also when page rule 1 or 2 left the page as it is.
 
 **Rules, in order.** In the in-place rules and the morph rules the first match wins. In the page rules, rules 1 to 3 are tried first, rules 4 to 7 apply in order to a list that got a yes, and rule 8 applies after any morph. `updateDOM` returns the in-place rule of each list and the page rules that it used. Page rules 2, 4, 5 and 8 also write a log line.
 
@@ -970,12 +968,12 @@ Connection carries every message between the browser and the server, in both dir
 |---|---|---|---|
 | Connection state | State | One value with six named states. It says where a message goes now. | Not one value today. Five fields and the socket's `readyState` spell it, as the state table below shows. A sixth, `isInitialized`, marks the first message. |
 | Wrapper attributes | Value | What the client knows before it connects. The server writes `data-lvt-id` and, unless loading is turned off, `data-lvt-loading="true"`. The page author may add `data-lvt-heartbeat-ms`, `data-lvt-loading-debounce-ms` and `data-lvt-debug`, on the wrapper or on `<body>`. | `template.go :: Template.compile`; read in `livetemplate-client.ts :: autoInit` |
-| First-load lock | Rule | Shows the loading bar and disables every input, textarea, select and button inside a form in the wrapper, from the start of the script until the first message. It runs when the wrapper has `data-lvt-loading="true"`. | `autoInit`, `dom/loading-indicator.ts :: show`, `dom/form-disabler.ts :: disable`; released in `livetemplate-client.ts :: handleWebSocketPayload` |
+| First-load lock | Rule | Shows the loading bar and disables every input, textarea, select and button inside a form in the wrapper, from the start of the script until the first message. It runs when the wrapper has `data-lvt-loading="true"`. | `autoInit`, `dom/loading-indicator.ts :: show`, `dom/form-disabler.ts :: disable`; released in `livetemplate-client.ts :: act` |
 | Transport choice | Rule | Picks WebSocket or HTTP and gives the reason. | `transport/websocket.ts :: WebSocketManager.connect`, `checkWebSocketAvailability`, `fetchInitialState` |
 | Early queue | State | Holds the messages sent while a transport is being chosen. They leave in order once the choice is made. | `livetemplate-client.ts`, field `pendingSends`; `flushPendingSends` |
 | Sender | Rule | Hands one outgoing message to the early queue, the socket or an HTTP POST. | `livetemplate-client.ts :: send` |
-| HTTP post | Transformer | Writes one message as a POST to the page's own address, and reads the reply body as a message. | `sendHTTP`, `doSendHTTPMultipart`; for uploads `postUploadMultipart`, `postUploadStartHTTP`, `postUploadCompleteHTTP` |
-| Reply entry | Transformer | Gives each reply to Decode, whichever transport brought it. | `handleWebSocketPayload` for a frame and for the first tree in HTTP mode; `applyServerResponse` for four HTTP replies |
+| HTTP post | Transformer | Writes one message as a POST to the page's own address, and reads the reply body as a message. | `postAction`; for uploads `postUploadMultipart`, `postUploadStartHTTP`, `postUploadCompleteHTTP` |
+| Reply entry | Transformer | Gives each reply to Decode, whichever transport brought it. | `livetemplate-client.ts :: receive` for a frame, `postAction`, `postUploadMultipart`, `postUploadStartHTTP` and `postUploadCompleteHTTP` for an HTTP reply, `transport/websocket.ts :: fetchInitialState` for the first tree in HTTP mode |
 | Heartbeat | Rule | Sends a ping on a timer and treats a late pong as a dead socket. | `startHeartbeat`, `heartbeatTick`, `onPong`, `onHeartbeatDead`, `stopHeartbeat` |
 | Return triggers | Rule | Decide when a tab or a network that comes back starts a reconnect. | `setupVisibilityReconnect`, `scheduleVisibilityReconnect`, `teardownVisibilityReconnect` |
 | Reconnect | Rule | Closes the socket, forgets the client tree, chooses a transport again and counts the failures. | `performVisibilityReconnect`, `resetSessionState`, `markWSLost`, `clearWSLost` |
@@ -1054,7 +1052,7 @@ Two senders do not use these rules. A form with a chosen file in a file input wi
 4. When no socket exists: do nothing.
 5. When the socket is not open: reconnect, with the reason `socket not open`.
 6. When the last ping still waits for its pong: do nothing.
-7. Otherwise: write `{"action":"__ping__"}` to the socket and wait for `{"pong":true}`. The wait is half the interval, and at least 2 seconds. A write that throws reconnects with the reason `ping send threw`. A late pong reconnects with the reason `pong timeout`.
+7. Otherwise: write `{"action":"__ping__","data":{"wire":4}}` to the socket and wait for `{"pong":true}`. The wait is half the interval, and at least 2 seconds. A write that throws reconnects with the reason `ping send threw`. A late pong reconnects with the reason `pong timeout`.
 
 *Return rules: when a return starts a reconnect* (`setupVisibilityReconnect`).
 
@@ -1115,10 +1113,10 @@ After rules 6 and 7 the loop renders, and the reply carries the action's name in
 | Promise | Checked today by | Broke before in |
 |---|---|---|
 | A message sent in any state reaches the server once, or is refused with a reason. | `tests/attribute-client-lifecycle.test.ts`, the block `before the transport is chosen`, for the first connect only | client #168, client #169; tinkerdown #412 (open) |
-| A reply gets the same steps on every transport. | nothing. `tests/live-title.test.ts`, `sets the title from an action's HTTP response too`, checks the title only | none known |
+| A reply gets the same steps on every transport. | `tests/decode.test.ts`, see [Decode](#8-decode) | none known |
 | A dead or silent socket is found and replaced without a reload. | `tests/heartbeat.test.ts`, the block `Liveness heartbeat`; `tests/visibility-reconnect.test.ts`; `ping_test.go :: TestPingActionRepliesPong` | client #99, client #142 |
 | `http` is a state the client leaves when the server has WebSocket. | `tests/heartbeat.test.ts`, the block `Lost-socket recovery (#160)`. It is false after a failed first connect, which `keeps a first-connect failure in HTTP mode without retrying` pins. | client #160 |
-| After a reconnect, everything that connect armed is armed. | nothing. `tests/visibility-reconnect.test.ts` checks that the reconnect runs and that `lvt:reconnected` fires | none known |
+| After a reconnect, everything that connect armed is armed. | `e2e/inspect/page_state_test.go :: TestHiddenTabConnectsAgain` for the focus, the selection and infinite scroll; `tests/visibility-reconnect.test.ts` for the reconnect and `lvt:reconnected` | the focus and infinite scroll stayed off before M4a |
 | `disconnect()` removes everything that `connect()` added. | Three parts have a test each: `removes the old visibility handler on disconnect and re-registers on reconnect`, `stops the heartbeat on disconnect (no pings after teardown)` and `disconnect() clears the lost state and the online listener`. `cleans up stale event listeners from old wrapper ID` in `tests/navigation.test.ts` checks the page swap's `teardownForWrapper`, with `disconnect` replaced by a mock. Nothing compares the two lists. | client #69, client #91 |
 | After a navigation, the browser's address, the live URL and the data Mount saw agree. | `tests/navigate.test.ts`, with `sendNavigate` replaced by a mock, and `tests/navigation.test.ts`, with `connect` replaced by a mock; `navigate_test.go :: TestNavigateActionReMountsWithNewQueryData` | client #58, #69, #72, #119, #192 |
 | The page load and the WebSocket connect show the same page. | `flash_prg_ws_test.go :: TestFlash_SurvivesWebSocketConnectAfterPRG` and `TestFieldErrors_SurviveWebSocketConnect`, for flash messages and field errors. Nothing compares the two renders. | core #571, #594 |
@@ -1134,9 +1132,7 @@ After rules 6 and 7 the loop renders, and the reply carries the action's name in
 - Connect and disconnect are two lists kept by hand. `connect` makes 16 set-up calls and `onConnected` makes one. `disconnect` undoes seven: `attachRegistryRoot`, `setupDOMEventTriggerDelegation`, `setupHashLink`, the two scroll observers, `setupVisibilityReconnect` and `startHeartbeat`.
 - The other ten have no teardown in `disconnect`: `setupEventDelegation`, `setupWindowEventDelegation`, `setupClickAwayDelegation`, `setupToastClickOutside`, `setupFocusTrapDelegation`, `setupAutofocusDelegation`, `linkInterceptor.setup`, `setupReactiveAttributeListeners`, `setupInvokerPolyfill` and `focusManager.attach`. `teardownForWrapper` removes the first and the click listener of the seventh, and only the page swap calls it. `focusManager.reset` clears fields and leaves its two listeners.
 - Seven of those ten replace their listener under a key that holds the wrapper id. A page swap to another handler changes the id, so the old window, click-away, focus-trap and focus listeners and the old autofocus observer stay beside the new ones. `setupReactiveAttributeListeners` has no key: each connect adds four more listeners to `document`. Read from the code, not run.
-- A tab-return reconnect arms less than a connect. `resetSessionState` drops the saved focus and the scroll observers, and only `connect` arms them again (`focusManager.attach`, `setupInfiniteScrollObserver`). So focus restore and infinite scroll stay off after `performVisibilityReconnect`. The first message arms the rest again: the client tree, the bound fields and the first-message step. Bound fields are the form fields the client wires to send on change. The first-message step releases the first-load lock and opens the hash target. The heartbeat and the event listeners were never stopped.
 - The early queue covers `connect` only. During `performVisibilityReconnect` the queue stays null. From `live`, a message sent while the probe runs is dropped with `No transport available`. So is a message sent during the GET that follows a failed open. A message sent while the new socket opens goes as an HTTP POST under send rule 4. From `lost`, every message goes as an HTTP POST under send rule 2.
-- Four of the five `applyServerResponse` call sites are HTTP replies: `sendHTTP`, `doSendHTTPMultipart`, `postUploadMultipart` and `postUploadCompleteHTTP`. They skip `handleWebSocketPayload`. So an HTTP reply gets no test for an error message (`{"type":"error",...}`, as in server set-up rule 9), no `meta.capabilities` or `meta.attributes`, no bound-field scan, and no first-message step. Read, not run.
 - A POST that fails and that no form waits for only logs `Failed to send HTTP request`. A form that waits opens, and gets `lvt:done` and `lvt:error`.
 - `handleNavigationResponse` tests `if (!this.useHTTP)` right after `this.disconnect()`, which sets `useHTTP` to false. The guard is always true, so the page swap connects in every state. The comment above it says HTTP mode skips the connect.
 - Two reconnects exist. The option `autoReconnect`, off by default, reopens the socket inside `WebSocketTransport.scheduleReconnect`. It runs no probe and no `resetSessionState`, so the new connection's first tree merges into the old client tree. Read, not run. The client passes no `onReconnectFailed`, so the end of its ten tries is not reported.

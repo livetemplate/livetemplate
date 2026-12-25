@@ -3,6 +3,7 @@ package livetemplate
 import (
 	"errors"
 	"fmt"
+	"log/slog"
 	"math"
 	"net/http"
 	"net/url"
@@ -78,6 +79,25 @@ const actionClose = "__close__"
 // documented mobile behaviour) by the ABSENCE of a pong within its timeout, and
 // reconnect. No controller method named "__ping__" is required.
 const actionPing = "__ping__"
+
+// warnOfWire writes a warning when the client in a browser reads another message
+// format than this server writes. Each ping has the number of the client. A client
+// before format 4 sends none.
+func warnOfWire(client any) {
+	n, ok := client.(float64)
+	if ok && n == send.Wire {
+		return
+	}
+	reads := "3 or older"
+	if ok {
+		reads = strconv.FormatFloat(n, 'g', -1, 64)
+	}
+	slog.Warn("The client in a browser reads another message format than this server writes, so a page can stay wrong. "+
+		"Use the version of @livetemplate/client that belongs to this version of livetemplate",
+		slog.String("component", "live_handler"),
+		slog.String("client_format", reads),
+		slog.Int("server_format", send.Wire))
+}
 
 // pongMessage is the fixed reply to an actionPing. Distinct top-level `pong`
 // key so the client recognises it before the normal tree-update path (it has no

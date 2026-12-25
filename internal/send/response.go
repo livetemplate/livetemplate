@@ -1,5 +1,11 @@
 package send
 
+// Wire is the number of the message format. The client has the same number
+// (state/decode.ts), and each side writes a warning when the other has another
+// one. Raise both by hand when a message changes so that an older client or an
+// older server cannot read it.
+const Wire = 4
+
 // UpdateResponse is the form of a message to the client. [Encode] writes its
 // fields by hand, so a new field needs a line there too.
 type UpdateResponse struct {
@@ -9,6 +15,8 @@ type UpdateResponse struct {
 	// template actions renders differently from the last one this session
 	// sent. The client assigns it to document.title.
 	Title *string `json:"title,omitempty"`
+	// Wire is [Wire] in each message with a full tree.
+	Wire int `json:"wire,omitempty"`
 	// Number is the number of the update, only with WithInspect. The client
 	// sends it back with what it did.
 	Number uint64 `json:"number,omitempty"`

@@ -20,7 +20,7 @@
           }
         ]
       },
-      "message": "{\"tree\":{\"0\":{\"d\":[{\"0\":\"g1\",\"1\":\"g1\",\"2\":{\"d\":[{\"0\":\"a\",\"1\":\"a\"},{\"0\":\"b\",\"1\":\"b\"}],\"m\":{\"idKey\":\"0\"},\"s\":0}},{\"0\":\"g2\",\"1\":\"g2\",\"2\":{\"d\":[{\"0\":\"c\",\"1\":\"c\"}],\"m\":{\"idKey\":\"0\"},\"s\":0}}],\"m\":{\"idKey\":\"0\"},\"s\":[\"\\u003csection data-key=\\\"\",\"\\\"\\u003e\\u003ch2\\u003e\",\"\\u003c/h2\\u003e\\u003cul\\u003e\",\"\\u003c/ul\\u003e\\u003c/section\\u003e\"]},\"S\":[[\"\\u003cli data-key=\\\"\",\"\\\"\\u003e\",\"\\u003c/li\\u003e\"]],\"s\":[\"\\u003cmain\\u003e\",\"\\u003c/main\\u003e\"]},\"meta\":{\"success\":true,\"errors\":{},\"capabilities\":[\"progressive_enhancement\"]}}",
+      "message": "{\"tree\":{\"0\":{\"d\":[{\"0\":\"g1\",\"1\":\"g1\",\"2\":{\"d\":[{\"0\":\"a\",\"1\":\"a\"},{\"0\":\"b\",\"1\":\"b\"}],\"m\":{\"idKey\":\"0\"},\"s\":0}},{\"0\":\"g2\",\"1\":\"g2\",\"2\":{\"d\":[{\"0\":\"c\",\"1\":\"c\"}],\"m\":{\"idKey\":\"0\"},\"s\":0}}],\"m\":{\"idKey\":\"0\"},\"s\":[\"\\u003csection data-key=\\\"\",\"\\\"\\u003e\\u003ch2\\u003e\",\"\\u003c/h2\\u003e\\u003cul\\u003e\",\"\\u003c/ul\\u003e\\u003c/section\\u003e\"]},\"S\":[[\"\\u003cli data-key=\\\"\",\"\\\"\\u003e\",\"\\u003c/li\\u003e\"]],\"s\":[\"\\u003cmain\\u003e\",\"\\u003c/main\\u003e\"]},\"meta\":{\"success\":true,\"errors\":{},\"capabilities\":[\"progressive_enhancement\"]},\"wire\":4}",
       "html": "<main><section data-key=\"g1\"><h2>g1</h2><ul><li data-key=\"a\">a</li><li data-key=\"b\">b</li></ul></section><section data-key=\"g2\"><h2>g2</h2><ul><li data-key=\"c\">c</li></ul></section></main>"
     },
     {

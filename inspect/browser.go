@@ -29,8 +29,9 @@ var answerTime = 5 * time.Second
 // it. Without Before, the page before is the page after of the answer Last.
 type answer struct {
 	Number  uint64
-	Page    string // a random id for each load of the page
-	None    string // why the client sends no page
+	Page    string          // a random id for each load of the page
+	None    string          // why the client sends no page
+	Changes json.RawMessage // the tree of the message, as Decode gave it
 	Last    uint64
 	Before  *string
 	After   string
@@ -252,7 +253,7 @@ func (rec *Recorder) readAnswer(from string, message []byte) {
 		return
 	}
 	a := m.Data
-	rules, ok := rec.patchRules(a)
+	rules, ok := rec.rulesOf(a)
 	if !ok {
 		return
 	}
@@ -294,7 +295,18 @@ func (rec *Recorder) readAnswer(from string, message []byte) {
 	if a.Before != nil {
 		w.r.Before = fromClient(*a.Before)
 	}
-	stages := map[string]Stage{"patch": {Data: fromClient(json.RawMessage(patch)), Rules: rules}}
+	data := map[string]json.RawMessage{"patch": patch}
+	if a.Changes != nil {
+		data["decode"] = json.RawMessage(`{"Changes":` + string(a.Changes) + `}`)
+	}
+	stages := map[string]Stage{}
+	for id, r := range rules { // an older client sends the rules of fewer stages
+		d := Part[json.RawMessage]{Source: SourceClient, None: true}
+		if data[id] != nil {
+			d = fromClient(data[id])
+		}
+		stages[id] = Stage{Data: d, Rules: r}
+	}
 	maps.Copy(stages, w.r.Stages)
 	w.r.Stages = stages
 	w.ready = true
@@ -394,9 +406,13 @@ var (
 	keptFor  = []string{"focus", "guard", "popover", "datalist", "page", "redact"}
 )
 
-// patchRules checks an answer, and gives its decisions with the code of the
-// client that decided them.
-func (rec *Recorder) patchRules(a answer) (map[string]Part[[]Decision], bool) {
+// clientStages are the stages whose rules the client sends.
+var clientStages = []string{"decode", "merge", "patch"}
+
+// rulesOf checks an answer, and gives its decisions by stage and list, with the
+// code of the client that decided them. A list that the client did not send is
+// not there.
+func (rec *Recorder) rulesOf(a answer) (map[string]map[string]Part[[]Decision], bool) {
 	places := len(a.Patch) + len(a.Kept)
 	for _, ds := range a.Rules {
 		places += len(ds)
@@ -404,45 +420,51 @@ func (rec *Recorder) patchRules(a answer) (map[string]Part[[]Decision], bool) {
 	if places > maxPlaces || !pageID.MatchString(a.Page) || a.None != "" && notes[a.None] == "" {
 		return nil, false
 	}
+	if a.Changes != nil && a.Changes[0] != '{' {
+		return nil, false
+	}
 	for _, k := range a.Kept {
 		if len(k.Path) > maxText || len(k.Attr) > maxText || !slices.Contains(keptFor, k.Because) {
 			return nil, false
 		}
 	}
-	code := map[string]Location{} // by rule
-	lists := map[string]string{}
+	out, read := map[string]map[string]Part[[]Decision]{}, 0
 	for _, s := range rec.info.Catalogue.Stages {
-		if s.ID != "patch" {
+		if !slices.Contains(clientStages, s.ID) {
 			continue
 		}
 		for _, l := range s.Lists {
-			for _, r := range l.Rules {
-				code[r.ID], lists[r.ID] = r.Code, l.ID
+			ds, sent := a.Rules[l.ID]
+			if !sent {
+				continue
 			}
-		}
-	}
-	out := map[string]Part[[]Decision]{}
-	for _, list := range []string{"y", "z"} {
-		ds := a.Rules[list]
-		if len(ds) == 0 {
-			out[list] = Part[[]Decision]{Source: SourceClient, None: true}
-			continue
-		}
-		clean := make([]Decision, len(ds))
-		for i, d := range ds {
-			if lists[d.Rule] != list || len(d.At) > maxText || !slotPath.MatchString(d.At) || len(d.Because) > maxText {
+			read++
+			list, ok := l.decisions(ds)
+			if !ok {
 				return nil, false
 			}
-			clean[i] = Decision{Rule: d.Rule, At: d.At, Applied: d.Applied, Because: d.Because, Code: code[d.Rule]}
-		}
-		out[list] = fromClient(clean)
-	}
-	for list := range a.Rules {
-		if list != "y" && list != "z" {
-			return nil, false
+			if out[s.ID] == nil {
+				out[s.ID] = map[string]Part[[]Decision]{}
+			}
+			out[s.ID][l.ID] = list
 		}
 	}
-	return out, true
+	return out, read == len(a.Rules) // each list of the answer is known
+}
+
+func (l RuleList) decisions(ds []Decision) (Part[[]Decision], bool) {
+	if len(ds) == 0 {
+		return Part[[]Decision]{Source: SourceClient, None: true}, true
+	}
+	clean := make([]Decision, len(ds))
+	for i, d := range ds {
+		r := slices.IndexFunc(l.Rules, func(r Rule) bool { return r.ID == d.Rule })
+		if r < 0 || len(d.At) > maxText || !slotPath.MatchString(d.At) || len(d.Because) > maxText {
+			return Part[[]Decision]{}, false
+		}
+		clean[i] = Decision{Rule: d.Rule, At: d.At, Applied: d.Applied, Because: d.Because, Code: l.Rules[r].Code}
+	}
+	return fromClient(clean), true
 }
 
 func (r *Record) isWrong() bool { return r.Verdict.Value != nil && *r.Verdict.Value == VerdictWrong }

@@ -1,6 +1,6 @@
 # example
 
-update 1 of page: Open the page, 722 bytes
+update 1 of page: Open the page, 731 bytes
   The page is correct.
   c0 sent: the full tree
      because the server has no copy yet
@@ -8,7 +8,7 @@ update 1 of page: Open the page, 722 bytes
   page.tmpl:2 {{.Title}} in <h1>: 7 bytes
   page.tmpl:2 {{len .Todos}} in <p>: 3 bytes
   HTML of the template: 353 bytes
-  reply and number: 150 bytes
+  reply and number: 159 bytes
 
 update 2 of page: add, 133 bytes
   The page is correct.

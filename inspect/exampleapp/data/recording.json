@@ -20,7 +20,7 @@
   "frames": [
    {
     "dir": "to browser",
-    "bytes": 722,
+    "bytes": 731,
     "data": {
      "tree": {
       "0": "Today",
@@ -68,6 +68,7 @@
        "lvt-on:click"
       ]
      },
+     "wire": 4,
      "number": 1
     }
    }

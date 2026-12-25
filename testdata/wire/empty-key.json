@@ -22,7 +22,7 @@
           }
         ]
       },
-      "message": "{\"tree\":{\"0\":{\"d\":[{\"0\":\"\",\"1\":\"draft\"},{\"0\":\"a\\u0026amp;b\",\"1\":\"1\"},{\"0\":\"b\",\"1\":\"2\"}],\"m\":{\"idKey\":\"0\"},\"s\":[\"\\u003cli data-key=\\\"\",\"\\\"\\u003e\",\"\\u003c/li\\u003e\"]},\"s\":[\"\\u003cul\\u003e\",\"\\u003c/ul\\u003e\"]},\"meta\":{\"success\":true,\"errors\":{},\"capabilities\":[\"progressive_enhancement\"]}}",
+      "message": "{\"tree\":{\"0\":{\"d\":[{\"0\":\"\",\"1\":\"draft\"},{\"0\":\"a\\u0026amp;b\",\"1\":\"1\"},{\"0\":\"b\",\"1\":\"2\"}],\"m\":{\"idKey\":\"0\"},\"s\":[\"\\u003cli data-key=\\\"\",\"\\\"\\u003e\",\"\\u003c/li\\u003e\"]},\"s\":[\"\\u003cul\\u003e\",\"\\u003c/ul\\u003e\"]},\"meta\":{\"success\":true,\"errors\":{},\"capabilities\":[\"progressive_enhancement\"]},\"wire\":4}",
       "html": "<ul><li data-key=\"\">draft</li><li data-key=\"a&amp;b\">1</li><li data-key=\"b\">2</li></ul>"
     },
     {

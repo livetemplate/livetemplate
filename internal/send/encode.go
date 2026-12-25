@@ -23,6 +23,10 @@ func Encode(tree *build.TreeNode, meta *ResponseMetadata, title *string, number 
 		s.WriteRaw(`,"title":`)
 		s.WriteStringWithHTMLEscaped(*title)
 	}
+	if tree != nil && len(tree.Statics) > 0 {
+		s.WriteRaw(`,"wire":`)
+		s.WriteInt(Wire)
+	}
 	if number != 0 {
 		s.WriteRaw(`,"number":`)
 		s.WriteUint64(number)

@@ -2,11 +2,15 @@ package livetemplate
 
 import (
 	"io"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/gorilla/websocket"
+	"github.com/livetemplate/livetemplate/internal/send"
 )
 
 // TestPingActionRepliesPong pins the wire shape the client heartbeat depends on
@@ -119,5 +123,51 @@ func TestPingRejectedOverHTTP(t *testing.T) {
 	}
 	if !strings.Contains(string(body), "only supported over WebSocket") {
 		t.Errorf("__ping__ over HTTP body = %q, want a wrong-transport message", body)
+	}
+}
+
+// TestWireNumber: each message with a full tree has the number of the message
+// format, and a client with another number gives one warning for each connection.
+func TestWireNumber(t *testing.T) {
+	old := slog.Default()
+	defer slog.SetDefault(old)
+	for _, c := range []struct {
+		name, warning string
+		data          map[string]any
+	}{
+		{"the same number", "", map[string]any{"wire": send.Wire}},
+		{"another number", "client_format=5 server_format=4", map[string]any{"wire": send.Wire + 1}},
+		{"no number", `client_format="3 or older" server_format=4`, nil},
+		{"a text", `client_format="3 or older" server_format=4`, map[string]any{"wire": "4"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			var log syncBuffer
+			slog.SetDefault(slog.New(slog.NewTextHandler(&log, nil)))
+			server, wsURL := setupNavigateTestServer(t)
+			defer server.Close()
+			ws, _, err := websocket.DefaultDialer.Dial(wsURL, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = ws.Close() }()
+			if first := readWSUpdate(t, ws, 2*time.Second); first["wire"] != float64(send.Wire) {
+				t.Errorf("the first tree has the number %v", first["wire"])
+			}
+			for range 2 {
+				sendWSAction(t, ws, actionPing, c.data)
+				readWSUpdate(t, ws, 2*time.Second)
+			}
+			sendWSAction(t, ws, actionNavigate, map[string]any{"s": "beta"})
+			if change := readWSUpdate(t, ws, 2*time.Second); change["wire"] != nil {
+				t.Errorf("a change has the number %v", change["wire"])
+			}
+			want := 1
+			if c.warning == "" {
+				want = 0
+			}
+			if n := strings.Count(log.String(), "another message format"); n != want || !strings.Contains(log.String(), c.warning) {
+				t.Errorf("%d warnings, want %d with %q:\n%s", n, want, c.warning, log.String())
+			}
+		})
 	}
 }

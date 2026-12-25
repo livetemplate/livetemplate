@@ -10,7 +10,7 @@
           "b"
         ]
       },
-      "message": "{\"tree\":{\"0\":\"\",\"1\":\"\",\"2\":{\"d\":[{\"0\":\"a\",\"1\":\"\"},{\"0\":\"b\",\"1\":\"\"}],\"m\":{\"idKey\":\"0\"},\"s\":[\"\\u003cli data-key=\\\"\",\"\\\"\\u003e\",\"\\u003c/li\\u003e\"]},\"s\":[\"\\u003cdiv\\u003e\",\"\",\"\\u003cul\\u003e\",\"\\u003c/ul\\u003e\\u003c/div\\u003e\"]},\"meta\":{\"success\":true,\"errors\":{},\"capabilities\":[\"progressive_enhancement\"]}}",
+      "message": "{\"tree\":{\"0\":\"\",\"1\":\"\",\"2\":{\"d\":[{\"0\":\"a\",\"1\":\"\"},{\"0\":\"b\",\"1\":\"\"}],\"m\":{\"idKey\":\"0\"},\"s\":[\"\\u003cli data-key=\\\"\",\"\\\"\\u003e\",\"\\u003c/li\\u003e\"]},\"s\":[\"\\u003cdiv\\u003e\",\"\",\"\\u003cul\\u003e\",\"\\u003c/ul\\u003e\\u003c/div\\u003e\"]},\"meta\":{\"success\":true,\"errors\":{},\"capabilities\":[\"progressive_enhancement\"]},\"wire\":4}",
       "html": "<div><ul><li data-key=\"a\"></li><li data-key=\"b\"></li></ul></div>"
     },
     {

@@ -187,6 +187,19 @@ Rules:
 3. A receiver MUST NOT open a form that waits for its reply because of a push.
 4. The reply to `upload_complete` has the action `upload_<field>_complete`. It has `"success": false` when a file did not arrive complete, when the user removed it, or when the action returned an error.
 
+### 2.8 Number of the Message Format
+
+Each message with a full tree has `"wire"`, the number of the message format:
+
+```json
+{ "tree": { "s": ["<p>", "</p>"], "0": "Hello" }, "meta": { "success": true, "errors": {} }, "wire": 4 }
+```
+
+Rules:
+1. The client sends its own number with each `__ping__`: `{"action":"__ping__","data":{"wire":4}}`.
+2. When the numbers differ, or a side sends none, the other side writes one warning: the server for each connection, the client for each page. The connection stays open.
+3. The number goes up only when an older client or an older server cannot read a changed message. A release does not change it.
+
 ## 3. Template Construct Specifications
 
 ### 3.1 Field Access

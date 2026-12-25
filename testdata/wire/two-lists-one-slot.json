@@ -10,7 +10,7 @@
           "b"
         ]
       },
-      "message": "{\"tree\":{\"0\":{\"d\":[{\"0\":\"a\",\"1\":\"a\"},{\"0\":\"b\",\"1\":\"b\"}],\"m\":{\"idKey\":\"0\"},\"s\":[\"\\u003cb data-key=\\\"\",\"\\\"\\u003e\",\"\\u003c/b\\u003e\"]},\"s\":[\"\\u003cdiv\\u003e\",\"\\u003c/div\\u003e\"]},\"meta\":{\"success\":true,\"errors\":{},\"capabilities\":[\"progressive_enhancement\"]}}",
+      "message": "{\"tree\":{\"0\":{\"d\":[{\"0\":\"a\",\"1\":\"a\"},{\"0\":\"b\",\"1\":\"b\"}],\"m\":{\"idKey\":\"0\"},\"s\":[\"\\u003cb data-key=\\\"\",\"\\\"\\u003e\",\"\\u003c/b\\u003e\"]},\"s\":[\"\\u003cdiv\\u003e\",\"\\u003c/div\\u003e\"]},\"meta\":{\"success\":true,\"errors\":{},\"capabilities\":[\"progressive_enhancement\"]},\"wire\":4}",
       "html": "<div><b data-key=\"a\">a</b><b data-key=\"b\">b</b></div>"
     },
     {

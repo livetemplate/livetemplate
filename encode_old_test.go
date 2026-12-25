@@ -10,6 +10,7 @@ import (
 	"sync/atomic"
 
 	"github.com/livetemplate/livetemplate/internal/jsonutil"
+	"github.com/livetemplate/livetemplate/internal/send"
 )
 
 // The encoder of core v0.39 shares no code with the new one, so the tests can
@@ -25,7 +26,11 @@ func oldEncode(c changes, reply *ResponseMetadata, number uint64) ([]byte, error
 		return nil, err
 	}
 	moveToTable(values)
-	return jsonutil.API.Marshal(UpdateResponse{Tree: values, Title: c.title, Meta: reply, Number: number})
+	message := UpdateResponse{Tree: values, Title: c.title, Meta: reply, Number: number}
+	if len(c.tree.Statics) > 0 {
+		message.Wire = send.Wire
+	}
+	return jsonutil.API.Marshal(message)
 }
 
 func oldValue(v any) any {

@@ -14,7 +14,7 @@
           "z"
         ]
       },
-      "message": "{\"tree\":{\"0\":{\"d\":[{\"0\":\"a\",\"1\":\"a\"},{\"0\":\"b\",\"1\":\"b\"}],\"m\":{\"idKey\":\"0\"},\"s\":0},\"1\":{\"d\":[{\"0\":\"x\",\"1\":\"x\"},{\"0\":\"y\",\"1\":\"y\"},{\"0\":\"z\",\"1\":\"z\"}],\"m\":{\"idKey\":\"0\"},\"s\":0},\"S\":[[\"\\u003cli data-key=\\\"\",\"\\\"\\u003e\",\"\\u003c/li\\u003e\"]],\"s\":[\"\\u003cdiv\\u003e\\u003cul\\u003e\",\"\\u003c/ul\\u003e\\u003col\\u003e\",\"\\u003c/ol\\u003e\\u003c/div\\u003e\"]},\"meta\":{\"success\":true,\"errors\":{},\"capabilities\":[\"progressive_enhancement\"]}}",
+      "message": "{\"tree\":{\"0\":{\"d\":[{\"0\":\"a\",\"1\":\"a\"},{\"0\":\"b\",\"1\":\"b\"}],\"m\":{\"idKey\":\"0\"},\"s\":0},\"1\":{\"d\":[{\"0\":\"x\",\"1\":\"x\"},{\"0\":\"y\",\"1\":\"y\"},{\"0\":\"z\",\"1\":\"z\"}],\"m\":{\"idKey\":\"0\"},\"s\":0},\"S\":[[\"\\u003cli data-key=\\\"\",\"\\\"\\u003e\",\"\\u003c/li\\u003e\"]],\"s\":[\"\\u003cdiv\\u003e\\u003cul\\u003e\",\"\\u003c/ul\\u003e\\u003col\\u003e\",\"\\u003c/ol\\u003e\\u003c/div\\u003e\"]},\"meta\":{\"success\":true,\"errors\":{},\"capabilities\":[\"progressive_enhancement\"]},\"wire\":4}",
       "html": "<div><ul><li data-key=\"a\">a</li><li data-key=\"b\">b</li></ul><ol><li data-key=\"x\">x</li><li data-key=\"y\">y</li><li data-key=\"z\">z</li></ol></div>"
     },
     {

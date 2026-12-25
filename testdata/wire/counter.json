@@ -7,7 +7,7 @@
         "N": 0,
         "Name": "Add"
       },
-      "message": "{\"tree\":{\"0\":\"0\",\"1\":\"Add\",\"s\":[\"\\u003cp\\u003eCount: \",\"\\u003c/p\\u003e\\u003cbutton name=\\\"next\\\"\\u003e\",\"\\u003c/button\\u003e\"]},\"meta\":{\"success\":true,\"errors\":{},\"capabilities\":[\"progressive_enhancement\"]}}",
+      "message": "{\"tree\":{\"0\":\"0\",\"1\":\"Add\",\"s\":[\"\\u003cp\\u003eCount: \",\"\\u003c/p\\u003e\\u003cbutton name=\\\"next\\\"\\u003e\",\"\\u003c/button\\u003e\"]},\"meta\":{\"success\":true,\"errors\":{},\"capabilities\":[\"progressive_enhancement\"]},\"wire\":4}",
       "html": "<p>Count: 0</p><button name=\"next\">Add</button>"
     },
     {

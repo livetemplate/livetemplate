@@ -359,3 +359,11 @@ func TestRefusedFileTakesNoPlace(t *testing.T) {
 	u.complete(first)
 	u.wait("[0.bin 10]")
 }
+
+// The answer has a type, so the client does not take it for an update.
+func TestCancelledUploadHasAType(t *testing.T) {
+	u := newUploader(t, UploadConfig{})
+	id := u.start(10)[0]
+	u.send(map[string]any{"action": "cancel_upload", "entry_id": id})
+	u.wait(`{"type":"upload_cancelled","entry_id":"` + id + `","success":true}`)
+}

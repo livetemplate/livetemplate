@@ -6,13 +6,13 @@ A line is one row of the [contract](m0b.md#contract). A push is an update that n
 
 ## State
 
-Done: the audit of the brief, with trials in copies of core and the client, and a second agent that tried to refute the results (2026-12-24). The owner agreed to decisions 1, 2, 5, 6, 8, 12 and 18 on 2026-12-24. Phase A is done (2026-12-24), and Phase B (2026-12-25). Next: Phase C.
+Done: the audit of the brief, with trials in copies of core and the client, and a second agent that tried to refute the results (2026-12-24). The owner agreed to decisions 1, 2, 5, 6, 8, 12 and 18 on 2026-12-24. Phase A is done (2026-12-24), and Phases B and C (2026-12-25). Next: Phase D.
 
 | Phase | What | Repos | Lines | Status |
 |---|---|---|---|---|
 | A | Delete what nothing uses | client, core, lvt, docs | 0 | ☑ |
 | B | One list of key attributes, and rule `x8` goes | core, client, lvt, docs | 0 | ☑ |
-| C | Decode: one function reads each message | client, core | 2 | ☐ |
+| C | Decode: one function reads each message | client, core | 2 | ☑ |
 | D | Merge gives a new tree, and a failed update asks for the full tree | client, core | 4 | ☐ |
 | E | The attributes of `<html>` and `<body>` | core, client, docs | 0 | ☐ |
 | F | All suites, the speed, the docs | all | 0 | ☐ |
@@ -172,13 +172,20 @@ Core accepts the rules of Decode and Merge from the browser first. Otherwise `in
 
 **Acceptance**
 
-- [ ] `/simplify` on the diff.
-- [ ] One table of messages runs over the WebSocket and over HTTP, and gives the same events: an error, a refusal, a cancelled upload, a pong, a page. The start of an upload gives the same value to the upload code.
-- [ ] A cancelled upload fires no `lvt:updated`.
-- [ ] `TestWireNumber` (new): a client with another number, or with none, gives one warning in the server log. A client with the right number gives none. A test of the client does the same for the console.
-- [ ] In a browser: a hidden tab connects again, and then an update keeps the focus and the selection in a text field, and a list with infinite scroll loads more.
-- [ ] In a browser: after a link to a page with another `lang` and `class`, both tags have the new values. A theme that a script set after the start stays.
-- [ ] The lines `value` and `rules o` of Decode are green.
+- [x] `/simplify` on the diff. Two reviewers read the diff, and their confirmed findings are repaired.
+- [x] One table of messages runs over the WebSocket and over HTTP, and gives the same events: an error, a refusal, a cancelled upload, a pong, a page. The start of an upload gives the same value to the upload code (`tests/decode.test.ts`).
+- [x] A cancelled upload fires no `lvt:updated` (`tests/decode.test.ts`).
+- [x] `TestWireNumber` (new): a client with another number, or with none, gives one warning in the server log. A client with the right number gives none. A test of the client does the same for the console.
+- [x] In a browser: a hidden tab connects again, and then an update keeps the focus and the selection in a text field, and a list with infinite scroll loads more. `TestHiddenTabConnectsAgain` fails with the client of Phase B.
+- [x] In a browser: after a link to a page with another `lang` and `class`, both tags have the new values. A theme that a script set after the start stays. `TestLinkChangesPageTags` fails with the client of Phase B.
+- [x] The lines `value` and `rules o` of Decode are green.
+
+**Learn**
+
+- Only a message with a page has a record. So the visualiser shows one rule of list `o`, and `tests/decode.test.ts` checks the others.
+- A new field in a message changes the recording, the answers and the saved updates of the tool. Record them again in the same commit.
+- The redirect stays in the code that sends an action over HTTP, because it is an answer without a message.
+- `updateDocumentTitle: false` now also leaves the attributes of `<html>` and `<body>` to the page around the app.
 
 ### Phase D: Merge and the repair
 

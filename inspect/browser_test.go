@@ -16,8 +16,8 @@ import (
 // answerTo is a correct answer of a browser to an update.
 func answerTo(number uint64) string {
 	return fmt.Sprintf(`{"action":"__inspect__","data":{"number":%d,"page":"p1","before":"<p>a</p>","after":"<p>b</p>",
-		"patch":[{"type":"characterData","target":"p","added":[],"removed":[]}],
-		"rules":{"y":[],"z":[{"rule":"z3","at":"Page","applied":true,"because":""}]},"kept":[]}}`, number)
+		"changes":{"0":"b"},"patch":[{"type":"characterData","target":"p","added":[],"removed":[]}],
+		"rules":{"o":[{"rule":"o5","at":"Page","applied":true,"because":"It is a page."}],"y":[],"z":[{"rule":"z3","at":"Page","applied":true,"because":""}]},"kept":[]}}`, number)
 }
 
 // started is a recorder with one update that waits for the browser "a".
@@ -84,6 +84,10 @@ func TestAnswer(t *testing.T) {
 		if string(*patch.Data.Value) != `{"Changes":[{"type":"characterData","target":"p","added":[],"removed":[]}]}` || !patch.Rules["y"].None || z[0].Rule != "z3" || z[0].Code.Func != "updateDOM" {
 			t.Errorf("%s first, the patch is %s, and %+v", first, *patch.Data.Value, patch.Rules)
 		}
+		decode := r.Stages["decode"]
+		if o := *decode.Rules["o"].Value; string(*decode.Data.Value) != `{"Changes":{"0":"b"}}` || o[0].Rule != "o5" || o[0].Code.Func != "decode" {
+			t.Errorf("%s first, decode gave %s, and %+v", first, *decode.Data.Value, decode.Rules)
+		}
 	}
 }
 
@@ -131,7 +135,7 @@ func TestAnswerIsRefused(t *testing.T) {
 	rec.Answer("", []byte(good))
 	for _, bad := range []string{
 		`{`, `{"data":{}}`, answerTo(id + 1000),
-		with(`"z3"`, `"y4"`), with(`"z3"`, `"nope"`), with(`"y":[]`, `"p":[]`), with(`"Page"`, `"page"`), with(`"Page"`, "\"2[\\\"a\\\"] \x1b\""),
+		with(`"z3"`, `"y4"`), with(`"z3"`, `"nope"`), with(`"y":[]`, `"p":[]`), with(`"o5"`, `"z3"`), with(`{"0":"b"}`, `["b"]`), with(`"Page"`, `"page"`), with(`"Page"`, "\"2[\\\"a\\\"] \x1b\""),
 		with(`"p1"`, `""`), with(`"p1"`, `"`+strings.Repeat("a", 33)+`"`), with(`"because":""`, `"because":"`+strings.Repeat("a", maxText+1)+`"`), with(`"kept":[]`, `"none":"other"`), with(`"kept":[]`, `"kept":"p"`),
 		with(`"kept":[]`, `"kept":[{"path":"p","because":"other"}]`), with(`"<p>b</p>"`, `"`+strings.Repeat("a", MaxAnswer)+`"`),
 		with(`"kept":[]`, `"kept":[`+strings.Repeat(`{"path":"p","because":"focus"},`, maxPlaces)+`{"path":"p","because":"focus"}]`),

@@ -355,7 +355,7 @@
   "Work": "Reads the message.",
   "Promise": "Each value has a label: text, part or list changes.",
   "Code": [
-   {"File": "livetemplate-client.ts", "Func": "handleWebSocketPayload"}
+   {"File": "state/decode.ts", "Func": "decode"}
   ],
   "Lists": [
    {
@@ -363,11 +363,11 @@
     "Title": "What is this message?",
     "Mode": "first",
     "Rules": [
-     {"ID": "o1", "When": "It is not correct JSON", "Then": "drop the message", "Code": {"File": "transport/websocket.ts", "Func": "WebSocketManager.connect"}},
-     {"ID": "o2", "When": "It is a pong, the reply to a test of the connection", "Then": "mark the connection as good", "Code": {"File": "livetemplate-client.ts", "Func": "handleWebSocketPayload"}},
-     {"ID": "o3", "When": "It is an error with a code", "Then": "tell the page about the error", "Code": {"File": "livetemplate-client.ts", "Func": "handleWebSocketPayload"}},
-     {"ID": "o4", "When": "It is a reply to a file upload", "Then": "give it to the upload code", "Code": {"File": "livetemplate-client.ts", "Func": "handleWebSocketPayload"}},
-     {"ID": "o5", "When": "None of these", "Then": "it is an update", "Code": {"File": "livetemplate-client.ts", "Func": "handleWebSocketPayload"}}
+     {"ID": "o1", "When": "It is not correct JSON, or its kind is not known", "Then": "drop the message", "Code": {"File": "state/decode.ts", "Func": "decode"}},
+     {"ID": "o2", "When": "It is a pong, the reply to a test of the connection", "Then": "mark the connection as good", "Code": {"File": "state/decode.ts", "Func": "decode"}},
+     {"ID": "o3", "When": "It is an error with a code", "Then": "tell the page about the error", "Code": {"File": "state/decode.ts", "Func": "decode"}},
+     {"ID": "o4", "When": "It is a reply to a file upload", "Then": "give it to the upload code", "Code": {"File": "state/decode.ts", "Func": "decode"}},
+     {"ID": "o5", "When": "None of these", "Then": "it is an update", "Code": {"File": "state/decode.ts", "Func": "decode"}}
     ]
    }
   ]

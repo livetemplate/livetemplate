@@ -9,7 +9,7 @@
           "b"
         ]
       },
-      "message": "{\"tree\":{\"0\":{\"d\":[{\"0\":\"a\",\"1\":\"a\"},{\"0\":\"b\",\"1\":\"b\"}],\"m\":{\"idKey\":\"0\"},\"s\":[\"\\u003cp data-key=\\\"\",\"\\\"\\u003e\",\"\\u003c/p\\u003e\"]},\"s\":[\"\",\"\"]},\"meta\":{\"success\":true,\"errors\":{},\"capabilities\":[\"progressive_enhancement\"]}}",
+      "message": "{\"tree\":{\"0\":{\"d\":[{\"0\":\"a\",\"1\":\"a\"},{\"0\":\"b\",\"1\":\"b\"}],\"m\":{\"idKey\":\"0\"},\"s\":[\"\\u003cp data-key=\\\"\",\"\\\"\\u003e\",\"\\u003c/p\\u003e\"]},\"s\":[\"\",\"\"]},\"meta\":{\"success\":true,\"errors\":{},\"capabilities\":[\"progressive_enhancement\"]},\"wire\":4}",
       "html": "<p data-key=\"a\">a</p><p data-key=\"b\">b</p>"
     },
     {

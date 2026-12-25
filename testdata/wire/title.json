@@ -7,7 +7,7 @@
         "N": 1,
         "Name": "Inbox"
       },
-      "message": "{\"tree\":{\"0\":\"1\",\"s\":[\"\\u003cp\\u003e\",\"\\u003c/p\\u003e\"]},\"meta\":{\"success\":true,\"errors\":{},\"capabilities\":[\"progressive_enhancement\"]},\"title\":\"Inbox (1)\"}",
+      "message": "{\"tree\":{\"0\":\"1\",\"s\":[\"\\u003cp\\u003e\",\"\\u003c/p\\u003e\"]},\"meta\":{\"success\":true,\"errors\":{},\"capabilities\":[\"progressive_enhancement\"]},\"title\":\"Inbox (1)\",\"wire\":4}",
       "html": "<p>1</p>",
       "title": "Inbox (1)"
     },

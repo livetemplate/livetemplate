@@ -110,6 +110,7 @@ type CancelUploadMessage struct {
 
 // CancelUploadResponse is sent by server after cancellation.
 type CancelUploadResponse struct {
+	Type    string `json:"type"`     // Always "upload_cancelled"
 	EntryID string `json:"entry_id"` // Entry that was cancelled
 	Success bool   `json:"success"`  // Whether cancellation succeeded
 }

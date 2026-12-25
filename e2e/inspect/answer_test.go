@@ -23,14 +23,7 @@ func serveApp[T any](t *testing.T, bundle []byte, src string, ctrl any, state *T
 		t.Fatal(err)
 	}
 	mux := http.NewServeMux()
-	mux.HandleFunc("/client.js", func(w http.ResponseWriter, r *http.Request) {
-		if bundle == nil {
-			http.Redirect(w, r, lt.ClientScriptURL, http.StatusFound)
-			return
-		}
-		w.Header().Set("Content-Type", "text/javascript")
-		_, _ = w.Write(bundle)
-	})
+	serveClient(mux, bundle)
 	mux.Handle("/", tmpl.Handle(ctrl, lt.AsState(state)))
 	return serve(t, mux)
 }

@@ -17,7 +17,7 @@
           }
         ]
       },
-      "message": "{\"tree\":{\"0\":{\"d\":[{\"0\":\"one\",\"1\":\"\",\"_k\":\"3de7b2c486f8\"},{\"0\":\"two\",\"1\":\"\",\"_k\":\"bdc780e59d3f\"}],\"m\":{\"idKey\":\"_k\"},\"s\":[\"\\u003cli\\u003e\",\"\",\"\\u003c/li\\u003e\"]},\"s\":[\"\\u003cul\\u003e\",\"\\u003c/ul\\u003e\"]},\"meta\":{\"success\":true,\"errors\":{},\"capabilities\":[\"progressive_enhancement\"]}}",
+      "message": "{\"tree\":{\"0\":{\"d\":[{\"0\":\"one\",\"1\":\"\",\"_k\":\"3de7b2c486f8\"},{\"0\":\"two\",\"1\":\"\",\"_k\":\"bdc780e59d3f\"}],\"m\":{\"idKey\":\"_k\"},\"s\":[\"\\u003cli\\u003e\",\"\",\"\\u003c/li\\u003e\"]},\"s\":[\"\\u003cul\\u003e\",\"\\u003c/ul\\u003e\"]},\"meta\":{\"success\":true,\"errors\":{},\"capabilities\":[\"progressive_enhancement\"]},\"wire\":4}",
       "html": "<ul><li>one</li><li>two</li></ul>"
     },
     {

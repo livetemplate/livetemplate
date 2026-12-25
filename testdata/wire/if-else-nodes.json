@@ -7,7 +7,7 @@
         "N": 0,
         "Name": "tea"
       },
-      "message": "{\"tree\":{\"0\":{\"0\":\"tea\",\"s\":[\"\\u003cem\\u003eno \",\"\\u003c/em\\u003e\"]},\"s\":[\"\\u003cdiv\\u003e\",\"\\u003c/div\\u003e\"]},\"meta\":{\"success\":true,\"errors\":{},\"capabilities\":[\"progressive_enhancement\"]}}",
+      "message": "{\"tree\":{\"0\":{\"0\":\"tea\",\"s\":[\"\\u003cem\\u003eno \",\"\\u003c/em\\u003e\"]},\"s\":[\"\\u003cdiv\\u003e\",\"\\u003c/div\\u003e\"]},\"meta\":{\"success\":true,\"errors\":{},\"capabilities\":[\"progressive_enhancement\"]},\"wire\":4}",
       "html": "<div><em>no tea</em></div>"
     },
     {

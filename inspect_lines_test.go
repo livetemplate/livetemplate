@@ -22,7 +22,7 @@ import (
 
 // browserLines are the green lines that need a browser. TestContract in
 // e2e/inspect judges them too.
-var browserLines = map[string]bool{"patch": true, "Before": true, "After": true, "Verdict": true}
+var browserLines = map[string]bool{"decode": true, "patch": true, "Before": true, "After": true, "Verdict": true}
 
 // TestInspectServerLines sends the messages of the recording to the example app
 // and judges what core records. The numbers of the updates count for the whole

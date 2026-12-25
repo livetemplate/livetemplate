@@ -19,7 +19,7 @@
           }
         ]
       },
-      "message": "{\"tree\":{\"0\":{\"d\":[{\"0\":\"a\",\"1\":\"1\",\"2\":{\"0\":\"note\",\"s\":0}},{\"0\":\"b\",\"1\":\"2\",\"2\":{\"0\":\"note\",\"s\":0}}],\"m\":{\"idKey\":\"0\"},\"s\":[\"\\u003cli data-key=\\\"\",\"\\\"\\u003e\",\"\",\"\\u003c/li\\u003e\"]},\"S\":[[\"\\u003cb\\u003e\",\"\\u003c/b\\u003e\"]],\"s\":[\"\\u003cul\\u003e\",\"\\u003c/ul\\u003e\"]},\"meta\":{\"success\":true,\"errors\":{},\"capabilities\":[\"progressive_enhancement\"]}}",
+      "message": "{\"tree\":{\"0\":{\"d\":[{\"0\":\"a\",\"1\":\"1\",\"2\":{\"0\":\"note\",\"s\":0}},{\"0\":\"b\",\"1\":\"2\",\"2\":{\"0\":\"note\",\"s\":0}}],\"m\":{\"idKey\":\"0\"},\"s\":[\"\\u003cli data-key=\\\"\",\"\\\"\\u003e\",\"\",\"\\u003c/li\\u003e\"]},\"S\":[[\"\\u003cb\\u003e\",\"\\u003c/b\\u003e\"]],\"s\":[\"\\u003cul\\u003e\",\"\\u003c/ul\\u003e\"]},\"meta\":{\"success\":true,\"errors\":{},\"capabilities\":[\"progressive_enhancement\"]},\"wire\":4}",
       "html": "<ul><li data-key=\"a\">1<b>note</b></li><li data-key=\"b\">2<b>note</b></li></ul>"
     },
     {

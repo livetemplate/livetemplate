@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/chromedp/chromedp"
+	lt "github.com/livetemplate/livetemplate"
 )
 
 // chromeImage is pinned by digest: the recording compares bytes, so a new
@@ -88,6 +89,18 @@ func serve(t *testing.T, h http.Handler) (url string) {
 	go func() { _ = srv.Serve(ln) }()
 	t.Cleanup(func() { _ = srv.Close() })
 	return fmt.Sprintf("http://host.docker.internal:%d/", ln.Addr().(*net.TCPAddr).Port)
+}
+
+// serveClient serves the client of the test, or the one that core names.
+func serveClient(mux *http.ServeMux, bundle []byte) {
+	mux.HandleFunc("/client.js", func(w http.ResponseWriter, r *http.Request) {
+		if bundle == nil {
+			http.Redirect(w, r, lt.ClientScriptURL, http.StatusFound)
+			return
+		}
+		w.Header().Set("Content-Type", "text/javascript")
+		_, _ = w.Write(bundle)
+	})
 }
 
 // clientBundle reads the client in LVT_CLIENT_BUNDLE. Without the variable it

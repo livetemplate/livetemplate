@@ -13,7 +13,7 @@
           }
         ]
       },
-      "message": "{\"tree\":{\"0\":{\"d\":[],\"s\":[\"\"]},\"1\":{\"0\":{\"d\":[{\"0\":\"a\",\"1\":\"1\"}],\"m\":{\"idKey\":\"0\"},\"s\":[\"\\u003cli data-key=\\\"\",\"\\\"\\u003e\",\"\\u003c/li\\u003e\"]},\"s\":[\"\",\"\\u003cp\\u003emore\\u003c/p\\u003e\"]},\"s\":[\"\\u003cdiv\\u003e\\u003cul\\u003e\",\"\\u003c/ul\\u003e\",\"\\u003c/div\\u003e\"]},\"meta\":{\"success\":true,\"errors\":{},\"capabilities\":[\"progressive_enhancement\"]}}",
+      "message": "{\"tree\":{\"0\":{\"d\":[],\"s\":[\"\"]},\"1\":{\"0\":{\"d\":[{\"0\":\"a\",\"1\":\"1\"}],\"m\":{\"idKey\":\"0\"},\"s\":[\"\\u003cli data-key=\\\"\",\"\\\"\\u003e\",\"\\u003c/li\\u003e\"]},\"s\":[\"\",\"\\u003cp\\u003emore\\u003c/p\\u003e\"]},\"s\":[\"\\u003cdiv\\u003e\\u003cul\\u003e\",\"\\u003c/ul\\u003e\",\"\\u003c/div\\u003e\"]},\"meta\":{\"success\":true,\"errors\":{},\"capabilities\":[\"progressive_enhancement\"]},\"wire\":4}",
       "html": "<div><ul></ul><li data-key=\"a\">1</li><p>more</p></div>"
     },
     {

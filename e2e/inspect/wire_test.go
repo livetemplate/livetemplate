@@ -61,14 +61,7 @@ func replay(t *testing.T, c savedUpdates, bundle []byte) (url string, next chan<
 	send := make(chan struct{})
 	upgrader := websocket.Upgrader{CheckOrigin: func(*http.Request) bool { return true }}
 	mux := http.NewServeMux()
-	mux.HandleFunc("/client.js", func(w http.ResponseWriter, r *http.Request) {
-		if bundle == nil {
-			http.Redirect(w, r, lt.ClientScriptURL, http.StatusFound)
-			return
-		}
-		w.Header().Set("Content-Type", "text/javascript")
-		_, _ = w.Write(bundle)
-	})
+	serveClient(mux, bundle)
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		if !websocket.IsWebSocketUpgrade(r) {
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")

@@ -1173,7 +1173,7 @@ function drawSheet(u){const sh=$("#sheet"),st=stage(state.st);
   if(isF&&F.f&&F.f.rule)notes.push(h("p",{style:"margin-top:8px"},ruleButton(st,F.f.rule,"Show the rule that explains the fault")));
   const seg=k=>h("i",{class:"seg "+(railKind(k)||"ok")}),slash=()=>s("svg",{class:"cut",viewBox:"0 0 20 20"},s("path",{d:"M2 19L8 1M9 19L15 1",stroke:"var(--fault)","stroke-width":3,"stroke-linecap":"round"}));
   const flow=slotTables[st.id]?h("div",{class:"flow two"},h("section",{class:"k"},h("div",{class:"rail lead","aria-hidden":"true"},seg(kin),isF?slash():null,mark,seg(own)),checkPart(u,st),notes),
-      h("section",{class:"o"},rail(railKind(own),arr),slotTable(u,st,sinceOf),st.id==="render"&&vis(st.valueSince)?raw("html","Show the raw HTML",u.html):null)):
+      h("section",{class:"o"},rail(railKind(own),arr),safe(()=>slotTable(u,st,sinceOf)),st.id==="render"&&vis(st.valueSince)?raw("html","Show the raw HTML",u.html):null)):
     h("div",{class:"flow"},
     h("section",{class:"k"},rail(isF?"split":railKind(own),mark),checkPart(u,st),notes),
     h("section",{class:"i"},rail(railKind(kin)+(isF?" brk":""),isF?slash():null),h("h3",{},"What came in"),v.i.map(block)),

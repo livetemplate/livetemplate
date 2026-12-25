@@ -960,6 +960,8 @@ func (h *liveHandler) handleWebSocket(w http.ResponseWriter, r *http.Request) {
 		}
 	}()
 
+	pinged := false
+
 	// Event loop: processes both client messages (readChan) and
 	// broadcast action dispatches (DispatchChan) serially.
 	// All state mutations happen in this single goroutine — no mutex needed.
@@ -1001,9 +1003,13 @@ eventLoop:
 
 			// Liveness heartbeat: reply with a tiny pong and skip the whole
 			// action/render pipeline. The client sends actionPing on a timer and
-			// treats a missing pong as a dead/zombie socket → reconnect. Cheap and
-			// stateless, so it stays ahead of the upload/dispatch machinery.
+			// treats a missing pong as a dead/zombie socket → reconnect. It is cheap,
+			// so it stays ahead of the upload/dispatch machinery.
 			if msg.Action == actionPing {
+				if !pinged {
+					pinged = true
+					warnOfWire(msg.Data["wire"])
+				}
 				if err := writeUpdateWebSocket(connection, pongMessage); err != nil {
 					// Debug + continue (not Error + break, unlike the action-response
 					// write below): a failed send means Connection.Send already
@@ -3855,6 +3861,7 @@ func (h *liveHandler) handleCancelUpload(rawData []byte, uploadRegistry uploadRe
 
 	targetUpload, entry := findUploadEntry(registry, cancelMsg.EntryID)
 	response := &upload.CancelUploadResponse{
+		Type:    "upload_cancelled",
 		EntryID: cancelMsg.EntryID,
 		Success: true,
 	}

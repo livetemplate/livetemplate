@@ -42,7 +42,7 @@ var wantFrames = []struct {
 	in, out []int
 	ops     []string
 }{
-	{out: []int{722}},
+	{out: []int{731}},
 	{in: []int{42}, out: []int{133}},
 	{in: []int{35}, out: []int{115}},
 	{in: []int{27}, out: []int{113}, ops: []string{`["r","2"]`, `["o",["3","1"]]`}},
