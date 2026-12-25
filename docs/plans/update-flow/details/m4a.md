@@ -6,7 +6,7 @@ A line is one row of the [contract](m0b.md#contract). A push is an update that n
 
 ## State
 
-Done: the audit of the brief, with trials in copies of core and the client, and a second agent that tried to refute the results (2026-12-24). The owner agreed to decisions 1, 2, 5, 6, 8, 12 and 18 on 2026-12-24. Phase A is done (2026-12-24), and Phases B, C, D, E and F (2026-12-25), but for one box of Phase F: core uses a little more memory than M3b, and `Parse` takes more time. The owner decides if this is good enough. Next: M4b. To land M4a waits for the owner.
+Done: the audit of the brief, with trials in copies of core and the client, and a second agent that tried to refute the results (2026-12-24). The owner agreed to decisions 1, 2, 5, 6, 8, 12 and 18 on 2026-12-24. Phase A is done (2026-12-24), and Phases B, C, D, E and F (2026-12-25). Core uses a little more memory than M3b, and `Parse` takes more time. The owner accepted this on 2026-12-25. Next: M4b. To land M4a waits for the owner.
 
 | Phase | What | Repos | Lines | Status |
 |---|---|---|---|---|
@@ -15,7 +15,7 @@ Done: the audit of the brief, with trials in copies of core and the client, and 
 | C | Decode: one function reads each message | client, core | 2 | ☑ |
 | D | Merge gives a new tree, and a failed update asks for the full tree | client, core | 4 | ☑ |
 | E | The attributes of `<html>` and `<body>` | core, client, docs | 0 | ☑ |
-| F | All suites, the speed, the docs | all | 0 | ☑ but for the speed box |
+| F | All suites, the speed, the docs | all | 0 | ☑ |
 
 At the end 40 of 52 lines are green. Work is on local branches `m4a`, which start from `m3b`.
 
@@ -237,8 +237,8 @@ Core accepts the rules of Decode and Merge from the browser first. Otherwise `in
 **Acceptance**
 
 - [x] All suites of core, client, lvt, lvtpb and docs pass on the final code, with the tool's own Chrome suite. In core only `TestRunningCopy` does not run, because it needs the running copy. In lvt and docs, the tests that need Fly.io, a real deployment, an app that you start by hand or an outside AI service do not run.
-- [ ] The benchmarks of core against M3b, six runs in turns: bytes and allocations do not grow. The time grows by less than 5%, or the difference is not significant.
-  Not met as written. The owner decides if this is good enough. The mean time is the same, and Diff takes 9 to 47% less time in most tests, and 2% more in one.
+- [x] The benchmarks of core against M3b, six runs in turns: bytes and allocations do not grow. The time grows by less than 5%, or the difference is not significant.
+  Not met as written, but the owner accepted these numbers on 2026-12-25. The mean time is the same, and Diff takes 9 to 47% less time in most tests, and 2% more in one.
   - A list has one slice with its keys now. So Build uses 16 bytes more for each row, and an update of a list uses 1 to 3% more bytes.
   - The limit for a message costs 1 allocation of about 22 bytes for each message.
   - `Parse` takes about 20 µs (13 to 23%) and 13 KiB more for each template, because it looks for `<html>`, `<title>` and `<body>`. This happens one time, when the app starts.
