@@ -6,7 +6,7 @@ A line is one row of the [contract](m0b.md#contract). A push is an update that n
 
 ## State
 
-Done: the audit of the brief, with trials in copies of core and the client, and a second agent that tried to refute the results (2026-12-24). The owner agreed to decisions 1, 2, 5, 6, 8, 12 and 18 on 2026-12-24. Phase A is done (2026-12-24), and Phases B, C, D, E and F (2026-12-25), but for one box of Phase F: core uses a little more memory than M3b, and the owner decides if this is good enough. Next: M4b. To land M4a waits for the owner.
+Done: the audit of the brief, with trials in copies of core and the client, and a second agent that tried to refute the results (2026-12-24). The owner agreed to decisions 1, 2, 5, 6, 8, 12 and 18 on 2026-12-24. Phase A is done (2026-12-24), and Phases B, C, D, E and F (2026-12-25), but for one box of Phase F: core uses a little more memory than M3b, and `Parse` takes more time. The owner decides if this is good enough. Next: M4b. To land M4a waits for the owner.
 
 | Phase | What | Repos | Lines | Status |
 |---|---|---|---|---|
@@ -15,7 +15,7 @@ Done: the audit of the brief, with trials in copies of core and the client, and 
 | C | Decode: one function reads each message | client, core | 2 | ☑ |
 | D | Merge gives a new tree, and a failed update asks for the full tree | client, core | 4 | ☑ |
 | E | The attributes of `<html>` and `<body>` | core, client, docs | 0 | ☑ |
-| F | All suites, the speed, the docs | all | 0 | ☑ but for the memory |
+| F | All suites, the speed, the docs | all | 0 | ☑ but for the speed box |
 
 At the end 40 of 52 lines are green. Work is on local branches `m4a`, which start from `m3b`.
 
@@ -236,16 +236,22 @@ Core accepts the rules of Decode and Merge from the browser first. Otherwise `in
 
 **Acceptance**
 
-- [x] All suites of core, client, lvt, lvtpb and docs pass on the final code, with the tool's own Chrome suite. `TestRunningCopy` needs the running copy, so it does not run here.
+- [x] All suites of core, client, lvt, lvtpb and docs pass on the final code, with the tool's own Chrome suite. In core only `TestRunningCopy` does not run, because it needs the running copy. In lvt and docs, the tests that need Fly.io, a real deployment, an app that you start by hand or an outside AI service do not run.
 - [ ] The benchmarks of core against M3b, six runs in turns: bytes and allocations do not grow. The time grows by less than 5%, or the difference is not significant.
-  Not met as written. The mean time is the same, and Diff takes 9 to 47% less time in most tests, and 2% more in one. But a list has one slice with its keys now, so Build uses 16 bytes more for each row, and an update of a list 1 to 3% more bytes. `Parse` takes about 20 µs and 13 KiB more for each template, because it looks for `<html>`, `<title>` and `<body>`. This happens one time, when the app starts. The owner decides if this is good enough.
+  Not met as written. The owner decides if this is good enough. The mean time is the same, and Diff takes 9 to 47% less time in most tests, and 2% more in one.
+  - A list has one slice with its keys now. So Build uses 16 bytes more for each row, and an update of a list uses 1 to 3% more bytes.
+  - The limit for a message costs 1 allocation of about 22 bytes for each message.
+  - `Parse` takes about 20 µs (13 to 23%) and 13 KiB more for each template, because it looks for `<html>`, `<title>` and `<body>`. This happens one time, when the app starts.
+  - `GetByGroupExcept` takes 6% more time (64 ns) in 20 runs. Its code did not change.
 - [x] A scan of all app templates on this computer gives the list of rows whose key changes, and the count agrees with the owner's page. The scan found 37 lists: 25 in tinkerdown, 4 in handcar, 2 in lvt, 1 in docs and 5 in other apps. It could not read 3 pages of tinkerdown.
 - [x] No "Not true today" line of the design document is left under Decode and Merge. Under Build, only the two forms of a list stay ([decision 2](#decisions)), and the text says that they stay. Under Diff, only the line about the three functions stays ([known gaps](#known-gaps)).
 - [x] A fresh reader of the changed docs pages answers three questions correctly: which attribute is the key of a row, what the page does after a failed update, and what `<html>` can change.
 
 **Learn**
 
+- In the tests that send without a pause, more connections close as too slow: 120 and not 25 in `ConcurrentSend`. The cause is that `Send` is about 25% faster since the repair for uploads, so a queue of the same size is full sooner. A trial with the old `select` gave the old numbers. Fewer messages were lost than before.
 - The browser suite of `lvtpb` builds the `lvt` program in a second step. That step used the released core, and the pages used the released client. A run for a milestone must give both to each build.
+- `go test` without `-v` prints no skipped test. A run with `-v` found two: one browser test of docs needs a second setting, and one test of lvt always skipped, because it never made the Go code of the queries. Both run now.
 - A program from a worktree has the commit of the main checkout in it, because Go looks for a `.git` folder. In a copy outside of the repository it has none.
 - A new reader answered the three questions, but had to guess what happens to text in a field after a failed update. The page now has a section for this.
 
