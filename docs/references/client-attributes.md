@@ -124,6 +124,8 @@ Forms that should NOT be auto-intercepted (external URLs, downloads):
 </form>
 ```
 
+A link to another page of the app opens in the page, without a full load. The client leaves the click to the browser if Ctrl, Cmd, Shift or Alt is down, so Ctrl or Cmd with a click opens a new tab. It does nothing if a script of the page cancelled the click.
+
 Links that should NOT be auto-intercepted (external pages, legacy routes):
 
 ```html
@@ -907,15 +909,72 @@ Show loading state on submit buttons:
 </form>
 ```
 
-### Confirm Delete
+### Ask Before an Action
 
-Use standard `onsubmit` for confirmation dialogs:
+`data-confirm` asks the user with the `confirm` dialog of the browser. After No, nothing goes to the server:
 
 ```html
-<form method="POST" onsubmit="return confirm('Are you sure?')">
-    <button name="delete">Delete</button>
+<button name="delete" data-id="{{.ID}}" data-confirm="Delete this item?">Delete</button>
+```
+
+It works on a link, on an element that sends an action with a click, and on a button with `command`, such as the one that closes a dialog. For a form, write it on the form, or on one of its buttons:
+
+```html
+<form method="POST">
+    <input name="title" value="{{.Title}}">
+    <button name="save">Save</button>
+    <button name="delete" data-confirm="Delete this item?">Delete</button>
 </form>
 ```
+
+Here only Delete asks. If the form and the button both have a text, the client uses the text of the button. An empty `data-confirm=""` on a button asks nothing.
+
+- No also stops the browser. It does not post the form, not even one with `lvt-form:no-intercept`. It does not follow the link or run the `command` of the button.
+- The question comes at the click, before the wait of `lvt-mod:debounce`, and also before the client is connected.
+- `lvt-mod:throttle` still counts. A click in the time after an action asks, but sends nothing if the user answers before that time is over.
+- Other events, such as `lvt-on:keydown` and `lvt-on:change`, do not ask.
+- Classes and attributes of `lvt-el:…:on:click` change also after No.
+- The text does not go to the server as data.
+
+**Without JavaScript there is no question.** The form goes to the server at once. If a mistake would be costly, show a page or a step of your own that asks.
+
+#### Cancel a click with a script
+
+If a script of the page cancels a `click` or a `submit`, the client sends nothing, follows no link and opens no dialog. So `onclick="return confirm('Delete?')"` and `onsubmit="return confirm('Delete?')"` work too, if your Content-Security-Policy allows inline scripts.
+
+For a dialog of your own, cancel the submit, and submit the form again after Yes:
+
+```html
+<form method="POST" id="delete-form">
+    <button name="delete">Delete</button>
+</form>
+<dialog id="sure">
+    Delete this item?
+    <button id="yes">Yes</button>
+</dialog>
+<script>
+  const form = document.getElementById("delete-form");
+  const dialog = document.getElementById("sure");
+  let sure = false;
+  form.addEventListener("submit", (event) => {
+    if (sure) {
+      sure = false;
+      return;
+    }
+    event.preventDefault();
+    dialog.showModal();
+  });
+  document.getElementById("yes").onclick = () => {
+    dialog.close();
+    sure = true;
+    form.requestSubmit(form.querySelector("[name=delete]"));
+  };
+</script>
+```
+
+Your script must cancel the event on the element, on one of its parents, or on `document`. On `window`, use the capture phase.
+
+To see that the client took a click on a link or a submit, read `event.defaultPrevented` in a listener on `window`. A listener on `document` runs before the client.
 
 ---
 
@@ -983,6 +1042,7 @@ Complete reference of all `lvt-*` and `data-*` template attributes.
 | `lvt-form:disable-with` | Button text during submit | `lvt-form:disable-with="Saving..."` |
 | `lvt-form:no-intercept` | Opt-out of form interception | `<form lvt-form:no-intercept>` |
 | `lvt-nav:no-intercept` | Opt-out of link interception | `<a lvt-nav:no-intercept>` |
+| `data-confirm` | Ask with the `confirm` dialog of the browser before a click or a submit. After No, nothing is sent | `<button name="delete" data-confirm="Delete this item?">` |
 
 ### Directive Attributes (`lvt-fx:`)
 

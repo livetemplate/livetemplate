@@ -8,6 +8,8 @@ import (
 	"html/template"
 	"reflect"
 	"strings"
+
+	"github.com/livetemplate/livetemplate/internal/uploadtypes"
 )
 
 // FlashPrefix is the prefix used to identify flash messages in the unified messages map.
@@ -215,10 +217,19 @@ func (t *TemplateContext) FlashTag(key string) template.HTML {
 }
 
 // Uploads returns upload entries for a given upload name.
-// Returns nil if no upload registry is set or upload doesn't exist.
+// The list is empty and never nil if no upload registry is set or upload doesn't
+// exist, because len in a template fails on nil.
+func (t *TemplateContext) Uploads(name string) interface{} {
+	if entries := t.uploads(name); entries != nil {
+		return entries
+	}
+	return []*uploadtypes.UploadEntry{}
+}
+
+// uploads returns nil if there is no list.
 // The upload registry is expected to have a method: GetUpload(name string) interface{}
 // which returns an object with GetEntries() []interface{} method.
-func (t *TemplateContext) Uploads(name string) interface{} {
+func (t *TemplateContext) uploads(name string) interface{} {
 	if t.uploadEntries == nil {
 		return nil
 	}

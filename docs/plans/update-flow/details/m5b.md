@@ -72,6 +72,7 @@ The owner's rule of 2026-12-25: a decision must be good for every customer of Li
     - If this server does not have the page, or its WebSocket is closed, the action runs as an HTTP action without a page. If the queue is full, the request waits. If the WebSocket closes during the wait, the action does not run, and the browser gets an error
     - because: today there are two copies of the page, and the next click writes the old data back
     - This changes decision 5 of [M4b](m4b.md): an action with files has a number, if a WebSocket is open
+    - The files of its form follow [the rule of M5f](m5.md#m5f-files-over-http)
 
 **One copy for each tab (Phase E)**
 
@@ -110,7 +111,7 @@ The owner's rule of 2026-12-25: a decision must be good for every customer of Li
     - alternative: the handler stays | because: it needs approximately 52 KB for each viewer. This number is an estimate, because decisions 17 and 18 were measured only after decision 19
 20. The event loop does not start on demand.
     - because: it saves 5 KB more, but updates were 2% to 32% slower in its best version
-21. This plan does not change the cost of a stream, about 6 KB for each viewer. A separate trial looks for one way for news that needs no goroutine for each viewer. Its result goes into M5g.
+21. This plan does not change the cost of a stream, about 6 KB for each viewer. A trial found a way for news that needs no goroutine for each viewer. It goes into [M5g](m5.md#m5g-news-and-shared-updates).
     - The owner's rule of 2026-12-25: speed and memory do not depend on a choice of the app, and only the fastest way is available. A stream must cost less than a `Publish`
 
 ## Files to modify
@@ -136,7 +137,7 @@ The owner's rule of 2026-12-25: a decision must be good for every customer of Li
 
 ## Phases
 
-Each phase starts with its audit, and changes this plan before the code. `heavy` is a local command that runs one large job at a time. A measurement of the speed has 10 rounds, in turns with the commit before. It uses the benchmarks `CompositeUpdate_LoopbackWS`, `TopicFanout_FullPipeline` and `TriggerActionFanout` with 1, 10 and 100 viewers. The same commit against itself shows the noise first. If a median is more than 5% slower, the phase stops, and the owner decides.
+Each phase starts with its audit, and changes this plan before the code. `heavy` is a local command that runs one large job at a time. A measurement of the speed has 10 rounds, in turns with the commit before. It uses the benchmarks `CompositeUpdate_LoopbackWS`, `TopicFanout_FullPipeline` and `TriggerActionFanout` with 1, 10, 100 and 1,000 viewers, on 1 and on 8 processors. The same commit against itself shows the noise first. If a median is more than 5% slower, the phase stops, and the owner decides.
 
 ### Phase A: small functions
 
@@ -153,6 +154,7 @@ Each phase starts with its audit, and changes this plan before the code. `heavy`
 - [ ] A client test shows that an error without a page fires `lvt:error` and does not change the page. In Chrome, a refused upload shows its reason at the field.
 - [ ] An unknown action gives the error on both transports. `submit` without a method, the end of an upload and a push give none.
 - [ ] A panic in an action gives an error, and the next action works.
+- [ ] `TestAsync_ResultWaitsForRoom` of the trial for news passes: the result of an Async arrives also if the queue of the page is full, and "Loading" ends. Today the result is lost.
 - [ ] The value of Action and the rules `m`, `r` and `t` are green, and `TestRoadmapTable` passes. A record of a browser with rules of Click is accepted.
 
 ### Phase C: stored fields
@@ -188,7 +190,7 @@ Each phase starts with its audit, and changes this plan before the code. `heavy`
 - [ ] A panic in each place of decision 19 does not stop the process.
 - [ ] `TestRequestValuesAfterOpen` with `net/http`, chi and the router of PocketBase: while 100 other requests arrive, an action reads the values of its own request, or gets an error. A fourth router, made for this test, uses all of its memory again and changes it at once. If one case shows a value of a different request, this commit does not go in, and the owner gets the result.
 - [ ] Shutdown, `MaxConnections` and `WithActionGuard` work as before. `TestCompositeHarnessSerializes` and `TestFanoutHarnessOneFramePerSession` wait for the end of the connection and not for the handler.
-- [ ] The speed, with `heavy --measure`, for each of the three commits.
+- [ ] The speed, with `heavy --measure`, for each of the three commits. In the trial, an update to 1,000 viewers with 20 rows on 8 processors was approximately 15% slower with the changes of this phase. The audit finds the cause first.
 
 ### Phase G: end
 

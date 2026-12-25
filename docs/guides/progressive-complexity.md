@@ -435,12 +435,12 @@ func (c *Controller) FinishGreet(state State, ctx *livetemplate.Context) (State,
 
 ## 8. Confirmation
 
-Use standard `onsubmit` for confirmation dialogs:
+Use `data-confirm` to ask before the form is sent:
 
 ```html
-<form method="POST" onsubmit="return confirm('Delete this item?')">
+<form method="POST">
     <input type="hidden" name="id" value="{{.ID}}">
-    <button name="delete">Delete</button>
+    <button name="delete" data-confirm="Delete this item?">Delete</button>
 </form>
 ```
 

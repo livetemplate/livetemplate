@@ -64,26 +64,29 @@ func TestTemplateContext_Uploads(t *testing.T) {
 	}
 }
 
-func TestTemplateContext_Uploads_NonExistent(t *testing.T) {
+// A template can use len on the list, so it is never nil.
+func TestTemplateContext_Uploads_Empty(t *testing.T) {
+	var noRegistry *upload.Registry
 	registry := upload.NewRegistry()
-	ctx := context.NewTemplateContext(nil, false)
-	ctx.SetUploadRegistry(registry)
-
-	// Test non-existent upload
-	entries := ctx.Uploads("nonexistent")
-	if entries != nil {
-		t.Error("Expected nil for non-existent upload")
+	if err := registry.CreateUpload("avatar", livetemplate.UploadConfig{}); err != nil {
+		t.Fatal(err)
+	}
+	for name, ctx := range map[string]*context.TemplateContext{
+		"no registry":        context.NewTemplateContext(nil, false),
+		"nil registry":       withUploads(noRegistry),
+		"unknown field":      withUploads(upload.NewRegistry()),
+		"field without file": withUploads(registry),
+	} {
+		if entries, ok := ctx.Uploads("avatar").([]*livetemplate.UploadEntry); !ok || entries == nil || len(entries) != 0 {
+			t.Errorf("%s: got %#v, want an empty list", name, ctx.Uploads("avatar"))
+		}
 	}
 }
 
-func TestTemplateContext_Uploads_NoRegistry(t *testing.T) {
+func withUploads(registry *upload.Registry) *context.TemplateContext {
 	ctx := context.NewTemplateContext(nil, false)
-
-	// Test without setting registry
-	entries := ctx.Uploads("avatar")
-	if entries != nil {
-		t.Error("Expected nil when no registry is set")
-	}
+	ctx.SetUploadRegistry(registry)
+	return ctx
 }
 
 func TestTemplateContext_HasUploadError(t *testing.T) {

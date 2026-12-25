@@ -56,6 +56,7 @@ These files are the package `livetemplate`, which an app imports.
 | `config.go` | The `LVT_*` environment variables |
 | `health.go` | The endpoints that say if the app is alive and ready |
 | `upload.go` | The types of an upload |
+| `direct_uploads.go` | The addresses that core gave for Direct uploads, in the session store |
 | `upload_init.go` | Connects the types to `internal/upload` |
 | `inspect_record.go` | `WithInspect`, and the record of an update while it runs |
 | `inspect_check.go` | Checks the results of Diff and Encode after the write, and names the rule of a fault or of extra data |

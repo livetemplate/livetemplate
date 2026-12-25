@@ -1326,7 +1326,22 @@ func setCookieIfNew(w http.ResponseWriter, r *http.Request, userID, groupID stri
 	})
 }
 
+// startJSON begins an answer with JSON. No cache can keep it, because it has the
+// address of the page, and Back would show it in place of the page. An app sets
+// Cache-Control for its page, so this replaces it.
+func startJSON(w http.ResponseWriter) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+}
+
 func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
+	// Also for the page: a cache that keeps it must not give it to the client,
+	// which asks the same address for JSON.
+	w.Header().Add("Vary", "Accept")
+	if wantsJSON(r) {
+		w.Header().Set("Cache-Control", "no-store") // for the refusals too
+	}
+
 	// Handle HEAD request for capability check
 	if r.Method == http.MethodHead {
 		return
@@ -1582,6 +1597,9 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 	// normal JSON action POSTs never pay a body read; the read is bounded since a
 	// handshake is only small file-metadata.
 	if r.Header.Get(uploadPhaseHeader) == "start" && strings.HasPrefix(ct, "application/json") && len(h.config.UploadConfigs) > 0 {
+		if !h.guardUpload(w, r, connectReq, userID, groupID, "upload_start") {
+			return
+		}
 		body, readErr := io.ReadAll(io.LimitReader(r.Body, maxUploadHandshakeBytes))
 		if readErr != nil {
 			http.Error(w, "failed to read request body", http.StatusBadRequest)
@@ -1592,7 +1610,18 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, buildErr.Error(), http.StatusBadRequest)
 			return
 		}
-		w.Header().Set("Content-Type", "application/json")
+		if err := h.keepDirect(ctx, groupID, response, uploadRegistry); err != nil {
+			slog.Error(directStoreFailed,
+				slog.String("component", "upload_handler"),
+				slog.String("upload_name", response.UploadName),
+				slog.Any("error", err))
+			for i := range response.Entries {
+				if e := &response.Entries[i]; e.External != nil {
+					e.Valid, e.External, e.Error = false, nil, "the server cannot take this upload now"
+				}
+			}
+		}
+		startJSON(w)
 		if err := jsonutil.API.NewEncoder(w).Encode(response); err != nil {
 			slog.Warn("Failed to write upload_start HTTP response",
 				slog.String("component", "live_handler"),
@@ -1617,7 +1646,7 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "failed to read request body", http.StatusBadRequest)
 			return
 		}
-		name, fieldErrs, buildErr := h.reconstructHTTPUploadComplete(body, uploadRegistry)
+		name, fieldErrs, buildErr := h.reconstructHTTPUploadComplete(ctx, body, groupID, uploadRegistry)
 		if buildErr != nil {
 			http.Error(w, buildErr.Error(), http.StatusBadRequest)
 			return
@@ -1634,17 +1663,8 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 	// runs, so an upload passes the action guard before any part is read.
 	// The action's name is in a part, so the guard sees "upload" here. The
 	// action itself passes the guard again, by its own name, before it runs.
-	if h.actionGuard != nil && strings.HasPrefix(ct, "multipart/form-data") && len(h.config.UploadConfigs) > 0 {
-		guardCtx := NewContext(r.Context(), "upload", nil).withConnectRequest(connectReq)
-		guardCtx = h.withHTTP(guardCtx.WithUserID(userID).WithGroupID(groupID), w, r)
-		if err := h.guardAction(guardCtx); err != nil {
-			if errors.Is(err, ErrNotFound) {
-				h.notFound(w, r)
-			} else {
-				http.Error(w, http.StatusText(http.StatusForbidden), http.StatusForbidden)
-			}
-			return
-		}
+	if strings.HasPrefix(ct, "multipart/form-data") && len(h.config.UploadConfigs) > 0 && !h.guardUpload(w, r, connectReq, userID, groupID, "upload") {
+		return
 	}
 
 	// Byte-level progress: wrap the multipart body before any parsing so both the
@@ -2012,7 +2032,7 @@ func writeUpdate(w http.ResponseWriter, page *Page, connSt *connState, meta *Res
 		renderFailed(w, err)
 		return true
 	}
-	w.Header().Set("Content-Type", "application/json")
+	startJSON(w)
 	if err := tr.send(msg, func(msg []byte) error { _, err := w.Write(append(msg, '\n')); return err }); err != nil {
 		slog.Warn("Failed to write update",
 			slog.String("component", "live_handler"),
@@ -2798,6 +2818,22 @@ func (h *liveHandler) guardAction(ctx *Context) error {
 	return nil
 }
 
+// guardUpload runs the action guard for an upload over HTTP. After a refusal it writes
+// the answer and returns false.
+func (h *liveHandler) guardUpload(w http.ResponseWriter, r, connectReq *http.Request, userID, groupID, action string) bool {
+	if h.actionGuard == nil {
+		return true
+	}
+	ctx := NewContext(r.Context(), action, nil).withConnectRequest(connectReq)
+	err := h.guardAction(h.withHTTP(ctx.WithUserID(userID).WithGroupID(groupID), w, r))
+	if errors.Is(err, ErrNotFound) {
+		h.notFound(w, r)
+	} else if err != nil {
+		http.Error(w, http.StatusText(http.StatusForbidden), http.StatusForbidden)
+	}
+	return err == nil
+}
+
 // dispatchFromClient runs an action a client sent: after the action guard,
 // and only for an action the controller has, so an unknown name never
 // costs the guard's work.
@@ -3132,7 +3168,7 @@ func (h *liveHandler) handleUploadAction(ctx context.Context, rawData []byte, ms
 
 	switch msg.Action {
 	case "upload_start":
-		return true, h.handleUploadStart(rawData, state, uploadRegistry, connection)
+		return true, h.handleUploadStart(ctx, rawData, state, uploadRegistry, connection)
 	case "upload_chunk":
 		return true, h.handleUploadChunk(rawData, state, uploadRegistry, connection)
 	case "upload_complete":
@@ -3216,16 +3252,25 @@ func (h *liveHandler) streamProxiedPart(part *multipart.Part, uploadRegistry upl
 	return recordUploadEntry(uploadRegistry, field, entry)
 }
 
-// recordUploadEntry adds a completed entry to its upload in the registry,
-// mapping any lookup/validation failure to a field error.
-func recordUploadEntry(uploadRegistry uploadRegistry, field string, entry *uploadtypes.UploadEntry) error {
+// findUpload returns the upload of a field, or a field error.
+func findUpload(uploadRegistry uploadRegistry, field string) (*upload.Upload, error) {
 	reg, ok := uploadRegistry.(*upload.Registry)
 	if !ok {
-		return &upload.ValidationError{Field: field, Message: "invalid upload registry type"}
+		return nil, &upload.ValidationError{Field: field, Message: "invalid upload registry type"}
 	}
 	upl, ok := reg.GetUpload(field).(*upload.Upload)
 	if !ok {
-		return &upload.ValidationError{Field: field, Message: fmt.Sprintf("upload %q not configured", field)}
+		return nil, &upload.ValidationError{Field: field, Message: fmt.Sprintf("upload %q not configured", field)}
+	}
+	return upl, nil
+}
+
+// recordUploadEntry adds a completed entry to its upload in the registry,
+// mapping any lookup/validation failure to a field error.
+func recordUploadEntry(uploadRegistry uploadRegistry, field string, entry *uploadtypes.UploadEntry) error {
+	upl, err := findUpload(uploadRegistry, field)
+	if err != nil {
+		return err
 	}
 	if addErr := upl.AddEntry(entry); addErr != nil {
 		return &upload.ValidationError{Field: field, Message: addErr.Error()}
@@ -3233,43 +3278,70 @@ func recordUploadEntry(uploadRegistry uploadRegistry, field string, entry *uploa
 	return nil
 }
 
-// reconstructHTTPUploadComplete handles the WebSocket-disabled Direct completion
-// (issue #448). Each HTTP request gets a fresh registry, so the presigned entry
-// from upload_start is gone by completion time; the client re-sends the entry
-// metadata and the ref it uploaded to. We rebuild each completed entry (Done,
-// client-asserted ExternalRef) into this request's registry — recordUploadEntry
-// →AddEntry re-validates Accept/size, so a mismatched assertion is recorded as a
-// field error rather than trusted. Returns the field name and per-entry
-// validation errors to surface before the completion action dispatches.
-//
-// Security: the ref is client-asserted — the server checks Accept/size but does
-// NOT verify it matches the presigned URL it issued (a fresh request can't see
-// that handshake). The session cookie scopes it to the originating session, but
-// apps that fetch from or proxy to ExternalRef must whitelist accepted origins
-// (SSRF / open-redirect); rendering it through html/template is auto-escaped.
-func (h *liveHandler) reconstructHTTPUploadComplete(body []byte, uploadRegistry uploadRegistry) (string, []FieldError, error) {
+// reconstructHTTPUploadComplete handles the end of a Direct upload without a
+// WebSocket (issue #448). Each HTTP request has a fresh registry, so the entry of
+// upload_start is gone. The browser sends the address that it uploaded to, and the
+// SessionStore has the file for which the server gave this address. An address that
+// this session did not get for this field is an error, and no action sees it: an app
+// can open the address on the server. It returns the name of the field and the errors
+// to show before the completion action runs.
+func (h *liveHandler) reconstructHTTPUploadComplete(ctx context.Context, body []byte, groupID string, uploadRegistry uploadRegistry) (string, []FieldError, error) {
 	msg, err := upload.ParseUploadCompleteHTTPMessage(body)
 	if err != nil {
 		return "", nil, err
 	}
 	var fieldErrs []FieldError
+	failed := func(err error) {
+		fieldErrs = append(fieldErrs, FieldError{Field: msg.UploadName, Message: err.Error()})
+	}
+	u, err := findUpload(uploadRegistry, msg.UploadName)
+	if err == nil {
+		err = validateDirectCount(len(msg.Entries), u.Config)
+	}
+	if err != nil {
+		failed(err)
+		return msg.UploadName, fieldErrs, nil
+	}
+	var unknown []upload.CompletedEntryMeta
+	var storeErr error
 	for _, meta := range msg.Entries {
-		entryID, idErr := upload.GenerateEntryID()
-		if idErr != nil {
-			return msg.UploadName, fieldErrs, idErr
+		file, err := h.directUpload(ctx, directFileKey(groupID, msg.UploadName, meta.Ref, meta.ClientName, meta.Size))
+		if err != nil {
+			storeErr = err
 		}
-		entry := &uploadtypes.UploadEntry{
-			ID:          entryID,
+		if file.ID == "" {
+			unknown = append(unknown, meta)
+			continue
+		}
+		if u.GetEntry(file.ID) != nil { // the same file two times
+			if file.ID, err = upload.GenerateEntryID(); err != nil {
+				return msg.UploadName, fieldErrs, err
+			}
+		}
+		if err := recordUploadEntry(uploadRegistry, msg.UploadName, &uploadtypes.UploadEntry{
+			ID:          file.ID,
 			ClientName:  meta.ClientName,
-			ClientType:  meta.Type,
+			ClientType:  file.Type,
 			ClientSize:  meta.Size,
 			ExternalRef: meta.Ref,
 			Done:        true,
 			Progress:    100,
+		}); err != nil {
+			failed(err)
 		}
-		if recErr := recordUploadEntry(uploadRegistry, msg.UploadName, entry); recErr != nil {
-			fieldErrs = append(fieldErrs, FieldError{Field: msg.UploadName, Message: recErr.Error()})
+	}
+	if len(unknown) > 0 {
+		slog.Warn("Refused the address of a direct upload: this session did not get it for this file and field, or it is too old. Several servers must share one SessionStore",
+			slog.String("component", "upload_handler"),
+			slog.String("upload_name", msg.UploadName),
+			slog.Int("files", len(unknown)),
+			slog.Any("store_error", storeErr))
+		id, err := upload.GenerateEntryID()
+		if err != nil {
+			return msg.UploadName, fieldErrs, err
 		}
+		u.AddRefused(&uploadtypes.UploadEntry{ID: id, ClientName: unknown[0].ClientName, Error: errUnknownUpload.Error()})
+		failed(errUnknownUpload)
 	}
 	return msg.UploadName, fieldErrs, nil
 }
@@ -3361,7 +3433,7 @@ func (h *liveHandler) stageVolumePart(part *multipart.Part, uploadRegistry uploa
 
 // handleUploadStart processes upload_start action from WebSocket client.
 // Client sends file metadata, server creates upload entries and responds with entry IDs.
-func (h *liveHandler) handleUploadStart(rawData []byte, state *connState, uploadRegistry uploadRegistry, connection *session.Connection) error {
+func (h *liveHandler) handleUploadStart(ctx context.Context, rawData []byte, state *connState, uploadRegistry uploadRegistry, connection *session.Connection) error {
 	// An upload starts staging files, so it passes the action guard first.
 	if h.actionGuard != nil {
 		guardCtx := NewContext(context.Background(), "upload_start", nil).withConnectRequest(connection.Request)
@@ -3383,6 +3455,14 @@ func (h *liveHandler) handleUploadStart(rawData []byte, state *connState, upload
 	response, err := h.buildUploadStartResponse(rawData, state.uploadDir, uploadRegistry, false)
 	if err != nil {
 		return err
+	}
+	// This connection knows the address. But the client uses HTTP for the end of the
+	// upload if the connection is gone then.
+	if err := h.keepDirect(ctx, connection.GroupID, response, uploadRegistry); err != nil {
+		slog.Warn(directStoreFailed,
+			slog.String("component", "upload_handler"),
+			slog.String("upload_name", response.UploadName),
+			slog.Any("error", err))
 	}
 
 	// Send UploadStartResponse to client so it can create upload entries
@@ -3418,39 +3498,32 @@ func (h *liveHandler) buildUploadStartResponse(rawData []byte, sessionID string,
 		return nil, fmt.Errorf("invalid upload_start message: %w", err)
 	}
 
-	// Type assert to get concrete Registry type
-	registry, ok := uploadRegistry.(*upload.Registry)
-	if !ok {
-		return nil, fmt.Errorf("invalid upload registry type")
+	uploadInstance, err := findUpload(uploadRegistry, startMsg.UploadName)
+	if err != nil {
+		return nil, err
 	}
 
-	// Get upload configuration
-	uploadObj := registry.GetUpload(startMsg.UploadName)
-	if uploadObj == nil {
-		return nil, fmt.Errorf("upload %q not configured", startMsg.UploadName)
-	}
-
-	uploadInstance, ok := uploadObj.(*upload.Upload)
-	if !ok {
-		return nil, fmt.Errorf("invalid upload object type")
-	}
+	autoUpload := uploadInstance.Config.AutoUpload
+	mode := uploadInstance.Config.Mode
 
 	// Validate file count
-	if err := upload.ValidateCount(len(startMsg.Files), uploadInstance.Config); err != nil {
-		return nil, fmt.Errorf("file count validation failed: %w", err)
+	files := startMsg.Files
+	countErr := upload.ValidateCount(len(files), uploadInstance.Config)
+	if overHTTP && mode == uploadtypes.UploadModeDirect {
+		countErr = validateDirectCount(len(files), uploadInstance.Config)
+	}
+	if countErr != nil {
+		files = files[:1] // one entry has the reason for all, because the message can name very many
 	}
 
 	// Create upload entries for each file
 	response := &upload.UploadStartResponse{
 		UploadName: startMsg.UploadName,
 		ChunkSize:  max(uploadInstance.Config.ChunkSize, 0),
-		Entries:    make([]upload.UploadEntryInfo, 0, len(startMsg.Files)),
+		Entries:    make([]upload.UploadEntryInfo, 0, len(files)),
 	}
 
-	autoUpload := uploadInstance.Config.AutoUpload
-	mode := uploadInstance.Config.Mode
-
-	for _, fileMeta := range startMsg.Files {
+	for _, fileMeta := range files {
 		// Generate entry ID
 		entryID, err := upload.GenerateEntryID()
 		if err != nil {
@@ -3473,6 +3546,15 @@ func (h *liveHandler) buildUploadStartResponse(rawData []byte, sessionID string,
 			EntryID:    entryID,
 			ClientName: fileMeta.Name,
 			AutoUpload: autoUpload,
+			Mode:       mode.String(),
+		}
+
+		if countErr != nil {
+			entryInfo.Error = countErr.Error()
+			entry.Error = entryInfo.Error
+			uploadInstance.AddRefused(entry)
+			response.Entries = append(response.Entries, entryInfo)
+			continue
 		}
 
 		switch mode {
@@ -3580,7 +3662,6 @@ func (h *liveHandler) buildUploadStartResponse(rawData []byte, sessionID string,
 			}
 		}
 
-		entryInfo.Mode = mode.String()
 		response.Entries = append(response.Entries, entryInfo)
 	}
 

@@ -1,0 +1,272 @@
+package livetemplate
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"slices"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+func directHandler(t *testing.T) (*liveHandler, *MemorySessionStore) {
+	t.Helper()
+	memory := NewMemorySessionStore()
+	t.Cleanup(memory.Close)
+	return &liveHandler{config: mountConfig{SessionStore: memory}}, memory
+}
+
+func TestDirectAddressesHaveALimit(t *testing.T) {
+	h, memory := directHandler(t)
+	give := func(first, count int) error {
+		var files []*UploadEntry
+		for i := range count {
+			files = append(files, &UploadEntry{ID: "id", ClientName: "a.txt", ExternalRef: fmt.Sprint("https://b.example/", first+i)})
+		}
+		return h.giveDirect(t.Context(), "me", "doc", files)
+	}
+	known := func(i int) bool {
+		file, err := h.directUpload(t.Context(), directFileKey("me", "doc", fmt.Sprint("https://b.example/", i), "a.txt", 0))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return file.ID != ""
+	}
+
+	for i := range 3 {
+		if err := give(i, 1); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := give(1, 1); err != nil { // again, so 0 and 2 are the oldest
+		t.Fatal(err)
+	}
+	if err := give(10, maxDirectFiles-1); err != nil {
+		t.Fatal(err)
+	}
+	if known(0) || known(2) || !known(1) || !known(10) || !known(10+maxDirectFiles-2) {
+		t.Error("the limit must remove the oldest addresses, and keep the newest")
+	}
+	if n := len(memory.groups); n != maxDirectFiles+1 {
+		t.Errorf("%d values in the store, want %d files and their list", n, maxDirectFiles)
+	}
+	if err := give(5000, maxDirectFiles+1); err == nil || !known(1) {
+		t.Errorf("a start with too many files: %v", err)
+	}
+	if err := give(1, 1); err != nil || !known(10) {
+		t.Errorf("an address that the list has takes a second place: %v", err)
+	}
+	if got := memory.List(t.Context()); len(got) != 0 {
+		t.Errorf("List gives the addresses as sessions: %v", got)
+	}
+}
+
+// slowDeleteStore runs during once, while the first Delete is in work.
+type slowDeleteStore struct {
+	SessionStore
+	once   atomic.Bool
+	during func()
+}
+
+func (s *slowDeleteStore) Delete(ctx context.Context, id string) {
+	if s.once.CompareAndSwap(false, true) {
+		s.during()
+	}
+	if ctx.Err() == nil {
+		s.SessionStore.Delete(ctx, id)
+	}
+}
+
+// Sessions share the locks, so nobody waits while the store removes old addresses.
+func TestNoUploadWaitsForOldAddresses(t *testing.T) {
+	h, memory := directHandler(t)
+	store := &slowDeleteStore{SessionStore: memory}
+	h.config.SessionStore = store
+	give := func(ctx context.Context, from, count int) error {
+		var files []*UploadEntry
+		for i := range count {
+			files = append(files, &UploadEntry{ID: "id", ExternalRef: fmt.Sprint("https://b.example/", from+i)})
+		}
+		return h.giveDirect(ctx, "me", "doc", files)
+	}
+	if err := give(t.Context(), 0, maxDirectFiles); err != nil {
+		t.Fatal(err)
+	}
+	ctx, leave := context.WithCancel(t.Context())
+	other := make(chan error, 1)
+	store.during = func() {
+		leave() // the browser is gone, but the old addresses still go
+		go func() { other <- give(t.Context(), 5000, 1) }()
+		select {
+		case err := <-other:
+			other <- err
+		case <-time.After(5 * time.Second):
+			t.Error("a start with the same lock waits for the Delete of the store")
+		}
+	}
+	if err := give(ctx, 2000, 10); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-other; err != nil {
+		t.Fatal(err)
+	}
+	if n := len(memory.groups); n != maxDirectFiles+1 {
+		t.Errorf("%d values in the store, want %d files and their list", n, maxDirectFiles)
+	}
+}
+
+// What the browser chooses must not fill the store.
+func TestDirectUploadIsSmallInTheStore(t *testing.T) {
+	memory := NewMemorySessionStore()
+	t.Cleanup(memory.Close)
+	url := addressServer(t, WithSessionStore(memory)).URL
+	p := newPerson(t, url)
+	name := strings.Repeat("n", 900<<10)
+	address := p.start(url, name)[0].External.URL
+	size := 0
+	for key, value := range memory.groups {
+		if b, ok := value.([]byte); ok && strings.HasPrefix(key, directPrefix) {
+			size += len(key) + len(b)
+		}
+	}
+	if size == 0 || size > 500 {
+		t.Errorf("one file takes %d bytes", size)
+	}
+	complete := fmt.Sprintf(`{"action":"upload_complete","upload_name":"doc","entries":[{"client_name":%q,"type":"","size":5,"ref":%q}]}`, name, address)
+	if answer := p.post(url, "complete", complete); !strings.Contains(answer, "1 files") {
+		t.Errorf("the file with a long name: %.200s", answer)
+	}
+
+	body := `{"action":"upload_start","upload_name":"doc","files":[{"name":"a.txt","type":"` + strings.Repeat("t", 900<<10) + `","size":5}]}`
+	if answer := p.post(url, "start", body); !strings.Contains(answer, `"valid":false`) || !strings.Contains(answer, "the file type is too long") {
+		t.Errorf("a type of 900 KiB: %.200s", answer)
+	}
+}
+
+func TestDirectAddressEnds(t *testing.T) {
+	h, memory := directHandler(t)
+	for age, want := range map[time.Duration]string{time.Minute: "", -time.Minute: "id"} {
+		record, _ := json.Marshal(directUpload{ID: "id", Until: time.Now().Add(-age).Unix()})
+		if err := memory.Set(t.Context(), "key", record); err != nil {
+			t.Fatal(err)
+		}
+		if file, err := h.directUpload(t.Context(), "key"); err != nil || file.ID != want {
+			t.Errorf("%s after its end: %+v %v", age, file, err)
+		}
+	}
+}
+
+// The state of a session whose name is a key gives no address, and does not stop the
+// uploads.
+func TestStateIsNoDirectAddress(t *testing.T) {
+	h, memory := directHandler(t)
+	const address = "https://b.example/x"
+	key := directFileKey("me", "doc", address, "", 0)
+	for _, k := range []string{key, directKey("me")} {
+		if err := memory.Set(t.Context(), k, []byte(`{"ID":"x","Type":"y","Until":99999999999}`)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if file, _ := h.directUpload(t.Context(), key); file.ID != "" {
+		t.Errorf("got %+v", file)
+	}
+	if err := h.giveDirect(t.Context(), "me", "doc", []*UploadEntry{{ID: "id", ExternalRef: address}}); err != nil {
+		t.Error(err)
+	}
+	if file, err := h.directUpload(t.Context(), key); file.ID != "id" {
+		t.Errorf("got %+v %v", file, err)
+	}
+}
+
+// A storage that takes a form with POST has one address for all files.
+func TestDirectUploadsWithOneAddress(t *testing.T) {
+	url := addressServer(t, WithUpload("doc", UploadConfig{Mode: UploadModeDirect, External: &mockPresigner{meta: UploadMeta{Uploader: "s3", URL: "https://bucket.example/"}}})).URL
+	p := newPerson(t, url)
+	p.start(url, "a.txt", "b.txt", "b.txt")
+	file := func(name string) string {
+		return fmt.Sprintf(`{"client_name":%q,"type":"","size":5,"ref":"https://bucket.example/"}`, name)
+	}
+	complete := func(files ...string) string {
+		return plain(p.post(url, "complete", `{"action":"upload_complete","upload_name":"doc","entries":[`+strings.Join(files, ",")+`]}`))
+	}
+	for _, name := range []string{"a.txt", "b.txt", "b.txt"} {
+		if answer := complete(file(name)); !strings.Contains(answer, "1 files [doc "+name+" ") {
+			t.Errorf("want %s: %s", name, answer)
+		}
+	}
+	if answer := complete(file("a.txt"), file("b.txt"), file("b.txt")); !strings.Contains(answer, `"success":true`) || !strings.Contains(answer, "3 files") {
+		t.Errorf("want three files: %s", answer)
+	}
+	if answer := complete(file("c.txt")); !strings.Contains(answer, refusedAddress) {
+		t.Errorf("no start named c.txt: %s", answer)
+	}
+}
+
+// One message can name many files that the server does not know.
+func TestDirectUploadRefusesManyFilesOnce(t *testing.T) {
+	logged := captureLog(t)
+	url := addressServer(t).URL
+	p := newPerson(t, url)
+	complete := func(count int, more ...string) string {
+		files := slices.Repeat([]string{`{"client_name":"a","ref":"https://evil.example/x"}`}, count)
+		return p.post(url, "complete", `{"action":"upload_complete","upload_name":"doc","entries":[`+strings.Join(append(files, more...), ",")+`]}`)
+	}
+	address := p.docAddress(url)
+	answer := plain(complete(900, fmt.Sprintf(`{"client_name":"a.txt","size":5,"ref":%q}`, address)))
+	if !strings.Contains(answer, "1 files [doc a.txt application/octet-stream 5 "+address+"]") || strings.Count(answer, refusedAddress) != 3 {
+		t.Errorf("want the known file and one error: %.500s", answer)
+	}
+	if n := strings.Count(logged(), "level=WARN"); n != 1 || !strings.Contains(logged(), "files=900") {
+		t.Errorf("%d warnings, want one with the count: %.500s", n, logged())
+	}
+	if answer := complete(maxDirectFiles + 1); !strings.Contains(answer, "too many files") {
+		t.Errorf("more files than the server keeps: %.300s", answer)
+	}
+}
+
+// laggingStore is the store as a second server sees it: what others wrote at the same
+// moment comes too late.
+type laggingStore struct {
+	SessionStore
+	own map[string]bool
+}
+
+func (s laggingStore) Get(ctx context.Context, id string) any {
+	if strings.HasPrefix(id, directPrefix) && !s.own[id] {
+		return nil
+	}
+	return s.SessionStore.Get(ctx, id)
+}
+
+func (s laggingStore) Set(ctx context.Context, id string, v any) error {
+	s.own[id] = true
+	return s.SessionStore.Set(ctx, id, v)
+}
+
+func TestDirectUploadsOnTwoServersAtTheSameMoment(t *testing.T) {
+	memory := NewMemorySessionStore()
+	t.Cleanup(memory.Close)
+	first := addressServer(t, WithSessionStore(memory)).URL
+	second := addressServer(t, WithSessionStore(laggingStore{memory, map[string]bool{}})).URL
+	p := newPerson(t, first)
+	for _, address := range []string{p.docAddress(first), p.docAddress(second)} {
+		wantAccepted(t, p.complete(first, "doc", address), address)
+	}
+}
+
+// A stored address cannot come back as something else.
+func TestDirectKeysDiffer(t *testing.T) {
+	seen := map[string]bool{}
+	for _, key := range []string{
+		directKey("me"), directFileKey("me", "doc", "x", "a", 1), directFileKey("me2", "doc", "x", "a", 1), directFileKey("me", "doc2", "x", "a", 1),
+		directFileKey("me", "doc", "x2", "a", 1), directFileKey("me", "doc", "x", "a2", 1), directFileKey("me", "doc", "x", "a", 12),
+		directFileKey("me", "docx", "", "a", 1), directFileKey("me", `doc" "x`, "", "a", 1), directFileKey("me", "doc", "", `x" "a`, 1),
+	} {
+		if seen[key] || !strings.HasPrefix(key, directPrefix) {
+			t.Errorf("not a key of its own: %s", key)
+		}
+		seen[key] = true
+	}
+}

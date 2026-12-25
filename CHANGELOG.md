@@ -33,6 +33,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`ValidateForm` refuses a text that is no number in a field with `min` or `max`.** The error is "must be a number". Before, `abc` and `1,000` passed, and `GetInt` then gave 0.
 - **`lvt-fx:` takes no trigger.** The next client removes `lvt-fx:highlight:on:click` and the other names with `:on:`. The list of attributes in the page keeps such a name whole, so that this client writes a warning for it.
 
+- **A Direct upload without a WebSocket needs a `SessionStore` that keeps `[]byte` values.** Both stores of core do. Several servers need one store that they share.
+
+### Security
+
+- **A browser cannot give your app an address of its own as a Direct upload.** Without a WebSocket, core took any address from the browser as `ExternalRef`. An app that opens this address on the server could read an internal page for an attacker. Now core takes only an address that it gave to this session, for this file and field, in the last 24 hours. The name, the type and the size are those of the start of the upload. A session has room for 1,000 addresses. The client does not change. An app only needs a change if its own `SessionStore` does not keep `[]byte` values, see above.
+- **`WithActionGuard` also checks the start of an upload without a WebSocket.** Before, `X-Lvt-Upload: start` got an answer from a page whose guard refuses everything, and for a Direct upload this answer has an address of your storage. The guard sees the action `upload_start`, as over a WebSocket.
+
 ### Added
 
 - **An update can use everything that `html/template` can.** `html/template` now runs each update too. A template with `{{break}}`, `{{continue}}`, or a range over a number, a channel or an iterator sent the full page each time, and now sends only the changes.
@@ -46,6 +53,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A choice of too many files gives a reason.** Over a WebSocket, core refused it without an answer. Now the answer has one error for all the files.
+- **`len (.lvt.Uploads "photo")` works on the first page.** `.lvt.Uploads` gave nil before the connection was open, so the page had status 500. Now it gives an empty list.
+- **Back shows the page, not JSON.** Without a WebSocket, the client asks the address of the page for JSON, and the browser could show this answer after Back. Each JSON answer now has `Cache-Control: no-store`, also when the app sets `Cache-Control` for its page. Each answer has `Vary: Accept`, so a page in a cache is not the answer to the client.
 - **`GetInt`, `GetFloat`, `Bind` and `ValidateForm` read a number as the user typed it.** They remove the spaces around it, and read `1e3` as 1000. Before, `max="5"` did not refuse ` 10 `. `GetFloat` no longer reads `inf`, `nan` and hexadecimal text, as `Bind` already did not.
 
 - **A browser cannot fill the memory with one message.** A message over the WebSocket or a JSON body can have 1 MiB, and `WithMaxMessageSize` changes this. Before, there was no limit. An app with its own `WSUpgrader` needs a method `SetReadLimit` on its connections.

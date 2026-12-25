@@ -170,7 +170,7 @@ func TestActionGuard_UploadStart(t *testing.T) {
 	f.set(ErrNotFound)
 	h := f.h.(*liveHandler)
 	conn := &session.Connection{Request: httptest.NewRequest(http.MethodGet, "/", nil)}
-	err := h.handleUploadStart([]byte(`{"upload_name":"photo","files":[]}`), &connState{}, nil, conn)
+	err := h.handleUploadStart(t.Context(), []byte(`{"upload_name":"photo","files":[]}`), &connState{}, nil, conn)
 	if !errors.Is(err, ErrNotFound) {
 		t.Errorf("upload start with the guard refusing: %v, want ErrNotFound", err)
 	}
@@ -178,6 +178,36 @@ func TestActionGuard_UploadStart(t *testing.T) {
 		t.Errorf("the guard ran %d times for an upload start, want 1", f.calls.Load())
 	}
 }
+
+// Without a WebSocket, the guard sees the same upload, and the storage gives no address.
+func TestActionGuard_UploadStartOverHTTP(t *testing.T) {
+	for _, tc := range []struct {
+		refusal error
+		status  int
+	}{{ErrNotFound, http.StatusNotFound}, {errors.New("not now"), http.StatusForbidden}, {nil, http.StatusOK}} {
+		var actions []string
+		given := 0
+		srv := httptest.NewServer(Must(New("guard", WithParseText(`<p>{{.Got}}</p>`), WithWebSocketDisabled(),
+			WithUpload("doc", UploadConfig{Mode: UploadModeDirect, External: presignFunc(func(*UploadEntry) (UploadMeta, error) {
+				given++
+				return UploadMeta{URL: "https://bucket.example/"}, nil
+			})}),
+		)).Handle(addressController{}, AsState(&addressState{}), WithActionGuard(func(ctx *Context) error {
+			actions = append(actions, ctx.Action())
+			return tc.refusal
+		})))
+		resp := postUpload(t, srv.URL, "start", `{"action":"upload_start","upload_name":"doc","files":[{"name":"a","type":"","size":5}]}`, nil)
+		_ = resp.Body.Close()
+		srv.Close()
+		if resp.StatusCode != tc.status || strings.Join(actions, " ") != "upload_start" || (given > 0) != (tc.refusal == nil) {
+			t.Errorf("%v: status %d, want %d. The guard saw %q, and the storage gave %d addresses", tc.refusal, resp.StatusCode, tc.status, actions, given)
+		}
+	}
+}
+
+type presignFunc func(*UploadEntry) (UploadMeta, error)
+
+func (f presignFunc) Presign(e *UploadEntry) (UploadMeta, error) { return f(e) }
 
 // TestLifecycleMethodsAreNotActions: a client cannot run Mount, OnConnect
 // or OnDisconnect by naming it as an action.

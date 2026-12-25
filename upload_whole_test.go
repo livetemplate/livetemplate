@@ -5,7 +5,9 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"io"
 	"io/fs"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -366,4 +368,85 @@ func TestCancelledUploadHasAType(t *testing.T) {
 	id := u.start(10)[0]
 	u.send(map[string]any{"action": "cancel_upload", "entry_id": id})
 	u.wait(`{"type":"upload_cancelled","entry_id":"` + id + `","success":true}`)
+}
+
+// A choice that core refuses gets a reason, and changes no file that is there.
+func TestRefusedChoiceChangesNothing(t *testing.T) {
+	u := newUploader(t, UploadConfig{MaxEntries: 2, MaxFileSize: 10})
+	id := u.start(5)[0]
+	u.chunk(id, 5)
+	u.complete(id)
+	u.wait("[0.bin 5]")
+	for reason, sizes := range map[string][]int{"too many files: 3 exceeds maximum 2": {1, 2, 3}, "11 bytes exceeds maximum 10 bytes": {11}} {
+		files := make([]any, len(sizes))
+		for i, size := range sizes {
+			files[i] = map[string]any{"name": "new.bin", "type": "application/pdf", "size": size}
+		}
+		u.send(map[string]any{"action": "upload_start", "upload_name": "scan", "files": files})
+		b := u.wait(`"entries"`)
+		if bytes.Count(b, []byte(reason)) != 1 || bytes.Contains(b, []byte(`"valid":true`)) {
+			t.Errorf("want one time the reason %q: %s", reason, b)
+		}
+		u.wantFiles(1)
+	}
+	id = u.start(7)[0]
+	u.chunk(id, 7)
+	u.complete(id)
+	if b := u.wait("[0.bin 7]"); !bytes.Contains(b, []byte("[0.bin 5]")) {
+		t.Errorf("the first file is gone: %s", b)
+	}
+	u.wantFiles(2)
+}
+
+// One message can name many files, so the refusal of them all is one short answer.
+func TestTooManyFilesGetOneAnswer(t *testing.T) {
+	const count = 20_000
+	body := `{"action":"upload_start","upload_name":"doc","files":[` + strings.Repeat(`{"name":"a","size":1},`, count-1) + `{"name":"a","size":1}]}`
+	for name, tc := range map[string]struct {
+		cfg   UploadConfig
+		limit int
+	}{
+		"volume":               {UploadConfig{MaxEntries: 1}, 1},
+		"proxied":              {UploadConfig{MaxEntries: 1, Mode: UploadModeProxied}, 1},
+		"preview":              {UploadConfig{MaxEntries: 1, Mode: UploadModePreview}, 1},
+		"direct":               {UploadConfig{MaxEntries: 1, Mode: UploadModeDirect, External: uniqueAddress{}}, 1},
+		"direct without limit": {UploadConfig{Mode: UploadModeDirect, External: uniqueAddress{}}, maxDirectFiles},
+	} {
+		want := func(transport, answer string) {
+			t.Helper()
+			reason := fmt.Sprintf("too many files: %d exceeds maximum %d", count, tc.limit)
+			if len(answer) > 1000 || strings.Count(answer, `"entry_id"`) != 1 || !strings.Contains(answer, reason) || !strings.Contains(answer, `"client_name":"a"`) {
+				t.Errorf("%s, %s: want one entry with %q, got %d bytes: %.300s", name, transport, reason, len(answer), answer)
+			}
+		}
+		url := addressServer(t, WithUpload("doc", tc.cfg)).URL
+		want("HTTP", newPerson(t, url).post(url, "start", body))
+		if tc.cfg.MaxEntries > 0 { // a WebSocket has no limit of its own
+			u := connectUploader(t, "ws"+strings.TrimPrefix(url, "http")+"/", "")
+			if err := u.ws.WriteMessage(websocket.TextMessage, []byte(body)); err != nil {
+				t.Fatal(err)
+			}
+			want("WebSocket", string(u.wait(`"entries"`)))
+		}
+	}
+}
+
+// The first page has no connection, so no field has a file yet.
+func TestFirstPageCountsNoUploads(t *testing.T) {
+	tmpl := Must(New("count", WithUpload("scan", UploadConfig{}),
+		WithParseText(`<p>{{len (.lvt.Uploads "scan")}} {{len (.lvt.Uploads "unknown")}}{{range .lvt.Uploads "scan"}}file{{else}} none{{end}}</p>`)))
+	srv := httptest.NewServer(tmpl.Handle(wholeController{}, AsState(&wholeState{})))
+	defer srv.Close()
+	resp, err := http.Get(srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	page, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(page), "<p>0 0 none</p>") {
+		t.Errorf("status %d, want 200 and no files: %s", resp.StatusCode, page)
+	}
 }
