@@ -139,9 +139,10 @@ It exists because browsers cannot send WebSocket ping *control frames* from JS,
 so a client that wants to detect a dead — or **zombie** (still reports `OPEN`
 while its TCP is gone, firing no `close` event, a documented mobile behaviour) —
 socket needs an app-level round-trip: it pings on a timer and treats a missing
-pong as a dead socket, then reconnects. The server half is just the echo;
-non-heartbeat clients that never send `__ping__` see no behavior change. The
-client half lives in the separate [`client`](https://github.com/livetemplate/client)
+pong as a dead socket, then reconnects.
+
+A client of your own must ignore `{"pong":true}`, also if it sends no ping. A pong
+can arrive before the first tree. The client half lives in the separate [`client`](https://github.com/livetemplate/client)
 repo (`data-lvt-heartbeat-ms`).
 
 ## Related: the `__full__` reserved action

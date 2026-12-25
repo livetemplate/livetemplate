@@ -76,8 +76,8 @@ const actionSync = "__sync__"
 const actionClose = "__close__"
 
 // actionPing is a reserved WebSocket-only action name for the client liveness
-// heartbeat. The reader replies with a tiny pong, also while an action runs, and
-// the message does not get to the event loop — it exists so a client can detect a
+// heartbeat. The reader replies with a tiny pong, also while an action runs. Only
+// a ping of more than maxPing bytes gets to the event loop. The ping exists so a client can detect a
 // dead/zombie socket (one that still reports OPEN but whose TCP is gone, a
 // documented mobile behaviour) by the ABSENCE of a pong within its timeout, and
 // reconnect. No controller method named "__ping__" is required.

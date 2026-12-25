@@ -496,8 +496,8 @@ func (s *socket) sendFirstTree() bool {
 // messageLimit is a token bucket for the messages of one browser (prevents DoS
 // attacks). While the reader waits for the loop, the network holds the messages,
 // and nobody knows when the browser sent them. In this time the bucket fills above
-// burst, so a slow action causes no refusal at a permitted speed. In each period, at
-// most burst plus the messages of the permitted rate pass.
+// burst, so a slow action causes no refusal at a permitted speed. Since the last
+// pause of one second, at most burst plus the messages of the permitted rate pass.
 type messageLimit struct {
 	perSecond, burst, tokens float64
 	last                     time.Time // when the message before came
