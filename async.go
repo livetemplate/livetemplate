@@ -5,6 +5,8 @@ import "context"
 type asyncContinuation struct {
 	work  func(ctx context.Context) (any, error)
 	apply func(state any, result any, err error) (any, error)
+	// resets has the names that apply gives to the Context of the action.
+	resets *fieldResets
 }
 
 // Async runs work off the connection event loop, then re-enters the loop to
@@ -36,5 +38,6 @@ func Async[S any, R any](
 			}
 			return apply(s, r, err)
 		},
+		resets: ctx.fieldResets(),
 	})
 }

@@ -6,7 +6,7 @@ A push is an update that no action of this browser caused. The row path is the c
 
 ## State
 
-Done: the audit, with trials in copies of core and the client, a second agent that tried to refute the results, and a review of the rule for edits (2026-12-25). The owner answered the seven questions and approved the plan on 2026-12-25. Phases A and C are done (2026-12-25). The audit of Phase B is done, and a second agent attacked it (2026-12-25). It changed decisions 5, 6, 11 to 13 and 15 to 19, and the contract. Two questions wait for the owner (decisions 11 and 17). Until the answers come, row 6 and the focus stay as approved, and each of the two changes is one condition that comes last. Next: the code of Phase B, first the rule without a page.
+Done: the audit, with trials in copies of core and the client, a second agent that tried to refute the results, and a review of the rule for edits (2026-12-25). The owner answered the seven questions and approved the plan on 2026-12-25. Phases A and C are done (2026-12-25). The audit of Phase B is done, and a second agent attacked it (2026-12-25). It changed decisions 5, 6, 11 to 13 and 15 to 19, and the contract. The owner answered the two new questions with the recommended options (2026-12-25, decisions 11 and 17). Next: the code of Phase B, first the rule without a page.
 
 | Phase | What | Repos | Lines | Waits for | Status |
 |---|---|---|---|---|---|
@@ -38,13 +38,14 @@ The trial patches are in the owner's cache folder `livetemplate-m4b`, outside th
    - alternative: in `meta` for replies | because: an update with `meta` opens and empties a waiting form, so an Async result cannot have it
 4. Core reads `n` before the rate limit, so a refusal has it too. Each action of the app has a number, and also `__navigate__` and `upload_complete`. `__ping__`, `__full__`, `__inspect__`, `upload_start`, `upload_chunk` and `cancel_upload` have none.
    - because: a refused ping has the form of a refused action. Without the number, it would count as the answer to the oldest action
-5. The messages over HTTP have no number, because `fetch` pairs each request with its answer. The client counts these requests too. An answer that arrives after the answer to a later request does not change the page, and the client asks for the full page. This answer still ends its action, opens its form and has its names of `reset`. The audit did not run this version. Find out where its validation errors go, because the full page possibly does not have them.
+5. The messages over HTTP have no number, because `fetch` pairs each request with its answer. The client counts these requests too. An answer that arrives after the answer to a later request does not change the page, and the client asks for the full page. This answer still ends its action, opens its form and has its names of `reset`. The audit did not run this version. The full page has no validation errors, because core keeps them only for the one answer. So the client takes from the late answer the slots whose whole text is one of the errors in `meta`, and puts them into the full page.
+   - If a socket opened after the request, a late answer ends its action and changes nothing. The socket and HTTP have different states in core
    - alternative: only the fields of the later request keep their text | because: core made the later update after the older one, so it does not send the other parts again. In a test, the full page went back to the older state
 6. If the socket closes, its open actions count as lost. An action over the socket also counts as lost when the reply to a later action over the same socket arrives. Core gives no reply to a message that it cannot read.
    - A reply that arrived and waits for the full page keeps its own result, also if the socket then closes
    - If a connect fails, the actions in its queue count as lost
    - The form of a lost action opens again and keeps its text
-   - A core without `answers`: a reply with a name in `meta.action` ends the oldest open action with this name. A reply without a name ends nothing. No option is necessary
+   - A core without `answers`: a reply with a name in `meta.action` ends the oldest open action with this name. A reply without a name ends nothing. If it is a refusal and core never gave a number, the form that waits opens and keeps its text. No option is necessary
 7. The values of a form go to the server as text. `GetInt`, `GetFloat`, `Bind` and the `min` and `max` of `ValidateForm` remove spaces first. They read `1e3` as 1000, because a number field permits it. Whole numbers are read from the text, so they are exact above 2^53. `ValidateForm` refuses a text that is no number in a field with `min` or `max`. A bool reads only the words that `GetBool` reads today, so `10` is not true any more.
    - alternative: keep the guess of the client | because: today `10` arrives as a number, so core must guess the text again, and `GetString` gives an empty text when the user types `true`
 8. The text goes as typed, with its spaces. `required` in core refuses a value that has only spaces. For this, `BindAndValidate` validates a copy in which such a text is empty. **Owner, question 5.**
@@ -78,19 +79,22 @@ The trial patches are in the owner's cache folder `livetemplate-m4b`, outside th
       - Phase B does this for `Change()`. [M5e](m5.md) does it for `lvt-mod:debounce`
     - A date or a time that the user typed only in part is an edit, although the browser sends no event for it (`validity.badInput`). While it has the focus, the client does not write its value, `min`, `max` or `step`, and does not save it
       - because: in Chrome, a write of `min` or of the same empty value removes the part that the user typed
-    - The answer to an automatic save (`Change()` or `lvt-on:input`) does not write in the field with the focus. The client keeps the value back, and writes it when the field loses the focus, if the user typed nothing new. **Owner, question 8: no answer yet.** It changes row 6 of the table
+    - The answer to an automatic save (`Change()` or `lvt-on:input`) does not write in the field with the focus. The client keeps the value back, and writes it when the field loses the focus, if the user typed nothing new. **Owner, question 8.** It changes row 6 of the table
       - An automatic save counts only for the text that it sent, and never as a later action for a different field. Otherwise the user types in B, its save starts, and the answer replaces the unsent text in A
       - because: an app can clean the text during the typing. The user types `John `, waits, and types `Smith`. The result is `JohnSmith`
       - The answer to a click or a submit writes at once, and `ctx.ResetField` too
-12. If the client skips a value of the server because of an edit, it keeps this value back. It writes the value at the reply that ends a save, if the server accepted the current text and no save of it is open. If the user changed the field after that save, the value waits for the next save.
+12. If the client skips a value of the server because of an edit, it keeps this value back. It writes the value at the reply that ends a save, if the server accepted the current text and no save of it is open. If the text of the field is not the accepted one, the value waits for the reply to the next save.
     - The server accepted a text if the last save that it accepted has this text. So the text counts as accepted if the user sends it two times and only the second save is refused
-    - A lost action writes nothing. The first tree keeps no value back
+    - A lost action writes nothing. A lost save with a different text, after the last accepted one, counts as possibly stored. Then the text of the user counts as not accepted
+    - The first tree keeps a value back only if it is not the value from before the first edit. Such a value came from a push or from a different person
     - because: an action that does not store the field would leave the page different from the server
 13. After a new connection, a text that the server did not accept stays. An accepted text stays if the server again has the value from before the first edit. Otherwise the value of the server wins. **Owner, question 3.**
     - alternative: the server always wins | because: a text that the app does not store goes away each time the connection stops for a moment. Today it stays
     - The client keeps the value from before the first edit until it writes a value that is different from the text of the user. With a save for each key, the value from before the last key would look like a new value of the server
     - If the client keeps a text at the first tree, this text counts as not sent from then on. Otherwise the next push removes it, and the server does not have it any more
-    - If the answer to a save brings a different text, for example `abc` for `ABC`, the record stays, and the new text takes the place of the text of the user
+    - If the answer to a save brings a different text, for example `abc` for `ABC`, the record stays, and the new text takes the place of the text of the user. This applies only to the answer to a save of this field, also if it waited for the full page or for the first tree. After a value from a push or from a different action, the record goes
+    - If a first tree has the text of the field, this text is now the last one that the server accepted
+    - The results of the replies that Repair holds count before row 1 reads the first tree
 14. The answer to `__full__` is not a new connection, and it answers no action. The client applies it first, as a push, while the held saves still count as open. Then the rule reads each reply that Repair holds, in its sequence, with its `answers`.
     - because: in the trial it counted all sent saves as answered, and a push then replaced the text of a save that was still open
 15. `ctx.ResetField(names ...string)` makes a field show the value of the server again, also if this value did not change. A name is the `name` of a field or the `id` of an element. For `<details>`, a dialog or a popover, it sets the open state of the template. The update has the names as `reset`. **Owner, question 4.**
@@ -98,20 +102,20 @@ The trial patches are in the owner's cache folder `livetemplate-m4b`, outside th
     - alternative: no command | because: the owner wants one. A form that succeeded still resets its fields, and its dialog closes, without a command
     - In an update with `answers`, an edit that started after the action stays. In an update without it, the command removes each edit of the field, because the app asked for it. While the user composes a character, it waits (decision 16)
     - Core sends each update today, also an empty one. The client uses the names after the change of the page, also if nothing changed. It looks only at fields, `<details>`, dialogs and popovers, and ignores an empty name. For a name that is not in the page, it writes a warning in the console
-    - The names go out also if the action returns an error. A refused login can empty the password this way. The docs say: call it after the save, because otherwise a failed save also removes the text
-    - Names from `Mount` do not count, and core writes a warning. `Mount` also runs after a change in a different tab, and this must not remove a text
+    - The names go out also if the action returns an error, except for an action from `Publish` or `TriggerAction`. Such an action sends no update after an error. A refused login can empty the password this way. The docs say: call it after the save, because otherwise a failed save also removes the text
+    - Names from `Mount` and `OnConnect` do not count, and core writes a warning. `Mount` also runs after a change in a different tab, and this must not remove a text
       - alternative: they count for a link | because: a form that changes its record needs `data-key`, and then no command is necessary
     - A form POST without JavaScript needs no names, because the browser gets a full new page
 16. While the user composes a character, for example in Japanese, each write to this field waits. At the end, the client reads the table again, and does not repeat the write.
     - because: a phone composes each word, also in English. In a test, a write that waited changed `Hello` to `hel`
 17. If the client writes a value in the field with the focus, the caret, the selection and its direction stay with their words. The scroll position stays too. The client does not write a value that the field already shows, because this removes the point of `1.`.
-    - The client gives the focus back only if the update took it away and nothing else has it. **Owner, question 9: no answer yet.**
+    - The client gives the focus back only if the update took it away and nothing else has it. **Owner, question 9.**
       - because: today it also takes the focus from a button or an editor. In Chrome, the next letters of the user then went into a different field
     - If a form locks its `<fieldset>`, the field that had the focus gets it back after the reply
     - In `dom/focus-manager.ts`, the rule that skips a field and the search by index go. The rest goes in Phase D
 18. Only the reply to the submit itself opens and resets the form. The reset leaves the edits that came after the submit: text, ticks and files.
     - because: today all three go away, and the reply to a different action also empties the form
-    - If the client does not know the form of a message, because a page script sent a copy, a reply with the name of the action opens the form. `updateDOM(element, tree, meta)` still opens it too
+    - The number of the reply finds the action first. A message that a page script sends in place of the message of the form belongs to the form, also with a different name. If the page sends nothing, the form opens at the next reply to an action and keeps its text. `updateDOM(element, tree, meta)` still opens it too
     - If such an edit exists, the client resets the other fields one by one
 19. Rule `z2` goes. It stops all changes of the page while a field with suggestions has the focus.
     - alternative: keep it until M5 | because: with the rule, a change does not touch this field. If the open list of suggestions closes in Chrome, keep the rule for this one field and not for the page
@@ -173,7 +177,7 @@ The trial patches are in the owner's cache folder `livetemplate-m4b`, outside th
 
 | Repo | Files | Decisions |
 |---|---|---|
-| core | `context.go`, `async.go`, `stream.go`, `mount.go`, `internal/session/registry.go`, `internal/send/response.go`, `internal/send/encode.go`, `reset_field_test.go` (new), the tests of `Encode` and of the records, `docs/references/api-reference.md`, `docs/references/controller-pattern.md` | 15 |
+| core | `context.go`, `lifecycle.go`, `async.go`, `stream.go`, `mount.go`, `internal/session/registry.go`, `internal/send/response.go`, `internal/send/encode.go`, `inspect/contract.go`, `reset_field_test.go` (new), the tests of `Encode` and of the records, `docs/references/api-reference.md`, `docs/references/controller-pattern.md` | 15 |
 | core | `action.go`, `mount.go`, `session_impl.go`, `page.go`, `internal/send/message.go`, `internal/send/encode.go`, `internal/send/response.go`, `internal/session/registry.go`, `async.go` | 3 to 6 |
 | core | `action.go`, `formvalidation.go` | 7, 8 |
 | core | `inspect/stages.json`, `inspect/lines.go`, `inspect/browser.go`, `inspect/page.htm`, `inspect_check.go` | 10, 19, 32, 35, 36 |
@@ -229,7 +233,7 @@ Each phase starts with its audit, and changes this plan before the code.
 - [ ] `/simplify` on the diff.
 - [ ] Each row of the table is a test in the client and in Chrome with a real server, for each type of field.
 - [ ] A random test in Chrome counts the letters of the user. Its actions include one that refuses, one that does not store, one that changes a field that was not sent, one that cleans the text, the same text two times, a closed socket, and a server that lost its state. The user also deletes letters, sends less than 300 ms after a letter, and changes ticks and choices. It loses no letter, except where the table says so. At the end, each field whose last save was accepted is equal to the server, except if the value on the server did not change since the edit. The test fails with today's client.
-- [ ] The same random test in the client, with failed updates and `__full__` between the messages. It has its own log of the typed text and of the accepted saves, and does not read the table. It prints how many times each permitted loss occurred.
+- [ ] The same random test in the client, with failed updates and `__full__` between the messages. It has its own log of the typed text and of the accepted saves, and does not read the record of the rule. Its list of permitted losses repeats the table, so a wrong sentence of the plan passes. It prints how many times each permitted loss occurred.
 - [ ] The rule is a module without a page. The random test passes on it before the client uses it. The faults of the audit are named cases: a deleted letter while a save is open, `a`, `ab`, `a` with a refusal, the same text two times, a closed socket while a second save is open, a lost state and then a push. The test fails if one of the four rejected sentences of the audit is in the rule.
 - [ ] The user types in one field, and its automatic save brings a change of another person for a different field. The unsent text in this field stays.
 - [ ] A change of the tab in the browser, and a locked `<fieldset>`, do not write the value that was kept back.
@@ -245,7 +249,7 @@ Each phase starts with its audit, and changes this plan before the code.
 - [ ] A field in a long text keeps its scroll position. After the server changes an attribute that `lvt-el:setAttr` set, the value of the server shows.
 - [ ] One changed row in 10,000 rows with radio buttons takes at most 5% more than with the client of M4a. The trial read all groups at each update, and took 263 ms and not 160 ms.
 - [ ] `TestResetField` in Go, and in Chrome with a real server. A button outside the form empties a field that is already empty on the server. It also closes a dialog that the user opened, and sets a checkbox, a radio group and a select back. Text that the user types after the click stays. A push with the command replaces an edit. An action that changes only this sends an update.
-- [ ] `TestResetField` in Go: a reply, an error, a later result, a push, a link, an upload and HTTP have the names. The first tree, `Remount`, tab sync and `Mount` have none. In the client: two fields with one name, an unknown name and an empty name.
+- [ ] `TestResetField` in Go: a reply, an error, a later result, a push, an upload and HTTP have the names. The first tree, a link, `Remount`, tab sync, `Mount` and `OnConnect` have none. In the client: two fields with one name, an unknown name and an empty name.
 - [ ] Text composition in Chrome: a push changes nothing during the composition, and the composed text stays. Also a word in three steps with an answer in the middle.
 - [ ] The caret: 19 named cases and 20,000 random pairs.
 - [ ] After a submit, new text, a new tick and a new file stay when the reply arrives. No update empties a file input, and a successful submit does. The code for this comes from M5a Phase D as one commit. M4b does not take the rest of M5a.
@@ -346,6 +350,10 @@ Each phase starts with its audit, and changes this plan before the code.
 - After a new connection, the client cannot know if the server lost the text or if a different device emptied the field. The text stays.
 - If the browser needs the full page for the answer to a button that loads a text, an unsent text stays, and the loaded text shows after a second click.
 - If the template returns an error, the names of `ctx.ResetField` are lost. An app that calls `updateDOM` itself has no such command.
+- An answer over HTTP from before a new connection, which is not late, can put an older value over a newer one. The released client does the same.
+- While one request over HTTP hangs and a socket is open, the client keeps each answer of a form with a file in memory. The list ends with the request.
+- An error that the page shows without its text, for example only with a class, does not come back after a late answer over HTTP. The app still gets it in `lvt:error`.
+- The user composes a word, and a push with `ctx.ResetField` arrives. At the end of the composition, the full word goes, also the letters from after the push.
 - After the client writes in a field, undo does not bring the text back.
 
 ## Contract
@@ -362,10 +370,10 @@ If the update names the field in `reset`, decision 15 decides, before the table.
 |---|---|---|
 | 1 | The first tree of a new connection. The answer to an HTTP action is none, also if its tree is full | keeps the edit if the value is the one from before the first edit, or if the server never accepted this text and never sent it back. Otherwise it writes the value |
 | 2 | The reply to `lvt-on:click` of this checkbox or radio button, with no later edit, if the action is not lost. The `input` and `change` of the same click are no later edit | shows the value of the server, also if it did not change |
-| 3 | The reply ended a save with the current text, the server accepted this text, no save of it is open, there is no newer value, and the client kept a value back | writes the value that it kept back |
+| 3 | The reply ended a save of the field, the server accepted the text of the field, no save of the field is open, the update has no newer value, and the client kept a value back | writes the value that it kept back |
 | 4 | The value did not change | writes nothing |
 | 5 | Changed, and there is no edit | writes it |
-| 6 | Changed by the answer to the action that sent the edit, or to an action that started after the edit | writes it. For an automatic save, see question 8 |
+| 6 | Changed by the answer to the action that sent the edit, or to an action that started after the edit | writes it. If the action is an automatic save and the field has the focus, it keeps the value back. An automatic save is not a later action for a different field |
 | 7 | Changed, and the edit is not sent, or its save is open, refused or lost | keeps the edit, and keeps the value back |
 | 8 | Changed, and the server accepted the text of the field | writes it |
 
@@ -376,7 +384,7 @@ These events ask the rule. No other code writes in a field:
 | An update | all rows |
 | The end of a save | row 3 |
 | The first tree of a new connection | row 1 |
-| The user leaves the field | writes the value that the client kept back, if the user typed nothing after it came. This is only for question 8 and for a value that was typed in part |
+| The user leaves the field | writes the value that the client kept back, if the user typed nothing after it came. This is only for a value that an automatic save brought, and for a value that was typed in part |
 | The end of a composition | all rows again, for the values that waited |
 | A name in `reset` | decision 15 |
 

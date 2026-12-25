@@ -705,7 +705,7 @@ func (s *socket) act(msg message, data []byte) bool {
 	s.page.pending = len(actionCtx.pendingAsync) > 0
 
 	// Generate tree update
-	if err := s.h.sendTraced(s.connection, s.connection.Reply, s.connSt.state, s.connSt.getMessages(), send.Cause{Reply: s.connSt.reply(msg.Action), Answers: msg.N}, tr); err != nil {
+	if err := s.h.sendTraced(s.connection, s.connection.Reply, s.connSt.state, s.connSt.getMessages(), send.Cause{Reply: s.connSt.reply(msg.Action), Answers: msg.N, Reset: actionCtx.fieldResets().take()}, tr); err != nil {
 		slog.Error("WebSocket write failed",
 			slog.String("component", "live_handler"),
 			slog.Any("error", err))

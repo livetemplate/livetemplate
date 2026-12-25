@@ -124,6 +124,9 @@ type AsyncCompletion struct {
 	Err    error
 	Apply  func(state any, result any, err error) (any, error)
 
+	// Resets is the list in which Apply collects the names of Context.ResetField.
+	Resets *[]string
+
 	// Stream marks an event from livetemplate.Stream rather than an Async
 	// result, so it leaves .lvt.Pending to the Async work still running.
 	Stream bool
@@ -132,8 +135,9 @@ type AsyncCompletion struct {
 // EnqueueDispatchWait is EnqueueDispatch without the drop: it blocks until
 // the event loop has room, the connection closes, or ctx ends, and reports
 // whether the request was queued. Streams use it so an event is never
-// silently lost, and a replaced stream stops waiting. Unlike EnqueueDispatch
-// it does not count a publish, because stream events are not publishes.
+// silently lost, and a replaced stream stops waiting. An Async result waits
+// too, because .lvt.Pending stays true without it. Unlike EnqueueDispatch it
+// does not count a publish, because neither of them is one.
 func (c *Connection) EnqueueDispatchWait(ctx context.Context, req *DispatchRequest) bool {
 	if c.DispatchChan == nil {
 		return false

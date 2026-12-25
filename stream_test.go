@@ -11,6 +11,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/livetemplate/livetemplate/internal/session"
 )
 
 type streamState struct{ Last string }
@@ -247,5 +249,32 @@ func TestStream_FailedRemountKeepsStream(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("the original stream stopped after a failed Remount")
+	}
+}
+
+// A stream can have many events in a second, so an event costs its two structs
+// and no function value.
+func TestRunStream_AllocationsOfAnEvent(t *testing.T) {
+	ctx := NewContext(context.Background(), "", nil)
+	perRun := func(events int) float64 {
+		Stream(ctx, "feed", func(context.Context) (<-chan int, error) {
+			feed := make(chan int, 100)
+			for range events {
+				feed <- 1
+			}
+			close(feed)
+			return feed, nil
+		}, func(s streamState, _ int) (streamState, error) { return s, nil })
+		op := ctx.pendingStreamOps()[0]
+		return testing.AllocsPerRun(50, func() {
+			connection := &session.Connection{DispatchChan: make(chan *session.DispatchRequest, 100)}
+			runStream(context.Background(), connection, op)
+			if got := len(connection.DispatchChan); got != events {
+				t.Fatalf("queued %d events, want %d", got, events)
+			}
+		})
+	}
+	if got := (perRun(100) - perRun(0)) / 100; got > 2 {
+		t.Errorf("an event has %v allocations, want 2", got)
 	}
 }

@@ -79,6 +79,11 @@ func callLifecycleMethod(controller interface{}, state interface{}, ctx *Context
 		reflect.ValueOf(state),
 		reflect.ValueOf(ctx),
 	})
+	if dropped := ctx.fieldResets().take(); len(dropped) > 0 {
+		slog.Warn("ResetField() calls in "+methodName+" are ignored (call ResetField in an action)",
+			slog.String("component", "live_handler"),
+			slog.Any("names", dropped))
+	}
 
 	newState := results[0].Interface()
 	var err error

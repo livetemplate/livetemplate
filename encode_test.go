@@ -91,8 +91,9 @@ func TestEncodeRandom(t *testing.T) {
 			{Errors: map[string]string{"b": text(), "a": "<", "c\n": "x"}, Capabilities: []string{"x", text()}, Attributes: []string{"lvt-on:click"}},
 		} {
 			answers, number := uint64(r.Intn(3)), uint64(r.Intn(3))
-			got, err := page.encode(c, send.Cause{Reply: reply, Answers: answers}, numbered(number))
-			want, wantErr := oldEncode(c, send.Cause{Reply: reply, Answers: answers}, number)
+			cause := send.Cause{Reply: reply, Answers: answers, Reset: [][]string{nil, {}, {text(), "<"}}[r.Intn(3)]}
+			got, err := page.encode(c, cause, numbered(number))
+			want, wantErr := oldEncode(c, cause, number)
 			if err != nil || wantErr != nil || !sameMessage(got, want) {
 				t.Fatalf("seed %d: errors %v, %v\ngot  %s\nwant %s", seed, err, wantErr, got, want)
 			}

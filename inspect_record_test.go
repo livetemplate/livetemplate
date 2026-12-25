@@ -23,6 +23,7 @@ import (
 	"github.com/livetemplate/livetemplate/inspect"
 	"github.com/livetemplate/livetemplate/internal/fuzz/generators"
 	"github.com/livetemplate/livetemplate/internal/parse"
+	"github.com/livetemplate/livetemplate/internal/send"
 	"pgregory.net/rapid"
 )
 
@@ -472,7 +473,9 @@ func TestInspectRecordBeforeSend(t *testing.T) {
 	conn := ctrl.h.registry.GetAll()[0]
 	for i := range 100 {
 		sent := make(chan error, 1)
-		go func() { sent <- ctrl.h.sendUpdate(conn, inspectState{Title: strings.Repeat("x", i)}, nil, 0) }()
+		go func() {
+			sent <- ctrl.h.sendUpdate(conn, inspectState{Title: strings.Repeat("x", i)}, nil, send.Cause{})
+		}()
 		var msg struct{ Number uint64 }
 		if err := json.Unmarshal([]byte(waitFrame(t, frames)), &msg); err != nil {
 			t.Fatal(err)
@@ -636,7 +639,7 @@ func TestInspectAtTheSameTime(t *testing.T) {
 			sendText(t, ws, `{"action":"add","data":{"text":"a"}}`)
 			next()
 			pushed := make(chan error, 1)
-			go func() { pushed <- h.sendUpdate(conn, inspectState{Title: "pushed"}, nil, 0) }()
+			go func() { pushed <- h.sendUpdate(conn, inspectState{Title: "pushed"}, nil, send.Cause{}) }()
 			next()
 			if err := <-pushed; err != nil {
 				t.Error(err)

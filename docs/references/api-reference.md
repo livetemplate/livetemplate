@@ -324,6 +324,26 @@ Flash **persists until explicitly cleared** with `ClearFlash` (or until `FlashEx
 
 A plain `http.Handler` that redirects to a page has no `Context`. It calls `SetFlashCookie` before the redirect, and the page shows the messages on its next load. A sign-in with another site uses this: its return route is a plain handler.
 
+### Resetting a Field
+
+`ResetField` makes a field in the browser show the value of the server again, also if this value did not change:
+
+```go
+func (c *Context) ResetField(names ...string)
+```
+
+A name is the `name` of a field or the `id` of an element. A `<details>`, a dialog or a popover gets the open state of the template. See [Clearing What the User Typed](controller-pattern.md#clearing-what-the-user-typed) for an example and the rules.
+
+| Where you call it | What happens |
+|-------------------|--------------|
+| An action | The reply has the names, also if the action returns an error |
+| An action from `Publish` or `TriggerAction` | The update of each tab that runs the action has the names. If the action returns an error, no update goes out |
+| `apply` of [`Async`](#async) or `Stream` | The update after `apply` has the names. Call it on the `ctx` of the method that started the work |
+| `Mount` and `OnConnect` | Nothing, and the log has a warning |
+| An HTTP post without JavaScript | Nothing, because the browser loads the page again |
+
+If the template returns an error, the names are lost.
+
 ### Context Builders
 
 | Method | Signature | Description |
@@ -397,11 +417,11 @@ from ~15 lines / 2 methods to ~7 lines / 1 method.
 - Render scope is **per-connection** — only the connection that called
   `Async` gets the completion render. For group-wide fan-out, capture
   `session := ctx.Session()` before defining `apply`, then call
-  `session.TriggerAction()` from within the `apply` closure (`ctx`
-  itself is not in scope inside `apply`).
+  `session.TriggerAction()` from within the `apply` closure.
 - **`apply` receives only `(state, result, err)`** — there is no `*Context`,
   so the completion render cannot set a flash, write a cookie, or navigate.
-  Anything that needs `ctx` on the *second* render has to arrive as a real
+  Only [`ResetField`](#resetting-a-field) works there, on the `ctx` of the action.
+  Anything else that needs `ctx` on the *second* render has to arrive as a real
   action: keep the manual two-action pattern, or capture the session and
   `TriggerAction` from inside `apply`. State changes are unaffected — those
   are what `apply` returns.

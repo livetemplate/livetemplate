@@ -171,8 +171,8 @@ type Cause struct {
 // Size is one part of a message. At is the path of a slot, and Label is then
 // "changes" or "did not change". Without At, Label is "page HTML", "table of
 // static HTML", "title", "the reply", "the update number" or "the rest", which
-// is the names and brackets of the message, the number of its format, and the
-// number of the action that it answers.
+// is the names and brackets of the message, the number of its format, the number
+// of the action that it answers, and the names of its reset.
 type Size struct {
 	At, Label string
 	Bytes     int
