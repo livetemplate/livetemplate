@@ -5,6 +5,21 @@ All notable changes to LiveTemplate will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- **`WithMaxMessageSize` sets the size limit of one message from a browser.** The default is 1 MiB. If an app sends larger messages, for example a long text in a form, set a higher limit.
+
+### Fixed
+
+- **A browser cannot fill the memory of the server with one large message.** Core read each WebSocket message and each JSON body whole, without a limit. Now it stops at the limit. The connection then ends with the code 1009, or the HTTP answer has the status 413. Chunks of an upload always fit.
+- **Many small uploads at once all succeed.** About 20 small files at the same time could fill the queue of the connection. Core then closed the connection, and the uploads were lost. Now an answer to the browser waits for room in the queue, for up to 5 seconds.
+
+### Changed
+
+- **An app that brings its own WebSocket library needs a `SetReadLimit` method on its connections.** Without it, the size limit does not work for that app, and core writes a warning to the log. gorilla/websocket has this method.
+
 ## [v0.39.11] - 2026-12-24
 
 ### Security
