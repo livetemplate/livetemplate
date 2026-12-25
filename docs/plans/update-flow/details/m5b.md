@@ -6,15 +6,15 @@ The transport is the way of a message: WebSocket or HTTP. A push is an update th
 
 ## State
 
-Done: the audit, a second agent that tried to refute it, a third that looked for gaps, and a trial of the memory (2026-12-25). Next: the answers of the owner, then Phase A.
+Done: the audit, a second agent that tried to refute it, a third that looked for gaps, a trial of the memory, and the answers of the owner (2026-12-25). Next: Phase A, when M5a and M4b Phase A are complete.
 
 | Phase | What | Repos | Lines | Waits for | Status |
 |---|---|---|---|---|---|
 | A | The WebSocket code in small functions | core | 0 | M4b Phase A | ☐ |
 | B | One function for each message, and an error for an unknown action | core, client | 4 | A, and M5a | ☐ |
 | C | A save writes only the changed fields | core | 0 | B | ☐ |
-| D | The page goes on after a short break, and a file action uses the page of the WebSocket | core, client | 0 | C | ☐ |
-| E | HTTP without a kept page | core, client | 0 | B | ☐ |
+| D | The page id: a file action uses the page of the WebSocket, and `IsReconnect` is correct | core, client | 0 | C | ☐ |
+| E | Without a WebSocket, one copy of the page for each tab | core, client | 0 | D | ☐ |
 | F | Less memory for each connection | core | 0 | D | ☐ |
 | G | All suites, the speed, the docs | all | 0 | E, F | ☐ |
 
@@ -23,6 +23,8 @@ At the end 49 of 52 lines are green. Work is on local branches.
 The patches and tests of the trials are in the owner's cache folder `livetemplate-m5`, outside the repo. Use them as a source, not as commits.
 
 ## Decisions
+
+The owner's rule of 2026-12-25: a decision must be good for every customer of LiveTemplate and for later uses. What the owner's own apps do today only shows what a change can break.
 
 **The structure (Phase A)**
 
@@ -39,7 +41,7 @@ The patches and tests of the trials are in the owner's cache folder `livetemplat
    - alternative: one function for WebSocket and HTTP actions only | because: there are five copies today, and the copies for a push and for Async have faults of their own
 4. The rules of `m` and `r` are two lists. The first rule that fits decides. The order is in [Contract](#contract).
 5. An action that no method handles keeps the old data and gives an error, "This action does not exist." The log has the name of the action.
-   - Three causes give no error: `submit` from a form without a named button, the end of an upload, and a push. Their method is optional. In a test without these exceptions, `submit` without a method gave an error, and some filter fields of the apps have no such method
+   - Three causes give no error: `submit` from a form without a named button, the end of an upload, and a push. Their method is optional. The Enter key in a search field sends `submit`, and a page that reacts to each typed letter needs no such method
    - alternative: a check when the app starts | because: it gives a wrong warning for a form that posts to a different route
 6. A push does not clear the field errors. Only an action of this page does.
 7. If the template has an error in a push or an Async result, the browser gets an error message without a page. The client fires `lvt:error`.
@@ -58,43 +60,53 @@ The patches and tests of the trials are in the owner's cache folder `livetemplat
 11. The value of a session group in the store has one entry for each path, and at most 50 of them. The path that was not used for the longest time goes first. The interface `SessionStore` does not change, so the store of an app still works. Data in the old form counts for the first path that reads it. The map `httpLastPaths` goes.
     - because: today a second tab on a different path of the handler deletes the stored fields of the first. After this step, a user who comes back to the first path finds them again
 
-**The page after a break (Phase D)**
+**The page id (Phase D)**
 
-12. The first message of a page has a random page id. When the client connects again, it sends this id. The server keeps the page of a closed WebSocket for 60 seconds, and at most 1,000 of them. `Mount` then runs on this data, as for a link. **Owner, question 4.**
-    - alternative: a new page each time, as today | because: a click that the client saved then acts on different data. In a test it deleted the wrong row
-    - Only the same user, in the same session group, on the same path gets the page. The session group alone is not sufficient, because one app of the owner has two users in one group. The client forgets the id when a link opens a different path
-    - Fields with `lvt:"persist,sync"` come from the store. All other fields come from the kept page, also those with only `lvt:"persist"`, because they belong to this tab
-    - The kept page has the state, the field errors and the flash messages. It has no files and no streams of an action
-    - These pages are not kept: one that `handler.Close` ended, one whose `Mount` failed, one with an open Async, and one with a file that no action read. `handler.Close` also removes pages that are kept already, so a kept page has the list of its topics
-    - If 1,000 pages are kept, the oldest one goes. If the old WebSocket is still open, the new one closes it and waits for the action that runs
-    - The id is only in the memory of the script. In `sessionStorage`, a duplicated tab copies it. Core removes the id from the address before `Mount` reads the query
+12. The first message of a page has a random page id. The client keeps it only in the memory of the script, and sends it with each later request and with each new connection. A page load has a new id. A link to a different path keeps the id, but not the data.
+    - The id only finds a page. Core also compares the user, the session group and the path. The session group alone is not sufficient, because an app with its own sign-in can have two users in one group
+    - After a break of the connection, the page starts again as today. Fields without `lvt:"persist"` go back to their first value. Owner, 2026-12-25
+    - alternative: the server keeps the page for 60 seconds | because: the owner did not want it. So M5d must not save clicks. In a test, a saved click then deleted the wrong row
+    - alternative: the id in the HTML or in `sessionStorage` | because: Back and a duplicated tab then give two tabs one id
 13. An action with files goes over HTTP, as today, but it names the page. It then runs in the turn of the WebSocket, on the same data. The WebSocket sends the update, with the number of the action. This is also for uploads in the mode Proxied and for the end of a direct upload.
     - If the action ran, HTTP answers with status 204 or a redirect. If core refuses the request before that, HTTP answers with the status of today, and the form shows the error
     - If this server does not have the page, or its WebSocket is closed, the action runs as an HTTP action without a page. If the queue is full, the request waits. If the WebSocket closes during the wait, the action does not run, and the browser gets an error
     - because: today there are two copies of the page, and the next click writes the old data back
     - This changes decision 5 of [M4b](m4b.md): an action with files has a number, if a WebSocket is open
 
-**HTTP without a kept page (Phase E)**
+**One copy for each tab (Phase E)**
 
-14. Without a WebSocket, each answer has the full tree, and the server keeps no page between two requests. `httpPage`, its map, its timer and `WithEphemeralSweepTTL` go. **Owner, question 2.**
-    - alternative: one kept page for each tab | because: it needs an id, a lock, update numbers and a total limit. `handler.Close` does not find such a page, and a check in `Mount` does not run again. The full tree repairs two faults without this: two tabs that share a page, and an answer that got lost (0 of 40 wrong, and up to 40 of 40 today)
-    - Cost: 2.4 KB for 20 rows and 102 KB for 1,000 rows. With gzip in a proxy, it is 0.6 and 12 KB
+14. Without a WebSocket, the server keeps one copy of the page for each tab, and an answer has only the changes. Owner, 2026-12-25. The copy is the tree that the browser shows. It does not have the data of the app.
+    - Each POST request starts from the stored fields and runs `Mount`, as today. So a check of the rights in `Mount` runs each time, and `handler.Close` needs no change
+    - A request says which number its page shows, and an answer has its own number. If the copy has a different number, or if the server does not have the copy, the answer is the full page. This repairs an answer that got lost
+    - The client does not use the tree of an answer that starts from a different number than its page. It then asks for the full page
+    - All copies together use at most 64 MB. This is about 34,000 tabs with 20 rows, or 1,000 tabs with 1,000 rows. Above it, the oldest copy goes, and its tab gets a full page one time. The time limit and `WithEphemeralSweepTTL` stay as today
+    - A lock for each copy is around the build and the answer, and not around the method. So a slow action does not stop the other clicks of its tab
+    - because: today one copy is for a session group, so two tabs share it. A lost answer leaves up to 40 of 40 pages wrong
+    - alternative: a fixed number of copies | because: it is too small for a large site with small pages, and too large for a small server with large pages
+    - alternative: no copy and always the full page | because: the owner wants small answers. The full page has 2.4 KB for 20 rows and 102 KB for 1,000 rows
+    - alternative: the server also keeps the data of the app | because: `Mount` then does not run for each action, and a person who lost the rights keeps the page
+    - Cost, for each open tab: 1.9 KB for 20 rows and 64 KB for 1,000 rows
 15. The Async of an action over HTTP runs before the answer goes out, and ends if the browser goes away. An Async in `Mount` does this only for the JSON request of a page without a WebSocket. In a page load, it does not run.
     - The docs say that the `WriteTimeout` of the server must permit the time of this work. Apps from the generator have 15 seconds
     - A stream over HTTP gives a warning in the log
     - alternative: drop it with a warning, as today | because: "Loading" then stays for ever. The cost is that the user waits
-16. `IsReconnect`, `IsNewConnect`, `ConnectKind` and `WithConnectKind` go. `IsInitialMount` stays, and it is true only for a page load in the browser. The JSON request for the first tree does not count. The rest of this request does not change: `Mount` can still set a cookie and redirect. **Owner, question 5.**
-    - because: no app that was searched uses them, and `IsReconnect` means "a field was stored" today
+16. `IsInitialMount`, `IsNewConnect`, `IsReconnect` and `ConnectKind` stay. Owner, 2026-12-25. `IsReconnect` gets the meaning of its name: this page had a connection before. The client says it with the page id in the address of the WebSocket.
+    - because: today `IsReconnect` means "a field was stored", so it is also true for the first connection after a page load
+    - `IsNewConnect` is true for the first connection of a page. The JSON request for the first tree also counts as this, because `IsInitialMount` counts one page load two times today. This request can still set a cookie and redirect
+    - Core takes the id out of the address before `Mount` reads the query
 
 **The memory (Phase F)**
 
 17. The writer goroutine starts when there is something to send, and ends when the queue is empty.
 18. A connection keeps one copy of the first request, and reads with a buffer of 256 bytes.
-19. The handler ends when the WebSocket opens, and a goroutine of core continues. It is the last commit of the phase, and it goes in only if its criteria pass. **Owner, question 3.**
+19. The handler ends when the WebSocket opens, and a goroutine of core continues. It is the last commit of the phase, and it goes in only if its criteria pass. Owner, 2026-12-25: yes, if the criteria pass.
+    - It must be safe with every router and every middleware, and the app must not have to know about it. Tests with three routers alone do not prove this
     - because: this saves the most memory, 58 to 37 KB for each viewer
     - One `recover` is around each message, and one is around the start and the end of the connection. So a panic in `Mount`, `OnConnect`, the action guard, a topic check, a presigner, the template or `OnDisconnect` does not stop the process. If `Mount` or `OnConnect` has a panic, the connection closes, as it does for an error today
-    - The context of an action keeps the values of the request, but it does not end with the handler. The docs say that `Mount` must copy what the app needs from its router
-    - alternative: remove all values from the context | because: an app can read a missing value as "allowed"
+    - The context of an action keeps the values of the request, but it does not end with the handler. The danger is a value whose memory the router uses again for a different request
+    - The audit of the phase compares three ways. Core finds such a value and refuses it with an error. Or core gives an action only values that cannot change. Or the handler stays, and only its memory gets smaller
+    - A missing value must never look like "allowed"
+    - If no way is safe for every router, the handler stays. A sentence in the docs is not a repair
     - alternative: the handler stays | because: it needs approximately 52 KB for each viewer. This number is an estimate, because decisions 17 and 18 were measured only after decision 19
 20. The event loop does not start on demand.
     - because: it saves 5 KB more, but updates were 2% to 32% slower in its best version
@@ -107,7 +119,7 @@ The patches and tests of the trials are in the owner's cache folder `livetemplat
 |---|---|---|
 | core | `mount.go`, `connection.go` (new), `run.go` (new), `page.go`, `async.go`, `session_impl.go` | 1 to 9, 15 |
 | core | `state.go`, the stores in `internal/session/`, `internal/session/registry.go` | 10, 11, 17, 18 |
-| core | `kept_page.go` (new), `internal/send/response.go`, `internal/send/message.go`, `internal/upload/protocol.go` | 7, 8, 12, 13 |
+| core | `page_id.go` (new), `internal/send/response.go`, `internal/send/message.go`, `internal/upload/protocol.go` | 7, 8, 12 to 14 |
 | core | `context.go`, `topic_context.go`, `template.go`, `mount.go` | 14, 16, 19 |
 | core | `e2e/connmem/` (new, the program that measures the memory), `e2e/routers/` (new, with its own `go.mod`, so core gets no new dependency) | 17 to 19 |
 | core | `inspect/stages.json`, `inspect/lines.go`, `inspect/browser.go`, `inspect/page.htm`, `inspect/exampleapp/data/`, `e2e/inspect/` | 4 |
@@ -118,10 +130,8 @@ The patches and tests of the trials are in the owner's cache folder `livetemplat
 
 ## Assumptions to verify before building
 
-- Each `Mount` of the apps works on data that is already there (decision 12). Nobody read them for this. Apps with a remount or with links of the kind `?query` do it today.
-- No `Mount` depends on `IsInitialMount` for the JSON request (decision 16).
+- What an app loses with the new meaning of `IsReconnect` (decision 16), and what the changelog tells it to use.
 - The browser suites of handcar and tinkerdown did not run with the new versions. handcar comes from a core that is many versions old.
-- The five demos without a WebSocket are the only apps of the owner that turn it off.
 - PocketBase gives its own objects back after the handler. Find out if a request that core keeps can read them (decision 19).
 
 ## Phases
@@ -152,24 +162,23 @@ Each phase starts with its audit, and changes this plan before the code. `heavy`
 - [ ] Two POST requests at the same moment that change two different fields keep both changes.
 - [ ] A store in the old form gives its data to the first path that reads it.
 
-### Phase D: the page after a break
+### Phase D: the page id
 
 - [ ] `/simplify` on the diff.
-- [ ] The five tests of the trial pass with `-race`: the saved click acts on the selected row, a half-open connection, a different user in the same group, a newer stored value, and `handler.Close`.
-- [ ] In Chrome: the network stops for 5 seconds, and a field without a tag keeps its value. After 61 seconds, the page starts again without an error.
 - [ ] `TestM5FileBesideSocket` and `TestM5FileBesideSocketPage` pass. The progress of the file shows only in its own tab.
-- [ ] Two tabs have a different value in a field with `lvt:"persist"`. After a break, each tab has its own value.
-- [ ] After a link from `/a` to `/b` on the same handler, `/b` has no data of `/a`.
-- [ ] A saved submit whose file is gone does not run, and the client gets a new page.
-- [ ] 2,000 closed connections keep at most 1,000 pages. `handler.Close` removes the kept pages of its topic.
 - [ ] An action with files works if the server does not have the page, and the HTML shows its result.
+- [ ] A different user in the same session group who sends the id gets nothing of the page. A link from `/a` to `/b` on the same handler gives `/b` no data of `/a`.
+- [ ] In Chrome: the first connection after a page load has `IsNewConnect`, also with a stored field. After the network stops for 5 seconds, the new connection has `IsReconnect`. A reload has `IsInitialMount` and then `IsNewConnect`.
 
-### Phase E: HTTP
+### Phase E: one copy for each tab
 
 - [ ] `/simplify` on the diff.
-- [ ] `TestM5TwoTabsHTTP`, `TestM5LostSmallAnswer` and `TestM5AsyncOverHTTP` pass.
-- [ ] One list of actions gives the same stored fields, the same errors and the same `success` on both transports. The test does not compare the tree, the number or fields without a tag. A guard with `ErrNotFound` gives status 404 over HTTP and an error over the WebSocket.
-- [ ] `git grep -nE 'httpPage|EphemeralSweep|IsReconnect|IsNewConnect|ConnectKind' -- '*.go' CLAUDE.md docs/references docs/design/update-flow-details.md` finds nothing.
+- [ ] `TestM5TwoTabsHTTP`, `TestM5LostSmallAnswer` and `TestM5AsyncOverHTTP` pass. After a lost answer, 0 of 40 pages are wrong.
+- [ ] With 1,000 rows and one changed row, the answer over HTTP has the same tree as the answer over the WebSocket.
+- [ ] 100,000 browsers without a cookie keep at most 64 MB of copies. A tab without a copy gets a full page, and then small answers again.
+- [ ] A person who loses the rights in `Mount` gets no more data with the next action.
+- [ ] A slow action and a fast one in the same tab: the fast one gets its answer first, and the page is correct after both.
+- [ ] One list of actions gives the same stored fields, the same errors and the same `success` on both transports. The test does not compare the number or fields without a tag. A guard with `ErrNotFound` gives status 404 over HTTP and an error over the WebSocket.
 
 ### Phase F: the memory
 
@@ -177,7 +186,7 @@ Each phase starts with its audit, and changes this plan before the code. `heavy`
 - [ ] The audit first measures decisions 17 and 18 with the handler that stays, and writes the numbers here.
 - [ ] `connmem` with 1,000 viewers and two streams: at most 32 KB for each viewer after 5 updates. Without streams and before the first update: at most 18 KB. If decision 19 does not go in, the first limit is 55 KB.
 - [ ] A panic in each place of decision 19 does not stop the process.
-- [ ] `TestRequestValuesAfterOpen` with `net/http`, chi and the router of PocketBase: while 100 other requests arrive, an action reads the values of its own request. If a router fails, this commit does not go in, and the owner gets the result.
+- [ ] `TestRequestValuesAfterOpen` with `net/http`, chi and the router of PocketBase: while 100 other requests arrive, an action reads the values of its own request, or gets an error. A fourth router, made for this test, uses all of its memory again and changes it at once. If one case shows a value of a different request, this commit does not go in, and the owner gets the result.
 - [ ] Shutdown, `MaxConnections` and `WithActionGuard` work as before. `TestCompositeHarnessSerializes` and `TestFanoutHarnessOneFramePerSession` wait for the end of the connection and not for the handler.
 - [ ] The speed, with `heavy --measure`, for each of the three commits.
 
@@ -190,8 +199,7 @@ Each phase starts with its audit, and changes this plan before the code. `heavy`
 ## Constraints
 
 - M4b Phase A must be complete, because it changes the same functions in `mount.go`. M5a must be complete before Phase B, because the hover lines of lvt name actions without a method.
-- The app sees no new option. The numbers 60 seconds and 1,000 pages are constants.
-- Two POST requests at the same time can still show the older data, until M5d sends them one after the other.
+- The app sees no new option. The limit of 64 MB for the copies is a constant.
 - Nothing is pushed or released.
 
 ## Known gaps
@@ -199,9 +207,10 @@ Each phase starts with its audit, and changes this plan before the code. `heavy`
 - Two servers with one store can lose a change, if both save the same field at the same moment.
 - Without a WebSocket, a field without a tag starts again at each action. The docs say it.
 - After a restart of the server, a page without stored fields starts again.
+- Over HTTP, an Async that needs more time than the server, a proxy or the browser permits gives no answer. The next action shows its result, if the app stored it. A better way needs a new message.
 - Over HTTP, core does not limit the number of actions, as today. The app needs its own limit. Rule `m3` is only for a WebSocket.
-- After a break, a file that no action read and a stream that an action started do not come back.
-- With two servers, an action with files can reach the server that does not have the page. It then runs on the stored fields only.
+- After a break, fields without a tag start again, and a click during the break is lost. A file that no action read and a stream that an action started do not come back.
+- With two servers, an action with files can reach the server that does not have the page. It then runs on the stored fields only. Without a WebSocket, a tab that changes the server gets a full page.
 
 ## Contract
 
@@ -242,10 +251,10 @@ The bold cells are different from today on a WebSocket. A "no" for Publish or As
 
 A link, a remount, a tab sync and the full page run no method. The audit of Phase B writes down what they do today, and they keep it.
 
-New in the messages: `{"type":"error","code":"render"}` for decision 7, with `answers` if an action caused it. The first message has `"page":"…"` beside the tree. The page id is in the address of the WebSocket and in the header `X-Lvt-Page` of an action with files.
+New in the messages: `{"type":"error","code":"render"}` for decision 7, with `answers` if an action caused it. The first message has `"page":"…"` beside the tree. The page id is in the address of each new WebSocket and in the header `X-Lvt-Page` of each HTTP action. Over HTTP, the audit of Phase E names the two numbers of an answer: the one that it starts from, and its own.
 
 ## Risks to act on
 
-- **High: a kept page gives data to a different person.** Act: the key has the user, the group and a random id. The test with two users in one group runs with each later phase.
+- **High: a page id gives data to a different person.** Act: core also compares the user, the group and the path. The test with two users in one group runs with each later phase.
 - **High: Phase B changes what an app sees in a rare case.** Act: `TestEachCause` first records the behavior of today for each cause, and the commit names each line that changes.
 - **Medium: the smaller connection is slower.** Act: each step of Phase F is its own commit with its own measurement, so one of them can go.
