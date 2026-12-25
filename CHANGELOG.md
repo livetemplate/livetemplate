@@ -43,6 +43,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **An update can change the attributes of `<html>` and `<body>`.** An action in one of these tags, such as `<html lang="{{.Lang}}">` or `<body class="{{if .Dark}}dark{{end}}">`, now follows the state. Before, it changed only after a reload. A class or an attribute that a script added stays. It needs the client release that knows `tags`.
 - **The action `__full__` gives the full page.** The client sends it over the WebSocket after an update that it could not apply. The state and the errors of the fields stay.
 - **An update names the action that caused it.** The client sends a number `n` with each action over the WebSocket, and core repeats it as `answers`. The reply has it, and also the result of `Async`, and what the action triggers in its own tab with `Session.TriggerAction` while it runs. An event of `Stream` has none.
+- **`ctx.ResetField("note")` makes a field show the value of the server again**, also if this value did not change. A name is the `name` of a field or the `id` of an element. For `<details>`, a dialog or a popover, it sets the open state of the template. Call it after the save, because the names go out also if the action returns an error. It does nothing in `Mount`. It needs the client release that knows `reset`. With an older client, the text of the user stays, and no warning comes.
 
 ### Fixed
 
@@ -50,6 +51,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **A browser cannot fill the memory with one message.** A message over the WebSocket or a JSON body can have 1 MiB, and `WithMaxMessageSize` changes this. Before, there was no limit. An app with its own `WSUpgrader` needs a method `SetReadLimit` on its connections.
 - **Many small files at once get uploaded.** About 20 files at once filled the queue of the connection, and core closed it. An answer to a message of the browser now waits for room in the queue.
+- **A result of `Async` always arrives while the connection is open.** When many updates waited for one page, core dropped the result. The page then did not show it, and `{{.lvt.Pending}}` stayed true. Now the result waits for its turn.
 - **An update shows what the first page shows.** An update could show a wrong value for a method with a pointer receiver on a row, for `eq .X nil`, and for an inner variable with the name of an outer one. It showed nothing for `{{with .S}}` when all fields of the struct are zero.
 - **`.lvt` works in a range, in a `{{with}}` and in a called template.**
 - **An app that finds its templates itself starts on another machine.** `New` looks beside the Go file that calls it. Where that folder does not exist, such as in a container, `New` returned an error. It now uses `./templates`, or the working directory.

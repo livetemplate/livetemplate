@@ -19,6 +19,8 @@ type streamStart struct {
 	key   string
 	run   func(ctx context.Context, emit func(any)) error
 	apply func(state any, event any) (any, error)
+	// resets has the names that apply gives to the Context that started the stream.
+	resets *fieldResets
 }
 
 // Stream feeds events from outside livetemplate into one connection for as
@@ -93,6 +95,7 @@ func Stream[S any, E any](
 			}
 			return next, nil
 		},
+		resets: ctx.fieldResets(),
 	})
 }
 
@@ -158,7 +161,7 @@ func runStream(ctx context.Context, connection *session.Connection, op streamSta
 	emit := func(event any) {
 		connection.EnqueueDispatchWait(ctx, &session.DispatchRequest{
 			Kind:  session.KindAsyncCompletion,
-			Async: &session.AsyncCompletion{Result: event, Apply: apply, Stream: true},
+			Async: &session.AsyncCompletion{Result: event, Apply: apply, Resets: (*[]string)(op.resets), Stream: true},
 		})
 	}
 

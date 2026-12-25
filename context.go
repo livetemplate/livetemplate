@@ -111,7 +111,7 @@ type Context struct {
 	w          http.ResponseWriter
 	r          *http.Request
 	connectReq *http.Request // the request that opened the page or connection
-	redirected *bool         // shared across With*() copies so mount.go sees the flag
+	shared     *contextShared
 
 	// trustForwardedHeaders is the template's TrustForwardedHeaders, which
 	// isHTTPS reads. The handler sets it with withTrustForwardedHeaders after
@@ -121,14 +121,21 @@ type Context struct {
 	trustForwardedHeaders bool
 }
 
+// contextShared has what an action leaves for mount.go. All With*() copies of a
+// Context share it. It has one pointer in Context for all its fields, because a
+// larger Context makes each copy larger, and each action makes about nine copies.
+type contextShared struct {
+	redirected bool
+	resets     fieldResets
+}
+
 // NewContext creates a new Context for action handling.
 func NewContext(ctx context.Context, action string, data map[string]interface{}) *Context {
-	redirected := false
 	return &Context{
-		Context:    ctx,
-		action:     action,
-		data:       newActionData(data),
-		redirected: &redirected,
+		Context: ctx,
+		action:  action,
+		data:    newActionData(data),
+		shared:  new(contextShared),
 	}
 }
 
@@ -329,7 +336,7 @@ func withoutBody(r *http.Request) *http.Request {
 
 // didRedirect reports whether Redirect wrote the response.
 func (c *Context) didRedirect() bool {
-	return c.redirected != nil && *c.redirected
+	return c.shared != nil && c.shared.redirected
 }
 
 // IsHTTP reports whether ctx can write the HTTP response: in an action that
@@ -439,8 +446,8 @@ func (c *Context) Redirect(url string, code int) error {
 		writeRelativeRedirect(c.w, c.r, target, code)
 	}
 
-	if c.redirected != nil {
-		*c.redirected = true
+	if c.shared != nil {
+		c.shared.redirected = true
 	}
 	return nil
 }
@@ -832,6 +839,54 @@ func (c *Context) ClearFlash(key string) {
 func (c *Context) ClearAllFlash() {
 	if c.flashSetter != nil {
 		c.flashSetter.clearAllFlash()
+	}
+}
+
+// fieldResets has the names that ResetField collects for the next update.
+type fieldResets []string
+
+// take returns the names and empties the list, so only one update has them.
+func (r *fieldResets) take() []string {
+	if r == nil {
+		return nil
+	}
+	names := *r
+	*r = nil
+	return names
+}
+
+// fieldResets returns the list that ResetField fills, or nil for a Context that
+// NewContext did not make.
+func (c *Context) fieldResets() *fieldResets {
+	if c.shared == nil {
+		return nil
+	}
+	return &c.shared.resets
+}
+
+// ResetField makes a field in the browser show the value of the server again,
+// also if this value did not change. A name is the name of a field or the id of
+// an element. For <details>, a dialog or a popover, it sets the open state of
+// the template.
+//
+//	func (c *ChatController) ClearDraft(state ChatState, ctx *livetemplate.Context) (ChatState, error) {
+//	    state.Draft = ""
+//	    ctx.ResetField("draft") // also if Draft was empty, and the user typed since
+//	    return state, nil
+//	}
+//
+// The names go out with the update of the action, also if the action returns an
+// error. So call ResetField after the save: a failed save must not remove the text
+// of the user. Each tab that runs the action resets its own fields. If more fields
+// have the name, all of them reset. For one row of a list, use an id.
+//
+// Call it in the action, or in the apply function of Async or Stream with the ctx
+// of the method that started it. A call in a goroutine is not safe. A call in Mount
+// or OnConnect does nothing and writes a warning, because Mount also runs after a
+// change in another tab.
+func (c *Context) ResetField(names ...string) {
+	if resets := c.fieldResets(); resets != nil {
+		*resets = append(*resets, names...)
 	}
 }
 

@@ -18,6 +18,7 @@ import (
 
 	"github.com/gorilla/websocket"
 	"github.com/livetemplate/livetemplate/inspect"
+	"github.com/livetemplate/livetemplate/internal/send"
 	"github.com/livetemplate/livetemplate/internal/session"
 	"github.com/livetemplate/livetemplate/internal/upload"
 	"github.com/livetemplate/livetemplate/internal/uploadtypes"
@@ -328,7 +329,7 @@ func TestInspectFailedSend(t *testing.T) {
 		waitFrame(t, frames)
 		conn := ctrl.h.registry.GetAll()[0]
 		_ = conn.Close()
-		if err := ctrl.h.sendUpdate(conn, inspectState{Title: "x"}, nil, 0); err == nil {
+		if err := ctrl.h.sendUpdate(conn, inspectState{Title: "x"}, nil, send.Cause{}); err == nil {
 			t.Error("sendUpdate on a closed connection gives no error")
 		}
 		check(t, records(t, rec, 2)[1])

@@ -4,12 +4,16 @@ import (
 	"context"
 	"fmt"
 	"net/http/httptest"
+	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/gorilla/websocket"
+
+	"github.com/livetemplate/livetemplate/internal/session"
 )
 
 // ============================================================================
@@ -610,4 +614,94 @@ func TestLvtPending_FalseForNonAsyncActions(t *testing.T) {
 	if pendingVal != "false" {
 		t.Errorf("initial render: .lvt.Pending = %q, want \"false\"", pendingVal)
 	}
+}
+
+type fullQueueState struct{ Text string }
+
+// fullQueueController keeps the event loop busy in Hold until release closes.
+type fullQueueController struct {
+	work, held, release chan struct{}
+}
+
+func (c *fullQueueController) Late(s fullQueueState, ctx *Context) (fullQueueState, error) {
+	Async(ctx, func(context.Context) (string, error) {
+		<-c.work
+		return "done", nil
+	}, func(s fullQueueState, text string, _ error) (fullQueueState, error) {
+		ctx.ResetField("note")
+		s.Text = text
+		return s, nil
+	})
+	return s, nil
+}
+
+func (c *fullQueueController) Hold(s fullQueueState, _ *Context) (fullQueueState, error) {
+	close(c.held)
+	<-c.release
+	return s, nil
+}
+
+func (c *fullQueueController) Same(s fullQueueState, _ *Context) (fullQueueState, error) {
+	return s, nil
+}
+
+// waitForBlockedAsync waits until an Async goroutine waits for the queue, or
+// until none does.
+func waitForBlockedAsync(t *testing.T, blocked bool) {
+	t.Helper()
+	stacks := make([]byte, 4<<20)
+	waitFor(t, fmt.Sprintf("an Async goroutine waits for the queue: %v", blocked), func() bool {
+		all := string(stacks[:runtime.Stack(stacks, true)])
+		return blocked == slices.ContainsFunc(strings.Split(all, "\n\n"), func(stack string) bool {
+			return strings.Contains(stack, "spawnAsyncWork") && strings.Contains(stack, "EnqueueDispatchWait")
+		})
+	})
+}
+
+// Without its result, an action shows .lvt.Pending until the next update that
+// clears it, so the result must not go away when the queue is full.
+func TestAsync_ResultWaitsForAFullQueue(t *testing.T) {
+	quietLogs(t)
+	c := &fullQueueController{work: make(chan struct{}), held: make(chan struct{}), release: make(chan struct{})}
+	srv, _, h := setupTopicServerH(t, c, AsState(&fullQueueState{}), `<p>{{.Text}}</p>{{.lvt.Pending}}`,
+		WithAuthenticator(headerGroupAuth{}), WithDispatchBufferSize(1))
+	tb := openTab(t, srv, "/", "g")
+	sendText(t, tb.ws, `{"action":"late","n":7}`)
+	if got := tb.next(t, "the reply")["tree"].(map[string]any)["1"]; got != "true" {
+		t.Fatalf("Pending is %v after the action, want true", got)
+	}
+
+	connection := h.(*liveHandler).registry.GetByGroup("g")[0]
+	connection.EnqueueDispatch(&session.DispatchRequest{Action: "hold"})
+	<-c.held
+	connection.EnqueueDispatch(&session.DispatchRequest{Action: "same"})
+	close(c.work)
+	waitForBlockedAsync(t, true)
+	close(c.release)
+
+	for {
+		update := tb.next(t, "the result of the Async work")
+		if _, ours := update["answers"]; !ours {
+			continue
+		}
+		if got := resetSummary(update); got != "7, reset [note]" {
+			t.Errorf("the update is %q", got)
+		}
+		if tree := update["tree"].(map[string]any); tree["0"] != "done" || tree["1"] != "false" {
+			t.Errorf("the update changes %v, want the result and Pending false", tree)
+		}
+		return
+	}
+}
+
+func TestAsync_WaitForAFullQueueEndsWithTheConnection(t *testing.T) {
+	registry := session.NewConnectionRegistry()
+	registry.SetDispatchBufferSize(1)
+	connection := &session.Connection{GroupID: "g"}
+	registry.Register(connection, 1)
+	connection.EnqueueDispatch(&session.DispatchRequest{Action: "same"})
+	spawnAsyncWork(connection, asyncContinuation{work: func(context.Context) (any, error) { return nil, nil }}, 0)
+	waitForBlockedAsync(t, true)
+	registry.Unregister(connection)
+	waitForBlockedAsync(t, false)
 }

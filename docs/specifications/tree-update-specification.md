@@ -209,14 +209,21 @@ The first tree and the full page have no number. Every other update is a push, a
 - An update from an action that a triggered action triggers.
 - An update from a goroutine that keeps the session of an action, and calls `TriggerAction` after the action returned.
 
-| Message | `"tree"` | `"meta"` | `"answers"` |
-|---|---|---|---|
-| First tree | full | `"success": true`, `"errors": {}`, capabilities | none |
-| Reply to an action, a link (`__navigate__`) or the end of an upload | the changes | `"success"`, `"errors"` by field, `"action"` | the number |
-| Refusal | `{}` | `"success": false`, and `"errors"` with `"_general"` and the `"action"`, or with `"_rate_limit"` and no `"action"` but for `__full__` | the number |
-| Later result | the changes | none | the number |
-| Push | the changes | none | none |
-| Full page (`__full__`) | full | `"action": "__full__"` | none |
+An app can tell the client that a field must show the value of the server again, also if this value did not change. The update then has the names in `"reset"`, after `"answers"` and before `"number"`:
+
+```json
+{ "tree": {}, "meta": { "success": true, "errors": {}, "action": "clear" }, "answers": 7, "reset": ["note"] }
+```
+
+| Message | `"tree"` | `"meta"` | `"answers"` | `"reset"` |
+|---|---|---|---|---|
+| First tree | full | `"success": true`, `"errors": {}`, capabilities | none | never |
+| Reply to an action or to the end of an upload | the changes | `"success"`, `"errors"` by field, `"action"` | the number | the names, if any |
+| Reply to a link (`__navigate__`) | the changes | as for an action | the number | never |
+| Refusal | `{}` | `"success": false`, and `"errors"` with `"_general"` and the `"action"`, or with `"_rate_limit"` and no `"action"` but for `__full__` | the number | never |
+| Later result | the changes | none | the number | the names, if any |
+| Push | the changes | none | none | the names, if any |
+| Full page (`__full__`) | full | `"action": "__full__"` | none | never |
 
 Rules:
 1. `"errors"` is always an object, and never `null`.
@@ -226,6 +233,10 @@ Rules:
 5. A client counts from 1, and MUST NOT use a number again. Without `"n"`, the updates have no `"answers"`.
 6. `__ping__`, `__full__`, `upload_start`, `upload_chunk` and `cancel_upload` have no number. An HTTP request has none too, because its response is its answer.
 7. The server handles the messages of one WebSocket in their sequence, and gives no reply to a message that it cannot read. So when a reply arrives, each earlier action without a reply gets none.
+8. A name in `"reset"` is the `name` of a field, or the `id` of an element. A receiver MUST reset each field with the name. A `<details>`, a dialog or a popover gets the open state of the template.
+9. A receiver MUST use `"reset"` after it applied `"tree"`, also when the tree is empty. It ignores an empty name. A name can be in the list two times.
+10. In an update with `"answers"`, a change that the user made after this action stays. In an update without it, the receiver removes the change. A response to an HTTP request counts as an update with `"answers"`.
+11. A server MUST NOT send an empty `"reset"`. A reply with errors can have names. The response to an HTTP action can have a full tree and names, and it is not a first tree.
 
 ### 2.8 Number of the Message Format
 
@@ -238,7 +249,7 @@ Each message with a full tree has `"wire"`, the number of the message format:
 Rules:
 1. The client sends its own number with each `__ping__`: `{"action":"__ping__","data":{"wire":4}}`.
 2. When the numbers differ, or a side sends none, the other side writes one warning: the server for each connection, the client for each page. The connection stays open.
-3. The number goes up only when an older client or an older server cannot read a changed message. A release does not change it.
+3. The number goes up only when an older client or an older server cannot read a changed message. A release does not change it. An older client ignores a field that it does not know, such as `"reset"`, so such a field does not change the number.
 
 ### 2.9 A Change That Does Not Fit
 

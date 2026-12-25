@@ -20,6 +20,7 @@ type Tags map[string]map[string]*string
 type Cause struct {
 	Reply   *ResponseMetadata // nil for an update that is no reply
 	Answers uint64            // the number of the action, or 0
+	Reset   []string          // the fields of [UpdateResponse.Reset]
 }
 
 // UpdateResponse is the form of a message to the client. [Encode] writes its
@@ -41,6 +42,9 @@ type UpdateResponse struct {
 	// update. It is in the reply, which has Meta, and in the later results of the
 	// action, which have none. A push has no number.
 	Answers uint64 `json:"answers,omitempty"`
+	// Reset has the names or ids of fields that must show the value of the server
+	// again, also if it did not change.
+	Reset []string `json:"reset,omitempty"`
 	// Number is the number of the update, only with WithInspect. The client
 	// sends it back with what it did.
 	Number uint64 `json:"number,omitempty"`

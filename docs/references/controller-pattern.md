@@ -410,6 +410,35 @@ func (c *TodoController) Delete(state TodoState, ctx *livetemplate.Context) (Tod
 }
 ```
 
+### Clearing What the User Typed
+
+Call `ctx.ResetField` when a field must show the value of the server again. Without it, text that the user did not send stays in the field when the value on the server did not change. Here the draft is empty on the server, and a button outside the form empties the field:
+
+```go
+func (c *NoteController) ClearDraft(state NoteState, ctx *livetemplate.Context) (NoteState, error) {
+    if err := c.DB.DeleteDraft(ctx, ctx.UserID()); err != nil {
+        return state, err // the text of the user stays
+    }
+    state.Draft = ""
+    ctx.ResetField("draft")
+    return state, nil
+}
+```
+
+```html
+<textarea name="draft">{{.Draft}}</textarea>
+<button name="clearDraft">Clear</button>
+```
+
+- **Call it after the save.** The names go out also if the action returns an error. So a call before a save that fails removes text that nobody stored. For a refused login this is useful: `ctx.ResetField("password")` empties the password.
+- **It removes text in each tab that runs the action.** With `Publish`, these can be the tabs of other users. They lose the text that they did not send.
+- **A name can fit more than one field.** All fields with this name reset. For one row of a list, give the field an `id`, and use this `id`.
+- **Do not call it in a goroutine**, or in the `work` function of `Async`. Call it in the action, or in the `apply` function of `Async` or `Stream`.
+- **It does nothing in `Mount` and `OnConnect`**, and the log has a warning. `Mount` also runs after a change in another tab, and this must not remove text.
+- **Give a form that changes its record a `data-key`.** With `<form data-key="{{.Note.ID}}">`, a link to a different note makes a new form, so no command is necessary.
+
+A form that the server accepted resets its fields without this command.
+
 ### Server-Initiated Updates
 
 ```go

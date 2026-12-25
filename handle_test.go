@@ -3383,7 +3383,7 @@ func TestRedirect_RelativeBranch(t *testing.T) {
 			t.Errorf("code = %d, want %d", rec.Code, http.StatusSeeOther)
 		}
 		// The redirected flag must be set so mount.go skips the PRG re-render.
-		if ctx.redirected == nil || !*ctx.redirected {
+		if !ctx.didRedirect() {
 			t.Error("redirected flag not set after relative redirect")
 		}
 		// POST mirrors http.Redirect: no courtesy body, no Content-Type.
