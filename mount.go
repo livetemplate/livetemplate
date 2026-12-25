@@ -257,6 +257,8 @@ type liveHandler struct {
 	shutdownChan    chan struct{}
 	shutdownWg      sync.WaitGroup
 	isShutdown      atomic.Bool
+
+	warnNoReadLimit sync.Once
 }
 
 // httpPage is the page of a session group that sends its actions over HTTP. The
@@ -693,6 +695,7 @@ func (h *liveHandler) handleWebSocket(w http.ResponseWriter, r *http.Request) {
 	uploadRegistry := h.newUploadRegistry()
 	page := h.config.Template.NewPage()
 	page.uploads = uploadRegistry
+	h.limitMessages(conn, uploadRegistry)
 
 	// Create Connection and register in registry
 	// A deep copy, so a ConnectRequest that an app keeps after the
@@ -1106,6 +1109,32 @@ eventLoop:
 			h.handleDispatchedAction(connSt, connection, req, userID, r)
 		}
 	}
+}
+
+// limitMessages sets the largest message that conn accepts.
+func (h *liveHandler) limitMessages(conn WSConn, uploads uploadRegistry) {
+	limit := h.config.Template.config.MaxMessageSize
+	if limit <= 0 {
+		return
+	}
+	for name := range h.config.UploadConfigs {
+		if c, ok := h.requestUploadConfig(uploads, name); ok {
+			// The client sends a chunk as base64 in a JSON message.
+			limit = max(limit, int64(base64.StdEncoding.EncodedLen(c.ChunkSize))+4<<10)
+		}
+	}
+	if h.config.Template.config.Inspect != nil {
+		limit = max(limit, inspect.MaxAnswer) // the browser answers with its trees and its page
+	}
+	limited, ok := conn.(interface{ SetReadLimit(limit int64) })
+	if !ok {
+		h.warnNoReadLimit.Do(func() {
+			slog.Warn("The connections of the WSUpgrader have no SetReadLimit method, so WithMaxMessageSize has no effect",
+				slog.String("component", "live_handler"))
+		})
+		return
+	}
+	limited.SetReadLimit(limit)
 }
 
 // wantsJSON returns true if the client expects a JSON response.
@@ -1689,6 +1718,17 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 		// was consumed building those entries, so there's nothing to parse here.
 		msg = message{Action: httpUploadCompleteAction}
 	} else {
+		// net/http limits the values of a form, but not a JSON body.
+		isForm := strings.HasPrefix(ct, "application/x-www-form-urlencoded") || strings.HasPrefix(ct, "multipart/form-data")
+		if limit := h.config.Template.config.MaxMessageSize; limit > 0 && !isForm {
+			body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, limit))
+			if tooBig := new(http.MaxBytesError); errors.As(err, &tooBig) {
+				http.Error(w, err.Error(), http.StatusRequestEntityTooLarge)
+				return
+			}
+			r.Body = io.NopCloser(bytes.NewReader(body)) // a body that ends too early is no valid JSON
+		}
+
 		// Parse message
 		var err error
 		if h.config.Template.config.Inspect != nil {
@@ -1703,7 +1743,7 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 
 		// Route browser form submissions without explicit action to Submit().
 		// Only apply for form Content-Types, not JSON action requests.
-		if strings.HasPrefix(ct, "application/x-www-form-urlencoded") || strings.HasPrefix(ct, "multipart/form-data") {
+		if isForm {
 			h.applyFormAction(&msg, connSt.state)
 		}
 

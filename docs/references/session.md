@@ -560,6 +560,18 @@ tmpl := livetemplate.New("app",
 
 Set `messagesPerSecond = 0` to disable rate limiting (not recommended for production).
 
+### Message Size
+
+A browser can send messages of up to 1 MiB. Without a limit, one visitor can fill the memory of the server. If a form of your app has more text than this, set a higher limit:
+
+```go
+tmpl := livetemplate.New("app",
+    livetemplate.WithMaxMessageSize(4 << 20), // 4 MiB
+)
+```
+
+The limit counts the bytes after decompression. When a message is larger, the server closes the WebSocket with the code 1009, and the action does not run. Over HTTP, a larger JSON body gets the status 413. If you use your own WebSocket library, its connections need a `SetReadLimit` method, see `WSConn`.
+
 ## Error Handling
 
 ### Connection Errors
