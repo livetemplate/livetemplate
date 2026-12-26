@@ -193,9 +193,10 @@ func TestLiveHandler_MetricsMoveOnRealTraffic(t *testing.T) {
 		sendWSAction(t, ws, action, nil)
 		readWSUpdate(t, ws, 2*time.Second)
 	}
-	sendWSAction(t, ws, "Break", nil) // no message
-	sendWSAction(t, ws, "Break", nil)
-	readWSUpdate(t, ws, 2*time.Second)
+	for range 2 {
+		sendWSAction(t, ws, "Break", nil)
+		readWSUpdate(t, ws, 2*time.Second)
+	}
 
 	got := scrapeMetrics(t, handler)
 	exactly := map[string]float64{
