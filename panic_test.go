@@ -54,17 +54,22 @@ func (a *panicApp) OnDisconnect() { a.panicIn("OnDisconnect") }
 // brokenText panics when somebody reads it, as the text of a nil *MyError does.
 type brokenText struct{ a *panicApp }
 
-func (e brokenText) Error() string { e.a.panicIn("Error"); return "" }
+func (e brokenText) Error() string { e.a.panicIn("Error text"); return "" }
 
-func (a *panicApp) breaks(call string) bool {
+// givesBrokenText is true for one call, also if two pages run Sync at the same moment.
+func (a *panicApp) givesBrokenText() bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	return a.broken == call
+	if a.broken != "Error" {
+		return false
+	}
+	a.broken = "Error text"
+	return true
 }
 
 func (a *panicApp) Sync(s causeState, ctx *Context) (causeState, error) {
 	a.panicIn("Sync")
-	if a.breaks("Error") {
+	if a.givesBrokenText() {
 		return s, brokenText{a}
 	}
 	return a.causeApp.Sync(s, ctx)
