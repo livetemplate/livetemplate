@@ -59,7 +59,7 @@ A form can name its record: `<form data-key="{{.ID}}">`. If the page then shows 
 |---|---|---|---|
 | 1 | A user clicks Delete in a train tunnel. What shows: a note with two texts, with one text, or only an event for the app? | A note with two texts. With an event, most apps show nothing. After "No answer" to a payment, a second click can pay two times. | An app in a different language translates two texts. |
 | 2 | A user selects a row, reads a mail in a different tab, and comes back. If the connection is good, does the page stay as it is? | Yes. Today the page starts again after 3 seconds away, and the selection can go away. It still does this after a break, or if the server is silent for 2 seconds. | `Mount` does not run at each return. A change of data without `Publish` shows only after the next action. |
-| 3 | A user types a comment, opens a link, and clicks Back. Does the browser load links to other paths in the usual way? | Yes. In a trial (a test version), Back then showed the text and the scroll position. Today the client exchanges the page. Both are lost, and scripts of the new page do not run. | A music player stops at each link, and no option prevents this. Links are more than 5% slower than today, so I ask you again: [the speed of links](#the-speed-of-links). |
+| 3 | A user types a comment, opens a link, and clicks Back. Does the browser load links to other paths in the usual way? | Yes. In a trial (a test version), Back then showed the text and the scroll position. Today the client exchanges the page. Both are lost, and scripts of the new page do not run. | A music player stops at each link, and no option prevents this. You decided the speed too: the browser fetches the page [when the mouse button goes down](#the-speed-of-links). |
 | 4 | Without a WebSocket, a user clicks "Make the report", which runs 20 seconds in `Async`, and then a filter. Does the filter work at once? | Yes. Core sends "Loading" at once, and the report later in the same HTTP answer. Without this, the filter waits 20 seconds. | `Mount` runs one more time, and the result finds only stored fields. |
 | 5 | A user types the last sentence of a comment, and the connection stops. Does the client send the text again by itself? | No. The text and the note stay, and the next key sends the full text. In a trial, the app did not store which record was open. The page then showed a different record, and the text went into it. | A user who closes the tab loses the sentence. **Without `data-key`, the next key can save it in a wrong record.** |
 
@@ -71,7 +71,7 @@ No trial used a phone or Safari.
 
 ## The speed of links
 
-**The usual way is slower than today for most pages, but one addition makes it faster on a normal network.** In this addition, the browser fetches the new page when the mouse button goes down. It does not wait until the user releases the button.
+**The browser fetches the new page when the mouse button goes down.** It does not wait until the user releases the button. You chose this addition, because without it the usual way is slower than today for most pages. With it, links are faster than today on a normal network.
 
 The table shows the time from the click until the page shows. After the slash, it shows the time until the first click on the new page works. All times are in milliseconds (ms).
 

@@ -32,7 +32,7 @@ The reports, the 43 tests and the patches are outside the repository. Use them a
 |---|---|---|
 | 1 | What does the user see after a lost click? | A note, without any work in the app |
 | 2 | The user comes back to the tab, and the connection is good. Does the page stay as it is? | Yes |
-| 3 | Does the browser load links to other paths in the usual way? | Yes |
+| 3 | Does the browser load links to other paths in the usual way? | Yes. Asked again with the measured times: yes, and the browser fetches the page when the mouse button goes down |
 | 4 | Without a WebSocket, can the user click on while a report runs? | Yes, with an answer in two pieces |
 | 5 | Does the client send a typed text again that the server never got? | No. The text stays on the page, and the note comes |
 
@@ -76,6 +76,11 @@ Already decided, and not open here: the page starts again after a break, and the
    - alternative: repair the exchange of the page in the client | because: scripts of the new page do not run (ran), and Back loses the typed text and the scroll position (ran). The exchange needs 534 lines, and two faults of the connection exist only there
    - Without an open WebSocket, the browser also loads a link that changes the query
    - `lvt-nav:no-intercept` stays, for a link that changes the query
+   - The browser fetches the page when the mouse button goes down, with a speculation rule of the kind `prefetch` and the eagerness `conservative`. No option turns it off
+     - alternative: the usual way without it | because: a small page then shows 25 to 29 ms later than today (ran)
+     - alternative: `prerender` | because: it was not better on the small page without delay (ran), and it runs the scripts of a page that the user can leave unopened
+     - The cost: `Mount` also runs if the user moves away and does not open the link. A browser without speculation rules loads the page at the click
+     - The audit of Phase A answers four points before the code (open). First, a link that changes data, for example a sign-out by GET. Second, a page that the browser fetched and shows only minutes later, also after a sign-out. Third, a flash message that the unopened page uses up. Fourth, a Content Security Policy that blocks the rule
 
 **One state (Phases B and C)**
 
@@ -207,7 +212,7 @@ Already decided, and not open here: the page starts again after a break, and the
 
 ## Assumptions to verify before building
 
-- A link that the browser loads is slower than the exchange of today (ran, 2026-12-26, Chromium 147). The heading of a small page comes 25 to 29 ms later, and of a page with 5 style sheets and 5 scripts 39 to 52 ms later. On a page of 360 KB the heading comes 114 to 126 ms earlier, but the first click works 78 to 248 ms later. With decision 7 and a prefetch at the press of the button, links are faster than today from 50 ms delay in each direction. Without delay they stay 14 to 42 ms slower. The owner decides question 3 again.
+- A link that the browser loads is slower than the exchange of today (ran, 2026-12-26, Chromium 147). The heading of a small page comes 25 to 29 ms later, and of a page with 5 style sheets and 5 scripts 39 to 52 ms later. On a page of 360 KB the heading comes 114 to 126 ms earlier, but the first click works 78 to 248 ms later. With decision 7 and a prefetch at the press of the button, links are faster than today from 50 ms delay in each direction. Without delay they stay 14 to 42 ms slower. The owner accepted this on 2026-12-26.
 - A hosted proxy lets the first piece of decision 18 and its empty lines through. nginx and a proxy in Go were in the trial.
 - If a page connects again while core still holds its old WebSocket, core gives the page id to the new one (open: M5b Phase D).
 - Chrome and Safari on a phone: a `pageshow` from the cache of the browser finds a closed WebSocket. No test had a real phone.
@@ -216,7 +221,7 @@ Already decided, and not open here: the page starts again after a break, and the
 ## What can start now
 
 - **Now:** the new files of Phase B. They do not import `OpenActions`, because the branches `m5` and `m4b` have two forms of it. No file of today changes.
-- **Done, outside the repos:** the time of a page load against the exchange of today (decision 1). It is more than 5% slower, so the owner decides question 3 again before Phase A.
+- **Done, outside the repos:** the time of a page load against the exchange of today (decision 1). It is more than 5% slower, so the owner decided question 3 again: with the fetch at mouse-down.
 - **Not now, although small:** the attribute of decision 7. M5b changes `template.go` in Phase B now, and again in Phases D and E.
 - **After M4b Phase G and the client part of M5b Phase D:** Phase A. `handleNavigationResponse` is in `livetemplate-client.ts`, and both milestones change this file. Because of the answer to question 3, the page id of M5b Phase D needs no code for the exchange.
 - **After M5b Phase E and M5c Phase C:** Phase C. M5c changes `transport/websocket.ts`, which Phase C removes, and brings the redirect that the states need.
@@ -244,7 +249,8 @@ The 43 tests of the trial (`A1` to `G1`) sort this way. On the client of M4b 36 
 - [ ] `/simplify` on the diff.
 - [ ] `TestM5Nav` of the trial in Chrome, with and without a WebSocket: Back shows the typed text and the old scroll position. With a WebSocket, a link that changes the query keeps the typed text.
 - [ ] `git grep handleNavigationResponse` in the client finds nothing.
-- [ ] The time from the click to the new page, in Chrome with 10 rounds in turns with the commit before. If it is more than 5% slower, the owner decides.
+- [ ] The time from the click to the new page, in Chrome with 10 rounds in turns with the commit before. With a delay of 50 ms in each direction it is not slower. Without delay it is at most 42 ms slower.
+- [ ] `TestLinkPrefetch` (new) in Chrome: a press and a release on the link run `Mount` one time over HTTP. A press that ends beside the link leaves the page as it is. A page that the browser fetched before a sign-out does not show after it.
 
 ### Phase B: modules without a page
 
