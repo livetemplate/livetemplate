@@ -4,7 +4,7 @@ M5a repairs faults of the released versions. Each repair is small and does not w
 
 ## State
 
-Done: the audit, and a second agent that tried to refute it (2026-12-25). The owner answered the questions and approved the plan (2026-12-25). Phases A to E are complete (2026-12-26). On 2026-12-26, other agents checked the same repairs on a branch of the released version. They found more faults, and this branch now has those repairs too. In core, the whole branch `fix-upload-guard` up to `9121e1be` is merged into `m5`, so a later merge of `main` does not bring these changes again. The last commits with code are this merge in core, `b8b0858` in client and `51785e5` in lvt, on the branches `m5`. The larger repair of file inputs moved to M5f. The owner agreed on 2026-12-25. Next: [M5b](m5b.md).
+Done: the audit, and a second agent that tried to refute it (2026-12-25). The owner answered the questions and approved the plan (2026-12-25). Phases A to E are complete (2026-12-26). On 2026-12-26, other agents checked the same repairs on a branch of the released version. They found more faults, and this branch now has those repairs too. In core, `76ee280d` merges the whole branch `fix-upload-guard` up to `9121e1be`. In lvt, `3738bea` merges `fix-login-tokens` up to `ae93121`. So a later merge of `main` does not bring these changes again. Both merges also bring the releases of `main`: core v0.39.12 and lvt v0.15.7. The last commits with code are these two and `b8b0858` in client, on the branches `m5`. The larger repair of file inputs moved to M5f. The owner agreed on 2026-12-25. Next: [M5b](m5b.md).
 
 | Phase | What | Repos | Status |
 |---|---|---|---|
@@ -203,6 +203,7 @@ Phase D
 Phase E
 
 - [x] All suites of core, client, lvt and docs pass, with the browser tests. This includes `lvtpb` and `e2e/inspect`.
+- [x] After the two merges: all tests of core and the unit tests of `lvtpb` pass with `-race`. The suites `lvt-http`, `lvt-browser`, `docs-examples` and `docs-site`, the browser tests of `lvtpb`, and `e2e/inspect` pass with core, client, lvt and docs of `m5`. The upgrade check did not run again.
 - [x] The upgrade check: the released docs apps, the released tests of lvt and the released tests of `lvtpb` run with the core and the client of M5a. Only the versions change. Each difference is planned or has a repair (see Learned).
 
 ## Constraints
@@ -226,4 +227,4 @@ Phase E
 - The same repairs for the released version had a second check, in which one agent attacked them and compared them with the release. It found faults that all suites of M5a had passed. The tests had a presigner that changes nothing, a store that answers at once, one handler, and one spelling of an email. So a test of a new limit or key now also asks: who else shares it, what can the app change, and what if it is slow?
 - A port by hand misses what it does not look for. The first port took one commit of `fix-upload-guard` and left the one with the most serious fault, because the task did not name it. A merge brings all commits, and git then knows it.
 - A generator writes new code next to old code of the same app. A change of a query or of a function that the old code has must also compile with the old form.
-- A second `lvt gen auth` stops with an error on this branch. So the repair of `main.go` from the branch of the released version is not needed here.
+- A second `lvt gen auth` stops with an error on this branch. So the repair of `main.go` from the branch of the released version (`removeOldAuthLimit`) is not needed here, and the merge left it out.
