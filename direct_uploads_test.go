@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"slices"
 	"strings"
@@ -131,17 +132,19 @@ func TestSlowStoreDoesNotHoldTheServer(t *testing.T) {
 		memory := NewMemorySessionStore()
 		defer memory.Close()
 		h := &liveHandler{config: mountConfig{SessionStore: deafStore{memory, wait}}}
-		start := time.Now()
-		h.keepDirectLater(t.Context(), "me", "page", numbered(0, 1))
-		h.shutdownWg.Wait()
-		if took := time.Since(start); took > directWriteTime+wait {
-			t.Errorf("one start took %s, want at most %s and one call", took, directWriteTime)
+		for _, files := range []int{1, 2, 3, 10} { // the time ends in a different call for each
+			start := time.Now()
+			h.keepDirectLater(t.Context(), "me", "page", numbered(0, files))
+			h.shutdownWg.Wait()
+			if took := time.Since(start); took > directWriteTime+wait {
+				t.Errorf("a start with %d files took %s, want at most %s and one call", files, took, directWriteTime)
+			}
 		}
 
 		if err := giveNumbered(t.Context(), &liveHandler{config: mountConfig{SessionStore: memory}}, 1, maxDirectFiles); err != nil {
 			t.Fatal(err)
 		}
-		start = time.Now()
+		start := time.Now()
 		if err := h.limitDirect(t.Context(), "me", []string{directKey("a"), directKey("b"), directKey("c"), directKey("d"), directKey("e")}); err != nil {
 			t.Error(err)
 		}
@@ -397,14 +400,31 @@ func TestDirectKeysDiffer(t *testing.T) {
 
 // The start of so many files gives no address, because the server cannot keep them all.
 func TestDirectStartHasALimitOverHTTP(t *testing.T) {
-	url := addressServer(t).URL
-	p := newPerson(t, url)
 	for count, status := range map[int]int{maxDirectFiles: http.StatusOK, maxDirectFiles + 1: http.StatusBadRequest} {
+		var given atomic.Int64
+		url := addressServer(t, WithUpload("doc", UploadConfig{Mode: UploadModeDirect, External: presignFunc(func(*UploadEntry) (UploadMeta, error) {
+			return UploadMeta{URL: fmt.Sprint("https://b.example/", given.Add(1))}, nil
+		})})).URL
 		files := strings.Join(slices.Repeat([]string{`{"name":"a","type":"","size":1}`}, count), ",")
-		resp := postUpload(t, url, "start", `{"action":"upload_start","upload_name":"doc","files":[`+files+`]}`, p.cookies)
+		resp := postUpload(t, url, "start", `{"action":"upload_start","upload_name":"doc","files":[`+files+`]}`, newPerson(t, url).cookies)
+		answer, err := io.ReadAll(resp.Body)
 		_ = resp.Body.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
 		if resp.StatusCode != status {
 			t.Errorf("%d files: status %d, want %d", count, resp.StatusCode, status)
+		}
+		// refused before the presigner makes an address for each file
+		want := count
+		if status != http.StatusOK {
+			want = 0
+		}
+		if n, valid := given.Load(), strings.Count(string(answer), `"valid":true`); n != int64(want) || valid != want {
+			t.Errorf("%d files: the presigner made %d addresses, and the browser got %d, want %d: %.300s", count, n, valid, want, answer)
+		}
+		if refused := strings.Contains(string(answer), "too many files"); refused != (want == 0) {
+			t.Errorf("%d files: %.300s", count, answer)
 		}
 	}
 }

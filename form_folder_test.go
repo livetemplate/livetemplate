@@ -198,19 +198,24 @@ func TestFormFolder(t *testing.T) {
 		wantNoFolder(t)
 	})
 
-	t.Run("two forms at the same moment", func(t *testing.T) {
+	t.Run("two forms of one session at the same moment", func(t *testing.T) {
 		t.Chdir(t.TempDir())
 		first := true
 		app := &folderApp{}
 		h := formHandler(app, volume)
+		send := func() {
+			r := formPost(jsonAnswer, "doc")
+			r.Header.Set("Cookie", sessionCookieName+"=anon-one")
+			serveForm(h, r)
+		}
 		app.save = func() error {
 			if first {
 				first = false
-				serveForm(h, formPost(jsonAnswer, "doc"))
+				send()
 			}
 			return nil
 		}
-		serveForm(h, formPost(jsonAnswer, "doc"))
+		send()
 		if len(app.seen) != 2 || len(app.missing) > 0 {
 			t.Errorf("the method got the files %q, and %q were gone", app.seen, app.missing)
 		}
