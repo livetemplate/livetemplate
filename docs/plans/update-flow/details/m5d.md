@@ -138,7 +138,8 @@ Already decided, and not open here: the page starts again after a break, and the
     - The element that started the action gets the event `lvt:lost`. The loading bar reads `OpenActions` and does not count events, so a lost action also ends it. A form opens and keeps its text, as in M4b
     - An answer with an error status, or one that the client cannot read, also gives "No answer". A file action with status 204 ran, so it gives no note, also if the WebSocket then closes. An action that ends because the user leaves the page gives none
     - A refusal with a reason shows at its form and gives no note: a refused file (M5b, decision 13), and a file that is too large for a proxy (M5f, decision 18)
-    - A request with a file that failed has two cases. If the browser did not send the full body, the action cannot have run, because core reads the body first (M5f, decision 5). Then the form shows the error of M5f. If the full body went out, the note says "No answer"
+    - If a request with a file ends without an answer, the note says "No answer". The form keeps its text and its file, and only a new submit sends them again
+      - because: the browser cannot say if the full body went out. With HTTP/2, a fast action ran 60 of 60 times, and Chrome never gave the event for the end of the body (ran). The user would pay a second time
     - If a dialog is open with `showModal`, the note goes into this dialog, and else into `<body>`. In both cases it is a popover with `popover="manual"`. It moves to `<body>` when the dialog closes, and Patch leaves it alone (open: `state/patch.ts`, M4b Phase D)
       - because: outside an open dialog, nobody can click its x, and a screen reader does not find it, also not as a popover (ran in Chrome). Inside the dialog, both work
     - The note sets its look with `element.style`, because a strict content security policy stops a `<style>` element and a `style` attribute (ran)
@@ -154,6 +155,9 @@ Already decided, and not open here: the page starts again after a break, and the
 17. The client sends one action, and then waits for its answer before the next one. A request with a file goes beside this line, and so does the request for the full page.
     - because: two requests at the same moment can lose a change and can arrive in the wrong order (ran). M5b decision 10 needs this
     - alternative: core puts the requests in order | because: two servers with one store cannot do it without a common lock
+    - Before an action over HTTP runs, core sends the status 103. If a connection closes without one byte of an answer, Chrome sends the request a second time by itself. In a trial, 5 clicks ran 10 times, and with the status 103 they ran 5 times (ran, HTTP/1). This also occurs today
+      - alternative: a number for each action, which core remembers | because: the numbers are in memory, so they do not help after a restart
+      - Firefox, Safari, proxies and older middleware must be tested with this status (open)
     - A saved text that still waits in the line goes away, when a newer text of the same field comes
     - If the server refuses an action, the line goes on. If the network gives no answer, the action gets "No answer", and all behind it "Not sent"
 18. Core sends the answer in two pieces, if the action asked for slow work with `Async`. The first piece ends the action, so "Loading" shows and the line goes on. The second one brings the result. The JSON request for the first tree does the same, if `Mount` has an `Async`.
@@ -161,11 +165,14 @@ Already decided, and not open here: the page starts again after a break, and the
     - The cost: `Mount` runs one more time, and the result does not find a field without a tag that the action set
     - The copy of the page in core counts the open work. Otherwise the answer to the next click ends "Loading" too early (open: M5b Phase E)
     - If the answer ends without its second piece, the client asks for the full page, and the user sees "No answer". In a trial, a `WriteTimeout` shorter than the work gave exactly this: the first piece, and then an error (ran)
-    - So core takes the write limit away while the work runs, with the same code as decision 6 of [M5f](m5f.md). It sets the limit again for the second piece. If a middleware has no `Unwrap`, core cannot do this, and the log has one warning (open)
+    - So core takes the write limit away after the first piece is out, with the same code as decision 6 of [M5f](m5f.md). It sets the limit again for the second piece. If a middleware has no `Unwrap`, core cannot do this, and the log has one warning (open)
       - because: each app with the usual limit of 15 seconds otherwise finds this fault in production. Over a WebSocket, such work has no limit today
+    - While the work runs, core writes an empty line each 20 seconds, with a short limit of its own. The usual limit of nginx is 60 seconds without data. With a limit of 3 seconds, nginx cut a report of 6 seconds, and an empty line each second prevented this (ran)
+    - `Shutdown` ends such work, as it does over a WebSocket. `Server.Shutdown` alone waits for it (ran)
+    - An open answer counts for `WithMaxConnections` and `WithMaxConnectionsPerGroup`. Today both count only WebSockets (read)
     - If three such answers are open, the line waits until one ends. A browser opens six connections to a server without HTTP/2. With six open answers, a click waited 4 seconds (ran in Chrome). M5f uses two for files
     - alternative: keep the answer until the work is complete, as in decision 15 of M5b | because: with decision 17, a report of 20 seconds then stops each click for 20 seconds
-    - The first piece arrived alone through the compression of chi and of `gzhttp`, and through a proxy in Go (ran). Behind `http.TimeoutHandler` or a middleware without `Unwrap`, `Flush` returns an error, and a small piece waits as in decision 15 of M5b (ran). The middleware in the lvt kits `multi` and `single` has no `Unwrap` (read), and M5f Phase C repairs it. For nginx, core sends `X-Accel-Buffering: no` (not tested)
+    - The first piece arrived alone through the compression of chi and of `gzhttp`, and through a proxy in Go (ran). Behind `http.TimeoutHandler` or a middleware without `Unwrap`, `Flush` returns an error, and a small piece waits as in decision 15 of M5b (ran). The middleware in the lvt kits `multi` and `single` has no `Unwrap` (read), and M5f Phase C repairs it. For nginx, core sends `X-Accel-Buffering: no`. With gzip in nginx, the first piece came alone only with this header (ran)
     - A redirect in the second piece has its flash in the message, as over the WebSocket, because the headers are already gone. Decision 5 of M5c names this
 
 **The first load (Phase F)**
@@ -197,7 +204,7 @@ Already decided, and not open here: the page starts again after a break, and the
 ## Assumptions to verify before building
 
 - A link that the browser loads is not slower than the exchange of today. Nobody measured it. The audit of Phase A does, on a quiet computer.
-- nginx and a hosted proxy let the first piece of decision 18 through. Only a proxy in Go was in the trial.
+- A hosted proxy lets the first piece of decision 18 and its empty lines through. nginx and a proxy in Go were in the trial.
 - If a page connects again while core still holds its old WebSocket, core gives the page id to the new one (open: M5b Phase D).
 - Chrome and Safari on a phone: a `pageshow` from the cache of the browser finds a closed WebSocket. No test had a real phone.
 - The 401, 403 and 404 of decision 5 come also from an app with its own sign-in in front of the handler.
@@ -275,7 +282,9 @@ The 43 tests of the trial (`A1` to `G1`) sort this way. On the client of M4b 36 
 
 - [ ] `/simplify` on the diff.
 - [ ] `TestTwoClicksOverHTTP` (new) in Chrome: 20 fast clicks on "+1" give 20. `TestM5TwoPostsLoseOne` of the trial sends its requests itself, so it does not prove this step.
-- [ ] A request with a file breaks before and after the end of its body. The first gives the error at the form, and the second gives "No answer".
+- [ ] A request with a file breaks before and after the end of its body, with HTTP/1 and HTTP/2. Both give "No answer", and the form keeps its file.
+- [ ] `TestNoSecondRun` (new) in Chrome: the server runs an action and closes the connection without an answer. Each click runs one time.
+- [ ] A report of 3 minutes comes through nginx with its usual settings. `Shutdown` ends a report that still runs.
 - [ ] The answer to a file comes after the answer to a later click: the page shows both changes.
 - [ ] `TestAsyncAnswerInTwoPieces` (new, core, in M5b Phase E): the client gets the first piece before the work ends, through chi with compression. Also behind `http.TimeoutHandler`, where one answer has both. The server waits for a sign of the client, and not for a time.
 - [ ] In Chrome: "Loading" shows, a second click gets its answer, "Loading" stays, and then the result comes. The page also shows the change of the second click. With a `WriteTimeout` shorter than the work, the result still comes. Behind a middleware without `Unwrap`, the page shows "No answer", and "Loading" ends.
@@ -356,14 +365,14 @@ The promise of this stage in `stages.json` today is "The connection loses no act
 
 Parts: the address of the WebSocket has `lvt-wire=<number>`, the number that the ping has today. A text that starts with `+` has more parts behind it, and one that starts with `=` is the last. The rest of the text is a piece of the message. A message that starts with `{` is complete.
 
-Two pieces of an answer: each piece is one complete message on its own line. JSON has no line end inside, so the client reads line by line. The first line has the reply, and `"more":true` if a second one follows. The second one is a push with `answers`, as over the WebSocket.
+Two pieces of an answer: each piece is one complete message on its own line. JSON has no line end inside, so the client reads line by line. The client ignores an empty line. The first line has the reply, and `"more":true` if a second one follows. The second one is a push with `answers`, as over the WebSocket.
 
 The attribute and the events:
 
 - `data-lvt-connection` has the name of the state.
 - `lvt:connection` on the wrapper has `{from, to, because}`. The reasons for `http` are "the server has no WebSocket" and "the WebSocket did not open".
 - `lvt:lost` on the element has `{action, sent}`. `sent` is false for "Not sent".
-- `data-lvt-lost="unsent"` and `data-lvt-lost="unknown"` name the two elements of the app. An element with an empty value is for both. `data-lvt-lost="moved"` is the third one, from decision 22 of [M5c](m5c.md). It has a link, and it does not close after a later action.
+- `data-lvt-lost="unsent"` and `data-lvt-lost="unknown"` name the two elements of the app. An element with an empty value is for both. `data-lvt-lost="moved"` is the third one, from decision 22 of [M5c](m5c.md). It has a link, and it does not close after a later action. `data-lvt-lost="waits"` is the fourth one, also from this decision and with a link. It goes away when the page change does not wait any more.
 
 ## Risks to act on
 

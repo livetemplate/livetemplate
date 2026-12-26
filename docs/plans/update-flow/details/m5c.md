@@ -79,6 +79,7 @@ These parts cannot start:
      - alternative: compare the address with the page itself | because: two pages that send the user to each other then load for ever
    - because: today such a `Mount` returns an error, and the connection closes without a reason (ran before). The client then tries again and again (read)
 5. The flash goes with the redirect in the cookie `lvt-flash`, for 10 seconds as today. Over HTTP the server sets it, and scripts cannot read it. On a WebSocket the message has the text, and the client writes the cookie. The second piece of an HTTP answer (decision 18 of [M5d](m5d.md)) does the same, because its headers are already gone.
+    - The client writes the cookie when it opens the address, and not when the message arrives. Otherwise a redirect that waits (decision 22) loses its flash after 10 seconds
    - On a WebSocket, only a flash that this method set goes along. The connection also keeps old ones, such as a "Saved" that nobody cleared (read). A redirect in place of a first tree also takes the flash that the page load brought
    - The cookie also has the seconds that `FlashExpiry` has left, as a second value of the same name. Today a redirect loses it (read), so on a WebSocket a flash for 5 seconds then stays
    - alternative: the client writes it on both transports, as in the older trial | because: a script cannot replace a cookie that the server set as `HttpOnly` (ran, Chrome). And `TestM5RedirectFlash` uses a client without a script
@@ -137,8 +138,13 @@ These parts cannot start:
       - a new format number
       - a page that the server refuses after a break (decision 5 of [M5d](m5d.md))
     - "Not sent" is rule 7 of [M4b](m4b.md): the edit is not sent, or its save is open, refused or lost. Ticks and choices do not count, because a tick that no action reads can never be sent
+    - A text counts only if it has a character that is not a space, and if its field can go out. Such a field has a name and is in a form, or its own event starts an action. Otherwise a search box that only a script reads holds the page without an end (ran)
+    - A text in an element with `contenteditable` counts from the first input until its form is sent, because the client cannot see if a script saved it (open)
+    - The client looks again after each input, each answer and each update
     - A page change that the user starts does not wait: a link, or an action of this tab that redirects. If a second address comes during the wait, the last one wins
-    - During the wait after a push or a new format number, the page works as before and can send the text. If the app must hide data at once, it sends an update without this data, because updates do not wait
+    - During the wait after a push or a new format number, the page can send the text. After a new format number, its lists can be wrong, as today. The page shows a note with a link: "A new page is ready. Send or copy your text, and then open it." The app can replace its text with `data-lvt-lost="waits"` (the owner decided it on 2026-12-26)
+      - because: without it, a password or a forgotten draft holds an old page without an end, and the user does not know why (ran)
+    - If the app must hide data at once, it sends an update without this data, because updates do not wait
     - After a refused page there is no connection, so the text cannot go out. The page then shows a third note, beside the two of M5d: "This page is not available any more. Copy your text, and then open the new page.", with a link to the address. The app can replace its text with `data-lvt-lost="moved"`
       - because: without the note, the user types on and does not know that nothing can be saved
     - alternative: open the page at once for a person who lost the rights | because: the most frequent cause is a sign-in that ended during a long text, and this text is then lost
@@ -167,15 +173,20 @@ These parts cannot start:
 **Scroll and cursor, in the client**
 
 20. `lvt-fx:scroll:on:add:success="added"` on a list scrolls to the first row that the update of the action `add` added in this list. `added` is a new value beside `bottom`, `top` and `into-view`.
-    - Only the tab that sent the action gets the state `success`, so a row of a different user moves nothing. With the value `bottom`, this works in the released client (ran, jest)
+    - Only the tab that sent the action gets the state `success`, so a row of a different user moves nothing. The released client 0.39.8 has this form of attribute, for example with `bottom` (ran, jest). M3b removed it, so M5c brings it back for `scroll`, and the changelog must not list it as removed
     - If the row is visible in full, nothing moves. If the update added no row, nothing moves
     - A row that moved, or a list that came again in full, is not a new row. The client compares the rows before and after. This needs the own `Patch` of M4b. (open)
-    - The states `pending`, `success`, `error` and `done` exist only after a form is sent (read). So `:on:copy:success` does nothing for a button outside a form. In M5c, these states also reach an attribute that names the action. An attribute without a name, such as `lvt-el:reset:on:success`, stays with forms, because it would react to each click of the page
+    - The states `pending`, `success`, `error` and `done` exist only after a form is sent (read). So `:on:copy:success` does nothing for a button outside a form. In M5c, these states also reach an attribute that names the action after a click outside a form. They do not come from an automatic save, or from a field that saves by itself. An attribute without a name, such as `lvt-el:reset:on:success`, stays with forms, because it would react to each click of the page
+    - `lvt-el:reset` hears only the answer to the submit of its own form, and it keeps what the user changed after the submit. In a trial, a button with the same action name emptied a form while the user typed in it (ran). The client before M5c already loses the text that is typed after a submit (ran), so M4b repairs this part
+    - A lost action also gives `done`. Otherwise a button stays busy after a break (ran)
+    - The state does not depend on the form being in the page, because the answer can remove it (ran)
     - alternative: `lvt-fx:scroll="into-view"` on the row, as today | because: the state must then say which row is new, and a new page load scrolls again
 21. After a sent form gets errors, the client moves the cursor to the first field of this form, in the sequence of the page, whose name has an error. The owner approved this for each app on 2026-12-26.
     - because: a browser does this for a `required` field, and people who use a screen reader find the error at once
     - It moves only after the user sent the form. An action during typing, such as `lvt-on:input` with `lvt-mod:debounce`, can give errors for fields that the user did not reach yet
-    - It does not move if the user typed in a field after the form was sent, or if the cursor is in a field of a different form. This is the rule of M4b for a push
+    - It moves only if the focus is where it was at the submit, or if nothing has the focus. So it does not move if the user or the app moved the focus after the submit
+      - because: with the first form of this rule, a letter that the user typed just after the answer went into the wrong field (ran in Chrome)
+    - In a radio group, it goes to the chosen button
     - A field that cannot get the cursor, for example a hidden one, is skipped. If no field fits, nothing moves
     - With files, the answer comes over HTTP. The same rule works there
 
@@ -213,6 +224,7 @@ Phases A and B wait for no answer to a question, only for the yes to the short p
 - Safari and Firefox behave as Chrome does for a download, for Back, for the cookie, and for the new address of decision 3. Only Chrome was tested.
 - `lvt-el:` hears an event of `ctx.Push` also on an element that the same update added.
 - The own `Patch` of M4b can say which rows of a list are new.
+- The error of a nested field has only the name of the inner field, for example `city` and not `address.city` (ran). So the cursor does not find the field. Phase C decides if core gives the full name.
 - If an app moves the cursor with its own script after an error, the script runs after the client, and its choice stays.
 
 ## Phases
@@ -253,8 +265,8 @@ Each phase starts with its audit, and changes this plan before the code. It ends
 - [ ] `TestPushBadData` (new): data that cannot become JSON gives one line in the log and no event.
 - [ ] `attribute-census` in the client passes with the name `lvt-flash` in its list.
 - [ ] In Chrome: during a page load of 3 seconds, a second click sends nothing, in a form and on a button outside a form. After a download, the form opens after 5 seconds and keeps its text, and a different button works at once. After Back, the form is open.
-- [ ] In Chrome, with and without a WebSocket: a form with two wrong fields puts the cursor in the first one, also with a file in the form. It does not move after `lvt-on:input`, or if the user types in a different field before the answer.
-- [ ] In Chrome: with `added`, the list scrolls to a new row in its middle, after a form and after a button outside a form. A second tab does not move.
+- [ ] In Chrome, with and without a WebSocket: a form with two wrong fields puts the cursor in the first one, also with a file in the form. It does not move after `lvt-on:input`, or if the user or the app moves the focus before the answer. A letter typed just after the answer stays in the field of the user.
+- [ ] In Chrome: with `added`, the list scrolls to a new row in its middle, after a form and after a button outside a form. A second tab does not move. A button with the same action name empties no form.
 - [ ] `npx jest reactive-attributes directives`: an attribute without the name of an action still does not react to a button outside a form.
 - [ ] In Chrome: a push redirects while a user types. The page stays, takes the next update, and opens the address after the text is sent, and also after the text is removed. A tick does not hold it. An own action that redirects opens its address at once.
 - [ ] In Chrome: `Mount` redirects after a break while text is not sent. The text stays, the third note shows with the link, and the link opens the address. Without text, the address opens at once.
@@ -307,6 +319,9 @@ Each phase starts with its audit, and changes this plan before the code. It ends
 - An app cannot see that an event found no element. Only the console of the browser says it.
 - Each page still loads the code that draws a toast, until lvt can serve the script of a component.
 - Without JavaScript there are no events, no scroll and no move of the cursor. The page loads again, and the browser goes to its top.
+- If the update also brings a new row of a different person above the own one, the list scrolls to that row.
+- If a component hides its real input, the cursor goes to the next wrong field.
+- If an update removes a field with text during the wait of decision 22, the text is gone, and the page change goes on.
 - A row that comes later than the answer, for example from `Async`, does not start the scroll with `added`.
 
 ## Contract

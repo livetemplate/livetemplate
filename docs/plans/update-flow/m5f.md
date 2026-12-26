@@ -41,7 +41,7 @@ A form gets `data-key`, and one line shows the progress:
 
 `UploadProgress` is new. As today, the app declares `photo` in Go with the option `WithUpload`.
 
-A new record gets a fixed key, such as `new`. If a save then gives it an id, the client keeps the text and the file, because it is the same record. The client empties the input after each successful Save.
+A form for a new record gets a random key, which stays after the first save (question 6). The client empties the input after each successful Save.
 
 With `lvt-upload="photo"`, the file goes when the user chooses it. With `name="photo"`, it goes with Save.
 
@@ -66,6 +66,7 @@ One fault of today stays. Without a WebSocket, if a click and a form with a file
 | 3 | A user chooses two photos, and then a third one in a new dialog. What does the record get? | Only the third photo, as the input shows it | The user must choose all three together. Today core adds the third one |
 | 4 | A photo must go with Save, and not before. Does `name="photo"` decide this, and not the option `AutoUpload`? | Yes. The HTML then shows when a file goes | `AutoUpload` is off by default, so `lvt-upload` alone waits for Save today. After M5f, only `name` waits |
 | 5 | A user sends a photo of 5 MB, but the proxy accepts 1 MB, the default of nginx. Today it arrives in parts. Do the parts stay? | No, show an error. The field shows "This file is too large for the server", and the docs name the setting. Parts would be a second way, only with a WebSocket | Large photos fail until someone raises the limit, and the log of the app does not show it. With `name`, all files of one Save count together |
+| 6 | New, from a test on 2026-12-26. A form for a new customer saves by itself while the user types. The key goes from `new` to 7. Does the typed text stay? | No, and the docs show a random key for each new form. The client cannot see if the save made customer 7 or opened an existing one. A guess put text into a wrong record in the test. With a random key, nothing is lost, and lvt writes it | Letters typed during the first save go away, if the app does not use a random key. The console then gives a warning |
 
 Question 2 touches your rule that nothing goes into a wrong record. If nothing in the form changes, the client cannot see that the record changed. The docs will ask for `data-key`, but nothing warns if it is missing. Generated edit forms have a hidden id. The progress and the error of a refused Save do not empty the input.
 

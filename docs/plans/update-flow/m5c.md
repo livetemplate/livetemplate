@@ -36,9 +36,9 @@ The server does not know where the cursor is or what the user sees. So the clien
 </ul>
 ```
 
-After the action `add`, the list scrolls to the new note. It does so only in the tab of the user who added it. The value `added` is new. The value `bottom` works in the same place today, for a list that grows at its end. Today, both work only after a form. M5c makes them work after a button outside a form too.
+After the action `add`, the list scrolls to the new note. It does so only in the tab of the user who added it. The value `added` is new. The released client has the value `bottom` in the same place, for a list that grows at its end. It works there only after a form. M5c makes both work after a button outside a form too.
 
-The wrong field needs no code. The client knows the fields with errors from the answer, and it moves the cursor to the first one. A browser does the same today for an empty field with `required`. If the user already typed in a different field, the cursor stays there. It moves only after the user sends the form, and not while an app checks the text during typing.
+The wrong field needs no code. The client knows the fields with errors from the answer, and it moves the cursor to the first one. A browser does the same today for an empty field with `required`. If the user or the app already moved the cursor, it stays there. It moves only after the user sends the form, and not while an app checks the text during typing.
 
 The server decides which page opens, because only the server knows if the order is saved:
 
@@ -78,6 +78,7 @@ Phoenix LiveView divides the work in the same way. Its commands for the focus ru
 | 4 | An app shows a chart with its own script, and an action gives it new points. Does the server get one general method, `ctx.Push("sales", "points", data)`? | Yes, with the name `ctx.Push` | The page state is a bad place for data that a script needs only once. Phoenix LiveView has the same method. The cost: one more method. An app could use it for the cursor, and the attributes are better there |
 | 5 | Finn clicks "Copy link", and the server then makes the link. Does the server then copy it for him? | No | A browser can refuse a copy after the answer of the server. The cost: the app shows the link, and Finn copies it. The later step M5e decides about an attribute that copies a text of the page at the click |
 | 6 | Eva saves a form, and the server says that her email is wrong. Does the cursor go to the email by itself, in each app? | Yes, in each app | The browser does this today for an empty `required` field. People who use a screen reader find the error at once. The cost: each app changes, and there is no switch to stop it |
+| 7 | New, from a test on 2026-12-26. Clara's page waits because of an old draft that she forgot. She does not know that her page is old. Does the page tell her? | Yes, a note with a link | "A new page is ready. Send or copy your text, and then open it." Without it, the page can wait for hours. The cost: one more note on the page |
 
 Question 2 gives one rule for M5c and [M5d](m5d.md): a page change that the user did not start waits for text that is not sent. There is one hard case. Clara's sign-in ends while she types, and the connection breaks. The server then refuses her page, so she cannot send the text any more. Her page stays and shows a note with a link: "This page is not available any more. Copy your text, and then open the new page."
 

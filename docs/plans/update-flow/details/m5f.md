@@ -84,6 +84,7 @@ The progress moves, the page stays usable, and an error names its file:
 5. A request with a file reads its body before it takes the turn of the page (open: M5b Phase D). Without a WebSocket, core loads the state and runs `Mount` after the body (open: M5b Phase E).
    - because: otherwise each click waits for the bytes again. This is a condition for M5b, decision 13
    - `OnUpload` runs while the bytes arrive, so it is also outside the turn. It has no state today, and this stays (read)
+   - If the body breaks after the file, `OnUpload` ran, but the action does not (ran). The docs say it
    - alternative: none considered
 6. While core waits for bytes, it has a read limit of its own: each 64 KB must arrive in 30 seconds. The time in which `OnUpload` works does not count. The write limit is off until the body is complete. Then the action gets the write limit of the server, or none if the server has none.
    - because: with HTTP/2, a write limit ends the request during the body, also one that moves, if `OnUpload` stops for a moment. A read limit that goes on during this stop loses the file (ran). HTTP/1 hides these faults
@@ -106,6 +107,7 @@ The progress moves, the page stays usable, and an error names its file:
    - After a new WebSocket, the client treats the files that only the page kept as not sent
    - alternative: the action runs without the file, as today | because: the user sees a success, and the record has no photo
 9. If a file of the form cannot arrive, the action does not run. The form shows the error at the field and keeps the file. The next submit sends it again.
+   - If a submit gets no answer, the client cannot know if the action ran. Then the note "No answer" of [M5d](m5d.md), decision 14, shows, and the form also keeps the file
    - If core refuses a file because of its size, its type or the number of files, the client takes it out of the input. The error stays beside it. A submit that already waits does not run, and the next one runs without this file
      - because: Chrome has no way to remove a file from an input. Otherwise the user cannot save the form any more, also if the photo is optional
      - A file that the browser cannot read any more is the same case. The client reads one byte of the file after a failed request to find this out. The error says "This file changed. Choose it again."
@@ -144,14 +146,15 @@ The progress moves, the page stays usable, and an error names its file:
     | k8 | None of these | stays |
 
     - A `data-key` around the form is not sufficient for k4, because one panel with a fixed key can show each record in turn
-    - A form without a record has the key `new`, `0` or an empty one. If a save of this form then gives it an id, k2 and k5 do not apply, because it is the same record. The same rule must protect typed text in M4b (open: M4b Phase G)
-      - because: otherwise the letters that the user types during the first automatic save go away, and also the photo
+    - A form for a new record gets its own random `data-key`. It stays after the first save, and each new record gets a different one. Then the text and the photo stay in the form, and a form that opens a different record is empty (ran, with the client of today). The docs show this first, and the generator of lvt writes it
+    - If the key goes from `new`, `0` or an empty one to an id, it is a different record, as for each other change of a key. The console gives a warning if text or a file went away. The owner decided it on 2026-12-26
+      - because: the client cannot know if the save made the record or opened an existing one. In a test with 17 pages in Chrome, a rule that always keeps the text put it into a wrong record on 9 of 9 pages. The best rule that compares values was wrong on 1 page, and lost text on 2 (ran)
     - k6 is after k5, because a `<select>` in the form can save by itself and open a different record
     - An Async result counts as the answer to its action, because it has the same number (M4b, decision 3). For this, `OpenActions` also remembers the form of an action that ended. Today it remembers only if the action was automatic (read)
     - because: the attack broke each rule that compares only the page (ran). After a refused submit, core keeps the old data, so the record is the same
     - A sent value is a hidden field, or the value from the server in a different field. The name, value and `data-*` of a submit button count too. A value that the user typed does not count
     - k5 and k7 do not read rows in which the input is not, for example a list of attachments. A new or a removed row there empties nothing
-    - A doubtful case empties the input, because the user sees an empty input but not a wrong record. `data-key` on the form repairs each of these cases, also with a fixed value such as `new`, and the docs show it first:
+    - A doubtful case empties the input, because the user sees an empty input but not a wrong record. `data-key` on the form repairs each of these cases, and the docs show it first:
       - A new CSRF token, or a form `id` that goes from `step-0` to `step-1` (ran)
       - A submit was refused, and a click at a different place then removes its error. The client cannot see the difference to a different record without an error, because both change only a class or a text
     - alternative: the rule of M5a, which empties the input after each change | because: a refused form then loses the file, and the user must choose it again
@@ -308,7 +311,8 @@ Each phase starts with its audit, and changes this plan before the code. It ends
 | Several forms or inline edits, and only one is open. The user opens Bob, also in a list without keys | The input of Bob is empty | 14 (k2), M5a |
 | Cards without a form, and a new card comes in front | Each file stays in its own card, or goes away | 14 (k2), M5a |
 | The user removes an old attachment, or a different person adds one | The new file stays | 14 (k8), M5a |
-| An automatic save makes the record, so the form gets its first id and a different name | The file and the text stay, also if `data-key` goes from `new` to the id | 14 (k6), M5a |
+| An automatic save makes the record, so the form gets its first id and a different name | With a key that stays, the file and the text stay | 14 (k6), M5a |
+| A `<select>` in the form for a new record saves by itself and opens Bob | The input and the text of Bob are his own | 14 (k2) |
 
 ## Constraints
 

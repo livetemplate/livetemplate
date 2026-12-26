@@ -27,6 +27,7 @@ I found the faults with "(read)" only in the code. The others occurred in a test
 | Waits while the server starts again | The client can wait 20 seconds (read) | The first try comes after at most 1 second. Later waits grow to 30 seconds |
 | Clicks on a network that blocks the WebSocket | The click can wait 10 seconds (read) | At most 3 seconds, only on the first page of a tab |
 | Clicks "+1" two times, without a WebSocket | One click can be lost | Both count |
+| Clicks "Pay" one time without a WebSocket, and the server stops before its answer | **The payment can run two times.** Chrome sends the request again by itself | It runs one time, and "No answer" shows |
 
 The test of the large page had short time limits. With the usual limits, this occurs in two cases (read). The first page needs more than 30 seconds to arrive, or a later message needs more than 10 seconds.
 
@@ -62,7 +63,7 @@ A form can name its record: `<form data-key="{{.ID}}">`. If the page then shows 
 | 4 | Without a WebSocket, a user clicks "Make the report", which runs 20 seconds in `Async`, and then a filter. Does the filter work at once? | Yes. Core sends "Loading" at once, and the report later in the same HTTP answer. Without this, the filter waits 20 seconds. | `Mount` runs one more time, and the result finds only stored fields. |
 | 5 | A user types the last sentence of a comment, and the connection stops. Does the client send the text again by itself? | No. The text and the note stay, and the next key sends the full text. In a trial, the app did not store which record was open. The page then showed a different record, and the text went into it. | A user who closes the tab loses the sentence. **Without `data-key`, the next key can save it in a wrong record.** |
 
-Question 4 has two limits. Many lvt apps have a `WriteTimeout` of 15 seconds, which stops a report of 20 seconds. Core now takes this limit away while the report runs, as M5f does for a slow upload. The second limit is the browser. It opens few connections to a server, so the next click waits after three open reports. It also waits behind middleware that holds answers back, such as `http.TimeoutHandler`. The log middleware in existing apps from the lvt kits `multi` and `single` does this too (read). In these apps, both repairs help only after a change of this code. The trial did not use nginx or core.
+Question 4 has two limits. Many lvt apps have a `WriteTimeout` of 15 seconds, which stops a report of 20 seconds. Core now takes this limit away while the report runs, as M5f does for a slow upload. The second limit is the browser. It opens few connections to a server, so the next click waits after three open reports. It also waits behind middleware that holds answers back, such as `http.TimeoutHandler`. The log middleware in existing apps from the lvt kits `multi` and `single` does this too (read). In these apps, both repairs help only after a change of this code. nginx passed a small test, but core has none of this yet.
 
 Question 5: this answer does not fully obey your rule that no text is lost or goes into a wrong record. A third way sends the text again only in forms with `data-key`. It can come later, but users then see two behaviors.
 
