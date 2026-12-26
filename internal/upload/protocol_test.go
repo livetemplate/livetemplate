@@ -108,14 +108,17 @@ func TestParseUploadStartMessage(t *testing.T) {
 			errMsg:  "name is required",
 		},
 		{
-			name: "file with zero size",
+			name: "file with zero size", // the server refuses this file alone
 			json: `{
 				"action": "upload_start",
 				"upload_name": "avatar",
 				"files": [{"name": "photo.jpg", "type": "image/jpeg", "size": 0}]
 			}`,
-			wantErr: true,
-			errMsg:  "size must be positive",
+			validate: func(t *testing.T, msg *UploadStartMessage) {
+				if len(msg.Files) != 1 || msg.Files[0].Size != 0 {
+					t.Errorf("Expected one file of size 0, got %+v", msg.Files)
+				}
+			},
 		},
 		{
 			name: "file with negative size",
@@ -125,7 +128,7 @@ func TestParseUploadStartMessage(t *testing.T) {
 				"files": [{"name": "photo.jpg", "type": "image/jpeg", "size": -100}]
 			}`,
 			wantErr: true,
-			errMsg:  "size must be positive",
+			errMsg:  "size must not be negative",
 		},
 	}
 
@@ -151,6 +154,40 @@ func TestParseUploadStartMessage(t *testing.T) {
 
 			if tt.validate != nil {
 				tt.validate(t, msg)
+			}
+		})
+	}
+}
+
+func TestRefuseUploadStart(t *testing.T) {
+	for name, tt := range map[string]struct {
+		message string
+		file    string
+		none    bool
+	}{
+		"two files":         {`{"action":"upload_start","upload_name":"doc","files":[{"name":"a","size":1},{"name":"b","size":1}]}`, "a", false},
+		"no files":          {`{"action":"upload_start","upload_name":"doc","files":[]}`, "", false},
+		"files is no list":  {`{"action":"upload_start","upload_name":"doc","files":7}`, "", false},
+		"size is a text":    {`{"files":[{"name":"a","size":"1"}],"upload_name":"doc","action":"upload_start"}`, "a", false},
+		"cut off":           {`{"action":"upload_start","upload_name":"doc","files":[{"name":"a","si`, "a", false},
+		"no field":          {`{"action":"upload_start","files":[{"name":"a","size":1}]}`, "", true},
+		"cut off too early": {`{"action":"upload_start","upload_na`, "", true},
+		"other action":      {`{"action":"upload_complete","upload_name":"doc"}`, "", true},
+		"no JSON":           {`nonsense`, "", true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got := RefuseUploadStart([]byte(tt.message), "no right")
+			if got == nil || tt.none {
+				if (got == nil) != tt.none {
+					t.Fatalf("got %+v, want none: %v", got, tt.none)
+				}
+				return
+			}
+			if got.UploadName != "doc" || len(got.Entries) != 1 {
+				t.Fatalf("got %+v, want one entry for doc", got)
+			}
+			if e := got.Entries[0]; e.EntryID == "" || e.ClientName != tt.file || e.Valid || e.Error != "no right" {
+				t.Errorf("got the entry %+v, want %q refused", e, tt.file)
 			}
 		})
 	}

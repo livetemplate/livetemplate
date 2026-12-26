@@ -689,6 +689,8 @@ When the message has a title or `tags`, `actOnPage` changes `document.title` and
 6. When the element is any other text field and the server sent the same value as before: keep what the user typed and change the other attributes.
 7. Otherwise: make the element the same as the new one. An open `<dialog>` stays open, and `lvt-ignore-attrs` keeps each attribute that the server did not send.
 
+After the morph, the client empties each file input whose rows changed: the user selected a file, and the keys of the rows around the input are different. (`utils/chosen-files.ts`)
+
 | Promise | Checked today by | Broke before in |
 |---|---|---|
 | After an update the page equals a whole render of the client tree, whichever path ran. | `tests/range-siblings.test.ts` compares the page with `render` after each update, with 400 seeded random sequences. It covers lists and the parts of the page outside them, in jsdom. | client #186, #193 |
@@ -823,10 +825,10 @@ When a `submit` event gets an action, the client calls `preventDefault`, so the 
 
 *Mark rules: what the client sets before the hand-off.* Only a `submit` event on a `<form>` sets marks. All the rules that match run, in this order.
 
-1. When the clicked button has `lvt-form:disable-with`: disable the button and show the attribute's text as its label.
-2. When another form already waits for a reply: unlock that form first. Only one form waits at a time. (`setActiveSubmission`, `restoreFormState`)
-3. Always: set `aria-busy="true"` on the form, disable its first `<fieldset>`, and remember the form as the one that waits.
-4. When the form holds an `<input type="file" lvt-upload>`: start that field's waiting uploads. (`triggerPendingUploads`)
+1. When the form has an `<input type="file" lvt-upload>`: start the waiting uploads of this input. This comes first, because a field in a disabled `<fieldset>` does not go with an upload. (`triggerPendingUploads`)
+2. When the clicked button has `lvt-form:disable-with`: disable the button and show the attribute's text as its label.
+3. When another form already waits for a reply: unlock that form first. Only one form waits at a time. (`setActiveSubmission`, `restoreFormState`)
+4. Always: set `aria-busy="true"` on the form, disable its first `<fieldset>`, and remember the form as the one that waits.
 5. Always: dispatch `lvt:pending` on the form, with the message as its `detail`.
 6. When the form holds a chosen file in a file input without `lvt-upload`: post the form as `multipart/form-data` with the fields `lvt-action` and `lvt-submitter`. Otherwise: hand the message to `send`.
 7. When element rule 4 named the action, the form has `method="dialog"` inside a `<dialog>`, and the message went to `send`: close the dialog after the hand-off.
@@ -870,10 +872,10 @@ A field found through its `value` or its text listens for `input`. A checkbox or
 
 *Message rules: what the server does with one WebSocket message.* The first match wins.
 
-1. When the connection sent more messages than its rate limit allows: send a refusal with the error `_rate_limit`, and run nothing. A refusal is a reply with an empty tree and `success: false`. The default is 10 messages a second with a burst of 20.
-2. When the bytes are not a JSON message: log `Failed to parse message` and drop them.
+1. When the connection sent more messages than its rate limit allows: send a refusal with the error `_rate_limit`, and run nothing. A refusal is a reply with an empty tree and `success: false`. For `upload_start`, the refusal is one refused entry. The default is 10 messages a second with a burst of 20.
+2. When the bytes are not a JSON message: log `Failed to parse message` and drop them. An `upload_start` gets a refused entry, if core can read the name of its field.
 3. When the action is `__ping__`: reply `{"pong":true}` and stop.
-4. When the action is `upload_start`, `upload_chunk`, `upload_complete` or `cancel_upload`: hand the message to the upload code and stop. (`handleUploadAction`)
+4. When the action is `upload_start`, `upload_chunk`, `upload_complete` or `cancel_upload`: hand the message to the upload code and stop. Each `upload_start` gets an answer, also when core refuses it. (`handleUploadAction`)
 5. When the action is `__navigate__`: run Mount again with `data` as the query values. (`remount`)
 6. Otherwise: apply the name rules and the run rules.
 
@@ -1099,8 +1101,8 @@ Back and forward (`popstate`) enter at rule 5 and never take rule 6. Rules 5, 6 
 *Server message rules: what the event loop does with one frame.*
 
 1. When the read fails: leave the loop. The connection is unregistered.
-2. When the connection is over its rate limit: read only the action and its number, and send a refusal with the error `_rate_limit`.
-3. When the frame does not parse: log `Failed to parse message` and go on.
+2. When the connection is over its rate limit: read only the action and its number, and send a refusal with the error `_rate_limit`. For `upload_start`, send one refused entry.
+3. When the frame does not parse: log `Failed to parse message` and go on. For `upload_start`, send one refused entry.
 4. When the action is `__ping__`: send `{"pong":true}`.
 5. When the action is an upload message: hand it to the upload code.
 6. When the action is `__navigate__`: run Mount again with the message's data.

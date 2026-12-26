@@ -13,8 +13,6 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
-
-	"github.com/livetemplate/livetemplate/internal/session"
 )
 
 type guardState struct {
@@ -164,15 +162,15 @@ func TestActionGuard_UnknownActionSkipsGuard(t *testing.T) {
 }
 
 // TestActionGuard_UploadStart: an upload does not start while the guard
-// refuses.
+// refuses, and the browser gets the reason once for all files.
 func TestActionGuard_UploadStart(t *testing.T) {
 	f := newGuardFixture(t)
-	f.set(ErrNotFound)
-	h := f.h.(*liveHandler)
-	conn := &session.Connection{Request: httptest.NewRequest(http.MethodGet, "/", nil)}
-	err := h.handleUploadStart(t.Context(), []byte(`{"upload_name":"photo","files":[]}`), &connState{}, nil, conn)
-	if !errors.Is(err, ErrNotFound) {
-		t.Errorf("upload start with the guard refusing: %v, want ErrNotFound", err)
+	ws := connectWS(t, "ws"+strings.TrimPrefix(f.srv.URL, "http"))
+	frames := wsFrameReader(t, ws)
+	f.set(errors.New("not now"))
+	sendText(t, ws, `{"action":"upload_start","upload_name":"photo","files":[{"name":"a","type":"","size":5},{"name":"b","type":"","size":5}]}`)
+	if got := waitFrame(t, frames); !strings.Contains(got, `"client_name":"a","valid":false,"error":"not now"`) || strings.Count(got, "entry_id") != 1 {
+		t.Errorf("the answer is %s, want one entry with the reason", got)
 	}
 	if f.calls.Load() != 1 {
 		t.Errorf("the guard ran %d times for an upload start, want 1", f.calls.Load())
@@ -184,7 +182,12 @@ func TestActionGuard_UploadStartOverHTTP(t *testing.T) {
 	for _, tc := range []struct {
 		refusal error
 		status  int
-	}{{ErrNotFound, http.StatusNotFound}, {errors.New("not now"), http.StatusForbidden}, {nil, http.StatusOK}} {
+		answer  string
+	}{
+		{ErrNotFound, http.StatusNotFound, ""},
+		{errors.New("not now"), http.StatusOK, `"client_name":"a","valid":false,"error":"not now"`},
+		{nil, http.StatusOK, `"client_name":"a","valid":true`},
+	} {
 		var actions []string
 		given := 0
 		srv := httptest.NewServer(Must(New("guard", WithParseText(`<p>{{.Got}}</p>`), WithWebSocketDisabled(),
@@ -197,8 +200,12 @@ func TestActionGuard_UploadStartOverHTTP(t *testing.T) {
 			return tc.refusal
 		})))
 		resp := postUpload(t, srv.URL, "start", `{"action":"upload_start","upload_name":"doc","files":[{"name":"a","type":"","size":5}]}`, nil)
+		body, _ := io.ReadAll(resp.Body)
 		_ = resp.Body.Close()
 		srv.Close()
+		if !strings.Contains(string(body), tc.answer) {
+			t.Errorf("%v: the answer is %s, want %s", tc.refusal, body, tc.answer)
+		}
 		if resp.StatusCode != tc.status || strings.Join(actions, " ") != "upload_start" || (given > 0) != (tc.refusal == nil) {
 			t.Errorf("%v: status %d, want %d. The guard saw %q, and the storage gave %d addresses", tc.refusal, resp.StatusCode, tc.status, actions, given)
 		}

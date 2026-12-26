@@ -38,7 +38,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Security
 
 - **A browser cannot give your app an address of its own as a Direct upload.** Without a WebSocket, core took any address from the browser as `ExternalRef`. An app that opens this address on the server could read an internal page for an attacker. Now core takes only an address that it gave to this session, for this file and field, in the last 24 hours. The name, the type and the size are those of the start of the upload. A session has room for 1,000 addresses. The client does not change. An app only needs a change if its own `SessionStore` does not keep `[]byte` values, see above.
-- **`WithActionGuard` also checks the start of an upload without a WebSocket.** Before, `X-Lvt-Upload: start` got an answer from a page whose guard refuses everything, and for a Direct upload this answer has an address of your storage. The guard sees the action `upload_start`, as over a WebSocket.
+- **`WithActionGuard` also checks the start of an upload without a WebSocket.** Before, `X-Lvt-Upload: start` got an answer from a page whose guard refuses everything, and for a Direct upload this answer has an address of your storage. The guard sees the action `upload_start`, as over a WebSocket. The user sees the text of the error that your guard returns, and `ErrNotFound` gives the status 404.
 
 ### Added
 
@@ -53,7 +53,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- **A choice of too many files gives a reason.** Over a WebSocket, core refused it without an answer. Now the answer has one error for all the files.
+- **Each start of an upload gets an answer.** Over a WebSocket, core refused some choices of files without one, and the user saw nothing. This occurred for too many files, for a refusal of `WithActionGuard`, and for a field that the app does not declare. It also occurred for the rate limit, and for a message with a fault. Now the answer has one entry with `valid: false` and the reason for all the files, and the page gets `lvt:upload:error`. Without a WebSocket, a refused start gave the status 400. It now has the same answer, with the status 200.
+- **An empty file does not stop the other files of a choice.** Core refused all of them. Now only the empty file gets an error, `size: the file is empty`.
 - **`len (.lvt.Uploads "photo")` works on the first page.** `.lvt.Uploads` gave nil before the connection was open, so the page had status 500. Now it gives an empty list.
 - **Back shows the page, not JSON.** Without a WebSocket, the client asks the address of the page for JSON, and the browser could show this answer after Back. Each JSON answer now has `Cache-Control: no-store`, also when the app sets `Cache-Control` for its page. Each answer has `Vary: Accept`, so a page in a cache is not the answer to the client.
 - **`GetInt`, `GetFloat`, `Bind` and `ValidateForm` read a number as the user typed it.** They remove the spaces around it, and read `1e3` as 1000. Before, `max="5"` did not refuse ` 10 `. `GetFloat` no longer reads `inf`, `nan` and hexadecimal text, as `Bind` already did not.
