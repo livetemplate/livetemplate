@@ -102,6 +102,7 @@ These files are the package `livetemplate`, which an app imports.
 | `internal/send/message.go` | Reads an action from HTTP or a WebSocket |
 | `internal/send/response.go` | The fields of a message to the browser |
 | `internal/send/encode.go` | Writes the bytes of a message |
+| `internal/send/parts.go` | Cuts a long message into parts |
 | `internal/send/sizes.go` | The bytes of each slot, only for a record |
 | `internal/send/apply.go` | Reads a message as a browser does, only for a check |
 | `internal/send/same.go` | Finds the first difference of two trees, only for a check |
