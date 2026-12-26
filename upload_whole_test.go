@@ -400,27 +400,32 @@ func TestCancelRemovesOnlyTheUpload(t *testing.T) {
 	}
 }
 
-// A presigner can set TempPath too. Core made no file for a Direct upload, so it removes none.
-func TestDirectUploadRemovesNoFile(t *testing.T) {
-	for name, end := range map[string]func(u *uploader, id string){
-		"a cancel":                 func(u *uploader, id string) { u.send(map[string]any{"action": "cancel_upload", "entry_id": id}) },
-		"the end before the file":  func(u *uploader, id string) { u.complete(id) },
-		"a chunk that is too long": func(u *uploader, id string) { u.chunk(id, 5) },
+// A presigner can set TempPath too. Core made no file for a Direct upload, so it changes and
+// removes none, and the upload ends without chunks.
+func TestDirectUploadLeavesTheFileOfTheApp(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		end  func(u *uploader, id string)
+		want string // in the answer
+	}{
+		{"the normal end", func(u *uploader, id string) { u.complete(id) }, "[0.bin 4]"},
+		{"a cancel", func(u *uploader, id string) { u.send(map[string]any{"action": "cancel_upload", "entry_id": id}) }, "success"},
+		{"a chunk", func(u *uploader, id string) { u.chunk(id, 4) }, "did not arrive complete"},
+		{"a chunk that is too long", func(u *uploader, id string) { u.chunk(id, 5) }, "did not arrive complete"},
 	} {
-		t.Run(name, func(t *testing.T) {
+		t.Run(tc.name, func(t *testing.T) {
 			precious := filepath.Join(t.TempDir(), "precious")
-			if err := os.WriteFile(precious, nil, 0o600); err != nil {
+			if err := os.WriteFile(precious, []byte("gold"), 0o600); err != nil {
 				t.Fatal(err)
 			}
 			u := newUploader(t, UploadConfig{Mode: UploadModeDirect, External: presignFunc(func(e *UploadEntry) (UploadMeta, error) {
 				e.TempPath = precious
 				return UploadMeta{URL: "https://bucket.example/a"}, nil
 			})})
-			end(u, u.start(4)[0])
-			u.send(map[string]any{"action": actionPing})
-			u.wait("pong")
-			if _, err := os.Stat(precious); err != nil {
-				t.Errorf("the file of the app: %v", err)
+			tc.end(u, u.start(4)[0])
+			u.wait(tc.want)
+			if got, err := os.ReadFile(precious); err != nil || string(got) != "gold" {
+				t.Errorf("the file of the app has %q (%v)", got, err)
 			}
 		})
 	}

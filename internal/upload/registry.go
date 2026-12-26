@@ -2,6 +2,7 @@ package upload
 
 import (
 	"fmt"
+	"path/filepath"
 	"sync"
 	"time"
 
@@ -188,14 +189,23 @@ func (u *Upload) HasBudget() bool {
 }
 
 // File returns the path of the file that core made for an entry and can remove, or "".
-// If the app changes or clears UploadEntry.TempPath, both files belong to the app.
+// If the app names a different file in UploadEntry.TempPath, or clears it, both files belong
+// to the app. The absolute form of the same path is not a different file.
 func (u *Upload) File(entry *uploadtypes.UploadEntry) string {
 	u.mu.RLock()
 	defer u.mu.RUnlock()
-	if path := u.files[entry]; path == entry.TempPath {
-		return path
+	path := u.files[entry]
+	if path == "" || entry.TempPath == "" {
+		return ""
 	}
-	return ""
+	if path != entry.TempPath {
+		made, err := filepath.Abs(path)
+		named, nameErr := filepath.Abs(entry.TempPath)
+		if err != nil || nameErr != nil || made != named {
+			return ""
+		}
+	}
+	return path
 }
 
 // GetEntry returns an entry by ID.
