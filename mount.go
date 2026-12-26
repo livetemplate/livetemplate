@@ -489,6 +489,17 @@ func (h *liveHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-LiveTemplate-WebSocket", "enabled")
 	}
 
+	// net/http removes the files that it writes for a large form, but not if the
+	// handler has a copy of the request, as behind http.StripPrefix. If middleware read
+	// the form before, its files belong to the app.
+	if r.MultipartForm == nil {
+		defer func() {
+			if r.MultipartForm != nil {
+				_ = r.MultipartForm.RemoveAll()
+			}
+		}()
+	}
+
 	if WSIsUpgrade(r) {
 		if h.config.WebSocketDisabled {
 			http.Error(w, "WebSocket is disabled on this endpoint", http.StatusBadRequest)

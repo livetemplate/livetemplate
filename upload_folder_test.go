@@ -17,10 +17,16 @@ import (
 
 type uploadFolderState struct{ Saves int }
 
-type uploadFolderApp struct{ saves int }
+type uploadFolderApp struct {
+	saves  int
+	during func() // runs in the action
+}
 
 func (a *uploadFolderApp) Save(s uploadFolderState, _ *Context) (uploadFolderState, error) {
 	a.saves++
+	if a.during != nil {
+		a.during()
+	}
 	return s, nil
 }
 
