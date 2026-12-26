@@ -27,6 +27,7 @@ These files are the package `livetemplate`, which an app imports.
 |---|---|
 | `mount.go` | The handler: HTTP, the actions of the server, uploads and shutdown |
 | `connection.go` | One WebSocket: how it opens, its loop, and how it closes |
+| `run.go` | The table of the causes of an update, and the one way of each cause over a WebSocket |
 | `state.go` | `AsState`, and the fields that stay after a reload (`lvt:"persist"`) |
 | `dispatch.go` | Finds the method of the controller for an action, and calls it |
 | `lifecycle.go` | Calls `Mount`, `OnConnect` and `OnDisconnect` |

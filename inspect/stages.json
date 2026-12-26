@@ -137,9 +137,9 @@
     "Rules": [
      {"ID": "r2", "When": "No method has this name", "Then": "keep the old data, and reply with success", "Code": {"File": "dispatch.go", "Func": "DispatchWithState"}},
      {"ID": "r1", "When": "The app does not permit the action", "Then": "keep the old data and show an error", "Code": {"File": "mount.go", "Func": "liveHandler.dispatchFromClient"}},
-     {"ID": "r3", "When": "The method returns errors for fields", "Then": "keep the old data and show the errors", "Code": {"File": "connection.go", "Func": "socket.act"}},
-     {"ID": "r4", "When": "The method returns another error", "Then": "keep the old data and show an error", "Code": {"File": "connection.go", "Func": "socket.act"}},
-     {"ID": "r5", "When": "None of these", "Then": "use the new data", "Code": {"File": "connection.go", "Func": "socket.act"}}
+     {"ID": "r3", "When": "The method returns errors for fields", "Then": "keep the old data and show the errors", "Code": {"File": "run.go", "Func": "livePage.fail"}},
+     {"ID": "r4", "When": "The method returns another error", "Then": "keep the old data and show an error", "Code": {"File": "run.go", "Func": "livePage.fail"}},
+     {"ID": "r5", "When": "None of these", "Then": "use the new data", "Code": {"File": "run.go", "Func": "livePage.runMethod"}}
     ]
    }
   ]

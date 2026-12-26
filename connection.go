@@ -51,6 +51,7 @@ type socket struct {
 	connSt         *connState
 	page           *Page
 	uploadRegistry uploadRegistry
+	live           livePage
 	limit          *messageLimit      // nil without a limit
 	messages       chan wsReadMessage // from read to loop
 
@@ -127,6 +128,7 @@ func (s *socket) open(w http.ResponseWriter) bool {
 		s.connSt.connectKind = ConnectKindReconnect
 	}
 	s.h.takePendingMessages(s.groupID, s.connSt)
+	s.live = livePage{connState: s.connSt, h: s.h, page: s.page, conn: s.connection, uploads: s.uploadRegistry, request: s.r}
 
 	lifecycleCtx, ok := s.mount()
 	if !ok || !s.sendFirstTree() {
@@ -668,13 +670,7 @@ func (s *socket) loop() {
 			}
 
 		case req := <-s.connection.DispatchChan:
-			s.survives(func() {
-				if req.Kind == session.KindAsyncCompletion {
-					s.h.handleAsyncCompletion(s.connSt, s.connection, req)
-					return
-				}
-				s.h.handleDispatchedAction(s.connSt, s.connection, req, s.userID, s.r)
-			})
+			s.survives(func() { s.fromServer(req) })
 		}
 	}
 }
@@ -771,86 +767,37 @@ func (s *socket) message(data []byte) bool {
 func (s *socket) sendFullPage() {
 	s.page.forget()
 	s.h.dropHTTPPage(s.groupID)
-	tr := newTrace(s.h.config.Template, "websocket", "Full page").on(s.connection.Serial)
-	if err := s.h.sendTraced(s.connection, s.connection.Reply, s.connSt.state, s.connSt.getMessages(), send.Cause{Reply: s.connSt.reply(actionFull)}, tr); err != nil {
-		slog.Error("Failed to send the full page",
-			slog.String("component", "live_handler"),
-			slog.Any("error", err))
-	}
+	tr := newTrace(s.h.config.Template, "websocket", "Full page")
+	s.turn(&turn{cause: causeFull, ctx: s.r.Context(), msg: message{Action: actionFull}, tr: tr})
 }
 
-// act runs an action or a link to the same page, and replies with the changes.
-// It returns false when the reply cannot go out. If the browser is gone, it returns
-// true: the clicks that core already has still run, and the reader then ends the loop.
+// act runs an action or a link to the same page. It returns false when the connection
+// must end.
 func (s *socket) act(msg message, data []byte) bool {
 	// Route forms without explicit action to the conventional Submit() method.
 	applyDefaultAction(&msg)
-	tr := newTrace(s.h.config.Template, "websocket", "").on(s.connection.Serial).asks(msg, data, len(data))
-
-	// Clear previous errors
-	s.connSt.clearErrors()
-
-	actionCtx, own := s.actionContext(msg)
-
-	// actionNavigate re-runs Mount with msg.Data as query params. Rebind
-	// actionCtx itself (not a discarded copy) so ctx.Publish calls in
-	// Mount land on the context that processTopicPublishes reads.
-	var newState interface{}
-	var actionErr error
-	ts := s.h.beginTabSync(s.connSt, connectPath(s.connection), s.connection)
+	tr := newTrace(s.h.config.Template, "websocket", "").asks(msg, data, len(data))
+	// msg has no query parameters of the address: Mount already got them.
+	t := turn{cause: causeAction, ctx: s.r.Context(), msg: msg, tr: tr}
 	if msg.Action == actionNavigate {
-		actionCtx, newState, actionErr = s.h.remount(s.connSt, actionCtx, msg.Data, "navigate")
-	} else {
-		newState, actionErr = s.h.dispatchFromClient(s.connSt.state, actionCtx)
+		t.cause = causeLink
 	}
-	own.ended()
-	if actionErr != nil {
-		s.connSt.setErrors(actionErrors(actionErr))
-	} else {
-		s.connSt.state = newState
-	}
-
-	if actionErr == nil {
-		ts.persist(s.r.Context())
-		s.connection.State = s.connSt.state
-		s.h.processTopicPublishes(s.connection, actionCtx.pendingTopicPublishes())
-	}
-
-	// Set .lvt.Pending for this render: true when the action registered Async work.
-	s.page.pending = len(actionCtx.pendingAsync) > 0
-
-	// Generate tree update
-	if err := s.h.sendTraced(s.connection, s.connection.Reply, s.connSt.state, s.connSt.getMessages(), send.Cause{Reply: s.connSt.reply(msg.Action), Answers: msg.N, Reset: actionCtx.fieldResets().take()}, tr); err != nil && !errors.Is(err, session.ErrConnectionClosed) {
-		slog.Error("WebSocket write failed",
-			slog.String("component", "live_handler"),
-			slog.Any("error", err))
-		return false
-	}
-
-	// Spawn async continuations after render #1 reaches the client.
-	for _, cont := range actionCtx.pendingAsyncOps() {
-		spawnAsyncWork(s.connection, cont, msg.N)
-	}
-	startStreams(s.connSt, s.connection, actionCtx.pendingStreamOps())
-	return true
+	return s.turn(&t)
 }
 
-// actionContext creates the Context for action dispatch.
-func (s *socket) actionContext(msg message) (*Context, *localSession) {
-	// Note: Query params from initial WS connection are NOT included here.
-	// They're already available in Mount/OnConnect via wsQueryData.
-	// WebSocket actions use only msg.Data from the client message.
-	actionCtx := NewContext(s.r.Context(), msg.Action, msg.Data).withConnectRequest(s.connection.Request)
-	actionCtx = actionCtx.withSubmitter(msg.Submitter)
-	actionCtx = actionCtx.WithUserID(s.userID)
-	actionCtx = actionCtx.WithGroupID(s.groupID)
-	actionCtx = actionCtx.WithTopicSubscriber(s.h.topicSubscriberFor(s.connection, s.r))
-	actionCtx = actionCtx.WithUploads(s.uploadRegistry)
-	actionCtx = actionCtx.WithFlashSetter(s.connSt)
-	own := newCallerSession(s.h, s.connection, msg.N)
-	actionCtx = actionCtx.WithSession(own)
-	if schema := s.h.config.Template.formSchema; schema != nil {
-		actionCtx = actionCtx.WithFormSchema(schema)
+// fromServer runs an action of the server, the result of an Async or an event of a
+// Stream. The rate limit does not count it.
+func (s *socket) fromServer(req *session.DispatchRequest) {
+	t := turn{cause: causePush, ctx: context.Background(), msg: message{Action: req.Action, Data: req.Data, N: req.Answers}, done: req.Async}
+	switch {
+	case req.Async != nil && req.Async.Stream:
+		t.cause = causeStream
+	case req.Async != nil:
+		t.cause = causeAsync
+	case req.Action == actionRemount:
+		t.cause, t.msg.Data = causeRemount, s.connSt.mountData
+	case req.Action == actionSync:
+		t.cause, t.msg.Data = causeSync, s.connSt.mountData
 	}
-	return actionCtx, own
+	s.turn(&t)
 }

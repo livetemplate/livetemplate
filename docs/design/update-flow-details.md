@@ -876,7 +876,7 @@ A field found through its `value` or its text listens for `input`. A checkbox or
 2. When the bytes are not a JSON message: log `Failed to parse message` and drop them. An `upload_start` gets a refused entry, if core can read the name of its field. An update shows the reason there.
 3. When the action is `__ping__`, in a larger message: reply `{"pong":true}` and stop.
 4. When the action is `upload_start`, `upload_chunk`, `upload_complete` or `cancel_upload`: hand the message to the upload code and stop. Each `upload_start` gets an answer, also when core refuses it. An update then shows the reason at the field. (`handleUploadAction`)
-5. When the action is `__navigate__`: run Mount again with `data` as the query values. (`remount`)
+5. When the action is `__navigate__`: run Mount again with `data` as the query values. (`livePage.remount`)
 6. Otherwise: apply the name rules and the run rules.
 
 *Name rules: which method an action name reaches.*
@@ -896,7 +896,7 @@ A field found through its `value` or its text listens for `input`. A checkbox or
 
 On a WebSocket and on an HTTP JSON post the server then renders (`Page.update`), and [Data](#2-data) begins. A plain form post gets a redirect, or the full page when there are errors.
 
-An action that `Publish` or `TriggerAction` starts skips the message rules and run rule 1. When its method returns an error, the server keeps the state, stores no error and sends nothing (`mount.go :: liveHandler.handleDispatchedAction`).
+An action that `Publish` or `TriggerAction` starts skips the message rules and run rule 1. When its method returns an error, the server keeps the state, stores no error and sends nothing (`run.go :: livePage.fail`).
 
 *Read rules: how a method reads `data`.* A form field arrives as a string. A checkbox arrives as a bool or a list from the client (data rule 1), and as a string or a list from a plain form post. A button and a `data-*` attribute arrive as the type that the client's value rules chose.
 
@@ -949,7 +949,7 @@ An action that `Publish` or `TriggerAction` starts skips the message rules and r
 - The change auto-wirer is a second event path. It adds a listener to each element and runs none of the gates. It reads `lvt-debounce`, while core's guide `docs/guides/progressive-complexity.md` shows `lvt-mod:debounce` for the same field. It skips `lvt-input` and `lvt-change`, two names that `lvt-on:` replaced, so a field with `lvt-on:input` is wired too and sends two actions. It redacts nothing.
 - An attribute handler's message passes no gate, sets no mark and is not redacted. `send` returns nothing, so a handler cannot wait for the reply to its action. A handler cannot tell the document listener that an event is its own.
 - No timer is cancelled. `throttle` and `debounce` return no handle, so a held action still reaches `send` after `disconnect`. The window listeners are replaced at the next `connect` with the same wrapper id and never removed. After a navigation that changes the wrapper id, the old and the new listener both run.
-- The server's rules exist twice, in `connection.go :: socket` and in `mount.go :: liveHandler.handleHTTP`, and they differ. An empty action becomes `submit` on a WebSocket and stays empty in an HTTP JSON post. HTTP adds the URL's query values to `data` (`send.MergeData`). A form post picks the clicked button from the form's empty fields (`resolveSubmitButton`). Only a WebSocket has a rate limit. A guard error that is `ErrNotFound` answers 404 on HTTP.
+- The server's rules exist twice, in `run.go :: livePage.run` and in `mount.go :: liveHandler.handleHTTP`, and they differ. An empty action becomes `submit` on a WebSocket and stays empty in an HTTP JSON post. HTTP adds the URL's query values to `data` (`send.MergeData`). A form post picks the clicked button from the form's empty fields (`resolveSubmitButton`). Only a WebSocket has a rate limit. A guard error that is `ErrNotFound` answers 404 on HTTP.
 - An action with no method is silent. The server stores no error and writes no log, and the reply says `success: true` (`if !errors.Is(actionErr, ErrMethodNotFound)`). So a wrong name in `lvt-on:click` runs nothing, and a form's `lvt:success` fires.
 - The client's rate limiter and the server's rate limit know nothing of each other. The form opens and gets the server's `_rate_limit` error.
 - `lvt:pending` is dispatched before the redaction runs, so a listener reads the raw value of a `data-lvt-redact` field in the event's `detail` (`const handleAction`).

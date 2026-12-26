@@ -23,7 +23,6 @@ import (
 	"github.com/livetemplate/livetemplate/inspect"
 	"github.com/livetemplate/livetemplate/internal/fuzz/generators"
 	"github.com/livetemplate/livetemplate/internal/parse"
-	"github.com/livetemplate/livetemplate/internal/send"
 	"pgregory.net/rapid"
 )
 
@@ -474,7 +473,7 @@ func TestInspectRecordBeforeSend(t *testing.T) {
 	for i := range 100 {
 		sent := make(chan error, 1)
 		go func() {
-			sent <- ctrl.h.sendUpdate(conn, inspectState{Title: strings.Repeat("x", i)}, nil, send.Cause{})
+			sent <- ctrl.h.sendUpdate(conn, inspectState{Title: strings.Repeat("x", i)})
 		}()
 		var msg struct{ Number uint64 }
 		if err := json.Unmarshal([]byte(waitFrame(t, frames)), &msg); err != nil {
@@ -639,7 +638,7 @@ func TestInspectAtTheSameTime(t *testing.T) {
 			sendText(t, ws, `{"action":"add","data":{"text":"a"}}`)
 			next()
 			pushed := make(chan error, 1)
-			go func() { pushed <- h.sendUpdate(conn, inspectState{Title: "pushed"}, nil, send.Cause{}) }()
+			go func() { pushed <- h.sendUpdate(conn, inspectState{Title: "pushed"}) }()
 			next()
 			if err := <-pushed; err != nil {
 				t.Error(err)

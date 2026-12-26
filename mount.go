@@ -1688,6 +1688,7 @@ type tabSync struct {
 	path   string
 	origin *session.Connection // nil for an HTTP request
 	before []byte              // sync fields before the action; nil sends no sync
+	taken  []byte              // after a sync, the persist fields before Mount ran, else nil
 }
 
 // beginTabSync records the sync fields of connSt's state before an action. The
@@ -1718,6 +1719,12 @@ func (h *liveHandler) beginTabSync(connSt *connState, path string, origin *sessi
 func (ts tabSync) persist(ctx context.Context) {
 	h, groupID := ts.h, ts.connSt.groupID
 	all, synced := h.persistedFields(groupID, ts.connSt.state)
+	// A tab that follows a sync writes only when its own Mount changed a persist field.
+	// Any other write could land after a newer one from the tab that changed the field,
+	// and put the old value back.
+	if ts.taken != nil && bytes.Equal(ts.taken, all) {
+		return
+	}
 	if !h.storePersistFields(ctx, groupID, all) {
 		return
 	}
@@ -1857,14 +1864,14 @@ func (h *liveHandler) processTopicPublishes(excludeConn *session.Connection, pub
 // dispatchToTopic fans out one Publish to the local subscribers of a topic and
 // (when a PubSubBroadcaster is wired) republishes it for cross-instance
 // delivery. Each receiver runs the action against its OWN state via
-// handleDispatchedAction — that is what makes the per-connection-state/
+// socket.fromServer — that is what makes the per-connection-state/
 // reconciler guarantee free (no merge machinery). segmentMatch must be passed
 // in: internal/session cannot import the root package (import cycle), and nil +
 // pattern subscribers panics by design (Phase 0 contract — never a silent
 // exact-only degradation).
 func (h *liveHandler) dispatchToTopic(topic string, excludeConn *session.Connection, action string, data map[string]interface{}) {
 	// Local fan-out: every local subscriber runs the action against its OWN
-	// state via handleDispatchedAction. Kind is KindAction (the only v1 value),
+	// state via socket.fromServer. Kind is KindAction (the only v1 value),
 	// set explicitly as a forward-compat placeholder.
 	conns := h.registry.GetByTopicExcept(topic, excludeConn, segmentMatch)
 	for _, conn := range conns {
@@ -1941,29 +1948,6 @@ func (h *liveHandler) uploadConfig(name string) (uploadtypes.UploadConfig, bool)
 	}
 	c.Mode, c.External, c.Dir = declared.Mode, declared.External, declared.Dir
 	return c, true
-}
-
-// remount re-runs Mount on a live connection, for a navigate (new query
-// params from the client) or a Remount (the connection's latest params).
-// ctx.Action()=="" matches connect-time Mount, and the connection keeps its
-// connect kind, so IsNewConnect and IsReconnect answer as they did when the
-// socket connected. It returns the context it ran Mount with, because the
-// caller drains that context's publishes and streams.
-func (h *liveHandler) remount(connSt *connState, ctx *Context, data map[string]interface{}, via string) (*Context, interface{}, error) {
-	ctx = ctx.WithAction("").WithConnectKind(connSt.connectKind).WithData(data)
-	start := h.metrics.Now()
-	newState, err := callMount(h.config.Controller, connSt.state, ctx)
-	h.recordAction(start, err)
-	if err == nil {
-		connSt.mountData = maps.Clone(data) // Mount may change ctx.Data() later
-	}
-	if dropped := ctx.pendingAsyncOps(); len(dropped) > 0 {
-		slog.Warn("Async() calls in Mount are ignored (Async is only supported inside action handlers)",
-			slog.String("component", "live_handler"),
-			slog.String("via", via),
-			slog.Int("dropped", len(dropped)))
-	}
-	return ctx, newState, err
 }
 
 // Close ends every connection subscribed to topic. See LiveHandler.Close.
@@ -2089,102 +2073,6 @@ func validatePublishTopic(topic string) error {
 	return nil
 }
 
-// handleDispatchedAction processes a broadcast action received via DispatchChan.
-// Called from the connection's event loop goroutine, so all state access is serialized.
-// Rate limiting is intentionally not applied — these are server-originated dispatches.
-// Only a remount passes upgrade, the WebSocket upgrade request, to the topic ACL.
-func (h *liveHandler) handleDispatchedAction(connSt *connState, connection *session.Connection, req *session.DispatchRequest, userID string, upgrade *http.Request) {
-	connSt.clearErrors()
-
-	ctx := NewContext(context.Background(), req.Action, req.Data).withConnectRequest(connection.Request)
-	ctx = ctx.WithUserID(userID)
-	ctx = ctx.WithGroupID(connSt.groupID)
-	var aclRequest *http.Request
-	if req.Action == actionRemount || req.Action == actionSync {
-		aclRequest = upgrade
-	}
-	ctx = ctx.WithTopicSubscriber(h.topicSubscriberFor(connection, aclRequest))
-	ctx = ctx.WithFlashSetter(connSt)
-	// Wire Session so dispatched actions (from Publish fan-out or
-	// Session.TriggerAction) can also call ctx.Session().TriggerAction
-	// for follow-on server pushes. pendingTopicPublishes from ctx is still
-	// dropped below to prevent storm loops, but TriggerAction goes
-	// through a different queue (EnqueueDispatch directly) and is
-	// allowed — each hop runs through a connection event loop, so the
-	// only unbounded failure mode is a handler that recursively
-	// re-triggers itself, which is a caller bug rather than framework
-	// amplification. The dispatched-flagged session emits an
-	// observability log on chained TriggerAction (#337).
-	ctx = ctx.WithSession(newLocalSessionFromDispatched(h, connSt.groupID))
-	if schema := h.config.Template.formSchema; schema != nil {
-		ctx = ctx.WithFormSchema(schema)
-	}
-
-	var newState interface{}
-	var err error
-	var taken []byte // after a sync, the persist fields before Mount ran
-	switch req.Action {
-	case actionRemount:
-		ctx, newState, err = h.remount(connSt, ctx, connSt.mountData, "Remount")
-	case actionSync:
-		if !h.syncFromStore(connSt) {
-			return
-		}
-		taken, connSt.savedSync = h.persistedFields(connSt.groupID, connSt.state)
-		connection.State = connSt.state // keep the stored fields even if Mount fails
-		ctx, newState, err = h.remount(connSt, ctx, connSt.mountData, "Sync")
-	default:
-		newState, err = h.dispatch(connSt.state, ctx)
-	}
-	if err != nil {
-		if !errors.Is(err, ErrMethodNotFound) && !isPanic(err) {
-			slog.Warn("Dispatched action failed",
-				slog.String("component", "live_handler"),
-				slog.String("action", req.Action),
-				slog.String("group_id", connSt.groupID),
-				slog.Any("error", err))
-		}
-		return
-	}
-
-	connSt.state = newState
-	connection.State = connSt.state
-	// A tab that follows a sync writes only when its own Mount changed a
-	// persist field. Any other write could land after a newer one from the tab
-	// that changed the field, and put the old value back.
-	all, synced := h.persistedFields(connSt.groupID, connSt.state)
-	if (taken == nil || !bytes.Equal(taken, all)) && h.storePersistFields(context.Background(), connSt.groupID, all) {
-		connSt.savedSync = synced
-	}
-
-	// Chained Publish calls from dispatched actions are intentionally dropped:
-	// the shared resolver means a topic action could re-Publish on every peer,
-	// so the one-hop guard bounds the cascade (not the first hop).
-	if dropped := ctx.pendingTopicPublishes(); len(dropped) > 0 {
-		slog.Error("Publish calls inside a dispatched action are ignored (prevents broadcast storms)",
-			slog.String("component", "live_handler"),
-			slog.String("action", req.Action),
-			slog.Int("dropped_count", len(dropped)))
-	}
-
-	if dropped := ctx.pendingAsyncOps(); len(dropped) > 0 {
-		slog.Warn("Async() calls inside a dispatched action are ignored (Async is only supported inside action handlers)",
-			slog.String("component", "live_handler"),
-			slog.String("action", req.Action),
-			slog.Int("dropped", len(dropped)))
-	}
-
-	if err := h.sendUpdate(connection, connSt.state, connSt.getMessages(), send.Cause{Answers: req.Answers, Reset: ctx.fieldResets().take()}); err != nil {
-		slog.Warn("sendUpdate failed during dispatched action",
-			slog.String("component", "live_handler"),
-			slog.String("action", req.Action),
-			slog.Any("error", err))
-	}
-
-	// A Remount's Mount (or a dispatched action) may restart its streams.
-	startStreams(connSt, connection, ctx.pendingStreamOps())
-}
-
 // spawnAsyncWork launches a goroutine for an Async continuation. The goroutine
 // runs work under a context tied to the connection's lifetime; on completion it
 // enqueues the result onto DispatchChan as KindAsyncCompletion, and waits there
@@ -2227,51 +2115,6 @@ func spawnAsyncWork(connection *session.Connection, cont asyncContinuation, answ
 			},
 		})
 	}()
-}
-
-// handleAsyncCompletion processes a KindAsyncCompletion dispatch request.
-// Runs apply against the current connState (not a snapshot), persists, and
-// re-renders the originating connection only.
-func (h *liveHandler) handleAsyncCompletion(connSt *connState, connection *session.Connection, req *session.DispatchRequest) {
-	what := "Async"
-	if req.Async.Stream {
-		what = "Stream"
-	}
-	var newState any
-	ts := h.beginTabSync(connSt, connectPath(connection), connection)
-	applyErr := called(what, func() (err error) {
-		newState, err = req.Async.Apply(connSt.state, req.Async.Result, req.Async.Err)
-		return err
-	})
-	if errors.Is(applyErr, errStreamSuperseded) {
-		return
-	}
-
-	// Clear .lvt.Pending and re-render regardless of apply outcome so the
-	// client never gets stuck on a "Loading…" frame. A stream event leaves it
-	// to the Async work that set it.
-	if page, ok := connection.Page.(*Page); ok && !req.Async.Stream {
-		page.pending = false
-	}
-
-	if applyErr != nil {
-		if !isPanic(applyErr) {
-			slog.Warn(what+" apply failed",
-				slog.String("component", "live_handler"),
-				slog.String("group_id", connSt.groupID),
-				slog.Any("error", applyErr))
-		}
-	} else {
-		connSt.state = newState
-		connection.State = connSt.state
-		ts.persist(context.Background())
-	}
-
-	if err := h.sendUpdate(connection, connSt.state, connSt.getMessages(), send.Cause{Answers: req.Answers, Reset: (*fieldResets)(req.Async.Resets).take()}); err != nil {
-		slog.Warn("sendUpdate failed during "+what+" completion",
-			slog.String("component", "live_handler"),
-			slog.Any("error", err))
-	}
 }
 
 // sweepInterval picks how often the sweep loop runs. In ephemeral mode it shrinks
@@ -2447,28 +2290,27 @@ func (h *liveHandler) writeUnauthorized(w http.ResponseWriter) {
 	http.Error(w, "Unauthorized", http.StatusUnauthorized)
 }
 
-// sendUpdate sends an update that is no reply, so cause has no Reply.
-// If messages is nil, no errors/flash will be included in the template.
-func (h *liveHandler) sendUpdate(conn *session.Connection, data interface{}, messages map[string]string, cause send.Cause) error {
-	return h.sendTraced(conn, conn.Send, data, messages, cause, newTrace(h.config.Template, "websocket", "Push"))
-}
-
-// sendReply is sendUpdate for the answer to a message of the browser of conn that
-// has no number.
+// sendReply answers a message of the browser that has no number.
 func (h *liveHandler) sendReply(conn *session.Connection, data interface{}, messages map[string]string) error {
 	return h.sendTraced(conn, conn.Reply, data, messages, send.Cause{}, newTrace(h.config.Template, "websocket", "Push"))
 }
 
 // sendTraced sends an update whose record has started. write is Send or Reply of
 // the connection.
-// The browser waits for a reply, so it gets a refusal when the page has an error.
 func (h *liveHandler) sendTraced(conn *session.Connection, write func(int, []byte) error, data interface{}, messages map[string]string, cause send.Cause, tr *updateTrace) error {
 	page, ok := conn.Page.(*Page)
 	if !ok {
 		return fmt.Errorf("the connection has no page")
 	}
 	defer tr.finish()
-	responseBytes, err := page.update(data, messages, cause, tr.on(conn.Serial))
+	msg, err := page.update(data, messages, cause, tr.on(conn.Serial))
+	return deliver(conn, write, msg, err, cause, tr)
+}
+
+// deliver sends an update, or logs and answers the error of the page. write is Send or
+// Reply of the connection. The browser waits for a reply, so it gets a refusal when the
+// page has an error.
+func deliver(conn *session.Connection, write func(int, []byte) error, msg []byte, err error, cause send.Cause, tr *updateTrace) error {
 	if err != nil && cause.Reply != nil {
 		slog.Error("Template update execution failed",
 			slog.String("component", "live_handler"),
@@ -2480,10 +2322,10 @@ func (h *liveHandler) sendTraced(conn *session.Connection, write func(int, []byt
 	}
 	slog.Debug("sendUpdate",
 		slog.String("component", "live_handler"),
-		slog.Int("payload_bytes", len(responseBytes)),
+		slog.Int("payload_bytes", len(msg)),
 	)
 
-	return tr.send(responseBytes, func(msg []byte) error { return write(WSTextMessage, msg) })
+	return tr.send(msg, func(msg []byte) error { return write(WSTextMessage, msg) })
 }
 
 // handleGroupActionMessage handles incoming group action messages from other instances.
@@ -2531,7 +2373,7 @@ func (h *liveHandler) handleGroupActionMessage(msg *pubsub.GroupActionMessage) e
 // received from a remote instance: it resolves the concrete topic to the local
 // deduped subscriber set (exact ∪ matching patterns) and enqueues the action on
 // each connection's DispatchChan, so each receiver runs it against its OWN
-// state via handleDispatchedAction (the reconciler guarantee, cross-instance).
+// state via socket.fromServer (the reconciler guarantee, cross-instance).
 //
 // excludeConn is nil: the publisher's sender-exclusion (use case I) is applied
 // on the ORIGINATING instance's local fan-out (dispatchToTopic); the sending

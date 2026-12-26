@@ -1,6 +1,7 @@
 package livetemplate
 
 import (
+	"bytes"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -208,6 +209,37 @@ func BenchmarkE2EUserJourney(b *testing.B) {
 	for i := 0; i < b.N; i++ {
 		for j := 0; j < 100; j++ {
 			s.dispatch(b, incrementFrame)
+		}
+	}
+}
+
+type httpBenchState struct {
+	Count int `lvt:"persist"`
+}
+
+type httpBenchController struct{}
+
+func (c *httpBenchController) Increment(state httpBenchState, _ *Context) (httpBenchState, error) {
+	state.Count++
+	return state, nil
+}
+
+// BenchmarkHTTPAction measures the same action from a page without a WebSocket. All
+// requests are of one session, so each answer has only the changes.
+func BenchmarkHTTPAction(b *testing.B) {
+	discardLogs(b)
+	app := newCompositeApp(b, benchCounterTemplate, &httpBenchController{}, AsState(&httpBenchState{}))
+
+	b.ReportAllocs()
+	for b.Loop() {
+		r := httptest.NewRequest(http.MethodPost, "/", bytes.NewReader(incrementFrame))
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("Accept", "application/json")
+		r.AddCookie(&http.Cookie{Name: sessionCookieName, Value: "anon-http-bench"})
+		w := httptest.NewRecorder()
+		app.handler.ServeHTTP(w, r)
+		if w.Code != http.StatusOK {
+			b.Fatalf("status %d: %s", w.Code, w.Body)
 		}
 	}
 }
