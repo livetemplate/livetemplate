@@ -86,20 +86,29 @@ var causes = [...]causeRules{
 		reply: true, unsent: logLine{slog.LevelError, "Failed to send the full page"}},
 }
 
-// livePage is a page that a browser shows now.
+// livePage is a page that a browser shows now. An HTTP request with an action makes one
+// for itself.
 type livePage struct {
 	*connState
 	h       *liveHandler
-	page    *Page
-	conn    *session.Connection
+	page    *Page               // over HTTP, only message needs it
+	conn    *session.Connection // nil over HTTP
 	uploads uploadRegistry
-	request *http.Request // for the check of a topic
+	userID  string
+	path    string
+	opened  *http.Request // for Context.ConnectRequest
+
+	request *http.Request       // for the check of a topic; over HTTP also for Redirect and the cookies
+	w       http.ResponseWriter // nil on a WebSocket
 }
 
 // livePage gives the page of a WebSocket.
 func (h *liveHandler) livePage(connSt *connState, uploads uploadRegistry, conn *session.Connection, upgrade *http.Request) livePage {
 	page, _ := conn.Page.(*Page)
-	return livePage{connState: connSt, h: h, page: page, conn: conn, uploads: uploads, request: upgrade}
+	return livePage{
+		connState: connSt, h: h, page: page, conn: conn, uploads: uploads,
+		userID: conn.UserID, path: connectPath(conn), opened: conn.Request, request: upgrade,
+	}
 }
 
 // turn is one change of a page.
@@ -130,13 +139,14 @@ func (t *turn) attrs(more ...any) []any {
 
 // outcome is what a turn leaves for the update.
 type outcome struct {
-	err     error             // of the method
-	errs    map[string]string // what the page shows, by field
-	silent  bool              // the browser gets nothing
-	reply   *ResponseMetadata
-	resets  []string // see Context.ResetField
-	async   []asyncContinuation
-	streams []streamStart
+	err        error             // of the method
+	errs       map[string]string // what the page shows, by field
+	silent     bool              // the browser gets nothing
+	redirected bool              // over HTTP, the method wrote the answer
+	reply      *ResponseMetadata
+	resets     []string // see Context.ResetField
+	async      []asyncContinuation
+	streams    []streamStart
 }
 
 // run changes the data of the page, saves it and publishes. It writes nothing to the
@@ -166,7 +176,7 @@ func (p *livePage) run(t *turn) (res outcome) {
 func (p *livePage) runMethod(t *turn, res *outcome) {
 	ts := tabSync{h: p.h, connSt: p.connState}
 	if t.rules().tabSync {
-		ts = p.h.beginTabSync(p.connState, connectPath(p.conn), p.conn)
+		ts = p.h.beginTabSync(p.connState, p.path, p.conn)
 	}
 	if t.cause == causeSync {
 		if !p.h.syncFromStore(p.connState) {
@@ -188,14 +198,17 @@ func (p *livePage) runMethod(t *turn, res *outcome) {
 			return
 		}
 	} else {
-		p.state, p.conn.State = next, next
+		p.state = next
+		if p.conn != nil {
+			p.conn.State = next
+		}
 		ts.persist(t.ctx)
 	}
 	if t.done != nil {
 		res.resets = (*fieldResets)(t.done.Resets).take()
 		return
 	}
-	res.resets = ctx.fieldResets().take()
+	res.resets, res.redirected = ctx.fieldResets().take(), ctx.didRedirect()
 	p.takeWork(t, ctx, res)
 }
 
@@ -227,8 +240,8 @@ func (p *livePage) context(t *turn) (*Context, *localSession) {
 	does := t.rules()
 	c := NewContext(t.ctx, t.msg.Action, t.msg.Data)
 	c.submitter = t.msg.Submitter
-	c.userID, c.groupID = p.conn.UserID, p.groupID
-	c.connectReq = p.conn.Request
+	c.userID, c.groupID = p.userID, p.groupID
+	c.connectReq = p.opened
 	c.flashSetter = p.connState
 	if does.mounts {
 		// As at connect time, so IsNewConnect and IsReconnect answer as they did then.
@@ -243,17 +256,28 @@ func (p *livePage) context(t *turn) (*Context, *localSession) {
 	}
 	c.topicSub = p.h.topicSubscriberFor(p.conn, request)
 
-	var own *localSession
 	if does.reply {
-		own = newCallerSession(p.h, p.conn, t.msg.N)
 		c.uploads = p.uploads
-	} else {
-		// The method of a push can also call TriggerAction. Each call goes through the loop
-		// of a connection, so only a method that calls itself again has no end. The log has it.
-		own = newLocalSessionFromDispatched(p.h, p.groupID)
 	}
+	if p.w != nil {
+		c = p.h.withHTTP(c, p.w, p.request)
+	}
+	own := p.session(t)
 	c.session = own
 	return c, own
+}
+
+func (p *livePage) session(t *turn) *localSession {
+	switch {
+	case p.conn == nil:
+		return newLocalSession(p.h, p.groupID)
+	case t.rules().reply:
+		return newCallerSession(p.h, p.conn, t.msg.N)
+	default:
+		// The method of a push can also call TriggerAction. Each call goes through the loop
+		// of a connection, so only a method that calls itself again has no end. The log has it.
+		return newLocalSessionFromDispatched(p.h, p.groupID)
+	}
 }
 
 // remount runs Mount again on a live connection. data are the query parameters of a
@@ -306,7 +330,15 @@ func (p *livePage) takeWork(t *turn, ctx *Context, res *outcome) {
 		slog.Error("Publish calls inside a dispatched action are ignored (prevents broadcast storms)",
 			t.attrs(slog.Int("dropped_count", len(pubs)))...)
 	}
-	if ops := ctx.pendingAsyncOps(); does.async {
+	ops := ctx.pendingAsyncOps()
+	if p.conn == nil {
+		if len(ops) > 0 {
+			slog.Warn("Async() calls are ignored on HTTP POST (Async requires a WebSocket connection)",
+				t.attrs(slog.Int("dropped", len(ops)))...)
+		}
+		return
+	}
+	if does.async {
 		res.async = ops
 	} else if len(ops) > 0 && res.err == nil {
 		dropAsync(t, len(ops))

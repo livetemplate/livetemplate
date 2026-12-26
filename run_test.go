@@ -1,8 +1,11 @@
 package livetemplate
 
 import (
+	"bytes"
 	"context"
+	"errors"
 	"fmt"
+	"mime/multipart"
 	"net/http"
 	"slices"
 	"testing"
@@ -137,5 +140,31 @@ func TestContextOfEachCause(t *testing.T) {
 				}
 			})
 		})
+	}
+}
+
+type fileErrorApp struct{}
+
+func (fileErrorApp) Submit(s causeState, _ *Context) (causeState, error) {
+	return s, MultiError{{Field: "scan", Message: "from the action"}}
+}
+
+// If the server refuses a file, and the action has an error at the same field, the page
+// shows the error of the action.
+func TestActionErrorAtTheFieldOfARefusedFile(t *testing.T) {
+	h := Must(New("cause", append(onlyPDF, WithParseText(causePage))...)).Handle(fileErrorApp{}, AsState(&causeState{}))
+	b := &causeBrowser{T: t, app: &causeApp{stored: map[string]any{}}, handler: h}
+	var body bytes.Buffer
+	form := multipart.NewWriter(&body)
+	file, err := form.CreateFormFile("scan", "cat.png")
+	if err == nil {
+		_, err = file.Write([]byte("hello"))
+	}
+	if err = errors.Join(err, form.Close()); err != nil {
+		t.Fatal(err)
+	}
+	w := b.request(http.MethodPost, body.String(), "Content-Type", form.FormDataContentType(), "Accept", "application/json")
+	if got := describe(w.Body.String()); got != `reply to "submit": {scan: from the action} full page` {
+		t.Error(got)
 	}
 }

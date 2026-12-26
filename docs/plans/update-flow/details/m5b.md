@@ -6,7 +6,7 @@ The transport is the way of a message: WebSocket or HTTP. A push is an update th
 
 ## State
 
-Done: the audits, the answers of the owner (2026-12-25), and the code and the speed of Phase A. The audit of Phase B is also done: two audits, and one agent that tried to refute them. Steps 1 to 5 of Phase B are done too. Next: step 6 of Phase B, and the browser tests of docs for Phase A.
+Done: the audits, the answers of the owner (2026-12-25), and the code and the speed of Phase A. The audit of Phase B is also done: two audits, and one agent that tried to refute them. Steps 1 to 6 of Phase B are done too. Next: step 7 of Phase B, and the browser tests of docs for Phase A.
 
 All of M5a and `ctx.ResetField` of M4b are on this branch of core. The work in the client needs a branch of the client that has M5a and M4b.
 
@@ -202,7 +202,7 @@ What this phase showed: small functions made an update for 1,000 viewers 25% slo
 
 ### Phase B: one function
 
-The trial has all causes of a WebSocket except the end of an upload. That, and HTTP through `run`, are only a design. Nobody measured the speed.
+The trial has all causes of a WebSocket except the end of an upload. Step 6 has all causes, and its speed is measured.
 
 Steps, each with its own commit:
 
@@ -226,6 +226,12 @@ Steps, each with its own commit:
    - The store can also panic in the sweep that frees the pages of old sessions. In the released versions, this stops the process
    - A `WSConn` of the app has no `recover`: its methods run in the reader and the writer of `internal/session`
 6. The one function with the rules of today: first the WebSocket, then uploads and HTTP. `TestEachCause` passes with `phaseB = false`. Then measure the speed.
+   - Done, in `run.go`. The table is `causes`, with a line for each cause. `livePage` is the page, and it has no connection over HTTP
+   - A method over HTTP can write the answer itself (`ctx.Redirect`). So `run` also says if there is an answer already, and the HTTP handler then makes no update
+   - The end of an upload over HTTP is an action in the table today: it clears all errors. The row of an upload is only for the WebSocket until step 7
+   - Over HTTP, the handler picks the copy of the page after the method, because a redirect needs none
+   - `TestContextOfEachCause` (new) records what the Context of each cause has. It passes on the code before this step too
+   - Speed in 10 pairs: an action over a WebSocket takes 12% less time, with 46 allocations in place of 53. An action over HTTP takes 7% less, a push to 100 pages 15% less, and to 1,000 pages 20% less. The two controls have no difference
 7. The new rules of decisions 3, 5, 6 and 7, one commit for each. The last one removes `phaseB`.
 8. `inspect/stages.json`, `CLAUDE.md`, the docs and the changelog.
 
@@ -245,7 +251,7 @@ Step 1 is first. Step 3 comes after step 2, because both change `socket.open`. S
 - [ ] Client tests: an error message fires `lvt:error` with `code`, `message` and `answers`, and the page stays the same. An update ends the wait for the pong. After `success: false`, `load_more` does not go out again at once.
 - [ ] In Chrome: a refused upload shows its reason at the field. A named form keeps its text after the error. Typing in the autocomplete of lvt does not show "This action does not exist."
 - [ ] Only these older tests change: `TestLvtPending_PerRenderSemantics`, `TestPingIsSubjectToRateLimit`, `TestActionNumber`, `TestActionGuard_UploadStart`, `TestActionGuard_UploadStartOverHTTP`, `TestInspectRecordsUpdates`, `TestLiveHandler_MetricsMoveOnRealTraffic` and `TestHTTPMultipartUpload_FilesAvailableInAction`. The commit names each other one.
-- [ ] `go test -run '^$' -bench 'CompositeUpdate$' -benchmem .` gives at most 53 allocations, as today. The trial has 44. Before step 7, the speed passes with `heavy --measure`.
+- [ ] `go test -run '^$' -bench 'CompositeUpdate$' -benchmem .` gives at most 53 allocations, as today. The trial has 44. Step 6 has 46. Before step 7, the speed passes with `heavy --measure`.
 - [ ] The value of Action and the rules `m`, `r` and `t` are green, and `go test ./inspect -run TestRoadmapTable` passes. A record of a browser with rules of Click is accepted.
 
 ### Phase C: stored fields

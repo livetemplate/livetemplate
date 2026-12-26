@@ -991,11 +991,12 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 			// JS client in HTTP mode: return initial tree as JSON
 			tr := newTrace(h.config.Template, "http", "First tree").onSession(groupID, r.URL.Path)
 			defer tr.finishLater()
-			writeUpdate(w, h.config.Template.NewPage(), connSt, send.Cause{Reply: &ResponseMetadata{
+			msg, err := h.config.Template.NewPage().update(connSt.state, connSt.getMessages(), send.Cause{Reply: &ResponseMetadata{
 				Success:      true,
 				Capabilities: h.config.Capabilities,
 				Attributes:   h.config.Template.attributeCensus,
 			}}, tr)
+			writeUpdate(w, msg, err, tr)
 			return
 		}
 
@@ -1279,26 +1280,6 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// Clear previous errors
-	connSt.clearErrors()
-
-	// Surface a refused file as a field error before dispatch, so the follow-on
-	// action still runs (and reads whatever uploads did succeed).
-	if refusedFile != nil {
-		if e, ok := refusedFile.(*upload.ValidationError); ok {
-			connSt.setError(e.Field, e.Message)
-		} else {
-			connSt.setErrors(actionErrors(refusedFile))
-		}
-	}
-
-	// Surface WS-disabled completion validation failures (#448) as field errors
-	// before dispatch, so the completion action still runs for whatever entries
-	// did validate.
-	for _, fe := range httpUploadCompleteErrs {
-		connSt.setError(fe.Field, fe.Message)
-	}
-
 	// These reserved actions are only for the WebSocket. Reject early
 	// so HTTP clients get a clear "wrong transport" error instead of a confusing
 	// ErrMethodNotFound fall-through (no controller method by these names exists).
@@ -1311,101 +1292,92 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 	tr := newTrace(h.config.Template, "http", "").onSession(groupID, r.URL.Path).asks(msg, body, max(int(r.ContentLength), len(body)))
 
 	// Merge query params with form data (form data takes precedence)
-	mergedData := send.MergeData(queryData, msg.Data)
+	msg.Data = send.MergeData(queryData, msg.Data)
+	msg.N = 0 // a request has only one answer, so the browser needs no number
 
-	// Create Context for action dispatch (with HTTP context for SetCookie, Redirect)
-	actionCtx := NewContext(r.Context(), msg.Action, mergedData).withConnectRequest(connectReq)
-	actionCtx = actionCtx.withSubmitter(msg.Submitter)
-	actionCtx = actionCtx.WithUserID(userID)
-	actionCtx = actionCtx.WithGroupID(groupID)
-	actionCtx = actionCtx.WithTopicSubscriber(h.topicSubscriberFor(nil, r))
-	actionCtx = h.withHTTP(actionCtx, w, r)
-	actionCtx = actionCtx.WithUploads(uploadRegistry)
-	actionCtx = actionCtx.WithFlashSetter(connSt)
-	actionCtx = actionCtx.WithSession(newLocalSession(h, groupID))
-	if schema := h.config.Template.formSchema; schema != nil {
-		actionCtx = actionCtx.WithFormSchema(schema)
+	p := livePage{
+		connState: connSt, h: h, uploads: uploadRegistry,
+		userID: userID, path: r.URL.Path, opened: connectReq, request: r, w: w,
 	}
+	h.answerAction(&p, &turn{cause: causeAction, ctx: r.Context(), msg: msg, errs: fileErrors(refusedFile, httpUploadCompleteErrs), tr: tr})
+}
 
-	// Dispatch action using Controller+State pattern
-	ts := h.beginTabSync(connSt, r.URL.Path, nil)
-	newState, actionErr := h.dispatchFromClient(connSt.state, actionCtx)
+// fileErrors gives the errors of the files of a request, by field. The action runs also with
+// a refused file, and reads the files that are correct. refused is the error of a form, and
+// ended are the errors at the end of a direct upload.
+func fileErrors(refused error, ended []FieldError) map[string]string {
+	errs := map[string]string{}
+	if e, ok := refused.(*upload.ValidationError); ok {
+		errs[e.Field] = e.Message
+	} else if refused != nil {
+		errs = actionErrors(refused)
+	}
+	for _, e := range ended {
+		errs[e.Field] = e.Message
+	}
+	return errs
+}
+
+// answerAction runs the action of an HTTP request, and answers with the changes. A
+// browser without JavaScript gets a page.
+func (h *liveHandler) answerAction(p *livePage, t *turn) {
+	res := p.run(t)
 	var refused *actionRefusedError
-	if errors.As(actionErr, &refused) && errors.Is(actionErr, ErrNotFound) {
-		h.notFound(w, r)
-		return
+	switch isRefused := errors.As(res.err, &refused); {
+	case isRefused && errors.Is(res.err, ErrNotFound):
+		h.notFound(p.w, p.request)
+	case res.redirected:
+		// The redirect is the answer. A browser throws its body away, so it must not get an
+		// update.
+	case h.config.ProgressiveEnhancement && !wantsJSON(p.request):
+		h.answerForm(p, isPanic(res.err) && !isRefused)
+	default:
+		h.answerUpdate(p, t, &res)
 	}
-	if actionErr != nil {
-		connSt.setErrors(actionErrors(actionErr))
-	} else {
-		connSt.state = newState
-	}
+}
 
-	if actionErr == nil {
-		ts.persist(r.Context())
-	}
-
-	if actionErr == nil {
-		h.processTopicPublishes(nil, actionCtx.pendingTopicPublishes())
-	}
-
-	if dropped := actionCtx.pendingAsyncOps(); len(dropped) > 0 {
-		slog.Warn("Async() calls are ignored on HTTP POST (Async requires a WebSocket connection)",
-			slog.String("component", "live_handler"),
-			slog.String("action", actionCtx.action),
-			slog.Int("dropped", len(dropped)))
-	}
-
-	// The action answered with ctx.Redirect, which also wrote the flash cookie. The
-	// browser throws the body of a redirect away, so it must not get an update.
-	if actionCtx.didRedirect() {
-		return
-	}
-
-	// Check if we should return HTML for progressive enhancement
-	// Progressive enhancement is enabled AND client does not want JSON
-	if h.config.ProgressiveEnhancement && !wantsJSON(r) {
-		// Non-JS client: return HTML response using POST-Redirect-GET pattern
-		if connSt.hasErrors() {
-			// Validation errors: re-render page with errors inline (no redirect)
-			messages := connSt.getMessages()
-			status := http.StatusOK
-			if isPanic(actionErr) && refused == nil {
-				status = http.StatusInternalServerError
-			}
-			if !writePage(w, status, h.config.Template, connSt.state, messages, uploadRegistry) {
-				return
-			}
-			// The browser now shows this page, and not the last update.
-			h.dropHTTPPage(groupID)
-			// Flash messages are preserved so they show in the re-rendered page,
-			// and every message is kept for the page's WebSocket connect.
-			h.parkPendingMessages(groupID, messages)
+// answerForm answers a form of a browser without JavaScript.
+func (h *liveHandler) answerForm(p *livePage, panicked bool) {
+	if p.hasErrors() {
+		// Validation errors: re-render page with errors inline (no redirect)
+		messages := p.getMessages()
+		status := http.StatusOK
+		if panicked {
+			status = http.StatusInternalServerError
+		}
+		if !writePage(p.w, status, h.config.Template, p.state, messages, p.uploads) {
 			return
 		}
-
-		// Success: redirect to prevent duplicate submissions on refresh (PRG pattern).
-		// Emit a relative self-reference rather than r.URL.Path — under
-		// http.StripPrefix the latter is the stripped path ("/" or ""), which would
-		// redirect the non-JS client to the wrong location. The browser resolves the
-		// relative reference against its own un-stripped URL. This assumes a
-		// trailing-slash mount; see relativeSelfReference for the exact-match caveat.
-		redirectURL := relativeSelfReference(r)
-		if encoded := r.URL.Query().Encode(); encoded != "" {
-			redirectURL += "?" + encoded
-		}
-
-		setFlashCookie(w, connSt.getFlashValues())
-
-		writeRelativeRedirect(w, r, redirectURL, http.StatusSeeOther)
+		// The browser now shows this page, and not the last update.
+		h.dropHTTPPage(p.groupID)
+		// Flash messages are preserved so they show in the re-rendered page,
+		// and every message is kept for the page's WebSocket connect.
+		h.parkPendingMessages(p.groupID, messages)
 		return
 	}
 
-	defer tr.finishLater()
+	// Success: redirect to prevent duplicate submissions on refresh (PRG pattern).
+	// Emit a relative self-reference rather than r.URL.Path — under
+	// http.StripPrefix the latter is the stripped path ("/" or ""), which would
+	// redirect the non-JS client to the wrong location. The browser resolves the
+	// relative reference against its own un-stripped URL. This assumes a
+	// trailing-slash mount; see relativeSelfReference for the exact-match caveat.
+	redirectURL := relativeSelfReference(p.request)
+	if encoded := p.request.URL.Query().Encode(); encoded != "" {
+		redirectURL += "?" + encoded
+	}
+
+	setFlashCookie(p.w, p.getFlashValues())
+	writeRelativeRedirect(p.w, p.request, redirectURL, http.StatusSeeOther)
+}
+
+// answerUpdate answers the client with the changes.
+func (h *liveHandler) answerUpdate(p *livePage, t *turn, res *outcome) {
+	defer t.tr.finishLater()
 
 	// The page of this session group. Its mutex puts the requests of one group
 	// in order.
-	cached, _ := h.httpPages.LoadOrStore(groupID, &httpPage{page: h.config.Template.NewPage()})
+	cached, _ := h.httpPages.LoadOrStore(p.groupID, &httpPage{page: h.config.Template.NewPage()})
 	entry := cached.(*httpPage)
 	entry.lastAccessed.Store(time.Now().Unix())
 	entry.mu.Lock()
@@ -1413,17 +1385,19 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 	if entry.stale.Swap(false) {
 		entry.page = h.config.Template.NewPage()
 	}
-	entry.page.uploads = uploadRegistry
+	entry.page.uploads = p.uploads
+	p.page = entry.page
 
 	// The browser does not show what this page keeps, also after a panic. net/http takes a
 	// small answer without an error also when the browser is gone, so ask the context.
 	arrived := false
 	defer func() {
-		if !arrived || r.Context().Err() != nil {
+		if !arrived || t.ctx.Err() != nil {
 			entry.stale.Store(true)
 		}
 	}()
-	arrived = writeUpdate(w, entry.page, connSt, send.Cause{Reply: connSt.reply(msg.Action), Reset: actionCtx.fieldResets().take()}, tr)
+	msg, _, err := p.message(t, res)
+	arrived = writeUpdate(p.w, msg, err, t.tr)
 }
 
 // identify finds the user and the session group of a request, or answers the request
@@ -1546,10 +1520,10 @@ func writeRefusal(conn *session.Connection, action, field, text string, answers 
 	return err
 }
 
-// writeUpdate answers an HTTP request of the client with an update. It returns
-// false when the browser misses an update that page already keeps.
-func writeUpdate(w http.ResponseWriter, page *Page, connSt *connState, cause send.Cause, tr *updateTrace) bool {
-	msg, err := page.update(connSt.state, connSt.getMessages(), cause, tr)
+// writeUpdate answers an HTTP request of the client with the update msg, or with the
+// error of the page. It returns false when the browser misses an update that the server
+// already keeps.
+func writeUpdate(w http.ResponseWriter, msg []byte, err error, tr *updateTrace) bool {
 	if err != nil {
 		renderFailed(w, err)
 		return true
