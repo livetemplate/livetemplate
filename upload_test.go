@@ -716,12 +716,14 @@ type multipartUploadState struct {
 
 type multipartUploadController struct {
 	lastUploads []*UploadEntry
+	fileErr     error // of reading the file in the action
 }
 
 func (c *multipartUploadController) UpdateProfile(state multipartUploadState, ctx *Context) (multipartUploadState, error) {
 	uploads := ctx.GetCompletedUploads("avatar")
 	c.lastUploads = uploads
 	if len(uploads) > 0 {
+		_, c.fileErr = os.Stat(uploads[0].TempPath)
 		state.AvatarPath = uploads[0].TempPath
 	}
 	return state, nil
@@ -824,9 +826,11 @@ func TestHTTPMultipartUpload_FilesAvailableInAction(t *testing.T) {
 	if entry.TempPath == "" {
 		t.Error("Expected non-empty TempPath")
 	}
-	// Verify temp file exists
-	if _, err := os.Stat(entry.TempPath); os.IsNotExist(err) {
-		t.Errorf("Temp file does not exist: %s", entry.TempPath)
+	if ctrl.fileErr != nil {
+		t.Errorf("The action cannot read the file: %v", ctrl.fileErr)
+	}
+	if _, err := os.Stat(entry.TempPath); !os.IsNotExist(err) {
+		t.Errorf("The file stays after the answer: %s (%v)", entry.TempPath, err)
 	}
 }
 

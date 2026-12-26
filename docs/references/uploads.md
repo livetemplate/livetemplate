@@ -28,10 +28,22 @@ The mode is delivered to the client per-entry, so the same markup and the same
 
 ### Volume — staged to the server's disk
 
-`Mode: UploadModeVolume` (the default) stages bytes to the server's filesystem.
-With `Dir` set the file is **retained** there and the app owns its lifecycle; with
-no `Dir` it stages to a temp dir that is cleaned up when the connection closes
-(the legacy stage-then-move pattern). Read the path from `entry.TempPath`.
+`Mode: UploadModeVolume` (the default) writes the bytes to the server's filesystem.
+Read the path from `entry.TempPath`.
+
+With `Dir`, the file stays there, and your app decides when to remove it. It stays also
+if no action runs. Core removes it only if core refuses the form. To limit who can write
+a file, use `WithActionGuard`. It sees the actions `upload` and `upload_start`.
+
+Without `Dir`, the file is temporary. Move it in the action that gets it, because core
+removes it:
+
+| The file came with | Core removes it |
+|---|---|
+| The WebSocket | When this connection closes |
+| A form post over HTTP | At the end of the request |
+
+An action over HTTP must not store `entry.TempPath` for a later action.
 
 ### Direct — browser uploads straight to cloud storage
 
@@ -52,9 +64,11 @@ Without a WebSocket, core keeps the addresses in the `SessionStore`:
 - One session has room for 1,000 addresses, and the oldest go first. One choice can have
   1,000 files, or `MaxEntries` if that is less.
 - There is no limit for all sessions together, and a browser without a cookie gets a new
-  session. To limit who can start an upload, use `WithActionGuard`. It sees the action
-  `upload_start`.
+  session. One address takes about 370 bytes in the memory. So set `MaxEntries` if each
+  visitor can start an upload, or limit the visitors with `WithActionGuard`. It sees the
+  action `upload_start`.
 - Several servers need a store that they share, such as `RedisSessionStore`.
+- A store of your own must take keys that begin with `lvt-direct-uploads:`.
 - If your store returns an error or changes the `[]byte` value, core refuses each upload
   without a WebSocket at its start. The server log names the `SessionStore`.
 - Over a WebSocket, an upload does not wait for the store. The connection knows its own
@@ -227,7 +241,7 @@ func (c *ProfileController) SaveProfile(state ProfileState, ctx *livetemplate.Co
 
     // File uploads are available via ctx.GetCompletedUploads()
     for _, entry := range ctx.GetCompletedUploads("avatar") {
-        // entry.TempPath: server-side temporary file path
+        // entry.TempPath: the file on the server. Without Dir, move it now
         // entry.ClientName: original filename
         // entry.ClientType: MIME type
         // entry.ClientSize: file size in bytes
@@ -554,10 +568,10 @@ S3 keys are sanitized using `filepath.Base()` to extract filename only.
 
 ### Temporary File Security
 
-- Created in system temp dir with restricted permissions
-- Random entry IDs prevent guessing
+- Core writes a file without `Dir` below `.uploads/.tmp` in the working directory of the server. Do not serve this folder to browsers
+- The names of the folder and the file are random
 - A chunked file gets no more bytes than the browser announced, so `MaxFileSize` also limits the real size
-- Automatic cleanup on connection close
+- Core removes the file at the end of [its connection or its request](#volume--staged-to-the-servers-disk)
 
 ## Performance
 
@@ -630,9 +644,10 @@ Core shows this error at the end of a Direct upload without a WebSocket. It has 
 
 ### Temporary Files Not Cleaned Up
 
-- When a WebSocket disconnects, core removes the temp files of its own uploads, and the files that forms of the same session posted
-- For HTTP-only mode, implement cleanup in your action handler
-- Check system temp directory permissions if files persist
+- A file with `Dir` stays until your app removes it
+- After a crash of the server, its files below `.uploads/.tmp` stay. Remove them while no server runs in this working directory
+- If core cannot remove a folder, the server log has "Failed to remove an upload folder" with the reason
+- If the files of a form have more than 32 MB, `net/http` writes a file `multipart-*` into the system temp directory. Core removes it at the end of the request. If your middleware reads the form before core, it must call `r.MultipartForm.RemoveAll()` itself
 
 ### External Upload (S3) Errors
 

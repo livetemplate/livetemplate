@@ -536,6 +536,17 @@ func (h *liveHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-LiveTemplate-WebSocket", "enabled")
 	}
 
+	// net/http removes the files that it writes for a large form, but not if the
+	// handler has a copy of the request, as behind http.StripPrefix. If middleware read
+	// the form before, its files belong to the app.
+	if r.MultipartForm == nil {
+		defer func() {
+			if r.MultipartForm != nil {
+				_ = r.MultipartForm.RemoveAll()
+			}
+		}()
+	}
+
 	if WSIsUpgrade(r) {
 		if h.config.WebSocketDisabled {
 			http.Error(w, "WebSocket is disabled on this endpoint", http.StatusBadRequest)
@@ -740,7 +751,7 @@ func (h *liveHandler) handleWebSocket(w http.ResponseWriter, r *http.Request) {
 		defer h.holdTopicChannel(UserTopic(userID))()
 	}
 	// The uploads of a connection have their own folder, so that no other tab
-	// or page removes them. The folder of the group has files of form posts.
+	// or page removes them.
 	uploadDir, err := upload.GenerateEntryID()
 	if err != nil {
 		slog.Error("Failed to name the upload folder",
@@ -749,15 +760,9 @@ func (h *liveHandler) handleWebSocket(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer func() {
-		removeUnfinishedUploads(uploadRegistry)
-		if h.tempFileManager == nil {
-			return
-		}
-		if err := errors.Join(h.tempFileManager.RemoveSession(uploadDir), h.tempFileManager.RemoveSession(groupID)); err != nil {
-			slog.Warn("Failed to clean up temp files",
-				slog.String("component", "live_handler"),
-				slog.String("group_id", groupID),
-				slog.Any("error", err))
+		removeKeptUploads(uploadRegistry, true)
+		if h.tempFileManager != nil {
+			removeUploadFolder(h.tempFileManager, uploadDir)
 		}
 	}()
 	slog.Debug("Registered connection",
@@ -1615,7 +1620,7 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		var response *upload.UploadStartResponse
 		if refusal == nil {
-			response, refusal = h.buildUploadStartResponse(body, groupID, uploadRegistry, true)
+			response, refusal = h.buildUploadStartResponse(body, "", uploadRegistry, true)
 		}
 		if refusal != nil {
 			if response = upload.RefuseUploadStart(body, refusal.Error()); response == nil {
@@ -1679,12 +1684,22 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 	// runs, so an upload passes the action guard before any part is read.
 	// The action's name is in a part, so the guard sees "upload" here. The
 	// action itself passes the guard again, by its own name, before it runs.
+	var uploadDir string // for the files of this request, if UploadConfig.Dir is empty
 	if strings.HasPrefix(ct, "multipart/form-data") && len(h.config.UploadConfigs) > 0 {
 		if err := h.guardUpload(w, r, connectReq, userID, groupID, "upload", nil); errors.Is(err, ErrNotFound) {
 			h.notFound(w, r)
 			return
 		} else if err != nil {
 			http.Error(w, http.StatusText(http.StatusForbidden), http.StatusForbidden)
+			return
+		}
+		// A random name, and not the group ID: two requests of one group can run at the
+		// same time.
+		if uploadDir, err = upload.GenerateEntryID(); err != nil {
+			slog.Error("Failed to name the upload folder",
+				slog.String("component", "live_handler"),
+				slog.Any("error", err))
+			http.Error(w, "Internal server error", http.StatusInternalServerError)
 			return
 		}
 	}
@@ -1740,6 +1755,9 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 	var msg message
 	var streamErr error
 	if streamingRequest {
+		if h.tempFileManager != nil {
+			defer removeUploadFolder(h.tempFileManager, uploadDir)
+		}
 		streamCtx := NewContext(r.Context(), "", nil).withConnectRequest(connectReq)
 		streamCtx = streamCtx.WithUserID(userID)
 		streamCtx = streamCtx.WithGroupID(groupID)
@@ -1764,9 +1782,14 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 			// staged to disk rather than dropped (Direct/Preview carry no bytes
 			// here, so non-Volume parts are skipped inside stageVolumePart).
 			func(part *multipart.Part) error {
-				return h.stageVolumePart(part, uploadRegistry, groupID)
+				return h.stageVolumePart(part, uploadRegistry, uploadDir)
 			},
 		)
+		if errors.Is(serr, multipart.ErrMessageTooLarge) {
+			removeKeptUploads(uploadRegistry, false)
+			http.Error(w, serr.Error(), http.StatusRequestEntityTooLarge)
+			return
+		}
 		streamErr = serr
 		msg = send.BuildActionFromValues(values)
 		// Unconditional here (unlike the else branch's Content-Type guard) because
@@ -1819,6 +1842,7 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 						slog.String("component", "live_handler"),
 						slog.Any("error", tempErr))
 				} else {
+					defer removeUploadFolder(tempMgr, uploadDir)
 					for name := range h.config.UploadConfigs {
 						u := registry.GetUpload(name)
 						if u == nil {
@@ -1828,7 +1852,7 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 						if !ok {
 							continue
 						}
-						entries, err := upload.ParseMultipartUpload(r, name, upl.Config, groupID, tempMgr)
+						entries, err := upload.ParseMultipartUpload(r, name, upl.Config, uploadDir, tempMgr)
 						if err != nil {
 							// No files for this field or parse error — not fatal
 							slog.Debug("Multipart upload parse",
@@ -1876,6 +1900,7 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 	// ErrMethodNotFound fall-through (no controller method by these names exists).
 	switch msg.Action {
 	case actionNavigate, actionPing, actionFull:
+		removeKeptUploads(uploadRegistry, false)
 		http.Error(w, "action "+msg.Action+" is only supported over WebSocket", http.StatusBadRequest)
 		return
 	}
@@ -1903,9 +1928,12 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 	ts := h.beginTabSync(connSt, r.URL.Path, nil)
 	newState, actionErr := h.dispatchFromClient(connSt.state, actionCtx)
 	var refused *actionRefusedError
-	if errors.As(actionErr, &refused) && errors.Is(actionErr, ErrNotFound) {
-		h.notFound(w, r)
-		return
+	if errors.As(actionErr, &refused) {
+		removeKeptUploads(uploadRegistry, false)
+		if errors.Is(actionErr, ErrNotFound) {
+			h.notFound(w, r)
+			return
+		}
 	}
 	if actionErr != nil {
 		connSt.setErrors(actionErrors(actionErr))
@@ -3366,10 +3394,10 @@ func (h *liveHandler) reconstructHTTPUploadComplete(ctx context.Context, body []
 }
 
 // stageVolumePart writes a Volume file part that shares a streaming (Proxied)
-// request to disk — retained under Dir, or staged to the session temp dir —
+// request to disk — retained under Dir, or in the folder of the request —
 // instead of dropping it. Non-Volume parts (Direct/Preview carry no bytes here)
 // are skipped. MaxFileSize/Accept are enforced as on the WS-chunk path.
-func (h *liveHandler) stageVolumePart(part *multipart.Part, uploadRegistry uploadRegistry, sessionID string) error {
+func (h *liveHandler) stageVolumePart(part *multipart.Part, uploadRegistry uploadRegistry, uploadDir string) error {
 	field := part.FormName()
 	cfg, ok := h.requestUploadConfig(uploadRegistry, field)
 	if !ok || cfg.Mode != uploadtypes.UploadModeVolume {
@@ -3388,7 +3416,7 @@ func (h *liveHandler) stageVolumePart(part *multipart.Part, uploadRegistry uploa
 	if cfg.Dir != "" {
 		dstPath, err = upload.CreateRetainedFile(cfg.Dir, field, entryID)
 	} else if tfm, ok := h.tempFileManager.(*upload.TempFileManager); ok && tfm != nil {
-		dstPath, err = tfm.CreateTempFile(sessionID, field, entryID)
+		dstPath, err = tfm.CreateTempFile(uploadDir, field, entryID)
 	} else {
 		return &upload.ValidationError{Field: field, Message: "uploads unavailable: temp file manager not initialized"}
 	}
@@ -3526,7 +3554,7 @@ func replyUploadStart(connection *session.Connection, response *upload.UploadSta
 // for the WebSocket-disabled HTTP fallback, where a Volume field's bytes arrive
 // via a later multipart POST (stageVolumePart) rather than chunks — so it must
 // not pre-create the chunk staging file, which would orphan an empty file at Dir.
-func (h *liveHandler) buildUploadStartResponse(rawData []byte, sessionID string, uploadRegistry uploadRegistry, overHTTP bool) (*upload.UploadStartResponse, error) {
+func (h *liveHandler) buildUploadStartResponse(rawData []byte, uploadDir string, uploadRegistry uploadRegistry, overHTTP bool) (*upload.UploadStartResponse, error) {
 	// Parse upload_start message from raw transport data
 	startMsg, err := upload.ParseUploadStartMessage(rawData)
 	if err != nil {
@@ -3675,13 +3703,13 @@ func (h *liveHandler) buildUploadStartResponse(rawData []byte, sessionID string,
 			} else {
 				// Create the staging file the chunk handler appends to. With Dir set
 				// the file is retained there (the app owns its lifecycle); otherwise
-				// it stages under the session temp dir and is cleaned on disconnect.
+				// it stages in the folder of the connection and is cleaned on disconnect.
 				var tempPath string
 				var err error
 				if dir := uploadInstance.Config.Dir; dir != "" {
 					tempPath, err = upload.CreateRetainedFile(dir, startMsg.UploadName, entryID)
 				} else if tfm, ok := h.tempFileManager.(*upload.TempFileManager); ok && tfm != nil {
-					tempPath, err = tfm.CreateTempFile(sessionID, startMsg.UploadName, entryID)
+					tempPath, err = tfm.CreateTempFile(uploadDir, startMsg.UploadName, entryID)
 				} else {
 					entryInfo.Error = "uploads unavailable: temp file manager not initialized"
 					break
@@ -3788,16 +3816,29 @@ func removeUploadFile(path string) {
 	}
 }
 
-// removeUnfinishedUploads removes the parts of files that a closed connection
-// leaves in the folders of the app (UploadConfig.Dir).
-func removeUnfinishedUploads(uploads uploadRegistry) {
+// removeUploadFolder removes the files of one connection or one request.
+func removeUploadFolder(files uploadTempFileManager, name string) {
+	if err := files.RemoveSession(name); err != nil {
+		slog.Warn("Failed to remove an upload folder",
+			slog.String("component", "upload_handler"),
+			slog.Any("error", err))
+	}
+}
+
+// removeKeptUploads removes files from the folders of the app (UploadConfig.Dir) that no
+// action got: all files of a refused request, or the parts of files that a closed
+// connection leaves.
+func removeKeptUploads(uploads uploadRegistry, onlyParts bool) {
 	registry, ok := uploads.(*upload.Registry)
 	if !ok {
 		return
 	}
 	for _, u := range registry.GetAllUploads() {
 		for _, entry := range u.GetEntries() {
-			if u.Config.Dir != "" && !entry.Done && entry.TempPath != "" {
+			if onlyParts && entry.Done {
+				continue
+			}
+			if u.Config.Dir != "" && entry.TempPath != "" {
 				removeUploadFile(entry.TempPath)
 			}
 		}

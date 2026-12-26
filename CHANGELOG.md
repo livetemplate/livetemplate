@@ -34,13 +34,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`ValidateForm` refuses a text that is no number in a field with `min` or `max`.** The error is "must be a number". Before, `abc` and `1,000` passed, and `GetInt` then gave 0.
 - **`lvt-fx:` takes no trigger.** The next client removes `lvt-fx:highlight:on:click` and the other names with `:on:`. The list of attributes in the page keeps such a name whole, so that this client writes a warning for it.
 
-- **A Direct upload without a WebSocket needs a `SessionStore` that keeps `[]byte` values.** Both stores of core do. Several servers need one store that they share.
-
-### Security
-
-- **A browser cannot give your app an address of its own as a Direct upload.** Without a WebSocket, core took any address from the browser as `ExternalRef`. An app that opens this address on the server could read an internal page for an attacker. Now core takes only an address that it gave to this session, on this page, for this field and file name. The address is good for 24 hours. A page is the path of its URL. If the user goes to a different path during an upload without a WebSocket, core refuses the file at its end. A session has room for 1,000 addresses. The client does not change. An app only needs a change if its own `SessionStore` does not keep `[]byte` values, see above.
-- **`WithActionGuard` also checks the start of an upload without a WebSocket.** Before, `X-Lvt-Upload: start` got an answer from a page whose guard refuses everything, and for a Direct upload this answer has an address of your storage. The guard sees the action `upload_start`, as over a WebSocket. The user sees the text of the error that your guard returns, and `ErrNotFound` gives the status 404.
-
 ### Added
 
 - **An update can use everything that `html/template` can.** `html/template` now runs each update too. A template with `{{break}}`, `{{continue}}`, or a range over a number, a channel or an iterator sent the full page each time, and now sends only the changes.
@@ -54,14 +47,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- **Each start of an upload gets an answer.** Over a WebSocket, core refused some choices of files without one, and the user saw nothing. This occurred for too many files, for a refusal of `WithActionGuard`, and for a field that the app does not declare. It also occurred for the rate limit, and for a message with a fault. Now the answer has one entry with `valid: false` and the reason for all the files, and the page gets `lvt:upload:error`. Without a WebSocket, a refused start gave the status 400. It now has the same answer, with the status 200.
+- **Each start of an upload gets an answer.** Over a WebSocket, core refused some choices of files without one, and the user saw nothing. This occurred for too many files, for a refusal of `WithActionGuard`, and for a field that the app does not declare. It also occurred for the rate limit, and for a message with a fault. Now the answer has one entry with `valid: false` and the reason for all the files, and the page gets `lvt:upload:error`. Without a WebSocket, a refused start gave the status 400. It now has the same answer, with the status 200. For a refusal of `WithActionGuard`, the reason is the text of its error, and `ErrNotFound` still gives the status 404.
 - **An empty file does not stop the other files of a choice.** Core refused all of them. Now only the empty file gets an error, `size: the file is empty`.
 - **`len (.lvt.Uploads "photo")` works on the first page.** `.lvt.Uploads` gave nil before the connection was open, so the page had status 500. Now it gives an empty list.
 - **Back shows the page, not JSON.** Without a WebSocket, the client asks the address of the page for JSON, and the browser could show this answer after Back. Each JSON answer now has `Cache-Control: no-store`, also when the app sets `Cache-Control` for its page. Each answer has `Vary: Accept`, so a page in a cache is not the answer to the client.
 - **`GetInt`, `GetFloat`, `Bind` and `ValidateForm` read a number as the user typed it.** They remove the spaces around it, and read `1e3` as 1000. Before, `max="5"` did not refuse ` 10 `. `GetFloat` no longer reads `inf`, `nan` and hexadecimal text, as `Bind` already did not.
 
-- **A browser cannot fill the memory with one message.** A message over the WebSocket or a JSON body can have 1 MiB, and `WithMaxMessageSize` changes this. Before, there was no limit. An app with its own `WSUpgrader` needs a method `SetReadLimit` on its connections.
-- **Many small files at once get uploaded.** About 20 files at once filled the queue of the connection, and core closed it. An answer to a message of the browser now waits for room in the queue.
 - **An update shows what the first page shows.** An update could show a wrong value for a method with a pointer receiver on a row, for `eq .X nil`, and for an inner variable with the name of an outer one. It showed nothing for `{{with .S}}` when all fields of the struct are zero.
 - **`.lvt` works in a range, in a `{{with}}` and in a called template.**
 - **An app that finds its templates itself starts on another machine.** `New` looks beside the Go file that calls it. Where that folder does not exist, such as in a container, `New` returned an error. It now uses `./templates`, or the working directory.
@@ -86,6 +77,54 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **An update of a list row has only the values that changed.** It had all values of the row. When one value of a wide row changes, the message is now much smaller. The client does not need a change for this, but exact-format goldens with a `u` operation must be generated again.
 - **An open page uses less memory for its lists.** A list of 1,000 rows with four texts keeps about 58 KB on the server.
 - **This version needs the client that it names.** With an older client, a list whose keys hold a special character or a `+` can lose rows. A page that loads the client with `{{lvtClientScriptURL}}` gets the correct one. A page that was open during the deploy keeps the old client until the user loads it again. Exact-format goldens with such a key must be generated again: a key in a list operation has its entities, and a `+` in an attribute such as `id` or `data-key` is `&#43;`, as on the first page.
+
+### Security
+
+Update soon if your app takes uploads. The first point is the most serious one, because a visitor without a sign-in can remove folders of the server.
+
+- **A browser cannot remove or write a folder outside the upload folder.** The name of the folder for temporary files came from the session cookie, and a browser without a sign-in can change it. Now the name of the folder is random. Affected: v0.3.1 to v0.39.12.
+  - With a changed cookie, a browser could make core remove any folder that the app can write to. This affects each app with an upload field in Volume mode, which is the default, also if the field has `Dir`. An app with `WithWebSocketDisabled` is safe from this.
+  - Core could also write an uploaded file into a different folder. This affects apps with an upload field in Volume, Direct or Preview mode. An app whose fields are all Proxied or have `Dir` is safe from this.
+- **A form post leaves no file below `.uploads/.tmp`.** Core wrote the files of a form there and removed them only when a WebSocket of the same session closed. In an app without a field in Volume mode, core never removed them. So a visitor could fill the disk of the server, also with an action that your app does not have. Affected: v0.3.1 to v0.6.0 and v0.8.16 to v0.39.12. This concerns apps with a field in Volume mode without `Dir`, or in Direct or Preview mode.
+  - Now core removes these files at the end of the request. **If your app uses `TempPath` later, for example in a goroutine or in a later action, you must change it.** Move the file in the action that gets it, or set `Dir`.
+  - A file that came over the WebSocket still stays until its connection closes. A tab that closes no longer removes the file of a form post that still runs.
+  - A file in a field with `Dir` still stays until your app removes it, also if no action of your app runs. Now core removes it only if core refuses the form, for example because your action guard does.
+  - Old files below `.uploads/.tmp` stay after the update. Remove them when no server with the old version runs.
+- **A form cannot fill the memory of the server.** In an app with a Proxied upload field or a field with `Dir`, core read all text fields and file names of a form. There was no limit for their sum. Now core refuses such a form with the status 413 if they have more than 42 MB together. Affected: v0.12.0 to v0.39.12.
+  - As before, core reads only the first 1 MB of each text field there, so a longer field counts as 1 MB. Other forms with files already have this limit from `net/http`.
+- **A large form leaves no file in the temporary folder of the system.** If the files of a form have more than 32 MB, `net/http` writes a file `multipart-*` into this folder. Nobody removed it if a router or middleware gave core a copy of the request, or if an action panicked. So a visitor could fill the disk of the server. Affected: v0.3.1 to v0.39.12.
+  - This affects apps behind `http.StripPrefix`, `http.MaxBytesHandler`, `http.TimeoutHandler`, or a router that calls `r.WithContext`, such as chi. It affects each other app if a visitor can make an action panic. An app without an upload field is affected too.
+  - Now core removes the file at the end of the request. If your middleware reads the form before core, it must call `r.MultipartForm.RemoveAll()` itself.
+- **A browser cannot give your app an address of its own as a Direct upload.** At the end of an upload without a WebSocket, core took any address from the browser as `ExternalRef`. An app that opens this address on its server could read an internal page for an attacker. Affected: v0.14.0 to v0.39.12.
+  - This affects each app with an upload field, in each mode, also if its pages use a WebSocket. The app is at risk if a completion action opens or shows `ExternalRef`.
+  - Now core takes only an address that it gave to this session, on this page, for this field and file name. The address is good for 24 hours. For any other address, the field gets an error. The client does not change.
+  - A page is the path of its URL. If the user goes to a different path during an upload without a WebSocket, core refuses the file at its end.
+  - Core also refuses the file if the session changes during the upload, for example at a sign-in. The same happens if the browser keeps no cookies.
+  - Core keeps these addresses in the `SessionStore`, also in an app without `lvt:"persist"` fields. Their keys begin with `lvt-direct-uploads:`. `Shutdown` waits for these writes, but not longer than its context.
+  - If you run several servers, they must share one store, or each session must stay on one server.
+  - A `SessionStore` of your own must take these keys and return `[]byte` values unchanged. If it does not, core refuses a Direct upload without a WebSocket.
+  - In the memory, one address takes about 370 bytes for up to 24 hours, and a browser without a cookie gets a new session for each start. If each visitor can start an upload, set `MaxEntries`.
+  - A session has room for 1,000 addresses. Without a WebSocket, one choice can have at most 1,000 files, also if `MaxEntries` is not set.
+  - The completion action gets the file type from the start of the upload. Core refuses a Direct upload with a file type of more than 255 characters.
+  - If a Direct upload without a WebSocket runs while you update core, the user must upload the file again.
+- **`WithActionGuard` also checks the start of an upload without a WebSocket.** Before, core answered such a start on a page whose guard refuses everything. For a Direct upload, this answer has a signed address that can write to your storage. Affected: v0.37.0 to v0.39.12.
+  - This affects each app with `WithActionGuard` and an upload field.
+  - The guard now sees the action `upload_start` over HTTP, as over a WebSocket. If your guard allows actions by name, allow `upload_start` for the visitors who can upload.
+
+## [v0.39.12] - 2026-12-25
+
+### Added
+
+- **`WithMaxMessageSize` sets the size limit of one message from a browser.** The default is 1 MiB. If an app sends larger messages, for example a long text in a form, set a higher limit.
+
+### Fixed
+
+- **A browser cannot fill the memory of the server with one large message.** Core read each WebSocket message and each JSON body whole, without a limit. Now it stops at the limit. The connection then ends with the code 1009, or the HTTP answer has the status 413. Chunks of an upload always fit.
+- **Many small uploads at once all succeed.** About 20 small files at the same time could fill the queue of the connection. Core then closed the connection, and the uploads were lost. Now an answer to the browser waits for room in the queue, for up to 5 seconds.
+
+### Changed
+
+- **An app that brings its own WebSocket library needs a `SetReadLimit` method on its connections.** Without it, the size limit does not work for that app, and core writes a warning to the log. gorilla/websocket has this method.
 
 ## [v0.39.11] - 2026-12-24
 

@@ -20,6 +20,24 @@ const maxEmptyProbeReads = 100
 // are small; this caps memory without affecting file streaming.
 const valuePartCap = 1 << 20 // 1 MB
 
+// allPartsCap bounds the memory for one form without the content of its files: the values
+// and the headers, which have the names of the fields and files. It is the limit of
+// ParseMultipartForm(MaxMemory). Each part also costs partOverhead, so that many empty
+// parts reach the limit too.
+const (
+	allPartsCap  = MaxMemory + 10<<20
+	partOverhead = 200
+)
+
+func headerSize(part *multipart.Part) (size int) {
+	for _, values := range part.Header {
+		for _, v := range values {
+			size += len(v)
+		}
+	}
+	return size
+}
+
 // StreamMultipart iterates a multipart/form-data body via r.MultipartReader()
 // WITHOUT calling ParseMultipartForm, so file bytes are never staged to disk by
 // the stdlib. Non-file parts are buffered into the returned values map (so the
@@ -48,6 +66,7 @@ func StreamMultipart(
 	}
 
 	values := make(map[string][]string)
+	room := allPartsCap
 	for {
 		part, err := mr.NextPart()
 		if errors.Is(err, io.EOF) {
@@ -57,12 +76,19 @@ func StreamMultipart(
 			return values, fmt.Errorf("failed to read multipart part: %w", err)
 		}
 
+		if room -= headerSize(part) + partOverhead; room < 0 {
+			return values, multipart.ErrMessageTooLarge
+		}
+
 		// Value part (no filename): buffer it for action-message reconstruction.
 		if part.FileName() == "" {
 			name := part.FormName()
 			b, readErr := io.ReadAll(io.LimitReader(part, valuePartCap))
 			if readErr != nil {
 				return values, fmt.Errorf("failed to read form value %q: %w", name, readErr)
+			}
+			if room -= len(b); room < 0 {
+				return values, multipart.ErrMessageTooLarge
 			}
 			values[name] = append(values[name], string(b))
 			continue

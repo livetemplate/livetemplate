@@ -4,7 +4,7 @@ M5a repairs faults of the released versions. Each repair is small and does not w
 
 ## State
 
-Done: the audit, and a second agent that tried to refute it (2026-12-25). The owner answered the questions and approved the plan (2026-12-25). Phases A to E are complete (2026-12-26). On 2026-12-26, other agents checked the same repairs on a branch of the released version. They found more faults, and this branch now has those repairs too. The last commits with code are `9f0a4e94` in core, `b8b0858` in client and `51785e5` in lvt, on the branches `m5`. The larger repair of file inputs moved to M5f. The owner agreed on 2026-12-25. Next: [M5b](m5b.md).
+Done: the audit, and a second agent that tried to refute it (2026-12-25). The owner answered the questions and approved the plan (2026-12-25). Phases A to E are complete (2026-12-26). On 2026-12-26, other agents checked the same repairs on a branch of the released version. They found more faults, and this branch now has those repairs too. In core, the whole branch `fix-upload-guard` up to `9121e1be` is merged into `m5`, so a later merge of `main` does not bring these changes again. The last commits with code are this merge in core, `b8b0858` in client and `51785e5` in lvt, on the branches `m5`. The larger repair of file inputs moved to M5f. The owner agreed on 2026-12-25. Next: [M5b](m5b.md).
 
 | Phase | What | Repos | Status |
 |---|---|---|---|
@@ -101,10 +101,24 @@ The owner's rule of 2026-12-25: a decision must be good for every customer of Li
      - Shutdown waits for these writes. Each one has 30 seconds, and at most 256 can wait
    - alternative: only a warning in the docs, and the repair in M5f | because: the warning then describes a fault that everyone still has
 12. The start of an upload over HTTP runs the action guard of the app, as over the WebSocket. The store keeps a hash of each address and not the name of the file. One session has room for 1,000 addresses.
-    - because: the attack got an address of the storage from an app whose guard refuses each action. It also made the server keep 179 MB with 200 requests. The hash makes this 1 KB for a file. There is still no limit over all sessions, and the docs name the guard as the way to limit it
+    - because: the attack got an address of the storage from an app whose guard refuses each action. It also made the server keep 179 MB with 200 requests. The hash makes this 1 KB for a file. There is still no limit over all sessions. One address takes about 370 bytes, and the docs name `MaxEntries` and the guard as the ways to limit it
     - Two servers that write at the same moment lose no address, because each file has its own key in the store
     - Over HTTP, the guard can read the query of the page at `upload_start`, as at the end of the upload
     - alternative: none considered
+13. Core leaves no file of a form post on the disk, and a browser cannot choose the folder. These repairs come from `fix-upload-guard`. The changelog has them in the text of that branch.
+    - Each WebSocket and each form post has its own folder below `.uploads/.tmp`, with a random name. Core removes it at the end of the connection or of the request
+      - because: the name came from the session cookie. With a changed cookie, a browser could make core remove a folder of a different program. A form with an unknown action also left its file for ever
+      - The price: without `Dir`, `TempPath` of a form post is good only until the end of the request. An app that uses it later must move the file in the action, or set `Dir`
+      - alternative: remove the files when the last WebSocket of the session closes, as before | because: a browser that opens no WebSocket then still fills the disk
+    - If core refuses a form, it leaves no file in `Dir`. Here this includes the action `__full__`, which only M4b has. If an action of the app runs, the file in `Dir` stays
+    - Core removes the file `multipart-*` that `net/http` writes for a form of more than 32 MB, also behind a router that copies the request
+    - The text fields and file names of a form can have 42 MB together, as in other forms with files. Before, an app with a Proxied field or a field with `Dir` had no limit
+14. These differences from `fix-upload-guard` stay when `main` comes into M5:
+    - A refused start over HTTP has the status 200 and one refused entry, and not 400 or 403 ([decision 7](#decisions)). `ErrNotFound` stays 404 on both branches
+    - The limit of 255 characters for a file type holds in each mode, and not only for Direct
+    - An empty file is refused alone
+    - Each JSON answer has `Cache-Control: no-store`
+    - The guard, `OnUpload` and the action get one copy of the request, and not a new one for each
 
 ## Files to modify
 
@@ -113,13 +127,14 @@ The owner's rule of 2026-12-25: a decision must be good for every customer of Li
 | client | `dom/event-delegation.ts`, `dom/link-interceptor.ts`, `dom/cancelled.ts` (new), `dom/hash-link.ts`, `dom/invoker-polyfill.ts`, `utils/rate-limit.ts`, `tests/cancelled.test.ts` (new), `tests/navigation.test.ts`, `CHANGELOG.md` | 2 to 5 |
 | core | `mount.go`, `direct_uploads.go` (new), `session_stores.go`, `internal/upload/registry.go`, `internal/upload/protocol.go`, `internal/send/message.go`, `CHANGELOG.md`, `docs/references/uploads.md`, `docs/references/client-attributes.md`, `docs/specifications/tree-update-specification.md` | 4, 6, 11, 12 |
 | core | `mount.go`, `internal/upload/protocol.go`, `upload_start_test.go` (new), `docs/references/uploads.md`, `docs/references/controller-pattern.md` | 7 |
+| core | `mount.go`, `template.go`, `direct_uploads.go`, `internal/upload/tempfile.go`, `internal/upload/streaming.go`, `form_folder_test.go` (new), `large_form_test.go` (new), `upload_folder_test.go` (new) | 12, 13 |
 | client | `upload/upload-handler.ts`, `dom/event-delegation.ts`, `livetemplate-client.ts`, `utils/chosen-files.ts` (new), `utils/node-key.ts`, `dom/form-methods.ts`, `tests/file-input.test.ts` (new), `tests/file-input-records.test.ts` (new), `tests/upload-files.test.ts` (new), `tests/upload-client.test.ts` (new) | 7 |
 | lvt | `e2e/file_input_test.go` (new) | 7 |
 | lvt | `pkg/ratelimit/`, `pkg/authz/`, `internal/generator/auth.go`, `internal/kits/system/multi/templates/app/main.go.tmpl`, the auth templates, the resource templates of two kits, `docs/guides/lvt-cli-guide.md` | 8 |
 | lvt | `components/tooltip/`, `components/rating/`, `components/tagsinput/` | 9 |
 | lvt | `internal/kits/system/{simple,single}/components/layout.tmpl` (deleted), their `kit.yaml`, `commands/gen.go`, the four resource templates of the kits, `internal/generator/templates/resource/handler.go.tmpl`, `testdata/golden/` | 10 |
 | lvt | `e2e/`: `TestBackShowsPage`, the answer No in three places, ten loads of the login page, the tooltip (all new) | 2, 6, 8, 9 |
-| docs | `content/reference/client-attributes.md`, `content/reference/uploads.md`, `content/guides/progressive-complexity.md` (the sentence about `saveDraft` is wrong) | 4, 5, 11 |
+| docs | `content/reference/client-attributes.md`, `content/reference/uploads.md`, `content/guides/progressive-complexity.md` (the sentence about `saveDraft` is wrong) | 4, 5, 11, 13 |
 
 ## Assumptions to verify before building
 
@@ -147,6 +162,10 @@ Phase B
 - [x] `TestDirectUploadsWithOneName`, `TestDirectUploadWithAStoreThatIsBehind` and `TestActionGuard_UploadReadsTheQuery` pass.
 - [x] `TestSocketDoesNotWaitForTheStore`, `TestPanicInTheStoreDoesNotStopTheServer` and `TestStartsThatWaitForTheStoreHaveALimit` pass.
 - [x] These tests fail before the change. The last one uses a function that is new.
+- [x] `TestSessionCookieCannotLeaveUploadFolder`: a changed cookie removes and writes no other folder. It fails before the merge.
+- [x] `TestFormFolder` and `TestFormFolderOfTheApp`: no file stays after the answer, an error, a panic, a refusal or a browser that goes away. A tab that closes does not remove the file of a form that still runs.
+- [x] `TestLargeFormLeavesNoFile`, `TestStreamedFormLimitsItsTextFields` and `TestStreamMultipart_LimitsTheNamesOfFiles` pass.
+- [x] `TestSlowStoreDoesNotHoldTheServer` and `TestDirectListIsNotParsed` pass.
 - [x] `upload-modes` in Chrome: all its tests pass with this core, with and without a WebSocket.
 
 Phase C
@@ -205,5 +224,6 @@ Phase E
 - jsdom does not hide a member of a form behind a field with the same name, and a browser does. So some tests of such names could not fail. In Chrome, a click in a form with a field named `parentElement` stopped the page for good. Tests of these names now run in Chrome.
 - With 100 selected files, a changed row takes up to 1 ms more. The client looks at each selected file before the update.
 - The same repairs for the released version had a second check, in which one agent attacked them and compared them with the release. It found faults that all suites of M5a had passed. The tests had a presigner that changes nothing, a store that answers at once, one handler, and one spelling of an email. So a test of a new limit or key now also asks: who else shares it, what can the app change, and what if it is slow?
+- A port by hand misses what it does not look for. The first port took one commit of `fix-upload-guard` and left the one with the most serious fault, because the task did not name it. A merge brings all commits, and git then knows it.
 - A generator writes new code next to old code of the same app. A change of a query or of a function that the old code has must also compile with the old form.
 - A second `lvt gen auth` stops with an error on this branch. So the repair of `main.go` from the branch of the released version is not needed here.

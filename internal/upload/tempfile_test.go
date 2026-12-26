@@ -56,7 +56,7 @@ func TestCreateTempFile(t *testing.T) {
 	}
 
 	// Verify path structure
-	expectedPath := filepath.Join(baseDir, "session-123", "avatar", "entry-1")
+	expectedPath := filepath.Join(mgr.sessionDir("session-123"), "avatar", "entry-1")
 	if path != expectedPath {
 		t.Errorf("Expected path %q, got %q", expectedPath, path)
 	}
@@ -209,7 +209,7 @@ func TestRemoveSession(t *testing.T) {
 	}
 
 	// Verify session directory is removed
-	sessionDir := filepath.Join(mgr.baseDir, "session-123")
+	sessionDir := mgr.sessionDir("session-123")
 	if _, err := os.Stat(sessionDir); !os.IsNotExist(err) {
 		t.Error("Expected session directory to be removed")
 	}
