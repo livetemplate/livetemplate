@@ -376,7 +376,7 @@ Redis-backed session store for distributed/multi-instance deployments.
 | `others` | The names and sizes of the other pages |
 | One for each other page | The JSON of its persist fields |
 
-**Rights in Redis:** a save runs a Lua script, so the user of the app needs the commands `EVALSHA` and `EVAL`. If Redis or a proxy refuses the script, a save reads the session and then writes it, and the log has a warning. This is slower. If two servers then save one session at the same moment, one change can get lost.
+**Rights in Redis:** a save runs a Lua script. The user of the app needs these commands: `EVALSHA`, `EVAL`, `HGET`, `HMGET`, `HGETALL`, `HSET`, `HSETNX`, `HDEL`, `GET`, `DEL`, `EXPIRE`, `MULTI`, `EXEC`, `SCAN` and `PING`. If Redis or a proxy refuses the script or one of its commands, a save reads the session and then writes it, and the log has a warning. This is slower. If two servers then save one session at the same moment, one change can get lost.
 
 **Configuration:**
 

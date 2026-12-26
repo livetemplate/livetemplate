@@ -164,7 +164,7 @@ The owner's rule of 2026-12-25: a decision must be good for every customer of Li
     - The script has one key, so it works in a Cluster and in a Ring. go-redis sends the hash of the script, and the text only if Redis does not know it
     - The script sets the TTL again, as each write did before. A write that changes no field keeps the stamp
     - If the answer gets lost and the script runs again, it finds its own stamp, writes nothing and gives success
-    - After an error of the script, the save reads and writes. If Redis refused the script and this way works, core sends no script for a minute. So a proxy or a user without the right to run scripts has the speed and the gap of the first part of this phase
+    - After an error of the script, the save reads and writes. If Redis refused the script or `HMGET` and this way works, core uses only the commands of the older version for a minute. So a proxy or a user without the right to run scripts has the speed and the gap of the first part of this phase
 11c. `MemorySessionStore` keeps the pages of a session apart, and joins them only for a `Get` of the app.
     - because: the copy of the other pages was most of the time of a save
 11d. A store of an app has only `Get` and `Set`. Its save keeps the read and the write.
@@ -370,8 +370,9 @@ The times below are the medians of a benchmark, in microseconds. Redis 7.4 ran i
 | HTTP with a change, Redis | 376, 479, 387 | 368, 537, 415 | 496, 655, 519 | 511, 1504, 606 |
 | HTTP without a change, Redis | 342, 228, 236 | 321, 223, 250 | 423, 286, 303 | 437, 470, 307 |
 
-- Two runs of the same version differ by up to 15%.
+- Two runs of the same version differ by up to 15%. The rows "only the save, Redis", "WebSocket" and "HTTP with a change, Redis" come from a second run. In the first run, the rate limit refused most messages of the WebSocket.
 - A small save in Redis still needs approximately 10 µs more than before the phase. This is the price of a Lua script: one that only compares and writes needs the same time. The time of the network does not change, because it is one call.
+- An action over HTTP with a small change in Redis also needs more than before the phase. A later test with 20 paths timed each call of 3,000 requests, four times. A request needed 13 µs more than the 293 µs of before, and the script was 8 µs of this.
 - If two tabs on two paths of one session click in turns, a save in Redis needs 119 µs in place of 84 µs. Each save then moves the page that was used last to its own field.
 - With a store of an app and 20 paths of 5 KB, a save needs 86 µs in place of 22 µs, because core reads the value first.
 
@@ -388,7 +389,7 @@ The times below are the medians of a benchmark, in microseconds. Redis 7.4 ran i
 - [x] A save is one call to Redis, also with 20 paths, after a load of a page and for a large state. An HTTP action needs two (`TestStoredFields_Calls`). A store of an app has a read and a write (`TestStoredFields_CallsOfAnAppStore`).
 - [x] Two servers that save one session at the same moment keep both changes (`TestStoredFields_TwoServers`, `TestStoredFields_ManyAtTheSameTime`).
 - [x] A lost answer stores a change one time (`TestStoredFields_LostAnswer`).
-- [x] If Redis refuses the script, each guarantee holds on one server (`TestStoredFields_NoScripts`, and `TestStoredFields_NoScriptsInRedis` with a real user without the right).
+- [x] If Redis refuses the script, each guarantee holds on one server (`TestStoredFields_NoScripts`, and `TestStoredFields_RefusedCommands` with users of a real Redis, one of them with only the rights that v0.39.12 needs).
 - [x] The script and `storedValue.put` give the same result for random saves, in miniredis and in a real Redis (`TestSwapScript`). It also runs through the clients for a Cluster and a Ring (`TestStoredFields_ClusterAndRing`).
 - [x] A type of an app that contains a store of core gets each `Get` and `Set` (`TestStoredFields_StoreInAStore`).
 - [x] A value that an older version wrote in the meantime counts, and v0.39.12 read and changed a session of this version in a real Redis (`TestStoredFields_OldVersionInRedis`).

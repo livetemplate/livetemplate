@@ -318,7 +318,7 @@ type RedisSessionStore struct {
 	refreshCache sync.Map       // Debounce map to avoid duplicate refreshes
 	wg           sync.WaitGroup // Wait group for worker goroutine
 
-	noScriptsUntil atomic.Int64 // Unix time in nanoseconds, see savedWithout
+	plainUntil atomic.Int64 // Unix time in nanoseconds, see workedPlain
 }
 
 // RedisSessionStoreOption configures RedisSessionStore

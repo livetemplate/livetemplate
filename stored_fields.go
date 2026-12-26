@@ -316,6 +316,7 @@ func (v *storedValue) put(page storedPage, now time.Time) {
 		}
 		v.others = others
 	}
+	v.otherForm = v.otherForm && v.id != "" // the only page of such a value is gone
 	v.storedPage, v.none, v.used = page, false, now.Unix()
 }
 
@@ -447,6 +448,13 @@ func (k *knownFields) limitKept() {
 	}
 	if k.stamp == 0 || size > maxKeptFields {
 		k.kept, k.stamp = nil, 0
+	}
+}
+
+// findPage looks for the page of a tab that had none. It can have fields in the meantime.
+func (k *knownFields) findPage(v *storedValue) {
+	if k.id == "" && v.id != "" {
+		_, k.id, _ = v.choose(k.own, readByOther)
 	}
 }
 
@@ -640,64 +648,74 @@ func (h *liveHandler) writeFields(ctx context.Context, groupID string, known *kn
 		}
 	}()
 
-	var swap pageSwap
-	memory, _ := h.config.SessionStore.(*MemorySessionStore)
-	redis, _ := h.config.SessionStore.(*RedisSessionStore)
-	if memory != nil {
-		swap = memory.swapPage
-	} else {
-		defer lockGroup(groupID)()
-		if redis != nil && redis.takesScripts() {
-			swap = redis.swapPage
-		}
-	}
-	findPage := func(v *storedValue) { // a page can have the fields in the meantime
-		if next.id == "" && v.id != "" {
-			_, next.id, _ = v.choose(next.own, readByOther)
-		}
-	}
-	if swap != nil && next.id == "" {
-		if stored, err := h.getStored(ctx, groupID, next.own, false); err != nil {
-			return err
-		} else if v, err := asValue(stored, groupID); err == nil {
-			findPage(&v)
-		}
-	}
+	// save puts the fields into a value of the store.
 	var swapErr error
-	if swap != nil && next.id != "" {
-		page, swapErr = swapFields(ctx, swap, groupID, &next, fields, now)
-		if swapErr == nil || errors.Is(swapErr, errChangesAllTheTime) {
-			return swapErr
+	save := func(stored any) (v storedValue, taken bool) {
+		v, err := asValue(stored, groupID)
+		if err != nil {
+			v = storedValue{none: true} // no load can read it
 		}
+		next.findPage(&v)
+		var old storedPage
+		if next.id != "" {
+			old, _ = v.find(next.id)
+		}
+		if swapErr != nil && page.stamp != next.stamp && page.stamp == old.stamp {
+			return v, true // the store took the page, and its answer got lost
+		}
+		if old.stamp != next.stamp || old.fields == nil {
+			next.onto(old, fields.info)
+		}
+		page = next.page(fields)
+		v.put(page, now)
+		return v, false
 	}
 
+	if memory, ok := h.config.SessionStore.(*MemorySessionStore); ok {
+		if next.id != "" {
+			page, err = swapFields(ctx, memory.swapPage, groupID, &next, fields, now)
+			return err
+		}
+		memory.change(groupID, func(stored any) storedValue {
+			v, _ := save(stored)
+			return v
+		})
+		return nil
+	}
+
+	defer lockGroup(groupID)()
+	redis, _ := h.config.SessionStore.(*RedisSessionStore)
+	if redis != nil && !redis.plain() {
+		if next.id == "" {
+			stored, err := h.getStored(ctx, groupID, next.own, false)
+			if err != nil {
+				return err
+			}
+			if v, err := asValue(stored, groupID); err == nil {
+				next.findPage(&v)
+			}
+		}
+		if next.id != "" {
+			page, swapErr = swapFields(ctx, redis.swapPage, groupID, &next, fields, now)
+			if swapErr == nil || errors.Is(swapErr, errChangesAllTheTime) {
+				return swapErr
+			}
+		}
+	}
 	stored, err := h.getStored(ctx, groupID, next.own, true)
 	if err != nil {
 		return err
 	}
-	v, err := asValue(stored, groupID)
-	if err != nil {
-		v = storedValue{none: true} // no load can read it
+	v, taken := save(stored)
+	if taken {
+		return nil
 	}
-	findPage(&v)
-	var old storedPage
-	if next.id != "" {
-		old, _ = v.find(next.id)
-	}
-	if swapErr != nil && page.stamp != next.stamp && page.stamp == old.stamp {
-		return nil // the store took the page, and its answer got lost
-	}
-	if old.stamp != next.stamp || old.fields == nil {
-		next.onto(old, fields.info)
-	}
-	page = next.page(fields)
-	v.put(page, now)
 	if redis == nil || page.id == "" {
 		return h.storeSet(ctx, groupID, v.bytes())
 	}
 	err = called("SessionStore.Set", func() error { return redis.setValue(ctx, groupID, v) })
-	if err == nil {
-		redis.savedWithout(swapErr)
+	if err == nil && swapErr != nil {
+		redis.workedPlain(swapErr)
 	}
 	return err
 }

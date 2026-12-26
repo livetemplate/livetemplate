@@ -141,6 +141,14 @@ func (s *MemorySessionStore) swapPage(_ context.Context, groupID string, base ui
 	return found, result, nil
 }
 
+// change writes what do makes of the stored value.
+func (s *MemorySessionStore) change(groupID string, do func(stored any) storedValue) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.groups[groupID] = do(s.groups[groupID])
+	s.lastAccess[groupID] = time.Now()
+}
+
 // ---- RedisSessionStore
 
 // The hash of a session in Redis:
@@ -163,8 +171,8 @@ const (
 	// each byte of a text that it gets, and is then slower than one more command.
 	largeState = 2 << 10
 
-	// scriptPause is how long a store sends no script after Redis refused one.
-	scriptPause = time.Minute
+	// plainPause is how long a store sends no script after Redis refused a command.
+	plainPause = time.Minute
 )
 
 // swapScript is a pageSwap. It does the same as storedValue.put. It never writes a large
@@ -243,8 +251,8 @@ if meta:sub(1, #base) ~= base then
   end
 end
 if state == '' then
+  redis.call('HDEL', key, 'state') -- first, because a user can have no right to do this
   redis.call('HSET', key, '_meta', ARGV[2])
-  redis.call('HDEL', key, 'state')
 else
   redis.call('HSET', key, '_meta', ARGV[2], 'state', state)
 end
@@ -308,38 +316,38 @@ func (s *RedisSessionStore) swapPage(ctx context.Context, groupID string, base u
 	return found, swapRefused, errOtherForm
 }
 
-// takesScripts is false for some time after Redis refused a script.
-func (s *RedisSessionStore) takesScripts() bool {
-	return time.Now().UnixNano() >= s.noScriptsUntil.Load()
+// plain is true for some time after Redis refused a command. The store then uses only the
+// commands that core used before it had scripts.
+func (s *RedisSessionStore) plain() bool {
+	return time.Now().UnixNano() < s.plainUntil.Load()
 }
 
-// savedWithout is called after a save worked without the script, which gave err. A server or
-// a proxy can forbid scripts. An error in the script or on the network says nothing about
-// the next one.
-func (s *RedisSessionStore) savedWithout(err error) {
+// workedPlain is called after a command gave err and the plain way worked. A server or a
+// proxy can forbid scripts, and a user can have a list of permitted commands. An error in
+// the script or on the network says nothing about the next one.
+func (s *RedisSessionStore) workedPlain(err error) {
 	var refusal redis.Error
-	if errors.As(err, &refusal) && !strings.Contains(err.Error(), "user_script") && !strings.Contains(err.Error(), "WRONGTYPE") {
-		slog.Warn("Redis refused a script. So each save now reads and writes, and two servers that save one session at the same moment can lose a change",
-			slog.String("component", "redis_session_store"),
-			slog.Any("error", err))
-		s.noScriptsUntil.Store(time.Now().Add(scriptPause).UnixNano())
+	if !errors.As(err, &refusal) || strings.Contains(err.Error(), "WRONGTYPE") {
+		return
 	}
+	// Redis 7 and Redis 6 say so when the user has no right to a command in the script.
+	noRight := strings.Contains(err.Error(), "ACL failure") || strings.Contains(err.Error(), "can't run this command")
+	if strings.Contains(err.Error(), "user_script") && !noRight {
+		return
+	}
+	slog.Warn("Redis refused a command. So each save now reads and writes, and two servers that save one session at the same moment can lose a change",
+		slog.String("component", "redis_session_store"),
+		slog.Any("error", err))
+	s.plainUntil.Store(time.Now().Add(plainPause).UnixNano())
 }
 
 // getPage returns the value of a session with the fields of the page that was used last and
 // of the page own. It returns nil after an error, as Get does.
 func (s *RedisSessionStore) getPage(ctx context.Context, groupID, own string) any {
-	names := []string{metaField, stateField, othersField, own}
-	values, err := s.client.HMGet(ctx, sessionKeyPrefix+groupID, names...).Result()
+	hash, err := s.getPageHash(ctx, groupID, own)
 	if err != nil {
 		s.warnFailedRead(groupID, err)
 		return nil
-	}
-	hash := make(map[string]string, len(names))
-	for i, value := range values {
-		if text, ok := value.(string); ok {
-			hash[names[i]] = text
-		}
 	}
 	if strings.HasPrefix(hash[metaField], metaPage+own) {
 		delete(hash, othersField) // a load needs no other page
@@ -349,6 +357,28 @@ func (s *RedisSessionStore) getPage(ctx context.Context, groupID, own string) an
 		s.queueTTLRefresh(groupID)
 	}
 	return value
+}
+
+func (s *RedisSessionStore) getPageHash(ctx context.Context, groupID, own string) (hash map[string]string, err error) {
+	if s.plain() {
+		return s.client.HGetAll(ctx, sessionKeyPrefix+groupID).Result()
+	}
+	names := []string{metaField, stateField, othersField, own}
+	values, err := s.client.HMGet(ctx, sessionKeyPrefix+groupID, names...).Result()
+	var refusal redis.Error
+	if errors.As(err, &refusal) {
+		if hash, plainErr := s.client.HGetAll(ctx, sessionKeyPrefix+groupID).Result(); plainErr == nil {
+			s.workedPlain(err)
+			return hash, nil
+		}
+	}
+	hash = make(map[string]string, len(names))
+	for i, value := range values {
+		if text, ok := value.(string); ok {
+			hash[names[i]] = text
+		}
+	}
+	return hash, err
 }
 
 // setValue writes all pages, without a look at what is there.

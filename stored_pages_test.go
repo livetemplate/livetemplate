@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -356,7 +357,7 @@ func TestStoredFields_LostAnswer(t *testing.T) {
 				if got.Saved != 3 || len(got.Tags) != 1 || got.Note != a.connSt.state.(storedState).Note {
 					t.Errorf("one change is lost: %+v", got)
 				}
-				if store.takesScripts() == false {
+				if store.plain() {
 					t.Error("a fault of the network stops the scripts")
 				}
 			})
@@ -388,7 +389,7 @@ func TestStoredFields_NoScripts(t *testing.T) {
 			}
 
 			hook.refuse.Store(false)
-			store.noScriptsUntil.Store(0) // a minute later
+			store.plainUntil.Store(0) // a minute later
 			calls := hook.calls.Load()
 			a.change(t, func(s *storedState) { s.Saved = 5 }) // Redis does not know the script yet, and the page changed
 			if got := hook.calls.Load() - calls; got != 3 {
@@ -596,6 +597,41 @@ func TestStoredFields_Kept(t *testing.T) {
 	})
 }
 
+// A form can save before any page has fields, beside other forms and beside a page load.
+func TestStoredFields_FormsWithoutAPage(t *testing.T) {
+	withEachStore(t, func(t *testing.T, store SessionStore) {
+		srv := storedServer(t, store)
+		h := srv.Config.Handler.(*liveHandler)
+		for range 200 {
+			store.Delete(t.Context(), "g1")
+			_, known, _, err := h.loadFields(t.Context(), "g1", "/page/save", readByOther)
+			if err != nil {
+				t.Fatal(err)
+			}
+			page, form := known, known
+			page.own = pageID(h.config.Template.name, "/page")
+			page.id, page.loaded = page.own, true
+			var wg sync.WaitGroup
+			for _, tab := range []*connState{
+				{state: storedState{Note: "page"}, known: page},
+				{state: storedState{Note: "form"}, known: form},
+			} {
+				tab.groupID = "g1"
+				wg.Go(func() {
+					if !h.saveFields(t.Context(), tab) {
+						t.Error("the save failed")
+					}
+				})
+			}
+			wg.Wait()
+			v, err := asValue(store.Get(t.Context(), "g1"), "g1")
+			if err != nil || v.id != page.id {
+				t.Fatalf("the page load is lost: %s", v.bytes())
+			}
+		}
+	})
+}
+
 // A form with a different address than its page can come before the page has fields.
 func TestStoredFields_PageInTheMeantime(t *testing.T) {
 	withEachStore(t, func(t *testing.T, store SessionStore) {
@@ -733,33 +769,52 @@ func TestStoredFields_ClusterAndRing(t *testing.T) {
 			if got := loadTab(t, srv, "/b").connSt.state.(storedState).Note; len(got) != 2+largeState {
 				t.Errorf("/b has %d bytes", len(got))
 			}
-			if hook.tried.Load() == 0 || !store.takesScripts() {
+			if hook.tried.Load() == 0 || store.plain() {
 				t.Error("the script did not run")
 			}
 		})
 	}
 }
 
-// A user without the right to run scripts, on a real server.
-func TestStoredFields_NoScriptsInRedis(t *testing.T) {
+// Users of a real server without the right to a command that older versions did not need.
+func TestStoredFields_RefusedCommands(t *testing.T) {
 	testutil.SkipIfNoDocker(t)
 	admin := testutil.GetTestRedisClient(t)
-	if err := admin.Do(t.Context(), "ACL", "SETUSER", "noscripts", "on", ">pw", "~*", "+@all", "-@scripting").Err(); err != nil {
-		t.Fatal(err)
-	}
-	options := *admin.(*redis.Client).Options()
-	options.Username, options.Password = "noscripts", "pw"
-	store := NewRedisSessionStore(redis.NewClient(&options), WithRetryDelay(time.Millisecond))
-	defer func() { _ = store.Close() }()
-	srv := storedServer(t, store)
-	openPage(t, srv.URL)
-	for _, note := range []string{"x", strings.Repeat("y", largeState)} {
-		store.noScriptsUntil.Store(0)
-		sendForm(t, srv.URL, "setNote", "note", note)
-		wantPage(t, openPage(t, srv.URL), "saved-10 note-"+note+" tags-0 text-")
-		if store.takesScripts() {
-			t.Error("the store sends the next script at once")
-		}
+	for name, rights := range map[string][]any{
+		"scripts": {"+@all", "-@scripting"},
+		"hmget":   {"+@all", "-hmget"},
+		"hsetnx":  {"+@all", "-hsetnx"},
+		"hdel":    {"+@all", "-hdel"},
+		"v0.39":   {"-@all", "+@connection", "+get", "+hgetall", "+del", "+hset", "+expire", "+multi", "+exec", "+scan"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			user := append([]any{"ACL", "SETUSER", "u" + name, "reset", "on", ">pw", "~*"}, rights...)
+			if err := admin.Do(t.Context(), user...).Err(); err != nil {
+				t.Fatal(err)
+			}
+			options := *admin.(*redis.Client).Options()
+			options.Username, options.Password = "u"+name, "pw"
+			store := NewRedisSessionStore(redis.NewClient(&options), WithRetryDelay(time.Millisecond))
+			defer func() { _ = store.Close() }()
+			store.Delete(t.Context(), "g1")
+			srv := storedServer(t, store)
+			openPage(t, srv.URL+"/other")
+			sendForm(t, srv.URL+"/other", "setNote", "note", "o")
+			openPage(t, srv.URL)
+			refused := false
+			for _, note := range []string{"x", strings.Repeat("y", largeState), strings.Repeat("z", largeState)} {
+				store.plainUntil.Store(0)
+				sendForm(t, srv.URL, "setNote", "note", note)
+				refused = refused || store.plain()
+				store.plainUntil.Store(0)
+				wantPage(t, openPage(t, srv.URL), "saved-10 note-"+note+" tags-0 text-")
+				refused = refused || store.plain()
+			}
+			if !refused {
+				t.Error("the store sends the refused command again at once")
+			}
+			wantPage(t, openPage(t, srv.URL+"/other"), "saved-10 note-o tags-0 text-")
+		})
 	}
 }
 
