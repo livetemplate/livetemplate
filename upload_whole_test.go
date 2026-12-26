@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -427,6 +428,19 @@ func TestTooManyFilesGetOneAnswer(t *testing.T) {
 				t.Fatal(err)
 			}
 			want("WebSocket", string(u.wait(`"entries"`)))
+		}
+	}
+}
+
+// A field without a limit of its own takes maxDirectFiles in one message over HTTP.
+func TestDirectStartTakesTheMostFiles(t *testing.T) {
+	url := addressServer(t).URL
+	p := newPerson(t, url)
+	for count, valid := range map[int]int{maxDirectFiles: maxDirectFiles, maxDirectFiles + 1: 0} {
+		files := strings.Join(slices.Repeat([]string{`{"name":"a","type":"","size":1}`}, count), ",")
+		answer := p.post(url, "start", `{"action":"upload_start","upload_name":"doc","files":[`+files+`]}`)
+		if got := strings.Count(answer, `"valid":true`); got != valid {
+			t.Errorf("%d files: %d got an address, want %d: %.300s", count, got, valid, answer)
 		}
 	}
 }

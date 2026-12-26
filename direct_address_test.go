@@ -64,13 +64,18 @@ func (uniqueAddress) Presign(e *UploadEntry) (UploadMeta, error) {
 
 func addressServer(t *testing.T, opts ...Option) *httptest.Server {
 	t.Helper()
+	return namedAddressServer(t, "address", opts...)
+}
+
+func namedAddressServer(t *testing.T, name string, opts ...Option) *httptest.Server {
+	t.Helper()
 	direct := UploadConfig{Mode: UploadModeDirect, External: uniqueAddress{}, MaxFileSize: 100}
 	opts = append([]Option{
 		WithUpload("doc", direct), WithUpload("photo", direct),
 		WithUpload("scan", UploadConfig{MaxFileSize: 100}), WithUpload("pass", UploadConfig{Mode: UploadModeProxied}),
 		WithParseText(`<p>{{.Got}}</p><i>{{.lvt.Error "doc"}}</i><b>{{.lvt.UploadError "doc"}}</b><ul>{{range .lvt.Uploads "doc"}}<li>{{.ExternalRef}}</li>{{end}}</ul>`),
 	}, opts...)
-	srv := httptest.NewServer(Must(New("address", opts...)).Handle(addressController{}, AsState(&addressState{})))
+	srv := httptest.NewServer(Must(New(name, opts...)).Handle(addressController{}, AsState(&addressState{})))
 	t.Cleanup(srv.Close)
 	return srv
 }
@@ -279,6 +284,18 @@ func TestDirectAddressStaysOnItsPage(t *testing.T) {
 			wantAccepted(t, p.complete(second.URL+"/pub/?tab=2&x=", "doc", address), address)
 		})
 	}
+}
+
+// Two hosts can have different handlers at one path.
+func TestDirectAddressStaysAtItsTemplate(t *testing.T) {
+	memory := NewMemorySessionStore()
+	t.Cleanup(memory.Close)
+	shared := WithSessionStore(memory)
+	public, admin := namedAddressServer(t, "public", shared).URL, namedAddressServer(t, "admin", shared).URL
+	p := newPerson(t, public)
+	address := p.docAddress(public)
+	wantRefused(t, p.complete(admin, "doc", address), address)
+	wantAccepted(t, p.complete(public, "doc", address), address)
 }
 
 // A presigner can change the entry, for example to use its own id.
