@@ -69,7 +69,11 @@ func (c *TodoController) Delete(state TodoState, ctx *livetemplate.Context) (Tod
 - The error is automatically sent to the client
 - Template re-renders with error data available
 - Form lifecycle events fire (`lvt:error`)
-- State changes are not persisted
+- Core drops the state that the method returned, and saves nothing
+- Nothing that the method asked for happens: no `Publish`, no `Async` and no `Stream`. A stream that already runs goes on
+- `ctx.SetFlash`, `ctx.ResetField`, `ctx.Subscribe` and `Session.TriggerAction` still work
+
+A map or a slice that the method changed in place stays changed, because the old state has the same map. The page shows this change, and the next action that works saves it. So if the method can still fail, copy the map first (`maps.Clone`, `slices.Clone`), or change it last.
 
 ### Panics
 
@@ -79,7 +83,7 @@ If the code of your app panics, core treats the call as one that returned an err
 - A panic in the template is an error of the page, and the user sees "An error occurred rendering the page. Please try again.".
 - After a panic in `Mount`, a new WebSocket closes. A panic in `OnConnect` or `OnDisconnect` is only in the log. After a panic of the guard, the action does not run.
 - An app that sends a form without JavaScript gets the page with the status 500.
-- A slice or a map that the action changed in place stays changed, as after an error. Core drops only the state that the action returns.
+- A slice or a map that the action changed in place stays changed, as after an error.
 - Middleware that reports panics does not see them. Read the server log instead.
 - In an HTTP request, `panic(http.ErrAbortHandler)` still ends the request without an answer. On a WebSocket, it is a panic like all others.
 

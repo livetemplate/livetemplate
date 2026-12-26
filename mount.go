@@ -1301,7 +1301,11 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 		connState: connSt, h: h, uploads: uploadRegistry,
 		userID: userID, path: r.URL.Path, opened: connectReq, request: r, w: w,
 	}
-	h.answerAction(&p, &turn{cause: causeAction, ctx: r.Context(), msg: msg, errs: fileErrors(refusedFile, httpUploadCompleteErrs), tr: tr})
+	cause := causeAction
+	if httpUploadCompleteAction != "" {
+		cause = causeUpload
+	}
+	h.answerAction(&p, &turn{cause: cause, ctx: r.Context(), msg: msg, errs: fileErrors(refusedFile, httpUploadCompleteErrs), tr: tr})
 }
 
 // fileErrors gives the errors of the files of a request, by field. The action runs also with
@@ -2077,7 +2081,7 @@ func spawnAsyncWork(connection *session.Connection, cont asyncContinuation, answ
 				Result: result,
 				Err:    err,
 				Apply:  cont.apply,
-				Resets: (*[]string)(cont.resets),
+				From:   cont.from,
 			},
 		})
 	}()
@@ -2597,7 +2601,10 @@ func (h *liveHandler) streamProxiedPart(part *multipart.Part, uploadRegistry upl
 		entry:      entry,
 	}
 
-	if err := ctx.called("OnUpload", func() error { return streamer.OnUpload(up, ctx) }); err != nil {
+	err = ctx.called("OnUpload", func() error { return streamer.OnUpload(up, ctx) })
+	if err == nil {
+		dropWorkOfOnUpload(ctx)
+	} else {
 		// Preserve an app-targeted error (it may name a different field); surface
 		// everything else — including ErrUploadTooLarge and opaque backend errors
 		// — on this upload's field rather than as a general banner.
@@ -2619,6 +2626,20 @@ func (h *liveHandler) streamProxiedPart(part *multipart.Part, uploadRegistry upl
 	// The bytes have already been streamed to OnUpload, so a registry-lookup
 	// miss here is a real failure (an orphaned upload), surfaced as a field error.
 	return recordUploadEntry(uploadRegistry, field, entry)
+}
+
+// dropWorkOfOnUpload writes to the log that core does not do what OnUpload asked for.
+// OnUpload has no state, and the action comes after it.
+func dropWorkOfOnUpload(ctx *Context) {
+	drop := func(name string, n int) {
+		if n > 0 {
+			slog.Warn(name+" calls inside OnUpload are ignored",
+				slog.String("component", "upload_handler"), slog.Int("dropped", n))
+		}
+	}
+	drop("Publish", len(ctx.pendingTopicPublishes()))
+	drop("Async()", len(ctx.pendingAsyncOps()))
+	drop("Stream()", len(ctx.pendingStreamOps()))
 }
 
 // findUpload returns the upload of a field, or a field error.

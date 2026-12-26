@@ -70,8 +70,8 @@ var causes = [...]causeRules{
 		publish: true, tabSync: true, async: true, streams: true, unsent: replyUnsent},
 	causeLink: {name: "navigate", mounts: true, clears: clearsAll, schema: true, topicCheck: true, reply: true, errorShown: true,
 		publish: true, tabSync: true, streams: true, unsent: replyUnsent},
-	causeUpload: {name: "end of an upload", guard: true, clears: clearsOwn, reply: true, errorShown: true,
-		publish: true, tabSync: true, failed: "Upload action failed", unsent: logLine{slog.LevelWarn, "Failed to send tree update after upload"}},
+	causeUpload: {name: "end of an upload", guard: true, clears: clearsOwn, topicCheck: true, reply: true, errorShown: true,
+		publish: true, tabSync: true, async: true, streams: true, failed: "Upload action failed", unsent: logLine{slog.LevelWarn, "Failed to send tree update after upload"}},
 	causePush: {name: "push", clears: clearsAll, schema: true,
 		streams: true, failed: "Dispatched action failed", unsent: pushUnsent},
 	causeRemount: {name: "Remount", mounts: true, clears: clearsAll, schema: true, topicCheck: true,
@@ -195,19 +195,20 @@ func (p *livePage) runMethod(t *turn, res *outcome) {
 	}
 	if res.err = err; err != nil {
 		p.fail(t, res)
-		if res.silent {
-			return
-		}
 	} else {
 		p.keep(next)
 		ts.persist(t.ctx)
 	}
 	if t.done != nil {
-		res.resets = (*fieldResets)(t.done.Resets).take()
+		from, _ := t.done.From.(*contextShared)
+		res.resets = from.takeLate(err == nil)
 		return
 	}
 	res.resets, res.redirected = ctx.fieldResets().take(), ctx.didRedirect()
-	p.takeWork(t, ctx, res)
+	if err == nil { // after an error, nothing that the method asked for happens
+		p.takeWork(t, ctx, res)
+	}
+	ctx.shared.ended.Store(true)
 }
 
 // keep takes new data, which the browser does not show yet.
@@ -296,7 +297,7 @@ func (p *livePage) remount(ctx *Context, data map[string]interface{}, via string
 	if err == nil {
 		p.mountData = maps.Clone(data) // Mount may change ctx.Data() later
 	}
-	if dropped := ctx.pendingAsyncOps(); len(dropped) > 0 {
+	if dropped := ctx.pendingAsyncOps(); len(dropped) > 0 && err == nil {
 		slog.Warn("Async() calls in Mount are ignored (Async is only supported inside action handlers)",
 			slog.String("component", "live_handler"),
 			slog.String("via", via),
@@ -308,6 +309,9 @@ func (p *livePage) remount(ctx *Context, data map[string]interface{}, via string
 // fail keeps the old data. The error goes to the page or to the log.
 func (p *livePage) fail(t *turn, res *outcome) {
 	does := t.rules()
+	if p.page != nil {
+		p.page.behind = true // the method can have changed a map or a slice of the old data
+	}
 	isOptional := t.done == nil && errors.Is(res.err, ErrMethodNotFound)
 	if does.failed != "" && !isOptional && !isPanic(res.err) {
 		slog.Warn(does.failed, t.attrs(slog.String("group_id", p.groupID), slog.Any("error", res.err))...)
@@ -322,15 +326,15 @@ func (p *livePage) fail(t *turn, res *outcome) {
 		res.errs = errs
 	} else {
 		// The result of an Async also ends "Loading" with an error.
-		res.silent = t.done == nil
+		res.silent = t.cause != causeAsync
 	}
 }
 
 // takeWork publishes, and keeps the work of the method for start.
 func (p *livePage) takeWork(t *turn, ctx *Context, res *outcome) {
 	does := t.rules()
-	if pubs := ctx.pendingTopicPublishes(); len(pubs) == 0 || res.err != nil {
-		// Nothing to do: a method that fails publishes nothing.
+	if pubs := ctx.pendingTopicPublishes(); len(pubs) == 0 {
+		// Nothing to do.
 	} else if does.publish {
 		p.h.processTopicPublishes(p.conn, pubs)
 	} else {
@@ -348,22 +352,13 @@ func (p *livePage) takeWork(t *turn, ctx *Context, res *outcome) {
 	}
 	if does.async {
 		res.async = ops
-	} else if len(ops) > 0 && res.err == nil {
-		dropAsync(t, len(ops))
+	} else if len(ops) > 0 {
+		slog.Warn("Async() calls inside a dispatched action are ignored (Async is only supported inside action handlers)",
+			t.attrs(slog.Int("dropped", len(ops)))...)
 	}
 	if does.streams {
 		res.streams = ctx.pendingStreamOps()
 	}
-}
-
-func dropAsync(t *turn, n int) {
-	dropped := slog.Int("dropped", n)
-	if t.cause == causeUpload {
-		slog.Warn("Async() calls inside an upload handler are ignored (Async is only supported inside action handlers)",
-			slog.String("component", "upload_handler"), dropped)
-		return
-	}
-	slog.Warn("Async() calls inside a dispatched action are ignored (Async is only supported inside action handlers)", t.attrs(dropped)...)
 }
 
 // message makes the update of a turn.
@@ -371,6 +366,8 @@ func (p *livePage) message(t *turn, res *outcome) ([]byte, send.Cause, error) {
 	switch t.cause {
 	case causeAction, causeLink:
 		p.page.pending = len(res.async) > 0
+	case causeUpload:
+		p.page.pending = p.page.pending || len(res.async) > 0
 	case causeAsync:
 		p.page.pending = false
 	}

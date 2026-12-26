@@ -170,6 +170,9 @@ func (c *Context) Publish(topic, action string, data map[string]interface{}) err
 	if err := validatePublishAction(action); err != nil {
 		return err
 	}
+	if c.shared.isLate(latePublish) {
+		return nil
+	}
 	if len(c.topicPubs) >= MaxPublishesPerAction {
 		slog.Error("Publish cap reached, dropping",
 			slog.String("topic", topic),

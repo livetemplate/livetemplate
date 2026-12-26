@@ -139,6 +139,7 @@ func (s *socket) open(w http.ResponseWriter) bool {
 	// and all of this connection's streams end with its event loop.
 	s.atClose(func() { stopStreams(s.connSt) })
 	startStreams(s.connSt, s.connection, lifecycleCtx.pendingStreamOps())
+	lifecycleCtx.shared.ended.Store(true)
 	return true
 }
 
@@ -419,10 +420,14 @@ func (s *socket) mount() (*Context, bool) {
 	s.h.persistState(ctx, s.groupID, s.connSt.state)
 
 	// Call OnConnect lifecycle method
+	pubs, asyncs, streams := len(lifecycleCtx.topicPubs), len(lifecycleCtx.pendingAsync), len(lifecycleCtx.pendingStreams)
 	newState, err = callOnConnect(s.h.config.Controller, s.connSt.state, lifecycleCtx)
 	if err != nil {
 		logFailed(slog.LevelWarn, "OnConnect failed", err)
-		// Continue anyway - OnConnect errors are non-fatal
+		// The page goes on without OnConnect, and with nothing that it asked for.
+		lifecycleCtx.topicPubs = lifecycleCtx.topicPubs[:pubs]
+		lifecycleCtx.pendingAsync = lifecycleCtx.pendingAsync[:asyncs]
+		lifecycleCtx.pendingStreams = lifecycleCtx.pendingStreams[:streams]
 	} else {
 		s.connSt.state = newState
 	}

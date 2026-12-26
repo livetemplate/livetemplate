@@ -63,6 +63,7 @@ const (
 	logResultAsync     = "WARN Async() calls inside the result of an Async or a Stream are ignored"
 	logOnUploadPublish = "WARN Publish calls inside OnUpload are ignored"
 	logOnUploadAsync   = "WARN Async() calls inside OnUpload are ignored"
+	logOnUploadStream  = "WARN Stream() calls inside OnUpload are ignored"
 )
 
 // effects is all that one cause does.
@@ -969,7 +970,6 @@ const (
 	mountFailed   = "Failed to initialize application state"
 
 	logAsyncInPost   = "WARN Async() calls are ignored on HTTP POST (Async requires a WebSocket connection) action="
-	logAsyncInUpload = "WARN Async() calls inside an upload handler are ignored (Async is only supported inside action handlers)"
 	logAsyncInPush   = "WARN Async() calls inside a dispatched action are ignored (Async is only supported inside action handlers) action="
 	logAsyncInMount  = "WARN Async() calls in Mount are ignored (Async is only supported inside action handlers) via="
 	logPublishInPush = "ERROR Publish calls inside a dispatched action are ignored (prevents broadcast storms) action="
@@ -1108,18 +1108,14 @@ func eachCause() []cause {
 			log:    []string{changesInPhaseB("", logUnknownAction)},
 		}},
 
-		// An action that fails. Today its Async and its Stream start on a
-		// WebSocket, and its Publish does not go.
+		// An action that fails. Nothing that it asked for happens.
 		{rule: "m7 r5", name: "action with an error", over: "socket", before: showErrors, do: onSocket(action("break")), want: effects{
 			ran:    []string{"guard break", "Break", "form schema"},
-			page:   changesInPhaseB("count=0 stored=0 synced=0 text= async event loading=false photo=no photo flash=try again", firstValues+" photo=no photo flash=try again"),
+			page:   firstValues + " photo=no photo flash=try again",
 			errors: "photo: no photo",
 			this: []string{
-				changesInPhaseB(`reply to "break" (n=7): {photo: no photo} loading=true name= photo=no photo flash=try again`, `reply to "break" (n=7): {photo: no photo} name= photo=no photo flash=try again`),
-				changesInPhaseB("push (n=7): text= async loading=false", ""),
-				changesInPhaseB("push: text= async event", ""),
+				`reply to "break" (n=7): {photo: no photo} name= photo=no photo flash=try again`,
 			},
-			saved: []string{changesInPhaseB("stored=0 synced=0", ""), changesInPhaseB("stored=0 synced=0", "")},
 		}},
 		{rule: "m7 r5", name: "action with an error", over: "HTTP", do: overHTTP(action("break")), want: effects{
 			ran:    []string{mountOfPost, "guard break", "Break", "form schema"},
@@ -1127,14 +1123,12 @@ func eachCause() []cause {
 			errors: "photo: no photo",
 			answer: jsonReply,
 			this:   []string{`reply to "break": {photo: no photo} full page`},
-			log:    []string{changesInPhaseB(logAsyncInPost+"break", "")},
 		}},
 		{rule: "m7 r5", name: "action with an error", over: "form", do: asForm("break"), want: effects{
 			ran:    []string{mountOfPost, "guard break", "Break", "form schema"},
 			page:   firstValues + " photo=no photo flash=try again",
 			answer: htmlPage,
 			this:   []string{"HTML"},
-			log:    []string{changesInPhaseB(logAsyncInPost+"break", "")},
 		}},
 		{rule: "m7 r5", name: "panic", over: "socket", before: showErrors, do: onSocket(action("boom")), want: effects{
 			ran:    []string{"guard boom", "Boom"},
@@ -1380,7 +1374,7 @@ func eachCause() []cause {
 			ran:    []string{mountOfPost, "guard break", "Break", "form schema"},
 			answer: "500" + plainText,
 			this:   []string{pageErrorText},
-			log:    []string{"ERROR Template execution failed " + templateError, changesInPhaseB(logAsyncInPost+"break", "")},
+			log:    []string{"ERROR Template execution failed " + templateError},
 		}},
 
 		// The server refuses the start of an upload. The page shows the reason at the
@@ -1452,6 +1446,7 @@ func eachCause() []cause {
 			answer: "400" + noStore + plainText,
 			this:   []string{`failed to read form value "lvt-action": unexpected EOF`},
 			other:  []string{"upload_progress"},
+			log:    []string{logOnUploadAsync, logOnUploadPublish, logOnUploadStream},
 		}},
 		{rule: "m3", name: "form that did not arrive whole", over: "form", do: withHalfAFile("text/html"), want: effects{
 			ran:    []string{mountOfPost, "guard upload"},
@@ -1465,25 +1460,24 @@ func eachCause() []cause {
 			answer: jsonReply,
 			this:   []string{`reply to "submit": full page`},
 			other:  []string{"upload_progress"},
-			log:    []string{changesInPhaseB("", logOnUploadAsync), changesInPhaseB("", logOnUploadPublish)},
+			log:    []string{logOnUploadAsync, logOnUploadPublish, logOnUploadStream},
 		}},
 
 		// The end of an upload. The error of the form stays.
 		{rule: "m5 r6", name: "end of an upload", over: "socket", before: startSocketUpload("photo"), do: endSocketUpload, want: effects{
 			ran:    []string{"guard upload_photo_complete", "UploadPhotoComplete"},
-			page:   changesInPhaseB("count=1 stored=1 synced=1 text=1 photo loading=false name=too short", "count=1 stored=1 synced=1 text=1 photo async event loading=false name=too short"),
+			page:   "count=1 stored=1 synced=1 text=1 photo async event loading=false name=too short",
 			errors: "name: too short",
 			this: []string{
-				changesInPhaseB(`reply to "upload_photo_complete" (n=7): count=1 stored=1 synced=1 text=1 photo photo=`, `reply to "upload_photo_complete" (n=7): count=1 stored=1 synced=1 text=1 photo loading=true photo=`),
-				changesInPhaseB("", "push (n=7): text=1 photo async loading=false"),
-				changesInPhaseB("", "push: text=1 photo async event"),
+				`reply to "upload_photo_complete" (n=7): count=1 stored=1 synced=1 text=1 photo loading=true photo=`,
+				"push (n=7): text=1 photo async loading=false",
+				"push: text=1 photo async event",
 			},
 			other: []string{"push: synced=1", "push: text=heard"},
-			saved: []string{"stored=1 synced=1", "stored=0 synced=1", changesInPhaseB("", "stored=1 synced=1"), changesInPhaseB("", "stored=1 synced=1")},
-			log:   []string{changesInPhaseB(logAsyncInUpload, "")},
+			saved: []string{"stored=1 synced=1", "stored=0 synced=1", "stored=1 synced=1", "stored=1 synced=1"},
 		}},
 		{rule: "m5 r6", name: "end of an upload", over: "HTTP", before: startHTTPUpload("photo"), do: endHTTPUpload, want: effects{
-			ran:    []string{mountOfPost, "guard upload_photo_complete", "UploadPhotoComplete", changesInPhaseB("form schema", "")},
+			ran:    []string{mountOfPost, "guard upload_photo_complete", "UploadPhotoComplete"},
 			page:   "count=1 stored=1 synced=1 text=1 photo loading=false",
 			answer: jsonReply,
 			this:   []string{`reply to "upload_photo_complete": full page`},
@@ -1510,12 +1504,12 @@ func eachCause() []cause {
 			log:    []string{"WARN Upload action failed action=upload_broken_complete error=photo: no photo"},
 		}},
 		{rule: "m5 r5", name: "end of an upload with an error", over: "HTTP", before: startHTTPUpload("broken"), do: endHTTPUpload, want: effects{
-			ran:    []string{mountOfPost, "guard upload_broken_complete", "Break", changesInPhaseB("form schema", "")},
+			ran:    []string{mountOfPost, "guard upload_broken_complete", "Break"},
 			page:   firstValues + " photo=no photo flash=try again",
 			errors: "photo: no photo",
 			answer: jsonReply,
 			this:   []string{`reply to "upload_broken_complete": {photo: no photo} full page`},
-			log:    []string{changesInPhaseB(logAsyncInPost+"upload_broken_complete", "")},
+			log:    []string{"WARN Upload action failed action=upload_broken_complete error=photo: no photo"},
 		}},
 
 		// A push. The errors of the page go away today, also if the page gets no
@@ -1573,7 +1567,7 @@ func eachCause() []cause {
 			this:   []string{changesInPhaseB("push (n=5): count=1 stored=1 synced=1 text=result", "push (n=5): count=1 stored=1 synced=1 text=result loading=false")},
 			other:  []string{"push: synced=1"},
 			saved:  []string{"stored=1 synced=1"},
-			log:    []string{changesInPhaseB("", logResultAsync), changesInPhaseB("", logResultPublish)},
+			log:    []string{logResultAsync, logResultPublish},
 		}},
 		{rule: "r5", name: "Async result with an error", over: "socket", before: loading("async", "error"), do: nothingMore, want: effects{
 			page:   changesInPhaseB(firstValues+shownErrors, firstValues+shownErrors+" general=no result"),
@@ -1608,12 +1602,11 @@ func eachCause() []cause {
 			this:   []string{"push: count=1 stored=1 synced=1 text=result"},
 			other:  []string{"push: synced=1"},
 			saved:  []string{"stored=1 synced=1"},
-			log:    []string{changesInPhaseB("", logResultAsync), changesInPhaseB("", logResultPublish)},
+			log:    []string{logResultAsync, logResultPublish},
 		}},
 		{rule: "r5", name: "event of a stream with an error", over: "socket", before: loading("stream", "error"), do: nothingMore, want: effects{
 			page:   firstValues + shownErrors,
 			errors: errorList,
-			this:   []string{changesInPhaseB("push:", "")},
 			log:    []string{`WARN Stream apply failed error=stream "events": no result`},
 		}},
 		{rule: "r6", name: "event of a stream with an error in the template", over: "socket", before: loading("stream", "spoil"), do: nothingMore, want: effects{

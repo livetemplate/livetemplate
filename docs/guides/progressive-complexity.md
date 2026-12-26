@@ -304,7 +304,7 @@ func Async[S any, R any](
 )
 ```
 
-**Scope:** `Async` is supported only inside **action handlers** (e.g. `Greet`, `Save`) that run on the per-connection WebSocket event loop. Calling it from `Mount()`, `OnConnect()`, dispatched actions, server-initiated actions, upload handlers, or HTTP POST handlers logs a warning and drops the operation — there is no event loop to re-enter. Those cases need the [manual two-action pattern](#escape-hatch-the-manual-two-action-pattern) below.
+**Scope:** `Async` works in an **action handler** (e.g. `Greet`, `Save`) and in the method for the end of an upload (`UploadPhotoComplete`), if a WebSocket brings the action. In `Mount()`, `OnConnect()`, `OnUpload()`, dispatched actions, server-initiated actions and HTTP POST handlers, core writes a warning to the log and does not start the work. Those cases need the [manual two-action pattern](#escape-hatch-the-manual-two-action-pattern) below.
 
 #### The default: `Async` + `{{.lvt.Pending}}`
 
@@ -386,7 +386,7 @@ See the [Async API reference](../references/api-reference.md#async) for the full
 
 Before `Async`, server-owned loading required two methods: one to set `Loading=true` and spawn the work, another to apply the result. You still need that shape when:
 
-- **the work starts where `Async` is illegal** — `Mount`, `OnConnect`, upload handlers, HTTP POST handlers (see *Scope* above);
+- **the work starts where `Async` is illegal** — `Mount`, `OnConnect`, `OnUpload`, HTTP POST handlers (see *Scope* above);
 - **the work reports progress repeatedly** rather than completing once. `Async` is one-shot — one `work`, one `apply` — so a ticker, a progress bar, or a streaming job still spawns a goroutine that calls `TriggerAction` per update;
 - **you are re-spawning in-flight work after a reconnect**, which by definition begins in `OnConnect`.
 

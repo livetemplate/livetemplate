@@ -3,13 +3,17 @@ package livetemplate
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"mime/multipart"
 	"net/http"
 	"slices"
+	"strings"
 	"testing"
 	"testing/synctest"
+	"time"
 
 	"github.com/livetemplate/livetemplate/internal/session"
 )
@@ -105,7 +109,7 @@ func TestContextOfEachCause(t *testing.T) {
 		}, []string{`Act action="act" kind=action schema dispatched q=new`}},
 		{"end of an upload", true, startSocketUpload("photo"), endSocketUpload, []string{`UploadPhotoComplete action="upload_photo_complete" kind=action uploads values own`}},
 		{"action over HTTP", false, nil, overHTTP(withQuery("act")), []string{post, `Act action="act" kind=action topics uploads schema HTTP inRequest trust values submitter=save q=new`}},
-		{"end of an upload over HTTP", false, startHTTPUpload("photo"), endHTTPUpload, []string{post, `UploadPhotoComplete action="upload_photo_complete" kind=action topics uploads schema HTTP inRequest trust values`}},
+		{"end of an upload over HTTP", false, startHTTPUpload("photo"), endHTTPUpload, []string{post, `UploadPhotoComplete action="upload_photo_complete" kind=action topics uploads HTTP inRequest trust values`}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
@@ -167,4 +171,159 @@ func TestActionErrorAtTheFieldOfARefusedFile(t *testing.T) {
 	if got := describe(w.Body.String()); got != `reply to "submit": {scan: from the action} full page` {
 		t.Error(got)
 	}
+}
+
+// bubble runs f with the pages of one browser. Their app is controller.
+func bubble(t *testing.T, controller any, state State, page string, f func(*causeBrowser), opts ...Option) {
+	synctest.Test(t, func(t *testing.T) {
+		app := &causeApp{stored: map[string]any{}}
+		old := slog.Default()
+		slog.SetDefault(slog.New(app))
+		defer slog.SetDefault(old)
+		b := &causeBrowser{T: t, app: app, sockets: causeSockets{}}
+		b.handler = Must(New("bubble", append([]Option{WithParseText(page), WithUpgrader(b.sockets), WithAuthenticator(app),
+			WithSessionStore(app), WithOpenTopics(), WithMessageRateLimit(0, 0)}, opts...)...)).Handle(controller, state)
+		f(b)
+		for _, s := range b.sockets {
+			_ = s.Close()
+		}
+		if err := b.handler.Shutdown(context.Background()); err != nil {
+			t.Error(err)
+		}
+	})
+}
+
+// gets waits for all work and checks the messages of the page "this". A message is its
+// tree as JSON, and an error {"_general":...} if it has one.
+func (b *causeBrowser) gets(what string, want ...string) {
+	b.Helper()
+	time.Sleep(time.Minute) // of the bubble
+	synctest.Wait()
+	var got []string
+	for _, m := range b.sockets["this"].take() {
+		var message struct {
+			Tree  json.RawMessage
+			Reset []string
+			Meta  struct{ Errors map[string]string }
+		}
+		if err := json.Unmarshal([]byte(m), &message); err != nil {
+			b.Fatal(err)
+		}
+		line := string(message.Tree)
+		if len(message.Reset) > 0 {
+			line += fmt.Sprint(" reset ", message.Reset)
+		}
+		if errs := listErrors(message.Meta.Errors); errs != "" {
+			line += " error " + errs
+		}
+		got = append(got, line)
+	}
+	if !slices.Equal(got, want) {
+		b.Errorf("%s:\n got %q\nwant %q", what, got, want)
+	}
+}
+
+type inPlaceState struct {
+	N     int            `lvt:"persist"`
+	Marks map[string]int `lvt:"persist"`
+	Text  string
+}
+
+type inPlaceApp struct{ events chan string }
+
+func (inPlaceApp) Mark(s inPlaceState, _ *Context) (inPlaceState, error) {
+	s.N, s.Marks["a"] = 9, 1
+	return s, errors.New("no right")
+}
+
+func (inPlaceApp) Add(s inPlaceState, _ *Context) (inPlaceState, error) {
+	s.N++
+	return s, nil
+}
+
+func (a inPlaceApp) Watch(s inPlaceState, ctx *Context) (inPlaceState, error) {
+	Stream(ctx, "news", func(context.Context) (<-chan string, error) { return a.events, nil }, func(s inPlaceState, event string) (inPlaceState, error) {
+		ctx.ResetField(event)
+		s.Text = event
+		if event == "bad" {
+			return s, errors.Join(ctx.Publish("all", "add", nil), errors.New("no news"))
+		}
+		return s, nil
+	})
+	return s, nil
+}
+
+const inPlacePage = `<p>{{.N}}</p><p>{{.Marks.a}}</p><p>{{.Text}}</p>`
+
+// The method failed, so core drops the data that it returned. A map that the method changed
+// in place is a part of the old data too. So this change stays, and the next save has it.
+func TestErrorAfterAChangeInPlace(t *testing.T) {
+	bubble(t, inPlaceApp{}, AsState(&inPlaceState{Marks: map[string]int{"a": 0}}), inPlacePage, func(b *causeBrowser) {
+		b.open("this")
+		b.sockets["this"].take()
+		b.app.forget()
+		stored := func() string { return string(b.app.stored["browser"].([]byte)) }
+		before := stored()
+		b.send("this", action("mark"))
+		b.gets("the error", `{"1":"1"} error _general: no right`)
+		if stored() != before {
+			t.Errorf("the store has %s after the error, want %s", stored(), before)
+		}
+		b.send("this", action("add"))
+		b.gets("the next action", `{"0":"1"}`)
+		if got := stored(); !strings.Contains(got, `"a":1`) || !strings.Contains(got, `:1,`) {
+			t.Errorf("the store has %s after the next action", got)
+		}
+	})
+}
+
+// An error of an action or of an event does not end a stream that already runs. What the
+// bad event asked for does not go out with a later one.
+func TestErrorDoesNotEndAStream(t *testing.T) {
+	a := inPlaceApp{}
+	bubble(t, &a, AsState(&inPlaceState{Marks: map[string]int{}}), inPlacePage, func(b *causeBrowser) {
+		a.events = make(chan string)
+		b.open("this")
+		b.sockets["this"].take()
+		b.send("this", action("watch"))
+		b.gets("the start", `{}`)
+		b.send("this", action("mark"))
+		b.gets("an error of an action", `{"1":"1"} error _general: no right`)
+		a.events <- "bad"
+		b.gets("an error of an event")
+		a.events <- "good"
+		b.gets("a good event", `{"2":"good"} reset [good]`)
+		if got := b.app.logged; !slices.Equal(got, []string{`WARN Stream apply failed error=stream "news": no news`}) {
+			t.Errorf("the log has %q", got)
+		}
+	})
+}
+
+type noConnectApp struct{ inPlaceApp }
+
+func (a noConnectApp) OnConnect(s inPlaceState, ctx *Context) (inPlaceState, error) {
+	s, _ = a.Watch(s, ctx)
+	return s, errors.Join(ctx.Publish("all", "add", nil), errors.New("no feed"))
+}
+
+func (a noConnectApp) Mount(s inPlaceState, ctx *Context) (inPlaceState, error) {
+	return s, ctx.Subscribe("all")
+}
+
+// OnConnect failed, so nothing that it asked for happens. The page still works.
+func TestErrorInOnConnect(t *testing.T) {
+	a := &noConnectApp{}
+	bubble(t, a, AsState(&inPlaceState{Marks: map[string]int{}}), inPlacePage, func(b *causeBrowser) {
+		a.events = make(chan string, 1)
+		a.events <- "good"
+		b.open("this")
+		b.sockets["this"].take()
+		b.open("other") // it would publish to the page
+		b.gets("a connection without its stream")
+		b.send("this", action("add"))
+		b.gets("an action", `{"0":"1"}`)
+		if want := "WARN OnConnect failed error=no feed"; !slices.Equal(b.app.logged, []string{want, want}) {
+			t.Errorf("the log has %q", b.app.logged)
+		}
+	})
 }

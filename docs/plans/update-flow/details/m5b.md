@@ -56,9 +56,16 @@ The owner's rule of 2026-12-25: a decision must be good for every customer of Li
    - `run` calls the method, saves and publishes. `message` makes the update. `start` starts the Async and the streams after the update went out
      - alternative: one part | because: the lock of decision 14 is then around a slow method
    - An action never gets its own Publish or its own tab sync. Over HTTP beside a WebSocket, this starts with Phase D. Before that, only this tab sync brings the new value to the WebSocket
-   - If a method returns an error, nothing that it asked for happens: no new data, Publish, Async or Stream. A stream that already runs goes on. A flash message and `TriggerAction` stay
+   - If a method returns an error, nothing that it asked for happens: no new data, Publish, Async or Stream. A stream that already runs goes on. `ctx.SetFlash`, `ctx.ResetField`, `ctx.Subscribe` and `Session.TriggerAction` still work
      - alternative: all of it happens | because: the Async then works on data that core did not keep, and "Loading" shows on a form with an error
      - One exception, as today: the app refuses a topic in `Mount` of a new connection. The connection then stays open, with its Publish and its streams
+     - If `OnConnect` fails, the connection also stays open, but nothing that `OnConnect` asked for happens. What `Mount` asked for happens. Today, the Publish and the streams of the failed `OnConnect` start
+     - Core drops the data that the method returned, and saves nothing. But a map or a slice that the method changed in place is also a part of the old data. So this change stays in the memory. The page shows it, and the next action that works saves it
+       - alternative: a copy of the data before each method | because: it costs time in each action, and core cannot copy each type. The docs say that a method must copy a map before it changes it, if it can still fail
+   - The end of an upload can start an Async and a stream, as an action can. Over HTTP, it now has its own line of the table: no form schema, and it clears only its own errors
+     - because: the client sends it without a form, so the schema then checks fields that nobody sent
+   - What the result of an Async or a stream asks for with the Context of its method goes away, and the log says it. Today, nothing says it. If the result has an error, the log has only this error
+     - because: core takes the work of a method when the method returns. A call after that has no answer to go with
 4. The rules of `m` and `r` are two lists. The first rule that fits decides. The order is in [Contract](#contract).
    - alternative: "cannot read it" before "too many messages" | because: core then reads 1 MiB before it refuses the message
 5. An action that no method handles keeps the old data and gives an error, "This action does not exist." The log has at most 100 characters of the name.
@@ -260,13 +267,14 @@ Steps, each with its own commit:
 6. The one function with the rules of today: first the WebSocket, then uploads and HTTP. `TestEachCause` passes with `phaseB = false`. Then measure the speed.
    - Done, in `run.go`. The table is `causes`, with a line for each cause. `livePage` is the page, and it has no connection over HTTP
    - A method over HTTP can write the answer itself (`ctx.Redirect`). So `run` also says if there is an answer already, and the HTTP handler then makes no update
-   - The end of an upload over HTTP is an action in the table today: it clears all errors. The row of an upload is only for the WebSocket until step 7
+   - The end of an upload over HTTP was an action in the table: it cleared all errors. Step 7 gives it the row of an upload
    - Over HTTP, the handler picks the copy of the page after the method, because a redirect needs none
    - `TestContextOfEachCause` (new) records what the Context of each cause has. It passes on the code before this step too
    - Speed in 10 pairs: the work of core for an action over a WebSocket takes 12% less time, with 46 allocations in place of 53. With a real connection on the same computer, the difference in time is too small to be sure
    - An action over HTTP takes 7% less time, a push to 100 pages 15% less, and to 1,000 pages 20% less. The two controls have no difference
    - Memory: a viewer of `connmem` needs 0.1 KB more, of approximately 58 KB. The stack stays the same. Phase F can remove the fields that `socket` and `livePage` both have
 7. The new rules of decisions 3, 5, 6 and 7, one commit for each. The last one removes `phaseB`.
+   - Decision 3 is done. `TestErrorAfterAChangeInPlace`, `TestErrorDoesNotEndAStream` and `TestErrorInOnConnect` (new) prove the parts that `TestEachCause` does not have
 8. `inspect/stages.json`, `CLAUDE.md`, the docs and the changelog.
 
 Step 1 is first. Step 3 comes after step 2, because both change `socket.open`. Step 4 can run beside them, in its own worktree. Steps 5 to 8 come one after the other. Each step puts the value of the plan in place of its own `changesInPhaseB` lines. The work in client and lvt can run beside all steps, and must be complete before the browser tests.
@@ -406,7 +414,7 @@ Causes. "Own" means only the errors of its own upload field:
 | Event of a stream | no | none | no | no | yes | no | no | yes | the log |
 | Full page | no | none | no | no | no | no | no | no | none |
 
-The bold cells are different from today on a WebSocket. A link, a remount and a tab sync run `Mount`. A tab sync saves only if `Mount` changed a stored field. The start, the parts and the cancel of an upload are no cause, and stay in the upload code. A "no" for Publish or Async writes a line in the log, if the app calls it and the method does not fail. If the method fails, nothing that it asked for happens, so there is no such line. Its error goes to the place in the last column. `OnUpload` has "no" for Publish, Async and streams. Over HTTP, the lines are the same, but a stream does not start, and an Async waits for Phase E. A topic check gets the request only in an action, a link, a remount and a tab sync.
+The bold cells are different from today on a WebSocket. A link, a remount and a tab sync run `Mount`. A tab sync saves only if `Mount` changed a stored field. The start, the parts and the cancel of an upload are no cause, and stay in the upload code. A "no" for Publish or Async writes a line in the log, if the app calls it and the method does not fail. The same is true for a stream in a result and in `OnUpload`. If the method fails, nothing that it asked for happens, so there is no such line. Its error goes to the place in the last column. `OnUpload` has "no" for Publish, Async and streams. Over HTTP, the lines are the same, but a stream does not start, and an Async waits for Phase E. A topic check gets the request in an action, a link, a remount, a tab sync, and the end of an upload over HTTP.
 
 Status over HTTP. The client reads a body only with a status of 2xx:
 

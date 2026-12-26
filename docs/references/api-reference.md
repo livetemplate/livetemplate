@@ -448,12 +448,12 @@ func (c *Controller) Greet(state State, ctx *livetemplate.Context) (State, error
 }
 ```
 
-**Scope:** `Async` is supported only inside **action handlers** (e.g.
-`Greet`, `Save`) that run on the per-connection WebSocket event loop.
-Calling `Async` in `Mount()`, `OnConnect()`, dispatched actions, server-
-initiated actions, upload handlers, or HTTP POST handlers logs a warning
-and drops the operation — there is no persistent connection or event loop
-to re-enter.
+**Scope:** `Async` works in an **action handler** (e.g. `Greet`, `Save`) and
+in the method for the end of an upload (`UploadPhotoComplete`), if a WebSocket
+brings the action. In `Mount()`, `OnConnect()`, `OnUpload()`, dispatched
+actions, server-initiated actions, the result of another `Async`, and HTTP
+POST handlers, core writes a warning to the log and does not start the work.
+If the method returns an error, the work does not start either.
 
 **`{{.lvt.Pending}}`:** A framework-provided template variable that is `true`
 on the render that registered async work and `false` on all other renders.

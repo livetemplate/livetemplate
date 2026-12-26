@@ -19,8 +19,8 @@ type streamStart struct {
 	key   string
 	run   func(ctx context.Context, emit func(any)) error
 	apply func(state any, event any) (any, error)
-	// resets has the names that apply gives to the Context that started the stream.
-	resets *fieldResets
+	// from is of the Context of the method. apply can use this Context too.
+	from *contextShared
 }
 
 // Stream feeds events from outside livetemplate into one connection for as
@@ -42,6 +42,8 @@ type streamStart struct {
 //     Events read from the old channel but not applied yet are discarded; a
 //     source without replay can miss what happens in between, so load current
 //     data in Mount as well.
+//   - If the method returns an error, its streams do not start. A stream that
+//     already runs goes on.
 //
 // On a plain HTTP request there is no connection to feed, so Stream does
 // nothing. Like ctx.Publish, call it after any ctx.With* call: a stream queued
@@ -64,6 +66,9 @@ func Stream[S any, E any](
 	subscribe func(ctx context.Context) (<-chan E, error),
 	apply func(s S, event E) (S, error),
 ) {
+	if ctx.shared.isLate(lateStream) {
+		return
+	}
 	ctx.pendingStreams = append(ctx.pendingStreams, streamStart{
 		key: key,
 		run: func(c context.Context, emit func(any)) error {
@@ -95,7 +100,7 @@ func Stream[S any, E any](
 			}
 			return next, nil
 		},
-		resets: ctx.fieldResets(),
+		from: ctx.shared,
 	})
 }
 
@@ -161,7 +166,7 @@ func runStream(ctx context.Context, connection *session.Connection, op streamSta
 	emit := func(event any) {
 		connection.EnqueueDispatchWait(ctx, &session.DispatchRequest{
 			Kind:  session.KindAsyncCompletion,
-			Async: &session.AsyncCompletion{Result: event, Apply: apply, Resets: (*[]string)(op.resets), Stream: true},
+			Async: &session.AsyncCompletion{Result: event, Apply: apply, From: op.from, Stream: true},
 		})
 	}
 
