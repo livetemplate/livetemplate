@@ -41,7 +41,12 @@ import (
 //
 // An action that changes a persist field calls Get and then Set. An action that changes
 // none calls Set at most each 30 seconds, so a store can remove a session that got no Set
-// for some minutes. Delete ends the session for all paths.
+// for some minutes. Delete removes the fields of all paths. A tab that is still open stores
+// the fields of its own path again.
+//
+// Get cannot return an error. If it returns nil because the store does not answer for a
+// moment, the next save of a changed field takes the store for empty, and the other paths
+// lose their fields. So try the read again in Get. RedisSessionStore does this for a save.
 //
 // A handler with a Direct upload also keeps a []byte value for each file, and one for
 // each session that uploads. Their groupID begins with "lvt-direct-uploads:". They are

@@ -124,6 +124,7 @@ The owner's rule of 2026-12-25: a decision must be good for every customer of Li
     - If the store has no fields of this page, the save writes all of them | because: the time of the session can end while a tab is open
     - An action that changes no stored field writes at most each 30 seconds. Until then, core does not call the store
       - because: a store can remove a session that nobody writes, and today each action writes
+    - If a store changes the form of the JSON, core first gives each field its own form | because: the order of the keys of a map is no change
     - A field that core does not know stays in the store | because: during an update, two versions of the app run at the same time
     - If `RedisSessionStore` cannot read during a save, the save tries again, as a write does. Then it fails, and the next action saves the change | because: an empty answer in place of the error removes all pages
     - Two actions at the same moment that change the same field can still lose one change. M5d repairs it for the clicks of one tab, because the client then sends one of them at a time
@@ -312,7 +313,7 @@ Step 1 is first. Step 3 comes after step 2, because both change `socket.open`. S
 What the audit found:
 
 - Two handlers with one store read the fields of each other today, if the names are the same. The docs never said this, and it also mixes the search of one page into a different one. It ends, and the changelog says so. Such an app needs its own store for a value like the name of the user.
-- After this phase, stored fields of an older page are still there when a user comes back. If a browser has several users, the next one can find them. The docs now say how an app ends a session: `store.Delete(ctx, ctx.GroupID())` removes all paths.
+- After this phase, stored fields of an older page are still there when a user comes back. If a browser has several users, the next one can find them. The docs now say how an app ends a session: `store.Delete(ctx, ctx.GroupID())` removes all paths, and the action returns a state without the fields of the user. A tab that is still open stores its own fields again, as today.
 - A change over a WebSocket now needs a read and a write of the store. Today it needs one write. The unchanged interface makes this necessary. An action without a change, a second load of a page and a new connection need less than today. The first load of a path needs one read more. The table has the numbers.
 - If an app changes the type of a field, the whole page starts fresh, as today. The next save replaces the bad entry. The other paths stay.
 - During an update of several servers, an older server writes only its own page. The other paths of this session then start fresh.
@@ -346,7 +347,9 @@ A change costs more than today, because the save reads the value first. Without 
 - [x] A store in the old form gives its data to the first path that reads it (`TestStoredFields_OldForm`).
 - [x] The released v0.39.12 read a value in the new form and changed it, and this version read the result. `TestStoredFields_StepBack` keeps the reader of the old version.
 - [x] Fields that one action clears stay clear, and a tab that is open after the end of a session saves all its fields (`TestStoredFields_Clear`, `TestStoredFields_LostSession`).
-- [x] A failed read removes no path (`TestStoredFields_FailedRead`, `TestStoredFields_BrowserLeaves`).
+- [x] A store of an app that changes the form of the JSON causes no save and no old value (`TestStoredFields_FormOfAMap`).
+- [x] After a sign-out in an action, no path has a field of the user, over HTTP and over the WebSocket (`TestStoredFields_SignOut`).
+- [x] A failed read of Redis removes no path (`TestStoredFields_FailedRead`, `TestStoredFields_BrowserLeaves`).
 - [x] The limits hold (`TestStoredFields_Limits`), and a value with any bytes causes no panic (`FuzzStoredValue`, 25 seconds).
 
 ### Phase D: the page id
@@ -405,6 +408,7 @@ A change costs more than today, because the save reads the value first. Without 
 ## Known gaps
 
 - Two servers with one store can lose a change, if both save fields of one session at the same moment.
+- The `Get` of a store of an app cannot return an error. If it returns nil because the store does not answer for a moment, a save removes the fields of the other paths. The docs of `SessionStore` say this.
 - A tab whose stored fields are gone, for example after a day of sleep, can get the fields of the page that the browser loaded last. This occurs today too. Phase D repairs it.
 - Without a WebSocket, a field without a tag starts again at each action. The docs say it.
 - After a restart of the server, a page without stored fields starts again.

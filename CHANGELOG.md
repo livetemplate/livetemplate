@@ -35,7 +35,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`lvt-fx:` takes no trigger.** The next client removes `lvt-fx:highlight:on:click` and the other names with `:on:`. The list of attributes in the page keeps such a name whole, so that this client writes a warning for it.
 
 - **Two handlers with one `SessionStore` do not read the `lvt:"persist"` fields of each other.** Each path of each handler now has its own. Before, a page also got the fields of a different handler, if they had the same names. For a value that several pages need, use your own store.
-- **A user who comes back to a path finds its `lvt:"persist"` fields again.** Before, a visit to a different path removed them. An action that clears its fields clears them for its own path only. For the end of a session, call `store.Delete(ctx, ctx.GroupID())`: it removes the fields of all paths.
+- **A user who comes back to a path finds its `lvt:"persist"` fields again.** Before, a visit to a different path removed them. An action that clears its fields clears them for its own path only. At a sign-out, call `store.Delete(ctx, ctx.GroupID())`, which removes the fields of all paths, and return a state without the fields of the user.
 - **An action that changes no `lvt:"persist"` field does not always write to the `SessionStore`.** It writes at most each 30 seconds. If your own store removes a session that got no `Set` for some time, this time must be longer.
 - **Middleware does not see the panics of an action.** Core now stops them, and writes each one to the server log with its stack. If a tool of yours reports panics from HTTP requests, let it read the log line `Recovered from a panic`. `panic(http.ErrAbortHandler)` in an HTTP request works as before.
 

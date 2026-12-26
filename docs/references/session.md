@@ -112,7 +112,16 @@ A session keeps the fields of at most 50 paths. If there are more, the path that
 
 A WebSocket or a form can have a different address than its page, for example with the option `wsUrl` of the client. It then uses the fields of the page that the browser opened last.
 
-**The end of a session.** An action that clears its fields clears them for its own path only. To remove the fields of all paths, for example when a user signs out, call `store.Delete(ctx, ctx.GroupID())`.
+**The end of a session.** An action that clears its fields clears them for its own path only. When a user signs out, remove the fields of all paths:
+
+```go
+func (c *AccountController) SignOut(_ AccountState, ctx *livetemplate.Context) (AccountState, error) {
+	c.Store.Delete(ctx, ctx.GroupID())
+	return AccountState{}, nil
+}
+```
+
+The library saves the state after each action. So the action must also return a state without the fields of the user. A different tab that is still open has its own state, and its next action stores the fields of its path again. If a value must end with the session, keep it in the login and not in a stored field.
 
 **An app that writes the store itself.** The value can be one JSON object with the fields, such as `{"Filter":"open"}`. The first path that reads it takes it.
 

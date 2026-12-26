@@ -1699,7 +1699,7 @@ func (h *liveHandler) syncFromStore(connSt *connState) bool {
 		if none = page.fields == nil; none {
 			return nil
 		}
-		raw, err := page.decode()
+		raw, err := h.pageFields(&v, page)
 		if err != nil {
 			return err
 		}

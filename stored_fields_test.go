@@ -34,6 +34,7 @@ const storedTemplate = `<p>saved-{{.Saved}} note-{{.Note}} tags-{{len .Tags}} te
 type storedController struct {
 	inside  chan struct{} // Slow actions say here that they run
 	release chan struct{}
+	store   SessionStore // for SignOut
 }
 
 func (storedController) Save(s storedState, ctx *Context) (storedState, error) {
@@ -54,6 +55,20 @@ func (storedController) SetText(s storedState, ctx *Context) (storedState, error
 func (storedController) Tag(s storedState, _ *Context) (storedState, error) {
 	s.Tags = map[string]int{"a": 1}
 	return s, nil
+}
+
+func (storedController) SetTags(s storedState, ctx *Context) (storedState, error) {
+	s.Tags = map[string]int{}
+	for _, tag := range strings.Split(ctx.GetString("tags"), ",") {
+		s.Tags[tag] = 1
+	}
+	return s, nil
+}
+
+// SignOut does what the docs say about the end of a session.
+func (c storedController) SignOut(_ storedState, ctx *Context) (storedState, error) {
+	c.store.Delete(ctx, ctx.GroupID())
+	return storedState{Text: "bye"}, nil
 }
 
 func (storedController) Clear(s storedState, _ *Context) (storedState, error) {
@@ -113,7 +128,7 @@ func withEachStore(t *testing.T, test func(t *testing.T, store SessionStore)) {
 
 func storedServer(t *testing.T, store SessionStore) *httptest.Server {
 	t.Helper()
-	srv, _ := setupTopicServer(t, storedController{}, AsState(&storedState{Saved: 10}), storedTemplate,
+	srv, _ := setupTopicServer(t, storedController{store: store}, AsState(&storedState{Saved: 10}), storedTemplate,
 		WithAuthenticator(headerGroupAuth{}), WithSessionStore(store))
 	t.Cleanup(srv.Close)
 	return srv
@@ -202,6 +217,43 @@ func TestM5OtherPathDropsStoredFields(t *testing.T) {
 		for _, path := range []string{"/a", "/b"} {
 			wantPage(t, openPage(t, srv.URL+path), "saved-10 note- tags-0 text-")
 		}
+	})
+}
+
+// A store can give the JSON of a map in a different form. This is no change of the tab.
+func TestStoredFields_FormOfAMap(t *testing.T) {
+	withEachStore(t, func(t *testing.T, store SessionStore) {
+		counting := &countingStore{SessionStore: store}
+		srv := storedServer(t, counting)
+		h := srv.Config.Handler.(*liveHandler)
+		openPage(t, srv.URL)
+		sendForm(t, srv.URL, "setTags", "tags", "b,a")
+		sets := counting.sets.Load()
+		sendForm(t, srv.URL, "setText", "text", "x")
+		openPage(t, srv.URL)
+		if got := counting.sets.Load() - sets; got != 0 {
+			t.Errorf("%d writes without a change", got)
+		}
+
+		b := openTab(t, srv, "/", "g1")
+		sendForm(t, srv.URL, "setTags", "tags", "b,a,c")
+		b.do(t, "setNote", "note", "x")
+		wantPage(t, openPage(t, srv.URL), "saved-10 note-x tags-3 text-")
+		b.do(t, "setNote", "note", "y")
+		wantPage(t, openPage(t, srv.URL), "saved-10 note-y tags-3 text-")
+
+		// The same for a tab that follows a sync: it takes only the sync fields.
+		state, known, _, _ := h.loadFields(t.Context(), "g1", "/", readByLive)
+		connSt := &connState{groupID: "g1", state: state, known: known}
+		sendForm(t, srv.URL, "setTags", "tags", "d")
+		if !h.syncFromStore(connSt) || !h.saveFields(t.Context(), connSt) {
+			t.Fatal("no sync")
+		}
+		next := connSt.state.(storedState)
+		next.Note = "z"
+		connSt.state = next
+		h.saveFields(t.Context(), connSt)
+		wantPage(t, openPage(t, srv.URL), "saved-10 note-z tags-1 text-")
 	})
 }
 
@@ -299,6 +351,31 @@ func TestStoredFields_Clear(t *testing.T) {
 		openTab(t, srv, "/", "g1").do(t, "setNote", "note", "y")
 		wantPage(t, openPage(t, srv.URL), "saved-0 note-y tags-0 text-")
 	})
+}
+
+// An action ends the session: no path has a field of the user after it.
+func TestStoredFields_SignOut(t *testing.T) {
+	for _, over := range []string{"WebSocket", "HTTP"} {
+		t.Run(over, func(t *testing.T) {
+			withEachStore(t, func(t *testing.T, store SessionStore) {
+				srv := storedServer(t, store)
+				for _, path := range []string{"/a", "/b"} {
+					openPage(t, srv.URL+path)
+					sendForm(t, srv.URL+path, "setNote", "note", "secret")
+				}
+				if over == "HTTP" {
+					sendForm(t, srv.URL+"/b", "signOut", "", "")
+				} else {
+					openTab(t, srv, "/b", "g1").do(t, "signOut", "", nil)
+				}
+				if data, _ := store.Get(t.Context(), "g1").([]byte); strings.Contains(string(data), "secret") {
+					t.Errorf("the store has %s", data)
+				}
+				wantPage(t, openPage(t, srv.URL+"/a"), "saved-10 note- tags-0 text-")
+				wantPage(t, openPage(t, srv.URL+"/b"), "saved-0 note- tags-0 text-")
+			})
+		})
+	}
 }
 
 // The store lost the session while a tab was open. The tab has all its fields.

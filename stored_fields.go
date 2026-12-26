@@ -86,6 +86,7 @@ type storedValue struct {
 	used       int64  // Unix time
 	others     []byte // the JSON array of the other pages, without its brackets
 	none       bool   // the store has nothing
+	otherForm  bool   // the JSON is not as core wrote it
 }
 
 func parseStored(data []byte) (storedValue, error) {
@@ -106,7 +107,7 @@ func parseStored(data []byte) (storedValue, error) {
 	_ = jsonutil.API.Unmarshal(raw["lvt:others"], &others)
 	delete(raw, "lvt:page")
 	delete(raw, "lvt:others")
-	v := storedValue{storedPage: storedPage{fields: joinFields(nil, raw)}}
+	v := storedValue{storedPage: storedPage{fields: joinFields(nil, raw)}, otherForm: true}
 	if len(mark) != markSize {
 		return v, nil
 	}
@@ -296,6 +297,30 @@ func (p storedPage) decode() (raw map[string]json.RawMessage, err error) {
 	return raw, err
 }
 
+// pageFields decodes a page of v for a tab, which then compares it with its own fields. If
+// the store changed the form of the JSON, each field that core knows gets the form of core.
+func (h *liveHandler) pageFields(v *storedValue, page storedPage) (map[string]json.RawMessage, error) {
+	raw, err := page.decode()
+	if err != nil || !v.otherForm {
+		return raw, err
+	}
+	state, err := h.persistable.InjectPersistFields(raw)
+	if err != nil {
+		return nil, err
+	}
+	fields, err := h.persistable.EncodePersistFields(state)
+	if err != nil {
+		return nil, err
+	}
+	defer fields.free()
+	for i, f := range fields.info {
+		if _, ok := raw[f.jsonName]; ok {
+			raw[f.jsonName] = bytes.Clone(fields.value(i))
+		}
+	}
+	return raw, nil
+}
+
 // knownFields is what a tab knows about its stored fields.
 type knownFields struct {
 	own    string   // the pageID of its path
@@ -398,7 +423,7 @@ func (h *liveHandler) loadFields(ctx context.Context, groupID, urlPath string, b
 	err = parseErr
 	if err == nil {
 		err = called("UnmarshalJSON", func() error {
-			raw, err := page.decode()
+			raw, err := h.pageFields(&v, page)
 			if err != nil {
 				return err
 			}
