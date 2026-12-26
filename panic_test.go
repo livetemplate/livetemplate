@@ -91,6 +91,13 @@ func (a *panicApp) GetSessionGroup(*http.Request, string) (string, error) {
 
 func (a *panicApp) WWWAuthenticate() string { a.panicIn("WWWAuthenticate"); return "Basic" }
 
+func (a *panicApp) Get(ctx context.Context, group string) any {
+	if group == directKey("browser") {
+		a.panicIn("Get of the addresses")
+	}
+	return a.causeApp.Get(ctx, group)
+}
+
 func (a *panicApp) Delete(context.Context, string) { a.panicIn("Delete") }
 
 func (a *panicApp) List(context.Context) []string { a.panicIn("List"); return []string{"browser"} }
@@ -185,6 +192,8 @@ func TestPanicOfTheApp(t *testing.T) {
 		{"Get", post, "SessionStore.Get", storeFails},
 		{"Get", asForm("sync"), "SessionStore.Get", storeFails},
 		{"Get", connect, "SessionStore.Get", "late: closed"},
+		{"Get of the addresses", onSocket(fmt.Sprintf(startUpload, "photo")), "SessionStore.Get", "this: upload photo: cat.png"},
+		{"Get of the addresses", startOverHTTP(fmt.Sprintf(startUpload, "photo")), "SessionStore.Get", "cat.png is refused: " + cannotTakeUpload},
 		{"Set", click, "SessionStore.Set", "synced=2"},
 		{"Set", post, "SessionStore.Set", "200 reply to \"sync\": full page"},
 		{"Delete", func(b *causeBrowser) {
@@ -240,7 +249,9 @@ func TestPanicOfTheApp(t *testing.T) {
 				synctest.Wait()
 				b.take()
 				app.forget()
-				stored := string(app.stored["browser"].([]byte))
+				list := directKey("browser")
+				app.stored[list] = []byte(`["old"]`)
+				stored := fmt.Sprintf("%s %s", app.stored["browser"], app.stored[list])
 
 				app.breakNext(c.breaks)
 				c.do(b)
@@ -260,8 +271,8 @@ func TestPanicOfTheApp(t *testing.T) {
 				if !strings.Contains(got, c.shows) || strings.Contains(got, "boom") {
 					t.Errorf("the browser gets %s, want %q", got, c.shows)
 				}
-				if c.breaks == "Get" && string(app.stored["browser"].([]byte)) != stored {
-					t.Errorf("the store has %s, want %s", app.stored["browser"], stored)
+				if now := fmt.Sprintf("%s %s", app.stored["browser"], app.stored[list]); c.logged == "SessionStore.Get" && now != stored {
+					t.Errorf("the store has %s, want %s", now, stored)
 				}
 
 				app.set(nil, "")

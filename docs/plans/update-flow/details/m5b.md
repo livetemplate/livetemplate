@@ -222,7 +222,7 @@ Steps, each with its own commit:
 4. The refused start of an upload (decision 8).
    - Done. M5a had already built the answers for the rate limit, for a start that core cannot read and for an empty file
 5. One helper for all panics (decision 9).
-   - Done, in `panic.go`. A page that panics while a loop of the template runs over a function of the app is as a fault of core, because Go makes no error of it
+   - Done, in `panic.go`. Go makes no error of a panic in an iterator that `{{range}}` calls. Such a panic is as a fault of core
    - The store can also panic in the sweep that frees the pages of old sessions. In the released versions, this stops the process
    - A `WSConn` of the app has no `recover`: its methods run in the reader and the writer of `internal/session`
 6. The one function with the rules of today: first the WebSocket, then uploads and HTTP. `TestEachCause` passes with `phaseB = false`. Then measure the speed.
