@@ -53,7 +53,7 @@ Fields tagged with `lvt:"persist"` follow this persistence schedule. Untagged fi
 | HTTP POST action | Persisted on success | In-memory only, discarded after response |
 | WebSocket action | Persisted on success | In-memory for connection lifetime |
 | Dispatched action | Persisted on success | In-memory for connection lifetime |
-| Server action | Persisted (once per group) | In-memory for connection lifetime |
+| Server action | Persisted on success | In-memory for connection lifetime |
 | Page refresh | Restored from store | Zero value, loaded by Mount() |
 
 ### Sync Fields Follow the Session's Other Tabs
@@ -88,29 +88,42 @@ The rules for what counts:
 - A tab that follows does not pass the change on, so one click makes one update per tab.
 - With several instances, the change travels over the configured `PubSubBroadcaster`. The instances need a shared `SessionStore`, as persist fields already do.
 
-Because each action starts from its own tab's copy of the state, the last write wins. A tab that acts before it took another tab's change writes over that change. A slow action or an `Async` result makes that window longer.
+Because each action starts from its own tab's copy of the state, the last write to a field wins. A tab that acts on a field before it took another tab's change writes over that change. A field that the action does not change keeps the value of the other tab. A slow action or an `Async` result makes that window longer.
 
 If the store fails to save a change, the library logs an error and the other tabs keep what they have. They follow again at the next change that is saved.
 
-The library finds a change by comparing the JSON of the sync fields before and after the action. A field with its own `MarshalJSON` must give the same JSON for the same value, or every action syncs.
-
-That comparison runs only when another tab can be listening. With a `PubSubBroadcaster`, another instance can always hold a tab, so each action turns the sync fields into JSON twice. Keep sync fields small there.
+The library finds a change by comparing the JSON of each persist field with the last one that this tab loaded or saved. A field with its own `MarshalJSON` must give the same JSON for the same value. If not, every action saves the field, and syncs it.
 
 Leave the `sync` word out for a value that belongs to one tab, such as a search, a page number or the row that a delete dialog asks about.
 
-The session holds one saved copy of each persist field, not one per tab. After a reload, a tab shows the values that the last active tab saved.
+The store has one copy of each persist field for each path, not one for each tab. After a reload, a tab shows the values that the tabs of this path saved last.
 
 For data outside the state, such as rows in a database, and for other users or devices, use [Subscribe and Publish](#explicit-peer-refresh).
 
 ### Persistence and Path Navigation
 
-`lvt:"persist"` fields survive a **same-URL page refresh** (F5) and a **WebSocket reconnect**. They do **not** survive navigation to a different path:
+Each path has its own stored fields. They survive a page refresh (F5) and a WebSocket reconnect, and the user finds them again after a visit to a different path:
 
-- Persistence is keyed by `groupID`, not by URL path.
-- When a GET request arrives on a path different from the group's last-seen path, LiveTemplate resets to fresh state for the new URL (persist fields go back to their zero values, then `Mount()` runs) and **overwrites** the group's stored persist fields with that fresh state.
-- Because the store is overwritten on navigation, navigating **back** to the original path does **not** restore the previously persisted values — they were replaced. Persist fields only ever round-trip across a refresh/reconnect on the *same* path.
+- `/posts/1` and `/posts/2` have their own values of the same field. `/posts/1/` and `/posts/1` are the same path, and the query does not count.
+- A path that the user opens for the first time starts fresh, and `Mount()` runs.
+- Two handlers with one `SessionStore` do not see the fields of each other. For a value that several pages need, such as the name of the user, use your own store or the [authentication](authentication.md).
 
-This matches the pre-`lvt:"persist"` behavior where a path change always meant fresh state. Treat `lvt:"persist"` as "survives refresh," not "survives navigation."
+A session keeps the fields of at most 50 paths. If there are more, the path that was not used for the longest time starts fresh again. This is also true if the older paths together need more than 64 KB. The path that the user has open and the one before it always keep their fields.
+
+A WebSocket or a form can have a different address than its page, for example with the option `wsUrl` of the client. It then uses the fields of the page that the browser opened last.
+
+**The end of a session.** An action that clears its fields clears them for its own path only. When a user signs out, remove the fields of all paths:
+
+```go
+func (c *AccountController) SignOut(_ AccountState, ctx *livetemplate.Context) (AccountState, error) {
+	c.Store.Delete(ctx, ctx.GroupID())
+	return AccountState{}, nil
+}
+```
+
+The library saves the state after each action. So the action must also return a state without the fields of the user. A different tab that is still open has its own state, and its next action stores the fields of its path again. If a value must end with the session, keep it in the login and not in a stored field.
+
+**An app that writes the store itself.** The value can be one JSON object with the fields, such as `{"Filter":"open"}`. The first path that reads it takes it.
 
 ### What the session store is not for
 

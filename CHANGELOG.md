@@ -34,6 +34,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`ValidateForm` refuses a text that is no number in a field with `min` or `max`.** The error is "must be a number". Before, `abc` and `1,000` passed, and `GetInt` then gave 0.
 - **`lvt-fx:` takes no trigger.** The next client removes `lvt-fx:highlight:on:click` and the other names with `:on:`. The list of attributes in the page keeps such a name whole, so that this client writes a warning for it.
 
+- **Two handlers with one `SessionStore` do not read the `lvt:"persist"` fields of each other.** Each path of each handler now has its own. Before, a page also got the fields of a different handler, if they had the same names. For a value that several pages need, use your own store.
+- **A user who comes back to a path finds its `lvt:"persist"` fields again.** Before, a visit to a different path removed them. An action that clears its fields clears them for its own path only. At a sign-out, call `store.Delete(ctx, ctx.GroupID())`, which removes the fields of all paths, and return a state without the fields of the user.
+- **An action that changes no `lvt:"persist"` field does not always write to the `SessionStore`.** It writes at most each 30 seconds. If your own store removes a session that got no `Set` for some time, this time must be longer.
 - **Middleware does not see the panics of an action.** Core now stops them, and writes each one to the server log with its stack. If a tool of yours reports panics from HTTP requests, let it read the log line `Recovered from a panic`. `panic(http.ErrAbortHandler)` in an HTTP request works as before.
 
 ### Added
@@ -50,6 +53,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A tab does not write old values over the changes of a different tab.** Each action saved all `lvt:"persist"` fields of its own tab. Now it saves only the fields that changed. Two actions at the same moment that change different fields keep both changes.
+- **A second tab on a different path does not remove the `lvt:"persist"` fields of the first one.** The store now has the fields of up to 50 paths for each session. The interface `SessionStore` stays the same, and stored fields of an older version still work. An older version can also read the new value, and gets the fields of the path that was used last.
 - **A slow action does not close the connection.** The answer to the ping of the client waited behind an action or a `Mount` that was still running. After some seconds, the client took the connection for dead and connected again. Now the pong comes at once. If several clicks wait for the action, the server sends a pong each second.
 - **Clicks during a slow action get no "Too many requests".** The clicks wait on the network and then arrive at one moment. The limit of `WithMessageRateLimit` counted them as a flood, also if the user clicked at a permitted speed. A real flood is still refused. The ping of the client does not count any more.
 - **The metric of the send buffer goes back to 0 when a write fails.** A message that came at this moment stayed in the metric.

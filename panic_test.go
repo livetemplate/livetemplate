@@ -54,17 +54,22 @@ func (a *panicApp) OnDisconnect() { a.panicIn("OnDisconnect") }
 // brokenText panics when somebody reads it, as the text of a nil *MyError does.
 type brokenText struct{ a *panicApp }
 
-func (e brokenText) Error() string { e.a.panicIn("Error"); return "" }
+func (e brokenText) Error() string { e.a.panicIn("Error text"); return "" }
 
-func (a *panicApp) breaks(call string) bool {
+// givesBrokenText is true for one call, also if two pages run Sync at the same moment.
+func (a *panicApp) givesBrokenText() bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	return a.broken == call
+	if a.broken != "Error" {
+		return false
+	}
+	a.broken = "Error text"
+	return true
 }
 
 func (a *panicApp) Sync(s causeState, ctx *Context) (causeState, error) {
 	a.panicIn("Sync")
-	if a.breaks("Error") {
+	if a.givesBrokenText() {
 		return s, brokenText{a}
 	}
 	return a.causeApp.Sync(s, ctx)
@@ -75,6 +80,7 @@ func (a *panicApp) Work(s causeState, ctx *Context) (causeState, error) {
 		func(s causeState, _ string, err error) (causeState, error) {
 			a.panicIn("Async result")
 			s.Text = fmt.Sprint("result ", err)
+			s.Stored++
 			return s, nil
 		})
 	Stream(ctx, "events", func(ctx context.Context) (<-chan string, error) { a.panicIn("Stream source"); return events(ctx) },
@@ -240,7 +246,7 @@ func TestPanicOfTheApp(t *testing.T) {
 
 		{"Async work", work, "Async", "text=result " + panicText},
 		{"Async result", work, "Async", "push (n=7):"},
-		{"", func(b *causeBrowser) { work(b); synctest.Wait(); b.app.breakNext("Set") }, "SessionStore.Set", "text=result &lt;nil&gt; loading=false"},
+		{"", func(b *causeBrowser) { work(b); synctest.Wait(); b.app.breakNext("Set") }, "SessionStore.Set", "stored=1 text=result &lt;nil&gt; loading=false"},
 		{"Stream source", work, "Stream", "text=result &lt;nil&gt;"},
 		{"Stream event", work, "Stream", "text=result &lt;nil&gt;"},
 

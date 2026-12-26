@@ -29,6 +29,7 @@ These files are the package `livetemplate`, which an app imports.
 | `connection.go` | One WebSocket: how it opens, its loop, and how it closes |
 | `run.go` | The table of the causes of an update, and the one function that runs each cause on both transports |
 | `state.go` | `AsState`, and the fields that stay after a reload (`lvt:"persist"`) |
+| `stored_fields.go` | What the `SessionStore` has for a session: the stored fields of each path, and a save that writes only the changed ones |
 | `dispatch.go` | Finds the method of the controller for an action, and calls it |
 | `lifecycle.go` | Calls `Mount`, `OnConnect` and `OnDisconnect` |
 | `panic.go` | Makes an error of a panic of the app, and writes it to the log |

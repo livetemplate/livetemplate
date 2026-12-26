@@ -97,7 +97,7 @@ func (s *socket) open(w http.ResponseWriter) bool {
 	if !s.accept(w) || !s.upgrade(w) || !s.acquireSlot() {
 		return false
 	}
-	typedState, isReconnect, ok := s.loadState()
+	typedState, known, isReconnect, ok := s.loadState()
 	if !ok {
 		return false
 	}
@@ -123,6 +123,7 @@ func (s *socket) open(w http.ResponseWriter) bool {
 		groupID:     s.groupID,
 		uploadDir:   uploadDir,
 		connectKind: ConnectKindNewConnect,
+		known:       known,
 	}
 	if isReconnect {
 		s.connSt.connectKind = ConnectKindReconnect
@@ -252,22 +253,22 @@ func (s *socket) acquireSlot() bool {
 }
 
 // loadState gives the data that the page starts from. isReconnect is true if
-// the session group has stored fields.
-func (s *socket) loadState() (typedState interface{}, isReconnect, ok bool) {
+// the path has stored fields in this session group.
+func (s *socket) loadState() (typedState interface{}, known knownFields, isReconnect, ok bool) {
 	// Get or create state for this session group.
 	// If persist fields exist, try to restore them from SessionStore.
 	// Otherwise, always start with a fresh clone (ephemeral).
-	restored, ok, err := s.h.restorePersistedState(s.r.Context(), s.groupID)
+	restored, known, ok, err := s.h.loadFields(s.r.Context(), s.groupID, s.r.URL.Path, readByLive)
 	if err != nil { // a fresh page would write its empty fields over the stored ones
-		return nil, false, false
+		return nil, known, false, false
 	}
 	if ok {
-		return restored, true, true
+		return restored, known, true, true
 	}
 	typedState, err = s.h.cloneStateTyped()
 	if err != nil {
 		logFailed(slog.LevelError, "Failed to clone state", err)
-		return nil, false, false
+		return nil, known, false, false
 	}
 	if s.h.persistable == nil {
 		slog.Debug("Using fresh state (no persist fields)",
@@ -278,7 +279,7 @@ func (s *socket) loadState() (typedState interface{}, isReconnect, ok bool) {
 			slog.String("component", "live_handler"),
 			slog.String("group_id", s.groupID))
 	}
-	return typedState, false, true
+	return typedState, known, false, true
 }
 
 // register makes the connection known to the handler, with a page and a folder
@@ -417,7 +418,7 @@ func (s *socket) mount() (*Context, bool) {
 			slog.String("topic", tfe.Topic))
 	}
 	s.connSt.state = newState
-	s.h.persistState(ctx, s.groupID, s.connSt.state)
+	s.h.saveFields(ctx, s.connSt)
 
 	// Call OnConnect lifecycle method
 	pubs, asyncs, streams := len(lifecycleCtx.topicPubs), len(lifecycleCtx.pendingAsync), len(lifecycleCtx.pendingStreams)
@@ -432,7 +433,7 @@ func (s *socket) mount() (*Context, bool) {
 		s.connSt.state = newState
 	}
 
-	// Drain ctx.Publish issued from Mount/OnConnect (post-persistState, so a
+	// Drain ctx.Publish issued from Mount/OnConnect (post-saveFields, so a
 	// reconciler re-reading shared state sees committed data). Per the spec
 	// (§"Publish on the GET-phase Mount is not a no-op"), Publish in Mount IS
 	// processed and fans out on every connect/load — the documented footgun

@@ -20,12 +20,12 @@ func TestInjectPersistFields_NilFieldDoesNotDiscardState(t *testing.T) {
 	s := AsState(&persistState{}).(*jsonState[persistState])
 
 	// The state a fresh session saves: the map and slice are still nil.
-	data, _, err := s.ExtractPersistFields(persistState{RepoPath: "/repo"})
+	data, err := encodedPersistFields(s, persistState{RepoPath: "/repo"})
 	if err != nil {
-		t.Fatalf("ExtractPersistFields: %v", err)
+		t.Fatalf("EncodePersistFields: %v", err)
 	}
 
-	got, err := s.InjectPersistFields(data)
+	got, err := s.InjectPersistFields(rawFields(t, data))
 	if err != nil {
 		t.Fatalf("a nil persist field must not fail the restore: %v", err)
 	}
@@ -47,7 +47,7 @@ func TestInjectPersistFields_NilFieldDoesNotDiscardState(t *testing.T) {
 	// json-iterator holds. That one never reaches the skip above (its RawMessage is
 	// not empty); it decodes, and must decode to nil rather than erroring.
 	stored := []byte(`{"repo_path":"/repo","expanded":null,"tags":null}`)
-	got, err = s.InjectPersistFields(stored)
+	got, err = s.InjectPersistFields(rawFields(t, stored))
 	if err != nil {
 		t.Fatalf("a literal \"null\" persist field must not fail the restore: %v", err)
 	}

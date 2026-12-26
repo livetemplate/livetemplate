@@ -188,7 +188,6 @@ func (p *livePage) runMethod(t *turn, res *outcome) {
 			res.silent = true
 			return
 		}
-		ts.taken, p.savedSync = p.h.persistedFields(p.groupID, p.state)
 		p.keep(p.state) // also if Mount fails
 	}
 
