@@ -94,6 +94,15 @@ type storedPage struct {
 	loaded bool   // a page load made it, and not a WebSocket or a post
 	unread bool   // the store has the fields, and did not give them yet
 	fields []byte // a JSON object, or nil if a limit removed them
+
+	// raw has the parsed fields, or nil. A save sets it for the next one that goes with it.
+	raw map[string]json.RawMessage
+}
+
+// clone takes the page out of the memory of a save, see encodedFields.
+func (p storedPage) clone() storedPage {
+	p.fields, p.raw = bytes.Clone(p.fields), nil
+	return p
 }
 
 func (p storedPage) hasFields() bool { return p.fields != nil || p.unread }
@@ -372,6 +381,9 @@ func orNull(value []byte) []byte {
 }
 
 func (p storedPage) decode() (raw map[string]json.RawMessage, err error) {
+	if p.raw != nil {
+		return p.raw, nil
+	}
 	err = jsonutil.API.Unmarshal(p.fields, &raw)
 	return raw, err
 }
@@ -488,7 +500,7 @@ func (k *knownFields) page(fields *encodedFields) storedPage {
 			raw[f.jsonName] = fields.value(i)
 		}
 	}
-	p.fields = joinFields(fields.info, raw)
+	p.fields, p.raw = joinFields(fields.info, raw), raw
 	return p
 }
 

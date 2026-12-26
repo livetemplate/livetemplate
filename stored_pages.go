@@ -1,7 +1,6 @@
 package livetemplate
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -148,7 +147,7 @@ func (s *MemorySessionStore) swapPage(_ context.Context, groupID string, base ui
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	v := s.toChange(groupID)
-	page.fields = bytes.Clone(page.fields) // see encodedFields
+	page = page.clone()
 	found, result = v.swap(base, page, now)
 	s.groups[groupID], s.lastAccess[groupID] = v, now // also after a refusal, because the stamps can be new
 	return found, result, nil
@@ -173,7 +172,7 @@ func (s *MemorySessionStore) save(ctx context.Context, groupID string, one field
 		defer s.mu.Unlock()
 		v := s.toChange(groupID)
 		v.change(saves, now)
-		v.fields = bytes.Clone(v.fields) // see encodedFields
+		v.storedPage = v.clone()
 		s.groups[groupID], s.lastAccess[groupID] = v, now
 	}
 	if err == nil {
@@ -352,10 +351,9 @@ func (s *RedisSessionStore) swapPage(ctx context.Context, groupID string, base u
 			return page, swappedNew, nil
 		}
 	case []any:
-		// Without its fields, the page needs a write of the whole hash.
 		name, _ := answer[0].(string)
 		object, _ := answer[len(answer)-1].(string)
-		if len(answer) == 2 && len(name) == nameSize && len(object) >= 2 {
+		if len(answer) == 2 && len(name) == nameSize {
 			found = readName(name)
 			found.fields = []byte(object)
 			return found, swapRefused, nil
