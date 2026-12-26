@@ -325,6 +325,38 @@ func TestPostedFileOnThePage(t *testing.T) {
 	}
 }
 
+// A button that only closes its dialog keeps the files of the page, also if its form has a file.
+func TestPostedDialogButton(t *testing.T) {
+	for _, streaming := range []bool{false, true} {
+		t.Run(fmt.Sprintf("streaming %v", streaming), func(t *testing.T) {
+			var opts []Option
+			if streaming {
+				opts = append(opts, WithUpload("other", UploadConfig{Mode: UploadModeProxied}))
+			}
+			s := newFileServer(t, opts...)
+			p, ws := s.open(t)
+			p.saveFile("save", 1)
+			ws.update(t)
+			path := receive(t, "the path", s.c.paths)
+
+			body, contentType := fileForm("nosuch", "large.txt", 100_001)
+			answer, _ := p.do(t, http.MethodPost, "/", bytes.NewReader(body), http.Header{"Accept": {"application/json"}, "Content-Type": {contentType},
+				pageHeader: {p.token}, numberHeader: {"2"}, "X-Lvt-Dialog": {"1"}})
+			if answer.StatusCode != http.StatusNoContent {
+				t.Errorf("the button has the status %d", answer.StatusCode)
+			}
+			wantIn(t, "the reply", asText(ws.update(t)), `"noMethod":true`, `"success":true`, `"tree":{}`)
+			ws.send(t, "__full__", nil)
+			if page := asText(ws.update(t)); !strings.Contains(page, `"a.txt"`) || strings.Contains(page, "large.txt") || strings.Contains(page, "exceeds") {
+				t.Errorf("the page after it: %s", page)
+			}
+			if _, err := os.Stat(path); err != nil {
+				t.Error("the file goes while the page shows it")
+			}
+		})
+	}
+}
+
 // slowBody sends the start of a body, and the rest after a signal.
 type slowBody struct {
 	rest  *bytes.Reader

@@ -1292,6 +1292,7 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request, token p
 		return
 	}
 
+	msg.Dialog = msg.Dialog || r.Header.Get(dialogHeader) != ""
 	// Merge query params with form data (form data takes precedence)
 	msg.Data = send.MergeData(queryData, msg.Data)
 	newTurn := func(transport string, n uint64) *turn {

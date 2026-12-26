@@ -69,6 +69,7 @@ type ResponseMetadata struct {
 	Success      bool              `json:"success"`
 	Errors       map[string]string `json:"errors"`
 	Action       string            `json:"action,omitempty"`       // only on action responses
+	NoMethod     bool              `json:"noMethod,omitempty"`     // the action has no method and needs none, see ActionMessage.Dialog
 	Capabilities []string          `json:"capabilities,omitempty"` // only on initial render
 	// Attributes lists the lvt-* attribute names present in the template, sent
 	// only on initial render so the client can warn about any the registry has

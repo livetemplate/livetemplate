@@ -160,6 +160,10 @@ func (p *livePage) run(t *turn) (res outcome) {
 	if t.cause == causeAsync {
 		p.page.working-- // first, so that no fault leaves "Loading" on the page
 	}
+	if t.cause == causeAction && t.msg.Dialog && !HasActionMethod(p.h.config.Controller, p.state, t.msg.Action) {
+		t.tr = nil // the page stays as it is, so there is no update to record
+		return outcome{err: errNoAction, reply: &ResponseMetadata{Success: true, Action: t.msg.Action, NoMethod: true}}
+	}
 	if does.clears == clearsAll {
 		p.clearErrors()
 	}
@@ -418,6 +422,10 @@ func (p *livePage) takeWork(t *turn, ctx *Context, res *outcome) {
 func (p *livePage) message(t *turn, res *outcome) ([]byte, send.Cause, error) {
 	p.page.pending = p.page.working > 0 || len(res.async) > 0
 	cause := send.Cause{Reply: res.reply, Answers: t.msg.N, Reset: res.resets, Order: res.order}
+	if res.reply != nil && res.reply.NoMethod { // over HTTP, a render would remove the errors of the page
+		msg, err := p.page.encode(changes{tree: &treeNode{}}, cause, nil)
+		return msg, cause, err
+	}
 	msg, err := p.page.update(p.state, p.getMessages(), cause, t.tr)
 	if err == nil && p.conn != nil {
 		p.page.shown = p.state

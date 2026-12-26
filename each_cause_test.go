@@ -575,6 +575,8 @@ func ping() string {
 
 func action(name string) string { return fmt.Sprintf(`{"action":%q,"n":7}`, name) }
 
+func dialogButton(name string) string { return fmt.Sprintf(`{"action":%q,"n":7,"dialog":true}`, name) }
+
 const (
 	startUpload     = `{"action":"upload_start","upload_name":%q,"files":[{"name":"cat.png","type":"image/png","size":5}]}`
 	startTwoUploads = `{"action":"upload_start","upload_name":"photo","files":[{"name":"cat.png","type":"image/png","size":5},{"name":"dog.png","type":"image/png","size":5}]}`
@@ -645,9 +647,10 @@ type causeMessage struct {
 	Tree    map[string]any
 	Answers int
 	Meta    *struct {
-		Success bool
-		Action  string
-		Errors  map[string]string
+		Success  bool
+		NoMethod bool
+		Action   string
+		Errors   map[string]string
 	}
 	Type, Code string
 	Message    string
@@ -697,6 +700,9 @@ func describe(message string) string {
 		line = fmt.Sprintf("reply to %q%s:", m.Meta.Action, number(m.Answers))
 		if m.Meta.Success != (len(m.Meta.Errors) == 0) {
 			line += fmt.Sprintf(" success=%t", m.Meta.Success)
+		}
+		if m.Meta.NoMethod {
+			line += " no method"
 		}
 		if len(m.Meta.Errors) > 0 {
 			line += " {" + listErrors(m.Meta.Errors) + "}"
@@ -1153,6 +1159,34 @@ func eachCause() []cause {
 			answer: jsonReply,
 			this:   []string{`reply to "": {_general: ` + unknownActionText + "} full page"},
 			log:    []string{logUnknownAction},
+		}},
+
+		// A button of <form method="dialog"> needs no method. The page keeps its errors, and
+		// the update has no record.
+		{name: "dialog button without a method", over: "socket", before: showErrors, do: onSocket(dialogButton("nosuch")), want: effects{
+			page:   firstValues + shownErrors,
+			errors: errorList,
+			this:   []string{`reply to "nosuch" (n=7): no method`},
+		}},
+		{name: "dialog button without a method", over: "HTTP", do: overHTTP(dialogButton("nosuch")), want: effects{
+			ran:    []string{mountOfPost},
+			answer: jsonReply,
+			this:   []string{`reply to "nosuch": no method`},
+		}},
+		// The client says it in a header for a form with a file.
+		{name: "dialog button without a method", over: onItsSocket, before: showErrors, do: func(b *causeBrowser) {
+			b.postJSON(action("nosuch"), pageHeader, b.token, numberHeader, "7", "X-Lvt-Dialog", "1")
+		}, want: effects{
+			page:   firstValues + shownErrors,
+			errors: errorList,
+			answer: onSocketReply + " X-Lvt-Done=1",
+			this:   []string{"", `reply to "nosuch" (n=7): no method`},
+		}},
+		{rule: "m7 r5", name: "dialog button with a method", over: "socket", do: onSocket(dialogButton("showNameError")), want: effects{
+			ran:    []string{"guard showNameError"},
+			page:   firstValues + " name=too short",
+			errors: "name: too short",
+			this:   []string{`reply to "showNameError" (n=7): {name: too short} name=too short`},
 		}},
 
 		// An action that fails. Nothing that it asked for happens.

@@ -20,6 +20,7 @@ type ActionMessage struct {
 	Submitter string                 `json:"submitter,omitempty"` // Optional explicit submitter name (e.g. SubmitEvent.submitter.name); used as Action when Action is empty.
 	Data      map[string]interface{} `json:"data"`                // All values from forms, inputs, data attributes, etc.
 	N         uint64                 `json:"n,omitempty"`         // Number of the action over a WebSocket, 0 without one. See UpdateResponse.Answers.
+	Dialog    bool                   `json:"dialog,omitempty"`    // Action is the name of a button in a <form method="dialog">. A browser never sends this form, so the button needs no method.
 	Guessed   bool                   `json:"-"`                   // Action is the only empty field of a form post. It can be an empty input too.
 }
 
