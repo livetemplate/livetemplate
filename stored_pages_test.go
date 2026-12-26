@@ -542,8 +542,7 @@ func TestStoredFields_OldVersionInRedis(t *testing.T) {
 }
 
 func TestStoredFields_TTL(t *testing.T) {
-	store, mr := newRedisStore(t)
-	store.ttl = time.Hour
+	store, mr := newRedisStore(t, WithSessionTTL(time.Hour))
 	srv := storedServer(t, store)
 	openPage(t, srv.URL+"/other")
 	openPage(t, srv.URL)
@@ -563,7 +562,8 @@ func TestStoredFields_TTL(t *testing.T) {
 			t.Errorf("%s: the TTL is %v, want an hour", name, got)
 		}
 	}
-	store.ttl = 10 * time.Millisecond
+	short := redisStoreWith(t, store.client, WithSessionTTL(10*time.Millisecond))
+	tab = loadTab(t, storedServer(t, short), "/")
 	tab.change(t, func(s *storedState) { s.Saved++ })
 	if got := mr.TTL(sessionKeyPrefix + "g1"); got != time.Second {
 		t.Errorf("the TTL is %v, want a second, as EXPIRE of go-redis", got)
@@ -1338,8 +1338,7 @@ func TestStoredFields_LostScript(t *testing.T) {
 
 // A click without a change keeps a session with a short TTL.
 func TestStoredFields_ShortTTL(t *testing.T) {
-	redisStore, _ := newRedisStore(t)
-	redisStore.ttl = 6 * time.Second
+	redisStore, _ := newRedisStore(t, WithSessionTTL(6*time.Second))
 	memory := NewMemorySessionStore(WithCleanupTTL(6 * time.Second))
 	for name, store := range map[string]SessionStore{"redis": redisStore, "memory": memory} {
 		t.Run(name, func(t *testing.T) {

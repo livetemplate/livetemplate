@@ -111,11 +111,16 @@ func looseJSON(data []byte) []byte {
 	return loose
 }
 
-func newRedisStore(t *testing.T) (*RedisSessionStore, *miniredis.Miniredis) {
+func newRedisStore(t *testing.T, opts ...RedisSessionStoreOption) (*RedisSessionStore, *miniredis.Miniredis) {
 	mr := miniredis.RunT(t)
-	store := NewRedisSessionStore(redis.NewClient(&redis.Options{Addr: mr.Addr(), MaxRetries: -1}), WithRetryDelay(time.Millisecond))
+	return redisStoreWith(t, redis.NewClient(&redis.Options{Addr: mr.Addr(), MaxRetries: -1}), opts...), mr
+}
+
+// redisStoreWith needs all settings now, because the store has a worker that reads them.
+func redisStoreWith(t *testing.T, client redis.UniversalClient, opts ...RedisSessionStoreOption) *RedisSessionStore {
+	store := NewRedisSessionStore(client, append([]RedisSessionStoreOption{WithRetryDelay(time.Millisecond)}, opts...)...)
 	t.Cleanup(func() { _ = store.Close() })
-	return store, mr
+	return store
 }
 
 // withEachStore runs a test with the built-in stores and with one of an app.
@@ -587,16 +592,15 @@ func TestStoredFields_UnusedValueStays(t *testing.T) {
 
 // A save that cannot read the store must not write, because it would remove all pages.
 func TestStoredFields_FailedRead(t *testing.T) {
-	store, mr := newRedisStore(t)
+	var fails atomic.Int32
+	inner, mr := newRedisStore(t)
+	store := redisStoreWith(t, failingReads{inner.client, &fails})
 	srv := storedServer(t, store)
 	openPage(t, srv.URL+"/a")
 	sendForm(t, srv.URL+"/a", "save", "n", "1")
 	openPage(t, srv.URL+"/b")
 	b := openTab(t, srv, "/b", "g1")
 
-	var fails atomic.Int32
-	client := store.client
-	store.client = failingReads{client, &fails}
 	store.plainUntil.Store(math.MaxInt64) // a script needs no read
 	fails.Store(2)                        // as often as a write may fail
 	b.do(t, "setNote", "note", "x")
