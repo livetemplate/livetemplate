@@ -323,9 +323,9 @@ type SessionStore interface {
 
 **The speed of your own store:** a save that changes a persist field calls `Get` and then `Set`, because `Set` cannot say that a different tab changed the value in the meantime. The two built-in stores do both in one call. A type that contains a built-in store also counts as your own store, because the library calls its `Get` and `Set`. With your own store, two servers that save one session at the same moment can lose a change.
 
-Core gives your store only one save of a session group at a time. Saves that wait go together in the next one. If a call gives no answer for 5 seconds, core lets the next save start.
+Core gives your store only one save of a session group at a time. Saves that wait go together in the next one. If a call gives no answer for 5 seconds, core lets the next save start. A save that waits goes on if the browser leaves.
 
-**The size of a value:** the value has the fields of all paths of the session, see [Persistence and Path Navigation](#persistence-and-path-navigation). If `Set` refuses this value two times, core saves only the fields of the path that the user has open. The log then has a warning, and the other paths lose their fields.
+**The size of a value:** the value has the fields of all paths of the session, see [Persistence and Path Navigation](#persistence-and-path-navigation). If `Set` refuses this value two times, core saves only the fields of the path that the user has open. The log then has a warning, and the other paths lose their fields. Core does not do this if `Get` already gives the new value, or if the error is a timeout (`Timeout()` gives `true`), because your store can have the value although it gave an error.
 
 ### SingleStoreSetter
 
@@ -384,7 +384,9 @@ Redis-backed session store for distributed/multi-instance deployments.
 | `others` | The names and sizes of the other pages |
 | One for each other page | The JSON of its persist fields |
 
-**Rights in Redis:** a save runs a Lua script. The user of the app needs these commands: `EVALSHA`, `EVAL`, `HGET`, `HMGET`, `HGETALL`, `HSET`, `HSETNX`, `HDEL`, `GET`, `DEL`, `EXPIRE`, `MULTI`, `EXEC`, `SCAN` and `PING`. If Redis or a proxy refuses the script or one of its commands, a save reads the session and then writes it, and the log has a warning. This is slower. If two servers then save one session at the same moment, one change can get lost.
+**Rights in Redis:** a save runs a Lua script. The user of the app needs these commands: `EVALSHA`, `EVAL`, `HGET`, `HMGET`, `HGETALL`, `HSTRLEN`, `HSET`, `HSETNX`, `HDEL`, `GET`, `DEL`, `EXPIRE`, `MULTI`, `EXEC`, `WATCH`, `UNWATCH`, `SCAN` and `PING`. If Redis or a proxy refuses the script or one of its commands, a save reads the session and then writes it, and the log has a warning. This is slower. If two servers then save one session at the same moment, one change can get lost.
+
+**Large pages:** the script does not move or return the persist fields of a page if they have more than 64 KB, because Redis serves nobody else while a script runs. Tabs that save such pages in turns use `WATCH` and a transaction. This needs four calls more for each save.
 
 **Configuration:**
 

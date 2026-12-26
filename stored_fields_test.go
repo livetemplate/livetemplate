@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -109,11 +110,16 @@ func looseJSON(data []byte) []byte {
 	return loose
 }
 
-func newRedisStore(t *testing.T) (*RedisSessionStore, *miniredis.Miniredis) {
+func newRedisStore(t *testing.T, opts ...RedisSessionStoreOption) (*RedisSessionStore, *miniredis.Miniredis) {
 	mr := miniredis.RunT(t)
-	store := NewRedisSessionStore(redis.NewClient(&redis.Options{Addr: mr.Addr(), MaxRetries: -1}), WithRetryDelay(time.Millisecond))
+	return redisStoreWith(t, redis.NewClient(&redis.Options{Addr: mr.Addr(), MaxRetries: -1}), opts...), mr
+}
+
+// redisStoreWith needs all settings now, because the store has a worker that reads them.
+func redisStoreWith(t *testing.T, client redis.UniversalClient, opts ...RedisSessionStoreOption) *RedisSessionStore {
+	store := NewRedisSessionStore(client, append([]RedisSessionStoreOption{WithRetryDelay(time.Millisecond)}, opts...)...)
 	t.Cleanup(func() { _ = store.Close() })
-	return store, mr
+	return store
 }
 
 // withEachStore runs a test with the built-in stores and with one of an app.
@@ -431,7 +437,7 @@ func TestStoredFields_UnknownField(t *testing.T) {
 		t.Fatal(err)
 	}
 	page := v.storedPage
-	page.fields, page.stamp = append(slices.Clone(page.fields[:len(page.fields)-1]), `,"New":[1]}`...), newStamp(0)
+	page.fields = append(slices.Clone(page.fields[:len(page.fields)-1]), `,"New":[1]}`...)
 	v.put(page, time.Now())
 	_ = store.Set(t.Context(), "g1", v.bytes())
 	sendForm(t, srv.URL, "save", "n", "1")
@@ -585,17 +591,17 @@ func TestStoredFields_UnusedValueStays(t *testing.T) {
 
 // A save that cannot read the store must not write, because it would remove all pages.
 func TestStoredFields_FailedRead(t *testing.T) {
-	store, mr := newRedisStore(t)
+	var fails atomic.Int32
+	inner, mr := newRedisStore(t)
+	store := redisStoreWith(t, failingReads{inner.client, &fails})
 	srv := storedServer(t, store)
 	openPage(t, srv.URL+"/a")
 	sendForm(t, srv.URL+"/a", "save", "n", "1")
 	openPage(t, srv.URL+"/b")
 	b := openTab(t, srv, "/b", "g1")
 
-	var fails atomic.Int32
-	client := store.client
-	store.client = failingReads{client, &fails}
-	fails.Store(2) // as often as a write may fail
+	store.plainUntil.Store(math.MaxInt64) // a script needs no read
+	fails.Store(2)                        // as often as a write may fail
 	b.do(t, "setNote", "note", "x")
 	if fails.Load() > 0 {
 		t.Error("the save read nothing, so this test proves nothing")
@@ -610,10 +616,16 @@ func TestStoredFields_FailedRead(t *testing.T) {
 	wantPage(t, openPage(t, srv.URL+"/b"), "saved-2 note-y tags-0 text-")
 
 	// The value of a version before v2 is text. A save replaces it.
-	mr.Del(sessionKeyPrefix + "g1")
-	_ = mr.Set(sessionKeyPrefix+"g1", "legacy")
-	b.do(t, "save", "n", 3)
-	wantPage(t, openPage(t, srv.URL+"/b"), "saved-3 note-y tags-0 text-")
+	for i, plainUntil := range []int64{math.MaxInt64, 0} {
+		store.plainUntil.Store(plainUntil)
+		mr.Del(sessionKeyPrefix + "g1")
+		_ = mr.Set(sessionKeyPrefix+"g1", "legacy")
+		b.do(t, "save", "n", 3+i)
+		wantPage(t, openPage(t, srv.URL+"/b"), fmt.Sprintf("saved-%d note-y tags-0 text-", 3+i))
+	}
+	if store.plain() {
+		t.Error("an old value stops the scripts")
+	}
 }
 
 // stoppingStore reads nothing after the end of its context, as a database does.
@@ -657,16 +669,6 @@ func (f failingReads) HGetAll(ctx context.Context, key string) *redis.MapStringS
 		return cmd
 	}
 	return f.UniversalClient.HGetAll(ctx, key)
-}
-
-// EvalSha fails with the network too, so that the save asks for the value.
-func (f failingReads) EvalSha(ctx context.Context, sha string, keys []string, args ...any) *redis.Cmd {
-	if f.fails.Load() > 0 {
-		cmd := redis.NewCmd(ctx)
-		cmd.SetErr(io.ErrUnexpectedEOF)
-		return cmd
-	}
-	return f.UniversalClient.EvalSha(ctx, sha, keys, args...)
 }
 
 // Each value that core writes splits without a parse, and a store that writes the same

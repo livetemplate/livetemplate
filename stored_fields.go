@@ -2,6 +2,7 @@ package livetemplate
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
@@ -61,7 +62,9 @@ const (
 	maxKeptFields = 8 << 10
 
 	// maxSwaps is how often a save tries again because other tabs changed the page first.
-	maxSwaps = 100
+	// Each try that fails is a change of a different tab, so the tries end when the others
+	// pause. Three tabs on two servers that save all the time need up to 100.
+	maxSwaps = 1000
 
 	// maxSaveWait is how long a save waits for the one before it in the same session group.
 	maxSaveWait = 5 * time.Second
@@ -87,7 +90,7 @@ func hashName(name string, size int) string {
 // storedPage has the stored fields of one path.
 type storedPage struct {
 	id     string // "" for a value without a path
-	stamp  uint64 // larger when a field changes, never 0 in the store
+	stamp  uint64 // new when a field changes, see newStamp, and never 0 in the store
 	loaded bool   // a page load made it, and not a WebSocket or a post
 	unread bool   // the store has the fields, and did not give them yet
 	fields []byte // a JSON object, or nil if a limit removed them
@@ -321,11 +324,20 @@ func (v *storedValue) put(page storedPage, now time.Time) {
 	v.storedPage, v.none, v.used = page, false, now.Unix()
 }
 
-// newStamp gives a stamp that is larger than old. The time in it makes it larger than the ones
-// of a session that ended, and the random part differs if two servers make one at one moment.
-func newStamp(old uint64) uint64 {
-	return max(uint64(time.Now().UnixMilli())<<20, old+1<<20)&^(1<<20-1) | rand.Uint64N(1<<20) | 1
+// newStamp has the time in milliseconds in the upper 36 bits and a random number in the
+// others. It is newer than the stamp after, also in the same millisecond and if the clock of
+// a different server is ahead.
+func newStamp(after uint64) uint64 {
+	const random = 28
+	stamp := uint64(time.Now().UnixMilli()) << random
+	if after != 0 && !olderStamp(after, stamp) {
+		stamp = (after>>random + 1) << random
+	}
+	return stamp | rand.Uint64N(1<<random) | 1
 }
+
+// olderStamp also works when the time starts again at 0, each two years.
+func olderStamp(a, b uint64) bool { return int64(a-b) < 0 }
 
 // joinFields makes the JSON of a storedPage. The first ones have an order, so that equal
 // data gives equal bytes.
@@ -394,14 +406,16 @@ type knownFields struct {
 	id     string   // the page in the store that it uses, "" if it has no path
 	loaded bool     // it is a page load
 	broken bool     // nobody can read the fields in the store, so the first save replaces them
+	marked bool     // see storedPage.loaded
 	prints []uint64 // a hash of each field as the tab last loaded or saved it, or nil
 
 	// The rest is what the store had at that time. If the page there still has this stamp,
 	// the tab knows all its fields: they are its own ones, and kept in place of some.
-	stamp  uint64 // 0 if the tab does not know the page
-	marked bool   // see storedPage.loaded
-	kept   map[string]json.RawMessage
-	used   time.Time // when somebody last wrote the page, if it is also the one used last
+	stamp uint64 // 0 if the tab does not know the page
+	sum   uint64 // see sumOf
+	back  uint64 // the stamp of the page that the tab knows, if the store lost it and has an older one
+	kept  map[string]json.RawMessage
+	used  time.Time // when somebody last wrote the page, if it is also the one used last
 }
 
 // The seed is new in each process, so a print is never stored or sent.
@@ -461,8 +475,8 @@ func (k *knownFields) limitKept() {
 // as the store has them.
 func (k *knownFields) page(fields *encodedFields) storedPage {
 	p := storedPage{id: k.id, stamp: k.stamp, loaded: k.loaded || k.marked}
-	if k.stamp == 0 || p.loaded != k.marked || !slices.Equal(k.prints, fields.prints) {
-		p.stamp = newStamp(k.stamp)
+	if k.stamp == 0 || k.back != 0 || p.loaded != k.marked || !slices.Equal(k.prints, fields.prints) {
+		p.stamp = newStamp(cmp.Or(k.back, k.stamp))
 	}
 	if len(k.kept) == 0 {
 		p.fields = fields.all()
@@ -480,7 +494,13 @@ func (k *knownFields) page(fields *encodedFields) storedPage {
 
 // onto takes the page that the store has now, for a save on top of it.
 func (k *knownFields) onto(now storedPage, fields []persistFieldInfo) {
-	k.stamp, k.marked, k.kept = now.stamp, now.loaded, nil
+	// For example, Redis started again from an older file. The tab then gives back all that
+	// it knows. If a different tab saved something after that, its page is newer.
+	if k.stamp != 0 && now.fields != nil && olderStamp(now.stamp, k.stamp) {
+		k.back, k.stamp, k.marked = k.stamp, now.stamp, now.loaded
+		return
+	}
+	k.back, k.stamp, k.marked, k.kept = 0, now.stamp, now.loaded, nil
 	if now.fields == nil {
 		k.stamp = 0
 	} else if raw, err := now.decode(); err == nil {
@@ -490,13 +510,27 @@ func (k *knownFields) onto(now storedPage, fields []persistFieldInfo) {
 
 // saved is called after the store took p.
 func (k *knownFields) saved(p storedPage, fields *encodedFields, now time.Time) {
-	for i, f := range fields.info {
-		if k.kept != nil && k.prints[i] != fields.prints[i] {
-			delete(k.kept, f.jsonName)
+	if k.kept != nil {
+		k.kept = maps.Clone(k.kept) // the tab can use the old one, if this save was too late for it
+		for i, f := range fields.info {
+			if k.prints[i] != fields.prints[i] {
+				delete(k.kept, f.jsonName)
+			}
 		}
 	}
-	k.prints, k.stamp, k.marked, k.used = fields.prints, p.stamp, p.loaded, now
+	k.prints, k.stamp, k.marked, k.back, k.used = fields.prints, p.stamp, p.loaded, 0, now
 	k.limitKept()
+}
+
+// failed is called after a save with an error: nobody knows if the store has the changes. So
+// the next save writes these fields, also if they are then as before.
+func (k *knownFields) failed(fields *encodedFields) {
+	k.prints = slices.Clone(k.prints) // the save can still read the old ones
+	for i := range k.prints {
+		if k.prints[i] != fields.prints[i] {
+			k.prints[i] = 0
+		}
+	}
 }
 
 // storeReader says who reads the stored fields, and what it knows about its page.
@@ -601,6 +635,7 @@ func (h *liveHandler) loadFields(ctx context.Context, groupID, urlPath string, b
 		known.broken = true
 		return nil, known, false, nil
 	}
+	known.sum = h.sumOf(page)
 	if v.id == id && id != "" && (v.loaded || !known.loaded) {
 		known.used = time.Unix(v.used, 0)
 	}

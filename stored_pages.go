@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/livetemplate/livetemplate/internal/jsonutil"
@@ -22,8 +23,6 @@ import (
 // stamp base or if the value has no such page.
 type pageSwap func(ctx context.Context, groupID string, base uint64, page storedPage, now time.Time) (found storedPage, result swapResult, err error)
 
-var errChangesAllTheTime = errors.New("other tabs change the stored fields all the time")
-
 type swapResult uint8
 
 const (
@@ -32,34 +31,12 @@ const (
 	swapRefused            // a different tab changed the page, and found is what the store has
 )
 
-// swapFields saves the changed fields with swap. next is then on top of the page that it
-// wrote. After an error, nobody knows if the store has the page.
-func swapFields(ctx context.Context, swap pageSwap, groupID string, next *knownFields, fields *encodedFields, now time.Time) (page storedPage, err error) {
-	page = next.page(fields)
-	for range maxSwaps {
-		var found storedPage
-		var result swapResult
-		err = called("SessionStore.Set", func() (err error) {
-			found, result, err = swap(ctx, groupID, next.stamp, page, now)
-			return err
-		})
-		switch {
-		case err != nil:
-			return page, err
-		case result == swapRefused:
-			next.onto(found, fields.info)
-			page = next.page(fields)
-		case result == swappedNew && len(next.kept) > 0:
-			// The session ended, and the fields of the other tabs with it.
-			next.stamp, next.marked, next.kept = page.stamp, page.loaded, nil
-			page = next.page(fields)
-			page.stamp = newStamp(page.stamp)
-		default:
-			return page, nil
-		}
-	}
-	return page, errChangesAllTheTime
-}
+var (
+	errChangesAllTheTime = errors.New("other tabs change the stored fields all the time")
+
+	// errNeedsChange is for a save that swapScript does not do, see change.
+	errNeedsChange = errors.New("a script cannot do this save")
+)
 
 func (v *storedValue) swap(base uint64, page storedPage, now time.Time) (found storedPage, result swapResult) {
 	old, _ := v.find(page.id)
@@ -73,20 +50,15 @@ func (v *storedValue) swap(base uint64, page storedPage, now time.Time) (found s
 }
 
 // getStored asks the SessionStore for the value of a session group. A load needs only the
-// page own, and a save that removes the old value needs all pages. For a save, an error of
-// the store is no empty store, because the save would remove what it did not read.
+// page own. A save in a store of an app needs all pages, because it writes them again.
 func (h *liveHandler) getStored(ctx context.Context, groupID, own string, toChange bool) (stored any, err error) {
 	switch store := h.config.SessionStore.(type) {
 	case *MemorySessionStore:
 		return store.getValue(groupID), nil
 	case *RedisSessionStore:
-		err = called("SessionStore.Get", func() (err error) {
-			if toChange {
-				stored, err = store.getToChange(ctx, groupID)
-			} else {
-				stored = store.getPage(ctx, groupID, own)
-			}
-			return err
+		err = called("SessionStore.Get", func() error {
+			stored = store.getPage(ctx, groupID, own)
+			return nil
 		})
 		return stored, err
 	}
@@ -96,6 +68,16 @@ func (h *liveHandler) getStored(ctx context.Context, groupID, own string, toChan
 		stored, err = h.storeGet(context.WithoutCancel(ctx), groupID)
 	}
 	return stored, err
+}
+
+// sumOf finds a change that an app made in its own store without a new stamp. In a store of
+// core, such a value came through Set, see renewStamps.
+func (h *liveHandler) sumOf(page storedPage) uint64 {
+	switch h.config.SessionStore.(type) {
+	case *MemorySessionStore, *RedisSessionStore:
+		return 0
+	}
+	return fieldPrint(page.fields)
 }
 
 // asValue reads what a SessionStore has. An error is one of the JSON.
@@ -113,6 +95,34 @@ func asValue(stored any, groupID string) (storedValue, error) {
 		slog.String("group_id", groupID),
 		slog.String("type", fmt.Sprintf("%T", stored)))
 	return storedValue{none: true}, nil
+}
+
+// valueToSave is asValue for a value that a save writes again.
+func valueToSave(stored any, groupID string) storedValue {
+	v, err := asValue(stored, groupID)
+	if err != nil {
+		return storedValue{none: true} // no load can read it
+	}
+	return v
+}
+
+// valueToChange is valueToSave for a store of core.
+func valueToChange(stored any, groupID string) storedValue {
+	v := valueToSave(stored, groupID)
+	if _, bySet := stored.([]byte); bySet {
+		v.renewStamps()
+	}
+	return v
+}
+
+// renewStamps is for a value that came through Set: the app can have changed the fields,
+// and left the stamps that the open tabs know.
+func (v *storedValue) renewStamps() {
+	v.stamp = newStamp(v.stamp)
+	v.unpack()
+	for i := range v.others {
+		v.others[i].stamp = newStamp(v.others[i].stamp)
+	}
 }
 
 // ---- MemorySessionStore
@@ -139,9 +149,8 @@ func (s *MemorySessionStore) swapPage(_ context.Context, groupID string, base ui
 	defer s.mu.Unlock()
 	v := s.toChange(groupID)
 	page.fields = bytes.Clone(page.fields) // see encodedFields
-	if found, result = v.swap(base, page, now); result != swapRefused {
-		s.groups[groupID], s.lastAccess[groupID] = v, now
-	}
+	found, result = v.swap(base, page, now)
+	s.groups[groupID], s.lastAccess[groupID] = v, now // also after a refusal, because the stamps can be new
 	return found, result, nil
 }
 
@@ -150,32 +159,27 @@ func (s *MemorySessionStore) toChange(groupID string) *storedValue {
 	if v, ok := value.(*storedValue); ok {
 		return v
 	}
-	v, err := asValue(value, groupID)
-	if err != nil {
-		v = storedValue{none: true} // no load can read it
-	}
+	v := valueToChange(value, groupID)
 	return &v
 }
 
-// save puts the changed fields into the store. next then knows its page.
-func (s *MemorySessionStore) save(ctx context.Context, groupID string, next *knownFields, fields *encodedFields) (err error) {
+func (s *MemorySessionStore) save(ctx context.Context, groupID string, one fieldSave) (next knownFields, err error) {
 	now := time.Now()
-	var page storedPage
-	if next.id != "" {
-		page, err = swapFields(ctx, s.swapPage, groupID, next, fields, now)
+	saves := []*fieldSave{&one}
+	if one.known.id != "" {
+		err = swapSaves(ctx, s.swapPage, groupID, saves, now)
 	} else {
 		s.mu.Lock()
 		defer s.mu.Unlock()
-		v, one := s.toChange(groupID), &fieldSave{next: *next, fields: fields}
-		v.change([]*fieldSave{one}, now)
+		v := s.toChange(groupID)
+		v.change(saves, now)
 		v.fields = bytes.Clone(v.fields) // see encodedFields
 		s.groups[groupID], s.lastAccess[groupID] = v, now
-		*next, page = one.next, one.page
 	}
 	if err == nil {
-		next.saved(page, fields, now)
+		one.next.saved(one.page, one.fields, now)
 	}
-	return err
+	return one.next, err
 }
 
 // ---- RedisSessionStore
@@ -200,6 +204,11 @@ const (
 	// each byte of a text that it gets, and is then slower than one more command.
 	largeState = 2 << 10
 
+	// largeMove is the size from which the script does not move or return the fields that
+	// Redis has. Lua reads this size in approximately 0.25 ms, and Redis then serves nobody
+	// else. The other way needs four more calls, but Redis is free between them.
+	largeMove = 64 << 10
+
 	// plainPause is how long a store sends no script after Redis refused a command.
 	plainPause = time.Minute
 )
@@ -207,6 +216,8 @@ const (
 // swapScript is a pageSwap. It does the same as storedValue.put. It never writes a large
 // text: if ARGV[3] is empty, it only removes the old state, and an HSETNX in the same
 // transaction then writes the new one. That does nothing if the script removed nothing.
+//
+// Answers: 1 swapped, 2 swappedNew, a page if swapRefused, and 0 for errNeedsChange.
 //
 // ARGV: the start of _meta with the page and the stamp base, the new _meta, the fields, the TTL.
 var swapScript = redis.NewScript(strings.NewReplacer(
@@ -219,6 +230,7 @@ var swapScript = redis.NewScript(strings.NewReplacer(
 	"PATHS", strconv.Itoa(maxStoredPaths),
 	"PAGES", strconv.Itoa(maxStoredPages),
 	"SPACE", strconv.Itoa(maxOlderFields),
+	"LARGE", strconv.Itoa(largeMove),
 ).Replace(`
 local key, base, state = KEYS[1], ARGV[1], ARGV[3]
 local meta = redis.call('HGET', key, '_meta') or ''
@@ -233,10 +245,10 @@ if meta:sub(1, #base) ~= base then
     result = 2
   elseif page:sub(1, ID) == id then
     if page:sub(1, STAMP) == new:sub(1, STAMP) then return 1 end
+    if redis.call('HSTRLEN', key, 'state') > LARGE then return 0 end
     return {page, redis.call('HGET', key, 'state')}
   else
-    local rest = redis.call('HMGET', key, 'others', 'state')
-    local others, before, known = rest[1] or '0000000000', rest[2] or '{}', base:sub(META + ID + 1)
+    local others, known = redis.call('HGET', key, 'others') or '0000000000', base:sub(META + ID + 1)
     local total, at = tonumber(others:sub(1, 10)), 1
     others = others:sub(11)
     repeat
@@ -246,14 +258,18 @@ if meta:sub(1, #base) ~= base then
     until start
     at = at or #others + 1
     local old, size = others:sub(at, at + NAME - 1), tonumber(others:sub(at + NAME, at + HEADER - 1))
-    if not size then
-      result = 2
-    elseif old:sub(ID + 1, STAMP) ~= known then
+    if size and old:sub(ID + 1, STAMP) ~= known then
       if old:sub(1, STAMP) == new:sub(1, STAMP) then return 1 end
+      if size > LARGE then return 0 end
       return {old, redis.call('HGET', key, id)}
-    else
+    end
+    if redis.call('HSTRLEN', key, 'state') > LARGE then return 0 end
+    local before = redis.call('HGET', key, 'state') or '{}'
+    if size then
       redis.call('HDEL', key, id)
       total = total - size
+    else
+      result = 2
     end
     size = #before
     total = total + size
@@ -284,14 +300,10 @@ if state == '' then
   redis.call('HSET', key, '_meta', ARGV[2])
 else
   redis.call('HSET', key, '_meta', ARGV[2], 'state', state)
+  redis.call('EXPIRE', key, ARGV[4])
 end
-redis.call('EXPIRE', key, ARGV[4])
 return result
 `))
-
-// errOtherForm is the answer of the script to a value that Set got from core, for example
-// through a store of an app. The next save without the script gives it the form of the hash.
-var errOtherForm = errors.New("the value in Redis has the form of a different store")
 
 func (s *RedisSessionStore) swapPage(ctx context.Context, groupID string, base uint64, page storedPage, now time.Time) (found storedPage, result swapResult, err error) {
 	keys := []string{sessionKeyPrefix + groupID}
@@ -307,9 +319,11 @@ func (s *RedisSessionStore) swapPage(ctx context.Context, groupID string, base u
 			return eval(s.client).Result()
 		}
 		var answer *redis.Cmd
-		_, err := s.client.TxPipelined(ctx, func(pipe redis.Pipeliner) error {
+		err := transaction(ctx, s.client, func(pipe redis.Pipeliner) error {
 			answer = eval(pipe)
 			pipe.HSetNX(ctx, keys[0], stateField, page.fields)
+			// Not in the script: if Redis does not know it, only the HSETNX runs.
+			pipe.Expire(ctx, keys[0], s.ttl)
 			return nil
 		})
 		if err != nil {
@@ -317,10 +331,15 @@ func (s *RedisSessionStore) swapPage(ctx context.Context, groupID string, base u
 		}
 		return answer.Result()
 	}
-	answer, err := run(func(c redis.Scripter) *redis.Cmd { return swapScript.EvalSha(ctx, c, keys, args...) })
-	if err != nil && redis.HasErrorPrefix(err, "NOSCRIPT") {
-		answer, err = run(func(c redis.Scripter) *redis.Cmd { return swapScript.Eval(ctx, c, keys, args...) })
-	}
+	// The script can run again after a lost answer, because it then finds its own stamp.
+	var answer any
+	err = s.retryNoAnswer(ctx, func() (err error) {
+		answer, err = run(func(c redis.Scripter) *redis.Cmd { return swapScript.EvalSha(ctx, c, keys, args...) })
+		if err != nil && redis.HasErrorPrefix(err, "NOSCRIPT") {
+			answer, err = run(func(c redis.Scripter) *redis.Cmd { return swapScript.Eval(ctx, c, keys, args...) })
+		}
+		return err
+	})
 	if err != nil {
 		return found, swapRefused, err
 	}
@@ -333,16 +352,199 @@ func (s *RedisSessionStore) swapPage(ctx context.Context, groupID string, base u
 			return page, swappedNew, nil
 		}
 	case []any:
-		if name, ok := answer[0].(string); ok && len(name) == nameSize {
+		// Without its fields, the page needs a write of the whole hash.
+		name, _ := answer[0].(string)
+		object, _ := answer[len(answer)-1].(string)
+		if len(answer) == 2 && len(name) == nameSize && len(object) >= 2 {
 			found = readName(name)
-			if len(answer) > 1 {
-				object, _ := answer[1].(string)
-				found.fields = asFields(object)
-			}
+			found.fields = []byte(object)
 			return found, swapRefused, nil
 		}
 	}
-	return found, swapRefused, errOtherForm
+	return found, swapRefused, errNeedsChange
+}
+
+// save writes each page with the script, all of them at the same time. The saves that the
+// script cannot do go together into one change.
+func (s *RedisSessionStore) save(ctx context.Context, groupID string, saves []*fieldSave, now time.Time) {
+	var left []*fieldSave
+	var cause error
+	if s.plain() {
+		left = saves
+	} else {
+		pages := byPage(saves)
+		if len(pages) == 1 {
+			s.savePage(ctx, groupID, pages[0], now)
+		} else {
+			var wg sync.WaitGroup
+			for _, page := range pages {
+				wg.Go(func() { s.savePage(ctx, groupID, page, now) })
+			}
+			wg.Wait()
+		}
+		for _, save := range saves {
+			if save.err != nil && faultOf(save.err) != faultPasses {
+				left, cause = append(left, save), save.err
+			}
+		}
+	}
+	if len(left) == 0 {
+		return
+	}
+	err := called("SessionStore.Set", func() error {
+		return s.change(ctx, groupID, cause, func(v *storedValue) { v.change(left, now) })
+	})
+	for _, save := range left {
+		save.err = err
+	}
+}
+
+func (s *RedisSessionStore) savePage(ctx context.Context, groupID string, saves []*fieldSave, now time.Time) {
+	err := errNeedsChange // a form saves before a page has fields
+	if saves[0].known.id != "" {
+		err = swapSaves(ctx, s.swapPage, groupID, saves, now)
+	}
+	for _, save := range saves {
+		save.err = err
+	}
+}
+
+// byPage puts the saves of each page together.
+func byPage(saves []*fieldSave) (pages [][]*fieldSave) {
+	if len(saves) == 1 {
+		return [][]*fieldSave{saves}
+	}
+	at := map[string]int{}
+	for _, s := range saves {
+		i, ok := at[s.known.id]
+		if !ok {
+			i = len(pages)
+			at[s.known.id], pages = i, append(pages, nil)
+		}
+		pages[i] = append(pages[i], s)
+	}
+	return pages
+}
+
+// change writes what do makes of the stored value, if nobody writes the session in the
+// meantime. It needs more calls than the script. cause is the error of the script, or nil.
+//
+// If Redis permits no scripts, it reads and then writes, and a change of a different server
+// between the two gets lost.
+func (s *RedisSessionStore) change(ctx context.Context, groupID string, cause error, do func(*storedValue)) error {
+	if errors.As(cause, new(redis.Error)) && faultOf(cause) == faultOfOneSave && !strings.Contains(cause.Error(), "WRONGTYPE") {
+		slog.Warn("The script for the stored fields failed, so this save needs more calls",
+			slog.String("component", "redis_session_store"),
+			slog.String("group_id", groupID),
+			slog.Any("error", cause))
+	}
+	if !s.plain() && (cause == nil || faultOf(cause) != faultRefused) {
+		err := s.changeWatched(ctx, groupID, do)
+		if err == nil || faultOf(err) != faultRefused {
+			return err
+		}
+		cause = err
+	}
+	stored, err := s.getToChange(ctx, groupID)
+	if err != nil {
+		return err
+	}
+	v := valueToChange(stored, groupID)
+	do(&v)
+	err = s.setValue(ctx, groupID, v)
+	if err == nil && cause != nil {
+		s.workedPlain(cause)
+	}
+	return err
+}
+
+func (s *RedisSessionStore) changeWatched(ctx context.Context, groupID string, do func(*storedValue)) (err error) {
+	key := sessionKeyPrefix + groupID
+	for range maxSwaps {
+		var lost bool
+		err = s.retryNoAnswer(ctx, func() error {
+			err := s.client.Watch(ctx, func(tx *redis.Tx) error {
+				stored, err := readAll(ctx, tx, key)
+				if err != nil {
+					return err
+				}
+				v := valueToChange(stored, groupID)
+				do(&v)
+				return transaction(ctx, tx, s.replace(ctx, key, hashOf(v)...))
+			}, key)
+			lost = errors.Is(err, redis.TxFailedErr)
+			return err
+		})
+		if !lost {
+			return err
+		}
+	}
+	return errChangesAllTheTime
+}
+
+// transaction gives the error of the command that Redis refused. The error of EXEC only
+// says that there was one.
+func transaction(ctx context.Context, client interface {
+	TxPipelined(context.Context, func(redis.Pipeliner) error) ([]redis.Cmder, error)
+}, build func(redis.Pipeliner) error) error {
+	cmds, err := client.TxPipelined(ctx, build)
+	if err != nil && redis.HasErrorPrefix(err, "EXECABORT") {
+		for _, cmd := range cmds {
+			if err := cmd.Err(); err != nil && !redis.HasErrorPrefix(err, "EXECABORT") {
+				return err
+			}
+		}
+	}
+	return err
+}
+
+// redisFault says what an error of a command means for the next try.
+type redisFault uint8
+
+const (
+	faultPasses    redisFault = iota // the network, or a state of Redis that ends by itself
+	faultOfOneSave                   // this save needs a different way, for example for a value in an old form
+	faultRefused                     // Redis or a proxy does not permit the command
+)
+
+func faultOf(err error) redisFault {
+	if errors.Is(err, errNeedsChange) {
+		return faultOfOneSave
+	}
+	var answer redis.Error
+	if !errors.As(err, &answer) {
+		return faultPasses
+	}
+	text := answer.Error()
+	for _, code := range []string{"LOADING ", "BUSY ", "MASTERDOWN ", "READONLY ", "CLUSTERDOWN ", "TRYAGAIN ", "OOM ", "MISCONF ", "NOREPLICAS ", "EXECABORT ", "ERR max number of clients"} {
+		// Redis 6 puts the error of a command in a script into a text of its own.
+		if strings.HasPrefix(text, code) || strings.Contains(text, ": -"+code) {
+			return faultPasses
+		}
+	}
+	// Redis 7 and Redis 6 say so when the user has no right to a command in the script.
+	noRight := strings.Contains(text, "ACL failure") || strings.Contains(text, "can't run this command")
+	if strings.Contains(text, "WRONGTYPE") || strings.Contains(text, "user_script") && !noRight {
+		return faultOfOneSave
+	}
+	return faultRefused
+}
+
+// retryNoAnswer is retry, but an error that Redis would give again ends it.
+func (s *RedisSessionStore) retryNoAnswer(ctx context.Context, do func() error) error {
+	var last error
+	err := s.retry(ctx, func() error {
+		err := do()
+		if err != nil && faultOf(err) != faultPasses {
+			last = err
+			return nil
+		}
+		return err
+	})
+	if last != nil {
+		return last
+	}
+	return err
 }
 
 // plain is true for some time after Redis refused a command. The store then uses only the
@@ -352,16 +554,9 @@ func (s *RedisSessionStore) plain() bool {
 }
 
 // workedPlain is called after a command gave err and the plain way worked. A server or a
-// proxy can forbid scripts, and a user can have a list of permitted commands. An error in
-// the script or on the network says nothing about the next one.
+// proxy can forbid scripts, and a user can have a list of permitted commands.
 func (s *RedisSessionStore) workedPlain(err error) {
-	var refusal redis.Error
-	if s.plain() || !errors.As(err, &refusal) || strings.Contains(err.Error(), "WRONGTYPE") {
-		return
-	}
-	// Redis 7 and Redis 6 say so when the user has no right to a command in the script.
-	noRight := strings.Contains(err.Error(), "ACL failure") || strings.Contains(err.Error(), "can't run this command")
-	if strings.Contains(err.Error(), "user_script") && !noRight {
+	if s.plain() || faultOf(err) != faultRefused {
 		return
 	}
 	slog.Warn("Redis refused a command. So each save now reads and writes, and two servers that save one session at the same moment can lose a change",
@@ -412,7 +607,21 @@ func (s *RedisSessionStore) getPageHash(ctx context.Context, groupID, own string
 
 // setValue writes all pages, without a look at what is there.
 func (s *RedisSessionStore) setValue(ctx context.Context, groupID string, v storedValue) error {
-	key := sessionKeyPrefix + groupID
+	return s.execWithRetry(ctx, s.replace(ctx, sessionKeyPrefix+groupID, hashOf(v)...))
+}
+
+// replace removes the key first, because the old hash can have more fields.
+func (s *RedisSessionStore) replace(ctx context.Context, key string, hash ...any) func(redis.Pipeliner) error {
+	return func(pipe redis.Pipeliner) error {
+		pipe.Del(ctx, key)
+		pipe.HSet(ctx, key, hash...)
+		pipe.Expire(ctx, key, s.ttl)
+		return nil
+	}
+}
+
+// hashOf gives the fields of the hash. fromHash reads them.
+func hashOf(v storedValue) []any {
 	hash := []any{metaField, pageMeta(v.storedPage, v.used), stateField, v.object()}
 	var others []byte
 	size := 0
@@ -430,12 +639,7 @@ func (s *RedisSessionStore) setValue(ctx context.Context, groupID string, v stor
 	if others != nil {
 		hash = append(hash, othersField, append(appendNumber(nil, int64(size)), others...))
 	}
-	return s.execWithRetry(ctx, func(pipe redis.Pipeliner) error {
-		pipe.Del(ctx, key)
-		pipe.HSet(ctx, key, hash...)
-		pipe.Expire(ctx, key, s.ttl)
-		return nil
-	})
+	return hash
 }
 
 // fromHash returns a storedValue, or the bytes that Set got, or nil.

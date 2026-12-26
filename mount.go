@@ -1733,6 +1733,7 @@ func (h *liveHandler) syncFromStore(connSt *connState) bool {
 			return err
 		}
 		known.know(page, raw, h.persistable.PersistFields(), func(f persistFieldInfo) bool { return f.sync })
+		known.sum = h.sumOf(page)
 		merged, err = h.persistable.MergeSyncFields(connSt.state, raw)
 		return err
 	})
