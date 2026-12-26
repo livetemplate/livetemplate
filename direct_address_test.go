@@ -1,7 +1,6 @@
 package livetemplate
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -12,7 +11,9 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/alicebob/miniredis/v2"
 	"github.com/redis/go-redis/v9"
@@ -198,21 +199,20 @@ func wantRefusedField(t *testing.T, answer string) {
 	}
 }
 
-// A different name or size is a different file. The type is the one of the start.
+// A different name is a different file. The type is the one of the start. The size is
+// what the browser says, at the start and at the end.
 func TestDirectUploadKeepsItsFile(t *testing.T) {
 	url := addressServer(t).URL
 	p := newPerson(t, url)
 	address := p.docAddress(url)
-	for file, accepted := range map[string]bool{
-		`"client_name":"a.txt","type":"image/png","size":5`: true,
-		`"client_name":"../x.exe","type":"","size":5`:       false,
-		`"client_name":"a.txt","type":"","size":99`:         false,
+	for file, want := range map[string]string{
+		`"client_name":"a.txt","type":"image/png","size":5`: "1 files [doc a.txt application/octet-stream 5 " + address + "]",
+		`"client_name":"../x.exe","type":"","size":5`:       refusedAddress,
+		`"client_name":"a.txt","type":"","size":101`:        "exceeds maximum 100 bytes",
 	} {
-		answer := p.post(url, "complete", fmt.Sprintf(`{"action":"upload_complete","upload_name":"doc","entries":[{%s,"ref":%q}]}`, file, address))
-		if accepted {
-			wantAccepted(t, answer, address)
-		} else {
-			wantRefused(t, answer, address)
+		answer := plain(p.post(url, "complete", fmt.Sprintf(`{"action":"upload_complete","upload_name":"doc","entries":[{%s,"ref":%q}]}`, file, address)))
+		if !strings.Contains(answer, want) || strings.Contains(want, "1 files") != strings.Contains(answer, `"success":true`) {
+			t.Errorf("%s: want %s: %s", file, want, answer)
 		}
 	}
 }
@@ -250,6 +250,199 @@ func TestDirectAddressOnOtherServer(t *testing.T) {
 	}
 }
 
+// Two handlers can share a store and a session. Each has its own guard and its own
+// storage, so an address of one page is no use on another page.
+func TestDirectAddressStaysOnItsPage(t *testing.T) {
+	memory := NewMemorySessionStore()
+	t.Cleanup(memory.Close)
+	handler := func(t *testing.T) http.Handler {
+		return addressServer(t, WithSessionStore(memory)).Config.Handler
+	}
+	one := handler(t)
+	for name, pages := range map[string]map[string]http.Handler{
+		"two handlers": {"/pub/": handler(t), "/adm/": handler(t)},
+		"one handler":  {"/pub/": one, "/adm/": one},
+		"same prefix":  {"/pub/": http.StripPrefix("/pub", handler(t)), "/adm/": http.StripPrefix("/adm", handler(t))},
+	} {
+		t.Run(name, func(t *testing.T) {
+			mux := http.NewServeMux()
+			for path, page := range pages {
+				mux.Handle(path, page)
+			}
+			first, second := httptest.NewServer(mux), httptest.NewServer(mux)
+			t.Cleanup(first.Close)
+			t.Cleanup(second.Close)
+			p := newPerson(t, first.URL+"/pub/")
+			address := p.docAddress(first.URL + "/pub")
+			wantRefused(t, p.complete(first.URL+"/adm", "doc", address), address)
+			wantAccepted(t, p.complete(second.URL+"/pub", "doc", address), address)
+			wantAccepted(t, p.complete(second.URL+"/pub/?tab=2&x=", "doc", address), address)
+		})
+	}
+}
+
+// A presigner can change the entry, for example to use its own id.
+func TestPresignerCanChangeItsEntry(t *testing.T) {
+	for name, change := range map[string]func(*UploadEntry){
+		"id":       func(e *UploadEntry) { e.ID = "db-17" },
+		"empty id": func(e *UploadEntry) { e.ID = "" },
+		"name":     func(e *UploadEntry) { e.ClientName = "clean.txt" },
+		"size":     func(e *UploadEntry) { e.ClientSize = 6 },
+	} {
+		t.Run(name, func(t *testing.T) {
+			given := 0
+			srv := addressServer(t, WithUpload("doc", UploadConfig{Mode: UploadModeDirect, External: presignFunc(func(e *UploadEntry) (UploadMeta, error) {
+				change(e)
+				given++
+				return UploadMeta{URL: fmt.Sprintf("https://bucket.example/%d", given)}, nil
+			})}))
+			p := newPerson(t, srv.URL)
+			for _, e := range p.start(srv.URL, "a.txt", "a.txt") {
+				if e.External == nil {
+					t.Fatalf("no address: %+v", e)
+				}
+				wantAccepted(t, p.complete(srv.URL, "doc", e.External.URL), e.External.URL)
+			}
+
+			u := connectUploader(t, "ws"+strings.TrimPrefix(srv.URL, "http")+"/", "")
+			if e := u.startDoc(); !e.Valid {
+				t.Errorf("the start over a WebSocket: %+v", e)
+			}
+			u.send(map[string]any{"action": actionPing})
+			u.wait("pong")
+		})
+	}
+}
+
+// startDoc starts one file over the WebSocket.
+func (u *uploader) startDoc() givenFile {
+	u.Helper()
+	u.send(map[string]any{"action": "upload_start", "upload_name": "doc", "files": []any{map[string]any{"name": "a.txt", "type": "application/octet-stream", "size": 5}}})
+	var reply struct {
+		Entries []givenFile `json:"entries"`
+	}
+	if err := json.Unmarshal(u.wait(`"entries"`), &reply); err != nil {
+		u.Fatal(err)
+	}
+	return reply.Entries[0]
+}
+
+// The client keeps one file for each name. For two files with one name it sends the size
+// of the last one two times.
+func TestDirectUploadsWithOneName(t *testing.T) {
+	url := addressServer(t).URL
+	p := newPerson(t, url)
+	var reply struct {
+		Entries []givenFile `json:"entries"`
+	}
+	body := p.post(url, "start", `{"action":"upload_start","upload_name":"doc","files":[{"name":"a.txt","type":"","size":5},{"name":"a.txt","type":"","size":9}]}`)
+	if err := json.Unmarshal([]byte(body), &reply); err != nil || len(reply.Entries) != 2 {
+		t.Fatalf("start: %v: %s", err, body)
+	}
+	for _, e := range reply.Entries {
+		answer := p.post(url, "complete", fmt.Sprintf(`{"action":"upload_complete","upload_name":"doc","entries":[{"client_name":"a.txt","type":"","size":9,"ref":%q}]}`, e.External.URL))
+		if !strings.Contains(plain(answer), "1 files [doc a.txt  9 "+e.External.URL+"]") {
+			t.Errorf("the action did not get %s: %s", e.External.URL, answer)
+		}
+	}
+}
+
+// slowStore keeps the addresses after open is closed.
+type slowStore struct {
+	SessionStore
+	open chan struct{}
+	kept chan struct{} // one value for each address or list
+}
+
+func (s slowStore) Set(ctx context.Context, id string, v any) error {
+	if !strings.HasPrefix(id, "lvt-direct-uploads:") {
+		return s.SessionStore.Set(ctx, id, v)
+	}
+	<-s.open
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	defer func() { s.kept <- struct{}{} }()
+	return s.SessionStore.Set(ctx, id, v)
+}
+
+// The connection knows its addresses, so nobody on it waits for the store.
+func TestSocketDoesNotWaitForTheStore(t *testing.T) {
+	memory := NewMemorySessionStore()
+	t.Cleanup(memory.Close)
+	store := slowStore{memory, make(chan struct{}), make(chan struct{}, 10)}
+	srv := addressServer(t, WithSessionStore(store), WithAuthenticator(&fixedGroupAuth{groupID: t.Name()}))
+	open := sync.OnceFunc(func() { close(store.open) })
+	t.Cleanup(open)
+
+	u := connectUploader(t, "ws"+strings.TrimPrefix(srv.URL, "http")+"/", "")
+	e := u.startDoc()
+	u.send(map[string]any{"action": actionPing})
+	u.wait("pong")
+	_ = u.ws.Close()
+
+	// The client can end this upload on the next server, so this one waits for the store.
+	stopped := make(chan error, 1)
+	go func() { stopped <- srv.Config.Handler.(LiveHandler).Shutdown(context.WithoutCancel(t.Context())) }()
+	select {
+	case <-stopped:
+		t.Fatal("the server stopped before the store had the address")
+	case <-time.After(200 * time.Millisecond):
+	}
+	open()
+	if err := <-stopped; err != nil {
+		t.Error(err)
+	}
+	wantAccepted(t, (&person{T: t}).complete(addressServer(t, WithSessionStore(memory), WithAuthenticator(&fixedGroupAuth{groupID: t.Name()})).URL, "doc", e.External.URL), e.External.URL)
+}
+
+// panicStore is a store of an app that has an error of its own.
+type panicStore struct{ SessionStore }
+
+func (s panicStore) Set(ctx context.Context, id string, v any) error {
+	if strings.HasPrefix(id, directPrefix) {
+		panic("no connection")
+	}
+	return s.SessionStore.Set(ctx, id, v)
+}
+
+func TestPanicInTheStoreDoesNotStopTheServer(t *testing.T) {
+	memory := NewMemorySessionStore()
+	t.Cleanup(memory.Close)
+	logged := captureSlog(t)
+	srv := addressServer(t, WithSessionStore(panicStore{memory}))
+	u := connectUploader(t, "ws"+strings.TrimPrefix(srv.URL, "http")+"/", "")
+	if e := u.startDoc(); !e.Valid {
+		t.Errorf("the start over a WebSocket: %+v", e)
+	}
+	waitForLog(t, logged, "no connection")
+}
+
+// staleStore is a replica: its reads do not have the last writes yet.
+type staleStore struct {
+	SessionStore
+	behind *atomic.Bool
+}
+
+func (s staleStore) Get(ctx context.Context, id string) any {
+	if s.behind.Load() {
+		return nil
+	}
+	return s.SessionStore.Get(ctx, id)
+}
+
+func TestDirectUploadWithAStoreThatIsBehind(t *testing.T) {
+	memory := NewMemorySessionStore()
+	t.Cleanup(memory.Close)
+	store := staleStore{memory, &atomic.Bool{}}
+	url := addressServer(t, WithSessionStore(store)).URL
+	p := newPerson(t, url)
+	store.behind.Store(true)
+	address := p.docAddress(url)
+	store.behind.Store(false)
+	wantAccepted(t, p.complete(url, "doc", address), address)
+}
+
 // badStore is a store that cannot keep the addresses.
 type badStore struct {
 	SessionStore
@@ -284,22 +477,25 @@ func TestDirectUploadNeedsAStoreThatKeepsIt(t *testing.T) {
 			logged := captureSlog(t)
 			url := addressServer(t, WithSessionStore(bad)).URL
 			p := newPerson(t, url)
-			e := p.start(url, "a.txt")[0]
-			if e.Valid || e.External != nil || e.Error == "" {
-				t.Errorf("the browser got an address that the server cannot check later: %+v", e)
-			}
-			if strings.Contains(e.Error, "disk full") {
-				t.Errorf("the browser got the error of the store: %s", e.Error)
-			}
-			if !strings.Contains(logged.String(), directStoreFailed) {
-				t.Errorf("the log does not name the SessionStore: %s", logged.String())
+			if name == "forgets" { // like a replica that is behind, so only the end can tell
+				address := p.docAddress(url)
+				wantRefused(t, p.complete(url, "doc", address), address)
+				waitForLog(t, logged, "must share one SessionStore")
+			} else {
+				e := p.start(url, "a.txt")[0]
+				if e.Valid || e.External != nil || e.Error == "" {
+					t.Errorf("the browser got an address that the server cannot check later: %+v", e)
+				}
+				if strings.Contains(e.Error, "disk full") {
+					t.Errorf("the browser got the error of the store: %s", e.Error)
+				}
+				waitForLog(t, logged, directStoreFailed)
 			}
 
 			// Over a WebSocket the connection knows the address, so the upload works.
 			u := connectUploader(t, "ws"+strings.TrimPrefix(url, "http")+"/", "")
-			u.send(map[string]any{"action": "upload_start", "upload_name": "doc", "files": []any{map[string]any{"name": "a.txt", "type": "text/plain", "size": 5}}})
-			if b := u.wait(`"entries"`); !bytes.Contains(b, []byte(`"valid":true`)) {
-				t.Errorf("no upload over the WebSocket: %s", b)
+			if e := u.startDoc(); !e.Valid {
+				t.Errorf("no upload over the WebSocket: %+v", e)
 			}
 		})
 	}
@@ -307,17 +503,15 @@ func TestDirectUploadNeedsAStoreThatKeepsIt(t *testing.T) {
 
 // The client chooses between the WebSocket and HTTP again when the file arrived.
 func TestDirectUploadOutlivesItsSocket(t *testing.T) {
-	srv := addressServer(t, WithAuthenticator(&fixedGroupAuth{groupID: t.Name()}))
+	memory := NewMemorySessionStore()
+	t.Cleanup(memory.Close)
+	store := slowStore{memory, make(chan struct{}), make(chan struct{}, 10)}
+	close(store.open)
+	srv := addressServer(t, WithSessionStore(store), WithAuthenticator(&fixedGroupAuth{groupID: t.Name()}))
 	u := connectUploader(t, "ws"+strings.TrimPrefix(srv.URL, "http")+"/", "")
-	u.send(map[string]any{"action": "upload_start", "upload_name": "doc", "files": []any{map[string]any{"name": "a.txt", "type": "application/octet-stream", "size": 5}}})
-	var reply struct {
-		Entries []givenFile `json:"entries"`
-	}
-	if err := json.Unmarshal(u.wait(`"entries"`), &reply); err != nil {
-		t.Fatal(err)
-	}
+	address := u.startDoc().External.URL
 	_ = u.ws.Close()
-	address := reply.Entries[0].External.URL
+	<-store.kept
 	wantAccepted(t, (&person{T: t}).complete(srv.URL, "doc", address), address)
 }
 

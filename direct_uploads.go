@@ -7,8 +7,9 @@ import (
 	"errors"
 	"fmt"
 	"hash/maphash"
+	"log/slog"
+	"net/http"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -26,6 +27,11 @@ const (
 
 	// maxDirectFiles limits the addresses that the SessionStore keeps for one session.
 	maxDirectFiles = 1000
+
+	// maxDirectWriters limits the starts over a WebSocket that wait for the SessionStore,
+	// and directWriteTime limits how long one of them goes on.
+	maxDirectWriters = 256
+	directWriteTime  = 30 * time.Second
 )
 
 const directStoreFailed = "Cannot keep the addresses of Direct uploads in the SessionStore"
@@ -42,11 +48,24 @@ type directUpload struct {
 	Until int64  `json:"until"` // Unix time
 }
 
-// directFileKey names a file by all that the browser must send back. It is a hash, so
-// the store has no signed address, and a long name takes no more room. The address
-// counts as it is: two forms of one address are two addresses.
-func directFileKey(groupID, field, address, name string, size int64) string {
-	return directKey(groupID, field, address, name, strconv.FormatInt(size, 10))
+// directFileKey names a file by its page and by what the browser must send back. It is a
+// hash, so the store has no signed address, and a long name takes no more room. The
+// address counts as it is: two forms of one address are two addresses. The size is not
+// in the key: only the browser knows it, and for two files with one name the client
+// sends the size of the last one.
+func directFileKey(groupID, page, field, address, name string) string {
+	return directKey(groupID, page, field, address, name)
+}
+
+// directPage names the page of a request. Handlers can share a store and a session, and
+// each has its own guard and its own storage. The path is the one that the browser sent,
+// because http.StripPrefix gives the same URL.Path to handlers with different prefixes.
+func (h *liveHandler) directPage(r *http.Request) string {
+	path, _, _ := strings.Cut(r.RequestURI, "?")
+	if path == "" {
+		path = r.URL.Path
+	}
+	return directKey(h.config.Template.name, path)
 }
 
 func directKey(parts ...string) string {
@@ -62,45 +81,102 @@ func validateDirectCount(count int, config uploadtypes.UploadConfig) error {
 	return upload.ValidateCount(count, config)
 }
 
+// directRecord is a file as the SessionStore keeps it.
+type directRecord struct {
+	key   string
+	value []byte
+}
+
+// directRecords returns the files of an answer to upload_start that get an address.
+func directRecords(groupID, page string, response *upload.UploadStartResponse) ([]directRecord, error) {
+	until := time.Now().Add(directLifetime).Unix()
+	var files []directRecord
+	for _, info := range response.Entries {
+		if info.External == nil {
+			continue
+		}
+		value, err := jsonutil.API.Marshal(directUpload{ID: info.EntryID, Type: info.ClientType, Until: until})
+		if err != nil {
+			return nil, err
+		}
+		files = append(files, directRecord{directFileKey(groupID, page, response.UploadName, info.External.URL, info.ClientName), value})
+	}
+	return files, nil
+}
+
 // keepDirect keeps the files of an answer to upload_start that get an address. It
 // returns an error if the SessionStore cannot give them back.
-func (h *liveHandler) keepDirect(ctx context.Context, groupID string, response *upload.UploadStartResponse, uploads uploadRegistry) error {
-	u, err := findUpload(uploads, response.UploadName)
+func (h *liveHandler) keepDirect(ctx context.Context, groupID, page string, response *upload.UploadStartResponse) error {
+	files, err := directRecords(groupID, page, response)
 	if err != nil {
 		return err
 	}
-	var files []*uploadtypes.UploadEntry
-	for _, info := range response.Entries {
-		if info.External != nil {
-			files = append(files, u.GetEntry(info.EntryID))
-		}
+	return h.giveDirect(ctx, groupID, files)
+}
+
+// keepDirectLater is keepDirect for a WebSocket. The connection knows its addresses, and
+// needs the store only if it is gone at the end of the upload. So the answer and the
+// other messages of the connection do not wait for the store.
+func (h *liveHandler) keepDirectLater(ctx context.Context, groupID, page string, response *upload.UploadStartResponse) {
+	field := response.UploadName
+	failed := func(err any) {
+		slog.Warn(directStoreFailed,
+			slog.String("component", "upload_handler"),
+			slog.String("upload_name", field),
+			slog.Any("error", err))
 	}
+	files, err := directRecords(groupID, page, response)
+	if err != nil {
+		failed(err)
+		return
+	}
+	if len(files) == 0 {
+		return
+	}
+	if h.directWriters.Add(1) > maxDirectWriters {
+		h.directWriters.Add(-1)
+		failed("the SessionStore is too slow, and too many uploads wait for it")
+		return
+	}
+	h.shutdownWg.Add(1) // the client can end the upload on the next server
+	go func() {
+		defer h.shutdownWg.Done()
+		defer h.directWriters.Add(-1)
+		defer func() {
+			if p := recover(); p != nil { // the store can be code of the app
+				failed(p)
+			}
+		}()
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), directWriteTime)
+		defer cancel()
+		if err := h.giveDirect(ctx, groupID, files); err != nil {
+			failed(err)
+		}
+	}()
+}
+
+func (h *liveHandler) giveDirect(ctx context.Context, groupID string, files []directRecord) error {
 	if len(files) == 0 {
 		return nil
 	}
-	return h.giveDirect(ctx, groupID, response.UploadName, files)
-}
-
-func (h *liveHandler) giveDirect(ctx context.Context, groupID, field string, files []*uploadtypes.UploadEntry) error {
 	if len(files) > maxDirectFiles {
 		return fmt.Errorf("%d files at once, the limit is %d", len(files), maxDirectFiles)
 	}
-	until := time.Now().Add(directLifetime).Unix()
 	keys := make([]string, len(files))
 	for i, f := range files {
-		keys[i] = directFileKey(groupID, field, f.ExternalRef, f.ClientName, f.ClientSize)
-		record, err := jsonutil.API.Marshal(directUpload{ID: f.ID, Type: f.ClientType, Until: until})
-		if err != nil {
-			return err
+		keys[i] = f.key
+		err := ctx.Err() // a store can ignore the context
+		if err == nil {
+			err = h.config.SessionStore.Set(ctx, f.key, f.value)
 		}
-		if err := h.config.SessionStore.Set(ctx, keys[i], record); err != nil {
+		if err != nil {
 			return fmt.Errorf("the SessionStore did not take an address: %w", err)
 		}
 	}
-	if file, err := h.directUpload(ctx, keys[0]); err != nil {
+	// A store that changes the value is of no use here. A store that does not have it yet
+	// can be a replica that is a little behind.
+	if _, err := h.directUpload(ctx, keys[0]); err != nil {
 		return err
-	} else if file.ID == "" {
-		return errors.New("the SessionStore did not give back an address that it took")
 	}
 	return h.limitDirect(ctx, groupID, keys)
 }

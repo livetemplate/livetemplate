@@ -9,6 +9,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/livetemplate/livetemplate/internal/upload"
 )
 
 func directHandler(t *testing.T) (*liveHandler, *MemorySessionStore) {
@@ -20,18 +22,24 @@ func directHandler(t *testing.T) (*liveHandler, *MemorySessionStore) {
 
 // giveNumbered gives the session "me" the addresses first to first+count-1.
 func giveNumbered(ctx context.Context, h *liveHandler, first, count int) error {
-	files := make([]*UploadEntry, count)
-	for i := range files {
-		files[i] = &UploadEntry{ID: "id", ClientName: "a.txt", ExternalRef: fmt.Sprint("https://b.example/", first+i)}
+	return h.keepDirect(ctx, "me", "page", numberedStart(first, count))
+}
+
+func numberedStart(first, count int) *upload.UploadStartResponse {
+	response := &upload.UploadStartResponse{UploadName: "doc"}
+	for i := range count {
+		response.Entries = append(response.Entries, upload.UploadEntryInfo{
+			EntryID: "id", ClientName: "a.txt", External: &upload.ExternalUploadMeta{URL: fmt.Sprint("https://b.example/", first+i)},
+		})
 	}
-	return h.giveDirect(ctx, "me", "doc", files)
+	return response
 }
 
 func TestDirectAddressesHaveALimit(t *testing.T) {
 	h, memory := directHandler(t)
 	give := func(first, count int) error { return giveNumbered(t.Context(), h, first, count) }
 	known := func(i int) bool {
-		file, err := h.directUpload(t.Context(), directFileKey("me", "doc", fmt.Sprint("https://b.example/", i), "a.txt", 0))
+		file, err := h.directUpload(t.Context(), directFileKey("me", "page", "doc", fmt.Sprint("https://b.example/", i), "a.txt"))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -113,6 +121,24 @@ func TestNoUploadWaitsForOldAddresses(t *testing.T) {
 	}
 }
 
+// A store that does not answer must not collect the starts of all connections.
+func TestStartsThatWaitForTheStoreHaveALimit(t *testing.T) {
+	h, memory := directHandler(t)
+	logged := captureSlog(t)
+	h.directWriters.Store(maxDirectWriters)
+	h.keepDirectLater(t.Context(), "me", "page", numberedStart(0, 1))
+	h.shutdownWg.Wait()
+	if len(memory.groups) != 0 || !strings.Contains(logged.String(), "too many uploads wait") {
+		t.Errorf("%d values in the store. The log: %s", len(memory.groups), logged.String())
+	}
+	h.directWriters.Add(-1)
+	h.keepDirectLater(t.Context(), "me", "page", numberedStart(0, 1))
+	h.shutdownWg.Wait()
+	if len(memory.groups) != 2 || h.directWriters.Load() != maxDirectWriters-1 {
+		t.Errorf("%d values in the store, want the file and its list. %d starts wait", len(memory.groups), h.directWriters.Load())
+	}
+}
+
 // What the browser chooses must not fill the store.
 func TestDirectUploadIsSmallInTheStore(t *testing.T) {
 	memory := NewMemorySessionStore()
@@ -158,8 +184,7 @@ func TestDirectAddressEnds(t *testing.T) {
 // uploads.
 func TestStateIsNoDirectAddress(t *testing.T) {
 	h, memory := directHandler(t)
-	const address = "https://b.example/x"
-	key := directFileKey("me", "doc", address, "", 0)
+	key := directFileKey("me", "page", "doc", "https://b.example/0", "a.txt")
 	for _, k := range []string{key, directKey("me")} {
 		if err := memory.Set(t.Context(), k, []byte(`{"ID":"x","Type":"y","Until":99999999999}`)); err != nil {
 			t.Fatal(err)
@@ -168,7 +193,7 @@ func TestStateIsNoDirectAddress(t *testing.T) {
 	if file, _ := h.directUpload(t.Context(), key); file.ID != "" {
 		t.Errorf("got %+v", file)
 	}
-	if err := h.giveDirect(t.Context(), "me", "doc", []*UploadEntry{{ID: "id", ExternalRef: address}}); err != nil {
+	if err := giveNumbered(t.Context(), h, 0, 1); err != nil {
 		t.Error(err)
 	}
 	if file, err := h.directUpload(t.Context(), key); file.ID != "id" {
@@ -256,9 +281,9 @@ func TestDirectUploadsOnTwoServersAtTheSameMoment(t *testing.T) {
 func TestDirectKeysDiffer(t *testing.T) {
 	seen := map[string]bool{}
 	for _, key := range []string{
-		directKey("me"), directFileKey("me", "doc", "x", "a", 1), directFileKey("me2", "doc", "x", "a", 1), directFileKey("me", "doc2", "x", "a", 1),
-		directFileKey("me", "doc", "x2", "a", 1), directFileKey("me", "doc", "x", "a2", 1), directFileKey("me", "doc", "x", "a", 12),
-		directFileKey("me", "docx", "", "a", 1), directFileKey("me", `doc" "x`, "", "a", 1), directFileKey("me", "doc", "", `x" "a`, 1),
+		directKey("me"), directFileKey("me", "p", "doc", "x", "a"), directFileKey("me2", "p", "doc", "x", "a"), directFileKey("me", "p2", "doc", "x", "a"),
+		directFileKey("me", "p", "doc2", "x", "a"), directFileKey("me", "p", "doc", "x2", "a"), directFileKey("me", "p", "doc", "x", "a2"),
+		directFileKey("me", "p", "docx", "", "a"), directFileKey("me", "p", `doc" "x`, "", "a"), directFileKey("me", "p", "doc", "", `x" "a`),
 	} {
 		if seen[key] || !strings.HasPrefix(key, directPrefix) {
 			t.Errorf("not a key of its own: %s", key)
