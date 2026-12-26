@@ -6,7 +6,7 @@ A push is an update that no action of this browser caused. The row path is the c
 
 ## State
 
-Done: the audit, with trials in copies of core and the client, a second agent that tried to refute the results, and a review of the rule for edits (2026-12-25). The owner answered the seven questions and approved the plan on 2026-12-25. Phases A and C are done (2026-12-25). The audit of Phase B is done, and a second agent attacked it (2026-12-25). It changed decisions 5, 6, 11 to 13 and 15 to 19, and the contract. The owner answered the two new questions with the recommended options (2026-12-25, decisions 11 and 17). The first step of Phase B is done in core, client and lvt: `ctx.ResetField`, a form that waits for its own reply, and the rule without a page. Phase D is built, attacked by two agents and repaired (2026-12-26). It changed decisions 17, 22, 25 and 32, and added decisions 37 to 39. Its open criteria are the speed, the count against M4a and `/simplify`. Next: the rule of Phase B gets connected to the fields of the page, and Phase E starts beside it.
+Done: the audit, with trials in copies of core and the client, a second agent that tried to refute the results, and a review of the rule for edits (2026-12-25). The owner answered the seven questions and approved the plan on 2026-12-25. Phases A and C are done (2026-12-25). The audit of Phase B is done, and a second agent attacked it (2026-12-25). It changed decisions 5, 6, 11 to 13 and 15 to 19, and the contract. The owner answered the two new questions with the recommended options (2026-12-25, decisions 11 and 17). The first step of Phase B is done in core, client and lvt: `ctx.ResetField`, a form that waits for its own reply, and the rule without a page. Phase D is built, attacked by two agents and repaired (2026-12-26). It changed decisions 17, 22, 25 and 32, and added decisions 37 to 39. Its open criteria are the speed, the count against M4a, handcar's editor test and `/simplify`. Next: the rule of Phase B gets connected to the fields of the page, and Phase E starts beside it.
 
 | Phase | What | Repos | Lines | Waits for | Status |
 |---|---|---|---|---|---|
@@ -19,7 +19,7 @@ Done: the audit, with trials in copies of core and the client, a second agent th
 | G | `updateDOM` becomes four stages | client | 0 | F | ☐ |
 | H | All suites, the speed, the docs | all | 0 | G | ☐ |
 
-At the end 45 of 52 lines are green. Work is on local branches `m4b`, which start from `m4a`. After each phase of M4a, `m4a` goes into `m4b`.
+At the end 45 of 52 lines are green. Work is on local branches. Since 2026-12-26 they contain M5a: `m4b-end` in core and lvt, and `m4b-render` in the client. Phase E is on `m4b-rows` in core and the client.
 
 The trial patches are in the owner's cache folder `livetemplate-m4b`, outside the repo. Use them as a source, not as commits.
 
@@ -296,21 +296,22 @@ Each phase starts with its audit, and changes this plan before the code.
 **Acceptance**
 
 - [ ] `/simplify` on the diff.
-- [ ] The 18 pairing cases in Chrome keep all elements, the text and the focus. This includes a banner, a text that appears, and one element before while one goes after.
-- [ ] A branch that ends in a tag, in an attribute value, in `<noscript>`, `<svg>` or `<select>` gives the same page as `html/template`, first and after an update.
+- [x] The 18 pairing cases in Chrome keep all elements, the text and the focus. This includes a banner, a text that appears, and one element before while one goes after. Test: `TestPatchKeepsElements` in lvt.
+- [x] A branch that ends in a tag, in an attribute value, in `<noscript>`, `<svg>` or `<select>` gives the same page as `html/template`, first and after an update. Test: `TestPatchSpecialPlaces` in lvt.
 - [ ] A random test with 300 seeds, page scripts, guards and a focused field in a row: no incorrect page after any step. Without scripts and guards, no element is lost if rows are one element. With them, fewer are lost than with the client of M4a. The trial lost 340 of 126,719 with scripts and 137 of 139,871 with guards.
-- [ ] Two lists with `data-key` and the same values: a list of links appears before a list of cards with inputs, and the text stays. This closes the known gap of M4a.
+- [x] Two lists with `data-key` and the same values: a list of links appears before a list of cards with inputs, and the text stays. This closes the known gap of M4a. Test: `does not give a list of links the cards of another list with the same keys`.
 - [ ] handcar's editor test in the client: `detail.to` has all rows, and no false conflict comes.
 - [ ] `TestLargeList` with 1,000 and 10,000 rows, in turns with the client of M4a: no operation is more than 5% slower.
-- [ ] A new row in a list with `data-key` does not get the text that the user typed in a removed row.
-- [ ] `git grep morphdom` in the client finds nothing in the source, `package.json`, `README.md` and `scripts/`.
-- [ ] The browser tests of lvt and docs pass.
+- [x] A new row in a list with `data-key` does not get the text that the user typed in a removed row. Test: `gives a new row with data-key a new element, and not the one of a row that went`.
+- [x] `git grep morphdom` in the client finds nothing in the source, `package.json`, `README.md` and `scripts/`.
+- [x] The browser tests of lvt and docs pass, also with M5a (2026-12-26).
 
 **Learned**
 
 - A form gives its fields as its properties. When a script reads any property of a form, Chrome keeps a list of the fields and looks at it at each later change. This was the cause of the slow sort in Phase C. So code that can get a form uses `utils/read-node.ts`.
 - When a list became empty, Chrome needed 11.6 s for 10,000 rows, in both clients. It now needs 0.15 s. The parser makes a `<tbody>` for rows in a `<table>`, and it stayed when the last row went. It now goes too.
 - Rows that the parser drops, such as `<tr>` in a `<div>`, stopped each update of the page. `isEqualNode` does not compare the content of a `<template>`, so that content stayed old.
+- Patch keeps an input when a new element comes in front of it. If the input has no name, its file could then go to a different record. So `utils/chosen-files.ts` empties it, as M5a did. An input with a name keeps its file. M5f decides the final rule.
 - What the client notes about the page must be collected one time for each update, and not for each row. Otherwise the time grows with the square of the rows.
 - Two cases are slower than before this phase, and Phase E does not repair them. They are 1,000 lists in rows that each get a row (145 ms, before 96), and 500 `{{if}}` side by side that all change (12 ms, before 10).
 
@@ -331,8 +332,8 @@ In the trial with the final code of Phase D, these operations are slower than be
 **Acceptance**
 
 - [ ] `/simplify` on the diff.
-- [ ] A `<select>` in which all options change their sequence keeps them, also if rows with the same keys change beside it. This is a fault of M4b that a count of the rules found on 2026-12-26.
-- [ ] Two rows with the same `data-key` in one parent, with a field in the second one: the field stays.
+- [ ] A `<select>` in which all options change their sequence keeps them, also if rows with the same keys change beside it. This was a fault of M4b that a count of the rules found on 2026-12-26. Phase D repaired it, and the case `found-options-move-beside-rows-that-swap` must stay green.
+- [ ] Two rows with the same `data-key` in one parent, with a field in the second one: the field stays. The page is correct after Phase D (`found-field-in-the-second-row-with-a-key`), and the test must also compare the element.
 - [ ] `stages.json` has the new meaning of `z8`, and no rule without code.
 - [ ] A row with a focused field, with an open popover and with a guard gets its new content when the reason ends.
 - [ ] A new row in a list in an open popover shows at once.
