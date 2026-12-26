@@ -565,9 +565,6 @@ func (s *RedisSessionStore) replace(ctx context.Context, key string, hash ...any
 
 // hashOf gives the fields of the hash. fromHash reads them.
 func hashOf(v storedValue) []any {
-	if v.id == "" {
-		return []any{metaField, fmt.Appendf(nil, `{"version":"%s%s%d}`, schemaVersion2, metaTime, v.used), stateField, v.object()}
-	}
 	hash := []any{metaField, pageMeta(v.storedPage, v.used), stateField, v.object()}
 	var others []byte
 	size := 0

@@ -159,6 +159,7 @@ The owner's rule of 2026-12-25: a decision must be good for every customer of Li
       - If a different tab saved something after the loss, its page is newer. The tab then writes only its own changes, so it removes nothing
       - alternative: a counter in place of the time | because: after the end of a session, a new page starts to count again. An open tab of the old session then takes it for an older one
     - If a different tab changed the same page, the save needs two calls. The first one brings the page, and core puts the changed fields into it
+    - If the page changes again before the second call, core tries again, up to 1,000 times. Each try that fails is a change of a different tab, so the tries end when the others pause. With 100 tries, a test with three tabs on two servers failed sometimes
     - The tab then keeps the fields that differ from its own, up to 8 KB, so its next save needs one call again. A tab without such a field keeps nothing. Above 8 KB, each save of this tab needs two calls
 11b. `RedisSessionStore` compares and writes in one Lua script. Each page has its own field in the hash of the session, and the page that was used last is in the field `state`.
     - because: Lua reads each byte of a text that it gets. With all pages in one field, the script needed 0.9 ms for 20 pages of 5 KB
@@ -384,8 +385,9 @@ The times below are the medians of a benchmark, in microseconds. Redis 7.4 ran i
 
 - Two runs of the same version differ by up to 15%. The rows "only the save, Redis", "WebSocket" and "HTTP with a change, Redis" come from a second run. In the first run, the rate limit refused most messages of the WebSocket.
 - A small save in Redis still needs approximately 10 µs more than before the phase. This is the price of a Lua script: one that only compares and writes needs the same time. The time of the network does not change, because it is one call.
-- An action over HTTP with a small change in Redis also needs more than before the phase. A later test with 20 paths timed each call of 3,000 requests, four times. A request needed 13 µs more than the 293 µs of before, and the script was 8 µs of this.
+- An action over HTTP with a small change in Redis also needs more than before the phase. A later test with 20 paths timed each call of 3,000 requests, four times. A request needed 13 µs more than the 293 µs of before, and the script was 8 µs of this. The benchmark of the last repair showed more: 40 to 64 µs on top of 346 to 457 µs, and the repair itself was at most 19 µs of this, which is within the noise.
 - If two tabs on two paths of one session click in turns, a save in Redis needs 119 µs in place of 84 µs. Each save then moves the page that was used last to its own field.
+- If the two pages have 200 KB each, such a save needs 2.6 ms. Before the phase it needed 1.4 ms, and with a script that moves pages of all sizes 2.0 ms. Core accepts this, because Redis can serve others between the calls (decision 11b).
 - With a store of an app and 20 paths of 5 KB, a save needs 86 µs in place of 22 µs, because core reads the value first.
 
 - [ ] `/simplify` on the diff.

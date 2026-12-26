@@ -63,7 +63,9 @@ const (
 	maxKeptFields = 8 << 10
 
 	// maxSwaps is how often a save tries again because other tabs changed the page first.
-	maxSwaps = 100
+	// Each try that fails is a change of a different tab, so the tries end when the others
+	// pause. Three tabs on two servers that save all the time need up to 100.
+	maxSwaps = 1000
 )
 
 // pageID names the stored fields of a path. Handlers can share a store and a session, so

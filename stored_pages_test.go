@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"math"
 	"math/rand/v2"
 	"net"
 	"net/http/httptest"
@@ -283,6 +284,15 @@ func TestStoredFields_TwoServers(t *testing.T) {
 // Many tabs on two servers change the same page at the same time.
 func TestStoredFields_ManyAtTheSameTime(t *testing.T) {
 	srvA, srvB, _, _ := twoServers(t)
+	var log bytes.Buffer
+	old := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&log, nil)))
+	defer slog.SetDefault(old)
+	defer func() {
+		if t.Failed() {
+			t.Log(log.String())
+		}
+	}()
 	servers := []*httptest.Server{srvA, srvB}
 	memory := storedServer(t, NewMemorySessionStore())
 	for name, srv := range map[string][]*httptest.Server{"redis": servers, "memory": {memory, memory}} {
@@ -857,14 +867,19 @@ func TestStoredFields_RefusedCommands(t *testing.T) {
 func TestChangesAllTheTime(t *testing.T) {
 	srv := storedServer(t, NewMemorySessionStore())
 	openPage(t, srv.URL)
-	tab := loadTab(t, srv, "/")
-	fields, _ := tab.h.encodeFields(tab.connSt)
-	defer fields.free()
-	_, err := swapFields(t.Context(), func(context.Context, string, uint64, storedPage, time.Time) (storedPage, swapResult, error) {
-		return storedPage{stamp: newStamp(0), fields: []byte(`{"Saved":1}`)}, swapRefused, nil
-	}, "g1", &tab.connSt.known, fields, time.Now())
-	if !errors.Is(err, errChangesAllTheTime) {
-		t.Errorf("err is %v", err)
+	for others, want := range map[int]error{300: nil, math.MaxInt: errChangesAllTheTime} {
+		tab := loadTab(t, srv, "/")
+		fields, _ := tab.h.encodeFields(tab.connSt)
+		defer fields.free()
+		_, err := swapFields(t.Context(), func(_ context.Context, _ string, _ uint64, page storedPage, _ time.Time) (storedPage, swapResult, error) {
+			if others--; others < 0 {
+				return page, swapped, nil
+			}
+			return storedPage{stamp: newStamp(0), fields: []byte(`{"Saved":1}`)}, swapRefused, nil
+		}, "g1", &tab.connSt.known, fields, time.Now())
+		if !errors.Is(err, want) {
+			t.Errorf("err is %v, want %v", err, want)
+		}
 	}
 }
 
@@ -920,17 +935,62 @@ func TestStoredFields_MissingFields(t *testing.T) {
 	srv := storedServer(t, store)
 	openPage(t, srv.URL+"/other")
 	openPage(t, srv.URL)
+	key := sessionKeyPrefix + "g1"
 	for path, field := range map[string]string{"/": stateField, "/other": pageID("test", "/other")} {
-		knows, knowsNot := loadTab(t, srv, path), loadTab(t, srv, path)
-		knowsNot.connSt.known.stamp = 0
-		for i, tab := range []*serverTab{knows, knowsNot} {
-			store.client.HDel(t.Context(), sessionKeyPrefix+"g1", field)
+		knows, knowsNot, empty := loadTab(t, srv, path), loadTab(t, srv, path), loadTab(t, srv, path)
+		knowsNot.connSt.known.stamp, empty.connSt.known.stamp = 0, 0
+		for i, tab := range []*serverTab{knows, knowsNot, empty} {
+			store.client.HDel(t.Context(), key, field)
+			if tab == empty {
+				store.client.HSet(t.Context(), key, field, "")
+			}
 			tab.change(t, func(s *storedState) { s.Saved = i })
 			if got := has(t, srv, path).Saved; got != i {
 				t.Errorf("%s has %d, want %d", path, got, i)
 			}
 			openPage(t, srv.URL)
 		}
+	}
+}
+
+// The script leaves a large page to WATCH, also if it only has to return it.
+func TestSwapScript_DoesNotReadALargePage(t *testing.T) {
+	store, _ := newRedisStore(t)
+	srv := storedServer(t, store)
+	for _, path := range []string{"/other", "/"} {
+		openPage(t, srv.URL+path)
+		loadTab(t, srv, path).change(t, huge)
+	}
+	for _, path := range []string{"/other", "/"} {
+		page := storedPage{id: pageID("test", path), stamp: newStamp(0), fields: []byte(`{}`)}
+		if _, _, err := store.swapPage(t.Context(), "g1", newStamp(0), page, time.Now()); !errors.Is(err, errNeedsChange) {
+			t.Errorf("%s: the script gives %v", path, err)
+		}
+	}
+}
+
+// A save with WATCH reads the page of a server whose clock is ahead. Before it writes, the
+// session ends and starts again. The second try does not take the new page for an older one.
+func TestStoredFields_NewSessionBetweenTwoTries(t *testing.T) {
+	srvA, srvB, store, hook := twoServers(t)
+	openPage(t, srvA.URL)
+	a := loadTab(t, srvA, "/")
+	page := storedPage{id: pageID("test", "/"), stamp: newStamp(0) + 1<<50, fields: []byte(`{}`)}
+	if _, _, err := store.swapPage(t.Context(), "g1", a.connSt.known.stamp, page, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Set(t.Context(), "g1", store.Get(t.Context(), "g1")); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(20 * time.Millisecond)
+	hook.afterRead = func() {
+		store.Delete(t.Context(), "g1")
+		openPage(t, srvB.URL)
+		loadTab(t, srvB, "/").change(t, func(s *storedState) { s.Note = "new" })
+	}
+	a.change(t, func(s *storedState) { s.Saved = 1 })
+	if got := has(t, srvA, "/"); hook.afterRead != nil || got.Saved != 1 || got.Note != "new" {
+		t.Errorf("the new session has %+v", got)
 	}
 }
 
@@ -1226,7 +1286,7 @@ func TestStoredFields_NoAnswer(t *testing.T) {
 		hook.fault.Store(&lost)
 		return lost
 	}
-	tried := hook.tried.Load()
+	calls := hook.calls.Load()
 	var wg sync.WaitGroup
 	for i, tab := range tabs {
 		wg.Go(func() {
@@ -1236,7 +1296,7 @@ func TestStoredFields_NoAnswer(t *testing.T) {
 		})
 	}
 	wg.Wait()
-	if got := hook.tried.Load() - tried; got != 4 {
+	if got := hook.calls.Load() - calls; got != 4 {
 		t.Errorf("Redis got %d calls, want the 4 tries of one save", got)
 	}
 	hook.fault.Store(nil)
@@ -1335,9 +1395,15 @@ func TestStoredFields_OlderStore(t *testing.T) {
 			time.Sleep(20 * time.Millisecond)
 
 			// Without a change of its own, a tab gives them back at the next write.
+			late := loadTab(t, srv, "/other")
 			other.connSt.known.used = time.Time{}
 			other.change(t, func(*storedState) {})
 			wantPage(t, openPage(t, srv.URL+"/other"), "saved-10 note-new tags-0 text-")
+			if other.connSt.known.back {
+				t.Error("the tab repairs the store again at each save")
+			}
+			late.change(t, func(s *storedState) { s.Tags = map[string]int{"late": 1} })
+			wantPage(t, openPage(t, srv.URL+"/other"), "saved-10 note-new tags-1 text-")
 
 			a.change(t, func(s *storedState) { s.Saved = 1 })
 			wantPage(t, openPage(t, srv.URL), "saved-1 note-new tags-1 text-")
@@ -1365,5 +1431,10 @@ func TestNewStamp(t *testing.T) {
 			}
 			last = next
 		}
+	}
+	// Half of the time, the first bit of a stamp is set.
+	var knows knownFields
+	if knows.onto(storedPage{stamp: 1 << 63, fields: []byte(`{}`)}, nil); knows.back {
+		t.Error("a tab that knows no stamp takes the store for an older one")
 	}
 }
