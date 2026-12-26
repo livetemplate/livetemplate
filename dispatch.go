@@ -34,6 +34,13 @@ const (
 	CapabilityProgressiveEnhancement = "progressive_enhancement"
 )
 
+// errNoAction is what core has for an action without a method. The user can see its text.
+var errNoAction error = noActionError{}
+
+type noActionError struct{}
+
+func (noActionError) Error() string { return "This action does not exist." }
+
 // DispatchError provides context about a failed dispatch.
 type DispatchError struct {
 	Action    string
@@ -128,8 +135,11 @@ func DispatchWithState(controller interface{}, state interface{}, ctx *Context) 
 		}
 	}
 
-	// Call the method with state and context
-	method := controllerValue.Method(methodIndex)
+	return callAction(controllerValue.Method(methodIndex), state, ctx)
+}
+
+// callAction calls an action method that getMethodIndexNewSignature found.
+func callAction(method reflect.Value, state interface{}, ctx *Context) (interface{}, error) {
 	results := method.Call([]reflect.Value{
 		reflect.ValueOf(state),
 		reflect.ValueOf(ctx),

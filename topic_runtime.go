@@ -172,26 +172,18 @@ func (h *liveHandler) relayTopicUnsubscribeOne(topic string) error {
 }
 
 func (s *liveTopicSubscriber) relayTopicSubscribe(topic string) {
-	if err := s.h.relayTopicSubscribeOne(topic); err != nil && !isPanic(err) {
-		// Error (vs Warn for unsubscribe below): a failed subscribe SILENTLY
-		// breaks cross-instance delivery for this topic — the connection looks
-		// subscribed locally but never receives remote publishes. A failed
-		// unsubscribe only leaks a refcount (recoverable, no missed messages),
-		// hence the lower level there. The asymmetry is intentional.
-		slog.Error("Failed to relay topic subscribe to PubSub",
-			slog.String("component", "live_handler"),
-			slog.String("topic", topic),
-			slog.Any("error", err))
-	}
+	// Error (vs Warn for unsubscribe below): a failed subscribe SILENTLY
+	// breaks cross-instance delivery for this topic — the connection looks
+	// subscribed locally but never receives remote publishes. A failed
+	// unsubscribe only leaks a refcount (recoverable, no missed messages),
+	// hence the lower level there. The asymmetry is intentional.
+	logFailed(slog.LevelError, "Failed to relay topic subscribe to PubSub", s.h.relayTopicSubscribeOne(topic),
+		slog.String("topic", topic))
 }
 
 func (s *liveTopicSubscriber) relayTopicUnsubscribe(topic string) {
-	if err := s.h.relayTopicUnsubscribeOne(topic); err != nil && !isPanic(err) {
-		slog.Warn("Failed to relay topic unsubscribe from PubSub",
-			slog.String("component", "live_handler"),
-			slog.String("topic", topic),
-			slog.Any("error", err))
-	}
+	logFailed(slog.LevelWarn, "Failed to relay topic unsubscribe from PubSub", s.h.relayTopicUnsubscribeOne(topic),
+		slog.String("topic", topic))
 }
 
 func (s *liveTopicSubscriber) shouldWarnWiredCollision(action string) bool {
@@ -217,12 +209,8 @@ func (h *liveHandler) releaseRelayedTopics(conn *session.Connection) {
 	// interface assert — the per-topic helper no-ops if the broadcaster lacks
 	// the relevant interface (backward compatible).
 	for _, topic := range h.registry.SubscribedTopics(conn) {
-		if err := h.relayTopicUnsubscribeOne(topic); err != nil && !isPanic(err) {
-			slog.Warn("Failed to relay topic unsubscribe on disconnect",
-				slog.String("component", "live_handler"),
-				slog.String("topic", topic),
-				slog.Any("error", err))
-		}
+		logFailed(slog.LevelWarn, "Failed to relay topic unsubscribe on disconnect", h.relayTopicUnsubscribeOne(topic),
+			slog.String("topic", topic))
 	}
 }
 
@@ -230,20 +218,12 @@ func (h *liveHandler) releaseRelayedTopics(conn *session.Connection) {
 // without subscribing any connection to it, and returns its release.
 func (h *liveHandler) holdTopicChannel(topic string) (release func()) {
 	if err := h.relayTopicSubscribeOne(topic); err != nil {
-		if !isPanic(err) {
-			slog.Error("Failed to relay topic subscribe to PubSub",
-				slog.String("component", "live_handler"),
-				slog.String("topic", topic),
-				slog.Any("error", err))
-		}
+		logFailed(slog.LevelError, "Failed to relay topic subscribe to PubSub", err,
+			slog.String("topic", topic))
 		return func() {}
 	}
 	return func() {
-		if err := h.relayTopicUnsubscribeOne(topic); err != nil && !isPanic(err) {
-			slog.Warn("Failed to relay topic unsubscribe to PubSub",
-				slog.String("component", "live_handler"),
-				slog.String("topic", topic),
-				slog.Any("error", err))
-		}
+		logFailed(slog.LevelWarn, "Failed to relay topic unsubscribe to PubSub", h.relayTopicUnsubscribeOne(topic),
+			slog.String("topic", topic))
 	}
 }

@@ -201,6 +201,7 @@ type Template struct {
 
 	// What the page says in its text.
 	formSchema      *FormSchema         // the rules of its form fields; nil if it has none
+	inputs          map[string]bool     // the names of its form fields
 	wiredActions    map[string]struct{} // the names of actions in it (form/button name=, lvt-on:), for the warning of Publish
 	attributeCensus []string            // the lvt-* attributes in it, sorted (attribute_census.go)
 
@@ -1198,6 +1199,7 @@ func (t *Template) compile(components, page []parse.Source, funcs template.FuncM
 		t.recordCompile(slices.Concat(components, page), program.Rules)
 	}
 	t.formSchema = extractFormSchemaFromTemplateStr(program.Text)
+	t.inputs = inputNames(program.Text)
 	t.attributeCensus = extractAttributeNames(program.Text)
 	t.wiredActions = extractWiredActionNames(program.Text, actionAttrs)
 	return nil

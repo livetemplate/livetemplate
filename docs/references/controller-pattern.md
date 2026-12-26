@@ -90,6 +90,8 @@ Actions can be routed using standard HTML attributes instead of `lvt-*`:
 | `lvt-form:action="create"` | `Create()` (explicit Tier 2 routing) |
 | `lvt-on:click="delete"` | `Delete()` (for non-form interactions) |
 
+If no method has the name, the user gets the error "This action does not exist.", and the form keeps its text. The server log has the name. `Submit` and the method for the end of an upload are optional: without them, the client gets no error.
+
 ### Method Signature
 
 All action methods follow the same signature:
@@ -481,7 +483,7 @@ func (c *NotificationController) AddMessage(state NotificationState, ctx *livete
 }
 ```
 
-> `TriggerAction` is the mechanism *behind* server-owned loading, but you rarely write it by hand for that: [`Async`](api-reference.md#async) collapses the set-`Loading`/spawn/trigger-a-second-action dance into one method. Reach for `TriggerAction` directly when the work starts somewhere `Async` cannot run (`Mount`, `OnConnect`, upload handlers) or reports progress repeatedly rather than completing once. See [Loading States §7.3](../guides/progressive-complexity.md#73-server-owned-loading-tier-1) in the Progressive Complexity Guide.
+> `TriggerAction` is the mechanism *behind* server-owned loading, but you rarely write it by hand for that: [`Async`](api-reference.md#async) collapses the set-`Loading`/spawn/trigger-a-second-action dance into one method. Reach for `TriggerAction` directly when the work starts somewhere `Async` cannot run (`Mount`, `OnConnect`, `OnUpload`) or reports progress repeatedly rather than completing once. See [Loading States §7.3](../guides/progressive-complexity.md#73-server-owned-loading-tier-1) in the Progressive Complexity Guide.
 
 ### Cross-Tab Updates with Subscribe + Publish
 
@@ -587,7 +589,7 @@ http.Handle("/", handler)
 
 ### Checking every action with one guard
 
-`WithActionGuard` runs a function before each action a client sends: a WebSocket action, an HTTP POST action, and an upload's start and completion. A multipart POST passes it before any file part is staged. There the guard sees the action name `upload`, since the real name is not read yet. When the client starts an upload, with or without a WebSocket, the guard sees `upload_start`. A refused `upload_start` gives the browser one refused entry, with the text of your error as its `error`. Over the WebSocket, `.lvt.UploadError` shows this text too. Over HTTP, the status is 200, because the client shows a reason only then. For `upload`, `ErrNotFound` answers 404, and each other refusal answers 403. The action the POST names then passes the guard again by its own name, so a guard that decides by action name sees it. Use it for a rule that must hold for every action of the page, such as "this visitor may still use this page". Then no action can forget the rule:
+`WithActionGuard` runs a function before each action a client sends: a WebSocket action, an HTTP POST action, and an upload's start and completion. A multipart POST passes it before any file part is staged. There the guard sees the action name `upload`, since the real name is not read yet. When the client starts an upload, with or without a WebSocket, the guard sees `upload_start`. Over HTTP, `ctx.GetString` reads the query of the page at `upload_start`. A refused `upload_start` gives the browser one refused entry, with the text of your error as its `error`. Over the WebSocket, `.lvt.UploadError` shows this text too. Over HTTP, the status is 200, because the client shows a reason only then. For `upload`, `ErrNotFound` answers 404, and each other refusal answers 403. The action the POST names then passes the guard again by its own name, so a guard that decides by action name sees it. Use it for a rule that must hold for every action of the page, such as "this visitor may still use this page". Then no action can forget the rule:
 
 ```go
 handler := tmpl.Handle(controller, livetemplate.AsState(initialState),

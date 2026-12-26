@@ -304,11 +304,11 @@ func Async[S any, R any](
 )
 ```
 
-**Scope:** `Async` is supported only inside **action handlers** (e.g. `Greet`, `Save`) that run on the per-connection WebSocket event loop. Calling it from `Mount()`, `OnConnect()`, dispatched actions, server-initiated actions, upload handlers, or HTTP POST handlers logs a warning and drops the operation — there is no event loop to re-enter. Those cases need the [manual two-action pattern](#escape-hatch-the-manual-two-action-pattern) below.
+**Scope:** `Async` works in an **action handler** (e.g. `Greet`, `Save`) and in the method for the end of an upload (`UploadPhotoComplete`), if a WebSocket brings the action. In `Mount()`, `OnConnect()`, `OnUpload()`, dispatched actions, server-initiated actions and HTTP POST handlers, core writes a warning to the log and does not start the work. Those cases need the [manual two-action pattern](#escape-hatch-the-manual-two-action-pattern) below.
 
 #### The default: `Async` + `{{.lvt.Pending}}`
 
-When the loading indicator is purely visual, you do not need a `Loading` field at all. `{{.lvt.Pending}}` is a framework-provided template variable — `true` on the render that registered async work, `false` on every other render (including the completion render):
+When the loading indicator is purely visual, you do not need a `Loading` field at all. `{{.lvt.Pending}}` is a template variable that is `true` while an `Async` of this page runs:
 
 ```go
 func (c *Controller) Greet(state State, ctx *livetemplate.Context) (State, error) {
@@ -335,7 +335,7 @@ func (c *Controller) Greet(state State, ctx *livetemplate.Context) (State, error
 
 No `Loading` field, no `lvt-*` attributes, one method — pure Go and standard HTML templates.
 
-`{{.lvt.Pending}}` has **per-render** semantics: if another action or a peer dispatch triggers a render on the same connection while the work is still in flight, that render sees `Pending=false`. For an indicator that must stay visible across interleaved renders, use an explicit field — next section.
+Another action or a push does not end it early. With two `Async` calls at the same time, it stays `true` until the last result. If two parts of the page wait for different work, use a field for each one, as in the next section.
 
 #### When loading is real state: `Async` + a `Loading` field
 
@@ -386,7 +386,7 @@ See the [Async API reference](../references/api-reference.md#async) for the full
 
 Before `Async`, server-owned loading required two methods: one to set `Loading=true` and spawn the work, another to apply the result. You still need that shape when:
 
-- **the work starts where `Async` is illegal** — `Mount`, `OnConnect`, upload handlers, HTTP POST handlers (see *Scope* above);
+- **the work starts where `Async` is illegal** — `Mount`, `OnConnect`, `OnUpload`, HTTP POST handlers (see *Scope* above);
 - **the work reports progress repeatedly** rather than completing once. `Async` is one-shot — one `work`, one `apply` — so a ticker, a progress bar, or a streaming job still spawns a goroutine that calls `TriggerAction` per update;
 - **you are re-spawning in-flight work after a reconnect**, which by definition begins in `OnConnect`.
 

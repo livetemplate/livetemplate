@@ -236,10 +236,10 @@ func TestInspectRecordsUpdates(t *testing.T) {
 	}
 	sendText(t, ws, `{`)
 
-	const kick, submit = `{"action":"kick","data":{"text":"from the client"}}`, `{"data":{"a":1}}`
+	const kick, noName = `{"action":"kick","data":{"text":"from the client"}}`, `{"data":{"a":1}}`
 	sendText(t, ws, kick)
 	sent = append(sent, waitFrame(t, frames), waitFrame(t, frames)) // the reply, then the push
-	sendText(t, ws, submit)
+	sendText(t, ws, noName)
 	sent = append(sent, waitFrame(t, frames))
 
 	const none = `none`
@@ -248,7 +248,7 @@ func TestInspectRecordsUpdates(t *testing.T) {
 			{"First tree", none, none},
 			{"kick", `{"Action":"kick","Data":{"text":"from the client"}}`, kick},
 			{"Push", none, none},
-			{"submit", `{"Action":"submit","Data":{"a":1}}`, submit}, // no action name gives the default one
+			{"", `{"Action":"","Data":{"a":1}}`, noName}, // core does not give it another name
 		}[i]
 		if r.Title != want.title {
 			t.Errorf("record %d has the title %q, want %q", i, r.Title, want.title)

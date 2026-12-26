@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"maps"
 	"net/http"
+	"strings"
 
 	"github.com/livetemplate/livetemplate/internal/send"
 	"github.com/livetemplate/livetemplate/internal/session"
@@ -70,15 +71,15 @@ var causes = [...]causeRules{
 		publish: true, tabSync: true, async: true, streams: true, unsent: replyUnsent},
 	causeLink: {name: "navigate", mounts: true, clears: clearsAll, schema: true, topicCheck: true, reply: true, errorShown: true,
 		publish: true, tabSync: true, streams: true, unsent: replyUnsent},
-	causeUpload: {name: "end of an upload", guard: true, clears: clearsOwn, reply: true, errorShown: true,
-		publish: true, tabSync: true, failed: "Upload action failed", unsent: logLine{slog.LevelWarn, "Failed to send tree update after upload"}},
-	causePush: {name: "push", clears: clearsAll, schema: true,
+	causeUpload: {name: "end of an upload", guard: true, clears: clearsOwn, topicCheck: true, reply: true, errorShown: true,
+		publish: true, tabSync: true, async: true, streams: true, failed: "Upload action failed", unsent: logLine{slog.LevelWarn, "Failed to send tree update after upload"}},
+	causePush: {name: "push", schema: true,
 		streams: true, failed: "Dispatched action failed", unsent: pushUnsent},
-	causeRemount: {name: "Remount", mounts: true, clears: clearsAll, schema: true, topicCheck: true,
+	causeRemount: {name: "Remount", mounts: true, schema: true, topicCheck: true,
 		streams: true, failed: "Dispatched action failed", unsent: pushUnsent},
-	causeSync: {name: "Sync", mounts: true, clears: clearsAll, schema: true, topicCheck: true,
+	causeSync: {name: "Sync", mounts: true, schema: true, topicCheck: true,
 		streams: true, failed: "Dispatched action failed", unsent: pushUnsent},
-	causeAsync: {name: "Async",
+	causeAsync: {name: "Async", errorShown: true,
 		tabSync: true, failed: "Async apply failed", unsent: logLine{slog.LevelWarn, "sendUpdate failed during Async completion"}},
 	causeStream: {name: "Stream",
 		tabSync: true, failed: "Stream apply failed", unsent: logLine{slog.LevelWarn, "sendUpdate failed during Stream completion"}},
@@ -144,6 +145,7 @@ type outcome struct {
 	silent     bool              // the browser gets nothing
 	redirected bool              // over HTTP, the method wrote the answer
 	reply      *ResponseMetadata
+	order      uint64   // over HTTP, see send.UpdateResponse.Order
 	resets     []string // see Context.ResetField
 	async      []asyncContinuation
 	streams    []streamStart
@@ -154,6 +156,9 @@ type outcome struct {
 // for. A transport reads the message before run, and sends the update after message.
 func (p *livePage) run(t *turn) (res outcome) {
 	does := t.rules()
+	if t.cause == causeAsync {
+		p.page.working-- // first, so that no fault leaves "Loading" on the page
+	}
 	if does.clears == clearsAll {
 		p.clearErrors()
 	}
@@ -184,7 +189,7 @@ func (p *livePage) runMethod(t *turn, res *outcome) {
 			return
 		}
 		ts.taken, p.savedSync = p.h.persistedFields(p.groupID, p.state)
-		p.conn.State = p.state // keep the stored fields even if Mount fails
+		p.keep(p.state) // also if Mount fails
 	}
 
 	ctx, next, err := p.call(t)
@@ -194,22 +199,29 @@ func (p *livePage) runMethod(t *turn, res *outcome) {
 	}
 	if res.err = err; err != nil {
 		p.fail(t, res)
-		if res.silent {
-			return
-		}
 	} else {
-		p.state = next
-		if p.conn != nil {
-			p.conn.State = next
-		}
+		p.keep(next)
 		ts.persist(t.ctx)
 	}
 	if t.done != nil {
-		res.resets = (*fieldResets)(t.done.Resets).take()
+		from, _ := t.done.From.(*contextShared)
+		res.resets = from.takeLate(err == nil)
 		return
 	}
 	res.resets, res.redirected = ctx.fieldResets().take(), ctx.didRedirect()
-	p.takeWork(t, ctx, res)
+	if err == nil { // after an error, nothing that the method asked for happens
+		p.takeWork(t, ctx, res)
+	}
+	ctx.shared.ended.Store(true)
+}
+
+// keep takes new data, which the browser does not show yet.
+func (p *livePage) keep(state any) {
+	p.state = state
+	if p.conn != nil {
+		p.conn.State = state
+		p.page.behind = true
+	}
 }
 
 // call runs the method of the cause.
@@ -226,10 +238,8 @@ func (p *livePage) call(t *turn) (ctx *Context, next any, err error) {
 	switch {
 	case does.mounts:
 		next, err = p.remount(ctx, t.msg.Data, does.name)
-	case does.guard:
-		next, err = p.h.dispatchFromClient(p.state, ctx)
 	default:
-		next, err = p.h.dispatch(p.state, ctx)
+		next, err = p.h.dispatch(p.state, ctx, does.guard)
 	}
 	own.ended()
 	return ctx, next, err
@@ -289,7 +299,7 @@ func (p *livePage) remount(ctx *Context, data map[string]interface{}, via string
 	if err == nil {
 		p.mountData = maps.Clone(data) // Mount may change ctx.Data() later
 	}
-	if dropped := ctx.pendingAsyncOps(); len(dropped) > 0 {
+	if dropped := ctx.pendingAsyncOps(); len(dropped) > 0 && err == nil {
 		slog.Warn("Async() calls in Mount are ignored (Async is only supported inside action handlers)",
 			slog.String("component", "live_handler"),
 			slog.String("via", via),
@@ -301,11 +311,22 @@ func (p *livePage) remount(ctx *Context, data map[string]interface{}, via string
 // fail keeps the old data. The error goes to the page or to the log.
 func (p *livePage) fail(t *turn, res *outcome) {
 	does := t.rules()
-	if does.failed != "" && !errors.Is(res.err, ErrMethodNotFound) && !isPanic(res.err) {
+	if res.err == errNoAction {
+		p.noAction(t, res)
+		return
+	}
+	if p.page != nil {
+		p.page.behind = true // the method can have changed a map or a slice of the old data
+	}
+	if does.failed != "" && !isPanic(res.err) {
 		slog.Warn(does.failed, t.attrs(slog.String("group_id", p.groupID), slog.Any("error", res.err))...)
 	}
 	if does.errorShown {
-		errs := actionErrors(res.err)
+		err := res.err
+		if m := findFieldErrorMap(err); len(m) > 0 {
+			err = m
+		}
+		errs := actionErrors(err)
 		for field, text := range t.errs {
 			if _, ok := errs[field]; !ok {
 				errs[field] = text
@@ -313,16 +334,48 @@ func (p *livePage) fail(t *turn, res *outcome) {
 		}
 		res.errs = errs
 	} else {
-		// The result of an Async also ends "Loading" with an error.
-		res.silent = t.done == nil
+		res.silent = true
 	}
+}
+
+// noAction is for an action without a method. The page did not choose some names. For
+// these, the app needs no method, and all is well.
+func (p *livePage) noAction(t *turn, res *outcome) {
+	name := t.msg.Action
+	switch t.cause {
+	case causePush:
+		res.silent = true
+		return
+	case causeUpload:
+		return
+	}
+	if name == defaultFormAction || p.h.isUploadComplete(name) {
+		return
+	}
+	slog.Warn("No method has the name of the action",
+		slog.String("component", "live_handler"),
+		slog.String("action", name[:min(len(name), maxLoggedAction)]))
+	res.errs = actionErrors(res.err)
+	maps.Copy(res.errs, t.errs)
+}
+
+// maxLoggedAction is how much of a name without a method the log gets. A browser can send
+// any name.
+const maxLoggedAction = 100
+
+// isUploadComplete reports whether the client sends this action after the files of a field.
+func (h *liveHandler) isUploadComplete(action string) bool {
+	field, isUpload := strings.CutPrefix(action, "upload_")
+	field, isComplete := strings.CutSuffix(field, "_complete")
+	_, declared := h.config.UploadConfigs[field]
+	return isUpload && isComplete && declared
 }
 
 // takeWork publishes, and keeps the work of the method for start.
 func (p *livePage) takeWork(t *turn, ctx *Context, res *outcome) {
 	does := t.rules()
-	if pubs := ctx.pendingTopicPublishes(); len(pubs) == 0 || res.err != nil {
-		// Nothing to do: a method that fails publishes nothing.
+	if pubs := ctx.pendingTopicPublishes(); len(pubs) == 0 {
+		// Nothing to do.
 	} else if does.publish {
 		p.h.processTopicPublishes(p.conn, pubs)
 	} else {
@@ -340,34 +393,23 @@ func (p *livePage) takeWork(t *turn, ctx *Context, res *outcome) {
 	}
 	if does.async {
 		res.async = ops
-	} else if len(ops) > 0 && res.err == nil {
-		dropAsync(t, len(ops))
+	} else if len(ops) > 0 {
+		slog.Warn("Async() calls inside a dispatched action are ignored (Async is only supported inside action handlers)",
+			t.attrs(slog.Int("dropped", len(ops)))...)
 	}
 	if does.streams {
 		res.streams = ctx.pendingStreamOps()
 	}
 }
 
-func dropAsync(t *turn, n int) {
-	dropped := slog.Int("dropped", n)
-	if t.cause == causeUpload {
-		slog.Warn("Async() calls inside an upload handler are ignored (Async is only supported inside action handlers)",
-			slog.String("component", "upload_handler"), dropped)
-		return
-	}
-	slog.Warn("Async() calls inside a dispatched action are ignored (Async is only supported inside action handlers)", t.attrs(dropped)...)
-}
-
 // message makes the update of a turn.
 func (p *livePage) message(t *turn, res *outcome) ([]byte, send.Cause, error) {
-	switch t.cause {
-	case causeAction, causeLink:
-		p.page.pending = len(res.async) > 0
-	case causeAsync:
-		p.page.pending = false
-	}
-	cause := send.Cause{Reply: res.reply, Answers: t.msg.N, Reset: res.resets}
+	p.page.pending = p.page.working > 0 || len(res.async) > 0
+	cause := send.Cause{Reply: res.reply, Answers: t.msg.N, Reset: res.resets, Order: res.order}
 	msg, err := p.page.update(p.state, p.getMessages(), cause, t.tr)
+	if err == nil && p.conn != nil {
+		p.page.shown = p.state
+	}
 	return msg, cause, err
 }
 
@@ -375,6 +417,7 @@ func (p *livePage) message(t *turn, res *outcome) ([]byte, send.Cause, error) {
 // browser shows "Loading" before the result.
 func (p *livePage) start(t *turn, res *outcome) {
 	for _, work := range res.async {
+		p.page.working++
 		spawnAsyncWork(p.conn, work, t.msg.N)
 	}
 	startStreams(p.connState, p.conn, res.streams)
@@ -414,5 +457,26 @@ func (p *livePage) send(t *turn, res *outcome) error {
 		write = p.conn.Reply
 	}
 	msg, cause, err := p.message(t, res)
-	return deliver(p.conn, write, msg, err, cause, t.tr)
+	sent := deliver(p.conn, write, msg, err, cause, t.tr)
+	if err != nil && t.cause == causeAsync {
+		p.endLoading()
+	}
+	return sent
+}
+
+// endLoading is for the result of an Async with which the template has an error. The page
+// then still says "Loading". So the browser gets the last data that worked, now without
+// "Loading" and with the error. If the template also has an error with this data, the page
+// stays as it is.
+func (p *livePage) endLoading() {
+	tr := newTrace(p.h.config.Template, "websocket", "Push").on(p.conn.Serial)
+	defer tr.finish()
+	messages := p.getMessages()
+	messages["_general"] = pageErrorText
+	msg, err := p.page.update(p.page.shown, messages, send.Cause{}, tr)
+	if err != nil {
+		return
+	}
+	p.page.behind = true
+	_ = tr.send(msg, func(msg []byte) error { return p.conn.Send(WSTextMessage, msg) }) // the log has the error of the template
 }

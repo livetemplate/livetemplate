@@ -543,9 +543,8 @@ func TestLvtPending_TrueOnRender1_FalseOnRender2(t *testing.T) {
 	}
 }
 
-// Pin per-render semantics: an interleaved non-async action renders
-// .lvt.Pending=false even though async work is still in flight.
-func TestLvtPending_PerRenderSemantics(t *testing.T) {
+// An action that comes while the work runs does not end "Loading".
+func TestLvtPending_WhileWorkRuns(t *testing.T) {
 	gate := make(chan struct{})
 	ctrl := &asyncTestController{workGate: gate}
 
@@ -580,15 +579,15 @@ func TestLvtPending_PerRenderSemantics(t *testing.T) {
 	resp2 := readWSUpdate(t, ws, 3*time.Second)
 	tree2 := resp2["tree"].(map[string]any)
 
-	// .lvt.Pending should be false on this render (Increment didn't register
-	// async work), even though Greet's async work is still in flight.
-	if got := fmt.Sprintf("%v", tree2["0"]); got != "false" {
-		t.Errorf("interleaved render: .lvt.Pending = %q, want \"false\" (per-render semantics)", got)
+	if got, changed := tree2["0"]; changed {
+		t.Errorf("interleaved render: .lvt.Pending changed to %v, want no change", got)
 	}
 
-	// Unblock async work and verify completion still arrives
 	close(gate)
-	readWSUpdate(t, ws, 3*time.Second)
+	tree3 := readWSUpdate(t, ws, 3*time.Second)["tree"].(map[string]any)
+	if got := fmt.Sprintf("%v", tree3["0"]); got != "false" {
+		t.Errorf("after the work: .lvt.Pending = %q, want \"false\"", got)
+	}
 }
 
 func TestLvtPending_FalseForNonAsyncActions(t *testing.T) {

@@ -9,6 +9,7 @@ import (
 	neturl "net/url"
 	"path"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/go-playground/validator/v10"
@@ -128,6 +129,48 @@ type contextShared struct {
 	inRequest  bool // of HTTP, see calledInRequest
 	redirected bool
 	resets     fieldResets
+
+	// ended says that the method returned and core took its work. What a result of Async
+	// or Stream then asks for with this Context gets no answer, so core only counts it.
+	ended atomic.Bool
+	late  [len(lateCalls)]atomic.Int32
+}
+
+// lateCall is a call that core ignores after the method returned.
+type lateCall uint8
+
+const (
+	latePublish lateCall = iota
+	lateAsync
+	lateStream
+)
+
+var lateCalls = [...]string{latePublish: "Publish", lateAsync: "Async()", lateStream: "Stream()"}
+
+// isLate reports whether the method returned, and then counts the call.
+func (s *contextShared) isLate(call lateCall) bool {
+	if s == nil || !s.ended.Load() {
+		return false
+	}
+	s.late[call].Add(1)
+	return true
+}
+
+// takeLate takes what the result of an Async or a Stream asked for with the Context of the
+// method. Core does only ResetField. The log has the other calls if the result worked: after
+// an error, nothing that it asked for happens.
+func (s *contextShared) takeLate(worked bool) (resets []string) {
+	if s == nil {
+		return nil
+	}
+	for call, name := range lateCalls {
+		if n := s.late[call].Swap(0); n > 0 && worked {
+			slog.Warn(name+" calls inside the result of an Async or a Stream are ignored",
+				slog.String("component", "live_handler"),
+				slog.Int("dropped", int(n)))
+		}
+	}
+	return s.resets.take()
 }
 
 // NewContext creates a new Context for action handling.
@@ -878,7 +921,7 @@ func (c *Context) fieldResets() *fieldResets {
 //
 // The names go out with the update of the action, also if the action returns an
 // error. So call ResetField after the save: a failed save must not remove the text
-// of the user. Each tab that runs the action resets its own fields. If more fields
+// of the user. After an error of a stream event there is no update, and the names go away. Each tab that runs the action resets its own fields. If more fields
 // have the name, all of them reset. For one row of a list, use an id.
 //
 // Call it in the action, or in the apply function of Async or Stream with the ctx

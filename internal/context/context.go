@@ -30,7 +30,7 @@ const FlashPrefix = "_flash:"
 type TemplateContext struct {
 	messages      map[string]string // Unified map: field errors + flash (prefixed with "_flash:")
 	DevMode       bool              // Development mode - exposed to templates as {{.lvt.DevMode}}
-	Pending       bool              // True when the current action registered async work via Async()
+	Pending       bool              // True while an Async() of the page runs
 	uploadEntries interface{}       // *upload.Registry for accessing upload state
 }
 

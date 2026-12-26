@@ -6,9 +6,9 @@ The transport is the way of a message: WebSocket or HTTP. A push is an update th
 
 ## State
 
-Done: the audits, the answers of the owner (2026-12-25), and the code and the speed of Phase A. The audit of Phase B is also done: two audits, and one agent that tried to refute them. Steps 1 to 6 of Phase B are done too. Next: step 7 of Phase B, and the browser tests of docs for Phase A.
+Done: the audits, the answers of the owner (2026-12-25), and the code and the speed of Phase A. The audit of Phase B is also done: two audits, and one agent that tried to refute them. Steps 1 to 7 of Phase B are done too. Next: step 8 of Phase B, and the browser tests of docs for Phase A.
 
-All of M5a and `ctx.ResetField` of M4b are on this branch of core. The work in the client needs a branch of the client that has M5a and M4b.
+All of M5a, with its last security repairs, and `ctx.ResetField` of M4b are on this branch of core. The owner approved the plans of M5c, M5d and M5f on 2026-12-26. They change decisions 8, 10 and 13 to 15 here, and Phases D and E. The work in the client needs a branch of the client that has M5a and M4b.
 
 | Phase | What | Repos | Lines | Waits for | Status |
 |---|---|---|---|---|---|
@@ -56,9 +56,16 @@ The owner's rule of 2026-12-25: a decision must be good for every customer of Li
    - `run` calls the method, saves and publishes. `message` makes the update. `start` starts the Async and the streams after the update went out
      - alternative: one part | because: the lock of decision 14 is then around a slow method
    - An action never gets its own Publish or its own tab sync. Over HTTP beside a WebSocket, this starts with Phase D. Before that, only this tab sync brings the new value to the WebSocket
-   - If a method returns an error, nothing that it asked for happens: no new data, Publish, Async or Stream. A stream that already runs goes on. A flash message and `TriggerAction` stay
+   - If a method returns an error, nothing that it asked for happens: no new data, Publish, Async or Stream. A stream that already runs goes on. `ctx.SetFlash`, `ctx.ResetField`, `ctx.Subscribe` and `Session.TriggerAction` still work
      - alternative: all of it happens | because: the Async then works on data that core did not keep, and "Loading" shows on a form with an error
      - One exception, as today: the app refuses a topic in `Mount` of a new connection. The connection then stays open, with its Publish and its streams
+     - If `OnConnect` fails, the connection also stays open, but nothing that `OnConnect` asked for happens. What `Mount` asked for happens. Today, the Publish and the streams of the failed `OnConnect` start
+     - Core drops the data that the method returned, and saves nothing. But a map or a slice that the method changed in place is also a part of the old data. So this change stays in the memory. The page shows it, and the next action that works saves it
+       - alternative: a copy of the data before each method | because: it costs time in each action, and core cannot copy each type. The docs say that a method must copy a map before it changes it, if it can still fail
+   - The end of an upload can start an Async and a stream, as an action can. Over HTTP, it now has its own line of the table: no form schema, and it clears only its own errors
+     - because: the client sends it without a form, so the schema then checks fields that nobody sent
+   - What the result of an Async or a stream asks for with the Context of its method goes away, and the log says it. Today, nothing says it. If the result has an error, the log has only this error
+     - because: core takes the work of a method when the method returns. A call after that has no answer to go with
 4. The rules of `m` and `r` are two lists. The first rule that fits decides. The order is in [Contract](#contract).
    - alternative: "cannot read it" before "too many messages" | because: core then reads 1 MiB before it refuses the message
 5. An action that no method handles keeps the old data and gives an error, "This action does not exist." The log has at most 100 characters of the name.
@@ -68,20 +75,34 @@ The owner's rule of 2026-12-25: a decision must be good for every customer of Li
      - alternative: success, as today | because: the client empties the form, and the user believes that it is saved
    - An empty name is unknown on both transports. Only a form post without a name gets `submit`
      - alternative: `submit` for each empty name | because: a click on an element with `lvt-on:click=""` then saves a form
-   - After an error, the client asks for more rows only when the end of the list comes into view again. In the same release, the autocomplete of lvt sends `keydown_<id>` only for the keys that it uses
+   - Without JavaScript, a clicked button arrives as a field without a value. An empty input arrives in the same way. If the form has only one such field, core takes its name for the action. If no method has this name and the template has an input with it, `submit` is the action, and the method gets the input
+     - because: today such a form saves nothing, and nobody sees why. With the new error, it can never be sent
+     - alternative: `submit` for each such name without a method | because: a button with a wrong name then saves the form
+   - Core finds out alone that no method has the name. If a method returns `ErrMethodNotFound`, this is an error like any other. Today, core shows nothing for it
+   - After an error, the client asks for more rows when the end of the list comes into view again. If the end stays in view, the client tries again after 1 second, and doubles this time after each error, up to 30 seconds
+     - alternative: only when it comes into view again | because: the end of a short list is always in view, so the list then stops for ever
+   - In the same release, the autocomplete of lvt sends `keydown_<id>` only for the keys that it uses
 6. Only an action or a link of this page clears all errors. The end of an upload clears its own. A push, a remount and a tab sync clear none, because a different tab does not correct the text of this user.
    - An error in the result of an Async shows on the page. Owner, 2026-12-25
      - alternative: only the log, as today | because: "Loading" then ends, and nothing says why
      - The user sees the text of the app's own error, as after a click. The changelog says this
+     - A `FieldError`, a `MultiError` and the errors of a library for validation show at their fields, as after a click. The errors stay until the next action or link of this page
+     - An error of an event of a stream is only in the log | because: the user did not ask for this event
 7. If the template has an error in an update that is no reply, the browser gets an error message without a page. The client fires `lvt:error`.
    - alternative: only the log, as today | because: the app then cannot show that "Loading" does not end
+   - A panic of the template is such an error too. Go makes no error of a panic in an iterator that `{{range}}` calls, but core does
    - If no action caused the error, the message goes out one time, until an update of this page works again
      - alternative: one for each event | because: a stream with 10 events in a second then gives the user 10 notes in a second
+   - After such an error in the result of an Async, the browser also gets its last data that worked, without "Loading". `_general` has the text of the error until the next update
+     - because: otherwise "Loading" stays until an update works again, and a page without a script for `lvt:error` says nothing
+     - alternative: only the error message | because: `.lvt.Pending` is a value in the page, so only an update can change it
+     - If the template also has an error with this data, the browser gets only the message
    - The result of an Async waits for space in the queue of the page. M4b built this
-   - `.lvt.Pending` is true while at least one Async of this page runs. This changes a rule of the docs
+   - `.lvt.Pending` is true while at least one Async of this page runs. This changes a rule of the docs. Core counts them on the page, and takes one off before it does anything with a result. So no fault leaves "Loading" on the page
      - alternative: only in the update of its own action, as today | because: a second click then ends "Loading" too early
 8. If the server refuses the start of an upload, the browser gets one entry with the reason for all its files. The entry has its own id and the name of the first file.
    - alternative: one entry for each file | because: the guard gives one reason, and the list of files can be long
+   - M5f replaces this entry with one result for each file, in the same sequence (M5f, decision 3). The WebSocket then has no upload message any more
    - These refuse the whole start: the guard, the rate limit, a message that core cannot read, a field that the app did not declare, and too many files. M5a built most of these answers
    - A fault of one file refuses only this file. For example, the file is empty or has a wrong type, or the storage gives no address
    - Over HTTP the status is 200, also if the guard gives `ErrNotFound`. The client reads the body only then | alternative: 404 or 403, as today for the guard | because: the user then sees a technical text
@@ -91,11 +112,19 @@ The owner's rule of 2026-12-25: a decision must be good for every customer of Li
    - If a field has several refused files, the page shows the error of the first one | alternative: none considered. Before, each update could show a different one
    - The user sees the text of a presigner only if it is a `FieldError` or a `MultiError`. Each other error gives "the server cannot take this upload now", and the log has the cause. Today the user can see the address of the storage
    - The same is true if core cannot create the file, because this error has a path of the server
+   - The update that shows a reason has `"uploads": true`, because no method ran. The client then keeps the files that the user chose, also if the reason changes the input or comes in front of it
+     - alternative: the client compares the page and finds out alone | because: M5a tried this three times, and each time a file went to a wrong record
+     - Without the mark if the browser does not show the last data yet, for example after an error of the template
+   - If the guard sends the browser to a different page, the client goes there
+   - `ctx.HasUploads` does not count a file that core refused before it made its entry, as in the released versions
+   - A plain error of `OnUpload` stays visible, because `OnUpload` is a method of the app, as an action is
    - Each request with files gets its own folder. Until Phase D, the request removes it at its end. The end of a WebSocket removes only its own folder. Today it deletes the files of a form post that still runs
+   - If core refuses a form, it also removes the files of this form in the folder of the app (`Dir`). In each other case, they stay
 9. A panic of the app is the same as an error of this call. Its text is "An error occurred. Please try again.", and the table Causes says who sees it. The log has one line, with the value and the stack. The connection stays.
    - alternative: close the connection, as today | because: in Phase F, a panic without a `recover` stops the process
    - A `recover` is around each call to the app, to the `SessionStore` and to the broadcaster, also outside a message. One more is around each message, for a fault of core. After it, the next answer is the full page
      - alternative: only one around each message | because: core then does not know if the method, the save or the template failed
+   - An error whose text panics, as the one of a nil `*MyError` does, is a panic of the method that returned it
    - The user also sees this text if a presigner or `OnUpload` panics. A check of the origin or of a topic refuses after a panic, and `Identify` gives status 401
    - After a panic of the store in `Get`, core does not know what the store has. So nothing runs and nothing is saved, because a fresh page would write empty fields over the stored ones. An HTTP request gets status 500 with the text above. A new WebSocket closes, as after a panic in `Mount`. A tab that follows a sync keeps its data
      - alternative: start with fresh fields, as after a store that has nothing | because: the user then loses the stored data
@@ -106,7 +135,8 @@ The owner's rule of 2026-12-25: a decision must be good for every customer of Li
 **Stored fields (Phase C)**
 
 10. A save writes only the stored fields that this action changed. Core compares them as JSON before and after the action. A lock for each session group protects the read and the write of the save, and not the method.
-    - Two actions at the same moment that change the same field can still lose one change. M5d repairs it for one tab, because the client then sends one request at a time
+    - Two actions at the same moment that change the same field can still lose one change. M5d repairs it for the clicks of one tab, because the client then sends one of them at a time
+    - A request with a file goes beside this line (M5d, decision 17). So without a WebSocket, a click at the same moment can still lose one change. It is in [Known gaps](#known-gaps)
     - because: today a save writes all stored fields of its tab, and so it writes old values back
     - Two servers at the same moment can still lose one change, as today. It is in [Known gaps](#known-gaps)
 11. The value of a session group in the store has one entry for each path, and at most 50 of them. The path that was not used for the longest time goes first. The interface `SessionStore` does not change, so the store of an app still works. Data in the old form counts for the first path that reads it. The map `httpLastPaths` goes.
@@ -123,6 +153,9 @@ The owner's rule of 2026-12-25: a decision must be good for every customer of Li
     - If the action ran, HTTP answers with status 204 or a redirect. If core refuses the request before that, HTTP answers with the status of today, and the form shows the error
     - If this server does not have the page, or its WebSocket is closed, the action runs as an HTTP action without a page. If the queue is full, the request waits. If the WebSocket closes during the wait, the action does not run, and the browser gets an error
     - because: today there are two copies of the page, and the next click writes the old data back
+    - Core reads the body of the request before it takes the turn. `OnUpload` runs while the bytes arrive, so it is also outside the turn, and it has no state, as today
+      - because: otherwise each click of the page waits for the bytes. In a trial with a slow line, a click waited 7.8 seconds
+      - The guard still runs before core reads the body
     - This changes decision 5 of [M4b](m4b.md): an action with files has a number, if a WebSocket is open
     - The files of its form follow [the rule of M5f](m5.md#m5f-files-over-http). Their folder lives until the WebSocket closes, or until the request ends if there is no WebSocket
 
@@ -130,6 +163,10 @@ The owner's rule of 2026-12-25: a decision must be good for every customer of Li
 
 14. Without a WebSocket, the server keeps one copy of the page for each tab, and an answer has only the changes. Owner, 2026-12-25. The copy is the tree that the browser shows. It does not have the data of the app.
     - Each POST request starts from the stored fields and runs `Mount`, as today. So a check of the rights in `Mount` runs each time, and `handler.Close` needs no change
+    - A request with a file loads the stored fields and runs `Mount` after its body arrived | because: otherwise the action starts from the data before the upload
+    - Before an action over HTTP runs, core sends the status 103
+      - because: if a connection closes without one byte of an answer, Chrome sends the request a second time by itself. In a trial with HTTP/1, 5 clicks ran 10 times, and with this status 5 times. This also occurs today
+      - alternative: a number for each action, which core remembers | because: the numbers are in the memory, so they do not help after a restart
     - A request says which number its page shows, and an answer has its own number. If the copy has a different number, or if the server does not have the copy, the answer is the full page. This repairs an answer that got lost
     - The client does not use the tree of an answer that starts from a different number than its page. It then asks for the full page
     - All copies together use at most 64 MB. This is about 34,000 tabs with 20 rows, or 1,000 tabs with 1,000 rows. Above it, the oldest copy goes, and its tab gets a full page one time. The time limit and `WithEphemeralSweepTTL` stay as today
@@ -139,10 +176,19 @@ The owner's rule of 2026-12-25: a decision must be good for every customer of Li
     - alternative: no copy and always the full page | because: the owner wants small answers. The full page has 2.4 KB for 20 rows and 102 KB for 1,000 rows
     - alternative: the server also keeps the data of the app | because: `Mount` then does not run for each action, and a person who lost the rights keeps the page
     - Cost, for each open tab: 1.9 KB for 20 rows and 64 KB for 1,000 rows
-15. The Async of an action over HTTP runs before the answer goes out, and ends if the browser goes away. An Async in `Mount` does this only for the JSON request of a page without a WebSocket. In a page load, it does not run.
-    - The docs say that the `WriteTimeout` of the server must permit the time of this work. Apps from the generator have 15 seconds
+15. If an action over HTTP asks for an Async, core sends the answer in two pieces (M5d, decision 18). The first one ends the action, so "Loading" shows. The second one brings the result. An Async in `Mount` does this only for the JSON request of a page without a WebSocket. In a page load, it does not run.
+    - alternative: one answer when the work is complete, as this plan said before | because: in M5d, the client waits for an answer before the next action. A report of 20 seconds then stops each click for 20 seconds
+    - alternative: drop it with a warning, as today | because: "Loading" then stays for ever
+    - The result does not use the data of the first piece, because a later click can have changed it. Core loads the stored fields, runs `Mount` again, and then uses the result. So the result does not find a field without a tag that the action set
+    - The copy of the page counts the open work. Otherwise, the answer to the next click ends "Loading" too early
+    - After the first piece, core takes away the write limit of the request. It sets the limit again for the second piece. M5f uses the same code (M5f, decision 6)
+      - because: apps from the generator have a limit of 15 seconds, and over a WebSocket such work has no limit. In a trial with a shorter limit, the browser got the first piece and then an error
+      - If a middleware has no `Unwrap`, core cannot do this, and the log has one warning. M5f Phase C repairs the middleware of the generator
+    - While the work runs, core writes an empty line each 20 seconds, with a short write limit of its own | because: nginx ends an answer after 60 seconds without data
+    - The work ends if the browser goes away. `Shutdown` ends it too, as over a WebSocket. `Server.Shutdown` alone waits for it
+    - An open answer counts for `WithMaxConnections` and `WithMaxConnectionsPerGroup` | because: otherwise one browser can hold many of them
+    - If `Flush` gives an error, for example behind `http.TimeoutHandler`, one answer comes at the end, with the result. For nginx, core sends the header `X-Accel-Buffering: no`
     - A stream over HTTP gives a warning in the log
-    - alternative: drop it with a warning, as today | because: "Loading" then stays for ever. The cost is that the user waits
 16. `IsInitialMount`, `IsNewConnect`, `IsReconnect` and `ConnectKind` stay. Owner, 2026-12-25. `IsReconnect` gets the meaning of its name: this page had a connection before. The client says it with the page id in the address of the WebSocket.
     - because: today `IsReconnect` means "a field was stored", so it is also true for the first connection after a page load
     - `IsNewConnect` is true for the first connection of a page. The JSON request for the first tree also counts as this, because `IsInitialMount` counts one page load two times today. This request can still set a cookie and redirect
@@ -172,13 +218,13 @@ The owner's rule of 2026-12-25: a decision must be good for every customer of Li
 | Repo | Files | Decisions |
 |---|---|---|
 | core | `run.go` (new), `mount.go`, `connection.go`, `dispatch.go`, `lifecycle.go`, `page.go`, `async.go`, `stream.go`, `topic_runtime.go`, `session_impl.go`, `direct_uploads.go`, `each_cause_test.go` | 1 to 9, 15 |
-| core | `state.go`, the stores in `internal/session/`, `internal/session/registry.go` | 2, 10, 11, 17, 18 |
+| core | `state.go`, the stores in `internal/session/`, `internal/session/registry.go` | 2, 10, 11, 15, 17, 18 |
 | core | `page_id.go` (new), `internal/send/response.go`, `internal/send/message.go`, `internal/upload/protocol.go` | 7, 8, 12 to 14 |
 | core | `context.go`, `topic_context.go`, `template.go`, `mount.go` | 14, 16, 19 |
 | core | `e2e/connmem/` (new, the program that measures the memory), `e2e/routers/` (new, with its own `go.mod`, so core gets no new dependency), `.github/workflows/routers-e2e.yml` (new) | 17 to 19 |
 | core | `inspect/stages.json`, `inspect/lines.go`, `inspect/browser.go`, `inspect/page.htm`, `inspect/exampleapp/data/`, `e2e/inspect/` | 4 |
 | core | `CLAUDE.md`, `docs/design/update-flow-details.md`, `docs/design/CODE_STRUCTURE.md`, `docs/references/`, `docs/specifications/tree-update-specification.md`, `docs/guides/new-contributor-walkthrough.md`, `docs/guides/progressive-complexity.md`, `CONTRIBUTING.md`, `CHANGELOG.md` | all |
-| client | `livetemplate-client.ts`, `dom/observer-manager.ts`, `transport/`, `upload/`, `types.ts`, `state/decode.ts` (from M4a), `state/open-actions.ts` (from M4b) | 2, 5, 7, 8, 12 to 14 |
+| client | `livetemplate-client.ts`, `dom/observer-manager.ts`, `transport/`, `upload/`, `types.ts`, `state/decode.ts` (from M4a), `state/open-actions.ts` (from M4b) | 2, 5, 7, 8, 12 to 15 |
 | lvt | `components/autocomplete/templates/default.tmpl` and `multi.tmpl`, `e2e/` (a test for this, and one for the helpers of `Mount`) | 5, 16 |
 | docs | `pubsub.md` and `server-push.md` in `content/recipes/`, `api.md`, `uploads.md`, `error-handling.md`, `controller-pattern.md`, `navigate.md`, `server-actions.md` in `content/reference/`, the five demos without a WebSocket | 5 to 9, 14 to 16, 19 |
 
@@ -186,6 +232,8 @@ The owner's rule of 2026-12-25: a decision must be good for every customer of Li
 
 - What an app loses with the new meaning of `IsReconnect` (decision 16), and what the changelog tells it to use.
 - The browser suites of handcar and tinkerdown did not run with the new versions. handcar comes from a core that is many versions old.
+- Phase E: how core knows that a client can read an answer in two pieces. A page that was open during the update has the older client, which reads only one JSON value. The header `X-Lvt-Page` can be this sign.
+- Phase E: Firefox, Safari, proxies and older middleware accept the status 103.
 - PocketBase gives its own objects back after the handler. Find out if a request that core keeps can read them (decision 19).
 
 ## Phases
@@ -216,44 +264,49 @@ Steps, each with its own commit:
    - The folder has a random name, because the name of the session group comes from the cookie of the browser. With a changed cookie, the end of a WebSocket removed any folder of the server. The released versions have this fault
    - Core also removes the files that `net/http` writes for a large form, because `net/http` does not do it for a copy of the request. This is also true if the `Authenticator` reads the form, which only an app without a Proxied upload and without `Dir` permits. If middleware in front of core reads it, the files belong to the middleware
    - A refused file does not end the reading of a form. The action gets all fields, and core skips the files after the refused one. In a trial with today's code, `Submit` ran in place of `save`, or `save` wrote an empty title. This was only in apps with a Proxied upload or an upload with `Dir`. The error of a wrong type has the name of the field, and not `type`. For the other apps, a form without JavaScript still shows no error, and too many files give none. M5f changes this way of the files
-   - A form that does not arrive whole runs no action and gives status 400, as rule `m3` says. Today, `Submit` runs without data. The files that already arrived in the folder of the app go
+   - A form that does not arrive whole runs no action and gives status 400, as rule `m3` says. Today, `Submit` runs without data. The files that already arrived in the folder of the app go. Since the merge of M5a on 2026-12-26, they also go if the guard refuses the action
    - Only the user of the server can open the folder of a request or of a connection. The mode of the file stays, because an app can move the file to a folder that a different program reads
    - The context of `Mount` over a WebSocket ends after the connection, but not while `Mount` runs. The docs now say it
 4. The refused start of an upload (decision 8).
    - Done. M5a had already built the answers for the rate limit, for a start that core cannot read and for an empty file
+   - Over HTTP, the client took each answer for late if the answer to a later request arrived before it. Without a WebSocket, a form and its file are two requests. The client then loaded the page again, and neither result was visible. So an answer over HTTP now has a number, `order`. For the end of an upload, this number decides which answer is late. Then the client makes the page again from both answers, in the order of core. It asks for the full page only if this fails, because a state that core does not store is not in the full page. For two actions of the user, the old rule stays: core read the data for the first one before the second one changed them. This changes decision 5 of [M4b](m4b.md). Phase E can use the number for its own check
 5. One helper for all panics (decision 9).
-   - Done, in `panic.go`. Go makes no error of a panic in an iterator that `{{range}}` calls. Such a panic is as a fault of core
+   - Done, in `panic.go`. A panic of the template becomes an error in `internal/parse`. As a fault of core, it also lost the `Async` of the action, and "Loading" did not end
    - The store can also panic in the sweep that frees the pages of old sessions. In the released versions, this stops the process
    - A `WSConn` of the app has no `recover`: its methods run in the reader and the writer of `internal/session`
 6. The one function with the rules of today: first the WebSocket, then uploads and HTTP. `TestEachCause` passes with `phaseB = false`. Then measure the speed.
    - Done, in `run.go`. The table is `causes`, with a line for each cause. `livePage` is the page, and it has no connection over HTTP
    - A method over HTTP can write the answer itself (`ctx.Redirect`). So `run` also says if there is an answer already, and the HTTP handler then makes no update
-   - The end of an upload over HTTP is an action in the table today: it clears all errors. The row of an upload is only for the WebSocket until step 7
+   - The end of an upload over HTTP was an action in the table: it cleared all errors. Step 7 gives it the row of an upload
    - Over HTTP, the handler picks the copy of the page after the method, because a redirect needs none
    - `TestContextOfEachCause` (new) records what the Context of each cause has. It passes on the code before this step too
    - Speed in 10 pairs: the work of core for an action over a WebSocket takes 12% less time, with 46 allocations in place of 53. With a real connection on the same computer, the difference in time is too small to be sure
    - An action over HTTP takes 7% less time, a push to 100 pages 15% less, and to 1,000 pages 20% less. The two controls have no difference
    - Memory: a viewer of `connmem` needs 0.1 KB more, of approximately 58 KB. The stack stays the same. Phase F can remove the fields that `socket` and `livePage` both have
 7. The new rules of decisions 3, 5, 6 and 7, one commit for each. The last one removes `phaseB`.
+   - Decision 3 is done. `TestErrorAfterAChangeInPlace`, `TestErrorDoesNotEndAStream` and `TestErrorInOnConnect` (new) prove the parts that `TestEachCause` does not have
+   - Decision 5 is done. `TestUnknownAction` and `TestFormWithOneEmptyField` (new) prove the names and the form without JavaScript. `inspect/stages.json` has the new text of its rule, until step 8 gives it the rules of [Contract](#contract)
+   - Decision 6 is done. `TestErrorOfAnAsync` (new) shows each kind of error of a result, and that a push keeps it
+   - Decision 7 is done, and `phaseB` is gone. `TestTemplateErrorOnce`, `TestLoadingEnds`, `TestLoadingAfterAFaultOfCore` and `TestLoadingAfterAPanicOfTheStore` (new) prove it
 8. `inspect/stages.json`, `CLAUDE.md`, the docs and the changelog.
 
 Step 1 is first. Step 3 comes after step 2, because both change `socket.open`. Step 4 can run beside them, in its own worktree. Steps 5 to 8 come one after the other. Each step puts the value of the plan in place of its own `changesInPhaseB` lines. The work in client and lvt can run beside all steps, and must be complete before the browser tests.
 
 - [ ] `/simplify` on the diff.
-- [ ] `TestEachCause` passes without `phaseB`. Each line names the rule `m` or `r` that it proves.
-- [ ] `TestM5PongWaitsForASlowAction`, `TestM5PushDropsErrors` and `TestM5TemplateErrorInPush` of the audit fail before the change, and pass after it.
+- [x] `TestEachCause` passes without `phaseB`. Each line names the rule `m` or `r` that it proves. Seven lines have none: a page load for JSON, and a request that fails before its action.
+- [ ] `TestM5PongWaitsForASlowAction`, `TestM5PushDropsErrors` and `TestM5TemplateErrorInPush` of the audit fail before the change, and pass after it. The last two do.
 - [ ] `TestPongDuringSlowAction` and `TestPongFlood` (new), with `-race`: with 0 to 3 waiting clicks, a pong comes at least each 2 seconds. 1,000 pings to a browser that reads nothing do not close the connection. A write that fails leaves the gauge of the send buffer at 0.
 - [ ] `TestPongDuringManyActions` and `TestLeaveDuringSlowAction` (new): 20 waiting clicks of 0.9 seconds have a pong in each second. If the tab closes or `Shutdown` starts during a slow action with 0 to 5 waiting clicks, the Async of the action starts. The waiting clicks that core can still read run. `TestCloseDuringSlowAction` (new): after `LiveHandler.Close`, none runs.
 - [ ] `TestRateLimitAfterSlowAction` (new): 41 clicks at 8 in a second during an action of 5.5 seconds all get a good answer. Later, 41 clicks at one moment do not. Of 1,000 clicks at one moment during the slow action, at most 80 pass.
 - [ ] `TestShutdownDuringOpen`, `TestShutdownWithoutAnswer`, `TestShutdownTwice` and `TestFormFolder` (new): `Shutdown` ends without an error, also if a browser does not answer. A tab that closes removes no file of a form post, and no file stays after the answer. `TestFormWithRefusedFile` (new): the action gets the fields after the file, in each mode over HTTP. Phase D changes the last part for a page with a WebSocket.
 - [ ] `TestPanicOfTheApp` (new): each call of decision 9 gives one line with a stack, and the next action works. No message to the browser has the value of the panic.
-- [ ] `TestAsync_ResultWaitsForAFullQueue` passes. "Loading" also ends if the store has a panic at the save of the result.
-- [ ] `TestTemplateErrorOnce` (new): 10 events of a stream with a broken template give one message. After a good update, a new error gives one more.
+- [x] `TestAsync_ResultWaitsForAFullQueue` passes. "Loading" also ends if the store has a panic at the save of the result (`TestLoadingAfterAPanicOfTheStore`).
+- [x] `TestTemplateErrorOnce` (new): 10 events of a stream with a broken template give one message. After a good update, a new error gives one more.
 - [ ] `TestRefusedUploadStart` (new): each of the four modes shows its reason in `.lvt.UploadError`. A client test sends two files, and one refused entry ends the wait for both and empties the input. The secret text of a presigner is only in the log. An empty list of files gives no panic.
-- [ ] Client tests: an error message fires `lvt:error` with `code`, `message` and `answers`, and the page stays the same. An update ends the wait for the pong. After `success: false`, `load_more` does not go out again at once.
-- [ ] In Chrome: a refused upload shows its reason at the field. A named form keeps its text after the error. Typing in the autocomplete of lvt does not show "This action does not exist."
-- [ ] Only these older tests change: `TestLvtPending_PerRenderSemantics`, `TestPingIsSubjectToRateLimit`, `TestActionNumber`, `TestActionGuard_UploadStart`, `TestActionGuard_UploadStartOverHTTP`, `TestInspectRecordsUpdates`, `TestLiveHandler_MetricsMoveOnRealTraffic` and `TestHTTPMultipartUpload_FilesAvailableInAction`. The commit names each other one.
-- [ ] `go test -run '^$' -bench 'CompositeUpdate$' -benchmem .` gives at most 53 allocations, as today. The trial has 44. Step 6 has 46. Before step 7, the speed passes with `heavy --measure`.
+- [ ] Client tests: an error message fires `lvt:error` with `code`, `message` and `answers`, and the page stays the same. An update ends the wait for the pong. After `success: false`, `load_more` goes out again after a pause that grows, or when the end of the list comes into view again.
+- [x] In Chrome: a refused upload shows its reason at the field. A named form keeps its text after the error. Typing in the autocomplete of lvt does not show "This action does not exist." "Loading" ends after a panic of the page (`TestLoadingEndsAfterAPanicOfThePage` in lvt).
+- [ ] Only these older tests change: `TestLvtPending_PerRenderSemantics` (now `TestLvtPending_WhileWorkRuns`), `TestPingIsSubjectToRateLimit`, `TestActionNumber`, `TestActionGuard_UploadStart`, `TestActionGuard_UploadStartOverHTTP`, `TestInspectRecordsUpdates`, `TestLiveHandler_MetricsMoveOnRealTraffic` and `TestHTTPMultipartUpload_FilesAvailableInAction`. The commit names each other one.
+- [ ] `go test -run '^$' -bench 'CompositeUpdate$' -benchmem .` gives at most 53 allocations, as today. The trial has 44. Step 6 has 46, and step 7 has 45. Before step 7, the speed passes with `heavy --measure`.
 - [ ] The value of Action and the rules `m`, `r` and `t` are green, and `go test ./inspect -run TestRoadmapTable` passes. A record of a browser with rules of Click is accepted.
 
 ### Phase C: stored fields
@@ -268,6 +321,7 @@ Step 1 is first. Step 3 comes after step 2, because both change `socket.open`. S
 - [ ] `/simplify` on the diff.
 - [ ] `TestM5FileBesideSocket` and `TestM5FileBesideSocketPage` pass. The progress of the file shows only in its own tab. If the queue of a page is full, core drops a progress message, and the connection stays open. Today, two files of 20 MB in one tab close a different tab that reads nothing for a moment.
 - [ ] `TestEachCause`, action over HTTP beside a WebSocket: the page has no old errors, and gets no own Publish and no own tab sync. A click after it keeps both changes.
+- [ ] `TestClickDuringUpload` (new), with and without a WebSocket and with `-race`: while a body or `OnUpload` waits, an action of the same page gets its answer. Then the action with the file runs on the data of this click.
 - [ ] A file without `Dir` stays until the WebSocket of its page closes, also if a different tab closes first. Without a WebSocket, it goes with the answer. `uploads.md` and the changelog say this.
 - [ ] An action with files works if the server does not have the page, and the HTML shows its result.
 - [ ] A different user in the same session group who sends the id gets nothing of the page. A link from `/a` to `/b` on the same handler gives `/b` no data of `/a`.
@@ -276,7 +330,13 @@ Step 1 is first. Step 3 comes after step 2, because both change `socket.open`. S
 ### Phase E: one copy for each tab
 
 - [ ] `/simplify` on the diff.
-- [ ] `TestM5TwoTabsHTTP`, `TestM5LostSmallAnswer` and `TestM5AsyncOverHTTP` pass. After a lost answer, 0 of 40 pages are wrong.
+- [ ] `TestM5TwoTabsHTTP` and `TestM5LostSmallAnswer` pass, and `TestM5AsyncOverHTTP` in a form with two pieces. After a lost answer, 0 of 40 pages are wrong.
+- [ ] `TestAsyncAnswerInTwoPieces` (new): the client gets the first piece before the work ends, also through chi with compression in `e2e/routers/`. The server waits for a sign of the client, and not for a time. Behind `http.TimeoutHandler`, one answer has both.
+- [ ] The same test: a click during the work gets its answer, and `.lvt.Pending` stays true. The second piece then has the change of this click and the result.
+- [ ] `TestAsyncAfterTheWriteLimit` (new): the result still comes with a `WriteTimeout` shorter than the work. Without `Unwrap`, the log has one warning. An empty line goes out each 20 seconds.
+- [ ] `TestShutdownDuringAsyncOverHTTP` (new): `Shutdown` ends the work. An open answer counts for `WithMaxConnections`, and its end gives the place back.
+- [ ] `TestNoSecondRun` (new) in Chrome: the server runs an action and closes the connection without an answer. Each click runs one time.
+- [ ] `TestStateAfterBody` (new), without a WebSocket: a click saves a field during the upload. The action with the file then sees the new value.
 - [ ] With 1,000 rows and one changed row, the answer over HTTP has the same tree as the answer over the WebSocket.
 - [ ] 100,000 browsers without a cookie keep at most 64 MB of copies. A tab without a copy gets a full page, and then small answers again.
 - [ ] A person who loses the rights in `Mount` gets no more data with the next action.
@@ -313,7 +373,9 @@ Step 1 is first. Step 3 comes after step 2, because both change `socket.open`. S
 - Two servers with one store can lose a change, if both save the same field at the same moment.
 - Without a WebSocket, a field without a tag starts again at each action. The docs say it.
 - After a restart of the server, a page without stored fields starts again.
-- Over HTTP, an Async that needs more time than the server, a proxy or the browser permits gives no answer. The next action shows its result, if the app stored it. A better way needs a new message.
+- Over HTTP, the result of an Async gets lost if the network stops. It also gets lost behind a middleware without `Unwrap`, if the write limit is too short. `http.TimeoutHandler` also ends the work. The next action shows the result, if the app stored it. In M5d, the user sees "No answer".
+- Without a WebSocket, an action with a file and a click can run at the same moment. If both change the same stored field, one change is lost. M5d and M5f keep this gap.
+- The client does not count a `<select>` with `lvt-on:change` as an automatic save. It counts only a save on `input`. M5f decides if its rule `k6` needs this.
 - Over HTTP, core does not limit the number of actions, as today. The app needs its own limit. Rule `m2` is only for a WebSocket.
 - After a break, fields without a tag start again, and a click during the break is lost. A file that no action read and a stream that an action started do not come back.
 - An action or an Async that never ends keeps its page waiting, and the pong now hides this. The docs say that the app gives its own calls a time limit.
@@ -365,7 +427,7 @@ Causes. "Own" means only the errors of its own upload field:
 | Event of a stream | no | none | no | no | yes | no | no | yes | the log |
 | Full page | no | none | no | no | no | no | no | no | none |
 
-The bold cells are different from today on a WebSocket. A link, a remount and a tab sync run `Mount`. A tab sync saves only if `Mount` changed a stored field. The start, the parts and the cancel of an upload are no cause, and stay in the upload code. A "no" for Publish or Async writes a line in the log, if the app calls it and the method does not fail. If the method fails, nothing that it asked for happens, so there is no such line. Its error goes to the place in the last column. `OnUpload` has "no" for Publish, Async and streams. Over HTTP, the lines are the same, but a stream does not start, and an Async waits for Phase E. A topic check gets the request only in an action, a link, a remount and a tab sync.
+The bold cells are different from today on a WebSocket. A link, a remount and a tab sync run `Mount`. A tab sync saves only if `Mount` changed a stored field. The start, the parts and the cancel of an upload are no cause, and stay in the upload code. A "no" for Publish or Async writes a line in the log, if the app calls it and the method does not fail. The same is true for a stream in a result and in `OnUpload`. If the method fails, nothing that it asked for happens, so there is no such line. Its error goes to the place in the last column. `OnUpload` has "no" for Publish, Async and streams. Over HTTP, the lines are the same, but a stream does not start, and an Async waits for Phase E. A topic check gets the request in an action, a link, a remount, a tab sync, and the end of an upload over HTTP.
 
 Status over HTTP. The client reads a body only with a status of 2xx:
 
@@ -381,7 +443,7 @@ Status over HTTP. The client reads a body only with a status of 2xx:
 | An error in the template | 500 | 303, or 500 if the action failed |
 | An error or a panic in `Mount` before the action, or a panic of the store in `Get` | 500 | 500 |
 
-New in the messages: `{"type":"error","code":"render","message":"An error occurred rendering the page. Please try again."}` for decision 7, with `answers` if an action caused it. The first message has `"page":"…"` beside the tree. The page id is in the address of each new WebSocket and in the header `X-Lvt-Page` of each HTTP action. Over HTTP, the audit of Phase E names the two numbers of an answer: the one that it starts from, and its own.
+New in the messages: `"uploads": true` in an update for which no method ran (decision 8), and `"order"` in each answer over HTTP (step 4). Then `{"type":"error","code":"render","message":"An error occurred rendering the page. Please try again."}` for decision 7, with `answers` if an action caused it. An answer with an Async has two lines. The first one has the reply and `"more":true`. The second one is a push with `answers`, as over the WebSocket. The client ignores an empty line. The first message has `"page":"…"` beside the tree. The page id is in the address of each new WebSocket and in the header `X-Lvt-Page` of each HTTP action. Over HTTP, the audit of Phase E names the two numbers of an answer: the one that it starts from, and its own.
 
 ## Risks to act on
 

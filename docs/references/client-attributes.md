@@ -324,6 +324,8 @@ An update that another user, `Async` or `Stream` causes fires none of these even
 
 If the client cannot apply an update, it asks the server for the full page one time, and the page is then right. If this fails too, `lvt:error` fires on the element with `data-lvt-id`, and `detail.code` is `update_failed`. The page can then show old values until the next action of the user.
 
+If the template has an error in an update that answers no action, `lvt:error` fires on the same element with the code `render`. See [Error in an Update from the Server](error-handling.md#error-in-an-update-from-the-server).
+
 ---
 
 ## Reactive Attributes

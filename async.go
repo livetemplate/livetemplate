@@ -5,8 +5,8 @@ import "context"
 type asyncContinuation struct {
 	work  func(ctx context.Context) (any, error)
 	apply func(state any, result any, err error) (any, error)
-	// resets has the names that apply gives to the Context of the action.
-	resets *fieldResets
+	// from is of the Context of the action. apply can use this Context too.
+	from *contextShared
 }
 
 // Async runs work off the connection event loop, then re-enters the loop to
@@ -18,14 +18,18 @@ type asyncContinuation struct {
 //     (exactly like a dispatched action), so it composes safely with any edits
 //     that landed during the async window. It should mutate only the fields it owns.
 //   - If the connection closes first, work is cancelled and apply never runs.
+//   - If the action returns an error, work does not start.
 //
-// On HTTP/fetch (no persistent connection), pending async operations are
-// silently dropped — the action returns synchronously with its state changes.
+// Call it in an action, or in the method for the end of an upload. In every other
+// place, and in an HTTP request, core does not start work, and the log has a warning.
 func Async[S any, R any](
 	ctx *Context,
 	work func(context.Context) (R, error),
 	apply func(s S, result R, err error) (S, error),
 ) {
+	if ctx.shared.isLate(lateAsync) {
+		return
+	}
 	ctx.pendingAsync = append(ctx.pendingAsync, asyncContinuation{
 		work: func(ctx context.Context) (any, error) {
 			return work(ctx)
@@ -38,6 +42,6 @@ func Async[S any, R any](
 			}
 			return apply(s, r, err)
 		},
-		resets: ctx.fieldResets(),
+		from: ctx.shared,
 	})
 }

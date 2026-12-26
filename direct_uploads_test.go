@@ -8,7 +8,10 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
+
+	"github.com/livetemplate/livetemplate/internal/upload"
 )
 
 func directHandler(t *testing.T) (*liveHandler, *MemorySessionStore) {
@@ -20,18 +23,24 @@ func directHandler(t *testing.T) (*liveHandler, *MemorySessionStore) {
 
 // giveNumbered gives the session "me" the addresses first to first+count-1.
 func giveNumbered(ctx context.Context, h *liveHandler, first, count int) error {
-	files := make([]*UploadEntry, count)
-	for i := range files {
-		files[i] = &UploadEntry{ID: "id", ClientName: "a.txt", ExternalRef: fmt.Sprint("https://b.example/", first+i)}
+	return h.keepDirect(ctx, "me", "page", numberedStart(first, count))
+}
+
+func numberedStart(first, count int) *upload.UploadStartResponse {
+	response := &upload.UploadStartResponse{UploadName: "doc"}
+	for i := range count {
+		response.Entries = append(response.Entries, upload.UploadEntryInfo{
+			EntryID: "id", ClientName: "a.txt", External: &upload.ExternalUploadMeta{URL: fmt.Sprint("https://b.example/", first+i)},
+		})
 	}
-	return h.giveDirect(ctx, "me", "doc", files)
+	return response
 }
 
 func TestDirectAddressesHaveALimit(t *testing.T) {
 	h, memory := directHandler(t)
 	give := func(first, count int) error { return giveNumbered(t.Context(), h, first, count) }
 	known := func(i int) bool {
-		file, err := h.directUpload(t.Context(), directFileKey("me", "doc", fmt.Sprint("https://b.example/", i), "a.txt", 0))
+		file, err := h.directUpload(t.Context(), directFileKey("me", "page", "doc", fmt.Sprint("https://b.example/", i), "a.txt"))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -64,6 +73,83 @@ func TestDirectAddressesHaveALimit(t *testing.T) {
 	if got := memory.List(t.Context()); len(got) != 0 {
 		t.Errorf("List gives the addresses as sessions: %v", got)
 	}
+}
+
+// A start does not get slow because the session has many addresses.
+func TestDirectListIsNotParsed(t *testing.T) {
+	keys := func(first, count int) (keys []string) {
+		for i := range count {
+			keys = append(keys, directKey(fmt.Sprint(first+i)))
+		}
+		return keys
+	}
+	list, old := addDirectKeys(nil, keys(0, maxDirectFiles))
+	if len(old) != 0 || !json.Valid(list) {
+		t.Fatalf("%d old keys, and the list is %.60s", len(old), list)
+	}
+	added := keys(5000, 2)
+	if n := testing.AllocsPerRun(10, func() { addDirectKeys(list, added) }); n > 20 {
+		t.Errorf("%.0f allocations for 2 files in a session with %d", n, maxDirectFiles)
+	}
+	after, old := addDirectKeys(list, added)
+	if len(old) != 2 || len(after) != len(list) || strings.Contains(string(after), strings.TrimPrefix(old[0], directPrefix)) {
+		t.Errorf("the old keys %v, and %d bytes, want %d", old, len(after), len(list))
+	}
+	for _, record := range []string{`{}`, `"abc"`, `["` + strings.Repeat("a", directHashSize-2) + `"]`} {
+		if got, old := addDirectKeys([]byte(record), added[:1]); len(got) != directHashSize+2 || len(old) != 0 {
+			t.Errorf("after the record %s: %s", record, got)
+		}
+	}
+}
+
+// deafStore needs a long time for each call, and does not look at its context.
+type deafStore struct {
+	SessionStore
+	wait time.Duration
+}
+
+func (s deafStore) Get(ctx context.Context, id string) any {
+	time.Sleep(s.wait)
+	return s.SessionStore.Get(ctx, id)
+}
+
+func (s deafStore) Set(ctx context.Context, id string, v any) error {
+	time.Sleep(s.wait)
+	return s.SessionStore.Set(ctx, id, v)
+}
+
+func (s deafStore) Delete(ctx context.Context, id string) {
+	time.Sleep(s.wait)
+	s.SessionStore.Delete(ctx, id)
+}
+
+// Shutdown waits for the addresses of a WebSocket, but a store can ignore the context.
+func TestSlowStoreDoesNotHoldTheServer(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const wait = 12 * time.Second
+		memory := NewMemorySessionStore()
+		defer memory.Close()
+		h := &liveHandler{config: mountConfig{SessionStore: deafStore{memory, wait}}}
+		for _, files := range []int{1, 2, 3, 10} { // the time ends in a different call for each
+			start := time.Now()
+			h.keepDirectLater(t.Context(), "me", "page", numberedStart(0, files))
+			h.shutdownWg.Wait()
+			if took := time.Since(start); took > directWriteTime+wait {
+				t.Errorf("a start with %d files took %s, want at most %s and one call", files, took, directWriteTime)
+			}
+		}
+
+		if err := giveNumbered(t.Context(), &liveHandler{config: mountConfig{SessionStore: memory}}, 1, maxDirectFiles); err != nil {
+			t.Fatal(err)
+		}
+		start := time.Now()
+		if err := h.limitDirect(t.Context(), "me", []string{directKey("a"), directKey("b"), directKey("c"), directKey("d"), directKey("e")}); err == nil {
+			t.Error("the time for the old addresses has no end")
+		}
+		if took := time.Since(start); took > 2*wait+directWriteTime+wait {
+			t.Errorf("the old addresses took %s", took)
+		}
+	})
 }
 
 // slowDeleteStore runs during once, while the first Delete is in work.
@@ -113,6 +199,24 @@ func TestNoUploadWaitsForOldAddresses(t *testing.T) {
 	}
 }
 
+// A store that does not answer must not collect the starts of all connections.
+func TestStartsThatWaitForTheStoreHaveALimit(t *testing.T) {
+	h, memory := directHandler(t)
+	logged := captureSlog(t)
+	h.directWriters.Store(maxDirectWriters)
+	h.keepDirectLater(t.Context(), "me", "page", numberedStart(0, 1))
+	h.shutdownWg.Wait()
+	if len(memory.groups) != 0 || !strings.Contains(logged.String(), "too many uploads wait") {
+		t.Errorf("%d values in the store. The log: %s", len(memory.groups), logged.String())
+	}
+	h.directWriters.Add(-1)
+	h.keepDirectLater(t.Context(), "me", "page", numberedStart(0, 1))
+	h.shutdownWg.Wait()
+	if len(memory.groups) != 2 || h.directWriters.Load() != maxDirectWriters-1 {
+		t.Errorf("%d values in the store, want the file and its list. %d starts wait", len(memory.groups), h.directWriters.Load())
+	}
+}
+
 // What the browser chooses must not fill the store.
 func TestDirectUploadIsSmallInTheStore(t *testing.T) {
 	memory := NewMemorySessionStore()
@@ -158,8 +262,7 @@ func TestDirectAddressEnds(t *testing.T) {
 // uploads.
 func TestStateIsNoDirectAddress(t *testing.T) {
 	h, memory := directHandler(t)
-	const address = "https://b.example/x"
-	key := directFileKey("me", "doc", address, "", 0)
+	key := directFileKey("me", "page", "doc", "https://b.example/0", "a.txt")
 	for _, k := range []string{key, directKey("me")} {
 		if err := memory.Set(t.Context(), k, []byte(`{"ID":"x","Type":"y","Until":99999999999}`)); err != nil {
 			t.Fatal(err)
@@ -168,7 +271,7 @@ func TestStateIsNoDirectAddress(t *testing.T) {
 	if file, _ := h.directUpload(t.Context(), key); file.ID != "" {
 		t.Errorf("got %+v", file)
 	}
-	if err := h.giveDirect(t.Context(), "me", "doc", []*UploadEntry{{ID: "id", ExternalRef: address}}); err != nil {
+	if err := giveNumbered(t.Context(), h, 0, 1); err != nil {
 		t.Error(err)
 	}
 	if file, err := h.directUpload(t.Context(), key); file.ID != "id" {
@@ -256,9 +359,9 @@ func TestDirectUploadsOnTwoServersAtTheSameMoment(t *testing.T) {
 func TestDirectKeysDiffer(t *testing.T) {
 	seen := map[string]bool{}
 	for _, key := range []string{
-		directKey("me"), directFileKey("me", "doc", "x", "a", 1), directFileKey("me2", "doc", "x", "a", 1), directFileKey("me", "doc2", "x", "a", 1),
-		directFileKey("me", "doc", "x2", "a", 1), directFileKey("me", "doc", "x", "a2", 1), directFileKey("me", "doc", "x", "a", 12),
-		directFileKey("me", "docx", "", "a", 1), directFileKey("me", `doc" "x`, "", "a", 1), directFileKey("me", "doc", "", `x" "a`, 1),
+		directKey("me"), directFileKey("me", "p", "doc", "x", "a"), directFileKey("me2", "p", "doc", "x", "a"), directFileKey("me", "p2", "doc", "x", "a"),
+		directFileKey("me", "p", "doc2", "x", "a"), directFileKey("me", "p", "doc", "x2", "a"), directFileKey("me", "p", "doc", "x", "a2"),
+		directFileKey("me", "p", "docx", "", "a"), directFileKey("me", "p", `doc" "x`, "", "a"), directFileKey("me", "p", "doc", "", `x" "a`),
 	} {
 		if seen[key] || !strings.HasPrefix(key, directPrefix) {
 			t.Errorf("not a key of its own: %s", key)

@@ -42,6 +42,8 @@ export interface UpdateResponse {
   wire?: number;
   answers?: number;
   reset?: string[];
+  uploads?: boolean;
+  order?: number;
   number?: number;
 }
 

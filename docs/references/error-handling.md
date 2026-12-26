@@ -69,16 +69,39 @@ func (c *TodoController) Delete(state TodoState, ctx *livetemplate.Context) (Tod
 - The error is automatically sent to the client
 - Template re-renders with error data available
 - Form lifecycle events fire (`lvt:error`)
-- State changes are not persisted
+- Core drops the state that the method returned, and saves nothing
+- Nothing that the method asked for happens: no `Publish`, no `Async` and no `Stream`. A stream that already runs goes on
+- `ctx.SetFlash`, `ctx.ResetField`, `ctx.Subscribe` and `Session.TriggerAction` still work
+
+A map or a slice that the method changed in place stays changed, because the old state has the same map. The page shows this change, and the next action that works saves it. So if the method can still fail, copy the map first (`maps.Clone`, `slices.Clone`), or change it last.
+
+An error stays on the page until the next action of this page. An update from a different tab, `Publish` or `TriggerAction` keeps it, because it does not correct the text of the user.
+
+### Errors from Async and Stream
+
+If `apply` of an [`Async`](api-reference.md#async) returns an error, the user sees it as the error of an action. A `FieldError` shows at its field:
+
+```go
+livetemplate.Async(ctx, c.importFile, func(s State, rows int, err error) (State, error) {
+    if err != nil {
+        return s, livetemplate.NewFieldError("file", errors.New("the import failed"))
+    }
+    s.Rows = rows
+    return s, nil
+})
+```
+
+The server log also has the error. An error of an event of a `Stream` is only in the log, because no action of the user caused it. If the user must know it, put a text in the state.
 
 ### Panics
 
 If the code of your app panics, core treats the call as one that returned an error. The user sees "An error occurred. Please try again.", and the page keeps working. The server log has one line, `Recovered from a panic`, with the name of the call, the value of the panic and the stack.
 
 - This is true for each call to your app, such as an action, `Mount`, `OnUpload` and the guard. It is also true for a `SessionStore` or a broadcaster of your own.
+- A panic in the template is an error of the page, and the user sees "An error occurred rendering the page. Please try again.".
 - After a panic in `Mount`, a new WebSocket closes. A panic in `OnConnect` or `OnDisconnect` is only in the log. After a panic of the guard, the action does not run.
 - An app that sends a form without JavaScript gets the page with the status 500.
-- A slice or a map that the action changed in place stays changed, as after an error. Core drops only the state that the action returns.
+- A slice or a map that the action changed in place stays changed, as after an error.
 - Middleware that reports panics does not see them. Read the server log instead.
 - In an HTTP request, `panic(http.ErrAbortHandler)` still ends the request without an answer. On a WebSocket, it is a panic like all others.
 
@@ -378,6 +401,18 @@ form.addEventListener('lvt:error', (e) => {
     showNotification(`Please fix ${errorCount} error(s)`, 'error');
 });
 ```
+
+### Error in an Update from the Server
+
+If the template has an error in an update that answers no action, the page stays as it is. The element with `data-lvt-id` then gets `lvt:error` with the code `render`:
+
+```javascript
+document.querySelector('[data-lvt-id]').addEventListener('lvt:error', (e) => {
+    if (e.detail.code === 'render') showNotification(e.detail.message, 'error');
+});
+```
+
+If the update has the result of an `Async`, the page also shows its last data again, without `{{.lvt.Pending}}`. `{{.lvt.Error "_general"}}` then has the same message. For the events of a `Stream`, `lvt:error` fires one time, until an update works again.
 
 ### Focus First Invalid Field
 

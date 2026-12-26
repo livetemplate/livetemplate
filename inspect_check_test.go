@@ -71,7 +71,8 @@ func checkRecordParts(fail func(string, ...any), r inspect.Record, message strin
 		if !strings.Contains(n[d.At], "n2") {
 			fail("rule %s is at %s, and list n has %v", d.Rule, d.At, n)
 		}
-		delete(n, d.At)
+		// Two rows with one key have one address, so take away one n2 for each k.
+		n[d.At] = strings.Replace(n[d.At], "n2", "", 1)
 	}
 	for at, rule := range n {
 		if strings.Contains(rule, "n2") {

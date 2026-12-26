@@ -414,6 +414,21 @@ func (tr *updateTrace) refuses(msg []byte, err error) {
 	tr.r.Note = "Core refused the action, and the page did not change."
 }
 
+// saysError records the message for an error of the template. It has no tree. err says if
+// core could send it.
+func (tr *updateTrace) saysError(msg []byte, err error) {
+	if tr == nil {
+		return
+	}
+	tr.data("encode", inspect.MessageData{Bytes: len(msg), Message: string(msg)})
+	if err != nil {
+		tr.r.Note = notSentNote
+		return
+	}
+	tr.data("down", inspect.WireData{Transport: tr.transport, Bytes: len(msg), Message: string(msg)})
+	tr.r.Note = "The template has an error. Core told the browser, and the page did not change."
+}
+
 const notSentNote = "Core could not send the message."
 
 // send keeps the record, and then sends the message. In this sequence, an answer

@@ -140,7 +140,7 @@ func TestActionNumber(t *testing.T) {
 		{"a client without numbers", `{"action":"same"}`, []string{"no number, same success=true"}, nil},
 		{"a large number", `{"action":"same","n":9007199254740991}`, []string{"9.007199254740991e+15, same success=true"}, nil},
 		{"an error of the action", `{"action":"refuse","n":7}`, []string{"7, refuse success=false"}, nil},
-		{"an unknown action", `{"action":"nothing","n":7}`, []string{"7, nothing success=true"}, nil},
+		{"an unknown action", `{"action":"nothing","n":7}`, []string{"7, nothing success=false"}, nil},
 		{"a template error", `{"action":"break","n":7}`, []string{"7, break success=false"}, nil},
 		{"a link", `{"action":"__navigate__","data":{"q":"x"},"n":7}`, []string{"7, __navigate__ success=true", "7"}, []string{"no number", "no number"}},
 		{"a ping", `{"action":"__ping__","n":7}`, []string{"no number"}, nil},

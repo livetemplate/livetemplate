@@ -858,15 +858,15 @@ A field found through its `value` or its text listens for `input`. A checkbox or
 
 **Takes** the message bytes: a WebSocket text frame, or the body of an HTTP POST as JSON, as a URL-encoded form or as a multipart form. **Returns** the session's state after the call, the field errors and the pending flag. [Data](#2-data) takes all three.
 
-**Where today:** `internal/send/message.go :: ParseActionFromWebSocket` and `ParseActionFromHTTP`; `action.go :: applyDefaultAction` and `resolveSubmitButton`; `mount.go :: liveHandler.dispatchFromClient` and `guardAction`; `dispatch.go :: DispatchWithState`; `action.go :: ActionData.Bind` and `bind_coerce.go :: coerceForBind`.
+**Where today:** `internal/send/message.go :: ParseActionFromWebSocket` and `ParseActionFromHTTP`; `action.go :: liveHandler.applyFormAction` and `resolveSubmitButton`; `mount.go :: liveHandler.dispatch` and `guardAction`; `dispatch.go :: callAction`; `action.go :: ActionData.Bind` and `bind_coerce.go :: coerceForBind`.
 
 | Part | Kind | What it does | Where |
 |---|---|---|---|
 | Message reader | Transformer | Turns the bytes into `ActionMessage {Action, Submitter, Data, N}`. A JSON number becomes a `float64`. | `internal/send/message.go :: ParseActionFromWebSocket`, `ParseActionFromHTTP`, `parseURLEncodedForm`, `parseMultipartForm` |
 | Message rules | Rule | Sort a WebSocket message into refused, ping, upload, navigate or action. | `connection.go :: socket.message` |
-| Name rules | Rule | Pick the method for an action name. | `action.go :: applyDefaultAction`; `dispatch.go :: methodNameToActions`, `buildMethodCacheNewSignature` |
-| Action guard | Rule | The app's own check, run before each action a client sends. | `mount.go :: liveHandler.dispatchFromClient`, `guardAction`; set with `WithActionGuard` |
-| Call | Transformer | Calls `Method(state, ctx)` and returns the new state and an error. | `dispatch.go :: DispatchWithState` |
+| Name rules | Rule | Pick the method for an action name. | `action.go :: liveHandler.applyFormAction`; `dispatch.go :: methodNameToActions`, `buildMethodCacheNewSignature` |
+| Action guard | Rule | The app's own check, run before each action a client sends. | `mount.go :: liveHandler.dispatch`, `guardAction`; set with `WithActionGuard` |
+| Call | Transformer | Calls `Method(state, ctx)` and returns the new state and an error. | `dispatch.go :: callAction` |
 | Typed reads | Transformer | Give a method the values of `data` as Go types. | `action.go :: ActionData.Bind`, `GetStringOk`, `GetIntOk`, `GetFloatOk`, `GetBoolOk`; `bind_coerce.go :: coerceForBind` |
 | Method table | State | For each controller and state type, the action names and their methods. It is a cache. | `dispatch.go :: methodCacheNewSignature` |
 
@@ -882,14 +882,14 @@ A field found through its `value` or its text listens for `input`. A checkbox or
 *Name rules: which method an action name reaches.*
 
 1. When the message has no action and has a submitter: the action is the submitter. (`resolveSubmitterFallback`)
-2. When the action is still empty: the action is `submit`. (`applyDefaultAction`)
+2. When a form post still has no action: the action is `submit`. (`applyFormAction`) An empty name in JSON stays empty, so it has no method.
 3. When the controller has a method with the action signature whose name fits: that method is the action's method. `SaveDraft` fits `saveDraft`, `save_draft`, `save-draft` and `SaveDraft`. `Mount`, `OnConnect` and `OnDisconnect` never fit.
-4. Otherwise: no method. `DispatchWithState` returns `ErrMethodNotFound`.
+4. Otherwise: no method. (`errNoAction`)
 
-*Run rules: what one action leaves for Data.* The first match wins. The server clears the field errors before each action.
+*Run rules: what one action leaves for Data.* The first match wins. The server clears the field errors before each action and each link of this page. The end of an upload clears only the errors of its own field. A push keeps them.
 
 1. When an action guard is set, the controller has the method, and the guard returns an error: do not call the method, keep the state, and store the error under `_general`.
-2. When no method fits: keep the state and store no error.
+2. When no method fits: keep the state. If the page chose the name, store the error `This action does not exist.` under `_general`, and write a line in the log. For the names `submit` and `upload_<field>_complete` and for a push, store no error. (`run.go :: livePage.noAction`)
 3. When the method returns a `FieldError`, a `MultiError`, or an error that wraps a map from field name to error: keep the state and store one error for each field (`findFieldErrorMap`). A `FieldError` wrapped in another error goes to rule 4.
 4. When the method returns any other error: keep the state and store the error under `_general`.
 5. Otherwise: the returned state becomes the session's state.
@@ -949,11 +949,9 @@ An action that `Publish` or `TriggerAction` starts skips the message rules and r
 - The change auto-wirer is a second event path. It adds a listener to each element and runs none of the gates. It reads `lvt-debounce`, while core's guide `docs/guides/progressive-complexity.md` shows `lvt-mod:debounce` for the same field. It skips `lvt-input` and `lvt-change`, two names that `lvt-on:` replaced, so a field with `lvt-on:input` is wired too and sends two actions. It redacts nothing.
 - An attribute handler's message passes no gate, sets no mark and is not redacted. `send` returns nothing, so a handler cannot wait for the reply to its action. A handler cannot tell the document listener that an event is its own.
 - No timer is cancelled. `throttle` and `debounce` return no handle, so a held action still reaches `send` after `disconnect`. The window listeners are replaced at the next `connect` with the same wrapper id and never removed. After a navigation that changes the wrapper id, the old and the new listener both run.
-- One function runs an action of both transports (`run.go :: livePage.run`). But `connection.go :: socket.message` and `mount.go :: liveHandler.handleHTTP` each read the message, and they differ. An empty action becomes `submit` on a WebSocket and stays empty in an HTTP JSON post. HTTP adds the URL's query values to `data` (`send.MergeData`). A form post picks the clicked button from the form's empty fields (`resolveSubmitButton`). Only a WebSocket has a rate limit. A guard error that is `ErrNotFound` answers 404 on HTTP.
-- An action with no method is silent. The server stores no error and writes no log, and the reply says `success: true` (`if !errors.Is(actionErr, ErrMethodNotFound)`). So a wrong name in `lvt-on:click` runs nothing, and a form's `lvt:success` fires.
+- One function runs an action of both transports (`run.go :: livePage.run`). But `connection.go :: socket.message` and `mount.go :: liveHandler.handleHTTP` each read the message, and they differ. HTTP adds the URL's query values to `data` (`send.MergeData`). A form post picks the clicked button from the form's empty fields (`resolveSubmitButton`). Only a WebSocket has a rate limit. A guard error that is `ErrNotFound` answers 404 on HTTP.
 - The client's rate limiter and the server's rate limit know nothing of each other. The form opens and gets the server's `_rate_limit` error.
 - `lvt:pending` is dispatched before the redaction runs, so a listener reads the raw value of a `data-lvt-redact` field in the event's `detail` (`const handleAction`).
-- A render that fails in a push is only logged. A render that fails for an action sends a refusal, and the page stays as it was.
 
 ### B. Connection
 

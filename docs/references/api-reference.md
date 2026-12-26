@@ -448,22 +448,18 @@ func (c *Controller) Greet(state State, ctx *livetemplate.Context) (State, error
 }
 ```
 
-**Scope:** `Async` is supported only inside **action handlers** (e.g.
-`Greet`, `Save`) that run on the per-connection WebSocket event loop.
-Calling `Async` in `Mount()`, `OnConnect()`, dispatched actions, server-
-initiated actions, upload handlers, or HTTP POST handlers logs a warning
-and drops the operation — there is no persistent connection or event loop
-to re-enter.
+**Scope:** `Async` works in an **action handler** (e.g. `Greet`, `Save`) and
+in the method for the end of an upload (`UploadPhotoComplete`), if a WebSocket
+brings the action. In `Mount()`, `OnConnect()`, `OnUpload()`, dispatched
+actions, server-initiated actions, the result of another `Async`, and HTTP
+POST handlers, core writes a warning to the log and does not start the work.
+If the method returns an error, the work does not start either.
 
-**`{{.lvt.Pending}}`:** A framework-provided template variable that is `true`
-on the render that registered async work and `false` on all other renders.
-It has **per-render** semantics: if another action or a peer dispatch
-triggers a render on the same connection while async work is still in
-flight, that render will see `Pending=false` (it did not register async
-work). For loading indicators that must stay visible across interleaved
-renders, use an explicit `Loading bool` field in your state instead.
-Use `{{.lvt.Pending}}` when the loading indicator is purely visual and
-single-action flows are the norm:
+**`{{.lvt.Pending}}`:** A template variable that is `true` while at least one
+`Async` of this page runs. Another action, a push or a second `Async` does not
+end it early. It becomes `false` with the last result, also if the work or
+`apply` returns an error or panics. If different parts of the page wait for
+different work, use a field of your own for each one:
 
 ```html
 <button name="greet" {{if .lvt.Pending}}disabled{{end}}>
@@ -792,7 +788,7 @@ Package `pubsub` provides cross-instance messaging for horizontally scaled deplo
 | `ErrEmptyAuthToken` | `SignIn` called with an empty token |
 | `ErrInvalidRedirectCode` | Redirect status code is not 3xx |
 | `ErrInvalidRedirectURL` | Redirect URL is not a valid relative path |
-| `ErrMethodNotFound` | No controller method matches the action name |
+| `ErrMethodNotFound` | `DispatchWithState` found no controller method for the action name |
 | `ErrNotFound` | When `Mount` on a page load returns it, wrapped or not, the page answers 404 instead of 500. Elsewhere it is an ordinary error. Wrap this value: your own `ErrNotFound` does not match it |
 
 ### FieldError

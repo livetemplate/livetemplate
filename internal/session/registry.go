@@ -128,8 +128,8 @@ type AsyncCompletion struct {
 	Err    error
 	Apply  func(state any, result any, err error) (any, error)
 
-	// Resets is the list in which Apply collects the names of Context.ResetField.
-	Resets *[]string
+	// From is what the root package keeps of the Context of the method.
+	From any
 
 	// Stream marks an event from livetemplate.Stream rather than an Async
 	// result, so it leaves .lvt.Pending to the Async work still running.

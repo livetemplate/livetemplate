@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"reflect"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -148,13 +149,16 @@ func (ts *typeScript) object(v reflect.Value) string {
 	ts.done[t] = true
 	text := fmt.Sprintf("\nexport interface %s {\n", name)
 	for i := range t.NumField() {
-		key, omit, _ := strings.Cut(t.Field(i).Tag.Get("json"), ",")
+		key, omit := jsonKey(t, t.Field(i))
+		if key == "" {
+			continue
+		}
 		kind := ts.name(v.Field(i))
 		if key == "tree" {
 			kind = "TreeNode"
 		}
 		switch k := t.Field(i).Type.Kind(); {
-		case omit != "":
+		case omit:
 			key, kind = key+"?", strings.TrimSuffix(kind, " | null")
 		case !ts.fromBrowser && (k == reflect.Map || k == reflect.Slice):
 			kind += " | null" // the JSON of a nil map or list
@@ -163,4 +167,67 @@ func (ts *typeScript) object(v reflect.Value) string {
 	}
 	ts.text.WriteString(text + "}\n")
 	return name
+}
+
+var plainKey = regexp.MustCompile(`^[A-Za-z_]\w*$`)
+
+// jsonKey returns the name of a field in the JSON and if it can be absent, or "" for a
+// field that is not in the JSON. It panics for a tag that has no type here, because a
+// wrong type only shows in the client.
+func jsonKey(t reflect.Type, f reflect.StructField) (key string, omit bool) {
+	tag := f.Tag.Get("json")
+	if tag == "-" || !f.IsExported() && !f.Anonymous {
+		return "", false
+	}
+	key, option, _ := strings.Cut(tag, ",")
+	omit = option == "omitempty" || option == "omitzero"
+	if f.Anonymous || !plainKey.MatchString(key) || option != "" && !omit {
+		panic(fmt.Sprintf("no TypeScript for the field %s.%s with the tag `json:%q`. Give it a name, "+
+			"and no option except omitempty or omitzero", t.Name(), f.Name, tag))
+	}
+	return key, omit
+}
+
+func TestWireTypesOfFields(t *testing.T) {
+	type Inner struct{}
+	type Good struct {
+		A      int `json:"a"`
+		B      int `json:"b,omitzero"`
+		Only   int `json:"-"`
+		hidden int
+	}
+	type NoTag struct{ A int }
+	type NoName struct {
+		A int `json:",omitempty"`
+	}
+	type AsString struct {
+		A int `json:"a,string"`
+	}
+	type Embedded struct {
+		Inner `json:"inner"`
+	}
+	for _, tc := range []struct {
+		message any
+		want    string
+	}{
+		{Good{hidden: 1}, "\nexport interface Good {\n  a: number;\n  b?: number;\n}\n"},
+		{NoTag{}, "NoTag.A"},
+		{NoName{}, "NoName.A"},
+		{AsString{}, "AsString.A"},
+		{Embedded{}, "Embedded.Inner"},
+	} {
+		ts := typeScript{done: map[reflect.Type]bool{}}
+		got := func() (got string) {
+			defer func() {
+				if p := recover(); p != nil {
+					got = fmt.Sprint(p)
+				}
+			}()
+			ts.object(reflect.ValueOf(tc.message))
+			return ts.text.String()
+		}()
+		if got != tc.want && !strings.HasPrefix(got, "no TypeScript for the field "+tc.want+" ") {
+			t.Errorf("%T gives %q, want %q", tc.message, got, tc.want)
+		}
+	}
 }

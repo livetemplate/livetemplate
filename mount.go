@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"mime/multipart"
 	"net/http"
@@ -261,6 +262,8 @@ type liveHandler struct {
 	isShutdown      atomic.Bool
 
 	warnNoReadLimit sync.Once
+
+	directWriters atomic.Int64 // see keepDirectLater
 }
 
 // httpPage is the page of a session group that sends its actions over HTTP. The
@@ -268,6 +271,7 @@ type liveHandler struct {
 type httpPage struct {
 	mu           sync.Mutex
 	page         *Page
+	order        uint64       // of the last answer
 	stale        atomic.Bool  // the browser has a newer page than this one
 	lastAccessed atomic.Int64 // unix timestamp, for time-based eviction in ephemeral mode
 }
@@ -331,9 +335,7 @@ func actionErrors(err error) map[string]string {
 			errs[fieldErr.Field] = fieldErr.Message
 		}
 	default:
-		if !errors.Is(err, ErrMethodNotFound) {
-			errs["_general"] = err.Error()
-		}
+		errs["_general"] = err.Error()
 	}
 	return errs
 }
@@ -837,11 +839,7 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 		// Path changed — use fresh state for the new URL (persist fields reset).
 		typedState, err = h.cloneStateTyped()
 		if err != nil {
-			if !isPanic(err) {
-				slog.Error("Failed to clone per-request state",
-					slog.String("component", "live_handler"),
-					slog.Any("error", err))
-			}
+			logFailed(slog.LevelError, "Failed to clone per-request state", err)
 			http.Error(w, "Internal server error", http.StatusInternalServerError)
 			return
 		}
@@ -863,11 +861,7 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 		// No stored state or no persist fields — start fresh
 		typedState, err = h.cloneStateTyped()
 		if err != nil {
-			if !isPanic(err) {
-				slog.Error("Failed to clone state",
-					slog.String("component", "live_handler"),
-					slog.Any("error", err))
-			}
+			logFailed(slog.LevelError, "Failed to clone state", err)
 			http.Error(w, "Internal server error", http.StatusInternalServerError)
 			return
 		}
@@ -1023,7 +1017,10 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 	// normal JSON action POSTs never pay a body read; the read is bounded since a
 	// handshake is only small file-metadata.
 	if r.Header.Get(uploadPhaseHeader) == "start" && strings.HasPrefix(ct, "application/json") {
-		refusal := h.guardUpload(w, r, connectReq, userID, groupID, "upload_start")
+		refusal, redirected := h.guardUpload(w, r, connectReq, userID, groupID, "upload_start", queryData)
+		if redirected {
+			return
+		}
 		body, readErr := io.ReadAll(io.LimitReader(r.Body, maxUploadHandshakeBytes))
 		if readErr != nil {
 			http.Error(w, "failed to read request body", http.StatusBadRequest)
@@ -1042,7 +1039,7 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 				http.Error(w, http.StatusText(status), status)
 				return
 			}
-		} else if err := h.keepDirect(ctx, groupID, response, uploadRegistry); err != nil {
+		} else if err := h.keepDirect(ctx, groupID, h.directPage(r), response); err != nil {
 			if !isPanic(err) {
 				slog.Error(directStoreFailed,
 					slog.String("component", "upload_handler"),
@@ -1080,7 +1077,7 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "failed to read request body", http.StatusBadRequest)
 			return
 		}
-		name, fieldErrs, buildErr := h.reconstructHTTPUploadComplete(ctx, body, groupID, uploadRegistry)
+		name, fieldErrs, buildErr := h.reconstructHTTPUploadComplete(ctx, body, groupID, h.directPage(r), uploadRegistry)
 		if buildErr != nil {
 			http.Error(w, buildErr.Error(), http.StatusBadRequest)
 			return
@@ -1099,7 +1096,9 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 	// action itself passes the guard again, by its own name, before it runs.
 	var uploadDir string // for the files of this request, if UploadConfig.Dir is empty
 	if strings.HasPrefix(ct, "multipart/form-data") && len(h.config.UploadConfigs) > 0 {
-		if err := h.guardUpload(w, r, connectReq, userID, groupID, "upload"); errors.Is(err, ErrNotFound) {
+		if err, redirected := h.guardUpload(w, r, connectReq, userID, groupID, "upload", nil); redirected {
+			return
+		} else if errors.Is(err, ErrNotFound) {
 			h.notFound(w, r)
 			return
 		} else if err != nil {
@@ -1192,7 +1191,7 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 			},
 		)
 		if err != nil {
-			removeKeptUploads(uploadRegistry, true)
+			removeKeptUploads(uploadRegistry, false)
 			refuseBody(w, err)
 			return
 		}
@@ -1229,8 +1228,7 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
-		// Route browser form submissions without explicit action to Submit().
-		// Only apply for form Content-Types, not JSON action requests.
+		// Only a form can have no action. In JSON, an empty name is an unknown action.
 		if isForm {
 			h.applyFormAction(&msg, connSt.state)
 		}
@@ -1281,10 +1279,11 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// These reserved actions are only for the WebSocket. Reject early
-	// so HTTP clients get a clear "wrong transport" error instead of a confusing
-	// ErrMethodNotFound fall-through (no controller method by these names exists).
+	// so HTTP clients get a clear "wrong transport" error, and not the one of an
+	// unknown action.
 	switch msg.Action {
 	case actionNavigate, actionPing, actionFull:
+		removeKeptUploads(uploadRegistry, false)
 		http.Error(w, "action "+msg.Action+" is only supported over WebSocket", http.StatusBadRequest)
 		return
 	}
@@ -1299,7 +1298,11 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 		connState: connSt, h: h, uploads: uploadRegistry,
 		userID: userID, path: r.URL.Path, opened: connectReq, request: r, w: w,
 	}
-	h.answerAction(&p, &turn{cause: causeAction, ctx: r.Context(), msg: msg, errs: fileErrors(refusedFile, httpUploadCompleteErrs), tr: tr})
+	cause := causeAction
+	if httpUploadCompleteAction != "" {
+		cause = causeUpload
+	}
+	h.answerAction(&p, &turn{cause: cause, ctx: r.Context(), msg: msg, errs: fileErrors(refusedFile, httpUploadCompleteErrs), tr: tr})
 }
 
 // fileErrors gives the errors of the files of a request, by field. The action runs also with
@@ -1323,7 +1326,11 @@ func fileErrors(refused error, ended []FieldError) map[string]string {
 func (h *liveHandler) answerAction(p *livePage, t *turn) {
 	res := p.run(t)
 	var refused *actionRefusedError
-	switch isRefused := errors.As(res.err, &refused); {
+	isRefused := errors.As(res.err, &refused)
+	if isRefused {
+		removeKeptUploads(p.uploads, false)
+	}
+	switch {
 	case isRefused && errors.Is(res.err, ErrNotFound):
 		h.notFound(p.w, p.request)
 	case res.redirected:
@@ -1387,6 +1394,9 @@ func (h *liveHandler) answerUpdate(p *livePage, t *turn, res *outcome) {
 	}
 	entry.page.uploads = p.uploads
 	p.page = entry.page
+	// The time, so that the number also goes up after a restart of the server.
+	entry.order = max(entry.order+1, uint64(time.Now().UnixMicro()))
+	res.order = entry.order
 
 	// The browser does not show what this page keeps, also after a panic. net/http takes a
 	// small answer without an error also when the browser is gone, so ask the context.
@@ -1408,11 +1418,7 @@ func (h *liveHandler) identify(w http.ResponseWriter, r *http.Request) (userID, 
 		userID, err = auth.Identify(r)
 		return err
 	}); err != nil {
-		if !isPanic(err) {
-			slog.Error("Authentication failed",
-				slog.String("component", "live_handler"),
-				slog.Any("error", err))
-		}
+		logFailed(slog.LevelError, "Authentication failed", err)
 		h.writeUnauthorized(w)
 		return "", "", false
 	}
@@ -1420,11 +1426,7 @@ func (h *liveHandler) identify(w http.ResponseWriter, r *http.Request) (userID, 
 		groupID, err = auth.GetSessionGroup(r, userID)
 		return err
 	}); err != nil {
-		if !isPanic(err) {
-			slog.Error("Failed to get session group",
-				slog.String("component", "live_handler"),
-				slog.Any("error", err))
-		}
+		logFailed(slog.LevelError, "Failed to get session group", err)
 		http.Error(w, "Internal server error", http.StatusInternalServerError)
 		return "", "", false
 	}
@@ -1455,11 +1457,23 @@ func isTooLarge(err error) bool {
 // refuseBody answers a request whose body the server cannot read. No action runs,
 // because a part of a form must not replace the whole data of the user.
 func refuseBody(w http.ResponseWriter, err error) {
-	status := http.StatusBadRequest
-	if isTooLarge(err) {
+	status, text := http.StatusBadRequest, err.Error()
+	switch {
+	case isTooLarge(err):
 		status = http.StatusRequestEntityTooLarge
+	case isOfServer(err):
+		slog.Error("Failed to write a part of a request to a file",
+			slog.String("component", "live_handler"),
+			slog.Any("error", err))
+		status, text = http.StatusInternalServerError, cannotTakeUpload
 	}
-	http.Error(w, err.Error(), status)
+	http.Error(w, text, status)
+}
+
+// isOfServer reports whether err is of a file on the server. It has the path.
+func isOfServer(err error) bool {
+	var file *fs.PathError
+	return errors.As(err, &file)
 }
 
 // dropHTTPPage makes the next answer to a post of this group have the full page.
@@ -1517,6 +1531,25 @@ func writeRefusal(conn *session.Connection, action, field, text string, answers 
 	}
 	err = writeUpdateWebSocket(conn, b)
 	tr.refuses(b, err)
+	return err
+}
+
+// pageError is the message for an update that the template cannot make, if the update is no
+// reply. The client gives it to the app as the event lvt:error, and the page stays as it is.
+type pageError struct {
+	Type    string `json:"type"` // always "error"
+	Code    string `json:"code"` // always "render"
+	Message string `json:"message"`
+	Answers uint64 `json:"answers,omitempty"` // the action that caused the update
+}
+
+func writePageError(write func(int, []byte) error, answers uint64, tr *updateTrace) error {
+	b, err := jsonutil.API.Marshal(pageError{Type: "error", Code: "render", Message: pageErrorText, Answers: answers})
+	if err != nil {
+		return err
+	}
+	err = write(WSTextMessage, b)
+	tr.saysError(b, err)
 	return err
 }
 
@@ -1609,12 +1642,8 @@ func (h *liveHandler) storePersistFields(ctx context.Context, groupID string, da
 		return false
 	}
 	err := h.storeSet(ctx, groupID, data)
-	if err != nil && !isPanic(err) {
-		slog.Error("Failed to store persist fields",
-			slog.String("component", "live_handler"),
-			slog.String("group_id", groupID),
-			slog.Any("error", err))
-	}
+	logFailed(slog.LevelError, "Failed to store persist fields", err,
+		slog.String("group_id", groupID))
 	return err == nil
 }
 
@@ -1641,12 +1670,8 @@ func (h *liveHandler) persistedFields(groupID string, state interface{}) (all, s
 		return err
 	})
 	if err != nil {
-		if !isPanic(err) {
-			slog.Error("Failed to extract persist fields",
-				slog.String("component", "live_handler"),
-				slog.String("group_id", groupID),
-				slog.Any("error", err))
-		}
+		logFailed(slog.LevelError, "Failed to extract persist fields", err,
+			slog.String("group_id", groupID))
 		return nil, nil
 	}
 	return all, synced
@@ -1708,14 +1733,10 @@ func (ts tabSync) persist(ctx context.Context) {
 
 	enqueueSync(h.registry.GetByGroupExcept(groupID, ts.origin), ts.path)
 	if gab, ok := h.config.PubSubBroadcaster.(pubsub.GroupActionBroadcaster); ok {
-		if err := called(pubSubCall, func() error {
+		err := called(pubSubCall, func() error {
 			return gab.PublishGroupAction(groupID, actionSync, map[string]interface{}{syncPathKey: ts.path})
-		}); err != nil && !isPanic(err) {
-			slog.Warn("Failed to publish tab sync to PubSub",
-				slog.String("component", "live_handler"),
-				slog.String("group_id", groupID),
-				slog.Any("error", err))
-		}
+		})
+		logFailed(slog.LevelWarn, "Failed to publish tab sync to PubSub", err, slog.String("group_id", groupID))
 	}
 }
 
@@ -1764,12 +1785,8 @@ func (h *liveHandler) syncFromStore(connSt *connState) bool {
 		return err
 	})
 	if err != nil {
-		if !isPanic(err) {
-			slog.Error("Failed to merge sync fields",
-				slog.String("component", "live_handler"),
-				slog.String("group_id", connSt.groupID),
-				slog.Any("error", err))
-		}
+		logFailed(slog.LevelError, "Failed to merge sync fields", err,
+			slog.String("group_id", connSt.groupID))
 		return false
 	}
 	connSt.state = merged
@@ -1857,13 +1874,9 @@ func (h *liveHandler) dispatchToTopic(topic string, excludeConn *session.Connect
 	// drops same-instance messages (InstanceID filter) so local connections are
 	// not double-dispatched.
 	if tab, ok := h.config.PubSubBroadcaster.(pubsub.TopicActionBroadcaster); ok {
-		if err := called(pubSubCall, func() error { return tab.PublishToTopic(topic, action, data) }); err != nil && !isPanic(err) {
-			slog.Warn("Failed to publish topic action to PubSub",
-				slog.String("component", "live_handler"),
-				slog.String("topic", topic),
-				slog.String("action", action),
-				slog.Any("error", err))
-		}
+		logFailed(slog.LevelWarn, "Failed to publish topic action to PubSub", called(pubSubCall, func() error { return tab.PublishToTopic(topic, action, data) }),
+			slog.String("topic", topic),
+			slog.String("action", action))
 	}
 
 	slog.Debug("Dispatched publish to topic",
@@ -2084,7 +2097,7 @@ func spawnAsyncWork(connection *session.Connection, cont asyncContinuation, answ
 				Result: result,
 				Err:    err,
 				Apply:  cont.apply,
-				Resets: (*[]string)(cont.resets),
+				From:   cont.from,
 			},
 		})
 	}()
@@ -2192,33 +2205,36 @@ func (h *liveHandler) guardAction(ctx *Context) error {
 	return nil
 }
 
-// guardUpload runs the action guard for an upload over HTTP.
-func (h *liveHandler) guardUpload(w http.ResponseWriter, r, connectReq *http.Request, userID, groupID, action string) error {
+// guardUpload runs the action guard for an upload over HTTP. If the guard sends the
+// browser to a different page, this is the answer to the request.
+func (h *liveHandler) guardUpload(w http.ResponseWriter, r, connectReq *http.Request, userID, groupID, action string, data map[string]interface{}) (refusal error, redirected bool) {
 	if h.actionGuard == nil {
-		return nil
+		return nil, false
 	}
-	ctx := NewContext(r.Context(), action, nil).withConnectRequest(connectReq)
-	return h.guardAction(h.withHTTP(ctx.WithUserID(userID).WithGroupID(groupID), w, r))
+	ctx := NewContext(r.Context(), action, data).withConnectRequest(connectReq)
+	ctx = h.withHTTP(ctx.WithUserID(userID).WithGroupID(groupID), w, r)
+	return h.guardAction(ctx), ctx.didRedirect()
 }
 
-// dispatchFromClient runs an action a client sent: after the action guard,
-// and only for an action the controller has, so an unknown name never
-// costs the guard's work.
-func (h *liveHandler) dispatchFromClient(state interface{}, ctx *Context) (interface{}, error) {
-	if h.actionGuard != nil && HasActionMethod(h.config.Controller, state, ctx.Action()) {
+// dispatch runs an action and records it. An action of a client goes through the guard,
+// but an action without a method never costs the work of the guard.
+func (h *liveHandler) dispatch(state interface{}, ctx *Context, guard bool) (interface{}, error) {
+	start := h.metrics.Now()
+	controller := reflect.ValueOf(h.config.Controller)
+	method := getMethodIndexNewSignature(controller.Type(), reflect.TypeOf(state), ctx.Action())
+	if method < 0 {
+		h.recordAction(start, errNoAction)
+		return state, errNoAction
+	}
+	if guard && h.actionGuard != nil {
 		if err := h.guardAction(ctx); err != nil {
 			return state, err
 		}
+		start = h.metrics.Now()
 	}
-	return h.dispatch(state, ctx)
-}
-
-// dispatch runs an action through DispatchWithState and records it.
-func (h *liveHandler) dispatch(state interface{}, ctx *Context) (interface{}, error) {
-	start := h.metrics.Now()
 	var newState interface{}
 	err := ctx.called(ctx.Action(), func() (err error) {
-		newState, err = DispatchWithState(h.config.Controller, state, ctx)
+		newState, err = callAction(controller.Method(method), state, ctx)
 		return err
 	})
 	if m := findFieldErrorMap(err); len(m) > 0 {
@@ -2234,13 +2250,13 @@ func (h *liveHandler) dispatch(state interface{}, ctx *Context) (interface{}, er
 
 // recordAction counts one processed action. An error counts toward the error
 // total unless it is a validation result (FieldError, MultiError) or a missing
-// method, which the dispatch paths treat as a normal outcome.
+// method: a browser can send any name.
 func (h *liveHandler) recordAction(start time.Time, err error) {
 	if h.metrics == nil {
 		return
 	}
 	h.metrics.ActionProcessed(time.Since(start))
-	if err == nil || errors.Is(err, ErrMethodNotFound) {
+	if err == nil || err == errNoAction {
 		return
 	}
 	var fieldErr FieldError
@@ -2272,13 +2288,19 @@ func (h *liveHandler) sendPage(conn *session.Connection, write func(int, []byte)
 	}
 	tr := newTrace(h.config.Template, "websocket", "Push").on(conn.Serial)
 	defer tr.finish()
-	msg, err := page.update(state, messages, send.Cause{}, tr)
-	return deliver(conn, write, msg, err, send.Cause{}, tr)
+	cause := send.Cause{Uploads: !page.behind}
+	page.pending = page.working > 0
+	msg, err := page.update(state, messages, cause, tr)
+	if err == nil {
+		page.shown = state
+	}
+	return deliver(conn, write, msg, err, cause, tr)
 }
 
-// deliver sends an update, or logs and answers the error of the page. write is Send or
-// Reply of the connection. The browser waits for a reply, so it gets a refusal when the
-// page has an error.
+// deliver sends an update, or tells the browser that the template has an error. write is
+// Send or Reply of the connection. A browser that waits for a reply gets a refusal. If no
+// action caused the error, the browser hears of it only one time, until an update works
+// again: a Stream can have many events in a second.
 func deliver(conn *session.Connection, write func(int, []byte) error, msg []byte, err error, cause send.Cause, tr *updateTrace) error {
 	if err != nil && cause.Reply != nil {
 		slog.Error("Template update execution failed",
@@ -2286,9 +2308,15 @@ func deliver(conn *session.Connection, write func(int, []byte) error, msg []byte
 			slog.Any("error", err))
 		return writeRefusal(conn, cause.Reply.Action, "_general", pageErrorText, cause.Answers, tr)
 	}
+	page, _ := conn.Page.(*Page)
 	if err != nil {
-		return err
+		if cause.Answers == 0 && page.told {
+			return err
+		}
+		page.told = page.told || cause.Answers == 0
+		return errors.Join(err, writePageError(write, cause.Answers, tr))
 	}
+	page.told = false
 	slog.Debug("sendUpdate",
 		slog.String("component", "live_handler"),
 		slog.Int("payload_bytes", len(msg)),
@@ -2601,7 +2629,10 @@ func (h *liveHandler) streamProxiedPart(part *multipart.Part, uploadRegistry upl
 		entry:      entry,
 	}
 
-	if err := ctx.called("OnUpload", func() error { return streamer.OnUpload(up, ctx) }); err != nil {
+	err = ctx.called("OnUpload", func() error { return streamer.OnUpload(up, ctx) })
+	if err == nil {
+		dropWorkOfOnUpload(ctx)
+	} else {
 		// Preserve an app-targeted error (it may name a different field); surface
 		// everything else — including ErrUploadTooLarge and opaque backend errors
 		// — on this upload's field rather than as a general banner.
@@ -2623,6 +2654,20 @@ func (h *liveHandler) streamProxiedPart(part *multipart.Part, uploadRegistry upl
 	// The bytes have already been streamed to OnUpload, so a registry-lookup
 	// miss here is a real failure (an orphaned upload), surfaced as a field error.
 	return recordUploadEntry(uploadRegistry, field, entry)
+}
+
+// dropWorkOfOnUpload writes to the log that core does not do what OnUpload asked for.
+// OnUpload has no state, and the action comes after it.
+func dropWorkOfOnUpload(ctx *Context) {
+	drop := func(name string, n int) {
+		if n > 0 {
+			slog.Warn(name+" calls inside OnUpload are ignored",
+				slog.String("component", "upload_handler"), slog.Int("dropped", n))
+		}
+	}
+	drop("Publish", len(ctx.pendingTopicPublishes()))
+	drop("Async()", len(ctx.pendingAsyncOps()))
+	drop("Stream()", len(ctx.pendingStreamOps()))
 }
 
 // findUpload returns the upload of a field, or a field error.
@@ -2655,10 +2700,10 @@ func recordUploadEntry(uploadRegistry uploadRegistry, field string, entry *uploa
 // WebSocket (issue #448). Each HTTP request has a fresh registry, so the entry of
 // upload_start is gone. The browser sends the address that it uploaded to, and the
 // SessionStore has the file for which the server gave this address. An address that
-// this session did not get for this field is an error, and no action sees it: an app
-// can open the address on the server. It returns the name of the field and the errors
-// to show before the completion action runs.
-func (h *liveHandler) reconstructHTTPUploadComplete(ctx context.Context, body []byte, groupID string, uploadRegistry uploadRegistry) (string, []FieldError, error) {
+// this session did not get on this page for this field is an error, and no action sees
+// it: an app can open the address on the server. It returns the name of the field and
+// the errors to show before the completion action runs.
+func (h *liveHandler) reconstructHTTPUploadComplete(ctx context.Context, body []byte, groupID, page string, uploadRegistry uploadRegistry) (string, []FieldError, error) {
 	msg, err := upload.ParseUploadCompleteHTTPMessage(body)
 	if err != nil {
 		return "", nil, err
@@ -2678,7 +2723,7 @@ func (h *liveHandler) reconstructHTTPUploadComplete(ctx context.Context, body []
 	var unknown []upload.CompletedEntryMeta
 	var storeErr error
 	for _, meta := range msg.Entries {
-		file, err := h.directUpload(ctx, directFileKey(groupID, msg.UploadName, meta.Ref, meta.ClientName, meta.Size))
+		file, err := h.directUpload(ctx, directFileKey(groupID, page, msg.UploadName, meta.Ref, meta.ClientName))
 		if err != nil {
 			storeErr = err
 		}
@@ -2705,7 +2750,7 @@ func (h *liveHandler) reconstructHTTPUploadComplete(ctx context.Context, body []
 	}
 	if len(unknown) > 0 {
 		if !isPanic(storeErr) {
-			slog.Warn("Refused the address of a direct upload: this session did not get it for this file and field, or it is too old. Several servers must share one SessionStore",
+			slog.Warn("Refused the address of a direct upload: this session did not get it on this page for this field and file name, or it is too old. Several servers must share one SessionStore",
 				slog.String("component", "upload_handler"),
 				slog.String("upload_name", msg.UploadName),
 				slog.Int("files", len(unknown)),
@@ -2740,45 +2785,27 @@ func (h *liveHandler) stageVolumePart(part *multipart.Part, uploadRegistry uploa
 		return fmt.Errorf("failed to generate entry ID: %w", err)
 	}
 
-	var dstPath string
-	if cfg.Dir != "" {
-		dstPath, err = upload.CreateRetainedFile(cfg.Dir, field, entryID)
-	} else if tfm, ok := h.tempFileManager.(*upload.TempFileManager); ok && tfm != nil {
-		dstPath, err = tfm.CreateTempFile(uploadDir, field, entryID)
-	} else {
-		return &upload.ValidationError{Field: field, Message: "uploads unavailable: temp file manager not initialized"}
-	}
+	dstPath, err := h.newUploadFile(cfg.Dir, uploadDir, field, entryID)
 	if err != nil {
-		return fmt.Errorf("failed to create upload file: %w", err)
+		return &upload.ValidationError{Field: field, Message: err.Error()}
 	}
 
 	dst, err := os.OpenFile(dstPath, os.O_WRONLY|os.O_TRUNC, 0o600)
 	if err != nil {
-		return fmt.Errorf("failed to open upload file: %w", err)
+		return &upload.ValidationError{Field: field, Message: noUploadFile(field, err).Error()}
 	}
 	guard := upload.NewLimitGuard(part, cfg.MaxFileSize)
 	_, copyErr := io.Copy(dst, guard)
 	closeErr := dst.Close()
-	if copyErr != nil || closeErr != nil {
-		if copyErr != nil && closeErr != nil {
-			slog.Warn("Volume staging failed on both write and close",
-				slog.String("component", "upload_handler"),
-				slog.Any("write_error", copyErr),
-				slog.Any("close_error", closeErr))
-		}
-		if rmErr := os.Remove(dstPath); rmErr != nil {
-			slog.Warn("Failed to remove upload file",
-				slog.String("component", "upload_handler"),
-				slog.String("path", dstPath),
-				slog.Any("error", rmErr))
-		}
-		if errors.Is(copyErr, uploadtypes.ErrUploadTooLarge) {
+	if err := errors.Join(copyErr, closeErr); err != nil {
+		removeUploadFile(dstPath)
+		if errors.Is(err, uploadtypes.ErrUploadTooLarge) {
 			return &upload.ValidationError{Field: field, Message: fmt.Sprintf("file exceeds maximum size of %d bytes", cfg.MaxFileSize)}
 		}
-		if copyErr != nil {
-			return fmt.Errorf("failed to write upload file: %w", copyErr)
+		if isOfServer(err) {
+			return &upload.ValidationError{Field: field, Message: noUploadFile(field, err).Error()}
 		}
-		return fmt.Errorf("failed to close upload file: %w", closeErr)
+		return err // the request ended too early, or is too large
 	}
 
 	entry := &uploadtypes.UploadEntry{
@@ -2795,12 +2822,7 @@ func (h *liveHandler) stageVolumePart(part *multipart.Part, uploadRegistry uploa
 		// The bytes are already written; if the entry can't be recorded, remove
 		// the file so a retained Dir upload doesn't leak (the WS-chunk handshake
 		// does the same on AddEntry failure).
-		if rmErr := os.Remove(dstPath); rmErr != nil {
-			slog.Warn("Failed to remove orphaned upload file",
-				slog.String("component", "upload_handler"),
-				slog.String("path", dstPath),
-				slog.Any("error", rmErr))
-		}
+		removeUploadFile(dstPath)
 		return err
 	}
 	return nil
@@ -2833,12 +2855,7 @@ func (h *liveHandler) handleUploadStart(ctx context.Context, rawData []byte, sta
 	}
 	// This connection knows the address. But the client uses HTTP for the end of the
 	// upload if the connection is gone then.
-	if err := h.keepDirect(ctx, connection.GroupID, response, uploadRegistry); err != nil && !isPanic(err) {
-		slog.Warn(directStoreFailed,
-			slog.String("component", "upload_handler"),
-			slog.String("upload_name", response.UploadName),
-			slog.Any("error", err))
-	}
+	h.keepDirectLater(ctx, connection.GroupID, h.directPage(connection.Request), response)
 
 	if err := replyUploadStart(connection, response); err != nil {
 		return err
@@ -2959,6 +2976,7 @@ func (h *liveHandler) buildUploadStartResponse(rawData []byte, uploadDir string,
 		refusal := countErr
 		if refusal == nil {
 			info.External, refusal = h.takeFile(uploadInstance, entry, uploadDir, overHTTP)
+			info.ClientType = entry.ClientType
 		}
 		if refusal != nil {
 			info.Error = refusal.Error()
@@ -3060,30 +3078,40 @@ func fieldErrorText(err error) string {
 // there, and the app owns it. If not, it goes with the folder of the connection.
 func (h *liveHandler) stageUpload(u *upload.Upload, entry *uploadtypes.UploadEntry, uploadDir string) error {
 	var err error
-	if dir := u.Config.Dir; dir != "" {
-		entry.TempPath, err = upload.CreateRetainedFile(dir, u.Name, entry.ID)
-	} else if tfm, ok := h.tempFileManager.(*upload.TempFileManager); ok && tfm != nil {
-		entry.TempPath, err = tfm.CreateTempFile(uploadDir, u.Name, entry.ID)
-	} else {
-		return errors.New("uploads unavailable: temp file manager not initialized")
-	}
-	if err != nil {
-		slog.Error("Failed to create the file of an upload",
-			slog.String("component", "upload_handler"),
-			slog.String("upload_name", u.Name),
-			slog.Any("error", err))
-		return errors.New(cannotTakeUpload) // err has a path of the server
+	if entry.TempPath, err = h.newUploadFile(u.Config.Dir, uploadDir, u.Name, entry.ID); err != nil {
+		return err
 	}
 	if err := u.AddEntry(entry); err != nil {
-		if rmErr := os.Remove(entry.TempPath); rmErr != nil {
-			slog.Warn("Failed to remove upload file",
-				slog.String("component", "upload_handler"),
-				slog.String("path", entry.TempPath),
-				slog.Any("error", rmErr))
-		}
+		removeUploadFile(entry.TempPath)
 		return err
 	}
 	return nil
+}
+
+// newUploadFile makes an empty file in dir, or in the folder temp of the server if dir is
+// empty. The user can see the text of the error.
+func (h *liveHandler) newUploadFile(dir, temp, field, entryID string) (path string, err error) {
+	if dir != "" {
+		path, err = upload.CreateRetainedFile(dir, field, entryID)
+	} else if tfm, ok := h.tempFileManager.(*upload.TempFileManager); ok && tfm != nil {
+		path, err = tfm.CreateTempFile(temp, field, entryID)
+	} else {
+		return "", errors.New("uploads unavailable: temp file manager not initialized")
+	}
+	if err != nil {
+		return "", noUploadFile(field, err)
+	}
+	return path, nil
+}
+
+// noUploadFile puts err into the log, because it has a path of the server, and returns
+// the error for the user.
+func noUploadFile(field string, err error) error {
+	slog.Error("Failed to write the file of an upload",
+		slog.String("component", "upload_handler"),
+		slog.String("upload_name", field),
+		slog.Any("error", err))
+	return errors.New(cannotTakeUpload)
 }
 
 // findUploadEntry returns an entry and the upload it belongs to, or nil.
@@ -3176,16 +3204,20 @@ func removeUploadFolder(files uploadTempFileManager, name string) {
 	}
 }
 
-// removeKeptUploads removes files from the folders of the app (UploadConfig.Dir) that
-// no action gets: the parts of files, and if whole is true also the whole files.
-func removeKeptUploads(uploads uploadRegistry, whole bool) {
+// removeKeptUploads removes files from the folders of the app (UploadConfig.Dir) that no
+// action got: all files of a refused request, or the parts of files that a closed
+// connection leaves.
+func removeKeptUploads(uploads uploadRegistry, onlyParts bool) {
 	registry, ok := uploads.(*upload.Registry)
 	if !ok {
 		return
 	}
 	for _, u := range registry.GetAllUploads() {
 		for _, entry := range u.GetEntries() {
-			if u.Config.Dir != "" && entry.TempPath != "" && (whole || !entry.Done) {
+			if onlyParts && entry.Done {
+				continue
+			}
+			if u.Config.Dir != "" && entry.TempPath != "" {
 				removeUploadFile(entry.TempPath)
 			}
 		}

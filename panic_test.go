@@ -1,8 +1,8 @@
 package livetemplate
 
 import (
+	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"iter"
@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
+	"github.com/livetemplate/livetemplate/internal/send"
 	"github.com/livetemplate/livetemplate/internal/uploadtypes"
 	"github.com/livetemplate/livetemplate/pubsub"
 )
@@ -50,8 +51,22 @@ func (a *panicApp) OnConnect(s causeState, _ *Context) (causeState, error) {
 
 func (a *panicApp) OnDisconnect() { a.panicIn("OnDisconnect") }
 
+// brokenText panics when somebody reads it, as the text of a nil *MyError does.
+type brokenText struct{ a *panicApp }
+
+func (e brokenText) Error() string { e.a.panicIn("Error"); return "" }
+
+func (a *panicApp) breaks(call string) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.broken == call
+}
+
 func (a *panicApp) Sync(s causeState, ctx *Context) (causeState, error) {
 	a.panicIn("Sync")
+	if a.breaks("Error") {
+		return s, brokenText{a}
+	}
 	return a.causeApp.Sync(s, ctx)
 }
 
@@ -153,6 +168,11 @@ func (a *panicApp) UnsubscribeFromTopicChannel(string) error { return a.told("to
 func (a *panicApp) SubscribeToTopicPattern(string) error     { return a.told("pattern") }
 func (a *panicApp) UnsubscribeFromTopicPattern(string) error { return a.told("pattern End") }
 
+// directList is a list of old addresses, as the SessionStore has it.
+func directList(count int) []byte {
+	return []byte(`"` + strings.Repeat("a", count*directHashSize) + `"`)
+}
+
 func TestPanicOfTheApp(t *testing.T) {
 	t.Chdir(t.TempDir()) // for .uploads
 	connect := func(b *causeBrowser) { b.open("late") }
@@ -176,6 +196,10 @@ func TestPanicOfTheApp(t *testing.T) {
 		{"Sync", post, "sync", `200 reply to "sync": {_general: ` + panicText + `}`},
 		{"Sync", asForm("sync"), "sync", "500 HTML"},
 		{"Sync", func(b *causeBrowser) { _ = b.handler.Publish("all", "sync", nil) }, "sync", ""},
+		{"Error", click, "sync", `(n=7): {_general: ` + panicText + `}`},
+		{"Error", post, "sync", `200 reply to "sync": {_general: ` + panicText + `}`},
+		{"Error", asForm("sync"), "sync", "500 HTML"},
+		{"Error", func(b *causeBrowser) { _ = b.handler.Publish("all", "sync", nil) }, "sync", ""},
 		{"Guard", click, "WithActionGuard", panicText},
 		{"Guard", onSocket(fmt.Sprintf(startUpload, "photo")), "WithActionGuard", refusedStart},
 		{"Guard", startOverHTTP(fmt.Sprintf(startUpload, "photo")), "WithActionGuard", "200 " + refusedStart},
@@ -197,7 +221,7 @@ func TestPanicOfTheApp(t *testing.T) {
 		{"Set", click, "SessionStore.Set", "synced=2"},
 		{"Set", post, "SessionStore.Set", "200 reply to \"sync\": full page"},
 		{"Delete", func(b *causeBrowser) {
-			b.app.stored[directKey("browser")], _ = json.Marshal(make([]string, maxDirectFiles))
+			b.app.stored[directKey("browser")] = directList(maxDirectFiles)
 			onSocket(fmt.Sprintf(startUpload, "photo"))(b)
 		}, "SessionStore.Delete", "upload photo: cat.png"},
 		{"List", func(b *causeBrowser) {
@@ -250,7 +274,7 @@ func TestPanicOfTheApp(t *testing.T) {
 				b.take()
 				app.forget()
 				list := directKey("browser")
-				app.stored[list] = []byte(`["old"]`)
+				app.stored[list] = directList(1)
 				stored := fmt.Sprintf("%s %s", app.stored["browser"], app.stored[list])
 
 				app.breakNext(c.breaks)
@@ -315,20 +339,23 @@ func (b *causeBrowser) take() string {
 	return strings.Join(got, "\n")
 }
 
+// faultCore makes the encoder of core panic for a page with this text, until the test ends.
+func faultCore(t *testing.T, text string) {
+	old := encodeCheck
+	t.Cleanup(func() { encodeCheck = old })
+	encodeCheck = func(c changes, cause send.Cause, number uint64, message []byte) {
+		if bytes.Contains(message, []byte(text)) {
+			panic("secret")
+		}
+		if old != nil {
+			old(c, cause, number, message)
+		}
+	}
+}
+
 type faultState struct {
 	N   int
 	Bad bool
-}
-
-// Rows panics while the template runs. Go does not make an error of it, so it is as a
-// fault of core.
-func (s faultState) Rows() iter.Seq[int] {
-	return func(yield func(int) bool) {
-		if s.Bad {
-			panic("secret")
-		}
-		yield(s.N)
-	}
 }
 
 type faultApp struct{}
@@ -343,12 +370,12 @@ func (faultApp) Repair(s faultState, _ *Context) (faultState, error) {
 	return faultState{N: s.N + 1}, nil
 }
 
-// After a fault outside each call of the app, the page still works, and the next answer
-// has the full page.
+// After a fault of core, the page still works, and the next answer has the full page.
 func TestPanicOfOneMessage(t *testing.T) {
 	logs := captureErrorLogs(t)
+	faultCore(t, "the fault")
 	handle := func(state faultState) LiveHandler {
-		return Must(New("fault", WithParseText(`<p>{{.N}}</p>{{range .Rows}}<i>{{.}}</i>{{end}}`), WithOpenTopics())).Handle(faultApp{}, AsState(&state))
+		return Must(New("fault", WithParseText(`<p>{{.N}}</p>{{if .Bad}}the fault{{end}}`), WithOpenTopics())).Handle(faultApp{}, AsState(&state))
 	}
 	h := handle(faultState{})
 	srv, broken := httptest.NewServer(h), httptest.NewServer(handle(faultState{Bad: true}))
@@ -386,5 +413,109 @@ func TestPanicOfOneMessage(t *testing.T) {
 	}
 	if got := logs.String(); strings.Count(got, "Recovered from a panic") != 4 || strings.Count(got, "call=message") != 2 || strings.Count(got, "call=connection") != 1 || strings.Count(got, "level=ERROR") != 4 {
 		t.Errorf("the log has %s", got)
+	}
+}
+
+type rowsState struct {
+	Text string
+	Bad  bool
+}
+
+// Rows panics while the template runs. text/template makes no error of a panic in an
+// iterator.
+func (s rowsState) Rows() iter.Seq[string] {
+	return func(yield func(string) bool) {
+		if s.Bad {
+			panic("secret")
+		}
+		yield(s.Text)
+	}
+}
+
+type rowsApp struct{}
+
+func (rowsApp) Load(s rowsState, ctx *Context) (rowsState, error) {
+	Async(ctx, soon, func(s rowsState, _ string, _ error) (rowsState, error) {
+		return rowsState{Text: "loaded"}, nil
+	})
+	return rowsState{Bad: true}, nil
+}
+
+func (rowsApp) Spoil(rowsState, *Context) (rowsState, error) { return rowsState{Bad: true}, nil }
+
+// The page can have an error for a moment. So a panic of the template takes no other work
+// with it, and is one line in the log.
+func TestPanicOfTheTemplate(t *testing.T) {
+	t.Chdir(t.TempDir()) // for .uploads
+	logs := captureErrorLogs(t)
+	srv := httptest.NewServer(Must(New("rows", append([]Option{WithParseText(`{{range .Rows}}<i>{{.}} {{$.lvt.Pending}}</i>{{end}}`)}, onlyPDF...)...)).Handle(rowsApp{}, AsState(&rowsState{})))
+	defer srv.Close()
+	ws := connectWS(t, "ws"+strings.TrimPrefix(srv.URL, "http"))
+	frames := wsFrameReader(t, ws)
+	ask := func(message string) string { sendText(t, ws, message); return waitFrame(t, frames) }
+
+	if got := ask(`{"action":"load","n":3}`); !strings.Contains(got, pageErrorText) {
+		t.Errorf("the action gets %s, want %q", got, pageErrorText)
+	}
+	if got := waitFrame(t, frames); !strings.Contains(got, "loaded") || !strings.Contains(got, "false") {
+		t.Errorf("the browser gets %s, want the result of the Async", got)
+	}
+	ask(`{"action":"spoil","n":4}`)
+	if got := ask(`{"action":"upload_start","upload_name":"scan","files":[{"name":"cat.png","type":"image/png","size":5}]}`); !strings.Contains(got, "cat.png") {
+		t.Errorf("upload_start gets %s", got)
+	}
+	if got := waitFrame(t, frames); !strings.Contains(got, `"code":"render"`) {
+		t.Errorf("after upload_start, the browser gets %s, want the error of the page", got)
+	}
+	if got := ask(`{"action":"load","n":5}`); !strings.Contains(got, `"answers":5`) {
+		t.Errorf("upload_start gets a second answer: %s", got)
+	}
+	if got := logs.String(); strings.Contains(got, "Recovered from a panic") || strings.Count(got, "secret") != strings.Count(got, "level=ERROR") || !strings.Contains(got, "rowsState.Rows") {
+		t.Errorf("the log has %s", got)
+	}
+}
+
+// Only a joined error of panics is in the log already.
+func TestIsPanic(t *testing.T) {
+	other := errors.New("other")
+	for _, c := range []struct {
+		err  error
+		want bool
+	}{
+		{nil, false}, {other, false}, {errPanicked, true}, {fmt.Errorf("in: %w", errPanicked), true},
+		{errors.Join(errPanicked, errPanicked), true}, {errors.Join(errPanicked, other), false},
+		{fmt.Errorf("in: %w", errors.Join(other, errPanicked)), false}, {fmt.Errorf("%w %w", errPanicked, other), false},
+	} {
+		if got := isPanic(c.err); got != c.want {
+			t.Errorf("isPanic(%v) = %v", c.err, got)
+		}
+	}
+}
+
+type notFoundApp struct{}
+
+func (notFoundApp) Load(s rowsState, ctx *Context) (rowsState, error) {
+	Async(ctx, soon, func(s rowsState, _ string, _ error) (rowsState, error) {
+		return s, fmt.Errorf("the archive: %w", ErrMethodNotFound)
+	})
+	return s, nil
+}
+
+// Core finds out alone that an action has no method. An ErrMethodNotFound that the app
+// returns is an error like any other.
+func TestAsyncErrorIsInTheLog(t *testing.T) {
+	var logs syncBuf
+	old := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+	defer slog.SetDefault(old)
+	srv := httptest.NewServer(Must(New("async", WithParseText(`<i>{{.Text}}{{.lvt.Pending}}</i>`))).Handle(notFoundApp{}, AsState(&rowsState{})))
+	defer srv.Close()
+	ws := connectWS(t, "ws"+strings.TrimPrefix(srv.URL, "http"))
+	frames := wsFrameReader(t, ws)
+	sendText(t, ws, `{"action":"load","n":1}`)
+	waitFrame(t, frames)
+	waitFrame(t, frames)
+	if !strings.Contains(logs.String(), "the archive") {
+		t.Errorf("the log has %s", logs.String())
 	}
 }

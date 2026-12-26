@@ -55,10 +55,35 @@ var templateDirectiveRegex = regexp.MustCompile(`(?s)\{\{.*?\}\}`)
 // name attrs containing any directive are blanked so partial-dynamic forms don't collapse to spurious literal rules.
 var dynamicNameAttrRegex = regexp.MustCompile(`(?s)(\bname\s*=\s*")[^"]*\{\{.*?\}\}[^"]*"`)
 
-func extractFormSchemaFromTemplateStr(templateStr string) *FormSchema {
+// withoutActions gives the HTML of a template.
+func withoutActions(templateStr string) string {
 	blanked := dynamicNameAttrRegex.ReplaceAllString(templateStr, `${1}"`)
-	stripped := templateDirectiveRegex.ReplaceAllString(blanked, "")
-	schema := ExtractFormSchema([]string{stripped})
+	return templateDirectiveRegex.ReplaceAllString(blanked, "")
+}
+
+// inputNames gives the names of the fields in which a user can type or choose. A name with
+// an action of the template is not in it.
+func inputNames(templateStr string) map[string]bool {
+	names := map[string]bool{}
+	for _, match := range inputAttrRegex.FindAllStringSubmatch(withoutActions(templateStr), -1) {
+		if attrs := parseHTMLAttributes(match[1]); isField(attrs) {
+			names[attrs["name"]] = true
+		}
+	}
+	return names
+}
+
+// isField is false for a control without a name, and for one that is only a button.
+func isField(attrs map[string]string) bool {
+	switch strings.ToLower(attrs["type"]) {
+	case "submit", "image", "button", "reset":
+		return false
+	}
+	return attrs["name"] != ""
+}
+
+func extractFormSchemaFromTemplateStr(templateStr string) *FormSchema {
+	schema := ExtractFormSchema([]string{withoutActions(templateStr)})
 	if schema == nil || (len(schema.Rules) == 0 && len(schema.NoValidateSubmitters) == 0) {
 		return nil
 	}
@@ -83,20 +108,14 @@ func ExtractFormSchema(statics []string) *FormSchema {
 	for _, match := range matches {
 		attrs := parseHTMLAttributes(match[1])
 
-		name := attrs["name"]
-		if name == "" {
+		// A button carries no field value, so a `required` on one would raise a
+		// spurious error for a field that is never in the POST body unless it is
+		// the submitter.
+		if !isField(attrs) {
 			continue
 		}
 
-		// Skip non-data controls: submit/image/button/reset inputs carry no field
-		// value, so a `required` on one would raise a spurious error for a field
-		// that is never in the POST body unless it is the submitter.
-		switch strings.ToLower(attrs["type"]) {
-		case "submit", "image", "button", "reset":
-			continue
-		}
-
-		rule := FormRule{Field: name}
+		rule := FormRule{Field: attrs["name"]}
 
 		if _, ok := attrs["required"]; ok {
 			rule.Required = true

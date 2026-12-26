@@ -237,6 +237,8 @@ Rules:
 9. A receiver MUST use `"reset"` after it applied `"tree"`, also when the tree is empty. It ignores an empty name. A name can be in the list two times.
 10. In an update with `"answers"`, a change that the user made after this action stays. In an update without it, the receiver removes the change. A response to an HTTP request counts as an update with `"answers"`.
 11. A server MUST NOT send an empty `"reset"`. A reply with errors can have names. The response to an HTTP action can have a full tree and names, and it is not a first tree.
+12. `"uploads": true` comes after `"reset"`. It says that only the state of the uploads changed, for example the reason why the server refused a file. The page is for the same records as before. A receiver MUST keep the files that the user chose, also in an input that the update changes or makes new. A server MUST NOT send it with new data of the app.
+13. A response to an HTTP action has `"order"`, before `"number"`. The server makes the responses to one browser one after the other, and each has a higher number than the one before. The responses to a form and to its file can arrive in the wrong sequence. If the page already shows the one with the higher number, the receiver MUST NOT apply the other tree to this page. It applies both responses again to the page before them, in the order of the numbers. If it cannot, it asks for the full page. The number does not say how old the data are: a slow action can have the higher number and older data than a quick one. So after the response to a later action, the receiver asks for the full page. A clock gives the numbers, so a receiver MUST NOT compare them if the requests did not overlap.
 
 ### 2.8 Number of the Message Format
 

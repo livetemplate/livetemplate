@@ -31,7 +31,10 @@ The mode is delivered to the client per-entry, so the same markup and the same
 `Mode: UploadModeVolume` (the default) writes the bytes to the server's filesystem.
 Read the path from `entry.TempPath`.
 
-With `Dir`, the file stays there, and your app decides when to remove it.
+With `Dir`, the file stays there, and your app decides when to remove it. It stays also
+if no action runs. Core removes it only if core refuses the form, or if the form does not
+arrive whole. To limit who can write a file, use `WithActionGuard`. It sees the actions
+`upload` and `upload_start`.
 
 Without `Dir`, the file is temporary. Move it in the action that gets it, because core
 removes it:
@@ -52,9 +55,10 @@ straight to S3/GCS/etc. via a presigned URL — they never touch the server. Rea
 the reference from `entry.ExternalRef`. (Setting `External` without an explicit
 `Mode` is treated as Direct for backward compatibility.)
 
-An action only gets an address that the presigner gave to this session, for this
-file and field. For any other address, the field shows an error. The browser sent the
-file itself, so check its real size and type in the storage.
+An action only gets an address that the presigner gave to this session, on this page,
+for this field and file name. A page is the path of the URL without its query. For any
+other address, the field shows an error. The browser sent the file itself, so check its
+real size and type in the storage.
 
 Without a WebSocket, core keeps the addresses in the `SessionStore`:
 
@@ -63,11 +67,15 @@ Without a WebSocket, core keeps the addresses in the `SessionStore`:
 - One session has room for 1,000 addresses, and the oldest go first. One choice can have
   1,000 files, or `MaxEntries` if that is less.
 - There is no limit for all sessions together, and a browser without a cookie gets a new
-  session. To limit who can start an upload, use `WithActionGuard`. It sees the action
-  `upload_start`.
+  session. One address takes about 370 bytes in the memory. So set `MaxEntries` if each
+  visitor can start an upload, or limit the visitors with `WithActionGuard`. It sees the
+  action `upload_start`.
 - Several servers need a store that they share, such as `RedisSessionStore`.
-- If your own store cannot keep the addresses, core refuses the upload at its start, and
-  the server log names the `SessionStore`.
+- A store of your own must take keys that begin with `lvt-direct-uploads:`.
+- If your store returns an error or changes the `[]byte` value, core refuses each upload
+  without a WebSocket at its start. The server log names the `SessionStore`.
+- Over a WebSocket, an upload does not wait for the store. The connection knows its own
+  addresses, and needs the store only if it is lost before the end.
 
 ### Proxied — stream through the server with zero local disk
 
@@ -91,6 +99,9 @@ func (c *Controller) OnUpload(part *livetemplate.UploadPart, ctx *livetemplate.C
 Inside `OnUpload`, `ctx` carries the request identity (`ctx.UserID()`,
 `ctx.GroupID()`) **and** the form fields the upload was told to carry, read via
 `ctx.GetString(...)`.
+
+An error that `OnUpload` returns shows on the page with its text, as the error of an
+action does. So write a text for the user, and put the internal cause into your log.
 
 #### Sending form fields with an upload
 
@@ -638,10 +649,13 @@ Core shows this error on the upload's field when the file has fewer or more byte
 
 ### "the upload is not known or too old"
 
-Core shows this error for a Direct upload without a WebSocket, when it has no record that it gave this address to this session for this file and field. The server log has a warning. These are the usual causes:
+Core shows this error at the end of a Direct upload without a WebSocket. It has no record that it gave this address to this session, on this page, for this field and file name. The server log has a warning. These are the usual causes:
 
 - Several servers do not share one `SessionStore`, or a server with a store in memory started again during the upload.
 - The browser did not send the session cookie.
+- The session changed during the upload, for example because the user signed in. The same happens if your `Authenticator` returns a new session group for each request.
+- The user went to a page with a different path before the upload ended.
+- The `SessionStore` did not answer at the end of the upload.
 - The upload took more than 24 hours, or more than the lifetime of a session in your `SessionStore`.
 - The session started more than 1,000 other uploads in the meantime.
 
@@ -656,6 +670,7 @@ Core shows this error for a Direct upload without a WebSocket, when it has no re
 - A file with `Dir` stays until your app removes it
 - After a crash of the server, its files below `.uploads/.tmp` stay. Remove them while no server runs in this working directory
 - If core cannot remove a folder, the server log has "Failed to remove an upload folder" with the reason
+- For the files `multipart-*` in the temporary folder of the system, see [Large Forms](#large-forms)
 
 ### External Upload (S3) Errors
 

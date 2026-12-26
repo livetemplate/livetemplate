@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"reflect"
+	"runtime/debug"
 	"strings"
 
 	"github.com/livetemplate/livetemplate/internal/context"
@@ -50,7 +51,14 @@ func (p *Program) Update(data *context.Data, record bool) (Output, error) {
 	return p.run(data, r)
 }
 
-func (p *Program) run(data *context.Data, r *recorder) (Output, error) {
+// run returns an error for a panic too. Go makes one of a panic in a method that the
+// template calls, but not of one in an iterator.
+func (p *Program) run(data *context.Data, r *recorder) (out Output, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			out, err = Output{}, fmt.Errorf("the template stopped with a panic: %v\n%s", r, debug.Stack())
+		}
+	}()
 	state := reflect.TypeOf(data.State)
 	page, err := p.of(state).page()
 	if err != nil {
