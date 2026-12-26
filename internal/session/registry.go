@@ -66,6 +66,8 @@ type Connection struct {
 	done       chan struct{}   // Signal for graceful shutdown
 	pumpExited chan struct{}   // Signals writePump has exited cleanly
 	doneOnce   sync.Once       // Closes done
+	left       chan struct{}   // see Left
+	leftOnce   sync.Once       // Closes left
 	closeOnce  sync.Once       // Prevents double-close race conditions
 	metrics    MetricsRecorder // Optional: metrics recorder for observability
 
@@ -257,9 +259,6 @@ func (c *Connection) EnqueueDispatchMerged(req *DispatchRequest) {
 	}()
 }
 
-// IsClosed reports whether Close or Stop was called. Such a connection can still be in the registry.
-func (c *Connection) IsClosed() bool { return c.isDone() }
-
 func (c *Connection) isDone() bool {
 	select {
 	case <-c.done:
@@ -380,7 +379,7 @@ func (c *Connection) queue(messageType int, data []byte, wait time.Duration) (ru
 		}
 		// The browser misses this message, so the queue takes no later one. The
 		// rest of Close waits for the pump.
-		c.Stop()
+		c.stop()
 		go func() {
 			if err := c.Close(); err != nil {
 				slog.Warn("failed to close slow client connection",
@@ -439,7 +438,7 @@ func (c *Connection) Close() error {
 
 	c.closeOnce.Do(func() {
 		// 1. Signal writePump to stop (if not already signaled)
-		c.Stop()
+		c.stop()
 
 		// 2. Wait for writePump to exit (with timeout)
 		select {
@@ -464,9 +463,28 @@ func (c *Connection) Close() error {
 	return nil
 }
 
-// Stop makes the queues refuse all later messages, and the pump then closes the socket. The
-// event loop still runs what it has. The reader calls it when the browser is gone.
-func (c *Connection) Stop() { c.doneOnce.Do(func() { close(c.done) }) }
+// stop makes the queue refuse all later messages.
+func (c *Connection) stop() {
+	c.Leave()
+	c.doneOnce.Do(func() { close(c.done) })
+}
+
+// Leave says that the browser is gone. The event loop can still run what it has, and its
+// work goes on until Done.
+func (c *Connection) Leave() { c.leftOnce.Do(func() { close(c.left) }) }
+
+// Left is closed when the browser is gone, or when core closed the connection.
+func (c *Connection) Left() <-chan struct{} { return c.left }
+
+// HasLeft reports whether Left is closed. Such a connection can still be in the registry.
+func (c *Connection) HasLeft() bool {
+	select {
+	case <-c.left:
+		return true
+	default:
+		return false
+	}
+}
 
 // writePump runs as a background goroutine per connection.
 // Dequeues messages from sendChan and writes to WebSocket.
@@ -495,7 +513,7 @@ func (c *Connection) writePump() {
 				if c.metrics != nil {
 					c.metrics.WSWriteError()
 				}
-				c.Stop()
+				c.stop()
 				slog.Warn("WebSocket write failed, closing connection",
 					slog.Any("error", err),
 					slog.Int("message_type", msg.messageType),
@@ -621,6 +639,7 @@ func (r *ConnectionRegistry) Register(conn *Connection, bufferSize int) {
 	// Initialize async sending infrastructure
 	conn.sendChan = make(chan *wsMessage, bufferSize)
 	conn.done = make(chan struct{})
+	conn.left = make(chan struct{})
 	conn.pong = make(chan struct{}, 1)
 	conn.pumpExited = make(chan struct{})
 	conn.metrics = r.metrics // Set metrics from registry
@@ -715,7 +734,7 @@ func (r *ConnectionRegistry) remove(conn *Connection) {
 	}
 	conn.subscribedTopics = nil
 	if conn.done != nil {
-		conn.Stop()
+		conn.stop()
 	}
 }
 

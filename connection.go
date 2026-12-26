@@ -156,7 +156,7 @@ func (s *socket) atClose(f func()) { s.undo = append(s.undo, f) }
 func (s *socket) close() {
 	if s.connection != nil {
 		// First, because OnDisconnect can be slow, and an action over HTTP can wait for the loop.
-		s.connection.Stop()
+		s.connection.Leave()
 	}
 	for _, f := range s.undo {
 		defer f()
@@ -552,7 +552,7 @@ func (s *socket) read() {
 			continue
 		}
 		if err != nil {
-			s.connection.Stop() // the loop can be busy, and only this goroutine knows it
+			s.connection.Leave() // the loop can be busy, and only this goroutine knows it
 		}
 		m := wsReadMessage{data: data, err: err, at: time.Now(), held: held}
 		s.pass(m)

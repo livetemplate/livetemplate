@@ -191,7 +191,7 @@ func TestRegistry_ConnectionAndGroupGauges(t *testing.T) {
 // Calls made while the queue is full merge into one waiter, so a stuck
 // connection cannot pile up goroutines or requests.
 func TestEnqueueDispatchMerged_OneWaiterPerConnection(t *testing.T) {
-	conn := &Connection{DispatchChan: make(chan *DispatchRequest, 1), done: make(chan struct{})}
+	conn := &Connection{DispatchChan: make(chan *DispatchRequest, 1), done: make(chan struct{}), left: make(chan struct{})}
 	conn.EnqueueDispatch(&DispatchRequest{Action: "Busy"})
 
 	before := runtime.NumGoroutine()
@@ -234,7 +234,7 @@ func TestEnqueueDispatchMerged_OneWaiterPerConnection(t *testing.T) {
 // into a waiting remount would run as a remount and never take the stored
 // fields.
 func TestEnqueueDispatchMerged_ActionsDoNotMerge(t *testing.T) {
-	conn := &Connection{DispatchChan: make(chan *DispatchRequest, 1), done: make(chan struct{})}
+	conn := &Connection{DispatchChan: make(chan *DispatchRequest, 1), done: make(chan struct{}), left: make(chan struct{})}
 	conn.EnqueueDispatch(&DispatchRequest{Action: "Busy"})
 	conn.EnqueueDispatchMerged(&DispatchRequest{Action: "Remount"})
 	conn.EnqueueDispatchMerged(&DispatchRequest{Action: "Sync"})
@@ -253,7 +253,7 @@ func TestEnqueueDispatchMerged_ActionsDoNotMerge(t *testing.T) {
 // A call that lands right after the waiter's request was queued, which the
 // event loop may already be running, must still produce a request.
 func TestEnqueueDispatchMerged_CallDuringHandOffIsNotLost(t *testing.T) {
-	conn := &Connection{DispatchChan: make(chan *DispatchRequest, 1), done: make(chan struct{})}
+	conn := &Connection{DispatchChan: make(chan *DispatchRequest, 1), done: make(chan struct{}), left: make(chan struct{})}
 	sent, resume := make(chan struct{}), make(chan struct{})
 	var once sync.Once
 	hook := func() { once.Do(func() { sent <- struct{}{}; <-resume }) }

@@ -40,6 +40,7 @@ type postedAction struct {
 // sends the same request again. Then the action must not run again.
 type postedEnd struct {
 	n       uint64      // of the action
+	path    string      // of the request, because a redirect with status 307 sends the same number
 	fault   error       // of core, or http.ErrAbortHandler
 	success bool        // the method worked
 	header  http.Header // the cookies and the address of a redirect
@@ -55,7 +56,7 @@ func (h *liveHandler) connectionOf(token pageToken, userID, groupID string) (new
 		return nil
 	}
 	for _, c := range h.registry.GetByGroup(groupID) {
-		if c.PageID == token.id && c.PageName == token.name && c.UserID == userID && !c.IsClosed() &&
+		if c.PageID == token.id && c.PageName == token.name && c.UserID == userID && !c.HasLeft() &&
 			(newest == nil || c.Serial > newest.Serial) {
 			newest = c
 		}
@@ -74,7 +75,7 @@ func (p *postedAction) run(conn *session.Connection) bool {
 	if conn.EnqueueDispatchWait(ctx, &session.DispatchRequest{Posted: p}) {
 		select {
 		case <-p.ended:
-		case <-conn.Done():
+		case <-conn.Left():
 		case <-ctx.Done():
 		}
 	}
@@ -140,8 +141,8 @@ func (s *socket) posted(p *postedAction) (goOn bool) {
 		p.notRun = true
 		return true
 	}
-	n := p.turn.msg.N
-	if i := slices.IndexFunc(s.posts, func(e postedEnd) bool { return e.n == n }); i >= 0 {
+	n, path := p.turn.msg.N, p.request.URL.Path
+	if i := slices.IndexFunc(s.posts, func(e postedEnd) bool { return e.n == n && e.path == path }); i >= 0 {
 		p.end = s.posts[i]
 		removeKeptUploads(p.uploads, false)
 		return true
@@ -150,7 +151,7 @@ func (s *socket) posted(p *postedAction) (goOn bool) {
 		if p.end.fault != nil {
 			s.page.forget()
 		}
-		p.end.n, p.end.header = n, http.Header{}
+		p.end.n, p.end.path, p.end.header = n, path, http.Header{}
 		for _, name := range []string{"Set-Cookie", "Location"} {
 			if values := p.w.Header()[name]; values != nil {
 				p.end.header[name] = values
@@ -178,7 +179,7 @@ func (s *socket) posted(p *postedAction) (goOn bool) {
 			// The old page stays open if the address is a download. The flash is in the cookie.
 			s.connSt.clearAllFlash()
 			page.start(p.turn, &p.outcome)
-		case s.connection.IsClosed():
+		case s.connection.HasLeft():
 			p.answered = true
 			p.waits(false)
 			s.answerWithoutSocket(p, page)

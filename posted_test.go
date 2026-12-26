@@ -179,7 +179,11 @@ type answered struct {
 
 // sendFile posts a form with a file, as the client does. With n, the client has a WebSocket.
 func (p *browserPage) sendFile(ctx context.Context, body io.Reader, contentType string, n int) answered {
-	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, p.srv.URL+"/", body)
+	return p.sendFileTo(ctx, "/", body, contentType, n)
+}
+
+func (p *browserPage) sendFileTo(ctx context.Context, path string, body io.Reader, contentType string, n int) answered {
+	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, p.srv.URL+path, body)
 	req.Header = http.Header{"X-Group": {p.group}, "Accept": {"application/json"}, "Content-Type": {contentType}, pageHeader: {p.token}}
 	if n > 0 {
 		req.Header.Set(numberHeader, fmt.Sprint(n))
@@ -446,7 +450,7 @@ func TestFileActionEnds(t *testing.T) {
 		t.Helper()
 		conn := w.h.(*liveHandler).registry.GetByGroup("g1")[0]
 		_ = w.ws.ws.Close()
-		<-conn.Done()
+		<-conn.Left()
 	}
 	runs := func(t *testing.T, w *world, want int32) {
 		t.Helper()
@@ -482,6 +486,25 @@ func TestFileActionEnds(t *testing.T) {
 		wantStatus(t, "the file", got, http.StatusOK)
 		wantIn(t, "the answer", got.body, "note-x-file")
 		runs(t, w, 1)
+	})
+
+	// The browser closes the tab after a click. The click still counts, also with a push
+	// in the queue that nobody can get any more.
+	t.Run("a click before the WebSocket closes", func(t *testing.T) {
+		for range 8 {
+			w := start(t, "save")
+			w.ws.send(t, "signOut", nil)
+			receive(t, "the busy method", w.c.inside)
+			conn := w.h.(*liveHandler).registry.GetByGroup("g1")[0]
+			for range 3 {
+				conn.EnqueueDispatchWait(t.Context(), &session.DispatchRequest{Action: "inc"})
+			}
+			w.ws.send(t, "setNote", map[string]any{"note": "last"})
+			closes(t, w)
+			w.c.release <- struct{}{}
+			closed(t, w)
+			wantIn(t, "the store", w.html(t), "note-last")
+		}
 	})
 
 	t.Run("the WebSocket closes while the action waits", func(t *testing.T) {
@@ -771,6 +794,15 @@ func TestPostedTwice(t *testing.T) {
 	if done := p.saveFile("refused", 7).header.Get(doneHeader); done != "" {
 		t.Errorf("the header for a refused action is %q", done)
 	}
+	// After a redirect with status 307 or 308, the browser sends the form to the new address.
+	runs := s.c.runs.Load()
+	for range 2 {
+		body, contentType := fileForm("save", "a.txt", 5)
+		wantStatus(t, "a different address", p.sendFileTo(t.Context(), "/other", bytes.NewReader(body), contentType, 6), http.StatusNoContent)
+	}
+	if got := s.c.runs.Load(); got != runs+1 {
+		t.Errorf("the method ran %d times for a different address, want 1", got-runs)
+	}
 	ws.do(t, "setNote", "note", "alive") // also after a panic and a redirect
 }
 
@@ -905,7 +937,7 @@ func TestProgressClosesNoTab(t *testing.T) {
 	for i := range int64(100) {
 		h.reportProgress(token, "", "stuck", i, 100)
 	}
-	if stuck.IsClosed() {
+	if stuck.HasLeft() {
 		t.Error("the progress closes the connection")
 	}
 	for range 5 { // the messages that the browser needs still have room
@@ -913,7 +945,7 @@ func TestProgressClosesNoTab(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if stuck.IsClosed() {
+	if stuck.HasLeft() {
 		t.Error("the queue has no room for an update")
 	}
 	close(stuck.Conn.(stuckConn).free)

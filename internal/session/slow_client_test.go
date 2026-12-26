@@ -14,7 +14,7 @@ import (
 // not get a later one. Send closes the queue before it returns the error.
 func TestNoSendAfterARefusal(t *testing.T) {
 	defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(1)) // a new goroutine runs only after this test
-	conn := &Connection{sendChan: make(chan *wsMessage, 1), done: make(chan struct{}), pumpExited: make(chan struct{})}
+	conn := &Connection{sendChan: make(chan *wsMessage, 1), done: make(chan struct{}), left: make(chan struct{}), pumpExited: make(chan struct{})}
 	defer close(conn.pumpExited)
 	if err := conn.Send(wsTextMessage, []byte("1")); err != nil {
 		t.Fatal(err)
@@ -271,7 +271,7 @@ func TestReplyWaitsForRoom(t *testing.T) {
 		t.Errorf("the browser got %d answers, want 200", len(socket.got))
 	}
 
-	conn = &Connection{sendChan: make(chan *wsMessage, 1), done: make(chan struct{}), pumpExited: make(chan struct{})}
+	conn = &Connection{sendChan: make(chan *wsMessage, 1), done: make(chan struct{}), left: make(chan struct{}), pumpExited: make(chan struct{})}
 	defer close(conn.pumpExited)
 	for i, want := range []struct {
 		rule string

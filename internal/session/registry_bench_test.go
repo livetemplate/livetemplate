@@ -27,6 +27,7 @@ func newDrainingBenchConn(bufferSize int) (conn *Connection, cleanup func()) {
 	}
 	conn.sendChan = make(chan *wsMessage, bufferSize)
 	conn.done = make(chan struct{})
+	conn.left = make(chan struct{})
 	conn.pumpExited = make(chan struct{})
 
 	go func() {
