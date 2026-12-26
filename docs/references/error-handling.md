@@ -402,6 +402,18 @@ form.addEventListener('lvt:error', (e) => {
 });
 ```
 
+### Error in an Update from the Server
+
+If the template has an error in an update that answers no action, the page stays as it is. The element with `data-lvt-id` then gets `lvt:error` with the code `render`:
+
+```javascript
+document.querySelector('[data-lvt-id]').addEventListener('lvt:error', (e) => {
+    if (e.detail.code === 'render') showNotification(e.detail.message, 'error');
+});
+```
+
+If the update has the result of an `Async`, the page also shows its last data again, without `{{.lvt.Pending}}`. `{{.lvt.Error "_general"}}` then has the same message. For the events of a `Stream`, `lvt:error` fires one time, until an update works again.
+
 ### Focus First Invalid Field
 
 ```javascript

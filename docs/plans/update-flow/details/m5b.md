@@ -6,7 +6,7 @@ The transport is the way of a message: WebSocket or HTTP. A push is an update th
 
 ## State
 
-Done: the audits, the answers of the owner (2026-12-25), and the code and the speed of Phase A. The audit of Phase B is also done: two audits, and one agent that tried to refute them. Steps 1 to 6 of Phase B are done too. Next: step 7 of Phase B, and the browser tests of docs for Phase A.
+Done: the audits, the answers of the owner (2026-12-25), and the code and the speed of Phase A. The audit of Phase B is also done: two audits, and one agent that tried to refute them. Steps 1 to 7 of Phase B are done too. Next: step 8 of Phase B, and the browser tests of docs for Phase A.
 
 All of M5a, with its last security repairs, and `ctx.ResetField` of M4b are on this branch of core. The owner approved the plans of M5c, M5d and M5f on 2026-12-26. They change decisions 8, 10 and 13 to 15 here, and Phases D and E. The work in the client needs a branch of the client that has M5a and M4b.
 
@@ -93,8 +93,12 @@ The owner's rule of 2026-12-25: a decision must be good for every customer of Li
    - A panic of the template is such an error too. Go makes no error of a panic in an iterator that `{{range}}` calls, but core does
    - If no action caused the error, the message goes out one time, until an update of this page works again
      - alternative: one for each event | because: a stream with 10 events in a second then gives the user 10 notes in a second
+   - After such an error in the result of an Async, the browser also gets its last data that worked, without "Loading". `_general` has the text of the error until the next update
+     - because: otherwise "Loading" stays until an update works again, and a page without a script for `lvt:error` says nothing
+     - alternative: only the error message | because: `.lvt.Pending` is a value in the page, so only an update can change it
+     - If the template also has an error with this data, the browser gets only the message
    - The result of an Async waits for space in the queue of the page. M4b built this
-   - `.lvt.Pending` is true while at least one Async of this page runs. This changes a rule of the docs
+   - `.lvt.Pending` is true while at least one Async of this page runs. This changes a rule of the docs. Core counts them on the page, and takes one off before it does anything with a result. So no fault leaves "Loading" on the page
      - alternative: only in the update of its own action, as today | because: a second click then ends "Loading" too early
 8. If the server refuses the start of an upload, the browser gets one entry with the reason for all its files. The entry has its own id and the name of the first file.
    - alternative: one entry for each file | because: the guard gives one reason, and the list of files can be long
@@ -283,25 +287,26 @@ Steps, each with its own commit:
    - Decision 3 is done. `TestErrorAfterAChangeInPlace`, `TestErrorDoesNotEndAStream` and `TestErrorInOnConnect` (new) prove the parts that `TestEachCause` does not have
    - Decision 5 is done. `TestUnknownAction` and `TestFormWithOneEmptyField` (new) prove the names and the form without JavaScript. `inspect/stages.json` has the new text of its rule, until step 8 gives it the rules of [Contract](#contract)
    - Decision 6 is done. `TestErrorOfAnAsync` (new) shows each kind of error of a result, and that a push keeps it
+   - Decision 7 is done, and `phaseB` is gone. `TestTemplateErrorOnce`, `TestLoadingEnds`, `TestLoadingAfterAFaultOfCore` and `TestLoadingAfterAPanicOfTheStore` (new) prove it
 8. `inspect/stages.json`, `CLAUDE.md`, the docs and the changelog.
 
 Step 1 is first. Step 3 comes after step 2, because both change `socket.open`. Step 4 can run beside them, in its own worktree. Steps 5 to 8 come one after the other. Each step puts the value of the plan in place of its own `changesInPhaseB` lines. The work in client and lvt can run beside all steps, and must be complete before the browser tests.
 
 - [ ] `/simplify` on the diff.
-- [ ] `TestEachCause` passes without `phaseB`. Each line names the rule `m` or `r` that it proves.
-- [ ] `TestM5PongWaitsForASlowAction`, `TestM5PushDropsErrors` and `TestM5TemplateErrorInPush` of the audit fail before the change, and pass after it.
+- [x] `TestEachCause` passes without `phaseB`. Each line names the rule `m` or `r` that it proves. Seven lines have none: a page load for JSON, and a request that fails before its action.
+- [ ] `TestM5PongWaitsForASlowAction`, `TestM5PushDropsErrors` and `TestM5TemplateErrorInPush` of the audit fail before the change, and pass after it. The last two do.
 - [ ] `TestPongDuringSlowAction` and `TestPongFlood` (new), with `-race`: with 0 to 3 waiting clicks, a pong comes at least each 2 seconds. 1,000 pings to a browser that reads nothing do not close the connection. A write that fails leaves the gauge of the send buffer at 0.
 - [ ] `TestPongDuringManyActions` and `TestLeaveDuringSlowAction` (new): 20 waiting clicks of 0.9 seconds have a pong in each second. If the tab closes or `Shutdown` starts during a slow action with 0 to 5 waiting clicks, the Async of the action starts. The waiting clicks that core can still read run. `TestCloseDuringSlowAction` (new): after `LiveHandler.Close`, none runs.
 - [ ] `TestRateLimitAfterSlowAction` (new): 41 clicks at 8 in a second during an action of 5.5 seconds all get a good answer. Later, 41 clicks at one moment do not. Of 1,000 clicks at one moment during the slow action, at most 80 pass.
 - [ ] `TestShutdownDuringOpen`, `TestShutdownWithoutAnswer`, `TestShutdownTwice` and `TestFormFolder` (new): `Shutdown` ends without an error, also if a browser does not answer. A tab that closes removes no file of a form post, and no file stays after the answer. `TestFormWithRefusedFile` (new): the action gets the fields after the file, in each mode over HTTP. Phase D changes the last part for a page with a WebSocket.
 - [ ] `TestPanicOfTheApp` (new): each call of decision 9 gives one line with a stack, and the next action works. No message to the browser has the value of the panic.
-- [ ] `TestAsync_ResultWaitsForAFullQueue` passes. "Loading" also ends if the store has a panic at the save of the result.
-- [ ] `TestTemplateErrorOnce` (new): 10 events of a stream with a broken template give one message. After a good update, a new error gives one more.
+- [x] `TestAsync_ResultWaitsForAFullQueue` passes. "Loading" also ends if the store has a panic at the save of the result (`TestLoadingAfterAPanicOfTheStore`).
+- [x] `TestTemplateErrorOnce` (new): 10 events of a stream with a broken template give one message. After a good update, a new error gives one more.
 - [ ] `TestRefusedUploadStart` (new): each of the four modes shows its reason in `.lvt.UploadError`. A client test sends two files, and one refused entry ends the wait for both and empties the input. The secret text of a presigner is only in the log. An empty list of files gives no panic.
 - [ ] Client tests: an error message fires `lvt:error` with `code`, `message` and `answers`, and the page stays the same. An update ends the wait for the pong. After `success: false`, `load_more` goes out again after a pause that grows, or when the end of the list comes into view again.
-- [ ] In Chrome: a refused upload shows its reason at the field. A named form keeps its text after the error. Typing in the autocomplete of lvt does not show "This action does not exist."
-- [ ] Only these older tests change: `TestLvtPending_PerRenderSemantics`, `TestPingIsSubjectToRateLimit`, `TestActionNumber`, `TestActionGuard_UploadStart`, `TestActionGuard_UploadStartOverHTTP`, `TestInspectRecordsUpdates`, `TestLiveHandler_MetricsMoveOnRealTraffic` and `TestHTTPMultipartUpload_FilesAvailableInAction`. The commit names each other one.
-- [ ] `go test -run '^$' -bench 'CompositeUpdate$' -benchmem .` gives at most 53 allocations, as today. The trial has 44. Step 6 has 46. Before step 7, the speed passes with `heavy --measure`.
+- [x] In Chrome: a refused upload shows its reason at the field. A named form keeps its text after the error. Typing in the autocomplete of lvt does not show "This action does not exist." "Loading" ends after a panic of the page (`TestLoadingEndsAfterAPanicOfThePage` in lvt).
+- [ ] Only these older tests change: `TestLvtPending_PerRenderSemantics` (now `TestLvtPending_WhileWorkRuns`), `TestPingIsSubjectToRateLimit`, `TestActionNumber`, `TestActionGuard_UploadStart`, `TestActionGuard_UploadStartOverHTTP`, `TestInspectRecordsUpdates`, `TestLiveHandler_MetricsMoveOnRealTraffic` and `TestHTTPMultipartUpload_FilesAvailableInAction`. The commit names each other one.
+- [ ] `go test -run '^$' -bench 'CompositeUpdate$' -benchmem .` gives at most 53 allocations, as today. The trial has 44. Step 6 has 46, and step 7 has 45. Before step 7, the speed passes with `heavy --measure`.
 - [ ] The value of Action and the rules `m`, `r` and `t` are green, and `go test ./inspect -run TestRoadmapTable` passes. A record of a browser with rules of Click is accepted.
 
 ### Phase C: stored fields

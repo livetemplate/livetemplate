@@ -194,8 +194,13 @@ func TestInspectRefusal(t *testing.T) {
 	if err := h.sendUpdate(conn, refusedState{Bad: true}); err == nil {
 		t.Fatal("a push of a page with an error succeeded")
 	}
-	if r := <-done; r.Note != "Core sent no message." || !r.Stages["down"].Data.None || !r.Fault.None {
+	waitFrame(t, frames)
+	if r := <-done; r.Note != "The template has an error. Core told the browser, and the page did not change." || r.Stages["down"].Data.None || !r.Fault.None {
 		t.Errorf("the record of a push with an error is %+v", r)
+	}
+	_ = h.sendUpdate(conn, refusedState{Bad: true})
+	if r := <-done; r.Note != "Core sent no message." || !r.Stages["down"].Data.None || !r.Fault.None {
+		t.Errorf("the record of a second push with an error is %+v", r)
 	}
 }
 

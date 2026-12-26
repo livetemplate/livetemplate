@@ -308,7 +308,7 @@ func Async[S any, R any](
 
 #### The default: `Async` + `{{.lvt.Pending}}`
 
-When the loading indicator is purely visual, you do not need a `Loading` field at all. `{{.lvt.Pending}}` is a framework-provided template variable — `true` on the render that registered async work, `false` on every other render (including the completion render):
+When the loading indicator is purely visual, you do not need a `Loading` field at all. `{{.lvt.Pending}}` is a template variable that is `true` while an `Async` of this page runs:
 
 ```go
 func (c *Controller) Greet(state State, ctx *livetemplate.Context) (State, error) {
@@ -335,7 +335,7 @@ func (c *Controller) Greet(state State, ctx *livetemplate.Context) (State, error
 
 No `Loading` field, no `lvt-*` attributes, one method — pure Go and standard HTML templates.
 
-`{{.lvt.Pending}}` has **per-render** semantics: if another action or a peer dispatch triggers a render on the same connection while the work is still in flight, that render sees `Pending=false`. For an indicator that must stay visible across interleaved renders, use an explicit field — next section.
+Another action or a push does not end it early. With two `Async` calls at the same time, it stays `true` until the last result. If two parts of the page wait for different work, use a field for each one, as in the next section.
 
 #### When loading is real state: `Async` + a `Loading` field
 

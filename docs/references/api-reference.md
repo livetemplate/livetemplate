@@ -455,15 +455,11 @@ actions, server-initiated actions, the result of another `Async`, and HTTP
 POST handlers, core writes a warning to the log and does not start the work.
 If the method returns an error, the work does not start either.
 
-**`{{.lvt.Pending}}`:** A framework-provided template variable that is `true`
-on the render that registered async work and `false` on all other renders.
-It has **per-render** semantics: if another action or a peer dispatch
-triggers a render on the same connection while async work is still in
-flight, that render will see `Pending=false` (it did not register async
-work). For loading indicators that must stay visible across interleaved
-renders, use an explicit `Loading bool` field in your state instead.
-Use `{{.lvt.Pending}}` when the loading indicator is purely visual and
-single-action flows are the norm:
+**`{{.lvt.Pending}}`:** A template variable that is `true` while at least one
+`Async` of this page runs. Another action, a push or a second `Async` does not
+end it early. It becomes `false` with the last result, also if the work or
+`apply` returns an error or panics. If different parts of the page wait for
+different work, use a field of your own for each one:
 
 ```html
 <button name="greet" {{if .lvt.Pending}}disabled{{end}}>

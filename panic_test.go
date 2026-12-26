@@ -464,6 +464,9 @@ func TestPanicOfTheTemplate(t *testing.T) {
 	if got := ask(`{"action":"upload_start","upload_name":"scan","files":[{"name":"cat.png","type":"image/png","size":5}]}`); !strings.Contains(got, "cat.png") {
 		t.Errorf("upload_start gets %s", got)
 	}
+	if got := waitFrame(t, frames); !strings.Contains(got, `"code":"render"`) {
+		t.Errorf("after upload_start, the browser gets %s, want the error of the page", got)
+	}
 	if got := ask(`{"action":"load","n":5}`); !strings.Contains(got, `"answers":5`) {
 		t.Errorf("upload_start gets a second answer: %s", got)
 	}

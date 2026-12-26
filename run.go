@@ -156,6 +156,9 @@ type outcome struct {
 // for. A transport reads the message before run, and sends the update after message.
 func (p *livePage) run(t *turn) (res outcome) {
 	does := t.rules()
+	if t.cause == causeAsync {
+		p.page.working-- // first, so that no fault leaves "Loading" on the page
+	}
 	if does.clears == clearsAll {
 		p.clearErrors()
 	}
@@ -401,16 +404,12 @@ func (p *livePage) takeWork(t *turn, ctx *Context, res *outcome) {
 
 // message makes the update of a turn.
 func (p *livePage) message(t *turn, res *outcome) ([]byte, send.Cause, error) {
-	switch t.cause {
-	case causeAction, causeLink:
-		p.page.pending = len(res.async) > 0
-	case causeUpload:
-		p.page.pending = p.page.pending || len(res.async) > 0
-	case causeAsync:
-		p.page.pending = false
-	}
+	p.page.pending = p.page.working > 0 || len(res.async) > 0
 	cause := send.Cause{Reply: res.reply, Answers: t.msg.N, Reset: res.resets, Order: res.order}
 	msg, err := p.page.update(p.state, p.getMessages(), cause, t.tr)
+	if err == nil && p.conn != nil {
+		p.page.shown = p.state
+	}
 	return msg, cause, err
 }
 
@@ -418,6 +417,7 @@ func (p *livePage) message(t *turn, res *outcome) ([]byte, send.Cause, error) {
 // browser shows "Loading" before the result.
 func (p *livePage) start(t *turn, res *outcome) {
 	for _, work := range res.async {
+		p.page.working++
 		spawnAsyncWork(p.conn, work, t.msg.N)
 	}
 	startStreams(p.connState, p.conn, res.streams)
@@ -457,5 +457,26 @@ func (p *livePage) send(t *turn, res *outcome) error {
 		write = p.conn.Reply
 	}
 	msg, cause, err := p.message(t, res)
-	return deliver(p.conn, write, msg, err, cause, t.tr)
+	sent := deliver(p.conn, write, msg, err, cause, t.tr)
+	if err != nil && t.cause == causeAsync {
+		p.endLoading()
+	}
+	return sent
+}
+
+// endLoading is for the result of an Async with which the template has an error. The page
+// then still says "Loading". So the browser gets the last data that worked, now without
+// "Loading" and with the error. If the template also has an error with this data, the page
+// stays as it is.
+func (p *livePage) endLoading() {
+	tr := newTrace(p.h.config.Template, "websocket", "Push").on(p.conn.Serial)
+	defer tr.finish()
+	messages := p.getMessages()
+	messages["_general"] = pageErrorText
+	msg, err := p.page.update(p.page.shown, messages, send.Cause{}, tr)
+	if err != nil {
+		return
+	}
+	p.page.behind = true
+	_ = tr.send(msg, func(msg []byte) error { return p.conn.Send(WSTextMessage, msg) }) // the log has the error of the template
 }

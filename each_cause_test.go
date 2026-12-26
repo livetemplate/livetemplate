@@ -29,22 +29,6 @@ import (
 	"github.com/livetemplate/livetemplate/internal/session"
 )
 
-// phaseB chooses the lines of the table that Phase B of the plan M5b changes.
-// Phase B sets it to true, and then puts the new line in place of each
-// changesInPhaseB.
-const phaseB = false
-
-// changesInPhaseB is a line of the table that Phase B changes. "" is no line.
-func changesInPhaseB(today, plan string) string {
-	if today == plan {
-		panic("this line does not change: " + today)
-	}
-	if phaseB {
-		return plan
-	}
-	return today
-}
-
 // These texts are in the plan.
 const (
 	unknownActionText = "This action does not exist."
@@ -1045,13 +1029,13 @@ func eachCause() []cause {
 			other: []string{"push: text=heard"},
 			saved: []string{"stored=0 synced=0", "stored=0 synced=0", "stored=0 synced=0"},
 		}},
-		// Today each action ends "loading", also while the work still runs.
+		// The page says "loading" as long as the work runs.
 		{rule: "m7 r2", name: "action during an Async", over: "socket", before: load("async", "error"), do: onSocket(action("submit")), want: effects{
 			page:   generalError("no result"),
 			errors: "_general: no result",
 			this: []string{
-				changesInPhaseB(`reply to "submit" (n=7): loading=false`, `reply to "submit" (n=7):`),
-				changesInPhaseB("push (n=5): general=no result", "push (n=5): loading=false general=no result"),
+				`reply to "submit" (n=7):`,
+				"push (n=5): loading=false general=no result",
 			},
 			log: []string{"WARN Async apply failed error=no result"},
 		}},
@@ -1555,7 +1539,7 @@ func eachCause() []cause {
 		{rule: "r6", name: "push with an error in the template", over: "socket", before: showErrors, do: published("spoilPage"), want: effects{
 			page:   "count=1 stored=1 synced=1 text=bad loading=false",
 			errors: "_general: " + pageErrorText,
-			this:   []string{changesInPhaseB("", brokenPage)},
+			this:   []string{brokenPage},
 			saved:  []string{"stored=1 synced=1"},
 			log:    []string{"WARN sendUpdate failed during dispatched action action=spoilPage " + templateError},
 		}},
@@ -1564,7 +1548,7 @@ func eachCause() []cause {
 		{rule: "r6", name: "Async result", over: "socket", before: loading("async", ""), do: nothingMore, want: effects{
 			page:   "count=1 stored=1 synced=1 text=result loading=false" + shownErrors,
 			errors: errorList,
-			this:   []string{changesInPhaseB("push (n=5): count=1 stored=1 synced=1 text=result", "push (n=5): count=1 stored=1 synced=1 text=result loading=false")},
+			this:   []string{"push (n=5): count=1 stored=1 synced=1 text=result loading=false"},
 			other:  []string{"push: synced=1"},
 			saved:  []string{"stored=1 synced=1"},
 			log:    []string{logResultAsync, logResultPublish},
@@ -1572,13 +1556,13 @@ func eachCause() []cause {
 		{rule: "r5", name: "Async result with an error", over: "socket", before: loading("async", "error"), do: nothingMore, want: effects{
 			page:   firstValues + shownErrors + " general=no result",
 			errors: "_general: no result, " + errorList,
-			this:   []string{changesInPhaseB("push (n=5): general=no result", "push (n=5): loading=false general=no result")},
+			this:   []string{"push (n=5): loading=false general=no result"},
 			log:    []string{"WARN Async apply failed error=no result"},
 		}},
 		{rule: "r5", name: "Async result with a panic", over: "socket", before: loading("async", "panic"), do: nothingMore, want: effects{
 			page:   firstValues + shownErrors + " general=" + panicText,
 			errors: "_general: " + panicText + ", " + errorList,
-			this:   []string{changesInPhaseB("push (n=5): general="+panicText, "push (n=5): loading=false general="+panicText)},
+			this:   []string{"push (n=5): loading=false general=" + panicText},
 			log:    []string{logPanic + "Async"},
 		}},
 		// The page shows the error that the method gets.
@@ -1591,7 +1575,7 @@ func eachCause() []cause {
 		{rule: "r6", name: "Async result with an error in the template", over: "socket", before: loading("async", "spoil"), do: nothingMore, want: effects{
 			page:   "count=1 stored=1 synced=1 text=bad loading=false",
 			errors: "_general: " + pageErrorText,
-			this:   []string{changesInPhaseB("", brokenPage+" (n=5)")},
+			this:   []string{brokenPage + " (n=5)", "push: loading=false general=" + pageErrorText},
 			other:  []string{"push: synced=1"},
 			saved:  []string{"stored=1 synced=1"},
 			log:    []string{"WARN sendUpdate failed during Async completion " + templateError},
@@ -1612,7 +1596,7 @@ func eachCause() []cause {
 		{rule: "r6", name: "event of a stream with an error in the template", over: "socket", before: loading("stream", "spoil"), do: nothingMore, want: effects{
 			page:   "count=1 stored=1 synced=1 text=bad loading=false",
 			errors: "_general: " + pageErrorText,
-			this:   []string{changesInPhaseB("", brokenPage)},
+			this:   []string{brokenPage},
 			other:  []string{"push: synced=1"},
 			saved:  []string{"stored=1 synced=1"},
 			log:    []string{"WARN sendUpdate failed during Stream completion " + templateError},

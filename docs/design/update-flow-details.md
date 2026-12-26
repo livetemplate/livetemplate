@@ -952,7 +952,6 @@ An action that `Publish` or `TriggerAction` starts skips the message rules and r
 - One function runs an action of both transports (`run.go :: livePage.run`). But `connection.go :: socket.message` and `mount.go :: liveHandler.handleHTTP` each read the message, and they differ. HTTP adds the URL's query values to `data` (`send.MergeData`). A form post picks the clicked button from the form's empty fields (`resolveSubmitButton`). Only a WebSocket has a rate limit. A guard error that is `ErrNotFound` answers 404 on HTTP.
 - The client's rate limiter and the server's rate limit know nothing of each other. The form opens and gets the server's `_rate_limit` error.
 - `lvt:pending` is dispatched before the redaction runs, so a listener reads the raw value of a `data-lvt-redact` field in the event's `detail` (`const handleAction`).
-- A render that fails in a push is only logged. A render that fails for an action sends a refusal, and the page stays as it was.
 
 ### B. Connection
 

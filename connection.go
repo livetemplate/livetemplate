@@ -468,6 +468,7 @@ func (s *socket) sendFirstTree() bool {
 		return false
 	}
 
+	s.page.shown = s.connSt.state
 	s.h.dropHTTPPage(s.groupID) // from an earlier time without a socket
 	err = tr.send(responseBytes, func(msg []byte) error { return writeUpdateWebSocket(s.connection, msg) })
 	tr.finish()

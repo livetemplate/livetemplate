@@ -23,6 +23,11 @@ type Page struct {
 	pending  bool // an Async call still runs, see .lvt.Pending
 	behind   bool // the app has data that the browser does not show
 
+	// Only for the page of a WebSocket.
+	working int  // how many Async calls run
+	shown   any  // the state of the last update
+	told    bool // the browser knows that the template has an error, see deliver
+
 	copy  *treeNode // the tree that the browser shows; nil before the first update
 	title *string   // the title that the browser shows; nil if it never changes
 	tags  pageTags  // the attributes of <html> and <body> that the server gave

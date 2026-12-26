@@ -1534,6 +1534,25 @@ func writeRefusal(conn *session.Connection, action, field, text string, answers 
 	return err
 }
 
+// pageError is the message for an update that the template cannot make, if the update is no
+// reply. The client gives it to the app as the event lvt:error, and the page stays as it is.
+type pageError struct {
+	Type    string `json:"type"` // always "error"
+	Code    string `json:"code"` // always "render"
+	Message string `json:"message"`
+	Answers uint64 `json:"answers,omitempty"` // the action that caused the update
+}
+
+func writePageError(write func(int, []byte) error, answers uint64, tr *updateTrace) error {
+	b, err := jsonutil.API.Marshal(pageError{Type: "error", Code: "render", Message: pageErrorText, Answers: answers})
+	if err != nil {
+		return err
+	}
+	err = write(WSTextMessage, b)
+	tr.saysError(b, err)
+	return err
+}
+
 // writeUpdate answers an HTTP request of the client with the update msg, or with the
 // error of the page. It returns false when the browser misses an update that the server
 // already keeps.
@@ -2270,13 +2289,18 @@ func (h *liveHandler) sendPage(conn *session.Connection, write func(int, []byte)
 	tr := newTrace(h.config.Template, "websocket", "Push").on(conn.Serial)
 	defer tr.finish()
 	cause := send.Cause{Uploads: !page.behind}
+	page.pending = page.working > 0
 	msg, err := page.update(state, messages, cause, tr)
+	if err == nil {
+		page.shown = state
+	}
 	return deliver(conn, write, msg, err, cause, tr)
 }
 
-// deliver sends an update, or logs and answers the error of the page. write is Send or
-// Reply of the connection. The browser waits for a reply, so it gets a refusal when the
-// page has an error.
+// deliver sends an update, or tells the browser that the template has an error. write is
+// Send or Reply of the connection. A browser that waits for a reply gets a refusal. If no
+// action caused the error, the browser hears of it only one time, until an update works
+// again: a Stream can have many events in a second.
 func deliver(conn *session.Connection, write func(int, []byte) error, msg []byte, err error, cause send.Cause, tr *updateTrace) error {
 	if err != nil && cause.Reply != nil {
 		slog.Error("Template update execution failed",
@@ -2284,9 +2308,15 @@ func deliver(conn *session.Connection, write func(int, []byte) error, msg []byte
 			slog.Any("error", err))
 		return writeRefusal(conn, cause.Reply.Action, "_general", pageErrorText, cause.Answers, tr)
 	}
+	page, _ := conn.Page.(*Page)
 	if err != nil {
-		return err
+		if cause.Answers == 0 && page.told {
+			return err
+		}
+		page.told = page.told || cause.Answers == 0
+		return errors.Join(err, writePageError(write, cause.Answers, tr))
 	}
+	page.told = false
 	slog.Debug("sendUpdate",
 		slog.String("component", "live_handler"),
 		slog.Int("payload_bytes", len(msg)),
