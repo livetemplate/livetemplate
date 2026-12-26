@@ -102,7 +102,7 @@ type serverTab struct {
 func loadTab(t *testing.T, srv *httptest.Server, path string) *serverTab {
 	t.Helper()
 	h := srv.Config.Handler.(*liveHandler)
-	state, known, ok, err := h.loadFields(t.Context(), "g1", path, readByLive)
+	state, known, ok, err := h.loadFields(t.Context(), path, readByLive)
 	if !ok || err != nil {
 		t.Fatalf("no stored fields of %s: %v", path, err)
 	}
@@ -604,7 +604,7 @@ func TestStoredFields_FormsWithoutAPage(t *testing.T) {
 		h := srv.Config.Handler.(*liveHandler)
 		for range 200 {
 			store.Delete(t.Context(), "g1")
-			_, known, _, err := h.loadFields(t.Context(), "g1", "/page/save", readByOther)
+			_, known, _, err := h.loadFields(t.Context(), "/page/save", readByOther)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -637,7 +637,7 @@ func TestStoredFields_PageInTheMeantime(t *testing.T) {
 	withEachStore(t, func(t *testing.T, store SessionStore) {
 		srv := storedServer(t, store)
 		h := srv.Config.Handler.(*liveHandler)
-		_, known, ok, err := h.loadFields(t.Context(), "g1", "/page/save", readByOther)
+		_, known, ok, err := h.loadFields(t.Context(), "/page/save", readByOther)
 		if ok || err != nil {
 			t.Fatalf("an empty store has fields: %v", err)
 		}

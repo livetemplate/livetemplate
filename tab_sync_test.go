@@ -308,7 +308,7 @@ func TestTabSync_ChangeOfMountOverHTTP(t *testing.T) {
 	srv := newTabSyncServer(t, c)
 	a := openTab(t, srv, "/", "g1")
 	h := srv.Config.Handler.(*liveHandler)
-	_, known, _, _ := h.loadFields(t.Context(), "g1", "/", readByLive)
+	_, known, _, _ := h.loadFields(t.Context(), "/", readByLive)
 	mounts := c.mounts.Load()
 	h.beginTabSync(&connState{groupID: "g1", state: tabSyncState{Count: 5}, known: known}, "/", nil).persist(t.Context())
 	a.send(t, "setDraft", map[string]any{"draft": "x"})
@@ -548,7 +548,7 @@ func TestMergeSyncFields(t *testing.T) {
 	state := AsState(&merged{}).(persistableState)
 	current := merged{Count: 1, Tags: map[string]int{"old": 1}, Search: "bread", Draft: "mine"}
 
-	got, err := state.MergeSyncFields(current, rawFields(t, []byte(`{"Count":7,"Tags":{"new":2},"Search":"milk"}`)))
+	got, err := state.MergeFields(current, rawFields(t, []byte(`{"Count":7,"Tags":{"new":2},"Search":"milk"}`)), isSync)
 	if err != nil {
 		t.Fatalf("merge: %v", err)
 	}
@@ -560,7 +560,7 @@ func TestMergeSyncFields(t *testing.T) {
 		t.Errorf("the merge changed the state it started from: %+v", current)
 	}
 
-	got, err = state.MergeSyncFields(current, rawFields(t, []byte(`{"Count":7,"Tags":null}`)))
+	got, err = state.MergeFields(current, rawFields(t, []byte(`{"Count":7,"Tags":null}`)), isSync)
 	if err != nil {
 		t.Fatalf("merge of a null field: %v", err)
 	}
@@ -569,7 +569,7 @@ func TestMergeSyncFields(t *testing.T) {
 	}
 
 	for _, bad := range []interface{}{nil, (*merged)(nil), "not the state"} {
-		if _, err := state.MergeSyncFields(bad, rawFields(t, []byte(`{"Count":7}`))); err == nil {
+		if _, err := state.MergeFields(bad, rawFields(t, []byte(`{"Count":7}`)), isSync); err == nil {
 			t.Errorf("merge into %T returned no error", bad)
 		}
 	}
@@ -584,6 +584,8 @@ func TestTabSync_OldForm(t *testing.T) {
 		t.Fatal(err)
 	}
 	h := srv.Config.Handler.(*liveHandler)
-	enqueueSync(h.registry.GetByGroupExcept("g1", nil), "/")
+	enqueueSync(h.registry.GetByGroupExcept("g1", nil), "", "/")
 	assertTreeContains(t, a.next(t, "the sync"), "count-7", "the tab")
 }
+
+func isSync(f persistFieldInfo) bool { return f.sync }

@@ -245,7 +245,7 @@ func TestSave_AfterAFailedLoad(t *testing.T) {
 	sendForm(t, srv.URL, "setNote", "note", "x")
 	h := srv.Config.Handler.(*liveHandler)
 	store.old = []byte(nil)
-	_, known, ok, err := h.loadFields(t.Context(), "g1", "/", readByPage)
+	_, known, ok, err := h.loadFields(t.Context(), "/", readByPage)
 	if ok || err != nil {
 		t.Fatalf("%v %v", ok, err)
 	}

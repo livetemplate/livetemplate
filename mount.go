@@ -2,6 +2,7 @@ package livetemplate
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/base64"
@@ -287,6 +288,9 @@ type connState struct {
 	groupID      string                   // Session/group ID for this connection
 	uploadDir    string                   // Folder for the uploads of this connection, if UploadConfig.Dir is empty
 	connectKind  ConnectKind              // How the WebSocket connected (new connect or reconnect); zero on HTTP requests. A navigate re-mount reports it.
+	pageName     string                   // The pageID of the page. The tabs with the same one follow each other.
+	ownTab       string                   // The token of the page whose request this is, if its WebSocket is on a different server.
+	userID       string                   // Only with ownTab.
 	known        knownFields              // What this tab knows about its stored fields.
 	mountData    map[string]interface{}   // Query params of the latest connect or navigate Mount; a Remount reuses them.
 	streams      map[string]runningStream // Stream calls by key; touched only on the event loop.
@@ -531,6 +535,8 @@ func (h *liveHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-LiveTemplate-WebSocket", "enabled")
 	}
 
+	r, token, number := h.takePageToken(r)
+
 	// net/http removes the files that it writes for a large form, but not if the
 	// handler has a copy of the request, as behind http.StripPrefix. If middleware read
 	// the form before, its files belong to the app.
@@ -547,8 +553,8 @@ func (h *liveHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "WebSocket is disabled on this endpoint", http.StatusBadRequest)
 			return
 		}
-		h.handleWebSocket(w, r)
-	} else if err := calledInRequest("request", func() error { h.handleHTTP(w, r); return nil }); err != nil {
+		h.handleWebSocket(w, r, token)
+	} else if err := calledInRequest("request", func() error { h.handleHTTP(w, r, token, number); return nil }); err != nil {
 		// A fault of core. The body goes out in one piece at the end, so it is still missing.
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 	}
@@ -770,7 +776,172 @@ func startJSON(w http.ResponseWriter) {
 	w.Header().Set("Cache-Control", "no-store")
 }
 
-func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
+// pageRequest is an HTTP request for a page, or with an action of one.
+type pageRequest struct {
+	h               *liveHandler
+	w               http.ResponseWriter
+	r               *http.Request
+	token           pageToken // what r said about the page
+	userID, groupID string
+	connectReq      *http.Request          // for Context.ConnectRequest
+	query           map[string]interface{} // the parameters of the address
+	connSt          *connState             // after open
+}
+
+// open loads the stored fields and runs Mount. It returns false if it wrote the answer.
+func (q *pageRequest) open() bool {
+	// Get or create state for this session group
+	h, w, r, groupID := q.h, q.w, q.r, q.groupID
+	ctx := r.Context()
+	isNewSession := false
+	var typedState interface{}
+
+	// Each path has its own stored fields. An asset request (favicon.ico, manifest.json)
+	// that hits a catch-all handler is no page and gets none.
+	isAssetRequest := isKnownAssetExt(path.Ext(path.Clean(r.URL.Path)))
+	isPageLoad := r.Method == http.MethodGet && !isAssetRequest // also if the client asks for JSON
+	pageName, from, reader := h.pageName(r, q.token), "", readByOther
+	switch {
+	case isPageLoad || q.token.name != "":
+		reader = readByPage
+	case r.Method == http.MethodPost && wantsJSON(r):
+		reader = readByLive
+	case r.Method == http.MethodPost:
+		from = h.referringPage(r)
+	}
+
+	restored, known, ok, err := h.loadPage(ctx, groupID, pageName, from, reader)
+	if err != nil {
+		// A fresh page would write its empty fields over the stored ones.
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return false
+	} else if ok {
+		typedState = restored
+		slog.Debug("Using existing session group",
+			slog.String("component", "live_handler"),
+			slog.String("group_id", groupID))
+	} else {
+		// This path has no stored fields — start fresh
+		typedState, err = h.freshState(groupID, &known)
+		if err != nil {
+			http.Error(w, "Internal server error", http.StatusInternalServerError)
+			return false
+		}
+		if h.persistable != nil {
+			isNewSession = true
+			h.dropHTTPPage(groupID)
+			slog.Info("Created new session group",
+				slog.String("component", "live_handler"),
+				slog.String("group_id", groupID))
+		}
+	}
+
+	// Create connection state (messages are per-request)
+	connSt := &connState{
+		state:    typedState,
+		messages: make(map[string]string),
+		groupID:  groupID,
+		pageName: cmp.Or(known.own, pageName),
+		known:    known,
+	}
+	if isAssetRequest && r.Method == http.MethodGet {
+		connSt.pageName = ""
+	}
+	q.connSt = connSt
+
+	// Create lifecycle context with query params
+	connectKind := ConnectKindAction
+	switch {
+	case isPageLoad && q.token.name != "": // the client asks for the first tree of a page
+		connectKind = q.token.connectKind(ok)
+	case isPageLoad:
+		connectKind = ConnectKindInitialMount
+	}
+	lifecycleCtx := NewContext(ctx, "", q.query).withConnectRequest(q.connectReq)
+	lifecycleCtx.shared.inRequest = true
+	lifecycleCtx = lifecycleCtx.WithUserID(q.userID)
+	lifecycleCtx = lifecycleCtx.WithGroupID(groupID)
+	lifecycleCtx = lifecycleCtx.WithTopicSubscriber(h.topicSubscriberFor(nil, r))
+	lifecycleCtx = lifecycleCtx.WithFlashSetter(connSt)
+	lifecycleCtx = lifecycleCtx.WithSession(newLocalSession(h, groupID))
+	lifecycleCtx = lifecycleCtx.WithConnectKind(connectKind)
+
+	if isPageLoad {
+		// A page load's Mount can set cookies and redirect, as an HTTP
+		// action can. On a POST, Mount runs before the action, which has
+		// the response itself.
+		lifecycleCtx = h.withHTTP(lifecycleCtx, w, r)
+		// A fresh page load renders without the messages an earlier response
+		// parked, so they must not reach its WebSocket connect either.
+		h.pendingMessages.Delete(browserKey{groupID, q.userID})
+	}
+
+	// Read flash messages from cookie (set by POST redirect)
+	if flashCookie, err := r.Cookie("lvt-flash"); err == nil && flashCookie.Value != "" {
+		if flashValues, err := url.ParseQuery(flashCookie.Value); err == nil {
+			for key, values := range flashValues {
+				if len(values) > 0 {
+					connSt.setFlash(key, values[0], 0)
+				}
+			}
+			h.parkPendingFlash(browserKey{groupID, q.userID}, flashValues)
+		}
+		// Clear cookie immediately (one-time read)
+		http.SetCookie(w, &http.Cookie{
+			Name:   "lvt-flash",
+			Value:  "",
+			Path:   "/",
+			MaxAge: -1,
+		})
+	}
+
+	if isNewSession || !isAssetRequest {
+		newState, err := callMount(h.config.Controller, connSt.state, lifecycleCtx)
+		if err != nil {
+			notFound := isPageLoad && errors.Is(err, ErrNotFound)
+			if !notFound {
+				h.metrics.ErrorEncountered()
+			}
+			if !notFound && !isPanic(err) {
+				slog.Error("Mount failed",
+					slog.String("component", "live_handler"),
+					slog.Any("error", err))
+			}
+			switch {
+			case lifecycleCtx.didRedirect(): // the redirect is the response
+			case notFound:
+				h.notFound(w, r)
+			default:
+				http.Error(w, "Failed to initialize application state", http.StatusInternalServerError)
+			}
+			return false
+		}
+		connSt.state = newState
+		// Persist after Mount on GET/new-session only. On POST the action handler
+		// will persist after the action succeeds, avoiding a redundant Set.
+		if isPageLoad || isNewSession && !isAssetRequest {
+			h.saveFields(ctx, connSt)
+		}
+		// Drain ctx.Publish issued from Mount on the HTTP path. Per the spec,
+		// Publish in Mount is NOT a no-op (unlike Subscribe) — it is
+		// transport-agnostic and fans out to existing subscribers on every
+		// GET/POST (excludeConn nil: the HTTP responder is not a WS subscriber).
+		h.processTopicPublishes(nil, lifecycleCtx.pendingTopicPublishes())
+
+		if dropped := lifecycleCtx.pendingAsyncOps(); len(dropped) > 0 {
+			slog.Warn("Async() calls in Mount are ignored on HTTP requests (Async requires a WebSocket connection)",
+				slog.String("component", "live_handler"),
+				slog.Int("dropped", len(dropped)))
+		}
+		// Mount redirected: the response is written, so nothing renders.
+		if lifecycleCtx.didRedirect() {
+			return false
+		}
+	}
+	return true
+}
+
+func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request, token pageToken, number uint64) {
 	// Also for the page: a cache that keeps it must not give it to the client,
 	// which asks the same address for JSON.
 	w.Header().Add("Vary", "Accept")
@@ -806,22 +977,6 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 
 	setCookieIfNew(w, r, userID, groupID, h.config.CookieMaxAge)
 
-	// Get or create state for this session group
-	ctx := r.Context()
-	isNewSession := false
-	var typedState interface{}
-
-	// Each path has its own stored fields. An asset request (favicon.ico, manifest.json)
-	// that hits a catch-all handler is no page and gets none.
-	isAssetRequest := isKnownAssetExt(path.Ext(path.Clean(r.URL.Path)))
-	reader := readByOther
-	switch {
-	case r.Method == http.MethodGet && !isAssetRequest:
-		reader = readByPage
-	case r.Method == http.MethodPost && wantsJSON(r):
-		reader = readByLive
-	}
-
 	// A page load gives the browser a new page, so the next answer to a post has
 	// the full page too. A post can come and go while this request runs, or come
 	// before this function returns, so do it at both ends.
@@ -830,130 +985,22 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 		defer h.dropHTTPPage(groupID)
 	}
 
-	restored, known, ok, err := h.loadFields(ctx, groupID, r.URL.Path, reader)
-	if err != nil {
-		// A fresh page would write its empty fields over the stored ones.
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+	q := &pageRequest{
+		h: h, w: w, r: r, token: token, userID: userID, groupID: groupID,
+		connectReq: withoutBody(r), query: send.QueryParamsToData(r),
+	}
+	if token.id == "" || !wantsJSON(r) {
+		number = 0 // no answer can go over a WebSocket
+	}
+	// The page with the WebSocket has the data, so this request needs no Mount.
+	var own *session.Connection
+	if number != 0 {
+		own = h.connectionOf(token, userID, groupID)
+	}
+	if own == nil && !q.open() {
 		return
-	} else if ok {
-		typedState = restored
-		slog.Debug("Using existing session group",
-			slog.String("component", "live_handler"),
-			slog.String("group_id", groupID))
-	} else {
-		// This path has no stored fields — start fresh
-		typedState, err = h.freshState(groupID, &known)
-		if err != nil {
-			http.Error(w, "Internal server error", http.StatusInternalServerError)
-			return
-		}
-		if h.persistable != nil {
-			isNewSession = true
-			h.dropHTTPPage(groupID)
-			slog.Info("Created new session group",
-				slog.String("component", "live_handler"),
-				slog.String("group_id", groupID))
-		}
 	}
-
-	// Create connection state (messages are per-request)
-	connSt := &connState{
-		state:    typedState,
-		messages: make(map[string]string),
-		groupID:  groupID,
-		known:    known,
-	}
-
-	// Create lifecycle context with query params
-	queryData := send.QueryParamsToData(r)
-	connectKind := ConnectKindAction
-	if r.Method == http.MethodGet && !isAssetRequest {
-		connectKind = ConnectKindInitialMount
-	}
-	connectReq := withoutBody(r)
-	lifecycleCtx := NewContext(ctx, "", queryData).withConnectRequest(connectReq)
-	lifecycleCtx.shared.inRequest = true
-	lifecycleCtx = lifecycleCtx.WithUserID(userID)
-	lifecycleCtx = lifecycleCtx.WithGroupID(groupID)
-	lifecycleCtx = lifecycleCtx.WithTopicSubscriber(h.topicSubscriberFor(nil, r))
-	lifecycleCtx = lifecycleCtx.WithFlashSetter(connSt)
-	lifecycleCtx = lifecycleCtx.WithSession(newLocalSession(h, groupID))
-	lifecycleCtx = lifecycleCtx.WithConnectKind(connectKind)
-
-	if connectKind == ConnectKindInitialMount {
-		// A page load's Mount can set cookies and redirect, as an HTTP
-		// action can. On a POST, Mount runs before the action, which has
-		// the response itself.
-		lifecycleCtx = h.withHTTP(lifecycleCtx, w, r)
-		// A fresh page load renders without the messages an earlier response
-		// parked, so they must not reach its WebSocket connect either.
-		h.pendingMessages.Delete(browserKey{groupID, userID})
-	}
-
-	// Read flash messages from cookie (set by POST redirect)
-	if flashCookie, err := r.Cookie("lvt-flash"); err == nil && flashCookie.Value != "" {
-		if flashValues, err := url.ParseQuery(flashCookie.Value); err == nil {
-			for key, values := range flashValues {
-				if len(values) > 0 {
-					connSt.setFlash(key, values[0], 0)
-				}
-			}
-			h.parkPendingFlash(browserKey{groupID, userID}, flashValues)
-		}
-		// Clear cookie immediately (one-time read)
-		http.SetCookie(w, &http.Cookie{
-			Name:   "lvt-flash",
-			Value:  "",
-			Path:   "/",
-			MaxAge: -1,
-		})
-	}
-
-	isHTTPGet := connectKind == ConnectKindInitialMount
-	isPageRequest := !isAssetRequest
-	if isNewSession || isPageRequest {
-		newState, err := callMount(h.config.Controller, connSt.state, lifecycleCtx)
-		if err != nil {
-			notFound := isHTTPGet && errors.Is(err, ErrNotFound)
-			if !notFound {
-				h.metrics.ErrorEncountered()
-			}
-			if !notFound && !isPanic(err) {
-				slog.Error("Mount failed",
-					slog.String("component", "live_handler"),
-					slog.Any("error", err))
-			}
-			switch {
-			case lifecycleCtx.didRedirect(): // the redirect is the response
-			case notFound:
-				h.notFound(w, r)
-			default:
-				http.Error(w, "Failed to initialize application state", http.StatusInternalServerError)
-			}
-			return
-		}
-		connSt.state = newState
-		// Persist after Mount on GET/new-session only. On POST the action handler
-		// will persist after the action succeeds, avoiding a redundant Set.
-		if isHTTPGet || isNewSession && !isAssetRequest {
-			h.saveFields(ctx, connSt)
-		}
-		// Drain ctx.Publish issued from Mount on the HTTP path. Per the spec,
-		// Publish in Mount is NOT a no-op (unlike Subscribe) — it is
-		// transport-agnostic and fans out to existing subscribers on every
-		// GET/POST (excludeConn nil: the HTTP responder is not a WS subscriber).
-		h.processTopicPublishes(nil, lifecycleCtx.pendingTopicPublishes())
-
-		if dropped := lifecycleCtx.pendingAsyncOps(); len(dropped) > 0 {
-			slog.Warn("Async() calls in Mount are ignored on HTTP requests (Async requires a WebSocket connection)",
-				slog.String("component", "live_handler"),
-				slog.Int("dropped", len(dropped)))
-		}
-		// Mount redirected: the response is written, so nothing renders.
-		if lifecycleCtx.didRedirect() {
-			return
-		}
-	}
+	ctx, queryData, connectReq := r.Context(), q.query, q.connectReq
 
 	// Handle GET request
 	if r.Method == http.MethodGet {
@@ -961,17 +1008,17 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 			// JS client in HTTP mode: return initial tree as JSON
 			tr := newTrace(h.config.Template, "http", "First tree").onSession(groupID, r.URL.Path)
 			defer tr.finishLater()
-			msg, err := h.config.Template.NewPage().update(connSt.state, connSt.getMessages(), send.Cause{Reply: &ResponseMetadata{
+			msg, err := h.config.Template.NewPage().update(q.connSt.state, q.connSt.getMessages(), send.Cause{Reply: &ResponseMetadata{
 				Success:      true,
 				Capabilities: h.config.Capabilities,
 				Attributes:   h.config.Template.attributeCensus,
-			}}, tr)
+			}, Page: token.opened().String()}, tr)
 			writeUpdate(w, msg, err, tr)
 			return
 		}
 
 		// Browser: return initial HTML page
-		writePage(w, http.StatusOK, h.config.Template, connSt.state, connSt.getMessages(), nil)
+		writePage(w, http.StatusOK, h.config.Template, q.connSt.state, q.connSt.getMessages(), nil, q.connSt.pageName)
 		return
 	}
 
@@ -1070,7 +1117,7 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 	// runs, so an upload passes the action guard before any part is read.
 	// The action's name is in a part, so the guard sees "upload" here. The
 	// action itself passes the guard again, by its own name, before it runs.
-	var uploadDir string // for the files of this request, if UploadConfig.Dir is empty
+	folder := &uploadFolder{files: h.tempFileManager} // for the files of this request, if UploadConfig.Dir is empty
 	if strings.HasPrefix(ct, "multipart/form-data") && len(h.config.UploadConfigs) > 0 {
 		if err, redirected := h.guardUpload(w, r, connectReq, userID, groupID, "upload", nil); redirected {
 			return
@@ -1083,7 +1130,7 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		// A random name, and not the group ID: the browser can choose that text, and
 		// two requests of one group can run at the same time.
-		uploadDir = rand.Text()
+		folder.name = rand.Text()
 	}
 
 	// Byte-level progress: wrap the multipart body before any parsing so both the
@@ -1092,30 +1139,7 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 	// counter, so MultipartReader reads through it unaffected.
 	if strings.HasPrefix(ct, "multipart/form-data") && r.ContentLength > 0 && len(h.config.UploadConfigs) > 0 {
 		pr := upload.NewProgressReader(r.Body, r.ContentLength)
-		pr.OnProgress = func(bytesRead, total int64) {
-			conns := h.registry.GetByGroupExcept(groupID, nil)
-			if len(conns) == 0 {
-				return
-			}
-			pct := int(bytesRead * 100 / total)
-			progressMsg := &upload.UploadProgressMessage{
-				Type:       "upload_progress",
-				UploadName: "multipart",
-				Progress:   pct,
-				BytesRecv:  bytesRead,
-				BytesTotal: total,
-			}
-			progressBytes, err := upload.SerializeUploadProgressMessage(progressMsg)
-			if err != nil {
-				return
-			}
-			for _, conn := range conns {
-				if err := conn.Send(WSTextMessage, progressBytes); err != nil {
-					// Client may have disconnected — non-fatal for progress updates
-					continue
-				}
-			}
-		}
+		pr.OnProgress = func(bytesRead, total int64) { h.reportProgress(token, userID, groupID, bytesRead, total) }
 		r.Body = pr
 	}
 
@@ -1137,7 +1161,7 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 	var msg message
 	var refusedFile error
 	if streamingRequest {
-		defer removeUploadFolder(h.tempFileManager, uploadDir)
+		defer folder.endOfRequest()
 		streamCtx := NewContext(r.Context(), "", nil).withConnectRequest(connectReq)
 		streamCtx = streamCtx.WithUserID(userID)
 		streamCtx = streamCtx.WithGroupID(groupID)
@@ -1147,6 +1171,7 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 		streamCtx = streamCtx.WithSession(newLocalSession(h, groupID))
 
 		var values map[string][]string
+		var err error
 		values, refusedFile, err = upload.StreamMultipart(r,
 			func(field string) bool {
 				c, ok := h.config.UploadConfigs[field] // Mode is never resolved
@@ -1163,7 +1188,7 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 			// staged to disk rather than dropped (Direct/Preview carry no bytes
 			// here, so non-Volume parts are skipped inside stageVolumePart).
 			func(part *multipart.Part) error {
-				return h.stageVolumePart(part, uploadRegistry, uploadDir)
+				return h.stageVolumePart(part, uploadRegistry, folder.name)
 			},
 		)
 		if err != nil {
@@ -1174,7 +1199,7 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 		msg = send.BuildActionFromValues(values)
 		// Unconditional here (unlike the else branch's Content-Type guard) because
 		// streamingRequest already implies multipart/form-data.
-		h.applyFormAction(&msg, connSt.state)
+		h.applyFormAction(&msg, h.config.State.Inner())
 	} else if httpUploadCompleteAction != "" {
 		// WS-disabled upload completion (#448): the entries were already
 		// reconstructed above; dispatch the field's completion action. The body
@@ -1206,7 +1231,7 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 
 		// Only a form can have no action. In JSON, an empty name is an unknown action.
 		if isForm {
-			h.applyFormAction(&msg, connSt.state)
+			h.applyFormAction(&msg, h.config.State.Inner())
 		}
 
 		// Tier 1 file uploads: extract multipart files into the upload registry.
@@ -1221,7 +1246,8 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 						slog.String("component", "live_handler"),
 						slog.Any("error", tempErr))
 				} else {
-					defer removeUploadFolder(tempMgr, uploadDir)
+					folder.files = tempMgr
+					defer folder.endOfRequest()
 					for name := range h.config.UploadConfigs {
 						u := registry.GetUpload(name)
 						if u == nil {
@@ -1231,7 +1257,7 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 						if !ok {
 							continue
 						}
-						entries, err := upload.ParseMultipartUpload(r, name, upl.Config, uploadDir, tempMgr)
+						entries, err := upload.ParseMultipartUpload(r, name, upl.Config, folder.name, tempMgr)
 						if err != nil {
 							// No files for this field or parse error — not fatal
 							slog.Debug("Multipart upload parse",
@@ -1264,24 +1290,73 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	tr := newTrace(h.config.Template, "http", "").onSession(groupID, r.URL.Path).asks(msg, body, max(int(r.ContentLength), len(body)))
-
 	// Merge query params with form data (form data takes precedence)
 	msg.Data = send.MergeData(queryData, msg.Data)
-	msg.N = 0 // a request has only one answer, so the browser needs no number
+	newTurn := func(transport string, n uint64) *turn {
+		tr := newTrace(h.config.Template, transport, "")
+		if transport == "http" {
+			tr = tr.onSession(groupID, r.URL.Path)
+		}
+		tr = tr.asks(msg, body, max(int(r.ContentLength), len(body)))
+		t := &turn{cause: causeAction, ctx: r.Context(), msg: msg, errs: fileErrors(refusedFile, httpUploadCompleteErrs), tr: tr}
+		t.msg.N = n
+		if httpUploadCompleteAction != "" {
+			t.cause = causeUpload
+			tr.kind("m5")
+		} else {
+			tr.kind("m7")
+		}
+		return t
+	}
 
+	// The body can take minutes, so the page can have a WebSocket now, or none any more.
+	if number != 0 {
+		// The parser of a form stops before the end of the body. Only after the end does
+		// net/http see that the browser goes away.
+		if _, err := io.CopyN(io.Discard, r.Body, 64<<10); err != nil && err != io.EOF {
+			removeKeptUploads(uploadRegistry, false)
+			refuseBody(w, err)
+			return
+		}
+		for conn := h.connectionOf(token, userID, groupID); conn != nil; conn = h.connectionOf(token, userID, groupID) {
+			own = conn
+			p := &postedAction{
+				turn: newTurn("websocket", number), request: r, opened: connectReq, w: w,
+				uploads: uploadRegistry, folder: folder, ended: make(chan struct{}),
+			}
+			if p.run(conn) {
+				p.answer()
+				return
+			}
+			if r.Context().Err() != nil || conn.ClosedByApp.Load() {
+				break
+			}
+		}
+		// The browser is gone, or the app closed the page, for example because the user
+		// signed out in the meantime. Then the action must not run.
+		if own != nil && (r.Context().Err() != nil || own.ClosedByApp.Load()) {
+			removeKeptUploads(uploadRegistry, false)
+			http.Error(w, "The page is closed", http.StatusServiceUnavailable)
+			return
+		}
+	}
+	if q.connSt != nil {
+		if strings.HasPrefix(ct, "multipart/form-data") {
+			h.takeChanges(q.connSt) // of the actions that ran while the body arrived
+		}
+	} else if !q.open() {
+		removeKeptUploads(uploadRegistry, false)
+		return
+	}
+
+	if number != 0 { // the browser has a WebSocket, but not here
+		q.connSt.ownTab, q.connSt.userID = token.String(), userID
+	}
 	p := livePage{
-		connState: connSt, h: h, uploads: uploadRegistry,
+		connState: q.connSt, h: h, uploads: uploadRegistry,
 		userID: userID, path: r.URL.Path, opened: connectReq, request: r, w: w,
 	}
-	cause := causeAction
-	if httpUploadCompleteAction != "" {
-		cause = causeUpload
-		tr.kind("m5")
-	} else {
-		tr.kind("m7")
-	}
-	h.answerAction(&p, &turn{cause: cause, ctx: r.Context(), msg: msg, errs: fileErrors(refusedFile, httpUploadCompleteErrs), tr: tr})
+	h.answerAction(&p, newTurn("http", 0)) // a request has only one answer, so the browser needs no number
 }
 
 // fileErrors gives the errors of the files of a request, by field. The action runs also with
@@ -1331,7 +1406,8 @@ func (h *liveHandler) answerForm(p *livePage, panicked bool) {
 		if panicked {
 			status = http.StatusInternalServerError
 		}
-		if !writePage(p.w, status, h.config.Template, p.state, messages, p.uploads) {
+		// A form can have a different address than the page whose fields it used.
+		if !writePage(p.w, status, h.config.Template, p.state, messages, p.uploads, cmp.Or(p.known.id, p.pageName)) {
 			return
 		}
 		// The browser now shows this page, and not the last update.
@@ -1471,9 +1547,9 @@ func (h *liveHandler) dropHTTPPage(groupID string) {
 
 // writePage answers a request with the full page, or with an error if the page has
 // one. A browser that is gone is no error of the page.
-func writePage(w http.ResponseWriter, status int, tmpl *Template, state any, messages map[string]string, uploads uploadRegistry) bool {
+func writePage(w http.ResponseWriter, status int, tmpl *Template, state any, messages map[string]string, uploads uploadRegistry, pageName string) bool {
 	var page bytes.Buffer
-	if err := tmpl.execute(&page, state, messages, uploads); err != nil {
+	if err := tmpl.execute(&page, state, messages, uploads, pageName); err != nil {
 		renderFailed(w, err)
 		return false
 	}
@@ -1629,19 +1705,19 @@ type tabSync struct {
 	before []uint64            // the fields before the action, see fieldPrint; nil sends no sync
 }
 
-// beginTabSync records the sync fields of connSt's state before an action. A
+// beginTabSync records the fields of connSt's state before an action. A
 // WebSocket knows them from its last save. An HTTP request encodes them here, because
 // Mount can have changed them, and only a change of the action counts. It
-// leaves before nil when the state has none or no other tab can be listening: the
+// leaves before nil when no tab can follow: the state has no sync field, or the
 // session has no other local connection and no broadcaster reaches other
 // instances.
 func (h *liveHandler) beginTabSync(connSt *connState, path string, origin *session.Connection) tabSync {
 	ts := tabSync{h: h, connSt: connSt, path: path, origin: origin}
-	if h.persistable == nil || !h.persistable.HasSyncFields() {
+	if h.persistable == nil || !h.persistable.HasSyncFields() && connSt.ownTab == "" {
 		return ts
 	}
 	if _, remote := h.config.PubSubBroadcaster.(pubsub.GroupActionBroadcaster); remote ||
-		len(h.registry.GetByGroupExcept(connSt.groupID, origin)) > 0 {
+		h.persistable.HasSyncFields() && len(h.registry.GetByGroupExcept(connSt.groupID, origin)) > 0 {
 		ts.before = connSt.known.prints
 		if origin == nil || ts.before == nil {
 			if fields, err := h.encodeFields(connSt.groupID, connSt.state); err == nil {
@@ -1654,48 +1730,100 @@ func (h *liveHandler) beginTabSync(connSt *connState, path string, origin *sessi
 }
 
 // persist saves connSt's state after the action. If the action changed a sync field,
-// the session's other tabs on the same path get the reserved __sync__
-// action, so each takes the stored sync fields and re-runs Mount. A failed save
-// sends no sync: the store still holds the old fields, and a tab that took
+// the session's other tabs of the same page get the reserved __sync__
+// action, so each takes the stored sync fields and re-runs Mount. If the action came over
+// HTTP and its own tab is on a different server, this tab takes each field that changed. A
+// failed save sends no sync: the store still holds the old fields, and a tab that took
 // them could lose a newer value of its own.
 func (ts tabSync) persist(ctx context.Context) {
-	h, groupID := ts.h, ts.connSt.groupID
-	if !h.saveFields(ctx, ts.connSt) || ts.before == nil {
+	h, connSt := ts.h, ts.connSt
+	if !h.saveFields(ctx, connSt) || ts.before == nil {
 		return
 	}
-	changed := false
+	data := map[string]interface{}{}
+	var changed []string
 	for i, f := range h.persistable.PersistFields() {
-		changed = changed || f.sync && ts.before[i] != ts.connSt.known.prints[i]
+		if ts.before[i] == connSt.known.prints[i] {
+			continue
+		}
+		changed = append(changed, f.jsonName)
+		if f.sync {
+			data[syncPageKey], data[syncPathKey] = connSt.pageName, ts.path
+		}
 	}
-	if !changed {
+	if len(data) > 0 {
+		enqueueSync(h.registry.GetByGroupExcept(connSt.groupID, ts.origin), connSt.pageName, ts.path)
+	}
+	if len(changed) > 0 && connSt.ownTab != "" {
+		data[syncTabKey], data[syncUserKey], data[syncFieldsKey] = connSt.ownTab, connSt.userID, changed
+	}
+	if len(data) == 0 {
 		return
 	}
-
-	enqueueSync(h.registry.GetByGroupExcept(groupID, ts.origin), ts.path)
 	if gab, ok := h.config.PubSubBroadcaster.(pubsub.GroupActionBroadcaster); ok {
-		err := called(pubSubCall, func() error {
-			return gab.PublishGroupAction(groupID, actionSync, map[string]interface{}{syncPathKey: ts.path})
-		})
-		logFailed(slog.LevelWarn, "Failed to publish tab sync to PubSub", err, slog.String("group_id", groupID))
+		err := called(pubSubCall, func() error { return gab.PublishGroupAction(connSt.groupID, actionSync, data) })
+		logFailed(slog.LevelWarn, "Failed to publish tab sync to PubSub", err, slog.String("group_id", connSt.groupID))
 	}
 }
 
-// syncPathKey is the data key that carries the URL path of the tab that
-// changed, so only tabs on the same path follow it.
-const syncPathKey = "path"
+// The data of a tab sync says which page changed, so only its tabs follow. A server
+// before the page names reads and sends only the path. The other three are for the tab
+// whose request changed the fields: its page token and its user, and the names of the fields.
+const (
+	syncPageKey   = "page"
+	syncPathKey   = "path"
+	syncTabKey    = "tab"
+	syncUserKey   = "user"
+	syncFieldsKey = "fields"
+)
 
-// enqueueSync queues the reserved __sync__ action on the connections whose
-// page is on path. The path also keeps another handler that shares the
-// session and the broadcaster from following a change that is not its own.
-func enqueueSync(conns []*session.Connection, path string) {
+// syncTabs takes the tab sync of a different server.
+func (h *liveHandler) syncTabs(conns []*session.Connection, groupID string, data map[string]interface{}) {
+	text := func(key string) string { v, _ := data[key].(string); return v }
+	if tab := text(syncTabKey); tab != "" {
+		token := parsePageToken(tab, h.config.Template.name)
+		if own := h.connectionOf(token, text(syncUserKey), groupID); own != nil {
+			conns = slices.DeleteFunc(slices.Clone(conns), func(c *session.Connection) bool { return c == own })
+			req := &session.DispatchRequest{Action: actionSync, Data: map[string]interface{}{syncFieldsKey: data[syncFieldsKey]}}
+			if !own.TryEnqueueDispatch(req) { // no other sync has the same fields, so it cannot merge
+				go own.EnqueueDispatchWait(context.Background(), req)
+			}
+		}
+	}
+	if page, path := text(syncPageKey), text(syncPathKey); page != "" || path != "" {
+		enqueueSync(conns, page, path)
+	}
+}
+
+// syncedFields gives the names of the fields that a tab takes beside those with sync.
+func syncedFields(data map[string]interface{}) []string {
+	switch fields := data[syncFieldsKey].(type) {
+	case []string:
+		return fields
+	case []interface{}: // from JSON
+		names := make([]string, 0, len(fields))
+		for _, f := range fields {
+			if name, ok := f.(string); ok {
+				names = append(names, name)
+			}
+		}
+		return names
+	}
+	return nil
+}
+
+// enqueueSync queues the reserved __sync__ action on the connections of the page. Its name
+// also keeps another handler that shares the session and the broadcaster from following a
+// change that is not its own.
+func enqueueSync(conns []*session.Connection, page, path string) {
 	for _, conn := range conns {
-		if connectPath(conn) == path {
+		if conn.PageName == page || page == "" && connectPath(conn) == path {
 			enqueueTopicAction(conn, &session.DispatchRequest{Action: actionSync})
 		}
 	}
 }
 
-// connectPath is the URL path a connection's page was served from.
+// connectPath is the URL path of a connection. The page can have a different one.
 func connectPath(conn *session.Connection) string {
 	if conn.Request == nil || conn.Request.URL == nil {
 		return ""
@@ -1704,18 +1832,31 @@ func connectPath(conn *session.Connection) string {
 }
 
 // syncFromStore replaces the sync fields of connSt's state with the session's
-// stored ones. It reports false when the store holds nothing to take.
-func (h *liveHandler) syncFromStore(connSt *connState) bool {
+// stored ones, and also the fields with the given names. It reports false when the store
+// holds nothing to take.
+func (h *liveHandler) syncFromStore(connSt *connState, names ...string) bool {
+	found, err := h.takeFromStore(connSt, func(_ int, f persistFieldInfo, _ uint64) bool { return f.sync || slices.Contains(names, f.jsonName) })
+	if err == nil && !found && h.persistable != nil {
+		slog.Warn("Tab sync found no stored persist fields; instances that share a broadcaster must share a SessionStore",
+			slog.String("component", "live_handler"),
+			slog.String("group_id", connSt.groupID))
+	}
+	return found
+}
+
+// takeFromStore replaces the fields of connSt's state that take accepts with the stored
+// ones. take gets the place of the field and the print of its stored value, which is 0 if
+// the store has none. found is false when the store holds nothing to take.
+func (h *liveHandler) takeFromStore(connSt *connState, take func(i int, f persistFieldInfo, stored uint64) bool) (found bool, err error) {
 	if h.persistable == nil {
-		return false
+		return false, nil
 	}
 	known := connSt.known
 	stored, err := h.getStored(context.Background(), connSt.groupID, known.id, false)
 	if err != nil {
-		return false
+		return false, err
 	}
 	var merged any
-	var none bool
 	err = called("UnmarshalJSON", func() error {
 		v, err := asValue(stored, connSt.groupID)
 		if err != nil {
@@ -1725,30 +1866,36 @@ func (h *liveHandler) syncFromStore(connSt *connState) bool {
 		if v.id == "" {
 			page = v.storedPage // an older version wrote it, and the sync says that it is this page
 		}
-		if none = page.fields == nil; none {
+		if found = page.fields != nil; !found {
 			return nil
 		}
 		raw, err := h.pageFields(&v, page)
 		if err != nil {
 			return err
 		}
-		known.know(page, raw, h.persistable.PersistFields(), func(f persistFieldInfo) bool { return f.sync })
-		merged, err = h.persistable.MergeSyncFields(connSt.state, raw)
+		fields := h.persistable.PersistFields()
+		taken := make(map[int]bool, len(fields))
+		for i, f := range fields {
+			var print uint64
+			if value, ok := raw[f.jsonName]; ok {
+				print = fieldPrint(value)
+			}
+			taken[f.index] = take(i, f, print)
+		}
+		isTaken := func(f persistFieldInfo) bool { return taken[f.index] }
+		known.know(page, raw, fields, isTaken)
+		merged, err = h.persistable.MergeFields(connSt.state, raw, isTaken)
 		return err
 	})
 	if err != nil {
-		logFailed(slog.LevelError, "Failed to merge sync fields", err,
+		logFailed(slog.LevelError, "Failed to merge stored fields", err,
 			slog.String("group_id", connSt.groupID))
-		return false
+		return false, err
 	}
-	if none {
-		slog.Warn("Tab sync found no stored persist fields; instances that share a broadcaster must share a SessionStore",
-			slog.String("component", "live_handler"),
-			slog.String("group_id", connSt.groupID))
-		return false
+	if found {
+		connSt.state, connSt.known = merged, known
 	}
-	connSt.state, connSt.known = merged, known
-	return true
+	return found, nil
 }
 
 // processTopicPublishes drains pending ctx.Publish requests to topic
@@ -2243,8 +2390,7 @@ func (h *liveHandler) handleGroupActionMessage(msg *pubsub.GroupActionMessage) e
 	}
 
 	if msg.Action == actionSync {
-		path, _ := msg.Data[syncPathKey].(string)
-		enqueueSync(connections, path)
+		h.syncTabs(connections, msg.GroupID, msg.Data)
 		return nil
 	}
 

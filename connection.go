@@ -44,6 +44,7 @@ const hijackerHint = "the http.ResponseWriter does not implement http.Hijacker, 
 type socket struct {
 	h               *liveHandler
 	r               *http.Request // the upgrade request
+	token           pageToken     // what r said about the page
 	userID, groupID string
 
 	conn           WSConn
@@ -51,6 +52,7 @@ type socket struct {
 	connSt         *connState
 	page           *Page
 	uploadRegistry uploadRegistry
+	folders        []*uploadFolder // of the actions that came over HTTP, see postedAction
 	live           livePage
 	limit          *messageLimit      // nil without a limit
 	messages       chan wsReadMessage // from read to loop
@@ -62,14 +64,14 @@ type socket struct {
 	undo []func() // what close must do, in the sequence of open
 }
 
-func (h *liveHandler) handleWebSocket(w http.ResponseWriter, r *http.Request) {
+func (h *liveHandler) handleWebSocket(w http.ResponseWriter, r *http.Request, token pageToken) {
 	if !h.enter() {
 		http.Error(w, "Service is shutting down", http.StatusServiceUnavailable)
 		return
 	}
 	defer h.shutdownWg.Done()
 
-	s := &socket{h: h, r: r}
+	s := &socket{h: h, r: r, token: token}
 	defer s.close()
 	_ = calledInRequest("connection", func() error {
 		if s.open(w) {
@@ -97,11 +99,14 @@ func (s *socket) open(w http.ResponseWriter) bool {
 	if !s.accept(w) || !s.upgrade(w) || !s.acquireSlot() {
 		return false
 	}
-	typedState, known, isReconnect, ok := s.loadState()
+	pageName := s.h.pageName(s.r, s.token)
+	typedState, known, restored, ok := s.loadState(pageName)
 	if !ok {
 		return false
 	}
-	uploadDir := s.register(typedState)
+	connectKind := s.token.connectKind(restored)
+	s.token = s.token.opened()
+	uploadDir := s.register(typedState, pageName)
 	// Shutdown closes the connections in the registry. It did not see this one if it
 	// looked before register, for example while the upgrade was slow.
 	if s.h.isShutdown.Load() {
@@ -122,11 +127,9 @@ func (s *socket) open(w http.ResponseWriter) bool {
 		messages:    make(map[string]string),
 		groupID:     s.groupID,
 		uploadDir:   uploadDir,
-		connectKind: ConnectKindNewConnect,
+		connectKind: connectKind,
+		pageName:    pageName,
 		known:       known,
-	}
-	if isReconnect {
-		s.connSt.connectKind = ConnectKindReconnect
 	}
 	s.h.takePendingMessages(browserKey{s.groupID, s.userID}, s.connSt)
 	s.live = s.h.livePage(s.connSt, s.uploadRegistry, s.connection, s.r)
@@ -252,18 +255,22 @@ func (s *socket) acquireSlot() bool {
 	return true
 }
 
-// loadState gives the data that the page starts from. isReconnect is true if
-// the path has stored fields in this session group.
-func (s *socket) loadState() (typedState interface{}, known knownFields, isReconnect, ok bool) {
+// loadState gives the data that the page starts from. restored is true if the page has
+// stored fields in this session group.
+func (s *socket) loadState(pageName string) (typedState interface{}, known knownFields, restored, ok bool) {
 	// Get or create state for this session group.
 	// If persist fields exist, try to restore them from SessionStore.
 	// Otherwise, always start with a fresh clone (ephemeral).
-	restored, known, ok, err := s.h.loadFields(s.r.Context(), s.groupID, s.r.URL.Path, readByLive)
+	reader := readByLive
+	if s.token.name != "" {
+		reader = readByPage
+	}
+	typedState, known, ok, err := s.h.loadPage(s.r.Context(), s.groupID, pageName, "", reader)
 	if err != nil { // a fresh page would write its empty fields over the stored ones
 		return nil, known, false, false
 	}
 	if ok {
-		return restored, known, true, true
+		return typedState, known, true, true
 	}
 	typedState, err = s.h.freshState(s.groupID, &known)
 	if err != nil {
@@ -283,7 +290,7 @@ func (s *socket) loadState() (typedState interface{}, known knownFields, isRecon
 
 // register makes the connection known to the handler, with a page and a folder
 // for its uploads.
-func (s *socket) register(typedState interface{}) (uploadDir string) {
+func (s *socket) register(typedState interface{}, pageName string) (uploadDir string) {
 	// Initialize upload registry for this connection
 	s.uploadRegistry = s.h.newUploadRegistry()
 	s.page = s.h.config.Template.NewPage()
@@ -303,7 +310,10 @@ func (s *socket) register(typedState interface{}) (uploadDir string) {
 		State:   typedState, // typed state for peer-fan-out
 		Uploads: s.uploadRegistry,
 		Request: upgrade,
-		Serial:  lastConnection.Add(1),
+
+		PageName: pageName,
+		PageID:   s.token.id,
+		Serial:   lastConnection.Add(1),
 	}
 
 	s.h.registry.Register(connection, s.h.config.wsBufferSize)
@@ -336,6 +346,9 @@ func (s *socket) register(typedState interface{}) (uploadDir string) {
 	s.atClose(func() {
 		removeKeptUploads(s.uploadRegistry, true)
 		removeUploadFolder(s.h.tempFileManager, uploadDir)
+		for _, f := range s.folders {
+			removeUploadFolder(f.files, f.name)
+		}
 	})
 	slog.Debug("Registered connection",
 		slog.String("component", "live_handler"),
@@ -459,7 +472,7 @@ func (s *socket) sendFirstTree() bool {
 		Errors:       s.connSt.getErrorsOnly(),
 		Capabilities: s.h.config.Capabilities,
 		Attributes:   s.h.config.Template.attributeCensus,
-	}}, tr)
+	}, Page: s.token.String()}, tr)
 	if err != nil {
 		tr.finish()
 		slog.Error("Failed to generate initial tree",
@@ -639,6 +652,12 @@ func (s *socket) loop() {
 			}
 
 		case req := <-s.connection.DispatchChan:
+			if p, ok := req.Posted.(*postedAction); ok {
+				if !s.posted(p) {
+					return
+				}
+				continue
+			}
 			s.survives(func() { s.fromServer(req) })
 		}
 	}
@@ -768,7 +787,7 @@ func (s *socket) fromServer(req *session.DispatchRequest) {
 	case req.Action == actionRemount:
 		t.cause, t.msg.Data = causeRemount, s.connSt.mountData
 	case req.Action == actionSync:
-		t.cause, t.msg.Data = causeSync, s.connSt.mountData
+		t.cause, t.msg.Data, t.fields = causeSync, s.connSt.mountData, syncedFields(req.Data)
 	}
 	s.live.turn(&t)
 }

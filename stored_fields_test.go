@@ -243,7 +243,7 @@ func TestStoredFields_FormOfAMap(t *testing.T) {
 		wantPage(t, openPage(t, srv.URL), "saved-10 note-y tags-3 text-")
 
 		// The same for a tab that follows a sync: it takes only the sync fields.
-		state, known, _, _ := h.loadFields(t.Context(), "g1", "/", readByLive)
+		state, known, _, _ := h.loadFields(t.Context(), "/", readByLive)
 		connSt := &connState{groupID: "g1", state: state, known: known}
 		sendForm(t, srv.URL, "setTags", "tags", "d")
 		if !h.syncFromStore(connSt) || !h.saveFields(t.Context(), connSt) {
@@ -568,7 +568,7 @@ func TestStoredFields_UnusedValueStays(t *testing.T) {
 	}
 
 	connSt := &connState{groupID: "g1", state: storedState{Saved: 10}}
-	_, connSt.known, _, _ = h.loadFields(t.Context(), "g1", "/", readByLive)
+	_, connSt.known, _, _ = h.loadFields(t.Context(), "/", readByLive)
 	connSt.known.used = time.Now().Add(-storedIsFresh)
 	sendForm(t, srv.URL, "save", "n", "5") // a different tab
 	before = store.sets.Load()
@@ -635,7 +635,7 @@ func TestStoredFields_BrowserLeaves(t *testing.T) {
 		sendForm(t, srv.URL+path, "setNote", "note", path)
 	}
 	h := srv.Config.Handler.(*liveHandler)
-	state, known, _, _ := h.loadFields(t.Context(), "g1", "/b", readByLive)
+	state, known, _, _ := h.loadFields(t.Context(), "/b", readByLive)
 	next := state.(storedState)
 	next.Saved = 5
 	gone, leave := context.WithCancel(t.Context())

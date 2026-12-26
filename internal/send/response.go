@@ -23,6 +23,7 @@ type Cause struct {
 	Reset   []string          // the fields of [UpdateResponse.Reset]
 	Uploads bool              // see [UpdateResponse.Uploads]
 	Order   uint64            // see [UpdateResponse.Order]
+	Page    string            // see [UpdateResponse.Page]
 }
 
 // UpdateResponse is the form of a message to the client. [Encode] writes its
@@ -54,6 +55,10 @@ type UpdateResponse struct {
 	// one after the other, and each has a higher number than the one before. They can
 	// arrive in a different sequence.
 	Order uint64 `json:"order,omitempty"`
+	// Page is the name and the id of the page, "<name>.<id>". It is only in the first
+	// message, and only if the browser gave a name. The browser sends it back when it
+	// connects again and with each request over HTTP.
+	Page string `json:"page,omitempty"`
 	// Number is the number of the update, only with WithInspect. The client
 	// sends it back with what it did.
 	Number uint64 `json:"number,omitempty"`

@@ -152,7 +152,7 @@ type persistableState interface {
 	EncodePersistFields(state interface{}) (*encodedFields, error)
 	InjectPersistFields(raw map[string]json.RawMessage) (interface{}, error)
 	HasSyncFields() bool
-	MergeSyncFields(state interface{}, raw map[string]json.RawMessage) (interface{}, error)
+	MergeFields(state interface{}, raw map[string]json.RawMessage, take func(persistFieldInfo) bool) (interface{}, error)
 }
 
 // jsonState is the generic wrapper implementing State with JSON serialization.
@@ -256,29 +256,28 @@ func (s *jsonState[T]) HasSyncFields() bool {
 // Returns the state as a value type (not pointer).
 func (s *jsonState[T]) InjectPersistFields(raw map[string]json.RawMessage) (interface{}, error) {
 	var zero T
-	return s.applyFields(zero, raw, false)
+	return s.applyFields(zero, raw, func(persistFieldInfo) bool { return true })
 }
 
-// MergeSyncFields returns a copy of state with its lvt:"persist,sync" fields
+// MergeFields returns a copy of state with the persist fields that take accepts
 // replaced from raw. A field that raw does not hold, and every other field,
 // keeps the value it has in state.
-func (s *jsonState[T]) MergeSyncFields(state interface{}, raw map[string]json.RawMessage) (interface{}, error) {
+func (s *jsonState[T]) MergeFields(state interface{}, raw map[string]json.RawMessage, take func(persistFieldInfo) bool) (interface{}, error) {
 	current, ok := state.(T)
 	if p, isPtr := state.(*T); isPtr && p != nil {
 		current, ok = *p, true
 	}
 	if !ok {
-		return nil, fmt.Errorf("failed to merge sync fields: state is %T", state)
+		return nil, fmt.Errorf("failed to merge stored fields: state is %T", state)
 	}
-	return s.applyFields(current, raw, true)
+	return s.applyFields(current, raw, take)
 }
 
-// applyFields replaces the persist-tagged fields of state from raw, or with
-// syncOnly just those tagged lvt:"persist,sync".
-func (s *jsonState[T]) applyFields(state T, raw map[string]json.RawMessage, syncOnly bool) (interface{}, error) {
+// applyFields replaces the persist-tagged fields of state that take accepts from raw.
+func (s *jsonState[T]) applyFields(state T, raw map[string]json.RawMessage, take func(persistFieldInfo) bool) (interface{}, error) {
 	rv := reflect.ValueOf(&state).Elem()
 	for _, f := range s.persistFields {
-		if syncOnly && !f.sync {
+		if !take(f) {
 			continue
 		}
 		fieldData, ok := raw[f.jsonName]

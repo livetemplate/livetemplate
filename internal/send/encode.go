@@ -45,6 +45,10 @@ func Encode(tree *build.TreeNode, cause Cause, outside Outside, number uint64) (
 		s.WriteRaw(`,"order":`)
 		s.WriteUint64(cause.Order)
 	}
+	if cause.Page != "" {
+		s.WriteRaw(`,"page":`)
+		s.WriteString(cause.Page)
+	}
 	if number != 0 {
 		s.WriteRaw(`,"number":`)
 		s.WriteUint64(number)

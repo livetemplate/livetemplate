@@ -1,0 +1,175 @@
+package livetemplate
+
+import (
+	"crypto/rand"
+	"encoding/base64"
+	"maps"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+)
+
+const (
+	pageParam  = "lvt-page"   // in the address of a WebSocket and of a request for JSON
+	pageHeader = "X-Lvt-Page" // in a POST
+
+	// numberHeader has the number of an action in a POST. The client sends it only while
+	// its WebSocket is open. It says: answer on my WebSocket.
+	numberHeader = "X-Lvt-N"
+
+	pageRandomSize = 22
+)
+
+// pageToken says which page of which browser sent a request. Its text is "<name>" or
+// "<name>.<id>". Core writes the name into the page, and the id into the first message.
+// The browser sends back what it got last.
+//
+// Nothing of it is a secret, and core trusts nothing of it. A name opens only stored
+// fields of the same session group, and an id only finds a page of the same user.
+type pageToken struct {
+	name string // the pageID of the path of the page, or "" if the request gave none
+	id   string // random, and "" before the first message
+}
+
+func (t pageToken) String() string {
+	if t.id == "" {
+		return t.name
+	}
+	return t.name + "." + t.id
+}
+
+// parsePageToken returns an empty token for a text that core did not make for this handler.
+func parsePageToken(text, handler string) pageToken {
+	if len(text) < pageIDSize || !isBase64URL(text[:pageIDSize]) || text[:handlerIDSize] != hashName(handler, handlerIDSize) {
+		return pageToken{}
+	}
+	t := pageToken{name: strings.Clone(text[:pageIDSize])} // the text can be a part of a long address
+	if rest := text[pageIDSize:]; rest != "" {
+		id, ok := strings.CutPrefix(rest, ".")
+		if !ok {
+			return pageToken{}
+		}
+		if len(id) == pageRandomSize && isBase64URL(id) {
+			t.id = strings.Clone(id)
+		}
+	}
+	return t
+}
+
+func isBase64URL(s string) bool {
+	return !strings.ContainsFunc(s, func(c rune) bool {
+		return (c < 'a' || c > 'z') && (c < 'A' || c > 'Z') && (c < '0' || c > '9') && c != '-' && c != '_'
+	})
+}
+
+// opened returns the token of a page that gets its first message. A page that connects
+// again keeps its id.
+func (t pageToken) opened() pageToken {
+	if t.name != "" && t.id == "" {
+		b := make([]byte, 16)
+		_, _ = rand.Read(b) // it never returns an error
+		t.id = base64.RawURLEncoding.EncodeToString(b)
+	}
+	return t
+}
+
+// connectKind says if the page had a connection before. restored says that it has stored
+// fields: without a name, this is all that core knows.
+func (t pageToken) connectKind(restored bool) ConnectKind {
+	if t.id != "" || t.name == "" && restored {
+		return ConnectKindReconnect
+	}
+	return ConnectKindNewConnect
+}
+
+// takePageToken reads what a request says about its page, and returns the request without
+// it. So no code of the app sees it, also not in the address. number is 0 if the browser
+// wants the answer in the request itself.
+func (h *liveHandler) takePageToken(r *http.Request) (_ *http.Request, token pageToken, number uint64) {
+	hasHeader := r.Header[pageHeader] != nil || r.Header[numberHeader] != nil
+	hasParam := strings.Contains(r.URL.RawQuery, pageParam+"=")
+	if !hasHeader && !hasParam {
+		return r, token, 0
+	}
+	text := ""
+	if r.Method == http.MethodPost {
+		// Only in a POST, because fetch sends the header again when it follows a redirect.
+		text = r.Header.Get(pageHeader)
+		number, _ = strconv.ParseUint(r.Header.Get(numberHeader), 10, 64)
+	}
+	r = r.WithContext(r.Context()) // a copy
+	if hasHeader {
+		r.Header = maps.Clone(r.Header)
+		delete(r.Header, pageHeader)
+		delete(r.Header, numberHeader)
+	}
+	if hasParam {
+		query, value := cutParam(r.URL.RawQuery, pageParam)
+		// A page load is a new page, also with an old address.
+		if r.Method == http.MethodGet && (WSIsUpgrade(r) || wantsJSON(r)) {
+			text = value
+		}
+		r.RequestURI = withQuery(r.RequestURI, r.URL.RawQuery, query)
+		address := *r.URL
+		address.RawQuery = query
+		r.URL = &address
+	}
+	return r, parsePageToken(text, h.config.Template.name), number
+}
+
+// cutParam takes a parameter out of a query and returns its first value. The other
+// parameters stay as the browser sent them.
+func cutParam(query, name string) (rest, value string) {
+	var kept []string
+	found := false
+	for part := range strings.SplitSeq(query, "&") {
+		v, ok := strings.CutPrefix(part, name+"=")
+		if !ok {
+			kept = append(kept, part)
+		} else if !found {
+			value, found = v, true
+		}
+	}
+	return strings.Join(kept, "&"), value
+}
+
+func withQuery(uri, old, query string) string {
+	before, ok := strings.CutSuffix(uri, "?"+old)
+	if !ok || query == "" {
+		return before
+	}
+	return before + "?" + query
+}
+
+// pageName returns the name of the page of a request: the one that the browser sent, or
+// else the one of the path.
+func (h *liveHandler) pageName(r *http.Request, token pageToken) string {
+	if token.name != "" {
+		return token.name
+	}
+	return pageID(h.config.Template.name, r.URL.Path)
+}
+
+// referringPage returns the name of the page with the form that made this request, or "".
+// Only a browser without JavaScript needs it. The browser sees the path before
+// http.StripPrefix, so what StripPrefix takes off here comes off there too.
+func (h *liveHandler) referringPage(r *http.Request) string {
+	from, err := url.Parse(r.Referer())
+	if err != nil || from.Host == "" || !strings.EqualFold(from.Host, r.Host) {
+		return ""
+	}
+	sent, _, _ := strings.Cut(r.RequestURI, "?")
+	if sent, err = url.PathUnescape(sent); err != nil {
+		return ""
+	}
+	prefix, ok := strings.CutSuffix(sent, r.URL.Path)
+	if !ok {
+		return ""
+	}
+	path, ok := strings.CutPrefix(from.Path, prefix)
+	if !ok {
+		return ""
+	}
+	return pageID(h.config.Template.name, path)
+}

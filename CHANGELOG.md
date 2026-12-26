@@ -65,6 +65,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`{{.lvt.Pending}}` is true while at least one `Async` of the page runs.** Before, it was true only in the update of its own action, so a second click ended "Loading" too early.
 - **Middleware does not see the panics of an action.** Core now stops them, and writes each one to the server log with its stack. If a tool of yours reports panics from HTTP requests, let it read the log line `Recovered from a panic`. `panic(http.ErrAbortHandler)` in an HTTP request works as before.
 
+- **`ctx.IsReconnect()` is true only if an open page connects again.** Before, it was also true on the first WebSocket after a page load, if the state has `lvt:"persist"` fields. Now this one has `ctx.IsNewConnect()`, so an app can tell a new page from a page that lost the network. If your `OnConnect` uses `IsReconnect` to see that stored fields exist, look at the fields. A page with an older client works as before.
+- **`ctx.IsInitialMount()` is true one time for each page load.** A page without a WebSocket asks for its data with a second request, and `Mount` counted the page two times. This request now has `ctx.IsNewConnect()`. If `Mount` sets a field without `lvt:"persist"` only under `IsInitialMount`, set it under `IsNewConnect` too.
+
 ### Added
 
 - **An update can use everything that `html/template` can.** `html/template` now runs each update too. A template with `{{break}}`, `{{continue}}`, or a range over a number, a channel or an iterator sent the full page each time, and now sends only the changes.
@@ -126,6 +129,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`errors` is always an object in a message.** It was `null` in the first message and in some others, so `Object.keys(event.detail.errors)` could fail.
 
 - **`Close` of a `RedisBroadcaster` stops a start that waits.** If Redis accepted the connection and then gave no answer, `Handle` waited, also after `Close`.
+
+- **A form with a file uses the data of its open page.** If a page has a WebSocket, the client sends a form with a file over HTTP. The action then ran on a new page, so fields without a tag were empty. The next click also wrote the old stored fields over the change of the action. Now the action runs on the page of the WebSocket, and its update comes there. It needs the client release that sends `X-Lvt-Page`. The changes for an app:
+  - `Mount` does not run for such an action. While the file still arrives, other actions of the page run, and the action with the file then sees their changes.
+  - The answer over HTTP has the status 204 and no body. After `ctx.Redirect`, it is the redirect as before.
+  - A temporary file stays until the WebSocket of its page closes, and not only until the end of the request.
+  - `Async` and `Stream` work in such an action.
+  - If the WebSocket is on a different server than the request, the action runs on a new page, as before. With a `PubSubBroadcaster`, the open page now takes the stored fields that the action changed.
+- **The WebSocket and a form use the stored fields of their own page.** If the WebSocket has a different address than the page, for example with the option `wsUrl`, it used the page that the browser opened last. So two tabs with different pages could mix their fields, and tab sync went to all of them. Now the HTML has a name for the page in `data-lvt-page`, and the client sends it. For a form without JavaScript, core uses the `Referer`.
+- **The progress of an upload closes no tab.** Core sent it to each tab of the session. If a tab was too slow to read all messages, core closed its connection. Now only the tab with the upload gets the progress. If its queue is half full, core leaves out the message.
 
 ### Changed
 

@@ -103,7 +103,7 @@ func TestRangeMapKeysSorted(t *testing.T) {
 	mixed := map[interface{}]int{"9": 1, 10: 2, "a": 3, 2: 4, true: 5}
 	firstPage := func(m any) string {
 		var page strings.Builder
-		if err := tmpl.Write(&page, dataOf(map[string]any{"M": m})); err != nil {
+		if err := tmpl.Write(&page, dataOf(map[string]any{"M": m}), ""); err != nil {
 			t.Fatal(err)
 		}
 		_, list, _ := strings.Cut(page.String(), "<p>")

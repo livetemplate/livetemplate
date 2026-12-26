@@ -2,6 +2,7 @@ package livetemplate
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
@@ -35,13 +36,14 @@ const (
 	othersKey = `"lvt:others":[`
 	markKey   = `"lvt:page":"`
 
-	pageIDSize  = 30
-	stampSize   = 16
-	numberSize  = 10
-	nameSize    = pageIDSize + stampSize + 1         // page, stamp, L if a page load made it
-	headerSize  = nameSize + numberSize              // and the size of the fields
-	markSize    = nameSize + numberSize + numberSize // and the time, and the size of the others
-	othersSpace = len(othersKey) + 2
+	pageIDSize    = 30
+	handlerIDSize = 8 // the first part of a pageID
+	stampSize     = 16
+	numberSize    = 10
+	nameSize      = pageIDSize + stampSize + 1         // page, stamp, L if a page load made it
+	headerSize    = nameSize + numberSize              // and the size of the fields
+	markSize      = nameSize + numberSize + numberSize // and the time, and the size of the others
+	othersSpace   = len(othersKey) + 2
 )
 
 const (
@@ -74,10 +76,12 @@ func pageID(handler, urlPath string) string {
 	if urlPath == "." {
 		urlPath = "/"
 	}
-	return hashName(handler, 8) + hashName(urlPath, 22)
+	return hashName(handler, handlerIDSize) + hashName(urlPath, pageIDSize-handlerIDSize)
 }
 
-func sameHandler(a, b string) bool { return a != "" && b != "" && a[:8] == b[:8] }
+func sameHandler(a, b string) bool {
+	return a != "" && b != "" && a[:handlerIDSize] == b[:handlerIDSize]
+}
 
 func hashName(name string, size int) string {
 	sum := sha256.Sum256([]byte(name))
@@ -503,8 +507,8 @@ func (k *knownFields) saved(p storedPage, fields *encodedFields, now time.Time) 
 type storeReader uint8
 
 const (
-	readByPage  storeReader = iota // a page load: its address is the page
-	readByLive                     // the client: its address is the page, if no option changes it
+	readByPage  storeReader = iota // a page load, or a request with the name of its page
+	readByLive                     // a client that gives no name: its address is the page, if no option changes it
 	readByOther                    // a form of a browser without JavaScript, or a file of the page
 )
 
@@ -546,20 +550,26 @@ func (k *knownFields) findPage(v *storedValue) {
 	}
 }
 
-// loadFields makes a state from the stored fields. ok is false if there are none, and then
-// the caller starts with a fresh state. After an error, nobody knows if there are some, and
-// nothing may replace them.
-func (h *liveHandler) loadFields(ctx context.Context, groupID, urlPath string, by storeReader) (state any, known knownFields, ok bool, err error) {
+// loadPage makes a state from the stored fields of the page own. ok is false if there are
+// none, and then the caller starts with a fresh state. After an error, nobody knows if there
+// are some, and nothing may replace them. If the browser loaded the page from, it is the one
+// instead of own: a form can have a different address than its page.
+func (h *liveHandler) loadPage(ctx context.Context, groupID, own, from string, by storeReader) (state any, known knownFields, ok bool, err error) {
 	if h.persistable == nil {
 		return nil, known, false, nil
 	}
-	known.own = pageID(h.config.Template.name, urlPath)
+	known.own = own
 	known.loaded = by == readByPage
-	stored, err := h.getStored(ctx, groupID, known.own, false)
+	stored, err := h.getStored(ctx, groupID, cmp.Or(from, own), false) // it has the headers of the others
 	if err != nil {
 		return nil, known, false, err
 	}
 	v, parseErr := asValue(stored, groupID)
+	if from != "" {
+		if page, _ := v.find(from); page.loaded && page.hasFields() {
+			known.own = from
+		}
+	}
 	page, id, ok := v.choose(known.own, by)
 	known.id = id
 	if page.unread {
@@ -607,7 +617,7 @@ func (h *liveHandler) loadFields(ctx context.Context, groupID, urlPath string, b
 	return state, known, true, nil
 }
 
-// freshState makes the state of a page for which loadFields found no fields. If the store has
+// freshState makes the state of a page for which loadPage found no fields. If the store has
 // some after all, for example because one read failed, a save then keeps those that the page
 // did not change.
 func (h *liveHandler) freshState(groupID string, known *knownFields) (any, error) {

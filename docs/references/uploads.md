@@ -44,12 +44,12 @@ removes it:
 
 | The file came with | Core removes it |
 |---|---|
-| The WebSocket | When this connection closes |
-| A form post over HTTP | At the end of the request |
+| The WebSocket, or a form post of a page with a WebSocket | When the WebSocket of the page closes |
+| A form post of a page without a WebSocket | At the end of the request |
 
-An action over HTTP must not store `entry.TempPath` for a later action. It must also not
-give the path to a goroutine, `ctx.Publish` or `TriggerAction`, because they can run after
-the end of the request.
+A page can lose its WebSocket at any time, and a server cannot use the folder of a different
+server. So do not store `entry.TempPath` for a later action. Do not give it to a
+goroutine, `ctx.Publish` or `TriggerAction`, because they can run after core removed the file.
 
 Core removes the whole folder of the file. If your app writes other files beside
 `entry.TempPath`, move them too.

@@ -745,25 +745,13 @@ Two rules cover the gap:
    ```
 
 **Prefer the `state.InProgress()` check in the recipe above over
-`ctx.IsReconnect()`.** The state-predicate check covers both fresh
-connects and reconnects without needing to disambiguate them, and
-sidesteps the subtle helper semantics described below.
+`ctx.IsReconnect()`.** The check covers the first connection of a page and
+each later one.
 
-`ctx.IsReconnect()` has non-obvious semantics worth knowing if you do
-reach for it directly: it returns `true` whenever any persisted state
-was restored, **including the normal initial-HTTP-GET → WS flow** — not
-only post-blip reconnects. (The framework persists state at the end of
-the HTTP-path `Mount` and restores it when the WS opens, so the first
-WS `OnConnect` after a fresh page load also sees `IsReconnect() == true`.)
-This behavior requires at least one `lvt:"persist"` field on the state
-struct; states with no persist fields always produce
-`IsReconnect()==false` because there is nothing to restore. Pairing with
-`ctx.IsNewConnect()` only distinguishes "brand-new WS session with no
-persisted history at all" from "any persisted state was restored" — it
-does **not** separate "first WS after page load" from "WS resumed after
-a blip," since both have persisted state and so both produce
-`IsReconnect()==true, IsNewConnect()==false`. See the [Controller
-Pattern reference](controller-pattern.md) for the full semantics.
+`ctx.IsReconnect()` is true only if an open page connects again. After a
+reload, the page is new and `ctx.IsNewConnect()` is true, but the job of the
+page before can still run. The [`OnConnect`
+reference](controller-pattern.md#onconnect) has the full rules.
 
 ### When the contract is not enough
 

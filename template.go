@@ -1210,15 +1210,16 @@ func (t *Template) compile(components, page []parse.Source, funcs template.FuncM
 // writes nothing. messages can have field errors, and flash messages with the
 // prefix "_flash:".
 func (t *Template) Execute(wr io.Writer, data interface{}, messages ...map[string]string) error {
-	return t.execute(wr, data, optional(messages), nil)
+	return t.execute(wr, data, optional(messages), nil, "")
 }
 
-// execute is Execute for a browser that can have uploads.
-func (t *Template) execute(wr io.Writer, state any, messages map[string]string, uploads uploadRegistry) error {
+// execute is Execute for a browser that can have uploads. pageName goes into the wrapper,
+// see pageToken.
+func (t *Template) execute(wr io.Writer, state any, messages map[string]string, uploads uploadRegistry, pageName string) error {
 	m := t.metrics.Load()
 	start := m.Now()
 	var page bytes.Buffer
-	if err := t.program.Write(&page, t.data(state, messages, uploads, false)); err != nil {
+	if err := t.program.Write(&page, t.data(state, messages, uploads, false), pageName); err != nil {
 		m.ErrorEncountered()
 		return err
 	}

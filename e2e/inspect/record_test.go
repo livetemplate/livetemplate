@@ -157,14 +157,19 @@ func TestRecordExample(t *testing.T) {
 	}
 }
 
-var updateNumber = regexp.MustCompile(`"number":\d+}$`)
+var (
+	updateNumber = regexp.MustCompile(`"number":\d+}$`)
+	pageID       = regexp.MustCompile(`,"page":"[\w.-]+"`)
+)
 
 // numbered gives the messages of an update the number n. The process counts all
-// updates, so without this the recording depends on the tests before it.
+// updates, so without this the recording depends on the tests before it. It also takes out
+// the page id, which is random, and which an older client does not get.
 func numbered(frames []exampleapp.Frame, n int) []exampleapp.Frame {
 	for i, f := range frames {
 		if f.Dir == "to browser" {
 			frames[i].Data = updateNumber.ReplaceAll(f.Data, fmt.Appendf(nil, `"number":%d}`, n))
+			frames[i].Data = pageID.ReplaceAll(frames[i].Data, nil)
 			frames[i].Size = len(frames[i].Data)
 		}
 	}

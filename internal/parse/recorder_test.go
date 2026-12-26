@@ -186,7 +186,7 @@ func TestDepthLimit(t *testing.T) {
 			for _, depth := range []int{max - 1, max, max + 1, max + 2} {
 				d := nested(depth)
 				_, first := p.first(io.Discard, dataOf(d))
-				write := p.Write(io.Discard, dataOf(d))
+				write := p.Write(io.Discard, dataOf(d), "")
 				_, update := p.Update(dataOf(d), false)
 				if (first == nil) != (update == nil) || (write == nil) != (update == nil) {
 					t.Errorf("%s, depth %d of %d: page %v, page without a tree %v, update %v", page, depth, max, first, write, update)
@@ -212,7 +212,7 @@ func TestDepthLimitInText(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for name, err := range map[string]error{"page": p.Write(io.Discard, context.NewData(endless, nil)), "update": func() error { _, err := p.Update(dataOf(endless), false); return err }()} {
+		for name, err := range map[string]error{"page": p.Write(io.Discard, context.NewData(endless, nil), ""), "update": func() error { _, err := p.Update(dataOf(endless), false); return err }()} {
 			if err == nil || !strings.Contains(err.Error(), "exceeded maximum template depth") {
 				t.Errorf("%s, %s: %v", page, name, err)
 			}
@@ -258,7 +258,7 @@ func TestErrorsLeaveNothing(t *testing.T) {
 					t.Errorf("tree %q, want %q", html, want)
 				}
 				var page bytes.Buffer
-				if err := p.Write(&page, dataOf(good)); err != nil || page.String() != want+"</div>" {
+				if err := p.Write(&page, dataOf(good), ""); err != nil || page.String() != want+"</div>" {
 					t.Errorf("page %q, %v", page.String(), err)
 				}
 			}

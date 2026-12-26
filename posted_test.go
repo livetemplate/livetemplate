@@ -1,0 +1,807 @@
+package livetemplate
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"mime/multipart"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/livetemplate/livetemplate/internal/session"
+	"github.com/livetemplate/livetemplate/internal/upload"
+	"github.com/livetemplate/livetemplate/pubsub"
+	"github.com/redis/go-redis/v9"
+)
+
+type fileState struct {
+	Note   string `lvt:"persist"`
+	Kept   string `lvt:"persist"`
+	Synced string `lvt:"persist,sync"`
+	Count  int
+	Text   string
+}
+
+const filePage = `<p>{{printf "note-%s" .Note}}</p><p>{{printf "kept-%s" .Kept}}</p><p>{{printf "synced-%s" .Synced}}</p><p>{{printf "count-%d" .Count}}</p><p>{{.Text}}</p>` +
+	`<ul>{{range .lvt.Uploads "doc"}}<li>{{.ClientName}} {{.Error}}</li>{{end}}</ul>`
+
+// fileController has a method for each way in which an action can end.
+type fileController struct {
+	runs    atomic.Int32
+	inside  chan string // a method or OnUpload says here that it waits
+	release chan struct{}
+	paths   chan string
+}
+
+func newFileController() *fileController {
+	return &fileController{inside: make(chan string, 10), release: make(chan struct{}), paths: make(chan string, 10)}
+}
+
+func (c *fileController) wait(what string) {
+	c.inside <- what
+	<-c.release
+}
+
+func (c *fileController) Set(s fileState, ctx *Context) (fileState, error) {
+	s.Note, s.Kept = ctx.GetString("note"), ctx.GetString("kept")
+	return s, nil
+}
+
+func (c *fileController) SetNote(s fileState, ctx *Context) (fileState, error) {
+	s.Note = ctx.GetString("note")
+	return s, nil
+}
+
+func (c *fileController) SetSynced(s fileState, _ *Context) (fileState, error) {
+	s.Synced = "yes"
+	return s, nil
+}
+
+func (c *fileController) Inc(s fileState, _ *Context) (fileState, error) {
+	s.Count++
+	return s, nil
+}
+
+// Save is the action of the form with the file.
+func (c *fileController) Save(s fileState, ctx *Context) (fileState, error) {
+	c.runs.Add(1)
+	for _, e := range ctx.GetCompletedUploads("doc") {
+		s.Text += fmt.Sprintf("%s after [%s] at %d", e.ClientName, s.Note, s.Count)
+		if e.TempPath != "" {
+			c.paths <- e.TempPath
+		}
+	}
+	s.Note += "-file"
+	return s, nil
+}
+
+func (c *fileController) Slow(s fileState, ctx *Context) (fileState, error) {
+	c.wait("the method")
+	return c.Save(s, ctx)
+}
+
+func (c *fileController) Leave(s fileState, ctx *Context) (fileState, error) {
+	s, _ = c.Save(s, ctx)
+	return s, ctx.Redirect("/next", http.StatusSeeOther)
+}
+
+func (c *fileController) Boom(fileState, *Context) (fileState, error) {
+	c.runs.Add(1)
+	panic("boom")
+}
+
+func (c *fileController) Abort(fileState, *Context) (fileState, error) {
+	c.runs.Add(1)
+	panic(http.ErrAbortHandler)
+}
+
+// SignOut closes the pages of the user, as an app does.
+func (c *fileController) SignOut(s fileState, ctx *Context) (fileState, error) {
+	c.wait("the sign-out")
+	return s, nil
+}
+
+func (c *fileController) OnUpload(p *UploadPart, _ *Context) error {
+	if p.Filename == "slow.txt" {
+		c.wait("OnUpload")
+	}
+	_, err := io.Copy(io.Discard, p)
+	return err
+}
+
+type fileServer struct {
+	*httptest.Server
+	c *fileController
+	h LiveHandler
+}
+
+func newFileServer(t *testing.T, opts ...Option) *fileServer {
+	t.Helper()
+	t.Chdir(t.TempDir()) // for .uploads
+	c := newFileController()
+	srv, _, h := setupTopicServerH(t, c, AsState(&fileState{}), filePage,
+		append([]Option{WithAuthenticator(headerGroupAuth{}), WithUpload("doc", UploadConfig{MaxFileSize: 100_000})}, opts...)...)
+	return &fileServer{srv, c, h}
+}
+
+func (s *fileServer) open(t *testing.T) (*browserPage, *tab) {
+	t.Helper()
+	p := loadPageOf(t, s.Server, "/", "g1")
+	return p, p.connect(t, "/")
+}
+
+func fileForm(action, file string, size int) (body []byte, contentType string) {
+	var b bytes.Buffer
+	w := multipart.NewWriter(&b)
+	_ = w.WriteField("lvt-action", action)
+	f, _ := w.CreateFormFile("doc", file)
+	_, _ = f.Write(bytes.Repeat([]byte("x"), size))
+	_ = w.Close()
+	return b.Bytes(), w.FormDataContentType()
+}
+
+// answered is the answer to a request. status is 0 if there is none.
+type answered struct {
+	status int
+	body   string
+	header http.Header
+}
+
+// sendFile posts a form with a file, as the client does. With n, the client has a WebSocket.
+func (p *browserPage) sendFile(ctx context.Context, body io.Reader, contentType string, n int) answered {
+	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, p.srv.URL+"/", body)
+	req.Header = http.Header{"X-Group": {p.group}, "Accept": {"application/json"}, "Content-Type": {contentType}, pageHeader: {p.token}}
+	if n > 0 {
+		req.Header.Set(numberHeader, fmt.Sprint(n))
+	}
+	client := http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	res, err := client.Do(req)
+	if err != nil {
+		return answered{body: err.Error()}
+	}
+	defer func() { _ = res.Body.Close() }()
+	data, _ := io.ReadAll(res.Body)
+	return answered{res.StatusCode, string(data), res.Header}
+}
+
+func (p *browserPage) saveFile(action string, n int) answered {
+	body, contentType := fileForm(action, "a.txt", 5)
+	return p.sendFile(context.Background(), bytes.NewReader(body), contentType, n)
+}
+
+func wantStatus(t *testing.T, what string, got answered, want int) {
+	t.Helper()
+	if got.status != want {
+		t.Errorf("%s: status %d, want %d: %s", what, got.status, want, got.body)
+	}
+}
+
+func asText(message map[string]any) string {
+	data, _ := json.Marshal(message)
+	return string(data)
+}
+
+func wantIn(t *testing.T, what, got string, want ...string) {
+	t.Helper()
+	for _, w := range want {
+		if !strings.Contains(got, w) {
+			t.Errorf("%s: %s has no %q", what, got, w)
+		}
+	}
+}
+
+// update gives the next message that is no progress.
+func (tb *tab) update(t *testing.T) map[string]any {
+	t.Helper()
+	for {
+		if m := tb.next(t, "an update"); m["type"] != "upload_progress" {
+			return m
+		}
+	}
+}
+
+func (s *fileServer) html(t *testing.T) string {
+	t.Helper()
+	p := &browserPage{srv: s.Server, group: "g1"}
+	_, html := p.do(t, http.MethodGet, "/", nil, http.Header{"Accept": {"text/html"}})
+	return html
+}
+
+func receive[T any](t *testing.T, what string, c <-chan T) (v T) {
+	t.Helper()
+	select {
+	case v = <-c:
+	case <-time.After(10 * time.Second):
+		t.Fatalf("%s does not come", what)
+	}
+	return v
+}
+
+// The WebSocket does not write its old data over the change of a form with a file.
+func TestM5FileBesideSocket(t *testing.T) {
+	s := newFileServer(t)
+	p, ws := s.open(t)
+	ws.do(t, "set", "note", "one")
+	wantStatus(t, "the file", p.saveFile("save", 5), http.StatusNoContent)
+	update := ws.update(t)
+	if update["answers"] != 5.0 {
+		t.Errorf("the update answers %v, want 5", update["answers"])
+	}
+	wantIn(t, "the update", asText(update), "note-one-file", "a.txt after [one]")
+	wantIn(t, "the store", s.html(t), "note-one-file")
+
+	// The browser shows the value, so the next click knows it and can empty it.
+	ws.do(t, "setNote", "note", "")
+	if html := s.html(t); !strings.Contains(html, "<p>note-</p>") {
+		t.Errorf("the emptied field is not empty: %s", html)
+	}
+}
+
+// The answer to a form with a file has the data of the page, also the ones without a tag.
+func TestM5FileBesideSocketPage(t *testing.T) {
+	s := newFileServer(t)
+	p, ws := s.open(t)
+	ws.do(t, "inc", "", nil)
+	for want := 1; want <= 2; want++ {
+		wantStatus(t, "the file", p.saveFile("save", want), http.StatusNoContent)
+		update := asText(ws.update(t))
+		wantIn(t, "the update", update, fmt.Sprintf("at %d", want))
+		if strings.Contains(update, "count-0") {
+			t.Errorf("the update has the count of a new page: %s", update)
+		}
+		ws.do(t, "inc", "", nil)
+	}
+	ws.send(t, "__full__", nil)
+	wantIn(t, "the full page", asText(ws.update(t)), "count-3", "at 1", "at 2")
+
+	// The same without a WebSocket: the request has its own page, as in core v0.39.12.
+	old := p.saveFile("save", 0)
+	wantStatus(t, "a file without a number", old, http.StatusOK)
+	wantIn(t, "its answer", old.body, "count-0", `"a.txt"`)
+}
+
+// The files of the last request stay on the page until the browser chooses new ones.
+func TestPostedFileOnThePage(t *testing.T) {
+	s := newFileServer(t)
+	p, ws := s.open(t)
+	p.saveFile("save", 1)
+	wantIn(t, "the update", asText(ws.update(t)), "a.txt")
+	full := func() string {
+		ws.send(t, "__full__", nil)
+		return asText(ws.update(t))
+	}
+	ws.do(t, "inc", "", nil)
+	wantIn(t, "the page after a click", full(), `"a.txt"`)
+
+	body, contentType := fileForm("save", "large.txt", 100_001)
+	wantStatus(t, "a refused file", p.sendFile(t.Context(), bytes.NewReader(body), contentType, 2), http.StatusNoContent)
+	ws.update(t)
+	if got := full(); strings.Contains(got, `"a.txt"`) || !strings.Contains(got, "large.txt") || !strings.Contains(got, "exceeds") {
+		t.Errorf("the page after a refused file: %s", got)
+	}
+
+	if err := ws.ws.WriteJSON(map[string]any{"action": "upload_start", "upload_name": "doc",
+		"files": []map[string]any{{"name": "larger.txt", "type": "text/plain", "size": 200_000}}}); err != nil {
+		t.Fatal(err)
+	}
+	ws.update(t)
+	ws.update(t)
+	if got := full(); strings.Contains(got, `"large.txt"`) || !strings.Contains(got, `"larger.txt"`) {
+		t.Errorf("the page after a new choice: %s", got)
+	}
+}
+
+// slowBody sends the start of a body, and the rest after a signal.
+type slowBody struct {
+	rest  *bytes.Reader
+	start int
+	wait  chan struct{}
+
+	broken error // in place of the rest
+}
+
+func (b *slowBody) Read(p []byte) (int, error) {
+	if b.start > 0 {
+		n, err := b.rest.Read(p[:min(len(p), b.start)])
+		b.start -= n
+		return n, err
+	}
+	<-b.wait
+	if b.broken != nil {
+		return 0, b.broken
+	}
+	if b.rest.Len() == 0 {
+		time.Sleep(20 * time.Millisecond) // the last chunk, which is empty, comes on its own
+	}
+	return b.rest.Read(p)
+}
+
+// While a body or OnUpload waits, the other actions of the page run. The action of the form
+// then sees what they did.
+func TestClickDuringUpload(t *testing.T) {
+	for _, mode := range []UploadMode{UploadModeVolume, UploadModeProxied} {
+		for _, hasSocket := range []bool{true, false} {
+			t.Run(fmt.Sprintf("%v, WebSocket %v", mode, hasSocket), func(t *testing.T) {
+				s := newFileServer(t, WithUpload("doc", UploadConfig{Mode: mode}))
+				p := loadPageOf(t, s.Server, "/", "g1")
+				var ws *tab
+				number := 0
+				if hasSocket {
+					ws, number = p.connect(t, "/"), 9
+				}
+				click := func(note string) {
+					t.Helper()
+					if hasSocket {
+						ws.do(t, "setNote", "note", note)
+					} else {
+						p.post(t, "/", "setNote", "note", note)
+					}
+				}
+				click("before")
+
+				for i, waitsIn := range []string{"the body", "OnUpload"} {
+					if waitsIn == "OnUpload" && mode != UploadModeProxied {
+						continue
+					}
+					name := map[string]string{"the body": "a.txt", "OnUpload": "slow.txt"}[waitsIn]
+					data, contentType := fileForm("save", name, 5000)
+					body := &slowBody{rest: bytes.NewReader(data), start: len(data), wait: make(chan struct{})}
+					if waitsIn == "the body" {
+						body.start = 200
+					}
+					done := make(chan answered, 1)
+					go func() { done <- p.sendFile(context.Background(), body, contentType, number) }()
+					if waitsIn == "OnUpload" {
+						receive(t, waitsIn, s.c.inside)
+					} else {
+						time.Sleep(50 * time.Millisecond) // the server has the start of the body
+					}
+					note := fmt.Sprint("click", i)
+					click(note)
+					if waitsIn == "OnUpload" {
+						s.c.release <- struct{}{}
+					}
+					close(body.wait)
+
+					got := receive(t, "the answer", done)
+					update := got.body
+					if hasSocket {
+						wantStatus(t, waitsIn, got, http.StatusNoContent)
+						update = asText(ws.update(t))
+					} else {
+						wantStatus(t, waitsIn, got, http.StatusOK)
+					}
+					wantIn(t, waitsIn, update, fmt.Sprintf("%s after [%s]", name, note), note+"-file")
+					wantIn(t, "the store", s.html(t), note+"-file")
+				}
+			})
+		}
+	}
+}
+
+// The method runs one time or never, and each request gets an answer.
+func TestFileActionEnds(t *testing.T) {
+	type world struct {
+		*fileServer
+		p    *browserPage
+		ws   *tab
+		body *slowBody
+		ct   string
+		done chan answered
+	}
+	start := func(t *testing.T, action string) *world {
+		s := newFileServer(t)
+		p, ws := s.open(t)
+		data, contentType := fileForm(action, "a.txt", 5000)
+		return &world{s, p, ws, &slowBody{rest: bytes.NewReader(data), start: 200, wait: make(chan struct{})}, contentType, make(chan answered, 1)}
+	}
+	post := func(w *world, ctx context.Context) {
+		go func() { w.done <- w.p.sendFile(ctx, w.body, w.ct, 3) }()
+	}
+	// closed waits until the server knows that the WebSocket is gone.
+	closed := func(t *testing.T, w *world) {
+		t.Helper()
+		_ = w.ws.ws.Close()
+		for range 1000 {
+			if w.h.(*liveHandler).registry.Count() == 0 {
+				return
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+		t.Fatal("the connection does not close")
+	}
+	runs := func(t *testing.T, w *world, want int32) {
+		t.Helper()
+		if got := w.c.runs.Load(); got != want {
+			t.Errorf("the method ran %d times, want %d", got, want)
+		}
+	}
+	// queued makes the loop busy, and waits until the file waits in its queue.
+	queued := func(t *testing.T, w *world, ctx context.Context) {
+		t.Helper()
+		w.ws.send(t, "signOut", nil)
+		receive(t, "the busy method", w.c.inside)
+		close(w.body.wait)
+		post(w, ctx)
+		conn := w.h.(*liveHandler).registry.GetByGroup("g1")[0]
+		for range 1000 {
+			if len(conn.DispatchChan) > 0 {
+				return
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+		t.Fatal("the action does not wait in the queue")
+	}
+
+	t.Run("the WebSocket closes before the body ends", func(t *testing.T) {
+		w := start(t, "save")
+		w.ws.do(t, "setNote", "note", "x")
+		post(w, t.Context())
+		time.Sleep(50 * time.Millisecond)
+		closed(t, w)
+		close(w.body.wait)
+		got := receive(t, "the answer", w.done)
+		wantStatus(t, "the file", got, http.StatusOK)
+		wantIn(t, "the answer", got.body, "note-x-file")
+		runs(t, w, 1)
+	})
+
+	t.Run("the WebSocket closes while the action waits", func(t *testing.T) {
+		w := start(t, "save")
+		queued(t, w, t.Context())
+		_ = w.ws.ws.Close()
+		time.Sleep(50 * time.Millisecond) // the reader sees it
+		w.c.release <- struct{}{}
+		// The loop takes the action or the end of the connection, whichever it sees first.
+		got := receive(t, "the answer", w.done)
+		if got.status != http.StatusNoContent && got.status != http.StatusOK {
+			t.Errorf("status %d: %s", got.status, got.body)
+		}
+		runs(t, w, 1)
+		wantIn(t, "the store", w.html(t), "-file")
+	})
+
+	t.Run("the WebSocket closes during the method", func(t *testing.T) {
+		w := start(t, "slow")
+		close(w.body.wait)
+		post(w, t.Context())
+		receive(t, "the method", w.c.inside)
+		_ = w.ws.ws.Close()
+		time.Sleep(20 * time.Millisecond)
+		w.c.release <- struct{}{}
+		wantStatus(t, "the file", receive(t, "the answer", w.done), http.StatusNoContent)
+		runs(t, w, 1)
+		wantIn(t, "the store", w.html(t), "-file")
+	})
+
+	t.Run("the app closes the page while the action waits", func(t *testing.T) {
+		w := start(t, "save")
+		queued(t, w, t.Context())
+		conn := w.h.(*liveHandler).registry.GetByGroup("g1")[0]
+		conn.ClosedByApp.Store(true) // as LiveHandler.Close
+		w.c.release <- struct{}{}
+		wantStatus(t, "the file", receive(t, "the answer", w.done), http.StatusServiceUnavailable)
+		runs(t, w, 0)
+	})
+
+	t.Run("Shutdown", func(t *testing.T) {
+		for _, when := range []string{"before the body ends", "while it waits", "during the method"} {
+			t.Run(when, func(t *testing.T) {
+				w := start(t, map[bool]string{true: "slow", false: "save"}[when == "during the method"])
+				switch when {
+				case "before the body ends":
+					post(w, t.Context())
+					time.Sleep(50 * time.Millisecond)
+				case "while it waits":
+					queued(t, w, t.Context())
+				default:
+					close(w.body.wait)
+					post(w, t.Context())
+					receive(t, "the method", w.c.inside)
+				}
+				down := make(chan error, 1)
+				go func() { down <- w.h.Shutdown(context.Background()) }()
+				for !w.h.(*liveHandler).isShutdown.Load() {
+					time.Sleep(time.Millisecond)
+				}
+				want := http.StatusOK
+				switch when {
+				case "before the body ends":
+					close(w.body.wait)
+				case "during the method":
+					want = http.StatusNoContent
+					w.c.release <- struct{}{}
+				default:
+					w.c.release <- struct{}{}
+				}
+				wantStatus(t, "the file", receive(t, "the answer", w.done), want)
+				if err := receive(t, "the end of Shutdown", down); err != nil {
+					t.Error(err)
+				}
+				runs(t, w, 1)
+			})
+		}
+	})
+
+	t.Run("Redirect", func(t *testing.T) {
+		w := start(t, "leave")
+		close(w.body.wait)
+		post(w, t.Context())
+		got := receive(t, "the answer", w.done)
+		wantStatus(t, "the file", got, http.StatusSeeOther)
+		if got.header.Get("Location") != "/next" {
+			t.Errorf("the address is %q", got.header.Get("Location"))
+		}
+		w.ws.expectNothing(t, "after a redirect")
+		w.ws.send(t, "inc", nil) // the address can be a download, and then the page stays
+		wantIn(t, "the next update", asText(w.ws.update(t)), "count-1", "-file")
+		runs(t, w, 1)
+	})
+
+	t.Run("panic", func(t *testing.T) {
+		w := start(t, "boom")
+		close(w.body.wait)
+		post(w, t.Context())
+		wantStatus(t, "the file", receive(t, "the answer", w.done), http.StatusNoContent)
+		wantIn(t, "the update", asText(w.ws.update(t)), errPanicked.Error())
+		w.ws.do(t, "inc", "", nil)
+		runs(t, w, 1)
+	})
+
+	t.Run("http.ErrAbortHandler", func(t *testing.T) {
+		w := start(t, "abort")
+		close(w.body.wait)
+		post(w, t.Context())
+		wantStatus(t, "the file", receive(t, "the end", w.done), 0)
+		w.ws.send(t, "inc", nil)
+		wantIn(t, "the next update", asText(w.ws.update(t)), "count-1", `"s":`)
+		runs(t, w, 1)
+	})
+
+	t.Run("the end of the body is not valid", func(t *testing.T) {
+		w := start(t, "save")
+		conn, err := net.Dial("tcp", w.Listener.Addr().String())
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = conn.Close() }()
+		data, _ := io.ReadAll(w.body.rest)
+		_, _ = fmt.Fprintf(conn, "POST / HTTP/1.1\r\nHost: x\r\nX-Group: g1\r\nAccept: application/json\r\n"+
+			"Content-Type: %s\r\n%s: %s\r\n%s: 3\r\nTransfer-Encoding: chunked\r\n\r\n%x\r\n%s\r\nno number\r\n",
+			w.ct, pageHeader, w.p.token, numberHeader, len(data), data)
+		res, err := http.ReadResponse(bufio.NewReader(conn), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = res.Body.Close()
+		if res.StatusCode != http.StatusBadRequest {
+			t.Errorf("status %d, want 400", res.StatusCode)
+		}
+		runs(t, w, 0)
+	})
+
+	t.Run("the browser goes away", func(t *testing.T) {
+		for _, when := range []string{"before the body ends", "after the last part", "while it waits", "during the method"} {
+			t.Run(when, func(t *testing.T) {
+				ctx, leave := context.WithCancel(t.Context())
+				w := start(t, map[bool]string{true: "slow", false: "save"}[when == "during the method"])
+				want := int32(0)
+				switch when {
+				case "before the body ends", "after the last part":
+					if when == "after the last part" {
+						w.body.start = w.body.rest.Len()
+					}
+					post(w, ctx)
+					time.Sleep(50 * time.Millisecond)
+					leave()
+					w.body.broken = ctx.Err() // else the whole body can arrive
+					close(w.body.wait)
+				case "while it waits":
+					queued(t, w, ctx)
+					leave()
+					time.Sleep(50 * time.Millisecond) // the server sees it
+					w.c.release <- struct{}{}
+				default:
+					want = 1
+					close(w.body.wait)
+					post(w, ctx)
+					receive(t, "the method", w.c.inside)
+					leave()
+					w.c.release <- struct{}{}
+				}
+				receive(t, "the end", w.done)
+				w.ws.send(t, "inc", nil)
+				for !strings.Contains(asText(w.ws.update(t)), "count-1") {
+				}
+				runs(t, w, want)
+			})
+		}
+	})
+}
+
+// A file without Dir stays until the WebSocket of its page closes. Without one, it goes with
+// the answer.
+func TestPostedFileStays(t *testing.T) {
+	for _, streaming := range []bool{false, true} {
+		t.Run(fmt.Sprintf("streaming %v", streaming), func(t *testing.T) {
+			var opts []Option
+			if streaming { // one such field makes core read each form part by part
+				opts = append(opts, WithUpload("other", UploadConfig{Mode: UploadModeProxied}))
+			}
+			s := newFileServer(t, opts...)
+			p, ws := s.open(t)
+			other, otherWS := s.open(t)
+			exists := func(path string) bool { _, err := os.Stat(path); return err == nil }
+			gone := func(path string) {
+				t.Helper()
+				for range 1000 {
+					if !exists(path) {
+						return
+					}
+					time.Sleep(5 * time.Millisecond)
+				}
+				t.Errorf("the file %s stays", path)
+			}
+
+			p.saveFile("save", 1)
+			first := receive(t, "the path", s.c.paths)
+			p.saveFile("save", 2)
+			second := receive(t, "the path", s.c.paths)
+			other.saveFile("save", 1)
+			third := receive(t, "the path", s.c.paths)
+			_ = otherWS.ws.Close()
+			gone(third)
+			if !exists(first) || !exists(second) {
+				t.Error("a file goes while its page is open")
+			}
+			_ = ws.ws.Close()
+			gone(first)
+			gone(second)
+			if exists(filepath.Dir(first)) {
+				t.Error("the folder stays")
+			}
+
+			wantStatus(t, "without a WebSocket", p.saveFile("save", 0), http.StatusOK)
+			gone(receive(t, "the path", s.c.paths))
+		})
+	}
+}
+
+type userAuth struct{ headerGroupAuth }
+
+func (userAuth) Identify(r *http.Request) (string, error) { return r.Header.Get("X-User"), nil }
+
+// The token of a page is no secret, so it opens nothing for a different user.
+func TestPageOfAnotherUser(t *testing.T) {
+	s := newFileServer(t, WithAuthenticator(userAuth{}))
+	p, ws := s.open(t)
+	ws.do(t, "inc", "", nil)
+	body, contentType := fileForm("save", "a.txt", 5)
+	req, _ := http.NewRequest(http.MethodPost, s.URL+"/", bytes.NewReader(body))
+	req.Header = http.Header{"X-Group": {"g1"}, "X-User": {"mallory"}, "Accept": {"application/json"}, "Content-Type": {contentType}, pageHeader: {p.token}, numberHeader: {"1"}}
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = res.Body.Close() }()
+	data, _ := io.ReadAll(res.Body)
+	if res.StatusCode != http.StatusOK || strings.Contains(string(data), "count-1") {
+		t.Errorf("a different user gets %d %s", res.StatusCode, data)
+	}
+	ws.expectNothing(t, "the action of a different user")
+
+	// After a link from / to /b, the client has the name of /b. The data of / stay there.
+	ws.do(t, "setNote", "note", "of the first page")
+	b := loadPageOf(t, s.Server, "/b", "g1")
+	if first := asText(b.connect(t, "/").first); strings.Contains(first, "of the first page") || !strings.Contains(first, "note-") {
+		t.Errorf("the page /b gets %s", first)
+	}
+}
+
+func TestProgressClosesNoTab(t *testing.T) {
+	s := newFileServer(t, WithWebSocketBufferSize(10))
+	p, _ := s.open(t)
+	_, other := s.open(t)
+	h := s.h.(*liveHandler)
+	var progress []upload.UploadProgressMessage
+	own := loadPageOf(t, s.Server, "/", "g1")
+	ws := own.connect(t, "/")
+	body, contentType := fileForm("save", "a.txt", 90_000)
+	wantStatus(t, "the file", own.sendFile(t.Context(), bytes.NewReader(body), contentType, 1), http.StatusNoContent)
+	for {
+		update := ws.next(t, "the update")
+		if update["type"] != "upload_progress" {
+			wantIn(t, "the update", asText(update), "-file")
+			break
+		}
+		var m upload.UploadProgressMessage
+		if err := json.Unmarshal([]byte(asText(update)), &m); err != nil {
+			t.Fatal(err)
+		}
+		progress = append(progress, m)
+	}
+	if len(progress) == 0 {
+		t.Error("the page gets no progress")
+	}
+	other.expectNothing(t, "the progress of a different tab")
+
+	// A queue that nobody empties.
+	stuck := &session.Connection{Conn: stuckConn{make(chan struct{})}, GroupID: "stuck", PageName: p.token[:pageIDSize], PageID: strings.Repeat("a", pageRandomSize)}
+	h.registry.Register(stuck, 10)
+	token := pageToken{name: stuck.PageName, id: stuck.PageID}
+	for i := range int64(100) {
+		h.reportProgress(token, "", "stuck", i, 100)
+	}
+	if stuck.IsClosed() {
+		t.Error("the progress closes the connection")
+	}
+	for range 5 { // the messages that the browser needs still have room
+		if err := stuck.Send(WSTextMessage, []byte("{}")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if stuck.IsClosed() {
+		t.Error("the queue has no room for an update")
+	}
+	close(stuck.Conn.(stuckConn).free)
+	h.registry.Unregister(stuck)
+}
+
+// stuckConn takes no message until free is closed.
+type stuckConn struct{ free chan struct{} }
+
+func (c stuckConn) ReadMessage() (int, []byte, error) { <-c.free; return 0, nil, io.EOF }
+func (c stuckConn) WriteMessage(int, []byte) error    { <-c.free; return nil }
+func (c stuckConn) Close() error                      { return nil }
+
+// The request with the file can go to a different server than the WebSocket of its page.
+func TestFileOnAnotherServer(t *testing.T) {
+	store, mr := newRedisStore(t)
+	var servers [2]*fileServer
+	for i := range servers {
+		client := redis.NewClient(&redis.Options{Addr: mr.Addr()})
+		t.Cleanup(func() { _ = client.Close() })
+		servers[i] = newFileServer(t, WithSessionStore(store), WithPubSubBroadcaster(pubsub.NewRedisBroadcaster(client)))
+	}
+	here, away := servers[0], servers[1]
+	p, ws := here.open(t)
+	_, other := here.open(t)
+	ws.do(t, "setNote", "note", "one")
+	ws.do(t, "inc", "", nil)
+
+	// It does not know the untagged data of the page, but the action works.
+	toAway := *p
+	toAway.srv = away.Server
+	got := toAway.saveFile("save", 1)
+	wantStatus(t, "the file", got, http.StatusOK)
+	wantIn(t, "the answer", got.body, "note-one-file", "a.txt after [one] at 0")
+	wantIn(t, "the HTML", away.html(t), "note-one-file")
+	update := asText(ws.update(t))
+	wantIn(t, "the sync of the own tab", update, "note-one-file")
+	if strings.Contains(update, "count") {
+		t.Errorf("the sync changes the count: %s", update)
+	}
+	other.expectNothing(t, "a field without sync, in a different tab")
+
+	// So the next click of the page can empty the field.
+	ws.do(t, "setNote", "note", "")
+	if html := here.html(t); !strings.Contains(html, "<p>note-</p>") {
+		t.Errorf("the emptied field is not empty: %s", html)
+	}
+
+	// A field with sync goes to all tabs of the page, one time to each.
+	toAway.saveFile("setSynced", 2)
+	wantIn(t, "the own tab", asText(ws.update(t)), "synced-yes")
+	wantIn(t, "a different tab", asText(other.update(t)), "synced-yes")
+	ws.expectNothing(t, "a second sync")
+}

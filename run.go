@@ -100,7 +100,7 @@ type livePage struct {
 	opened  *http.Request // for Context.ConnectRequest
 
 	request *http.Request       // for the check of a topic; over HTTP also for Redirect and the cookies
-	w       http.ResponseWriter // nil on a WebSocket
+	w       http.ResponseWriter // nil on a WebSocket, if the action did not come over HTTP
 }
 
 // livePage gives the page of a WebSocket.
@@ -118,6 +118,7 @@ type turn struct {
 	ctx      context.Context
 	msg      message                  // from the browser or from the server
 	done     *session.AsyncCompletion // for causeAsync and causeStream
+	fields   []string                 // for causeSync, see syncFromStore
 	noMethod bool                     // only the errors of the page can change
 	errs     map[string]string        // what is already wrong before the method, by field
 	tr       *updateTrace
@@ -186,7 +187,7 @@ func (p *livePage) runMethod(t *turn, res *outcome) {
 		ts = p.h.beginTabSync(p.connState, p.path, p.conn)
 	}
 	if t.cause == causeSync {
-		if !p.h.syncFromStore(p.connState) {
+		if !p.h.syncFromStore(p.connState, t.fields...) {
 			res.silent = true
 			return
 		}
@@ -443,10 +444,16 @@ func (p *livePage) turn(t *turn) bool {
 		t.tr = newTrace(p.h.config.Template, "websocket", "Push")
 	}
 	res := p.run(t)
+	return p.show(t, &res)
+}
+
+// show sends the update of a turn and starts the work that the method asked for.
+func (p *livePage) show(t *turn, res *outcome) bool {
+	does := t.rules()
 	if res.silent {
 		return true
 	}
-	if err := p.send(t, &res); err != nil {
+	if err := p.send(t, res); err != nil {
 		ends := t.cause == causeAction || t.cause == causeLink
 		if !ends || !errors.Is(err, session.ErrConnectionClosed) {
 			slog.Log(t.ctx, does.unsent.level, does.unsent.text, t.attrs(slog.Any("error", err))...)
@@ -455,7 +462,7 @@ func (p *livePage) turn(t *turn) bool {
 			}
 		}
 	}
-	p.start(t, &res)
+	p.start(t, res)
 	return true
 }
 

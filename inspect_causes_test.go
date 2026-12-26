@@ -26,7 +26,7 @@ func TestRulesOfEachCause(t *testing.T) {
 				do := c.do
 				c.opts = append(slices.Clone(c.opts), WithInspect(rec))
 				c.do = func(b *causeBrowser) {
-					if c.over == "socket" {
+					if c.over == "socket" || c.over == onItsSocket {
 						page = lastConnection.Load()
 					}
 					first = rec.NextID()

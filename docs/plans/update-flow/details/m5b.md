@@ -6,7 +6,7 @@ The transport is the way of a message: WebSocket or HTTP. A push is an update th
 
 ## State
 
-Done: the audits, the answers of the owner (2026-12-25), and the code and the speed of Phase A. The audit of Phase B is also done: two audits, and one agent that tried to refute them. The code and the docs of Phase B are done too. The audit, the code and the speed of Phase C are done. Next: `/simplify` for Phases A to C, and the speed of step 7. Then Phase D.
+Done: the audits, the answers of the owner (2026-12-25), and the code and the speed of Phase A. The audit of Phase B is also done: two audits, and one agent that tried to refute them. The code and the docs of Phase B are done too. The audit, the code and the speed of Phase C are done. Next: `/simplify` for Phases A to C, the speed of step 7, and the speed of Phase D. The code of Phase D is done on the branch `m5b-page`. Then Phase E.
 
 All of M5a and `ctx.ResetField` of M4b are on this branch of core. The security repairs of uploads came in two merges on 2026-12-26. The first one had only a part of them. The second one brought the last eight commits. The owner approved the plans of M5c, M5d and M5f on 2026-12-26. They change decisions 8, 10 and 13 to 15 here, and Phases D and E. The work in the client needs a branch of the client that has M5a and M4b.
 
@@ -171,7 +171,7 @@ The owner's rule of 2026-12-25: a decision must be good for every customer of Li
     - If `Set` of a store of an app refuses the value two times, core saves only the page of this save, with a warning in the log | because: such a store can have a limit for the size, and before this phase it saved each click
     - A WebSocket or a form can have a different address than its page, for example with the option `wsUrl`. If core knows no page there, it uses the page that this browser loaded last, as today
       - alternative: always its own entry | because: such an app then loses its stored fields at a reload
-      - Phase D ends this rule, because the client then says which page it is
+      - From Phase D, this rule is only for a request without the name of its page (decision 12)
     - An asset of the page, such as `/favicon.ico`, makes no entry
 
 **One call for each save (Phase C, second part)**
@@ -205,20 +205,44 @@ The owner's rule of 2026-12-25: a decision must be good for every customer of Li
 
 **The page id (Phase D)**
 
-12. The first message of a page has a random page id. The client keeps it only in the memory of the script, and sends it with each later request and with each new connection. A page load has a new id. A link to a different path keeps the id, but not the data.
-    - The id only finds a page. Core also compares the user, the session group and the path. The session group alone is not sufficient, because an app with its own sign-in can have two users in one group
+12. Each page has a name and an id. The HTML has the name, and the first message has both. The client sends them back with each new connection and each request over HTTP.
+    - The name is the one of the stored fields (decision 11). Core writes it into the wrapper as `data-lvt-page`. The client sends it back and does not interpret it. It is equal for all visitors, so a cache, Back and a duplicated tab do no harm
+      - because: the client cannot say its path. Behind `http.StripPrefix` or a proxy, the browser sees a different path than the app. In an embed, it sees the path of the page around it
+      - Only the handler writes it. `Template.Execute` and `WithStaticPage` give the same HTML as today
+      - The HTML that answers a form post has the name of the page whose fields the post used
+    - Core gives an id only to a request with a good name, and with this same name. It never makes a name from the address of a WebSocket | because: a page without a name then keeps the name of `/ws`, and loses its stored fields
+    - The id is random. The client keeps it only in the memory of the script, and a page load has a new one
+      - alternative: the id in the HTML or in `sessionStorage` | because: Back and a duplicated tab then give two tabs one id
+    - A link to a different path starts a new page: a new name and no id. If the new HTML has no name, the client also forgets the old one. A connection that the client opens again keeps the id
+      - alternative: the id stays, as this plan said before | because: `/b` never had a connection, so `IsReconnect` is then wrong there
+    - Core uses the name for the stored fields and for the tab sync, in place of the path of the request. So a fixed address such as `/ws` works, also if it is a page of its own
+      - because: in the attack on Phase C, such a WebSocket took and saved the fields of a different page (ran). The tab sync of a POST also never reaches it (read)
+    - Core trusts nothing of it. A name with a wrong length, wrong characters or a different handler counts as no name. An id with a wrong form also counts as none. A name opens only stored fields of the same session group
+    - The id only finds a page. Core compares the user, the session group, the name and the id, and takes the newest connection. The session group alone is not sufficient, because an app with its own sign-in can have two users in one group
+    - Core reads the header only in a POST | because: `fetch` sends it again when it follows a redirect. The new page then gets the fields of the old one
+    - A request without a name follows the rule of today. This is client 0.39.8, a tool, or HTML that the app writes itself
+    - A form without JavaScript also has no name. Core then uses the page in the header `Referer`, if it has the same origin and if the browser loaded this page. If not, the rule of today applies
     - After a break of the connection, the page starts again as today. Fields without `lvt:"persist"` go back to their first value. Owner, 2026-12-25
     - alternative: the server keeps the page for 60 seconds | because: the owner did not want it. So M5d must not save clicks. In a test, a saved click then deleted the wrong row
-    - alternative: the id in the HTML or in `sessionStorage` | because: Back and a duplicated tab then give two tabs one id
-13. An action with files goes over HTTP, as today, but it names the page. It then runs in the turn of the WebSocket, on the same data. The WebSocket sends the update, with the number of the action. This is also for uploads in the mode Proxied and for the end of a direct upload.
-    - If the action ran, HTTP answers with status 204 or a redirect. If core refuses the request before that, HTTP answers with the status of today, and the form shows the error
-    - If this server does not have the page, or its WebSocket is closed, the action runs as an HTTP action without a page. If the queue is full, the request waits. If the WebSocket closes during the wait, the action does not run, and the browser gets an error
+13. An action with files goes over HTTP, as today, but it names its page and has a number. It then runs in the turn of the WebSocket, on the same data. The WebSocket sends the update with this number. This is also for uploads in the mode Proxied and for the end of a direct upload.
     - because: today there are two copies of the page, and the next click writes the old data back
-    - Core reads the body of the request before it takes the turn. `OnUpload` runs while the bytes arrive, so it is also outside the turn, and it has no state, as today
-      - because: otherwise each click of the page waits for the bytes. In a trial with a slow line, a click waited 7.8 seconds
-      - The guard still runs before core reads the body
+    - The client sends the number only while its WebSocket is open. A number says "answer on my WebSocket". Without it, HTTP has the answer, as today
+      - because: core can still hold a WebSocket that the browser already lost. The user then sees nothing
+    - If the action ran, HTTP answers with status 204 or a redirect. The update has an error of the method. If core refuses the request before the turn, HTTP answers with the status of today, and the form shows the error
+    - The sequence is: the guard, the body, the turn. Core looks for the page before the body and again after it, because the client can connect again during a long upload
+      - Core reads the body before it takes the turn. `OnUpload` runs while the bytes arrive, so it is also outside the turn, and it has no state, as today | because: otherwise each click waits for the bytes. In a trial with a slow line, a click waited 7.8 seconds
+      - If core finds the page, `Mount` does not run, as for each click over a WebSocket. If core does not find it, `Mount` runs before the body, as today, so it can still refuse the file
+      - If the page is gone after the body, core loads the stored fields and runs `Mount`. The action then runs as an HTTP action without a page
+    - If the queue is full, the request waits. If the WebSocket closes during the wait, the action runs as an HTTP action without a page. If the app ended the connection, for example at a sign-out, the action does not run, and the browser gets the status 503. If the action already runs, the request waits for its end, because the method can write a cookie
+      - alternative: an error also if the WebSocket closes, as this plan said before | because: the server already has the file, and the user would have to send it again
+    - In the turn, the page gets no own Publish and no own tab sync. An action over HTTP without a page still sends both to all tabs, because its own tab learns the new value only from them
+    - The update shows the files of this request. A refused file stays at its field until the next choice, as over the WebSocket
+    - The progress goes only to the tab of the request. Without a page, it goes to all tabs of the session, as today. If a queue is full, core drops the message | because: today it goes to all tabs of the session, and a full queue closes a tab
     - This changes decision 5 of [M4b](m4b.md): an action with files has a number, if a WebSocket is open
     - The files of its form follow [the rule of M5f](m5.md#m5f-files-over-http). Their folder lives until the WebSocket closes, or until the request ends if there is no WebSocket
+    - With several servers, the request can reach a server without the page. The action then runs on the stored fields. The message for the tab sync also names the page and its changed fields, so the open tab takes exactly these
+      - because: otherwise the tab does not know the new value. If the user then empties the field, core sees no change and keeps the value of the upload
+      - alternative: a known gap | because: with two servers and no fixed server for each browser, about half of the uploads reach the wrong one
 
 **One copy for each tab (Phase E)**
 
@@ -250,10 +274,13 @@ The owner's rule of 2026-12-25: a decision must be good for every customer of Li
     - An open answer counts for `WithMaxConnections` and `WithMaxConnectionsPerGroup` | because: otherwise one browser can hold many of them
     - If `Flush` gives an error, for example behind `http.TimeoutHandler`, one answer comes at the end, with the result. For nginx, core sends the header `X-Accel-Buffering: no`
     - A stream over HTTP gives a warning in the log
-16. `IsInitialMount`, `IsNewConnect`, `IsReconnect` and `ConnectKind` stay. Owner, 2026-12-25. `IsReconnect` gets the meaning of its name: this page had a connection before. The client says it with the page id in the address of the WebSocket.
+16. `IsInitialMount`, `IsNewConnect`, `IsReconnect` and `ConnectKind` stay. Owner, 2026-12-25. `IsReconnect` gets the meaning of its name: this page had a connection before.
     - because: today `IsReconnect` means "a field was stored", so it is also true for the first connection after a page load
-    - `IsNewConnect` is true for the first connection of a page. The JSON request for the first tree also counts as this, because `IsInitialMount` counts one page load two times today. This request can still set a cookie and redirect
-    - Core takes the id out of the address before `Mount` reads the query
+    - A name with an id is `IsReconnect`, and a name without an id is `IsNewConnect`. This is right on each server and after a restart, because the client says it. A false id changes only the page of the sender
+    - Without a name, the rule of today applies, so an open tab with client 0.39.8 keeps what it has
+      - alternative: always `IsNewConnect` | because: an app that uses `IsReconnect` then breaks for each tab that was open during the update
+    - The JSON request for the first tree follows the same rule, because `IsInitialMount` counts one page load two times today (ran). This request can still set a cookie, redirect and answer 404
+    - Core takes the name and the id out of the address before the authenticator, `Mount` and `ctx.ConnectRequest` read it. The other parameters stay as the browser sent them
 
 **The memory (Phase F)**
 
@@ -279,9 +306,9 @@ The owner's rule of 2026-12-25: a decision must be good for every customer of Li
 | Repo | Files | Decisions |
 |---|---|---|
 | core | `run.go` (new), `mount.go`, `connection.go`, `dispatch.go`, `lifecycle.go`, `page.go`, `async.go`, `stream.go`, `topic_runtime.go`, `session_impl.go`, `direct_uploads.go`, `each_cause_test.go` | 1 to 9, 15 |
-| core | `stored_fields.go` (new), `state.go`, `session_stores.go`, `internal/session/registry.go` | 2, 10, 11, 15, 17, 18 |
+| core | `stored_fields.go` (new), `state.go`, `session_stores.go`, `internal/session/registry.go` | 2, 10 to 13, 15, 17, 18 |
 | core | `page_id.go` (new), `internal/send/response.go`, `internal/send/message.go`, `internal/upload/protocol.go` | 7, 8, 12 to 14 |
-| core | `context.go`, `topic_context.go`, `template.go`, `mount.go` | 14, 16, 19 |
+| core | `context.go`, `topic_context.go`, `template.go`, `mount.go` | 12 to 14, 16, 19 |
 | core | `e2e/connmem/` (new, the program that measures the memory), `e2e/routers/` (new, with its own `go.mod`, so core gets no new dependency), `.github/workflows/routers-e2e.yml` (new) | 17 to 19 |
 | core | `inspect/stages.json`, `inspect/lines.go`, `inspect/browser.go`, `inspect/page.htm`, `inspect/exampleapp/data/`, `e2e/inspect/` | 4 |
 | core | `CLAUDE.md`, `docs/design/update-flow-details.md`, `docs/design/CODE_STRUCTURE.md`, `docs/references/`, `docs/specifications/tree-update-specification.md`, `docs/guides/new-contributor-walkthrough.md`, `docs/guides/progressive-complexity.md`, `CONTRIBUTING.md`, `CHANGELOG.md` | all |
@@ -291,7 +318,7 @@ The owner's rule of 2026-12-25: a decision must be good for every customer of Li
 
 ## Assumptions to verify before building
 
-- What an app loses with the new meaning of `IsReconnect` (decision 16), and what the changelog tells it to use.
+- Before Phase D: the repairs of Phases B and C and the faster save are on this branch. They change `loadFields`, `choose`, `saveFields` and `mount.go`.
 - The browser suites of handcar and tinkerdown did not run with the new versions. handcar comes from a core that is many versions old.
 - Phase E: how core knows that a client can read an answer in two pieces. A page that was open during the update has the older client, which reads only one JSON value. The header `X-Lvt-Page` can be this sign.
 - Phase E: Firefox, Safari, proxies and older middleware accept the status 103.
@@ -440,18 +467,50 @@ The times below are the medians of a benchmark, in microseconds. Redis 7.4 ran i
 
 ### Phase D: the page id
 
-- [ ] `/simplify` on the diff.
-- [ ] The client also says the path of its page. `choose` in `stored_fields.go` then needs no rule for a different address, except for a form without JavaScript.
-- [ ] `TestStoredFields_AddressOfTheSocket` (new): the WebSocket has a different address than the page, as with the option `wsUrl`. The page finds its stored fields after a reload in each of these cases. The WebSocket connects before the first save. The store has a value in the old form. The address of the WebSocket is a page too.
-- [ ] A form without JavaScript on `/edit` that posts to `/` saves the fields of `/edit`. The audit first tries the header `Referer` for this.
-- [ ] A field with `lvt:"persist"`, one tab, and an action over HTTP beside the WebSocket: the last click wins, also if it gives the field the value that the WebSocket still has.
-- [ ] `TestM5FileBesideSocket` and `TestM5FileBesideSocketPage` pass. The progress of the file shows only in its own tab. If the queue of a page is full, core drops a progress message, and the connection stays open. Today, two files of 20 MB in one tab close a different tab that reads nothing for a moment.
-- [ ] `TestEachCause`, action over HTTP beside a WebSocket: the page has no old errors, and gets no own Publish and no own tab sync. A click after it keeps both changes.
-- [ ] `TestClickDuringUpload` (new), with and without a WebSocket and with `-race`: while a body or `OnUpload` waits, an action of the same page gets its answer. Then the action with the file runs on the data of this click.
-- [ ] A file without `Dir` stays until the WebSocket of its page closes, also if a different tab closes first. Without a WebSocket, it goes with the answer. `uploads.md` and the changelog say this.
-- [ ] An action with files works if the server does not have the page, and the HTML shows its result.
-- [ ] A different user in the same session group who sends the id gets nothing of the page. A link from `/a` to `/b` on the same handler gives `/b` no data of `/a`.
-- [ ] In Chrome: the first connection after a page load has `IsNewConnect`, also with a stored field. After the network stops for 5 seconds, the new connection has `IsReconnect`. A reload has `IsInitialMount` and then `IsNewConnect`.
+What the audit found. A test on the branch ran for the first two points, and the attack on Phase C ran the third:
+
+- The JSON request for the first tree has `IsInitialMount`, so `Mount` counts one page load two times. An app without a WebSocket that sets a field without a tag only under `IsInitialMount` loses it there after this phase. The changelog says it, and names `ctx.IsNewConnect()`.
+- `Mount` sees each parameter in the address of the WebSocket. So the client sends the name only to a core that gave one. Client 0.39.8 ignores the new attribute and the new field, so the number `wire` stays.
+- An upload beside the WebSocket saved a value. The user then emptied the field, and a reload showed the value of the upload again.
+- The WebSocket of the client keeps one address for ever, so an automatic reconnect never sends a new id (read).
+
+Steps. Steps 1 and 4 need the client too:
+
+1. The name and the id in the HTML, the first messages, the address and the header. `Mount` and the authenticator do not see them.
+2. The name decides about the stored fields and the tab sync, and `Referer` helps a form without JavaScript.
+3. `IsReconnect` and `IsNewConnect`, with the docs and the test of lvt.
+4. An action with files runs in the turn of the WebSocket.
+5. The progress goes to one tab and closes none. The files stay until the WebSocket closes.
+6. The tab sync tells an open tab what its own upload changed on a different server. Today, `beginTabSync` and `persist` send nothing if no field with `sync` changed. So this message needs its own condition. The tab that takes it has the same user, name and id.
+
+Criteria:
+
+- [x] `/simplify` on the diff.
+- [x] `TestPageToken` (new): the first page has the name, and the first message has the name and the id, over both transports. A request without a name gets no `page`. `Mount`, the authenticator and `ctx.ConnectRequest` see neither, and `?q=a%2Fb&q=c` stays as it is. A long, a broken and a foreign value count as none. After a POST with a redirect, the GET of the new page does not use the name of the old one.
+- [x] `TestPageName_FixedAddress` (new), with and without `http.StripPrefix`: a WebSocket at `/ws`, and one at an address that is also a page, load and save the fields of their page. This is also true if it connects before the first page load, with an empty store and with a store in the old form (`TestPageName_BeforeFirstPageLoad`).
+- [x] `TestPageName_Sync` (new): two tabs of one page with the WebSocket at `/ws` follow each other, also after a POST. A tab of a different page does not.
+- [x] `TestPageName_FormWithoutJavaScript` (new): a form on `/edit` that posts to `/` uses the fields of `/edit`. A `Referer` of a different origin or of an unknown page changes nothing.
+- [x] `TestStoredFields_OtherAddress` and `TestStoredFields_TabsAfterRestart` pass without a change. They have no name, as client 0.39.8.
+- [x] `TestM5FileBesideSocket` and `TestM5FileBesideSocketPage` pass. The same test reads the store after the click: an emptied field stays empty. So the last click also wins if it gives a field the value that the WebSocket had before the file.
+- [x] `TestProgressClosesNoTab` (new): the progress of a file goes only to its own tab. If the queue of a page is full, core drops the message, and the connection stays open.
+- [x] `TestEachCause`, action over HTTP beside a WebSocket: the page has no old errors, and gets no own Publish and no own tab sync. A click after it keeps both changes. A new line has the same action without a number, and it stays as today.
+- [x] `TestClickDuringUpload` (new), with and without a WebSocket and with `-race`: while a body or `OnUpload` waits, an action of the same page gets its answer. Then the action with the file runs on the data of this click.
+- [x] `TestFileActionEnds` (new), with `-race`: the WebSocket closes before the body ends, during the wait and during the method. The method runs one time or never, and each request gets an answer. The same for `Shutdown`, `ctx.Redirect`, a panic and a browser that goes away.
+- [x] `TestPostedFileStays` (new): a file without `Dir` stays until the WebSocket of its page closes, also if a different tab closes first. Without a WebSocket, it goes with the answer. `uploads.md` and the changelog say this.
+- [x] `TestFileOnAnotherServer` (new), with two handlers, one store and one broadcaster: the action works, and the HTML shows its result. The open tab knows the value, so a click can empty it. A tab with a different id does not get a field without `sync`.
+- [x] `TestPageOfAnotherUser` (new): a different user in the same session group who sends the name and the id gets nothing of the page. A link from `/a` to `/b` on the same handler gives `/b` no data of `/a`.
+- [x] Client tests in `tests/page-token.test.ts` (new): a 204 before and after its update, a WebSocket that closes between the two, and a refused file. The form opens each time. After a link, the name is the new one and the id is gone. After a redirect of the JSON GET, `lvt-page` is not in the address bar. A request to a different origin does not have the headers.
+- [x] Client 0.39.8 with this core, and this client with core v0.39.12: a click, an upload, a link, a break and a reload work as with the released pair. `TestPageIDInChrome` in `e2e/inspect` (new) ran with each of the four pairs. With core v0.39.12, the test had one other expected value: that core keeps the stored fields of one path only.
+- [x] In Chrome (`TestPageIDInChrome`): the first connection after a page load has `IsNewConnect`, also with a stored field. After the network stops for 5 seconds, the new connection has `IsReconnect`. A reload has `IsInitialMount` and then `IsNewConnect`.
+- [ ] `TestE2E_IsReconnect_ReflectsStateRestoration` of lvt expects the new meaning. The comments in `context.go` and four pages of `docs/references/` say it too. This is done in core. The change of the test passed in Chrome, and waits for a branch of lvt.
+- [ ] The speed of a click, a page load and a new connection does not get worse, with `heavy --measure`.
+
+What the work taught:
+
+- The template must also show the files of an action that came over HTTP. They are not in the upload registry of the WebSocket. So `showPosted` gives them to the template until the user chooses new ones (`TestPostedFileOnThePage`).
+- After a panic with `http.ErrAbortHandler`, the page can be changed in part. So the next update has the full page.
+- An action over HTTP that redirects to a different origin now needs its permission for `X-Lvt-Page`, because `fetch` sends the header again. Before, a target with permission for credentials was sufficient.
+- `net/http` sees that a browser goes away only after the end of the body. The parser of a form stops before it. So core now reads the end first. Without it, the action also ran for a browser that was gone, in 1 of 10 tries of `TestFileActionEnds`.
 
 ### Phase E: one copy for each tab
 
@@ -503,7 +562,7 @@ The times below are the medians of a benchmark, in microseconds. Redis 7.4 ran i
 - With a store of an app, a click that changes a stored field reads and writes the fields of all paths. After 40 pages with 2 KB each, this was 69 KB in each direction. A smaller limit than 64 KB makes this cheaper, and more paths then start fresh.
 - With `RedisSessionStore`, the saves of one group on one server go one after the other. 100 users of one group at the same moment then need up to 200 calls in sequence.
 - The `Get` of a store of an app cannot return an error. If it returns nil because the store does not answer for a moment, a save removes the fields of the other paths. The docs of `SessionStore` say this.
-- A tab whose stored fields are gone, for example after a day of sleep, can get the fields of the page that the browser loaded last. This occurs today too. Phase D repairs it.
+- A tab whose stored fields are gone, for example after a day of sleep, can get the fields of the page that the browser loaded last. This occurs today too. From Phase D, only a request without the name of its page does this.
 - Without a WebSocket, a field without a tag starts again at each action. The docs say it.
 - A named button in `<form method="dialog">` without a method gives the error and does not close the dialog. In HTML, this form never sends anything. A rule in the client can repair it, and the owner decides.
 - After a restart of the server, a page without stored fields starts again.
@@ -515,7 +574,11 @@ The times below are the medians of a benchmark, in microseconds. Redis 7.4 ran i
 - An action or an Async that never ends keeps its page waiting, and the pong now hides this. The docs say that the app gives its own calls a time limit.
 - On a slow network, a page or a part of a file that needs more than 10 seconds stops the ping. The client then connects again. M5d decides the repair.
 - A form without a name that uses GET or a different address still gets success, and the browser does not go there. M5e decides the repair. `lvt-form:no-intercept` works today.
-- With two servers, an action with files can reach the server that does not have the page. It then runs on the stored fields only. Without a WebSocket, a tab that changes the server gets a full page.
+- With two servers, an action with files can reach the server that does not have the page. It then does not see the fields without a tag. Without a broadcaster, the open tab also does not learn the new value. Without a WebSocket, a tab that changes the server gets a full page.
+- A tab with client 0.39.8 sends no name and no number. Until its next reload, an upload beside its WebSocket and a fixed address work as before Phase D.
+- If the app is on a different origin than its page, the client does not send the two headers. An upload then works as today | because: a new header needs a permission (CORS) that the app did not give. The name in an address needs no permission.
+- An action over HTTP while the client connects again can save after the new WebSocket read the store. The tab then shows the old value until the next change.
+- A direct upload with a fixed WebSocket address fails if the WebSocket closes before the end of the upload. This is as today, and the user sends the file again. The name does not help, because two handlers behind `http.StripPrefix` can have equal names.
 
 ## Contract
 
@@ -567,7 +630,7 @@ Status over HTTP. The client reads a body only with a status of 2xx:
 
 | What occurs | With JavaScript | Without JavaScript |
 |---|---|---|
-| The action worked | 200 | 303 to the same page |
+| The action worked | 200, or 204 if the WebSocket has the answer | 303 to the same page |
 | An error of the method, an unknown action, a refusal of the guard | 200, `success: false` | 200, the page with the error |
 | A panic of the method | 200, `success: false` | 500, the page with the error |
 | A redirect, also if the method fails after it | 303 | 303 |
@@ -577,10 +640,11 @@ Status over HTTP. The client reads a body only with a status of 2xx:
 | An error in the template | 500 | 303, or 500 if the action failed |
 | An error or a panic in `Mount` before the action, or a panic of the store in `Get` | 500 | 500 |
 
-New in the messages: `"uploads": true` in an update for which no method ran (decision 8), and `"order"` in each answer over HTTP (step 4). Then `{"type":"error","code":"render","message":"An error occurred rendering the page. Please try again."}` for decision 7, with `answers` if an action caused it. An answer with an Async has two lines. The first one has the reply and `"more":true`. The second one is a push with `answers`, as over the WebSocket. The client ignores an empty line. The first message has `"page":"…"` beside the tree. The page id is in the address of each new WebSocket and in the header `X-Lvt-Page` of each HTTP action. Over HTTP, the audit of Phase E names the two numbers of an answer: the one that it starts from, and its own.
+New in the messages: `"uploads": true` in an update for which no method ran (decision 8), and `"order"` in each answer over HTTP (step 4). Then `{"type":"error","code":"render","message":"An error occurred rendering the page. Please try again."}` for decision 7, with `answers` if an action caused it. An answer with an Async has two lines. The first one has the reply and `"more":true`. The second one is a push with `answers`, as over the WebSocket. The client ignores an empty line. The wrapper has `data-lvt-page="<name>"` with 30 characters. If the request had a name, the first message has `"page":"<name>.<id>"` beside the tree, and the id has 22. All characters are `A-Z`, `a-z`, `0-9`, `-` and `_`. The client sends back the last one that it got. It is `lvt-page` in the address of each new WebSocket and of each JSON GET, and the header `X-Lvt-Page` in each POST. An HTML GET ignores `lvt-page`, so it stays `IsInitialMount`. The header `X-Lvt-N` has the number of the action, only while the WebSocket is open. The message for the tab sync has `page` and `fields` beside `path`, and an older server ignores them. Over HTTP, the audit of Phase E names the two numbers of an answer: the one that it starts from, and its own.
 
 ## Risks to act on
 
-- **High: a page id gives data to a different person.** Act: core also compares the user, the group and the path. The test with two users in one group runs with each later phase.
+- **High: a page id gives data to a different person.** Act: core also compares the user, the group and the name. `TestPageOfAnotherUser` runs with each later phase.
+- **Medium: the name brings the stored fields of one page to the address of a different page.** They are always from the same session. But a stored field can say who may do what. Act: the docs say that `Mount` and the action check the rights again.
 - **High: Phase B changes what an app sees in a rare case.** Act: `TestEachCause` first records the behavior of today for each cause, and the commit names each line that changes.
 - **Medium: the smaller connection is slower.** Act: each step of Phase F is its own commit with its own measurement, so one of them can go.

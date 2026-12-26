@@ -467,6 +467,7 @@ type causeBrowser struct {
 	answers []string // the bodies over HTTP
 	heads   []string // their status and headers
 	end     string   // the message that ends the upload of the page
+	token   string   // of the page "this", or "" for a client that does not know its page
 }
 
 // send gives a message to the socket of a page, and does not wait.
@@ -475,7 +476,11 @@ func (b *causeBrowser) send(page, message string) { b.sockets[page].in <- messag
 // open connects the socket of a page.
 func (b *causeBrowser) open(page string) {
 	b.sockets[page] = &causeSocket{in: make(chan string, 8), closed: make(chan struct{})}
-	r := httptest.NewRequest(http.MethodGet, "/", nil)
+	address := "/"
+	if page == "this" && b.token != "" {
+		address += "?" + pageParam + "=" + b.token
+	}
+	r := httptest.NewRequest(http.MethodGet, address, nil)
 	r.Header = http.Header{"X-Page": {page}, "Connection": {"Upgrade"}, "Upgrade": {"websocket"}, "Sec-Websocket-Version": {"13"}, "Sec-Websocket-Key": {"dGhlIHNhbXBsZSBub25jZQ=="}}
 	go b.serve(httptest.NewRecorder(), r)
 	synctest.Wait()
@@ -745,8 +750,18 @@ func (c cause) observe(t *testing.T) (got effects) {
 
 	b.open("other")
 	hasSocket := strings.Contains(c.over, "socket")
+	if strings.Contains(c.over, onItsSocket) {
+		b.token = pageID("cause", "/")
+	}
 	if hasSocket {
 		b.open("this")
+	}
+	if b.token != "" {
+		var first struct{ Page string }
+		if err := json.Unmarshal([]byte(b.sockets["this"].take()[0]), &first); err != nil {
+			t.Fatal(err)
+		}
+		b.token = first.Page
 	}
 	if c.before != nil {
 		c.before(b)
@@ -855,6 +870,14 @@ func onSocket(message string) func(*causeBrowser) {
 
 func overHTTP(message string) func(*causeBrowser) {
 	return func(b *causeBrowser) { b.postJSON(message) }
+}
+
+const onItsSocket = "HTTP on its socket"
+
+// besideSocket sends an action as the client does for a form with a file: the page has a
+// WebSocket, and the answer comes there.
+func besideSocket(message string) func(*causeBrowser) {
+	return func(b *causeBrowser) { b.postJSON(message, pageHeader, b.token, numberHeader, "7") }
 }
 
 func asForm(name string) func(*causeBrowser) {
@@ -968,13 +991,14 @@ const (
 
 // The status and the headers of an answer over HTTP.
 const (
-	noAnswer   = "no answer"
-	jsonReply  = "200 Cache-Control=no-store Content-Type=application/json"
-	htmlPage   = "200 Content-Type=text/html; charset=utf-8"
-	backToPage = "303 Location=./?tab=2"
-	nextPage   = " Location=/next"
-	noStore    = " Cache-Control=no-store" // for the client
-	plainText  = " Content-Type=text/plain; charset=utf-8 X-Content-Type-Options=nosniff"
+	noAnswer      = "no answer"
+	onSocketReply = "204 Cache-Control=no-store"
+	jsonReply     = "200 Cache-Control=no-store Content-Type=application/json"
+	htmlPage      = "200 Content-Type=text/html; charset=utf-8"
+	backToPage    = "303 Location=./?tab=2"
+	nextPage      = " Location=/next"
+	noStore       = " Cache-Control=no-store" // for the client
+	plainText     = " Content-Type=text/plain; charset=utf-8 X-Content-Type-Options=nosniff"
 )
 
 // eachCause is the table. The rules m and r are in the plan. Two faults of today show in many lines, and a later
@@ -1007,8 +1031,44 @@ func eachCause() []cause {
 			saved:  []string{"stored=1 synced=1"},
 			log:    []string{logAsyncInPost + "act"},
 		}},
-		// The page gets its own tab sync and its own Publish. Core knows the
-		// WebSocket of this page only with the page id of Phase D.
+		// The action runs on the page of the WebSocket.
+		{rule: "m7 r6", name: "action", over: onItsSocket, before: showErrors, do: besideSocket(action("act")), want: effects{
+			ran:    []string{"guard act", "Act", "form schema"},
+			page:   "count=1 stored=1 synced=1 text=acted async event loading=false",
+			answer: onSocketReply,
+			this:   []string{`reply to "act" (n=7): count=1 stored=1 synced=1 text=acted loading=true name= photo=`, "push (n=7): text=acted async loading=false", "push: text=acted async event"},
+			other:  []string{"push: synced=1", "push: text=heard"},
+			saved:  []string{"stored=1 synced=1"},
+		}},
+		{rule: "m7 r6", name: "Redirect", over: onItsSocket, before: showErrors, do: besideSocket(action("leave")), want: effects{
+			ran:    []string{"guard leave"},
+			page:   "count=1 stored=1 synced=1 text=left loading=false",
+			answer: "303" + noStore + nextPage,
+			other:  []string{"push: synced=1", "push: text=heard"},
+			saved:  []string{"stored=1 synced=1"},
+		}},
+		{rule: "m7 r3", name: "refused action", over: onItsSocket, before: showErrors, do: refused(errors.New("not you"), besideSocket(action("act"))), want: effects{
+			ran:    []string{"guard act"},
+			page:   generalError("not you"),
+			errors: "_general: not you",
+			answer: onSocketReply,
+			this:   []string{replyWithError("act", "not you")},
+		}},
+		{rule: "m7 r5", name: "panic", over: onItsSocket, before: showErrors, do: besideSocket(action("boom")), want: effects{
+			ran:    []string{"guard boom", "Boom"},
+			page:   generalError(panicText),
+			errors: "_general: " + panicText,
+			answer: onSocketReply,
+			this:   []string{replyWithError("boom", panicText)},
+			log:    []string{logPanic + "boom"},
+		}},
+		{rule: "m7 r5", name: "http.ErrAbortHandler", over: onItsSocket, before: showErrors, do: besideSocket(action("abort")), want: effects{
+			ran:    []string{"guard abort", "Abort"},
+			page:   firstValues,
+			answer: noAnswer,
+		}},
+		// Client 0.39.8 does not say which WebSocket is of its page. So the page gets its own
+		// tab sync and its own Publish.
 		{rule: "m7 r6", name: "action", over: "HTTP beside a socket", before: showErrors, do: overHTTP(action("act")), want: effects{
 			ran:    []string{mountOfPost, "guard act", "Act", "form schema", "Mount reconnect"},
 			page:   "count=0 stored=0 synced=1 text=heard loading=false" + shownErrors,

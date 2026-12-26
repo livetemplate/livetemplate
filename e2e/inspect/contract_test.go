@@ -30,6 +30,7 @@ func TestContract(t *testing.T) {
 	}
 
 	records := updatesOf(t, "http://127.0.0.1:"+port+"/inspect/", 5)
+	withoutPageID(t, &records[0])
 	saved, err := exampleapp.Saved()
 	if err != nil {
 		t.Fatal(err)
@@ -63,6 +64,38 @@ func TestContract(t *testing.T) {
 	html := openPage(t, ctx, s, fmt.Sprintf("http://host.docker.internal:%s/inspect/#u%d-up", port, id), "#sheet h2", 1280, 800)
 	contains(t, html, linesSay(), "action: <b>tidy</b>", "33", "125 bytes", "core</span>")
 	openStages(t, ctx, s, "http://host.docker.internal:"+port+"/inspect/", id, saved["example"].Catalogue.Stages)
+}
+
+// withoutPageID takes the page id out of the first message in the record, because it is
+// random. A client before the page id gets none.
+func withoutPageID(t *testing.T, r *inspect.Record) {
+	t.Helper()
+	less := 0
+	for _, name := range []string{"encode", "down"} {
+		data := r.Stages[name].Data.Value
+		if data == nil {
+			continue
+		}
+		var fields map[string]any
+		if err := json.Unmarshal(*data, &fields); err != nil {
+			t.Fatal(err)
+		}
+		message := fields["Message"].(string)
+		short := pageID.ReplaceAllString(message, "")
+		less = len(message) - len(short)
+		fields["Message"], fields["Bytes"] = short, fields["Bytes"].(float64)-float64(less)
+		var err error
+		if *data, err = json.Marshal(fields); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if sizes := r.Sizes.Value; sizes != nil {
+		for i := range *sizes {
+			if size := &(*sizes)[i]; size.Label == "the rest" {
+				size.Bytes -= less
+			}
+		}
+	}
 }
 
 // linesSay is what the page says about the lines of the contract.

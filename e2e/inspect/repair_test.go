@@ -182,13 +182,13 @@ func TestRepairInChrome(t *testing.T) {
 		const choose = `{const d=new DataTransfer();d.items.add(new File(["text"],"a.txt"));document.querySelector("input[type=file]").files=d.files}`
 		js(t, choose)
 		run(t, chromedp.Click("button[name=send]"))
-		waitFor(t, ctx, "the answer over HTTP", `events.length>0&&document.querySelector("i").textContent==="file"`)
+		waitFor(t, ctx, "the answer", `events.length>0&&document.querySelector("i").textContent==="file"`)
 		events(t, "done true, success true")
-		if sent := stream.since(mark); len(sent) != 0 {
-			t.Errorf("the file went over the WebSocket: %s", sent[0].Data)
+		if sent := stream.since(mark); (len(sent) == 1 && sent[0].Dir == "to browser") != knowsPageID(t, ctx) {
+			t.Errorf("the WebSocket has %d messages: %s", len(sent), quoted(sent))
 		}
 
-		// The full page of the WebSocket does not have what this answer changes.
+		// For an older client, the full page of the WebSocket does not have what this answer changes.
 		waitFor(t, ctx, "the open form", `!document.querySelector("#file").hasAttribute("aria-busy")`)
 		js(t, `events.length=0;asked=0;fails="once";document.querySelector("input[name=n]").value="2";`+choose)
 		run(t, chromedp.Click("button[name=send]"))

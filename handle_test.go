@@ -3460,7 +3460,7 @@ func TestLoadFields_TypeMismatch(t *testing.T) {
 		persistable: AsState(&testHandleState{}).(persistableState),
 	}
 
-	state, _, ok, _ := h.loadFields(context.Background(), "g1", "/", readByLive)
+	state, _, ok, _ := h.loadFields(context.Background(), "/", readByLive)
 	if ok {
 		t.Error("Expected ok=false when stored value is not []byte")
 	}

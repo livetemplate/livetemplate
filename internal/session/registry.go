@@ -48,6 +48,10 @@ type Connection struct {
 	// Request is a read-only copy of the WebSocket upgrade request, with no
 	// body, for Context.ConnectRequest.
 	Request *http.Request
+	// PageName is equal for all tabs with the same page, and PageID is random for each
+	// page. PageID is "" for a browser that gave no name. Nobody changes them after
+	// Register.
+	PageName, PageID string
 	// Serial is the number of the connection in this process. A record of an
 	// update has it.
 	Serial uint64
@@ -119,6 +123,10 @@ type DispatchRequest struct {
 
 	// Non-nil for KindAsyncCompletion; nil for KindAction.
 	Async *AsyncCompletion
+
+	// Posted is an action that came over HTTP for the page of this connection, or nil.
+	// Only the root package knows its type.
+	Posted any
 }
 
 // AsyncCompletion carries the result of an Async work function.
@@ -249,6 +257,9 @@ func (c *Connection) EnqueueDispatchMerged(req *DispatchRequest) {
 	}()
 }
 
+// IsClosed reports whether Close was called. Such a connection can still be in the registry.
+func (c *Connection) IsClosed() bool { return c.isDone() }
+
 func (c *Connection) isDone() bool {
 	select {
 	case <-c.done:
@@ -268,6 +279,16 @@ func (c *Connection) isDone() bool {
 func (c *Connection) Send(messageType int, data []byte) error {
 	_, err := c.queue(messageType, data, 0)
 	return err
+}
+
+// SendIfRoom is for a message that the browser can miss, such as the progress of an upload.
+// It never closes the connection. It leaves one half of the queue free, so that these
+// messages do not stop the ones that the browser needs.
+func (c *Connection) SendIfRoom(messageType int, data []byte) bool {
+	if c.sendChan != nil && (c.isDone() || 2*len(c.sendChan) >= cap(c.sendChan)) {
+		return false
+	}
+	return c.Send(messageType, data) == nil
 }
 
 // replyWait is how long Reply waits for a socket that takes no message.

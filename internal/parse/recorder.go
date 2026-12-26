@@ -35,9 +35,10 @@ func (p *Program) first(w io.Writer, data *context.Data) (Output, error) {
 	return p.run(data, &recorder{out: w})
 }
 
-// Write writes the whole page to w and makes no tree.
-func (p *Program) Write(w io.Writer, data *context.Data) error {
-	_, err := p.run(data, &recorder{out: w, noTree: true})
+// Write writes the whole page to w and makes no tree. name goes into the start tag of the
+// wrapper, if it is not empty. It has only letters, digits, - and _.
+func (p *Program) Write(w io.Writer, data *context.Data, name string) error {
+	_, err := p.run(data, &recorder{out: w, noTree: true, name: name})
 	return err
 }
 
@@ -103,6 +104,7 @@ type recorder struct {
 	title  *string
 	tags   map[string]map[string]string
 	noTree bool
+	name   string // of the page
 	notes  *notes // for a record, or nil
 }
 
@@ -160,7 +162,7 @@ func (r *recorder) marked(t *text) error {
 		r.text = &strings.Builder{}
 		return nil
 	case wrapperTags:
-		return r.writeTags()
+		return r.writeWrapper()
 	case openLive:
 		if !r.noTree {
 			r.start(t.body, false)
@@ -249,10 +251,18 @@ func (r *recorder) outside(tag, page string) {
 	r.tags[tag] = all
 }
 
-// writeTags writes the attributes of <html> and <body> into the start tag of the
-// wrapper.
-func (r *recorder) writeTags() error {
-	if r.out == nil || len(r.tags) == 0 {
+// writeWrapper writes the name of the page into the start tag of the wrapper, and the
+// attributes of <html> and <body>.
+func (r *recorder) writeWrapper() error {
+	if r.out == nil {
+		return nil
+	}
+	if r.name != "" {
+		if _, err := fmt.Fprintf(r.out, ` data-lvt-page="%s"`, r.name); err != nil {
+			return err
+		}
+	}
+	if len(r.tags) == 0 {
 		return nil
 	}
 	tags, err := json.Marshal(r.tags)

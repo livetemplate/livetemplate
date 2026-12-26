@@ -206,6 +206,18 @@ func (u *Upload) File(entry *uploadtypes.UploadEntry) string {
 	return ""
 }
 
+// ChangedAfter reports whether an entry came after t.
+func (u *Upload) ChangedAfter(t time.Time) bool {
+	u.mu.RLock()
+	defer u.mu.RUnlock()
+	for _, entry := range u.Entries {
+		if entry.CreatedAt.After(t) {
+			return true
+		}
+	}
+	return false
+}
+
 // GetEntry returns an entry by ID.
 // Returns nil if entry doesn't exist.
 func (u *Upload) GetEntry(entryID string) *uploadtypes.UploadEntry {

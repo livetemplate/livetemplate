@@ -261,9 +261,7 @@ func (p *Program) compileFor(state reflect.Type, composed *composed) (*page, err
 	}
 	m := &marker{page: pg, called: called, files: composed.files, origins: composed.origins, templates: map[string]*shape{}}
 	outside := m.outside(&head)
-	if len(outside) > 0 {
-		m.tagsOnWrapper(list, p.opts.Wrapper)
-	}
+	m.endOfWrapper(list, p.opts.Wrapper)
 	if _, err := m.body(&live, openLive); err != nil {
 		return nil, err
 	}
@@ -401,11 +399,11 @@ func (m *marker) outside(head *parse.ListNode) []parse.Node {
 	return update
 }
 
-// tagsOnWrapper cuts the start tag of the wrapper, and puts a mark before its end.
-// There the first page has the attributes of <html> and <body>. A script in the head
+// endOfWrapper cuts the start tag of the wrapper, and puts a mark before its end.
+// There the first page has its name, and the attributes of <html> and <body>. A script in the head
 // can change these tags before the client starts, so the client cannot read there
 // what the server gave.
-func (m *marker) tagsOnWrapper(page *parse.ListNode, wrapper string) {
+func (m *marker) endOfWrapper(page *parse.ListNode, wrapper string) {
 	at := strings.LastIndexByte(wrapper, '>')
 	if at < 0 {
 		return

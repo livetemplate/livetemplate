@@ -58,7 +58,7 @@ Fields tagged with `lvt:"persist"` follow this persistence schedule. Untagged fi
 
 ### Sync Fields Follow the Session's Other Tabs
 
-A field tagged `lvt:"persist,sync"` survives a reload like any persist field. When an action changes it, every other open tab of the same session on the same URL path follows. The app writes no `Subscribe`, no `Publish` and no extra action:
+A field tagged `lvt:"persist,sync"` survives a reload like any persist field. When an action changes it, every other open tab of the same session on the same page follows. The app writes no `Subscribe`, no `Publish` and no extra action:
 
 ```go
 type CounterState struct {
@@ -84,7 +84,7 @@ The rules for what counts:
 
 - An action over WebSocket, a plain HTTP form POST, an upload handler and an `Async` result all count.
 - An action that changes no sync field sends the other tabs nothing.
-- Only tabs of the same session on the same path take part. Another session, another device and another path get nothing.
+- Only tabs of the same session on the same page take part. Another session, another device and another page get nothing. The page is the URL path in the address bar, also if the WebSocket has a different address.
 - A tab that follows does not pass the change on, so one click makes one update per tab.
 - With several instances, the change travels over the configured `PubSubBroadcaster`. The instances need a shared `SessionStore`, as persist fields already do.
 
@@ -112,7 +112,13 @@ Each path has its own stored fields. They survive a page refresh (F5) and a WebS
 
 A session keeps the fields of at most 50 paths. If there are more, the path that was not used for the longest time starts fresh again. This is also true if the older paths together need more than 64 KB. The path that the user has open and the one before it always keep their fields. So the value of a session can have the fields of these two paths and 64 KB more.
 
-A WebSocket or a form can have a different address than its page, for example with the option `wsUrl` of the client. It then uses the fields of the page that the browser opened last.
+**The name of a page.** A WebSocket or a form can have a different address than its page, for example with the option `wsUrl` of the client. It still uses the fields of its page:
+
+- The HTML has a name for the page in the attribute `data-lvt-page`. The client sends it with each request, as `lvt-page` in the address or in the header `X-Lvt-Page`. `Mount` and your `Authenticator` do not see it.
+- A form without JavaScript has no name. The library then uses the `Referer`, if it is a page of your app that the session has opened. If your app sends `Referrer-Policy: no-referrer`, this does not work.
+- Without both, the library uses the fields of the page that the browser opened last.
+
+The name is no secret, and it gives no access. The library looks only in the session of the request.
 
 **The end of a session.** An action that clears its fields clears them for its own path only. When a user signs out, remove the fields of all paths:
 

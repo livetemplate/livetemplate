@@ -54,14 +54,11 @@ const (
 	ConnectKindInitialMount
 
 	// ConnectKindNewConnect indicates Mount/OnConnect was invoked on the
-	// first WebSocket connection for this session group (no prior
-	// persisted state was restored).
+	// first WebSocket connection of a page in the browser.
 	ConnectKindNewConnect
 
-	// ConnectKindReconnect indicates Mount/OnConnect was invoked on a
-	// WebSocket connect where persisted state was restored from
-	// SessionStore (true reconnect, or a returning user with a surviving
-	// session).
+	// ConnectKindReconnect indicates Mount/OnConnect was invoked on a later
+	// connection of the same page, for example after the network stopped.
 	ConnectKindReconnect
 )
 
@@ -606,8 +603,9 @@ func (c *Context) WithConnectKind(kind ConnectKind) *Context {
 // IsInitialMount reports whether this Mount call is from an initial HTTP GET
 // (page load or refresh). Returns false for HTTP POST actions, WebSocket
 // new-connects, and WebSocket reconnects. Use this to guard one-time setup
-// that should only run on a page load — for example, spawning a background
-// goroutine, kicking off lazy data fetches, or recording analytics:
+// that should only run on a page load, for example spawning a background goroutine,
+// kicking off lazy data fetches, or recording analytics. If a page has no WebSocket, its
+// client asks for the data with a second request, which has IsNewConnect:
 //
 //	func (c *MyController) Mount(state State, ctx *livetemplate.Context) (State, error) {
 //	    if ctx.IsInitialMount() {
@@ -623,12 +621,9 @@ func (c *Context) IsInitialMount() bool {
 	return c.connectKind == ConnectKindInitialMount
 }
 
-// IsReconnect reports whether previously persisted state was restored from
-// SessionStore for this Mount/OnConnect call — that is, "state was restored",
-// not "a prior WebSocket connection existed." Use this when a pattern needs
-// to recover background-pushed state across network blips, for example
-// re-announcing presence or skipping a re-fetch the previous connection
-// already completed:
+// IsReconnect reports whether an open page connects again, for example after the
+// network stopped or the server restarted. The first connection after a page load is
+// not a reconnect, also if the session has stored fields:
 //
 //	func (c *ChatController) OnConnect(state State, ctx *livetemplate.Context) (State, error) {
 //	    if ctx.IsReconnect() {
@@ -637,22 +632,13 @@ func (c *Context) IsInitialMount() bool {
 //	    return state, nil
 //	}
 //
-// Semantics — IsReconnect is true whenever the framework's SessionStore
-// returned previously persisted state for this path in this group, which includes:
+// State has the stored fields (lvt:"persist") as on each connection. The other fields
+// start again, so load them in Mount. A user who comes back later opens a new page, so
+// IsNewConnect is true then.
 //
-//   - A true WebSocket reconnect after a network blip.
-//   - A returning user with a surviving SessionStore entry (e.g. opened a
-//     bookmark after the prior tab was closed).
-//   - The very first WebSocket connect that follows an HTTP GET in the same
-//     session: the HTTP-path Mount persists state, then the WS connect
-//     restores it. This is detectable in user controllers and may be
-//     unexpected; pair this helper with [IsNewConnect] when you need to
-//     distinguish a brand-new WS session from one that has any persisted
-//     history.
-//
-// IsReconnect does NOT track whether a prior WebSocket connection actually
-// existed — distinguishing that would require additional bookkeeping in
-// SessionStore.
+// A client before the page id does not say that it had a connection. For such a client,
+// IsReconnect is true if the session has stored fields for the page, also on the first
+// connection.
 //
 // During a __navigate__ re-mount, this value reflects the underlying WS
 // connect-kind, not the navigate event — see docs/references/navigate.md
@@ -661,17 +647,15 @@ func (c *Context) IsReconnect() bool {
 	return c.connectKind == ConnectKindReconnect
 }
 
-// IsNewConnect reports whether this Mount/OnConnect call is the first
-// WebSocket connection for this session group with no prior persisted state.
-// Mutually exclusive with IsReconnect (which fires when state was restored)
-// and IsInitialMount (which fires on the HTTP-path Mount).
+// IsNewConnect reports whether this is the first WebSocket connection of a page in the
+// browser. So it is true one time after each page load. IsReconnect is true for each
+// later connection of the page, and IsInitialMount for the page load itself.
 //
-// Use this to gate one-time-per-WebSocket-session setup that must NOT run
-// again on a reconnect:
+// Use this to gate one-time-per-page setup that must NOT run again on a reconnect:
 //
 //	func (c *ChatController) OnConnect(state State, ctx *livetemplate.Context) (State, error) {
 //	    if ctx.IsNewConnect() {
-//	        c.metrics.NewSessions.Inc()
+//	        c.metrics.OpenPages.Inc()
 //	    }
 //	    return state, nil
 //	}
