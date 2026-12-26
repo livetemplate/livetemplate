@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -20,7 +21,8 @@ import (
 )
 
 const (
-	directPrefix = "lvt-direct-uploads:"
+	directPrefix   = "lvt-direct-uploads:"
+	directHashSize = 43 // characters of a key after the prefix
 
 	// directLifetime is as long as both built-in stores keep a session that nobody uses.
 	directLifetime = 24 * time.Hour
@@ -65,7 +67,7 @@ func (h *liveHandler) directPage(r *http.Request) string {
 	if path == "" {
 		path = r.URL.Path
 	}
-	return directKey(h.config.Template.name, path)
+	return strconv.Quote(h.config.Template.name) + path
 }
 
 func directKey(parts ...string) string {
@@ -173,6 +175,9 @@ func (h *liveHandler) giveDirect(ctx context.Context, groupID string, files []di
 			return fmt.Errorf("the SessionStore did not take an address: %w", err)
 		}
 	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	// A store that changes the value is of no use here. A store that does not have it yet
 	// can be a replica that is a little behind.
 	if _, err := h.directUpload(ctx, keys[0]); err != nil {
@@ -214,9 +219,14 @@ func (h *liveHandler) limitDirect(ctx context.Context, groupID string, added []s
 	if err != nil {
 		return err
 	}
-	ctx = context.WithoutCancel(ctx) // the list no longer has these files, so this is the only time to remove them
+	// The list no longer has these files, so this is the only time to remove them.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), directWriteTime)
+	defer cancel()
 	for _, key := range old {
-		h.config.SessionStore.Delete(ctx, directPrefix+key)
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		h.config.SessionStore.Delete(ctx, key)
 	}
 	return nil
 }
@@ -230,23 +240,46 @@ func (h *liveHandler) listDirect(ctx context.Context, groupID string, added []st
 	lock.Lock()
 	defer lock.Unlock()
 
-	store, list := h.config.SessionStore, directKey(groupID)
-	var keys []string // without the prefix
-	if record, ok := store.Get(ctx, list).([]byte); ok {
-		_ = jsonutil.API.Unmarshal(record, &keys) // without a list, the count begins again
+	store, key := h.config.SessionStore, directKey(groupID)
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
+	record, _ := store.Get(ctx, key).([]byte)
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	list, old := addDirectKeys(record, added)
+	return old, store.Set(ctx, key, list)
+}
+
+// addDirectKeys adds keys to a list, and returns the oldest ones that it has no room for.
+// A list is one JSON string with the hashes of the keys, the oldest first. All have the
+// same size, so a start of a session with many files does not parse them. If the record
+// is no list, the count begins again.
+func addDirectKeys(record []byte, added []string) (list []byte, old []string) {
 	isNew := make(map[string]bool, len(added))
 	for _, key := range added {
 		isNew[strings.TrimPrefix(key, directPrefix)] = true
 	}
-	keys = slices.DeleteFunc(keys, func(key string) bool { return isNew[key] })
-	for key := range isNew {
-		keys = append(keys, key)
+	var hashes []byte
+	if n := len(record) - 2; n > 0 && n%directHashSize == 0 && record[0] == '"' {
+		hashes = record[1 : n+1]
 	}
-	extra := max(0, len(keys)-maxDirectFiles)
-	record, err := jsonutil.API.Marshal(keys[extra:])
-	if err != nil {
-		return nil, err
+	list = make([]byte, 0, len(hashes)+len(isNew)*directHashSize+2)
+	list = append(list, '"')
+	for hash := range slices.Chunk(hashes, directHashSize) {
+		if !isNew[string(hash)] {
+			list = append(list, hash...)
+		}
 	}
-	return keys[:extra], store.Set(ctx, list, record)
+	for hash := range isNew {
+		list = append(list, hash...)
+	}
+	if extra := len(list) - 1 - maxDirectFiles*directHashSize; extra > 0 {
+		for hash := range slices.Chunk(list[1:1+extra], directHashSize) {
+			old = append(old, directPrefix+string(hash))
+		}
+		list = append(list[:1], list[1+extra:]...)
+	}
+	return append(list, '"'), old
 }
