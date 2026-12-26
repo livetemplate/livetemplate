@@ -1,0 +1,20 @@
+{
+  "name": "found-text-in-a-template-element",
+  "template": "<template><b>{{.Text}}</b></template><p>{{.Text}}</p>",
+  "steps": [
+    {
+      "state": {
+        "Text": "a"
+      },
+      "message": "{\"tree\":{\"0\":\"a\",\"1\":\"a\",\"s\":[\"\\u003ctemplate\\u003e\\u003cb\\u003e\",\"\\u003c/b\\u003e\\u003c/template\\u003e\\u003cp\\u003e\",\"\\u003c/p\\u003e\"]},\"meta\":{\"success\":true,\"errors\":{},\"capabilities\":[\"progressive_enhancement\"]},\"wire\":4}",
+      "html": "<template><b>a</b></template><p>a</p>"
+    },
+    {
+      "state": {
+        "Text": "b"
+      },
+      "message": "{\"tree\":{\"0\":\"b\",\"1\":\"b\"},\"meta\":{\"success\":true,\"errors\":{},\"action\":\"next\"}}",
+      "html": "<template><b>b</b></template><p>b</p>"
+    }
+  ]
+}
