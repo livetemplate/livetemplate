@@ -209,16 +209,20 @@ func (e *encodedFields) value(i int) []byte {
 	return e.stream.Buffer()[start:e.ends[i]]
 }
 
-// all gives the fields of a storedPage.
+// all gives the JSON of a storedPage.
 func (e *encodedFields) all() []byte {
-	b := make([]byte, 0, len(e.stream.Buffer())+16*len(e.info))
+	size := len(e.stream.Buffer()) + 1
+	for _, f := range e.info {
+		size += len(f.key) + 2
+	}
+	b := append(make([]byte, 0, size), '{')
 	for i, f := range e.info {
 		if i > 0 {
 			b = append(b, ',')
 		}
 		b = append(append(append(b, f.key...), ':'), e.value(i)...)
 	}
-	return b
+	return append(b, '}')
 }
 
 // EncodePersistFields encodes each tagged field of a state one time.

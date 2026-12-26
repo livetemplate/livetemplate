@@ -6,7 +6,7 @@ The transport is the way of a message: WebSocket or HTTP. A push is an update th
 
 ## State
 
-Done: the audits, the answers of the owner (2026-12-25), and the code and the speed of Phase A. The audit of Phase B is also done: two audits, and one agent that tried to refute them. The code and the docs of Phase B are done too. The audit and the code of Phase C are done. Next: `/simplify` for Phases A to C, the speed of step 7 and of Phase C with `heavy --measure`, and the browser tests of docs. Then Phase D.
+Done: the audits, the answers of the owner (2026-12-25), and the code and the speed of Phase A. The audit of Phase B is also done: two audits, and one agent that tried to refute them. The code and the docs of Phase B are done too. The audit, the code and the speed of Phase C are done. Next: `/simplify` for Phases A to C, and the speed of step 7. Then Phase D.
 
 All of M5a, with its last security repairs, and `ctx.ResetField` of M4b are on this branch of core. The owner approved the plans of M5c, M5d and M5f on 2026-12-26. They change decisions 8, 10 and 13 to 15 here, and Phases D and E. The work in the client needs a branch of the client that has M5a and M4b.
 
@@ -146,11 +146,11 @@ The owner's rule of 2026-12-25: a decision must be good for every customer of Li
     - If `RedisSessionStore` cannot read during a save, the save tries again, as a write does. Then it fails, and the next action saves the change | because: an empty answer in place of the error removes all pages
     - Two actions at the same moment that change the same field can still lose one change. M5d repairs it for the clicks of one tab, because the client then sends one of them at a time
     - A request with a file goes beside this line (M5d, decision 17). So without a WebSocket, a click at the same moment can still lose one change. It is in [Known gaps](#known-gaps)
-    - Two servers at the same moment can still lose one change, as today. It is in [Known gaps](#known-gaps)
+    - Two servers at the same moment keep both changes with `RedisSessionStore` (decision 11b). With a store of an app they can lose one, as today. It is in [Known gaps](#known-gaps)
 11. The value of a session group in the store has one entry for each path of each handler. The interface `SessionStore` does not change, so the store of an app still works. The map `httpLastPaths` goes.
     - because: today a second tab on a different path of the handler deletes the stored fields of the first. After this step, a user who comes back to the first path finds them again
     - alternative: one key in the store for each path | because: `Delete` of the app at a sign-out then leaves the other keys. A store with its own type for the name of a session refuses them
-    - The value is one JSON object. The fields of the path that was used last are at its top. So v0.39.12 can read them after a step back
+    - The value that `Set` gets is one JSON object. The fields of the path that was used last are at its top. So v0.39.12 can read them after a step back
     - Core reads the sizes of the parts at the end of the value and copies the other paths. It does not parse them | because: a parse of 60 KB takes 0.4 ms for each save
     - The fields of at most 50 paths stay. The older ones together have at most 64 KB. The path of the save and the one before it always stay. The path that was not used for the longest time goes first
       - alternative: only the limit of 50 | because: with a state of 100 KB, each click then writes 5 MB
@@ -161,6 +161,33 @@ The owner's rule of 2026-12-25: a decision must be good for every customer of Li
       - alternative: always its own entry | because: such an app then loses its stored fields at a reload
       - Phase D ends this rule, because the client then says which page it is
     - An asset of the page, such as `/favicon.ico`, makes no entry
+
+**One call for each save (Phase C, second part)**
+
+11a. Each page in the store has a stamp. The stamp is a random number, and it is new when a field of the page changes. A tab remembers the stamp of its page. A save writes only if the page in the store still has this stamp.
+    - because: core then knows without a read that no other tab changed the page
+    - A tab needs 24 bytes for this, and no copy of the value
+    - alternative: one stamp for the whole session | because: a save on `/b` then makes the next save on `/a` slower, and a user can have both pages open
+    - If a different tab changed the same page, the save needs two calls. The first one brings the page, and core puts the changed fields into it
+    - The tab then keeps the fields that differ from its own, up to 8 KB, so its next save needs one call again. A tab without such a field keeps nothing. Above 8 KB, each save of this tab needs two calls
+11b. `RedisSessionStore` compares and writes in one Lua script. Each page has its own field in the hash of the session, and the page that was used last is in the field `state`.
+    - because: Lua reads each byte of a text that it gets. With all pages in one field, the script needed 0.9 ms for 20 pages of 5 KB
+    - A page of more than 2 KB does not go through the script. The script only removes the old `state`. An `HSETNX` in the same transaction then writes the new one, and does nothing if the script refused the save
+    - An older version reads `state` and `_meta` as before. When it writes, it removes the other pages, as before
+    - `Get` joins the pages to one value, and `Set` still takes and gives back any value unchanged
+    - alternative: `WATCH`, a read and a transaction | because: these are more calls, and each save needs a connection of its own
+    - alternative: a hash field for each stored field, and no stamp | because: a save after the end of a session then stores only a part of the page
+    - alternative: the tab keeps the full value and sends it | because: 20 paths need 20 KB for each tab, and all of it goes over the network
+    - The script has one key, so it works in a Cluster and in a Ring. go-redis sends the hash of the script, and the text only if Redis does not know it
+    - The script sets the TTL again, as each write did before. A write that changes no field keeps the stamp
+    - If the answer gets lost and the script runs again, it finds its own stamp, writes nothing and gives success
+    - After an error of the script, the save reads and writes. If Redis refused the script or `HMGET` and this way works, core uses only the commands of the older version for a minute. So a proxy or a user without the right to run scripts has the speed and the gap of the first part of this phase
+11c. `MemorySessionStore` keeps the pages of a session apart, and joins them only for a `Get` of the app.
+    - because: the copy of the other pages was most of the time of a save
+11d. A store of an app has only `Get` and `Set`. Its save keeps the read and the write.
+    - because: `Set` cannot say that the value changed after the last read. A write without a read removes the changes of a different server
+    - Core uses 11b and 11c only for the two types themselves. A type that contains one of them counts as a store of an app | because: core must call its own `Get` and `Set`, which can encrypt or count
+    - alternative: a third method that a store can have | because: this is a new API, and the owner decides about it
 
 **The page id (Phase D)**
 
@@ -342,32 +369,40 @@ What the audit found:
 
 - Two handlers with one store read the fields of each other today, if the names are the same. The docs never said this, and it also mixes the search of one page into a different one. It ends, and the changelog says so. Such an app needs its own store for a value like the name of the user.
 - After this phase, stored fields of an older page are still there when a user comes back. If a browser has several users, the next one can find them. The docs now say how an app ends a session: `store.Delete(ctx, ctx.GroupID())` removes all paths, and the action returns a state without the fields of the user. A tab that is still open stores its own fields again, as today.
-- A change over a WebSocket now needs a read and a write of the store. Today it needs one write. The unchanged interface makes this necessary. An action without a change, a second load of a page and a new connection need less than today. The first load of a path needs one read more. The table has the numbers.
+- A change over a WebSocket needed a read and a write of the store after the first part of this phase. Before the phase it needed one write. Decisions 11a to 11c make it one call again for the two stores of core. A store of an app keeps the read and the write, because the interface does not change. An action without a change, a second load of a page and a new connection need less than today. The first load of a path needs one read more. The table has the numbers.
 - If an app changes the type of a field, the whole page starts fresh, as today. The next save replaces the bad entry. The other paths stay.
 - During an update of several servers, an older server writes only its own page. The other paths of this session then start fresh.
 
-| Cause | Calls of the store before | Calls now |
-|---|---|---|
-| Load of a page, new path | 1 read, 1 write | 2 reads, 1 write |
-| Load of a page again | 1 read, 1 write | 1 read |
-| A WebSocket opens | 1 read, 1 write | 1 read |
-| Action over a WebSocket that changes a stored field | 1 write | 1 read, 1 write |
-| Action over a WebSocket that changes no stored field | 1 write | none |
-| Action over HTTP that changes a stored field | 1 read, 1 write | 2 reads, 1 write |
-| Action over HTTP that changes no stored field | 1 read, 1 write | 1 read |
+| Cause | Calls of the store before | Calls now, stores of core | Calls now, store of an app |
+|---|---|---|---|
+| Load of a page, new path | 1 read, 1 write | 1 read, 1 write | 2 reads, 1 write |
+| Load of a page again | 1 read, 1 write | 1 read | 1 read |
+| A WebSocket opens | 1 read, 1 write | 1 read | 1 read |
+| Action over a WebSocket that changes a stored field | 1 write | 1 write | 1 read, 1 write |
+| Action over a WebSocket that changes no stored field | 1 write | none | none |
+| Action over HTTP that changes a stored field | 1 read, 1 write | 1 read, 1 write | 2 reads, 1 write |
+| Action over HTTP that changes no stored field | 1 read, 1 write | 1 read | 1 read |
 
-A test with a store that counts gave these numbers. A small benchmark gave these times, before and now. Redis ran in the same process, so a real one needs more time for each call. The measurement of Phase G gives the final numbers.
+A test that counts the calls gave these numbers. A save of a store of core that finds the change of a different tab needs one call more.
 
-| Action over a WebSocket | One path | 20 paths |
-|---|---|---|
-| Change, small state, memory | 6 µs, 9 µs | 6 µs, 16 µs |
-| Change, small state, Redis | 247 µs, 397 µs | 203 µs, 525 µs |
-| Change, state of 2000 rows, memory | 547 µs, 582 µs | 526 µs, 608 µs |
-| Change, state of 2000 rows, Redis | 1.3 ms, 1.8 ms | 1.3 ms, 1.9 ms |
-| No change, small state, Redis | 260 µs, 5 µs | 248 µs, 5 µs |
-| No change, state of 2000 rows, Redis | 1.3 ms, 0.4 ms | 1.3 ms, 0.3 ms |
+The times below are the medians of a benchmark, in microseconds. Redis 7.4 ran in a container on the same computer. Each cell has three numbers: before Phase C, after its first part, and now.
 
-A change costs more than today, because the save reads the value first. Without the read, two tabs lose the changes of each other.
+| Action | One path, 5 bytes | 20 paths, 5 bytes | One path, 5 KB | 20 paths, 5 KB |
+|---|---|---|---|---|
+| Only the save, memory | 1.3, 2.7, 1.7 | 1.3, 3.7, 1.5 | 23, 26, 23 | 25, 75, 21 |
+| Only the save, Redis | 107, 211, 121 | 93, 214, 98 | 188, 293, 221 | 154, 794, 166 |
+| WebSocket with a change, memory | 92, 108, 105 | 92, 129, 107 | 139, 178, 133 | 151, 242, 148 |
+| WebSocket with a change, Redis | 311, 438, 322 | 325, 474, 330 | 372, 571, 407 | 410, 1096, 377 |
+| WebSocket without a change, Redis | 296, 105, 91 | 360, 96, 91 | 382, 112, 104 | 367, 111, 111 |
+| HTTP with a change, memory | 43, 53, 45 | 44, 49, 50 | 107, 103, 101 | 101, 156, 96 |
+| HTTP with a change, Redis | 376, 479, 387 | 368, 537, 415 | 496, 655, 519 | 511, 1504, 606 |
+| HTTP without a change, Redis | 342, 228, 236 | 321, 223, 250 | 423, 286, 303 | 437, 470, 307 |
+
+- Two runs of the same version differ by up to 15%. The rows "only the save, Redis", "WebSocket" and "HTTP with a change, Redis" come from a second run. In the first run, the rate limit refused most messages of the WebSocket.
+- A small save in Redis still needs approximately 10 µs more than before the phase. This is the price of a Lua script: one that only compares and writes needs the same time. The time of the network does not change, because it is one call.
+- An action over HTTP with a small change in Redis also needs more than before the phase. A later test with 20 paths timed each call of 3,000 requests, four times. A request needed 13 µs more than the 293 µs of before, and the script was 8 µs of this.
+- If two tabs on two paths of one session click in turns, a save in Redis needs 119 µs in place of 84 µs. Each save then moves the page that was used last to its own field.
+- With a store of an app and 20 paths of 5 KB, a save needs 86 µs in place of 22 µs, because core reads the value first.
 
 - [ ] `/simplify` on the diff.
 - [x] `TestM5OldValueOfAnotherTab` and `TestM5OtherPathDropsStoredFields` pass, with each store and with `-race`.
@@ -379,6 +414,13 @@ A change costs more than today, because the save reads the value first. Without 
 - [x] After a sign-out in an action, no path has a field of the user, over HTTP and over the WebSocket (`TestStoredFields_SignOut`).
 - [x] A failed read of Redis removes no path (`TestStoredFields_FailedRead`, `TestStoredFields_BrowserLeaves`).
 - [x] The limits hold (`TestStoredFields_Limits`), and a value with any bytes causes no panic (`FuzzStoredValue`, 25 seconds).
+- [x] A save is one call to Redis, also with 20 paths, after a load of a page and for a large state. An HTTP action needs two (`TestStoredFields_Calls`). A store of an app has a read and a write (`TestStoredFields_CallsOfAnAppStore`).
+- [x] Two servers that save one session at the same moment keep both changes (`TestStoredFields_TwoServers`, `TestStoredFields_ManyAtTheSameTime`).
+- [x] A lost answer stores a change one time (`TestStoredFields_LostAnswer`).
+- [x] If Redis refuses the script, each guarantee holds on one server (`TestStoredFields_NoScripts`, and `TestStoredFields_RefusedCommands` with users of a real Redis, one of them with only the rights that v0.39.12 needs).
+- [x] The script and `storedValue.put` give the same result for random saves, in miniredis and in a real Redis (`TestSwapScript`). It also runs through the clients for a Cluster and a Ring (`TestStoredFields_ClusterAndRing`).
+- [x] A type of an app that contains a store of core gets each `Get` and `Set` (`TestStoredFields_StoreInAStore`).
+- [x] A value that an older version wrote in the meantime counts, and v0.39.12 read and changed a session of this version in a real Redis (`TestStoredFields_OldVersionInRedis`).
 
 ### Phase D: the page id
 
@@ -435,7 +477,7 @@ A change costs more than today, because the save reads the value first. Without 
 
 ## Known gaps
 
-- Two servers with one store can lose a change, if both save fields of one session at the same moment.
+- Two servers with one store can lose a change, if both save fields of one session at the same moment. This occurs only with a store of an app, or if Redis permits no scripts.
 - The `Get` of a store of an app cannot return an error. If it returns nil because the store does not answer for a moment, a save removes the fields of the other paths. The docs of `SessionStore` say this.
 - A tab whose stored fields are gone, for example after a day of sleep, can get the fields of the page that the browser loaded last. This occurs today too. Phase D repairs it.
 - Without a WebSocket, a field without a tag starts again at each action. The docs say it.
