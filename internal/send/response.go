@@ -21,6 +21,8 @@ type Cause struct {
 	Reply   *ResponseMetadata // nil for an update that is no reply
 	Answers uint64            // the number of the action, or 0
 	Reset   []string          // the fields of [UpdateResponse.Reset]
+	Uploads bool              // see [UpdateResponse.Uploads]
+	Order   uint64            // see [UpdateResponse.Order]
 }
 
 // UpdateResponse is the form of a message to the client. [Encode] writes its
@@ -45,6 +47,13 @@ type UpdateResponse struct {
 	// Reset has the names or ids of fields that must show the value of the server
 	// again, also if it did not change.
 	Reset []string `json:"reset,omitempty"`
+	// Uploads says that only the state of the uploads changed, and not the data of the
+	// app. So each file input is for the same record as before, and keeps its file.
+	Uploads bool `json:"uploads,omitempty"`
+	// Order is only in an answer over HTTP. The server makes the answers to one browser
+	// one after the other, and each has a higher number than the one before. They can
+	// arrive in a different sequence.
+	Order uint64 `json:"order,omitempty"`
 	// Number is the number of the update, only with WithInspect. The client
 	// sends it back with what it did.
 	Number uint64 `json:"number,omitempty"`

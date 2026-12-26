@@ -21,6 +21,7 @@ type Page struct {
 	template *Template
 	uploads  uploadRegistry
 	pending  bool // an Async call still runs, see .lvt.Pending
+	behind   bool // the app has data that the browser does not show
 
 	copy  *treeNode // the tree that the browser shows; nil before the first update
 	title *string   // the title that the browser shows; nil if it never changes
@@ -79,7 +80,7 @@ func (p *Page) update(state any, messages map[string]string, cause send.Cause, t
 // forget makes the next message have the full page. After it, the browser is right
 // again, so an older fault says nothing about later updates.
 func (p *Page) forget() {
-	p.copy, p.title, p.tags, p.full, p.fault = nil, nil, nil, nil, nil
+	p.copy, p.title, p.tags, p.full, p.fault, p.behind = nil, nil, nil, nil, nil, true
 }
 
 // data is what the template reads.
@@ -213,7 +214,7 @@ func (p *Page) retain(built parse.Output, c changes, tr *updateTrace) {
 		diff.TransitionToStreamMode(next)
 		p.copy = next
 	}
-	p.title, p.tags = built.Title, built.Tags
+	p.title, p.tags, p.behind = built.Title, built.Tags, false
 }
 
 // optional returns the only value of an optional argument, or the zero value.

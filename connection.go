@@ -265,11 +265,7 @@ func (s *socket) loadState() (typedState interface{}, isReconnect, ok bool) {
 	}
 	typedState, err = s.h.cloneStateTyped()
 	if err != nil {
-		if !isPanic(err) {
-			slog.Error("Failed to clone state",
-				slog.String("component", "live_handler"),
-				slog.Any("error", err))
-		}
+		logFailed(slog.LevelError, "Failed to clone state", err)
 		return nil, false, false
 	}
 	if s.h.persistable == nil {
@@ -356,43 +352,22 @@ func (s *socket) subscribe() {
 	// The broadcaster counts the connections of each channel, so each successful
 	// subscribe has one unsubscribe.
 	if gas, ok := s.h.config.PubSubBroadcaster.(pubsub.GroupActionSubscriber); ok {
-		if err := called(pubSubCall, func() error { return gas.SubscribeToGroupAction(s.groupID) }); isPanic(err) {
-			// It is in the log.
-		} else if err != nil {
-			slog.Error("Failed to subscribe to group action channel",
-				slog.String("component", "live_handler"),
-				slog.String("group_id", s.groupID),
-				slog.Any("error", err))
-		} else {
-			s.atClose(func() {
-				if err := called(pubSubCall, func() error { return gas.UnsubscribeFromGroupAction(s.groupID) }); err != nil && !isPanic(err) {
-					slog.Warn("Failed to unsubscribe from group action channel",
-						slog.String("component", "live_handler"),
-						slog.String("group_id", s.groupID),
-						slog.Any("error", err))
-				}
-			})
-		}
+		s.subscribeTo("group action channel", slog.String("group_id", s.groupID), gas.SubscribeToGroupAction, gas.UnsubscribeFromGroupAction)
 	}
 	if ds, ok := s.h.config.PubSubBroadcaster.(pubsub.DynamicSubscriber); ok && s.userID != "" {
-		if err := called(pubSubCall, func() error { return ds.SubscribeToServerAction(s.userID) }); isPanic(err) {
-			// It is in the log.
-		} else if err != nil {
-			slog.Error("Failed to subscribe to server action channel",
-				slog.String("component", "live_handler"),
-				slog.String("user_id", s.userID),
-				slog.Any("error", err))
-		} else {
-			s.atClose(func() {
-				if err := called(pubSubCall, func() error { return ds.UnsubscribeFromServerAction(s.userID) }); err != nil && !isPanic(err) {
-					slog.Warn("Failed to unsubscribe from server action channel",
-						slog.String("component", "live_handler"),
-						slog.String("user_id", s.userID),
-						slog.Any("error", err))
-				}
-			})
-		}
+		s.subscribeTo("server action channel", slog.String("user_id", s.userID), ds.SubscribeToServerAction, ds.UnsubscribeFromServerAction)
 	}
+}
+
+// subscribeTo subscribes until the connection closes.
+func (s *socket) subscribeTo(channel string, id slog.Attr, start, end func(id string) error) {
+	if err := called(pubSubCall, func() error { return start(id.Value.String()) }); err != nil {
+		logFailed(slog.LevelError, "Failed to subscribe to "+channel, err, id)
+		return
+	}
+	s.atClose(func() {
+		logFailed(slog.LevelWarn, "Failed to unsubscribe from "+channel, called(pubSubCall, func() error { return end(id.Value.String()) }), id)
+	})
 }
 
 // mount runs Mount and OnConnect. It returns their context, which has the
@@ -422,11 +397,7 @@ func (s *socket) mount() (*Context, bool) {
 		var tfe *TopicForbiddenError
 		if !errors.As(err, &tfe) {
 			s.h.metrics.ErrorEncountered()
-			if !isPanic(err) {
-				slog.Error("Mount failed",
-					slog.String("component", "live_handler"),
-					slog.Any("error", err))
-			}
+			logFailed(slog.LevelError, "Mount failed", err)
 			return nil, false
 		}
 		// ACL-denied ctx.Subscribe in WS-connect Mount: expected access-control
@@ -440,13 +411,9 @@ func (s *socket) mount() (*Context, bool) {
 		// rollback, consistent with Go error-handling conventions — callers
 		// who need a clean rollback must not mutate before a may-deny Subscribe).
 		s.h.sendTopicForbiddenEnvelope(s.connection, tfe.Topic)
-		if !isPanic(err) {
-			slog.Warn("Mount Subscribe denied by topic ACL; surfaced to client, connection kept open",
-				slog.String("component", "live_handler"),
-				slog.String("event", "topic_acl_denied_keep_open"),
-				slog.String("topic", tfe.Topic),
-				slog.Any("error", err))
-		}
+		logFailed(slog.LevelWarn, "Mount Subscribe denied by topic ACL; surfaced to client, connection kept open", err,
+			slog.String("event", "topic_acl_denied_keep_open"),
+			slog.String("topic", tfe.Topic))
 	}
 	s.connSt.state = newState
 	s.h.persistState(ctx, s.groupID, s.connSt.state)
@@ -454,11 +421,7 @@ func (s *socket) mount() (*Context, bool) {
 	// Call OnConnect lifecycle method
 	newState, err = callOnConnect(s.h.config.Controller, s.connSt.state, lifecycleCtx)
 	if err != nil {
-		if !isPanic(err) {
-			slog.Warn("OnConnect failed",
-				slog.String("component", "live_handler"),
-				slog.Any("error", err))
-		}
+		logFailed(slog.LevelWarn, "OnConnect failed", err)
 		// Continue anyway - OnConnect errors are non-fatal
 	} else {
 		s.connSt.state = newState

@@ -144,6 +144,7 @@ type outcome struct {
 	silent     bool              // the browser gets nothing
 	redirected bool              // over HTTP, the method wrote the answer
 	reply      *ResponseMetadata
+	order      uint64   // over HTTP, see send.UpdateResponse.Order
 	resets     []string // see Context.ResetField
 	async      []asyncContinuation
 	streams    []streamStart
@@ -184,7 +185,7 @@ func (p *livePage) runMethod(t *turn, res *outcome) {
 			return
 		}
 		ts.taken, p.savedSync = p.h.persistedFields(p.groupID, p.state)
-		p.conn.State = p.state // keep the stored fields even if Mount fails
+		p.keep(p.state) // also if Mount fails
 	}
 
 	ctx, next, err := p.call(t)
@@ -198,10 +199,7 @@ func (p *livePage) runMethod(t *turn, res *outcome) {
 			return
 		}
 	} else {
-		p.state = next
-		if p.conn != nil {
-			p.conn.State = next
-		}
+		p.keep(next)
 		ts.persist(t.ctx)
 	}
 	if t.done != nil {
@@ -210,6 +208,15 @@ func (p *livePage) runMethod(t *turn, res *outcome) {
 	}
 	res.resets, res.redirected = ctx.fieldResets().take(), ctx.didRedirect()
 	p.takeWork(t, ctx, res)
+}
+
+// keep takes new data, which the browser does not show yet.
+func (p *livePage) keep(state any) {
+	p.state = state
+	if p.conn != nil {
+		p.conn.State = state
+		p.page.behind = true
+	}
 }
 
 // call runs the method of the cause.
@@ -301,7 +308,8 @@ func (p *livePage) remount(ctx *Context, data map[string]interface{}, via string
 // fail keeps the old data. The error goes to the page or to the log.
 func (p *livePage) fail(t *turn, res *outcome) {
 	does := t.rules()
-	if does.failed != "" && !errors.Is(res.err, ErrMethodNotFound) && !isPanic(res.err) {
+	isOptional := t.done == nil && errors.Is(res.err, ErrMethodNotFound)
+	if does.failed != "" && !isOptional && !isPanic(res.err) {
 		slog.Warn(does.failed, t.attrs(slog.String("group_id", p.groupID), slog.Any("error", res.err))...)
 	}
 	if does.errorShown {
@@ -366,7 +374,7 @@ func (p *livePage) message(t *turn, res *outcome) ([]byte, send.Cause, error) {
 	case causeAsync:
 		p.page.pending = false
 	}
-	cause := send.Cause{Reply: res.reply, Answers: t.msg.N, Reset: res.resets}
+	cause := send.Cause{Reply: res.reply, Answers: t.msg.N, Reset: res.resets, Order: res.order}
 	msg, err := p.page.update(p.state, p.getMessages(), cause, t.tr)
 	return msg, cause, err
 }

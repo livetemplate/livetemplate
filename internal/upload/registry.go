@@ -17,11 +17,12 @@ type Registry struct {
 
 // Upload tracks entries for a specific upload field.
 type Upload struct {
-	Name    string                              // Field name (e.g., "avatar")
-	Config  uploadtypes.UploadConfig            // Upload configuration
-	Entries map[string]*uploadtypes.UploadEntry // entry ID → entry
-	budget  map[string]int                      // entry ID → messages left, see TakeMessage
-	mu      sync.RWMutex
+	Name      string                              // Field name (e.g., "avatar")
+	Config    uploadtypes.UploadConfig            // Upload configuration
+	Entries   map[string]*uploadtypes.UploadEntry // entry ID → entry
+	budget    map[string]int                      // entry ID → messages left, see TakeMessage
+	onlyShown map[string]bool                     // the entries of AddRefused that AddEntry never got
+	mu        sync.RWMutex
 }
 
 // NewRegistry creates a new upload registry.
@@ -124,10 +125,17 @@ func (u *Upload) AddEntry(entry *uploadtypes.UploadEntry) error {
 	return nil
 }
 
-// AddRefused adds an entry that only shows its error.
+// AddRefused adds an entry that only shows its error. HasUploads does not count it,
+// if AddEntry did not get it before.
 func (u *Upload) AddRefused(entry *uploadtypes.UploadEntry) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
+	if _, ok := u.Entries[entry.ID]; !ok {
+		if u.onlyShown == nil {
+			u.onlyShown = make(map[string]bool)
+		}
+		u.onlyShown[entry.ID] = true
+	}
 	entry.CreatedAt = time.Now()
 	u.Entries[entry.ID] = entry
 }
@@ -233,6 +241,7 @@ func (u *Upload) RemoveEntry(entryID string) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	delete(u.Entries, entryID)
+	delete(u.onlyShown, entryID)
 	delete(u.budget, entryID)
 }
 
@@ -246,6 +255,7 @@ func (u *Upload) RemoveFailed() bool {
 	for id, entry := range u.Entries {
 		if entry.Error != "" {
 			delete(u.Entries, id)
+			delete(u.onlyShown, id)
 		}
 	}
 	return len(u.Entries) < before
@@ -256,7 +266,7 @@ func (u *Upload) ClearEntries() {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	u.Entries = make(map[string]*uploadtypes.UploadEntry)
-	u.budget = nil
+	u.onlyShown, u.budget = nil, nil
 }
 
 // HasError returns true if any entry has an error.
@@ -298,7 +308,9 @@ func (r *Registry) HasUploads(name string) bool {
 		return false
 	}
 	u := upload.(*Upload)
-	return len(u.GetEntries()) > 0
+	u.mu.RLock()
+	defer u.mu.RUnlock()
+	return len(u.Entries) > len(u.onlyShown)
 }
 
 // GetCompletedUploads returns all completed upload entries for the given field name.

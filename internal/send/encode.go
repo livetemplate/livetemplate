@@ -38,6 +38,13 @@ func Encode(tree *build.TreeNode, cause Cause, outside Outside, number uint64) (
 		s.WriteRaw(`,"reset":`)
 		s.WriteVal(cause.Reset)
 	}
+	if cause.Uploads {
+		s.WriteRaw(`,"uploads":true`)
+	}
+	if cause.Order != 0 {
+		s.WriteRaw(`,"order":`)
+		s.WriteUint64(cause.Order)
+	}
 	if number != 0 {
 		s.WriteRaw(`,"number":`)
 		s.WriteUint64(number)

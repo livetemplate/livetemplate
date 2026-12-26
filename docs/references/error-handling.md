@@ -76,6 +76,7 @@ func (c *TodoController) Delete(state TodoState, ctx *livetemplate.Context) (Tod
 If the code of your app panics, core treats the call as one that returned an error. The user sees "An error occurred. Please try again.", and the page keeps working. The server log has one line, `Recovered from a panic`, with the name of the call, the value of the panic and the stack.
 
 - This is true for each call to your app, such as an action, `Mount`, `OnUpload` and the guard. It is also true for a `SessionStore` or a broadcaster of your own.
+- A panic in the template is an error of the page, and the user sees "An error occurred rendering the page. Please try again.".
 - After a panic in `Mount`, a new WebSocket closes. A panic in `OnConnect` or `OnDisconnect` is only in the log. After a panic of the guard, the action does not run.
 - An app that sends a form without JavaScript gets the page with the status 500.
 - A slice or a map that the action changed in place stays changed, as after an error. Core drops only the state that the action returns.

@@ -92,6 +92,9 @@ Inside `OnUpload`, `ctx` carries the request identity (`ctx.UserID()`,
 `ctx.GroupID()`) **and** the form fields the upload was told to carry, read via
 `ctx.GetString(...)`.
 
+An error that `OnUpload` returns shows on the page with its text, as the error of an
+action does. So write a text for the user, and put the internal cause into your log.
+
 #### Sending form fields with an upload
 
 A Proxied upload auto-fires the moment a file is selected — there is no submit

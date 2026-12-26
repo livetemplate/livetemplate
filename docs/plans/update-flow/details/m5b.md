@@ -68,13 +68,16 @@ The owner's rule of 2026-12-25: a decision must be good for every customer of Li
      - alternative: success, as today | because: the client empties the form, and the user believes that it is saved
    - An empty name is unknown on both transports. Only a form post without a name gets `submit`
      - alternative: `submit` for each empty name | because: a click on an element with `lvt-on:click=""` then saves a form
-   - After an error, the client asks for more rows only when the end of the list comes into view again. In the same release, the autocomplete of lvt sends `keydown_<id>` only for the keys that it uses
+   - After an error, the client asks for more rows when the end of the list comes into view again. If the end stays in view, the client tries again after 1 second, and doubles this time after each error, up to 30 seconds
+     - alternative: only when it comes into view again | because: the end of a short list is always in view, so the list then stops for ever
+   - In the same release, the autocomplete of lvt sends `keydown_<id>` only for the keys that it uses
 6. Only an action or a link of this page clears all errors. The end of an upload clears its own. A push, a remount and a tab sync clear none, because a different tab does not correct the text of this user.
    - An error in the result of an Async shows on the page. Owner, 2026-12-25
      - alternative: only the log, as today | because: "Loading" then ends, and nothing says why
      - The user sees the text of the app's own error, as after a click. The changelog says this
 7. If the template has an error in an update that is no reply, the browser gets an error message without a page. The client fires `lvt:error`.
    - alternative: only the log, as today | because: the app then cannot show that "Loading" does not end
+   - A panic of the template is such an error too. Go makes no error of a panic in an iterator that `{{range}}` calls, but core does
    - If no action caused the error, the message goes out one time, until an update of this page works again
      - alternative: one for each event | because: a stream with 10 events in a second then gives the user 10 notes in a second
    - The result of an Async waits for space in the queue of the page. M4b built this
@@ -91,11 +94,18 @@ The owner's rule of 2026-12-25: a decision must be good for every customer of Li
    - If a field has several refused files, the page shows the error of the first one | alternative: none considered. Before, each update could show a different one
    - The user sees the text of a presigner only if it is a `FieldError` or a `MultiError`. Each other error gives "the server cannot take this upload now", and the log has the cause. Today the user can see the address of the storage
    - The same is true if core cannot create the file, because this error has a path of the server
+   - The update that shows a reason has `"uploads": true`, because no method ran. The client then keeps the files that the user chose, also if the reason changes the input or comes in front of it
+     - alternative: the client compares the page and finds out alone | because: M5a tried this three times, and each time a file went to a wrong record
+     - Without the mark if the browser does not show the last data yet, for example after an error of the template
+   - If the guard sends the browser to a different page, the client goes there
+   - `ctx.HasUploads` does not count a file that core refused before it made its entry, as in the released versions
+   - A plain error of `OnUpload` stays visible, because `OnUpload` is a method of the app, as an action is
    - Each request with files gets its own folder. Until Phase D, the request removes it at its end. The end of a WebSocket removes only its own folder. Today it deletes the files of a form post that still runs
 9. A panic of the app is the same as an error of this call. Its text is "An error occurred. Please try again.", and the table Causes says who sees it. The log has one line, with the value and the stack. The connection stays.
    - alternative: close the connection, as today | because: in Phase F, a panic without a `recover` stops the process
    - A `recover` is around each call to the app, to the `SessionStore` and to the broadcaster, also outside a message. One more is around each message, for a fault of core. After it, the next answer is the full page
      - alternative: only one around each message | because: core then does not know if the method, the save or the template failed
+   - An error whose text panics, as the one of a nil `*MyError` does, is a panic of the method that returned it
    - The user also sees this text if a presigner or `OnUpload` panics. A check of the origin or of a topic refuses after a panic, and `Identify` gives status 401
    - After a panic of the store in `Get`, core does not know what the store has. So nothing runs and nothing is saved, because a fresh page would write empty fields over the stored ones. An HTTP request gets status 500 with the text above. A new WebSocket closes, as after a panic in `Mount`. A tab that follows a sync keeps its data
      - alternative: start with fresh fields, as after a store that has nothing | because: the user then loses the stored data
@@ -221,8 +231,9 @@ Steps, each with its own commit:
    - The context of `Mount` over a WebSocket ends after the connection, but not while `Mount` runs. The docs now say it
 4. The refused start of an upload (decision 8).
    - Done. M5a had already built the answers for the rate limit, for a start that core cannot read and for an empty file
+   - Over HTTP, the client took each answer for late if the answer to a later request arrived before it. Without a WebSocket, a form and its file are two requests. The client then loaded the page again, and neither result was visible. So an answer over HTTP now has a number, `order`. For the end of an upload, this number decides which answer is late. Then the client makes the page again from both answers, in the order of core. It asks for the full page only if this fails, because a state that core does not store is not in the full page. For two actions of the user, the old rule stays: core read the data for the first one before the second one changed them. This changes decision 5 of [M4b](m4b.md). Phase E can use the number for its own check
 5. One helper for all panics (decision 9).
-   - Done, in `panic.go`. Go makes no error of a panic in an iterator that `{{range}}` calls. Such a panic is as a fault of core
+   - Done, in `panic.go`. A panic of the template becomes an error in `internal/parse`. As a fault of core, it also lost the `Async` of the action, and "Loading" did not end
    - The store can also panic in the sweep that frees the pages of old sessions. In the released versions, this stops the process
    - A `WSConn` of the app has no `recover`: its methods run in the reader and the writer of `internal/session`
 6. The one function with the rules of today: first the WebSocket, then uploads and HTTP. `TestEachCause` passes with `phaseB = false`. Then measure the speed.
@@ -250,7 +261,7 @@ Step 1 is first. Step 3 comes after step 2, because both change `socket.open`. S
 - [ ] `TestAsync_ResultWaitsForAFullQueue` passes. "Loading" also ends if the store has a panic at the save of the result.
 - [ ] `TestTemplateErrorOnce` (new): 10 events of a stream with a broken template give one message. After a good update, a new error gives one more.
 - [ ] `TestRefusedUploadStart` (new): each of the four modes shows its reason in `.lvt.UploadError`. A client test sends two files, and one refused entry ends the wait for both and empties the input. The secret text of a presigner is only in the log. An empty list of files gives no panic.
-- [ ] Client tests: an error message fires `lvt:error` with `code`, `message` and `answers`, and the page stays the same. An update ends the wait for the pong. After `success: false`, `load_more` does not go out again at once.
+- [ ] Client tests: an error message fires `lvt:error` with `code`, `message` and `answers`, and the page stays the same. An update ends the wait for the pong. After `success: false`, `load_more` goes out again after a pause that grows, or when the end of the list comes into view again.
 - [ ] In Chrome: a refused upload shows its reason at the field. A named form keeps its text after the error. Typing in the autocomplete of lvt does not show "This action does not exist."
 - [ ] Only these older tests change: `TestLvtPending_PerRenderSemantics`, `TestPingIsSubjectToRateLimit`, `TestActionNumber`, `TestActionGuard_UploadStart`, `TestActionGuard_UploadStartOverHTTP`, `TestInspectRecordsUpdates`, `TestLiveHandler_MetricsMoveOnRealTraffic` and `TestHTTPMultipartUpload_FilesAvailableInAction`. The commit names each other one.
 - [ ] `go test -run '^$' -bench 'CompositeUpdate$' -benchmem .` gives at most 53 allocations, as today. The trial has 44. Step 6 has 46. Before step 7, the speed passes with `heavy --measure`.
@@ -381,7 +392,7 @@ Status over HTTP. The client reads a body only with a status of 2xx:
 | An error in the template | 500 | 303, or 500 if the action failed |
 | An error or a panic in `Mount` before the action, or a panic of the store in `Get` | 500 | 500 |
 
-New in the messages: `{"type":"error","code":"render","message":"An error occurred rendering the page. Please try again."}` for decision 7, with `answers` if an action caused it. The first message has `"page":"…"` beside the tree. The page id is in the address of each new WebSocket and in the header `X-Lvt-Page` of each HTTP action. Over HTTP, the audit of Phase E names the two numbers of an answer: the one that it starts from, and its own.
+New in the messages: `"uploads": true` in an update for which no method ran (decision 8), and `"order"` in each answer over HTTP (step 4). Then `{"type":"error","code":"render","message":"An error occurred rendering the page. Please try again."}` for decision 7, with `answers` if an action caused it. The first message has `"page":"…"` beside the tree. The page id is in the address of each new WebSocket and in the header `X-Lvt-Page` of each HTTP action. Over HTTP, the audit of Phase E names the two numbers of an answer: the one that it starts from, and its own.
 
 ## Risks to act on
 

@@ -1,10 +1,12 @@
 package livetemplate
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -289,9 +291,193 @@ func TestUploadStartWithoutFolder(t *testing.T) {
 	if err := os.WriteFile(noFolder, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	page := newStartPage(t, WithUpload("kept", UploadConfig{Dir: filepath.Join(noFolder, "below")}))
+	page := newStartPage(t, WithUpload("kept", UploadConfig{Dir: filepath.Join(noFolder, "below")}), WithParseText(`<p>{{.lvt.Error "kept"}}</p>`))
 	answer := askOverWebSocket(t, page.url)(`{"action":"upload_start","upload_name":"kept","files":[{"name":"a.txt","size":5}]}`)
 	if e := startAnswer(t, answer).Entries[0]; e.Valid || e.Error != cannotTakeUpload || !strings.Contains(logs.String(), noFolder) {
 		t.Errorf("got %+v, and the log has %s", e, logs)
+	}
+
+	for _, accept := range []string{"application/json", "text/html"} {
+		body, contentType := formWithFile(t, "kept", "a.txt", "hello")
+		status, answer := postForm(t, page.url, body, contentType, accept)
+		if status != http.StatusOK || strings.Contains(answer, noFolder) || !strings.Contains(answer, cannotTakeUpload) {
+			t.Errorf("%s: status %d with %s", accept, status, answer)
+		}
+	}
+}
+
+func formWithFile(t *testing.T, field, name, text string) (body *bytes.Buffer, contentType string) {
+	t.Helper()
+	body = &bytes.Buffer{}
+	form := multipart.NewWriter(body)
+	file, err := form.CreateFormFile(field, name)
+	if err == nil {
+		_, err = file.Write([]byte(text))
+	}
+	if err = errors.Join(err, form.Close()); err != nil {
+		t.Fatal(err)
+	}
+	return body, form.FormDataContentType()
+}
+
+// postForm sends one request, and follows no redirect.
+func postForm(t *testing.T, url string, body io.Reader, contentType, accept string) (status int, answer string) {
+	t.Helper()
+	req, err := http.NewRequest(http.MethodPost, url+"/", body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", contentType)
+	req.Header.Set("Accept", accept)
+	if contentType == "application/json" {
+		req.Header.Set("X-Lvt-Upload", "start")
+	}
+	resp, err := http.DefaultTransport.RoundTrip(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	text, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return resp.StatusCode, string(text)
+}
+
+// A guard can send the browser to the login page, and the redirect is then the only answer.
+func TestGuardRedirectsAnUpload(t *testing.T) {
+	for _, refusal := range []error{nil, errors.New("no right")} {
+		p := &startPage{}
+		srv := httptest.NewServer(Must(New("start", WithParseText(`<p>{{.Got}}</p>`), WithUpload("doc", UploadConfig{Mode: UploadModeDirect, External: p}),
+			WithUpload("scan", UploadConfig{Mode: UploadModeProxied}))).Handle(addressController{}, AsState(&addressState{}), WithActionGuard(func(ctx *Context) error {
+			return errors.Join(ctx.Redirect("/login", http.StatusSeeOther), refusal)
+		})))
+		defer srv.Close()
+		form, formType := formWithFile(t, "scan", "a.txt", "hello")
+		for _, c := range []struct {
+			body        io.Reader
+			contentType string
+		}{
+			{strings.NewReader(`{"action":"upload_start","upload_name":"doc","files":[{"name":"a.txt","size":5}]}`), "application/json"},
+			{form, formType},
+		} {
+			if status, answer := postForm(t, srv.URL, c.body, c.contentType, "application/json"); status != http.StatusSeeOther || answer != "" {
+				t.Errorf("%s, guard says %v: status %d with %q", c.contentType, refusal, status, answer)
+			}
+		}
+		if files := p.takeAddressed(); len(files) != 0 {
+			t.Errorf("the storage gave an address for %q", files)
+		}
+	}
+}
+
+type hasState struct {
+	N   int
+	Has string
+}
+
+type hasApp struct{}
+
+func (hasApp) Look(s hasState, ctx *Context) (hasState, error) {
+	s.N++
+	s.Has = fmt.Sprint(s.N, ctx.HasUploads("volume"), ctx.HasUploads("direct"), ctx.HasUploads("proxied"), ctx.HasUploads("preview"))
+	return s, nil
+}
+
+func (hasApp) OnUpload(*UploadPart, *Context) error { return nil }
+
+// As in v0.39, a file that the guard refused does not count as an upload, and one with a
+// wrong type counts where core makes its entry before the bytes come.
+func TestHasUploadsAfterARefusal(t *testing.T) {
+	var guard atomic.Bool
+	srv := httptest.NewServer(Must(New("count", WithParseText(`<p>{{.Has}}</p>`),
+		WithUpload("volume", UploadConfig{Dir: t.TempDir(), Accept: onlyText}), WithUpload("direct", UploadConfig{Mode: UploadModeDirect, External: uniqueAddress{}, Accept: onlyText}),
+		WithUpload("proxied", UploadConfig{Mode: UploadModeProxied, Accept: onlyText}), WithUpload("preview", UploadConfig{Mode: UploadModePreview, Accept: onlyText}),
+	)).Handle(hasApp{}, AsState(&hasState{}), WithActionGuard(func(ctx *Context) error {
+		if guard.Load() && ctx.Action() == "upload_start" {
+			return errors.New("no right")
+		}
+		return nil
+	})))
+	defer srv.Close()
+	ask := askOverWebSocket(t, srv.URL)
+	start := func(file string) {
+		for _, field := range []string{"volume", "direct", "proxied", "preview"} {
+			startAnswer(t, ask(`{"action":"upload_start","upload_name":"`+field+`","files":[`+file+`]}`))
+		}
+	}
+	look := func(what, want string) {
+		t.Helper()
+		if got := ask(`{"action":"look"}`); !strings.Contains(got, want) {
+			t.Errorf("%s: %s, want %s", what, got, want)
+		}
+	}
+	guard.Store(true)
+	start(`{"name":"a.txt","type":"text/plain","size":5}`)
+	guard.Store(false)
+	look("the guard", "1 false false false false")
+	start(`{"name":"a.txt","type":"text/plain","size":0}`)
+	look("an empty file", "2 false false false false")
+	start(`{"name":"a.png","type":"image/png","size":5}`)
+	look("a wrong type", "3 true true false false")
+}
+
+var failsOnce atomic.Bool
+
+type onceState struct{ N int }
+
+func (s onceState) Text() (string, error) {
+	if failsOnce.Swap(false) {
+		return "", errors.New("not now")
+	}
+	return fmt.Sprint(s.N), nil
+}
+
+type onceApp struct{}
+
+func (onceApp) Add(s onceState, _ *Context) (onceState, error) { return onceState{s.N + 1}, nil }
+
+// The page keeps its files in an update that changes only the state of the uploads. So
+// "uploads" must not be in an update with new data.
+func TestUpdateOfUploadsOnly(t *testing.T) {
+	srv := httptest.NewServer(Must(New("once", WithParseText(`<p>{{.Text}}</p><i>{{.lvt.UploadError "doc"}}</i>`), WithUpload("doc", UploadConfig{Accept: onlyText, Dir: t.TempDir()}))).Handle(onceApp{}, AsState(&onceState{})))
+	defer srv.Close()
+	ws := connectWS(t, "ws"+strings.TrimPrefix(srv.URL, "http"))
+	frames := wsFrameReader(t, ws)
+	ask := func(message string) string { sendText(t, ws, message); return waitFrame(t, frames) }
+	refused := func(name string) string {
+		ask(`{"action":"upload_start","upload_name":"doc","files":[{"name":"a.` + name + `","type":"","size":5}]}`)
+		return waitFrame(t, frames)
+	}
+	const mark = `"uploads":true`
+	if got := refused("png"); !strings.Contains(got, mark) {
+		t.Errorf("after a refusal: %s", got)
+	}
+	if got := ask(`{"action":"add"}`); strings.Contains(got, mark) {
+		t.Errorf("after an action: %s", got)
+	}
+	if got := refused("jpg"); !strings.Contains(got, mark) {
+		t.Errorf("after a refusal: %s", got)
+	}
+	failsOnce.Store(true)
+	ask(`{"action":"add"}`)
+	if got := refused("png"); strings.Contains(got, mark) || !strings.Contains(got, `"0":"2"`) {
+		t.Errorf("the page did not show the last action: %s", got)
+	}
+}
+
+// The browser can get two answers in the wrong sequence. "order" tells it.
+func TestOrderOfHTTPAnswers(t *testing.T) {
+	srv := httptest.NewServer(Must(New("once", WithParseText(`<p>{{.Text}}</p>`))).Handle(onceApp{}, AsState(&onceState{})))
+	defer srv.Close()
+	p := newPerson(t, srv.URL)
+	var last uint64
+	for range 3 {
+		var answer UpdateResponse
+		text := p.post(srv.URL, "", `{"action":"add"}`)
+		if err := json.Unmarshal([]byte(text), &answer); err != nil || answer.Order <= last || answer.Order > 1<<53 {
+			t.Fatalf("after the order %d: %v %s", last, err, text)
+		}
+		last = answer.Order
 	}
 }

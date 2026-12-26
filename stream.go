@@ -166,10 +166,7 @@ func runStream(ctx context.Context, connection *session.Connection, op streamSta
 	}
 
 	err := called("Stream", func() error { return op.run(ctx, emit) })
-	if err != nil && !isPanic(err) && ctx.Err() == nil {
-		slog.Warn("Stream stopped with an error",
-			slog.String("component", "live_handler"),
-			slog.String("stream", op.key),
-			slog.Any("error", err))
+	if ctx.Err() == nil {
+		logFailed(slog.LevelWarn, "Stream stopped with an error", err, slog.String("stream", op.key))
 	}
 }
