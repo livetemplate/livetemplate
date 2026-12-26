@@ -9,6 +9,7 @@ import (
 	"math"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/livetemplate/livetemplate/internal/jsonutil"
@@ -39,8 +40,11 @@ import (
 // JSON object. The fields of the path that was used last are at the top. An app can also Set
 // an object with only the names of its fields: the first path that reads it takes them.
 //
-// An action that changes a persist field calls Get and then Set. An action that changes
-// none calls Set at most each 30 seconds, so a store can remove a session that got no Set
+// An action that changes a persist field calls Get and then Set, because Set cannot say that
+// a different tab changed the value in the meantime. The two stores of this package do both
+// in one call. Core uses this way only for a MemorySessionStore or a RedisSessionStore
+// itself, and calls Get and Set of a type that contains one. An action that changes no
+// persist field calls Set at most each 30 seconds, so a store can remove a session that got no Set
 // for some minutes. Delete removes the fields of all paths. A tab that is still open stores
 // the fields of its own path again.
 //
@@ -168,6 +172,9 @@ func (s *MemorySessionStore) Get(ctx context.Context, groupID string) interface{
 	if state != nil {
 		s.lastAccess[groupID] = time.Now()
 	}
+	if v, ok := state.(storedValue); ok {
+		return v.bytes()
+	}
 	return state
 }
 
@@ -253,12 +260,10 @@ func (s *MemorySessionStore) cleanup() {
 // Redis key schema (v2 - Hash-based):
 // livetemplate:session:{groupID} -> Redis HASH
 //   - "_meta" field: JSON {"version":"2","updated_at":timestamp}
-//   - "{storeName}" field: base64-encoded Gob data (preserves type information)
+//   - "state" field: the JSON that Set got
 // TTL: Configurable (default: 24 hours)
 //
-// Why Gob instead of JSON for store data?
-// Gob preserves Go type information, allowing stores to be unmarshaled back to their
-// original types. JSON would lose type info and return map[string]interface{}.
+// The persist fields of a page need more fields of the hash, see stored_pages.go.
 //
 // Migration: Legacy v1 keys (Gob-encoded blob of entire Stores map) are automatically
 // detected and migrated to v2 format on read. The legacy key is deleted after migration.
@@ -295,11 +300,13 @@ type sessionMeta struct {
 // Redis Key Schema (v2):
 //   - livetemplate:session:{groupID} -> Redis HASH
 //   - "_meta" field: JSON metadata (version, updated_at)
-//   - "{storeName}" fields: JSON-encoded individual stores
+//   - "state" field: the JSON that Set got, or the persist fields of the page that was
+//     used last. The other pages have their own fields
 //   - TTL: 24 hours (configurable)
 //
-// The v2 schema uses Redis HASH to enable granular updates via HSET,
-// which is more efficient than re-writing the entire session blob.
+// A save of persist fields is one Lua script (EVALSHA), which writes only if no other tab
+// or server changed the page in the meantime. If Redis permits no scripts, a save reads
+// and writes, and two servers that save one session at the same moment can lose a change.
 type RedisSessionStore struct {
 	client       redis.UniversalClient
 	ttl          time.Duration
@@ -310,6 +317,8 @@ type RedisSessionStore struct {
 	refreshChan  chan string    // Channel for TTL refresh requests
 	refreshCache sync.Map       // Debounce map to avoid duplicate refreshes
 	wg           sync.WaitGroup // Wait group for worker goroutine
+
+	noScriptsUntil atomic.Int64 // Unix time in nanoseconds, see savedWithout
 }
 
 // RedisSessionStoreOption configures RedisSessionStore
@@ -394,25 +403,16 @@ func (s *RedisSessionStore) Get(ctx context.Context, groupID string) interface{}
 	// First, try to get as a hash (v2 schema)
 	hashData, err := s.client.HGetAll(ctx, key).Result()
 	if err != nil && err != redis.Nil {
-		slog.Warn("Redis read failed, treating the session as empty",
-			slog.String("component", "redis_session_store"),
-			slog.String("operation", "Get"),
-			slog.String("group_id", groupID),
-			slog.Any("error", err))
+		s.warnFailedRead(groupID, err)
 		return nil
 	}
 
-	// Check if this is a v2 hash (has _meta field)
-	if metaJSON, ok := hashData[metaField]; ok {
-		var meta sessionMeta
-		if err := jsonutil.API.Unmarshal([]byte(metaJSON), &meta); err == nil && meta.Version == schemaVersion2 {
-			// This is v2 format - deserialize from hash
-			stores := s.deserializeFromHash(hashData)
-			if stores != nil {
-				s.queueTTLRefresh(groupID)
-			}
-			return stores
+	if value := fromHash(hashData); value != nil {
+		s.queueTTLRefresh(groupID)
+		if v, ok := value.(storedValue); ok {
+			return v.bytes()
 		}
+		return value
 	}
 
 	// No v2 data found - check for legacy v1 blob
@@ -447,19 +447,27 @@ func (s *RedisSessionStore) Get(ctx context.Context, groupID string) interface{}
 	return nil
 }
 
-// getToChange is Get for a caller that writes the value again. It tries again after an
-// error, as Set does, and returns the error, because the caller would remove what it
-// could not read.
-func (s *RedisSessionStore) getToChange(ctx context.Context, groupID string) (state any, err error) {
+func (s *RedisSessionStore) warnFailedRead(groupID string, err error) {
+	slog.Warn("Redis read failed, treating the session as empty",
+		slog.String("component", "redis_session_store"),
+		slog.String("operation", "Get"),
+		slog.String("group_id", groupID),
+		slog.Any("error", err))
+}
+
+// getToChange gives all pages to a caller that writes the value again, see fromHash. It
+// tries again after an error, as Set does, and returns the error, because the caller would
+// remove what it could not read.
+func (s *RedisSessionStore) getToChange(ctx context.Context, groupID string) (value any, err error) {
 	err = s.retry(ctx, func() error {
 		hash, err := s.client.HGetAll(ctx, sessionKeyPrefix+groupID).Result()
 		if err != nil && strings.HasPrefix(err.Error(), "WRONGTYPE") {
-			return nil // the legacy v1 format, which Set replaces
+			return nil // the legacy v1 format, which a write replaces
 		}
-		state = s.deserializeFromHash(hash)
+		value = fromHash(hash)
 		return err
 	})
-	return state, err
+	return value, err
 }
 
 // queueTTLRefresh queues an asynchronous TTL refresh for the given group.
@@ -470,15 +478,6 @@ func (s *RedisSessionStore) queueTTLRefresh(groupID string) {
 	default:
 		// Channel full - skip refresh (better than spawning goroutine)
 	}
-}
-
-// deserializeFromHash extracts state JSON bytes from a Redis hash (v2 format).
-// Returns raw JSON bytes for the caller (mount.go) to deserialize with type info.
-func (s *RedisSessionStore) deserializeFromHash(hashData map[string]string) interface{} {
-	if stateJSON, ok := hashData[stateField]; ok && stateJSON != "" {
-		return []byte(stateJSON)
-	}
-	return nil
 }
 
 // Set stores state for a session group.
@@ -612,6 +611,14 @@ func (s *RedisSessionStore) refreshTTL(groupID string) {
 
 	// Just extend the TTL on the hash key (v2 schema doesn't use separate access key)
 	s.client.Expire(ctx, key, s.ttl)
+}
+
+// ttlSeconds is the TTL as go-redis gives it to EXPIRE.
+func (s *RedisSessionStore) ttlSeconds() int64 {
+	if s.ttl > 0 && s.ttl < time.Second {
+		return 1
+	}
+	return int64(s.ttl / time.Second)
 }
 
 // getWithRetry performs a GET operation with exponential backoff retry.

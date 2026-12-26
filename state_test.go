@@ -3,7 +3,6 @@ package livetemplate
 import (
 	"bytes"
 	"encoding/json"
-	"fmt"
 	"github.com/livetemplate/livetemplate/internal/jsonutil"
 	"log/slog"
 	"strings"
@@ -173,7 +172,7 @@ func encodedPersistFields(ps persistableState, state any) ([]byte, error) {
 		return nil, err
 	}
 	defer fields.free()
-	return fmt.Appendf(nil, "{%s}", fields.all()), nil
+	return fields.all(), nil
 }
 
 // rawFields decodes a JSON object as core does.
