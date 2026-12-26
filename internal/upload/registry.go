@@ -21,6 +21,7 @@ type Upload struct {
 	Config  uploadtypes.UploadConfig            // Upload configuration
 	Entries map[string]*uploadtypes.UploadEntry // entry ID → entry
 	budget  map[string]int                      // entry ID → messages left, see TakeMessage
+	files   map[string]string                   // entry ID → path, see File
 	mu      sync.RWMutex
 }
 
@@ -115,6 +116,12 @@ func (u *Upload) AddEntry(entry *uploadtypes.UploadEntry) error {
 
 	entry.Valid = true
 	u.Entries[entry.ID] = entry
+	if entry.TempPath != "" {
+		if u.files == nil {
+			u.files = make(map[string]string)
+		}
+		u.files[entry.ID] = entry.TempPath
+	}
 	if !entry.Done { // the browser keeps the file of a preview
 		if u.budget == nil {
 			u.budget = make(map[string]int)
@@ -163,6 +170,14 @@ func (u *Upload) HasBudget() bool {
 	u.mu.RLock()
 	defer u.mu.RUnlock()
 	return len(u.budget) > 0
+}
+
+// File returns the path of the file that core made for an entry, or "". The app can
+// change UploadEntry.TempPath to a file of its own, so core must not remove that one.
+func (u *Upload) File(entryID string) string {
+	u.mu.RLock()
+	defer u.mu.RUnlock()
+	return u.files[entryID]
 }
 
 // GetEntry returns an entry by ID.
@@ -234,6 +249,7 @@ func (u *Upload) RemoveEntry(entryID string) {
 	defer u.mu.Unlock()
 	delete(u.Entries, entryID)
 	delete(u.budget, entryID)
+	delete(u.files, entryID)
 }
 
 // RemoveFailed removes the entries that have an error, and reports whether
@@ -246,6 +262,7 @@ func (u *Upload) RemoveFailed() bool {
 	for id, entry := range u.Entries {
 		if entry.Error != "" {
 			delete(u.Entries, id)
+			delete(u.files, id)
 		}
 	}
 	return len(u.Entries) < before
@@ -257,6 +274,7 @@ func (u *Upload) ClearEntries() {
 	defer u.mu.Unlock()
 	u.Entries = make(map[string]*uploadtypes.UploadEntry)
 	u.budget = nil
+	u.files = nil
 }
 
 // HasError returns true if any entry has an error.

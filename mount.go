@@ -4000,8 +4000,8 @@ func removeKeptUploads(uploads uploadRegistry, onlyParts bool) {
 			if onlyParts && entry.Done {
 				continue
 			}
-			if u.Config.Dir != "" && entry.TempPath != "" {
-				removeUploadFile(entry.TempPath)
+			if path := u.File(entry.ID); u.Config.Dir != "" && path != "" {
+				removeUploadFile(path)
 			}
 		}
 	}
@@ -4244,7 +4244,7 @@ func (h *liveHandler) handleCancelUpload(rawData []byte, uploadRegistry uploadRe
 		return fmt.Errorf("invalid upload registry type")
 	}
 
-	targetUpload, entry := findUploadEntry(registry, cancelMsg.EntryID)
+	targetUpload, _ := findUploadEntry(registry, cancelMsg.EntryID)
 	response := &upload.CancelUploadResponse{
 		EntryID: cancelMsg.EntryID,
 		Success: true,
@@ -4256,14 +4256,8 @@ func (h *liveHandler) handleCancelUpload(rawData []byte, uploadRegistry uploadRe
 			slog.String("component", "upload_handler"),
 			slog.String("entry_id", cancelMsg.EntryID))
 	} else {
-		if entry.TempPath != "" {
-			// Remove temp file directly
-			if err := os.Remove(entry.TempPath); err != nil {
-				slog.Warn("Failed to remove temp file for entry",
-					slog.String("component", "upload_handler"),
-					slog.String("entry_id", cancelMsg.EntryID),
-					slog.Any("error", err))
-			}
+		if path := targetUpload.File(cancelMsg.EntryID); path != "" {
+			removeUploadFile(path)
 		}
 
 		// Remove entry from registry
