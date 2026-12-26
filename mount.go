@@ -1706,15 +1706,15 @@ func (h *liveHandler) syncFromStore(connSt *connState) bool {
 	if h.persistable == nil {
 		return false
 	}
-	data, err := h.storedValue(context.Background(), connSt.groupID, false)
+	known := connSt.known
+	stored, err := h.getStored(context.Background(), connSt.groupID, known.id, false)
 	if err != nil {
 		return false
 	}
 	var merged any
 	var none bool
-	known := connSt.known
 	err = called("UnmarshalJSON", func() error {
-		v, err := parseStored(data)
+		v, err := asValue(stored, connSt.groupID)
 		if err != nil {
 			return err
 		}
@@ -1726,7 +1726,7 @@ func (h *liveHandler) syncFromStore(connSt *connState) bool {
 		if err != nil {
 			return err
 		}
-		known.know(&v, raw, h.persistable.PersistFields(), func(f persistFieldInfo) bool { return f.sync })
+		known.know(page, raw, h.persistable.PersistFields(), func(f persistFieldInfo) bool { return f.sync })
 		merged, err = h.persistable.MergeSyncFields(connSt.state, raw)
 		return err
 	})

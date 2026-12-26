@@ -317,6 +317,8 @@ type SessionStore interface {
 
 **`[]byte` contract for selective persistence:** when the framework persists `lvt:"persist"` fields, it always passes `[]byte` (JSON) to `Set()` and requires `Get()` to return that same `[]byte` (or `nil`) unchanged. A custom `SessionStore` that transforms the value on the round-trip — for example, JSON-unmarshalling it into a `map` — breaks persistence: persist fields silently fall back to fresh state on every request (a warning is logged, no error returned). Both built-in stores honor this automatically; see the `SessionStore` doc comment for the full contract. The addresses of Direct uploads are `[]byte` too, with one value for each file. Their `groupID` begins with `lvt-direct-uploads:`.
 
+**The speed of your own store:** a save that changes a persist field calls `Get` and then `Set`, because `Set` cannot say that a different tab changed the value in the meantime. The two built-in stores do both in one call. A type that contains a built-in store also counts as your own store, because the library calls its `Get` and `Set`. With your own store, two servers that save one session at the same moment can lose a change.
+
 ### SingleStoreSetter
 
 An optimization interface for updating a single named store within a session group without replacing the entire state. Both `MemorySessionStore` and `RedisSessionStore` implement this interface. Note: `MemorySessionStore.SetStore()` is a no-op since in-memory references are already updated in-place; the optimization primarily benefits `RedisSessionStore` where it avoids re-serializing all stores on every action:
@@ -363,11 +365,18 @@ Redis-backed session store for distributed/multi-instance deployments.
 - Suitable for horizontal scaling
 - Automatic TTL refresh on access
 - Connection retry with exponential backoff
-- Serialization using gob encoding
+- A save of `lvt:"persist"` fields is one call, and two servers do not lose the changes of each other
 
-**Redis Key Schema:**
-- `livetemplate:session:{groupID}` -> Gob-encoded Stores
-- `livetemplate:session:{groupID}:access` -> Last access timestamp
+**Redis Key Schema:** each session is a hash with the key `livetemplate:session:{groupID}`:
+
+| Field | Value |
+|-------|-------|
+| `_meta` | The version of the schema, the page that was used last, and the time |
+| `state` | The JSON of the persist fields of this page |
+| `others` | The names and sizes of the other pages |
+| One for each other page | The JSON of its persist fields |
+
+**Rights in Redis:** a save runs a Lua script. The user of the app needs these commands: `EVALSHA`, `EVAL`, `HGET`, `HMGET`, `HGETALL`, `HSET`, `HSETNX`, `HDEL`, `GET`, `DEL`, `EXPIRE`, `MULTI`, `EXEC`, `SCAN` and `PING`. If Redis or a proxy refuses the script or one of its commands, a save reads the session and then writes it, and the log has a warning. This is slower. If two servers then save one session at the same moment, one change can get lost.
 
 **Configuration:**
 
@@ -392,32 +401,6 @@ tmpl := livetemplate.New("app",
 | `WithSessionTTL(ttl)` | 24 hours | TTL for sessions in Redis |
 | `WithMaxRetries(n)` | 3 | Retry attempts for Redis operations |
 | `WithRetryDelay(delay)` | 100ms | Base delay for exponential backoff |
-
-**Important: Register Custom Types**
-
-Custom state types MUST be registered with `gob.Register()` before use. Register ALL types that will be serialized, including nested structs and slice element types:
-
-```go
-type User struct {
-    ID   string
-    Name string
-}
-
-type MyState struct {
-    Value    int
-    Users    []User          // Nested type - must also register
-    Metadata map[string]any  // Maps with interface values need care
-}
-
-func init() {
-    // Register the state type AND all nested types
-    gob.Register(&MyState{})
-    gob.Register(&User{})        // Required for []User slice
-    gob.Register(map[string]any{}) // If using interface{} maps
-}
-```
-
-> **Common Pitfall:** Forgetting to register nested types causes silent serialization failures. If state doesn't persist across Redis, check gob registration.
 
 **Health Checks:**
 

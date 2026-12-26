@@ -431,8 +431,8 @@ func TestStoredFields_UnknownField(t *testing.T) {
 		t.Fatal(err)
 	}
 	page := v.storedPage
-	page.fields = append(slices.Clone(page.fields), `,"New":[1]`...)
-	v.put(page)
+	page.fields, page.stamp = append(slices.Clone(page.fields[:len(page.fields)-1]), `,"New":[1]}`...), newStamp()
+	v.put(page, time.Now())
 	_ = store.Set(t.Context(), "g1", v.bytes())
 	sendForm(t, srv.URL, "save", "n", "1")
 	a := openTab(t, srv, "/", "g1")
@@ -533,7 +533,7 @@ func TestStoredFields_Limits(t *testing.T) {
 	for i := range maxStoredPaths + 5 {
 		openPage(t, fmt.Sprintf("%s/many/%d", srv.URL, i))
 	}
-	if limit := maxStoredPaths * 60; size() > limit {
+	if limit := maxStoredPaths * 75; size() > limit {
 		t.Errorf("%d paths take %d bytes, want at most %d", maxStoredPaths+5, size(), limit)
 	}
 
@@ -597,6 +597,9 @@ func TestStoredFields_FailedRead(t *testing.T) {
 	store.client = failingReads{client, &fails}
 	fails.Store(2) // as often as a write may fail
 	b.do(t, "setNote", "note", "x")
+	if fails.Load() > 0 {
+		t.Error("the save read nothing, so this test proves nothing")
+	}
 	wantPage(t, openPage(t, srv.URL+"/b"), "saved-10 note-x tags-0 text-")
 	fails.Store(100)
 	b.do(t, "setNote", "note", "y")
@@ -656,17 +659,27 @@ func (f failingReads) HGetAll(ctx context.Context, key string) *redis.MapStringS
 	return f.UniversalClient.HGetAll(ctx, key)
 }
 
+// EvalSha fails with the network too, so that the save asks for the value.
+func (f failingReads) EvalSha(ctx context.Context, sha string, keys []string, args ...any) *redis.Cmd {
+	if f.fails.Load() > 0 {
+		cmd := redis.NewCmd(ctx)
+		cmd.SetErr(io.ErrUnexpectedEOF)
+		return cmd
+	}
+	return f.UniversalClient.EvalSha(ctx, sha, keys, args...)
+}
+
 // Each value that core writes splits without a parse, and a store that writes the same
 // JSON in a different form gives the same pages.
 func TestStoredValueForm(t *testing.T) {
-	fields := [][]byte{[]byte(`"a":1`), []byte(`"x":"],\"lvt:page\":\"","y":{"z":[null]}`), []byte(`"é":""`), nil}
+	fields := [][]byte{[]byte(`{"a":1}`), []byte(`{"x":"],\"lvt:page\":\"","y":{"z":[null]}}`), []byte(`{"é":""}`), []byte(`{}`)}
 	var v storedValue
 	v.none = true
 	want := map[string]string{}
 	for i := range 12 {
-		page := storedPage{id: pageID("h", fmt.Sprint("/", i%7)), loaded: i%2 == 0, fields: fields[i%3]}
-		v.put(page)
-		want[page.id] = fmt.Sprintf("%v %s", page.loaded, page.fields)
+		page := storedPage{id: pageID("h", fmt.Sprint("/", i%7)), stamp: newStamp(), loaded: i%2 == 0, fields: fields[i%4]}
+		v.put(page, time.Now())
+		want[page.id] = fmt.Sprintf("%v %x %s", page.loaded, page.stamp, page.fields)
 		data := v.bytes()
 		if !json.Valid(data) {
 			t.Fatalf("not JSON: %s", data)
@@ -685,9 +698,8 @@ func TestStoredValueForm(t *testing.T) {
 			pages := map[string]string{}
 			for p := range got.pages {
 				var compact bytes.Buffer
-				_ = json.Compact(&compact, fmt.Appendf(nil, "{%s}", p.fields))
-				text := compact.String()
-				pages[p.id] = fmt.Sprintf("%v %s", p.loaded, text[1:len(text)-1])
+				_ = json.Compact(&compact, p.fields)
+				pages[p.id] = fmt.Sprintf("%v %x %s", p.loaded, p.stamp, compact.String())
 			}
 			if !maps.Equal(pages, want) || got.id != page.id || got.stamp != v.stamp || got.used != v.used {
 				t.Errorf("%s: %d pages: got %v, want %v", name, i, pages, want)
@@ -707,8 +719,8 @@ func TestStoredValueForm(t *testing.T) {
 
 func FuzzStoredValue(f *testing.F) {
 	v := storedValue{none: true}
-	v.put(storedPage{id: pageID("h", "/a"), fields: []byte(`"a":1`)})
-	v.put(storedPage{id: pageID("h", "/b"), fields: []byte(`"b":{}`)})
+	v.put(storedPage{id: pageID("h", "/a"), fields: []byte(`{"a":1}`)}, time.Now())
+	v.put(storedPage{id: pageID("h", "/b"), fields: []byte(`{"b":{}}`)}, time.Now())
 	f.Add(v.bytes())
 	f.Add([]byte(`{"a":null}`))
 	f.Fuzz(func(t *testing.T, data []byte) {
@@ -716,7 +728,7 @@ func FuzzStoredValue(f *testing.F) {
 		if err != nil {
 			return
 		}
-		v.put(storedPage{id: pageID("h", "/c"), fields: []byte(`"c":1`)})
+		v.put(storedPage{id: pageID("h", "/c"), fields: []byte(`{"c":1}`)}, time.Now())
 		if again, err := parseStored(v.bytes()); err == nil && !reflect.DeepEqual(again.id, v.id) {
 			t.Errorf("%q", v.bytes())
 		}
