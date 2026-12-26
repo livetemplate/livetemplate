@@ -1,6 +1,7 @@
 package upload
 
 import (
+	"fmt"
 	"strconv"
 	"testing"
 	"time"
@@ -397,6 +398,47 @@ func TestUpload_Adder_ManyFiles(t *testing.T) {
 	for i, want := range []bool{true, false} {
 		if err := message(&uploadtypes.UploadEntry{ID: "last" + strconv.Itoa(i), Done: true}); (err == nil) != want {
 			t.Errorf("file %d for one free place: %v", i+1, err)
+		}
+	}
+}
+
+// Adder counts the entries one time for a message. It must accept the same files as a count
+// before each file, also if a presigner gives an ID again or sets an error.
+func TestUpload_Adder_CountsLikeEachFile(t *testing.T) {
+	const files, limit = 5, 2
+	type file struct {
+		id    string
+		size  int64
+		error string
+	}
+	var kinds []file
+	for _, id := range []string{"a", "b", "c"} {
+		kinds = append(kinds, file{id, 1, ""}, file{id, 2, ""}, file{id, 1, "set by the app"})
+	}
+	orders := 1
+	for range files {
+		orders *= len(kinds)
+	}
+	newUpload := func() *Upload {
+		return &Upload{Config: uploadtypes.UploadConfig{MaxEntries: limit, MaxFileSize: 1}, Entries: make(map[string]*uploadtypes.UploadEntry)}
+	}
+	for order := range orders {
+		for _, remove := range []string{"", "a"} {
+			one, each := newUpload(), newUpload()
+			add := one.Adder()
+			for i, rest := 0, order; i < files; i, rest = i+1, rest/len(kinds) {
+				if i == 2 { // the second message
+					one.RemoveEntry(remove)
+					each.RemoveEntry(remove)
+					add = one.Adder()
+				}
+				f := kinds[rest%len(kinds)]
+				got := add(&uploadtypes.UploadEntry{ID: f.id, ClientSize: f.size, Error: f.error})
+				want := each.AddEntry(&uploadtypes.UploadEntry{ID: f.id, ClientSize: f.size, Error: f.error})
+				if fmt.Sprint(got) != fmt.Sprint(want) {
+					t.Fatalf("order %d, remove %q, file %d %+v: %v, want %v", order, remove, i+1, f, got, want)
+				}
+			}
 		}
 	}
 }

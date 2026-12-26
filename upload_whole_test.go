@@ -374,7 +374,7 @@ func TestCancelRemovesOnlyTheUpload(t *testing.T) {
 		name, path string
 		left       int
 	}{
-		{"the app names its own file", precious, 0},
+		{"the app names its own file", precious, 1},
 		{"the app clears the path to keep the file", "", 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -396,6 +396,32 @@ func TestCancelRemovesOnlyTheUpload(t *testing.T) {
 				t.Errorf("the file of the app: %v", err)
 			}
 			u.wantFiles(tc.left)
+		})
+	}
+}
+
+// A presigner can set TempPath too. Core made no file for a Direct upload, so it removes none.
+func TestDirectUploadRemovesNoFile(t *testing.T) {
+	for name, end := range map[string]func(u *uploader, id string){
+		"a cancel":                 func(u *uploader, id string) { u.send(map[string]any{"action": "cancel_upload", "entry_id": id}) },
+		"the end before the file":  func(u *uploader, id string) { u.complete(id) },
+		"a chunk that is too long": func(u *uploader, id string) { u.chunk(id, 5) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			precious := filepath.Join(t.TempDir(), "precious")
+			if err := os.WriteFile(precious, nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			u := newUploader(t, UploadConfig{Mode: UploadModeDirect, External: presignFunc(func(e *UploadEntry) (UploadMeta, error) {
+				e.TempPath = precious
+				return UploadMeta{URL: "https://bucket.example/a"}, nil
+			})})
+			end(u, u.start(4)[0])
+			u.send(map[string]any{"action": actionPing})
+			u.wait("pong")
+			if _, err := os.Stat(precious); err != nil {
+				t.Errorf("the file of the app: %v", err)
+			}
 		})
 	}
 }

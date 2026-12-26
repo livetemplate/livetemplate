@@ -3962,7 +3962,7 @@ func takeUploadMessage(data []byte, uploads uploadRegistry) bool {
 // failUpload ends an upload that cannot become whole. Its file goes, and its
 // entry stays with the error until the next upload to the same field.
 func failUpload(u *upload.Upload, entry *uploadtypes.UploadEntry) {
-	removeUploadFile(entry.TempPath)
+	removeUploadFile(u.File(entry))
 	_ = u.UpdateEntry(entry.ID, func(e *uploadtypes.UploadEntry) {
 		e.Valid = false
 		e.Error = e.ClientName + " did not arrive complete, upload it again"
@@ -3970,6 +3970,7 @@ func failUpload(u *upload.Upload, entry *uploadtypes.UploadEntry) {
 	})
 }
 
+// removeUploadFile removes the file at a path, if there is one.
 func removeUploadFile(path string) {
 	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
 		slog.Warn("Failed to remove upload file",
@@ -4001,8 +4002,8 @@ func removeKeptUploads(uploads uploadRegistry, onlyParts bool) {
 			if onlyParts && entry.Done {
 				continue
 			}
-			if path := u.File(entry.ID); u.Config.Dir != "" && path != "" {
-				removeUploadFile(path)
+			if u.Config.Dir != "" {
+				removeUploadFile(u.File(entry))
 			}
 		}
 	}
@@ -4245,7 +4246,7 @@ func (h *liveHandler) handleCancelUpload(rawData []byte, uploadRegistry uploadRe
 		return fmt.Errorf("invalid upload registry type")
 	}
 
-	targetUpload, _ := findUploadEntry(registry, cancelMsg.EntryID)
+	targetUpload, entry := findUploadEntry(registry, cancelMsg.EntryID)
 	response := &upload.CancelUploadResponse{
 		EntryID: cancelMsg.EntryID,
 		Success: true,
@@ -4257,9 +4258,7 @@ func (h *liveHandler) handleCancelUpload(rawData []byte, uploadRegistry uploadRe
 			slog.String("component", "upload_handler"),
 			slog.String("entry_id", cancelMsg.EntryID))
 	} else {
-		if path := targetUpload.File(cancelMsg.EntryID); path != "" {
-			removeUploadFile(path)
-		}
+		removeUploadFile(targetUpload.File(entry))
 
 		// Remove entry from registry
 		targetUpload.RemoveEntry(cancelMsg.EntryID)

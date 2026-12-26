@@ -21,7 +21,7 @@ type Upload struct {
 	Config  uploadtypes.UploadConfig            // Upload configuration
 	Entries map[string]*uploadtypes.UploadEntry // entry ID → entry
 	budget  map[string]int                      // entry ID → messages left, see TakeMessage
-	files   map[string]string                   // entry ID → path, see File
+	files   map[*uploadtypes.UploadEntry]string // the files that core made, see File
 	mu      sync.RWMutex
 }
 
@@ -113,6 +113,10 @@ func (u *Upload) Adder() func(*uploadtypes.UploadEntry) error {
 		if err == nil {
 			err = ValidateEntry(entry, u.Config)
 		}
+		// A presigner can give two files the same ID. The new entry then replaces the old one.
+		if old := u.Entries[entry.ID]; taken >= 0 && old != nil && old.Error == "" {
+			taken--
+		}
 		if err != nil {
 			entry.Valid = false
 			entry.Error = err.Error()
@@ -125,11 +129,12 @@ func (u *Upload) Adder() func(*uploadtypes.UploadEntry) error {
 		if taken >= 0 && entry.Error == "" {
 			taken++
 		}
-		if entry.TempPath != "" {
+		// In the other modes, a presigner can set TempPath to a file of the app.
+		if entry.TempPath != "" && u.Config.Mode == uploadtypes.UploadModeVolume {
 			if u.files == nil {
-				u.files = make(map[string]string)
+				u.files = make(map[*uploadtypes.UploadEntry]string)
 			}
-			u.files[entry.ID] = entry.TempPath
+			u.files[entry] = entry.TempPath
 		}
 		if !entry.Done { // the browser keeps the file of a preview
 			if u.budget == nil {
@@ -183,15 +188,14 @@ func (u *Upload) HasBudget() bool {
 }
 
 // File returns the path of the file that core made for an entry and can remove, or "".
-// The app can change UploadEntry.TempPath to a file of its own, so core must not remove
-// that one. If the app clears TempPath, it keeps the file that core made.
-func (u *Upload) File(entryID string) string {
+// If the app changes or clears UploadEntry.TempPath, both files belong to the app.
+func (u *Upload) File(entry *uploadtypes.UploadEntry) string {
 	u.mu.RLock()
 	defer u.mu.RUnlock()
-	if e := u.Entries[entryID]; e == nil || e.TempPath == "" {
-		return ""
+	if path := u.files[entry]; path == entry.TempPath {
+		return path
 	}
-	return u.files[entryID]
+	return ""
 }
 
 // GetEntry returns an entry by ID.
@@ -261,9 +265,9 @@ func (u *Upload) UpdateEntry(entryID string, updateFn func(*uploadtypes.UploadEn
 func (u *Upload) RemoveEntry(entryID string) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
+	delete(u.files, u.Entries[entryID])
 	delete(u.Entries, entryID)
 	delete(u.budget, entryID)
-	delete(u.files, entryID)
 }
 
 // RemoveFailed removes the entries that have an error, and reports whether
@@ -276,7 +280,7 @@ func (u *Upload) RemoveFailed() bool {
 	for id, entry := range u.Entries {
 		if entry.Error != "" {
 			delete(u.Entries, id)
-			delete(u.files, id)
+			delete(u.files, entry)
 		}
 	}
 	return len(u.Entries) < before
