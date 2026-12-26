@@ -417,7 +417,7 @@ What the audit found:
 
 A test that counts the calls gave these numbers. A save of a store of core that finds the change of a different tab needs one call more.
 
-A save is as fast as in v0.39.12 or faster, with one exception: a store of an app that has many paths with large fields. The table has the medians in microseconds. All versions ran in turns with `heavy --measure`, 22 rounds of 200 actions. "Joined" is the code that has both parts of Phase C and the repairs. "Control" is a second build of v0.39.12, and it shows the noise.
+An action is as fast as in v0.39.12 or faster, with two exceptions. Both are actions that change a stored field with a store of an app: one whose calls are slow, and one with many paths that have large fields. The table has the medians in microseconds. All versions ran in turns with `heavy --measure`, 22 rounds of 200 actions. "Joined" is the code that has both parts of Phase C and the repairs. "Control" is a second build of v0.39.12, and it shows the noise.
 
 | Action | Fields | v0.39.12 | Control | Before Phase C | Joined | Joined against v0.39.12 |
 |---|---|---|---|---|---|---|
@@ -440,16 +440,19 @@ A save is as fast as in v0.39.12 or faster, with one exception: a store of an ap
 | HTTP with a change, store of an app | 1 path, 5 bytes | 42 | -3% | 32 | 41 | -9% |
 | | 1 path, 5 KB | 97 | 0% | 90 | 107 | +9% |
 | | 20 paths, 5 KB | 102 | 0% | 90 | 161 | **+60%** |
+| WebSocket with a change, store with 1 ms for each call | 1 path, 5 bytes | 1457 | 0% | 1425 | 2608 | **+79%** |
+| HTTP with a change, store with 1 ms for each call | 1 path, 5 bytes | 2518 | 0% | 2500 | 3662 | **+45%** |
 
 Each percentage is the median of the differences in each round, so it can differ from the difference of two medians.
 
 - **HTTP with a small change in Redis:** four runs gave between -2% and +5% for one path of 5 bytes. The longest one had 87 rounds and gave +1%, with -1% for the control. So it is as fast as v0.39.12. It needs 13 to 64 µs more than before Phase C. 14 µs of this are in Redis: the script needs 22 µs, and the transaction of before needed 8 µs. A script that only compares and writes is not faster.
-- **HTTP with one path of 5 KB, store of an app:** a run before gave -3%, and this one +9%. The control was between 0% and +5%.
-- **A store of an app with 20 paths of 5 KB** needs 60 µs more. Core gives `Set` one value with the fields of all paths, here 72 KB. This one buffer is 92% of the memory of the save. The store can keep it, so core must make a new one each time. v0.39.12 stored one path and lost the others.
-- **The `Get` before each `Set`** cannot go in a store of an app. The interface has no compare. Without the read, a save removes the changes of a different server, and it brings back fields after a `Delete` in an action. If a store needs 1 ms for a call, this read adds 1 ms.
+- **HTTP with one path of 5 KB, store of an app:** this run gave +9%. A longer run with 51 rounds of 2,000 actions gave +1%, and +2% for the control. So it is as fast as before.
+- **The save alone** needs more time than in v0.39.12 with a small state: 0.5 µs more in memory, 3 µs more in a store of an app, and 16 µs more in Redis. With 5 KB in memory, it needs 4 µs less. Other parts of an action got faster in Phases A and B, so the whole action is not slower.
+- **A store of an app with 20 paths of 5 KB** needs 60 µs more. Core gives `Set` one value with the fields of all paths, here 72 KB. This one buffer is 92% of the memory of the save. The store can keep it, so core must make a new one each time. v0.39.12 stored one path and lost the others. A lower limit than 64 KB for the older paths (`maxOlderFields`) makes this cheaper, and more paths then start fresh. The owner decides.
+- **The `Get` before each `Set`** cannot go in a store of an app. The interface has no compare. Without the read, a save removes the changes of a different server, and it brings back fields after a `Delete` in an action. If a store needs 1 ms for a call, this read adds 1 ms to each action that changes a stored field. An action without such a change needs one call less than before. Only a new method in `SessionStore` can end this, and the owner decides.
 - **Two paths in turns:** two tabs on two paths of one session can click in turns. Each save then moves the page that was used last to its own field. In an earlier run, this needed 119 µs in place of 84 µs. With 200 KB in each page, it needed 2.6 ms in place of 1.4 ms (decision 11b).
 
-100 users of one group who click at the same moment over HTTP get their answers as fast as in v0.39.12 or faster. This table has milliseconds, with 20 rounds.
+100 users of one group who click at the same moment over HTTP get their answers as fast as in v0.39.12 or faster, except with a slow store. This table has milliseconds, with 20 rounds.
 
 | Store | Fields | v0.39.12 | Control | Before Phase C | Before the parts were joined | Joined | Joined against v0.39.12 |
 |---|---|---|---|---|---|---|---|
@@ -459,14 +462,15 @@ Each percentage is the median of the differences in each round, so it can differ
 | Redis | 20 paths, 5 KB | 13.2 | -4% | 10.1 | 43.3 | 13.3 | -5% |
 | Memory | 1 path, 5 KB | 9.4 | +2% | 7.3 | 9.7 | 9.7 | -5% |
 | Store of an app | 1 path, 5 KB | 9.1 | -7% | 5.4 | 8.5 | 7.4 | -18% |
+| Store with 1 ms for each call | 1 path, 5 bytes | 10.3 | +1% | 6.4 | not measured | 11.1 | **+8%** |
 
 - Before Phase C, each save wrote all fields of its tab, so it removed the changes of others in other fields. Now these changes stay, and this work needs the time.
 - The queue of m5b gave Redis one save after the other, so 100 users waited three times as long. Decision 10 has the repair.
 - In a batch, core parsed the page again for each save. With 5 KB this made 100 users 18% slower than v0.39.12. Now a page keeps its parsed fields until the batch ends.
 
-The next table compares the end of Phase C with the commit before step 7, and with v0.39.12. It has the medians of 10 rounds in turns, with `heavy --measure` on 8 processors. "Control" is the commit before step 7 against itself. Each round is an action or a push over a WebSocket, up to the message that the browser gets.
+The next table is from before the two parts of the save were joined. It compares `035999ed`, the end of step 7, with the commit before step 7 and with v0.39.12. It has the medians of 10 rounds in turns, with `heavy --measure` on 8 processors. "Control" is the commit before step 7 against itself. Each round is an action or a push over a WebSocket, up to the message that the browser gets.
 
-| Benchmark | Before step 7 | Control | v0.39.12 | Now |
+| Benchmark | Before step 7 | Control | v0.39.12 | `035999ed` |
 |---|---|---|---|---|
 | `CompositeUpdate_LoopbackWS` | 127 µs | -1% | +15% | +2% |
 | `TopicFanout_FullPipeline`, 1 viewer | 45 µs | -3% | +65% | +2% |
@@ -486,12 +490,12 @@ The next table compares the end of Phase C with the commit before step 7, and wi
 
 - Four saves are more than 5% slower than before step 7, by 2.5 to 16 µs. Compared with v0.39.12, the two with a small state in memory are 12 to 23% faster, and the other two are as fast.
 - With the memory store, the save itself needs approximately 1 µs more. Core makes a hash of each field and compares the page in the store, so that no tab writes over a different one. On one processor the action is 5 to 8% slower, and on 2 to 8 processors 10 to 13%. The rest has no clear cause. The profile shows more time to wake threads.
-- A store of an app gets one `Get` before each `Set`. Without it, a save removes the fields of the other paths. The store in this test is in the memory of the process. If a store needs 1 ms for a call, this read adds 1 ms.
+- A store of an app gets one `Get` before each `Set`. The store in this test is in the memory of the process.
 - With Redis, the difference is the script, as above.
 - The first form of the save queue was slower. The memory store now needs no queue, a save that is alone needs no timer, and core copies the JSON one time less.
 
 - [x] `/simplify` on the diff. It took out a function with one caller and one copy of the JSON.
-- [x] With the code of 2026-12-26, all tests of core pass with `-race`, and all browser tests of lvt pass.
+- [x] After the two parts were joined, all tests of core pass with `-race`, and all browser tests of lvt pass.
 - [x] `TestM5OldValueOfAnotherTab` and `TestM5OtherPathDropsStoredFields` pass, with each store and with `-race`.
 - [x] Two POST requests at the same moment that change two different fields keep both changes (`TestTwoPostsKeepBothFields`). Without the turn, the test fails.
 - [x] A store in the old form gives its data to the first path that reads it (`TestStoredFields_OldForm`).
@@ -523,6 +527,7 @@ The next table compares the end of Phase C with the commit before step 7, and wi
 - [x] A store that takes a value and gives an error does not lose the other paths (`TestSave_UnknownResultIsNoLimit`). If the store takes only one of two paths, the tab of the other one saves again (`TestSave_LimitOfTheStoreForTwoPaths`).
 - [x] A save that takes others with it goes on if its own browser leaves (`TestSaveQueue_FirstBrowserLeaves`). The memory store keeps no memory of a save (`TestSave_MemoryStoreHasACopy`).
 - [x] After the end of a session, no tab brings back the fields of a different tab (`TestSave_LoadBetweenTheTwoWritesOfANewSession`).
+- [x] After a panic of the store, or if the browser leaves, core calls the store no second time (`TestSave_CallsAfterAFault`). If core itself has a panic, the saves that go with it give an error (`TestSave_PanicOfCore`). A save with `WATCH` that cannot read writes nothing (`TestSave_FailedReadWithWatch`).
 - [x] Each repair of both parts was undone alone in a copy, and a test failed for each. Two rules have no such test, because they only save time: `sum` in `knownFields` and `raw` in `storedPage`.
 - [x] A value that an older version wrote in the meantime counts, and v0.39.12 read and changed a session of this version in a real Redis (`TestStoredFields_OldVersionInRedis`).
 

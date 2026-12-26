@@ -313,6 +313,11 @@ func TestNewStamp(t *testing.T) {
 	if knows.onto(storedPage{stamp: 1 << 63, fields: []byte(`{"other":1}`)}, nil); knows.kept["other"] == nil {
 		t.Error("a tab that knows no stamp takes the store for an older one, and removes a field")
 	}
+	// A page whose fields a limit removed starts again, with a new stamp.
+	knows = knownFields{prints: []uint64{}}
+	if knows.onto(storedPage{stamp: 8}, nil); knows.stamp != 0 {
+		t.Error("a tab keeps the stamp of a page without fields")
+	}
 	// The store lost the page of a server whose clock is ahead.
 	fields, err := (&jsonState[storedState]{}).EncodePersistFields(storedState{})
 	if err != nil {
@@ -479,6 +484,107 @@ func TestSaveQueue_FirstBrowserLeaves(t *testing.T) {
 	defer other.join(key).leave(key)
 	if err := first.write(ctx, key); err != nil || !other.taken || other.err != nil {
 		t.Errorf("the saves give %v and %v, taken %v", err, other.err, other.taken)
+	}
+}
+
+// Two paths have fields. If the store has a panic or the browser leaves, core does not try
+// again, and the fields of both paths stay.
+func TestSave_CallsAfterAFault(t *testing.T) {
+	broken := func(int32) error { panic("the store is broken") }
+	ctx, leave := context.WithCancel(t.Context())
+	for name, test := range map[string]struct {
+		ctx    context.Context
+		before func(set int32) error
+		get    func(get int32) bool
+		sets   int32
+	}{
+		"panic in Set":   {ctx: t.Context(), before: broken, sets: 1},
+		"panic in Get":   {ctx: t.Context(), get: func(int32) bool { return broken(0) == nil }, sets: 0},
+		"browser leaves": {ctx: ctx, before: func(int32) error { leave(); return ctx.Err() }, sets: 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			store := newAppStore()
+			srv := storedServer(t, store)
+			for _, path := range []string{"/a", "/b"} {
+				openPage(t, srv.URL+path)
+				loadTab(t, srv, path).change(t, func(s *storedState) { s.Note = path })
+			}
+			tab := loadTab(t, srv, "/b")
+			tab.connSt.state = storedState{Saved: 1, Note: "/b"}
+			store.sets.Store(0)
+			store.before, store.answers = test.before, test.get
+			if tab.h.saveFields(test.ctx, tab.connSt) {
+				t.Error("the save reports success")
+			}
+			if sets := store.sets.Load(); sets != test.sets {
+				t.Errorf("%d times Set, want %d", sets, test.sets)
+			}
+			store.before, store.answers = nil, nil
+			for _, path := range []string{"/a", "/b"} {
+				if got := has(t, srv, path); got.Note != path {
+					t.Errorf("%s has %+v", path, got)
+				}
+			}
+		})
+	}
+}
+
+// A fault of core itself in a save must not report success to the saves that go with it.
+func TestSave_PanicOfCore(t *testing.T) {
+	store := newAppStore()
+	_, tabs := store.openTabs(t, 2)
+	first, other := tabs[0].toSave(t), tabs[1].toSave(t)
+	other.fields = nil
+	key := queueKey{groupID: "g1"}
+	defer other.join(key).leave(key)
+	func() {
+		defer func() {
+			if recover() == nil {
+				t.Error("no panic, so this test proves nothing")
+			}
+		}()
+		_ = first.write(t.Context(), key)
+	}()
+	<-other.done
+	if other.err != errPanicked {
+		t.Errorf("the other save gives %v", other.err)
+	}
+}
+
+// refusedRead refuses the read of a whole hash.
+type refusedRead struct {
+	*callHook
+	on atomic.Bool
+}
+
+func (h *refusedRead) ProcessHook(next redis.ProcessHook) redis.ProcessHook {
+	return func(ctx context.Context, cmd redis.Cmder) error {
+		if h.on.Load() && cmd.Name() == "hgetall" {
+			cmd.SetErr(redisError("NOPERM this user has no permissions to run the 'hgetall' command"))
+			return cmd.Err()
+		}
+		return next(ctx, cmd)
+	}
+}
+
+// A save that needs WATCH cannot read the session, so it writes nothing.
+func TestSave_FailedReadWithWatch(t *testing.T) {
+	store, _ := newRedisStore(t)
+	hook := &refusedRead{callHook: &callHook{}}
+	store.client.AddHook(hook)
+	srv := storedServer(t, store)
+	for _, path := range []string{"/a", "/b"} {
+		openPage(t, srv.URL+path)
+		loadTab(t, srv, path).change(t, func(s *storedState) { s.Note = path })
+	}
+	page := storedPage{id: loadTab(t, srv, "/b").connSt.known.id, stamp: newStamp(0), fields: []byte("{}")}
+	hook.on.Store(true)
+	if store.change(t.Context(), "g1", errNeedsChange, func(v *storedValue) { v.put(page, time.Now()) }) == nil {
+		t.Error("the save reports success")
+	}
+	hook.on.Store(false)
+	if got := has(t, srv, "/a"); got.Note != "/a" {
+		t.Errorf("/a has %+v", got)
 	}
 }
 
@@ -729,6 +835,9 @@ func TestSave_UnknownResultIsNoLimit(t *testing.T) {
 	store.answers = nil
 	if got := has(t, srv, "/other"); got.Note != "/other" {
 		t.Errorf("the other path has %+v", got)
+	}
+	if !valueToSave([]byte(`{"broken`), "g1").none {
+		t.Error("a value that nobody can read counts as a value of a different save")
 	}
 }
 
