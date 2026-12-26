@@ -167,12 +167,17 @@ func (s *socket) posted(p *postedAction) (goOn bool) {
 
 	page := s.live
 	page.request, page.opened, page.w, page.uploads = p.request, p.opened, p.w, p.uploads
-	s.page.uploads = showPosted(s.page.uploads, s.uploadRegistry, p.uploads)
+	shown := s.page.uploads
+	s.page.uploads = showPosted(shown, s.uploadRegistry, p.uploads)
 	goOn = true
 	p.end.fault = calledInRequest("message", func() error {
 		p.outcome = page.run(p.turn)
 		p.end.success = p.outcome.reply.Success
-		s.keepFiles(p)
+		if p.outcome.reply.NoMethod { // nothing changes, so the page also keeps its files
+			s.page.uploads = shown
+		} else {
+			s.keepFiles(p)
+		}
 		switch {
 		case p.outcome.redirected: // this is the answer
 			p.answered = true

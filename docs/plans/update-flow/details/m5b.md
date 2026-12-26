@@ -679,7 +679,7 @@ What the work taught:
   - An action after a `Delete` that changes no stored field saves nothing. The next connection then has it. The same applies if the browser asked only for a file before the WebSocket.
 - `IsReconnect` does not tell a break from the first connection after a page load, as in v0.39.12. Without a WebSocket, `Mount` counts one page load two times.
 - Without a WebSocket, a field without a tag starts again at each action. The docs say it.
-- A named button in `<form method="dialog">` without a method gives the error and does not close the dialog. In HTML, this form never sends anything. A rule in the client can repair it, and the owner decides.
+- With client 0.39.8, a named button in `<form method="dialog">` without a method closes the dialog, and the page behind it shows the error. The new client names the kind of the form, so core gives no error. Owner, 2026-12-26
 - After a restart of the server, a page without stored fields starts again.
 - Over HTTP, the result of an Async gets lost if the network stops. It also gets lost behind a middleware without `Unwrap`, if the write limit is too short. `http.TimeoutHandler` also ends the work. The next action shows the result, if the app stored it. In M5d, the user sees "No answer".
 - Without a WebSocket, an action with a file and a click can run at the same moment. If both change the same stored field, one change is lost. M5d and M5f keep this gap.

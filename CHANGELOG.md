@@ -52,12 +52,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   ```
 
   `submit`, `upload_<field>_complete` and the action of a `Publish` or a `TriggerAction` still need no method. If a method of yours returns `ErrMethodNotFound`, the user now sees it as any other error. If `DispatchWithState` finds no method in your other controller, the user sees the same text as above.
-  - **Change a named button that needs no method.** `<button name="cancel" formnovalidate>` in a form of a dialog closed the dialog. Now it shows the error, and the dialog stays open. This is also true for the button of `<form method="dialog">`, and for a button that only runs a script. Remove the `name`, and say what the button does:
+  - **Change a named button that needs no method.** `<button name="cancel" formnovalidate>` in a form of a dialog closed the dialog. Now it shows the error, and the dialog stays open. This is also true for a button that only runs a script. Remove the `name`, and say what the button does:
 
     ```html
     <button type="button" command="close" commandfor="edit-dialog">Cancel</button>
     <button type="button" onclick="copyLink()">Copy</button>
     ```
+
+    A named button in `<form method="dialog">` needs no change. It closes the dialog as before, and no error shows. Only the console of the browser names a button without a method. This needs the client release that sends `dialog`. With an older client, the page shows the error.
 
   - **Name the action in a message of your own.** A script or a tool that sends JSON without an `action` ran `Submit`. Now it gets the error. Send `{"action":"submit"}`. A form without a name still runs `Submit`.
 - **The user sees an error in the result of an `Async`.** Before, it was only in the log. If `apply` returns an error with internal text, return a text for the user in its place. An error of a `Stream` event is still only in the log.

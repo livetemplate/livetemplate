@@ -112,7 +112,18 @@ A button that needs no method must have no `name`, because the browser sends the
 <button type="button" onclick="copyLink()">Copy</button>
 ```
 
-This is also true for the buttons of `<form method="dialog">`.
+There is one exception. A browser never sends a `<form method="dialog">`, so its named buttons need no method:
+
+```html
+<form method="dialog">
+  <button name="cancel">Cancel</button>
+  <button name="delete">Delete</button>
+</form>
+```
+
+If the controller has only a method `Delete`, both buttons close the dialog, and the second one also runs `Delete`. After `Cancel`, this form is empty again, and the rest of the page stays as it is.
+
+A wrong name in such a form gives no error either. Only the console of the browser names the button, so look there if an action does not run.
 
 If a method calls `DispatchWithState` and the other controller has no method for the action, the user gets the same text. The server log has the name of the type.
 

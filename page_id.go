@@ -22,6 +22,9 @@ const (
 	// it loses the WebSocket with the update. Else the user believes that it failed.
 	doneHeader = "X-Lvt-Done"
 
+	// dialogHeader is in the POST of a form with a file. It says the same as Dialog in a message.
+	dialogHeader = "X-Lvt-Dialog"
+
 	pageRandomSize = 22
 )
 
