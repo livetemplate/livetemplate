@@ -326,6 +326,19 @@ func TestPostedFileOnThePage(t *testing.T) {
 	}
 }
 
+// The server can still hold a WebSocket that the browser lost. The page then has two, and only
+// the newer one works.
+func TestPostedFileOnTheNewerSocket(t *testing.T) {
+	s := newFileServer(t)
+	p, older := s.open(t)
+	newer := p.connect(t, "/")
+	for n := 1; n <= 3; n++ {
+		p.saveFile("save", n)
+		wantIn(t, "the newer WebSocket", asText(newer.update(t)), "a.txt")
+	}
+	older.expectNothing(t, "the older WebSocket")
+}
+
 // A button that only closes its dialog keeps the files of the page, also if its form has a file.
 func TestPostedDialogButton(t *testing.T) {
 	for _, streaming := range []bool{false, true} {

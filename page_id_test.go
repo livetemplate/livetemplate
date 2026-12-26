@@ -370,3 +370,44 @@ func TestPageName_FormWithoutJavaScript(t *testing.T) {
 		wantPage(t, loadPageOf(t, srv, at+"/unknown", "g1").text, "saved-10 note- tags-0 text-")
 	})
 }
+
+// A POST with a name uses this page, also if the store does not have its fields any more. A
+// form without JavaScript uses the page in the Referer only if the browser loaded it.
+func TestPageName_NoFieldsOfAnotherPage(t *testing.T) {
+	pageServers(t, func(t *testing.T, srv *httptest.Server, at string, _ SessionStore) {
+		early := &browserPage{srv: srv, group: "g1"}
+		early.post(t, at+"/early", "save", "n", "7") // no page load made this page
+
+		a := loadPageOf(t, srv, at+"/a", "g1")
+		a.post(t, at+"/a", "save", "n", "1")
+		gone := &browserPage{srv: srv, group: "g1", token: pageID("test", "/gone")}
+		gone.post(t, at+"/any", "setNote", "note", "x")
+		wantPage(t, loadPageOf(t, srv, at+"/gone", "g1").text, "saved-10 note-x tags-0 text-")
+		wantPage(t, loadPageOf(t, srv, at+"/a", "g1").text, "saved-1 note- tags-0 text-")
+
+		early.do(t, http.MethodPost, at+"/a", strings.NewReader("lvt-action=setNote&note=form"), http.Header{
+			"Content-Type": {"application/x-www-form-urlencoded"}, "Accept": {"text/html"}, "Referer": {srv.URL + at + "/early"},
+		})
+		wantPage(t, loadPageOf(t, srv, at+"/a", "g1").text, "saved-1 note-form tags-0 text-")
+
+		// Without a Referer, it uses the page that the browser opened last. The answer names it.
+		_, html := early.do(t, http.MethodPost, at+"/form", strings.NewReader("lvt-action=refuse"), http.Header{
+			"Content-Type": {"application/x-www-form-urlencoded"}, "Accept": {"text/html"},
+		})
+		if got := nameInHTML(html); got != pageID("test", "/a") || !strings.Contains(html, "saved-1 ") {
+			t.Errorf("the answer has the name %q: %s", got, html)
+		}
+	})
+}
+
+// A form without JavaScript can have a different address than its page. The open tabs of the
+// page follow it.
+func TestPageName_SyncAfterAForm(t *testing.T) {
+	srv := newTabSyncServer(t, &tabSyncController{})
+	page := loadPageOf(t, srv, "/a", "g1")
+	tab := page.connect(t, "/ws")
+	page.do(t, http.MethodPost, "/any", strings.NewReader("lvt-action=increment"), http.Header{
+		"Content-Type": {"application/x-www-form-urlencoded"}, "Accept": {"text/html"}, "Referer": {srv.URL + "/a"},
+	})
+	assertTreeContains(t, tab.next(t, "the sync after a form"), "count-1", "the tab")
+}

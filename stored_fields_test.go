@@ -491,7 +491,9 @@ func TestStoredFields_OtherAddress(t *testing.T) {
 func TestStoredFields_Asset(t *testing.T) {
 	store := NewMemorySessionStore()
 	srv := storedServer(t, store)
-	openPage(t, srv.URL+"/favicon.ico")
+	if p := loadPageOf(t, srv, "/favicon.ico", "g1"); p.token != "" {
+		t.Errorf("the file has the name %q", p.token)
+	}
 	if got := store.Get(t.Context(), "g1"); got != nil {
 		t.Errorf("the store has %s", got)
 	}
