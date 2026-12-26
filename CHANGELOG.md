@@ -65,22 +65,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`{{.lvt.Pending}}` is true while at least one `Async` of the page runs.** Before, it was true only in the update of its own action, so a second click ended "Loading" too early.
 - **Middleware does not see the panics of an action.** Core now stops them, and writes each one to the server log with its stack. If a tool of yours reports panics from HTTP requests, let it read the log line `Recovered from a panic`. `panic(http.ErrAbortHandler)` in an HTTP request works as before.
 
-- **A default that you set under `ctx.IsNewConnect()` now replaces the choice of the user at each reload.** `IsNewConnect` is now true for the first WebSocket of each page load. Before, it was false if the session had `lvt:"persist"` fields. Set a default only if the field is empty:
-
-  ```go
-  // Before
-  if ctx.IsNewConnect() {
-      state.Theme = "light"
-  }
-  // Now
-  if state.Theme == "" {
-      state.Theme = "light"
-  }
-  ```
-
-- **`ctx.IsReconnect()` is true only if an open page connects again.** Before, it meant that core found stored fields, so it was also true after a page load. A page with an older client works as before. Change an app that uses one of these helpers to load its data:
-  - **Load a field without `lvt:"persist"` in `Mount` without a condition.** In an app without stored fields, each connection had `IsNewConnect`. Now a page that lost the network has `IsReconnect`, so a load only under `IsNewConnect` leaves the field empty.
-  - **Do not skip a load under `IsReconnect`.** After a restart of the server, the page connects again, but a store in the memory has lost its fields. Look at the field, for example `if state.Cart == nil`.
 - **An action with a file does not get its own `Publish`.** Such an action now runs on its open page, as a click does, so its `Publish` goes only to the other tabs. If only the published action loads the list, the page does not show the new file. Load the list in the method too:
 
   ```go
@@ -92,7 +76,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   ```
 
 - **A slow action with a file stops the other clicks of its page.** They wait for the end of the method, as after a slow click. Move slow work, such as the making of a small picture, into `Async`. It now works there, see [Temporary files](docs/references/uploads.md#volume--staged-to-the-servers-disk).
-- **`ctx.IsInitialMount()` is true one time for each page load.** A page without a WebSocket asks for its data with a second request, and `Mount` counted the page two times. This request now has `ctx.IsNewConnect()`. If `Mount` sets a field without `lvt:"persist"` only under `IsInitialMount`, set it under `IsNewConnect` too.
 
 ### Added
 
@@ -117,7 +100,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A form without JavaScript works with one empty field.** Core took the name of an empty input for the name of the action, so nothing was saved. If no method has this name, `Submit` now runs. Core finds the names of the fields in the template. If a `template.HTML` value makes the field, core does not know its name, and the user gets the error for an action without a method. Give the button of such a form a name.
 - **A tab does not write old values over the changes of a different tab.** Each action saved all `lvt:"persist"` fields of its own tab. Now it saves only the fields that changed. Two actions at the same moment that change different fields keep both changes. With `RedisSessionStore`, this is also true for two servers. A save is still one call to Redis, because a Lua script compares and writes. The user of the app in Redis needs the rights to `EVALSHA`, `EVAL`, `HGET`, `HMGET`, `HSETNX` and `HDEL`, in addition to those from before. If Redis refuses one of them, the app still works: a save reads and then writes, and the log has a warning. Then two servers that save one session at the same moment can lose a change.
   - If an action gives a field the value that its own tab already shows, this is no change. The store then keeps the value of the other tab, although this click came last. For a field that several tabs change, use `lvt:"persist,sync"`.
-- **A second tab on a different path does not remove the `lvt:"persist"` fields of the first one.** The store now has the fields of up to 50 paths for each session. The interface `SessionStore` stays the same, and stored fields of an older version still work. An older version can also read the new value, and gets the fields of the path that was used last. In Redis, the hash of a session has more fields than before. For your own store, a save that changes a stored field now calls `Get` and then `Set`. The value can now have the fields of the two paths that were used last and 64 KB more. If `Set` refuses it, core saves only the fields of the open path.
+- **A second tab on a different path does not remove the `lvt:"persist"` fields of the first one.** The store now has the fields of up to 50 paths for each session. So `ctx.IsReconnect()` is true only if the store has fields of this path. The interface `SessionStore` stays the same, and stored fields of an older version still work. An older version can also read the new value, and gets the fields of the path that was used last. In Redis, the hash of a session has more fields than before. For your own store, a save that changes a stored field now calls `Get` and then `Set`. The value can now have the fields of the two paths that were used last and 64 KB more. If `Set` refuses it, core saves only the fields of the open path.
 - **A slow action does not close the connection.** The answer to the ping of the client waited behind an action or a `Mount` that was still running. After some seconds, the client took the connection for dead and connected again. Now the pong comes at once. If several clicks wait for the action, the server sends a pong each second.
 - **Clicks during a slow action get no "Too many requests".** The clicks wait on the network and then arrive at one moment. The limit of `WithMessageRateLimit` counted them as a flood, also if the user clicked at a permitted speed. A real flood is still refused. The ping of the client does not count any more.
 - **The metric of the send buffer goes back to 0 when a write fails.** A message that came at this moment stayed in the metric.

@@ -2,7 +2,6 @@ package livetemplate
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -370,75 +369,4 @@ func TestPageName_FormWithoutJavaScript(t *testing.T) {
 		wantPage(t, loadPageOf(t, srv, at+"/edit", "g1").text, "saved-5 note- tags-0 text-")
 		wantPage(t, loadPageOf(t, srv, at+"/unknown", "g1").text, "saved-10 note- tags-0 text-")
 	})
-}
-
-type kindState struct {
-	Saved string `lvt:"persist"`
-	Kind  string
-}
-
-type kindController struct{}
-
-func (kindController) Mount(s kindState, ctx *Context) (kindState, error) {
-	s.Kind = fmt.Sprint("kind-", ctx.IsInitialMount(), ctx.IsNewConnect(), ctx.IsReconnect())
-	if ctx.IsHTTP() {
-		return s, ctx.SetCookie(&http.Cookie{Name: "kind", Value: "x"})
-	}
-	return s, nil
-}
-
-func (kindController) Save(s kindState, ctx *Context) (kindState, error) {
-	s.Saved = ctx.GetString("n")
-	return s, nil
-}
-
-// The kind comes from what the browser knows, and not from what the store has.
-func TestPageToken_ConnectKind(t *testing.T) {
-	const initial, newConnect, reconnect = "kind-true false false", "kind-false true false", "kind-false false true"
-	srv, _ := setupTopicServer(t, kindController{}, AsState(&kindState{}), `<p>{{.Kind}}</p>`, WithAuthenticator(headerGroupAuth{}))
-	t.Cleanup(srv.Close)
-	firstTree := func(p *browserPage) string {
-		t.Helper()
-		address := "/a"
-		if p.token != "" {
-			address += "?lvt-page=" + p.token
-		}
-		res, body := p.do(t, http.MethodGet, address, nil, http.Header{"Accept": {"application/json"}})
-		if len(res.Cookies()) == 0 {
-			t.Error("Mount cannot set a cookie in the request for the first tree")
-		}
-		var update struct{ Page string }
-		if err := json.Unmarshal([]byte(body), &update); err != nil {
-			t.Fatal(err)
-		}
-		if update.Page != "" {
-			p.token = update.Page
-		}
-		return body
-	}
-	want := func(what, got, kind string) {
-		t.Helper()
-		if !strings.Contains(got, kind) {
-			t.Errorf("%s: got %s, want %s", what, got, kind)
-		}
-	}
-	for _, stored := range []bool{false, true} {
-		what := fmt.Sprintf("stored %v, ", stored)
-		if stored {
-			loadPageOf(t, srv, "/a", "g1").post(t, "/a", "save", "n", "1")
-		}
-		p := loadPageOf(t, srv, "/a", "g1")
-		want(what+"page load", p.text, initial)
-		want(what+"first WebSocket", fmt.Sprint(p.connect(t, "/ws").first), newConnect)
-		want(what+"second WebSocket", fmt.Sprint(p.connect(t, "/ws").first), reconnect)
-		want(what+"first tree after a WebSocket", firstTree(p), reconnect)
-
-		p = loadPageOf(t, srv, "/a", "g1")
-		want(what+"first tree", firstTree(p), newConnect)
-		want(what+"WebSocket after the first tree", fmt.Sprint(p.connect(t, "/ws").first), reconnect)
-
-		old := &browserPage{srv: srv, group: "g1"}
-		want(what+"first tree without a name", firstTree(old), initial)
-		want(what+"WebSocket without a name", fmt.Sprint(openTab(t, srv, "/a", "g1").first), reconnect) // the page load stored its fields
-	}
 }

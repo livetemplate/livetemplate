@@ -154,8 +154,7 @@ func (c *Context) Unsubscribe(topic string) {
 // HTTP GET — it targets a topic's existing subscribers and is
 // transport-agnostic. Because Mount runs on every GET (and POST), an unguarded
 // Publish in Mount fans out on every page load. Guard side-effecting publishes
-// in Mount with ctx.IsInitialMount(), or with ctx.IsNewConnect() to run it one time for
-// each page that connects.
+// in Mount with ctx.IsInitialMount() / ctx.IsReconnect().
 //
 // A Publish issued from inside a dispatched/server-initiated action is
 // logged-and-dropped (one-hop recursion guard) to prevent fan-out storms.

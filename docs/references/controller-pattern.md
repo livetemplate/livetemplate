@@ -141,7 +141,7 @@ func (c *TodoController) Mount(state TodoState, ctx *livetemplate.Context) (Todo
 - Set up computed fields
 - Initialize state based on user context
 
-**Guarding side effects per connect kind:** Mount runs on HTTP GET, HTTP POST actions, WebSocket new-connect, and WebSocket reconnect. Use `ctx.IsInitialMount()` to limit one-time setup (e.g. starting a background goroutine) to initial page loads, and `ctx.IsReconnect()` to detect that an open page connects again:
+**Guarding side effects per connect kind:** Mount runs on HTTP GET, HTTP POST actions, WebSocket new-connect, and WebSocket reconnect. Use `ctx.IsInitialMount()` to limit one-time setup (e.g. starting a background goroutine) to initial page loads, and `ctx.IsReconnect()` to detect a WebSocket reconnect that restored persisted state:
 
 ```go
 func (c *TodoController) Mount(state TodoState, ctx *livetemplate.Context) (TodoState, error) {
@@ -157,7 +157,8 @@ func (c *TodoController) Mount(state TodoState, ctx *livetemplate.Context) (Todo
 ```go
 func (c *ChatController) OnConnect(state ChatState, ctx *livetemplate.Context) (ChatState, error) {
     if ctx.IsReconnect() {
-        // The network was gone for a moment.
+        // Network blipped — re-announce presence, skip re-fetches the prior
+        // connection already completed.
         state.SystemMessages = append(state.SystemMessages, "[reconnected]")
     }
     return state, nil
@@ -223,21 +224,7 @@ func (c *TodoController) OnConnect(state TodoState, ctx *livetemplate.Context) (
 - Start background jobs
 - Subscribe to real-time data feeds
 
-**New connection or reconnect:** each page load gives one `ctx.IsNewConnect()`, on the first WebSocket of the page. Each later connection of the same page has `ctx.IsReconnect()`:
-
-| What the user does | `Mount` on the page load | `Mount` and `OnConnect` on the WebSocket |
-|---|---|---|
-| Opens or reloads a page, or follows a link to a different path | `IsInitialMount` | `IsNewConnect` |
-| Gets the network back | does not run | `IsReconnect` |
-
-Stored fields do not count: a reload has `IsNewConnect` also if the session has `lvt:"persist"` fields. And a page that connects again after a restart of the server has `IsReconnect`, also if the store lost its fields. So do not use these helpers to decide about data:
-
-- Load a field without `lvt:"persist"` in `Mount` without a condition.
-- Set the default of a stored field only if the field is empty: `if state.Theme == "" { state.Theme = "light" }`.
-
-A page without a WebSocket asks for its data with a second request. In `Mount`, this request has `IsNewConnect` too.
-
-A page with client v0.39.8 or older does not say that it had a connection. For it, `IsReconnect` is true if the session has stored fields for the page.
+**Heads-up — `ctx.IsReconnect()` on the first WS:** When a browser does the normal flow (HTTP GET → server-renders → WebSocket connects), the framework persists state at the end of the HTTP-path Mount, then *restores* that state when the WebSocket opens. The WS-path `OnConnect` therefore sees `ctx.IsReconnect() == true` even though no prior WebSocket connection ever existed. If your `OnConnect` needs to distinguish "brand-new session" from "WS resumed after a blip", pair `IsReconnect()` with `IsNewConnect()` or gate on per-session state. See the `IsReconnect` godoc for the full semantics.
 
 ### OnDisconnect
 

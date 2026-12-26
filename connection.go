@@ -105,7 +105,6 @@ func (s *socket) open(w http.ResponseWriter) bool {
 	if !ok {
 		return false
 	}
-	connectKind := s.token.connectKind(restored)
 	s.token = s.token.opened()
 	uploadDir := s.register(typedState, pageName)
 	// Shutdown closes the connections in the registry. It did not see this one if it
@@ -128,9 +127,12 @@ func (s *socket) open(w http.ResponseWriter) bool {
 		messages:    make(map[string]string),
 		groupID:     s.groupID,
 		uploadDir:   uploadDir,
-		connectKind: connectKind,
+		connectKind: ConnectKindNewConnect,
 		pageName:    pageName,
 		known:       known,
+	}
+	if restored {
+		s.connSt.connectKind = ConnectKindReconnect
 	}
 	s.h.takePendingMessages(browserKey{s.groupID, s.userID}, s.connSt)
 	s.live = s.h.livePage(s.connSt, s.uploadRegistry, s.connection, s.r)

@@ -15,7 +15,7 @@ All of M5a and `ctx.ResetField` of M4b are on this branch of core. The security 
 | A | The WebSocket code in small functions | core | 0 | M4b Phase A | ☐ |
 | B | One function for each message, and an error for an unknown action | core, client, lvt, docs | 4 | A, and M5a | ☐ |
 | C | A save writes only the changed fields | core | 0 | B | ☐ |
-| D | The page id: a file action uses the page of the WebSocket, and `IsReconnect` is correct | core, client | 0 | C | ☐ |
+| D | The page id: a file action uses the page of the WebSocket | core, client | 0 | C | ☐ |
 | E | Without a WebSocket, one copy of the page for each tab | core, client | 0 | D | ☐ |
 | F | Less memory for each connection | core | 0 | D | ☐ |
 | G | All suites, the speed, the docs | all | 0 | E, F | ☐ |
@@ -214,7 +214,7 @@ The owner's rule of 2026-12-25: a decision must be good for every customer of Li
     - The id is random. The client keeps it only in the memory of the script, and a page load has a new one
       - alternative: the id in the HTML or in `sessionStorage` | because: Back and a duplicated tab then give two tabs one id
     - A link to a different path starts a new page: a new name and no id. If the new HTML has no name, the client also forgets the old one. A connection that the client opens again keeps the id
-      - alternative: the id stays, as this plan said before | because: `/b` never had a connection, so `IsReconnect` is then wrong there
+      - alternative: the id stays, as this plan said before | because: one id then belongs to two pages
     - Core uses the name for the stored fields and for the tab sync, in place of the path of the request. So a fixed address such as `/ws` works, also if it is a page of its own
       - because: in the attack on Phase C, such a WebSocket took and saved the fields of a different page (ran). The tab sync of a POST also never reaches it (read)
     - Core trusts nothing of it. A name with a wrong length, wrong characters or a different handler counts as no name. An id with a wrong form also counts as none. A name opens only stored fields of the same session group
@@ -281,12 +281,11 @@ The owner's rule of 2026-12-25: a decision must be good for every customer of Li
     - An open answer counts for `WithMaxConnections` and `WithMaxConnectionsPerGroup` | because: otherwise one browser can hold many of them
     - If `Flush` gives an error, for example behind `http.TimeoutHandler`, one answer comes at the end, with the result. For nginx, core sends the header `X-Accel-Buffering: no`
     - A stream over HTTP gives a warning in the log
-16. `IsInitialMount`, `IsNewConnect`, `IsReconnect` and `ConnectKind` stay. Owner, 2026-12-25. `IsReconnect` gets the meaning of its name: this page had a connection before.
-    - because: today `IsReconnect` means "a field was stored", so it is also true for the first connection after a page load
-    - A name with an id is `IsReconnect`, and a name without an id is `IsNewConnect`. This is right on each server and after a restart, because the client says it. A false id changes only the page of the sender
-    - Without a name, the rule of today applies, so an open tab with client 0.39.8 keeps what it has
-      - alternative: always `IsNewConnect` | because: an app that uses `IsReconnect` then breaks for each tab that was open during the update
-    - The JSON request for the first tree follows the same rule, because `IsInitialMount` counts one page load two times today (ran). This request can still set a cookie, redirect and answer 404
+16. `IsInitialMount`, `IsNewConnect`, `IsReconnect` and `ConnectKind` stay, with exactly the meaning of v0.39.12. Owner, 2026-12-26.
+    - A WebSocket has `IsReconnect` if core found stored fields for its page. If core found none, it has `IsNewConnect`. The JSON request for the first tree has `IsInitialMount`, as the page load
+    - The page id does not count for them. It decides only which page an action with a file uses, which stored fields a page gets, and the tab sync
+    - alternative: `IsReconnect` says that this page had a connection before. Owner, 2026-12-25, and built in Phase D | because: an attack showed that this breaks apps that follow the docs. A default under `IsNewConnect` replaced the choice of the user at each reload. Pages were empty after a break, and after a restart of the server
+    - Each path has its own stored fields (decision 11), so some cases give `IsNewConnect` where v0.39.12 gave `IsReconnect`. "Known gaps" has them
     - Core takes the name and the id out of the address before the authenticator, `Mount` and `ctx.ConnectRequest` read it. The other parameters stay as the browser sent them
 
 **The memory (Phase F)**
@@ -320,8 +319,8 @@ The owner's rule of 2026-12-25: a decision must be good for every customer of Li
 | core | `inspect/stages.json`, `inspect/lines.go`, `inspect/browser.go`, `inspect/page.htm`, `inspect/exampleapp/data/`, `e2e/inspect/` | 4 |
 | core | `CLAUDE.md`, `docs/design/update-flow-details.md`, `docs/design/CODE_STRUCTURE.md`, `docs/references/`, `docs/specifications/tree-update-specification.md`, `docs/guides/new-contributor-walkthrough.md`, `docs/guides/progressive-complexity.md`, `CONTRIBUTING.md`, `CHANGELOG.md` | all |
 | client | `livetemplate-client.ts`, `dom/observer-manager.ts`, `transport/`, `upload/`, `types.ts`, `state/decode.ts` (from M4a), `state/open-actions.ts` (from M4b) | 2, 5, 7, 8, 12 to 15 |
-| lvt | `components/autocomplete/templates/default.tmpl` and `multi.tmpl`, `e2e/` (a test for this, and one for the helpers of `Mount`) | 5, 16 |
-| docs | `pubsub.md` and `server-push.md` in `content/recipes/`, `api.md`, `uploads.md`, `error-handling.md`, `controller-pattern.md`, `navigate.md`, `server-actions.md` in `content/reference/`, the five demos without a WebSocket | 5 to 9, 14 to 16, 19 |
+| lvt | `components/autocomplete/templates/default.tmpl` and `multi.tmpl`, `e2e/` (a test for this) | 5 |
+| docs | `pubsub.md` and `server-push.md` in `content/recipes/`, `api.md`, `uploads.md`, `error-handling.md`, `controller-pattern.md`, `navigate.md`, `server-actions.md` in `content/reference/`, the five demos without a WebSocket | 5 to 9, 14, 15, 19 |
 
 ## Assumptions to verify before building
 
@@ -503,7 +502,7 @@ The next table compares the end of Phase C with the commit before step 7, and wi
 
 What the audit found. A test on the branch ran for the first two points, and the attack on Phase C ran the third:
 
-- The JSON request for the first tree has `IsInitialMount`, so `Mount` counts one page load two times. An app without a WebSocket that sets a field without a tag only under `IsInitialMount` loses it there after this phase. The changelog says it, and names `ctx.IsNewConnect()`.
+- The JSON request for the first tree has `IsInitialMount`, so `Mount` counts one page load two times. This stays as in v0.39.12 (decision 16).
 - `Mount` sees each parameter in the address of the WebSocket. So the client sends the name only to a core that gave one. Client 0.39.8 ignores the new attribute and the new field, so the number `wire` stays.
 - An upload beside the WebSocket saved a value. The user then emptied the field, and a reload showed the value of the upload again.
 - The WebSocket of the client keeps one address for ever, so an automatic reconnect never sends a new id (read).
@@ -512,7 +511,7 @@ Steps. Steps 1 and 4 need the client too:
 
 1. The name and the id in the HTML, the first messages, the address and the header. `Mount` and the authenticator do not see them.
 2. The name decides about the stored fields and the tab sync, and `Referer` helps a form without JavaScript.
-3. `IsReconnect` and `IsNewConnect`, with the docs and the test of lvt.
+3. `IsInitialMount`, `IsNewConnect` and `IsReconnect` have the meaning of v0.39.12 (decision 16). A test compares each way to connect with that version.
 4. An action with files runs in the turn of the WebSocket.
 5. The progress goes to one tab and closes none. The files stay until the WebSocket closes.
 6. The tab sync tells an open tab what its own upload changed on a different server. Today, `beginTabSync` and `persist` send nothing if no field with `sync` changed. So this message needs its own condition. The tab that takes it has the same user, name and id.
@@ -539,8 +538,10 @@ Criteria:
 - [x] `TestPageOfAnotherUser` (new): a different user in the same session group who sends the name and the id gets nothing of the page. A link from `/a` to `/b` on the same handler gives `/b` no data of `/a`.
 - [x] Client tests in `tests/page-token.test.ts` (new): a 204 before and after its update, a WebSocket that closes between the two, and a refused file. The form opens each time. If the socket closes and the action worked, the form ends with success. A socket that brings nothing for 5 seconds after the 204 is replaced, and one that brings a pong stays. After a link, the name is the new one and the id is gone. After a redirect of the JSON GET, `lvt-page` is not in the address bar. A request to a different origin does not have the headers.
 - [x] Client 0.39.8 with this core, and this client with core v0.39.12: a click, an upload, a link, a break and a reload work as with the released pair. `TestPageIDInChrome` in `e2e/inspect` (new) ran with each of the four pairs. With core v0.39.12, the test had one other expected value: that core keeps the stored fields of one path only.
-- [x] In Chrome (`TestPageIDInChrome`): the first connection after a page load has `IsNewConnect`, also with a stored field. After the network stops for 5 seconds, the new connection has `IsReconnect`. A reload has `IsInitialMount` and then `IsNewConnect`.
-- [ ] `TestE2E_IsReconnect_ReflectsStateRestoration` of lvt expects the new meaning. The comments in `context.go` and four pages of `docs/references/` say it too. This is done in core. The change of the test passed in Chrome, and waits for a branch of lvt.
+- [x] `TestConnectKind` (new): the kind of each `Mount` for a page load, a reload, a break, a restart with the memory store, a second path and a page without a WebSocket. Each case runs with and without stored fields, and with and without the page id. The same file also ran on v0.39.12. Six cases have a different value there, and the test names it.
+- [x] `TestConnectKind_LoadsData` (new): the four apps of the attack that use the helpers as the docs say. Each of them failed with the meaning of 2026-12-25, and passes on v0.39.12.
+- [x] In Chrome (`TestPageIDInChrome`), with this client and with client 0.39.8: a page load, a reload and a link have `IsInitialMount` and then `IsReconnect`, because the page load stored a field. After the network stops for 5 seconds, the new connection has `IsReconnect`. Core v0.39.12 gives the same.
+- [x] `TestE2E_IsReconnect_ReflectsStateRestoration` of lvt passes without a change.
 - [ ] The speed of a click, a page load and a new connection does not get worse, with `heavy --measure`.
 
 What the work taught:
@@ -548,7 +549,7 @@ What the work taught:
 - The template must also show the files of an action that came over HTTP. They are not in the upload registry of the WebSocket. So `showPosted` gives them to the template until the user chooses new ones (`TestPostedFileOnThePage`).
 - After a panic with `http.ErrAbortHandler`, the page can be changed in part. So the next update has the full page.
 - An action over HTTP that redirects to a different origin now needs its permission for `X-Lvt-Page`, because `fetch` sends the header again. Before, a target with permission for credentials was sufficient.
-- An attack found 15 faults in the code of this phase. Seven of them, and the folders without a limit, are repaired here, each with a test that failed before. Two are in "Known gaps". The other six come from the approved decisions 13 and 16, and the changelog now says what an app must change.
+- An attack found 15 faults in the code of this phase. Seven of them, and the folders without a limit, are repaired here, each with a test that failed before. Two are in "Known gaps". The other six came from the approved decisions 13 and 16. The owner then changed decision 16, and those faults are gone. For decision 13, the changelog says what an app must change.
 - The `Context` of an action still had its HTTP response after the request ended. So an `Async` could write a cookie that nobody gets. Now it gets `ErrNoHTTPContext`, as after a click over a WebSocket.
 - `net/http` sees that a browser goes away only after the end of the body. The parser of a form stops before it. So core now reads the end first. Without it, the action also ran for a browser that was gone, in 1 of 10 tries of `TestFileActionEnds`.
 
@@ -603,6 +604,12 @@ What the work taught:
 - With `RedisSessionStore`, the saves of one group on one server go one after the other. 100 users of one group at the same moment then need up to 200 calls in sequence.
 - The `Get` of a store of an app cannot return an error. If it returns nil because the store does not answer for a moment, a save removes the fields of the other paths. The docs of `SessionStore` say this.
 - A tab whose stored fields are gone, for example after a day of sleep, can get the fields of the page that the browser loaded last. This occurs today too. From Phase D, only a request without the name of its page does this.
+- `IsNewConnect` is true in some cases where v0.39.12 had `IsReconnect`, because each path has its own stored fields:
+  - After a restart with the memory store, each path has it one time. In v0.39.12, only the first tab of the session had it.
+  - A sign-out on one path removes the fields of all paths. A tab on a different path then has it at its next connection.
+  - A page whose fields went away because the session opened more than 50 paths has it. So does a page from the cache of a proxy.
+  - An action after a `Delete` that changes no stored field saves nothing. The next connection then has it. The same applies if the browser asked only for a file before the WebSocket.
+- `IsReconnect` does not tell a break from the first connection after a page load, as in v0.39.12. Without a WebSocket, `Mount` counts one page load two times.
 - Without a WebSocket, a field without a tag starts again at each action. The docs say it.
 - A named button in `<form method="dialog">` without a method gives the error and does not close the dialog. In HTML, this form never sends anything. A rule in the client can repair it, and the owner decides.
 - After a restart of the server, a page without stored fields starts again.

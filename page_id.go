@@ -78,15 +78,6 @@ func (t pageToken) opened() pageToken {
 	return t
 }
 
-// connectKind says if the page had a connection before. restored says that it has stored
-// fields: without a name, this is all that core knows.
-func (t pageToken) connectKind(restored bool) ConnectKind {
-	if t.id != "" || t.name == "" && restored {
-		return ConnectKindReconnect
-	}
-	return ConnectKindNewConnect
-}
-
 // takePageToken reads what a request says about its page, and returns the request without
 // it. So no code of the app sees it, also not in the address. number is 0 if the browser
 // wants the answer in the request itself.

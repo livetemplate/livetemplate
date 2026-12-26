@@ -851,10 +851,7 @@ func (q *pageRequest) open() bool {
 
 	// Create lifecycle context with query params
 	connectKind := ConnectKindAction
-	switch {
-	case isPageLoad && q.token.name != "": // the client asks for the first tree of a page
-		connectKind = q.token.connectKind(ok)
-	case isPageLoad:
+	if isPageLoad {
 		connectKind = ConnectKindInitialMount
 	}
 	lifecycleCtx := NewContext(ctx, "", q.query).withConnectRequest(q.connectReq)

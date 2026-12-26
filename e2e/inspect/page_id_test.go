@@ -104,7 +104,8 @@ func (n *droppedNet) set(down bool) {
 }
 
 // TestPageIDInChrome uses a page as a user does: clicks, a file, a link, a break of the
-// network and a reload. It works with this client and with one that knows no page id.
+// network and a reload. It works with this client and with one that knows no page id, and
+// both give Mount the same kinds.
 func TestPageIDInChrome(t *testing.T) {
 	bundle := clientBundle(t)
 	knowsID := false // set after the first page load
@@ -150,7 +151,7 @@ func TestPageIDInChrome(t *testing.T) {
 	}
 	kinds := func(step, want string) {
 		t.Helper()
-		if got := ctrl.taken(); knowsID && got != want {
+		if got := ctrl.taken(); got != want {
 			t.Errorf("%s: Mount had %q, want %q", step, got, want)
 		}
 	}
@@ -164,7 +165,7 @@ func TestPageIDInChrome(t *testing.T) {
 	run(chromedp.Navigate(fmt.Sprintf("http://host.docker.internal:%d/", ln.Addr().(*net.TCPAddr).Port)), chromedp.WaitVisible("button"))
 	ready()
 	knowsID = knowsPageID(t, ctx)
-	kinds("a page load", "page load, new")
+	kinds("a page load", "page load, again")
 	run(click)
 	page("|1|")
 
@@ -196,13 +197,13 @@ func TestPageIDInChrome(t *testing.T) {
 	run(chromedp.Reload(), chromedp.WaitVisible("button"))
 	ready()
 	page("second|0|")
-	kinds("a reload with a stored field", "page load, new")
+	kinds("a reload with a stored field", "page load, again")
 
 	run(chromedp.Click("#two"))
 	waitFor(t, ctx, "the page /two", `location.pathname==="/two"`)
 	ready()
 	page("|0|")
-	kinds("a link", "page load, new")
+	kinds("a link", "page load, again")
 	run(click)
 	page("|1|")
 	save("of two", "d.txt")
