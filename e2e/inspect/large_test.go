@@ -43,7 +43,7 @@ window.run = async (kind, op, n) => {
   document.body.append(host);
   const client = new LiveTemplateClient.LiveTemplateClient({ logLevel: "silent" });
   client.wrapperElement = host;
-  client.focusManager.attach(host);
+  (client.focusManager ?? client.user).attach(host); // focusManager is in older bundles
   client.updateDOM(host, { s: ["<p>", "</p><ul>", "</ul>"], 0: "old", 1: { s, d: rows, m: { idKey: "0" } } });
   for (const form of host.querySelectorAll("form")) form.elements.length; // as a script of an app does
   await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
