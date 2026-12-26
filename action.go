@@ -186,9 +186,14 @@ func NewActionData(data map[string]interface{}) *ActionData {
 //     1000.
 //   - A number or bool into a string field becomes its text: 90210 is "90210".
 //     A string is never touched, so "01234" keeps its zero.
-//   - A string or number into a bool field follows GetBoolOk.
-//   - An empty string into a number or bool field counts as absent: the field
-//     keeps its zero value, and a pointer stays nil.
+//   - A string or number into a bool field follows GetBoolOk. An empty string is
+//     false, and a pointer stays nil.
+//   - An empty string into a number field counts as absent: the field keeps its
+//     value, and a pointer stays nil.
+//   - A string into a list gives a list of one, because a plain form sends one tick
+//     of several checkboxes as one string. A []byte still reads base64.
+//   - false into a string, a number or a list gives the zero value. The client
+//     sends it for a checkbox without a tick, and a plain form sends nothing.
 //
 // A value that fits none of these is left for the decoder to reject. A field
 // whose type implements json.Unmarshaler or encoding.TextUnmarshaler receives
@@ -512,7 +517,7 @@ func (a *ActionData) GetFloatOk(key string) (float64, bool) {
 }
 
 // GetBool extracts a bool value.
-// Returns false if key doesn't exist or value is not a bool.
+// Returns false if key doesn't exist or value is not a bool, a number or a text.
 //
 // DEPRECATED: Use GetBoolOk for explicit error handling to distinguish
 // between missing keys, type errors, and actual false values.
@@ -523,38 +528,26 @@ func (a *ActionData) GetBool(key string) bool {
 }
 
 // GetBoolOk extracts a bool value with explicit success indicator.
-// Returns (value, true) if key exists and carries something an HTML form can
-// mean by "boolean". Returns (false, false) if the key doesn't exist or the
-// value is not one of those.
+// Returns (value, true) if key exists and has a bool, a number or a text.
+// Returns (false, false) if the key doesn't exist, the text is empty, or the value
+// is something else, for example a list.
 //
-// One checkbox arrives here as three different Go types depending on how the
-// form was submitted, so all three are accepted:
+//   - A text is false if it is "false", "0", "off" or "no", in any case and with
+//     spaces around it. Each other text is true, because the value of a ticked
+//     checkbox can be any text, for example "gold" or "2".
+//   - A number is true if it is not 0. Every Go numeric width GetFloatOk accepts
+//     is read the same way, since Session.TriggerAction takes a
+//     map[string]interface{} a caller fills with native values. NaN and ±Inf are
+//     rejected rather than read as true.
 //
-//   - bool — the WebSocket path. The client serializes a lone checkbox as
-//     input.checked and discards its value attribute.
-//   - "1" / "on" / "true" — the text of a hidden or text input, and each field of
-//     the no-JS POST path. A browser posts a checked box as its value attribute, or as "on" when it
-//     has none. An unchecked box is not posted at all and so lands here as an
-//     absent key, correctly yielding (false, false).
-//   - 1 / 0 — a button or a data-* attribute whose text looks numeric. The client
-//     sends a JSON number, which unmarshals to float64.
-//     Every Go numeric width GetFloatOk accepts is read the same way, since
-//     Session.TriggerAction takes a map[string]interface{} a caller fills
-//     with native values. NaN and ±Inf are rejected rather than read as true.
-//
-// The set has to span all of them for progressive enhancement to hold: one
-// handler stays correct whether or not the browser ran the client, and the two
-// transports do not agree on the type.
-//
-// String matching is case-insensitive, so "On" and "TRUE" work.
+// So a checkbox reads the same on each way: the client sends a bool or the value,
+// and a plain form sends the value ("on" if there is none), or nothing without a
+// tick.
 func (a *ActionData) GetBoolOk(key string) (bool, bool) {
 	switch v := a.raw[key].(type) {
 	case bool:
 		return v, true
 	case string:
-		// Any other string is data, not a flag: "2" parses as a number, but
-		// reading it as true would be guessing at a field whose author plainly
-		// did not mean a boolean. Stop here rather than fall through.
 		return parseFormBool(v)
 	}
 

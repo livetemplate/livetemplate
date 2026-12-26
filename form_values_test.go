@@ -6,10 +6,16 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"mime/multipart"
+	"net/http/httptest"
+	"net/url"
+	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/go-playground/validator/v10"
+	"github.com/gorilla/websocket"
 )
 
 // asSent returns the data of an action after it went over the socket.
@@ -43,34 +49,34 @@ func TestFormValuesAsText(t *testing.T) {
 		f     float64
 		b     bool
 	}{
-		{"10", 10, 10, false},
-		{" 10 ", 10, 10, false},
-		{"007", 7, 7, false},
-		{"+4412", 4412, 4412, false},
-		{"1e3", 1000, 1000, false},
-		{" 1E3\n", 1000, 1000, false},
-		{"10.0", 10, 10, false},
-		{"1.50", 0, 1.5, false},
-		{"1e400", 0, 0, false},
-		{"12345678901234567890", 0, 12345678901234567890, false},
-		{"9007199254740993", 9007199254740993, 9007199254740992, false},
-		{"9.007199254740993e18", 9007199254740993000, 9.007199254740993e18, false},
-		{"9007199254740993.0", 9007199254740993, 9007199254740992, false},
-		{"9223372036854775807.0", math.MaxInt64, math.MaxInt64, false},
-		{"-1.20e1", -12, -12, false},
-		{"0.0070e3", 7, 7, false},
-		{"4.00000000000000000001", 0, 4, false},
-		{"2.99999999999999999999", 0, 3, false},
-		{"1e-400", 0, 0, false},
-		{"-0.0", 0, 0, false},
-		{"0e999999999999", 0, 0, false},
-		{"1e999999999999", 0, 0, false},
-		{"0x10", 0, 0, false},
-		{"nan", 0, 0, false},
+		{"10", 10, 10, true},
+		{" 10 ", 10, 10, true},
+		{"007", 7, 7, true},
+		{"+4412", 4412, 4412, true},
+		{"1e3", 1000, 1000, true},
+		{" 1E3\n", 1000, 1000, true},
+		{"10.0", 10, 10, true},
+		{"1.50", 0, 1.5, true},
+		{"1e400", 0, 0, true},
+		{"12345678901234567890", 0, 12345678901234567890, true},
+		{"9007199254740993", 9007199254740993, 9007199254740992, true},
+		{"9.007199254740993e18", 9007199254740993000, 9.007199254740993e18, true},
+		{"9007199254740993.0", 9007199254740993, 9007199254740992, true},
+		{"9223372036854775807.0", math.MaxInt64, math.MaxInt64, true},
+		{"-1.20e1", -12, -12, true},
+		{"0.0070e3", 7, 7, true},
+		{"4.00000000000000000001", 0, 4, true},
+		{"2.99999999999999999999", 0, 3, true},
+		{"1e-400", 0, 0, true},
+		{"-0.0", 0, 0, true},
+		{"0e999999999999", 0, 0, true},
+		{"1e999999999999", 0, 0, true},
+		{"0x10", 0, 0, true},
+		{"nan", 0, 0, true},
 		{"1", 1, 1, true},
 		{"0", 0, 0, false},
 		{"true", 0, 0, true},
-		{" a ", 0, 0, false},
+		{" a ", 0, 0, true},
 		{"   ", 0, 0, false},
 		{"", 0, 0, false},
 	} {
@@ -130,6 +136,145 @@ func TestFormValuesAsText(t *testing.T) {
 	}
 	if i, ok := floatToIntOk(math.MaxInt64); ok { // this float is one more than the largest int
 		t.Errorf("2^63 is %d", i)
+	}
+}
+
+type valuesForm struct {
+	S string
+	I int
+	F float64
+	B bool
+	L []string
+	N []int
+}
+
+// valuesController binds each action to a valuesForm.
+type valuesController struct {
+	got valuesForm
+	err error
+}
+
+func (c *valuesController) Save(state bindFormState, ctx *Context) (bindFormState, error) {
+	c.got = valuesForm{}
+	c.err = ctx.Bind(&c.got)
+	return state, nil
+}
+
+// TestFormValues sends each kind of field as the client does and as a form without
+// JavaScript does. Bind gives the same Go value.
+func TestFormValues(t *testing.T) {
+	c := &valuesController{}
+	srv := httptest.NewServer(Must(New("values", WithParseText(`<form name="save" method="POST"></form>`))).Handle(c, AsState(&bindFormState{})))
+	defer srv.Close()
+	ws := connectWS(t, wsDialURL(srv, "/"))
+	defer func() {
+		if err := ws.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+
+	post := func(contentType, body string) error {
+		resp, err := stdlibClient(t).Post(srv.URL, contentType, strings.NewReader(body))
+		if err == nil {
+			err = resp.Body.Close()
+		}
+		return err
+	}
+	multi := func(fields url.Values) error {
+		var body strings.Builder
+		form := multipart.NewWriter(&body)
+		for name, values := range fields {
+			for _, value := range values {
+				if err := form.WriteField(name, value); err != nil {
+					return err
+				}
+			}
+		}
+		return errors.Join(form.Close(), post(form.FormDataContentType(), body.String()))
+	}
+
+	for _, tc := range []struct {
+		name   string
+		sent   any      // by the client
+		plain  []string // by a form without JavaScript
+		fields string   // the Go types for this kind of field
+		want   valuesForm
+	}{
+		{"a text", " Rome ", []string{" Rome "}, "SL", valuesForm{S: " Rome ", L: []string{" Rome "}}},
+		{"an empty text", "", []string{""}, "SIFB", valuesForm{}},
+		{"a number", "1e1", []string{"1e1"}, "SIFN", valuesForm{S: "1e1", I: 10, F: 10, N: []int{10}}},
+		{"a date", "2026-12-26", []string{"2026-12-26"}, "S", valuesForm{S: "2026-12-26"}},
+		{"a checkbox, ticked", true, []string{"on"}, "B", valuesForm{B: true}},
+		{"a checkbox, not ticked", false, nil, "SIFBLN", valuesForm{}},
+		{"a checkbox with a value", "gold", []string{"gold"}, "SBL", valuesForm{S: "gold", B: true, L: []string{"gold"}}},
+		{"a checkbox with a number", "61977923", []string{"61977923"}, "SIFBLN",
+			valuesForm{"61977923", 61977923, 61977923, true, []string{"61977923"}, []int{61977923}}},
+		{"a checkbox with 0", "0", []string{"0"}, "SIFBLN", valuesForm{S: "0", L: []string{"0"}, N: []int{0}}},
+		{"checkboxes, all ticked", []string{"1", "2"}, []string{"1", "2"}, "LN", valuesForm{L: []string{"1", "2"}, N: []int{1, 2}}},
+		{"checkboxes, one ticked", []string{"2"}, []string{"2"}, "LN", valuesForm{L: []string{"2"}, N: []int{2}}},
+		{"a select with an empty choice", []string{""}, []string{""}, "L", valuesForm{L: []string{""}}},
+	} {
+		sent, plain := map[string]any{}, url.Values{}
+		for _, field := range strings.Split(tc.fields, "") {
+			sent[field] = tc.sent
+			if tc.plain != nil {
+				plain[field] = tc.plain
+			}
+		}
+		data, err := json.Marshal(sent)
+		if err != nil {
+			t.Fatal(err)
+		}
+		message := fmt.Sprintf(`{"action":"save","data":%s}`, data)
+		plain.Set("lvt-action", "save")
+		for way, send := range map[string]func() error{
+			"a WebSocket": func() error {
+				err := errors.Join(ws.SetReadDeadline(time.Now().Add(5*time.Second)), ws.WriteMessage(websocket.TextMessage, []byte(message)))
+				if err == nil {
+					_, _, err = ws.ReadMessage()
+				}
+				return err
+			},
+			"JSON":                          func() error { return post("application/json", message) },
+			"a form with a file, by client": func() error { return multi(url.Values{"lvt-action": {"save"}, "data": {string(data)}}) },
+			"a plain form":                  func() error { return post("application/x-www-form-urlencoded", plain.Encode()) },
+			"a plain form with a file":      func() error { return multi(plain) },
+		} {
+			c.got, c.err = valuesForm{S: "not called"}, nil
+			if err := send(); err != nil {
+				t.Fatal(err)
+			}
+			if c.err != nil || !reflect.DeepEqual(c.got, tc.want) {
+				t.Errorf("%s, by %s: %+v, %v\nwant %+v", tc.name, way, c.got, c.err, tc.want)
+			}
+		}
+	}
+}
+
+// TestRequiredCheckbox: false from the client does not fill a required field, as the
+// field that a plain form leaves out.
+func TestRequiredCheckbox(t *testing.T) {
+	type form struct {
+		S string   `validate:"required"`
+		I int      `validate:"required"`
+		B bool     `validate:"required"`
+		L []string `validate:"required"`
+		P *string  `validate:"required"`
+	}
+	fields := []string{"S", "I", "B", "L", "P"}
+	unticked, ticked := map[string]any{}, map[string]any{}
+	for _, field := range fields {
+		unticked[field], ticked[field] = false, "5"
+	}
+	for _, data := range []map[string]any{unticked, {}} {
+		var errs MultiError
+		err := newActionData(data).BindAndValidate(&form{}, validator.New())
+		if !errors.As(err, &errs) || len(errs) != len(fields) {
+			t.Errorf("%v: %v", data, err)
+		}
+	}
+	if err := newActionData(ticked).BindAndValidate(&form{}, validator.New()); err != nil {
+		t.Error(err)
 	}
 }
 

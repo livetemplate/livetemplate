@@ -273,22 +273,37 @@ Primarily useful in tests. In production, Context is created internally and pass
 | `GetFloat` | `(key string) float64` | Get a float value |
 | `GetBool` | `(key string) bool` | Get a boolean value — this is the accessor for checkbox state (see below) |
 | `Has` | `(key string) bool` | Check if a key exists in action data |
-
-**Reading a checkbox.** Use `GetBool`, not `GetString`. The same box reaches the
-handler as a different type depending on how the form was submitted: over the
-WebSocket the client sends `input.checked` (a bool — the `value` attribute is
-discarded), while a plain POST carries the `value` attribute as a string
-(`"1"`, or `"on"` when the input has no `value`). An unchecked box is not
-posted at all, so the key is simply absent. `GetBool` accepts all of these and
-reads an absent key as `false`, which is what lets one handler serve both
-transports:
-
-```go
-enabled := ctx.GetBool("notifications")  // correct with and without JS
-```
 | `Get` | `(key string) interface{}` | Get a raw value |
 | `Bind` | `(v interface{}) error` | Unmarshal action data into a struct, converting each scalar to its field's type: `"9.50"` into a `float64`, `90210` into a `string` |
 | `BindAndValidate` | `(v interface{}, validate *validator.Validate) error` | Bind and validate in one step |
+
+**Reading a checkbox.** Use `GetBool` or `Bind`, not `GetString` or `Get`:
+
+```go
+enabled := ctx.GetBool("notifications")
+```
+
+The handler gets a different type from each way of sending the form. The client sends a bool. A form without JavaScript sends the `value` attribute as a text, or `on` if there is none. For a box without a tick, it sends nothing. `GetBool` and `Bind` read all of these.
+
+A text is false if it is empty, `false`, `0`, `off` or `no`, in any case and with spaces around it. Each other text is true, for example `gold` or `2`. So do not give a checkbox the value `0` if you read it as a bool.
+
+**Reading several checkboxes.** Use a list in `Bind`:
+
+```html
+<input type="checkbox" name="tags" value="red">
+<input type="checkbox" name="tags" value="blue">
+```
+
+```go
+var input struct {
+    Tags []string `json:"tags"`
+}
+err := ctx.Bind(&input) // one tick gives a list of one
+```
+
+Without a tick, the list is empty, and it can be `nil`. Check it with `len`.
+
+`Bind` reads `false` as a checkbox without a tick. So `false` gives an empty text, 0, an empty list or a nil pointer. A `*bool` points to false.
 
 ### HTTP Operations
 

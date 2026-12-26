@@ -22,17 +22,16 @@ var (
 // so the scalar is converted here, where that type is known.
 //
 // The second result is false when the value should be left out altogether: an
-// empty string bound to a number or bool is an empty form control, not a
-// malformed one.
+// empty string bound to a number is an empty form control, not a malformed one.
 //
 // A value that cannot be converted is returned unchanged, and the decoder
 // reports it as it always has.
 func coerceForBind(v interface{}, t reflect.Type) (interface{}, bool) {
+	optional := t.Kind() == reflect.Pointer
 	for t.Kind() == reflect.Pointer {
 		t = t.Elem()
 	}
-	// A type that decodes itself knows what it accepts.
-	if pt := reflect.PointerTo(t); pt.Implements(jsonUnmarshalerType) || pt.Implements(textUnmarshalerType) {
+	if decodesItself(t) {
 		return v, true
 	}
 
@@ -44,12 +43,8 @@ func coerceForBind(v interface{}, t reflect.Type) (interface{}, bool) {
 	case reflect.Bool:
 		switch x := v.(type) {
 		case string:
-			if x = strings.TrimSpace(x); x == "" {
-				return nil, false
-			}
-			if b, ok := parseFormBool(x); ok {
-				return b, true
-			}
+			b, ok := parseFormBool(x)
+			return b, ok || !optional // an empty text leaves a pointer nil
 		case float64:
 			if !math.IsNaN(x) {
 				return x != 0, true
@@ -95,13 +90,18 @@ func coerceForBind(v interface{}, t reflect.Type) (interface{}, bool) {
 		if m, ok := v.(map[string]interface{}); ok {
 			out := make(map[string]interface{}, len(m))
 			for k, mv := range m {
-				if cv, keep := coerceForBind(mv, t.Elem()); keep {
+				if cv, keep := coerceField(mv, t.Elem()); keep {
 					out[k] = cv
 				}
 			}
 			return out, true
 		}
 	case reflect.Slice, reflect.Array:
+		// A plain form sends one tick of a list of checkboxes as one text. The
+		// decoder reads the text of a []byte as base64.
+		if s, ok := v.(string); ok && t.Elem().Kind() != reflect.Uint8 {
+			v = []interface{}{s}
+		}
 		if s, ok := v.([]interface{}); ok {
 			out := make([]interface{}, len(s))
 			for i, sv := range s {
@@ -117,6 +117,38 @@ func coerceForBind(v interface{}, t reflect.Type) (interface{}, bool) {
 		}
 	}
 	return v, true
+}
+
+// coerceField is coerceForBind for a field of a form. The client sends false for a
+// checkbox without a tick, and a plain form leaves it out. So false gives the zero
+// value here, and in a list it stays a value.
+func coerceField(v interface{}, t reflect.Type) (interface{}, bool) {
+	elem := t
+	for elem.Kind() == reflect.Pointer {
+		elem = elem.Elem()
+	}
+	if v != false || decodesItself(elem) {
+		return coerceForBind(v, t)
+	}
+	switch elem.Kind() {
+	case reflect.Bool, reflect.Interface, reflect.Struct, reflect.Map:
+		return v, true
+	case reflect.Slice, reflect.Array:
+		return nil, true
+	}
+	if t != elem {
+		return nil, true
+	}
+	if elem.Kind() == reflect.String {
+		return "", true
+	}
+	return 0, true
+}
+
+// decodesItself reports whether t knows by itself what it accepts.
+func decodesItself(t reflect.Type) bool {
+	pt := reflect.PointerTo(t)
+	return pt.Implements(jsonUnmarshalerType) || pt.Implements(textUnmarshalerType)
 }
 
 // coerceStructFields converts, in place, the entries of m that decode into
@@ -153,7 +185,7 @@ func coerceStructFields(m map[string]interface{}, t reflect.Type) {
 		if !ok {
 			continue
 		}
-		if cv, keep := coerceForBind(m[key], f.Type); keep {
+		if cv, keep := coerceField(m[key], f.Type); keep {
 			m[key] = cv
 		} else {
 			delete(m, key)
@@ -264,14 +296,14 @@ func wholeNumber(s string) string {
 	return sign + digits + strings.Repeat("0", zeros)
 }
 
-// parseFormBool reads the strings an HTML form uses for a boolean. Any other
-// string is data, not a flag.
+// parseFormBool reads the text of a form field as a bool. ok is false for an empty
+// text. The value of a ticked checkbox can be any text, so each other one is true.
 func parseFormBool(s string) (value, ok bool) {
-	switch strings.ToLower(s) {
-	case "true", "1", "on":
-		return true, true
-	case "false", "0", "off":
+	switch strings.ToLower(strings.TrimSpace(s)) {
+	case "":
+		return false, false
+	case "false", "0", "off", "no":
 		return false, true
 	}
-	return false, false
+	return true, true
 }
