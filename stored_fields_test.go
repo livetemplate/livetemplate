@@ -745,15 +745,15 @@ func TestLockGroup(t *testing.T) {
 	for range 50 {
 		go func() {
 			for range 100 {
-				unlock, _ := lockGroup(t.Context(), key)
+				lock, _ := lockGroup(t.Context(), key)
 				n++
-				unlock(nil)
+				lock.unlock(nil)
 			}
 			done <- struct{}{}
 		}()
 	}
-	unlock, _ := lockGroup(t.Context(), lockKey{groupID: "a different session"}) // does not wait
-	defer unlock(nil)
+	other, _ := lockGroup(t.Context(), lockKey{groupID: "a different session"}) // does not wait
+	defer other.unlock(nil)
 	for range 50 {
 		<-done
 	}
@@ -779,7 +779,7 @@ func TestLockGroup(t *testing.T) {
 	for lockUsers(key) < 4 {
 		time.Sleep(time.Millisecond)
 	}
-	first(io.EOF)
+	first.unlock(io.EOF)
 	next, err := lockGroup(gone, key) // a free one, so the context does not matter
 	if err != nil {
 		t.Errorf("a new caller gets the old error: %v", err)
@@ -787,7 +787,7 @@ func TestLockGroup(t *testing.T) {
 	for range 3 {
 		<-done
 	}
-	next(nil)
+	next.unlock(nil)
 	if n := lockUsers(key); n != 0 {
 		t.Errorf("%d users have the lock at the end", n)
 	}

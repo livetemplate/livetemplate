@@ -667,49 +667,64 @@ func (h *liveHandler) writeFields(ctx context.Context, groupID string, known *kn
 	switch store := h.config.SessionStore.(type) {
 	case *MemorySessionStore:
 	case *RedisSessionStore:
-		unlock, lockErr := lockGroup(ctx, lockKey{store, groupID})
+		lock, lockErr := lockGroup(ctx, lockKey{store, groupID})
 		if lockErr != nil {
 			return lockErr
 		}
 		defer func() {
 			// If Redis gave this tab no answer, the ones that wait would each wait as long.
 			if err != nil && ctx.Err() == nil && faultOf(err) == faultPasses && !errors.Is(err, errChangesAllTheTime) {
-				unlock(err)
+				lock.unlock(err)
 			} else {
-				unlock(nil)
+				lock.unlock(nil)
 			}
 		}()
 	default:
-		unlock, _ := lockGroup(context.Background(), lockKey{groupID: groupID})
-		defer unlock(nil)
+		lock, _ := lockGroup(context.Background(), lockKey{groupID: groupID})
+		defer lock.unlock(nil)
 	}
 	return h.putFields(ctx, groupID, known, fields)
 }
 
 // putFields is writeFields without the lock.
-func (h *liveHandler) putFields(ctx context.Context, groupID string, known *knownFields, fields *encodedFields) (err error) {
-	next, now := *known, time.Now()
-	var page storedPage
-	defer func() {
-		if err == nil {
-			next.saved(page, fields, now)
-			next.sum = h.sumOf(page)
-			*known = next
-			return
-		}
-		// Nobody knows if the store has the changes. So the next save writes these fields,
-		// also if they are then as before.
-		for i := range known.prints {
-			if known.prints[i] != fields.prints[i] {
-				known.prints[i] = 0
+func (h *liveHandler) putFields(ctx context.Context, groupID string, known *knownFields, fields *encodedFields) error {
+	next, page, now, err := *known, storedPage{}, time.Now(), errNeedsChange
+	if next.id != "" {
+		switch store := h.config.SessionStore.(type) {
+		case *MemorySessionStore:
+			page, err = swapFields(ctx, store.swapPage, groupID, &next, fields, now)
+		case *RedisSessionStore:
+			if !store.plain() {
+				page, err = swapFields(ctx, store.swapPage, groupID, &next, fields, now)
 			}
 		}
-	}()
+	}
+	if err != nil && faultOf(err) != faultPasses {
+		next, page, err = h.changeFields(ctx, groupID, *known, fields, now, err)
+	}
+	if err == nil {
+		next.saved(page, fields, now)
+		next.sum = h.sumOf(page)
+		*known = next
+		return nil
+	}
+	// Nobody knows if the store has the changes. So the next save writes these fields,
+	// also if they are then as before.
+	for i := range known.prints {
+		if known.prints[i] != fields.prints[i] {
+			known.prints[i] = 0
+		}
+	}
+	return err
+}
 
+// changeFields is swapFields for a store that has to change the whole value. cause says why
+// core could not swap the page.
+func (h *liveHandler) changeFields(ctx context.Context, groupID string, known knownFields, fields *encodedFields, now time.Time, cause error) (next knownFields, page storedPage, err error) {
 	// save can run again with a newer value. It then forgets the value of the first time, which
 	// can have stamps that nobody stored.
 	save := func(v storedValue) storedValue {
-		next = *known
+		next = known
 		next.findPage(&v)
 		var old storedPage
 		if next.id != "" {
@@ -726,32 +741,22 @@ func (h *liveHandler) putFields(ctx context.Context, groupID string, known *know
 
 	switch store := h.config.SessionStore.(type) {
 	case *MemorySessionStore:
-		if next.id == "" {
-			store.change(groupID, change)
-			return nil
-		}
-		page, err = swapFields(ctx, store.swapPage, groupID, &next, fields, now)
-		return err
+		store.change(groupID, change)
+		return next, page, nil
 	case *RedisSessionStore:
-		var cause error
-		if next.id != "" && !store.plain() {
-			page, cause = swapFields(ctx, store.swapPage, groupID, &next, fields, now)
-			if cause == nil || faultOf(cause) == faultPasses {
-				return cause
-			}
-		}
-		return called("SessionStore.Set", func() error { return store.change(ctx, groupID, cause, change) })
+		err = called("SessionStore.Set", func() error { return store.change(ctx, groupID, cause, change) })
+		return next, page, err
 	}
-	stored, err := h.getStored(ctx, groupID, next.own, true)
+	stored, err := h.getStored(ctx, groupID, known.own, true)
 	if err != nil {
-		return err
+		return next, page, err
 	}
 	v, err := asValue(stored, groupID)
 	if err != nil {
 		v = storedValue{none: true} // no load can read it
 	}
 	v = save(v)
-	return h.storeSet(ctx, groupID, v.bytes())
+	return next, page, h.storeSet(ctx, groupID, v.bytes())
 }
 
 // groupLocks has a lock for each session group that is being saved. All handlers use it,
@@ -769,52 +774,59 @@ type lockKey struct {
 }
 
 type groupLock struct {
-	users  int
-	free   chan struct{} // has a value while nobody holds the lock
-	failed chan struct{} // closed after err is set, and then nobody gets this lock again
-	err    error
+	key   lockKey
+	users int
+	free  chan struct{} // has a value while nobody holds the lock, and is closed after err is set
+	err   error         // nobody gets this lock again
 }
 
 // lockGroup waits for the lock of a session group. It returns an error if ctx ends, or if
 // the one that has the lock gives an error to unlock. The next caller gets a new lock.
-func lockGroup(ctx context.Context, key lockKey) (unlock func(failed error), err error) {
+func lockGroup(ctx context.Context, key lockKey) (*groupLock, error) {
 	groupLocks.Lock()
 	lock := groupLocks.groups[key]
 	if lock == nil {
-		lock = &groupLock{free: make(chan struct{}, 1), failed: make(chan struct{})}
+		lock = &groupLock{key: key, free: make(chan struct{}, 1)}
 		lock.free <- struct{}{}
 		groupLocks.groups[key] = lock
 	}
 	lock.users++
 	groupLocks.Unlock()
-	leave := func(failed error) {
-		groupLocks.Lock()
-		defer groupLocks.Unlock()
-		if failed != nil {
-			lock.err = failed
-			close(lock.failed)
-		}
-		if lock.users--; (lock.users == 0 || failed != nil) && groupLocks.groups[key] == lock {
-			delete(groupLocks.groups, key)
-		}
-	}
+	var got bool
 	select {
-	case <-lock.free: // also if ctx ended
+	case _, got = <-lock.free: // also if ctx ended
 	default:
 		select {
-		case <-lock.free:
-		case <-lock.failed:
-			leave(nil)
-			return nil, lock.err
+		case _, got = <-lock.free:
 		case <-ctx.Done():
-			leave(nil)
+			lock.leave()
 			return nil, ctx.Err()
 		}
 	}
-	return func(failed error) {
-		if failed == nil {
-			lock.free <- struct{}{}
-		}
-		leave(failed)
-	}, nil
+	if !got {
+		lock.leave()
+		return nil, lock.err
+	}
+	return lock, nil
+}
+
+func (l *groupLock) unlock(failed error) {
+	if failed == nil {
+		l.free <- struct{}{}
+	} else {
+		groupLocks.Lock()
+		delete(groupLocks.groups, l.key)
+		groupLocks.Unlock()
+		l.err = failed
+		close(l.free)
+	}
+	l.leave()
+}
+
+func (l *groupLock) leave() {
+	groupLocks.Lock()
+	defer groupLocks.Unlock()
+	if l.users--; l.users == 0 && groupLocks.groups[l.key] == l {
+		delete(groupLocks.groups, l.key)
+	}
 }
