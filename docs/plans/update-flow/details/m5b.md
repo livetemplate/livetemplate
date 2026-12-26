@@ -150,10 +150,14 @@ The owner's rule of 2026-12-25: a decision must be good for every customer of Li
 
 **One call for each save (Phase C, second part)**
 
-11a. Each page in the store has a stamp. The stamp is a random number, and it is new when a field of the page changes. A tab remembers the stamp of its page. A save writes only if the page in the store still has this stamp.
+11a. Each page in the store has a stamp. The stamp has the time in milliseconds and a random number, and it is new when a field of the page changes. A tab remembers the stamp of its page. A save writes only if the page in the store still has this stamp.
     - because: core then knows without a read that no other tab changed the page
     - A tab needs 24 bytes for this, 8 more for a store of an app (decision 11d), and no copy of the value
     - alternative: one stamp for the whole session | because: a save on `/b` then makes the next save on `/a` slower, and a user can have both pages open
+    - A later stamp of a page is always larger. If the store has an older stamp than the tab, it lost the last changes. This occurs if Redis starts again from an older file, or if a new server takes over. The tab then writes all fields that it knows
+      - because: before this phase, each save wrote all fields, and so it repaired such a store
+      - If a different tab saved something after the loss, its page is newer. The tab then writes only its own changes, so it removes nothing
+      - alternative: a counter in place of the time | because: after the end of a session, a new page starts to count again. An open tab of the old session then takes it for an older one
     - If a different tab changed the same page, the save needs two calls. The first one brings the page, and core puts the changed fields into it
     - The tab then keeps the fields that differ from its own, up to 8 KB, so its next save needs one call again. A tab without such a field keeps nothing. Above 8 KB, each save of this tab needs two calls
 11b. `RedisSessionStore` compares and writes in one Lua script. Each page has its own field in the hash of the session, and the page that was used last is in the field `state`.
@@ -404,6 +408,7 @@ The times below are the medians of a benchmark, in microseconds. Redis 7.4 ran i
 - [x] An open tab does not write an old value over an edit that the app made with `Get` and `Set` (`TestStoredFields_EditOfTheApp`).
 - [x] A click without a change keeps a session with a short time to live (`TestStoredFields_ShortTTL`), and no key in Redis stays for ever (`TestStoredFields_LostScript`).
 - [x] A page that lost its fields in Redis gets them again (`TestStoredFields_MissingFields`).
+- [x] If the store goes back to older data, an open tab gives its fields back, and it writes over no later change (`TestStoredFields_OlderStore`, `TestNewStamp`).
 - [x] The script and `storedValue.put` give the same result for random saves, in miniredis and in a real Redis (`TestSwapScript`). It also runs through the clients for a Cluster and a Ring (`TestStoredFields_ClusterAndRing`).
 - [x] A type of an app that contains a store of core gets each `Get` and `Set` (`TestStoredFields_StoreInAStore`).
 - [x] A value that an older version wrote in the meantime counts, and v0.39.12 read and changed a session of this version in a real Redis (`TestStoredFields_OldVersionInRedis`).
@@ -464,7 +469,7 @@ The times below are the medians of a benchmark, in microseconds. Redis 7.4 ran i
 ## Known gaps
 
 - Two servers with one store can lose a change, if both save fields of one session at the same moment. This occurs only with a store of an app, or if Redis refuses the script or `WATCH`.
-- If a session ends while two tabs show the same page, the first save makes the page again with the fields of its own tab. A value that only the second tab shows then stays out of the store until the user changes it again. Before Phase C, the second save removed the change of the first tab.
+- If a session ends while two tabs show the same page, the first save makes the page again with the fields of its own tab. A value that only the second tab shows then stays out of the store until the user changes it again. Before Phase C, the second save removed the change of the first tab. If the clock of one server is behind the other one, and the new page comes within this difference, the second tab takes the new page for an older one. It then writes all its fields over it, as each save did before Phase C.
 - The `Get` of a store of an app cannot return an error. If it returns nil because the store does not answer for a moment, a save removes the fields of the other paths. The docs of `SessionStore` say this.
 - A tab whose stored fields are gone, for example after a day of sleep, can get the fields of the page that the browser loaded last. This occurs today too. Phase D repairs it.
 - Without a WebSocket, a field without a tag starts again at each action. The docs say it.

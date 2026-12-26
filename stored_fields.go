@@ -86,7 +86,7 @@ func hashName(name string, size int) string {
 // storedPage has the stored fields of one path.
 type storedPage struct {
 	id     string // "" for a value without a path
-	stamp  uint64 // new when a field changes, never 0 in the store
+	stamp  uint64 // new when a field changes, see newStamp, and never 0 in the store
 	loaded bool   // a page load made it, and not a WebSocket or a post
 	unread bool   // the store has the fields, and did not give them yet
 	fields []byte // a JSON object, or nil if a limit removed them
@@ -320,7 +320,20 @@ func (v *storedValue) put(page storedPage, now time.Time) {
 	v.storedPage, v.none, v.used = page, false, now.Unix()
 }
 
-func newStamp() uint64 { return rand.Uint64() | 1 }
+// newStamp has the time in milliseconds in the upper 36 bits and a random number in the
+// others. It is newer than the stamp after, also in the same millisecond and if the clock of
+// a different server is ahead.
+func newStamp(after uint64) uint64 {
+	const random = 28
+	stamp := uint64(time.Now().UnixMilli()) << random
+	if after != 0 && !olderStamp(after, stamp) {
+		stamp = (after>>random + 1) << random
+	}
+	return stamp | rand.Uint64N(1<<random) | 1
+}
+
+// olderStamp also works when the time starts again at 0, each two years.
+func olderStamp(a, b uint64) bool { return int64(a-b) < 0 }
 
 // joinFields makes the JSON of a storedPage. The first ones have an order, so that equal
 // data gives equal bytes.
@@ -395,6 +408,7 @@ type knownFields struct {
 	stamp  uint64 // 0 if the tab does not know the page
 	sum    uint64 // see sumOf
 	marked bool   // see storedPage.loaded
+	back   bool   // the store lost the page that the tab knows, and has an older one
 	kept   map[string]json.RawMessage
 	used   time.Time // when somebody last wrote the page, if it is also the one used last
 }
@@ -463,8 +477,8 @@ func (k *knownFields) findPage(v *storedValue) {
 // as the store has them.
 func (k *knownFields) page(fields *encodedFields) storedPage {
 	p := storedPage{id: k.id, stamp: k.stamp, loaded: k.loaded || k.marked}
-	if k.stamp == 0 || p.loaded != k.marked || !slices.Equal(k.prints, fields.prints) {
-		p.stamp = newStamp()
+	if k.stamp == 0 || k.back || p.loaded != k.marked || !slices.Equal(k.prints, fields.prints) {
+		p.stamp = newStamp(k.stamp)
 	}
 	if len(k.kept) == 0 {
 		p.fields = fields.all()
@@ -482,7 +496,14 @@ func (k *knownFields) page(fields *encodedFields) storedPage {
 
 // onto takes the page that the store has now, for a save on top of it.
 func (k *knownFields) onto(now storedPage, fields []persistFieldInfo) {
-	k.stamp, k.marked, k.kept = now.stamp, now.loaded, nil
+	// For example, Redis started again from an older file. The tab then gives back all that
+	// it knows. If a different tab saved something after that, its page is newer.
+	k.back = k.stamp != 0 && now.fields != nil && olderStamp(now.stamp, k.stamp)
+	k.stamp, k.marked = now.stamp, now.loaded
+	if k.back {
+		return
+	}
+	k.kept = nil
 	if now.fields == nil {
 		k.stamp = 0
 	} else if raw, err := now.decode(); err == nil {
@@ -497,7 +518,7 @@ func (k *knownFields) saved(p storedPage, fields *encodedFields, now time.Time) 
 			delete(k.kept, f.jsonName)
 		}
 	}
-	k.prints, k.stamp, k.marked, k.used = fields.prints, p.stamp, p.loaded, now
+	k.prints, k.stamp, k.marked, k.back, k.used = fields.prints, p.stamp, p.loaded, false, now
 	k.limitKept()
 }
 
@@ -675,8 +696,7 @@ func (h *liveHandler) putFields(ctx context.Context, groupID string, known *know
 			return
 		}
 		// Nobody knows if the store has the changes. So the next save writes these fields,
-		// also if they are then as before. A tab sync can have the old slice.
-		known.prints = slices.Clone(known.prints)
+		// also if they are then as before.
 		for i := range known.prints {
 			if known.prints[i] != fields.prints[i] {
 				known.prints[i] = 0
@@ -684,23 +704,23 @@ func (h *liveHandler) putFields(ctx context.Context, groupID string, known *know
 		}
 	}()
 
-	save := func(v storedValue) (storedValue, bool) {
+	// save can run again with a newer value. It then forgets the value of the first time, which
+	// can have stamps that nobody stored.
+	save := func(v storedValue) storedValue {
+		next = *known
 		next.findPage(&v)
 		var old storedPage
 		if next.id != "" {
 			old, _ = v.find(next.id)
-		}
-		if page.stamp != next.stamp && page.stamp == old.stamp && old.stamp != 0 {
-			return v, false // the store took the page, and its answer got lost
 		}
 		if old.stamp != next.stamp || old.fields == nil || h.sumOf(old) != next.sum {
 			next.onto(old, fields.info)
 		}
 		page = next.page(fields)
 		v.put(page, now)
-		return v, true
+		return v
 	}
-	change := func(stored any) (storedValue, bool) { return save(valueToChange(stored, groupID)) }
+	change := func(stored any) storedValue { return save(valueToChange(stored, groupID)) }
 
 	switch store := h.config.SessionStore.(type) {
 	case *MemorySessionStore:
@@ -728,7 +748,7 @@ func (h *liveHandler) putFields(ctx context.Context, groupID string, known *know
 	if err != nil {
 		v = storedValue{none: true} // no load can read it
 	}
-	v, _ = save(v)
+	v = save(v)
 	return h.storeSet(ctx, groupID, v.bytes())
 }
 

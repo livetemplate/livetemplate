@@ -712,22 +712,22 @@ func TestSwapScript(t *testing.T) {
 				known, byChange := map[string]storedPage{}, 0
 				for i := range 3 * limits.paths {
 					id := pageID("h", fmt.Sprint(random.IntN(limits.paths)))
-					page := storedPage{id: id, stamp: newStamp(), loaded: random.IntN(2) == 0, fields: []byte(`{}`)}
+					page := storedPage{id: id, stamp: newStamp(0), loaded: random.IntN(2) == 0, fields: []byte(`{}`)}
 					if n := random.IntN(limits.size); n > 0 {
 						page.fields = fmt.Appendf(nil, `{"a":"%s"}`, strings.Repeat("é", n/2))
 					}
 					base := known[id].stamp
 					if random.IntN(4) == 0 {
-						base = newStamp() // a different tab was faster
+						base = newStamp(0) // a different tab was faster
 					}
 					want, wantResult, _ := memory.swapPage(t.Context(), group, base, page, time.Now())
 					got, result, err := store.swapPage(t.Context(), group, base, page, time.Now())
 					if errors.Is(err, errNeedsChange) {
 						byChange++
-						err = store.change(t.Context(), group, err, func(stored any) (storedValue, bool) {
+						err = store.change(t.Context(), group, err, func(stored any) storedValue {
 							v := valueToChange(stored, group)
 							got, result = v.swap(base, page, time.Now())
-							return v, result != swapRefused
+							return v
 						})
 					}
 					if err != nil || result != wantResult || got.stamp != want.stamp || got.loaded != want.loaded || !bytes.Equal(got.fields, want.fields) {
@@ -861,7 +861,7 @@ func TestChangesAllTheTime(t *testing.T) {
 	fields, _ := tab.h.encodeFields(tab.connSt)
 	defer fields.free()
 	_, err := swapFields(t.Context(), func(context.Context, string, uint64, storedPage, time.Time) (storedPage, swapResult, error) {
-		return storedPage{stamp: newStamp(), fields: []byte(`{"Saved":1}`)}, swapRefused, nil
+		return storedPage{stamp: newStamp(0), fields: []byte(`{"Saved":1}`)}, swapRefused, nil
 	}, "g1", &tab.connSt.known, fields, time.Now())
 	if !errors.Is(err, errChangesAllTheTime) {
 		t.Errorf("err is %v", err)
@@ -990,6 +990,36 @@ func TestStoredFields_TwoServersWithoutTheScript(t *testing.T) {
 				t.Errorf("the log has %s", log.String())
 			}
 		})
+	}
+}
+
+// The transaction after WATCH ran, but its answer gets lost, and a different server saves
+// before the next try.
+func TestStoredFields_LostAnswerOfATransaction(t *testing.T) {
+	srvA, srvB, _, hook := twoServers(t)
+	for _, path := range []string{"/other", "/"} {
+		openPage(t, srvA.URL+path)
+		loadTab(t, srvA, path).change(t, huge)
+	}
+	a, b := loadTab(t, srvA, "/other"), loadTab(t, srvB, "/other")
+	hook.around = func(send func() error) error { // the script, which leaves it to WATCH
+		hook.around = func(send func() error) error {
+			if err := send(); err != nil {
+				return err
+			}
+			b.changeBeside(t, func(s *storedState) { s.Tags = map[string]int{"b": 1} })
+			return io.ErrUnexpectedEOF
+		}
+		return send()
+	}
+	a.change(t, func(s *storedState) { s.Saved = 1 })
+	got := has(t, srvA, "/other")
+	if hook.around != nil || got.Saved != 1 || len(got.Tags) != 1 || len(got.Note) != largeMove {
+		t.Errorf("a change is lost: %.80v", got)
+	}
+	a.change(t, func(s *storedState) { s.Saved = 2 })
+	if got := has(t, srvA, "/other"); got.Saved != 2 || len(got.Tags) != 1 {
+		t.Errorf("a change is lost after the next save: %.80v", got)
 	}
 }
 
@@ -1262,5 +1292,78 @@ func TestStoredFields_ShortTTL(t *testing.T) {
 				t.Error("the store did not hear of the click")
 			}
 		})
+	}
+}
+
+// The store loses the last changes, as Redis does after a crash or on a new server. The tab
+// that still shows them gives them back. No tab writes over a change that came after that.
+func TestStoredFields_OlderStore(t *testing.T) {
+	redisStore, _ := newRedisStore(t)
+	inner := NewMemorySessionStore()
+	key := sessionKeyPrefix + "g1"
+	for name, test := range map[string]struct {
+		store SessionStore
+		copy  func() (restore func())
+	}{
+		"redis": {redisStore, func() func() {
+			hash := redisStore.client.HGetAll(t.Context(), key).Val()
+			return func() {
+				redisStore.client.Del(t.Context(), key)
+				redisStore.client.HSet(t.Context(), key, hash)
+			}
+		}},
+		"app": {looseStore{inner}, func() func() {
+			value := inner.Get(t.Context(), "g1")
+			return func() { _ = inner.Set(t.Context(), "g1", value) }
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			srv := storedServer(t, test.store)
+			openPage(t, srv.URL+"/other")
+			openPage(t, srv.URL)
+			a, b, other := loadTab(t, srv, "/"), loadTab(t, srv, "/"), loadTab(t, srv, "/other")
+			for _, tab := range []*serverTab{a, other} {
+				tab.change(t, func(s *storedState) { s.Note = "old" })
+			}
+			restore := test.copy()
+			b.change(t, func(s *storedState) { s.Tags = map[string]int{"b": 1} })
+			for _, tab := range []*serverTab{a, other} {
+				tab.change(t, func(s *storedState) { s.Note = "new" })
+			}
+			restore()
+			// The stamps of many changes in one millisecond are ahead of the clock.
+			time.Sleep(20 * time.Millisecond)
+
+			// Without a change of its own, a tab gives them back at the next write.
+			other.connSt.known.used = time.Time{}
+			other.change(t, func(*storedState) {})
+			wantPage(t, openPage(t, srv.URL+"/other"), "saved-10 note-new tags-0 text-")
+
+			a.change(t, func(s *storedState) { s.Saved = 1 })
+			wantPage(t, openPage(t, srv.URL), "saved-1 note-new tags-1 text-")
+			b.change(t, func(s *storedState) { s.Tags = nil })
+			wantPage(t, openPage(t, srv.URL), "saved-1 note-new tags-0 text-")
+
+			// The user signs out, and the page has new fields. An open tab knows the old ones.
+			time.Sleep(20 * time.Millisecond)
+			test.store.Delete(t.Context(), "g1")
+			openPage(t, srv.URL)
+			loadTab(t, srv, "/").change(t, func(s *storedState) { s.Note = "of the next user" })
+			a.change(t, func(s *storedState) { s.Saved = 2 })
+			wantPage(t, openPage(t, srv.URL), "saved-2 note-of the next user tags-0 text-")
+		})
+	}
+}
+
+func TestNewStamp(t *testing.T) {
+	ahead := newStamp(0) + 1<<50 // the clock of a different server
+	for _, last := range []uint64{0, newStamp(0), ahead, 1<<64 - 1} {
+		for i := range 1000 {
+			next := newStamp(last)
+			if next == 0 || last != 0 && !olderStamp(last, next) {
+				t.Fatalf("stamp %d is %x after %x", i, next, last)
+			}
+			last = next
+		}
 	}
 }

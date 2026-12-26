@@ -57,7 +57,7 @@ func swapFields(ctx context.Context, swap pageSwap, groupID string, next *knownF
 			// The session ended, and the fields of the other tabs with it.
 			next.stamp, next.marked, next.kept = page.stamp, page.loaded, nil
 			page = next.page(fields)
-			page.stamp = newStamp()
+			page.stamp = newStamp(page.stamp)
 		default:
 			return page, nil
 		}
@@ -150,10 +150,10 @@ func valueToChange(stored any, groupID string) storedValue {
 // renewStamps is for a value that came through Set: the app can have changed the fields,
 // and left the stamps that the open tabs know.
 func (v *storedValue) renewStamps() {
-	v.stamp = newStamp()
+	v.stamp = newStamp(v.stamp)
 	v.unpack()
 	for i := range v.others {
-		v.others[i].stamp = newStamp()
+		v.others[i].stamp = newStamp(v.others[i].stamp)
 	}
 }
 
@@ -180,14 +180,14 @@ func (s *MemorySessionStore) swapPage(_ context.Context, groupID string, base ui
 	return found, result, nil
 }
 
-// valueChange makes the new value of a session group. write is false if the store already
-// has it. A store can call it again with a newer value.
-type valueChange func(stored any) (v storedValue, write bool)
+// valueChange makes the new value of a session group. A store can call it again with a newer
+// value.
+type valueChange func(stored any) storedValue
 
 func (s *MemorySessionStore) change(groupID string, do valueChange) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.groups[groupID], _ = do(s.groups[groupID])
+	s.groups[groupID] = do(s.groups[groupID])
 	s.lastAccess[groupID] = time.Now()
 }
 
@@ -396,9 +396,7 @@ func (s *RedisSessionStore) change(ctx context.Context, groupID string, cause er
 	if err != nil {
 		return err
 	}
-	if v, write := do(stored); write {
-		err = s.setValue(ctx, groupID, v)
-	}
+	err = s.setValue(ctx, groupID, do(stored))
 	if err == nil && cause != nil {
 		s.workedPlain(cause)
 	}
@@ -415,11 +413,7 @@ func (s *RedisSessionStore) changeWatched(ctx context.Context, groupID string, d
 				if err != nil {
 					return err
 				}
-				v, write := do(stored)
-				if !write {
-					return nil
-				}
-				return transaction(ctx, tx, s.replace(ctx, key, hashOf(v)...))
+				return transaction(ctx, tx, s.replace(ctx, key, hashOf(do(stored))...))
 			}, key)
 			lost = errors.Is(err, redis.TxFailedErr)
 			return err

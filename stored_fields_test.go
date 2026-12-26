@@ -676,7 +676,7 @@ func TestStoredValueForm(t *testing.T) {
 	v.none = true
 	want := map[string]string{}
 	for i := range 12 {
-		page := storedPage{id: pageID("h", fmt.Sprint("/", i%7)), stamp: newStamp(), loaded: i%2 == 0, fields: fields[i%4]}
+		page := storedPage{id: pageID("h", fmt.Sprint("/", i%7)), stamp: newStamp(0), loaded: i%2 == 0, fields: fields[i%4]}
 		v.put(page, time.Now())
 		want[page.id] = fmt.Sprintf("%v %x %s", page.loaded, page.stamp, page.fields)
 		data := v.bytes()
