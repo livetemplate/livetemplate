@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -52,7 +53,7 @@ func formRequest(body io.Reader) *http.Request {
 type testTarget struct {
 	FormTarget
 	root    string
-	streams []string // the content that Stream got, after the texts that it saw
+	streams []string // the content that Stream got, after what came before it
 }
 
 func newTestTarget(t testing.TB) *testTarget {
@@ -69,9 +70,13 @@ func newTestTarget(t testing.TB) *testTarget {
 	target.FormTarget = FormTarget{
 		Folder: filepath.Join(root, "request"),
 		Config: func(field string) (uploadtypes.UploadConfig, bool) { c, ok := fields[field]; return c, ok },
-		Stream: func(file FormFile, content io.Reader, texts map[string][]string) error {
+		Stream: func(file FormFile, content io.Reader, before *Form) error {
 			got, err := io.ReadAll(content)
-			target.streams = append(target.streams, fmt.Sprintf("%v %s", texts, got))
+			seen := fmt.Sprint(before.Texts)
+			for _, f := range before.Files {
+				seen += fmt.Sprintf(" %s:%s", f.Field, f.ClientName)
+			}
+			target.streams = append(target.streams, fmt.Sprintf("%s %s", seen, got))
 			file.ExternalRef = "ref"
 			return err
 		},
@@ -135,6 +140,8 @@ func TestReadRequest(t *testing.T) {
 		{name: "a file of exactly the largest size", parts: []formPart{file("small", "a.txt", "aaaaa")}, files: []string{"small a.txt 5 aaaaa"}},
 		{name: "a file for the app", parts: []formPart{text("id", "7"), file("stream", "a.txt", "aaa")},
 			texts: map[string][]string{"id": {"7"}}, files: []string{"stream a.txt 3ref"}, streams: []string{"map[id:[7]] aaa"}},
+		{name: "a file for the app after other files", parts: []formPart{file("doc", "1", "a"), file("kept", "2", "b"), file("stream", "3", "c"), file("stream", "4", "d")},
+			files: []string{"doc 1 1 a", "kept 2 1 b", "stream 3 1ref", "stream 4 1ref"}, streams: []string{"map[] doc:1 kept:2 c", "map[] doc:1 kept:2 stream:3 d"}},
 		{name: "a direct field without JavaScript", parts: []formPart{file("direct", "a.txt", "aaa")}, files: []string{"direct a.txt 3 aaa"}},
 		{name: "a preview", parts: []formPart{file("pic", "a.txt", "aaa")}, files: []string{"pic a.txt 3"}},
 		{name: "two files with one name", parts: []formPart{file("doc", "a.txt", "one"), file("doc", "a.txt", "two")},
@@ -216,6 +223,98 @@ func TestReadRequestAfterMiddleware(t *testing.T) {
 			t.Errorf("got the form %+v, but its files are gone", form)
 		}
 	})
+}
+
+// A middleware can read a part of the form and not say it. The rest is no whole form.
+func TestReadAfterHalfAForm(t *testing.T) {
+	parts := []formPart{text("name", "Miller")}
+	for i := range 1500 {
+		parts = append(parts, text(fmt.Sprintf("row%d", i), "a"))
+	}
+	long := formBody(append(parts, file("doc", "a.txt", "aaa"))...)
+	short := formBody(text("name", "Miller"), text("save", ""))
+	for _, tc := range []struct {
+		name, body string
+		middleware func(*http.Request)
+		err        error
+	}{
+		{"FormValue stops after 1,000 fields", long, func(r *http.Request) { _ = r.FormValue("_method") }, errStartMissing},
+		{"it reads 20 bytes", short, func(r *http.Request) { _, _ = io.CopyN(io.Discard, r.Body, 20) }, errStartMissing},
+		{"it reads the first field", short, func(r *http.Request) {
+			_, _ = io.CopyN(io.Discard, r.Body, int64(len(formBody(text("name", "Miller")))-len(formEnd)))
+		}, errStartMissing},
+		{"it reads nothing", long, func(*http.Request) {}, ErrFormTooLarge},
+		{"it reads nothing of a short form", short, func(*http.Request) {}, nil},
+		{"a line end before the form", "\r\n" + short, func(*http.Request) {}, nil},
+	} {
+		for _, length := range []bool{true, false} {
+			if !length && tc.name == "it reads the first field" {
+				continue // then nothing shows that a field is missing
+			}
+			t.Run(fmt.Sprintf("%s, length %t", tc.name, length), func(t *testing.T) {
+				target, r := newTestTarget(t), formRequest(strings.NewReader(tc.body))
+				if !length {
+					r.ContentLength = -1
+				}
+				tc.middleware(r)
+				form, err := target.read(r)
+				if err != tc.err || (form == nil) != (err != nil) {
+					t.Errorf("the form %+v and the error %v, want %v", form, err, tc.err)
+				}
+				if left := target.onDisk(t); len(left) > 0 {
+					t.Errorf("%d files stay", len(left))
+				}
+			})
+		}
+	}
+}
+
+// The app can change TempPath. Core removes only the file that it made, and an app that
+// clears TempPath keeps this file.
+func TestReadDiscardsOnlyItsFile(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		do   func(path, mine string) (newPath string)
+		want []string
+	}{
+		{"the app has the same file", func(path, mine string) string { _ = os.Remove(path); return mine }, []string{"mine"}},
+		{"the app has the same file, and leaves the new one", func(_, mine string) string { return mine }, []string{"mine"}},
+		{"the app moves the file", func(path, mine string) string { _ = os.Rename(path, mine+"2"); return mine + "2" }, []string{"mine", "new"}},
+		{"the app clears the path to keep the file", func(string, string) string { return "" }, []string{"mine", "new"}},
+	} {
+		for _, inStream := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s, in Stream %t", tc.name, inStream), func(t *testing.T) {
+				target := newTestTarget(t)
+				mine := filepath.Join(target.root, "mine")
+				if err := os.WriteFile(mine, []byte("mine"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				parts := []formPart{file("kept", "a.txt", "new")}
+				change := func(form *Form) { form.Files[0].TempPath = tc.do(form.Files[0].TempPath, mine) }
+				if inStream {
+					target.Stream = func(file FormFile, _ io.Reader, before *Form) error {
+						change(before)
+						file.TempPath = mine // core made no file for this one
+						return nil
+					}
+					parts = append(parts, file("stream", "b.txt", "b"), file("other", "c.txt", "c"))
+				}
+				form, err := target.read(formRequest(strings.NewReader(formBody(parts...))))
+				if (err != nil) != inStream {
+					t.Fatal(err)
+				}
+				if !inStream {
+					change(form)
+					form.Discard()
+				}
+				got := target.onDisk(t)
+				slices.Sort(got)
+				if !slices.Equal(got, tc.want) {
+					t.Errorf("the files %q stay, want %q", got, tc.want)
+				}
+			})
+		}
+	}
 }
 
 func TestReadLimits(t *testing.T) {
@@ -320,25 +419,25 @@ func TestReadStreamErrors(t *testing.T) {
 	whole := formBody(file("kept", "k", "kkk"), file("stream", "a.txt", strings.Repeat("a", 9_000)))
 	large := formBody(file("kept", "k", "kkk"), file("stream", "a.txt", strings.Repeat("a", 10_001)))
 	cut := whole[:len(whole)-100]
-	ignore := func(_ FormFile, content io.Reader, _ map[string][]string) error {
+	ignore := func(_ FormFile, content io.Reader, _ *Form) error {
 		_, _ = io.Copy(io.Discard, content)
 		_, _ = io.Copy(io.Discard, content)
 		return nil
 	}
 	for _, tc := range []struct {
 		name, body string
-		stream     func(FormFile, io.Reader, map[string][]string) error
+		stream     func(FormFile, io.Reader, *Form) error
 		want       string
 	}{
-		{"an error of the app", whole, func(FormFile, io.Reader, map[string][]string) error { return appError }, appError.Error()},
-		{"an error of the app for a large file", large, func(_ FormFile, content io.Reader, _ map[string][]string) error {
+		{"an error of the app", whole, func(FormFile, io.Reader, *Form) error { return appError }, appError.Error()},
+		{"an error of the app for a large file", large, func(_ FormFile, content io.Reader, _ *Form) error {
 			_, _ = io.Copy(io.Discard, content)
 			return appError
 		}, appError.Error()},
 		{"the app loses the end of the file", cut, ignore, "failed to read an uploaded file: unexpected EOF"},
 		{"the app loses the size", large, ignore, "stream: file exceeds maximum size of 10000 bytes"},
-		{"the app reads nothing", large, func(FormFile, io.Reader, map[string][]string) error { return nil }, "stream: file exceeds maximum size of 10000 bytes"},
-		{"the app panics", whole, func(FormFile, io.Reader, map[string][]string) error { panic("boom") }, "boom"},
+		{"the app reads nothing", large, func(FormFile, io.Reader, *Form) error { return nil }, "stream: file exceeds maximum size of 10000 bytes"},
+		{"the app panics", whole, func(FormFile, io.Reader, *Form) error { panic("boom") }, "boom"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			target := newTestTarget(t)
@@ -365,7 +464,7 @@ func TestReadStreamErrors(t *testing.T) {
 func TestReadStreamSize(t *testing.T) {
 	target := newTestTarget(t)
 	var first int
-	target.Stream = func(_ FormFile, content io.Reader, _ map[string][]string) error {
+	target.Stream = func(_ FormFile, content io.Reader, _ *Form) error {
 		var err error
 		first, err = content.Read(make([]byte, 512))
 		return err

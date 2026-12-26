@@ -1,7 +1,7 @@
 package upload
 
 import (
-	"bufio"
+	"bytes"
 	"errors"
 	"fmt"
 	"io"
@@ -30,12 +30,17 @@ const (
 	maxHeaderLines = 16
 	maxFileName    = 1 << 10 // no file system has a longer one
 
-	readStep = 64 << 10
-	readWait = 30 * time.Second // for each readStep
+	firstStep = 4 << 10
+	readStep  = 64 << 10
+	readWait  = 30 * time.Second // for each readStep
 )
 
 // ErrFormTooLarge refuses a form with too much text, too many texts or too long headers.
 var ErrFormTooLarge = errors.New("the form has too much text or too many fields")
+
+// errStartMissing refuses a form that is not whole, because a middleware read a part of
+// it. For example, net/http gives FormValue no error for a form with too many fields.
+var errStartMissing = errors.New("the start of the form is missing. A middleware read it")
 
 // RequestReader reads the forms with files of one handler. It writes each file one time,
 // and never holds one in memory.
@@ -52,9 +57,9 @@ type FormTarget struct {
 	// Folder is for the files of a field without UploadConfig.Dir. The caller removes it,
 	// also after an error of Read.
 	Folder string
-	// Stream takes a file of a Proxied field while it arrives. It sees the texts that
-	// came before the file.
-	Stream func(file FormFile, content io.Reader, texts map[string][]string) error
+	// Stream takes a file of a Proxied field while it arrives. before has the texts and
+	// the files that came before this file.
+	Stream func(file FormFile, content io.Reader, before *Form) error
 }
 
 // Form is a form that arrived whole. Its files have the sequence of the request.
@@ -67,20 +72,26 @@ type Form struct {
 type FormFile struct {
 	Field string
 	*uploadtypes.UploadEntry
+	path string // the file that core made. The app can change TempPath to a file of its own
 }
 
-// Discard removes all files of the form, also those in UploadConfig.Dir.
+// Discard removes all files of the form, also those in UploadConfig.Dir. If the app
+// cleared TempPath, it keeps the file.
 func (f *Form) Discard() {
 	for _, file := range f.Files {
-		if file.TempPath == "" {
-			continue
-		}
-		if err := os.Remove(file.TempPath); err != nil && !os.IsNotExist(err) {
-			slog.Warn("Failed to remove upload file",
-				slog.String("component", "upload_handler"),
-				slog.String("path", file.TempPath),
-				slog.Any("error", err))
-		}
+		file.remove()
+	}
+}
+
+func (file FormFile) remove() {
+	if file.path == "" || file.TempPath == "" {
+		return
+	}
+	if err := os.Remove(file.path); err != nil && !os.IsNotExist(err) {
+		slog.Warn("Failed to remove upload file",
+			slog.String("component", "upload_handler"),
+			slog.String("path", file.path),
+			slog.Any("error", err))
 	}
 }
 
@@ -90,6 +101,9 @@ func (f *Form) Discard() {
 //   - ErrFormTooLarge
 //   - each other error: the form is not whole, or the server cannot write a file
 //
+// After a form without an error, the answer has no write limit, because the action can
+// need longer than it. Call LimitAnswer just before the answer.
+//
 // If middleware read the form before, its undeclared files belong to the app. The files
 // then have the sequence of the names of their fields.
 func (rr *RequestReader) Read(w http.ResponseWriter, r *http.Request, to FormTarget) (*Form, error) {
@@ -98,6 +112,7 @@ func (rr *RequestReader) Read(w http.ResponseWriter, r *http.Request, to FormTar
 	defer func() { // also after a panic of the app
 		if !whole {
 			form.Discard()
+			LimitAnswer(w, r)
 		}
 	}()
 
@@ -125,19 +140,37 @@ func (rr *RequestReader) Read(w http.ResponseWriter, r *http.Request, to FormTar
 	return form, nil
 }
 
+// LimitAnswer gives the answer the write limit of the server, from now on. So a browser
+// that does not read cannot hold the connection.
+func LimitAnswer(w http.ResponseWriter, r *http.Request) {
+	if server := serverOf(r); server != nil && server.WriteTimeout > 0 {
+		_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(server.WriteTimeout))
+	}
+}
+
+func serverOf(r *http.Request) *http.Server {
+	server, _ := r.Context().Value(http.ServerContextKey).(*http.Server)
+	return server
+}
+
 type formReader struct {
 	FormTarget
 	form  *Form
 	texts int
 	room  int64          // bytes of text that can still come
 	count map[string]int // files of each field
-	step  int
-	buf   []byte // step bytes of a file
+	step  int            // the largest size of a buffer
+	buf   []byte         // of a file
 }
 
-func (f *formReader) readBody(r *http.Request, body io.Reader) error {
+func (f *formReader) readBody(r *http.Request, body *timedBody) error {
+	start, err := readStart(r, body)
+	if err != nil {
+		return err
+	}
+	content := &stepReader{Reader: io.MultiReader(start, body), most: f.step}
 	// Without the end of the form, "\r\n" does not make a whole one.
-	meter := &meter{Reader: io.MultiReader(bufio.NewReaderSize(body, f.step), strings.NewReader("\r\n"), cutShort{})}
+	meter := &meter{Reader: io.MultiReader(content, strings.NewReader("\r\n"), cutShort{})}
 	original := r.Body
 	r.Body = io.NopCloser(meter)
 	parts, err := r.MultipartReader()
@@ -152,6 +185,9 @@ func (f *formReader) readBody(r *http.Request, body io.Reader) error {
 			// Only at the end of the body can net/http see that a browser goes away.
 			meter.left = maxPartHeader
 			_, _ = io.Copy(io.Discard, meter)
+			if body.ended && body.total < r.ContentLength {
+				return errStartMissing
+			}
 			return nil
 		}
 		if err != nil {
@@ -162,6 +198,28 @@ func (f *formReader) readBody(r *http.Request, body io.Reader) error {
 			return err
 		}
 	}
+}
+
+// readStart returns the first bytes of a body without a length. If they do not start a
+// form, a part of it is missing. With a length, readBody counts the bytes at the end.
+func readStart(r *http.Request, body io.Reader) (io.Reader, error) {
+	if r.ContentLength >= 0 {
+		return strings.NewReader(""), nil
+	}
+	_, params, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if err != nil {
+		return nil, err
+	}
+	boundary := []byte("--" + params["boundary"])
+	start := make([]byte, len("\r\n")+len(boundary))
+	n, err := io.ReadFull(body, start)
+	if err != nil && err != io.EOF && err != io.ErrUnexpectedEOF {
+		return nil, fmt.Errorf("failed to read the form: %w", err)
+	}
+	if !bytes.HasPrefix(bytes.TrimPrefix(start[:n], []byte("\r\n")), boundary) {
+		return nil, errStartMissing
+	}
+	return bytes.NewReader(start[:n]), nil
 }
 
 func (f *formReader) readPart(part *multipart.Part) error {
@@ -287,7 +345,7 @@ func (f *formReader) readFile(field, name, clientType string, size int64, r io.R
 	if err != nil {
 		return err
 	}
-	file := FormFile{field, &uploadtypes.UploadEntry{
+	file := FormFile{Field: field, UploadEntry: &uploadtypes.UploadEntry{
 		ID:         id,
 		ClientName: filepath.Base(name),
 		ClientType: clientType,
@@ -298,12 +356,17 @@ func (f *formReader) readFile(field, name, clientType string, size int64, r io.R
 	}
 
 	content.max = config.MaxFileSize
-	f.form.Files = append(f.form.Files, file)
-	if err := f.take(file, config, content); err != nil {
+	defer func() {
+		if !file.Done {
+			file.remove()
+		}
+	}()
+	if err := f.take(&file, config, content); err != nil {
 		return err
 	}
 	file.ClientSize = content.n
 	file.Valid, file.Done, file.Progress = true, true, 100
+	f.form.Files = append(f.form.Files, file)
 	return nil
 }
 
@@ -335,11 +398,11 @@ func isFileName(name string) bool {
 
 // take brings the content to its place. The error of the content comes first, because
 // the app can lose it.
-func (f *formReader) take(file FormFile, config uploadtypes.UploadConfig, content *fileContent) error {
+func (f *formReader) take(file *FormFile, config uploadtypes.UploadConfig, content *fileContent) error {
 	var err error
 	switch config.Mode {
 	case uploadtypes.UploadModeProxied:
-		err = f.stream(file, content)
+		err = f.stream(*file, content)
 	case uploadtypes.UploadModePreview:
 		file.Preview = true
 		_, _ = io.Copy(io.Discard, content)
@@ -361,12 +424,13 @@ func (f *formReader) take(file FormFile, config uploadtypes.UploadConfig, conten
 
 // stream gives the file to the app, but not an empty one.
 func (f *formReader) stream(file FormFile, content *fileContent) error {
-	n, _ := content.Read(f.buffer())
+	first := make([]byte, 512) // so much http.DetectContentType reads
+	n, _ := content.Read(first)
 	if n == 0 {
 		return nil
 	}
-	content.first = f.buf[:n]
-	if err := f.Stream(file, content, f.form.Texts); err != nil {
+	content.first = first[:n]
+	if err := f.Stream(file, content, f.form); err != nil {
 		return err
 	}
 	_, _ = io.Copy(io.Discard, content) // what the app did not read
@@ -374,7 +438,7 @@ func (f *formReader) stream(file FormFile, content *fileContent) error {
 }
 
 // store writes the file below dir, or below the folder of the form.
-func (f *formReader) store(file FormFile, dir string, content *fileContent) (err error) {
+func (f *formReader) store(file *FormFile, dir string, content *fileContent) (err error) {
 	var dst *os.File
 	defer func() {
 		if dst != nil {
@@ -382,21 +446,32 @@ func (f *formReader) store(file FormFile, dir string, content *fileContent) (err
 		}
 	}()
 	for content.err == nil {
-		n, _ := io.ReadFull(content, f.buffer())
+		n := f.fill(content)
 		if n == 0 || content.err != nil && content.err != io.EOF {
 			break
 		}
 		if dst == nil {
-			if dst, err = f.create(file, dir); err != nil {
+			if dst, err = f.create(*file, dir); err != nil {
 				return err
 			}
-			file.TempPath = dst.Name()
+			file.path, file.TempPath = dst.Name(), dst.Name()
 		}
 		if _, err := dst.Write(f.buf[:n]); err != nil {
 			return fmt.Errorf("failed to write upload file: %w", err)
 		}
 	}
 	return nil
+}
+
+// fill reads the next step of a file into buf. Only a file that needs it gets a larger buf.
+func (f *formReader) fill(content io.Reader) (n int) {
+	for {
+		m, _ := io.ReadFull(content, f.buf[n:])
+		if n += m; n < len(f.buf) || n == f.step {
+			return n
+		}
+		f.buf = larger(f.buf, f.step)
+	}
 }
 
 func (f *formReader) create(file FormFile, dir string) (*os.File, error) {
@@ -419,11 +494,38 @@ func (f *formReader) create(file FormFile, dir string) (*os.File, error) {
 	return dst, nil
 }
 
-func (f *formReader) buffer() []byte {
-	if f.buf == nil {
-		f.buf = make([]byte, f.step)
+// stepReader reads a body in steps. After a step that the sender filled, the next
+// one is larger. So a request that waits holds little memory, and a fast one needs few calls.
+type stepReader struct {
+	io.Reader
+	most int
+	buf  []byte
+	n    int    // bytes of the last step
+	rest []byte // of them, the ones that Read did not give yet
+	err  error
+}
+
+func (s *stepReader) Read(p []byte) (int, error) {
+	if len(s.rest) == 0 && s.err == nil {
+		if s.n == len(s.buf) && s.n < s.most {
+			s.buf = larger(s.buf, s.most)
+		}
+		s.n, s.err = s.Reader.Read(s.buf)
+		s.rest = s.buf[:s.n]
 	}
-	return f.buf
+	if len(s.rest) == 0 {
+		return 0, s.err
+	}
+	n := copy(p, s.rest)
+	s.rest = s.rest[n:]
+	return n, nil
+}
+
+// larger returns a larger buffer that starts with the bytes of buf.
+func larger(buf []byte, most int) []byte {
+	next := make([]byte, min(max(4*len(buf), firstStep), most))
+	copy(next, buf)
+	return next
 }
 
 // fileContent is the content of one file. It gives at most max bytes, and it repeats
@@ -478,16 +580,16 @@ type cutShort struct{}
 func (cutShort) Read([]byte) (int, error) { return 0, io.ErrUnexpectedEOF }
 
 // timedBody gives a browser readWait for each readStep. Only the time in which core
-// waits for bytes counts, and not the time in which the app works. The write limit of
-// the server is off until the form is complete, because with HTTP/2 it ends the body.
+// waits for bytes counts, and not the time in which the app works. The write limit is
+// off, because with HTTP/2 it ends the body.
 type timedBody struct {
 	io.Reader
-	control    *http.ResponseController // nil if core cannot move the limits
-	writeLimit time.Duration
-	wait       time.Duration
-	left       time.Duration // for the rest of this step
-	got        int           // bytes of this step
-	ended      bool
+	control *http.ResponseController // nil if core cannot move the limits
+	wait    time.Duration
+	left    time.Duration // for the rest of this step
+	got     int           // bytes of this step
+	total   int64
+	ended   bool
 }
 
 func (rr *RequestReader) newTimedBody(w http.ResponseWriter, r *http.Request) *timedBody {
@@ -496,13 +598,9 @@ func (rr *RequestReader) newTimedBody(w http.ResponseWriter, r *http.Request) *t
 		b.wait = rr.wait
 	}
 	b.left = b.wait
-	server, _ := r.Context().Value(http.ServerContextKey).(*http.Server)
-	if server != nil {
-		b.writeLimit = server.WriteTimeout
-	}
 	if errors.Is(b.control.SetWriteDeadline(time.Time{}), http.ErrNotSupported) {
 		b.control = nil
-		if server != nil {
+		if serverOf(r) != nil {
 			rr.warned.Do(func() {
 				slog.Warn("A slow upload can fail, because core cannot move the time limits of the server. Add the method Unwrap() http.ResponseWriter to each ResponseWriter of your middleware",
 					slog.String("component", "upload_handler"),
@@ -518,6 +616,7 @@ func (b *timedBody) Read(p []byte) (int, error) {
 	b.setReadLimit(start.Add(b.left))
 	n, err := b.Reader.Read(p)
 	b.left -= time.Since(start)
+	b.total += int64(n)
 	if b.got += n; b.got >= readStep {
 		b.got, b.left = b.got%readStep, b.wait
 	}
@@ -537,13 +636,10 @@ func (b *timedBody) setReadLimit(t time.Time) {
 	}
 }
 
-// stop gives the action the write limit of the server. If a part of the body is still
-// open, net/http reads it after the answer, so the read limit goes on.
+// stop lets the read limit go on if a part of the body is still open, because net/http
+// reads this part after the answer.
 func (b *timedBody) stop() {
 	if !b.ended && b.left > 0 {
 		b.setReadLimit(time.Now().Add(b.left))
-	}
-	if b.control != nil && b.writeLimit > 0 {
-		_ = b.control.SetWriteDeadline(time.Now().Add(b.writeLimit))
 	}
 }

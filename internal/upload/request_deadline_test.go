@@ -31,10 +31,7 @@ func formServer(t *testing.T, h2 bool, readLimit, writeLimit time.Duration, targ
 	t.Helper()
 	results := make(chan readResult, 10)
 	reader := &RequestReader{wait: time.Second}
-	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if h2 != (r.ProtoMajor == 2) {
-			t.Errorf("the protocol is %s", r.Proto)
-		}
+	return startServer(t, h2, readLimit, writeLimit, func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
 		form, err := reader.Read(w, r, target.FormTarget)
 		took := time.Since(start)
@@ -42,7 +39,18 @@ func formServer(t *testing.T, h2 bool, readLimit, writeLimit time.Duration, targ
 			action(r)
 		}
 		results <- readResult{form, err, took}
+		LimitAnswer(w, r)
 		_, _ = fmt.Fprintf(w, "read: %v", err)
+	}), results
+}
+
+func startServer(t *testing.T, h2 bool, readLimit, writeLimit time.Duration, handle http.HandlerFunc) *httptest.Server {
+	t.Helper()
+	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if h2 != (r.ProtoMajor == 2) {
+			t.Errorf("the protocol is %s", r.Proto)
+		}
+		handle(w, r)
 	}))
 	server.EnableHTTP2 = h2
 	server.Config.ReadTimeout, server.Config.WriteTimeout = readLimit, writeLimit
@@ -53,7 +61,7 @@ func formServer(t *testing.T, h2 bool, readLimit, writeLimit time.Duration, targ
 		server.Start()
 	}
 	t.Cleanup(server.Close)
-	return server, results
+	return server
 }
 
 // post sends the pieces of a body with a pause after each one, until the server ends it.
@@ -103,7 +111,7 @@ func TestReadDeadline(t *testing.T) {
 			c.MaxFileSize = 0
 			return c, ok
 		}
-		target.Stream = func(_ FormFile, content io.Reader, _ map[string][]string) error {
+		target.Stream = func(_ FormFile, content io.Reader, _ *Form) error {
 			if _, err := io.CopyN(io.Discard, content, 300<<10); err != nil {
 				return err
 			}
@@ -120,12 +128,9 @@ func TestReadDeadline(t *testing.T) {
 			for _, field := range []string{"doc", "stream"} {
 				t.Run(name+"a slow body for "+field, func(t *testing.T) {
 					t.Parallel()
-					// The write limit of the server starts again here, and no read limit is left.
+					// No read limit and no write limit is left here.
 					action := func(r *http.Request) {
-						if write == 0 {
-							time.Sleep(600 * time.Millisecond)
-						}
-						time.Sleep(700 * time.Millisecond)
+						time.Sleep(1300 * time.Millisecond)
 						if err := r.Context().Err(); err != nil {
 							t.Errorf("the context of the action ended: %v", err)
 						}
@@ -145,7 +150,7 @@ func TestReadDeadline(t *testing.T) {
 		t.Run(fmt.Sprintf("HTTP/2 %v, the app stops in a small file", h2), func(t *testing.T) {
 			t.Parallel()
 			target := newTestTarget(t)
-			target.Stream = func(_ FormFile, content io.Reader, _ map[string][]string) error {
+			target.Stream = func(_ FormFile, content io.Reader, _ *Form) error {
 				time.Sleep(1500 * time.Millisecond)
 				_, err := io.Copy(io.Discard, content)
 				return err
@@ -157,13 +162,52 @@ func TestReadDeadline(t *testing.T) {
 			}
 		})
 
-		t.Run(fmt.Sprintf("HTTP/2 %v, the write limit holds for the action", h2), func(t *testing.T) {
+		t.Run(fmt.Sprintf("HTTP/2 %v, a middleware gives the route a different write limit", h2), func(t *testing.T) {
 			t.Parallel()
-			server, _ := formServer(t, h2, time.Second, time.Second, newTestTarget(t), func(*http.Request) { time.Sleep(1500 * time.Millisecond) })
-			if answer, err := post(server, 0, formBody(file("doc", "a", "a"))); err == nil {
-				t.Errorf("the answer %q came after the write limit", answer)
+			target := newTestTarget(t)
+			server := startServer(t, h2, time.Second, time.Second, func(w http.ResponseWriter, r *http.Request) {
+				_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(100 * time.Millisecond))
+				_, err := new(RequestReader).Read(w, r, target.FormTarget)
+				time.Sleep(200 * time.Millisecond)
+				LimitAnswer(w, r)
+				_, _ = fmt.Fprintf(w, "read: %v", err)
+			})
+			if answer, err := post(server, 0, formBody(file("doc", "a", "a"))); answer != "read: <nil>" {
+				t.Errorf("answer %q, %v", answer, err)
 			}
 		})
+
+		for _, field := range []string{"doc", "other"} {
+			t.Run(fmt.Sprintf("HTTP/2 %v, a browser that does not read the answer to %s", h2, field), func(t *testing.T) {
+				t.Parallel()
+				target, took := newTestTarget(t), make(chan time.Duration, 1)
+				server := startServer(t, h2, time.Second, time.Second, func(w http.ResponseWriter, r *http.Request) {
+					if _, err := new(RequestReader).Read(w, r, target.FormTarget); err == nil {
+						LimitAnswer(w, r) // after an error, Read did it
+					}
+					start := time.Now()
+					for {
+						if _, err := w.Write(make([]byte, 1<<20)); err != nil {
+							took <- time.Since(start)
+							return
+						}
+					}
+				})
+				res, err := server.Client().Post(server.URL, "multipart/form-data; boundary=XX", strings.NewReader(formBody(file(field, "a", "a"))))
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer func() { _ = res.Body.Close() }()
+				select {
+				case d := <-took:
+					if d < 500*time.Millisecond {
+						t.Errorf("the answer ended after %v", d)
+					}
+				case <-time.After(5 * time.Second):
+					t.Error("the answer has no write limit")
+				}
+			})
+		}
 
 		t.Run(fmt.Sprintf("HTTP/2 %v, one byte after the other", h2), func(t *testing.T) {
 			t.Parallel()
@@ -246,4 +290,44 @@ func TestReadDeadlineWithoutUnwrap(t *testing.T) {
 	if n := strings.Count(logs.String(), "Unwrap"); n != 1 {
 		t.Errorf("%d warnings, want 1:\n%s", n, logs.String())
 	}
+}
+
+// Many requests can wait for bytes at the same moment, so each one must hold little.
+func TestReadHeldMemory(t *testing.T) {
+	const requests = 200
+	target := newTestTarget(t)
+	head, _, _ := strings.Cut(formBody(file("doc", "a", "abc|")), "|")
+	for name, sent := range map[string]string{"no byte of the body": "", "the start of a file": head} {
+		t.Run(name, func(t *testing.T) {
+			waiting := make(chan struct{}, requests)
+			server := startServer(t, false, 0, 0, func(w http.ResponseWriter, r *http.Request) {
+				waiting <- struct{}{}
+				_, _ = new(RequestReader).Read(w, r, target.FormTarget)
+			})
+			before := usedMemory()
+			for range requests {
+				conn, err := net.Dial("tcp", server.Listener.Addr().String())
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer func() { _ = conn.Close() }()
+				_, _ = fmt.Fprintf(conn, "POST / HTTP/1.1\r\nHost: a\r\nContent-Type: multipart/form-data; boundary=XX\r\nContent-Length: 1000000000\r\n\r\n%s", sent)
+			}
+			for range requests {
+				<-waiting
+			}
+			time.Sleep(200 * time.Millisecond)
+			if held := (usedMemory() - before) / requests >> 10; held > 50 {
+				t.Errorf("a request that waits holds %d KB", held)
+			}
+		})
+	}
+}
+
+func usedMemory() int64 {
+	runtime.GC()
+	runtime.GC()
+	var m runtime.MemStats
+	runtime.ReadMemStats(&m)
+	return int64(m.HeapAlloc + m.StackInuse)
 }
