@@ -442,6 +442,10 @@ func TestDirectStartTakesTheMostFiles(t *testing.T) {
 		if got := strings.Count(answer, `"valid":true`); got != valid {
 			t.Errorf("%d files: %d got an address, want %d: %.300s", count, got, valid, answer)
 		}
+		// refused before the presigner makes an address for each file
+		if isRefused := strings.Contains(answer, "too many files"); isRefused != (valid == 0) {
+			t.Errorf("%d files: %.300s", count, answer)
+		}
 	}
 }
 

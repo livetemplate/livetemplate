@@ -130,17 +130,19 @@ func TestSlowStoreDoesNotHoldTheServer(t *testing.T) {
 		memory := NewMemorySessionStore()
 		defer memory.Close()
 		h := &liveHandler{config: mountConfig{SessionStore: deafStore{memory, wait}}}
-		start := time.Now()
-		h.keepDirectLater(t.Context(), "me", "page", numberedStart(0, 1))
-		h.shutdownWg.Wait()
-		if took := time.Since(start); took > directWriteTime+wait {
-			t.Errorf("one start took %s, want at most %s and one call", took, directWriteTime)
+		for _, files := range []int{1, 2, 3, 10} { // the time ends in a different call for each
+			start := time.Now()
+			h.keepDirectLater(t.Context(), "me", "page", numberedStart(0, files))
+			h.shutdownWg.Wait()
+			if took := time.Since(start); took > directWriteTime+wait {
+				t.Errorf("a start with %d files took %s, want at most %s and one call", files, took, directWriteTime)
+			}
 		}
 
 		if err := giveNumbered(t.Context(), &liveHandler{config: mountConfig{SessionStore: memory}}, 1, maxDirectFiles); err != nil {
 			t.Fatal(err)
 		}
-		start = time.Now()
+		start := time.Now()
 		if err := h.limitDirect(t.Context(), "me", []string{directKey("a"), directKey("b"), directKey("c"), directKey("d"), directKey("e")}); err == nil {
 			t.Error("the time for the old addresses has no end")
 		}

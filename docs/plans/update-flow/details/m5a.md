@@ -4,7 +4,7 @@ M5a repairs faults of the released versions. Each repair is small and does not w
 
 ## State
 
-Done: the audit, and a second agent that tried to refute it (2026-12-25). The owner answered the questions and approved the plan (2026-12-25). Phases A to E are complete (2026-12-26). On 2026-12-26, other agents checked the same repairs on a branch of the released version. They found more faults, and this branch now has those repairs too. In core, `76ee280d` merges the whole branch `fix-upload-guard` up to `9121e1be`. In lvt, `3738bea` merges `fix-login-tokens` up to `ae93121`. So a later merge of `main` does not bring these changes again. Both merges also bring the releases of `main`: core v0.39.12 and lvt v0.15.7. The last commits with code are these two and `b8b0858` in client, on the branches `m5`. The larger repair of file inputs moved to M5f. The owner agreed on 2026-12-25. Next: [M5b](m5b.md).
+Done: the audit, and a second agent that tried to refute it (2026-12-25). The owner answered the questions and approved the plan (2026-12-25). Phases A to E are complete (2026-12-26). On 2026-12-26, other agents checked the same repairs on a branch of the released version. They found more faults, and this branch now has those repairs too. In core, `76ee280d` merges the whole branch `fix-upload-guard` up to `9121e1be`. In lvt, `3738bea` merges `fix-login-tokens` up to `ae93121`. So a later merge of `main` does not bring these changes again. Both merges also bring the releases of `main`: core v0.39.12 and lvt v0.15.7. After the merges, one more check attacked the result and made four tests stronger. It found no new fault in the code. The last commits with code are these two and `b8b0858` in client, on the branches `m5`. The larger repair of file inputs moved to M5f. The owner agreed on 2026-12-25. Next: [M5b](m5b.md).
 
 | Phase | What | Repos | Status |
 |---|---|---|---|
@@ -105,12 +105,12 @@ The owner's rule of 2026-12-25: a decision must be good for every customer of Li
     - Two servers that write at the same moment lose no address, because each file has its own key in the store
     - Over HTTP, the guard can read the query of the page at `upload_start`, as at the end of the upload
     - alternative: none considered
-13. Core leaves no file of a form post on the disk, and a browser cannot choose the folder. These repairs come from `fix-upload-guard`. The changelog has them in the text of that branch.
+13. A form post leaves no file in the temporary folders, and a browser cannot choose the folder. A file in a field with `Dir` can stay, as below. These repairs come from `fix-upload-guard`. The changelog has them in the text of that branch.
     - Each WebSocket and each form post has its own folder below `.uploads/.tmp`, with a random name. Core removes it at the end of the connection or of the request
       - because: the name came from the session cookie. With a changed cookie, a browser could make core remove a folder of a different program. A form with an unknown action also left its file for ever
       - The price: without `Dir`, `TempPath` of a form post is good only until the end of the request. An app that uses it later must move the file in the action, or set `Dir`
       - alternative: remove the files when the last WebSocket of the session closes, as before | because: a browser that opens no WebSocket then still fills the disk
-    - If core refuses a form, it leaves no file in `Dir`. Here this includes the action `__full__`, which only M4b has. If an action of the app runs, the file in `Dir` stays
+    - If core refuses a form, it leaves no file in `Dir`. Here this includes the action `__full__`, which only M4b has. If the app runs an action, or has no action with this name, the file in `Dir` stays
     - Core removes the file `multipart-*` that `net/http` writes for a form of more than 32 MB, also behind a router that copies the request
     - The text fields and file names of a form can have 42 MB together, as in other forms with files. Before, an app with a Proxied field or a field with `Dir` had no limit
 14. These differences from `fix-upload-guard` stay when `main` comes into M5:
@@ -167,6 +167,9 @@ Phase B
 - [x] `TestLargeFormLeavesNoFile`, `TestStreamedFormLimitsItsTextFields` and `TestStreamMultipart_LimitsTheNamesOfFiles` pass.
 - [x] `TestSlowStoreDoesNotHoldTheServer` and `TestDirectListIsNotParsed` pass.
 - [x] `upload-modes` in Chrome: all its tests pass with this core, with and without a WebSocket.
+- [x] Each repair of `fix-upload-guard` has a test that fails without it. A check undid 48 parts of the repairs, one at a time. Before, six parts had no such test. `TestSessionStaysInTheUploadFolder`, `TestFormFolder`, `TestSlowStoreDoesNotHoldTheServer` and `TestDirectStartTakesTheMostFiles` now notice them. One more part changes only the speed.
+- [x] The attacks of the report succeed on a server of v0.39.12, and none of them works with this core. They are a changed cookie, form posts that fill the disk, and a large form behind `http.StripPrefix`. The others are a form with too much text, a wrong address of a Direct upload, and an upload that the guard refuses.
+- [x] In Chrome, with each of the four modes and both transports: one file, two files, too many files, a refused type, a guard that refuses, and two tabs. The result is the same as before the merges, and no temporary file stays. A submit directly after the choice of a file can still lose the file. [M5f](m5.md#m5f-files-over-http) repairs this.
 
 Phase C
 

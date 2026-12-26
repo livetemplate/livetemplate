@@ -105,7 +105,7 @@ Update soon if your app takes uploads. The first point is the most serious one, 
   - A `SessionStore` of your own must take these keys and return `[]byte` values unchanged. If it does not, core refuses a Direct upload without a WebSocket.
   - In the memory, one address takes about 370 bytes for up to 24 hours, and a browser without a cookie gets a new session for each start. If each visitor can start an upload, set `MaxEntries`.
   - A session has room for 1,000 addresses. Without a WebSocket, one choice can have at most 1,000 files, also if `MaxEntries` is not set.
-  - The completion action gets the file type from the start of the upload. Core refuses a Direct upload with a file type of more than 255 characters.
+  - The completion action gets the file type from the start of the upload. Core refuses a file with a type of more than 255 characters, in each mode.
   - If a Direct upload without a WebSocket runs while you update core, the user must upload the file again.
 - **`WithActionGuard` also checks the start of an upload without a WebSocket.** Before, core answered such a start on a page whose guard refuses everything. For a Direct upload, this answer has a signed address that can write to your storage. Affected: v0.37.0 to v0.39.12.
   - This affects each app with `WithActionGuard` and an upload field.
