@@ -595,7 +595,7 @@ func (c *Context) IsInitialMount() bool {
 //	}
 //
 // Semantics — IsReconnect is true whenever the framework's SessionStore
-// returned previously persisted state for this group, which includes:
+// returned previously persisted state for this path in this group, which includes:
 //
 //   - A true WebSocket reconnect after a network blip.
 //   - A returning user with a surviving SessionStore entry (e.g. opened a

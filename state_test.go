@@ -3,6 +3,8 @@ package livetemplate
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
+	"github.com/livetemplate/livetemplate/internal/jsonutil"
 	"log/slog"
 	"strings"
 	"testing"
@@ -164,6 +166,25 @@ func TestPersistFields_NoPersistTags(t *testing.T) {
 	}
 }
 
+// encodedPersistFields gives the stored fields of a state as one JSON object.
+func encodedPersistFields(ps persistableState, state any) ([]byte, error) {
+	fields, err := ps.EncodePersistFields(state)
+	if err != nil {
+		return nil, err
+	}
+	defer fields.free()
+	return fmt.Appendf(nil, "{%s}", fields.all()), nil
+}
+
+// rawFields decodes a JSON object as core does.
+func rawFields(t *testing.T, data []byte) (raw map[string]json.RawMessage) {
+	t.Helper()
+	if err := jsonutil.API.Unmarshal(data, &raw); err != nil {
+		t.Fatal(err)
+	}
+	return raw
+}
+
 func TestPersistFields_ExtractAndInject(t *testing.T) {
 	state := AsState(&testPersistState{})
 	js := state.(*jsonState[testPersistState])
@@ -177,9 +198,9 @@ func TestPersistFields_ExtractAndInject(t *testing.T) {
 	}
 
 	// Extract persist fields — should only include Filter and Page
-	data, _, err := js.ExtractPersistFields(original)
+	data, err := encodedPersistFields(js, original)
 	if err != nil {
-		t.Fatalf("ExtractPersistFields failed: %v", err)
+		t.Fatalf("EncodePersistFields failed: %v", err)
 	}
 
 	// Verify JSON only contains persist fields
@@ -201,7 +222,7 @@ func TestPersistFields_ExtractAndInject(t *testing.T) {
 	}
 
 	// Inject persist fields into a zero-value state
-	restored, err := js.InjectPersistFields(data)
+	restored, err := js.InjectPersistFields(rawFields(t, data))
 	if err != nil {
 		t.Fatalf("InjectPersistFields failed: %v", err)
 	}
@@ -232,12 +253,12 @@ func TestPersistFields_ExtractEmpty(t *testing.T) {
 	state := AsState(&EphemeralState{})
 	js := state.(*jsonState[EphemeralState])
 
-	data, _, err := js.ExtractPersistFields(EphemeralState{Value: 42})
+	data, err := encodedPersistFields(js, EphemeralState{Value: 42})
 	if err != nil {
-		t.Fatalf("ExtractPersistFields failed: %v", err)
+		t.Fatalf("EncodePersistFields failed: %v", err)
 	}
-	if data != nil {
-		t.Errorf("Expected nil data for state without persist tags, got %s", string(data))
+	if string(data) != "{}" {
+		t.Errorf("Expected no data for state without persist tags, got %s", string(data))
 	}
 }
 
@@ -371,7 +392,7 @@ func TestPersistFields_SchemaEvolution(t *testing.T) {
 	// but "old_field" was removed from the struct since it was written.
 	stored := []byte(`{"filter":"active","old_field":"value"}`)
 
-	restored, err := js.InjectPersistFields(stored)
+	restored, err := js.InjectPersistFields(rawFields(t, stored))
 	if err != nil {
 		t.Fatalf("InjectPersistFields failed: %v", err)
 	}
@@ -394,14 +415,14 @@ type unserializableState struct {
 	Bad func() `json:"bad" lvt:"persist"`
 }
 
-// TestPersistFields_SerializationFailure verifies ExtractPersistFields surfaces a
+// TestPersistFields_SerializationFailure verifies EncodePersistFields surfaces a
 // serialization error rather than silently producing empty/partial data.
 func TestPersistFields_SerializationFailure(t *testing.T) {
 	state := AsState(&unserializableState{})
 	js := state.(*jsonState[unserializableState])
 
-	_, _, err := js.ExtractPersistFields(unserializableState{Bad: func() {}})
+	_, err := js.EncodePersistFields(unserializableState{Bad: func() {}})
 	if err == nil {
-		t.Fatal("Expected ExtractPersistFields to fail for a non-serializable field")
+		t.Fatal("Expected EncodePersistFields to fail for a non-serializable field")
 	}
 }

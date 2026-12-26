@@ -35,6 +35,14 @@ import (
 // by SessionStoreHealthChecker) are accepted but are outside the persistence
 // contract.
 //
+// The value of a session has the persist fields of each path that the session used, as one
+// JSON object. The fields of the path that was used last are at the top. An app can also Set
+// an object with only the names of its fields: the first path that reads it takes them.
+//
+// An action that changes a persist field calls Get and then Set. An action that changes
+// none calls Set at most each 30 seconds, so a store can remove a session that got no Set
+// for some minutes. Delete ends the session for all paths.
+//
 // A handler with a Direct upload also keeps a []byte value for each file, and one for
 // each session that uploads. Their groupID begins with "lvt-direct-uploads:". They are
 // no sessions, so a List of your own store can leave them out.
@@ -434,6 +442,21 @@ func (s *RedisSessionStore) Get(ctx context.Context, groupID string) interface{}
 	return nil
 }
 
+// getToChange is Get for a caller that writes the value again. It tries again after an
+// error, as Set does, and returns the error, because the caller would remove what it
+// could not read.
+func (s *RedisSessionStore) getToChange(ctx context.Context, groupID string) (state any, err error) {
+	err = s.retry(ctx, func() error {
+		hash, err := s.client.HGetAll(ctx, sessionKeyPrefix+groupID).Result()
+		if err != nil && strings.HasPrefix(err.Error(), "WRONGTYPE") {
+			return nil // the legacy v1 format, which Set replaces
+		}
+		state = s.deserializeFromHash(hash)
+		return err
+	})
+	return state, err
+}
+
 // queueTTLRefresh queues an asynchronous TTL refresh for the given group.
 func (s *RedisSessionStore) queueTTLRefresh(groupID string) {
 	select {
@@ -466,7 +489,7 @@ func (s *RedisSessionStore) Set(ctx context.Context, groupID string, state inter
 	}
 
 	// State can be raw JSON bytes or a struct. Selective persistence
-	// (persistState in mount.go) always passes []byte and takes the first
+	// (writeFields in stored_fields.go) always passes []byte and takes the first
 	// branch. The jsonutil.API.Marshal branch is NOT dead: SessionStoreHealthChecker.Check
 	// passes a *healthCheckState struct, and custom callers may pass arbitrary
 	// values, so both paths must be supported.
@@ -637,6 +660,14 @@ func (s *RedisSessionStore) getWithRetry(ctx context.Context, key string) ([]byt
 // pipeline sends nothing and reports success. The transaction keeps a reader
 // from seeing the key between a DEL and the HSET after it.
 func (s *RedisSessionStore) execWithRetry(ctx context.Context, build func(redis.Pipeliner) error) error {
+	return s.retry(ctx, func() error {
+		_, err := s.client.TxPipelined(ctx, build)
+		return err
+	})
+}
+
+// retry calls do until it works, with exponential backoff.
+func (s *RedisSessionStore) retry(ctx context.Context, do func() error) error {
 	var lastErr error
 
 	for attempt := 0; attempt <= s.maxRetries; attempt++ {
@@ -647,7 +678,7 @@ func (s *RedisSessionStore) execWithRetry(ctx context.Context, build func(redis.
 		default:
 		}
 
-		_, err := s.client.TxPipelined(ctx, build)
+		err := do()
 
 		if err == nil {
 			return nil
@@ -671,7 +702,7 @@ func (s *RedisSessionStore) execWithRetry(ctx context.Context, build func(redis.
 		}
 	}
 
-	return fmt.Errorf("redis pipeline failed after %d retries: %w", s.maxRetries, lastErr)
+	return fmt.Errorf("redis failed after %d retries: %w", s.maxRetries, lastErr)
 }
 
 // Ping checks if the Redis connection is healthy.

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 
+	jsoniter "github.com/json-iterator/go"
 	"github.com/livetemplate/livetemplate/internal/jsonutil"
 )
 
@@ -147,10 +148,11 @@ func isDependencyType(typ reflect.Type) bool {
 // Used by mount.go to determine persistence behavior.
 type persistableState interface {
 	HasPersistFields() bool
-	ExtractPersistFields(state interface{}) (all, synced []byte, err error)
-	InjectPersistFields(data []byte) (interface{}, error)
+	PersistFields() []persistFieldInfo
+	EncodePersistFields(state interface{}) (*encodedFields, error)
+	InjectPersistFields(raw map[string]json.RawMessage) (interface{}, error)
 	HasSyncFields() bool
-	MergeSyncFields(state interface{}, data []byte) (interface{}, error)
+	MergeSyncFields(state interface{}, raw map[string]json.RawMessage) (interface{}, error)
 }
 
 // jsonState is the generic wrapper implementing State with JSON serialization.
@@ -185,42 +187,58 @@ func (s *jsonState[T]) HasPersistFields() bool {
 	return len(s.persistFields) > 0
 }
 
-// ExtractPersistFields serializes the tagged fields of a raw state value. all
-// holds every lvt:"persist" field, as the SessionStore keeps them. synced holds
-// the lvt:"persist,sync" ones of them, so that two results differ when a field
-// that other tabs follow changed. Each is nil when the state has no such field.
-func (s *jsonState[T]) ExtractPersistFields(state interface{}) (all, synced []byte, err error) {
+// PersistFields returns the tagged fields, in the order of EncodePersistFields.
+func (s *jsonState[T]) PersistFields() []persistFieldInfo { return s.persistFields }
+
+// encodedFields has the JSON of each stored field, in the memory of a stream that free
+// gives back.
+type encodedFields struct {
+	info   []persistFieldInfo
+	prints []uint64 // see fieldPrint
+	ends   []int
+	stream *jsoniter.Stream
+}
+
+func (e *encodedFields) free() { jsonutil.API.ReturnStream(e.stream) }
+
+func (e *encodedFields) value(i int) []byte {
+	start := 0
+	if i > 0 {
+		start = e.ends[i-1]
+	}
+	return e.stream.Buffer()[start:e.ends[i]]
+}
+
+// all gives the fields of a storedPage.
+func (e *encodedFields) all() []byte {
+	b := make([]byte, 0, len(e.stream.Buffer())+16*len(e.info))
+	for i, f := range e.info {
+		if i > 0 {
+			b = append(b, ',')
+		}
+		b = append(append(append(b, f.key...), ':'), e.value(i)...)
+	}
+	return b
+}
+
+// EncodePersistFields encodes each tagged field of a state one time.
+func (s *jsonState[T]) EncodePersistFields(state interface{}) (*encodedFields, error) {
 	v := reflect.ValueOf(state)
 	if v.Kind() == reflect.Pointer {
 		v = v.Elem()
 	}
-	for _, f := range s.persistFields {
-		value, err := jsonutil.API.Marshal(v.Field(f.index).Interface())
-		if err != nil {
-			return nil, nil, err
+	n := len(s.persistFields)
+	e := &encodedFields{info: s.persistFields, prints: make([]uint64, n), ends: make([]int, n), stream: jsonutil.API.BorrowStream(nil)}
+	for i, f := range s.persistFields {
+		e.stream.WriteVal(v.Field(f.index).Interface())
+		if err := e.stream.Error; err != nil {
+			e.free()
+			return nil, err
 		}
-		all = f.appendTo(all, value)
-		if f.sync {
-			synced = f.appendTo(synced, value)
-		}
+		e.ends[i] = e.stream.Buffered()
+		e.prints[i] = fieldPrint(e.value(i))
 	}
-	if all != nil {
-		all = append(all, '}')
-	}
-	if synced != nil {
-		synced = append(synced, '}')
-	}
-	return all, synced, nil
-}
-
-// appendTo adds the field to a JSON object that the caller closes.
-func (f persistFieldInfo) appendTo(object, value []byte) []byte {
-	separator := byte(',')
-	if object == nil {
-		separator = '{'
-	}
-	object = append(append(object, separator), f.key...)
-	return append(append(object, ':'), value...)
+	return e, nil
 }
 
 // HasSyncFields reports whether any field is tagged lvt:"persist,sync".
@@ -228,18 +246,18 @@ func (s *jsonState[T]) HasSyncFields() bool {
 	return slices.ContainsFunc(s.persistFields, func(f persistFieldInfo) bool { return f.sync })
 }
 
-// InjectPersistFields creates a zero-value state and deserializes persist field data into it.
+// InjectPersistFields creates a zero-value state and deserializes the stored fields into it.
 // Only persist-tagged fields are populated; all other fields remain at zero values.
 // Returns the state as a value type (not pointer).
-func (s *jsonState[T]) InjectPersistFields(data []byte) (interface{}, error) {
+func (s *jsonState[T]) InjectPersistFields(raw map[string]json.RawMessage) (interface{}, error) {
 	var zero T
-	return s.applyFields(zero, data, false)
+	return s.applyFields(zero, raw, false)
 }
 
 // MergeSyncFields returns a copy of state with its lvt:"persist,sync" fields
-// replaced from data. A field the data does not hold, and every other field,
+// replaced from raw. A field that raw does not hold, and every other field,
 // keeps the value it has in state.
-func (s *jsonState[T]) MergeSyncFields(state interface{}, data []byte) (interface{}, error) {
+func (s *jsonState[T]) MergeSyncFields(state interface{}, raw map[string]json.RawMessage) (interface{}, error) {
 	current, ok := state.(T)
 	if p, isPtr := state.(*T); isPtr && p != nil {
 		current, ok = *p, true
@@ -247,21 +265,12 @@ func (s *jsonState[T]) MergeSyncFields(state interface{}, data []byte) (interfac
 	if !ok {
 		return nil, fmt.Errorf("failed to merge sync fields: state is %T", state)
 	}
-	return s.applyFields(current, data, true)
+	return s.applyFields(current, raw, true)
 }
 
-// applyFields replaces the persist-tagged fields of state from data, or with
+// applyFields replaces the persist-tagged fields of state from raw, or with
 // syncOnly just those tagged lvt:"persist,sync".
-func (s *jsonState[T]) applyFields(state T, data []byte, syncOnly bool) (interface{}, error) {
-	if len(s.persistFields) == 0 || len(data) == 0 {
-		return state, nil
-	}
-	// Decode into map first so only the tagged fields are applied,
-	// regardless of what keys the stored data contains.
-	var raw map[string]json.RawMessage
-	if err := jsonutil.API.Unmarshal(data, &raw); err != nil {
-		return nil, fmt.Errorf("failed to deserialize persist fields: %w", err)
-	}
+func (s *jsonState[T]) applyFields(state T, raw map[string]json.RawMessage, syncOnly bool) (interface{}, error) {
 	rv := reflect.ValueOf(&state).Elem()
 	for _, f := range s.persistFields {
 		if syncOnly && !f.sync {

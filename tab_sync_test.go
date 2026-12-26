@@ -283,13 +283,47 @@ func TestTabSync_PeerKeepsItsPersistFields(t *testing.T) {
 }
 
 // An app with no sync field sends nothing, whatever its tabs change.
+// A tab that follows a sync does not take the other fields, so it also does not write its
+// old value of them.
+func TestTabSync_OtherFieldsOfTheStoreStay(t *testing.T) {
+	store := NewMemorySessionStore()
+	srv := newTabSyncServer(t, &tabSyncController{}, WithSessionStore(store))
+	a, b := openTab(t, srv, "/", "g1"), openTab(t, srv, "/", "g1")
+	a.send(t, "setSearch", map[string]any{"search": "of-a"})
+	a.next(t, "setSearch of a")
+	a.send(t, "increment", nil)
+	a.next(t, "increment of a")
+	b.next(t, "the sync")
+	b.send(t, "increment", nil)
+	b.next(t, "increment of b")
+	if raw := rawFields(t, store.Get(t.Context(), "g1").([]byte)); string(raw["Search"]) != `"of-a"` || string(raw["Count"]) != "2" {
+		t.Errorf("the store has %s", raw)
+	}
+}
+
+// Mount of an HTTP request changed a sync field, and the action did not. The other tabs do
+// not have to run Mount.
+func TestTabSync_ChangeOfMountOverHTTP(t *testing.T) {
+	c := &tabSyncController{}
+	srv := newTabSyncServer(t, c)
+	a := openTab(t, srv, "/", "g1")
+	h := srv.Config.Handler.(*liveHandler)
+	_, known, _, _ := h.loadFields(t.Context(), "g1", "/", readByLive)
+	mounts := c.mounts.Load()
+	h.beginTabSync(&connState{groupID: "g1", state: tabSyncState{Count: 5}, known: known}, "/", nil).persist(t.Context())
+	a.send(t, "setDraft", map[string]any{"draft": "x"})
+	a.next(t, "setDraft")
+	if got := c.mounts.Load() - mounts; got != 0 {
+		t.Errorf("Mount ran %d times", got)
+	}
+}
+
 func TestTabSync_NoSyncField(t *testing.T) {
 	type persistOnly struct {
 		Count int `lvt:"persist"`
 	}
-	h := &liveHandler{persistable: AsState(&persistOnly{}).(persistableState)}
-	if _, synced := h.persistedFields("g1", persistOnly{Count: 1}); synced != nil {
-		t.Errorf("sync fields = %s, want nil", synced)
+	if AsState(&persistOnly{}).(persistableState).HasSyncFields() {
+		t.Error("a field without the sync word counts as a sync field")
 	}
 }
 
@@ -337,30 +371,22 @@ func TestTabSync_ActionEncodesOnce(t *testing.T) {
 }
 
 // What the store holds is plain JSON, whatever the field names are.
-func TestExtractPersistFields(t *testing.T) {
+func TestEncodePersistFields(t *testing.T) {
 	type named struct {
 		Quoted string `json:"a<b" lvt:"persist"`
 		Page   int    `json:"page,omitempty" lvt:"persist,sync"`
 		Draft  string
 	}
-	all, synced, err := AsState(&named{}).(persistableState).ExtractPersistFields(&named{Quoted: "<x>", Page: 2, Draft: "d"})
+	data, err := encodedPersistFields(AsState(&named{}).(persistableState), &named{Quoted: "<x>", Page: 2, Draft: "d"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, tc := range []struct {
-		got  []byte
-		want map[string]any
-	}{
-		{all, map[string]any{"a<b": "<x>", "page": 2.0}},
-		{synced, map[string]any{"page": 2.0}},
-	} {
-		var got map[string]any
-		if err := json.Unmarshal(tc.got, &got); err != nil {
-			t.Fatalf("%s: %v", tc.got, err)
-		}
-		if !reflect.DeepEqual(got, tc.want) {
-			t.Errorf("got %v, want %v", got, tc.want)
-		}
+	var got map[string]any
+	if err := json.Unmarshal(data, &got); err != nil {
+		t.Fatalf("%s: %v", data, err)
+	}
+	if want := (map[string]any{"a<b": "<x>", "page": 2.0}); !reflect.DeepEqual(got, want) {
+		t.Errorf("got %v, want %v", got, want)
 	}
 }
 
@@ -522,7 +548,7 @@ func TestMergeSyncFields(t *testing.T) {
 	state := AsState(&merged{}).(persistableState)
 	current := merged{Count: 1, Tags: map[string]int{"old": 1}, Search: "bread", Draft: "mine"}
 
-	got, err := state.MergeSyncFields(current, []byte(`{"Count":7,"Tags":{"new":2},"Search":"milk"}`))
+	got, err := state.MergeSyncFields(current, rawFields(t, []byte(`{"Count":7,"Tags":{"new":2},"Search":"milk"}`)))
 	if err != nil {
 		t.Fatalf("merge: %v", err)
 	}
@@ -534,7 +560,7 @@ func TestMergeSyncFields(t *testing.T) {
 		t.Errorf("the merge changed the state it started from: %+v", current)
 	}
 
-	got, err = state.MergeSyncFields(current, []byte(`{"Count":7,"Tags":null}`))
+	got, err = state.MergeSyncFields(current, rawFields(t, []byte(`{"Count":7,"Tags":null}`)))
 	if err != nil {
 		t.Fatalf("merge of a null field: %v", err)
 	}
@@ -543,7 +569,7 @@ func TestMergeSyncFields(t *testing.T) {
 	}
 
 	for _, bad := range []interface{}{nil, (*merged)(nil), "not the state"} {
-		if _, err := state.MergeSyncFields(bad, []byte(`{"Count":7}`)); err == nil {
+		if _, err := state.MergeSyncFields(bad, rawFields(t, []byte(`{"Count":7}`))); err == nil {
 			t.Errorf("merge into %T returned no error", bad)
 		}
 	}

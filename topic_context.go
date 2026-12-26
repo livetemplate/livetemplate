@@ -193,7 +193,7 @@ func (c *Context) Publish(topic, action string, data map[string]interface{}) err
 
 // pendingTopicPublishes returns and clears pending Publish requests. Drained by
 // the mount handler at the post-action processTopicPublishes site, after
-// persistState, so a reconciler that re-reads the group-keyed session store
+// saveFields, so a reconciler that re-reads the group-keyed session store
 // sees the originator's committed write (persist-before-publish ordering).
 func (c *Context) pendingTopicPublishes() []topicPublish {
 	p := c.topicPubs

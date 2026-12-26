@@ -1090,7 +1090,7 @@ Back and forward (`popstate`) enter at rule 5 and never take rule 6. Rules 5, 6 
 3. When the connection limit is reached: answer 503, `Service at capacity, please try again later`.
 4. Upgrade the request, with the session cookie in the handshake.
 5. Make a `Page`, so that this connection has its own empty record.
-6. When the session group has stored `lvt:"persist"` fields: start from them and call the connect a reconnect. Otherwise start from fresh state.
+6. When the path has stored `lvt:"persist"` fields in this session group (`stored_fields.go :: storedValue.choose`): start from them and call the connect a reconnect. Otherwise start from fresh state.
 7. Register the connection. Every later exit unregisters it and closes the socket.
 8. Take the messages that an HTTP response parked for this session group.
 9. Run Mount with the query of the upgrade request. When Mount fails on a denied topic: send `{"type":"error","code":"topic_forbidden","topic":"..."}` and go on. When it fails for another reason: close.

@@ -1310,49 +1310,6 @@ func TestHTTPPageSweep_PreservesActiveSessions(t *testing.T) {
 	}
 }
 
-func TestHTTPPageSweep_CleansOrphanedLastPaths(t *testing.T) {
-	store := NewMemorySessionStore()
-	tmpl, err := New("test", WithWebSocketDisabled(), WithSessionStore(store), WithParseText("<div>{{.Count}}</div>"))
-	if err != nil {
-		t.Fatalf("New failed: %v", err)
-	}
-
-	handler := tmpl.Handle(&wsDisabledController{}, AsState(&wsDisabledState{}))
-
-	lh := handler.(*liveHandler)
-
-	// Step 1: GET to create session (populates httpLastPaths but NOT httpPages)
-	req := httptest.NewRequest("GET", "/page-a", nil)
-	rec := httptest.NewRecorder()
-	handler.ServeHTTP(rec, req)
-
-	cookie := extractSessionCookie(rec)
-	if cookie == nil {
-		t.Fatal("Expected session cookie")
-	}
-
-	// Verify httpLastPaths was populated
-	if _, ok := lh.httpLastPaths.Load(cookie.Value); !ok {
-		t.Fatal("Expected httpLastPaths entry after GET")
-	}
-
-	// Verify httpPages was NOT populated (GET-only session)
-	if _, ok := lh.httpPages.Load(cookie.Value); ok {
-		t.Fatal("Did not expect httpPages entry for GET-only session")
-	}
-
-	// Step 2: Delete session from store (simulates expiry)
-	store.Delete(t.Context(), cookie.Value)
-
-	// Step 3: Run sweep
-	lh.sweepStaleHTTPPages()
-
-	// Step 4: Verify orphaned httpLastPaths entry was cleaned up
-	if _, ok := lh.httpLastPaths.Load(cookie.Value); ok {
-		t.Error("Expected orphaned httpLastPaths entry to be swept after session deletion")
-	}
-}
-
 func TestWebSocketDisabled_ConcurrentPOSTsSameSession(t *testing.T) {
 	handler := newWSDisabledHandler(t)
 
@@ -1853,9 +1810,8 @@ func TestWebSocketDisabled_PathChangeMountFailureRetry(t *testing.T) {
 		t.Fatalf("Expected 500 on Mount failure, got %d", rec.Code)
 	}
 
-	// Step 4: Retry GET /page-b — Mount should succeed this time because
-	// httpLastPaths still holds "/page-a", allowing path-change re-detection.
-	// If the rollback is broken, the retry would use stale state (Count: 1).
+	// Step 4: Retry GET /page-b — Mount should succeed this time, and the path still
+	// has no stored fields, because only a Mount that works makes them.
 	req = httptest.NewRequest("GET", "/page-b", nil)
 	req.AddCookie(cookie)
 	rec = httptest.NewRecorder()
@@ -3082,7 +3038,7 @@ func TestIsInitialMount_OnHTTPGet(t *testing.T) {
 // TestIsReconnect_OnHTTPGetThenWSConnect pins the behavior that the very
 // first WS connect following an HTTP GET reports IsReconnect()=true. This
 // is because the HTTP-path Mount persists state, which the WS then
-// restores — restorePersistedState succeeds, the WS path sets
+// restores — loadFields succeeds, the WS path sets
 // ConnectKindReconnect, and IsReconnect() returns true even though no prior
 // WebSocket connection ever existed.
 //
@@ -3111,7 +3067,7 @@ func TestIsReconnect_OnHTTPGetThenWSConnect(t *testing.T) {
 	}
 	_ = resp.Body.Close()
 
-	// Step 2: WS connect from the same group. restorePersistedState
+	// Step 2: WS connect from the same group. loadFields
 	// succeeds → ConnectKindReconnect → IsReconnect()=true even though
 	// this is the very first WebSocket for the group.
 	wsURL := "ws" + strings.TrimPrefix(server.URL, "http") + "/"
@@ -3471,7 +3427,7 @@ func TestRedirect_RelativeBranch(t *testing.T) {
 }
 
 // ============================================================================
-// Persist-path edge cases (restorePersistedState / persistState)
+// Persist-path edge cases (loadFields / saveFields)
 // ============================================================================
 
 // mockSessionStore is a configurable SessionStore for persist-path tests.
@@ -3494,17 +3450,17 @@ func (m *mockSessionStore) Delete(ctx context.Context, groupID string) {}
 
 func (m *mockSessionStore) List(ctx context.Context) []string { return nil }
 
-// TestRestorePersistedState_TypeMismatch verifies that when a custom SessionStore
+// TestLoadFields_TypeMismatch verifies that when a custom SessionStore
 // returns a non-[]byte value (violating the persistence contract), the handler
 // falls back to fresh state gracefully — no panic, ok=false, nil state.
-func TestRestorePersistedState_TypeMismatch(t *testing.T) {
+func TestLoadFields_TypeMismatch(t *testing.T) {
 	store := &mockSessionStore{getReturn: testHandleState{Count: 5}}
 	h := &liveHandler{
-		config:      mountConfig{SessionStore: store},
+		config:      mountConfig{SessionStore: store, Template: &Template{name: "test"}},
 		persistable: AsState(&testHandleState{}).(persistableState),
 	}
 
-	state, ok, _ := h.restorePersistedState(context.Background(), "g1")
+	state, _, ok, _ := h.loadFields(context.Background(), "g1", "/", readByLive)
 	if ok {
 		t.Error("Expected ok=false when stored value is not []byte")
 	}
@@ -3513,17 +3469,17 @@ func TestRestorePersistedState_TypeMismatch(t *testing.T) {
 	}
 }
 
-// TestPersistState_SerializationFailureIsGraceful verifies that when
-// ExtractPersistFields fails to serialize, persistState logs and returns without
+// TestSaveFields_SerializationFailureIsGraceful verifies that when
+// EncodePersistFields fails, saveFields logs and returns without
 // calling SessionStore.Set — no panic, no partial write.
-func TestPersistState_SerializationFailureIsGraceful(t *testing.T) {
+func TestSaveFields_SerializationFailureIsGraceful(t *testing.T) {
 	store := &mockSessionStore{}
 	h := &liveHandler{
 		config:      mountConfig{SessionStore: store},
 		persistable: AsState(&unserializableState{}).(persistableState),
 	}
 
-	h.persistState(context.Background(), "g1", unserializableState{Bad: func() {}})
+	h.saveFields(context.Background(), &connState{groupID: "g1", state: unserializableState{Bad: func() {}}})
 
 	if store.setCalls != 0 {
 		t.Errorf("Expected Set to not be called on serialization failure, got %d calls", store.setCalls)

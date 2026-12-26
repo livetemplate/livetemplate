@@ -238,7 +238,6 @@ type liveHandler struct {
 	tempFileManager uploadTempFileManager
 	needsStreaming  bool     // true if any field needs the streaming multipart path: Proxied or Volume-with-Dir (static, computed at Handle)
 	httpPages       sync.Map // groupID → *httpPage (what the browser shows, for the answer to a POST)
-	httpLastPaths   sync.Map // groupID → string (last served request path, for detecting URL changes)
 	pendingMessages sync.Map // groupID → *pendingMessages (messages an HTTP response showed, for the WebSocket connect that follows)
 
 	// ephemeralSweepTTL is the idle TTL for the pages of HTTP sessions in
@@ -288,7 +287,7 @@ type connState struct {
 	groupID      string                   // Session/group ID for this connection
 	uploadDir    string                   // Folder for the uploads of this connection, if UploadConfig.Dir is empty
 	connectKind  ConnectKind              // How the WebSocket connected (new connect or reconnect); zero on HTTP requests. A navigate re-mount reports it.
-	savedSync    []byte                   // The lvt:"persist,sync" fields as this tab last saved or took them; nil before that.
+	known        knownFields              // What this tab knows about its stored fields.
 	mountData    map[string]interface{}   // Query params of the latest connect or navigate Mount; a Remount reuses them.
 	streams      map[string]runningStream // Stream calls by key; touched only on the event loop.
 }
@@ -809,24 +808,16 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	isNewSession := false
 	var typedState interface{}
-	var err error
 
-	// Detect URL path change on GET requests to reset stale cached state
-	// (e.g., page-mode navigation from /posts/alpha to /posts/beta).
-	// POST requests are excluded — they target actions, not page navigations.
-	// Paths are normalized via path.Clean to treat /a/ and /a as identical.
-	currentPath := path.Clean(r.URL.Path)
-	if currentPath == "." {
-		currentPath = "/"
-	}
-	// Asset requests (favicon.ico, manifest.json, etc.) that hit catch-all
-	// handlers are not page navigations and must not trigger pathChanged.
-	isAssetRequest := isKnownAssetExt(path.Ext(currentPath))
-	pathChanged := false
-	if h.persistable != nil && r.Method == http.MethodGet && !isAssetRequest {
-		if prev, loaded := h.httpLastPaths.Load(groupID); loaded {
-			pathChanged = prev.(string) != currentPath
-		}
+	// Each path has its own stored fields. An asset request (favicon.ico, manifest.json)
+	// that hits a catch-all handler is no page and gets none.
+	isAssetRequest := isKnownAssetExt(path.Ext(path.Clean(r.URL.Path)))
+	reader := readByOther
+	switch {
+	case r.Method == http.MethodGet && !isAssetRequest:
+		reader = readByPage
+	case r.Method == http.MethodPost && wantsJSON(r):
+		reader = readByLive
 	}
 
 	// A page load gives the browser a new page, so the next answer to a post has
@@ -837,20 +828,8 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 		defer h.dropHTTPPage(groupID)
 	}
 
-	if pathChanged {
-		// Path changed — use fresh state for the new URL (persist fields reset).
-		typedState, err = h.cloneStateTyped()
-		if err != nil {
-			logFailed(slog.LevelError, "Failed to clone per-request state", err)
-			http.Error(w, "Internal server error", http.StatusInternalServerError)
-			return
-		}
-		isNewSession = true
-		slog.Debug("Refreshing session for new URL path",
-			slog.String("component", "live_handler"),
-			slog.String("group_id", groupID),
-			slog.String("path", currentPath))
-	} else if restored, ok, err := h.restorePersistedState(ctx, groupID); err != nil {
+	restored, known, ok, err := h.loadFields(ctx, groupID, r.URL.Path, reader)
+	if err != nil {
 		// A fresh page would write its empty fields over the stored ones.
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
@@ -860,7 +839,7 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 			slog.String("component", "live_handler"),
 			slog.String("group_id", groupID))
 	} else {
-		// No stored state or no persist fields — start fresh
+		// This path has no stored fields — start fresh
 		typedState, err = h.cloneStateTyped()
 		if err != nil {
 			logFailed(slog.LevelError, "Failed to clone state", err)
@@ -881,6 +860,7 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 		state:    typedState,
 		messages: make(map[string]string),
 		groupID:  groupID,
+		known:    known,
 	}
 
 	// Create lifecycle context with query params
@@ -933,8 +913,6 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 	if isNewSession || isPageRequest {
 		newState, err := callMount(h.config.Controller, connSt.state, lifecycleCtx)
 		if err != nil {
-			// httpLastPaths still holds the previous path (Store is deferred
-			// until after success), so retries naturally re-detect the change.
 			notFound := isHTTPGet && errors.Is(err, ErrNotFound)
 			if !notFound {
 				h.metrics.ErrorEncountered()
@@ -956,8 +934,8 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 		connSt.state = newState
 		// Persist after Mount on GET/new-session only. On POST the action handler
 		// will persist after the action succeeds, avoiding a redundant Set.
-		if isNewSession || isHTTPGet {
-			h.persistState(ctx, groupID, connSt.state)
+		if isHTTPGet || isNewSession && !isAssetRequest {
+			h.saveFields(ctx, connSt)
 		}
 		// Drain ctx.Publish issued from Mount on the HTTP path. Per the spec,
 		// Publish in Mount is NOT a no-op (unlike Subscribe) — it is
@@ -969,11 +947,6 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 			slog.Warn("Async() calls in Mount are ignored on HTTP requests (Async requires a WebSocket connection)",
 				slog.String("component", "live_handler"),
 				slog.Int("dropped", len(dropped)))
-		}
-		// Commit path after successful Mount (not before, to allow retries).
-		// Skip when no persist fields — pathChanged is never checked.
-		if isHTTPGet && h.persistable != nil {
-			h.httpLastPaths.Store(groupID, currentPath)
 		}
 		// Mount redirected: the response is written, so nothing renders.
 		if lifecycleCtx.didRedirect() {
@@ -1608,25 +1581,6 @@ func (h *liveHandler) cloneStateTyped() (interface{}, error) {
 	return newStatePtr.Elem().Interface(), nil
 }
 
-// persistState saves persist-tagged fields to the SessionStore.
-// No-op if the state has no persist fields.
-func (h *liveHandler) persistState(ctx context.Context, groupID string, state interface{}) {
-	all, _ := h.persistedFields(groupID, state)
-	h.storePersistFields(ctx, groupID, all)
-}
-
-// storePersistFields writes data to the SessionStore and reports whether the
-// store took it. No-op if data is nil.
-func (h *liveHandler) storePersistFields(ctx context.Context, groupID string, data []byte) bool {
-	if data == nil {
-		return false
-	}
-	err := h.storeSet(ctx, groupID, data)
-	logFailed(slog.LevelError, "Failed to store persist fields", err,
-		slog.String("group_id", groupID))
-	return err == nil
-}
-
 func (h *liveHandler) storeSet(ctx context.Context, key string, value any) error {
 	return called("SessionStore.Set", func() error { return h.config.SessionStore.Set(ctx, key, value) })
 }
@@ -1638,25 +1592,6 @@ func (h *liveHandler) storeGet(ctx context.Context, key string) (value any, err 
 	return value, err
 }
 
-// persistedFields returns the persist-tagged fields of state as the
-// SessionStore holds them, and its lvt:"persist,sync" fields on their own.
-// Each is nil if the state has no such field.
-func (h *liveHandler) persistedFields(groupID string, state interface{}) (all, synced []byte) {
-	if h.persistable == nil {
-		return nil, nil
-	}
-	err := called("MarshalJSON", func() (err error) {
-		all, synced, err = h.persistable.ExtractPersistFields(state)
-		return err
-	})
-	if err != nil {
-		logFailed(slog.LevelError, "Failed to extract persist fields", err,
-			slog.String("group_id", groupID))
-		return nil, nil
-	}
-	return all, synced
-}
-
 // tabSync carries what one action needs to tell the session's other tabs
 // that it changed a sync field. beginTabSync makes it before the action
 // runs; persist saves the state after it and sends the sync.
@@ -1665,12 +1600,12 @@ type tabSync struct {
 	connSt *connState
 	path   string
 	origin *session.Connection // nil for an HTTP request
-	before []byte              // sync fields before the action; nil sends no sync
-	taken  []byte              // after a sync, the persist fields before Mount ran, else nil
+	before []uint64            // the fields before the action, see fieldPrint; nil sends no sync
 }
 
-// beginTabSync records the sync fields of connSt's state before an action. The
-// last save left them in connSt, so only a first action encodes them here. It
+// beginTabSync records the sync fields of connSt's state before an action. A
+// WebSocket knows them from its last save. An HTTP request encodes them here, because
+// Mount can have changed them, and only a change of the action counts. It
 // leaves before nil when the state has none or no other tab can be listening: the
 // session has no other local connection and no broadcaster reaches other
 // instances.
@@ -1681,10 +1616,13 @@ func (h *liveHandler) beginTabSync(connSt *connState, path string, origin *sessi
 	}
 	if _, remote := h.config.PubSubBroadcaster.(pubsub.GroupActionBroadcaster); remote ||
 		len(h.registry.GetByGroupExcept(connSt.groupID, origin)) > 0 {
-		if connSt.savedSync == nil {
-			_, connSt.savedSync = h.persistedFields(connSt.groupID, connSt.state)
+		ts.before = connSt.known.prints
+		if origin == nil || ts.before == nil {
+			if fields, err := h.encodeFields(connSt); err == nil {
+				ts.before = fields.prints
+				fields.free()
+			}
 		}
-		ts.before = connSt.savedSync
 	}
 	return ts
 }
@@ -1696,18 +1634,14 @@ func (h *liveHandler) beginTabSync(connSt *connState, path string, origin *sessi
 // them could lose a newer value of its own.
 func (ts tabSync) persist(ctx context.Context) {
 	h, groupID := ts.h, ts.connSt.groupID
-	all, synced := h.persistedFields(groupID, ts.connSt.state)
-	// A tab that follows a sync writes only when its own Mount changed a persist field.
-	// Any other write could land after a newer one from the tab that changed the field,
-	// and put the old value back.
-	if ts.taken != nil && bytes.Equal(ts.taken, all) {
+	if !h.saveFields(ctx, ts.connSt) || ts.before == nil {
 		return
 	}
-	if !h.storePersistFields(ctx, groupID, all) {
-		return
+	changed := false
+	for i, f := range h.persistable.PersistFields() {
+		changed = changed || f.sync && ts.before[i] != ts.connSt.known.prints[i]
 	}
-	ts.connSt.savedSync = synced
-	if ts.before == nil || bytes.Equal(ts.before, synced) {
+	if !changed {
 		return
 	}
 
@@ -1749,19 +1683,28 @@ func (h *liveHandler) syncFromStore(connSt *connState) bool {
 	if h.persistable == nil {
 		return false
 	}
-	data, err := h.storedPersistFields(context.Background(), connSt.groupID)
+	data, err := h.storedValue(context.Background(), connSt.groupID, false)
 	if err != nil {
 		return false
 	}
-	if data == nil {
-		slog.Warn("Tab sync found no stored persist fields; instances that share a broadcaster must share a SessionStore",
-			slog.String("component", "live_handler"),
-			slog.String("group_id", connSt.groupID))
-		return false
-	}
 	var merged any
-	err = called("UnmarshalJSON", func() (err error) {
-		merged, err = h.persistable.MergeSyncFields(connSt.state, data)
+	var none bool
+	known := connSt.known
+	err = called("UnmarshalJSON", func() error {
+		v, err := parseStored(data)
+		if err != nil {
+			return err
+		}
+		page, _ := v.find(known.id)
+		if none = page.fields == nil; none {
+			return nil
+		}
+		raw, err := page.decode()
+		if err != nil {
+			return err
+		}
+		known.know(&v, raw, h.persistable.PersistFields(), func(f persistFieldInfo) bool { return f.sync })
+		merged, err = h.persistable.MergeSyncFields(connSt.state, raw)
 		return err
 	})
 	if err != nil {
@@ -1769,59 +1712,18 @@ func (h *liveHandler) syncFromStore(connSt *connState) bool {
 			slog.String("group_id", connSt.groupID))
 		return false
 	}
-	connSt.state = merged
+	if none {
+		slog.Warn("Tab sync found no stored persist fields; instances that share a broadcaster must share a SessionStore",
+			slog.String("component", "live_handler"),
+			slog.String("group_id", connSt.groupID))
+		return false
+	}
+	connSt.state, connSt.known = merged, known
 	return true
 }
 
-// storedPersistFields returns the persist fields the SessionStore holds for
-// groupID, or nil if it holds none.
-func (h *liveHandler) storedPersistFields(ctx context.Context, groupID string) ([]byte, error) {
-	stored, err := h.storeGet(ctx, groupID)
-	if stored == nil {
-		return nil, err
-	}
-	// stored can be []byte (from MemorySessionStore or RedisSessionStore)
-	data, ok := stored.([]byte)
-	if !ok {
-		slog.Warn("Unexpected stored state type, ignoring",
-			slog.String("component", "live_handler"),
-			slog.String("group_id", groupID),
-			slog.String("type", fmt.Sprintf("%T", stored)))
-		return nil, nil
-	}
-	return data, nil
-}
-
-// restorePersistedState creates a state with persist fields restored from SessionStore.
-// Returns nil if no stored state exists or no persist fields are configured. After a
-// panic it returns an error: there can be a stored state, and nothing may replace it.
-func (h *liveHandler) restorePersistedState(ctx context.Context, groupID string) (state interface{}, ok bool, err error) {
-	if h.persistable == nil {
-		return nil, false, nil
-	}
-	data, err := h.storedPersistFields(ctx, groupID)
-	if data == nil {
-		return nil, false, err
-	}
-	err = called("UnmarshalJSON", func() (err error) {
-		state, err = h.persistable.InjectPersistFields(data)
-		return err
-	})
-	if isPanic(err) {
-		return nil, false, err
-	}
-	if err != nil {
-		slog.Error("Failed to inject persist fields",
-			slog.String("component", "live_handler"),
-			slog.String("group_id", groupID),
-			slog.Any("error", err))
-		return nil, false, nil
-	}
-	return state, true, nil
-}
-
 // processTopicPublishes drains pending ctx.Publish requests to topic
-// subscribers. Called at the post-action, post-persistState site so a
+// subscribers. Called at the post-action, post-saveFields site so a
 // reconciler that re-reads the group-keyed session store sees the
 // originator's committed write (persist-before-publish ordering — a hard
 // requirement).
@@ -1992,7 +1894,7 @@ func (h *liveHandler) Remount(topic string) error {
 // a scaffold, and there is no per-Context template binding to resolve a
 // client-wired name set against. (Recorded in learnings/phase-2.md.)
 //
-// Unlike ctx.Publish there is no action/persistState cycle to order against:
+// Unlike ctx.Publish there is no action/saveFields cycle to order against:
 // an out-of-band caller is responsible for committing any state mutation
 // before calling Publish (the same contract any external mutation has), so the
 // dispatch happens immediately rather than being queued for a post-action
@@ -2124,7 +2026,6 @@ func (h *liveHandler) sweepStaleHTTPPages() {
 			entry := value.(*httpPage)
 			if entry.lastAccessed.Load() < cutoff {
 				h.httpPages.Delete(groupID)
-				h.httpLastPaths.Delete(groupID)
 				sweptSessions[groupID] = struct{}{}
 			}
 			return true
@@ -2143,18 +2044,6 @@ func (h *liveHandler) sweepStaleHTTPPages() {
 			groupID := key.(string)
 			if _, active := activeSessions[groupID]; !active {
 				h.httpPages.Delete(groupID)
-				h.httpLastPaths.Delete(groupID)
-				sweptSessions[groupID] = struct{}{}
-			}
-			return true
-		})
-
-		// Sweep orphaned httpLastPaths entries from GET-only sessions that
-		// never created httpPages entries.
-		h.httpLastPaths.Range(func(key, value any) bool {
-			groupID := key.(string)
-			if _, active := activeSessions[groupID]; !active {
-				h.httpLastPaths.Delete(groupID)
 				sweptSessions[groupID] = struct{}{}
 			}
 			return true

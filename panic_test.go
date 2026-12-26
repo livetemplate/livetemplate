@@ -75,6 +75,7 @@ func (a *panicApp) Work(s causeState, ctx *Context) (causeState, error) {
 		func(s causeState, _ string, err error) (causeState, error) {
 			a.panicIn("Async result")
 			s.Text = fmt.Sprint("result ", err)
+			s.Stored++
 			return s, nil
 		})
 	Stream(ctx, "events", func(ctx context.Context) (<-chan string, error) { a.panicIn("Stream source"); return events(ctx) },
@@ -240,7 +241,7 @@ func TestPanicOfTheApp(t *testing.T) {
 
 		{"Async work", work, "Async", "text=result " + panicText},
 		{"Async result", work, "Async", "push (n=7):"},
-		{"", func(b *causeBrowser) { work(b); synctest.Wait(); b.app.breakNext("Set") }, "SessionStore.Set", "text=result &lt;nil&gt; loading=false"},
+		{"", func(b *causeBrowser) { work(b); synctest.Wait(); b.app.breakNext("Set") }, "SessionStore.Set", "stored=1 text=result &lt;nil&gt; loading=false"},
 		{"Stream source", work, "Stream", "text=result &lt;nil&gt;"},
 		{"Stream event", work, "Stream", "text=result &lt;nil&gt;"},
 

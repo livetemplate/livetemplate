@@ -179,7 +179,7 @@ A controller that propagates a `*TopicForbiddenError` from `Mount` on the WS-con
 
 1. Send a wire-level error envelope: `{"type":"error","code":"topic_forbidden","topic":"<denied topic>"}`
 2. Log a structured `slog.Warn` (`"Mount Subscribe denied by topic ACL; surfaced to client, connection kept open"`) with the topic + error attributes
-3. Adopt the controller's returned `newState` and **fall through to the shared success-path lifecycle** — `persistState`, `OnConnect`, drain pending publishes, send initial tree. The WS stays open and functional; no auto-reconnect storm
+3. Adopt the controller's returned `newState` and **fall through to the shared success-path lifecycle** — `saveFields`, `OnConnect`, drain pending publishes, send initial tree. The WS stays open and functional; no auto-reconnect storm
 
 The TypeScript client (`@livetemplate/client` v0.9.0+) sees the envelope as an error message (`state/decode.ts`) and dispatches a `CustomEvent` on the `[data-lvt-id]` wrapper element:
 
