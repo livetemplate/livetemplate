@@ -690,6 +690,8 @@ func TestSave_TogetherAfterTheEndOfTheSession(t *testing.T) {
 		a, b, c := loadTab(t, srv, "/"), loadTab(t, srv, "/"), loadTab(t, srv, "/")
 		c.change(t, func(s *storedState) { s.Note = "of c" })
 		a.change(t, func(s *storedState) { s.Saved = 1 }) // a now knows the note of c
+		// In the millisecond of the first page load, b can take the new page of a for an older one.
+		time.Sleep(20 * time.Millisecond)
 		store.Delete(t.Context(), "g1")
 		set := func(tab *serverTab, change func(s *storedState)) *fieldSave {
 			state := tab.connSt.state.(storedState)

@@ -6,7 +6,7 @@ The transport is the way of a message: WebSocket or HTTP. A push is an update th
 
 ## State
 
-Done: the audits, the answers of the owner (2026-12-25), and the code and the speed of Phase A. The audit of Phase B is also done: two audits, and one agent that tried to refute them. The code and the docs of Phase B are done too. The audit, the code and the speed of Phase C are done, and the two parts of its save are joined. The speed of step 7 is done. `/simplify` read the diff from step 7 on. The code of Phase D is done on the branch `m5b-page`, and also the repairs after an attack on it. Next: `/simplify` for Phase A and for steps 1 to 6 of Phase B, and the speed of Phase D. Then Phase E.
+Done: the audits, the answers of the owner (2026-12-25), and the code and the speed of Phase A. The audit of Phase B is also done: two audits, and one agent that tried to refute them. The code and the docs of Phase B are done too. The audit, the code and the speed of Phase C are done, and the two parts of its save are joined. The speed of step 7 is done. `/simplify` read the diff from step 7 on. The code of Phase D is done on the branch `m5b-page`, and also the repairs after an attack on it. Next: the store, with step 1 of [m5b-store.md](m5b-store.md). Then `/simplify` for Phase A and for steps 1 to 6 of Phase B, and the speed of Phase D. Then Phase E.
 
 All of M5a and `ctx.ResetField` of M4b are on this branch of core. The security repairs of uploads came in three merges on 2026-12-26. The first one had only a part of them. The second one brought the next eight commits, and the third one the last two. The owner approved the plans of M5c, M5d and M5f on 2026-12-26. They change decisions 8, 10 and 13 to 15 here, and Phases D and E. The work in the client needs a branch of the client that has M5a and M4b.
 
@@ -16,8 +16,9 @@ All of M5a and `ctx.ResetField` of M4b are on this branch of core. The security 
 | B | One function for each message, and an error for an unknown action | core, client, lvt, docs | 4 | A, and M5a | ☐ |
 | C | A save writes only the changed fields | core | 0 | B | ☐ |
 | D | The page id: a file action uses the page of the WebSocket | core, client | 0 | C | ☐ |
-| E | Without a WebSocket, one copy of the page for each tab | core, client | 0 | D | ☐ |
-| F | Less memory for each connection | core | 0 | D | ☐ |
+| [Store](m5b-store.md) | One record for each page in the store, and `ctx.EndSession()` | core, client | 0 | D | ☐ |
+| E | Without a WebSocket, one copy of the page for each tab | core, client | 0 | Store | ☐ |
+| F | Less memory for each connection | core | 0 | Store | ☐ |
 | G | All suites, the speed, the docs | all | 0 | E, F | ☐ |
 
 At the end 49 of 52 lines are green. Work is on local branches.
@@ -165,61 +166,9 @@ The owner's rule of 2026-12-25: a decision must be good for every customer of Li
     - The saves of this session that wait for their turn then get the same error. The next save of each tab tries again | because: if Redis hangs, each tab otherwise waits for all tries of the ones before it
     - Two actions at the same moment that change the same field can still lose one change. M5d repairs it for the clicks of one tab, because the client then sends one of them at a time
     - A request with a file goes beside this line (M5d, decision 17). So without a WebSocket, a click at the same moment can still lose one change. It is in [Known gaps](#known-gaps)
-    - Two servers at the same moment keep both changes with `RedisSessionStore` (decision 11b). With a store of an app they can lose one, as today. It is in [Known gaps](#known-gaps)
-11. The value of a session group in the store has one entry for each path of each handler. The interface `SessionStore` does not change, so the store of an app still works. The map `httpLastPaths` goes.
-    - because: today a second tab on a different path of the handler deletes the stored fields of the first. After this step, a user who comes back to the first path finds them again
-    - alternative: one key in the store for each path | because: `Delete` of the app at a sign-out then leaves the other keys. A store with its own type for the name of a session refuses them
-    - The value that `Set` gets is one JSON object. The fields of the path that was used last are at its top. So v0.39.12 can read them after a step back
-    - Core reads the sizes of the parts at the end of the value and copies the other paths. It does not parse them | because: a parse of 60 KB takes 0.4 ms for each save
-    - The fields of at most 50 paths stay. The older ones together have at most 64 KB. The path of the save and the one before it always stay. The path that was not used for the longest time goes first
-      - alternative: only the limit of 50 | because: with a state of 100 KB, each click then writes 5 MB
-      - Of 150 more paths, only the name stays, so a tab there starts fresh and does not take a different page
-    - The name of a path is a hash of the name of the template and of the path | because: an address can have a secret in it, and two handlers can share a store
-    - Data in the old form counts for the first path that reads it, also if a WebSocket reads it first. An app can still write such data itself
-    - A tab that follows a sync also takes data in the old form | because: during an update of the servers, an older one writes it
-    - If `Set` of a store of an app refuses the value two times, core saves only the page of this save, with a warning in the log | because: such a store can have a limit for the size, and before this phase it saved each click
-      - Not after a timeout, and not if `Get` gives the new value | because: the store can have the value although it gave an error. The page alone then removes the other paths
-    - A WebSocket or a form can have a different address than its page, for example with the option `wsUrl`. If core knows no page there, it uses the page that this browser loaded last, as today
-      - alternative: always its own entry | because: such an app then loses its stored fields at a reload
-      - From Phase D, this rule is only for a request without the name of its page (decision 12)
-    - An asset of the page, such as `/favicon.ico`, makes no entry
-
-**One call for each save (Phase C, second part)**
-
-11a. Each page in the store has a stamp. The stamp has the time in milliseconds and a random number, and it is new when a field of the page changes. A tab remembers the stamp of its page. A save writes only if the page in the store still has this stamp.
-    - because: core then knows without a read that no other tab changed the page
-    - A tab needs 24 bytes for this, 8 more for a store of an app (decision 11d), and no copy of the value
-    - alternative: one stamp for the whole session | because: a save on `/b` then makes the next save on `/a` slower, and a user can have both pages open
-    - A later stamp of a page is always larger. If the store has an older stamp than the tab, it lost the last changes. This occurs if Redis starts again from an older file, or if a new server takes over. Or a store of an app gives a late answer, for example from a copy of a database. The tab then writes all fields that it knows
-      - because: before this phase, each save wrote all fields, and so it repaired such a store
-      - If a different tab saved something after the loss, its page is newer. The tab then writes only its own changes, so it removes nothing
-      - alternative: a counter in place of the time | because: after the end of a session, a new page starts to count again. An open tab of the old session then takes it for an older one
-    - If a different tab changed the same page, the save needs two calls. The first one brings the page, and core puts the changed fields into it
-    - If the page changes again before the second call, core tries again, up to 1,000 times. Each try that fails is a change of a different tab, so the tries end when the others pause. With 100 tries, a test with three tabs on two servers failed sometimes
-    - The tab then keeps the fields that differ from its own, up to 8 KB, so its next save needs one call again. A tab without such a field keeps nothing. Above 8 KB, each save of this tab needs two calls
-11b. `RedisSessionStore` compares and writes in one Lua script. Each page has its own field in the hash of the session, and the page that was used last is in the field `state`.
-    - because: Lua reads each byte of a text that it gets. With all pages in one field, the script needed 0.9 ms for 20 pages of 5 KB
-    - A page of more than 2 KB does not go through the script. The script only removes the old `state`. An `HSETNX` in the same transaction then writes the new one, and does nothing if the script refused the save
-    - An older version reads `state` and `_meta` as before. When it writes, it removes the other pages, as before
-    - `Get` joins the pages to one value, and `Set` still takes and gives back any value unchanged
-    - alternative: `WATCH`, a read and a transaction for each save | because: these are more calls, and each save needs a connection of its own
-    - alternative: a hash field for each stored field, and no stamp | because: a save after the end of a session then stores only a part of the page
-    - alternative: the tab keeps the full value and sends it | because: 20 paths need 20 KB for each tab, and all of it goes over the network
-    - The script has one key, so it works in a Cluster and in a Ring. go-redis sends the hash of the script, and the text only if Redis does not know it
-    - The script sets the TTL again, as each write did before. A write that changes no field keeps the stamp
-    - If the answer gets lost and the script runs again, it finds its own stamp, writes nothing and gives success
-    - After a fault of the network, or an error that ends by itself such as `BUSY` or `LOADING`, the script runs again, and nothing is written without a compare
-    - The script does not read a text of more than 64 KB, because Redis serves nobody else during this time. Lua needs 0.25 ms for 64 KB and 1.8 ms for 500 KB. If tabs on two such pages save in turns, or two tabs of one page, core uses `WATCH`, a read and a transaction. Such a save has four calls more, and Redis is free between them
-    - Core uses the same way if the script fails, if the app or an older version wrote the value, and if a form saves before a page has fields
-    - If Redis refuses a command and a read and a write work, core uses only the commands of the older version for a minute. So a proxy or a user without the right to run scripts has the speed and the gap of the first part of this phase
-    - An app can change a value with `Get` and `Set` and leave the stamps in it. So a value that came through `Set` gets new stamps before a save compares them
-11c. `MemorySessionStore` keeps the pages of a session apart, and joins them only for a `Get` of the app.
-    - because: the copy of the other pages was most of the time of a save
-11d. A store of an app has only `Get` and `Set`. Its save keeps the read and the write.
-    - because: `Set` cannot say that the value changed after the last read. A write without a read removes the changes of a different server
-    - An app can also change a value there without a new stamp. So a tab keeps a hash of the page, 8 bytes, and compares it too
-    - Core uses 11b and 11c only for the two types themselves. A type that contains one of them counts as a store of an app | because: core must call its own `Get` and `Set`, which can encrypt or count
-    - alternative: a third method that a store can have | because: this is a new API, and the owner decides about it
+    - Two servers at the same moment keep both changes, also with a store of an app (decision 11)
+11. The store has one record for each page of a session, and each record has a version. `ctx.EndSession()` ends a session. [m5b-store.md](m5b-store.md) has the decisions, the steps and the gaps.
+    - It replaces the first form of this decision, which is the code of this branch until step 3 there. That form kept the interface, with all paths in one value and a stamp for each path
 
 **The page id (Phase D)**
 
@@ -434,7 +383,7 @@ What the audit found:
 
 - Two handlers with one store read the fields of each other today, if the names are the same. The docs never said this, and it also mixes the search of one page into a different one. It ends, and the changelog says so. Such an app needs its own store for a value like the name of the user.
 - After this phase, stored fields of an older page are still there when a user comes back. If a browser has several users, the next one can find them. The docs now say how an app ends a session: `store.Delete(ctx, ctx.GroupID())` removes all paths, and the action returns a state without the fields of the user. A tab that is still open stores its own fields again, as today.
-- A change over a WebSocket needed a read and a write of the store after the first part of this phase. Before the phase it needed one write. Decisions 11a to 11c make it one call again for the two stores of core. A store of an app keeps the read and the write, because the interface does not change. An action without a change, a second load of a page and a new connection need less than today. The first load of a path needs one read more. The table has the numbers.
+- A change over a WebSocket needed a read and a write of the store after the first part of this phase. Before the phase it needed one write. Then each path got a stamp, so core sees without a read that nobody changed it. This makes it one call again for the two stores of core. A store of an app keeps the read and the write until it has the new interface (decision 11). An action without a change, a second load of a page and a new connection need less than today. The first load of a path needs one read more. The table has the numbers.
 - If an app changes the type of a field, the whole page starts fresh, as today. The next save replaces the bad entry. The other paths stay.
 - During an update of several servers, an older server writes only its own page. The other paths of this session then start fresh.
 
@@ -606,7 +555,7 @@ Criteria:
 - [x] `TestPageOfAnotherUser` (new): a different user in the same session group who sends the name and the id gets nothing of the page. A link from `/a` to `/b` on the same handler gives `/b` no data of `/a`.
 - [x] Client tests in `tests/page-token.test.ts` (new): a 204 before and after its update, a WebSocket that closes between the two, and a refused file. The form opens each time. If the socket closes and the action worked, the form ends with success. A socket that brings nothing for 5 seconds after the 204 is replaced, and one that brings a pong stays. After a link, the name is the new one and the id is gone. After a redirect of the JSON GET, `lvt-page` is not in the address bar. A request to a different origin does not have the headers.
 - [x] Client 0.39.8 with this core, and this client with core v0.39.12: a click, an upload, a link, a break and a reload work as with the released pair. `TestPageIDInChrome` in `e2e/inspect` (new) ran with each of the four pairs. With core v0.39.12, the test had one other expected value: that core keeps the stored fields of one path only.
-- [x] `TestConnectKind` (new): the kind of each `Mount` for a page load, a reload, a break, a restart with the memory store, a second path and a page without a WebSocket. Each case runs with and without stored fields, and with and without the page id. The same file also ran on v0.39.12. Six cases have a different value there, and the test names it.
+- [x] `TestConnectKind` (new): the kind of each `Mount`. The cases are a page load, a reload, a break, a restart with the memory store, a second path, and a page without a WebSocket. Each case runs with and without stored fields, and with and without the page id. The same file also ran on v0.39.12. Six cases have a different value there, and the test names it.
 - [x] `TestConnectKind_LoadsData` (new): the four apps of the attack that use the helpers as the docs say. Each of them failed with the meaning of 2026-12-25, and passes on v0.39.12.
 - [x] In Chrome (`TestPageIDInChrome`), with this client and with client 0.39.8: a page load, a reload and a link have `IsInitialMount` and then `IsReconnect`, because the page load stored a field. After the network stops for 5 seconds, the new connection has `IsReconnect`. Core v0.39.12 gives the same.
 - [x] `TestE2E_IsReconnect_ReflectsStateRestoration` of lvt passes without a change.
@@ -665,13 +614,7 @@ What the work taught:
 
 ## Known gaps
 
-- Two servers with one store can lose a change, if both save fields of one session at the same moment. This occurs only with a store of an app, or if Redis refuses the script or `WATCH`.
-- If a session ends while two tabs show the same page, the first save makes the page again with the fields of its own tab. A value that only the second tab shows then stays out of the store until the user changes it again. Before Phase C, the second save removed the change of the first tab. If the clock of one server is behind the other one, and the new page comes within this difference, the second tab takes the new page for an older one. It then writes all its fields over it, as each save did before Phase C.
-- With a store of an app, a save at the same moment as `Delete` brings back the fields of all paths, also after a sign-out. `session.md` says it. A repair needs a new method in `SessionStore`, so the owner decides.
-- An app that only clears its fields at a sign-out leaves the fields of the other paths. The next person at this browser can see them. The changelog has this first, as a security note. The owner decides if core must do more.
-- With a store of an app, a click that changes a stored field reads and writes the fields of all paths. After 40 pages with 2 KB each, this was 69 KB in each direction. A smaller limit than 64 KB makes this cheaper, and more paths then start fresh.
-- If a `Get` of a store of an app hangs for more than 5 seconds and then answers, its save still runs. If the user changed the same field again in the meantime, the old value goes over the new one. Dropping the late save is worse, because a single click then never reaches the store.
-- The `Get` of a store of an app cannot return an error. If it returns nil because the store does not answer for a moment, a save removes the fields of the other paths. The docs of `SessionStore` say this.
+- [m5b-store.md](m5b-store.md#known-gaps) has the gaps of the stored fields and of the sign-out. Until its step 3, two servers can lose a change with a store of an app. A save at the same moment as `Delete` then also brings back the fields of all paths.
 - A tab whose stored fields are gone, for example after a day of sleep, can get the fields of the page that the browser loaded last. This occurs today too. From Phase D, only a request without the name of its page does this.
 - `IsNewConnect` is true in some cases where v0.39.12 had `IsReconnect`, because each path has its own stored fields:
   - After a restart with the memory store, each path has it one time. In v0.39.12, only the first tab of the session had it.
@@ -694,10 +637,9 @@ What the work taught:
 - A tab with client 0.39.8 sends no name and no number. Until its next reload, an upload beside its WebSocket and a fixed address work as before Phase D.
 - If the app is on a different origin than its page, the client does not send the two headers. An upload then works as today | because: a new header needs a permission (CORS) that the app did not give. The name in an address needs no permission.
 - If Chrome repeats a POST after the page connected again, the action runs again, because the numbers are on the old connection. The way to this needs a server that closes the connection in the middle of an action. `TestNoSecondRun` of Phase E decides if the page must keep the numbers.
-- A form with a file reads the store one time more, for the changes that came with other requests while its body arrived. Phase E changes this code, and can leave the read out if the body was there at once.
 - An action with a file that redirects with status 307 or 308 to a page of the same app sends the form there again. The second action then runs on the data of the first page. A test gave the same result with v0.39.12. Status 303 does not have this fault.
 - An action over HTTP while the client connects again can save after the new WebSocket read the store. The tab then shows the old value until the next change.
-- A direct upload with a fixed WebSocket address fails if the WebSocket closes before the end of the upload. This is as today, and the user sends the file again. The name does not help, because two handlers behind `http.StripPrefix` can have equal names.
+- A direct upload with a fixed WebSocket address fails if the WebSocket closes before the end of the upload. This is as today, and the user sends the file again. Today, two handlers behind `http.StripPrefix` can have equal names. After decision 9 of [m5b-store.md](m5b-store.md) the name can repair this, but no phase has it.
 
 ## Contract
 
