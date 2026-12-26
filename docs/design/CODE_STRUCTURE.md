@@ -117,6 +117,7 @@ These files are the package `livetemplate`, which an app imports.
 | `internal/observe/doc.go` | Explains the package |
 | `internal/upload/registry.go` | The uploads of one connection |
 | `internal/upload/protocol.go` | The messages of an upload |
+| `internal/upload/request.go` | Reads a form with files in one pass, in each mode. No page uses it yet |
 | `internal/upload/multipart.go` | Uploads in a form |
 | `internal/upload/streaming.go` | Uploads that go on to a different place while they arrive |
 | `internal/upload/progress.go` | Counts the bytes that arrived |
