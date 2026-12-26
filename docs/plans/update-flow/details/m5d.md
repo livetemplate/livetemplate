@@ -87,15 +87,19 @@ Already decided, and not open here: the page starts again after a break, and the
 4. The actions before the first connection wait, as today. This is no break, because the page shows the same data as the new connection. If no connection comes, they are lost, and the note comes.
 5. If a WebSocket does not open in a try, or closes before the first tree, the client asks for the page over HTTP. With an answer, the page works over HTTP, and the client goes on to try the WebSocket. Without an answer, it waits.
    - alternative: only wait, if a WebSocket worked before. The trial did this | because: a person who moves to a network that blocks WebSockets then has a page that refuses each click
-   - The first try of a page waits at most 3 seconds for the WebSocket, and each later one 10 seconds as today. The tab stores in `sessionStorage` that no WebSocket opened, and one that opens removes this. Its next page then starts with HTTP, and tries the WebSocket beside it
+   - The first try of a page waits at most 3 seconds for the WebSocket, and each later one 10 seconds as today. The tab stores in `sessionStorage` that no WebSocket brought anything, and the first message of one removes this. A WebSocket that opens and then brings no message ends after 12 seconds, as a dead connection does (decision 10). A slow `Mount` is no problem, because core sends a pong during it (read: `TestPongDuringSlowAction`). Its next page then starts with HTTP, and tries the WebSocket beside it
      - because: after decision 1, each link is a new page. Without this entry, each page waits 10 seconds on such a network (read)
+     - Phase C does not turn on the 12 seconds for the first tree before core sends parts (decision 12). The browser says nothing about a message before all of it is there, so a large first tree on a slow network looks like a silent WebSocket (read)
+   - The request for the page over HTTP ends after 30 seconds without a piece of the answer. If the user comes back during it, it has 2 more seconds, and then a new try starts
+     - because: otherwise a request that gets no answer holds the page for ever, also after the server is good again (ran in Chrome)
+     - The cost: over HTTP, a `Mount` of more than 30 seconds never shows. Nothing of the answer comes while it runs
    - If the server sends this request to a different address, the browser goes there. If it refuses with 401, 403 or 404, the browser loads the page again, but only if the page had a connection before. So a person who signed out sees the sign-in page, and a first load never repeats without end
      - A 404 counts only with the header `X-LiveTemplate-WebSocket` of core. During a new release, a proxy can send its own 404. A status of 5xx is no answer
      - alternative: the old page always stays, with the note | because: it then shows data that this person must not see any more. Only text that is not sent is a reason to stay
    - If text is not sent, the page waits, and the third note shows. The rule is decision 22 of [M5c](m5c.md) (owner, 2026-12-26)
 6. The wait before a try is at most 1 second, then 2, 4, and up to 30 seconds. Half of each wait is chance. Over HTTP, the longest wait is 5 minutes. The network that comes back, or the return to the tab, starts a try at once. A hidden tab does not try.
    - because: all pages of a server lose their connection at the same moment, when the server starts again
-   - The wait goes back to 1 second only after 10 seconds with a connection. Otherwise a server that closes each new connection gets a try each second from each page
+   - The wait goes back to 1 second only after 10 seconds with a connection, over the WebSocket or over HTTP. Otherwise a server that closes each new connection gets a try each second from each page
    - Over HTTP, a try starts only if no request is open, and a click ends the try. So no click waits for a network that swallows the WebSocket. A try that a click ended does not make the next wait longer
    - `autoReconnect` and `reconnectDelay` go, because the client always connects again
 7. Core writes `data-lvt-socket="off"` on the wrapper, if the app turned the WebSocket off. The HEAD request before each connection goes. The client reads the attribute at the start of the page.
@@ -155,7 +159,7 @@ Already decided, and not open here: the page starts again after a break, and the
 17. The client sends one action, and then waits for its answer before the next one. A request with a file goes beside this line, and so does the request for the full page.
     - because: two requests at the same moment can lose a change and can arrive in the wrong order (ran). M5b decision 10 needs this
     - alternative: core puts the requests in order | because: two servers with one store cannot do it without a common lock
-    - Before an action over HTTP runs, core sends the status 103. If a connection closes without one byte of an answer, Chrome sends the request a second time by itself. In a trial, 5 clicks ran 10 times, and with the status 103 they ran 5 times (ran, HTTP/1). This also occurs today
+    - Before an action over HTTP runs, core sends the status 103. If a connection closes without one byte of an answer, Chrome sends the request a second time by itself. This occurs with HTTP/1 and with HTTP/2. Over HTTP/2, 72 of 72 requests ran two times, and with the status 103 each of 72 ran one time (ran). Core sends it to the innermost `ResponseWriter`, which it finds with `Unwrap` in a loop. The writer of PocketBase otherwise keeps 103 as the status of the answer, and a redirect gets the status 200 (ran). This also occurs today
       - alternative: a number for each action, which core remembers | because: the numbers are in memory, so they do not help after a restart
       - Firefox, Safari, proxies and older middleware must be tested with this status (open)
     - A saved text that still waits in the line goes away, when a newer text of the same field comes
@@ -203,7 +207,7 @@ Already decided, and not open here: the page starts again after a break, and the
 
 ## Assumptions to verify before building
 
-- A link that the browser loads is not slower than the exchange of today. Nobody measured it. The audit of Phase A does, on a quiet computer.
+- A link that the browser loads is slower than the exchange of today (ran, 2026-12-26, Chromium 147). The heading of a small page comes 25 to 29 ms later, and of a page with 5 style sheets and 5 scripts 39 to 52 ms later. On a page of 360 KB the heading comes 114 to 126 ms earlier, but the first click works 78 to 248 ms later. With decision 7 and a prefetch at the press of the button, links are faster than today from 50 ms delay in each direction. Without delay they stay 14 to 42 ms slower. The owner decides question 3 again.
 - A hosted proxy lets the first piece of decision 18 and its empty lines through. nginx and a proxy in Go were in the trial.
 - If a page connects again while core still holds its old WebSocket, core gives the page id to the new one (open: M5b Phase D).
 - Chrome and Safari on a phone: a `pageshow` from the cache of the browser finds a closed WebSocket. No test had a real phone.
@@ -212,7 +216,7 @@ Already decided, and not open here: the page starts again after a break, and the
 ## What can start now
 
 - **Now:** the new files of Phase B. They do not import `OpenActions`, because the branches `m5` and `m4b` have two forms of it. No file of today changes.
-- **Now, outside the repos:** the time of a page load against the exchange of today (decision 1), on a quiet computer. If it is more than 5% slower, the owner decides again.
+- **Done, outside the repos:** the time of a page load against the exchange of today (decision 1). It is more than 5% slower, so the owner decides question 3 again before Phase A.
 - **Not now, although small:** the attribute of decision 7. M5b changes `template.go` in Phase B now, and again in Phases D and E.
 - **After M4b Phase G and the client part of M5b Phase D:** Phase A. `handleNavigationResponse` is in `livetemplate-client.ts`, and both milestones change this file. Because of the answer to question 3, the page id of M5b Phase D needs no code for the exchange.
 - **After M5b Phase E and M5c Phase C:** Phase C. M5c changes `transport/websocket.ts`, which Phase C removes, and brings the redirect that the states need.
@@ -245,7 +249,7 @@ The 43 tests of the trial (`A1` to `G1`) sort this way. On the client of M4b 36 
 ### Phase B: modules without a page
 
 - [ ] `/simplify` on the diff.
-- [ ] `connection.test.ts` has one test for each row of the state table, and one for each change that is not in it.
+- [ ] `connection.test.ts` has one test for each row of the state table, and one for each change that is not in it. Also a silent WebSocket, a request for the page without an answer, an error in each hook, and an app that ends the connection and starts it again inside a hook.
 - [ ] `request-line.test.ts`: a refusal, no network, a file beside the line, a newer text of one field, and a page that goes away.
 - [ ] `TestParts` in Go and `parts.test.ts` read the same recorded parts. A random test cuts texts with characters of 1 to 4 bytes.
 
@@ -271,7 +275,7 @@ The 43 tests of the trial (`A1` to `G1`) sort this way. On the client of M4b 36 
 - [ ] A5, A6, C5, D2, F4 and A1 to A3 pass in their new form. Each names the text that shows.
 - [ ] `TestLostClickInChrome` (new): a click during a break, a click whose answer does not come, a submit, and a click on a dead connection. The last one shows the note after at most 12 seconds. A screen reader gets the text (`role="alert"`).
 - [ ] The content of the app shows in the note, also after an update of the page around it. With an open dialog, the x of the note works, and the note stays when the dialog closes. Also with the policy `default-src 'self'`.
-- [ ] `TestLargePageSlowNetwork` (new) in Chrome through a slow proxy: a page that needs 40 seconds arrives with 1 connection. It fails before the change.
+- [ ] `TestLargePageSlowNetwork` (new) in Chrome through a slow proxy: a page that needs 40 seconds arrives with 1 connection, as the first tree and as a later message. It fails before the change.
 - [ ] A client without the format number in its address gets one message, and `Mount` never sees the number. `RecordWSFrames` gives a message of 100 KB as one message.
 - [ ] `go test -bench 'CompositeUpdate$' -benchmem .` has the same allocations as before, for a message of less than 16 KB.
 - [ ] A text of 900 KB at 50 KB in a second keeps its connection. If not, the audit finds a different sign for decision 13. The same text on a dead connection gives the note after at most 12 seconds.
@@ -283,7 +287,7 @@ The 43 tests of the trial (`A1` to `G1`) sort this way. On the client of M4b 36 
 - [ ] `/simplify` on the diff.
 - [ ] `TestTwoClicksOverHTTP` (new) in Chrome: 20 fast clicks on "+1" give 20. `TestM5TwoPostsLoseOne` of the trial sends its requests itself, so it does not prove this step.
 - [ ] A request with a file breaks before and after the end of its body, with HTTP/1 and HTTP/2. Both give "No answer", and the form keeps its file.
-- [ ] `TestNoSecondRun` (new) in Chrome: the server runs an action and closes the connection without an answer. Each click runs one time.
+- [ ] `TestNoSecondRun` (new) in Chrome: the server runs an action and closes the connection without an answer. Each click runs one time, with HTTP/1 and with HTTP/2, and also with a close at 0 ms. A generated app of lvtpb is one of the servers.
 - [ ] A report of 3 minutes comes through nginx with its usual settings. `Shutdown` ends a report that still runs.
 - [ ] The answer to a file comes after the answer to a later click: the page shows both changes.
 - [ ] `TestAsyncAnswerInTwoPieces` (new, core, in M5b Phase E): the client gets the first piece before the work ends, through chi with compression. Also behind `http.TimeoutHandler`, where one answer has both. The server waits for a sign of the client, and not for a time.
@@ -316,7 +320,8 @@ The 43 tests of the trial (`A1` to `G1`) sort this way. On the client of M4b 36 
 - After a pause, a phone frequently has a dead connection. The first click can then get the note, because the client saves no click.
 - The first tree sends the page a second time, and without compression, if the app did not turn it on. This is the largest cost on a slow network, and no milestone has it.
 - Without a WebSocket, a request with a file goes beside the line. If a click at the same moment changes the same stored field, one change is lost. This is also a known gap of M5f.
-- Over HTTP there is no ping. A request on a dead network waits until the browser ends it, and the loading bar shows during this time.
+- Over HTTP there is no ping. An action on a dead network waits until the browser ends it, and the loading bar shows during this time. Only the request for the page has a limit (decision 5).
+- If the server answers pings but its first tree never comes, the page stays in `connecting` (ran). The client cannot see a difference to a slow `Mount`, and HTTP would run the same `Mount`.
 - If the user closes the tab with the note on the page, the text that was not saved is lost. If the page shows a different record after the break, the text stands in the field of this record. The next key then saves it there (known gap of M4b, `data-key` on the form ends it).
 - Decision 13 sees only what the browser still holds. Of 20 MB, the first 2.7 MB were already in other buffers (ran). So a text under the limit of core can wait there on a slow network, and the connection then counts as dead (open).
 - After decision 11, a return to the tab does not run `Mount`. An app that changes data without a `Publish` then shows old data until the next action.
@@ -341,7 +346,7 @@ The changes. Each other change is an error:
 | `off` | `connect` | `connecting` |
 | `off` | The page comes back from the cache of the browser | `reconnecting` |
 | `connecting`, `reconnecting` | The first tree comes over the WebSocket | `live` |
-| `connecting`, `reconnecting` | The WebSocket is off, did not open in this try or on the last page, or closed before the first tree. HTTP brings the page | `http` |
+| `connecting`, `reconnecting` | The WebSocket is off, did not open in this try or on the last page, opened and brought nothing, or closed before the first tree. HTTP brings the page | `http` |
 | `connecting`, `reconnecting` | None of the two | `waiting` |
 | `live` | The WebSocket closed, or is dead | `waiting` |
 | `http` | A try brings the first tree over the WebSocket | `live` |
@@ -370,7 +375,7 @@ Two pieces of an answer: each piece is one complete message on its own line. JSO
 The attribute and the events:
 
 - `data-lvt-connection` has the name of the state.
-- `lvt:connection` on the wrapper has `{from, to, because}`. The reasons for `http` are "the server has no WebSocket" and "the WebSocket did not open".
+- `lvt:connection` on the wrapper has `{from, to, because}`. The reasons for `http` are "the server has no WebSocket", "the WebSocket did not open", "the server gave no sign" and "the WebSocket closed before the page".
 - `lvt:lost` on the element has `{action, sent}`. `sent` is false for "Not sent".
 - `data-lvt-lost="unsent"` and `data-lvt-lost="unknown"` name the two elements of the app. An element with an empty value is for both. `data-lvt-lost="moved"` is the third one, from decision 22 of [M5c](m5c.md). It has a link, and it does not close after a later action. `data-lvt-lost="waits"` is the fourth one, also from this decision and with a link. It goes away when the page change does not wait any more.
 

@@ -83,11 +83,12 @@ The progress moves, the page stays usable, and an error names its file:
      - because: today the file is lost, and the action reports success | alternative: only a line in the log
 5. A request with a file reads its body before it takes the turn of the page (open: M5b Phase D). Without a WebSocket, core loads the state and runs `Mount` after the body (open: M5b Phase E).
    - because: otherwise each click waits for the bytes again. This is a condition for M5b, decision 13
-   - `OnUpload` runs while the bytes arrive, so it is also outside the turn. It has no state today, and this stays (read)
+   - `OnUpload` runs while the bytes arrive, so it is also outside the turn. It has no state today, and this stays (read). It sees the texts and the files that came before its file
    - If the body breaks after the file, `OnUpload` ran, but the action does not (ran). The docs say it
    - alternative: none considered
-6. While core waits for bytes, it has a read limit of its own: each 64 KB must arrive in 30 seconds. The time in which `OnUpload` works does not count. The write limit is off until the body is complete. Then the action gets the write limit of the server, or none if the server has none.
-   - because: with HTTP/2, a write limit ends the request during the body, also one that moves, if `OnUpload` stops for a moment. A read limit that goes on during this stop loses the file (ran). HTTP/1 hides these faults
+6. While core waits for bytes, it has a read limit of its own: each 64 KB must arrive in 30 seconds. The time in which `OnUpload` works does not count. The write limit is off while the body arrives and while the action runs. Just before the answer, core sets the write limit of the server, or none if the server has none. This also replaces a write limit that a middleware set for the route, and the docs say it.
+   - because: with HTTP/2, a write limit ends the request during the body, also one that moves, if `OnUpload` stops for a moment. A read limit that goes on during this stop loses the file (ran). HTTP/1 hides these faults. If the limit starts again before the action, a slow action loses its answer, also in a route whose middleware gave it more time (ran)
+   - The function is `LimitAnswer`. Decision 18 of [M5d](m5d.md) uses the same one
    - The limit is for 64 KB and not for one byte, because one byte each 29 seconds can otherwise hold a request for ever
    - If a middleware has no `Unwrap`, core cannot do this. It writes one warning with the repair. The generator writes a middleware with `Unwrap`
    - alternative: the docs ask for a longer `ReadTimeout` | because: each customer then finds this fault in production, with a user on a slow phone
@@ -110,7 +111,7 @@ The progress moves, the page stays usable, and an error names its file:
    - If a submit gets no answer, the client cannot know if the action ran. Then the note "No answer" of [M5d](m5d.md), decision 14, shows, and the form also keeps the file
    - If core refuses a file because of its size, its type or the number of files, the client takes it out of the input. The error stays beside it. A submit that already waits does not run, and the next one runs without this file
      - because: Chrome has no way to remove a file from an input. Otherwise the user cannot save the form any more, also if the photo is optional
-     - A file that the browser cannot read any more is the same case. The client reads one byte of the file after a failed request to find this out. The error says "This file changed. Choose it again."
+     - A file that the browser cannot read any more is the same case. After a failed request, the client reads one byte of the file to find this out, but not if the browser said that the full body went out. Each other failed request counts as "No answer". The error says "This file changed. Choose it again."
    - A form post without JavaScript follows the same rule: one refused file, and the action does not run
 10. The page keeps the files (open: M5b Phase D). An id ends in one of these cases, and no later action gets its file:
     - A submit named it, and the action worked
@@ -175,6 +176,9 @@ The progress moves, the page stays usable, and an error names its file:
 
 19. Core has one reader for all modes. It writes a file one time, and it never loads a file into memory. `ParseMultipartUpload` and `needsStreaming` go.
     - If a middleware already read the form, core takes the files from `r.MultipartForm`
+    - If a middleware read only a part of the body, core refuses the form. `FormValue` gives no error for more than 1,000 fields, and the rest looked like a whole form (ran). Core compares the bytes with `Content-Length`. Without it, the body must start with the boundary
+    - Core removes only a file that it made. If the app moves it and changes `TempPath`, the new file stays. If the app clears `TempPath`, the file of core stays too
+    - The buffers of a request grow from 4 KB to 64 KB. So a request that waits for bytes holds about 30 KB, and not 138 KB (ran)
     - All texts of a request together have the limit `MaxMessageSize`, as each other message. More than 1,000 texts give an error. With a fixed size, one long text passes without a file and fails with one
     - lvtpb removes the body limit of PocketBase from its own routes (`Unbind`), and sets one from the file fields of the page. Then it can take the first body out of `RereadableReadCloser`, so no copy is made (read)
     - The limit of 100 MB for a field without `MaxFileSize` goes. Only one of the two ways has it today, and the docs say "no limit" (read)
@@ -224,8 +228,9 @@ Each phase starts with its audit, and changes this plan before the code. It ends
 - [ ] `/simplify` on the diff.
 - [ ] `TestReadRequest` (new): each mode, two files with one name, a file before the text, and an empty file. Also an undeclared field, a Preview, and a form that a middleware already read. The files have the sequence of the request.
 - [ ] `TestReadLimits` (new): too large, wrong type, too many files, texts above `MaxMessageSize`, 1,001 texts. Each gives one error, and no file stays on the disk.
-- [ ] `TestReadDeadline` (new), with HTTP/1 and HTTP/2, and with a write limit of 1 s and of 0: with a read limit of 1 s, a body of 3 s arrives. So does one whose `OnUpload` stops for 1.5 s in the middle. A sender of one byte each second ends. Without `Unwrap`, the log has one warning.
-- [ ] A file of 200 MB raises the memory by less than 5 MB, and core writes it one time.
+- [ ] `TestReadDeadline` (new), with HTTP/1 and HTTP/2, and with a write limit of 1 s and of 0: with a read limit of 1 s, a body of 3 s arrives. So does one whose `OnUpload` stops for 1.5 s in the middle. A sender of one byte each second ends. Without `Unwrap`, the log has one warning. An action that is slower than the write limit gives its answer, also if a middleware set a limit for the route. An answer that the browser does not read ends.
+- [ ] `TestReadLargeFile`: a file of 200 MB raises the memory by less than 5 MB, and core writes it one time. `TestReadHeldMemory`: 200 requests that wait hold less than 50 KB each.
+- [ ] `TestReadAfterHalfAForm`: core refuses a form of which a middleware read a part. `TestReadDiscardsOnlyItsFile`: no file of the app goes away.
 
 ### Phase B: the client modules
 
@@ -240,7 +245,8 @@ Each phase starts with its audit, and changes this plan before the code. It ends
 
 - [ ] `/simplify` on the diff.
 - [ ] `TestGeneratedAppUnwrap` (new): in an app of each kit, `http.NewResponseController` can set a read limit behind all middleware.
-- [ ] `TestLargeBody` (new) in `lvtpb/`: a page accepts 40 MB if its fields permit this, and refuses it if not. PocketBase makes no copy of the body.
+- [ ] `TestLargeBody` (new) in `lvtpb/`: a page accepts 40 MB if its fields permit this, and refuses it if not. PocketBase makes no copy of the body, and no temporary file stays after the answer.
+- [ ] `TestEarlyStatus` (new) in `lvtpb/`: after the status 103 on the innermost writer, the browser still gets a redirect and an error.
 
 ### Phase D: the server
 

@@ -234,10 +234,10 @@ Each phase starts with its audit, and changes this plan before the code. It ends
 ### Phase A: the types
 
 - [ ] `/simplify` on the diff.
-- [ ] `go test -run TestWireTypes .` makes the same text as `testdata/wire.ts`. It fails after a field gets a new name in Go.
+- [ ] `go test -run TestWireTypes .` makes the same text as `testdata/wire.ts`. It fails after a field gets a new name in Go. `TestWireTypesOfFields`: the generator skips a field that is not in the JSON, and stops for one that it cannot describe.
 - [ ] `npx jest wire-types` in the client compares `state/wire.ts` with the file of core. `scripts/check-pair.sh <client> --no-chrome` runs it, and fails with a planted field and with a missing file.
 - [ ] `npx tsc --noEmit` passes with the recorded messages, and with a pong, an error and each step of an upload that the test writes by hand.
-- [ ] `git diff --stat` shows only new files in core and client.
+- [ ] `git diff --stat <branch of M5b>...HEAD` shows only new files in core and client. The branch of M5b is merged into this one, because its types have new fields.
 
 ### Phase B: two parts that nothing uses yet
 

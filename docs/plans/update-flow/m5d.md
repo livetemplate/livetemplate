@@ -1,6 +1,6 @@
 # M5d: the connection in the client
 
-After M5d, no click is lost without a sign. The page shows a small message for each one. Nothing of this [step of M5](m5.md#the-seven-steps) is built.
+After M5d, no click is lost without a sign. The page shows a small message for each one. No page uses the new code of this [step of M5](m5.md#the-seven-steps) yet.
 
 These words have one meaning on this page:
 
@@ -59,7 +59,7 @@ A form can name its record: `<form data-key="{{.ID}}">`. If the page then shows 
 |---|---|---|---|
 | 1 | A user clicks Delete in a train tunnel. What shows: a note with two texts, with one text, or only an event for the app? | A note with two texts. With an event, most apps show nothing. After "No answer" to a payment, a second click can pay two times. | An app in a different language translates two texts. |
 | 2 | A user selects a row, reads a mail in a different tab, and comes back. If the connection is good, does the page stay as it is? | Yes. Today the page starts again after 3 seconds away, and the selection can go away. It still does this after a break, or if the server is silent for 2 seconds. | `Mount` does not run at each return. A change of data without `Publish` shows only after the next action. |
-| 3 | A user types a comment, opens a link, and clicks Back. Does the browser load links to other paths in the usual way? | Yes. In a trial (a test version), Back then showed the text and the scroll position. Today the client exchanges the page. Both are lost, and scripts of the new page do not run. | A music player stops at each link, and no option prevents this. The speed is not measured. If links are more than 5% slower than today, I ask you again. |
+| 3 | A user types a comment, opens a link, and clicks Back. Does the browser load links to other paths in the usual way? | Yes. In a trial (a test version), Back then showed the text and the scroll position. Today the client exchanges the page. Both are lost, and scripts of the new page do not run. | A music player stops at each link, and no option prevents this. Links are more than 5% slower than today, so I ask you again: [the speed of links](#the-speed-of-links). |
 | 4 | Without a WebSocket, a user clicks "Make the report", which runs 20 seconds in `Async`, and then a filter. Does the filter work at once? | Yes. Core sends "Loading" at once, and the report later in the same HTTP answer. Without this, the filter waits 20 seconds. | `Mount` runs one more time, and the result finds only stored fields. |
 | 5 | A user types the last sentence of a comment, and the connection stops. Does the client send the text again by itself? | No. The text and the note stay, and the next key sends the full text. In a trial, the app did not store which record was open. The page then showed a different record, and the text went into it. | A user who closes the tab loses the sentence. **Without `data-key`, the next key can save it in a wrong record.** |
 
@@ -69,9 +69,31 @@ Question 5: this answer does not fully obey your rule that no text is lost or go
 
 No trial used a phone or Safari.
 
+## The speed of links
+
+**The usual way is slower than today for most pages, but one addition makes it faster on a normal network.** In this addition, the browser fetches the new page when the mouse button goes down. It does not wait until the user releases the button.
+
+The table shows the time from the click until the page shows. After the slash, it shows the time until the first click on the new page works. All times are in milliseconds (ms).
+
+| Page | Network delay | Today | The usual way | With the addition |
+|---|---|---|---|---|
+| Small, 2.7 KB | none | 29 / 28 | 58 / 50 | 47 / 42 |
+| Small, 2.7 KB | 50 ms | 129 / 428 | 158 / 453 | 62 / 261 |
+| 5 style sheets, 5 scripts | none | 43 / 44 | 93 / 96 | 84 / 86 |
+| 5 style sheets, 5 scripts | 50 ms | 145 / 446 | 197 / 497 | 97 / 282 |
+| Large, 360 KB | none | 388 / 526 | 264 / 604 | 227 / 550 |
+| Large, 360 KB | 50 ms | 453 / 774 | 339 / 878 | 248 / 678 |
+
+The delay is for each direction. With a delay of 150 ms, the addition is also faster than today on all three pages.
+
+- **Why the usual way is slower:** the browser starts the new page from zero and runs its scripts. Today, the client does not run the scripts of the new page.
+- **Back is much faster:** after 50 ms delay, the old page shows in 11 ms. Today it needs 119 ms.
+- **The cost of the addition:** `Mount` runs when the button goes down, also if the user then moves away and does not open the link.
+- **The limits of the test:** I measured in Chrome on a computer, and I held the button for 80 ms. A browser without this function uses the usual way. I did not test Firefox, Safari or a phone.
+
 ## The next step
 
-When you tap the button of this review, I build new code that no page uses yet. The other parts wait for [M4b](m4b.md) and M5b, some also for [M5c](m5c.md).
+The code that no page uses yet is built and was attacked. The other parts wait for [M4b](m4b.md) and M5b, some also for [M5c](m5c.md).
 
 Your answer to question 4 changes M5b. There, the answer came only when the slow work was complete. You see a picture of the note before I build it.
 
