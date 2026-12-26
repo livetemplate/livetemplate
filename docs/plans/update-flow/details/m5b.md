@@ -231,7 +231,9 @@ Steps, each with its own commit:
    - The end of an upload over HTTP is an action in the table today: it clears all errors. The row of an upload is only for the WebSocket until step 7
    - Over HTTP, the handler picks the copy of the page after the method, because a redirect needs none
    - `TestContextOfEachCause` (new) records what the Context of each cause has. It passes on the code before this step too
-   - Speed in 10 pairs: an action over a WebSocket takes 12% less time, with 46 allocations in place of 53. An action over HTTP takes 7% less, a push to 100 pages 15% less, and to 1,000 pages 20% less. The two controls have no difference
+   - Speed in 10 pairs: the work of core for an action over a WebSocket takes 12% less time, with 46 allocations in place of 53. With a real connection on the same computer, the difference in time is too small to be sure
+   - An action over HTTP takes 7% less time, a push to 100 pages 15% less, and to 1,000 pages 20% less. The two controls have no difference
+   - Memory: a viewer of `connmem` needs 0.1 KB more, of approximately 58 KB. The stack stays the same. Phase F can remove the fields that `socket` and `livePage` both have
 7. The new rules of decisions 3, 5, 6 and 7, one commit for each. The last one removes `phaseB`.
 8. `inspect/stages.json`, `CLAUDE.md`, the docs and the changelog.
 
