@@ -1028,6 +1028,8 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request, token p
 		return
 	}
 
+	readBefore := r.MultipartForm != nil // by middleware
+
 	// Initialize upload registry for HTTP requests
 	uploadRegistry := h.newUploadRegistry()
 
@@ -1312,11 +1314,14 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request, token p
 	// The body can take minutes, so the page can have a WebSocket now, or none any more.
 	if number != 0 {
 		// The parser of a form stops before the end of the body. Only after the end does
-		// net/http see that the browser goes away.
-		if _, err := io.CopyN(io.Discard, r.Body, 64<<10); err != nil && err != io.EOF {
-			removeKeptUploads(uploadRegistry, false)
-			refuseBody(w, err)
-			return
+		// net/http see that the browser goes away. If middleware read the form, it can have
+		// closed the body or taken it away.
+		if !readBefore {
+			if _, err := io.CopyN(io.Discard, r.Body, 64<<10); err != nil && err != io.EOF {
+				removeKeptUploads(uploadRegistry, false)
+				refuseBody(w, err)
+				return
+			}
 		}
 		for conn := h.connectionOf(token, userID, groupID); conn != nil; conn = h.connectionOf(token, userID, groupID) {
 			own = conn

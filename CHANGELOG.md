@@ -65,7 +65,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`{{.lvt.Pending}}` is true while at least one `Async` of the page runs.** Before, it was true only in the update of its own action, so a second click ended "Loading" too early.
 - **Middleware does not see the panics of an action.** Core now stops them, and writes each one to the server log with its stack. If a tool of yours reports panics from HTTP requests, let it read the log line `Recovered from a panic`. `panic(http.ErrAbortHandler)` in an HTTP request works as before.
 
-- **`ctx.IsReconnect()` is true only if an open page connects again.** Before, it was also true on the first WebSocket after a page load, if the state has `lvt:"persist"` fields. Now this one has `ctx.IsNewConnect()`, so an app can tell a new page from a page that lost the network. If your `OnConnect` uses `IsReconnect` to see that stored fields exist, look at the fields. A page with an older client works as before.
+- **A default that you set under `ctx.IsNewConnect()` now replaces the choice of the user at each reload.** `IsNewConnect` is now true for the first WebSocket of each page load. Before, it was false if the session had `lvt:"persist"` fields. Set a default only if the field is empty:
+
+  ```go
+  // Before
+  if ctx.IsNewConnect() {
+      state.Theme = "light"
+  }
+  // Now
+  if state.Theme == "" {
+      state.Theme = "light"
+  }
+  ```
+
+- **`ctx.IsReconnect()` is true only if an open page connects again.** Before, it meant that core found stored fields, so it was also true after a page load. A page with an older client works as before. Change an app that uses one of these helpers to load its data:
+  - **Load a field without `lvt:"persist"` in `Mount` without a condition.** In an app without stored fields, each connection had `IsNewConnect`. Now a page that lost the network has `IsReconnect`, so a load only under `IsNewConnect` leaves the field empty.
+  - **Do not skip a load under `IsReconnect`.** After a restart of the server, the page connects again, but a store in the memory has lost its fields. Look at the field, for example `if state.Cart == nil`.
+- **An action with a file does not get its own `Publish`.** Such an action now runs on its open page, as a click does, so its `Publish` goes only to the other tabs. If only the published action loads the list, the page does not show the new file. Load the list in the method too:
+
+  ```go
+  func (c *GalleryController) Save(state GalleryState, ctx *livetemplate.Context) (GalleryState, error) {
+      // … store the file …
+      state.Photos = c.DB.Photos() // new
+      return state, ctx.Publish(ctx.SelfTopic(), "Refresh", nil)
+  }
+  ```
+
+- **A slow action with a file stops the other clicks of its page.** They wait for the end of the method, as after a slow click. Move slow work, such as the making of a small picture, into `Async`. It now works there, see [Temporary files](docs/references/uploads.md#volume--staged-to-the-servers-disk).
 - **`ctx.IsInitialMount()` is true one time for each page load.** A page without a WebSocket asks for its data with a second request, and `Mount` counted the page two times. This request now has `ctx.IsNewConnect()`. If `Mount` sets a field without `lvt:"persist"` only under `IsInitialMount`, set it under `IsNewConnect` too.
 
 ### Added
@@ -132,8 +158,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **A form with a file uses the data of its open page.** If a page has a WebSocket, the client sends a form with a file over HTTP. The action then ran on a new page, so fields without a tag were empty. The next click also wrote the old stored fields over the change of the action. Now the action runs on the page of the WebSocket, and its update comes there. It needs the client release that sends `X-Lvt-Page`. The changes for an app:
   - `Mount` does not run for such an action. While the file still arrives, other actions of the page run, and the action with the file then sees their changes.
-  - The answer over HTTP has the status 204 and no body. After `ctx.Redirect`, it is the redirect as before.
-  - A temporary file stays until the WebSocket of its page closes, and not only until the end of the request.
+  - The answer over HTTP has the status 204 and no body. After `ctx.Redirect`, it is the redirect as before. If the WebSocket closes during the action, the answer has the update.
+  - If the browser sends the same request again, the action does not run a second time. Chrome does this if a server closes the connection without an answer.
+  - While the action waits for its page, the `WriteTimeout` of the server does not end the request.
+  - A temporary file stays until the next form with a file of its page, or until the WebSocket closes. A file that an `Async` or a `Stream` of its action uses stays until this work ends.
   - `Async` and `Stream` work in such an action.
   - If the WebSocket is on a different server than the request, the action runs on a new page, as before. With a `PubSubBroadcaster`, the open page now takes the stored fields that the action changed.
 - **The WebSocket and a form use the stored fields of their own page.** If the WebSocket has a different address than the page, for example with the option `wsUrl`, it used the page that the browser opened last. So two tabs with different pages could mix their fields, and tab sync went to all of them. Now the HTML has a name for the page in `data-lvt-page`, and the client sends it. For a form without JavaScript, core uses the `Referer`.

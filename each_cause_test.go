@@ -992,7 +992,7 @@ const (
 // The status and the headers of an answer over HTTP.
 const (
 	noAnswer      = "no answer"
-	onSocketReply = "204 Cache-Control=no-store"
+	onSocketReply = "204 Cache-Control=no-store" // and " X-Lvt-Done=1" if the action worked
 	jsonReply     = "200 Cache-Control=no-store Content-Type=application/json"
 	htmlPage      = "200 Content-Type=text/html; charset=utf-8"
 	backToPage    = "303 Location=./?tab=2"
@@ -1035,7 +1035,7 @@ func eachCause() []cause {
 		{rule: "m7 r6", name: "action", over: onItsSocket, before: showErrors, do: besideSocket(action("act")), want: effects{
 			ran:    []string{"guard act", "Act", "form schema"},
 			page:   "count=1 stored=1 synced=1 text=acted async event loading=false",
-			answer: onSocketReply,
+			answer: onSocketReply + " X-Lvt-Done=1",
 			this:   []string{`reply to "act" (n=7): count=1 stored=1 synced=1 text=acted loading=true name= photo=`, "push (n=7): text=acted async loading=false", "push: text=acted async event"},
 			other:  []string{"push: synced=1", "push: text=heard"},
 			saved:  []string{"stored=1 synced=1"},

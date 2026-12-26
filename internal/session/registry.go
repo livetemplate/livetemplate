@@ -257,7 +257,7 @@ func (c *Connection) EnqueueDispatchMerged(req *DispatchRequest) {
 	}()
 }
 
-// IsClosed reports whether Close was called. Such a connection can still be in the registry.
+// IsClosed reports whether Close or Stop was called. Such a connection can still be in the registry.
 func (c *Connection) IsClosed() bool { return c.isDone() }
 
 func (c *Connection) isDone() bool {
@@ -380,7 +380,7 @@ func (c *Connection) queue(messageType int, data []byte, wait time.Duration) (ru
 		}
 		// The browser misses this message, so the queue takes no later one. The
 		// rest of Close waits for the pump.
-		c.stop()
+		c.Stop()
 		go func() {
 			if err := c.Close(); err != nil {
 				slog.Warn("failed to close slow client connection",
@@ -439,7 +439,7 @@ func (c *Connection) Close() error {
 
 	c.closeOnce.Do(func() {
 		// 1. Signal writePump to stop (if not already signaled)
-		c.stop()
+		c.Stop()
 
 		// 2. Wait for writePump to exit (with timeout)
 		select {
@@ -464,8 +464,9 @@ func (c *Connection) Close() error {
 	return nil
 }
 
-// stop makes the queue refuse all later messages.
-func (c *Connection) stop() { c.doneOnce.Do(func() { close(c.done) }) }
+// Stop makes the queues refuse all later messages, and the pump then closes the socket. The
+// event loop still runs what it has. The reader calls it when the browser is gone.
+func (c *Connection) Stop() { c.doneOnce.Do(func() { close(c.done) }) }
 
 // writePump runs as a background goroutine per connection.
 // Dequeues messages from sendChan and writes to WebSocket.
@@ -494,7 +495,7 @@ func (c *Connection) writePump() {
 				if c.metrics != nil {
 					c.metrics.WSWriteError()
 				}
-				c.stop()
+				c.Stop()
 				slog.Warn("WebSocket write failed, closing connection",
 					slog.Any("error", err),
 					slog.Int("message_type", msg.messageType),
@@ -714,7 +715,7 @@ func (r *ConnectionRegistry) remove(conn *Connection) {
 	}
 	conn.subscribedTopics = nil
 	if conn.done != nil {
-		conn.stop()
+		conn.Stop()
 	}
 }
 

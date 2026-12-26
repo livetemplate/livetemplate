@@ -1,9 +1,12 @@
 package livetemplate
 
 import (
+	"context"
 	"errors"
 	"log/slog"
+	"maps"
 	"net/http"
+	"slices"
 	"sync/atomic"
 	"time"
 
@@ -24,12 +27,25 @@ type postedAction struct {
 	uploads uploadRegistry
 	folder  *uploadFolder
 
-	taken   atomic.Bool   // by the loop to run it, or by the request to leave
-	ended   chan struct{} // the loop is ready with it
-	notRun  bool          // the loop took it too late
-	outcome outcome
-	fault   error // of core, or http.ErrAbortHandler
+	taken    atomic.Bool   // by the loop to run it, or by the request to leave
+	ended    chan struct{} // the loop is ready with it
+	notRun   bool          // the loop took it too late
+	outcome  outcome
+	answered bool // the loop wrote the answer to the request
+	end      postedEnd
 }
+
+// postedEnd is how an action that came over HTTP ended. The socket keeps the last ones. If a
+// server closes a connection without an answer, for example after its WriteTimeout, Chrome
+// sends the same request again. Then the action must not run again.
+type postedEnd struct {
+	n       uint64      // of the action
+	fault   error       // of core, or http.ErrAbortHandler
+	success bool        // the method worked
+	header  http.Header // the cookies and the address of a redirect
+}
+
+const keptEnds = 32
 
 // connectionOf finds the WebSocket of the page that sent a request, or nil. The token is no
 // secret, so the page must also be of the same user. The older one of two connections can
@@ -52,6 +68,8 @@ func (h *liveHandler) connectionOf(token pageToken, userID, groupID string) (new
 // the browser can go away. From the moment that the loop takes the action, only its end
 // counts, because it writes to the request.
 func (p *postedAction) run(conn *session.Connection) bool {
+	p.waits(true)
+	defer p.waits(false)
 	ctx := p.request.Context()
 	if conn.EnqueueDispatchWait(ctx, &session.DispatchRequest{Posted: p}) {
 		select {
@@ -67,16 +85,49 @@ func (p *postedAction) run(conn *session.Connection) bool {
 	return !p.notRun
 }
 
+// waits takes the time limits of the server away while the action waits for its page. After
+// it, the answer has the full WriteTimeout. Without this, a slow click before the action ends
+// the request. Middleware can hide the connection, and then the limits stay.
+func (p *postedAction) waits(on bool) {
+	server, _ := p.request.Context().Value(http.ServerContextKey).(*http.Server)
+	if server == nil {
+		return
+	}
+	control := http.NewResponseController(p.w)
+	if on {
+		// The body is complete, so only the look for a browser that leaves still reads. The
+		// server sets this limit again for each request.
+		_ = control.SetReadDeadline(time.Time{})
+	}
+	if server.WriteTimeout > 0 {
+		var end time.Time
+		if !on {
+			end = time.Now().Add(server.WriteTimeout)
+		}
+		_ = control.SetWriteDeadline(end)
+	}
+}
+
 // answer ends the request. The WebSocket already has the update.
 func (p *postedAction) answer() {
 	switch {
-	case p.fault == http.ErrAbortHandler:
-		panic(p.fault)
-	case p.fault != nil:
-		http.Error(p.w, p.fault.Error(), http.StatusInternalServerError)
-	case !p.outcome.redirected:
-		p.w.WriteHeader(http.StatusNoContent)
+	case p.end.fault == http.ErrAbortHandler:
+		panic(p.end.fault)
+	case p.end.fault != nil:
+		http.Error(p.w, p.end.fault.Error(), http.StatusInternalServerError)
+		return
+	case p.answered:
+		return
 	}
+	maps.Copy(p.w.Header(), p.end.header) // of the first run, if this one is a second request
+	if p.end.header["Location"] != nil {
+		p.w.WriteHeader(http.StatusSeeOther)
+		return
+	}
+	if p.end.success {
+		p.w.Header().Set(doneHeader, "1")
+	}
+	p.w.WriteHeader(http.StatusNoContent)
 }
 
 // posted runs an action that came over HTTP. It returns false when the connection must end.
@@ -89,14 +140,27 @@ func (s *socket) posted(p *postedAction) (goOn bool) {
 		p.notRun = true
 		return true
 	}
+	n := p.turn.msg.N
+	if i := slices.IndexFunc(s.posts, func(e postedEnd) bool { return e.n == n }); i >= 0 {
+		p.end = s.posts[i]
+		removeKeptUploads(p.uploads, false)
+		return true
+	}
 	defer func() {
-		if p.fault != nil {
+		if p.end.fault != nil {
 			s.page.forget()
 		}
+		p.end.n, p.end.header = n, http.Header{}
+		for _, name := range []string{"Set-Cookie", "Location"} {
+			if values := p.w.Header()[name]; values != nil {
+				p.end.header[name] = values
+			}
+		}
+		s.posts = append(s.posts[max(0, len(s.posts)+1-keptEnds):], p.end)
 	}()
 	defer func() {
 		if r := recover(); r != nil { // http.ErrAbortHandler, which is for net/http
-			p.fault, goOn = http.ErrAbortHandler, true
+			p.end.fault, goOn = http.ErrAbortHandler, true
 		}
 	}()
 
@@ -104,28 +168,53 @@ func (s *socket) posted(p *postedAction) (goOn bool) {
 	page.request, page.opened, page.w, page.uploads = p.request, p.opened, p.w, p.uploads
 	s.page.uploads = showPosted(s.page.uploads, s.uploadRegistry, p.uploads)
 	goOn = true
-	p.fault = calledInRequest("message", func() error {
+	p.end.fault = calledInRequest("message", func() error {
 		p.outcome = page.run(p.turn)
+		p.end.success = p.outcome.reply.Success
 		s.keepFiles(p)
-		if !p.outcome.redirected { // else the redirect is the answer
+		switch {
+		case p.outcome.redirected: // this is the answer
+			p.answered = true
+			// The old page stays open if the address is a download. The flash is in the cookie.
+			s.connSt.clearAllFlash()
+			page.start(p.turn, &p.outcome)
+		case s.connection.IsClosed():
+			p.answered = true
+			p.waits(false)
+			s.answerWithoutSocket(p, page)
+		default:
 			goOn = page.show(p.turn, &p.outcome)
-			return nil
 		}
-		// The old page stays open if the address is a download. The flash is in the cookie.
-		s.connSt.clearAllFlash()
-		page.start(p.turn, &p.outcome)
 		return nil
 	})
 	return goOn
 }
 
-// keepFiles keeps the files that core made for the action until the connection closes,
-// because the page can still need them. A refused action got none.
+// answerWithoutSocket puts the update into the answer over HTTP, because the browser lost the
+// WebSocket while the method worked. Its Async does not start, as after each closed connection.
+func (s *socket) answerWithoutSocket(p *postedAction, page livePage) {
+	page.conn = nil
+	p.turn.msg.N = 0
+	p.outcome.async, p.outcome.streams = nil, nil
+	s.h.answerUpdate(&page, p.turn, &p.outcome)
+}
+
+// keepFiles keeps the files that core made for the action, because the page and the work of
+// the action can still need them. They go with the connection, or when the page shows the
+// files of a later request and the work ended. A refused action got no files.
 func (s *socket) keepFiles(p *postedAction) {
+	s.folders = slices.DeleteFunc(s.folders, func(f *uploadFolder) bool {
+		if f.works.Load() > 0 {
+			return false
+		}
+		removeUploadFolder(f.files, f.name)
+		return true
+	})
 	if refused := (*actionRefusedError)(nil); errors.As(p.outcome.err, &refused) {
 		removeKeptUploads(p.uploads, false)
 	} else if p.outcome.err != errNoAction && hasOwnFiles(p.uploads) {
 		p.folder.kept = true
+		p.folder.workOf(&p.outcome)
 		s.folders = append(s.folders, p.folder)
 	}
 }
@@ -134,7 +223,27 @@ func (s *socket) keepFiles(p *postedAction) {
 type uploadFolder struct {
 	files uploadTempFileManager
 	name  string
-	kept  bool // a connection removes it
+	kept  bool         // a connection removes it
+	works atomic.Int32 // the Async and the Stream of the action that still run
+}
+
+// workOf counts the work that an action asked for, until it ends.
+func (f *uploadFolder) workOf(res *outcome) {
+	f.works.Store(int32(len(res.async) + len(res.streams)))
+	for i := range res.async {
+		apply := res.async[i].apply
+		res.async[i].apply = func(state, result any, err error) (any, error) {
+			defer f.works.Add(-1)
+			return apply(state, result, err)
+		}
+	}
+	for i := range res.streams {
+		run := res.streams[i].run
+		res.streams[i].run = func(ctx context.Context, emit func(any)) error {
+			defer f.works.Add(-1)
+			return run(ctx, emit)
+		}
+	}
 }
 
 func (f *uploadFolder) endOfRequest() {

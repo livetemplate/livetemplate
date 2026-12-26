@@ -178,7 +178,7 @@ func TestPageToken(t *testing.T) {
 	const query = "/a?q=a%2Fb&q=c&x=1+2&;=&lvt-pages=1"
 	for _, address := range []string{
 		query + "&lvt-page=" + name, "/a?lvt-page=" + name + "&" + strings.TrimPrefix(query, "/a?"),
-		"/a?q=a%2Fb&lvt-page=" + name + "&q=c&x=1+2&;=&lvt-pages=1&lvt-page=again",
+		"/a?lvt-page=old&q=a%2Fb&q=c&lvt-page=" + name + "&x=1+2&;=&lvt-pages=1",
 	} {
 		_, body := page.do(t, http.MethodGet, address, nil, asJSON)
 		if !regexp.MustCompile(`"page":"` + name + `\.[A-Za-z0-9_-]{22}"`).MatchString(body) {

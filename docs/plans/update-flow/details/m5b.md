@@ -6,7 +6,7 @@ The transport is the way of a message: WebSocket or HTTP. A push is an update th
 
 ## State
 
-Done: the audits, the answers of the owner (2026-12-25), and the code and the speed of Phase A. The audit of Phase B is also done: two audits, and one agent that tried to refute them. The code and the docs of Phase B are done too. The audit, the code and the speed of Phase C are done, and also the speed of step 7. `/simplify` read the diff from step 7 on. The code of Phase D is done on the branch `m5b-page`. Next: `/simplify` for Phase A and for steps 1 to 6 of Phase B, and the speed of Phase D. Then Phase E.
+Done: the audits, the answers of the owner (2026-12-25), and the code and the speed of Phase A. The audit of Phase B is also done: two audits, and one agent that tried to refute them. The code and the docs of Phase B are done too. The audit, the code and the speed of Phase C are done, and also the speed of step 7. `/simplify` read the diff from step 7 on. The code of Phase D is done on the branch `m5b-page`, and also the repairs after an attack on it. Next: `/simplify` for Phase A and for steps 1 to 6 of Phase B, and the speed of Phase D. Then Phase E.
 
 All of M5a and `ctx.ResetField` of M4b are on this branch of core. The security repairs of uploads came in three merges on 2026-12-26. The first one had only a part of them. The second one brought the next eight commits, and the third one the last two. The owner approved the plans of M5c, M5d and M5f on 2026-12-26. They change decisions 8, 10 and 13 to 15 here, and Phases D and E. The work in the client needs a branch of the client that has M5a and M4b.
 
@@ -235,11 +235,18 @@ The owner's rule of 2026-12-25: a decision must be good for every customer of Li
       - If the page is gone after the body, core loads the stored fields and runs `Mount`. The action then runs as an HTTP action without a page
     - If the queue is full, the request waits. If the WebSocket closes during the wait, the action runs as an HTTP action without a page. If the app ended the connection, for example at a sign-out, the action does not run, and the browser gets the status 503. If the action already runs, the request waits for its end, because the method can write a cookie
       - alternative: an error also if the WebSocket closes, as this plan said before | because: the server already has the file, and the user would have to send it again
+    - A closed connection also stops the wait if the loop is busy or `OnDisconnect` runs. If it closes while the method runs, HTTP answers with status 200 and the update | because: the new connection of the page does not have the errors of the method
+    - While the action waits, the time limits of the `http.Server` do not count. After it, the answer has the full `WriteTimeout`
+    - The connection keeps the numbers and the ends of its last 32 posted actions. A second request with the same number runs nothing, and gets the answer of the first one | because: Chrome repeats a POST by itself if a connection closes without an answer
+    - The status 204 has the header `X-Lvt-Done: 1` if the method worked. If the WebSocket is lost before the update arrives, the client ends the form with success. Without the header, the form opens and keeps its text
+    - The client infers no order from a 204 | because: it comes over a different connection than the update, and can be first. The end of a posted action says nothing about other actions, and only a closed WebSocket ends it without an answer
+    - If the update is not there at the 204, the client sends a ping. After 5 seconds without a message, it connects again
     - In the turn, the page gets no own Publish and no own tab sync. An action over HTTP without a page still sends both to all tabs, because its own tab learns the new value only from them
     - The update shows the files of this request. A refused file stays at its field until the next choice, as over the WebSocket
     - The progress goes only to the tab of the request. Without a page, it goes to all tabs of the session, as today. If a queue is full, core drops the message | because: today it goes to all tabs of the session, and a full queue closes a tab
     - This changes decision 5 of [M4b](m4b.md): an action with files has a number, if a WebSocket is open
-    - The files of its form follow [the rule of M5f](m5.md#m5f-files-over-http). Their folder lives until the WebSocket closes, or until the request ends if there is no WebSocket
+    - The files of its form follow [the rule of M5f](m5.md#m5f-files-over-http). If there is no WebSocket, their folder goes at the end of the request. Else it goes with the next posted action of the page, or when the WebSocket closes. While an `Async` or a `Stream` of the action runs, the folder stays
+      - because: the page shows only the files of the last posted action. If all folders stay, one visitor can fill the disk
     - With several servers, the request can reach a server without the page. The action then runs on the stored fields. The message for the tab sync also names the page and its changed fields, so the open tab takes exactly these
       - because: otherwise the tab does not know the new value. If the user then empties the field, core sees no change and keeps the value of the upload
       - alternative: a known gap | because: with two servers and no fixed server for each browser, about half of the uploads reach the wrong one
@@ -523,10 +530,14 @@ Criteria:
 - [x] `TestEachCause`, action over HTTP beside a WebSocket: the page has no old errors, and gets no own Publish and no own tab sync. A click after it keeps both changes. A new line has the same action without a number, and it stays as today.
 - [x] `TestClickDuringUpload` (new), with and without a WebSocket and with `-race`: while a body or `OnUpload` waits, an action of the same page gets its answer. Then the action with the file runs on the data of this click.
 - [x] `TestFileActionEnds` (new), with `-race`: the WebSocket closes before the body ends, during the wait and during the method. The method runs one time or never, and each request gets an answer. The same for `Shutdown`, `ctx.Redirect`, a panic and a browser that goes away.
-- [x] `TestPostedFileStays` (new): a file without `Dir` stays until the WebSocket of its page closes, also if a different tab closes first. Without a WebSocket, it goes with the answer. `uploads.md` and the changelog say this.
+- [x] `TestPostedFileStays` (new): a file without `Dir` stays while its page shows it, also if a different tab closes. It goes with the next posted action, also a refused one, and with the WebSocket. An `Async` can still read the file of its action after the next form. Without a WebSocket, the file goes with the answer. `uploads.md` and the changelog say this.
+- [x] `TestPostedTwice` (new): a second request with the same number runs nothing and leaves no file. It gets the same status, also after a redirect, a refusal and a panic.
+- [x] `TestPostedFileWriteTimeout` (new): with a `WriteTimeout` of 0.3 seconds, a file that waits 0.6 seconds gets its 204. The next request on this connection also works.
+- [x] `TestPostedFormReadBefore` (new): middleware reads the form, and then closes the body or takes it away. The action runs.
+- [x] `TestFileAfterLinkWithToken` (new): with an old `lvt-page` in the address of a link, core uses the one of the page, which is the last.
 - [x] `TestFileOnAnotherServer` (new), with two handlers, one store and one broadcaster: the action works, and the HTML shows its result. The open tab knows the value, so a click can empty it. A tab with a different id does not get a field without `sync`.
 - [x] `TestPageOfAnotherUser` (new): a different user in the same session group who sends the name and the id gets nothing of the page. A link from `/a` to `/b` on the same handler gives `/b` no data of `/a`.
-- [x] Client tests in `tests/page-token.test.ts` (new): a 204 before and after its update, a WebSocket that closes between the two, and a refused file. The form opens each time. After a link, the name is the new one and the id is gone. After a redirect of the JSON GET, `lvt-page` is not in the address bar. A request to a different origin does not have the headers.
+- [x] Client tests in `tests/page-token.test.ts` (new): a 204 before and after its update, a WebSocket that closes between the two, and a refused file. The form opens each time. If the socket closes and the action worked, the form ends with success. A socket that brings nothing for 5 seconds after the 204 is replaced, and one that brings a pong stays. After a link, the name is the new one and the id is gone. After a redirect of the JSON GET, `lvt-page` is not in the address bar. A request to a different origin does not have the headers.
 - [x] Client 0.39.8 with this core, and this client with core v0.39.12: a click, an upload, a link, a break and a reload work as with the released pair. `TestPageIDInChrome` in `e2e/inspect` (new) ran with each of the four pairs. With core v0.39.12, the test had one other expected value: that core keeps the stored fields of one path only.
 - [x] In Chrome (`TestPageIDInChrome`): the first connection after a page load has `IsNewConnect`, also with a stored field. After the network stops for 5 seconds, the new connection has `IsReconnect`. A reload has `IsInitialMount` and then `IsNewConnect`.
 - [ ] `TestE2E_IsReconnect_ReflectsStateRestoration` of lvt expects the new meaning. The comments in `context.go` and four pages of `docs/references/` say it too. This is done in core. The change of the test passed in Chrome, and waits for a branch of lvt.
@@ -537,6 +548,8 @@ What the work taught:
 - The template must also show the files of an action that came over HTTP. They are not in the upload registry of the WebSocket. So `showPosted` gives them to the template until the user chooses new ones (`TestPostedFileOnThePage`).
 - After a panic with `http.ErrAbortHandler`, the page can be changed in part. So the next update has the full page.
 - An action over HTTP that redirects to a different origin now needs its permission for `X-Lvt-Page`, because `fetch` sends the header again. Before, a target with permission for credentials was sufficient.
+- An attack found 15 faults in the code of this phase. Seven of them, and the folders without a limit, are repaired here, each with a test that failed before. Two are in "Known gaps". The other six come from the approved decisions 13 and 16, and the changelog now says what an app must change.
+- The `Context` of an action still had its HTTP response after the request ended. So an `Async` could write a cookie that nobody gets. Now it gets `ErrNoHTTPContext`, as after a click over a WebSocket.
 - `net/http` sees that a browser goes away only after the end of the body. The parser of a form stops before it. So core now reads the end first. Without it, the action also ran for a browser that was gone, in 1 of 10 tries of `TestFileActionEnds`.
 
 ### Phase E: one copy for each tab
@@ -604,6 +617,9 @@ What the work taught:
 - With two servers, an action with files can reach the server that does not have the page. It then does not see the fields without a tag. Without a broadcaster, the open tab also does not learn the new value. Without a WebSocket, a tab that changes the server gets a full page.
 - A tab with client 0.39.8 sends no name and no number. Until its next reload, an upload beside its WebSocket and a fixed address work as before Phase D.
 - If the app is on a different origin than its page, the client does not send the two headers. An upload then works as today | because: a new header needs a permission (CORS) that the app did not give. The name in an address needs no permission.
+- If Chrome repeats a POST after the page connected again, the action runs again, because the numbers are on the old connection. The way to this needs a server that closes the connection in the middle of an action. `TestNoSecondRun` of Phase E decides if the page must keep the numbers.
+- A form with a file reads the store one time more, for the changes that came with other requests while its body arrived. Phase E changes this code, and can leave the read out if the body was there at once.
+- An action with a file that redirects with status 307 or 308 to a page of the same app posts the form there again, as in v0.39.12. The second request now has the name of the first page. Use 303.
 - An action over HTTP while the client connects again can save after the new WebSocket read the store. The tab then shows the old value until the next change.
 - A direct upload with a fixed WebSocket address fails if the WebSocket closes before the end of the upload. This is as today, and the user sends the file again. The name does not help, because two handlers behind `http.StripPrefix` can have equal names.
 
@@ -657,8 +673,8 @@ Status over HTTP. The client reads a body only with a status of 2xx:
 
 | What occurs | With JavaScript | Without JavaScript |
 |---|---|---|
-| The action worked | 200, or 204 if the WebSocket has the answer | 303 to the same page |
-| An error of the method, an unknown action, a refusal of the guard | 200, `success: false` | 200, the page with the error |
+| The action worked | 200, or 204 with `X-Lvt-Done: 1` if the WebSocket has the answer | 303 to the same page |
+| An error of the method, an unknown action, a refusal of the guard | 200, `success: false`, or 204 if the WebSocket has the answer | 200, the page with the error |
 | A panic of the method | 200, `success: false` | 500, the page with the error |
 | A redirect, also if the method fails after it | 303 | 303 |
 | The guard refuses the start of an upload, also with `ErrNotFound` or a panic | 200, a refused entry | no such request |

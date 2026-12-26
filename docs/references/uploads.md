@@ -45,12 +45,32 @@ removes it:
 
 | The file came with | Core removes it |
 |---|---|
-| The WebSocket, or a form post of a page with a WebSocket | When the WebSocket of the page closes |
+| The WebSocket | When the WebSocket of the page closes |
+| A form post of a page with a WebSocket | After the next form post of this page, or when the WebSocket closes |
 | A form post of a page without a WebSocket | At the end of the request |
 
 A page can lose its WebSocket at any time, and a server cannot use the folder of a different
 server. So do not store `entry.TempPath` for a later action. Do not give it to a
 goroutine, `ctx.Publish` or `TriggerAction`, because they can run after core removed the file.
+
+An `Async` or a `Stream` of the action can use the file. Core keeps it until this work ends or
+the WebSocket closes. Use `Async` for slow work, because the other clicks of the page wait while
+a method runs:
+
+```go
+func (c *PhotoController) Save(state PhotoState, ctx *livetemplate.Context) (PhotoState, error) {
+    photo := ctx.GetCompletedUploads("photo")[0].TempPath
+    livetemplate.Async(ctx, func(ctx context.Context) (string, error) {
+        return c.makeSmall(ctx, photo) // gives the address of the small picture
+    }, func(state PhotoState, small string, err error) (PhotoState, error) {
+        state.Small = small
+        return state, err
+    })
+    return state, nil
+}
+```
+
+A page without a WebSocket does not run an `Async`. There, do the work in the method.
 
 Core removes the whole folder of the file. If your app writes other files beside
 `entry.TempPath`, move them too.

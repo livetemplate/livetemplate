@@ -18,6 +18,10 @@ const (
 	// its WebSocket is open. It says: answer on my WebSocket.
 	numberHeader = "X-Lvt-N"
 
+	// doneHeader is in the answer to such a POST if the action worked. The client needs it if
+	// it loses the WebSocket with the update. Else the user believes that it failed.
+	doneHeader = "X-Lvt-Done"
+
 	pageRandomSize = 22
 )
 
@@ -118,17 +122,17 @@ func (h *liveHandler) takePageToken(r *http.Request) (_ *http.Request, token pag
 	return r, parsePageToken(text, h.config.Template.name), number
 }
 
-// cutParam takes a parameter out of a query and returns its first value. The other
-// parameters stay as the browser sent them.
+// cutParam takes a parameter out of a query and returns its last value, because the client
+// adds its own at the end. A link can have an old one. The other parameters stay as the
+// browser sent them.
 func cutParam(query, name string) (rest, value string) {
 	var kept []string
-	found := false
 	for part := range strings.SplitSeq(query, "&") {
 		v, ok := strings.CutPrefix(part, name+"=")
-		if !ok {
+		if ok {
+			value = v
+		} else {
 			kept = append(kept, part)
-		} else if !found {
-			value, found = v, true
 		}
 	}
 	return strings.Join(kept, "&"), value

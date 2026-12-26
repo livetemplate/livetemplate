@@ -385,7 +385,13 @@ func (c *Context) didRedirect() bool {
 // SetCookie, DeleteCookie, GetCookie and Redirect work; elsewhere they return
 // ErrNoHTTPContext.
 func (c *Context) IsHTTP() bool {
-	return c.w != nil && c.r != nil
+	return c.canWrite() && c.r != nil
+}
+
+// canWrite reports whether the HTTP response is still open. It is not in the result of an
+// Async or a Stream, which can use the Context of its action.
+func (c *Context) canWrite() bool {
+	return c.w != nil && (c.shared == nil || !c.shared.ended.Load())
 }
 
 // Request returns the HTTP request of an action that arrived as an HTTP POST,
@@ -400,7 +406,7 @@ func (c *Context) Request() *http.Request {
 // SetCookie sets an HTTP cookie on the response.
 // Returns ErrNoHTTPContext where IsHTTP is false, as on the WebSocket.
 func (c *Context) SetCookie(cookie *http.Cookie) error {
-	if c.w == nil {
+	if !c.canWrite() {
 		return ErrNoHTTPContext
 	}
 	http.SetCookie(c.w, cookie)
@@ -410,7 +416,7 @@ func (c *Context) SetCookie(cookie *http.Cookie) error {
 // DeleteCookie removes an HTTP cookie by setting MaxAge to -1.
 // Returns ErrNoHTTPContext where IsHTTP is false, as on the WebSocket.
 func (c *Context) DeleteCookie(name string) error {
-	if c.w == nil {
+	if !c.canWrite() {
 		return ErrNoHTTPContext
 	}
 	http.SetCookie(c.w, &http.Cookie{
@@ -454,7 +460,7 @@ func (c *Context) GetCookie(name string) (*http.Cookie, error) {
 // Returns ErrInvalidRedirectURL if the target carries a scheme or host, or is a
 // protocol-relative URL (open-redirect guards — see isValidRedirectURL).
 func (c *Context) Redirect(url string, code int) error {
-	if c.w == nil || c.r == nil {
+	if !c.IsHTTP() {
 		return ErrNoHTTPContext
 	}
 	if code < 300 || code >= 400 {

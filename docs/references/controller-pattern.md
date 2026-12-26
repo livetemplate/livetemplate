@@ -157,8 +157,7 @@ func (c *TodoController) Mount(state TodoState, ctx *livetemplate.Context) (Todo
 ```go
 func (c *ChatController) OnConnect(state ChatState, ctx *livetemplate.Context) (ChatState, error) {
     if ctx.IsReconnect() {
-        // Network blipped — re-announce presence, skip re-fetches the prior
-        // connection already completed.
+        // The network was gone for a moment.
         state.SystemMessages = append(state.SystemMessages, "[reconnected]")
     }
     return state, nil
@@ -231,7 +230,12 @@ func (c *TodoController) OnConnect(state TodoState, ctx *livetemplate.Context) (
 | Opens or reloads a page, or follows a link to a different path | `IsInitialMount` | `IsNewConnect` |
 | Gets the network back | does not run | `IsReconnect` |
 
-Stored fields do not count: a reload has `IsNewConnect` also if the session has `lvt:"persist"` fields. A page without a WebSocket asks for its data with a second request. In `Mount`, this request has `IsNewConnect` too.
+Stored fields do not count: a reload has `IsNewConnect` also if the session has `lvt:"persist"` fields. And a page that connects again after a restart of the server has `IsReconnect`, also if the store lost its fields. So do not use these helpers to decide about data:
+
+- Load a field without `lvt:"persist"` in `Mount` without a condition.
+- Set the default of a stored field only if the field is empty: `if state.Theme == "" { state.Theme = "light" }`.
+
+A page without a WebSocket asks for its data with a second request. In `Mount`, this request has `IsNewConnect` too.
 
 A page with client v0.39.8 or older does not say that it had a connection. For it, `IsReconnect` is true if the session has stored fields for the page.
 

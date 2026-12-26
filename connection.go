@@ -52,7 +52,8 @@ type socket struct {
 	connSt         *connState
 	page           *Page
 	uploadRegistry uploadRegistry
-	folders        []*uploadFolder // of the actions that came over HTTP, see postedAction
+	folders        []*uploadFolder // of the actions that came over HTTP, see keepFiles
+	posts          []postedEnd     // of the last actions that came over HTTP, see postedEnd
 	live           livePage
 	limit          *messageLimit      // nil without a limit
 	messages       chan wsReadMessage // from read to loop
@@ -153,6 +154,10 @@ func (s *socket) atClose(f func()) { s.undo = append(s.undo, f) }
 // close undoes the steps of open that ran. Each step is a defer, so a panic in
 // one of them does not stop the others.
 func (s *socket) close() {
+	if s.connection != nil {
+		// First, because OnDisconnect can be slow, and an action over HTTP can wait for the loop.
+		s.connection.Stop()
+	}
 	for _, f := range s.undo {
 		defer f()
 	}
@@ -545,6 +550,9 @@ func (s *socket) read() {
 		_, data, err := s.conn.ReadMessage()
 		if err == nil && s.ping(data) {
 			continue
+		}
+		if err != nil {
+			s.connection.Stop() // the loop can be busy, and only this goroutine knows it
 		}
 		m := wsReadMessage{data: data, err: err, at: time.Now(), held: held}
 		s.pass(m)

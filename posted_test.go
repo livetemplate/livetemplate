@@ -111,6 +111,26 @@ func (c *fileController) SignOut(s fileState, ctx *Context) (fileState, error) {
 	return s, nil
 }
 
+// Later uses the file after the action.
+func (c *fileController) Later(s fileState, ctx *Context) (fileState, error) {
+	path := ctx.GetCompletedUploads("doc")[0].TempPath
+	c.paths <- path
+	Async(ctx, func(context.Context) (string, error) {
+		c.wait("the work")
+		data, err := os.ReadFile(path)
+		return string(data), err
+	}, func(s fileState, text string, err error) (fileState, error) {
+		s.Text = fmt.Sprint(text, err, ctx.SetCookie(&http.Cookie{Name: "late", Value: "1"}))
+		return s, nil
+	})
+	return s, nil
+}
+
+// Refused gets the files and gives a field error.
+func (c *fileController) Refused(s fileState, _ *Context) (fileState, error) {
+	return s, FieldError{Field: "note", Message: "is wrong"}
+}
+
 func (c *fileController) OnUpload(p *UploadPart, _ *Context) error {
 	if p.Filename == "slow.txt" {
 		c.wait("OnUpload")
@@ -337,7 +357,7 @@ func TestClickDuringUpload(t *testing.T) {
 				var ws *tab
 				number := 0
 				if hasSocket {
-					ws, number = p.connect(t, "/"), 9
+					ws, number = p.connect(t, "/"), 100
 				}
 				click := func(note string) {
 					t.Helper()
@@ -374,6 +394,7 @@ func TestClickDuringUpload(t *testing.T) {
 					close(body.wait)
 
 					got := receive(t, "the answer", done)
+					number++ // the server takes each number one time
 					update := got.body
 					if hasSocket {
 						wantStatus(t, waitsIn, got, http.StatusNoContent)
@@ -419,6 +440,13 @@ func TestFileActionEnds(t *testing.T) {
 			time.Sleep(5 * time.Millisecond)
 		}
 		t.Fatal("the connection does not close")
+	}
+	// closes waits until the reader of the server sees that the browser closed the WebSocket.
+	closes := func(t *testing.T, w *world) {
+		t.Helper()
+		conn := w.h.(*liveHandler).registry.GetByGroup("g1")[0]
+		_ = w.ws.ws.Close()
+		<-conn.Done()
 	}
 	runs := func(t *testing.T, w *world, want int32) {
 		t.Helper()
@@ -476,10 +504,11 @@ func TestFileActionEnds(t *testing.T) {
 		close(w.body.wait)
 		post(w, t.Context())
 		receive(t, "the method", w.c.inside)
-		_ = w.ws.ws.Close()
-		time.Sleep(20 * time.Millisecond)
+		closes(t, w)
 		w.c.release <- struct{}{}
-		wantStatus(t, "the file", receive(t, "the answer", w.done), http.StatusNoContent)
+		got := receive(t, "the answer", w.done)
+		wantStatus(t, "the file", got, http.StatusOK)
+		wantIn(t, "the answer", got.body, "-file", "a.txt after", `"success":true`)
 		runs(t, w, 1)
 		wantIn(t, "the store", w.html(t), "-file")
 	})
@@ -519,12 +548,14 @@ func TestFileActionEnds(t *testing.T) {
 				case "before the body ends":
 					close(w.body.wait)
 				case "during the method":
-					want = http.StatusNoContent
-					w.c.release <- struct{}{}
+					w.c.release <- struct{}{} // the browser answers the close message at once, so mostly it has no WebSocket now
 				default:
 					w.c.release <- struct{}{}
 				}
-				wantStatus(t, "the file", receive(t, "the answer", w.done), want)
+				got := receive(t, "the answer", w.done)
+				if got.status != want && (got.status != http.StatusNoContent || when != "during the method") {
+					t.Errorf("the file: status %d: %s", got.status, got.body)
+				}
 				if err := receive(t, "the end of Shutdown", down); err != nil {
 					t.Error(err)
 				}
@@ -655,24 +686,156 @@ func TestPostedFileStays(t *testing.T) {
 
 			p.saveFile("save", 1)
 			first := receive(t, "the path", s.c.paths)
-			p.saveFile("save", 2)
-			second := receive(t, "the path", s.c.paths)
 			other.saveFile("save", 1)
 			third := receive(t, "the path", s.c.paths)
 			_ = otherWS.ws.Close()
 			gone(third)
-			if !exists(first) || !exists(second) {
-				t.Error("a file goes while its page is open")
+			if !exists(first) {
+				t.Error("a file goes while its page shows it")
 			}
-			_ = ws.ws.Close()
+			// A page shows the files of the last request, so an older one goes. Without this,
+			// one visitor can fill the disk.
+			p.saveFile("save", 2)
+			second := receive(t, "the path", s.c.paths)
 			gone(first)
+			p.saveFile("refused", 3)
 			gone(second)
-			if exists(filepath.Dir(first)) {
+			if exists(filepath.Dir(first)) || exists(filepath.Dir(second)) {
+				t.Error("a folder stays")
+			}
+
+			// An Async of the action still needs its file.
+			p.saveFile("later", 4)
+			fourth := receive(t, "the path", s.c.paths)
+			receive(t, "the work", s.c.inside)
+			p.saveFile("save", 5)
+			fifth := receive(t, "the path", s.c.paths)
+			for ws.update(t)["answers"] != float64(5) {
+				continue
+			}
+			s.c.release <- struct{}{}
+			update := asText(ws.update(t))
+			wantIn(t, "the result", update, "xxxxx", ErrNoHTTPContext.Error())
+			p.saveFile("save", 6)
+			gone(fourth)
+			gone(fifth)
+			sixth := receive(t, "the path", s.c.paths)
+			_ = ws.ws.Close()
+			gone(sixth)
+			if exists(filepath.Dir(sixth)) {
 				t.Error("the folder stays")
 			}
 
 			wantStatus(t, "without a WebSocket", p.saveFile("save", 0), http.StatusOK)
 			gone(receive(t, "the path", s.c.paths))
+		})
+	}
+}
+
+// If a server closes a connection without an answer, Chrome sends the request again. The
+// action must not run again, and the second request gets the answer of the first one.
+func TestPostedTwice(t *testing.T) {
+	s := newFileServer(t)
+	p, ws := s.open(t)
+	files := func() int {
+		found, _ := filepath.Glob(filepath.Join(".uploads", "*", "*"))
+		return len(found)
+	}
+	for n, action := range []string{1: "save", 2: "leave", 3: "refused", 4: "boom", 5: "abort"} {
+		if n == 0 {
+			continue
+		}
+		t.Run(action, func(t *testing.T) {
+			first := p.saveFile(action, n)
+			runs, kept := s.c.runs.Load(), files()
+			second := p.saveFile(action, n)
+			if first.status != second.status || first.header.Get("Location") != second.header.Get("Location") ||
+				first.header.Get(doneHeader) != second.header.Get(doneHeader) {
+				t.Errorf("the second answer is %v, want %v", second, first)
+			}
+			if got := s.c.runs.Load(); got != runs {
+				t.Errorf("the method ran %d times, want %d", got, runs)
+			}
+			for range 200 {
+				if files() == kept {
+					return
+				}
+				time.Sleep(5 * time.Millisecond)
+			}
+			t.Errorf("%d files, want %d", files(), kept)
+		})
+	}
+	if done := p.saveFile("save", 6).header.Get(doneHeader); done != "1" {
+		t.Errorf("the header for an action that worked is %q", done)
+	}
+	if done := p.saveFile("refused", 7).header.Get(doneHeader); done != "" {
+		t.Errorf("the header for a refused action is %q", done)
+	}
+	ws.do(t, "setNote", "note", "alive") // also after a panic and a redirect
+}
+
+// A copied link can have the token of another page. The client adds its own at the end.
+func TestFileAfterLinkWithToken(t *testing.T) {
+	s := newFileServer(t)
+	address := "/?" + pageParam + "=AAAAAAAAAAAAAAAAAAAAAA.BBBBBBBBBBBBBBBBBBBBBB"
+	p := loadPageOf(t, s.Server, address, "g1")
+	ws := p.connect(t, address)
+	wantStatus(t, "the file", p.saveFile("save", 1), http.StatusNoContent)
+	wantIn(t, "the update", asText(ws.update(t)), "a.txt after")
+}
+
+// The WriteTimeout of a server is for the answer, not for the wait in the queue.
+func TestPostedFileWriteTimeout(t *testing.T) {
+	c := newFileController()
+	t.Chdir(t.TempDir())
+	h, err := New("page", WithParseText(filePage), WithDevMode(true), WithAuthenticator(headerGroupAuth{}),
+		WithUpload("doc", UploadConfig{MaxFileSize: 100_000}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewUnstartedServer(h.Handle(c, AsState(&fileState{})))
+	srv.Config.WriteTimeout, srv.Config.ReadTimeout = 300*time.Millisecond, 300*time.Millisecond
+	srv.Start()
+	defer srv.Close()
+	p := loadPageOf(t, srv, "/", "g1")
+	ws := p.connect(t, "/")
+
+	ws.send(t, "signOut", nil)
+	receive(t, "the busy method", c.inside)
+	done := make(chan answered, 1)
+	go func() { done <- p.saveFile("save", 2) }()
+	time.Sleep(600 * time.Millisecond)
+	c.release <- struct{}{}
+	wantStatus(t, "the file", receive(t, "the answer", done), http.StatusNoContent)
+	if n := c.runs.Load(); n != 1 {
+		t.Errorf("the method ran %d times", n)
+	}
+	time.Sleep(400 * time.Millisecond) // an old limit must not end the next request
+	wantStatus(t, "the next file", p.saveFile("save", 3), http.StatusNoContent)
+}
+
+// Middleware can read the form, for example for a CSRF token. Then the body is closed or nil.
+func TestPostedFormReadBefore(t *testing.T) {
+	for name, after := range map[string]func(*http.Request){
+		"closed": func(r *http.Request) { _ = r.Body.Close() },
+		"nil":    func(r *http.Request) { r.Body = nil },
+		"empty":  func(r *http.Request) { r.Body = http.NoBody },
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newFileServer(t)
+			inner := s.Config.Handler
+			s.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method == http.MethodPost {
+					if err := r.ParseMultipartForm(1 << 20); err != nil {
+						t.Error(err)
+					}
+					after(r)
+				}
+				inner.ServeHTTP(w, r)
+			})
+			p, ws := s.open(t)
+			wantStatus(t, "the file", p.saveFile("save", 1), http.StatusNoContent)
+			wantIn(t, "the update", asText(ws.update(t)), "a.txt after")
 		})
 	}
 }
