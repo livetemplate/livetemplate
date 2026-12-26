@@ -334,8 +334,12 @@ func (p *livePage) fail(t *turn, res *outcome) {
 	}
 	if does.errorShown {
 		err := res.err
+		var missing *DispatchError
 		if m := findFieldErrorMap(err); len(m) > 0 {
 			err = m
+		} else if errors.As(err, &missing) { // of DispatchWithState, and its text names a type
+			slog.Warn("DispatchWithState found no method", t.attrs(slog.Any("error", err))...)
+			err = errNoAction
 		}
 		errs := actionErrors(err)
 		for field, text := range t.errs {

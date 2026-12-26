@@ -921,8 +921,9 @@ func (c *Context) fieldResets() *fieldResets {
 //
 // The names go out with the update of the action, also if the action returns an
 // error. So call ResetField after the save: a failed save must not remove the text
-// of the user. After an error of a stream event there is no update, and the names go away. Each tab that runs the action resets its own fields. If more fields
-// have the name, all of them reset. For one row of a list, use an id.
+// of the user. After an error of a stream event there is no update, and the names go
+// away. Each tab that runs the action resets its own fields. If more fields have the
+// name, all of them reset. For one row of a list, use an id.
 //
 // Call it in the action, or in the apply function of Async or Stream with the ctx
 // of the method that started it. A call in a goroutine is not safe. A call in Mount

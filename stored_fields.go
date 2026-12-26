@@ -6,7 +6,6 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
-	"errors"
 	"hash/maphash"
 	"log/slog"
 	"maps"
@@ -15,7 +14,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/livetemplate/livetemplate/internal/jsonutil"
@@ -64,6 +62,9 @@ const (
 
 	// maxSwaps is how often a save tries again because other tabs changed the page first.
 	maxSwaps = 100
+
+	// maxSaveWait is how long a save waits for the one before it in the same session group.
+	maxSaveWait = 5 * time.Second
 )
 
 // pageID names the stored fields of a path. Handlers can share a store and a session, so
@@ -86,7 +87,7 @@ func hashName(name string, size int) string {
 // storedPage has the stored fields of one path.
 type storedPage struct {
 	id     string // "" for a value without a path
-	stamp  uint64 // new when a field changes, never 0 in the store
+	stamp  uint64 // larger when a field changes, never 0 in the store
 	loaded bool   // a page load made it, and not a WebSocket or a post
 	unread bool   // the store has the fields, and did not give them yet
 	fields []byte // a JSON object, or nil if a limit removed them
@@ -320,7 +321,11 @@ func (v *storedValue) put(page storedPage, now time.Time) {
 	v.storedPage, v.none, v.used = page, false, now.Unix()
 }
 
-func newStamp() uint64 { return rand.Uint64() | 1 }
+// newStamp gives a stamp that is larger than old. The time in it makes it larger than the ones
+// of a session that ended, and the random part differs if two servers make one at one moment.
+func newStamp(old uint64) uint64 {
+	return max(uint64(time.Now().UnixMilli())<<20, old+1<<20)&^(1<<20-1) | rand.Uint64N(1<<20) | 1
+}
 
 // joinFields makes the JSON of a storedPage. The first ones have an order, so that equal
 // data gives equal bytes.
@@ -388,6 +393,7 @@ type knownFields struct {
 	own    string   // the pageID of its path
 	id     string   // the page in the store that it uses, "" if it has no path
 	loaded bool     // it is a page load
+	broken bool     // nobody can read the fields in the store, so the first save replaces them
 	prints []uint64 // a hash of each field as the tab last loaded or saved it, or nil
 
 	// The rest is what the store had at that time. If the page there still has this stamp,
@@ -451,19 +457,12 @@ func (k *knownFields) limitKept() {
 	}
 }
 
-// findPage looks for the page of a tab that had none. It can have fields in the meantime.
-func (k *knownFields) findPage(v *storedValue) {
-	if k.id == "" && v.id != "" {
-		_, k.id, _ = v.choose(k.own, readByOther)
-	}
-}
-
 // page gives the page as this tab must save it: the fields that it changed, and the others
 // as the store has them.
 func (k *knownFields) page(fields *encodedFields) storedPage {
 	p := storedPage{id: k.id, stamp: k.stamp, loaded: k.loaded || k.marked}
 	if k.stamp == 0 || p.loaded != k.marked || !slices.Equal(k.prints, fields.prints) {
-		p.stamp = newStamp()
+		p.stamp = newStamp(k.stamp)
 	}
 	if len(k.kept) == 0 {
 		p.fields = fields.all()
@@ -540,6 +539,13 @@ func (v *storedValue) choose(own string, by storeReader) (page storedPage, id st
 	return storedPage{}, own, false
 }
 
+// findPage looks for the page of a tab that had none. It can have fields in the meantime.
+func (k *knownFields) findPage(v *storedValue) {
+	if k.id == "" && v.id != "" {
+		_, k.id, _ = v.choose(k.own, readByOther)
+	}
+}
+
 // loadFields makes a state from the stored fields. ok is false if there are none, and then
 // the caller starts with a fresh state. After an error, nobody knows if there are some, and
 // nothing may replace them.
@@ -592,6 +598,7 @@ func (h *liveHandler) loadFields(ctx context.Context, groupID, urlPath string, b
 			slog.String("component", "live_handler"),
 			slog.String("group_id", groupID),
 			slog.Any("error", err))
+		known.broken = true
 		return nil, known, false, nil
 	}
 	if v.id == id && id != "" && (v.loaded || !known.loaded) {
@@ -600,154 +607,20 @@ func (h *liveHandler) loadFields(ctx context.Context, groupID, urlPath string, b
 	return state, known, true, nil
 }
 
-// saveFields writes the stored fields that changed since this tab last loaded or saved
-// them, so that no old value goes over the change of a different tab. It reports whether
-// the store has them. connSt.known then has the new prints.
-func (h *liveHandler) saveFields(ctx context.Context, connSt *connState) bool {
-	if h.persistable == nil {
-		return false
-	}
-	fields, err := h.encodeFields(connSt)
+// freshState makes the state of a page for which loadFields found no fields. If the store has
+// some after all, for example because one read failed, a save then keeps those that the page
+// did not change.
+func (h *liveHandler) freshState(groupID string, known *knownFields) (any, error) {
+	state, err := h.cloneStateTyped()
 	if err != nil {
-		return false
+		logFailed(slog.LevelError, "Failed to clone state", err)
+		return nil, err
 	}
-	defer fields.free()
-	known := &connSt.known
-	changed := known.prints == nil || !slices.Equal(known.prints, fields.prints)
-	if !changed && time.Since(known.used).Abs() < storedIsFresh {
-		return true
-	}
-	if err := h.writeFields(ctx, connSt.groupID, known, fields); err != nil {
-		logFailed(slog.LevelError, "Failed to store persist fields", err,
-			slog.String("group_id", connSt.groupID))
-		return false
-	}
-	return true
-}
-
-// encodeFields encodes the stored fields of the state. The log has an error.
-func (h *liveHandler) encodeFields(connSt *connState) (fields *encodedFields, err error) {
-	err = called("MarshalJSON", func() (err error) {
-		fields, err = h.persistable.EncodePersistFields(connSt.state)
-		return err
-	})
-	logFailed(slog.LevelError, "Failed to extract persist fields", err,
-		slog.String("group_id", connSt.groupID))
-	return fields, err
-}
-
-// writeFields puts the changed fields into the page of the store. Only the store is called
-// under the lock.
-func (h *liveHandler) writeFields(ctx context.Context, groupID string, known *knownFields, fields *encodedFields) (err error) {
-	next, now := *known, time.Now()
-	var page storedPage
-	defer func() {
-		if err == nil {
-			next.saved(page, fields, now)
-			*known = next
-		}
-	}()
-
-	// save puts the fields into a value of the store.
-	var swapErr error
-	save := func(stored any) (v storedValue, taken bool) {
-		v, err := asValue(stored, groupID)
-		if err != nil {
-			v = storedValue{none: true} // no load can read it
-		}
-		next.findPage(&v)
-		var old storedPage
-		if next.id != "" {
-			old, _ = v.find(next.id)
-		}
-		if swapErr != nil && page.stamp != next.stamp && page.stamp == old.stamp {
-			return v, true // the store took the page, and its answer got lost
-		}
-		if old.stamp != next.stamp || old.fields == nil {
-			next.onto(old, fields.info)
-		}
-		page = next.page(fields)
-		v.put(page, now)
-		return v, false
-	}
-
-	if memory, ok := h.config.SessionStore.(*MemorySessionStore); ok {
-		if next.id != "" {
-			page, err = swapFields(ctx, memory.swapPage, groupID, &next, fields, now)
-			return err
-		}
-		memory.change(groupID, func(stored any) storedValue {
-			v, _ := save(stored)
-			return v
-		})
-		return nil
-	}
-
-	defer lockGroup(groupID)()
-	redis, _ := h.config.SessionStore.(*RedisSessionStore)
-	if redis != nil && !redis.plain() {
-		if next.id == "" {
-			stored, err := h.getStored(ctx, groupID, next.own, false)
-			if err != nil {
-				return err
-			}
-			if v, err := asValue(stored, groupID); err == nil {
-				next.findPage(&v)
-			}
-		}
-		if next.id != "" {
-			page, swapErr = swapFields(ctx, redis.swapPage, groupID, &next, fields, now)
-			if swapErr == nil || errors.Is(swapErr, errChangesAllTheTime) {
-				return swapErr
-			}
+	if h.persistable != nil && !known.broken {
+		if fields, err := h.encodeFields(groupID, state); err == nil {
+			known.prints = fields.prints
+			fields.free()
 		}
 	}
-	stored, err := h.getStored(ctx, groupID, next.own, true)
-	if err != nil {
-		return err
-	}
-	v, taken := save(stored)
-	if taken {
-		return nil
-	}
-	if redis == nil || page.id == "" {
-		return h.storeSet(ctx, groupID, v.bytes())
-	}
-	err = called("SessionStore.Set", func() error { return redis.setValue(ctx, groupID, v) })
-	if err == nil && swapErr != nil {
-		redis.workedPlain(swapErr)
-	}
-	return err
-}
-
-// groupLocks has a lock for each session group that is being saved. All handlers use it,
-// because they can share a store. A slow store makes only its own session wait.
-var groupLocks = struct {
-	sync.Mutex
-	groups map[string]*groupLock
-}{groups: map[string]*groupLock{}}
-
-type groupLock struct {
-	sync.Mutex
-	users int
-}
-
-func lockGroup(groupID string) (unlock func()) {
-	groupLocks.Lock()
-	lock := groupLocks.groups[groupID]
-	if lock == nil {
-		lock = &groupLock{}
-		groupLocks.groups[groupID] = lock
-	}
-	lock.users++
-	groupLocks.Unlock()
-	lock.Lock()
-	return func() {
-		lock.Unlock()
-		groupLocks.Lock()
-		defer groupLocks.Unlock()
-		if lock.users--; lock.users == 0 {
-			delete(groupLocks.groups, groupID)
-		}
-	}
+	return state, nil
 }

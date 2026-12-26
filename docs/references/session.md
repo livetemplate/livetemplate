@@ -88,7 +88,9 @@ The rules for what counts:
 - A tab that follows does not pass the change on, so one click makes one update per tab.
 - With several instances, the change travels over the configured `PubSubBroadcaster`. The instances need a shared `SessionStore`, as persist fields already do.
 
-Because each action starts from its own tab's copy of the state, the last write to a field wins. A tab that acts on a field before it took another tab's change writes over that change. A field that the action does not change keeps the value of the other tab. A slow action or an `Async` result makes that window longer.
+Each action starts from the state of its own tab. If two tabs change one field, the store has the value of the save that came last. A slow action or an `Async` saves only when it ends, so it can write over a change that a different tab made in the meantime. A field that the action does not change keeps the value of the other tab.
+
+An action counts as a change only if its tab gets a new value. For example, tab A shows `Filter` "open", and tab B then changes it to "all". If the user chooses "open" in tab A again, nothing changes there, so the store keeps "all". For a field that several tabs change, use `lvt:"persist,sync"`: tab A then also shows "all", and the click changes it.
 
 If the store fails to save a change, the library logs an error and the other tabs keep what they have. They follow again at the next change that is saved.
 
@@ -108,7 +110,7 @@ Each path has its own stored fields. They survive a page refresh (F5) and a WebS
 - A path that the user opens for the first time starts fresh, and `Mount()` runs.
 - Two handlers with one `SessionStore` do not see the fields of each other. For a value that several pages need, such as the name of the user, use your own store or the [authentication](authentication.md).
 
-A session keeps the fields of at most 50 paths. If there are more, the path that was not used for the longest time starts fresh again. This is also true if the older paths together need more than 64 KB. The path that the user has open and the one before it always keep their fields.
+A session keeps the fields of at most 50 paths. If there are more, the path that was not used for the longest time starts fresh again. This is also true if the older paths together need more than 64 KB. The path that the user has open and the one before it always keep their fields. So the value of a session can have the fields of these two paths and 64 KB more.
 
 A WebSocket or a form can have a different address than its page, for example with the option `wsUrl` of the client. It then uses the fields of the page that the browser opened last.
 
@@ -121,7 +123,9 @@ func (c *AccountController) SignOut(_ AccountState, ctx *livetemplate.Context) (
 }
 ```
 
-The library saves the state after each action. So the action must also return a state without the fields of the user. A different tab that is still open has its own state, and its next action stores the fields of its path again. If a value must end with the session, keep it in the login and not in a stored field.
+The library saves the state after each action. So the action must also return a state without the fields of the user. A different tab that is still open has its own state, and its next action stores the fields of its path again.
+
+With a `SessionStore` of your own, a save at the same moment as `Delete` can also bring back the fields of all paths. The save reads the value before `Delete` and writes it after. The two built-in stores do not have this gap. If a value must end with the session, keep it in the login and not in a stored field.
 
 **An app that writes the store itself.** The value can be one JSON object with the fields, such as `{"Filter":"open"}`. The first path that reads it takes it.
 
@@ -318,6 +322,10 @@ type SessionStore interface {
 **`[]byte` contract for selective persistence:** when the framework persists `lvt:"persist"` fields, it always passes `[]byte` (JSON) to `Set()` and requires `Get()` to return that same `[]byte` (or `nil`) unchanged. A custom `SessionStore` that transforms the value on the round-trip — for example, JSON-unmarshalling it into a `map` — breaks persistence: persist fields silently fall back to fresh state on every request (a warning is logged, no error returned). Both built-in stores honor this automatically; see the `SessionStore` doc comment for the full contract. The addresses of Direct uploads are `[]byte` too, with one value for each file. Their `groupID` begins with `lvt-direct-uploads:`.
 
 **The speed of your own store:** a save that changes a persist field calls `Get` and then `Set`, because `Set` cannot say that a different tab changed the value in the meantime. The two built-in stores do both in one call. A type that contains a built-in store also counts as your own store, because the library calls its `Get` and `Set`. With your own store, two servers that save one session at the same moment can lose a change.
+
+Core gives your store only one save of a session group at a time. Saves that wait go together in the next one. If a call gives no answer for 5 seconds, core lets the next save start.
+
+**The size of a value:** the value has the fields of all paths of the session, see [Persistence and Path Navigation](#persistence-and-path-navigation). If `Set` refuses this value two times, core saves only the fields of the path that the user has open. The log then has a warning, and the other paths lose their fields.
 
 ### SingleStoreSetter
 

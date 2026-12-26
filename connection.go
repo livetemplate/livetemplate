@@ -128,7 +128,7 @@ func (s *socket) open(w http.ResponseWriter) bool {
 	if isReconnect {
 		s.connSt.connectKind = ConnectKindReconnect
 	}
-	s.h.takePendingMessages(s.groupID, s.connSt)
+	s.h.takePendingMessages(browserKey{s.groupID, s.userID}, s.connSt)
 	s.live = s.h.livePage(s.connSt, s.uploadRegistry, s.connection, s.r)
 
 	lifecycleCtx, ok := s.mount()
@@ -265,9 +265,8 @@ func (s *socket) loadState() (typedState interface{}, known knownFields, isRecon
 	if ok {
 		return restored, known, true, true
 	}
-	typedState, err = s.h.cloneStateTyped()
+	typedState, err = s.h.freshState(s.groupID, &known)
 	if err != nil {
-		logFailed(slog.LevelError, "Failed to clone state", err)
 		return nil, known, false, false
 	}
 	if s.h.persistable == nil {

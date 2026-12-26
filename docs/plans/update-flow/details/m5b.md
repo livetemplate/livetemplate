@@ -6,9 +6,9 @@ The transport is the way of a message: WebSocket or HTTP. A push is an update th
 
 ## State
 
-Done: the audits, the answers of the owner (2026-12-25), and the code and the speed of Phase A. The audit of Phase B is also done: two audits, and one agent that tried to refute them. The code and the docs of Phase B are done too. The audit, the code and the speed of Phase C are done. Next: `/simplify` for Phases A to C, the speed of step 7 with `heavy --measure`, and the browser tests of docs. Then Phase D.
+Done: the audits, the answers of the owner (2026-12-25), and the code and the speed of Phase A. The audit of Phase B is also done: two audits, and one agent that tried to refute them. The code and the docs of Phase B are done too. The audit, the code and the speed of Phase C are done. Next: `/simplify` for Phases A to C, and the speed of step 7. Then Phase D.
 
-All of M5a, with its last security repairs, and `ctx.ResetField` of M4b are on this branch of core. The owner approved the plans of M5c, M5d and M5f on 2026-12-26. They change decisions 8, 10 and 13 to 15 here, and Phases D and E. The work in the client needs a branch of the client that has M5a and M4b.
+All of M5a and `ctx.ResetField` of M4b are on this branch of core. The security repairs of uploads came in two merges on 2026-12-26. The first one had only a part of them. The second one brought the last eight commits. The owner approved the plans of M5c, M5d and M5f on 2026-12-26. They change decisions 8, 10 and 13 to 15 here, and Phases D and E. The work in the client needs a branch of the client that has M5a and M4b.
 
 | Phase | What | Repos | Lines | Waits for | Status |
 |---|---|---|---|---|---|
@@ -78,7 +78,12 @@ The owner's rule of 2026-12-25: a decision must be good for every customer of Li
    - Without JavaScript, a clicked button arrives as a field without a value. An empty input arrives in the same way. If the form has only one such field, core takes its name for the action. If no method has this name and the template has an input with it, `submit` is the action, and the method gets the input
      - because: today such a form saves nothing, and nobody sees why. With the new error, it can never be sent
      - alternative: `submit` for each such name without a method | because: a button with a wrong name then saves the form
+     - Core compares the name with the names in the template. In a name with an action, such as `item-{{.ID}}`, only the fixed parts count. The control with the longest fixed part decides. If a field and a button fit equally well, the button wins | because: a wrong name of a button must not save the form
+     - Core does not know a field that a `template.HTML` value makes. The changelog says it
+   - A named button that needs no method also gets the error. For example, `<button name="cancel" formnovalidate>` in a dialog does not close it any more. The docs show the correct HTML: no `name`, and `command="close"`
+     - because: core cannot know which button needs no method
    - Core finds out alone that no method has the name. If a method returns `ErrMethodNotFound`, this is an error like any other. Today, core shows nothing for it
+   - If `DispatchWithState` finds no method in the other controller, the user sees the fixed text, and the log has the name of the type
    - After an error, the client asks for more rows when the end of the list comes into view again. If the end stays in view, the client tries again after 1 second, and doubles this time after each error, up to 30 seconds
      - alternative: only when it comes into view again | because: the end of a short list is always in view, so the list then stops for ever
    - In the same release, the autocomplete of lvt sends `keydown_<id>` only for the keys that it uses
@@ -87,6 +92,7 @@ The owner's rule of 2026-12-25: a decision must be good for every customer of Li
      - alternative: only the log, as today | because: "Loading" then ends, and nothing says why
      - The user sees the text of the app's own error, as after a click. The changelog says this
      - A `FieldError`, a `MultiError` and the errors of a library for validation show at their fields, as after a click. The errors stay until the next action or link of this page
+     - The work of an Async that ends with `runtime.Goexit` counts as one with a panic, so "Loading" ends
      - An error of an event of a stream is only in the log | because: the user did not ask for this event
 7. If the template has an error in an update that is no reply, the browser gets an error message without a page. The client fires `lvt:error`.
    - alternative: only the log, as today | because: the app then cannot show that "Loading" does not end
@@ -134,8 +140,12 @@ The owner's rule of 2026-12-25: a decision must be good for every customer of Li
 
 **Stored fields (Phase C)**
 
-10. A save writes only the stored fields that changed since this tab last loaded or saved them. A lock for each session group protects the read and the write of the save, and not the method.
+10. A save writes only the stored fields that changed since this tab last loaded or saved them. Only one save of a session group at a time uses the store, and it takes the saves that wait with it. The method runs outside this turn.
     - because: today a save writes all stored fields of its tab, and so it writes old values back
+    - alternative: a lock, and one save after the other | because: 100 users of one group with a store of 20 ms then waited 4.09 seconds, and 23 ms before this phase. Now they wait at most four calls
+    - A save waits at most 5 seconds for the one before it. Then it starts beside it | because: one call that hangs then stops the saves of all users of the group
+    - An action that gives a field the value that its own tab already shows is no change. So the value of a different tab stays, and the docs say to use `lvt:"persist,sync"` for such a field
+    - A page that found no stored fields remembers its fresh ones. So if one read failed, a save keeps the stored fields that the page did not change
     - Core keeps a hash of the JSON of each field for each tab, 8 bytes in place of the JSON
     - alternative: compare the state before and after the action | because: a save that failed, a change in `OnConnect` and a map that a failed method changed then never reach the store
     - If the store has no fields of this page, the save writes all of them | because: the time of the session can end while a tab is open
@@ -157,6 +167,8 @@ The owner's rule of 2026-12-25: a decision must be good for every customer of Li
       - Of 150 more paths, only the name stays, so a tab there starts fresh and does not take a different page
     - The name of a path is a hash of the name of the template and of the path | because: an address can have a secret in it, and two handlers can share a store
     - Data in the old form counts for the first path that reads it, also if a WebSocket reads it first. An app can still write such data itself
+    - A tab that follows a sync also takes data in the old form | because: during an update of the servers, an older one writes it
+    - If `Set` of a store of an app refuses the value two times, core saves only the page of this save, with a warning in the log | because: such a store can have a limit for the size, and before this phase it saved each click
     - A WebSocket or a form can have a different address than its page, for example with the option `wsUrl`. If core knows no page there, it uses the page that this browser loaded last, as today
       - alternative: always its own entry | because: such an app then loses its stored fields at a reload
       - Phase D ends this rule, because the client then says which page it is
@@ -164,9 +176,11 @@ The owner's rule of 2026-12-25: a decision must be good for every customer of Li
 
 **One call for each save (Phase C, second part)**
 
-11a. Each page in the store has a stamp. The stamp is a random number, and it is new when a field of the page changes. A tab remembers the stamp of its page. A save writes only if the page in the store still has this stamp.
+11a. Each page in the store has a stamp. The stamp is a number that grows when a field of the page changes. It has the time in milliseconds and 20 random bits. A tab remembers the stamp of its page. A save writes only if the page in the store still has this stamp.
     - because: core then knows without a read that no other tab changed the page
     - A tab needs 24 bytes for this, and no copy of the value
+    - If a store of an app gives an older stamp than the one of the tab, the answer is late, for example from a copy of a database. The tab then saves all fields that it knows
+      - alternative: a random stamp | because: the late answer then removed the last change of this tab
     - alternative: one stamp for the whole session | because: a save on `/b` then makes the next save on `/a` slower, and a user can have both pages open
     - If a different tab changed the same page, the save needs two calls. The first one brings the page, and core puts the changed fields into it
     - The tab then keeps the fields that differ from its own, up to 8 KB, so its next save needs one call again. A tab without such a field keeps nothing. Above 8 KB, each save of this tab needs two calls
@@ -406,7 +420,7 @@ The times below are the medians of a benchmark, in microseconds. Redis 7.4 ran i
 
 - [ ] `/simplify` on the diff.
 - [x] `TestM5OldValueOfAnotherTab` and `TestM5OtherPathDropsStoredFields` pass, with each store and with `-race`.
-- [x] Two POST requests at the same moment that change two different fields keep both changes (`TestTwoPostsKeepBothFields`). Without the lock, the test fails.
+- [x] Two POST requests at the same moment that change two different fields keep both changes (`TestTwoPostsKeepBothFields`). Without the turn, the test fails.
 - [x] A store in the old form gives its data to the first path that reads it (`TestStoredFields_OldForm`).
 - [x] The released v0.39.12 read a value in the new form and changed it, and this version read the result. `TestStoredFields_StepBack` keeps the reader of the old version.
 - [x] Fields that one action clears stay clear, and a tab that is open after the end of a session saves all its fields (`TestStoredFields_Clear`, `TestStoredFields_LostSession`).
@@ -420,12 +434,17 @@ The times below are the medians of a benchmark, in microseconds. Redis 7.4 ran i
 - [x] If Redis refuses the script, each guarantee holds on one server (`TestStoredFields_NoScripts`, and `TestStoredFields_RefusedCommands` with users of a real Redis, one of them with only the rights that v0.39.12 needs).
 - [x] The script and `storedValue.put` give the same result for random saves, in miniredis and in a real Redis (`TestSwapScript`). It also runs through the clients for a Cluster and a Ring (`TestStoredFields_ClusterAndRing`).
 - [x] A type of an app that contains a store of core gets each `Get` and `Set` (`TestStoredFields_StoreInAStore`).
+- [x] 100 saves of one group at the same moment call a store of an app at most four times (`TestSave_ManyUsersOfOneGroup`). A call that hangs stops only its own save (`TestSave_StoreHangs`, `TestSave_TakenByOneThatHangs`). Without the repair, each of these tests did not end.
+- [x] A store with a limit for the size still saves each click (`TestSave_LimitOfTheStore`). A late answer of the store removes no change (`TestSave_LateStore`). After one failed read, the fields stay (`TestSave_AfterAFailedLoad`). A sync with a value in the old form works (`TestTabSync_OldForm`). Each of them fails without its repair.
 - [x] A value that an older version wrote in the meantime counts, and v0.39.12 read and changed a session of this version in a real Redis (`TestStoredFields_OldVersionInRedis`).
 
 ### Phase D: the page id
 
 - [ ] `/simplify` on the diff.
 - [ ] The client also says the path of its page. `choose` in `stored_fields.go` then needs no rule for a different address, except for a form without JavaScript.
+- [ ] `TestStoredFields_AddressOfTheSocket` (new): the WebSocket has a different address than the page, as with the option `wsUrl`. The page finds its stored fields after a reload in each of these cases. The WebSocket connects before the first save. The store has a value in the old form. The address of the WebSocket is a page too.
+- [ ] A form without JavaScript on `/edit` that posts to `/` saves the fields of `/edit`. The audit first tries the header `Referer` for this.
+- [ ] A field with `lvt:"persist"`, one tab, and an action over HTTP beside the WebSocket: the last click wins, also if it gives the field the value that the WebSocket still has.
 - [ ] `TestM5FileBesideSocket` and `TestM5FileBesideSocketPage` pass. The progress of the file shows only in its own tab. If the queue of a page is full, core drops a progress message, and the connection stays open. Today, two files of 20 MB in one tab close a different tab that reads nothing for a moment.
 - [ ] `TestEachCause`, action over HTTP beside a WebSocket: the page has no old errors, and gets no own Publish and no own tab sync. A click after it keeps both changes.
 - [ ] `TestClickDuringUpload` (new), with and without a WebSocket and with `-race`: while a body or `OnUpload` waits, an action of the same page gets its answer. Then the action with the file runs on the data of this click.
@@ -472,15 +491,21 @@ The times below are the medians of a benchmark, in microseconds. Redis 7.4 ran i
 ## Constraints
 
 - Phase B, M5a and the change of the autocomplete come out in one release, because each action without a method then shows an error.
+- Phase C does not come out without Phase D. An app whose WebSocket or form has a different address than its page can lose stored fields in between.
 - The app sees no new option. The limit of 64 MB for the copies is a constant.
 - Nothing is pushed or released.
 
 ## Known gaps
 
 - Two servers with one store can lose a change, if both save fields of one session at the same moment. This occurs only with a store of an app, or if Redis permits no scripts.
+- With a store of an app, a save at the same moment as `Delete` brings back the fields of all paths, also after a sign-out. `session.md` says it. A repair needs a new method in `SessionStore`, so the owner decides.
+- An app that only clears its fields at a sign-out leaves the fields of the other paths. The next person at this browser can see them. The changelog has this first, as a security note. The owner decides if core must do more.
+- With a store of an app, a click that changes a stored field reads and writes the fields of all paths. After 40 pages with 2 KB each, this was 69 KB in each direction. A smaller limit than 64 KB makes this cheaper, and more paths then start fresh.
+- With `RedisSessionStore`, the saves of one group on one server go one after the other. 100 users of one group at the same moment then need up to 200 calls in sequence.
 - The `Get` of a store of an app cannot return an error. If it returns nil because the store does not answer for a moment, a save removes the fields of the other paths. The docs of `SessionStore` say this.
 - A tab whose stored fields are gone, for example after a day of sleep, can get the fields of the page that the browser loaded last. This occurs today too. Phase D repairs it.
 - Without a WebSocket, a field without a tag starts again at each action. The docs say it.
+- A named button in `<form method="dialog">` without a method gives the error and does not close the dialog. In HTML, this form never sends anything. A rule in the client can repair it, and the owner decides.
 - After a restart of the server, a page without stored fields starts again.
 - Over HTTP, the result of an Async gets lost if the network stops. It also gets lost behind a middleware without `Unwrap`, if the write limit is too short. `http.TimeoutHandler` also ends the work. The next action shows the result, if the app stored it. In M5d, the user sees "No answer".
 - Without a WebSocket, an action with a file and a click can run at the same moment. If both change the same stored field, one change is lost. M5d and M5f keep this gap.

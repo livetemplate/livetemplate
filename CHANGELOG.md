@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Breaking
 
+- **Security: a sign-out must remove the stored fields of all paths.** A user who comes back to a path now finds its `lvt:"persist"` fields again. Before, a visit to a different path removed them. An action that clears its fields still clears them for its own path only. So without this change, the next person at the same browser can see private fields of the other paths. Call `Delete` of your `SessionStore`, and return a state without the fields of the user:
+
+  ```go
+  func (c *AccountController) SignOut(_ AccountState, ctx *livetemplate.Context) (AccountState, error) {
+      c.Store.Delete(ctx, ctx.GroupID())
+      return AccountState{}, nil
+  }
+  ```
+
 - **A template and its functions go to `New`.** The methods `Parse`, `ParseFiles`, `ParseGlob`, `ParseFS` and `Funcs` are gone. Use the options `WithParseText`, `WithParseFiles`, `WithParseFS` and `WithFuncs`. For a glob, use `WithParseFS(os.DirFS(dir), pattern)`.
 
   ```go
@@ -35,7 +44,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`lvt-fx:` takes no trigger.** The next client removes `lvt-fx:highlight:on:click` and the other names with `:on:`. The list of attributes in the page keeps such a name whole, so that this client writes a warning for it.
 
 - **Two handlers with one `SessionStore` do not read the `lvt:"persist"` fields of each other.** Each path of each handler now has its own. Before, a page also got the fields of a different handler, if they had the same names. For a value that several pages need, use your own store.
-- **A user who comes back to a path finds its `lvt:"persist"` fields again.** Before, a visit to a different path removed them. An action that clears its fields clears them for its own path only. At a sign-out, call `store.Delete(ctx, ctx.GroupID())`, which removes the fields of all paths, and return a state without the fields of the user.
 - **An action that changes no `lvt:"persist"` field does not always write to the `SessionStore`.** It writes at most each 30 seconds. If your own store removes a session that got no `Set` for some time, this time must be longer.
 - **An action without a method gives an error.** Before, core reported success, so the client emptied the form and nobody saw the wrong name. Now the user sees "This action does not exist.", the form keeps its text, and the server log has the name.
 
@@ -43,7 +51,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   <form name="filter">…</form> <!-- needs a method Filter -->
   ```
 
-  `submit`, `upload_<field>_complete` and the action of a `Publish` or a `TriggerAction` still need no method. If a method of yours returns `ErrMethodNotFound`, the user now sees it as any other error.
+  `submit`, `upload_<field>_complete` and the action of a `Publish` or a `TriggerAction` still need no method. If a method of yours returns `ErrMethodNotFound`, the user now sees it as any other error. If `DispatchWithState` finds no method in your other controller, the user sees the same text as above.
+  - **Change a named button that needs no method.** `<button name="cancel" formnovalidate>` in a form of a dialog closed the dialog. Now it shows the error, and the dialog stays open. This is also true for the button of `<form method="dialog">`, and for a button that only runs a script. Remove the `name`, and say what the button does:
+
+    ```html
+    <button type="button" command="close" commandfor="edit-dialog">Cancel</button>
+    <button type="button" onclick="copyLink()">Copy</button>
+    ```
+
+  - **Name the action in a message of your own.** A script or a tool that sends JSON without an `action` ran `Submit`. Now it gets the error. Send `{"action":"submit"}`. A form without a name still runs `Submit`.
 - **The user sees an error in the result of an `Async`.** Before, it was only in the log. If `apply` returns an error with internal text, return a text for the user in its place. An error of a `Stream` event is still only in the log.
 - **If a method returns an error, nothing that it asked for happens.** This means `Publish`, `Async` and `Stream`, also in `OnConnect`. Before, an `Async` worked on data that core did not keep. `SetFlash`, `ResetField`, `Subscribe` and `TriggerAction` still work.
 - **`{{.lvt.Pending}}` is true while at least one `Async` of the page runs.** Before, it was true only in the update of its own action, so a second click ended "Loading" too early.
@@ -65,12 +81,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- **An update from a different tab keeps the errors of a form.** A `Publish`, a `TriggerAction` or a tab sync removed them while the user still corrected the text. Now only the next action or link of this page removes them. The end of an upload removes only the errors of its own field.
+- **The errors of a form go only to the user who sent it.** After a form without JavaScript, the next WebSocket of the session group showed its errors. If your `Authenticator` puts several users into one group, a different user could see them for 10 seconds. The usual session group belongs to one browser, so it did not have this fault.
+- **An update from a different tab keeps the errors of a form.** A `Publish`, a `TriggerAction` or a tab sync removed them while the user still corrected the text. Now only the next action or link of this page removes them. The end of an upload removes only the errors of its own field. So an error stays beside a result that comes later with `TriggerAction`. For a message about work in the background, use a field of the state or `SetFlash`.
 - **The browser hears of an error in the template.** If the update answered no action, only the log had the error, and "Loading" could stay for ever. Now the page gets `lvt:error` with the code `render`, and "Loading" ends. It needs the client release that knows this message.
 - **The end of an upload over a WebSocket can start an `Async` or a `Stream`.** Before, core did not start the work and wrote a warning to the log.
-- **A form without JavaScript works with one empty field.** Core took the name of an empty input for the name of the action, so nothing was saved. If no method has this name, `Submit` now runs.
+- **A form without JavaScript works with one empty field.** Core took the name of an empty input for the name of the action, so nothing was saved. If no method has this name, `Submit` now runs. Core finds the names of the fields in the template. If a `template.HTML` value makes the field, core does not know its name, and the user gets the error for an action without a method. Give the button of such a form a name.
 - **A tab does not write old values over the changes of a different tab.** Each action saved all `lvt:"persist"` fields of its own tab. Now it saves only the fields that changed. Two actions at the same moment that change different fields keep both changes. With `RedisSessionStore`, this is also true for two servers. A save is still one call to Redis, because a Lua script compares and writes. The user of the app in Redis needs the rights to `EVALSHA`, `EVAL`, `HGET`, `HMGET`, `HSETNX` and `HDEL`, in addition to those from before. If Redis refuses one of them, the app still works: a save reads and then writes, and the log has a warning. Then two servers that save one session at the same moment can lose a change.
-- **A second tab on a different path does not remove the `lvt:"persist"` fields of the first one.** The store now has the fields of up to 50 paths for each session. The interface `SessionStore` stays the same, and stored fields of an older version still work. An older version can also read the new value, and gets the fields of the path that was used last. In Redis, the hash of a session has more fields than before. For your own store, a save that changes a stored field now calls `Get` and then `Set`.
+  - If an action gives a field the value that its own tab already shows, this is no change. The store then keeps the value of the other tab, although this click came last. For a field that several tabs change, use `lvt:"persist,sync"`.
+- **A second tab on a different path does not remove the `lvt:"persist"` fields of the first one.** The store now has the fields of up to 50 paths for each session. The interface `SessionStore` stays the same, and stored fields of an older version still work. An older version can also read the new value, and gets the fields of the path that was used last. In Redis, the hash of a session has more fields than before. For your own store, a save that changes a stored field now calls `Get` and then `Set`. The value can now have the fields of the two paths that were used last and 64 KB more. If `Set` refuses it, core saves only the fields of the open path.
 - **A slow action does not close the connection.** The answer to the ping of the client waited behind an action or a `Mount` that was still running. After some seconds, the client took the connection for dead and connected again. Now the pong comes at once. If several clicks wait for the action, the server sends a pong each second.
 - **Clicks during a slow action get no "Too many requests".** The clicks wait on the network and then arrive at one moment. The limit of `WithMessageRateLimit` counted them as a flood, also if the user clicked at a permitted speed. A real flood is still refused. The ping of the client does not count any more.
 - **The metric of the send buffer goes back to 0 when a write fails.** A message that came at this moment stayed in the metric.
