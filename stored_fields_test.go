@@ -4,9 +4,11 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -431,7 +433,7 @@ func TestStoredFields_UnknownField(t *testing.T) {
 		t.Fatal(err)
 	}
 	page := v.storedPage
-	page.fields, page.stamp = append(slices.Clone(page.fields[:len(page.fields)-1]), `,"New":[1]}`...), newStamp()
+	page.fields = append(slices.Clone(page.fields[:len(page.fields)-1]), `,"New":[1]}`...)
 	v.put(page, time.Now())
 	_ = store.Set(t.Context(), "g1", v.bytes())
 	sendForm(t, srv.URL, "save", "n", "1")
@@ -595,7 +597,8 @@ func TestStoredFields_FailedRead(t *testing.T) {
 	var fails atomic.Int32
 	client := store.client
 	store.client = failingReads{client, &fails}
-	fails.Store(2) // as often as a write may fail
+	store.plainUntil.Store(math.MaxInt64) // a script needs no read
+	fails.Store(2)                        // as often as a write may fail
 	b.do(t, "setNote", "note", "x")
 	if fails.Load() > 0 {
 		t.Error("the save read nothing, so this test proves nothing")
@@ -610,10 +613,16 @@ func TestStoredFields_FailedRead(t *testing.T) {
 	wantPage(t, openPage(t, srv.URL+"/b"), "saved-2 note-y tags-0 text-")
 
 	// The value of a version before v2 is text. A save replaces it.
-	mr.Del(sessionKeyPrefix + "g1")
-	_ = mr.Set(sessionKeyPrefix+"g1", "legacy")
-	b.do(t, "save", "n", 3)
-	wantPage(t, openPage(t, srv.URL+"/b"), "saved-3 note-y tags-0 text-")
+	for i, plainUntil := range []int64{math.MaxInt64, 0} {
+		store.plainUntil.Store(plainUntil)
+		mr.Del(sessionKeyPrefix + "g1")
+		_ = mr.Set(sessionKeyPrefix+"g1", "legacy")
+		b.do(t, "save", "n", 3+i)
+		wantPage(t, openPage(t, srv.URL+"/b"), fmt.Sprintf("saved-%d note-y tags-0 text-", 3+i))
+	}
+	if store.plain() {
+		t.Error("an old value stops the scripts")
+	}
 }
 
 // stoppingStore reads nothing after the end of its context, as a database does.
@@ -657,16 +666,6 @@ func (f failingReads) HGetAll(ctx context.Context, key string) *redis.MapStringS
 		return cmd
 	}
 	return f.UniversalClient.HGetAll(ctx, key)
-}
-
-// EvalSha fails with the network too, so that the save asks for the value.
-func (f failingReads) EvalSha(ctx context.Context, sha string, keys []string, args ...any) *redis.Cmd {
-	if f.fails.Load() > 0 {
-		cmd := redis.NewCmd(ctx)
-		cmd.SetErr(io.ErrUnexpectedEOF)
-		return cmd
-	}
-	return f.UniversalClient.EvalSha(ctx, sha, keys, args...)
 }
 
 // Each value that core writes splits without a parse, and a store that writes the same
@@ -736,25 +735,65 @@ func FuzzStoredValue(f *testing.F) {
 }
 
 func TestLockGroup(t *testing.T) {
+	key := lockKey{groupID: "lock-test"}
 	n := 0
 	done := make(chan struct{})
 	for range 50 {
 		go func() {
 			for range 100 {
-				unlock := lockGroup("lock-test")
+				unlock, _ := lockGroup(t.Context(), key)
 				n++
-				unlock()
+				unlock(nil)
 			}
 			done <- struct{}{}
 		}()
 	}
-	defer lockGroup("a different session")() // does not wait
+	unlock, _ := lockGroup(t.Context(), lockKey{groupID: "a different session"}) // does not wait
+	defer unlock(nil)
 	for range 50 {
 		<-done
 	}
+	if n != 5000 || lockUsers(key) != 0 {
+		t.Errorf("n is %d, and %d users have the lock", n, lockUsers(key))
+	}
+
+	// A caller stops with its context, or gets the error of the one that has the lock.
+	first, _ := lockGroup(t.Context(), key)
+	gone, leave := context.WithCancel(t.Context())
+	leave()
+	if _, err := lockGroup(gone, key); !errors.Is(err, context.Canceled) {
+		t.Errorf("after the end of the context: %v", err)
+	}
+	for range 3 {
+		go func() {
+			_, err := lockGroup(t.Context(), key)
+			if errors.Is(err, io.EOF) {
+				done <- struct{}{}
+			}
+		}()
+	}
+	for lockUsers(key) < 4 {
+		time.Sleep(time.Millisecond)
+	}
+	first(io.EOF)
+	next, err := lockGroup(gone, key) // a free one, so the context does not matter
+	if err != nil {
+		t.Errorf("a new caller gets the old error: %v", err)
+	}
+	for range 3 {
+		<-done
+	}
+	next(nil)
+	if n := lockUsers(key); n != 0 {
+		t.Errorf("%d users have the lock at the end", n)
+	}
+}
+
+func lockUsers(key lockKey) int {
 	groupLocks.Lock()
 	defer groupLocks.Unlock()
-	if n != 5000 || groupLocks.groups["lock-test"] != nil {
-		t.Errorf("n is %d, and the lock is %v", n, groupLocks.groups["lock-test"])
+	if lock := groupLocks.groups[key]; lock != nil {
+		return lock.users
 	}
+	return 0
 }

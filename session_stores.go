@@ -305,8 +305,9 @@ type sessionMeta struct {
 //   - TTL: 24 hours (configurable)
 //
 // A save of persist fields is one Lua script (EVALSHA), which writes only if no other tab
-// or server changed the page in the meantime. If Redis permits no scripts, a save reads
-// and writes, and two servers that save one session at the same moment can lose a change.
+// or server changed the page in the meantime. For large pages, it can need WATCH and a
+// transaction. If Redis refuses one of them, a save reads and writes, and two servers
+// that save one session at the same moment can lose a change.
 type RedisSessionStore struct {
 	client       redis.UniversalClient
 	ttl          time.Duration
@@ -459,15 +460,19 @@ func (s *RedisSessionStore) warnFailedRead(groupID string, err error) {
 // tries again after an error, as Set does, and returns the error, because the caller would
 // remove what it could not read.
 func (s *RedisSessionStore) getToChange(ctx context.Context, groupID string) (value any, err error) {
-	err = s.retry(ctx, func() error {
-		hash, err := s.client.HGetAll(ctx, sessionKeyPrefix+groupID).Result()
-		if err != nil && strings.HasPrefix(err.Error(), "WRONGTYPE") {
-			return nil // the legacy v1 format, which a write replaces
-		}
-		value = fromHash(hash)
+	err = s.retry(ctx, func() (err error) {
+		value, err = readAll(ctx, s.client, sessionKeyPrefix+groupID)
 		return err
 	})
 	return value, err
+}
+
+func readAll(ctx context.Context, client redis.Cmdable, key string) (any, error) {
+	hash, err := client.HGetAll(ctx, key).Result()
+	if err != nil && strings.HasPrefix(err.Error(), "WRONGTYPE") {
+		return nil, nil // the legacy v1 format, which a write replaces
+	}
+	return fromHash(hash), err
 }
 
 // queueTTLRefresh queues an asynchronous TTL refresh for the given group.
@@ -508,10 +513,6 @@ func (s *RedisSessionStore) Set(ctx context.Context, groupID string, state inter
 		}
 	}
 
-	// Build hash fields
-	fields := make(map[string]interface{})
-
-	// Add metadata
 	meta := sessionMeta{
 		Version:   schemaVersion2,
 		UpdatedAt: time.Now().Unix(),
@@ -520,18 +521,7 @@ func (s *RedisSessionStore) Set(ctx context.Context, groupID string, state inter
 	if err != nil {
 		return fmt.Errorf("failed to marshal session metadata: %w", err)
 	}
-	fields[metaField] = string(metaJSON)
-
-	// Store state under "state" key
-	fields[stateField] = string(stateJSON)
-
-	return s.execWithRetry(ctx, func(pipe redis.Pipeliner) error {
-		// Delete the key first to clear any old fields that may no longer exist
-		pipe.Del(ctx, key)
-		pipe.HSet(ctx, key, fields)
-		pipe.Expire(ctx, key, s.ttl)
-		return nil
-	})
+	return s.execWithRetry(ctx, s.replace(ctx, key, metaField, metaJSON, stateField, stateJSON))
 }
 
 // Delete removes a session group and all its state.
@@ -673,8 +663,7 @@ func (s *RedisSessionStore) getWithRetry(ctx context.Context, key string) ([]byt
 // from seeing the key between a DEL and the HSET after it.
 func (s *RedisSessionStore) execWithRetry(ctx context.Context, build func(redis.Pipeliner) error) error {
 	return s.retry(ctx, func() error {
-		_, err := s.client.TxPipelined(ctx, build)
-		return err
+		return transaction(ctx, s.client, build)
 	})
 }
 
