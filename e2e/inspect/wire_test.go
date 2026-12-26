@@ -104,6 +104,10 @@ func replay(t *testing.T, c savedUpdates, bundle []byte) (url string, next chan<
 	return serve(t, mux), send, rec
 }
 
+// choices is what the user sees in the ticks and the choices. If the server marks
+// no option, the choice is not its own. The client test has the same rule.
+const choices = `(root=>JSON.stringify([[...root.querySelectorAll("input")].map(i=>i.checked),[...root.querySelectorAll("select")].map(s=>s.querySelector("option[selected]")?[...s.selectedOptions].map(o=>o.index):s.selectedIndex>=0)]))`
+
 // TestWireFixturesInChrome applies each saved update of core in real Chrome,
 // and compares the page with html/template's page. The client comes from
 // LVT_CLIENT_BUNDLE, or else it is the pinned one.
@@ -137,9 +141,12 @@ func TestWireFixturesInChrome(t *testing.T) {
 					t.Fatalf("step %d: the client did not connect", i+1)
 				}
 				waitFor(t, ctx, fmt.Sprintf("update %d", i+1), fmt.Sprintf(`window.__updates===%d`, i+1))
-				got := eval[[]string](t, ctx, fmt.Sprintf(`(()=>{const p=h=>{const d=document.createElement("div");d.innerHTML=h;return d};const w=document.querySelector("[data-lvt-id]");return [w.innerHTML,p(%s).innerHTML,document.title,p(%s).textContent]})()`, quote(step.HTML), quote(step.Title)))
+				got := eval[[]string](t, ctx, fmt.Sprintf(`(()=>{const p=h=>{const d=document.createElement("div");d.innerHTML=h;return d};const w=document.querySelector("[data-lvt-id]");return [w.innerHTML,p(%[1]s).innerHTML,document.title,p(%[2]s).textContent,%[3]s(w),%[3]s(p(%[1]s))]})()`, quote(step.HTML), quote(step.Title), choices))
 				if got[0] != got[1] {
 					t.Errorf("step %d: the page is\n  %s\nhtml/template gives\n  %s", i+1, got[0], got[1])
+				}
+				if got[4] != got[5] {
+					t.Errorf("step %d: the ticks and choices are %s, want %s", i+1, got[4], got[5])
 				}
 				if step.Title != "" && got[2] != got[3] {
 					t.Errorf("step %d: the title is %q, want %q", i+1, got[2], got[3])
@@ -151,10 +158,8 @@ func TestWireFixturesInChrome(t *testing.T) {
 					}
 					lists := listsWithOps(message.Tree)
 					rules := eval[[]string](t, ctx, `[...__rules.y,...__rules.z].map(d=>d.rule)`)
-					// z6: other elements are beside the rows now, so the client also compares the page.
-					rows, page := slices.Repeat([]string{"y8"}, lists), rules[max(0, len(rules)-1):]
-					if lists == 0 || !slices.Equal(rules, append(rows, page...)) || !slices.Contains([]string{"z6", "z7"}, strings.Join(page, "")) {
-						t.Errorf("step %d: the client used the rules %v, want %v and then z6 or z7: the rows change one by one", i+1, rules, rows)
+					if want := append(slices.Repeat([]string{"y3"}, lists), "z7"); lists == 0 || !slices.Equal(rules, want) {
+						t.Errorf("step %d: the client used the rules %v, want %v: Render writes only the rows that changed", i+1, rules, want)
 					}
 				}
 			}

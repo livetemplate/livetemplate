@@ -93,6 +93,17 @@ func decisions(r inspect.Record) iter.Seq2[string, inspect.Decision] {
 	}
 }
 
+func hasRule(cat inspect.Catalogue, rule string) bool {
+	for _, s := range cat.Stages {
+		for _, l := range s.Lists {
+			if slices.ContainsFunc(l.Rules, func(r inspect.Rule) bool { return r.ID == rule }) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func find(r inspect.Record, rule string) inspect.Decision {
 	for _, d := range decisions(r) {
 		if d.Rule == rule {
@@ -337,11 +348,15 @@ func checkDecisions(t *testing.T, cat inspect.Catalogue, r inspect.Record, s Ste
 	if n2 := find(r, "n2"); n2.Applied && !strings.Contains(n2.Because, strconv.Itoa(len(s.State.Todos))) {
 		t.Errorf("the reason of n2 is %q, and the list has %d rows", n2.Because, len(s.State.Todos))
 	}
-	for _, rule := range []string{"x9", "u1", "y8", "w2"} {
+	rows, full := "y3", first
+	if hasRule(cat, "y8") { // the rules of v0.39.6
+		rows, full = "y8", ops == nil
+	}
+	for _, rule := range []string{"x9", "u1", rows, "w2"} {
 		applies(rule, "2", ops != nil)
 	}
-	applies("z7", "Page", ops != nil)
-	applies("z3", "Page", ops == nil)
+	applies("z7", "Page", !full)
+	applies("z3", "Page", full)
 	if !first {
 		var click struct{ Action string }
 		if err := json.Unmarshal(s.Frames[0].Data, &click); err != nil {
@@ -820,7 +835,7 @@ func TestRulesReached(t *testing.T) {
 		}
 	}
 	t.Logf("%d of %d rules", len(reached), total)
-	if len(reached) != 45 || total != 111 {
-		t.Errorf("the five updates get to %d of %d rules, want 45 of 111", len(reached), total)
+	if len(reached) != 45 || total != 102 {
+		t.Errorf("the five updates get to %d of %d rules, want 45 of 102", len(reached), total)
 	}
 }

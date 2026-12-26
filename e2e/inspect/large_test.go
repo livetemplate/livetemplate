@@ -17,23 +17,30 @@ import (
 var measure = flag.String("measure", "", "client bundles to compare in TestLargeList, with commas between them")
 
 // largePage gives updateDOM of the client the trees that core sends for a list of n
-// rows with a text beside it. run gives the time of one update in milliseconds, how much
-// of it is Merge, and if the page is then right.
+// rows with a text beside it. run gives the time of one update in milliseconds, and if the
+// page is then right. Before the update, a row can have the focus, or a script can move one.
 const largePage = `<!DOCTYPE html><html><head><title>L</title></head><body><script src="%s"></script><script>
 const row = (i, text) => ({ 0: String(i), 1: text });
 const statics = {
   plain: ['<li data-key="', '">', "</li>"],
   forms: ['<li data-key="', '"><form name="edit"><input name="id" type="hidden"><button name="open">', "</button></form></li>"],
+  fields: ['<li data-key="', '"><input name="q"><b>', "</b></li>"],
+};
+const before = {
+  "": () => {},
+  focus: (rows) => rows[rows.length >> 1].querySelector("input").focus(),
+  drag: (rows) => rows[1].after(rows[rows.length - 1]),
 };
 const ops = {
   one: (n) => ({ 1: [["u", String(n >> 1), { 1: "new" }]] }),
   add: (n) => ({ 1: [["a", [row(n, "new")]]] }),
   remove: (n) => ({ 1: [["r", String(n >> 1)]] }),
+  sort: (n) => ({ 1: [["o", Array.from({ length: n }, (_, i) => String((i * 7919) %% n))]] }),
   all: (n) => ({ 1: Array.from({ length: n }, (_, i) => ["u", String(i), { 1: "new " + i }]) }),
   beside: () => ({ 0: "new" }),
 };
 const parse = (html) => { const d = document.implementation.createHTMLDocument("").createElement("div"); d.innerHTML = html; return d; };
-window.run = async (kind, op, n) => {
+window.run = async (kind, first, op, n) => {
   document.querySelector("[data-lvt-id]")?.remove();
   const rows = Array.from({ length: n }, (_, i) => row(i, "row " + i));
   const s = statics[kind];
@@ -48,44 +55,44 @@ window.run = async (kind, op, n) => {
   for (const form of host.querySelectorAll("form")) form.elements.length; // as a script of an app does
   await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
   const tree = ops[op](n);
-  let merge = 0;
-  const timed = (of, name, sign) => {
-    const run = of[name];
-    of[name] = function (...args) {
-      const t = performance.now();
-      try { return run.apply(this, args); } finally { merge += sign * (performance.now() - t); }
-    };
-  };
-  timed(client.treeRenderer, "applyUpdate", 1);
-  timed(client.rangeDomApplier, "canApplyTargeted", -1); // it runs inside, and reads the page
+  before[first](host.querySelectorAll("li"));
   const t = performance.now();
   client.updateDOM(host, tree);
   const ms = performance.now() - t;
   const got = [host.querySelector("p").textContent, ...[...host.querySelectorAll("li")].map((li) => li.dataset.key + li.textContent)];
-  const want = { one: ["old", n], add: ["old", n + 1], remove: ["old", n - 1], all: ["old", n], beside: ["new", n] }[op];
+  const want = { one: ["old", n], add: ["old", n + 1], remove: ["old", n - 1], sort: ["old", n], all: ["old", n], beside: ["new", n] }[op];
   const changed = got.filter((t) => t.includes("new")).length;
-  return { ms, merge, ok: got[0] === want[0] && got.length - 1 === want[1] && changed === { one: 1, add: 1, remove: 0, all: n, beside: 1 }[op] };
+  const second = got[2].startsWith(op === "sort" ? String(7919 %% n) : "1");
+  return { ms, ok: second && got[0] === want[0] && got.length - 1 === want[1] && changed === { one: 1, add: 1, remove: 0, sort: 0, all: n, beside: 1 }[op] };
 };
 </script></body></html>`
 
 func awaitPromise(p *runtime.EvaluateParams) *runtime.EvaluateParams { return p.WithAwaitPromise(true) }
 
-// TestLargeList: a change beside 10,000 rows with a form in each does not block the
-// page for more than a second. In the shown document, Chrome needs 25 s to parse them.
+// TestLargeList: a change beside 10,000 rows with a form in each, and a sort of 10,000
+// rows, do not block the page for more than a second. In the shown document, Chrome needs 25 s to parse them.
 //
-// With -measure it prints the times of the bundles, whole and of Merge, one after the other in turns:
+// With -measure it prints the times of the bundles, one after the other in turns:
 //
 //	go test -run TestLargeList -v -args -measure old.js,new.js
 func TestLargeList(t *testing.T) {
 	type update struct {
-		kind, op string
-		n, times int
+		kind, before, op string
+		n, times         int
 	}
-	updates := []update{{"forms", "beside", 10_000, 3}}
+	updates := []update{{"forms", "", "beside", 10_000, 3}, {"plain", "", "sort", 10_000, 3}}
 	bundles := map[string][]byte{"the client": clientBundle(t)}
 	names := []string{"the client"}
 	if *measure != "" {
-		updates = []update{{"plain", "one", 10_000, 15}, {"plain", "add", 10_000, 15}, {"plain", "remove", 10_000, 15}, {"plain", "all", 10_000, 5}}
+		updates = nil
+		for _, n := range []int{1000, 10_000} {
+			for _, op := range []string{"one", "add", "remove", "sort", "all", "beside"} {
+				updates = append(updates, update{"plain", "", op, n, 10})
+			}
+			for _, op := range []string{"one", "sort", "beside"} {
+				updates = append(updates, update{"fields", "focus", op, n, 10}, update{"plain", "drag", op, n, 10})
+			}
+		}
 		names = strings.Split(*measure, ",")
 		for _, name := range names {
 			code, err := os.ReadFile(name)
@@ -110,31 +117,29 @@ func TestLargeList(t *testing.T) {
 	}
 	url := serve(t, mux)
 	for _, u := range updates {
-		times, merges := map[string][]float64{}, map[string][]float64{}
+		times := map[string][]float64{}
 		for range u.times {
 			for i, name := range names {
 				var got struct {
-					MS, Merge float64
-					OK        bool
+					MS float64
+					OK bool
 				}
 				if err := chromedp.Run(ctx, chromedp.Navigate(fmt.Sprintf("%s/page/%d", url, i)),
-					chromedp.Evaluate(fmt.Sprintf(`run(%q,%q,%d)`, u.kind, u.op, u.n), &got, awaitPromise)); err != nil {
+					chromedp.Evaluate(fmt.Sprintf(`run(%q,%q,%q,%d)`, u.kind, u.before, u.op, u.n), &got, awaitPromise)); err != nil {
 					t.Fatal(err)
 				}
 				if !got.OK {
-					t.Errorf("%s: the page is wrong after %s", name, u.op)
+					t.Errorf("%s: the page is wrong after %s %s", name, u.before, u.op)
 				}
 				times[name] = append(times[name], got.MS)
-				merges[name] = append(merges[name], got.Merge)
 			}
 		}
 		for _, name := range names {
 			slices.Sort(times[name])
-			slices.Sort(merges[name])
 			median := times[name][u.times/2]
-			t.Logf("%-8s %-8s %6d rows %8.1f ms, Merge %7.1f ms  %s", u.kind, u.op, u.n, median, merges[name][u.times/2], name)
+			t.Logf("%-8s %-6s %-8s %6d rows %8.1f ms  %s", u.kind, u.before, u.op, u.n, median, name)
 			if *measure == "" && median > 1000 {
-				t.Errorf("a change beside %d rows takes %.0f ms", u.n, median)
+				t.Errorf("%s with %d rows takes %.0f ms", u.op, u.n, median)
 			}
 		}
 	}

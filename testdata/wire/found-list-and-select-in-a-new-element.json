@@ -1,0 +1,86 @@
+{
+  "name": "found-list-and-select-in-a-new-element",
+  "template": "<div><div data-key=\"{{.T5}}\">{{if .If3}}<ul>{{range .L1}}<li data-key=\"{{.ID}}\">{{.Text}}</li>{{end}}</ul><select name=\"s\">{{$chosen := .Choice2}}{{range .L1}}<option data-key=\"{{.ID}}\" value=\"{{.ID}}\"{{if eq .ID $chosen}} selected{{end}}>{{.Text}}</option>{{end}}</select>{{else}}<p>{{.T4}}</p>{{end}}</div></div>",
+  "steps": [
+    {
+      "state": {
+        "Choice2": "a",
+        "If3": true,
+        "L1": [
+          {
+            "ID": "a",
+            "Mark": false,
+            "Note": "a",
+            "Show": true,
+            "Text": "a"
+          },
+          {
+            "ID": "a\u0026",
+            "Mark": false,
+            "Note": "a",
+            "Show": true,
+            "Text": "a"
+          },
+          {
+            "ID": "b",
+            "Mark": false,
+            "Note": "a",
+            "Show": true,
+            "Text": "a"
+          },
+          {
+            "ID": "b\"",
+            "Mark": false,
+            "Note": "a",
+            "Show": true,
+            "Text": "a"
+          }
+        ],
+        "T4": "a",
+        "T5": "b"
+      },
+      "message": "{\"tree\":{\"0\":\"b\",\"1\":{\"0\":{\"d\":[{\"0\":\"a\",\"1\":\"a\"},{\"0\":\"a\\u0026amp;\",\"1\":\"a\"},{\"0\":\"b\",\"1\":\"a\"},{\"0\":\"b\\u0026#34;\",\"1\":\"a\"}],\"m\":{\"idKey\":\"0\"},\"s\":[\"\\u003cli data-key=\\\"\",\"\\\"\\u003e\",\"\\u003c/li\\u003e\"]},\"1\":{\"d\":[{\"0\":\"a\",\"1\":\"a\",\"2\":{\"s\":[\" selected\"]},\"3\":\"a\"},{\"0\":\"a\\u0026amp;\",\"1\":\"a\\u0026amp;\",\"2\":\"\",\"3\":\"a\"},{\"0\":\"b\",\"1\":\"b\",\"2\":\"\",\"3\":\"a\"},{\"0\":\"b\\u0026#34;\",\"1\":\"b\\u0026#34;\",\"2\":\"\",\"3\":\"a\"}],\"m\":{\"idKey\":\"0\"},\"s\":[\"\\u003coption data-key=\\\"\",\"\\\" value=\\\"\",\"\\\"\",\"\\u003e\",\"\\u003c/option\\u003e\"]},\"s\":[\"\\u003cul\\u003e\",\"\\u003c/ul\\u003e\\u003cselect name=\\\"s\\\"\\u003e\",\"\\u003c/select\\u003e\"]},\"s\":[\"\\u003cdiv\\u003e\\u003cdiv data-key=\\\"\",\"\\\"\\u003e\",\"\\u003c/div\\u003e\\u003c/div\\u003e\"]},\"meta\":{\"success\":true,\"errors\":{},\"capabilities\":[\"progressive_enhancement\"]},\"wire\":4}",
+      "html": "<div><div data-key=\"b\"><ul><li data-key=\"a\">a</li><li data-key=\"a&amp;\">a</li><li data-key=\"b\">a</li><li data-key=\"b&#34;\">a</li></ul><select name=\"s\"><option data-key=\"a\" value=\"a\" selected>a</option><option data-key=\"a&amp;\" value=\"a&amp;\">a</option><option data-key=\"b\" value=\"b\">a</option><option data-key=\"b&#34;\" value=\"b&#34;\">a</option></select></div></div>"
+    },
+    {
+      "state": {
+        "Choice2": "a",
+        "If3": true,
+        "L1": [
+          {
+            "ID": "a",
+            "Mark": false,
+            "Note": "a",
+            "Show": true,
+            "Text": "a"
+          },
+          {
+            "ID": "a\u0026",
+            "Mark": false,
+            "Note": "a",
+            "Show": true,
+            "Text": "a"
+          },
+          {
+            "ID": "b",
+            "Mark": false,
+            "Note": "a",
+            "Show": true,
+            "Text": "a"
+          },
+          {
+            "ID": "b\"",
+            "Mark": false,
+            "Note": "a",
+            "Show": true,
+            "Text": "a"
+          }
+        ],
+        "T4": "a",
+        "T5": "a"
+      },
+      "message": "{\"tree\":{\"0\":\"a\"},\"meta\":{\"success\":true,\"errors\":{},\"action\":\"next\"}}",
+      "html": "<div><div data-key=\"a\"><ul><li data-key=\"a\">a</li><li data-key=\"a&amp;\">a</li><li data-key=\"b\">a</li><li data-key=\"b&#34;\">a</li></ul><select name=\"s\"><option data-key=\"a\" value=\"a\" selected>a</option><option data-key=\"a&amp;\" value=\"a&amp;\">a</option><option data-key=\"b\" value=\"b\">a</option><option data-key=\"b&#34;\" value=\"b&#34;\">a</option></select></div></div>"
+    }
+  ]
+}

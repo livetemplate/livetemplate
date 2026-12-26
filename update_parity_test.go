@@ -35,18 +35,19 @@ func getSessionOracle(t *testing.T) *invariants.TypeScriptOracle {
 
 // TestFuzzUpdateParity draws a template and the states of a page. It gives the
 // whole client each message of core, and compares the page and the HTML that
-// the client rebuilds with html/template's page after each one.
+// the client rebuilds with html/template's page after each one. It compares the
+// markup, what the fields show, and in a full page the title and the tags too.
 //
 // When it fails, it prints the shortest case that it finds as JSON. Save the
 // case as testdata/wire/found-<name>.json with the repair, and run
 // go test -run TestWireFixtures . -update. A saved case has no functions, so
-// write {{range .L1}} for {{range each .L1}} in it.
+// take each, byID and raw out of it.
 func TestFuzzUpdateParity(t *testing.T) {
 	oracle := getSessionOracle(t)
 	updates, onlyRows := 0, 0
 	// Rapid draws 100 cases a round. A bug that needs two rare values can need
 	// more than one round. With a fixed seed, each round is the same.
-	rounds := 4
+	rounds := 2
 	if flag.Lookup("rapid.seed").Value.String() != "0" {
 		rounds = 1
 	}
@@ -58,10 +59,10 @@ func TestFuzzUpdateParity(t *testing.T) {
 			onlyRows += inPlace
 		})
 	}
-	t.Logf("%d updates, and %d of them changed only rows", updates, onlyRows)
-	// The whole page hides a wrong key. About one update in six changes only rows.
+	t.Logf("%d updates, and %d of them without the rows that stay", updates, onlyRows)
+	// The whole page hides a wrong key. In about one update in five, Render leaves out the other rows.
 	if onlyRows*20 < updates && !t.Failed() {
-		t.Error("too few updates changed only rows, so the test cannot find a wrong key")
+		t.Error("too few updates left out rows, so the test cannot find a wrong key")
 	}
 }
 

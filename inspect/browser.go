@@ -442,7 +442,7 @@ func (r *Record) verdict(a answer, compare Compare) {
 var (
 	slotPath = regexp.MustCompile(`^(Page|\d+(\["([^"\\]|\\.)*"\])?(\.\d+(\["([^"\\]|\\.)*"\])?)*)$`)
 	pageID   = regexp.MustCompile(`^[a-z0-9]{1,32}$`)
-	keptFor  = []string{"focus", "guard", "popover", "datalist", "page", "redact"}
+	keptFor  = []string{"focus", "guard", "datalist", "page", "redact"}
 )
 
 // clientStages are the stages whose rules the client sends.

@@ -154,23 +154,29 @@ The trial patches are in the owner's cache folder `livetemplate-m4b`, outside th
 
 **Render and the row path (Phase E)**
 
-27. Render is a function without side effects. It gets the old and the new tree, and gives the HTML. Two equal nodes are the same object, because Merge shares them.
-28. Render does not write rows that did not change. One empty row with a number stands for each run of them.
+27. Render is a function without side effects. It gets the old and the new tree and the lists that Merge changed, and gives the HTML. Two equal nodes are the same object, because Merge shares them.
+28. Render does not write rows that did not change. One empty row with a number stands for each run of them. This is so for each list whose rows are one element, also in a `<select>`, also without keys, and also if each row has its own text beside the element.
     - alternative: one marker for each equal row | because: one changed row then takes 3.3 s with 10,000 rows
-29. Patch skips an element that is equal to its new HTML (`isEqualNode`). It does not skip the elements that the rule of decision 10 owns, or an element that refused its last update.
+    - alternative: only lists with a key | because: Merge knows the old place of each row, so a key adds nothing
+    - alternative: a second path for lists in a `<select>` or for special rows | because: the client then has two ways again
+    - Other lists are written with all their rows. Examples are a row with two elements, and a `<div>` in a row inside a `<p>`: the `<div>` ends the `<p>`, and the parser splits the row
+29. Patch finds a row that stays by its place, and does not read it. It compares all other elements with their new HTML (`isEqualNode`), and skips the equal ones. It does not skip an element that did not take its last update.
     - because: in the trial, an element that kept old content because of the focus, a guard or a popover stayed old
+    - alternative: also read each row in which the client set a class | because: the row has this class already. With 3,000 rows and a class on each, a change of every second row was 40% slower than before
     - alternative: a step of its own, before Phase D | because: alone it makes a change beside 3,000 rows slower than today, 107 ms and not 93 ms
 30. A list whose rows have no end tag gets its last row in full, old and new.
     - because: the parser puts the text after the list into the last row. Today 86 of 360 such pages are wrong
 31. If a page script moved rows, Patch finds them and puts them back in the sequence of the server, without a comparison of the full page.
     - because: an update after a drag took 59 ms with 1,000 rows, 21 ms today and 11 ms with this change
-32. The row path goes: `state/range-dom-applier.ts`, `state/frame-morph.ts`, `state/row-space.ts` and `utils/repeated-keys.ts`. This comes after Phase B, because only the row path updates a list in an open popover today.
+    - The client knows this from a `MutationObserver`. It also counts how often an update itself changed the children of an element. If the observer saw more changes, a script ran in the middle of the update, and the client does not trust the places in this element
+    - alternative: check the place of each row in each update | because: this reads 10,000 rows for one change
+    - With more than 50 moves in one update, the observer stops, because it adds 100 ms to a sort of 10,000 rows. The next update then checks the places
+32. The row path goes: `state/range-dom-applier.ts`, `state/frame-morph.ts`, `state/row-space.ts` and `utils/repeated-keys.ts`. It did not wait for Phase B. The content of an open popover now changes at once, and the popover stays open.
     - alternative: keep it for lists with a key | because: the client then has two ways to do the same work
-    - The trial with the final code of Phase D is not faster in each operation. The audit of Phase E starts with [the slower ones](#phase-e-render-skips-equal-rows-and-the-row-path-goes)
-    - Its helpers go too: `changeRows`, `planMorph`, the placeholders in `UpdateResult`, and `html`, `rowIds` and `noteRowIds` in `state/tree-renderer.ts`. The rules `z4` to `z7` lose their code
+    - Its helpers go too: `changeRows`, `planMorph`, the placeholders in `UpdateResult`, and `html`, `rowIds` and `noteRowIds` in `state/tree-renderer.ts`. The rules `z4` to `z6` are gone
 33. The list of the server wins over rows that a page script added, except in an element that refuses the update with `lvt-guard` or that has `lvt-ignore` on its parent. **Owner, question 6.**
     - alternative: keep such rows | because: Patch must then find and protect them, and only handcar's editor adds rows. It already uses `lvt-guard`
-34. A change that a page script made in a row stays until the server changes this row.
+34. A change that a page script made in a row stays until the server changes this row. This is also so if the script made it in the middle of the update that made the element a row.
     - alternative: put it back at each update | because: a change beside many rows is fast only if nobody reads these rows. Today it already stays when a different row changes
 
 **The sequence of updates, and errors (Phase D)**
@@ -182,13 +188,13 @@ The trial patches are in the owner's cache folder `livetemplate-m4b`, outside th
     - Each message of the server goes through `client.updateDOM`, because a page can replace this method. `TestRecordExample` of core checks it in Chrome
 38. If an error stops a change, the client compares the full page at once, in the same update. If this fails too, the old tree stays, and each later update compares the full page until one succeeds.
     - alternative: only ask core for the full page | because: in a random test with errors, the page then stayed wrong more often than before this phase
-39. An element that did not take its last update gets it with the first update after the reason ends. This is so for a field with the focus, an open popover and a guard. An equal message is enough.
+39. An element that did not take its last update gets it with the first update after the reason ends. This is so for a field with the focus and for a guard. An equal message is enough. An element that loses its `lvt-ignore` gets it with the next change.
     - because: before, the element stayed old until the server changed it again
-    - While only the focus or an open popover is the reason, an equal message does no work. For a guard, the client asks the page again
+    - While only the focus is the reason, an equal message does no work. For a guard, the client asks the page again
 
 **The tool (Phase F)**
 
-35. List `y` stays, with a new question: which rows of this list does Render write? The audit of Phase E decides the names for `w2` and `z3` to `z7`. The number of lines stays 52. List `h` gets the rows of the table below.
+35. List `y` stays, with a new question: which rows of this list does Render write? Its rules are `y1` (all rows, because the client cannot count them), `y2` (all rows, because their template changed) and `y3` (only the rows that changed). `w2` is the empty row, `z3` a page that the client does not know, `z8` a second comparison with all rows, and `z7` all other updates. The number of lines stays 52. List `h` gets the rows of the table below.
     - alternative: delete the list | because: the contract then changes in four places, and decision 28 still needs a rule
 36. While the tool records, Render also writes the full HTML without marks. Above the size of one answer, the record has no HTML.
     - alternative: record the short HTML | because: the tool would show an incorrect list, and the check could not compare it with `html/template`
@@ -207,7 +213,7 @@ The trial patches are in the owner's cache folder `livetemplate-m4b`, outside th
 | client | `livetemplate-client.ts`, `dom/event-delegation.ts`, `types.ts` | 3, 7, 9, 19, 21 |
 | client | `dom/reactive-attributes.ts` | 20 |
 | client | `attribute-registry.ts`, `state/change-auto-wirer.ts` | 21 |
-| client | `state/render.ts` (new), `state/patch.ts` (new), `state/merge.ts`, `state/tree-renderer.ts`, `utils/repeated-keys.ts`, `package.json`, `README.md` and `scripts/release.sh` (`morphdom` goes) | 22 to 31, 33, 34 |
+| client | `state/render.ts` (new), `state/patch.ts` (new), `state/merge.ts`, `state/tree-renderer.ts`, `state/row-nodes.ts` (new), `state/row-element.ts`, `state/changes.ts`, `state/page-memory.ts`, `utils/select-choice.ts`, `utils/repeated-keys.ts`, `package.json`, `README.md` and `scripts/release.sh` (`morphdom` goes) | 22 to 31, 33, 34 |
 | client | `state/range-dom-applier.ts`, `state/frame-morph.ts`, `state/row-space.ts`, `utils/repeated-keys.ts`, `tests/range-dom-applier.test.ts` | 32 (deleted) |
 | client | `state/update-record.ts`, `tests/update-record.test.ts`, `oracle-session.js` | 32, 35, 36 |
 | lvt | the two handler templates with the guard of 500 ms, their golden files, `e2e/rendering_test.go`, `e2e/attribute_registry_test.go`, `e2e/escaped_key_test.go` | 21, 32 |
@@ -389,6 +395,7 @@ In the trial with the final code of Phase D, these operations are slower than be
 - If each row is two elements, such as `<dt>` and `<dd>`, elements without a key can still be made again. The trial lost 477 of 74,322, and today's client loses 5,260.
 - A page script that sets a value without an `input` event is not visible to the rule.
 - A custom element that changes its own HTML loses this change at an update of the element. It needs `lvt-ignore`. Before Phase D, the client made such an element again in some cases, and this hid the fault.
+- Raw HTML with several formatting elements or a `<select>` that are not closed can give an element a different parent than a new page has. In a random test of broken HTML, 2 of 64,000 updates did this. The text was right.
 - Raw HTML with a `<table>` that is not closed can have its spaces at a different place. In a random test, 3 of 3,000 such pages were wrong only with the new code.
 - A page that enforces Trusted Types without a policy cannot update, as with the released client.
 - `contenteditable` is not in the rule, and each update beside such an element removes the typed text, as today. A small addition repairs this. But if a page script saves the text itself, the client does not know it, and no push shows any more. M5e decides this case.

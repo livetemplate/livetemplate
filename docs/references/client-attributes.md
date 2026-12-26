@@ -713,7 +713,7 @@ Triggers a `load_more` action when the element scrolls into view, enabling infin
 
 The action name `load_more` is hardcoded and not configurable. It maps to a `LoadMore()` handler on the server via livetemplate's standard snake_case-to-PascalCase action routing. The handler increments a page counter and returns more items. Conditionally render the sentinel with `{{if .HasMore}}` so it disappears when all items are loaded. The observer automatically cascades — if the sentinel is still visible after new items load, it fires again.
 
-The `data-key="sentinel"` ensures stable identity across re-renders so morphdom patches correctly when surrounding content changes. One sentinel per page is the expected use case — the action name is not configurable.
+The `data-key="sentinel"` ensures stable identity across re-renders so it stays the same element when the content around it changes. One sentinel per page is the expected use case — the action name is not configurable.
 
 ---
 
@@ -746,7 +746,7 @@ For modals whose visibility is controlled by server state (e.g., confirmation di
 
 ## Automatic Client-Side State Preservation
 
-The client automatically preserves certain client-side state across server-pushed DOM updates. These behaviors require no attributes — they are built into the morphdom diffing pass.
+The client automatically preserves certain client-side state across server-pushed DOM updates. These behaviors require no attributes.
 
 ### Checkbox and Radio Buttons
 
@@ -768,7 +768,7 @@ One that the user did not change follows the server. When the server renders it 
 
 If instead you want the user's selection to win for a checkbox that *also* sends a click to the server (e.g. a click handler that only logs a side effect), use `lvt-on:change` — only `lvt-on:click` opts into server authority.
 
-**Radio group caveat:** Browser mutual exclusion fires synchronously during the morphdom pass. If you need to force-reset a radio group from the server, make the server send the authoritative state (via `lvt-on:click`) on *all* radios in the group, not just the one being checked.
+**Radio group caveat:** Browser mutual exclusion fires synchronously during the update. If you need to force-reset a radio group from the server, make the server send the authoritative state (via `lvt-on:click`) on *all* radios in the group, not just the one being checked.
 
 ### Dialog Open State
 
@@ -784,9 +784,13 @@ A `<dialog>` that the user opened stays open when an update arrives, and the upd
 </dialog>
 ```
 
+### Open Popover
+
+An open popover stays open during an update, and its content changes as the rest of the page does. So a list in it shows a new row at once.
+
 ### Datalist Dropdown
 
-Native `<datalist>` dropdowns are fragile — ANY DOM mutation on the page (not just to the datalist itself) dismisses the popup, and unlike checkbox state, dropdown-open has no DOM representation. The client defers the entire morphdom pass while `document.activeElement` is an `<input>` connected to a `<datalist>` via the `list` attribute.
+Native `<datalist>` dropdowns are fragile — ANY DOM mutation on the page (not just to the datalist itself) dismisses the popup, and unlike checkbox state, dropdown-open has no DOM representation. The client defers the entire update while `document.activeElement` is an `<input>` connected to a `<datalist>` via the `list` attribute.
 
 ```html
 <input type="text" list="suggestions" name="query">
@@ -800,7 +804,7 @@ After the input loses focus, the next update applies all pending changes (not ju
 
 ### Focused Input Elements
 
-Any form element that currently has focus is skipped during morphdom updates, preserving in-progress user input. Once the element loses focus, the next server update reconciles its value with the current server state.
+Any form element that currently has focus is skipped during updates, preserving in-progress user input. Once the element loses focus, the next server update reconciles its value with the current server state.
 
 ```html
 <!-- User typing here won't be interrupted by server updates -->
@@ -809,7 +813,7 @@ Any form element that currently has focus is skipped during morphdom updates, pr
 
 ### Client-Applied Classes and Attributes (`lvt-el:`)
 
-Classes and attributes applied by the five state-mutating [`lvt-el:` actions](#reactive-attributes) — `addClass`, `removeClass`, `toggleClass`, `setAttr`, `toggleAttr` — are **client-owned**. The client records what it applied and re-applies that record onto the incoming element before morphdom compares them, so a server re-render does not wipe it.
+Classes and attributes applied by the five state-mutating [`lvt-el:` actions](#reactive-attributes) — `addClass`, `removeClass`, `toggleClass`, `setAttr`, `toggleAttr` — are **client-owned**. The client records what it applied and re-applies that record onto the incoming element before it compares the two, so a server re-render does not wipe it.
 
 ```html
 <!-- Stays open across an unrelated server re-render -->
@@ -842,7 +846,7 @@ You do **not** need `lvt-ignore-attrs` here — see the note under [Manual Prese
 
 For cases where automatic preservation doesn't cover your needs, two attributes provide explicit control:
 
-- **`lvt-ignore`** — Skips the element and its entire subtree during morphdom diff. Use this for third-party widgets (maps, rich-text editors) whose DOM is managed by external JavaScript. Checked on the live DOM element, so it can be set from templates or client JS. Equivalent to Phoenix LiveView's `phx-update="ignore"`.
+- **`lvt-ignore`** — Skips the element and its entire subtree during an update. Use this for third-party widgets (maps, rich-text editors) whose DOM is managed by external JavaScript. Checked on the live DOM element, so it can be set from templates or client JS. Equivalent to Phoenix LiveView's `phx-update="ignore"`.
 
 - **`lvt-ignore-attrs`** — Skips attribute diffing but still diffs children. Use this when client-set attributes (e.g., `open` on `<details>`) need to survive server updates while child content remains server-managed.
 
@@ -1071,14 +1075,14 @@ Directives use CSS custom properties for configuration: `--lvt-scroll-behavior`,
 
 | Attribute | Description | Example |
 |-----------|-------------|---------|
-| `lvt-ignore` | Skip this element and its entire subtree during morphdom diff. Checked on the live DOM (`fromEl`), usable from both templates and client JS. Equivalent to Phoenix LiveView's `phx-update="ignore"` | `<div lvt-ignore class="map-widget">` |
+| `lvt-ignore` | Skip this element and its entire subtree during an update. Checked on the live DOM, usable from both templates and client JS. Equivalent to Phoenix LiveView's `phx-update="ignore"` | `<div lvt-ignore class="map-widget">` |
 | `lvt-ignore-attrs` | Skip attribute diffing but still diff children. Preserves client-set attributes (e.g. `open` on `<details>`) while keeping child content server-managed. Not needed for `lvt-el:`-applied classes/attrs, which are preserved automatically | `<details lvt-ignore-attrs>` |
 
 ### Identity Attributes
 
 | Attribute | Description | Example |
 |-----------|-------------|---------|
-| `data-key` | Stable element identity for the diff engine and morphdom matching. In `{{range}}` templates, controls which items are updated in-place vs. removed/inserted. On singleton elements, helps morphdom match nodes across updates. Hardcoded keys are valid for singletons; use template expressions (`{{.ID}}`) in lists | `<dialog data-key="settings-dialog">` |
+| `data-key` | Stable element identity for the server and the client. In `{{range}}` templates, controls which items are updated in-place vs. removed/inserted. On singleton elements, it keeps the element the same across updates. Hardcoded keys are valid for singletons; use template expressions (`{{.ID}}`) in lists | `<dialog data-key="settings-dialog">` |
 
 ### Infinite Scroll
 

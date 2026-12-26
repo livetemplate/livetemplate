@@ -1,0 +1,50 @@
+{
+  "name": "found-rows-in-an-element-with-a-new-key",
+  "template": "<section data-key=\"{{.P}}\">{{range .L}}<ul data-key=\"{{.ID}}\">{{range .Tags}}<li data-key=\"{{.}}\">{{.}}</li>{{end}}</ul>{{end}}</section>",
+  "steps": [
+    {
+      "state": {
+        "L": [
+          {
+            "ID": "1",
+            "Tags": [
+              "red",
+              "new"
+            ]
+          },
+          {
+            "ID": "2",
+            "Tags": [
+              "red"
+            ]
+          }
+        ],
+        "P": "p1"
+      },
+      "message": "{\"tree\":{\"0\":\"p1\",\"1\":{\"d\":[{\"0\":\"1\",\"1\":{\"d\":[{\"0\":\"red\",\"1\":\"red\"},{\"0\":\"new\",\"1\":\"new\"}],\"m\":{\"idKey\":\"0\"},\"s\":0}},{\"0\":\"2\",\"1\":{\"d\":[{\"0\":\"red\",\"1\":\"red\"}],\"m\":{\"idKey\":\"0\"},\"s\":0}}],\"m\":{\"idKey\":\"0\"},\"s\":[\"\\u003cul data-key=\\\"\",\"\\\"\\u003e\",\"\\u003c/ul\\u003e\"]},\"S\":[[\"\\u003cli data-key=\\\"\",\"\\\"\\u003e\",\"\\u003c/li\\u003e\"]],\"s\":[\"\\u003csection data-key=\\\"\",\"\\\"\\u003e\",\"\\u003c/section\\u003e\"]},\"meta\":{\"success\":true,\"errors\":{},\"capabilities\":[\"progressive_enhancement\"]},\"wire\":4}",
+      "html": "<section data-key=\"p1\"><ul data-key=\"1\"><li data-key=\"red\">red</li><li data-key=\"new\">new</li></ul><ul data-key=\"2\"><li data-key=\"red\">red</li></ul></section>"
+    },
+    {
+      "state": {
+        "L": [
+          {
+            "ID": "1",
+            "Tags": [
+              "red",
+              "new"
+            ]
+          },
+          {
+            "ID": "2",
+            "Tags": [
+              "red"
+            ]
+          }
+        ],
+        "P": "p2"
+      },
+      "message": "{\"tree\":{\"0\":\"p2\"},\"meta\":{\"success\":true,\"errors\":{},\"action\":\"next\"}}",
+      "html": "<section data-key=\"p2\"><ul data-key=\"1\"><li data-key=\"red\">red</li><li data-key=\"new\">new</li></ul><ul data-key=\"2\"><li data-key=\"red\">red</li></ul></section>"
+    }
+  ]
+}

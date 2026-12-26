@@ -501,9 +501,9 @@
      "w": {
       "Source": "example",
       "Value": [
-       {"Rule": "w6", "At": "0", "Applied": true, "Because": "", "Code": {"File": "state/tree-renderer.ts", "Func": "renderValue"}},
-       {"Rule": "w6", "At": "1", "Applied": true, "Because": "", "Code": {"File": "state/tree-renderer.ts", "Func": "renderValue"}},
-       {"Rule": "w4", "At": "2", "Applied": true, "Because": "", "Code": {"File": "state/tree-renderer.ts", "Func": "renderValue"}}
+       {"Rule": "w6", "At": "0", "Applied": true, "Because": "", "Code": {"File": "state/render.ts", "Func": "fullHTML"}},
+       {"Rule": "w6", "At": "1", "Applied": true, "Because": "", "Code": {"File": "state/render.ts", "Func": "fullHTML"}},
+       {"Rule": "w4", "At": "2", "Applied": true, "Because": "", "Code": {"File": "state/render.ts", "Func": "fullHTML"}}
       ]
      }
     },
@@ -529,7 +529,7 @@
      "z": {
       "Source": "example",
       "Value": [
-       {"Rule": "z3", "At": "Page", "Applied": true, "Because": "The message contains the full page, and no list changes. The content of the page is already the same.", "Code": {"File": "livetemplate-client.ts", "Func": "updateDOM"}}
+       {"Rule": "z3", "At": "Page", "Applied": true, "Because": "The client connects, so it does not know yet what the page shows. The content of the page is already the same.", "Code": {"File": "livetemplate-client.ts", "Func": "show"}}
       ]
      },
      "h": {
@@ -1189,9 +1189,9 @@
      "w": {
       "Source": "example",
       "Value": [
-       {"Rule": "w6", "At": "0", "Applied": true, "Because": "", "Code": {"File": "state/tree-renderer.ts", "Func": "renderValue"}},
-       {"Rule": "w6", "At": "1", "Applied": true, "Because": "", "Code": {"File": "state/tree-renderer.ts", "Func": "renderValue"}},
-       {"Rule": "w2", "At": "2", "Applied": true, "Because": "", "Code": {"File": "state/tree-renderer.ts", "Func": "reconstructFromTree"}}
+       {"Rule": "w6", "At": "0", "Applied": true, "Because": "", "Code": {"File": "state/render.ts", "Func": "fullHTML"}},
+       {"Rule": "w6", "At": "1", "Applied": true, "Because": "", "Code": {"File": "state/render.ts", "Func": "fullHTML"}},
+       {"Rule": "w2", "At": "2", "Applied": true, "Because": "", "Code": {"File": "state/render.ts", "Func": "list"}}
       ]
      }
     },
@@ -1228,20 +1228,20 @@
      "y": {
       "Source": "example",
       "Value": [
-       {"Rule": "y8", "At": "2", "Applied": true, "Because": "", "Code": {"File": "state/range-dom-applier.ts", "Func": "canApplyTargeted"}}
+       {"Rule": "y3", "At": "2", "Applied": true, "Because": "", "Code": {"File": "state/render.ts", "Func": "list"}}
       ]
      },
      "z": {
       "Source": "example",
       "Value": [
-       {"Rule": "z7", "At": "Page", "Applied": true, "Because": "One row is new, and the count changed.", "Code": {"File": "livetemplate-client.ts", "Func": "updateDOM"}}
+       {"Rule": "z7", "At": "Page", "Applied": true, "Because": "One row is new, and the count changed.", "Code": {"File": "livetemplate-client.ts", "Func": "show"}}
       ]
      },
      "h": {
       "Source": "example",
       "Value": [
-       {"Rule": "h4", "At": "1", "Applied": true, "Because": "The paragraph is not a field.", "Code": {"File": "livetemplate-client.ts", "Func": "updateDOM"}},
-       {"Rule": "h4", "At": "2", "Applied": true, "Because": "The client also compares the ul around the rows. Its attributes are the same, so no attribute changes.", "Code": {"File": "livetemplate-client.ts", "Func": "updateDOM"}}
+       {"Rule": "h4", "At": "1", "Applied": true, "Because": "The paragraph is not a field.", "Code": {"File": "state/patch.ts", "Func": "writeElement"}},
+       {"Rule": "h4", "At": "2", "Applied": true, "Because": "The client also compares the ul around the rows. Its attributes are the same, so no attribute changes.", "Code": {"File": "state/patch.ts", "Func": "writeElement"}}
       ]
      }
     },
@@ -1923,9 +1923,9 @@
      "w": {
       "Source": "example",
       "Value": [
-       {"Rule": "w6", "At": "0", "Applied": true, "Because": "", "Code": {"File": "state/tree-renderer.ts", "Func": "renderValue"}},
-       {"Rule": "w6", "At": "1", "Applied": true, "Because": "", "Code": {"File": "state/tree-renderer.ts", "Func": "renderValue"}},
-       {"Rule": "w2", "At": "2", "Applied": true, "Because": "", "Code": {"File": "state/tree-renderer.ts", "Func": "reconstructFromTree"}}
+       {"Rule": "w6", "At": "0", "Applied": true, "Because": "", "Code": {"File": "state/render.ts", "Func": "fullHTML"}},
+       {"Rule": "w6", "At": "1", "Applied": true, "Because": "", "Code": {"File": "state/render.ts", "Func": "fullHTML"}},
+       {"Rule": "w2", "At": "2", "Applied": true, "Because": "", "Code": {"File": "state/render.ts", "Func": "list"}}
       ]
      }
     },
@@ -1954,20 +1954,20 @@
      "y": {
       "Source": "example",
       "Value": [
-       {"Rule": "y8", "At": "2", "Applied": true, "Because": "", "Code": {"File": "state/range-dom-applier.ts", "Func": "canApplyTargeted"}}
+       {"Rule": "y3", "At": "2", "Applied": true, "Because": "", "Code": {"File": "state/render.ts", "Func": "list"}}
       ]
      },
      "z": {
       "Source": "example",
       "Value": [
-       {"Rule": "z7", "At": "Page", "Applied": true, "Because": "Only row 2 changed.", "Code": {"File": "livetemplate-client.ts", "Func": "updateDOM"}}
+       {"Rule": "z7", "At": "Page", "Applied": true, "Because": "Only row 2 changed.", "Code": {"File": "livetemplate-client.ts", "Func": "show"}}
       ]
      },
      "h": {
       "Source": "example",
       "Value": [
-       {"Rule": "h4", "At": "2[\"2\"]", "Applied": true, "Because": "The li is not a field. Its text changed.", "Code": {"File": "livetemplate-client.ts", "Func": "updateDOM"}},
-       {"Rule": "h4", "At": "2", "Applied": true, "Because": "The client also compares the ul around the rows. Its attributes are the same, so no attribute changes.", "Code": {"File": "livetemplate-client.ts", "Func": "updateDOM"}}
+       {"Rule": "h4", "At": "2[\"2\"]", "Applied": true, "Because": "The li is not a field. Its text changed.", "Code": {"File": "state/patch.ts", "Func": "writeElement"}},
+       {"Rule": "h4", "At": "2", "Applied": true, "Because": "The client also compares the ul around the rows. Its attributes are the same, so no attribute changes.", "Code": {"File": "state/patch.ts", "Func": "writeElement"}}
       ]
      }
     },
@@ -2621,9 +2621,9 @@
      "w": {
       "Source": "example",
       "Value": [
-       {"Rule": "w6", "At": "0", "Applied": true, "Because": "", "Code": {"File": "state/tree-renderer.ts", "Func": "renderValue"}},
-       {"Rule": "w6", "At": "1", "Applied": true, "Because": "", "Code": {"File": "state/tree-renderer.ts", "Func": "renderValue"}},
-       {"Rule": "w2", "At": "2", "Applied": true, "Because": "", "Code": {"File": "state/tree-renderer.ts", "Func": "reconstructFromTree"}}
+       {"Rule": "w6", "At": "0", "Applied": true, "Because": "", "Code": {"File": "state/render.ts", "Func": "fullHTML"}},
+       {"Rule": "w6", "At": "1", "Applied": true, "Because": "", "Code": {"File": "state/render.ts", "Func": "fullHTML"}},
+       {"Rule": "w2", "At": "2", "Applied": true, "Because": "", "Code": {"File": "state/render.ts", "Func": "list"}}
       ]
      }
     },
@@ -2676,20 +2676,20 @@
      "y": {
       "Source": "example",
       "Value": [
-       {"Rule": "y8", "At": "2", "Applied": true, "Because": "", "Code": {"File": "state/range-dom-applier.ts", "Func": "canApplyTargeted"}}
+       {"Rule": "y3", "At": "2", "Applied": true, "Because": "", "Code": {"File": "state/render.ts", "Func": "list"}}
       ]
      },
      "z": {
       "Source": "example",
       "Value": [
-       {"Rule": "z7", "At": "Page", "Applied": true, "Because": "One row is gone, the other two rows changed places, and the count changed.", "Code": {"File": "livetemplate-client.ts", "Func": "updateDOM"}}
+       {"Rule": "z7", "At": "Page", "Applied": true, "Because": "One row is gone, the other two rows changed places, and the count changed.", "Code": {"File": "livetemplate-client.ts", "Func": "show"}}
       ]
      },
      "h": {
       "Source": "example",
       "Value": [
-       {"Rule": "h4", "At": "1", "Applied": true, "Because": "The paragraph is not a field.", "Code": {"File": "livetemplate-client.ts", "Func": "updateDOM"}},
-       {"Rule": "h4", "At": "2", "Applied": true, "Because": "The client also compares the ul around the rows. Its attributes are the same, so no attribute changes.", "Code": {"File": "livetemplate-client.ts", "Func": "updateDOM"}}
+       {"Rule": "h4", "At": "1", "Applied": true, "Because": "The paragraph is not a field.", "Code": {"File": "state/patch.ts", "Func": "writeElement"}},
+       {"Rule": "h4", "At": "2", "Applied": true, "Because": "The client also compares the ul around the rows. Its attributes are the same, so no attribute changes.", "Code": {"File": "state/patch.ts", "Func": "writeElement"}}
       ]
      }
     },
@@ -3187,9 +3187,9 @@
      "w": {
       "Source": "example",
       "Value": [
-       {"Rule": "w6", "At": "0", "Applied": true, "Because": "", "Code": {"File": "state/tree-renderer.ts", "Func": "renderValue"}},
-       {"Rule": "w6", "At": "1", "Applied": true, "Because": "", "Code": {"File": "state/tree-renderer.ts", "Func": "renderValue"}},
-       {"Rule": "w5", "At": "2", "Applied": true, "Because": "", "Code": {"File": "state/tree-renderer.ts", "Func": "renderValue"}}
+       {"Rule": "w6", "At": "0", "Applied": true, "Because": "", "Code": {"File": "state/render.ts", "Func": "fullHTML"}},
+       {"Rule": "w6", "At": "1", "Applied": true, "Because": "", "Code": {"File": "state/render.ts", "Func": "fullHTML"}},
+       {"Rule": "w5", "At": "2", "Applied": true, "Because": "", "Code": {"File": "state/render.ts", "Func": "fullHTML"}}
       ]
      }
     },
@@ -3246,14 +3246,14 @@
      "z": {
       "Source": "example",
       "Value": [
-       {"Rule": "z3", "At": "Page", "Applied": true, "Because": "The message contains no list changes.", "Code": {"File": "livetemplate-client.ts", "Func": "updateDOM"}}
+       {"Rule": "z7", "At": "Page", "Applied": true, "Because": "The message contains no list changes.", "Code": {"File": "livetemplate-client.ts", "Func": "show"}}
       ]
      },
      "h": {
       "Source": "example",
       "Value": [
-       {"Rule": "h4", "At": "1", "Applied": true, "Because": "The paragraph is not a field.", "Code": {"File": "livetemplate-client.ts", "Func": "updateDOM"}},
-       {"Rule": "h4", "At": "2", "Applied": true, "Because": "The ul is not a field. Its rows go, and the row \"Nothing to do\" comes.", "Code": {"File": "livetemplate-client.ts", "Func": "updateDOM"}}
+       {"Rule": "h4", "At": "1", "Applied": true, "Because": "The paragraph is not a field.", "Code": {"File": "state/patch.ts", "Func": "writeElement"}},
+       {"Rule": "h4", "At": "2", "Applied": true, "Because": "The ul is not a field. Its rows go, and the row \"Nothing to do\" comes.", "Code": {"File": "state/patch.ts", "Func": "writeElement"}}
       ]
      }
     },

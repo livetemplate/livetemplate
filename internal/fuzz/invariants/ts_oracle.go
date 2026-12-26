@@ -114,7 +114,7 @@ type SessionResult struct {
 	Page     string   `json:"page"`     // the HTML of the page
 	HTML     string   `json:"html"`     // the HTML that the client rebuilds from its tree
 	Want     string   `json:"want"`     // the expected HTML, from the same parser
-	InPlace  int      `json:"inPlace"`  // the lists that changed only their rows, or -1 when the client began with the rows and then compared the whole page
+	InPlace  int      `json:"inPlace"`  // the lists of which Render wrote only the rows that changed, or -1 when the client then compared the page with all rows
 	Warnings []string `json:"warnings"` // what the client logged
 	Errors   []string `json:"errors"`
 }

@@ -64,14 +64,14 @@ func checkRecordParts(fail func(string, ...any), r inspect.Record, message strin
 		if n[d.At] != "" {
 			rules["two rules n at one place"]++
 		}
-		n[d.At] += d.Rule
+		n[d.At] += d.Rule // two rows with one key have one place
 	}
 	for _, d := range decisions(r, "build", "k") {
 		rules[d.Rule]++
 		if !strings.Contains(n[d.At], "n2") {
 			fail("rule %s is at %s, and list n has %v", d.Rule, d.At, n)
 		}
-		delete(n, d.At)
+		n[d.At] = strings.Replace(n[d.At], "n2", "", 1)
 	}
 	for at, rule := range n {
 		if strings.Contains(rule, "n2") {
