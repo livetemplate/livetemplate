@@ -611,8 +611,8 @@ Core shows this error at the end of a Direct upload without a WebSocket. It has 
 
 ### Temporary Files Not Cleaned Up
 
-- When a WebSocket disconnects, core removes the temp files of its own uploads, and the files that forms of the same session posted
-- For HTTP-only mode, implement cleanup in your action handler
+- When a WebSocket disconnects, core removes the temp files of its own uploads. In an app with a field in Volume mode, it also removes the files that forms of the same session posted
+- Without a WebSocket, or in an app with only Direct and Preview fields, the files of a form post stay below `.uploads/.tmp` until your app removes them. They also stay if no action reads them, so remove old files at regular times
 - Check system temp directory permissions if files persist
 - If the files of a form have more than 32 MB, `net/http` writes a file `multipart-*` into the system temp directory. Core removes it at the end of the request. If your middleware reads the form before core, it must call `r.MultipartForm.RemoveAll()` itself
 
