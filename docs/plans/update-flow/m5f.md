@@ -1,0 +1,78 @@
+# M5f: files go over HTTP, and stay with their form
+
+After M5f, other clicks do not wait behind an upload, and an action gets only the files that its own form shows. If a file cannot arrive, the user sees an error, and the action does not run. This is step six of [M5](m5.md), and nothing in it is built.
+
+These words have one meaning here:
+
+- The client is the JavaScript library in the browser, and core is the Go library on the server.
+- An action is a message from the browser that runs a method of your app.
+- A WebSocket is a connection that stays open. Today, files go through it in small parts.
+- An HTTP request is one message with one answer. After M5f, files go this way, and not in parts.
+- A proxy is a server in front of the app, such as nginx.
+- `data-key` is an attribute that names a record, such as its id.
+
+## What the user sees
+
+Faults with "(read)" were only read in the code. The others occurred in a test.
+
+| What the user does | What occurs today | After M5f |
+|---|---|---|
+| Chooses a photo on a slow line and clicks a button | The click waits 7.8 seconds, with a file of 6 MB | 9 milliseconds |
+| Adds a record with a photo, and then one without | **The second record gets the photo of the first one** | The second record has no photo |
+| Clicks Save while the network is bad | The page reports success, but the photo is missing (read) | If the photo does not arrive, nothing is saved. The form shows an error and keeps the photo for the next Save |
+| Chooses a photo and clicks Save immediately | The record can be saved without the photo (read) | This Save waits for the photo. Other clicks do not |
+| Chooses a new photo in a field for one photo | Core can refuse it, because it counts the first one (read) | The new photo replaces the first one |
+| Looks at the progress | It goes from 0% to 100% in one step | It moves while the client sends the file |
+
+The last column is only a design, except the 9 milliseconds from a trial (a test version).
+
+## What a developer writes
+
+A form gets `data-key`, and one line shows the progress:
+
+```html
+<form method="POST" data-key="{{.ID}}">
+  <input type="hidden" name="id" value="{{.ID}}">
+  <input type="file" lvt-upload="photo">
+  {{.lvt.UploadProgress "photo"}}
+  <button name="save">Save</button>
+</form>
+```
+
+`UploadProgress` is new. As today, the app declares `photo` in Go with the option `WithUpload`.
+
+A new record gets a fixed key, such as `new`. If a save then gives it an id, the client keeps the text and the file, because it is the same record. The client empties the input after each successful Save.
+
+With `lvt-upload="photo"`, the file goes when the user chooses it. With `name="photo"`, it goes with Save.
+
+## What can break
+
+- An app behind a proxy: a photo that arrives today can fail (question 5).
+- An app that the lvt generator made: it stops each HTTP request after 15 seconds, also a slow upload. Core can give more time only if the middleware (code around each request) has the method `Unwrap`. Existing apps from the kits `multi` and `single` must add it, or slow uploads fail with a warning in the log.
+- An app on two servers: only one has the data of the open page. If the file arrives at the other one, the action sees only stored fields (`lvt:"persist"`). The proxy must send each user to one server.
+- Code with `ChunkSize`, `Progress` or `BytesRecv`: these go away. `UploadProgress` replaces the last two.
+- A button that does not belong to the form: its action gets no files of the form.
+- A file input without `WithUpload`: core refuses the file. Today the file is lost, and the action reports success.
+- `Upload<Field>Complete`, which runs after a file arrives: it gets only this file. Today it can also get earlier ones.
+
+One fault of today stays. Without a WebSocket, if a click and a form with a file change one stored field at once, one change is lost.
+
+## The questions
+
+| | Question and example | Your answer | The cost |
+|---|---|---|---|
+| 1 | Is this the rule: an action gets only the files of its form, and nothing is saved if one cannot arrive? If core refuses a large optional photo, does it stay in the input? | Yes to the rule. The client removes a refused photo from the input and shows the reason. A Save that waits does not run. If the photo stayed, it would stop each Save, because Chrome has no button to remove it | The next Save works without the photo. If the photo is necessary, the app must refuse this |
+| 2 | A user chooses a photo for Ann and then opens Bob. Only a title outside the form changes. Does the input keep the photo? | Yes. It becomes empty if `data-key` changes, or without it, a hidden id. A click on Like must not remove a new photo | **A form without these can put the photo of Ann into Bob**. Also, a click elsewhere that changes something in a form without `data-key` empties the input |
+| 3 | A user chooses two photos, and then a third one in a new dialog. What does the record get? | Only the third photo, as the input shows it | The user must choose all three together. Today core adds the third one |
+| 4 | A photo must go with Save, and not before. Does `name="photo"` decide this, and not the option `AutoUpload`? | Yes. The HTML then shows when a file goes | `AutoUpload` is off by default, so `lvt-upload` alone waits for Save today. After M5f, only `name` waits |
+| 5 | A user sends a photo of 5 MB, but the proxy accepts 1 MB, the default of nginx. Today it arrives in parts. Do the parts stay? | No, show an error. The field shows "This file is too large for the server", and the docs name the setting. Parts would be a second way, only with a WebSocket | Large photos fail until someone raises the limit, and the log of the app does not show it. With `name`, all files of one Save count together |
+
+Question 2 touches your rule that nothing goes into a wrong record. If nothing in the form changes, the client cannot see that the record changed. The docs will ask for `data-key`, but nothing warns if it is missing. Generated edit forms have a hidden id. The progress and the error of a refused Save do not empty the input.
+
+No test ran for the rules of question 2, or with a proxy.
+
+## The next step
+
+When you tap the button of this review, the work of M5f starts. New code that no app uses yet and the generator can start at once. The change of all uploads to HTTP waits for [M4b](m4b.md), [M5b](m5.md#m5b-one-way-through-the-server) and [M5d](m5d.md).
+
+[Details of M5f](details/m5f.md)
