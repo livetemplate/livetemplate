@@ -272,17 +272,22 @@ func (u *Upload) HasError() bool {
 	return false
 }
 
-// GetError returns the first error message found, or empty string.
+// GetError returns the error of the entry that is in the registry for the longest time,
+// or an empty string. So the page does not change between two errors.
 func (u *Upload) GetError() string {
 	u.mu.RLock()
 	defer u.mu.RUnlock()
 
+	var first *uploadtypes.UploadEntry
 	for _, entry := range u.Entries {
-		if entry.Error != "" {
-			return entry.Error
+		if entry.Error != "" && (first == nil || entry.CreatedAt.Before(first.CreatedAt)) {
+			first = entry
 		}
 	}
-	return ""
+	if first == nil {
+		return ""
+	}
+	return first.Error
 }
 
 // HasUploads checks if there are any uploads for the given field name.

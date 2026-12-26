@@ -1440,8 +1440,8 @@ type handleConfig struct {
 // completion. An error refuses the action: the controller method does not
 // run and the state stays as it was. ErrNotFound answers an HTTP POST with
 // 404; any other error, and every refusal on a WebSocket, shows as the
-// "_general" error. A refused start of an upload on a WebSocket shows nothing
-// yet, and the log has a warning. Mount, navigation and actions the server triggers
+// "_general" error. A refused start of an upload shows as the error of this
+// upload. Mount, navigation and actions the server triggers
 // (TriggerAction, a publish to a topic) are not guarded.
 //
 // Use it for a check that must hold for every action of a handler, such as
@@ -1453,9 +1453,9 @@ type handleConfig struct {
 // action name there: "upload_start" when the client starts an upload, and
 // "upload" for a multipart POST to a handler with uploads, before its parts
 // are read. The action the POST names then passes the guard again by its
-// own name. The user sees the text of a refused "upload_start" as the error of
-// the upload. Over HTTP, ErrNotFound answers 404, and each other refusal of
-// "upload" answers 403.
+// own name. A refused "upload_start" gives the browser the text of the error,
+// with the status 200 over HTTP. For "upload", ErrNotFound answers 404, and
+// each other refusal answers 403.
 func WithActionGuard(guard func(ctx *Context) error) HandleOption {
 	return func(c *handleConfig) {
 		c.actionGuard = guard

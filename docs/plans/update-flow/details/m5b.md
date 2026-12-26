@@ -6,9 +6,9 @@ The transport is the way of a message: WebSocket or HTTP. A push is an update th
 
 ## State
 
-Done: the audits, the answers of the owner (2026-12-25), and the code and the speed of Phase A. The audit of Phase B is also done: two audits, and one agent that tried to refute them. Steps 1 to 3 of Phase B are done too. Next: step 4 of Phase B, and the browser tests of docs for Phase A.
+Done: the audits, the answers of the owner (2026-12-25), and the code and the speed of Phase A. The audit of Phase B is also done: two audits, and one agent that tried to refute them. Steps 1 to 4 of Phase B are done too. Next: step 5 of Phase B, and the browser tests of docs for Phase A.
 
-All of M5a and `ctx.ResetField` of M4b are on this branch of core. So each start of an upload gets an answer, and step 4 of Phase B has only the rest of decision 8. The work in the client needs a branch of the client that has M5a and M4b.
+All of M5a and `ctx.ResetField` of M4b are on this branch of core. The work in the client needs a branch of the client that has M5a and M4b.
 
 | Phase | What | Repos | Lines | Waits for | Status |
 |---|---|---|---|---|---|
@@ -82,10 +82,15 @@ The owner's rule of 2026-12-25: a decision must be good for every customer of Li
      - alternative: only in the update of its own action, as today | because: a second click then ends "Loading" too early
 8. If the server refuses the start of an upload, the browser gets one entry with the reason for all its files. The entry has its own id and the name of the first file.
    - alternative: one entry for each file | because: the guard gives one reason, and the list of files can be long
-   - A field that the app did not declare also gets a refused entry
-   - Over HTTP the status is 200. The client does not read the body of a 403, and shows a technical text for it | alternative: 403, as today
+   - These refuse the whole start: the guard, the rate limit, a message that core cannot read, a field that the app did not declare, and too many files. M5a built most of these answers
+   - A fault of one file refuses only this file. For example, the file is empty or has a wrong type, or the storage gives no address
+   - Over HTTP the status is 200, also if the guard gives `ErrNotFound`. The client reads the body only then | alternative: 404 or 403, as today for the guard | because: the user then sees a technical text
    - On a WebSocket, `.lvt.UploadError` shows the reason at once, in all four modes. Over HTTP only the event has it, until M5f
+   - A new refusal takes the place of the older ones at its field. If the rate limit refuses many starts, only the first one gives an update of the page
+     - alternative: one update for each | because: a browser that sends too much then makes the server run the template each time
+   - If a field has several refused files, the page shows the error of the first one | alternative: none considered. Before, each update could show a different one
    - The user sees the text of a presigner only if it is a `FieldError` or a `MultiError`. Each other error gives "the server cannot take this upload now", and the log has the cause. Today the user can see the address of the storage
+   - The same is true if core cannot create the file, because this error has a path of the server
    - Each request with files gets its own folder. Until Phase D, the request removes it at its end. The end of a WebSocket removes only its own folder. Today it deletes the files of a form post that still runs
 9. A panic of the app is the same as an error of this call. Its text is "An error occurred. Please try again.", and the table Causes says who sees it. The log has one line, with the value and the stack. The connection stays.
    - alternative: close the connection, as today | because: in Phase F, a panic without a `recover` stops the process
@@ -211,6 +216,7 @@ Steps, each with its own commit:
    - Only the user of the server can open the folder of a request or of a connection. The mode of the file stays, because an app can move the file to a folder that a different program reads
    - The context of `Mount` over a WebSocket ends after the connection, but not while `Mount` runs. The docs now say it
 4. The refused start of an upload (decision 8).
+   - Done. M5a had already built the answers for the rate limit, for a start that core cannot read and for an empty file
 5. One helper for all panics (decision 9).
 6. The one function with the rules of today: first the WebSocket, then uploads and HTTP. `TestEachCause` passes with `phaseB = false`. Then measure the speed.
 7. The new rules of decisions 3, 5, 6 and 7, one commit for each. The last one removes `phaseB`.
@@ -316,7 +322,7 @@ Rules `m`, for a message from the browser:
 
 Over HTTP, `m2` does not apply, and `m1`, `m3`, `m4` and `m6` give status 400.
 
-The start of an upload is different. Under `m2` and `m3`, it gets one refused entry, if core can read the name of its field. Over HTTP, the status is then 200.
+The start of an upload is different. Under `m2` and `m3`, it gets one refused entry, if core can read the name of its field. Over HTTP, the status is then 200. Without this name, it is 403 if the guard refuses, and 400 if not.
 
 Rules `r`, for the result:
 
@@ -354,8 +360,9 @@ Status over HTTP. The client reads a body only with a status of 2xx:
 | An error of the method, an unknown action, a refusal of the guard | 200, `success: false` | 200, the page with the error |
 | A panic of the method | 200, `success: false` | 500, the page with the error |
 | A redirect, also if the method fails after it | 303 | 303 |
-| The guard gives `ErrNotFound` | 404 | 404 |
-| The guard refuses a request with a file, also with a panic | 403 | 403 |
+| The guard refuses the start of an upload, also with `ErrNotFound` or a panic | 200, a refused entry | no such request |
+| The guard gives `ErrNotFound` in each other request | 404 | 404 |
+| The guard refuses a request with a file with a different error, or with a panic | 403 | 403 |
 | An error in the template | 500 | 303, or 500 if the action failed |
 | An error or a panic in `Mount` before the action | 500 | 500 |
 

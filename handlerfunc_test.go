@@ -1,7 +1,6 @@
 package livetemplate
 
 import (
-	"bytes"
 	"io"
 	"log/slog"
 	"net/http"
@@ -46,9 +45,9 @@ func newStdlibHandler(t *testing.T, opts ...Option) LiveHandler {
 // assertion can read what the handler logged. It mutates global state, so tests
 // using it must not run in parallel — consistent with this package, which has
 // no parallel tests.
-func captureErrorLogs(t *testing.T) *bytes.Buffer {
+func captureErrorLogs(t *testing.T) *syncBuf {
 	t.Helper()
-	var logs bytes.Buffer
+	var logs syncBuf
 	prev := slog.Default()
 	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelError})))
 	t.Cleanup(func() { slog.SetDefault(prev) })

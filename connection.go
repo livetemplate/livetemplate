@@ -678,7 +678,7 @@ func (s *socket) message(data []byte) bool {
 	// Rate limiting check. The messages of an upload that the server
 	// accepted do not count: a dropped one would cut the file short.
 	if s.limit != nil && !takeUploadMessage(data, s.uploadRegistry) && !s.limit.allow() {
-		if refuseUploadStart(s.connection, data, tooManyRequests) {
+		if s.h.refuseUploadStart(data, tooManyRequests, s.connSt, s.uploadRegistry, s.connection) {
 			return true
 		}
 		action, n := send.ReadActionHead(data)
@@ -695,7 +695,7 @@ func (s *socket) message(data []byte) bool {
 		slog.Warn("Failed to parse message",
 			slog.String("component", "live_handler"),
 			slog.Any("error", err))
-		refuseUploadStart(s.connection, data, cannotTakeUpload)
+		s.h.refuseUploadStart(data, cannotTakeUpload, s.connSt, s.uploadRegistry, s.connection)
 		return true
 	}
 

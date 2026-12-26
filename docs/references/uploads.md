@@ -525,7 +525,7 @@ Core answers each choice of files, over the WebSocket and over HTTP. Usually the
 {"upload_name": "avatar", "entries": [{"entry_id": "...", "client_name": "a.png", "valid": false, "error": "no right", ...}]}
 ```
 
-The page gets the reason with the event `lvt:upload:error`. These are the reasons:
+The page gets the reason with the event `lvt:upload:error`. Over the WebSocket, `.lvt.UploadError` also shows it at once, in each mode. The next choice for the same field takes it away. These are the reasons, beside the validation checks above:
 
 | Reason | Text |
 |---|---|
@@ -533,9 +533,11 @@ The page gets the reason with the event `lvt:upload:error`. These are the reason
 | No `WithUpload` declares the field | `avatar: upload "avatar" not configured` |
 | There are more files than `MaxEntries` | `count: too many files: 3 exceeds maximum 2` |
 | The browser sent more messages than `WithMessageRateLimit` allows | `Too many requests. Please slow down.` |
+| Your `Presigner` returns a `FieldError` or a `MultiError` | The message of your error |
+| Your `Presigner` returns a different error, or core cannot create the file | `the server cannot take this upload now`. The server log has the cause |
 | Core cannot read the message, for example because it is longer than 1 MiB over HTTP | `the server cannot take this upload now`. The server log has the cause |
 
-Over HTTP, the status is 200. Only a guard that returns `ErrNotFound` gives 404.
+Over HTTP, the status is 200, also if the guard returns `ErrNotFound`. Only a message that names no field gets a different status.
 
 ## Security
 

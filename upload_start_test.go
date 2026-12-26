@@ -3,9 +3,12 @@ package livetemplate
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -19,11 +22,15 @@ import (
 type startPage struct {
 	url       string
 	refusal   atomic.Pointer[error] // of the action guard
+	fault     atomic.Pointer[error] // of the storage
 	mu        sync.Mutex
 	addressed []string // the files for which the storage gave an address
 }
 
 func (p *startPage) Presign(e *UploadEntry) (UploadMeta, error) {
+	if err := p.fault.Load(); err != nil {
+		return UploadMeta{}, *err
+	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.addressed = append(p.addressed, e.ClientName)
@@ -38,15 +45,17 @@ func (p *startPage) takeAddressed() []string {
 	return files
 }
 
+var onlyText = []string{".txt"}
+
 func newStartPage(t *testing.T, opts ...Option) *startPage {
 	t.Helper()
 	p := &startPage{}
 	opts = append([]Option{
-		WithUpload("volume", UploadConfig{Dir: t.TempDir()}),
-		WithUpload("direct", UploadConfig{Mode: UploadModeDirect, External: p}),
-		WithUpload("proxied", UploadConfig{Mode: UploadModeProxied}),
-		WithUpload("preview", UploadConfig{Mode: UploadModePreview}),
-		WithParseText(`<p>{{.Got}}</p>`),
+		WithUpload("volume", UploadConfig{Dir: t.TempDir(), Accept: onlyText}),
+		WithUpload("direct", UploadConfig{Mode: UploadModeDirect, External: p, Accept: onlyText}),
+		WithUpload("proxied", UploadConfig{Mode: UploadModeProxied, Accept: onlyText}),
+		WithUpload("preview", UploadConfig{Mode: UploadModePreview, Accept: onlyText}),
+		WithParseText(`<p>{{.Got}}</p>{{with .lvt}}<i>{{.UploadError "volume"}}{{.UploadError "direct"}}{{.UploadError "proxied"}}{{.UploadError "preview"}}</i>{{end}}`),
 	}, opts...)
 	srv := httptest.NewServer(Must(New("start", opts...)).Handle(addressController{}, AsState(&addressState{}), WithActionGuard(func(*Context) error {
 		if err := p.refusal.Load(); err != nil {
@@ -60,7 +69,7 @@ func newStartPage(t *testing.T, opts ...Option) *startPage {
 }
 
 // askOverWebSocket opens a WebSocket. The result sends a message and returns the next
-// message of the server.
+// message of the server that is an answer. An update that answers nothing has no "meta".
 func askOverWebSocket(t *testing.T, url string) func(message string) string {
 	t.Helper()
 	ws := connectWS(t, "ws"+strings.TrimPrefix(url, "http"))
@@ -68,7 +77,11 @@ func askOverWebSocket(t *testing.T, url string) func(message string) string {
 	return func(message string) string {
 		t.Helper()
 		sendText(t, ws, message)
-		return waitFrame(t, frames)
+		for {
+			if frame := waitFrame(t, frames); !strings.HasPrefix(frame, `{"tree":`) || strings.Contains(frame, `"meta":`) {
+				return frame
+			}
+		}
 	}
 }
 
@@ -87,17 +100,16 @@ func TestEachUploadStartGetsAnAnswer(t *testing.T) {
 	for name, tc := range map[string]struct {
 		message, field, file, reason string
 		guard                        error
-		overHTTP                     int
 	}{
 		"the guard refuses": {
 			strings.Replace(good, `}]`, `},{"name":"b.txt","type":"text/plain","size":5}]`, 1),
-			"direct", "a.txt", "no right", errors.New("no right"), 200},
-		"the guard does not find the page": {good, "direct", "a.txt", ErrNotFound.Error(), ErrNotFound, 404},
-		"a field that is not declared":     {strings.Replace(good, "direct", "nosuch", 1), "nosuch", "a.txt", `nosuch: upload "nosuch" not configured`, nil, 200},
-		"a size that is a text":            {strings.Replace(good, "5", `"5"`, 1), "direct", "a.txt", cannotTakeUpload, nil, 200},
-		"a negative size":                  {strings.Replace(good, "5", "-5", 1), "direct", "a.txt", cannotTakeUpload, nil, 200},
-		"a message that is cut off":        {strings.TrimSuffix(good, `ize":5}]}`), "direct", "a.txt", cannotTakeUpload, nil, 200},
-		"no files":                         {`{"action":"upload_start","upload_name":"direct","files":[]}`, "direct", "", cannotTakeUpload, nil, 200},
+			"direct", "a.txt", "no right", errors.New("no right")},
+		"the guard does not find the page": {good, "direct", "a.txt", ErrNotFound.Error(), ErrNotFound},
+		"a field that is not declared":     {strings.Replace(good, "direct", "nosuch", 1), "nosuch", "a.txt", `nosuch: upload "nosuch" not configured`, nil},
+		"a size that is a text":            {strings.Replace(good, "5", `"5"`, 1), "direct", "a.txt", cannotTakeUpload, nil},
+		"a negative size":                  {strings.Replace(good, "5", "-5", 1), "direct", "a.txt", cannotTakeUpload, nil},
+		"a message that is cut off":        {strings.TrimSuffix(good, `ize":5}]}`), "direct", "a.txt", cannotTakeUpload, nil},
+		"no files":                         {`{"action":"upload_start","upload_name":"direct","files":[]}`, "direct", "", cannotTakeUpload, nil},
 	} {
 		t.Run(name, func(t *testing.T) {
 			page := newStartPage(t)
@@ -116,14 +128,7 @@ func TestEachUploadStartGetsAnAnswer(t *testing.T) {
 			}
 			check("WebSocket", ask(tc.message))
 			p := newPerson(t, page.url)
-			resp := postUpload(t, page.url, "start", tc.message, p.cookies)
-			_ = resp.Body.Close()
-			if resp.StatusCode != tc.overHTTP {
-				t.Fatalf("status %d, want %d", resp.StatusCode, tc.overHTTP)
-			}
-			if tc.overHTTP == http.StatusOK {
-				check("HTTP", p.post(page.url, "start", tc.message))
-			}
+			check("HTTP", p.post(page.url, "start", tc.message))
 			if files := page.takeAddressed(); len(files) != 0 {
 				t.Errorf("the storage gave an address for %q", files)
 			}
@@ -207,5 +212,86 @@ func TestEmptyFileIsRefusedAlone(t *testing.T) {
 	}
 	if files := page.takeAddressed(); !slices.Equal(files, []string{"a.txt", "a.txt"}) {
 		t.Errorf("the storage gave addresses for %q", files)
+	}
+}
+
+// The page shows the reason of each refusal at the field, and only the newest one.
+func TestRefusedUploadStart(t *testing.T) {
+	secret, forMembers := errors.New("dial tcp 192.0.2.7: secret"), error(NewFieldError("direct", errors.New("only for members")))
+	noRight, stillNoRight := errors.New("no right"), errors.New("still no right")
+	file := func(name string) string { return `{"name":"` + name + `","type":"","size":5}` }
+	for slot, mode := range []string{"volume", "direct", "proxied", "preview"} {
+		t.Run(mode, func(t *testing.T) {
+			logs := captureErrorLogs(t)
+			page := newStartPage(t, WithMessageRateLimit(0.001, 9))
+			ws := connectWS(t, "ws"+strings.TrimPrefix(page.url, "http"))
+			frames := wsFrameReader(t, ws)
+			start := func(files string) {
+				t.Helper()
+				sendText(t, ws, `{"action":"upload_start","upload_name":"`+mode+`","files":[`+files+`]}`)
+				startAnswer(t, waitFrame(t, frames))
+			}
+			shows := func(what, reason string) {
+				t.Helper()
+				want := fmt.Sprintf(`{"tree":{"1":{"%d":"%s`, slot, reason)
+				if update := waitFrame(t, frames); !strings.HasPrefix(update, want) {
+					t.Errorf("%s: the update is %s, want %s", what, update, want)
+				}
+			}
+
+			start(file("a.png"))
+			shows("a wrong type", "type: file type not accepted")
+			page.refusal.Store(&noRight)
+			start(file("a.txt") + "," + file("b.txt"))
+			shows("the guard", "no right")
+			page.refusal.Store(&stillNoRight)
+			start("")
+			shows("no files", "still no right")
+			page.refusal.Store(nil)
+			start("")
+			shows("an unreadable start", cannotTakeUpload)
+			start(file("a.txt"))
+			shows("a good start", `"`)
+			if mode == "direct" {
+				page.fault.Store(&secret)
+				start(file("a.txt"))
+				shows("a storage with an error", cannotTakeUpload)
+				page.fault.Store(&forMembers)
+				start(file("a.txt"))
+				shows("a storage with a text for the user", "only for members")
+				page.fault.Store(nil)
+				if got := logs.String(); strings.Count(got, "secret") != 1 || strings.Contains(got, "only for members") {
+					t.Errorf("the log has %s", got)
+				}
+			} else {
+				start(file("a.txt"))
+				start(file("a.txt"))
+			}
+			start(file("a.png"))
+			shows("a wrong type again", "type: file type not accepted")
+			sendText(t, ws, `{"action":"act"}`)
+			waitFrame(t, frames)
+			start(file("a.txt"))
+			shows("the rate limit", tooManyRequests)
+			start(file("a.txt"))
+			sendText(t, ws, `{"action":"act"}`)
+			if next := waitFrame(t, frames); !strings.Contains(next, "_rate_limit") {
+				t.Errorf("a second start above the rate limit gives %s", next)
+			}
+		})
+	}
+}
+
+// The error of a folder has a path of the server.
+func TestUploadStartWithoutFolder(t *testing.T) {
+	logs := captureErrorLogs(t)
+	noFolder := filepath.Join(t.TempDir(), "file")
+	if err := os.WriteFile(noFolder, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	page := newStartPage(t, WithUpload("kept", UploadConfig{Dir: filepath.Join(noFolder, "below")}))
+	answer := askOverWebSocket(t, page.url)(`{"action":"upload_start","upload_name":"kept","files":[{"name":"a.txt","size":5}]}`)
+	if e := startAnswer(t, answer).Entries[0]; e.Valid || e.Error != cannotTakeUpload || !strings.Contains(logs.String(), noFolder) {
+		t.Errorf("got %+v, and the log has %s", e, logs)
 	}
 }

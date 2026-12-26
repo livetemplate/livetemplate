@@ -587,7 +587,7 @@ http.Handle("/", handler)
 
 ### Checking every action with one guard
 
-`WithActionGuard` runs a function before each action a client sends: a WebSocket action, an HTTP POST action, and an upload's start and completion. A multipart POST passes it before any file part is staged. There the guard sees the action name `upload`, since the real name is not read yet. When the client starts an upload, with or without a WebSocket, the guard sees `upload_start`. A refused `upload_start` gives the browser one refused entry, with the text of your error as its `error`. Over HTTP, `ErrNotFound` answers 404 for each upload, and each other refusal of `upload` answers 403. The action the POST names then passes the guard again by its own name, so a guard that decides by action name sees it. Use it for a rule that must hold for every action of the page, such as "this visitor may still use this page", so no action can forget it:
+`WithActionGuard` runs a function before each action a client sends: a WebSocket action, an HTTP POST action, and an upload's start and completion. A multipart POST passes it before any file part is staged. There the guard sees the action name `upload`, since the real name is not read yet. When the client starts an upload, with or without a WebSocket, the guard sees `upload_start`. A refused `upload_start` gives the browser one refused entry, with the text of your error as its `error`. Over the WebSocket, `.lvt.UploadError` shows this text too. Over HTTP, the status is 200, because the client shows a reason only then. For `upload`, `ErrNotFound` answers 404, and each other refusal answers 403. The action the POST names then passes the guard again by its own name, so a guard that decides by action name sees it. Use it for a rule that must hold for every action of the page, such as "this visitor may still use this page", so no action can forget it:
 
 ```go
 handler := tmpl.Handle(controller, livetemplate.AsState(initialState),
@@ -599,7 +599,7 @@ handler := tmpl.Handle(controller, livetemplate.AsState(initialState),
     }))
 ```
 
-An error refuses the action: the method does not run and the state stays as it was. `ErrNotFound` answers an HTTP POST with 404. Any other error, and every refusal on a WebSocket, shows as the `_general` error, and the socket stays open. The refused start of an upload is an error of this upload and not of the page. The guard runs only for an action the controller has, so a made-up action name never runs it. `Mount`, navigation and actions the server triggers (`TriggerAction`, a publish to a topic) are not guarded.
+An error refuses the action: the method does not run and the state stays as it was. `ErrNotFound` answers an HTTP POST with 404, but not the start of an upload. Any other error, and every refusal on a WebSocket, shows as the `_general` error, and the socket stays open. The refused start of an upload is an error of this upload and not of the page. The guard runs only for an action the controller has, so a made-up action name never runs it. `Mount`, navigation and actions the server triggers (`TriggerAction`, a publish to a topic) are not guarded.
 
 The guard checks when the action arrives. A change that lands between the guard's check and the action's own writes still lets that one action through.
 

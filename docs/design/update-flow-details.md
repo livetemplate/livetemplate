@@ -872,10 +872,10 @@ A field found through its `value` or its text listens for `input`. A checkbox or
 
 *Message rules: what the server does with one WebSocket message.* The reader answers a ping of at most 256 bytes with `{"pong":true}`, so a ping does not wait for an action (`connection.go :: socket.ping`). These rules are for each other message. The first match wins.
 
-1. When the connection sent more messages than its rate limit allows: send a refusal with the error `_rate_limit`, and run nothing. A refusal is a reply with an empty tree and `success: false`. For `upload_start`, the refusal is one refused entry. The default is 10 messages a second with a burst of 20.
-2. When the bytes are not a JSON message: log `Failed to parse message` and drop them. An `upload_start` gets a refused entry, if core can read the name of its field.
+1. When the connection sent more messages than its rate limit allows: send a refusal with the error `_rate_limit`, and run nothing. A refusal is a reply with an empty tree and `success: false`. For `upload_start`, the refusal is one refused entry, and an update shows the reason at the field. The next refusals above the limit give no more updates. The default is 10 messages a second with a burst of 20.
+2. When the bytes are not a JSON message: log `Failed to parse message` and drop them. An `upload_start` gets a refused entry, if core can read the name of its field. An update shows the reason there.
 3. When the action is `__ping__`, in a larger message: reply `{"pong":true}` and stop.
-4. When the action is `upload_start`, `upload_chunk`, `upload_complete` or `cancel_upload`: hand the message to the upload code and stop. Each `upload_start` gets an answer, also when core refuses it. (`handleUploadAction`)
+4. When the action is `upload_start`, `upload_chunk`, `upload_complete` or `cancel_upload`: hand the message to the upload code and stop. Each `upload_start` gets an answer, also when core refuses it. An update then shows the reason at the field. (`handleUploadAction`)
 5. When the action is `__navigate__`: run Mount again with `data` as the query values. (`remount`)
 6. Otherwise: apply the name rules and the run rules.
 

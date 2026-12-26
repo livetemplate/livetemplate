@@ -16,6 +16,7 @@ import (
 	"os"
 	"path"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -1023,10 +1024,6 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 	// handshake is only small file-metadata.
 	if r.Header.Get(uploadPhaseHeader) == "start" && strings.HasPrefix(ct, "application/json") {
 		refusal := h.guardUpload(w, r, connectReq, userID, groupID, "upload_start")
-		if errors.Is(refusal, ErrNotFound) {
-			h.notFound(w, r)
-			return
-		}
 		body, readErr := io.ReadAll(io.LimitReader(r.Body, maxUploadHandshakeBytes))
 		if readErr != nil {
 			http.Error(w, "failed to read request body", http.StatusBadRequest)
@@ -2909,21 +2906,21 @@ func (h *liveHandler) handleUploadStart(ctx context.Context, rawData []byte, sta
 		guardCtx := NewContext(context.Background(), "upload_start", nil).withConnectRequest(connection.Request)
 		guardCtx = guardCtx.WithUserID(connection.UserID).WithGroupID(connection.GroupID)
 		if err := h.guardAction(guardCtx); err != nil {
-			refuseUploadStart(connection, rawData, err.Error())
+			h.refuseUploadStart(rawData, err.Error(), state, uploadRegistry, connection)
 			return err
 		}
 	}
 	// A new choice of files replaces the ones that failed.
-	hadFailed := false
+	changed := false
 	if startMsg, err := upload.ParseUploadStartMessage(rawData); err == nil {
 		if u, err := findUpload(uploadRegistry, startMsg.UploadName); err == nil {
-			hadFailed = u.RemoveFailed()
+			changed = u.RemoveFailed()
 		}
 	}
 
 	response, err := h.buildUploadStartResponse(rawData, state.uploadDir, uploadRegistry, false)
 	if err != nil {
-		refuseUploadStart(connection, rawData, err.Error())
+		h.refuseUploadStart(rawData, err.Error(), state, uploadRegistry, connection)
 		return err
 	}
 	// This connection knows the address. But the client uses HTTP for the end of the
@@ -2940,26 +2937,49 @@ func (h *liveHandler) handleUploadStart(ctx context.Context, rawData []byte, sta
 	}
 
 	// The client creates the new entries from this response, so the page needs
-	// an update only to take an old error away.
-	if hadFailed {
+	// an update only to take an old error away or to show a new one.
+	changed = changed || slices.ContainsFunc(response.Entries, func(e upload.UploadEntryInfo) bool { return !e.Valid })
+	if changed {
 		return h.sendReply(connection, state.state, state.getMessages())
 	}
 	return nil
 }
 
-// refuseUploadStart answers an upload_start that core cannot take. Without an answer, the
-// client waits, and takes the answer to its next choice for this one. It reports whether
-// the message is an upload_start with the name of a field.
-func refuseUploadStart(connection *session.Connection, rawData []byte, reason string) bool {
+// refuseUploadStart answers an upload_start that core cannot take, and shows the reason at
+// the field. Without an answer, the client waits, and takes the answer to its next choice
+// for this one. It reports whether the message is an upload_start with the name of a field.
+func (h *liveHandler) refuseUploadStart(rawData []byte, reason string, state *connState, uploadRegistry uploadRegistry, connection *session.Connection) bool {
 	response := upload.RefuseUploadStart(rawData, reason)
 	if response == nil {
 		return false
 	}
-	if err := replyUploadStart(connection, response); err != nil {
+	changed := keepRefusal(uploadRegistry, response)
+	err := replyUploadStart(connection, response)
+	if err == nil && changed {
+		err = h.sendReply(connection, state.state, state.getMessages())
+	}
+	if err != nil {
 		slog.Warn("Cannot answer the start of an upload",
 			slog.String("component", "upload_handler"),
 			slog.Any("error", err))
 	}
+	return true
+}
+
+// keepRefusal puts the entry of a refused choice in place of the ones that failed before,
+// and reports whether the page needs an update. A browser above the rate limit gets no
+// update for each message.
+func keepRefusal(uploadRegistry uploadRegistry, response *upload.UploadStartResponse) bool {
+	u, err := findUpload(uploadRegistry, response.UploadName)
+	if err != nil {
+		return false // the app did not declare the field
+	}
+	refused := response.Entries[0]
+	if refused.Error == tooManyRequests && u.GetError() == tooManyRequests {
+		return false
+	}
+	u.RemoveFailed()
+	u.AddRefused(&uploadtypes.UploadEntry{ID: refused.EntryID, ClientName: refused.ClientName, Error: refused.Error})
 	return true
 }
 
@@ -2974,14 +2994,9 @@ func replyUploadStart(connection *session.Connection, response *upload.UploadSta
 	return nil
 }
 
-// buildUploadStartResponse validates the requested files and produces the
-// per-entry handshake reply (mode, validation, presigned meta) WITHOUT sending
-// it. Both the WebSocket handler and the HTTP fallback (used when the socket is
-// disabled) call this and transmit the result over their own transport.
-// buildUploadStartResponse handles an upload_start handshake. overHTTP is true
-// for the WebSocket-disabled HTTP fallback, where a Volume field's bytes arrive
-// via a later multipart POST (stageVolumePart) rather than chunks — so it must
-// not pre-create the chunk staging file, which would orphan an empty file at Dir.
+// buildUploadStartResponse checks the files of an upload_start and makes the answer,
+// which the caller sends. A refused file has an entry in the registry with the reason, so
+// that the page can show it. overHTTP is true without a WebSocket.
 func (h *liveHandler) buildUploadStartResponse(rawData []byte, uploadDir string, uploadRegistry uploadRegistry, overHTTP bool) (*upload.UploadStartResponse, error) {
 	// Parse upload_start message from raw transport data
 	startMsg, err := upload.ParseUploadStartMessage(rawData)
@@ -2997,7 +3012,6 @@ func (h *liveHandler) buildUploadStartResponse(rawData []byte, uploadDir string,
 		return nil, err
 	}
 
-	autoUpload := uploadInstance.Config.AutoUpload
 	mode := uploadInstance.Config.Mode
 
 	// Validate file count
@@ -3018,152 +3032,143 @@ func (h *liveHandler) buildUploadStartResponse(rawData []byte, uploadDir string,
 	}
 
 	for _, fileMeta := range files {
-		// Generate entry ID
 		entryID, err := upload.GenerateEntryID()
 		if err != nil {
 			return nil, fmt.Errorf("failed to generate entry ID: %w", err)
 		}
-
-		// Create upload entry with metadata
 		entry := &uploadtypes.UploadEntry{
 			ID:         entryID,
 			ClientName: fileMeta.Name,
 			ClientType: fileMeta.Type,
 			ClientSize: fileMeta.Size,
-			Progress:   0,
-			Done:       false,
-			Valid:      false, // Will be validated when entry is added
-			BytesRecv:  0,
 		}
-
-		entryInfo := upload.UploadEntryInfo{
+		info := upload.UploadEntryInfo{
 			EntryID:    entryID,
 			ClientName: fileMeta.Name,
-			AutoUpload: autoUpload,
+			AutoUpload: uploadInstance.Config.AutoUpload,
 			Mode:       mode.String(),
 		}
-
 		refusal := countErr
-		if refusal == nil && fileMeta.Size == 0 {
-			refusal = &upload.ValidationError{Field: "size", Message: "the file is empty"}
+		if refusal == nil {
+			info.External, refusal = h.takeFile(uploadInstance, entry, uploadDir, overHTTP)
 		}
 		if refusal != nil {
-			entryInfo.Error = refusal.Error()
-			entry.Error = entryInfo.Error
+			info.Error = refusal.Error()
+			entry.Valid, entry.Error = false, info.Error
 			uploadInstance.AddRefused(entry)
-			response.Entries = append(response.Entries, entryInfo)
-			continue
 		}
-
-		switch mode {
-		case uploadtypes.UploadModeDirect:
-			// Direct: presign so the browser PUTs straight to cloud storage.
-			// Guard a config that set Mode:Direct without an External presigner —
-			// the back-compat shim only promotes External-without-Mode, so this
-			// explicit shape would otherwise nil-panic.
-			if uploadInstance.Config.External == nil {
-				entryInfo.Error = "Direct upload mode requires an External presigner"
-				break
-			}
-			presignMeta, err := uploadInstance.Config.External.Presign(entry)
-			if err != nil {
-				entryInfo.Error = fmt.Sprintf("failed to presign: %v", err)
-			} else {
-				entry.ExternalRef = presignMeta.URL
-				if err := uploadInstance.AddEntry(entry); err != nil {
-					entryInfo.Error = err.Error()
-				} else {
-					entryInfo.Valid = true
-					entryInfo.External = &upload.ExternalUploadMeta{
-						Uploader: presignMeta.Uploader,
-						URL:      presignMeta.URL,
-						Fields:   presignMeta.Fields,
-						Headers:  presignMeta.Headers,
-					}
-				}
-			}
-
-		case uploadtypes.UploadModeProxied:
-			// Bytes arrive via a follow-on HTTP multipart POST that streams them
-			// straight to OnUpload. Nothing stages here — validate metadata only
-			// so the client can reject early before uploading. The returned
-			// EntryID is informational: Proxied has no chunked/cancel-by-ID
-			// protocol, and streamProxiedPart creates the authoritative entry when
-			// the bytes arrive (validating Accept again from the part header).
-			if err := upload.ValidateEntry(entry, uploadInstance.Config); err != nil {
-				entryInfo.Error = err.Error()
-			} else {
-				entryInfo.Valid = true
-			}
-
-		case uploadtypes.UploadModePreview:
-			// The file stays on the device; only its metadata reaches the server.
-			// Record a metadata-only entry (Preview=true, no TempPath/ExternalRef)
-			// so the app can render a placeholder via GetCompletedUploads, then
-			// the client shows the bytes locally via URL.createObjectURL.
-			if err := upload.ValidateEntry(entry, uploadInstance.Config); err != nil {
-				entryInfo.Error = err.Error()
-			} else {
-				entry.Preview = true
-				entry.Valid = true
-				entry.Done = true
-				entry.Progress = 100
-				if err := uploadInstance.AddEntry(entry); err != nil {
-					entryInfo.Error = err.Error()
-				} else {
-					entryInfo.Valid = true
-				}
-			}
-
-		default: // UploadModeVolume
-			if overHTTP {
-				// WS-disabled: the bytes arrive via a multipart POST that
-				// stageVolumePart writes (retained under Dir), not via chunks. So
-				// validate metadata only — pre-creating a staging file here would
-				// orphan an empty file at Dir, since each HTTP request gets a fresh
-				// registry and the chunk handler never runs.
-				if err := upload.ValidateEntry(entry, uploadInstance.Config); err != nil {
-					entryInfo.Error = err.Error()
-				} else {
-					entryInfo.Valid = true
-				}
-			} else {
-				// Create the staging file the chunk handler appends to. With Dir set
-				// the file is retained there (the app owns its lifecycle); otherwise
-				// it stages in the folder of the connection and is cleaned on disconnect.
-				var tempPath string
-				var err error
-				if dir := uploadInstance.Config.Dir; dir != "" {
-					tempPath, err = upload.CreateRetainedFile(dir, startMsg.UploadName, entryID)
-				} else if tfm, ok := h.tempFileManager.(*upload.TempFileManager); ok && tfm != nil {
-					tempPath, err = tfm.CreateTempFile(uploadDir, startMsg.UploadName, entryID)
-				} else {
-					entryInfo.Error = "uploads unavailable: temp file manager not initialized"
-					break
-				}
-				if err != nil {
-					entryInfo.Error = fmt.Sprintf("failed to create upload file: %v", err)
-				} else {
-					entry.TempPath = tempPath
-					if err := uploadInstance.AddEntry(entry); err != nil {
-						entryInfo.Error = err.Error()
-						if rmErr := os.Remove(tempPath); rmErr != nil {
-							slog.Warn("Failed to remove upload file",
-								slog.String("component", "upload_handler"),
-								slog.String("path", tempPath),
-								slog.Any("error", rmErr))
-						}
-					} else {
-						entryInfo.Valid = true
-					}
-				}
-			}
-		}
-
-		response.Entries = append(response.Entries, entryInfo)
+		info.Valid = refusal == nil
+		response.Entries = append(response.Entries, info)
 	}
 
 	return response, nil
+}
+
+// takeFile checks one file of an upload_start, and prepares what its mode needs before
+// the bytes come. The user sees the text of the error.
+func (h *liveHandler) takeFile(u *upload.Upload, entry *uploadtypes.UploadEntry, uploadDir string, overHTTP bool) (*upload.ExternalUploadMeta, error) {
+	if entry.ClientSize == 0 {
+		return nil, &upload.ValidationError{Field: "size", Message: "the file is empty"}
+	}
+	switch u.Config.Mode {
+	case uploadtypes.UploadModeDirect:
+		return presign(u, entry)
+
+	case uploadtypes.UploadModeProxied:
+		// The bytes come in a request of their own, and streamProxiedPart makes the entry
+		// that counts.
+		return nil, upload.ValidateEntry(entry, u.Config)
+
+	case uploadtypes.UploadModePreview:
+		// The file stays on the device. The app gets only its name, type and size.
+		if err := upload.ValidateEntry(entry, u.Config); err != nil {
+			return nil, err
+		}
+		entry.Preview, entry.Done, entry.Progress = true, true, 100
+		return nil, u.AddEntry(entry)
+
+	default: // UploadModeVolume
+		if overHTTP {
+			// stageVolumePart makes the file when the bytes come. Nothing would remove a file
+			// from here, because each request has its own registry.
+			return nil, upload.ValidateEntry(entry, u.Config)
+		}
+		return nil, h.stageUpload(u, entry, uploadDir)
+	}
+}
+
+// presign gets the address in the storage to which the browser sends the file.
+func presign(u *upload.Upload, entry *uploadtypes.UploadEntry) (*upload.ExternalUploadMeta, error) {
+	if u.Config.External == nil {
+		return nil, errors.New("direct upload mode requires an External presigner")
+	}
+	meta, err := u.Config.External.Presign(entry)
+	if err != nil {
+		if text := fieldErrorText(err); text != "" {
+			return nil, errors.New(text)
+		}
+		slog.Error("Failed to get the address of an upload",
+			slog.String("component", "upload_handler"),
+			slog.String("upload_name", u.Name),
+			slog.Any("error", err))
+		return nil, errors.New(cannotTakeUpload)
+	}
+	entry.ExternalRef = meta.URL
+	if err := u.AddEntry(entry); err != nil {
+		return nil, err
+	}
+	return &upload.ExternalUploadMeta{
+		Uploader: meta.Uploader,
+		URL:      meta.URL,
+		Fields:   meta.Fields,
+		Headers:  meta.Headers,
+	}, nil
+}
+
+// fieldErrorText returns the text that an app wrote for its user, or "" if err is no
+// field error.
+func fieldErrorText(err error) string {
+	var one FieldError
+	if errors.As(err, &one) {
+		return one.Message
+	}
+	var many MultiError
+	errors.As(err, &many)
+	texts := make([]string, len(many))
+	for i, e := range many {
+		texts[i] = e.Message
+	}
+	return strings.Join(texts, "; ")
+}
+
+// stageUpload makes the file to which handleUploadChunk adds the bytes. With Dir it stays
+// there, and the app owns it. If not, it goes with the folder of the connection.
+func (h *liveHandler) stageUpload(u *upload.Upload, entry *uploadtypes.UploadEntry, uploadDir string) error {
+	var err error
+	if dir := u.Config.Dir; dir != "" {
+		entry.TempPath, err = upload.CreateRetainedFile(dir, u.Name, entry.ID)
+	} else if tfm, ok := h.tempFileManager.(*upload.TempFileManager); ok && tfm != nil {
+		entry.TempPath, err = tfm.CreateTempFile(uploadDir, u.Name, entry.ID)
+	} else {
+		return errors.New("uploads unavailable: temp file manager not initialized")
+	}
+	if err != nil {
+		slog.Error("Failed to create the file of an upload",
+			slog.String("component", "upload_handler"),
+			slog.String("upload_name", u.Name),
+			slog.Any("error", err))
+		return errors.New(cannotTakeUpload) // err has a path of the server
+	}
+	if err := u.AddEntry(entry); err != nil {
+		if rmErr := os.Remove(entry.TempPath); rmErr != nil {
+			slog.Warn("Failed to remove upload file",
+				slog.String("component", "upload_handler"),
+				slog.String("path", entry.TempPath),
+				slog.Any("error", rmErr))
+		}
+		return err
+	}
+	return nil
 }
 
 // findUploadEntry returns an entry and the upload it belongs to, or nil.

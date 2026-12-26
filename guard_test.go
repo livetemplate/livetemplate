@@ -184,7 +184,7 @@ func TestActionGuard_UploadStartOverHTTP(t *testing.T) {
 		status  int
 		answer  string
 	}{
-		{ErrNotFound, http.StatusNotFound, ""},
+		{ErrNotFound, http.StatusOK, `"client_name":"a","valid":false,"error":"` + ErrNotFound.Error() + `"`},
 		{errors.New("not now"), http.StatusOK, `"client_name":"a","valid":false,"error":"not now"`},
 		{nil, http.StatusOK, `"client_name":"a","valid":true`},
 	} {

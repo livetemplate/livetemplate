@@ -1370,15 +1370,20 @@ func eachCause() []cause {
 		// field. Over HTTP only the event of the client has it.
 		{rule: "m5 r3", name: "guard at the start of an upload of two files", over: "socket", before: showErrors, do: refused(errors.New("no right"), onSocket(startTwoUploads)), want: effects{
 			ran:    []string{"guard upload_start"},
-			page:   changesInPhaseB(firstValues+shownErrors, firstValues+shownErrors+" upload=no right"),
+			page:   firstValues + shownErrors + " upload=no right",
 			errors: errorList,
-			this:   []string{refusal("photo", "no right"), changesInPhaseB("", "push: upload=no right")},
+			this:   []string{refusal("photo", "no right"), "push: upload=no right"},
 			log:    []string{logUploadStart + "no right"},
 		}},
 		{rule: "m5 r3", name: "guard at the start of an upload of two files", over: "HTTP", do: refused(errors.New("no right"), startOverHTTP(startTwoUploads)), want: effects{
 			ran:    []string{mountOfPost, "guard upload_start"},
 			answer: jsonReply,
 			this:   []string{refusal("photo", "no right")},
+		}},
+		{rule: "m5 r3", name: "guard that hides the page at the start of an upload", over: "HTTP", do: refused(ErrNotFound, startOverHTTP(startTwoUploads)), want: effects{
+			ran:    []string{mountOfPost, "guard upload_start"},
+			answer: jsonReply,
+			this:   []string{refusal("photo", ErrNotFound.Error())},
 		}},
 		{rule: "m5", name: "start of an upload that the app did not declare", over: "socket", before: showErrors, do: onSocket(fmt.Sprintf(startUpload, "nosuch")), want: effects{
 			ran:    []string{"guard upload_start"},
@@ -1394,21 +1399,21 @@ func eachCause() []cause {
 		}},
 		{rule: "m5", name: "start of an upload without an address", over: "socket", opts: withoutAddress(errors.New("secret")), before: showErrors, do: onSocket(fmt.Sprintf(startUpload, "photo")), want: effects{
 			ran:    []string{"guard upload_start"},
-			page:   changesInPhaseB(firstValues+shownErrors, firstValues+shownErrors+" upload="+noUploadNow),
+			page:   firstValues + shownErrors + " upload=" + noUploadNow,
 			errors: errorList,
-			this:   []string{changesInPhaseB(refusal("photo", "failed to presign: secret"), refusal("photo", noUploadNow)), changesInPhaseB("", "push: upload="+noUploadNow)},
-			log:    []string{changesInPhaseB("", logNoAddress+"secret")},
+			this:   []string{refusal("photo", noUploadNow), "push: upload=" + noUploadNow},
+			log:    []string{logNoAddress + "secret"},
 		}},
 		{rule: "m5", name: "start of an upload without an address", over: "HTTP", opts: withoutAddress(errors.New("secret")), do: startOverHTTP(fmt.Sprintf(startUpload, "photo")), want: effects{
 			ran:    []string{mountOfPost, "guard upload_start"},
 			answer: jsonReply,
-			this:   []string{changesInPhaseB(refusal("photo", "failed to presign: secret"), refusal("photo", noUploadNow))},
-			log:    []string{changesInPhaseB("", logNoAddress+"secret")},
+			this:   []string{refusal("photo", noUploadNow)},
+			log:    []string{logNoAddress + "secret"},
 		}},
 		{rule: "m5", name: "start of an upload with a FieldError for the user", over: "HTTP", opts: withoutAddress(NewFieldError("photo", errors.New("only for members"))), do: startOverHTTP(fmt.Sprintf(startUpload, "photo")), want: effects{
 			ran:    []string{mountOfPost, "guard upload_start"},
 			answer: jsonReply,
-			this:   []string{changesInPhaseB(refusal("photo", "failed to presign: photo: only for members"), refusal("photo", "only for members"))},
+			this:   []string{refusal("photo", "only for members")},
 		}},
 		{rule: "m7 r2", name: "form with a refused file", over: "HTTP", opts: onlyPDF, do: withFile("application/json"), want: effects{
 			ran:    []string{mountOfPost, "guard upload"},
@@ -1752,14 +1757,8 @@ func eachCause() []cause {
 		}},
 	}
 
-	// A file of a wrong type. Today only two modes keep the reason for the page, and
-	// the next update shows it.
+	// A file of a wrong type.
 	for _, mode := range []UploadMode{UploadModeVolume, UploadModeDirect, UploadModeProxied, UploadModePreview} {
-		withReason := firstValues + shownErrors + " upload=" + wrongType
-		page := withReason
-		if mode == UploadModeProxied || mode == UploadModePreview {
-			page = changesInPhaseB(firstValues+shownErrors, withReason)
-		}
 		config := UploadConfig{Mode: mode, Accept: []string{".pdf"}}
 		if mode == UploadModeDirect {
 			config.External = uniqueAddress{}
@@ -1768,9 +1767,9 @@ func eachCause() []cause {
 		name := fmt.Sprintf("refused file in the mode %s", mode)
 		table = append(table, cause{rule: "m5", name: name, over: "socket", opts: opts, before: showErrors, do: onSocket(fmt.Sprintf(startUpload, "photo")), want: effects{
 			ran:    []string{"guard upload_start"},
-			page:   page,
+			page:   firstValues + shownErrors + " upload=" + wrongType,
 			errors: errorList,
-			this:   []string{refusal("photo", wrongType), changesInPhaseB("", "push: upload="+wrongType)},
+			this:   []string{refusal("photo", wrongType), "push: upload=" + wrongType},
 		}}, cause{rule: "m5", name: name, over: "HTTP", opts: opts, do: startOverHTTP(fmt.Sprintf(startUpload, "photo")), want: effects{
 			ran:    []string{mountOfPost, "guard upload_start"},
 			answer: jsonReply,
