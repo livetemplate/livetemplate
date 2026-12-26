@@ -90,6 +90,8 @@ Actions can be routed using standard HTML attributes instead of `lvt-*`:
 | `lvt-form:action="create"` | `Create()` (explicit Tier 2 routing) |
 | `lvt-on:click="delete"` | `Delete()` (for non-form interactions) |
 
+If no method has the name, the user gets the error "This action does not exist.", and the form keeps its text. The server log has the name. `Submit` and the method for the end of an upload are optional: without them, the client gets no error.
+
 ### Method Signature
 
 All action methods follow the same signature:

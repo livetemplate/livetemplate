@@ -173,16 +173,25 @@ func TestActionErrorAtTheFieldOfARefusedFile(t *testing.T) {
 	}
 }
 
-// bubble runs f with the pages of one browser. Their app is controller.
-func bubble(t *testing.T, controller any, state State, page string, f func(*causeBrowser), opts ...Option) {
+// bubble runs f with the pages of one browser. Their app is controller. opts are of New
+// or of Handle.
+func bubble(t *testing.T, controller any, state State, page string, f func(*causeBrowser), opts ...any) {
+	ofNew, ofHandle := []Option{WithParseText(page)}, []HandleOption{}
+	for _, opt := range opts {
+		if o, ok := opt.(HandleOption); ok {
+			ofHandle = append(ofHandle, o)
+		} else {
+			ofNew = append(ofNew, opt.(Option))
+		}
+	}
 	synctest.Test(t, func(t *testing.T) {
 		app := &causeApp{stored: map[string]any{}}
 		old := slog.Default()
 		slog.SetDefault(slog.New(app))
 		defer slog.SetDefault(old)
 		b := &causeBrowser{T: t, app: app, sockets: causeSockets{}}
-		b.handler = Must(New("bubble", append([]Option{WithParseText(page), WithUpgrader(b.sockets), WithAuthenticator(app),
-			WithSessionStore(app), WithOpenTopics(), WithMessageRateLimit(0, 0)}, opts...)...)).Handle(controller, state)
+		b.handler = Must(New("bubble", append(ofNew, WithUpgrader(b.sockets), WithAuthenticator(app),
+			WithSessionStore(app), WithOpenTopics(), WithMessageRateLimit(0, 0))...)).Handle(controller, state, ofHandle...)
 		f(b)
 		for _, s := range b.sockets {
 			_ = s.Close()

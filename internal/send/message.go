@@ -20,6 +20,7 @@ type ActionMessage struct {
 	Submitter string                 `json:"submitter,omitempty"` // Optional explicit submitter name (e.g. SubmitEvent.submitter.name); used as Action when Action is empty.
 	Data      map[string]interface{} `json:"data"`                // All values from forms, inputs, data attributes, etc.
 	N         uint64                 `json:"n,omitempty"`         // Number of the action over a WebSocket, 0 without one. See UpdateResponse.Answers.
+	Guessed   bool                   `json:"-"`                   // Action is the only empty field of a form post. It can be an empty input too.
 }
 
 // resolveSubmitterFallback fills msg.Action from msg.Submitter when Action
@@ -125,6 +126,7 @@ func BuildActionFromValues(values map[string][]string) ActionMessage {
 			// The detected empty-value field IS the clicked submit button, so it
 			// is also the submitter — record it (alongside Action) so ctx.Submitter()
 			// is correct on the no-JS tiers, not just ctx.Action().
+			msg.Guessed = true
 			msg.Submitter = name
 			actionFields[name] = true
 		}
@@ -165,7 +167,7 @@ func BuildActionFromValues(values map[string][]string) ActionMessage {
 //  2. "lvt-submitter" form field (explicit client-emitted SubmitEvent.submitter.name)
 //  3. Button name routing: a form field with an empty string value is treated as a
 //     submit button whose name is the action (standard HTML: <button name="increment">)
-//  4. Empty string (server defaults to "submit" via applyDefaultAction)
+//  4. Empty string (server defaults to "submit" in applyFormAction)
 //
 // Both lvt-action and lvt-submitter are read BEFORE the JSON "data" branch so
 // they take precedence over the heuristic regardless of whether a JSON "data"
@@ -207,6 +209,7 @@ func parseMultipartForm(r *http.Request) (ActionMessage, error) {
 		if msg.Action == "" && r.MultipartForm != nil {
 			if name := detectSubmitButtonName(r.MultipartForm.Value, actionFields); name != "" {
 				msg.Action = name
+				msg.Guessed = true
 				msg.Submitter = name // button name is also the submitter (see BuildActionFromValues)
 				actionFields[name] = true
 			}
@@ -242,7 +245,7 @@ func parseMultipartForm(r *http.Request) (ActionMessage, error) {
 //  2. "lvt-submitter" form field (explicit client-emitted SubmitEvent.submitter.name)
 //  3. Button name routing: a form field with an empty string value is treated as a
 //     submit button whose name is the action (standard HTML: <button name="increment">)
-//  4. Empty string (server defaults to "submit" via applyDefaultAction)
+//  4. Empty string (server defaults to "submit" in applyFormAction)
 //
 // Note: "action" is NOT reserved — it flows through as normal form data.
 // For explicit routing, use lvt-form:action attribute (client-side) or
@@ -268,6 +271,7 @@ func parseURLEncodedForm(r *http.Request) (ActionMessage, error) {
 	if msg.Action == "" {
 		if name := detectSubmitButtonName(r.Form, actionFields); name != "" {
 			msg.Action = name
+			msg.Guessed = true
 			msg.Submitter = name // button name is also the submitter (see BuildActionFromValues)
 			actionFields[name] = true
 		}

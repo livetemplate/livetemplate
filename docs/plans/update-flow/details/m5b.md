@@ -75,6 +75,10 @@ The owner's rule of 2026-12-25: a decision must be good for every customer of Li
      - alternative: success, as today | because: the client empties the form, and the user believes that it is saved
    - An empty name is unknown on both transports. Only a form post without a name gets `submit`
      - alternative: `submit` for each empty name | because: a click on an element with `lvt-on:click=""` then saves a form
+   - Without JavaScript, a clicked button arrives as a field without a value. An empty input arrives in the same way. If the form has only one such field, core takes its name for the action. If no method has this name and the template has an input with it, `submit` is the action, and the method gets the input
+     - because: today such a form saves nothing, and nobody sees why. With the new error, it can never be sent
+     - alternative: `submit` for each such name without a method | because: a button with a wrong name then saves the form
+   - Core finds out alone that no method has the name. If a method returns `ErrMethodNotFound`, this is an error like any other. Today, core shows nothing for it
    - After an error, the client asks for more rows when the end of the list comes into view again. If the end stays in view, the client tries again after 1 second, and doubles this time after each error, up to 30 seconds
      - alternative: only when it comes into view again | because: the end of a short list is always in view, so the list then stops for ever
    - In the same release, the autocomplete of lvt sends `keydown_<id>` only for the keys that it uses
@@ -275,6 +279,7 @@ Steps, each with its own commit:
    - Memory: a viewer of `connmem` needs 0.1 KB more, of approximately 58 KB. The stack stays the same. Phase F can remove the fields that `socket` and `livePage` both have
 7. The new rules of decisions 3, 5, 6 and 7, one commit for each. The last one removes `phaseB`.
    - Decision 3 is done. `TestErrorAfterAChangeInPlace`, `TestErrorDoesNotEndAStream` and `TestErrorInOnConnect` (new) prove the parts that `TestEachCause` does not have
+   - Decision 5 is done. `TestUnknownAction` and `TestFormWithOneEmptyField` (new) prove the names and the form without JavaScript. `inspect/stages.json` has the new text of its rule, until step 8 gives it the rules of [Contract](#contract)
 8. `inspect/stages.json`, `CLAUDE.md`, the docs and the changelog.
 
 Step 1 is first. Step 3 comes after step 2, because both change `socket.open`. Step 4 can run beside them, in its own worktree. Steps 5 to 8 come one after the other. Each step puts the value of the plan in place of its own `changesInPhaseB` lines. The work in client and lvt can run beside all steps, and must be complete before the browser tests.

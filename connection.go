@@ -742,8 +742,6 @@ func (s *socket) sendFullPage() {
 // act runs an action or a link to the same page. It returns false when the connection
 // must end.
 func (s *socket) act(msg message, data []byte) bool {
-	// Route forms without explicit action to the conventional Submit() method.
-	applyDefaultAction(&msg)
 	tr := newTrace(s.h.config.Template, "websocket", "").asks(msg, data, len(data))
 	// msg has no query parameters of the address: Mount already got them.
 	t := turn{cause: causeAction, ctx: s.r.Context(), msg: msg, tr: tr}

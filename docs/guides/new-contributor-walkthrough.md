@@ -110,7 +110,7 @@ The program is an `html/template` with marks in it. No one sees a mark. It tells
 | Step | What it does | Code |
 |---|---|---|
 | Read the message | Reads the message of the WebSocket. | `connection.go :: socket.message`, `internal/send/message.go :: ParseActionFromWebSocket` |
-| Run the action | Calls the method of the controller. `add` calls `Add`. | `mount.go :: liveHandler.dispatchFromClient`, `dispatch.go :: DispatchWithState` |
+| Run the action | Calls the method of the controller. `add` calls `Add`. | `mount.go :: liveHandler.dispatch`, `dispatch.go :: callAction` |
 | Make the message | Does the five stages below, in this sequence. | `page.go :: Page.update` |
 | Send | Puts the bytes into the queue of the connection. | `internal/session/registry.go :: Connection.Send` |
 

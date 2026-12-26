@@ -498,7 +498,8 @@ func (notFoundApp) Load(s rowsState, ctx *Context) (rowsState, error) {
 	return s, nil
 }
 
-// Only for an action does ErrMethodNotFound say that the app has no such method.
+// Core finds out alone that an action has no method. An ErrMethodNotFound that the app
+// returns is an error like any other.
 func TestAsyncErrorIsInTheLog(t *testing.T) {
 	var logs syncBuf
 	old := slog.Default()

@@ -335,9 +335,7 @@ func actionErrors(err error) map[string]string {
 			errs[fieldErr.Field] = fieldErr.Message
 		}
 	default:
-		if !errors.Is(err, ErrMethodNotFound) {
-			errs["_general"] = err.Error()
-		}
+		errs["_general"] = err.Error()
 	}
 	return errs
 }
@@ -1230,8 +1228,7 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
-		// Route browser form submissions without explicit action to Submit().
-		// Only apply for form Content-Types, not JSON action requests.
+		// Only a form can have no action. In JSON, an empty name is an unknown action.
 		if isForm {
 			h.applyFormAction(&msg, connSt.state)
 		}
@@ -1282,8 +1279,8 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// These reserved actions are only for the WebSocket. Reject early
-	// so HTTP clients get a clear "wrong transport" error instead of a confusing
-	// ErrMethodNotFound fall-through (no controller method by these names exists).
+	// so HTTP clients get a clear "wrong transport" error, and not the one of an
+	// unknown action.
 	switch msg.Action {
 	case actionNavigate, actionPing, actionFull:
 		removeKeptUploads(uploadRegistry, false)
@@ -2200,24 +2197,25 @@ func (h *liveHandler) guardUpload(w http.ResponseWriter, r, connectReq *http.Req
 	return h.guardAction(ctx), ctx.didRedirect()
 }
 
-// dispatchFromClient runs an action a client sent: after the action guard,
-// and only for an action the controller has, so an unknown name never
-// costs the guard's work.
-func (h *liveHandler) dispatchFromClient(state interface{}, ctx *Context) (interface{}, error) {
-	if h.actionGuard != nil && HasActionMethod(h.config.Controller, state, ctx.Action()) {
+// dispatch runs an action and records it. An action of a client goes through the guard,
+// but an action without a method never costs the work of the guard.
+func (h *liveHandler) dispatch(state interface{}, ctx *Context, guard bool) (interface{}, error) {
+	start := h.metrics.Now()
+	controller := reflect.ValueOf(h.config.Controller)
+	method := getMethodIndexNewSignature(controller.Type(), reflect.TypeOf(state), ctx.Action())
+	if method < 0 {
+		h.recordAction(start, errNoAction)
+		return state, errNoAction
+	}
+	if guard && h.actionGuard != nil {
 		if err := h.guardAction(ctx); err != nil {
 			return state, err
 		}
+		start = h.metrics.Now()
 	}
-	return h.dispatch(state, ctx)
-}
-
-// dispatch runs an action through DispatchWithState and records it.
-func (h *liveHandler) dispatch(state interface{}, ctx *Context) (interface{}, error) {
-	start := h.metrics.Now()
 	var newState interface{}
 	err := ctx.called(ctx.Action(), func() (err error) {
-		newState, err = DispatchWithState(h.config.Controller, state, ctx)
+		newState, err = callAction(controller.Method(method), state, ctx)
 		return err
 	})
 	if m := findFieldErrorMap(err); len(m) > 0 {
@@ -2233,13 +2231,13 @@ func (h *liveHandler) dispatch(state interface{}, ctx *Context) (interface{}, er
 
 // recordAction counts one processed action. An error counts toward the error
 // total unless it is a validation result (FieldError, MultiError) or a missing
-// method, which the dispatch paths treat as a normal outcome.
+// method: a browser can send any name.
 func (h *liveHandler) recordAction(start time.Time, err error) {
 	if h.metrics == nil {
 		return
 	}
 	h.metrics.ActionProcessed(time.Since(start))
-	if err == nil || errors.Is(err, ErrMethodNotFound) {
+	if err == nil || err == errNoAction {
 		return
 	}
 	var fieldErr FieldError

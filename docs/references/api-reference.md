@@ -792,7 +792,7 @@ Package `pubsub` provides cross-instance messaging for horizontally scaled deplo
 | `ErrEmptyAuthToken` | `SignIn` called with an empty token |
 | `ErrInvalidRedirectCode` | Redirect status code is not 3xx |
 | `ErrInvalidRedirectURL` | Redirect URL is not a valid relative path |
-| `ErrMethodNotFound` | No controller method matches the action name |
+| `ErrMethodNotFound` | `DispatchWithState` found no controller method for the action name |
 | `ErrNotFound` | When `Mount` on a page load returns it, wrapped or not, the page answers 404 instead of 500. Elsewhere it is an ordinary error. Wrap this value: your own `ErrNotFound` does not match it |
 
 ### FieldError

@@ -48,8 +48,8 @@ var (
 // message is an alias for internal/send.ActionMessage for backward compatibility
 type message = send.ActionMessage
 
-// defaultFormAction is the conventional action name used when a form submits
-// without explicit routing (no button name="action" or form name).
+// defaultFormAction is the action of a form post that names none: no name of the form
+// or of the button. The client sends it too.
 // Maps to the Submit() method on the controller via methodNameToActions().
 const defaultFormAction = "submit"
 
@@ -108,20 +108,18 @@ func warnOfWire(client any) {
 // fields and the running Async calls stay. Over HTTP a GET for JSON does the same.
 const actionFull = "__full__"
 
-// applyDefaultAction sets the action to defaultFormAction for forms that
-// submitted without explicit action routing. Called only for browser form
-// submissions (not JSON action requests).
-func applyDefaultAction(msg *message) {
+// applyFormAction finds the action of a form post: the clicked button if
+// resolveSubmitButton can tell it, else defaultFormAction.
+func (h *liveHandler) applyFormAction(msg *message, state interface{}) {
+	if msg.Guessed && h.config.Template.inputs[msg.Action] && !HasActionMethod(h.config.Controller, state, msg.Action) {
+		// The parser took an empty input for the button.
+		msg.Data[msg.Action] = ""
+		msg.Action, msg.Submitter = "", ""
+	}
+	h.resolveSubmitButton(msg, state)
 	if msg.Action == "" {
 		msg.Action = defaultFormAction
 	}
-}
-
-// applyFormAction routes a browser form post: the clicked button when
-// resolveSubmitButton can tell it, else defaultFormAction.
-func (h *liveHandler) applyFormAction(msg *message, state interface{}) {
-	h.resolveSubmitButton(msg, state)
-	applyDefaultAction(msg)
 }
 
 // resolveSubmitButton finds the clicked button of a form post that the

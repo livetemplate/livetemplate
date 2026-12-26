@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"maps"
 	"net/http"
+	"strings"
 
 	"github.com/livetemplate/livetemplate/internal/send"
 	"github.com/livetemplate/livetemplate/internal/session"
@@ -234,10 +235,8 @@ func (p *livePage) call(t *turn) (ctx *Context, next any, err error) {
 	switch {
 	case does.mounts:
 		next, err = p.remount(ctx, t.msg.Data, does.name)
-	case does.guard:
-		next, err = p.h.dispatchFromClient(p.state, ctx)
 	default:
-		next, err = p.h.dispatch(p.state, ctx)
+		next, err = p.h.dispatch(p.state, ctx, does.guard)
 	}
 	own.ended()
 	return ctx, next, err
@@ -309,11 +308,14 @@ func (p *livePage) remount(ctx *Context, data map[string]interface{}, via string
 // fail keeps the old data. The error goes to the page or to the log.
 func (p *livePage) fail(t *turn, res *outcome) {
 	does := t.rules()
+	if res.err == errNoAction {
+		p.noAction(t, res)
+		return
+	}
 	if p.page != nil {
 		p.page.behind = true // the method can have changed a map or a slice of the old data
 	}
-	isOptional := t.done == nil && errors.Is(res.err, ErrMethodNotFound)
-	if does.failed != "" && !isOptional && !isPanic(res.err) {
+	if does.failed != "" && !isPanic(res.err) {
 		slog.Warn(does.failed, t.attrs(slog.String("group_id", p.groupID), slog.Any("error", res.err))...)
 	}
 	if does.errorShown {
@@ -328,6 +330,39 @@ func (p *livePage) fail(t *turn, res *outcome) {
 		// The result of an Async also ends "Loading" with an error.
 		res.silent = t.cause != causeAsync
 	}
+}
+
+// noAction is for an action without a method. The page did not choose some names. For
+// these, the app needs no method, and all is well.
+func (p *livePage) noAction(t *turn, res *outcome) {
+	name := t.msg.Action
+	switch t.cause {
+	case causePush:
+		res.silent = true
+		return
+	case causeUpload:
+		return
+	}
+	if name == defaultFormAction || p.h.isUploadComplete(name) {
+		return
+	}
+	slog.Warn("No method has the name of the action",
+		slog.String("component", "live_handler"),
+		slog.String("action", name[:min(len(name), maxLoggedAction)]))
+	res.errs = actionErrors(res.err)
+	maps.Copy(res.errs, t.errs)
+}
+
+// maxLoggedAction is how much of a name without a method the log gets. A browser can send
+// any name.
+const maxLoggedAction = 100
+
+// isUploadComplete reports whether the client sends this action after the files of a field.
+func (h *liveHandler) isUploadComplete(action string) bool {
+	field, isUpload := strings.CutPrefix(action, "upload_")
+	field, isComplete := strings.CutSuffix(field, "_complete")
+	_, declared := h.config.UploadConfigs[field]
+	return isUpload && isComplete && declared
 }
 
 // takeWork publishes, and keeps the work of the method for start.

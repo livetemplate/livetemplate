@@ -3,6 +3,10 @@ package livetemplate
 import (
 	"context"
 	"errors"
+	"fmt"
+	"net/http"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/go-playground/validator/v10"
@@ -392,30 +396,6 @@ func TestDispatchWithState_FormNameRouting(t *testing.T) {
 	}
 }
 
-func TestApplyDefaultAction_EmptyActionWithData(t *testing.T) {
-	msg := &message{Action: "", Data: map[string]interface{}{"Title": "x"}}
-	applyDefaultAction(msg)
-	if msg.Action != defaultFormAction {
-		t.Errorf("Action = %q, want %q", msg.Action, defaultFormAction)
-	}
-}
-
-func TestApplyDefaultAction_EmptyActionNoData(t *testing.T) {
-	msg := &message{Action: ""}
-	applyDefaultAction(msg)
-	if msg.Action != defaultFormAction {
-		t.Errorf("Action = %q, want %q (empty forms should still route)", msg.Action, defaultFormAction)
-	}
-}
-
-func TestApplyDefaultAction_ExplicitActionUnchanged(t *testing.T) {
-	msg := &message{Action: "delete", Data: map[string]interface{}{"id": "1"}}
-	applyDefaultAction(msg)
-	if msg.Action != "delete" {
-		t.Errorf("Explicit action mutated: got %q", msg.Action)
-	}
-}
-
 func TestDispatchWithState_NoSubmitMethodReturnsError(t *testing.T) {
 	ctrl := &testCounterController{} // has no Submit() method
 	state := testCounterState{}
@@ -425,6 +405,106 @@ func TestDispatchWithState_NoSubmitMethodReturnsError(t *testing.T) {
 	if !errors.Is(err, ErrMethodNotFound) {
 		t.Errorf("Expected ErrMethodNotFound for controller without Submit(), got %v", err)
 	}
+}
+
+type unknownApp struct {
+	guarded []string
+	data    map[string]any
+}
+
+func (a *unknownApp) Mount(s notesState, ctx *Context) (notesState, error) {
+	return s, ctx.Subscribe("page")
+}
+
+// Gone is a method, and its own error says that something else has no method.
+func (a *unknownApp) Gone(s notesState, _ *Context) (notesState, error) {
+	return s, fmt.Errorf("the archive: %w", ErrMethodNotFound)
+}
+
+type notesState struct{ Text string }
+
+const unknownPage = `<form><input name="note"><button name="ghost">Go</button></form><p>{{.Text}}</p>`
+
+// A name that the page did not choose needs no method. Each other name without a method is
+// an error, which the user and the log see.
+func TestUnknownAction(t *testing.T) {
+	const refused = `{} error _general: ` + unknownActionText
+	app := &unknownApp{}
+	guard := func(ctx *Context) error { app.guarded = append(app.guarded, ctx.Action()); return nil }
+	bubble(t, app, AsState(&notesState{}), unknownPage, func(b *causeBrowser) {
+		b.open("this")
+		b.sockets["this"].take()
+		for _, c := range []struct{ name, want, log string }{
+			{"submit", `{}`, ""},
+			{"upload_photo_complete", `{}`, ""},
+			{"upload_other_complete", refused, "upload_other_complete"},
+			{"load_more", refused, "load_more"},
+			{"mount", refused, "mount"},
+			{"", refused, ""},
+			{strings.Repeat("a", 5000), refused, strings.Repeat("a", 100)},
+			{"gone", `{} error _general: the archive: method not found for action`, ""},
+		} {
+			b.app.forget()
+			b.send("this", action(c.name))
+			b.gets("the action "+c.name[:min(30, len(c.name))], c.want)
+			var log []string
+			if c.want == refused {
+				log = []string{logUnknownAction + c.log}
+			}
+			if !slices.Equal(b.app.logged, log) {
+				t.Errorf("the action %.30q: the log has %.200q, want %.200q", c.name, b.app.logged, log)
+			}
+		}
+		b.app.forget()
+		if err := b.handler.Publish("page", "nosuch", nil); err != nil {
+			t.Fatal(err)
+		}
+		b.gets("a push without a method")
+		if len(b.app.logged) > 0 {
+			t.Errorf("after a push without a method, the log has %q", b.app.logged)
+		}
+		if !slices.Equal(app.guarded, []string{"gone"}) {
+			t.Errorf("the guard ran for %q, want only for an action with a method", app.guarded)
+		}
+	}, WithUpload("photo", UploadConfig{}), WithActionGuard(guard))
+}
+
+type saverApp struct{ unknownApp }
+
+func (a *saverApp) Submit(s notesState, ctx *Context) (notesState, error) {
+	a.data = ctx.data.Raw()
+	return s, nil
+}
+
+// Without JavaScript, a button arrives as a field without a value, as an empty input does.
+// If the only one of them is an input of the page, the form has no named button.
+func TestFormWithOneEmptyField(t *testing.T) {
+	app := &saverApp{}
+	bubble(t, app, AsState(&notesState{}), unknownPage, func(b *causeBrowser) {
+		for _, c := range []struct {
+			form   string
+			saves  bool
+			status int
+		}{
+			{"note=", true, 303},
+			{"note=&title=a", true, 303},
+			{"note=&title=", true, 303},
+			{"title=a", true, 303},
+			{"note=&lvt-submitter=note", false, 200},
+			{"note=&lvt-action=nosuch", false, 200},
+			{"ghost=", false, 200}, // a button of the page
+			{"ghost=&note=a", false, 200},
+			{"dynamic=", false, 200}, // core cannot know what it is, so nothing is saved
+			{"gone=", false, 200},
+		} {
+			app.data = nil
+			w := b.request(http.MethodPost, c.form, "Content-Type", "application/x-www-form-urlencoded", "Accept", "text/html")
+			_, hasNote := app.data["note"]
+			if (app.data != nil) != c.saves || w.Code != c.status || c.saves && hasNote != strings.Contains(c.form, "note") {
+				t.Errorf("the form %q: status %d, Submit got %v", c.form, w.Code, app.data)
+			}
+		}
+	})
 }
 
 func BenchmarkDispatchWithState_Cached(b *testing.B) {

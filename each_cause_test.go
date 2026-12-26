@@ -1058,25 +1058,25 @@ func eachCause() []cause {
 
 		// An action without a method. "submit" stays without an error.
 		{rule: "m7 r1", name: "unknown action", over: "socket", before: showErrors, do: onSocket(action("nosuch")), want: effects{
-			page:   changesInPhaseB(firstValues, generalError(unknownActionText)),
-			errors: changesInPhaseB("", "_general: "+unknownActionText),
-			this:   []string{changesInPhaseB(`reply to "nosuch" (n=7): name= photo=`, replyWithError("nosuch", unknownActionText))},
-			log:    []string{changesInPhaseB("", logUnknownAction+"nosuch")},
+			page:   generalError(unknownActionText),
+			errors: "_general: " + unknownActionText,
+			this:   []string{replyWithError("nosuch", unknownActionText)},
+			log:    []string{logUnknownAction + "nosuch"},
 		}},
 		{rule: "m7 r1", name: "unknown action", over: "HTTP", do: overHTTP(action("nosuch")), want: effects{
 			ran:    []string{mountOfPost},
-			page:   changesInPhaseB(firstValues, generalError(unknownActionText)),
-			errors: changesInPhaseB("", "_general: "+unknownActionText),
+			page:   generalError(unknownActionText),
+			errors: "_general: " + unknownActionText,
 			answer: jsonReply,
-			this:   []string{changesInPhaseB(`reply to "nosuch": full page`, `reply to "nosuch": {_general: `+unknownActionText+"} full page")},
-			log:    []string{changesInPhaseB("", logUnknownAction+"nosuch")},
+			this:   []string{`reply to "nosuch": {_general: ` + unknownActionText + "} full page"},
+			log:    []string{logUnknownAction + "nosuch"},
 		}},
 		{rule: "m7 r1", name: "unknown action", over: "form", do: asForm("nosuch"), want: effects{
 			ran:    []string{mountOfPost},
-			page:   changesInPhaseB("", generalError(unknownActionText)),
-			answer: changesInPhaseB(backToPage, htmlPage),
-			this:   []string{changesInPhaseB("", "HTML")},
-			log:    []string{changesInPhaseB("", logUnknownAction+"nosuch")},
+			page:   generalError(unknownActionText),
+			answer: htmlPage,
+			this:   []string{"HTML"},
+			log:    []string{logUnknownAction + "nosuch"},
 		}},
 		{rule: "m7 r2", name: "submit without a method", over: "socket", before: showErrors, do: onSocket(action("submit")), want: effects{
 			page: firstValues,
@@ -1094,18 +1094,18 @@ func eachCause() []cause {
 		}},
 		// Only a form post without a name gets "submit".
 		{rule: "m7 r1", name: "action without a name", over: "socket", before: showErrors, do: onSocket(action("")), want: effects{
-			page:   changesInPhaseB(firstValues, generalError(unknownActionText)),
-			errors: changesInPhaseB("", "_general: "+unknownActionText),
-			this:   []string{changesInPhaseB(`reply to "submit" (n=7): name= photo=`, replyWithError("", unknownActionText))},
-			log:    []string{changesInPhaseB("", logUnknownAction)},
+			page:   generalError(unknownActionText),
+			errors: "_general: " + unknownActionText,
+			this:   []string{replyWithError("", unknownActionText)},
+			log:    []string{logUnknownAction},
 		}},
 		{rule: "m7 r1", name: "action without a name", over: "HTTP", do: overHTTP(action("")), want: effects{
 			ran:    []string{mountOfPost},
-			page:   changesInPhaseB(firstValues, generalError(unknownActionText)),
-			errors: changesInPhaseB("", "_general: "+unknownActionText),
+			page:   generalError(unknownActionText),
+			errors: "_general: " + unknownActionText,
 			answer: jsonReply,
-			this:   []string{changesInPhaseB(`reply to "": full page`, `reply to "": {_general: `+unknownActionText+"} full page")},
-			log:    []string{changesInPhaseB("", logUnknownAction)},
+			this:   []string{`reply to "": {_general: ` + unknownActionText + "} full page"},
+			log:    []string{logUnknownAction},
 		}},
 
 		// An action that fails. Nothing that it asked for happens.
