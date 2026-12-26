@@ -574,3 +574,16 @@ func TestMergeSyncFields(t *testing.T) {
 		}
 	}
 }
+
+// During a deployment, an older version writes a value without a path and sends the sync.
+func TestTabSync_OldForm(t *testing.T) {
+	store := NewMemorySessionStore()
+	srv := newTabSyncServer(t, &tabSyncController{}, WithSessionStore(store))
+	a := openTab(t, srv, "/", "g1")
+	if err := store.Set(t.Context(), "g1", []byte(`{"Count":7,"Search":"milk"}`)); err != nil {
+		t.Fatal(err)
+	}
+	h := srv.Config.Handler.(*liveHandler)
+	enqueueSync(h.registry.GetByGroupExcept("g1", nil), "/")
+	assertTreeContains(t, a.next(t, "the sync"), "count-7", "the tab")
+}

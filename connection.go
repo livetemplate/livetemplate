@@ -265,9 +265,8 @@ func (s *socket) loadState() (typedState interface{}, known knownFields, isRecon
 	if ok {
 		return restored, known, true, true
 	}
-	typedState, err = s.h.cloneStateTyped()
+	typedState, err = s.h.freshState(s.groupID, &known)
 	if err != nil {
-		logFailed(slog.LevelError, "Failed to clone state", err)
 		return nil, known, false, false
 	}
 	if s.h.persistable == nil {

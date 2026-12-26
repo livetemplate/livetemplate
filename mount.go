@@ -842,9 +842,8 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 			slog.String("group_id", groupID))
 	} else {
 		// This path has no stored fields — start fresh
-		typedState, err = h.cloneStateTyped()
+		typedState, err = h.freshState(groupID, &known)
 		if err != nil {
-			logFailed(slog.LevelError, "Failed to clone state", err)
 			http.Error(w, "Internal server error", http.StatusInternalServerError)
 			return
 		}
@@ -1645,7 +1644,7 @@ func (h *liveHandler) beginTabSync(connSt *connState, path string, origin *sessi
 		len(h.registry.GetByGroupExcept(connSt.groupID, origin)) > 0 {
 		ts.before = connSt.known.prints
 		if origin == nil || ts.before == nil {
-			if fields, err := h.encodeFields(connSt); err == nil {
+			if fields, err := h.encodeFields(connSt.groupID, connSt.state); err == nil {
 				ts.before = fields.prints
 				fields.free()
 			}
@@ -1723,6 +1722,9 @@ func (h *liveHandler) syncFromStore(connSt *connState) bool {
 			return err
 		}
 		page, _ := v.find(known.id)
+		if v.id == "" {
+			page = v.storedPage // an older version wrote it, and the sync says that it is this page
+		}
 		if none = page.fields == nil; none {
 			return nil
 		}

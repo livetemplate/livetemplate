@@ -195,14 +195,14 @@ func (s *jsonState[T]) PersistFields() []persistFieldInfo { return s.persistFiel
 type encodedFields struct {
 	info   []persistFieldInfo
 	prints []uint64 // see fieldPrint
-	ends   []int
+	ends   []uint64
 	stream *jsoniter.Stream
 }
 
 func (e *encodedFields) free() { jsonutil.API.ReturnStream(e.stream) }
 
 func (e *encodedFields) value(i int) []byte {
-	start := 0
+	start := uint64(0)
 	if i > 0 {
 		start = e.ends[i-1]
 	}
@@ -232,14 +232,15 @@ func (s *jsonState[T]) EncodePersistFields(state interface{}) (*encodedFields, e
 		v = v.Elem()
 	}
 	n := len(s.persistFields)
-	e := &encodedFields{info: s.persistFields, prints: make([]uint64, n), ends: make([]int, n), stream: jsonutil.API.BorrowStream(nil)}
+	numbers := make([]uint64, 2*n)
+	e := &encodedFields{info: s.persistFields, prints: numbers[:n:n], ends: numbers[n:], stream: jsonutil.API.BorrowStream(nil)}
 	for i, f := range s.persistFields {
 		e.stream.WriteVal(v.Field(f.index).Interface())
 		if err := e.stream.Error; err != nil {
 			e.free()
 			return nil, err
 		}
-		e.ends[i] = e.stream.Buffered()
+		e.ends[i] = uint64(e.stream.Buffered())
 		e.prints[i] = fieldPrint(e.value(i))
 	}
 	return e, nil

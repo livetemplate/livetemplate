@@ -52,6 +52,11 @@ import (
 // moment, the next save of a changed field takes the store for empty, and the other paths
 // lose their fields. So try the read again in Get. RedisSessionStore does this for a save.
 //
+// The value can have the fields of the two paths that were used last and 64 KB more. If Set
+// returns an error two times, core tries it with the fields of the last path only. Core makes
+// one save of a session group at a time. If a call takes more than 5 seconds, the next save
+// starts beside it.
+//
 // A handler with a Direct upload also keeps a []byte value for each file, and one for
 // each session that uploads. Their groupID begins with "lvt-direct-uploads:". They are
 // no sessions, so a List of your own store can leave them out.
@@ -172,7 +177,7 @@ func (s *MemorySessionStore) Get(ctx context.Context, groupID string) interface{
 	if state != nil {
 		s.lastAccess[groupID] = time.Now()
 	}
-	if v, ok := state.(storedValue); ok {
+	if v, ok := state.(*storedValue); ok {
 		return v.bytes()
 	}
 	return state
@@ -493,7 +498,7 @@ func (s *RedisSessionStore) Set(ctx context.Context, groupID string, state inter
 	}
 
 	// State can be raw JSON bytes or a struct. Selective persistence
-	// (writeFields in stored_fields.go) always passes []byte and takes the first
+	// (setValue in stored_save.go) always passes []byte and takes the first
 	// branch. The jsonutil.API.Marshal branch is NOT dead: SessionStoreHealthChecker.Check
 	// passes a *healthCheckState struct, and custom callers may pass arbitrary
 	// values, so both paths must be supported.

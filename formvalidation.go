@@ -57,12 +57,6 @@ var templateDirectiveRegex = regexp.MustCompile(`(?s)\{\{.*?\}\}`)
 // name attrs containing any directive are blanked so partial-dynamic forms don't collapse to spurious literal rules.
 var dynamicNameAttrRegex = regexp.MustCompile(`(?s)(\bname\s*=\s*")[^"]*\{\{.*?\}\}[^"]*"`)
 
-// withoutActions gives the HTML of a template.
-func withoutActions(templateStr string) string {
-	blanked := dynamicNameAttrRegex.ReplaceAllString(templateStr, `${1}"`)
-	return templateDirectiveRegex.ReplaceAllString(blanked, "")
-}
-
 // controlNames are the names of the form controls in a template.
 type controlNames struct{ inputs, buttons []controlName }
 
@@ -139,7 +133,9 @@ func isField(attrs map[string]string) bool {
 }
 
 func extractFormSchemaFromTemplateStr(templateStr string) *FormSchema {
-	schema := ExtractFormSchema([]string{withoutActions(templateStr)})
+	blanked := dynamicNameAttrRegex.ReplaceAllString(templateStr, `${1}"`)
+	stripped := templateDirectiveRegex.ReplaceAllString(blanked, "")
+	schema := ExtractFormSchema([]string{stripped})
 	if schema == nil || (len(schema.Rules) == 0 && len(schema.NoValidateSubmitters) == 0) {
 		return nil
 	}

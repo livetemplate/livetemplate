@@ -125,7 +125,7 @@ func (tb *serverTab) changeBeside(t *testing.T, change func(s *storedState)) {
 	state := tb.connSt.state.(storedState)
 	change(&state)
 	tb.connSt.state = state
-	fields, err := tb.h.encodeFields(tb.connSt)
+	fields, err := tb.h.encodeFields("g1", tb.connSt.state)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -692,13 +692,13 @@ func TestSwapScript(t *testing.T) {
 				known := map[string]storedPage{}
 				for i := range 3 * limits.paths {
 					id := pageID("h", fmt.Sprint(random.IntN(limits.paths)))
-					page := storedPage{id: id, stamp: newStamp(), loaded: random.IntN(2) == 0, fields: []byte(`{}`)}
+					page := storedPage{id: id, stamp: newStamp(0), loaded: random.IntN(2) == 0, fields: []byte(`{}`)}
 					if n := random.IntN(limits.size); n > 0 {
 						page.fields = fmt.Appendf(nil, `{"a":"%s"}`, strings.Repeat("é", n/2))
 					}
 					base := known[id].stamp
 					if random.IntN(4) == 0 {
-						base = newStamp() // a different tab was faster
+						base = newStamp(0) // a different tab was faster
 					}
 					want, wantResult, _ := memory.swapPage(t.Context(), group, base, page, time.Now())
 					got, result, err := store.swapPage(t.Context(), group, base, page, time.Now())
@@ -822,10 +822,10 @@ func TestChangesAllTheTime(t *testing.T) {
 	srv := storedServer(t, NewMemorySessionStore())
 	openPage(t, srv.URL)
 	tab := loadTab(t, srv, "/")
-	fields, _ := tab.h.encodeFields(tab.connSt)
+	fields, _ := tab.h.encodeFields("g1", tab.connSt.state)
 	defer fields.free()
 	_, err := swapFields(t.Context(), func(context.Context, string, uint64, storedPage, time.Time) (storedPage, swapResult, error) {
-		return storedPage{stamp: newStamp(), fields: []byte(`{"Saved":1}`)}, swapRefused, nil
+		return storedPage{stamp: newStamp(0), fields: []byte(`{"Saved":1}`)}, swapRefused, nil
 	}, "g1", &tab.connSt.known, fields, time.Now())
 	if !errors.Is(err, errChangesAllTheTime) {
 		t.Errorf("err is %v", err)

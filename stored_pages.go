@@ -21,6 +21,8 @@ import (
 // stamp base or if the value has no such page.
 type pageSwap func(ctx context.Context, groupID string, base uint64, page storedPage, now time.Time) (found storedPage, result swapResult, err error)
 
+var errChangesAllTheTime = errors.New("other tabs change the stored fields all the time")
+
 type swapResult uint8
 
 const (
@@ -28,8 +30,6 @@ const (
 	swappedNew             // the store did not have the page, or not its fields
 	swapRefused            // a different tab changed the page, and found is what the store has
 )
-
-var errChangesAllTheTime = errors.New("other tabs change the stored fields all the time")
 
 // swapFields saves the changed fields with swap. next is then on top of the page that it
 // wrote. After an error, nobody knows if the store has the page.
@@ -52,7 +52,7 @@ func swapFields(ctx context.Context, swap pageSwap, groupID string, next *knownF
 			// The session ended, and the fields of the other tabs with it.
 			next.stamp, next.marked, next.kept = page.stamp, page.loaded, nil
 			page = next.page(fields)
-			page.stamp = newStamp()
+			page.stamp = newStamp(page.stamp)
 		default:
 			return page, nil
 		}
@@ -116,6 +116,9 @@ func asValue(stored any, groupID string) (storedValue, error) {
 
 // ---- MemorySessionStore
 
+// It keeps a *storedValue, or what the app gave to Set. Only a save changes the first one,
+// and all others get a copy.
+
 // getValue returns a storedValue, or what the app gave to Set.
 func (s *MemorySessionStore) getValue(groupID string) any {
 	s.mu.Lock()
@@ -124,29 +127,52 @@ func (s *MemorySessionStore) getValue(groupID string) any {
 	if value != nil {
 		s.lastAccess[groupID] = time.Now()
 	}
+	if v, ok := value.(*storedValue); ok {
+		return *v
+	}
 	return value
 }
 
 func (s *MemorySessionStore) swapPage(_ context.Context, groupID string, base uint64, page storedPage, now time.Time) (found storedPage, result swapResult, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	v, err := asValue(s.groups[groupID], groupID)
-	if err != nil {
-		v = storedValue{none: true} // no load can read it
-	}
+	v := s.toChange(groupID)
 	if found, result = v.swap(base, page, now); result != swapRefused {
-		s.groups[groupID] = v
-		s.lastAccess[groupID] = now
+		s.groups[groupID], s.lastAccess[groupID] = v, now
 	}
 	return found, result, nil
 }
 
-// change writes what do makes of the stored value.
-func (s *MemorySessionStore) change(groupID string, do func(stored any) storedValue) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.groups[groupID] = do(s.groups[groupID])
-	s.lastAccess[groupID] = time.Now()
+func (s *MemorySessionStore) toChange(groupID string) *storedValue {
+	value := s.groups[groupID]
+	if v, ok := value.(*storedValue); ok {
+		return v
+	}
+	v, err := asValue(value, groupID)
+	if err != nil {
+		v = storedValue{none: true} // no load can read it
+	}
+	return &v
+}
+
+// save puts the changed fields into the store. next then knows its page.
+func (s *MemorySessionStore) save(ctx context.Context, groupID string, next *knownFields, fields *encodedFields) (err error) {
+	now := time.Now()
+	var page storedPage
+	if next.id != "" {
+		page, err = swapFields(ctx, s.swapPage, groupID, next, fields, now)
+	} else {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		v, one := s.toChange(groupID), &fieldSave{next: *next, fields: fields}
+		v.change([]*fieldSave{one}, now)
+		s.groups[groupID], s.lastAccess[groupID] = v, now
+		*next, page = one.next, one.page
+	}
+	if err == nil {
+		next.saved(page, fields, now)
+	}
+	return err
 }
 
 // ---- RedisSessionStore
@@ -327,7 +353,7 @@ func (s *RedisSessionStore) plain() bool {
 // the script or on the network says nothing about the next one.
 func (s *RedisSessionStore) workedPlain(err error) {
 	var refusal redis.Error
-	if !errors.As(err, &refusal) || strings.Contains(err.Error(), "WRONGTYPE") {
+	if s.plain() || !errors.As(err, &refusal) || strings.Contains(err.Error(), "WRONGTYPE") {
 		return
 	}
 	// Redis 7 and Redis 6 say so when the user has no right to a command in the script.

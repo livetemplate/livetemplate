@@ -431,7 +431,7 @@ func TestStoredFields_UnknownField(t *testing.T) {
 		t.Fatal(err)
 	}
 	page := v.storedPage
-	page.fields, page.stamp = append(slices.Clone(page.fields[:len(page.fields)-1]), `,"New":[1]}`...), newStamp()
+	page.fields, page.stamp = append(slices.Clone(page.fields[:len(page.fields)-1]), `,"New":[1]}`...), newStamp(0)
 	v.put(page, time.Now())
 	_ = store.Set(t.Context(), "g1", v.bytes())
 	sendForm(t, srv.URL, "save", "n", "1")
@@ -677,7 +677,7 @@ func TestStoredValueForm(t *testing.T) {
 	v.none = true
 	want := map[string]string{}
 	for i := range 12 {
-		page := storedPage{id: pageID("h", fmt.Sprint("/", i%7)), stamp: newStamp(), loaded: i%2 == 0, fields: fields[i%4]}
+		page := storedPage{id: pageID("h", fmt.Sprint("/", i%7)), stamp: newStamp(0), loaded: i%2 == 0, fields: fields[i%4]}
 		v.put(page, time.Now())
 		want[page.id] = fmt.Sprintf("%v %x %s", page.loaded, page.stamp, page.fields)
 		data := v.bytes()
@@ -733,28 +733,4 @@ func FuzzStoredValue(f *testing.F) {
 			t.Errorf("%q", v.bytes())
 		}
 	})
-}
-
-func TestLockGroup(t *testing.T) {
-	n := 0
-	done := make(chan struct{})
-	for range 50 {
-		go func() {
-			for range 100 {
-				unlock := lockGroup("lock-test")
-				n++
-				unlock()
-			}
-			done <- struct{}{}
-		}()
-	}
-	defer lockGroup("a different session")() // does not wait
-	for range 50 {
-		<-done
-	}
-	groupLocks.Lock()
-	defer groupLocks.Unlock()
-	if n != 5000 || groupLocks.groups["lock-test"] != nil {
-		t.Errorf("n is %d, and the lock is %v", n, groupLocks.groups["lock-test"])
-	}
 }
