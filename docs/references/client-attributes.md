@@ -764,13 +764,15 @@ A field shows the new value of the server in these cases:
 - The user started an action after the change, and its answer changes the value. Examples are a submit whose text the app cleans, and a button that loads a template. For an automatic save (`Change()` or `lvt-on:input`), the field shows the new value when the user leaves it.
 - The app calls [`ctx.ResetField`](controller-pattern.md#clearing-what-the-user-typed).
 
-The other attributes of the field, such as `class` and `disabled`, change at once.
+An automatic save without an error is not enough for the second case, because `Change()` can check a field and not store it. The client then waits until the page shows the text of the user.
+
+The other attributes of the field, such as `class`, change at once. In the text field with the focus, `disabled` and `readonly` wait until the user leaves it.
 
 If the server refuses an action, the text of the user stays, so the user can correct it. If the server did not change the value, the text stays too. An app that wants its own value back uses `ctx.ResetField`.
 
 A radio group counts as one choice, and so does a `<select>`. If the option that the user chose goes away, the field shows the choice of the server.
 
-After a new connection, a text that the server did not accept stays in the field. A text that the server accepted also stays, if the server lost its state and again has the value from before the change.
+If the connection closes before the answer to a save of `Change()`, the client sends the field again one time after it connects. After a new connection, a text that the server did not accept stays in the field. A text that the server accepted also stays, if the server lost its state and again has the value from before the change.
 
 **A checkbox or a radio button with `lvt-on:click` shows the state of the server after each answer.** If the server refuses the click or does not store it, the tick goes back:
 
@@ -786,6 +788,10 @@ With `lvt-on:change`, a refused tick stays. Use it if the click only tells somet
 The caret and the selection stay with their words when an update changes the text. The scroll position stays too. An open list of suggestions (`<datalist>`), an open `<select>` and an open date picker stay open when the rest of the page changes.
 
 While the user is in a date or a time field, `value`, `min`, `max` and `step` wait, because the browser removes a part of a date at such a change. They arrive when the user leaves the field.
+
+If the server or the client locks or hides the element with the focus for some time, the element gets the focus back when it opens. This applies to `disabled`, `hidden`, a locked `<fieldset>` and `lvt-form:disable-with`. If the user went to a different element, the focus stays there.
+
+A field in a locked `<fieldset>` takes no letters. If the user must be able to type while the form is sent, do not put the field in a `<fieldset>`.
 
 ### Open Details, Dialogs and Popovers
 
