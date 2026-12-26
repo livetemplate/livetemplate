@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -408,6 +409,80 @@ func TestClickDuringUpload(t *testing.T) {
 					}
 					wantIn(t, waitsIn, update, fmt.Sprintf("%s after [%s]", name, note), note+"-file")
 					wantIn(t, "the store", s.html(t), note+"-file")
+				}
+			})
+		}
+	}
+}
+
+// mountingController changes a stored field in Mount, for example to keep it in a limit.
+type mountingController struct{ *fileController }
+
+func (c mountingController) Mount(s fileState, _ *Context) (fileState, error) {
+	s.Kept = "mount"
+	return s, nil
+}
+
+// A form with a file takes only the fields that a different request changed while its body
+// arrived. A field that Mount changed stays.
+func TestFileAfterMount(t *testing.T) {
+	t.Chdir(t.TempDir())
+	store := NewMemorySessionStore()
+	c := mountingController{newFileController()}
+	srv, _ := setupTopicServer(t, c, AsState(&fileState{}), filePage, WithAuthenticator(headerGroupAuth{}),
+		WithUpload("doc", UploadConfig{MaxFileSize: 100_000}), WithSessionStore(store))
+	if err := store.Set(t.Context(), "g1", []byte(`{"Note":"old","Kept":"old"}`)); err != nil {
+		t.Fatal(err)
+	}
+	p := &browserPage{srv: srv, path: "/", group: "g1"}
+	data, contentType := fileForm("save", "a.txt", 5000)
+	got := p.sendFile(t.Context(), bytes.NewReader(data), contentType, 0)
+	wantStatus(t, "the file", got, http.StatusOK)
+	wantIn(t, "the answer", got.body, "after [old]", "mount")
+	if value := string(store.Get(t.Context(), "g1").([]byte)); !strings.Contains(value, `"Kept":"mount"`) {
+		t.Errorf("the store has %s", value)
+	}
+}
+
+// The store goes back to older data while the body arrives. The action then runs on the newer
+// data that it has, and gives it back to the store. A change that came later still counts.
+func TestFileWithAnOlderStore(t *testing.T) {
+	for name, store := range storesWithCopy(t) {
+		for _, later := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s, a change after it: %v", name, later), func(t *testing.T) {
+				store.Delete(t.Context(), "g1")
+				s := newFileServer(t, WithSessionStore(store.SessionStore))
+				p := loadPageOf(t, s.Server, "/", "g1")
+				set := func(note, kept string) {
+					form := url.Values{"lvt-action": {"set"}, "note": {note}, "kept": {kept}}
+					p.do(t, http.MethodPost, "/", strings.NewReader(form.Encode()), http.Header{
+						"Content-Type": {"application/x-www-form-urlencoded"}, pageHeader: {p.token},
+					})
+				}
+				set("old", "old")
+				restore := store.copy()
+				set("new", "new")
+
+				data, contentType := fileForm("save", "a.txt", 5000)
+				body := &slowBody{rest: bytes.NewReader(data), start: 200, wait: make(chan struct{})}
+				done := make(chan answered, 1)
+				go func() { done <- p.sendFile(context.Background(), body, contentType, 0) }()
+				time.Sleep(50 * time.Millisecond) // the server has the start of the body
+				restore()
+				want := "new"
+				if later {
+					p.post(t, "/", "setNote", "note", "later")
+					want = "later"
+				}
+				close(body.wait)
+
+				got := receive(t, "the answer", done)
+				wantStatus(t, "the file", got, http.StatusOK)
+				wantIn(t, "the answer", got.body, "after ["+want+"]")
+				html := s.html(t)
+				wantIn(t, "the store", html, "note-"+want+"-file")
+				if !later {
+					wantIn(t, "the store", html, "kept-new")
 				}
 			})
 		}

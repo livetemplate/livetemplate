@@ -1871,6 +1871,11 @@ func (h *liveHandler) takeFromStore(connSt *connState, take func(i int, f persis
 		if found = page.fields != nil; !found {
 			return nil
 		}
+		if page.stamp != 0 && known.stamp != 0 && olderStamp(page.stamp, known.stamp) {
+			// The store lost what this tab knows, see knownFields.onto. The next save repairs it.
+			merged = connSt.state
+			return nil
+		}
 		raw, err := h.pageFields(&v, page)
 		if err != nil {
 			return err
@@ -1886,6 +1891,7 @@ func (h *liveHandler) takeFromStore(connSt *connState, take func(i int, f persis
 		}
 		isTaken := func(f persistFieldInfo) bool { return taken[f.index] }
 		known.know(page, raw, fields, isTaken)
+		known.sum = h.sumOf(page)
 		merged, err = h.persistable.MergeFields(connSt.state, raw, isTaken)
 		return err
 	})

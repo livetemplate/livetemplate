@@ -14,14 +14,24 @@ var (
 	errOnlyOne    = errors.New("the SessionStore takes the fields of only one path")
 )
 
+// A save goes this way:
+//
+//	saveFields   finds out if the tab has something to save
+//	saveQueue    one save of a session group at a time uses the store, and takes those that wait
+//	writeSaves   RedisSessionStore.save or saveInApp
+//	  swapSaves  writes one page, if no other tab changed it in the meantime
+//	  change     puts the saves into the whole value, for a store or a value that cannot swap
+//
+// MemorySessionStore.save has a lock of its own and needs no queue.
+
 // fieldSave is one save of a tab.
 type fieldSave struct {
-	h       *liveHandler
-	next    knownFields // what the tab knows after the save
-	fields  *encodedFields
-	page    storedPage // what the store has after the save
-	swapErr error      // why pageSwap did not save page, or did not say that it did
-	err     error
+	h      *liveHandler
+	known  knownFields // what the tab knew before the save
+	next   knownFields // what the tab knows after the save
+	fields *encodedFields
+	page   storedPage // what the store has after the save
+	err    error
 
 	done  chan struct{} // closed when err is final, see saveQueue
 	taken bool          // a save gives it to the store
@@ -40,29 +50,42 @@ func (h *liveHandler) saveFields(ctx context.Context, connSt *connState) bool {
 	}
 	known := &connSt.known
 	changed := known.prints == nil || !slices.Equal(known.prints, fields.prints)
-	if !changed && time.Since(known.used).Abs() < storedIsFresh {
+	if !changed && time.Since(known.used).Abs() < h.freshFor() {
 		fields.free()
 		return true
 	}
-	next := *known
-	if store, ok := h.config.SessionStore.(*MemorySessionStore); ok { // it needs no turn
-		err = store.save(ctx, connSt.groupID, &next, fields)
+	var next knownFields
+	if store, ok := h.config.SessionStore.(*MemorySessionStore); ok {
+		next, err = store.save(ctx, connSt.groupID, fieldSave{h: h, known: *known, next: *known, fields: fields})
 	} else {
-		s := &fieldSave{h: h, next: next, fields: fields}
-		if err = s.write(ctx, connSt.groupID); err == nil {
+		s := &fieldSave{h: h, known: *known, next: *known, fields: fields}
+		redis, _ := h.config.SessionStore.(*RedisSessionStore)
+		if err = s.write(ctx, queueKey{redis, connSt.groupID}); err == nil {
 			next = s.next
 		}
+	}
+	if err == nil {
+		*known = next
+	} else {
+		known.failed(fields)
+		logFailed(slog.LevelError, "Failed to store persist fields", err,
+			slog.String("group_id", connSt.groupID))
 	}
 	if err != errStoreHangs { // else somebody still reads fields
 		fields.free()
 	}
-	if err != nil {
-		logFailed(slog.LevelError, "Failed to store persist fields", err,
-			slog.String("group_id", connSt.groupID))
-		return false
+	return err == nil
+}
+
+// freshFor is storedIsFresh, or less if a store of core removes a session before that.
+func (h *liveHandler) freshFor() time.Duration {
+	switch store := h.config.SessionStore.(type) {
+	case *MemorySessionStore:
+		return min(storedIsFresh, store.cleanupTTL/2)
+	case *RedisSessionStore:
+		return min(storedIsFresh, store.ttl/2)
 	}
-	*known = next
-	return true
+	return storedIsFresh
 }
 
 // encodeFields encodes the stored fields of the state. The log has an error.
@@ -78,23 +101,30 @@ func (h *liveHandler) encodeFields(groupID string, state any) (fields *encodedFi
 
 // saveQueue has the saves of a session group that wait. Only one at a time can use the store,
 // and it takes the others of its handler with it. So with many users in one group, a save
-// waits for the one before it and for its own, and not for one of each user. All handlers
-// use the queue of a group, because they can share a store.
+// waits for the one before it and for its own, and not for one of each user.
 type saveQueue struct {
 	waiting []*fieldSave
 	turn    chan struct{} // has an element while a save uses the store
 	users   int
 }
 
+// queueKey names a queue. All handlers with one store use the same queue. The key has the store
+// only if it is one of core, because the type of an app can be one that no map takes as a key.
+type queueKey struct {
+	store   *RedisSessionStore
+	groupID string
+}
+
 var saveQueues = struct {
 	sync.Mutex
-	groups map[string]*saveQueue
-}{groups: map[string]*saveQueue{}}
+	groups map[queueKey]*saveQueue
+}{groups: map[queueKey]*saveQueue{}}
 
-// write waits for the turn of s, or for a different save that takes s with it.
-func (s *fieldSave) write(ctx context.Context, groupID string) error {
-	q := s.join(groupID)
-	defer q.leave(groupID)
+// write waits for the turn of s, or for a different save that takes s with it. It waits a
+// limited time, also if the browser leaves, because the change must not get lost.
+func (s *fieldSave) write(ctx context.Context, key queueKey) error {
+	q := s.join(key)
+	defer q.leave(key)
 	var late chan struct{}
 	for {
 		turn, taken := q.now(s, late)
@@ -107,6 +137,7 @@ func (s *fieldSave) write(ctx context.Context, groupID string) error {
 		case mine <- struct{}{}: // most saves are alone, and need no timer
 			got = true
 		default:
+			ctx = context.WithoutCancel(ctx)
 			limit := time.NewTimer(maxSaveWait)
 			select {
 			case <-s.done:
@@ -118,7 +149,7 @@ func (s *fieldSave) write(ctx context.Context, groupID string) error {
 			limit.Stop()
 		}
 		if got {
-			q.use(ctx, groupID, s, turn)
+			q.use(ctx, key.groupID, s, turn)
 		}
 		select {
 		case <-s.done:
@@ -131,13 +162,13 @@ func (s *fieldSave) write(ctx context.Context, groupID string) error {
 	}
 }
 
-func (s *fieldSave) join(groupID string) *saveQueue {
+func (s *fieldSave) join(key queueKey) *saveQueue {
 	saveQueues.Lock()
 	defer saveQueues.Unlock()
-	q := saveQueues.groups[groupID]
+	q := saveQueues.groups[key]
 	if q == nil {
 		q = &saveQueue{turn: make(chan struct{}, 1)}
-		saveQueues.groups[groupID] = q
+		saveQueues.groups[key] = q
 	}
 	q.users++
 	s.done = make(chan struct{})
@@ -145,11 +176,11 @@ func (s *fieldSave) join(groupID string) *saveQueue {
 	return q
 }
 
-func (q *saveQueue) leave(groupID string) {
+func (q *saveQueue) leave(key queueKey) {
 	saveQueues.Lock()
 	defer saveQueues.Unlock()
 	if q.users--; q.users == 0 {
-		delete(saveQueues.groups, groupID)
+		delete(saveQueues.groups, key)
 	}
 }
 
@@ -164,117 +195,149 @@ func (q *saveQueue) now(s *fieldSave, late chan struct{}) (turn chan struct{}, t
 	return q.turn, s.taken
 }
 
+// take removes the saves of a handler from those that wait, or all if h is nil.
+func (q *saveQueue) take(h *liveHandler) (saves []*fieldSave) {
+	q.waiting = slices.DeleteFunc(q.waiting, func(s *fieldSave) bool {
+		if h != nil && s.h != h {
+			return false
+		}
+		s.taken = true
+		saves = append(saves, s)
+		return true
+	})
+	return saves
+}
+
 // use gives s and the other saves that wait to the store.
 func (q *saveQueue) use(ctx context.Context, groupID string, s *fieldSave, turn chan struct{}) {
 	defer func() { <-turn }()
 	var saves []*fieldSave
 	saveQueues.Lock()
 	if !s.taken {
-		q.waiting = slices.DeleteFunc(q.waiting, func(other *fieldSave) bool {
-			if other.h != s.h {
-				return false
-			}
-			other.taken, other.err = true, errPanicked // until writeSaves ends
-			saves = append(saves, other)
-			return true
-		})
+		saves = q.take(s.h)
 	}
 	saveQueues.Unlock()
+	if len(saves) == 0 {
+		return
+	}
 	defer func() {
 		for _, s := range saves {
 			close(s.done)
 		}
 	}()
+	for _, s := range saves {
+		s.err = errPanicked // until writeSaves ends
+	}
 	if len(saves) > 1 {
 		ctx = context.WithoutCancel(ctx) // it ends when one browser leaves
 	}
 	s.h.writeSaves(ctx, groupID, saves)
+
+	// If Redis gives no answer, the ones that wait would each wait as long.
+	if _, ok := s.h.config.SessionStore.(*RedisSessionStore); !ok || ctx.Err() != nil {
+		return
+	}
+	for _, failed := range saves {
+		if err := failed.err; err != nil && !errors.Is(err, errChangesAllTheTime) && faultOf(err) == faultPasses {
+			saveQueues.Lock()
+			defer saveQueues.Unlock()
+			if q.turn == turn {
+				for _, other := range q.take(nil) {
+					other.err = err
+					close(other.done)
+				}
+			}
+			return
+		}
+	}
 }
 
 // writeSaves puts the changed fields of each save into its page of the store.
 func (h *liveHandler) writeSaves(ctx context.Context, groupID string, saves []*fieldSave) {
 	now := time.Now()
-	left := saves
-	if store, ok := h.config.SessionStore.(*RedisSessionStore); ok && !store.plain() {
-		left = h.swapSaves(ctx, store, groupID, saves, now)
-	}
-	if len(left) > 0 {
-		h.rewrite(ctx, groupID, left, now)
+	if redis, ok := h.config.SessionStore.(*RedisSessionStore); ok {
+		redis.save(ctx, groupID, saves, now)
+	} else {
+		h.saveInApp(ctx, groupID, saves, now)
 	}
 	for _, s := range saves {
 		if s.err == nil {
 			s.next.saved(s.page, s.fields, now)
+			s.next.sum = h.sumOf(s.page)
 		}
 	}
 }
 
-// swapSaves saves each page with one script, and returns the saves for which this is not
-// possible.
-func (h *liveHandler) swapSaves(ctx context.Context, store *RedisSessionStore, groupID string, saves []*fieldSave, now time.Time) (left []*fieldSave) {
-	for _, s := range saves {
-		if s.next.id == "" {
-			var stored any
-			if stored, s.err = h.getStored(ctx, groupID, s.next.own, false); s.err != nil {
-				continue
-			}
-			if v, err := asValue(stored, groupID); err == nil {
-				s.next.findPage(&v)
-			}
-		}
-		if s.next.id != "" {
-			s.page, s.swapErr = swapFields(ctx, store.swapPage, groupID, &s.next, s.fields, now)
-			if s.swapErr == nil || errors.Is(s.swapErr, errChangesAllTheTime) {
-				s.err = s.swapErr
-				continue
-			}
-		}
-		left = append(left, s)
+// onto makes the page of a save, on top of the page old that the store has.
+func (s *fieldSave) onto(old storedPage) {
+	if old.fields == nil || old.stamp != s.next.stamp || s.h.sumOf(old) != s.next.sum {
+		s.next.onto(old, s.fields.info)
 	}
-	return left
+	s.page = s.next.page(s.fields)
 }
 
-// change puts saves into the value. It returns false if the value already has all of them.
-func (v *storedValue) change(saves []*fieldSave, now time.Time) (changed bool) {
+// swapSaves writes one page with swap. If several tabs save it at the same moment, each save is
+// on top of the one before it, and the store gets only the last page. After an error, nobody
+// knows if the store has the page.
+func swapSaves(ctx context.Context, swap pageSwap, groupID string, saves []*fieldSave, now time.Time) error {
+	first := saves[0]
+	for range maxSwaps {
+		first.page = first.next.page(first.fields)
+		page := first.page
+		for _, s := range saves[1:] {
+			s.next = s.known
+			s.onto(page)
+			page = s.page
+		}
+		var found storedPage
+		var result swapResult
+		err := called("SessionStore.Set", func() (err error) {
+			found, result, err = swap(ctx, groupID, first.next.stamp, page, now)
+			return err
+		})
+		switch {
+		case err != nil:
+			return err
+		case result == swapRefused:
+			first.next.onto(found, first.fields.info)
+		case result == swappedNew && len(first.next.kept) > 0:
+			// The session ended, and the fields of the other tabs with it.
+			first.next.stamp, first.next.back = page.stamp, page.stamp
+			first.next.marked, first.next.kept = page.loaded, nil
+		default:
+			return nil
+		}
+	}
+	return errChangesAllTheTime
+}
+
+// change puts saves into the value. It can run again with a newer value.
+func (v *storedValue) change(saves []*fieldSave, now time.Time) {
 	for _, s := range saves {
+		s.next = s.known
 		s.next.findPage(v)
 		var old storedPage
 		if s.next.id != "" {
 			old, _ = v.find(s.next.id)
 		}
-		if s.swapErr != nil && s.page.stamp != s.next.stamp && s.page.stamp == old.stamp {
-			continue // the store took the page, and its answer got lost
-		}
-		// A page that is older than the one of the tab comes from a store that is late, such as
-		// a copy of a database. The tab then writes all fields that it knows.
-		if old.fields == nil || old.stamp > s.next.stamp {
-			s.next.onto(old, s.fields.info)
-		}
-		s.page = s.next.page(s.fields)
+		s.onto(old)
 		v.put(s.page, now)
-		changed = true
 	}
-	return changed
 }
 
-// rewrite reads the value of the session, puts all saves into it and writes it, for a store
-// that cannot compare.
-func (h *liveHandler) rewrite(ctx context.Context, groupID string, saves []*fieldSave, now time.Time) {
+// saveInApp reads the value of the session, puts all saves into it and writes it, because the
+// store of an app cannot compare.
+func (h *liveHandler) saveInApp(ctx context.Context, groupID string, saves []*fieldSave, now time.Time) {
 	var v storedValue
 	stored, err := h.getStored(ctx, groupID, "", true)
 	if err == nil {
-		if v, err = asValue(stored, groupID); err != nil {
-			v = storedValue{none: true} // no load can read it
-		}
-		if err = nil; v.change(saves, now) {
-			err = h.setValue(ctx, groupID, &v)
-		}
+		v = valueToSave(stored, groupID)
+		v.change(saves, now)
+		err = h.setValue(ctx, groupID, &v)
 	}
 	for _, s := range saves {
 		if s.err = err; err == errOnlyOne && s.page.id == v.id {
 			s.err = nil
-		}
-		if redis, ok := h.config.SessionStore.(*RedisSessionStore); ok && err == nil && s.swapErr != nil {
-			redis.workedPlain(s.swapErr)
 		}
 	}
 }
@@ -282,9 +345,6 @@ func (h *liveHandler) rewrite(ctx context.Context, groupID string, saves []*fiel
 // setValue writes all pages. A store of an app can have a limit for the size of a value. Then
 // the page that was used last goes alone, because if not, each save fails.
 func (h *liveHandler) setValue(ctx context.Context, groupID string, v *storedValue) error {
-	if redis, ok := h.config.SessionStore.(*RedisSessionStore); ok && v.id != "" {
-		return called("SessionStore.Set", func() error { return redis.setValue(ctx, groupID, *v) })
-	}
 	value := v.bytes()
 	err := h.storeSet(ctx, groupID, value)
 	if err == nil || isPanic(err) || len(v.others)+len(v.packed) == 0 || ctx.Err() != nil {
@@ -292,6 +352,16 @@ func (h *liveHandler) setValue(ctx context.Context, groupID string, v *storedVal
 	}
 	if h.storeSet(ctx, groupID, value) == nil { // the store had an error for one moment
 		return nil
+	}
+	// A store can take a value and still give an error. The page alone would then remove the others.
+	var late interface{ Timeout() bool }
+	if errors.As(err, &late) && late.Timeout() {
+		return err
+	}
+	if stored, getErr := h.storeGet(ctx, groupID); getErr != nil {
+		return err
+	} else if has := valueToSave(stored, groupID); has.none || has.id == v.id && has.stamp == v.stamp {
+		return err
 	}
 	alone := storedValue{storedPage: v.storedPage, used: v.used}
 	if h.storeSet(ctx, groupID, alone.bytes()) != nil {
