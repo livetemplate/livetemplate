@@ -130,10 +130,10 @@ func TestDisconnect_NoCloseWarning(t *testing.T) {
 func TestDisconnect_LogsRemainingCount(t *testing.T) {
 	logs := captureSlog(t)
 	wsURL, _ := setupQuietServer(t)
-	ws := connectWSWithAuth(t, wsURL, "alice")
+	ws := connectWSWithAuth(t, wsURL, "remaining-count") // no test before this one has this user
 	_ = ws.Close()
 
-	line := waitForLog(t, logs, "Client disconnected")
+	line := waitForLog(t, logs, `msg="Client disconnected" component=live_handler user_id=remaining-count`)
 	if !strings.Contains(line, "remaining_connections=0") {
 		t.Errorf("the only connection closed, want remaining_connections=0: %s", line)
 	}

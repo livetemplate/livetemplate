@@ -678,11 +678,14 @@ func (s *socket) message(data []byte) bool {
 	// Rate limiting check. The messages of an upload that the server
 	// accepted do not count: a dropped one would cut the file short.
 	if s.limit != nil && !takeUploadMessage(data, s.uploadRegistry) && !s.limit.allow() {
+		if refuseUploadStart(s.connection, data, tooManyRequests) {
+			return true
+		}
 		action, n := send.ReadActionHead(data)
 		if action != actionFull { // for this one the client asks again, and no form waits
 			action = ""
 		}
-		_ = writeRefusal(s.connection, action, "_rate_limit", "Too many requests. Please slow down.", n, nil)
+		_ = writeRefusal(s.connection, action, "_rate_limit", tooManyRequests, n, nil)
 		return true
 	}
 
@@ -692,6 +695,7 @@ func (s *socket) message(data []byte) bool {
 		slog.Warn("Failed to parse message",
 			slog.String("component", "live_handler"),
 			slog.Any("error", err))
+		refuseUploadStart(s.connection, data, cannotTakeUpload)
 		return true
 	}
 

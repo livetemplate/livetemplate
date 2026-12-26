@@ -1021,8 +1021,10 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 	// dispatch + Direct presign work without a WebSocket. Gated on the header so
 	// normal JSON action POSTs never pay a body read; the read is bounded since a
 	// handshake is only small file-metadata.
-	if r.Header.Get(uploadPhaseHeader) == "start" && strings.HasPrefix(ct, "application/json") && len(h.config.UploadConfigs) > 0 {
-		if !h.guardUpload(w, r, connectReq, userID, groupID, "upload_start") {
+	if r.Header.Get(uploadPhaseHeader) == "start" && strings.HasPrefix(ct, "application/json") {
+		refusal := h.guardUpload(w, r, connectReq, userID, groupID, "upload_start")
+		if errors.Is(refusal, ErrNotFound) {
+			h.notFound(w, r)
 			return
 		}
 		body, readErr := io.ReadAll(io.LimitReader(r.Body, maxUploadHandshakeBytes))
@@ -1030,19 +1032,27 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "failed to read request body", http.StatusBadRequest)
 			return
 		}
-		response, buildErr := h.buildUploadStartResponse(body, "", uploadRegistry, true)
-		if buildErr != nil {
-			http.Error(w, buildErr.Error(), http.StatusBadRequest)
-			return
+		var response *upload.UploadStartResponse
+		if refusal == nil {
+			response, refusal = h.buildUploadStartResponse(body, "", uploadRegistry, true)
 		}
-		if err := h.keepDirect(ctx, groupID, response, uploadRegistry); err != nil {
+		if refusal != nil {
+			if response = upload.RefuseUploadStart(body, refusal.Error()); response == nil {
+				status := http.StatusBadRequest
+				if guard := (*actionRefusedError)(nil); errors.As(refusal, &guard) {
+					status = http.StatusForbidden
+				}
+				http.Error(w, http.StatusText(status), status)
+				return
+			}
+		} else if err := h.keepDirect(ctx, groupID, response, uploadRegistry); err != nil {
 			slog.Error(directStoreFailed,
 				slog.String("component", "upload_handler"),
 				slog.String("upload_name", response.UploadName),
 				slog.Any("error", err))
 			for i := range response.Entries {
 				if e := &response.Entries[i]; e.External != nil {
-					e.Valid, e.External, e.Error = false, nil, "the server cannot take this upload now"
+					e.Valid, e.External, e.Error = false, nil, cannotTakeUpload
 				}
 			}
 		}
@@ -1090,7 +1100,11 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 	// action itself passes the guard again, by its own name, before it runs.
 	var uploadDir string // for the files of this request, if UploadConfig.Dir is empty
 	if strings.HasPrefix(ct, "multipart/form-data") && len(h.config.UploadConfigs) > 0 {
-		if !h.guardUpload(w, r, connectReq, userID, groupID, "upload") {
+		if err := h.guardUpload(w, r, connectReq, userID, groupID, "upload"); errors.Is(err, ErrNotFound) {
+			h.notFound(w, r)
+			return
+		} else if err != nil {
+			http.Error(w, http.StatusText(http.StatusForbidden), http.StatusForbidden)
 			return
 		}
 		// A random name, and not the group ID: the browser can choose that text, and
@@ -1463,6 +1477,8 @@ func renderFailed(w http.ResponseWriter, err error) {
 }
 
 const pageErrorText = "An error occurred rendering the page. Please try again."
+
+const tooManyRequests = "Too many requests. Please slow down."
 
 // writeRefusal answers an action that changes nothing on the page. The browser
 // holds the form until its answer comes. The tree is empty and not null, because
@@ -2275,20 +2291,13 @@ func (h *liveHandler) guardAction(ctx *Context) error {
 	return nil
 }
 
-// guardUpload runs the action guard for an upload over HTTP. After a refusal it writes
-// the answer and returns false.
-func (h *liveHandler) guardUpload(w http.ResponseWriter, r, connectReq *http.Request, userID, groupID, action string) bool {
+// guardUpload runs the action guard for an upload over HTTP.
+func (h *liveHandler) guardUpload(w http.ResponseWriter, r, connectReq *http.Request, userID, groupID, action string) error {
 	if h.actionGuard == nil {
-		return true
+		return nil
 	}
 	ctx := NewContext(r.Context(), action, nil).withConnectRequest(connectReq)
-	err := h.guardAction(h.withHTTP(ctx.WithUserID(userID).WithGroupID(groupID), w, r))
-	if errors.Is(err, ErrNotFound) {
-		h.notFound(w, r)
-	} else if err != nil {
-		http.Error(w, http.StatusText(http.StatusForbidden), http.StatusForbidden)
-	}
-	return err == nil
+	return h.guardAction(h.withHTTP(ctx.WithUserID(userID).WithGroupID(groupID), w, r))
 }
 
 // dispatchFromClient runs an action a client sent: after the action guard,
@@ -2645,6 +2654,8 @@ const (
 	// maxUploadHandshakeBytes bounds the handshake body read — it carries only
 	// small file metadata, never file bytes.
 	maxUploadHandshakeBytes = 1 << 20
+
+	cannotTakeUpload = "the server cannot take this upload now"
 )
 
 // streamProxiedPart streams one Proxied file part straight to Controller.OnUpload
@@ -2898,6 +2909,7 @@ func (h *liveHandler) handleUploadStart(ctx context.Context, rawData []byte, sta
 		guardCtx := NewContext(context.Background(), "upload_start", nil).withConnectRequest(connection.Request)
 		guardCtx = guardCtx.WithUserID(connection.UserID).WithGroupID(connection.GroupID)
 		if err := h.guardAction(guardCtx); err != nil {
+			refuseUploadStart(connection, rawData, err.Error())
 			return err
 		}
 	}
@@ -2911,6 +2923,7 @@ func (h *liveHandler) handleUploadStart(ctx context.Context, rawData []byte, sta
 
 	response, err := h.buildUploadStartResponse(rawData, state.uploadDir, uploadRegistry, false)
 	if err != nil {
+		refuseUploadStart(connection, rawData, err.Error())
 		return err
 	}
 	// This connection knows the address. But the client uses HTTP for the end of the
@@ -2922,20 +2935,41 @@ func (h *liveHandler) handleUploadStart(ctx context.Context, rawData []byte, sta
 			slog.Any("error", err))
 	}
 
-	// Send UploadStartResponse to client so it can create upload entries
-	responseData, err := jsonutil.API.Marshal(response)
-	if err != nil {
-		return fmt.Errorf("failed to marshal upload_start response: %w", err)
-	}
-
-	if err := connection.Reply(WSTextMessage, responseData); err != nil {
-		return fmt.Errorf("failed to send upload_start response: %w", err)
+	if err := replyUploadStart(connection, response); err != nil {
+		return err
 	}
 
 	// The client creates the new entries from this response, so the page needs
 	// an update only to take an old error away.
 	if hadFailed {
 		return h.sendReply(connection, state.state, state.getMessages())
+	}
+	return nil
+}
+
+// refuseUploadStart answers an upload_start that core cannot take. Without an answer, the
+// client waits, and takes the answer to its next choice for this one. It reports whether
+// the message is an upload_start with the name of a field.
+func refuseUploadStart(connection *session.Connection, rawData []byte, reason string) bool {
+	response := upload.RefuseUploadStart(rawData, reason)
+	if response == nil {
+		return false
+	}
+	if err := replyUploadStart(connection, response); err != nil {
+		slog.Warn("Cannot answer the start of an upload",
+			slog.String("component", "upload_handler"),
+			slog.Any("error", err))
+	}
+	return true
+}
+
+func replyUploadStart(connection *session.Connection, response *upload.UploadStartResponse) error {
+	data, err := jsonutil.API.Marshal(response)
+	if err != nil {
+		return fmt.Errorf("failed to marshal upload_start response: %w", err)
+	}
+	if err := connection.Reply(WSTextMessage, data); err != nil {
+		return fmt.Errorf("failed to send upload_start response: %w", err)
 	}
 	return nil
 }
@@ -2952,7 +2986,10 @@ func (h *liveHandler) buildUploadStartResponse(rawData []byte, uploadDir string,
 	// Parse upload_start message from raw transport data
 	startMsg, err := upload.ParseUploadStartMessage(rawData)
 	if err != nil {
-		return nil, fmt.Errorf("invalid upload_start message: %w", err)
+		slog.Warn("Cannot read the start of an upload",
+			slog.String("component", "upload_handler"),
+			slog.Any("error", err))
+		return nil, errors.New(cannotTakeUpload)
 	}
 
 	uploadInstance, err := findUpload(uploadRegistry, startMsg.UploadName)
@@ -3006,8 +3043,12 @@ func (h *liveHandler) buildUploadStartResponse(rawData []byte, uploadDir string,
 			Mode:       mode.String(),
 		}
 
-		if countErr != nil {
-			entryInfo.Error = countErr.Error()
+		refusal := countErr
+		if refusal == nil && fileMeta.Size == 0 {
+			refusal = &upload.ValidationError{Field: "size", Message: "the file is empty"}
+		}
+		if refusal != nil {
+			entryInfo.Error = refusal.Error()
 			entry.Error = entryInfo.Error
 			uploadInstance.AddRefused(entry)
 			response.Entries = append(response.Entries, entryInfo)

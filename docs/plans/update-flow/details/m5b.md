@@ -8,7 +8,7 @@ The transport is the way of a message: WebSocket or HTTP. A push is an update th
 
 Done: the audits, the answers of the owner (2026-12-25), and the code and the speed of Phase A. The audit of Phase B is also done: two audits, and one agent that tried to refute them. Steps 1 to 3 of Phase B are done too. Next: step 4 of Phase B, the browser tests of docs for Phase A, and the owner's answer to the question in decision 6.
 
-M5a and `ctx.ResetField` of M4b are on this branch. Step 4 of Phase B and all work in the client wait for the last repairs of M5a. They need a branch of the client that has M5a and M4b.
+All of M5a and `ctx.ResetField` of M4b are on this branch of core. So each start of an upload gets an answer, and step 4 of Phase B has only the rest of decision 8. The work in the client needs a branch of the client that has M5a and M4b.
 
 | Phase | What | Repos | Lines | Waits for | Status |
 |---|---|---|---|---|---|
@@ -314,6 +314,8 @@ Rules `m`, for a message from the browser:
 | m7 | None of these | the method |
 
 Over HTTP, `m2` does not apply, and `m1`, `m3`, `m4` and `m6` give status 400.
+
+The start of an upload is different. Under `m2` and `m3`, it gets one refused entry, if core can read the name of its field. Over HTTP, the status is then 200.
 
 Rules `r`, for the result:
 

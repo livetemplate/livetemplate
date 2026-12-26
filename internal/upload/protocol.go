@@ -27,7 +27,7 @@ type UploadStartMessage struct {
 type UploadStartResponse struct {
 	UploadName string            `json:"upload_name"`          // Field name
 	ChunkSize  int               `json:"chunk_size,omitempty"` // UploadConfig.ChunkSize in bytes; omitted when unset, and the client then uses its own default
-	Entries    []UploadEntryInfo `json:"entries"`              // Entry info for each file, or one entry that refuses all files if there are too many
+	Entries    []UploadEntryInfo `json:"entries"`              // Entry info for each file, or one entry that refuses all files, see RefuseUploadStart
 }
 
 // UploadEntryInfo contains entry ID and validation status.
@@ -137,12 +137,39 @@ func ParseUploadStartMessage(data []byte) (*UploadStartMessage, error) {
 		if file.Name == "" {
 			return nil, fmt.Errorf("file[%d]: name is required", i)
 		}
-		if file.Size <= 0 {
-			return nil, fmt.Errorf("file[%d]: size must be positive", i)
+		if file.Size < 0 {
+			return nil, fmt.Errorf("file[%d]: size must not be negative", i)
 		}
 	}
 
 	return &msg, nil
+}
+
+// RefuseUploadStart returns the answer that refuses all files of an upload_start: one
+// entry with the reason and the name of the first file. The message can have a fault, so
+// this reads only what the answer needs. It returns nil if that is not an upload_start
+// with the name of a field.
+func RefuseUploadStart(data []byte, reason string) *UploadStartResponse {
+	var msg struct {
+		Action     string `json:"action"`
+		UploadName string `json:"upload_name"`
+		Files      []struct {
+			Name string `json:"name"`
+		} `json:"files"`
+	}
+	_ = jsonutil.API.Unmarshal(data, &msg) // it keeps what comes before a fault
+	if msg.Action != "upload_start" || msg.UploadName == "" {
+		return nil
+	}
+	id, err := GenerateEntryID()
+	if err != nil {
+		return nil
+	}
+	entry := UploadEntryInfo{EntryID: id, Error: reason}
+	if len(msg.Files) > 0 {
+		entry.ClientName = msg.Files[0].Name
+	}
+	return &UploadStartResponse{UploadName: msg.UploadName, Entries: []UploadEntryInfo{entry}}
 }
 
 // ParseUploadChunkMessage parses an upload_chunk action from JSON.

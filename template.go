@@ -1453,8 +1453,9 @@ type handleConfig struct {
 // action name there: "upload_start" when the client starts an upload, and
 // "upload" for a multipart POST to a handler with uploads, before its parts
 // are read. The action the POST names then passes the guard again by its
-// own name. Over HTTP, a refusal here answers 404 for ErrNotFound and 403
-// otherwise.
+// own name. The user sees the text of a refused "upload_start" as the error of
+// the upload. Over HTTP, ErrNotFound answers 404, and each other refusal of
+// "upload" answers 403.
 func WithActionGuard(guard func(ctx *Context) error) HandleOption {
 	return func(c *handleConfig) {
 		c.actionGuard = guard

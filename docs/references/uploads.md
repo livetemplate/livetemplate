@@ -508,7 +508,7 @@ livetemplate.UploadConfig{
 
 **Validation checks:**
 - File type (MIME type or extension)
-- File size
+- File size. Core also refuses an empty file, and takes the other files of the choice
 - File count
 
 **Invalid files:**
@@ -516,6 +516,26 @@ livetemplate.UploadConfig{
 - `Error` field set with reason
 - NOT included in `GetCompletedUploads()` results
 - Temp files cleaned up automatically
+
+### Refused choice
+
+Core answers each choice of files, over the WebSocket and over HTTP. Usually the answer has one entry for each file. If core refuses the choice before it checks the files, the answer has one entry for all of them. The entry has the name of the first file, and the reason:
+
+```json
+{"upload_name": "avatar", "entries": [{"entry_id": "...", "client_name": "a.png", "valid": false, "error": "no right", ...}]}
+```
+
+The page gets the reason with the event `lvt:upload:error`. These are the reasons:
+
+| Reason | Text |
+|---|---|
+| `WithActionGuard` refuses `upload_start` | The text of your error |
+| No `WithUpload` declares the field | `avatar: upload "avatar" not configured` |
+| There are more files than `MaxEntries` | `count: too many files: 3 exceeds maximum 2` |
+| The browser sent more messages than `WithMessageRateLimit` allows | `Too many requests. Please slow down.` |
+| Core cannot read the message, for example because it is longer than 1 MiB over HTTP | `the server cannot take this upload now`. The server log has the cause |
+
+Over HTTP, the status is 200. Only a guard that returns `ErrNotFound` gives 404.
 
 ## Security
 
