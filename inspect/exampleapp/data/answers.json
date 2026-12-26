@@ -1208,17 +1208,17 @@
      "Value": {
       "Changes": [
        {
+        "type": "characterData",
+        "target": "p",
+        "added": [],
+        "removed": []
+       },
+       {
         "type": "childList",
         "target": "ul",
         "added": [
          "<li data-key=\"3\" data-id=\"3\" lvt-on:click=\"toggle\">Ship it</li>"
         ],
-        "removed": []
-       },
-       {
-        "type": "characterData",
-        "target": "p",
-        "added": [],
         "removed": []
        }
       ]
@@ -2640,34 +2640,34 @@
      "Value": {
       "Changes": [
        {
-        "type": "childList",
-        "target": "ul",
+        "type": "characterData",
+        "target": "p",
         "added": [],
-        "removed": [
-         "<li data-key=\"2\" data-id=\"2\" lvt-on:click=\"toggle\">Review PR (done)</li>"
-        ]
+        "removed": []
        },
        {
         "type": "childList",
         "target": "ul",
         "added": [],
         "removed": [
-         "<li data-key=\"3\" data-id=\"3\" lvt-on:click=\"toggle\">Ship it</li>"
+         "<li data-key=\"1\" data-id=\"1\" lvt-on:click=\"toggle\">Write docs</li>"
         ]
        },
        {
         "type": "childList",
         "target": "ul",
         "added": [
-         "<li data-key=\"3\" data-id=\"3\" lvt-on:click=\"toggle\">Ship it</li>"
+         "<li data-key=\"1\" data-id=\"1\" lvt-on:click=\"toggle\">Write docs</li>"
         ],
         "removed": []
        },
        {
-        "type": "characterData",
-        "target": "p",
+        "type": "childList",
+        "target": "ul",
         "added": [],
-        "removed": []
+        "removed": [
+         "<li data-key=\"2\" data-id=\"2\" lvt-on:click=\"toggle\">Review PR (done)</li>"
+        ]
        }
       ]
      }

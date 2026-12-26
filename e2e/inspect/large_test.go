@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/chromedp/cdproto/runtime"
 	"github.com/chromedp/chromedp"
@@ -83,8 +84,9 @@ func TestLargeList(t *testing.T) {
 	updates := []update{{"forms", "", "beside", 10_000, 3}, {"plain", "", "sort", 10_000, 3}}
 	bundles := map[string][]byte{"the client": clientBundle(t)}
 	names := []string{"the client"}
+	limit := 3 * time.Minute
 	if *measure != "" {
-		updates = nil
+		updates, limit = nil, 20*time.Minute
 		for _, n := range []int{1000, 10_000} {
 			for _, op := range []string{"one", "add", "remove", "sort", "all", "beside"} {
 				updates = append(updates, update{"plain", "", op, n, 10})
@@ -102,7 +104,7 @@ func TestLargeList(t *testing.T) {
 			bundles[name] = code
 		}
 	}
-	ctx, _ := startTab(t, func() string { return "this test has no server for the client" })
+	ctx, _ := startTabFor(t, limit, func() string { return "this test has no server for the client" })
 	mux := http.NewServeMux()
 	for i, name := range names {
 		script := fmt.Sprintf("/%d.js", i)
