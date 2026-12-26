@@ -20,13 +20,23 @@ const maxEmptyProbeReads = 100
 // are small; this caps memory without affecting file streaming.
 const valuePartCap = 1 << 20 // 1 MB
 
-// allValuesCap bounds the memory for all non-file parts of one form. It is the limit of
-// ParseMultipartForm(MaxMemory). Each part also costs valuePartOverhead, so that many
-// empty parts reach the limit too.
+// allPartsCap bounds the memory for one form without the content of its files: the values
+// and the headers, which have the names of the fields and files. It is the limit of
+// ParseMultipartForm(MaxMemory). Each part also costs partOverhead, so that many empty
+// parts reach the limit too.
 const (
-	allValuesCap      = MaxMemory + 10<<20
-	valuePartOverhead = 200
+	allPartsCap  = MaxMemory + 10<<20
+	partOverhead = 200
 )
+
+func headerSize(part *multipart.Part) (size int) {
+	for _, values := range part.Header {
+		for _, v := range values {
+			size += len(v)
+		}
+	}
+	return size
+}
 
 // StreamMultipart iterates a multipart/form-data body via r.MultipartReader()
 // WITHOUT calling ParseMultipartForm, so file bytes are never staged to disk by
@@ -56,7 +66,7 @@ func StreamMultipart(
 	}
 
 	values := make(map[string][]string)
-	room := allValuesCap
+	room := allPartsCap
 	for {
 		part, err := mr.NextPart()
 		if errors.Is(err, io.EOF) {
@@ -66,6 +76,10 @@ func StreamMultipart(
 			return values, fmt.Errorf("failed to read multipart part: %w", err)
 		}
 
+		if room -= headerSize(part) + partOverhead; room < 0 {
+			return values, multipart.ErrMessageTooLarge
+		}
+
 		// Value part (no filename): buffer it for action-message reconstruction.
 		if part.FileName() == "" {
 			name := part.FormName()
@@ -73,7 +87,7 @@ func StreamMultipart(
 			if readErr != nil {
 				return values, fmt.Errorf("failed to read form value %q: %w", name, readErr)
 			}
-			if room -= len(name) + len(b) + valuePartOverhead; room < 0 {
+			if room -= len(b); room < 0 {
 				return values, multipart.ErrMessageTooLarge
 			}
 			values[name] = append(values[name], string(b))
