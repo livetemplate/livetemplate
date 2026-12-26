@@ -412,7 +412,7 @@ document.querySelector('[data-lvt-id]').addEventListener('lvt:error', (e) => {
 });
 ```
 
-If the update has the result of an `Async`, the page also shows its last data again, without `{{.lvt.Pending}}`. `{{.lvt.Error "_general"}}` then has the same message. For the events of a `Stream`, `lvt:error` fires one time, until an update works again.
+If the update has the result of an `Async`, the page also shows its last data again, without `{{.lvt.Pending}}`. `{{.lvt.Error "_general"}}` then has the same message. If the bad value is in a map or a slice that `apply` changed in place, core has no older value. The page then stays as it is, also with `{{.lvt.Pending}}`. For the events of a `Stream`, `lvt:error` fires one time, until an update works again.
 
 ### Focus First Invalid Field
 

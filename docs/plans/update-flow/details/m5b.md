@@ -306,7 +306,7 @@ Step 1 is first. Step 3 comes after step 2, because both change `socket.open`. S
 - [ ] Client tests: an error message fires `lvt:error` with `code`, `message` and `answers`, and the page stays the same. An update ends the wait for the pong. After `success: false`, `load_more` goes out again after a pause that grows, or when the end of the list comes into view again.
 - [x] In Chrome: a refused upload shows its reason at the field. A named form keeps its text after the error. Typing in the autocomplete of lvt does not show "This action does not exist." "Loading" ends after a panic of the page (`TestLoadingEndsAfterAPanicOfThePage` in lvt).
 - [ ] Only these older tests change: `TestLvtPending_PerRenderSemantics` (now `TestLvtPending_WhileWorkRuns`), `TestPingIsSubjectToRateLimit`, `TestActionNumber`, `TestActionGuard_UploadStart`, `TestActionGuard_UploadStartOverHTTP`, `TestInspectRecordsUpdates`, `TestLiveHandler_MetricsMoveOnRealTraffic` and `TestHTTPMultipartUpload_FilesAvailableInAction`. The commit names each other one.
-- [ ] `go test -run '^$' -bench 'CompositeUpdate$' -benchmem .` gives at most 53 allocations, as today. The trial has 44. Step 6 has 46, and step 7 has 45. Before step 7, the speed passes with `heavy --measure`.
+- [ ] `go test -run '^$' -bench 'CompositeUpdate$' -benchmem .` gives at most 53 allocations, as today. The trial has 44. Steps 6 and 7 have 46. Before step 7, the speed passes with `heavy --measure`.
 - [ ] The value of Action and the rules `m`, `r` and `t` are green, and `go test ./inspect -run TestRoadmapTable` passes. A record of a browser with rules of Click is accepted.
 
 ### Phase C: stored fields
