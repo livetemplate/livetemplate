@@ -10,6 +10,7 @@ import (
 	"maps"
 	"net/http"
 	"net/http/httptest"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -524,4 +525,48 @@ func TestAsyncErrorIsInTheLog(t *testing.T) {
 	if !strings.Contains(logs.String(), "the archive") {
 		t.Errorf("the log has %s", logs.String())
 	}
+}
+
+type goexitApp struct{}
+
+func (goexitApp) Load(s rowsState, ctx *Context) (rowsState, error) {
+	Async(ctx, func(context.Context) (string, error) { runtime.Goexit(); return "", nil },
+		func(s rowsState, _ string, err error) (rowsState, error) { return s, err })
+	return s, nil
+}
+
+// runtime.Goexit, as in t.FailNow, ends the goroutine without a return and without a panic.
+func TestLoadingEndsAfterGoexit(t *testing.T) {
+	bubble(t, goexitApp{}, AsState(&rowsState{}), `<i>{{.lvt.Pending}}</i>{{.lvt.Error "_general"}}`, func(b *causeBrowser) {
+		b.open("this")
+		b.sockets["this"].take()
+		b.app.forget()
+		b.send("this", action("load"))
+		b.gets("Loading", `{"0":"true"}`, `{"0":"false","1":"`+errPanicked.Error()+`"}`)
+		if log := strings.Join(b.app.logged, "\n"); !strings.Contains(log, "Goexit") {
+			t.Errorf("the log has %q", log)
+		}
+	})
+}
+
+type mainApp struct{}
+type partApp struct{}
+
+func (mainApp) Save(s rowsState, ctx *Context) (rowsState, error) {
+	next, err := DispatchWithState(partApp{}, s, ctx)
+	return next.(rowsState), err
+}
+
+// The error of DispatchWithState has the name of a type of the app. Only the log gets it.
+func TestDispatchToAPartWithoutTheMethod(t *testing.T) {
+	bubble(t, mainApp{}, AsState(&rowsState{}), `<i>{{.Text}}</i>`, func(b *causeBrowser) {
+		b.open("this")
+		b.sockets["this"].take()
+		b.app.forget()
+		b.send("this", action("save"))
+		b.gets("the action", `{} error _general: `+unknownActionText)
+		if log := strings.Join(b.app.logged, "\n"); !strings.Contains(log, "partApp") {
+			t.Errorf("the log has %q", log)
+		}
+	})
 }

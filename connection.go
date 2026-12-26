@@ -128,7 +128,7 @@ func (s *socket) open(w http.ResponseWriter) bool {
 	if isReconnect {
 		s.connSt.connectKind = ConnectKindReconnect
 	}
-	s.h.takePendingMessages(s.groupID, s.connSt)
+	s.h.takePendingMessages(browserKey{s.groupID, s.userID}, s.connSt)
 	s.live = s.h.livePage(s.connSt, s.uploadRegistry, s.connection, s.r)
 
 	lifecycleCtx, ok := s.mount()

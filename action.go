@@ -111,7 +111,7 @@ const actionFull = "__full__"
 // applyFormAction finds the action of a form post: the clicked button if
 // resolveSubmitButton can tell it, else defaultFormAction.
 func (h *liveHandler) applyFormAction(msg *message, state interface{}) {
-	if msg.Guessed && h.config.Template.inputs[msg.Action] && !HasActionMethod(h.config.Controller, state, msg.Action) {
+	if msg.Guessed && h.config.Template.controls.isInput(msg.Action) && !HasActionMethod(h.config.Controller, state, msg.Action) {
 		// The parser took an empty input for the button.
 		msg.Data[msg.Action] = ""
 		msg.Action, msg.Submitter = "", ""

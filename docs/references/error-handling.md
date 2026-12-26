@@ -77,6 +77,8 @@ A map or a slice that the method changed in place stays changed, because the old
 
 An error stays on the page until the next action of this page. An update from a different tab, `Publish` or `TriggerAction` keeps it, because it does not correct the text of the user.
 
+So do not return an error for a state of your app that ends later without an action, such as "an import is running". Use a field of the state or `ctx.SetFlash`, because a later update can remove these.
+
 ### Errors from Async and Stream
 
 If `apply` of an [`Async`](api-reference.md#async) returns an error, the user sees it as the error of an action. A `FieldError` shows at its field:
@@ -102,6 +104,17 @@ The server log also has the error. An error of an event of a `Stream` is only in
 If the controller has no method `Svae`, the user gets the error "This action does not exist." under `_general`. The form keeps its text, and the server log has the name.
 
 Three names give no error, because the page did not choose them: `submit` for a form without a name, `upload_<field>_complete` after an upload, and the action of a `Publish` or a `TriggerAction`.
+
+A button that needs no method must have no `name`, because the browser sends the name as the action:
+
+```html
+<button type="button" command="close" commandfor="edit-dialog">Cancel</button>
+<button type="button" onclick="copyLink()">Copy</button>
+```
+
+This is also true for the buttons of `<form method="dialog">`.
+
+If a method calls `DispatchWithState` and the other controller has no method for the action, the user gets the same text. The server log has the name of the type.
 
 ### Panics
 

@@ -423,7 +423,7 @@ func (a *unknownApp) Gone(s notesState, _ *Context) (notesState, error) {
 
 type notesState struct{ Text string }
 
-const unknownPage = `<form><input name="note"><button name="ghost">Go</button></form><p>{{.Text}}</p>`
+const unknownPage = `<form><input name="note"><input name='plain'><input name="row-{{.Text}}"><button name="ghost">Go</button></form><p>{{.Text}}</p>`
 
 // A name that the page did not choose needs no method. Each other name without a method is
 // an error, which the user and the log see.
@@ -492,6 +492,8 @@ func TestFormWithOneEmptyField(t *testing.T) {
 			{"title=a", true, 303},
 			{"note=&lvt-submitter=note", false, 200},
 			{"note=&lvt-action=nosuch", false, 200},
+			{"plain=", true, 303},
+			{"row-7=", true, 303},
 			{"ghost=", false, 200}, // a button of the page
 			{"ghost=&note=a", false, 200},
 			{"dynamic=", false, 200}, // core cannot know what it is, so nothing is saved
@@ -505,6 +507,38 @@ func TestFormWithOneEmptyField(t *testing.T) {
 			}
 		}
 	})
+}
+
+// A name can have any form in the HTML, and an action of the template in it. A button with
+// the same name counts first, because Submit must not save what the user cancelled.
+func TestNamesOfFormFields(t *testing.T) {
+	for _, c := range []struct {
+		page           string
+		inputs, others string // names, with a space between them
+	}{
+		{`<input name="a"><textarea name='b'></textarea><select name=c></select><x-date name="d"></x-date>`, "a b c d", "e"},
+		{`<INPUT NAME = "a" title="1 > 0"><input type=submit name="b"><input type="image" name="c">`, "a", "b c"},
+		{`<input name="user[&quot;a&quot;]">`, `user["a"]`, "user"},
+		{`<input {{if gt .N 1}}disabled{{end}} name="item-{{.ID}}-text"><button name="item-{{.ID}}-gone">`, "item-7-text", "item-7-gone item-7"},
+		{`<input name="{{index .Names "a"}}">`, "a b", ""},
+		{`<input name="{{.Name}}"><button name="cancel">`, "a", "cancel"},
+		{`<input name="note"><button name="{{.Name}}">`, "note", "a"},
+		{`<input name="row-{{.ID}}"><button name="row-{{.ID}}">`, "", "row-1"},
+		{`<input name="a"><button name="a">`, "", "a"},
+		{`<!-- <input name="a"> --><script>'<input name="b">'</script><p name="c">`, "", "a b c"},
+	} {
+		names := extractControlNames(c.page)
+		for _, name := range strings.Fields(c.inputs) {
+			if !names.isInput(name) {
+				t.Errorf("%s: %q is no field", c.page, name)
+			}
+		}
+		for _, name := range strings.Fields(c.others) {
+			if names.isInput(name) {
+				t.Errorf("%s: %q is a field", c.page, name)
+			}
+		}
+	}
 }
 
 func BenchmarkDispatchWithState_Cached(b *testing.B) {

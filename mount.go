@@ -238,7 +238,7 @@ type liveHandler struct {
 	tempFileManager uploadTempFileManager
 	needsStreaming  bool     // true if any field needs the streaming multipart path: Proxied or Volume-with-Dir (static, computed at Handle)
 	httpPages       sync.Map // groupID → *httpPage (what the browser shows, for the answer to a POST)
-	pendingMessages sync.Map // groupID → *pendingMessages (messages an HTTP response showed, for the WebSocket connect that follows)
+	pendingMessages sync.Map // browserKey → *pendingMessages (messages an HTTP response showed, for the WebSocket connect that follows)
 
 	// ephemeralSweepTTL is the idle TTL for the pages of HTTP sessions in
 	// ephemeral mode (no persist fields). Always positive; defaults to
@@ -691,6 +691,10 @@ type pendingMessages struct {
 	messages map[string]string
 }
 
+// browserKey is as near as core gets to one browser. An Authenticator can put several users
+// into one session group, and no user may see the errors of a different one.
+type browserKey struct{ groupID, userID string }
+
 // withHTTP gives ctx the HTTP request and response of an action, and the
 // template's TrustForwardedHeaders setting that SignIn reads.
 func (h *liveHandler) withHTTP(ctx *Context, w http.ResponseWriter, r *http.Request) *Context {
@@ -700,30 +704,30 @@ func (h *liveHandler) withHTTP(ctx *Context, w http.ResponseWriter, r *http.Requ
 
 // parkPendingMessages keeps messages, which the caller must not change
 // afterwards (getMessages returns a fresh copy).
-func (h *liveHandler) parkPendingMessages(groupID string, messages map[string]string) {
+func (h *liveHandler) parkPendingMessages(browser browserKey, messages map[string]string) {
 	if len(messages) == 0 {
 		return
 	}
 	entry := &pendingMessages{messages: messages}
-	h.pendingMessages.Store(groupID, entry)
+	h.pendingMessages.Store(browser, entry)
 	time.AfterFunc(pendingMessagesTTL, func() {
-		h.pendingMessages.CompareAndDelete(groupID, entry)
+		h.pendingMessages.CompareAndDelete(browser, entry)
 	})
 }
 
 // parkPendingFlash parks the flash of a PRG GET.
-func (h *liveHandler) parkPendingFlash(groupID string, values url.Values) {
+func (h *liveHandler) parkPendingFlash(browser browserKey, values url.Values) {
 	messages := make(map[string]string, len(values))
 	for key, vs := range values {
 		if len(vs) > 0 {
 			messages[lvtcontext.FlashPrefix+key] = vs[0]
 		}
 	}
-	h.parkPendingMessages(groupID, messages)
+	h.parkPendingMessages(browser, messages)
 }
 
-func (h *liveHandler) takePendingMessages(groupID string, connSt *connState) {
-	v, ok := h.pendingMessages.LoadAndDelete(groupID)
+func (h *liveHandler) takePendingMessages(browser browserKey, connSt *connState) {
+	v, ok := h.pendingMessages.LoadAndDelete(browser)
 	if !ok {
 		return
 	}
@@ -884,7 +888,7 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 		lifecycleCtx = h.withHTTP(lifecycleCtx, w, r)
 		// A fresh page load renders without the messages an earlier response
 		// parked, so they must not reach its WebSocket connect either.
-		h.pendingMessages.Delete(groupID)
+		h.pendingMessages.Delete(browserKey{groupID, userID})
 	}
 
 	// Read flash messages from cookie (set by POST redirect)
@@ -895,7 +899,7 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 					connSt.setFlash(key, values[0], 0)
 				}
 			}
-			h.parkPendingFlash(groupID, flashValues)
+			h.parkPendingFlash(browserKey{groupID, userID}, flashValues)
 		}
 		// Clear cookie immediately (one-time read)
 		http.SetCookie(w, &http.Cookie{
@@ -1335,7 +1339,7 @@ func (h *liveHandler) answerForm(p *livePage, panicked bool) {
 		h.dropHTTPPage(p.groupID)
 		// Flash messages are preserved so they show in the re-rendered page,
 		// and every message is kept for the page's WebSocket connect.
-		h.parkPendingMessages(p.groupID, messages)
+		h.parkPendingMessages(browserKey{p.groupID, p.userID}, messages)
 		return
 	}
 
@@ -1980,31 +1984,31 @@ func spawnAsyncWork(connection *session.Connection, cont asyncContinuation, answ
 		}()
 		defer cancel()
 
-		var result any
-		err := called("Async", func() (err error) {
-			result, err = cont.work(ctx)
+		done := &session.AsyncCompletion{Err: errPanicked, Apply: cont.apply, From: cont.from}
+		returned := false
+		defer func() { // also after runtime.Goexit, because "Loading" must end
+			if !returned {
+				slog.Error("The work of an Async ended with runtime.Goexit",
+					slog.String("component", "live_handler"))
+			}
+			// Skip apply if the connection closed during work.
+			select {
+			case <-connection.Done():
+				return
+			default:
+			}
+
+			// The wait ends with the connection, so it needs no ctx, whose Done costs
+			// an allocation when the work was fast.
+			connection.EnqueueDispatchWait(context.Background(), &session.DispatchRequest{
+				Kind: session.KindAsyncCompletion, Answers: answers, Async: done,
+			})
+		}()
+		done.Err = called("Async", func() (err error) {
+			done.Result, err = cont.work(ctx)
 			return err
 		})
-
-		// Skip apply if the connection closed during work.
-		select {
-		case <-connection.Done():
-			return
-		default:
-		}
-
-		// The wait ends with the connection, so it needs no ctx, whose Done costs
-		// an allocation when the work was fast.
-		connection.EnqueueDispatchWait(context.Background(), &session.DispatchRequest{
-			Kind:    session.KindAsyncCompletion,
-			Answers: answers,
-			Async: &session.AsyncCompletion{
-				Result: result,
-				Err:    err,
-				Apply:  cont.apply,
-				From:   cont.from,
-			},
-		})
+		returned = true
 	}()
 }
 

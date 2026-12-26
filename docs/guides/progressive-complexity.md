@@ -191,6 +191,7 @@ Use the standard `<dialog>` element with `command`/`commandfor` for native modal
 
 - `command="show-modal"` opens the dialog via `.showModal()` — backdrop, focus trapping, and Escape key handling are all native to `<dialog>`
 - `command="close"` closes it via `.close()`
+- The Cancel button has `type="button"` and no `name`. The browser sends the name of a button as the action, so a named button needs a method
 - The client automatically closes any parent `<dialog>` when a form submission succeeds — so the dialog stays open for validation errors but closes on success
 - The LiveTemplate client polyfills `command`/`commandfor` for browsers that don't yet support the [Invoker Commands API](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Attributes/command) natively (Firefox, Safari). The polyfill uses feature detection (`commandForElement`) and becomes a no-op when browsers add native support
 

@@ -44,6 +44,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   ```
 
   `submit`, `upload_<field>_complete` and the action of a `Publish` or a `TriggerAction` still need no method. If a method of yours returns `ErrMethodNotFound`, the user now sees it as any other error.
+  - **Change a named button that needs no method.** `<button name="cancel" formnovalidate>` in a form of a dialog closed the dialog. Now it shows the error, and the dialog stays open. This is also true for the button of `<form method="dialog">`, and for a button that only runs a script. Remove the `name`, and say what the button does:
+
+    ```html
+    <button type="button" command="close" commandfor="edit-dialog">Cancel</button>
+    <button type="button" onclick="copyLink()">Copy</button>
+    ```
+
+  - **Name the action in a message of your own.** A script or a tool that sends JSON without an `action` ran `Submit`. Now it gets the error. Send `{"action":"submit"}`. A form without a name still runs `Submit`.
 - **The user sees an error in the result of an `Async`.** Before, it was only in the log. If `apply` returns an error with internal text, return a text for the user in its place. An error of a `Stream` event is still only in the log.
 - **If a method returns an error, nothing that it asked for happens.** This means `Publish`, `Async` and `Stream`, also in `OnConnect`. Before, an `Async` worked on data that core did not keep. `SetFlash`, `ResetField`, `Subscribe` and `TriggerAction` still work.
 - **`{{.lvt.Pending}}` is true while at least one `Async` of the page runs.** Before, it was true only in the update of its own action, so a second click ended "Loading" too early.
@@ -65,10 +73,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- **An update from a different tab keeps the errors of a form.** A `Publish`, a `TriggerAction` or a tab sync removed them while the user still corrected the text. Now only the next action or link of this page removes them. The end of an upload removes only the errors of its own field.
+- **The errors of a form go only to the user who sent it.** After a form without JavaScript, the next WebSocket of the session group showed its errors. If your `Authenticator` puts several users into one group, a different user could see them for 10 seconds. The usual session group belongs to one browser, so it did not have this fault.
+- **An update from a different tab keeps the errors of a form.** A `Publish`, a `TriggerAction` or a tab sync removed them while the user still corrected the text. Now only the next action or link of this page removes them. The end of an upload removes only the errors of its own field. So an error stays beside a result that comes later with `TriggerAction`. For a message about work in the background, use a field of the state or `SetFlash`.
 - **The browser hears of an error in the template.** If the update answered no action, only the log had the error, and "Loading" could stay for ever. Now the page gets `lvt:error` with the code `render`, and "Loading" ends. It needs the client release that knows this message.
 - **The end of an upload over a WebSocket can start an `Async` or a `Stream`.** Before, core did not start the work and wrote a warning to the log.
-- **A form without JavaScript works with one empty field.** Core took the name of an empty input for the name of the action, so nothing was saved. If no method has this name, `Submit` now runs.
+- **A form without JavaScript works with one empty field.** Core took the name of an empty input for the name of the action, so nothing was saved. If no method has this name, `Submit` now runs. Core finds the names of the fields in the template. If a `template.HTML` value makes the field, core does not know its name, and the user gets the error for an action without a method. Give the button of such a form a name.
 - **A tab does not write old values over the changes of a different tab.** Each action saved all `lvt:"persist"` fields of its own tab. Now it saves only the fields that changed. Two actions at the same moment that change different fields keep both changes.
 - **A second tab on a different path does not remove the `lvt:"persist"` fields of the first one.** The store now has the fields of up to 50 paths for each session. The interface `SessionStore` stays the same, and stored fields of an older version still work. An older version can also read the new value, and gets the fields of the path that was used last.
 - **A slow action does not close the connection.** The answer to the ping of the client waited behind an action or a `Mount` that was still running. After some seconds, the client took the connection for dead and connected again. Now the pong comes at once. If several clicks wait for the action, the server sends a pong each second.

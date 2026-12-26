@@ -225,3 +225,36 @@ func TestPendingMessages_ErrorsAndFlashOnceAndNotAfterReload(t *testing.T) {
 		t.Errorf("the connect after a reload got the old error: %s", got)
 	}
 }
+
+// teamAuth puts all users into one session group.
+type teamAuth struct{}
+
+func (teamAuth) Identify(r *http.Request) (string, error)                  { return r.Header.Get("X-User"), nil }
+func (teamAuth) GetSessionGroup(_ *http.Request, _ string) (string, error) { return "team", nil }
+
+// The errors of a form belong to the user who sent it, also if users share a session group.
+func TestPendingMessages_NotForADifferentUser(t *testing.T) {
+	tmpl := Must(New("test", WithAuthenticator(teamAuth{}), WithParseText(`<div>{{.lvt.Error "title"}}</div>`)))
+	srv := httptest.NewServer(tmpl.Handle(&flashErrController{}, AsState(&peTestState{})))
+	t.Cleanup(srv.Close)
+
+	post, _ := http.NewRequest(http.MethodPost, srv.URL+"/", strings.NewReader("lvt-action=Add"))
+	post.Header = http.Header{"Content-Type": {"application/x-www-form-urlencoded"}, "Accept": {"text/html"}, "X-User": {"alice"}}
+	resp, err := http.DefaultClient.Do(post)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	for _, user := range []string{"bob", "alice"} {
+		ws, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(srv.URL, "http")+"/", http.Header{"X-User": {user}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = ws.SetReadDeadline(time.Now().Add(5 * time.Second))
+		_, msg, err := ws.ReadMessage()
+		_ = ws.Close()
+		if got := strings.Contains(string(msg), "Title is required"); err != nil || got != (user == "alice") {
+			t.Errorf("the page of %s has the error of alice: %t (%v)", user, got, err)
+		}
+	}
+}
