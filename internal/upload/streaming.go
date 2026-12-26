@@ -20,11 +20,11 @@ const maxEmptyProbeReads = 100
 // are small; this caps memory without affecting file streaming.
 const valuePartCap = 1 << 20 // 1 MB
 
-// allValuesCap bounds the memory for all non-file parts of one form, as net/http
-// does in ParseMultipartForm. Each part also costs valuePartOverhead, so that many
+// allValuesCap bounds the memory for all non-file parts of one form. It is the limit of
+// ParseMultipartForm(MaxMemory). Each part also costs valuePartOverhead, so that many
 // empty parts reach the limit too.
 const (
-	allValuesCap      = 10 << 20 // 10 MB
+	allValuesCap      = MaxMemory + 10<<20
 	valuePartOverhead = 200
 )
 

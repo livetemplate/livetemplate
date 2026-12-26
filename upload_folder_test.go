@@ -33,7 +33,7 @@ func (a *uploadFolderApp) Save(s uploadFolderState, _ *Context) (uploadFolderSta
 func (a *uploadFolderApp) OnUpload(*UploadPart, *Context) error { return nil }
 
 // uploadFolderHandler runs an app in a new folder, beside a folder of a different program.
-func uploadFolderHandler(t *testing.T, mode UploadMode) (app *uploadFolderApp, h http.Handler, other string) {
+func uploadFolderHandler(t *testing.T, config UploadConfig) (app *uploadFolderApp, h http.Handler, other string) {
 	t.Helper()
 	root := t.TempDir()
 	other = filepath.Join(root, "other")
@@ -50,8 +50,8 @@ func uploadFolderHandler(t *testing.T, mode UploadMode) (app *uploadFolderApp, h
 	}
 	t.Chdir(filepath.Join(root, "app"))
 	app = &uploadFolderApp{}
-	config := UploadConfig{Mode: mode, MaxEntries: 1}
-	if mode == UploadModeDirect {
+	config.MaxEntries = 1
+	if config.Mode == UploadModeDirect {
 		config.External = &mockPresigner{}
 	}
 	tmpl := Must(New("page", WithParseFiles(page), WithUpload("doc", config)))
@@ -61,35 +61,37 @@ func uploadFolderHandler(t *testing.T, mode UploadMode) (app *uploadFolderApp, h
 func TestSessionCookieCannotLeaveUploadFolder(t *testing.T) {
 	const cookie = "livetemplate-id=anon-x/../../../../other"
 
-	t.Run("the end of a WebSocket", func(t *testing.T) {
-		_, h, other := uploadFolderHandler(t, UploadModeVolume)
-		ended := make(chan struct{})
-		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			defer close(ended)
-			h.ServeHTTP(w, r)
-		}))
-		defer srv.Close()
-		conn, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(srv.URL, "http"), http.Header{"Cookie": {cookie}})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, _, err := conn.ReadMessage(); err != nil {
-			t.Fatal(err)
-		}
-		_ = conn.Close()
-		select {
-		case <-ended:
-		case <-time.After(10 * time.Second):
-			t.Fatal("the connection did not end")
-		}
-		if _, err := os.Stat(filepath.Join(other, "data.db")); err != nil {
-			t.Errorf("the folder of the other program is gone: %v", err)
-		}
-	})
+	for _, dir := range []string{"", "mine"} {
+		t.Run(fmt.Sprintf("the end of a WebSocket, Dir %q", dir), func(t *testing.T) {
+			_, h, other := uploadFolderHandler(t, UploadConfig{Dir: dir})
+			ended := make(chan struct{})
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				defer close(ended)
+				h.ServeHTTP(w, r)
+			}))
+			defer srv.Close()
+			conn, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(srv.URL, "http"), http.Header{"Cookie": {cookie}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, _, err := conn.ReadMessage(); err != nil {
+				t.Fatal(err)
+			}
+			_ = conn.Close()
+			select {
+			case <-ended:
+			case <-time.After(10 * time.Second):
+				t.Fatal("the connection did not end")
+			}
+			if _, err := os.Stat(filepath.Join(other, "data.db")); err != nil {
+				t.Errorf("the folder of the other program is gone: %v", err)
+			}
+		})
+	}
 
 	for _, mode := range []UploadMode{UploadModeVolume, UploadModeDirect, UploadModePreview} {
 		t.Run(fmt.Sprintf("a form post with a file, mode %v", mode), func(t *testing.T) {
-			app, h, other := uploadFolderHandler(t, mode)
+			app, h, other := uploadFolderHandler(t, UploadConfig{Mode: mode})
 			r := formWithFields(t, 1, 1)
 			r.Header.Set("Cookie", cookie)
 			h.ServeHTTP(httptest.NewRecorder(), r)
@@ -110,12 +112,12 @@ func TestStreamedFormLimitsItsTextFields(t *testing.T) {
 		status       int
 		saves        int
 	}{
-		{"9 fields of 1 MB", 9, 1 << 20, http.StatusOK, 1},
-		{"11 fields of 1 MB", 11, 1 << 20, http.StatusRequestEntityTooLarge, 0},
-		{"60,000 empty fields", 60_000, 0, http.StatusRequestEntityTooLarge, 0},
+		{"41 fields of 1 MB", 41, 1 << 20, http.StatusOK, 1},
+		{"43 fields of 1 MB", 43, 1 << 20, http.StatusRequestEntityTooLarge, 0},
+		{"230,000 empty fields", 230_000, 0, http.StatusRequestEntityTooLarge, 0},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			app, h, _ := uploadFolderHandler(t, UploadModeProxied)
+			app, h, _ := uploadFolderHandler(t, UploadConfig{Mode: UploadModeProxied})
 			w := httptest.NewRecorder()
 			h.ServeHTTP(w, formWithFields(t, c.fields, c.size))
 			if w.Code != c.status || app.saves != c.saves {
