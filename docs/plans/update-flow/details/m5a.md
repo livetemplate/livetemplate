@@ -206,8 +206,8 @@ Phase D
 Phase E
 
 - [x] All suites of core, client, lvt and docs pass, with the browser tests. This includes `lvtpb` and `e2e/inspect`.
-- [x] After the two merges: all tests of core and the unit tests of `lvtpb` pass with `-race`. The suites `lvt-http`, `lvt-browser`, `docs-examples` and `docs-site`, the browser tests of `lvtpb`, and `e2e/inspect` pass with core, client, lvt and docs of `m5`. The upgrade check did not run again.
-- [x] The upgrade check: the released docs apps, the released tests of lvt and the released tests of `lvtpb` run with the core and the client of M5a. Only the versions change. Each difference is planned or has a repair (see Learned).
+- [x] After the two merges: all tests of core and the unit tests of `lvtpb` pass with `-race`. The suites `lvt-http`, `lvt-browser`, `docs-examples` and `docs-site`, the browser tests of `lvtpb`, and `e2e/inspect` pass with core, client, lvt and docs of `m5`.
+- [x] The upgrade check: the released docs apps, the released tests of lvt and the released tests of `lvtpb` run with the core and the client of M5a. Only the versions change. Each difference is planned or has a repair (see Learned). It ran again after the two merges and gave no new difference. The released tests of `lvtpb` did not run again.
 
 ## Constraints
 
