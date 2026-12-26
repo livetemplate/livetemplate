@@ -39,6 +39,7 @@ type UploadEntryInfo struct {
 	AutoUpload bool                `json:"auto_upload"`        // Whether to auto-upload on file selection
 	Mode       string              `json:"mode"`               // Upload mode: "volume" | "direct" | "proxied" | "preview"
 	External   *ExternalUploadMeta `json:"external,omitempty"` // Presigned upload metadata (Direct mode only)
+	ClientType string              `json:"-"`                  // MIME type after Presign, for the SessionStore (Direct mode only)
 }
 
 // ExternalUploadMeta contains presigned upload configuration for external storage.
@@ -90,7 +91,7 @@ type UploadCompleteResponse struct {
 // (issue #448). A connection keeps the entry between upload_start and
 // upload_complete, but each HTTP request has a fresh registry. So the client sends
 // the address that it uploaded to, and the server looks for it in the SessionStore.
-// The name and the size must be those of upload_start, and the type comes from the store.
+// The name must be the one of upload_start, and the type comes from the store.
 type UploadCompleteHTTPMessage struct {
 	Action     string               `json:"action"`      // "upload_complete"
 	UploadName string               `json:"upload_name"` // Field name

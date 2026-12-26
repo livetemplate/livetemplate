@@ -257,6 +257,8 @@ type liveHandler struct {
 	isShutdown      atomic.Bool
 
 	warnNoReadLimit sync.Once
+
+	directWriters atomic.Int64 // see keepDirectLater
 }
 
 // httpTemplateCacheEntry wraps a cached Template with a mutex.
@@ -1631,7 +1633,7 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 	// normal JSON action POSTs never pay a body read; the read is bounded since a
 	// handshake is only small file-metadata.
 	if r.Header.Get(uploadPhaseHeader) == "start" && strings.HasPrefix(ct, "application/json") && len(h.config.UploadConfigs) > 0 {
-		if !h.guardUpload(w, r, userID, groupID, "upload_start") {
+		if !h.guardUpload(w, r, userID, groupID, "upload_start", queryData) {
 			return
 		}
 		body, readErr := io.ReadAll(io.LimitReader(r.Body, maxUploadHandshakeBytes))
@@ -1644,7 +1646,7 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, buildErr.Error(), http.StatusBadRequest)
 			return
 		}
-		if err := h.keepDirect(ctx, groupID, response, uploadRegistry); err != nil {
+		if err := h.keepDirect(ctx, groupID, h.directPage(r), response); err != nil {
 			slog.Error(directStoreFailed,
 				slog.String("component", "upload_handler"),
 				slog.String("upload_name", response.UploadName),
@@ -1678,7 +1680,7 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "failed to read request body", http.StatusBadRequest)
 			return
 		}
-		name, fieldErrs, buildErr := h.reconstructHTTPUploadComplete(ctx, body, groupID, uploadRegistry)
+		name, fieldErrs, buildErr := h.reconstructHTTPUploadComplete(ctx, body, groupID, h.directPage(r), uploadRegistry)
 		if buildErr != nil {
 			http.Error(w, buildErr.Error(), http.StatusBadRequest)
 			return
@@ -1695,7 +1697,7 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 	// runs, so an upload passes the action guard before any part is read.
 	// The action's name is in a part, so the guard sees "upload" here. The
 	// action itself passes the guard again, by its own name, before it runs.
-	if strings.HasPrefix(ct, "multipart/form-data") && len(h.config.UploadConfigs) > 0 && !h.guardUpload(w, r, userID, groupID, "upload") {
+	if strings.HasPrefix(ct, "multipart/form-data") && len(h.config.UploadConfigs) > 0 && !h.guardUpload(w, r, userID, groupID, "upload", nil) {
 		return
 	}
 
@@ -2843,11 +2845,11 @@ func (h *liveHandler) guardAction(ctx *Context) error {
 
 // guardUpload runs the action guard for an upload over HTTP. After a refusal it writes
 // the answer and returns false.
-func (h *liveHandler) guardUpload(w http.ResponseWriter, r *http.Request, userID, groupID, action string) bool {
+func (h *liveHandler) guardUpload(w http.ResponseWriter, r *http.Request, userID, groupID, action string, data map[string]interface{}) bool {
 	if h.actionGuard == nil {
 		return true
 	}
-	ctx := NewContext(r.Context(), action, nil).withConnectRequest(withoutBody(r))
+	ctx := NewContext(r.Context(), action, data).withConnectRequest(withoutBody(r))
 	err := h.guardAction(h.withHTTP(ctx.WithUserID(userID).WithGroupID(groupID), w, r))
 	if errors.Is(err, ErrNotFound) {
 		h.notFound(w, r)
@@ -3491,10 +3493,10 @@ func recordUploadEntry(uploadRegistry uploadRegistry, field string, entry *uploa
 // WebSocket (issue #448). Each HTTP request has a fresh registry, so the entry of
 // upload_start is gone. The browser sends the address that it uploaded to, and the
 // SessionStore has the file for which the server gave this address. An address that
-// this session did not get for this field is an error, and no action sees it: an app
-// can open the address on the server. It returns the name of the field and the errors
-// to show before the completion action runs.
-func (h *liveHandler) reconstructHTTPUploadComplete(ctx context.Context, body []byte, groupID string, uploadRegistry uploadRegistry) (string, []FieldError, error) {
+// this session did not get on this page for this field is an error, and no action sees
+// it: an app can open the address on the server. It returns the name of the field and
+// the errors to show before the completion action runs.
+func (h *liveHandler) reconstructHTTPUploadComplete(ctx context.Context, body []byte, groupID, page string, uploadRegistry uploadRegistry) (string, []FieldError, error) {
 	msg, err := upload.ParseUploadCompleteHTTPMessage(body)
 	if err != nil {
 		return "", nil, err
@@ -3514,7 +3516,7 @@ func (h *liveHandler) reconstructHTTPUploadComplete(ctx context.Context, body []
 	var unknown []upload.CompletedEntryMeta
 	var storeErr error
 	for _, meta := range msg.Entries {
-		file, err := h.directUpload(ctx, directFileKey(groupID, msg.UploadName, meta.Ref, meta.ClientName, meta.Size))
+		file, err := h.directUpload(ctx, directFileKey(groupID, page, msg.UploadName, meta.Ref, meta.ClientName))
 		if err != nil {
 			storeErr = err
 		}
@@ -3540,7 +3542,7 @@ func (h *liveHandler) reconstructHTTPUploadComplete(ctx context.Context, body []
 		}
 	}
 	if len(unknown) > 0 {
-		slog.Warn("Refused the address of a direct upload: this session did not get it for this file and field, or it is too old. Several servers must share one SessionStore",
+		slog.Warn("Refused the address of a direct upload: this session did not get it on this page for this field and file name, or it is too old. Several servers must share one SessionStore",
 			slog.String("component", "upload_handler"),
 			slog.String("upload_name", msg.UploadName),
 			slog.Int("files", len(unknown)),
@@ -3668,12 +3670,7 @@ func (h *liveHandler) handleUploadStart(ctx context.Context, rawData []byte, sta
 
 	// This connection knows the address. But the client uses HTTP for the end of the
 	// upload if the connection is gone then.
-	if err := h.keepDirect(ctx, connection.GroupID, response, uploadRegistry); err != nil {
-		slog.Warn(directStoreFailed,
-			slog.String("component", "upload_handler"),
-			slog.String("upload_name", response.UploadName),
-			slog.Any("error", err))
-	}
+	h.keepDirectLater(ctx, connection.GroupID, h.directPage(connection.Request), response)
 
 	// Send UploadStartResponse to client so it can create upload entries
 	responseData, err := jsonutil.API.Marshal(response)
@@ -3788,6 +3785,7 @@ func (h *liveHandler) buildUploadStartResponse(rawData []byte, sessionID string,
 					entryInfo.Error = err.Error()
 				} else {
 					entryInfo.Valid = true
+					entryInfo.ClientType = entry.ClientType
 					entryInfo.External = &upload.ExternalUploadMeta{
 						Uploader: presignMeta.Uploader,
 						URL:      presignMeta.URL,

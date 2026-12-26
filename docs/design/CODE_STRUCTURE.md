@@ -290,7 +290,7 @@ livetemplate/
 
 ---
 
-#### direct_uploads.go (176 lines)
+#### direct_uploads.go (252 lines)
 **Purpose:** Keeps the addresses that core gave for Direct uploads in the session store
 
 **Used By:** mount.go
@@ -762,7 +762,7 @@ func (c *CounterController) Increment(state CounterState, ctx *livetemplate.Cont
 | `internal/render/` | 217 | HTML rendering |
 | `dispatch.go` | 214 | Action dispatch |
 | `auth.go` | 199 | Authentication |
-| `direct_uploads.go` | 176 | Addresses of Direct uploads |
+| `direct_uploads.go` | 252 | Addresses of Direct uploads |
 | `internal/testutil/` | 153 | Test utilities |
 | `lifecycle.go` | 147 | Lifecycle methods |
 | `internal/compat/` | 142 | Backward compatibility |

@@ -13,7 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The text fields of a form cannot fill the memory of the server.** If an app has a Proxied upload field or a field with `Dir`, core read all text fields of a form without a limit for their sum. Now core refuses a form with more than 10 MB of text fields with the status 413, as net/http does for other forms.
 - **A browser cannot give your app an address of its own as a Direct upload.** At the end of an upload without a WebSocket, core took any address from the browser as `ExternalRef`. An app that opens this address on its server could read an internal page for an attacker.
   - This affects each app with an upload field, in each mode, also if its pages use a WebSocket. The app is at risk if a completion action opens or shows `ExternalRef`.
-  - Now core takes only an address that it gave to this session, for this field and file, in the last 24 hours. For any other address, the field shows an error. The client does not change.
+  - Now core takes only an address that it gave to this session, on this page, for this field and file name. The address is good for 24 hours. For any other address, the field shows an error. The client does not change.
+  - A page is the path of its URL. If the user goes to a different path during an upload without a WebSocket, core refuses the file at its end.
   - Core keeps these addresses in the `SessionStore`. If you run several servers, they must share one store, or each session must stay on one server.
   - A `SessionStore` of your own must return `[]byte` values unchanged. If it does not, core refuses a Direct upload without a WebSocket.
   - A session has room for 1,000 addresses. Without a WebSocket, one choice can have at most 1,000 files, also if `MaxEntries` is not set.
