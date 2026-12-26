@@ -114,7 +114,7 @@
   "Work": "Calls the Go method of the app.",
   "Promise": "An action name starts one method or none.",
   "Code": [
-   {"File": "dispatch.go", "Func": "DispatchWithState"}
+   {"File": "run.go", "Func": "livePage.run"}
   ],
   "Lists": [
    {
@@ -122,12 +122,13 @@
     "Title": "What is this message?",
     "Mode": "first",
     "Rules": [
-     {"ID": "m1", "When": "The browser sent too many messages", "Then": "reply with an error", "Code": {"File": "connection.go", "Func": "socket.message"}},
-     {"ID": "m2", "When": "The message is not correct JSON", "Then": "drop the message", "Code": {"File": "connection.go", "Func": "socket.message"}},
-     {"ID": "m3", "When": "It is a ping", "Then": "reply with a pong", "Code": {"File": "connection.go", "Func": "socket.message"}},
-     {"ID": "m4", "When": "It is a part of a file upload", "Then": "give it to the upload code", "Code": {"File": "mount.go", "Func": "liveHandler.handleUploadAction"}},
-     {"ID": "m5", "When": "It is a link to the same page", "Then": "run Mount again", "Code": {"File": "connection.go", "Func": "socket.act"}},
-     {"ID": "m6", "When": "None of these", "Then": "run the action", "Code": {"File": "connection.go", "Func": "socket.act"}}
+     {"ID": "m1", "When": "It is a ping (one of more than 256 bytes also counts for the next rule)", "Then": "reply with a pong", "Code": {"File": "connection.go", "Func": "socket.ping"}},
+     {"ID": "m2", "When": "There are too many messages from this WebSocket, and it is not a part of an accepted upload", "Then": "reply with an error", "Code": {"File": "connection.go", "Func": "socket.message"}},
+     {"ID": "m3", "When": "The server cannot read it", "Then": "do not answer, and write a line in the log", "Code": {"File": "connection.go", "Func": "socket.message"}},
+     {"ID": "m4", "When": "The browser asks for the full page", "Then": "send the full tree", "Code": {"File": "connection.go", "Func": "socket.sendFullPage"}},
+     {"ID": "m5", "When": "It is a part of an upload", "Then": "give it to the upload code", "Code": {"File": "mount.go", "Func": "liveHandler.handleUploadAction"}},
+     {"ID": "m6", "When": "It is a link to the same page", "Then": "run Mount again", "Code": {"File": "connection.go", "Func": "socket.act"}},
+     {"ID": "m7", "When": "None of these", "Then": "run the method", "Code": {"File": "connection.go", "Func": "socket.act"}}
     ]
    },
    {
@@ -135,11 +136,12 @@
     "Title": "Which data does the server use after the method?",
     "Mode": "first",
     "Rules": [
-     {"ID": "r2", "When": "No method has this name", "Then": "keep the old data, and show an error if the page chose the name", "Code": {"File": "run.go", "Func": "livePage.noAction"}},
-     {"ID": "r1", "When": "The app does not permit the action", "Then": "keep the old data and show an error", "Code": {"File": "mount.go", "Func": "liveHandler.dispatch"}},
-     {"ID": "r3", "When": "The method returns errors for fields", "Then": "keep the old data and show the errors", "Code": {"File": "run.go", "Func": "livePage.fail"}},
-     {"ID": "r4", "When": "The method returns another error", "Then": "keep the old data and show an error", "Code": {"File": "run.go", "Func": "livePage.fail"}},
-     {"ID": "r5", "When": "None of these", "Then": "use the new data", "Code": {"File": "run.go", "Func": "livePage.runMethod"}}
+     {"ID": "r1", "When": "No method has this name, and the name is not optional", "Then": "keep the old data and show an error", "Code": {"File": "run.go", "Func": "livePage.noAction"}},
+     {"ID": "r2", "When": "No method has this name, and the name is optional", "Then": "keep the old data. Save and publish nothing", "Code": {"File": "run.go", "Func": "livePage.noAction"}},
+     {"ID": "r3", "When": "The app does not permit the action", "Then": "keep the old data and show an error", "Code": {"File": "run.go", "Func": "livePage.fail"}},
+     {"ID": "r4", "When": "The method opens a different page (only over HTTP)", "Then": "send the address and no tree. Save and publish the new data, but not if the method failed", "Code": {"File": "run.go", "Func": "livePage.runMethod"}},
+     {"ID": "r5", "When": "The method failed", "Then": "keep the old data, and give the error to the page or to the log", "Code": {"File": "run.go", "Func": "livePage.fail"}},
+     {"ID": "r6", "When": "None of these", "Then": "use the new data. Save and publish it", "Code": {"File": "run.go", "Func": "livePage.runMethod"}}
     ]
    }
   ]
@@ -304,7 +306,7 @@
     "Title": "Does the server copy change?",
     "Mode": "first",
     "Rules": [
-     {"ID": "p0", "When": "The template returns an error", "Then": "keep the old copy, and send a refusal if this is a reply", "Code": {"File": "page.go", "Func": "Page.update"}},
+     {"ID": "p0", "When": "The template returns an error", "Then": "keep the old copy, and send an error without a tree", "Code": {"File": "page.go", "Func": "Page.update"}},
      {"ID": "p2", "When": "This is the first update", "Then": "keep the full tree", "Code": {"File": "page.go", "Func": "Page.retain"}},
      {"ID": "p3", "When": "Nothing changed", "Then": "keep the old copy", "Code": {"File": "page.go", "Func": "Page.retain"}},
      {"ID": "p4", "When": "None of these", "Then": "keep the new tree", "Code": {"File": "page.go", "Func": "Page.retain"}}
@@ -340,10 +342,11 @@
     "Title": "How does the message go to the browser?",
     "Mode": "first",
     "Rules": [
-     {"ID": "t1", "When": "The browser sent an HTTP request", "Then": "reply to this request", "Code": {"File": "mount.go", "Func": "liveHandler.ServeHTTP"}},
-     {"ID": "t2", "When": "The connection is closed", "Then": "report an error", "Code": {"File": "internal/session/registry.go", "Func": "Connection.Send"}},
-     {"ID": "t3", "When": "There is space in the queue", "Then": "put the message in the queue", "Code": {"File": "internal/session/registry.go", "Func": "Connection.Send"}},
-     {"ID": "t4", "When": "The queue is full", "Then": "close the connection", "Code": {"File": "internal/session/registry.go", "Func": "Connection.Send"}}
+     {"ID": "t1", "When": "The browser sent an HTTP request", "Then": "reply to this request", "Code": {"File": "mount.go", "Func": "writeUpdate"}},
+     {"ID": "t2", "When": "The connection is closed", "Then": "report an error", "Code": {"File": "internal/session/registry.go", "Func": "Connection.queue"}},
+     {"ID": "t3", "When": "There is space in the queue", "Then": "put the message in the queue", "Code": {"File": "internal/session/registry.go", "Func": "Connection.queue"}},
+     {"ID": "t4", "When": "The queue is full, and the message is a reply", "Then": "wait 5 seconds for space, and then close the connection", "Code": {"File": "internal/session/registry.go", "Func": "Connection.queue"}},
+     {"ID": "t5", "When": "None of these", "Then": "close the connection", "Code": {"File": "internal/session/registry.go", "Func": "Connection.queue"}}
     ]
    }
   ]

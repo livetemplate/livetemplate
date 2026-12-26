@@ -1274,6 +1274,9 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 	cause := causeAction
 	if httpUploadCompleteAction != "" {
 		cause = causeUpload
+		tr.kind("m5")
+	} else {
+		tr.kind("m7")
 	}
 	h.answerAction(&p, &turn{cause: cause, ctx: r.Context(), msg: msg, errs: fileErrors(refusedFile, httpUploadCompleteErrs), tr: tr})
 }
@@ -1502,8 +1505,8 @@ func writeRefusal(conn *session.Connection, action, field, text string, answers 
 	if err != nil {
 		return err
 	}
-	err = writeUpdateWebSocket(conn, b)
-	tr.refuses(b, err)
+	rule, err := conn.Deliver(WSTextMessage, b, true)
+	tr.refuses(b, rule, err)
 	return err
 }
 
@@ -1516,13 +1519,13 @@ type pageError struct {
 	Answers uint64 `json:"answers,omitempty"` // the action that caused the update
 }
 
-func writePageError(write func(int, []byte) error, answers uint64, tr *updateTrace) error {
+func writePageError(conn *session.Connection, isReply bool, answers uint64, tr *updateTrace) error {
 	b, err := jsonutil.API.Marshal(pageError{Type: "error", Code: "render", Message: pageErrorText, Answers: answers})
 	if err != nil {
 		return err
 	}
-	err = write(WSTextMessage, b)
-	tr.saysError(b, err)
+	rule, err := conn.Deliver(WSTextMessage, b, isReply)
+	tr.saysError(b, rule, err)
 	return err
 }
 
@@ -1535,7 +1538,7 @@ func writeUpdate(w http.ResponseWriter, msg []byte, err error, tr *updateTrace) 
 		return true
 	}
 	startJSON(w)
-	if err := tr.send(msg, func(msg []byte) error { _, err := w.Write(append(msg, '\n')); return err }); err != nil {
+	if err := tr.send(msg, func(msg []byte) (string, error) { _, err := w.Write(append(msg, '\n')); return "t1", err }); err != nil {
 		slog.Warn("Failed to write update",
 			slog.String("component", "live_handler"),
 			slog.Any("error", err))
@@ -2168,14 +2171,15 @@ func (h *liveHandler) writeUnauthorized(w http.ResponseWriter) {
 	http.Error(w, "Unauthorized", http.StatusUnauthorized)
 }
 
-// sendPage sends an update that no turn makes, as after the start of an upload. write is
-// Send or Reply of the connection.
-func (h *liveHandler) sendPage(conn *session.Connection, write func(int, []byte) error, state interface{}, messages map[string]string) error {
+// sendPage sends the update after a message that no turn runs, as the start of an upload.
+// rule is the one of list m that applies to this message.
+func (h *liveHandler) sendPage(conn *session.Connection, rule string, state interface{}, messages map[string]string) error {
 	page, ok := conn.Page.(*Page)
 	if !ok {
 		return fmt.Errorf("the connection has no page")
 	}
 	tr := newTrace(h.config.Template, "websocket", "Push").on(conn.Serial)
+	tr.kind(rule)
 	defer tr.finish()
 	cause := send.Cause{Uploads: !page.behind}
 	page.pending = page.working > 0
@@ -2183,14 +2187,14 @@ func (h *liveHandler) sendPage(conn *session.Connection, write func(int, []byte)
 	if err == nil {
 		page.shown = state
 	}
-	return deliver(conn, write, msg, err, cause, tr)
+	return deliver(conn, true, msg, err, cause, tr)
 }
 
-// deliver sends an update, or tells the browser that the template has an error. write is
-// Send or Reply of the connection. A browser that waits for a reply gets a refusal. If no
-// action caused the error, the browser hears of it only one time, until an update works
-// again: a Stream can have many events in a second.
-func deliver(conn *session.Connection, write func(int, []byte) error, msg []byte, err error, cause send.Cause, tr *updateTrace) error {
+// deliver sends an update, or tells the browser that the template has an error. isReply
+// says if the message can wait for space in the queue. A browser that waits for a reply
+// gets a refusal. If no action caused the error, the browser hears of it only one time,
+// until an update works again: a Stream can have many events in a second.
+func deliver(conn *session.Connection, isReply bool, msg []byte, err error, cause send.Cause, tr *updateTrace) error {
 	if err != nil && cause.Reply != nil {
 		slog.Error("Template update execution failed",
 			slog.String("component", "live_handler"),
@@ -2203,7 +2207,7 @@ func deliver(conn *session.Connection, write func(int, []byte) error, msg []byte
 			return err
 		}
 		page.told = page.told || cause.Answers == 0
-		return errors.Join(err, writePageError(write, cause.Answers, tr))
+		return errors.Join(err, writePageError(conn, isReply, cause.Answers, tr))
 	}
 	page.told = false
 	slog.Debug("sendUpdate",
@@ -2211,7 +2215,7 @@ func deliver(conn *session.Connection, write func(int, []byte) error, msg []byte
 		slog.Int("payload_bytes", len(msg)),
 	)
 
-	return tr.send(msg, func(msg []byte) error { return write(WSTextMessage, msg) })
+	return tr.send(msg, func(msg []byte) (string, error) { return conn.Deliver(WSTextMessage, msg, isReply) })
 }
 
 // handleGroupActionMessage handles incoming group action messages from other instances.
@@ -2725,7 +2729,7 @@ func (h *liveHandler) handleUploadStart(ctx context.Context, rawData []byte, sta
 		guardCtx := NewContext(context.Background(), "upload_start", nil).withConnectRequest(connection.Request)
 		guardCtx = guardCtx.WithUserID(connection.UserID).WithGroupID(connection.GroupID)
 		if err := h.guardAction(guardCtx); err != nil {
-			h.refuseUploadStart(rawData, err.Error(), state, uploadRegistry, connection)
+			h.refuseUploadStart("m5", rawData, err.Error(), state, uploadRegistry, connection)
 			return err
 		}
 	}
@@ -2739,7 +2743,7 @@ func (h *liveHandler) handleUploadStart(ctx context.Context, rawData []byte, sta
 
 	response, err := h.buildUploadStartResponse(rawData, state.uploadDir, uploadRegistry, false)
 	if err != nil {
-		h.refuseUploadStart(rawData, err.Error(), state, uploadRegistry, connection)
+		h.refuseUploadStart("m5", rawData, err.Error(), state, uploadRegistry, connection)
 		return err
 	}
 	// This connection knows the address. But the client uses HTTP for the end of the
@@ -2754,15 +2758,16 @@ func (h *liveHandler) handleUploadStart(ctx context.Context, rawData []byte, sta
 	// an update only to take an old error away or to show a new one.
 	changed = changed || slices.ContainsFunc(response.Entries, func(e upload.UploadEntryInfo) bool { return !e.Valid })
 	if changed {
-		return h.sendPage(connection, connection.Reply, state.state, state.getMessages())
+		return h.sendPage(connection, "m5", state.state, state.getMessages())
 	}
 	return nil
 }
 
 // refuseUploadStart answers an upload_start that core cannot take, and shows the reason at
 // the field. Without an answer, the client waits, and takes the answer to its next choice
-// for this one. It reports whether the message is an upload_start with the name of a field.
-func (h *liveHandler) refuseUploadStart(rawData []byte, reason string, state *connState, uploadRegistry uploadRegistry, connection *session.Connection) bool {
+// for this one. rule is the one of list m that applies to the message. It reports whether the
+// message is an upload_start with the name of a field.
+func (h *liveHandler) refuseUploadStart(rule string, rawData []byte, reason string, state *connState, uploadRegistry uploadRegistry, connection *session.Connection) bool {
 	response := upload.RefuseUploadStart(rawData, reason)
 	if response == nil {
 		return false
@@ -2770,7 +2775,7 @@ func (h *liveHandler) refuseUploadStart(rawData []byte, reason string, state *co
 	changed := keepRefusal(uploadRegistry, response)
 	err := replyUploadStart(connection, response)
 	if err == nil && changed {
-		err = h.sendPage(connection, connection.Reply, state.state, state.getMessages())
+		err = h.sendPage(connection, rule, state.state, state.getMessages())
 	}
 	if err != nil {
 		slog.Warn("Cannot answer the start of an upload",
@@ -3168,7 +3173,7 @@ func (h *liveHandler) handleUploadChunk(rawData []byte, state *connState, upload
 	written, err := appendChunk(entry, chunkMsg.ChunkBase64)
 	if err != nil {
 		failUpload(targetUpload, entry)
-		sendErr := h.sendPage(connection, connection.Reply, state.state, state.getMessages())
+		sendErr := h.sendPage(connection, "m5", state.state, state.getMessages())
 		return errors.Join(fmt.Errorf("upload %q ended by a chunk: %w", entry.ID, err), sendErr)
 	}
 
@@ -3230,6 +3235,7 @@ func (h *liveHandler) handleUploadComplete(ctx context.Context, rawData []byte, 
 	if tr != nil {
 		if msg, err := parseActionFromWebSocket(rawData); err == nil {
 			tr.asks(msg, rawData, len(rawData))
+			tr.kind("m5")
 		}
 	}
 

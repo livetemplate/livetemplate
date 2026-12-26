@@ -266,7 +266,8 @@ func (c *Connection) isDone() bool {
 // Note: Send returns immediately without waiting for actual delivery.
 // Actual message transmission happens in the background writePump goroutine.
 func (c *Connection) Send(messageType int, data []byte) error {
-	return c.queue(messageType, data, 0)
+	_, err := c.queue(messageType, data, 0)
+	return err
 }
 
 // replyWait is how long Reply waits for a socket that takes no message.
@@ -277,7 +278,17 @@ const replyWait = 5 * time.Second
 // loop of the connection can call it, because a stuck browser must stop no other
 // goroutine. A socket that takes no message for replyWait is closed as in Send.
 func (c *Connection) Reply(messageType int, data []byte) error {
-	return c.queue(messageType, data, replyWait)
+	_, err := c.queue(messageType, data, replyWait)
+	return err
+}
+
+// Deliver is Reply for a reply, and Send for each other message. It also gives the rule
+// of list t (see inspect/stages.json) that decided how the message goes out.
+func (c *Connection) Deliver(messageType int, data []byte, isReply bool) (rule string, err error) {
+	if isReply {
+		return c.queue(messageType, data, replyWait)
+	}
+	return c.queue(messageType, data, 0)
 }
 
 // PongMessage is the reply to a ping of the browser. The key `pong` at the top level
@@ -298,40 +309,44 @@ func (c *Connection) Pong() {
 	}
 }
 
-func (c *Connection) queue(messageType int, data []byte, wait time.Duration) error {
+// queue is list t: how does the message go to the browser? It returns the id of the rule
+// that applies.
+func (c *Connection) queue(messageType int, data []byte, wait time.Duration) (rule string, err error) {
 	// If channels not initialized, fall back to sync send (for tests)
 	if c.sendChan == nil {
 		// Allow nil Conn for testing (mock connections)
 		if c.Conn == nil {
-			return nil
+			return "t3", nil
 		}
 		c.mu.Lock()
 		defer c.mu.Unlock()
-		return c.Conn.WriteMessage(messageType, data)
+		return "t3", c.Conn.WriteMessage(messageType, data)
 	}
 
 	// Check if connection is already closed (priority check)
 	select {
 	case <-c.done:
-		return ErrConnectionClosed
+		return "t2", ErrConnectionClosed
 	default:
 	}
 
 	// Try to queue message for async delivery
 	msg := &wsMessage{messageType, data}
-	queued := false
+	rule, queued := "t3", false
 	select {
 	case c.sendChan <- msg:
 		queued = true
 	default:
+		rule = "t5"
 		if wait > 0 {
+			rule = "t4"
 			timer := time.NewTimer(wait)
 			defer timer.Stop()
 			select {
 			case c.sendChan <- msg:
 				queued = true
 			case <-c.done:
-				return ErrConnectionClosed
+				return rule, ErrConnectionClosed
 			case <-timer.C:
 			}
 		}
@@ -353,7 +368,7 @@ func (c *Connection) queue(messageType int, data []byte, wait time.Duration) err
 					slog.String("user_id", c.UserID))
 			}
 		}()
-		return ErrClientTooSlow
+		return rule, ErrClientTooSlow
 	}
 	if c.metrics != nil {
 		c.metrics.WSAddBufferSize(1)
@@ -363,7 +378,7 @@ func (c *Connection) queue(messageType int, data []byte, wait time.Duration) err
 		c.drainSendChannel(false)
 	default:
 	}
-	return nil
+	return rule, nil
 }
 
 var (

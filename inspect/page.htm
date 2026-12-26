@@ -725,7 +725,8 @@ const asRow=(o,i)=>{if(!o||typeof o!=="object")return{key:String(i+1),text:Strin
   const id=["ID","Id","id","Key"].find(k=>k in o),rest=Object.entries(o).filter(([k])=>k!==id);
   return{key:id?String(o[id]):String(i+1),text:rest.filter(([,v])=>v!==false).map(([k,v])=>v===true?k.toLowerCase():typeof v==="object"?JSON.stringify(v):String(v)).join(", ")}};
 const goValue=v=>Array.isArray(v)?rowList(v.map(asRow)):v===null?"no value":typeof v==="object"?JSON.stringify(v):String(v);
-const goTable=o=>kv(Object.entries(o||{}).map(([k,v])=>[k,goValue(v),null,1]));
+/* a state of more than 64 KB comes as a text with its size */
+const goTable=o=>typeof o==="string"?h("p",{},o):kv(Object.entries(o||{}).map(([k,v])=>[k,goValue(v),null,1]));
 /* the names that the template reads, in its order. The template of a list without rows has no row names. */
 const dataNames=u=>{const first=[...u.slotBy.values()].flat().flatMap(x=>[...x.source.matchAll(/\.(\w+)/g)].map(m=>m[1])),at=n=>(i=>i<0?first.length:i)(first.indexOf(n));
   return Object.keys(u.names).sort((a,b)=>at(a)-at(b)).map(n=>[n==="."?n:"."+n,u.names[n]===null&&u.slots.some(sl=>isList(sl)&&sl.source.includes("."+n))?[]:u.names[n]])};
@@ -744,7 +745,7 @@ const safe=f=>{try{return f()}catch(e){console.error("cannot draw: "+e.stack);re
 const mini={
   click:u=>[(c=>c&&h("span",{class:"cap"},'button "'+c+'"'))(buttonOf(u)),S("action: ",h("b",{},u.clickMessage.action)),...Object.entries(u.clickMessage.data).map(([k,v])=>S(k+": ",h("b",{},String(v))))],
   up:u=>num(u.clickBytes),
-  action:u=>{const l=Object.values(u.after||{}).filter(Array.isArray);return l.length?l.map(goValue):goTable(u.after)},
+  action:u=>{const l=typeof u.after==="string"?[]:Object.values(u.after||{}).filter(Array.isArray);return l.length?l.map(goValue):goTable(u.after)},
   data:u=>dataNames(u).map(([n,v])=>S(C(n)," ",Array.isArray(v)?keys(keysOf(v.map(asRow))):h("b",{},goValue(v)))),
   build:u=>[h("span",{class:"cap"},"new tree"),S(keys(keysOf(u.newTree.rows)))],
   diff:u=>first(sent(u,"diff"),"slot",c=>S(N(slotName(c.sl)),h("b",{style:"display:block"},c.say))),
@@ -870,7 +871,7 @@ const io={
   click:u=>({i:[{t:"The event",since:"event",f:()=>null}],o:[{t:"The action",d:"The name of a Go method, and its data.",since:"click",f:()=>actionTable(u)}]}),
   up:u=>({i:[{t:"The action",since:"click",f:()=>actionTable(u)}],o:[{t:"The message to the server",since:"up",f:()=>u.clickBytes==null?actionTable(u):[num(u.clickBytes),raw("up","Show the raw message",soft(u.toServer))]},{t:"The connection",since:"up",f:()=>h("p",{},cap(u.transport("up")))}]}),
   action:u=>({i:[{t:"The message",since:"click",f:()=>actionTable(u)},{t:"The data before",since:"action",f:()=>goTable(u.before)}],
-    o:[{t:"The data after",since:"action",f:()=>goTable(u.after)},{t:"The reply",since:"action",f:()=>kv([["Action",u.reply.action],["Result",u.reply.success?"successful":"not successful"]])}]}),
+    o:[{t:"The data after",since:"action",f:()=>goTable(u.after)},{t:"The reply",since:"action",f:()=>"action" in u.reply?kv([["Action",u.reply.action],["Result",u.reply.success?"successful":"not successful"]]):h("p",{},"No action of the browser started this update.")}]}),
   data:u=>({i:[{t:"The data of the app",since:"action",f:()=>goTable(u.after)}],o:[{t:"The names for the template",since:"data",f:()=>kv(dataNames(u).map(([n,v])=>[n,goValue(v),null,1]))}]}),
   build:u=>({i:[{t:"The names for the template",since:"data",f:()=>kv(dataNames(u).map(([n,v])=>[n,goValue(v),null,1]))}],o:[{t:"The new tree",since:"build",f:()=>treeTable(u.newTree)}]}),
   encode:u=>({i:[{t:"The changes",since:"diff",f:()=>changeTable(u,"diff")}],o:[{t:"The message to the browser",since:"encode",f:()=>messageOut(u,"encode")}]}),

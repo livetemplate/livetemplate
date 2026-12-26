@@ -372,7 +372,7 @@
      "t": {
       "Source": "example",
       "Value": [
-       {"Rule": "t3", "At": "Page", "Applied": true, "Because": "The WebSocket is open and the queue has space.", "Code": {"File": "internal/session/registry.go", "Func": "Connection.Send"}}
+       {"Rule": "t3", "At": "Page", "Applied": true, "Because": "The WebSocket is open and the queue has space.", "Code": {"File": "internal/session/registry.go", "Func": "Connection.queue"}}
       ]
      }
     }
@@ -739,13 +739,13 @@
      "m": {
       "Source": "example",
       "Value": [
-       {"Rule": "m6", "At": "Page", "Applied": true, "Because": "", "Code": {"File": "connection.go", "Func": "socket.act"}}
+       {"Rule": "m7", "At": "Page", "Applied": true, "Because": "", "Code": {"File": "connection.go", "Func": "socket.act"}}
       ]
      },
      "r": {
       "Source": "example",
       "Value": [
-       {"Rule": "r5", "At": "Page", "Applied": true, "Because": "The method returned no error.", "Code": {"File": "connection.go", "Func": "socket.act"}}
+       {"Rule": "r6", "At": "Page", "Applied": true, "Because": "The method returned no error.", "Code": {"File": "run.go", "Func": "livePage.runMethod"}}
       ]
      }
     }
@@ -1036,7 +1036,7 @@
      "t": {
       "Source": "example",
       "Value": [
-       {"Rule": "t3", "At": "Page", "Applied": true, "Because": "The WebSocket is open and the queue has space.", "Code": {"File": "internal/session/registry.go", "Func": "Connection.Send"}}
+       {"Rule": "t3", "At": "Page", "Applied": true, "Because": "The WebSocket is open and the queue has space.", "Code": {"File": "internal/session/registry.go", "Func": "Connection.queue"}}
       ]
      }
     }
@@ -1446,13 +1446,13 @@
      "m": {
       "Source": "example",
       "Value": [
-       {"Rule": "m6", "At": "Page", "Applied": true, "Because": "", "Code": {"File": "connection.go", "Func": "socket.act"}}
+       {"Rule": "m7", "At": "Page", "Applied": true, "Because": "", "Code": {"File": "connection.go", "Func": "socket.act"}}
       ]
      },
      "r": {
       "Source": "example",
       "Value": [
-       {"Rule": "r5", "At": "Page", "Applied": true, "Because": "The method returned no error.", "Code": {"File": "connection.go", "Func": "socket.act"}}
+       {"Rule": "r6", "At": "Page", "Applied": true, "Because": "The method returned no error.", "Code": {"File": "run.go", "Func": "livePage.runMethod"}}
       ]
      }
     }
@@ -1760,7 +1760,7 @@
      "t": {
       "Source": "example",
       "Value": [
-       {"Rule": "t3", "At": "Page", "Applied": true, "Because": "The WebSocket is open and the queue has space.", "Code": {"File": "internal/session/registry.go", "Func": "Connection.Send"}}
+       {"Rule": "t3", "At": "Page", "Applied": true, "Because": "The WebSocket is open and the queue has space.", "Code": {"File": "internal/session/registry.go", "Func": "Connection.queue"}}
       ]
      }
     }
@@ -2169,13 +2169,13 @@
      "m": {
       "Source": "example",
       "Value": [
-       {"Rule": "m6", "At": "Page", "Applied": true, "Because": "", "Code": {"File": "connection.go", "Func": "socket.act"}}
+       {"Rule": "m7", "At": "Page", "Applied": true, "Because": "", "Code": {"File": "connection.go", "Func": "socket.act"}}
       ]
      },
      "r": {
       "Source": "example",
       "Value": [
-       {"Rule": "r5", "At": "Page", "Applied": true, "Because": "The method returned no error.", "Code": {"File": "connection.go", "Func": "socket.act"}}
+       {"Rule": "r6", "At": "Page", "Applied": true, "Because": "The method returned no error.", "Code": {"File": "run.go", "Func": "livePage.runMethod"}}
       ]
      }
     }
@@ -2463,7 +2463,7 @@
      "t": {
       "Source": "example",
       "Value": [
-       {"Rule": "t3", "At": "Page", "Applied": true, "Because": "The WebSocket is open and the queue has space.", "Code": {"File": "internal/session/registry.go", "Func": "Connection.Send"}}
+       {"Rule": "t3", "At": "Page", "Applied": true, "Because": "The WebSocket is open and the queue has space.", "Code": {"File": "internal/session/registry.go", "Func": "Connection.queue"}}
       ]
      }
     }
@@ -2851,13 +2851,13 @@
      "m": {
       "Source": "example",
       "Value": [
-       {"Rule": "m6", "At": "Page", "Applied": true, "Because": "", "Code": {"File": "connection.go", "Func": "socket.act"}}
+       {"Rule": "m7", "At": "Page", "Applied": true, "Because": "", "Code": {"File": "connection.go", "Func": "socket.act"}}
       ]
      },
      "r": {
       "Source": "example",
       "Value": [
-       {"Rule": "r5", "At": "Page", "Applied": true, "Because": "The method returned no error.", "Code": {"File": "connection.go", "Func": "socket.act"}}
+       {"Rule": "r6", "At": "Page", "Applied": true, "Because": "The method returned no error.", "Code": {"File": "run.go", "Func": "livePage.runMethod"}}
       ]
      }
     }
@@ -3071,7 +3071,7 @@
      "t": {
       "Source": "example",
       "Value": [
-       {"Rule": "t3", "At": "Page", "Applied": true, "Because": "The WebSocket is open and the queue has space.", "Code": {"File": "internal/session/registry.go", "Func": "Connection.Send"}}
+       {"Rule": "t3", "At": "Page", "Applied": true, "Because": "The WebSocket is open and the queue has space.", "Code": {"File": "internal/session/registry.go", "Func": "Connection.queue"}}
       ]
      }
     }

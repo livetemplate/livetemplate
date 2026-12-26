@@ -35,7 +35,7 @@ These are the 52 lines of the [contract](m0b.md#contract). `inspect/lines.go` ho
 | M3b | 7. build: rules n, rules k. diff: check. encode: rules i, check. reason of a fault. reason of extra data | 0 |
 | M4a | 6. decode: value, rules o. merge: value, rules u, rules v, check | 0 |
 | M4b | 0 | 5. render: value, rules w, check. patch: rules h, check |
-| M5 | 0 | 7. click: rules e, rules g. up: rules s. action: value, rules m, rules r. down: rules t |
+| M5 | 4. action: value, rules m, rules r. down: rules t | 3. click: rules e, rules g. up: rules s |
 <!-- lines:end -->
 
 ## Order

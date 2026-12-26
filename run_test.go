@@ -21,7 +21,7 @@ import (
 
 // sendUpdate sends an update that is no reply.
 func (h *liveHandler) sendUpdate(conn *session.Connection, state any) error {
-	return h.sendPage(conn, conn.Send, state, nil)
+	return h.sendPage(conn, "", state, nil)
 }
 
 // contextApp writes down what the Context of each method has.

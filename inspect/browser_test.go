@@ -98,6 +98,44 @@ func TestAnswer(t *testing.T) {
 	}
 }
 
+// TestAnswerWithRulesOfTheClick: the record has the data of Click from core, and the rules
+// from the browser.
+func TestAnswerWithRulesOfTheClick(t *testing.T) {
+	update := correctPage("<p>b</p>")
+	click := json.RawMessage(`{"Action":"add","Data":{}}`)
+	update.Stages["click"] = Stage{Data: Part[json.RawMessage]{Source: SourceCore, Value: &click}}
+	update.Stages["up"] = Stage{Data: Part[json.RawMessage]{Source: SourceCore, Value: &click}}
+	rules := func(e string) string {
+		return `"rules":{"e":[{"rule":"e4","at":"` + e + `","applied":true,"because":"The form has the name add."}],"g":[{"rule":"g9","at":"Page","applied":true}],"s":[{"rule":"s3","at":"Page","applied":true}],`
+	}
+
+	rec, id, done := started(t, update)
+	rec.Sent(id)
+	rec.Answer("a", []byte(strings.Replace(answerTo(id), `"rules":{`, rules("<form>"), 1)))
+	for rec.busy() {
+		time.Sleep(time.Millisecond)
+	}
+	if n := len(rec.Records()); n != 0 {
+		t.Fatal("a rule at a place that is no element changed a record")
+	}
+	rec.Answer("a", []byte(strings.Replace(answerTo(id), `"rules":{`, rules("form"), 1)))
+	r := complete(t, done)
+	for stage, lists := range map[string][]string{"click": {"e", "g"}, "up": {"s"}} {
+		s := r.Stages[stage]
+		if s.Data.Source != SourceCore || s.Data.Value == nil {
+			t.Errorf("%s has the data %+v, want the one from core", stage, s.Data)
+		}
+		for _, l := range lists {
+			if p := s.Rules[l]; p.Source != SourceClient || p.Value == nil || (*p.Value)[0].Code.File == "" {
+				t.Errorf("list %s is %+v", l, p)
+			}
+		}
+	}
+	if e := (*r.Stages["click"].Rules["e"].Value)[0]; e.Rule != "e4" || e.At != "form" {
+		t.Errorf("the rule is %+v", e)
+	}
+}
+
 func TestVerdict(t *testing.T) {
 	answered := func(r Record, change func(string) string) Record {
 		rec, id, done := started(t, r)

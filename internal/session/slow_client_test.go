@@ -273,9 +273,12 @@ func TestReplyWaitsForRoom(t *testing.T) {
 
 	conn = &Connection{sendChan: make(chan *wsMessage, 1), done: make(chan struct{}), pumpExited: make(chan struct{})}
 	defer close(conn.pumpExited)
-	for i, want := range []error{nil, ErrClientTooSlow, ErrConnectionClosed} {
-		if err := conn.queue(wsTextMessage, nil, 10*time.Millisecond); err != want {
-			t.Errorf("answer %d to a stuck browser returns %v, want %v", i, err, want)
+	for i, want := range []struct {
+		rule string
+		err  error
+	}{{"t3", nil}, {"t4", ErrClientTooSlow}, {"t2", ErrConnectionClosed}} {
+		if rule, err := conn.queue(wsTextMessage, nil, 10*time.Millisecond); rule != want.rule || err != want.err {
+			t.Errorf("answer %d to a stuck browser returns %s, %v, want %s, %v", i, rule, err, want.rule, want.err)
 		}
 	}
 }

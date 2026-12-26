@@ -164,7 +164,9 @@ func (p *livePage) run(t *turn) (res outcome) {
 	}
 	res.errs = t.errs
 	if !t.noMethod {
+		t.tr.before(p.state)
 		p.runMethod(t, &res)
+		t.tr.after(p.state)
 	}
 	if does.clears == clearsOwn {
 		p.setUploadErrors(res.errs)
@@ -199,6 +201,7 @@ func (p *livePage) runMethod(t *turn, res *outcome) {
 	if res.err = err; err != nil {
 		p.fail(t, res)
 	} else {
+		t.tr.result("r6", "The method returned no error.")
 		p.keep(next)
 		ts.persist(t.ctx)
 	}
@@ -320,6 +323,15 @@ func (p *livePage) fail(t *turn, res *outcome) {
 	if does.failed != "" && !isPanic(res.err) {
 		slog.Warn(does.failed, t.attrs(slog.String("group_id", p.groupID), slog.Any("error", res.err))...)
 	}
+	var refused *actionRefusedError
+	switch { // the record has no text of the app
+	case errors.As(res.err, &refused):
+		t.tr.result("r3", "")
+	case isPanic(res.err):
+		t.tr.result("r5", "The method had a panic.")
+	default:
+		t.tr.result("r5", "The method returned an error.")
+	}
 	if does.errorShown {
 		err := res.err
 		if m := findFieldErrorMap(err); len(m) > 0 {
@@ -341,16 +353,12 @@ func (p *livePage) fail(t *turn, res *outcome) {
 // these, the app needs no method, and all is well.
 func (p *livePage) noAction(t *turn, res *outcome) {
 	name := t.msg.Action
-	switch t.cause {
-	case causePush:
-		res.silent = true
-		return
-	case causeUpload:
+	if t.cause == causePush || t.cause == causeUpload || name == defaultFormAction || p.h.isUploadComplete(name) {
+		t.tr.result("r2", "")
+		res.silent = t.cause == causePush
 		return
 	}
-	if name == defaultFormAction || p.h.isUploadComplete(name) {
-		return
-	}
+	t.tr.result("r1", "")
 	slog.Warn("No method has the name of the action",
 		slog.String("component", "live_handler"),
 		slog.String("action", name[:min(len(name), maxLoggedAction)]))
@@ -426,13 +434,13 @@ func (p *livePage) start(t *turn, res *outcome) {
 // connection must end, because the reply cannot go out. If the browser is gone, it returns
 // true: the clicks that core already has still run, and the reader then ends the loop.
 func (p *livePage) turn(t *turn) bool {
-	res := p.run(t)
-	if res.silent {
-		return true
-	}
 	does := t.rules()
 	if !does.reply {
 		t.tr = newTrace(p.h.config.Template, "websocket", "Push")
+	}
+	res := p.run(t)
+	if res.silent {
+		return true
 	}
 	if err := p.send(t, &res); err != nil {
 		ends := t.cause == causeAction || t.cause == causeLink
@@ -451,12 +459,8 @@ func (p *livePage) turn(t *turn) bool {
 func (p *livePage) send(t *turn, res *outcome) error {
 	defer t.tr.finish()
 	t.tr.on(p.conn.Serial)
-	write := p.conn.Send
-	if res.reply != nil {
-		write = p.conn.Reply
-	}
 	msg, cause, err := p.message(t, res)
-	sent := deliver(p.conn, write, msg, err, cause, t.tr)
+	sent := deliver(p.conn, res.reply != nil, msg, err, cause, t.tr)
 	if err != nil && t.cause == causeAsync {
 		p.endLoading()
 	}
@@ -477,5 +481,5 @@ func (p *livePage) endLoading() {
 		return
 	}
 	p.page.behind = true
-	_ = tr.send(msg, func(msg []byte) error { return p.conn.Send(WSTextMessage, msg) }) // the log has the error of the template
+	_ = tr.send(msg, func(msg []byte) (string, error) { return p.conn.Deliver(WSTextMessage, msg, false) }) // the log has the error of the template
 }

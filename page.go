@@ -58,7 +58,7 @@ func (p *Page) Update(w io.Writer, state any, messages ...map[string]string) err
 	if err != nil {
 		return err
 	}
-	return tr.send(message, func(b []byte) error { _, err := w.Write(b); return err })
+	return tr.send(message, func(b []byte) (string, error) { _, err := w.Write(b); return "", err })
 }
 
 // update makes the message of one update. Each update of each page is made here.

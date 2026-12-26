@@ -1448,7 +1448,7 @@ func eachCause() []cause {
 			this:   []string{"failed to parse form: unexpected EOF"},
 			other:  []string{"upload_progress"},
 		}},
-		{rule: "m5", name: "file whose OnUpload asks for work", over: "HTTP", opts: streamed, do: withFile("application/json"), want: effects{
+		{rule: "m7 r2", name: "file whose OnUpload asks for work", over: "HTTP", opts: streamed, do: withFile("application/json"), want: effects{
 			ran:    []string{mountOfPost, "guard upload", "OnUpload"},
 			page:   firstValues,
 			answer: jsonReply,

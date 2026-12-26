@@ -32,7 +32,7 @@ func TestInspectServerLines(t *testing.T) {
 		cmd := exec.Command(os.Args[0], "-test.run=^TestInspectServerLines$", "-test.v")
 		cmd.Env = append(os.Environ(), "INSPECT_SERVER_LINES=1")
 		out, err := cmd.CombinedOutput()
-		if err != nil || !bytes.Contains(out, []byte("28 server lines are green")) {
+		if err != nil || !bytes.Contains(out, []byte("32 server lines are green")) {
 			t.Fatalf("%v\n%s", err, out)
 		}
 		return

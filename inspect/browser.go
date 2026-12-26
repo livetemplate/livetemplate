@@ -345,7 +345,13 @@ func (rec *Recorder) readAnswer(from string, message []byte) {
 		}
 		stages[id] = s
 	}
-	maps.Copy(stages, w.r.Stages)
+	for id, s := range w.r.Stages {
+		if mine := stages[id].Rules; mine != nil { // click and up: core has the data, and the client the rules
+			maps.Copy(mine, s.Rules)
+			s.Rules = mine
+		}
+		stages[id] = s
+	}
 	w.r.Stages = stages
 	w.ready = true
 	sent := w.sent
@@ -441,12 +447,13 @@ func (r *Record) verdict(a answer, compare Compare) {
 
 var (
 	slotPath = regexp.MustCompile(`^(Page|\d+(\["([^"\\]|\\.)*"\])?(\.\d+(\["([^"\\]|\\.)*"\])?)*)$`)
+	element  = regexp.MustCompile(`^[a-zA-Z][\w.-]*$`)
 	pageID   = regexp.MustCompile(`^[a-z0-9]{1,32}$`)
 	keptFor  = []string{"focus", "guard", "popover", "datalist", "page", "redact"}
 )
 
 // clientStages are the stages whose rules the client sends.
-var clientStages = []string{"decode", "merge", "patch"}
+var clientStages = []string{"click", "up", "decode", "merge", "patch"}
 
 // rulesOf checks an answer, and gives its decisions by stage and list, with the
 // code of the client that decided them. A list that the client did not send is
@@ -483,7 +490,7 @@ func (rec *Recorder) rulesOf(a answer) (map[string]map[string]Part[[]Decision], 
 				continue
 			}
 			read++
-			list, ok := l.decisions(ds)
+			list, ok := l.decisions(ds, s.ID == "click")
 			if !ok {
 				return nil, false
 			}
@@ -496,14 +503,17 @@ func (rec *Recorder) rulesOf(a answer) (map[string]map[string]Part[[]Decision], 
 	return out, read == len(a.Rules) // each list of the answer is known
 }
 
-func (l RuleList) decisions(ds []Decision) (Part[[]Decision], bool) {
+// decisions checks the decisions of a list. elements says that a decision can also name an
+// element, such as form, in place of a slot.
+func (l RuleList) decisions(ds []Decision, elements bool) (Part[[]Decision], bool) {
 	if len(ds) == 0 {
 		return Part[[]Decision]{Source: SourceClient, None: true}, true
 	}
 	clean := make([]Decision, len(ds))
 	for i, d := range ds {
 		r := slices.IndexFunc(l.Rules, func(r Rule) bool { return r.ID == d.Rule })
-		if r < 0 || len(d.At) > maxText || !slotPath.MatchString(d.At) || len(d.Because) > maxText {
+		known := slotPath.MatchString(d.At) || elements && element.MatchString(d.At)
+		if r < 0 || len(d.At) > maxText || !known || len(d.Because) > maxText {
 			return Part[[]Decision]{}, false
 		}
 		clean[i] = Decision{Rule: d.Rule, At: d.At, Applied: d.Applied, Because: d.Because, Code: l.Rules[r].Code}

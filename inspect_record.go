@@ -37,8 +37,8 @@ import (
 // It is for development. Each browser sends its page back after each update, so
 // that rec can compare it with the correct page, and the updates are slower.
 // The records hold what your users send and see, also what they type into a
-// form. They hold the state that the template reads, and the template files. The
-// page has no authentication. Behind a proxy, the check of the host name does not
+// form. They hold the full state before and after each action, also the fields that
+// the template does not show, and the template files. The page has no authentication. Behind a proxy, the check of the host name does not
 // help.
 func WithInspect(rec *inspect.Recorder) Option {
 	if rec != nil {
@@ -89,7 +89,8 @@ type updateTrace struct {
 	transport string // "websocket", "http", or "" for an app that sends the update itself
 	browser   string // the connection or the session that can answer
 	r         inspect.Record
-	old       json.RawMessage // the server copy before the update
+	old       json.RawMessage     // the server copy before the update
+	action    *inspect.ActionData // of a turn that runs a method
 	diff      diff.Recorder
 	checked   checked
 	message   []byte // the message of the update, or nil after an error
@@ -107,7 +108,10 @@ func newTrace(t *Template, transport, title string) *updateTrace {
 	tr := &updateTrace{rec: rec, transport: transport, r: inspect.Record{
 		ID: rec.NextID(), Title: title, Template: t.name, Stages: map[string]inspect.Stage{},
 	}}
-	tr.none("click", "up")
+	tr.none("click", "up", "action")
+	tr.rules("action", "m", nil)
+	tr.rules("action", "r", nil)
+	tr.rules("down", "t", nil)
 	return tr
 }
 
@@ -122,6 +126,71 @@ func (tr *updateTrace) asks(msg message, raw []byte, size int) *updateTrace {
 	tr.data("click", inspect.ClickData{Action: msg.Action, Data: msg.Data})
 	tr.data("up", inspect.WireData{Transport: tr.transport, Bytes: size, Message: string(raw)})
 	return tr
+}
+
+// kind records rule m: what the message of the browser is.
+func (tr *updateTrace) kind(rule string) {
+	if tr != nil && rule != "" {
+		tr.rules("action", "m", []inspect.Decision{decided(rule, "", codeplace.Caller(1))})
+	}
+}
+
+// before and after record the data of the app around its method. The method can change a
+// map in place, so before makes its JSON at once.
+func (tr *updateTrace) before(state any) {
+	if tr != nil {
+		tr.action = &inspect.ActionData{Before: valueJSON(state)}
+	}
+}
+
+func (tr *updateTrace) after(state any) {
+	if tr != nil {
+		tr.action.After = valueJSON(state)
+		tr.data("action", tr.action)
+	}
+}
+
+// result records rule r: which data the page has after the method. A log shows because, so
+// it never has the text of an error.
+func (tr *updateTrace) result(rule, because string) {
+	if tr != nil {
+		tr.rules("action", "r", []inspect.Decision{decided(rule, because, codeplace.Caller(1))})
+	}
+}
+
+// replies adds the reply in a message to the data of the action.
+func (tr *updateTrace) replies(msg []byte) {
+	if tr.action == nil {
+		return
+	}
+	var m struct {
+		Meta json.RawMessage `json:"meta"`
+	}
+	if json.Unmarshal(msg, &m) == nil {
+		tr.action.Reply = m.Meta
+		tr.data("action", tr.action)
+	}
+}
+
+// went records rule t: how the message went to the browser. rule is empty if the app sends
+// its updates itself.
+func (tr *updateTrace) went(rule string, err error) {
+	if rule == "" {
+		return
+	}
+	because, code := "", codeplace.Place{File: "internal/session/registry.go", Func: "Connection.queue"}
+	switch rule {
+	case "t1":
+		code = codeplace.Place{File: "mount.go", Func: "writeUpdate"}
+	case "t3":
+		because = "The WebSocket is open and the queue has space."
+	case "t4":
+		because = "The queue was full, and then it had space."
+		if err != nil {
+			because = "The queue was full, and it got no space."
+		}
+	}
+	tr.rules("down", "t", []inspect.Decision{decided(rule, because, code)})
 }
 
 // on is the connection of the update.
@@ -397,12 +466,14 @@ func (tr *updateTrace) failed(err error) error {
 	return err
 }
 
-// refuses records the message that the browser gets in place of an update. err says
-// if core could send it.
-func (tr *updateTrace) refuses(msg []byte, err error) {
+// refuses records the message that the browser gets in place of an update. rule says how it
+// went out, and err if core could send it.
+func (tr *updateTrace) refuses(msg []byte, rule string, err error) {
 	if tr == nil {
 		return
 	}
+	tr.replies(msg)
+	tr.went(rule, err)
 	tr.data("encode", inspect.MessageData{Bytes: len(msg), Message: string(msg)})
 	sizes, _, _ := send.Sizes(msg, tr.old)
 	tr.r.Sizes = fromCore(sizes)
@@ -414,12 +485,13 @@ func (tr *updateTrace) refuses(msg []byte, err error) {
 	tr.r.Note = "Core refused the action, and the page did not change."
 }
 
-// saysError records the message for an error of the template. It has no tree. err says if
-// core could send it.
-func (tr *updateTrace) saysError(msg []byte, err error) {
+// saysError records the message for an error of the template. It has no tree. rule says how
+// it went out, and err if core could send it.
+func (tr *updateTrace) saysError(msg []byte, rule string, err error) {
 	if tr == nil {
 		return
 	}
+	tr.went(rule, err)
 	tr.data("encode", inspect.MessageData{Bytes: len(msg), Message: string(msg)})
 	if err != nil {
 		tr.r.Note = notSentNote
@@ -432,12 +504,14 @@ func (tr *updateTrace) saysError(msg []byte, err error) {
 const notSentNote = "Core could not send the message."
 
 // send keeps the record, and then sends the message. In this sequence, an answer
-// of the browser always finds the record.
-func (tr *updateTrace) send(msg []byte, write func([]byte) error) error {
+// of the browser always finds the record. write also returns the rule of list t.
+func (tr *updateTrace) send(msg []byte, write func([]byte) (rule string, err error)) error {
 	if tr == nil {
-		return write(msg)
+		_, err := write(msg)
+		return err
 	}
 	tr.message = msg
+	tr.replies(msg)
 	tr.data("encode", inspect.MessageData{Bytes: len(msg), Message: string(msg)})
 	sizes, unchanged, same := send.Sizes(msg, tr.old)
 	tr.r.Sizes, tr.r.Unchanged = fromCore(sizes), fromCore(unchanged)
@@ -446,24 +520,30 @@ func (tr *updateTrace) send(msg []byte, write func([]byte) error) error {
 		tr.r.Number = fromCore(int(tr.r.ID))
 	}
 	tr.rec.Start(tr.r, tr.browser)
-	if err := write(msg); err != nil {
+	rule, err := write(msg)
+	switch {
+	case err != nil:
 		tr.noAnswer = notSentNote
-		return err
-	}
-	if tr.transport == "" {
+	case tr.transport == "":
 		tr.noAnswer = "The app sends its updates itself, so no browser answers."
 	}
 	tr.rec.Change(tr.r.ID, func(r *inspect.Record) {
 		next := &updateTrace{r: *r}
 		next.r.Stages = maps.Clone(r.Stages)
-		if tr.transport == "" {
+		down := next.r.Stages["down"]
+		down.Rules = maps.Clone(down.Rules)
+		next.r.Stages["down"] = down
+		next.went(rule, err)
+		switch {
+		case err != nil:
+		case tr.transport == "":
 			next.none("down")
-		} else {
+		default:
 			next.data("down", inspect.WireData{Transport: tr.transport, Bytes: len(msg), Message: string(msg)})
 		}
 		*r = next.r
 	})
-	return nil
+	return err
 }
 
 // finish checks the update and ends its record. The one who started the trace calls

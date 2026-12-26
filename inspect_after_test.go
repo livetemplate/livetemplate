@@ -185,7 +185,7 @@ func TestInspectRefusal(t *testing.T) {
 	conn := h.registry.GetAll()[0]
 	tr := newTrace(tmpl, "websocket", "x")
 	_ = tr.failed(errors.New("a bug"))
-	tr.refuses([]byte(got), errors.New("closed"))
+	tr.refuses([]byte(got), "t2", errors.New("closed"))
 	tr.finish()
 	if r := <-done; !r.Stages["down"].Data.None || r.Note != "Core could not send the message." {
 		t.Errorf("the record of a refusal that core did not send is %+v", r)

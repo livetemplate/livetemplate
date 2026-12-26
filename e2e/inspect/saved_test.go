@@ -513,6 +513,12 @@ func TestLivePage(t *testing.T) {
 			}
 		}
 
+		// A push of an app with a large state: the record has the size, and no reply.
+		push := rec.Add(inspect.Record{Stages: map[string]inspect.Stage{"action": core(`{"Before":"a value of 70000 bytes","After":"a value of 70001 bytes"}`)}})
+		openStages(t, ctx, s, live.base, push, stages)
+		html := openPage(t, ctx, s, fmt.Sprintf("%s#u%d-action", live.base, push), "#sheet h2", 390, 844)
+		contains(t, html, "a value of 70000 bytes", "a value of 70001 bytes", "No action of the browser started this update.")
+
 		// The page of an app with cards, a table of 30 rows, and one wrong text
 		// and place. Its style, its image and its links load nothing.
 		page := func(total, first string) string {

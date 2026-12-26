@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -268,8 +269,8 @@ func TestInspectRecordsUpdates(t *testing.T) {
 		if want.up != none {
 			up = wire(want.up)
 		}
-		if len(r.Stages) != 8 {
-			t.Errorf("record %d has %d stages, want 8", i, len(r.Stages))
+		if len(r.Stages) != 9 {
+			t.Errorf("record %d has %d stages, want 9", i, len(r.Stages))
 		}
 		for stage, value := range map[string]string{"click": want.click, "up": up, "encode": string(message), "down": wire(sent[i])} {
 			p := r.Stages[stage].Data
@@ -284,6 +285,61 @@ func TestInspectRecordsUpdates(t *testing.T) {
 	}
 }
 
+// TestInspectAction: the record has the data before and after the method, also if the
+// method changes a map in place or fails, and no text of an error.
+func TestInspectAction(t *testing.T) {
+	rec, done := inspect.NewRecorder(inspect.Info{}, nil), make(chan inspect.Record, 10)
+	rec.OnRecord(func(r inspect.Record) { done <- r })
+	tmpl := Must(New("page", WithInspect(rec), WithPermissiveOriginCheck(), WithParseText(`<p>{{len .Names}}</p>`)))
+	h := tmpl.Handle(&namesCtrl{}, AsState(&namesState{Names: map[string]int{}})).(*liveHandler)
+	frames, ws := dialFrames(t, h)
+	answer := func(message string) inspect.Record {
+		sendText(t, ws, answerTo(numberOf(t, message), "x"))
+		return <-done
+	}
+	if r := answer(waitFrame(t, frames)); !r.Stages["action"].Data.None || !r.Stages["action"].Rules["r"].None {
+		t.Errorf("the first tree has the action %+v", r.Stages["action"])
+	}
+
+	for _, c := range []struct{ action, rule, because, before, after, reply string }{
+		{"add", "r6", "The method returned no error.", `{"Names":{}}`, `{"Names":{"a":1}}`, `"success":true`},
+		{"fail", "r5", "The method returned an error.", `{"Names":{"a":1}}`, `{"Names":{"a":1,"b":2}}`, `"_general":"secret"`},
+		{"panic", "r5", "The method had a panic.", `{"Names":{"a":1,"b":2}}`, `{"Names":{"a":1,"b":2}}`, `"success":false`},
+	} {
+		sendText(t, ws, `{"action":"`+c.action+`"}`)
+		r := answer(waitFrame(t, frames))
+		got := data[inspect.ActionData](t, r, "action")
+		if string(got.Before) != c.before || string(got.After) != c.after || !strings.Contains(string(got.Reply), c.reply) {
+			t.Errorf("%s: the data is %s, %s and %s", c.action, got.Before, got.After, got.Reply)
+		}
+		if d := decisions(r, "action", "r")[0]; d.Rule != c.rule || d.Because != c.because || d.Code.File != "run.go" || d.Code.Line == 0 {
+			t.Errorf("%s: the rule is %+v", c.action, d)
+		}
+	}
+	conn := h.registry.GetAll()[0]
+	conn.EnqueueDispatch(&session.DispatchRequest{Action: "add"})
+	r := answer(waitFrame(t, frames))
+	if got := data[inspect.ActionData](t, r, "action"); got.Reply != nil || got.After == nil || !r.Stages["action"].Rules["m"].None {
+		t.Errorf("a push has the action %+v", r.Stages["action"])
+	}
+}
+
+type namesState struct{ Names map[string]int }
+
+type namesCtrl struct{}
+
+func (*namesCtrl) Add(s namesState, _ *Context) (namesState, error) {
+	s.Names["a"] = 1
+	return s, nil
+}
+
+func (*namesCtrl) Fail(s namesState, _ *Context) (namesState, error) {
+	s.Names["b"] = 2
+	return s, errors.New("secret")
+}
+
+func (*namesCtrl) Panic(namesState, *Context) (namesState, error) { panic("secret") }
+
 // TestInspectFailedSend closes the connection before each kind of send. The
 // record then has what Encode made, and nothing at Send.
 func TestInspectFailedSend(t *testing.T) {
@@ -291,6 +347,9 @@ func TestInspectFailedSend(t *testing.T) {
 		t.Helper()
 		if d := r.Stages["down"].Data; d.Source != "" || d.Value != nil {
 			t.Errorf("%s: a failed send has the value %s", r.Title, *d.Value)
+		}
+		if got := ruleAt(r, "down", "t", "Page"); !slices.Equal(got, []string{"t2"}) {
+			t.Errorf("%s: a send on a closed connection has the rules %v", r.Title, got)
 		}
 		if e := r.Stages["encode"].Data; e.Source != inspect.SourceCore || e.Value == nil {
 			t.Errorf("%s: Encode has the value %v", r.Title, e)

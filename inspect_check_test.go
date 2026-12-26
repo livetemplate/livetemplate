@@ -222,7 +222,7 @@ func TestChecksNameTheRule(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := tr.send(msg, func([]byte) error { return nil }); err != nil {
+			if err := tr.send(msg, func([]byte) (string, error) { return "", nil }); err != nil {
 				t.Fatal(err)
 			}
 			c.plant(tr)
@@ -301,7 +301,7 @@ func TestChecksInOrder(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := tr.send(message, func([]byte) error { return nil }); err != nil {
+		if err := tr.send(message, func([]byte) (string, error) { return "", nil }); err != nil {
 			t.Fatal(err)
 		}
 		tr.noAnswer = "No browser answers."

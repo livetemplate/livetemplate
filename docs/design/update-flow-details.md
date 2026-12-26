@@ -466,27 +466,28 @@ Send hands the message bytes to the browser, as a WebSocket frame or as an HTTP 
 
 **Takes** the message bytes (`[]byte`) and a transport: a `*session.Connection` or an `http.ResponseWriter`. **Returns** an `error`. The bytes leave unchanged.
 
-**Where today:** `internal/session/registry.go :: Connection.Send` for a WebSocket, `mount.go :: writeUpdate` for an HTTP response.
+**Where today:** `internal/session/registry.go :: Connection.Deliver` for a WebSocket, `mount.go :: writeUpdate` for an HTTP response.
 
 | Part | Kind | What it does | Where |
 |---|---|---|---|
 | Send queue | State | Holds a connection's messages until the write pump takes them. It has room for 50 by default. | `internal/session/registry.go :: Connection` |
-| Queue rules | Rule | Accept the bytes, or refuse them and close the connection. | `internal/session/registry.go :: Connection.Send` |
+| Queue rules | Rule | Accept the bytes, or refuse them and close the connection. | `internal/session/registry.go :: Connection.queue` |
 | Send error | Decision | Names the rule that refused the bytes: `ErrConnectionClosed` or `ErrClientTooSlow`. | `internal/session/registry.go :: ErrClientTooSlow` |
 | Write pump | Transformer | Writes each queued message as one frame of the type it was queued with, in queue order. An update is a text frame. One runs for each connection. | `internal/session/registry.go :: Connection.writePump` |
 | HTTP writer | Transformer | Writes the message as a response body with `Content-Type: application/json`. | `mount.go :: writeUpdate` |
 | Payload meter | Meter | A meter reads the outgoing bytes to count them and changes nothing. This one counts each message and its size. | `page.go :: Page.encode` |
 | Side messages | Value | Messages that share the socket and skip stages 2 to 6, such as `{"pong":true}` and upload replies. | `internal/session/registry.go :: PongMessage` |
 
-**Rules, in order.** They decide what happens to the bytes. Rules 1 to 4 run when the bytes are handed over. Rule 5 runs later, in the write pump.
+**Rules, in order.** They decide what happens to the bytes. Rules 1 to 5 run when the bytes are handed over. Rule 6 runs later, in the write pump.
 
 1. When the update answers an HTTP request: write the bytes as the response body.
 2. When the WebSocket connection is closed: return `ErrConnectionClosed`.
 3. When the send queue has room: add the bytes to the queue and return.
-4. When the send queue is full: close the connection and return `ErrClientTooSlow`.
-5. When the write pump cannot write a queued frame: close the connection.
+4. When the send queue is full, and the message is a reply: wait up to 5 seconds for room. After this time, close the connection and return `ErrClientTooSlow`.
+5. When the send queue is full: close the connection and return `ErrClientTooSlow`.
+6. When the write pump cannot write a queued frame: close the connection.
 
-Today's code reports rules 2 and 4 as a named error, and rules 4 and 5 as a metric (`WSBufferFull`, `WSSlowClientClose`, `WSWriteError`). Rule 3 only moves the queue-size gauge (`WSAddBufferSize`). Rule 1 records nothing.
+The record of an update names the rule from 1 to 5 that applied (list `t` in `inspect/stages.json`). Rules 4 to 6 also count in a metric (`WSBufferFull`, `WSSlowClientClose`, `WSWriteError`).
 
 | Promise | Checked today by | Broke before in |
 |---|---|---|
@@ -498,9 +499,9 @@ Today's code reports rules 2 and 4 as a named error, and rules 4 and 5 as a metr
 **State:** the send queue, one for each WebSocket connection. An HTTP response keeps nothing.
 
 **Not true today:**
-- The transport is chosen before stage 2, and each transport keeps its own record. Each WebSocket connection has a `Page`; an HTTP action uses a `Page` that all tabs of one browser session share (`mount.go :: httpPage`). The client posts over HTTP while its socket is not open (the client's `livetemplate-client.ts :: WebSocket not ready (state:`), so one browser tree can get patches made against two records.
+- The transport is chosen before stage 2, and each transport keeps its own record. Each WebSocket connection has a `Page`; an HTTP action uses a `Page` that all tabs of one browser session share (`mount.go :: httpPage`). The client posts over HTTP while its socket is not open (the client's `livetemplate-client.ts :: WebSocket not ready (state:`), so one browser tree can get patches made against two records. Phase E of [M5b](../plans/update-flow/details/m5b.md) gives each tab its own record.
 - The bytes are not fully the same on each transport. `Page.update` makes them for both, and `writeUpdate` adds a newline for HTTP.
-- Send does not live in `internal/send`. Most of that package reads inbound actions (`internal/send/message.go :: ParseActionFromHTTP`), and its one function that sends, `WriteUpdateToWebSocket`, only calls `Reply`. `deliver` in `mount.go` skips it.
+- Send does not live in `internal/send`. Most of that package reads inbound actions (`internal/send/message.go :: ParseActionFromHTTP`), and its one function that sends, `WriteUpdateToWebSocket`, only calls `Reply`. Only the side messages of an upload use it. An update goes through `deliver` in `mount.go`.
 - A refusal, such as the rate-limit reply, is an update message with an empty `tree` (`mount.go :: writeRefusal`). The reply to a cancelled upload has the type `upload_cancelled`. The replies to the start and the end of an upload have no type, so the client tells them apart by their fields (the client's `state/decode.ts :: decode`).
 
 ### 8. Decode
@@ -737,7 +738,7 @@ Events turns something the user does in the page into an action message, and on 
 
 **Takes** a browser event (`Event`) and the live page inside the wrapper. The event carries its type, its target, and for some types a key or the clicked submit button. Events also takes one fact from [Connection](#b-connection): whether a transport is chosen. A transport is the way messages travel: the WebSocket, or HTTP posts when no socket opens. **Returns** an action message, a JSON object `{action, data, submitter?}`, handed to the Connection stage through `send`. `action` is the name, `data` holds the values, and `submitter` names the clicked submit button. It also returns one decision for each event: which rule sent, held or dropped it. Today the message is an untyped object (`const message: any = { action, data: {} }`), and no decision exists.
 
-**Where today:** `dom/event-delegation.ts :: setupEventDelegation` and `setupWindowEventDelegation`; `livetemplate-client.ts :: parseValue` and `send`; `state/form-lifecycle-manager.ts :: setActiveSubmission`; `state/change-auto-wirer.ts :: wireElements`; `attribute-registry.ts :: registerAttribute`. The server half is `connection.go :: socket.loop` and `mount.go :: liveHandler.handleHTTP`, then `dispatch.go :: DispatchWithState`.
+**Where today:** `dom/event-delegation.ts :: setupEventDelegation` and `setupWindowEventDelegation`; `livetemplate-client.ts :: parseValue` and `send`; `state/form-lifecycle-manager.ts :: setActiveSubmission`; `state/change-auto-wirer.ts :: wireElements`; `attribute-registry.ts :: registerAttribute`. The server half is `connection.go :: socket.loop` and `mount.go :: liveHandler.handleHTTP`, then `run.go :: livePage.run` and `dispatch.go :: DispatchWithState`.
 
 This markup has a form, a button outside a form and a row that names an action:
 
@@ -870,14 +871,15 @@ A field found through its `value` or its text listens for `input`. A checkbox or
 | Typed reads | Transformer | Give a method the values of `data` as Go types. | `action.go :: ActionData.Bind`, `GetStringOk`, `GetIntOk`, `GetFloatOk`, `GetBoolOk`; `bind_coerce.go :: coerceForBind` |
 | Method table | State | For each controller and state type, the action names and their methods. It is a cache. | `dispatch.go :: methodCacheNewSignature` |
 
-*Message rules: what the server does with one WebSocket message.* The reader answers a ping of at most 256 bytes with `{"pong":true}`, so a ping does not wait for an action (`connection.go :: socket.ping`). These rules are for each other message. The first match wins.
+*Message rules: what the server does with one WebSocket message.* The reader answers a ping of at most 256 bytes with `{"pong":true}`, so a ping does not wait for an action (`connection.go :: socket.ping`). This is rule 1. The other rules are for each other message. The first match wins. The record of an update names the rule (list `m` in `inspect/stages.json`).
 
-1. When the connection sent more messages than its rate limit allows: send a refusal with the error `_rate_limit`, and run nothing. A refusal is a reply with an empty tree and `success: false`. For `upload_start`, the refusal is one refused entry, and an update shows the reason at the field. The next refusals above the limit give no more updates. The default is 10 messages a second with a burst of 20.
-2. When the bytes are not a JSON message: log `Failed to parse message` and drop them. An `upload_start` gets a refused entry, if core can read the name of its field. An update shows the reason there.
-3. When the action is `__ping__`, in a larger message: reply `{"pong":true}` and stop.
-4. When the action is `upload_start`, `upload_chunk`, `upload_complete` or `cancel_upload`: hand the message to the upload code and stop. Each `upload_start` gets an answer, also when core refuses it. An update then shows the reason at the field. (`handleUploadAction`)
-5. When the action is `__navigate__`: run Mount again with `data` as the query values. (`livePage.remount`)
-6. Otherwise: apply the name rules and the run rules.
+1. When the message is a ping: reply `{"pong":true}`. A larger ping also counts for rule 2.
+2. When the connection sent more messages than its rate limit allows: send a refusal with the error `_rate_limit`, and run nothing. A refusal is a reply with an empty tree and `success: false`. For `upload_start`, the refusal is one refused entry, and an update shows the reason at the field. The next refusals above the limit give no more updates. The default is 10 messages a second with a burst of 20.
+3. When the bytes are not a JSON message: log `Failed to parse message` and drop them. An `upload_start` gets a refused entry, if core can read the name of its field. An update shows the reason there.
+4. When the action is `__full__`: send the full tree and stop. (`socket.sendFullPage`)
+5. When the action is `upload_start`, `upload_chunk`, `upload_complete` or `cancel_upload`: hand the message to the upload code and stop. Each `upload_start` gets an answer, also when core refuses it. An update then shows the reason at the field. (`handleUploadAction`)
+6. When the action is `__navigate__`: run Mount again with `data` as the query values. (`livePage.remount`)
+7. Otherwise: apply the name rules and the run rules.
 
 *Name rules: which method an action name reaches.*
 
@@ -886,17 +888,20 @@ A field found through its `value` or its text listens for `input`. A checkbox or
 3. When the controller has a method with the action signature whose name fits: that method is the action's method. `SaveDraft` fits `saveDraft`, `save_draft`, `save-draft` and `SaveDraft`. `Mount`, `OnConnect` and `OnDisconnect` never fit.
 4. Otherwise: no method. (`errNoAction`)
 
-*Run rules: what one action leaves for Data.* The first match wins. The server clears the field errors before each action and each link of this page. The end of an upload clears only the errors of its own field. A push keeps them.
+*Run rules: what one action leaves for Data.* The first match wins. The record of an update names the rule (list `r` in `inspect/stages.json`), and has the state before and after the method. The server clears the field errors before each action and each link of this page. The end of an upload clears only the errors of its own field. A push keeps them.
 
-1. When an action guard is set, the controller has the method, and the guard returns an error: do not call the method, keep the state, and store the error under `_general`.
-2. When no method fits: keep the state. If the page chose the name, store the error `This action does not exist.` under `_general`, and write a line in the log. For the names `submit` and `upload_<field>_complete` and for a push, store no error. (`run.go :: livePage.noAction`)
-3. When the method returns a `FieldError`, a `MultiError`, or an error that wraps a map from field name to error: keep the state and store one error for each field (`findFieldErrorMap`). A `FieldError` wrapped in another error goes to rule 4.
-4. When the method returns any other error: keep the state and store the error under `_general`.
-5. Otherwise: the returned state becomes the session's state.
+1. When no method fits and the page chose the name: keep the state, store the error `This action does not exist.` under `_general`, and write a line in the log. (`run.go :: livePage.noAction`)
+2. When no method fits and the name is optional: keep the state and store no error. The optional names are `submit`, `upload_<field>_complete` and the action of a push. A push then sends nothing.
+3. When the action guard returns an error: do not call the method, keep the state, and store the error under `_general`. (`run.go :: livePage.fail`)
+4. When the method called `ctx.Redirect`, only over HTTP: send the address and no tree. The returned state is saved, but not if the method also failed.
+5. When the method returns an error or panics: keep the state and store the error. A `FieldError`, a `MultiError`, or an error that wraps a map from field name to error gives one error for each field (`findFieldErrorMap`). Any other error goes under `_general`, also a `FieldError` that is wrapped in another error.
+6. Otherwise: the returned state becomes the session's state. The server saves it, and does the Publish, the Async and the streams that the method asked for.
+
+One table says what each cause of an update does (`run.go :: causes`): an action, a link, the end of an upload, a push, a remount, a tab sync, the result of an Async and an event of a stream. The same function runs each cause on both transports.
 
 On a WebSocket and on an HTTP JSON post the server then renders (`Page.update`), and [Data](#2-data) begins. A plain form post gets a redirect, or the full page when there are errors.
 
-An action that `Publish` or `TriggerAction` starts skips the message rules and run rule 1. When its method returns an error, the server keeps the state, stores no error and sends nothing (`run.go :: livePage.fail`).
+An action that `Publish` or `TriggerAction` starts skips the message rules and run rule 3. When its method returns an error, the server keeps the state, stores no error and sends nothing. An event of a `Stream` is the same. An error in the result of an `Async` shows on the page, as the error of an action.
 
 *Read rules: how a method reads `data`.* A form field arrives as a string. A checkbox arrives as a bool or a list from the client (data rule 1), and as a string or a list from a plain form post. A button and a `data-*` attribute arrive as the type that the client's value rules chose.
 
@@ -918,7 +923,7 @@ An action that `Publish` or `TriggerAction` starts skips the message rules and r
 | Every action that goes out sets a pending mark, and its own reply clears it. | nothing. No test checks that the listener dispatches `lvt:pending`. | none known |
 | An action name reaches one method or none, and never a lifecycle method. | core `TestMethodNameToActions`, `TestLifecycleMethodsAreNotActions`, `TestResolveSubmitButton` | core #590, #609 |
 | The action guard runs before every action a client sends. | core `TestActionGuard_WebSocket`, `TestActionGuard_HTTPPost`, `TestActionGuard_UploadStart` | none known |
-| One message gives the same call on a WebSocket and on HTTP. | nothing | none known |
+| One message gives the same call on a WebSocket and on HTTP. | core `TestEachCause`, `TestContextOfEachCause` and `TestRulesOfEachCause` | none known |
 
 **State:**
 - The listeners: one function for each event type, kept as a property of `document` (`__lvt_delegated_<type>_<wrapper id>`) or of `window` (`__lvt_window_<type>_<wrapper id>`).
@@ -1138,13 +1143,13 @@ After rules 6 and 7 the loop renders, and the reply carries the action's name in
 - A failed first connect and a server with no WebSocket end in the same state, because `connect` drops `connectionResult.reason`. Only a failed reconnect becomes `lost`.
 - `lvt:reconnected` fires for all three outcomes of a reconnect, and `isReady()` is true in `http`. Nothing on the page names the transport or the reason. In tinkerdown #257 the realtime demos fell back to HTTP with no sign on the page.
 - The transport rules guess a fact the server could state. The server writes the WebSocket header on the page response and writes the wrapper, yet the client sends a HEAD request before every connect and reconnect.
-- The server guesses "reconnect" from stored state. The first connect after a page load of a state with `lvt:"persist"` fields counts as a reconnect (`TestIsReconnect_OnHTTPGetThenWSConnect`). The client does not say which one it is.
+- The server guesses "reconnect" from stored state. The first connect after a page load of a state with `lvt:"persist"` fields counts as a reconnect (`TestIsReconnect_OnHTTPGetThenWSConnect`). The client does not say which one it is. Phase D of [M5b](../plans/update-flow/details/m5b.md) repairs this.
 - The page is rendered twice, once by `handleHTTP` and once by the connect, from two states. The parked messages patch one difference for 10 seconds, and a second tab of the group can take them first.
 - `FormDisabler.enable` removes `disabled` from a control it did not lock. `resetSessionState` calls it, so after a reconnect a control that the server rendered disabled is enabled until the first message. Read, not run.
 - A page swap leaves out what only `autoInit` does. `disconnect` turns the per-action loading bar off and only `autoInit` turns it on. The swap copies `data-lvt-id` and no other wrapper attribute, so the first-load lock does not run for the new page.
 - `autoInit` connects the first `[data-lvt-id]` on the page and no other.
 - Five places choose a transport for an outgoing message: `send`, the submit branch of `dom/event-delegation.ts :: setupEventDelegation`, `sendNavigate`, `heartbeatTick` and `dispatchUpload`. They test readiness in different ways. `send` tests `useHTTP` and then `readyState`. `canSendNavigate` and the upload path test `!useHTTP && readyState === 1`. `sendNavigate` tests `readyState` alone.
-- In HTTP mode the server makes the first tree with a `Page` that it then drops (`mount.go :: liveHandler.handleHTTP`). Action replies use another `Page`, kept for the session group. [Send](#7-send) lists what follows from one record for each transport.
+- In HTTP mode the server makes the first tree with a `Page` that it then drops (`mount.go :: liveHandler.handleHTTP`). Action replies use another `Page`, kept for the session group. [Send](#7-send) lists what follows from one record for each transport. Phase E of M5b repairs this.
 - A first-tree GET that fails only logs `Failed to fetch initial state`. No first message arrives, so the first-load lock stays on (`transport/websocket.ts :: fetchInitialState`). Read, not run.
 - No code path removes the `popstate` listener (`dom/link-interceptor.ts :: setup`). After `disconnect()` a back or forward step still fetches the page and connects again. Read, not run.
 - In `http` the client dispatches no `lvt:connected` and starts no heartbeat. Both run only when a socket opens.
@@ -1191,14 +1196,20 @@ Step 1 comes first because a refactor checked only against today's output keeps 
 
 `New` returns an error for a template that it cannot compile, and `Handle` panics when the page reads a name that the state does not have. Both name the file and the line, so the app does not start with such a template.
 
-Some errors show only with the data, for example an `index` out of range or a method that returns an error. A page load then answers with status 500. An update sends nothing, the server logs the error, and the browser keeps the last correct page.
+Some errors show only with the data, for example an `index` out of range or a method that returns an error. A page load then answers with status 500. An update has no tree, the server logs the error, and the browser keeps the last correct page. The answer to an action is a refusal, so the form opens. For any other update, the browser gets this message, and the client fires `lvt:error`:
+
+```json
+{"type":"error","code":"render","message":"An error occurred rendering the page. Please try again."}
+```
+
+If no action caused the error, the message goes out one time, until an update works again (`mount.go :: deliver`). After the result of an `Async`, the page also gets its last correct data again, so that "Loading" ends (`run.go :: livePage.endLoading`).
 
 ## Open questions
 
 | Question | Severity | Status |
 |---|---|---|
 | Step 7 changes the wire format for a list that is the only content of its parent. Is that change accepted? | High | Open |
-| Do the WebSocket and the HTTP fallback share one record? Today each transport has its own `Page`. Read from the code, not reproduced. | High | Open |
+| Do the WebSocket and the HTTP fallback share one record? Decided: a page with a WebSocket has only the record of its connection. Without a WebSocket, each tab has its own. Phases D and E of [M5b](../plans/update-flow/details/m5b.md) build this. | High | Decided |
 | How does the server learn that the browser did not apply a message? Today the record moves forward with no answer from the browser. | Medium | Open |
 | Is a slot value a sealed interface or a struct with a kind field? A benchmark decides. | Medium | Open |
 | Which form does a row key take on the wire? Decided: the text as written. The server decodes nothing, and the browser decodes a key only to find a row in the page. Go's decoders differ from a browser's attribute parser in five kinds of input, so a key decoded on the server can name a row the page does not have. | High | Decided |

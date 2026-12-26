@@ -70,7 +70,8 @@ type Kept struct{ Path, Attr, Because string }
 //
 //	click   Action, Data
 //	up      Transport, Bytes, Message
-//	action  Before and After: the state. Reply: the "meta" of the message
+//	action  Before and After: the state, or its size if it has more than 64 KB. Reply:
+//	        the "meta" of the message, if it answers an action
 //	data    Names: the data that the template reads, by name. A method that did not
 //	        run is not there. A value that JSON does not have is its type, and a value
 //	        of more than 64 KB is its size
@@ -94,6 +95,12 @@ type Stage struct {
 type ClickData struct {
 	Action string
 	Data   any
+}
+
+// ActionData is the Data of the stage action.
+type ActionData struct {
+	Before, After json.RawMessage
+	Reply         json.RawMessage `json:",omitempty"`
 }
 
 // WireData is the Data of the stages up and down.

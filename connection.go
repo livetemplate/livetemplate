@@ -471,7 +471,7 @@ func (s *socket) sendFirstTree() bool {
 
 	s.page.shown = s.connSt.state
 	s.h.dropHTTPPage(s.groupID) // from an earlier time without a socket
-	err = tr.send(responseBytes, func(msg []byte) error { return writeUpdateWebSocket(s.connection, msg) })
+	err = tr.send(responseBytes, func(msg []byte) (string, error) { return s.connection.Deliver(WSTextMessage, msg, true) })
 	tr.finish()
 	if err != nil {
 		slog.Error("Failed to send initial tree",
@@ -684,7 +684,7 @@ func (s *socket) message(data []byte) bool {
 	// Rate limiting check. The messages of an upload that the server
 	// accepted do not count: a dropped one would cut the file short.
 	if s.limit != nil && !takeUploadMessage(data, s.uploadRegistry) && !s.limit.allow() {
-		if s.h.refuseUploadStart(data, tooManyRequests, s.connSt, s.uploadRegistry, s.connection) {
+		if s.h.refuseUploadStart("m2", data, tooManyRequests, s.connSt, s.uploadRegistry, s.connection) {
 			return true
 		}
 		action, n := send.ReadActionHead(data)
@@ -701,7 +701,7 @@ func (s *socket) message(data []byte) bool {
 		slog.Warn("Failed to parse message",
 			slog.String("component", "live_handler"),
 			slog.Any("error", err))
-		s.h.refuseUploadStart(data, cannotTakeUpload, s.connSt, s.uploadRegistry, s.connection)
+		s.h.refuseUploadStart("m3", data, cannotTakeUpload, s.connSt, s.uploadRegistry, s.connection)
 		return true
 	}
 
@@ -738,6 +738,7 @@ func (s *socket) sendFullPage() {
 	s.page.forget()
 	s.h.dropHTTPPage(s.groupID)
 	tr := newTrace(s.h.config.Template, "websocket", "Full page")
+	tr.kind("m4")
 	s.live.turn(&turn{cause: causeFull, ctx: s.r.Context(), msg: message{Action: actionFull}, noMethod: true, tr: tr})
 }
 
@@ -749,6 +750,9 @@ func (s *socket) act(msg message, data []byte) bool {
 	t := turn{cause: causeAction, ctx: s.r.Context(), msg: msg, tr: tr}
 	if msg.Action == actionNavigate {
 		t.cause = causeLink
+		tr.kind("m6")
+	} else {
+		tr.kind("m7")
 	}
 	return s.live.turn(&t)
 }
