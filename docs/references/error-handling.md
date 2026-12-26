@@ -75,6 +75,24 @@ func (c *TodoController) Delete(state TodoState, ctx *livetemplate.Context) (Tod
 
 A map or a slice that the method changed in place stays changed, because the old state has the same map. The page shows this change, and the next action that works saves it. So if the method can still fail, copy the map first (`maps.Clone`, `slices.Clone`), or change it last.
 
+An error stays on the page until the next action of this page. An update from a different tab, `Publish` or `TriggerAction` keeps it, because it does not correct the text of the user.
+
+### Errors from Async and Stream
+
+If `apply` of an [`Async`](api-reference.md#async) returns an error, the user sees it as the error of an action. A `FieldError` shows at its field:
+
+```go
+livetemplate.Async(ctx, c.importFile, func(s State, rows int, err error) (State, error) {
+    if err != nil {
+        return s, livetemplate.NewFieldError("file", errors.New("the import failed"))
+    }
+    s.Rows = rows
+    return s, nil
+})
+```
+
+The server log also has the error. An error of an event of a `Stream` is only in the log, because no action of the user caused it. If the user must know it, put a text in the state.
+
 ### Panics
 
 If the code of your app panics, core treats the call as one that returned an error. The user sees "An error occurred. Please try again.", and the page keeps working. The server log has one line, `Recovered from a panic`, with the name of the call, the value of the panic and the stack.

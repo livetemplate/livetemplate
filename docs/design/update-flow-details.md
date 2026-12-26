@@ -886,7 +886,7 @@ A field found through its `value` or its text listens for `input`. A checkbox or
 3. When the controller has a method with the action signature whose name fits: that method is the action's method. `SaveDraft` fits `saveDraft`, `save_draft`, `save-draft` and `SaveDraft`. `Mount`, `OnConnect` and `OnDisconnect` never fit.
 4. Otherwise: no method. (`errNoAction`)
 
-*Run rules: what one action leaves for Data.* The first match wins. The server clears the field errors before each action.
+*Run rules: what one action leaves for Data.* The first match wins. The server clears the field errors before each action and each link of this page. The end of an upload clears only the errors of its own field. A push keeps them.
 
 1. When an action guard is set, the controller has the method, and the guard returns an error: do not call the method, keep the state, and store the error under `_general`.
 2. When no method fits: keep the state. If the page chose the name, store the error `This action does not exist.` under `_general`, and write a line in the log. For the names `submit` and `upload_<field>_complete` and for a push, store no error. (`run.go :: livePage.noAction`)

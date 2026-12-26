@@ -86,6 +86,8 @@ The owner's rule of 2026-12-25: a decision must be good for every customer of Li
    - An error in the result of an Async shows on the page. Owner, 2026-12-25
      - alternative: only the log, as today | because: "Loading" then ends, and nothing says why
      - The user sees the text of the app's own error, as after a click. The changelog says this
+     - A `FieldError`, a `MultiError` and the errors of a library for validation show at their fields, as after a click. The errors stay until the next action or link of this page
+     - An error of an event of a stream is only in the log | because: the user did not ask for this event
 7. If the template has an error in an update that is no reply, the browser gets an error message without a page. The client fires `lvt:error`.
    - alternative: only the log, as today | because: the app then cannot show that "Loading" does not end
    - A panic of the template is such an error too. Go makes no error of a panic in an iterator that `{{range}}` calls, but core does
@@ -280,6 +282,7 @@ Steps, each with its own commit:
 7. The new rules of decisions 3, 5, 6 and 7, one commit for each. The last one removes `phaseB`.
    - Decision 3 is done. `TestErrorAfterAChangeInPlace`, `TestErrorDoesNotEndAStream` and `TestErrorInOnConnect` (new) prove the parts that `TestEachCause` does not have
    - Decision 5 is done. `TestUnknownAction` and `TestFormWithOneEmptyField` (new) prove the names and the form without JavaScript. `inspect/stages.json` has the new text of its rule, until step 8 gives it the rules of [Contract](#contract)
+   - Decision 6 is done. `TestErrorOfAnAsync` (new) shows each kind of error of a result, and that a push keeps it
 8. `inspect/stages.json`, `CLAUDE.md`, the docs and the changelog.
 
 Step 1 is first. Step 3 comes after step 2, because both change `socket.open`. Step 4 can run beside them, in its own worktree. Steps 5 to 8 come one after the other. Each step puts the value of the plan in place of its own `changesInPhaseB` lines. The work in client and lvt can run beside all steps, and must be complete before the browser tests.

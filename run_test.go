@@ -336,3 +336,57 @@ func TestErrorInOnConnect(t *testing.T) {
 		}
 	})
 }
+
+// fieldErrors is what some libraries for validation return.
+type fieldErrors map[string]error
+
+func (fieldErrors) Error() string { return "the form has errors" }
+
+type asyncErrorApp struct{ errs map[string]error }
+
+func (asyncErrorApp) Mount(s notesState, ctx *Context) (notesState, error) {
+	return s, ctx.Subscribe("all")
+}
+
+func (a asyncErrorApp) Load(s notesState, ctx *Context) (notesState, error) {
+	which := ctx.GetString("which")
+	Async(ctx, soon, func(s notesState, _ string, _ error) (notesState, error) { return s, a.errs[which] })
+	return s, nil
+}
+
+func (asyncErrorApp) Heard(s notesState, ctx *Context) (notesState, error) {
+	s.Text += "."
+	return s, nil
+}
+
+// The user sees the error of an Async as the one of an action: at its field, and until the
+// next action.
+func TestErrorOfAnAsync(t *testing.T) {
+	app := asyncErrorApp{map[string]error{
+		"field":  NewFieldError("title", errors.New("too long")),
+		"fields": MultiError{{Field: "title", Message: "too long"}, {Field: "note", Message: "is empty"}},
+		"map":    fmt.Errorf("save: %w", fieldErrors{"title": errors.New("too long")}),
+		"plain":  errors.New("the archive is closed"),
+	}}
+	bubble(t, app, AsState(&notesState{}), `<p>{{.Text}}</p><p>{{.lvt.Error "title"}}</p><p>{{.lvt.Error "note"}}</p><p>{{.lvt.Error "_general"}}</p>`, func(b *causeBrowser) {
+		b.open("this")
+		b.sockets["this"].take()
+		heard := ""
+		for _, c := range []struct{ which, shown, hidden string }{
+			{"field", `{"1":"too long"}`, `{"1":""}`},
+			{"fields", `{"1":"too long","2":"is empty"}`, `{"1":"","2":""}`},
+			{"map", `{"1":"too long"}`, `{"1":""}`},
+			{"plain", `{"3":"the archive is closed"}`, `{"3":""}`},
+		} {
+			b.send("this", fmt.Sprintf(`{"action":"load","data":{"which":%q}}`, c.which))
+			b.gets("the error "+c.which, `{}`, c.shown)
+			if err := b.handler.Publish("all", "heard", nil); err != nil {
+				t.Fatal(err)
+			}
+			heard += "."
+			b.gets("a push after "+c.which, fmt.Sprintf(`{"0":%q}`, heard))
+			b.send("this", action("submit"))
+			b.gets("an action after "+c.which, c.hidden)
+		}
+	})
+}

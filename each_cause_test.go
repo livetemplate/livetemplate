@@ -1023,10 +1023,10 @@ func eachCause() []cause {
 		// WebSocket of this page only with the page id of Phase D.
 		{rule: "m7 r6", name: "action", over: "HTTP beside a socket", before: showErrors, do: overHTTP(action("act")), want: effects{
 			ran:    []string{mountOfPost, "guard act", "Act", "form schema", "Mount reconnect"},
-			page:   changesInPhaseB("count=0 stored=0 synced=1 text=heard loading=false", "count=0 stored=0 synced=1 text=heard loading=false"+shownErrors),
-			errors: changesInPhaseB("", errorList),
+			page:   "count=0 stored=0 synced=1 text=heard loading=false" + shownErrors,
+			errors: errorList,
 			answer: jsonReply,
-			this:   []string{`reply to "act": full page`, changesInPhaseB("push: synced=1 name= photo=", "push: synced=1"), "push: text=heard"},
+			this:   []string{`reply to "act": full page`, "push: synced=1", "push: text=heard"},
 			other:  []string{"push: synced=1", "push: text=heard"},
 			saved:  []string{"stored=1 synced=1", "stored=0 synced=1", "stored=0 synced=1"},
 			log:    []string{logAsyncInPost + "act"},
@@ -1047,11 +1047,11 @@ func eachCause() []cause {
 		}},
 		// Today each action ends "loading", also while the work still runs.
 		{rule: "m7 r2", name: "action during an Async", over: "socket", before: load("async", "error"), do: onSocket(action("submit")), want: effects{
-			page:   changesInPhaseB(firstValues, generalError("no result")),
-			errors: changesInPhaseB("", "_general: no result"),
+			page:   generalError("no result"),
+			errors: "_general: no result",
 			this: []string{
 				changesInPhaseB(`reply to "submit" (n=7): loading=false`, `reply to "submit" (n=7):`),
-				changesInPhaseB("push (n=5):", "push (n=5): loading=false general=no result"),
+				changesInPhaseB("push (n=5): general=no result", "push (n=5): loading=false general=no result"),
 			},
 			log: []string{"WARN Async apply failed error=no result"},
 		}},
@@ -1512,13 +1512,13 @@ func eachCause() []cause {
 			log:    []string{"WARN Upload action failed action=upload_broken_complete error=photo: no photo"},
 		}},
 
-		// A push. The errors of the page go away today, also if the page gets no
-		// message, and then the next update removes them.
+		// A push. The errors of the page stay, because a different tab does not correct
+		// the text of this user.
 		{rule: "r6", name: "push by Publish", over: "socket", before: showErrors, do: published("act"), want: effects{
 			ran:    []string{"Act", "form schema"},
-			page:   changesInPhaseB("count=1 stored=1 synced=1 text=acted event loading=false", "count=1 stored=1 synced=1 text=acted event loading=false"+shownErrors),
-			errors: changesInPhaseB("", errorList),
-			this:   []string{changesInPhaseB("push: count=1 stored=1 synced=1 text=acted name= photo=", "push: count=1 stored=1 synced=1 text=acted"), "push: text=acted event"},
+			page:   "count=1 stored=1 synced=1 text=acted event loading=false" + shownErrors,
+			errors: errorList,
+			this:   []string{"push: count=1 stored=1 synced=1 text=acted", "push: text=acted event"},
 			saved:  []string{"stored=1 synced=1", "stored=1 synced=1"},
 			log:    []string{logPublishInPush + "act", logAsyncInPush + "act"},
 		}},
@@ -1528,27 +1528,27 @@ func eachCause() []cause {
 			}
 		}, want: effects{
 			ran:    []string{"Act", "form schema"},
-			page:   changesInPhaseB("count=1 stored=1 synced=1 text=acted event loading=false", "count=1 stored=1 synced=1 text=acted event loading=false"+shownErrors),
-			errors: changesInPhaseB("", errorList),
-			this:   []string{changesInPhaseB("push: count=1 stored=1 synced=1 text=acted name= photo=", "push: count=1 stored=1 synced=1 text=acted"), "push: text=acted event"},
+			page:   "count=1 stored=1 synced=1 text=acted event loading=false" + shownErrors,
+			errors: errorList,
+			this:   []string{"push: count=1 stored=1 synced=1 text=acted", "push: text=acted event"},
 			other:  []string{"push: count=1 stored=1 synced=1 text=acted", "push: text=acted event"},
 			saved:  []string{"stored=1 synced=1", "stored=1 synced=1", "stored=1 synced=1", "stored=1 synced=1"},
 			log:    []string{logPublishInPush + "act", logPublishInPush + "act", logAsyncInPush + "act", logAsyncInPush + "act"},
 		}},
 		{rule: "r2", name: "push without a method", over: "socket", before: showErrors, do: published("nosuch"), want: effects{
-			page:   changesInPhaseB(firstValues, firstValues+shownErrors),
-			errors: changesInPhaseB("", errorList),
+			page:   firstValues + shownErrors,
+			errors: errorList,
 		}},
 		{rule: "r5", name: "push with an error", over: "socket", before: showErrors, do: published("break"), want: effects{
 			ran:    []string{"Break", "form schema"},
-			page:   changesInPhaseB(firstValues, firstValues+shownErrors) + " flash=try again",
-			errors: changesInPhaseB("", errorList),
+			page:   firstValues + shownErrors + " flash=try again",
+			errors: errorList,
 			log:    []string{"WARN Dispatched action failed action=break error=photo: no photo"},
 		}},
 		{rule: "r5", name: "push with a panic", over: "socket", before: showErrors, do: published("boom"), want: effects{
 			ran:    []string{"Boom"},
-			page:   changesInPhaseB(firstValues, firstValues+shownErrors),
-			errors: changesInPhaseB("", errorList),
+			page:   firstValues + shownErrors,
+			errors: errorList,
 			this:   nil,
 			log:    []string{logPanic + "boom"},
 		}},
@@ -1570,15 +1570,15 @@ func eachCause() []cause {
 			log:    []string{logResultAsync, logResultPublish},
 		}},
 		{rule: "r5", name: "Async result with an error", over: "socket", before: loading("async", "error"), do: nothingMore, want: effects{
-			page:   changesInPhaseB(firstValues+shownErrors, firstValues+shownErrors+" general=no result"),
-			errors: changesInPhaseB(errorList, "_general: no result, "+errorList),
-			this:   []string{changesInPhaseB("push (n=5):", "push (n=5): loading=false general=no result")},
+			page:   firstValues + shownErrors + " general=no result",
+			errors: "_general: no result, " + errorList,
+			this:   []string{changesInPhaseB("push (n=5): general=no result", "push (n=5): loading=false general=no result")},
 			log:    []string{"WARN Async apply failed error=no result"},
 		}},
 		{rule: "r5", name: "Async result with a panic", over: "socket", before: loading("async", "panic"), do: nothingMore, want: effects{
-			page:   changesInPhaseB(firstValues+shownErrors, firstValues+shownErrors+" general="+panicText),
-			errors: changesInPhaseB(errorList, "_general: "+panicText+", "+errorList),
-			this:   []string{changesInPhaseB("push (n=5):", "push (n=5): loading=false general="+panicText)},
+			page:   firstValues + shownErrors + " general=" + panicText,
+			errors: "_general: " + panicText + ", " + errorList,
+			this:   []string{changesInPhaseB("push (n=5): general="+panicText, "push (n=5): loading=false general="+panicText)},
 			log:    []string{logPanic + "Async"},
 		}},
 		// The page shows the error that the method gets.
@@ -1619,7 +1619,7 @@ func eachCause() []cause {
 		}},
 
 		// Causes that run Mount and no method. Only the link clears the errors of the
-		// page. Today a remount and a tab sync do it too.
+		// page.
 		{rule: "m6 r6", name: "link", over: "socket", before: showErrors, do: mounts("everything", onSocket(action(actionNavigate))), want: effects{
 			ran:   []string{"Mount reconnect", "form schema"},
 			page:  "count=1 stored=1 synced=1 text=mounted event loading=false",
@@ -1641,30 +1641,30 @@ func eachCause() []cause {
 		}},
 		{rule: "r6", name: "remount", over: "socket", before: showErrors, do: mounts("everything", remount), want: effects{
 			ran:    []string{"Mount reconnect", "form schema"},
-			page:   changesInPhaseB("count=1 stored=1 synced=1 text=mounted event loading=false", "count=1 stored=1 synced=1 text=mounted event loading=false"+shownErrors),
-			errors: changesInPhaseB("", errorList),
-			this:   []string{changesInPhaseB("push: count=1 stored=1 synced=1 text=mounted name= photo=", "push: count=1 stored=1 synced=1 text=mounted"), "push: text=mounted event"},
+			page:   "count=1 stored=1 synced=1 text=mounted event loading=false" + shownErrors,
+			errors: errorList,
+			this:   []string{"push: count=1 stored=1 synced=1 text=mounted", "push: text=mounted event"},
 			saved:  []string{"stored=1 synced=1", "stored=1 synced=1"},
 			log:    []string{logPublishInPush + "__remount__", logAsyncInMount + "Remount"},
 		}},
 		{rule: "r5", name: "remount with an error in Mount", over: "socket", before: showErrors, do: mounts("error", remount), want: effects{
 			ran:    []string{"Mount reconnect"},
-			page:   changesInPhaseB(firstValues, firstValues+shownErrors),
-			errors: changesInPhaseB("", errorList),
+			page:   firstValues + shownErrors,
+			errors: errorList,
 			log:    []string{"WARN Dispatched action failed action=__remount__ error=photo: Mount failed"},
 		}},
 		{rule: "r5", name: "tab sync with a panic of the store", over: "socket", before: showErrors, do: brokenStore("Get", func(b *causeBrowser) { b.send("other", action("sync")) }), want: effects{
-			page:   changesInPhaseB(firstValues, firstValues+shownErrors),
-			errors: changesInPhaseB("", errorList),
+			page:   firstValues + shownErrors,
+			errors: errorList,
 			other:  []string{`reply to "sync" (n=7): synced=1`},
 			saved:  []string{"stored=0 synced=1"},
 			log:    []string{logPanic + "SessionStore.Get"},
 		}},
 		{rule: "r6", name: "tab sync", over: "socket", before: showErrors, do: mounts("everything", func(b *causeBrowser) { b.send("other", action("sync")) }), want: effects{
 			ran:    []string{"Mount reconnect", "form schema"},
-			page:   changesInPhaseB("count=1 stored=1 synced=2 text=mounted event loading=false", "count=1 stored=1 synced=2 text=mounted event loading=false"+shownErrors),
-			errors: changesInPhaseB("", errorList),
-			this:   []string{changesInPhaseB("push: count=1 stored=1 synced=2 text=mounted name= photo=", "push: count=1 stored=1 synced=2 text=mounted"), "push: text=mounted event"},
+			page:   "count=1 stored=1 synced=2 text=mounted event loading=false" + shownErrors,
+			errors: errorList,
+			this:   []string{"push: count=1 stored=1 synced=2 text=mounted", "push: text=mounted event"},
 			other:  []string{`reply to "sync" (n=7): synced=1`},
 			saved:  []string{"stored=0 synced=1", "stored=1 synced=2", "stored=1 synced=2"},
 			log:    []string{logPublishInPush + "__sync__", logAsyncInMount + "Sync"},

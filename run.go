@@ -73,13 +73,13 @@ var causes = [...]causeRules{
 		publish: true, tabSync: true, streams: true, unsent: replyUnsent},
 	causeUpload: {name: "end of an upload", guard: true, clears: clearsOwn, topicCheck: true, reply: true, errorShown: true,
 		publish: true, tabSync: true, async: true, streams: true, failed: "Upload action failed", unsent: logLine{slog.LevelWarn, "Failed to send tree update after upload"}},
-	causePush: {name: "push", clears: clearsAll, schema: true,
+	causePush: {name: "push", schema: true,
 		streams: true, failed: "Dispatched action failed", unsent: pushUnsent},
-	causeRemount: {name: "Remount", mounts: true, clears: clearsAll, schema: true, topicCheck: true,
+	causeRemount: {name: "Remount", mounts: true, schema: true, topicCheck: true,
 		streams: true, failed: "Dispatched action failed", unsent: pushUnsent},
-	causeSync: {name: "Sync", mounts: true, clears: clearsAll, schema: true, topicCheck: true,
+	causeSync: {name: "Sync", mounts: true, schema: true, topicCheck: true,
 		streams: true, failed: "Dispatched action failed", unsent: pushUnsent},
-	causeAsync: {name: "Async",
+	causeAsync: {name: "Async", errorShown: true,
 		tabSync: true, failed: "Async apply failed", unsent: logLine{slog.LevelWarn, "sendUpdate failed during Async completion"}},
 	causeStream: {name: "Stream",
 		tabSync: true, failed: "Stream apply failed", unsent: logLine{slog.LevelWarn, "sendUpdate failed during Stream completion"}},
@@ -319,7 +319,11 @@ func (p *livePage) fail(t *turn, res *outcome) {
 		slog.Warn(does.failed, t.attrs(slog.String("group_id", p.groupID), slog.Any("error", res.err))...)
 	}
 	if does.errorShown {
-		errs := actionErrors(res.err)
+		err := res.err
+		if m := findFieldErrorMap(err); len(m) > 0 {
+			err = m
+		}
+		errs := actionErrors(err)
 		for field, text := range t.errs {
 			if _, ok := errs[field]; !ok {
 				errs[field] = text
@@ -327,8 +331,7 @@ func (p *livePage) fail(t *turn, res *outcome) {
 		}
 		res.errs = errs
 	} else {
-		// The result of an Async also ends "Loading" with an error.
-		res.silent = t.cause != causeAsync
+		res.silent = true
 	}
 }
 
