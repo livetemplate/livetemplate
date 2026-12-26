@@ -9,27 +9,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
-- **A browser cannot remove or write a folder outside the upload folder.** The name of the folder for temporary files came from the session cookie, and a browser without a sign-in can change it. Now the name of the folder is a hash of the session ID.
-  - With a changed cookie, a browser could make core remove any folder that the app can write to. This affects each app with an upload field in Volume mode, which is the default, also if the field has `Dir`.
+Update soon if your app takes uploads. The first point is the most serious one, because a visitor without a sign-in can remove folders of the server.
+
+- **A browser cannot remove or write a folder outside the upload folder.** The name of the folder for temporary files came from the session cookie, and a browser without a sign-in can change it. Now the name of the folder is random. Affected: v0.3.1 to v0.39.12.
+  - With a changed cookie, a browser could make core remove any folder that the app can write to. This affects each app with an upload field in Volume mode, which is the default, also if the field has `Dir`. An app with `WithWebSocketDisabled` is safe from this.
   - Core could also write an uploaded file into a different folder. This affects apps with an upload field in Volume, Direct or Preview mode. An app whose fields are all Proxied or have `Dir` is safe from this.
-  - Core does not remove folders with the old names below `.uploads/.tmp`. Remove them when no server with the old version runs.
-- **The text fields of a form cannot fill the memory of the server.** If an app has a Proxied upload field or a field with `Dir`, core read all text fields of a form without a limit for their sum. Now core refuses such a form with the status 413 if its text fields have more than 42 MB together. As before, core reads only the first 1 MB of each field there, so a longer field counts as 1 MB. Other forms with files already have the limit of 42 MB from `net/http`.
-- **A large form leaves no file in the temporary folder of the system.** If the files of a form have more than 32 MB, `net/http` writes a file `multipart-*` into this folder. Nobody removed it if a router or middleware gave core a copy of the request. So a visitor could fill the disk of the server.
-  - This affects apps behind `http.StripPrefix`, `http.MaxBytesHandler`, `http.TimeoutHandler`, or a router that calls `r.WithContext`, such as chi. It also affects an app without an upload field.
+- **A form post leaves no file below `.uploads/.tmp`.** Core wrote the files of a form there and removed them only when a WebSocket of the same session closed. In an app without a field in Volume mode, core never removed them. So a visitor could fill the disk of the server, also with an action that your app does not have. Affected: v0.3.1 to v0.39.12, in apps with a field in Volume mode without `Dir`, or in Direct or Preview mode.
+  - Now core removes these files at the end of the request. **If your app uses `TempPath` later, for example in a goroutine or in a later action, you must change it.** Move the file in the action that gets it, or set `Dir`.
+  - A file that came over the WebSocket still stays until its connection closes. A tab that closes no longer removes the file of a form post that still runs.
+  - A file in a field with `Dir` still stays until your app removes it, also if no action of your app runs. Now core removes it only if core refuses the form, for example because your action guard does.
+  - Old files below `.uploads/.tmp` stay after the update. Remove them when no server with the old version runs.
+- **A form cannot fill the memory of the server.** If an app has a Proxied upload field or a field with `Dir`, core read all text fields and file names of a form without a limit for their sum. Now core refuses such a form with the status 413 if they have more than 42 MB together. Affected: v0.12.0 to v0.39.12.
+  - As before, core reads only the first 1 MB of each text field there, so a longer field counts as 1 MB. Other forms with files already have this limit from `net/http`.
+- **A large form leaves no file in the temporary folder of the system.** If the files of a form have more than 32 MB, `net/http` writes a file `multipart-*` into this folder. Nobody removed it if a router or middleware gave core a copy of the request, or if an action panicked. So a visitor could fill the disk of the server. Affected: v0.3.1 to v0.39.12.
+  - This affects apps behind `http.StripPrefix`, `http.MaxBytesHandler`, `http.TimeoutHandler`, or a router that calls `r.WithContext`, such as chi. It affects each other app if a visitor can make an action panic. An app without an upload field is affected too.
   - Now core removes the file at the end of the request. If your middleware reads the form before core, it must call `r.MultipartForm.RemoveAll()` itself.
-  - This does not change the files that core writes below `.uploads/.tmp` for a form post. Core removes them only in an app with a field in Volume mode, when a WebSocket of the same session closes. Otherwise they stay until your app removes them.
-- **A browser cannot give your app an address of its own as a Direct upload.** At the end of an upload without a WebSocket, core took any address from the browser as `ExternalRef`. An app that opens this address on its server could read an internal page for an attacker.
+- **A browser cannot give your app an address of its own as a Direct upload.** At the end of an upload without a WebSocket, core took any address from the browser as `ExternalRef`. An app that opens this address on its server could read an internal page for an attacker. Affected: v0.14.0 to v0.39.12.
   - This affects each app with an upload field, in each mode, also if its pages use a WebSocket. The app is at risk if a completion action opens or shows `ExternalRef`.
   - Now core takes only an address that it gave to this session, on this page, for this field and file name. The address is good for 24 hours. For any other address, the field gets an error. The client does not change.
   - A page is the path of its URL. If the user goes to a different path during an upload without a WebSocket, core refuses the file at its end.
   - Core also refuses the file if the session changes during the upload, for example at a sign-in. The same happens if the browser keeps no cookies.
-  - Core keeps these addresses in the `SessionStore`, also in an app without `lvt:"persist"` fields. Their keys begin with `lvt-direct-uploads:`. `Shutdown` waits for these writes, up to 30 seconds and not longer than its context.
+  - Core keeps these addresses in the `SessionStore`, also in an app without `lvt:"persist"` fields. Their keys begin with `lvt-direct-uploads:`. `Shutdown` waits for these writes, but not longer than its context.
   - If you run several servers, they must share one store, or each session must stay on one server.
-  - A `SessionStore` of your own must return `[]byte` values unchanged. If it does not, core refuses a Direct upload without a WebSocket.
+  - A `SessionStore` of your own must take these keys and return `[]byte` values unchanged. If it does not, core refuses a Direct upload without a WebSocket.
+  - In the memory, one address takes about 370 bytes for up to 24 hours, and a browser without a cookie gets a new session for each start. If each visitor can start an upload, set `MaxEntries`.
   - A session has room for 1,000 addresses. Without a WebSocket, one choice can have at most 1,000 files, also if `MaxEntries` is not set.
   - The completion action gets the file type from the start of the upload. Core refuses a Direct upload with a file type of more than 255 characters.
   - If a Direct upload without a WebSocket runs while you update core, the user must upload the file again.
-- **`WithActionGuard` also checks the start of an upload without a WebSocket.** Before, core answered such a start on a page whose guard refuses everything. For a Direct upload, this answer has a signed address that can write to your storage.
+- **`WithActionGuard` also checks the start of an upload without a WebSocket.** Before, core answered such a start on a page whose guard refuses everything. For a Direct upload, this answer has a signed address that can write to your storage. Affected: v0.37.0 to v0.39.12.
   - This affects each app with `WithActionGuard` and an upload field.
   - The guard now sees the action `upload_start` over HTTP, as over a WebSocket. If your guard allows actions by name, allow `upload_start` for the visitors who can upload.
 
