@@ -6,7 +6,7 @@ A push is an update that no action of this browser caused. The row path is the c
 
 ## State
 
-Done: the audit, with trials in copies of core and the client, a second agent that tried to refute the results, and a review of the rule for edits (2026-12-25). The owner answered the seven questions and approved the plan on 2026-12-25. Phases A and C are done (2026-12-25). The audit of Phase B is done, and a second agent attacked it (2026-12-25). It changed decisions 5, 6, 11 to 13 and 15 to 19, and the contract. The owner answered the two new questions with the recommended options (2026-12-25, decisions 11 and 17). Next: the code of Phase B, first the rule without a page.
+Done: the audit, with trials in copies of core and the client, a second agent that tried to refute the results, and a review of the rule for edits (2026-12-25). The owner answered the seven questions and approved the plan on 2026-12-25. Phases A and C are done (2026-12-25). The audit of Phase B is done, and a second agent attacked it (2026-12-25). It changed decisions 5, 6, 11 to 13 and 15 to 19, and the contract. The owner answered the two new questions with the recommended options (2026-12-25, decisions 11 and 17). The first step of Phase B is done in core, client and lvt: `ctx.ResetField`, a form that waits for its own reply, and the rule without a page. Phase D is built, attacked by two agents and repaired (2026-12-26). It changed decisions 17, 22, 25 and 32, and added decisions 37 to 39. Its open criteria are the speed, the count against M4a and `/simplify`. Next: the rule of Phase B gets connected to the fields of the page, and Phase E starts beside it.
 
 | Phase | What | Repos | Lines | Waits for | Status |
 |---|---|---|---|---|---|
@@ -80,6 +80,8 @@ The trial patches are in the owner's cache folder `livetemplate-m4b`, outside th
     - A date or a time that the user typed only in part is an edit, although the browser sends no event for it (`validity.badInput`). While it has the focus, the client does not write its value, `min`, `max` or `step`, and does not save it
       - because: in Chrome, a write of `min` or of the same empty value removes the part that the user typed
     - The answer to an automatic save (`Change()` or `lvt-on:input`) does not write in the field with the focus. The client keeps the value back, and writes it when the field loses the focus, if the user typed nothing new. **Owner, question 8.** It changes row 6 of the table
+      - If the server refuses an automatic save, the text of the user stays, also when the field loses the focus. The error shows beside it, and `ctx.ResetField` is the way for an app that wants its own value back
+        - because: after an error, core keeps the old data. So the reply has only the old text, and to show it removes the text that the user must correct
       - An automatic save counts only for the text that it sent, and never as a later action for a different field. Otherwise the user types in B, its save starts, and the answer replaces the unsent text in A
       - because: an app can clean the text during the typing. The user types `John `, waits, and types `Smith`. The result is `JohnSmith`
       - The answer to a click or a submit writes at once, and `ctx.ResetField` too
@@ -112,7 +114,7 @@ The trial patches are in the owner's cache folder `livetemplate-m4b`, outside th
     - The client gives the focus back only if the update took it away and nothing else has it. **Owner, question 9.**
       - because: today it also takes the focus from a button or an editor. In Chrome, the next letters of the user then went into a different field
     - If a form locks its `<fieldset>`, the field that had the focus gets it back after the reply
-    - In `dom/focus-manager.ts`, the rule that skips a field and the search by index go. The rest goes in Phase D
+    - In `dom/focus-manager.ts`, the rule that skips a field and the search by index go
 18. Only the reply to the submit itself opens and resets the form. The reset leaves the edits that came after the submit: text, ticks and files.
     - because: today all three go away, and the reply to a different action also empties the form
     - The number of the reply finds the action first. A message that a page script sends in place of the message of the form belongs to the form, also with a different name. If the page sends nothing, the form opens at the next reply to an action and keeps its text. `updateDOM(element, tree, meta)` still opens it too
@@ -132,9 +134,11 @@ The trial patches are in the owner's cache folder `livetemplate-m4b`, outside th
 **The comparison and the pairing (Phase D)**
 
 22. Our own code compares the page with the new HTML, in place of the library `morphdom`. The row path stays in this phase, and its `morphByKey` calls the new code. So `morphdom` goes in this phase.
-    - alternative: keep `morphdom` | because: it reads each element, also in rows that did not change, and it pairs elements only by position or key. The trial has 560 lines for this, and the npm bundle gets 12 kB smaller
+    - alternative: keep `morphdom` | because: it reads each element, also in rows that did not change, and it pairs elements only by position or key. The trial has 560 lines for this
+    - The bundle gets larger, and not 12 kB smaller as the first plan said: 58.0 kB compressed, and 46.3 kB before this phase. The row path is still in it and goes in Phase E
     - alternative: one phase together with E | because: the two together are 1,250 new and 2,180 old lines, which is hard to review. With only this part, 1,629 of 1,630 tests of the client pass
-    - Rule `z8` goes too, because it is about `morphdom`
+    - Rule `z8` stays with a new meaning: the client compares the full page a second time. It does this if the browser dropped a mark or a row, or if an error stopped the first change. Phase E changes its text in `stages.json`
+    - Rule `z6` also covers a new case: the elements beside the rows can be other ones. The client then compares the full page after it changed the rows
 23. Render marks only the places of the template whose shape changed. Patch pairs elements without a key by these places. It comes in the same step as decision 22.
     - A mark is never in a tag. If a branch of the template ends in a tag, for example `{{if .A}}<a href="/x"{{else}}<a{{end}} class="c">`, the place has no mark. The trial had marks there, and broke the page. A search in 3,285 files of the apps found no such branch
     - because: without the pairing, a test that passes today fails: text that the user typed goes to a different list
@@ -144,6 +148,7 @@ The trial patches are in the owner's cache folder `livetemplate-m4b`, outside th
     - because: handcar's editor reads all rows, and a mark would look like a conflict to it
 25. A new row takes the element of a removed row only if the list has keys from the content (`_k`).
     - alternative: also in lists with `data-key` | because: the text that the user typed in the removed row then shows in the new row
+    - A new row in a list with `data-key` is always a new element. A row without a key can still get the typed text of a removed row
 26. Patch looks for the row with the focus one time, and not for each row.
     - because: a sort of 10,000 rows took 4.1 s in the trial, and 0.2 s with this change
 
@@ -160,11 +165,25 @@ The trial patches are in the owner's cache folder `livetemplate-m4b`, outside th
 31. If a page script moved rows, Patch finds them and puts them back in the sequence of the server, without a comparison of the full page.
     - because: an update after a drag took 59 ms with 1,000 rows, 21 ms today and 11 ms with this change
 32. The row path goes: `state/range-dom-applier.ts`, `state/frame-morph.ts`, `state/row-space.ts` and `utils/repeated-keys.ts`. This comes after Phase B, because only the row path updates a list in an open popover today.
-    - alternative: keep it for lists with a key | because: the client then has two ways to do the same work, and the new one is faster in all nine operations
+    - alternative: keep it for lists with a key | because: the client then has two ways to do the same work
+    - The trial with the final code of Phase D is not faster in each operation. The audit of Phase E starts with [the slower ones](#phase-e-render-skips-equal-rows-and-the-row-path-goes)
+    - Its helpers go too: `changeRows`, `planMorph`, the placeholders in `UpdateResult`, and `html`, `rowIds` and `noteRowIds` in `state/tree-renderer.ts`. The rules `z4` to `z7` lose their code
 33. The list of the server wins over rows that a page script added, except in an element that refuses the update with `lvt-guard` or that has `lvt-ignore` on its parent. **Owner, question 6.**
     - alternative: keep such rows | because: Patch must then find and protect them, and only handcar's editor adds rows. It already uses `lvt-guard`
 34. A change that a page script made in a row stays until the server changes this row.
     - alternative: put it back at each update | because: a change beside many rows is fast only if nobody reads these rows. Today it already stays when a different row changes
+
+**The sequence of updates, and errors (Phase D)**
+
+37. If a script starts an update while another one changes the page, the new one waits. It runs after the first one, its `lvt:updated` and its reply, also if the first one fails. All updates run in the sequence in which they came (`state/turns.ts`).
+    - alternative: run it at once, as `morphdom` did | because: Patch works by a plan, and the plan is wrong if the page changes in the middle. The code before this phase gave wrong pages in this case
+    - After 100 updates that each started the next one, the browser gets its turn. Otherwise an app with this error blocks the tab
+    - `updateDOM` returns at once for an update that waits. Its result has no rules, and `ok` says nothing
+38. If an error stops a change, the client compares the full page at once, in the same update. If this fails too, the old tree stays, and each later update compares the full page until one succeeds.
+    - alternative: only ask core for the full page | because: in a random test with errors, the page then stayed wrong more often than before this phase
+39. An element that did not take its last update gets it with the first update after the reason ends. This is so for a field with the focus, an open popover and a guard. An equal message is enough.
+    - because: before, the element stayed old until the server changed it again
+    - While only the focus or an open popover is the reason, an equal message does no work. For a guard, the client asks the page again
 
 **The tool (Phase F)**
 
@@ -252,7 +271,7 @@ Each phase starts with its audit, and changes this plan before the code.
 - [ ] `TestResetField` in Go: a reply, an error, a later result, a push, an upload and HTTP have the names. The first tree, a link, `Remount`, tab sync, `Mount` and `OnConnect` have none. In the client: two fields with one name, an unknown name and an empty name.
 - [ ] Text composition in Chrome: a push changes nothing during the composition, and the composed text stays. Also a word in three steps with an answer in the middle.
 - [ ] The caret: 19 named cases and 20,000 random pairs.
-- [ ] After a submit, new text, a new tick and a new file stay when the reply arrives. No update empties a file input, and a successful submit does. The code for this comes from M5a Phase D as one commit. M4b does not take the rest of M5a.
+- [ ] After a submit, new text and a new tick stay when the reply arrives. A file input keeps the rules of M5a: an update that changes the input empties it, and a successful submit too. [M5f](m5.md#m5f-files-over-http) decides which file belongs to which record. The code for file inputs comes from M5a as one commit.
 - [ ] The tests that have the old rule change, and the commit message names them. The signature of `send` stays, so the tests of `event-delegation` do not change.
 
 ### Phase C: scan only the added elements
@@ -287,11 +306,34 @@ Each phase starts with its audit, and changes this plan before the code.
 - [ ] `git grep morphdom` in the client finds nothing in the source, `package.json`, `README.md` and `scripts/`.
 - [ ] The browser tests of lvt and docs pass.
 
+**Learned**
+
+- A form gives its fields as its properties. When a script reads any property of a form, Chrome keeps a list of the fields and looks at it at each later change. This was the cause of the slow sort in Phase C. So code that can get a form uses `utils/read-node.ts`.
+- When a list became empty, Chrome needed 11.6 s for 10,000 rows, in both clients. It now needs 0.15 s. The parser makes a `<tbody>` for rows in a `<table>`, and it stayed when the last row went. It now goes too.
+- Rows that the parser drops, such as `<tr>` in a `<div>`, stopped each update of the page. `isEqualNode` does not compare the content of a `<template>`, so that content stayed old.
+- What the client notes about the page must be collected one time for each update, and not for each row. Otherwise the time grows with the square of the rows.
+- Two cases are slower than before this phase, and Phase E does not repair them. They are 1,000 lists in rows that each get a row (145 ms, before 96), and 500 `{{if}}` side by side that all change (12 ms, before 10).
+
 ### Phase E: Render skips equal rows, and the row path goes
+
+**Audit first**
+
+In the trial with the final code of Phase D, these operations are slower than before Phase D. The number says how many times longer they take.
+
+| Operation | Trial |
+|---|---|
+| 10,000 rows: one changes, one moves | 1.19, 1.36 |
+| 1,000 rows: one moves, one goes | 1.28, 1.12 |
+| 50 messages of raw HTML in a list | 1.63 |
+| 1,000 lists in rows, all change | 1.90 |
+| 10,000 rows, a guard refuses one, and an equal message comes | 5.7 (Phase D without the trial: 67) |
 
 **Acceptance**
 
 - [ ] `/simplify` on the diff.
+- [ ] A `<select>` in which all options change their sequence keeps them, also if rows with the same keys change beside it. This is a fault of M4b that a count of the rules found on 2026-12-26.
+- [ ] Two rows with the same `data-key` in one parent, with a field in the second one: the field stays.
+- [ ] `stages.json` has the new meaning of `z8`, and no rule without code.
 - [ ] A row with a focused field, with an open popover and with a guard gets its new content when the reason ends.
 - [ ] A new row in a list in an open popover shows at once.
 - [ ] 360 pages with rows without an end tag are correct.
@@ -344,6 +386,9 @@ Each phase starts with its audit, and changes this plan before the code.
 - A refused tick or choice stays if the element has `lvt-on:change` and not `lvt-on:click`. The docs say it.
 - If each row is two elements, such as `<dt>` and `<dd>`, elements without a key can still be made again. The trial lost 477 of 74,322, and today's client loses 5,260.
 - A page script that sets a value without an `input` event is not visible to the rule.
+- A custom element that changes its own HTML loses this change at an update of the element. It needs `lvt-ignore`. Before Phase D, the client made such an element again in some cases, and this hid the fault.
+- Raw HTML with a `<table>` that is not closed can have its spaces at a different place. In a random test, 3 of 3,000 such pages were wrong only with the new code.
+- A page that enforces Trusted Types without a policy cannot update, as with the released client.
 - `contenteditable` is not in the rule, and each update beside such an element removes the typed text, as today. A small addition repairs this. But if a page script saves the text itself, the client does not know it, and no push shows any more. M5e decides this case.
 - The user has unsent text and clicks a button that has nothing to do with it. If the answer also has a change of another person for this field, the change replaces the text. The client cannot know which part comes from the action.
 - One form shows a different record after a link or a push. The unsent text then stays in the form, and the next save writes it to the wrong record. With `data-key` on the form it goes. The docs say it.
