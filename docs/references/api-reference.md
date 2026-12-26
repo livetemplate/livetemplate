@@ -305,6 +305,8 @@ Without a tick, the list is empty, and it can be `nil`. Check it with `len`.
 
 `Bind` reads `false` as a checkbox without a tick. So `false` gives an empty text, 0, an empty list or a nil pointer. A `*bool` points to false.
 
+A checkbox can also have the id of a row as its value. If the Go type of the id has `UnmarshalText`, such as most types for a UUID, a box without a tick leaves the field as it is. A pointer to such a type is nil.
+
 ### HTTP Operations
 
 These methods work in an action that arrived as an HTTP post and in `Mount` on a page load (`ctx.IsInitialMount()`). Elsewhere, as on the WebSocket, they return `ErrNoHTTPContext`.

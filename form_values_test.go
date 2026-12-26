@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -146,6 +147,20 @@ type valuesForm struct {
 	B bool
 	L []string
 	N []int
+	D formDay
+	E []formDay
+	P *formDay
+}
+
+// formDay reads its own text, as the type of an id can do.
+type formDay uint8
+
+func (d *formDay) UnmarshalText(b []byte) error {
+	*d = formDay(1 + slices.Index([]string{"open", "shut"}, string(b)))
+	if *d == 0 {
+		return fmt.Errorf("unknown day %q", b)
+	}
+	return nil
 }
 
 // valuesController binds each action to a valuesForm.
@@ -193,6 +208,7 @@ func TestFormValues(t *testing.T) {
 		return errors.Join(form.Close(), post(form.FormDataContentType(), body.String()))
 	}
 
+	day := formDay(1)
 	for _, tc := range []struct {
 		name   string
 		sent   any      // by the client
@@ -205,11 +221,12 @@ func TestFormValues(t *testing.T) {
 		{"a number", "1e1", []string{"1e1"}, "SIFN", valuesForm{S: "1e1", I: 10, F: 10, N: []int{10}}},
 		{"a date", "2026-12-26", []string{"2026-12-26"}, "S", valuesForm{S: "2026-12-26"}},
 		{"a checkbox, ticked", true, []string{"on"}, "B", valuesForm{B: true}},
-		{"a checkbox, not ticked", false, nil, "SIFBLN", valuesForm{}},
+		{"a checkbox, not ticked", false, nil, "SIFBLNDEP", valuesForm{}},
 		{"a checkbox with a value", "gold", []string{"gold"}, "SBL", valuesForm{S: "gold", B: true, L: []string{"gold"}}},
 		{"a checkbox with a number", "61977923", []string{"61977923"}, "SIFBLN",
-			valuesForm{"61977923", 61977923, 61977923, true, []string{"61977923"}, []int{61977923}}},
+			valuesForm{S: "61977923", I: 61977923, F: 61977923, B: true, L: []string{"61977923"}, N: []int{61977923}}},
 		{"a checkbox with 0", "0", []string{"0"}, "SIFBLN", valuesForm{S: "0", L: []string{"0"}, N: []int{0}}},
+		{"a checkbox with a type of its own", "open", []string{"open"}, "DEP", valuesForm{D: day, E: []formDay{day}, P: &day}},
 		{"checkboxes, all ticked", []string{"1", "2"}, []string{"1", "2"}, "LN", valuesForm{L: []string{"1", "2"}, N: []int{1, 2}}},
 		{"checkboxes, one ticked", []string{"2"}, []string{"2"}, "LN", valuesForm{L: []string{"2"}, N: []int{2}}},
 		{"a select with an empty choice", []string{""}, []string{""}, "L", valuesForm{L: []string{""}}},

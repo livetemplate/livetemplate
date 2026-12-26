@@ -191,13 +191,14 @@ func NewActionData(data map[string]interface{}) *ActionData {
 //   - An empty string into a number field counts as absent: the field keeps its
 //     value, and a pointer stays nil.
 //   - A string into a list gives a list of one, because a plain form sends one tick
-//     of several checkboxes as one string. A []byte still reads base64.
+//     of several checkboxes as one string. This is for a field or a map entry, and
+//     not for a list inside a list. A []byte still reads base64.
 //   - false into a string, a number or a list gives the zero value. The client
 //     sends it for a checkbox without a tick, and a plain form sends nothing.
 //
 // A value that fits none of these is left for the decoder to reject. A field
 // whose type implements json.Unmarshaler or encoding.TextUnmarshaler receives
-// the value as sent.
+// the value as sent. Only false counts as absent for a type without UnmarshalJSON.
 func (a *ActionData) Bind(v interface{}) error {
 	var data interface{} = a.raw
 	if t := reflect.TypeOf(v); t != nil {
