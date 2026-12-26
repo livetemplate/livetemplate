@@ -1,0 +1,94 @@
+{
+  "name": "elements-in-a-select",
+  "template": "<select>{{range .A}}<option>{{.}}</option>{{end}}</select><p>{{len .A}}</p>",
+  "steps": [
+    {
+      "state": {
+        "A": [
+          "a",
+          "\u003cb\u003eb\u003c/b\u003e",
+          "\u003cdiv\u003ec\u003c/div\u003e",
+          "d"
+        ]
+      },
+      "message": "{\"tree\":{\"0\":{\"d\":[{\"0\":\"a\",\"_k\":\"b5194657e902\"},{\"0\":\"\\u003cb\\u003eb\\u003c/b\\u003e\",\"_k\":\"e9a632e8ed1b\"},{\"0\":\"\\u003cdiv\\u003ec\\u003c/div\\u003e\",\"_k\":\"f7ba4c08ff2f\"},{\"0\":\"d\",\"_k\":\"b50ed857e8f9\"}],\"m\":{\"idKey\":\"_k\"},\"s\":[\"\\u003coption\\u003e\",\"\\u003c/option\\u003e\"]},\"1\":\"4\",\"s\":[\"\\u003cselect\\u003e\",\"\\u003c/select\\u003e\\u003cp\\u003e\",\"\\u003c/p\\u003e\"]},\"meta\":{\"success\":true,\"errors\":{},\"capabilities\":[\"progressive_enhancement\"]},\"wire\":4}",
+      "html": "<select><option>a</option><option><b>b</b></option><option><div>c</div></option><option>d</option></select><p>4</p>"
+    },
+    {
+      "state": {
+        "A": [
+          "a",
+          "\u003cb\u003eb\u003c/b\u003e",
+          "\u003cdiv\u003ec\u003c/div\u003e",
+          "\u003csvg\u003e\u003cg/\u003e\u003c/svg\u003e",
+          "d"
+        ]
+      },
+      "message": "{\"tree\":{\"0\":[[\"i\",\"f7ba4c08ff2f\",{\"0\":\"\\u003csvg\\u003e\\u003cg/\\u003e\\u003c/svg\\u003e\",\"_k\":\"cc95a1a4c635\"}]],\"1\":\"5\"},\"meta\":{\"success\":true,\"errors\":{},\"action\":\"next\"}}",
+      "html": "<select><option>a</option><option><b>b</b></option><option><div>c</div></option><option><svg><g/></svg></option><option>d</option></select><p>5</p>"
+    },
+    {
+      "state": {
+        "A": [
+          "a",
+          "\u003cb\u003eb\u003c/b\u003e",
+          "\u003cinput\u003e",
+          "d",
+          "e"
+        ]
+      },
+      "message": "{\"tree\":{\"0\":[[\"r\",\"cc95a1a4c635\"],[\"r\",\"f7ba4c08ff2f\"],[\"i\",\"e9a632e8ed1b\",{\"0\":\"\\u003cinput\\u003e\",\"_k\":\"a9cb0d1c4502\"}],[\"i\",\"b50ed857e8f9\",{\"0\":\"e\",\"_k\":\"b50b6e57e8f6\"}]]},\"meta\":{\"success\":true,\"errors\":{},\"action\":\"next\"}}",
+      "html": "<select><option>a</option><option><b>b</b></option><option><input></option><option>d</option><option>e</option></select><p>5</p>"
+    },
+    {
+      "state": {
+        "A": [
+          "a",
+          "\u003cb\u003eb\u003c/b\u003e",
+          "\u003cinput\u003e",
+          "new",
+          "e"
+        ]
+      },
+      "message": "{\"tree\":{\"0\":[[\"r\",\"b50ed857e8f9\"],[\"i\",\"a9cb0d1c4502\",{\"0\":\"new\",\"_k\":\"a47d64d1b169\"}]]},\"meta\":{\"success\":true,\"errors\":{},\"action\":\"next\"}}",
+      "html": "<select><option>a</option><option><b>b</b></option><option><input></option><option>new</option><option>e</option></select><p>5</p>"
+    },
+    {
+      "state": {
+        "A": [
+          "a",
+          "x",
+          "\u003chr\u003e",
+          "new",
+          "e"
+        ]
+      },
+      "message": "{\"tree\":{\"0\":[[\"r\",\"a9cb0d1c4502\"],[\"r\",\"e9a632e8ed1b\"],[\"i\",\"b5194657e902\",{\"0\":\"x\",\"_k\":\"b5018057e8ee\"}],[\"i\",\"b5018057e8ee\",{\"0\":\"\\u003chr\\u003e\",\"_k\":\"7fa0089aba0e\"}]]},\"meta\":{\"success\":true,\"errors\":{},\"action\":\"next\"}}",
+      "html": "<select><option>a</option><option>x</option><option><hr></option><option>new</option><option>e</option></select><p>5</p>"
+    },
+    {
+      "state": {
+        "A": [
+          "a",
+          "x",
+          "\u003ctextarea\u003et\u003c/textarea\u003e",
+          "e",
+          "new"
+        ]
+      },
+      "message": "{\"tree\":{\"0\":[[\"r\",\"7fa0089aba0e\"],[\"i\",\"b5018057e8ee\",{\"0\":\"\\u003ctextarea\\u003et\\u003c/textarea\\u003e\",\"_k\":\"7fde81a00c47\"}],[\"o\",[\"b5194657e902\",\"b5018057e8ee\",\"7fde81a00c47\",\"b50b6e57e8f6\",\"a47d64d1b169\"]]]},\"meta\":{\"success\":true,\"errors\":{},\"action\":\"next\"}}",
+      "html": "<select><option>a</option><option>x</option><option><textarea>t</textarea></option><option>e</option><option>new</option></select><p>5</p>"
+    },
+    {
+      "state": {
+        "A": [
+          "e",
+          "new",
+          "a"
+        ]
+      },
+      "message": "{\"tree\":{\"0\":[[\"r\",\"7fde81a00c47\"],[\"r\",\"b5018057e8ee\"],[\"o\",[\"b50b6e57e8f6\",\"a47d64d1b169\",\"b5194657e902\"]]],\"1\":\"3\"},\"meta\":{\"success\":true,\"errors\":{},\"action\":\"next\"}}",
+      "html": "<select><option>e</option><option>new</option><option>a</option></select><p>3</p>"
+    }
+  ]
+}

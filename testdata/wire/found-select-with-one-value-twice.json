@@ -1,0 +1,75 @@
+{
+  "name": "found-select-with-one-value-twice",
+  "template": "<select>{{range .L}}<option value=\"{{.ID}}\">{{.Text}} (often)</option>{{end}}{{range .M}}<option value=\"{{.ID}}\"{{if eq .ID $.C}} selected{{end}}>{{.Text}}</option>{{end}}</select>",
+  "steps": [
+    {
+      "state": {
+        "C": "at",
+        "L": [
+          {
+            "ID": "de",
+            "Text": "text de"
+          }
+        ],
+        "M": [
+          {
+            "ID": "at",
+            "Text": "text at"
+          },
+          {
+            "ID": "de",
+            "Text": "text de"
+          }
+        ]
+      },
+      "message": "{\"tree\":{\"0\":{\"d\":[{\"0\":\"de\",\"1\":\"text de\",\"_k\":\"e948ed6264ac\"}],\"m\":{\"idKey\":\"_k\"},\"s\":[\"\\u003coption value=\\\"\",\"\\\"\\u003e\",\" (often)\\u003c/option\\u003e\"]},\"1\":{\"d\":[{\"0\":\"at\",\"1\":{\"s\":[\" selected\"]},\"2\":\"text at\",\"_k\":\"f9142a09b0ed\"},{\"0\":\"de\",\"1\":\"\",\"2\":\"text de\",\"_k\":\"a92e53dafce2\"}],\"m\":{\"idKey\":\"_k\"},\"s\":[\"\\u003coption value=\\\"\",\"\\\"\",\"\\u003e\",\"\\u003c/option\\u003e\"]},\"s\":[\"\\u003cselect\\u003e\",\"\",\"\\u003c/select\\u003e\"]},\"meta\":{\"success\":true,\"errors\":{},\"capabilities\":[\"progressive_enhancement\"]},\"wire\":4}",
+      "html": "<select><option value=\"de\">text de (often)</option><option value=\"at\" selected>text at</option><option value=\"de\">text de</option></select>"
+    },
+    {
+      "state": {
+        "C": "de",
+        "L": [
+          {
+            "ID": "de",
+            "Text": "text de"
+          }
+        ],
+        "M": [
+          {
+            "ID": "at",
+            "Text": "text at"
+          },
+          {
+            "ID": "de",
+            "Text": "text de"
+          }
+        ]
+      },
+      "message": "{\"tree\":{\"1\":[[\"r\",\"a92e53dafce2\"],[\"r\",\"f9142a09b0ed\"],[\"p\",[{\"0\":\"at\",\"1\":\"\",\"2\":\"text at\",\"_k\":\"a8a2e6bc3d12\"},{\"0\":\"de\",\"1\":{\"s\":[\" selected\"]},\"2\":\"text de\",\"_k\":\"a7a798b5fddf\"}]]]},\"meta\":{\"success\":true,\"errors\":{},\"action\":\"next\"}}",
+      "html": "<select><option value=\"de\">text de (often)</option><option value=\"at\">text at</option><option value=\"de\" selected>text de</option></select>"
+    },
+    {
+      "state": {
+        "C": "at",
+        "L": [
+          {
+            "ID": "de",
+            "Text": "text de"
+          }
+        ],
+        "M": [
+          {
+            "ID": "at",
+            "Text": "text at"
+          },
+          {
+            "ID": "de",
+            "Text": "text de"
+          }
+        ]
+      },
+      "message": "{\"tree\":{\"1\":[[\"r\",\"a7a798b5fddf\"],[\"r\",\"a8a2e6bc3d12\"],[\"p\",[{\"0\":\"at\",\"1\":{\"s\":[\" selected\"]},\"2\":\"text at\",\"_k\":\"f9142a09b0ed\"},{\"0\":\"de\",\"1\":\"\",\"2\":\"text de\",\"_k\":\"a92e53dafce2\"}]]]},\"meta\":{\"success\":true,\"errors\":{},\"action\":\"next\"}}",
+      "html": "<select><option value=\"de\">text de (often)</option><option value=\"at\" selected>text at</option><option value=\"de\">text de</option></select>"
+    }
+  ]
+}

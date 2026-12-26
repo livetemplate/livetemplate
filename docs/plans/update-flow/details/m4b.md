@@ -142,7 +142,7 @@ The trial patches are in the owner's cache folder `livetemplate-m4b`, outside th
 
 22. Our own code compares the page with the new HTML, in place of the library `morphdom`. The row path stays in this phase, and its `morphByKey` calls the new code. So `morphdom` goes in this phase.
     - alternative: keep `morphdom` | because: it reads each element, also in rows that did not change, and it pairs elements only by position or key. The trial has 560 lines for this
-    - The bundle gets larger, and not 12 kB smaller as the first plan said: 58.0 kB compressed, and 46.3 kB before this phase. The row path is still in it and goes in Phase E
+    - The bundle gets larger, and not 12 kB smaller as the first plan said: 58.0 kB compressed, and 46.3 kB before this phase. After Phase E it is 56.6 kB. The code that finds the places in the HTML and the partner of each element is larger than `morphdom` and the row path were
     - alternative: one phase together with E | because: the two together are 1,250 new and 2,180 old lines, which is hard to review. With only this part, 1,629 of 1,630 tests of the client pass
     - Rule `z8` stays with a new meaning: the client compares the full page a second time. It does this if the browser dropped a mark or a row, or if an error stopped the first change. Phase E changes its text in `stages.json`
     - Rule `z6` also covers a new case: the elements beside the rows can be other ones. The client then compares the full page after it changed the rows
@@ -161,23 +161,30 @@ The trial patches are in the owner's cache folder `livetemplate-m4b`, outside th
 
 **Render and the row path (Phase E)**
 
-27. Render is a function without side effects. It gets the old and the new tree, and gives the HTML. Two equal nodes are the same object, because Merge shares them.
-28. Render does not write rows that did not change. One empty row with a number stands for each run of them.
+27. Render is a function without side effects. It gets the old and the new tree and the lists that Merge changed, and gives the HTML. Two equal nodes are the same object, because Merge shares them.
+28. Render does not write rows that did not change. One empty row with a number stands for each run of them. This is so for each list whose rows are one element, also in a `<select>`, also without keys, and also if each row has its own text beside the element.
     - alternative: one marker for each equal row | because: one changed row then takes 3.3 s with 10,000 rows
-29. Patch skips an element that is equal to its new HTML (`isEqualNode`). It does not skip the elements that the rule of decision 10 owns, or an element that refused its last update.
+    - alternative: only lists with a key | because: Merge knows the old place of each row, so a key adds nothing
+    - alternative: a second path for lists in a `<select>` or for special rows | because: the client then has two ways again
+    - Other lists are written with all their rows. Examples are a row with two elements, and a `<div>` in a row inside a `<p>`: the `<div>` ends the `<p>`, and the parser splits the row
+29. Patch finds a row that stays by its place, and does not read it. It compares all other elements with their new HTML (`isEqualNode`), and skips the equal ones. It does not skip an element that did not take its last update.
     - because: in the trial, an element that kept old content because of the focus, a guard or a popover stayed old
+    - alternative: also read each row in which the client set a class | because: the row has this class already. With 3,000 rows and a class on each, a change of every second row was 40% slower than before
     - alternative: a step of its own, before Phase D | because: alone it makes a change beside 3,000 rows slower than today, 107 ms and not 93 ms
 30. A list whose rows have no end tag gets its last row in full, old and new.
     - because: the parser puts the text after the list into the last row. Today 86 of 360 such pages are wrong
 31. If a page script moved rows, Patch finds them and puts them back in the sequence of the server, without a comparison of the full page.
     - because: an update after a drag took 59 ms with 1,000 rows, 21 ms today and 11 ms with this change
-32. The row path goes: `state/range-dom-applier.ts`, `state/frame-morph.ts`, `state/row-space.ts` and `utils/repeated-keys.ts`. This comes after Phase B, because only the row path updates a list in an open popover today.
+    - The client knows this from a `MutationObserver`. It also counts how often an update itself changed the children of an element. If the observer saw more changes, a script ran in the middle of the update, and the client does not trust the places in this element
+    - alternative: check the place of each row in each update | because: this reads 10,000 rows for one change
+    - Before the first update of a page, the client has noted no rows. Then the key says which element a row is, if each key is there one time. With keys that come twice, or without keys, the client writes all rows and compares them
+    - With more than 50 moves in one update, the observer stops, because it adds 100 ms to a sort of 10,000 rows. The next update then checks the places
+32. The row path goes: `state/range-dom-applier.ts`, `state/frame-morph.ts`, `state/row-space.ts` and `utils/repeated-keys.ts`. It did not wait for Phase B. The content of an open popover now changes at once, and the popover stays open.
     - alternative: keep it for lists with a key | because: the client then has two ways to do the same work
-    - The trial with the final code of Phase D is not faster in each operation. The audit of Phase E starts with [the slower ones](#phase-e-render-skips-equal-rows-and-the-row-path-goes)
-    - Its helpers go too: `changeRows`, `planMorph`, the placeholders in `UpdateResult`, and `html`, `rowIds` and `noteRowIds` in `state/tree-renderer.ts`. The rules `z4` to `z7` lose their code
+    - Its helpers go too: `changeRows`, `planMorph`, the placeholders in `UpdateResult`, and `html`, `rowIds` and `noteRowIds` in `state/tree-renderer.ts`. The rules `z4` to `z6` are gone
 33. The list of the server wins over rows that a page script added, except in an element that refuses the update with `lvt-guard` or that has `lvt-ignore` on its parent. **Owner, question 6.**
     - alternative: keep such rows | because: Patch must then find and protect them, and only handcar's editor adds rows. It already uses `lvt-guard`
-34. A change that a page script made in a row stays until the server changes this row.
+34. A change that a page script made in a row stays until the server changes this row. This is also so if the script made it in the middle of the update that made the element a row.
     - alternative: put it back at each update | because: a change beside many rows is fast only if nobody reads these rows. Today it already stays when a different row changes
 
 **The sequence of updates, and errors (Phase D)**
@@ -189,13 +196,12 @@ The trial patches are in the owner's cache folder `livetemplate-m4b`, outside th
     - Each message of the server goes through `client.updateDOM`, because a page can replace this method. `TestRecordExample` of core checks it in Chrome
 38. If an error stops a change, the client compares the full page at once, in the same update. If this fails too, the old tree stays, and each later update compares the full page until one succeeds.
     - alternative: only ask core for the full page | because: in a random test with errors, the page then stayed wrong more often than before this phase
-39. An element that did not take its last update gets it with the first update after the reason ends. This is so for a field with the focus, an open popover and a guard. An equal message is enough.
+39. An element that did not take its last update gets it with the first update after the reason ends. Only `lvt-guard` is such a reason, because a field with the focus and an open popover take each update. An equal message is enough: the client asks the page again at each message. An element that loses its `lvt-ignore` gets it with the next change.
     - because: before, the element stayed old until the server changed it again
-    - After Phase B, only a guard is such a reason. A field with the focus and an open popover take each update. For a guard, the client asks the page again at each message
 
 **The tool (Phase F)**
 
-35. List `y` stays, with a new question: which rows of this list does Render write? The audit of Phase E decides the names for `w2` and `z3` to `z7`. The number of lines stays 52. List `h` has the rows of the table below since Phase B: 12 rules in place of 4.
+35. List `y` stays, with a new question: which rows of this list does Render write? Its rules are `y1` (all rows, because the client cannot count them), `y2` (all rows, because their template changed) and `y3` (only the rows that changed). `w2` is the empty row, `z3` a page that the client does not know, `z8` a second comparison with all rows, and `z7` all other updates. The number of lines stays 52. List `h` has the rows of the table below since Phase B: 12 rules in place of 4.
     - alternative: delete the list | because: the contract then changes in four places, and decision 28 still needs a rule
 36. While the tool records, Render also writes the full HTML without marks. Above the size of one answer, the record has no HTML.
     - alternative: record the short HTML | because: the tool would show an incorrect list, and the check could not compare it with `html/template`
@@ -214,7 +220,7 @@ The trial patches are in the owner's cache folder `livetemplate-m4b`, outside th
 | client | `livetemplate-client.ts`, `dom/event-delegation.ts`, `types.ts` | 3, 7, 9, 19, 21 |
 | client | `dom/reactive-attributes.ts` | 20 |
 | client | `attribute-registry.ts`, `state/change-auto-wirer.ts` | 21 |
-| client | `state/render.ts` (new), `state/patch.ts` (new), `state/merge.ts`, `state/tree-renderer.ts`, `utils/repeated-keys.ts`, `package.json`, `README.md` and `scripts/release.sh` (`morphdom` goes) | 22 to 31, 33, 34 |
+| client | `state/render.ts` (new), `state/patch.ts` (new), `state/merge.ts`, `state/tree-renderer.ts`, `state/row-nodes.ts` (new), `state/row-element.ts`, `state/changes.ts`, `state/page-memory.ts`, `utils/select-choice.ts`, `utils/repeated-keys.ts`, `package.json`, `README.md` and `scripts/release.sh` (`morphdom` goes) | 22 to 31, 33, 34 |
 | client | `state/range-dom-applier.ts`, `state/frame-morph.ts`, `state/row-space.ts`, `utils/repeated-keys.ts`, `tests/range-dom-applier.test.ts` | 32 (deleted) |
 | client | `state/update-record.ts`, `tests/update-record.test.ts`, `oracle-session.js` | 32, 35, 36 |
 | lvt | the two handler templates with the guard of 500 ms, their golden files, `e2e/rendering_test.go`, `e2e/attribute_registry_test.go`, `e2e/escaped_key_test.go` | 21, 32 |
@@ -327,38 +333,49 @@ Each phase starts with its audit, and changes this plan before the code.
 - Rows that the parser drops, such as `<tr>` in a `<div>`, stopped each update of the page. `isEqualNode` does not compare the content of a `<template>`, so that content stayed old.
 - Patch keeps an input when a new element comes in front of it. If the input has no name, its file could then go to a different record. So `utils/chosen-files.ts` empties it, as M5a did. An input with a name keeps its file. M5f decides the final rule.
 - What the client notes about the page must be collected one time for each update, and not for each row. Otherwise the time grows with the square of the rows.
-- Two cases are slower than before this phase, and Phase E does not repair them. They are 1,000 lists in rows that each get a row (145 ms, before 96), and 500 `{{if}}` side by side that all change (12 ms, before 10).
+- Two cases are slower than before this phase: 1,000 lists in rows that each get a row, and 500 `{{if}}` side by side that all change. The known gaps have the numbers after Phase E.
 
 ### Phase E: Render skips equal rows, and the row path goes
 
 **Audit first**
 
-In the trial with the final code of Phase D, these operations are slower than before Phase D. The number says how many times longer they take.
+The trial was slower than the client before Phase D in the operations of this table. Each number says how many times longer an operation takes than with that client. "Now" is the client at the end of this phase, on the same computer, in turns.
 
-| Operation | Trial |
-|---|---|
-| 10,000 rows: one changes, one moves | 1.19, 1.36 |
-| 1,000 rows: one moves, one goes | 1.28, 1.12 |
-| 50 messages of raw HTML in a list | 1.63 |
-| 1,000 lists in rows, all change | 1.90 |
-| 10,000 rows, a guard refuses one, and an equal message comes | 5.7 (Phase D without the trial: 67) |
+| Operation | Trial | Now |
+|---|---|---|
+| 10,000 rows: one changes, one moves | 1.19, 1.36 | 0.29, 0.29 |
+| 1,000 rows: one moves, one goes | 1.28, 1.12 | 0.60, 0.52 |
+| 50 messages of raw HTML in a list | 1.63 | 0.89 |
+| 1,000 lists in rows, all change | 1.90 | 1.18 |
+| 10,000 rows, a guard refuses one, and an equal message comes | 5.7 (Phase D without the trial: 67) | 0.10 |
 
 **Acceptance**
 
-- [ ] `/simplify` on the diff.
-- [ ] A `<select>` in which all options change their sequence keeps them, also if rows with the same keys change beside it. This was a fault of M4b that a count of the rules found on 2026-12-26. Phase D repaired it, and the case `found-options-move-beside-rows-that-swap` must stay green.
-- [ ] Two rows with the same `data-key` in one parent, with a field in the second one: the field stays. The page is correct after Phase D (`found-field-in-the-second-row-with-a-key`), and the test must also compare the element.
-- [ ] `stages.json` has the new meaning of `z8`, and no rule without code.
-- [ ] A row with a focused field, with an open popover and with a guard gets its new content when the reason ends.
-- [ ] A new row in a list in an open popover shows at once.
-- [ ] 360 pages with rows without an end tag are correct.
-- [ ] A list with keys in `id` keeps its elements after two updates that change other rows.
-- [ ] The random test of Phase D passes, and it compares the full page after each step.
-- [ ] `TestLargeList` with 1,000 and 10,000 rows, median of 10, in turns with the client of M4a: no operation is more than 5% slower, also with a focused field in a row and after a drag. The script for a sort of 10,000 rows takes less than 1 s, and for a change beside them less than 100 ms.
-- [ ] The first removal of a row in a new page with 10,000 rows takes no longer than with the client of M3b, in balanced runs. M3b needs 55 ms and M4a 66 ms.
-- [ ] After a drag, the next update shows the rows in the sequence of the server. A row that a page script added goes, and with `lvt-guard` it stays. A class that a script gave to a row stays until the server changes the row.
-- [ ] A small page, such as the counter, is at most 5% slower than with the client of M4a, median of 10, in turns.
-- [ ] The four files of the row path are gone, and no source file has their names.
+- [x] `/simplify` on the diff.
+- [x] A `<select>` in which all options change their sequence keeps them, also if rows with the same keys change beside it. Tests: `a select keeps its options when they change places, and rows with the same keys beside it too` and the saved update `found-options-move-beside-rows-that-swap`.
+- [x] Two rows with the same `data-key` in one parent, with a field in the second one: the field stays, and it is the same element. Test: `a field in the second of two rows with one key keeps its element`.
+- [x] `stages.json` has the new meaning of `z8`, and no rule without code. Tests: `TestContract`, and `update-record.test.ts` in the client.
+- [x] A row with a focused field and with a guard gets its new content when the reason ends. A row with an open popover gets it at once (decision 32). Tests: `a row that does not take its update`, `TestOpenPopoverInChrome`.
+- [x] A new row in a list in an open popover shows at once. Test: `TestOpenPopoverInChrome`.
+- [x] 360 pages with rows without an end tag are correct. Test: `rows without an end tag`.
+- [x] A list with keys in `id` keeps its elements after two updates that change other rows. Test: `a list with its keys in id keeps its elements after two updates that change other rows`.
+- [x] The random test of Phase D passes, and it compares the full page after each step. Tests: `random pages`, and 18,556 pages in Chrome with `moveBefore` and 19,066 without it. `TestFuzzUpdateParity` compared 375,260 updates, and passed 15 times in a row.
+- [ ] `TestLargeList` with 1,000 and 10,000 rows, median of 10, in turns with the client before Phase D. No operation is more than 5% slower, also with a focused field in a row and after a drag.
+  - All operations but one meet this. Most take 0.2 to 0.8 of the time. A sort of 10,000 rows takes 0.22 s, and a change beside them 22 ms. After a drag, a change beside them takes 181 ms, and with the client before Phase D 222 ms.
+  - The exception is a change of one row after a script moved another one. It takes 6.4 ms and not 4.7 ms with 1,000 rows, and 158 ms and not 137 ms with 10,000 rows. The client before Phase D is quicker because it leaves the moved row at the wrong place.
+- [x] The first removal of a row in a new page with 10,000 rows takes no longer than with the client of M3b, in balanced runs. It takes 12 ms, M3b needs 55 ms, and the client before Phase D 54 ms.
+- [x] After a drag, the next update shows the rows in the sequence of the server. A row that a page script added goes, and with `lvt-guard` it stays. A class that a script gave to a row stays until the server changes the row. Tests: `after a page script changed the rows`, `scripts-in-an-update.test.ts`.
+- [x] A small page, such as the counter, is at most 5% slower than with the client before Phase D. It takes 0.78 of the time, median of 10, in turns.
+- [x] The four files of the row path are gone, and no source file has their names. The check is `git grep` for the names, without the changelog.
+
+**Learned**
+
+- The first update after a script moved a row was slower than before, and only `TestLargeList` after a drag showed it. The client has no list of the rows before the first update, so it wrote and compared all of them. Now their keys say which element each one is.
+- A script that runs in the middle of an update is hard to see. The client counts how often it changes the children of each element itself, and compares this with what the observer saw.
+- A row must be read in the elements that are around it. A `<div>` in a row is content in a `<ul>`, but in a `<p>` it ends the paragraph.
+- The browser makes a new choice in a `<select>` each time that an option comes or goes. So the client chooses one time, when a new `<select>` has all its options.
+- Chrome needs about 500 MB for 10,000 rows, with each client. The peaks of twelve runs are 487 to 566 MB with this client, and those of four runs 476 to 505 MB with the released one. With a limit of 512 MB, the test fails in most runs with all of them, so the tests of lvt give Chrome 1 GB. The elements of rows that went leave the memory.
+- Whether rows may be left out decides if the page is right. After each change of this rule, the parity test must run again with many cases. It found faults that no other test found.
 
 ### Phase F: the tool
 
@@ -402,7 +419,9 @@ In the trial with the final code of Phase D, these operations are slower than be
 - If each row is two elements, such as `<dt>` and `<dd>`, elements without a key can still be made again. The trial lost 477 of 74,322, and today's client loses 5,260.
 - A page script that sets a value without an `input` event is not visible to the rule.
 - A custom element that changes its own HTML loses this change at an update of the element. It needs `lvt-ignore`. Before Phase D, the client made such an element again in some cases, and this hid the fault.
+- Raw HTML with several formatting elements or a `<select>` that are not closed can give an element a different parent than a new page has. In a random test of broken HTML, 2 of 64,000 updates did this. The text was right.
 - Raw HTML with a `<table>` that is not closed can have its spaces at a different place. In a random test, 3 of 3,000 such pages were wrong only with the new code.
+- Four operations take longer than before Phase D. The first is the change of one row after a script moved another one (acceptance of Phase E). If each of 1,000 lists in rows gets a row in one update, the script takes 116 ms and not 98 ms. If 500 `{{if}}` side by side all change, it takes 13 ms and not 10 ms. If a script adds two elements between 950 others that have no key, the next update takes 29 ms and not 27 ms. The client marks each place, so that the elements beside it stay. Nobody sees this difference in time.
 - A page that enforces Trusted Types without a policy cannot update, as with the released client.
 - `contenteditable` is not in the rule, and each update beside such an element removes the typed text, as today. A small addition repairs this. But if a page script saves the text itself, the client does not know it, and no push shows any more. M5e decides this case.
 - The user has unsent text and clicks a button that has nothing to do with it. If the answer also has a change of another person for this field, the change replaces the text. The client cannot know which part comes from the action.

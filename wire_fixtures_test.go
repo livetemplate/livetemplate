@@ -41,7 +41,7 @@ type wireFileStep struct {
 	HTML string `json:"html"`
 	// Title is the content of <title>, as HTML.
 	Title string `json:"title,omitempty"`
-	// InPlace says that the client must change only the rows of a list.
+	// InPlace says that the client must write only the rows of a list that changed.
 	InPlace bool `json:"inPlace,omitempty"`
 }
 
@@ -333,6 +333,26 @@ func wireCases() []wireCase {
 		// The same static parts come more than one time, so core sends them in a table.
 		newWireCase("statics-table", `<div>{{if .Grid}}<b class="cell">{{len .A}}</b>{{end}}{{if .Grid}}<b class="cell">{{len .A}}</b>{{end}}<ul>{{range .A}}<li data-key="{{.}}">{{if $.Grid}}<b class="cell">{{.}}</b>{{end}}</li>{{end}}</ul></div>`,
 			page(wireSwitch{false, []string{"a", "b"}}), inRows(wireSwitch{true, []string{"a", "b"}}), inRows(wireSwitch{true, []string{"b", "a", "c"}})),
+		// Each row has its own text after its element.
+		newWireCase("rows-with-their-own-text", `<p>{{range .Rows}}<b data-key="{{.ID}}">{{.Text}}</b>{{if .Done}}, {{else}} and {{end}}{{end}}</p>`,
+			page(wireTable{[]wireRow{{"a", "1", true}, {"b", "2", false}, {"c", "3", true}, {"d", "4", false}}}),
+			inRows(wireTable{[]wireRow{{"a", "1", true}, {"b", "2", true}, {"c", "3", true}, {"d", "4", false}}}),
+			inRows(wireTable{[]wireRow{{"d", "4", false}, {"a", "1", true}, {"b", "2", true}, {"c", "3", true}, {"e", "5", true}}}),
+			inRows(wireTable{[]wireRow{{"d", "4", false}, {"b", "2", true}, {"c", "3", true}}})),
+		// The <div> ends the <p> around the list, so a row is not one element.
+		newWireCase("a-block-in-a-paragraph", `<p>{{range .Rows}}<span data-key="{{.ID}}"><div>{{.Text}}</div></span>{{end}}</p>`,
+			page(wireTable{[]wireRow{{"a", "1", true}, {"b", "2", true}, {"c", "3", true}}}),
+			page(wireTable{[]wireRow{{"a", "1", true}, {"b", "new", true}, {"c", "3", true}}}),
+			page(wireTable{[]wireRow{{"c", "3", true}, {"b", "new", true}}})),
+		// Browsers of different age keep different elements in a <select>.
+		newWireCase("elements-in-a-select", `<select>{{range .A}}<option>{{.}}</option>{{end}}</select><p>{{len .A}}</p>`,
+			page(wireMarkup{[]template.HTML{"a", "<b>b</b>", "<div>c</div>", "d"}}),
+			page(wireMarkup{[]template.HTML{"a", "<b>b</b>", "<div>c</div>", "<svg><g/></svg>", "d"}}),
+			page(wireMarkup{[]template.HTML{"a", "<b>b</b>", "<input>", "d", "e"}}),
+			page(wireMarkup{[]template.HTML{"a", "<b>b</b>", "<input>", "new", "e"}}),
+			page(wireMarkup{[]template.HTML{"a", "x", "<hr>", "new", "e"}}),
+			page(wireMarkup{[]template.HTML{"a", "x", "<textarea>t</textarea>", "e", "new"}}),
+			page(wireMarkup{[]template.HTML{"e", "new", "a"}})),
 		newWireCase("counter", `<p>Count: {{.N}}</p><button name="next">{{.Name}}</button>`,
 			page(wireCount{0, "Add"}), page(wireCount{1, "Add"}), page(wireCount{1, "<Add>"})),
 		newWireCase("title", `<!DOCTYPE html><html><head><title>{{.Name}} ({{.N}})</title></head><body><p>{{.N}}</p></body></html>`,

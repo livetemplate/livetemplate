@@ -1,0 +1,96 @@
+{
+  "name": "found-select-with-two-lists-in-a-new-element",
+  "template": "<div><div data-key=\"{{.T3}}\"><select name=\"s\">{{range .L1}}<option data-key=\"{{.ID}}\" value=\"{{.ID}}\">{{.Text}}</option>{{end}}{{$chosen := .Choice2}}{{range .L1}}<option data-key=\"{{.ID}}\" value=\"{{.ID}}\"{{if eq .ID $chosen}} selected{{end}}>{{.Text}}</option>{{end}}</select></div></div>",
+  "steps": [
+    {
+      "state": {
+        "Choice2": "b",
+        "L1": [
+          {
+            "ID": "b",
+            "Mark": false,
+            "Note": "a",
+            "Show": true,
+            "Text": "a"
+          },
+          {
+            "ID": "a",
+            "Mark": false,
+            "Note": "a",
+            "Show": true,
+            "Text": "a"
+          },
+          {
+            "ID": "a\u0026",
+            "Mark": false,
+            "Note": "a",
+            "Show": true,
+            "Text": "a"
+          },
+          {
+            "ID": "b\"",
+            "Mark": false,
+            "Note": "a",
+            "Show": true,
+            "Text": "a"
+          },
+          {
+            "ID": "c",
+            "Mark": false,
+            "Note": "a",
+            "Show": true,
+            "Text": "a"
+          }
+        ],
+        "T3": "a"
+      },
+      "message": "{\"tree\":{\"0\":\"a\",\"1\":{\"d\":[{\"0\":\"b\",\"1\":\"b\",\"2\":\"a\"},{\"0\":\"a\",\"1\":\"a\",\"2\":\"a\"},{\"0\":\"a\\u0026amp;\",\"1\":\"a\\u0026amp;\",\"2\":\"a\"},{\"0\":\"b\\u0026#34;\",\"1\":\"b\\u0026#34;\",\"2\":\"a\"},{\"0\":\"c\",\"1\":\"c\",\"2\":\"a\"}],\"m\":{\"idKey\":\"0\"},\"s\":[\"\\u003coption data-key=\\\"\",\"\\\" value=\\\"\",\"\\\"\\u003e\",\"\\u003c/option\\u003e\"]},\"2\":{\"d\":[{\"0\":\"b\",\"1\":\"b\",\"2\":{\"s\":[\" selected\"]},\"3\":\"a\"},{\"0\":\"a\",\"1\":\"a\",\"2\":\"\",\"3\":\"a\"},{\"0\":\"a\\u0026amp;\",\"1\":\"a\\u0026amp;\",\"2\":\"\",\"3\":\"a\"},{\"0\":\"b\\u0026#34;\",\"1\":\"b\\u0026#34;\",\"2\":\"\",\"3\":\"a\"},{\"0\":\"c\",\"1\":\"c\",\"2\":\"\",\"3\":\"a\"}],\"m\":{\"idKey\":\"0\"},\"s\":[\"\\u003coption data-key=\\\"\",\"\\\" value=\\\"\",\"\\\"\",\"\\u003e\",\"\\u003c/option\\u003e\"]},\"s\":[\"\\u003cdiv\\u003e\\u003cdiv data-key=\\\"\",\"\\\"\\u003e\\u003cselect name=\\\"s\\\"\\u003e\",\"\",\"\\u003c/select\\u003e\\u003c/div\\u003e\\u003c/div\\u003e\"]},\"meta\":{\"success\":true,\"errors\":{},\"capabilities\":[\"progressive_enhancement\"]},\"wire\":4}",
+      "html": "<div><div data-key=\"a\"><select name=\"s\"><option data-key=\"b\" value=\"b\">a</option><option data-key=\"a\" value=\"a\">a</option><option data-key=\"a&amp;\" value=\"a&amp;\">a</option><option data-key=\"b&#34;\" value=\"b&#34;\">a</option><option data-key=\"c\" value=\"c\">a</option><option data-key=\"b\" value=\"b\" selected>a</option><option data-key=\"a\" value=\"a\">a</option><option data-key=\"a&amp;\" value=\"a&amp;\">a</option><option data-key=\"b&#34;\" value=\"b&#34;\">a</option><option data-key=\"c\" value=\"c\">a</option></select></div></div>"
+    },
+    {
+      "state": {
+        "Choice2": "b",
+        "L1": [
+          {
+            "ID": "b",
+            "Mark": false,
+            "Note": "a",
+            "Show": true,
+            "Text": "a"
+          },
+          {
+            "ID": "a",
+            "Mark": false,
+            "Note": "a",
+            "Show": true,
+            "Text": "a"
+          },
+          {
+            "ID": "a\u0026",
+            "Mark": false,
+            "Note": "a",
+            "Show": true,
+            "Text": "a"
+          },
+          {
+            "ID": "b\"",
+            "Mark": false,
+            "Note": "a",
+            "Show": true,
+            "Text": "a"
+          },
+          {
+            "ID": "c",
+            "Mark": false,
+            "Note": "a",
+            "Show": true,
+            "Text": "a"
+          }
+        ],
+        "T3": "b"
+      },
+      "message": "{\"tree\":{\"0\":\"b\"},\"meta\":{\"success\":true,\"errors\":{},\"action\":\"next\"}}",
+      "html": "<div><div data-key=\"b\"><select name=\"s\"><option data-key=\"b\" value=\"b\">a</option><option data-key=\"a\" value=\"a\">a</option><option data-key=\"a&amp;\" value=\"a&amp;\">a</option><option data-key=\"b&#34;\" value=\"b&#34;\">a</option><option data-key=\"c\" value=\"c\">a</option><option data-key=\"b\" value=\"b\" selected>a</option><option data-key=\"a\" value=\"a\">a</option><option data-key=\"a&amp;\" value=\"a&amp;\">a</option><option data-key=\"b&#34;\" value=\"b&#34;\">a</option><option data-key=\"c\" value=\"c\">a</option></select></div></div>"
+    }
+  ]
+}

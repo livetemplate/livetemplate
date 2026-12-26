@@ -713,7 +713,7 @@ Triggers a `load_more` action when the element scrolls into view, enabling infin
 
 The action name `load_more` is hardcoded and not configurable. It maps to a `LoadMore()` handler on the server via livetemplate's standard snake_case-to-PascalCase action routing. The handler increments a page counter and returns more items. Conditionally render the sentinel with `{{if .HasMore}}` so it disappears when all items are loaded. The observer automatically cascades — if the sentinel is still visible after new items load, it fires again.
 
-The `data-key="sentinel"` ensures stable identity across re-renders so an update keeps the element when the content around it changes. One sentinel per page is the expected use case — the action name is not configurable.
+The `data-key="sentinel"` ensures stable identity across re-renders so it stays the same element when the content around it changes. One sentinel per page is the expected use case — the action name is not configurable.
 
 ---
 

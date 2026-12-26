@@ -224,17 +224,17 @@
   "page": "\u003ch1\u003eToday\u003c/h1\u003e\u003cp\u003e3 to do\u003c/p\u003e\u003cul\u003e\u003cli data-key=\"1\" data-id=\"1\" lvt-on:click=\"toggle\"\u003eWrite docs\u003c/li\u003e\u003cli data-key=\"2\" data-id=\"2\" lvt-on:click=\"toggle\"\u003eReview PR\u003c/li\u003e\u003cli data-key=\"3\" data-id=\"3\" lvt-on:click=\"toggle\"\u003eShip it\u003c/li\u003e\u003c/ul\u003e\u003cform name=\"add\"\u003e\u003cinput name=\"text\"\u003e\u003cbutton\u003eAdd\u003c/button\u003e\u003c/form\u003e\u003cbutton name=\"tidy\"\u003eClear done and sort\u003c/button\u003e\u003cbutton name=\"clear\"\u003eRemove all\u003c/button\u003e",
   "mutations": [
    {
+    "type": "characterData",
+    "target": "p",
+    "added": [],
+    "removed": []
+   },
+   {
     "type": "childList",
     "target": "ul",
     "added": [
      "\u003cli data-key=\"3\" data-id=\"3\" lvt-on:click=\"toggle\"\u003eShip it\u003c/li\u003e"
     ],
-    "removed": []
-   },
-   {
-    "type": "characterData",
-    "target": "p",
-    "added": [],
     "removed": []
    }
   ]
@@ -458,34 +458,34 @@
   "page": "\u003ch1\u003eToday\u003c/h1\u003e\u003cp\u003e2 to do\u003c/p\u003e\u003cul\u003e\u003cli data-key=\"3\" data-id=\"3\" lvt-on:click=\"toggle\"\u003eShip it\u003c/li\u003e\u003cli data-key=\"1\" data-id=\"1\" lvt-on:click=\"toggle\"\u003eWrite docs\u003c/li\u003e\u003c/ul\u003e\u003cform name=\"add\"\u003e\u003cinput name=\"text\"\u003e\u003cbutton\u003eAdd\u003c/button\u003e\u003c/form\u003e\u003cbutton name=\"tidy\"\u003eClear done and sort\u003c/button\u003e\u003cbutton name=\"clear\"\u003eRemove all\u003c/button\u003e",
   "mutations": [
    {
-    "type": "childList",
-    "target": "ul",
+    "type": "characterData",
+    "target": "p",
     "added": [],
-    "removed": [
-     "\u003cli data-key=\"2\" data-id=\"2\" lvt-on:click=\"toggle\"\u003eReview PR (done)\u003c/li\u003e"
-    ]
+    "removed": []
    },
    {
     "type": "childList",
     "target": "ul",
     "added": [],
     "removed": [
-     "\u003cli data-key=\"3\" data-id=\"3\" lvt-on:click=\"toggle\"\u003eShip it\u003c/li\u003e"
+     "\u003cli data-key=\"1\" data-id=\"1\" lvt-on:click=\"toggle\"\u003eWrite docs\u003c/li\u003e"
     ]
    },
    {
     "type": "childList",
     "target": "ul",
     "added": [
-     "\u003cli data-key=\"3\" data-id=\"3\" lvt-on:click=\"toggle\"\u003eShip it\u003c/li\u003e"
+     "\u003cli data-key=\"1\" data-id=\"1\" lvt-on:click=\"toggle\"\u003eWrite docs\u003c/li\u003e"
     ],
     "removed": []
    },
    {
-    "type": "characterData",
-    "target": "p",
+    "type": "childList",
+    "target": "ul",
     "added": [],
-    "removed": []
+    "removed": [
+     "\u003cli data-key=\"2\" data-id=\"2\" lvt-on:click=\"toggle\"\u003eReview PR (done)\u003c/li\u003e"
+    ]
    }
   ]
  },

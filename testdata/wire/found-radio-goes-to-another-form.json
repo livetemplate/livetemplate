@@ -1,0 +1,64 @@
+{
+  "name": "found-radio-goes-to-another-form",
+  "template": "<ul>{{range .L}}<li data-key=\"{{.ID}}\"><form>{{$c := .C}}{{range .O}}<label id=\"{{.ID}}\"><input type=\"radio\" name=\"r\" value=\"{{.ID}}\"{{if eq .ID $c}} checked{{end}}>{{.Text}}</label>{{end}}</form></li>{{end}}</ul>",
+  "steps": [
+    {
+      "state": {
+        "L": [
+          {
+            "C": "e",
+            "ID": "1",
+            "O": [
+              {
+                "ID": "a",
+                "Text": "text a"
+              },
+              {
+                "ID": "e",
+                "Text": "text e"
+              }
+            ]
+          },
+          {
+            "C": "c",
+            "ID": "2",
+            "O": [
+              {
+                "ID": "c",
+                "Text": "text c"
+              },
+              {
+                "ID": "b",
+                "Text": "text b"
+              }
+            ]
+          }
+        ]
+      },
+      "message": "{\"tree\":{\"0\":{\"d\":[{\"0\":\"1\",\"1\":{\"d\":[{\"0\":\"a\",\"1\":\"a\",\"2\":\"\",\"3\":\"text a\"},{\"0\":\"e\",\"1\":\"e\",\"2\":{\"s\":0},\"3\":\"text e\"}],\"m\":{\"idKey\":\"0\"},\"s\":1}},{\"0\":\"2\",\"1\":{\"d\":[{\"0\":\"c\",\"1\":\"c\",\"2\":{\"s\":0},\"3\":\"text c\"},{\"0\":\"b\",\"1\":\"b\",\"2\":\"\",\"3\":\"text b\"}],\"m\":{\"idKey\":\"0\"},\"s\":1}}],\"m\":{\"idKey\":\"0\"},\"s\":[\"\\u003cli data-key=\\\"\",\"\\\"\\u003e\\u003cform\\u003e\",\"\\u003c/form\\u003e\\u003c/li\\u003e\"]},\"S\":[[\" checked\"],[\"\\u003clabel id=\\\"\",\"\\\"\\u003e\\u003cinput type=\\\"radio\\\" name=\\\"r\\\" value=\\\"\",\"\\\"\",\"\\u003e\",\"\\u003c/label\\u003e\"]],\"s\":[\"\\u003cul\\u003e\",\"\\u003c/ul\\u003e\"]},\"meta\":{\"success\":true,\"errors\":{},\"capabilities\":[\"progressive_enhancement\"]},\"wire\":4}",
+      "html": "<ul><li data-key=\"1\"><form><label id=\"a\"><input type=\"radio\" name=\"r\" value=\"a\">text a</label><label id=\"e\"><input type=\"radio\" name=\"r\" value=\"e\" checked>text e</label></form></li><li data-key=\"2\"><form><label id=\"c\"><input type=\"radio\" name=\"r\" value=\"c\" checked>text c</label><label id=\"b\"><input type=\"radio\" name=\"r\" value=\"b\">text b</label></form></li></ul>"
+    },
+    {
+      "state": {
+        "L": [
+          {
+            "C": "c",
+            "ID": "3",
+            "O": [
+              {
+                "ID": "c",
+                "Text": "text c"
+              },
+              {
+                "ID": "e",
+                "Text": "text e"
+              }
+            ]
+          }
+        ]
+      },
+      "message": "{\"tree\":{\"0\":[[\"r\",\"1\"],[\"r\",\"2\"],[\"p\",[{\"0\":\"3\",\"1\":{\"d\":[{\"0\":\"c\",\"1\":\"c\",\"2\":{\"s\":[\" checked\"]},\"3\":\"text c\"},{\"0\":\"e\",\"1\":\"e\",\"2\":\"\",\"3\":\"text e\"}],\"m\":{\"idKey\":\"0\"},\"s\":[\"\\u003clabel id=\\\"\",\"\\\"\\u003e\\u003cinput type=\\\"radio\\\" name=\\\"r\\\" value=\\\"\",\"\\\"\",\"\\u003e\",\"\\u003c/label\\u003e\"]}}]]]},\"meta\":{\"success\":true,\"errors\":{},\"action\":\"next\"}}",
+      "html": "<ul><li data-key=\"3\"><form><label id=\"c\"><input type=\"radio\" name=\"r\" value=\"c\" checked>text c</label><label id=\"e\"><input type=\"radio\" name=\"r\" value=\"e\">text e</label></form></li></ul>"
+    }
+  ]
+}

@@ -84,7 +84,7 @@ func TestAnswer(t *testing.T) {
 		}
 		patch := r.Stages["patch"]
 		z := *patch.Rules["z"].Value
-		if string(*patch.Data.Value) != `{"Changes":[{"type":"characterData","target":"p","added":[],"removed":[]}]}` || !patch.Rules["y"].None || z[0].Rule != "z3" || z[0].Code.Func != "updateDOM" {
+		if string(*patch.Data.Value) != `{"Changes":[{"type":"characterData","target":"p","added":[],"removed":[]}]}` || !patch.Rules["y"].None || z[0].Rule != "z3" || z[0].Code.Func != "show" {
 			t.Errorf("%s first, the patch is %s, and %+v", first, *patch.Data.Value, patch.Rules)
 		}
 		decode := r.Stages["decode"]
@@ -158,7 +158,7 @@ func TestAnswerIsRefused(t *testing.T) {
 	rec.Answer("", []byte(good))
 	for _, bad := range []string{
 		`{`, `{"data":{}}`, answerTo(id + 1000),
-		with(`"z3"`, `"y4"`), with(`"z3"`, `"nope"`), with(`"y":[]`, `"p":[]`), with(`"o5"`, `"z3"`), with(`{"0":"b"}`, `["b"]`), with(`"tree":{"0":"b"}`, `"tree":["b"]`), with(`"kept":[]`, `"failed":{"stage":"diff","because":""}`), with(`"kept":[]`, `"failed":{"stage":"patch","because":"`+strings.Repeat("a", maxText+1)+`"}`), with(`"Page"`, `"page"`), with(`"Page"`, "\"2[\\\"a\\\"] \x1b\""),
+		with(`"z3"`, `"y3"`), with(`"z3"`, `"nope"`), with(`"y":[]`, `"p":[]`), with(`"o5"`, `"z3"`), with(`{"0":"b"}`, `["b"]`), with(`"tree":{"0":"b"}`, `"tree":["b"]`), with(`"kept":[]`, `"failed":{"stage":"diff","because":""}`), with(`"kept":[]`, `"failed":{"stage":"patch","because":"`+strings.Repeat("a", maxText+1)+`"}`), with(`"Page"`, `"page"`), with(`"Page"`, "\"2[\\\"a\\\"] \x1b\""),
 		with(`"p1"`, `""`), with(`"p1"`, `"`+strings.Repeat("a", 33)+`"`), with(`"because":""`, `"because":"`+strings.Repeat("a", maxText+1)+`"`), with(`"kept":[]`, `"none":"other"`), with(`"kept":[]`, `"kept":"p"`),
 		with(`"kept":[]`, `"kept":[{"path":"p","because":"other"}]`), with(`"<p>b</p>"`, `"`+strings.Repeat("a", MaxAnswer)+`"`),
 		with(`"kept":[]`, `"kept":[`+strings.Repeat(`{"path":"p","because":"focus"},`, maxPlaces)+`{"path":"p","because":"focus"}]`),
@@ -387,7 +387,7 @@ func TestAnswerOfALongList(t *testing.T) {
 	answer := answerTo(id)
 	for old, all := range map[string]string{
 		`"v":[]`:    `"v":` + rule("v2"),
-		`"y":[]`:    `"y":` + rule("y9"),
+		`"y":[]`:    `"y":` + rule("y3"),
 		`"kept":[]`: `"kept":` + list(`{"path":"p","because":"focus"}`, 5000),
 		`"u":[{"rule":"u2","at":"0","applied":true,"because":""}]`:                `"u":` + rule("u2"),
 		`"patch":[{"type":"characterData","target":"p","added":[],"removed":[]}]`: `"patch":` + list(`{"type":"characterData","target":"p","added":[],"removed":[]}`, 2000),

@@ -74,9 +74,7 @@ All five are real output: the message for "Mark todo 2 done" of M3b, and the oth
 - **Client tree**: the tree the browser holds.
 - **Live region**: the part of the page that updates can change. For a full page it is the content of `<body>`. The server puts a `<div data-lvt-id>` around it, called the wrapper.
 - **Page**: the browser's live elements, the DOM.
-- **Morph**: to compare the page with new HTML and change only what differs.
-- **In place**: Patch DOM changes a list's rows in the page with the list ops. It morphs only a row that an op updates, and leaves the other rows alone.
-- **Placeholder**: one empty row that Render writes where the rows of such a list belong.
+- **Empty row**: a row without content that Render writes. It stands for a run of rows that stay as they are.
 - **Tag**: a label that Decode puts on each slot value. It says if the value is text, a node or list ops.
 - **Mark**: a text that Compile puts into the template and that no one sees. It tells Build where a body, a list or a row starts and ends.
 
@@ -132,8 +130,8 @@ Server stages are yellow, browser stages are blue, and the two things kept betwe
 | 7 Send | server, each update | message bytes, a connection | an error when the bytes are refused |
 | 8 Decode | browser, each message | message text | the decoded message: patch, title, page tags and metadata |
 | 9 Merge | browser, each message | decoded patch, client tree | the new client tree, the row changes |
-| 10 Render | browser, each message | client tree, the lists changed in place | HTML |
-| 11 Patch DOM | browser, each message | HTML, row changes | the changed page |
+| 10 Render | browser, each message | new and old client tree, the row changes | HTML without the rows that stay |
+| 11 Patch DOM | browser, each message | HTML, the page | the changed page |
 
 The first message of a connection takes the same stages except Diff. No record exists then, so the server compares nothing and sends the whole tree with all its static HTML.
 
@@ -590,63 +588,71 @@ In the running example, "Add a todo" fires merge rule 2 for slot `1`, merge rule
 
 ### 10. Render
 
-Render fills the cached static HTML with the client tree's slot values and returns the HTML of the live region.
+Render makes the new HTML of the live region from the client tree. It leaves out the rows that did not change, so an update of one row in 10,000 writes one row.
 
-**Takes** the client tree (`TreeNode`) and, for each list that Patch DOM changes in place, a placeholder (`Map<string, string>`, from the list's slot path to HTML). Patch DOM's in-place rules run before Render and say which lists these are. **Returns** the HTML as a `string`.
+**Takes** the new client tree, the tree that the page shows, and the lists that Merge changed (`Merged.lists`). **Returns** `Rendered`: the HTML, the slots and the lists that Patch DOM must know, and the rule for each list that changed.
 
-**Where today:** `state/tree-renderer.ts :: TreeRenderer.reconstructFromTree`, with `renderValue` and `renderRangeItem`. `applyUpdate` calls it as its last step. `render` gives the HTML of a tree with no placeholders.
+**Where today:** `state/render.ts :: render`. It has no side effects, and it does not read the page.
 
 | Part | Kind | What it does | Where |
 |---|---|---|---|
-| `reconstructFromTree` | Hydrator | Writes a node's statics in order and puts slot `i` after static `i`. | `tree-renderer.ts` |
-| `renderValue` | Rule | Picks how one slot value becomes HTML. | `tree-renderer.ts` |
-| `renderRangeItem` | Hydrator | Fills the list's row statics with one row's slots. Patch DOM also calls it to build a single row. | `tree-renderer.ts` |
-| `rangePlaceholder` | Transformer | Writes one empty row element that stands for a list whose rows Patch DOM changes in place. | `tree-renderer.ts` |
-| `render` | Hydrator | Renders a whole tree with no placeholders. Patch DOM calls it when it gives up on changing rows in place and morphs the whole wrapper. | `tree-renderer.ts` |
-| HTML | Value | The HTML of everything inside the wrapper. | `types.ts :: UpdateResult`, field `html` |
+| `fullHTML` | Hydrator | Writes a node or a value in full, without marks. | `render.ts` |
+| `Writer.part` | Rule | Writes one slot. It puts a mark around the slot if its elements can be others than before. | `render.ts` |
+| `Writer.list` | Rule | Writes one list: the rows that changed, and one empty row for each run of rows that stay. | `render.ts` |
+| `rowForm`, `rowsAreElements` | Rule | Say if each row of a list is one element. | `state/row-element.ts` |
+| `mark`, `emptyRow`, `numberRow` | Transformer | Write the marks that Patch DOM takes out again. No mark is ever in the page. | `state/marks.ts` |
+| `Rendered` | Value | The HTML, the marked slots with their old HTML, the lists, and the decisions. | `render.ts` |
 
-**Rules, in order.** *Render rules: how one slot of a node becomes HTML.* Today's code keeps no decision for these rules.
+**Rules.** *Render rules: how one slot of a node becomes HTML* (list `w`). The client keeps no decision for these rules.
 
 1. When the node has no value for the slot: write nothing.
-2. When a placeholder is registered for the slot path: write the placeholder.
+2. When the page has some rows of this list already: write the other rows, and one empty row for each run of these.
 3. When the value is null: write nothing.
-4. When the value is a list: write the row statics, filled once for each row. An empty list writes nothing.
+4. When the value is a list: write each row. An empty list writes nothing.
 5. When the value is a node: fill its statics with its slots, by these rules.
 6. When the value is text: write it as sent. The server has already escaped it.
 
-In the browser the list is changed in place for "Add a todo", so rule 2 fires for slot `2` and Render writes `<h1>Today</h1><p>3 to do</p><ul><li data-lvt-targeted-skip="2"></li></ul>`. With no placeholder, as `render` does it, after "Mark todo 2 done" Render writes the root statics around `Today`, `3` and the list. The list writes its row statics `<li data-key="`, `">`, `` and `</li>` three times. Row 2's last slot is the node `{"s":[" (done)"]}`, which writes ` (done)`. The result is `<h1>Today</h1><p>3 to do</p><ul><li data-key="1">Write docs</li><li data-key="2">Review PR (done)</li><li data-key="3">Ship it</li></ul>`.
+*Row rules: which rows of this list does Render write?* (list `y`). The first match wins, and the client keeps the decision for each list that list ops changed.
+
+1. When a row is not one element, or the list is in a tag or in a `<textarea>`: all rows. Patch DOM cannot count such rows in the page.
+2. When the statics of a row changed, or the elements around the list: all rows.
+3. Otherwise: only the rows that changed. The key of the row is not needed for this.
+
+In the running example, "Mark todo 2 done" changes row 2. The rows 1 and 3 stay. So Render writes `<li>` elements for row 2, and one empty `<li>` before it and one after it. For "Add a todo", one empty `<li>` stands for the three old rows. A message without old rows, such as "Add one back", gets all rows.
+
+Each row can have its own text beside its element, such as a comma. But a row with a tag that ends an element around the list is not one element. For example, a `<div>` in a row ends the `<p>` around the list, and the parser splits the row.
+
+A row without an end tag has the text after it in it. So Render always writes the last row of such a list, the old one and the new one.
 
 | Promise | Checked today by | Broke before in |
 |---|---|---|
 | Render is pure: the same tree gives the same HTML, and the tree is unchanged. | the tests with `tests/helpers/frozen-merge.ts` render frozen trees | none known |
-| The HTML covers the whole live region, with one placeholder row for each list that Patch DOM changes in place. | a check in `updateDOM` (`placeholders.has(rangePath)`); `tests/tree-renderer.test.ts`, `returns targetedOps and emits placeholder when canApplyTargeted true` | client #186, client #193 |
-| Text is written as sent. | `tests/tree-renderer.test.ts`, `keeps an escaped value escaped` | client #175 |
-| All rows of one list use the same row statics. | nothing | client #12, client #17 |
-| The HTML equals what html/template renders for the same state. | `checkRangeSwitches` in `range_else_range_test.go` compares the client's HTML with html/template, for a few fixed list templates; Go fuzz tests compare with the HTML of the server's tree, for a fixed set of templates | core #619, core #621 |
+| Each row is in the HTML, or an empty row stands for it. | `tests/render.test.ts`, and `takeMarks` counts the marks at run time | client #186, client #193 |
+| Text is written as sent. | `tests/render.test.ts` | client #175 |
+| The HTML equals what html/template renders for the same state. | `TestFuzzUpdateParity` compares the page after each update of random templates | core #619, core #621 |
 
 **State:** none.
 
-**Not true today:**
-- Render does not run as its own stage. `applyUpdate` first asks the page which lists it can change in place (`rangesToUpdateInPlace`), then it runs Merge and Render. A list left without a placeholder means "render everything". M4b removes the placeholders.
-- `applyUpdate` renders even when Merge changed nothing.
-
 ### 11. Patch DOM
 
-Patch DOM changes the live page until it shows what the client tree holds, and then runs the attribute handlers.
+Patch DOM changes the live page until it shows what the client tree holds, and then runs the attribute handlers. There is one way to change the page, for lists and for all else.
 
-**Takes** the row changes from Merge (today the raw list ops, `TargetedRangeOp[]`), the HTML from Render (`string`, with one empty placeholder element where each in-place list's rows belong), the live wrapper (`Element`) and the message's `ResponseMetadata`. **Returns** the patched page and one Decision for each list and each fallback. Today `updateDOM` returns `UpdateRules`: list `y` for the lists, and list `z` for the page.
+**Takes** the parsed HTML and the notes of Render, the live wrapper (`Element`), what the client remembers of the page (`PageMemory`) and what the page and the client want (`PatchHooks`). **Returns** the changed page, and one Decision for the page (list `z`).
 
-**Where today:** `livetemplate-client.ts :: updateDOM`, `state/range-dom-applier.ts :: canApplyTargeted`, `apply`, `planMorph`, and `state/frame-morph.ts :: planFrames`.
+**Where today:** `livetemplate-client.ts :: changePage`, `state/patch.ts :: patch`.
 
-In the running example, "Add a todo" and "Mark todo 2 done" carry list ops and pass every in-place rule below. For "Add a todo", Patch DOM inserts one `<li>` and morphs the `<p>` that holds the count. For "Mark todo 2 done", it morphs one `<li>`. Because "Remove all" and "Add one back" carry a node in slot 2 and no list ops, the whole wrapper is morphed.
+It works in two steps. First it makes a plan, and it asks the page its questions (`lvt-guard`, `lvt-ignore`). Then it changes the page by the plan. So a script that runs during the change cannot change the plan.
 
 | Part | Kind | What it does | Where |
 |---|---|---|---|
-| `canApplyTargeted` | Rule | Checks one list and finds its rows in the page. Answers `{ok, rule, reason}` and remembers the rows. | `state/range-dom-applier.ts :: canApplyTargeted`, `findRows` |
-| `apply` | Rule | One rule for each op (`r`, `u`, `i`, `a`, `p`, `o`): removes, morphs, inserts or moves the remembered rows. Returns `null` when an op cannot be applied. | `state/range-dom-applier.ts :: apply` |
-| `renderAndParse` | Hydrator | Fills the row statics with one row from the client tree and parses the result into one element. | `state/range-dom-applier.ts :: renderAndParse`, `parseSingleRow` |
-| `planMorph` | Rule | Matches the parts of the page outside the list's rows with the same parts of the HTML from Render. Returns the work to run, or nothing when a pair is not certain. | `state/range-dom-applier.ts :: planMorph`, `state/frame-morph.ts :: planFrames` |
-| `patch` | Transformer | Compares the live wrapper with a detached copy parsed from the HTML, and changes the live one to match. It pairs elements by `data-key`, by the `id` of a row whose list has it as the key, by the name of a form field (`utils/node-key.ts :: NodeKeys`, `utils/control-key.ts`), and by the marks of Render for the places that changed. The `id` of any other element pairs nothing. The callbacks in `state/page-hooks.ts :: PageHooks` hold the rules of the app, such as `lvt-ignore`. | `state/patch.ts :: patch`, called by `livetemplate-client.ts :: updateDOM`. A row and the parts around the rows use it through `utils/repeated-keys.ts` and `state/frame-morph.ts`. |
+| `takeMarks` | Transformer | Takes the marks out of the new HTML. It says which elements come from a slot or a list. | `state/marks.ts` |
+| `Plan` | Rule | Decides for each element of the new HTML which element of the page it is. | `state/patch-plan.ts` |
+| `Pairing` | Rule | Pairs elements by key, by name and by what they look like. | `state/pairing.ts` |
+| `NodeKeys` | Rule | Gives the key of an element: `data-key`, the `id` of a row whose list has it as the key, or the name of a form field. The `id` of any other element pairs nothing. | `utils/node-key.ts` |
+| `Change` | Transformer | Puts each element at its place, then writes texts, attributes and what is inside. It moves the fewest elements, and not the one with the focus. | `state/patch.ts` |
+| `PageMemory` | Value | The rows of each list, the elements that did not take their last update, and the elements whose children a script changed. | `state/page-memory.ts` |
+| `Changes` | Value | Watches which elements come into the page, and whose children change. | `state/changes.ts` |
+| `PageHooks` | Rule | The rules of the app for one element, such as `lvt-ignore` and `lvt-guard`. | `state/page-hooks.ts` |
 | `UserState` | Rule | Decides for each field what it shows after the update. It is the only code that writes in a field. The rule itself has no page (`state/user-edits.ts`). | `dom/user-state.ts :: decide`, `state/user-edits.ts :: update` |
 | `hydrateRedactedTokens` | Hydrator | Fills each `[data-lvt-redact]` element from `localStorage`. | `dom/redact.ts :: hydrateRedactedTokens` |
 | `hydratePreviews` | Hydrator | Points each `[data-lvt-upload-preview]` element at its local preview URL. | `upload/upload-handler.ts :: hydratePreviews` |
@@ -656,37 +662,23 @@ After the three hydrators, `runRegisteredHandlers` (`attribute-registry.ts`) run
 
 When the message has a title or `tags`, `actOnPage` changes `document.title` and the attributes of `<html>` and `<body>` last, also when page rule 1 left the page as it is. `dom/page-tags.ts :: PageTags` has the attributes that the server gave last. It gets the first ones from the wrapper of the first page (`data-lvt-tags`), because a script in the `<head>` runs before the client. Only a difference from these goes on the page, so what a script added stays.
 
-**Rules, in order.** In the in-place rules and the morph rules the first match wins. In the page rules, rules 1 and 2 are tried first, rules 3 to 6 apply in order to a list that got a yes, and rule 7 applies after any morph. `updateDOM` returns the in-place rule of each list and the page rules that it used. Page rules 3, 4 and 7 also write a log line.
+**How a row finds its element.** Patch DOM knows the rows of a list by their place, because the page still has what the old tree says. When a page script moved, added or removed children of the list, Patch DOM finds the rows that it remembers. Then it puts them in the sequence of the server. A row that a script added goes, unless `lvt-guard` or `lvt-ignore` protects the list. A change that a script made in a row stays until the server changes this row, because nobody reads the rows that stay.
 
-*In-place rules: may this list's rows be changed in place?* "No" means the rows are morphed with the rest of the page.
+**Rules, in order.** *Page rules: how does the page change?* (list `z`). The first match wins, but rule 8 can come after rule 3 or 7. The numbers are those of the ids, and the missing ones had rules that are gone.
 
-1. When the list is not a top-level slot that already holds a list, the row statics do not start with an HTML tag, or the message carries top-level statics: no. A list that was empty on the first render has the row statics `[""]`, so its first rows always take the whole-wrapper morph.
-2. When an earlier update failed, so the page is behind the client tree: no.
-3. When the list has no structure or no statics: no. Reasons: `no range structure`, `no statics`.
-4. When the row's first HTML tag has no key attribute: no. Reason: `no key attribute on the row itself`. The client finds the key attribute as core does (`utils/node-key.ts :: keyAttribute`).
-5. When the list of rows is missing, a row has no key, a row is more than one element, or a row holds a list: no. Reasons: `no rows`, `item without a key`, `row of several elements`, `nested-range item`.
-6. When the page does not show these rows next to each other in one place: no. A list that is alone in its element also gets a yes when the page itself added, moved or removed rows there, as long as no other element holds one of the list's keys. An empty list gets a yes only when an earlier in-place update removed its last row and the list is alone in its element. Reason: `rows not found in DOM for certain`.
-7. When the rows' container, or any element from it up to the wrapper, has `lvt-ignore` or `lvt-guard`: no. Reason: `lvt-ignore or lvt-guard ancestor`.
-8. When every check passes: yes. Remember the rows.
+- `z1`: When Merge changed nothing, the message has no static HTML, and no element waits for an earlier update: leave the page, run `handleResponse`, stop.
+- `z3`: When the client does not know what the page shows: compare the full live region. This is so for the first update of a page.
+- `z8`: When the browser dropped a mark or a row, or an error stopped the change: render all rows and compare the full live region. If this fails too, the update failed.
+- `z7`: Otherwise: change what differs.
 
-*Page rules: what happens to the page?*
-
-1. When Merge changed nothing and the message carries no static HTML: leave the page, run `handleResponse`, stop.
-2. When no list got a yes from the in-place rules: morph the whole wrapper.
-3. When a list with a yes has no placeholder in the HTML: apply no op, render the whole client tree and morph the wrapper. No message of the server is known to cause this.
-4. When `apply` cannot apply an op: stop, render the whole client tree and morph the wrapper. Because the client tree already holds the final state, no rollback is needed.
-5. When `planMorph` returns no plan: render the whole client tree and morph the wrapper.
-6. When `planMorph` returns a plan: run it, so only the parts of the page outside the rows are morphed.
-7. When the morph throws: render the whole client tree and morph the wrapper once more, at most two times. If it still throws, the update failed.
-
-*Morph rules: what the morph does with an element that is in the page and in the new HTML.*
+*Element rules: can the client change this element?* (list `h`, with the field rules). They are for an element that is in the page and in the new HTML.
 
 1. When the element has `lvt-guard` and the page cancels its `lvt:before-update` event: leave the element and everything in it.
 2. When the element has `lvt-ignore`: leave the element and everything in it.
 3. When the element is a field, a `<details>`, a dialog or a popover: write its attributes and its content, also in the field with the focus. What the user made in it stays for now. In a date or a time that the user is in, `value`, `min`, `max` and `step` wait.
 4. Otherwise: make the element the same as the new one. `lvt-ignore-attrs` keeps each attribute that the server did not send.
 
-*Field rules: what a field shows after the morph.* The first match wins. A radio group is one field.
+*Field rules: what a field shows after the change.* The first match wins. A radio group is one field.
 
 1. When the user composes a character in the field: ask these rules again at the end of the composition.
 2. When `ctx.ResetField` names the field: show the value of the server. An edit from after the action stays.
@@ -702,18 +694,22 @@ When the message has a title or `tags`, `actOnPage` changes `document.title` and
 
 For a `<details>`, a dialog or a popover, `dom/open-state.ts` decides: a change of `open` by the server wins, and all else keeps the state.
 
-After the morph, the client empties each file input whose rows changed: the user selected a file, and the keys of the rows around the input are different. (`utils/chosen-files.ts`)
+An element that did not take its update because of `lvt-guard` gets it with the first update after the guard permits it. An equal message is enough. One that loses its `lvt-ignore` gets it with the next change.
+
+After the change, the client empties each file input whose rows changed: the user selected a file, and the keys of the rows around the input are different. (`utils/chosen-files.ts`)
 
 | Promise | Checked today by | Broke before in |
 |---|---|---|
-| After an update the page equals a whole render of the client tree, whichever path ran. | `tests/range-siblings.test.ts` compares the page with `render` after each update, with 400 seeded random sequences. It covers lists and the parts of the page outside them, in jsdom. | client #186, #193 |
-| When the in-place rules say yes, the remembered rows are that list's rows and nothing else. | Runtime checks in `findRows`; `tests/range-siblings.test.ts` | client #193 |
-| Nothing inside an `lvt-ignore` or `lvt-guard` element changes on either path unless the page allows it. An `lvt-ignore` element is skipped, and an `lvt-guard` element changes only when the page's guard says yes. | `tests/range-dom-applier.test.ts` (`lvt-ignore` around the rows), `tests/guard.test.ts` (a guarded element and a guarded row), `tests/range-siblings.test.ts` (`asks lvt-guard before it changes a row`) | client #193 |
+| After an update the page equals a whole render of the client tree. | `tests/patch.test.ts` and `tests/range-siblings.test.ts` compare the page after each step of random sequences, and `TestFuzzUpdateParity` compares it with html/template | client #186, #193 |
+| A row that stays keeps its element, also after a script moved it. | `tests/patch.test.ts`, `tests/rows-in-the-page.test.ts`, `TestPatchKeepsElements` in lvt | client #193 |
+| The client sees each script that changes the children of a list, also one that runs during an update. | `tests/scripts-in-an-update.test.ts` | none known |
+| Nothing inside an `lvt-ignore` or `lvt-guard` element changes unless the page allows it. | `tests/guard.test.ts`, `tests/rows-in-the-page.test.ts` | client #193 |
 | What the user typed, ticked, chose or opened survives, unless the server changed that value. | `tests/user-edits.random.test.ts` and `tests/user-state.random.test.ts` count the letters of a random user. `tests/open-state.test.ts`, `tests/focus.test.ts`, `tests/map-caret.test.ts`. In Chrome: `TestUserEdits*` and `TestOpenState` in lvt. | client #32, #81, #188 |
 
 **State:**
-- `live`: the rows of each in-place list, for one update.
-- `emptied`: containers whose last row was removed in place.
+- `shown`: the tree that the page shows.
+- `memory`: `PageMemory`, as above.
+- `changes`: which elements came since the last look for `lvt-*` attributes.
 - `domBehindState`: the page is behind the client tree, because an update failed.
 - `repair`: which updates the client still takes. See [After an update that fails](#after-an-update-that-fails).
 - `UserState.records`: a record for each field in which the user made something: the value from before the edit, the saves without an answer, and the last text that the server accepted. A field without such a record has only its attributes.
@@ -721,10 +717,7 @@ After the morph, the client empties each file input whose rows changed: the user
 - `ownedState` and `heldAttrs`: the classes and attributes the page set itself.
 
 **Not true today:**
-- Patch DOM has its own list-op interpreter (`state/range-dom-applier.ts :: apply`), beside the one in [Merge](#9-merge). M4b removes it.
-- The two fallback parses in `updateDOM` set `innerHTML` and skip the `DOMParser` step that client #72 added for a page with a `<script>` tag. Read, not run.
-- A fallback is a `null` or an `undefined` with no reason. `planMorph` and `planFrames` return `undefined` from ten places and log nothing, and a missing placeholder logs "targeted DOM ops failed" although no op ran. Anchor: `livetemplate-client.ts :: updateDOM`, `if (!morphAroundRows)`.
-- For a list that is alone in its element, the remembered rows are all the children of that element (`wholeContainer`, `changedByPage`). They include rows that the page made, and they can lack rows that the page removed.
+- With more than 50 moves in one update, the client stops its `MutationObserver`, because it makes a large sort slower. Then the next update checks the place of each row.
 
 ### After an update that fails
 
@@ -846,7 +839,7 @@ When a `submit` event gets an action, the client calls `preventDefault`, so the 
 6. When the form holds a chosen file in a file input without `lvt-upload`: post the form as `multipart/form-data` with the fields `lvt-action` and `lvt-submitter`. Otherwise: hand the message to `send`.
 7. When element rule 4 named the action, the form has `method="dialog"` inside a `<dialog>`, and the message went to `send`: close the dialog after the hand-off.
 
-The client holds the `disabled` and `aria-busy` attributes, so a morph that lands before the reply leaves them on (`holdAttr`). [Patch DOM](#11-patch-dom) clears the marks when it calls `handleResponse`. A dropped socket clears them too (`lvt:disconnected`).
+The client holds the `disabled` and `aria-busy` attributes, so an update that lands before the reply leaves them on (`holdAttr`). [Patch DOM](#11-patch-dom) clears the marks when it calls `handleResponse`. A dropped socket clears them too (`lvt:disconnected`).
 
 Two parts of the client listen for `lvt:pending` on `document`, in the capture phase. The first runs the `lvt-el:…:on:pending` attributes, and those that name the message's action (`dom/reactive-attributes.ts :: setupReactiveAttributeListeners`). The second is the per-action loading bar. When the wrapper or `<body>` has `data-lvt-loading-debounce-ms="N"`, each `lvt:pending` adds one to a count. The bar shows when the count is still above zero N ms later, and the `lvt:updated` of each reply takes one off (`dom/loading-indicator.ts :: enablePerActionIndicator`).
 
@@ -1031,7 +1024,7 @@ A sixth field, `isInitialized`, says whether the first message of this connectio
 | `live`, `http`, `lost` | A click on a link to another path, once its page is fetched | `connecting` | `handleNavigationResponse`: `disconnect`, put the fetched page in the wrapper, `connect`. |
 | any | `disconnect()` | `idle` | Drop the early queue, close the socket, stop the heartbeat and the return triggers, tear down the attribute handlers, run `resetSessionState`. |
 
-`resetSessionState` forgets what belongs to one connection: the client tree, the in-place row state, the saved focus, the scroll observers, the bound fields and a waiting form's lock. It also hides the loading bar, enables the form controls and clears `isInitialized`.
+`resetSessionState` forgets what belongs to one connection: the client tree, the scroll observers, the bound fields and a waiting form's lock. It also hides the loading bar, enables the form controls and clears `isInitialized`.
 
 On the server a reconnect is a new connection. Mount and OnConnect run again. A state field tagged `lvt:"persist"` is stored for the session group and comes back. Every other field starts fresh.
 
@@ -1193,7 +1186,7 @@ Twelve steps bring the code in line with this page. Each step makes some of the 
 | 7 | Done in M3a, but for two cases, which stay: a body that is only one list, and an empty list without row statics. Fix each template body's static HTML and slot count in Compile. Build fills them. | Compile and Build: slot count depends on the template, never on the data | #542, #555, #619, #621 |
 | 8 | Partly done in M3b: `internal/send/apply.go :: Apply` applies a patch, and the check of Diff compares. M4a added the check of Merge. The three functions of the statics question stay. An own type for the record has no milestone. Give the record its own type, add a Go function that applies a patch to it, and answer the statics question in one function. A test, and dev mode, check after each update that the record with the patch applied equals the new tree. | Diff: the patch applied to the record gives the new tree. Retain: the record equals the tree the browser holds | #489, #556, #557, #604 |
 | 9 | Partly done in M3a: Retain runs after Encode. M3b added one encoder for the message. No milestone owns the rest, an own type for the patch. Give the patch its own type, encode it once, and run Retain after Encode. | Encode: one encoder and one set of wire fields. Retain: the record moves only after the bytes exist | |
-| 10 | Partly done in M4a: Merge is one function that changes nothing it gets, and Decode is one function. M4b does the rest: one list-op interpreter, and no page in Render. | Decode, Merge, Render and Patch DOM as their sections describe | client #186, #193 |
+| 10 | Done in M4a and M4b: Merge is one function that changes nothing it gets, and Decode is one function. M4b did the rest: one list-op interpreter, and no page in Render. | Decode, Merge, Render and Patch DOM as their sections describe | client #186, #193 |
 | 11 | In the client's event path: keep the gate, element, data and mark rules in ordered lists, with one path for the document, the window, auto-wired fields and attribute handlers. Send form values as text and let the server convert them by the Go type. | Events as its section describes | client #168, #169 |
 | 12 | Hold the connection as one state value with a table of transitions. Give WebSocket and HTTP one send-and-reply path, and make `disconnect` undo everything that `connect` set up. | Connection as its section describes | client #160 |
 
@@ -1220,4 +1213,3 @@ Some errors show only with the data, for example an `index` out of range or a me
 | Does every row carry `_k`, so that the browser never reads a key from a slot? | Medium | Open |
 | Does Retain store the new tree, as this page says, or apply the patch to the record? Storing is cheaper. Applying makes the record a true model of the browser, and needs Merge written in Go for production. | Medium | Open |
 | Are the TypeScript types and constants for the wire (list ops, value tags, message types, key attributes, give-up reasons) generated from one Go source? Decided: yes, in milestone M5, with the message types. | Medium | Decided |
-| Does a list inside another node get the in-place path in Patch DOM? Today only a top-level list does. | Low | Open |

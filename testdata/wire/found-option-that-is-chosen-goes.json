@@ -1,0 +1,102 @@
+{
+  "name": "found-option-that-is-chosen-goes",
+  "template": "<ul>{{range .L}}<li data-key=\"{{.ID}}\"><select>{{$c := .C}}{{range .O}}<option data-key=\"{{.ID}}\" value=\"{{.ID}}\"{{if eq .ID $c}} selected{{end}}>{{.Text}}</option>{{end}}</select></li>{{end}}</ul>",
+  "steps": [
+    {
+      "state": {
+        "L": [
+          {
+            "C": "",
+            "ID": "1",
+            "O": [
+              {
+                "ID": "",
+                "Text": "text "
+              },
+              {
+                "ID": "anna",
+                "Text": "text anna"
+              },
+              {
+                "ID": "ben",
+                "Text": "text ben"
+              }
+            ]
+          }
+        ]
+      },
+      "message": "{\"tree\":{\"0\":{\"d\":[{\"0\":\"1\",\"1\":{\"d\":[{\"0\":\"\",\"1\":\"\",\"2\":{\"s\":[\" selected\"]},\"3\":\"text \"},{\"0\":\"anna\",\"1\":\"anna\",\"2\":\"\",\"3\":\"text anna\"},{\"0\":\"ben\",\"1\":\"ben\",\"2\":\"\",\"3\":\"text ben\"}],\"m\":{\"idKey\":\"0\"},\"s\":[\"\\u003coption data-key=\\\"\",\"\\\" value=\\\"\",\"\\\"\",\"\\u003e\",\"\\u003c/option\\u003e\"]}}],\"m\":{\"idKey\":\"0\"},\"s\":[\"\\u003cli data-key=\\\"\",\"\\\"\\u003e\\u003cselect\\u003e\",\"\\u003c/select\\u003e\\u003c/li\\u003e\"]},\"s\":[\"\\u003cul\\u003e\",\"\\u003c/ul\\u003e\"]},\"meta\":{\"success\":true,\"errors\":{},\"capabilities\":[\"progressive_enhancement\"]},\"wire\":4}",
+      "html": "<ul><li data-key=\"1\"><select><option data-key=\"\" value=\"\" selected>text </option><option data-key=\"anna\" value=\"anna\">text anna</option><option data-key=\"ben\" value=\"ben\">text ben</option></select></li></ul>"
+    },
+    {
+      "state": {
+        "L": [
+          {
+            "C": "",
+            "ID": "1",
+            "O": [
+              {
+                "ID": "anna",
+                "Text": "text anna"
+              },
+              {
+                "ID": "",
+                "Text": "text "
+              }
+            ]
+          }
+        ]
+      },
+      "message": "{\"tree\":{\"0\":[[\"u\",\"1\",{\"1\":[[\"r\",\"ben\"],[\"o\",[\"anna\",\"\"]]]}]]},\"meta\":{\"success\":true,\"errors\":{},\"action\":\"next\"}}",
+      "html": "<ul><li data-key=\"1\"><select><option data-key=\"anna\" value=\"anna\">text anna</option><option data-key=\"\" value=\"\" selected>text </option></select></li></ul>"
+    },
+    {
+      "state": {
+        "L": [
+          {
+            "C": "ben",
+            "ID": "1",
+            "O": [
+              {
+                "ID": "anna",
+                "Text": "text anna"
+              },
+              {
+                "ID": "",
+                "Text": "text "
+              },
+              {
+                "ID": "ben",
+                "Text": "text ben"
+              }
+            ]
+          }
+        ]
+      },
+      "message": "{\"tree\":{\"0\":[[\"u\",\"1\",{\"1\":[[\"u\",\"\",{\"2\":\"\"}],[\"a\",[{\"0\":\"ben\",\"1\":\"ben\",\"2\":{\"s\":[\" selected\"]},\"3\":\"text ben\"}]]]}]]},\"meta\":{\"success\":true,\"errors\":{},\"action\":\"next\"}}",
+      "html": "<ul><li data-key=\"1\"><select><option data-key=\"anna\" value=\"anna\">text anna</option><option data-key=\"\" value=\"\">text </option><option data-key=\"ben\" value=\"ben\" selected>text ben</option></select></li></ul>"
+    },
+    {
+      "state": {
+        "L": [
+          {
+            "C": "anna",
+            "ID": "1",
+            "O": [
+              {
+                "ID": "anna",
+                "Text": "text anna"
+              },
+              {
+                "ID": "",
+                "Text": "text "
+              }
+            ]
+          }
+        ]
+      },
+      "message": "{\"tree\":{\"0\":[[\"u\",\"1\",{\"1\":[[\"r\",\"ben\"],[\"u\",\"anna\",{\"2\":{\"s\":[\" selected\"]}}]]}]]},\"meta\":{\"success\":true,\"errors\":{},\"action\":\"next\"}}",
+      "html": "<ul><li data-key=\"1\"><select><option data-key=\"anna\" value=\"anna\" selected>text anna</option><option data-key=\"\" value=\"\">text </option></select></li></ul>"
+    }
+  ]
+}

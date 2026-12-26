@@ -418,7 +418,7 @@
   "Work": "Writes the HTML from the browser copy.",
   "Promise": "The same copy always gives the same HTML.",
   "Code": [
-   {"File": "state/tree-renderer.ts", "Func": "reconstructFromTree"}
+   {"File": "state/render.ts", "Func": "render"}
   ],
   "Check": {
    "Compares": "The HTML from the client",
@@ -430,12 +430,12 @@
     "Title": "What does this slot become?",
     "Mode": "first",
     "Rules": [
-     {"ID": "w1", "When": "The slot has no value", "Then": "write nothing", "Code": {"File": "state/tree-renderer.ts", "Func": "renderValue"}},
-     {"ID": "w2", "When": "The page changes the rows of this list directly", "Then": "write a placeholder", "Code": {"File": "state/tree-renderer.ts", "Func": "reconstructFromTree"}},
-     {"ID": "w3", "When": "The value is null", "Then": "write nothing", "Code": {"File": "state/tree-renderer.ts", "Func": "renderValue"}},
-     {"ID": "w4", "When": "The value is a list", "Then": "write each row", "Code": {"File": "state/tree-renderer.ts", "Func": "renderValue"}},
-     {"ID": "w5", "When": "The value is a part of the page", "Then": "write this part", "Code": {"File": "state/tree-renderer.ts", "Func": "renderValue"}},
-     {"ID": "w6", "When": "The value is a text", "Then": "write the text", "Code": {"File": "state/tree-renderer.ts", "Func": "renderValue"}}
+     {"ID": "w1", "When": "The slot has no value", "Then": "write nothing", "Code": {"File": "state/render.ts", "Func": "fullHTML"}},
+     {"ID": "w2", "When": "The page has some rows of this list already", "Then": "write the other rows, and one empty row for each run of these", "Code": {"File": "state/render.ts", "Func": "list"}},
+     {"ID": "w3", "When": "The value is null", "Then": "write nothing", "Code": {"File": "state/render.ts", "Func": "fullHTML"}},
+     {"ID": "w4", "When": "The value is a list", "Then": "write each row", "Code": {"File": "state/render.ts", "Func": "fullHTML"}},
+     {"ID": "w5", "When": "The value is a part of the page", "Then": "write this part", "Code": {"File": "state/render.ts", "Func": "fullHTML"}},
+     {"ID": "w6", "When": "The value is a text", "Then": "write the text", "Code": {"File": "state/render.ts", "Func": "fullHTML"}}
     ]
    }
   ]
@@ -447,7 +447,7 @@
   "Work": "Changes the page in the browser.",
   "Promise": "The page is equal to the HTML from Render, and what the user typed stays.",
   "Code": [
-   {"File": "livetemplate-client.ts", "Func": "updateDOM"}
+   {"File": "state/patch.ts", "Func": "patch"}
   ],
   "Check": {
    "Compares": "The page in the browser",
@@ -456,18 +456,12 @@
   "Lists": [
    {
     "ID": "y",
-    "Title": "Can the client change only these rows?",
+    "Title": "Which rows of this list does Render write?",
     "Mode": "first",
     "Rules": [
-     {"ID": "y1", "When": "The list is not a direct part of the page", "Then": "no", "Code": {"File": "state/tree-renderer.ts", "Func": "rangesToUpdateInPlace"}},
-     {"ID": "y3", "When": "The client does not know the HTML of a row, or a row does not start with an element", "Then": "no", "Code": {"File": "state/tree-renderer.ts", "Func": "rangesToUpdateInPlace"}},
-     {"ID": "y2", "When": "The page is behind the browser copy", "Then": "no", "Code": {"File": "livetemplate-client.ts", "Func": "updateDOM"}},
-     {"ID": "y4", "When": "The first tag of the row has no key", "Then": "no", "Code": {"File": "state/range-dom-applier.ts", "Func": "canApplyTargeted"}},
-     {"ID": "y9", "When": "Two keys are one key on the page", "Then": "no", "Code": {"File": "state/range-dom-applier.ts", "Func": "canApplyTargeted"}},
-     {"ID": "y5", "When": "A row is not one element, or it contains a list", "Then": "no", "Code": {"File": "state/range-dom-applier.ts", "Func": "canApplyTargeted"}},
-     {"ID": "y6", "When": "The client cannot tell for certain which elements are these rows", "Then": "no", "Code": {"File": "state/range-dom-applier.ts", "Func": "canApplyTargeted"}},
-     {"ID": "y7", "When": "The app protects this part of the page", "Then": "no", "Code": {"File": "state/range-dom-applier.ts", "Func": "canApplyTargeted"}},
-     {"ID": "y8", "When": "None of these", "Then": "yes: change only these rows", "Code": {"File": "state/range-dom-applier.ts", "Func": "canApplyTargeted"}}
+     {"ID": "y1", "When": "A row is not one element, or the list is in a tag or in a <textarea>", "Then": "all rows", "Code": {"File": "state/render.ts", "Func": "list"}},
+     {"ID": "y2", "When": "The template of a row changed, or the elements around the list", "Then": "all rows", "Code": {"File": "state/render.ts", "Func": "list"}},
+     {"ID": "y3", "When": "None of these", "Then": "only the rows that changed", "Code": {"File": "state/render.ts", "Func": "list"}}
     ]
    },
    {
@@ -475,13 +469,10 @@
     "Title": "How does the page change?",
     "Mode": "first",
     "Rules": [
-     {"ID": "z1", "When": "Nothing changed, and the message contains no HTML of the template", "Then": "leave the page", "Code": {"File": "livetemplate-client.ts", "Func": "updateDOM"}},
-     {"ID": "z3", "When": "No list can change only its rows", "Then": "compare the full live part", "Code": {"File": "livetemplate-client.ts", "Func": "updateDOM"}},
-     {"ID": "z4", "When": "A list has no placeholder", "Then": "compare the full live part", "Code": {"File": "livetemplate-client.ts", "Func": "updateDOM"}},
-     {"ID": "z5", "When": "A row change is not possible", "Then": "compare the full live part", "Code": {"File": "livetemplate-client.ts", "Func": "updateDOM"}},
-     {"ID": "z6", "When": "The elements around the rows do not match", "Then": "compare the full live part", "Code": {"File": "state/range-dom-applier.ts", "Func": "planMorph"}},
-     {"ID": "z8", "When": "An element lost its place during the change", "Then": "compare the full live part again", "Code": {"File": "livetemplate-client.ts", "Func": "updateDOM"}},
-     {"ID": "z7", "When": "None of these", "Then": "change the rows and the elements around them", "Code": {"File": "livetemplate-client.ts", "Func": "updateDOM"}}
+     {"ID": "z1", "When": "Nothing changed, the message has no HTML of the template, and no element waits for an earlier update", "Then": "leave the page", "Code": {"File": "livetemplate-client.ts", "Func": "changePage"}},
+     {"ID": "z3", "When": "The client does not know what the page shows", "Then": "compare the full live part", "Code": {"File": "livetemplate-client.ts", "Func": "show"}},
+     {"ID": "z8", "When": "The page does not fit the new HTML, or an error stops the change", "Then": "compare the full live part, with all rows", "Code": {"File": "livetemplate-client.ts", "Func": "show"}},
+     {"ID": "z7", "When": "None of these", "Then": "compare all but the rows that Render left out", "Code": {"File": "livetemplate-client.ts", "Func": "show"}}
     ]
    },
    {
@@ -489,7 +480,7 @@
     "Title": "Can the client change this element?",
     "Mode": "first",
     "Rules": [
-     {"ID": "h1", "When": "The app protects the element", "Then": "leave it as it is", "Code": {"File": "state/page-hooks.ts", "Func": "skip"}},
+     {"ID": "h1", "When": "The app protects the element", "Then": "leave it as it is", "Code": {"File": "state/page-hooks.ts", "Func": "guard"}},
      {"ID": "h2", "When": "The element is no field, <details>, dialog or popover", "Then": "make it as the server says", "Code": {"File": "state/patch.ts", "Func": "writeElement"}},
      {"ID": "h3", "When": "The user composes a character in the field, or typed only a part of a date, a time or a number", "Then": "keep the text until the end", "Code": {"File": "state/user-edits.ts", "Func": "update"}},
      {"ID": "h4", "When": "`ctx.ResetField` names the element, and the user did not change it after the action", "Then": "show the value of the server", "Code": {"File": "state/user-edits.ts", "Func": "update"}},
