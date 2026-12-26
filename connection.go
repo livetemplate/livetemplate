@@ -333,7 +333,7 @@ func (s *socket) register(typedState interface{}) (uploadDir string) {
 	// or page removes them.
 	uploadDir = rand.Text()
 	s.atClose(func() {
-		removeKeptUploads(s.uploadRegistry, false)
+		removeKeptUploads(s.uploadRegistry, true)
 		removeUploadFolder(s.h.tempFileManager, uploadDir)
 	})
 	slog.Debug("Registered connection",

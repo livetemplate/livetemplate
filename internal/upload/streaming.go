@@ -15,9 +15,23 @@ import (
 // spin forever (matches the spirit of io.Copy's no-progress guard).
 const maxEmptyProbeReads = 100
 
-// maxFormText is how much text a form with files can have. It is the limit of
-// ParseMultipartForm(MaxMemory).
-const maxFormText = MaxMemory + 10<<20
+// allPartsCap bounds the memory for one form without the content of its files: the values
+// and the headers, which have the names of the fields and files. It is the limit of
+// ParseMultipartForm(MaxMemory). Each part also costs partOverhead, so that many empty
+// parts reach the limit too.
+const (
+	allPartsCap  = MaxMemory + 10<<20
+	partOverhead = 200
+)
+
+func headerSize(part *multipart.Part) (size int) {
+	for _, values := range part.Header {
+		for _, v := range values {
+			size += len(v)
+		}
+	}
+	return size
+}
 
 // StreamMultipart iterates a multipart/form-data body via r.MultipartReader()
 // WITHOUT calling ParseMultipartForm, so file bytes are never staged to disk by
@@ -51,7 +65,7 @@ func StreamMultipart(
 	}
 
 	values = make(map[string][]string)
-	room := maxFormText
+	room := allPartsCap
 	for {
 		part, err := mr.NextPart()
 		if err == io.EOF { // errors.Is is also true for a body that ends too early
@@ -61,6 +75,10 @@ func StreamMultipart(
 			return nil, nil, fmt.Errorf("failed to read multipart part: %w", err)
 		}
 
+		if room -= headerSize(part) + partOverhead; room < 0 {
+			return nil, nil, multipart.ErrMessageTooLarge
+		}
+
 		// Value part (no filename): buffer it for action-message reconstruction.
 		if part.FileName() == "" {
 			name := part.FormName()
@@ -68,8 +86,7 @@ func StreamMultipart(
 			if readErr != nil {
 				return nil, nil, fmt.Errorf("failed to read form value %q: %w", name, readErr)
 			}
-			room -= len(name) + len(b) + 100 // 100 for the memory of an empty value
-			if room < 0 {
+			if room -= len(b); room < 0 {
 				return nil, nil, multipart.ErrMessageTooLarge
 			}
 			values[name] = append(values[name], string(b))

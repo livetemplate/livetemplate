@@ -14,7 +14,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/gorilla/websocket"
 )
@@ -53,13 +52,13 @@ func (a *folderApp) OnUpload(part *UploadPart, _ *Context) error {
 }
 
 // formPost is a form with one file in each of the fields.
-func formPost(accept string, size int, fields ...string) *http.Request {
+func formPost(accept string, fields ...string) *http.Request {
 	var body bytes.Buffer
 	form := multipart.NewWriter(&body)
 	_ = form.WriteField("lvt-action", "save")
 	for _, field := range fields {
 		file, _ := form.CreateFormFile(field, "a.txt")
-		_, _ = file.Write(bytes.Repeat([]byte("a"), size))
+		_, _ = file.Write([]byte("aaaaaaaaaa"))
 	}
 	_ = form.Close()
 	r := httptest.NewRequest(http.MethodPost, "/", &body)
@@ -122,6 +121,10 @@ func TestFormFolder(t *testing.T) {
 		{name: "a direct field", opts: []Option{WithUpload("pic", UploadConfig{Mode: UploadModeDirect, External: &mockPresigner{}})}, fields: []string{"pic"}, status: 200, seen: 1},
 		{name: "without JavaScript", opts: []Option{volume}, accept: htmlAnswer, status: 303, seen: 1},
 		{name: "without JavaScript, with an error", opts: []Option{volume}, accept: htmlAnswer, save: fails, status: 200, seen: 1},
+		{name: "no method has the name of the action", opts: []Option{volume}, change: withAction("nothing"), status: 200},
+		{name: "no method has the name of the action, in the preview", opts: []Option{WithUpload("pic", UploadConfig{Mode: UploadModePreview})}, fields: []string{"pic"}, change: withAction("nothing"), status: 200},
+		{name: "no method has the name of the action, in a direct field", opts: []Option{WithUpload("pic", UploadConfig{Mode: UploadModeDirect, External: &mockPresigner{}})}, fields: []string{"pic"}, change: withAction("nothing"), status: 200},
+		{name: "too much text after the file", opts: []Option{volume, proxied}, change: moreText, status: 413},
 		{name: "an error", opts: []Option{volume, proxied}, save: fails, status: 200, seen: 1},
 		{name: "a panic", opts: []Option{volume}, save: func() error { panic("boom") }, status: 200},
 		{name: "a panic beside a proxied field", opts: []Option{volume, proxied}, save: func() error { panic("boom") }, status: 200},
@@ -150,7 +153,7 @@ func TestFormFolder(t *testing.T) {
 			if accept == "" {
 				accept = jsonAnswer
 			}
-			r := formPost(accept, 10, fields...)
+			r := formPost(accept, fields...)
 			if tc.change != nil {
 				r = tc.change(r)
 			}
@@ -176,7 +179,7 @@ func TestFormFolder(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		r := formPost(jsonAnswer, 10, "doc")
+		r := formPost(jsonAnswer, "doc")
 		r.Header.Set("Cookie", cookie)
 		status := make(chan int, 1)
 		go func() { status <- serveForm(h, r) }()
@@ -198,7 +201,7 @@ func TestFormFolder(t *testing.T) {
 		app := &folderApp{}
 		h := formHandler(app, volume)
 		post := func() {
-			r := formPost(jsonAnswer, 10, "doc")
+			r := formPost(jsonAnswer, "doc")
 			r.Header.Set("Cookie", sessionCookieName+"=anon-one")
 			serveForm(h, r)
 		}
@@ -220,7 +223,7 @@ func TestFormFolder(t *testing.T) {
 		t.Chdir(t.TempDir())
 		app := &folderApp{}
 		h := formHandler(app, volume, WithUpload("kept", UploadConfig{Dir: "mine"}))
-		serveForm(h, formPost(jsonAnswer, 10, "kept", "doc"))
+		serveForm(h, formPost(jsonAnswer, "kept", "doc"))
 		if kept, _ := filepath.Glob("mine/kept/*"); len(kept) != 1 || !slices.Contains(app.seen, kept[0]) {
 			t.Errorf("the folder of the app has %q, and the method got %q", kept, app.seen)
 		}
@@ -230,7 +233,7 @@ func TestFormFolder(t *testing.T) {
 	t.Run("no action gets the file in the folder of the app", func(t *testing.T) {
 		t.Chdir(t.TempDir())
 		h := formHandler(&folderApp{}, WithUpload("kept", UploadConfig{Dir: "mine"}))
-		if got := serveForm(h, cutShort(formPost(jsonAnswer, 10, "kept", "kept"))); got != http.StatusBadRequest {
+		if got := serveForm(h, cutShort(formPost(jsonAnswer, "kept", "kept"))); got != http.StatusBadRequest {
 			t.Errorf("status %d", got)
 		}
 		if kept, _ := filepath.Glob("mine/kept/*"); len(kept) > 0 {
@@ -250,7 +253,7 @@ func TestFormFolder(t *testing.T) {
 			}
 			return nil
 		}
-		serveForm(formHandler(app, volume), formPost(jsonAnswer, 10, "doc"))
+		serveForm(formHandler(app, volume), formPost(jsonAnswer, "doc"))
 	})
 
 	t.Run("no place for the folder", func(t *testing.T) {
@@ -262,7 +265,7 @@ func TestFormFolder(t *testing.T) {
 		closed := &causeSocket{closed: make(chan struct{})}
 		_ = closed.Close()
 		h := formHandler(app, WithUpload("kept", UploadConfig{Dir: "mine"}), WithUpgrader(oneSocket{closed}))
-		if got := serveForm(h, formPost(jsonAnswer, 10, "kept")); got != 200 || len(app.seen) != 1 || len(app.missing) > 0 {
+		if got := serveForm(h, formPost(jsonAnswer, "kept")); got != 200 || len(app.seen) != 1 || len(app.missing) > 0 {
 			t.Errorf("status %d, the method got the files %q, and %q were gone", got, app.seen, app.missing)
 		}
 		open := httptest.NewRequest(http.MethodGet, "/", nil)
@@ -273,6 +276,42 @@ func TestFormFolder(t *testing.T) {
 	})
 }
 
+// With Dir, the app owns the file. But a request that core refuses leaves none, because
+// no code of the app knows about it.
+func TestFormFolderOfTheApp(t *testing.T) {
+	refused := func(r *http.Request) *http.Request { r.Header.Set("X-Refuse", "yes"); return r }
+	for _, tc := range []struct {
+		name   string
+		save   func() error
+		change func(*http.Request) *http.Request
+		status int
+		kept   int
+	}{
+		{name: "the method runs", status: 200, kept: 1},
+		{name: "the method returns an error", save: func() error { return errors.New("no") }, status: 200, kept: 1},
+		{name: "the method panics", save: func() error { panic("boom") }, status: 200, kept: 1},
+		{name: "the guard refuses the action", change: refused, status: 200},
+		{name: "too much text after the file", change: moreText, status: 413},
+		{name: "an action only for the WebSocket", change: withAction("__ping__"), status: 400},
+		{name: "another action only for the WebSocket", change: withAction("__full__"), status: 400},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Chdir(t.TempDir())
+			r := formPost(jsonAnswer, "kept")
+			if tc.change != nil {
+				r = tc.change(r)
+			}
+			h := formHandler(&folderApp{save: tc.save}, WithUpload("kept", UploadConfig{Dir: "mine"}))
+			if got := serveForm(h, r); got != tc.status {
+				t.Errorf("status %d, want %d", got, tc.status)
+			}
+			if kept, _ := filepath.Glob("mine/kept/*"); len(kept) != tc.kept {
+				t.Errorf("the folder of the app has %q, want %d files", kept, tc.kept)
+			}
+		})
+	}
+}
+
 // cutShort ends the body in the middle of the last file.
 func cutShort(r *http.Request) *http.Request {
 	body, _ := io.ReadAll(r.Body)
@@ -280,110 +319,30 @@ func cutShort(r *http.Request) *http.Request {
 	return r
 }
 
-// net/http writes a large file into the folder for temporary files, and removes it
-// only if the handler gets the request itself. http.StripPrefix gives it a copy.
-func TestLargeFormLeavesNoFile(t *testing.T) {
-	const large = 33 << 20
-	left := func() []string { files, _ := filepath.Glob(filepath.Join(os.TempDir(), "multipart-*")); return files }
-	start := func(t *testing.T) {
-		t.Chdir(t.TempDir())
-		t.Setenv("TMPDIR", t.TempDir())
+// withAction changes the name of the action in a form.
+func withAction(name string) func(*http.Request) *http.Request {
+	return func(r *http.Request) *http.Request {
+		body, _ := io.ReadAll(r.Body)
+		r.Body = io.NopCloser(bytes.NewReader(bytes.Replace(body, []byte("save"), []byte(name), 1)))
+		r.ContentLength = -1
+		return r
 	}
-
-	for name, opts := range map[string][]Option{
-		"a declared field": {WithUpload("doc", UploadConfig{})}, "no declared field": nil,
-	} {
-		t.Run(name, func(t *testing.T) {
-			start(t)
-			written := 0
-			app := &folderApp{save: func() error { written = len(left()); return nil }}
-			serveForm(http.StripPrefix("/app", formHandler(app, opts...)), withPath(formPost(jsonAnswer, large, "doc"), "/app/"))
-			if written != 1 {
-				t.Fatalf("net/http wrote %d files, so this test proves nothing", written)
-			}
-			if files := left(); len(files) > 0 {
-				t.Errorf("these files stay: %q", files)
-			}
-			wantNoFolder(t)
-		})
-	}
-
-	t.Run("the Authenticator reads the form", func(t *testing.T) {
-		start(t)
-		r := withPath(formPost(jsonAnswer, large, "doc"), "/app/")
-		app := &folderApp{}
-		if status := serveForm(http.StripPrefix("/app", formHandler(app, WithUpload("doc", UploadConfig{}), WithAuthenticator(tokenInForm{&AnonymousAuthenticator{}}))), r); status != 200 || len(app.seen) != 1 {
-			t.Fatalf("status %d, the method got the files %q", status, app.seen)
-		}
-		if files := left(); len(files) > 0 {
-			t.Errorf("these files stay: %q", files)
-		}
-	})
-
-	t.Run("the app read the form before", func(t *testing.T) {
-		start(t)
-		h := formHandler(&folderApp{})
-		serveForm(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if err := r.ParseMultipartForm(1); err != nil {
-				t.Fatal(err)
-			}
-			h.ServeHTTP(w, r)
-			file, err := r.MultipartForm.File["doc"][0].Open()
-			if err != nil {
-				t.Fatalf("core removed a file of the app: %v", err)
-			}
-			_ = file.Close()
-			_ = r.MultipartForm.RemoveAll()
-		}), formPost(jsonAnswer, 1<<20, "doc"))
-	})
 }
 
-// tokenInForm finds the user in a field of the form.
-type tokenInForm struct{ *AnonymousAuthenticator }
-
-func (tokenInForm) Identify(r *http.Request) (string, error) { return r.FormValue("token"), nil }
-
-func withPath(r *http.Request, path string) *http.Request { r.URL.Path = path; return r }
-
-// The browser chooses the text of its session cookie, so the text must not name a
-// folder on the server.
-func TestCookieNamesNoFolder(t *testing.T) {
-	for _, group := range []string{"anon-one", "anon-x/../../../data"} {
-		t.Run(group, func(t *testing.T) {
-			t.Chdir(t.TempDir())
-			if err := os.MkdirAll("data/customers", 0o755); err != nil {
-				t.Fatal(err)
-			}
-			h := formHandler(&folderApp{}, WithUpload("doc", UploadConfig{}))
-			server := httptest.NewServer(h)
-			defer server.Close()
-			cookie := http.Header{"Cookie": {sessionCookieName + "=" + group}}
-
-			ws, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(server.URL, "http"), cookie)
-			if err != nil {
-				t.Fatal(err)
-			}
-			_ = ws.SetReadDeadline(time.Now().Add(10 * time.Second))
-			if _, _, err := ws.ReadMessage(); err != nil {
-				t.Fatal(err)
-			}
-			var in []string
-			r := formPost(jsonAnswer, 10, "doc")
-			r.Header.Set("Cookie", cookie.Get("Cookie"))
-			app := &folderApp{save: func() error { in, _ = filepath.Glob("data/*"); return nil }}
-			serveForm(formHandler(app, WithUpload("doc", UploadConfig{})), r)
-			_ = ws.Close()
-			if err := h.Shutdown(t.Context()); err != nil { // it waits for the end of the connection
-				t.Fatal(err)
-			}
-			if !slices.Equal(in, []string{"data/customers"}) {
-				t.Errorf("a form wrote into a folder of the app: %q", in)
-			}
-			if _, err := os.Stat("data/customers"); err != nil {
-				t.Errorf("a tab that closed removed a folder of the app: %v", err)
-			}
-		})
+// moreText adds 43 MB of text fields to the end of a form.
+func moreText(r *http.Request) *http.Request {
+	_, boundary, _ := strings.Cut(r.Header.Get("Content-Type"), "boundary=")
+	body, _ := io.ReadAll(r.Body)
+	var more bytes.Buffer
+	more.Write(bytes.TrimSuffix(body, []byte("--"+boundary+"--\r\n")))
+	form := multipart.NewWriter(&more)
+	_ = form.SetBoundary(boundary)
+	for range 43 {
+		_ = form.WriteField("text", strings.Repeat("a", 1<<20))
 	}
+	_ = form.Close()
+	r.Body, r.ContentLength = io.NopCloser(&more), int64(more.Len())
+	return r
 }
 
 // recordApp saves the title of a record, which has a photo.

@@ -212,6 +212,28 @@ func TestActionGuard_UploadStartOverHTTP(t *testing.T) {
 	}
 }
 
+// A guard can read the query of the page, at the start of an upload as at its end.
+func TestActionGuard_UploadReadsTheQuery(t *testing.T) {
+	var refused []string
+	srv := httptest.NewServer(Must(New("guard", WithParseText(`<p>{{.Got}}</p>`), WithWebSocketDisabled(),
+		WithUpload("doc", UploadConfig{Mode: UploadModeDirect, External: uniqueAddress{}}),
+	)).Handle(addressController{}, AsState(&addressState{}), WithActionGuard(func(ctx *Context) error {
+		if !strings.HasPrefix(ctx.GetString("room"), "7") {
+			refused = append(refused, ctx.Action())
+			return errors.New("no room")
+		}
+		return nil
+	})))
+	t.Cleanup(srv.Close)
+	p := newPerson(t, srv.URL+"/?room=7")
+	page := srv.URL + "/?room=7"
+	address := p.docAddress(page)
+	wantAccepted(t, p.complete(page, "doc", address), address)
+	if len(refused) > 0 {
+		t.Errorf("the guard did not get the query at %v", refused)
+	}
+}
+
 type presignFunc func(*UploadEntry) (UploadMeta, error)
 
 func (f presignFunc) Presign(e *UploadEntry) (UploadMeta, error) { return f(e) }

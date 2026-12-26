@@ -3,7 +3,6 @@ package livetemplate
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"iter"
@@ -169,6 +168,11 @@ func (a *panicApp) UnsubscribeFromTopicChannel(string) error { return a.told("to
 func (a *panicApp) SubscribeToTopicPattern(string) error     { return a.told("pattern") }
 func (a *panicApp) UnsubscribeFromTopicPattern(string) error { return a.told("pattern End") }
 
+// directList is a list of old addresses, as the SessionStore has it.
+func directList(count int) []byte {
+	return []byte(`"` + strings.Repeat("a", count*directHashSize) + `"`)
+}
+
 func TestPanicOfTheApp(t *testing.T) {
 	t.Chdir(t.TempDir()) // for .uploads
 	connect := func(b *causeBrowser) { b.open("late") }
@@ -217,7 +221,7 @@ func TestPanicOfTheApp(t *testing.T) {
 		{"Set", click, "SessionStore.Set", "synced=2"},
 		{"Set", post, "SessionStore.Set", "200 reply to \"sync\": full page"},
 		{"Delete", func(b *causeBrowser) {
-			b.app.stored[directKey("browser")], _ = json.Marshal(make([]string, maxDirectFiles))
+			b.app.stored[directKey("browser")] = directList(maxDirectFiles)
 			onSocket(fmt.Sprintf(startUpload, "photo"))(b)
 		}, "SessionStore.Delete", "upload photo: cat.png"},
 		{"List", func(b *causeBrowser) {
@@ -270,7 +274,7 @@ func TestPanicOfTheApp(t *testing.T) {
 				b.take()
 				app.forget()
 				list := directKey("browser")
-				app.stored[list] = []byte(`["old"]`)
+				app.stored[list] = directList(1)
 				stored := fmt.Sprintf("%s %s", app.stored["browser"], app.stored[list])
 
 				app.breakNext(c.breaks)

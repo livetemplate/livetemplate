@@ -262,6 +262,8 @@ type liveHandler struct {
 	isShutdown      atomic.Bool
 
 	warnNoReadLimit sync.Once
+
+	directWriters atomic.Int64 // see keepDirectLater
 }
 
 // httpPage is the page of a session group that sends its actions over HTTP. The
@@ -1017,7 +1019,7 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 	// normal JSON action POSTs never pay a body read; the read is bounded since a
 	// handshake is only small file-metadata.
 	if r.Header.Get(uploadPhaseHeader) == "start" && strings.HasPrefix(ct, "application/json") {
-		refusal, redirected := h.guardUpload(w, r, connectReq, userID, groupID, "upload_start")
+		refusal, redirected := h.guardUpload(w, r, connectReq, userID, groupID, "upload_start", queryData)
 		if redirected {
 			return
 		}
@@ -1039,7 +1041,7 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 				http.Error(w, http.StatusText(status), status)
 				return
 			}
-		} else if err := h.keepDirect(ctx, groupID, response, uploadRegistry); err != nil {
+		} else if err := h.keepDirect(ctx, groupID, h.directPage(r), response); err != nil {
 			if !isPanic(err) {
 				slog.Error(directStoreFailed,
 					slog.String("component", "upload_handler"),
@@ -1077,7 +1079,7 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "failed to read request body", http.StatusBadRequest)
 			return
 		}
-		name, fieldErrs, buildErr := h.reconstructHTTPUploadComplete(ctx, body, groupID, uploadRegistry)
+		name, fieldErrs, buildErr := h.reconstructHTTPUploadComplete(ctx, body, groupID, h.directPage(r), uploadRegistry)
 		if buildErr != nil {
 			http.Error(w, buildErr.Error(), http.StatusBadRequest)
 			return
@@ -1096,7 +1098,7 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 	// action itself passes the guard again, by its own name, before it runs.
 	var uploadDir string // for the files of this request, if UploadConfig.Dir is empty
 	if strings.HasPrefix(ct, "multipart/form-data") && len(h.config.UploadConfigs) > 0 {
-		if err, redirected := h.guardUpload(w, r, connectReq, userID, groupID, "upload"); redirected {
+		if err, redirected := h.guardUpload(w, r, connectReq, userID, groupID, "upload", nil); redirected {
 			return
 		} else if errors.Is(err, ErrNotFound) {
 			h.notFound(w, r)
@@ -1191,7 +1193,7 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 			},
 		)
 		if err != nil {
-			removeKeptUploads(uploadRegistry, true)
+			removeKeptUploads(uploadRegistry, false)
 			refuseBody(w, err)
 			return
 		}
@@ -1284,6 +1286,7 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 	// ErrMethodNotFound fall-through (no controller method by these names exists).
 	switch msg.Action {
 	case actionNavigate, actionPing, actionFull:
+		removeKeptUploads(uploadRegistry, false)
 		http.Error(w, "action "+msg.Action+" is only supported over WebSocket", http.StatusBadRequest)
 		return
 	}
@@ -1322,7 +1325,11 @@ func fileErrors(refused error, ended []FieldError) map[string]string {
 func (h *liveHandler) answerAction(p *livePage, t *turn) {
 	res := p.run(t)
 	var refused *actionRefusedError
-	switch isRefused := errors.As(res.err, &refused); {
+	isRefused := errors.As(res.err, &refused)
+	if isRefused {
+		removeKeptUploads(p.uploads, false)
+	}
+	switch {
 	case isRefused && errors.Is(res.err, ErrNotFound):
 		h.notFound(p.w, p.request)
 	case res.redirected:
@@ -2180,11 +2187,11 @@ func (h *liveHandler) guardAction(ctx *Context) error {
 
 // guardUpload runs the action guard for an upload over HTTP. If the guard sends the
 // browser to a different page, this is the answer to the request.
-func (h *liveHandler) guardUpload(w http.ResponseWriter, r, connectReq *http.Request, userID, groupID, action string) (refusal error, redirected bool) {
+func (h *liveHandler) guardUpload(w http.ResponseWriter, r, connectReq *http.Request, userID, groupID, action string, data map[string]interface{}) (refusal error, redirected bool) {
 	if h.actionGuard == nil {
 		return nil, false
 	}
-	ctx := NewContext(r.Context(), action, nil).withConnectRequest(connectReq)
+	ctx := NewContext(r.Context(), action, data).withConnectRequest(connectReq)
 	ctx = h.withHTTP(ctx.WithUserID(userID).WithGroupID(groupID), w, r)
 	return h.guardAction(ctx), ctx.didRedirect()
 }
@@ -2644,10 +2651,10 @@ func recordUploadEntry(uploadRegistry uploadRegistry, field string, entry *uploa
 // WebSocket (issue #448). Each HTTP request has a fresh registry, so the entry of
 // upload_start is gone. The browser sends the address that it uploaded to, and the
 // SessionStore has the file for which the server gave this address. An address that
-// this session did not get for this field is an error, and no action sees it: an app
-// can open the address on the server. It returns the name of the field and the errors
-// to show before the completion action runs.
-func (h *liveHandler) reconstructHTTPUploadComplete(ctx context.Context, body []byte, groupID string, uploadRegistry uploadRegistry) (string, []FieldError, error) {
+// this session did not get on this page for this field is an error, and no action sees
+// it: an app can open the address on the server. It returns the name of the field and
+// the errors to show before the completion action runs.
+func (h *liveHandler) reconstructHTTPUploadComplete(ctx context.Context, body []byte, groupID, page string, uploadRegistry uploadRegistry) (string, []FieldError, error) {
 	msg, err := upload.ParseUploadCompleteHTTPMessage(body)
 	if err != nil {
 		return "", nil, err
@@ -2667,7 +2674,7 @@ func (h *liveHandler) reconstructHTTPUploadComplete(ctx context.Context, body []
 	var unknown []upload.CompletedEntryMeta
 	var storeErr error
 	for _, meta := range msg.Entries {
-		file, err := h.directUpload(ctx, directFileKey(groupID, msg.UploadName, meta.Ref, meta.ClientName, meta.Size))
+		file, err := h.directUpload(ctx, directFileKey(groupID, page, msg.UploadName, meta.Ref, meta.ClientName))
 		if err != nil {
 			storeErr = err
 		}
@@ -2694,7 +2701,7 @@ func (h *liveHandler) reconstructHTTPUploadComplete(ctx context.Context, body []
 	}
 	if len(unknown) > 0 {
 		if !isPanic(storeErr) {
-			slog.Warn("Refused the address of a direct upload: this session did not get it for this file and field, or it is too old. Several servers must share one SessionStore",
+			slog.Warn("Refused the address of a direct upload: this session did not get it on this page for this field and file name, or it is too old. Several servers must share one SessionStore",
 				slog.String("component", "upload_handler"),
 				slog.String("upload_name", msg.UploadName),
 				slog.Int("files", len(unknown)),
@@ -2799,12 +2806,7 @@ func (h *liveHandler) handleUploadStart(ctx context.Context, rawData []byte, sta
 	}
 	// This connection knows the address. But the client uses HTTP for the end of the
 	// upload if the connection is gone then.
-	if err := h.keepDirect(ctx, connection.GroupID, response, uploadRegistry); err != nil && !isPanic(err) {
-		slog.Warn(directStoreFailed,
-			slog.String("component", "upload_handler"),
-			slog.String("upload_name", response.UploadName),
-			slog.Any("error", err))
-	}
+	h.keepDirectLater(ctx, connection.GroupID, h.directPage(connection.Request), response)
 
 	if err := replyUploadStart(connection, response); err != nil {
 		return err
@@ -2925,6 +2927,7 @@ func (h *liveHandler) buildUploadStartResponse(rawData []byte, uploadDir string,
 		refusal := countErr
 		if refusal == nil {
 			info.External, refusal = h.takeFile(uploadInstance, entry, uploadDir, overHTTP)
+			info.ClientType = entry.ClientType
 		}
 		if refusal != nil {
 			info.Error = refusal.Error()
@@ -3152,16 +3155,20 @@ func removeUploadFolder(files uploadTempFileManager, name string) {
 	}
 }
 
-// removeKeptUploads removes files from the folders of the app (UploadConfig.Dir) that
-// no action gets: the parts of files, and if whole is true also the whole files.
-func removeKeptUploads(uploads uploadRegistry, whole bool) {
+// removeKeptUploads removes files from the folders of the app (UploadConfig.Dir) that no
+// action got: all files of a refused request, or the parts of files that a closed
+// connection leaves.
+func removeKeptUploads(uploads uploadRegistry, onlyParts bool) {
 	registry, ok := uploads.(*upload.Registry)
 	if !ok {
 		return
 	}
 	for _, u := range registry.GetAllUploads() {
 		for _, entry := range u.GetEntries() {
-			if u.Config.Dir != "" && entry.TempPath != "" && (whole || !entry.Done) {
+			if onlyParts && entry.Done {
+				continue
+			}
+			if u.Config.Dir != "" && entry.TempPath != "" {
 				removeUploadFile(entry.TempPath)
 			}
 		}

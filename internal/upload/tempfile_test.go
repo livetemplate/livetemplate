@@ -56,7 +56,7 @@ func TestCreateTempFile(t *testing.T) {
 	}
 
 	// Verify path structure
-	expectedPath := filepath.Join(baseDir, "session-123", "avatar", "entry-1")
+	expectedPath := filepath.Join(mgr.sessionDir("session-123"), "avatar", "entry-1")
 	if path != expectedPath {
 		t.Errorf("Expected path %q, got %q", expectedPath, path)
 	}
@@ -209,7 +209,7 @@ func TestRemoveSession(t *testing.T) {
 	}
 
 	// Verify session directory is removed
-	sessionDir := filepath.Join(mgr.baseDir, "session-123")
+	sessionDir := mgr.sessionDir("session-123")
 	if _, err := os.Stat(sessionDir); !os.IsNotExist(err) {
 		t.Error("Expected session directory to be removed")
 	}
@@ -293,5 +293,42 @@ func TestGenerateEntryID(t *testing.T) {
 	// Verify length (32 hex chars = 16 bytes)
 	if len(id1) != 32 {
 		t.Errorf("Expected ID length 32, got %d", len(id1))
+	}
+}
+
+// The name of a session can come from a browser. It is always one folder below the base.
+func TestSessionStaysInTheUploadFolder(t *testing.T) {
+	root := t.TempDir()
+	mgr, err := NewTempFileManager(filepath.Join(root, "app", "uploads"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := mgr.CreateTempFile("another session", "doc", "other")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, session := range []string{"..", ".", "../../victim", "x/../../../victim", "/victim"} {
+		victim := filepath.Join(root, "victim", "data.db")
+		if err := os.MkdirAll(filepath.Dir(victim), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(victim, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		path, err := mgr.CreateTempFile(session, "doc", "entry")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if folder := filepath.Dir(filepath.Dir(filepath.Dir(path))); folder != mgr.baseDir {
+			t.Errorf("session %q: the file is %s, want it below one folder of %s", session, path, mgr.baseDir)
+		}
+		if err := mgr.RemoveSession(session); err != nil {
+			t.Fatal(err)
+		}
+		for _, file := range []string{victim, other} {
+			if _, err := os.Stat(file); err != nil {
+				t.Errorf("session %q removed %s", session, file)
+			}
+		}
 	}
 }
