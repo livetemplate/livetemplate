@@ -179,6 +179,7 @@ The trial patches are in the owner's cache folder `livetemplate-m4b`, outside th
     - alternative: run it at once, as `morphdom` did | because: Patch works by a plan, and the plan is wrong if the page changes in the middle. The code before this phase gave wrong pages in this case
     - After 100 updates that each started the next one, the browser gets its turn. Otherwise an app with this error blocks the tab
     - `updateDOM` returns at once for an update that waits. Its result has no rules, and `ok` says nothing
+    - Each message of the server goes through `client.updateDOM`, because a page can replace this method. `TestRecordExample` of core checks it in Chrome
 38. If an error stops a change, the client compares the full page at once, in the same update. If this fails too, the old tree stays, and each later update compares the full page until one succeeds.
     - alternative: only ask core for the full page | because: in a random test with errors, the page then stayed wrong more often than before this phase
 39. An element that did not take its last update gets it with the first update after the reason ends. This is so for a field with the focus, an open popover and a guard. An equal message is enough.

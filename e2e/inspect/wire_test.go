@@ -151,8 +151,10 @@ func TestWireFixturesInChrome(t *testing.T) {
 					}
 					lists := listsWithOps(message.Tree)
 					rules := eval[[]string](t, ctx, `[...__rules.y,...__rules.z].map(d=>d.rule)`)
-					if want := append(slices.Repeat([]string{"y8"}, lists), "z7"); lists == 0 || !slices.Equal(rules, want) {
-						t.Errorf("step %d: the client used the rules %v, want %v: only the rows change", i+1, rules, want)
+					// z6: other elements are beside the rows now, so the client also compares the page.
+					rows, page := slices.Repeat([]string{"y8"}, lists), rules[max(0, len(rules)-1):]
+					if lists == 0 || !slices.Equal(rules, append(rows, page...)) || !slices.Contains([]string{"z6", "z7"}, strings.Join(page, "")) {
+						t.Errorf("step %d: the client used the rules %v, want %v and then z6 or z7: the rows change one by one", i+1, rules, rows)
 					}
 				}
 			}
