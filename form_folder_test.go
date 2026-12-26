@@ -296,17 +296,19 @@ func TestFormFolderOfTheApp(t *testing.T) {
 }
 
 // An app can change TempPath before core refuses the form. Core removes the file that it
-// made, and no file that the app names there.
+// made, and no file that the app names there. An app that clears TempPath keeps the file.
 func TestRefusedFormRemovesOnlyItsFile(t *testing.T) {
 	refused := func(r *http.Request) *http.Request { r.Header.Set("X-Refuse", "yes"); return r }
 	for _, change := range []struct {
 		name string
 		do   func(path string) (newPath string)
 		want []string
+		left int
 	}{
-		{"the app has the same file", func(path string) string { _ = os.Remove(path); return "mine/precious" }, []string{"mine/precious"}},
-		{"the app has the same file, and leaves the new one", func(string) string { return "mine/precious" }, []string{"mine/precious"}},
-		{"the app moves the file", func(path string) string { _ = os.Rename(path, "mine/moved"); return "mine/moved" }, []string{"mine/moved", "mine/precious"}},
+		{"the app has the same file", func(path string) string { _ = os.Remove(path); return "mine/precious" }, []string{"mine/precious"}, 0},
+		{"the app has the same file, and leaves the new one", func(string) string { return "mine/precious" }, []string{"mine/precious"}, 0},
+		{"the app moves the file", func(path string) string { _ = os.Rename(path, "mine/moved"); return "mine/moved" }, []string{"mine/moved", "mine/precious"}, 0},
+		{"the app clears the path to keep the file", func(string) string { return "" }, []string{"mine/precious"}, 1},
 	} {
 		for _, refusal := range []struct {
 			name   string
@@ -337,8 +339,8 @@ func TestRefusedFormRemovesOnlyItsFile(t *testing.T) {
 					t.Errorf("status %d, want %d. The app changed the path: %t", got, refusal.status, changed)
 				}
 				files, _ := filepath.Glob("mine/[mp]*")
-				if left, _ := filepath.Glob("mine/kept/*"); !slices.Equal(files, change.want) || len(left) > 0 {
-					t.Errorf("the app has %q, want %q. The form leaves %q", files, change.want, left)
+				if left, _ := filepath.Glob("mine/kept/*"); !slices.Equal(files, change.want) || len(left) != change.left {
+					t.Errorf("the app has %q, want %q. The form leaves %q, want %d", files, change.want, left, change.left)
 				}
 			})
 		}

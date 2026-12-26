@@ -353,39 +353,49 @@ func TestRefusedFileTakesNoPlace(t *testing.T) {
 	u.wait("[0.bin 10]")
 }
 
-// pathController keeps a different file than the one that arrived.
-type pathController struct{ precious string }
+// pathController changes the path of each file that arrived.
+type pathController struct{ path string }
 
 func (c pathController) UploadScanComplete(s wholeState, ctx *Context) (wholeState, error) {
 	for _, e := range ctx.GetCompletedUploads("scan") {
 		s.Got = "saved"
-		e.TempPath = c.precious
+		e.TempPath = c.path
 	}
 	return s, nil
 }
 
 // A browser can cancel an upload after its end, when the app has changed TempPath.
 func TestCancelRemovesOnlyTheUpload(t *testing.T) {
-	dir := t.TempDir()
 	precious := filepath.Join(t.TempDir(), "precious")
 	if err := os.WriteFile(precious, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	tmpl := Must(Must(New("cancel", WithUpload("scan", UploadConfig{Dir: dir}))).Parse(`<p>{{.Got}}</p>`))
-	srv := httptest.NewServer(tmpl.Handle(pathController{precious}, AsState(&wholeState{})))
-	t.Cleanup(srv.Close)
-	u := connectUploader(t, "ws"+strings.TrimPrefix(srv.URL, "http")+"/", dir)
+	for _, tc := range []struct {
+		name, path string
+		left       int
+	}{
+		{"the app names its own file", precious, 0},
+		{"the app clears the path to keep the file", "", 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			tmpl := Must(Must(New("cancel", WithUpload("scan", UploadConfig{Dir: dir}))).Parse(`<p>{{.Got}}</p>`))
+			srv := httptest.NewServer(tmpl.Handle(pathController{tc.path}, AsState(&wholeState{})))
+			t.Cleanup(srv.Close)
+			u := connectUploader(t, "ws"+strings.TrimPrefix(srv.URL, "http")+"/", dir)
 
-	done, open := u.start(4)[0], u.start(4)[0]
-	u.chunk(done, 4)
-	u.complete(done)
-	u.wait("saved")
-	for _, id := range []string{done, open} {
-		u.send(map[string]any{"action": "cancel_upload", "entry_id": id})
-		u.wait(id)
+			done, open := u.start(4)[0], u.start(4)[0]
+			u.chunk(done, 4)
+			u.complete(done)
+			u.wait("saved")
+			for _, id := range []string{done, open} {
+				u.send(map[string]any{"action": "cancel_upload", "entry_id": id})
+				u.wait(id)
+			}
+			if _, err := os.Stat(precious); err != nil {
+				t.Errorf("the file of the app: %v", err)
+			}
+			u.wantFiles(tc.left)
+		})
 	}
-	if _, err := os.Stat(precious); err != nil {
-		t.Errorf("the file of the app: %v", err)
-	}
-	u.wantFiles(0)
 }

@@ -33,8 +33,11 @@ Read the path from `entry.TempPath`.
 
 With `Dir`, the file stays there, and your app decides when to remove it. It stays also
 if no action runs. Core removes it only if core refuses the form, or if the browser
-cancels the upload. To limit who can write a file, use `WithActionGuard`. It sees the
-actions `upload` and `upload_start`.
+cancels the upload. If your app sets `entry.TempPath` to `""`, core does not remove the
+file in these cases either.
+
+To limit who can write a file, use `WithActionGuard`. It sees the actions `upload` and
+`upload_start`.
 
 Without `Dir`, the file is temporary. Move it in the action that gets it, because core
 removes it:

@@ -175,11 +175,15 @@ func (u *Upload) HasBudget() bool {
 	return len(u.budget) > 0
 }
 
-// File returns the path of the file that core made for an entry, or "". The app can
-// change UploadEntry.TempPath to a file of its own, so core must not remove that one.
+// File returns the path of the file that core made for an entry and can remove, or "".
+// The app can change UploadEntry.TempPath to a file of its own, so core must not remove
+// that one. If the app clears TempPath, it keeps the file that core made.
 func (u *Upload) File(entryID string) string {
 	u.mu.RLock()
 	defer u.mu.RUnlock()
+	if e := u.Entries[entryID]; e == nil || e.TempPath == "" {
+		return ""
+	}
 	return u.files[entryID]
 }
 
