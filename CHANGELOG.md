@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **An app does not start if a template reads a name that its state does not have.** `Handle` panics with the file, the line and the name. Before, the place stayed empty. A page that `Execute` writes without `Handle`, such as one with `WithStaticPage`, does not have this check at the start: `Execute` returns the error. So write each such page in a test.
 - **Core does not add `aria-invalid` to a field with an error.** It did so on a page over HTTP, but not in a live update. Put `{{.lvt.AriaInvalid "title"}}` in the field.
 - **A method of the state that returns an error stops the page load or the update.** Before, the place stayed empty.
+- **An update runs each action of the template one time.** Before, it ran each one two times. So a method that gives a value only one time works differently. The toast of `lvt/components` v0.10.0 is such a method, and an old toast can show again. Update `lvt/components` together with core.
 - **`$` is always the state**, also in a template that calls itself, where it was the argument of the call.
 - **A template reads the state itself, not a map of it.** `{{index . "Name"}}`, `{{len .}}` and `{{range .}}` on a struct are errors, as in Go. `{{.}}` shows fields with `json:"-"` too.
 - **An HTML comment holds whole blocks.** A block that starts in one comment and ends in another is an error of `New`.

@@ -4,15 +4,15 @@ M5a repairs faults of the released versions. Each repair is small and does not w
 
 ## State
 
-Done: the audit, and a second agent that tried to refute it (2026-12-25). The owner answered the questions and approved the plan (2026-12-25). Phases A, B and C are in work. Phase D has small repairs of file inputs. The larger repair, decision 7, moved to M5f. The owner agreed on 2026-12-25.
+Done: the audit, and a second agent that tried to refute it (2026-12-25). The owner answered the questions and approved the plan (2026-12-25). Phases A to E are complete (2026-12-26). The last commits with code are `cc6589d3` in core, `b8b0858` in client and `57e6447` in lvt, on the branches `m5`. The larger repair of file inputs moved to M5f. The owner agreed on 2026-12-25. Next: [M5b](m5b.md).
 
 | Phase | What | Repos | Status |
 |---|---|---|---|
-| A | A cancelled click, `data-confirm`, and links with a key | client | ☐ |
-| B | The cache of the JSON answer, the address of a direct upload, and the guard of an upload | core | ☐ |
-| C | The login limit, the hover lines, and small faults of the generator | lvt | ☐ |
-| D | A file does not go to a different record, and each upload gets an answer | core, client, lvt | ☐ |
-| E | All suites and the docs | all | ☐ |
+| A | A cancelled click, `data-confirm`, and links with a key | client | ✅ |
+| B | The cache of the JSON answer, the address of a direct upload, and the guard of an upload | core | ✅ |
+| C | The login limit, the hover lines, and small faults of the generator | lvt | ✅ |
+| D | A file does not go to a different record, and each upload gets an answer | core, client, lvt | ✅ |
+| E | All suites and the docs | all | ✅ |
 
 The tests of the audit are in the owner's cache folder `livetemplate-m5`, outside the repo.
 
@@ -111,56 +111,66 @@ The owner's rule of 2026-12-25: a decision must be good for every customer of Li
 
 Phase A
 
-- [ ] `/simplify` on the diff.
-- [ ] `cancelled.test.ts`: a refused `onclick`, `onsubmit` and `data-confirm` send nothing, on a button in a form, on a button outside a form, and on an element with `lvt-on:click`. The same tests send the action after Yes. The refused cases fail before the change, except `onclick` on the submit button of a form.
-- [ ] A refused `data-confirm` before the client is connected stops the form post of the browser.
-- [ ] A link with `lvt-on:click` sends its action, also after the listeners are connected again.
-- [ ] `navigation.test.ts`: with Ctrl, Cmd, Shift or Alt, the client does not cancel the click and requests nothing. In Chrome, Ctrl with a click opens a new tab, and the page stays.
+- [x] `/simplify` on the diff.
+- [x] `cancelled.test.ts`: a refused `onclick`, `onsubmit` and `data-confirm` send nothing, on a button in a form, on a button outside a form, and on an element with `lvt-on:click`. The same tests send the action after Yes. The refused cases fail before the change, except `onclick` on the submit button of a form.
+- [x] A refused `data-confirm` before the client is connected stops the form post of the browser.
+- [x] A link with `lvt-on:click` sends its action, also after the listeners are connected again.
+- [x] `navigation.test.ts`: with Ctrl, Cmd, Shift or Alt, the client does not cancel the click and requests nothing. In Chrome, Ctrl with a click opens a new tab, and the page stays.
 
 Phase B
 
-- [ ] `/simplify` on the diff.
-- [ ] `TestBackShowsPage` in Chrome, without a WebSocket: after Back, the type of the page is `text/html`.
-- [ ] `TestRfRefFromBrowser` of the audit passes: core refuses an address that it did not give, with and without a WebSocket. The example `upload-modes` still uploads in Chrome. Two servers with one store accept the address of the other one, also when both write at the same moment.
-- [ ] `TestActionGuard_UploadStartOverHTTP` passes. It fails before the change.
+- [x] `/simplify` on the diff.
+- [x] `TestBackShowsPage` in Chrome, without a WebSocket: after Back, the type of the page is `text/html`.
+- [x] `TestRfRefFromBrowser` of the audit passes: core refuses an address that it did not give, with and without a WebSocket. The example `upload-modes` still uploads in Chrome. Two servers with one store accept the address of the other one, also when both write at the same moment.
+- [x] `TestActionGuard_UploadStartOverHTTP` passes. It fails before the change.
 
 Phase C
 
-- [ ] `/simplify` on the diff.
-- [ ] In Chrome with a generated app: the answer No keeps the row on the detail page, in the edit dialog and in the table. The app uses the local core and serves the client of Phase A. The test makes sure that the page loaded this client.
-- [ ] Ten loads of the login page show the page. 14 requests for a magic link to one mailbox at once send at most 5 mails, over the WebSocket and over HTTP. A flood of other emails does not empty the count of one email. 30 different people behind one address can log in at the same moment.
-- [ ] `git grep -nE 'lvt-on:(mouse|focus|blur)' -- components` finds nothing. In Chrome, the tooltip shows on hover and on focus, and no message goes to the server.
-- [ ] `lvt gen resource posts title --with-authz` without `lvt gen authz` stops with a message that names this command.
-- [ ] An app of each kit builds, and starts without the warning `Invalid lvt tag`.
+- [x] `/simplify` on the diff.
+- [x] In Chrome with a generated app: the answer No keeps the row on the detail page, in the edit dialog and in the table. The app uses the local core and serves the client of Phase A. The test makes sure that the page loaded this client.
+- [x] Ten loads of the login page show the page. 14 requests for a magic link to one mailbox at once send at most 5 mails, over the WebSocket and over HTTP. A flood of other emails does not empty the count of one email. 30 different people behind one address can log in at the same moment.
+- [x] `git grep -nE 'lvt-on:(mouse|focus|blur)' -- components` finds nothing. In Chrome, the tooltip shows on hover and on focus, and no message goes to the server.
+- [x] `lvt gen resource posts title --with-authz` without `lvt gen authz` stops with a message that names this command.
+- [x] An app of each kit builds, and starts without the warning `Invalid lvt tag`.
 
 Phase D
 
-- [ ] `/simplify` on the diff.
-- [ ] No file stays where the client of commit `2158803` empties the input. A comparison of both clients with 12,000 random pages of each kind shows it, also for `updateDOM` on an element with a `data-key`.
-- [ ] A file is lost only where the key of a row around the input changed. One exception is allowed: an update that fails in `2158803`, because it writes typed text into a file input.
-- [ ] `TestFileInputThatChanges` in Chrome: a refused form sets `aria-invalid` and a class on its file input, and the input is empty. The user selects the file again, and it arrives. An upload that runs also arrives.
-- [ ] `TestFileInputOfDifferentRecord` in Chrome: the file of record 1 does not go into record 2, if the update changes the input.
-- [ ] `file-input-records.test.ts`: the input is empty if the key of a row around it changes. It fails before the change.
-- [ ] `TestSameFileAgain` in Chrome: the user can select the same file again after a refusal.
-- [ ] An update of a list with 2,000 rows and one file input in each row is not slower than before the change. The test has four forms of the list, each with and without a selected file.
-- [ ] A submit sends a file from an input with `form="..."` outside the form, and starts its upload with `AutoUpload: false`.
-- [ ] `file-input-records.test.ts` in the client: 400 random pages get a random update. No changed input keeps its file, and no file is in a row with a different key.
-- [ ] `upload-files.test.ts` in the client: two choices before the first answer, two files with one name, and a submit after the input shows a different file.
-- [ ] `TestSubmitDuringUpload` in Chrome: a submit during a Proxied upload runs `OnUpload` one time.
-- [ ] `TestUploadAndReset`, `TestUploadWithFieldset` and `TestRefusedUpload` pass in Chrome. They fail before the change.
-- [ ] Core answers each start: `TestEachUploadStartGetsAnAnswer`, `TestRateLimitAnswersUploadStart`, `TestUploadStartWithTooManyNames` and `TestUploadStartInAnAppWithoutUploads`. They fail before the change.
-- [ ] `TestEmptyFileIsRefusedAlone` passes for the four modes, on both transports. It fails before the change.
+- [x] `/simplify` on the diff.
+- [x] No file stays where the client of commit `2158803` empties the input. A comparison of both clients with 12,000 random pages of each kind shows it, also for `updateDOM` on an element with a `data-key`.
+- [x] A file is lost only where the key of a row around the input changed. One exception is allowed: an update that fails in `2158803`, because it writes typed text into a file input.
+- [x] `TestFileInputThatChanges` in Chrome: a refused form sets `aria-invalid` and a class on its file input, and the input is empty. The user selects the file again, and it arrives. An upload that runs also arrives.
+- [x] `TestFileInputOfDifferentRecord` in Chrome: the file of record 1 does not go into record 2, if the update changes the input.
+- [x] `file-input-records.test.ts`: the input is empty if the key of a row around it changes. It fails before the change.
+- [x] `TestSameFileAgain` in Chrome: the user can select the same file again after a refusal.
+- [x] An update of a list with 2,000 rows and one file input in each row is not slower than before the change. The test has four forms of the list, each with and without a selected file. The new client is between 12% faster and 5% slower, and 5% is 0.2 ms here. This is within the spread of the test.
+- [x] A submit sends a file from an input with `form="..."` outside the form, and starts its upload with `AutoUpload: false`.
+- [x] `file-input-records.test.ts` in the client: 400 random pages get a random update. No changed input keeps its file, and no file is in a row with a different key.
+- [x] `upload-files.test.ts` in the client: two choices before the first answer, two files with one name, and a submit after the input shows a different file.
+- [x] `TestSubmitDuringUpload` in Chrome: a submit during a Proxied upload runs `OnUpload` one time.
+- [x] `TestUploadAndReset`, `TestUploadWithFieldset` and `TestRefusedUpload` pass in Chrome. They fail before the change.
+- [x] Core answers each start: `TestEachUploadStartGetsAnAnswer`, `TestRateLimitAnswersUploadStart`, `TestUploadStartWithTooManyNames` and `TestUploadStartInAnAppWithoutUploads`. They fail before the change.
+- [x] `TestEmptyFileIsRefusedAlone` passes for the four modes, on both transports. It fails before the change.
 
 Phase E
 
-- [ ] All suites of core, client, lvt and docs pass, with the browser tests.
+- [x] All suites of core, client, lvt and docs pass, with the browser tests. This includes `lvtpb` and `e2e/inspect`.
+- [x] The upgrade check: the released docs apps, the released tests of lvt and the released tests of `lvtpb` run with the core and the client of M5a. Only the versions change. Each difference is planned or has a repair (see Learned).
 
 ## Constraints
 
-- Nothing is pushed or released before the owner says so. This plan names faults that the released versions still have, so it also stays local until the release of M5.
+- Nothing is released before the owner says so. The branches are in the public repos as a backup, without a pull request. The owner asked for this on 2026-12-25. So the faults that this plan names are public before their release.
 - The client must not come out before this core. A core of today does not answer some refused starts. The client can then send the refused file in place of the next one, if both files have the same name. The client of today sends the right file there.
 - One app of the owner loads the newest client with an old version of lvt. It must have a fixed client version before the client is released. The audit did not look at this again.
 
 ## Risk to act on
 
 - **Medium: a page script cancels a click for a different reason, and the action then does not run.** Act: the first line of the changelog names the rule. The tool gets it with the rules `g` in M5e.
+
+## Learned
+
+- The upgrade check needs a layer with the old methods of core (`Parse`, `ParseFiles`, `Funcs`, `Clone`, `ExecuteUpdates`). A build overlay adds them for the check only, so the released tests stay as they are.
+- An app that updates core also needs the new `lvt/components`. The toast of `components` v0.10.0 counts on two runs of the template for each update. Core now runs it one time, so an old toast can show again. In the to-do app of the docs, it covered the Cancel button. The changelog of core says it.
+- A page with 10,000 rows needs 582 MiB in Chrome, and 512 MiB with the released versions. M4b replaces this code of the client, so its speed check measures the memory again.
+- Two released tests read `window.__lvtTargetedHits`, which is gone. The event `lvt:updated` now names the rules of each update.
+- jsdom does not hide a member of a form behind a field with the same name, and a browser does. So some tests of such names could not fail. In Chrome, a click in a form with a field named `parentElement` stopped the page for good. Tests of these names now run in Chrome.
+- With 100 selected files, a changed row takes up to 1 ms more. The client looks at each selected file before the update.
