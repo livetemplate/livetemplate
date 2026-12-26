@@ -174,10 +174,7 @@ func parseMultipartForm(r *http.Request) (ActionMessage, error) {
 	var msg ActionMessage
 
 	if err := r.ParseMultipartForm(32 << 20); err != nil {
-		// If parse fails, default to empty action (upload-only request)
-		msg.Action = ""
-		msg.Data = make(map[string]interface{})
-		return msg, nil
+		return ActionMessage{}, fmt.Errorf("failed to parse form: %w", err)
 	}
 
 	// Get action from lvt-action field (explicit routing for progressive enhancement)

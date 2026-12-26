@@ -3,6 +3,7 @@ package livetemplate
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -527,6 +528,17 @@ func (h *liveHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-LiveTemplate-WebSocket", "disabled")
 	} else {
 		w.Header().Set("X-LiveTemplate-WebSocket", "enabled")
+	}
+
+	// net/http removes the files that it writes for a large form, but not if the
+	// handler has a copy of the request, as behind http.StripPrefix. If middleware read
+	// the form before, its files belong to the app.
+	if r.MultipartForm == nil {
+		defer func() {
+			if r.MultipartForm != nil {
+				_ = r.MultipartForm.RemoveAll()
+			}
+		}()
 	}
 
 	if WSIsUpgrade(r) {
@@ -1083,13 +1095,7 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		// A random name, and not the group ID: the browser can choose that text, and
 		// two requests of one group can run at the same time.
-		if uploadDir, err = upload.GenerateEntryID(); err != nil {
-			slog.Error("Failed to name the upload folder",
-				slog.String("component", "live_handler"),
-				slog.Any("error", err))
-			http.Error(w, "Internal server error", http.StatusInternalServerError)
-			return
-		}
+		uploadDir = rand.Text()
 	}
 
 	// Byte-level progress: wrap the multipart body before any parsing so both the
@@ -1141,11 +1147,9 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 	streamingRequest := strings.HasPrefix(ct, "multipart/form-data") && h.needsStreaming
 
 	var msg message
-	var streamErr error
+	var refusedFile error
 	if streamingRequest {
-		if h.tempFileManager != nil {
-			defer removeUploadFolder(h.tempFileManager, uploadDir)
-		}
+		defer removeUploadFolder(h.tempFileManager, uploadDir)
 		streamCtx := NewContext(r.Context(), "", nil).withConnectRequest(connectReq)
 		streamCtx = streamCtx.WithUserID(userID)
 		streamCtx = streamCtx.WithGroupID(groupID)
@@ -1154,7 +1158,8 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 		streamCtx = streamCtx.WithUploads(uploadRegistry)
 		streamCtx = streamCtx.WithSession(newLocalSession(h, groupID))
 
-		values, serr := upload.StreamMultipart(r,
+		var values map[string][]string
+		values, refusedFile, err = upload.StreamMultipart(r,
 			func(field string) bool {
 				c, ok := h.config.UploadConfigs[field] // Mode is never resolved
 				return ok && c.Mode == uploadtypes.UploadModeProxied
@@ -1173,7 +1178,11 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 				return h.stageVolumePart(part, uploadRegistry, uploadDir)
 			},
 		)
-		streamErr = serr
+		if err != nil {
+			removeKeptUploads(uploadRegistry, true)
+			refuseBody(w, err)
+			return
+		}
 		msg = send.BuildActionFromValues(values)
 		// Unconditional here (unlike the else branch's Content-Type guard) because
 		// streamingRequest already implies multipart/form-data.
@@ -1188,22 +1197,11 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 		isForm := strings.HasPrefix(ct, "application/x-www-form-urlencoded") || strings.HasPrefix(ct, "multipart/form-data")
 		if limit := h.config.Template.config.MaxMessageSize; limit > 0 && !isForm {
 			body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, limit))
-			if tooBig := new(http.MaxBytesError); errors.As(err, &tooBig) {
-				http.Error(w, err.Error(), http.StatusRequestEntityTooLarge)
+			if isTooLarge(err) {
+				refuseBody(w, err)
 				return
 			}
 			r.Body = io.NopCloser(bytes.NewReader(body)) // a body that ends too early is no valid JSON
-		}
-
-		// net/http removes the files that it writes for a large form, but not if the
-		// handler has a copy of the request, as behind http.StripPrefix. If the app
-		// read the form before, its files belong to the app.
-		if r.MultipartForm == nil {
-			defer func() {
-				if r.MultipartForm != nil {
-					_ = r.MultipartForm.RemoveAll()
-				}
-			}()
 		}
 
 		// Parse message
@@ -1214,7 +1212,7 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 			msg, err = parseActionFromHTTP(r)
 		}
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusBadRequest)
+			refuseBody(w, err)
 			return
 		}
 
@@ -1272,13 +1270,13 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 	// Clear previous errors
 	connSt.clearErrors()
 
-	// Surface a streaming-upload failure as a field error before dispatch, so the
-	// follow-on action still runs (and reads whatever uploads did succeed).
-	if streamErr != nil {
-		if e, ok := streamErr.(*upload.ValidationError); ok {
+	// Surface a refused file as a field error before dispatch, so the follow-on
+	// action still runs (and reads whatever uploads did succeed).
+	if refusedFile != nil {
+		if e, ok := refusedFile.(*upload.ValidationError); ok {
 			connSt.setError(e.Field, e.Message)
 		} else {
-			connSt.setErrors(actionErrors(streamErr))
+			connSt.setErrors(actionErrors(refusedFile))
 		}
 	}
 
@@ -1407,6 +1405,21 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 	if !arrived || r.Context().Err() != nil {
 		entry.stale.Store(true)
 	}
+}
+
+func isTooLarge(err error) bool {
+	tooLarge := new(http.MaxBytesError)
+	return errors.As(err, &tooLarge) || errors.Is(err, multipart.ErrMessageTooLarge)
+}
+
+// refuseBody answers a request whose body the server cannot read. No action runs,
+// because a part of a form must not replace the whole data of the user.
+func refuseBody(w http.ResponseWriter, err error) {
+	status := http.StatusBadRequest
+	if isTooLarge(err) {
+		status = http.StatusRequestEntityTooLarge
+	}
+	http.Error(w, err.Error(), status)
 }
 
 // dropHTTPPage makes the next answer to a post of this group have the full page.
@@ -2642,7 +2655,7 @@ func (h *liveHandler) streamProxiedPart(part *multipart.Part, uploadRegistry upl
 	field := part.FormName()
 	cfg, _ := h.requestUploadConfig(uploadRegistry, field)
 
-	if err := upload.ValidateFileHeader(part.FileName(), part.Header.Get("Content-Type"), cfg); err != nil {
+	if err := upload.ValidateFileHeader(part, cfg); err != nil {
 		return err
 	}
 
@@ -2801,7 +2814,7 @@ func (h *liveHandler) stageVolumePart(part *multipart.Part, uploadRegistry uploa
 	if !ok || cfg.Mode != uploadtypes.UploadModeVolume {
 		return nil
 	}
-	if err := upload.ValidateFileHeader(part.FileName(), part.Header.Get("Content-Type"), cfg); err != nil {
+	if err := upload.ValidateFileHeader(part, cfg); err != nil {
 		return err
 	}
 
@@ -3188,8 +3201,12 @@ func removeUploadFile(path string) {
 	}
 }
 
-// removeUploadFolder removes the files of one connection or one request.
+// removeUploadFolder removes the files of one connection or one request. files is nil
+// for an app whose uploads need no such folder.
 func removeUploadFolder(files uploadTempFileManager, name string) {
+	if files == nil {
+		return
+	}
 	if err := files.RemoveSession(name); err != nil {
 		slog.Warn("Failed to remove an upload folder",
 			slog.String("component", "upload_handler"),
@@ -3197,16 +3214,16 @@ func removeUploadFolder(files uploadTempFileManager, name string) {
 	}
 }
 
-// removeUnfinishedUploads removes the parts of files that a closed connection
-// leaves in the folders of the app (UploadConfig.Dir).
-func removeUnfinishedUploads(uploads uploadRegistry) {
+// removeKeptUploads removes files from the folders of the app (UploadConfig.Dir) that
+// no action gets: the parts of files, and if whole is true also the whole files.
+func removeKeptUploads(uploads uploadRegistry, whole bool) {
 	registry, ok := uploads.(*upload.Registry)
 	if !ok {
 		return
 	}
 	for _, u := range registry.GetAllUploads() {
 		for _, entry := range u.GetEntries() {
-			if u.Config.Dir != "" && !entry.Done && entry.TempPath != "" {
+			if u.Config.Dir != "" && entry.TempPath != "" && (whole || !entry.Done) {
 				removeUploadFile(entry.TempPath)
 			}
 		}

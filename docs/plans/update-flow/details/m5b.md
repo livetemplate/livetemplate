@@ -201,7 +201,10 @@ Steps, each with its own commit:
    - Done. A WebSocket counts under a lock, and it looks for a shutdown again after it is in the registry
    - A browser has 5 seconds to answer the close message. Then core closes its connection, but `Shutdown` still waits for an action that runs. Each call of `Shutdown` waits for the end or for its own time limit
    - The folder has a random name, because the name of the session group comes from the cookie of the browser. With a changed cookie, the end of a WebSocket removed any folder of the server. The released versions have this fault
-   - Core also removes the files that `net/http` writes for a large form, because `net/http` does not do it for a copy of the request
+   - Core also removes the files that `net/http` writes for a large form, because `net/http` does not do it for a copy of the request. This is also true if the `Authenticator` reads the form. If middleware in front of core reads it, the files belong to the middleware
+   - A refused file does not end the reading of a form. The action gets all fields, and core skips the files after the refused one. In a trial with today's code, `Submit` ran in place of `save`, or `save` wrote an empty title. This was only in apps with a Proxied upload or an upload with `Dir`. The error of a wrong type has the name of the field, and not `type`
+   - A form that does not arrive whole runs no action and gives status 400, as rule `m3` says. Today, `Submit` runs without data. The files that already arrived in the folder of the app go
+   - Only the user of the server can open the folder of a request or of a connection. The mode of the file stays, because an app can move the file to a folder that a different program reads
    - The context of `Mount` over a WebSocket ends after the connection, but not while `Mount` runs. The docs now say it
 4. The refused start of an upload (decision 8).
 5. One helper for all panics (decision 9).
@@ -217,7 +220,7 @@ Step 1 is first. Step 3 comes after step 2, because both change `socket.open`. S
 - [ ] `TestPongDuringSlowAction` and `TestPongFlood` (new), with `-race`: with 0 to 3 waiting clicks, a pong comes at least each 2 seconds. 1,000 pings to a browser that reads nothing do not close the connection. A write that fails leaves the gauge of the send buffer at 0.
 - [ ] `TestPongDuringManyActions` and `TestLeaveDuringSlowAction` (new): 20 waiting clicks of 0.9 seconds have a pong in each second. If the tab closes or `Shutdown` starts during a slow action with 0 to 5 waiting clicks, the Async of the action starts. At least one waiting click runs.
 - [ ] `TestRateLimitAfterSlowAction` (new): 41 clicks at 8 in a second during an action of 5.5 seconds all get a good answer. Later, 41 clicks at one moment do not. Of 1,000 clicks at one moment during the slow action, at most 80 pass.
-- [ ] `TestShutdownDuringOpen`, `TestShutdownWithoutAnswer`, `TestShutdownTwice` and `TestFormFolder` (new): `Shutdown` ends without an error, also if a browser does not answer. A tab that closes removes no file of a form post, and no file stays after the answer. Phase D changes the last part for a page with a WebSocket.
+- [ ] `TestShutdownDuringOpen`, `TestShutdownWithoutAnswer`, `TestShutdownTwice` and `TestFormFolder` (new): `Shutdown` ends without an error, also if a browser does not answer. A tab that closes removes no file of a form post, and no file stays after the answer. `TestFormWithRefusedFile` (new): the action gets the fields after the file, in each mode over HTTP. Phase D changes the last part for a page with a WebSocket.
 - [ ] `TestPanicOfTheApp` (new): each call of decision 9 gives one line with a stack, and the next action works. No message to the browser has the value of the panic.
 - [ ] `TestAsync_ResultWaitsForAFullQueue` passes. "Loading" also ends if the store has a panic at the save of the result.
 - [ ] `TestTemplateErrorOnce` (new): 10 events of a stream with a broken template give one message. After a good update, a new error gives one more.
@@ -238,7 +241,7 @@ Step 1 is first. Step 3 comes after step 2, because both change `socket.open`. S
 ### Phase D: the page id
 
 - [ ] `/simplify` on the diff.
-- [ ] `TestM5FileBesideSocket` and `TestM5FileBesideSocketPage` pass. The progress of the file shows only in its own tab.
+- [ ] `TestM5FileBesideSocket` and `TestM5FileBesideSocketPage` pass. The progress of the file shows only in its own tab. If the queue of a page is full, core drops a progress message, and the connection stays open. Today, two files of 20 MB in one tab close a different tab that reads nothing for a moment.
 - [ ] `TestEachCause`, action over HTTP beside a WebSocket: the page has no old errors, and gets no own Publish and no own tab sync. A click after it keeps both changes.
 - [ ] A file without `Dir` stays until the WebSocket of its page closes, also if a different tab closes first. Without a WebSocket, it goes with the answer. `uploads.md` and the changelog say this.
 - [ ] An action with files works if the server does not have the page, and the HTML shows its result.

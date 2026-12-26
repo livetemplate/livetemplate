@@ -3,6 +3,7 @@ package livetemplate
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -10,7 +11,6 @@ import (
 
 	"github.com/livetemplate/livetemplate/internal/send"
 	"github.com/livetemplate/livetemplate/internal/session"
-	"github.com/livetemplate/livetemplate/internal/upload"
 	"github.com/livetemplate/livetemplate/pubsub"
 )
 
@@ -96,10 +96,7 @@ func (s *socket) open(w http.ResponseWriter) bool {
 	if !ok {
 		return false
 	}
-	uploadDir, ok := s.register(typedState)
-	if !ok {
-		return false
-	}
+	uploadDir := s.register(typedState)
 	// Shutdown closes the connections in the registry. It did not see this one if it
 	// looked before register, for example while the upgrade was slow.
 	if s.h.isShutdown.Load() {
@@ -283,7 +280,7 @@ func (s *socket) loadState() (typedState interface{}, isReconnect, ok bool) {
 
 // register makes the connection known to the handler, with a page and a folder
 // for its uploads.
-func (s *socket) register(typedState interface{}) (uploadDir string, ok bool) {
+func (s *socket) register(typedState interface{}) (uploadDir string) {
 	// Initialize upload registry for this connection
 	s.uploadRegistry = s.h.newUploadRegistry()
 	s.page = s.h.config.Template.NewPage()
@@ -332,24 +329,16 @@ func (s *socket) register(typedState interface{}) (uploadDir string, ok bool) {
 	}
 	// The uploads of a connection have their own folder, so that no other tab
 	// or page removes them.
-	uploadDir, err := upload.GenerateEntryID()
-	if err != nil {
-		slog.Error("Failed to name the upload folder",
-			slog.String("component", "live_handler"),
-			slog.Any("error", err))
-		return "", false
-	}
+	uploadDir = rand.Text()
 	s.atClose(func() {
-		removeUnfinishedUploads(s.uploadRegistry)
-		if s.h.tempFileManager != nil {
-			removeUploadFolder(s.h.tempFileManager, uploadDir)
-		}
+		removeKeptUploads(s.uploadRegistry, false)
+		removeUploadFolder(s.h.tempFileManager, uploadDir)
 	})
 	slog.Debug("Registered connection",
 		slog.String("component", "live_handler"),
 		slog.Int("total_connections", s.h.registry.Count()),
 		slog.Int("total_groups", s.h.registry.GroupCount()))
-	return uploadDir, true
+	return uploadDir
 }
 
 // subscribe takes the actions that other instances send to this session group

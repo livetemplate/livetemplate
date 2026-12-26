@@ -100,7 +100,7 @@ type causeState struct {
 const causePage = `<p>{{printf "count=%d" .Count}}</p><p>{{printf "stored=%d" .Stored}}</p><p>{{printf "synced=%d" .Synced}}</p><p>{{printf "text=%s" .Text}}</p>` +
 	`<p>{{printf "loading=%t" .lvt.Pending}}</p><p>{{printf "name=%s" (.lvt.Error "name")}}</p><p>{{printf "photo=%s" (.lvt.Error "photo")}}</p>` +
 	`<p>{{printf "general=%s" (.lvt.Error "_general")}}</p>` +
-	`{{if .Bad}}{{index .Text 99}}{{end}}<p>{{printf "upload=%s" (.lvt.UploadError "photo")}}</p><form><input name="title" required></form>`
+	`{{if .Bad}}{{index .Text 99}}{{end}}<p>{{printf "upload=%s" (.lvt.UploadError "photo")}}</p><p>{{printf "flash=%s" (.lvt.Flash "note")}}</p><form><input name="title" required></form>`
 
 // causeApp is the controller, the guard, the SessionStore and the log of one
 // case. It keeps what they see.
@@ -137,6 +137,9 @@ func (a *causeApp) set(refuse error, mount string) {
 func pageName(ctx *Context) string { return ctx.ConnectRequest().Header.Get("X-Page") }
 
 func (a *causeApp) runs(ctx *Context, what string) {
+	if ctx.GroupID() != "browser" {
+		what += " without its session group"
+	}
 	if pageName(ctx) == "this" {
 		a.add(&a.ran, what)
 	}
@@ -289,6 +292,9 @@ func events(context.Context) (<-chan string, error) {
 
 func (a *causeApp) Act(s causeState, ctx *Context) (causeState, error) {
 	a.runs(ctx, "Act")
+	if ctx.GetString("tab") != ctx.ConnectRequest().URL.Query().Get("tab") {
+		a.runs(ctx, "no query of the address")
+	}
 	return a.everything(s, ctx, "acted")
 }
 
@@ -314,6 +320,7 @@ func (a *causeApp) UploadBrokenComplete(s causeState, ctx *Context) (causeState,
 // Break does everything and then fails.
 func (a *causeApp) Break(s causeState, ctx *Context) (causeState, error) {
 	a.runs(ctx, "Break")
+	ctx.SetFlash("note", "try again")
 	s, _ = a.everything(s, ctx, "broken")
 	return s, NewFieldError("photo", errors.New("no photo"))
 }
@@ -349,7 +356,7 @@ func (a *causeApp) Tell(s causeState, ctx *Context) (causeState, error) {
 }
 
 func (a *causeApp) Leave(s causeState, ctx *Context) (causeState, error) {
-	return s, ctx.Redirect("/next", http.StatusSeeOther)
+	return change(s, "left"), errors.Join(ctx.Publish("all", "heard", nil), ctx.Redirect("/next", http.StatusSeeOther))
 }
 
 func (a *causeApp) LeaveAndFail(s causeState, ctx *Context) (causeState, error) {
@@ -506,7 +513,7 @@ func (b *causeBrowser) serve(w http.ResponseWriter, r *http.Request) (answered b
 // request sends a request over HTTP. header has pairs of a name and a value. The
 // code is 0 if no answer comes.
 func (b *causeBrowser) request(method, body string, header ...string) *httptest.ResponseRecorder {
-	r := httptest.NewRequest(method, "/", strings.NewReader(body))
+	r := httptest.NewRequest(method, "/?tab=2", strings.NewReader(body))
 	r.Header.Set("X-Page", "this")
 	for pair := range slices.Chunk(header, 2) {
 		r.Header.Set(pair[0], pair[1])
@@ -556,8 +563,9 @@ func (b *causeBrowser) postForm(form url.Values) {
 	b.keep(b.request(http.MethodPost, form.Encode(), "Content-Type", "application/x-www-form-urlencoded", "Accept", "text/html"))
 }
 
-// postFile sends a form with a file, whose field is "scan".
-func (b *causeBrowser) postFile(accept string) {
+// postFile sends a form with a file, whose field is "scan". Without whole, the
+// connection breaks at the end.
+func (b *causeBrowser) postFile(accept string, whole bool) {
 	var body bytes.Buffer
 	form := multipart.NewWriter(&body)
 	file, err := form.CreateFormFile("scan", "cat.png")
@@ -566,6 +574,9 @@ func (b *causeBrowser) postFile(accept string) {
 	}
 	if err := errors.Join(err, form.WriteField("lvt-action", "submit"), form.Close()); err != nil {
 		b.Fatal(err)
+	}
+	if !whole {
+		body.Truncate(body.Len() - 10)
 	}
 	b.keep(b.request(http.MethodPost, body.String(), "Content-Type", form.FormDataContentType(), "Accept", accept))
 }
@@ -927,7 +938,11 @@ func startOverHTTP(message string) func(*causeBrowser) {
 }
 
 func withFile(accept string) func(*causeBrowser) {
-	return func(b *causeBrowser) { b.postFile(accept) }
+	return func(b *causeBrowser) { b.postFile(accept, true) }
+}
+
+func withHalfAFile(accept string) func(*causeBrowser) {
+	return func(b *causeBrowser) { b.postFile(accept, false) }
 }
 
 // noAddress is a store that gives no address for a direct upload.
@@ -942,6 +957,7 @@ func withoutAddress(err error) []Option {
 var (
 	oneMessage = []Option{WithMessageRateLimit(1, 1)}
 	streamed   = []Option{WithUpload("scan", UploadConfig{Mode: UploadModeProxied})}
+	onlyPDF    = []Option{WithUpload("scan", UploadConfig{Mode: UploadModeProxied, Accept: []string{".pdf"}})}
 )
 
 // The page before the cause: the first values, and the errors of showErrors.
@@ -973,7 +989,7 @@ const (
 	noAnswer   = "no answer"
 	jsonReply  = "200 Cache-Control=no-store Content-Type=application/json"
 	htmlPage   = "200 Content-Type=text/html; charset=utf-8"
-	backToPage = "303 Location=./"
+	backToPage = "303 Location=./?tab=2"
 	nextPage   = " Location=/next"
 	noStore    = " Cache-Control=no-store" // for the client
 	plainText  = " Content-Type=text/plain; charset=utf-8 X-Content-Type-Options=nosniff"
@@ -990,6 +1006,7 @@ func eachCause() []cause {
 	refusal := func(field, text string) string {
 		return fmt.Sprintf("upload %s: cat.png is refused: %s", field, text)
 	}
+	wrongFormFile := "scan: file type not accepted (file: cat.png, type: application/octet-stream, allowed: [.pdf])"
 	table := []cause{
 		// An action.
 		{rule: "m7 r6", name: "action", over: "socket", before: showErrors, do: onSocket(action("act")), want: effects{
@@ -1101,10 +1118,10 @@ func eachCause() []cause {
 		// WebSocket, and its Publish does not go.
 		{rule: "m7 r5", name: "action with an error", over: "socket", before: showErrors, do: onSocket(action("break")), want: effects{
 			ran:    []string{"guard break", "Break", "form schema"},
-			page:   changesInPhaseB("count=0 stored=0 synced=0 text= async event loading=false photo=no photo", firstValues+" photo=no photo"),
+			page:   changesInPhaseB("count=0 stored=0 synced=0 text= async event loading=false photo=no photo flash=try again", firstValues+" photo=no photo flash=try again"),
 			errors: "photo: no photo",
 			this: []string{
-				changesInPhaseB(`reply to "break" (n=7): {photo: no photo} loading=true name= photo=no photo`, `reply to "break" (n=7): {photo: no photo} name= photo=no photo`),
+				changesInPhaseB(`reply to "break" (n=7): {photo: no photo} loading=true name= photo=no photo flash=try again`, `reply to "break" (n=7): {photo: no photo} name= photo=no photo flash=try again`),
 				changesInPhaseB("push (n=7): text= async loading=false", ""),
 				changesInPhaseB("push: text= async event", ""),
 			},
@@ -1112,7 +1129,7 @@ func eachCause() []cause {
 		}},
 		{rule: "m7 r5", name: "action with an error", over: "HTTP", do: overHTTP(action("break")), want: effects{
 			ran:    []string{mountOfPost, "guard break", "Break", "form schema"},
-			page:   firstValues + " photo=no photo",
+			page:   firstValues + " photo=no photo flash=try again",
 			errors: "photo: no photo",
 			answer: jsonReply,
 			this:   []string{`reply to "break": {photo: no photo} full page`},
@@ -1120,7 +1137,7 @@ func eachCause() []cause {
 		}},
 		{rule: "m7 r5", name: "action with an error", over: "form", do: asForm("break"), want: effects{
 			ran:    []string{mountOfPost, "guard break", "Break", "form schema"},
-			page:   firstValues + " photo=no photo",
+			page:   firstValues + " photo=no photo flash=try again",
 			answer: htmlPage,
 			this:   []string{"HTML"},
 			log:    []string{changesInPhaseB(logAsyncInPost+"break", "")},
@@ -1301,12 +1318,14 @@ func eachCause() []cause {
 		{rule: "m7 r4", name: "redirect", over: "HTTP", do: overHTTP(action("leave")), want: effects{
 			ran:    []string{mountOfPost, "guard leave"},
 			answer: "303" + noStore + nextPage,
-			saved:  []string{"stored=0 synced=0"},
+			other:  []string{"push: synced=1", "push: text=heard"},
+			saved:  []string{"stored=1 synced=1", "stored=0 synced=1"},
 		}},
 		{rule: "m7 r4", name: "redirect", over: "form", do: asForm("leave"), want: effects{
 			ran:    []string{mountOfPost, "guard leave"},
 			answer: "303" + nextPage,
-			saved:  []string{"stored=0 synced=0"},
+			other:  []string{"push: synced=1", "push: text=heard"},
+			saved:  []string{"stored=1 synced=1", "stored=0 synced=1"},
 		}},
 		{rule: "m7 r4", name: "error after a redirect", over: "HTTP", do: overHTTP(action("leaveAndFail")), want: effects{
 			ran:    []string{mountOfPost, "guard leaveAndFail"},
@@ -1403,6 +1422,33 @@ func eachCause() []cause {
 			answer: jsonReply,
 			this:   []string{changesInPhaseB(refusal("photo", "failed to presign: photo: only for members"), refusal("photo", "only for members"))},
 		}},
+		{rule: "m7 r2", name: "form with a refused file", over: "HTTP", opts: onlyPDF, do: withFile("application/json"), want: effects{
+			ran:    []string{mountOfPost, "guard upload"},
+			page:   firstValues,
+			errors: wrongFormFile,
+			answer: jsonReply,
+			this:   []string{`reply to "submit": {` + wrongFormFile + "} full page"},
+			other:  []string{"upload_progress"},
+		}},
+		{rule: "m7 r2", name: "form with a refused file", over: "form", opts: onlyPDF, do: withFile("text/html"), want: effects{
+			ran:    []string{mountOfPost, "guard upload"},
+			page:   firstValues,
+			answer: htmlPage,
+			this:   []string{"HTML"},
+			other:  []string{"upload_progress"},
+		}},
+		{rule: "m3", name: "form that did not arrive whole", over: "HTTP", opts: streamed, do: withHalfAFile("application/json"), want: effects{
+			ran:    []string{mountOfPost, "guard upload", "OnUpload"},
+			answer: "400" + noStore + plainText,
+			this:   []string{`failed to read form value "lvt-action": unexpected EOF`},
+			other:  []string{"upload_progress"},
+		}},
+		{rule: "m3", name: "form that did not arrive whole", over: "form", do: withHalfAFile("text/html"), want: effects{
+			ran:    []string{mountOfPost, "guard upload"},
+			answer: "400" + plainText,
+			this:   []string{"failed to parse form: unexpected EOF"},
+			other:  []string{"upload_progress"},
+		}},
 		{rule: "m5", name: "file whose OnUpload asks for work", over: "HTTP", opts: streamed, do: withFile("application/json"), want: effects{
 			ran:    []string{mountOfPost, "guard upload", "OnUpload"},
 			page:   firstValues,
@@ -1448,14 +1494,14 @@ func eachCause() []cause {
 		}},
 		{rule: "m5 r5", name: "end of an upload with an error", over: "socket", before: startSocketUpload("broken"), do: endSocketUpload, want: effects{
 			ran:    []string{"guard upload_broken_complete", "Break"},
-			page:   firstValues + " name=too short photo=no photo",
+			page:   firstValues + " name=too short photo=no photo flash=try again",
 			errors: "name: too short, photo: no photo",
-			this:   []string{`reply to "upload_broken_complete" (n=7): {photo: no photo} photo=no photo`},
+			this:   []string{`reply to "upload_broken_complete" (n=7): {photo: no photo} photo=no photo flash=try again`},
 			log:    []string{"WARN Upload action failed action=upload_broken_complete error=photo: no photo"},
 		}},
 		{rule: "m5 r5", name: "end of an upload with an error", over: "HTTP", before: startHTTPUpload("broken"), do: endHTTPUpload, want: effects{
 			ran:    []string{mountOfPost, "guard upload_broken_complete", "Break", changesInPhaseB("form schema", "")},
-			page:   firstValues + " photo=no photo",
+			page:   firstValues + " photo=no photo flash=try again",
 			errors: "photo: no photo",
 			answer: jsonReply,
 			this:   []string{`reply to "upload_broken_complete": {photo: no photo} full page`},
@@ -1491,7 +1537,7 @@ func eachCause() []cause {
 		}},
 		{rule: "r5", name: "push with an error", over: "socket", before: showErrors, do: published("break"), want: effects{
 			ran:    []string{"Break", "form schema"},
-			page:   changesInPhaseB(firstValues, firstValues+shownErrors),
+			page:   changesInPhaseB(firstValues, firstValues+shownErrors) + " flash=try again",
 			errors: changesInPhaseB("", errorList),
 			log:    []string{"WARN Dispatched action failed action=break error=photo: no photo"},
 		}},

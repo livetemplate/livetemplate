@@ -43,6 +43,8 @@ removes it:
 
 An action over HTTP must not store `entry.TempPath` for a later action.
 
+Only the user that runs the server can open the folder of a temporary file. If a different program must read the file, move it first or set `Dir`.
+
 ### Direct — browser uploads straight to cloud storage
 
 `Mode: UploadModeDirect` with an `External` presigner has the browser PUT bytes
@@ -545,6 +547,16 @@ S3 keys are sanitized using `filepath.Base()` to extract filename only.
 - The names of the folder and the file are random
 - A chunked file gets no more bytes than the browser announced, so `MaxFileSize` also limits the real size
 - Core removes the file at the end of [its connection or its request](#volume--staged-to-the-servers-disk)
+
+### Refused Files and Broken Forms
+
+In a form post, core can refuse a file, for example because it is too large. The action still runs. It gets all fields of the form, but not this file, and the page shows the error. In an app with a Proxied upload or an upload with `Dir`, core also skips the files after the first refused one.
+
+If the form does not arrive whole, no action runs. The answer has the status 400, or 413 if the form is too large.
+
+### Large Forms
+
+For a form above 32 MB, `net/http` writes a file into the temporary folder of the system. Core removes it after the answer. But if middleware in front of core reads the form, for example with `r.FormValue`, the file belongs to this middleware. It must call `r.MultipartForm.RemoveAll()` after the request, because `net/http` does not do it for a copy of the request, as behind `http.StripPrefix`.
 
 ## Performance
 

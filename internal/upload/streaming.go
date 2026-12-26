@@ -15,10 +15,9 @@ import (
 // spin forever (matches the spirit of io.Copy's no-progress guard).
 const maxEmptyProbeReads = 100
 
-// valuePartCap bounds how many bytes are read from a single non-file form part
-// (lvt-action, lvt-submitter, the data JSON envelope, plain fields). Form values
-// are small; this caps memory without affecting file streaming.
-const valuePartCap = 1 << 20 // 1 MB
+// maxFormText is how much text a form with files can have. It is the limit of
+// ParseMultipartForm(MaxMemory).
+const maxFormText = MaxMemory + 10<<20
 
 // StreamMultipart iterates a multipart/form-data body via r.MultipartReader()
 // WITHOUT calling ParseMultipartForm, so file bytes are never staged to disk by
@@ -28,8 +27,12 @@ const valuePartCap = 1 << 20 // 1 MB
 // io.Reader), all other file parts go to onStaged (may be nil).
 //
 // onFile/onStaged receive the live *multipart.Part. A callback that returns an
-// error aborts iteration and the error is returned verbatim, so a *ValidationError
-// from validation surfaces to the caller for per-field error mapping.
+// error refuses its file. StreamMultipart returns the error verbatim as refused, so a
+// *ValidationError from validation surfaces to the caller for per-field error mapping.
+// It skips all later files, but it still reads the later values: the name of the
+// action can come after the file.
+//
+// With err, the body did not arrive whole, so the caller must not run the action.
 //
 // onFile additionally receives the form values parsed *so far* — every non-file
 // part that appeared before this file part in the body. Because parts stream in
@@ -41,49 +44,50 @@ func StreamMultipart(
 	isStreaming func(field string) bool,
 	onFile func(part *multipart.Part, values map[string][]string) error,
 	onStaged func(part *multipart.Part) error,
-) (map[string][]string, error) {
+) (values map[string][]string, refused, err error) {
 	mr, err := r.MultipartReader()
 	if err != nil {
-		return nil, fmt.Errorf("failed to read multipart body: %w", err)
+		return nil, nil, fmt.Errorf("failed to read multipart body: %w", err)
 	}
 
-	values := make(map[string][]string)
+	values = make(map[string][]string)
+	room := maxFormText
 	for {
 		part, err := mr.NextPart()
-		if errors.Is(err, io.EOF) {
-			break
+		if err == io.EOF { // errors.Is is also true for a body that ends too early
+			return values, refused, nil
 		}
 		if err != nil {
-			return values, fmt.Errorf("failed to read multipart part: %w", err)
+			return nil, nil, fmt.Errorf("failed to read multipart part: %w", err)
 		}
 
 		// Value part (no filename): buffer it for action-message reconstruction.
 		if part.FileName() == "" {
 			name := part.FormName()
-			b, readErr := io.ReadAll(io.LimitReader(part, valuePartCap))
+			b, readErr := io.ReadAll(io.LimitReader(part, int64(room)+1))
 			if readErr != nil {
-				return values, fmt.Errorf("failed to read form value %q: %w", name, readErr)
+				return nil, nil, fmt.Errorf("failed to read form value %q: %w", name, readErr)
+			}
+			room -= len(name) + len(b) + 100 // 100 for the memory of an empty value
+			if room < 0 {
+				return nil, nil, multipart.ErrMessageTooLarge
 			}
 			values[name] = append(values[name], string(b))
 			continue
 		}
 
-		// File part.
+		if refused != nil {
+			continue
+		}
 		if isStreaming(part.FormName()) {
-			if err := onFile(part, values); err != nil {
-				return values, err
-			}
+			refused = onFile(part, values)
 		} else if onStaged != nil {
-			if err := onStaged(part); err != nil {
-				return values, err
-			}
+			refused = onStaged(part)
 		}
 		// A non-streaming file part with no staged sink is intentionally dropped.
 		// In practice this doesn't fire: Direct fields POST bytes straight to
 		// cloud, and Preview files stay on-device, so neither appears here.
 	}
-
-	return values, nil
 }
 
 // LimitGuard wraps a reader and enforces a maximum byte count mid-stream. It
@@ -151,9 +155,13 @@ func NewLimitGuard(src io.Reader, max int64) *LimitGuard {
 func (l *LimitGuard) Count() int64 { return l.n }
 
 // ValidateFileHeader validates a streaming file part's Accept rule from its
-// header alone (filename + Content-Type), before any bytes are read. MaxFileSize
-// is enforced separately mid-stream by LimitGuard, since the part carries no
-// size under MultipartReader.
-func ValidateFileHeader(filename, contentType string, config uploadtypes.UploadConfig) error {
-	return validateFileType(filename, contentType, config.Accept)
+// header alone (filename + Content-Type), before any bytes are read. The error has
+// the name of the upload field. MaxFileSize is enforced separately mid-stream by
+// LimitGuard, since the part carries no size under MultipartReader.
+func ValidateFileHeader(part *multipart.Part, config uploadtypes.UploadConfig) error {
+	err := validateFileType(part.FileName(), part.Header.Get("Content-Type"), config.Accept)
+	if refused, ok := err.(*ValidationError); ok {
+		refused.Field = part.FormName()
+	}
+	return err
 }

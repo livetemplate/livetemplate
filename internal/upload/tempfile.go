@@ -70,9 +70,10 @@ func (m *TempFileManager) CreateTempFile(sessionID, uploadName, entryID string) 
 		return "", fmt.Errorf("sessionID, uploadName, and entryID are required")
 	}
 
-	// Create directory structure
+	// Only the user of the server can open the folders. The file keeps the usual mode,
+	// because an app can move it to a folder that a different program reads.
 	dir := filepath.Join(m.baseDir, sessionID, uploadName)
-	if err := os.MkdirAll(dir, 0755); err != nil {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", fmt.Errorf("failed to create upload directory: %w", err)
 	}
 
