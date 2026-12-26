@@ -17,9 +17,9 @@ Done: this audit (2026-12-25), and a second agent that tried to refute it. The a
 | A | The browser loads links to other paths | client, lvt, docs | 0 | M5a, M4b Phase G, the client part of M5b Phase D | ☐ |
 | B | Modules that the client and core do not use yet: the states, the line of requests, the parts | client, core | 0 | Nothing. Only new files | ☐ |
 | C | The new connection in the client. Each listener has its end | client, core | 0 | A, B, M5b Phase E, M5c Phase C | ☐ |
-| D | The note for lost clicks, and a large page on a slow network | client, core, lvt, docs | 0 | C, M5b Phase F | ☐ |
+| D | The note for lost clicks, and a large page on a slow network | client, core, lvt, docs | 0 | C, M5b Phase F. Decision 16 also waits for [M5e](m5e.md) Phase C | ☐ |
 | E | Without a WebSocket, one action after the other | client | 0 | C, M5b Phase E with the core half of decision 18, M5f Phase C | ☐ |
-| F | The lock of all forms at the first load goes | client, docs | 0 | C, M4b Phase B | ☐ |
+| F | The lock of all forms at the first load goes | client, docs | 0 | C, M4b Phase B, [M5e](m5e.md) Phase C, because both change `dom/redact.ts` | ☐ |
 | G | The tool, all suites, the docs | all | 1 | D, E, F | ☐ |
 
 At the end 50 of 52 lines are green. Work is on local branches.

@@ -21,7 +21,7 @@ The owner answered the five questions on 2026-12-26, each as recommended (a). Do
 | B | The client modules: the request with progress, which files a form sends, the rule for the input | client, only new files | `file-request.ts`: nothing. The others: see the phase | ☐ |
 | C | The generator and lvtpb | lvt | nothing | ☐ |
 | D | The Chrome tests with the results of today. Then the server uses the reader and keeps files for a page | docs, core | A, M5b Phases B to E, and one client branch with M5a and M4b Phase B | ☐ |
-| E | The client sends all files over HTTP. The old way goes | client, core | B, D, M4b Phase G, M5d Phases C and E | ☐ |
+| E | The client sends all files over HTTP. The old way goes | client, core | B, D, M4b Phase G, M5d Phases C and E, [M5e](m5e.md) Phase C, because both change the code for a submit | ☐ |
 | F | The rule for the input | client | E, M4b Phases B, D and E | ☐ |
 | G | All suites, the speed, the docs | all | F | ☐ |
 
@@ -151,6 +151,7 @@ The progress moves, the page stays usable, and an error names its file:
     - If the key goes from `new`, `0` or an empty one to an id, it is a different record, as for each other change of a key. The console gives a warning if text or a file went away. The owner decided it on 2026-12-26
       - because: the client cannot know if the save made the record or opened an existing one. In a test with 17 pages in Chrome, a rule that always keeps the text put it into a wrong record on 9 of 9 pages. The best rule that compares values was wrong on 1 page, and lost text on 2 (ran)
     - k6 is after k5, because a `<select>` in the form can save by itself and open a different record
+    - An automatic save is one that an `input` event or `Change()` starts. A `<select>` with `lvt-on:change` is a usual action ([M5e](m5e.md), decision 13)
     - An Async result counts as the answer to its action, because it has the same number (M4b, decision 3). For this, `OpenActions` also remembers the form of an action that ended. Today it remembers only if the action was automatic (read)
     - because: the attack broke each rule that compares only the page (ran). After a refused submit, core keeps the old data, so the record is the same
     - A sent value is a hidden field, or the value from the server in a different field. The name, value and `data-*` of a submit button count too. A value that the user typed does not count
