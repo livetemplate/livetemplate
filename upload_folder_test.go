@@ -44,7 +44,11 @@ func uploadFolderHandler(t *testing.T, mode UploadMode) (app *uploadFolderApp, h
 	}
 	t.Chdir(filepath.Join(root, "app"))
 	app = &uploadFolderApp{}
-	tmpl := Must(New("page", WithParseFiles(page), WithUpload("doc", UploadConfig{Mode: mode, MaxEntries: 1})))
+	config := UploadConfig{Mode: mode, MaxEntries: 1}
+	if mode == UploadModeDirect {
+		config.External = &mockPresigner{}
+	}
+	tmpl := Must(New("page", WithParseFiles(page), WithUpload("doc", config)))
 	return app, tmpl.Handle(app, AsState(&uploadFolderState{})), other
 }
 
@@ -77,18 +81,20 @@ func TestSessionCookieCannotLeaveUploadFolder(t *testing.T) {
 		}
 	})
 
-	t.Run("a form post with a file", func(t *testing.T) {
-		app, h, other := uploadFolderHandler(t, UploadModeVolume)
-		r := formWithFields(t, 1, 1)
-		r.Header.Set("Cookie", cookie)
-		h.ServeHTTP(httptest.NewRecorder(), r)
-		if app.saves != 1 {
-			t.Fatalf("the action ran %d times, want 1", app.saves)
-		}
-		if files, err := os.ReadDir(other); err != nil || len(files) != 1 {
-			t.Errorf("the folder of the other program has %v (%v), want only its own file", files, err)
-		}
-	})
+	for _, mode := range []UploadMode{UploadModeVolume, UploadModeDirect, UploadModePreview} {
+		t.Run(fmt.Sprintf("a form post with a file, mode %v", mode), func(t *testing.T) {
+			app, h, other := uploadFolderHandler(t, mode)
+			r := formWithFields(t, 1, 1)
+			r.Header.Set("Cookie", cookie)
+			h.ServeHTTP(httptest.NewRecorder(), r)
+			if app.saves != 1 {
+				t.Fatalf("the action ran %d times, want 1", app.saves)
+			}
+			if files, err := os.ReadDir(other); err != nil || len(files) != 1 {
+				t.Errorf("the folder of the other program has %v (%v), want only its own file", files, err)
+			}
+		})
+	}
 }
 
 func TestStreamedFormLimitsItsTextFields(t *testing.T) {
