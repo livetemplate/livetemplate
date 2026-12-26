@@ -90,7 +90,15 @@ func (s *liveTopicSubscriber) checkTopicACL(topic, userID string) error {
 		if s.r == nil {
 			return &TopicForbiddenError{Topic: topic, Cause: ErrNoRequestContext}
 		}
-		allowed, err := cfg.TopicACL(topic, userID, s.r)
+		call := called
+		if s.conn == nil {
+			call = calledInRequest
+		}
+		var allowed bool
+		err := call("TopicACL", func() (err error) {
+			allowed, err = cfg.TopicACL(topic, userID, s.r)
+			return err
+		})
 		if allowed {
 			return nil
 		}
@@ -138,12 +146,12 @@ func (s *liveTopicSubscriber) unregisterTopic(topic string) {
 func (h *liveHandler) relayTopicSubscribeOne(topic string) error {
 	if isPatternTopic(topic) {
 		if tps, ok := h.config.PubSubBroadcaster.(pubsub.TopicPatternSubscriber); ok {
-			return tps.SubscribeToTopicPattern(topic)
+			return called(pubSubCall, func() error { return tps.SubscribeToTopicPattern(topic) })
 		}
 		return nil
 	}
 	if tcs, ok := h.config.PubSubBroadcaster.(pubsub.TopicChannelSubscriber); ok {
-		return tcs.SubscribeToTopicChannel(topic)
+		return called(pubSubCall, func() error { return tcs.SubscribeToTopicChannel(topic) })
 	}
 	return nil
 }
@@ -153,18 +161,18 @@ func (h *liveHandler) relayTopicSubscribeOne(topic string) error {
 func (h *liveHandler) relayTopicUnsubscribeOne(topic string) error {
 	if isPatternTopic(topic) {
 		if tps, ok := h.config.PubSubBroadcaster.(pubsub.TopicPatternSubscriber); ok {
-			return tps.UnsubscribeFromTopicPattern(topic)
+			return called(pubSubCall, func() error { return tps.UnsubscribeFromTopicPattern(topic) })
 		}
 		return nil
 	}
 	if tcs, ok := h.config.PubSubBroadcaster.(pubsub.TopicChannelSubscriber); ok {
-		return tcs.UnsubscribeFromTopicChannel(topic)
+		return called(pubSubCall, func() error { return tcs.UnsubscribeFromTopicChannel(topic) })
 	}
 	return nil
 }
 
 func (s *liveTopicSubscriber) relayTopicSubscribe(topic string) {
-	if err := s.h.relayTopicSubscribeOne(topic); err != nil {
+	if err := s.h.relayTopicSubscribeOne(topic); err != nil && !isPanic(err) {
 		// Error (vs Warn for unsubscribe below): a failed subscribe SILENTLY
 		// breaks cross-instance delivery for this topic — the connection looks
 		// subscribed locally but never receives remote publishes. A failed
@@ -178,7 +186,7 @@ func (s *liveTopicSubscriber) relayTopicSubscribe(topic string) {
 }
 
 func (s *liveTopicSubscriber) relayTopicUnsubscribe(topic string) {
-	if err := s.h.relayTopicUnsubscribeOne(topic); err != nil {
+	if err := s.h.relayTopicUnsubscribeOne(topic); err != nil && !isPanic(err) {
 		slog.Warn("Failed to relay topic unsubscribe from PubSub",
 			slog.String("component", "live_handler"),
 			slog.String("topic", topic),
@@ -209,7 +217,7 @@ func (h *liveHandler) releaseRelayedTopics(conn *session.Connection) {
 	// interface assert — the per-topic helper no-ops if the broadcaster lacks
 	// the relevant interface (backward compatible).
 	for _, topic := range h.registry.SubscribedTopics(conn) {
-		if err := h.relayTopicUnsubscribeOne(topic); err != nil {
+		if err := h.relayTopicUnsubscribeOne(topic); err != nil && !isPanic(err) {
 			slog.Warn("Failed to relay topic unsubscribe on disconnect",
 				slog.String("component", "live_handler"),
 				slog.String("topic", topic),
@@ -222,14 +230,16 @@ func (h *liveHandler) releaseRelayedTopics(conn *session.Connection) {
 // without subscribing any connection to it, and returns its release.
 func (h *liveHandler) holdTopicChannel(topic string) (release func()) {
 	if err := h.relayTopicSubscribeOne(topic); err != nil {
-		slog.Error("Failed to relay topic subscribe to PubSub",
-			slog.String("component", "live_handler"),
-			slog.String("topic", topic),
-			slog.Any("error", err))
+		if !isPanic(err) {
+			slog.Error("Failed to relay topic subscribe to PubSub",
+				slog.String("component", "live_handler"),
+				slog.String("topic", topic),
+				slog.Any("error", err))
+		}
 		return func() {}
 	}
 	return func() {
-		if err := h.relayTopicUnsubscribeOne(topic); err != nil {
+		if err := h.relayTopicUnsubscribeOne(topic); err != nil && !isPanic(err) {
 			slog.Warn("Failed to relay topic unsubscribe to PubSub",
 				slog.String("component", "live_handler"),
 				slog.String("topic", topic),

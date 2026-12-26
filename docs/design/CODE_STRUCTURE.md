@@ -30,6 +30,7 @@ These files are the package `livetemplate`, which an app imports.
 | `state.go` | `AsState`, and the fields that stay after a reload (`lvt:"persist"`) |
 | `dispatch.go` | Finds the method of the controller for an action, and calls it |
 | `lifecycle.go` | Calls `Mount`, `OnConnect` and `OnDisconnect` |
+| `panic.go` | Makes an error of a panic of the app, and writes it to the log |
 | `context.go` | `Context`: what an action gets |
 | `action.go` | The data of an action, `Bind`, and field errors |
 | `bind_coerce.go` | Changes the text of a form to the Go type of a field |

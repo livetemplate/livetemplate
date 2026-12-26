@@ -93,7 +93,7 @@ func (h *liveHandler) giveDirect(ctx context.Context, groupID, field string, fil
 		if err != nil {
 			return err
 		}
-		if err := h.config.SessionStore.Set(ctx, keys[i], record); err != nil {
+		if err := h.storeSet(ctx, keys[i], record); err != nil {
 			return fmt.Errorf("the SessionStore did not take an address: %w", err)
 		}
 	}
@@ -107,9 +107,9 @@ func (h *liveHandler) giveDirect(ctx context.Context, groupID, field string, fil
 
 // directUpload returns the file of a key, or a file without an ID if there is none.
 func (h *liveHandler) directUpload(ctx context.Context, key string) (directUpload, error) {
-	stored := h.config.SessionStore.Get(ctx, key)
+	stored, err := h.storeGet(ctx, key)
 	if stored == nil {
-		return directUpload{}, nil
+		return directUpload{}, err
 	}
 	record, ok := stored.([]byte)
 	if !ok {
@@ -140,7 +140,10 @@ func (h *liveHandler) limitDirect(ctx context.Context, groupID string, added []s
 	}
 	ctx = context.WithoutCancel(ctx) // the list no longer has these files, so this is the only time to remove them
 	for _, key := range old {
-		h.config.SessionStore.Delete(ctx, directPrefix+key)
+		_ = called("SessionStore.Delete", func() error {
+			h.config.SessionStore.Delete(ctx, directPrefix+key)
+			return nil
+		})
 	}
 	return nil
 }
@@ -154,9 +157,13 @@ func (h *liveHandler) listDirect(ctx context.Context, groupID string, added []st
 	lock.Lock()
 	defer lock.Unlock()
 
-	store, list := h.config.SessionStore, directKey(groupID)
+	list := directKey(groupID)
+	stored, err := h.storeGet(ctx, list)
+	if err != nil {
+		return nil, err
+	}
 	var keys []string // without the prefix
-	if record, ok := store.Get(ctx, list).([]byte); ok {
+	if record, ok := stored.([]byte); ok {
 		_ = jsonutil.API.Unmarshal(record, &keys) // without a list, the count begins again
 	}
 	isNew := make(map[string]bool, len(added))
@@ -172,5 +179,5 @@ func (h *liveHandler) listDirect(ctx context.Context, groupID string, added []st
 	if err != nil {
 		return nil, err
 	}
-	return keys[:extra], store.Set(ctx, list, record)
+	return keys[:extra], h.storeSet(ctx, list, record)
 }

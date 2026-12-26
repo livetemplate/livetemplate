@@ -1,0 +1,379 @@
+package livetemplate
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"iter"
+	"log/slog"
+	"maps"
+	"net/http"
+	"net/http/httptest"
+	"slices"
+	"strings"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/gorilla/websocket"
+	"github.com/livetemplate/livetemplate/internal/uploadtypes"
+	"github.com/livetemplate/livetemplate/pubsub"
+)
+
+// panicApp is all code of an app that core calls. The call that breakNext names panics.
+type panicApp struct {
+	causeApp
+	pubsub.Broadcaster
+	stacks []string
+}
+
+func (a *panicApp) Handle(ctx context.Context, r slog.Record) error {
+	r.Attrs(func(attr slog.Attr) bool {
+		if attr.Key == "stack" {
+			a.add(&a.stacks, attr.Value.String())
+		}
+		return true
+	})
+	return a.causeApp.Handle(ctx, r)
+}
+
+func (a *panicApp) Mount(s causeState, ctx *Context) (causeState, error) {
+	a.panicIn("Mount")
+	return s, errors.Join(ctx.Subscribe("all"), ctx.Subscribe("room/*"))
+}
+
+func (a *panicApp) OnConnect(s causeState, _ *Context) (causeState, error) {
+	a.panicIn("OnConnect")
+	return s, nil
+}
+
+func (a *panicApp) OnDisconnect() { a.panicIn("OnDisconnect") }
+
+func (a *panicApp) Sync(s causeState, ctx *Context) (causeState, error) {
+	a.panicIn("Sync")
+	return a.causeApp.Sync(s, ctx)
+}
+
+func (a *panicApp) Work(s causeState, ctx *Context) (causeState, error) {
+	Async(ctx, func(context.Context) (string, error) { a.panicIn("Async work"); return soon(ctx) },
+		func(s causeState, _ string, err error) (causeState, error) {
+			a.panicIn("Async result")
+			s.Text = fmt.Sprint("result ", err)
+			return s, nil
+		})
+	Stream(ctx, "events", func(ctx context.Context) (<-chan string, error) { a.panicIn("Stream source"); return events(ctx) },
+		func(s causeState, _ string) (causeState, error) { a.panicIn("Stream event"); return s, nil })
+	return s, nil
+}
+
+func (a *panicApp) OnUpload(*UploadPart, *Context) error { a.panicIn("OnUpload"); return nil }
+
+func (a *panicApp) Submit(s causeState, _ *Context) (causeState, error) { return s, nil }
+
+func (a *panicApp) Guard(ctx *Context) error { a.panicIn("Guard"); return a.causeApp.Guard(ctx) }
+
+func (a *panicApp) Identify(r *http.Request) (string, error) {
+	a.panicIn("Identify")
+	if r.Header.Get("X-Stranger") != "" {
+		return "", errors.New("who is it")
+	}
+	if !WSIsUpgrade(r) {
+		return "", nil
+	}
+	return "ann", nil
+}
+
+func (a *panicApp) GetSessionGroup(*http.Request, string) (string, error) {
+	a.panicIn("GetSessionGroup")
+	return "browser", nil
+}
+
+func (a *panicApp) WWWAuthenticate() string { a.panicIn("WWWAuthenticate"); return "Basic" }
+
+func (a *panicApp) Delete(context.Context, string) { a.panicIn("Delete") }
+
+func (a *panicApp) List(context.Context) []string { a.panicIn("List"); return []string{"browser"} }
+
+func (a *panicApp) Presign(e *UploadEntry) (UploadMeta, error) {
+	a.panicIn("Presign")
+	return uniqueAddress{}.Presign(e)
+}
+
+func (a *panicApp) resolve(_ string, declared uploadtypes.UploadConfig) uploadtypes.UploadConfig {
+	a.panicIn("UploadResolver")
+	return declared
+}
+
+func (a *panicApp) allows(string, string, *http.Request) (bool, error) {
+	a.panicIn("TopicACL")
+	return true, nil
+}
+
+func (a *panicApp) isOurs(*http.Request) bool { a.panicIn("CheckOrigin"); return true }
+
+func (a *panicApp) ServeHTTP(http.ResponseWriter, *http.Request) { a.panicIn("not found page") }
+
+type panicUpgrader struct {
+	causeSockets
+	app *panicApp
+}
+
+func (u panicUpgrader) Upgrade(w http.ResponseWriter, r *http.Request, h http.Header) (WSConn, error) {
+	u.app.panicIn("Upgrade")
+	return u.causeSockets.Upgrade(w, r, h)
+}
+
+// The broadcaster. A name with "End" is for the end of a subscription.
+func (a *panicApp) told(call string) error { a.panicIn(call); return nil }
+
+func (a *panicApp) Start() error                                                 { return nil }
+func (a *panicApp) RegisterServerActionHandler(pubsub.ServerActionHandler) error { return nil }
+func (a *panicApp) RegisterGroupActionHandler(pubsub.GroupActionHandler) error   { return nil }
+func (a *panicApp) RegisterTopicActionHandler(pubsub.GroupActionHandler) error   { return nil }
+func (a *panicApp) PublishGroupAction(string, string, map[string]any) error {
+	return a.told("group publish")
+}
+func (a *panicApp) PublishToTopic(string, string, map[string]any) error {
+	return a.told("topic publish")
+}
+func (a *panicApp) SubscribeToServerAction(string) error     { return a.told("user") }
+func (a *panicApp) UnsubscribeFromServerAction(string) error { return a.told("user End") }
+func (a *panicApp) SubscribeToGroupAction(string) error      { return a.told("group") }
+func (a *panicApp) UnsubscribeFromGroupAction(string) error  { return a.told("group End") }
+func (a *panicApp) SubscribeToTopicChannel(string) error     { return a.told("topic") }
+func (a *panicApp) UnsubscribeFromTopicChannel(string) error { return a.told("topic End") }
+func (a *panicApp) SubscribeToTopicPattern(string) error     { return a.told("pattern") }
+func (a *panicApp) UnsubscribeFromTopicPattern(string) error { return a.told("pattern End") }
+
+func TestPanicOfTheApp(t *testing.T) {
+	t.Chdir(t.TempDir()) // for .uploads
+	connect := func(b *causeBrowser) { b.open("late") }
+	leave := func(b *causeBrowser) { _ = b.sockets["other"].Close() }
+	post := func(b *causeBrowser) { b.postRaw(action("sync")) }
+	click := onSocket(action("sync"))
+	work := onSocket(action("work"))
+	const mountFails, storeFails, refusedStart = "500 " + mountFailed, "500 " + panicText, "upload photo: cat.png is refused: " + panicText
+	for _, c := range []struct {
+		breaks string // the call that panics
+		do     func(*causeBrowser)
+		logged string // the name of the call in the log
+		shows  string // a part of what the browser gets
+	}{
+		{"Mount", post, "Mount", mountFails},
+		{"Mount", connect, "Mount", "late: closed"},
+		{"Mount", func(b *causeBrowser) { _ = b.handler.Remount("all") }, "Mount", ""},
+		{"OnConnect", connect, "OnConnect", "late: reply"},
+		{"OnDisconnect", leave, "OnDisconnect", ""},
+		{"Sync", click, "sync", `(n=7): {_general: ` + panicText + `}`},
+		{"Sync", post, "sync", `200 reply to "sync": {_general: ` + panicText + `}`},
+		{"Sync", asForm("sync"), "sync", "500 HTML"},
+		{"Sync", func(b *causeBrowser) { _ = b.handler.Publish("all", "sync", nil) }, "sync", ""},
+		{"Guard", click, "WithActionGuard", panicText},
+		{"Guard", onSocket(fmt.Sprintf(startUpload, "photo")), "WithActionGuard", refusedStart},
+		{"Guard", startOverHTTP(fmt.Sprintf(startUpload, "photo")), "WithActionGuard", "200 " + refusedStart},
+		{"Identify", post, "Authenticator.Identify", "401 Unauthorized"},
+		{"Identify", connect, "Authenticator.Identify", ""},
+		{"GetSessionGroup", post, "Authenticator.GetSessionGroup", "500 Internal server error"},
+		{"WWWAuthenticate", func(b *causeBrowser) { b.postRaw("", "X-Stranger", "yes") }, "Authenticator.WWWAuthenticate", "401 Unauthorized"},
+		{"Upgrade", connect, "WSUpgrader", ""},
+		{"CheckOrigin", post, "CheckOrigin", "403 Forbidden"},
+		{"TopicACL", post, "TopicACL", mountFails},
+		{"TopicACL", connect, "TopicACL", "late: error topic_forbidden"},
+		{"not found page", refused(ErrNotFound, asForm("sync")), "WithNotFoundHandler", "404 404 page not found"},
+
+		{"Get", post, "SessionStore.Get", storeFails},
+		{"Get", asForm("sync"), "SessionStore.Get", storeFails},
+		{"Get", connect, "SessionStore.Get", "late: closed"},
+		{"Set", click, "SessionStore.Set", "synced=2"},
+		{"Set", post, "SessionStore.Set", "200 reply to \"sync\": full page"},
+		{"Delete", func(b *causeBrowser) {
+			b.app.stored[directKey("browser")], _ = json.Marshal(make([]string, maxDirectFiles))
+			onSocket(fmt.Sprintf(startUpload, "photo"))(b)
+		}, "SessionStore.Delete", "upload photo: cat.png"},
+		{"List", func(b *causeBrowser) {
+			h := b.handler.(*liveHandler)
+			h.httpPages.Store("browser", &httpPage{page: h.config.Template.NewPage()})
+			h.sweepStaleHTTPPages()
+			if _, ok := h.httpPages.Load("browser"); !ok {
+				b.Error("the page of a browser is gone")
+			}
+		}, "SessionStore.List", ""},
+
+		{"Presign", onSocket(fmt.Sprintf(startUpload, "photo")), "Presigner", refusedStart},
+		{"Presign", startOverHTTP(fmt.Sprintf(startUpload, "photo")), "Presigner", refusedStart},
+		{"OnUpload", withFile("application/json"), "OnUpload", "{scan: " + panicText + "}"},
+		{"UploadResolver", connect, "UploadResolver", "late: reply"},
+
+		{"Async work", work, "Async", "text=result " + panicText},
+		{"Async result", work, "Async", "push (n=7):"},
+		{"", func(b *causeBrowser) { work(b); synctest.Wait(); b.app.breakNext("Set") }, "SessionStore.Set", "text=result &lt;nil&gt; loading=false"},
+		{"Stream source", work, "Stream", "text=result &lt;nil&gt;"},
+		{"Stream event", work, "Stream", "text=result &lt;nil&gt;"},
+
+		{"group", connect, pubSubCall, "late: reply"},
+		{"group End", leave, pubSubCall, ""},
+		{"group publish", click, pubSubCall, "synced=2"},
+		{"user", connect, pubSubCall, "late: reply"},
+		{"user End", leave, pubSubCall, ""},
+		{"topic", connect, pubSubCall, "late: reply"},
+		{"topic End", leave, pubSubCall, ""},
+		{"topic publish", func(b *causeBrowser) { _ = b.handler.Publish("all", "heard", nil) }, pubSubCall, "text=heard"},
+		{"pattern", connect, pubSubCall, "late: reply"},
+		{"pattern End", leave, pubSubCall, ""},
+	} {
+		t.Run(c.breaks+" shows "+c.shows, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				app := &panicApp{causeApp: causeApp{stored: map[string]any{}}}
+				old := slog.Default()
+				slog.SetDefault(slog.New(app))
+				defer slog.SetDefault(old)
+				b := &causeBrowser{T: t, app: &app.causeApp, sockets: causeSockets{}}
+				b.handler = Must(New("panic", WithParseText(causePage), WithUpgrader(panicUpgrader{b.sockets, app}), WithAuthenticator(app),
+					WithSessionStore(app), WithPubSubBroadcaster(app), WithTopicACL(app.allows), WithUploadResolver(app.resolve),
+					WithUpload("photo", UploadConfig{Mode: UploadModeDirect, External: app}), WithUpload("scan", UploadConfig{Mode: UploadModeProxied}),
+				)).Handle(app, AsState(&causeState{}), WithActionGuard(app.Guard), WithNotFoundHandler(app))
+				b.handler.(*liveHandler).config.OriginCheck = app.isOurs
+				b.open("this")
+				b.open("other")
+				click(b)
+				synctest.Wait()
+				b.take()
+				app.forget()
+				stored := string(app.stored["browser"].([]byte))
+
+				app.breakNext(c.breaks)
+				c.do(b)
+				time.Sleep(10 * time.Second)
+				synctest.Wait()
+				got := b.take()
+				if app.broken != "" {
+					t.Errorf("nothing called %s", app.broken)
+				}
+				isStranger := func(line string) bool { return strings.HasSuffix(line, "who is it") }
+				if want := []string{logPanic + c.logged}; !slices.Equal(slices.DeleteFunc(app.logged, isStranger), want) {
+					t.Errorf("the log has %q, want %q", app.logged, want)
+				}
+				if len(app.stacks) != 1 || !strings.Contains(app.stacks[0], "panicIn") {
+					t.Errorf("the log has the stacks %q", app.stacks)
+				}
+				if !strings.Contains(got, c.shows) || strings.Contains(got, "boom") {
+					t.Errorf("the browser gets %s, want %q", got, c.shows)
+				}
+				if c.breaks == "Get" && string(app.stored["browser"].([]byte)) != stored {
+					t.Errorf("the store has %s, want %s", app.stored["browser"], stored)
+				}
+
+				app.set(nil, "")
+				if got := describe(b.ask(action("sync"))); !strings.Contains(got, `reply to "sync" (n=7): synced=`) && !strings.Contains(got, "full page") {
+					t.Errorf("the next action gets %s", got)
+				}
+				if w := b.postJSON(action("sync")); w.Code != 200 || !strings.Contains(w.Body.String(), `"success":true`) {
+					t.Errorf("the next action over HTTP gets %d %s", w.Code, w.Body)
+				}
+				for _, s := range b.sockets {
+					_ = s.Close()
+				}
+				if err := b.handler.Shutdown(t.Context()); err != nil {
+					t.Error(err)
+				}
+			})
+		})
+	}
+}
+
+// postRaw is postJSON for an answer that has not the headers of each answer.
+func (b *causeBrowser) postRaw(message string, header ...string) {
+	w := b.request(http.MethodPost, message, append(header, "Content-Type", "application/json", "Accept", "application/json")...)
+	b.answers = append(b.answers, strings.TrimSpace(w.Body.String()))
+	b.heads = append(b.heads, fmt.Sprint(w.Code))
+}
+
+// take gives all that the browser got since the last call.
+func (b *causeBrowser) take() string {
+	var got []string
+	for i, answer := range b.answers {
+		got = append(got, strings.Fields(b.heads[i])[0]+" "+describe(answer))
+	}
+	b.answers, b.heads = nil, nil
+	for _, page := range slices.Sorted(maps.Keys(b.sockets)) {
+		for _, message := range b.sockets[page].take() {
+			got = append(got, page+": "+describe(message))
+		}
+	}
+	return strings.Join(got, "\n")
+}
+
+type faultState struct {
+	N   int
+	Bad bool
+}
+
+// Rows panics while the template runs. Go does not make an error of it, so it is as a
+// fault of core.
+func (s faultState) Rows() iter.Seq[int] {
+	return func(yield func(int) bool) {
+		if s.Bad {
+			panic("secret")
+		}
+		yield(s.N)
+	}
+}
+
+type faultApp struct{}
+
+func (faultApp) Mount(s faultState, ctx *Context) (faultState, error) { return s, ctx.Subscribe("all") }
+
+func (faultApp) Spoil(s faultState, _ *Context) (faultState, error) {
+	return faultState{N: s.N + 1, Bad: true}, nil
+}
+
+func (faultApp) Repair(s faultState, _ *Context) (faultState, error) {
+	return faultState{N: s.N + 1}, nil
+}
+
+// After a fault outside each call of the app, the page still works, and the next answer
+// has the full page.
+func TestPanicOfOneMessage(t *testing.T) {
+	logs := captureErrorLogs(t)
+	handle := func(state faultState) LiveHandler {
+		return Must(New("fault", WithParseText(`<p>{{.N}}</p>{{range .Rows}}<i>{{.}}</i>{{end}}`), WithOpenTopics())).Handle(faultApp{}, AsState(&state))
+	}
+	h := handle(faultState{})
+	srv, broken := httptest.NewServer(h), httptest.NewServer(handle(faultState{Bad: true}))
+	defer srv.Close()
+	defer broken.Close()
+	ask := askOverWebSocket(t, srv.URL)
+	refusal := `{"tree":{},"meta":{"success":false,"errors":{"_general":"` + panicText + `"},"action":"spoil"},"answers":3}`
+	wantFullPage := func(over, answer string) {
+		t.Helper()
+		if !strings.Contains(answer, `"s":["\u003cp`) || !strings.Contains(answer, `"success":true`) {
+			t.Errorf("%s: the next action gets %s, want the full page", over, answer)
+		}
+	}
+	if got := ask(`{"action":"spoil","n":3}`); got != refusal {
+		t.Errorf("the browser gets %s, want %s", got, refusal)
+	}
+	wantFullPage("WebSocket", ask(`{"action":"repair","n":4}`))
+	if err := h.Publish("all", "spoil", nil); err != nil {
+		t.Fatal(err)
+	}
+	wantFullPage("WebSocket, after a push", ask(`{"action":"repair","n":5}`))
+
+	p := newPerson(t, srv.URL)
+	p.post(srv.URL, "", `{"action":"repair"}`)
+	resp := postUpload(t, srv.URL, "", `{"action":"spoil"}`, p.cookies)
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusInternalServerError {
+		t.Errorf("status %d, want 500", resp.StatusCode)
+	}
+	wantFullPage("HTTP", p.post(srv.URL, "", `{"action":"repair"}`))
+	if ws, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(broken.URL, "http"), nil); err != nil {
+		t.Error(err)
+	} else if _, message, err := ws.ReadMessage(); err == nil {
+		t.Errorf("a page with a fault gets %s, want the end of the connection", message)
+	}
+	if got := logs.String(); strings.Count(got, "Recovered from a panic") != 4 || strings.Count(got, "call=message") != 2 || strings.Count(got, "call=connection") != 1 || strings.Count(got, "level=ERROR") != 4 {
+		t.Errorf("the log has %s", got)
+	}
+}

@@ -74,11 +74,16 @@ func callLifecycleMethod(controller interface{}, state interface{}, ctx *Context
 		return state, nil
 	}
 
-	// Call the method
-	results := controllerValue.Method(method.Index).Call([]reflect.Value{
-		reflect.ValueOf(state),
-		reflect.ValueOf(ctx),
-	})
+	var results []reflect.Value
+	if err := ctx.called(methodName, func() error {
+		results = controllerValue.Method(method.Index).Call([]reflect.Value{
+			reflect.ValueOf(state),
+			reflect.ValueOf(ctx),
+		})
+		return nil
+	}); err != nil {
+		return state, err
+	}
 	if dropped := ctx.fieldResets().take(); len(dropped) > 0 {
 		slog.Warn("ResetField() calls in "+methodName+" are ignored (call ResetField in an action)",
 			slog.String("component", "live_handler"),
@@ -217,5 +222,8 @@ func callOnDisconnect(controller interface{}) {
 		return
 	}
 
-	controllerValue.Method(method.Index).Call(nil)
+	_ = called("OnDisconnect", func() error {
+		controllerValue.Method(method.Index).Call(nil)
+		return nil
+	})
 }

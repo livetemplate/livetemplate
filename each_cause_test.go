@@ -57,7 +57,7 @@ const (
 // writes the code chooses it, and changes it here.
 const (
 	logUnknownAction   = "WARN No method has the name of the action action="
-	logPanic           = "ERROR The method panicked action="
+	logPanic           = "ERROR Recovered from a panic call="
 	logNoAddress       = "ERROR Failed to get the address of an upload error="
 	logResultPublish   = "WARN Publish calls inside the result of an Async or a Stream are ignored"
 	logResultAsync     = "WARN Async() calls inside the result of an Async or a Stream are ignored"
@@ -100,7 +100,7 @@ type causeApp struct {
 	stored  map[string]any
 	refuse  error  // the answer of the guard
 	mount   string // what the next Mount of this page does
-	noStore bool   // see breakStore
+	broken  string // see breakNext
 	session Session
 }
 
@@ -151,6 +151,9 @@ func (a *causeApp) Identify(*http.Request) (string, error) { return "", nil }
 func (a *causeApp) GetSessionGroup(*http.Request, string) (string, error) { return "browser", nil }
 
 func (a *causeApp) Get(_ context.Context, group string) any {
+	if group == "browser" {
+		a.panicIn("Get")
+	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	return a.stored[group]
@@ -158,9 +161,7 @@ func (a *causeApp) Get(_ context.Context, group string) any {
 
 func (a *causeApp) Set(_ context.Context, group string, value any) error {
 	if group == "browser" {
-		if a.storeIsBroken() {
-			panic("boom")
-		}
+		a.panicIn("Set")
 		var s causeState
 		if err := json.Unmarshal(value.([]byte), &s); err != nil {
 			return err
@@ -173,18 +174,23 @@ func (a *causeApp) Set(_ context.Context, group string, value any) error {
 	return nil
 }
 
-// breakStore makes the next Set panic.
-func (a *causeApp) breakStore() {
+// breakNext makes the next call with this name panic, for example Get of the store.
+func (a *causeApp) breakNext(call string) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	a.noStore = true
+	a.broken = call
 }
 
-func (a *causeApp) storeIsBroken() (broken bool) {
+func (a *causeApp) panicIn(call string) {
 	a.mu.Lock()
-	defer a.mu.Unlock()
-	broken, a.noStore = a.noStore, false
-	return broken
+	broken := a.broken == call
+	if broken {
+		a.broken = ""
+	}
+	a.mu.Unlock()
+	if broken {
+		panic("boom")
+	}
 }
 
 func (a *causeApp) Delete(context.Context, string) {}
@@ -201,7 +207,7 @@ func (a *causeApp) Handle(_ context.Context, r slog.Record) error {
 	}
 	line := r.Level.String() + " " + r.Message
 	r.Attrs(func(attr slog.Attr) bool {
-		if attr.Key == "error" || attr.Key == "action" || attr.Key == "via" {
+		if attr.Key == "error" || attr.Key == "action" || attr.Key == "call" || attr.Key == "via" {
 			line += " " + attr.String()
 		}
 		return true
@@ -913,9 +919,9 @@ func nothingMore(*causeBrowser) {}
 
 func showNameError(b *causeBrowser) { b.send("this", action("showNameError")) }
 
-func brokenStore(do func(*causeBrowser)) func(*causeBrowser) {
+func brokenStore(method string, do func(*causeBrowser)) func(*causeBrowser) {
 	return func(b *causeBrowser) {
-		b.app.breakStore()
+		b.app.breakNext(method)
 		do(b)
 	}
 }
@@ -1132,34 +1138,34 @@ func eachCause() []cause {
 		}},
 		{rule: "m7 r5", name: "panic", over: "socket", before: showErrors, do: onSocket(action("boom")), want: effects{
 			ran:    []string{"guard boom", "Boom"},
-			page:   changesInPhaseB("", generalError(panicText)),
-			errors: changesInPhaseB("", "_general: "+panicText),
-			this:   []string{changesInPhaseB("closed", replyWithError("boom", panicText))},
-			log:    []string{changesInPhaseB(logServesPanic, logPanic+"boom")},
+			page:   generalError(panicText),
+			errors: "_general: " + panicText,
+			this:   []string{replyWithError("boom", panicText)},
+			log:    []string{logPanic + "boom"},
 		}},
 		{rule: "m7 r5", name: "panic", over: "HTTP", do: overHTTP(action("boom")), want: effects{
 			ran:    []string{mountOfPost, "guard boom", "Boom"},
-			page:   changesInPhaseB("", generalError(panicText)),
-			errors: changesInPhaseB("", "_general: "+panicText),
-			answer: changesInPhaseB(noAnswer, jsonReply),
-			this:   []string{changesInPhaseB("", `reply to "boom": {_general: `+panicText+"} full page")},
-			log:    []string{changesInPhaseB(logServesPanic, logPanic+"boom")},
+			page:   generalError(panicText),
+			errors: "_general: " + panicText,
+			answer: jsonReply,
+			this:   []string{`reply to "boom": {_general: ` + panicText + "} full page"},
+			log:    []string{logPanic + "boom"},
 		}},
 		{rule: "m7 r5", name: "panic", over: "form", do: asForm("boom"), want: effects{
 			ran:    []string{mountOfPost, "guard boom", "Boom"},
-			page:   changesInPhaseB("", generalError(panicText)),
-			answer: changesInPhaseB(noAnswer, "500 Content-Type=text/html; charset=utf-8"),
-			this:   []string{changesInPhaseB("", "HTML")},
-			log:    []string{changesInPhaseB(logServesPanic, logPanic+"boom")},
+			page:   generalError(panicText),
+			answer: "500 Content-Type=text/html; charset=utf-8",
+			this:   []string{"HTML"},
+			log:    []string{logPanic + "boom"},
 		}},
 		// It tells net/http to give no answer. On a WebSocket it is a panic like all
 		// others.
 		{rule: "m7 r5", name: "panic with http.ErrAbortHandler", over: "socket", before: showErrors, do: onSocket(action("abort")), want: effects{
 			ran:    []string{"guard abort", "Abort"},
-			page:   changesInPhaseB("", generalError(panicText)),
-			errors: changesInPhaseB("", "_general: "+panicText),
-			this:   []string{changesInPhaseB("closed", replyWithError("abort", panicText))},
-			log:    []string{changesInPhaseB("", logPanic+"abort")},
+			page:   generalError(panicText),
+			errors: "_general: " + panicText,
+			this:   []string{replyWithError("abort", panicText)},
+			log:    []string{logPanic + "abort"},
 		}},
 		{rule: "m7 r5", name: "panic with http.ErrAbortHandler", over: "HTTP", do: overHTTP(action("abort")), want: effects{
 			ran:    []string{mountOfPost, "guard abort", "Abort"},
@@ -1171,18 +1177,29 @@ func eachCause() []cause {
 		}},
 		// The same as an error of the store: the action worked, and no other page hears
 		// of the change.
-		{rule: "m7 r6", name: "panic of the store", over: "socket", before: showErrors, do: brokenStore(onSocket(action("sync"))), want: effects{
+		{rule: "m7 r6", name: "panic of the store", over: "socket", before: showErrors, do: brokenStore("Set", onSocket(action("sync"))), want: effects{
 			ran:  []string{"guard sync"},
-			page: changesInPhaseB("", "count=0 stored=0 synced=1 loading=false"),
-			this: []string{changesInPhaseB("closed", `reply to "sync" (n=7): synced=1 name= photo=`)},
-			log:  []string{changesInPhaseB(logServesPanic, logPanic+"SessionStore.Set")},
+			page: "count=0 stored=0 synced=1 loading=false",
+			this: []string{`reply to "sync" (n=7): synced=1 name= photo=`},
+			log:  []string{logPanic + "SessionStore.Set"},
 		}},
-		{rule: "m7 r6", name: "panic of the store", over: "HTTP", do: brokenStore(overHTTP(action("sync"))), want: effects{
+		{rule: "m7 r6", name: "panic of the store", over: "HTTP", do: brokenStore("Set", overHTTP(action("sync"))), want: effects{
 			ran:    []string{mountOfPost, "guard sync"},
-			page:   changesInPhaseB("", "count=0 stored=0 synced=1 loading=false"),
-			answer: changesInPhaseB(noAnswer, jsonReply),
-			this:   []string{changesInPhaseB("", `reply to "sync": full page`)},
-			log:    []string{changesInPhaseB(logServesPanic, logPanic+"SessionStore.Set")},
+			page:   "count=0 stored=0 synced=1 loading=false",
+			answer: jsonReply,
+			this:   []string{`reply to "sync": full page`},
+			log:    []string{logPanic + "SessionStore.Set"},
+		}},
+		// Core does not know what the store has, so nothing runs and nothing is saved.
+		{rule: "", name: "panic of the store before the action", over: "HTTP", do: brokenStore("Get", overHTTP(action("act"))), want: effects{
+			answer: "500" + noStore + plainText,
+			this:   []string{panicText},
+			log:    []string{logPanic + "SessionStore.Get"},
+		}},
+		{rule: "", name: "panic of the store before the action", over: "form", do: brokenStore("Get", asForm("act")), want: effects{
+			answer: "500" + plainText,
+			this:   []string{panicText},
+			log:    []string{logPanic + "SessionStore.Get"},
 		}},
 		// Mount of the request fails, so no rule m applies.
 		{rule: "", name: "error in Mount before the action", over: "HTTP", do: mounts("error", overHTTP(action("act"))), want: effects{
@@ -1199,15 +1216,15 @@ func eachCause() []cause {
 		}},
 		{rule: "", name: "panic in Mount before the action", over: "HTTP", do: mounts("panic", overHTTP(action("act"))), want: effects{
 			ran:    []string{mountOfPost},
-			answer: changesInPhaseB(noAnswer, "500"+noStore+plainText),
-			this:   []string{changesInPhaseB("", mountFailed)},
-			log:    []string{changesInPhaseB(logServesPanic, logPanic+"Mount")},
+			answer: "500" + noStore + plainText,
+			this:   []string{mountFailed},
+			log:    []string{logPanic + "Mount"},
 		}},
 		{rule: "", name: "panic in Mount before the action", over: "form", do: mounts("panic", asForm("act")), want: effects{
 			ran:    []string{mountOfPost},
-			answer: changesInPhaseB(noAnswer, "500"+plainText),
-			this:   []string{changesInPhaseB("", mountFailed)},
-			log:    []string{changesInPhaseB(logServesPanic, logPanic+"Mount")},
+			answer: "500" + plainText,
+			this:   []string{mountFailed},
+			log:    []string{logPanic + "Mount"},
 		}},
 
 		// The guard says no.
@@ -1248,25 +1265,25 @@ func eachCause() []cause {
 		}},
 		{rule: "m7 r3", name: "panic of the guard", over: "socket", before: showErrors, do: refused(errGuardPanics, onSocket(action("act"))), want: effects{
 			ran:    []string{"guard act"},
-			page:   changesInPhaseB("", generalError(panicText)),
-			errors: changesInPhaseB("", "_general: "+panicText),
-			this:   []string{changesInPhaseB("closed", replyWithError("act", panicText))},
-			log:    []string{changesInPhaseB(logServesPanic, logPanic+"guard")},
+			page:   generalError(panicText),
+			errors: "_general: " + panicText,
+			this:   []string{replyWithError("act", panicText)},
+			log:    []string{logPanic + "WithActionGuard"},
 		}},
 		{rule: "m7 r3", name: "panic of the guard", over: "HTTP", do: refused(errGuardPanics, overHTTP(action("act"))), want: effects{
 			ran:    []string{mountOfPost, "guard act"},
-			page:   changesInPhaseB("", generalError(panicText)),
-			errors: changesInPhaseB("", "_general: "+panicText),
-			answer: changesInPhaseB(noAnswer, jsonReply),
-			this:   []string{changesInPhaseB("", `reply to "act": {_general: `+panicText+"} full page")},
-			log:    []string{changesInPhaseB(logServesPanic, logPanic+"guard")},
+			page:   generalError(panicText),
+			errors: "_general: " + panicText,
+			answer: jsonReply,
+			this:   []string{`reply to "act": {_general: ` + panicText + "} full page"},
+			log:    []string{logPanic + "WithActionGuard"},
 		}},
 		{rule: "m7 r3", name: "panic of the guard", over: "form", do: refused(errGuardPanics, asForm("act")), want: effects{
 			ran:    []string{mountOfPost, "guard act"},
-			page:   changesInPhaseB("", generalError(panicText)),
-			answer: changesInPhaseB(noAnswer, htmlPage),
-			this:   []string{changesInPhaseB("", "HTML")},
-			log:    []string{changesInPhaseB(logServesPanic, logPanic+"guard")},
+			page:   generalError(panicText),
+			answer: htmlPage,
+			this:   []string{"HTML"},
+			log:    []string{logPanic + "WithActionGuard"},
 		}},
 		{rule: "m5 r3", name: "guard for a request with a file", over: "HTTP", do: refused(errors.New("no right"), withFile("application/json")), want: effects{
 			ran:    []string{mountOfPost, "guard upload"},
@@ -1285,15 +1302,15 @@ func eachCause() []cause {
 		}},
 		{rule: "m5 r3", name: "panic of the guard for a request with a file", over: "HTTP", do: refused(errGuardPanics, withFile("application/json")), want: effects{
 			ran:    []string{mountOfPost, "guard upload"},
-			answer: changesInPhaseB(noAnswer, "403"+noStore+plainText),
-			this:   []string{changesInPhaseB("", "Forbidden")},
-			log:    []string{changesInPhaseB(logServesPanic, logPanic+"guard")},
+			answer: "403" + noStore + plainText,
+			this:   []string{"Forbidden"},
+			log:    []string{logPanic + "WithActionGuard"},
 		}},
 		{rule: "m5 r3", name: "panic of the guard for a request with a file", over: "form", do: refused(errGuardPanics, withFile("text/html")), want: effects{
 			ran:    []string{mountOfPost, "guard upload"},
-			answer: changesInPhaseB(noAnswer, "403"+plainText),
-			this:   []string{changesInPhaseB("", "Forbidden")},
-			log:    []string{changesInPhaseB(logServesPanic, logPanic+"guard")},
+			answer: "403" + plainText,
+			this:   []string{"Forbidden"},
+			log:    []string{logPanic + "WithActionGuard"},
 		}},
 
 		// The method opens a different page.
@@ -1325,13 +1342,13 @@ func eachCause() []cause {
 		}},
 		{rule: "m7 r4", name: "panic after a redirect", over: "HTTP", do: overHTTP(action("leaveAndPanic")), want: effects{
 			ran:    []string{mountOfPost, "guard leaveAndPanic"},
-			answer: changesInPhaseB(noAnswer, "303"+noStore+nextPage),
-			log:    []string{changesInPhaseB(logServesPanic, logPanic+"leaveAndPanic")},
+			answer: "303" + noStore + nextPage,
+			log:    []string{logPanic + "leaveAndPanic"},
 		}},
 		{rule: "m7 r4", name: "panic after a redirect", over: "form", do: asForm("leaveAndPanic"), want: effects{
 			ran:    []string{mountOfPost, "guard leaveAndPanic"},
-			answer: changesInPhaseB(noAnswer, "303"+nextPage),
-			log:    []string{changesInPhaseB(logServesPanic, logPanic+"leaveAndPanic")},
+			answer: "303" + nextPage,
+			log:    []string{logPanic + "leaveAndPanic"},
 		}},
 
 		// The template cannot show the new data. The data stays, and the full page
@@ -1536,10 +1553,10 @@ func eachCause() []cause {
 		}},
 		{rule: "r5", name: "push with a panic", over: "socket", before: showErrors, do: published("boom"), want: effects{
 			ran:    []string{"Boom"},
-			page:   changesInPhaseB("", firstValues+shownErrors),
+			page:   changesInPhaseB(firstValues, firstValues+shownErrors),
 			errors: changesInPhaseB("", errorList),
-			this:   []string{changesInPhaseB("closed", "")},
-			log:    []string{changesInPhaseB(logServesPanic, logPanic+"boom")},
+			this:   nil,
+			log:    []string{logPanic + "boom"},
 		}},
 		{rule: "r6", name: "push with an error in the template", over: "socket", before: showErrors, do: published("spoilPage"), want: effects{
 			page:   "count=1 stored=1 synced=1 text=bad loading=false",
@@ -1568,14 +1585,14 @@ func eachCause() []cause {
 			page:   changesInPhaseB(firstValues+shownErrors, firstValues+shownErrors+" general="+panicText),
 			errors: changesInPhaseB(errorList, "_general: "+panicText+", "+errorList),
 			this:   []string{changesInPhaseB("push (n=5):", "push (n=5): loading=false general="+panicText)},
-			log:    []string{changesInPhaseB("WARN Async apply failed error=Async apply panicked: boom", logPanic+"Async")},
+			log:    []string{logPanic + "Async"},
 		}},
 		// The page shows the error that the method gets.
 		{rule: "r6", name: "Async work with http.ErrAbortHandler", over: "socket", before: load("abort", ""), do: nothingMore, want: effects{
-			page:  changesInPhaseB("count=0 stored=0 synced=0 text=Async work panicked: net/http: abort Handler loading=false", "count=0 stored=0 synced=0 text="+panicText+" loading=false"),
-			this:  []string{changesInPhaseB("push (n=5): text=Async work panicked: net/http: abort Handler loading=false", "push (n=5): text="+panicText+" loading=false")},
+			page:  "count=0 stored=0 synced=0 text=" + panicText + " loading=false",
+			this:  []string{"push (n=5): text=" + panicText + " loading=false"},
 			saved: []string{"stored=0 synced=0"},
-			log:   []string{changesInPhaseB("", logPanic+"Async")},
+			log:   []string{logPanic + "Async"},
 		}},
 		{rule: "r6", name: "Async result with an error in the template", over: "socket", before: loading("async", "spoil"), do: nothingMore, want: effects{
 			page:   "count=1 stored=1 synced=1 text=bad loading=false",
@@ -1642,6 +1659,13 @@ func eachCause() []cause {
 			page:   changesInPhaseB(firstValues, firstValues+shownErrors),
 			errors: changesInPhaseB("", errorList),
 			log:    []string{"WARN Dispatched action failed action=__remount__ error=photo: Mount failed"},
+		}},
+		{rule: "r5", name: "tab sync with a panic of the store", over: "socket", before: showErrors, do: brokenStore("Get", func(b *causeBrowser) { b.send("other", action("sync")) }), want: effects{
+			page:   changesInPhaseB(firstValues, firstValues+shownErrors),
+			errors: changesInPhaseB("", errorList),
+			other:  []string{`reply to "sync" (n=7): synced=1`},
+			saved:  []string{"stored=0 synced=1"},
+			log:    []string{logPanic + "SessionStore.Get"},
 		}},
 		{rule: "r6", name: "tab sync", over: "socket", before: showErrors, do: mounts("everything", func(b *causeBrowser) { b.send("other", action("sync")) }), want: effects{
 			ran:    []string{"Mount reconnect", "form schema"},

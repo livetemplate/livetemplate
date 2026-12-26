@@ -125,6 +125,7 @@ type Context struct {
 // Context share it. It has one pointer in Context for all its fields, because a
 // larger Context makes each copy larger, and each action makes about nine copies.
 type contextShared struct {
+	inRequest  bool // of HTTP, see calledInRequest
 	redirected bool
 	resets     fieldResets
 }

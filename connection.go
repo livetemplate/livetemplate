@@ -11,6 +11,7 @@ import (
 
 	"github.com/livetemplate/livetemplate/internal/send"
 	"github.com/livetemplate/livetemplate/internal/session"
+	"github.com/livetemplate/livetemplate/internal/upload"
 	"github.com/livetemplate/livetemplate/pubsub"
 )
 
@@ -69,9 +70,12 @@ func (h *liveHandler) handleWebSocket(w http.ResponseWriter, r *http.Request) {
 
 	s := &socket{h: h, r: r}
 	defer s.close()
-	if s.open(w) {
-		s.loop()
-	}
+	_ = calledInRequest("connection", func() error {
+		if s.open(w) {
+			s.loop()
+		}
+		return nil
+	})
 }
 
 // enter counts one more WebSocket for Shutdown to wait for. It returns false after
@@ -150,23 +154,8 @@ func (s *socket) close() {
 // accept finds the user and the session group of the request, and refuses the
 // request if there is no space for one more connection.
 func (s *socket) accept(w http.ResponseWriter) bool {
-	// Authenticate user and get session group
-	var err error
-	s.userID, err = s.h.config.Authenticator.Identify(s.r)
-	if err != nil {
-		slog.Error("Authentication failed",
-			slog.String("component", "live_handler"),
-			slog.Any("error", err))
-		s.h.writeUnauthorized(w)
-		return false
-	}
-
-	s.groupID, err = s.h.config.Authenticator.GetSessionGroup(s.r, s.userID)
-	if err != nil {
-		slog.Error("Failed to get session group",
-			slog.String("component", "live_handler"),
-			slog.Any("error", err))
-		http.Error(w, "Internal server error", http.StatusInternalServerError)
+	var ok bool
+	if s.userID, s.groupID, ok = s.h.identify(w, s.r); !ok {
 		return false
 	}
 
@@ -197,7 +186,15 @@ func (s *socket) upgrade(w http.ResponseWriter) bool {
 	if cookies := w.Header().Values("Set-Cookie"); len(cookies) > 0 {
 		handshake = http.Header{"Set-Cookie": cookies}
 	}
-	conn, err := s.h.config.Upgrader.Upgrade(w, s.r, handshake)
+	var conn WSConn
+	err := calledInRequest("WSUpgrader", func() (err error) {
+		conn, err = s.h.config.Upgrader.Upgrade(w, s.r, handshake)
+		return err
+	})
+	if isPanic(err) {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return false
+	}
 	if err != nil {
 		attrs := []any{
 			slog.String("component", "live_handler"),
@@ -257,14 +254,20 @@ func (s *socket) loadState() (typedState interface{}, isReconnect, ok bool) {
 	// Get or create state for this session group.
 	// If persist fields exist, try to restore them from SessionStore.
 	// Otherwise, always start with a fresh clone (ephemeral).
-	if restored, ok := s.h.restorePersistedState(s.r.Context(), s.groupID); ok {
+	restored, ok, err := s.h.restorePersistedState(s.r.Context(), s.groupID)
+	if err != nil { // a fresh page would write its empty fields over the stored ones
+		return nil, false, false
+	}
+	if ok {
 		return restored, true, true
 	}
-	typedState, err := s.h.cloneStateTyped()
+	typedState, err = s.h.cloneStateTyped()
 	if err != nil {
-		slog.Error("Failed to clone state",
-			slog.String("component", "live_handler"),
-			slog.Any("error", err))
+		if !isPanic(err) {
+			slog.Error("Failed to clone state",
+				slog.String("component", "live_handler"),
+				slog.Any("error", err))
+		}
 		return nil, false, false
 	}
 	if s.h.persistable == nil {
@@ -351,14 +354,16 @@ func (s *socket) subscribe() {
 	// The broadcaster counts the connections of each channel, so each successful
 	// subscribe has one unsubscribe.
 	if gas, ok := s.h.config.PubSubBroadcaster.(pubsub.GroupActionSubscriber); ok {
-		if err := gas.SubscribeToGroupAction(s.groupID); err != nil {
+		if err := called(pubSubCall, func() error { return gas.SubscribeToGroupAction(s.groupID) }); isPanic(err) {
+			// It is in the log.
+		} else if err != nil {
 			slog.Error("Failed to subscribe to group action channel",
 				slog.String("component", "live_handler"),
 				slog.String("group_id", s.groupID),
 				slog.Any("error", err))
 		} else {
 			s.atClose(func() {
-				if err := gas.UnsubscribeFromGroupAction(s.groupID); err != nil {
+				if err := called(pubSubCall, func() error { return gas.UnsubscribeFromGroupAction(s.groupID) }); err != nil && !isPanic(err) {
 					slog.Warn("Failed to unsubscribe from group action channel",
 						slog.String("component", "live_handler"),
 						slog.String("group_id", s.groupID),
@@ -368,14 +373,16 @@ func (s *socket) subscribe() {
 		}
 	}
 	if ds, ok := s.h.config.PubSubBroadcaster.(pubsub.DynamicSubscriber); ok && s.userID != "" {
-		if err := ds.SubscribeToServerAction(s.userID); err != nil {
+		if err := called(pubSubCall, func() error { return ds.SubscribeToServerAction(s.userID) }); isPanic(err) {
+			// It is in the log.
+		} else if err != nil {
 			slog.Error("Failed to subscribe to server action channel",
 				slog.String("component", "live_handler"),
 				slog.String("user_id", s.userID),
 				slog.Any("error", err))
 		} else {
 			s.atClose(func() {
-				if err := ds.UnsubscribeFromServerAction(s.userID); err != nil {
+				if err := called(pubSubCall, func() error { return ds.UnsubscribeFromServerAction(s.userID) }); err != nil && !isPanic(err) {
 					slog.Warn("Failed to unsubscribe from server action channel",
 						slog.String("component", "live_handler"),
 						slog.String("user_id", s.userID),
@@ -413,9 +420,11 @@ func (s *socket) mount() (*Context, bool) {
 		var tfe *TopicForbiddenError
 		if !errors.As(err, &tfe) {
 			s.h.metrics.ErrorEncountered()
-			slog.Error("Mount failed",
-				slog.String("component", "live_handler"),
-				slog.Any("error", err))
+			if !isPanic(err) {
+				slog.Error("Mount failed",
+					slog.String("component", "live_handler"),
+					slog.Any("error", err))
+			}
 			return nil, false
 		}
 		// ACL-denied ctx.Subscribe in WS-connect Mount: expected access-control
@@ -429,11 +438,13 @@ func (s *socket) mount() (*Context, bool) {
 		// rollback, consistent with Go error-handling conventions — callers
 		// who need a clean rollback must not mutate before a may-deny Subscribe).
 		s.h.sendTopicForbiddenEnvelope(s.connection, tfe.Topic)
-		slog.Warn("Mount Subscribe denied by topic ACL; surfaced to client, connection kept open",
-			slog.String("component", "live_handler"),
-			slog.String("event", "topic_acl_denied_keep_open"),
-			slog.String("topic", tfe.Topic),
-			slog.Any("error", err))
+		if !isPanic(err) {
+			slog.Warn("Mount Subscribe denied by topic ACL; surfaced to client, connection kept open",
+				slog.String("component", "live_handler"),
+				slog.String("event", "topic_acl_denied_keep_open"),
+				slog.String("topic", tfe.Topic),
+				slog.Any("error", err))
+		}
 	}
 	s.connSt.state = newState
 	s.h.persistState(ctx, s.groupID, s.connSt.state)
@@ -441,9 +452,11 @@ func (s *socket) mount() (*Context, bool) {
 	// Call OnConnect lifecycle method
 	newState, err = callOnConnect(s.h.config.Controller, s.connSt.state, lifecycleCtx)
 	if err != nil {
-		slog.Warn("OnConnect failed",
-			slog.String("component", "live_handler"),
-			slog.Any("error", err))
+		if !isPanic(err) {
+			slog.Warn("OnConnect failed",
+				slog.String("component", "live_handler"),
+				slog.Any("error", err))
+		}
 		// Continue anyway - OnConnect errors are non-fatal
 	} else {
 		s.connSt.state = newState
@@ -646,18 +659,45 @@ func (s *socket) loop() {
 			if s.limit != nil {
 				s.limit.came(m)
 			}
-			if !s.message(m.data) {
+			goOn := true
+			if s.survives(func() { goOn = s.message(m.data) }) {
+				s.refuse(m.data, errPanicked.Error())
+			}
+			if !goOn {
 				return
 			}
 
 		case req := <-s.connection.DispatchChan:
-			if req.Kind == session.KindAsyncCompletion {
-				s.h.handleAsyncCompletion(s.connSt, s.connection, req)
-				continue
-			}
-			s.h.handleDispatchedAction(s.connSt, s.connection, req, s.userID, s.r)
+			s.survives(func() {
+				if req.Kind == session.KindAsyncCompletion {
+					s.h.handleAsyncCompletion(s.connSt, s.connection, req)
+					return
+				}
+				s.h.handleDispatchedAction(s.connSt, s.connection, req, s.userID, s.r)
+			})
 		}
 	}
+}
+
+// survives runs one message, and keeps the connection after a fault of core. Core then
+// does not know what the browser shows, so the next update has the full page. It reports
+// whether there was a fault.
+func (s *socket) survives(run func()) bool {
+	err := called("message", func() error { run(); return nil })
+	if err != nil {
+		s.page.forget()
+	}
+	return err != nil
+}
+
+// refuse answers a message that core does not run, and leaves the page as it is.
+func (s *socket) refuse(data []byte, reason string) {
+	if response := upload.RefuseUploadStart(data, reason); response != nil {
+		_ = replyUploadStart(s.connection, response)
+		return
+	}
+	action, n := send.ReadActionHead(data)
+	_ = writeRefusal(s.connection, action, "_general", reason, n, nil)
 }
 
 // stackReserve keeps the stack of a waiting loop at 8 KB. The garbage collector
@@ -711,6 +751,9 @@ func (s *socket) message(data []byte) bool {
 
 	// Check if this is an upload-related action
 	uploadHandled, err := s.h.handleUploadAction(s.r.Context(), data, msg, s.connSt, s.uploadRegistry, s.connection)
+	if isPanic(err) {
+		return true
+	}
 	if err != nil {
 		slog.Warn("Upload action error",
 			slog.String("component", "live_handler"),

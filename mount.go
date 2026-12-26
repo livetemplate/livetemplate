@@ -548,8 +548,9 @@ func (h *liveHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		h.handleWebSocket(w, r)
-	} else {
-		h.handleHTTP(w, r)
+	} else if err := calledInRequest("request", func() error { h.handleHTTP(w, r); return nil }); err != nil {
+		// A fault of core. The body goes out in one piece at the end, so it is still missing.
+		http.Error(w, err.Error(), http.StatusInternalServerError)
 	}
 }
 
@@ -609,7 +610,11 @@ func (h *liveHandler) notFound(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	nw := &notFoundWriter{ResponseWriter: w}
-	h.notFoundHandler.ServeHTTP(nw, r)
+	err := calledInRequest("WithNotFoundHandler", func() error { h.notFoundHandler.ServeHTTP(nw, r); return nil })
+	if err != nil && !nw.wrote {
+		http.NotFound(w, r)
+		return
+	}
 	nw.WriteHeader(http.StatusNotFound) // a handler that wrote nothing
 }
 
@@ -689,6 +694,7 @@ type pendingMessages struct {
 // withHTTP gives ctx the HTTP request and response of an action, and the
 // template's TrustForwardedHeaders setting that SignIn reads.
 func (h *liveHandler) withHTTP(ctx *Context, w http.ResponseWriter, r *http.Request) *Context {
+	ctx.shared.inRequest = true
 	return ctx.WithHTTP(w, r).withTrustForwardedHeaders(h.config.Template.config.TrustForwardedHeaders)
 }
 
@@ -776,31 +782,13 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 	// A state-changing request must pass the WebSocket's origin check, before
 	// any session or Mount work: otherwise a page on another origin could
 	// dispatch actions over plain HTTP that it can't over the socket.
-	if r.Method != http.MethodGet && h.config.OriginCheck != nil && !h.config.OriginCheck(r) {
-		slog.Warn("HTTP action origin rejected",
-			slog.String("component", "live_handler"),
-			slog.String("origin", r.Header.Get("Origin")),
-			slog.String("method", r.Method))
+	if r.Method != http.MethodGet && !h.originAllowed(r) {
 		http.Error(w, "Forbidden: request origin not allowed", http.StatusForbidden)
 		return
 	}
 
-	// Authenticate user and get session group
-	userID, err := h.config.Authenticator.Identify(r)
-	if err != nil {
-		slog.Error("HTTP authentication failed",
-			slog.String("component", "live_handler"),
-			slog.Any("error", err))
-		h.writeUnauthorized(w)
-		return
-	}
-
-	groupID, err := h.config.Authenticator.GetSessionGroup(r, userID)
-	if err != nil {
-		slog.Error("Failed to get session group for HTTP",
-			slog.String("component", "live_handler"),
-			slog.Any("error", err))
-		http.Error(w, "Internal server error", http.StatusInternalServerError)
+	userID, groupID, ok := h.identify(w, r)
+	if !ok {
 		return
 	}
 
@@ -818,6 +806,7 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	isNewSession := false
 	var typedState interface{}
+	var err error
 
 	// Detect URL path change on GET requests to reset stale cached state
 	// (e.g., page-mode navigation from /posts/alpha to /posts/beta).
@@ -849,9 +838,11 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 		// Path changed — use fresh state for the new URL (persist fields reset).
 		typedState, err = h.cloneStateTyped()
 		if err != nil {
-			slog.Error("Failed to clone per-request state",
-				slog.String("component", "live_handler"),
-				slog.Any("error", err))
+			if !isPanic(err) {
+				slog.Error("Failed to clone per-request state",
+					slog.String("component", "live_handler"),
+					slog.Any("error", err))
+			}
 			http.Error(w, "Internal server error", http.StatusInternalServerError)
 			return
 		}
@@ -860,7 +851,11 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 			slog.String("component", "live_handler"),
 			slog.String("group_id", groupID),
 			slog.String("path", currentPath))
-	} else if restored, ok := h.restorePersistedState(ctx, groupID); ok {
+	} else if restored, ok, err := h.restorePersistedState(ctx, groupID); err != nil {
+		// A fresh page would write its empty fields over the stored ones.
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	} else if ok {
 		typedState = restored
 		slog.Debug("Using existing session group",
 			slog.String("component", "live_handler"),
@@ -869,9 +864,11 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 		// No stored state or no persist fields — start fresh
 		typedState, err = h.cloneStateTyped()
 		if err != nil {
-			slog.Error("Failed to clone state",
-				slog.String("component", "live_handler"),
-				slog.Any("error", err))
+			if !isPanic(err) {
+				slog.Error("Failed to clone state",
+					slog.String("component", "live_handler"),
+					slog.Any("error", err))
+			}
 			http.Error(w, "Internal server error", http.StatusInternalServerError)
 			return
 		}
@@ -899,6 +896,7 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	connectReq := withoutBody(r)
 	lifecycleCtx := NewContext(ctx, "", queryData).withConnectRequest(connectReq)
+	lifecycleCtx.shared.inRequest = true
 	lifecycleCtx = lifecycleCtx.WithUserID(userID)
 	lifecycleCtx = lifecycleCtx.WithGroupID(groupID)
 	lifecycleCtx = lifecycleCtx.WithTopicSubscriber(h.topicSubscriberFor(nil, r))
@@ -945,6 +943,8 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 			notFound := isHTTPGet && errors.Is(err, ErrNotFound)
 			if !notFound {
 				h.metrics.ErrorEncountered()
+			}
+			if !notFound && !isPanic(err) {
 				slog.Error("Mount failed",
 					slog.String("component", "live_handler"),
 					slog.Any("error", err))
@@ -1001,7 +1001,7 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 
 		// Browser: return initial HTML page
-		writePage(w, h.config.Template, connSt.state, connSt.getMessages(), nil)
+		writePage(w, http.StatusOK, h.config.Template, connSt.state, connSt.getMessages(), nil)
 		return
 	}
 
@@ -1043,10 +1043,12 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		} else if err := h.keepDirect(ctx, groupID, response, uploadRegistry); err != nil {
-			slog.Error(directStoreFailed,
-				slog.String("component", "upload_handler"),
-				slog.String("upload_name", response.UploadName),
-				slog.Any("error", err))
+			if !isPanic(err) {
+				slog.Error(directStoreFailed,
+					slog.String("component", "upload_handler"),
+					slog.String("upload_name", response.UploadName),
+					slog.Any("error", err))
+			}
 			for i := range response.Entries {
 				if e := &response.Entries[i]; e.External != nil {
 					e.Valid, e.External, e.Error = false, nil, cannotTakeUpload
@@ -1368,7 +1370,11 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 		if connSt.hasErrors() {
 			// Validation errors: re-render page with errors inline (no redirect)
 			messages := connSt.getMessages()
-			if !writePage(w, h.config.Template, connSt.state, messages, uploadRegistry) {
+			status := http.StatusOK
+			if isPanic(actionErr) && refused == nil {
+				status = http.StatusInternalServerError
+			}
+			if !writePage(w, status, h.config.Template, connSt.state, messages, uploadRegistry) {
 				return
 			}
 			// The browser now shows this page, and not the last update.
@@ -1410,12 +1416,62 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	entry.page.uploads = uploadRegistry
 
-	arrived := writeUpdate(w, entry.page, connSt, send.Cause{Reply: connSt.reply(msg.Action), Reset: actionCtx.fieldResets().take()}, tr)
-	// The browser does not show what this page keeps. net/http takes a small
-	// answer without an error also when the browser is gone, so ask the context.
-	if !arrived || r.Context().Err() != nil {
-		entry.stale.Store(true)
+	// The browser does not show what this page keeps, also after a panic. net/http takes a
+	// small answer without an error also when the browser is gone, so ask the context.
+	arrived := false
+	defer func() {
+		if !arrived || r.Context().Err() != nil {
+			entry.stale.Store(true)
+		}
+	}()
+	arrived = writeUpdate(w, entry.page, connSt, send.Cause{Reply: connSt.reply(msg.Action), Reset: actionCtx.fieldResets().take()}, tr)
+}
+
+// identify finds the user and the session group of a request, or answers the request
+// and returns false.
+func (h *liveHandler) identify(w http.ResponseWriter, r *http.Request) (userID, groupID string, ok bool) {
+	auth := h.config.Authenticator
+	if err := calledInRequest("Authenticator.Identify", func() (err error) {
+		userID, err = auth.Identify(r)
+		return err
+	}); err != nil {
+		if !isPanic(err) {
+			slog.Error("Authentication failed",
+				slog.String("component", "live_handler"),
+				slog.Any("error", err))
+		}
+		h.writeUnauthorized(w)
+		return "", "", false
 	}
+	if err := calledInRequest("Authenticator.GetSessionGroup", func() (err error) {
+		groupID, err = auth.GetSessionGroup(r, userID)
+		return err
+	}); err != nil {
+		if !isPanic(err) {
+			slog.Error("Failed to get session group",
+				slog.String("component", "live_handler"),
+				slog.Any("error", err))
+		}
+		http.Error(w, "Internal server error", http.StatusInternalServerError)
+		return "", "", false
+	}
+	return userID, groupID, true
+}
+
+// originAllowed is false after a panic of the check.
+func (h *liveHandler) originAllowed(r *http.Request) bool {
+	if h.config.OriginCheck == nil {
+		return true
+	}
+	var allowed bool
+	err := calledInRequest("CheckOrigin", func() error { allowed = h.config.OriginCheck(r); return nil })
+	if err == nil && !allowed {
+		slog.Warn("HTTP action origin rejected",
+			slog.String("component", "live_handler"),
+			slog.String("origin", r.Header.Get("Origin")),
+			slog.String("method", r.Method))
+	}
+	return allowed
 }
 
 func isTooLarge(err error) bool {
@@ -1449,13 +1505,14 @@ func (h *liveHandler) dropHTTPPage(groupID string) {
 
 // writePage answers a request with the full page, or with an error if the page has
 // one. A browser that is gone is no error of the page.
-func writePage(w http.ResponseWriter, tmpl *Template, state any, messages map[string]string, uploads uploadRegistry) bool {
+func writePage(w http.ResponseWriter, status int, tmpl *Template, state any, messages map[string]string, uploads uploadRegistry) bool {
 	var page bytes.Buffer
 	if err := tmpl.execute(&page, state, messages, uploads); err != nil {
 		renderFailed(w, err)
 		return false
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(status)
 	if _, err := w.Write(page.Bytes()); err != nil {
 		slog.Warn("Failed to write the page",
 			slog.String("component", "live_handler"),
@@ -1537,7 +1594,11 @@ func (h *liveHandler) cloneStateTyped() (interface{}, error) {
 	}
 
 	// Serialize the initial state
-	data, err := h.config.State.MarshalBinary()
+	var data []byte
+	err := called("MarshalBinary", func() (err error) {
+		data, err = h.config.State.MarshalBinary()
+		return err
+	})
 	if err != nil {
 		return nil, fmt.Errorf("failed to serialize initial state: %w", err)
 	}
@@ -1553,7 +1614,7 @@ func (h *liveHandler) cloneStateTyped() (interface{}, error) {
 	newStatePtr := reflect.New(innerType)
 
 	// Deserialize into it (JSON since that's what jsonState uses)
-	if err := jsonutil.API.Unmarshal(data, newStatePtr.Interface()); err != nil {
+	if err := called("UnmarshalJSON", func() error { return jsonutil.API.Unmarshal(data, newStatePtr.Interface()) }); err != nil {
 		return nil, fmt.Errorf("failed to deserialize state: %w", err)
 	}
 
@@ -1574,14 +1635,25 @@ func (h *liveHandler) storePersistFields(ctx context.Context, groupID string, da
 	if data == nil {
 		return false
 	}
-	if err := h.config.SessionStore.Set(ctx, groupID, data); err != nil {
+	err := h.storeSet(ctx, groupID, data)
+	if err != nil && !isPanic(err) {
 		slog.Error("Failed to store persist fields",
 			slog.String("component", "live_handler"),
 			slog.String("group_id", groupID),
 			slog.Any("error", err))
-		return false
 	}
-	return true
+	return err == nil
+}
+
+func (h *liveHandler) storeSet(ctx context.Context, key string, value any) error {
+	return called("SessionStore.Set", func() error { return h.config.SessionStore.Set(ctx, key, value) })
+}
+
+// storeGet returns nil without an error if the store has nothing. After a panic, nobody
+// knows if it has something.
+func (h *liveHandler) storeGet(ctx context.Context, key string) (value any, err error) {
+	err = called("SessionStore.Get", func() error { value = h.config.SessionStore.Get(ctx, key); return nil })
+	return value, err
 }
 
 // persistedFields returns the persist-tagged fields of state as the
@@ -1591,12 +1663,17 @@ func (h *liveHandler) persistedFields(groupID string, state interface{}) (all, s
 	if h.persistable == nil {
 		return nil, nil
 	}
-	all, synced, err := h.persistable.ExtractPersistFields(state)
+	err := called("MarshalJSON", func() (err error) {
+		all, synced, err = h.persistable.ExtractPersistFields(state)
+		return err
+	})
 	if err != nil {
-		slog.Error("Failed to extract persist fields",
-			slog.String("component", "live_handler"),
-			slog.String("group_id", groupID),
-			slog.Any("error", err))
+		if !isPanic(err) {
+			slog.Error("Failed to extract persist fields",
+				slog.String("component", "live_handler"),
+				slog.String("group_id", groupID),
+				slog.Any("error", err))
+		}
 		return nil, nil
 	}
 	return all, synced
@@ -1651,7 +1728,9 @@ func (ts tabSync) persist(ctx context.Context) {
 
 	enqueueSync(h.registry.GetByGroupExcept(groupID, ts.origin), ts.path)
 	if gab, ok := h.config.PubSubBroadcaster.(pubsub.GroupActionBroadcaster); ok {
-		if err := gab.PublishGroupAction(groupID, actionSync, map[string]interface{}{syncPathKey: ts.path}); err != nil {
+		if err := called(pubSubCall, func() error {
+			return gab.PublishGroupAction(groupID, actionSync, map[string]interface{}{syncPathKey: ts.path})
+		}); err != nil && !isPanic(err) {
 			slog.Warn("Failed to publish tab sync to PubSub",
 				slog.String("component", "live_handler"),
 				slog.String("group_id", groupID),
@@ -1689,19 +1768,28 @@ func (h *liveHandler) syncFromStore(connSt *connState) bool {
 	if h.persistable == nil {
 		return false
 	}
-	data := h.storedPersistFields(context.Background(), connSt.groupID)
+	data, err := h.storedPersistFields(context.Background(), connSt.groupID)
+	if err != nil {
+		return false
+	}
 	if data == nil {
 		slog.Warn("Tab sync found no stored persist fields; instances that share a broadcaster must share a SessionStore",
 			slog.String("component", "live_handler"),
 			slog.String("group_id", connSt.groupID))
 		return false
 	}
-	merged, err := h.persistable.MergeSyncFields(connSt.state, data)
+	var merged any
+	err = called("UnmarshalJSON", func() (err error) {
+		merged, err = h.persistable.MergeSyncFields(connSt.state, data)
+		return err
+	})
 	if err != nil {
-		slog.Error("Failed to merge sync fields",
-			slog.String("component", "live_handler"),
-			slog.String("group_id", connSt.groupID),
-			slog.Any("error", err))
+		if !isPanic(err) {
+			slog.Error("Failed to merge sync fields",
+				slog.String("component", "live_handler"),
+				slog.String("group_id", connSt.groupID),
+				slog.Any("error", err))
+		}
 		return false
 	}
 	connSt.state = merged
@@ -1710,10 +1798,10 @@ func (h *liveHandler) syncFromStore(connSt *connState) bool {
 
 // storedPersistFields returns the persist fields the SessionStore holds for
 // groupID, or nil if it holds none.
-func (h *liveHandler) storedPersistFields(ctx context.Context, groupID string) []byte {
-	stored := h.config.SessionStore.Get(ctx, groupID)
+func (h *liveHandler) storedPersistFields(ctx context.Context, groupID string) ([]byte, error) {
+	stored, err := h.storeGet(ctx, groupID)
 	if stored == nil {
-		return nil
+		return nil, err
 	}
 	// stored can be []byte (from MemorySessionStore or RedisSessionStore)
 	data, ok := stored.([]byte)
@@ -1722,30 +1810,37 @@ func (h *liveHandler) storedPersistFields(ctx context.Context, groupID string) [
 			slog.String("component", "live_handler"),
 			slog.String("group_id", groupID),
 			slog.String("type", fmt.Sprintf("%T", stored)))
-		return nil
+		return nil, nil
 	}
-	return data
+	return data, nil
 }
 
 // restorePersistedState creates a state with persist fields restored from SessionStore.
-// Returns nil if no stored state exists or no persist fields are configured.
-func (h *liveHandler) restorePersistedState(ctx context.Context, groupID string) (interface{}, bool) {
+// Returns nil if no stored state exists or no persist fields are configured. After a
+// panic it returns an error: there can be a stored state, and nothing may replace it.
+func (h *liveHandler) restorePersistedState(ctx context.Context, groupID string) (state interface{}, ok bool, err error) {
 	if h.persistable == nil {
-		return nil, false
+		return nil, false, nil
 	}
-	data := h.storedPersistFields(ctx, groupID)
+	data, err := h.storedPersistFields(ctx, groupID)
 	if data == nil {
-		return nil, false
+		return nil, false, err
 	}
-	state, err := h.persistable.InjectPersistFields(data)
+	err = called("UnmarshalJSON", func() (err error) {
+		state, err = h.persistable.InjectPersistFields(data)
+		return err
+	})
+	if isPanic(err) {
+		return nil, false, err
+	}
 	if err != nil {
 		slog.Error("Failed to inject persist fields",
 			slog.String("component", "live_handler"),
 			slog.String("group_id", groupID),
 			slog.Any("error", err))
-		return nil, false
+		return nil, false, nil
 	}
-	return state, true
+	return state, true, nil
 }
 
 // processTopicPublishes drains pending ctx.Publish requests to topic
@@ -1782,7 +1877,7 @@ func (h *liveHandler) dispatchToTopic(topic string, excludeConn *session.Connect
 	// drops same-instance messages (InstanceID filter) so local connections are
 	// not double-dispatched.
 	if tab, ok := h.config.PubSubBroadcaster.(pubsub.TopicActionBroadcaster); ok {
-		if err := tab.PublishToTopic(topic, action, data); err != nil {
+		if err := called(pubSubCall, func() error { return tab.PublishToTopic(topic, action, data) }); err != nil && !isPanic(err) {
 			slog.Warn("Failed to publish topic action to PubSub",
 				slog.String("component", "live_handler"),
 				slog.String("topic", topic),
@@ -1810,15 +1905,6 @@ func enqueueTopicAction(conn *session.Connection, req *session.DispatchRequest) 
 	conn.EnqueueDispatch(req)
 }
 
-func resolveUpload(resolve UploadResolver, name string, declared uploadtypes.UploadConfig) (c uploadtypes.UploadConfig, err error) {
-	defer func() {
-		if r := recover(); r != nil {
-			err = fmt.Errorf("panicked: %v", r)
-		}
-	}()
-	return resolve(name, declared), nil
-}
-
 // requestUploadConfig returns the configuration the request's upload
 // registry resolved when it was created, so every part of one request is
 // checked against the same limits even if the resolver's answer changes.
@@ -1837,7 +1923,11 @@ func (h *liveHandler) uploadConfig(name string) (uploadtypes.UploadConfig, bool)
 	if !ok || h.config.uploadResolver == nil {
 		return declared, ok
 	}
-	c, err := resolveUpload(h.config.uploadResolver, name, declared)
+	var c uploadtypes.UploadConfig
+	err := called("UploadResolver", func() error { c = h.config.uploadResolver(name, declared); return nil })
+	if isPanic(err) {
+		return declared, true
+	}
 	if err == nil && (c.MaxFileSize < 0 || c.MaxEntries < 0 || c.ChunkSize < 0) {
 		// A negative MaxFileSize would mean no limit: fail closed instead.
 		err = fmt.Errorf("negative limit (MaxFileSize %d, MaxEntries %d, ChunkSize %d)", c.MaxFileSize, c.MaxEntries, c.ChunkSize)
@@ -1891,7 +1981,9 @@ func (h *liveHandler) Close(topic, reason string) error {
 		closeByServer(conn, reason)
 	}
 	if tab, ok := h.config.PubSubBroadcaster.(pubsub.TopicActionBroadcaster); ok {
-		if err := tab.PublishToTopic(topic, actionClose, map[string]interface{}{"reason": reason}); err != nil {
+		if err := called(pubSubCall, func() error {
+			return tab.PublishToTopic(topic, actionClose, map[string]interface{}{"reason": reason})
+		}); err != nil {
 			return fmt.Errorf("livetemplate: Close reached local connections but not other instances: %w", err)
 		}
 	}
@@ -2045,7 +2137,7 @@ func (h *liveHandler) handleDispatchedAction(connSt *connState, connection *sess
 		newState, err = h.dispatch(connSt.state, ctx)
 	}
 	if err != nil {
-		if !errors.Is(err, ErrMethodNotFound) {
+		if !errors.Is(err, ErrMethodNotFound) && !isPanic(err) {
 			slog.Warn("Dispatched action failed",
 				slog.String("component", "live_handler"),
 				slog.String("action", req.Action),
@@ -2110,15 +2202,10 @@ func spawnAsyncWork(connection *session.Connection, cont asyncContinuation, answ
 		defer cancel()
 
 		var result any
-		var err error
-		func() {
-			defer func() {
-				if r := recover(); r != nil {
-					err = fmt.Errorf("Async work panicked: %v", r)
-				}
-			}()
+		err := called("Async", func() (err error) {
 			result, err = cont.work(ctx)
-		}()
+			return err
+		})
 
 		// Skip apply if the connection closed during work.
 		select {
@@ -2151,16 +2238,11 @@ func (h *liveHandler) handleAsyncCompletion(connSt *connState, connection *sessi
 		what = "Stream"
 	}
 	var newState any
-	var applyErr error
 	ts := h.beginTabSync(connSt, connectPath(connection), connection)
-	func() {
-		defer func() {
-			if r := recover(); r != nil {
-				applyErr = fmt.Errorf("%s apply panicked: %v", what, r)
-			}
-		}()
-		newState, applyErr = req.Async.Apply(connSt.state, req.Async.Result, req.Async.Err)
-	}()
+	applyErr := called(what, func() (err error) {
+		newState, err = req.Async.Apply(connSt.state, req.Async.Result, req.Async.Err)
+		return err
+	})
 	if errors.Is(applyErr, errStreamSuperseded) {
 		return
 	}
@@ -2173,10 +2255,12 @@ func (h *liveHandler) handleAsyncCompletion(connSt *connState, connection *sessi
 	}
 
 	if applyErr != nil {
-		slog.Warn(what+" apply failed",
-			slog.String("component", "live_handler"),
-			slog.String("group_id", connSt.groupID),
-			slog.Any("error", applyErr))
+		if !isPanic(applyErr) {
+			slog.Warn(what+" apply failed",
+				slog.String("component", "live_handler"),
+				slog.String("group_id", connSt.groupID),
+				slog.Any("error", applyErr))
+		}
 	} else {
 		connSt.state = newState
 		connection.State = connSt.state
@@ -2237,8 +2321,12 @@ func (h *liveHandler) sweepStaleHTTPPages() {
 			return true
 		})
 	} else {
+		var stored []string
+		if called("SessionStore.List", func() error { stored = h.config.SessionStore.List(context.Background()); return nil }) != nil {
+			return // each session can still be there
+		}
 		activeSessions := make(map[string]struct{})
-		for _, groupID := range h.config.SessionStore.List(context.Background()) {
+		for _, groupID := range stored {
 			activeSessions[groupID] = struct{}{}
 		}
 
@@ -2282,7 +2370,7 @@ func (h *liveHandler) guardAction(ctx *Context) error {
 	if h.actionGuard == nil {
 		return nil
 	}
-	if err := h.actionGuard(ctx); err != nil {
+	if err := ctx.called("WithActionGuard", func() error { return h.actionGuard(ctx) }); err != nil {
 		return &actionRefusedError{err: err}
 	}
 	return nil
@@ -2312,7 +2400,11 @@ func (h *liveHandler) dispatchFromClient(state interface{}, ctx *Context) (inter
 // dispatch runs an action through DispatchWithState and records it.
 func (h *liveHandler) dispatch(state interface{}, ctx *Context) (interface{}, error) {
 	start := h.metrics.Now()
-	newState, err := DispatchWithState(h.config.Controller, state, ctx)
+	var newState interface{}
+	err := ctx.called(ctx.Action(), func() (err error) {
+		newState, err = DispatchWithState(h.config.Controller, state, ctx)
+		return err
+	})
 	if m := findFieldErrorMap(err); len(m) > 0 {
 		slog.Debug("action error became field errors",
 			slog.String("component", "live_handler"),
@@ -2347,7 +2439,10 @@ func (h *liveHandler) recordAction(start time.Time, err error) {
 // authenticator implements ChallengeAuthenticator (e.g., BasicAuthenticator).
 func (h *liveHandler) writeUnauthorized(w http.ResponseWriter) {
 	if ca, ok := h.config.Authenticator.(ChallengeAuthenticator); ok {
-		w.Header().Set("WWW-Authenticate", ca.WWWAuthenticate())
+		_ = calledInRequest("Authenticator.WWWAuthenticate", func() error {
+			w.Header().Set("WWW-Authenticate", ca.WWWAuthenticate())
+			return nil
+		})
 	}
 	http.Error(w, "Unauthorized", http.StatusUnauthorized)
 }
@@ -2695,7 +2790,7 @@ func (h *liveHandler) streamProxiedPart(part *multipart.Part, uploadRegistry upl
 		entry:      entry,
 	}
 
-	if err := streamer.OnUpload(up, ctx); err != nil {
+	if err := ctx.called("OnUpload", func() error { return streamer.OnUpload(up, ctx) }); err != nil {
 		// Preserve an app-targeted error (it may name a different field); surface
 		// everything else — including ErrUploadTooLarge and opaque backend errors
 		// — on this upload's field rather than as a general banner.
@@ -2798,11 +2893,13 @@ func (h *liveHandler) reconstructHTTPUploadComplete(ctx context.Context, body []
 		}
 	}
 	if len(unknown) > 0 {
-		slog.Warn("Refused the address of a direct upload: this session did not get it for this file and field, or it is too old. Several servers must share one SessionStore",
-			slog.String("component", "upload_handler"),
-			slog.String("upload_name", msg.UploadName),
-			slog.Int("files", len(unknown)),
-			slog.Any("store_error", storeErr))
+		if !isPanic(storeErr) {
+			slog.Warn("Refused the address of a direct upload: this session did not get it for this file and field, or it is too old. Several servers must share one SessionStore",
+				slog.String("component", "upload_handler"),
+				slog.String("upload_name", msg.UploadName),
+				slog.Int("files", len(unknown)),
+				slog.Any("store_error", storeErr))
+		}
 		id, err := upload.GenerateEntryID()
 		if err != nil {
 			return msg.UploadName, fieldErrs, err
@@ -2925,7 +3022,7 @@ func (h *liveHandler) handleUploadStart(ctx context.Context, rawData []byte, sta
 	}
 	// This connection knows the address. But the client uses HTTP for the end of the
 	// upload if the connection is gone then.
-	if err := h.keepDirect(ctx, connection.GroupID, response, uploadRegistry); err != nil {
+	if err := h.keepDirect(ctx, connection.GroupID, response, uploadRegistry); err != nil && !isPanic(err) {
 		slog.Warn(directStoreFailed,
 			slog.String("component", "upload_handler"),
 			slog.String("upload_name", response.UploadName),
@@ -3102,7 +3199,14 @@ func presign(u *upload.Upload, entry *uploadtypes.UploadEntry) (*upload.External
 	if u.Config.External == nil {
 		return nil, errors.New("direct upload mode requires an External presigner")
 	}
-	meta, err := u.Config.External.Presign(entry)
+	var meta uploadtypes.UploadMeta
+	err := called("Presigner", func() (err error) {
+		meta, err = u.Config.External.Presign(entry)
+		return err
+	})
+	if isPanic(err) {
+		return nil, err
+	}
 	if err != nil {
 		if text := fieldErrorText(err); text != "" {
 			return nil, errors.New(text)
@@ -3460,10 +3564,12 @@ func (h *liveHandler) handleUploadComplete(ctx context.Context, rawData []byte, 
 		own.ended()
 		reset = actionCtx.fieldResets().take()
 		if actionErr != nil && !errors.Is(actionErr, ErrMethodNotFound) {
-			slog.Warn("Upload action failed",
-				slog.String("component", "upload_handler"),
-				slog.String("action", uploadAction),
-				slog.Any("error", actionErr))
+			if !isPanic(actionErr) {
+				slog.Warn("Upload action failed",
+					slog.String("component", "upload_handler"),
+					slog.String("action", uploadAction),
+					slog.Any("error", actionErr))
+			}
 			maps.Copy(failed, actionErrors(actionErr))
 		} else if actionErr == nil {
 			state.state = newState

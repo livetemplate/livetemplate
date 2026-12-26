@@ -204,7 +204,7 @@ func (s *localSession) TriggerAction(action string, data map[string]interface{})
 	// contract is unaffected: returning nil only happens when local
 	// delivery succeeded.
 	if hasRemote {
-		if err := gab.PublishGroupAction(s.groupID, action, payload); err != nil {
+		if err := called(pubSubCall, func() error { return gab.PublishGroupAction(s.groupID, action, payload) }); err != nil && !isPanic(err) {
 			slog.Warn("livetemplate: Session.TriggerAction pubsub publish failed",
 				slog.String("component", "local_session"),
 				slog.String("group_id", s.groupID),

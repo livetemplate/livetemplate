@@ -3504,7 +3504,7 @@ func TestRestorePersistedState_TypeMismatch(t *testing.T) {
 		persistable: AsState(&testHandleState{}).(persistableState),
 	}
 
-	state, ok := h.restorePersistedState(context.Background(), "g1")
+	state, ok, _ := h.restorePersistedState(context.Background(), "g1")
 	if ok {
 		t.Error("Expected ok=false when stored value is not []byte")
 	}

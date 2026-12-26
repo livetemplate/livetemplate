@@ -6,7 +6,7 @@ The transport is the way of a message: WebSocket or HTTP. A push is an update th
 
 ## State
 
-Done: the audits, the answers of the owner (2026-12-25), and the code and the speed of Phase A. The audit of Phase B is also done: two audits, and one agent that tried to refute them. Steps 1 to 4 of Phase B are done too. Next: step 5 of Phase B, and the browser tests of docs for Phase A.
+Done: the audits, the answers of the owner (2026-12-25), and the code and the speed of Phase A. The audit of Phase B is also done: two audits, and one agent that tried to refute them. Steps 1 to 5 of Phase B are done too. Next: step 6 of Phase B, and the browser tests of docs for Phase A.
 
 All of M5a and `ctx.ResetField` of M4b are on this branch of core. The work in the client needs a branch of the client that has M5a and M4b.
 
@@ -96,6 +96,10 @@ The owner's rule of 2026-12-25: a decision must be good for every customer of Li
    - alternative: close the connection, as today | because: in Phase F, a panic without a `recover` stops the process
    - A `recover` is around each call to the app, to the `SessionStore` and to the broadcaster, also outside a message. One more is around each message, for a fault of core. After it, the next answer is the full page
      - alternative: only one around each message | because: core then does not know if the method, the save or the template failed
+   - The user also sees this text if a presigner or `OnUpload` panics. A check of the origin or of a topic refuses after a panic, and `Identify` gives status 401
+   - After a panic of the store in `Get`, core does not know what the store has. So nothing runs and nothing is saved, because a fresh page would write empty fields over the stored ones. An HTTP request gets status 500 with the text above. A new WebSocket closes, as after a panic in `Mount`. A tab that follows a sync keeps its data
+     - alternative: start with fresh fields, as after a store that has nothing | because: the user then loses the stored data
+   - After a panic of the store in `Set`, the action succeeds, as after an error of `Set`
    - A guard with a panic refuses. A panic in `Mount` of a new connection closes it. One in `OnConnect` is only in the log. `http.ErrAbortHandler` continues only in an HTTP request. On a WebSocket and in an Async it is a panic like all others. In a trial, it stopped the process when it came from an Async
    - The docs say two things. A slice or a map that the method changed in place stays changed, as for an error today. Middleware that reports panics does not see them any more, but the log does
 
@@ -218,6 +222,9 @@ Steps, each with its own commit:
 4. The refused start of an upload (decision 8).
    - Done. M5a had already built the answers for the rate limit, for a start that core cannot read and for an empty file
 5. One helper for all panics (decision 9).
+   - Done, in `panic.go`. A page that panics while a loop of the template runs over a function of the app is as a fault of core, because Go makes no error of it
+   - The store can also panic in the sweep that frees the pages of old sessions. In the released versions, this stops the process
+   - A `WSConn` of the app has no `recover`: its methods run in the reader and the writer of `internal/session`
 6. The one function with the rules of today: first the WebSocket, then uploads and HTTP. `TestEachCause` passes with `phaseB = false`. Then measure the speed.
 7. The new rules of decisions 3, 5, 6 and 7, one commit for each. The last one removes `phaseB`.
 8. `inspect/stages.json`, `CLAUDE.md`, the docs and the changelog.
@@ -364,7 +371,7 @@ Status over HTTP. The client reads a body only with a status of 2xx:
 | The guard gives `ErrNotFound` in each other request | 404 | 404 |
 | The guard refuses a request with a file with a different error, or with a panic | 403 | 403 |
 | An error in the template | 500 | 303, or 500 if the action failed |
-| An error or a panic in `Mount` before the action | 500 | 500 |
+| An error or a panic in `Mount` before the action, or a panic of the store in `Get` | 500 | 500 |
 
 New in the messages: `{"type":"error","code":"render","message":"An error occurred rendering the page. Please try again."}` for decision 7, with `answers` if an action caused it. The first message has `"page":"…"` beside the tree. The page id is in the address of each new WebSocket and in the header `X-Lvt-Page` of each HTTP action. Over HTTP, the audit of Phase E names the two numbers of an answer: the one that it starts from, and its own.
 

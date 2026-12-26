@@ -123,15 +123,17 @@ func TestFormFolder(t *testing.T) {
 		{name: "without JavaScript", opts: []Option{volume}, accept: htmlAnswer, status: 303, seen: 1},
 		{name: "without JavaScript, with an error", opts: []Option{volume}, accept: htmlAnswer, save: fails, status: 200, seen: 1},
 		{name: "an error", opts: []Option{volume, proxied}, save: fails, status: 200, seen: 1},
-		{name: "a panic", opts: []Option{volume}, save: func() error { panic("boom") }, status: 0},
-		{name: "a panic beside a proxied field", opts: []Option{volume, proxied}, save: func() error { panic("boom") }, status: 0},
+		{name: "a panic", opts: []Option{volume}, save: func() error { panic("boom") }, status: 200},
+		{name: "a panic beside a proxied field", opts: []Option{volume, proxied}, save: func() error { panic("boom") }, status: 200},
+		{name: "a panic without JavaScript", opts: []Option{volume}, accept: htmlAnswer, save: func() error { panic("boom") }, status: 500},
+		{name: "a request that the app aborts", opts: []Option{volume}, save: func() error { panic(http.ErrAbortHandler) }, status: 0},
 		{name: "the guard refuses the action", opts: []Option{volume, proxied}, change: func(r *http.Request) *http.Request {
 			r.Header.Set("X-Refuse", "yes")
 			return r
 		}, status: 200},
 		{name: "the browser goes away in the file", opts: []Option{volume}, change: cutShort, status: 400},
 		{name: "the browser goes away in the second file", opts: []Option{volume, proxied}, fields: []string{"doc", "doc"}, change: cutShort, status: 400},
-		{name: "a panic in OnUpload", opts: []Option{volume, WithUpload("scan", UploadConfig{Mode: UploadModeProxied})}, fields: []string{"doc", "scan"}, status: 0},
+		{name: "a panic in OnUpload", opts: []Option{volume, WithUpload("scan", UploadConfig{Mode: UploadModeProxied})}, fields: []string{"doc", "scan"}, status: 200, seen: 1},
 		{name: "the browser goes away before the method", opts: []Option{volume}, change: func(r *http.Request) *http.Request {
 			gone, cancel := context.WithCancel(r.Context())
 			cancel()

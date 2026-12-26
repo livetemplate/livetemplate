@@ -165,16 +165,8 @@ func runStream(ctx context.Context, connection *session.Connection, op streamSta
 		})
 	}
 
-	var err error
-	func() {
-		defer func() {
-			if r := recover(); r != nil {
-				err = fmt.Errorf("stream %q panicked: %v", op.key, r)
-			}
-		}()
-		err = op.run(ctx, emit)
-	}()
-	if err != nil && ctx.Err() == nil {
+	err := called("Stream", func() error { return op.run(ctx, emit) })
+	if err != nil && !isPanic(err) && ctx.Err() == nil {
 		slog.Warn("Stream stopped with an error",
 			slog.String("component", "live_handler"),
 			slog.String("stream", op.key),

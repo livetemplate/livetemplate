@@ -36,6 +36,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **The file of a form post goes at the end of the request, if its field has no `UploadConfig.Dir`.** Before, it stayed until a tab of the same session closed. Move the file in the action that gets it, or set `Dir`. An app that stores `TempPath` for a later action must change. A file that came over the WebSocket still stays until this connection closes.
 - **A Direct upload without a WebSocket needs a `SessionStore` that keeps `[]byte` values.** Both stores of core do. Several servers need one store that they share.
+- **Middleware does not see the panics of an action.** Core now stops them, and writes each one to the server log with its stack. If a tool of yours reports panics from HTTP requests, let it read the log line `Recovered from a panic`. `panic(http.ErrAbortHandler)` in an HTTP request works as before.
 
 ### Security
 
@@ -64,6 +65,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The metric of the send buffer goes back to 0 when a write fails.** A message that came at this moment stayed in the metric.
 - **Each start of an upload gets an answer.** Over a WebSocket, core refused some choices of files without one, and the user saw nothing. This occurred for too many files, for a refusal of `WithActionGuard`, and for a field that the app does not declare. It also occurred for the rate limit, and for a message with a fault. Now the answer has one entry with `valid: false` and the reason for all the files, and the page gets `lvt:upload:error`. Without a WebSocket, a refused start gave the status 400. It now has the same answer, with the status 200.
 - **The page shows why an upload did not start.** Over the WebSocket, `{{.lvt.UploadError "field"}}` shows the reason at once, in each mode. Before, no update came. After a refusal of `WithActionGuard`, and for a refused file of a Proxied or Preview field, a later update did not show the reason either. Now each update shows the error of the same file if several files have one.
+- **A panic of your app does not end the page.** Before, the WebSocket closed, or the request got no answer, and the user saw nothing. Now the user sees "An error occurred. Please try again.", and the next action works. The value of the panic is only in the server log. Before, the result of an `Async` could show it. This is also true for a `SessionStore` and a broadcaster of your own.
+- **A panic of the `SessionStore` in the background does not stop the server.** Core reads the list of the sessions at times, to free memory. A panic there stopped the process.
 - **An empty file does not stop the other files of a choice.** Core refused all of them. Now only the empty file gets an error, `size: the file is empty`.
 - **`len (.lvt.Uploads "photo")` works on the first page.** `.lvt.Uploads` gave nil before the connection was open, so the page had status 500. Now it gives an empty list.
 - **Back shows the page, not JSON.** Without a WebSocket, the client asks the address of the page for JSON, and the browser could show this answer after Back. Each JSON answer now has `Cache-Control: no-store`, also when the app sets `Cache-Control` for its page. Each answer has `Vary: Accept`, so a page in a cache is not the answer to the client.

@@ -71,6 +71,17 @@ func (c *TodoController) Delete(state TodoState, ctx *livetemplate.Context) (Tod
 - Form lifecycle events fire (`lvt:error`)
 - State changes are not persisted
 
+### Panics
+
+If the code of your app panics, core treats the call as one that returned an error. The user sees "An error occurred. Please try again.", and the page keeps working. The server log has one line, `Recovered from a panic`, with the name of the call, the value of the panic and the stack.
+
+- This is true for each call to your app, such as an action, `Mount`, `OnUpload` and the guard, and for each call to a `SessionStore` or a broadcaster of your own.
+- After a panic in `Mount`, a new WebSocket closes. A panic in `OnConnect` or `OnDisconnect` is only in the log. After a panic of the guard, the action does not run.
+- An app that sends a form without JavaScript gets the page with the status 500.
+- A slice or a map that the action changed in place stays changed, as after an error. Core drops only the state that the action returns.
+- Middleware that reports panics does not see them. Read the server log instead.
+- In an HTTP request, `panic(http.ErrAbortHandler)` still ends the request without an answer. On a WebSocket, it is a panic like all others.
+
 ### Errors from Mount
 
 An error from `Mount` on a page load answers 500, and the page does not render. To answer 404, for example for an address that names no record, return an error that wraps `livetemplate.ErrNotFound`:
