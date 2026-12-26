@@ -60,12 +60,15 @@ The trial patches are in the owner's cache folder `livetemplate-m4b`, outside th
 
 10. One rule replaces the special cases of `h2` and `h3`. It has [a table](#contract). It is for text fields, checkboxes, radio groups, selects, `<details>`, dialogs and popovers. A radio group is one value, and so is a select with more than one choice. **Owner, question 2.**
     - alternative: the special case for each type, as today | because: a radio group keeps the old choice after the user saved it, a refused checkbox stays ticked, `<details>` closes by itself, and an open popover shows old content
+    - If the option or the button that the user chose goes away, the edit goes too, and the field shows the value of the server
+    - A select without a mark has no value of the server, because the browser chooses the first option itself. If the server then marks this option, it is the same choice, and an edit of it stays
 11. A push does not replace an edit that the user did not send. The answer to an action that the user started after the edit replaces it, for example a button that loads a template. **Owner, question 1.** It changes the decision of 2026-12-20.
     - alternative: replace it, as decided then | because: in random runs with 684 typed letters, the rule of 2026-12-20 lost 68. This one lost none in runs with 671. Today's client lost 135 in runs with 677, all in fields that the user left, because it protects only the field with the focus
     - The open state of `<details>`, dialogs and popovers never goes to the server, so it is not an edit. If the server changes it, the server wins
       - A popover has no attribute for its open state. An update changes only its content, and only `ctx.ResetField` closes it
       - If the user closes a dialog that the server opened with `open`, a second click on the button of the app does not open it. The app then needs `ctx.ResetField` with the id of the dialog. The docs say it
       - The client notes what the user opened with an observer on `open`. It does not read the page for it
+      - `lvt-el:toggleAttr` with `open` counts as an open state too, and not as an attribute of decision 20
     - A checkbox or a radio button with `lvt-on:click` shows the value of the server after its reply, also when this value did not change. Otherwise a refused tick stays
       - alternative: also a checkbox or a select with `lvt-on:change` | because: an app that does not write `checked` or `selected` would then lose each choice of the user
     - An edit counts as sent only if the message contains its value. In the trial, an Enter key with an action but no text counted as sent, and the next push removed the text
@@ -77,8 +80,10 @@ The trial patches are in the owner's cache folder `livetemplate-m4b`, outside th
     - An automatic save that waits goes out before a click or a submit sends its action. If the submit has the same field, the save does not go out
       - because: today the client sends the submit first. In a chat, the app empties the draft, and the late save fills it again
       - Phase B does this for `Change()`. [M5e](m5.md) does it for `lvt-mod:debounce`
-    - A date or a time that the user typed only in part is an edit, although the browser sends no event for it (`validity.badInput`). While it has the focus, the client does not write its value, `min`, `max` or `step`, and does not save it
+    - A date or a time that the user typed only in part is an edit, although the browser sends no event for it (`validity.badInput`). The client does not save it
+    - While the user is in a date or a time, the client writes no value from a push, and no `min`, `max` or `step`. For a number, this is only so while it is typed in part
       - because: in Chrome, a write of `min` or of the same empty value removes the part that the user typed
+      - alternative: only until the date is complete, as planned first | because: Chrome gives a complete date after the first digit of the year. A write at this moment starts the year again
     - The answer to an automatic save (`Change()` or `lvt-on:input`) does not write in the field with the focus. The client keeps the value back, and writes it when the field loses the focus, if the user typed nothing new. **Owner, question 8.** It changes row 6 of the table
       - If the server refuses an automatic save, the text of the user stays, also when the field loses the focus. The error shows beside it, and `ctx.ResetField` is the way for an app that wants its own value back
         - because: after an error, core keeps the old data. So the reply has only the old text, and to show it removes the text that the user must correct
@@ -102,7 +107,7 @@ The trial patches are in the owner's cache folder `livetemplate-m4b`, outside th
 15. `ctx.ResetField(names ...string)` makes a field show the value of the server again, also if this value did not change. A name is the `name` of a field or the `id` of an element. For `<details>`, a dialog or a popover, it sets the open state of the template. The update has the names as `reset`. **Owner, question 4.**
     - alternative: `ctx.SetField(name, value)` | because: the page then shows a value that the state does not have, and the next update does not repair it. The owner decides this in the question on the short page
     - alternative: no command | because: the owner wants one. A form that succeeded still resets its fields, and its dialog closes, without a command
-    - In an update with `answers`, an edit that started after the action stays. In an update without it, the command removes each edit of the field, because the app asked for it. While the user composes a character, it waits (decision 16)
+    - In an update with `answers`, an edit that started after the action stays. In an update without it, the command removes each edit of the field, because the app asked for it. This is so also if the text is equal to the value of the server. While the user composes a character, it waits (decision 16)
     - Core sends each update today, also an empty one. The client uses the names after the change of the page, also if nothing changed. It looks only at fields, `<details>`, dialogs and popovers, and ignores an empty name. For a name that is not in the page, it writes a warning in the console
     - The names go out also if the action returns an error, except for an action from `Publish` or `TriggerAction`. Such an action sends no update after an error. A refused login can empty the password this way. The docs say: call it after the save, because otherwise a failed save also removes the text
     - Names from `Mount` and `OnConnect` do not count, and core writes a warning. `Mount` also runs after a change in a different tab, and this must not remove a text
@@ -113,6 +118,7 @@ The trial patches are in the owner's cache folder `livetemplate-m4b`, outside th
 17. If the client writes a value in the field with the focus, the caret, the selection and its direction stay with their words. The scroll position stays too. The client does not write a value that the field already shows, because this removes the point of `1.`.
     - The client gives the focus back only if the update took it away and nothing else has it. **Owner, question 9.**
       - because: today it also takes the focus from a button or an editor. In Chrome, the next letters of the user then went into a different field
+      - If the update removes the element with the focus, the text field gets it from which the user came to this element. `tagsinput` of `lvt/components` needs this: the user clicks a suggestion, and the list goes
     - If a form locks its `<fieldset>`, the field that had the focus gets it back after the reply
     - In `dom/focus-manager.ts`, the rule that skips a field and the search by index go
 18. Only the reply to the submit itself opens and resets the form. The reset leaves the edits that came after the submit: text, ticks and files.
@@ -120,10 +126,11 @@ The trial patches are in the owner's cache folder `livetemplate-m4b`, outside th
     - The number of the reply finds the action first. A message that a page script sends in place of the message of the form belongs to the form, also with a different name. If the page sends nothing, the form opens at the next reply to an action and keeps its text. `updateDOM(element, tree, meta)` still opens it too
     - If such an edit exists, the client resets the other fields one by one
 19. Rule `z2` goes. It stops all changes of the page while a field with suggestions has the focus.
-    - alternative: keep it until M5 | because: with the rule, a change does not touch this field. If the open list of suggestions closes in Chrome, keep the rule for this one field and not for the page
-    - The same test looks at an open select and a date picker, because the rule for the focus also protects them today. It needs a Chrome with a window. Chrome without one gave no sign of a fault
+    - alternative: keep it until M5 | because: with the rule, a change does not touch this field. In Chrome, the open list stays when a different part of the page changes, and also when a class of the field changes
+    - The same test looks at an open select and a date picker, because the rule for the focus also protects them today. All three stay open, and close with the released client. The test needs a Chrome with a window
 20. If the server changes an attribute that `lvt-el:setAttr` set, the value of the server wins.
     - because: today the server cannot change it again
+    - The same applies to `toggleAttr`. A class of `addClass`, `removeClass` or `toggleClass` stays, because the server changes the other classes of the element
 
 **The scan (Phase C)**
 
@@ -184,11 +191,11 @@ The trial patches are in the owner's cache folder `livetemplate-m4b`, outside th
     - alternative: only ask core for the full page | because: in a random test with errors, the page then stayed wrong more often than before this phase
 39. An element that did not take its last update gets it with the first update after the reason ends. This is so for a field with the focus, an open popover and a guard. An equal message is enough.
     - because: before, the element stayed old until the server changed it again
-    - While only the focus or an open popover is the reason, an equal message does no work. For a guard, the client asks the page again
+    - After Phase B, only a guard is such a reason. A field with the focus and an open popover take each update. For a guard, the client asks the page again at each message
 
 **The tool (Phase F)**
 
-35. List `y` stays, with a new question: which rows of this list does Render write? The audit of Phase E decides the names for `w2` and `z3` to `z7`. The number of lines stays 52. List `h` gets the rows of the table below.
+35. List `y` stays, with a new question: which rows of this list does Render write? The audit of Phase E decides the names for `w2` and `z3` to `z7`. The number of lines stays 52. List `h` has the rows of the table below since Phase B: 12 rules in place of 4.
     - alternative: delete the list | because: the contract then changes in four places, and decision 28 still needs a rule
 36. While the tool records, Render also writes the full HTML without marks. Above the size of one answer, the record has no HTML.
     - alternative: record the short HTML | because: the tool would show an incorrect list, and the check could not compare it with `html/template`
@@ -203,7 +210,7 @@ The trial patches are in the owner's cache folder `livetemplate-m4b`, outside th
 | core | `inspect/stages.json`, `inspect/lines.go`, `inspect/browser.go`, `inspect/page.htm`, `inspect_check.go` | 10, 19, 32, 35, 36 |
 | core | `wire_fixtures_test.go`, `testdata/wire/` (the field `inPlace`), `update_parity_test.go`, `inspect_record_test.go`, `internal/fuzz/invariants/ts_oracle.go`, `inspect/browser_test.go`, `inspect/log_test.go`, `inspect/exampleapp/answers_test.go`, `inspect/exampleapp/data/`, `e2e/inspect/wire_test.go` | 32, 35 |
 | core | `docs/design/update-flow-details.md`, `docs/specifications/tree-update-specification.md`, `docs/references/client-attributes.md`, `CHANGELOG.md` | all |
-| client | `dom/user-state.ts` (new), `state/open-actions.ts`, `state/frame-morph.ts`, `state/range-dom-applier.ts`, `state/update-record.ts`, `types.ts`, `dom/client-owned-state.ts`, `dom/focus-manager.ts`, `utils/select-choice.ts`, `state/form-lifecycle-manager.ts`, `state/change-auto-wirer.ts`, `state/repair.ts`, `dom/form-methods.ts` | 6, 10 to 18 |
+| client | `dom/user-state.ts` (new), `dom/controls.ts` (new), `dom/open-state.ts` (new), `state/open-actions.ts`, `state/frame-morph.ts`, `state/range-dom-applier.ts`, `state/update-record.ts`, `types.ts`, `dom/client-owned-state.ts`, `dom/focus-manager.ts`, `utils/select-choice.ts`, `state/form-lifecycle-manager.ts`, `state/change-auto-wirer.ts`, `state/repair.ts`, `dom/form-methods.ts` | 6, 10 to 18 |
 | client | `livetemplate-client.ts`, `dom/event-delegation.ts`, `types.ts` | 3, 7, 9, 19, 21 |
 | client | `dom/reactive-attributes.ts` | 20 |
 | client | `attribute-registry.ts`, `state/change-auto-wirer.ts` | 21 |
@@ -250,30 +257,30 @@ Each phase starts with its audit, and changes this plan before the code.
 
 **Acceptance**
 
-- [ ] `/simplify` on the diff.
-- [ ] Each row of the table is a test in the client and in Chrome with a real server, for each type of field.
-- [ ] A random test in Chrome counts the letters of the user. Its actions include one that refuses, one that does not store, one that changes a field that was not sent, one that cleans the text, the same text two times, a closed socket, and a server that lost its state. The user also deletes letters, sends less than 300 ms after a letter, and changes ticks and choices. It loses no letter, except where the table says so. At the end, each field whose last save was accepted is equal to the server, except if the value on the server did not change since the edit. The test fails with today's client.
-- [ ] The same random test in the client, with failed updates and `__full__` between the messages. It has its own log of the typed text and of the accepted saves, and does not read the record of the rule. Its list of permitted losses repeats the table, so a wrong sentence of the plan passes. It prints how many times each permitted loss occurred.
-- [ ] The rule is a module without a page. The random test passes on it before the client uses it. The faults of the audit are named cases: a deleted letter while a save is open, `a`, `ab`, `a` with a refusal, the same text two times, a closed socket while a second save is open, a lost state and then a push. The test fails if one of the four rejected sentences of the audit is in the rule.
-- [ ] The user types in one field, and its automatic save brings a change of another person for a different field. The unsent text in this field stays.
-- [ ] A change of the tab in the browser, and a locked `<fieldset>`, do not write the value that was kept back.
-- [ ] A new connection: an accepted save and a lost save, each with the old value and with a third value. The old value comes also after a save for each key.
-- [ ] In Chrome: an Enter key whose action has no text, an Async result that comes while text is not sent, a goroutine that pushes later, a refused tick with `lvt-on:click`, and two answers over HTTP in the wrong sequence. At the end, the full page is equal to the server, with the same exception.
-- [ ] A select with `lvt-on:change` keeps the choice of the user if the app does not write `selected`.
-- [ ] A field with a list of suggestions, a select and a date picker: the list stays open while another part of the page changes. In a Chrome with a window.
-- [ ] A partly typed date, time and number stay in Chrome when a push changes the field, `min` or a class.
-- [ ] The user deletes a letter while the save of the longer text is open. The letter does not come back.
-- [ ] A chat with `Change()`: Enter comes less than 300 ms after the last letter, and the reply is slow. The sent text does not come back.
-- [ ] A form with `data-key` changes to a different record. The text for the first record is not in the form.
-- [ ] A held reply and a closed socket, a connect that fails, and a reply to a different action: the form opens at the right moment and keeps its text.
-- [ ] A field in a long text keeps its scroll position. After the server changes an attribute that `lvt-el:setAttr` set, the value of the server shows.
-- [ ] One changed row in 10,000 rows with radio buttons takes at most 5% more than with the client of M4a. The trial read all groups at each update, and took 263 ms and not 160 ms.
-- [ ] `TestResetField` in Go, and in Chrome with a real server. A button outside the form empties a field that is already empty on the server. It also closes a dialog that the user opened, and sets a checkbox, a radio group and a select back. Text that the user types after the click stays. A push with the command replaces an edit. An action that changes only this sends an update.
-- [ ] `TestResetField` in Go: a reply, an error, a later result, a push, an upload and HTTP have the names. The first tree, a link, `Remount`, tab sync, `Mount` and `OnConnect` have none. In the client: two fields with one name, an unknown name and an empty name.
-- [ ] Text composition in Chrome: a push changes nothing during the composition, and the composed text stays. Also a word in three steps with an answer in the middle.
-- [ ] The caret: 19 named cases and 20,000 random pairs.
-- [ ] After a submit, new text and a new tick stay when the reply arrives. A file input keeps the rules of M5a: an update that changes the input empties it, and a successful submit too. [M5f](m5.md#m5f-files-over-http) decides which file belongs to which record. The code for file inputs comes from M5a as one commit.
-- [ ] The tests that have the old rule change, and the commit message names them. The signature of `send` stays, so the tests of `event-delegation` do not change.
+- [x] `/simplify` on the diff. One pass by the author, without other agents.
+- [x] Each row of the table is a test in the client and in Chrome with a real server, for each type of field. Tests: `tests/user-edits.test.ts` and `tests/user-state.test.ts`, and `TestUserEditsTable`, `TestUserEditsOfABox` and `TestOpenState` in lvt.
+- [x] A random test in Chrome counts the letters of the user. Its actions include one that refuses, one that does not store, one that changes a field that was not sent, one that cleans the text, the same text two times, a closed socket, and a server that lost its state. The user also deletes letters, sends less than 300 ms after a letter, and changes ticks and choices. It loses no letter, except where the table says so. At the end, each field whose last save was accepted is equal to the server, except if the value on the server did not change since the edit. The test fails with today's client. Test: `TestUserEditsRandom` in lvt. It ran with 700 random users and 35,000 changes. The released client loses text with each of the first five.
+- [x] The same random test in the client, with failed updates and `__full__` between the messages. It has its own log of the typed text and of the accepted saves, and does not read the record of the rule. Its list of permitted losses repeats the table, so a wrong sentence of the plan passes. It prints how many times each permitted loss occurred. Test: `tests/user-state.random.test.ts`, run with 2,500 random users.
+- [x] The rule is a module without a page. The random test passes on it before the client uses it. The faults of the audit are named cases: a deleted letter while a save is open, `a`, `ab`, `a` with a refusal, the same text two times, a closed socket while a second save is open, a lost state and then a push. The test fails if one of the four rejected sentences of the audit is in the rule. Tests: `tests/user-edits.test.ts` and `tests/user-edits.random.test.ts`. Both fail with each of six wrong sentences, and the four rejected ones are among them.
+- [x] The user types in one field, and its automatic save brings a change of another person for a different field. The unsent text in this field stays. Test: `TestUserEditsWithKeys` in lvt.
+- [x] A change of the tab in the browser, and a locked `<fieldset>`, do not write the value that was kept back. Tests: `TestUserEditsInAWindow` and `TestUserEditsWithKeys` in lvt.
+- [x] A new connection: an accepted save and a lost save, each with the old value and with a third value. The old value comes also after a save for each key. Tests: `tests/user-edits.test.ts`, and row 1 of `TestUserEditsTable` in lvt.
+- [x] In Chrome: an Enter key whose action has no text, an Async result that comes while text is not sent, a goroutine that pushes later, a refused tick with `lvt-on:click`, and two answers over HTTP in the wrong sequence. At the end, the full page is equal to the server, with the same exception. Tests: `TestUserEditsWithKeys`, `TestUserEditsOfABox` and `TestUserEditsWithLateAnswers` in lvt.
+- [x] A select with `lvt-on:change` keeps the choice of the user if the app does not write `selected`. Test: `TestUserEditsOfABox` in lvt.
+- [x] A field with a list of suggestions, a select and a date picker: the list stays open while another part of the page changes. In a Chrome with a window. Test: `TestUserEditsInAWindow` in lvt, with `LVT_CHROME_WINDOW`. It fails with the released client.
+- [x] A partly typed date, time and number stay in Chrome when a push changes the field, `min` or a class. Test: `TestUserEditsWithKeys` in lvt.
+- [x] The user deletes a letter while the save of the longer text is open. The letter does not come back. Test: `TestUserEditsWithKeys` in lvt.
+- [x] A chat with `Change()`: Enter comes less than 300 ms after the last letter, and the reply is slow. The sent text does not come back. Test: `TestUserEditsWithKeys` in lvt.
+- [x] A form with `data-key` changes to a different record. The text for the first record is not in the form. Test: `TestUserEditsWithKeys` in lvt.
+- [x] A held reply and a closed socket, a connect that fails, and a reply to a different action: the form opens at the right moment and keeps its text. Tests: `TestUserEditsWithLateAnswers` in lvt, and `tests/action-end.test.ts`.
+- [x] A field in a long text keeps its scroll position. After the server changes an attribute that `lvt-el:setAttr` set, the value of the server shows. Test: `TestUserEditsWithKeys` in lvt.
+- [x] One changed row in 10,000 rows with radio buttons takes at most 5% more than with the client of M4a. The trial read all groups at each update, and took 263 ms and not 160 ms. Measured in Chrome, eight rounds, with 0, 1 and 100 choices of the user. In a list: 16 to 17 ms, and 184 to 186 ms with the client from before Phase D. In a list in an `{{if}}`: 366 to 389 ms and 579 to 584 ms. Phase D made most of this difference: against its client, the rule costs up to 11% in one of the six cases (17.4 and 15.6 ms).
+- [x] `TestResetField` in Go, and in Chrome with a real server. A button outside the form empties a field that is already empty on the server. It also closes a dialog that the user opened, and sets a checkbox, a radio group and a select back. Text that the user types after the click stays. A push with the command replaces an edit. An action that changes only this sends an update. Tests: `TestResetField` in core, and `TestUserEditsTable` and `TestOpenState` in lvt.
+- [x] `TestResetField` in Go: a reply, an error, a later result, a push, an upload and HTTP have the names. The first tree, a link, `Remount`, tab sync, `Mount` and `OnConnect` have none. In the client: two fields with one name, an unknown name and an empty name. Tests: `TestResetField`, `TestResetFieldOverHTTP`, `TestResetFieldOfAnUpload` and `TestResetFieldInMountWarns` in core, and `tests/user-state.test.ts`.
+- [x] Text composition in Chrome: a push changes nothing during the composition, and the composed text stays. Also a word in three steps with an answer in the middle. Test: `TestUserEditsWithKeys` in lvt.
+- [x] The caret: 19 named cases and 20,000 random pairs. Test: `tests/map-caret.test.ts`.
+- [x] After a submit, new text and a new tick stay when the reply arrives. A file input keeps the rules of M5a: an update that changes the input empties it, and a successful submit too. [M5f](m5.md#m5f-files-over-http) decides which file belongs to which record. The code for file inputs comes from M5a as one commit. Tests: `TestUserEditsTable` in lvt ("an edit after the submit stays"), `tests/user-state.test.ts`, and `tests/file-input.test.ts`, which did not change.
+- [x] The tests that have the old rule change, and the commit message names them. The signature of `send` stays, so the tests of `event-delegation` do not change. The commits of the client name them. The full tests of the client and core passed, and so did the browser tests of lvt and of the docs. `tests/event-delegation.test.ts` did not change.
 
 ### Phase C: scan only the added elements
 
@@ -402,12 +409,13 @@ In the trial with the final code of Phase D, these operations are slower than be
 - An error that the page shows without its text, for example only with a class, does not come back after a late answer over HTTP. The app still gets it in `lvt:error`.
 - The user composes a word, and a push with `ctx.ResetField` arrives. At the end of the composition, the full word goes, also the letters from after the push.
 - After the client writes in a field, undo does not bring the text back.
+- The user changes a field after the new socket opens and before its first tree. No save starts then, and the change goes out with the next input or submit.
 
 ## Contract
 
 The message of an action: `{"action":"save","data":{…},"n":7}`. The updates that it causes have `"answers":7` beside `"tree"`. An update after `ctx.ResetField("note")` also has `"reset":["note"]`, after `answers` and before `number`. The first tree, a refusal and the answer to `__full__` never have it. The format number stays 4, because an older client ignores the names.
 
-The page keeps the value of the server in the attribute: `value`, `checked`, `selected`, or the text of a `<textarea>`. Each update writes the attributes at once, also in the field with the focus. The one exception is a date, a time or a number that is typed only in part: the client keeps `value`, `min`, `max` and `step` back in the record. "Changed" compares with the attribute, or with the value in the record if there is one. It does not compare with the tree. The table decides only what the field shows. If a new attribute changes the choice of the user, the client puts the choice back.
+The page keeps the value of the server in the attribute: `value`, `checked`, `selected`, or the text of a `<textarea>`. Each update writes the attributes at once, also in the field with the focus. The one exception is a date or a time that the user is in, and a number that is typed only in part. For these, the client keeps `value`, `min`, `max` and `step` back in the record. "Changed" compares with the attribute, or with the value in the record if there is one. It does not compare with the tree. The table decides only what the field shows. If a new attribute changes the choice of the user, the client puts the choice back.
 
 The record of an edit has three values: the value of the server from before the first edit, the text of the last save that the server accepted, and the value that the client kept back. If the field is equal to the value of the server, and no save of it was open when the update arrived, the edit protects nothing. The record stays for a new connection. It goes when the client writes a value that is different from the text of the user (decision 13 has one exception).
 

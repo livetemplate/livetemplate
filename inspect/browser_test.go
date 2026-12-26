@@ -140,9 +140,6 @@ func TestVerdict(t *testing.T) {
 			t.Errorf("%s: %+v", note, r)
 		}
 	}
-	if r := answered(correctPage("<p>x</p>"), func(s string) string { return strings.Replace(s, "z3", "z2", 1) }); !r.Verdict.None || !strings.Contains(r.Note, "suggestions") {
-		t.Errorf("the browser waits: %+v", r)
-	}
 }
 
 // TestAnswerIsRefused: a user of the app can send anything.

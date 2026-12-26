@@ -476,7 +476,6 @@
     "Mode": "first",
     "Rules": [
      {"ID": "z1", "When": "Nothing changed, and the message contains no HTML of the template", "Then": "leave the page", "Code": {"File": "livetemplate-client.ts", "Func": "updateDOM"}},
-     {"ID": "z2", "When": "The focus is in a field with a list of suggestions", "Then": "do not change the page until a later update", "Code": {"File": "livetemplate-client.ts", "Func": "updateDOM"}},
      {"ID": "z3", "When": "No list can change only its rows", "Then": "compare the full live part", "Code": {"File": "livetemplate-client.ts", "Func": "updateDOM"}},
      {"ID": "z4", "When": "A list has no placeholder", "Then": "compare the full live part", "Code": {"File": "livetemplate-client.ts", "Func": "updateDOM"}},
      {"ID": "z5", "When": "A row change is not possible", "Then": "compare the full live part", "Code": {"File": "livetemplate-client.ts", "Func": "updateDOM"}},
@@ -490,10 +489,18 @@
     "Title": "Can the client change this element?",
     "Mode": "first",
     "Rules": [
-     {"ID": "h1", "When": "The app protects the element", "Then": "leave it as it is", "Code": {"File": "livetemplate-client.ts", "Func": "updateDOM"}},
-     {"ID": "h2", "When": "The focus is in this field", "Then": "leave it as it is", "Code": {"File": "livetemplate-client.ts", "Func": "updateDOM"}},
-     {"ID": "h3", "When": "The user changed the field, and the server sends the same value as before", "Then": "keep what the user typed", "Code": {"File": "livetemplate-client.ts", "Func": "updateDOM"}},
-     {"ID": "h4", "When": "None of these", "Then": "change the element", "Code": {"File": "livetemplate-client.ts", "Func": "updateDOM"}}
+     {"ID": "h1", "When": "The app protects the element", "Then": "leave it as it is", "Code": {"File": "state/page-hooks.ts", "Func": "skip"}},
+     {"ID": "h2", "When": "The element is no field, <details>, dialog or popover", "Then": "make it as the server says", "Code": {"File": "state/patch.ts", "Func": "writeElement"}},
+     {"ID": "h3", "When": "The user composes a character in the field, or typed only a part of a date, a time or a number", "Then": "keep the text until the end", "Code": {"File": "state/user-edits.ts", "Func": "update"}},
+     {"ID": "h4", "When": "`ctx.ResetField` names the element, and the user did not change it after the action", "Then": "show the value of the server", "Code": {"File": "state/user-edits.ts", "Func": "update"}},
+     {"ID": "h5", "When": "This is the first tree of a new connection", "Then": "keep the edit if the server never had it, or if the value is the one from before it", "Code": {"File": "state/user-edits.ts", "Func": "update"}},
+     {"ID": "h6", "When": "This is the answer to `lvt-on:click` of this box", "Then": "show the value of the server", "Code": {"File": "state/user-edits.ts", "Func": "update"}},
+     {"ID": "h7", "When": "This is the answer to the last open save of the field, and a value of the server waits", "Then": "show this value", "Code": {"File": "state/user-edits.ts", "Func": "update"}},
+     {"ID": "h8", "When": "The server did not change the value", "Then": "keep what the field shows", "Code": {"File": "state/user-edits.ts", "Func": "update"}},
+     {"ID": "h9", "When": "The user made no change", "Then": "show the value of the server", "Code": {"File": "state/user-edits.ts", "Func": "update"}},
+     {"ID": "h10", "When": "The user started this action after the change", "Then": "show the value of the server, or after an automatic save when the user leaves the field", "Code": {"File": "state/user-edits.ts", "Func": "update"}},
+     {"ID": "h11", "When": "The server does not have the change yet", "Then": "keep what the user typed or chose", "Code": {"File": "state/user-edits.ts", "Func": "update"}},
+     {"ID": "h12", "When": "None of these", "Then": "show the value of the server", "Code": {"File": "state/user-edits.ts", "Func": "update"}}
     ]
    }
   ]

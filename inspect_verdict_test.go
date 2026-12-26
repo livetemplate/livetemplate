@@ -42,9 +42,10 @@ func TestSamePage(t *testing.T) {
 		{name: "another element", correct: `<b>a</b>`, after: `<i>a</i>`, want: "missing b, extra i"},
 		{name: "a key that comes twice", correct: `<i id="a">1</i><i id="a">2</i>`, after: `<i id="a">1</i><i id="a">3</i>`, want: `text i:nth-of-type(2)`},
 
-		{name: "the field with the focus", correct: `<form><input name="a"><input name="b" class="x"></form>`, after: `<form><input name="a"><input name="b"></form>`, kept: []inspect.Kept{{Path: "form/input[2]", Because: "focus"}}},
-		{name: "another field", correct: `<form><input name="a" class="x"><input name="b"></form>`, after: `<form><input name="a"><input name="b"></form>`, kept: []inspect.Kept{{Path: "form/input[2]", Because: "focus"}}, want: "attribute form > input:nth-of-type(1)[class]"},
-		{name: "a field with the focus and a new id", correct: `<input id="f-2">`, after: `<input id="f-1">`, kept: []inspect.Kept{{Path: "input", Because: "focus"}}},
+		{name: "an attribute that waits, of a date typed in part", correct: `<form><input name="a"><input name="b" min="2"></form>`, after: `<form><input name="a"><input name="b" min="1"></form>`, kept: []inspect.Kept{{Path: "form/input[2]", Attr: "min", Because: "focus"}}},
+		{name: "a different attribute of this date", correct: `<input class="x" min="2">`, after: `<input min="1">`, kept: []inspect.Kept{{Path: "input", Attr: "min", Because: "focus"}}, want: "attribute input[class]"},
+		{name: "a guarded field and another field", correct: `<form><input name="a" class="x"><input name="b"></form>`, after: `<form><input name="a"><input name="b"></form>`, kept: []inspect.Kept{{Path: "form/input[2]", Because: "guard"}}, want: "attribute form > input:nth-of-type(1)[class]"},
+		{name: "a guarded field with a new id", correct: `<input id="f-2">`, after: `<input id="f-1">`, kept: []inspect.Kept{{Path: "input", Because: "guard"}}},
 		{name: "lvt-ignore with a new id", correct: `<div lvt-ignore id="b">1</div><div id="c">2</div>`, after: `<div lvt-ignore id="a"></div><div id="c">2</div>`},
 		{name: "a guarded row that did not move", correct: `<ul><li id="b">b</li><li id="a">a</li></ul>`, after: `<ul><li id="a">a</li><li id="b">b</li></ul>`, kept: []inspect.Kept{{Path: "ul/li[1]", Because: "guard"}, {Path: "ul/li[2]", Because: "guard"}}},
 		{name: "details that the user opened", correct: `<details><summary>s</summary>x</details>`, after: `<details open=""><summary>s</summary>x</details>`},

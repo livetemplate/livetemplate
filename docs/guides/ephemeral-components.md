@@ -135,7 +135,7 @@ Both functions are wired automatically — no action needed in application code.
 
 ## CSS for Client-Managed DOM
 
-The client directive creates DOM elements (the toast stack, toast items) that are **not in the server-rendered HTML**. This matters because LiveTemplate uses a morphdom-style diff that removes DOM nodes not present in the server tree on every update.
+The client directive creates DOM elements (the toast stack, toast items) that are **not in the server-rendered HTML**. This matters because each update removes the elements that the server did not send.
 
 Two consequences:
 
@@ -196,7 +196,7 @@ Do not ignore the error of `json.Marshal`. A field with a type that JSON does no
 
 ### 2. Template: emit CSS + trigger span
 
-Include a `<style>` block for the client-managed DOM **in the component template** — not in the consuming app. Since the template is called on every server render, morphdom keeps the `<style>` element and the CSS is always in the page.
+Include a `<style>` block for the client-managed DOM **in the component template** — not in the consuming app. Since the template is called on every server render, the `<style>` element stays, and the CSS is always in the page.
 
 ```html
 {{define "myapp:alert:v1"}}

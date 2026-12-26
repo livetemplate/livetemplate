@@ -646,21 +646,22 @@ In the running example, "Add a todo" and "Mark todo 2 done" carry list ops and p
 | `apply` | Rule | One rule for each op (`r`, `u`, `i`, `a`, `p`, `o`): removes, morphs, inserts or moves the remembered rows. Returns `null` when an op cannot be applied. | `state/range-dom-applier.ts :: apply` |
 | `renderAndParse` | Hydrator | Fills the row statics with one row from the client tree and parses the result into one element. | `state/range-dom-applier.ts :: renderAndParse`, `parseSingleRow` |
 | `planMorph` | Rule | Matches the parts of the page outside the list's rows with the same parts of the HTML from Render. Returns the work to run, or nothing when a pair is not certain. | `state/range-dom-applier.ts :: planMorph`, `state/frame-morph.ts :: planFrames` |
-| `morphdom` with `morphdomOptions` | Transformer | Walks the live wrapper and a detached copy parsed from the HTML, and changes the live one to match. Its callbacks are rules: `getNodeKey` pairs elements by `data-key`, by the `id` of a row whose list has it as the key, or by the name of a form field (`utils/node-key.ts :: NodeKeys`, `utils/control-key.ts`). The `id` of any other element pairs nothing. And `onBeforeElUpdated` holds the morph rules below. `morphByKey` wraps these callbacks and adds one rule: when a key is in the live tree twice, it stops before any change and runs morphdom with keys that also say where each element is. | `livetemplate-client.ts :: updateDOM` (`const morphdomOptions`). The whole-wrapper morph and the row morph call it through `utils/repeated-keys.ts :: morphByKey`. The morph around the rows calls `morphdom` directly in `state/frame-morph.ts :: updateChildren`. |
+| `patch` | Transformer | Compares the live wrapper with a detached copy parsed from the HTML, and changes the live one to match. It pairs elements by `data-key`, by the `id` of a row whose list has it as the key, by the name of a form field (`utils/node-key.ts :: NodeKeys`, `utils/control-key.ts`), and by the marks of Render for the places that changed. The `id` of any other element pairs nothing. The callbacks in `state/page-hooks.ts :: PageHooks` hold the rules of the app, such as `lvt-ignore`. | `state/patch.ts :: patch`, called by `livetemplate-client.ts :: updateDOM`. A row and the parts around the rows use it through `utils/repeated-keys.ts` and `state/frame-morph.ts`. |
+| `UserState` | Rule | Decides for each field what it shows after the update. It is the only code that writes in a field. The rule itself has no page (`state/user-edits.ts`). | `dom/user-state.ts :: decide`, `state/user-edits.ts :: update` |
 | `hydrateRedactedTokens` | Hydrator | Fills each `[data-lvt-redact]` element from `localStorage`. | `dom/redact.ts :: hydrateRedactedTokens` |
 | `hydratePreviews` | Hydrator | Points each `[data-lvt-upload-preview]` element at its local preview URL. | `upload/upload-handler.ts :: hydratePreviews` |
-| `restoreFocusedElement` | Hydrator | Puts focus and the caret back on the field that `rememberFocus` saved before the morph. | `dom/focus-manager.ts :: restoreFocusedElement` |
+| `FocusKeeper` | Hydrator | Gives the focus back if the update moved its element and nothing else has it. The caret and the scroll position come back too. The caret stays with its word after a new text (`dom/caret.ts`). | `dom/focus.ts :: giveBack` |
 
 After the three hydrators, `runRegisteredHandlers` (`attribute-registry.ts`) runs the `lvt-*` attribute handlers, `wireElements` (`state/change-auto-wirer.ts`) wires change listeners, and `handleResponse` (`state/form-lifecycle-manager.ts`) fires `lvt:done` and then `lvt:success` or `lvt:error` on the form. After a success `handleResponse` also closes an open `<dialog>` around the form. It then clears the form, unless the form has `lvt-form:preserve`.
 
-When the message has a title or `tags`, `actOnPage` changes `document.title` and the attributes of `<html>` and `<body>` last, also when page rule 1 or 2 left the page as it is. `dom/page-tags.ts :: PageTags` has the attributes that the server gave last. It gets the first ones from the wrapper of the first page (`data-lvt-tags`), because a script in the `<head>` runs before the client. Only a difference from these goes on the page, so what a script added stays.
+When the message has a title or `tags`, `actOnPage` changes `document.title` and the attributes of `<html>` and `<body>` last, also when page rule 1 left the page as it is. `dom/page-tags.ts :: PageTags` has the attributes that the server gave last. It gets the first ones from the wrapper of the first page (`data-lvt-tags`), because a script in the `<head>` runs before the client. Only a difference from these goes on the page, so what a script added stays.
 
-**Rules, in order.** In the in-place rules and the morph rules the first match wins. In the page rules, rules 1 to 3 are tried first, rules 4 to 7 apply in order to a list that got a yes, and rule 8 applies after any morph. `updateDOM` returns the in-place rule of each list and the page rules that it used. Page rules 2, 4, 5 and 8 also write a log line.
+**Rules, in order.** In the in-place rules and the morph rules the first match wins. In the page rules, rules 1 and 2 are tried first, rules 3 to 6 apply in order to a list that got a yes, and rule 7 applies after any morph. `updateDOM` returns the in-place rule of each list and the page rules that it used. Page rules 3, 4 and 7 also write a log line.
 
 *In-place rules: may this list's rows be changed in place?* "No" means the rows are morphed with the rest of the page.
 
 1. When the list is not a top-level slot that already holds a list, the row statics do not start with an HTML tag, or the message carries top-level statics: no. A list that was empty on the first render has the row statics `[""]`, so its first rows always take the whole-wrapper morph.
-2. When page rule 2 left the page unchanged on an earlier update, so the page is behind the client tree: no.
+2. When an earlier update failed, so the page is behind the client tree: no.
 3. When the list has no structure or no statics: no. Reasons: `no range structure`, `no statics`.
 4. When the row's first HTML tag has no key attribute: no. Reason: `no key attribute on the row itself`. The client finds the key attribute as core does (`utils/node-key.ts :: keyAttribute`).
 5. When the list of rows is missing, a row has no key, a row is more than one element, or a row holds a list: no. Reasons: `no rows`, `item without a key`, `row of several elements`, `nested-range item`.
@@ -671,23 +672,35 @@ When the message has a title or `tags`, `actOnPage` changes `document.title` and
 *Page rules: what happens to the page?*
 
 1. When Merge changed nothing and the message carries no static HTML: leave the page, run `handleResponse`, stop.
-2. When the focused field is an input with a `<datalist>`: leave the page, mark it as behind, stop. No timer runs: the page catches up at a later update that comes when no such field has the focus.
-3. When no list got a yes from the in-place rules: morph the whole wrapper.
-4. When a list with a yes has no placeholder in the HTML: apply no op, render the whole client tree and morph the wrapper. No message of the server is known to cause this.
-5. When `apply` cannot apply an op: stop, render the whole client tree and morph the wrapper. Because the client tree already holds the final state, no rollback is needed.
-6. When `planMorph` returns no plan: render the whole client tree and morph the wrapper.
-7. When `planMorph` returns a plan: run it, so only the parts of the page outside the rows are morphed.
-8. When the morph throws: render the whole client tree and morph the wrapper once more, at most two times. If it still throws, the update failed.
+2. When no list got a yes from the in-place rules: morph the whole wrapper.
+3. When a list with a yes has no placeholder in the HTML: apply no op, render the whole client tree and morph the wrapper. No message of the server is known to cause this.
+4. When `apply` cannot apply an op: stop, render the whole client tree and morph the wrapper. Because the client tree already holds the final state, no rollback is needed.
+5. When `planMorph` returns no plan: render the whole client tree and morph the wrapper.
+6. When `planMorph` returns a plan: run it, so only the parts of the page outside the rows are morphed.
+7. When the morph throws: render the whole client tree and morph the wrapper once more, at most two times. If it still throws, the update failed.
 
-*Morph rules: what the morph does with an element that is in the page and in the new HTML* (`onBeforeElUpdated`).
+*Morph rules: what the morph does with an element that is in the page and in the new HTML.*
 
 1. When the element has `lvt-guard` and the page cancels its `lvt:before-update` event: leave the element and everything in it.
 2. When the element has `lvt-ignore`: leave the element and everything in it.
-3. When the element is an open popover, or the `<datalist>` of the focused input: leave the element and everything in it.
-4. When the element is a text field or a `<select>` that has the focus: leave the element, its attributes too.
-5. When the element is a checkbox or a radio: keep the user's pick and change the other attributes. The server's state wins when the element has `lvt-on:click`. It also wins when it differs from the last render and the user has not picked since, or an `lvt-on:change` already sent the pick.
-6. When the element is any other text field and the server sent the same value as before: keep what the user typed and change the other attributes.
-7. Otherwise: make the element the same as the new one. An open `<dialog>` stays open, and `lvt-ignore-attrs` keeps each attribute that the server did not send.
+3. When the element is a field, a `<details>`, a dialog or a popover: write its attributes and its content, also in the field with the focus. What the user made in it stays for now. In a date or a time that the user is in, `value`, `min`, `max` and `step` wait.
+4. Otherwise: make the element the same as the new one. `lvt-ignore-attrs` keeps each attribute that the server did not send.
+
+*Field rules: what a field shows after the morph.* The first match wins. A radio group is one field.
+
+1. When the user composes a character in the field: ask these rules again at the end of the composition.
+2. When `ctx.ResetField` names the field: show the value of the server. An edit from after the action stays.
+3. When this is the first tree of a new connection: keep the edit if the server never had it, or if the value is the one from before the edit. Otherwise show the value of the server.
+4. When the field is typed only in part and has the focus: keep it, and show the value of the server when the user leaves it.
+5. When this is the answer to `lvt-on:click` of this checkbox or radio button: show the value of the server.
+6. When the last open save of the field ends, the server accepted the text, and a value waits: show this value.
+7. When the server did not change the value: keep what the field shows.
+8. When the user made no edit: show the value of the server.
+9. When this is the answer to an action from after the edit: show the value of the server. After an automatic save, wait until the user leaves the field.
+10. When the edit is not sent, or its save is open, refused or lost: keep the edit.
+11. Otherwise: show the value of the server.
+
+For a `<details>`, a dialog or a popover, `dom/open-state.ts` decides: a change of `open` by the server wins, and all else keeps the state.
 
 After the morph, the client empties each file input whose rows changed: the user selected a file, and the keys of the rows around the input are different. (`utils/chosen-files.ts`)
 
@@ -696,15 +709,15 @@ After the morph, the client empties each file input whose rows changed: the user
 | After an update the page equals a whole render of the client tree, whichever path ran. | `tests/range-siblings.test.ts` compares the page with `render` after each update, with 400 seeded random sequences. It covers lists and the parts of the page outside them, in jsdom. | client #186, #193 |
 | When the in-place rules say yes, the remembered rows are that list's rows and nothing else. | Runtime checks in `findRows`; `tests/range-siblings.test.ts` | client #193 |
 | Nothing inside an `lvt-ignore` or `lvt-guard` element changes on either path unless the page allows it. An `lvt-ignore` element is skipped, and an `lvt-guard` element changes only when the page's guard says yes. | `tests/range-dom-applier.test.ts` (`lvt-ignore` around the rows), `tests/guard.test.ts` (a guarded element and a guarded row), `tests/range-siblings.test.ts` (`asks lvt-guard before it changes a row`) | client #193 |
-| What the user typed, ticked, chose or opened survives, unless the server changed that value. | `tests/preserve.test.ts`, `tests/control-key.test.ts`, `tests/focus-manager.test.ts` | client #32, #81, #188 |
+| What the user typed, ticked, chose or opened survives, unless the server changed that value. | `tests/user-edits.random.test.ts` and `tests/user-state.random.test.ts` count the letters of a random user. `tests/open-state.test.ts`, `tests/focus.test.ts`, `tests/map-caret.test.ts`. In Chrome: `TestUserEdits*` and `TestOpenState` in lvt. | client #32, #81, #188 |
 
 **State:**
 - `live`: the rows of each in-place list, for one update.
 - `emptied`: containers whose last row was removed in place.
-- `domBehindState`: the page is behind the client tree, because page rule 2 left it or an update failed.
+- `domBehindState`: the page is behind the client tree, because an update failed.
 - `repair`: which updates the client still takes. See [After an update that fails](#after-an-update-that-fails).
-- `lastFocusedElement`: the saved focus and caret.
-- `lastRenderedChecked`: what the server last rendered for each checkbox and radio.
+- `UserState.records`: a record for each field in which the user made something: the value from before the edit, the saves without an answer, and the last text that the server accepted. A field without such a record has only its attributes.
+- `OpenState`: the elements that the user opened or closed.
 - `ownedState` and `heldAttrs`: the classes and attributes the page set itself.
 
 **Not true today:**
