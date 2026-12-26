@@ -3762,6 +3762,7 @@ func (h *liveHandler) buildUploadStartResponse(rawData []byte, uploadDir string,
 
 	autoUpload := uploadInstance.Config.AutoUpload
 	mode := uploadInstance.Config.Mode
+	add := uploadInstance.Adder()
 
 	for _, fileMeta := range startMsg.Files {
 		// Generate entry ID
@@ -3803,7 +3804,7 @@ func (h *liveHandler) buildUploadStartResponse(rawData []byte, uploadDir string,
 				entryInfo.Error = fmt.Sprintf("failed to presign: %v", err)
 			} else {
 				entry.ExternalRef = presignMeta.URL
-				if err := uploadInstance.AddEntry(entry); err != nil {
+				if err := add(entry); err != nil {
 					entryInfo.Error = err.Error()
 				} else {
 					entryInfo.Valid = true
@@ -3842,7 +3843,7 @@ func (h *liveHandler) buildUploadStartResponse(rawData []byte, uploadDir string,
 				entry.Valid = true
 				entry.Done = true
 				entry.Progress = 100
-				if err := uploadInstance.AddEntry(entry); err != nil {
+				if err := add(entry); err != nil {
 					entryInfo.Error = err.Error()
 				} else {
 					entryInfo.Valid = true
@@ -3879,7 +3880,7 @@ func (h *liveHandler) buildUploadStartResponse(rawData []byte, uploadDir string,
 					entryInfo.Error = fmt.Sprintf("failed to create upload file: %v", err)
 				} else {
 					entry.TempPath = tempPath
-					if err := uploadInstance.AddEntry(entry); err != nil {
+					if err := add(entry); err != nil {
 						entryInfo.Error = err.Error()
 						if rmErr := os.Remove(tempPath); rmErr != nil {
 							slog.Warn("Failed to remove upload file",

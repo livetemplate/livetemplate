@@ -363,3 +363,40 @@ func TestUpload_AddEntry_ManyFiles(t *testing.T) {
 		}
 	}
 }
+
+// One message can add very many files to a field that is full or that has many refused
+// files, so each file must not look at all others.
+func TestUpload_Adder_ManyFiles(t *testing.T) {
+	const files = 100_000
+	add := func(add func(*uploadtypes.UploadEntry) error, name string, size int64, want string) {
+		t.Helper()
+		start := time.Now()
+		for i := range files {
+			got := ""
+			if err := add(&uploadtypes.UploadEntry{ID: name + strconv.Itoa(i), ClientSize: size, Done: true}); err != nil {
+				got = err.Error()
+			}
+			if got != want {
+				t.Fatalf("file %d of the %s files: error %q, want %q", i+1, name, got, want)
+			}
+			if took := time.Since(start); took > 10*time.Second {
+				t.Fatalf("%d %s files took %s", i+1, name, took)
+			}
+		}
+	}
+	u := &Upload{Config: uploadtypes.UploadConfig{MaxEntries: 2 * files, MaxFileSize: 1}, Entries: make(map[string]*uploadtypes.UploadEntry)}
+	add(u.Adder(), "first", 1, "")
+	message := u.Adder()
+	add(message, "large", 2, (&ValidationError{Field: "size", Message: "file size 2 bytes exceeds maximum 1 bytes"}).Error())
+	add(message, "good", 1, "")
+	add(message, "extra", 1, (&ValidationError{Field: "count", Message: "too many files: 200001 exceeds maximum 200000"}).Error())
+
+	u.RemoveFailed()
+	u.RemoveEntry("first0")
+	message = u.Adder()
+	for i, want := range []bool{true, false} {
+		if err := message(&uploadtypes.UploadEntry{ID: "last" + strconv.Itoa(i), Done: true}); (err == nil) != want {
+			t.Errorf("file %d for one free place: %v", i+1, err)
+		}
+	}
+}

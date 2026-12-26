@@ -87,51 +87,58 @@ func (r *Registry) DeleteUpload(name string) {
 // Returns error if entry validation fails.
 // Invalid entries are marked but still added for error display purposes.
 func (u *Upload) AddEntry(entry *uploadtypes.UploadEntry) error {
-	u.mu.Lock()
-	defer u.mu.Unlock()
+	return u.Adder()(entry)
+}
 
-	entry.CreatedAt = time.Now()
+// Adder returns AddEntry for all files of one message. A message can have very many files,
+// so it counts the entries of the upload only one time, and only if they can be too many.
+// Do not keep it for a later message: the app can change the entries in between.
+func (u *Upload) Adder() func(*uploadtypes.UploadEntry) error {
+	taken := -1 // the number of entries without an error, or -1 before the count
+	return func(entry *uploadtypes.UploadEntry) error {
+		u.mu.Lock()
+		defer u.mu.Unlock()
 
-	// Validate count limit. A form can have very many files, so core counts them only if
-	// they can be too many.
-	count := 1
-	if limit := u.Config.MaxEntries; limit > 0 && len(u.Entries) >= limit {
-		for _, e := range u.Entries {
-			if e.Error == "" {
-				count++
+		entry.CreatedAt = time.Now()
+
+		if limit := u.Config.MaxEntries; taken < 0 && limit > 0 && len(u.Entries) >= limit {
+			taken = 0
+			for _, e := range u.Entries {
+				if e.Error == "" {
+					taken++
+				}
 			}
 		}
-	}
-	if err := ValidateCount(count, u.Config); err != nil {
-		entry.Valid = false
-		entry.Error = err.Error()
-		u.Entries[entry.ID] = entry
-		return err
-	}
-
-	// Validate entry
-	if err := ValidateEntry(entry, u.Config); err != nil {
-		entry.Valid = false
-		entry.Error = err.Error()
-		u.Entries[entry.ID] = entry
-		return err
-	}
-
-	entry.Valid = true
-	u.Entries[entry.ID] = entry
-	if entry.TempPath != "" {
-		if u.files == nil {
-			u.files = make(map[string]string)
+		err := ValidateCount(taken+1, u.Config)
+		if err == nil {
+			err = ValidateEntry(entry, u.Config)
 		}
-		u.files[entry.ID] = entry.TempPath
-	}
-	if !entry.Done { // the browser keeps the file of a preview
-		if u.budget == nil {
-			u.budget = make(map[string]int)
+		if err != nil {
+			entry.Valid = false
+			entry.Error = err.Error()
+			u.Entries[entry.ID] = entry
+			return err
 		}
-		u.budget[entry.ID] = messageBudget(entry.ClientSize, u.Config.ChunkSize)
+
+		entry.Valid = true
+		u.Entries[entry.ID] = entry
+		if taken >= 0 && entry.Error == "" {
+			taken++
+		}
+		if entry.TempPath != "" {
+			if u.files == nil {
+				u.files = make(map[string]string)
+			}
+			u.files[entry.ID] = entry.TempPath
+		}
+		if !entry.Done { // the browser keeps the file of a preview
+			if u.budget == nil {
+				u.budget = make(map[string]int)
+			}
+			u.budget[entry.ID] = messageBudget(entry.ClientSize, u.Config.ChunkSize)
+		}
+		return nil
 	}
-	return nil
 }
 
 // AddRefused adds an entry that only shows its error.

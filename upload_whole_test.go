@@ -399,3 +399,20 @@ func TestCancelRemovesOnlyTheUpload(t *testing.T) {
 		})
 	}
 }
+
+// A browser can fill a field and then announce many files again and again.
+func TestFullFieldRefusesManyFilesFast(t *testing.T) {
+	const limit = 20_000
+	u := newUploader(t, UploadConfig{Mode: UploadModePreview, MaxEntries: limit})
+	files := make([]any, limit)
+	for i := range files {
+		files[i] = map[string]any{"name": "a", "size": 1}
+	}
+	refused := fmt.Sprintf(`"valid":false,"error":"count: too many files: %d exceeds maximum %d"`, limit+1, limit)
+	for i, want := range []string{`"valid":true`, refused, refused} {
+		u.send(map[string]any{"action": "upload_start", "upload_name": "scan", "files": files})
+		if b := u.wait(`"entries"`); bytes.Count(b, []byte(want)) != limit {
+			t.Fatalf("message %d: %.300s, want %d times %s", i+1, b, limit, want)
+		}
+	}
+}
