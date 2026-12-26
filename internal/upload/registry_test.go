@@ -1,7 +1,9 @@
 package upload
 
 import (
+	"strconv"
 	"testing"
+	"time"
 
 	"github.com/livetemplate/livetemplate/internal/uploadtypes"
 )
@@ -335,5 +337,29 @@ func TestUpload_HasError(t *testing.T) {
 	errorMsg := upload.GetError()
 	if errorMsg != "upload failed" {
 		t.Errorf("Expected error message 'upload failed', got %q", errorMsg)
+	}
+}
+
+// A form can have very many files, so each one must not look at all others.
+func TestUpload_AddEntry_ManyFiles(t *testing.T) {
+	const files = 200_000
+	for _, limit := range []int{0, files} {
+		u := &Upload{Config: uploadtypes.UploadConfig{MaxEntries: limit}, Entries: make(map[string]*uploadtypes.UploadEntry)}
+		add := func(id string) error {
+			return u.AddEntry(&uploadtypes.UploadEntry{ID: id, Done: true})
+		}
+		u.AddRefused(&uploadtypes.UploadEntry{ID: "refused", Error: "no"}) // takes no place
+		start := time.Now()
+		for i := range files {
+			if err := add(strconv.Itoa(i)); err != nil {
+				t.Fatal(err)
+			}
+			if took := time.Since(start); took > 10*time.Second {
+				t.Fatalf("limit %d: %d files took %s", limit, i+1, took)
+			}
+		}
+		if err := add("one more"); (err != nil) != (limit > 0) {
+			t.Errorf("limit %d, one more file: %v", limit, err)
+		}
 	}
 }

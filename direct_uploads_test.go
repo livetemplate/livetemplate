@@ -142,11 +142,37 @@ func TestSlowStoreDoesNotHoldTheServer(t *testing.T) {
 			t.Fatal(err)
 		}
 		start = time.Now()
-		if err := h.limitDirect(t.Context(), "me", []string{directKey("a"), directKey("b"), directKey("c"), directKey("d"), directKey("e")}); err == nil {
-			t.Error("the time for the old addresses has no end")
+		if err := h.limitDirect(t.Context(), "me", []string{directKey("a"), directKey("b"), directKey("c"), directKey("d"), directKey("e")}); err != nil {
+			t.Error(err)
 		}
 		if took := time.Since(start); took > 2*wait+directWriteTime+wait {
 			t.Errorf("the old addresses took %s", took)
+		}
+	})
+}
+
+// The new addresses are safe before the old ones go, so a slow Delete refuses no upload.
+func TestSlowDeleteRefusesNoUpload(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		memory := NewMemorySessionStore()
+		defer memory.Close()
+		logged := captureSlog(t)
+		store := &slowDeleteStore{SessionStore: memory, during: func() { time.Sleep(directWriteTime + time.Second) }}
+		h := &liveHandler{config: mountConfig{SessionStore: store}}
+		if err := giveNumbered(t.Context(), h, 0, maxDirectFiles); err != nil {
+			t.Fatal(err)
+		}
+		if err := giveNumbered(t.Context(), h, 5000, 2); err != nil {
+			t.Fatal(err)
+		}
+		for i := range 2 {
+			key := directFileKey("me", "page", "doc", fmt.Sprint("https://b.example/", 5000+i), "a.txt")
+			if file, err := h.directUpload(t.Context(), key); err != nil || file.ID == "" {
+				t.Errorf("the new address %d is not in the store: %v", i, err)
+			}
+		}
+		if !strings.Contains(logged.String(), "old addresses") {
+			t.Errorf("the log does not name the problem: %s", logged.String())
 		}
 	})
 }

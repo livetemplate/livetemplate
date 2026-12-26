@@ -92,11 +92,14 @@ func (u *Upload) AddEntry(entry *uploadtypes.UploadEntry) error {
 
 	entry.CreatedAt = time.Now()
 
-	// Validate count limit
+	// Validate count limit. A form can have very many files, so core counts them only if
+	// they can be too many.
 	count := 1
-	for _, e := range u.Entries {
-		if e.Error == "" {
-			count++
+	if limit := u.Config.MaxEntries; limit > 0 && len(u.Entries) >= limit {
+		for _, e := range u.Entries {
+			if e.Error == "" {
+				count++
+			}
 		}
 	}
 	if err := ValidateCount(count, u.Config); err != nil {
