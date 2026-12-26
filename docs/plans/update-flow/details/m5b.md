@@ -6,7 +6,7 @@ The transport is the way of a message: WebSocket or HTTP. A push is an update th
 
 ## State
 
-Done: the audits, the answers of the owner (2026-12-25), and the code and the speed of Phase A. The audit of Phase B is also done: two audits, and one agent that tried to refute them. Steps 1 to 3 of Phase B are done too. Next: step 4 of Phase B, the browser tests of docs for Phase A, and the owner's answer to the question in decision 6.
+Done: the audits, the answers of the owner (2026-12-25), and the code and the speed of Phase A. The audit of Phase B is also done: two audits, and one agent that tried to refute them. Steps 1 to 3 of Phase B are done too. Next: step 4 of Phase B, and the browser tests of docs for Phase A.
 
 All of M5a and `ctx.ResetField` of M4b are on this branch of core. So each start of an upload gets an answer, and step 4 of Phase B has only the rest of decision 8. The work in the client needs a branch of the client that has M5a and M4b.
 
@@ -70,8 +70,9 @@ The owner's rule of 2026-12-25: a decision must be good for every customer of Li
      - alternative: `submit` for each empty name | because: a click on an element with `lvt-on:click=""` then saves a form
    - After an error, the client asks for more rows only when the end of the list comes into view again. In the same release, the autocomplete of lvt sends `keydown_<id>` only for the keys that it uses
 6. Only an action or a link of this page clears all errors. The end of an upload clears its own. A push, a remount and a tab sync clear none, because a different tab does not correct the text of this user.
-   - An error in the result of an Async shows on the page. **The owner did not answer this yet**
+   - An error in the result of an Async shows on the page. Owner, 2026-12-25
      - alternative: only the log, as today | because: "Loading" then ends, and nothing says why
+     - The user sees the text of the app's own error, as after a click. The changelog says this
 7. If the template has an error in an update that is no reply, the browser gets an error message without a page. The client fires `lvt:error`.
    - alternative: only the log, as today | because: the app then cannot show that "Loading" does not end
    - If no action caused the error, the message goes out one time, until an update of this page works again
@@ -197,7 +198,7 @@ The trial has all causes of a WebSocket except the end of an upload. That, and H
 Steps, each with its own commit:
 
 1. `TestEachCause` gets the values of this plan, and the status and the headers of each answer over HTTP. New lines: an error and a panic after a redirect, `http.ErrAbortHandler`, and a panic of the guard and of the store. Also an undeclared upload field, a refused file in each mode, the guard for a request with a file, and `OnUpload` that asks for work.
-   - Done. The constant `asyncErrorOnPage` in the test has the answer to the question in decision 6
+   - Done
 2. The reader, `Pong` and the rate limit (decision 2).
    - Done. `inspect/stages.json` still has the ping as rule `m3`, until step 8
 3. A connection that opens while `Shutdown` runs gets the close message. The folder for each request with files. The comment about the context of `Mount`.
@@ -339,11 +340,11 @@ Causes. "Own" means only the errors of its own upload field:
 | End of an upload | yes | own | no | yes | yes | **yes** | **yes** | yes | the page |
 | Push | no | **none** | yes | no | no | no | yes | yes | the log |
 | Remount, tab sync | no | **none** | yes | no | no | no | yes | yes | the log |
-| Async result | no | none | no | no | yes | no | no | yes | **the page** (question) |
+| Async result | no | none | no | no | yes | no | no | yes | **the page** |
 | Event of a stream | no | none | no | no | yes | no | no | yes | the log |
 | Full page | no | none | no | no | no | no | no | no | none |
 
-The bold cells are different from today on a WebSocket. A link, a remount and a tab sync run `Mount`. A tab sync saves only if `Mount` changed a stored field. The start, the parts and the cancel of an upload are no cause, and stay in the upload code. A "no" for Publish or Async writes a line in the log, if the app calls it and the method does not fail. `OnUpload` has "no" for Publish, Async and streams. Over HTTP, the lines are the same, but a stream does not start, and an Async waits for Phase E. A topic check gets the request only in an action, a link, a remount and a tab sync.
+The bold cells are different from today on a WebSocket. A link, a remount and a tab sync run `Mount`. A tab sync saves only if `Mount` changed a stored field. The start, the parts and the cancel of an upload are no cause, and stay in the upload code. A "no" for Publish or Async writes a line in the log, if the app calls it and the method does not fail. If the method fails, nothing that it asked for happens, so there is no such line. Its error goes to the place in the last column. `OnUpload` has "no" for Publish, Async and streams. Over HTTP, the lines are the same, but a stream does not start, and an Async waits for Phase E. A topic check gets the request only in an action, a link, a remount and a tab sync.
 
 Status over HTTP. The client reads a body only with a status of 2xx:
 

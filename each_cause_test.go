@@ -45,18 +45,6 @@ func changesInPhaseB(today, plan string) string {
 	return today
 }
 
-// asyncErrorOnPage is the answer to the open question in decision 6: does the page
-// show an error in the result of an Async? With false, only the log has it.
-const asyncErrorOnPage = true
-
-// changesWithAnswer is changesInPhaseB for a line that depends on this answer.
-func changesWithAnswer(today, plan string) string {
-	if !asyncErrorOnPage {
-		return today
-	}
-	return changesInPhaseB(today, plan)
-}
-
 // These texts are in the plan.
 const (
 	unknownActionText = "This action does not exist."
@@ -1053,11 +1041,11 @@ func eachCause() []cause {
 		}},
 		// Today each action ends "loading", also while the work still runs.
 		{rule: "m7 r2", name: "action during an Async", over: "socket", before: load("async", "error"), do: onSocket(action("submit")), want: effects{
-			page:   changesWithAnswer(firstValues, generalError("no result")),
-			errors: changesWithAnswer("", "_general: no result"),
+			page:   changesInPhaseB(firstValues, generalError("no result")),
+			errors: changesInPhaseB("", "_general: no result"),
 			this: []string{
 				changesInPhaseB(`reply to "submit" (n=7): loading=false`, `reply to "submit" (n=7):`),
-				changesInPhaseB("push (n=5):", "push (n=5): loading=false"+changesWithAnswer("", " general=no result")),
+				changesInPhaseB("push (n=5):", "push (n=5): loading=false general=no result"),
 			},
 			log: []string{"WARN Async apply failed error=no result"},
 		}},
@@ -1566,15 +1554,15 @@ func eachCause() []cause {
 			log:    []string{changesInPhaseB("", logResultAsync), changesInPhaseB("", logResultPublish)},
 		}},
 		{rule: "r5", name: "Async result with an error", over: "socket", before: loading("async", "error"), do: nothingMore, want: effects{
-			page:   changesWithAnswer(firstValues+shownErrors, firstValues+shownErrors+" general=no result"),
-			errors: changesWithAnswer(errorList, "_general: no result, "+errorList),
-			this:   []string{changesInPhaseB("push (n=5):", "push (n=5): loading=false"+changesWithAnswer("", " general=no result"))},
+			page:   changesInPhaseB(firstValues+shownErrors, firstValues+shownErrors+" general=no result"),
+			errors: changesInPhaseB(errorList, "_general: no result, "+errorList),
+			this:   []string{changesInPhaseB("push (n=5):", "push (n=5): loading=false general=no result")},
 			log:    []string{"WARN Async apply failed error=no result"},
 		}},
 		{rule: "r5", name: "Async result with a panic", over: "socket", before: loading("async", "panic"), do: nothingMore, want: effects{
-			page:   changesWithAnswer(firstValues+shownErrors, firstValues+shownErrors+" general="+panicText),
-			errors: changesWithAnswer(errorList, "_general: "+panicText+", "+errorList),
-			this:   []string{changesInPhaseB("push (n=5):", "push (n=5): loading=false"+changesWithAnswer("", " general="+panicText))},
+			page:   changesInPhaseB(firstValues+shownErrors, firstValues+shownErrors+" general="+panicText),
+			errors: changesInPhaseB(errorList, "_general: "+panicText+", "+errorList),
+			this:   []string{changesInPhaseB("push (n=5):", "push (n=5): loading=false general="+panicText)},
 			log:    []string{changesInPhaseB("WARN Async apply failed error=Async apply panicked: boom", logPanic+"Async")},
 		}},
 		// The page shows the error that the method gets.
