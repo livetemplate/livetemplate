@@ -1773,6 +1773,10 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 				return h.stageVolumePart(part, uploadRegistry, groupID)
 			},
 		)
+		if errors.Is(serr, multipart.ErrMessageTooLarge) {
+			http.Error(w, serr.Error(), http.StatusRequestEntityTooLarge)
+			return
+		}
 		streamErr = serr
 		msg = send.BuildActionFromValues(values)
 		// Unconditional here (unlike the else branch's Content-Type guard) because

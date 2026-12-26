@@ -20,6 +20,14 @@ const maxEmptyProbeReads = 100
 // are small; this caps memory without affecting file streaming.
 const valuePartCap = 1 << 20 // 1 MB
 
+// allValuesCap bounds the memory for all non-file parts of one form, as net/http
+// does in ParseMultipartForm. Each part also costs valuePartOverhead, so that many
+// empty parts reach the limit too.
+const (
+	allValuesCap      = 10 << 20 // 10 MB
+	valuePartOverhead = 200
+)
+
 // StreamMultipart iterates a multipart/form-data body via r.MultipartReader()
 // WITHOUT calling ParseMultipartForm, so file bytes are never staged to disk by
 // the stdlib. Non-file parts are buffered into the returned values map (so the
@@ -48,6 +56,7 @@ func StreamMultipart(
 	}
 
 	values := make(map[string][]string)
+	room := allValuesCap
 	for {
 		part, err := mr.NextPart()
 		if errors.Is(err, io.EOF) {
@@ -63,6 +72,9 @@ func StreamMultipart(
 			b, readErr := io.ReadAll(io.LimitReader(part, valuePartCap))
 			if readErr != nil {
 				return values, fmt.Errorf("failed to read form value %q: %w", name, readErr)
+			}
+			if room -= len(name) + len(b) + valuePartOverhead; room < 0 {
+				return values, multipart.ErrMessageTooLarge
 			}
 			values[name] = append(values[name], string(b))
 			continue

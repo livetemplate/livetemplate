@@ -5,6 +5,13 @@ All notable changes to LiveTemplate will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Security
+
+- **A browser cannot remove or write a folder outside the upload folder.** The name of the folder for temporary files came from the session cookie. With a changed cookie, a browser without a sign-in could make core remove any folder that the app can write to. This affects each app with an upload field in Volume mode, which is the default. Now the name of the folder is a hash of the session ID.
+- **The text fields of a form cannot fill the memory of the server.** If an app has a Proxied upload field or a field with `Dir`, core read all text fields of a form without a limit for their sum. Now core refuses a form with more than 10 MB of text fields with the status 413, as net/http does for other forms.
+
 ## [v0.39.12] - 2026-12-25
 
 ### Added

@@ -2,6 +2,7 @@ package upload
 
 import (
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
 	"os"
@@ -63,15 +64,22 @@ func NewTempFileManager(baseDir string) (*TempFileManager, error) {
 	}, nil
 }
 
+// sessionDir returns the folder of a session. A browser or a user can choose the
+// session ID, so it can hold "../". The hash is always the name of one folder.
+func (m *TempFileManager) sessionDir(sessionID string) string {
+	sum := sha256.Sum256([]byte(sessionID))
+	return filepath.Join(m.baseDir, hex.EncodeToString(sum[:]))
+}
+
 // CreateTempFile creates a temporary file for an upload entry.
-// Path format: {baseDir}/{sessionID}/{uploadName}/{entryID}
+// Path format: {baseDir}/{hash of sessionID}/{uploadName}/{entryID}
 func (m *TempFileManager) CreateTempFile(sessionID, uploadName, entryID string) (string, error) {
 	if sessionID == "" || uploadName == "" || entryID == "" {
 		return "", fmt.Errorf("sessionID, uploadName, and entryID are required")
 	}
 
 	// Create directory structure
-	dir := filepath.Join(m.baseDir, sessionID, uploadName)
+	dir := filepath.Join(m.sessionDir(sessionID), uploadName)
 	if err := os.MkdirAll(dir, 0755); err != nil {
 		return "", fmt.Errorf("failed to create upload directory: %w", err)
 	}
@@ -154,8 +162,7 @@ func (m *TempFileManager) RemoveSession(sessionID string) error {
 	m.mu.Unlock()
 
 	// Remove session directory
-	sessionDir := filepath.Join(m.baseDir, sessionID)
-	if err := os.RemoveAll(sessionDir); err != nil && !os.IsNotExist(err) {
+	if err := os.RemoveAll(m.sessionDir(sessionID)); err != nil && !os.IsNotExist(err) {
 		return fmt.Errorf("failed to remove session directory: %w", err)
 	}
 
