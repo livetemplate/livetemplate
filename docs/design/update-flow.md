@@ -128,7 +128,7 @@ An update is correct when these three promises are true:
 
 One question is open: does a new value from the server also replace the text in a field while the user types in that field? The owner of the projects decides this in step M4.
 
-Most old bugs broke one of these promises. With `LVT_INSPECT=log`, a running app compares promises 1 and 2 after each update and writes a line about them. Without it, no code examines them while an app runs. If the browser cannot apply an update, the server does not know this.
+Most old bugs broke one of these promises. With `LVT_INSPECT=log`, a running app compares promises 1 and 2 after each update and writes a line about them. Without it, no code examines them while an app runs. If the browser cannot apply an update, it asks for the full page.
 
 ## The way back
 
@@ -146,6 +146,5 @@ The roadmap fixes these problems in steps. Each step has a name, for example M0.
 | Two parts of the client read the changes to a list. | They do not agree, and each part has different bugs. | M4 |
 | The client has special code for each item that the user can change. | This code does not include all cases. Thus, handcar repairs its page after an update. | M4 |
 | The app can lose a click. | The user clicks while the client connects again. | M5 |
-| An unknown action reports success. | A developer types an incorrect name for an action, and sees no error. | M5 |
 
 The [details](update-flow-details.md) give the rules and the code of each stage. They are for the person or the agent who changes the code.

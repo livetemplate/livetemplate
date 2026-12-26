@@ -240,6 +240,29 @@ Rules:
 12. `"uploads": true` comes after `"reset"`. It says that only the state of the uploads changed, for example the reason why the server refused a file. The page is for the same records as before. A receiver MUST keep the files that the user chose, also in an input that the update changes or makes new. A server MUST NOT send it with new data of the app.
 13. A response to an HTTP action has `"order"`, before `"number"`. The server makes the responses to one browser one after the other, and each has a higher number than the one before. The responses to a form and to its file can arrive in the wrong sequence. If the page already shows the one with the higher number, the receiver MUST NOT apply the other tree to this page. It applies both responses again to the page before them, in the order of the numbers. If it cannot, it asks for the full page. The number does not say how old the data are: a slow action can have the higher number and older data than a quick one. So after the response to a later action, the receiver asks for the full page. A clock gives the numbers, so a receiver MUST NOT compare them if the requests did not overlap.
 
+#### Messages without a tree
+
+If the template has an error in an update that is no reply, the server sends:
+
+```json
+{ "type": "error", "code": "render", "message": "An error occurred rendering the page. Please try again.", "answers": 7 }
+```
+
+1. `"answers"` is the number of the action that caused the update. A push has none.
+2. A receiver MUST NOT change the page. The client fires `lvt:error` on the element with `data-lvt-id`.
+3. If no action caused the error, a server MUST send the message only one time, until an update of this page works again.
+4. After such an error in the result of `Async`, an update with the last correct data follows, so that `.lvt.Pending` ends. If the template has an error with these data too, only the message comes.
+
+If the server refuses the start of an upload, the answer has one entry for all files of the choice:
+
+```json
+{ "upload_name": "avatar", "entries": [{ "entry_id": "...", "client_name": "a.png", "valid": false, "error": "no right", "auto_upload": false, "mode": "" }] }
+```
+
+5. The entry has an id of its own, and the name of the first file. A receiver MUST end the wait for all files of this choice.
+6. If the server refuses only some files, each file has its own entry.
+7. Over HTTP, the status is 200.
+
 ### 2.8 Number of the Message Format
 
 Each message with a full tree has `"wire"`, the number of the message format:
@@ -641,7 +664,7 @@ The function `compareList()` compares a list with the old value in the same slot
 
 ### 7.1 Malformed Templates
 - Invalid syntax: the app does not start
-- An error while the template runs: no message. The next message has all changes
+- An error while the template runs: a refusal, or a message with the code `render` (§2.7). The next update has all changes
 
 ### 7.2 Update Failures
 - Network errors: Client retains last valid state

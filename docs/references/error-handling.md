@@ -93,6 +93,16 @@ livetemplate.Async(ctx, c.importFile, func(s State, rows int, err error) (State,
 
 The server log also has the error. An error of an event of a `Stream` is only in the log, because no action of the user caused it. If the user must know it, put a text in the state.
 
+### Unknown actions
+
+```html
+<button name="svae">Save</button>
+```
+
+If the controller has no method `Svae`, the user gets the error "This action does not exist." under `_general`. The form keeps its text, and the server log has the name.
+
+Three names give no error, because the page did not choose them: `submit` for a form without a name, `upload_<field>_complete` after an upload, and the action of a `Publish` or a `TriggerAction`.
+
 ### Panics
 
 If the code of your app panics, core treats the call as one that returned an error. The user sees "An error occurred. Please try again.", and the page keeps working. The server log has one line, `Recovered from a panic`, with the name of the call, the value of the panic and the stack.
@@ -788,9 +798,9 @@ return errors.New("database connection failed")
 Display in template:
 ```html
 {{if .lvt.Errors}}
-    {{if .lvt.Error ""}}
+    {{if .lvt.HasError "_general"}}
         <div class="alert alert-error">
-            {{.lvt.Error ""}}
+            {{.lvt.Error "_general"}}
         </div>
     {{end}}
 {{end}}

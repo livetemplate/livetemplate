@@ -16,6 +16,7 @@ Controllers hold dependencies (singleton, never cloned). State holds pure data (
 - **Mount() guard pattern:** Mount runs on POST too, so guard side effects with the connect-kind helpers: `if ctx.IsInitialMount() { trackPageView() }` (initial HTTP GET only) or `if ctx.IsReconnect() { ... }` (WS reconnect with restored state). The older `if ctx.Action() == ""` idiom still works but conflates GETs with WS connects/reconnects and internal navigate POSTs.
 - **Publish ordering:** `ctx.With*()` creates shallow copies. Call `ctx.Publish()` AFTER all `With*()` calls, or publishes queued before the copy won't propagate.
 - **Tab sync covers `lvt:"persist,sync"` fields only:** when an action changes one, the session's other tabs on the same path take the stored sync fields and re-run Mount. A field tagged only `lvt:"persist"` survives a reload and stays in its tab. Everything else needs code: an untagged field, another user or another device is reached only via `ctx.Subscribe(ctx.SelfTopic())` in Mount (or a developer topic) plus an explicit `ctx.Publish(topic, action, data)`.
+- **Errors:** if a method returns an error or panics, core drops its state, `Publish`, `Async` and `Stream`. The page shows the error of an action, a link, the end of an upload and the result of an `Async`. An error of a push or a `Stream` is only in the log. An action without a method gives "This action does not exist."
 - **AssertPureState[T]():** Use in tests to catch dependency types accidentally in state structs.
 
 See `docs/references/controller-pattern.md` for the full pattern guide with examples.
@@ -28,7 +29,7 @@ See `docs/guides/progressive-complexity.md` for the full walkthrough.
 
 ## Architecture
 
-`New` runs **Compile** once (`internal/parse`). Then `Page.update` (`page.go`) runs the stages of each update in order: **Data** (`internal/context`), **Build** (`internal/parse`), **Diff** (`internal/diff`), **Encode** (`internal/send`), **Retain** (`internal/diff`). **Send** (`internal/session`) writes the bytes. Every update of every page takes this path. Supporting packages: `internal/build/` (the tree type), `internal/keys/`, `internal/observe/`, `internal/upload/`, `internal/fuzz/`, `inspect/` (records and the visualiser).
+`New` runs **Compile** once (`internal/parse`). Then `Page.update` (`page.go`) runs the stages of each update in order: **Data** (`internal/context`), **Build** (`internal/parse`), **Diff** (`internal/diff`), **Encode** (`internal/send`), **Retain** (`internal/diff`). **Send** (`internal/session`) writes the bytes. Every update of every page takes this path. Before it, `livePage.run` (`run.go`) calls the method. The table `causes` there says what each cause of an update does, on both transports. Supporting packages: `internal/build/` (the tree type), `internal/keys/`, `internal/observe/`, `internal/upload/`, `internal/fuzz/`, `inspect/` (records and the visualiser).
 
 See `docs/design/ARCHITECTURE.md` for design decisions and `docs/design/CODE_STRUCTURE.md` for the complete file-by-file map.
 
@@ -251,6 +252,11 @@ html/template runs every action, so a new function or action of Go needs no code
 2. Run `go test ./internal/parse` and `go test -run TestFuzzUpdateParity .`
 3. If a rule changes, change `inspect/stages.json` and `docs/design/update-flow-details.md` in the same commit
 
+### Changing What an Action or a Push Does
+1. Change the line in `causes` (`run.go`), or the rule in `livePage`. Each page has only one turn at a time
+2. Change the lines of `TestEachCause`. Each has one cause and all its effects, on each transport
+3. Run `go test -run 'EachCause' .`. If a rule `m` or `r` changes, step 3 of the section above applies too
+
 ### Debugging an Update
 1. Start the app with `LVT_INSPECT=log`. For each update it writes what was sent, which rule sent it, and if the page is correct
 2. For the trees and the template next to each other, use the option `WithInspect`
@@ -293,7 +299,7 @@ The TypeScript client is maintained in a separate repository at `github.com/live
 
 **Connection Closes Unexpectedly:**
 - Check metrics for `wsSlowClientCloses` counter
-- Client may be too slow (buffer full)
+- Client may be too slow (buffer full). A reply waits 5 seconds for space, and any other message closes the connection at once
 - Increase buffer size with `LVT_WS_BUFFER_SIZE` or `WithWebSocketBufferSize()`
 - Default buffer: 50 messages
 
@@ -314,6 +320,7 @@ The TypeScript client is maintained in a separate repository at `github.com/live
 - Verify client WebSocket is connected and reading
 - Check for `ErrConnectionClosed` or `ErrClientTooSlow` errors
 - Review server logs for "WebSocket write failed" warnings
+- With `WithInspect`, the record of the update names the rule of Send (`t2` to `t5`)
 
 **Performance Tuning:**
 - Benchmark results: 165M concurrent sends/sec, 54.7M queued sends/sec

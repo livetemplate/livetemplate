@@ -150,6 +150,26 @@ func (c *TimerController) Reset(state TimerState, ctx *livetemplate.Context) (Ti
 }
 ```
 
+### When a Server Action Fails
+
+```go
+func (c *TimerController) Tick(state TimerState, ctx *livetemplate.Context) (TimerState, error) {
+    price, err := c.readPrice()
+    if err != nil {
+        state.Warning = "The price is old."
+        return state, nil // the user sees the warning
+    }
+    state.Price, state.Warning = price, ""
+    return state, nil
+}
+```
+
+An error that the method returns is only in the server log, because no action of this user caused it. The state and the page stay as they were. So if the user must know it, put a text in the state.
+
+- An error that the page already shows stays, because a server action does not correct the text of the user.
+- If the controller has no method with the name, nothing happens.
+- If the template has an error with the new state, the page gets [`lvt:error` with the code `render`](error-handling.md#error-in-an-update-from-the-server).
+
 ## Common Patterns
 
 ### Timer/Tick Updates

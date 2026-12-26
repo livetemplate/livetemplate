@@ -15,7 +15,7 @@ For pushing updates from server-side code, see [Server Actions Reference](server
 
 ### State Persistence
 
-State persistence is controlled at the field level using the `lvt:"persist"` struct tag. Fields tagged with `lvt:"persist"` are serialized to SessionStore after every successful action (WebSocket, HTTP POST, dispatched, server-initiated). Fields without the tag are ephemeral -- they start at their zero value on each page load and are populated by `Mount()` from the database, URL params, or other sources.
+State persistence is controlled at the field level using the `lvt:"persist"` struct tag. After each successful action (WebSocket, HTTP POST, dispatched, server-initiated), core saves the fields tagged with `lvt:"persist"` that changed to the SessionStore. Fields without the tag are ephemeral -- they start at their zero value on each page load and are populated by `Mount()` from the database, URL params, or other sources.
 
 The SessionStore is only consulted when at least one field in the state struct has the `lvt:"persist"` tag. If no fields are tagged, the state is fully ephemeral -- equivalent to the old `WithEphemeralState()` behavior -- and the SessionStore is never read from or written to, except for [Direct uploads](uploads.md#direct--browser-uploads-straight-to-cloud-storage).
 

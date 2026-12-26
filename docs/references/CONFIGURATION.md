@@ -212,7 +212,7 @@ Maximum nesting depth for recursive `{{template}}` invocations while building th
 The longest `handler.Shutdown(ctx)` waits for connections to close before it force-closes them.
 
 - **Type**: Duration
-- **Default**: `30s`
+- **Default**: `0`, no cap
 - **Example**: `LVT_SHUTDOWN_TIMEOUT=45s`
 - **Format**: Go duration format (`30s`, `1m`, `500ms`, `1h30m`)
 - **Validation**: Must not be negative. `0` removes the cap
@@ -221,8 +221,6 @@ The longest `handler.Shutdown(ctx)` waits for connections to close before it for
 `Shutdown` stops at whichever comes first: this timeout or the deadline on the context you pass. With `0`, only the context bounds the wait.
 
 A browser has 5 seconds to answer the close message. Then `Shutdown` closes its connection. `Shutdown` waits longer only for an action that still runs.
-
-The default is `0`, no cap of its own, both for `New` and for `LoadEnvConfig`. Set `LVT_SHUTDOWN_TIMEOUT` or `WithShutdownTimeout` to add one.
 
 **Recommended values**:
 - Development: `10s`

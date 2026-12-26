@@ -37,6 +37,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Two handlers with one `SessionStore` do not read the `lvt:"persist"` fields of each other.** Each path of each handler now has its own. Before, a page also got the fields of a different handler, if they had the same names. For a value that several pages need, use your own store.
 - **A user who comes back to a path finds its `lvt:"persist"` fields again.** Before, a visit to a different path removed them. An action that clears its fields clears them for its own path only. At a sign-out, call `store.Delete(ctx, ctx.GroupID())`, which removes the fields of all paths, and return a state without the fields of the user.
 - **An action that changes no `lvt:"persist"` field does not always write to the `SessionStore`.** It writes at most each 30 seconds. If your own store removes a session that got no `Set` for some time, this time must be longer.
+- **An action without a method gives an error.** Before, core reported success, so the client emptied the form and nobody saw the wrong name. Now the user sees "This action does not exist.", the form keeps its text, and the server log has the name.
+
+  ```html
+  <form name="filter">…</form> <!-- needs a method Filter -->
+  ```
+
+  `submit`, `upload_<field>_complete` and the action of a `Publish` or a `TriggerAction` still need no method. If a method of yours returns `ErrMethodNotFound`, the user now sees it as any other error.
+- **The user sees an error in the result of an `Async`.** Before, it was only in the log. If `apply` returns an error with internal text, return a text for the user in its place. An error of a `Stream` event is still only in the log.
+- **If a method returns an error, nothing that it asked for happens.** This means `Publish`, `Async` and `Stream`, also in `OnConnect`. Before, an `Async` worked on data that core did not keep. `SetFlash`, `ResetField`, `Subscribe` and `TriggerAction` still work.
+- **`{{.lvt.Pending}}` is true while at least one `Async` of the page runs.** Before, it was true only in the update of its own action, so a second click ended "Loading" too early.
 - **Middleware does not see the panics of an action.** Core now stops them, and writes each one to the server log with its stack. If a tool of yours reports panics from HTTP requests, let it read the log line `Recovered from a panic`. `panic(http.ErrAbortHandler)` in an HTTP request works as before.
 
 ### Added
@@ -51,8 +61,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **An update names the action that caused it.** The client sends a number `n` with each action over the WebSocket, and core repeats it as `answers`. The reply has it, and also the result of `Async`, and what the action triggers in its own tab with `Session.TriggerAction` while it runs. An event of `Stream` has none.
 - **`ctx.ResetField("note")` makes a field show the value of the server again**, also if this value did not change. A name is the `name` of a field or the `id` of an element. For `<details>`, a dialog or a popover, it sets the open state of the template. Call it after the save, because the names go out also if the action returns an error. It does nothing in `Mount`. It needs the client release that knows `reset`. With an older client, the text of the user stays, and no warning comes.
 
+- **A record of `WithInspect` shows what the action did.** It has the state before and after the method, the reply, and the rules that core used for the message, the result and the send. So a record now also has fields that the template does not show.
+
 ### Fixed
 
+- **An update from a different tab keeps the errors of a form.** A `Publish`, a `TriggerAction` or a tab sync removed them while the user still corrected the text. Now only the next action or link of this page removes them. The end of an upload removes only the errors of its own field.
+- **The browser hears of an error in the template.** If the update answered no action, only the log had the error, and "Loading" could stay for ever. Now the page gets `lvt:error` with the code `render`, and "Loading" ends. It needs the client release that knows this message.
+- **The end of an upload over a WebSocket can start an `Async` or a `Stream`.** Before, core did not start the work and wrote a warning to the log.
+- **A form without JavaScript works with one empty field.** Core took the name of an empty input for the name of the action, so nothing was saved. If no method has this name, `Submit` now runs.
 - **A tab does not write old values over the changes of a different tab.** Each action saved all `lvt:"persist"` fields of its own tab. Now it saves only the fields that changed. Two actions at the same moment that change different fields keep both changes.
 - **A second tab on a different path does not remove the `lvt:"persist"` fields of the first one.** The store now has the fields of up to 50 paths for each session. The interface `SessionStore` stays the same, and stored fields of an older version still work. An older version can also read the new value, and gets the fields of the path that was used last.
 - **A slow action does not close the connection.** The answer to the ping of the client waited behind an action or a `Mount` that was still running. After some seconds, the client took the connection for dead and connected again. Now the pong comes at once. If several clicks wait for the action, the server sends a pong each second.

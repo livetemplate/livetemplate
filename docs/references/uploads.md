@@ -103,6 +103,23 @@ Inside `OnUpload`, `ctx` carries the request identity (`ctx.UserID()`,
 An error that `OnUpload` returns shows on the page with its text, as the error of an
 action does. So write a text for the user, and put the internal cause into your log.
 
+After the upload, `UploadAvatarComplete` can start an [`Async`](api-reference.md#async) or a `Stream`, if the page has a WebSocket:
+
+```go
+func (c *Controller) UploadAvatarComplete(state State, ctx *livetemplate.Context) (State, error) {
+    livetemplate.Async(ctx, c.makeThumbnail, func(s State, url string, err error) (State, error) {
+        if err != nil {
+            return s, livetemplate.NewFieldError("avatar", errors.New("this file has no preview"))
+        }
+        s.Thumbnail = url
+        return s, nil
+    })
+    return state, nil
+}
+```
+
+The end of an upload takes away only the errors of its own field. The other errors of the form stay.
+
 #### Sending form fields with an upload
 
 A Proxied upload auto-fires the moment a file is selected — there is no submit

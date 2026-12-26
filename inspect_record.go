@@ -38,8 +38,8 @@ import (
 // that rec can compare it with the correct page, and the updates are slower.
 // The records hold what your users send and see, also what they type into a
 // form. They hold the full state before and after each action, also the fields that
-// the template does not show, and the template files. The page has no authentication. Behind a proxy, the check of the host name does not
-// help.
+// the template does not show, and the template files. The page has no authentication.
+// Behind a proxy, the check of the host name does not help.
 func WithInspect(rec *inspect.Recorder) Option {
 	if rec != nil {
 		rec.SetCompare(samePage)

@@ -6,7 +6,7 @@ The transport is the way of a message: WebSocket or HTTP. A push is an update th
 
 ## State
 
-Done: the audits, the answers of the owner (2026-12-25), and the code and the speed of Phase A. The audit of Phase B is also done: two audits, and one agent that tried to refute them. Steps 1 to 7 of Phase B are done too. The audit and the code of Phase C are done, and its speed is not measured yet. Next: step 8 of Phase B, and the browser tests of docs for Phase A.
+Done: the audits, the answers of the owner (2026-12-25), and the code and the speed of Phase A. The audit of Phase B is also done: two audits, and one agent that tried to refute them. The code and the docs of Phase B are done too. The audit and the code of Phase C are done. Next: `/simplify` for Phases A to C, the speed of step 7 and of Phase C with `heavy --measure`, and the browser tests of docs. Then Phase D.
 
 All of M5a, with its last security repairs, and `ctx.ResetField` of M4b are on this branch of core. The owner approved the plans of M5c, M5d and M5f on 2026-12-26. They change decisions 8, 10 and 13 to 15 here, and Phases D and E. The work in the client needs a branch of the client that has M5a and M4b.
 
@@ -277,7 +277,7 @@ Steps, each with its own commit:
 1. `TestEachCause` gets the values of this plan, and the status and the headers of each answer over HTTP. New lines: an error and a panic after a redirect, `http.ErrAbortHandler`, and a panic of the guard and of the store. Also an undeclared upload field, a refused file in each mode, the guard for a request with a file, and `OnUpload` that asks for work.
    - Done
 2. The reader, `Pong` and the rate limit (decision 2).
-   - Done. `inspect/stages.json` still has the ping as rule `m3`, until step 8
+   - Done
 3. A connection that opens while `Shutdown` runs gets the close message. The folder for each request with files. The comment about the context of `Mount`.
    - Done. A WebSocket counts under a lock, and it looks for a shutdown again after it is in the registry
    - A browser has 5 seconds to answer the close message. Then core closes its connection, but `Shutdown` still waits for an action that runs. Each call of `Shutdown` waits for the end or for its own time limit
@@ -305,29 +305,34 @@ Steps, each with its own commit:
    - Memory: a viewer of `connmem` needs 0.1 KB more, of approximately 58 KB. The stack stays the same. Phase F can remove the fields that `socket` and `livePage` both have
 7. The new rules of decisions 3, 5, 6 and 7, one commit for each. The last one removes `phaseB`.
    - Decision 3 is done. `TestErrorAfterAChangeInPlace`, `TestErrorDoesNotEndAStream` and `TestErrorInOnConnect` (new) prove the parts that `TestEachCause` does not have
-   - Decision 5 is done. `TestUnknownAction` and `TestFormWithOneEmptyField` (new) prove the names and the form without JavaScript. `inspect/stages.json` has the new text of its rule, until step 8 gives it the rules of [Contract](#contract)
+   - Decision 5 is done. `TestUnknownAction` and `TestFormWithOneEmptyField` (new) prove the names and the form without JavaScript.
    - Decision 6 is done. `TestErrorOfAnAsync` (new) shows each kind of error of a result, and that a push keeps it
    - Decision 7 is done, and `phaseB` is gone. `TestTemplateErrorOnce`, `TestLoadingEnds`, `TestLoadingAfterAFaultOfCore` and `TestLoadingAfterAPanicOfTheStore` (new) prove it
 8. `inspect/stages.json`, `CLAUDE.md`, the docs and the changelog.
+   - Done. Four lines of the contract are green now: the value of Action, and the rules `m`, `r` and `t`. On this branch, 44 of 52 lines are green. The red ones are the five of M4b, and the rules `e`, `g` and `s` of the client
+   - The record of a method has the full state before and after it, up to 64 KB. A field that the template does not show is in it too, so the comment of `WithInspect` says this
+   - `TestRulesOfEachCause` (new) compares the rules of each record with the ones that `TestEachCause` names. It found one line with a wrong name: `OnUpload` asks for work in a form, which is rule `m7` and not `m5`
+   - The reason of rule `r5` has a fixed text and not the error of the method. The user can see the reply, which has the error as before
+   - After this step and the merge of Phase C, all tests of core pass with `-race`. The Chrome tests of the visualiser and the browser suite of lvt also pass, with the client of this milestone
 
 Step 1 is first. Step 3 comes after step 2, because both change `socket.open`. Step 4 can run beside them, in its own worktree. Steps 5 to 8 come one after the other. Each step puts the value of the plan in place of its own `changesInPhaseB` lines. The work in client and lvt can run beside all steps, and must be complete before the browser tests.
 
 - [ ] `/simplify` on the diff.
 - [x] `TestEachCause` passes without `phaseB`. Each line names the rule `m` or `r` that it proves. Seven lines have none: a page load for JSON, and a request that fails before its action.
 - [ ] `TestM5PongWaitsForASlowAction`, `TestM5PushDropsErrors` and `TestM5TemplateErrorInPush` of the audit fail before the change, and pass after it. The last two do.
-- [ ] `TestPongDuringSlowAction` and `TestPongFlood` (new), with `-race`: with 0 to 3 waiting clicks, a pong comes at least each 2 seconds. 1,000 pings to a browser that reads nothing do not close the connection. A write that fails leaves the gauge of the send buffer at 0.
-- [ ] `TestPongDuringManyActions` and `TestLeaveDuringSlowAction` (new): 20 waiting clicks of 0.9 seconds have a pong in each second. If the tab closes or `Shutdown` starts during a slow action with 0 to 5 waiting clicks, the Async of the action starts. The waiting clicks that core can still read run. `TestCloseDuringSlowAction` (new): after `LiveHandler.Close`, none runs.
-- [ ] `TestRateLimitAfterSlowAction` (new): 41 clicks at 8 in a second during an action of 5.5 seconds all get a good answer. Later, 41 clicks at one moment do not. Of 1,000 clicks at one moment during the slow action, at most 80 pass.
-- [ ] `TestShutdownDuringOpen`, `TestShutdownWithoutAnswer`, `TestShutdownTwice` and `TestFormFolder` (new): `Shutdown` ends without an error, also if a browser does not answer. A tab that closes removes no file of a form post, and no file stays after the answer. `TestFormWithRefusedFile` (new): the action gets the fields after the file, in each mode over HTTP. Phase D changes the last part for a page with a WebSocket.
-- [ ] `TestPanicOfTheApp` (new): each call of decision 9 gives one line with a stack, and the next action works. No message to the browser has the value of the panic.
+- [x] `TestPongDuringSlowAction` and `TestPongFlood` (new), with `-race`: with 0 to 3 waiting clicks, a pong comes at least each 2 seconds. 1,000 pings to a browser that reads nothing do not close the connection. A write that fails leaves the gauge of the send buffer at 0.
+- [x] `TestPongDuringManyActions` and `TestLeaveDuringSlowAction` (new): 20 waiting clicks of 0.9 seconds have a pong in each second. If the tab closes or `Shutdown` starts during a slow action with 0 to 5 waiting clicks, the Async of the action starts. The waiting clicks that core can still read run. `TestCloseDuringSlowAction` (new): after `LiveHandler.Close`, none runs.
+- [x] `TestRateLimitAfterSlowAction` (new): 41 clicks at 8 in a second during an action of 5.5 seconds all get a good answer. Later, 41 clicks at one moment do not. Of 1,000 clicks at one moment during the slow action, at most 80 pass.
+- [x] `TestShutdownDuringOpen`, `TestShutdownWithoutAnswer`, `TestShutdownTwice` and `TestFormFolder` (new): `Shutdown` ends without an error, also if a browser does not answer. A tab that closes removes no file of a form post, and no file stays after the answer. `TestFormWithRefusedFile` (new): the action gets the fields after the file, in each mode over HTTP. Phase D changes the last part for a page with a WebSocket.
+- [x] `TestPanicOfTheApp` (new): each call of decision 9 gives one line with a stack, and the next action works. No message to the browser has the value of the panic.
 - [x] `TestAsync_ResultWaitsForAFullQueue` passes. "Loading" also ends if the store has a panic at the save of the result (`TestLoadingAfterAPanicOfTheStore`).
 - [x] `TestTemplateErrorOnce` (new): 10 events of a stream with a broken template give one message. After a good update, a new error gives one more.
-- [ ] `TestRefusedUploadStart` (new): each of the four modes shows its reason in `.lvt.UploadError`. A client test sends two files, and one refused entry ends the wait for both and empties the input. The secret text of a presigner is only in the log. An empty list of files gives no panic.
-- [ ] Client tests: an error message fires `lvt:error` with `code`, `message` and `answers`, and the page stays the same. An update ends the wait for the pong. After `success: false`, `load_more` goes out again after a pause that grows, or when the end of the list comes into view again.
+- [x] `TestRefusedUploadStart` (new): each of the four modes shows its reason in `.lvt.UploadError`. A client test sends two files, and one refused entry ends the wait for both and empties the input. The secret text of a presigner is only in the log. An empty list of files gives no panic.
+- [x] Client tests: an error message fires `lvt:error` with `code`, `message` and `answers`, and the page stays the same. An update ends the wait for the pong. After `success: false`, `load_more` goes out again after a pause that grows, or when the end of the list comes into view again.
 - [x] In Chrome: a refused upload shows its reason at the field. A named form keeps its text after the error. Typing in the autocomplete of lvt does not show "This action does not exist." "Loading" ends after a panic of the page (`TestLoadingEndsAfterAPanicOfThePage` in lvt).
 - [ ] Only these older tests change: `TestLvtPending_PerRenderSemantics` (now `TestLvtPending_WhileWorkRuns`), `TestPingIsSubjectToRateLimit`, `TestActionNumber`, `TestActionGuard_UploadStart`, `TestActionGuard_UploadStartOverHTTP`, `TestInspectRecordsUpdates`, `TestLiveHandler_MetricsMoveOnRealTraffic` and `TestHTTPMultipartUpload_FilesAvailableInAction`. The commit names each other one.
-- [ ] `go test -run '^$' -bench 'CompositeUpdate$' -benchmem .` gives at most 53 allocations, as today. The trial has 44. Steps 6 and 7 have 46. Before step 7, the speed passes with `heavy --measure`.
-- [ ] The value of Action and the rules `m`, `r` and `t` are green, and `go test ./inspect -run TestRoadmapTable` passes. A record of a browser with rules of Click is accepted.
+- [ ] `go test -run '^$' -bench 'CompositeUpdate$' -benchmem .` gives at most 53 allocations, as today. The trial has 44. Steps 6 to 8 have 46. Before step 7, the speed passes with `heavy --measure`.
+- [x] The value of Action and the rules `m`, `r` and `t` are green, and `go test ./inspect -run TestRoadmapTable` passes. A record of a browser with rules of Click is accepted.
 
 ### Phase C: stored fields
 
