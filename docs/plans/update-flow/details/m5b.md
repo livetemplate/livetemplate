@@ -40,7 +40,8 @@ The owner's rule of 2026-12-25: a decision must be good for every customer of Li
    - alternative: the reader runs the actions under a lock, which saves one goroutine | because: it then cannot answer a ping during an action
    - As today, one message waits in the channel and one in the reader. Then the reader stops, and TCP holds the rest. While it waits, it sends a pong each second
      - alternative: a queue of 64 messages, or a refusal | because: the queue holds up to 64 MiB for one browser. After a refusal, the client counts earlier good clicks as lost
-   - `Connection.Pong` (new) sets a mark and never waits. The mark takes no place in the send queue, because a queue of one place then closes the connection. Only the writer goroutine writes. In the client, each message of the WebSocket ends the wait for the pong, but an answer over HTTP does not
+     - It counts the second from the last pong, and not from the start of the wait. Otherwise, 20 waiting clicks of 0.9 seconds give no pong for 16 seconds
+   - `Connection.Pong` (new) sets a mark and never waits. A pong that cannot go out does not end the connection. Otherwise, an action that runs loses its Async, and the waiting clicks do not run. The mark takes no place in the send queue, because a queue of one place then closes the connection. Only the writer goroutine writes. In the client, each message of the WebSocket ends the wait for the pong, but an answer over HTTP does not
      - alternative: `Connection.Reply` | because: it can wait 5 seconds, and then it closes the connection
    - The rate limit also permits the messages that a browser can send at the permitted speed while a method ran: its time multiplied by the limit. This permission ends after one second without a message. So a flood behind a slow action is still refused
      - The bucket of the limit fills above its burst only while the reader waits for the loop, because TCP then holds the messages. The bucket is a small type in core, because `golang.org/x/time/rate` always stops at the burst
@@ -198,6 +199,7 @@ Steps, each with its own commit:
    - Done. `inspect/stages.json` still has the ping as rule `m3`, until step 8
 3. A connection that opens while `Shutdown` runs gets the close message. The folder for each request with files. The comment about the context of `Mount`.
    - Done. A WebSocket counts under a lock, and it looks for a shutdown again after it is in the registry
+   - A browser has 5 seconds to answer the close message. Then core closes its connection, but `Shutdown` still waits for an action that runs. Each call of `Shutdown` waits for the end or for its own time limit
    - The folder has a random name, because the name of the session group comes from the cookie of the browser. With a changed cookie, the end of a WebSocket removed any folder of the server. The released versions have this fault
    - Core also removes the files that `net/http` writes for a large form, because `net/http` does not do it for a copy of the request
    - The context of `Mount` over a WebSocket ends after the connection, but not while `Mount` runs. The docs now say it
@@ -213,8 +215,9 @@ Step 1 is first. Step 3 comes after step 2, because both change `socket.open`. S
 - [ ] `TestEachCause` passes without `phaseB`. Each line names the rule `m` or `r` that it proves.
 - [ ] `TestM5PongWaitsForASlowAction`, `TestM5PushDropsErrors` and `TestM5TemplateErrorInPush` of the audit fail before the change, and pass after it.
 - [ ] `TestPongDuringSlowAction` and `TestPongFlood` (new), with `-race`: with 0 to 3 waiting clicks, a pong comes at least each 2 seconds. 1,000 pings to a browser that reads nothing do not close the connection. A write that fails leaves the gauge of the send buffer at 0.
+- [ ] `TestPongDuringManyActions` and `TestLeaveDuringSlowAction` (new): 20 waiting clicks of 0.9 seconds have a pong in each second. If the tab closes or `Shutdown` starts during a slow action with 0 to 5 waiting clicks, the Async of the action starts. At least one waiting click runs.
 - [ ] `TestRateLimitAfterSlowAction` (new): 41 clicks at 8 in a second during an action of 5.5 seconds all get a good answer. Later, 41 clicks at one moment do not. Of 1,000 clicks at one moment during the slow action, at most 80 pass.
-- [ ] `TestShutdownDuringOpen` and `TestFormFolder` (new): `Shutdown` ends without an error. A tab that closes removes no file of a form post, and no file stays after the answer. Phase D changes the last part for a page with a WebSocket.
+- [ ] `TestShutdownDuringOpen`, `TestShutdownWithoutAnswer`, `TestShutdownTwice` and `TestFormFolder` (new): `Shutdown` ends without an error, also if a browser does not answer. A tab that closes removes no file of a form post, and no file stays after the answer. Phase D changes the last part for a page with a WebSocket.
 - [ ] `TestPanicOfTheApp` (new): each call of decision 9 gives one line with a stack, and the next action works. No message to the browser has the value of the panic.
 - [ ] `TestAsync_ResultWaitsForAFullQueue` passes. "Loading" also ends if the store has a panic at the save of the result.
 - [ ] `TestTemplateErrorOnce` (new): 10 events of a stream with a broken template give one message. After a good update, a new error gives one more.

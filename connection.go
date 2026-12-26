@@ -52,7 +52,10 @@ type socket struct {
 	uploadRegistry uploadRegistry
 	limit          *messageLimit      // nil without a limit
 	messages       chan wsReadMessage // from read to loop
-	pinged         bool               // only the reader uses it
+
+	// Only the reader uses these.
+	pinged bool
+	ponged time.Time // the last pong
 
 	undo []func() // what close must do, in the sequence of open
 }
@@ -106,6 +109,7 @@ func (s *socket) open(w http.ResponseWriter) bool {
 	// The reader starts here, so that the browser also gets a pong while Mount runs.
 	s.limit = s.h.newMessageLimit()
 	s.messages = make(chan wsReadMessage, 1)
+	s.ponged = time.Now()
 	go s.read()
 	s.subscribe()
 
@@ -582,32 +586,37 @@ func (s *socket) ping(data []byte) bool {
 		s.pinged = true
 		warnOfWire(msg.Data["wire"])
 	}
-	s.connection.Pong()
+	s.pong()
 	return true
 }
 
+func (s *socket) pong() {
+	s.connection.Pong()
+	s.ponged = time.Now()
+}
+
 // pass gives a message to the loop. While it waits for room, it cannot read a ping,
-// so it sends a pong each second. It returns false when the connection ended.
+// so it sends a pong one second after the last one. It counts from the last pong and
+// not from the start of the wait, because many short waits can follow each other.
+// It returns false when the connection ended.
 func (s *socket) pass(m wsReadMessage) bool {
 	select {
 	case s.messages <- m:
 		return true
 	default:
 	}
-	var second <-chan time.Time
-	if m.err == nil {
-		ticker := time.NewTicker(time.Second)
-		defer ticker.Stop()
-		second = ticker.C
-	}
 	for {
+		var next <-chan time.Time
+		if m.err == nil {
+			next = time.After(time.Until(s.ponged.Add(time.Second)))
+		}
 		select {
 		case s.messages <- m:
 			return true
 		case <-s.connection.Done():
 			return false
-		case <-second:
-			s.connection.Pong()
+		case <-next:
+			s.pong()
 		}
 	}
 }

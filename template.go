@@ -1372,6 +1372,7 @@ func (t *Template) Handle(controller interface{}, state State, opts ...HandleOpt
 		actionGuard:       config.actionGuard,
 		notFoundHandler:   config.notFound,
 		shutdownChan:      make(chan struct{}),
+		shutdownDone:      make(chan struct{}),
 	}
 
 	// Wire up metrics to registry for WebSocket observability

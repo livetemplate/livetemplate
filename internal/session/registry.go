@@ -284,8 +284,10 @@ var PongMessage = []byte(`{"pong":true}`)
 var pongFrame = &wsMessage{messageType: 1, data: PongMessage} // 1 is a text message
 
 // Pong tells the browser that the connection works. It never waits and never
-// closes the connection, so the goroutine that reads can call it. It takes no
-// place in the send queue. Pongs that are not written yet become one.
+// closes the connection, so the goroutine that reads can call it. If the write
+// fails, the next message or the reader finds that the browser is gone, and an
+// action that runs can still end. A pong takes no place in the send queue. Pongs
+// that are not written yet become one.
 func (c *Connection) Pong() {
 	select {
 	case c.pong <- struct{}{}:
@@ -443,32 +445,29 @@ func (c *Connection) writePump() {
 	}()
 
 	for {
-		var msg *wsMessage
-		var err error
 		select {
-		case msg = <-c.sendChan:
-			err = c.write(msg)
+		case msg := <-c.sendChan:
+			err := c.write(msg)
 			if c.metrics != nil {
 				c.metrics.WSAddBufferSize(-1)
 			}
+			if err != nil {
+				if c.metrics != nil {
+					c.metrics.WSWriteError()
+				}
+				c.stop()
+				slog.Warn("WebSocket write failed, closing connection",
+					slog.Any("error", err),
+					slog.Int("message_type", msg.messageType),
+					slog.String("group_id", c.GroupID),
+					slog.String("user_id", c.UserID))
+				return
+			}
 		case <-c.pong:
-			msg = pongFrame
-			err = c.write(msg)
+			_ = c.write(pongFrame)
 		case <-c.done:
 			// Drain remaining messages before closing
 			c.drainSendChannel(true)
-			return
-		}
-		if err != nil {
-			if c.metrics != nil {
-				c.metrics.WSWriteError()
-			}
-			c.stop()
-			slog.Warn("WebSocket write failed, closing connection",
-				slog.Any("error", err),
-				slog.Int("message_type", msg.messageType),
-				slog.String("group_id", c.GroupID),
-				slog.String("user_id", c.UserID))
 			return
 		}
 	}

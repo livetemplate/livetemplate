@@ -1,13 +1,17 @@
 package livetemplate
 
 import (
+	"context"
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"github.com/gorilla/websocket"
 )
 
 type slowState struct{ N int }
@@ -16,6 +20,7 @@ type slowState struct{ N int }
 type slowApp struct {
 	mount, click time.Duration
 	clicks       int
+	async        int // of Slow, that ran
 }
 
 func (a *slowApp) Mount(s slowState, _ *Context) (slowState, error) {
@@ -26,6 +31,7 @@ func (a *slowApp) Mount(s slowState, _ *Context) (slowState, error) {
 func (a *slowApp) Slow(s slowState, ctx *Context) (slowState, error) {
 	d, err := time.ParseDuration(ctx.GetString("time"))
 	time.Sleep(d)
+	Async(ctx, func(context.Context) (int, error) { a.async++; return 0, nil }, func(s slowState, _ int, err error) (slowState, error) { return s, err })
 	return s, err
 }
 
@@ -41,14 +47,25 @@ func slow(d time.Duration) string { return `{"action":"slow","data":{"time":"` +
 const click = `{"action":"click"}`
 
 // stalledSocket is a causeSocket whose browser takes no message until stall is
-// closed.
+// closed. As with a real one, a write fails after the browser left and after the
+// close message.
 type stalledSocket struct {
 	*causeSocket
 	stall chan struct{}
+	ended bool // the close message went out
 }
 
 func (s *stalledSocket) WriteMessage(kind int, data []byte) error {
 	<-s.stall
+	select {
+	case <-s.closed:
+		return net.ErrClosed
+	default:
+	}
+	if s.ended {
+		return websocket.ErrCloseSent
+	}
+	s.ended = kind == WSCloseMessage
 	return s.causeSocket.WriteMessage(kind, data)
 }
 
@@ -63,7 +80,7 @@ func (o oneSocket) Upgrade(http.ResponseWriter, *http.Request, http.Header) (WSC
 func inBubble(t *testing.T, app *slowApp, run func(t *testing.T, s *stalledSocket, h *liveHandler), opts ...Option) {
 	t.Chdir(t.TempDir()) // for .uploads
 	synctest.Test(t, func(t *testing.T) {
-		s := &stalledSocket{&causeSocket{in: make(chan string, 2000), closed: make(chan struct{})}, make(chan struct{})}
+		s := &stalledSocket{causeSocket: &causeSocket{in: make(chan string, 2000), closed: make(chan struct{})}, stall: make(chan struct{})}
 		close(s.stall)
 		store := NewMemorySessionStore()
 		defer store.Close()
@@ -120,6 +137,65 @@ func TestPongDuringSlowAction(t *testing.T) {
 				}
 			})
 		})
+	}
+}
+
+// TestPongDuringManyActions: the clicks have the ping behind them. Each of them needs
+// less than a second, and all together need many seconds.
+func TestPongDuringManyActions(t *testing.T) {
+	for name, message := range map[string]string{"clicks": click, "slow and fast actions": slow(0)} {
+		t.Run(name, func(t *testing.T) {
+			inBubble(t, &slowApp{click: 900 * time.Millisecond}, func(t *testing.T, s *stalledSocket, _ *liveHandler) {
+				for range 10 {
+					s.in <- click
+					s.in <- message
+				}
+				s.in <- ping()
+				s.take()
+				for at := range 8 {
+					time.Sleep(time.Second + time.Millisecond)
+					synctest.Wait()
+					if pongsIn(s.take()) == 0 {
+						t.Errorf("no pong in second %d", at+1)
+					}
+				}
+			})
+		})
+	}
+}
+
+// TestLeaveDuringSlowAction: a user clicks some times during a slow action, and then
+// the page closes. The Async of this action still starts, and a click that already
+// arrived still runs. No goroutine stays, or the bubble of the test fails.
+func TestLeaveDuringSlowAction(t *testing.T) {
+	for _, clicks := range []int{0, 1, 2, 3, 5} {
+		for name, leave := range map[string]func(*testing.T, *stalledSocket, *liveHandler){
+			"the browser leaves": func(_ *testing.T, s *stalledSocket, _ *liveHandler) { _ = s.Close() },
+			"Shutdown": func(t *testing.T, _ *stalledSocket, h *liveHandler) {
+				go func() {
+					if err := h.Shutdown(t.Context()); err != nil {
+						t.Error(err)
+					}
+				}()
+			},
+		} {
+			t.Run(fmt.Sprintf("%s after %d clicks", name, clicks), func(t *testing.T) {
+				app := &slowApp{}
+				inBubble(t, app, func(t *testing.T, s *stalledSocket, h *liveHandler) {
+					s.in <- slow(closeAnswerWait + 2*time.Second)
+					for range clicks {
+						s.in <- click
+					}
+					synctest.Wait()
+					leave(t, s, h)
+					time.Sleep(20 * time.Second)
+					synctest.Wait()
+					if app.async != 1 || app.clicks < min(clicks, 1) {
+						t.Errorf("%d Async and %d clicks ran", app.async, app.clicks)
+					}
+				})
+			})
+		}
 	}
 }
 

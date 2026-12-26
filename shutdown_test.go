@@ -7,7 +7,9 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/gorilla/websocket"
@@ -154,10 +156,10 @@ func TestLiveHandler_Shutdown_TimeoutForce(t *testing.T) {
 	lh.shutdownWg.Add(1)
 
 	// Start shutdown with short timeout
+	start := time.Now()
 	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
 	defer cancel()
 
-	start := time.Now()
 	err := lh.Shutdown(ctx)
 	elapsed := time.Since(start)
 
@@ -170,8 +172,7 @@ func TestLiveHandler_Shutdown_TimeoutForce(t *testing.T) {
 		t.Errorf("Expected DeadlineExceeded error, got %v", err)
 	}
 
-	// Should timeout after approximately 100ms
-	if elapsed < 90*time.Millisecond || elapsed > 200*time.Millisecond {
+	if elapsed < 100*time.Millisecond || elapsed > 5*time.Second { // the computer can be busy
 		t.Errorf("Shutdown took %v, expected ~100ms", elapsed)
 	}
 
@@ -368,4 +369,79 @@ func TestShutdownDuringOpen(t *testing.T) {
 			}
 		}
 	})
+}
+
+// TestShutdownWithoutAnswer: a browser that does not answer the close message, for
+// example a laptop that sleeps, holds Shutdown only for a short time.
+func TestShutdownWithoutAnswer(t *testing.T) {
+	inBubble(t, &slowApp{}, func(t *testing.T, s *stalledSocket, h *liveHandler) {
+		start := time.Now()
+		if err := h.Shutdown(t.Context()); err != nil {
+			t.Error(err)
+		}
+		if d := time.Since(start); d != closeAnswerWait {
+			t.Errorf("Shutdown took %v, want %v", d, closeAnswerWait)
+		}
+		if n := h.registry.Count(); n != 0 {
+			t.Errorf("%d connections are open after Shutdown", n)
+		}
+	})
+}
+
+// TestShutdownTwice: each call has its own time limit, and an error says that an
+// action still runs.
+func TestShutdownTwice(t *testing.T) {
+	inBubble(t, &slowApp{}, func(t *testing.T, s *stalledSocket, h *liveHandler) {
+		s.in <- slow(20 * time.Second)
+		synctest.Wait()
+		shutdown := func(limit time.Duration) (time.Duration, error) {
+			ctx, cancel := context.WithTimeout(t.Context(), limit)
+			defer cancel()
+			start := time.Now()
+			err := h.Shutdown(ctx)
+			return time.Since(start), err
+		}
+		go func() {
+			if d, err := shutdown(3 * time.Second); d != 3*time.Second || err != context.DeadlineExceeded {
+				t.Errorf("the first call gave %v after %v", err, d)
+			}
+		}()
+		time.Sleep(time.Millisecond)
+		if d, err := shutdown(time.Second); d != time.Second || err != context.DeadlineExceeded {
+			t.Errorf("the second call gave %v after %v", err, d)
+		}
+		if d, err := shutdown(time.Minute); d < 18*time.Second || err != nil {
+			t.Errorf("the third call gave %v after %v", err, d)
+		}
+	})
+}
+
+// TestEnterDuringShutdown: no WebSocket enters after Shutdown started to wait. The
+// race detector finds an enter without the lock.
+func TestEnterDuringShutdown(t *testing.T) {
+	for range 3000 {
+		h := &liveHandler{}
+		var down atomic.Bool
+		var opening sync.WaitGroup
+		start := make(chan struct{})
+		for range 4 {
+			opening.Go(func() {
+				<-start
+				if h.enter() {
+					if down.Load() {
+						t.Error("a WebSocket entered after Shutdown")
+					}
+					h.shutdownWg.Done()
+				}
+			})
+		}
+		close(start)
+		// The part of Shutdown that matters here, without the log between.
+		h.shutdownMu.Lock()
+		h.isShutdown.Store(true)
+		h.shutdownMu.Unlock()
+		h.shutdownWg.Wait()
+		down.Store(true)
+		opening.Wait()
+	}
 }

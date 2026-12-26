@@ -66,6 +66,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **A browser cannot fill the memory with one message.** A message over the WebSocket or a JSON body can have 1 MiB, and `WithMaxMessageSize` changes this. Before, there was no limit. An app with its own `WSUpgrader` needs a method `SetReadLimit` on its connections.
 - **`Shutdown` also closes a WebSocket that opens at the same moment.** Before, core sent no close message to it, and `Shutdown` waited for it until its time limit. A slow sign-in or a slow network could cause this.
+- **A browser that does not answer holds `Shutdown` for 5 seconds at most.** A laptop that sleeps does not answer the close message. Before, `Shutdown` waited for it until its time limit, or for ever without one. Now core closes such a connection. `Shutdown` still waits for an action that runs.
+- **Each call of `Shutdown` has its own time limit.** Before, a second call waited as long as the first one. Then it gave no error, also if a connection was still open.
 - **A tab that closes removes no file of a form post that still runs.** The files of all form posts of a session shared one folder, and core removed it when a tab closed. Now each request with files has its own folder.
 - **A form post with a large file leaves no file behind.** For a form above 32 MB, `net/http` writes a file into the temporary folder of the system. Behind `http.StripPrefix`, or other middleware that copies the request, nobody removed it. A file in a field of an app without a Volume upload also stayed in `.uploads/.tmp`.
 - **An app with `Dir` works if core cannot make `.uploads`.** Each WebSocket that closed gave a panic in the log.

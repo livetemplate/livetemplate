@@ -167,33 +167,43 @@ type brokenSocket struct{ slowSocket }
 func (*brokenSocket) WriteMessage(int, []byte) error { return errors.New("the socket is closed") }
 
 // TestFailedWriteLeavesNoQueue: the metric counts no message of a connection
-// that ended. The first write that fails is a message or a pong.
+// that ended.
 func TestFailedWriteLeavesNoQueue(t *testing.T) {
-	for _, messages := range []int{0, 5} {
-		for _, pong := range []bool{false, true} {
-			gauge := &queueGauge{}
-			registry := NewConnectionRegistry()
-			registry.SetMetrics(gauge)
-			conn := &Connection{Conn: &brokenSocket{}, GroupID: "g"}
-			conn.mu.Lock() // the pump waits, so the queue fills
-			registry.Register(conn, 10)
-			if pong {
-				conn.Pong()
-			}
-			for range messages {
-				if err := conn.Send(wsTextMessage, nil); err != nil {
-					t.Fatal(err)
-				}
-			}
-			conn.mu.Unlock()
-			if pong || messages > 0 {
-				<-conn.pumpExited // the write that failed ends the connection
-			}
-			registry.Unregister(conn)
-			if n := gauge.size.Load(); n != 0 {
-				t.Errorf("after %d messages (pong: %t), the metric has %d messages of a closed connection", messages, pong, n)
-			}
+	gauge := &queueGauge{}
+	registry := NewConnectionRegistry()
+	registry.SetMetrics(gauge)
+	conn := &Connection{Conn: &brokenSocket{}, GroupID: "g"}
+	conn.mu.Lock() // the pump waits, so the queue fills
+	registry.Register(conn, 10)
+	for range 5 {
+		if err := conn.Send(wsTextMessage, nil); err != nil {
+			t.Fatal(err)
 		}
+	}
+	conn.mu.Unlock()
+	<-conn.pumpExited // the write that failed ends the connection
+	registry.Unregister(conn)
+	if n := gauge.size.Load(); n != 0 {
+		t.Errorf("the metric has %d messages of a closed connection", n)
+	}
+}
+
+// TestFailedPongEndsNothing: an action can still run, so only a message that cannot
+// go out ends the connection.
+func TestFailedPongEndsNothing(t *testing.T) {
+	registry := NewConnectionRegistry()
+	conn := &Connection{Conn: &brokenSocket{}, GroupID: "g"}
+	registry.Register(conn, 1)
+	defer registry.Unregister(conn)
+	for range 3 {
+		conn.Pong()
+		for len(conn.pong) > 0 && !conn.isDone() {
+			runtime.Gosched()
+		}
+	}
+	time.Sleep(20 * time.Millisecond) // for the last one
+	if conn.isDone() {
+		t.Error("a pong ended the connection")
 	}
 }
 

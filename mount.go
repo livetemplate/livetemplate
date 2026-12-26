@@ -254,6 +254,7 @@ type liveHandler struct {
 	shutdownTimeout time.Duration // WithShutdownTimeout; 0 = only Shutdown's context bounds the wait
 	shutdownOnce    sync.Once
 	shutdownChan    chan struct{}
+	shutdownDone    chan struct{}  // closed after shutdownWg is empty
 	shutdownWg      sync.WaitGroup // the WebSockets, from enter to the end
 	shutdownMu      sync.Mutex     // so that no WebSocket enters after Shutdown started to wait
 	isShutdown      atomic.Bool
@@ -2495,80 +2496,79 @@ func (h *liveHandler) handleServerActionMessage(msg *pubsub.ServerActionMessage)
 
 func shutdownMessage() []byte { return WSFormatCloseMessage(WSCloseGoingAway, "Server shutting down") }
 
+// closeAnswerWait is how long a browser can take to answer the close message of
+// Shutdown. A laptop that sleeps never answers.
+const closeAnswerWait = 5 * time.Second
+
 // Shutdown gracefully shuts down the LiveHandler.
 //
-// It stops accepting new WebSocket connections, sends close frames to all
-// active connections, and waits for connections to finish (respecting ctx timeout).
+// It stops accepting new WebSocket connections, sends a close message to all
+// active connections, and waits until they end and no action runs. If ctx ends
+// before that, it closes the connections and returns the error of ctx.
 //
-// This method can be called multiple times safely (only first call has effect).
+// Each call waits until the shutdown is complete or its own ctx ends.
 func (h *liveHandler) Shutdown(ctx context.Context) error {
-	var shutdownErr error
-
 	if h.shutdownTimeout > 0 {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, h.shutdownTimeout)
 		defer cancel()
 	}
 
-	h.shutdownOnce.Do(func() {
-		slog.Info("Starting graceful shutdown",
-			slog.String("component", "live_handler"))
+	h.shutdownOnce.Do(h.startShutdown)
 
-		// Mark as shutting down (stops accepting new connections)
-		h.shutdownMu.Lock()
-		h.isShutdown.Store(true)
-		h.shutdownMu.Unlock()
-		close(h.shutdownChan)
-
-		// Get all active connections
-		connections := h.registry.GetAll()
-		slog.Info("Closing active connections",
-			slog.String("component", "live_handler"),
-			slog.Int("count", len(connections)))
-
-		// Send close frames to all connections
-		closeMessage := shutdownMessage()
-		for _, conn := range connections {
-			// Send close frame (best effort, ignore errors)
-			if conn.Conn != nil {
-				_ = conn.Send(WSCloseMessage, closeMessage)
-			}
-		}
-
-		// Wait for all connection goroutines to finish
-		done := make(chan struct{})
-		go func() {
-			h.shutdownWg.Wait()
-			close(done)
-		}()
-
-		// Wait for shutdown or timeout
-		select {
-		case <-done:
-			slog.Info("All connections closed gracefully",
-				slog.String("component", "live_handler"))
-		case <-ctx.Done():
-			slog.Warn("Shutdown timeout reached, forcing close of remaining connections",
-				slog.String("component", "live_handler"))
-			shutdownErr = ctx.Err()
-
-			// Force close remaining connections
-			for _, conn := range h.registry.GetAll() {
-				if conn.Conn != nil {
-					if err := conn.Conn.Close(); err != nil {
-						slog.Warn("Failed to force close connection",
-							slog.String("component", "live_handler"),
-							slog.Any("error", err))
-					}
-				}
-			}
-		}
-
+	select {
+	case <-h.shutdownDone:
 		slog.Info("Shutdown complete",
 			slog.String("component", "live_handler"))
-	})
+		return nil
+	case <-ctx.Done():
+		slog.Warn("Shutdown timeout reached, forcing close of remaining connections",
+			slog.String("component", "live_handler"))
+		h.closeSockets()
+		return ctx.Err()
+	}
+}
 
-	return shutdownErr
+// startShutdown refuses new connections and tells the open ones to close. It
+// closes shutdownDone when all have ended.
+func (h *liveHandler) startShutdown() {
+	h.shutdownMu.Lock()
+	h.isShutdown.Store(true)
+	h.shutdownMu.Unlock()
+	close(h.shutdownChan)
+
+	connections := h.registry.GetAll()
+	slog.Info("Starting graceful shutdown",
+		slog.String("component", "live_handler"),
+		slog.Int("count", len(connections)))
+	closeMessage := shutdownMessage()
+	for _, conn := range connections {
+		if conn.Conn != nil {
+			_ = conn.Send(WSCloseMessage, closeMessage)
+		}
+	}
+
+	go func() {
+		noAnswer := time.AfterFunc(closeAnswerWait, h.closeSockets)
+		defer noAnswer.Stop()
+		h.shutdownWg.Wait()
+		close(h.shutdownDone)
+	}()
+}
+
+// closeSockets closes the WebSocket of each connection. An action that runs goes on,
+// and its connection ends after it.
+func (h *liveHandler) closeSockets() {
+	for _, conn := range h.registry.GetAll() {
+		if conn.Conn == nil {
+			continue
+		}
+		if err := conn.Conn.Close(); err != nil {
+			slog.Debug("Failed to force close connection",
+				slog.String("component", "live_handler"),
+				slog.Any("error", err))
+		}
+	}
 }
 
 // MetricsHandler returns an HTTP handler that exports Prometheus metrics.

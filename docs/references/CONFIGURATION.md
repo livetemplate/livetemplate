@@ -220,6 +220,8 @@ The longest `handler.Shutdown(ctx)` waits for connections to close before it for
 
 `Shutdown` stops at whichever comes first: this timeout or the deadline on the context you pass. With `0`, only the context bounds the wait.
 
+A browser has 5 seconds to answer the close message. Then `Shutdown` closes its connection. `Shutdown` waits longer only for an action that still runs.
+
 The default is `0`, no cap of its own, both for `New` and for `LoadEnvConfig`. Set `LVT_SHUTDOWN_TIMEOUT` or `WithShutdownTimeout` to add one.
 
 **Recommended values**:
