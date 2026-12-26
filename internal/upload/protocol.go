@@ -86,24 +86,21 @@ type UploadCompleteResponse struct {
 	Error      string `json:"error"`       // Error message if failed
 }
 
-// UploadCompleteHTTPMessage is the WebSocket-disabled completion (issue #448).
-// Over WebSocket the per-connection registry carries the presigned entry from
-// upload_start → upload_complete, but stateless HTTP gives each request a fresh
-// registry, so the entry is gone by completion time. The WS-disabled client
-// therefore re-sends the entry metadata (and the ref it uploaded to) so the
-// server can reconstruct the completed entry and run upload_<field>_complete
-// without a persistent registry. The ref is client-asserted, at the same trust
-// level as the presigned PUT the client just performed.
+// UploadCompleteHTTPMessage is the end of a direct upload without a WebSocket
+// (issue #448). A connection keeps the entry between upload_start and
+// upload_complete, but each HTTP request has a fresh registry. So the client sends
+// the address that it uploaded to, and the server looks for it in the SessionStore.
+// The name and the size must be those of upload_start, and the type comes from the store.
 type UploadCompleteHTTPMessage struct {
 	Action     string               `json:"action"`      // "upload_complete"
 	UploadName string               `json:"upload_name"` // Field name
-	Entries    []CompletedEntryMeta `json:"entries"`     // Client-asserted entry metadata
+	Entries    []CompletedEntryMeta `json:"entries"`     // The files, as the browser says
 }
 
-// CompletedEntryMeta is one reconstructed entry's client-asserted metadata.
+// CompletedEntryMeta is one file of an UploadCompleteHTTPMessage. The client also
+// sends its type, and the server does not read it.
 type CompletedEntryMeta struct {
 	ClientName string `json:"client_name"` // Original filename
-	Type       string `json:"type"`        // MIME type
 	Size       int64  `json:"size"`        // File size in bytes
 	Ref        string `json:"ref"`         // External reference (the URL the browser uploaded to)
 }
@@ -205,8 +202,8 @@ func ParseUploadCompleteMessage(data []byte) (*UploadCompleteMessage, error) {
 	return &msg, nil
 }
 
-// ParseUploadCompleteHTTPMessage parses a WS-disabled upload_complete handshake
-// (issue #448) carrying per-entry client-asserted metadata.
+// ParseUploadCompleteHTTPMessage parses the end of a direct upload without a
+// WebSocket.
 func ParseUploadCompleteHTTPMessage(data []byte) (*UploadCompleteHTTPMessage, error) {
 	var msg UploadCompleteHTTPMessage
 	if err := jsonutil.API.Unmarshal(data, &msg); err != nil {

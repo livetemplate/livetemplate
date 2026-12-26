@@ -11,6 +11,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **A browser cannot remove or write a folder outside the upload folder.** The name of the folder for temporary files came from the session cookie. With a changed cookie, a browser without a sign-in could make core remove any folder that the app can write to. This affects each app with an upload field in Volume mode, which is the default. Now the name of the folder is a hash of the session ID.
 - **The text fields of a form cannot fill the memory of the server.** If an app has a Proxied upload field or a field with `Dir`, core read all text fields of a form without a limit for their sum. Now core refuses a form with more than 10 MB of text fields with the status 413, as net/http does for other forms.
+- **A browser cannot give your app an address of its own as a Direct upload.** At the end of an upload without a WebSocket, core took any address from the browser as `ExternalRef`. An app that opens this address on its server could read an internal page for an attacker.
+  - This affects each app with an upload field, in each mode, also if its pages use a WebSocket. The app is at risk if a completion action opens or shows `ExternalRef`.
+  - Now core takes only an address that it gave to this session, for this field and file, in the last 24 hours. For any other address, the field shows an error. The client does not change.
+  - Core keeps these addresses in the `SessionStore`. If you run several servers, they must share one store, or each session must stay on one server.
+  - A `SessionStore` of your own must return `[]byte` values unchanged. If it does not, core refuses a Direct upload without a WebSocket.
+  - A session has room for 1,000 addresses. Without a WebSocket, one choice can have at most 1,000 files, also if `MaxEntries` is not set.
+- **`WithActionGuard` also checks the start of an upload without a WebSocket.** Before, core answered such a start on a page whose guard refuses everything. For a Direct upload, this answer has a signed address that can write to your storage.
+  - This affects each app with `WithActionGuard` and an upload field.
+  - The guard now sees the action `upload_start` over HTTP, as over a WebSocket. If your guard allows actions by name, allow `upload_start` for the visitors who can upload.
 
 ## [v0.39.12] - 2026-12-25
 

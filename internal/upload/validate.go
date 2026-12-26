@@ -27,6 +27,11 @@ func ValidateEntry(entry *uploadtypes.UploadEntry, config uploadtypes.UploadConf
 		return err
 	}
 
+	// The SessionStore keeps the type of a Direct upload, and no real one is longer (RFC 6838)
+	if config.Mode == uploadtypes.UploadModeDirect && len(entry.ClientType) > 255 {
+		return &ValidationError{Field: "type", Message: "the file type is too long"}
+	}
+
 	// Validate file size
 	if config.MaxFileSize > 0 && entry.ClientSize > config.MaxFileSize {
 		return &ValidationError{

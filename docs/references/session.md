@@ -17,7 +17,7 @@ For pushing updates from server-side code, see [Server Actions Reference](server
 
 State persistence is controlled at the field level using the `lvt:"persist"` struct tag. Fields tagged with `lvt:"persist"` are serialized to SessionStore after every successful action (WebSocket, HTTP POST, dispatched, server-initiated). Fields without the tag are ephemeral -- they start at their zero value on each page load and are populated by `Mount()` from the database, URL params, or other sources.
 
-The SessionStore is only consulted when at least one field in the state struct has the `lvt:"persist"` tag. If no fields are tagged, the state is fully ephemeral -- equivalent to the old `WithEphemeralState()` behavior -- and the SessionStore is never read from or written to.
+The SessionStore is only consulted when at least one field in the state struct has the `lvt:"persist"` tag. If no fields are tagged, the state is fully ephemeral -- equivalent to the old `WithEphemeralState()` behavior -- and the SessionStore is never read from or written to. There is one exception: core keeps the addresses of [Direct uploads](uploads.md#direct--browser-uploads-straight-to-cloud-storage) in it.
 
 ```go
 type TodoState struct {
@@ -41,7 +41,7 @@ In this example, `Filter` and `Page` survive page refreshes because they are per
 
 ### State Persistence Matrix
 
-Fields tagged with `lvt:"persist"` follow this persistence schedule. Untagged fields are always ephemeral (zero value on load, populated by `Mount()`). If no fields have the `lvt:"persist"` tag, the SessionStore is never consulted.
+Fields tagged with `lvt:"persist"` follow this persistence schedule. Untagged fields are always ephemeral (zero value on load, populated by `Mount()`). If no fields have the `lvt:"persist"` tag, the state never uses the SessionStore.
 
 | Operation | `lvt:"persist"` fields | Untagged fields |
 |-----------|----------------------|-----------------|
@@ -302,7 +302,7 @@ type SessionStore interface {
 }
 ```
 
-**`[]byte` contract for selective persistence:** when the framework persists `lvt:"persist"` fields, it always passes `[]byte` (JSON) to `Set()` and requires `Get()` to return that same `[]byte` (or `nil`) unchanged. A custom `SessionStore` that transforms the value on the round-trip — for example, JSON-unmarshalling it into a `map` — breaks persistence: persist fields silently fall back to fresh state on every request (a warning is logged, no error returned). Both built-in stores honor this automatically; see the `SessionStore` doc comment for the full contract.
+**`[]byte` contract for selective persistence:** when the framework persists `lvt:"persist"` fields, it always passes `[]byte` (JSON) to `Set()` and requires `Get()` to return that same `[]byte` (or `nil`) unchanged. A custom `SessionStore` that transforms the value on the round-trip — for example, JSON-unmarshalling it into a `map` — breaks persistence: persist fields silently fall back to fresh state on every request (a warning is logged, no error returned). Both built-in stores honor this automatically; see the `SessionStore` doc comment for the full contract. The addresses of Direct uploads are `[]byte` too, with one value for each file. Their `groupID` begins with `lvt-direct-uploads:`.
 
 ### SingleStoreSetter
 

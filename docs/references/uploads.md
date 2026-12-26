@@ -40,6 +40,24 @@ straight to S3/GCS/etc. via a presigned URL — they never touch the server. Rea
 the reference from `entry.ExternalRef`. (Setting `External` without an explicit
 `Mode` is treated as Direct for backward compatibility.)
 
+An action only gets an address that the presigner gave to this session, for this
+file and field. For any other address, the field shows an error. The browser sent the
+file itself, so check its real size and type in the storage.
+
+An upload can end without a WebSocket, so core keeps the addresses in the
+`SessionStore`:
+
+- An address stays for 24 hours, or for the lifetime of a session in your store if that
+  is shorter (`WithCleanupTTL`, `WithSessionTTL`). The upload must end in this time.
+- One session has room for 1,000 addresses, and the oldest go first. One choice can have
+  1,000 files, or `MaxEntries` if that is less.
+- There is no limit for all sessions together, and a browser without a cookie gets a new
+  session. To limit who can start an upload, use `WithActionGuard`. It sees the action
+  `upload_start`.
+- Several servers need a store that they share, such as `RedisSessionStore`.
+- If your own store cannot keep the addresses, core refuses each upload without a
+  WebSocket at its start. The server log names the `SessionStore`.
+
 ### Proxied — stream through the server with zero local disk
 
 `Mode: UploadModeProxied` streams the in-flight bytes straight to a handler with
@@ -392,7 +410,7 @@ tmpl := livetemplate.New("photos",
 1. **Client selects file** - Sends file metadata to server
 2. **Server generates presigned URL** - Calls `Presigner.Presign()`, stores the URL in `UploadEntry.ExternalRef`, and returns `UploadMeta` to the client
 3. **Client uploads directly to S3** - No server bandwidth used
-4. **Client sends `upload_complete`** - Server marks entries as done
+4. **Client sends `upload_complete`** - Server marks entries as done. Without a WebSocket, it first compares the address with those that it gave to this session
 5. **Action handler processes** - Access via `ctx.GetCompletedUploads()`
 
 ### Presigner Interface
@@ -569,6 +587,15 @@ Core shows this error on the upload's field when the file has fewer or more byte
 - Progress events require chunked uploads (default 256KB chunks)
 - Very small files may complete in a single chunk with no intermediate progress
 - Check WebSocket connection is active
+
+### "the upload is not known or too old"
+
+Core shows this error at the end of a Direct upload without a WebSocket. It has no record that it gave this address to this session, for this file and field. The server log has a warning. These are the usual causes:
+
+- Several servers do not share one `SessionStore`, or a server with a store in memory started again during the upload.
+- The browser did not send the session cookie.
+- The upload took more than 24 hours, or more than the lifetime of a session in your `SessionStore`.
+- The session started more than 1,000 other uploads in the meantime.
 
 ### File Rejected by Validation
 

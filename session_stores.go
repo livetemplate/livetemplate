@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"math"
+	"strings"
 	"sync"
 	"time"
 
@@ -33,6 +34,10 @@ import (
 // the stored JSON as []byte. Values other than []byte (e.g. the struct passed
 // by SessionStoreHealthChecker) are accepted but are outside the persistence
 // contract.
+//
+// A handler with a Direct upload also keeps a []byte value for each file, and one for
+// each session that uploads. Their groupID begins with "lvt-direct-uploads:". They are
+// no sessions, so a List of your own store can leave them out.
 type SessionStore interface {
 	// Get retrieves the state for a session group.
 	// Returns nil if the group doesn't exist.
@@ -183,7 +188,9 @@ func (s *MemorySessionStore) List(ctx context.Context) []string {
 
 	groupIDs := make([]string, 0, len(s.groups))
 	for groupID := range s.groups {
-		groupIDs = append(groupIDs, groupID)
+		if !strings.HasPrefix(groupID, directPrefix) {
+			groupIDs = append(groupIDs, groupID)
+		}
 	}
 	return groupIDs
 }
@@ -533,6 +540,9 @@ func (s *RedisSessionStore) List(ctx context.Context) []string {
 		}
 		// Extract groupID from key
 		groupID := key[len(sessionKeyPrefix):]
+		if strings.HasPrefix(groupID, directPrefix) {
+			continue
+		}
 		keys = append(keys, groupID)
 	}
 

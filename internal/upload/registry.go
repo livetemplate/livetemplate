@@ -124,6 +124,14 @@ func (u *Upload) AddEntry(entry *uploadtypes.UploadEntry) error {
 	return nil
 }
 
+// AddRefused adds an entry that only shows its error.
+func (u *Upload) AddRefused(entry *uploadtypes.UploadEntry) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	entry.CreatedAt = time.Now()
+	u.Entries[entry.ID] = entry
+}
+
 // messageBudget is the number of messages that a file of this size needs: its
 // chunks, one of them not full, the complete message and a cancel message. A
 // client can choose its chunk size, but smaller chunks than 16 KB get no more.
