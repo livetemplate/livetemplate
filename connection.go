@@ -108,6 +108,7 @@ func (s *socket) open(w http.ResponseWriter) bool {
 	s.messages = make(chan wsReadMessage, 1)
 	s.ponged = time.Now()
 	go s.read()
+	s.atClose(func() { go s.drain() })
 	s.subscribe()
 
 	// Create connection state (messages are per-connection, not shared)
@@ -549,7 +550,8 @@ func (s *socket) read() {
 			continue
 		}
 		m := wsReadMessage{data: data, err: err, at: time.Now(), held: held}
-		if !s.pass(m) || err != nil {
+		s.pass(m)
+		if err != nil {
 			return
 		}
 		held = time.Since(m.at)
@@ -587,11 +589,10 @@ func (s *socket) pong() {
 // pass gives a message to the loop. While it waits for room, it cannot read a ping,
 // so it sends a pong one second after the last one. It counts from the last pong and
 // not from the start of the wait, because many short waits can follow each other.
-// It returns false when the connection ended.
-func (s *socket) pass(m wsReadMessage) bool {
+func (s *socket) pass(m wsReadMessage) {
 	select {
 	case s.messages <- m:
-		return true
+		return
 	default:
 	}
 	for {
@@ -601,12 +602,16 @@ func (s *socket) pass(m wsReadMessage) bool {
 		}
 		select {
 		case s.messages <- m:
-			return true
-		case <-s.connection.Done():
-			return false
+			return
 		case <-next:
 			s.pong()
 		}
+	}
+}
+
+// drain lets the reader end if the loop takes no more messages.
+func (s *socket) drain() {
+	for range s.messages {
 	}
 }
 
@@ -635,6 +640,9 @@ func (s *socket) loop() {
 				}
 				return
 			}
+			if s.connection.ClosedByApp.Load() {
+				return
+			}
 			if s.limit != nil {
 				s.limit.came(m)
 			}
@@ -660,8 +668,8 @@ type stackReserve [3 << 10]byte
 //go:noinline
 func (r *stackReserve) touch() { r[0] = 1 }
 
-// message runs one message of the browser. It returns false when the reply to an
-// action cannot go out, and then the connection ends.
+// message runs one message of the browser. It returns false when the connection must
+// end.
 func (s *socket) message(data []byte) bool {
 	if s.h.config.Template.config.Inspect != nil && s.h.answers(socketName(s.connection.Serial), data) {
 		return true
@@ -725,7 +733,8 @@ func (s *socket) sendFullPage() {
 }
 
 // act runs an action or a link to the same page, and replies with the changes.
-// It returns false when the reply cannot go out.
+// It returns false when the reply cannot go out. If the browser is gone, it returns
+// true: the clicks that core already has still run, and the reader then ends the loop.
 func (s *socket) act(msg message, data []byte) bool {
 	// Route forms without explicit action to the conventional Submit() method.
 	applyDefaultAction(&msg)
@@ -764,7 +773,7 @@ func (s *socket) act(msg message, data []byte) bool {
 	s.page.pending = len(actionCtx.pendingAsync) > 0
 
 	// Generate tree update
-	if err := s.h.sendTraced(s.connection, s.connection.Reply, s.connSt.state, s.connSt.getMessages(), send.Cause{Reply: s.connSt.reply(msg.Action), Answers: msg.N, Reset: actionCtx.fieldResets().take()}, tr); err != nil {
+	if err := s.h.sendTraced(s.connection, s.connection.Reply, s.connSt.state, s.connSt.getMessages(), send.Cause{Reply: s.connSt.reply(msg.Action), Answers: msg.N, Reset: actionCtx.fieldResets().take()}, tr); err != nil && !errors.Is(err, session.ErrConnectionClosed) {
 		slog.Error("WebSocket write failed",
 			slog.String("component", "live_handler"),
 			slog.Any("error", err))

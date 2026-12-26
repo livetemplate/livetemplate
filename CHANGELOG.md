@@ -66,6 +66,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`GetInt`, `GetFloat`, `Bind` and `ValidateForm` read a number as the user typed it.** They remove the spaces around it, and read `1e3` as 1000. Before, `max="5"` did not refuse ` 10 `. `GetFloat` no longer reads `inf`, `nan` and hexadecimal text, as `Bind` already did not.
 
 - **A browser cannot fill the memory with one message.** A message over the WebSocket or a JSON body can have 1 MiB, and `WithMaxMessageSize` changes this. Before, there was no limit. An app with its own `WSUpgrader` needs a method `SetReadLimit` on its connections.
+- **Two clicks during a slow action still run if the tab then closes.** Before, core ended the connection at the first answer that it could not send, so the second click could do nothing. The network can still lose the clicks after these two.
 - **`Shutdown` also closes a WebSocket that opens at the same moment.** Before, core sent no close message to it, and `Shutdown` waited for it until its time limit. A slow sign-in or a slow network could cause this.
 - **A browser that does not answer holds `Shutdown` for 5 seconds at most.** A laptop that sleeps does not answer the close message. Before, `Shutdown` waited for it until its time limit, or for ever without one. Now core closes such a connection. `Shutdown` still waits for an action that runs.
 - **Each call of `Shutdown` has its own time limit.** Before, a second call waited as long as the first one. Then it gave no error, also if a connection was still open.

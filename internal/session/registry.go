@@ -51,7 +51,10 @@ type Connection struct {
 	// Serial is the number of the connection in this process. A record of an
 	// update has it.
 	Serial uint64
-	mu     sync.Mutex // Protects writes to Conn
+	// ClosedByApp is true after LiveHandler.Close. Then no waiting message runs,
+	// because the user can be signed out.
+	ClosedByApp atomic.Bool
+	mu          sync.Mutex // Protects writes to Conn
 
 	// Async sending infrastructure
 	sendChan   chan *wsMessage // Buffered channel for queued messages

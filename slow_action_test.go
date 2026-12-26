@@ -2,6 +2,7 @@ package livetemplate
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -19,13 +20,14 @@ type slowState struct{ N int }
 // slowApp has a method that needs a long time, and one that needs a short time.
 type slowApp struct {
 	mount, click time.Duration
+	mountErr     error
 	clicks       int
 	async        int // of Slow, that ran
 }
 
 func (a *slowApp) Mount(s slowState, _ *Context) (slowState, error) {
 	time.Sleep(a.mount)
-	return s, nil
+	return s, a.mountErr
 }
 
 func (a *slowApp) Slow(s slowState, ctx *Context) (slowState, error) {
@@ -67,6 +69,16 @@ func (s *stalledSocket) WriteMessage(kind int, data []byte) error {
 	}
 	s.ended = kind == WSCloseMessage
 	return s.causeSocket.WriteMessage(kind, data)
+}
+
+// ReadMessage gives first what arrived before the end, as a real socket does.
+func (s *stalledSocket) ReadMessage() (int, []byte, error) {
+	select {
+	case m := <-s.in:
+		return WSTextMessage, []byte(m), nil
+	default:
+		return s.causeSocket.ReadMessage()
+	}
 }
 
 type oneSocket struct{ WSConn }
@@ -165,8 +177,8 @@ func TestPongDuringManyActions(t *testing.T) {
 }
 
 // TestLeaveDuringSlowAction: a user clicks some times during a slow action, and then
-// the page closes. The Async of this action still starts, and a click that already
-// arrived still runs. No goroutine stays, or the bubble of the test fails.
+// the page closes. The Async of this action still starts, and the clicks that core
+// can still read run. No goroutine stays, or the bubble of the test fails.
 func TestLeaveDuringSlowAction(t *testing.T) {
 	for _, clicks := range []int{0, 1, 2, 3, 5} {
 		for name, leave := range map[string]func(*testing.T, *stalledSocket, *liveHandler){
@@ -190,13 +202,47 @@ func TestLeaveDuringSlowAction(t *testing.T) {
 					leave(t, s, h)
 					time.Sleep(20 * time.Second)
 					synctest.Wait()
-					if app.async != 1 || app.clicks < min(clicks, 1) {
+					if app.async != 1 || app.clicks != clicks {
 						t.Errorf("%d Async and %d clicks ran", app.async, app.clicks)
 					}
 				})
 			})
 		}
 	}
+}
+
+// TestCloseDuringSlowAction: Close signs a user out, so a click that waits does nothing.
+func TestCloseDuringSlowAction(t *testing.T) {
+	app := &slowApp{}
+	inBubble(t, app, func(t *testing.T, s *stalledSocket, h *liveHandler) {
+		s.in <- slow(3 * time.Second)
+		for range 5 {
+			s.in <- click
+		}
+		synctest.Wait()
+		closeByServer(h.registry.GetAll()[0], "signed out")
+		time.Sleep(10 * time.Second)
+		synctest.Wait()
+		if app.clicks != 0 || h.registry.Count() != 0 {
+			t.Errorf("%d clicks ran, and %d connections are open", app.clicks, h.registry.Count())
+		}
+	})
+}
+
+// TestMountFailsWhileClicksWait: the loop never starts, and the reader has a click for
+// it. The reader ends, or the bubble of the test fails.
+func TestMountFailsWhileClicksWait(t *testing.T) {
+	app := &slowApp{mount: time.Second, mountErr: errors.New("no database")}
+	inBubble(t, app, func(t *testing.T, s *stalledSocket, h *liveHandler) {
+		for range 5 {
+			s.in <- click
+		}
+		time.Sleep(2 * time.Second)
+		synctest.Wait()
+		if app.clicks != 0 || h.registry.Count() != 0 {
+			t.Errorf("%d clicks ran, and %d connections are open", app.clicks, h.registry.Count())
+		}
+	})
 }
 
 // TestNoPongAfterTheBrowserLeft: the reader has the end of the connection and waits

@@ -1903,6 +1903,7 @@ const closeGrace = 500 * time.Millisecond
 // closeByServer sends the close frame and then force-closes the connection,
 // so a client that ignores the frame cannot keep the session open.
 func closeByServer(connection *session.Connection, reason string) {
+	connection.ClosedByApp.Store(true)
 	if err := connection.Send(WSCloseMessage, WSFormatCloseMessage(WSCloseByServer, reason)); err != nil {
 		slog.Debug("close frame not sent; the socket closes without code 4000",
 			slog.String("component", "live_handler"), slog.Any("error", err))

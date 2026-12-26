@@ -550,13 +550,18 @@ S3 keys are sanitized using `filepath.Base()` to extract filename only.
 
 ### Refused Files and Broken Forms
 
-In a form post, core can refuse a file, for example because it is too large. The action still runs. It gets all fields of the form, but not this file, and the page shows the error. In an app with a Proxied upload or an upload with `Dir`, core also skips the files after the first refused one.
+In a form post, core can refuse a file, for example because it is too large. The action still runs. It gets all fields of the form, but not this file.
+
+- In an app with a Proxied upload or an upload with `Dir`, the page shows the error in `.lvt.Error` with the name of the upload. Core also skips the files after the first refused one.
+- In other apps, only `.lvt.UploadError` has the error, and only in the answer to the client. A form without the client gets a redirect, and the page then shows no error. If the form has too many files, core drops all of them without an error. So let your action check `ctx.GetCompletedUploads`.
 
 If the form does not arrive whole, no action runs. The answer has the status 400, or 413 if the form is too large.
 
 ### Large Forms
 
 For a form above 32 MB, `net/http` writes a file into the temporary folder of the system. Core removes it after the answer. But if middleware in front of core reads the form, for example with `r.FormValue`, the file belongs to this middleware. It must call `r.MultipartForm.RemoveAll()` after the request, because `net/http` does not do it for a copy of the request, as behind `http.StripPrefix`.
+
+In an app with a Proxied upload or an upload with `Dir`, core reads the file directly from the request. Then neither your middleware nor your `Authenticator` can read a multipart form, for example with `r.FormValue`. If one of them does, each form post with files gets the status 400.
 
 ## Performance
 
