@@ -1,6 +1,7 @@
 package livetemplate
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -137,6 +138,7 @@ func (s *MemorySessionStore) swapPage(_ context.Context, groupID string, base ui
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	v := s.toChange(groupID)
+	page.fields = bytes.Clone(page.fields) // see encodedFields
 	if found, result = v.swap(base, page, now); result != swapRefused {
 		s.groups[groupID], s.lastAccess[groupID] = v, now
 	}
@@ -166,6 +168,7 @@ func (s *MemorySessionStore) save(ctx context.Context, groupID string, next *kno
 		defer s.mu.Unlock()
 		v, one := s.toChange(groupID), &fieldSave{next: *next, fields: fields}
 		v.change([]*fieldSave{one}, now)
+		v.fields = bytes.Clone(v.fields) // see encodedFields
 		s.groups[groupID], s.lastAccess[groupID] = v, now
 		*next, page = one.next, one.page
 	}

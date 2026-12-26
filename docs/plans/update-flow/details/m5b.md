@@ -6,9 +6,9 @@ The transport is the way of a message: WebSocket or HTTP. A push is an update th
 
 ## State
 
-Done: the audits, the answers of the owner (2026-12-25), and the code and the speed of Phase A. The audit of Phase B is also done: two audits, and one agent that tried to refute them. The code and the docs of Phase B are done too. The audit, the code and the speed of Phase C are done. Next: `/simplify` for Phases A to C, the speed of step 7, and the speed of Phase D. The code of Phase D is done on the branch `m5b-page`. Then Phase E.
+Done: the audits, the answers of the owner (2026-12-25), and the code and the speed of Phase A. The audit of Phase B is also done: two audits, and one agent that tried to refute them. The code and the docs of Phase B are done too. The audit, the code and the speed of Phase C are done, and also the speed of step 7. `/simplify` read the diff from step 7 on. The code of Phase D is done on the branch `m5b-page`. Next: `/simplify` for Phase A and for steps 1 to 6 of Phase B, and the speed of Phase D. Then Phase E.
 
-All of M5a and `ctx.ResetField` of M4b are on this branch of core. The security repairs of uploads came in two merges on 2026-12-26. The first one had only a part of them. The second one brought the last eight commits. The owner approved the plans of M5c, M5d and M5f on 2026-12-26. They change decisions 8, 10 and 13 to 15 here, and Phases D and E. The work in the client needs a branch of the client that has M5a and M4b.
+All of M5a and `ctx.ResetField` of M4b are on this branch of core. The security repairs of uploads came in three merges on 2026-12-26. The first one had only a part of them. The second one brought the next eight commits, and the third one the last two. The owner approved the plans of M5c, M5d and M5f on 2026-12-26. They change decisions 8, 10 and 13 to 15 here, and Phases D and E. The work in the client needs a branch of the client that has M5a and M4b.
 
 | Phase | What | Repos | Lines | Waits for | Status |
 |---|---|---|---|---|---|
@@ -387,7 +387,7 @@ Steps, each with its own commit:
 
 Step 1 is first. Step 3 comes after step 2, because both change `socket.open`. Step 4 can run beside them, in its own worktree. Steps 5 to 8 come one after the other. Each step puts the value of the plan in place of its own `changesInPhaseB` lines. The work in client and lvt can run beside all steps, and must be complete before the browser tests.
 
-- [ ] `/simplify` on the diff.
+- [ ] `/simplify` on the diff. It is done from step 7 on.
 - [x] `TestEachCause` passes without `phaseB`. Each line names the rule `m` or `r` that it proves. Seven lines have none: a page load for JSON, and a request that fails before its action.
 - [ ] `TestM5PongWaitsForASlowAction`, `TestM5PushDropsErrors` and `TestM5TemplateErrorInPush` of the audit fail before the change, and pass after it. The last two do.
 - [x] `TestPongDuringSlowAction` and `TestPongFlood` (new), with `-race`: with 0 to 3 waiting clicks, a pong comes at least each 2 seconds. 1,000 pings to a browser that reads nothing do not close the connection. A write that fails leaves the gauge of the send buffer at 0.
@@ -401,7 +401,7 @@ Step 1 is first. Step 3 comes after step 2, because both change `socket.open`. S
 - [x] Client tests: an error message fires `lvt:error` with `code`, `message` and `answers`, and the page stays the same. An update ends the wait for the pong. After `success: false`, `load_more` goes out again after a pause that grows, or when the end of the list comes into view again.
 - [x] In Chrome: a refused upload shows its reason at the field. A named form keeps its text after the error. Typing in the autocomplete of lvt does not show "This action does not exist." "Loading" ends after a panic of the page (`TestLoadingEndsAfterAPanicOfThePage` in lvt).
 - [ ] Only these older tests change: `TestLvtPending_PerRenderSemantics` (now `TestLvtPending_WhileWorkRuns`), `TestPingIsSubjectToRateLimit`, `TestActionNumber`, `TestActionGuard_UploadStart`, `TestActionGuard_UploadStartOverHTTP`, `TestInspectRecordsUpdates`, `TestLiveHandler_MetricsMoveOnRealTraffic` and `TestHTTPMultipartUpload_FilesAvailableInAction`. The commit names each other one.
-- [ ] `go test -run '^$' -bench 'CompositeUpdate$' -benchmem .` gives at most 53 allocations, as today. The trial has 44. Steps 6 to 8 have 46. Before step 7, the speed passes with `heavy --measure`.
+- [ ] `go test -run '^$' -bench 'CompositeUpdate$' -benchmem .` gives at most 53 allocations, as today. The trial has 44. Steps 6 to 8 have 46. The speed passes with `heavy --measure`, before step 7 and after it. Phase C has the table of the second one.
 - [x] The value of Action and the rules `m`, `r` and `t` are green, and `go test ./inspect -run TestRoadmapTable` passes. A record of a browser with rules of Click is accepted.
 
 ### Phase C: stored fields
@@ -445,7 +445,34 @@ The times below are the medians of a benchmark, in microseconds. Redis 7.4 ran i
 - If two tabs on two paths of one session click in turns, a save in Redis needs 119 µs in place of 84 µs. Each save then moves the page that was used last to its own field.
 - With a store of an app and 20 paths of 5 KB, a save needs 86 µs in place of 22 µs, because core reads the value first.
 
-- [ ] `/simplify` on the diff.
+The next table compares the end of Phase C with the commit before step 7, and with v0.39.12. It has the medians of 10 rounds in turns, with `heavy --measure` on 8 processors. "Control" is the commit before step 7 against itself. Each round is an action or a push over a WebSocket, up to the message that the browser gets.
+
+| Benchmark | Before step 7 | Control | v0.39.12 | Now |
+|---|---|---|---|---|
+| `CompositeUpdate_LoopbackWS` | 127 µs | -1% | +15% | +2% |
+| `TopicFanout_FullPipeline`, 1 viewer | 45 µs | -3% | +65% | +2% |
+| `TopicFanout_FullPipeline`, 10 viewers | 142 µs | -2% | +30% | +2% |
+| `TopicFanout_FullPipeline`, 100 viewers | 457 µs | -3% | +70% | -7% |
+| `TopicFanout_FullPipeline`, 1,000 viewers | 3,420 µs | -2% | +96% | +3% |
+| `TriggerActionFanout`, 1 viewer | 16 µs | -2% | +63% | +2% |
+| `TriggerActionFanout`, 10 viewers | 124 µs | -4% | +35% | 0% |
+| `TriggerActionFanout`, 100 viewers | 424 µs | +1% | +62% | +1% |
+| `TriggerActionFanout`, 1,000 viewers | 3,189 µs | +1% | +86% | 0% |
+| Action that saves, memory, small state | 19.3 µs | 0% | +48% | **+13%** |
+| Action that saves, memory, 8 KB | 53 µs | +2% | +18% | -7% |
+| Action that saves, store of an app, small state | 19.8 µs | -3% | +42% | **+25%** |
+| Action that saves, store of an app, 8 KB | 54 µs | 0% | +15% | **+15%** |
+| Action that saves, Redis, small state | 274 µs | -3% | +5% | +6% |
+| Action that saves, Redis, 8 KB | 353 µs | -3% | +2% | +2% |
+
+- Four saves are more than 5% slower than before step 7, by 2.5 to 16 µs. Compared with v0.39.12, the two with a small state in memory are 12 to 23% faster, and the other two are as fast.
+- With the memory store, the save itself needs approximately 1 µs more. Core makes a hash of each field and compares the page in the store, so that no tab writes over a different one. On one processor the action is 5 to 8% slower, and on 2 to 8 processors 10 to 13%. The rest has no clear cause. The profile shows more time to wake threads.
+- A store of an app gets one `Get` before each `Set`. Without it, a save removes the fields of the other paths. The store in this test is in the memory of the process. If a store needs 1 ms for a call, this read adds 1 ms.
+- With Redis, the difference is the script, as above.
+- The first form of the save queue was slower. The memory store now needs no queue, a save that is alone needs no timer, and core copies the JSON one time less.
+
+- [x] `/simplify` on the diff. It took out a function with one caller and one copy of the JSON.
+- [x] With the code of 2026-12-26, all tests of core pass with `-race`, and all browser tests of lvt pass.
 - [x] `TestM5OldValueOfAnotherTab` and `TestM5OtherPathDropsStoredFields` pass, with each store and with `-race`.
 - [x] Two POST requests at the same moment that change two different fields keep both changes (`TestTwoPostsKeepBothFields`). Without the turn, the test fails.
 - [x] A store in the old form gives its data to the first path that reads it (`TestStoredFields_OldForm`).

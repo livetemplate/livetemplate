@@ -172,7 +172,7 @@ func encodedPersistFields(ps persistableState, state any) ([]byte, error) {
 		return nil, err
 	}
 	defer fields.free()
-	return fields.all(), nil
+	return bytes.Clone(fields.all()), nil
 }
 
 // rawFields decodes a JSON object as core does.

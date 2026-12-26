@@ -190,40 +190,22 @@ func (s *jsonState[T]) HasPersistFields() bool {
 // PersistFields returns the tagged fields, in the order of EncodePersistFields.
 func (s *jsonState[T]) PersistFields() []persistFieldInfo { return s.persistFields }
 
-// encodedFields has the JSON of each stored field, in the memory of a stream that free
-// gives back.
+// encodedFields has the JSON of the stored fields, in the memory of a stream that free gives
+// back. A store that keeps the JSON must copy it.
 type encodedFields struct {
 	info   []persistFieldInfo
 	prints []uint64 // see fieldPrint
+	starts []uint64 // of the values
 	ends   []uint64
 	stream *jsoniter.Stream
 }
 
 func (e *encodedFields) free() { jsonutil.API.ReturnStream(e.stream) }
 
-func (e *encodedFields) value(i int) []byte {
-	start := uint64(0)
-	if i > 0 {
-		start = e.ends[i-1]
-	}
-	return e.stream.Buffer()[start:e.ends[i]]
-}
+func (e *encodedFields) value(i int) []byte { return e.stream.Buffer()[e.starts[i]:e.ends[i]] }
 
-// all gives the JSON of a storedPage.
-func (e *encodedFields) all() []byte {
-	size := len(e.stream.Buffer()) + 1
-	for _, f := range e.info {
-		size += len(f.key) + 2
-	}
-	b := append(make([]byte, 0, size), '{')
-	for i, f := range e.info {
-		if i > 0 {
-			b = append(b, ',')
-		}
-		b = append(append(append(b, f.key...), ':'), e.value(i)...)
-	}
-	return append(b, '}')
-}
+// all returns a JSON object with all fields.
+func (e *encodedFields) all() []byte { return e.stream.Buffer() }
 
 // EncodePersistFields encodes each tagged field of a state one time.
 func (s *jsonState[T]) EncodePersistFields(state interface{}) (*encodedFields, error) {
@@ -232,9 +214,17 @@ func (s *jsonState[T]) EncodePersistFields(state interface{}) (*encodedFields, e
 		v = v.Elem()
 	}
 	n := len(s.persistFields)
-	numbers := make([]uint64, 2*n)
-	e := &encodedFields{info: s.persistFields, prints: numbers[:n:n], ends: numbers[n:], stream: jsonutil.API.BorrowStream(nil)}
+	numbers := make([]uint64, 3*n)
+	e := &encodedFields{info: s.persistFields, prints: numbers[:n:n], starts: numbers[n : 2*n], ends: numbers[2*n:],
+		stream: jsonutil.API.BorrowStream(nil)}
+	e.stream.WriteObjectStart()
 	for i, f := range s.persistFields {
+		if i > 0 {
+			e.stream.WriteMore()
+		}
+		_, _ = e.stream.Write(f.key)
+		e.stream.WriteRaw(":")
+		e.starts[i] = uint64(e.stream.Buffered())
 		e.stream.WriteVal(v.Field(f.index).Interface())
 		if err := e.stream.Error; err != nil {
 			e.free()
@@ -243,6 +233,7 @@ func (s *jsonState[T]) EncodePersistFields(state interface{}) (*encodedFields, e
 		e.ends[i] = uint64(e.stream.Buffered())
 		e.prints[i] = fieldPrint(e.value(i))
 	}
+	e.stream.WriteObjectEnd()
 	return e, nil
 }
 

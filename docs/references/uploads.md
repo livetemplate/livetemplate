@@ -32,9 +32,10 @@ The mode is delivered to the client per-entry, so the same markup and the same
 Read the path from `entry.TempPath`.
 
 With `Dir`, the file stays there, and your app decides when to remove it. It stays also
-if no action runs. Core removes a complete file only if core refuses the form, if the form
-does not arrive whole, or if the browser cancels the upload. If your app changes
-`entry.TempPath` or sets it to `""`, core does not remove the file in these cases either.
+if no action runs. Core removes a file that your app can get from `GetCompletedUploads`
+only if core refuses the form, or if the browser cancels the upload. If your app sets
+`entry.TempPath` to a different file or to `""`, core does not remove the file in these
+cases either.
 
 To limit who can write a file, use `WithActionGuard`. It sees the actions `upload` and
 `upload_start`.
