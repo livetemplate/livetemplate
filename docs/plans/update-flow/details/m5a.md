@@ -4,7 +4,7 @@ M5a repairs faults of the released versions. Each repair is small and does not w
 
 ## State
 
-Done: the audit, and a second agent that tried to refute it (2026-12-25). The owner answered the questions and approved the plan (2026-12-25). Phases A to E are complete (2026-12-26). The last commits with code are `cc6589d3` in core, `b8b0858` in client and `57e6447` in lvt, on the branches `m5`. The larger repair of file inputs moved to M5f. The owner agreed on 2026-12-25. Next: [M5b](m5b.md).
+Done: the audit, and a second agent that tried to refute it (2026-12-25). The owner answered the questions and approved the plan (2026-12-25). Phases A to E are complete (2026-12-26). On 2026-12-26, other agents checked the same repairs on a branch of the released version. They found more faults, and this branch now has those repairs too. The last commits with code are `9f0a4e94` in core, `b8b0858` in client and `51785e5` in lvt, on the branches `m5`. The larger repair of file inputs moved to M5f. The owner agreed on 2026-12-25. Next: [M5b](m5b.md).
 
 | Phase | What | Repos | Status |
 |---|---|---|---|
@@ -64,12 +64,22 @@ The owner's rule of 2026-12-25: a decision must be good for every customer of Li
      - After a success, the file input is empty, also if the update made its form again
      - A field with a name such as `matches` or `parentNode` hides this member of its form. The client reads the members that it needs from the prototype. Otherwise a click failed, or the tab stopped
      - A text field can become a file input. Before, the client copied the typed text into it, and the update failed
-8. The login limit counts four actions: login, register, magic link and forgot password. There are two counts. For one account or email: 5 at once, and then one in 10 seconds. For one address: 50 at once, and then one each second. A page load does not count.
+8. The login limit counts four actions: login, register, magic link and forgot password. There are two counts. For one email or mailbox: 5 at once, and then one in 10 seconds. For one address: 50 at once, and then one each second. A page load does not count.
    - For a password, the count of 5 is for the email at one address. All addresses together have 50 at once, and then one each second. Otherwise one computer can lock a person out for ever
    - For mails, each kind has its own count of 5, from all addresses. So requests for a new password do not stop the login mails
+   - A mail counts for its mailbox and not for the text of the email. Quotes, capital letters and other forms of the domain give no new count, and dots give none at Gmail
+     - because: before, each spelling had its own count. 40 spellings of one email sent 40 mails to one mailbox
+     - All emails with a tag, such as `ann+1@example.com`, share one more count. So one mailbox can get 5 more mails of each kind
+     - alternative: count the tags together with `ann@example.com` | because: some mail servers have no tags. There, somebody else could use up the count of a person
+   - A registration counts as a kind of mail, because it sends a mail to confirm the email. Before, it used the count for passwords
    - A token from a mail counts only if it is wrong. This includes the link that confirms an email
-   - The query for a token also asks for its kind. Today, the token of a mail link also works as a login cookie
+   - The Go code checks the kind of a token. Before M5a, the token of a mail link also worked as a login cookie
+     - In the login page, all code reads a token with `tokenOwner`. Each new resource with `--with-authz` has its own check
+     - alternative: the query asks for the kind, as in the first form of this decision | because: an app keeps the queries that it has. A new resource with `--with-authz` then did not compile in an app from lvt v0.15.7 or before
+     - The price: an app with its own call of `GetUserToken` must check the kind itself. The compiler does not remind the developer
    - A new password from the mail logs the person in. Otherwise an attack on the password form also stops a person who has just set a new password
+     - If the form comes from a different site, the app sets the password and does not log the person in. A proxy that changes the `Host` header looks the same
+     - alternative: refuse such a form | because: a new password then does not work behind such a proxy, and it did in lvt v0.15.7
    - because: many people can share one address, for example in an office, a school or a mobile network. The count of today, 5 for each address, stops all of them. The count for the account protects the person whose mailbox or password is the target
    - The limit moves from the middleware in `main.go` to a function in `pkg/ratelimit`. The four methods call it, so it is the same on both transports. It uses the rule for proxies of today
    - The pages of a magic link and of a new password keep their limit for a request with a token
@@ -81,10 +91,19 @@ The owner's rule of 2026-12-25: a decision must be good for every customer of Li
 11. For a direct upload, core accepts only an address that it gave to this session before, and for this field. An address that is not known gives an error at the field. Owner, 2026-12-25: repair it in M5a.
    - because: today the browser sends the address after the upload, and core believes it. This also occurs on a page with a WebSocket, and without a start message. Only a comment in the code says it, and the docs do not. An app that opens the address on the server can then read an address of its own network
    - The addresses are in the session store, so a second server knows them too. The messages and the client do not change. The audit of Phase B decides the form in the store, and how long an address stays there
+   - An address also counts only on the page where the upload started. The page is the name of the template and the path that the browser sent
+     - because: two handlers can share a store and a session. Without the page, the one with the stricter guard took an address of the other one
+     - The path is the one before `http.StripPrefix`, because this function hides the difference between two handlers
+     - The price: if the user goes to a different path during an upload without a WebSocket, core refuses the file at its end
+   - The name of the file is in the key, and the size is not. For two files with one name, the client sends the size of the last one two times. `MaxFileSize` still applies
+   - A presigner can change the entry, for example its ID or its name. Before, a new ID stopped the request with a panic
+   - A start over a WebSocket does not wait for the store. The connection knows its own addresses, and core writes them to the store beside it
+     - Shutdown waits for these writes. Each one has 30 seconds, and at most 256 can wait
    - alternative: only a warning in the docs, and the repair in M5f | because: the warning then describes a fault that everyone still has
 12. The start of an upload over HTTP runs the action guard of the app, as over the WebSocket. The store keeps a hash of each address and not the name of the file. One session has room for 1,000 addresses.
     - because: the attack got an address of the storage from an app whose guard refuses each action. It also made the server keep 179 MB with 200 requests. The hash makes this 1 KB for a file. There is still no limit over all sessions, and the docs name the guard as the way to limit it
     - Two servers that write at the same moment lose no address, because each file has its own key in the store
+    - Over HTTP, the guard can read the query of the page at `upload_start`, as at the end of the upload
     - alternative: none considered
 
 ## Files to modify
@@ -96,7 +115,7 @@ The owner's rule of 2026-12-25: a decision must be good for every customer of Li
 | core | `mount.go`, `internal/upload/protocol.go`, `upload_start_test.go` (new), `docs/references/uploads.md`, `docs/references/controller-pattern.md` | 7 |
 | client | `upload/upload-handler.ts`, `dom/event-delegation.ts`, `livetemplate-client.ts`, `utils/chosen-files.ts` (new), `utils/node-key.ts`, `dom/form-methods.ts`, `tests/file-input.test.ts` (new), `tests/file-input-records.test.ts` (new), `tests/upload-files.test.ts` (new), `tests/upload-client.test.ts` (new) | 7 |
 | lvt | `e2e/file_input_test.go` (new) | 7 |
-| lvt | `pkg/ratelimit/`, `internal/generator/auth.go`, `internal/kits/system/multi/templates/app/main.go.tmpl`, the auth templates | 8 |
+| lvt | `pkg/ratelimit/`, `pkg/authz/`, `internal/generator/auth.go`, `internal/kits/system/multi/templates/app/main.go.tmpl`, the auth templates, the resource templates of two kits, `docs/guides/lvt-cli-guide.md` | 8 |
 | lvt | `components/tooltip/`, `components/rating/`, `components/tagsinput/` | 9 |
 | lvt | `internal/kits/system/{simple,single}/components/layout.tmpl` (deleted), their `kit.yaml`, `commands/gen.go`, the four resource templates of the kits, `internal/generator/templates/resource/handler.go.tmpl`, `testdata/golden/` | 10 |
 | lvt | `e2e/`: `TestBackShowsPage`, the answer No in three places, ten loads of the login page, the tooltip (all new) | 2, 6, 8, 9 |
@@ -123,12 +142,23 @@ Phase B
 - [x] `TestBackShowsPage` in Chrome, without a WebSocket: after Back, the type of the page is `text/html`.
 - [x] `TestRfRefFromBrowser` of the audit passes: core refuses an address that it did not give, with and without a WebSocket. The example `upload-modes` still uploads in Chrome. Two servers with one store accept the address of the other one, also when both write at the same moment.
 - [x] `TestActionGuard_UploadStartOverHTTP` passes. It fails before the change.
+- [x] `TestDirectAddressStaysOnItsPage`: a page refuses the address of a different page, for two handlers, for one handler and behind `http.StripPrefix`. A second server with the same path accepts it.
+- [x] `TestPresignerCanChangeItsEntry`: with a new ID, an empty ID, a new name or a new size, the file arrives over HTTP. A start over a WebSocket gets its answer.
+- [x] `TestDirectUploadsWithOneName`, `TestDirectUploadWithAStoreThatIsBehind` and `TestActionGuard_UploadReadsTheQuery` pass.
+- [x] `TestSocketDoesNotWaitForTheStore`, `TestPanicInTheStoreDoesNotStopTheServer` and `TestStartsThatWaitForTheStoreHaveALimit` pass.
+- [x] These tests fail before the change. The last one uses a function that is new.
+- [x] `upload-modes` in Chrome: all its tests pass with this core, with and without a WebSocket.
 
 Phase C
 
 - [x] `/simplify` on the diff.
 - [x] In Chrome with a generated app: the answer No keeps the row on the detail page, in the edit dialog and in the table. The app uses the local core and serves the client of Phase A. The test makes sure that the page loaded this client.
 - [x] Ten loads of the login page show the page. 14 requests for a magic link to one mailbox at once send at most 5 mails, over the WebSocket and over HTTP. A flood of other emails does not empty the count of one email. 30 different people behind one address can log in at the same moment.
+- [x] `TestLoginLimitOverHTTP` and `TestTokenWorksForItsKindOnly`: 40 spellings of one email, each from its own address, send at most 6 mails of each kind. `TestLoginLimitInChrome` sends two spellings over the WebSocket. `TestAuthLimiter_SpellingsOfOneMailbox` has the other forms.
+- [x] `TestTokenWorksForItsKindOnly` and `TestAuthTemplate_EachTokenHasAKind`: each token works only for its own kind.
+- [x] `TestAuthTemplate_TokenQueryOfTheRelease`: the query is the one of lvt v0.15.7. An app from this version with a new resource with `--with-authz` builds.
+- [x] `TestLoginLimitOverHTTP`: a form from a different site sets the password and logs nobody in.
+- [x] `TestAuthE2E` of a new app passes in Chrome.
 - [x] `git grep -nE 'lvt-on:(mouse|focus|blur)' -- components` finds nothing. In Chrome, the tooltip shows on hover and on focus, and no message goes to the server.
 - [x] `lvt gen resource posts title --with-authz` without `lvt gen authz` stops with a message that names this command.
 - [x] An app of each kit builds, and starts without the warning `Invalid lvt tag`.
@@ -174,3 +204,6 @@ Phase E
 - Two released tests read `window.__lvtTargetedHits`, which is gone. The event `lvt:updated` now names the rules of each update.
 - jsdom does not hide a member of a form behind a field with the same name, and a browser does. So some tests of such names could not fail. In Chrome, a click in a form with a field named `parentElement` stopped the page for good. Tests of these names now run in Chrome.
 - With 100 selected files, a changed row takes up to 1 ms more. The client looks at each selected file before the update.
+- The same repairs for the released version had a second check, in which one agent attacked them and compared them with the release. It found faults that all suites of M5a had passed. The tests had a presigner that changes nothing, a store that answers at once, one handler, and one spelling of an email. So a test of a new limit or key now also asks: who else shares it, what can the app change, and what if it is slow?
+- A generator writes new code next to old code of the same app. A change of a query or of a function that the old code has must also compile with the old form.
+- A second `lvt gen auth` stops with an error on this branch. So the repair of `main.go` from the branch of the released version is not needed here.
