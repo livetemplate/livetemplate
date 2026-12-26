@@ -3128,7 +3128,11 @@ func removeKeptUploads(uploads uploadRegistry, onlyParts bool) {
 
 // appendChunk adds a chunk to the file of an entry. MaxFileSize was checked
 // against the announced size, so the file never gets more bytes than that.
-func appendChunk(entry *uploadtypes.UploadEntry, chunkBase64 string) (written int, err error) {
+// Only in Volume mode is this file from core: a presigner can set TempPath to a file of the app.
+func appendChunk(u *upload.Upload, entry *uploadtypes.UploadEntry, chunkBase64 string) (written int, err error) {
+	if u.Config.Mode != uploadtypes.UploadModeVolume {
+		return 0, fmt.Errorf("a field in %s mode takes no chunks", u.Config.Mode)
+	}
 	chunk, err := base64.StdEncoding.DecodeString(chunkBase64)
 	if err != nil {
 		return 0, fmt.Errorf("failed to decode chunk: %w", err)
@@ -3178,7 +3182,7 @@ func (h *liveHandler) handleUploadChunk(rawData []byte, state *connState, upload
 		return fmt.Errorf("entry %q takes no chunks (done: %t)", chunkMsg.EntryID, entry.Done)
 	}
 
-	written, err := appendChunk(entry, chunkMsg.ChunkBase64)
+	written, err := appendChunk(targetUpload, entry, chunkMsg.ChunkBase64)
 	if err != nil {
 		failUpload(targetUpload, entry)
 		sendErr := h.sendPage(connection, "m5", state.state, state.getMessages())
@@ -3249,6 +3253,7 @@ func (h *liveHandler) handleUploadComplete(ctx context.Context, rawData []byte, 
 
 	// Mark all entries as done. A file that came in chunks must have the size
 	// that the client announced.
+	inChunks := uploadInstance.Config.Mode == uploadtypes.UploadModeVolume
 	arrived := false
 	failed := map[string]string{} // the errors of this upload, by field
 	for _, entryID := range completeMsg.EntryIDs {
@@ -3261,7 +3266,7 @@ func (h *liveHandler) handleUploadComplete(ctx context.Context, rawData []byte, 
 			failed[completeMsg.UploadName] = entry.Error
 			continue
 		}
-		if !entry.Done && entry.TempPath != "" && entry.BytesRecv != entry.ClientSize {
+		if inChunks && !entry.Done && entry.TempPath != "" && entry.BytesRecv != entry.ClientSize {
 			slog.Warn("Upload is not complete",
 				slog.String("component", "upload_handler"),
 				slog.String("entry_id", entryID),

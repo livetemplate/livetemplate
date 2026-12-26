@@ -319,8 +319,8 @@ func TestFormFolderOfTheApp(t *testing.T) {
 	}
 }
 
-// An app can change TempPath before core refuses the form. Then both files belong to the
-// app, and core removes none.
+// An app can name a different file in TempPath before core refuses the form. Then both files
+// belong to the app, and core removes none. A different form of the same path changes nothing.
 func TestRefusedFormRemovesOnlyItsFile(t *testing.T) {
 	refused := func(r *http.Request) *http.Request { r.Header.Set("X-Refuse", "yes"); return r }
 	for _, change := range []struct {
@@ -333,6 +333,8 @@ func TestRefusedFormRemovesOnlyItsFile(t *testing.T) {
 		{"the app has the same file, and leaves the new one", func(string) string { return "mine/precious" }, []string{"mine/precious"}, 1},
 		{"the app moves the file", func(path string) string { _ = os.Rename(path, "mine/moved"); return "mine/moved" }, []string{"mine/moved", "mine/precious"}, 0},
 		{"the app clears the path to keep the file", func(string) string { return "" }, []string{"mine/precious"}, 1},
+		{"the app makes the path absolute", func(path string) string { path, _ = filepath.Abs(path); return path }, []string{"mine/precious"}, 0},
+		{"the app writes the path with a dot", func(path string) string { return "./" + path }, []string{"mine/precious"}, 0},
 	} {
 		for _, refusal := range []struct {
 			name   string
