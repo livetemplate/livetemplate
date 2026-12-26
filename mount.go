@@ -2850,6 +2850,7 @@ func (h *liveHandler) buildUploadStartResponse(rawData []byte, uploadDir string,
 		Entries:    make([]upload.UploadEntryInfo, 0, len(files)),
 	}
 
+	add := uploadInstance.Adder()
 	for _, fileMeta := range files {
 		entryID, err := upload.GenerateEntryID()
 		if err != nil {
@@ -2869,7 +2870,7 @@ func (h *liveHandler) buildUploadStartResponse(rawData []byte, uploadDir string,
 		}
 		refusal := countErr
 		if refusal == nil {
-			info.External, refusal = h.takeFile(uploadInstance, entry, uploadDir, overHTTP)
+			info.External, refusal = h.takeFile(uploadInstance, entry, add, uploadDir, overHTTP)
 			info.ClientType = entry.ClientType
 		}
 		if refusal != nil {
@@ -2885,14 +2886,14 @@ func (h *liveHandler) buildUploadStartResponse(rawData []byte, uploadDir string,
 }
 
 // takeFile checks one file of an upload_start, and prepares what its mode needs before
-// the bytes come. The user sees the text of the error.
-func (h *liveHandler) takeFile(u *upload.Upload, entry *uploadtypes.UploadEntry, uploadDir string, overHTTP bool) (*upload.ExternalUploadMeta, error) {
+// the bytes come. add is the Adder of the message. The user sees the text of the error.
+func (h *liveHandler) takeFile(u *upload.Upload, entry *uploadtypes.UploadEntry, add func(*uploadtypes.UploadEntry) error, uploadDir string, overHTTP bool) (*upload.ExternalUploadMeta, error) {
 	if entry.ClientSize == 0 {
 		return nil, &upload.ValidationError{Field: "size", Message: "the file is empty"}
 	}
 	switch u.Config.Mode {
 	case uploadtypes.UploadModeDirect:
-		return presign(u, entry)
+		return presign(u, entry, add)
 
 	case uploadtypes.UploadModeProxied:
 		// The bytes come in a request of their own, and streamProxiedPart makes the entry
@@ -2905,7 +2906,7 @@ func (h *liveHandler) takeFile(u *upload.Upload, entry *uploadtypes.UploadEntry,
 			return nil, err
 		}
 		entry.Preview, entry.Done, entry.Progress = true, true, 100
-		return nil, u.AddEntry(entry)
+		return nil, add(entry)
 
 	default: // UploadModeVolume
 		if overHTTP {
@@ -2913,12 +2914,12 @@ func (h *liveHandler) takeFile(u *upload.Upload, entry *uploadtypes.UploadEntry,
 			// from here, because each request has its own registry.
 			return nil, upload.ValidateEntry(entry, u.Config)
 		}
-		return nil, h.stageUpload(u, entry, uploadDir)
+		return nil, h.stageUpload(u, entry, add, uploadDir)
 	}
 }
 
 // presign gets the address in the storage to which the browser sends the file.
-func presign(u *upload.Upload, entry *uploadtypes.UploadEntry) (*upload.ExternalUploadMeta, error) {
+func presign(u *upload.Upload, entry *uploadtypes.UploadEntry, add func(*uploadtypes.UploadEntry) error) (*upload.ExternalUploadMeta, error) {
 	if u.Config.External == nil {
 		return nil, errors.New("direct upload mode requires an External presigner")
 	}
@@ -2941,7 +2942,7 @@ func presign(u *upload.Upload, entry *uploadtypes.UploadEntry) (*upload.External
 		return nil, errors.New(cannotTakeUpload)
 	}
 	entry.ExternalRef = meta.URL
-	if err := u.AddEntry(entry); err != nil {
+	if err := add(entry); err != nil {
 		return nil, err
 	}
 	return &upload.ExternalUploadMeta{
@@ -2970,12 +2971,12 @@ func fieldErrorText(err error) string {
 
 // stageUpload makes the file to which handleUploadChunk adds the bytes. With Dir it stays
 // there, and the app owns it. If not, it goes with the folder of the connection.
-func (h *liveHandler) stageUpload(u *upload.Upload, entry *uploadtypes.UploadEntry, uploadDir string) error {
+func (h *liveHandler) stageUpload(u *upload.Upload, entry *uploadtypes.UploadEntry, add func(*uploadtypes.UploadEntry) error, uploadDir string) error {
 	var err error
 	if entry.TempPath, err = h.newUploadFile(u.Config.Dir, uploadDir, u.Name, entry.ID); err != nil {
 		return err
 	}
-	if err := u.AddEntry(entry); err != nil {
+	if err := add(entry); err != nil {
 		removeUploadFile(entry.TempPath)
 		return err
 	}
@@ -3068,7 +3069,7 @@ func takeUploadMessage(data []byte, uploads uploadRegistry) bool {
 // failUpload ends an upload that cannot become whole. Its file goes, and its
 // entry stays with the error until the next upload to the same field.
 func failUpload(u *upload.Upload, entry *uploadtypes.UploadEntry) {
-	removeUploadFile(entry.TempPath)
+	removeUploadFile(u.File(entry))
 	_ = u.UpdateEntry(entry.ID, func(e *uploadtypes.UploadEntry) {
 		e.Valid = false
 		e.Error = e.ClientName + " did not arrive complete, upload it again"
@@ -3076,6 +3077,7 @@ func failUpload(u *upload.Upload, entry *uploadtypes.UploadEntry) {
 	})
 }
 
+// removeUploadFile removes the file at a path, if there is one.
 func removeUploadFile(path string) {
 	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
 		slog.Warn("Failed to remove upload file",
@@ -3111,8 +3113,8 @@ func removeKeptUploads(uploads uploadRegistry, onlyParts bool) {
 			if onlyParts && entry.Done {
 				continue
 			}
-			if u.Config.Dir != "" && entry.TempPath != "" {
-				removeUploadFile(entry.TempPath)
+			if u.Config.Dir != "" {
+				removeUploadFile(u.File(entry))
 			}
 		}
 	}
@@ -3318,15 +3320,7 @@ func (h *liveHandler) handleCancelUpload(rawData []byte, uploadRegistry uploadRe
 			slog.String("component", "upload_handler"),
 			slog.String("entry_id", cancelMsg.EntryID))
 	} else {
-		if entry.TempPath != "" {
-			// Remove temp file directly
-			if err := os.Remove(entry.TempPath); err != nil {
-				slog.Warn("Failed to remove temp file for entry",
-					slog.String("component", "upload_handler"),
-					slog.String("entry_id", cancelMsg.EntryID),
-					slog.Any("error", err))
-			}
-		}
+		removeUploadFile(targetUpload.File(entry))
 
 		// Remove entry from registry
 		targetUpload.RemoveEntry(cancelMsg.EntryID)

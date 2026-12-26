@@ -22,6 +22,7 @@ type Upload struct {
 	Entries   map[string]*uploadtypes.UploadEntry // entry ID → entry
 	budget    map[string]int                      // entry ID → messages left, see TakeMessage
 	onlyShown map[string]bool                     // the entries of AddRefused that AddEntry never got
+	files     map[*uploadtypes.UploadEntry]string // the files that core made, see File
 	mu        sync.RWMutex
 }
 
@@ -87,42 +88,63 @@ func (r *Registry) DeleteUpload(name string) {
 // Returns error if entry validation fails.
 // Invalid entries are marked but still added for error display purposes.
 func (u *Upload) AddEntry(entry *uploadtypes.UploadEntry) error {
-	u.mu.Lock()
-	defer u.mu.Unlock()
+	return u.Adder()(entry)
+}
 
-	entry.CreatedAt = time.Now()
+// Adder returns AddEntry for all files of one message. A message can have very many files,
+// so it counts the entries of the upload only one time, and only if they can be too many.
+// Do not keep it for a later message: the app can change the entries in between.
+func (u *Upload) Adder() func(*uploadtypes.UploadEntry) error {
+	taken := -1 // the number of entries without an error, or -1 before the count
+	return func(entry *uploadtypes.UploadEntry) error {
+		u.mu.Lock()
+		defer u.mu.Unlock()
 
-	// Validate count limit
-	count := 1
-	for _, e := range u.Entries {
-		if e.Error == "" {
-			count++
+		entry.CreatedAt = time.Now()
+
+		if limit := u.Config.MaxEntries; taken < 0 && limit > 0 && len(u.Entries) >= limit {
+			taken = 0
+			for _, e := range u.Entries {
+				if e.Error == "" {
+					taken++
+				}
+			}
 		}
-	}
-	if err := ValidateCount(count, u.Config); err != nil {
-		entry.Valid = false
-		entry.Error = err.Error()
-		u.Entries[entry.ID] = entry
-		return err
-	}
-
-	// Validate entry
-	if err := ValidateEntry(entry, u.Config); err != nil {
-		entry.Valid = false
-		entry.Error = err.Error()
-		u.Entries[entry.ID] = entry
-		return err
-	}
-
-	entry.Valid = true
-	u.Entries[entry.ID] = entry
-	if !entry.Done { // the browser keeps the file of a preview
-		if u.budget == nil {
-			u.budget = make(map[string]int)
+		err := ValidateCount(taken+1, u.Config)
+		if err == nil {
+			err = ValidateEntry(entry, u.Config)
 		}
-		u.budget[entry.ID] = messageBudget(entry.ClientSize, u.Config.ChunkSize)
+		// A presigner can give two files the same ID. The new entry then replaces the old one.
+		if old := u.Entries[entry.ID]; taken >= 0 && old != nil && old.Error == "" {
+			taken--
+		}
+		if err != nil {
+			entry.Valid = false
+			entry.Error = err.Error()
+			u.Entries[entry.ID] = entry
+			return err
+		}
+
+		entry.Valid = true
+		u.Entries[entry.ID] = entry
+		if taken >= 0 && entry.Error == "" {
+			taken++
+		}
+		// In the other modes, a presigner can set TempPath to a file of the app.
+		if entry.TempPath != "" && u.Config.Mode == uploadtypes.UploadModeVolume {
+			if u.files == nil {
+				u.files = make(map[*uploadtypes.UploadEntry]string)
+			}
+			u.files[entry] = entry.TempPath
+		}
+		if !entry.Done { // the browser keeps the file of a preview
+			if u.budget == nil {
+				u.budget = make(map[string]int)
+			}
+			u.budget[entry.ID] = messageBudget(entry.ClientSize, u.Config.ChunkSize)
+		}
+		return nil
 	}
-	return nil
 }
 
 // AddRefused adds an entry that only shows its error. HasUploads does not count it,
@@ -171,6 +193,17 @@ func (u *Upload) HasBudget() bool {
 	u.mu.RLock()
 	defer u.mu.RUnlock()
 	return len(u.budget) > 0
+}
+
+// File returns the path of the file that core made for an entry and can remove, or "".
+// If the app changes or clears UploadEntry.TempPath, both files belong to the app.
+func (u *Upload) File(entry *uploadtypes.UploadEntry) string {
+	u.mu.RLock()
+	defer u.mu.RUnlock()
+	if path := u.files[entry]; path == entry.TempPath {
+		return path
+	}
+	return ""
 }
 
 // GetEntry returns an entry by ID.
@@ -240,6 +273,7 @@ func (u *Upload) UpdateEntry(entryID string, updateFn func(*uploadtypes.UploadEn
 func (u *Upload) RemoveEntry(entryID string) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
+	delete(u.files, u.Entries[entryID])
 	delete(u.Entries, entryID)
 	delete(u.onlyShown, entryID)
 	delete(u.budget, entryID)
@@ -256,6 +290,7 @@ func (u *Upload) RemoveFailed() bool {
 		if entry.Error != "" {
 			delete(u.Entries, id)
 			delete(u.onlyShown, id)
+			delete(u.files, entry)
 		}
 	}
 	return len(u.Entries) < before
@@ -266,7 +301,7 @@ func (u *Upload) ClearEntries() {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	u.Entries = make(map[string]*uploadtypes.UploadEntry)
-	u.onlyShown, u.budget = nil, nil
+	u.onlyShown, u.budget, u.files = nil, nil, nil
 }
 
 // HasError returns true if any entry has an error.

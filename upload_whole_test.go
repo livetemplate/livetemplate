@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -434,15 +435,21 @@ func TestTooManyFilesGetOneAnswer(t *testing.T) {
 
 // A field without a limit of its own takes maxDirectFiles in one message over HTTP.
 func TestDirectStartTakesTheMostFiles(t *testing.T) {
-	url := addressServer(t).URL
-	p := newPerson(t, url)
+	var given atomic.Int64
+	url := addressServer(t, WithUpload("doc", UploadConfig{Mode: UploadModeDirect, External: presignFunc(func(*UploadEntry) (UploadMeta, error) {
+		return UploadMeta{URL: fmt.Sprint("https://b.example/", given.Add(1))}, nil
+	})})).URL
 	for count, valid := range map[int]int{maxDirectFiles: maxDirectFiles, maxDirectFiles + 1: 0} {
+		p := newPerson(t, url)
+		given.Store(0)
 		files := strings.Join(slices.Repeat([]string{`{"name":"a","type":"","size":1}`}, count), ",")
 		answer := p.post(url, "start", `{"action":"upload_start","upload_name":"doc","files":[`+files+`]}`)
 		if got := strings.Count(answer, `"valid":true`); got != valid {
 			t.Errorf("%d files: %d got an address, want %d: %.300s", count, got, valid, answer)
 		}
-		// refused before the presigner makes an address for each file
+		if n := given.Load(); n != int64(valid) {
+			t.Errorf("%d files: the presigner made %d addresses, want %d", count, n, valid)
+		}
 		if isRefused := strings.Contains(answer, "too many files"); isRefused != (valid == 0) {
 			t.Errorf("%d files: %.300s", count, answer)
 		}
@@ -466,5 +473,95 @@ func TestFirstPageCountsNoUploads(t *testing.T) {
 	}
 	if resp.StatusCode != http.StatusOK || !strings.Contains(string(page), "<p>0 0 none</p>") {
 		t.Errorf("status %d, want 200 and no files: %s", resp.StatusCode, page)
+	}
+}
+
+// pathController changes the path of each file that arrived.
+type pathController struct{ path string }
+
+func (c pathController) UploadScanComplete(s wholeState, ctx *Context) (wholeState, error) {
+	for _, e := range ctx.GetCompletedUploads("scan") {
+		s.Got = "saved"
+		e.TempPath = c.path
+	}
+	return s, nil
+}
+
+// A browser can cancel an upload after its end, when the app has changed TempPath.
+func TestCancelRemovesOnlyTheUpload(t *testing.T) {
+	precious := filepath.Join(t.TempDir(), "precious")
+	if err := os.WriteFile(precious, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name, path string
+		left       int
+	}{
+		{"the app names its own file", precious, 1},
+		{"the app clears the path to keep the file", "", 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			tmpl := Must(New("cancel", WithUpload("scan", UploadConfig{Dir: dir}), WithParseText(`<p>{{.Got}}</p>`)))
+			srv := httptest.NewServer(tmpl.Handle(pathController{tc.path}, AsState(&wholeState{})))
+			t.Cleanup(srv.Close)
+			u := connectUploader(t, "ws"+strings.TrimPrefix(srv.URL, "http")+"/", dir)
+
+			done, open := u.start(4)[0], u.start(4)[0]
+			u.chunk(done, 4)
+			u.complete(done)
+			u.wait("saved")
+			for _, id := range []string{done, open} {
+				u.send(map[string]any{"action": "cancel_upload", "entry_id": id})
+				u.wait(id)
+			}
+			if _, err := os.Stat(precious); err != nil {
+				t.Errorf("the file of the app: %v", err)
+			}
+			u.wantFiles(tc.left)
+		})
+	}
+}
+
+// A presigner can set TempPath too. Core made no file for a Direct upload, so it removes none.
+func TestDirectUploadRemovesNoFile(t *testing.T) {
+	for name, end := range map[string]func(u *uploader, id string){
+		"a cancel":                 func(u *uploader, id string) { u.send(map[string]any{"action": "cancel_upload", "entry_id": id}) },
+		"the end before the file":  func(u *uploader, id string) { u.complete(id) },
+		"a chunk that is too long": func(u *uploader, id string) { u.chunk(id, 5) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			precious := filepath.Join(t.TempDir(), "precious")
+			if err := os.WriteFile(precious, nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			u := newUploader(t, UploadConfig{Mode: UploadModeDirect, External: presignFunc(func(e *UploadEntry) (UploadMeta, error) {
+				e.TempPath = precious
+				return UploadMeta{URL: "https://bucket.example/a"}, nil
+			})})
+			end(u, u.start(4)[0])
+			u.send(map[string]any{"action": actionPing})
+			u.wait("pong")
+			if _, err := os.Stat(precious); err != nil {
+				t.Errorf("the file of the app: %v", err)
+			}
+		})
+	}
+}
+
+// A browser can fill a field and then announce many files again and again.
+func TestFullFieldRefusesManyFilesFast(t *testing.T) {
+	const limit = 20_000
+	u := newUploader(t, UploadConfig{Mode: UploadModePreview, MaxEntries: limit})
+	files := make([]any, limit)
+	for i := range files {
+		files[i] = map[string]any{"name": "a", "size": 1}
+	}
+	refused := fmt.Sprintf(`"valid":false,"error":"count: too many files: %d exceeds maximum %d"`, limit+1, limit)
+	for i, want := range []string{`"valid":true`, refused, refused} {
+		u.send(map[string]any{"action": "upload_start", "upload_name": "scan", "files": files})
+		if b := u.wait(`"entries"`); bytes.Count(b, []byte(want)) != limit {
+			t.Fatalf("message %d: %.300s, want %d times %s", i+1, b, limit, want)
+		}
 	}
 }

@@ -24,7 +24,8 @@ type folderState struct{ Saved string }
 type folderApp struct {
 	missing []string // the files that were gone while the method ran
 	seen    []string
-	save    func() error // the rest of the method
+	save    func() error   // the rest of the method
+	early   func(*Context) // runs in OnUpload, and in the guard if the guard refuses
 }
 
 func (a *folderApp) Save(s folderState, ctx *Context) (folderState, error) {
@@ -43,9 +44,12 @@ func (a *folderApp) Save(s folderState, ctx *Context) (folderState, error) {
 	return s, err
 }
 
-func (a *folderApp) OnUpload(part *UploadPart, _ *Context) error {
+func (a *folderApp) OnUpload(part *UploadPart, ctx *Context) error {
 	if part.Field == "scan" {
 		panic("boom")
+	}
+	if a.early != nil {
+		a.early(ctx)
 	}
 	_, err := io.Copy(io.Discard, part)
 	return err
@@ -71,6 +75,9 @@ func formHandler(app *folderApp, opts ...Option) LiveHandler {
 	return Must(New("folder", append(opts, WithParseText(`<p>{{.Saved}}</p>`))...)).
 		Handle(app, AsState(&folderState{}), WithActionGuard(func(ctx *Context) error {
 			if ctx.Action() == "save" && ctx.ConnectRequest().Header.Get("X-Refuse") != "" {
+				if app.early != nil {
+					app.early(ctx)
+				}
 				return errors.New("no")
 			}
 			return nil
@@ -309,6 +316,58 @@ func TestFormFolderOfTheApp(t *testing.T) {
 				t.Errorf("the folder of the app has %q, want %d files", kept, tc.kept)
 			}
 		})
+	}
+}
+
+// An app can change TempPath before core refuses the form. Then both files belong to the
+// app, and core removes none.
+func TestRefusedFormRemovesOnlyItsFile(t *testing.T) {
+	refused := func(r *http.Request) *http.Request { r.Header.Set("X-Refuse", "yes"); return r }
+	for _, change := range []struct {
+		name string
+		do   func(path string) (newPath string)
+		want []string
+		left int
+	}{
+		{"the app has the same file", func(path string) string { _ = os.Remove(path); return "mine/precious" }, []string{"mine/precious"}, 0},
+		{"the app has the same file, and leaves the new one", func(string) string { return "mine/precious" }, []string{"mine/precious"}, 1},
+		{"the app moves the file", func(path string) string { _ = os.Rename(path, "mine/moved"); return "mine/moved" }, []string{"mine/moved", "mine/precious"}, 0},
+		{"the app clears the path to keep the file", func(string) string { return "" }, []string{"mine/precious"}, 1},
+	} {
+		for _, refusal := range []struct {
+			name   string
+			change func(*http.Request) *http.Request
+			fields []string
+			status int
+		}{
+			{"the guard refuses the action", refused, []string{"kept", "stream"}, 200},
+			{"only the guard sees the file", refused, []string{"kept"}, 200},
+			{"too much text after the file", moreText, []string{"kept", "stream"}, 413},
+			{"an action only for the WebSocket", withAction("__ping__"), []string{"kept", "stream"}, 400},
+		} {
+			t.Run(change.name+", "+refusal.name, func(t *testing.T) {
+				t.Chdir(t.TempDir())
+				if err := errors.Join(os.Mkdir("mine", 0o700), os.WriteFile("mine/precious", nil, 0o600)); err != nil {
+					t.Fatal(err)
+				}
+				changed := false
+				app := &folderApp{early: func(ctx *Context) {
+					for _, f := range ctx.GetCompletedUploads("kept") {
+						if !changed {
+							f.TempPath, changed = change.do(f.TempPath), true
+						}
+					}
+				}}
+				h := formHandler(app, WithUpload("kept", UploadConfig{Dir: "mine"}), WithUpload("stream", UploadConfig{Mode: UploadModeProxied}))
+				if got := serveForm(h, refusal.change(formPost(jsonAnswer, refusal.fields...))); got != refusal.status || !changed {
+					t.Errorf("status %d, want %d. The app changed the path: %t", got, refusal.status, changed)
+				}
+				files, _ := filepath.Glob("mine/[mp]*")
+				if left, _ := filepath.Glob("mine/kept/*"); !slices.Equal(files, change.want) || len(left) != change.left {
+					t.Errorf("the app has %q, want %q. The form leaves %q, want %d", files, change.want, left, change.left)
+				}
+			})
+		}
 	}
 }
 

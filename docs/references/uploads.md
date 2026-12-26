@@ -32,9 +32,12 @@ The mode is delivered to the client per-entry, so the same markup and the same
 Read the path from `entry.TempPath`.
 
 With `Dir`, the file stays there, and your app decides when to remove it. It stays also
-if no action runs. Core removes it only if core refuses the form, or if the form does not
-arrive whole. To limit who can write a file, use `WithActionGuard`. It sees the actions
-`upload` and `upload_start`.
+if no action runs. Core removes a complete file only if core refuses the form, if the form
+does not arrive whole, or if the browser cancels the upload. If your app changes
+`entry.TempPath` or sets it to `""`, core does not remove the file in these cases either.
+
+To limit who can write a file, use `WithActionGuard`. It sees the actions `upload` and
+`upload_start`.
 
 Without `Dir`, the file is temporary. Move it in the action that gets it, because core
 removes it:
@@ -44,7 +47,12 @@ removes it:
 | The WebSocket | When this connection closes |
 | A form post over HTTP | At the end of the request |
 
-An action over HTTP must not store `entry.TempPath` for a later action.
+An action over HTTP must not store `entry.TempPath` for a later action. It must also not
+give the path to a goroutine, `ctx.Publish` or `TriggerAction`, because they can run after
+the end of the request.
+
+Core removes the whole folder of the file. If your app writes other files beside
+`entry.TempPath`, move them too.
 
 Only the user that runs the server can open the folder of a temporary file. If a different program must read the file, move it first or set `Dir`.
 

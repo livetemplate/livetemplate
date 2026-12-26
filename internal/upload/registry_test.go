@@ -1,7 +1,10 @@
 package upload
 
 import (
+	"fmt"
+	"strconv"
 	"testing"
+	"time"
 
 	"github.com/livetemplate/livetemplate/internal/uploadtypes"
 )
@@ -335,5 +338,107 @@ func TestUpload_HasError(t *testing.T) {
 	errorMsg := upload.GetError()
 	if errorMsg != "upload failed" {
 		t.Errorf("Expected error message 'upload failed', got %q", errorMsg)
+	}
+}
+
+// A form can have very many files, so each one must not look at all others.
+func TestUpload_AddEntry_ManyFiles(t *testing.T) {
+	const files = 200_000
+	for _, limit := range []int{0, files} {
+		u := &Upload{Config: uploadtypes.UploadConfig{MaxEntries: limit}, Entries: make(map[string]*uploadtypes.UploadEntry)}
+		add := func(id string) error {
+			return u.AddEntry(&uploadtypes.UploadEntry{ID: id, Done: true})
+		}
+		u.AddRefused(&uploadtypes.UploadEntry{ID: "refused", Error: "no"}) // takes no place
+		start := time.Now()
+		for i := range files {
+			if err := add(strconv.Itoa(i)); err != nil {
+				t.Fatal(err)
+			}
+			if took := time.Since(start); took > 10*time.Second {
+				t.Fatalf("limit %d: %d files took %s", limit, i+1, took)
+			}
+		}
+		if err := add("one more"); (err != nil) != (limit > 0) {
+			t.Errorf("limit %d, one more file: %v", limit, err)
+		}
+	}
+}
+
+// One message can add very many files to a field that is full or that has many refused
+// files, so each file must not look at all others.
+func TestUpload_Adder_ManyFiles(t *testing.T) {
+	const files = 100_000
+	add := func(add func(*uploadtypes.UploadEntry) error, name string, size int64, want string) {
+		t.Helper()
+		start := time.Now()
+		for i := range files {
+			got := ""
+			if err := add(&uploadtypes.UploadEntry{ID: name + strconv.Itoa(i), ClientSize: size, Done: true}); err != nil {
+				got = err.Error()
+			}
+			if got != want {
+				t.Fatalf("file %d of the %s files: error %q, want %q", i+1, name, got, want)
+			}
+			if took := time.Since(start); took > 10*time.Second {
+				t.Fatalf("%d %s files took %s", i+1, name, took)
+			}
+		}
+	}
+	u := &Upload{Config: uploadtypes.UploadConfig{MaxEntries: 2 * files, MaxFileSize: 1}, Entries: make(map[string]*uploadtypes.UploadEntry)}
+	add(u.Adder(), "first", 1, "")
+	message := u.Adder()
+	add(message, "large", 2, (&ValidationError{Field: "size", Message: "file size 2 bytes exceeds maximum 1 bytes"}).Error())
+	add(message, "good", 1, "")
+	add(message, "extra", 1, (&ValidationError{Field: "count", Message: "too many files: 200001 exceeds maximum 200000"}).Error())
+
+	u.RemoveFailed()
+	u.RemoveEntry("first0")
+	message = u.Adder()
+	for i, want := range []bool{true, false} {
+		if err := message(&uploadtypes.UploadEntry{ID: "last" + strconv.Itoa(i), Done: true}); (err == nil) != want {
+			t.Errorf("file %d for one free place: %v", i+1, err)
+		}
+	}
+}
+
+// Adder counts the entries one time for a message. It must accept the same files as a count
+// before each file, also if a presigner gives an ID again or sets an error.
+func TestUpload_Adder_CountsLikeEachFile(t *testing.T) {
+	const files, limit = 5, 2
+	type file struct {
+		id    string
+		size  int64
+		error string
+	}
+	var kinds []file
+	for _, id := range []string{"a", "b", "c"} {
+		kinds = append(kinds, file{id, 1, ""}, file{id, 2, ""}, file{id, 1, "set by the app"})
+	}
+	orders := 1
+	for range files {
+		orders *= len(kinds)
+	}
+	newUpload := func() *Upload {
+		return &Upload{Config: uploadtypes.UploadConfig{MaxEntries: limit, MaxFileSize: 1}, Entries: make(map[string]*uploadtypes.UploadEntry)}
+	}
+	for order := range orders {
+		for _, remove := range []string{"", "a"} {
+			one, each := newUpload(), newUpload()
+			add := one.Adder()
+			for i, rest := 0, order; i < files; i, rest = i+1, rest/len(kinds) {
+				if i == 2 { // the second message
+					one.RemoveEntry(remove)
+					each.RemoveEntry(remove)
+					add = one.Adder()
+				}
+				f := kinds[rest%len(kinds)]
+				got := add(&uploadtypes.UploadEntry{ID: f.id, ClientSize: f.size, Error: f.error})
+				want := each.AddEntry(&uploadtypes.UploadEntry{ID: f.id, ClientSize: f.size, Error: f.error})
+				if fmt.Sprint(got) != fmt.Sprint(want) {
+					t.Fatalf("order %d, remove %q, file %d %+v: %v, want %v", order, remove, i+1, f, got, want)
+				}
+			}
+		}
 	}
 }

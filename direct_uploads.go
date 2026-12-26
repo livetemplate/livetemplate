@@ -212,6 +212,9 @@ var (
 // limitDirect removes the oldest files of a session that has too many. If the session
 // starts one of these files again at the same moment, with the same address, the file can
 // go too. Its upload then gets errUnknownUpload.
+//
+// The list and the new files are in the store before the old files go. So if the store is
+// too slow for this, the old files stay for their lifetime, and that is no error.
 func (h *liveHandler) limitDirect(ctx context.Context, groupID string, added []string) error {
 	old, err := h.listDirect(ctx, groupID, added)
 	if err != nil {
@@ -220,9 +223,13 @@ func (h *liveHandler) limitDirect(ctx context.Context, groupID string, added []s
 	// The list no longer has these files, so this is the only time to remove them.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), directWriteTime)
 	defer cancel()
-	for _, key := range old {
+	for i, key := range old {
 		if err := ctx.Err(); err != nil {
-			return err
+			slog.Warn("The SessionStore is too slow to remove the old addresses of Direct uploads",
+				slog.String("component", "upload_handler"),
+				slog.Int("left", len(old)-i),
+				slog.Any("error", err))
+			return nil
 		}
 		_ = called("SessionStore.Delete", func() error {
 			h.config.SessionStore.Delete(ctx, key)
