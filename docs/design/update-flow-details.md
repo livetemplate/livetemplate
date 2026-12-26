@@ -897,7 +897,7 @@ A field found through its `value` or its text listens for `input`. A checkbox or
 5. When the method returns an error or panics: keep the state and store the error. A `FieldError`, a `MultiError`, or an error that wraps a map from field name to error gives one error for each field (`findFieldErrorMap`). Any other error goes under `_general`, also a `FieldError` that is wrapped in another error.
 6. Otherwise: the returned state becomes the session's state. The server saves it, and does the Publish, the Async and the streams that the method asked for.
 
-One table says what each cause of an update does (`run.go :: causes`): an action, a link, the end of an upload, a push, a remount, a tab sync, the result of an Async and an event of a stream. The same function runs each cause on both transports.
+One table says what each cause of an update does (`run.go :: causes`). The causes of this page are an action, a link and the end of an upload. The others are a push, a remount, a tab sync, the result of an Async and an event of a stream. The same function runs each cause on both transports.
 
 On a WebSocket and on an HTTP JSON post the server then renders (`Page.update`), and [Data](#2-data) begins. A plain form post gets a redirect, or the full page when there are errors.
 
@@ -1101,17 +1101,9 @@ Back and forward (`popstate`) enter at rule 5 and never take rule 6. Rules 5, 6 
 11. Build the first tree, add the metadata (`success`, `errors`, `capabilities`, `attributes`) and hand the bytes to Send. This is where [Send](#7-send) takes over.
 12. Start the event loop. The read pump runs since the connection is registered, so a ping gets its pong while `Mount` runs.
 
-*Server message rules: what the event loop does with one frame.*
+The event loop then handles each frame by the message rules of [Events](#a-events). When the read fails, the loop ends, and the connection is unregistered.
 
-1. When the read fails: leave the loop. The connection is unregistered. A ping of at most 256 bytes does not get to the loop, because the read pump answers it.
-2. When the connection is over its rate limit: read only the action and its number, and send a refusal with the error `_rate_limit`. For `upload_start`, send one refused entry.
-3. When the frame does not parse: log `Failed to parse message` and go on. For `upload_start`, send one refused entry.
-4. When the action is `__ping__`, in a larger frame: send `{"pong":true}`.
-5. When the action is an upload message: hand it to the upload code.
-6. When the action is `__navigate__`: run Mount again with the message's data.
-7. Otherwise: run the action, as the Events stage describes.
-
-After rules 6 and 7 the loop renders, and the reply carries the action's name in `meta.action` and its number in `answers`.
+After message rules 6 and 7 the loop renders, and the reply carries the action's name in `meta.action` and its number in `answers`.
 
 | Promise | Checked today by | Broke before in |
 |---|---|---|

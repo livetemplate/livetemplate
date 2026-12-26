@@ -312,6 +312,8 @@ Steps, each with its own commit:
    - Done. Four lines of the contract are green now: the value of Action, and the rules `m`, `r` and `t`. On this branch, 44 of 52 lines are green. The red ones are the five of M4b, and the rules `e`, `g` and `s` of the client
    - The record of a method has the full state before and after it, up to 64 KB. A field that the template does not show is in it too, so the comment of `WithInspect` says this
    - `TestRulesOfEachCause` (new) compares the rules of each record with the ones that `TestEachCause` names. It found one line with a wrong name: `OnUpload` asks for work in a form, which is rule `m7` and not `m5`
+   - These older tests changed, because records have more in them now: `TestInspectRecordsUpdates`, `TestInspectFailedSend`, `TestInspectServerLines`, `TestRulesReached` and `TestLivePage`
+   - These changed only for the new form of a function: `TestInspectRefusal`, `TestChecksInOrder`, `TestChecksNameTheRule`, `TestReplyWaitsForRoom` and the helper `sendUpdate`
    - The reason of rule `r5` has a fixed text and not the error of the method. The user can see the reply, which has the error as before
    - After this step and the merge of Phase C, all tests of core pass with `-race`. The Chrome tests of the visualiser and the browser suite of lvt also pass, with the client of this milestone
 
