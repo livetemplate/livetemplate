@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"maps"
 	"mime/multipart"
 	"net/http"
 	"net/url"
@@ -2290,21 +2289,17 @@ func (h *liveHandler) writeUnauthorized(w http.ResponseWriter) {
 	http.Error(w, "Unauthorized", http.StatusUnauthorized)
 }
 
-// sendReply answers a message of the browser that has no number.
-func (h *liveHandler) sendReply(conn *session.Connection, data interface{}, messages map[string]string) error {
-	return h.sendTraced(conn, conn.Reply, data, messages, send.Cause{}, newTrace(h.config.Template, "websocket", "Push"))
-}
-
-// sendTraced sends an update whose record has started. write is Send or Reply of
-// the connection.
-func (h *liveHandler) sendTraced(conn *session.Connection, write func(int, []byte) error, data interface{}, messages map[string]string, cause send.Cause, tr *updateTrace) error {
+// sendPage sends an update that no turn makes, as after the start of an upload. write is
+// Send or Reply of the connection.
+func (h *liveHandler) sendPage(conn *session.Connection, write func(int, []byte) error, state interface{}, messages map[string]string) error {
 	page, ok := conn.Page.(*Page)
 	if !ok {
 		return fmt.Errorf("the connection has no page")
 	}
+	tr := newTrace(h.config.Template, "websocket", "Push").on(conn.Serial)
 	defer tr.finish()
-	msg, err := page.update(data, messages, cause, tr.on(conn.Serial))
-	return deliver(conn, write, msg, err, cause, tr)
+	msg, err := page.update(state, messages, send.Cause{}, tr)
+	return deliver(conn, write, msg, err, send.Cause{}, tr)
 }
 
 // deliver sends an update, or logs and answers the error of the page. write is Send or
@@ -2879,7 +2874,7 @@ func (h *liveHandler) handleUploadStart(ctx context.Context, rawData []byte, sta
 	// an update only to take an old error away or to show a new one.
 	changed = changed || slices.ContainsFunc(response.Entries, func(e upload.UploadEntryInfo) bool { return !e.Valid })
 	if changed {
-		return h.sendReply(connection, state.state, state.getMessages())
+		return h.sendPage(connection, connection.Reply, state.state, state.getMessages())
 	}
 	return nil
 }
@@ -2895,7 +2890,7 @@ func (h *liveHandler) refuseUploadStart(rawData []byte, reason string, state *co
 	changed := keepRefusal(uploadRegistry, response)
 	err := replyUploadStart(connection, response)
 	if err == nil && changed {
-		err = h.sendReply(connection, state.state, state.getMessages())
+		err = h.sendPage(connection, connection.Reply, state.state, state.getMessages())
 	}
 	if err != nil {
 		slog.Warn("Cannot answer the start of an upload",
@@ -3278,7 +3273,7 @@ func (h *liveHandler) handleUploadChunk(rawData []byte, state *connState, upload
 	written, err := appendChunk(entry, chunkMsg.ChunkBase64)
 	if err != nil {
 		failUpload(targetUpload, entry)
-		sendErr := h.sendReply(connection, state.state, state.getMessages())
+		sendErr := h.sendPage(connection, connection.Reply, state.state, state.getMessages())
 		return errors.Join(fmt.Errorf("upload %q ended by a chunk: %w", entry.ID, err), sendErr)
 	}
 
@@ -3381,68 +3376,17 @@ func (h *liveHandler) handleUploadComplete(ctx context.Context, rawData []byte, 
 		arrived = true
 	}
 
-	// Get completed valid entries
-	completedEntries := uploadInstance.GetCompletedEntries()
-
-	uploadAction := fmt.Sprintf("upload_%s_complete", completeMsg.UploadName)
-	var reset []string // the names that the action gave to ResetField
-
-	// Hybrid approach: Trigger action with special upload action name
-	// Controllers can handle "upload_<field>_complete" action
-	if arrived && len(completedEntries) > 0 {
-		// Create Context for action dispatch
-		actionCtx := NewContext(ctx, uploadAction, make(map[string]interface{})).withConnectRequest(connection.Request)
-		actionCtx = actionCtx.WithUploads(uploadRegistry)
-		actionCtx = actionCtx.WithUserID(connection.UserID)
-		actionCtx = actionCtx.WithGroupID(connection.GroupID)
-		actionCtx = actionCtx.WithTopicSubscriber(h.topicSubscriberFor(connection, nil))
-		actionCtx = actionCtx.WithFlashSetter(state)
-		own := newCallerSession(h, connection, completeMsg.N)
-		actionCtx = actionCtx.WithSession(own)
-
-		// Dispatch action using Controller+State pattern
-		ts := h.beginTabSync(state, connectPath(connection), connection)
-		newState, actionErr := h.dispatchFromClient(state.state, actionCtx)
-		own.ended()
-		reset = actionCtx.fieldResets().take()
-		if actionErr != nil && !errors.Is(actionErr, ErrMethodNotFound) {
-			if !isPanic(actionErr) {
-				slog.Warn("Upload action failed",
-					slog.String("component", "upload_handler"),
-					slog.String("action", uploadAction),
-					slog.Any("error", actionErr))
-			}
-			maps.Copy(failed, actionErrors(actionErr))
-		} else if actionErr == nil {
-			state.state = newState
-			// Persist the upload result so it survives a page refresh, matching
-			// the WS-action and HTTP-POST action paths. Without this, uploads
-			// completed over WebSocket (Direct, Volume) update only the in-memory
-			// connection state and are lost on reload.
-			ts.persist(ctx)
-			connection.State = state.state
-			// Drain ctx.Publish from an upload-complete handler — consistent
-			// with the WS-action and HTTP-POST action paths.
-			h.processTopicPublishes(connection, actionCtx.pendingTopicPublishes())
-
-			if dropped := actionCtx.pendingAsyncOps(); len(dropped) > 0 {
-				slog.Warn("Async() calls inside an upload handler are ignored (Async is only supported inside action handlers)",
-					slog.String("component", "upload_handler"),
-					slog.Int("dropped", len(dropped)))
-			}
-		}
-	}
-
-	state.setUploadErrors(failed)
-	reply := &ResponseMetadata{Success: len(failed) == 0, Errors: failed, Action: uploadAction}
-	if err := h.sendTraced(connection, connection.Reply, state.state, state.getMessages(), send.Cause{Reply: reply, Answers: completeMsg.N, Reset: reset}, tr); err != nil {
-		slog.Warn("Failed to send tree update after upload",
-			slog.String("component", "upload_handler"),
-			slog.Any("error", err))
-		return nil // Don't fail the upload, just skip the update
-	}
-
-	return nil
+	// A controller can handle the action "upload_<field>_complete".
+	p := h.livePage(state, uploadRegistry, connection, nil)
+	p.turn(&turn{
+		cause:    causeUpload,
+		ctx:      ctx,
+		msg:      message{Action: fmt.Sprintf("upload_%s_complete", completeMsg.UploadName), Data: map[string]interface{}{}, N: completeMsg.N},
+		noMethod: !arrived || len(uploadInstance.GetCompletedEntries()) == 0,
+		errs:     failed,
+		tr:       tr,
+	})
+	return nil // an update that cannot go out is no fault of the upload
 }
 
 // handleCancelUpload processes cancel_upload action from WebSocket client.

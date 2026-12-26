@@ -500,7 +500,7 @@ Today's code reports rules 2 and 4 as a named error, and rules 4 and 5 as a metr
 **Not true today:**
 - The transport is chosen before stage 2, and each transport keeps its own record. Each WebSocket connection has a `Page`; an HTTP action uses a `Page` that all tabs of one browser session share (`mount.go :: httpPage`). The client posts over HTTP while its socket is not open (the client's `livetemplate-client.ts :: WebSocket not ready (state:`), so one browser tree can get patches made against two records.
 - The bytes are not fully the same on each transport. `Page.update` makes them for both, and `writeUpdate` adds a newline for HTTP.
-- Send does not live in `internal/send`. Most of that package reads inbound actions (`internal/send/message.go :: ParseActionFromHTTP`), and its one function that sends, `WriteUpdateToWebSocket`, only calls `Reply`. `sendTraced` skips it.
+- Send does not live in `internal/send`. Most of that package reads inbound actions (`internal/send/message.go :: ParseActionFromHTTP`), and its one function that sends, `WriteUpdateToWebSocket`, only calls `Reply`. `deliver` in `mount.go` skips it.
 - A refusal, such as the rate-limit reply, is an update message with an empty `tree` (`mount.go :: writeRefusal`). The reply to a cancelled upload has the type `upload_cancelled`. The replies to the start and the end of an upload have no type, so the client tells them apart by their fields (the client's `state/decode.ts :: decode`).
 
 ### 8. Decode

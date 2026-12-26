@@ -17,6 +17,7 @@ type turnCause uint8
 const (
 	causeAction  turnCause = iota // the browser sent an action
 	causeLink                     // the browser follows a link to the same page
+	causeUpload                   // the browser sent the last part of an upload
 	causePush                     // Publish or TriggerAction
 	causeRemount                  // LiveHandler.Remount
 	causeSync                     // a different tab changed a lvt:"persist,sync" field
@@ -25,21 +26,29 @@ const (
 	causeFull                     // the browser asks for the full page
 )
 
+// clearedErrors says which old errors of the page a cause clears.
+type clearedErrors uint8
+
+const (
+	clearsNone clearedErrors = iota
+	clearsOwn                // those of the last upload
+	clearsAll
+)
+
 // causeRules says what a cause does.
 type causeRules struct {
 	name       string // in the log
 	mounts     bool   // it runs Mount
 	guard      bool   // the action guard can refuse it
-	clears     bool   // it clears the old errors of the page
-	schema     bool   // ValidateForm knows the form
-	topicCheck bool   // a check of a topic gets the request
-	reply      bool   // its update answers a message of this browser
-	errorShown bool   // the page shows the error of the method
+	clears     clearedErrors
+	schema     bool // ValidateForm knows the form
+	topicCheck bool // a check of a topic gets the request
+	reply      bool // its update answers a message of this browser
+	errorShown bool // the page shows the error of the method
 
 	// What the method can ask for.
 	publish, tabSync, async, streams bool
 
-	inside string  // says in the log where Publish and Async do nothing
 	failed string  // the line in the log if the method fails, or ""
 	unsent logLine // if the update cannot go out
 }
@@ -49,8 +58,6 @@ type logLine struct {
 	text  string
 }
 
-const insideDispatched = "inside a dispatched action"
-
 var (
 	replyUnsent = logLine{slog.LevelError, "WebSocket write failed"}
 	pushUnsent  = logLine{slog.LevelWarn, "sendUpdate failed during dispatched action"}
@@ -59,16 +66,18 @@ var (
 // causes is the table of all causes. A save has no column, because each method that
 // works is saved.
 var causes = [...]causeRules{
-	causeAction: {name: "action", guard: true, clears: true, schema: true, topicCheck: true, reply: true, errorShown: true,
+	causeAction: {name: "action", guard: true, clears: clearsAll, schema: true, topicCheck: true, reply: true, errorShown: true,
 		publish: true, tabSync: true, async: true, streams: true, unsent: replyUnsent},
-	causeLink: {name: "navigate", mounts: true, clears: true, schema: true, topicCheck: true, reply: true, errorShown: true,
+	causeLink: {name: "navigate", mounts: true, clears: clearsAll, schema: true, topicCheck: true, reply: true, errorShown: true,
 		publish: true, tabSync: true, streams: true, unsent: replyUnsent},
-	causePush: {name: "push", clears: true, schema: true,
-		streams: true, inside: insideDispatched, failed: "Dispatched action failed", unsent: pushUnsent},
-	causeRemount: {name: "Remount", mounts: true, clears: true, schema: true, topicCheck: true,
-		streams: true, inside: insideDispatched, failed: "Dispatched action failed", unsent: pushUnsent},
-	causeSync: {name: "Sync", mounts: true, clears: true, schema: true, topicCheck: true,
-		streams: true, inside: insideDispatched, failed: "Dispatched action failed", unsent: pushUnsent},
+	causeUpload: {name: "end of an upload", guard: true, clears: clearsOwn, reply: true, errorShown: true,
+		publish: true, tabSync: true, failed: "Upload action failed", unsent: logLine{slog.LevelWarn, "Failed to send tree update after upload"}},
+	causePush: {name: "push", clears: clearsAll, schema: true,
+		streams: true, failed: "Dispatched action failed", unsent: pushUnsent},
+	causeRemount: {name: "Remount", mounts: true, clears: clearsAll, schema: true, topicCheck: true,
+		streams: true, failed: "Dispatched action failed", unsent: pushUnsent},
+	causeSync: {name: "Sync", mounts: true, clears: clearsAll, schema: true, topicCheck: true,
+		streams: true, failed: "Dispatched action failed", unsent: pushUnsent},
 	causeAsync: {name: "Async",
 		tabSync: true, failed: "Async apply failed", unsent: logLine{slog.LevelWarn, "sendUpdate failed during Async completion"}},
 	causeStream: {name: "Stream",
@@ -87,20 +96,32 @@ type livePage struct {
 	request *http.Request // for the check of a topic
 }
 
+// livePage gives the page of a WebSocket.
+func (h *liveHandler) livePage(connSt *connState, uploads uploadRegistry, conn *session.Connection, upgrade *http.Request) livePage {
+	page, _ := conn.Page.(*Page)
+	return livePage{connState: connSt, h: h, page: page, conn: conn, uploads: uploads, request: upgrade}
+}
+
 // turn is one change of a page.
 type turn struct {
-	cause turnCause
-	ctx   context.Context
-	msg   message                  // from the browser or from the server
-	done  *session.AsyncCompletion // for causeAsync and causeStream
-	tr    *updateTrace
+	cause    turnCause
+	ctx      context.Context
+	msg      message                  // from the browser or from the server
+	done     *session.AsyncCompletion // for causeAsync and causeStream
+	noMethod bool                     // only the errors of the page can change
+	errs     map[string]string        // what is already wrong before the method, by field
+	tr       *updateTrace
 }
 
 func (t *turn) rules() *causeRules { return &causes[t.cause] }
 
 // attrs name the turn in the log.
 func (t *turn) attrs(more ...any) []any {
-	attrs := []any{slog.String("component", "live_handler")}
+	component := "live_handler"
+	if t.cause == causeUpload {
+		component = "upload_handler"
+	}
+	attrs := []any{slog.String("component", component)}
 	if t.msg.Action != "" {
 		attrs = append(attrs, slog.String("action", t.msg.Action))
 	}
@@ -109,8 +130,9 @@ func (t *turn) attrs(more ...any) []any {
 
 // outcome is what a turn leaves for the update.
 type outcome struct {
-	err     error // of the method
-	silent  bool  // the browser gets nothing
+	err     error             // of the method
+	errs    map[string]string // what the page shows, by field
+	silent  bool              // the browser gets nothing
 	reply   *ResponseMetadata
 	resets  []string // see Context.ResetField
 	async   []asyncContinuation
@@ -122,12 +144,19 @@ type outcome struct {
 // for. A transport reads the message before run, and sends the update after message.
 func (p *livePage) run(t *turn) (res outcome) {
 	does := t.rules()
-	if does.clears {
+	if does.clears == clearsAll {
 		p.clearErrors()
 	}
-	if t.cause != causeFull {
+	res.errs = t.errs
+	if !t.noMethod {
 		p.runMethod(t, &res)
 	}
+	if does.clears == clearsOwn {
+		p.setUploadErrors(res.errs)
+		res.reply = &ResponseMetadata{Success: len(res.errs) == 0, Errors: res.errs, Action: t.msg.Action}
+		return res
+	}
+	p.setErrors(res.errs)
 	if does.reply {
 		res.reply = p.reply(t.msg.Action)
 	}
@@ -252,7 +281,13 @@ func (p *livePage) fail(t *turn, res *outcome) {
 		slog.Warn(does.failed, t.attrs(slog.String("group_id", p.groupID), slog.Any("error", res.err))...)
 	}
 	if does.errorShown {
-		p.setErrors(actionErrors(res.err))
+		errs := actionErrors(res.err)
+		for field, text := range t.errs {
+			if _, ok := errs[field]; !ok {
+				errs[field] = text
+			}
+		}
+		res.errs = errs
 	} else {
 		// The result of an Async also ends "Loading" with an error.
 		res.silent = t.done == nil
@@ -262,22 +297,33 @@ func (p *livePage) fail(t *turn, res *outcome) {
 // takeWork publishes, and keeps the work of the method for start.
 func (p *livePage) takeWork(t *turn, ctx *Context, res *outcome) {
 	does := t.rules()
-	if pubs := ctx.pendingTopicPublishes(); res.err == nil && does.publish {
+	if pubs := ctx.pendingTopicPublishes(); len(pubs) == 0 || res.err != nil {
+		// Nothing to do: a method that fails publishes nothing.
+	} else if does.publish {
 		p.h.processTopicPublishes(p.conn, pubs)
-	} else if res.err == nil && len(pubs) > 0 {
+	} else {
 		// Every subscriber runs the action, so each could publish it again.
-		slog.Error("Publish calls "+does.inside+" are ignored (prevents broadcast storms)",
+		slog.Error("Publish calls inside a dispatched action are ignored (prevents broadcast storms)",
 			t.attrs(slog.Int("dropped_count", len(pubs)))...)
 	}
 	if ops := ctx.pendingAsyncOps(); does.async {
 		res.async = ops
-	} else if len(ops) > 0 {
-		slog.Warn("Async() calls "+does.inside+" are ignored (Async is only supported inside action handlers)",
-			t.attrs(slog.Int("dropped", len(ops)))...)
+	} else if len(ops) > 0 && res.err == nil {
+		dropAsync(t, len(ops))
 	}
 	if does.streams {
 		res.streams = ctx.pendingStreamOps()
 	}
+}
+
+func dropAsync(t *turn, n int) {
+	dropped := slog.Int("dropped", n)
+	if t.cause == causeUpload {
+		slog.Warn("Async() calls inside an upload handler are ignored (Async is only supported inside action handlers)",
+			slog.String("component", "upload_handler"), dropped)
+		return
+	}
+	slog.Warn("Async() calls inside a dispatched action are ignored (Async is only supported inside action handlers)", t.attrs(dropped)...)
 }
 
 // message makes the update of a turn.
@@ -305,16 +351,16 @@ func (p *livePage) start(t *turn, res *outcome) {
 // turn is the way of each change of the page over a WebSocket. It returns false when the
 // connection must end, because the reply cannot go out. If the browser is gone, it returns
 // true: the clicks that core already has still run, and the reader then ends the loop.
-func (s *socket) turn(t *turn) bool {
-	res := s.live.run(t)
+func (p *livePage) turn(t *turn) bool {
+	res := p.run(t)
 	if res.silent {
 		return true
 	}
 	does := t.rules()
 	if !does.reply {
-		t.tr = newTrace(s.h.config.Template, "websocket", "Push")
+		t.tr = newTrace(p.h.config.Template, "websocket", "Push")
 	}
-	if err := s.send(t, &res); err != nil {
+	if err := p.send(t, &res); err != nil {
 		ends := t.cause == causeAction || t.cause == causeLink
 		if !ends || !errors.Is(err, session.ErrConnectionClosed) {
 			slog.Log(t.ctx, does.unsent.level, does.unsent.text, t.attrs(slog.Any("error", err))...)
@@ -323,18 +369,18 @@ func (s *socket) turn(t *turn) bool {
 			}
 		}
 	}
-	s.live.start(t, &res)
+	p.start(t, &res)
 	return true
 }
 
 // send makes the update of a turn and gives it to the connection.
-func (s *socket) send(t *turn, res *outcome) error {
+func (p *livePage) send(t *turn, res *outcome) error {
 	defer t.tr.finish()
-	t.tr.on(s.connection.Serial)
-	write := s.connection.Send
+	t.tr.on(p.conn.Serial)
+	write := p.conn.Send
 	if res.reply != nil {
-		write = s.connection.Reply
+		write = p.conn.Reply
 	}
-	msg, cause, err := s.live.message(t, res)
-	return deliver(s.connection, write, msg, err, cause, t.tr)
+	msg, cause, err := p.message(t, res)
+	return deliver(p.conn, write, msg, err, cause, t.tr)
 }

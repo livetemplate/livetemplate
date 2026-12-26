@@ -128,7 +128,7 @@ func (s *socket) open(w http.ResponseWriter) bool {
 		s.connSt.connectKind = ConnectKindReconnect
 	}
 	s.h.takePendingMessages(s.groupID, s.connSt)
-	s.live = livePage{connState: s.connSt, h: s.h, page: s.page, conn: s.connection, uploads: s.uploadRegistry, request: s.r}
+	s.live = s.h.livePage(s.connSt, s.uploadRegistry, s.connection, s.r)
 
 	lifecycleCtx, ok := s.mount()
 	if !ok || !s.sendFirstTree() {
@@ -768,7 +768,7 @@ func (s *socket) sendFullPage() {
 	s.page.forget()
 	s.h.dropHTTPPage(s.groupID)
 	tr := newTrace(s.h.config.Template, "websocket", "Full page")
-	s.turn(&turn{cause: causeFull, ctx: s.r.Context(), msg: message{Action: actionFull}, tr: tr})
+	s.live.turn(&turn{cause: causeFull, ctx: s.r.Context(), msg: message{Action: actionFull}, noMethod: true, tr: tr})
 }
 
 // act runs an action or a link to the same page. It returns false when the connection
@@ -782,7 +782,7 @@ func (s *socket) act(msg message, data []byte) bool {
 	if msg.Action == actionNavigate {
 		t.cause = causeLink
 	}
-	return s.turn(&t)
+	return s.live.turn(&t)
 }
 
 // fromServer runs an action of the server, the result of an Async or an event of a
@@ -799,5 +799,5 @@ func (s *socket) fromServer(req *session.DispatchRequest) {
 	case req.Action == actionSync:
 		t.cause, t.msg.Data = causeSync, s.connSt.mountData
 	}
-	s.turn(&t)
+	s.live.turn(&t)
 }

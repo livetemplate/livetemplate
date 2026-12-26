@@ -8,13 +8,12 @@ import (
 	"testing"
 	"testing/synctest"
 
-	"github.com/livetemplate/livetemplate/internal/send"
 	"github.com/livetemplate/livetemplate/internal/session"
 )
 
 // sendUpdate sends an update that is no reply.
 func (h *liveHandler) sendUpdate(conn *session.Connection, state any) error {
-	return h.sendTraced(conn, conn.Send, state, nil, send.Cause{}, newTrace(h.config.Template, "websocket", "Push"))
+	return h.sendPage(conn, conn.Send, state, nil)
 }
 
 // contextApp writes down what the Context of each method has.
