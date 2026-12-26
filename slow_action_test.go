@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -22,7 +23,7 @@ type slowApp struct {
 	mount, click time.Duration
 	mountErr     error
 	clicks       int
-	async        int // of Slow, that ran
+	async        int32 // of Slow, that ran
 }
 
 func (a *slowApp) Mount(s slowState, _ *Context) (slowState, error) {
@@ -33,7 +34,7 @@ func (a *slowApp) Mount(s slowState, _ *Context) (slowState, error) {
 func (a *slowApp) Slow(s slowState, ctx *Context) (slowState, error) {
 	d, err := time.ParseDuration(ctx.GetString("time"))
 	time.Sleep(d)
-	Async(ctx, func(context.Context) (int, error) { a.async++; return 0, nil }, func(s slowState, _ int, err error) (slowState, error) { return s, err })
+	Async(ctx, func(context.Context) (int, error) { atomic.AddInt32(&a.async, 1); return 0, nil }, func(s slowState, _ int, err error) (slowState, error) { return s, err })
 	return s, err
 }
 
