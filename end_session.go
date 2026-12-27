@@ -59,6 +59,7 @@ type sessionEnd struct { // small, because each action has one
 	h     *liveHandler
 	mu    sync.Mutex // an app can call EndSession in a goroutine
 	mark  int64      // the version of the mark that EndSession wrote last
+	marks []int64    // with those in the stores of other handlers
 	where endPlace
 	late  bool // the method ended
 	taken bool // take gave the mark already
@@ -97,18 +98,27 @@ func (e *sessionEnd) run(ctx context.Context, groupID string) error {
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), maxEndTime)
 	defer cancel()
+	var ended []*liveHandler // one for each store
+	var marks []int64
 	for _, h := range e.h.process.all() {
-		if h != e.h && h.sharesLogin(e.h, groupID) {
-			if _, err := h.endInStore(ctx, groupID); err != nil {
-				return endError{err}
-			}
+		if h == e.h || !h.sharesLogin(e.h, groupID) {
+			continue
 		}
+		if slices.ContainsFunc(ended, func(other *liveHandler) bool { return sameStore(h, other) }) {
+			h.forgetSession(groupID)
+			continue
+		}
+		mark, err := h.endInStore(ctx, groupID)
+		if err != nil {
+			return endError{err}
+		}
+		ended, marks = append(ended, h), append(marks, mark)
 	}
 	mark, err := e.h.endInStore(ctx, groupID)
 	if err != nil {
 		return endError{err}
 	}
-	e.mark, e.taken = mark, false
+	e.mark, e.marks, e.taken = mark, append(marks, mark), false
 	return nil
 }
 
@@ -199,23 +209,27 @@ func (h *liveHandler) closeTabs(t *turn, groupID string, own *session.Connection
 	if t.end == nil || t.end.mark == 0 || t.end.where != endsInAction { // nobody writes to it after the method
 		return
 	}
-	mark := t.end.mark
+	marks := t.end.marks
 	h.closeSession(groupID, own)
-	go h.process.closeEnded(groupID, mark, h) // it can need the store, and the page of the action works on
+	go h.process.closeEnded(groupID, marks, h) // it can need the store, and the page of the action works on
 	if gab, ok := h.config.PubSubBroadcaster.(pubsub.GroupActionBroadcaster); ok {
+		texts := make([]string, len(marks))
+		for i, mark := range marks {
+			texts[i] = strconv.FormatInt(mark, 16)
+		}
 		err := called(pubSubCall, func() error {
-			return gab.PublishGroupAction(groupID, actionEndSession, map[string]interface{}{endMarkKey: strconv.FormatInt(mark, 16), endFromKey: h.process.name})
+			return gab.PublishGroupAction(groupID, actionEndSession, map[string]interface{}{endMarksKey: strings.Join(texts, " "), endFromKey: h.process.name})
 		})
 		logFailed(slog.LevelWarn, "Failed to tell the other servers that a session ended", err, slog.String("group_id", groupID))
 	}
 }
 
-// The message to the other servers has the version of the mark, and the name of the process
+// The message to the other servers has the versions of the marks, and the name of the process
 // that sent it. Two handlers of one process can have a broadcaster each, so the message can
 // come back, and it must not close the page of the action.
 const (
-	endMarkKey = "mark"
-	endFromKey = "from"
+	endMarksKey = "marks"
+	endFromKey  = "from"
 )
 
 // endedElsewhere closes the tabs of a session that a different server ended.
@@ -223,19 +237,25 @@ func (p *process) endedElsewhere(groupID string, data map[string]interface{}) {
 	if data[endFromKey] == p.name {
 		return
 	}
-	text, _ := data[endMarkKey].(string)
-	if mark, err := strconv.ParseInt(text, 16, 64); err == nil && mark != 0 {
-		p.closeEnded(groupID, mark, nil)
+	text, _ := data[endMarksKey].(string)
+	var marks []int64
+	for _, text := range strings.Fields(text) {
+		if mark, err := strconv.ParseInt(text, 16, 64); err == nil && mark != 0 {
+			marks = append(marks, mark)
+		}
+	}
+	if len(marks) > 0 {
+		p.closeEnded(groupID, marks, nil)
 	}
 }
 
-// closeEnded closes the tabs of a session in each handler of this process that finds the mark
+// closeEnded closes the tabs of a session in each handler of this process that finds a mark
 // in its own store. Two handlers can have two store values for one database, and a message
 // says nothing about the store. by is the handler of the action on this server, or nil.
-func (p *process) closeEnded(groupID string, mark int64, by *liveHandler) {
+func (p *process) closeEnded(groupID string, marks []int64, by *liveHandler) {
 	_ = called("end of a session", func() error {
 		for _, h := range p.all() {
-			if h != by && len(h.registry.GetByGroup(groupID)) > 0 && (by != nil && h.sharesLogin(by, groupID) || h.hasMark(groupID, mark)) {
+			if h != by && len(h.registry.GetByGroup(groupID)) > 0 && (by != nil && h.sharesLogin(by, groupID) || h.hasMark(groupID, marks)) {
 				h.forgetSession(groupID)
 				h.closeSession(groupID, nil)
 			}
@@ -246,12 +266,12 @@ func (p *process) closeEnded(groupID string, mark int64, by *liveHandler) {
 
 // hasMark is also true if the store gives no answer: to load a page again is better than to
 // show the data of a user who signed out.
-func (h *liveHandler) hasMark(groupID string, mark int64) bool {
+func (h *liveHandler) hasMark(groupID string, marks []int64) bool {
 	ctx, cancel := context.WithTimeout(context.Background(), maxEndTime)
 	defer cancel()
 	store := coreStore{h.config.SessionStore}
 	found, err := store.mark(ctx, store.session(groupID))
-	return err != nil || found == mark
+	return err != nil || slices.Contains(marks, found)
 }
 
 // closeSession closes the tabs of a session, without own.
@@ -279,16 +299,21 @@ func (h *liveHandler) forgetSession(groupID string) {
 }
 
 // sharesLogin says if a session of a different handler is also one of h. It is only for two
-// handlers for which the app gave no store: each has its own then, so they share no mark. Two
-// apps in one process can both have a user alice, so the login must be the same too.
+// handlers with different stores, because they share no mark. Two apps in one process can
+// both have a user alice, so the login must be the same too.
 func (h *liveHandler) sharesLogin(other *liveHandler, groupID string) bool {
-	if !h.config.ownStore || !other.config.ownStore || h.config.SessionStore == other.config.SessionStore {
+	if sameStore(h, other) {
 		return false
 	}
-	return sameLogin(h.config.Authenticator, other.config.Authenticator, groupID)
+	return sameLogin(h.config.Authenticator, other.config.Authenticator, groupID, func() bool {
+		return h.openedLast(groupID) != "" || len(h.registry.GetByGroup(groupID)) > 0
+	})
 }
 
-func sameLogin(a, b Authenticator, groupID string) bool {
+// sameLogin compares two authenticators. Core cannot look into one of an app. If it does not
+// know the answer, one more page that loads again is better than old data that stays. isUsed
+// says if a session with this name uses the handler of a.
+func sameLogin(a, b Authenticator, groupID string, isUsed func() bool) bool {
 	cookieName := func(auth Authenticator) (name string, ofCore bool) {
 		switch auth := auth.(type) {
 		case *AnonymousAuthenticator:
@@ -303,7 +328,14 @@ func sameLogin(a, b Authenticator, groupID string) bool {
 	if coreA && coreB {
 		return nameA == nameB || strings.HasPrefix(groupID, anonGroupPrefix) // the cookie of core
 	}
-	return isSame(a, b)
+	switch typeA := reflect.TypeOf(a); {
+	case isSame(a, b):
+		return true
+	case typeA != reflect.TypeOf(b):
+		return isUsed()
+	default:
+		return typeA.Kind() == reflect.Pointer || !typeA.Comparable()
+	}
 }
 
 func isSame(a, b any) bool {

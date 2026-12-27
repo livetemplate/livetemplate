@@ -164,15 +164,17 @@ func (c *AuthController) Login(state AuthState, ctx *livetemplate.Context) (Auth
 }
 
 func (c *AuthController) Logout(state AuthState, ctx *livetemplate.Context) (AuthState, error) {
-    if err := ctx.EndSession(); err != nil { // removes the stored fields, and the other tabs load again
+    if err := c.auth.SignOut(ctx); err != nil { // first, so that the cookie goes in each case
         return state, err
     }
-    if err := c.auth.SignOut(ctx); err != nil {
+    if err := ctx.EndSession(); err != nil { // removes the stored fields, and the other tabs load again
         return state, err
     }
     return AuthState{}, ctx.Redirect("/", http.StatusSeeOther)
 }
 ```
+
+If the `SessionStore` does not answer, `EndSession` returns an error and the page shows it. The user is signed out all the same, because `SignOut` came first.
 
 `SignOut` removes only the cookie. `ctx.EndSession()` removes the `lvt:"persist"` fields of all paths, and the other open tabs of the user load again, also on other devices. A different device stays signed in, because it has its own cookie, but its pages start fresh. If you do not want this, leave out `ctx.EndSession()`. The next person at this browser then still has a different session, but the other open tabs show the pages of the user until they connect again. See [The end of a session](session.md#the-end-of-a-session).
 

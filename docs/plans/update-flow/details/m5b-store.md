@@ -106,8 +106,10 @@ Done: the design, its trials, the corrections after an attack on it, and steps 1
     - Over HTTP, core sends the answer of the action, also if it refuses the save
 21. The call reaches each handler that has an open tab of this session and finds the mark in its own store. This is the same rule for this process and for a message from a different server.
     - alternative: compare the stores with `==` | because: two handlers can have two `RedisSessionStore` values for one Redis. And a message says nothing about the store: two apps can share a Redis for messages, and both have a user `alice`
-    - Two handlers with the default store share no mark. There, the call also ends the session in handlers with the same login: core's anonymous cookie, one `Authenticator` value, or a `CookieAuthenticator` with an equal cookie name
+    - Handlers with different stores share no mark. There, the call ends the session in each store of a handler with the same login. If one store fails, it returns the error. The message to the other servers has all these marks
       - because: a sign-out in the handler `/account` otherwise leaves the fields of the handler `/` (tested)
+      - The same login is: core's anonymous cookie, a `CookieAuthenticator` with an equal cookie name, one or equal `Authenticator` values, or two values of one type that core cannot compare. For two types, the session must have a page in the other handler
+      - alternative: only for the default stores | because: with one store of the app and one default store, the call returned no error, and the other tab still showed the private field (an attack on 2026-12-27)
       - alternative: all handlers with the default store | because: two different apps in one process can both have a user `alice`
       - alternative: one default store for the process | because: the tests of an app then see each other's fields
     - Two handlers of one process can have a broadcaster each. So the message has the name of the process that sent it, and this process ignores it | because: it otherwise closes the page of the action (tested)
@@ -274,9 +276,11 @@ These tests are new, except those marked "today".
 - [x] `TestEndSession`: HTTP and WebSocket, with `Publish`, `Async`, an error and a panic, before and after `SignOut`
 - [x] `TestEndSession_OtherApp`: two default stores with different logins and one user name do not reach each other. The same applies to two apps with one Redis for messages and two stores
 - [x] `TestEndSession_NextClick`: after the end, the next click on the same page is stored, without an old field
+- [x] `TestEndSession_StoresThatDiffer`: two handlers with one login and two stores. After the call, no stored field of the login is left, and the other tab loads again. If the second store fails, the user sees the error
 - [x] `TestEndSession_BrowserLeaves`: the records are gone, also if the browser leaves during the call
 - [x] `TestEndSession_OtherHandler`, `_OtherServer`, `_WithoutBroadcaster`, `_SaveOnItsWay`, `_Mount`, `_LateCall`
-- [x] `TestEndSession_CookieLogin`: the example of the docs with two devices. The other device stays signed in and starts fresh
+- [x] `TestEndSession_CookieLogin`: the example of the docs with two devices. The other device stays signed in and starts fresh. If the store gives no answer, the login cookie goes all the same
+- [x] `TestStoredFields_WarnsOfEqualNames`: the log has a warning at the start if two handlers with one store have a field with an equal name
 - [x] `TestEndSession_AnswerFirst`, `_StoreFails`, `_StopsWork`, `_ResultWaits`, `_WaitingMessage`, `_RememberedRecord`, `_NoAnswerForMark`, `_InOnUpload`, `_MessageComesBack`, `_ReservedName`
 - [x] `TestEndSession_Browser` (chromedp): the second tab loads again and shows no old text. A page from a form post does not send it again. An embed connects again
 - [x] `TestEndSession_OldClient` (chromedp, client 0.39.8): the second tab shows the fresh state after at most 20 seconds, or at its next click
@@ -314,6 +318,7 @@ These tests are new, except those marked "today".
 - After `ctx.EndSession()`, a page without a WebSocket shows its old text until its next click or load. The docs say it.
 - If a call of a store hangs for more than 5 seconds and then answers, its save still runs. If the user changed the same field again in the meantime, the old value goes over the new one. Dropping the late save is worse, because a single click then never reaches the store.
 - If a page and its WebSocket have two different prefixes, core does not accept the page name there. Decision 10 then finds the page.
+- Until v0.39.12, two handlers with one store shared the fields with equal names, for example the steps of a wizard. Core cannot know if this was a wish: two copies of one page behind `http.StripPrefix` did it by mistake. So they do not share, and the log says it at the start.
 - If a proxy changes the path, or two handlers share a store without `StripPrefix`, they need different template names. The docs say it.
 - One handler behind two prefixes, such as `/en` and `/de`, has separate fields for each. The release notes say it.
 

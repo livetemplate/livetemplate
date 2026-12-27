@@ -115,6 +115,7 @@ Each path has its own stored fields. They survive a page refresh (F5) and a WebS
 - A path that the user opens for the first time starts fresh, and `Mount()` runs.
 - Two handlers with one `SessionStore` do not see the fields of each other, if their templates have different names or `http.StripPrefix` takes off different prefixes. If a proxy changes the path before your app, give the templates different names.
 - One handler behind two prefixes, such as `/en` and `/de`, has separate fields for each. For a value that several pages need, such as the name of the user, use your own store or the [authentication](authentication.md).
+- Until v0.39.12, handlers with one `SessionStore` shared the fields with equal names, also by mistake. If a new handler has such a field, the library writes a warning to the log at the start. For the steps of a wizard on several pages, keep the values in your own store, with `ctx.GroupID()` as the key.
 
 The two built-in stores keep at most 50 paths for each session. If there are more, the path that nobody changed for the longest time starts fresh again. This is also true if all paths but the last one together have more than 1 MiB. An open tab of such a path stores its fields again.
 
@@ -147,7 +148,7 @@ It does four things:
 
 **The login.** `EndSession` does not remove a login cookie. Do this in the same action, before or after it. A cookie needs an action over HTTP, see [Sign in and sign out](authentication.md#sign-in-and-sign-out).
 
-**Who shares a session.** Without a login, a session is one browser. `CookieAuthenticator` puts all devices of a user into one session, so the pages of all of them start fresh. The other devices stay signed in, because each has its own cookie.
+**Who shares a session.** Without a login, a session is one browser. `CookieAuthenticator` puts all devices of a user into one session, so the pages of all of them start fresh. The other devices stay signed in, because each has its own cookie. If your `Authenticator` puts several people into one group, such as a team, the pages of all of them start fresh too, and text that they did not send is gone.
 
 **Errors.** If the `SessionStore` fails, the method returns an error, and the session is not over. No tab closes. The user sees "The session did not end. Please try again.", and the log has the cause. If your action fails after a call that worked, the session is still over.
 
@@ -156,7 +157,7 @@ It does four things:
 **Several handlers and servers.**
 
 - Handlers in one process that use one store, or one Redis, end the session together.
-- If you give no store, each handler has its own. The call then reaches each handler of the process with the same login: the cookie of the library, the same `Authenticator`, or a `CookieAuthenticator` with the same cookie name.
+- If two handlers have different stores, or no store from your app, the call still reaches each handler of the process with the same login: the cookie of the library, the same `Authenticator`, or a `CookieAuthenticator` with the same cookie name. Two `Authenticator` values of your own type count as the same login, if they are pointers. If one store fails, the method returns an error.
 - For the tabs on other servers, you need a shared store and a `PubSubBroadcaster`. Without a broadcaster, such a tab stays open until its next click that stores a field. This click is not stored, and the tab loads again.
 - Set the clock of each server with a time service. If two clocks differ by more than one minute, old fields can come back.
 

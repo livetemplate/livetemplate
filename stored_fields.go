@@ -13,6 +13,7 @@ import (
 	"path"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -36,6 +37,36 @@ const (
 	// maxSaveWait is how long a save waits for the one before it of the same page.
 	maxSaveWait = 5 * time.Second
 )
+
+// warnOfEqualFields finds fields that two handlers shared until v0.39.12, because they have
+// one store of the app and equal names. Core cannot know if the app wanted this: two copies of
+// one page behind http.StripPrefix also have equal names, and shared them by mistake.
+func (h *liveHandler) warnOfEqualFields(p *process) {
+	if h.persistable == nil || h.config.ownStore {
+		return
+	}
+	for _, other := range p.all() {
+		if other.persistable == nil || !sameStore(h, other) {
+			continue
+		}
+		var names []string
+		for _, f := range h.persistable.PersistFields() {
+			if slices.ContainsFunc(other.persistable.PersistFields(), func(g persistFieldInfo) bool { return g.jsonName == f.jsonName }) {
+				names = append(names, f.jsonName)
+			}
+		}
+		if len(names) == 0 {
+			continue
+		}
+		slog.Warn("Two handlers with one SessionStore have stored fields with equal names. Each page now has its own values. "+
+			"Until v0.39.12, these handlers shared them. If your app needs this, for example in a wizard, keep the values in your own store, with ctx.GroupID() as the key",
+			slog.String("component", "live_handler"),
+			slog.String("template", h.config.Template.name),
+			slog.String("other_template", other.config.Template.name),
+			slog.String("fields", strings.Join(names, ", ")))
+		return // one line for each handler
+	}
+}
 
 // pageID names the stored fields of a path. Handlers can share a store and a session, so the
 // first two parts name the handler. All parts are hashes, because an address can have a secret.

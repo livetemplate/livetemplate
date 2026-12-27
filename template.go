@@ -1379,6 +1379,7 @@ func (t *Template) Handle(controller interface{}, state State, opts ...HandleOpt
 		shutdownDone:      make(chan struct{}),
 	}
 
+	handler.warnOfEqualFields(thisProcess)
 	thisProcess.add(handler)
 
 	// Wire up metrics to registry for WebSocket observability

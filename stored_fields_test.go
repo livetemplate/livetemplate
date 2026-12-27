@@ -696,6 +696,10 @@ func TestStoredFields_UnusedValueStays(t *testing.T) {
 	srv := storedServer(t, store)
 	h := srv.Config.Handler.(*liveHandler)
 	a := openTab(t, srv, "/", "g1")
+	waitFor(t, "the record of the open tab", func() bool {
+		_, version, _ := store.Get(t.Context(), openedSessions+"g1", openedPageName)
+		return version != 0
+	})
 	before := store.sets.Load()
 	a.do(t, "setText", "text", "1")
 	openPage(t, srv.URL) // the first page load marks the path

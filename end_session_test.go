@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
@@ -183,8 +184,18 @@ func newEndServer(t *testing.T, store SessionStore, opts ...Option) *endServer {
 		opts = append(opts, WithSessionStore(store))
 	}
 	srv, _, h := setupTopicServerH(t, c, AsState(&endState{}), endPageText, append([]Option{WithAuthenticator(headerGroupAuth{})}, opts...)...)
-	return &endServer{srv, c, h.(*liveHandler), h.(*liveHandler).config.SessionStore}
+	s := &endServer{srv, c, h.(*liveHandler), h.(*liveHandler).config.SessionStore}
+	p, isOld := endProcesses.LoadOrStore(t.Name(), &process{name: t.Name()})
+	if !isOld {
+		t.Cleanup(func() { endProcesses.Delete(t.Name()) })
+	}
+	p.(*process).add(s.h)
+	return s
 }
+
+// endProcesses has a process for each test, because EndSession also uses the stores of the
+// other handlers, and those of a different test can be closed.
+var endProcesses sync.Map
 
 // alone makes the handler a server of its own. In a test, all are in one process.
 func (s *endServer) alone(name string) *endServer {
@@ -522,8 +533,8 @@ func TestEndSession_OtherHandler(t *testing.T) {
 		"default stores, one Authenticator":  {[]Option{WithAuthenticator(shared)}, []Option{WithAuthenticator(shared)}, true},
 		"default stores, one cookie name":    {[]Option{WithAuthenticator(cookies("login"))}, []Option{WithAuthenticator(cookies("login"))}, true},
 		"default stores, two cookie names":   {[]Option{WithAuthenticator(cookies("login"))}, []Option{WithAuthenticator(cookies("admin"))}, false},
-		"default stores, two kinds of login": {[]Option{WithAuthenticator(cookies("login"))}, []Option{WithAuthenticator(headerGroupAuth{})}, false},
-		"two memory stores of the app":       {[]Option{WithSessionStore(NewMemorySessionStore())}, []Option{WithSessionStore(NewMemorySessionStore())}, false},
+		"default stores, two kinds of login": {[]Option{WithAuthenticator(cookies("login"))}, []Option{WithAuthenticator(headerGroupAuth{})}, true}, // with one name for the session
+		"two memory stores of the app":       {[]Option{WithSessionStore(NewMemorySessionStore())}, []Option{WithSessionStore(NewMemorySessionStore())}, true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			// The browser has the cookie of core and of both logins, and the header is the name of
@@ -588,10 +599,10 @@ func (c loginController) Login(s loginState, ctx *Context) (loginState, error) {
 }
 
 func (c loginController) Logout(s loginState, ctx *Context) (loginState, error) {
-	if err := ctx.EndSession(); err != nil {
+	if err := c.auth.SignOut(ctx); err != nil {
 		return s, err
 	}
-	if err := c.auth.SignOut(ctx); err != nil {
+	if err := ctx.EndSession(); err != nil {
 		return s, err
 	}
 	return loginState{}, ctx.Redirect("/", http.StatusSeeOther)
@@ -600,7 +611,14 @@ func (c loginController) Logout(s loginState, ctx *Context) (loginState, error) 
 // The user signs out on one of two devices. The other one stays signed in and starts fresh.
 func TestEndSession_CookieLogin(t *testing.T) {
 	auth := NewCookieAuthenticator("login", func(_ context.Context, token string) (string, error) { return token, nil })
-	srv, _, _ := setupTopicServerH(t, loginController{auth}, AsState(&loginState{}), `<p>user-{{.User}} note-{{.Note}}</p>`, WithAuthenticator(auth))
+	store, fails := newAppStore(), atomic.Bool{}
+	store.before = func(int32) error {
+		if fails.Load() {
+			return errors.New("no store")
+		}
+		return nil
+	}
+	srv, _, _ := setupTopicServerH(t, loginController{auth}, AsState(&loginState{}), `<p>user-{{.User}} note-{{.Note}}</p>`, WithAuthenticator(auth), WithSessionStore(store))
 	device := func() (post func(form url.Values) string, open func() *tab) {
 		jar, err := cookiejar.New(nil)
 		if err != nil {
@@ -642,6 +660,10 @@ func TestEndSession_CookieLogin(t *testing.T) {
 	there.wantClosed(t, "the tab on device 2")
 	wantIn(t, "device 2 loads again", asText(openThere().first), `"0":"alice","1":""`)
 	wantIn(t, "alice comes back", post(url.Values{"lvt-action": {"login"}, "name": {"alice"}}), "user-alice note-<")
+
+	fails.Store(true)
+	post(url.Values{"lvt-action": {"logout"}})
+	wantIn(t, "after a sign-out while the store gives no answer", post(url.Values{"lvt-action": {"set"}, "note": {"x"}}), "user- ")
 }
 
 // Two apps in one process or with one Redis for messages can both have a user alice. The
@@ -936,7 +958,79 @@ func TestEndSession_ReservedName(t *testing.T) {
 	}
 	_, own := s.open(t, "/")
 	_, other := s.open(t, "/")
-	own.send(t, actionEndSession, map[string]any{endMarkKey: "1"})
+	own.send(t, actionEndSession, map[string]any{endMarksKey: "1"})
 	wantIn(t, "from a browser", asText(own.update(t)), "This action does not exist.")
 	other.wantOpen(t, "after it")
+}
+
+type pointerAuth struct{ headerGroupAuth }
+
+type otherAuth struct{ headerGroupAuth }
+
+// Two handlers of one process have two stores and one login. After a call without an error,
+// no stored field of this login is left, and no tab shows one.
+func TestEndSession_StoresThatDiffer(t *testing.T) {
+	for name, stores := range map[string]func() [2]SessionStore{
+		"a store for one handler":  func() [2]SessionStore { return [2]SessionStore{nil, NewMemorySessionStore()} },
+		"a store for each handler": func() [2]SessionStore { return [2]SessionStore{NewMemorySessionStore(), NewMemorySessionStore()} },
+		"two values for one Redis": func() [2]SessionStore {
+			_, mr := newRedisStore(t)
+			store := func() SessionStore { return redisStoreWith(t, redis.NewClient(&redis.Options{Addr: mr.Addr()})) }
+			return [2]SessionStore{store(), store()}
+		},
+	} {
+		for login, auth := range map[string]func(i int) Authenticator{
+			"equal values": func(int) Authenticator { return headerGroupAuth{} },
+			"two pointers": func(int) Authenticator { return &pointerAuth{} },
+			"two types":    func(i int) Authenticator { return []Authenticator{headerGroupAuth{}, otherAuth{}}[i] },
+		} {
+			t.Run(name+", "+login, func(t *testing.T) {
+				use := stores()
+				a, b := newEndServer(t, use[0], WithAuthenticator(auth(0))), newEndServer(t, use[1], WithAuthenticator(auth(1)))
+				_, own := a.open(t, "/")
+				_, other := b.open(t, "/")
+				other.do(t, "set", "note", "PRIVATE")
+				own.do(t, "signOut", "", nil)
+				other.wantClosed(t, "the tab of the other handler")
+				own.wantOpen(t, "the page of the action")
+				wantPage(t, b.load(t, "/"), "note- theme- text-")
+			})
+		}
+	}
+	t.Run("the store of the other handler fails", func(t *testing.T) {
+		store, fails := newAppStore(), atomic.Bool{}
+		store.before = func(int32) error {
+			if fails.Load() {
+				return errors.New("no store")
+			}
+			return nil
+		}
+		a, b := newEndServer(t, nil), newEndServer(t, store)
+		_, own := a.open(t, "/")
+		_, other := b.open(t, "/")
+		other.do(t, "set", "note", "PRIVATE")
+		fails.Store(true)
+		own.send(t, "signOut", nil)
+		wantIn(t, "the answer", asText(own.next(t, "signOut")), "The session did not end. Please try again.")
+		other.wantOpen(t, "the tab of the other handler")
+	})
+}
+
+// Until v0.39.12, handlers with one store shared the fields with equal names.
+func TestStoredFields_WarnsOfEqualNames(t *testing.T) {
+	var logs syncBuf
+	before := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelWarn})))
+	t.Cleanup(func() { slog.SetDefault(before) })
+	store := NewMemorySessionStore()
+	storedServer(t, store)
+	if got := logs.String(); strings.Contains(got, "equal names") {
+		t.Errorf("one handler gives the warning: %s", got)
+	}
+	storedServer(t, NewMemorySessionStore())
+	storedServer(t, nil)
+	storedServer(t, store)
+	if got := logs.String(); strings.Count(got, "equal names") != 1 || !strings.Contains(got, `fields="Saved, note, Tags"`) {
+		t.Errorf("the log has %s", got)
+	}
 }
