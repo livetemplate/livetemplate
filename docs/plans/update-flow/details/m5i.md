@@ -15,18 +15,18 @@ Each statement has a mark. (ran): a test shows it. (read): only the code or a te
 
 ## State
 
-This is a proposal, and the owner has four questions to answer. Done (2026-12-27): five trials on copies of core, lvtpb and a small app. No second agent attacked it.
+The owner answered the four questions and approved the plan on 2026-12-27. Next: two agents attack it, and then Phase A. Done (2026-12-27): five trials on copies of core, lvtpb and a small app. No second agent attacked it.
 
 The suite of lvtpb passes on the trial. In the suite of core, 11 tests fail (ran), and [Tests that change](#tests-that-change) has the reason of each. The suites of the client and of lvt did not run.
 
 | Phase | What | Repos | Waits for | Status |
 |---|---|---|---|---|
-| A | A page goes on after a break | core | question 1, steps 1 to 9 of the M5b store | ☐ |
-| B | `Reads` and `Changed` | core | A, question 2 | ☐ |
-| C | The typed layer of lvtpb, default for new apps | lvt | B, question 3 | ☐ |
+| A | A page goes on after a break | core | Steps 1 to 9 of the M5b store | ☐ |
+| B | `Reads` and `Changed` | core | A | ☐ |
+| C | The typed layer of lvtpb. A new app gets PocketBase when it needs a database | lvt | B | ☐ |
 | D | The SQL package of lvt | lvt | B | ☐ |
 | E | A form with steps, without JavaScript | core | A | ☐ |
-| F | The tags go away | core, lvt, docs | C, D, E, question 4 | ☐ |
+| F | The tags go away | core, lvt, docs | C, D, E | ☐ |
 | G | All suites, the speed, the docs | all | A to F | ☐ |
 
 ### What this plan replaces
@@ -102,7 +102,11 @@ Three files of core have 1,208 lines for fields with a tag: `stored_fields.go`, 
 14. Under `go run`, a change of a collection in the dashboard writes the types again, beside the migration. At the start, the app compares the types with the collections, and stops if a field is missing or has a different type.
     - The message is: "store/store.go does not know the change of the collection tasks: title is now name. Run lvt gen store." (open)
     - A new field does not stop the app | because: old code can ignore it
-15. PocketBase is the default of `lvt new`. The kits with SQL stay for an app with several servers.
+15. `lvt new` makes an app without a database. The first command that needs one adds PocketBase: `lvt gen store`, `lvt gen page`, `lvt gen resource` or `lvt gen auth`. The kits with SQL stay for an app with several servers (**owner, question 3**: "pocketbase only if persistence is needed").
+    - because: an app that shows a clock or the prices of a different service stores nothing. A database then only adds a file, a login and a dashboard that somebody must protect
+    - alternative: PocketBase in each new app, as `lvt new --pocketbase` makes it today | because: the owner refused it
+    - A page keeps its fields after a break also without a database (decision 4)
+    - Adding PocketBase changes `main.go`, because PocketBase starts the program. If the developer changed `main.go`, the command shows the lines to add and changes nothing (open)
     - PocketBase runs on one server. Its docs for v0.43.3 say that it is "NOT recommended for production critical applications yet" (read, 2026-12-27)
     - Pages keep their code when an app moves, because both stores use the same rule. Queries, rules and users do not move by themselves
     - alternative: SQLite with the SQL kit as the default | because: a new app then has no sign-in, no rules and no dashboard at its first start
@@ -172,6 +176,7 @@ An existing app takes these steps:
 | core | `reads.go` (new), `run.go`, `context.go`, `internal/session/registry.go` | 8 to 11 |
 | core | `state.go`, `stored_fields.go`, `stored_save.go`, `stored_record.go`, `session_stores.go`, `session_redis.go`, `inspect_record.go` | 7, 19 |
 | client | `livetemplate-client.ts` | 11 |
+| lvt | `commands/new.go`, `commands/new_pocketbase.go`, `commands/gen_store.go` (new) | 15 |
 | lvt | `lvtpb/typed.go`, `lvtpb/gen_store.go` (new), `lvtpb/hooks.go`, `lvtpb/register.go`, `lvtpb/pagecmd.go`, `lvtpb/live.go` | 12 to 15, 20 |
 | lvt | `pkg/livesql/` (new), the templates of the three kits, `internal/starters/pocketbase/files/` | 14 to 16 |
 | docs | `docs/references/session.md`, `controller-pattern.md`, `CHANGELOG.md` of core, the guides and 13 examples of docs | 19 |
@@ -213,14 +218,15 @@ Each phase starts with an Audit, which reads the code again and changes this pla
 - Learn:
 
 ### Phase C: PocketBase
-- Audit: decide how a page of lvtpb gets a state of the app. Today each page has `lvtpb.State`, so the trial served its page beside lvtpb. Try the shared read with a list rule that uses the time.
+- Audit: read what `lvt new --pocketbase` and the kits write into `main.go`, and try to add PocketBase to a finished app. Decide how a page of lvtpb gets a state of the app. Today each page has `lvtpb.State`, so the trial served its page beside lvtpb. Try the shared read with a list rule that uses the time.
 - Implementation: decisions 12 to 15 and 20.
 - [ ] `/simplify` on the diff.
 - [ ] `TestTyped` (new): create, find, update, delete, a relation, the error of one field, and a write from the dashboard.
 - [ ] `TestWrongField` (new): `go vet` refuses a wrong name and a wrong type.
 - [ ] `TestStoreIsOld` (new): the app stops with the message of decision 14 after a renamed field, and starts after a new one.
 - [ ] `BenchmarkLive_ManyLists` is not slower than on the commit before.
-- [ ] `lvt new` and `lvt gen store` make an app that compiles, in the test of the starter.
+- [ ] `TestNewWithoutDatabase` (new): an app from `lvt new` compiles, and its `go.mod` names no database.
+- [ ] `TestAddPocketBase` (new): `lvt gen store` adds PocketBase to this app, and it compiles. With a changed `main.go`, the command changes no file and shows the lines.
 - Learn:
 
 ### Phase D: SQL

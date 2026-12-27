@@ -1,6 +1,6 @@
 # M5i: where the data of an app lives
 
-After M5i, the data of an app lives in its database, and each open page shows it fresh. The tags `lvt:"persist"` and `lvt:"persist,sync"` go away. This is a proposal, and it changes [M5](m5.md).
+After M5i, the data of an app lives in its database, and each open page shows it fresh. The tags `lvt:"persist"` and `lvt:"persist,sync"` go away. You approved this plan on 2026-12-27. It changes [M5](m5.md).
 
 These words have one meaning on this page:
 
@@ -56,7 +56,7 @@ func (c *Tasks) Show(s State, ctx *livetemplate.Context) (State, error) {
 }
 ```
 
-lvt writes `store.Task` from the collection in PocketBase. If you write `store.Tasks.Titel`, the program does not compile.
+The app starts without a database. When you add the collection `tasks`, lvt adds PocketBase and writes `store.Task` from the collection. If you write `store.Tasks.Titel`, the program does not compile.
 
 There is one rule: **`Mount` reads, and an action writes.** Which list shows is in the address, so a link to it works.
 
@@ -71,14 +71,14 @@ An app with SQL writes the same page with its own queries. It opens its database
 - **A private value in a plain field** goes to the store of the app after a break. Core encrypts it, and only the open page has the key.
 - **One gap stays.** If the server changes the person but the cookie stays the same, an open tab keeps its own fields. A reload or a new tab gets nothing.
 
-## The questions
+## Your answers
 
-| | Question | What I recommend | The cost |
+| | Question | Your answer | What I build |
 |---|---|---|---|
-| 1 | Do both tags go away in M5, or in a later release? | In M5. Otherwise apps change two times, and we repair six faults of a part that then goes away. | M5 comes out later. The work of M5b on fields with a tag is lost, about 1,200 lines and their tests. |
-| 2 | Anna has an app with its own database code and no signal. She adds a task. Does core refresh her other tabs after each click? | No. The signal is the only way. With 1,000 open pages, each click otherwise costs 1,000 queries, and the pages of other users stay old. | An app without SQL and PocketBase calls `Changed` itself, or its other pages stay old. |
-| 3 | PocketBase runs on one server, and its docs do not recommend it for critical apps yet. Is it still the default for new apps? | Yes, as you decided. The page code stays the same with SQL and Postgres. | An app that moves writes its queries, its users and its rules again. |
-| 4 | Ben reloads the page in the middle of a long text. Is the text gone? | Yes, if the app did not save it. An app that wants drafts saves them in the database. | Our review tool has two such fields, and its developer must move them. |
+| 1 | When do both tags go away? | In M5 | Apps change one time. M5 comes out later, and M5b stops its work on fields with a tag. |
+| 2 | Anna's database sends no signal. Do her other tabs load again after each click? | No, only a signal does it | PocketBase and the SQL package send the signal by themselves. With any other database, the app calls `Changed`, or its other pages stay old. |
+| 3 | Which database does a new app get? | PocketBase, only if the app must store data | `lvt new` makes an app without a database. The first command that needs one adds PocketBase, for example a collection or a login. |
+| 4 | Ben reloads the page before he saves a long text. What does he see? | An empty field | An app that wants drafts saves them in the database. |
 
 On question 2: the rule "not if only fields changed that `Mount` never sets" lost a change in the trial. "Save" closes its dialog and writes to the database, so it looks like a click that changes no data.
 
@@ -94,6 +94,6 @@ With PocketBase, a page wakes only for its own list. With 1,000 lists open, one 
 
 ## The next step
 
-Your answers to the four questions. The first two decide what M5b still builds, so it should wait for them. After that, one agent attacks this plan before any code goes in.
+Two agents attack this plan before any code goes in. If the attack changes the plan, you see the change first.
 
 [Details for the agent](details/m5i.md)
