@@ -165,7 +165,6 @@ func (h *liveHandler) startOver(connSt *connState, before any, mark int64) {
 		connSt.stopAsyncs()
 		connSt.asyncs, connSt.stopAsyncs = nil, nil
 	}
-	connSt.mountWork, connSt.connectWork = mountWork{}, workGroup{}
 	connSt.over = false
 	if h.persistable == nil {
 		return
@@ -190,6 +189,7 @@ func (p *livePage) startOver(before any, mark int64) {
 	p.h.startOver(p.connState, before, mark)
 	if mark != 0 && p.page != nil {
 		p.page.working = 0
+		p.page.mount.end()
 	}
 }
 

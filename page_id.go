@@ -38,6 +38,10 @@ const (
 	addressHeader = "X-Lvt-Address"
 
 	pageRandomSize = 22
+
+	// fullMark follows the name in a page that has the results of the work of Mount. Its first
+	// connection then keeps the page until it has new ones, so "Loading" never comes over data.
+	fullMark = "~full"
 )
 
 // pageToken says which page of which browser sent a request. Its text is "<name>" or
@@ -47,8 +51,9 @@ const (
 // Nothing of it is a secret, and core trusts nothing of it. A name opens only stored
 // fields of the same session group, and an id only finds a page of the same user.
 type pageToken struct {
-	name string // the pageID of the path of the page, or "" if the request gave none
-	id   string // random, and "" before the first message
+	name   string // the pageID of the path of the page, or "" if the request gave none
+	id     string // random, and "" before the first message
+	isFull bool   // see fullMark, or the page had a connection before
 }
 
 func (t pageToken) String() string {
@@ -64,13 +69,15 @@ func parsePageToken(text, handler, prefix string) pageToken {
 		return pageToken{}
 	}
 	t := pageToken{name: strings.Clone(text[:pageIDSize])} // the text can be a part of a long address
-	if rest := text[pageIDSize:]; rest != "" {
+	if rest := text[pageIDSize:]; rest == fullMark {
+		t.isFull = true
+	} else if rest != "" {
 		id, ok := strings.CutPrefix(rest, ".")
 		if !ok {
 			return pageToken{}
 		}
 		if len(id) == pageRandomSize && isBase64URL(id) {
-			t.id = strings.Clone(id)
+			t.id, t.isFull = strings.Clone(id), true
 		}
 	}
 	return t

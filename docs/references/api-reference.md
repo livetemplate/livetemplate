@@ -453,7 +453,7 @@ func (c *Controller) Greet(state State, ctx *livetemplate.Context) (State, error
 (`UploadPhotoComplete`), in [`Mount`](#async-in-mount) and in `OnConnect`. An action needs a
 WebSocket for it. In `OnUpload`, in an action of the server or of another tab, and
 in the result of another `Async`, core writes a warning to the log and does not
-start the work. The same is so for an action over HTTP. If the method returns an error,
+start the work. The same is so in an action over HTTP. If the method returns an error,
 the work does not start either.
 
 **`{{.lvt.Pending}}`:** A template variable that is `true` while at least one
@@ -495,27 +495,41 @@ func (c *ReportController) Mount(state ReportState, ctx *livetemplate.Context) (
 ```
 
 `Mount` runs for the page load and again for the connection. The work runs one time, because
-the page load of a browser does not start it. Who does not get a result later waits for it:
+the page load of a browser does not start it. Apart from the limits at the end of this part, a page
+with `Async` in `Mount` is never worse than the same page with the slow call directly in `Mount`.
+A browser with a connection shows the page first, and gets the data later. In each other request,
+the work is a part of `Mount`:
 
 | Who asks | What it gets |
 |---|---|
-| A browser, on `https` or on `localhost` | The page with "Loading". The connection starts the work. If the app has no WebSocket, the JSON request of the client waits for the work and brings the result |
-| A browser without JavaScript | The page with "Loading", which loads itself again. This second page waits for the work and has the result. A frame can forbid the reload, so the page has a link too |
-| A robot, `curl`, or a browser on plain `http` | The page with the result, after the work. In a browser, the connection then runs `Mount` and the work again |
-| An action over HTTP | The action runs first, as on a WebSocket, so it does not have the data yet. The answer then waits for the work and has the result. A redirect does not wait |
+| A browser, on `https` or on `localhost` | The page with "Loading". The connection starts the work. If the app has no WebSocket, the JSON request of the client runs the work and brings the result |
+| A browser without JavaScript | The page with "Loading", which loads itself again. This second page has the result. A frame can forbid the reload, so the page has a link too |
+| A robot, `curl`, or a browser on plain `http` | The page with the result. In a browser, the connection then runs `Mount` and the work again. The page keeps its data until then |
+| A browser that loads the same address again from a link or a form of the page itself | The same as a browser on plain `http` |
+| An action over HTTP | `Mount` runs with its work, and then the action. So the action has the data |
+
+In a request where the work is a part of `Mount`, several `Async` run at the same time. An error of
+`apply` is an error of `Mount`. So the status is 500, or 404 for `ErrNotFound` on a page load. The
+work gets the `context.Context` of the request.
 
 **No guard is necessary.** `Mount` runs again after a link, a `Remount` and a tab sync. Call
-`Async` each time that the page needs the data. The last `Mount` decides:
+`Async` each time that the page needs the data. On a connection, the last `Mount` decides:
 
+- After a break, the work is a part of `Mount`, as in a request without a connection. So
+  "Loading" does not come over the data of the page.
 - After a link, the work of the page before ends, and `.lvt.Pending` is true until the new result.
 - After a `Remount` or a tab sync, the page keeps its old data until the new result comes.
   `.lvt.Pending` stays false.
-- If many `Remount`s come during the work, the first one starts new work, and this work runs to its
-  end. Of the others, only the newest starts work after it. So the page also gets results if
-  `Remount`s come faster than the work ends.
-  Such a result can come after a newer `Mount`. If the user can lose the right to the data, let
-  `Mount` return the error, because this ends the work. Or check the right in `apply` too.
+- If `Mount` changes the state during the work, for example because a filter or a right changed,
+  this work ends and the new work starts at once.
+- If `Mount` leaves the state as it was, the work goes on, and its result shows. The newest work
+  starts after it. So the page also gets results if such `Remount`s come faster than the work ends.
 - If `Mount` returns an error or does not call `Async`, its older work ends, and no result comes.
+  The same is so after a sign-out with `ctx.EndSession()`.
+
+**If a user can lose a right,** let `Mount` return the error, because this ends the work. Or write
+the right into the state, because a change of the state ends the work too. If you do neither, the
+result of the older work can still come.
 
 **To load the data only one time,** set the month in `apply`, together with its data. A guard with
 this field is then right:
@@ -548,27 +562,35 @@ func(s ReportState, report Report, err error) (ReportState, error) {
 }
 ```
 
-`OnConnect` runs one time for a connection. So its work goes on when `Mount` runs again, and ends
-if `Mount` returns an error. On a page load, `OnConnect` does not run, so no request waits for
-its work.
+`OnConnect` runs one time for a connection. So its work goes on when `Mount` runs again, as the
+work of an action does. It also runs if the topic check refuses `Mount`, so check the right there too. On a page load, `OnConnect` does not run, so no request waits for its work.
 
-**A slow page has a cost.** Pay attention to these points:
+**A slow page has limits:**
 
 - Decide in `Mount` itself about the status 404, a redirect, a cookie and the title. The page with
   "Loading" is already out when the result comes.
 - Use the `context.Context` of `work` for each call, and give the call a time limit. Core
-  stops the work when the browser leaves, but it sets no limit of its own. After a `Remount`, work
-  that never ends also keeps the next work from its start.
+  stops the work when the browser leaves, but it sets no limit of its own. Work that never ends
+  also keeps the next work from its start.
+- If the connection breaks, the new connection runs `Mount` and the work again, and the page keeps
+  its data until then. If the page says "Loading" and the work needs more time than a connection
+  lives, "Loading" stays. Load such data outside of the page, and let `Mount` read what is ready.
+- If each `Remount` changes the state, and they come faster than the work ends, no result comes
+  until they pause. Do not put a counter or the time into the state in `Mount`.
+- Core compares the state before and after `Mount`. It does not see a change inside the same map or
+  slice, so put a new one into the state.
+- If `Mount` has an error only on the connection, a page with "Loading" stays as it is. A page with
+  the slow call directly in `Mount` keeps its data then, but its clicks do not work either.
 - Do not call `Async` only if `ctx.IsInitialMount()` is true. A browser never runs this work.
 - The page needs the client script. Without it, a browser with JavaScript stays at "Loading".
-- If `apply` returns an error, the page shows it, as after an action. A robot then gets the status
-  500, or 404 for `ErrNotFound`.
-- The result is saved, but a change of a `lvt:"persist,sync"` field does not go to the other
-  tabs. They run `Mount` and load it themselves.
+- If `apply` returns an error on a connection, the page shows it, as after an action.
+- On a connection, the result is saved, but a change of a `lvt:"persist,sync"` field does not go to
+  the other tabs. They run `Mount` and load it themselves.
 
-Core knows a browser by the request header `Sec-Fetch-Dest`, and a browser without JavaScript by a
-short-lived cookie. So the answer has both names in `Vary`. A cache that ignores `Vary` can give a
-robot the page with "Loading".
+Core knows a browser by the request header `Sec-Fetch-Dest`. A page load that comes from the same
+address runs the work, because something on the way can remove `lvt-wait=1` from the address of the
+second page. So the answer with "Loading" has `Vary: Sec-Fetch-Dest, Referer, X-Lvt-Page`. A cache
+that ignores `Vary` can give a robot the page with "Loading".
 
 ---
 

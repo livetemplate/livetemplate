@@ -2,6 +2,7 @@ package inspect
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -39,13 +40,17 @@ func (c reportCtrl) Mount(s reportState, ctx *lt.Context) (reportState, error) {
 		return "report of " + name, ctx.Err()
 	}, func(s reportState, report string, err error) (reportState, error) {
 		s.Report = report
+		if name == "bad" {
+			err = errors.New("no report")
+		}
 		return s, err
 	})
 	return s, nil
 }
 
-func (reportCtrl) Say(s reportState, _ *lt.Context) (reportState, error) {
+func (reportCtrl) Say(s reportState, ctx *lt.Context) (reportState, error) {
 	s.Name = "said"
+	ctx.SetFlash("done", "Thank you")
 	return s, nil
 }
 
@@ -85,15 +90,15 @@ func TestSlowPage(t *testing.T) {
 	// start opens a tab. The server has TLS, because Chrome sends Sec-Fetch-Dest only to such an address.
 	start := func(t *testing.T, plain bool, opts ...lt.Option) (ctx context.Context, base string, log *requestLog) {
 		log = &requestLog{}
-		tmpl := lt.Must(lt.New("report", append(opts, lt.WithParseText(`<!DOCTYPE html><html><head><title>R</title></head><body>
-<p>{{.Name}}: {{if .lvt.Pending}}Loading{{else}}{{.Report}}{{end}}</p><a href="/slow?name=link">slow</a><form method="post"><button name="say">Say</button></form><script src="/client.js"></script></body></html>`))...))
+		tmpl := lt.Must(lt.New("report", append(opts, lt.WithParseText(`<!DOCTYPE html><html><head><title>R</title>{{if eq .Name "based"}}<base href="/">{{end}}</head><body>
+<p>{{.Name}}: {{if .lvt.Pending}}Loading{{else}}{{.Report}}{{end}}</p><output>{{.lvt.Flash "done"}}</output><a href="/slow?name=link">slow</a><form method="post"><button name="say">Say</button></form><button name="say" id="alone">Say</button><script src="/client.js"></script></body></html>`))...))
 		page := tmpl.Handle(reportCtrl{log}, lt.AsState(&reportState{}))
 		mux := http.NewServeMux()
 		serveClient(mux, bundle)
 		mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 			switch query, isAsked := strings.CutSuffix(r.URL.RawQuery, "&lvt-wait=1"); {
 			case r.URL.Path == "/frame":
-				_, _ = fmt.Fprint(w, `<!DOCTYPE html><iframe sandbox src="/slow?name=f"></iframe>`)
+				_, _ = fmt.Fprintf(w, `<!DOCTYPE html><iframe sandbox src="/slow?%s"></iframe>`, r.URL.RawQuery)
 				return
 			case r.URL.Path == "/canonical" && isAsked: // one address for each page
 				http.Redirect(w, r, "/canonical?"+query, http.StatusMovedPermanently)
@@ -113,6 +118,9 @@ func TestSlowPage(t *testing.T) {
 			}
 			log.add(fmt.Sprintf("%s %s %s dest=%q purpose=%q", kind, r.Method, r.RequestURI, r.Header.Get("Sec-Fetch-Dest"), r.Header.Get("Sec-Purpose")))
 			w.Header().Set("Content-Security-Policy", "default-src 'self'; connect-src *; style-src 'self' 'unsafe-inline'")
+			if r.URL.Path == "/canonical" && strings.HasPrefix(r.URL.RawQuery, "name=quiet") {
+				w.Header().Set("Referrer-Policy", "no-referrer")
+			}
 			page.ServeHTTP(w, r)
 		})
 		ln, err := net.Listen("tcp", ":0")
@@ -182,48 +190,60 @@ func TestSlowPage(t *testing.T) {
 		works(t, log, 2)
 	})
 
-	for _, path := range []string{"/slow", "/canonical"} {
-		t.Run("without JavaScript at "+path, func(t *testing.T) {
+	for _, address := range []string{"/slow?name=a", "/canonical?name=a", "/canonical?name=quiet"} {
+		_, name, _ := strings.Cut(address, "=")
+		t.Run("without JavaScript at "+address, func(t *testing.T) {
 			ctx, base, log := start(t, false)
 			if err := chromedp.Run(ctx, emulation.SetScriptExecutionDisabled(true)); err != nil {
 				t.Fatal(err)
 			}
-			open(t, ctx, base+path+"?name=a%26b")
-			var text string
-			for range 50 {
-				if err := chromedp.Run(ctx, chromedp.Text("p", &text, chromedp.ByQuery)); err == nil && text == "a&b: report of a&b" {
-					break
+			shows := func(want string) {
+				t.Helper()
+				var text string
+				for range 50 {
+					if err := chromedp.Run(ctx, chromedp.Text("body", &text, chromedp.ByQuery)); err == nil && strings.HasPrefix(text, want) {
+						return
+					}
+					time.Sleep(100 * time.Millisecond)
 				}
-				time.Sleep(100 * time.Millisecond)
+				t.Errorf("the page shows %q, want %q", text, want)
 			}
-			if text != "a&b: report of a&b" {
-				t.Errorf("the page shows %q", text)
-			}
+			open(t, ctx, base+address+"%26b")
+			shows(name + "&b: report of " + name + "&b\n\nslow")
 			works(t, log, 1)
 			if log.count("page") != 2 {
 				t.Errorf("requests:\n%s", log)
 			}
+			if name == "quiet" {
+				return // without its address, Chrome sends no form that core takes
+			}
+			if err := chromedp.Run(ctx, chromedp.Click("button", chromedp.ByQuery)); err != nil {
+				t.Fatal(err)
+			}
+			shows("a&b: report of a&b\n\nThank you")
 		})
 	}
 
-	t.Run("a frame without scripts", func(t *testing.T) {
-		ctx, base, log := start(t, false)
-		open(t, ctx, base+"/frame")
-		var frames []*cdp.Node
-		if err := chromedp.Run(ctx, chromedp.Nodes("iframe", &frames, chromedp.ByQuery)); err != nil {
-			t.Fatal(err)
-		}
-		var text string
-		if err := chromedp.Run(ctx,
-			chromedp.Click(`a[href$="lvt-wait=1"]`, chromedp.ByQuery, chromedp.FromNode(frames[0])),
-			chromedp.Sleep(2*time.Second),
-			chromedp.Nodes("iframe", &frames, chromedp.ByQuery)); err != nil {
-			t.Fatalf("%v\n%s", err, log)
-		}
-		if err := chromedp.Run(ctx, chromedp.Text("p", &text, chromedp.ByQuery, chromedp.FromNode(frames[0]))); err != nil || text != "f: report of f" {
-			t.Errorf("the frame shows %q: %v\n%s", text, err, log)
-		}
-	})
+	for _, name := range []string{"f", "based"} {
+		t.Run("a frame without scripts: "+name, func(t *testing.T) {
+			ctx, base, log := start(t, false)
+			open(t, ctx, base+"/frame?name="+name)
+			var frames []*cdp.Node
+			if err := chromedp.Run(ctx, chromedp.Nodes("iframe", &frames, chromedp.ByQuery)); err != nil {
+				t.Fatal(err)
+			}
+			var text string
+			if err := chromedp.Run(ctx,
+				chromedp.Click(`a[href$="lvt-wait=1"]`, chromedp.ByQuery, chromedp.FromNode(frames[0])),
+				chromedp.Sleep(2*time.Second),
+				chromedp.Nodes("iframe", &frames, chromedp.ByQuery)); err != nil {
+				t.Fatalf("%v\n%s", err, log)
+			}
+			if err := chromedp.Run(ctx, chromedp.Text("p", &text, chromedp.ByQuery, chromedp.FromNode(frames[0]))); err != nil || text != name+": report of "+name {
+				t.Errorf("the frame shows %q: %v\n%s", text, err, log)
+			}
+		})
+	}
 
 	t.Run("without a WebSocket", func(t *testing.T) {
 		ctx, base, log := start(t, false, lt.WithWebSocketDisabled())
@@ -237,15 +257,22 @@ func TestSlowPage(t *testing.T) {
 	t.Run("a click without a WebSocket", func(t *testing.T) {
 		ctx, base, log := start(t, false, lt.WithWebSocketDisabled())
 		open(t, ctx, base+"/slow?name=a")
-		waitFor(t, ctx, "the client", `liveTemplateClient?.useHTTP&&!document.querySelector("button").disabled`)
-		if err := chromedp.Run(ctx, chromedp.Click("button", chromedp.ByQuery)); err != nil {
+		waitFor(t, ctx, "Loading", says("a: Loading"))
+		if err := chromedp.Run(ctx, chromedp.Evaluate(`document.querySelector("#alone").click()`, nil)); err != nil {
 			t.Fatal(err)
 		}
 		waitFor(t, ctx, "the answer", says("said: report of a"))
-		time.Sleep(1500 * time.Millisecond) // the first request also ended
+		works(t, log, 2) // of the first request and of the click
 		waitFor(t, ctx, "the answer still", says("said: report of a"))
-		if text := log.String(); strings.Index(text, "POST") > strings.Index(text, "end of json") {
-			t.Errorf("the click waited:\n%s", text)
+	})
+
+	t.Run("an error without a WebSocket", func(t *testing.T) {
+		ctx, base, log := start(t, false, lt.WithWebSocketDisabled())
+		open(t, ctx, base+"/slow?name=bad")
+		waitFor(t, ctx, "Loading", says("bad: Loading"))
+		waitFor(t, ctx, "the error in place of Loading", `document.body.textContent.includes("Failed to initialize")`)
+		if log.count("page") != 2 {
+			t.Errorf("requests:\n%s", log)
 		}
 	})
 
@@ -281,10 +308,21 @@ func TestSlowPage(t *testing.T) {
 		}
 	})
 
+	t.Run("a new connection", func(t *testing.T) {
+		ctx, base, log := start(t, false)
+		open(t, ctx, base+"/slow?name=a")
+		waitFor(t, ctx, "the result", says("a: report of a")+`&&(new MutationObserver(()=>{window.loads||=document.body.textContent.includes("Loading")}).observe(document.body,{subtree:true,childList:true,characterData:true}),liveTemplateClient.webSocketManager.getSocket().close(),liveTemplateClient.performVisibilityReconnect(),true)`)
+		works(t, log, 2)
+		waitFor(t, ctx, "the connection", `liveTemplateClient.isReady()`)
+		waitFor(t, ctx, "no Loading over the data", `!window.loads&&`+says("a: report of a"))
+	})
+
 	t.Run("an address without TLS", func(t *testing.T) {
 		ctx, base, log := start(t, true)
 		open(t, ctx, base+"/slow?name=a")
-		waitFor(t, ctx, "the result", says("a: report of a"))
+		waitFor(t, ctx, "the result", says("a: report of a")+`&&(new MutationObserver(()=>{window.loads||=document.body.textContent.includes("Loading")}).observe(document.body,{subtree:true,childList:true,characterData:true}),true)`)
+		waitFor(t, ctx, "the connection", `liveTemplateClient?.isReady()`)
 		works(t, log, 2) // the page load waits, because the server does not know that it is a browser
+		waitFor(t, ctx, "no Loading over the data", `!window.loads&&`+says("a: report of a"))
 	})
 }

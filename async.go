@@ -24,11 +24,12 @@ type asyncContinuation struct {
 // every other place, and in an action over HTTP, core does not start work, and the log has a
 // warning.
 //
-// In Mount, it loads slow data after the browser shows the page. The last Mount decides: core
-// ends the work of the Mount before, so Mount needs no guard. A page load of a browser starts
-// no work, because Mount runs again for the connection. Each other HTTP request waits for the
-// work: a robot, curl, or the client without a WebSocket. The work of OnConnect goes on until
-// its connection ends, or a Mount returns an error.
+// In Mount, it loads slow data after the browser shows the page. Mount needs no guard: if it runs
+// again, its last run decides which work counts. A page load of a browser starts no work, because
+// Mount runs again for the connection. In each other HTTP request, work and apply are a part of
+// Mount, as a direct call is: for a robot, for curl, and for each action over HTTP. The same is so
+// if a page connects again, so it keeps its data until then. The work of OnConnect goes on until
+// its connection ends.
 func Async[S any, R any](
 	ctx *Context,
 	work func(context.Context) (R, error),

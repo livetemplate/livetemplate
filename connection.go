@@ -147,7 +147,8 @@ func (s *socket) open(w http.ResponseWriter) bool {
 	}
 	s.takeLeft()
 	ofConnect := lifecycleCtx.pendingAsyncOps()
-	s.page.pending = s.live.isLoading() || len(ofConnect) > 0
+	s.page.working = len(ofConnect)
+	s.page.pending = s.page.isLoading()
 	if !s.sendFirstTree() {
 		return false
 	}
@@ -156,8 +157,8 @@ func (s *socket) open(w http.ResponseWriter) bool {
 	// and all of this connection's streams end with its event loop.
 	lifecycleCtx.shared.ended.Store(true)
 	s.live.startMountWork()
-	if len(ofConnect) > 0 {
-		s.connSt.connectWork = s.live.startWork(ofConnect, 0)
+	for _, work := range ofConnect {
+		spawnAsyncWork(s.connSt.asyncContext(), s.connection, work, 0)
 	}
 	s.atClose(func() { stopStreams(s.connSt) })
 	startStreams(s.connSt, s.connection, lifecycleCtx.pendingStreamOps())
@@ -204,6 +205,9 @@ func (s *socket) accept(w http.ResponseWriter) bool {
 	}
 
 	setCookieIfNew(w, s.r, s.userID, s.groupID, s.h.config.CookieMaxAge)
+	if _, err := s.r.Cookie(flashCookieName); err == nil {
+		clearFlashCookie(w) // a page load left it for a browser without JavaScript
+	}
 	return true
 }
 
@@ -441,6 +445,9 @@ func (s *socket) mount() (*Context, bool) {
 	// work with fresh data. Keep Mount cheap — it runs on every connect.
 	before := s.connSt.state
 	newState, err := callMount(s.h.config.Controller, before, lifecycleCtx)
+	if err == nil && s.token.isFull {
+		newState, err = lifecycleCtx.finishWork(newState)
+	}
 	s.h.startOver(s.connSt, before, end.take(false))
 	if err != nil {
 		// Non-TopicForbidden Mount error: genuine server fault → log and close
@@ -466,9 +473,8 @@ func (s *socket) mount() (*Context, bool) {
 			slog.String("event", "topic_acl_denied_keep_open"),
 			slog.String("topic", tfe.Topic))
 	}
-	isRefused := err != nil // then no work starts, because it could load what the user may not see
-	if !isRefused {
-		s.connSt.mountWork.mounted(lifecycleCtx.pendingAsync, 0, true)
+	if err == nil {
+		s.page.mount.mounted(lifecycleCtx.pendingAsync, 0, true, nil, nil)
 	}
 	lifecycleCtx.pendingAsync = nil
 	s.connSt.state = newState
@@ -478,7 +484,7 @@ func (s *socket) mount() (*Context, bool) {
 	pubs, streams := len(lifecycleCtx.topicPubs), len(lifecycleCtx.pendingStreams)
 	before = s.connSt.state
 	newState, err = callOnConnect(s.h.config.Controller, before, lifecycleCtx)
-	s.h.startOver(s.connSt, before, end.take(false))
+	s.live.startOver(before, end.take(false))
 	if err != nil {
 		logFailed(slog.LevelWarn, "OnConnect failed", err)
 		// The page goes on without OnConnect, and with nothing that it asked for.
@@ -487,9 +493,6 @@ func (s *socket) mount() (*Context, bool) {
 		lifecycleCtx.pendingStreams = lifecycleCtx.pendingStreams[:streams]
 	} else {
 		s.connSt.state = newState
-	}
-	if isRefused {
-		lifecycleCtx.pendingAsync = nil
 	}
 
 	// Drain ctx.Publish issued from Mount/OnConnect (post-saveFields, so a

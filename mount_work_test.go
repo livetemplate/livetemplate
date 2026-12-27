@@ -13,6 +13,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/gorilla/websocket"
 )
 
 type reportState struct {
@@ -29,6 +31,7 @@ type reportController struct {
 	started int
 	ended   int // by the context
 	mounts  int
+	isIdle  bool                                                   // Mount asks for no work
 	mount   func(s reportState, ctx *Context) (reportState, error) // before Async, or nil
 	work    func(ctx context.Context, n int, q string) (string, error)
 	apply   func(s reportState, ctx *Context, result string, err error) (reportState, error) // or nil
@@ -46,7 +49,7 @@ func (c *reportController) Mount(s reportState, ctx *Context) (reportState, erro
 			return s, err
 		}
 	}
-	if s.Report != "Loading" {
+	if s.Report != "Loading" || c.isIdle {
 		return s, nil
 	}
 	q := s.Q
@@ -186,9 +189,9 @@ func TestAsyncInMount(t *testing.T) {
 		c := &reportController{work: quick}
 		srv, _ := newSlowServer(t, c)
 		res, html := slowGet(t, srv, "/?q=a", asPage)
-		wantIn(t, "the page", html, "[Loading]", "<i>pending</i>", `<head><noscript><meta http-equiv="refresh" content="0;url=?q=a&amp;lvt-wait=1"></noscript>`,
+		wantIn(t, "the page", html, "[Loading]", "<i>pending</i>", `<head><noscript><meta name="referrer" content="same-origin"><meta http-equiv="refresh" content="0;url=?q=a&amp;lvt-wait=1"></noscript>`,
 			`</html><noscript><a href="?q=a&amp;lvt-wait=1">Load the full page</a></noscript>`)
-		if vary := strings.Join(res.Header.Values("Vary"), ", "); res.StatusCode != http.StatusOK || !strings.Contains(vary, "Sec-Fetch-Dest, Cookie, X-Lvt-Page") {
+		if vary := strings.Join(res.Header.Values("Vary"), ", "); res.StatusCode != http.StatusOK || !strings.Contains(vary, "Sec-Fetch-Dest, Referer, X-Lvt-Page") {
 			t.Errorf("status %d, Vary %q", res.StatusCode, vary)
 		}
 		if started, _, _ := c.count(); started != 0 {
@@ -292,17 +295,32 @@ func TestAsyncInMount(t *testing.T) {
 		tb.until(t, "report 1 of a")
 	})
 
+	t.Run("an update of an upload does not end Loading", func(t *testing.T) {
+		srv, _ := newSlowServer(t, &reportController{work: gatedWork(nil)}, WithUpload("doc", UploadConfig{MaxFileSize: 10}))
+		tb := openTab(t, srv, "/", "g1")
+		wantIn(t, "the first tree", asText(tb.first), "pending")
+		if err := tb.ws.WriteJSON(map[string]any{"action": "upload_start", "upload_name": "doc",
+			"files": []map[string]any{{"name": "large.txt", "type": "text/plain", "size": 100}}}); err != nil {
+			t.Fatal(err)
+		}
+		tb.next(t, "the refusal")
+		if update := asText(tb.next(t, "the update")); strings.Contains(update, `"tree":{"`) {
+			t.Errorf("the refusal of a file changed the page: %s", update)
+		}
+	})
+
 	t.Run("a refused topic starts no work", func(t *testing.T) {
 		c := &reportController{work: quick}
-		ready := make(chan struct{})
-		close(ready)
-		srv, _, _ := setupTopicServerH(t, refusedWorkController{readyController{c, ready}}, AsState(&reportState{}), slowTemplate, WithAuthenticator(headerGroupAuth{}))
-		tb := openTab(t, srv, "/", "g1") // the first message is the refusal
-		wantIn(t, "the refusal", asText(tb.first), "topic_forbidden")
-		if text := asText(tb.next(t, "the page")); strings.Contains(text, "pending") {
-			t.Errorf("the page waits for work: %s", text)
+		srv, _, h := setupTopicServerH(t, refusedWorkController{c}, AsState(&reportState{}), slowTemplate, WithAuthenticator(headerGroupAuth{}))
+		name := pageID(h.(*liveHandler).config.Template.name, "", "/")
+		for _, token := range []string{name, name + fullMark} {
+			tb := openTab(t, srv, "/?lvt-page="+token, "g1") // the first message is the refusal
+			wantIn(t, "the refusal", asText(tb.first), "topic_forbidden")
+			if text := asText(tb.next(t, "the page")); strings.Contains(text, "pending") {
+				t.Errorf("the page waits for work: %s", text)
+			}
+			tb.expectNothing(t, "after the page")
 		}
-		tb.expectNothing(t, "after the page")
 		if started, _, _ := c.count(); started != 0 {
 			t.Error("the work ran")
 		}
@@ -310,10 +328,10 @@ func TestAsyncInMount(t *testing.T) {
 }
 
 // refusedWorkController asks for the work before a topic that the app refuses.
-type refusedWorkController struct{ readyController }
+type refusedWorkController struct{ *reportController }
 
 func (r refusedWorkController) Mount(s reportState, ctx *Context) (reportState, error) {
-	s, err := r.readyController.Mount(s, ctx)
+	s, err := r.reportController.Mount(s, ctx)
 	return s, errors.Join(err, ctx.Subscribe("room/1"))
 }
 
@@ -379,16 +397,21 @@ func gatedWork(gate chan struct{}) func(context.Context, int, string) (string, e
 	}
 }
 
-// TestAsyncInMountNewestWaits: Mount itself never waits. The first Remount ends the work, the
-// next ones wait for the end of the new work, and only the newest of them gets a turn.
+// TestAsyncInMountNewestWaits: Mount itself never waits. If it left the state as it was, the work
+// that runs shows its result, and then only the newest of the waiting Mounts gets a turn. If the
+// state changed, the work ends, because its result can be of a different person.
 func TestAsyncInMountNewestWaits(t *testing.T) {
 	gate := make(chan struct{})
-	var isEmpty atomic.Bool
+	var isEmpty, isIdle atomic.Bool
+	var user atomic.Value
+	user.Store("alice")
 	c := &reportController{work: gatedWork(gate)}
 	c.mount = func(s reportState, ctx *Context) (reportState, error) {
+		s.Note = user.Load().(string)
 		if isEmpty.Load() {
 			s.Report = "nothing to load"
 		}
+		c.isIdle = isIdle.Load()
 		return s, ctx.Subscribe("reports")
 	}
 	srv, h := newSlowServer(t, c, WithOpenTopics())
@@ -408,78 +431,138 @@ func TestAsyncInMountNewestWaits(t *testing.T) {
 		want(started, stopped, mounts)
 	}
 	want(1, 0, 1)
-	remount(2, 1, 2)
-	remount(2, 1, 3)
-	remount(2, 1, 4)
+	remount(1, 0, 2)
+	remount(1, 0, 3)
 	tb.send(t, actionFull, nil)
 	wantIn(t, "the page before its first result", tb.until(t, `"action":"`+actionFull), "pending")
 	gate <- struct{}{}
-	if all := tb.until(t, "report 2"); strings.Contains(all, "report 1") {
-		t.Errorf("the page has an old result: %s", all)
-	}
-	want(3, 1, 4)
+	tb.until(t, "report 1")
+	want(2, 0, 3)
 	gate <- struct{}{}
-	if all := tb.until(t, "report 4"); strings.Contains(all, "pending") {
+	if all := tb.until(t, "report 3"); strings.Contains(all, "pending") {
 		t.Errorf("the page says pending again: %s", all)
 	}
 	tb.expectNothing(t, "after the last result")
-	remount(4, 1, 5)
-	remount(5, 2, 6)
-	tb.send(t, actionNavigate, nil) // a link never waits
-	want(6, 3, 7)
+
+	remount(3, 0, 4)
+	remount(3, 0, 5)
+	user.Store("guest")
+	remount(4, 1, 6) // both the work of alice and the one that waited end
 	gate <- struct{}{}
-	if all := tb.until(t, "report 7"); !strings.Contains(all, "pending") {
+	all := tb.until(t, "report 6")
+	wantIn(t, "the page of the guest", all, "guest")
+	if strings.Contains(all, "report 4") || strings.Contains(all, "report 5") || strings.Contains(all, "pending") {
+		t.Errorf("the guest got data of alice, or Loading over the old page: %s", all)
+	}
+	tb.expectNothing(t, "after the result of the guest")
+
+	remount(5, 1, 7)
+	tb.send(t, actionNavigate, nil) // a link never waits
+	want(6, 2, 8)
+	gate <- struct{}{}
+	if all := tb.until(t, "report 8"); !strings.Contains(all, "pending") {
 		t.Errorf("the page after a link did not say pending: %s", all)
 	}
-	remount(7, 3, 8)
-	remount(8, 4, 9)
+	remount(7, 2, 9)
 	isEmpty.Store(true)
-	remount(8, 5, 10) // the last Mount decides, also without work of its own
+	remount(7, 3, 10) // the last Mount decides, also without work of its own
 	tb.until(t, "nothing to load")
 	tb.expectNothing(t, "after a Mount without work")
+
+	isEmpty.Store(false)
+	remount(8, 3, 11)
+	tb.until(t, "Loading")
+	isIdle.Store(true)
+	remount(8, 4, 12) // also if it left the state as it was
+
+	isIdle.Store(false)
+	tb.send(t, actionNavigate, nil)
+	want(9, 4, 13)
+	tb.until(t, "pending")
+	user.Store("bob")
+	remount(10, 5, 14) // the page still has no result
+	tb.send(t, actionFull, nil)
+	wantIn(t, "the page of bob before its first result", tb.until(t, `"action":"`+actionFull), "bob", "pending")
 }
 
-// TestAsyncInMountFails: after a Mount with an error, no data comes for which an earlier Mount or
-// OnConnect asked, and "Loading" ends.
+// TestAsyncInMountChangedBefore: a Mount of a tab sync finds a new field of a different tab, so
+// the work for the old one ends.
+func TestAsyncInMountChangedBefore(t *testing.T) {
+	c := filterController{ended: make(chan string, 1)}
+	srv := httptest.NewServer(Must(New("filter", WithParseText(`<p>{{.Filter}} [{{.Rows}}]</p>`), WithAuthenticator(headerGroupAuth{}))).Handle(c, AsState(&filterState{})))
+	t.Cleanup(srv.Close)
+	a, b := openTab(t, srv, "/", "g1"), openTab(t, srv, "/", "g1")
+	a.send(t, "filter", nil)
+	if filter := <-c.ended; filter != "" {
+		t.Errorf("the work for %q ended", filter)
+	}
+	wantIn(t, "the other tab", b.until(t, "rows of new"), "new")
+}
+
+type filterState struct {
+	Filter string `lvt:"persist,sync"`
+	Rows   string
+}
+
+// filterController has work without an end for an empty filter.
+type filterController struct{ ended chan string }
+
+func (c filterController) Mount(s filterState, ctx *Context) (filterState, error) {
+	filter := s.Filter
+	Async(ctx, func(ctx context.Context) (string, error) {
+		if filter == "" {
+			<-ctx.Done()
+			c.ended <- filter
+		}
+		return "rows of " + filter, nil
+	}, func(s filterState, rows string, err error) (filterState, error) {
+		s.Rows = rows
+		return s, err
+	})
+	return s, nil
+}
+
+func (filterController) Filter(s filterState, _ *Context) (filterState, error) {
+	s.Filter = "new"
+	return s, nil
+}
+
+// TestAsyncInMountFails: after a Mount with an error, no data comes for which an earlier Mount
+// asked, and "Loading" ends.
 func TestAsyncInMountFails(t *testing.T) {
-	for _, onlyConnect := range []bool{false, true} {
-		for name, fails := range map[string]error{"error": errors.New("no database"), "refusal": &TopicForbiddenError{Topic: "room/1"}} {
-			for _, cause := range []string{"link", "Remount", "tab sync"} {
-				t.Run(fmt.Sprintf("%s in a %s, only OnConnect=%v", name, cause, onlyConnect), func(t *testing.T) {
-					var broken atomic.Bool
-					gate := make(chan struct{})
-					c := readyController{&reportController{work: gatedWork(gate)}, gate}
-					c.mount = func(s reportState, ctx *Context) (reportState, error) {
-						if onlyConnect {
-							s.Report = "here"
-						}
-						if broken.Load() {
-							return s, fails
-						}
-						return s, ctx.Subscribe("reports")
+	for name, fails := range map[string]error{"error": errors.New("no database"), "refusal": &TopicForbiddenError{Topic: "room/1"}} {
+		for _, cause := range []string{"link", "Remount", "tab sync"} {
+			t.Run(fmt.Sprintf("%s in a %s", name, cause), func(t *testing.T) {
+				var broken atomic.Bool
+				gate := make(chan struct{})
+				c := &reportController{work: gatedWork(gate)}
+				c.mount = func(s reportState, ctx *Context) (reportState, error) {
+					if broken.Load() {
+						return s, fails
 					}
-					srv, _, h := setupTopicServerH(t, c, AsState(&reportState{}), slowTemplate, WithAuthenticator(headerGroupAuth{}), WithOpenTopics())
-					other := openTab(t, srv, "/?q=b", "g1")
-					tb := openTab(t, srv, "/?q=a", "g1")
-					wantIn(t, "the first tree", asText(tb.first), "pending")
-					broken.Store(true)
-					switch cause {
-					case "link":
-						tb.send(t, actionNavigate, map[string]any{"q": "c"})
-					case "Remount":
-						_ = h.Remount("reports")
-					default:
-						other.send(t, "share", map[string]any{"value": "x"})
-					}
-					tb.until(t, map[string]string{"error": "no database", "refusal": "forbidden"}[name])
-					close(gate)
-					tb.expectNothing(t, "after the error")
-					tb.send(t, actionFull, nil)
-					if text := tb.until(t, `"action":"`+actionFull); strings.Contains(text, "pending") || strings.Contains(text, "connected") || strings.Contains(text, "report") {
-						t.Errorf("the page is %s", text)
-					}
-				})
-			}
+					return s, ctx.Subscribe("reports")
+				}
+				srv, h := newSlowServer(t, c, WithOpenTopics())
+				other := openTab(t, srv, "/?q=b", "g1")
+				tb := openTab(t, srv, "/?q=a", "g1")
+				wantIn(t, "the first tree", asText(tb.first), "pending")
+				broken.Store(true)
+				switch cause {
+				case "link":
+					tb.send(t, actionNavigate, map[string]any{"q": "c"})
+				case "Remount":
+					_ = h.Remount("reports")
+				default:
+					other.send(t, "share", map[string]any{"value": "x"})
+				}
+				tb.until(t, map[string]string{"error": "no database", "refusal": "forbidden"}[name])
+				close(gate)
+				tb.expectNothing(t, "after the error")
+				tb.send(t, actionFull, nil)
+				if text := tb.until(t, `"action":"`+actionFull); strings.Contains(text, "pending") || strings.Contains(text, "report") {
+					t.Errorf("the page is %s", text)
+				}
+			})
 		}
 	}
 }
@@ -564,6 +647,40 @@ func TestAsyncInOnConnect(t *testing.T) {
 	}
 }
 
+// endingController gives the end of OnConnect.
+type endingController struct {
+	*reportController
+	end func(s reportState, ctx *Context) (reportState, error)
+}
+
+func (c endingController) OnConnect(s reportState, ctx *Context) (reportState, error) {
+	return c.end(s, ctx)
+}
+
+func TestAsyncAndTheEndOfOnConnect(t *testing.T) {
+	t.Run("an error starts no work of OnConnect", func(t *testing.T) {
+		c := endingController{&reportController{work: quick}, func(s reportState, ctx *Context) (reportState, error) {
+			Async(ctx, func(context.Context) (string, error) { t.Error("the work ran"); return "", nil },
+				func(s reportState, _ string, _ error) (reportState, error) { return s, nil })
+			return s, errors.New("not ready")
+		}}
+		srv, _, _ := setupTopicServerH(t, c, AsState(&reportState{}), slowTemplate, WithAuthenticator(headerGroupAuth{}))
+		tb := openTab(t, srv, "/?q=a", "g1")
+		tb.until(t, "report 1 of a") // the work of Mount runs
+		tb.expectNothing(t, "after the report")
+	})
+	t.Run("a sign-out ends the work of Mount", func(t *testing.T) {
+		c := endingController{&reportController{work: quick}, (&reportController{}).SignOut}
+		srv, _, h := setupTopicServerH(t, c, AsState(&reportState{}), slowTemplate, WithAuthenticator(headerGroupAuth{}))
+		(&endServer{h: h.(*liveHandler)}).alone(t.Name())
+		tb := openTab(t, srv, "/?q=a", "g1")
+		if first := asText(tb.first); strings.Contains(first, "pending") {
+			t.Errorf("the first tree is %s", first)
+		}
+		tb.expectNothing(t, "after the first tree")
+	})
+}
+
 // TestAsyncInMountTabs: a result that changes a field with sync does not make two tabs run
 // Mount in turn forever.
 func TestAsyncInMountTabs(t *testing.T) {
@@ -587,7 +704,7 @@ func TestAsyncInMountTabs(t *testing.T) {
 func TestAsyncInMountOverHTTP(t *testing.T) {
 	form := func(p *browserPage, address, action string) (*http.Response, string) {
 		return p.do(t, http.MethodPost, address, strings.NewReader(url.Values{"lvt-action": {action}}.Encode()), http.Header{
-			"Content-Type": {"application/x-www-form-urlencoded"}, "Accept": {"text/html"}, "Referer": {p.srv.URL + address},
+			"Content-Type": {"application/x-www-form-urlencoded"}, "Accept": {"text/html"}, "Referer": {p.srv.URL + "/?q=other"}, "Sec-Fetch-Dest": {"document"},
 		})
 	}
 	t.Run("who waits", func(t *testing.T) {
@@ -601,10 +718,11 @@ func TestAsyncInMountOverHTTP(t *testing.T) {
 			{"fetch of a script", "/?q=a", http.Header{"Sec-Fetch-Dest": {"empty"}}, true},
 			{"JSON", "/?q=a", http.Header{"Accept": {"application/json"}, "Sec-Fetch-Dest": {"empty"}}, true},
 			{"no JavaScript", "/?q=a&lvt-wait=1", asPage, true},
-			{"no JavaScript, and the parameter is lost", "/?q=a", http.Header{"Sec-Fetch-Dest": {"document"}, "Cookie": {"lvt-wait=1"}}, true},
+			{"no JavaScript, and the parameter is lost", "/?q=a", http.Header{"Sec-Fetch-Dest": {"document"}, "Referer": {"https://app.example/?q=a"}}, true},
+			{"browser from a page with a different query", "/?q=a", http.Header{"Sec-Fetch-Dest": {"document"}, "Referer": {"https://app.example/?q=b"}}, false},
 			{"browser", "/?q=a", asPage, false},
 			{"frame", "/?q=a", http.Header{"Sec-Fetch-Dest": {"iframe"}}, false},
-			{"link of the client", "/?q=a", http.Header{"Sec-Fetch-Dest": {"empty"}, pageHeader: {"x"}, "Cookie": {"lvt-wait=1"}}, false},
+			{"link of the client", "/?q=a", http.Header{"Sec-Fetch-Dest": {"empty"}, pageHeader: {"x"}}, false},
 		} {
 			for _, opt := range []struct {
 				name string
@@ -626,7 +744,8 @@ func TestAsyncInMountOverHTTP(t *testing.T) {
 							t.Errorf("%d works, and the answer %s", started, body)
 						}
 					}
-					if isJSON := strings.HasPrefix(body, "{"); !isJSON && !strings.Contains(strings.Join(res.Header.Values("Vary"), " "), "Sec-Fetch-Dest") {
+					// A cache can give the full page to all, but the one with "Loading" only to browsers.
+					if hasVary := strings.Contains(strings.Join(res.Header.Values("Vary"), " "), "Sec-Fetch-Dest, Referer, X-Lvt-Page"); hasVary == tc.waits {
 						t.Errorf("Vary %q", res.Header.Values("Vary"))
 					}
 				})
@@ -661,37 +780,82 @@ func TestAsyncInMountOverHTTP(t *testing.T) {
 		srv, _ := newSlowServer(t, c)
 		p := &browserPage{srv: srv, group: "g1"}
 		res, body := form(p, "/?q=a&lvt-wait=1", "fail")
-		wantIn(t, "a form with an error", body, "report 1 of a", "too short")
+		wantIn(t, "a form with an error", body, "report 1 of a", "too short", fullMark)
 		if res.StatusCode != http.StatusOK || strings.Contains(body, "noscript") {
 			t.Errorf("status %d: %s", res.StatusCode, body)
 		}
-		// The errors of a form do not come back after a reload.
+		if _, body := form(p, "/?q=a", "fail"); !strings.Contains(body, "report 2 of a") {
+			t.Errorf("the action of a page with Loading does not have the report: %s", body)
+		}
+		// The errors of a form do not come back.
 		if _, body = slowGet(t, srv, "/?q=a&lvt-wait=1", asPage); strings.Contains(body, "too short") {
 			t.Errorf("the reload has the old error: %s", body)
 		}
-		// The first page takes the cookie of the flash, and the browser loads it again.
-		res, _ = form(p, "/?q=a", "say")
-		if to := res.Header.Get("Location"); res.StatusCode != http.StatusSeeOther || to != "./?q=a" {
-			t.Errorf("status %d, Location %q", res.StatusCode, to)
+	})
+
+	t.Run("a flash after a form", func(t *testing.T) {
+		c := &reportController{work: quick}
+		srv, _ := newSlowServer(t, c)
+		p := &browserPage{srv: srv, group: "g1"}
+		post := func() http.Header {
+			res, _ := form(p, "/?q=a", "say")
+			if to := res.Header.Get("Location"); res.StatusCode != http.StatusSeeOther || to != "./?q=a" {
+				t.Errorf("status %d, Location %q", res.StatusCode, to)
+			}
+			header := asPage.Clone()
+			header.Set("Cookie", flashCookieName+"="+cookieOf(res, flashCookieName))
+			return header
 		}
-		flash := asPage.Clone()
-		flash.Set("Cookie", flashCookieName+"="+cookieOf(res, flashCookieName))
-		res, body = slowGet(t, srv, "/?q=a", flash.Clone())
-		wantIn(t, "the first page", body, "[Loading]", "Saved it", "noscript")
-		wait := cookieOf(res, waitParam)
-		wantIn(t, "the cookies", strings.Join(res.Header.Values("Set-Cookie"), "\n"), "lvt-wait=1; Path=/; Max-Age=30; SameSite=Lax")
-		_, body = slowGet(t, srv, "/?q=a&lvt-wait=1", asPage)
+		first := func(header http.Header) http.Header {
+			res, body := slowGet(t, srv, "/?q=a", header)
+			wantIn(t, "the first page", body, "[Loading]", "Saved it", "noscript")
+			header = asPage.Clone()
+			header.Set("Cookie", flashCookieName+"="+cookieOf(res, flashCookieName))
+			return header
+		}
+		again := first(post())
+		res, body := slowGet(t, srv, "/?q=a&lvt-wait=1", again.Clone())
 		wantIn(t, "the second page", body, "report", "Saved it")
+		if c := cookieOf(res, flashCookieName); c != "" {
+			t.Errorf("the browser keeps the flash %q", c)
+		}
 		if _, body = slowGet(t, srv, "/?q=a&lvt-wait=1", asPage); strings.Contains(body, "Saved it") {
 			t.Errorf("the flash comes two times: %s", body)
 		}
-		// With the cookie of the first page, the page after a form has the result at once.
-		flash.Set("Cookie", flash.Get("Cookie")+"; "+waitParam+"="+wait)
-		_, body = slowGet(t, srv, "/?q=a", flash.Clone())
-		wantIn(t, "the page after a form", body, "report", "Saved it")
-		flash.Set("Cookie", waitParam+"="+wait)
-		if _, body = slowGet(t, srv, "/?q=a", flash); strings.Contains(body, "Saved it") {
-			t.Errorf("the flash comes two times: %s", body)
+		// With JavaScript, the connection shows it and takes the cookie away.
+		again = first(post())
+		ws, res, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(srv.URL, "http")+"/?q=a", http.Header{"Cookie": again["Cookie"], "X-Group": {"g1"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = ws.Close() }()
+		if _, message, err := ws.ReadMessage(); err != nil || !strings.Contains(string(message), "Saved it") {
+			t.Errorf("the first tree: %v %s", err, message)
+		}
+		if all := strings.Join(res.Header.Values("Set-Cookie"), "\n"); !strings.Contains(all, flashCookieName+"=; Path=/; Max-Age=0") {
+			t.Errorf("the cookies of the connection: %s", all)
+		}
+	})
+
+	t.Run("the connections of a page with its results", func(t *testing.T) {
+		srv, _ := newSlowServer(t, &reportController{work: quick})
+		for isFull, header := range map[bool]http.Header{true: {}, false: asPage} {
+			_, body := slowGet(t, srv, "/?q=a", header.Clone())
+			_, name, _ := strings.Cut(body, `data-lvt-page="`)
+			name, _, _ = strings.Cut(name, `"`)
+			tb := openTab(t, srv, "/?q=a&lvt-page="+name, "g1")
+			first := asText(tb.first)
+			if strings.Contains(first, "report") != isFull || strings.Contains(first, "pending") == isFull {
+				t.Errorf("page %s with results=%v, and then the first tree: %s", name, isFull, first)
+			}
+			if !isFull {
+				tb.until(t, "report")
+			}
+			tb.expectNothing(t, "after the result")
+			again := asText(openTab(t, srv, fmt.Sprintf("/?q=a&lvt-page=%s", tb.first["page"]), "g1").first)
+			if !strings.Contains(again, "report") || strings.Contains(again, "pending") {
+				t.Errorf("the next connection of the page: %s", again)
+			}
 		}
 	})
 
@@ -699,7 +863,20 @@ func TestAsyncInMountOverHTTP(t *testing.T) {
 		c := &reportController{work: quick}
 		srv, _ := newSlowServer(t, c, WithWebSocketDisabled())
 		p := &browserPage{srv: srv, group: "g1"}
-		wantIn(t, "the answer", p.post(t, "/?q=a", "say", "x", "y"), "said with Loading", "report 1 of a") // as on a WebSocket
+		wantIn(t, "the answer", p.post(t, "/?q=a", "say", "x", "y"), "said with report 1 of a")
+	})
+
+	t.Run("an action after work with an error", func(t *testing.T) {
+		c := &reportController{work: func(context.Context, int, string) (string, error) { return "", errors.New("no report") }}
+		srv, _ := newSlowServer(t, c)
+		p := &browserPage{srv: srv, group: "g1"}
+		if res, _ := form(p, "/", "add"); res.StatusCode != http.StatusInternalServerError {
+			t.Errorf("status %d", res.StatusCode)
+		}
+		c.mount = func(s reportState, _ *Context) (reportState, error) { s.Report = "here"; return s, nil }
+		if _, body := slowGet(t, srv, "/", nil); strings.Contains(body, "x</p>") {
+			t.Errorf("the action ran: %s", body)
+		}
 	})
 
 	t.Run("status and cookies of Mount", func(t *testing.T) {
@@ -728,6 +905,7 @@ func TestAsyncInMountOverHTTP(t *testing.T) {
 	})
 
 	t.Run("the end of the work", func(t *testing.T) {
+		const failed = "Failed to initialize application state"
 		for _, tc := range []struct {
 			name   string
 			work   func() (string, error)
@@ -735,43 +913,43 @@ func TestAsyncInMountOverHTTP(t *testing.T) {
 			status int
 			page   string
 		}{
-			{"the work has an error", func() (string, error) { return "", errors.New("no report") }, nil, 500, "[Loading]  </p><b>no report"},
+			{"the work has an error", func() (string, error) { return "", errors.New("no report") }, nil, 500, failed},
 			{"apply shows the error", func() (string, error) { return "", errors.New("no report") },
 				func(s reportState, _ *Context, _ string, err error) (reportState, error) {
 					s.Report = err.Error()
 					return s, nil
 				}, 200, "[no report]"},
-			{"panic in the work", func() (string, error) { panic("boom") }, nil, 500, "[Loading]  </p><b>" + errPanicked.Error()},
-			{"the goroutine ends", func() (string, error) { runtime.Goexit(); return "", nil }, nil, 500, "[Loading]  </p><b>" + errPanicked.Error()},
+			{"panic in the work", func() (string, error) { panic("boom") }, nil, 500, failed},
+			{"the goroutine ends", func() (string, error) { runtime.Goexit(); return "", nil }, nil, 500, failed},
 			{"panic in apply", func() (string, error) { return "x", nil },
-				func(reportState, *Context, string, error) (reportState, error) { panic("boom") }, 500, "[Loading]  </p><b>" + errPanicked.Error()},
+				func(reportState, *Context, string, error) (reportState, error) { panic("boom") }, 500, failed},
 			{"nothing there", func() (string, error) { return "", ErrNotFound }, nil, 404, "404 page not found"},
-			{"redirect, which is only for Mount", func() (string, error) { return "/other", nil },
+			{"no right", func() (string, error) { return "", &TopicForbiddenError{Topic: "room/1"} }, nil, 403, "Forbidden"},
+			{"redirect", func() (string, error) { return "/other", nil },
 				func(s reportState, ctx *Context, to string, _ error) (reportState, error) {
 					return s, ctx.Redirect(to, http.StatusSeeOther)
-				}, 500, ErrNoHTTPContext.Error()},
+				}, 303, ""},
+			{"Async in apply", func() (string, error) { return "x", nil },
+				func(s reportState, ctx *Context, result string, _ error) (reportState, error) {
+					Async(ctx, func(context.Context) (string, error) { t.Error("the work of apply ran"); return "", nil },
+						func(s reportState, _ string, _ error) (reportState, error) { return s, nil })
+					s.Report = result
+					return s, nil
+				}, 200, "[x]"},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
+				logs := captureSlog(t)
 				c := &reportController{apply: tc.apply, work: func(context.Context, int, string) (string, error) { return tc.work() }}
 				srv, _ := newSlowServer(t, c)
 				res, body := slowGet(t, srv, "/", nil)
 				if res.StatusCode != tc.status || !strings.Contains(body, tc.page) {
 					t.Errorf("status %d, want %d with %q: %s", res.StatusCode, tc.status, tc.page, body)
 				}
+				if warned := strings.Contains(logs.String(), "are ignored"); warned != (tc.name == "Async in apply") {
+					t.Errorf("a warning of an ignored call: %v", warned)
+				}
 			})
 		}
-	})
-
-	t.Run("the work and the action have an error", func(t *testing.T) {
-		c := &reportController{work: func(context.Context, int, string) (string, error) { return "", errors.New("no report") }}
-		srv, _ := newSlowServer(t, c)
-		p := &browserPage{srv: srv, group: "g1"}
-		_, body := form(p, "/", "fail")
-		wantIn(t, "the page of the form", body, "too short", "no report")
-		wantIn(t, "the answer", p.post(t, "/", "fail", "x", "y"), "too short", "no report", `"success":false`)
-		wantIn(t, "the answer", p.post(t, "/", "say", "x", "y"), "said with", `"success":true`)
-		_, body = form(p, "/", "break")
-		wantIn(t, "the page of a form that has an error for the full page", body, "not saved")
 	})
 
 	t.Run("stored fields", func(t *testing.T) {
@@ -801,111 +979,21 @@ func TestAsyncInMountOverHTTP(t *testing.T) {
 	})
 }
 
-// TestAsyncInMountActionFirst: over HTTP, an action runs and is saved before the wait for the
-// work of Mount, and an answer without the page does not wait.
-func TestAsyncInMountActionFirst(t *testing.T) {
-	asForm := http.Header{"Content-Type": {"application/x-www-form-urlencoded"}, "Accept": {"text/html"}}
-	asJSON := http.Header{"Content-Type": {"application/x-www-form-urlencoded"}, "Accept": {"application/json"}}
-	for _, tc := range []struct {
-		name, body string
-		header     http.Header
-		status     int
-	}{
-		{"a form that works", "lvt-action=add", asForm, http.StatusSeeOther},
-		{"a redirect of a form", "lvt-action=go", asForm, http.StatusSeeOther},
-		{"a redirect of an action", "lvt-action=go", asJSON, http.StatusSeeOther},
-		{"the end of the session", "lvt-action=signOut", asJSON, http.StatusOK},
-		{"a dialog button without a method", `{"action":"nothing","dialog":true}`, http.Header{"Content-Type": {"application/json"}, "Accept": {"application/json"}}, http.StatusOK},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			c := &reportController{work: func(context.Context, int, string) (string, error) { t.Error("the work ran"); return "", nil }}
-			srv, _ := newSlowServer(t, c)
-			p := &browserPage{srv: srv, group: "g1"}
-			if res, text := p.do(t, http.MethodPost, "/", strings.NewReader(tc.body), tc.header); res.StatusCode != tc.status {
-				t.Errorf("status %d: %s", res.StatusCode, text)
-			}
-		})
-	}
-	t.Run("clicks at the same time", func(t *testing.T) {
-		gate := make(chan struct{})
-		c := &reportController{work: gatedWork(gate)}
-		srv, _ := newSlowServer(t, c)
-		p := &browserPage{srv: srv, group: "g1"}
-		var all sync.WaitGroup
-		for i := range 3 {
-			all.Go(func() {
-				res, text := p.do(t, http.MethodPost, "/", strings.NewReader("lvt-action=add"), asJSON)
-				if res.StatusCode != http.StatusOK || strings.Contains(text, `"3":`) && !strings.Contains(text, `"xxx"`) {
-					t.Errorf("status %d, and the answer has not all clicks: %s", res.StatusCode, text)
-				}
-			})
-			eventually(t, "the click did not run", func() bool { started, _, _ := c.count(); return started == i+1 })
-		}
-		close(gate)
-		all.Wait()
-	})
-}
-
-// TestAsyncInMountSignOut: if the session ends while a request waits for the work, the browser
-// gets no page of the last person. It loads the address again.
+// TestAsyncInMountSignOut: the end of the session ends the work of Mount.
 func TestAsyncInMountSignOut(t *testing.T) {
-	for _, tc := range []struct {
-		name, method, action string
-		header               http.Header
-		status               int
-	}{
-		{"page", http.MethodGet, "", http.Header{"Accept": {"text/html"}}, http.StatusSeeOther},
-		{"JSON", http.MethodGet, "", http.Header{"Accept": {"application/json"}}, http.StatusServiceUnavailable},
-		{"action", http.MethodPost, "say", http.Header{"Accept": {"application/json"}, "Content-Type": {"application/x-www-form-urlencoded"}}, http.StatusServiceUnavailable},
-		{"form with an error", http.MethodPost, "fail", http.Header{"Accept": {"text/html"}, "Content-Type": {"application/x-www-form-urlencoded"}}, http.StatusSeeOther},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			gate := make(chan struct{})
-			c := &reportController{work: gatedWork(gate)}
-			srv, _ := newSlowServer(t, c)
-			p := &browserPage{srv: srv, group: "g1"}
-			request := func() (*http.Response, string) {
-				return p.do(t, tc.method, "/?q=alice", strings.NewReader(url.Values{"lvt-action": {tc.action}}.Encode()), tc.header)
-			}
-			done := make(chan struct{})
-			go func() {
-				defer close(done)
-				res, body := request()
-				if res.StatusCode != tc.status || strings.Contains(body, "report") {
-					t.Errorf("status %d: %s", res.StatusCode, body)
-				}
-				if to := res.Header.Get("Location"); tc.status == http.StatusSeeOther && to != "./?q=alice" {
-					t.Errorf("Location %q", to)
-				}
-			}()
-			eventually(t, "the work did not start", func() bool { started, _, _ := c.count(); return started == 1 })
-			out := http.Header{"Accept": {"application/json"}, "Content-Type": {"application/x-www-form-urlencoded"}}
-			if res, body := p.do(t, http.MethodPost, "/other", strings.NewReader("lvt-action=signOut"), out); res.StatusCode != http.StatusOK {
-				t.Fatalf("the sign-out: status %d: %s", res.StatusCode, body)
-			}
-			close(gate)
-			<-done
-			if res, body := request(); res.StatusCode != http.StatusOK { // no loop
-				t.Errorf("the next request: status %d: %s", res.StatusCode, body)
-			}
-		})
+	srv, _ := newSlowServer(t, &reportController{work: gatedWork(nil)})
+	tb := openTab(t, srv, "/", "g1")
+	wantIn(t, "the first tree", asText(tb.first), "pending")
+	tb.send(t, "signOut", nil)
+	tb.until(t, `"action":"signOut"`)
+	tb.send(t, actionFull, nil)
+	if text := tb.until(t, `"action":"`+actionFull); strings.Contains(text, "pending") {
+		t.Errorf("no work runs, and the page is %s", text)
 	}
-	t.Run("the page of the action", func(t *testing.T) {
-		srv, _ := newSlowServer(t, &reportController{work: gatedWork(nil)})
-		tb := openTab(t, srv, "/", "g1")
-		wantIn(t, "the first tree", asText(tb.first), "pending")
-		tb.send(t, "signOut", nil)
-		tb.until(t, `"action":"signOut"`)
-		tb.send(t, actionFull, nil)
-		if text := tb.until(t, `"action":"`+actionFull); strings.Contains(text, "pending") {
-			t.Errorf("no work runs, and the page is %s", text)
-		}
-	})
 }
 
 // TestAsyncInMountLeaves: work without an end stops when the robot leaves or a time limit of
-// the app ends the request, also for 1,000 pages. A slow page is not cut by the limits of the
-// server.
+// the app ends the request, also for 1,000 pages. As without Async, the error is one of Mount.
 func TestAsyncInMountLeaves(t *testing.T) {
 	endless := func(ctx context.Context, _ int, _ string) (string, error) {
 		<-ctx.Done()
@@ -922,8 +1010,8 @@ func TestAsyncInMountLeaves(t *testing.T) {
 			all.Go(func() {
 				rec := httptest.NewRecorder()
 				h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil).WithContext(ctx))
-				if rec.Body.Len() > 0 {
-					t.Error("a robot that left got an answer")
+				if rec.Code != http.StatusInternalServerError {
+					t.Errorf("status %d", rec.Code)
 				}
 			})
 		}
@@ -936,29 +1024,24 @@ func TestAsyncInMountLeaves(t *testing.T) {
 		}
 		noneLeft(t, before+5) // the loops of the package
 	})
-	t.Run("Shutdown", func(t *testing.T) {
-		for name, r := range map[string]*http.Request{
-			"page":   httptest.NewRequest(http.MethodGet, "/", nil),
-			"action": httptest.NewRequest(http.MethodPost, "/", strings.NewReader(`{"action":"say"}`)),
+	t.Run("a limit in the Context", func(t *testing.T) {
+		for name, tc := range map[string]struct {
+			work   func(context.Context, int, string) (string, error)
+			status int
+		}{
+			"work that obeys it": {endless, http.StatusInternalServerError},
+			"work that ignores it": {func(context.Context, int, string) (string, error) {
+				time.Sleep(100 * time.Millisecond)
+				return "x", nil
+			}, http.StatusOK},
 		} {
-			c := &reportController{work: endless}
-			h := Must(New("slow", WithParseText(slowTemplate))).Handle(c, AsState(&reportState{}))
-			r.Header.Set("Accept", "application/json")
-			r.Header.Set("Content-Type", "application/json")
-			rec, done := httptest.NewRecorder(), make(chan struct{})
-			go func() { defer close(done); h.ServeHTTP(rec, r) }()
-			eventually(t, "the work did not start", func() bool { started, _, _ := c.count(); return started == 1 })
-			if err := h.Shutdown(t.Context()); err != nil {
-				t.Fatal(err)
-			}
-			select {
-			case <-done:
-			case <-time.After(5 * time.Second):
-				t.Fatalf("%s: the request still waits", name)
-			}
-			// The action ran, so an error would make the user do it again.
-			if want := map[string]int{"page": http.StatusServiceUnavailable, "action": http.StatusOK}[name]; rec.Code != want {
-				t.Errorf("%s: status %d, want %d: %s", name, rec.Code, want, rec.Body)
+			h := Must(New("slow", WithParseText(slowTemplate))).Handle(&reportController{work: tc.work}, AsState(&reportState{}))
+			ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+			defer cancel()
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil).WithContext(ctx))
+			if rec.Code != tc.status {
+				t.Errorf("%s: status %d, want %d", name, rec.Code, tc.status)
 			}
 		}
 	})
@@ -973,37 +1056,6 @@ func TestAsyncInMountLeaves(t *testing.T) {
 		}
 		eventually(t, "the work did not end", func() bool { _, ended, _ := c.count(); return ended == 1 })
 	})
-	t.Run("ReadTimeout and WriteTimeout", func(t *testing.T) {
-		c := &reportController{work: func(ctx context.Context, n int, q string) (string, error) {
-			select {
-			case <-time.After(500 * time.Millisecond):
-			case <-ctx.Done():
-			}
-			return "slow report", ctx.Err()
-		}}
-		tmpl := Must(New("slow", WithParseText(slowTemplate)))
-		srv := httptest.NewUnstartedServer(tmpl.Handle(c, AsState(&reportState{})))
-		srv.Config.ReadTimeout, srv.Config.WriteTimeout = 200*time.Millisecond, 200*time.Millisecond
-		srv.Start()
-		defer srv.Close()
-		for range 2 { // the second request uses the same connection
-			_, body := slowGet(t, srv, "/", nil)
-			wantIn(t, "the page", body, "slow report")
-		}
-	})
-	t.Run("the limits come back for the answer", func(t *testing.T) {
-		c := &reportController{work: quick}
-		h := Must(New("slow", WithParseText(slowTemplate))).Handle(c, AsState(&reportState{}))
-		w := &deadlineWriter{ResponseRecorder: httptest.NewRecorder()}
-		ctx := context.WithValue(t.Context(), http.ServerContextKey, &http.Server{WriteTimeout: time.Minute})
-		h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/", nil).WithContext(ctx))
-		if len(w.read) != 1 || !w.read[0].IsZero() {
-			t.Errorf("limits of the read %v, want none", w.read)
-		}
-		if len(w.write) != 2 || !w.write[0].IsZero() || time.Until(w.write[1]).Round(10*time.Second) != time.Minute {
-			t.Errorf("limits of the write %v, want none and then one minute", w.write)
-		}
-	})
 	t.Run("the socket closes", func(t *testing.T) {
 		c := &reportController{work: endless}
 		srv, _ := newSlowServer(t, c)
@@ -1014,15 +1066,17 @@ func TestAsyncInMountLeaves(t *testing.T) {
 	})
 }
 
-type deadlineWriter struct {
-	*httptest.ResponseRecorder
-	read, write []time.Time
-}
-
-func (w *deadlineWriter) SetReadDeadline(at time.Time) error { w.read = append(w.read, at); return nil }
-func (w *deadlineWriter) SetWriteDeadline(at time.Time) error {
-	w.write = append(w.write, at)
-	return nil
+// TestWithReload: the link is right also with a <base>, and never goes to a different server.
+func TestWithReload(t *testing.T) {
+	for _, tc := range []struct{ page, address, want string }{
+		{`<p>x`, "/shop/report?q=a", `href="?q=a&amp;lvt-wait=1"`},
+		{`<head><base href="/"></head><p>x`, "/shop/report?q=a", `href="/./shop/report?q=a&amp;lvt-wait=1"`},
+		{`<head><BASE href="/"></head><p>x`, "//evil.example/", `href="/.//evil.example/?lvt-wait=1"`},
+	} {
+		if page := string(withReload([]byte(tc.page), httptest.NewRequest(http.MethodGet, tc.address, nil))); !strings.Contains(page, tc.want) {
+			t.Errorf("%s of %s has no %s", page, tc.address, tc.want)
+		}
+	}
 }
 
 func TestBeforePage(t *testing.T) {
@@ -1045,11 +1099,12 @@ func TestBeforePage(t *testing.T) {
 	}
 }
 
-func cookieOf(res *http.Response, name string) string {
+// cookieOf gives the last cookie with this name, as a browser keeps it.
+func cookieOf(res *http.Response, name string) (value string) {
 	for _, c := range res.Cookies() {
 		if c.Name == name {
-			return c.Value
+			value = c.Value
 		}
 	}
-	return ""
+	return value
 }

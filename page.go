@@ -24,7 +24,8 @@ type Page struct {
 	behind   bool // the app has data that the browser does not show
 
 	// Only for the page of a WebSocket.
-	working int  // how many Async calls run
+	working int // how many Async calls run, without those of Mount
+	mount   mountWork
 	shown   any  // the state of the last update
 	told    bool // the browser knows that the template has an error, see deliver
 
@@ -38,6 +39,9 @@ type Page struct {
 	fault *atomic.Uint64 // WithInspect only: the first update that the server sent wrong since the last full page, or 0
 	ended chan struct{}  // WithInspect only: closed when the checks of the last update end
 }
+
+// isLoading is .lvt.Pending.
+func (p *Page) isLoading() bool { return p.working > 0 || p.mount.waited }
 
 // NewPage makes the Page of one more browser. All pages of a template share its
 // compiled files.

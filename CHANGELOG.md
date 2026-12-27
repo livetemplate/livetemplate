@@ -103,9 +103,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`Async` works in `Mount` and in `OnConnect`.** The browser shows the page at once, and the slow data comes as an update. Before, core ignored the call and wrote a warning. `Mount` runs for the page load and for the connection, but the work runs one time. A robot, `curl` and a browser without JavaScript get the page with the result. It works after a link, a `Remount` and a tab sync too, and the last `Mount` decides. `docs/references/api-reference.md` has a new part, "Async in Mount".
   - If your `Mount` or `OnConnect` already calls `Async`, this work now runs. Look for the warning "Async() calls in Mount" in your log.
   - If an action loads the same data as `Mount`, the result of `Mount` can come after the result of the action. Compare in `apply`. The new part has the code.
-  - An action over HTTP runs first, and its answer then waits for the work of `Mount`. A redirect does not wait.
-  - An answer with such a page has `Vary: Sec-Fetch-Dest, Cookie, X-Lvt-Page`. Pages without `Async` in `Mount` have the same answer as before.
-  - Without JavaScript, the browser loads the page again with `lvt-wait=1` in its address, and a cookie with this name lives for 30 seconds. Your code does not see this parameter. If your middleware checks the whole query, for example a signed address, it can refuse this address.
+  - Where no result can come later, the work is a part of `Mount`, as the same call directly in `Mount`. This is so for an action over HTTP, the first request of the client without a WebSocket, a robot and a page on plain `http`. An error of the result is then an error of `Mount`.
+  - An answer with such a page has `Vary: Sec-Fetch-Dest, Referer, X-Lvt-Page`. Pages without `Async` in `Mount` have the same answer as before.
+  - Without JavaScript, the browser loads the page again with `lvt-wait=1` in its address. Your code does not see this parameter. If your middleware checks the whole query, for example a signed address, it can refuse this address.
 - **An update can use everything that `html/template` can.** `html/template` now runs each update too. A template with `{{break}}`, `{{continue}}`, or a range over a number, a channel or an iterator sent the full page each time, and now sends only the changes.
 - **A method of the state can have arguments**: `{{$.Class .ID}}`.
 - **The functions of an app work with each source of a page**, also when `New` finds the files itself. `Validate` takes the same options as `New`.

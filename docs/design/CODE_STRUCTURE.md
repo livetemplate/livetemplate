@@ -43,7 +43,7 @@ These files are the package `livetemplate`, which an app imports.
 | `action.go` | The data of an action, `Bind`, and field errors |
 | `bind_coerce.go` | Changes the text of a form to the Go type of a field |
 | `async.go` | `Async`: work in the background that ends in a new update |
-| `mount_work.go` | `Async` in `Mount`: which work runs, and which request waits for it |
+| `mount_work.go` | `Async` in `Mount`: which work runs on a connection, and which request runs it in `Mount` |
 | `stream.go` | `Stream`: events from outside, for as long as a connection is open |
 | `testing.go` | `AssertPureState`, for the tests of an app |
 

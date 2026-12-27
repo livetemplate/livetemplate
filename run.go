@@ -71,15 +71,15 @@ var causes = [...]causeRules{
 	causeAction: {name: "action", guard: true, clears: clearsAll, schema: true, topicCheck: true, reply: true, errorShown: true,
 		publish: true, tabSync: true, async: true, streams: true, unsent: replyUnsent},
 	causeLink: {name: "navigate", mounts: true, clears: clearsAll, schema: true, topicCheck: true, reply: true, errorShown: true,
-		publish: true, tabSync: true, async: true, streams: true, unsent: replyUnsent},
+		publish: true, tabSync: true, streams: true, unsent: replyUnsent},
 	causeUpload: {name: "end of an upload", guard: true, clears: clearsOwn, topicCheck: true, reply: true, errorShown: true,
 		publish: true, tabSync: true, async: true, streams: true, failed: "Upload action failed", unsent: logLine{slog.LevelWarn, "Failed to send tree update after upload"}},
 	causePush: {name: "push", schema: true,
 		streams: true, failed: "Dispatched action failed", unsent: pushUnsent},
 	causeRemount: {name: "Remount", mounts: true, schema: true, topicCheck: true,
-		async: true, streams: true, failed: "Dispatched action failed", unsent: pushUnsent},
+		streams: true, failed: "Dispatched action failed", unsent: pushUnsent},
 	causeSync: {name: "Sync", mounts: true, schema: true, topicCheck: true,
-		async: true, streams: true, failed: "Dispatched action failed", unsent: pushUnsent},
+		streams: true, failed: "Dispatched action failed", unsent: pushUnsent},
 	causeAsync: {name: "Async", errorShown: true,
 		tabSync: true, failed: "Async apply failed", unsent: logLine{slog.LevelWarn, "sendUpdate failed during Async completion"}},
 	causeStream: {name: "Stream",
@@ -175,7 +175,9 @@ func (o *outcome) isNotFound() bool {
 func (p *livePage) run(t *turn) (res outcome) {
 	does := t.rules()
 	if t.cause == causeAsync {
-		t.ofMount = p.tookWork(t.done) // first, so that no fault leaves "Loading" on the page
+		if t.ofMount = p.page.mount.took(t.done); !t.ofMount { // first, so that no fault leaves "Loading" on the page
+			p.page.working--
+		}
 	}
 	if t.cause == causeAction && t.msg.Dialog && !HasActionMethod(p.h.config.Controller, p.state, t.msg.Action) {
 		t.tr = nil // the page stays as it is, so there is no update to record
@@ -210,6 +212,7 @@ func (p *livePage) runMethod(t *turn, res *outcome) {
 	if t.rules().tabSync && !t.ofMount { // else two tabs could make each other run Mount again forever
 		ts = p.h.beginTabSync(p)
 	}
+	shown := p.state
 	if t.cause == causeSync {
 		if !p.h.syncFromStore(p.connState, t.fields...) {
 			res.silent = true
@@ -244,7 +247,7 @@ func (p *livePage) runMethod(t *turn, res *outcome) {
 	}
 	res.resets, res.redirected, res.renew = ctx.fieldResets().take(), ctx.shared.redirected, ctx.shared.renew
 	if err == nil { // after an error, nothing that the method asked for happens
-		p.takeWork(t, ctx, res)
+		p.takeWork(t, ctx, res, shown)
 	}
 	ctx.shared.ended.Store(true)
 }
@@ -367,8 +370,16 @@ func (p *livePage) fail(t *turn, res *outcome) {
 	default:
 		t.tr.result("r5", "The method returned an error.")
 	}
-	if waited := does.mounts && p.endWork(); does.errorShown || waited {
-		errs := errorsOnPage(res.err, t.attrs()...)
+	if waited := does.mounts && p.page.mount.end(); does.errorShown || waited {
+		err := res.err
+		var missing *DispatchError
+		if m := findFieldErrorMap(err); len(m) > 0 {
+			err = m
+		} else if errors.As(err, &missing) { // of DispatchWithState, and its text names a type
+			slog.Warn("DispatchWithState found no method", t.attrs(slog.Any("error", err))...)
+			err = errNoAction
+		}
+		errs := actionErrors(err)
 		for field, text := range t.errs {
 			if _, ok := errs[field]; !ok {
 				errs[field] = text
@@ -378,18 +389,6 @@ func (p *livePage) fail(t *turn, res *outcome) {
 	} else {
 		res.silent = true
 	}
-}
-
-// errorsOnPage gives the error of a method as the page shows it, by field.
-func errorsOnPage(err error, attrs ...any) map[string]string {
-	var missing *DispatchError
-	if m := findFieldErrorMap(err); len(m) > 0 {
-		err = m
-	} else if errors.As(err, &missing) { // of DispatchWithState, and its text names a type
-		slog.Warn("DispatchWithState found no method", append(attrs, slog.Any("error", err))...)
-		err = errNoAction
-	}
-	return actionErrors(err)
 }
 
 // noAction is for an action without a method. The page did not choose some names. For
@@ -421,8 +420,9 @@ func (h *liveHandler) isUploadComplete(action string) bool {
 	return isUpload && isComplete && declared
 }
 
-// takeWork publishes, and keeps the work of the method for start.
-func (p *livePage) takeWork(t *turn, ctx *Context, res *outcome) {
+// takeWork publishes, and keeps the work of the method for start. before is the state before
+// the turn.
+func (p *livePage) takeWork(t *turn, ctx *Context, res *outcome, before any) {
 	does := t.rules()
 	if pubs := ctx.pendingTopicPublishes(); len(pubs) == 0 {
 		// Nothing to do.
@@ -442,7 +442,7 @@ func (p *livePage) takeWork(t *turn, ctx *Context, res *outcome) {
 		return
 	}
 	if does.mounts {
-		p.mountWork.mounted(ops, t.msg.N, t.cause == causeLink)
+		p.page.mount.mounted(ops, t.msg.N, t.cause == causeLink, before, p.state)
 	} else if does.async {
 		res.async = ops
 	} else if len(ops) > 0 {
@@ -460,7 +460,7 @@ func (p *livePage) message(t *turn, res *outcome) ([]byte, send.Cause, error) {
 		p.conn.Behind.Store(false)
 		p.page.forget()
 	}
-	p.page.pending = p.isLoading() || len(res.async) > 0
+	p.page.pending = p.page.isLoading() || len(res.async) > 0
 	cause := send.Cause{Reply: res.reply, Answers: t.msg.N, Reset: res.resets, Order: res.order}
 	if res.reply != nil && res.reply.NoMethod { // over HTTP, a render would remove the errors of the page
 		msg, err := p.page.encode(changes{tree: &treeNode{}}, cause, nil)

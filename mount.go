@@ -305,6 +305,7 @@ type connState struct {
 	uploadDir    string                   // Folder for the uploads of this connection, if UploadConfig.Dir is empty
 	connectKind  ConnectKind              // How the WebSocket connected (new connect or reconnect); zero on HTTP requests. A navigate re-mount reports it.
 	pageName     string                   // The pageID of the page. The tabs with the same one follow each other.
+	isFull       bool                     // Only over HTTP, see fullMark.
 	ownTab       string                   // The token of the page whose request this is, if its WebSocket is on a different server.
 	userID       string                   // Only with ownTab.
 	known        knownFields              // What this tab knows about its stored fields.
@@ -315,8 +316,13 @@ type connState struct {
 	streams      map[string]runningStream // Stream calls by key; touched only on the event loop.
 	asyncs       context.Context          // Ends when EndSession stops the Async calls that run. nil before the first one.
 	stopAsyncs   context.CancelFunc
-	mountWork    mountWork
-	connectWork  workGroup // of OnConnect
+}
+
+func (c *connState) nameInPage() string {
+	if c.isFull {
+		return c.pageName + fullMark
+	}
+	return c.pageName
 }
 
 func (c *connState) setError(field, message string) {
@@ -523,6 +529,15 @@ func setFlashCookie(w http.ResponseWriter, vals url.Values) {
 		HttpOnly: true,
 		SameSite: http.SameSiteLaxMode,
 		MaxAge:   10,
+	})
+}
+
+func clearFlashCookie(w http.ResponseWriter) {
+	http.SetCookie(w, &http.Cookie{
+		Name:   flashCookieName,
+		Value:  "",
+		Path:   "/",
+		MaxAge: -1,
 	})
 }
 
@@ -814,10 +829,7 @@ type pageRequest struct {
 	opened          time.Time
 	saves           uint64 // of this session on this server, before open read the store
 	start           any    // the state before Mount
-
-	work   []asyncContinuation // of Mount
-	failed error               // of the work
-	isOver bool                // the session ended while the work ran
+	isLoading       bool   // the browser gets the page without the work of Mount, see connectsLater
 }
 
 // open loads the stored fields and runs Mount. It returns false if it wrote the answer.
@@ -917,8 +929,7 @@ func (q *pageRequest) open() bool {
 		// A fresh page load renders without the messages an earlier response
 		// parked, so they must not reach its WebSocket connect either. Without a WebSocket, the
 		// client asks for the page that it already shows, so it needs them.
-		if browser := (browserKey{groupID, q.userID}); wantsJSON(r) && q.token.name != "" ||
-			wantsResult(r) { // the browser threw the page with the flash away
+		if browser := (browserKey{groupID, q.userID}); wantsJSON(r) && q.token.name != "" {
 			h.takePendingMessages(browser, connSt)
 		} else {
 			h.pendingMessages.Delete(browser)
@@ -933,22 +944,20 @@ func (q *pageRequest) open() bool {
 					connSt.setFlash(key, values[0], 0)
 				}
 			}
-			if !wantsResult(r) { // else no second request of this page comes
-				h.parkPendingFlash(browserKey{groupID, q.userID}, flashValues)
-			}
+			h.parkPendingFlash(browserKey{groupID, q.userID}, flashValues)
 		}
-		// Clear cookie immediately (one-time read)
-		http.SetCookie(w, &http.Cookie{
-			Name:   flashCookieName,
-			Value:  "",
-			Path:   "/",
-			MaxAge: -1,
-		})
+		clearFlashCookie(w) // Clear cookie immediately (one-time read)
 	}
 
 	if isNewSession || !isAssetRequest {
 		end := lifecycleCtx.shared.canEnd(h, endsInMount)
 		newState, err := callMount(h.config.Controller, typedState, lifecycleCtx)
+		if err == nil && len(lifecycleCtx.pendingAsync) > 0 && !lifecycleCtx.didRedirect() {
+			if q.isLoading = isPageLoad && connectsLater(r); !q.isLoading {
+				newState, err = lifecycleCtx.finishWork(newState)
+				connSt.isFull = true
+			}
+		}
 		h.startOver(connSt, typedState, end.take(true))
 		if err != nil {
 			notFound := isPageLoad && errors.Is(err, ErrNotFound)
@@ -990,9 +999,6 @@ func (q *pageRequest) open() bool {
 		// GET/POST (excludeConn nil: the HTTP responder is not a WS subscriber).
 		h.processTopicPublishes(nil, lifecycleCtx.pendingTopicPublishes())
 
-		if !isAssetRequest {
-			q.work = lifecycleCtx.pendingAsyncOps()
-		}
 		// Mount redirected: the response is written, so nothing renders.
 		if lifecycleCtx.didRedirect() {
 			return false
@@ -1067,20 +1073,6 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request, token p
 
 	// Handle GET request
 	if r.Method == http.MethodGet {
-		isLoading := len(q.work) > 0 && connectsLater(r)
-		if len(q.work) > 0 && !wantsJSON(r) {
-			w.Header().Add("Vary", "Sec-Fetch-Dest, Cookie, "+pageHeader)
-		}
-		if !isLoading && !q.waitForWork(asked) {
-			if h.isShutdown.Load() {
-				http.Error(w, "Service is shutting down", http.StatusServiceUnavailable)
-			}
-			return
-		}
-		if q.isOver {
-			q.answerOver()
-			return
-		}
 		if wantsJSON(r) {
 			// JS client in HTTP mode: return initial tree as JSON
 			tr := newTrace(h.config.Template, "http", "First tree").onSession(groupID, r.URL.Path)
@@ -1100,17 +1092,11 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request, token p
 
 		// Browser: return initial HTML page
 		var loading *http.Request
-		if isLoading {
+		if q.isLoading {
 			loading = r
+			setFlashCookie(w, q.connSt.getFlashValues()) // a browser without JavaScript shows only the next page
 		}
-		status := http.StatusOK
-		if errors.Is(q.failed, ErrNotFound) {
-			h.notFound(w, r)
-			return
-		} else if q.failed != nil {
-			status = http.StatusInternalServerError // so that no cache and no search engine keeps the page
-		}
-		writePage(w, status, h.config.Template, q.connSt.state, q.connSt.getMessages(), nil, q.connSt.pageName, loading)
+		writePage(w, http.StatusOK, h.config.Template, q.connSt.state, q.connSt.getMessages(), nil, q.connSt.nameInPage(), loading)
 		return
 	}
 
@@ -1512,7 +1498,7 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request, token p
 	if number != 0 { // the browser has a WebSocket, but not here
 		q.connSt.ownTab, q.connSt.userID = token.String(), userID
 	}
-	h.answerAction(q, &p, newTurn("http", 0)) // a request has only one answer, so the browser needs no number
+	h.answerAction(&p, newTurn("http", 0), token, q.start) // a request has only one answer, so the browser needs no number
 	if stranger != nil {
 		stranger.Behind.Store(true)
 	}
@@ -1536,7 +1522,7 @@ func fileErrors(refused error, ended []FieldError) map[string]string {
 
 // answerAction runs the action of an HTTP request, and answers with the changes. A
 // browser without JavaScript gets a page.
-func (h *liveHandler) answerAction(q *pageRequest, p *livePage, t *turn) {
+func (h *liveHandler) answerAction(p *livePage, t *turn, token pageToken, start any) {
 	defer h.closeTabs(t, p.groupID, p.conn)
 	before := p.state
 	if p.ownTab != "" { // the browser shows the page of a WebSocket, so it needs the full one
@@ -1545,9 +1531,9 @@ func (h *liveHandler) answerAction(q *pageRequest, p *livePage, t *turn) {
 	}
 	res := p.run(t)
 	if p.ownTab != "" && res.redirected == 0 { // the page can have a new WebSocket now
-		h.leaveForm(q.token, &leftForm{
+		h.leaveForm(token, &leftForm{
 			owner: browserKey{p.groupID, p.userID}, login: loginOf(p.request), page: p.pageName, connSt: p.connState, uploads: p.uploads,
-		}, fieldsOf(q.start), fieldsOf(before))
+		}, fieldsOf(start), fieldsOf(before))
 	}
 	if p.waited != nil {
 		p.waited.waits(false)
@@ -1557,24 +1543,13 @@ func (h *liveHandler) answerAction(q *pageRequest, p *livePage, t *turn) {
 	if isRefused {
 		removeKeptUploads(p.uploads, false)
 	}
-	isForm := h.config.ProgressiveEnhancement && !wantsJSON(p.request)
 	switch {
 	case isRefused && errors.Is(res.err, ErrNotFound):
 		h.notFound(p.w, p.request)
-		return
 	case res.redirected != 0:
 		// The redirect is the answer. A browser throws its body away, so it must not get an
 		// update.
-		return
-	case isForm && !p.hasErrors(), res.reply.NoMethod, t.end != nil && t.end.mark != 0:
-		// The answer shows no page, or the action ended the session for which Mount asked.
-	default: // if the server stops, the action has its answer without the work of Mount
-		q.waitForWork(p.browser)
-	}
-	switch {
-	case q.isOver:
-		q.answerOver()
-	case isForm:
+	case h.config.ProgressiveEnhancement && !wantsJSON(p.request):
 		h.answerForm(p, isPanic(res.err) && !isRefused)
 	default:
 		h.answerUpdate(p, t, &res)
@@ -1591,16 +1566,14 @@ func (h *liveHandler) answerForm(p *livePage, panicked bool) {
 			status = http.StatusInternalServerError
 		}
 		// A form can have a different address than the page whose fields it used.
-		if !writePage(p.w, status, h.config.Template, p.state, messages, p.uploads, p.pageName, nil) {
+		if !writePage(p.w, status, h.config.Template, p.state, messages, p.uploads, p.nameInPage(), nil) {
 			return
 		}
 		// The browser now shows this page, and not the last update.
 		h.dropHTTPPage(p.groupID)
 		// Flash messages are preserved so they show in the re-rendered page,
 		// and every message is kept for the page's WebSocket connect.
-		if !wantsResult(p.request) {
-			h.parkPendingMessages(browserKey{p.groupID, p.userID}, messages)
-		}
+		h.parkPendingMessages(browserKey{p.groupID, p.userID}, messages)
 		return
 	}
 
@@ -1610,8 +1583,13 @@ func (h *liveHandler) answerForm(p *livePage, panicked bool) {
 	// redirect the non-JS client to the wrong location. The browser resolves the
 	// relative reference against its own un-stripped URL. This assumes a
 	// trailing-slash mount; see relativeSelfReference for the exact-match caveat.
+	redirectURL := relativeSelfReference(p.request)
+	if encoded := p.request.URL.Query().Encode(); encoded != "" {
+		redirectURL += "?" + encoded
+	}
+
 	setFlashCookie(p.w, p.getFlashValues())
-	writeRelativeRedirect(p.w, p.request, sameAddress(p.request), http.StatusSeeOther)
+	writeRelativeRedirect(p.w, p.request, redirectURL, http.StatusSeeOther)
 }
 
 // answerUpdate answers the client with the changes.
@@ -1762,8 +1740,11 @@ func writePage(w http.ResponseWriter, status int, tmpl *Template, state any, mes
 		return false
 	}
 	page := buf.Bytes()
-	if loading != nil && !isFetchedPage(loading) {
-		page = withReload(w, page, loading)
+	if loading != nil {
+		w.Header().Add("Vary", "Sec-Fetch-Dest, Referer, "+pageHeader)
+		if !isFetchedPage(loading) {
+			page = withReload(page, loading)
+		}
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(status)
@@ -2575,7 +2556,7 @@ func (h *liveHandler) sendPage(conn *session.Connection, rule string, state inte
 	tr.kind(rule)
 	defer tr.finish()
 	cause := send.Cause{Uploads: !page.behind}
-	page.pending = page.working > 0
+	page.pending = page.isLoading()
 	msg, err := page.update(state, messages, cause, tr)
 	if err == nil {
 		page.shown = state
