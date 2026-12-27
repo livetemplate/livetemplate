@@ -14,9 +14,10 @@ import (
 
 // openedWorld is one session on one or two servers with one store.
 type openedWorld struct {
-	servers []*httptest.Server
-	next    int
-	cookie  string
+	servers  []*httptest.Server
+	next     int
+	cookie   string
+	released bool // the client: it does not name its page
 }
 
 // openedWorlds runs a test with one server for each store, and with two servers that the
@@ -34,6 +35,14 @@ func openedWorlds(t *testing.T, test func(t *testing.T, w *openedWorld)) {
 			own := &process{name: name} // as in a process of its own
 			own.add(h)
 			w.servers = append(w.servers, srv)
+		}
+		test(t, w)
+	})
+	t.Run("two values for one Redis in one process", func(t *testing.T) {
+		mr := miniredis.RunT(t)
+		w := &openedWorld{}
+		for range 2 {
+			w.servers = append(w.servers, storedServer(t, redisStoreWith(t, redis.NewClient(&redis.Options{Addr: mr.Addr()}))))
 		}
 		test(t, w)
 	})
@@ -64,7 +73,11 @@ func (w *openedWorld) open(t *testing.T, path string) *tab {
 	t.Helper()
 	p := w.visit(t, path)
 	p.srv = w.server()
+	if w.released {
+		p.token = ""
+	}
 	tb := p.connect(t, path)
+	tb.page = p
 	w.settle()
 	return tb
 }
@@ -130,6 +143,55 @@ func TestOpenedPages(t *testing.T) {
 			wantPage(t, w.visit(t, "/edit").text, savedPage)
 		})
 	})
+	for _, client := range []string{"new", "released"} {
+		t.Run("a break, and then a visit, with the "+client+" client", func(t *testing.T) {
+			openedWorlds(t, func(t *testing.T, w *openedWorld) {
+				if client == "released" {
+					w.servers = w.servers[:1] // its connection has no name of the tab
+				}
+				tb := draft(t, w)
+				for _, seen := range []bool{true, false} { // does the server see the break first?
+					next := *tb.page
+					next.srv = w.server()
+					if client == "released" {
+						next.token = ""
+					}
+					if seen {
+						_ = tb.ws.Close()
+						<-tb.closed
+						w.settle()
+					} else if client == "released" {
+						break
+					}
+					again := next.connect(t, "/edit")
+					again.page = &next
+					w.settle()
+					w.visit(t, "/list")
+					wantPage(t, w.visit(t, "/edit").text, savedPage) // again is open
+					tb = again
+				}
+				w.visit(t, "/list")
+				w.leave(tb)
+				wantPage(t, w.visit(t, "/edit").text, freshPage)
+			})
+		})
+		t.Run("a visit during a break, with the "+client+" client", func(t *testing.T) {
+			openedWorlds(t, func(t *testing.T, w *openedWorld) {
+				w.released = client == "released"
+				for i, last := range []string{"/edit", "/edit", "/list", "/list"} {
+					tb := draft(t, w)
+					w.visit(t, last)
+					_ = tb.ws.Close() // the user goes from this tab to the list
+					<-tb.closed
+					w.settle()
+					w.next += i // so each server loads the list one time
+					w.visit(t, "/list")
+					w.settle()
+					wantPage(t, w.visit(t, "/edit").text, freshPage)
+				}
+			})
+		})
+	}
 	t.Run("a different person at this browser", func(t *testing.T) {
 		openedWorlds(t, func(t *testing.T, w *openedWorld) {
 			w.cookie = "login=ann; theme=dark"
@@ -178,7 +240,7 @@ func TestOpenedPages_Crash(t *testing.T) {
 		w.visit(t, "/edit").post(t, "/edit", "setNote", "note", "draft")
 		h.changeOpened(t.Context(), "g1", nil, func(now *openedRecord) bool {
 			login := loginHashes("g1", httptest.NewRequest(http.MethodGet, "/", nil))
-			now.Tabs = map[string]map[string]tabInfo{pageID("test", "", "/edit"): {"crashed": {At: time.Now().Add(-age).Unix(), Logins: [][]string{login}}}}
+			now.Tabs = map[string]map[string]tabInfo{pageID("test", "", "/edit"): {"crashed": {At: time.Now().Add(-age).Unix(), Open: []shownTab{{Login: login}}}}}
 			return true
 		})
 		w.visit(t, "/list")

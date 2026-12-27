@@ -27,9 +27,9 @@ import (
 )
 
 type storedState struct {
-	Saved int            `lvt:"persist"`
-	Note  string         `json:"note" lvt:"persist"`
-	Tags  map[string]int `lvt:"persist"`
+	Saved int            `lvt:"persist,sync"`
+	Note  string         `json:"note" lvt:"persist,sync"`
+	Tags  map[string]int `lvt:"persist,sync"`
 	Text  string
 }
 
@@ -283,12 +283,15 @@ func TestM5OldValueOfAnotherTab(t *testing.T) {
 		srv := storedServer(t, store)
 		a, b := openTab(t, srv, "/", "g1"), openTab(t, srv, "/", "g1")
 		a.do(t, "save", "n", 1)
+		b.next(t, "the sync")
 		b.do(t, "setText", "text", "x")
 		wantPage(t, openPage(t, srv.URL), "saved-1 note- tags-0 text-")
 		b.do(t, "setNote", "note", "b")
+		a.next(t, "the sync")
 		wantPage(t, openPage(t, srv.URL), "saved-1 note-b tags-0 text-")
 		// The value now has a field that is older in tab B, and tab B saves two times.
 		b.do(t, "setNote", "note", "bb")
+		a.next(t, "the sync")
 		wantPage(t, openPage(t, srv.URL), "saved-1 note-bb tags-0 text-")
 		a.do(t, "tag", "", nil)
 		wantPage(t, openPage(t, srv.URL), "saved-1 note-bb tags-1 text-")
@@ -333,6 +336,7 @@ func TestStoredFields_FormOfAMap(t *testing.T) {
 
 		b := openTab(t, srv, "/", "g1")
 		sendForm(t, srv.URL, "setTags", "tags", "b,a,c")
+		b.next(t, "the sync")
 		b.do(t, "setNote", "note", "x")
 		wantPage(t, openPage(t, srv.URL), "saved-10 note-x tags-3 text-")
 		b.do(t, "setNote", "note", "y")
@@ -588,7 +592,7 @@ func TestStoredFields_OtherAddress(t *testing.T) {
 		request(t, http.MethodPost, srv.URL+"/page/save", "text/html", url.Values{"lvt-action": {"save"}, "n": {"2"}})
 		wantPage(t, openPage(t, srv.URL+"/page"), "saved-2 note-live tags-0 text-")
 
-		wantPage(t, openPage(t, srv.URL+"/favicon.ico"), "saved-2 note-live tags-0 text-")
+		wantIn(t, "a file", request(t, http.MethodGet, srv.URL+"/favicon.ico", "image/*", nil), "saved-2 note-live tags-0 text-")
 		openPage(t, srv.URL+"/next")
 		openTab(t, srv, "/live", "g1").do(t, "setNote", "note", "next")
 		wantPage(t, openPage(t, srv.URL+"/next"), "saved-10 note-next tags-0 text-")
@@ -600,12 +604,22 @@ func TestStoredFields_OtherAddress(t *testing.T) {
 func TestStoredFields_Asset(t *testing.T) {
 	store := NewMemorySessionStore()
 	srv := storedServer(t, store)
-	if p := loadPageOf(t, srv, "/favicon.ico", "g1"); p.token != "" {
-		t.Errorf("the file has the name %q", p.token)
+	if html := request(t, http.MethodGet, srv.URL+"/favicon.ico", "image/*,*/*;q=0.8", nil); nameInHTML(html) != "" {
+		t.Errorf("the file has a name: %s", html)
 	}
 	if len(store.sessions) != 0 {
 		t.Errorf("the store has %v", store.sessions)
 	}
+
+	// A page can have such an address too.
+	loadPageOf(t, srv, "/files/a.txt", "g1").connect(t, "/files/a.txt").do(t, "setNote", "note", "of a.txt")
+	b := loadPageOf(t, srv, "/files/b.js", "g1")
+	if b.token == "" {
+		t.Error("the page has no name")
+	}
+	b.connect(t, "/files/b.js").do(t, "setNote", "note", "of b.js")
+	wantIn(t, "a.txt", loadPageOf(t, srv, "/files/a.txt", "g1").text, "note-of a.txt")
+	wantIn(t, "a form of b.js", b.post(t, "/files/b.js", "setText", "text", "x"), "of b.js")
 }
 
 // Two handlers with one store and one session have their own fields on the same path.

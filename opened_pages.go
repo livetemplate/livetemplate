@@ -23,7 +23,8 @@ import (
 // open tab stays, because its next click and its reload need it.
 //
 // Two servers can share a store, so the store has one more record for each session: the
-// page that was loaded last, and the pages with an open tab on each server.
+// page that was loaded last, and the pages with an open tab on each server. The handlers of one
+// process with one store value are one server here, see liveHandler.tabsName.
 
 // openedRecord is the data of this record.
 type openedRecord struct {
@@ -33,8 +34,15 @@ type openedRecord struct {
 
 // tabInfo is about the open tabs of one page on one server.
 type tabInfo struct {
-	At     int64      `json:"at"`     // Unix time of the last write
-	Logins [][]string `json:"logins"` // one for each tab, see loginHashes
+	At   int64      `json:"at"` // Unix time of the last write
+	Open []shownTab `json:"open"`
+}
+
+type shownTab struct {
+	ID    string   `json:"id,omitempty"` // PageID of its connection
+	Login []string `json:"login"`        // see loginHashes
+	// Broken is true from a break of the network until the tab connects again.
+	Broken bool `json:"broken,omitempty"`
 }
 
 const (
@@ -45,7 +53,9 @@ const (
 	// hourly cleanup writes the open ones again.
 	maxTabAge = 3 * time.Hour
 
-	// brokenTabTime is how long a tab counts as open after its network broke.
+	// brokenTabTime is how long a tab counts as open after its network broke. A load of a
+	// different page ends it, because the user can leave a page without a network, and no
+	// message tells it.
 	brokenTabTime = 30 * time.Second
 
 	maxOpenedTime = 5 * time.Second
@@ -113,12 +123,13 @@ func (o *pageOpening) keeps(page string, r *http.Request) bool {
 // the next page load finds it.
 func (o *pageOpening) done(ctx context.Context, page string) (wait func()) {
 	<-o.read
-	if o.err != nil || o.now.Last == page {
+	o.h.forgetBroken(o.groupID, page)
+	if o.err != nil || o.now.Last == page && !dropBroken(&openedRecord{Tabs: maps.Clone(o.now.Tabs)}, page) {
 		return func() {}
 	}
 	write := func() {
 		o.h.changeOpened(ctx, o.groupID, o, func(now *openedRecord) bool {
-			changes := now.Last != page
+			changes := dropBroken(now, page) || now.Last != page
 			now.Last = page
 			return changes
 		})
@@ -130,6 +141,38 @@ func (o *pageOpening) done(ctx context.Context, page string) (wait func()) {
 	var all sync.WaitGroup
 	all.Go(write)
 	return all.Wait
+}
+
+// dropBroken removes the broken tabs of all pages but this one.
+func dropBroken(now *openedRecord, page string) (changes bool) {
+	isBroken := func(tab shownTab) bool { return tab.Broken }
+	for name, servers := range now.Tabs {
+		for server, tabs := range servers {
+			if name == page || !slices.ContainsFunc(tabs.Open, isBroken) {
+				continue
+			}
+			tabs.Open = slices.DeleteFunc(slices.Clone(tabs.Open), isBroken)
+			servers = maps.Clone(servers)
+			servers[server] = tabs
+			now.Tabs[name], changes = servers, true
+		}
+	}
+	return changes
+}
+
+// forgetBroken does the same with the tabs of this server.
+func (h *liveHandler) forgetBroken(groupID, page string) {
+	for _, other := range h.process.all() {
+		if other != h && !sameStore(h, other) {
+			continue
+		}
+		other.brokenTabs.Range(func(broken, _ any) bool {
+			if c := broken.(*session.Connection); c.GroupID == groupID && c.PageName != page {
+				other.brokenTabs.Delete(c)
+			}
+			return true
+		})
+	}
 }
 
 // changeOpened changes the record with do, which returns false if there is nothing to write.
@@ -168,14 +211,19 @@ func (h *liveHandler) changeOpened(ctx context.Context, groupID string, from *pa
 // isOpenTab says if a tab with the login of r shows the page. others are the tabs on each server.
 func (h *liveHandler) isOpenTab(groupID, page string, r *http.Request, others map[string]tabInfo) bool {
 	login := loginHashes(groupID, r)
-	covers := func(tab []string) bool {
-		return !slices.ContainsFunc(tab, func(cookie string) bool { return !slices.Contains(login, cookie) })
+	covers := func(tab shownTab) bool {
+		return !slices.ContainsFunc(tab.Login, func(cookie string) bool { return !slices.Contains(login, cookie) })
 	}
-	if slices.ContainsFunc(h.localTabs(groupID, page), covers) {
+	// Only the record knows if a different server loaded a different page after a break.
+	inRecord := func(tab shownTab) bool { return tab.Broken && h.sharesStore() }
+	if slices.ContainsFunc(slices.DeleteFunc(h.localTabs(groupID, page), inRecord), covers) {
 		return true
 	}
 	for server, tabs := range others {
-		if server != h.process.name && time.Since(time.Unix(tabs.At, 0)) < maxTabAge && slices.ContainsFunc(tabs.Logins, covers) {
+		if server == h.tabsName {
+			tabs.Open = slices.DeleteFunc(slices.Clone(tabs.Open), func(tab shownTab) bool { return !tab.Broken })
+		}
+		if time.Since(time.Unix(tabs.At, 0)) < maxTabAge && slices.ContainsFunc(tabs.Open, covers) {
 			return true
 		}
 	}
@@ -193,30 +241,51 @@ func loginHashes(groupID string, r *http.Request) []string {
 	return hashes
 }
 
-// localTabs gives the logins of the tabs that show the page on this server.
-func (h *liveHandler) localTabs(groupID, page string) (logins [][]string) {
-	add := func(c *session.Connection) {
-		if c.PageName == page && c.Request != nil && len(logins) < maxTabsOfPage {
-			logins = append(logins, loginHashes(groupID, c.Request))
+// localTabs gives the tabs that show the page on this server.
+func (h *liveHandler) localTabs(groupID, page string) (open []shownTab) {
+	h.eachTab(groupID, page, func(_ *liveHandler, c *session.Connection, broken bool) {
+		if len(open) < maxTabsOfPage {
+			open = append(open, shownTab{c.PageID, loginHashes(groupID, c.Request), broken})
 		}
-	}
+	})
+	return open
+}
+
+// eachTab calls f for each tab that shows the page on this server, also if its network broke.
+func (h *liveHandler) eachTab(groupID, page string, f func(of *liveHandler, c *session.Connection, broken bool)) {
 	for _, other := range h.process.all() {
 		if other != h && !sameStore(h, other) {
 			continue
 		}
 		for _, c := range other.registry.GetByGroup(groupID) {
-			if !c.HasLeft() {
-				add(c)
+			if c.PageName == page && c.Request != nil && !c.HasLeft() && !c.Replaced.Load() {
+				f(other, c, false)
 			}
 		}
 		other.brokenTabs.Range(func(broken, _ any) bool {
-			if c := broken.(*session.Connection); c.GroupID == groupID {
-				add(c)
+			if c := broken.(*session.Connection); c.GroupID == groupID && c.PageName == page && c.Request != nil {
+				f(other, c, true)
 			}
 			return true
 		})
 	}
-	return logins
+}
+
+// tabOpened is called when a tab opened its WebSocket. The server can see the break of the last
+// one of this tab much later. It counts no more, else the page is open after the user left it.
+func (h *liveHandler) tabOpened(conn *session.Connection) {
+	if h.persistable == nil {
+		return
+	}
+	h.eachTab(conn.GroupID, conn.PageName, func(of *liveHandler, c *session.Connection, _ bool) {
+		if c != conn && c.PageID != "" && c.PageID == conn.PageID {
+			c.Replaced.Store(true)
+			of.brokenTabs.Delete(c)
+		}
+	})
+	if h.sharesStore() {
+		go h.tabChanged(conn.GroupID, conn.PageName, conn.PageID)
+	}
 }
 
 // maxTabsOfPage limits the record of a session with many users.
@@ -226,27 +295,37 @@ func sameStore(a, b *liveHandler) bool {
 	return isSame(a.config.SessionStore, b.config.SessionStore)
 }
 
-// tabChanged is called after a tab opened or left. It tells the other servers.
-func (h *liveHandler) tabChanged(groupID, page string) {
+// tabChanged is called after a tab opened or left. It tells the other servers. opened is the
+// PageID of a tab that opened here, so a different server has it no more.
+func (h *liveHandler) tabChanged(groupID, page, opened string) {
 	if h.persistable == nil || !h.sharesStore() {
 		return
 	}
 	h.changeOpened(context.Background(), groupID, nil, func(now *openedRecord) bool {
-		old, had := now.Tabs[page][h.process.name]
-		logins := h.localTabs(groupID, page)
-		if len(logins) == 0 && !had || had && time.Since(time.Unix(old.At, 0)) < maxTabAge/4 && slices.EqualFunc(old.Logins, logins, slices.Equal) {
+		old, had := now.Tabs[page][h.tabsName]
+		open := h.localTabs(groupID, page)
+		isSameTab := func(a, b shownTab) bool {
+			return a.ID == b.ID && a.Broken == b.Broken && slices.Equal(a.Login, b.Login)
+		}
+		isMoved := func(tab shownTab) bool { return opened != "" && tab.ID == opened }
+		moved := false
+		for server, tabs := range now.Tabs[page] {
+			moved = moved || server != h.tabsName && slices.ContainsFunc(tabs.Open, isMoved)
+		}
+		if !moved && (len(open) == 0 && !had || had && time.Since(time.Unix(old.At, 0)) < maxTabAge/4 && slices.EqualFunc(old.Open, open, isSameTab)) {
 			return false
 		}
 		if now.Tabs == nil {
 			now.Tabs = map[string]map[string]tabInfo{}
 		}
-		servers := maps.Clone(now.Tabs[page])
-		if servers == nil {
-			servers = map[string]tabInfo{}
+		servers := map[string]tabInfo{}
+		for server, tabs := range now.Tabs[page] {
+			tabs.Open = slices.DeleteFunc(slices.Clone(tabs.Open), isMoved)
+			servers[server] = tabs
 		}
-		servers[h.process.name] = tabInfo{At: time.Now().Unix(), Logins: logins}
-		if len(logins) == 0 {
-			delete(servers, h.process.name)
+		servers[h.tabsName] = tabInfo{At: time.Now().Unix(), Open: open}
+		if len(open) == 0 {
+			delete(servers, h.tabsName)
 		}
 		now.Tabs[page] = servers
 		for name, servers := range now.Tabs {
@@ -265,16 +344,19 @@ func (h *liveHandler) tabLeft(conn *session.Connection, broke bool) {
 	if h.persistable == nil {
 		return
 	}
-	if !broke || conn.ClosedByApp.Load() || h.isShutdown.Load() {
+	if !broke || conn.Replaced.Load() || conn.ClosedByApp.Load() || h.isShutdown.Load() {
 		if h.sharesStore() {
-			go h.tabChanged(conn.GroupID, conn.PageName)
+			go h.tabChanged(conn.GroupID, conn.PageName, "")
 		}
 		return
 	}
 	h.brokenTabs.Store(conn, nil)
+	if h.sharesStore() {
+		go h.tabChanged(conn.GroupID, conn.PageName, "")
+	}
 	time.AfterFunc(brokenTabTime, func() {
 		h.brokenTabs.Delete(conn)
-		h.tabChanged(conn.GroupID, conn.PageName)
+		h.tabChanged(conn.GroupID, conn.PageName, "")
 	})
 }
 
@@ -288,7 +370,7 @@ func (h *liveHandler) refreshTabs() {
 		pages[[2]string{c.GroupID, c.PageName}] = true
 	}
 	for page := range pages {
-		h.tabChanged(page[0], page[1])
+		h.tabChanged(page[0], page[1], "")
 	}
 }
 

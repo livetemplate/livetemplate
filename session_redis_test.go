@@ -45,7 +45,10 @@ func (h *callHook) call(cmds []redis.Cmder, send func() error) error {
 		return send() // a new connection, or the worker that sets the TTL after a read
 	}
 	h.calls.Add(1)
-	if after := h.afterRead; after != nil && (cmds[0].Name() == "hmget" || cmds[0].Name() == "hgetall") {
+	// A tab writes the record of the open tabs in the background, so this is no call of a test.
+	ofTabs := strings.Contains(fmt.Sprint(cmds[0].Args()...), openedSessions)
+	if name := cmds[0].Name(); !ofTabs && h.afterRead != nil && (name == "hmget" || name == "hgetall") {
+		after := h.afterRead
 		h.afterRead = nil
 		defer after()
 	}
@@ -61,7 +64,8 @@ func (h *callHook) call(cmds []redis.Cmder, send func() error) error {
 		err = *fault
 	} else if script && h.refuse.Load() {
 		err = redisError("NOPERM this user has no permissions to run the 'evalsha' command")
-	} else if around := h.around; around != nil {
+	} else if !ofTabs && h.around != nil {
+		around := h.around
 		h.around = nil
 		err = around(send)
 	} else {

@@ -45,9 +45,8 @@ type fieldSave struct {
 	taken bool          // a save gives it to the store
 }
 
-// saveFields writes the stored fields that changed since this tab last loaded or saved
-// them, so that no old value goes over the change of a different tab. It reports whether
-// the store has them. connSt.known then has the new prints. before is the state before the
+// saveFields writes the stored fields if one changed since this tab last loaded or saved
+// them, see knownFields.leaves. It reports whether the store has them. connSt.known then has the new prints. before is the state before the
 // action, or nil if there was none.
 func (h *liveHandler) saveFields(ctx context.Context, connSt *connState, before any) bool {
 	if h.persistable == nil {

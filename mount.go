@@ -268,6 +268,7 @@ type liveHandler struct {
 	directWriters atomic.Int64 // see keepDirectLater
 
 	openedPages sync.Map // groupID → openedPage, see pageRecord
+	tabsName    string   // of the open tabs in the store, see openedRecord
 	brokenTabs  sync.Map // *session.Connection → nil, for brokenTabTime, see isOpenTab
 
 	shared sharedPages
@@ -822,8 +823,9 @@ func (q *pageRequest) open() bool {
 	var typedState interface{}
 
 	// Each path has its own stored fields. An asset request (favicon.ico, manifest.json)
-	// that hits a catch-all handler is no page and gets none.
-	isAssetRequest := isKnownAssetExt(path.Ext(path.Clean(r.URL.Path)))
+	// that hits a catch-all handler is no page and gets none. A browser that opens /files/a.txt
+	// as a page asks for HTML.
+	isAssetRequest := isKnownAssetExt(path.Ext(path.Clean(r.URL.Path))) && q.token.name == "" && !strings.Contains(r.Header.Get("Accept"), "text/html")
 	isPageLoad := r.Method == http.MethodGet && !isAssetRequest // also if the client asks for JSON
 	pageName, from, reader := h.pageName(r, q.token), "", readByOther
 	switch {

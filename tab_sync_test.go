@@ -93,7 +93,8 @@ type tab struct {
 	ws      *websocket.Conn
 	first   map[string]interface{} // the first render
 	updates chan map[string]interface{}
-	closed  chan int // the close code, or 0
+	closed  chan int     // the close code, or 0
+	page    *browserPage // set by openedWorld.open
 }
 
 func openTab(t *testing.T, srv *httptest.Server, path, group string) *tab {
@@ -296,7 +297,7 @@ func TestTabSync_PeerKeepsItsPersistFields(t *testing.T) {
 // An app with no sync field sends nothing, whatever its tabs change.
 // A tab that follows a sync does not take the other fields, so it also does not write its
 // old value of them.
-func TestTabSync_OtherFieldsOfTheStoreStay(t *testing.T) {
+func TestTabSync_FieldsOfOneTabGoTogether(t *testing.T) {
 	store := NewMemorySessionStore()
 	srv := newTabSyncServer(t, &tabSyncController{}, WithSessionStore(store))
 	a, b := openTab(t, srv, "/", "g1"), openTab(t, srv, "/", "g1")
@@ -307,7 +308,7 @@ func TestTabSync_OtherFieldsOfTheStoreStay(t *testing.T) {
 	b.next(t, "the sync")
 	b.send(t, "increment", nil)
 	b.next(t, "increment of b")
-	if raw := rawFields(t, inStore(t, store, "/").data); string(raw["Search"]) != `"of-a"` || string(raw["Count"]) != "2" {
+	if raw := rawFields(t, inStore(t, store, "/").data); string(raw["Search"]) != `""` || string(raw["Count"]) != "2" {
 		t.Errorf("the store has %s", raw)
 	}
 }

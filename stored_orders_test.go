@@ -35,6 +35,7 @@ type orders struct {
 	*rand.Rand
 	*tableStore
 	servers [2]*liveHandler
+	sync    bool          // else a save replaces the changes of the other tab
 	skew    time.Duration // of the second server
 	running bool
 	queue   sync.Mutex // the actors begin at the same moment
@@ -205,7 +206,12 @@ func (o *orders) fields() []string {
 	return fields
 }
 
+const changeIsLost = "a change is lost"
+
 func (o *orders) want(what string, fields ...string) {
+	if what == changeIsLost && !o.sync {
+		return
+	}
 	for i, got := range o.fields() {
 		if fields[i] != "" && got != fields[i] {
 			o.fault(what)
@@ -319,7 +325,7 @@ var orderTests = []struct {
 			o.fault("a click before the sign-out is refused")
 			return
 		}
-		o.want("a change is lost", "", "old 3", "old 3")
+		o.want(changeIsLost, "", "old 3", "old 3")
 		time.Sleep(2 * time.Minute)
 		o.wait(10 * time.Minute)
 		o.end(o.IntN(2))
@@ -344,7 +350,7 @@ var orderTests = []struct {
 		if a.gone || b.gone {
 			o.fault("a click of the new session is refused")
 		}
-		o.want("a change is lost", "new mount", "new 1", "new 1")
+		o.want(changeIsLost, "new mount", "new 1", "new 1")
 	}},
 	{"two tabs, and the answers of the store get lost", func(o *orders) {
 		a, b := o.load("old", 0, 0), o.load("old", 1, 0)
@@ -360,7 +366,7 @@ var orderTests = []struct {
 			}
 		}
 		o.run(clicks(a, 1), clicks(b, 2))
-		o.want("a change is lost", "old mount", "old 3", "old 3")
+		o.want(changeIsLost, "old mount", "old 3", "old 3")
 	}},
 	{"three tabs, and the store loses all data or goes back", func(o *orders) {
 		tabs := []*ordersTab{o.load("old", 0, -1), o.load("old", 1, -1), o.load("old", 0, -1)}
@@ -380,7 +386,7 @@ var orderTests = []struct {
 		}
 		o.run(clicks...)
 		if o.skew == 0 { // see Known gaps
-			o.want("a change is lost", "old 3", "old 3", "old 3")
+			o.want(changeIsLost, "old 3", "old 3", "old 3")
 		}
 	}},
 	{"one tab, and the store goes back", func(o *orders) {
@@ -399,8 +405,9 @@ func testOrders(t *testing.T, runs int, skew time.Duration) {
 	old := slog.Default()
 	slog.SetDefault(slog.New(slog.DiscardHandler))
 	t.Cleanup(func() { slog.SetDefault(old) })
-	for _, test := range orderTests {
-		t.Run(test.name, func(t *testing.T) {
+	for i := range 2 * len(orderTests) {
+		test, sync := orderTests[i/2], i%2 == 0 // the fields with sync, or alone
+		t.Run(fmt.Sprintf("%s, sync %v", test.name, sync), func(t *testing.T) {
 			t.Parallel()
 			synctest.Test(t, func(t *testing.T) {
 				var at *orders
@@ -408,6 +415,10 @@ func testOrders(t *testing.T, runs int, skew time.Duration) {
 				for i := range servers {
 					servers[i] = Must(New("orders", WithParseText(`<p>{{.F0}}</p>`), WithSessionStore(skewedStore{&at, i}))).
 						Handle(&struct{}{}, AsState(&ordersState{})).(*liveHandler)
+					fields := servers[i].persistable.PersistFields()
+					for i := range fields {
+						fields[i].sync = sync
+					}
 				}
 				defer func() {
 					for _, h := range servers {
@@ -416,7 +427,7 @@ func testOrders(t *testing.T, runs int, skew time.Duration) {
 				}()
 				failed := 0
 				for seed := range uint64(runs) {
-					at = &orders{T: t, Rand: rand.New(rand.NewPCG(seed, 1)), tableStore: newTableStore(), servers: servers}
+					at = &orders{T: t, sync: sync, Rand: rand.New(rand.NewPCG(seed, 1)), tableStore: newTableStore(), servers: servers}
 					if skew > 0 {
 						at.skew = time.Duration(at.Int64N(int64(2*skew))) - skew
 					}

@@ -22,6 +22,7 @@ type besideState struct {
 	Done   string   // an Async sets it
 	Told   int
 	Kept   string `lvt:"persist"`
+	Bought int    `lvt:"persist"` // only a click changes it
 	Online map[string]int
 }
 
@@ -65,6 +66,7 @@ func (c *besideController) Slow(s besideState, _ *Context) (besideState, error) 
 	c.db.Lock()
 	defer c.db.Unlock()
 	s.Clicks++
+	s.Bought++
 	return s, nil
 }
 
@@ -94,6 +96,11 @@ func (c *besideController) Save(s besideState, ctx *Context) (besideState, error
 	return s, ctx.Publish(ctx.SelfTopic(), "Told", nil)
 }
 
+func (c *besideController) Keep(s besideState, _ *Context) (besideState, error) {
+	s.Kept = "stored"
+	return s, nil
+}
+
 func (c *besideController) Late(s besideState, ctx *Context) (besideState, error) {
 	c.inside <- "the form"
 	<-c.release
@@ -114,7 +121,7 @@ func (c *besideController) Go(s besideState, ctx *Context) (besideState, error) 
 }
 
 const besidePage = `<p>{{printf "user-%s" .User}}</p><p>{{printf "tab-%s" .Tab}}</p><p>{{printf "rows-%v" .Rows}}</p><p>{{printf "clicks-%d" .Clicks}}</p>` +
-	`<p>{{printf "name-%s" .Name}}</p><p>{{printf "done-%s" .Done}}</p><p>{{printf "told-%d" .Told}}</p><p>{{printf "kept-%s" .Kept}}</p>` +
+	`<p>{{printf "name-%s" .Name}}</p><p>{{printf "done-%s" .Done}}</p><p>{{printf "told-%d" .Told}}</p><p>{{printf "kept-%s-%d" .Kept .Bought}}</p>` +
 	`<p>{{printf "flash-%s" (.lvt.Flash "ok")}}</p><p>{{printf "error-%s" (.lvt.Error "note")}}</p>{{range .lvt.Uploads "doc"}}<i>{{printf "file-%s" .ClientName}}</i>{{end}}`
 
 type besideWorld struct {
@@ -161,6 +168,25 @@ func (w *besideWorld) until(t *testing.T, text string) (all string) {
 	return ""
 }
 
+func testLaterClick(t *testing.T) {
+	waitForLoop(t, 20*time.Millisecond)
+	w := newBesideWorld(t)
+	w.ws.send(t, "slow", nil)
+	receive(t, "the click", w.c.inside)
+	w.ws.send(t, "load", nil)
+	done := make(chan answered, 1)
+	go func() { done <- w.p.saveFile("save", 7) }()
+	wantStatus(t, "the form", receive(t, "the answer to the form", done), http.StatusNoContent)
+	w.c.release <- struct{}{}
+	last := w.until(t, "newest")
+	if !strings.Contains(last, "done-ready") {
+		last += w.until(t, "done-ready")
+	}
+	if at := strings.LastIndex(last, "rows-"); at < 0 || !strings.HasPrefix(last[at:], "rows-[old a.txt newest]") {
+		t.Errorf("the page lost the newest row: %s", last)
+	}
+}
+
 // A click runs and needs a lock that the middleware of a form with a file holds. The form does
 // not wait for the click, and the page then has what both did.
 func TestFormBesideAClick(t *testing.T) {
@@ -183,7 +209,7 @@ func TestFormBesideAClick(t *testing.T) {
 		wantStatus(t, "the same request again", w.repeat(t), http.StatusNoContent)
 		w.c.release <- struct{}{}
 		all := w.until(t, "done-ready")
-		wantIn(t, "the page", all, "clicks-1", "rows-[old a.txt]", "name-a.txt-of-nobody", "kept-stored", "flash-Saved", "file-a.txt", `"answers":7`)
+		wantIn(t, "the page", all, "clicks-1", "rows-[old a.txt]", "name-a.txt-of-nobody", "kept-stored-1", "flash-Saved", "file-a.txt", `"answers":7`)
 		if strings.Contains(all, "told-") {
 			t.Errorf("the page got its own Publish: %s", all)
 		}
@@ -193,24 +219,18 @@ func TestFormBesideAClick(t *testing.T) {
 		w.ws.send(t, "click", nil)
 		wantIn(t, "the next click", asText(w.ws.update(t)), "clicks-2")
 	})
-	t.Run("a later click loads newer rows", func(t *testing.T) {
-		waitForLoop(t, 20*time.Millisecond)
-		w := newBesideWorld(t)
-		w.ws.send(t, "slow", nil)
-		receive(t, "the click", w.c.inside)
-		w.ws.send(t, "load", nil)
-		done := make(chan answered, 1)
-		go func() { done <- w.p.saveFile("save", 7) }()
-		wantStatus(t, "the form", receive(t, "the answer to the form", done), http.StatusNoContent)
+	t.Run("both store a field", func(t *testing.T) {
+		w, got := busy(t, "keep")
+		wantStatus(t, "the form", got, http.StatusNoContent)
 		w.c.release <- struct{}{}
-		last := w.until(t, "newest")
-		if !strings.Contains(last, "done-ready") {
-			last += w.until(t, "done-ready")
-		}
-		if at := strings.LastIndex(last, "rows-"); at < 0 || !strings.HasPrefix(last[at:], "rows-[old a.txt newest]") {
-			t.Errorf("the page lost the newest row: %s", last)
-		}
+		// The click saved its fields after the form, and did not know those of the form.
+		w.until(t, "stored-1")
+		_, body := w.p.do(t, http.MethodGet, "/", nil, http.Header{})
+		wantIn(t, "a reload", body, "kept-stored-1")
 	})
+	for range 10 { // the loop takes the click or the form first
+		t.Run("a later click loads newer rows", testLaterClick)
+	}
 	t.Run("an error", func(t *testing.T) {
 		w, got := busy(t, "refused")
 		wantStatus(t, "the form", got, http.StatusNoContent)

@@ -85,8 +85,8 @@ func TestSQLExample(t *testing.T) {
 			one, two := newServer(t, store), newServer(t, store)
 			tb := openTab(t, one+"/a")
 			want(t, "a form on the other server", post(t, two+"/a", "set", 5, "two"), "count-5 note-two.")
-			tb.click(t, "add", 0, "") // its own count was 0
-			want(t, "a load", load(t, two+"/a"), "count-1 note-two.")
+			tb.click(t, "add", 0, "") // a save has all fields of its tab, and this one was empty
+			want(t, "a load", load(t, two+"/a"), "count-1 note-.")
 
 			testRemoveOld(t, store)
 		})

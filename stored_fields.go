@@ -284,11 +284,27 @@ func (k *knownFields) changes(fields *encodedFields) bool {
 	return k.origin == 0 || k.loaded && !k.marked || !slices.Equal(k.prints, fields.prints) || k.whole && len(k.kept) > 0
 }
 
-// record gives the record as this tab must save it: the fields that it changed, and the
-// others as the store has them. The data uses the memory of fields.
+// leaves says if a save leaves the field i as the store has it. A field with sync is one value
+// for all tabs, so only a tab that changed it writes it. The other fields belong to one tab,
+// and a tab writes all of them together. So a reload shows the fields of one tab, and never a
+// mix of two. changes is false if the save writes only the time.
+func (k *knownFields) leaves(i int, fields *encodedFields, changes bool) bool {
+	f := fields.info[i]
+	if k.before != nil && k.before[i] && k.prints[i] == fields.prints[i] {
+		return true
+	}
+	if _, isOther := k.kept[f.jsonName]; !isOther {
+		return false
+	}
+	return !changes || f.sync && k.prints[i] == fields.prints[i]
+}
+
+// record gives the record as this tab must save it, see leaves. The data uses the memory of
+// fields.
 func (k *knownFields) record(fields *encodedFields, now time.Time) storedRecord {
 	r := storedRecord{version: k.version, origin: k.origin, used: now.Unix(), loaded: k.loaded || k.marked}
-	if k.changes(fields) {
+	changes := k.changes(fields)
+	if changes {
 		r.version = newVersion(k.version)
 		r.origin = cmp.Or(k.origin, r.version)
 	}
@@ -297,9 +313,7 @@ func (k *knownFields) record(fields *encodedFields, now time.Time) storedRecord 
 		raw := make(map[string]json.RawMessage, len(k.kept)+len(fields.info))
 		maps.Copy(raw, k.kept)
 		for i, f := range fields.info {
-			_, leave := raw[f.jsonName] // the store can have a newer one
-			leave = leave || k.before != nil && k.before[i]
-			if !leave || k.prints[i] != fields.prints[i] {
+			if !k.leaves(i, fields, changes) {
 				raw[f.jsonName] = fields.value(i)
 			}
 		}
@@ -312,6 +326,7 @@ func (k *knownFields) record(fields *encodedFields, now time.Time) storedRecord 
 // saved is called after the store took r. alone is false if other saves went with this one.
 func (k *knownFields) saved(r *storedRecord, fields *encodedFields, alone bool) {
 	k.stored(fields)
+	changes := r.version != k.version
 	switch {
 	case !alone:
 		k.prints, k.whole = fields.prints, false
@@ -322,7 +337,7 @@ func (k *knownFields) saved(r *storedRecord, fields *encodedFields, alone bool) 
 	case k.kept != nil:
 		k.kept = maps.Clone(k.kept) // the tab can use the old one, if this save was too late for it
 		for i, f := range fields.info {
-			if k.prints[i] != fields.prints[i] {
+			if !k.leaves(i, fields, changes) {
 				delete(k.kept, f.jsonName)
 			}
 		}

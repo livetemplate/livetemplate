@@ -354,8 +354,14 @@ var thisProcess = &process{name: rand.Text()}
 func (p *process) add(h *liveHandler) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	h.process = p
+	h.process, h.tabsName = p, rand.Text()
 	p.handlers = slices.DeleteFunc(p.handlers, func(h weak.Pointer[liveHandler]) bool { return h.Value() == nil })
+	for _, other := range p.handlers {
+		if other := other.Value(); other != nil && sameStore(h, other) {
+			h.tabsName = other.tabsName
+			break
+		}
+	}
 	p.handlers = append(p.handlers, weak.Make(h))
 }
 

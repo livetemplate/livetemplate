@@ -15,7 +15,7 @@ For pushing updates from server-side code, see [Server Actions Reference](server
 
 ### State Persistence
 
-State persistence is controlled at the field level using the `lvt:"persist"` struct tag. After each successful action (WebSocket, HTTP POST, dispatched, server-initiated), core saves the fields tagged with `lvt:"persist"` that changed to the SessionStore. Fields without the tag are ephemeral -- they start at their zero value on each page load and are populated by `Mount()` from the database, URL params, or other sources.
+State persistence is controlled at the field level using the `lvt:"persist"` struct tag. After each successful action (WebSocket, HTTP POST, dispatched, server-initiated), core saves the fields tagged with `lvt:"persist"` to the SessionStore, if one of them changed. Fields without the tag are ephemeral -- they start at their zero value on each page load and are populated by `Mount()` from the database, URL params, or other sources.
 
 The SessionStore is only consulted when at least one field in the state struct has the `lvt:"persist"` tag. If no fields are tagged, the state is fully ephemeral -- equivalent to the old `WithEphemeralState()` behavior -- and the SessionStore is never read from or written to, except for [Direct uploads](uploads.md#direct--browser-uploads-straight-to-cloud-storage).
 
@@ -62,18 +62,18 @@ Fields tagged with `lvt:"persist"` follow this persistence schedule. Untagged fi
 A field tagged `lvt:"persist,sync"` survives a reload like any persist field. When an action changes it, every other open tab of the same session on the same page follows. The app writes no `Subscribe`, no `Publish` and no extra action:
 
 ```go
-type CounterState struct {
-    Counter int    `lvt:"persist,sync"` // the same in every open tab
-    Search  string `lvt:"persist"`      // each tab keeps its own
+type ShopState struct {
+    Cart   []Item `lvt:"persist,sync"` // the same in every open tab
+    Search string `lvt:"persist"`      // each tab keeps its own
 }
 
-func (c *CounterController) Increment(state CounterState, ctx *livetemplate.Context) (CounterState, error) {
-    state.Counter++
+func (c *ShopController) Add(state ShopState, ctx *livetemplate.Context) (ShopState, error) {
+    state.Cart = append(state.Cart, c.Items.Find(ctx.GetString("id")))
     return state, nil
 }
 ```
 
-Open the page in two tabs and click in one. Both show the new number.
+Open the page in two tabs and add an item in one. Both show the new cart.
 
 Each other tab does three things:
 
@@ -89,9 +89,11 @@ The rules for what counts:
 - A tab that follows does not pass the change on, so one click makes one update per tab.
 - With several instances, the change travels over the configured `PubSubBroadcaster`. The instances need a shared `SessionStore`, as persist fields already do.
 
-Each action starts from the state of its own tab. If two tabs change one field, the store has the value of the save that came last. A slow action or an `Async` saves only when it ends, so it can write over a change that a different tab made in the meantime. A field that the action does not change keeps the value of the other tab.
+Each action starts from the state of its own tab. If two tabs change one field, the store has the value of the save that came last. A slow action or an `Async` saves only when it ends, so it can write over a change that a different tab made in the meantime. A `lvt:"persist,sync"` field that the action does not change keeps the value of the other tab.
 
-An action counts as a change only if its tab gets a new value. For example, tab A shows `Filter` "open", and tab B then changes it to "all". If the user chooses "open" in tab A again, nothing changes there, so the store keeps "all". For a field that several tabs change, use `lvt:"persist,sync"`: tab A then also shows "all", and the click changes it.
+Fields with `lvt:"persist"` alone belong to one tab. If an action changes a stored field, the save writes all of them together. So a reload shows the fields of the tab that saved last, and never a mix of two tabs. A new tab also starts with them.
+
+An action that gives each stored field the value that its own tab already shows saves nothing. For example, tab A shows `Filter` "open", and tab B then changes it to "all". If the user chooses "open" in tab A again, the store keeps "all". For a field that several tabs change, use `lvt:"persist,sync"`: tab A then also shows "all", and the click changes it.
 
 If the store fails to save a change, the library logs an error and the other tabs keep what they have. They follow again at the next change that is saved.
 
@@ -107,7 +109,7 @@ For data outside the state, such as rows in a database, and for other users or d
 
 Each path has its own stored fields. They survive a page refresh (F5) and a WebSocket reconnect, and not a visit to a different path. If the user opens `/posts/1`, then `/posts/2`, and then `/posts/1` again, this page starts fresh:
 
-- If a tab still shows `/posts/1`, its fields stay, and a second tab of this path gets them too. A tab whose network broke counts for 30 seconds. This is also true with several servers and one store.
+- If a tab still shows `/posts/1`, its fields stay, and a second tab of this path gets them too. A tab whose network broke counts for 30 seconds, or until this browser loads a different page. This is also true with several servers and one store.
 - A tab counts only for its own login. If a cookie of the tab changed or is gone, for example after a sign-out, a new page of this path starts fresh.
 - This rule covers the handlers of one `SessionStore` that have stored fields.
 

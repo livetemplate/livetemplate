@@ -156,9 +156,7 @@ func (s *socket) open(w http.ResponseWriter) bool {
 	startStreams(s.connSt, s.connection, lifecycleCtx.pendingStreamOps())
 	lifecycleCtx.shared.ended.Store(true)
 	s.live.loadAgain()
-	if s.h.sharesStore() {
-		go s.h.tabChanged(s.groupID, pageName)
-	}
+	s.h.tabOpened(s.connection)
 	return true
 }
 

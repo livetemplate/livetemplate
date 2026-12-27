@@ -17,7 +17,9 @@ import (
 
 // leftForm is what a form with a file changed. A page takes it over in two cases: its WebSocket
 // broke and opened again while the form ran, or the form ran beside a slow click. The page
-// takes the fields without a tag, the errors, the flash and the files. The store has the rest.
+// takes the fields without a tag, the errors, the flash and the files. The store has the rest,
+// but the slow click saves all fields of its tab again, so then the page also takes the
+// lvt:"persist" fields.
 type leftForm struct {
 	from    *session.Connection // that ran the form, or nil
 	id      string              // of the page
@@ -35,7 +37,7 @@ type leftForm struct {
 
 type leftField struct {
 	before, after reflect.Value
-	loaded        bool // Mount of the request of the form gave the value of before
+	loaded        bool // the store or Mount of the request of the form gave the value of before
 }
 
 // leftFormTTL is the time in which a new WebSocket takes a form over. The client opens it
@@ -127,10 +129,11 @@ func (form *leftForm) changedBy(h *liveHandler, start, before reflect.Value) {
 	if before.Kind() != reflect.Struct {
 		return
 	}
-	isStored := map[int]bool{}
+	isStored, isOwn := map[int]bool{}, map[int]bool{}
 	if h.persistable != nil {
 		for _, f := range h.persistable.PersistFields() {
-			isStored[f.index] = true
+			isStored[f.index] = f.sync || form.from != nil
+			isOwn[f.index] = !isStored[f.index]
 		}
 	}
 	for i := range before.NumField() {
@@ -144,7 +147,7 @@ func (form *leftForm) changedBy(h *liveHandler, start, before reflect.Value) {
 				continue
 			}
 		}
-		form.fields[i] = leftField{before: old, after: now, loaded: start.IsValid() && !sameValue(start.Field(i), old)}
+		form.fields[i] = leftField{before: old, after: now, loaded: isOwn[i] || start.IsValid() && !sameValue(start.Field(i), old)}
 	}
 	form.stored = form.connSt.changed
 }

@@ -177,8 +177,8 @@ func TestFile_StoreRefusesItsSaveWithoutASocket(t *testing.T) {
 	s.wantNothingPrivate(t, "/")
 }
 
-// Another tab saves while the form works, so the store first refuses the save of the form. No
-// change gets lost, also not on a new WebSocket that takes the form over.
+// Another tab saves while the form works, so the store first refuses the save of the form. The
+// form ends last, so all its fields count, also on a new WebSocket that takes the form over.
 func TestFile_AnotherTabSavesMeanwhile(t *testing.T) {
 	withEachStore(t, func(t *testing.T, store SessionStore) {
 		for _, breaks := range []bool{false, true} {
@@ -201,9 +201,9 @@ func TestFile_AnotherTabSavesMeanwhile(t *testing.T) {
 			} else {
 				shows.brought(t, "the form", got)
 			}
-			wantIn(t, "the store after the form", s.stored(t, "/"), "of the form", "of the tab")
+			wantIn(t, "the store after the form", s.stored(t, "/"), "of the form", `"Theme":""`)
 			shows.do(t, "set", "lang", "de")
-			wantIn(t, "the store after the next click", s.stored(t, "/"), "of the form", "of the tab", "de")
+			wantIn(t, "the store after the next click", s.stored(t, "/"), "of the form", `"Theme":""`, "de")
 			shows.wantOpen(t, "the page")
 			s.endInOtherProcess(t) // for the next round with the same store
 		}
@@ -293,8 +293,8 @@ func TestEndSession_FilesOfStoppedWork(t *testing.T) {
 	}
 }
 
-// After a redirect to its own page, a page knows what the store had at the second load. So a
-// later save does not write the older value of a different tab again.
+// After a redirect to its own page, a page shows what the store had at the second load, and a
+// later save writes all fields that it shows.
 func TestPostedToOwnPage_AnotherTabSavesMeanwhile(t *testing.T) {
 	s := newEndFileServer(t, nil)
 	page, own := s.open(t, "/")
@@ -307,7 +307,7 @@ func TestPostedToOwnPage_AnotherTabSavesMeanwhile(t *testing.T) {
 	wantIn(t, "the page after the form", asText(own.brought(t, "the form", page.sendForm(t, 5, "setHere", "note", "a"))), "theme-first")
 	other.do(t, "set", "theme", "second")
 	own.do(t, "set", "note", "b")
-	wantIn(t, "the store", s.stored(t, "/"), `"Theme":"second"`)
+	wantIn(t, "the store", s.stored(t, "/"), `"Theme":"first"`, `"Note":"b"`)
 }
 
 // A different server ended the session, and then a form redirects to its own page. The page
@@ -366,8 +366,9 @@ func (s contextStore) Get(ctx context.Context, session, page string) ([]byte, in
 func TestPostedToOwnPage_ContextOfTheStore(t *testing.T) {
 	t.Chdir(t.TempDir())
 	store := contextStore{newTableStore(), make(chan any, 100)}
-	srv, _, _ := setupTopicServerH(t, &panelController{}, AsState(&panelState{}), panelPage,
+	srv, _, h := setupTopicServerH(t, &panelController{}, AsState(&panelState{}), panelPage,
 		WithAuthenticator(headerGroupAuth{}), WithSessionStore(store), WithUpload("doc", UploadConfig{MaxFileSize: 100_000}))
+	useOwnProcess(t, h.(*liveHandler))
 	core := srv.Config.Handler
 	srv.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		core.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), tenantKey{}, r.Method)))
@@ -424,8 +425,9 @@ func (c gateController) Save(s gateState, ctx *Context) (gateState, error) {
 func TestPostedToOwnPage_ContextOfTheWork(t *testing.T) {
 	t.Chdir(t.TempDir())
 	c := gateController{make(chan any, 1)}
-	srv, _, _ := setupTopicServerH(t, c, AsState(&gateState{}), `<p>{{.Gate}}</p>`,
+	srv, _, h := setupTopicServerH(t, c, AsState(&gateState{}), `<p>{{.Gate}}</p>`,
 		WithAuthenticator(headerGroupAuth{}), WithUpload("doc", UploadConfig{MaxFileSize: 100_000}))
+	useOwnProcess(t, h.(*liveHandler))
 	core := srv.Config.Handler
 	srv.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		core.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), tenantKey{}, r.Method)))

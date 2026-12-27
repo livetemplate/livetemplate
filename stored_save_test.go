@@ -31,7 +31,7 @@ type appStore struct {
 func (s *appStore) Get(ctx context.Context, session, page string) ([]byte, int64, error) {
 	n := s.gets.Add(1)
 	time.Sleep(s.pause)
-	if s.answers != nil {
+	if !strings.HasPrefix(session, openedSessions) && s.answers != nil { // else it is in the background
 		if err := s.answers(n); err != nil {
 			return nil, 0, err
 		}
@@ -42,7 +42,7 @@ func (s *appStore) Get(ctx context.Context, session, page string) ([]byte, int64
 func (s *appStore) Set(ctx context.Context, session, page string, data []byte, old, new int64) (bool, error) {
 	n := s.sets.Add(1)
 	time.Sleep(s.pause)
-	if s.before != nil {
+	if !strings.HasPrefix(session, openedSessions) && s.before != nil {
 		if err := s.before(n); err != nil {
 			return false, err
 		}
@@ -274,14 +274,14 @@ func TestSave_ShortErrors(t *testing.T) {
 // inPlaceStore encrypts the bytes that it gets, and not a copy of them.
 type inPlaceStore struct {
 	*tableStore
-	fails int
+	fails atomic.Int32
 }
 
 func (s *inPlaceStore) Set(ctx context.Context, session, page string, data []byte, old, new int64) (bool, error) {
 	for i := range data {
 		data[i] ^= 1
 	}
-	if s.fails--; s.fails == 0 {
+	if s.fails.Add(-1) == 0 {
 		return false, errors.New("bad connection")
 	}
 	return s.tableStore.Set(ctx, session, page, data, old, new)
@@ -300,7 +300,7 @@ func TestSave_StoreChangesTheBytes(t *testing.T) {
 	a, b := loadTab(t, srv, "/"), loadTab(t, srv, "/")
 	a.change(t, func(s *storedState) { s.Note = "important" })
 	b.change(t, func(s *storedState) { s.Tags = map[string]int{"b": 1} })
-	store.fails = 1
+	store.fails.Store(1)
 	if b.try(t, func(s *storedState) { s.Saved = 1 }) {
 		t.Error("a save with an error reports success")
 	}
@@ -1065,11 +1065,13 @@ func TestSave_ErrorsThatAreNotShared(t *testing.T) {
 // busyStore refuses each Set, as if other servers write all the time.
 type busyStore struct {
 	*tableStore
-	others int
+	others atomic.Int32
 }
 
 func (s *busyStore) Set(ctx context.Context, session, page string, data []byte, old, new int64) (bool, error) {
-	if s.others--; s.others >= 0 {
+	if s.others.Add(-1) >= 0 {
+		s.mu.Lock()
+		defer s.mu.Unlock()
 		row := s.rows[[2]string{session, page}]
 		row.version = newVersion(old)
 		s.rows[[2]string{session, page}] = row
@@ -1086,7 +1088,7 @@ func TestChangesAllTheTime(t *testing.T) {
 		tab := loadTab(t, srv, "/")
 		tab.connSt.state = storedState{Saved: 1}
 		save := tab.toSave(t)
-		store.others = others
+		store.others.Store(int32(others))
 		save.h.savePage(t.Context(), "g1", []*fieldSave{save})
 		if save.err != want {
 			t.Errorf("after %d others, err is %v, want %v", others, save.err, want)

@@ -426,6 +426,7 @@ func (s *socket) finish(p *postedAction) (goOn bool) {
 			fields, _ := s.fitting(p.left, true)
 			s.connSt.clearAllFlash()
 			s.takeForm(p.left, fields)
+			s.h.saveFields(context.Background(), s.connSt, nil) // the click saved all its fields later
 		}
 		s.keepEnd(postedEnd{n: p.turn.msg.N, address: addressOf(p.request).String(), success: p.end.success}, addressOf(p.request))
 		goOn = page.show(p.turn, res)
@@ -542,7 +543,7 @@ func (p *postedAction) runBeside(page *livePage, start any, token pageToken) {
 		h.keepLeft(token, p.left, conn)
 	}
 	goesOn = res.redirected == 0 && !p.refused
-	p.folder.kept = hasOwnFiles(p.uploads)
+	p.folder.kept.Store(hasOwnFiles(p.uploads))
 	if p.refused || res.redirected == 0 {
 		p.answer(h)
 	}
@@ -561,7 +562,7 @@ func (p *postedAction) handOver(conn *session.Connection) {
 	}
 	if p.taken.CompareAndSwap(false, true) { // the connection closed first
 		p.endContext()
-		p.folder.kept = false
+		p.folder.kept.Store(false)
 		p.folder.endOfRequest()
 	}
 }
@@ -610,7 +611,7 @@ func (s *socket) keepFiles(p *postedAction) {
 	if refused := (*actionRefusedError)(nil); errors.As(p.outcome.err, &refused) {
 		removeKeptUploads(p.uploads, false)
 	} else if p.outcome.err != errNoAction && hasOwnFiles(p.uploads) {
-		p.folder.kept = true
+		p.folder.kept.Store(true)
 		p.folder.workOf(&p.outcome, s.connSt)
 		s.folders = append(s.folders, p.folder)
 	}
@@ -620,7 +621,7 @@ func (s *socket) keepFiles(p *postedAction) {
 type uploadFolder struct {
 	files uploadTempFileManager
 	name  string
-	kept  bool         // a connection removes it
+	kept  atomic.Bool  // a connection removes it
 	works atomic.Int32 // the Async and the Stream of the action that still run
 
 	stopped <-chan struct{} // closed when EndSession stops this work, or nil
@@ -660,7 +661,7 @@ func (f *uploadFolder) workOf(res *outcome, of *connState) {
 }
 
 func (f *uploadFolder) endOfRequest() {
-	if f.name != "" && !f.kept {
+	if f.name != "" && !f.kept.Load() {
 		removeUploadFolder(f.files, f.name)
 	}
 }

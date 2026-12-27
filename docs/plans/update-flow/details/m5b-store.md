@@ -30,7 +30,7 @@ Done: the design, its trials, the corrections after an attack on it, and steps 1
    - alternative: write the fields at once | because: a sign-out between the calls then leaves them in the store (modelled)
    - alternative: keep the origin, or put only the changed fields into an empty record | because: old fields can then stay, or a field gets lost (both modelled)
    - "All its fields" are those that the tab shows. A field that it only keeps for a different tab does not go into the new record | because: it can be a field of a session that ended (tested)
-   - If the store refuses this write, the save starts again with its changed fields only | because: it otherwise removes the change of a different tab (modelled)
+   - If the store refuses this write, the save starts again, and leaves the `sync` fields that it did not change | because: it otherwise removes the change of a different tab (modelled)
 6. A mark counts if it is newer than the origin that the tab knows, minus one minute. A page that found no record, or a value of v0.39.12, has no origin. For it, a mark counts if it is newer than the start of its request.
    - alternative: the last `Get` or save of the tab, minus one minute | because: with clocks that differ by up to three minutes, old fields came back in 7% of the runs. It also refused good clicks after a new sign-in (both modelled)
    - alternative: no minute | because: the clocks of two servers differ. If core refuses a tab by mistake, the tab loads again, and its last change is lost
@@ -47,7 +47,7 @@ Done: the design, its trials, the corrections after an attack on it, and steps 1
    - alternative: the prefix directly after the name of the template | because: the template `app` behind `/x/y` and the template `app/x` behind `/y` then share their fields (tested)
    - alternative: `r.Pattern` | because: a page and its fixed address `/ws` have different patterns
    - The name has only hashes of the three parts | because: an address can have a secret in it
-   - An asset of the page, such as `/favicon.ico`, has no name and makes no record
+   - An asset of the page, such as `/favicon.ico`, has no name and makes no record. If the browser asks for HTML, `/files/a.txt` is a page like any other
 10. A request without a page name comes from an old client, or from a form without JavaScript. It uses the record of its own path. If there is none, core takes the page that this session opened last. Core has this name in memory, and the hourly cleanup of core removes it with the session. After a restart, its Redis store finds the page that was saved last with one more call, and a store of an app starts fresh.
     - alternative: a record that names the last page | because: a load of a different page then needs one more write
     - A record says if a page load made it. Core uses this for a request without a name: a record that no page load made is not a page
@@ -157,7 +157,9 @@ Done: the design, its trials, the corrections after an attack on it, and steps 1
     - because: an attack (2026-12-27) found an old draft that went over the text of a colleague, an order page that stayed on "thank you", and private fields after a sign-out in a plain handler
     - The store has one more record for each session: the page that was loaded last, and the open tabs of each page on each server. In memory it stands in the session. For other stores it is in `lvt-open:<session>`
     - A page load reads it beside the stored fields, and writes it only if the page is a different one. A click never uses it. With Redis, a WebSocket that opens or closes writes it later, and nobody waits
-    - A tab counts after a break of its network for 30 seconds. A tab that the user closed does not count: the browser sends the code 1001 then
+    - A tab counts after a break of its network for 30 seconds, or until this browser loads a different page. A tab that the user closed does not count: the browser sends the code 1001 then
+        - because: without a network, a user can leave a page, and no message tells it. In Chrome with random breaks, an old field came back in 33 of 72 runs. With this rule, in 0 of 52
+        - A tab that connects again takes the place of its old connection, also on a different server. The server can see that break much later. The released client does not name its page, so there the old connection counts until the server sees the break
     - A tab counts only for a page load that has all its cookies | because: the next person can sign in while a tab of the last one is open
     - A server that crashed leaves its tabs there. They count for 3 hours, and each server writes its open tabs again each hour
     - A form without JavaScript counts as a load of its page, because the browser loads it after the answer
@@ -267,7 +269,7 @@ These tests are new, except those marked "today".
 - [x] `TestRedisStore_StepBack`: v0.39.12 reads the page that was saved last. The new version reads what v0.39.12 wrote, also between a `Get` and a `Set`. If a page above 64 KB is there, v0.39.12 reads this one
 - [x] `TestRedisStore_Random`: the script and a map give the same answers, also with random writes of v0.39.12 between them. `TestRedisStore_OldestForm` has a key that is a plain string. `TestRedisStore_NoScripts` and `_ClusterAndRing` pass as in Phase C
 - [x] `TestRedisStore_LostAnswer`, `_ErrorsThatPass` and `_RefusedCommands` do the same as the tests of Phase C with these names
-- [x] `TestStoredFields_Asset` (today): a file makes no record and has no page name
+- [x] `TestStoredFields_Asset` (today): a file makes no record and has no page name. A page at `/files/a.txt` has its own fields
 - [x] `TestStoredFields_Limits`: 500 pages leave 50, and pages of 60 KB leave 1 MiB, also with a `state` above 64 KB
 - [x] `TestEndSession_RealServers` (`e2e/store`): two processes with this core and one with v0.39.12 have one real Redis. A sign-out closes the tabs on the other server, and the tab of v0.39.12 stays open and works
 - [x] `TestReleased_Update`, `_StepBack` and `_SideBySide` (`e2e/store`): a program with the real v0.39.12 and this core use one real Redis. Both read what the other one wrote, also in a random order
@@ -276,7 +278,7 @@ These tests are new, except those marked "today".
 - [x] `TestEndSession`: HTTP and WebSocket, with `Publish`, `Async`, an error and a panic, before and after `SignOut`
 - [x] `TestEndSession_OtherApp`: two default stores with different logins and one user name do not reach each other. The same applies to two apps with one Redis for messages and two stores
 - [x] `TestEndSession_NextClick`: after the end, the next click on the same page is stored, without an old field
-- [x] `TestEndSession_StoresThatDiffer`: two handlers with one login and two stores. After the call, no stored field of the login is left, and the other tab loads again. If the second store fails, the user sees the error
+- [x] `TestEndSession_StoresThatDiffer`: two handlers with one login and two stores. After the call, no stored field of the login is left, and the other tab loads again. If the second store fails, the user sees the error. `_StoresThatDifferOnTwoServers`: the same with two servers that have both handlers
 - [x] `TestEndSession_BrowserLeaves`: the records are gone, also if the browser leaves during the call
 - [x] `TestEndSession_OtherHandler`, `_OtherServer`, `_WithoutBroadcaster`, `_SaveOnItsWay`, `_Mount`, `_LateCall`
 - [x] `TestEndSession_CookieLogin`: the example of the docs with two devices. The other device stays signed in and starts fresh. If the store gives no answer, the login cookie goes all the same
@@ -318,6 +320,8 @@ These tests are new, except those marked "today".
 - After `ctx.EndSession()`, a page without a WebSocket shows its old text until its next click or load. The docs say it.
 - If a call of a store hangs for more than 5 seconds and then answers, its save still runs. If the user changed the same field again in the meantime, the old value goes over the new one. Dropping the late save is worse, because a single click then never reaches the store.
 - If a page and its WebSocket have two different prefixes, core does not accept the page name there. Decision 10 then finds the page.
+- If two tabs change `lvt:"persist"` fields, the save that comes last replaces the ones of the other tab, as in v0.39.12. For a `lvt:"persist,sync"` field, two clicks at the same moment in two tabs can also lose one change. The owner decided on 2026-12-27 to build nothing more here, because a new plan for stored data is on its way.
+- If a tab calls `ctx.EndSession()` and its next click saves a field, the save leaves the fields that did not change since before the call. A field that a different tab stored in the meantime then stays beside the new one. A random test found it with 1 of 40 seeds.
 - Until v0.39.12, two handlers with one store shared the fields with equal names, for example the steps of a wizard. Core cannot know if this was a wish: two copies of one page behind `http.StripPrefix` did it by mistake. So they do not share, and the log says it at the start.
 - If a proxy changes the path, or two handlers share a store without `StripPrefix`, they need different template names. The docs say it.
 - One handler behind two prefixes, such as `/en` and `/de`, has separate fields for each. The release notes say it.
@@ -353,7 +357,7 @@ What a save does if the store does not have the version that the tab knows:
 
 | What core finds | Reads the mark | Without a mark |
 |---|---|---|
-| A newer record with the same origin | no | puts the changed fields onto it, and saves again |
+| A newer record with the same origin | no | puts its fields onto it, but only the changed ones of `lvt:"persist,sync"`, and saves again |
 | A record with another origin | yes | the same, and takes the origin |
 | An empty record, a value of v0.39.12, or an older version of its own record | yes | writes all fields, with a new origin |
 | No record, and the page knew one | after an insert of an empty record | writes all fields |

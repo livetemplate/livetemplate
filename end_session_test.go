@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/alicebob/miniredis/v2"
 	"github.com/livetemplate/livetemplate/pubsub"
 	"github.com/redis/go-redis/v9"
 )
@@ -185,12 +186,16 @@ func newEndServer(t *testing.T, store SessionStore, opts ...Option) *endServer {
 	}
 	srv, _, h := setupTopicServerH(t, c, AsState(&endState{}), endPageText, append([]Option{WithAuthenticator(headerGroupAuth{})}, opts...)...)
 	s := &endServer{srv, c, h.(*liveHandler), h.(*liveHandler).config.SessionStore}
+	useOwnProcess(t, s.h)
+	return s
+}
+
+func useOwnProcess(t *testing.T, h *liveHandler) {
 	p, isOld := endProcesses.LoadOrStore(t.Name(), &process{name: t.Name()})
 	if !isOld {
 		t.Cleanup(func() { endProcesses.Delete(t.Name()) })
 	}
-	p.(*process).add(s.h)
-	return s
+	p.(*process).add(h)
 }
 
 // endProcesses has a process for each test, because EndSession also uses the stores of the
@@ -618,7 +623,8 @@ func TestEndSession_CookieLogin(t *testing.T) {
 		}
 		return nil
 	}
-	srv, _, _ := setupTopicServerH(t, loginController{auth}, AsState(&loginState{}), `<p>user-{{.User}} note-{{.Note}}</p>`, WithAuthenticator(auth), WithSessionStore(store))
+	srv, _, h := setupTopicServerH(t, loginController{auth}, AsState(&loginState{}), `<p>user-{{.User}} note-{{.Note}}</p>`, WithAuthenticator(auth), WithSessionStore(store))
+	useOwnProcess(t, h.(*liveHandler))
 	device := func() (post func(form url.Values) string, open func() *tab) {
 		jar, err := cookiejar.New(nil)
 		if err != nil {
@@ -937,7 +943,7 @@ func TestEndSession_RememberedRecord(t *testing.T) {
 	}
 	for i := range 3 {
 		own.do(t, "set", "note", fmt.Sprint("PRIVATE", i))
-		other.do(t, "set", "theme", fmt.Sprint("dark", i))
+		other.do(t, "set", "note", fmt.Sprint("PRIVATE of the other", i))
 	}
 	wantIn(t, "before", remembers(), "PRIVATE")
 	_, account := s.open(t, "/account")
@@ -961,6 +967,33 @@ func TestEndSession_ReservedName(t *testing.T) {
 	own.send(t, actionEndSession, map[string]any{endMarksKey: "1"})
 	wantIn(t, "from a browser", asText(own.update(t)), "This action does not exist.")
 	other.wantOpen(t, "after it")
+}
+
+// Each of two servers has the same two handlers, with one Redis for each. A sign-out in one
+// handler closes the tabs of the other one also on the other server.
+func TestEndSession_StoresThatDifferOnTwoServers(t *testing.T) {
+	messages := miniredis.RunT(t)
+	accounts, notes := miniredis.RunT(t), miniredis.RunT(t)
+	server := func(name string) (account, note *endServer) {
+		p := &process{name: name}
+		open := func(mr *miniredis.Miniredis) *endServer {
+			client := redis.NewClient(&redis.Options{Addr: messages.Addr()})
+			t.Cleanup(func() { _ = client.Close() })
+			s := newEndServer(t, redisStoreWith(t, redis.NewClient(&redis.Options{Addr: mr.Addr()})), WithPubSubBroadcaster(pubsub.NewRedisBroadcaster(client)))
+			p.add(s.h)
+			return s
+		}
+		return open(accounts), open(notes)
+	}
+	account, _ := server("one")
+	_, note := server("two")
+	_, own := account.open(t, "/")
+	_, other := note.open(t, "/")
+	other.do(t, "set", "note", "PRIVATE")
+	own.do(t, "signOut", "", nil)
+	other.wantClosed(t, "the tab on the other server")
+	wantPage(t, note.load(t, "/"), "note- theme- text-")
+	own.wantOpen(t, "the page of the action")
 }
 
 type pointerAuth struct{ headerGroupAuth }

@@ -8,13 +8,15 @@ The transport is the way of a message: WebSocket or HTTP. A push is an update th
 
 Done: the audits, the answers of the owner (2026-12-25), and the code and the speed of Phase A. The audit of Phase B is also done: two audits, and one agent that tried to refute them. The code and the docs of Phase B are done too. The audit, the code and the speed of Phase C are done, and the two parts of its save are joined. The speed of step 7 is done. `/simplify` read the diff from step 7 on. The code of Phase D is done on the branch `m5b-page`, and also the repairs after an attack on it. The [store](m5b-store.md) and `ctx.EndSession()` are done too. The second repair of forms with a file is joined with them, and all suites of core, client, lvt and docs ran on the joined code. A form with a file is now faster than in v0.39.12. Next: an attack on the joined code, and `/simplify` for Phase A and for steps 1 to 6 of Phase B. Then Phase E.
 
+Two more attacks on 2026-12-27 compared this branch with v0.39.12, one on stored fields and one on forms with a file. Their breaks are repaired: a form with a file never waits long for its page, a page starts fresh after a visit to a different page, a sign-out reaches each store of the process, and a reload shows the fields of one tab. The tests of both attacks then ran again on both versions. The owner decided on the same day that two clicks at the same moment in two tabs get no new rule, because stored data gets a plan of its own.
+
 All of M5a and `ctx.ResetField` of M4b are on this branch of core. The security repairs of uploads came in three merges on 2026-12-26. The first one had only a part of them. The second one brought the next eight commits, and the third one the last two. The owner approved the plans of M5c, M5d and M5f on 2026-12-26. They change decisions 8, 10 and 13 to 15 here, and Phases D and E. The work in the client needs a branch of the client that has M5a and M4b.
 
 | Phase | What | Repos | Lines | Waits for | Status |
 |---|---|---|---|---|---|
 | A | The WebSocket code in small functions | core | 0 | M4b Phase A | ☐ |
 | B | One function for each message, and an error for an unknown action | core, client, lvt, docs | 4 | A, and M5a | ☐ |
-| C | A save writes only the changed fields | core | 0 | B | ☐ |
+| C | A save writes only the changed `lvt:"persist,sync"` fields, and all other stored fields of its tab | core | 0 | B | ☐ |
 | D | The page id: a file action uses the page of the WebSocket | core, client | 0 | C | ☐ |
 | [Store](m5b-store.md) | One record for each page in the store, and `ctx.EndSession()` | core, client | 0 | D | ☐ |
 | E | Without a WebSocket, one copy of the page for each tab | core, client | 0 | Store | ☐ |
@@ -141,8 +143,9 @@ The owner's rule of 2026-12-25: a decision must be good for every customer of Li
 
 **Stored fields (Phase C)**
 
-10. A save writes only the stored fields that changed since this tab last loaded or saved them. There is one way to save, in `stored_save.go`. Only one save of a session group at a time uses the store, and it takes the saves that wait with it. The method runs outside this turn.
-    - because: today a save writes all stored fields of its tab, and so it writes old values back
+10. A save writes only the `lvt:"persist,sync"` fields that changed since this tab last loaded or saved them, and all other stored fields of its tab. If no stored field changed, it writes nothing. There is one way to save, in `stored_save.go`. Only one save of a session group at a time uses the store, and it takes the saves that wait with it. The method runs outside this turn.
+    - because: today a save writes all stored fields of its tab, and so it writes old values of `lvt:"persist,sync"` fields back
+    - alternative: only the changed fields, for both kinds | because: two tabs then mix fields that belong together. An attack (2026-12-27) charged a wrong total, and a page gave status 500 at each reload. The owner refused the mix. A value for all tabs is `lvt:"persist,sync"`, and there is no new word
     - alternative: a lock, and one save after the other | because: 100 users of one group with a store of 20 ms then waited 4.09 seconds, and 23 ms before this phase. Now they wait at most four calls
     - The saves that go together to `RedisSessionStore` need one script for each page, and the scripts of different pages run at the same time
       - because: 100 users of one group otherwise wait for up to 200 calls, one after the other
@@ -151,7 +154,7 @@ The owner's rule of 2026-12-25: a decision must be good for every customer of Li
     - The wait goes on if the browser leaves, and the change is saved
       - alternative: the save stops with the browser | because: v0.39.12 did not wait, so it saved such a change
     - `MemorySessionStore` has a lock of its own and needs no turn
-    - An action that gives a field the value that its own tab already shows is no change. So the value of a different tab stays, and the docs say to use `lvt:"persist,sync"` for such a field
+    - An action that gives a field the value that its own tab already shows is no change. So the values of a different tab stay, and the docs say to use `lvt:"persist,sync"` for such a field
     - A page that found no stored fields remembers its fresh ones. So if one read failed, a save keeps the stored fields that the page did not change
     - Core keeps a hash of the JSON of each field for each tab, 8 bytes in place of the JSON
     - alternative: compare the state before and after the action | because: a save that failed, a change in `OnConnect` and a map that a failed method changed then never reach the store
@@ -631,7 +634,9 @@ Criteria:
 - [x] `TestFile_StoreRefusesItsSave` and `_StoreRefusesItsSaveWithoutASocket` (new): the session ends on a different server while the method works. The browser gets the answer first, and then the page closes.
 - [x] `TestPostedToOwnPage_AfterAnEndElsewhere` and `_MountFails` (new): after a redirect to its own page, the next save counts. If `Mount` fails there, the page has its data as before.
 - [x] `TestTabSync_OtherAddress` and `TestEndSession_WhileAPageOpens` (new): rules at the joined places that had no test. 28 rules there were undone one at a time, and for each one a test failed.
-- [x] `TestFile_AnotherTabSavesMeanwhile` (new): the store refuses the first save of the form, because a different tab changed the record. No change of the two gets lost, also on a new WebSocket.
+- [x] `TestFile_AnotherTabSavesMeanwhile` (new): the store refuses the first save of the form, because a different tab changed the record. The form ends last, so the store has all its fields, also on a new WebSocket.
+- [x] `TestStoredFields_OfOneTab` and `_OfOneTabAtTheSameTime` (new): two tabs change different `lvt:"persist"` fields that belong together. A reload shows the fields of the tab that saved last, with each store and with two servers. A `lvt:"persist,sync"` field keeps its newest value
+- [x] `TestTabSync_FieldsOfOneTabGoTogether` (new): the same over two WebSockets, with a tab sync between the saves
 - [x] `TestEndSession_FileFormInChrome` (new, in `e2e/inspect`): a form with a file signs out and shows its own page, with and without a new cookie. The page does not load again, and the other tab does.
 - [x] `TestSignedAddressInChrome` (new, in `e2e/inspect`): middleware signs the whole query. A click and a form with a file work, with and without a WebSocket. A page without this check makes the same requests as before. Four tests in `tests/page-token.test.ts` of the client check the second try.
 - [x] `TestPostedFormReadBefore` (new): middleware reads the form, and then closes the body or takes it away. The action runs.
