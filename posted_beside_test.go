@@ -395,13 +395,32 @@ func TestFormOfTheSameLogin(t *testing.T) {
 	}{
 		{"", "", true},
 		{"a=1; b=2", "b=2; a=1", true},
-		{"a=1; _ga_X=1; lvt-flash=x", "a=1; _ga_X=2", true},
+		{"a=1; _ga_ABCDE12345=1; lvt-flash=x", "a=1; _ga_ABCDE12345=2", true},
 		{"a=1", "a=2", false},
 		{"a=1", "", false},
 		{"a=1", "a=1; b=2", false},
 	} {
 		if got := loginOf(request(test.a)) == loginOf(request(test.b)); got != test.same {
 			t.Errorf("%q and %q: %t", test.a, test.b, got)
+		}
+	}
+	same := func(name string) bool { return loginOf(request(name+"=ann")) == loginOf(request(name+"=bob")) }
+	for _, name := range []string{
+		"_gallery_session", "_garage_session", "_gat_session", "_gid_session", "_gcl_session", "_ga_session", "_fbp_session",
+		"_hjem_session", "_hjSession", "_pk_session", "_clck_session", "_uetli_session", "__utm_session", "mp_session",
+		"mp_login_mixpanel", "ph_session", "ph_phc_session", "__cf_bm_session", "__Host-session", "x_ga",
+	} {
+		if same(name) {
+			t.Errorf("a different person in the cookie %s is the same login", name)
+		}
+	}
+	for _, name := range []string{
+		"_ga", "_ga_ABCDE12345", "_gat", "_gid", "_gcl_au", "_fbp", "_fbc", "_hjSession_12345", "_hjSessionUser_12345",
+		"_pk_id.1.1fff", "_pk_ses.1.1fff", "_clck", "_clsk", "_uetsid", "_uetvid", "__utma", "__utmz", "__cf_bm",
+		"mp_0123456789abcdef0123456789abcdef_mixpanel", "ph_phc_AbC123_posthog",
+	} {
+		if !same(name) {
+			t.Errorf("the statistics cookie %s counts as a login", name)
 		}
 	}
 }

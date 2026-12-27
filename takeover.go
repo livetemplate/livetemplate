@@ -6,6 +6,7 @@ import (
 	"maps"
 	"net/http"
 	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -320,7 +321,7 @@ func loginOf(r *http.Request) string {
 	cookies := strings.Split(header, ";")
 	cookies = slices.DeleteFunc(cookies, func(c string) bool {
 		name, _, _ := strings.Cut(strings.TrimSpace(c), "=")
-		return name == "" || name == flashCookieName || slices.ContainsFunc(counterCookies, func(prefix string) bool { return strings.HasPrefix(name, prefix) })
+		return name == "" || name == flashCookieName || counterCookies.MatchString(name)
 	})
 	for i := range cookies {
 		cookies[i] = strings.TrimSpace(cookies[i])
@@ -329,9 +330,19 @@ func loginOf(r *http.Request) string {
 	return strings.Join(cookies, ";")
 }
 
-// counterCookies are the first parts of the names. A name that is missing here only makes a
-// form run without the fields of its open page.
-var counterCookies = []string{"_ga", "_gid", "_gcl_", "_fbp", "_fbc", "_hj", "_pk_", "_clck", "_clsk", "_uet", "__utm", "mp_", "ph_", "__cf_bm"}
+// counterCookies are whole names, because an app can call its login cookie _gallery_session.
+// A name that is missing here only makes a form run without the fields of its open page.
+var counterCookies = regexp.MustCompile(`^(?:` + strings.Join([]string{
+	`_ga(?:_[A-Z0-9]{10})?`, `_gat(?:_gtag)?(?:_UA[-_]\d+[-_]\d+)?`, `_gid`, `_gcl_(?:au|aw|dc|gb|gs|ag)`,
+	`_fb[pc]`,
+	`_hjSession(?:User)?_\d+`,
+	`_pk_(?:id|ses|ref)(?:\.\d+\.[0-9a-f]+)?`,
+	`_clck`, `_clsk`, `_uet[sv]id`,
+	`__utm[abctvz]`,
+	`mp_[0-9a-f]{32}_mixpanel`,
+	`ph_phc_[A-Za-z0-9]+_posthog`,
+	`__cf_bm`,
+}, "|") + `)$`)
 
 func isSameLogin(conn *session.Connection, r *http.Request) bool {
 	return slices.Equal(conn.Request.Header["Cookie"], r.Header["Cookie"]) || loginOf(conn.Request) == loginOf(r)
