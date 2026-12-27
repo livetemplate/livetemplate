@@ -24,6 +24,7 @@ type Cause struct {
 	Uploads bool              // see [UpdateResponse.Uploads]
 	Order   uint64            // see [UpdateResponse.Order]
 	Page    string            // see [UpdateResponse.Page]
+	Place   uint64            // see [UpdateResponse.Place]
 }
 
 // UpdateResponse is the form of a message to the client. [Encode] writes its
@@ -59,9 +60,23 @@ type UpdateResponse struct {
 	// message, and only if the browser gave a name. The browser sends it back when it
 	// connects again and with each request over HTTP.
 	Page string `json:"page,omitempty"`
+	// Place is the number of this message on its WebSocket. It is only in a first message
+	// with Page, and it is random. Each later message for the page counts one more, and
+	// has no number. So the browser knows the place of an update that comes over HTTP.
+	Place uint64 `json:"place,omitempty"`
 	// Number is the number of the update, only with WithInspect. The client
 	// sends it back with what it did.
 	Number uint64 `json:"number,omitempty"`
+}
+
+// Result takes the place of an update on the WebSocket if the answer to a request brings this
+// update. The browser puts the update into this place.
+type Result struct {
+	Answers uint64            `json:"answers"` // the number of the action
+	Meta    *ResponseMetadata `json:"meta"`
+	// Changes has the places in the tree that the update changes, for example "0.3". Messages
+	// for other places need not wait for it. nil says that all later messages must wait.
+	Changes *[]string `json:"changes,omitempty"`
 }
 
 // ResponseMetadata contains information about the action that generated the update.

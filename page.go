@@ -28,6 +28,8 @@ type Page struct {
 	shown   any  // the state of the last update
 	told    bool // the browser knows that the template has an error, see deliver
 
+	watch func(changes, send.Cause) // sees each message, only for an action that came over HTTP
+
 	copy  *treeNode // the tree that the browser shows; nil before the first update
 	title *string   // the title that the browser shows; nil if it never changes
 	tags  pageTags  // the attributes of <html> and <body> that the server gave
@@ -171,6 +173,9 @@ func (p *Page) encode(c changes, cause send.Cause, tr *updateTrace) ([]byte, err
 	message, statics, err := send.Encode(c.tree, cause, c.Outside, tr.number())
 	if err != nil {
 		return nil, err
+	}
+	if p.watch != nil {
+		p.watch(c, cause)
 	}
 	if encodeCheck != nil {
 		encodeCheck(c, cause, tr.number(), message)

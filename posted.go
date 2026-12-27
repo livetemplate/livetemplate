@@ -8,9 +8,12 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strconv"
+	"strings"
 	"sync/atomic"
 	"time"
 
+	"github.com/livetemplate/livetemplate/internal/jsonutil"
 	"github.com/livetemplate/livetemplate/internal/send"
 	"github.com/livetemplate/livetemplate/internal/session"
 	"github.com/livetemplate/livetemplate/internal/upload"
@@ -19,8 +22,13 @@ import (
 
 // postedAction is an action that comes over HTTP while its page has a WebSocket, as a form
 // with a file does. The body can take minutes, and other actions run in this time. After
-// it, the action runs in the loop of the WebSocket, on the data that the page has then. The
-// update goes over the WebSocket, and the request gets an empty answer.
+// it, the action runs in the loop of the WebSocket, on the data that the page has then.
+//
+// The update is the next message of the WebSocket, but the request brings it: it can be
+// compressed, and it arrives also if the WebSocket is dead. The WebSocket gets a short
+// message in its place, with the result. So the browser knows where the update belongs, and
+// what has to wait for it. If nobody waits for the request any more, the WebSocket gets the
+// update itself.
 type postedAction struct {
 	turn    *turn
 	request *http.Request
@@ -35,6 +43,13 @@ type postedAction struct {
 	outcome  outcome
 	answered bool // the loop wrote the answer to the request
 	end      postedEnd
+
+	conn    *session.Connection // that runs it
+	places  []string            // see changedPlaces
+	partial bool                // only places changes
+	onPage  bool                // the WebSocket has a message for it
+	body    []byte              // the update
+	place   uint64              // of the update on the WebSocket
 }
 
 // postedContext is the Context of an action that came over HTTP. It lives as long as the
@@ -110,6 +125,14 @@ func (h *liveHandler) connectionOf(token pageToken, userID, groupID string) (new
 // only its end counts, because it writes to the request.
 func (p *postedAction) run(conn *session.Connection) bool {
 	p.waits(true)
+	p.conn = conn
+	n := p.turn.msg.N
+	conn.AddPosted(n)
+	defer func() {
+		if !p.onPage {
+			conn.RemovePosted(n)
+		}
+	}()
 	if conn.EnqueueDispatchUntil(conn.Left(), &session.DispatchRequest{Posted: p}) {
 		select {
 		case <-p.ended:
@@ -151,7 +174,76 @@ func (p *postedAction) waits(on bool) {
 	}
 }
 
-// answer ends the request. The WebSocket already has the update.
+// isOver reports whether nobody waits for the answer any more. A handler that a time limit
+// ended can often still write, but the browser does not always get it.
+func (p *postedAction) isOver() bool { return p.request.Context().Err() != nil }
+
+// Deliver takes the update of the action, or its refusal. The request brings it, and the
+// WebSocket gets the result in its place.
+func (p *postedAction) Deliver(messageType int, data []byte, isReply bool) (rule string, err error) {
+	p.onPage = true
+	if p.isOver() {
+		return p.conn.Deliver(messageType, data, isReply)
+	}
+	p.body = data
+	result := send.Result{Answers: p.turn.msg.N, Meta: p.outcome.reply}
+	if p.partial {
+		result.Changes = &p.places
+	}
+	if result.Meta == nil {
+		result.Meta = &ResponseMetadata{}
+	}
+	mark, err := jsonutil.API.Marshal(result)
+	if err != nil {
+		return "", err
+	}
+	rule, err = p.conn.Deliver(messageType, mark, true)
+	p.place = p.conn.Place
+	return rule, err
+}
+
+const maxChangedPlaces = 20
+
+// changedPlaces names the places in the tree that an update changes, for example "0.3". Later
+// updates for other places then need not wait for this one. It returns false if they must
+// all wait: the update is a full page, has more than a tree, or changes many places.
+func changedPlaces(c changes, cause send.Cause) (places []string, ok bool) {
+	places = []string{}
+	if c.Title != nil || len(c.Tags) > 0 || len(cause.Reset) > 0 || cause.Uploads {
+		return nil, false
+	}
+	at, prefix := c.tree, ""
+	for at != nil {
+		if at.Statics != nil || at.Range != nil {
+			if prefix == "" {
+				return nil, false
+			}
+			return []string{strings.TrimSuffix(prefix, ".")}, true
+		}
+		var inner *treeNode
+		n := 0
+		for i, part := range at.Dynamics {
+			if part == nil {
+				continue
+			}
+			inner, _ = part.(*treeNode)
+			places = append(places, prefix+strconv.Itoa(i))
+			n++
+		}
+		switch {
+		case n > maxChangedPlaces && prefix == "":
+			return nil, false
+		case n > maxChangedPlaces:
+			return []string{strings.TrimSuffix(prefix, ".")}, true
+		case n != 1 || inner == nil:
+			return places, true
+		}
+		at, prefix, places = inner, places[0]+".", places[:0]
+	}
+	return places, true
+}
+
+// answer ends the request. If it has no update, the WebSocket has it.
 func (p *postedAction) answer() {
 	switch {
 	case p.end.fault == http.ErrAbortHandler:
@@ -160,6 +252,13 @@ func (p *postedAction) answer() {
 		http.Error(p.w, p.end.fault.Error(), http.StatusInternalServerError)
 		return
 	case p.answered:
+		return
+	case p.body != nil:
+		p.w.Header().Set(placeHeader, strconv.FormatUint(p.place, 10))
+		startJSON(p.w)
+		if _, err := p.w.Write(p.body); err != nil {
+			slog.Warn("Failed to write update", slog.String("component", "live_handler"), slog.Any("error", err))
+		}
 		return
 	}
 	maps.Copy(p.w.Header(), p.end.header) // of the first run, if this one is a second request
@@ -210,7 +309,14 @@ func (s *socket) posted(p *postedAction) (goOn bool) {
 	ctx := s.postedContext(p)
 	p.turn.ctx = ctx
 	defer p.turn.endValues()
+	if p.turn.msg.Action == actionFull {
+		p.turn.cause, p.turn.noMethod, p.turn.errs = causeFull, true, nil
+		s.page.forget()
+	}
+	s.page.watch = func(c changes, cause send.Cause) { p.places, p.partial = changedPlaces(c, cause) }
+	defer func() { s.page.watch = nil }()
 	page := s.live
+	page.out = p
 	page.request, page.opened, page.w, page.uploads = p.request.WithContext(ctx), p.opened.WithContext(ctx), p.w, p.uploads
 	page.browser = p.request.Context()
 	shown, cookies := s.page.uploads, len(p.w.Header()["Set-Cookie"])
@@ -219,7 +325,7 @@ func (s *socket) posted(p *postedAction) (goOn bool) {
 	p.end.fault = calledInRequest("message", func() error {
 		p.outcome = page.run(p.turn)
 		p.end.success = p.outcome.reply.Success
-		if p.outcome.reply.NoMethod { // nothing changes, so the page also keeps its files
+		if p.outcome.reply.NoMethod || p.turn.noMethod { // nothing changes, so the page also keeps its files
 			s.page.uploads = shown
 		} else {
 			s.keepFiles(p)
@@ -239,12 +345,16 @@ func (s *socket) posted(p *postedAction) (goOn bool) {
 			p.answered = true
 			// The old page stays open if the address is a download. The flash is in the cookie.
 			s.connSt.clearAllFlash()
-			page.start(p.turn, &p.outcome)
-		case s.connection.HasLeft():
-			p.answered = true
-			p.waits(false)
-			s.answerWithoutSocket(p, page)
+			if p.isOver() { // the browser can have no answer, so its form ends here
+				goOn = page.show(p.turn, &p.outcome)
+			} else {
+				page.start(p.turn, &p.outcome)
+			}
 		default:
+			if s.connection.HasLeft() {
+				s.page.forget()                               // the browser can have lost messages, so it needs the full page
+				p.outcome.async, p.outcome.streams = nil, nil // as after each closed connection
+			}
 			goOn = page.show(p.turn, &p.outcome)
 		}
 		return nil
@@ -328,15 +438,6 @@ func (s *socket) keepEnd(end postedEnd, address *url.URL) {
 		}
 	}
 	s.posts = append(s.posts[max(0, len(s.posts)+1-keptEnds):], end)
-}
-
-// answerWithoutSocket puts the update into the answer over HTTP, because the browser lost the
-// WebSocket while the method worked. Its Async does not start, as after each closed connection.
-func (s *socket) answerWithoutSocket(p *postedAction, page livePage) {
-	page.conn = nil
-	p.turn.msg.N = 0
-	p.outcome.async, p.outcome.streams = nil, nil
-	s.h.answerUpdate(&page, p.turn, &p.outcome)
 }
 
 // keepFiles keeps the files that core made for the action, because the page and the work of

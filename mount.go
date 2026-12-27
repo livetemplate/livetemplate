@@ -1294,6 +1294,9 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request, token p
 	// unknown action.
 	switch msg.Action {
 	case actionNavigate, actionPing, actionFull:
+		if msg.Action == actionFull && own != nil {
+			break // the page asks its WebSocket, and wants the answer here
+		}
 		removeKeptUploads(uploadRegistry, false)
 		http.Error(w, "action "+msg.Action+" is only supported over WebSocket", http.StatusBadRequest)
 		return
@@ -1367,6 +1370,10 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request, token p
 		defer end()
 		r, connectReq = r.WithContext(ctx), connectReq.WithContext(ctx)
 		q.r, q.connectReq = r, connectReq
+	}
+	if msg.Action == actionFull {
+		http.Error(w, "The page has no WebSocket", http.StatusGone)
+		return
 	}
 	if q.connSt != nil {
 		if strings.HasPrefix(ct, "multipart/form-data") {
@@ -1636,7 +1643,7 @@ const tooManyRequests = "Too many requests. Please slow down."
 // writeRefusal answers an action that changes nothing on the page. The browser
 // holds the form until its answer comes. The tree is empty and not null, because
 // the client reads it.
-func writeRefusal(conn *session.Connection, action, field, text string, answers uint64, tr *updateTrace) error {
+func writeRefusal(conn outlet, action, field, text string, answers uint64, tr *updateTrace) error {
 	b, _, err := send.Encode(&treeNode{}, send.Cause{Reply: &ResponseMetadata{Errors: map[string]string{field: text}, Action: action}, Answers: answers}, send.Outside{}, 0)
 	if err != nil {
 		return err
@@ -1655,7 +1662,7 @@ type pageError struct {
 	Answers uint64 `json:"answers,omitempty"` // the action that caused the update
 }
 
-func writePageError(conn *session.Connection, isReply bool, answers uint64, tr *updateTrace) error {
+func writePageError(conn outlet, isReply bool, answers uint64, tr *updateTrace) error {
 	b, err := jsonutil.API.Marshal(pageError{Type: "error", Code: "render", Message: pageErrorText, Answers: answers})
 	if err != nil {
 		return err
@@ -2402,19 +2409,25 @@ func (h *liveHandler) sendPage(conn *session.Connection, rule string, state inte
 	if err == nil {
 		page.shown = state
 	}
-	return deliver(conn, true, msg, err, cause, tr)
+	return deliver(conn, conn, true, msg, err, cause, tr)
+}
+
+// outlet takes a message for the page: the WebSocket, or the answer to a request.
+type outlet interface {
+	Deliver(messageType int, data []byte, isReply bool) (rule string, err error)
 }
 
 // deliver sends an update, or tells the browser that the template has an error. isReply
 // says if the message can wait for space in the queue. A browser that waits for a reply
 // gets a refusal. If no action caused the error, the browser hears of it only one time,
 // until an update works again: a Stream can have many events in a second.
-func deliver(conn *session.Connection, isReply bool, msg []byte, err error, cause send.Cause, tr *updateTrace) error {
+func deliver(conn *session.Connection, out outlet, isReply bool, msg []byte, err error, cause send.Cause, tr *updateTrace) error {
 	if err != nil && cause.Reply != nil {
 		slog.Error("Template update execution failed",
 			slog.String("component", "live_handler"),
 			slog.Any("error", err))
-		return writeRefusal(conn, cause.Reply.Action, "_general", pageErrorText, cause.Answers, tr)
+		cause.Reply.Success, cause.Reply.Errors = false, map[string]string{"_general": pageErrorText}
+		return writeRefusal(out, cause.Reply.Action, "_general", pageErrorText, cause.Answers, tr)
 	}
 	page, _ := conn.Page.(*Page)
 	if err != nil {
@@ -2422,7 +2435,7 @@ func deliver(conn *session.Connection, isReply bool, msg []byte, err error, caus
 			return err
 		}
 		page.told = page.told || cause.Answers == 0
-		return errors.Join(err, writePageError(conn, isReply, cause.Answers, tr))
+		return errors.Join(err, writePageError(out, isReply, cause.Answers, tr))
 	}
 	page.told = false
 	slog.Debug("sendUpdate",
@@ -2430,7 +2443,7 @@ func deliver(conn *session.Connection, isReply bool, msg []byte, err error, caus
 		slog.Int("payload_bytes", len(msg)),
 	)
 
-	return tr.send(msg, func(msg []byte) (string, error) { return conn.Deliver(WSTextMessage, msg, isReply) })
+	return tr.send(msg, func(msg []byte) (string, error) { return out.Deliver(WSTextMessage, msg, isReply) })
 }
 
 // handleGroupActionMessage handles incoming group action messages from other instances.

@@ -54,8 +54,7 @@ func TestPostedToOwnPageAsLoaded(t *testing.T) {
 					WithOpenTopics(), WithAuthenticator(headerGroupAuth{}), WithUpload("doc", UploadConfig{MaxFileSize: 100_000}))
 				p := loadPageOf(t, srv, "/", "g1")
 				ws := p.connect(t, "/")
-				wantStatus(t, "the file", p.saveTo(t, 1, to), http.StatusNoContent)
-				tree := ws.update(t)["tree"].(map[string]any)
+				tree := ws.brought(t, "the file", p.saveTo(t, 1, to))["tree"].(map[string]any)
 				loaded := loadPageOf(t, srv, to, "g1").connect(t, to).first["tree"].(map[string]any)
 				for _, slot := range []string{"0", "1"} {
 					if got, want := fmt.Sprint(tree[slot]), fmt.Sprint(loaded[slot]); got != want {

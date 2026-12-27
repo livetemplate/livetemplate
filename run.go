@@ -94,6 +94,7 @@ type livePage struct {
 	h       *liveHandler
 	page    *Page               // over HTTP, only message needs it
 	conn    *session.Connection // nil over HTTP
+	out     outlet              // conn, or the request of an action that came over HTTP
 	uploads uploadRegistry
 	userID  string
 	path    string
@@ -109,7 +110,7 @@ type livePage struct {
 func (h *liveHandler) livePage(connSt *connState, uploads uploadRegistry, conn *session.Connection, upgrade *http.Request) livePage {
 	page, _ := conn.Page.(*Page)
 	return livePage{
-		connState: connSt, h: h, page: page, conn: conn, uploads: uploads,
+		connState: connSt, h: h, page: page, conn: conn, out: conn, uploads: uploads,
 		userID: conn.UserID, path: connectPath(conn), opened: conn.Request, request: upgrade,
 	}
 }
@@ -487,7 +488,7 @@ func (p *livePage) send(t *turn, res *outcome) error {
 	defer t.tr.finish()
 	t.tr.on(p.conn.Serial)
 	msg, cause, err := p.message(t, res)
-	sent := deliver(p.conn, res.reply != nil, msg, err, cause, t.tr)
+	sent := deliver(p.conn, p.out, res.reply != nil, msg, err, cause, t.tr)
 	if err != nil && t.cause == causeAsync {
 		p.endLoading()
 	}

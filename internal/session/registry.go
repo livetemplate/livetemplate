@@ -60,7 +60,13 @@ type Connection struct {
 	// ClosedByApp is true after LiveHandler.Close. Then no waiting message runs,
 	// because the user can be signed out.
 	ClosedByApp atomic.Bool
-	mu          sync.Mutex // Protects writes to Conn
+	// Place is the number of the last message for the page, see send.UpdateResponse. Only
+	// the event loop changes it.
+	Place uint64
+	// posted has the numbers of the last actions that came over HTTP for this page.
+	postedMu sync.Mutex
+	posted   []uint64
+	mu       sync.Mutex // Protects writes to Conn
 
 	// Async sending infrastructure
 	sendChan   chan *wsMessage // Buffered channel for queued messages
@@ -329,6 +335,7 @@ func (c *Connection) Reply(messageType int, data []byte) error {
 // Deliver is Reply for a reply, and Send for each other message. It also gives the rule
 // of list t (see inspect/stages.json) that decided how the message goes out.
 func (c *Connection) Deliver(messageType int, data []byte, isReply bool) (rule string, err error) {
+	c.Place++
 	if isReply {
 		return c.queue(messageType, data, replyWait)
 	}
@@ -338,6 +345,29 @@ func (c *Connection) Deliver(messageType int, data []byte, isReply bool) (rule s
 // PongMessage is the reply to a ping of the browser. The key `pong` at the top level
 // tells the client that it is no update.
 var PongMessage = []byte(`{"pong":true}`)
+
+const maxPosted = 32
+
+// AddPosted keeps the number of an action that came over HTTP, for HasPosted.
+func (c *Connection) AddPosted(n uint64) {
+	c.postedMu.Lock()
+	defer c.postedMu.Unlock()
+	c.posted = append(c.posted[max(0, len(c.posted)+1-maxPosted):], n)
+}
+
+// RemovePosted is for an action that gets no message on this connection.
+func (c *Connection) RemovePosted(n uint64) {
+	c.postedMu.Lock()
+	defer c.postedMu.Unlock()
+	c.posted = slices.DeleteFunc(c.posted, func(have uint64) bool { return have == n })
+}
+
+// HasPosted reports whether the browser gets a message for this action, or got it.
+func (c *Connection) HasPosted(n uint64) bool {
+	c.postedMu.Lock()
+	defer c.postedMu.Unlock()
+	return slices.Contains(c.posted, n)
+}
 
 var pongFrame = &wsMessage{messageType: 1, data: PongMessage} // 1 is a text message
 

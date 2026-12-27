@@ -23,6 +23,10 @@ const (
 	// it loses the WebSocket with the update. Else the user believes that it failed.
 	doneHeader = "X-Lvt-Done"
 
+	// placeHeader is in the answer to such a POST that has the update. The body is the same
+	// message that the WebSocket would get, and the header has its place there.
+	placeHeader = "X-Lvt-Place"
+
 	// dialogHeader is in the POST of a form with a file. It says the same as Dialog in a message.
 	dialogHeader = "X-Lvt-Dialog"
 

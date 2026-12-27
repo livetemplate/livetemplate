@@ -5,7 +5,9 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
+	"fmt"
 	"log/slog"
+	mathrand "math/rand/v2"
 	"net/http"
 	"time"
 
@@ -480,12 +482,17 @@ func (s *socket) mount() (*Context, bool) {
 func (s *socket) sendFirstTree() bool {
 	// Send initial tree
 	tr := newTrace(s.h.config.Template, "websocket", "First tree").on(s.connection.Serial)
+	var place uint64
+	if s.token.id != "" {
+		place = 1 + uint64(mathrand.Uint32())
+		s.connection.Place = place - 1
+	}
 	responseBytes, err := s.page.update(s.connSt.state, s.connSt.getMessages(), send.Cause{Reply: &ResponseMetadata{
 		Success:      !s.connSt.hasErrors(),
 		Errors:       s.connSt.getErrorsOnly(),
 		Capabilities: s.h.config.Capabilities,
 		Attributes:   s.h.config.Template.attributeCensus,
-	}, Page: s.token.String()}, tr)
+	}, Page: s.token.String(), Place: place}, tr)
 	if err != nil {
 		tr.finish()
 		slog.Error("Failed to generate initial tree",
@@ -589,6 +596,10 @@ func (s *socket) ping(data []byte) bool {
 	if !s.pinged {
 		s.pinged = true
 		warnOfWire(msg.Data["wire"])
+	}
+	if msg.N != 0 { // a request of this action ended without an answer of core
+		s.connection.SendIfRoom(WSTextMessage, fmt.Appendf(nil, `{"pong":true,"n":%d,"has":%t}`, msg.N, s.connection.HasPosted(msg.N)))
+		return true
 	}
 	s.pong()
 	return true
