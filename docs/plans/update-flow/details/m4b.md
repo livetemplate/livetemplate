@@ -158,6 +158,8 @@ The trial patches are in the owner's cache folder `livetemplate-m4b`, outside th
       - Many apps store something, answer with the same page, and push the change after it. Examples are lvtpb, `lt.Async` and `handler.Publish`. So an answer without a change does nothing, and the client still remembers
       - The next update can be the one of a different person. It then moves the focus one time, as with the released client. An update without an action before it never moves the focus
       - The memory ends if the user presses something else, moves the focus, or presses Tab, an arrow, Escape, Enter, the space bar or a key that scrolls
+        - A press on something else can send the form too, because the field with `lvt-on:change` loses the focus. The memory then ends when the focus comes to a field or to an element outside the form
+          - because: a random test lost letters. The change came while the user typed in the next field, and the focus went back to the old one
       - A letter does not end it and does not move the focus. The page can have a shortcut for it
         - alternative: the letter moves the focus to the field, as built first | because: shortcuts of a page did not work after a click on Send. With the released client, they work
       - A new element with `autofocus` gets the focus if the field is gone, for example in the next step of a form. It can come with a later update than the one that took the field away
