@@ -9,6 +9,7 @@ import (
 	"os"
 
 	"github.com/livetemplate/livetemplate"
+	"github.com/livetemplate/livetemplate/pubsub"
 	"github.com/redis/go-redis/v9"
 )
 
@@ -38,9 +39,9 @@ func (header) GetSessionGroup(r *http.Request, _ string) (string, error) {
 }
 
 func main() {
-	store := livetemplate.NewRedisSessionStore(redis.NewClient(&redis.Options{Addr: os.Args[1]}))
-	tmpl, err := livetemplate.New("app", livetemplate.WithSessionStore(store), livetemplate.WithAuthenticator(header{}),
-		livetemplate.WithParseFiles(os.Args[2]))
+	client := redis.NewClient(&redis.Options{Addr: os.Args[1]})
+	tmpl, err := livetemplate.New("app", livetemplate.WithSessionStore(livetemplate.NewRedisSessionStore(client)), livetemplate.WithAuthenticator(header{}),
+		livetemplate.WithPubSubBroadcaster(pubsub.NewRedisBroadcaster(client)), livetemplate.WithParseFiles(os.Args[2]))
 	if err != nil {
 		log.Fatal(err)
 	}

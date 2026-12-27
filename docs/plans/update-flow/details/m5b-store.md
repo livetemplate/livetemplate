@@ -242,6 +242,7 @@ These tests are new, except those marked "today".
 - [x] `TestEndMark_Clocks`: the model with clocks that differ by 30 seconds, a second sign-out, a tab sync, and a store that goes back. No old field comes back. The only losses are those in Known gaps
 - [x] `TestEndMark_ValueOfV03912`: a page takes over a value of v0.39.12, then a sign-out, then a click in an old tab. No old field is in the store
 - [x] `TestSave_ManyUsersOfOneGroup` (today) passes with all stores: 100 saves need at most 4 calls
+- [x] `TestSave_ManyNewTabs`: 10 tabs that open a new page at the same moment save without an error, with at most 6 calls
 - [x] `TestSave_StoreThatHidesARecord`: a save ends after 5 tries that find the same version, and the log says what is wrong with the store
 - [x] `TestStoredFields_LostSession`, `_OtherAddress`, `_TabsAfterRestart`, `_TwoHandlers` (today) pass without a change to what they expect
 - [x] `TestStoredFields_Calls`: the numbers of the table above, for Redis and a store of an app
@@ -250,6 +251,7 @@ These tests are new, except those marked "today".
 - [x] `TestRedisStore_LostAnswer`, `_ErrorsThatPass` and `_RefusedCommands` do the same as the tests of Phase C with these names
 - [x] `TestStoredFields_Asset` (today): a file makes no record and has no page name
 - [x] `TestStoredFields_Limits`: 500 pages leave 50, and pages of 60 KB leave 1 MiB, also with a `state` above 64 KB
+- [x] `TestEndSession_RealServers` (`e2e/store`): two processes with this core and one with v0.39.12 have one real Redis. A sign-out closes the tabs on the other server, and the tab of v0.39.12 stays open and works
 - [x] `TestReleased_Update`, `_StepBack` and `_SideBySide` (`e2e/store`): a program with the real v0.39.12 and this core use one real Redis. Both read what the other one wrote, also in a random order
 - [x] `TestCheckSessionStore`: the stores of core pass, and each wrong store of the test fails, except the three that [Contract](#contract) names
 - [x] `TestSQLExample`: the code in the docs and its cleanup pass on SQLite and PostgreSQL

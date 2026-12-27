@@ -4,10 +4,13 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"log"
 	"log/slog"
 	"math/rand/v2"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -18,10 +21,12 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/gorilla/websocket"
 	"github.com/livetemplate/livetemplate"
 	"github.com/livetemplate/livetemplate/internal/testutil"
+	"github.com/livetemplate/livetemplate/pubsub"
 	"github.com/redis/go-redis/v9"
 )
 
@@ -47,6 +52,10 @@ func (controller) Add(s state, _ *livetemplate.Context) (state, error) {
 	return s, nil
 }
 
+func (controller) SignOut(_ state, ctx *livetemplate.Context) (state, error) {
+	return state{}, ctx.EndSession()
+}
+
 type header struct{}
 
 func (header) Identify(*http.Request) (string, error) { return "", nil }
@@ -55,15 +64,52 @@ func (header) GetSessionGroup(r *http.Request, _ string) (string, error) {
 	return r.Header.Get("X-Group"), nil
 }
 
+func newApp(store livetemplate.SessionStore, opts ...livetemplate.Option) (http.Handler, error) {
+	tmpl, err := livetemplate.New("app", append(opts, livetemplate.WithSessionStore(store), livetemplate.WithAuthenticator(header{}),
+		livetemplate.WithParseText(template))...)
+	if err != nil {
+		return nil, err
+	}
+	return tmpl.Handle(controller{}, livetemplate.AsState(&state{})), nil
+}
+
 func newServer(t *testing.T, store livetemplate.SessionStore) string {
-	tmpl, err := livetemplate.New("app", livetemplate.WithSessionStore(store), livetemplate.WithAuthenticator(header{}),
-		livetemplate.WithParseText(template))
+	app, err := newApp(store)
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv := httptest.NewServer(tmpl.Handle(controller{}, livetemplate.AsState(&state{})))
+	srv := httptest.NewServer(app)
 	t.Cleanup(srv.Close)
 	return srv.URL
+}
+
+// The test program runs itself as a server with this core, if this variable has the address
+// of Redis.
+const serverEnv = "STORE_E2E_SERVER"
+
+func serveApp(redisAddr string) error {
+	client := redis.NewClient(&redis.Options{Addr: redisAddr})
+	app, err := newApp(livetemplate.NewRedisSessionStore(client), livetemplate.WithPubSubBroadcaster(pubsub.NewRedisBroadcaster(client)))
+	if err != nil {
+		return err
+	}
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		return err
+	}
+	fmt.Printf("http://%s\n", listener.Addr())
+	return http.Serve(listener, app)
+}
+
+// otherServer starts this core in a process of its own.
+func otherServer(t *testing.T, redis string) string {
+	program, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.CommandContext(t.Context(), program)
+	cmd.Env = append(os.Environ(), serverEnv+"="+redis)
+	return start(t, cmd)
 }
 
 var released = sync.OnceValues(func() (string, error) {
@@ -81,6 +127,9 @@ var released = sync.OnceValues(func() (string, error) {
 })
 
 func TestMain(m *testing.M) {
+	if redis := os.Getenv(serverEnv); redis != "" {
+		log.Fatal(serveApp(redis))
+	}
 	code := m.Run()
 	if program, err := released(); err == nil {
 		_ = os.RemoveAll(filepath.Dir(program))
@@ -97,7 +146,11 @@ func releasedServer(t *testing.T, redis string) string {
 	if err := os.WriteFile(page, []byte(template), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.CommandContext(t.Context(), program, redis, page)
+	return start(t, exec.CommandContext(t.Context(), program, redis, page))
+}
+
+// start runs a server until the test ends, and gives the address that it prints.
+func start(t *testing.T, cmd *exec.Cmd) string {
 	cmd.Stderr = os.Stderr
 	out, err := cmd.StdoutPipe()
 	if err == nil {
@@ -322,4 +375,44 @@ func TestReleased_List(t *testing.T) {
 	if names, err := store.List(context.Background()); err != nil || len(names) != 1 || names[0] != "me" {
 		t.Errorf("%v %v", names, err)
 	}
+}
+
+// closeCode waits for the end of the WebSocket.
+func (tb tab) closeCode(t *testing.T) int {
+	t.Helper()
+	_ = tb.ws.SetReadDeadline(time.Now().Add(10 * time.Second))
+	for {
+		_, _, err := tb.ws.ReadMessage()
+		if closed := new(websocket.CloseError); errors.As(err, &closed) {
+			return closed.Code
+		}
+		if err != nil {
+			t.Error(err)
+			return 0
+		}
+	}
+}
+
+// Two processes with this core and one with v0.39.12 have one Redis. A sign-out on one server
+// closes the tabs on the other one. v0.39.12 does not know the message, so its tab stays open
+// and works.
+func TestEndSession_RealServers(t *testing.T) {
+	addr := testutil.GetTestRedisClient(t).(*redis.Client).Options().Addr
+	old, now, far := releasedServer(t, addr), otherServer(t, addr), otherServer(t, addr)
+	oldTab := openTab(t, old+"/old")
+	for name, addresses := range map[string][2]string{"one way": {now, far}, "the other way": {far, now}} {
+		t.Run(name, func(t *testing.T) {
+			own, other := openTab(t, addresses[0]+"/"), openTab(t, addresses[1]+"/other")
+			other.click(t, "set", 7, "private")
+			own.click(t, "signOut", 0, "")
+			if code := other.closeCode(t); code != livetemplate.WSCloseSessionEnded {
+				t.Errorf("the close code is %d", code)
+			}
+			want(t, "the next person", load(t, addresses[1]+"/other"), "count-0 note-.")
+			own.click(t, "set", 1, "next") // still open
+			want(t, "the next click", load(t, addresses[1]+"/"), "count-1 note-next.")
+		})
+	}
+	oldTab.click(t, "set", 3, "old")
+	want(t, "v0.39.12 works on", load(t, old+"/old"), "count-3 note-old.")
 }

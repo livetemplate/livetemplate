@@ -306,6 +306,7 @@ type pageSave struct {
 func (h *liveHandler) savePage(ctx context.Context, groupID string, saves []*fieldSave) {
 	store := coreStore{h.config.SessionStore}
 	p := &pageSave{ctx: ctx, store: store, session: store.session(groupID), page: saves[0].known.id, saves: saves}
+	p.askAgain()
 	key := [2]string{groupID, p.page}
 	err := p.write(h.freshFor(), h.shared.get(key))
 	savesOf(groupID).Add(1)
@@ -416,6 +417,11 @@ func (p *pageSave) look() error {
 
 func (p *pageSave) found(now storedRecord) {
 	p.now, p.looked = now, true
+	p.askAgain()
+}
+
+// askAgain drops the answer of ended, because a sign-out can come at any time.
+func (p *pageSave) askAgain() {
 	p.ended = sync.OnceValues(func() (time.Time, error) { return p.store.ended(p.ctx, p.session) })
 }
 

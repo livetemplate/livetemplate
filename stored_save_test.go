@@ -105,6 +105,40 @@ func TestSave_ManyUsersOfOneGroup(t *testing.T) {
 	}
 }
 
+// A browser that starts again opens all its tabs at the same moment. Nobody has read the store
+// for this page then, also not the mark of a sign-out.
+func TestSave_ManyNewTabs(t *testing.T) {
+	store := newAppStore()
+	srv := storedServer(t, store)
+	tabs := make([]*serverTab, 10)
+	for i := range tabs {
+		tabs[i] = startTab(t, srv, "/")
+	}
+	store.gets.Store(0)
+	store.pause = 20 * time.Millisecond
+	synctest.Test(t, func(t *testing.T) {
+		var wg sync.WaitGroup
+		for i, tab := range tabs {
+			wg.Go(func() {
+				tab.change(t, func(s *storedState) {
+					if i == 0 {
+						s.Saved = 1
+					} else {
+						s.Note = fmt.Sprint(i)
+					}
+				})
+			})
+		}
+		wg.Wait()
+	})
+	if gets, sets := store.gets.Load(), store.sets.Load(); gets+sets > 6 {
+		t.Errorf("%d times Get and %d times Set", gets, sets)
+	}
+	if last := has(t, srv, "/"); last.Saved != 1 || last.Note == "" {
+		t.Errorf("the store has %+v", last)
+	}
+}
+
 // A call of the store that never ends stops only its own save, and not the group.
 func TestSave_StoreHangs(t *testing.T) {
 	store := newAppStore()
