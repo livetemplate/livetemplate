@@ -239,6 +239,7 @@ type liveHandler struct {
 	tempFileManager uploadTempFileManager
 	needsStreaming  bool     // true if any field needs the streaming multipart path: Proxied or Volume-with-Dir (static, computed at Handle)
 	httpPages       sync.Map // groupID → *httpPage (what the browser shows, for the answer to a POST)
+	leftForms       sync.Map // id of a page → *leftForm
 	pendingMessages sync.Map // browserKey → *pendingMessages (messages an HTTP response showed, for the WebSocket connect that follows)
 
 	// ephemeralSweepTTL is the idle TTL for the pages of HTTP sessions in
@@ -292,6 +293,7 @@ type connState struct {
 	ownTab       string                   // The token of the page whose request this is, if its WebSocket is on a different server.
 	userID       string                   // Only with ownTab.
 	known        knownFields              // What this tab knows about its stored fields.
+	left         *leftForm                // The last form with a file, while a new WebSocket can take it over.
 	mountData    map[string]interface{}   // Query params of the latest connect or navigate Mount; a Remount reuses them.
 	streams      map[string]runningStream // Stream calls by key; touched only on the event loop.
 }
@@ -1391,7 +1393,7 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request, token p
 		connState: q.connSt, h: h, uploads: uploadRegistry,
 		userID: userID, path: r.URL.Path, opened: connectReq, request: r, browser: asked, w: w, waited: waited,
 	}
-	h.answerAction(&p, newTurn("http", 0)) // a request has only one answer, so the browser needs no number
+	h.answerAction(&p, newTurn("http", 0), token) // a request has only one answer, so the browser needs no number
 }
 
 // fileErrors gives the errors of the files of a request, by field. The action runs also with
@@ -1412,8 +1414,17 @@ func fileErrors(refused error, ended []FieldError) map[string]string {
 
 // answerAction runs the action of an HTTP request, and answers with the changes. A
 // browser without JavaScript gets a page.
-func (h *liveHandler) answerAction(p *livePage, t *turn) {
+func (h *liveHandler) answerAction(p *livePage, t *turn, token pageToken) {
+	var before map[int]reflect.Value
+	if p.ownTab != "" {
+		before = copyFields(p.state)
+	}
 	res := p.run(t)
+	if p.ownTab != "" && res.redirected == 0 { // the page can have a new WebSocket now
+		h.leaveForm(token, &leftForm{
+			owner: browserKey{p.groupID, p.userID}, page: p.pageName, connSt: p.connState, uploads: p.uploads,
+		}, before)
+	}
 	if p.waited != nil {
 		p.waited.waits(false)
 	}

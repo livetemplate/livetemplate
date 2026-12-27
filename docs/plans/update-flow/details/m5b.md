@@ -218,7 +218,14 @@ The owner's rule of 2026-12-25: a decision must be good for every customer of Li
       - The `Context` of an action that then runs over HTTP does not end with its request
     - If the queue of a page is full, the page keeps the last push of each action, for at most 64 names. This is so for each method, also after a click
       - because: a method that calls `TriggerAction` 50 times for its progress ended at 32 %. In v0.39.12, a click has the same fault
-    - A closed connection also stops the wait if the loop is busy or `OnDisconnect` runs. If it closes while the method runs, HTTP answers with status 200 and the update | because: the new connection of the page does not have the errors of the method
+    - A closed connection also stops the wait if the loop is busy or `OnDisconnect` runs
+    - If the page connects again while the method runs, the new connection takes over what the method changed: the fields, the errors, the flash and the files. All other fields start as after each break. Asked by the owner, 2026-12-26
+      - because: without it, the user sees no file name and no error text. v0.39.12 showed them, but the server did not know it, and a later update could be wrong
+      - Core compares the fields before and after the method. The stored ones come from the store, so a later change of a different tab stays
+      - The page can also connect again after the method, while the answer is on its way. So core keeps the changed fields for 10 seconds. A later action of the old connection changes them too
+      - A new connection takes them only for the same user, group, page name and page id. After `Close` it gets nothing
+      - alternative: the new connection takes the whole state of the old one | because: `Mount` can have newer data
+      - alternative: the client adds the error texts to the new page | because: the server does not know them, so the client then needs the full page before each next update
     - While the action waits and while it runs, the time limits of the `http.Server` do not count. After the method, the answer has the full `WriteTimeout`. This is also true if the page closed during the wait
     - The connection keeps the numbers and the ends of its last 32 posted actions. A second request with the same number to the same address runs nothing, and gets the answer of the first one | because: Chrome repeats a POST by itself if a connection closes without an answer. After a redirect with status 307 or 308, the number is also the same, but the browser sends the form to the new address
       - The address has the query too. If a redirect with 307 or 308 goes to its own address, core does not keep this end, so the next step runs there
@@ -582,6 +589,8 @@ Criteria:
 - [x] `TestPostedFileStays` (new): a file without `Dir` stays while its page shows it, also if a different tab closes. It goes with the next posted action, also a refused one, and with the WebSocket. An `Async` can still read the file of its action after the next form. Without a WebSocket, the file goes with the answer. `uploads.md` and the changelog say this.
 - [x] `TestPostedTwice` (new): a second request with the same number runs nothing and leaves no file. It gets the same status, also after a redirect, a refusal and a panic. The same number to a different address runs. After a 307 or 308, each step runs one time, also if only the query changes or the address is the same (`TestPostedTo307`). A second request gets the same 307 (`TestPostedTwiceTo307`).
 - [x] `TestPlaceOfAPostedUpdate` (new): the answer has the changes and its place, and the WebSocket gets the marker. A click after it counts one more. A client without the id of its page gets no place.
+- [x] `TestFormOnANewSocket` (new): the page connects again before the end of the body, during the method, after it, and two times. The new connection shows the fields without a tag, the errors, the flash and the file. A later action counts. A different user and a closed page get nothing.
+- [x] `TestFileFormInChrome` (new, in `e2e/inspect`): a dead WebSocket, a new one during the method, a stopped request, a reload, a slow answer, and three redirects. Before the repairs, six of its eight parts failed.
 - [x] `TestPostedRequestEnds` (new): the request ends before the method. The update comes over the WebSocket, one time.
 - [x] `TestPingAsksForAPost` and `TestPostedFullPage` (new): the pong says if the server has the action. The full page comes over a POST, and says so if the page has no WebSocket.
 - [x] `TestChangedPlaces` (new): the places that a marker names, for a text, a list, a full page, a title and a reset.
@@ -681,7 +690,9 @@ What the work taught:
 - If the app is on a different origin than its page, the client does not send the two headers. An upload then works as today | because: a new header needs a permission (CORS) that the app did not give. The name in an address needs no permission.
 - If Chrome repeats a POST after the page connected again, the action runs again, because the numbers are on the old connection. The way to this needs a server that closes the connection in the middle of an action. `TestNoSecondRun` of Phase E decides if the page must keep the numbers.
 - An action with a file that redirects with status 307 or 308 to a page of the same app sends the form there again. The second action then runs on the data of the first page. A test gave the same result with v0.39.12. Status 303 does not have this fault.
-- An action over HTTP while the client connects again can save after the new WebSocket read the store. The tab then shows the old value until the next change.
+- If a page connects again to a different server while its form with a file runs, the new connection does not show what the form changed, also not its errors. The event `lvt:error` still has them. A message through the broadcaster can close this, with a test of two servers.
+- The new connection does not see a change behind a pointer in the state, because core does not follow pointers. The next action shows it.
+- The `Async` and the `Stream` of an action end with its connection, as for a click.
 - If middleware reads a form before core, core cannot see that a part of its body is missing. This is as in v0.39.12.
 - A later update for the same part of the page as a large answer waits for this answer. For a list, the marker could name the changed rows.
 - An update with a title, a reset or a new outer structure names no places, so all later messages wait for it. The same applies to each update with `WithInspect`, which is only for development.

@@ -232,6 +232,7 @@ func (p *livePage) runMethod(t *turn, res *outcome) {
 // keep takes new data, which the browser does not show yet.
 func (p *livePage) keep(state any) {
 	p.state = state
+	p.followLeft()
 	if p.conn != nil {
 		p.conn.State = state
 		p.page.behind = true

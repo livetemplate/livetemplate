@@ -138,7 +138,11 @@ func (s *socket) open(w http.ResponseWriter) bool {
 	s.live = s.h.livePage(s.connSt, s.uploadRegistry, s.connection, s.r)
 
 	lifecycleCtx, ok := s.mount()
-	if !ok || !s.sendFirstTree() {
+	if !ok {
+		return false
+	}
+	s.takeLeft()
+	if !s.sendFirstTree() {
 		return false
 	}
 
@@ -813,6 +817,11 @@ func (s *socket) fromServer(req *session.DispatchRequest) {
 		t.cause = causeAsync
 	case req.Action == actionRemount:
 		t.cause, t.msg.Data = causeRemount, s.connSt.mountData
+	case req.Action == actionLeft:
+		if !s.takeLeft() {
+			return
+		}
+		t.noMethod = true
 	case req.Action == actionSync:
 		t.cause, t.msg.Data, t.fields = causeSync, s.connSt.mountData, syncedFields(req.Data)
 	}

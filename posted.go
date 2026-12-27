@@ -322,6 +322,7 @@ func (s *socket) posted(p *postedAction) (goOn bool) {
 	shown, cookies := s.page.uploads, len(p.w.Header()["Set-Cookie"])
 	s.page.uploads = showPosted(shown, s.uploadRegistry, p.uploads)
 	goOn = true
+	before := copyFields(s.connSt.state)
 	p.end.fault = calledInRequest("message", func() error {
 		p.outcome = page.run(p.turn)
 		p.end.success = p.outcome.reply.Success
@@ -359,6 +360,11 @@ func (s *socket) posted(p *postedAction) (goOn bool) {
 		}
 		return nil
 	})
+	if p.end.fault == nil && !p.turn.noMethod && p.outcome.redirected == 0 && !p.outcome.reply.NoMethod {
+		s.h.leaveForm(s.token, &leftForm{
+			from: s.connection, owner: browserKey{s.groupID, s.userID}, page: s.connSt.pageName, connSt: s.connSt, uploads: p.uploads,
+		}, before)
+	}
 	return goOn
 }
 

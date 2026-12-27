@@ -69,6 +69,10 @@ const actionRemount = "__remount__"
 // tabs when an action changed a sync field; an app cannot send it.
 const actionSync = "__sync__"
 
+// actionLeft is a reserved server-side action name. A connection that receives it takes over
+// what a form with a file changed on an older connection of the same page.
+const actionLeft = "__left__"
+
 // actionClose is a reserved server-side action name that LiveHandler.Close
 // sends to other instances. handleTopicActionMessage closes the topic's
 // connections for it directly, with the reason in data["reason"]; it never
