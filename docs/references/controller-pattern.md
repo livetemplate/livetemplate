@@ -554,6 +554,8 @@ func (c *RoomController) Mount(state RoomState, ctx *livetemplate.Context) (Room
 }
 ```
 
+If the ACL function returns an error, for example without its database, the status is 500. An error that wraps `ErrTopicForbidden` is a refusal with a reason, and the status stays 403.
+
 Do not put `if !ctx.IsInitialMount()` around `Subscribe`. The page load then skips the check, so its HTML can show the data to a person without the right.
 
 If the page must also open without the news of the topic, handle the error in `Mount`:
@@ -566,7 +568,7 @@ if err != nil && !errors.Is(err, livetemplate.ErrTopicForbidden) {
 state.IsMember = err == nil
 ```
 
-**(2) Propagate the error to surface `lvt:error`.** When a controller propagates a `*TopicForbiddenError` from `Mount` on the WS-connect path, the server emits a `{"type":"error","code":"topic_forbidden","topic":<denied>}` envelope, logs a structured warning, and **keeps the connection open** — adopting the controller's returned state and continuing the normal mount lifecycle (`saveFields`, `OnConnect`, initial-tree send). The client dispatches a `lvt:error` `CustomEvent` on the `[data-lvt-id]` wrapper element. If the page had a connection without a refusal before, the client then loads the page again, one time. So a user who lost the right during a break sees "Forbidden". See the [Client Error Envelope section in the PubSub reference](pubsub.md#client-error-envelope-lvterror) for the wire-level contract.
+**(2) Propagate the error to surface `lvt:error`.** When a controller propagates a `*TopicForbiddenError` from `Mount` on the WS-connect path, the server emits a `{"type":"error","code":"topic_forbidden","topic":<denied>}` envelope, logs a structured warning, and **keeps the connection open** — adopting the controller's returned state and continuing the normal mount lifecycle (`saveFields`, `OnConnect`, initial-tree send). The client dispatches a `lvt:error` `CustomEvent` on the `[data-lvt-id]` wrapper element. See the [Client Error Envelope section in the PubSub reference](pubsub.md#client-error-envelope-lvterror) for the wire-level contract.
 
 **(3) Don't swallow the error if you want it surfaced.** A controller that swallows the denied Subscribe — `_ = ctx.Subscribe("denied"); return s, nil` — emits **no envelope**. The Phase 4 contract is on the propagated-error scenario only; if you want the client to see `lvt:error`, return the error. Returning `nil` is a quiet allow-and-continue.
 

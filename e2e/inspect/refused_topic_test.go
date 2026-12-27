@@ -31,19 +31,15 @@ func (c roomCtrl) Mount(s roomState, ctx *lt.Context) (roomState, error) {
 }
 
 // TestRefusedTopicAfterABreak: the user loses the right to a room while the page has no
-// connection. The browser then loads the page one time and shows "Forbidden". With the guard
-// of older docs, the page load works, so the page stays open.
+// connection. The page stays open, and with it the text that the user typed.
 func TestRefusedTopicAfterABreak(t *testing.T) {
 	bundle := clientBundle(t)
-	if bundle == nil {
-		t.Skip("the released client does not know this rule")
-	}
 	for _, guarded := range []bool{false, true} {
 		t.Run(fmt.Sprintf("guarded=%v", guarded), func(t *testing.T) {
 			var refuses atomic.Bool
 			var loads, sockets atomic.Int32
 			tmpl := lt.Must(lt.New("room", lt.WithParseText(`<!DOCTYPE html><html><head><title>R</title></head><body>
-<p>{{if .Member}}member{{else}}guest{{end}}</p><script src="/client.js"></script></body></html>`),
+<p>{{if .Member}}member{{else}}guest{{end}}</p><form><textarea name="text"></textarea></form><script src="/client.js"></script></body></html>`),
 				lt.WithTopicACL(func(string, string, *http.Request) (bool, error) { return !refuses.Load(), nil })))
 			room := tmpl.Handle(roomCtrl{guarded}, lt.AsState(&roomState{}))
 			mux := http.NewServeMux()
@@ -71,7 +67,11 @@ func TestRefusedTopicAfterABreak(t *testing.T) {
 				t.Fatal(err)
 			}
 			waitFor(t, ctx, "the page of a member", `document.querySelector("p")?.textContent==="member"&&liveTemplateClient.isReady()`)
-			breaks := func() {
+			if err := chromedp.Run(ctx, chromedp.SendKeys("textarea", "a long message", chromedp.ByQuery)); err != nil {
+				t.Fatal(err)
+			}
+			refuses.Store(true)
+			for range 2 {
 				before := sockets.Load()
 				wire.set(true)
 				time.Sleep(200 * time.Millisecond)
@@ -81,27 +81,13 @@ func TestRefusedTopicAfterABreak(t *testing.T) {
 						t.Fatal("the page did not connect again")
 					}
 				}
+				waitFor(t, ctx, "the page of a guest", `document.querySelector("p")?.textContent==="guest"&&liveTemplateClient.isReady()`)
 			}
-			refuses.Store(true)
-			breaks()
-			if !guarded {
-				waitFor(t, ctx, "Forbidden", `document.body.textContent.trim()==="Forbidden"`)
-				time.Sleep(3 * time.Second) // a loop would load the page again
-				if n := loads.Load(); n != 2 {
-					t.Errorf("%d page loads, want 2", n)
-				}
-				return
+			time.Sleep(2 * time.Second)
+			waitFor(t, ctx, "the typed text", `document.querySelector("textarea")?.value==="a long message"`)
+			if n := loads.Load(); n != 1 {
+				t.Errorf("%d page loads, want 1", n)
 			}
-			// The page had a good connection before, so it loads one time. The new page has the
-			// refusal from its start, and stays.
-			waitFor(t, ctx, "the page of a guest", `document.querySelector("p")?.textContent==="guest"&&liveTemplateClient.isReady()`)
-			time.Sleep(3 * time.Second)
-			breaks()
-			time.Sleep(3 * time.Second)
-			if n := loads.Load(); n != 2 {
-				t.Errorf("%d page loads, want 2", n)
-			}
-			waitFor(t, ctx, "the page of a guest", `document.querySelector("p")?.textContent==="guest"`)
 		})
 	}
 }

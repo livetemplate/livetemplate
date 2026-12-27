@@ -6,110 +6,125 @@ import (
 	"errors"
 	"html"
 	"log/slog"
-	"maps"
 	"net/http"
-	"time"
+	"regexp"
 
 	"github.com/livetemplate/livetemplate/internal/session"
 )
 
-// mountWork is the work that the last Mount of a page asked for with Async. Mount runs again
-// for a link, a Remount and a tab sync, and the page then shows what this last Mount says. So
-// core ends the work of the Mount before it, and drops its result.
+// workGroup is the work that one method asked for. After end, its results do not count.
+type workGroup struct {
+	left int // how many results are missing
+	ends <-chan struct{}
+	stop context.CancelFunc
+}
+
+func (g *workGroup) end() {
+	if g.left > 0 {
+		g.stop()
+	}
+	*g = workGroup{}
+}
+
+// took counts a result. It returns false if a different method asked for it.
+func (g *workGroup) took(done *session.AsyncCompletion) bool {
+	if g.left == 0 || done.Stopped != g.ends {
+		return false
+	}
+	if g.left--; g.left == 0 {
+		g.stop()
+	}
+	return true
+}
+
+// mountWork is the work that Mount asked for with Async. Mount runs again for a link, a Remount
+// and a tab sync, and the last Mount decides: the work of the one before ends.
 //
-// If Remounts come faster than the work ends, no result would ever arrive. So work that takes
-// the place of other work gets time: two times as long as the work before it had. A Remount or
-// a tab sync in this time waits for the end of the work. Each of these times is at least two
-// times as long as the last one, so after a few of them the work has enough.
+// With only this rule, a page would get no result if Remounts come faster than the work ends.
+// So work that took the place of other work runs to its end, and shows its result. The newest
+// Mount waits for it.
 type mountWork struct {
-	left  int // how many results are missing
-	ends  <-chan struct{}
-	stop  context.CancelFunc
-	began time.Time
-	until time.Time              // so long, a Remount waits
-	held  map[string]*time.Timer // the Remount and the tab sync that wait
+	workGroup
+	isSecond bool // it took the place of other work
+	pending  bool // the page has no result yet
+	next     []asyncContinuation
+	answers  uint64 // of next
 }
 
-// maxHeld is the longest time that a Remount waits. It can take a right away from the user.
-const maxHeld = time.Minute
+func (m *mountWork) end() {
+	m.workGroup.end()
+	*m = mountWork{}
+}
 
-// endMountWork ends the work of the Mount before. It comes after a Mount that worked.
-func (p *livePage) endMountWork(isLink bool) {
-	old := p.mountWork
-	p.mountWork = mountWork{held: old.held}
-	if old.left == 0 {
-		return
+// mounted takes the work of a Mount that worked. The page is new after a connection and a link.
+func (m *mountWork) mounted(ops []asyncContinuation, answers uint64, isNew bool) {
+	if isNew || len(ops) == 0 || !m.isSecond {
+		isSecond, pending := m.left > 0 && !isNew, m.pending || isNew
+		m.end()
+		m.isSecond, m.pending = isSecond, pending && len(ops) > 0
 	}
-	old.stop()
-	p.page.working -= old.left
-	if !isLink { // the user waits for the new page
-		p.mountWork.until = time.Now().Add(min(2*time.Since(old.began), maxHeld))
+	m.next, m.answers = ops, answers
+}
+
+// startMountWork starts the work of the last Mount, if the page is free. It comes after the
+// update, so that the browser shows its page first.
+func (p *livePage) startMountWork() {
+	if m := &p.mountWork; m.left == 0 && len(m.next) > 0 {
+		m.workGroup = p.startWork(m.next, m.answers)
+		m.next = nil
 	}
 }
 
-// startMountWork starts the work of a Mount, after the browser got its page.
-func (p *livePage) startMountWork(ops []asyncContinuation, answers uint64) {
-	if len(ops) == 0 {
-		return
-	}
+func (p *livePage) startWork(ops []asyncContinuation, answers uint64) workGroup {
 	ctx, stop := context.WithCancel(p.asyncContext())
-	m := &p.mountWork
-	m.left, m.ends, m.stop, m.began = len(ops), ctx.Done(), stop, time.Now()
-	p.startWork(ctx, ops, answers)
-}
-
-func (p *livePage) startWork(ctx context.Context, ops []asyncContinuation, answers uint64) {
 	for _, work := range ops {
-		p.page.working++
 		spawnAsyncWork(ctx, p.conn, work, answers)
 	}
+	return workGroup{len(ops), ctx.Done(), stop}
 }
 
-// tookMountWork counts a result of the last Mount. It returns false for the result of an
-// action or of OnConnect. After the last one, a Remount that waits can run.
-func (p *livePage) tookMountWork(done *session.AsyncCompletion) bool {
+// tookWork counts a result. It returns true if Mount asked for it.
+func (p *livePage) tookWork(done *session.AsyncCompletion) (ofMount bool) {
 	m := &p.mountWork
-	if m.left == 0 || done.Stopped != m.ends {
-		return false
-	}
-	if m.left--; m.left == 0 {
-		m.stop()
-		for action, timer := range m.held {
-			if timer.Stop() {
-				p.conn.EnqueueDispatchMerged(&session.DispatchRequest{Action: action})
-			}
+	switch {
+	case m.took(done):
+		if m.left == 0 {
+			m.isSecond, m.pending = false, false
 		}
-		clear(m.held)
+		return true
+	case !p.connectWork.took(done):
+		p.page.working--
 	}
-	return true
+	return false
 }
 
-// holds reports whether a Remount or a tab sync has to wait, and then sends it again later.
-func (p *livePage) holds(req *session.DispatchRequest) bool {
-	m, conn := &p.mountWork, p.conn
-	if timer := m.held[req.Action]; timer != nil {
-		timer.Stop()
-		delete(m.held, req.Action)
-	}
-	wait := time.Until(m.until)
-	if m.left == 0 || wait <= 0 {
-		return false
-	}
-	if m.held == nil {
-		m.held = map[string]*time.Timer{}
-	}
-	m.held[req.Action] = time.AfterFunc(wait, func() { conn.EnqueueDispatchMerged(req) })
-	return true
+// isLoading is .lvt.Pending.
+func (p *livePage) isLoading() bool {
+	return p.page.working > 0 || p.connectWork.left > 0 || p.mountWork.pending
+}
+
+// endWork is for a Mount with an error: no Mount permits this data any more. It reports
+// whether the page showed "Loading" for it.
+func (p *livePage) endWork() bool {
+	waited := p.connectWork.left > 0 || p.mountWork.pending
+	p.connectWork.end()
+	p.mountWork.end()
+	return waited
 }
 
 // waitForWork runs the work that Mount asked for, because the browser gets only one answer to
-// this request, and no WebSocket brings a result later. It returns false if nobody waits for the
-// answer any more.
-func (q *pageRequest) waitForWork() bool {
+// this request, and no WebSocket brings a result later. It returns false if it did not wait to
+// the end: nobody waits for the answer any more (asked), or the server stops.
+func (q *pageRequest) waitForWork(asked context.Context) bool {
 	if len(q.work) == 0 {
 		return true
 	}
-	q.work[0].from.ended.Store(true)                      // before the work runs, as on a WebSocket
+	h, connSt := q.h, q.connSt
+	store := coreStore{h.config.SessionStore}
+	storeCtx := q.r.Context() // of an action, it does not end if the browser leaves
+	before, _ := store.mark(storeCtx, store.session(q.groupID))
+	shared := q.work[0].from
+	shared.ended.Store(true)                              // before the work runs, as on a WebSocket
 	ctx, stop := context.WithCancel(context.Background()) // as on a WebSocket, it has no values of the request
 	defer stop()
 	waitsLong(q.w, q.r, true)
@@ -118,42 +133,66 @@ func (q *pageRequest) waitForWork() bool {
 	for _, work := range q.work {
 		go runAsyncWork(ctx, work, func(done *session.AsyncCompletion) { results <- done })
 	}
-	errs, changed := map[string]string{}, false
+	ended := make([]*session.AsyncCompletion, 0, len(q.work))
 	for range q.work {
-		var done *session.AsyncCompletion
 		select {
-		case done = <-results:
-		case <-q.asked.Done():
+		case done := <-results:
+			ended = append(ended, done)
+		case <-asked.Done():
+			return false
+		case <-h.shutdownChan:
 			return false
 		}
+	}
+	h.takeChanges(connSt) // of other clicks in the meantime
+	for _, done := range ended {
 		var next any
 		err := calledInRequest("Async", func() (err error) {
-			next, err = done.Apply(q.connSt.state, done.Result, done.Err)
+			next, err = done.Apply(connSt.state, done.Result, done.Err)
 			return err
 		})
-		q.work[0].from.takeLate(err == nil)
+		shared.takeLate(err == nil)
 		if err == nil {
-			q.connSt.state, changed = next, true
-		} else {
-			if !isPanic(err) {
-				slog.Warn(causes[causeAsync].failed,
-					slog.String("component", "live_handler"),
-					slog.String("group_id", q.groupID),
-					slog.Any("error", err))
-			}
-			q.failed = errors.Join(q.failed, err)
-			maps.Copy(errs, errorsOnPage(err))
+			connSt.state = next
+			continue
 		}
+		if !isPanic(err) {
+			slog.Warn(causes[causeAsync].failed,
+				slog.String("component", "live_handler"),
+				slog.String("group_id", q.groupID),
+				slog.Any("error", err))
+		}
+		q.failed = errors.Join(q.failed, err)
+		connSt.setErrors(errorsOnPage(err))
 	}
-	q.connSt.setErrors(errs)
-	if changed && q.keeps {
-		q.h.saveFields(q.r.Context(), q.connSt, nil)
-	}
+	h.saveFields(storeCtx, connSt, nil)
+	after, err := store.mark(storeCtx, store.session(q.groupID))
+	q.isOver = err == nil && after != before
 	return true
 }
 
+// answerOver answers a request whose session ended while it waited, for example with a sign-out
+// in a different tab. The data are of the last person.
+func (q *pageRequest) answerOver() {
+	if wantsJSON(q.r) {
+		http.Error(q.w, "The session is over", http.StatusServiceUnavailable) // the client asks again
+		return
+	}
+	writeRelativeRedirect(q.w, q.r, sameAddress(q.r), http.StatusSeeOther)
+}
+
+// sameAddress is relativeSelfReference with the query.
+func sameAddress(r *http.Request) string {
+	address := relativeSelfReference(r)
+	if query := r.URL.Query().Encode(); query != "" {
+		address += "?" + query
+	}
+	return address
+}
+
 // waitParam is in the address that a browser without JavaScript loads if the page has work of
-// Mount. No code of the app sees it.
+// Mount. No code of the app sees it. Something between the browser and core can remove it, so
+// the browser gets a cookie with this name too. The client removes the cookie.
 const waitParam = "lvt-wait"
 
 type (
@@ -161,8 +200,12 @@ type (
 	fetchedKey struct{}
 )
 
-// wantsResult reports whether the browser asks for the page with the results of the work.
-func wantsResult(r *http.Request) bool { return r.Context().Value(waitKey{}) != nil }
+// wantsResult reports whether the browser asks for the page with the results of the work. It
+// has no JavaScript then.
+func wantsResult(r *http.Request) bool {
+	_, err := r.Cookie(waitParam)
+	return err == nil || r.Context().Value(waitKey{}) != nil
+}
 
 // isFetchedPage reports whether the client asks for the HTML of a page, and then connects to it.
 func isFetchedPage(r *http.Request) bool { return r.Context().Value(fetchedKey{}) != nil }
@@ -172,77 +215,38 @@ func isFetchedPage(r *http.Request) bool { return r.Context().Value(fetchedKey{}
 // JSON. Each other program gets the page with the results: a robot, curl, or a browser with an
 // address that is not secure, which sends no Sec-Fetch-Dest.
 func connectsLater(r *http.Request) bool {
-	if wantsJSON(r) || wantsResult(r) {
+	switch {
+	case wantsJSON(r):
 		return false
+	case isFetchedPage(r):
+		return true
 	}
 	switch r.Header.Get("Sec-Fetch-Dest") {
 	case "document", "iframe", "frame", "embed", "object":
-		return true
+		return !wantsResult(r)
 	}
-	return isFetchedPage(r)
+	return false
 }
 
-// withReload puts a tag into page that only a browser without JavaScript obeys: it loads the
-// page again, and the server then waits for the work. No Content-Security-Policy stops it.
-func withReload(page []byte, r *http.Request) []byte {
+// beforePage finds the place after the tag <head>, or where the browser starts a head itself.
+var beforePage = regexp.MustCompile(`(?is)^(?:\s|\x{feff}|<!--.*?-->|<(?:!doctype|html|head)\b(?:[^>"']|"[^"]*"|'[^']*')*>)*`)
+
+// withReload is for a browser without JavaScript: it loads the page again, and the server then
+// waits for the work. No Content-Security-Policy stops the tag. A frame can forbid it, so the
+// page has a link too. The tag comes before each <base>.
+func withReload(w http.ResponseWriter, page []byte, r *http.Request) []byte {
+	address := addressOf(r)
+	http.SetCookie(w, &http.Cookie{Name: waitParam, Value: "1", Path: address.EscapedPath(), MaxAge: 30, SameSite: http.SameSiteLaxMode})
 	query := waitParam + "=1"
-	if sent := addressOf(r).RawQuery; sent != "" {
-		query = sent + "&" + query
+	if address.RawQuery != "" {
+		query = address.RawQuery + "&" + query
 	}
-	at := startOfHead(page)
+	query = html.EscapeString(query)
+	at := beforePage.FindIndex(page)[1]
 	return bytes.Join([][]byte{
 		page[:at],
-		[]byte(`<noscript><meta http-equiv="refresh" content="0;url=?` + html.EscapeString(query) + `"></noscript>`),
+		[]byte(`<noscript><meta http-equiv="refresh" content="0;url=?` + query + `"></noscript>`),
 		page[at:],
+		[]byte(`<noscript><a href="?` + query + `">Load the full page</a></noscript>`),
 	}, nil)
-}
-
-// startOfHead gives the place after the tag <head>, or where the browser starts a head itself.
-// It is before each <base>, and never before the doctype.
-func startOfHead(page []byte) int {
-	at := 0
-	for {
-		rest := bytes.TrimLeft(page[at:], " \t\r\n\f\ufeff")
-		start := len(page) - len(rest)
-		end, isHead := 0, false
-		switch {
-		case bytes.HasPrefix(rest, []byte("<!--")):
-			if end = bytes.Index(rest, []byte("-->")); end >= 0 {
-				end += len("-->")
-			}
-		case bytes.HasPrefix(rest, []byte("<!")), isTag(rest, "html"):
-			end = endOfTag(rest)
-		case isTag(rest, "head"):
-			end, isHead = endOfTag(rest), true
-		}
-		if end <= 0 {
-			return at
-		}
-		if at = start + end; isHead {
-			return at
-		}
-	}
-}
-
-func isTag(page []byte, name string) bool {
-	n := len(name) + 1
-	return len(page) > n && page[0] == '<' && bytes.EqualFold(page[1:n], []byte(name)) && bytes.IndexByte([]byte(" \t\r\n\f/>"), page[n]) >= 0
-}
-
-// endOfTag gives the place after the ">" that ends the tag at the start of page, or 0.
-func endOfTag(page []byte) int {
-	quote := byte(0)
-	for i, c := range page {
-		switch {
-		case quote != 0:
-			if c == quote {
-				quote = 0
-			}
-		case c == '"' || c == '\'':
-			quote = c
-		case c == '>':
-			return i + 1
-		}
-	}
-	return 0
 }

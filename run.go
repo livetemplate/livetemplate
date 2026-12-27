@@ -175,8 +175,7 @@ func (o *outcome) isNotFound() bool {
 func (p *livePage) run(t *turn) (res outcome) {
 	does := t.rules()
 	if t.cause == causeAsync {
-		p.page.working-- // first, so that no fault leaves "Loading" on the page
-		t.ofMount = p.tookMountWork(t.done)
+		t.ofMount = p.tookWork(t.done) // first, so that no fault leaves "Loading" on the page
 	}
 	if t.cause == causeAction && t.msg.Dialog && !HasActionMethod(p.h.config.Controller, p.state, t.msg.Action) {
 		t.tr = nil // the page stays as it is, so there is no update to record
@@ -368,7 +367,7 @@ func (p *livePage) fail(t *turn, res *outcome) {
 	default:
 		t.tr.result("r5", "The method returned an error.")
 	}
-	if does.errorShown {
+	if waited := does.mounts && p.endWork(); does.errorShown || waited {
 		errs := errorsOnPage(res.err, t.attrs()...)
 		for field, text := range t.errs {
 			if _, ok := errs[field]; !ok {
@@ -425,9 +424,6 @@ func (h *liveHandler) isUploadComplete(action string) bool {
 // takeWork publishes, and keeps the work of the method for start.
 func (p *livePage) takeWork(t *turn, ctx *Context, res *outcome) {
 	does := t.rules()
-	if does.mounts {
-		p.endMountWork(t.cause == causeLink)
-	}
 	if pubs := ctx.pendingTopicPublishes(); len(pubs) == 0 {
 		// Nothing to do.
 	} else if does.publish {
@@ -445,7 +441,9 @@ func (p *livePage) takeWork(t *turn, ctx *Context, res *outcome) {
 		}
 		return
 	}
-	if does.async {
+	if does.mounts {
+		p.mountWork.mounted(ops, t.msg.N, t.cause == causeLink)
+	} else if does.async {
 		res.async = ops
 	} else if len(ops) > 0 {
 		slog.Warn("Async() calls inside a dispatched action are ignored (Async is only supported inside action handlers)",
@@ -462,7 +460,7 @@ func (p *livePage) message(t *turn, res *outcome) ([]byte, send.Cause, error) {
 		p.conn.Behind.Store(false)
 		p.page.forget()
 	}
-	p.page.pending = p.page.working > 0 || len(res.async) > 0
+	p.page.pending = p.isLoading() || len(res.async) > 0
 	cause := send.Cause{Reply: res.reply, Answers: t.msg.N, Reset: res.resets, Order: res.order}
 	if res.reply != nil && res.reply.NoMethod { // over HTTP, a render would remove the errors of the page
 		msg, err := p.page.encode(changes{tree: &treeNode{}}, cause, nil)
@@ -479,10 +477,12 @@ func (p *livePage) message(t *turn, res *outcome) ([]byte, send.Cause, error) {
 // browser shows "Loading" before the result.
 func (p *livePage) start(t *turn, res *outcome) {
 	t.endValues()
-	if t.rules().mounts {
-		p.startMountWork(res.async, t.msg.N)
-	} else if len(res.async) > 0 {
-		p.startWork(p.asyncContext(), res.async, t.msg.N)
+	for _, work := range res.async {
+		p.page.working++
+		spawnAsyncWork(p.asyncContext(), p.conn, work, t.msg.N)
+	}
+	if t.rules().mounts || t.ofMount {
+		p.startMountWork()
 	}
 	startStreams(p.connState, p.conn, res.streams)
 }

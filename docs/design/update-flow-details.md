@@ -899,7 +899,7 @@ A field found through its `value` or its text listens for `input`. A checkbox or
 
 One table says what each cause of an update does (`run.go :: causes`). The causes of this page are an action, a link and the end of an upload. The others are a push, a remount, a tab sync, the result of an Async and an event of a stream. The same function runs each cause on both transports.
 
-`Mount` can also ask for an Async. After each `Mount` that worked, the server ends the work of the `Mount` before (`mount_work.go :: livePage.endMountWork`). A remount or a tab sync that comes too soon after such an end waits for the result (`mount_work.go :: livePage.holds`). On a page load, the browser gets the page before the work starts, and every other program waits (`mount_work.go :: connectsLater`).
+`Mount` can also ask for an Async. The last `Mount` decides which work counts, and an error of `Mount` ends all of it (`mount_work.go :: mountWork`). If a remount or a tab sync comes during work that already took the place of other work, its own work starts after the end of that work. On a page load, the browser gets the page before the work starts, and every other program waits (`mount_work.go :: connectsLater`).
 
 On a WebSocket and on an HTTP JSON post the server then renders (`Page.update`), and [Data](#2-data) begins. A plain form post gets a redirect, or the full page when there are errors.
 

@@ -316,6 +316,7 @@ type connState struct {
 	asyncs       context.Context          // Ends when EndSession stops the Async calls that run. nil before the first one.
 	stopAsyncs   context.CancelFunc
 	mountWork    mountWork
+	connectWork  workGroup // of OnConnect
 }
 
 func (c *connState) setError(field, message string) {
@@ -756,7 +757,7 @@ func (h *liveHandler) parkPendingFlash(browser browserKey, values url.Values) {
 	h.parkPendingMessages(browser, messages)
 }
 
-func (h *liveHandler) takePendingMessages(browser browserKey, connSt *connState, withErrors bool) {
+func (h *liveHandler) takePendingMessages(browser browserKey, connSt *connState) {
 	v, ok := h.pendingMessages.LoadAndDelete(browser)
 	if !ok {
 		return
@@ -764,7 +765,7 @@ func (h *liveHandler) takePendingMessages(browser browserKey, connSt *connState,
 	for key, message := range v.(*pendingMessages).messages {
 		if flashKey, isFlash := strings.CutPrefix(key, lvtcontext.FlashPrefix); isFlash {
 			connSt.setFlash(flashKey, message, 0)
-		} else if withErrors {
+		} else {
 			connSt.setError(key, message)
 		}
 	}
@@ -814,10 +815,9 @@ type pageRequest struct {
 	saves           uint64 // of this session on this server, before open read the store
 	start           any    // the state before Mount
 
-	asked  context.Context // ends when nobody waits for the answer
-	work   []asyncContinuation
-	keeps  bool  // core saves the fields after Mount
-	failed error // of the work
+	work   []asyncContinuation // of Mount
+	failed error               // of the work
+	isOver bool                // the session ended while the work ran
 }
 
 // open loads the stored fields and runs Mount. It returns false if it wrote the answer.
@@ -917,10 +917,9 @@ func (q *pageRequest) open() bool {
 		// A fresh page load renders without the messages an earlier response
 		// parked, so they must not reach its WebSocket connect either. Without a WebSocket, the
 		// client asks for the page that it already shows, so it needs them.
-		if browser := (browserKey{groupID, q.userID}); wantsJSON(r) && q.token.name != "" {
-			h.takePendingMessages(browser, connSt, true)
-		} else if wantsResult(r) { // the browser threw the page with the flash away
-			h.takePendingMessages(browser, connSt, false)
+		if browser := (browserKey{groupID, q.userID}); wantsJSON(r) && q.token.name != "" ||
+			wantsResult(r) { // the browser threw the page with the flash away
+			h.takePendingMessages(browser, connSt)
 		} else {
 			h.pendingMessages.Delete(browser)
 		}
@@ -934,7 +933,9 @@ func (q *pageRequest) open() bool {
 					connSt.setFlash(key, values[0], 0)
 				}
 			}
-			h.parkPendingFlash(browserKey{groupID, q.userID}, flashValues)
+			if !wantsResult(r) { // else no second request of this page comes
+				h.parkPendingFlash(browserKey{groupID, q.userID}, flashValues)
+			}
 		}
 		// Clear cookie immediately (one-time read)
 		http.SetCookie(w, &http.Cookie{
@@ -952,7 +953,7 @@ func (q *pageRequest) open() bool {
 		if err != nil {
 			notFound := isPageLoad && errors.Is(err, ErrNotFound)
 			var refused *TopicForbiddenError
-			isRefused := errors.As(err, &refused) && !isPanic(refused)
+			isRefused := errors.As(err, &refused) && (refused.Cause == nil || errors.Is(refused.Cause, ErrTopicForbidden))
 			switch {
 			case notFound:
 			case isRefused:
@@ -980,8 +981,7 @@ func (q *pageRequest) open() bool {
 		}
 		// Persist after Mount on GET/new-session only. On POST the action handler
 		// will persist after the action succeeds, avoiding a redundant Set.
-		q.keeps = isPageLoad || isNewSession && !isAssetRequest
-		if q.keeps {
+		if isPageLoad || isNewSession && !isAssetRequest {
 			h.saveFields(ctx, connSt, nil)
 		}
 		// Drain ctx.Publish issued from Mount on the HTTP path. Per the spec,
@@ -1047,7 +1047,7 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request, token p
 
 	q := &pageRequest{
 		h: h, w: w, r: r, token: token, userID: userID, groupID: groupID,
-		connectReq: withoutBody(r), query: send.QueryParamsToData(r), asked: r.Context(),
+		connectReq: withoutBody(r), query: send.QueryParamsToData(r),
 	}
 	if token.id == "" || !wantsJSON(r) {
 		number = 0 // no answer can go over a WebSocket
@@ -1069,9 +1069,16 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request, token p
 	if r.Method == http.MethodGet {
 		isLoading := len(q.work) > 0 && connectsLater(r)
 		if len(q.work) > 0 && !wantsJSON(r) {
-			w.Header().Add("Vary", "Sec-Fetch-Dest, "+pageHeader)
+			w.Header().Add("Vary", "Sec-Fetch-Dest, Cookie, "+pageHeader)
 		}
-		if !isLoading && !q.waitForWork() {
+		if !isLoading && !q.waitForWork(asked) {
+			if h.isShutdown.Load() {
+				http.Error(w, "Service is shutting down", http.StatusServiceUnavailable)
+			}
+			return
+		}
+		if q.isOver {
+			q.answerOver()
 			return
 		}
 		if wantsJSON(r) {
@@ -1492,9 +1499,6 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request, token p
 		removeKeptUploads(uploadRegistry, false)
 		return
 	}
-	// The action needs the data of the page. If the browser is gone, it runs without them, as a
-	// click before the result does.
-	q.waitForWork()
 
 	p := livePage{
 		connState: q.connSt, h: h, uploads: uploadRegistry,
@@ -1508,7 +1512,7 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request, token p
 	if number != 0 { // the browser has a WebSocket, but not here
 		q.connSt.ownTab, q.connSt.userID = token.String(), userID
 	}
-	h.answerAction(&p, newTurn("http", 0), token, q.start) // a request has only one answer, so the browser needs no number
+	h.answerAction(q, &p, newTurn("http", 0)) // a request has only one answer, so the browser needs no number
 	if stranger != nil {
 		stranger.Behind.Store(true)
 	}
@@ -1532,7 +1536,7 @@ func fileErrors(refused error, ended []FieldError) map[string]string {
 
 // answerAction runs the action of an HTTP request, and answers with the changes. A
 // browser without JavaScript gets a page.
-func (h *liveHandler) answerAction(p *livePage, t *turn, token pageToken, start any) {
+func (h *liveHandler) answerAction(q *pageRequest, p *livePage, t *turn) {
 	defer h.closeTabs(t, p.groupID, p.conn)
 	before := p.state
 	if p.ownTab != "" { // the browser shows the page of a WebSocket, so it needs the full one
@@ -1541,9 +1545,9 @@ func (h *liveHandler) answerAction(p *livePage, t *turn, token pageToken, start 
 	}
 	res := p.run(t)
 	if p.ownTab != "" && res.redirected == 0 { // the page can have a new WebSocket now
-		h.leaveForm(token, &leftForm{
+		h.leaveForm(q.token, &leftForm{
 			owner: browserKey{p.groupID, p.userID}, login: loginOf(p.request), page: p.pageName, connSt: p.connState, uploads: p.uploads,
-		}, fieldsOf(start), fieldsOf(before))
+		}, fieldsOf(q.start), fieldsOf(before))
 	}
 	if p.waited != nil {
 		p.waited.waits(false)
@@ -1553,13 +1557,24 @@ func (h *liveHandler) answerAction(p *livePage, t *turn, token pageToken, start 
 	if isRefused {
 		removeKeptUploads(p.uploads, false)
 	}
+	isForm := h.config.ProgressiveEnhancement && !wantsJSON(p.request)
 	switch {
 	case isRefused && errors.Is(res.err, ErrNotFound):
 		h.notFound(p.w, p.request)
+		return
 	case res.redirected != 0:
 		// The redirect is the answer. A browser throws its body away, so it must not get an
 		// update.
-	case h.config.ProgressiveEnhancement && !wantsJSON(p.request):
+		return
+	case isForm && !p.hasErrors(), res.reply.NoMethod, t.end != nil && t.end.mark != 0:
+		// The answer shows no page, or the action ended the session for which Mount asked.
+	default: // if the server stops, the action has its answer without the work of Mount
+		q.waitForWork(p.browser)
+	}
+	switch {
+	case q.isOver:
+		q.answerOver()
+	case isForm:
 		h.answerForm(p, isPanic(res.err) && !isRefused)
 	default:
 		h.answerUpdate(p, t, &res)
@@ -1583,7 +1598,9 @@ func (h *liveHandler) answerForm(p *livePage, panicked bool) {
 		h.dropHTTPPage(p.groupID)
 		// Flash messages are preserved so they show in the re-rendered page,
 		// and every message is kept for the page's WebSocket connect.
-		h.parkPendingMessages(browserKey{p.groupID, p.userID}, messages)
+		if !wantsResult(p.request) {
+			h.parkPendingMessages(browserKey{p.groupID, p.userID}, messages)
+		}
 		return
 	}
 
@@ -1593,17 +1610,8 @@ func (h *liveHandler) answerForm(p *livePage, panicked bool) {
 	// redirect the non-JS client to the wrong location. The browser resolves the
 	// relative reference against its own un-stripped URL. This assumes a
 	// trailing-slash mount; see relativeSelfReference for the exact-match caveat.
-	redirectURL := relativeSelfReference(p.request)
-	query := p.request.URL.Query()
-	if wantsResult(p.request) {
-		query.Set(waitParam, "1")
-	}
-	if encoded := query.Encode(); encoded != "" {
-		redirectURL += "?" + encoded
-	}
-
 	setFlashCookie(p.w, p.getFlashValues())
-	writeRelativeRedirect(p.w, p.request, redirectURL, http.StatusSeeOther)
+	writeRelativeRedirect(p.w, p.request, sameAddress(p.request), http.StatusSeeOther)
 }
 
 // answerUpdate answers the client with the changes.
@@ -1755,7 +1763,7 @@ func writePage(w http.ResponseWriter, status int, tmpl *Template, state any, mes
 	}
 	page := buf.Bytes()
 	if loading != nil && !isFetchedPage(loading) {
-		page = withReload(page, loading)
+		page = withReload(w, page, loading)
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(status)

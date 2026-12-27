@@ -726,7 +726,7 @@ func (h *liveHandler) takeChanges(connSt *connState) {
 		return stored != 0 && (connSt.known.prints == nil || connSt.known.prints[i] != stored)
 	})
 	if err != nil {
-		slog.Warn("The action runs with the stored fields from before its files arrived",
+		slog.Warn("The request goes on with the stored fields that it read first",
 			slog.String("component", "live_handler"),
 			slog.String("group_id", connSt.groupID),
 			slog.Any("error", err))

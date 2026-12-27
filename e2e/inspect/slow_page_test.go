@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/chromedp/cdproto/cdp"
 	"github.com/chromedp/cdproto/emulation"
 	"github.com/chromedp/cdproto/security"
 	"github.com/chromedp/chromedp"
@@ -40,6 +41,11 @@ func (c reportCtrl) Mount(s reportState, ctx *lt.Context) (reportState, error) {
 		s.Report = report
 		return s, err
 	})
+	return s, nil
+}
+
+func (reportCtrl) Say(s reportState, _ *lt.Context) (reportState, error) {
+	s.Name = "said"
 	return s, nil
 }
 
@@ -80,12 +86,19 @@ func TestSlowPage(t *testing.T) {
 	start := func(t *testing.T, plain bool, opts ...lt.Option) (ctx context.Context, base string, log *requestLog) {
 		log = &requestLog{}
 		tmpl := lt.Must(lt.New("report", append(opts, lt.WithParseText(`<!DOCTYPE html><html><head><title>R</title></head><body>
-<p>{{.Name}}: {{if .lvt.Pending}}Loading{{else}}{{.Report}}{{end}}</p><a href="/slow?name=link">slow</a><script src="/client.js"></script></body></html>`))...))
+<p>{{.Name}}: {{if .lvt.Pending}}Loading{{else}}{{.Report}}{{end}}</p><a href="/slow?name=link">slow</a><form method="post"><button name="say">Say</button></form><script src="/client.js"></script></body></html>`))...))
 		page := tmpl.Handle(reportCtrl{log}, lt.AsState(&reportState{}))
 		mux := http.NewServeMux()
 		serveClient(mux, bundle)
 		mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-			if r.URL.Path != "/" && r.URL.Path != "/slow" {
+			switch query, isAsked := strings.CutSuffix(r.URL.RawQuery, "&lvt-wait=1"); {
+			case r.URL.Path == "/frame":
+				_, _ = fmt.Fprint(w, `<!DOCTYPE html><iframe sandbox src="/slow?name=f"></iframe>`)
+				return
+			case r.URL.Path == "/canonical" && isAsked: // one address for each page
+				http.Redirect(w, r, "/canonical?"+query, http.StatusMovedPermanently)
+				return
+			case r.URL.Path != "/" && r.URL.Path != "/slow" && r.URL.Path != "/canonical":
 				http.NotFound(w, r)
 				return
 			}
@@ -96,6 +109,7 @@ func TestSlowPage(t *testing.T) {
 				kind = "socket"
 			} else if strings.HasPrefix(r.Header.Get("Accept"), "application/json") {
 				kind = "json"
+				defer log.add("end of json")
 			}
 			log.add(fmt.Sprintf("%s %s %s dest=%q purpose=%q", kind, r.Method, r.RequestURI, r.Header.Get("Sec-Fetch-Dest"), r.Header.Get("Sec-Purpose")))
 			w.Header().Set("Content-Security-Policy", "default-src 'self'; connect-src *; style-src 'self' 'unsafe-inline'")
@@ -158,25 +172,56 @@ func TestSlowPage(t *testing.T) {
 		}
 	})
 
-	t.Run("without JavaScript", func(t *testing.T) {
+	t.Run("a reload is as quick", func(t *testing.T) {
 		ctx, base, log := start(t, false)
-		if err := chromedp.Run(ctx, emulation.SetScriptExecutionDisabled(true)); err != nil {
+		for range 2 {
+			open(t, ctx, base+"/slow?name=a")
+			waitFor(t, ctx, "the result", says("a: report of a"))
+			quickPage(t, ctx)
+		}
+		works(t, log, 2)
+	})
+
+	for _, path := range []string{"/slow", "/canonical"} {
+		t.Run("without JavaScript at "+path, func(t *testing.T) {
+			ctx, base, log := start(t, false)
+			if err := chromedp.Run(ctx, emulation.SetScriptExecutionDisabled(true)); err != nil {
+				t.Fatal(err)
+			}
+			open(t, ctx, base+path+"?name=a%26b")
+			var text string
+			for range 50 {
+				if err := chromedp.Run(ctx, chromedp.Text("p", &text, chromedp.ByQuery)); err == nil && text == "a&b: report of a&b" {
+					break
+				}
+				time.Sleep(100 * time.Millisecond)
+			}
+			if text != "a&b: report of a&b" {
+				t.Errorf("the page shows %q", text)
+			}
+			works(t, log, 1)
+			if log.count("page") != 2 {
+				t.Errorf("requests:\n%s", log)
+			}
+		})
+	}
+
+	t.Run("a frame without scripts", func(t *testing.T) {
+		ctx, base, log := start(t, false)
+		open(t, ctx, base+"/frame")
+		var frames []*cdp.Node
+		if err := chromedp.Run(ctx, chromedp.Nodes("iframe", &frames, chromedp.ByQuery)); err != nil {
 			t.Fatal(err)
 		}
-		open(t, ctx, base+"/slow?name=a%26b")
 		var text string
-		for range 50 {
-			if err := chromedp.Run(ctx, chromedp.Text("p", &text, chromedp.ByQuery)); err == nil && text == "a&b: report of a&b" {
-				break
-			}
-			time.Sleep(100 * time.Millisecond)
+		if err := chromedp.Run(ctx,
+			chromedp.Click(`a[href$="lvt-wait=1"]`, chromedp.ByQuery, chromedp.FromNode(frames[0])),
+			chromedp.Sleep(2*time.Second),
+			chromedp.Nodes("iframe", &frames, chromedp.ByQuery)); err != nil {
+			t.Fatalf("%v\n%s", err, log)
 		}
-		if text != "a&b: report of a&b" {
-			t.Errorf("the page shows %q", text)
-		}
-		works(t, log, 1)
-		if log.count("page") != 2 {
-			t.Errorf("requests:\n%s", log)
+		if err := chromedp.Run(ctx, chromedp.Text("p", &text, chromedp.ByQuery, chromedp.FromNode(frames[0]))); err != nil || text != "f: report of f" {
+			t.Errorf("the frame shows %q: %v\n%s", text, err, log)
 		}
 	})
 
@@ -187,6 +232,21 @@ func TestSlowPage(t *testing.T) {
 		waitFor(t, ctx, "the result", says("a: report of a"))
 		quickPage(t, ctx)
 		works(t, log, 1)
+	})
+
+	t.Run("a click without a WebSocket", func(t *testing.T) {
+		ctx, base, log := start(t, false, lt.WithWebSocketDisabled())
+		open(t, ctx, base+"/slow?name=a")
+		waitFor(t, ctx, "the client", `liveTemplateClient?.useHTTP&&!document.querySelector("button").disabled`)
+		if err := chromedp.Run(ctx, chromedp.Click("button", chromedp.ByQuery)); err != nil {
+			t.Fatal(err)
+		}
+		waitFor(t, ctx, "the answer", says("said: report of a"))
+		time.Sleep(1500 * time.Millisecond) // the first request also ended
+		waitFor(t, ctx, "the answer still", says("said: report of a"))
+		if text := log.String(); strings.Index(text, "POST") > strings.Index(text, "end of json") {
+			t.Errorf("the click waited:\n%s", text)
+		}
 	})
 
 	t.Run("link", func(t *testing.T) {

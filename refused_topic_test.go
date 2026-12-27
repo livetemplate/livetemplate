@@ -2,6 +2,7 @@ package livetemplate
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -29,7 +30,10 @@ func (c refusedTopicController) Look(s refusedTopicState, _ *Context) (refusedTo
 // and the answer has no data. A fault of the check stays a fault of the server.
 func TestRefusedTopic(t *testing.T) {
 	refuse := func(string, string, *http.Request) (bool, error) { return false, nil }
-	reason := func(string, string, *http.Request) (bool, error) { return false, errors.New("no member") }
+	reason := func(string, string, *http.Request) (bool, error) {
+		return false, fmt.Errorf("no member: %w", ErrTopicForbidden)
+	}
+	noDatabase := func(string, string, *http.Request) (bool, error) { return false, errors.New("no database") }
 	broken := func(string, string, *http.Request) (bool, error) { panic("boom") }
 	requests := map[string]func() *http.Request{
 		"page load": func() *http.Request {
@@ -64,6 +68,7 @@ func TestRefusedTopic(t *testing.T) {
 	}{
 		{"refused", refuse, http.StatusForbidden, "Forbidden\n", 0, "topic=room/1"},
 		{"refused with a reason", reason, http.StatusForbidden, "Forbidden\n", 0, "no member"},
+		{"no database", noDatabase, http.StatusInternalServerError, "Failed to initialize application state\n", 1, "no database"},
 		{"broken check", broken, http.StatusInternalServerError, "Failed to initialize application state\n", 1, "Recovered from a panic"},
 	} {
 		for kind, request := range requests {
@@ -83,8 +88,8 @@ func TestRefusedTopic(t *testing.T) {
 				if got := observe.NewPrometheusExporter(h.(*liveHandler).metrics, nil).Snapshot().ErrorsEncountered; got != tc.errors {
 					t.Errorf("errors counted %d, want %d", got, tc.errors)
 				}
-				if text := log.String(); !strings.Contains(text, tc.log) || strings.Contains(text, "Mount failed") {
-					t.Errorf("the log needs %q, and no \"Mount failed\":\n%s", tc.log, text)
+				if text := log.String(); !strings.Contains(text, tc.log) || tc.errors == 0 && strings.Contains(text, "Mount failed") {
+					t.Errorf("the log needs %q, and \"Mount failed\" only for a fault:\n%s", tc.log, text)
 				}
 			})
 		}
