@@ -536,7 +536,6 @@ The trial was slower than the client before Phase D in the operations of this ta
 - In a list without a key, the client keeps the rows that the user sees in their place when rows come or go above. With the released client, the content moves. After a mix of all rows of a list with a key, the page keeps its scroll position. The released client jumps.
 - The user composes a word, and a push with `ctx.ResetField` arrives. At the end of the composition, the full word goes, also the letters from after the push.
 - After the client writes in a field, undo does not bring the text back.
-- An app changes its state in an action that it refuses with an error. The user goes back to the first choice of a select, and the app refuses this too. The field then shows the choice before, and the next save has it. The released client keeps the last choice.
 - The user types in a field, `Change()` saves it, and nothing else comes. If a button then sets the field back to the value from before the first letter, the text of the user stays, as with the released client. An example is an amount of 1: the user types 2 and clicks on "-". The client cannot know it from an app that kept the text only in its state. The app needs `ctx.ResetField`, or a `data-key` on a form that shows a different record.
 - A custom element draws a plain text itself before the client starts, and it is in an `{{if}}`. The first tree takes this text away, as with the released client.
 - The user changes a field after the new socket opens and before its first tree. No save starts then, and the change goes out with the next input or submit.
@@ -590,7 +589,7 @@ If the update names the field in `reset`, decision 15 decides, before the table.
 | 5 | Changed, and there is no edit | writes it |
 | 5a | Changed to the value from before the edit, after an automatic save whose text the server had. The page had no other value while the user was not in the field | keeps the edit. The next different value shows |
 | 6 | Changed by the answer to the action that sent the edit, or to an action that started after the edit. The answer to a button for something else does not count in the case of row 5a | writes it. If the action is an automatic save and the field has the focus, it keeps the value back. An automatic save is not a later action for a different field. The answer to a refused automatic save counts in row 7, because over HTTP it can bring an older text of the user |
-| 7 | Changed, and the edit is not sent, or its save is open, refused or lost. An automatic save that the app read is no such case when the user is not in the field | keeps the edit, and keeps the value back |
+| 7 | Changed, and the edit is not sent, or its save is open, refused or lost. An automatic save that the app read is no such case when the user is not in the field. The edit is also not sent if the app refused an automatic save and the user then went back to the text of the server | keeps the edit, and keeps the value back |
 | 8 | Changed, and the server accepted the text of the field in a save that the user asked for. Or the app read it in an automatic save, and the user is not in the field | writes it |
 
 These events ask the rule. No other code writes in a field:
