@@ -100,7 +100,7 @@ Done: the design, its trials, the corrections after an attack on it, and steps 1
     - "The other tabs" are all but the one whose WebSocket ran the action. For an action over HTTP, core cannot tell its own tab from the others: a form without JavaScript names no page. So this tab closes too. The browser is on its way to the answer, and the client must not stop that | because: a new load in this second takes the user back to the old page
     - alternative: close at once, here or on the other servers | because: the answer has the new cookie of `SignOut`. A tab that loads before it is still signed in. `SignOut` can come before or after `EndSession`
 20. Core closes with a new code, 4001. The new client then waits one second and loads its address again with GET. In an embed, it only connects again. An embed is a client with `updateDocumentTitle: false`, which the docs already ask for there. If the browser is on its way to a different page, the client also only connects again.
-    - Core also closes a tab with this code if the store refuses its save because of a mark. Its answer goes out first
+    - Core also closes a tab with this code if the store refuses its save because of a mark. Its answer goes out first, also the answer to a form with a file, which goes over HTTP
     - alternative: code 4000 of `Close` | because: apps use it for other things
     - Clients up to 0.39.8 connect again after up to 20 seconds, or at the next click. They show the fresh state, but a field with the cursor can keep its text
     - Over HTTP, core sends the answer of the action, also if it refuses the save
@@ -112,7 +112,7 @@ Done: the design, its trials, the corrections after an attack on it, and steps 1
       - alternative: one default store for the process | because: the tests of an app then see each other's fields
     - Two handlers of one process can have a broadcaster each. So the message has the name of the process that sent it, and this process ignores it | because: it otherwise closes the page of the action (tested)
     - If the store gives no answer for the mark, the tab closes | because: a new load costs less than old private data on the screen
-    - The list of handlers uses weak pointers. Core also removes what each of them has in memory for this session: what it knows of the records, and messages that wait. The last page over HTTP stays, because the next answer only has the changes to it, and a new load drops it
+    - The list of handlers uses weak pointers. Core also removes what each of them has in memory for this session: what it knows of the records, messages that wait, and what a form with a file changed. The last page over HTTP stays, because the next answer only has the changes to it, and a new load drops it
     - v0.39.12 ignores the message (tested with real processes). Without a broadcaster, a tab there stays open until its next save. The mark refuses this save if the tab knew a record
 22. In `Mount` and `OnConnect`, the method removes the fields and closes no tab.
     - alternative: close them | because: two tabs whose `Mount` calls it then make each other load again without end

@@ -231,7 +231,7 @@ A `Subscribe` in the re-run `Mount` passes a topic ACL the connection's WebSocke
 
 Cross-instance, a `__close__` or `__remount__` message from the broadcaster is trusted, so only your app instances may write to its Redis channels.
 
-A full dispatch queue drops a published action, but not a remount. The remount waits until the busy connection has room or closes, so `Remount` never blocks its caller and a busy page still reloads.
+If the dispatch queue of a busy page is full, the page still gets the last remount. `Remount` never blocks its caller.
 
 ### `handler.Close(topic, reason)`
 
@@ -243,7 +243,7 @@ handler.Close(livetemplate.UserTopic(userID), "signed out")
 
 If a user signs out in an action, use [`ctx.EndSession()`](session.md#the-end-of-a-session) in its place. It also removes the stored fields. Its close code is `livetemplate.WSCloseSessionEnded` (4001), and the client then loads the page again.
 
-The client reconnects, and the new connection runs the `Authenticator` again, so a revoked user comes back signed out. `Close` never goes through a connection's dispatch queue, which drops requests when it is full, so a busy page cannot miss it. It returns an error when the broadcaster cannot reach other instances.
+The client reconnects, and the new connection runs the `Authenticator` again, so a revoked user comes back signed out. `Close` never goes through a connection's dispatch queue, so it does not wait for a busy page. It returns an error when the broadcaster cannot reach other instances.
 
 With a broadcaster, each instance subscribes to one Redis channel for each signed-in user it serves, so that a `Close` from another instance reaches them. A `Close` sent while a page is still connecting on another instance can miss it, because Redis does not keep messages for a channel before its subscribe lands. If that subscribe fails, the instance logs an error and its pages for that user miss a `Close` from other instances.
 
@@ -255,7 +255,7 @@ Two failure modes operators need to know about, neither of which is a code-chang
 
 A broadcaster serves one `Handle()`. A second `Handle()` with the same broadcaster logs `Pub/sub subscriber failed` too, and gets no messages from other instances. Give each `Handle()` its own broadcaster.
 
-**`Publish` local fan-out is non-blocking, drops on a full per-connection buffer.** Same backpressure model as `Session.TriggerAction` (and as the pre-v0.10.0 peer-fan-out API it replaced). Surfaced via the existing `wsBufferFull` / `wsSlowClientCloses` metrics; tuned via `WithWebSocketBufferSize` / `LVT_WS_BUFFER_SIZE`. Not a regression — accepted pre-existing model.
+**`Publish` and `Session.TriggerAction` never wait for a busy page.** Each page has a queue for 16 actions. If it is full, the page keeps only the last call of each action, and runs it when there is room. So a page always gets the newest value, for example of a progress bar. The calls between are dropped and counted in `livetemplate_websocket_dispatch_dropped_total`. If each call must count, keep the data in your store and let the action read it.
 
 ## Troubleshooting
 

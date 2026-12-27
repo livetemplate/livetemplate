@@ -94,20 +94,23 @@ type livePage struct {
 	h       *liveHandler
 	page    *Page               // over HTTP, only message needs it
 	conn    *session.Connection // nil over HTTP
+	out     outlet              // conn, or the request of an action that came over HTTP
 	uploads uploadRegistry
 	userID  string
 	path    string
 	opened  *http.Request // for Context.ConnectRequest
 
 	request *http.Request       // for the check of a topic; over HTTP also for Redirect and the cookies
+	browser context.Context     // over HTTP, it ends when nobody waits for the answer
 	w       http.ResponseWriter // nil on a WebSocket, if the action did not come over HTTP
+	waited  *postedAction       // over HTTP, the action waited for a WebSocket that closed
 }
 
 // livePage gives the page of a WebSocket.
 func (h *liveHandler) livePage(connSt *connState, uploads uploadRegistry, conn *session.Connection, upgrade *http.Request) livePage {
 	page, _ := conn.Page.(*Page)
 	return livePage{
-		connState: connSt, h: h, page: page, conn: conn, uploads: uploads,
+		connState: connSt, h: h, page: page, conn: conn, out: conn, uploads: uploads,
 		userID: conn.UserID, path: connectPath(conn), opened: conn.Request, request: upgrade,
 	}
 }
@@ -145,7 +148,8 @@ type outcome struct {
 	err        error             // of the method
 	errs       map[string]string // what the page shows, by field
 	silent     bool              // the browser gets nothing
-	redirected bool              // over HTTP, the method wrote the answer
+	redirected uint16            // over HTTP, the method wrote the answer with this status
+	renew      *renewal          // the method redirects to its own page, and nobody wrote an answer yet
 	reply      *ResponseMetadata
 	order      uint64   // over HTTP, see send.UpdateResponse.Order
 	resets     []string // see Context.ResetField
@@ -164,6 +168,9 @@ func (p *livePage) run(t *turn) (res outcome) {
 	if t.cause == causeAction && t.msg.Dialog && !HasActionMethod(p.h.config.Controller, p.state, t.msg.Action) {
 		t.tr = nil // the page stays as it is, so there is no update to record
 		return outcome{err: errNoAction, reply: &ResponseMetadata{Success: true, Action: t.msg.Action, NoMethod: true}}
+	}
+	if p.w != nil && p.conn != nil && !does.mounts {
+		p.clearAllFlash() // of an earlier action, because a flash of an action over HTTP is for one answer
 	}
 	if does.clears == clearsAll {
 		p.clearErrors()
@@ -223,7 +230,7 @@ func (p *livePage) runMethod(t *turn, res *outcome) {
 		res.resets = from.takeLate(err == nil)
 		return
 	}
-	res.resets, res.redirected = ctx.fieldResets().take(), ctx.didRedirect()
+	res.resets, res.redirected, res.renew = ctx.fieldResets().take(), ctx.shared.redirected, ctx.shared.renew
 	if err == nil { // after an error, nothing that the method asked for happens
 		p.takeWork(t, ctx, res)
 	}
@@ -233,6 +240,7 @@ func (p *livePage) runMethod(t *turn, res *outcome) {
 // keep takes new data, which the browser does not show yet.
 func (p *livePage) keep(state any) {
 	p.state = state
+	p.followLeft()
 	if p.conn != nil {
 		p.conn.State = state
 		p.page.behind = true
@@ -286,6 +294,7 @@ func (p *livePage) context(t *turn) (*Context, *localSession) {
 	}
 	if p.w != nil {
 		c = p.h.withHTTP(c, p.w, p.request)
+		c.shared.canRenew = p.conn != nil && !does.mounts // Mount could redirect to its page forever
 	}
 	own := p.session(t)
 	c.session = own
@@ -449,12 +458,10 @@ func (p *livePage) message(t *turn, res *outcome) ([]byte, send.Cause, error) {
 // start begins the work that the method asked for. It comes after the update, so that the
 // browser shows "Loading" before the result.
 func (p *livePage) start(t *turn, res *outcome) {
-	if len(res.async) > 0 && p.asyncs == nil {
-		p.asyncs, p.stopAsyncs = context.WithCancel(context.Background())
-	}
+	t.endValues()
 	for _, work := range res.async {
 		p.page.working++
-		spawnAsyncWork(p.asyncs, p.conn, work, t.msg.N)
+		spawnAsyncWork(p.asyncContext(), p.conn, work, t.msg.N)
 	}
 	startStreams(p.connState, p.conn, res.streams)
 }
@@ -497,7 +504,7 @@ func (p *livePage) send(t *turn, res *outcome) error {
 	defer t.tr.finish()
 	t.tr.on(p.conn.Serial)
 	msg, cause, err := p.message(t, res)
-	sent := deliver(p.conn, res.reply != nil, msg, err, cause, t.tr)
+	sent := deliver(p.conn, p.out, res.reply != nil, msg, err, cause, t.tr)
 	if err != nil && t.cause == causeAsync {
 		p.endLoading()
 	}

@@ -54,6 +54,11 @@ func callOnConnect(controller interface{}, state interface{}, ctx *Context) (int
 	return callLifecycleMethod(controller, state, ctx, "OnConnect")
 }
 
+func hasOnConnect(controller any) bool {
+	_, ok := reflect.TypeOf(controller).MethodByName("OnConnect")
+	return ok
+}
+
 // callLifecycleMethod is a helper that calls a lifecycle method with the standard
 // signature: func(state StateType, ctx *Context) (StateType, error)
 func callLifecycleMethod(controller interface{}, state interface{}, ctx *Context, methodName string) (interface{}, error) {

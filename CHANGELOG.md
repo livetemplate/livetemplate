@@ -96,7 +96,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   }
   ```
 
-- **A slow action with a file stops the other clicks of its page.** They wait for the end of the method, as after a slow click. Move slow work, such as the making of a small picture, into `Async`. It now works there, see [Temporary files](docs/references/uploads.md#volume--staged-to-the-servers-disk).
+- **A slow action with a file stops the other clicks of its page.** They wait for the end of the method, as after a slow click. The calls of `TriggerAction` in such a method wait too, so a progress bar shows only its last value. Move slow work, such as the making of a small picture, into `Async`, and send the progress from there. It now works there, see [Temporary files](docs/references/uploads.md#volume--staged-to-the-servers-disk).
 
 ### Added
 
@@ -164,15 +164,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **`Close` of a `RedisBroadcaster` stops a start that waits.** If Redis accepted the connection and then gave no answer, `Handle` waited, also after `Close`.
 
-- **A form with a file uses the data of its open page.** If a page has a WebSocket, the client sends a form with a file over HTTP. The action then ran on a new page, so fields without a tag were empty. The next click also wrote the old stored fields over the change of the action. Now the action runs on the page of the WebSocket, and its update comes there. It needs the client release that sends `X-Lvt-Page`. The changes for an app:
+- **A form with a file uses the data of its open page.** If a page has a WebSocket, the client sends a form with a file over HTTP. The action then ran on a new page, so fields without a tag were empty. The next click also wrote the old stored fields over the change of the action. Now the action runs on the page of the WebSocket. The answer to the form brings the update, as before, and has only what changed. It needs the client release that sends `X-Lvt-Page`. The changes for an app:
   - `Mount` does not run for such an action. While the file still arrives, other actions of the page run, and the action with the file then sees their changes.
-  - The answer over HTTP has the status 204 and no body. After `ctx.Redirect`, it is the redirect as before. If the WebSocket closes during the action, the answer has the update.
+  - The answer over HTTP has the status 200 and the update, so middleware can compress it. The WebSocket gets a short message at the same moment, so no other update comes between. If a time limit ended the request before the method, the WebSocket brings the update. The status is then 204, if the handler can still write.
+  - After `ctx.Redirect` with 301, 302 or 303 to a different page, the status is 204, and the header `X-Lvt-Location` has the address. The client loads that page, and the page shows the flash. After a redirect to the page itself, core runs `Mount` as for a new load and sends the page. If the app has `OnConnect`, or if the method sets a cookie, the browser loads the page as before. 307 and 308 stay as before. Middleware that counts redirects by their status can look for this header. If the WebSocket closes during the action, the answer has the full page.
+  - If the page connects again while the action runs, or less than 10 seconds after it, the new WebSocket shows what the action changed. This is also true for fields without `lvt:"persist"`, for errors and for the flash.
   - If the browser sends the same request again, the action does not run a second time. Chrome does this if a server closes the connection without an answer.
-  - While the action waits for its page, the `WriteTimeout` of the server does not end the request.
+  - If a different tab calls `ctx.EndSession()` while the action waits, the action does not run, and the status is 503. If the action itself calls it, the other tabs load again after the answer.
+  - A form that arrived in full counts, also if a time limit of middleware ends the request, or if the user loads the page again while the action waits.
+  - While the action waits for its page or runs, the `WriteTimeout` of the server does not end the request. It starts again for the answer.
   - A temporary file stays until the next form with a file of its page, or until the WebSocket closes. A file that an `Async` or a `Stream` of its action uses stays until this work ends.
-  - `Async` and `Stream` work in such an action.
+  - `Async` and `Stream` work in such an action. Their `ctx` lives as long as the page, also in the result of the work. After the method, a value that a router put into the request is the one of the WebSocket, because a router uses its values again for other requests. So read `chi.URLParam` in the method, and give the text to the work.
   - If the WebSocket is on a different server than the request, the action runs on a new page, as before. With a `PubSubBroadcaster`, the open page now takes the stored fields that the action changed.
-- **The WebSocket and a form use the stored fields of their own page.** If the WebSocket has a different address than the page, for example with the option `wsUrl`, it used the page that the browser opened last. So two tabs with different pages could mix their fields, and tab sync went to all of them. Now the HTML has a name for the page in `data-lvt-page`, and the client sends it. For a form without JavaScript, core uses the `Referer`.
+- **An action does not get a cut file.** If `http.TimeoutHandler` ended a request in the middle of an upload, the method could run with a file whose middle was missing, and nobody saw an error. In a test, this occurred in 6 of 180 uploads. Now no action runs. If other middleware reads the form before core, it must check this itself. Affected: all versions up to v0.39.12.
+- **The last `TriggerAction` or `Publish` of an action always arrives.** Each page has a queue for 16 actions. If a method called `TriggerAction` 50 times, the page lost the last calls, and a progress bar stopped at 32 %. Now a busy page keeps the last call of each action, for at most 64 different actions. The calls between can still go away, and `livetemplate_websocket_dispatch_dropped_total` counts them.
+- **The WebSocket and a form use the stored fields of their own page.** If the WebSocket has a different address than the page, for example with the option `wsUrl`, it used the page that the browser opened last. So two tabs with different pages could mix their fields, and tab sync went to all of them. Now the HTML has a name for the page in `data-lvt-page`, and the client sends it. In the address of a WebSocket, it is the parameter `lvt-page`. If your middleware checks the whole query, for example a signed address, it must leave this parameter out. For a form without JavaScript, core uses the `Referer`.
 - **The progress of an upload closes no tab.** Core sent it to each tab of the session. If a tab was too slow to read all messages, core closed its connection. Now only the tab with the upload gets the progress. If its queue is half full, core leaves out the message.
 
 ### Changed

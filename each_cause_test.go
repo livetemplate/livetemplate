@@ -554,7 +554,11 @@ func (b *causeBrowser) head(w *httptest.ResponseRecorder) string {
 	}
 	line := strconv.Itoa(w.Code)
 	for _, name := range slices.Sorted(maps.Keys(header)) {
-		line += fmt.Sprintf(" %s=%s", name, strings.Join(header[name], ","))
+		value := strings.Join(header[name], ",")
+		if name == placeHeader { // the first place is random
+			value = "n"
+		}
+		line += fmt.Sprintf(" %s=%s", name, value)
 	}
 	return line
 }
@@ -894,7 +898,7 @@ func overHTTP(message string) func(*causeBrowser) {
 const onItsSocket = "HTTP on its socket"
 
 // besideSocket sends an action as the client does for a form with a file: the page has a
-// WebSocket, and the answer comes there.
+// WebSocket, which gets the result.
 func besideSocket(message string) func(*causeBrowser) {
 	return func(b *causeBrowser) { b.postJSON(message, pageHeader, b.token, numberHeader, "7") }
 }
@@ -1010,14 +1014,16 @@ const (
 
 // The status and the headers of an answer over HTTP.
 const (
-	noAnswer      = "no answer"
-	onSocketReply = "204 Cache-Control=no-store" // and " X-Lvt-Done=1" if the action worked
-	jsonReply     = "200 Cache-Control=no-store Content-Type=application/json"
-	htmlPage      = "200 Content-Type=text/html; charset=utf-8"
-	backToPage    = "303 Location=./?tab=2"
-	nextPage      = " Location=/next"
-	noStore       = " Cache-Control=no-store" // for the client
-	plainText     = " Content-Type=text/plain; charset=utf-8 X-Content-Type-Options=nosniff"
+	noAnswer       = "no answer"
+	resultOnSocket = "(n=7)" // the answer has the update
+	jsonReply      = "200 Cache-Control=no-store Content-Type=application/json"
+	placedReply    = jsonReply + " X-Lvt-Place=n"
+	toNextPage     = "204 Cache-Control=no-store X-Lvt-Location=/next" // the client goes there
+	htmlPage       = "200 Content-Type=text/html; charset=utf-8"
+	backToPage     = "303 Location=./?tab=2"
+	nextPage       = " Location=/next"
+	noStore        = " Cache-Control=no-store" // for the client
+	plainText      = " Content-Type=text/plain; charset=utf-8 X-Content-Type-Options=nosniff"
 )
 
 // eachCause is the table. The rules m and r are in the plan. Two faults of today show in many lines, and a later
@@ -1054,15 +1060,15 @@ func eachCause() []cause {
 		{rule: "m7 r6", name: "action", over: onItsSocket, before: showErrors, do: besideSocket(action("act")), want: effects{
 			ran:    []string{"guard act", "Act", "form schema"},
 			page:   "count=1 stored=1 synced=1 text=acted async event loading=false",
-			answer: onSocketReply + " X-Lvt-Done=1",
-			this:   []string{`reply to "act" (n=7): count=1 stored=1 synced=1 text=acted loading=true name= photo=`, "push (n=7): text=acted async loading=false", "push: text=acted async event"},
+			answer: placedReply,
+			this:   []string{`reply to "act" (n=7): count=1 stored=1 synced=1 text=acted loading=true name= photo=`, resultOnSocket, "push (n=7): text=acted async loading=false", "push: text=acted async event"},
 			other:  []string{"push: synced=1", "push: text=heard"},
 			saved:  []string{"stored=1 synced=1"},
 		}},
 		{rule: "m7 r6", name: "Redirect", over: onItsSocket, before: showErrors, do: besideSocket(action("leave")), want: effects{
 			ran:    []string{"guard leave"},
 			page:   "count=1 stored=1 synced=1 text=left loading=false",
-			answer: "303" + noStore + nextPage,
+			answer: toNextPage,
 			other:  []string{"push: synced=1", "push: text=heard"},
 			saved:  []string{"stored=1 synced=1"},
 		}},
@@ -1070,15 +1076,15 @@ func eachCause() []cause {
 			ran:    []string{"guard act"},
 			page:   generalError("not you"),
 			errors: "_general: not you",
-			answer: onSocketReply,
-			this:   []string{replyWithError("act", "not you")},
+			answer: placedReply,
+			this:   []string{replyWithError("act", "not you"), resultOnSocket},
 		}},
 		{rule: "m7 r5", name: "panic", over: onItsSocket, before: showErrors, do: besideSocket(action("boom")), want: effects{
 			ran:    []string{"guard boom", "Boom"},
 			page:   generalError(panicText),
 			errors: "_general: " + panicText,
-			answer: onSocketReply,
-			this:   []string{replyWithError("boom", panicText)},
+			answer: placedReply,
+			this:   []string{replyWithError("boom", panicText), resultOnSocket},
 			log:    []string{logPanic + "boom"},
 		}},
 		{rule: "m7 r5", name: "http.ErrAbortHandler", over: onItsSocket, before: showErrors, do: besideSocket(action("abort")), want: effects{
@@ -1192,8 +1198,8 @@ func eachCause() []cause {
 		}, want: effects{
 			page:   firstValues + shownErrors,
 			errors: errorList,
-			answer: onSocketReply + " X-Lvt-Done=1",
-			this:   []string{"", `reply to "nosuch" (n=7): no method`},
+			answer: placedReply,
+			this:   []string{`reply to "nosuch" (n=7): no method`, resultOnSocket},
 		}},
 		{rule: "m7 r5", name: "dialog button with a method", over: "socket", do: onSocket(dialogButton("showNameError")), want: effects{
 			ran:    []string{"guard showNameError"},

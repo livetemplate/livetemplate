@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"mime/multipart"
@@ -14,11 +15,14 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/livetemplate/livetemplate/internal/build"
+	"github.com/livetemplate/livetemplate/internal/send"
 	"github.com/livetemplate/livetemplate/internal/session"
 	"github.com/livetemplate/livetemplate/internal/upload"
 	"github.com/livetemplate/livetemplate/pubsub"
@@ -235,6 +239,32 @@ func (tb *tab) update(t *testing.T) map[string]any {
 	}
 }
 
+func (tb *tab) joined(t *testing.T, n int) (text string) {
+	t.Helper()
+	for range n {
+		text += asText(tb.update(t))
+	}
+	return text
+}
+
+// brought gives the update that the answer to a request has. The WebSocket gets the result in
+// its place, without the update.
+func (tb *tab) brought(t *testing.T, what string, got answered) map[string]any {
+	t.Helper()
+	wantStatus(t, what, got, http.StatusOK)
+	if got.header.Get(placeHeader) == "" {
+		t.Errorf("%s: the answer has no place", what)
+	}
+	update, mark := map[string]any{}, tb.update(t)
+	if err := json.Unmarshal([]byte(got.body), &update); err != nil {
+		t.Fatalf("%s: %v: %s", what, err, got.body)
+	}
+	if mark["tree"] != nil || update["tree"] == nil || mark["answers"] != update["answers"] || !reflect.DeepEqual(mark["meta"], update["meta"]) {
+		t.Errorf("%s: the WebSocket has %s, and the answer %s", what, asText(mark), got.body)
+	}
+	return update
+}
+
 func (s *fileServer) html(t *testing.T) string {
 	t.Helper()
 	p := &browserPage{srv: s.Server, group: "g1"}
@@ -257,8 +287,7 @@ func TestM5FileBesideSocket(t *testing.T) {
 	s := newFileServer(t)
 	p, ws := s.open(t)
 	ws.do(t, "set", "note", "one")
-	wantStatus(t, "the file", p.saveFile("save", 5), http.StatusNoContent)
-	update := ws.update(t)
+	update := ws.brought(t, "the file", p.saveFile("save", 5))
 	if update["answers"] != 5.0 {
 		t.Errorf("the update answers %v, want 5", update["answers"])
 	}
@@ -278,8 +307,7 @@ func TestM5FileBesideSocketPage(t *testing.T) {
 	p, ws := s.open(t)
 	ws.do(t, "inc", "", nil)
 	for want := 1; want <= 2; want++ {
-		wantStatus(t, "the file", p.saveFile("save", want), http.StatusNoContent)
-		update := asText(ws.update(t))
+		update := asText(ws.brought(t, "the file", p.saveFile("save", want)))
 		wantIn(t, "the update", update, fmt.Sprintf("at %d", want))
 		if strings.Contains(update, "count-0") {
 			t.Errorf("the update has the count of a new page: %s", update)
@@ -299,8 +327,7 @@ func TestM5FileBesideSocketPage(t *testing.T) {
 func TestPostedFileOnThePage(t *testing.T) {
 	s := newFileServer(t)
 	p, ws := s.open(t)
-	p.saveFile("save", 1)
-	wantIn(t, "the update", asText(ws.update(t)), "a.txt")
+	wantIn(t, "the update", asText(ws.brought(t, "the file", p.saveFile("save", 1))), "a.txt")
 	full := func() string {
 		ws.send(t, "__full__", nil)
 		return asText(ws.update(t))
@@ -309,8 +336,7 @@ func TestPostedFileOnThePage(t *testing.T) {
 	wantIn(t, "the page after a click", full(), `"a.txt"`)
 
 	body, contentType := fileForm("save", "large.txt", 100_001)
-	wantStatus(t, "a refused file", p.sendFile(t.Context(), bytes.NewReader(body), contentType, 2), http.StatusNoContent)
-	ws.update(t)
+	ws.brought(t, "a refused file", p.sendFile(t.Context(), bytes.NewReader(body), contentType, 2))
 	if got := full(); strings.Contains(got, `"a.txt"`) || !strings.Contains(got, "large.txt") || !strings.Contains(got, "exceeds") {
 		t.Errorf("the page after a refused file: %s", got)
 	}
@@ -333,8 +359,7 @@ func TestPostedFileOnTheNewerSocket(t *testing.T) {
 	p, older := s.open(t)
 	newer := p.connect(t, "/")
 	for n := 1; n <= 3; n++ {
-		p.saveFile("save", n)
-		wantIn(t, "the newer WebSocket", asText(newer.update(t)), "a.txt")
+		wantIn(t, "the newer WebSocket", asText(newer.brought(t, "the file", p.saveFile("save", n))), "a.txt")
 	}
 	older.expectNothing(t, "the older WebSocket")
 }
@@ -354,12 +379,9 @@ func TestPostedDialogButton(t *testing.T) {
 			path := receive(t, "the path", s.c.paths)
 
 			body, contentType := fileForm("nosuch", "large.txt", 100_001)
-			answer, _ := p.do(t, http.MethodPost, "/", bytes.NewReader(body), http.Header{"Accept": {"application/json"}, "Content-Type": {contentType},
+			answer, reply := p.do(t, http.MethodPost, "/", bytes.NewReader(body), http.Header{"Accept": {"application/json"}, "Content-Type": {contentType},
 				pageHeader: {p.token}, numberHeader: {"2"}, "X-Lvt-Dialog": {"1"}})
-			if answer.StatusCode != http.StatusNoContent {
-				t.Errorf("the button has the status %d", answer.StatusCode)
-			}
-			wantIn(t, "the reply", asText(ws.update(t)), `"noMethod":true`, `"success":true`, `"tree":{}`)
+			wantIn(t, "the reply", asText(ws.brought(t, "the button", answered{answer.StatusCode, reply, answer.Header})), `"noMethod":true`, `"success":true`, `"tree":{}`)
 			ws.send(t, "__full__", nil)
 			if page := asText(ws.update(t)); !strings.Contains(page, `"a.txt"`) || strings.Contains(page, "large.txt") || strings.Contains(page, "exceeds") {
 				t.Errorf("the page after it: %s", page)
@@ -447,8 +469,7 @@ func TestClickDuringUpload(t *testing.T) {
 					number++ // the server takes each number one time
 					update := got.body
 					if hasSocket {
-						wantStatus(t, waitsIn, got, http.StatusNoContent)
-						update = asText(ws.update(t))
+						update = asText(ws.brought(t, waitsIn, got))
 					} else {
 						wantStatus(t, waitsIn, got, http.StatusOK)
 					}
@@ -676,9 +697,7 @@ func TestFileActionEnds(t *testing.T) {
 		w.c.release <- struct{}{}
 		// The loop takes the action or the end of the connection, whichever it sees first.
 		got := receive(t, "the answer", w.done)
-		if got.status != http.StatusNoContent && got.status != http.StatusOK {
-			t.Errorf("status %d: %s", got.status, got.body)
-		}
+		wantStatus(t, "the file", got, http.StatusOK)
 		runs(t, w, 1)
 		wantIn(t, "the store", w.html(t), "-file")
 	})
@@ -727,7 +746,6 @@ func TestFileActionEnds(t *testing.T) {
 				for !w.h.(*liveHandler).isShutdown.Load() {
 					time.Sleep(time.Millisecond)
 				}
-				want := http.StatusOK
 				switch when {
 				case "before the body ends":
 					close(w.body.wait)
@@ -737,9 +755,7 @@ func TestFileActionEnds(t *testing.T) {
 					w.c.release <- struct{}{}
 				}
 				got := receive(t, "the answer", w.done)
-				if got.status != want && (got.status != http.StatusNoContent || when != "during the method") {
-					t.Errorf("the file: status %d: %s", got.status, got.body)
-				}
+				wantStatus(t, "the file", got, http.StatusOK)
 				if err := receive(t, "the end of Shutdown", down); err != nil {
 					t.Error(err)
 				}
@@ -753,9 +769,9 @@ func TestFileActionEnds(t *testing.T) {
 		close(w.body.wait)
 		post(w, t.Context())
 		got := receive(t, "the answer", w.done)
-		wantStatus(t, "the file", got, http.StatusSeeOther)
-		if got.header.Get("Location") != "/next" {
-			t.Errorf("the address is %q", got.header.Get("Location"))
+		wantStatus(t, "the file", got, http.StatusNoContent)
+		if got.header.Get(locationHeader) != "/next" {
+			t.Errorf("the address is %q", got.header.Get(locationHeader))
 		}
 		w.ws.expectNothing(t, "after a redirect")
 		w.ws.send(t, "inc", nil) // the address can be a download, and then the page stays
@@ -767,8 +783,7 @@ func TestFileActionEnds(t *testing.T) {
 		w := start(t, "boom")
 		close(w.body.wait)
 		post(w, t.Context())
-		wantStatus(t, "the file", receive(t, "the answer", w.done), http.StatusNoContent)
-		wantIn(t, "the update", asText(w.ws.update(t)), errPanicked.Error())
+		wantIn(t, "the update", asText(w.ws.brought(t, "the file", receive(t, "the answer", w.done))), errPanicked.Error())
 		w.ws.do(t, "inc", "", nil)
 		runs(t, w, 1)
 	})
@@ -810,9 +825,10 @@ func TestFileActionEnds(t *testing.T) {
 			t.Run(when, func(t *testing.T) {
 				ctx, leave := context.WithCancel(t.Context())
 				w := start(t, map[bool]string{true: "slow", false: "save"}[when == "during the method"])
-				want := int32(0)
+				want := int32(1) // the server has the whole body, so the user expects that it counts
 				switch when {
 				case "before the body ends", "after the last part":
+					want = 0
 					if when == "after the last part" {
 						w.body.start = w.body.rest.Len()
 					}
@@ -822,12 +838,12 @@ func TestFileActionEnds(t *testing.T) {
 					w.body.broken = ctx.Err() // else the whole body can arrive
 					close(w.body.wait)
 				case "while it waits":
+					want = 1 // the body is complete
 					queued(t, w, ctx)
 					leave()
 					time.Sleep(50 * time.Millisecond) // the server sees it
 					w.c.release <- struct{}{}
 				default:
-					want = 1
 					close(w.body.wait)
 					post(w, ctx)
 					receive(t, "the method", w.c.inside)
@@ -835,8 +851,21 @@ func TestFileActionEnds(t *testing.T) {
 					w.c.release <- struct{}{}
 				}
 				receive(t, "the end", w.done)
+				for range 200 { // the browser does not wait for the method
+					if w.c.runs.Load() == want {
+						break
+					}
+					time.Sleep(5 * time.Millisecond)
+				}
 				w.ws.send(t, "inc", nil)
-				for !strings.Contains(asText(w.ws.update(t)), "count-1") {
+				updates := ""
+				for !strings.Contains(updates, "count-1") || want == 1 && !strings.Contains(updates, `"answers":3`) {
+					updates += asText(w.ws.update(t))
+				}
+				if want == 1 {
+					// The server can see the end of the request too late. Then the browser asks for the full page.
+					w.ws.send(t, "__full__", nil)
+					wantIn(t, "the page", asText(w.ws.update(t)), "a.txt after")
 				}
 				runs(t, w, want)
 			})
@@ -930,7 +959,13 @@ func TestPostedTwice(t *testing.T) {
 			first := p.saveFile(action, n)
 			runs, kept := s.c.runs.Load(), files()
 			second := p.saveFile(action, n)
-			if first.status != second.status || first.header.Get("Location") != second.header.Get("Location") ||
+			if first.status == http.StatusOK { // the browser already knows the place of the update
+				first.status = http.StatusNoContent
+				if action == "save" {
+					first.header.Set(doneHeader, "1")
+				}
+			}
+			if first.status != second.status || first.header.Get(locationHeader) != second.header.Get(locationHeader) ||
 				first.header.Get(doneHeader) != second.header.Get(doneHeader) {
 				t.Errorf("the second answer is %v, want %v", second, first)
 			}
@@ -946,17 +981,11 @@ func TestPostedTwice(t *testing.T) {
 			t.Errorf("%d files, want %d", files(), kept)
 		})
 	}
-	if done := p.saveFile("save", 6).header.Get(doneHeader); done != "1" {
-		t.Errorf("the header for an action that worked is %q", done)
-	}
-	if done := p.saveFile("refused", 7).header.Get(doneHeader); done != "" {
-		t.Errorf("the header for a refused action is %q", done)
-	}
 	// After a redirect with status 307 or 308, the browser sends the form to the new address.
 	runs := s.c.runs.Load()
-	for range 2 {
+	for _, want := range []int{http.StatusOK, http.StatusNoContent} {
 		body, contentType := fileForm("save", "a.txt", 5)
-		wantStatus(t, "a different address", p.sendFileTo(t.Context(), "/other", bytes.NewReader(body), contentType, 6), http.StatusNoContent)
+		wantStatus(t, "a different address", p.sendFileTo(t.Context(), "/other", bytes.NewReader(body), contentType, 1), want)
 	}
 	if got := s.c.runs.Load(); got != runs+1 {
 		t.Errorf("the method ran %d times for a different address, want 1", got-runs)
@@ -970,8 +999,7 @@ func TestFileAfterLinkWithToken(t *testing.T) {
 	address := "/?" + pageParam + "=AAAAAAAAAAAAAAAAAAAAAA.BBBBBBBBBBBBBBBBBBBBBB"
 	p := loadPageOf(t, s.Server, address, "g1")
 	ws := p.connect(t, address)
-	wantStatus(t, "the file", p.saveFile("save", 1), http.StatusNoContent)
-	wantIn(t, "the update", asText(ws.update(t)), "a.txt after")
+	wantIn(t, "the update", asText(ws.brought(t, "the file", p.saveFile("save", 1))), "a.txt after")
 }
 
 // The WriteTimeout of a server is for the answer, not for the wait in the queue.
@@ -996,12 +1024,37 @@ func TestPostedFileWriteTimeout(t *testing.T) {
 	go func() { done <- p.saveFile("save", 2) }()
 	time.Sleep(600 * time.Millisecond)
 	c.release <- struct{}{}
-	wantStatus(t, "the file", receive(t, "the answer", done), http.StatusNoContent)
+	wantStatus(t, "the file", receive(t, "the answer", done), http.StatusOK)
 	if n := c.runs.Load(); n != 1 {
 		t.Errorf("the method ran %d times", n)
 	}
 	time.Sleep(400 * time.Millisecond) // an old limit must not end the next request
-	wantStatus(t, "the next file", p.saveFile("save", 3), http.StatusNoContent)
+	wantStatus(t, "the next file", p.saveFile("save", 3), http.StatusOK)
+}
+
+// The page closes while the file waits. Then the method runs over HTTP, and the limit of the
+// server is still only for the answer. Middleware can also take the limit away for an upload.
+func TestPostedFileWriteTimeoutAfterWait(t *testing.T) {
+	s := newFileServer(t)
+	srv := httptest.NewUnstartedServer(s.Config.Handler)
+	srv.Config.WriteTimeout = 300 * time.Millisecond
+	srv.Start()
+	defer srv.Close()
+	p := loadPageOf(t, srv, "/", "g1")
+	ws := p.connect(t, "/")
+	ws.send(t, "signOut", nil)
+	receive(t, "the busy method", s.c.inside)
+	done := make(chan answered, 1)
+	go func() { done <- p.saveFile("slow", 2) }()
+	time.Sleep(100 * time.Millisecond)
+	_ = ws.ws.Close()
+	receive(t, "the method of the file", s.c.inside)
+	time.Sleep(600 * time.Millisecond)
+	s.c.release <- struct{}{}
+	s.c.release <- struct{}{}
+	got := receive(t, "the answer", done)
+	wantStatus(t, "the file", got, http.StatusOK)
+	wantIn(t, "the answer", got.body, "a.txt after")
 }
 
 // Middleware can read the form, for example for a CSRF token. Then the body is closed or nil.
@@ -1024,8 +1077,7 @@ func TestPostedFormReadBefore(t *testing.T) {
 				inner.ServeHTTP(w, r)
 			})
 			p, ws := s.open(t)
-			wantStatus(t, "the file", p.saveFile("save", 1), http.StatusNoContent)
-			wantIn(t, "the update", asText(ws.update(t)), "a.txt after")
+			wantIn(t, "the update", asText(ws.brought(t, "the file", p.saveFile("save", 1))), "a.txt after")
 		})
 	}
 }
@@ -1070,11 +1122,11 @@ func TestProgressClosesNoTab(t *testing.T) {
 	own := loadPageOf(t, s.Server, "/", "g1")
 	ws := own.connect(t, "/")
 	body, contentType := fileForm("save", "a.txt", 90_000)
-	wantStatus(t, "the file", own.sendFile(t.Context(), bytes.NewReader(body), contentType, 1), http.StatusNoContent)
+	wantStatus(t, "the file", own.sendFile(t.Context(), bytes.NewReader(body), contentType, 1), http.StatusOK)
 	for {
 		update := ws.next(t, "the update")
 		if update["type"] != "upload_progress" {
-			wantIn(t, "the update", asText(update), "-file")
+			wantIn(t, "the result", asText(update), `"answers":1`)
 			break
 		}
 		var m upload.UploadProgressMessage
@@ -1157,4 +1209,580 @@ func TestFileOnAnotherServer(t *testing.T) {
 	wantIn(t, "the own tab", asText(ws.update(t)), "synced-yes")
 	wantIn(t, "a different tab", asText(other.update(t)), "synced-yes")
 	ws.expectNothing(t, "a second sync")
+}
+
+// contextController gives the Context of an action to a test.
+type contextController struct{ *fileController }
+
+type routeKey struct{}
+
+// Keep reads the Context of its action in the method, in its Async and in the result.
+func (c *contextController) Keep(s fileState, ctx *Context) (fileState, error) {
+	route := func() string {
+		of := func(ctx context.Context) string {
+			v, _ := ctx.Value(routeKey{}).(*atomic.Value)
+			return fmt.Sprint(v.Load())
+		}
+		return of(ctx) + " " + of(ctx.Request().Context()) + " " + of(ctx.ConnectRequest().Context())
+	}
+	c.wait("the method")
+	s.Text = fmt.Sprint(route(), ctx.Err())
+	Async(ctx, func(context.Context) (string, error) { early := route(); c.wait("the work"); return early, nil }, func(s fileState, early string, _ error) (fileState, error) {
+		s.Text = fmt.Sprint(early, " ", route(), ctx.Err())
+		return s, nil
+	})
+	return s, nil
+}
+
+// A router such as chi uses the value of a request again for the next one, and middleware
+// can give a request a time limit.
+func TestPostedContext(t *testing.T) {
+	c := &contextController{newFileController()}
+	t.Chdir(t.TempDir())
+	tmpl, err := New("page", WithParseText(filePage), WithDevMode(true), WithAuthenticator(headerGroupAuth{}), WithUpload("doc", UploadConfig{MaxFileSize: 100_000}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := tmpl.Handle(c, AsState(&fileState{}))
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		route := &atomic.Value{}
+		route.Store(map[bool]string{true: "page", false: "form"}[r.Method == http.MethodGet])
+		ctx, end := context.WithTimeout(context.WithValue(r.Context(), routeKey{}, route), 300*time.Millisecond)
+		defer end()
+		h.ServeHTTP(w, r.WithContext(ctx))
+		route.Store("of a different user")
+	}))
+	t.Cleanup(srv.Close)
+	p := loadPageOf(t, srv, "/", "g1")
+	ws := p.connect(t, "/")
+	done := make(chan answered, 1)
+	go func() { done <- p.saveFile("keep", 1) }()
+	receive(t, "the method", c.inside)
+	time.Sleep(400 * time.Millisecond) // more than the limit
+	c.release <- struct{}{}
+	wantStatus(t, "the file", receive(t, "the answer", done), http.StatusNoContent)
+	wantIn(t, "the method", asText(ws.update(t)), "form form form", "nil")
+	receive(t, "the work", c.inside)
+	c.release <- struct{}{}
+	wantIn(t, "the result of the Async", asText(ws.update(t)), "page page page page page page", "nil")
+}
+
+type annAuth struct{ headerGroupAuth }
+
+func (annAuth) Identify(*http.Request) (string, error) { return "ann", nil }
+
+// A tab of the user waits with a file. What a different tab does decides if it runs.
+func TestPostedWhileAnotherTab(t *testing.T) {
+	for _, does := range []string{"closes", "ends the session"} {
+		t.Run(does, func(t *testing.T) {
+			s := newFileServer(t, WithAuthenticator(annAuth{}))
+			p, ws := s.open(t)
+			_, other := s.open(t)
+			ws.send(t, "signOut", nil)
+			receive(t, "the busy method", s.c.inside)
+			done := make(chan answered, 1)
+			go func() { done <- p.saveFile("save", 2) }()
+			time.Sleep(100 * time.Millisecond)
+			status, runs := http.StatusOK, int32(1)
+			if does == "closes" {
+				_ = other.ws.Close()
+			} else {
+				status, runs = http.StatusServiceUnavailable, 0
+				if err := s.h.Close(UserTopic("ann"), "signed out"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			time.Sleep(50 * time.Millisecond)
+			s.c.release <- struct{}{}
+			wantStatus(t, "the file", receive(t, "the answer", done), status)
+			if got := s.c.runs.Load(); got != runs {
+				t.Errorf("the method ran %d times, want %d", got, runs)
+			}
+		})
+	}
+}
+
+// The user sends a file while the page works, and then loads the page again.
+func TestPostedReload(t *testing.T) {
+	store, _ := newRedisStore(t)
+	s := newFileServer(t, WithSessionStore(store))
+	p, ws := s.open(t)
+	ws.send(t, "signOut", nil)
+	receive(t, "the busy method", s.c.inside)
+	ctx, leave := context.WithCancel(t.Context())
+	body, contentType := fileForm("checked", "a.txt", 5)
+	done := make(chan answered, 1)
+	go func() { done <- p.sendFile(ctx, bytes.NewReader(body), contentType, 2) }()
+	time.Sleep(100 * time.Millisecond)
+	leave()
+	time.Sleep(20 * time.Millisecond)
+	_ = ws.ws.Close()
+	for range 400 {
+		if s.c.runs.Load() == 1 {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	wantIn(t, "the page after it", s.html(t), "note-saved")
+	s.c.release <- struct{}{}
+}
+
+// Checked needs a request that did not end, as a query of a database does.
+func (c *fileController) Checked(s fileState, ctx *Context) (fileState, error) {
+	defer c.runs.Add(1)
+	if err := ctx.Err(); err != nil {
+		return s, err
+	}
+	s.Note = "saved"
+	return s, nil
+}
+
+// Flash sets a flash.
+func (c *fileController) Flash(s fileState, ctx *Context) (fileState, error) {
+	ctx.SetFlash("ok", "Saved")
+	return s, nil
+}
+
+// A flash of a form with a file is for the answer to this form.
+func TestPostedFlash(t *testing.T) {
+	const flash = `"Saved"`
+	t.Chdir(t.TempDir())
+	c := newFileController()
+	srv, _, _ := setupTopicServerH(t, c, AsState(&fileState{}), `<p>{{.lvt.Flash "ok"}}</p><p>{{.Count}}</p><p>{{.lvt.Error "note"}}</p>`,
+		WithAuthenticator(headerGroupAuth{}), WithUpload("doc", UploadConfig{MaxFileSize: 100_000}))
+	p := loadPageOf(t, srv, "/", "g1")
+	ws := p.connect(t, "/")
+	n := 0
+	send := func(action string) string {
+		n++
+		body, contentType := fileForm(action, "a.txt", 5)
+		req, _ := http.NewRequest(http.MethodPost, srv.URL+"/", bytes.NewReader(body))
+		req.Header = http.Header{"X-Group": {"g1"}, "Accept": {"application/json"}, "Content-Type": {contentType}, pageHeader: {p.token}, numberHeader: {fmt.Sprint(n)}, dialogHeader: {"1"}}
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = res.Body.Close() }()
+		reply, _ := io.ReadAll(res.Body)
+		tree, _ := json.Marshal(ws.brought(t, action, answered{res.StatusCode, string(reply), res.Header})["tree"])
+		return string(tree)
+	}
+	for _, next := range []string{"save", "refused"} {
+		wantIn(t, "the form with the flash", send("flash"), flash)
+		if tree := send("noSuchMethod"); tree != "{}" { // of a button that only closes its dialog
+			t.Errorf("a button without a method changes the page: %s", tree)
+		}
+		ws.send(t, "inc", nil) // a click keeps a flash until ClearFlash
+		if tree := asText(ws.update(t)); strings.Contains(tree, `"0":`) {
+			t.Errorf("a click changes the flash: %s", tree)
+		}
+		wantIn(t, "the form "+next, send(next), `"0":""`)
+	}
+}
+
+// stepsController sends the form to the addresses in to, one after the other.
+type stepsController struct {
+	runs []string
+	to   []string
+	code int
+}
+
+func (c *stepsController) Save(s fileState, ctx *Context) (fileState, error) {
+	c.runs = append(c.runs, ctx.Request().URL.RequestURI())
+	if i := len(c.runs) - 1; i < len(c.to) {
+		return s, ctx.Redirect(c.to[i], c.code)
+	}
+	s.Note = "ready"
+	return s, nil
+}
+
+// After a redirect with status 307 or 308, the browser sends the form to the new address,
+// and the action runs there. The new address can be the old one.
+func TestPostedTo307(t *testing.T) {
+	for name, to := range map[string][]string{
+		"a different query":    {"./?step=2"},
+		"the same address":     {""},
+		"the same, two times":  {"", "/app/"},
+		"there and back again": {"./?step=2", "/app/"},
+	} {
+		for _, code := range []int{http.StatusTemporaryRedirect, http.StatusPermanentRedirect} {
+			t.Run(fmt.Sprint(name, " ", code), func(t *testing.T) {
+				t.Chdir(t.TempDir())
+				c := &stepsController{to: to, code: code}
+				srv, _, h := setupTopicServerH(t, c, AsState(&fileState{}), filePage, WithAuthenticator(headerGroupAuth{}), WithUpload("doc", UploadConfig{MaxFileSize: 100_000}))
+				srv.Config.Handler = http.StripPrefix("/app", h)
+				p := loadPageOf(t, srv, "/app/", "g1")
+				ws := p.connect(t, "/app/")
+				at, body := "/app/", []byte(nil)
+				for range to {
+					var contentType string
+					body, contentType = fileForm("save", "a.txt", 5)
+					got := p.sendFileTo(t.Context(), at, bytes.NewReader(body), contentType, 1)
+					wantStatus(t, "a step", got, code)
+					next, err := (&url.URL{Path: "/app/"}).Parse(got.header.Get("Location"))
+					if err != nil {
+						t.Fatal(err)
+					}
+					at = next.String()
+				}
+				for _, status := range []int{http.StatusOK, http.StatusNoContent} { // the second one is a request that the browser repeats
+					body, contentType := fileForm("save", "a.txt", 5)
+					got := p.sendFileTo(t.Context(), at, bytes.NewReader(body), contentType, 1)
+					wantStatus(t, "the last step", got, status)
+					if status == http.StatusOK {
+						wantIn(t, "the update", asText(ws.brought(t, "the last step", got)), "note-ready")
+					}
+				}
+				if len(c.runs) != len(to)+1 {
+					t.Errorf("the method ran at %q", c.runs)
+				}
+			})
+		}
+	}
+}
+
+// A request that the browser repeats gets the status of the first answer. With 303 in place
+// of 307, the form would not go to the new address.
+func TestPostedTwiceTo307(t *testing.T) {
+	t.Chdir(t.TempDir())
+	c := &stepsController{to: []string{"/other"}, code: http.StatusTemporaryRedirect}
+	srv, _, _ := setupTopicServerH(t, c, AsState(&fileState{}), filePage, WithAuthenticator(headerGroupAuth{}), WithUpload("doc", UploadConfig{MaxFileSize: 100_000}))
+	p := loadPageOf(t, srv, "/", "g1")
+	p.connect(t, "/")
+	for range 2 {
+		got := p.saveFile("save", 1)
+		wantStatus(t, "the file", got, http.StatusTemporaryRedirect)
+		if got.header.Get("Location") != "/other" || len(c.runs) != 1 {
+			t.Errorf("to %q after %d runs", got.header.Get("Location"), len(c.runs))
+		}
+	}
+}
+
+// Steps calls a push 50 times, as for the progress of its work.
+func (c *fileController) Steps(s fileState, ctx *Context) (fileState, error) {
+	for i := range 50 {
+		if err := ctx.Session().TriggerAction("step", map[string]any{"n": i + 1}); err != nil {
+			return s, err
+		}
+	}
+	return s, nil
+}
+
+func (c *fileController) Step(s fileState, ctx *Context) (fileState, error) {
+	s.Count = ctx.GetInt("n")
+	return s, nil
+}
+
+// A method that runs has the loop of its page, so its pushes wait. The last one arrives.
+func TestLastPushArrives(t *testing.T) {
+	for name, act := range map[string]func(*browserPage, *tab){
+		"click": func(_ *browserPage, ws *tab) { ws.send(t, "steps", nil) },
+		"file":  func(p *browserPage, _ *tab) { wantStatus(t, "the file", p.saveFile("steps", 1), http.StatusOK) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newFileServer(t)
+			p, ws := s.open(t)
+			act(p, ws)
+			for !strings.Contains(asText(ws.update(t)), "count-50") {
+			}
+		})
+	}
+}
+
+// panelController has data that no tab and no reload keeps, and forms that redirect.
+type panelController struct {
+	wait  chan struct{}
+	works atomic.Int32
+}
+
+type panelState struct {
+	Open  bool
+	Tab   string
+	Count int
+	Kept  string `lvt:"persist"`
+}
+
+const panelPage = `<p>{{if .Open}}open{{else}}closed{{end}}</p><p>count-{{.Count}}</p><p>tab-{{.Tab}}</p><p>kept-{{.Kept}}</p><p>flash-{{.lvt.Flash "ok"}}</p>`
+
+func (c *panelController) Mount(s panelState, ctx *Context) (panelState, error) {
+	s.Tab = ctx.GetString("tab") + ctx.UserID()
+	if ctx.GetString("tab") == "away" {
+		return s, ctx.Redirect("/other", http.StatusSeeOther)
+	}
+	if ctx.GetString("tab") == "broken" {
+		return s, errors.New("the list is gone")
+	}
+	return s, nil
+}
+
+func (c *panelController) Open(s panelState, _ *Context) (panelState, error) {
+	s.Open = true
+	return s, nil
+}
+
+func (c *panelController) Tick(s panelState, _ *Context) (panelState, error) {
+	s.Count++
+	return s, nil
+}
+
+func (c *panelController) Work(s panelState, ctx *Context) (panelState, error) {
+	Async(ctx, func(context.Context) (int, error) { <-c.wait; return 7, nil }, func(s panelState, n int, _ error) (panelState, error) {
+		s.Count = n
+		return s, nil
+	})
+	return s, nil
+}
+
+func (c *panelController) Save(s panelState, ctx *Context) (panelState, error) {
+	s.Kept = ctx.GetString("kept")
+	ctx.SetFlash("ok", "saved")
+	if ctx.GetString("cookie") != "" {
+		if err := ctx.SetCookie(&http.Cookie{Name: "theme", Value: "dark"}); err != nil {
+			return s, err
+		}
+	}
+	if ctx.GetString("async") != "" {
+		Async(ctx, func(context.Context) (int32, error) { return c.works.Add(1), nil }, func(s panelState, _ int32, _ error) (panelState, error) { return s, nil })
+	}
+	return s, ctx.Redirect(ctx.GetString("to"), http.StatusSeeOther)
+}
+
+func panelServer(t *testing.T) (c *panelController, p *browserPage, ws *tab) {
+	t.Chdir(t.TempDir())
+	c = &panelController{wait: make(chan struct{})}
+	srv, _, _ := setupTopicServerH(t, c, AsState(&panelState{}), panelPage, WithAuthenticator(headerGroupAuth{}), WithUpload("doc", UploadConfig{MaxFileSize: 100_000}))
+	p = loadPageOf(t, srv, "/", "g1")
+	return c, p, p.connect(t, "/")
+}
+
+func (p *browserPage) saveTo(t *testing.T, n int, to string, more ...string) answered {
+	var b bytes.Buffer
+	w := multipart.NewWriter(&b)
+	for i, v := range append([]string{"lvt-action", "save", "to", to, "kept", "new"}, more...) {
+		if i%2 == 1 {
+			_ = w.WriteField(append([]string{"lvt-action", "save", "to", to, "kept", "new"}, more...)[i-1], v)
+		}
+	}
+	f, _ := w.CreateFormFile("doc", "a.txt")
+	_, _ = f.Write([]byte("x"))
+	_ = w.Close()
+	return p.sendFile(t.Context(), &b, w.FormDataContentType(), n)
+}
+
+// A form with a file that redirects to its own page shows this page as after a new load. The
+// loop does it, so also the next push is right.
+func TestPostedToOwnPage(t *testing.T) {
+	for name, test := range map[string]struct{ to, address, tab string }{
+		"the same address":  {"/", "", ""},
+		"itself":            {"", "", ""},
+		"a different query": {"/?tab=two", "/?tab=two", "two"},
+		"a part of it":      {"/#list", "/#list", ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c, p, ws := panelServer(t)
+			ws.send(t, "work", nil) // its result comes after the redirect
+			ws.update(t)
+			ws.send(t, "tick", nil)
+			ws.update(t)
+			ws.send(t, "open", nil)
+			wantIn(t, "the click", asText(ws.update(t)), "open")
+
+			var update map[string]any
+			for _, done := range []string{"", "1"} { // the second one is a request that the browser repeats
+				got := p.saveTo(t, 1, test.to)
+				if done == "" {
+					update = ws.brought(t, "the file", got)
+				} else {
+					wantStatus(t, "the repeated request", got, http.StatusNoContent)
+				}
+				if got.header.Get(addressHeader) != test.address || got.header.Get(doneHeader) != done || got.header.Get(locationHeader) != "" || strings.Contains(fmt.Sprint(got.header["Set-Cookie"]), "flash") {
+					t.Errorf("the headers are %v", got.header)
+				}
+			}
+			tree, _ := json.Marshal(update["tree"])
+			wantIn(t, "the page", string(tree), `"s":["\u003cp\u003e"`, "closed", `"1":"0"`, `"2":"`+test.tab+`"`, `"3":"new"`, `"4":"saved"`)
+			if update["answers"] != 1.0 {
+				t.Errorf("the update answers %v, want 1", update["answers"])
+			}
+			ws.send(t, "tick", nil)
+			wantIn(t, "a click after it", asText(ws.update(t)), `"tree":{"1":"1"}`)
+			close(c.wait)
+			wantIn(t, "the work", asText(ws.update(t)), `"1":"7"`)
+		})
+	}
+}
+
+// The browser must load the page itself if the method changes a cookie, or if Mount cannot
+// make the page.
+func TestPostedToOwnPageByBrowser(t *testing.T) {
+	t.Run("cookie", func(t *testing.T) {
+		_, p, _ := panelServer(t)
+		got := p.saveTo(t, 1, "/", "cookie", "1")
+		wantStatus(t, "the file", got, http.StatusSeeOther)
+		wantIn(t, "the cookies", fmt.Sprint(got.header["Set-Cookie"]), "theme=dark", "lvt-flash=ok=saved")
+		name, _, _ := strings.Cut(p.token, ".")
+		_, page := p.do(t, http.MethodGet, "/", nil, http.Header{"Accept": {"application/json"}, pageHeader: {p.token}})
+		wantIn(t, "the page for the client", page, `"page":"`+name+`"`)
+	})
+	t.Run("broken", func(t *testing.T) {
+		c, p, ws := panelServer(t)
+		ws.send(t, "tick", nil)
+		ws.update(t)
+		got := p.saveTo(t, 1, "/?tab=broken", "async", "1")
+		wantStatus(t, "the file", got, http.StatusSeeOther)
+		ws.send(t, "tick", nil) // the old page works as before
+		wantIn(t, "a click", ws.joined(t, 2), `"1":"2"`)
+		if n := c.works.Load(); n != 1 {
+			t.Errorf("the Async of the method ran %d times", n)
+		}
+	})
+	t.Run("away", func(t *testing.T) {
+		_, p, _ := panelServer(t)
+		got := p.saveTo(t, 1, "/?tab=away")
+		wantStatus(t, "the file", got, http.StatusNoContent)
+		wantIn(t, "the headers", fmt.Sprint(got.header), "X-Lvt-Location:[/other]", "lvt-flash")
+	})
+}
+
+// A redirect to a different page comes in a header, so that no fetch loads the page and
+// uses up its flash.
+func TestRedirectOfClient(t *testing.T) {
+	_, p, _ := panelServer(t)
+	for n, how := range []string{"without a WebSocket", "with a WebSocket", "a repeated request"} {
+		got := p.saveTo(t, min(n, 1), "/two")
+		wantStatus(t, how, got, http.StatusNoContent)
+		if got.header.Get(locationHeader) != "/two" || !strings.Contains(fmt.Sprint(got.header["Set-Cookie"]), "lvt-flash=ok=saved") {
+			t.Errorf("%s: the headers are %v", how, got.header)
+		}
+	}
+	old := &browserPage{srv: p.srv, group: "g1"} // a client that sends no token
+	got := old.saveTo(t, 0, "/two")
+	wantStatus(t, "an older client", got, http.StatusSeeOther)
+	wantStatus(t, "the own page without a WebSocket", p.saveTo(t, 0, "/"), http.StatusSeeOther)
+}
+
+// If nobody waits for the request any more, the WebSocket gets the update itself. So a time
+// limit of middleware loses nothing.
+func TestPostedRequestEnds(t *testing.T) {
+	s := newFileServer(t)
+	p, ws := s.open(t)
+	inner := s.Config.Handler
+	s.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			ctx, end := context.WithTimeout(r.Context(), 50*time.Millisecond)
+			defer end()
+			r = r.WithContext(ctx)
+		}
+		inner.ServeHTTP(w, r)
+	})
+	done := make(chan answered, 1)
+	go func() { done <- p.saveFile("slow", 5) }()
+	receive(t, "the method", s.c.inside)
+	time.Sleep(100 * time.Millisecond)
+	s.c.release <- struct{}{}
+	got := receive(t, "the answer", done)
+	wantStatus(t, "the file", got, http.StatusNoContent)
+	if got.header.Get(doneHeader) != "1" {
+		t.Error("the answer does not say that the action worked")
+	}
+	wantIn(t, "the update", asText(ws.update(t)), "a.txt after", `"answers":5`)
+	ws.send(t, "inc", nil)
+	if next := asText(ws.update(t)); strings.Contains(next, "a.txt") || !strings.Contains(next, "count-1") {
+		t.Errorf("the next update is %s", next)
+	}
+}
+
+// The browser can ask if a request arrived, also while the action runs. Without a number, the
+// answer is the one that each client knows.
+func TestPingAsksForAPost(t *testing.T) {
+	s := newFileServer(t)
+	p, ws := s.open(t)
+	ask := func(n int) string {
+		t.Helper()
+		if err := ws.ws.WriteJSON(map[string]any{"action": "__ping__", "n": n}); err != nil {
+			t.Fatal(err)
+		}
+		return asText(ws.update(t))
+	}
+	if got := ask(0); got != `{"pong":true}` {
+		t.Errorf("a ping without a number gets %s", got)
+	}
+	wantIn(t, "an action that did not arrive", ask(7), `"has":false`)
+	done := make(chan answered, 1)
+	go func() { done <- p.saveFile("slow", 7) }()
+	receive(t, "the method", s.c.inside)
+	wantIn(t, "an action that runs", ask(7), `"has":true`, `"n":7`)
+	s.c.release <- struct{}{}
+	ws.brought(t, "the file", receive(t, "the answer", done))
+	wantIn(t, "an action that ended", ask(7), `"has":true`)
+}
+
+// The places of the updates are the numbers of the messages of the WebSocket.
+func TestPlaceOfAPostedUpdate(t *testing.T) {
+	s := newFileServer(t)
+	p := loadPageOf(t, s.Server, "/", "g1")
+	ws := p.connect(t, "/")
+	first := s.h.(*liveHandler).registry.GetByGroup("g1")[0].Place
+	for i := range 3 {
+		ws.do(t, "inc", "", nil)
+		got := p.saveFile("save", i+1)
+		ws.brought(t, "the file", got)
+		if want := fmt.Sprint(first + uint64(2*i+2)); got.header.Get(placeHeader) != want {
+			t.Errorf("the place is %s, want %s", got.header.Get(placeHeader), want)
+		}
+	}
+}
+
+// A browser whose WebSocket is dead can ask for the full page over HTTP.
+func TestPostedFullPage(t *testing.T) {
+	s := newFileServer(t)
+	p, ws := s.open(t)
+	ws.brought(t, "the file", p.saveFile("save", 1))
+	ws.send(t, "inc", nil)
+	ws.update(t)
+	post := func(n int) answered {
+		res, body := p.do(t, http.MethodPost, "/", strings.NewReader(`{"action":"__full__"}`), http.Header{"Accept": {"application/json"},
+			"Content-Type": {"application/json"}, pageHeader: {p.token}, numberHeader: {fmt.Sprint(n)}})
+		return answered{res.StatusCode, body, res.Header}
+	}
+	wantIn(t, "the full page", asText(ws.brought(t, "the full page", post(2))), `"s":`, "count-1", "a.txt after", `"a.txt"`)
+	_ = ws.ws.Close()
+	for s.h.(*liveHandler).registry.Count() > 0 {
+		time.Sleep(time.Millisecond)
+	}
+	wantStatus(t, "without a WebSocket", post(3), http.StatusBadRequest)
+}
+
+func TestChangedPlaces(t *testing.T) {
+	in := func(slots ...any) *treeNode { return &treeNode{Dynamics: slots} }
+	list := []any{[]any{"r", "k"}}
+	many := make([]any, maxChangedPlaces+1)
+	for i := range many {
+		many[i] = "a"
+	}
+	title := "T"
+	for name, test := range map[string]struct {
+		changes
+		cause send.Cause
+		want  string
+	}{
+		"two texts":        {changes{tree: in("a", nil, nil, "b")}, send.Cause{Answers: 1}, "[0 3]"},
+		"a text and rows":  {changes{tree: in(in(nil, nil, in(nil, "a", list)))}, send.Cause{}, "[0.2.1 0.2.2]"},
+		"a new block":      {changes{tree: in(in(nil, nil, &treeNode{Statics: []string{"a"}, Dynamics: []any{"b"}}))}, send.Cause{}, "[0.2]"},
+		"a new list":       {changes{tree: in(nil, &treeNode{Range: &build.RangeData{}})}, send.Cause{}, "[1]"},
+		"many in a block":  {changes{tree: in(in(many...))}, send.Cause{}, "[0]"},
+		"nothing":          {changes{tree: in()}, send.Cause{}, "[]"},
+		"many":             {changes{tree: in(many...)}, send.Cause{}, "all wait"},
+		"a full page":      {changes{tree: &treeNode{Statics: []string{"a", "b"}, Dynamics: []any{"c"}}}, send.Cause{}, "all wait"},
+		"a title":          {changes{tree: in("a"), Outside: send.Outside{Title: &title}}, send.Cause{}, "all wait"},
+		"a field to reset": {changes{tree: in("a")}, send.Cause{Reset: []string{"note"}}, "all wait"},
+	} {
+		got := "all wait"
+		if places, ok := changedPlaces(test.changes, test.cause); ok {
+			got = fmt.Sprint(places)
+		}
+		if got != test.want {
+			t.Errorf("%s: %s, want %s", name, got, test.want)
+		}
+	}
 }

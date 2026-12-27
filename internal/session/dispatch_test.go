@@ -2,7 +2,9 @@ package session
 
 import (
 	"runtime"
+	"strconv"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -31,36 +33,100 @@ func TestEnqueueDispatch_DeliversToChannel(t *testing.T) {
 	}
 }
 
-func TestEnqueueDispatch_DropsWhenFull(t *testing.T) {
-	conn := &Connection{
-		GroupID:      "group-1",
-		DispatchChan: make(chan *DispatchRequest, 1),
-	}
-
-	// Fill the channel
-	conn.EnqueueDispatch(&DispatchRequest{Action: "First"})
-
-	// This should be dropped (non-blocking)
-	conn.EnqueueDispatch(&DispatchRequest{Action: "Second"})
-
-	// Only first should be in the channel
+// nextDispatch plays the event loop.
+func nextDispatch(t *testing.T, conn *Connection) *DispatchRequest {
+	t.Helper()
 	select {
 	case req := <-conn.DispatchChan:
-		if req.Action != "First" {
-			t.Errorf("expected First, got %s", req.Action)
-		}
-	default:
-		t.Fatal("expected a message in channel")
-	}
-
-	// Channel should be empty now
-	select {
-	case req := <-conn.DispatchChan:
-		t.Fatalf("expected empty channel, got %s", req.Action)
-	default:
-		// expected
+		return req
+	case <-time.After(2 * time.Second):
+		t.Fatal("no request arrives")
+		return nil
 	}
 }
+
+func fullConnection(size int, metrics MetricsRecorder) *Connection {
+	return &Connection{GroupID: "group-1", DispatchChan: make(chan *DispatchRequest, size), done: make(chan struct{}), left: make(chan struct{}), metrics: metrics}
+}
+
+// The last call of each action arrives, also if a busy page has no room for all of them.
+// The order of these last calls stays.
+func TestEnqueueDispatch_LastCallArrives(t *testing.T) {
+	metrics := &countingMetrics{}
+	conn := fullConnection(4, metrics)
+	defer conn.stop()
+	const calls = 50
+	before := runtime.NumGoroutine()
+	for i := 1; i <= calls; i++ {
+		conn.EnqueueDispatch(&DispatchRequest{Action: "percent", Data: map[string]any{"n": i}})
+		conn.EnqueueDispatch(&DispatchRequest{Action: "line", Data: map[string]any{"n": i}})
+	}
+	if extra := runtime.NumGoroutine() - before; extra > 1 {
+		t.Errorf("a busy page has %d more goroutines, want at most 1", extra)
+	}
+	last, ran, end := map[string]int{}, 0, ""
+	for last["percent"] < calls || last["line"] < calls {
+		req := nextDispatch(t, conn)
+		n := req.Data["n"].(int)
+		if n <= last[req.Action] {
+			t.Errorf("%s %d comes after %d", req.Action, n, last[req.Action])
+		}
+		last[req.Action], end = n, req.Action
+		ran++
+	}
+	if end != "line" {
+		t.Errorf("the last request is %s, want line", end)
+	}
+	if ran > 4+2+2 {
+		t.Errorf("%d requests ran, so the queue has no limit", ran)
+	}
+	if dropped := int(metrics.dropped.Load()); dropped != 2*calls-ran {
+		t.Errorf("%d requests count as dropped, want %d", dropped, 2*calls-ran)
+	}
+}
+
+// Actions with many different names do not fill the memory.
+func TestEnqueueDispatch_LimitOfNames(t *testing.T) {
+	metrics := &countingMetrics{}
+	conn := fullConnection(1, metrics)
+	defer conn.stop()
+	for i := range 10 * heldActions {
+		conn.EnqueueDispatch(&DispatchRequest{Action: strconv.Itoa(i)})
+	}
+	conn.EnqueueDispatchMerged(&DispatchRequest{Action: "Remount"}) // this one has no limit
+	ran := 1
+	for nextDispatch(t, conn).Action != "Remount" {
+		ran++
+	}
+	if ran > heldActions+3 || int(metrics.dropped.Load()) != 10*heldActions+1-ran {
+		t.Errorf("%d requests ran and %d are dropped", ran, metrics.dropped.Load())
+	}
+}
+
+// A connection that closes keeps no goroutine for the requests that it holds.
+func TestEnqueueDispatch_HeldAtClose(t *testing.T) {
+	conn := fullConnection(1, nil)
+	before := runtime.NumGoroutine()
+	for i := range 5 {
+		conn.EnqueueDispatch(&DispatchRequest{Action: strconv.Itoa(i)})
+	}
+	conn.stop()
+	for range 200 {
+		if runtime.NumGoroutine() <= before {
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Error("the goroutine of the held requests still runs")
+}
+
+type countingMetrics struct {
+	mockMetrics
+	dropped, sent atomic.Int64
+}
+
+func (m *countingMetrics) WSDispatchDropped() { m.dropped.Add(1) }
+func (m *countingMetrics) PublishSent()       { m.sent.Add(1) }
 
 // mockMetrics is a MetricsRecorder that counts dispatch outcomes for assertion.
 type mockMetrics struct {
@@ -81,29 +147,6 @@ func (m *mockMetrics) WSWriteError()           {}
 func (m *mockMetrics) WSAddBufferSize(_ int64) {}
 func (m *mockMetrics) WSDispatchDropped()      { m.dispatchDropped++ }
 func (m *mockMetrics) PublishSent()            { m.publishSent++ }
-
-func TestEnqueueDispatch_DropIncrementsMetric(t *testing.T) {
-	metrics := &mockMetrics{}
-	conn := &Connection{
-		GroupID:      "group-1",
-		DispatchChan: make(chan *DispatchRequest, 1),
-		metrics:      metrics,
-	}
-
-	// First enqueue fills the buffer; second is dropped and must increment the metric.
-	conn.EnqueueDispatch(&DispatchRequest{Action: "First"})
-	if got := len(conn.DispatchChan); got != 1 {
-		t.Fatalf("precondition: expected buffer full (len 1) before drop, got %d", got)
-	}
-	conn.EnqueueDispatch(&DispatchRequest{Action: "Second"})
-
-	if metrics.dispatchDropped != 1 {
-		t.Errorf("expected WSDispatchDropped to be called once, got %d", metrics.dispatchDropped)
-	}
-	if metrics.publishSent != 1 {
-		t.Errorf("expected PublishSent to be called once (for the delivered first enqueue), got %d", metrics.publishSent)
-	}
-}
 
 func TestEnqueueDispatch_SuccessIncrementsPublishSent(t *testing.T) {
 	metrics := &mockMetrics{}
@@ -257,8 +300,8 @@ func TestEnqueueDispatchMerged_CallDuringHandOffIsNotLost(t *testing.T) {
 	sent, resume := make(chan struct{}), make(chan struct{})
 	var once sync.Once
 	hook := func() { once.Do(func() { sent <- struct{}{}; <-resume }) }
-	afterMergeSend.Store(&hook)
-	defer afterMergeSend.Store(nil)
+	afterHeldSend.Store(&hook)
+	defer afterHeldSend.Store(nil)
 	next := func(what string) *DispatchRequest {
 		t.Helper()
 		select {

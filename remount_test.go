@@ -120,7 +120,7 @@ func TestRemount_RejectsInvalidTopic(t *testing.T) {
 func TestPublish_RejectsReservedActions(t *testing.T) {
 	_, _, h := setupTopicServerH(t, &remountController{store: &remountStore{values: map[string]string{}}},
 		AsState(&remountState{}), `<div>{{.Msg}}</div>`, WithAuthenticator(&fixedGroupAuth{groupID: "g"}), WithOpenTopics())
-	for _, action := range []string{actionRemount, actionClose} {
+	for _, action := range []string{actionRemount, actionClose, actionSync, actionLeft} {
 		if err := h.Publish("news", action, nil); err == nil {
 			t.Errorf("Publish(%q) = nil, want an error", action)
 		}
@@ -179,7 +179,7 @@ func TestRemount_FailingMountKeepsState(t *testing.T) {
 
 func TestTriggerAction_RejectsReservedActions(t *testing.T) {
 	s := &localSession{groupID: "g"}
-	for _, action := range []string{actionRemount, actionClose} {
+	for _, action := range []string{actionRemount, actionClose, actionSync, actionLeft} {
 		if err := s.TriggerAction(action, nil); err == nil {
 			t.Errorf("TriggerAction(%q) = nil, want an error", action)
 		}

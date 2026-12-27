@@ -5,7 +5,9 @@ package session
 import (
 	"context"
 	"log/slog"
+	"math"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -58,7 +60,13 @@ type Connection struct {
 	// ClosedByApp is true after LiveHandler.Close. Then no waiting message runs,
 	// because the user can be signed out.
 	ClosedByApp atomic.Bool
-	mu          sync.Mutex // Protects writes to Conn
+	// Place is the number of the last message for the page, see send.UpdateResponse. Only
+	// the event loop changes it.
+	Place uint64
+	// posted has the numbers of the last actions that came over HTTP for this page.
+	postedMu sync.Mutex
+	posted   []uint64
+	mu       sync.Mutex // Protects writes to Conn
 
 	// Async sending infrastructure
 	sendChan   chan *wsMessage // Buffered channel for queued messages
@@ -75,11 +83,11 @@ type Connection struct {
 	// Actions enqueued here are processed by the connection's select-based event loop.
 	DispatchChan chan *DispatchRequest
 
-	// mergeMu guards merges: per action, an entry means an
-	// EnqueueDispatchMerged goroutine waits for room, and its value is true
-	// when another call for that action arrived while it waited.
-	mergeMu sync.Mutex
-	merges  map[string]bool
+	// held are the requests that wait for room in DispatchChan, see hold. holding is true
+	// while the goroutine of queueHeld runs.
+	heldMu  sync.Mutex
+	held    []*DispatchRequest
+	holding atomic.Bool
 
 	// subscribedTopics is the GC root Unregister() walks to evict this conn from
 	// byTopic/byTopicPattern (no reverse index — topics are many-to-many).
@@ -156,6 +164,11 @@ type AsyncCompletion struct {
 // too, because .lvt.Pending stays true without it. Unlike EnqueueDispatch it
 // does not count a publish, because neither of them is one.
 func (c *Connection) EnqueueDispatchWait(ctx context.Context, req *DispatchRequest) bool {
+	return c.EnqueueDispatchUntil(ctx.Done(), req)
+}
+
+// EnqueueDispatchUntil is EnqueueDispatchWait with a channel that ends the wait.
+func (c *Connection) EnqueueDispatchUntil(end <-chan struct{}, req *DispatchRequest) bool {
 	if c.DispatchChan == nil {
 		return false
 	}
@@ -164,7 +177,7 @@ func (c *Connection) EnqueueDispatchWait(ctx context.Context, req *DispatchReque
 		return true
 	case <-c.done:
 		return false
-	case <-ctx.Done():
+	case <-end:
 		return false
 	}
 }
@@ -180,12 +193,79 @@ func (c *Connection) Done() <-chan struct{} {
 	return c.done
 }
 
-// EnqueueDispatch queues an action for dispatch on this connection's event loop.
-// Non-blocking: drops the request if the channel is full, closed, or not initialized.
+// EnqueueDispatch queues an action for the event loop of this connection. It never waits.
+// If the queue is full, the connection holds the action until there is room. It holds one
+// request for each action: a newer one replaces it, so the last call always arrives and a
+// stuck page cannot pile up requests.
 func (c *Connection) EnqueueDispatch(req *DispatchRequest) {
-	if c.TryEnqueueDispatch(req) || c.DispatchChan == nil || c.isDone() {
-		return
+	if c.holding.Load() || !c.TryEnqueueDispatch(req) {
+		if lost := c.hold(req, heldActions); lost != nil {
+			c.dispatchDropped(lost)
+		}
 	}
+}
+
+// EnqueueDispatchMerged is EnqueueDispatch for a request where one run covers every call made
+// before it runs, such as a remount. It counts no replaced request as dropped, and it has no
+// limit, because only core gives these names.
+func (c *Connection) EnqueueDispatchMerged(req *DispatchRequest) {
+	if c.holding.Load() || !c.TryEnqueueDispatch(req) {
+		c.hold(req, math.MaxInt)
+	}
+}
+
+// heldActions is how many actions with different names a connection holds.
+const heldActions = 64
+
+// hold keeps req until the queue has room, and gives back the request that never runs. While
+// a connection holds a request, each new one goes here too, so the order stays.
+func (c *Connection) hold(req *DispatchRequest, limit int) (lost *DispatchRequest) {
+	if c.DispatchChan == nil || c.isDone() {
+		return nil
+	}
+	c.heldMu.Lock()
+	defer c.heldMu.Unlock()
+	if i := slices.IndexFunc(c.held, func(r *DispatchRequest) bool { return r.Action == req.Action }); i >= 0 {
+		lost = c.held[i]
+		c.held = slices.Delete(c.held, i, i+1)
+	} else if len(c.held) >= limit {
+		return req
+	}
+	c.held = append(c.held, req)
+	if !c.holding.Swap(true) {
+		go c.queueHeld()
+	}
+	return lost
+}
+
+// queueHeld gives the held requests to the event loop, one after the other. It waits in line
+// with the streams, so none of them can keep a held request out.
+func (c *Connection) queueHeld() {
+	for {
+		c.heldMu.Lock()
+		if len(c.held) == 0 {
+			c.holding.Store(false)
+			c.heldMu.Unlock()
+			return
+		}
+		req := c.held[0]
+		c.held = slices.Delete(c.held, 0, 1)
+		c.heldMu.Unlock()
+		if !c.EnqueueDispatchWait(context.Background(), req) {
+			return // the connection is closed, and takes no request any more
+		}
+		c.dispatchSent()
+		if hook := afterHeldSend.Load(); hook != nil {
+			(*hook)()
+		}
+	}
+}
+
+// afterHeldSend, when set by a test, runs after a held request is in the queue and before the
+// check for more. A call that comes in this time must not get lost.
+var afterHeldSend atomic.Pointer[func()]
+
+func (c *Connection) dispatchDropped(req *DispatchRequest) {
 	if c.metrics != nil {
 		c.metrics.WSDispatchDropped()
 	}
@@ -210,56 +290,6 @@ func (c *Connection) TryEnqueueDispatch(req *DispatchRequest) bool {
 	default:
 		return false
 	}
-}
-
-// afterMergeSend, when set by a test, runs between the waiter's send and its
-// check for calls that came in meanwhile: the window a lost remount hid in.
-var afterMergeSend atomic.Pointer[func()]
-
-// EnqueueDispatchMerged queues req without dropping it, for a request where
-// one run covers every call made before it runs, such as a remount. If the
-// queue is full, one goroutine waits for room or for the connection to close.
-// Calls made meanwhile for the same action merge into it, so a stuck
-// connection holds at most one waiter per action. Any call made after the
-// waiter started makes it queue req once more after the first, because the
-// event loop may already be running the first with the old data; so 100
-// calls on a stuck page cost two runs. Two actions never merge into each
-// other: each does its own work.
-func (c *Connection) EnqueueDispatchMerged(req *DispatchRequest) {
-	if c.TryEnqueueDispatch(req) {
-		return
-	}
-	c.mergeMu.Lock()
-	if _, waiting := c.merges[req.Action]; waiting {
-		c.merges[req.Action] = true
-		c.mergeMu.Unlock()
-		return
-	}
-	if c.merges == nil {
-		c.merges = make(map[string]bool)
-	}
-	c.merges[req.Action] = false
-	c.mergeMu.Unlock()
-
-	go func() {
-		for {
-			queued := c.EnqueueDispatchWait(context.Background(), req)
-			if queued {
-				c.dispatchSent()
-			}
-			if hook := afterMergeSend.Load(); hook != nil {
-				(*hook)()
-			}
-			c.mergeMu.Lock()
-			if !queued || !c.merges[req.Action] {
-				delete(c.merges, req.Action)
-				c.mergeMu.Unlock()
-				return
-			}
-			c.merges[req.Action] = false
-			c.mergeMu.Unlock()
-		}
-	}()
 }
 
 func (c *Connection) isDone() bool {
@@ -308,6 +338,7 @@ func (c *Connection) Reply(messageType int, data []byte) error {
 // Deliver is Reply for a reply, and Send for each other message. It also gives the rule
 // of list t (see inspect/stages.json) that decided how the message goes out.
 func (c *Connection) Deliver(messageType int, data []byte, isReply bool) (rule string, err error) {
+	c.Place++
 	if isReply {
 		return c.queue(messageType, data, replyWait)
 	}
@@ -317,6 +348,29 @@ func (c *Connection) Deliver(messageType int, data []byte, isReply bool) (rule s
 // PongMessage is the reply to a ping of the browser. The key `pong` at the top level
 // tells the client that it is no update.
 var PongMessage = []byte(`{"pong":true}`)
+
+const maxPosted = 32
+
+// AddPosted keeps the number of an action that came over HTTP, for HasPosted.
+func (c *Connection) AddPosted(n uint64) {
+	c.postedMu.Lock()
+	defer c.postedMu.Unlock()
+	c.posted = append(c.posted[max(0, len(c.posted)+1-maxPosted):], n)
+}
+
+// RemovePosted is for an action that gets no message on this connection.
+func (c *Connection) RemovePosted(n uint64) {
+	c.postedMu.Lock()
+	defer c.postedMu.Unlock()
+	c.posted = slices.DeleteFunc(c.posted, func(have uint64) bool { return have == n })
+}
+
+// HasPosted reports whether the browser gets a message for this action, or got it.
+func (c *Connection) HasPosted(n uint64) bool {
+	c.postedMu.Lock()
+	defer c.postedMu.Unlock()
+	return slices.Contains(c.posted, n)
+}
 
 var pongFrame = &wsMessage{messageType: 1, data: PongMessage} // 1 is a text message
 

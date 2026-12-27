@@ -52,11 +52,25 @@ func (endCtrl) SignOut(_ endState, ctx *lt.Context) (endState, error) {
 	return endState{}, ctx.Redirect("/bye", http.StatusSeeOther)
 }
 
+// Leave signs out in a form with a file, and shows its own page again.
+func (endCtrl) Leave(_ endState, ctx *lt.Context) (endState, error) {
+	if ctx.GetString("login") != "stays" {
+		if err := ctx.SetCookie(&http.Cookie{Name: "login", Path: "/", MaxAge: -1}); err != nil {
+			return endState{}, err
+		}
+	}
+	if err := ctx.EndSession(); err != nil {
+		return endState{}, err
+	}
+	return endState{}, ctx.Redirect("/", http.StatusSeeOther)
+}
+
 const (
 	endPage = `<!DOCTYPE html><html><head><title>P</title></head><body>
 <b>{{.User}}</b> <p>{{.Note}}</p> <i>{{.lvt.Error "_general"}}</i>
 <form method="post" name="save"><input name="note" value="{{.Note}}"></form>
 <form method="post" name="signOut" lvt-form:no-intercept><button id="out" name="signOut">Sign out</button></form>
+<form method="post" enctype="multipart/form-data"><input type="file" name="doc"><input name="login"><button name="leave">Leave</button></form>
 <script src="/client.js"></script></body></html>`
 
 	// A page that has nothing of the app but a form that posts to it.
@@ -89,7 +103,7 @@ type endBrowser struct {
 func newEndBrowser(t *testing.T, client func(mux *http.ServeMux)) *endBrowser {
 	t.Helper()
 	b := &endBrowser{t: t}
-	tmpl, err := lt.New("page", lt.WithParseText(endPage), lt.WithPermissiveOriginCheck())
+	tmpl, err := lt.New("page", lt.WithParseText(endPage), lt.WithPermissiveOriginCheck(), lt.WithUpload("doc", lt.UploadConfig{MaxFileSize: 1000}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -221,6 +235,52 @@ func TestEndSession_Browser(t *testing.T) {
 		if got := strings.Count(requests+",", want); got != times {
 			t.Errorf("%s came %d times, want %d: %s", want, got, times, requests)
 		}
+	}
+}
+
+// TestEndSession_FileFormInChrome signs out in a form with a file, which goes over HTTP beside
+// the WebSocket of its page. It redirects to its own page: with a new cookie the client
+// asks for the page, and without one the answer already has what a new load shows.
+func TestEndSession_FileFormInChrome(t *testing.T) {
+	bundle := clientBundle(t)
+	if bundle == nil {
+		t.Skip("needs the client of this change in LVT_CLIENT_BUNDLE")
+	}
+	for login, loads := range map[string]int{"stays": 0, "goes": 1} {
+		t.Run("the login "+login, func(t *testing.T) {
+			b := newEndBrowser(t, func(mux *http.ServeMux) { serveClient(mux, bundle) })
+			b.signIn()
+			other := b.open("/other", clientReady)
+			b.save(other)
+			own := b.open("/", clientReady)
+			b.save(own)
+			b.taken()
+			b.run(own, chromedp.Evaluate(`(()=>{
+				window.marker = "first load";
+				const files = new DataTransfer(); files.items.add(new File(["x"], "a.txt"));
+				document.querySelector("[name=doc]").files = files.files;
+				document.querySelector("input[name=login]").value = "`+login+`";
+				document.querySelector("[name=leave]").click();
+			})()`, nil))
+			fresh := `document.querySelector("p").textContent===""&&` + clientReady
+			if login == "goes" {
+				fresh += `&&` + showsNobody
+			}
+			waitFor(t, own, "the page of the form", fresh)
+			waitFor(t, other, "the other tab", noOldText+`&&`+fresh)
+			b.run(own, chromedp.Evaluate(`document.querySelector("[name=note]").value=""`, nil), chromedp.SendKeys("[name=note]", "next\r"))
+			waitFor(t, own, "the next click", `document.querySelector("p").textContent==="next"`)
+			if got, want := eval[string](t, own, `document.querySelector("b").textContent`), map[string]string{"stays": "alice", "goes": "nobody"}[login]; got != want {
+				t.Errorf("after the next click, the page shows %q, want %q", got, want)
+			}
+			time.Sleep(1500 * time.Millisecond) // the client loads a closed page again after one second
+			if got := eval[string](t, own, `window.marker??""`); got != "first load" {
+				t.Error("the page of the form loaded again")
+			}
+			if requests := b.taken() + ","; strings.Count(requests, "GET /,") != loads || strings.Count(requests, "GET /other,") != 1 {
+				t.Errorf("the requests are %s", requests)
+			}
+		})
 	}
 }
 

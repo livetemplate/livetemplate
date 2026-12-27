@@ -240,6 +240,7 @@ type liveHandler struct {
 	tempFileManager uploadTempFileManager
 	needsStreaming  bool     // true if any field needs the streaming multipart path: Proxied or Volume-with-Dir (static, computed at Handle)
 	httpPages       sync.Map // groupID → *httpPage (what the browser shows, for the answer to a POST)
+	leftForms       sync.Map // id of a page → *leftForm
 	pendingMessages sync.Map // browserKey → *pendingMessages (messages an HTTP response showed, for the WebSocket connect that follows)
 
 	// ephemeralSweepTTL is the idle TTL for the pages of HTTP sessions in
@@ -306,6 +307,7 @@ type connState struct {
 	userID       string                   // Only with ownTab.
 	known        knownFields              // What this tab knows about its stored fields.
 	saves        atomic.Uint64            // The number of the last save, see fieldSave.
+	left         *leftForm                // The last form with a file, while a new WebSocket can take it over.
 	mountData    map[string]interface{}   // Query params of the latest connect or navigate Mount; a Remount reuses them.
 	streams      map[string]runningStream // Stream calls by key; touched only on the event loop.
 	asyncs       context.Context          // Ends when EndSession stops the Async calls that run. nil before the first one.
@@ -1014,6 +1016,7 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request, token p
 	if token.id == "" || !wantsJSON(r) {
 		number = 0 // no answer can go over a WebSocket
 	}
+	asked := r.Context() // it ends when the browser does not wait any more
 	// The page with the WebSocket has the data, so this request needs no Mount.
 	var own *session.Connection
 	if number != 0 {
@@ -1030,11 +1033,15 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request, token p
 			// JS client in HTTP mode: return initial tree as JSON
 			tr := newTrace(h.config.Template, "http", "First tree").onSession(groupID, r.URL.Path)
 			defer tr.finishLater()
+			page := token.opened()
+			if page.name == "" && isOfClient(r) { // after a redirect, for the next WebSocket of the client
+				page.name = q.connSt.pageName
+			}
 			msg, err := h.config.Template.NewPage().update(q.connSt.state, q.connSt.getMessages(), send.Cause{Reply: &ResponseMetadata{
 				Success:      true,
 				Capabilities: h.config.Capabilities,
 				Attributes:   h.config.Template.attributeCensus,
-			}, Page: token.opened().String()}, tr)
+			}, Page: page.String()}, tr)
 			writeUpdate(w, msg, err, tr)
 			return
 		}
@@ -1161,6 +1168,11 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request, token p
 	// streaming (MultipartReader) and Tier-1 (ParseMultipartForm) paths broadcast
 	// upload progress to connections in the group. ProgressReader is a pass-through
 	// counter, so MultipartReader reads through it unaffected.
+	var counted *countedBody
+	if strings.HasPrefix(ct, "multipart/form-data") && !readBefore {
+		counted = &countedBody{ReadCloser: r.Body}
+		r.Body = counted
+	}
 	if strings.HasPrefix(ct, "multipart/form-data") && r.ContentLength > 0 && len(h.config.UploadConfigs) > 0 {
 		pr := upload.NewProgressReader(r.Body, r.ContentLength)
 		pr.OnProgress = func(bytesRead, total int64) { h.reportProgress(token, userID, groupID, bytesRead, total) }
@@ -1310,6 +1322,9 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request, token p
 	// unknown action.
 	switch msg.Action {
 	case actionNavigate, actionPing, actionFull:
+		if msg.Action == actionFull && own != nil {
+			break // the page asks its WebSocket, and wants the answer here
+		}
 		removeKeptUploads(uploadRegistry, false)
 		http.Error(w, "action "+msg.Action+" is only supported over WebSocket", http.StatusBadRequest)
 		return
@@ -1335,40 +1350,59 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request, token p
 		return t
 	}
 
-	// The body can take minutes, so the page can have a WebSocket now, or none any more.
-	if number != 0 {
-		// The parser of a form stops before the end of the body. Only after the end does
-		// net/http see that the browser goes away. If middleware read the form, it can have
-		// closed the body or taken it away.
-		if !readBefore {
-			if _, err := io.CopyN(io.Discard, r.Body, 64<<10); err != nil && err != io.EOF {
-				removeKeptUploads(uploadRegistry, false)
-				refuseBody(w, err)
-				return
-			}
+	// The parser of a form stops before the end of the body. Only after the end does
+	// net/http see that the browser goes away. If middleware read the form, it can have
+	// closed the body or taken it away.
+	if !readBefore && (number != 0 || counted != nil && r.Context().Err() != nil) {
+		_, err := io.CopyN(io.Discard, r.Body, 64<<10)
+		if err == io.EOF || number == 0 {
+			err = nil
 		}
+		if err == nil && counted != nil && !counted.isWhole(w, r) {
+			err = io.ErrUnexpectedEOF
+		}
+		if err != nil {
+			removeKeptUploads(uploadRegistry, false)
+			refuseBody(w, err)
+			return
+		}
+	}
+
+	// The body can take minutes, so the page can have a WebSocket now, or none any more.
+	var waited *postedAction
+	if number != 0 {
 		for conn := h.connectionOf(token, userID, groupID); conn != nil; conn = h.connectionOf(token, userID, groupID) {
 			own = conn
-			p := &postedAction{
+			waited = &postedAction{
 				turn: newTurn("websocket", number), request: r, opened: connectReq, w: w,
 				uploads: uploadRegistry, folder: folder, ended: make(chan struct{}),
 			}
-			if p.run(conn) {
-				defer h.closeTabs(p.turn, groupID, conn)
-				p.answer()
+			if waited.run(conn) {
+				defer waited.closeTabs(h, groupID)
+				waited.answer()
 				return
 			}
-			if r.Context().Err() != nil || conn.ClosedByApp.Load() {
+			if conn.ClosedByApp.Load() {
 				break
 			}
 		}
-		// The browser is gone, or the app closed the page, for example because the user
-		// signed out in the meantime. Then the action must not run.
-		if own != nil && (r.Context().Err() != nil || own.ClosedByApp.Load()) {
+		// The app closed the page, for example because the user signed out in the meantime.
+		// Then the action must not run.
+		if own != nil && own.ClosedByApp.Load() {
 			removeKeptUploads(uploadRegistry, false)
 			http.Error(w, "The page is closed", http.StatusServiceUnavailable)
 			return
 		}
+		// The page closed, for example with a reload. The browser can be gone, but the body is
+		// complete, so the store and the app still work for this action.
+		ctx, end := context.WithCancel(context.WithoutCancel(asked))
+		defer end()
+		r, connectReq = r.WithContext(ctx), connectReq.WithContext(ctx)
+		q.r, q.connectReq = r, connectReq
+	}
+	if msg.Action == actionFull {
+		http.Error(w, "The page has no WebSocket", http.StatusGone)
+		return
 	}
 	if q.connSt != nil {
 		// The body of a large file needs a long time, and other actions can run meanwhile. A
@@ -1386,9 +1420,9 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request, token p
 	}
 	p := livePage{
 		connState: q.connSt, h: h, uploads: uploadRegistry,
-		userID: userID, path: r.URL.Path, opened: connectReq, request: r, w: w,
+		userID: userID, path: r.URL.Path, opened: connectReq, request: r, browser: asked, w: w, waited: waited,
 	}
-	h.answerAction(&p, newTurn("http", 0)) // a request has only one answer, so the browser needs no number
+	h.answerAction(&p, newTurn("http", 0), token) // a request has only one answer, so the browser needs no number
 }
 
 // fileErrors gives the errors of the files of a request, by field. The action runs also with
@@ -1409,9 +1443,21 @@ func fileErrors(refused error, ended []FieldError) map[string]string {
 
 // answerAction runs the action of an HTTP request, and answers with the changes. A
 // browser without JavaScript gets a page.
-func (h *liveHandler) answerAction(p *livePage, t *turn) {
+func (h *liveHandler) answerAction(p *livePage, t *turn, token pageToken) {
 	defer h.closeTabs(t, p.groupID, p.conn)
+	var before map[int]reflect.Value
+	if p.ownTab != "" {
+		before = copyFields(p.state)
+	}
 	res := p.run(t)
+	if p.ownTab != "" && res.redirected == 0 { // the page can have a new WebSocket now
+		h.leaveForm(token, &leftForm{
+			owner: browserKey{p.groupID, p.userID}, page: p.pageName, connSt: p.connState, uploads: p.uploads,
+		}, before)
+	}
+	if p.waited != nil {
+		p.waited.waits(false)
+	}
 	var refused *actionRefusedError
 	isRefused := errors.As(res.err, &refused)
 	if isRefused {
@@ -1420,7 +1466,7 @@ func (h *liveHandler) answerAction(p *livePage, t *turn) {
 	switch {
 	case isRefused && errors.Is(res.err, ErrNotFound):
 		h.notFound(p.w, p.request)
-	case res.redirected:
+	case res.redirected != 0:
 		// The redirect is the answer. A browser throws its body away, so it must not get an
 		// update.
 	case h.config.ProgressiveEnhancement && !wantsJSON(p.request):
@@ -1490,7 +1536,7 @@ func (h *liveHandler) answerUpdate(p *livePage, t *turn, res *outcome) {
 	// small answer without an error also when the browser is gone, so ask the context.
 	arrived := false
 	defer func() {
-		if !arrived || t.ctx.Err() != nil {
+		if !arrived || p.browser.Err() != nil {
 			entry.stale.Store(true)
 		}
 	}()
@@ -1558,6 +1604,32 @@ func refuseBody(w http.ResponseWriter, err error) {
 	http.Error(w, text, status)
 }
 
+// countedBody counts the bytes of a form that core reads.
+type countedBody struct {
+	io.ReadCloser
+	n int64
+}
+
+func (b *countedBody) Read(p []byte) (int, error) {
+	n, err := b.ReadCloser.Read(p)
+	b.n += int64(n)
+	return n, err
+}
+
+// isWhole reports whether core read each byte of the body, after its end. When the limit of
+// http.TimeoutHandler ends a request, net/http throws a part of the body away while core still
+// reads it. The parser then finds the end of the form, but the middle of a file is missing.
+// Without a length, only a writer that belongs to net/http shows that nobody else answered.
+func (b *countedBody) isWhole(w http.ResponseWriter, r *http.Request) bool {
+	if r.Context().Err() == nil {
+		return true
+	}
+	if r.ContentLength > 0 {
+		return b.n == r.ContentLength
+	}
+	return !errors.Is(http.NewResponseController(w).EnableFullDuplex(), http.ErrNotSupported)
+}
+
 // isOfServer reports whether err is of a file on the server. It has the path.
 func isOfServer(err error) bool {
 	var file *fs.PathError
@@ -1612,7 +1684,7 @@ const tooManyRequests = "Too many requests. Please slow down."
 // writeRefusal answers an action that changes nothing on the page. The browser
 // holds the form until its answer comes. The tree is empty and not null, because
 // the client reads it.
-func writeRefusal(conn *session.Connection, action, field, text string, answers uint64, tr *updateTrace) error {
+func writeRefusal(conn outlet, action, field, text string, answers uint64, tr *updateTrace) error {
 	b, _, err := send.Encode(&treeNode{}, send.Cause{Reply: &ResponseMetadata{Errors: map[string]string{field: text}, Action: action}, Answers: answers}, send.Outside{}, 0)
 	if err != nil {
 		return err
@@ -1631,7 +1703,7 @@ type pageError struct {
 	Answers uint64 `json:"answers,omitempty"` // the action that caused the update
 }
 
-func writePageError(conn *session.Connection, isReply bool, answers uint64, tr *updateTrace) error {
+func writePageError(conn outlet, isReply bool, answers uint64, tr *updateTrace) error {
 	b, err := jsonutil.API.Marshal(pageError{Type: "error", Code: "render", Message: pageErrorText, Answers: answers})
 	if err != nil {
 		return err
@@ -1973,10 +2045,9 @@ func (h *liveHandler) dispatchToTopic(topic string, excludeConn *session.Connect
 		slog.Int("local_connections", len(conns)))
 }
 
-// enqueueTopicAction queues a topic action on conn. A full queue drops a
-// published action, but never a remount or a sync, so a busy page still
-// reloads. Remounts that wait on one connection merge into one, and so do
-// syncs, because each run works against the latest data.
+// enqueueTopicAction queues a topic action on conn. If the queue is full, only the last
+// request of each action waits for room, so a busy page still reloads. For a remount and a
+// sync this loses nothing, because each run works against the latest data.
 func enqueueTopicAction(conn *session.Connection, req *session.DispatchRequest) {
 	if req.Action == actionRemount || req.Action == actionSync {
 		conn.EnqueueDispatchMerged(req)
@@ -2124,7 +2195,7 @@ func validatePublishAction(action string) error {
 		return fmt.Errorf("livetemplate: cannot Publish with an empty action")
 	case actionRemount, actionClose:
 		return fmt.Errorf("livetemplate: action %q is reserved; use LiveHandler.Remount or Close", action)
-	case actionSync, actionEndSession:
+	case actionSync, actionLeft, actionEndSession:
 		return fmt.Errorf("livetemplate: action %q is reserved", action)
 	}
 	return nil
@@ -2389,19 +2460,25 @@ func (h *liveHandler) sendPage(conn *session.Connection, rule string, state inte
 	if err == nil {
 		page.shown = state
 	}
-	return deliver(conn, true, msg, err, cause, tr)
+	return deliver(conn, conn, true, msg, err, cause, tr)
+}
+
+// outlet takes a message for the page: the WebSocket, or the answer to a request.
+type outlet interface {
+	Deliver(messageType int, data []byte, isReply bool) (rule string, err error)
 }
 
 // deliver sends an update, or tells the browser that the template has an error. isReply
 // says if the message can wait for space in the queue. A browser that waits for a reply
 // gets a refusal. If no action caused the error, the browser hears of it only one time,
 // until an update works again: a Stream can have many events in a second.
-func deliver(conn *session.Connection, isReply bool, msg []byte, err error, cause send.Cause, tr *updateTrace) error {
+func deliver(conn *session.Connection, out outlet, isReply bool, msg []byte, err error, cause send.Cause, tr *updateTrace) error {
 	if err != nil && cause.Reply != nil {
 		slog.Error("Template update execution failed",
 			slog.String("component", "live_handler"),
 			slog.Any("error", err))
-		return writeRefusal(conn, cause.Reply.Action, "_general", pageErrorText, cause.Answers, tr)
+		cause.Reply.Success, cause.Reply.Errors = false, map[string]string{"_general": pageErrorText}
+		return writeRefusal(out, cause.Reply.Action, "_general", pageErrorText, cause.Answers, tr)
 	}
 	page, _ := conn.Page.(*Page)
 	if err != nil {
@@ -2409,7 +2486,7 @@ func deliver(conn *session.Connection, isReply bool, msg []byte, err error, caus
 			return err
 		}
 		page.told = page.told || cause.Answers == 0
-		return errors.Join(err, writePageError(conn, isReply, cause.Answers, tr))
+		return errors.Join(err, writePageError(out, isReply, cause.Answers, tr))
 	}
 	page.told = false
 	slog.Debug("sendUpdate",
@@ -2417,7 +2494,7 @@ func deliver(conn *session.Connection, isReply bool, msg []byte, err error, caus
 		slog.Int("payload_bytes", len(msg)),
 	)
 
-	return tr.send(msg, func(msg []byte) (string, error) { return conn.Deliver(WSTextMessage, msg, isReply) })
+	return tr.send(msg, func(msg []byte) (string, error) { return out.Deliver(WSTextMessage, msg, isReply) })
 }
 
 // handleGroupActionMessage handles incoming group action messages from other instances.

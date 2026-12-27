@@ -159,7 +159,7 @@ func TestRecordExample(t *testing.T) {
 
 var (
 	updateNumber = regexp.MustCompile(`"number":\d+}$`)
-	pageID       = regexp.MustCompile(`,"page":"[\w.-]+"`)
+	pageID       = regexp.MustCompile(`,"page":"[\w.-]+"(,"place":\d+)?`)
 )
 
 // numbered gives the messages of an update the number n. The process counts all

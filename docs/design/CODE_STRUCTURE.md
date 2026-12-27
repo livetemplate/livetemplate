@@ -30,6 +30,7 @@ These files are the package `livetemplate`, which an app imports.
 | `run.go` | The table of the causes of an update, and the one function that runs each cause on both transports |
 | `page_id.go` | The name and the id of a page, and how core reads them from a request |
 | `posted.go` | An action over HTTP that runs on the page of the WebSocket, its files, and the progress of an upload |
+| `takeover.go` | What a form with a file changed, for a new WebSocket that opens while the form runs |
 | `state.go` | `AsState`, and the fields that stay after a reload (`lvt:"persist"`) |
 | `stored_fields.go` | What a tab knows about its stored fields, which record a request reads, and what a save does with the record that it finds |
 | `stored_record.go` | The record of one page in the `SessionStore`: its version, its origin, and the mark that a sign-out leaves |

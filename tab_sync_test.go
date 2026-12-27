@@ -546,6 +546,18 @@ func TestTabSync_FailedMountKeepsStoredFields(t *testing.T) {
 	assertTreeContains(t, a.next(t, "tab A's sync"), "count-2", "tab A")
 }
 
+// An older client can open the WebSocket on a different address than the page. Such a tab
+// belongs to the page that the browser opened, so it follows the other tabs of this page.
+func TestTabSync_OtherAddress(t *testing.T) {
+	srv := newTabSyncServer(t, &tabSyncController{})
+	openPage(t, srv.URL+"/page")
+	a, b := openTab(t, srv, "/live", "g1"), openTab(t, srv, "/page", "g1")
+	b.do(t, "increment", "", nil)
+	assertTreeContains(t, a.next(t, "the tab with the other address"), "count-1", "the tab with the other address")
+	a.do(t, "increment", "", nil)
+	assertTreeContains(t, b.next(t, "the tab of the page"), "count-2", "the tab of the page")
+}
+
 func TestTabSync_ReservedAction(t *testing.T) {
 	if err := validatePublishAction(actionSync); err == nil {
 		t.Error("Publish accepted the reserved sync action")

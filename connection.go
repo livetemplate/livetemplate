@@ -6,7 +6,9 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
+	"fmt"
 	"log/slog"
+	mathrand "math/rand/v2"
 	"net/http"
 	"time"
 
@@ -56,6 +58,7 @@ type socket struct {
 	folders        []*uploadFolder // of the actions that came over HTTP, see keepFiles
 	posts          []postedEnd     // of the last actions that came over HTTP, see postedEnd
 	live           livePage
+	postedCtx      context.Context    // ends with the connection, nil before the first of these actions
 	limit          *messageLimit      // nil without a limit
 	messages       chan wsReadMessage // from read to loop
 
@@ -102,7 +105,7 @@ func (s *socket) open(w http.ResponseWriter) bool {
 		return false
 	}
 	pageName := s.h.pageName(s.r, s.token)
-	typedState, known, restored, ok := s.loadState(pageName)
+	typedState, known, restored, ok := s.loadState(s.r.Context(), pageName)
 	if !ok {
 		return false
 	}
@@ -129,18 +132,19 @@ func (s *socket) open(w http.ResponseWriter) bool {
 		messages:    make(map[string]string),
 		groupID:     s.groupID,
 		uploadDir:   uploadDir,
-		connectKind: ConnectKindNewConnect,
+		connectKind: kindOfConnect(restored),
 		pageName:    pageName,
 		known:       known,
-	}
-	if restored {
-		s.connSt.connectKind = ConnectKindReconnect
 	}
 	s.h.takePendingMessages(browserKey{s.groupID, s.userID}, s.connSt)
 	s.live = s.h.livePage(s.connSt, s.uploadRegistry, s.connection, s.r)
 
 	lifecycleCtx, ok := s.mount()
-	if !ok || !s.sendFirstTree() {
+	if !ok {
+		return false
+	}
+	s.takeLeft()
+	if !s.sendFirstTree() {
 		return false
 	}
 
@@ -265,9 +269,17 @@ func (s *socket) acquireSlot() bool {
 	return true
 }
 
+// kindOfConnect is the kind of the Mount of a WebSocket.
+func kindOfConnect(restored bool) ConnectKind {
+	if restored {
+		return ConnectKindReconnect
+	}
+	return ConnectKindNewConnect
+}
+
 // loadState gives the data that the page starts from. restored is true if the page has
 // stored fields in this session group.
-func (s *socket) loadState(pageName string) (typedState interface{}, known knownFields, restored, ok bool) {
+func (s *socket) loadState(ctx context.Context, pageName string) (typedState interface{}, known knownFields, restored, ok bool) {
 	// Get or create state for this session group.
 	// If persist fields exist, try to restore them from SessionStore.
 	// Otherwise, always start with a fresh clone (ephemeral).
@@ -275,7 +287,7 @@ func (s *socket) loadState(pageName string) (typedState interface{}, known known
 	if s.token.name != "" {
 		reader = readByPage
 	}
-	typedState, known, ok, err := s.h.loadPage(s.r.Context(), s.groupID, pageName, "", reader)
+	typedState, known, ok, err := s.h.loadPage(ctx, s.groupID, pageName, "", reader)
 	if err != nil {
 		return nil, known, false, false
 	}
@@ -483,12 +495,17 @@ func (s *socket) mount() (*Context, bool) {
 func (s *socket) sendFirstTree() bool {
 	// Send initial tree
 	tr := newTrace(s.h.config.Template, "websocket", "First tree").on(s.connection.Serial)
+	var place uint64
+	if s.token.id != "" {
+		place = 1 + uint64(mathrand.Uint32())
+		s.connection.Place = place - 1
+	}
 	responseBytes, err := s.page.update(s.connSt.state, s.connSt.getMessages(), send.Cause{Reply: &ResponseMetadata{
 		Success:      !s.connSt.hasErrors(),
 		Errors:       s.connSt.getErrorsOnly(),
 		Capabilities: s.h.config.Capabilities,
 		Attributes:   s.h.config.Template.attributeCensus,
-	}, Page: s.token.String()}, tr)
+	}, Page: s.token.String(), Place: place}, tr)
 	if err != nil {
 		tr.finish()
 		slog.Error("Failed to generate initial tree",
@@ -592,6 +609,10 @@ func (s *socket) ping(data []byte) bool {
 	if !s.pinged {
 		s.pinged = true
 		warnOfWire(msg.Data["wire"])
+	}
+	if msg.N != 0 { // a request of this action ended without an answer of core
+		s.connection.SendIfRoom(WSTextMessage, fmt.Appendf(nil, `{"pong":true,"n":%d,"has":%t}`, msg.N, s.connection.HasPosted(msg.N)))
+		return true
 	}
 	s.pong()
 	return true
@@ -812,6 +833,11 @@ func (s *socket) fromServer(req *session.DispatchRequest) {
 		t.cause = causeAsync
 	case req.Action == actionRemount:
 		t.cause, t.msg.Data = causeRemount, s.connSt.mountData
+	case req.Action == actionLeft:
+		if !s.takeLeft() {
+			return
+		}
+		t.noMethod = true
 	case req.Action == actionSync:
 		t.cause, t.msg.Data, t.fields = causeSync, s.connSt.mountData, syncedFields(req.Data)
 	}

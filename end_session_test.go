@@ -35,6 +35,7 @@ type endController struct {
 	inside  chan string
 	release chan struct{}
 	inMount atomic.Bool
+	inOpen  atomic.Pointer[func(*endState) error] // Mount calls it
 	mounts  atomic.Int32
 	late    chan func() error
 	seen    atomic.Int32 // Publish came to a page
@@ -53,7 +54,27 @@ func (c *endController) Mount(s endState, ctx *Context) (endState, error) {
 		}
 		return endState{Text: "mounted"}, ctx.EndSession()
 	}
+	if open := c.inOpen.Load(); open != nil {
+		if err := (*open)(&s); err != nil {
+			return s, err
+		}
+	}
 	return s, ctx.Subscribe(ctx.SelfTopic())
+}
+
+// mount gives Mount more to do.
+func (c *endController) mount(f func(*endState) error) {
+	if f == nil {
+		c.inOpen.Store(nil)
+		return
+	}
+	c.inOpen.Store(&f)
+}
+
+// SetHere is Set, and then the page shows what a new load of it has.
+func (c *endController) SetHere(s endState, ctx *Context) (endState, error) {
+	s, _ = c.Set(s, ctx)
+	return s, ctx.Redirect("/", http.StatusSeeOther)
 }
 
 func (c *endController) Set(s endState, ctx *Context) (endState, error) {
@@ -95,7 +116,7 @@ func (c *endController) SignOut(s endState, ctx *Context) (endState, error) {
 	if err := ctx.EndSession(); err != nil {
 		return s, err
 	}
-	if !strings.Contains(how, "cookie first") {
+	if !strings.Contains(how, "cookie first") && !strings.Contains(how, "no cookie") {
 		cookie()
 	}
 	if strings.Contains(how, "publish") {
@@ -111,6 +132,9 @@ func (c *endController) SignOut(s endState, ctx *Context) (endState, error) {
 	case strings.Contains(how, "keep"):
 		s.Text = "bye"
 		return s, nil
+	case strings.Contains(how, "own page"):
+		ctx.SetFlash("ok", "signed out")
+		return endState{Text: "bye"}, ctx.Redirect("/", http.StatusSeeOther)
 	case strings.Contains(how, "leave"):
 		return endState{}, ctx.Redirect("/next", http.StatusSeeOther)
 	}
@@ -238,11 +262,8 @@ func TestEndSession(t *testing.T) {
 					case "file beside a WebSocket":
 						body, contentType := fileForm("signOut", "a.txt", 5)
 						got := page.sendFileTo(t.Context(), "/?how="+url.QueryEscape(how), bytes.NewReader(body), contentType, 7)
-						if how == "panic" || how == "error" {
-							wantStatus(t, how, got, http.StatusNoContent)
-						}
 						header = got.header
-						answer = asText(own.update(t))
+						answer = asText(own.brought(t, how, got))
 					case "JSON":
 						answer = page.post(t, "/", "signOut", "how", how)
 					default:
@@ -774,6 +795,26 @@ func TestEndSession_Mount(t *testing.T) {
 		}
 		s.c.inMount.Store(false)
 		wantPage(t, s.load(t, "/other"), "note- theme- text-")
+	})
+}
+
+// The session ends after the new page read the store. Mount changes a field, and the store
+// refuses it, so the page closes and the client loads it again.
+func TestEndSession_WhileAPageOpens(t *testing.T) {
+	withEachStore(t, func(t *testing.T, store SessionStore) {
+		s := newEndServer(t, store)
+		page, own := s.open(t, "/")
+		own.do(t, "set", "note", "PRIVATE")
+		s.c.mount(func(st *endState) error {
+			s.endInOtherProcess(t)
+			st.Theme = "of Mount"
+			return nil
+		})
+		page.connect(t, "/").wantClosed(t, "the new page")
+		s.c.mount(nil)
+		if got := s.stored(t, "/"); strings.Contains(got, "PRIVATE") || strings.Contains(got, "of Mount") {
+			t.Errorf("the store has %s", got)
+		}
 	})
 }
 

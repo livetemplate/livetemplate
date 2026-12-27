@@ -167,6 +167,14 @@ func (h *liveHandler) startOver(connSt *connState, before any, mark int64) {
 	}
 }
 
+// asyncContext is the parent of the Async calls of this page. It ends when EndSession stops them.
+func (c *connState) asyncContext() context.Context {
+	if c.asyncs == nil {
+		c.asyncs, c.stopAsyncs = context.WithCancel(context.Background())
+	}
+	return c.asyncs
+}
+
 func (p *livePage) startOver(before any, mark int64) {
 	p.h.startOver(p.connState, before, mark)
 	if mark != 0 && p.page != nil {
@@ -175,9 +183,9 @@ func (p *livePage) startOver(before any, mark int64) {
 }
 
 // loadAgain closes a page whose save the store refused, because the session ended in the
-// meantime. It comes after the answer.
+// meantime. It comes after the answer, which the request of a form with a file sends later.
 func (p *livePage) loadAgain() {
-	if p.over && p.conn != nil {
+	if p.over && p.conn != nil && p.out == outlet(p.conn) {
 		closeByServer(p.conn, WSCloseSessionEnded, sessionEnded)
 	}
 }
@@ -259,6 +267,12 @@ func (h *liveHandler) forgetSession(groupID string) {
 	h.pendingMessages.Range(func(key, _ any) bool {
 		if key.(browserKey).groupID == groupID {
 			h.pendingMessages.Delete(key)
+		}
+		return true
+	})
+	h.leftForms.Range(func(id, form any) bool {
+		if form.(*leftForm).owner.groupID == groupID {
+			h.leftForms.CompareAndDelete(id, form)
 		}
 		return true
 	})

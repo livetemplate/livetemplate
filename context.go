@@ -126,8 +126,10 @@ type Context struct {
 // Context share it. It has one pointer in Context for all its fields, because a
 // larger Context makes each copy larger, and each action makes about nine copies.
 type contextShared struct {
-	inRequest  bool // of HTTP, see calledInRequest
-	redirected bool
+	inRequest  bool   // of HTTP, see calledInRequest
+	redirected uint16 // the status that Redirect wrote, or 0
+	canRenew   bool   // the WebSocket of the page can show a redirect to its own path
+	renew      *renewal
 	resets     fieldResets
 
 	// ended says that the method returned and core took its work. What a result of Async
@@ -382,7 +384,7 @@ func withoutBody(r *http.Request) *http.Request {
 
 // didRedirect reports whether Redirect wrote the response.
 func (c *Context) didRedirect() bool {
-	return c.shared != nil && c.shared.redirected
+	return c.shared != nil && c.shared.redirected != 0
 }
 
 // IsHTTP reports whether ctx can write the HTTP response: in an action that
@@ -475,11 +477,61 @@ func (c *Context) Redirect(url string, code int) error {
 		return ErrInvalidRedirectURL
 	}
 
-	// The redirect writes the response header, so the flash cookie goes first.
+	if c.shared != nil {
+		c.shared.redirected = uint16(code)
+		if done := c.redirectClient(url, code); done {
+			return nil
+		}
+	}
+	c.writeRedirect(url, code)
+	return nil
+}
+
+// renewal is a redirect of a page with a WebSocket to its own path. The event loop shows the
+// page as after a new load, in the order of all other updates. If it cannot, write gives the
+// browser the redirect.
+type renewal struct {
+	to    *neturl.URL
+	write func()
+}
+
+// redirectClient does a redirect for the client in a way that keeps the flash and what the
+// user typed. A fetch follows a redirect with status 303 by itself, and so uses up the flash
+// before the browser shows the new page. The statuses 307 and 308 say that the browser sends
+// the form again, so they stay a real redirect.
+func (c *Context) redirectClient(url string, code int) bool {
+	if code < http.StatusMovedPermanently || code > http.StatusSeeOther || !isOfClient(c.r) {
+		return false
+	}
+	if url == "" {
+		url = relativeSelfReference(c.r)
+	}
+	at := addressOf(c.r)
+	to, err := at.Parse(url)
+	switch {
+	case err != nil:
+		return false
+	case to.Path == at.Path && c.shared.canRenew:
+		c.shared.renew = &renewal{to: to, write: func() { c.writeRedirect(url, code) }}
+	case to.Path == at.Path && to.RawQuery == at.RawQuery:
+		return false // the answer is the page that the user has, so the text in other forms stays
+	default:
+		c.setFlashCookie()
+		c.w.Header().Set(locationHeader, hexEscapeNonASCII(url))
+		c.shared.redirected = http.StatusNoContent
+		c.w.WriteHeader(http.StatusNoContent)
+	}
+	return true
+}
+
+func (c *Context) setFlashCookie() {
 	if c.flashSetter != nil {
 		setFlashCookie(c.w, c.flashSetter.getFlashValues())
 	}
+}
 
+func (c *Context) writeRedirect(url string, code int) {
+	c.setFlashCookie() // first, because the redirect writes the header
 	if strings.HasPrefix(url, "/") {
 		// Absolute-path target: unchanged behaviour. http.Redirect does not
 		// resolve absolute paths, so the stripped request path is irrelevant.
@@ -497,11 +549,6 @@ func (c *Context) Redirect(url string, code int) error {
 		}
 		writeRelativeRedirect(c.w, c.r, target, code)
 	}
-
-	if c.shared != nil {
-		c.shared.redirected = true
-	}
-	return nil
 }
 
 // relativeSelfReference returns "./<last-segment>", a relative reference a
