@@ -536,26 +536,35 @@ The shortcut *appears* to work when `Mount` is a pure data-load with no `Subscri
 
 ### Subscribing to ACL-Gated Developer Topics
 
-Beyond `SelfTopic()`, controllers can subscribe to developer-defined topics (e.g. `"room/lobby"`). Developer topics are **deny-by-default** — every `Subscribe(developerTopic)` runs the `WithTopicACL(fn)` hook, and a denied call returns `*TopicForbiddenError`. Two patterns matter for controllers:
+Beyond `SelfTopic()`, controllers can subscribe to developer-defined topics (e.g. `"room/lobby"`). Developer topics are **deny-by-default** — every `Subscribe(developerTopic)` runs the `WithTopicACL(fn)` hook, and a denied call returns `*TopicForbiddenError`. These rules matter for controllers:
 
-**(1) Guard with `IsInitialMount` when the ACL may deny.** `Mount` runs on HTTP GET, HTTP POST, WS connect, and WS reconnect. A denied `Subscribe` on the HTTP GET path surfaces as **HTTP 500** — the page aborts before the WS can exercise the keep-open path. Guard side-effects (including potentially-denied Subscribes) with the connect-kind helpers so the GET render does not call `Subscribe` until the WS is the lifecycle owner:
+**(1) Ask for the topic first, and return its error.** `TopicACL` is then the access control of the page. A person without the right gets the status 403 with the text "Forbidden", for a page load, a form and an action over HTTP:
 
 ```go
 func (c *RoomController) Mount(state RoomState, ctx *livetemplate.Context) (RoomState, error) {
-    _ = ctx.Subscribe(ctx.SelfTopic()) // always safe, ACL-exempt
-    if !ctx.IsInitialMount() {
-        // Only subscribe to the gated topic on WS connect / reconnect /
-        // POST actions — never on the initial HTTP GET render.
-        if err := ctx.Subscribe("room/" + state.RoomID); err != nil {
-            // Propagate the error to surface lvt:error on the client (see below).
-            return state, err
-        }
+    _ = ctx.Subscribe(ctx.SelfTopic()) // no ACL
+    if err := ctx.Subscribe("room/" + state.RoomID); err != nil {
+        return state, err
     }
-    return state, nil
+    var err error
+    state.Messages, err = c.DB.Messages(state.RoomID)
+    return state, err
 }
 ```
 
-**(2) Propagate the error to surface `lvt:error`.** When a controller propagates a `*TopicForbiddenError` from `Mount` on the WS-connect path, the server emits a `{"type":"error","code":"topic_forbidden","topic":<denied>}` envelope, logs a structured warning, and **keeps the connection open** — adopting the controller's returned state and continuing the normal mount lifecycle (`saveFields`, `OnConnect`, initial-tree send). The client dispatches a `lvt:error` `CustomEvent` on the `[data-lvt-id]` wrapper element. See the [Client Error Envelope section in the PubSub reference](pubsub.md#client-error-envelope-lvterror) for the wire-level contract.
+Do not put `if !ctx.IsInitialMount()` around `Subscribe`. The page load then skips the check, so its HTML can show the data to a person without the right.
+
+If the page must also open without the news of the topic, handle the error in `Mount`:
+
+```go
+err := ctx.Subscribe("room/" + state.RoomID)
+if err != nil && !errors.Is(err, livetemplate.ErrTopicForbidden) {
+    return state, err
+}
+state.IsMember = err == nil
+```
+
+**(2) Propagate the error to surface `lvt:error`.** When a controller propagates a `*TopicForbiddenError` from `Mount` on the WS-connect path, the server emits a `{"type":"error","code":"topic_forbidden","topic":<denied>}` envelope, logs a structured warning, and **keeps the connection open** — adopting the controller's returned state and continuing the normal mount lifecycle (`saveFields`, `OnConnect`, initial-tree send). The client dispatches a `lvt:error` `CustomEvent` on the `[data-lvt-id]` wrapper element. If the page had a connection without a refusal before, the client then loads the page again, one time. So a user who lost the right during a break sees "Forbidden". See the [Client Error Envelope section in the PubSub reference](pubsub.md#client-error-envelope-lvterror) for the wire-level contract.
 
 **(3) Don't swallow the error if you want it surfaced.** A controller that swallows the denied Subscribe — `_ = ctx.Subscribe("denied"); return s, nil` — emits **no envelope**. The Phase 4 contract is on the propagated-error scenario only; if you want the client to see `lvt:error`, return the error. Returning `nil` is a quiet allow-and-continue.
 

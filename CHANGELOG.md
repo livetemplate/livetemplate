@@ -188,6 +188,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **A person without the right to a topic gets the status 403 with the text "Forbidden".** This is so if `Mount` returns the error of `ctx.Subscribe` over HTTP. Before, it was the status 500 with "Failed to initialize application state". The log has a warning with the topic, and the metrics count no error. On a WebSocket, the page stays open as before. With the new client, it loads again one time if the user lost the right during a break.
+  - If your `Mount` has `if !ctx.IsInitialMount()` around `Subscribe`, remove this guard. The page load then skips the check, so its HTML can show data to a person without the right. The older docs named this guard.
+  - If the page must also open without the topic, compare the error with `ErrTopicForbidden` in `Mount`, as before. `docs/references/controller-pattern.md` has the code.
 - **An update that is no reply has no `meta`.** Such an update comes from another tab or user, from `Async` or from `Stream`. It had `"meta": {"success": true}`, so the client opened and cleared a form that still waited for its own answer. A script that reads `event.detail.success` of `lvt:updated` gets `undefined` for such an update.
 - **An update of a list row has only the values that changed.** It had all values of the row. When one value of a wide row changes, the message is now much smaller. The client does not need a change for this, but exact-format goldens with a `u` operation must be generated again.
 - **A page needs less time.** Compared with v0.39.12, a click, a page load, a form and a push need 10% to 74% less time in our tests. A form with a file needs 2% to 23% less. The tests used real connections, with the memory store and with Redis.

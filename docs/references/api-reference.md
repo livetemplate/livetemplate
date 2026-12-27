@@ -261,7 +261,7 @@ Primarily useful in tests. In production, Context is created internally and pass
 | `Request` | `() *http.Request` | The HTTP request of an action that arrived as an HTTP post, or of a page load in Mount. `nil` in any other Mount and over the WebSocket |
 | `ConnectRequest` | `() *http.Request` | The request that opened the page: the page GET, the HTTP post, or the WebSocket upgrade for Mount on connect, actions, remounts and peer actions on that connection. Read-only, with an empty body and no form values (use `ctx.GetString`); over the WebSocket its cookies are as of connect time |
 | `SelfTopic` | `() string` | Returns the reserved-namespace topic (`lvt:session:<groupID>`) that identifies this session's own connections. ACL-exempt — always subscribable. |
-| `Subscribe` | `(topic string) error` | Subscribes the calling connection to a topic. `SelfTopic()` bypasses the ACL; developer topics run `WithTopicACL`. Returns `*TopicForbiddenError` when the ACL denies. |
+| `Subscribe` | `(topic string) error` | Subscribes the calling connection to a topic. `SelfTopic()` bypasses the ACL; developer topics run `WithTopicACL`. Returns `*TopicForbiddenError` when the ACL denies. If `Mount` returns this error over HTTP, the status is 403. |
 | `Unsubscribe` | `(topic string) error` | Removes the calling connection's subscription. |
 | `Publish` | `(topic, action string, data map[string]interface{})` | Queues a named action dispatch to every connection subscribed to the topic. Fan-out is opt-in — only Subscribers receive it. Deferred until the current action completes successfully. |
 

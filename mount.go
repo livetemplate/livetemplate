@@ -943,18 +943,23 @@ func (q *pageRequest) open() bool {
 		h.startOver(connSt, typedState, end.take(true))
 		if err != nil {
 			notFound := isPageLoad && errors.Is(err, ErrNotFound)
-			if !notFound {
+			var refused *TopicForbiddenError
+			isRefused := errors.As(err, &refused) && !isPanic(refused)
+			switch {
+			case notFound:
+			case isRefused:
+				logFailed(slog.LevelWarn, "Mount subscribed to a topic that TopicACL refuses, so the answer is 403", err,
+					slog.String("topic", refused.Topic))
+			default:
 				h.metrics.ErrorEncountered()
-			}
-			if !notFound && !isPanic(err) {
-				slog.Error("Mount failed",
-					slog.String("component", "live_handler"),
-					slog.Any("error", err))
+				logFailed(slog.LevelError, "Mount failed", err)
 			}
 			switch {
 			case lifecycleCtx.didRedirect(): // the redirect is the response
 			case notFound:
 				h.notFound(w, r)
+			case isRefused:
+				http.Error(w, http.StatusText(http.StatusForbidden), http.StatusForbidden)
 			default:
 				http.Error(w, "Failed to initialize application state", http.StatusInternalServerError)
 			}

@@ -68,9 +68,8 @@ func (c *Context) WithTopicSubscriber(ts topicSubscriber) *Context {
 // action is connection-lifetime-only and is silently lost after a WS drop.
 //
 // On a plain HTTP GET the subscription itself is a no-op (it only materializes
-// with a WebSocket Connection) but the ACL still runs eagerly — an unauthorized
-// subscribe is rejected before the WS upgrade, surfacing on the initial page
-// render, not the upgrade.
+// with a WebSocket Connection) but the ACL still runs eagerly. If Mount returns
+// the error, the answer has the status 403 and no page.
 //
 // Validation order (proposal §2): (1) reserved lvt: namespace — admit ONLY the
 // caller's own SelfTopic(), by exact string equality (anti-spoof: a connection
@@ -80,8 +79,8 @@ func (c *Context) WithTopicSubscriber(ts topicSubscriber) *Context {
 //
 // Canonical Mount patterns:
 //
-//	// Required gated topic: propagate — unauthorized users get a failed
-//	// render, which is the intended access control.
+//	// Required gated topic: return the error. Users without the right get
+//	// the status 403, which is the intended access control.
 //	if err := ctx.Subscribe("room/" + s.RoomID); err != nil { return s, err }
 //	// Self-sync: SelfTopic() is ACL-exempt, so the return is safe to ignore;
 //	// the one non-ACL failure (empty SelfTopic() from a misimplemented

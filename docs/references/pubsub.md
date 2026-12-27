@@ -206,7 +206,12 @@ document.addEventListener("lvt:error", (event) => {
 
 **Envelope is emitted only on propagated error.** A controller that swallows the denied Subscribe — `_ = ctx.Subscribe("denied"); return s, nil` — produces **no envelope**, no Warn, no `lvt:error`. The propagation is the signal.
 
-**HTTP GET path does not get `lvt:error`.** The keep-open lifecycle is the WS-connect-path Mount only. A denied Subscribe on the HTTP GET path surfaces as HTTP 500 (pre-existing Phase-1 behavior). The [`IsInitialMount` guard pattern](controller-pattern.md#subscribing-to-acl-gated-developer-topics) is how controllers avoid the 500 — skip the gated Subscribe on the initial GET so the WS can exercise keep-open.
+**Over HTTP, a refused topic gives the status 403.** The text is "Forbidden", and the log has a warning with the topic. This is so for a page load, a form, an action over HTTP and the JSON request of the client. A panic in `TopicACL` gives the status 500. See [Subscribing to ACL-Gated Developer Topics](controller-pattern.md#subscribing-to-acl-gated-developer-topics).
+
+**After a break, the client loads the page again.** The first connection of a page worked, and a later one has a refused topic: then the user lost the right in the meantime. The client fires `lvt:error` and loads the page one time, so the user sees "Forbidden". Text that the user typed, but did not send, is gone. The page stays as it is in two cases:
+
+- Its first connection already had the refusal.
+- The client has the option `updateDocumentTitle: false`, because then the page belongs to a different app.
 
 ### Out-of-Band `handler.Publish`
 
