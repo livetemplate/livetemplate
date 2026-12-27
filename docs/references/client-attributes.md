@@ -885,9 +885,9 @@ A row can stay as the script left it. This is so if all of these are true:
 
 So a row that the browser translated stays when a new row comes. Do not build on it: the next update of something else brings the text of the server back. To keep a change, use one of the attributes of the next section.
 
-A custom element that the template leaves empty keeps what it drew inside itself. If the template had a content for it and has none now, the element gets empty.
+A custom element that draws itself from its attributes keeps its content. This is an element with `observedAttributes` and an `attributeChangedCallback` that writes its text, its children or its own attributes. An update runs the element on the new HTML first, and then compares the page with the result. So a new object of the class can be made at an update, and its constructor must not send a request or add a listener to `window`. Do this in `connectedCallback`.
 
-If an element draws a plain text before the client starts, and it is in an `{{if}}`, put `lvt-ignore` on it. The client cannot know if this text came from the template.
+Put `lvt-ignore` on an element that draws itself only in `connectedCallback`, or later, such as a chart that waits for its data. The next update takes away what it drew.
 
 A table that a script sorted stays sorted while only values change. The order of the server comes back when the server adds, removes or moves a row. So a row that the user dragged also stays at its new place if your app refuses the move. To put it back, move it in a handler for `lvt:error`. A list in a row, for example the cards in the columns of a board, gets the order of the server at each update.
 

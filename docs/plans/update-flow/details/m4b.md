@@ -261,10 +261,14 @@ The trial patches are in the owner's cache folder `livetemplate-m4b`, outside th
     - A script can take a row, a list or a section out of the page and put it back. Nobody saw what it did there, so the next update compares all of it
     - What the user typed in an element with `contenteditable` counts as a change of a script as soon as the user left the element
     - An observer notes the changed elements, so an update reads only these rows. While nothing updates the page, it lets go of elements that are not in the page any more
-    - A custom element without content in the template keeps what it drew. The new HTML is read in a document in which no element runs, so the client cannot know what it draws. It drew the content itself if it was empty before a script filled it. A content that came from the template goes when the template has none any more
-      - The client keeps this knowledge over a lost connection, and over a `connect()` of the app
-      - Before the first tree, nobody saw who made the content. If the template has a slot in the element, the content is from the template. So is the content of an element with a shadow, or without a definition
-      - If the element is empty in the template itself or in each row, it drew the content. In a part such as `{{if}}`, nobody can know it. The client then keeps a content with elements in it, and takes a plain text away, as the released client does
+    - A custom element runs in the new HTML before the client compares it. So its drawing is in the new HTML too, and the element keeps it
+      - because: the released client reads the new HTML in the shown page, where each element draws itself from its attributes. The hidden document runs none, so elements lost their text, children and attributes
+      - alternative: remember which elements drew their content, as decided before | because: it guessed, it was wrong in four kinds of pages, and it was slow. These rules are gone
+      - The client moves the new HTML into the shown page only if it has such an element that differs. It then runs only the elements that differ. If they are more than 10, or if it is the first tree, one call runs them all
+      - An element with rows that stay runs without its rows first. If it draws nothing, the client leaves the rows out of the new HTML
+      - If only rows of a list at the top of the template change, the elements outside these rows do not run, as with the released client
+      - If the new attributes make the element in the page draw itself again, the client compares its content again
+      - An element that draws itself only in `connectedCallback`, or later, loses its content at the first tree. It needs `lvt-ignore`, as with the released client
     - If an update changes the sequence of elements, the scroll positions stay. Otherwise the browser follows one of the moved rows
 40. A page can replace `updateDOM`, also with an async function, with one that gives nothing back, or with one that never calls the client. The client does not read its result. It pairs the cause of an update with the tree, or with the call that runs.
     - because: a page that only measured the time of an update broke its forms
@@ -453,6 +457,7 @@ The trial was slower than the client before Phase D in the operations of this ta
 - [x] The breaks of the third attack: each repaired one has a test that fails without the repair. The client has them in `user-edits.test.ts`, `user-state.test.ts`, `map-caret.test.ts`, `open-state.test.ts`, `rows-in-the-page.test.ts` and `script-changes.test.ts`. The tests in Chrome are `TestUserEditsWithKeys`, `TestOpenState` and `TestPageScripts` in lvt.
 - [x] The 9 breaks of the fourth attack: each has a test that fails without the repair. The client has them in `user-edits.test.ts`, `focus.test.ts`, `open-state.test.ts`, `direct-text.test.ts` and `script-changes.test.ts`. The tests in Chrome are `TestUserEditsWithKeys`, `TestOpenState` and `TestPageScripts` in lvt.
 - [x] An app that answers first and changes the page later: the focus, `autofocus` and a `<details>` work as with an answer that has the change. Tests: `if the change comes after the answer` in `focus.test.ts` and `open-state.test.ts`, and the cases with `post` in `TestPageScripts` and `TestOpenState`.
+- [x] A custom element that draws itself from its attributes keeps its text, children and attributes: beside a text, in an `{{if}}`, with a content in the template, in 80 new rows, and around a list. Tests: `a custom element that draws itself from its attributes` in `script-changes.test.ts`, and the cases with `x-price`, `x-host` and `x-bar` in `TestPageScripts`.
 - [x] A change in a list of 1,000 rows without a key is not slower than with the released client, script time in Chrome, in turns, median of 7. One row: 11 ms and not 29 ms. A new row at the top: 5 ms and not 82 ms. A sort: 24 ms and not 74 ms. A blank line of 500 equal ones gets a text: 27 ms and not 35 ms.
 - [x] A new text on a small page and the update after a drag are not slower than with the released client. Script time in Chrome, in turns, medians of 21, 9 and 3. The counter: 0.09 ms and not 0.18 ms. After a drag: 5.0 ms and not 6.7 ms with 1,000 rows, and 15 ms and not 40 ms with 10,000 rows. Tests that nothing of a script or a user is lost: `direct-text.test.ts`, with 6,000 random updates, and `after a script moved rows` in `rows-in-the-page.test.ts`.
 - [x] The four files of the row path are gone, and no source file has their names. The check is `git grep` for the names, without the changelog.
@@ -519,7 +524,7 @@ The trial was slower than the client before Phase D in the operations of this ta
 - In a chat, the user sends `one` and types `two` before the answer. The next message is then `onetwo`. The released client loses `two`.
 - In a browser without `moveBefore`, an update that puts an element around a field ends a composition. The first letter can then come two times, as with the released client.
 - If a `blur` handler takes a list out of the page during an update, the list can be wrong until the next update.
-- A custom element that changes its own HTML loses this change at an update of the element, if the template has content in it. It needs `lvt-ignore`. Before Phase D, the client made such an element again in some cases, and this hid the fault.
+- A custom element in a row that does not change does not run at an update. An element that draws the time from its attribute then shows the old time until its row changes. The released client runs all elements of the page at each update that changes more than rows.
 - A script that changes an attribute on the page during an update is not noted. The change stays until the server changes this element, or until a script changes it again.
 - Raw HTML with several formatting elements or a `<select>` that are not closed can give an element a different parent than a new page has. In a random test of broken HTML, 2 of 64,000 updates did this. The text was right.
 - Raw HTML with a `<table>` that is not closed can have its spaces at a different place. In a random test, 3 of 3,000 such pages were wrong only with the new code.
@@ -547,7 +552,6 @@ The trial was slower than the client before Phase D in the operations of this ta
 - After the client writes in a field, undo does not bring the text back.
 - The user changes a field and changes it back before `Change()` starts, so within 0.3 seconds. This is no edit, so a value from a different person shows at once. The released client keeps the field while the user is in it. Its `Change()` then writes the older value over the newer one.
 - The user types in a field, `Change()` saves it, and nothing else comes. If a button then sets the field back to the value from before the first letter, the text of the user stays, as with the released client. An example is an amount of 1: the user types 2 and clicks on "-". The client cannot know it from an app that kept the text only in its state. The app needs `ctx.ResetField`, or a `data-key` on a form that shows a different record.
-- A custom element draws a plain text itself before the client starts, and it is in an `{{if}}`. The first tree takes this text away, as with the released client.
 - The user changes a field after the new socket opens and before its first tree. No save starts then, and the change goes out with the next input or submit.
 
 ## Contract
