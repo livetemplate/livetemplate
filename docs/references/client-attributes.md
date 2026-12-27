@@ -772,7 +772,7 @@ If the server refuses an action, the text of the user stays, so the user can cor
 
 A radio group counts as one choice, and so does a `<select>`. If the option that the user chose goes away, the field shows the choice of the server.
 
-If the connection closes before the answer to a save of `Change()`, the client sends the field again one time after it connects. After a new connection, a text that the server did not accept stays in the field. A text that the server accepted also stays, if the server lost its state and again has the value from before the change.
+If the connection fails before the answer to a save of `Change()`, the client sends the field again one time after the next update. After a new connection, a text that the server did not accept stays in the field. A text that the server accepted also stays, if the server lost its state and again has the value from before the change.
 
 **A checkbox or a radio button with `lvt-on:click` shows the state of the server after each answer.** If the server refuses the click or does not store it, the tick goes back:
 

@@ -80,7 +80,7 @@ The trial patches are in the owner's cache folder `livetemplate-m4b`, outside th
     - An automatic save that waits goes out before a click or a submit sends its action. If the submit has the same field, the save does not go out
       - because: today the client sends the submit first. In a chat, the app empties the draft, and the late save fills it again
       - Phase B does this for `Change()`. [M5e](m5.md) does it for `lvt-mod:debounce`
-    - If the socket closes before the answer to a save of `Change()`, the client sends the field again after the first tree. It does so one time for each save, and only if the first tree does not have the text
+    - If the socket closes or the request fails before the answer to a save of `Change()`, the client sends the field again after the next update. This is usually the first tree of a new connection. It does so one time for each save, and only if the page does not have the text
       - because: the text stayed in the page, but the server got it only at the next letter
       - alternative: also for `lvt-on:input` | because: this is an action of the app, and it can do more than save
       - One time only, because the server can have closed the socket for this message
@@ -128,7 +128,7 @@ The trial patches are in the owner's cache folder `livetemplate-m4b`, outside th
       - If the update removes the element with the focus, the text field gets it from which the user came to this element. `tagsinput` of `lvt/components` needs this: the user clicks a suggestion, and the list goes
     - An element that is locked or hidden for some time gets the focus back when it opens, if the user went nowhere else. This is for `disabled` of the server, a locked `<fieldset>`, `lvt-form:disable-with` and `hidden`. One place decides it (`dom/focus.ts`)
     - `disabled` and `readonly` of the server wait until the user leaves the text field. Otherwise the letters that he types in this moment go away
-    - If the element with the focus is made again, the new one gets the focus. It is the one with the same `id`, or the one at the same place among the fields with its name. If the other fields changed too, nothing gets the focus
+    - If the element with the focus is made again, the new one gets the focus. It is the one with the same `id`, or the one at the same place among the fields with its name. If the other fields changed too, nothing gets the focus. The field from which the user came follows the same rule, for example when an editor closes in one row and opens in a different one
     - In `dom/focus-manager.ts`, the rule that skips a field and the search by index go
 18. Only the reply to the submit itself opens and resets the form. The reset leaves the edits that came after the submit: text, ticks and files.
     - because: today all three go away, and the reply to a different action also empties the form
