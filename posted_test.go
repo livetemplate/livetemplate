@@ -1319,3 +1319,78 @@ func TestPostedFlash(t *testing.T) {
 		wantIn(t, "the form "+next, send(next), `"0":""`)
 	}
 }
+
+// stepsController sends the form to the addresses in to, one after the other.
+type stepsController struct {
+	runs []string
+	to   []string
+	code int
+}
+
+func (c *stepsController) Save(s fileState, ctx *Context) (fileState, error) {
+	c.runs = append(c.runs, ctx.Request().URL.RequestURI())
+	if i := len(c.runs) - 1; i < len(c.to) {
+		return s, ctx.Redirect(c.to[i], c.code)
+	}
+	s.Note = "ready"
+	return s, nil
+}
+
+// After a redirect with status 307 or 308, the browser sends the form to the new address,
+// and the action runs there. The new address can be the old one.
+func TestPostedTo307(t *testing.T) {
+	for name, to := range map[string][]string{
+		"a different query":    {"./?step=2"},
+		"the same address":     {""},
+		"the same, two times":  {"", "/app/"},
+		"there and back again": {"./?step=2", "/app/"},
+	} {
+		for _, code := range []int{http.StatusTemporaryRedirect, http.StatusPermanentRedirect} {
+			t.Run(fmt.Sprint(name, " ", code), func(t *testing.T) {
+				t.Chdir(t.TempDir())
+				c := &stepsController{to: to, code: code}
+				srv, _, h := setupTopicServerH(t, c, AsState(&fileState{}), filePage, WithAuthenticator(headerGroupAuth{}), WithUpload("doc", UploadConfig{MaxFileSize: 100_000}))
+				srv.Config.Handler = http.StripPrefix("/app", h)
+				p := loadPageOf(t, srv, "/app/", "g1")
+				ws := p.connect(t, "/app/")
+				at, body := "/app/", []byte(nil)
+				for range to {
+					var contentType string
+					body, contentType = fileForm("save", "a.txt", 5)
+					got := p.sendFileTo(t.Context(), at, bytes.NewReader(body), contentType, 1)
+					wantStatus(t, "a step", got, code)
+					next, err := (&url.URL{Path: "/app/"}).Parse(got.header.Get("Location"))
+					if err != nil {
+						t.Fatal(err)
+					}
+					at = next.String()
+				}
+				for range 2 { // the second one is a request that the browser repeats
+					body, contentType := fileForm("save", "a.txt", 5)
+					wantStatus(t, "the last step", p.sendFileTo(t.Context(), at, bytes.NewReader(body), contentType, 1), http.StatusNoContent)
+				}
+				wantIn(t, "the update", asText(ws.update(t)), "note-ready")
+				if len(c.runs) != len(to)+1 {
+					t.Errorf("the method ran at %q", c.runs)
+				}
+			})
+		}
+	}
+}
+
+// A request that the browser repeats gets the status of the first answer. With 303 in place
+// of 307, the form would not go to the new address.
+func TestPostedTwiceTo307(t *testing.T) {
+	t.Chdir(t.TempDir())
+	c := &stepsController{to: []string{"/other"}, code: http.StatusTemporaryRedirect}
+	srv, _, _ := setupTopicServerH(t, c, AsState(&fileState{}), filePage, WithAuthenticator(headerGroupAuth{}), WithUpload("doc", UploadConfig{MaxFileSize: 100_000}))
+	p := loadPageOf(t, srv, "/", "g1")
+	p.connect(t, "/")
+	for range 2 {
+		got := p.saveFile("save", 1)
+		wantStatus(t, "the file", got, http.StatusTemporaryRedirect)
+		if got.header.Get("Location") != "/other" || len(c.runs) != 1 {
+			t.Errorf("to %q after %d runs", got.header.Get("Location"), len(c.runs))
+		}
+	}
+}

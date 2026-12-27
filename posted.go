@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"maps"
 	"net/http"
+	"net/url"
 	"slices"
 	"sync/atomic"
 	"time"
@@ -76,7 +77,8 @@ func (s *socket) postedContext(p *postedAction) *postedContext {
 // sends the same request again. Then the action must not run again.
 type postedEnd struct {
 	n       uint64      // of the action
-	path    string      // of the request, because a redirect with status 307 sends the same number
+	address string      // of the request, because a redirect with status 307 sends the same number
+	status  uint16      // of a redirect, or 0
 	fault   error       // of core, or http.ErrAbortHandler
 	success bool        // the method worked
 	header  http.Header // the cookies and the address of a redirect
@@ -160,8 +162,8 @@ func (p *postedAction) answer() {
 		return
 	}
 	maps.Copy(p.w.Header(), p.end.header) // of the first run, if this one is a second request
-	if p.end.header["Location"] != nil {
-		p.w.WriteHeader(http.StatusSeeOther)
+	if p.end.status != 0 {
+		p.w.WriteHeader(int(p.end.status))
 		return
 	}
 	if p.end.success {
@@ -180,8 +182,8 @@ func (s *socket) posted(p *postedAction) (goOn bool) {
 		p.notRun = true
 		return true
 	}
-	n, path := p.turn.msg.N, p.request.URL.Path
-	if i := slices.IndexFunc(s.posts, func(e postedEnd) bool { return e.n == n && e.path == path }); i >= 0 {
+	n, address := p.turn.msg.N, addressOf(p.request)
+	if i := slices.IndexFunc(s.posts, func(e postedEnd) bool { return e.n == n && e.address == address.String() }); i >= 0 {
 		p.end = s.posts[i]
 		removeKeptUploads(p.uploads, false)
 		return true
@@ -190,13 +192,13 @@ func (s *socket) posted(p *postedAction) (goOn bool) {
 		if p.end.fault != nil {
 			s.page.forget()
 		}
-		p.end.n, p.end.path, p.end.header = n, path, http.Header{}
+		p.end.n, p.end.address, p.end.status, p.end.header = n, address.String(), p.outcome.redirected, http.Header{}
 		for _, name := range []string{"Set-Cookie", "Location"} {
 			if values := p.w.Header()[name]; values != nil {
 				p.end.header[name] = values
 			}
 		}
-		s.posts = append(s.posts[max(0, len(s.posts)+1-keptEnds):], p.end)
+		s.keepEnd(p.end, address)
 	}()
 	defer func() {
 		if r := recover(); r != nil { // http.ErrAbortHandler, which is for net/http
@@ -222,7 +224,7 @@ func (s *socket) posted(p *postedAction) (goOn bool) {
 			s.keepFiles(p)
 		}
 		switch {
-		case p.outcome.redirected: // this is the answer
+		case p.outcome.redirected != 0: // this is the answer
 			p.answered = true
 			// The old page stays open if the address is a download. The flash is in the cookie.
 			s.connSt.clearAllFlash()
@@ -237,6 +239,31 @@ func (s *socket) posted(p *postedAction) (goOn bool) {
 		return nil
 	})
 	return goOn
+}
+
+// addressOf gives the address of a request as the browser sent it, before http.StripPrefix.
+func addressOf(r *http.Request) *url.URL {
+	if u, err := url.ParseRequestURI(r.RequestURI); err == nil {
+		return u
+	}
+	return r.URL
+}
+
+// keepEnd keeps how an action ended, for a repeated request. After a redirect with status 307
+// or 308, the browser sends the same request to the new address, and there the action runs
+// again. So the end that this address already has goes away. If the redirect is to its own
+// address, a request that the browser repeats is the same as this next one, and it does the
+// same: it runs the next step.
+func (s *socket) keepEnd(end postedEnd, address *url.URL) {
+	if end.status == http.StatusTemporaryRedirect || end.status == http.StatusPermanentRedirect {
+		if next, err := address.Parse(end.header.Get("Location")); err == nil {
+			s.posts = slices.DeleteFunc(s.posts, func(e postedEnd) bool { return e.n == end.n && e.address == next.String() })
+			if next.String() == end.address {
+				return
+			}
+		}
+	}
+	s.posts = append(s.posts[max(0, len(s.posts)+1-keptEnds):], end)
 }
 
 // answerWithoutSocket puts the update into the answer over HTTP, because the browser lost the

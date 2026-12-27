@@ -146,7 +146,7 @@ type outcome struct {
 	err        error             // of the method
 	errs       map[string]string // what the page shows, by field
 	silent     bool              // the browser gets nothing
-	redirected bool              // over HTTP, the method wrote the answer
+	redirected uint16            // over HTTP, the method wrote the answer with this status
 	reply      *ResponseMetadata
 	order      uint64   // over HTTP, see send.UpdateResponse.Order
 	resets     []string // see Context.ResetField
@@ -220,7 +220,7 @@ func (p *livePage) runMethod(t *turn, res *outcome) {
 		res.resets = from.takeLate(err == nil)
 		return
 	}
-	res.resets, res.redirected = ctx.fieldResets().take(), ctx.didRedirect()
+	res.resets, res.redirected = ctx.fieldResets().take(), ctx.shared.redirected
 	if err == nil { // after an error, nothing that the method asked for happens
 		p.takeWork(t, ctx, res)
 	}

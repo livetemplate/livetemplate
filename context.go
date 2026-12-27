@@ -126,8 +126,8 @@ type Context struct {
 // Context share it. It has one pointer in Context for all its fields, because a
 // larger Context makes each copy larger, and each action makes about nine copies.
 type contextShared struct {
-	inRequest  bool // of HTTP, see calledInRequest
-	redirected bool
+	inRequest  bool   // of HTTP, see calledInRequest
+	redirected uint16 // the status of Redirect, or 0
 	resets     fieldResets
 
 	// ended says that the method returned and core took its work. What a result of Async
@@ -380,7 +380,7 @@ func withoutBody(r *http.Request) *http.Request {
 
 // didRedirect reports whether Redirect wrote the response.
 func (c *Context) didRedirect() bool {
-	return c.shared != nil && c.shared.redirected
+	return c.shared != nil && c.shared.redirected != 0
 }
 
 // IsHTTP reports whether ctx can write the HTTP response: in an action that
@@ -497,7 +497,7 @@ func (c *Context) Redirect(url string, code int) error {
 	}
 
 	if c.shared != nil {
-		c.shared.redirected = true
+		c.shared.redirected = uint16(code)
 	}
 	return nil
 }

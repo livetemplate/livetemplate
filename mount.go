@@ -1414,7 +1414,7 @@ func (h *liveHandler) answerAction(p *livePage, t *turn) {
 	switch {
 	case isRefused && errors.Is(res.err, ErrNotFound):
 		h.notFound(p.w, p.request)
-	case res.redirected:
+	case res.redirected != 0:
 		// The redirect is the answer. A browser throws its body away, so it must not get an
 		// update.
 	case h.config.ProgressiveEnhancement && !wantsJSON(p.request):
