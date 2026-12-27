@@ -429,12 +429,13 @@ The trial was slower than the client before Phase D in the operations of this ta
 - [x] The 19 breaks of the second attack: each repaired one has a test that fails without the repair. Tests: `script-changes.test.ts`, `replaced-update-dom.test.ts`, `focus.test.ts`, `guard.test.ts`, `user-edits.test.ts` and `user-state.test.ts` in the client, `TestReadFields`, `TestActionNumber` and `TestResetField` in core. A row that a script changed: `goes back when something else on the page changes`, and `stays, as a translated text does, while only other rows of its list come, go or change`.
 - [x] The breaks of the third attack: each repaired one has a test that fails without the repair. The client has them in `user-edits.test.ts`, `user-state.test.ts`, `map-caret.test.ts`, `open-state.test.ts`, `rows-in-the-page.test.ts` and `script-changes.test.ts`. The tests in Chrome are `TestUserEditsWithKeys`, `TestOpenState` and `TestPageScripts` in lvt.
 - [x] A change in a list of 1,000 rows without a key is not slower than with the released client, script time in Chrome, in turns, median of 7. One row: 11 ms and not 29 ms. A new row at the top: 5 ms and not 82 ms. A sort: 24 ms and not 74 ms. A blank line of 500 equal ones gets a text: 27 ms and not 35 ms.
-- [x] A new text on a small page and the update after a drag are not slower than with the released client. Script time in Chrome, in turns, medians of 15, 11 and 3. The counter: 0.09 ms and not 0.18 ms. After a drag: 5.4 ms and not 6.6 ms with 1,000 rows, and 14 ms and not 43 ms with 10,000 rows. Tests that nothing of a script or a user is lost: `direct-text.test.ts`, with 6,000 random updates, and `after a script moved rows` in `rows-in-the-page.test.ts`.
+- [x] A new text on a small page and the update after a drag are not slower than with the released client. Script time in Chrome, in turns, medians of 21, 9 and 3. The counter: 0.09 ms and not 0.18 ms. After a drag: 5.0 ms and not 6.7 ms with 1,000 rows, and 15 ms and not 40 ms with 10,000 rows. Tests that nothing of a script or a user is lost: `direct-text.test.ts`, with 6,000 random updates, and `after a script moved rows` in `rows-in-the-page.test.ts`.
 - [x] The four files of the row path are gone, and no source file has their names. The check is `git grep` for the names, without the changelog.
 
 **Learned**
 
 - The first update after a script moved a row was slower than before, and only `TestLargeList` after a drag showed it. The client has no list of the rows before the first update, so it wrote and compared all of them. Now their keys say which element each one is.
+- To write the value of a number field again is not harmless. The field shows `1.`, its value is `1`, and the write takes the dot away. Only the cases of the second attack found this, after the repairs of the third one.
 - A script that runs in the middle of an update is hard to see. The client counts how often it changes the children of each element itself, and compares this with what the observer saw.
 - A row must be read in the elements that are around it. A `<div>` in a row is content in a `<ul>`, but in a `<p>` it ends the paragraph.
 - The browser makes a new choice in a `<select>` each time that an option comes or goes. So the client chooses one time, when a new `<select>` has all its options.
@@ -499,9 +500,10 @@ The trial was slower than the client before Phase D in the operations of this ta
 - Raw HTML with a `<table>` that is not closed can have its spaces at a different place. In a random test, 3 of 3,000 such pages were wrong only with the new code.
 - With 2,000 texts and choices of the user that are not sent, each update takes longer, because the client looks at each of these fields. One changed row in 3,000 rows then takes 19 ms, and 3 ms in Phase E without the rule. The client from before Phase D needs 71 ms.
 - Four operations take longer than before Phase D. The first is the change of one row after a script moved another one (acceptance of Phase E). If each of 1,000 lists in rows gets a row in one update, the script takes 116 ms and not 98 ms. If 500 `{{if}}` side by side all change, it takes 13 ms and not 10 ms. If a script adds two elements between 950 others that have no key, the next update takes 29 ms and not 27 ms. The client marks each place, so that the elements beside it stay. Nobody sees this difference in time.
-- Two operations take longer than with the released client, script time in Chrome, in turns. Both occur one time, directly after the page loads:
+- A sort of 1,000 rows takes 80 ms and not 74 ms with the work of the browser. The script takes the same time, 21 ms.
+- Two more operations take longer than with the released client, script time in Chrome, in turns. Both occur one time, directly after the page loads:
   - The first tree of a page. In a test on a rented computer, it takes 5.2 ms and not 2.8 ms for the counter, and 14 ms and not 12 ms for 1,000 rows. The browser reads more code of the client for the first time then.
-  - An update after a script moved a row in the same moment in which the first tree came. It takes 14 ms and not 12 ms with 1,000 rows. After a real drag, it takes 5.4 ms and not 6.6 ms.
+  - An update after a script moved a row in the same moment in which the first tree came. It takes 8.3 ms and not 6.9 ms with 1,000 rows. After a real drag, it takes 5.0 ms and not 6.7 ms.
   - The repairs after the second attack add at most 5%, or less than 0.5 ms, to an operation. Most operations take the same time as before them.
 - A page that enforces Trusted Types without a policy cannot update, as with the released client.
 - `contenteditable` is not in the rule. In a row, the typed text stays while the user is in the element and the row does not change. Everywhere else, an update removes it, as today. A small addition repairs this. But if a page script saves the text itself, the client does not know it, and no push shows any more. M5e decides this case.
@@ -518,6 +520,7 @@ The trial was slower than the client before Phase D in the operations of this ta
 - In a list without a key, the client keeps the rows that the user sees in their place when rows come or go above. With the released client, the content moves. After a mix of all rows of a list with a key, the page keeps its scroll position. The released client jumps.
 - The user composes a word, and a push with `ctx.ResetField` arrives. At the end of the composition, the full word goes, also the letters from after the push.
 - After the client writes in a field, undo does not bring the text back.
+- An app changes its state in an action that it refuses with an error. The user goes back to the first choice of a select, and the app refuses this too. The field then shows the choice before, and the next save has it. The released client keeps the last choice.
 - The user changes a field after the new socket opens and before its first tree. No save starts then, and the change goes out with the next input or submit.
 
 ## Contract
