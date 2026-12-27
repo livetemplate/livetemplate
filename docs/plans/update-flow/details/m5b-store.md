@@ -45,6 +45,8 @@ Done: the design, its trials, and the corrections after an attack on it. The sav
    - alternative: accept only an equal prefix | because: a page behind `/app/` with its WebSocket at the fixed address `/ws` then loses its stored fields. This works in Phase D (tested)
    - alternative: the prefix directly after the name of the template | because: the template `app` behind `/x/y` and the template `app/x` behind `/y` then share their fields (tested)
    - alternative: `r.Pattern` | because: a page and its fixed address `/ws` have different patterns
+   - The name has only hashes of the three parts | because: an address can have a secret in it
+   - An asset of the page, such as `/favicon.ico`, has no name and makes no record
 10. A request without a page name comes from an old client, or from a form without JavaScript. It uses the record of its own path. If there is none, core takes the page that this session opened last. Core has this name in memory, and the hourly cleanup of core removes it with the session. After a restart, its Redis store finds the page that was saved last with one more call, and a store of an app starts fresh.
     - alternative: a record that names the last page | because: a load of a different page then needs one more write
 
@@ -56,6 +58,10 @@ Done: the design, its trials, and the corrections after an attack on it. The sav
     - because: a save on one page then needs the same time as in v0.39.12. A script that compared more needed 5 to 10 µs more (tested)
     - alternative: `WATCH` | because: these are more calls. Core uses it only if Redis refuses scripts
     - If `state` has more than 64 KB, the script does not move it. This page then stays the main page, and the new page goes into its own fields. The limits also count there
+    - These rules of Phase C stay, with their tests:
+      - If the answer gets lost, the script runs again, finds its own version, and gives success
+      - After an error that ends by itself, such as `BUSY` or `LOADING`, the script runs again
+      - If Redis refuses a command, core uses only the commands of v0.39.12 for a minute. Two servers can then lose a change
 13. `Get` gives a value of v0.39.12 to each page that asks. Its version is the first 40 bits of its SHA-1. The first page that saves takes it, as in Phase C.
     - alternative: keep it for all pages | because: each new page then starts with old fields
     - alternative: more bits of the SHA-1 | because: the version, and so the origin, can then be in the future. No mark is newer than it, and old fields come back after each sign-out (modelled)
@@ -192,6 +198,8 @@ These tests are new, except those marked "today".
 - [ ] `TestStoredFields_Calls`: the numbers of the table above, for both stores of core and one of an app
 - [ ] `TestRedisStore_StepBack`: v0.39.12 reads the page that was saved last. The new version reads what v0.39.12 wrote, also between a `Get` and a `Set`. If a page above 64 KB is there, v0.39.12 reads this one
 - [ ] `TestRedisStore_Random`: the script and a map give the same answers, also with random writes of v0.39.12 between them. `TestRedisStore_OldestForm` has a key that is a plain string. `TestRedisStore_NoScripts` and `_ClusterAndRing` pass as in Phase C
+- [ ] `TestRedisStore_LostAnswer`, `_ErrorsThatPass` and `_RefusedCommands` do the same as the tests of Phase C with these names
+- [ ] `TestStoredFields_Asset` (today): a file makes no record and has no page name
 - [ ] `TestStoredFields_Limits`: 500 pages leave 50, and pages of 60 KB leave 1 MiB, also with a `state` above 64 KB
 - [ ] `TestCheckSessionStore`: the stores of core pass, and each wrong store of the test fails, except the three that [Contract](#contract) names
 - [ ] `TestSQLExample`: the code in the docs and its cleanup pass on SQLite and PostgreSQL
@@ -225,9 +233,18 @@ These tests are new, except those marked "today".
 - After a sign-in within one minute after a sign-out, a page whose record goes away loses one click, because the mark still counts.
 - After a loss of data, the first tab that saves decides. A field that only a different open tab knows goes back to an older value, until this tab changes it. In v0.39.12, the last tab decides.
 - If a store goes back to an older copy, and the clocks of two servers differ, a change of one tab can get lost. With 30 seconds, this was 4% of such cases (modelled).
+- If an app only clears its own fields at a sign-out and does not call `ctx.EndSession()`, the fields of the other pages stay. Nothing warns the app, so the release notes start with this.
+- If a call of a store hangs for more than 5 seconds and then answers, its save still runs. If the user changed the same field again in the meantime, the old value goes over the new one. Dropping the late save is worse, because a single click then never reaches the store.
 - If a page and its WebSocket have two different prefixes, core does not accept the page name there. Decision 10 then finds the page.
 - If a proxy changes the path, or two handlers share a store without `StripPrefix`, they need different template names. The docs say it.
 - One handler behind two prefixes, such as `/en` and `/de`, has separate fields for each. The release notes say it.
+
+Until step 3, these gaps are also there:
+
+- With a store of an app, two servers that save at the same moment can lose a change.
+- With a store of an app, a save at the same moment as `Delete` brings back the fields of all pages.
+- If `Get` of a store of an app returns nil after an error, the next save removes the fields of the other pages.
+- After the end of a session, an open tab can take the new page for an older one. It then writes all its fields over it. This needs a new page in the same millisecond, or a server whose clock is late. From step 3, the origin shows that it is a different record.
 
 ## Risks to act on
 

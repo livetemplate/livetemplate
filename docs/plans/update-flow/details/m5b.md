@@ -614,7 +614,7 @@ What the work taught:
 
 ## Known gaps
 
-- [m5b-store.md](m5b-store.md#known-gaps) has the gaps of the stored fields and of the sign-out. Until its step 3, two servers can lose a change with a store of an app. A save at the same moment as `Delete` then also brings back the fields of all paths.
+- [m5b-store.md](m5b-store.md#known-gaps) has the gaps of the stored fields and of the sign-out, also those that its step 3 closes.
 - A tab whose stored fields are gone, for example after a day of sleep, can get the fields of the page that the browser loaded last. This occurs today too. From Phase D, only a request without the name of its page does this.
 - `IsNewConnect` is true in some cases where v0.39.12 had `IsReconnect`, because each path has its own stored fields:
   - After a restart with the memory store, each path has it one time. In v0.39.12, only the first tab of the session had it.
