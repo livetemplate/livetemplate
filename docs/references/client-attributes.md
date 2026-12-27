@@ -766,7 +766,7 @@ A field shows the new value of the server in these cases:
 
 An automatic save is not enough for the second case while the user is in the field. `Change()` can check a text and not store it, or keep it only in the state. So the client compares three values:
 
-- The server sends the value from before the edit again, for example because the app loaded the record again. Nobody wrote something new, so the text of the user stays.
+- The server sends the value from before the edit again, for example because the app loaded the record again. Nobody wrote something new, so the text of the user stays. But if the page had a different value after the user left the field, for example the saved text itself, the value shows. So an undo works.
 - The server sends the text of the user. Nothing changes.
 - The server sends a different value. If `Change()` read the field, the user sees it at the first update after they left the field.
 
@@ -777,9 +777,11 @@ The other attributes of the field, such as `class`, change at once. Two rules ap
 - `disabled`, `readonly`, `hidden` and `inert` wait for the first update after the user left it. So a click on Save still sends the text.
 - The client writes only the attributes that the server changed. The height that a script gave to a `<textarea>`, or a password that the user made readable, stays. After the user left the field, the next update removes such a change.
 
+The user can take a change back before `Change()` starts. This is no edit, so a new value of the server shows at once, and `Change()` does not get the older value.
+
 If the server changes a text field while the user is in it, the caret stays with its words, and marked words stay marked. A browser gives no caret for `type="number"` and `type="email"`. While the user is in such a field, it shows only a new value that answers an action of the user. Any other new value shows when the user leaves the field.
 
-If the server refuses an action, the text of the user stays, so the user can correct it. If the server did not change the value, the text stays too. An app that wants its own value back uses `ctx.ResetField`.
+If the server refuses an action, the text of the user stays, so the user can correct it. This is also so if `Change()` stores the text, returns an error, and the page then brings an older text of the user. If the server did not change the value, the text stays too. An app that wants its own value back uses `ctx.ResetField`.
 
 A radio group counts as one choice, and so does a `<select>`. If the option that the user chose goes away, the field shows the choice of the server.
 
