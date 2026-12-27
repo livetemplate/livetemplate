@@ -379,6 +379,8 @@ Step 1 is first. Step 3 comes after step 2, because both change `socket.open`. S
 
 ### Phase C: stored fields
 
+[m5b-store.md](m5b-store.md) replaced the store of this phase. A store of an app now needs one call for each save, so its `Get` before each `Set` and the slower times below are gone. Some tests have a new name there.
+
 What the audit found:
 
 - Two handlers with one store read the fields of each other today, if the names are the same. The docs never said this, and it also mixes the search of one page into a different one. It ends, and the changelog says so. Such an app needs its own store for a value like the name of the user.
@@ -614,7 +616,7 @@ What the work taught:
 
 ## Known gaps
 
-- [m5b-store.md](m5b-store.md#known-gaps) has the gaps of the stored fields and of the sign-out, also those that its step 3 closes.
+- [m5b-store.md](m5b-store.md#known-gaps) has the gaps of the stored fields and of the sign-out.
 - A tab whose stored fields are gone, for example after a day of sleep, can get the fields of the page that the browser loaded last. This occurs today too. From Phase D, only a request without the name of its page does this.
 - `IsNewConnect` is true in some cases where v0.39.12 had `IsReconnect`, because each path has its own stored fields:
   - After a restart with the memory store, each path has it one time. In v0.39.12, only the first tab of the session had it.

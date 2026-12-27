@@ -167,15 +167,23 @@ One call to a real Redis on the same computer, medians of 6 runs in microseconds
 | The same, two pages in turns | 155, 181 | 181, 248 |
 | Load, 100 bytes and 8 KB | 147, 192 | 129, 169 |
 
-The whole way of a request, with a browser connection and a real Redis on the same computer. Medians of 4 runs in microseconds, with stored fields of 50 bytes and 8 KB:
+The whole way of a request, with a browser connection and a real Redis on the same computer. Medians of 8 runs in microseconds, with stored fields of 50 bytes and 8 KB:
 
-| Way | v0.39.12 | New |
-|---|---|---|
-| Click on a WebSocket | 446, 542 | 434, 503 |
-| Clicks on two pages in turns | 433, 545 | 444, 591 |
-| Form with POST and its redirect | 1,641, 2,121 | 1,528, 2,012 |
-| First load of a page | 1,255, 1,419 | 1,054, 1,212 |
-| Load again | 884, 1,075 | 634, 871 |
+| Way | v0.39.12 | Phase C | New |
+|---|---|---|---|
+| Click on a WebSocket | 424, 545 | 415, 499 | 426, 527 |
+| Clicks on two pages in turns | 442, 554 | 449, 566 | 445, 596 |
+| Form with POST and its redirect | 1,617, 2,094 | 1,437, 1,863 | 1,493, 1,973 |
+| First load of a page | 1,245, 1,390 | 1,015, 1,159 | 1,021, 1,138 |
+| Load again | 877, 1,082 | 585, 761 | 611, 861 |
+
+Phase C is up to 13% faster in this test with one client. Code that is the same in both versions is also slower there, by the same factor. Phase C had a second task beside each load, and this probably keeps the processor awake. Two more tests of "load again" with 8 KB fit this:
+
+| Test | v0.39.12 | Phase C | New |
+|---|---|---|---|
+| One client, and the processor always has work | 1,063 | 732 | 727 |
+| 8 clients at the same time | 1,737 | 1,059 | 1,096 |
+| The same, loads in a second | 4,360 | 6,670 | 6,540 |
 
 A store of an app that needs 10 ms for each call, median time of a click in milliseconds:
 
@@ -248,7 +256,8 @@ These tests are new, except those marked "today".
 - [ ] `TestEndSession_OldClient` (chromedp, client 0.39.8): the second tab shows the fresh state after 20 seconds
 - [x] `TestFileFormCalls`: a form with a small file needs one read and one write, also while other sessions save. `TestClickDuringUpload` (today) passes
 - [x] `TestDirectUploadsOnTwoServersAtTheSameMoment` (today) and `TestHealth_TwoServers` pass
-- [ ] `BenchmarkSessionStore`: a save on one page and a load are not slower than in v0.39.12. No other way is slower than in Phase C
+- [x] `BenchmarkSessionStore` runs. A save on one page and a load are not slower than in v0.39.12, see [Speed](#speed)
+- [ ] No other way is slower than in Phase C. Measured: up to 6% slower, and "load again" with 8 KB up to 13%, see [Speed](#speed)
 
 ## What must not break
 
