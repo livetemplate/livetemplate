@@ -804,11 +804,17 @@ The caret and the selection stay with their words when an update changes the tex
 
 While the user is in a date or a time field, `value`, `min`, `max` and `step` wait, because the browser removes a part of a date at such a change. They arrive when the user leaves the field.
 
-After a click on a button that sends a form, the text field that had the focus before gets it back. So the user of a chat can go on typing. This occurs one time, when the page shows the change.
+After the user sends a form with a button, the text field or select of this form that had the focus before gets it back. So the user of a chat can go on typing. This occurs one time, with the next update that changes the page. It is the same if a `<div>`, a custom element or a script sends the form.
 
-Many apps store something and answer with the same page, and the change comes a moment later. Examples are `lt.Async`, a push with `Publish`, and the live lists of lvtpb. The focus then waits for the next update that changes the page. If the user types a letter before it, the letter goes to the text field. If the user clicks on something else or presses a key such as Tab or an arrow, the focus stays where the user put it.
+Many apps store something and answer with the same page, and the change comes a moment later. Examples are `lt.Async`, a push with `Publish`, and the live lists of lvtpb. The focus then waits for the next update that changes the page. This update can also come from a different person.
 
-The focus stays on the button if the app refuses the action and the page does not change.
+The focus stays where the user put it in these cases:
+
+- The user clicked on something else before the update.
+- The user pressed a key such as Tab, an arrow, Escape, Enter or the space bar.
+- The button that sends the form is outside of it.
+
+A letter that the user types before the update goes to the page, for example to a shortcut.
 
 If the change brings the next step of a form, the text field is gone. The new element with `autofocus` then gets the focus:
 
@@ -829,7 +835,16 @@ A field in a locked `<fieldset>` takes no letters. If the user must be able to t
 
 A `<details>`, a `<dialog>` or a popover that the user opened or closed stays so, and an update changes its content. If the server changes the attribute `open`, the server wins. A successful form in a dialog also closes it.
 
-A `<details>` without `open` in the template also closes after an action or a link inside it, if the page changed and the action had no error. So a menu made with `<details>` closes after a choice. If the change comes after the answer, the menu waits for it in the same way as the focus. An automatic save and a button in the `<summary>` do not close it. It also stays open while the user is in a text field or a select in it, for example in a form that adds one entry after another. If it must stay open, add `lvt-ignore-attrs`.
+A `<details>` without `open` in the template also closes after a choice in it. A choice is a button, a link or a radio button that starts an action, also through a script. The menu closes with the next update that changes the page, in the same way as the focus goes back.
+
+The menu stays open in these cases:
+
+- The answer to the action has an error.
+- The user did something else since the choice, for example a click on a different element.
+- The user is in a text field or a select in the menu, for example in a form that adds one entry after another.
+- The action is an automatic save, or its button is in the `<summary>`.
+
+If the menu must always stay open, add `lvt-ignore-attrs`.
 
 ```html
 <!-- Stays open when the count changes -->

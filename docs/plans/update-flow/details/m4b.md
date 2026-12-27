@@ -6,7 +6,7 @@ A push is an update that no action of this browser caused. The row path is the c
 
 ## State
 
-Done: the audit, with trials in copies of core and the client, a second agent that tried to refute the results, and a review of the rule for edits (2026-12-25). The owner answered the seven questions and approved the plan on 2026-12-25. Phases A and C are done (2026-12-25). The audit of Phase B is done, and a second agent attacked it (2026-12-25). It changed decisions 5, 6, 11 to 13 and 15 to 19, and the contract. The owner answered the two new questions with the recommended options (2026-12-25, decisions 11 and 17). The first step of Phase B is done in core, client and lvt: `ctx.ResetField`, a form that waits for its own reply, and the rule without a page. Phase D is built, attacked by two agents and repaired (2026-12-26). It changed decisions 17, 22, 25 and 32, and added decisions 37 to 39. Its open criteria are the count against M4a, handcar's editor test and `/simplify`. Phase B and Phase E are built, and they are joined on one branch (2026-12-26). One rule decides about each field, also in a row. Two agents attacked the joined code, and their findings are repaired (2026-12-26). It changed decisions 11, 12, 17, 24 and 34. A second attack with 19 findings is repaired too, except two that wait for the owner (2026-12-27). It changed decisions 3, 11, 12, 17, 24 and 34, and added decision 40. A third and a fourth attack are repaired too (2026-12-27). The fourth had 9 findings, and it changed decisions 11, 12, 17, 34 and 41. Next: Phase F.
+Done: the audit, with trials in copies of core and the client, a second agent that tried to refute the results, and a review of the rule for edits (2026-12-25). The owner answered the seven questions and approved the plan on 2026-12-25. Phases A and C are done (2026-12-25). The audit of Phase B is done, and a second agent attacked it (2026-12-25). It changed decisions 5, 6, 11 to 13 and 15 to 19, and the contract. The owner answered the two new questions with the recommended options (2026-12-25, decisions 11 and 17). The first step of Phase B is done in core, client and lvt: `ctx.ResetField`, a form that waits for its own reply, and the rule without a page. Phase D is built, attacked by two agents and repaired (2026-12-26). It changed decisions 17, 22, 25 and 32, and added decisions 37 to 39. Its open criteria are the count against M4a, handcar's editor test and `/simplify`. Phase B and Phase E are built, and they are joined on one branch (2026-12-26). One rule decides about each field, also in a row. Two agents attacked the joined code, and their findings are repaired (2026-12-26). It changed decisions 11, 12, 17, 24 and 34. A second attack with 19 findings is repaired too, except two that wait for the owner (2026-12-27). It changed decisions 3, 11, 12, 17, 24 and 34, and added decision 40. A third and a fourth attack are repaired too (2026-12-27). The fourth had 9 findings, and it changed decisions 11, 12, 17, 34 and 41. The repair of the sixth attack made the rule for the focus and for a menu smaller (2026-12-27). It changed decisions 11 and 17. Next: Phase F.
 
 | Phase | What | Repos | Lines | Waits for | Status |
 |---|---|---|---|---|---|
@@ -66,9 +66,11 @@ The trial patches are in the owner's cache folder `livetemplate-m4b`, outside th
 11. A push does not replace an edit that the user did not send. The answer to an action that the user started after the edit replaces it, for example a button that loads a template. **Owner, question 1.** It changes the decision of 2026-12-20.
     - alternative: replace it, as decided then | because: in random runs with 684 typed letters, the rule of 2026-12-20 lost 68. This one lost none in runs with 671. Today's client lost 135 in runs with 677, all in fields that the user left, because it protects only the field with the focus
     - The open state of `<details>`, dialogs and popovers never goes to the server, so it is not an edit. If the server changes it, the server wins
-      - A `<details>` that the user opened, and that is closed in the template, closes after an action or a link inside it that changed the page. Not after an error, an automatic save, a push, or an action in its `<summary>`
+      - A `<details>` that the user opened, and that is closed in the template, closes after a choice in it. A choice is an action or a link, also if the form is around the menu, or if a script or a radio button sends it
         - because: with the released client, a menu made with `<details>` closes at each update. Apps have such menus, and a menu that covers the page after a choice looks broken
-        - The change can come after the answer. Decision 17 has the rule for this
+        - It closes at the next update that changes the page, as in decision 17. This can also be the update of a different person
+        - It stays open if the user did something else since the choice
+        - An automatic save, an action in its `<summary>` and an error do not close it, because the menu can show the error. The released client closes it in these cases
         - If the user is in a text field or a select in it, it stays open. This is also so if the focus goes back to such a field after a click on Save
           - because: the user would lose their place in a form that adds one entry after another. The released client closes it
         - alternative: only `ctx.ResetField` closes it | because: each such app would need a change
@@ -150,19 +152,17 @@ The trial patches are in the owner's cache folder `livetemplate-m4b`, outside th
     - The client gives the focus back only if the update took it away and nothing else has it. **Owner, question 9.**
       - because: today it also takes the focus from a button or an editor. In Chrome, the next letters of the user then went into a different field
       - If the update removes or hides the element with the focus, the text field gets it from which the user came to this element. `tagsinput` of `lvt/components` needs this: the user clicks a suggestion, and the list goes
-    - After the user's own click on a button that sends a form, the text field or select of this form gets the focus back that had it last. It does so one time, when the change is in the page, also if the app refuses the action. **Owner, question 10.**
-      - because: in a chat, the user goes on typing. The released client does the same, but it also does it after a push
-      - Only if the user is still on this button. A click on a different place, or the focus on a different element, ends it. So does a lost connection
-      - An accepted answer without a change of the page decides nothing. The next update that changes the page does. The focus, `autofocus` and a `<details>` use this one rule (`actionEnds` in `dom/user-state.ts`)
-        - because: many apps store something, answer with the same page, and push the change after it. Examples are lvtpb, `lt.Async` and `handler.Publish`. The focus stayed on the button, and the next text of the user was lost
-        - alternative: only the answer counts, as decided before | because: it broke each app of this kind
-        - A press, a moved focus, or a key such as an arrow or Escape ends the wait. The next update can come from a different person. It then moves the focus one time, as with the released client
-        - A letter that the user types during the wait goes to the text field at once
-          - because: the released client gives the focus back with the answer. Without this, the letters before the change are lost
-      - If the app refuses the action and nothing changed, the focus stays on the button
-        - because: the page jumped from a button at the end of a long form to its first field
-      - If the field is gone, a new element with `autofocus` gets the focus, for example in the next step of a form. It can be outside the form or in a dialog
+    - When a form goes out, the client remembers the text field or select of this form that had the focus last. It does so if the focus is now on nothing, or on something in the form that is no field. The field gets the focus back at the next update that changes the page. **Owner, question 10.**
+      - because: in a chat, the user goes on typing. The released client does the same, but it also does it after a push without an action
+      - It does not matter who sends the form: a button, a custom element, a `<div>` or a script
+      - Many apps store something, answer with the same page, and push the change after it. Examples are lvtpb, `lt.Async` and `handler.Publish`. So an answer without a change does nothing, and the client still remembers
+      - The next update can be the one of a different person. It then moves the focus one time, as with the released client. An update without an action before it never moves the focus
+      - The memory ends if the user presses something else, moves the focus, or presses Tab, an arrow, Escape, Enter, the space bar or a key that scrolls
+      - A letter does not end it and does not move the focus. The page can have a shortcut for it
+        - alternative: the letter moves the focus to the field, as built first | because: shortcuts of a page did not work after a click on Send. With the released client, they work
+      - A new element with `autofocus` gets the focus if the field is gone, for example in the next step of a form. It can come with a later update than the one that took the field away
         - because: the released client put the focus there. Otherwise the next letters of the user are lost
+      - alternative: a different rule for each result of the action, as built first | because: the fifth and the sixth attack found cases in which it was wrong, and each repair made it longer
       - Not after a button that sends no form (`type="button"` or outside a form), and not if the last field is in a different form. The released client moves the focus there too, and question 9 decided against it
     - An element that is locked or hidden for some time gets the focus back when it opens, if the user went nowhere else. This is for `disabled` of the server, a locked `<fieldset>`, `lvt-form:disable-with` and `hidden`. One place decides it (`dom/focus.ts`)
     - `disabled`, `readonly`, `hidden` and `inert` of the server wait until the first update after the user left the text field or the select. Otherwise the letters that the user types in this moment go away
@@ -457,6 +457,8 @@ The trial was slower than the client before Phase D in the operations of this ta
 - [x] The breaks of the third attack: each repaired one has a test that fails without the repair. The client has them in `user-edits.test.ts`, `user-state.test.ts`, `map-caret.test.ts`, `open-state.test.ts`, `rows-in-the-page.test.ts` and `script-changes.test.ts`. The tests in Chrome are `TestUserEditsWithKeys`, `TestOpenState` and `TestPageScripts` in lvt.
 - [x] The 9 breaks of the fourth attack: each has a test that fails without the repair. The client has them in `user-edits.test.ts`, `focus.test.ts`, `open-state.test.ts`, `direct-text.test.ts` and `script-changes.test.ts`. The tests in Chrome are `TestUserEditsWithKeys`, `TestOpenState` and `TestPageScripts` in lvt.
 - [x] An app that answers first and changes the page later: the focus, `autofocus` and a `<details>` work as with an answer that has the change. Tests: `if the change comes after the answer` in `focus.test.ts` and `open-state.test.ts`, and the cases with `post` in `TestPageScripts` and `TestOpenState`.
+- [x] The findings of the sixth attack: each repaired one has a test that fails without the repair. The client has them in `script-changes.test.ts`, `focus.test.ts` and `open-state.test.ts`. The tests in Chrome are in `TestPageScripts` in lvt.
+- [x] Pages in which only a list changes, with two elements in a row, a row from an `{{if}}`, or a list in an attribute. Test: `if only a list changes` in `script-changes.test.ts`, also with random pages.
 - [x] The work of an update with many custom elements grows only as much as their number. Before the repair, 4,000 elements with a list in each took 11 s. Test: `in many rows with a list in each, and the work grows only as much as the rows` in `script-changes.test.ts`.
 - [x] A custom element that draws itself from its attributes keeps its text, children and attributes: beside a text, in an `{{if}}`, with a content in the template, in 80 new rows, and around a list. Tests: `a custom element that draws itself from its attributes` in `script-changes.test.ts`, and the cases with `x-price`, `x-host` and `x-bar` in `TestPageScripts`.
 - [x] A change in a list of 1,000 rows without a key is not slower than with the released client, script time in Chrome, in turns, median of 7. One row: 11 ms and not 29 ms. A new row at the top: 5 ms and not 82 ms. A sort: 24 ms and not 74 ms. A blank line of 500 equal ones gets a text: 27 ms and not 35 ms.
@@ -521,6 +523,7 @@ The trial was slower than the client before Phase D in the operations of this ta
 - If each row is two elements, such as `<dt>` and `<dd>`, elements without a key can still be made again. The trial lost 477 of 74,322, and today's client loses 5,260.
 - A page script that sets a value without an `input` event is not visible to the rule. For a hidden field, each update writes the value of the server again, as with the released client. Such a widget needs `lvt-ignore`, or it sends an `input` event.
 - After Back, Chrome can put a text in a field that is in no form, after the client looked for edits. The next push that changes this field replaces the text, as with the released client.
+- The user clicks on Send, and the change comes later. Letters that the user types before the change do not go to the text field, as with the released client.
 - While the client locks the `<fieldset>` of a form, the letters of the user go away, as with the released client. The focus comes back after it. A form without a `<fieldset>` takes them.
 - In a chat, the user sends `one` and types `two` before the answer. The next message is then `onetwo`. The released client loses `two`.
 - In a browser without `moveBefore`, an update that puts an element around a field ends a composition. The first letter can then come two times, as with the released client.
@@ -625,7 +628,7 @@ These events ask the rule. No other code writes in a field:
 
 The user leaves a field only if a different element has the focus or no element has it. A change of the window or of the tab, and a form that locks its `<fieldset>`, also send `blur`, but the user did not leave the field.
 
-For the open state of `<details>`, dialogs and popovers: a change by the server wins, and no change writes nothing. A `<details>` also closes after an action inside it (decision 11).
+For the open state of `<details>`, dialogs and popovers: a change by the server wins, and no change writes nothing. A `<details>` also closes at the next change after a choice inside it (decision 11).
 
 ## Risks to act on
 
