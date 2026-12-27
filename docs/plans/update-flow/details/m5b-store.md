@@ -6,7 +6,7 @@ The owner approved the interface and `ctx.EndSession()` on 2026-12-26. This page
 
 ## State
 
-Done: the design, its trials, the corrections after an attack on it, and steps 1 to 5. The page name has the prefix, the store has one record for each page, v0.39.12 works beside it, and a form with a file needs one read. Next: the SQL example of step 9, and then step 6.
+Done: the design, its trials, the corrections after an attack on it, and steps 1 to 5. The page name has the prefix, the store has one record for each page, v0.39.12 works beside it, and a form with a file needs one read. The SQL example of step 9 is done too. Next: step 6.
 
 ## Decisions
 
@@ -238,7 +238,7 @@ These tests are new, except those marked "today".
 - [x] `TestStoredFields_Limits`: 500 pages leave 50, and pages of 60 KB leave 1 MiB, also with a `state` above 64 KB
 - [x] `TestReleased_Update`, `_StepBack` and `_SideBySide` (`e2e/store`): a program with the real v0.39.12 and this core use one real Redis. Both read what the other one wrote, also in a random order
 - [x] `TestCheckSessionStore`: the stores of core pass, and each wrong store of the test fails, except the three that [Contract](#contract) names
-- [ ] `TestSQLExample`: the code in the docs and its cleanup pass on SQLite and PostgreSQL
+- [x] `TestSQLExample`: the code in the docs and its cleanup pass on SQLite and PostgreSQL
 - [ ] `TestEndSession`: HTTP and WebSocket, with `Publish`, `Async`, an error and a panic, before and after `SignOut`
 - [ ] `TestEndSession_OtherApp`: two default stores with different logins and one user name do not reach each other. The same applies to two apps with one Redis for messages and two stores
 - [ ] `TestEndSession_NextClick`: after the end, the next click on the same page is stored, without an old field
@@ -269,6 +269,7 @@ These tests are new, except those marked "today".
 - After a sign-in within one minute after a sign-out, a page whose record goes away loses one click, because the mark still counts.
 - After a loss of data, the first tab that saves decides. A field that only a different open tab knows goes back to an older value, until this tab changes it. In v0.39.12, the last tab decides.
 - If a store goes back to an older copy, and the clocks of two servers differ, a change of one tab can get lost. With 30 seconds, this was 4% of such cases (modelled).
+- With a store of an app, a direct `store.Delete` does not find a session whose name has more than 200 bytes or begins with `lvt-`, because core gives it a different name. `ctx.EndSession()` finds it.
 - If a sign-out without `Delete` keeps a stored field, such as a theme, the fields that only a different tab changed stay (decision 29).
 - If an app only clears its own fields at a sign-out and does not call `ctx.EndSession()`, the fields of the other pages stay. Nothing warns the app, so the release notes start with this.
 - If a call of a store hangs for more than 5 seconds and then answers, its save still runs. If the user changed the same field again in the meantime, the old value goes over the new one. Dropping the late save is worse, because a single click then never reaches the store.

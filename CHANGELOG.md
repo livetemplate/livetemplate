@@ -27,7 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   ```
 
   - `Set` writes only if the store still has the version `old`. So two servers do not lose the changes of each other, and a usual save is still one call.
-  - Call `livetemplate.CheckSessionStore(ctx, store)` in a test with your real database. It says which rule your store breaks. The rules are in `docs/references/session.md`.
+  - Call `livetemplate.CheckSessionStore(ctx, store)` in a test with your real database. It says which rule your store breaks. The rules are in `docs/references/session.md`, with a complete store for SQLite and PostgreSQL.
   - Your store must remove old records, and keep each one for 24 hours or more after its last `Set`.
   - Change stored fields in `Mount` or in an action, and not with `Set`. A line with `store.Delete(ctx, id)` still compiles and works as before. It now returns an error.
 
