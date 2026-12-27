@@ -696,6 +696,8 @@ What the work taught:
 - If a page connects again to a different server while its form with a file runs, the new connection does not show what the form changed, also not its errors. The event `lvt:error` still has them. A message through the broadcaster can close this, with a test of two servers.
 - The new connection does not see a change behind a pointer in the state, because core does not follow pointers. The next action shows it.
 - The `Async` and the `Stream` of an action end with its connection, as for a click.
+- Middleware that checks the whole query refuses the WebSocket, because the address has `lvt-page`. Core cannot repair this, and the changelog names the parameter.
+- If each form with a file starts an `Async` or a `Stream` that does not end, its files stay while the page is open. A limit for the folders of one connection can close this. In v0.39.12, 15 to 19 of 20 files stayed for ever.
 - If middleware reads a form before core, core cannot see that a part of its body is missing. This is as in v0.39.12.
 - A later update for the same part of the page as a large answer waits for this answer. For a list, the marker could name the changed rows.
 - An update with a title, a reset or a new outer structure names no places, so all later messages wait for it. The same applies to each update with `WithInspect`, which is only for development.
