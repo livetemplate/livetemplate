@@ -1,6 +1,6 @@
 # M5d: the connection in the client
 
-After M5d, no click is lost without a sign. The page shows a small message for each one. No page uses the new code of this [step of M5](m5.md#the-eight-steps) yet.
+After M5d, no click is lost without a sign. The page shows a small message for each one. No page uses the new code of this [step of M5](m5.md#the-steps) yet.
 
 These words have one meaning on this page:
 
