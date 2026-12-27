@@ -321,11 +321,12 @@ The owner's rule of 2026-12-25: a decision must be good for every customer of Li
 | core | `run.go` (new), `mount.go`, `connection.go`, `dispatch.go`, `lifecycle.go`, `page.go`, `async.go`, `stream.go`, `topic_runtime.go`, `session_impl.go`, `direct_uploads.go`, `each_cause_test.go` | 1 to 9, 15 |
 | core | `stored_fields.go` (new), `state.go`, `session_stores.go`, `internal/session/registry.go` | 2, 10 to 13, 15, 17, 18 |
 | core | `page_id.go` (new), `internal/send/response.go`, `internal/send/message.go`, `internal/upload/protocol.go` | 7, 8, 12 to 14 |
+| core | `posted.go` (new), `takeover.go` (new), `e2e/inspect/file_form_test.go` (new) | 13 |
 | core | `context.go`, `topic_context.go`, `template.go`, `mount.go` | 12 to 14, 16, 19 |
 | core | `e2e/connmem/` (new, the program that measures the memory), `e2e/routers/` (new, with its own `go.mod`, so core gets no new dependency), `.github/workflows/routers-e2e.yml` (new) | 17 to 19 |
 | core | `inspect/stages.json`, `inspect/lines.go`, `inspect/browser.go`, `inspect/page.htm`, `inspect/exampleapp/data/`, `e2e/inspect/` | 4 |
 | core | `CLAUDE.md`, `docs/design/update-flow-details.md`, `docs/design/CODE_STRUCTURE.md`, `docs/references/`, `docs/specifications/tree-update-specification.md`, `docs/guides/new-contributor-walkthrough.md`, `docs/guides/progressive-complexity.md`, `CONTRIBUTING.md`, `CHANGELOG.md` | all |
-| client | `livetemplate-client.ts`, `dom/observer-manager.ts`, `transport/`, `upload/`, `types.ts`, `state/decode.ts` (from M4a), `state/open-actions.ts` (from M4b) | 2, 5, 7, 8, 12 to 15 |
+| client | `livetemplate-client.ts`, `dom/observer-manager.ts`, `transport/`, `upload/`, `types.ts`, `state/decode.ts` (from M4a), `state/open-actions.ts` (from M4b), `state/socket-sequence.ts` (new), `state/repair.ts` | 2, 5, 7, 8, 12 to 15 |
 | lvt | `components/autocomplete/templates/default.tmpl` and `multi.tmpl`, `e2e/` (a test for this) | 5 |
 | docs | `pubsub.md` and `server-push.md` in `content/recipes/`, `api.md`, `uploads.md`, `error-handling.md`, `controller-pattern.md`, `navigate.md`, `server-actions.md` in `content/reference/`, the five demos without a WebSocket | 5 to 9, 14, 15, 19 |
 
@@ -615,6 +616,8 @@ Criteria:
 
 What the work taught:
 
+- Two attacks on forms with a file found 14 faults, and two trials compared the repairs. The answer over HTTP brings the update again, as in v0.39.12, but only with the changes and at its place on the WebSocket.
+- With client 0.39.8, fewer forms end in the test of the trial with random updates: 48 of 73, and 69 of 79 with core v0.39.12. This is no fault of core. In 33 of the 69, a push ended the form with a false success, because each push had `meta`. With its own answer or that of a click, 14 forms ended in v0.39.12, and 48 to 50 do now.
 - The template must also show the files of an action that came over HTTP. They are not in the upload registry of the WebSocket. So `showPosted` gives them to the template until the user chooses new ones (`TestPostedFileOnThePage`).
 - After a panic with `http.ErrAbortHandler`, the page can be changed in part. So the next update has the full page.
 - An action over HTTP that redirects to a different origin now needs its permission for `X-Lvt-Page`, because `fetch` sends the header again. Before, a target with permission for credentials was sufficient.
