@@ -220,6 +220,8 @@ The owner's rule of 2026-12-25: a decision must be good for every customer of Li
     - The update shows the files of this request. A refused file stays at its field until the next choice, as over the WebSocket
     - The progress goes only to the tab of the request. Without a page, it goes to all tabs of the session, as today. If a queue is full, core drops the message | because: today it goes to all tabs of the session, and a full queue closes a tab
     - This changes decision 5 of [M4b](m4b.md): an action with files has a number, if a WebSocket is open
+    - A flash of an earlier action goes away before the method runs, but not for a second request or a button without a method
+      - because: over HTTP, a flash is for one answer, as the comment of `SetFlash` says. Without this, "Saved" stays beside the error of the next form
     - The files of its form follow [the rule of M5f](m5.md#m5f-files-over-http). If there is no WebSocket, their folder goes at the end of the request. Else it goes with the next posted action of the page, or when the WebSocket closes. While an `Async` or a `Stream` of the action runs, the folder stays
       - because: the page shows only the files of the last posted action. If all folders stay, one visitor can fill the disk
     - With several servers, the request can reach a server without the page. The action then runs on the stored fields. The message for the tab sync also names the page and its changed fields, so the open tab takes exactly these
@@ -559,6 +561,7 @@ Criteria:
 - [x] `TestPostedFileWriteTimeout` (new): with a `WriteTimeout` of 0.3 seconds, a file that waits 0.6 seconds gets its 204. The next request on this connection also works. If the page closes during the wait, the method runs over HTTP, and the limit starts after it (`TestPostedFileWriteTimeoutAfterWait`).
 - [x] `TestPostedContext` (new): the method sees the values of its request, also after the time limit of the request. Its `Async` and the result see those of the WebSocket.
 - [x] `TestPostedFileIsWhole` (new): a limit ends the request in the middle of the body. The method gets the whole file, or it does not run. With and without a `Content-Length`, and for an older client.
+- [x] `TestPostedFlash` (new): the flash of a form with a file goes away with the next one, also with a refused one. A click keeps it, as today.
 - [x] `TestPostedFormReadBefore` (new): middleware reads the form, and then closes the body or takes it away. The action runs.
 - [x] `TestFileAfterLinkWithToken` (new): with an old `lvt-page` in the address of a link, core uses the one of the page, which is the last.
 - [x] `TestFileOnAnotherServer` (new), with two handlers, one store and one broadcaster: the action works, and the HTML shows its result. The open tab knows the value, so a click can empty it. A tab with a different id does not get a field without `sync`.

@@ -1277,3 +1277,45 @@ func (c *fileController) Checked(s fileState, ctx *Context) (fileState, error) {
 	s.Note = "saved"
 	return s, nil
 }
+
+// Flash sets a flash.
+func (c *fileController) Flash(s fileState, ctx *Context) (fileState, error) {
+	ctx.SetFlash("ok", "Saved")
+	return s, nil
+}
+
+// A flash of a form with a file is for the answer to this form.
+func TestPostedFlash(t *testing.T) {
+	const flash = `"Saved"`
+	t.Chdir(t.TempDir())
+	c := newFileController()
+	srv, _, _ := setupTopicServerH(t, c, AsState(&fileState{}), `<p>{{.lvt.Flash "ok"}}</p><p>{{.Count}}</p><p>{{.lvt.Error "note"}}</p>`,
+		WithAuthenticator(headerGroupAuth{}), WithUpload("doc", UploadConfig{MaxFileSize: 100_000}))
+	p := loadPageOf(t, srv, "/", "g1")
+	ws := p.connect(t, "/")
+	n := 0
+	send := func(action string) string {
+		n++
+		body, contentType := fileForm(action, "a.txt", 5)
+		req, _ := http.NewRequest(http.MethodPost, srv.URL+"/", bytes.NewReader(body))
+		req.Header = http.Header{"X-Group": {"g1"}, "Accept": {"application/json"}, "Content-Type": {contentType}, pageHeader: {p.token}, numberHeader: {fmt.Sprint(n)}, dialogHeader: {"1"}}
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = res.Body.Close()
+		tree, _ := json.Marshal(ws.update(t)["tree"])
+		return string(tree)
+	}
+	for _, next := range []string{"save", "refused"} {
+		wantIn(t, "the form with the flash", send("flash"), flash)
+		if tree := send("noSuchMethod"); tree != "{}" { // of a button that only closes its dialog
+			t.Errorf("a button without a method changes the page: %s", tree)
+		}
+		ws.send(t, "inc", nil) // a click keeps a flash until ClearFlash
+		if tree := asText(ws.update(t)); strings.Contains(tree, `"0":`) {
+			t.Errorf("a click changes the flash: %s", tree)
+		}
+		wantIn(t, "the form "+next, send(next), `"0":""`)
+	}
+}

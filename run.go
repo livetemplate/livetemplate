@@ -166,6 +166,9 @@ func (p *livePage) run(t *turn) (res outcome) {
 		t.tr = nil // the page stays as it is, so there is no update to record
 		return outcome{err: errNoAction, reply: &ResponseMetadata{Success: true, Action: t.msg.Action, NoMethod: true}}
 	}
+	if p.w != nil && p.conn != nil {
+		p.clearAllFlash() // of an earlier action, because a flash of an action over HTTP is for one answer
+	}
 	if does.clears == clearsAll {
 		p.clearErrors()
 	}
