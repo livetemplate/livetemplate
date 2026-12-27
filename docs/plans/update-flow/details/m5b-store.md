@@ -6,7 +6,7 @@ The owner approved the interface and `ctx.EndSession()` on 2026-12-26. This page
 
 ## State
 
-Done: the design, its trials, the corrections after an attack on it, and steps 1 to 5. The page name has the prefix, the store has one record for each page, v0.39.12 works beside it, and a form with a file needs one read. The SQL example of step 9 is done too. Steps 6 and 7 are also done: `ctx.EndSession()`, the message to other servers, and code 4001 in core. Step 8 is done in the client, with its tests in Chrome. Next: the end of step 9, and the last runs.
+Done: the design, its trials, the corrections after an attack on it, and steps 1 to 5. The page name has the prefix, the store has one record for each page, v0.39.12 works beside it, and a form with a file needs one read. The SQL example of step 9 is done too. Steps 6 and 7 are also done: `ctx.EndSession()`, the message to other servers, and code 4001 in core. Step 8 is done in the client, with its tests in Chrome. Step 9 is done too: the docs and both changelogs. Open: the last box below, which M5b measures again at its end.
 
 ## Decisions
 
@@ -113,7 +113,7 @@ Done: the design, its trials, the corrections after an attack on it, and steps 1
     - Two handlers of one process can have a broadcaster each. So the message has the name of the process that sent it, and this process ignores it | because: it otherwise closes the page of the action (tested)
     - If the store gives no answer for the mark, the tab closes | because: a new load costs less than old private data on the screen
     - The list of handlers uses weak pointers. Core also removes what each of them has in memory for this session: what it knows of the records, and messages that wait. The last page over HTTP stays, because the next answer only has the changes to it, and a new load drops it
-    - v0.39.12 ignores the message (tested). Without a broadcaster, a tab there stays open until its next save. The mark refuses this save if the tab knew a record
+    - v0.39.12 ignores the message (tested with real processes). Without a broadcaster, a tab there stays open until its next save. The mark refuses this save if the tab knew a record
 22. In `Mount` and `OnConnect`, the method removes the fields and closes no tab.
     - alternative: close them | because: two tabs whose `Mount` calls it then make each other load again without end
 23. After the action ended, for example in a goroutine, the method returns an error. It also does this in `OnUpload` and in the guard of an upload, because the action comes after them and has no answer yet. In a unit test without a handler, it returns nil.
@@ -242,7 +242,7 @@ These tests are new, except those marked "today".
 - [x] `TestEndMark_Clocks`: the model with clocks that differ by 30 seconds, a second sign-out, a tab sync, and a store that goes back. No old field comes back. The only losses are those in Known gaps
 - [x] `TestEndMark_ValueOfV03912`: a page takes over a value of v0.39.12, then a sign-out, then a click in an old tab. No old field is in the store
 - [x] `TestSave_ManyUsersOfOneGroup` (today) passes with all stores: 100 saves need at most 4 calls
-- [x] `TestSave_ManyNewTabs`: 10 tabs that open a new page at the same moment save without an error, with at most 6 calls
+- [x] `TestSave_ManyNewTabs`: 10 tabs that open a new page at the same moment save without an error, with at most 7 calls
 - [x] `TestSave_StoreThatHidesARecord`: a save ends after 5 tries that find the same version, and the log says what is wrong with the store
 - [x] `TestStoredFields_LostSession`, `_OtherAddress`, `_TabsAfterRestart`, `_TwoHandlers` (today) pass without a change to what they expect
 - [x] `TestStoredFields_Calls`: the numbers of the table above, for Redis and a store of an app
@@ -260,6 +260,7 @@ These tests are new, except those marked "today".
 - [x] `TestEndSession_NextClick`: after the end, the next click on the same page is stored, without an old field
 - [x] `TestEndSession_BrowserLeaves`: the records are gone, also if the browser leaves during the call
 - [x] `TestEndSession_OtherHandler`, `_OtherServer`, `_WithoutBroadcaster`, `_SaveOnItsWay`, `_Mount`, `_LateCall`
+- [x] `TestEndSession_CookieLogin`: the example of the docs with two devices. The other device stays signed in and starts fresh
 - [x] `TestEndSession_AnswerFirst`, `_StoreFails`, `_StopsWork`, `_ResultWaits`, `_WaitingMessage`, `_RememberedRecord`, `_NoAnswerForMark`, `_InOnUpload`, `_MessageComesBack`, `_ReservedName`
 - [x] `TestEndSession_Browser` (chromedp): the second tab loads again and shows no old text. A page from a form post does not send it again. An embed connects again
 - [x] `TestEndSession_OldClient` (chromedp, client 0.39.8): the second tab shows the fresh state after at most 20 seconds, or at its next click

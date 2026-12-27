@@ -142,7 +142,7 @@ It does four things:
 
 **The login.** `EndSession` does not remove a login cookie. Do this in the same action, before or after it. A cookie needs an action over HTTP, see [Sign in and sign out](authentication.md#sign-in-and-sign-out).
 
-**Who shares a session.** Without a login, a session is one browser. `CookieAuthenticator` puts all devices of a user into one session, so the call ends it on all of them.
+**Who shares a session.** Without a login, a session is one browser. `CookieAuthenticator` puts all devices of a user into one session, so the pages of all of them start fresh. The other devices stay signed in, because each has its own cookie.
 
 **Errors.** If the `SessionStore` fails, the method returns an error, and the session is not over. No tab closes. The user sees "The session did not end. Please try again.", and the log has the cause. If your action fails after a call that worked, the session is still over.
 

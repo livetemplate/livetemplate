@@ -5,7 +5,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
+	"net/http/cookiejar"
 	"net/http/httptest"
 	"net/url"
 	"strings"
@@ -513,7 +515,6 @@ func TestEndSession_OtherHandler(t *testing.T) {
 			_, own := a.open(t, "/")
 			_, other := b.open(t, "/")
 			other.do(t, "set", "note", "PRIVATE")
-			b.h.httpPages.Store(jar.groupOf(b.h), &httpPage{page: b.h.config.Template.NewPage()})
 			own.do(t, "signOut", "", nil)
 			if !c.reaches {
 				other.wantOpen(t, "a different app")
@@ -540,12 +541,86 @@ func (u *sameUser) serve(t *testing.T, h http.Handler) *httptest.Server {
 	return srv
 }
 
-func (u *sameUser) groupOf(h *liveHandler) string {
-	r := httptest.NewRequest(http.MethodGet, "/", nil)
-	r.Header.Set("Cookie", u.cookie)
-	r.Header.Set("X-Group", u.group)
-	_, group, _ := h.identify(httptest.NewRecorder(), r)
-	return group
+// loginController is the example in docs/references/authentication.md.
+type loginController struct{ auth *CookieAuthenticator }
+
+type loginState struct {
+	User string
+	Note string `lvt:"persist"`
+}
+
+func (loginController) Mount(s loginState, ctx *Context) (loginState, error) {
+	s.User = ctx.UserID()
+	return s, nil
+}
+
+func (loginController) Set(s loginState, ctx *Context) (loginState, error) {
+	s.Note = ctx.GetString("note")
+	return s, nil
+}
+
+func (c loginController) Login(s loginState, ctx *Context) (loginState, error) {
+	if err := c.auth.SignIn(ctx, ctx.GetString("name")); err != nil {
+		return s, err
+	}
+	return s, ctx.Redirect("/", http.StatusSeeOther)
+}
+
+func (c loginController) Logout(s loginState, ctx *Context) (loginState, error) {
+	if err := ctx.EndSession(); err != nil {
+		return s, err
+	}
+	if err := c.auth.SignOut(ctx); err != nil {
+		return s, err
+	}
+	return loginState{}, ctx.Redirect("/", http.StatusSeeOther)
+}
+
+// The user signs out on one of two devices. The other one stays signed in and starts fresh.
+func TestEndSession_CookieLogin(t *testing.T) {
+	auth := NewCookieAuthenticator("login", func(_ context.Context, token string) (string, error) { return token, nil })
+	srv, _, _ := setupTopicServerH(t, loginController{auth}, AsState(&loginState{}), `<p>user-{{.User}} note-{{.Note}}</p>`, WithAuthenticator(auth))
+	device := func() (post func(form url.Values) string, open func() *tab) {
+		jar, err := cookiejar.New(nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		browser := &http.Client{Jar: jar}
+		address, _ := url.Parse(srv.URL)
+		post = func(form url.Values) string {
+			t.Helper()
+			req, _ := http.NewRequest(http.MethodPost, srv.URL, strings.NewReader(form.Encode()))
+			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			req.Header.Set("Accept", "text/html")
+			res, err := browser.Do(req) // follows the redirect, as a browser does
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = res.Body.Close() }()
+			page, _ := io.ReadAll(res.Body)
+			return string(page)
+		}
+		return post, func() *tab {
+			t.Helper()
+			header := http.Header{}
+			for _, c := range jar.Cookies(address) {
+				header.Add("Cookie", c.String())
+			}
+			return dialTab(t, "ws"+strings.TrimPrefix(srv.URL, "http")+"/", header)
+		}
+	}
+	post, _ := device()
+	postThere, openThere := device()
+	wantIn(t, "device 1", post(url.Values{"lvt-action": {"login"}, "name": {"alice"}}), "user-alice")
+	wantIn(t, "device 2", postThere(url.Values{"lvt-action": {"login"}, "name": {"alice"}}), "user-alice")
+	there := openThere()
+	there.do(t, "set", "note", "PRIVATE")
+	wantIn(t, "before", post(url.Values{"lvt-action": {"set"}, "note": {"PRIVATE"}}), "user-alice note-PRIVATE")
+
+	wantIn(t, "after the sign-out", post(url.Values{"lvt-action": {"logout"}}), "user- note-<")
+	there.wantClosed(t, "the tab on device 2")
+	wantIn(t, "device 2 loads again", asText(openThere().first), `"0":"alice","1":""`)
+	wantIn(t, "alice comes back", post(url.Values{"lvt-action": {"login"}, "name": {"alice"}}), "user-alice note-<")
 }
 
 // Two apps in one process or with one Redis for messages can both have a user alice. The

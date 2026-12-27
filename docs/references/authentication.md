@@ -174,7 +174,7 @@ func (c *AuthController) Logout(state AuthState, ctx *livetemplate.Context) (Aut
 }
 ```
 
-`SignOut` removes only the cookie. `ctx.EndSession()` removes the `lvt:"persist"` fields of all paths, on all devices of the user, and the other open tabs load again. If a user must stay signed in on other devices, do not call it: with `CookieAuthenticator`, the next person at this browser has a different session, and sees no field of the user. See [The end of a session](session.md#the-end-of-a-session).
+`SignOut` removes only the cookie. `ctx.EndSession()` removes the `lvt:"persist"` fields of all paths, and the other open tabs of the user load again, also on other devices. A different device stays signed in, because it has its own cookie, but its pages start fresh. If you do not want this, leave out `ctx.EndSession()`. The next person at this browser then still has a different session, but the other open tabs show the pages of the user until they connect again. See [The end of a session](session.md#the-end-of-a-session).
 
 A WebSocket message has no HTTP response to carry a cookie, so the forms for these actions post over HTTP. `lvt-form:no-intercept` makes a form do that:
 

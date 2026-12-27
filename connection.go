@@ -410,15 +410,15 @@ func (s *socket) mount() (*Context, bool) {
 	lifecycleCtx = lifecycleCtx.WithFlashSetter(s.connSt)
 	lifecycleCtx = lifecycleCtx.WithSession(newLocalSession(s.h, s.groupID))
 	lifecycleCtx = lifecycleCtx.WithConnectKind(s.connSt.connectKind)
-	end := lifecycleCtx.shared.canEnd(s.h, s.groupID, s.connection, endsInMount)
-	defer end.stop()
+	end := lifecycleCtx.shared.canEnd(s.h, endsInMount)
+	defer end.take(true)
 
 	// Call Mount on every WebSocket connect (new session AND reconnect).
 	// Mount() refreshes state from the database, ensuring actions always
 	// work with fresh data. Keep Mount cheap — it runs on every connect.
 	before := s.connSt.state
 	newState, err := callMount(s.h.config.Controller, before, lifecycleCtx)
-	s.h.startOver(s.connSt, before, end.take())
+	s.h.startOver(s.connSt, before, end.take(false))
 	if err != nil {
 		// Non-TopicForbidden Mount error: genuine server fault → log and close
 		// (close unregisters the connection, which closes the WS).
@@ -450,7 +450,7 @@ func (s *socket) mount() (*Context, bool) {
 	pubs, asyncs, streams := len(lifecycleCtx.topicPubs), len(lifecycleCtx.pendingAsync), len(lifecycleCtx.pendingStreams)
 	before = s.connSt.state
 	newState, err = callOnConnect(s.h.config.Controller, before, lifecycleCtx)
-	s.h.startOver(s.connSt, before, end.take())
+	s.h.startOver(s.connSt, before, end.take(false))
 	if err != nil {
 		logFailed(slog.LevelWarn, "OnConnect failed", err)
 		// The page goes on without OnConnect, and with nothing that it asked for.

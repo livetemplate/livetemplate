@@ -41,7 +41,7 @@ func (c *Context) EndSession() error {
 	if c.shared == nil {
 		return nil // a unit test without a handler
 	}
-	return c.shared.end.run(c.Context)
+	return c.shared.end.run(c.Context, c.groupID)
 }
 
 // endPlace says which code of the app has a Context.
@@ -55,20 +55,17 @@ const (
 )
 
 // sessionEnd is what EndSession needs, and what it did.
-type sessionEnd struct {
-	h       *liveHandler
-	groupID string
-	own     *session.Connection // of the page of the method, or nil
-	where   endPlace
-
+type sessionEnd struct { // small, because each action has one
+	h     *liveHandler
 	mu    sync.Mutex // an app can call EndSession in a goroutine
-	late  bool       // the method ended
 	mark  int64      // the version of the mark that EndSession wrote last
-	taken bool       // take gave the mark already
+	where endPlace
+	late  bool // the method ended
+	taken bool // take gave the mark already
 }
 
-func (s *contextShared) canEnd(h *liveHandler, groupID string, own *session.Connection, where endPlace) *sessionEnd {
-	s.end.h, s.end.groupID, s.end.own, s.end.where = h, groupID, own, where
+func (s *contextShared) canEnd(h *liveHandler, where endPlace) *sessionEnd {
+	s.end.h, s.end.where = h, where
 	return &s.end
 }
 
@@ -87,7 +84,7 @@ type endError struct{ cause error }
 func (endError) Error() string   { return "The session did not end. Please try again." }
 func (e endError) Unwrap() error { return e.cause }
 
-func (e *sessionEnd) run(ctx context.Context) error {
+func (e *sessionEnd) run(ctx context.Context, groupID string) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	switch {
@@ -101,13 +98,13 @@ func (e *sessionEnd) run(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), maxEndTime)
 	defer cancel()
 	for _, h := range e.h.process.all() {
-		if h != e.h && h.sharesLogin(e.h, e.groupID) {
-			if _, err := h.endInStore(ctx, e.groupID); err != nil {
+		if h != e.h && h.sharesLogin(e.h, groupID) {
+			if _, err := h.endInStore(ctx, groupID); err != nil {
 				return endError{err}
 			}
 		}
 	}
-	mark, err := e.h.endInStore(ctx, e.groupID)
+	mark, err := e.h.endInStore(ctx, groupID)
 	if err != nil {
 		return endError{err}
 	}
@@ -130,23 +127,15 @@ func (h *liveHandler) endInStore(ctx context.Context, groupID string) (mark int6
 	return mark, nil
 }
 
-// stop is called when the method ended.
-func (e *sessionEnd) stop() {
-	if e == nil {
-		return
-	}
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	e.late = true
-}
-
 // take gives the mark one time, if EndSession worked since the last take. Else it gives 0.
-func (e *sessionEnd) take() int64 {
+// After the last one, the method ended.
+func (e *sessionEnd) take(last bool) int64 {
 	if e == nil {
 		return 0
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	e.late = last
 	if e.taken {
 		return 0
 	}
@@ -198,24 +187,18 @@ const sessionEnded = "session ended"
 // closeTabs closes the other tabs, if the method called EndSession. It comes after the
 // answer to the action, because the answer can have the cookie of a sign-out: a tab that loads
 // before the browser has it is still signed in.
-func (t *turn) closeTabs() {
-	e := t.end
-	if e == nil || e.where != endsInAction {
+func (h *liveHandler) closeTabs(t *turn, groupID string, own *session.Connection) {
+	if t.end == nil || t.end.mark == 0 || t.end.where != endsInAction { // nobody writes to it after the method
 		return
 	}
-	e.mu.Lock()
-	mark := e.mark
-	e.mu.Unlock()
-	if mark == 0 {
-		return
-	}
-	e.h.closeSession(e.groupID, e.own)
-	go e.h.process.closeEnded(e.groupID, mark, e.h) // it can need the store, and the page of the action works on
-	if gab, ok := e.h.config.PubSubBroadcaster.(pubsub.GroupActionBroadcaster); ok {
+	mark := t.end.mark
+	h.closeSession(groupID, own)
+	go h.process.closeEnded(groupID, mark, h) // it can need the store, and the page of the action works on
+	if gab, ok := h.config.PubSubBroadcaster.(pubsub.GroupActionBroadcaster); ok {
 		err := called(pubSubCall, func() error {
-			return gab.PublishGroupAction(e.groupID, actionEndSession, map[string]interface{}{endMarkKey: strconv.FormatInt(mark, 16), endFromKey: e.h.process.name})
+			return gab.PublishGroupAction(groupID, actionEndSession, map[string]interface{}{endMarkKey: strconv.FormatInt(mark, 16), endFromKey: h.process.name})
 		})
-		logFailed(slog.LevelWarn, "Failed to tell the other servers that a session ended", err, slog.String("group_id", e.groupID))
+		logFailed(slog.LevelWarn, "Failed to tell the other servers that a session ended", err, slog.String("group_id", groupID))
 	}
 }
 

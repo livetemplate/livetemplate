@@ -916,10 +916,9 @@ func (q *pageRequest) open() bool {
 	}
 
 	if isNewSession || !isAssetRequest {
-		end := lifecycleCtx.shared.canEnd(h, groupID, nil, endsInMount)
+		end := lifecycleCtx.shared.canEnd(h, endsInMount)
 		newState, err := callMount(h.config.Controller, typedState, lifecycleCtx)
-		end.stop()
-		h.startOver(connSt, typedState, end.take())
+		h.startOver(connSt, typedState, end.take(true))
 		if err != nil {
 			notFound := isPageLoad && errors.Is(err, ErrNotFound)
 			if !notFound {
@@ -1188,7 +1187,7 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request, token p
 	if streamingRequest {
 		defer folder.endOfRequest()
 		streamCtx := NewContext(r.Context(), "", nil).withConnectRequest(connectReq)
-		streamCtx.shared.canEnd(h, groupID, nil, endsNowhere)
+		streamCtx.shared.canEnd(h, endsNowhere)
 		streamCtx = streamCtx.WithUserID(userID)
 		streamCtx = streamCtx.WithGroupID(groupID)
 		streamCtx = streamCtx.WithTopicSubscriber(h.topicSubscriberFor(nil, r))
@@ -1355,7 +1354,7 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request, token p
 				uploads: uploadRegistry, folder: folder, ended: make(chan struct{}),
 			}
 			if p.run(conn) {
-				defer p.turn.closeTabs()
+				defer h.closeTabs(p.turn, groupID, conn)
 				p.answer()
 				return
 			}
@@ -1411,7 +1410,7 @@ func fileErrors(refused error, ended []FieldError) map[string]string {
 // answerAction runs the action of an HTTP request, and answers with the changes. A
 // browser without JavaScript gets a page.
 func (h *liveHandler) answerAction(p *livePage, t *turn) {
-	defer t.closeTabs()
+	defer h.closeTabs(t, p.groupID, p.conn)
 	res := p.run(t)
 	var refused *actionRefusedError
 	isRefused := errors.As(res.err, &refused)
@@ -2306,7 +2305,7 @@ func (h *liveHandler) guardUpload(w http.ResponseWriter, r, connectReq *http.Req
 		return nil, false
 	}
 	ctx := NewContext(r.Context(), action, data).withConnectRequest(connectReq)
-	ctx.shared.canEnd(h, groupID, nil, endsNowhere)
+	ctx.shared.canEnd(h, endsNowhere)
 	ctx = h.withHTTP(ctx.WithUserID(userID).WithGroupID(groupID), w, r)
 	return h.guardAction(ctx), ctx.didRedirect()
 }
@@ -2933,7 +2932,7 @@ func (h *liveHandler) handleUploadStart(ctx context.Context, rawData []byte, sta
 	// An upload starts staging files, so it passes the action guard first.
 	if h.actionGuard != nil {
 		guardCtx := NewContext(context.Background(), "upload_start", nil).withConnectRequest(connection.Request)
-		guardCtx.shared.canEnd(h, state.groupID, nil, endsNowhere)
+		guardCtx.shared.canEnd(h, endsNowhere)
 		guardCtx = guardCtx.WithUserID(connection.UserID).WithGroupID(connection.GroupID)
 		if err := h.guardAction(guardCtx); err != nil {
 			h.refuseUploadStart("m5", rawData, err.Error(), state, uploadRegistry, connection)

@@ -98,10 +98,14 @@ type tab struct {
 
 func openTab(t *testing.T, srv *httptest.Server, path, group string) *tab {
 	t.Helper()
-	wsURL := "ws" + strings.TrimPrefix(srv.URL, "http") + path
-	ws, _, err := websocket.DefaultDialer.Dial(wsURL, http.Header{"X-Group": {group}})
+	return dialTab(t, "ws"+strings.TrimPrefix(srv.URL, "http")+path, http.Header{"X-Group": {group}})
+}
+
+func dialTab(t *testing.T, address string, header http.Header) *tab {
+	t.Helper()
+	ws, _, err := websocket.DefaultDialer.Dial(address, header)
 	if err != nil {
-		t.Fatalf("dial %s: %v", path, err)
+		t.Fatalf("dial %s: %v", address, err)
 	}
 	t.Cleanup(func() { _ = ws.Close() })
 	tb := &tab{ws: ws, updates: make(chan map[string]interface{}, 16), closed: make(chan int, 1)}

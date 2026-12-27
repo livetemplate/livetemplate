@@ -201,8 +201,7 @@ func (p *livePage) runMethod(t *turn, res *outcome) {
 
 	before := p.state
 	ctx, next, err := p.call(t)
-	t.end.stop()
-	over := t.end.take()
+	over := t.end.take(true)
 	p.startOver(before, over)
 	if errors.Is(err, errStreamSuperseded) {
 		res.silent = true
@@ -294,7 +293,7 @@ func (p *livePage) context(t *turn) (*Context, *localSession) {
 	if does.mounts {
 		where = endsInMount
 	}
-	t.end = c.shared.canEnd(p.h, p.groupID, p.conn, where)
+	t.end = c.shared.canEnd(p.h, where)
 	return c, own
 }
 
@@ -464,7 +463,7 @@ func (p *livePage) start(t *turn, res *outcome) {
 // connection must end, because the reply cannot go out. If the browser is gone, it returns
 // true: the clicks that core already has still run, and the reader then ends the loop.
 func (p *livePage) turn(t *turn) bool {
-	defer t.closeTabs()
+	defer p.h.closeTabs(t, p.groupID, p.conn)
 	does := t.rules()
 	if !does.reply {
 		t.tr = newTrace(p.h.config.Template, "websocket", "Push")

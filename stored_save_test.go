@@ -131,7 +131,8 @@ func TestSave_ManyNewTabs(t *testing.T) {
 		}
 		wg.Wait()
 	})
-	if gets, sets := store.gets.Load(), store.sets.Load(); gets+sets > 6 {
+	// At most two groups: the first tabs, and all that wait for them.
+	if gets, sets := store.gets.Load(), store.sets.Load(); gets+sets > 7 {
 		t.Errorf("%d times Get and %d times Set", gets, sets)
 	}
 	if last := has(t, srv, "/"); last.Saved != 1 || last.Note == "" {

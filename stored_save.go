@@ -294,19 +294,19 @@ type pageSave struct {
 	store         coreStore
 	session, page string
 	saves         []*fieldSave
-	known         int64                     // the newest version that a tab knows
-	now           storedRecord              // what the store has, or had after the last save of this server
-	looked        bool                      // now is set
-	read          bool                      // now comes from the store
-	ended         func() (time.Time, error) // see coreStore.ended, one call for each look
-	err           error                     // of ended
+	known         int64        // the newest version that a tab knows
+	now           storedRecord // what the store has, or had after the last save of this server
+	looked        bool         // now is set
+	read          bool         // now comes from the store
+	asked         bool         // over is set
+	over          time.Time    // the last sign-out, see coreStore.ended
+	err           error        // of that call
 }
 
 // savePage puts the changed fields of each save into the record of the page.
 func (h *liveHandler) savePage(ctx context.Context, groupID string, saves []*fieldSave) {
 	store := coreStore{h.config.SessionStore}
 	p := &pageSave{ctx: ctx, store: store, session: store.session(groupID), page: saves[0].known.id, saves: saves}
-	p.askAgain()
 	key := [2]string{groupID, p.page}
 	err := p.write(h.freshFor(), h.shared.get(key))
 	savesOf(groupID).Add(1)
@@ -417,12 +417,16 @@ func (p *pageSave) look() error {
 
 func (p *pageSave) found(now storedRecord) {
 	p.now, p.looked = now, true
-	p.askAgain()
+	p.asked = false
 }
 
-// askAgain drops the answer of ended, because a sign-out can come at any time.
-func (p *pageSave) askAgain() {
-	p.ended = sync.OnceValues(func() (time.Time, error) { return p.store.ended(p.ctx, p.session) })
+// ended gives the time of the last sign-out, with one call to the store for each look.
+func (p *pageSave) ended() (time.Time, error) {
+	if !p.asked {
+		p.over, p.err = p.store.ended(p.ctx, p.session)
+		p.asked = true
+	}
+	return p.over, p.err
 }
 
 // end is called after the store took the record. Each tab then knows it.
