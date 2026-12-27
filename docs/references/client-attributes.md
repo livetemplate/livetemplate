@@ -862,12 +862,19 @@ An update takes back what a script changed on the page. For example, a button th
 A row can stay as the script left it. This is so if all of these are true:
 
 - The list is directly in the template of the page, and not in an `{{if}}` or in another list.
-- The rows have a key and no list in them.
+- The rows have a `data-key`, and no `id` with a different value before it.
+- No list is in a row, and no text is between the rows.
 - The update changes only rows of lists, and not this row.
 
 So a row that the browser translated stays when a new row comes. Do not build on it: the next update of something else brings the text of the server back. To keep a change, use one of the attributes of the next section.
 
-A custom element that the template leaves empty keeps what it drew inside itself.
+A custom element that the template leaves empty keeps what it drew inside itself. If the template had a content for it and has none now, the element gets empty.
+
+A row that a script takes out of the page and puts back shows the content of the server at the next update.
+
+### Rows Without a Key
+
+Give the rows a `data-key` if they have fields. Without a key, the client finds a row again by its content and its place. If one blank line gets a text, the text of the user in the other lines stays. But if equal rows come or go, nobody can know which of them it was.
 
 ### Manual Preservation with `lvt-ignore`
 
