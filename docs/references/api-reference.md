@@ -513,6 +513,8 @@ the page load of a browser does not start it. Who does not get a result later wa
 - If many `Remount`s come during the work, the first one starts new work, and this work runs to its
   end. Of the others, only the newest starts work after it. So the page also gets results if
   `Remount`s come faster than the work ends.
+  Such a result can come after a newer `Mount`. If the user can lose the right to the data, let
+  `Mount` return the error, because this ends the work. Or check the right in `apply` too.
 - If `Mount` returns an error or does not call `Async`, its older work ends, and no result comes.
 
 **To load the data only one time,** set the month in `apply`, together with its data. A guard with

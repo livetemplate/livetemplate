@@ -6,6 +6,7 @@ import (
 	"errors"
 	"html"
 	"log/slog"
+	"maps"
 	"net/http"
 	"regexp"
 
@@ -163,7 +164,9 @@ func (q *pageRequest) waitForWork(asked context.Context) bool {
 				slog.Any("error", err))
 		}
 		q.failed = errors.Join(q.failed, err)
-		connSt.setErrors(errorsOnPage(err))
+		errs := errorsOnPage(err)
+		maps.Copy(errs, connSt.getMessages()) // the error of the action counts
+		connSt.setErrors(errs)
 	}
 	h.saveFields(storeCtx, connSt, nil)
 	after, err := store.mark(storeCtx, store.session(q.groupID))

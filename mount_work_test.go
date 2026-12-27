@@ -84,6 +84,10 @@ func (c *reportController) Fail(s reportState, _ *Context) (reportState, error) 
 	return s, NewFieldError("note", errors.New("too short"))
 }
 
+func (c *reportController) Break(s reportState, _ *Context) (reportState, error) {
+	return s, errors.New("not saved")
+}
+
 func (c *reportController) Count(s reportState, ctx *Context) (reportState, error) {
 	Async(ctx, func(context.Context) (string, error) { return "counted", nil }, func(s reportState, text string, err error) (reportState, error) {
 		s.Note = text
@@ -756,6 +760,18 @@ func TestAsyncInMountOverHTTP(t *testing.T) {
 				}
 			})
 		}
+	})
+
+	t.Run("the work and the action have an error", func(t *testing.T) {
+		c := &reportController{work: func(context.Context, int, string) (string, error) { return "", errors.New("no report") }}
+		srv, _ := newSlowServer(t, c)
+		p := &browserPage{srv: srv, group: "g1"}
+		_, body := form(p, "/", "fail")
+		wantIn(t, "the page of the form", body, "too short", "no report")
+		wantIn(t, "the answer", p.post(t, "/", "fail", "x", "y"), "too short", "no report", `"success":false`)
+		wantIn(t, "the answer", p.post(t, "/", "say", "x", "y"), "said with", `"success":true`)
+		_, body = form(p, "/", "break")
+		wantIn(t, "the page of a form that has an error for the full page", body, "not saved")
 	})
 
 	t.Run("stored fields", func(t *testing.T) {
