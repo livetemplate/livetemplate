@@ -103,6 +103,8 @@ The trial patches are in the owner's cache folder `livetemplate-m4b`, outside th
       - The client marks the message of an automatic action with `auto`. Core then answers with `read`, the names of the fields whose value the app read. For such a field, a later change of a different person shows, but only when the user is not in the field and no save of it is open
         - because: an app that corrects a text to the value from before sends nothing back. The field then never showed a change of a different person again
         - alternative: count each answer without an error | because: an app can have `Change()` for one field only. Then a text of a different field goes away
+        - A value counts as one of a different person only if the user did not send it. Otherwise an app that stores a field only at the submit gets the text of an earlier submit back in the field
+        - The text also stays if a later save was refused or got lost with the connection, or if the app then read a different text. Then nobody knows what the server has
         - An older core sends no `read`. The text then stays until a submit or `ctx.ResetField`
       - The client keeps at most 8 saves without a proof, because each one has the full text of the field
     - A lost action writes nothing. A lost save with a different text, after the last accepted one, counts as possibly stored. Then the text of the user counts as not accepted
@@ -198,6 +200,7 @@ The trial patches are in the owner's cache folder `livetemplate-m4b`, outside th
     - alternative: check the place of each row in each update | because: this reads 10,000 rows for one change
     - Before the first update of a page, the client has noted no rows. Then the key says which element a row is, if each key is there one time. With keys that come twice, or without keys, the client writes all rows and compares them
     - With more than 50 moves in one update, the observer stops, because it adds 100 ms to a sort of 10,000 rows. The next update then checks the places
+    - A new element comes after those that go at the same place, and these go at the end of the update. If one of them had the focus, Tab then leads to the new element, as in the released client
 32. The row path goes: `state/range-dom-applier.ts`, `state/frame-morph.ts`, `state/row-space.ts` and `utils/repeated-keys.ts`. It did not wait for Phase B. The content of an open popover now changes at once, and the popover stays open.
     - alternative: keep it for lists with a key | because: the client then has two ways to do the same work
     - Its helpers go too: `changeRows`, `planMorph`, the placeholders in `UpdateResult`, and `html`, `rowIds` and `noteRowIds` in `state/tree-renderer.ts`. The rules `z4` to `z6` are gone
