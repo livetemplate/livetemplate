@@ -47,8 +47,8 @@ func (t pageToken) String() string {
 }
 
 // parsePageToken returns an empty token for a text that core did not make for this handler.
-func parsePageToken(text, handler string) pageToken {
-	if len(text) < pageIDSize || !isBase64URL(text[:pageIDSize]) || text[:handlerIDSize] != hashName(handler, handlerIDSize) {
+func parsePageToken(text, handler, prefix string) pageToken {
+	if len(text) < pageIDSize || !isBase64URL(text[:pageIDSize]) || !sameHandler(text, pageID(handler, prefix, "/")) {
 		return pageToken{}
 	}
 	t := pageToken{name: strings.Clone(text[:pageIDSize])} // the text can be a part of a long address
@@ -113,7 +113,7 @@ func (h *liveHandler) takePageToken(r *http.Request) (_ *http.Request, token pag
 		address.RawQuery = query
 		r.URL = &address
 	}
-	return r, parsePageToken(text, h.config.Template.name), number
+	return r, parsePageToken(text, h.config.Template.name, mountPrefix(r)), number
 }
 
 // cutParam takes a parameter out of a query and returns its last value, because the client
@@ -146,7 +146,21 @@ func (h *liveHandler) pageName(r *http.Request, token pageToken) string {
 	if token.name != "" {
 		return token.name
 	}
-	return pageID(h.config.Template.name, r.URL.Path)
+	return pageID(h.config.Template.name, mountPrefix(r), r.URL.Path)
+}
+
+// mountPrefix is what http.StripPrefix took off the path of a request, or "".
+func mountPrefix(r *http.Request) string {
+	sent, _, _ := strings.Cut(r.RequestURI, "?")
+	if sent == r.URL.Path || !strings.HasPrefix(sent, "/") {
+		return ""
+	}
+	sent, err := url.PathUnescape(sent)
+	prefix, ok := strings.CutSuffix(sent, r.URL.Path)
+	if err != nil || !ok {
+		return ""
+	}
+	return prefix
 }
 
 // referringPage returns the name of the page with the form that made this request, or "".
@@ -157,17 +171,10 @@ func (h *liveHandler) referringPage(r *http.Request) string {
 	if err != nil || from.Host == "" || !strings.EqualFold(from.Host, r.Host) {
 		return ""
 	}
-	sent, _, _ := strings.Cut(r.RequestURI, "?")
-	if sent, err = url.PathUnescape(sent); err != nil {
-		return ""
-	}
-	prefix, ok := strings.CutSuffix(sent, r.URL.Path)
-	if !ok {
-		return ""
-	}
+	prefix := mountPrefix(r)
 	path, ok := strings.CutPrefix(from.Path, prefix)
 	if !ok {
 		return ""
 	}
-	return pageID(h.config.Template.name, path)
+	return pageID(h.config.Template.name, prefix, path)
 }

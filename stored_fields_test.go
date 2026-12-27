@@ -681,7 +681,7 @@ func TestStoredValueForm(t *testing.T) {
 	v.none = true
 	want := map[string]string{}
 	for i := range 12 {
-		page := storedPage{id: pageID("h", fmt.Sprint("/", i%7)), stamp: newStamp(0), loaded: i%2 == 0, fields: fields[i%4]}
+		page := storedPage{id: pageID("h", "", fmt.Sprint("/", i%7)), stamp: newStamp(0), loaded: i%2 == 0, fields: fields[i%4]}
 		v.put(page, time.Now())
 		want[page.id] = fmt.Sprintf("%v %x %s", page.loaded, page.stamp, page.fields)
 		data := v.bytes()
@@ -723,8 +723,8 @@ func TestStoredValueForm(t *testing.T) {
 
 func FuzzStoredValue(f *testing.F) {
 	v := storedValue{none: true}
-	v.put(storedPage{id: pageID("h", "/a"), fields: []byte(`{"a":1}`)}, time.Now())
-	v.put(storedPage{id: pageID("h", "/b"), fields: []byte(`{"b":{}}`)}, time.Now())
+	v.put(storedPage{id: pageID("h", "", "/a"), fields: []byte(`{"a":1}`)}, time.Now())
+	v.put(storedPage{id: pageID("h", "", "/b"), fields: []byte(`{"b":{}}`)}, time.Now())
 	f.Add(v.bytes())
 	f.Add([]byte(`{"a":null}`))
 	f.Fuzz(func(t *testing.T, data []byte) {
@@ -732,7 +732,7 @@ func FuzzStoredValue(f *testing.F) {
 		if err != nil {
 			return
 		}
-		v.put(storedPage{id: pageID("h", "/c"), fields: []byte(`{"c":1}`)}, time.Now())
+		v.put(storedPage{id: pageID("h", "", "/c"), fields: []byte(`{"c":1}`)}, time.Now())
 		if again, err := parseStored(v.bytes()); err == nil && !reflect.DeepEqual(again.id, v.id) {
 			t.Errorf("%q", v.bytes())
 		}

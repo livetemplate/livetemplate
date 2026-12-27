@@ -38,6 +38,7 @@ const (
 
 	pageIDSize    = 30
 	handlerIDSize = 8 // the first part of a pageID
+	prefixIDSize  = 4 // the second part
 	stampSize     = 16
 	numberSize    = 10
 	nameSize      = pageIDSize + stampSize + 1         // page, stamp, L if a page load made it
@@ -71,18 +72,31 @@ const (
 	maxSaveWait = 5 * time.Second
 )
 
-// pageID names the stored fields of a path. Handlers can share a store and a session, so
-// the first part names the handler.
-func pageID(handler, urlPath string) string {
+// pageID names the stored fields of a path. Handlers can share a store and a session, so the
+// first two parts name the handler. All parts are hashes, because an address can have a secret.
+func pageID(handler, prefix, urlPath string) string {
 	urlPath = path.Clean(urlPath)
 	if urlPath == "." {
 		urlPath = "/"
 	}
-	return hashName(handler, handlerIDSize) + hashName(urlPath, pageIDSize-handlerIDSize)
+	mount := noPrefix
+	if prefix != "" {
+		mount = hashName(prefix, prefixIDSize)
+	}
+	return hashName(handler, handlerIDSize) + mount + hashName(urlPath, pageIDSize-handlerIDSize-prefixIDSize)
 }
 
+var noPrefix = hashName("", prefixIDSize)
+
+// sameHandler says if two pages can belong to one handler: the template is the same, and
+// http.StripPrefix took off the same prefix, or nothing for one of them. So a WebSocket at a
+// fixed address outside the prefix works, and /a/ and /b/ do not open each other's fields.
 func sameHandler(a, b string) bool {
-	return a != "" && b != "" && a[:handlerIDSize] == b[:handlerIDSize]
+	if a == "" || b == "" || a[:handlerIDSize] != b[:handlerIDSize] {
+		return false
+	}
+	a, b = a[handlerIDSize:][:prefixIDSize], b[handlerIDSize:][:prefixIDSize]
+	return a == b || a == noPrefix || b == noPrefix
 }
 
 func hashName(name string, size int) string {

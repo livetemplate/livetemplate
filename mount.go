@@ -1784,7 +1784,7 @@ const (
 func (h *liveHandler) syncTabs(conns []*session.Connection, groupID string, data map[string]interface{}) {
 	text := func(key string) string { v, _ := data[key].(string); return v }
 	if tab := text(syncTabKey); tab != "" {
-		token := parsePageToken(tab, h.config.Template.name)
+		token := parsePageToken(tab, h.config.Template.name, "")
 		if own := h.connectionOf(token, text(syncUserKey), groupID); own != nil {
 			conns = slices.DeleteFunc(slices.Clone(conns), func(c *session.Connection) bool { return c == own })
 			req := &session.DispatchRequest{Action: actionSync, Data: map[string]interface{}{syncFieldsKey: data[syncFieldsKey]}}

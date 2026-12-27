@@ -279,7 +279,7 @@ func TestStoredFields_TwoServers(t *testing.T) {
 			first.Delete(t.Context(), "g1")
 			hook.around = func(send func() error) error {
 				fresh := &serverTab{srvB.Config.Handler.(*liveHandler), &connState{groupID: "g1", state: storedState{Saved: 5},
-					known: knownFields{own: pageID("test", "/b"), id: pageID("test", "/b"), loaded: true}}}
+					known: knownFields{own: pageID("test", "", "/b"), id: pageID("test", "", "/b"), loaded: true}}}
 				fresh.changeBeside(t, func(*storedState) {})
 				return send()
 			}
@@ -648,7 +648,7 @@ func TestStoredFields_FormsWithoutAPage(t *testing.T) {
 				t.Fatal(err)
 			}
 			page, form := known, known
-			page.own = pageID(h.config.Template.name, "/page")
+			page.own = pageID(h.config.Template.name, "", "/page")
 			page.id, page.loaded = page.own, true
 			var wg sync.WaitGroup
 			for _, tab := range []*connState{
@@ -701,7 +701,7 @@ func TestStoredFields_SaveDuringALoad(t *testing.T) {
 	page := loadTab(t, srv, "/page")
 	page.change(t, func(s *storedState) { s.Note = "old" })
 	other := loadTab(t, srv, "/page") // of a different handler
-	other.connSt.known = knownFields{own: pageID("other", "/"), id: pageID("other", "/")}
+	other.connSt.known = knownFields{own: pageID("other", "", "/"), id: pageID("other", "", "/")}
 	other.change(t, small)
 
 	read := false
@@ -730,7 +730,7 @@ func TestSwapScript(t *testing.T) {
 				random := rand.New(rand.NewPCG(1, 2))
 				known, byChange := map[string]storedPage{}, 0
 				for i := range 3 * limits.paths {
-					id := pageID("h", fmt.Sprint(random.IntN(limits.paths)))
+					id := pageID("h", "", fmt.Sprint(random.IntN(limits.paths)))
 					page := storedPage{id: id, stamp: newStamp(0), loaded: random.IntN(2) == 0, fields: []byte(`{}`)}
 					if n := random.IntN(limits.size); n > 0 {
 						page.fields = fmt.Appendf(nil, `{"a":"%s"}`, strings.Repeat("é", n/2))
@@ -943,7 +943,7 @@ func TestStoredFields_MissingFields(t *testing.T) {
 	openPage(t, srv.URL+"/other")
 	openPage(t, srv.URL)
 	key := sessionKeyPrefix + "g1"
-	for path, field := range map[string]string{"/": stateField, "/other": pageID("test", "/other")} {
+	for path, field := range map[string]string{"/": stateField, "/other": pageID("test", "", "/other")} {
 		knows, knowsNot, empty := loadTab(t, srv, path), loadTab(t, srv, path), loadTab(t, srv, path)
 		knowsNot.connSt.known.stamp, empty.connSt.known.stamp = 0, 0
 		for i, tab := range []*serverTab{knows, knowsNot, empty} {
@@ -969,7 +969,7 @@ func TestSwapScript_DoesNotReadALargePage(t *testing.T) {
 		loadTab(t, srv, path).change(t, huge)
 	}
 	for _, path := range []string{"/other", "/"} {
-		page := storedPage{id: pageID("test", path), stamp: newStamp(0), fields: []byte(`{}`)}
+		page := storedPage{id: pageID("test", "", path), stamp: newStamp(0), fields: []byte(`{}`)}
 		if _, _, err := store.swapPage(t.Context(), "g1", newStamp(0), page, time.Now()); !errors.Is(err, errNeedsChange) {
 			t.Errorf("%s: the script gives %v", path, err)
 		}
@@ -982,7 +982,7 @@ func TestStoredFields_NewSessionBetweenTwoTries(t *testing.T) {
 	srvA, srvB, store, hook := twoServers(t)
 	openPage(t, srvA.URL)
 	a := loadTab(t, srvA, "/")
-	page := storedPage{id: pageID("test", "/"), stamp: newStamp(0) + 1<<50, fields: []byte(`{}`)}
+	page := storedPage{id: pageID("test", "", "/"), stamp: newStamp(0) + 1<<50, fields: []byte(`{}`)}
 	if _, _, err := store.swapPage(t.Context(), "g1", a.connSt.known.stamp, page, time.Now()); err != nil {
 		t.Fatal(err)
 	}
@@ -1324,7 +1324,7 @@ func TestStoredFields_LostScript(t *testing.T) {
 	store, hook := newHookedStore(t)
 	srv := storedServer(t, store)
 	h := srv.Config.Handler.(*liveHandler)
-	tab := &serverTab{h, &connState{groupID: "g1", state: storedState{}, known: knownFields{own: pageID("test", "/"), id: pageID("test", "/"), loaded: true}}}
+	tab := &serverTab{h, &connState{groupID: "g1", state: storedState{}, known: knownFields{own: pageID("test", "", "/"), id: pageID("test", "", "/"), loaded: true}}}
 	hook.around = func(send func() error) error {
 		lost := error(io.ErrUnexpectedEOF)
 		hook.fault.Store(&lost)

@@ -6,7 +6,7 @@ The owner approved the interface and `ctx.EndSession()` on 2026-12-26. This page
 
 ## State
 
-Done: the design, its trials, and the corrections after an attack on it. The save of Phase C and the page id are on one branch. Next: step 1.
+Done: the design, its trials, and the corrections after an attack on it. The save of Phase C and the page id are on one branch. Step 1 is done too: the page name has the prefix. Next: step 2.
 
 ## Decisions
 
@@ -186,8 +186,8 @@ Each step is one commit with its tests.
 
 These tests are new, except those marked "today".
 
-- [ ] `TestPageName_StripPrefix`: two handlers with one template name and one store never show each other's fields, by address, page name or `Referer`
-- [ ] `TestPageName_FixedAddressOutside`: two pages behind `/app/` with their WebSockets at `/ws` keep their fields, also on a second server
+- [x] `TestPageName_StripPrefix`: two handlers with one template name and one store never show each other's fields, by address, page name or `Referer`
+- [x] `TestPageName_FixedAddressOutside`: two pages behind `/app/` with their WebSockets at `/ws` keep their fields, also on a second server
 - [ ] `TestEndMark_SameUserSignsInAgain`: after a sign-out and a new sign-in, a page load, a post and a WebSocket save their fields
 - [ ] `TestEndMark_AllOrders`: all orders of two old tabs, a sign-out, a loss and a new person leave no old field. It fails for each tested alternative of decisions 3 to 6
 - [ ] `TestEndMark_Clocks`: the model with clocks that differ by 30 seconds, a second sign-out, a tab sync, and a store that goes back. No old field comes back. The only losses are those in Known gaps

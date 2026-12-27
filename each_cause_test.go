@@ -757,7 +757,7 @@ func (c cause) observe(t *testing.T) (got effects) {
 	b.open("other")
 	hasSocket := strings.Contains(c.over, "socket")
 	if strings.Contains(c.over, onItsSocket) {
-		b.token = pageID("cause", "/")
+		b.token = pageID("cause", "", "/")
 	}
 	if hasSocket {
 		b.open("this")

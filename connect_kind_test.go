@@ -128,7 +128,7 @@ func (b *kindBrowser) step(t *testing.T, step string, log *kindLog) {
 	case "load":
 		b.pages[path] = loadPageOf(t, b.Server, path, "g1")
 	case "cached": // the page came from the cache of a proxy, so the server saw no page load
-		p.token = pageID("test", path)
+		p.token = pageID("test", "", path)
 	case "socket":
 		if open := b.sockets[path]; open != nil {
 			_ = open.ws.Close()

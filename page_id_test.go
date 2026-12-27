@@ -16,7 +16,7 @@ import (
 
 // loadFields is loadPage for a request of the session g1 whose address is the page.
 func (h *liveHandler) loadFields(ctx context.Context, urlPath string, by storeReader) (any, knownFields, bool, error) {
-	return h.loadPage(ctx, "g1", pageID(h.config.Template.name, urlPath), "", by)
+	return h.loadPage(ctx, "g1", pageID(h.config.Template.name, "", urlPath), "", by)
 }
 
 // browserPage is a page in a browser with a client that knows the page tokens.
@@ -167,7 +167,7 @@ func TestPageToken(t *testing.T) {
 
 	page := loadPageOf(t, srv, "/a", "g1")
 	name := page.token
-	if name != pageID("test", "/a") {
+	if name != pageID("test", "", "/a") {
 		t.Fatalf("the page has the name %q", name)
 	}
 	seen.take()
@@ -221,7 +221,7 @@ func TestPageToken(t *testing.T) {
 	}
 	seen.take()
 	_, html := page.do(t, http.MethodGet, res.Header.Get("Location"), nil, http.Header{"Accept": {"text/html"}, pageHeader: {first}, numberHeader: {"3"}})
-	if got := nameInHTML(html); got != pageID("test", "/b") {
+	if got := nameInHTML(html); got != pageID("test", "", "/b") {
 		t.Errorf("the page after the redirect has the name %q", got)
 	}
 	isClean("GET after a redirect", "/b")
@@ -239,7 +239,7 @@ func TestPageToken(t *testing.T) {
 	}
 	id := first[len(name):]
 	for _, bad := range []string{"", "x", name[1:], name + "x", name + strings.Repeat("a", 5000), name[:29] + "%2B", name + "%00",
-		pageID("other", "/a"), pageID("other", "/a") + id, "." + name} {
+		pageID("other", "", "/a"), pageID("other", "", "/a") + id, "." + name} {
 		seen.take()
 		if tb := openTab(t, srv, "/ws?lvt-page="+bad, "g1"); tb.first["page"] != nil {
 			t.Errorf("the name %.40q counts: %v", bad, tb.first["page"])
@@ -304,7 +304,7 @@ func TestPageName_BeforeFirstPageLoad(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			a := &browserPage{srv: srv, group: group, token: pageID("test", "/a")}
+			a := &browserPage{srv: srv, group: group, token: pageID("test", at, "/a")}
 			ws := a.connect(t, at+"/ws")
 			want := "saved-10 note-new tags-0 text-"
 			if old {
@@ -356,7 +356,7 @@ func TestPageName_FormWithoutJavaScript(t *testing.T) {
 		if !strings.Contains(html, "saved-5 ") {
 			t.Errorf("the answer has other fields: %s", html)
 		}
-		if got := nameInHTML(html); got != pageID("test", "/edit") {
+		if got := nameInHTML(html); got != pageID("test", at, "/edit") {
 			t.Errorf("the answer has the name %q", got)
 		}
 		wantPage(t, loadPageOf(t, srv, at+"/edit", "g1").text, "saved-5 note- tags-0 text-")
@@ -380,7 +380,7 @@ func TestPageName_NoFieldsOfAnotherPage(t *testing.T) {
 
 		a := loadPageOf(t, srv, at+"/a", "g1")
 		a.post(t, at+"/a", "save", "n", "1")
-		gone := &browserPage{srv: srv, group: "g1", token: pageID("test", "/gone")}
+		gone := &browserPage{srv: srv, group: "g1", token: pageID("test", at, "/gone")}
 		gone.post(t, at+"/any", "setNote", "note", "x")
 		wantPage(t, loadPageOf(t, srv, at+"/gone", "g1").text, "saved-10 note-x tags-0 text-")
 		wantPage(t, loadPageOf(t, srv, at+"/a", "g1").text, "saved-1 note- tags-0 text-")
@@ -394,7 +394,7 @@ func TestPageName_NoFieldsOfAnotherPage(t *testing.T) {
 		_, html := early.do(t, http.MethodPost, at+"/form", strings.NewReader("lvt-action=refuse"), http.Header{
 			"Content-Type": {"application/x-www-form-urlencoded"}, "Accept": {"text/html"},
 		})
-		if got := nameInHTML(html); got != pageID("test", "/a") || !strings.Contains(html, "saved-1 ") {
+		if got := nameInHTML(html); got != pageID("test", at, "/a") || !strings.Contains(html, "saved-1 ") {
 			t.Errorf("the answer has the name %q: %s", got, html)
 		}
 	})
@@ -410,4 +410,78 @@ func TestPageName_SyncAfterAForm(t *testing.T) {
 		"Content-Type": {"application/x-www-form-urlencoded"}, "Accept": {"text/html"}, "Referer": {srv.URL + "/a"},
 	})
 	assertTreeContains(t, tab.next(t, "the sync after a form"), "count-1", "the tab")
+}
+
+// Two handlers with one template name, one store and one session, behind different prefixes.
+func TestPageName_StripPrefix(t *testing.T) {
+	withEachStore(t, func(t *testing.T, store SessionStore) {
+		mux := http.NewServeMux()
+		add := func(name, prefix string) {
+			h := Must(New(name, WithParseText(storedTemplate), WithAuthenticator(headerGroupAuth{}), WithSessionStore(store))).
+				Handle(storedController{store: store}, AsState(&storedState{}))
+			mux.Handle(prefix+"/", http.StripPrefix(prefix, h))
+		}
+		add("app", "/a")
+		add("app", "/b")
+		add("app", "/x/y")
+		add("app/x", "/y")
+		srv := httptest.NewServer(mux)
+		t.Cleanup(srv.Close)
+
+		for _, from := range []string{"/a", "/x/y"} {
+			group := "g" + from
+			page := loadPageOf(t, srv, from+"/", group)
+			page.post(t, from+"/", "setNote", "note", "secret")
+			wantPage(t, loadPageOf(t, srv, from+"/", group).text, "saved-0 note-secret tags-0 text-")
+			for _, to := range []string{"/b", "/y"} {
+				if text := loadPageOf(t, srv, to+"/", group).text; strings.Contains(text, "secret") {
+					t.Errorf("%s shows the fields of %s by its address: %s", to, from, text)
+				}
+				stranger := &browserPage{srv: srv, group: group, token: page.token}
+				if text := fmt.Sprint(stranger.connect(t, to+"/").first); strings.Contains(text, "secret") {
+					t.Errorf("%s shows the fields of %s by its page name: %s", to, from, text)
+				}
+				if text := fmt.Sprint(openTab(t, srv, to+"/ws", group).first); strings.Contains(text, "secret") {
+					t.Errorf("%s shows the fields of %s without a name: %s", to, from, text)
+				}
+				_, html := stranger.do(t, http.MethodPost, to+"/", strings.NewReader("lvt-action=refuse"), http.Header{
+					"Content-Type": {"application/x-www-form-urlencoded"}, "Accept": {"text/html"}, "Referer": {srv.URL + from + "/"},
+				})
+				if !strings.Contains(html, "note-") || strings.Contains(html, "secret") {
+					t.Errorf("%s shows the fields of %s by the Referer: %s", to, from, html)
+				}
+			}
+		}
+	})
+}
+
+// Two pages behind a prefix have their WebSockets at one address outside of it.
+func TestPageName_FixedAddressOutside(t *testing.T) {
+	withEachStore(t, func(t *testing.T, store SessionStore) {
+		server := func() *httptest.Server {
+			h := Must(New("app", WithParseText(storedTemplate), WithAuthenticator(headerGroupAuth{}), WithSessionStore(store))).
+				Handle(storedController{store: store}, AsState(&storedState{}))
+			mux := http.NewServeMux()
+			mux.Handle("/app/", http.StripPrefix("/app", h))
+			mux.Handle("/ws", h)
+			srv := httptest.NewServer(mux)
+			t.Cleanup(srv.Close)
+			return srv
+		}
+		one := server()
+		for i, other := range []*httptest.Server{one, server()} {
+			group := fmt.Sprint("g", i)
+			a, b := loadPageOf(t, one, "/app/a", group), loadPageOf(t, one, "/app/b", group)
+			a.post(t, "/app/a", "setNote", "note", "of-a")
+			b.post(t, "/app/b", "setNote", "note", "of-b")
+			a.srv, b.srv = other, other
+			tabA, tabB := a.connect(t, "/ws"), b.connect(t, "/ws")
+			assertTreeContains(t, tabA.first, "of-a", "the WebSocket of /app/a")
+			assertTreeContains(t, tabB.first, "of-b", "the WebSocket of /app/b")
+			tabA.do(t, "setNote", "note", "live-a")
+			tabB.do(t, "setNote", "note", "live-b")
+			wantPage(t, loadPageOf(t, one, "/app/a", group).text, "saved-0 note-live-a tags-0 text-")
+			wantPage(t, loadPageOf(t, one, "/app/b", group).text, "saved-0 note-live-b tags-0 text-")
+		}
+	})
 }

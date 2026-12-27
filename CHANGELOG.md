@@ -43,7 +43,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`ValidateForm` refuses a text that is no number in a field with `min` or `max`.** The error is "must be a number". Before, `abc` and `1,000` passed, and `GetInt` then gave 0.
 - **`lvt-fx:` takes no trigger.** The next client removes `lvt-fx:highlight:on:click` and the other names with `:on:`. The list of attributes in the page keeps such a name whole, so that this client writes a warning for it.
 
-- **Two handlers with one `SessionStore` do not read the `lvt:"persist"` fields of each other.** Each path of each handler now has its own. Before, a page also got the fields of a different handler, if they had the same names. For a value that several pages need, use your own store.
+- **Two handlers with one `SessionStore` do not read the `lvt:"persist"` fields of each other.** Each path of each handler now has its own. Two handlers are different if their templates have different names, or if `http.StripPrefix` takes off different prefixes. So one handler behind `/en` and `/de` has separate fields for each. Before, a page also got the fields of a different handler, if they had the same names. For a value that several pages need, use your own store.
 - **An action that changes no `lvt:"persist"` field does not always write to the `SessionStore`.** It writes at most each 30 seconds. If your own store removes a session that got no `Set` for some time, this time must be longer.
 - **An action without a method gives an error.** Before, core reported success, so the client emptied the form and nobody saw the wrong name. Now the user sees "This action does not exist.", the form keeps its text, and the server log has the name.
 

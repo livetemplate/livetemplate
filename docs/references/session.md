@@ -108,7 +108,8 @@ Each path has its own stored fields. They survive a page refresh (F5) and a WebS
 
 - `/posts/1` and `/posts/2` have their own values of the same field. `/posts/1/` and `/posts/1` are the same path, and the query does not count.
 - A path that the user opens for the first time starts fresh, and `Mount()` runs.
-- Two handlers with one `SessionStore` do not see the fields of each other. For a value that several pages need, such as the name of the user, use your own store or the [authentication](authentication.md).
+- Two handlers with one `SessionStore` do not see the fields of each other, if their templates have different names or `http.StripPrefix` takes off different prefixes. If a proxy changes the path before your app, give the templates different names.
+- One handler behind two prefixes, such as `/en` and `/de`, has separate fields for each. For a value that several pages need, such as the name of the user, use your own store or the [authentication](authentication.md).
 
 A session keeps the fields of at most 50 paths. If there are more, the path that was not used for the longest time starts fresh again. This is also true if the older paths together need more than 64 KB. The path that the user has open and the one before it always keep their fields. So the value of a session can have the fields of these two paths and 64 KB more.
 
