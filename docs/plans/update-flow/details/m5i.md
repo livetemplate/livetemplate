@@ -13,6 +13,45 @@ These words have one meaning in this plan:
 
 Each statement has a mark. (ran): a test shows it. (read): only the code or a text shows it. (open): nobody tested it.
 
+## Correction of 2026-12-27: a proposal
+
+Two attacks tested this plan. The first one refuted Phase A, and the second one refuted its first replacement. The owner has six questions on the [short page](../m5i.md). Until the answers, build none of decisions 1 to 7, 16 to 18, and Phases A, D and E. After them, the decisions below replace the old ones, and this section goes away.
+
+| Old | New | Because |
+|---|---|---|
+| 1 to 3, the writer of each field | What `Mount` returns is the page, as with `Remount` today | Core cannot tell a corrected value from an old one. A page got the id of one record and the title of a different one (ran) |
+| 4 and 6, a record in the store | The page object itself waits in the memory of the server. No store | Private fields, pointers and news stay. Nothing is encoded, and Redis never gets a field |
+| 5, who owns the page | A hash of the user, the group, the page name, all cookies, all headers except those of the transport, and the client certificate | A name that core does not know must start a page again, and not leak. With a list of user headers, a second person got the data (ran) |
+| 5, "cookies whose name starts with `_`" | Only whole names of statistics scripts count as unimportant. Each one has a test | `__Host-`, `_gallery_session` and `ph_session` can be login cookies (ran). The same fault was in `loginOf` on `m5b-page`, and it is repaired |
+| 7, `EndSession` and the store | The interface `SessionStore`, its Redis version and `CheckSessionStore` go away | Only fields with a tag used them. About 3,100 lines and their tests go (read) |
+| 14, `Changed` on one server | The broadcaster sends the hashes of the rows to the other servers | Without this, a second server stays old (ran in the attack). Not built |
+| 16 and 17, the SQL package | Later, in its own step | It wakes each page of a table. With 1,000 people with own lists, a click took 107 to 320 ms (ran) |
+| 18, `lvt-at` | The app keeps the steps, in hidden fields or in its database | A page is moved and not copied, so Back, a restart and a second server lose it (read) |
+
+**The rule after a break (question 1).** It is for a break of a WebSocket, on the same server, within 3 minutes, and only if an action of the user ran on the page.
+
+1. The owner is equal. Core compares it before it touches the old socket.
+2. Core runs `Mount` and `OnConnect` on an empty state with the new request. This is what v0.39.12 does.
+3. If the state after this `Mount` is equal to the state after the last `Mount` of the page, the page goes on. Its own topics, streams and works stay.
+4. In each other case, the new state is the page, with a new page name. The old page ends.
+
+- because: each doubt gives the behavior of v0.39.12. An extra row, a topic behind a flag, a new key and a lost right all changed the result or needed no second call on the old state
+- A state that core cannot compare safely is not equal: a map, a function, a channel, or a pointer that core followed too deep. Core must not read a map that a different goroutine writes
+- A larger form of this rule passed the tests of the attack three times (ran). This exact form is open, and also the race detector and the full suite on it
+- A new socket waits at most 2 seconds for a method that still runs, for an action and for news. Then the page starts again
+- News of the server does not make a page wait. If the memory gets low, the largest page goes first
+- `Shutdown`, a restart and a second server start the page again
+- alternative: the page goes on without `Mount`, as in Blazor | because: a page then keeps the old person if the server changes the person behind an equal cookie, and an app without a signal shows old data
+- alternative: `Mount` on the old state | because: rows came two times, and topics and streams ended (ran)
+
+**Before Phase A goes into a branch:**
+
+- [ ] A sign-out on server B reaches a page that waits on server A, also without a broadcaster and with an equal cookie. One idea: the client forgets the page name of each tab at a sign-out. If no way works, pages wait only in an app with one server or with a broadcaster.
+- [ ] A sign-out in one app does not close the pages of a different app in the same process. Today the marks in the store decide this. `sharesLogin` must decide it, and the message to the other servers must name the login.
+- [ ] A new attack finds no data of a different person, no lost data and no wrong data. **If it finds one, this rule goes away**, and each page starts again after a break, as today.
+
+**The repairs of the signal** that the first attack asked for: a failed `Mount` tries again with longer pauses (ran). The pause is at least three times the last `Mount`, and only an action that wrote waits (ran). Not built: the signal between servers, a typed `Create` that leaves out empty values, and `Find` with a text filter and a limit.
+
 ## State
 
 The owner answered the four questions and approved the plan on 2026-12-27. Next: two agents attack it, and then Phase A. Done (2026-12-27): five trials on copies of core, lvtpb and a small app. No second agent attacked it.

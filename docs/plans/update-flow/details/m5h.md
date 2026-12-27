@@ -15,7 +15,13 @@ Each statement has a mark. (ran): a test shows it. (read): only the code or a te
 
 ## State
 
-This is a proposal. The owner has four questions to answer. Done (2026-12-27): the four traps measured on v0.39.12 and on the branch of M5b, two trials for the first trap, and one for the second. The Go suite of core ran on the trial. Only tests that count `Mount`, read the text of the attribute, or expect the old rules failed. The author attacked the trials, but no second agent did.
+**Correction of 2026-12-27.** The short page of this plan is now [m5i.md](../m5i.md), with the open questions of both plans. If the owner agrees, decisions 1 to 8 and 14 and Phase B go away: `Mount` runs for the page and for the connection, as today. Then three points change:
+
+- Decision 9: a page load for a browser starts no work of `Async`, because the `Mount` of the connection starts it. So the work runs one time (open). A page load for each other client waits for the work.
+- Decision 10 goes away, because no result can come before the page.
+- Phase C loses its limit of 1,000 works. Its other lines stay.
+
+The four questions of the first version were: one `Mount`, "Loading", "Forbidden" and a check of rights. Done (2026-12-27): the four traps measured on v0.39.12 and on the branch of M5b, two trials for the first trap, and one for the second. The Go suite of core ran on the trial. Only tests that count `Mount`, read the text of the attribute, or expect the old rules failed. The author attacked the trials, but no second agent did.
 
 | Phase | What | Repos | Waits for | Status |
 |---|---|---|---|---|
