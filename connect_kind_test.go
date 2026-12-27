@@ -78,8 +78,7 @@ func (c kindController[T]) Save(_ T, ctx *Context) (T, error) {
 }
 
 func (c kindController[T]) SignOut(T, *Context) (T, error) {
-	c.store.Delete(context.Background(), "g1")
-	return c.value(""), nil
+	return c.value(""), c.store.Delete(context.Background(), "g1")
 }
 
 // restartable is a server that can lose its memory.
@@ -190,7 +189,7 @@ func TestConnectKind(t *testing.T) {
 		{name: "a restart with tabs on two paths", steps: "load /a, load /b, restart, socket /a, socket /b, socket /b", want: "page load, page load, new, new, again", released: "page load, page load, new, again, again"},
 		{name: "a page from a cache", steps: "load /a, cached /b, socket /b, socket /b", want: "page load, new, again", old: "page load, again, again", released: "page load, again, again"},
 		{name: "a sign-out with two paths", steps: "load /a, socket /a, load /b, socket /b, click /b, signOut /b, socket /a", want: "page load, again, page load, again, new", old: "page load, again, page load, again, again", released: "page load, again, page load, again, again"},
-		{name: "more than 50 paths", steps: "load /a, socket /a, others, socket /a, socket /a", want: "page load, again, new, again", released: "page load, again, again, again"},
+		{name: "more than 50 paths", steps: "load /a, socket /a, others, socket /a, socket /a", want: "page load, again, new, again", old: "page load, again, again, again", released: "page load, again, again, again"},
 		// An action that changes no stored field, and the request of a file, save nothing.
 		{name: "a second sign-out", steps: "load /a, socket /a, click /a, signOut /a, signOut /a, socket /a, socket /a", want: "page load, again, new, again", released: "page load, again, again, again"},
 		{name: "a file before the page", steps: "file /a.png, socket /a, socket /a", want: "new, again", released: "again, again"},

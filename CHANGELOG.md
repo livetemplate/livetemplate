@@ -13,10 +13,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
   ```go
   func (c *AccountController) SignOut(_ AccountState, ctx *livetemplate.Context) (AccountState, error) {
-      c.Store.Delete(ctx, ctx.GroupID())
-      return AccountState{}, nil
+      return AccountState{}, c.Store.Delete(ctx, ctx.GroupID())
   }
   ```
+
+- **A `SessionStore` of your own needs new methods.** A store now has one record for each page of a session, and each record has a version. An app that uses `MemorySessionStore` or `RedisSessionStore` and does not call it needs no change:
+
+  ```go
+  Get(ctx context.Context, session, page string) (data []byte, version int64, err error)
+  Set(ctx context.Context, session, page string, data []byte, old, new int64) (saved bool, err error)
+  Delete(ctx context.Context, session string) error
+  List(ctx context.Context) ([]string, error)
+  ```
+
+  - `Set` writes only if the store still has the version `old`. So two servers do not lose the changes of each other, and a usual save is still one call.
+  - Call `livetemplate.CheckSessionStore(ctx, store)` in a test with your real database. It says which rule your store breaks. The rules are in `docs/references/session.md`.
+  - Your store must remove old records, and keep each one for 24 hours or more after its last `Set`.
+  - Change stored fields in `Mount` or in an action, and not with `Set`. A line with `store.Delete(ctx, id)` still compiles and works as before. It now returns an error.
 
 - **A template and its functions go to `New`.** The methods `Parse`, `ParseFiles`, `ParseGlob`, `ParseFS` and `Funcs` are gone. Use the options `WithParseText`, `WithParseFiles`, `WithParseFS` and `WithFuncs`. For a glob, use `WithParseFS(os.DirFS(dir), pattern)`.
 
@@ -44,7 +57,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`lvt-fx:` takes no trigger.** The next client removes `lvt-fx:highlight:on:click` and the other names with `:on:`. The list of attributes in the page keeps such a name whole, so that this client writes a warning for it.
 
 - **Two handlers with one `SessionStore` do not read the `lvt:"persist"` fields of each other.** Each path of each handler now has its own. Two handlers are different if their templates have different names, or if `http.StripPrefix` takes off different prefixes. So one handler behind `/en` and `/de` has separate fields for each. Before, a page also got the fields of a different handler, if they had the same names. For a value that several pages need, use your own store.
-- **An action that changes no `lvt:"persist"` field does not always write to the `SessionStore`.** It writes at most each 30 seconds. If your own store removes a session that got no `Set` for some time, this time must be longer.
+- **An action that changes no `lvt:"persist"` field does not always write to the `SessionStore`.** It writes only if the last use of the record is more than 30 seconds ago.
 - **An action without a method gives an error.** Before, core reported success, so the client emptied the form and nobody saw the wrong name. Now the user sees "This action does not exist.", the form keeps its text, and the server log has the name.
 
   ```html
@@ -100,9 +113,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The browser hears of an error in the template.** If the update answered no action, only the log had the error, and "Loading" could stay for ever. Now the page gets `lvt:error` with the code `render`, and "Loading" ends. It needs the client release that knows this message.
 - **The end of an upload over a WebSocket can start an `Async` or a `Stream`.** Before, core did not start the work and wrote a warning to the log.
 - **A form without JavaScript works with one empty field.** Core took the name of an empty input for the name of the action, so nothing was saved. If no method has this name, `Submit` now runs. Core finds the names of the fields in the template. If a `template.HTML` value makes the field, core does not know its name, and the user gets the error for an action without a method. Give the button of such a form a name.
-- **A tab does not write old values over the changes of a different tab.** Each action saved all `lvt:"persist"` fields of its own tab. Now it saves only the fields that changed. Two actions at the same moment that change different fields keep both changes. With `RedisSessionStore`, this is also true for two servers. A save is still one call to Redis, because a Lua script compares and writes. The user of the app in Redis needs the rights to `EVALSHA`, `EVAL`, `HGET`, `HMGET`, `HSTRLEN`, `HSETNX`, `HDEL`, `WATCH` and `UNWATCH`, in addition to those from before. If Redis refuses one of them, the app still works: a save reads and then writes, and the log has a warning. Then two servers that save one session at the same moment can lose a change.
+- **A tab does not write old values over the changes of a different tab.** Each action saved all `lvt:"persist"` fields of its own tab. Now it saves only the fields that changed. Two actions at the same moment that change different fields keep both changes. This is also true for two servers. A save is still one call to Redis, because a Lua script compares and writes. The user of the app in Redis needs some new rights, and `docs/references/session.md` has the list. If Redis refuses scripts, core uses `WATCH` and writes a warning to the log. If it refuses this too, two servers that save one session at the same moment can lose a change.
   - If an action gives a field the value that its own tab already shows, this is no change. The store then keeps the value of the other tab, although this click came last. For a field that several tabs change, use `lvt:"persist,sync"`.
-- **A second tab on a different path does not remove the `lvt:"persist"` fields of the first one.** The store now has the fields of up to 50 paths for each session. So `ctx.IsReconnect()` is true only if the store has fields of this path. The interface `SessionStore` stays the same, and stored fields of an older version still work. An older version can also read the new value, and gets the fields of the path that was used last. In Redis, the hash of a session has more fields than before. For your own store, a save that changes a stored field now calls `Get` and then `Set`. The value can now have the fields of the two paths that were used last and 64 KB more. If `Set` refuses it two times, core saves only the fields of the open path. It does not do so after a timeout, or if `Get` already gives the new value.
+- **A second tab on a different path does not remove the `lvt:"persist"` fields of the first one.** The two built-in stores keep up to 50 paths for each session. So `ctx.IsReconnect()` is true only if the store has fields of this path.
+  - Redis needs no change by hand. The first page that saves takes the fields of the older version. Any other page starts with them until then.
+  - After a step back, the older version reads the page that was saved last.
+  - A session with many paths needs more memory. With fields of 1 KB, a user who opened 20 paths needs 26 KB, and at most approximately 65 KB with fields of this size. Before, it was 1.6 KB, because the store had only one path.
 - **A slow action does not close the connection.** The answer to the ping of the client waited behind an action or a `Mount` that was still running. After some seconds, the client took the connection for dead and connected again. Now the pong comes at once. If several clicks wait for the action, the server sends a pong each second.
 - **Clicks during a slow action get no "Too many requests".** The clicks wait on the network and then arrive at one moment. The limit of `WithMessageRateLimit` counted them as a flood, also if the user clicked at a permitted speed. A real flood is still refused. The ping of the client does not count any more.
 - **The metric of the send buffer goes back to 0 when a write fails.** A message that came at this moment stayed in the metric.
@@ -192,7 +208,7 @@ Update soon if your app takes uploads. The first point is the most serious one, 
   - Core also refuses the file if the session changes during the upload, for example at a sign-in. The same happens if the browser keeps no cookies.
   - Core keeps these addresses in the `SessionStore`, also in an app without `lvt:"persist"` fields. Their keys begin with `lvt-direct-uploads:`. `Shutdown` waits for these writes, but not longer than its context.
   - If you run several servers, they must share one store, or each session must stay on one server.
-  - A `SessionStore` of your own must take these keys and return `[]byte` values unchanged. If it does not, core refuses a Direct upload without a WebSocket.
+  - If a `SessionStore` of your own returns an error or changes the data, core refuses a Direct upload without a WebSocket.
   - In the memory, one address takes about 370 bytes for up to 24 hours, and a browser without a cookie gets a new session for each start. If each visitor can start an upload, set `MaxEntries`.
   - A session has room for 1,000 addresses. Without a WebSocket, one choice can have at most 1,000 files, also if `MaxEntries` is not set.
   - The completion action gets the file type from the start of the upload. Core refuses a file with a type of more than 255 characters, in each mode.

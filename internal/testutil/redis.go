@@ -34,7 +34,7 @@ func IsDockerAvailable() bool {
 }
 
 // SkipIfNoDocker skips the test if Docker is not available.
-func SkipIfNoDocker(t *testing.T) {
+func SkipIfNoDocker(t testing.TB) {
 	t.Helper()
 	if !IsDockerAvailable() {
 		t.Skip("Docker not available, skipping test")
@@ -49,7 +49,7 @@ type RedisContainer struct {
 
 // StartRedisContainer starts a Redis container for testing.
 // If Docker is not available, the test is skipped.
-func StartRedisContainer(ctx context.Context, t *testing.T) (*RedisContainer, error) {
+func StartRedisContainer(ctx context.Context, t testing.TB) (*RedisContainer, error) {
 	t.Helper()
 
 	SkipIfNoDocker(t)
@@ -129,7 +129,7 @@ func (rc *RedisContainer) Close(ctx context.Context) error {
 // GetTestRedisClient is a convenience function that starts a Redis container
 // and returns a client. It registers cleanup with t.Cleanup.
 // If Docker is not available, the test is skipped.
-func GetTestRedisClient(t *testing.T) goredis.UniversalClient {
+func GetTestRedisClient(t testing.TB) goredis.UniversalClient {
 	t.Helper()
 
 	SkipIfNoDocker(t)

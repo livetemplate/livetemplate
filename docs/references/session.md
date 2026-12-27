@@ -111,7 +111,7 @@ Each path has its own stored fields. They survive a page refresh (F5) and a WebS
 - Two handlers with one `SessionStore` do not see the fields of each other, if their templates have different names or `http.StripPrefix` takes off different prefixes. If a proxy changes the path before your app, give the templates different names.
 - One handler behind two prefixes, such as `/en` and `/de`, has separate fields for each. For a value that several pages need, such as the name of the user, use your own store or the [authentication](authentication.md).
 
-A session keeps the fields of at most 50 paths. If there are more, the path that was not used for the longest time starts fresh again. This is also true if the older paths together need more than 64 KB. The path that the user has open and the one before it always keep their fields. So the value of a session can have the fields of these two paths and 64 KB more.
+The two built-in stores keep at most 50 paths for each session. If there are more, the path that nobody changed for the longest time starts fresh again. This is also true if all paths but the last one together have more than 1 MiB. An open tab of such a path stores its fields again.
 
 **The name of a page.** A WebSocket or a form can have a different address than its page, for example with the option `wsUrl` of the client. It still uses the fields of its page:
 
@@ -125,16 +125,15 @@ The name is no secret, and it gives no access. The library looks only in the ses
 
 ```go
 func (c *AccountController) SignOut(_ AccountState, ctx *livetemplate.Context) (AccountState, error) {
-	c.Store.Delete(ctx, ctx.GroupID())
-	return AccountState{}, nil
+	return AccountState{}, c.Store.Delete(ctx, ctx.GroupID())
 }
 ```
 
-The library saves the state after each action. So the action must also return a state without the fields of the user. A different tab that is still open has its own state, and its next action stores the fields of its path again.
+The library saves the state after each action. So the action must also return a state without the fields of the user. A different tab that is still open has its own state, and its next action stores the fields of its path again. If a value must end with the session, keep it in the login and not in a stored field.
 
-With a `SessionStore` of your own, a save at the same moment as `Delete` can also bring back the fields of all paths. The save reads the value before `Delete` and writes it after. The two built-in stores do not have this gap. If a value must end with the session, keep it in the login and not in a stored field.
+If an action makes all stored fields of its path empty, the library stores all of them. So a field that a different tab changed in the meantime is gone too.
 
-**An app that writes the store itself.** The value can be one JSON object with the fields, such as `{"Filter":"open"}`. The first path that reads it takes it.
+**Changing a stored field.** Do it in `Mount` or in an action. Core gives each record a version, so do not write into the store yourself.
 
 ### What the session store is not for
 
@@ -279,8 +278,8 @@ Each session group gets an independent state clone via JSON serialization/deseri
 
 State persistence is keyed by `groupID`. No API exists to access another group's state:
 
-- **MemorySessionStore**: Go map keyed by `groupID`
-- **RedisSessionStore**: Redis hash at `livetemplate:session:{groupID}`
+- **MemorySessionStore**: Go map with the key `groupID`, and one record for each page
+- **RedisSessionStore**: Redis hash at `livetemplate:session:{groupID}`, with fields for each page
 
 State is deserialized fresh on each `Get()`, preventing reference sharing across requests.
 
@@ -305,44 +304,56 @@ In the HTTP path (non-WebSocket), each session group has a per-group `httpTempla
 
 ## Session Store Interface
 
-The session store interface manages session groups:
+A store has one record for each page of a session. The session is the `groupID`, and the page is a short name that core makes from the path and the handler. Each record has a version:
 
 ```go
 type SessionStore interface {
-    // Get retrieves the state for a session group.
-    // Returns nil if the group doesn't exist.
-    Get(ctx context.Context, groupID string) interface{}
+    // Get returns the record of a page. Version 0 says that there is none.
+    Get(ctx context.Context, session, page string) (data []byte, version int64, err error)
 
-    // Set stores state for a session group.
-    // Creates a new group if it doesn't exist, updates if it does.
-    // Returns an error when the state was not stored.
-    Set(ctx context.Context, groupID string, state interface{}) error
+    // Set writes the record only if the store still has the version old.
+    // With old 0, it writes only if there is no record.
+    Set(ctx context.Context, session, page string, data []byte, old, new int64) (saved bool, err error)
 
-    // Delete removes a session group and all its state.
-    Delete(ctx context.Context, groupID string)
+    // Delete removes the records of all pages of a session.
+    Delete(ctx context.Context, session string) error
 
-    // List returns all active session group IDs.
-    List(ctx context.Context) []string
+    // List returns the sessions that have a record.
+    List(ctx context.Context) ([]string, error)
 }
 ```
 
-**`[]byte` contract for selective persistence:** when the framework persists `lvt:"persist"` fields, it always passes `[]byte` (JSON) to `Set()` and requires `Get()` to return that same `[]byte` (or `nil`) unchanged. A custom `SessionStore` that transforms the value on the round-trip — for example, JSON-unmarshalling it into a `map` — breaks persistence: persist fields silently fall back to fresh state on every request (a warning is logged, no error returned). Both built-in stores honor this automatically; see the `SessionStore` doc comment for the full contract. The addresses of Direct uploads are `[]byte` too, with one value for each file. Their `groupID` begins with `lvt-direct-uploads:`.
+A usual save is one call of `Set`. If a different tab or server changed the record in the meantime, `Set` returns `false` and changes nothing. Core then reads the record, puts the changed fields onto it, and saves again.
 
-**The speed of your own store:** a save that changes a persist field calls `Get` and then `Set`, because `Set` cannot say that a different tab changed the value in the meantime. The two built-in stores do both in one call. A type that contains a built-in store also counts as your own store, because the library calls its `Get` and `Set`. With your own store, two servers that save one session at the same moment can lose a change.
+### A store of your own
 
-Core gives your store only one save of a session group at a time. Saves that wait go together in the next one. If a call gives no answer for 5 seconds, core lets the next save start. A save that waits goes on if the browser leaves.
+The rules for your store:
 
-**The size of a value:** the value has the fields of all paths of the session, see [Persistence and Path Navigation](#persistence-and-path-navigation). If `Set` refuses this value two times, core saves only the fields of the path that the user has open. The log then has a warning, and the other paths lose their fields. Core does not do this if `Get` already gives the new value, or if the error is a timeout (`Timeout()` gives `true`), because your store can have the value although it gave an error.
+- **One step.** The compare of the version and the write are one step of the database, such as one `UPDATE` with a `WHERE`. A lock in the app is not enough, because a second server does not see it.
+- **Fresh data.** `Get` reads what the last `Set` wrote. In PostgreSQL, read from the primary server. In DynamoDB, use `ConsistentRead`.
+- **The same bytes.** The data is JSON in UTF-8, and `Get` returns the bytes that `Set` got. In PostgreSQL, use `bytea` or `text`, and not `jsonb`.
+- **A copy.** `Set` copies the data that it keeps, because core uses this memory again.
+- **Any session name.** It has up to 200 bytes and any characters, also `/` and `..`. A browser can choose a part of it, so do not use it as the name of a file. A page name has up to 30 bytes.
+- **24 hours.** Keep each record for 24 hours or more after its last `Set`. If somebody uses the page, core sets the record again, at most each 30 seconds. If `Get` hides an old record, a `Set` with the old version 0 must write over it.
+- **An error is an error.** If the database gives no answer, `Get` returns an error. Without one, core takes the record for lost.
 
-### SingleStoreSetter
-
-An optimization interface for updating a single named store within a session group without replacing the entire state. Both `MemorySessionStore` and `RedisSessionStore` implement this interface. Note: `MemorySessionStore.SetStore()` is a no-op since in-memory references are already updated in-place; the optimization primarily benefits `RedisSessionStore` where it avoids re-serializing all stores on every action:
+Test your store with the real database:
 
 ```go
-type SingleStoreSetter interface {
-    SetStore(ctx context.Context, groupID string, storeName string, store interface{})
+func TestStore(t *testing.T) {
+	if err := livetemplate.CheckSessionStore(t.Context(), newStore(t)); err != nil {
+		t.Fatal(err)
+	}
 }
 ```
+
+This check uses the store as core does, and says which rule it breaks. It cannot find a lock in the app, a `Get` that is late only now and then, and a `Get` that hides old records.
+
+Core keeps other records in the store too. Their session begins with `lvt-`, such as `lvt-direct-uploads:` for the addresses of [Direct uploads](uploads.md#direct--browser-uploads-straight-to-cloud-storage). If a `groupID` has more than 200 bytes, your store gets `lvt-long:` and a hash of it.
+
+Remove old records, for example one time each hour. The browser chooses the path of a page. So it can make many records, and a public app must limit its requests.
+
+**The speed of your own store.** A usual save is one call, and a page load is one or two. If several tabs on one server change the same page in turns, each save is also one call. With many tabs on one page, only one save at a time uses the store. The saves that wait go together in the next one. If a call gives no answer for 5 seconds, core lets the next save start. A save that waits goes on if the browser leaves.
 
 ### MemorySessionStore
 
@@ -378,7 +389,7 @@ Redis-backed session store for distributed/multi-instance deployments.
 
 **Features:**
 - Suitable for horizontal scaling
-- Automatic TTL refresh on access
+- A session in use stays, and one that nobody uses ends after the TTL
 - Connection retry with exponential backoff
 - A save of `lvt:"persist"` fields is one call, and two servers do not lose the changes of each other
 
@@ -386,14 +397,16 @@ Redis-backed session store for distributed/multi-instance deployments.
 
 | Field | Value |
 |-------|-------|
-| `_meta` | The version of the schema, the page that was used last, and the time |
+| `_meta` | The version of the schema, and the name, the version and the time of the page that was saved last |
 | `state` | The JSON of the persist fields of this page |
-| `others` | The names and sizes of the other pages |
-| One for each other page | The JSON of its persist fields |
+| `v:"<page>"`, `d:"<page>"` | The version and the size of each other page, and its JSON |
+| `older` | The size of all `d:` fields |
 
-**Rights in Redis:** a save runs a Lua script. The user of the app needs these commands: `EVALSHA`, `EVAL`, `HGET`, `HMGET`, `HGETALL`, `HSTRLEN`, `HSET`, `HSETNX`, `HDEL`, `GET`, `DEL`, `EXPIRE`, `MULTI`, `EXEC`, `WATCH`, `UNWATCH`, `SCAN` and `PING`. If Redis or a proxy refuses the script or one of its commands, a save reads the session and then writes it, and the log has a warning. This is slower. If two servers then save one session at the same moment, one change can get lost.
+An older version of the library reads `_meta` and `state`. So after a step back, the page that was saved last still has its fields.
 
-**Large pages:** the script does not move or return the persist fields of a page if they have more than 64 KB, because Redis serves nobody else while a script runs. Tabs that save such pages in turns use `WATCH` and a transaction. This needs four calls more for each save.
+**Rights in Redis:** a save runs a Lua script. The user of the app needs these commands: `EVALSHA`, `EVAL`, `HGET`, `HMGET`, `HGETALL`, `HSTRLEN`, `HKEYS`, `HLEN`, `HSET`, `HSETNX`, `HDEL`, `HINCRBY`, `DEL`, `EXPIRE`, `MULTI`, `EXEC`, `WATCH`, `UNWATCH`, `SCAN` and `PING`. If Redis or a proxy refuses the script or one of its commands, core uses `WATCH` for a minute, and the log has a warning. This needs more calls. If Redis refuses `WATCH` too, a save reads and then writes, and two servers that save one session at the same moment can lose a change.
+
+**Large pages:** if the persist fields of a page have more than 64 KB, the script does not move them, because Redis serves nobody else while a script runs. Such a page stays in `state`, also if a different page is saved.
 
 **Configuration:**
 

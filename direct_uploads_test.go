@@ -61,7 +61,7 @@ func TestDirectAddressesHaveALimit(t *testing.T) {
 	if known(0) || known(2) || !known(1) || !known(10) || !known(10+maxDirectFiles-2) {
 		t.Error("the limit must remove the oldest addresses, and keep the newest")
 	}
-	if n := len(memory.groups); n != maxDirectFiles+1 {
+	if n := len(memory.sessions); n != maxDirectFiles+1 {
 		t.Errorf("%d values in the store, want %d files and their list", n, maxDirectFiles)
 	}
 	if err := give(5000, maxDirectFiles+1); err == nil || !known(1) {
@@ -70,7 +70,7 @@ func TestDirectAddressesHaveALimit(t *testing.T) {
 	if err := give(1, 1); err != nil || !known(10) {
 		t.Errorf("an address that the list has takes a second place: %v", err)
 	}
-	if got := memory.List(t.Context()); len(got) != 0 {
+	if got := mustList(t, memory); len(got) != 0 {
 		t.Errorf("List gives the addresses as sessions: %v", got)
 	}
 }
@@ -108,19 +108,19 @@ type deafStore struct {
 	wait time.Duration
 }
 
-func (s deafStore) Get(ctx context.Context, id string) any {
+func (s deafStore) Get(ctx context.Context, session, page string) ([]byte, int64, error) {
 	time.Sleep(s.wait)
-	return s.SessionStore.Get(ctx, id)
+	return s.SessionStore.Get(ctx, session, page)
 }
 
-func (s deafStore) Set(ctx context.Context, id string, v any) error {
+func (s deafStore) Set(ctx context.Context, session, page string, data []byte, old, new int64) (bool, error) {
 	time.Sleep(s.wait)
-	return s.SessionStore.Set(ctx, id, v)
+	return s.SessionStore.Set(ctx, session, page, data, old, new)
 }
 
-func (s deafStore) Delete(ctx context.Context, id string) {
+func (s deafStore) Delete(ctx context.Context, session string) error {
 	time.Sleep(s.wait)
-	s.SessionStore.Delete(ctx, id)
+	return s.SessionStore.Delete(ctx, session)
 }
 
 // Shutdown waits for the addresses of a WebSocket, but a store can ignore the context.
@@ -185,16 +185,17 @@ type slowDeleteStore struct {
 	during func()
 }
 
-func (s *slowDeleteStore) Delete(ctx context.Context, id string) {
+func (s *slowDeleteStore) Delete(ctx context.Context, session string) error {
 	if s.once.CompareAndSwap(false, true) {
 		s.during()
 	}
-	if ctx.Err() == nil {
-		s.SessionStore.Delete(ctx, id)
+	if err := ctx.Err(); err != nil {
+		return err
 	}
+	return s.SessionStore.Delete(ctx, session)
 }
 
-// Sessions share the locks, so nobody waits while the store removes old addresses.
+// Nobody waits while the store removes old addresses.
 func TestNoUploadWaitsForOldAddresses(t *testing.T) {
 	h, memory := directHandler(t)
 	store := &slowDeleteStore{SessionStore: memory}
@@ -211,7 +212,7 @@ func TestNoUploadWaitsForOldAddresses(t *testing.T) {
 		case err := <-other:
 			other <- err
 		case <-time.After(5 * time.Second):
-			t.Error("a start with the same lock waits for the Delete of the store")
+			t.Error("a start waits for the Delete of the store")
 		}
 	}
 	if err := giveNumbered(ctx, h, 2000, 10); err != nil {
@@ -220,7 +221,7 @@ func TestNoUploadWaitsForOldAddresses(t *testing.T) {
 	if err := <-other; err != nil {
 		t.Fatal(err)
 	}
-	if n := len(memory.groups); n != maxDirectFiles+1 {
+	if n := len(memory.sessions); n != maxDirectFiles+1 {
 		t.Errorf("%d values in the store, want %d files and their list", n, maxDirectFiles)
 	}
 }
@@ -232,14 +233,14 @@ func TestStartsThatWaitForTheStoreHaveALimit(t *testing.T) {
 	h.directWriters.Store(maxDirectWriters)
 	h.keepDirectLater(t.Context(), "me", "page", numberedStart(0, 1))
 	h.shutdownWg.Wait()
-	if len(memory.groups) != 0 || !strings.Contains(logged.String(), "too many uploads wait") {
-		t.Errorf("%d values in the store. The log: %s", len(memory.groups), logged.String())
+	if len(memory.sessions) != 0 || !strings.Contains(logged.String(), "too many uploads wait") {
+		t.Errorf("%d values in the store. The log: %s", len(memory.sessions), logged.String())
 	}
 	h.directWriters.Add(-1)
 	h.keepDirectLater(t.Context(), "me", "page", numberedStart(0, 1))
 	h.shutdownWg.Wait()
-	if len(memory.groups) != 2 || h.directWriters.Load() != maxDirectWriters-1 {
-		t.Errorf("%d values in the store, want the file and its list. %d starts wait", len(memory.groups), h.directWriters.Load())
+	if len(memory.sessions) != 2 || h.directWriters.Load() != maxDirectWriters-1 {
+		t.Errorf("%d values in the store, want the file and its list. %d starts wait", len(memory.sessions), h.directWriters.Load())
 	}
 }
 
@@ -252,9 +253,9 @@ func TestDirectUploadIsSmallInTheStore(t *testing.T) {
 	name := strings.Repeat("n", 900<<10)
 	address := p.start(url, name)[0].External.URL
 	size := 0
-	for key, value := range memory.groups {
-		if b, ok := value.([]byte); ok && strings.HasPrefix(key, directPrefix) {
-			size += len(key) + len(b)
+	for key, session := range memory.sessions {
+		if strings.HasPrefix(key, directPrefix) {
+			size += len(key) + len(session.pages[0].data)
 		}
 	}
 	if size == 0 || size > 500 {
@@ -275,8 +276,9 @@ func TestDirectAddressEnds(t *testing.T) {
 	h, memory := directHandler(t)
 	for age, want := range map[time.Duration]string{time.Minute: "", -time.Minute: "id"} {
 		record, _ := json.Marshal(directUpload{ID: "id", Until: time.Now().Add(-age).Unix()})
-		if err := memory.Set(t.Context(), "key", record); err != nil {
-			t.Fatal(err)
+		mustDelete(t, memory, "key")
+		if saved, err := memory.Set(t.Context(), "key", directRecordPage, record, 0, 1); !saved || err != nil {
+			t.Fatal(saved, err)
 		}
 		if file, err := h.directUpload(t.Context(), "key"); err != nil || file.ID != want {
 			t.Errorf("%s after its end: %+v %v", age, file, err)
@@ -289,9 +291,9 @@ func TestDirectAddressEnds(t *testing.T) {
 func TestStateIsNoDirectAddress(t *testing.T) {
 	h, memory := directHandler(t)
 	key := directFileKey("me", "page", "doc", "https://b.example/0", "a.txt")
-	for _, k := range []string{key, directKey("me")} {
-		if err := memory.Set(t.Context(), k, []byte(`{"ID":"x","Type":"y","Until":99999999999}`)); err != nil {
-			t.Fatal(err)
+	for k, page := range map[string]string{key: directRecordPage, directKey("me"): directListPage} {
+		if saved, err := memory.Set(t.Context(), k, page, []byte(`{"ID":"x","Type":"y","Until":99999999999}`), 0, 1); !saved || err != nil {
+			t.Fatal(saved, err)
 		}
 	}
 	if file, _ := h.directUpload(t.Context(), key); file.ID != "" {
@@ -351,33 +353,46 @@ func TestDirectUploadRefusesManyFilesOnce(t *testing.T) {
 	}
 }
 
-// laggingStore is the store as a second server sees it: what others wrote at the same
-// moment comes too late.
-type laggingStore struct {
+// besideStore lets a different server write before the first Set of the list.
+type besideStore struct {
 	SessionStore
-	own map[string]bool
+	beside func()
 }
 
-func (s laggingStore) Get(ctx context.Context, id string) any {
-	if strings.HasPrefix(id, directPrefix) && !s.own[id] {
-		return nil
+func (s *besideStore) Set(ctx context.Context, session, page string, data []byte, old, new int64) (bool, error) {
+	if beside := s.beside; page == directListPage && beside != nil {
+		s.beside = nil
+		beside()
 	}
-	return s.SessionStore.Get(ctx, id)
+	return s.SessionStore.Set(ctx, session, page, data, old, new)
 }
 
-func (s laggingStore) Set(ctx context.Context, id string, v any) error {
-	s.own[id] = true
-	return s.SessionStore.Set(ctx, id, v)
-}
-
+// Two servers add to the list of one session at the same moment. No file gets lost, also
+// not from the list: a file that is not there never goes away.
 func TestDirectUploadsOnTwoServersAtTheSameMoment(t *testing.T) {
 	memory := NewMemorySessionStore()
 	t.Cleanup(memory.Close)
 	first := addressServer(t, WithSessionStore(memory)).URL
-	second := addressServer(t, WithSessionStore(laggingStore{memory, map[string]bool{}})).URL
+	store := &besideStore{SessionStore: memory}
+	second := addressServer(t, WithSessionStore(store)).URL
 	p := newPerson(t, first)
-	for _, address := range []string{p.docAddress(first), p.docAddress(second)} {
+	addresses := make([]string, 2)
+	store.beside = func() { addresses[0] = p.docAddress(first) }
+	addresses[1] = p.docAddress(second)
+	for _, address := range addresses {
 		wantAccepted(t, p.complete(first, "doc", address), address)
+	}
+	list := 0
+	for name, session := range memory.sessions {
+		if session.pages[0].page == directListPage {
+			list = len(session.pages[0].data)
+			if !strings.HasPrefix(name, directPrefix) {
+				t.Errorf("the list is in the session %s", name)
+			}
+		}
+	}
+	if want := 2*directHashSize + len(`""`); list != want {
+		t.Errorf("the list has %d bytes, want %d for two files", list, want)
 	}
 }
 

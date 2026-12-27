@@ -2,11 +2,11 @@
 
 A store gets one record for each page of a session. Core compares versions, so a usual save stays one call. A sign-out leaves a small mark, so an open tab does not bring old fields back. [Known gaps](#known-gaps) has the exceptions.
 
-The owner approved the interface and `ctx.EndSession()` on 2026-12-26. This page has decision 11 of [m5b.md](m5b.md), and the gaps about stored fields and the sign-out. "Tested" means a trial with real code in a copy. "Modelled" means a program that runs the store calls in many random orders. "Phase C" is the code that this branch has until step 3.
+The owner approved the interface and `ctx.EndSession()` on 2026-12-26. This page has decision 11 of [m5b.md](m5b.md), and the gaps about stored fields and the sign-out. "Tested" means a trial with real code in a copy. "Modelled" means a program that runs the store calls in many random orders. "Phase C" is the code that this branch had before step 3.
 
 ## State
 
-Done: the design, its trials, and the corrections after an attack on it. The save of Phase C and the page id are on one branch. Step 1 is done too: the page name has the prefix. Next: step 2.
+Done: the design, its trials, the corrections after an attack on it, and steps 1 to 3. The page name has the prefix, and the store has one record for each page. Next: step 4.
 
 ## Decisions
 
@@ -29,6 +29,7 @@ Done: the design, its trials, and the corrections after an attack on it. The sav
    - because: a Redis can start from an older file. If the tab then stores only its last change, the changes before it are lost, and v0.39.12 keeps them (modelled)
    - alternative: write the fields at once | because: a sign-out between the calls then leaves them in the store (modelled)
    - alternative: keep the origin, or put only the changed fields into an empty record | because: old fields can then stay, or a field gets lost (both modelled)
+   - "All its fields" are those that the tab shows. A field that it only keeps for a different tab does not go into the new record | because: it can be a field of a session that ended (tested)
    - If the store refuses this write, the save starts again with its changed fields only | because: it otherwise removes the change of a different tab (modelled)
 6. A mark counts if it is newer than the origin that the tab knows, minus one minute. A page that found no record, or a value of v0.39.12, has no origin. For it, a mark counts if it is newer than the start of its request.
    - alternative: the last `Get` or save of the tab, minus one minute | because: with clocks that differ by up to three minutes, old fields came back in 7% of the runs. It also refused good clicks after a new sign-in (both modelled)
@@ -49,6 +50,7 @@ Done: the design, its trials, and the corrections after an attack on it. The sav
    - An asset of the page, such as `/favicon.ico`, has no name and makes no record
 10. A request without a page name comes from an old client, or from a form without JavaScript. It uses the record of its own path. If there is none, core takes the page that this session opened last. Core has this name in memory, and the hourly cleanup of core removes it with the session. After a restart, its Redis store finds the page that was saved last with one more call, and a store of an app starts fresh.
     - alternative: a record that names the last page | because: a load of a different page then needs one more write
+    - A record says if a page load made it. Core uses this for a request without a name: a record that no page load made is not a page
 
 ### Redis
 
@@ -79,6 +81,8 @@ Done: the design, its trials, and the corrections after an attack on it. The sav
 
 16. The queue of Phase C for the saves of a session (decision 10 of [m5b.md](m5b.md#decisions)) stays, for all stores. One save uses the store, and takes the changes of all saves on the same page that wait.
     - alternative: each save alone | because: with a store of 20 ms, 100 users who click at once then need 10,000 calls and 4 seconds. The queue needs 4 calls and 80 ms (tested)
+    - Each handler also remembers the last record of a page that several tabs save, up to 4 MB for all pages. So two tabs that click in turns need one call for each click, as in v0.39.12 | because: without it, each click needs three calls (tested)
+    - The store still compares the version. If the record in this memory is old, the save only needs the two calls more
 
 ### `ctx.EndSession()`
 
@@ -130,9 +134,17 @@ Done: the design, its trials, and the corrections after an attack on it. The sav
       - alternative: one counter for each session | because: nothing removes it, so the memory grows with each visitor
       - alternative: one counter for all sessions | because: on a busy server, the saves of other users then bring the read back
 
+### A sign-out that only clears the state
+
+29. If a method makes all stored fields of its page empty, the save writes all of them, also those that did not change in this tab. Empty means no value, or the start value of the field.
+    - because: an app can sign out without a call of `Delete`. A private field that only a different tab changed then stays for the next person (tested)
+    - Its price: a click that empties the last stored field also removes a newer value of a different tab. Each save in v0.39.12 did this
+    - If no stored field changed, core looks at the whole state. Only a method that made all of it empty counts
+    - alternative: write all fields only if the whole state is empty | because: a sign-out that keeps one field without a tag, such as a message, then leaves the private field
+
 ## Speed
 
-No usual way needs more calls to the store than in v0.39.12. A test counted the calls of v0.39.12. The column "New" comes from this design, and `TestStoredFields_Calls` must prove it.
+No usual way needs more calls to the store than in v0.39.12. A test counted the calls of v0.39.12, and `TestStoredFields_Calls` counts the new ones for Redis and for a store of an app. The memory store gets the same calls.
 
 | Way | v0.39.12 | New |
 |---|---|---|
@@ -140,7 +152,8 @@ No usual way needs more calls to the store than in v0.39.12. A test counted the 
 | Form or JSON post, also with a small file | 2 | 2 |
 | First load of a page | 2 | 2 |
 | Load again, or connect | 2 | 1, or 2 if the last use is more than 30 seconds ago |
-| Two tabs change one page at the same moment | 1, and one change is lost | 3 |
+| Two tabs of one server change one page in turns | 1 | 1, and 3 for the first change of the second tab |
+| Two servers change one page at the same moment | 1, and one change is lost | 3 |
 | First save after the store lost the data | 1 | 5 |
 | 100 users of one page and session at the same moment | 100, and 99 changes are lost | 4 |
 | `EndSession` | not there | 2, or 4 if a mark is there |
@@ -157,10 +170,10 @@ Two pages that save in turns are slower, because each save then moves the main p
 
 ## Files
 
-- `session_stores.go`, `session_redis.go` new?: the interface and both stores. `stored_pages.go` goes away
-- `stored_record.go` new?: version, origin, and what a refused save does
-- `stored_fields.go`, `stored_save.go`: use the interface
-- `check_store.go` new?: `CheckSessionStore`
+- `session_stores.go`, `session_redis.go`: the interface and both stores
+- `stored_record.go`: the version, the origin and the mark
+- `stored_fields.go`, `stored_save.go`: what a tab knows, and what a refused save does
+- `check_store.go`: `CheckSessionStore`
 - `end_session.go` new?: the method, the list of handlers, the message
 - `page_id.go`, `stored_fields.go`: decision 9
 - `mount.go`, `run.go`, `context.go`: the end of an action, the close code, and decision 28
@@ -174,7 +187,7 @@ Each step is one commit with its tests.
 
 1. The page name has the prefix. Two tests of `page_id_test.go` compute the name and change with it. The tab sync has no request, so there core takes the name without a look at the prefix.
 2. `stored_record.go` with the test of all orders, and `CheckSessionStore`.
-3. The new interface, both stores, their limits, and all users of the store. The old interface cannot stay beside the new one, so this is one commit.
+3. The new interface, both stores, their limits, and all users of the store. Steps 2 and 3 are one commit, because the old interface cannot stay beside the new one.
 4. The tests with v0.39.12 in a real Redis.
 5. Decision 28.
 6. `EndSession` on one server, with several handlers.
@@ -188,20 +201,20 @@ These tests are new, except those marked "today".
 
 - [x] `TestPageName_StripPrefix`: two handlers with one template name and one store never show each other's fields, by address, page name or `Referer`
 - [x] `TestPageName_FixedAddressOutside`: two pages behind `/app/` with their WebSockets at `/ws` keep their fields, also on a second server
-- [ ] `TestEndMark_SameUserSignsInAgain`: after a sign-out and a new sign-in, a page load, a post and a WebSocket save their fields
-- [ ] `TestEndMark_AllOrders`: all orders of two old tabs, a sign-out, a loss and a new person leave no old field. It fails for each tested alternative of decisions 3 to 6
-- [ ] `TestEndMark_Clocks`: the model with clocks that differ by 30 seconds, a second sign-out, a tab sync, and a store that goes back. No old field comes back. The only losses are those in Known gaps
-- [ ] `TestEndMark_ValueOfV03912`: a page takes over a value of v0.39.12, then a sign-out, then a click in an old tab. No old field is in the store
-- [ ] `TestSave_ManyUsersOfOneGroup` (today) passes with all stores: 100 saves need at most 4 calls
-- [ ] `TestSave_StoreThatHidesARecord`: a save ends after 5 tries, and the log says what is wrong with the store
-- [ ] `TestStoredFields_LostSession`, `_OtherAddress`, `_TabsAfterRestart`, `_TwoHandlers` (today) pass without a change to what they expect
-- [ ] `TestStoredFields_Calls`: the numbers of the table above, for both stores of core and one of an app
-- [ ] `TestRedisStore_StepBack`: v0.39.12 reads the page that was saved last. The new version reads what v0.39.12 wrote, also between a `Get` and a `Set`. If a page above 64 KB is there, v0.39.12 reads this one
-- [ ] `TestRedisStore_Random`: the script and a map give the same answers, also with random writes of v0.39.12 between them. `TestRedisStore_OldestForm` has a key that is a plain string. `TestRedisStore_NoScripts` and `_ClusterAndRing` pass as in Phase C
-- [ ] `TestRedisStore_LostAnswer`, `_ErrorsThatPass` and `_RefusedCommands` do the same as the tests of Phase C with these names
-- [ ] `TestStoredFields_Asset` (today): a file makes no record and has no page name
-- [ ] `TestStoredFields_Limits`: 500 pages leave 50, and pages of 60 KB leave 1 MiB, also with a `state` above 64 KB
-- [ ] `TestCheckSessionStore`: the stores of core pass, and each wrong store of the test fails, except the three that [Contract](#contract) names
+- [x] `TestEndMark_SameUserSignsInAgain`: after a sign-out and a new sign-in, a page load, a post and a WebSocket save their fields
+- [x] `TestEndMark_AllOrders`: all orders of two old tabs, a sign-out, a loss and a new person leave no old field. It fails for each tested alternative of decisions 3 to 6
+- [x] `TestEndMark_Clocks`: the model with clocks that differ by 30 seconds, a second sign-out, a tab sync, and a store that goes back. No old field comes back. The only losses are those in Known gaps
+- [x] `TestEndMark_ValueOfV03912`: a page takes over a value of v0.39.12, then a sign-out, then a click in an old tab. No old field is in the store
+- [x] `TestSave_ManyUsersOfOneGroup` (today) passes with all stores: 100 saves need at most 4 calls
+- [x] `TestSave_StoreThatHidesARecord`: a save ends after 5 tries that find the same version, and the log says what is wrong with the store
+- [x] `TestStoredFields_LostSession`, `_OtherAddress`, `_TabsAfterRestart`, `_TwoHandlers` (today) pass without a change to what they expect
+- [x] `TestStoredFields_Calls`: the numbers of the table above, for Redis and a store of an app
+- [x] `TestRedisStore_StepBack`: v0.39.12 reads the page that was saved last. The new version reads what v0.39.12 wrote, also between a `Get` and a `Set`. If a page above 64 KB is there, v0.39.12 reads this one
+- [x] `TestRedisStore_Random`: the script and a map give the same answers, also with random writes of v0.39.12 between them. `TestRedisStore_OldestForm` has a key that is a plain string. `TestRedisStore_NoScripts` and `_ClusterAndRing` pass as in Phase C
+- [x] `TestRedisStore_LostAnswer`, `_ErrorsThatPass` and `_RefusedCommands` do the same as the tests of Phase C with these names
+- [x] `TestStoredFields_Asset` (today): a file makes no record and has no page name
+- [x] `TestStoredFields_Limits`: 500 pages leave 50, and pages of 60 KB leave 1 MiB, also with a `state` above 64 KB
+- [x] `TestCheckSessionStore`: the stores of core pass, and each wrong store of the test fails, except the three that [Contract](#contract) names
 - [ ] `TestSQLExample`: the code in the docs and its cleanup pass on SQLite and PostgreSQL
 - [ ] `TestEndSession`: HTTP and WebSocket, with `Publish`, `Async`, an error and a panic, before and after `SignOut`
 - [ ] `TestEndSession_OtherApp`: two default stores with different logins and one user name do not reach each other. The same applies to two apps with one Redis for messages and two stores
@@ -211,7 +224,7 @@ These tests are new, except those marked "today".
 - [ ] `TestEndSession_Browser` (chromedp): the second tab loads again and shows no old text. A page from a form post does not send it again. An embed connects again
 - [ ] `TestEndSession_OldClient` (chromedp, client 0.39.8): the second tab shows the fresh state after 20 seconds
 - [ ] `TestFileFormCalls`: a form with a small file needs one read and one write, also while other sessions save. `TestClickDuringUpload` (today) passes
-- [ ] `TestDirectUploadsOnTwoServersAtTheSameMoment` (today) and `TestHealth_TwoServers` pass
+- [x] `TestDirectUploadsOnTwoServersAtTheSameMoment` (today) and `TestHealth_TwoServers` pass
 - [ ] `BenchmarkSessionStore`: a save on one page and a load are not slower than in v0.39.12. No other way is slower than in Phase C
 
 ## What must not break
@@ -233,22 +246,15 @@ These tests are new, except those marked "today".
 - After a sign-in within one minute after a sign-out, a page whose record goes away loses one click, because the mark still counts.
 - After a loss of data, the first tab that saves decides. A field that only a different open tab knows goes back to an older value, until this tab changes it. In v0.39.12, the last tab decides.
 - If a store goes back to an older copy, and the clocks of two servers differ, a change of one tab can get lost. With 30 seconds, this was 4% of such cases (modelled).
+- If a sign-out without `Delete` keeps a stored field, such as a theme, the fields that only a different tab changed stay (decision 29).
 - If an app only clears its own fields at a sign-out and does not call `ctx.EndSession()`, the fields of the other pages stay. Nothing warns the app, so the release notes start with this.
 - If a call of a store hangs for more than 5 seconds and then answers, its save still runs. If the user changed the same field again in the meantime, the old value goes over the new one. Dropping the late save is worse, because a single click then never reaches the store.
 - If a page and its WebSocket have two different prefixes, core does not accept the page name there. Decision 10 then finds the page.
 - If a proxy changes the path, or two handlers share a store without `StripPrefix`, they need different template names. The docs say it.
 - One handler behind two prefixes, such as `/en` and `/de`, has separate fields for each. The release notes say it.
 
-Until step 3, these gaps are also there:
-
-- With a store of an app, two servers that save at the same moment can lose a change.
-- With a store of an app, a save at the same moment as `Delete` brings back the fields of all pages.
-- If `Get` of a store of an app returns nil after an error, the next save removes the fields of the other pages.
-- After the end of a session, an open tab can take the new page for an older one. It then writes all its fields over it. This needs a new page in the same millisecond, or a server whose clock is late. From step 3, the origin shows that it is a different record.
-
 ## Risks to act on
 
-- Step 3 is large, so a test can get lost. Before it, make a list of the store tests of Phase C. After it, each one exists or the commit says why it went.
 - An app can get the new core with an old client. Release the client first, because it also works with the old core.
 
 ## Contract
@@ -311,4 +317,4 @@ older      the size of all d: fields
 
 After a refused save above 2 KB without a record, Redis keeps an empty `state` for one second. `List` can show it.
 
-Defaults: 50 pages, 1 MiB, 24 hours, 100 ms, 4,096 counters, 5 tries, one minute for clocks, one second before the client loads again.
+Defaults: 50 pages, 1 MiB, 24 hours, 100 ms, 4,096 counters, 5 tries without progress, one minute for clocks, one second before the client loads again.

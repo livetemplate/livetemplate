@@ -113,16 +113,19 @@ func (a *panicApp) GetSessionGroup(*http.Request, string) (string, error) {
 
 func (a *panicApp) WWWAuthenticate() string { a.panicIn("WWWAuthenticate"); return "Basic" }
 
-func (a *panicApp) Get(ctx context.Context, group string) any {
-	if group == directKey("browser") {
+func (a *panicApp) Get(ctx context.Context, session, page string) ([]byte, int64, error) {
+	if session == directKey("browser") {
 		a.panicIn("Get of the addresses")
 	}
-	return a.causeApp.Get(ctx, group)
+	return a.causeApp.Get(ctx, session, page)
 }
 
-func (a *panicApp) Delete(context.Context, string) { a.panicIn("Delete") }
+func (a *panicApp) Delete(context.Context, string) error { a.panicIn("Delete"); return nil }
 
-func (a *panicApp) List(context.Context) []string { a.panicIn("List"); return []string{"browser"} }
+func (a *panicApp) List(context.Context) ([]string, error) {
+	a.panicIn("List")
+	return []string{"browser"}, nil
+}
 
 func (a *panicApp) Presign(e *UploadEntry) (UploadMeta, error) {
 	a.panicIn("Presign")
@@ -176,8 +179,8 @@ func (a *panicApp) SubscribeToTopicPattern(string) error     { return a.told("pa
 func (a *panicApp) UnsubscribeFromTopicPattern(string) error { return a.told("pattern End") }
 
 // directList is a list of old addresses, as the SessionStore has it.
-func directList(count int) []byte {
-	return []byte(`"` + strings.Repeat("a", count*directHashSize) + `"`)
+func directList(count int) string {
+	return `"` + strings.Repeat("a", count*directHashSize) + `"`
 }
 
 func TestPanicOfTheApp(t *testing.T) {
@@ -228,7 +231,7 @@ func TestPanicOfTheApp(t *testing.T) {
 		{"Set", click, "SessionStore.Set", "synced=2"},
 		{"Set", post, "SessionStore.Set", "200 reply to \"sync\": full page"},
 		{"Delete", func(b *causeBrowser) {
-			b.app.stored[directKey("browser")] = directList(maxDirectFiles)
+			b.app.stored.rows[[2]string{directKey("browser"), directListPage}] = tableRow{1, directList(maxDirectFiles)}
 			onSocket(fmt.Sprintf(startUpload, "photo"))(b)
 		}, "SessionStore.Delete", "upload photo: cat.png"},
 		{"List", func(b *causeBrowser) {
@@ -264,7 +267,7 @@ func TestPanicOfTheApp(t *testing.T) {
 	} {
 		t.Run(c.breaks+" shows "+c.shows, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
-				app := &panicApp{causeApp: causeApp{stored: map[string]any{}}}
+				app := &panicApp{causeApp: causeApp{stored: newTableStore()}}
 				old := slog.Default()
 				slog.SetDefault(slog.New(app))
 				defer slog.SetDefault(old)
@@ -281,8 +284,8 @@ func TestPanicOfTheApp(t *testing.T) {
 				b.take()
 				app.forget()
 				list := directKey("browser")
-				app.stored[list] = directList(1)
-				stored := fmt.Sprintf("%s %s", app.stored["browser"], app.stored[list])
+				app.stored.rows[[2]string{list, directListPage}] = tableRow{1, directList(1)}
+				stored := app.kept("browser") + app.kept(list)
 
 				app.breakNext(c.breaks)
 				c.do(b)
@@ -302,7 +305,7 @@ func TestPanicOfTheApp(t *testing.T) {
 				if !strings.Contains(got, c.shows) || strings.Contains(got, "boom") {
 					t.Errorf("the browser gets %s, want %q", got, c.shows)
 				}
-				if now := fmt.Sprintf("%s %s", app.stored["browser"], app.stored[list]); c.logged == "SessionStore.Get" && now != stored {
+				if now := app.kept("browser") + app.kept(list); c.logged == "SessionStore.Get" && now != stored {
 					t.Errorf("the store has %s, want %s", now, stored)
 				}
 

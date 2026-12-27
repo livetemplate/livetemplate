@@ -114,7 +114,7 @@ func TestContextOfEachCause(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
-				app := &causeApp{stored: map[string]any{}}
+				app := &causeApp{stored: newTableStore()}
 				b := &causeBrowser{T: t, app: app, sockets: causeSockets{}}
 				b.handler = withValue{Must(New("cause", WithParseText(causePage), WithUpgrader(b.sockets), WithAuthenticator(app), WithSessionStore(app),
 					WithTopicACL(func(_, _ string, r *http.Request) (bool, error) { return r != nil, nil }), WithMessageRateLimit(0, 0),
@@ -158,7 +158,7 @@ func (fileErrorApp) Submit(s causeState, _ *Context) (causeState, error) {
 // shows the error of the action.
 func TestActionErrorAtTheFieldOfARefusedFile(t *testing.T) {
 	h := Must(New("cause", append(onlyPDF, WithParseText(causePage))...)).Handle(fileErrorApp{}, AsState(&causeState{}))
-	b := &causeBrowser{T: t, app: &causeApp{stored: map[string]any{}}, handler: h}
+	b := &causeBrowser{T: t, app: &causeApp{stored: newTableStore()}, handler: h}
 	var body bytes.Buffer
 	form := multipart.NewWriter(&body)
 	file, err := form.CreateFormFile("scan", "cat.png")
@@ -186,7 +186,7 @@ func bubble(t *testing.T, controller any, state State, page string, f func(*caus
 		}
 	}
 	synctest.Test(t, func(t *testing.T) {
-		app := &causeApp{stored: map[string]any{}}
+		app := &causeApp{stored: newTableStore()}
 		old := slog.Default()
 		slog.SetDefault(slog.New(app))
 		defer slog.SetDefault(old)
@@ -272,7 +272,7 @@ func TestErrorAfterAChangeInPlace(t *testing.T) {
 		b.open("this")
 		b.sockets["this"].take()
 		b.app.forget()
-		stored := func() string { return string(b.app.stored["browser"].([]byte)) }
+		stored := func() string { return b.app.kept("browser") }
 		before := stored()
 		b.send("this", action("mark"))
 		b.gets("the error", `{"1":"1"} error _general: no right`)

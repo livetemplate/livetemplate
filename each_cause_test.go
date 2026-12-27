@@ -82,7 +82,7 @@ type causeApp struct {
 	ran     []string
 	saved   []string
 	logged  []string
-	stored  map[string]any
+	stored  *tableStore
 	refuse  error  // the answer of the guard
 	mount   string // what the next Mount of this page does
 	broken  string // see breakNext
@@ -135,32 +135,45 @@ func (a *causeApp) Identify(*http.Request) (string, error) { return "", nil }
 
 func (a *causeApp) GetSessionGroup(*http.Request, string) (string, error) { return "browser", nil }
 
-func (a *causeApp) Get(_ context.Context, group string) any {
+func (a *causeApp) Get(ctx context.Context, session, page string) ([]byte, int64, error) {
 	a.mu.Lock()
-	value, isSaved := a.stored[group], len(a.saved) > 0
+	isSaved := len(a.saved) > 0
 	a.mu.Unlock()
-	if group == "browser" {
+	if session == "browser" {
 		a.panicIn("Get")
 		if isSaved { // a tab sync, and not the read of the save
 			a.panicIn("Get after Set")
 		}
 	}
-	return value
+	return a.stored.Get(ctx, session, page)
 }
 
-func (a *causeApp) Set(_ context.Context, group string, value any) error {
-	if group == "browser" {
-		a.panicIn("Set")
-		var s causeState
-		if err := json.Unmarshal(value.([]byte), &s); err != nil {
-			return err
-		}
+func (a *causeApp) Set(ctx context.Context, session, page string, data []byte, old, new int64) (bool, error) {
+	if session != "browser" {
+		return a.stored.Set(ctx, session, page, data, old, new)
+	}
+	a.panicIn("Set")
+	var s causeState
+	if err := json.Unmarshal(data, &s); err != nil {
+		return false, err
+	}
+	saved, err := a.stored.Set(ctx, session, page, data, old, new)
+	if saved {
 		a.add(&a.saved, fmt.Sprintf("stored=%d synced=%d", s.Stored, s.Synced))
 	}
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	a.stored[group] = value
-	return nil
+	return saved, err
+}
+
+// kept gives all data of a session.
+func (a *causeApp) kept(session string) (all string) {
+	a.stored.mu.Lock()
+	defer a.stored.mu.Unlock()
+	for key, row := range a.stored.rows {
+		if key[0] == session {
+			all += row.data
+		}
+	}
+	return all
 }
 
 // breakNext makes the next call with this name panic, for example Get of the store.
@@ -182,9 +195,9 @@ func (a *causeApp) panicIn(call string) {
 	}
 }
 
-func (a *causeApp) Delete(context.Context, string) {}
+func (a *causeApp) Delete(context.Context, string) error { return nil }
 
-func (a *causeApp) List(context.Context) []string { return nil }
+func (a *causeApp) List(context.Context) ([]string, error) { return []string{"browser"}, nil }
 
 func (a *causeApp) Enabled(_ context.Context, level slog.Level) bool { return level >= slog.LevelWarn }
 
@@ -742,7 +755,7 @@ type cause struct {
 
 // observe runs the cause in a new app and returns what it does.
 func (c cause) observe(t *testing.T) (got effects) {
-	app := &causeApp{stored: map[string]any{}}
+	app := &causeApp{stored: newTableStore()}
 	old := slog.Default()
 	slog.SetDefault(slog.New(app))
 	defer slog.SetDefault(old)
@@ -1264,13 +1277,6 @@ func eachCause() []cause {
 			answer: jsonReply,
 			this:   []string{`reply to "sync": full page`},
 			log:    []string{logPanic + "SessionStore.Set"},
-		}},
-		// The other paths can be in the store, so nothing is saved.
-		{rule: "m7 r6", name: "panic of the store in the read of a save", over: "socket", before: showErrors, do: brokenStore("Get", onSocket(action("sync"))), want: effects{
-			ran:  []string{"guard sync"},
-			page: "count=0 stored=0 synced=1 loading=false",
-			this: []string{`reply to "sync" (n=7): synced=1 name= photo=`},
-			log:  []string{logPanic + "SessionStore.Get"},
 		}},
 		// Core does not know what the store has, so nothing runs and nothing is saved.
 		{rule: "", name: "panic of the store before the action", over: "HTTP", do: brokenStore("Get", overHTTP(action("act"))), want: effects{

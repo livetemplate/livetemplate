@@ -14,9 +14,9 @@ import (
 	"testing"
 )
 
-// loadFields is loadPage for a request of the session g1 whose address is the page.
-func (h *liveHandler) loadFields(ctx context.Context, urlPath string, by storeReader) (any, knownFields, bool, error) {
-	return h.loadPage(ctx, "g1", pageID(h.config.Template.name, "", urlPath), "", by)
+// loadFields is loadPage for a WebSocket of the session g1 whose address is the page.
+func (h *liveHandler) loadFields(ctx context.Context, urlPath string) (any, knownFields, bool, error) {
+	return h.loadPage(ctx, "g1", pageID(h.config.Template.name, "", urlPath), "", readByLive)
 }
 
 // browserPage is a page in a browser with a client that knows the page tokens.
@@ -299,10 +299,12 @@ func TestPageName_BeforeFirstPageLoad(t *testing.T) {
 	pageServers(t, func(t *testing.T, srv *httptest.Server, at string, store SessionStore) {
 		for _, old := range []bool{false, true} {
 			group := fmt.Sprint("g", old)
-			if old { // the form of the store before core knew pages
-				if err := store.Set(t.Context(), group, []byte(`{"Saved":3,"note":"old","Tags":null}`)); err != nil {
-					t.Fatal(err)
+			if old { // the form of Redis before core knew pages
+				inRedis, ok := store.(*RedisSessionStore)
+				if !ok {
+					break
 				}
+				releasedWriteTo(t, inRedis, group, `{"Saved":3,"note":"old","Tags":null}`)
 			}
 			a := &browserPage{srv: srv, group: group, token: pageID("test", at, "/a")}
 			ws := a.connect(t, at+"/ws")

@@ -31,9 +31,9 @@ These files are the package `livetemplate`, which an app imports.
 | `page_id.go` | The name and the id of a page, and how core reads them from a request |
 | `posted.go` | An action over HTTP that runs on the page of the WebSocket, its files, and the progress of an upload |
 | `state.go` | `AsState`, and the fields that stay after a reload (`lvt:"persist"`) |
-| `stored_fields.go` | What the `SessionStore` has for a session: the stored fields of each path, and what a tab knows about them |
-| `stored_pages.go` | How the memory store and the Redis store keep the pages of a session apart, and save one page in one call (`swapScript`) |
-| `stored_save.go` | A save writes only the stored fields that changed. The saves of one session group that wait go to the store together (`saveQueue`), and those of one page need one call to Redis (`swapSaves`) |
+| `stored_fields.go` | What a tab knows about its stored fields, which record a request reads, and what a save does with the record that it finds |
+| `stored_record.go` | The record of one page in the `SessionStore`: its version, its origin, and the mark that a sign-out leaves |
+| `stored_save.go` | A save writes only the stored fields that changed. The saves of one page that wait go to the store together (`saveQueue`) |
 | `dispatch.go` | Finds the method of the controller for an action, and calls it |
 | `lifecycle.go` | Calls `Mount`, `OnConnect` and `OnDisconnect` |
 | `panic.go` | Makes an error of a panic of the app, and writes it to the log |
@@ -49,7 +49,9 @@ These files are the package `livetemplate`, which an app imports.
 | File | What is in it |
 |---|---|
 | `auth.go` | `Authenticator`: which user a request has, and which session |
-| `session_stores.go` | Where sessions stay: in memory or in Redis |
+| `session_stores.go` | The interface `SessionStore`, and the store in memory |
+| `session_redis.go` | The store in Redis: one script compares and writes a page (`swapScript`) |
+| `check_store.go` | `CheckSessionStore`, for the test of a store of an app |
 | `session_impl.go` | `Session`: an action that the server starts |
 | `topics.go` | The names of topics, and who can use one |
 | `topic_context.go` | `Subscribe` and `Publish` of a `Context` |

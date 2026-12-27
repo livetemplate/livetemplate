@@ -1248,7 +1248,7 @@ func TestHTTPPageSweep_CleansStaleEntries(t *testing.T) {
 	}
 
 	// Step 3: Delete session from store (simulates expiry)
-	store.Delete(t.Context(), cookie.Value)
+	mustDelete(t, store, cookie.Value)
 
 	// Step 4: Run sweep
 	lh.sweepStaleHTTPPages()
@@ -1294,7 +1294,7 @@ func TestHTTPPageSweep_PreservesActiveSessions(t *testing.T) {
 	}
 
 	// Delete only session 1
-	store.Delete(t.Context(), cookie1.Value)
+	mustDelete(t, store, cookie1.Value)
 
 	// Run sweep
 	lh.sweepStaleHTTPPages()
@@ -3430,42 +3430,21 @@ func TestRedirect_RelativeBranch(t *testing.T) {
 // Persist-path edge cases (loadFields / saveFields)
 // ============================================================================
 
-// mockSessionStore is a configurable SessionStore for persist-path tests.
-// getReturn is what Get yields; setCalls records Set invocations.
-type mockSessionStore struct {
-	getReturn interface{}
-	setCalls  int
-}
-
-func (m *mockSessionStore) Get(ctx context.Context, groupID string) interface{} {
-	return m.getReturn
-}
-
-func (m *mockSessionStore) Set(ctx context.Context, groupID string, state interface{}) error {
-	m.setCalls++
-	return nil
-}
-
-func (m *mockSessionStore) Delete(ctx context.Context, groupID string) {}
-
-func (m *mockSessionStore) List(ctx context.Context) []string { return nil }
-
-// TestLoadFields_TypeMismatch verifies that when a custom SessionStore
-// returns a non-[]byte value (violating the persistence contract), the handler
-// falls back to fresh state gracefully — no panic, ok=false, nil state.
+// A store gives something that is no JSON object, for example a table that an app changed. The
+// page starts with its start values.
 func TestLoadFields_TypeMismatch(t *testing.T) {
-	store := &mockSessionStore{getReturn: testHandleState{Count: 5}}
-	h := &liveHandler{
-		config:      mountConfig{SessionStore: store, Template: &Template{name: "test"}},
-		persistable: AsState(&testHandleState{}).(persistableState),
-	}
-
-	state, _, ok, _ := h.loadFields(context.Background(), "/", readByLive)
-	if ok {
-		t.Error("Expected ok=false when stored value is not []byte")
-	}
-	if state != nil {
-		t.Errorf("Expected nil state on type mismatch, got %v", state)
+	for _, data := range []string{``, `5`, `[1]`, `{`, `{"Count":"text"}`} {
+		store := newTableStore()
+		h := &liveHandler{
+			config:      mountConfig{SessionStore: store, Template: &Template{name: "test"}},
+			persistable: AsState(&testHandleState{}).(persistableState),
+		}
+		if saved, err := store.Set(t.Context(), "g1", "page", []byte(data), 0, 7); !saved || err != nil {
+			t.Fatal(saved, err)
+		}
+		if state, known, ok, err := h.loadPage(t.Context(), "g1", "page", "", readByLive); ok || state != nil || err != nil || known.version != 7 {
+			t.Errorf("%s: gives %v, %v, %v, version %d", data, state, ok, err, known.version)
+		}
 	}
 }
 
@@ -3473,15 +3452,15 @@ func TestLoadFields_TypeMismatch(t *testing.T) {
 // EncodePersistFields fails, saveFields logs and returns without
 // calling SessionStore.Set — no panic, no partial write.
 func TestSaveFields_SerializationFailureIsGraceful(t *testing.T) {
-	store := &mockSessionStore{}
+	store := newAppStore()
 	h := &liveHandler{
 		config:      mountConfig{SessionStore: store},
 		persistable: AsState(&unserializableState{}).(persistableState),
 	}
 
-	h.saveFields(context.Background(), &connState{groupID: "g1", state: unserializableState{Bad: func() {}}})
+	h.saveFields(context.Background(), &connState{groupID: "g1", state: unserializableState{Bad: func() {}}}, nil)
 
-	if store.setCalls != 0 {
-		t.Errorf("Expected Set to not be called on serialization failure, got %d calls", store.setCalls)
+	if calls := store.sets.Load(); calls != 0 {
+		t.Errorf("Expected Set to not be called on serialization failure, got %d calls", calls)
 	}
 }

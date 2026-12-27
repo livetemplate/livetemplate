@@ -3,14 +3,15 @@ package livetemplate
 import (
 	"bytes"
 	"context"
-	"errors"
 	"fmt"
 	"io"
-	"log/slog"
+	"maps"
 	"math"
 	"math/rand/v2"
 	"net"
+	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -106,9 +107,23 @@ type serverTab struct {
 func loadTab(t *testing.T, srv *httptest.Server, path string) *serverTab {
 	t.Helper()
 	h := srv.Config.Handler.(*liveHandler)
-	state, known, ok, err := h.loadFields(t.Context(), path, readByLive)
+	state, known, ok, err := h.loadPage(t.Context(), "g1", pageID("test", "", path), "", readByLive)
 	if !ok || err != nil {
 		t.Fatalf("no stored fields of %s: %v", path, err)
+	}
+	return &serverTab{h, &connState{groupID: "g1", state: state, known: known}}
+}
+
+// startTab is loadTab for a page that can be new.
+func startTab(t *testing.T, srv *httptest.Server, path string) *serverTab {
+	t.Helper()
+	h := srv.Config.Handler.(*liveHandler)
+	state, known, ok, err := h.loadPage(t.Context(), "g1", pageID("test", "", path), "", readByPage)
+	if err == nil && !ok {
+		state, err = h.freshState("g1", &known)
+	}
+	if err != nil {
+		t.Fatal(err)
 	}
 	return &serverTab{h, &connState{groupID: "g1", state: state, known: known}}
 }
@@ -122,10 +137,11 @@ func (tb *serverTab) change(t *testing.T, change func(s *storedState)) {
 
 // try is change for a save that can fail.
 func (tb *serverTab) try(t *testing.T, change func(s *storedState)) bool {
-	state := tb.connSt.state.(storedState)
+	before := tb.connSt.state
+	state := before.(storedState)
 	change(&state)
 	tb.connSt.state = state
-	return tb.h.saveFields(t.Context(), tb.connSt)
+	return tb.h.saveFields(t.Context(), tb.connSt, before)
 }
 
 // has gives what the store has for the path of a tab.
@@ -160,7 +176,7 @@ func (tb *serverTab) changeBeside(t *testing.T, change func(s *storedState)) {
 	tb.connSt.state = state
 	save := tb.toSave(t)
 	defer save.fields.free()
-	tb.h.writeSaves(t.Context(), "g1", []*fieldSave{save})
+	tb.h.savePage(t.Context(), "g1", []*fieldSave{save})
 	if save.err != nil {
 		t.Fatal(save.err)
 	}
@@ -168,85 +184,83 @@ func (tb *serverTab) changeBeside(t *testing.T, change func(s *storedState)) {
 }
 
 func small(s *storedState) { s.Note = "b" }
-func large(s *storedState) { s.Note = strings.Repeat("b", largeState) }
+func large(s *storedState) { s.Note = strings.Repeat("b", largeData) }
 func huge(s *storedState)  { s.Note = strings.Repeat("b", largeMove) }
 
-// The speed of a save is the number of its calls. Before each path had its own fields, a
-// save was one call, and an HTTP action two.
+// The speed of a save is the number of its calls. The table in docs/references/session.md has
+// the same numbers. The memory store gets the calls of a store of an app.
 func TestStoredFields_Calls(t *testing.T) {
-	for name, note := range map[string]func(*storedState){"small": small, "large": large} {
-		t.Run(name, func(t *testing.T) {
-			store, hook := newHookedStore(t)
-			srv := storedServer(t, store)
-			for i := range 20 {
-				path := fmt.Sprintf("%s/%d", srv.URL, i)
-				openPage(t, path)
-				sendForm(t, path, "save", "n", fmt.Sprint(i))
-			}
-			a, b := loadTab(t, srv, "/19"), loadTab(t, srv, "/19")
-			other := loadTab(t, srv, "/3")
-			a.change(t, note) // Redis knows the script now
-			calls := func(what string, want int32, do func()) {
-				t.Helper()
-				before := hook.calls.Load()
-				do()
-				if got := hook.calls.Load() - before; got != want {
-					t.Errorf("%s: %d calls, want %d", what, got, want)
+	inRedis, hook := newHookedStore(t)
+	app := newAppStore()
+	for name, test := range map[string]struct {
+		store SessionStore
+		calls func() int32
+	}{
+		"redis": {inRedis, hook.calls.Load},
+		"app":   {app, func() int32 { return app.gets.Load() + app.sets.Load() }},
+	} {
+		for size, note := range map[string]func(*storedState){"small": small, "large": large} {
+			t.Run(name+" "+size, func(t *testing.T) {
+				srv := storedServer(t, test.store)
+				for i := range 20 {
+					path := fmt.Sprintf("%s/%d", srv.URL, i)
+					openPage(t, path)
+					sendForm(t, path, "save", "n", fmt.Sprint(i))
 				}
-			}
-			calls("a change", 1, func() { a.change(t, func(s *storedState) { s.Saved++ }) })
-			calls("no change", 0, func() { a.change(t, func(*storedState) {}) })
-			calls("a page that was not used last", 1, func() { other.change(t, func(s *storedState) { s.Saved++ }) })
-			calls("two pages in turns", 6, func() {
-				for range 3 {
-					a.change(t, func(s *storedState) { s.Saved++ })
-					other.change(t, func(s *storedState) { s.Saved++ })
+				a, b := loadTab(t, srv, "/19"), loadTab(t, srv, "/19")
+				other := loadTab(t, srv, "/3")
+				a.change(t, note) // Redis knows the script now
+				calls := func(what string, want int32, do func()) {
+					t.Helper()
+					before := test.calls()
+					do()
+					if got := test.calls() - before; got != want {
+						t.Errorf("%s: %d calls, want %d", what, got, want)
+					}
 				}
+				calls("a change", 1, func() { a.change(t, func(s *storedState) { s.Saved++ }) })
+				calls("no change", 0, func() { a.change(t, func(*storedState) {}) })
+				calls("a page that was not used last", 1, func() { other.change(t, func(s *storedState) { s.Saved++ }) })
+				calls("two pages in turns", 6, func() {
+					for range 3 {
+						a.change(t, func(s *storedState) { s.Saved++ })
+						other.change(t, func(s *storedState) { s.Saved++ })
+					}
+				})
+				calls("the first change after one of a different tab", 3, func() { b.change(t, func(s *storedState) { s.Tags = map[string]int{"b": 1} }) })
+				if size == "small" {
+					calls("the next one", 1, func() { b.change(t, func(s *storedState) { s.Tags = nil }) })
+					calls("then two tabs in turns", 6, func() {
+						for range 3 {
+							a.change(t, func(s *storedState) { s.Saved++ })
+							b.change(t, func(s *storedState) { s.Tags = map[string]int{"b": s.Tags["b"] + 1} })
+						}
+					})
+				}
+				calls("a sync field or a new tab", 1, func() { b = loadTab(t, srv, "/19") })
+				calls("a change after it", 1, func() { b.change(t, func(s *storedState) { s.Saved++ }) })
+				calls("a load of a page again", 1, func() { openPage(t, srv.URL+"/5") })
+				old := time.Now().Add(-storedIsFresh - time.Second)
+				r := inStore(t, test.store, "/5")
+				object, _, _ := strings.Cut(string(r.data), ","+recordKey)
+				if saved, err := test.store.Set(t.Context(), "g1", pageID("test", "", "/5"), appendTail([]byte(object), r.origin, old.Unix(), r.loaded), r.version, r.version); !saved || err != nil {
+					t.Fatal(saved, err)
+				}
+				calls("a load after a longer time", 2, func() { openPage(t, srv.URL+"/5") })
+				calls("and one time more", 1, func() { openPage(t, srv.URL+"/5") })
+				calls("a new page", 2, func() { openPage(t, srv.URL+"/new") })
+				calls("a change over HTTP", 2, func() { sendForm(t, srv.URL+"/5", "save", "n", "77") })
+				calls("no change over HTTP", 1, func() { sendForm(t, srv.URL+"/5", "setText", "text", "x") })
+				wantPage(t, openPage(t, srv.URL+"/5"), "saved-77 note- tags-0 text-")
+				wantPage(t, openPage(t, srv.URL+"/3"), "saved-7 note- tags-0 text-")
+				deleteSession(t, test.store)
+				calls("the first change after the store lost the data", 5, func() { a.change(t, func(s *storedState) { s.Saved++ }) })
+				deleteSession(t, test.store)
+				calls("a page after the end of a session", 2, func() { openPage(t, srv.URL+"/19") })
+				deleteSession(t, test.store)
 			})
-			calls("the first change after one of a different tab", 2, func() { b.change(t, func(s *storedState) { s.Tags = map[string]int{"b": 1} }) })
-			if name == "small" {
-				calls("the next one", 1, func() { b.change(t, func(s *storedState) { s.Tags = nil }) })
-			}
-			calls("a sync field or a new tab", 1, func() { b = loadTab(t, srv, "/19") })
-			calls("a change after it", 1, func() { b.change(t, func(s *storedState) { s.Saved++ }) })
-			calls("a load of a page again", 2, func() { openPage(t, srv.URL+"/5") })
-			calls("and one time more", 1, func() { openPage(t, srv.URL+"/5") })
-			calls("a new page", 2, func() { openPage(t, srv.URL+"/new") })
-			calls("a change over HTTP", 2, func() { sendForm(t, srv.URL+"/5", "save", "n", "77") })
-			calls("no change over HTTP", 1, func() { sendForm(t, srv.URL+"/5", "setText", "text", "x") })
-			wantPage(t, openPage(t, srv.URL+"/5"), "saved-77 note- tags-0 text-")
-			wantPage(t, openPage(t, srv.URL+"/3"), "saved-7 note- tags-0 text-")
-		})
+		}
 	}
-}
-
-// What a store of an app gets stays the same: a save is one Get and one Set.
-func TestStoredFields_CallsOfAnAppStore(t *testing.T) {
-	store := &callingStore{SessionStore: NewMemorySessionStore()}
-	srv := storedServer(t, store)
-	openPage(t, srv.URL)
-	sendForm(t, srv.URL, "save", "n", "1")
-	a := loadTab(t, srv, "/")
-	store.gets, store.sets = 0, 0
-	a.change(t, func(s *storedState) { s.Saved++ })
-	if store.gets != 1 || store.sets != 1 {
-		t.Errorf("%d times Get, %d times Set, want 1 and 1", store.gets, store.sets)
-	}
-}
-
-type callingStore struct {
-	SessionStore
-	gets, sets int
-}
-
-func (c *callingStore) Get(ctx context.Context, groupID string) any {
-	c.gets++
-	return c.SessionStore.Get(ctx, groupID)
-}
-
-func (c *callingStore) Set(ctx context.Context, groupID string, state any) error {
-	c.sets++
-	return c.SessionStore.Set(ctx, groupID, state)
 }
 
 // Two servers have one Redis, and the second one saves between the load and the script of
@@ -276,11 +290,9 @@ func TestStoredFields_TwoServers(t *testing.T) {
 			}
 
 			// The first pages of a session on two servers, at the same moment.
-			first.Delete(t.Context(), "g1")
+			deleteSession(t, first)
 			hook.around = func(send func() error) error {
-				fresh := &serverTab{srvB.Config.Handler.(*liveHandler), &connState{groupID: "g1", state: storedState{Saved: 5},
-					known: knownFields{own: pageID("test", "", "/b"), id: pageID("test", "", "/b"), loaded: true}}}
-				fresh.changeBeside(t, func(*storedState) {})
+				startTab(t, srvB, "/b").changeBeside(t, func(s *storedState) { s.Saved = 5 })
 				return send()
 			}
 			openPage(t, srvA.URL+"/a")
@@ -293,13 +305,10 @@ func TestStoredFields_TwoServers(t *testing.T) {
 // Many tabs on two servers change the same page at the same time.
 func TestStoredFields_ManyAtTheSameTime(t *testing.T) {
 	srvA, srvB, _, _ := twoServers(t)
-	var log bytes.Buffer
-	old := slog.Default()
-	slog.SetDefault(slog.New(slog.NewTextHandler(&log, nil)))
-	defer slog.SetDefault(old)
+	log := logged(t)
 	defer func() {
 		if t.Failed() {
-			t.Log(log.String())
+			t.Log(log)
 		}
 	}()
 	servers := []*httptest.Server{srvA, srvB}
@@ -334,7 +343,7 @@ func TestStoredFields_ManyAtTheSameTime(t *testing.T) {
 			for range tabs {
 				<-done
 			}
-			got := loadTab(t, srv[0], "/").connSt.state.(storedState)
+			got := has(t, srv[0], "/")
 			if got.Saved != 149 || got.Note != "49" || got.Tags["49"] != 1 {
 				t.Errorf("a change is lost: %+v", got)
 			}
@@ -344,7 +353,7 @@ func TestStoredFields_ManyAtTheSameTime(t *testing.T) {
 
 // The script ran, but the network stopped before the answer. go-redis then sends the
 // command again, and after some times core reads the store.
-func TestStoredFields_LostAnswer(t *testing.T) {
+func TestRedisStore_LostAnswer(t *testing.T) {
 	for name, note := range map[string]func(*storedState){"small": small, "large": large, "huge": huge} {
 		for how, around := range map[string]func(send func() error, between func()) error{
 			"go-redis sends it again": func(send func() error, between func()) error {
@@ -366,16 +375,16 @@ func TestStoredFields_LostAnswer(t *testing.T) {
 				a, b, other := loadTab(t, srv, "/"), loadTab(t, srv, "/"), loadTab(t, srv, "/other")
 				tries := func(tab *serverTab, change func(*storedState), between func()) {
 					t.Helper()
-					first, found := uint64(0), false
+					first, found := int64(0), false
 					hook.around = func(send func() error) error {
 						return around(send, func() {
-							first, found = loadTab(t, srv, "/").connSt.known.stamp, true
+							first, found = loadTab(t, srv, "/").connSt.known.version, true
 							between()
 						})
 					}
 					tab.change(t, change)
-					if stamp := tab.connSt.known.stamp; !found || stamp != first || loadTab(t, srv, "/").connSt.known.stamp != stamp {
-						t.Error("the change was stored two times, or the tab does not know its stamp")
+					if version := tab.connSt.known.version; !found || version != first || loadTab(t, srv, "/").connSt.known.version != version {
+						t.Error("the change was stored two times, or the tab does not know its version")
 					}
 				}
 				tries(a, note, func() {})
@@ -392,7 +401,7 @@ func TestStoredFields_LostAnswer(t *testing.T) {
 				if got.Saved != 3 || len(got.Tags) != 1 || got.Note != a.connSt.state.(storedState).Note {
 					t.Errorf("one change is lost: %+v", got)
 				}
-				if store.plain() {
+				if refusedNow(&store.noScripts) {
 					t.Error("a fault of the network stops the scripts")
 				}
 			})
@@ -400,8 +409,8 @@ func TestStoredFields_LostAnswer(t *testing.T) {
 	}
 }
 
-// A server or a proxy that permits no scripts gets a read and a write, as each other store.
-func TestStoredFields_NoScripts(t *testing.T) {
+// A server or a proxy that permits no scripts gets WATCH and a transaction.
+func TestRedisStore_NoScripts(t *testing.T) {
 	for name, note := range map[string]func(*storedState){"small": small, "large": large, "huge": huge} {
 		t.Run(name, func(t *testing.T) {
 			store, hook := newHookedStore(t)
@@ -424,12 +433,12 @@ func TestStoredFields_NoScripts(t *testing.T) {
 			}
 
 			hook.refuse.Store(false)
-			store.plainUntil.Store(0) // a minute later
+			store.noScripts.Store(0) // a minute later
 			calls := hook.calls.Load()
-			a.change(t, func(s *storedState) { s.Saved = 5 }) // Redis does not know the script yet, and the page changed
-			want := int32(3)
-			if name == "huge" {
-				want = 6 // the script with and without its text, WATCH, HGETALL, the transaction, UNWATCH
+			a.change(t, func(s *storedState) { s.Saved = 5 }) // Redis does not know the script yet
+			want := int32(2)
+			if name == "huge" { // the server does not remember it, so the first Set is refused
+				want = 4
 			}
 			if got := hook.calls.Load() - calls; got != want {
 				t.Errorf("%d calls after Redis takes scripts again, want %d", got, want)
@@ -451,22 +460,22 @@ func scramble(data []byte) []byte {
 	return data
 }
 
-func (s secretRedis) Get(ctx context.Context, groupID string) any {
-	data, _ := s.RedisSessionStore.Get(ctx, groupID).([]byte)
-	return scramble(data)
+func (s secretRedis) Get(ctx context.Context, session, page string) ([]byte, int64, error) {
+	data, version, err := s.RedisSessionStore.Get(ctx, session, page)
+	return scramble(data), version, err
 }
 
-func (s secretRedis) Set(ctx context.Context, groupID string, state any) error {
-	return s.RedisSessionStore.Set(ctx, groupID, scramble(state.([]byte)))
+func (s secretRedis) Set(ctx context.Context, session, page string, data []byte, old, new int64) (bool, error) {
+	return s.RedisSessionStore.Set(ctx, session, page, scramble(data), old, new)
 }
 
-func (s secretMemory) Get(ctx context.Context, groupID string) any {
-	data, _ := s.MemorySessionStore.Get(ctx, groupID).([]byte)
-	return scramble(data)
+func (s secretMemory) Get(ctx context.Context, session, page string) ([]byte, int64, error) {
+	data, version, err := s.MemorySessionStore.Get(ctx, session, page)
+	return scramble(data), version, err
 }
 
-func (s secretMemory) Set(ctx context.Context, groupID string, state any) error {
-	return s.MemorySessionStore.Set(ctx, groupID, scramble(state.([]byte)))
+func (s secretMemory) Set(ctx context.Context, session, page string, data []byte, old, new int64) (bool, error) {
+	return s.MemorySessionStore.Set(ctx, session, page, scramble(data), old, new)
 }
 
 func TestStoredFields_StoreInAStore(t *testing.T) {
@@ -479,75 +488,61 @@ func TestStoredFields_StoreInAStore(t *testing.T) {
 			sendForm(t, srv.URL, "setNote", "note", "secret")
 			openTab(t, srv, "/", "g1").do(t, "save", "n", 1)
 			wantPage(t, openPage(t, srv.URL), "saved-1 note-secret tags-0 text-")
-			raw := inner.Get(t.Context(), "g1")
 			if name == "memory" {
-				raw = memory.Get(t.Context(), "g1")
+				store = memory
+			} else {
+				store = inner
 			}
-			if data, _ := raw.([]byte); len(data) == 0 || strings.Contains(string(data), "secret") {
-				t.Errorf("core went around the store of the app: %q", data)
+			if r := inStore(t, store, "/"); len(r.data) == 0 || strings.Contains(string(r.data), "secret") {
+				t.Errorf("core went around the store of the app: %q", r.data)
 			}
 		})
 	}
 }
 
-// Get gives an app the same bytes as before, and Set takes them back, for example from a
-// copy that the app made.
-func TestStoredFields_CopyOfAValue(t *testing.T) {
-	redisStore, _ := newRedisStore(t)
-	for name, store := range map[string]SessionStore{"redis": redisStore, "memory": NewMemorySessionStore()} {
-		t.Run(name, func(t *testing.T) {
-			srv := storedServer(t, store)
-			for _, path := range []string{"/a", "/b"} {
-				openPage(t, srv.URL+path)
-				sendForm(t, srv.URL+path, "setNote", "note", path)
-			}
-			copied, ok := store.Get(t.Context(), "g1").([]byte)
-			if v, split := splitStored(copied); !ok || !split || !strings.Contains(string(v.packed), "/a") {
-				t.Fatalf("Get gives %q", copied)
-			}
-			tab := loadTab(t, srv, "/b")
-			store.Delete(t.Context(), "g1")
-			if err := store.Set(t.Context(), "g1", copied); err != nil {
-				t.Fatal(err)
-			}
-			if got, _ := store.Get(t.Context(), "g1").([]byte); !bytes.Equal(got, copied) {
-				t.Errorf("Get gives %q after Set of %q", got, copied)
-			}
-			tab.change(t, func(s *storedState) { s.Saved = 1 })
-			tab.change(t, func(s *storedState) { s.Saved = 2 })
-			wantPage(t, openPage(t, srv.URL+"/a"), "saved-10 note-/a tags-0 text-")
-			wantPage(t, openPage(t, srv.URL+"/b"), "saved-2 note-/b tags-0 text-")
-		})
-	}
-}
-
-// v0.39.12 on a different server: it reads the hash, and writes the whole hash.
-func TestStoredFields_OldVersionInRedis(t *testing.T) {
+// v0.39.12 on a different server, or after a step back: it reads the hash, and writes the
+// whole hash.
+func TestRedisStore_StepBack(t *testing.T) {
 	store, _ := newRedisStore(t)
 	srv := storedServer(t, store)
+	key := sessionKeyPrefix + "g1"
+	oldReads := func() storedState {
+		t.Helper()
+		hash := store.client.HGetAll(t.Context(), key).Val()
+		if !strings.HasPrefix(hash["_meta"], `{"version":"2",`) {
+			t.Fatalf("v0.39.12 reads %v", hash)
+		}
+		return releasedRead(t, []byte(hash["state"]))
+	}
 	for i, path := range []string{"/a", "/b"} {
 		openPage(t, srv.URL+path)
 		sendForm(t, srv.URL+path, "save", "n", fmt.Sprint(i+1))
 	}
-	key := sessionKeyPrefix + "g1"
-	hash := store.client.HGetAll(t.Context(), key).Val()
-	if !strings.HasPrefix(hash["_meta"], `{"version":"2",`) || releasedRead(t, []byte(hash["state"])).Saved != 2 {
-		t.Errorf("v0.39.12 reads %v, want the fields of the page that was used last", hash)
+	if got := oldReads(); got.Saved != 2 {
+		t.Errorf("v0.39.12 reads %+v, want the fields of the page that was saved last", got)
 	}
 
 	b := loadTab(t, srv, "/b")
-	releasedWrite := func(state string) {
-		store.client.Del(t.Context(), key)
-		store.client.HSet(t.Context(), key, "_meta", `{"version":"2","updated_at":1766750000}`, "state", state, "counter", "of a much older version")
-	}
-	releasedWrite(`{"Saved":3,"note":"old","Tags":null}`)
+	releasedWrite(t, store, `{"Saved":3,"note":"old","Tags":null}`)
 	assertTreeContains(t, openTab(t, srv, "/c", "g1").first, "old", "a new tab")
-	releasedWrite(`{"Saved":4,"note":"old","Tags":null}`)
+	releasedWrite(t, store, `{"Saved":4,"note":"old","Tags":null}`) // between the Get and the Set of b
 	b.change(t, func(s *storedState) { s.Note = "b" })
 	wantPage(t, openPage(t, srv.URL+"/b"), "saved-2 note-b tags-0 text-")
 	if store.client.HExists(t.Context(), key, "counter").Val() {
 		t.Error("the save left a field of an older version")
 	}
+	if got := oldReads(); got.Saved != 2 {
+		t.Errorf("v0.39.12 reads %+v after the save of /b", got)
+	}
+
+	// A page above 64 KB stays the one that v0.39.12 reads.
+	b.change(t, func(s *storedState) { s.Saved, s.Note = 5, strings.Repeat("b", largeMove) })
+	openPage(t, srv.URL+"/a")
+	sendForm(t, srv.URL+"/a", "save", "n", "6")
+	if got := oldReads(); got.Saved != 5 {
+		t.Errorf("v0.39.12 reads the page with %d, want the large one", got.Saved)
+	}
+	wantPage(t, openPage(t, srv.URL+"/a"), "saved-6 note- tags-0 text-")
 }
 
 func TestStoredFields_TTL(t *testing.T) {
@@ -579,18 +574,18 @@ func TestStoredFields_TTL(t *testing.T) {
 	}
 }
 
-// A write without a change keeps the stamp, so the other tabs of the page need no read.
-func TestStoredFields_StampStays(t *testing.T) {
+// A write without a change keeps the version, so the other tabs of the page need no read.
+func TestStoredFields_VersionStays(t *testing.T) {
 	withEachStore(t, func(t *testing.T, store SessionStore) {
 		srv := storedServer(t, store)
 		openPage(t, srv.URL)
 		tab := loadTab(t, srv, "/")
-		stamp := tab.connSt.known.stamp
+		version := tab.connSt.known.version
 		tab.connSt.known.used = time.Now().Add(-storedIsFresh)
 		tab.change(t, func(*storedState) {})
 		now := loadTab(t, srv, "/")
-		if got := now.connSt.known.stamp; got != stamp || stamp == 0 {
-			t.Errorf("the stamp was %x and is %x", stamp, got)
+		if got := now.connSt.known.version; got != version || version == 0 {
+			t.Errorf("the version was %x and is %x", version, got)
 		}
 		tab.change(t, small)
 		if now = loadTab(t, srv, "/"); !now.connSt.known.marked {
@@ -618,7 +613,7 @@ func TestStoredFields_Kept(t *testing.T) {
 			if kept := len(b.connSt.known.kept["note"]); kept > maxKeptFields {
 				t.Errorf("the tab keeps %d bytes", kept)
 			}
-			store.Delete(t.Context(), "g1")
+			deleteSession(t, store)
 			b.change(t, func(s *storedState) { s.Saved = 5 })
 			if got := loadTab(t, srv, "/").connSt.state.(storedState); got.Note != "" || got.Saved != 5 {
 				t.Errorf("after the end of the session: %+v", got)
@@ -631,64 +626,46 @@ func TestStoredFields_Kept(t *testing.T) {
 			if got := loadTab(t, srv, "/").connSt.state.(storedState); got.Note != "own" || got.Saved != 8 {
 				t.Errorf("the value of a different tab is back: %+v", got)
 			}
-			store.Delete(t.Context(), "g1")
+			deleteSession(t, store)
 		}
 	})
 }
 
-// A form can save before any page has fields, beside other forms and beside a page load.
+// A form can save before any page has fields, beside a page load.
 func TestStoredFields_FormsWithoutAPage(t *testing.T) {
 	withEachStore(t, func(t *testing.T, store SessionStore) {
 		srv := storedServer(t, store)
 		h := srv.Config.Handler.(*liveHandler)
-		for range 200 {
-			store.Delete(t.Context(), "g1")
-			_, known, _, err := h.loadFields(t.Context(), "/page/save", readByOther)
+		for range 50 {
+			deleteSession(t, store)
+			page := startTab(t, srv, "/page")
+			_, known, _, err := h.loadPage(t.Context(), "g1", pageID("test", "", "/page/save"), "", readByOther)
 			if err != nil {
 				t.Fatal(err)
 			}
-			page, form := known, known
-			page.own = pageID(h.config.Template.name, "", "/page")
-			page.id, page.loaded = page.own, true
+			form := &serverTab{h, &connState{groupID: "g1", state: storedState{}, known: known}}
 			var wg sync.WaitGroup
-			for _, tab := range []*connState{
-				{state: storedState{Note: "page"}, known: page},
-				{state: storedState{Note: "form"}, known: form},
-			} {
-				tab.groupID = "g1"
-				wg.Go(func() {
-					if !h.saveFields(t.Context(), tab) {
-						t.Error("the save failed")
-					}
-				})
+			for note, tab := range map[string]*serverTab{"page": page, "form": form} {
+				wg.Go(func() { tab.change(t, func(s *storedState) { s.Note = note }) })
 			}
 			wg.Wait()
-			v, err := asValue(store.Get(t.Context(), "g1"), "g1")
-			if err != nil || v.id != page.id {
-				t.Fatalf("the page load is lost: %s", v.bytes())
+			if r := inStore(t, store, "/page"); !r.loaded || !strings.Contains(string(r.data), `"page"`) {
+				t.Fatalf("the page load is lost: %s", r.data)
 			}
 		}
 	})
 }
 
-// A form with a different address than its page can come before the page has fields.
+// A form has a different address than its page, and the server started again without the
+// stored fields of the page. The page must show what the form changed.
 func TestStoredFields_PageInTheMeantime(t *testing.T) {
 	withEachStore(t, func(t *testing.T, store SessionStore) {
 		srv := storedServer(t, store)
-		h := srv.Config.Handler.(*liveHandler)
-		_, known, ok, err := h.loadFields(t.Context(), "/page/save", readByOther)
-		if ok || err != nil {
-			t.Fatalf("an empty store has fields: %v", err)
-		}
-		form := &serverTab{h, &connState{groupID: "g1", state: storedState{Saved: 10}, known: known}}
-		openPage(t, srv.URL+"/page")
-		sendForm(t, srv.URL+"/page", "save", "n", "1")
-		openPage(t, srv.URL+"/other")
-		openPage(t, srv.URL+"/page")
-		form.change(t, func(s *storedState) { s.Note = "form" })
-		if got := loadTab(t, srv, "/page").connSt.state.(storedState).Note; got != "form" {
-			t.Errorf("the page has the note %q", got)
-		}
+		form := &browserPage{srv: srv, group: "g1"}
+		form.do(t, http.MethodPost, "/page/save", strings.NewReader("lvt-action=save&n=4"), http.Header{
+			"Content-Type": {"application/x-www-form-urlencoded"}, "Accept": {"text/html"}, "Referer": {srv.URL + "/page"},
+		})
+		wantPage(t, openPage(t, srv.URL+"/page"), "saved-4 note- tags-0 text-")
 		wantPage(t, openPage(t, srv.URL+"/other"), "saved-10 note- tags-0 text-")
 	})
 }
@@ -701,7 +678,7 @@ func TestStoredFields_SaveDuringALoad(t *testing.T) {
 	page := loadTab(t, srv, "/page")
 	page.change(t, func(s *storedState) { s.Note = "old" })
 	other := loadTab(t, srv, "/page") // of a different handler
-	other.connSt.known = knownFields{own: pageID("other", "", "/"), id: pageID("other", "", "/")}
+	other.connSt.known = knownFields{id: pageID("other", "", "/")}
 	other.change(t, small)
 
 	read := false
@@ -714,83 +691,101 @@ func TestStoredFields_SaveDuringALoad(t *testing.T) {
 	}
 }
 
-// swapScript and storedValue.put give the same pages for any list of saves.
-func TestSwapScript(t *testing.T) {
+// swapScript and redisHash.set do the same for any list of calls, also if v0.39.12 writes
+// between them. The hash has no field that nobody can find.
+func TestRedisStore_Random(t *testing.T) {
 	mini, _ := newRedisStore(t)
 	stores := map[string]*RedisSessionStore{"miniredis": mini}
 	if testutil.IsDockerAvailable() && !testing.Short() {
 		stores["Redis"] = NewRedisSessionStore(testutil.GetTestRedisClient(t))
 	}
 	for name, store := range stores {
-		t.Run(name, func(t *testing.T) {
-			for group, limits := range map[string]struct{ paths, size int }{
-				"few": {5, 20}, "large": {12, 3 * largeState}, "many": {maxStoredPaths + 20, 20}, "larger": {5, 2 * maxOlderFields},
-			} {
-				memory := NewMemorySessionStore()
-				random := rand.New(rand.NewPCG(1, 2))
-				known, byChange := map[string]storedPage{}, 0
-				for i := range 3 * limits.paths {
-					id := pageID("h", "", fmt.Sprint(random.IntN(limits.paths)))
-					page := storedPage{id: id, stamp: newStamp(0), loaded: random.IntN(2) == 0, fields: []byte(`{}`)}
-					if n := random.IntN(limits.size); n > 0 {
-						page.fields = fmt.Appendf(nil, `{"a":"%s"}`, strings.Repeat("é", n/2))
+		for limits, sizes := range map[int][]int{
+			5: {5, 100, 3000, largeMove + 100}, maxStoredPages + 10: {5, 100}, 30: {60 << 10, 50 << 10, largeMove + 100, 5},
+		} {
+			t.Run(fmt.Sprint(name, " ", limits, " pages"), func(t *testing.T) {
+				t.Parallel()
+				group := fmt.Sprint("random", limits)
+				key := sessionKeyPrefix + group
+				random := rand.New(rand.NewPCG(1, uint64(limits)))
+				want, saves := redisHash{}, 0
+				for i := range 1500 {
+					page := fmt.Sprintf("/%d é\"", random.IntN(limits))
+					data := []byte(strings.Repeat("é", sizes[random.IntN(len(sizes))]/2))
+					_, version, _ := want.find(quotedPage(page))
+					old, _ := strconv.ParseInt(version, 16, 64)
+					next := newVersion(old)
+					switch random.IntN(12) {
+					case 0:
+						old = 0
+					case 1:
+						old = newVersion(0)
+					case 2:
+						next = max(old, 1) // it is only a sign of use
+					case 3:
+						if random.IntN(3) == 0 {
+							state := fmt.Sprintf(`{"n":%d}`, i)
+							releasedWriteTo(t, store, group, state)
+							want = redisHash{metaField: `{"version":"2","updated_at":1766750000}`, stateField: state, "counter": "of a much older version"}
+						}
+					case 4:
+						if random.IntN(10) == 0 {
+							want = redisHash{}
+							if err := store.Delete(t.Context(), group); err != nil {
+								t.Fatal(err)
+							}
+						}
 					}
-					base := known[id].stamp
-					if random.IntN(4) == 0 {
-						base = newStamp(0) // a different tab was faster
+					var saved [2]bool
+					var err error
+					// The answer of the first call can get lost.
+					for n := range 1 + random.IntN(2) {
+						if saved[0], err = store.Set(t.Context(), group, page, data, old, next); err != nil {
+							t.Fatal(err)
+						}
+						saved[1] = want.set(quotedPage(page), string(data), hexVersion(old), hexVersion(next), time.Now())
+						if saved[0] != saved[1] {
+							t.Fatalf("call %d, try %d: saved is %v", i, n, saved)
+						}
 					}
-					want, wantResult, _ := memory.swapPage(t.Context(), group, base, page, time.Now())
-					got, result, err := store.swapPage(t.Context(), group, base, page, time.Now())
-					if errors.Is(err, errNeedsChange) {
-						byChange++
-						err = store.change(t.Context(), group, err, func(v *storedValue) {
-							got, result = v.swap(base, page, time.Now())
-						})
+					if saved[0] {
+						saves++
 					}
-					if err != nil || result != wantResult || got.stamp != want.stamp || got.loaded != want.loaded || !bytes.Equal(got.fields, want.fields) {
-						t.Fatalf("%s %d: got %v %v (%v), want %v %v", group, i, result, got, err, wantResult, want)
-					}
-					if result != swapRefused {
-						known[id] = page
-					}
-					v := memory.getValue(group).(storedValue)
-					stored, err := store.getToChange(t.Context(), group)
+					have, err := store.client.HGetAll(t.Context(), key).Result()
 					if err != nil {
 						t.Fatal(err)
 					}
-					have := stored.(storedValue)
-					if v.used = have.used; !bytes.Equal(have.bytes(), v.bytes()) {
-						t.Fatalf("%s %d: Redis has\n%.2000s\nwant\n%.2000s", group, i, have.bytes(), v.bytes())
+					if len(want) == 0 { // after a refused large save, there is an empty state for a second
+						if len(have) > 0 && (len(have) > 1 || have[stateField] != "") {
+							t.Fatalf("call %d: Redis has %.200v, want nothing", i, have)
+						}
+						continue
+					}
+					have[metaField], want[metaField] = withoutTime(have[metaField]), withoutTime(want[metaField])
+					if !maps.Equal(have, want) {
+						t.Fatalf("call %d: Redis has\n%.2000v\nwant\n%.2000v", i, have, want)
+					}
+					if data, version, err := store.Get(t.Context(), group, page); err != nil {
+						t.Fatal(err)
+					} else if text, stamp, _ := want.find(quotedPage(page)); string(data) != text || hexVersion(version) != stamp {
+						t.Fatalf("call %d: Get gives version %x and %.80q, want %s and %.80q", i, version, data, stamp, text)
 					}
 				}
-				if want := limits.size > largeMove; want != (byChange > 0) {
-					t.Errorf("%s: the script left %d saves to change", group, byChange)
+				if saves < 800 {
+					t.Errorf("only %d of the calls saved", saves)
 				}
-				// The hash has no field that nobody can find.
-				v := memory.getValue(group).(storedValue)
-				fields := 3
-				for _, p := range v.others {
-					if p.fields != nil {
-						fields++
-					}
-				}
-				if n := store.client.HLen(t.Context(), sessionKeyPrefix+group).Val(); int(n) != fields {
-					t.Errorf("%s: the hash has %d fields, want %d", group, n, fields)
-				}
-				if err := store.setValue(t.Context(), group, v); err != nil {
-					t.Fatal(err)
-				}
-				stored, _ := store.getToChange(t.Context(), group)
-				if have := stored.(storedValue); !bytes.Equal(have.bytes(), v.bytes()) {
-					t.Errorf("%s: a write of all pages gives a different value", group)
-				}
-			}
-		})
+			})
+		}
 	}
 }
 
+func withoutTime(meta string) string {
+	at := strings.Index(meta, metaTime)
+	return meta[:at] + metaTime + strings.Repeat("0", numberSize) + "}"
+}
+
 // The script has one key, so each client of go-redis sends it to the server of this key.
-func TestStoredFields_ClusterAndRing(t *testing.T) {
+func TestRedisStore_ClusterAndRing(t *testing.T) {
 	store, _ := newRedisStore(t)
 	addr := store.client.(*redis.Client).Options().Addr
 	for name, client := range map[string]redis.UniversalClient{
@@ -804,20 +799,20 @@ func TestStoredFields_ClusterAndRing(t *testing.T) {
 			client.AddHook(hook)
 			store := NewRedisSessionStore(client)
 			defer func() { _ = store.Close() }()
-			store.Delete(t.Context(), "g1")
+			deleteSession(t, store)
 			srv := storedServer(t, store)
 			for _, path := range []string{"/a", "/b"} {
 				openPage(t, srv.URL+path)
 				sendForm(t, srv.URL+path, "setNote", "note", path)
-				sendForm(t, srv.URL+path, "setNote", "note", path+strings.Repeat("x", largeState))
+				sendForm(t, srv.URL+path, "setNote", "note", path+strings.Repeat("x", largeData))
 			}
 			a := loadTab(t, srv, "/a")
 			a.change(t, func(s *storedState) { s.Note = "a" })
 			wantPage(t, openPage(t, srv.URL+"/a"), "saved-10 note-a tags-0 text-")
-			if got := loadTab(t, srv, "/b").connSt.state.(storedState).Note; len(got) != 2+largeState {
+			if got := loadTab(t, srv, "/b").connSt.state.(storedState).Note; len(got) != 2+largeData {
 				t.Errorf("/b has %d bytes", len(got))
 			}
-			if hook.tried.Load() == 0 || store.plain() {
+			if hook.tried.Load() == 0 || refusedNow(&store.noScripts) {
 				t.Error("the script did not run")
 			}
 		})
@@ -825,7 +820,7 @@ func TestStoredFields_ClusterAndRing(t *testing.T) {
 }
 
 // Users of a real server without the right to a command that older versions did not need.
-func TestStoredFields_RefusedCommands(t *testing.T) {
+func TestRedisStore_RefusedCommands(t *testing.T) {
 	testutil.SkipIfNoDocker(t)
 	admin := testutil.GetTestRedisClient(t)
 	for name, rights := range map[string][]any{
@@ -846,47 +841,28 @@ func TestStoredFields_RefusedCommands(t *testing.T) {
 			options.Username, options.Password = "u"+name, "pw"
 			store := NewRedisSessionStore(redis.NewClient(&options), WithRetryDelay(time.Millisecond))
 			defer func() { _ = store.Close() }()
-			store.Delete(t.Context(), "g1")
+			deleteSession(t, store)
 			srv := storedServer(t, store)
 			openPage(t, srv.URL+"/other")
 			sendForm(t, srv.URL+"/other", "setNote", "note", "o")
 			openPage(t, srv.URL)
 			refused := false
-			for _, note := range []string{"x", strings.Repeat("y", largeState), strings.Repeat("z", largeMove)} {
-				store.plainUntil.Store(0)
+			for _, note := range []string{"x", strings.Repeat("y", largeData), strings.Repeat("z", largeMove)} {
+				store.noScripts.Store(0)
 				sendForm(t, srv.URL, "setNote", "note", note)
-				refused = refused || store.plain()
-				store.plainUntil.Store(0)
+				refused = refused || refusedNow(&store.noScripts) || refusedNow(&store.noHMGet)
+				store.noScripts.Store(0)
 				sendForm(t, srv.URL+"/other", "save", "n", fmt.Sprint(len(note)))
-				refused = refused || store.plain()
-				store.plainUntil.Store(0)
+				refused = refused || refusedNow(&store.noScripts) || refusedNow(&store.noHMGet)
+				store.noScripts.Store(0)
 				wantPage(t, openPage(t, srv.URL), "saved-10 note-"+note+" tags-0 text-")
-				refused = refused || store.plain()
+				refused = refused || refusedNow(&store.noScripts) || refusedNow(&store.noHMGet)
 			}
-			if !refused {
+			if !refused && name != "watch" { // the script needs no WATCH
 				t.Error("the store sends the refused command again at once")
 			}
 			wantPage(t, openPage(t, srv.URL+"/other"), fmt.Sprintf("saved-%d note-o tags-0 text-", largeMove))
 		})
-	}
-}
-
-func TestChangesAllTheTime(t *testing.T) {
-	srv := storedServer(t, NewMemorySessionStore())
-	openPage(t, srv.URL)
-	for others, want := range map[int]error{300: nil, math.MaxInt: errChangesAllTheTime} {
-		tab := loadTab(t, srv, "/")
-		save := tab.toSave(t)
-		defer save.fields.free()
-		err := swapSaves(t.Context(), func(_ context.Context, _ string, _ uint64, page storedPage, _ time.Time) (storedPage, swapResult, error) {
-			if others--; others < 0 {
-				return page, swapped, nil
-			}
-			return storedPage{stamp: newStamp(0), fields: []byte(`{"Saved":1}`)}, swapRefused, nil
-		}, "g1", []*fieldSave{save}, time.Now())
-		if !errors.Is(err, want) {
-			t.Errorf("err is %v, want %v", err, want)
-		}
 	}
 }
 
@@ -928,7 +904,7 @@ func TestStoredFields_FaultOfTheNetwork(t *testing.T) {
 				hook.fault.Store(nil)
 				b.changeBeside(t, func(s *storedState) { s.Tags = nil })
 				a.change(t, func(*storedState) {})
-				if has(t, srvA, "/").Saved != 2 || len(has(t, srvA, path).Tags) != 0 || store.plain() {
+				if has(t, srvA, "/").Saved != 2 || len(has(t, srvA, path).Tags) != 0 || refusedNow(&store.noScripts) {
 					t.Error("the next save does not repair it")
 				}
 			})
@@ -943,9 +919,9 @@ func TestStoredFields_MissingFields(t *testing.T) {
 	openPage(t, srv.URL+"/other")
 	openPage(t, srv.URL)
 	key := sessionKeyPrefix + "g1"
-	for path, field := range map[string]string{"/": stateField, "/other": pageID("test", "", "/other")} {
+	for path, field := range map[string]string{"/": stateField, "/other": "d:" + quotedPage(pageID("test", "", "/other"))} {
 		knows, knowsNot, empty := loadTab(t, srv, path), loadTab(t, srv, path), loadTab(t, srv, path)
-		knowsNot.connSt.known.stamp, empty.connSt.known.stamp = 0, 0
+		knowsNot.connSt.known.version, empty.connSt.known.version = 0, 0
 		for i, tab := range []*serverTab{knows, knowsNot, empty} {
 			store.client.HDel(t.Context(), key, field)
 			if tab == empty {
@@ -960,38 +936,18 @@ func TestStoredFields_MissingFields(t *testing.T) {
 	}
 }
 
-// The script leaves a large page to WATCH, also if it only has to return it.
-func TestSwapScript_DoesNotReadALargePage(t *testing.T) {
-	store, _ := newRedisStore(t)
-	srv := storedServer(t, store)
-	for _, path := range []string{"/other", "/"} {
-		openPage(t, srv.URL+path)
-		loadTab(t, srv, path).change(t, huge)
-	}
-	for _, path := range []string{"/other", "/"} {
-		page := storedPage{id: pageID("test", "", path), stamp: newStamp(0), fields: []byte(`{}`)}
-		if _, _, err := store.swapPage(t.Context(), "g1", newStamp(0), page, time.Now()); !errors.Is(err, errNeedsChange) {
-			t.Errorf("%s: the script gives %v", path, err)
-		}
-	}
-}
-
-// A save with WATCH reads the page of a server whose clock is ahead. Before it writes, the
-// session ends and starts again. The second try does not take the new page for an older one.
+// A save is refused by a record of a server whose clock is ahead. Before the next try, the
+// session ends and starts again. The save then does not take the new record for an older one.
 func TestStoredFields_NewSessionBetweenTwoTries(t *testing.T) {
 	srvA, srvB, store, hook := twoServers(t)
 	openPage(t, srvA.URL)
 	a := loadTab(t, srvA, "/")
-	page := storedPage{id: pageID("test", "", "/"), stamp: newStamp(0) + 1<<50, fields: []byte(`{}`)}
-	if _, _, err := store.swapPage(t.Context(), "g1", a.connSt.known.stamp, page, time.Now()); err != nil {
-		t.Fatal(err)
+	r := inStore(t, store, "/")
+	if saved, err := store.Set(t.Context(), "g1", pageID("test", "", "/"), r.data, r.version, r.version+1<<50); !saved || err != nil {
+		t.Fatal(saved, err)
 	}
-	if err := store.Set(t.Context(), "g1", store.Get(t.Context(), "g1")); err != nil {
-		t.Fatal(err)
-	}
-	time.Sleep(20 * time.Millisecond)
 	hook.afterRead = func() {
-		store.Delete(t.Context(), "g1")
+		deleteSession(t, store)
 		openPage(t, srvB.URL)
 		loadTab(t, srvB, "/").change(t, func(s *storedState) { s.Note = "new" })
 	}
@@ -1004,19 +960,10 @@ func TestStoredFields_NewSessionBetweenTwoTries(t *testing.T) {
 // Two servers save at the same moment, and the save of the first one needs WATCH.
 func TestStoredFields_TwoServersWithoutTheScript(t *testing.T) {
 	tests := map[string]func(t *testing.T, srvA *httptest.Server, store *RedisSessionStore, hook *callHook) *serverTab{
-		"a large page": func(t *testing.T, srvA *httptest.Server, _ *RedisSessionStore, _ *callHook) *serverTab {
+		"a large page": func(t *testing.T, srvA *httptest.Server, _ *RedisSessionStore, hook *callHook) *serverTab {
 			loadTab(t, srvA, "/").change(t, huge)
-			a := loadTab(t, srvA, "/")
-			openPage(t, srvA.URL+"/new")
-			loadTab(t, srvA, "/new").change(t, huge)
-			return a
-		},
-		"after Set of the app": func(t *testing.T, srvA *httptest.Server, store *RedisSessionStore, _ *callHook) *serverTab {
-			a := loadTab(t, srvA, "/")
-			if err := store.Set(t.Context(), "g1", store.Get(t.Context(), "g1")); err != nil {
-				t.Fatal(err)
-			}
-			return a
+			hook.refuse.Store(true)
+			return loadTab(t, srvA, "/")
 		},
 		"the script fails in itself": func(t *testing.T, srvA *httptest.Server, _ *RedisSessionStore, hook *callHook) *serverTab {
 			hook.around = func(func() error) error {
@@ -1027,10 +974,7 @@ func TestStoredFields_TwoServersWithoutTheScript(t *testing.T) {
 	}
 	for name, prepare := range tests {
 		t.Run(name, func(t *testing.T) {
-			var log bytes.Buffer
-			old := slog.Default()
-			slog.SetDefault(slog.New(slog.NewTextHandler(&log, nil)))
-			defer slog.SetDefault(old)
+			log := logged(t)
 			srvA, srvB, store, hook := twoServers(t)
 			openPage(t, srvA.URL+"/other")
 			openPage(t, srvA.URL)
@@ -1050,11 +994,11 @@ func TestStoredFields_TwoServersWithoutTheScript(t *testing.T) {
 			if got := has(t, srvA, "/other"); got.Saved != 7 {
 				t.Errorf("the change of a different path is lost: %.80v", got)
 			}
-			if store.plain() {
-				t.Error("the scripts stop")
+			if inItself := strings.HasPrefix(name, "the script"); inItself == refusedNow(&store.noScripts) {
+				t.Errorf("the scripts stop: %v", !inItself)
 			}
-			if want := strings.HasPrefix(name, "the script"); want != strings.Contains(log.String(), "The script for the stored fields failed") {
-				t.Errorf("the log has %s", log.String())
+			if !strings.Contains(log.String(), "Redis refused a command") {
+				t.Errorf("the log has %s", log)
 			}
 		})
 	}
@@ -1063,21 +1007,19 @@ func TestStoredFields_TwoServersWithoutTheScript(t *testing.T) {
 // The transaction after WATCH ran, but its answer gets lost, and a different server saves
 // before the next try.
 func TestStoredFields_LostAnswerOfATransaction(t *testing.T) {
-	srvA, srvB, _, hook := twoServers(t)
+	srvA, srvB, store, hook := twoServers(t)
 	for _, path := range []string{"/other", "/"} {
 		openPage(t, srvA.URL+path)
 		loadTab(t, srvA, path).change(t, huge)
 	}
 	a, b := loadTab(t, srvA, "/other"), loadTab(t, srvB, "/other")
-	hook.around = func(send func() error) error { // the script, which leaves it to WATCH
-		hook.around = func(send func() error) error {
-			if err := send(); err != nil {
-				return err
-			}
-			b.changeBeside(t, func(s *storedState) { s.Tags = map[string]int{"b": 1} })
-			return io.ErrUnexpectedEOF
+	store.noScripts.Store(math.MaxInt64)
+	hook.around = func(send func() error) error {
+		if err := send(); err != nil {
+			return err
 		}
-		return send()
+		b.changeBeside(t, func(s *storedState) { s.Tags = map[string]int{"b": 1} })
+		return io.ErrUnexpectedEOF
 	}
 	a.change(t, func(s *storedState) { s.Saved = 1 })
 	got := has(t, srvA, "/other")
@@ -1142,40 +1084,16 @@ type lateStore struct {
 	late error
 }
 
-func (l *lateStore) Set(ctx context.Context, groupID string, state any) error {
-	err := l.SessionStore.Set(ctx, groupID, state)
+func (l *lateStore) Set(ctx context.Context, session, page string, data []byte, old, new int64) (bool, error) {
+	saved, err := l.SessionStore.Set(ctx, session, page, data, old, new)
 	if l.late != nil {
-		return l.late
+		return false, l.late
 	}
-	return err
-}
-
-// An app changes a stored field with Get and Set. A tab that is open does not write the old
-// value back, on the path that was used last and on a different one.
-func TestStoredFields_EditOfTheApp(t *testing.T) {
-	withEachStore(t, func(t *testing.T, store SessionStore) {
-		srv := storedServer(t, store)
-		for _, path := range []string{"/other", "/"} {
-			openPage(t, srv.URL+path)
-			loadTab(t, srv, path).change(t, func(s *storedState) { s.Note = "price10" })
-		}
-		a, a2, other := loadTab(t, srv, "/"), loadTab(t, srv, "/"), loadTab(t, srv, "/other")
-		value := bytes.ReplaceAll(store.Get(t.Context(), "g1").([]byte), []byte("price10"), []byte("price20"))
-		if err := store.Set(t.Context(), "g1", value); err != nil {
-			t.Fatal(err)
-		}
-		for i := range 2 {
-			a.change(t, func(s *storedState) { s.Saved = 11 + i })
-			other.change(t, func(s *storedState) { s.Saved = 21 + i })
-			a2.change(t, func(s *storedState) { s.Tags = map[string]int{"a": i} })
-		}
-		wantPage(t, openPage(t, srv.URL), "saved-12 note-price20 tags-1 text-")
-		wantPage(t, openPage(t, srv.URL+"/other"), "saved-22 note-price20 tags-0 text-")
-	})
+	return saved, err
 }
 
 // The errors of Redis that end by themselves stop no scripts, and no page gets lost.
-func TestStoredFields_ErrorsThatPass(t *testing.T) {
+func TestRedisStore_ErrorsThatPass(t *testing.T) {
 	testutil.SkipIfNoDocker(t)
 	admin := testutil.GetTestRedisClient(t)
 	do := func(args ...any) {
@@ -1216,7 +1134,7 @@ func TestStoredFields_ErrorsThatPass(t *testing.T) {
 				options.MaxRetries = -1
 				store := NewRedisSessionStore(redis.NewClient(&options), WithRetryDelay(time.Millisecond))
 				defer func() { _ = store.Close() }()
-				store.Delete(t.Context(), "g1")
+				deleteSession(t, store)
 				srv := storedServer(t, store)
 				openPage(t, srv.URL+"/other")
 				openPage(t, srv.URL)
@@ -1225,8 +1143,8 @@ func TestStoredFields_ErrorsThatPass(t *testing.T) {
 				during.begin()
 				saved := a.try(t, func(s *storedState) { s.Saved = 1 })
 				other.try(t, func(s *storedState) { s.Saved = 2 }) // works with OOM, if the script first removes something
-				_, _, _, _ = a.h.loadFields(t.Context(), "/", readByLive)
-				plain := store.plain()
+				_, _, _, _ = a.h.loadPage(t.Context(), "g1", pageID("test", "", "/"), "", readByLive)
+				plain := refusedNow(&store.noScripts) || refusedNow(&store.noHMGet) || refusedNow(&store.noWatch)
 				during.end()
 				if plain || saved {
 					t.Errorf("no scripts for a minute: %v, saved: %v", plain, saved)
@@ -1244,8 +1162,8 @@ func TestStoredFields_ErrorsThatPass(t *testing.T) {
 				time.AfterFunc(20*time.Millisecond, func() { during.end(); close(ended) })
 				a.change(t, func(s *storedState) { s.Saved = 3 })
 				<-ended
-				if store.plain() || has(t, srv, "/").Saved != 3 {
-					t.Errorf("no scripts for a minute: %v, the store has %.80v", store.plain(), has(t, srv, "/"))
+				if refusedNow(&store.noScripts) || has(t, srv, "/").Saved != 3 {
+					t.Errorf("no scripts for a minute: %v, the store has %.80v", refusedNow(&store.noScripts), has(t, srv, "/"))
 				}
 			})
 		}
@@ -1291,7 +1209,7 @@ func TestStoredFields_NoAnswer(t *testing.T) {
 	}
 	lost := error(io.ErrUnexpectedEOF)
 	hook.around = func(func() error) error {
-		for queueUsers(queueKey{store, "g1"}) < len(tabs) {
+		for queueUsers(keyOf(srv, "/")) < len(tabs) {
 			time.Sleep(time.Millisecond)
 		}
 		hook.fault.Store(&lost)
@@ -1320,11 +1238,10 @@ func TestStoredFields_NoAnswer(t *testing.T) {
 }
 
 // Redis lost the script, and the network stops after the first call of a new session.
-func TestStoredFields_LostScript(t *testing.T) {
+func TestRedisStore_LostScript(t *testing.T) {
 	store, hook := newHookedStore(t)
 	srv := storedServer(t, store)
-	h := srv.Config.Handler.(*liveHandler)
-	tab := &serverTab{h, &connState{groupID: "g1", state: storedState{}, known: knownFields{own: pageID("test", "", "/"), id: pageID("test", "", "/"), loaded: true}}}
+	tab := startTab(t, srv, "/")
 	hook.around = func(send func() error) error {
 		lost := error(io.ErrUnexpectedEOF)
 		hook.fault.Store(&lost)
@@ -1342,7 +1259,7 @@ func TestStoredFields_LostScript(t *testing.T) {
 	}
 	hook.fault.Store(nil)
 	tab.change(t, func(*storedState) {})
-	if got := has(t, srv, "/").Note; len(got) != largeState {
+	if got := has(t, srv, "/").Note; len(got) != largeData {
 		t.Errorf("the page has %d bytes", len(got))
 	}
 }
@@ -1373,7 +1290,7 @@ type storeWithCopy struct {
 
 func storesWithCopy(t *testing.T) map[string]storeWithCopy {
 	redisStore, _ := newRedisStore(t)
-	inner := NewMemorySessionStore()
+	app := newTableStore()
 	key := sessionKeyPrefix + "g1"
 	return map[string]storeWithCopy{
 		"redis": {redisStore, func() func() {
@@ -1383,9 +1300,15 @@ func storesWithCopy(t *testing.T) map[string]storeWithCopy {
 				redisStore.client.HSet(t.Context(), key, hash)
 			}
 		}},
-		"app": {looseStore{inner}, func() func() {
-			value := inner.Get(t.Context(), "g1")
-			return func() { _ = inner.Set(t.Context(), "g1", value) }
+		"app": {app, func() func() {
+			app.mu.Lock()
+			defer app.mu.Unlock()
+			rows := maps.Clone(app.rows)
+			return func() {
+				app.mu.Lock()
+				defer app.mu.Unlock()
+				app.rows = rows
+			}
 		}},
 	}
 }
@@ -1408,15 +1331,12 @@ func TestStoredFields_OlderStore(t *testing.T) {
 				tab.change(t, func(s *storedState) { s.Note = "new" })
 			}
 			restore()
-			// The stamps of many changes in one millisecond are ahead of the clock.
-			time.Sleep(20 * time.Millisecond)
-
 			// Without a change of its own, a tab gives them back at the next write.
 			late := loadTab(t, srv, "/other")
 			other.connSt.known.used = time.Time{}
 			other.change(t, func(*storedState) {})
 			wantPage(t, openPage(t, srv.URL+"/other"), "saved-10 note-new tags-0 text-")
-			if other.connSt.known.back != 0 {
+			if known := other.connSt.known; known.origin != inStore(t, test.SessionStore, "/other").origin {
 				t.Error("the tab repairs the store again at each save")
 			}
 			late.change(t, func(s *storedState) { s.Tags = map[string]int{"late": 1} })
@@ -1424,12 +1344,11 @@ func TestStoredFields_OlderStore(t *testing.T) {
 
 			a.change(t, func(s *storedState) { s.Saved = 1 })
 			wantPage(t, openPage(t, srv.URL), "saved-1 note-new tags-1 text-")
-			b.change(t, func(s *storedState) { s.Tags = nil })
-			wantPage(t, openPage(t, srv.URL), "saved-1 note-new tags-0 text-")
+			b.change(t, func(s *storedState) { s.Tags = map[string]int{"b": 1, "c": 1} })
+			wantPage(t, openPage(t, srv.URL), "saved-1 note-new tags-2 text-")
 
 			// The user signs out, and the page has new fields. An open tab knows the old ones.
-			time.Sleep(20 * time.Millisecond)
-			test.Delete(t.Context(), "g1")
+			deleteSession(t, test.SessionStore)
 			openPage(t, srv.URL)
 			loadTab(t, srv, "/").change(t, func(s *storedState) { s.Note = "of the next user" })
 			a.change(t, func(s *storedState) { s.Saved = 2 })
@@ -1458,22 +1377,5 @@ func TestTabSync_OlderStore(t *testing.T) {
 			a.change(t, func(s *storedState) { s.Saved = 1 })
 			wantPage(t, openPage(t, srv.URL), "saved-1 note-new tags-1 text-")
 		})
-	}
-}
-
-// A tab that does not know the stamp of its page follows a sync in each year. The highest bit
-// of a stamp changes after about one year.
-func TestTabSync_UnknownStamp(t *testing.T) {
-	for _, stamp := range []uint64{1, 1<<63 | 1} {
-		store := NewMemorySessionStore()
-		srv := storedServer(t, store)
-		openPage(t, srv.URL)
-		a := loadTab(t, srv, "/")
-		loadTab(t, srv, "/").change(t, func(s *storedState) { s.Note = "synced" })
-		store.groups["g1"].(*storedValue).stamp = stamp
-		a.connSt.known.stamp = 0
-		if !a.h.syncFromStore(a.connSt, "note") || a.connSt.state.(storedState).Note != "synced" {
-			t.Errorf("with the stamp %x, the tab has %+v", stamp, a.connSt.state)
-		}
 	}
 }

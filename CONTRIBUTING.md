@@ -196,7 +196,8 @@ livetemplate/
 ├── lifecycle.go         # Controller lifecycle method detection
 ├── config.go            # Template and handler configuration
 ├── auth.go              # Authenticator interface and implementations
-├── session_stores.go    # MemorySessionStore and RedisSessionStore
+├── session_stores.go    # SessionStore and MemorySessionStore
+├── session_redis.go     # RedisSessionStore
 ├── health.go            # Kubernetes health check endpoints
 ├── formvalidation.go    # Form schema extraction and validation
 ├── ws.go                # WebSocket interface abstraction

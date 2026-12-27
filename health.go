@@ -1,7 +1,10 @@
 package livetemplate
 
 import (
+	"bytes"
 	"context"
+	"crypto/rand"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -228,55 +231,37 @@ func NewSessionStoreHealthChecker(store SessionStore) *SessionStoreHealthChecker
 	return &SessionStoreHealthChecker{store: store}
 }
 
-// healthCheckState is a minimal state for health checking.
-type healthCheckState struct {
-	Value string `json:"value"`
-}
-
 // Check verifies the session store is accessible by performing a Set/Get/Delete cycle.
-// The test key is deleted on every exit path, including a failed read.
-func (c *SessionStoreHealthChecker) Check(ctx context.Context) error {
-	const healthCheckKey = "__livetemplate_health_check__"
-
-	defer c.store.Delete(ctx, healthCheckKey)
-
-	if err := c.store.Set(ctx, healthCheckKey, &healthCheckState{Value: "ok"}); err != nil {
+// The record is in a session with a random name, because two servers can check one store at the
+// same moment. It is deleted on every exit path, including a failed read.
+func (c *SessionStoreHealthChecker) Check(ctx context.Context) (err error) {
+	const page = "health"
+	session, data, version := "lvt-health:"+rand.Text(), []byte(`{"value":"ok"}`), newVersion(0)
+	defer func() {
+		if err != nil {
+			_ = c.store.Delete(ctx, session)
+		}
+	}()
+	saved, err := c.store.Set(ctx, session, page, data, 0, version)
+	if err != nil {
 		return fmt.Errorf("health check failed: unable to store test data: %w", err)
 	}
-
-	retrieved := c.store.Get(ctx, healthCheckKey)
-	if retrieved == nil {
-		return fmt.Errorf("health check failed: unable to retrieve test data from session store")
+	if !saved {
+		return errors.New("health check failed: the session store refuses a new record")
 	}
-
-	// A store returns what it keeps: MemorySessionStore the value itself,
-	// RedisSessionStore the raw state JSON, and a custom store may decode
-	// JSON into a map.
-	var value interface{}
-	switch v := retrieved.(type) {
-	case *healthCheckState:
-		value = v.Value
-	case []byte:
-		var decoded healthCheckState
-		if err := jsonutil.API.Unmarshal(v, &decoded); err != nil {
-			return fmt.Errorf("health check failed: retrieved data is not valid JSON: %w", err)
-		}
-		value = decoded.Value
-	case map[string]interface{}:
-		value = v["value"]
-	default:
-		return fmt.Errorf("health check failed: retrieved data has unexpected type %T", retrieved)
+	got, found, err := c.store.Get(ctx, session, page)
+	if err != nil {
+		return fmt.Errorf("health check failed: unable to retrieve test data from session store: %w", err)
 	}
-	if value != "ok" {
-		return fmt.Errorf("health check failed: retrieved data does not match expected value")
+	if found != version || !bytes.Equal(got, data) {
+		return errors.New("health check failed: retrieved data does not match expected value")
 	}
-
-	c.store.Delete(ctx, healthCheckKey)
-
-	if afterDelete := c.store.Get(ctx, healthCheckKey); afterDelete != nil {
-		return fmt.Errorf("health check failed: unable to delete test data from session store")
+	if err := c.store.Delete(ctx, session); err != nil {
+		return fmt.Errorf("health check failed: unable to delete test data from session store: %w", err)
 	}
-
+	if _, found, err = c.store.Get(ctx, session, page); err != nil || found != 0 {
+		return errors.Join(errors.New("health check failed: unable to delete test data from session store"), err)
+	}
 	return nil
 }
 

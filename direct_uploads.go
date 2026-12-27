@@ -6,13 +6,11 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
-	"hash/maphash"
 	"log/slog"
 	"net/http"
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/livetemplate/livetemplate/internal/jsonutil"
@@ -23,6 +21,9 @@ import (
 const (
 	directPrefix   = "lvt-direct-uploads:"
 	directHashSize = 43 // characters of a key after the prefix
+
+	directRecordPage = "file" // each address is a session of its own
+	directListPage   = "list"
 
 	// directLifetime is as long as both built-in stores keep a session that nobody uses.
 	directLifetime = 24 * time.Hour
@@ -42,7 +43,7 @@ var errUnknownUpload = errors.New("the upload is not known or too old, upload th
 
 // directUpload is a file for which the server gave an address of a storage. The
 // browser sends the address back when the file is there. Without a WebSocket that is
-// a new request, maybe to a different server, so the SessionStore keeps one value for
+// a new request, maybe to a different server, so the SessionStore keeps one record for
 // each file. Its key has the rest of the file, see directFileKey.
 type directUpload struct {
 	ID    string `json:"direct_upload"` // a name that no state of an app has
@@ -162,13 +163,10 @@ func (h *liveHandler) giveDirect(ctx context.Context, groupID string, files []di
 	if len(files) > maxDirectFiles {
 		return fmt.Errorf("%d files at once, the limit is %d", len(files), maxDirectFiles)
 	}
-	keys := make([]string, len(files))
+	store, keys := coreStore{h.config.SessionStore}, make([]string, len(files))
 	for i, f := range files {
 		keys[i] = f.key
-		err := ctx.Err() // a store can ignore the context
-		if err == nil {
-			err = h.storeSet(ctx, f.key, f.value)
-		}
+		err := store.change(ctx, f.key, directRecordPage, true, func([]byte) []byte { return f.value })
 		if err != nil {
 			return fmt.Errorf("the SessionStore did not take an address: %w", err)
 		}
@@ -186,16 +184,12 @@ func (h *liveHandler) giveDirect(ctx context.Context, groupID string, files []di
 
 // directUpload returns the file of a key, or a file without an ID if there is none.
 func (h *liveHandler) directUpload(ctx context.Context, key string) (directUpload, error) {
-	stored, err := h.storeGet(ctx, key)
-	if stored == nil {
+	record, err := coreStore{h.config.SessionStore}.get(ctx, key, directRecordPage)
+	if err != nil || record.version == 0 {
 		return directUpload{}, err
 	}
-	record, ok := stored.([]byte)
-	if !ok {
-		return directUpload{}, fmt.Errorf("the SessionStore returned %T and not the []byte that it took", stored)
-	}
 	var file directUpload
-	if err := jsonutil.API.Unmarshal(record, &file); err != nil {
+	if err := jsonutil.API.Unmarshal(record.data, &file); err != nil {
 		return directUpload{}, fmt.Errorf("the SessionStore did not return the address that it took: %w", err)
 	}
 	if file.Until < time.Now().Unix() {
@@ -203,11 +197,6 @@ func (h *liveHandler) directUpload(ctx context.Context, key string) (directUploa
 	}
 	return file, nil
 }
-
-var (
-	directSeed  = maphash.MakeSeed()
-	directLocks [64]sync.Mutex // by session group, for all handlers, because they can share a store
-)
 
 // limitDirect removes the oldest files of a session that has too many. If the session
 // starts one of these files again at the same moment, with the same address, the file can
@@ -223,6 +212,7 @@ func (h *liveHandler) limitDirect(ctx context.Context, groupID string, added []s
 	// The list no longer has these files, so this is the only time to remove them.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), directWriteTime)
 	defer cancel()
+	store := coreStore{h.config.SessionStore}
 	for i, key := range old {
 		if err := ctx.Err(); err != nil {
 			slog.Warn("The SessionStore is too slow to remove the old addresses of Direct uploads",
@@ -231,37 +221,19 @@ func (h *liveHandler) limitDirect(ctx context.Context, groupID string, added []s
 				slog.Any("error", err))
 			return nil
 		}
-		_ = called("SessionStore.Delete", func() error {
-			h.config.SessionStore.Delete(ctx, key)
-			return nil
-		})
+		logFailed(slog.LevelWarn, "Failed to remove an old address of a Direct upload", store.delete(ctx, key))
 	}
 	return nil
 }
 
 // listDirect adds files to the list of a session, and returns the oldest ones that the
-// list has no room for. The list is only for this limit: if two servers write it at the
-// same moment, a file can be missing in it, and then it stays for its lifetime in the
-// store. Other sessions can wait for the lock, so nothing else runs under it.
-func (h *liveHandler) listDirect(ctx context.Context, groupID string, added []string) ([]string, error) {
-	lock := &directLocks[maphash.String(directSeed, groupID)%uint64(len(directLocks))]
-	lock.Lock()
-	defer lock.Unlock()
-
-	key := directKey(groupID)
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	stored, err := h.storeGet(ctx, key)
-	if err != nil {
-		return nil, err
-	}
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	record, _ := stored.([]byte)
-	list, old := addDirectKeys(record, added)
-	return old, h.storeSet(ctx, key, list)
+// list has no room for.
+func (h *liveHandler) listDirect(ctx context.Context, groupID string, added []string) (old []string, err error) {
+	err = coreStore{h.config.SessionStore}.change(ctx, directKey(groupID), directListPage, false, func(list []byte) []byte {
+		list, old = addDirectKeys(list, added)
+		return list
+	})
+	return old, err
 }
 
 // addDirectKeys adds keys to a list, and returns the oldest ones that it has no room for.

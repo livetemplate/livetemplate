@@ -296,7 +296,7 @@ func TestTabSync_OtherFieldsOfTheStoreStay(t *testing.T) {
 	b.next(t, "the sync")
 	b.send(t, "increment", nil)
 	b.next(t, "increment of b")
-	if raw := rawFields(t, store.Get(t.Context(), "g1").([]byte)); string(raw["Search"]) != `"of-a"` || string(raw["Count"]) != "2" {
+	if raw := rawFields(t, inStore(t, store, "/").data); string(raw["Search"]) != `"of-a"` || string(raw["Count"]) != "2" {
 		t.Errorf("the store has %s", raw)
 	}
 }
@@ -308,7 +308,7 @@ func TestTabSync_ChangeOfMountOverHTTP(t *testing.T) {
 	srv := newTabSyncServer(t, c)
 	a := openTab(t, srv, "/", "g1")
 	h := srv.Config.Handler.(*liveHandler)
-	_, known, _, _ := h.loadFields(t.Context(), "/", readByLive)
+	_, known, _, _ := h.loadFields(t.Context(), "/")
 	mounts := c.mounts.Load()
 	h.beginTabSync(&connState{groupID: "g1", state: tabSyncState{Count: 5}, known: known}, "/", nil).persist(t.Context())
 	a.send(t, "setDraft", map[string]any{"draft": "x"})
@@ -442,9 +442,12 @@ type countingStore struct {
 	sets atomic.Int32
 }
 
-func (c *countingStore) Set(ctx context.Context, groupID string, state interface{}) error {
-	c.sets.Add(1)
-	return c.SessionStore.Set(ctx, groupID, state)
+func (c *countingStore) Set(ctx context.Context, session, page string, data []byte, old, new int64) (bool, error) {
+	saved, err := c.SessionStore.Set(ctx, session, page, data, old, new)
+	if saved {
+		c.sets.Add(1)
+	}
+	return saved, err
 }
 
 // A tab that follows must not write the fields it just read back to the
@@ -472,11 +475,11 @@ type failingStore struct {
 	fail atomic.Bool
 }
 
-func (f *failingStore) Set(ctx context.Context, groupID string, state interface{}) error {
+func (f *failingStore) Set(ctx context.Context, session, page string, data []byte, old, new int64) (bool, error) {
 	if f.fail.Load() {
-		return errors.New("store is down")
+		return false, errors.New("store is down")
 	}
-	return f.SessionStore.Set(ctx, groupID, state)
+	return f.SessionStore.Set(ctx, session, page, data, old, new)
 }
 
 // After a failed save the store holds an older value. The other tabs must not
@@ -577,12 +580,10 @@ func TestMergeSyncFields(t *testing.T) {
 
 // During a deployment, an older version writes a value without a path and sends the sync.
 func TestTabSync_OldForm(t *testing.T) {
-	store := NewMemorySessionStore()
+	store, _ := newRedisStore(t)
 	srv := newTabSyncServer(t, &tabSyncController{}, WithSessionStore(store))
 	a := openTab(t, srv, "/", "g1")
-	if err := store.Set(t.Context(), "g1", []byte(`{"Count":7,"Search":"milk"}`)); err != nil {
-		t.Fatal(err)
-	}
+	releasedWrite(t, store, `{"Count":7,"Search":"milk"}`)
 	h := srv.Config.Handler.(*liveHandler)
 	enqueueSync(h.registry.GetByGroupExcept("g1", nil), "", "/")
 	assertTreeContains(t, a.next(t, "the sync"), "count-7", "the tab")

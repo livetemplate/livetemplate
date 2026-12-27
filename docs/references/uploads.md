@@ -100,8 +100,8 @@ Without a WebSocket, core keeps the addresses in the `SessionStore`:
   visitor can start an upload, or limit the visitors with `WithActionGuard`. It sees the
   action `upload_start`.
 - Several servers need a store that they share, such as `RedisSessionStore`.
-- A store of your own must take keys that begin with `lvt-direct-uploads:`.
-- If your store returns an error or changes the `[]byte` value, core refuses each upload
+- In a store of your own, their session begins with `lvt-direct-uploads:`.
+- If your store returns an error or changes the data, core refuses each upload
   without a WebSocket at its start. The server log names the `SessionStore`.
 - Over a WebSocket, an upload does not wait for the store. The connection knows its own
   addresses, and needs the store only if it is lost before the end.

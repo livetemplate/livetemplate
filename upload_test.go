@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -630,7 +631,7 @@ func TestHandleUploadComplete_PersistsState(t *testing.T) {
 		t.Fatalf("AddEntry: %v", err)
 	}
 
-	if store.Get(context.Background(), "g1") != nil {
+	if len(mustList(t, store)) != 0 {
 		t.Fatal("precondition: store should be empty for g1")
 	}
 
@@ -642,8 +643,8 @@ func TestHandleUploadComplete_PersistsState(t *testing.T) {
 		t.Fatalf("handleUploadComplete: %v", err)
 	}
 
-	if store.Get(context.Background(), "g1") == nil {
-		t.Error("expected state persisted to the session store after upload_complete, got nil")
+	if names := mustList(t, store); !slices.Equal(names, []string{"g1"}) {
+		t.Errorf("expected state persisted to the session store after upload_complete, got %v", names)
 	}
 }
 

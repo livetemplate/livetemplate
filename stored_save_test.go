@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http/httptest"
 	"strings"
 	"sync"
@@ -19,38 +20,40 @@ import (
 
 // appStore is the store of an app, with a time for each call.
 type appStore struct {
-	SessionStore
+	*tableStore
 	pause      time.Duration
 	limit      int // of the size of a value, 0 for none
 	gets, sets atomic.Int32
 	before     func(set int32) error // before a Set
-	answers    func(get int32) bool  // before a Get, and whether it gives the value
+	answers    func(get int32) error // before a Get
 }
 
-func (s *appStore) Get(ctx context.Context, groupID string) any {
+func (s *appStore) Get(ctx context.Context, session, page string) ([]byte, int64, error) {
 	n := s.gets.Add(1)
 	time.Sleep(s.pause)
-	if s.answers != nil && !s.answers(n) {
-		return nil
+	if s.answers != nil {
+		if err := s.answers(n); err != nil {
+			return nil, 0, err
+		}
 	}
-	return s.SessionStore.Get(ctx, groupID)
+	return s.tableStore.Get(ctx, session, page)
 }
 
-func (s *appStore) Set(ctx context.Context, groupID string, state any) error {
+func (s *appStore) Set(ctx context.Context, session, page string, data []byte, old, new int64) (bool, error) {
 	n := s.sets.Add(1)
 	time.Sleep(s.pause)
 	if s.before != nil {
 		if err := s.before(n); err != nil {
-			return err
+			return false, err
 		}
 	}
-	if s.limit > 0 && len(state.([]byte)) > s.limit {
-		return errors.New("the value is too long")
+	if s.limit > 0 && len(data) > s.limit {
+		return false, errors.New("the value is too long")
 	}
-	return s.SessionStore.Set(ctx, groupID, state)
+	return s.tableStore.Set(ctx, session, page, data, old, new)
 }
 
-func newAppStore() *appStore { return &appStore{SessionStore: NewMemorySessionStore()} }
+func newAppStore() *appStore { return &appStore{tableStore: newTableStore()} }
 
 func (s *appStore) openTabs(t *testing.T, n int) (srv *httptest.Server, tabs []*serverTab) {
 	srv = storedServer(t, s)
@@ -87,7 +90,7 @@ func TestSave_ManyUsersOfOneGroup(t *testing.T) {
 			t.Errorf("100 saves took %v", took)
 		}
 	})
-	if gets, sets := store.gets.Load(), store.sets.Load(); gets > 2 || sets > 2 {
+	if gets, sets := store.gets.Load(), store.sets.Load(); gets+sets > 4 {
 		t.Errorf("%d times Get and %d times Set", gets, sets)
 	}
 	last := loadTab(t, srv, "/").connSt.state.(storedState)
@@ -163,10 +166,10 @@ func TestSave_TakenByOneThatHangs(t *testing.T) {
 		for i, tab := range tabs[1:] {
 			wg.Go(func() {
 				tab.connSt.state = storedState{Saved: 10, Note: fmt.Sprint(i)}
-				if !tab.h.saveFields(t.Context(), tab.connSt) {
+				if !tab.h.saveFields(t.Context(), tab.connSt, tab.connSt.state) {
 					failed.Add(1)
 					tab.connSt.known.used = time.Time{}
-					if !tab.h.saveFields(t.Context(), tab.connSt) {
+					if !tab.h.saveFields(t.Context(), tab.connSt, tab.connSt.state) {
 						t.Error("the second try failed too")
 					}
 				}
@@ -184,97 +187,162 @@ func TestSave_TakenByOneThatHangs(t *testing.T) {
 	})
 }
 
-// A store of an app can have a limit for the size of a value. Before each path had its own
-// fields, the value was small.
+// Each page has a value of its own, so many pages do not reach the limit of a store.
 func TestSave_LimitOfTheStore(t *testing.T) {
 	store := newAppStore()
-	store.limit = 3000
+	store.limit = 1200
 	srv := storedServer(t, store)
 	note := strings.Repeat("x", 1000)
 	for i := range 5 {
 		path := fmt.Sprintf("%s/%d", srv.URL, i)
 		openPage(t, path)
 		sendForm(t, path, "setNote", "note", note+fmt.Sprint(i))
-		wantPage(t, openPage(t, path), fmt.Sprintf("saved-10 note-%s%d tags-0 text-", note, i))
 	}
+	for i := range 5 {
+		wantPage(t, openPage(t, fmt.Sprintf("%s/%d", srv.URL, i)), fmt.Sprintf("saved-10 note-%s%d tags-0 text-", note, i))
+	}
+}
 
-	// An error of one moment is no limit, so the other paths keep their fields.
-	store = newAppStore()
-	srv = storedServer(t, store)
-	for _, path := range []string{"/a", "/b"} {
-		openPage(t, srv.URL+path)
-		sendForm(t, srv.URL+path, "setNote", "note", path)
-	}
-	fails := store.sets.Load() + 1
-	store.before = func(set int32) error {
-		if set == fails {
-			return errors.New("no connection")
+// Set gives some errors one after the other. The fields of the other pages stay, and the next
+// save writes what the user changed.
+func TestSave_ShortErrors(t *testing.T) {
+	for k := range int32(5) {
+		store := newAppStore()
+		srv := storedServer(t, store)
+		for _, path := range []string{"/x", "/y", "/"} {
+			openPage(t, srv.URL+path)
+			loadTab(t, srv, path).change(t, func(s *storedState) { s.Note = path })
 		}
-		return nil
+		tab, first := loadTab(t, srv, "/"), store.sets.Load()
+		store.before = func(set int32) error {
+			if set <= first+k {
+				return errors.New("bad connection")
+			}
+			return nil
+		}
+		for i := range k + 1 {
+			if saved := tab.try(t, func(s *storedState) { s.Saved = 1 }); saved != (i == k) {
+				t.Errorf("save %d after %d errors: %v", i, k, saved)
+			}
+		}
+		if got := has(t, srv, "/"); got.Saved != 1 {
+			t.Errorf("after %d errors, the store has %+v", k, got)
+		}
+		for _, path := range []string{"/x", "/y"} {
+			if got := has(t, srv, path); got.Note != path {
+				t.Errorf("after %d errors, %s has %+v", k, path, got)
+			}
+		}
 	}
-	sendForm(t, srv.URL+"/b", "save", "n", "1")
-	wantPage(t, openPage(t, srv.URL+"/a"), "saved-10 note-/a tags-0 text-")
-	wantPage(t, openPage(t, srv.URL+"/b"), "saved-1 note-/b tags-0 text-")
 }
 
-// Two paths save together, and the store takes only one of them. The other tab must know that
-// its change is not in the store.
-func TestSave_LimitOfTheStoreForTwoPaths(t *testing.T) {
-	store := newAppStore()
+// inPlaceStore encrypts the bytes that it gets, and not a copy of them.
+type inPlaceStore struct {
+	*tableStore
+	fails int
+}
+
+func (s *inPlaceStore) Set(ctx context.Context, session, page string, data []byte, old, new int64) (bool, error) {
+	for i := range data {
+		data[i] ^= 1
+	}
+	if s.fails--; s.fails == 0 {
+		return false, errors.New("bad connection")
+	}
+	return s.tableStore.Set(ctx, session, page, data, old, new)
+}
+
+func (s *inPlaceStore) Get(ctx context.Context, session, page string) ([]byte, int64, error) {
+	data, version, err := s.tableStore.Get(ctx, session, page)
+	return scramble(data), version, err
+}
+
+// No save gives the same bytes to Set two times, also after a refusal or an error.
+func TestSave_StoreChangesTheBytes(t *testing.T) {
+	store := &inPlaceStore{tableStore: newTableStore()}
 	srv := storedServer(t, store)
-	var saves []*fieldSave
-	for _, path := range []string{"/a", "/b"} {
-		openPage(t, srv.URL+path)
-		tab := loadTab(t, srv, path)
-		tab.connSt.state = storedState{Saved: 1, Note: strings.Repeat("x", 1000)}
-		saves = append(saves, tab.toSave(t))
+	openPage(t, srv.URL)
+	a, b := loadTab(t, srv, "/"), loadTab(t, srv, "/")
+	a.change(t, func(s *storedState) { s.Note = "important" })
+	b.change(t, func(s *storedState) { s.Tags = map[string]int{"b": 1} })
+	store.fails = 1
+	if b.try(t, func(s *storedState) { s.Saved = 1 }) {
+		t.Error("a save with an error reports success")
 	}
-	store.limit = 1500
-	saves[0].h.writeSaves(t.Context(), "g1", saves)
-	if saves[0].err != errOnlyOne || saves[1].err != nil {
-		t.Errorf("the saves give %v and %v", saves[0].err, saves[1].err)
-	}
-	if got := has(t, srv, "/b"); got.Saved != 1 {
-		t.Errorf("the store has %+v", got)
-	}
+	a.change(t, func(s *storedState) { s.Saved = 2 })
+	b.change(t, func(*storedState) {})
+	wantPage(t, openPage(t, srv.URL), "saved-1 note-important tags-1 text-")
 }
 
-// copyStore gives an old value for some time, as a copy of a database does.
+// copyStore gives an old record for some time, as a copy of a database does.
 type copyStore struct {
-	SessionStore
-	old any
+	*tableStore
+	old func() ([]byte, int64)
 }
 
-func (s *copyStore) Get(ctx context.Context, groupID string) any {
+func (s *copyStore) Get(ctx context.Context, session, page string) ([]byte, int64, error) {
 	if s.old != nil {
-		return s.old
+		data, version := s.old()
+		return data, version, nil
 	}
-	return s.SessionStore.Get(ctx, groupID)
+	return s.tableStore.Get(ctx, session, page)
 }
 
 func TestSave_LateStore(t *testing.T) {
-	store := &copyStore{SessionStore: NewMemorySessionStore()}
+	store := &copyStore{tableStore: newTableStore()}
 	srv := storedServer(t, store)
 	openPage(t, srv.URL)
 	a := loadTab(t, srv, "/")
-	old := bytes.Clone(store.Get(t.Context(), "g1").([]byte))
+	old := inStore(t, store, "/")
 	a.change(t, func(s *storedState) { s.Note = "mine" })
-	store.old = old
+	store.old = func() ([]byte, int64) { return bytes.Clone(old.data), old.version }
 	a.change(t, func(s *storedState) { s.Saved = 1 })
 	store.old = nil
 	wantPage(t, openPage(t, srv.URL), "saved-1 note-mine tags-0 text-")
 }
 
+// Get hides a record that stops the Set, or it is always late. The save must end, and say
+// what is wrong with the store.
+func TestSave_StoreThatHidesARecord(t *testing.T) {
+	log := logged(t)
+	store := newAppStore()
+	hiding := &copyStore{tableStore: store.tableStore}
+	srv := storedServer(t, hiding)
+	openPage(t, srv.URL)
+	r := inStore(t, store, "/")
+	for name, old := range map[string]func() ([]byte, int64){
+		"hidden": func() ([]byte, int64) { return nil, 0 },
+		"late":   func() ([]byte, int64) { return bytes.Clone(r.data), r.version },
+	} {
+		loadTab(t, srv, "/").change(t, func(s *storedState) { s.Saved++ })
+		tab := loadTab(t, srv, "/")
+		tab.connSt.known.version = r.version // it loaded before the last save
+		gets := 0
+		hiding.old = func() ([]byte, int64) { gets++; return old() }
+		if tab.try(t, func(s *storedState) { s.Note = "x" }) {
+			t.Errorf("%s: the save reports success", name)
+		}
+		if gets > maxStoreTries+1 {
+			t.Errorf("%s: %d times Get", name, gets)
+		}
+		if !strings.Contains(log.String(), "Get must read what the last Set wrote") {
+			t.Errorf("%s: the log has %s", name, log)
+		}
+		log.buf.Reset()
+		hiding.old = nil
+	}
+}
+
 // A read failed one time while a page loaded, so the page is empty. Before, a save of an
 // open tab or of the page brought the fields back.
 func TestSave_AfterAFailedLoad(t *testing.T) {
-	store := &copyStore{SessionStore: NewMemorySessionStore()}
+	store := &copyStore{tableStore: newTableStore()}
 	srv := storedServer(t, store)
 	openPage(t, srv.URL)
 	sendForm(t, srv.URL, "setNote", "note", "x")
 	h := srv.Config.Handler.(*liveHandler)
-	store.old = []byte(nil)
-	_, known, ok, err := h.loadFields(t.Context(), "/", readByPage)
+	store.old = func() ([]byte, int64) { return nil, 0 }
+	_, known, ok, err := h.loadPage(t.Context(), "g1", pageID("test", "", "/"), "", readByPage)
 	if ok || err != nil {
 		t.Fatalf("%v %v", ok, err)
 	}
@@ -290,44 +358,32 @@ func TestSave_AfterAFailedLoad(t *testing.T) {
 	wantPage(t, openPage(t, srv.URL), "saved-2 note-x tags-0 text-")
 }
 
-func TestNewStamp(t *testing.T) {
-	ahead := newStamp(0) + 1<<50 // the clock of a different server
-	for _, last := range []uint64{0, newStamp(0), ahead, 1 << 63, 1<<64 - 1} {
+func TestNewVersion(t *testing.T) {
+	ahead := newVersion(0) + 1<<50 // the clock of a different server
+	for _, last := range []int64{0, 5, newVersion(0), ahead, 1 << 60} {
 		for i := range 1000 {
-			next := newStamp(last)
-			if next == 0 || last != 0 && !olderStamp(last, next) {
-				t.Fatalf("stamp %d is %x after %x", i, next, last)
+			next := newVersion(last)
+			if next <= last {
+				t.Fatalf("version %d is %x after %x", i, next, last)
 			}
 			last = next
 		}
 	}
-	seen := map[uint64]bool{}
+	if since := time.Since(versionTime(newVersion(0))).Abs(); since > time.Minute {
+		t.Errorf("a version has a time %v from now", since)
+	}
+	seen := map[int64]bool{}
 	for range 1000 {
-		seen[newStamp(0)] = true
+		seen[newVersion(0)] = true
 	}
 	if len(seen) < 990 {
-		t.Errorf("only %d of 1000 stamps differ", len(seen))
+		t.Errorf("only %d of 1000 versions differ", len(seen))
 	}
-	// Half of the time, the first bit of a stamp is set.
-	knows := knownFields{prints: []uint64{}}
-	if knows.onto(storedPage{stamp: 1 << 63, fields: []byte(`{"other":1}`)}, nil); knows.kept["other"] == nil {
-		t.Error("a tab that knows no stamp takes the store for an older one, and removes a field")
-	}
-	// A page whose fields a limit removed starts again, with a new stamp.
-	knows = knownFields{prints: []uint64{}}
-	if knows.onto(storedPage{stamp: 8}, nil); knows.stamp != 0 {
-		t.Error("a tab keeps the stamp of a page without fields")
-	}
-	// The store lost the page of a server whose clock is ahead.
-	fields, err := (&jsonState[storedState]{}).EncodePersistFields(storedState{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	knows = knownFields{stamp: ahead}
-	knows.onto(storedPage{stamp: newStamp(0), fields: []byte(`{}`)}, nil)
-	if p := knows.page(fields); !olderStamp(ahead, p.stamp) {
-		t.Errorf("the new stamp %x is older than the lost one %x", p.stamp, ahead)
-	}
+}
+
+// keyOf names the queue of a page in the session g1.
+func keyOf(srv *httptest.Server, path string) queueKey {
+	return queueKey{srv.Config.Handler.(*liveHandler), "g1", pageID("test", "", path)}
 }
 
 func queueUsers(key queueKey) int {
@@ -339,12 +395,12 @@ func queueUsers(key queueKey) int {
 	return 0
 }
 
-// Only one save of a session at a time uses a store of an app, and a different session does
+// Only one save of a page at a time uses a store of an app, and a different session does
 // not wait for it.
 func TestSaveQueue(t *testing.T) {
 	store := newAppStore()
 	srv, tabs := store.openTabs(t, 50)
-	other := &serverTab{tabs[0].h, &connState{groupID: "a different session", state: storedState{}}}
+	other := &serverTab{tabs[0].h, &connState{groupID: "a different session", state: storedState{}, known: knownFields{id: pageID("test", "", "/")}}}
 	busy, free := make(chan struct{}), make(chan struct{})
 	store.before = func(int32) error {
 		close(busy)
@@ -383,7 +439,7 @@ func TestSaveQueue(t *testing.T) {
 	if got := has(t, srv, "/"); got.Saved != 119 || got.Note == "" {
 		t.Errorf("the store has %+v", got)
 	}
-	if n := queueUsers(queueKey{groupID: "g1"}); n != 0 {
+	if n := queueUsers(keyOf(srv, "/")); n != 0 {
 		t.Errorf("%d users have the queue at the end", n)
 	}
 }
@@ -394,13 +450,12 @@ func TestSaveQueue_BrowserLeaves(t *testing.T) {
 	app := newAppStore()
 	for name, test := range map[string]struct {
 		store SessionStore
-		key   queueKey
 		block func(until func())
 	}{
-		"redis": {redisStore, queueKey{redisStore, "g1"}, func(until func()) {
+		"redis": {redisStore, func(until func()) {
 			hook.around = func(send func() error) error { until(); return send() }
 		}},
-		"app": {app, queueKey{groupID: "g1"}, func(until func()) {
+		"app": {app, func(until func()) {
 			first := app.sets.Load() + 1
 			app.before = func(set int32) error {
 				if set == first {
@@ -420,7 +475,7 @@ func TestSaveQueue_BrowserLeaves(t *testing.T) {
 				ctx, leave := context.WithCancel(t.Context())
 				test.block(func() {
 					close(started)
-					for queueUsers(test.key) < 1+others {
+					for queueUsers(keyOf(srv, "/")) < 1+others {
 						time.Sleep(time.Millisecond)
 					}
 					leave()
@@ -437,7 +492,7 @@ func TestSaveQueue_BrowserLeaves(t *testing.T) {
 							state.Tags = map[string]int{"left": 1}
 						}
 						tab.connSt.state = state
-						if !tab.h.saveFields(ctx, tab.connSt) {
+						if !tab.h.saveFields(ctx, tab.connSt, tab.connSt.state) {
 							t.Error("the save failed")
 						}
 					})
@@ -448,12 +503,8 @@ func TestSaveQueue_BrowserLeaves(t *testing.T) {
 					t.Errorf("a change is lost: %+v", got)
 				}
 			})
-			if s, ok := test.store.(*RedisSessionStore); ok {
-				s.Delete(t.Context(), "g1")
-			} else {
-				app.before = nil
-				app.Delete(t.Context(), "g1")
-			}
+			app.before = nil
+			deleteSession(t, test.store)
 		}
 	}
 }
@@ -464,12 +515,12 @@ type leavingStore struct {
 	leave func()
 }
 
-func (s *leavingStore) Set(ctx context.Context, groupID string, state any) error {
+func (s *leavingStore) Set(ctx context.Context, session, page string, data []byte, old, new int64) (bool, error) {
 	s.leave()
 	if ctx.Err() != nil {
-		return ctx.Err()
+		return false, ctx.Err()
 	}
-	return s.SessionStore.Set(ctx, groupID, state)
+	return s.SessionStore.Set(ctx, session, page, data, old, new)
 }
 
 // The browser leaves whose save takes a different one with it.
@@ -480,27 +531,26 @@ func TestSaveQueue_FirstBrowserLeaves(t *testing.T) {
 	first, other := loadTab(t, srv, "/").toSave(t), loadTab(t, srv, "/").toSave(t)
 	ctx, leave := context.WithCancel(t.Context())
 	store.leave = leave
-	key := queueKey{groupID: "g1"}
+	key := keyOf(srv, "/")
 	defer other.join(key).leave(key)
 	if err := first.write(ctx, key); err != nil || !other.taken || other.err != nil {
 		t.Errorf("the saves give %v and %v, taken %v", err, other.err, other.taken)
 	}
 }
 
-// Two paths have fields. If the store has a panic or the browser leaves, core does not try
-// again, and the fields of both paths stay.
+// A different tab changed the page. If the store has a panic or the browser leaves, core does
+// not try again, and the fields stay.
 func TestSave_CallsAfterAFault(t *testing.T) {
 	broken := func(int32) error { panic("the store is broken") }
 	ctx, leave := context.WithCancel(t.Context())
 	for name, test := range map[string]struct {
 		ctx    context.Context
 		before func(set int32) error
-		get    func(get int32) bool
-		sets   int32
+		get    func(get int32) error
 	}{
-		"panic in Set":   {ctx: t.Context(), before: broken, sets: 1},
-		"panic in Get":   {ctx: t.Context(), get: func(int32) bool { return broken(0) == nil }, sets: 0},
-		"browser leaves": {ctx: ctx, before: func(int32) error { leave(); return ctx.Err() }, sets: 1},
+		"panic in Set":   {ctx: t.Context(), before: broken},
+		"panic in Get":   {ctx: t.Context(), get: broken},
+		"browser leaves": {ctx: ctx, before: func(int32) error { leave(); return ctx.Err() }},
 	} {
 		t.Run(name, func(t *testing.T) {
 			store := newAppStore()
@@ -510,14 +560,15 @@ func TestSave_CallsAfterAFault(t *testing.T) {
 				loadTab(t, srv, path).change(t, func(s *storedState) { s.Note = path })
 			}
 			tab := loadTab(t, srv, "/b")
+			loadTab(t, srv, "/b").change(t, func(s *storedState) { s.Saved = 5 })
 			tab.connSt.state = storedState{Saved: 1, Note: "/b"}
 			store.sets.Store(0)
 			store.before, store.answers = test.before, test.get
-			if tab.h.saveFields(test.ctx, tab.connSt) {
+			if tab.h.saveFields(test.ctx, tab.connSt, tab.connSt.state) {
 				t.Error("the save reports success")
 			}
-			if sets := store.sets.Load(); sets != test.sets {
-				t.Errorf("%d times Set, want %d", sets, test.sets)
+			if sets := store.sets.Load(); sets != 1 {
+				t.Errorf("%d times Set, want 1", sets)
 			}
 			store.before, store.answers = nil, nil
 			for _, path := range []string{"/a", "/b"} {
@@ -532,10 +583,10 @@ func TestSave_CallsAfterAFault(t *testing.T) {
 // A fault of core itself in a save must not report success to the saves that go with it.
 func TestSave_PanicOfCore(t *testing.T) {
 	store := newAppStore()
-	_, tabs := store.openTabs(t, 2)
+	srv, tabs := store.openTabs(t, 2)
 	first, other := tabs[0].toSave(t), tabs[1].toSave(t)
 	other.fields = nil
-	key := queueKey{groupID: "g1"}
+	key := keyOf(srv, "/")
 	defer other.join(key).leave(key)
 	func() {
 		defer func() {
@@ -577,9 +628,10 @@ func TestSave_FailedReadWithWatch(t *testing.T) {
 		openPage(t, srv.URL+path)
 		loadTab(t, srv, path).change(t, func(s *storedState) { s.Note = path })
 	}
-	page := storedPage{id: loadTab(t, srv, "/b").connSt.known.id, stamp: newStamp(0), fields: []byte("{}")}
+	store.noScripts.Store(math.MaxInt64)
 	hook.on.Store(true)
-	if store.change(t.Context(), "g1", errNeedsChange, func(v *storedValue) { v.put(page, time.Now()) }) == nil {
+	r := inStore(t, store, "/b")
+	if saved, err := store.Set(t.Context(), "g1", pageID("test", "", "/b"), []byte("{}"), r.version, newVersion(r.version)); saved || err == nil {
 		t.Error("the save reports success")
 	}
 	hook.on.Store(false)
@@ -590,35 +642,27 @@ func TestSave_FailedReadWithWatch(t *testing.T) {
 
 // The memory of a save goes to the next save, so the store must have a copy.
 func TestSave_MemoryStoreHasACopy(t *testing.T) {
-	for _, by := range []storeReader{readByPage, readByOther} { // with a page, and without one
-		store := NewMemorySessionStore()
-		h := storedServer(t, store).Config.Handler.(*liveHandler)
-		_, known, _, err := h.loadFields(t.Context(), "/", by)
+	store := NewMemorySessionStore()
+	srv := storedServer(t, store)
+	openPage(t, srv.URL)
+	tab := loadTab(t, srv, "/")
+	tab.change(t, func(s *storedState) { s.Note = "first" })
+	for range 20 {
+		fields, err := tab.h.encodeFields("g1", storedState{Note: "later"})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if (known.id == "") != (by == readByOther) {
-			t.Fatalf("the tab has the page %q", known.id)
-		}
-		tab := &serverTab{h, &connState{groupID: "g1", state: storedState{}, known: known}}
-		tab.change(t, func(s *storedState) { s.Note = "first" })
-		for range 20 {
-			fields, err := h.encodeFields("g1", storedState{Note: "later"})
-			if err != nil {
-				t.Fatal(err)
-			}
-			fields.free()
-		}
-		if v := store.getValue("g1").(storedValue); !bytes.Contains(v.fields, []byte(`"first"`)) || v.raw != nil {
-			t.Errorf("the store has %s", v.fields)
-		}
+		fields.free()
+	}
+	if r := inStore(t, store, "/"); !bytes.Contains(r.data, []byte(`"first"`)) {
+		t.Errorf("the store has %s", r.data)
 	}
 }
 
 // 100 users of one group click at the same moment. Redis gets the changes of one page together,
 // and those of different pages at the same time. Before, each user waited for all others.
 func TestSave_ManyUsersInRedis(t *testing.T) {
-	for paths, limit := range map[int]int32{1: 3, 10: 21} {
+	for paths, limit := range map[int]int32{1: 4, 10: 40} {
 		t.Run(fmt.Sprint(paths, " paths"), func(t *testing.T) {
 			store, hook := newHookedStore(t)
 			srv := storedServer(t, store)
@@ -633,7 +677,7 @@ func TestSave_ManyUsersInRedis(t *testing.T) {
 			started := make(chan struct{})
 			hook.around = func(send func() error) error {
 				close(started)
-				for queueUsers(queueKey{store, "g1"}) < len(tabs) {
+				for queueUsers(keyOf(srv, "/0")) < len(tabs)/paths {
 					time.Sleep(time.Millisecond)
 				}
 				return send()
@@ -658,7 +702,7 @@ func TestSave_ManyUsersInRedis(t *testing.T) {
 				}
 			}
 			wg.Wait()
-			if got := hook.calls.Load() - calls; got > limit {
+			if got := hook.calls.Load() - calls; got > limit && paths == 1 { // only the first path waits for all its saves
 				t.Errorf("Redis got %d calls, want at most %d", got, limit)
 			}
 			for i := range paths {
@@ -690,9 +734,7 @@ func TestSave_TogetherAfterTheEndOfTheSession(t *testing.T) {
 		a, b, c := loadTab(t, srv, "/"), loadTab(t, srv, "/"), loadTab(t, srv, "/")
 		c.change(t, func(s *storedState) { s.Note = "of c" })
 		a.change(t, func(s *storedState) { s.Saved = 1 }) // a now knows the note of c
-		// In the millisecond of the first page load, b can take the new page of a for an older one.
-		time.Sleep(20 * time.Millisecond)
-		store.Delete(t.Context(), "g1")
+		deleteSession(t, store)
 		set := func(tab *serverTab, change func(s *storedState)) *fieldSave {
 			state := tab.connSt.state.(storedState)
 			change(&state)
@@ -703,13 +745,7 @@ func TestSave_TogetherAfterTheEndOfTheSession(t *testing.T) {
 			set(a, func(s *storedState) { s.Saved = 2 }),
 			set(b, func(s *storedState) { s.Tags = map[string]int{"b": 1} }),
 		}
-		if memory, ok := store.(*MemorySessionStore); ok {
-			for _, s := range saves { // it gets each save alone
-				_, s.err = memory.save(t.Context(), "g1", *s)
-			}
-		} else {
-			a.h.writeSaves(t.Context(), "g1", saves)
-		}
+		a.h.savePage(t.Context(), "g1", saves)
 		for _, s := range saves {
 			if s.err != nil {
 				t.Error(s.err)
@@ -721,8 +757,8 @@ func TestSave_TogetherAfterTheEndOfTheSession(t *testing.T) {
 	})
 }
 
-// The session ended, and a tab saves its page again: first with the note of a different tab,
-// and then without it. A tab that loads the page between the two does not bring the note back.
+// The session ended, and a tab saves its page again: first an empty record, and then its
+// fields. A tab that loads the page between the two starts with its start values.
 func TestSave_LoadBetweenTheTwoWritesOfANewSession(t *testing.T) {
 	store, hook := newHookedStore(t)
 	srv := storedServer(t, store)
@@ -731,24 +767,26 @@ func TestSave_LoadBetweenTheTwoWritesOfANewSession(t *testing.T) {
 		a := loadTab(t, srv, "/")
 		loadTab(t, srv, "/").change(t, func(s *storedState) { s.Note = "of c" })
 		a.change(t, func(s *storedState) { s.Saved = 1 }) // a now knows the note of c
-		store.Delete(t.Context(), "g1")
+		deleteSession(t, store)
 		var b *serverTab
-		hook.around = func(send func() error) error {
-			hook.around = nil
-			err := send()
-			b = loadTab(t, srv, "/")
-			return err
+		hook.around = func(send func() error) error { // it is refused
+			hook.around = func(send func() error) error { // the empty record
+				err := send()
+				b = startTab(t, srv, "/")
+				if r := inStore(t, store, "/"); r.version == 0 || b.connSt.state.(storedState).Note != "" {
+					t.Fatalf("the store has %s, so this test proves nothing", r.data)
+				}
+				return err
+			}
+			return send()
 		}
 		a.connSt.known.used = time.Time{} // so it also saves without a change
 		a.change(t, func(s *storedState) { s.Saved = saved })
-		if state := b.connSt.state.(storedState); state.Note != "of c" {
-			t.Fatalf("the tab loaded %+v, so this test proves nothing", state)
-		}
 		b.change(t, func(s *storedState) { s.Tags = map[string]int{"b": 1} })
 		if got := has(t, srv, "/"); got.Saved != saved || got.Note != "" || got.Tags["b"] != 1 {
 			t.Errorf("the store has %+v", got)
 		}
-		store.Delete(t.Context(), "g1")
+		deleteSession(t, store)
 	}
 }
 
@@ -760,6 +798,7 @@ func TestSave_TogetherWithWatch(t *testing.T) {
 	a1, a2 := loadTab(t, srvA, "/"), loadTab(t, srvA, "/")
 	loadTab(t, srvA, "/").change(t, func(s *storedState) { s.Tags = map[string]int{"first": 1} })
 	b := loadTab(t, srvB, "/")
+	hook.refuse.Store(true)
 	hook.afterRead = func() { b.changeBeside(t, func(s *storedState) { s.Tags = map[string]int{"b": 1} }) }
 	var saves []*fieldSave
 	for i, tab := range []*serverTab{a1, a2} {
@@ -772,7 +811,7 @@ func TestSave_TogetherWithWatch(t *testing.T) {
 		tab.connSt.state = state
 		saves = append(saves, tab.toSave(t))
 	}
-	a1.h.writeSaves(t.Context(), "g1", saves)
+	a1.h.savePage(t.Context(), "g1", saves)
 	if hook.afterRead != nil || saves[0].err != nil || saves[1].err != nil {
 		t.Fatalf("%v %v, or the second server did not save", saves[0].err, saves[1].err)
 	}
@@ -781,96 +820,41 @@ func TestSave_TogetherWithWatch(t *testing.T) {
 	}
 }
 
-// A store that takes the value and gives an error has no limit for the size. The other paths
-// stay.
-func TestSave_UnknownResultIsNoLimit(t *testing.T) {
-	for name, late := range map[string]error{"timeout": context.DeadlineExceeded, "other": errors.New("a copy failed")} {
-		t.Run(name, func(t *testing.T) {
-			inner := NewMemorySessionStore()
-			store := &lateStore{SessionStore: inner}
-			srv := storedServer(t, store)
-			for _, path := range []string{"/other", "/"} {
-				openPage(t, srv.URL+path)
-				loadTab(t, srv, path).change(t, func(s *storedState) { s.Note = path })
-			}
-			a := loadTab(t, srv, "/")
-			store.late = late
-			if a.try(t, func(s *storedState) { s.Saved = 1 }) {
-				t.Error("a save with an error reports success")
-			}
-			store.late = nil
-			if got := has(t, srv, "/other"); got.Note != "/other" {
-				t.Errorf("the other path has %+v", got)
-			}
-			// A store that did not take the value in time can still take it later.
-			slow := newAppStore()
-			slow.SessionStore = inner
-			slow.before = func(int32) error { return late }
-			b := loadTab(t, storedServer(t, slow), "/")
-			slow.sets.Store(0)
-			b.try(t, func(s *storedState) { s.Saved = 2 })
-			if sets, want := slow.sets.Load(), map[string]int32{"timeout": 2, "other": 3}[name]; sets != want {
-				t.Errorf("%d times Set, want %d", sets, want)
-			}
-		})
-	}
-	// The store also does not answer to the read after the two errors.
-	store := newAppStore()
-	srv := storedServer(t, store)
-	for _, path := range []string{"/other", "/"} {
-		openPage(t, srv.URL+path)
-		loadTab(t, srv, path).change(t, func(s *storedState) { s.Note = path })
-	}
-	a := loadTab(t, srv, "/")
-	store.gets.Store(0)
-	store.sets.Store(0)
-	store.answers = func(get int32) bool { return get == 1 }
-	store.before = func(set int32) error {
-		if set <= 2 {
-			return errors.New("no connection")
-		}
-		return nil
-	}
-	if a.try(t, func(s *storedState) { s.Saved = 1 }) {
-		t.Error("a save without an answer reports success")
-	}
-	store.answers = nil
-	if got := has(t, srv, "/other"); got.Note != "/other" {
-		t.Errorf("the other path has %+v", got)
-	}
-	if !valueToSave([]byte(`{"broken`), "g1").none {
-		t.Error("a value that nobody can read counts as a value of a different save")
-	}
-}
-
 // The store hangs with the save of a tab, and the user clicks again. The old save ends while
-// the new ones run.
+// the new ones run, and it must not write over them.
 func TestSave_TabGoesOnAfterAHang(t *testing.T) {
 	for _, call := range []string{"Get", "Set"} {
 		t.Run(call, func(t *testing.T) {
 			store := newAppStore()
-			srv, tabs := store.openTabs(t, 2)
-			openPage(t, srv.URL+"/other")
-			first, taker := loadTab(t, srv, "/other"), loadTab(t, srv, "/other")
+			srv, tabs := store.openTabs(t, 4)
+			a, first, taker := tabs[1], tabs[2], tabs[3]
 			tabs[0].change(t, func(s *storedState) { s.Note, s.Tags = "a", map[string]int{"a": 1} })
-			tabs[1].change(t, func(s *storedState) { s.Saved = 1 }) // it now keeps the fields of the first tab
-			kept := tabs[1].connSt.known.kept
+			a.change(t, func(s *storedState) { s.Saved = 1 }) // it now keeps the fields of the first tab
+			if call == "Set" {
+				first = loadTab(t, srv, "/") // its save needs no Get
+			} else { // the server remembers no record, so that each save needs a Get
+				h := srv.Config.Handler.(*liveHandler)
+				clear(h.shared.records)
+				h.shared.bytes = maxSharedBytes
+			}
+			kept := a.connSt.known.kept
 			store.gets.Store(0)
 			store.sets.Store(0)
 			synctest.Test(t, func(t *testing.T) {
 				go1, hang := make(chan struct{}), make(chan struct{})
-				wait := func(n int32) {
+				wait := func(n int32) error {
 					switch n {
 					case 1:
 						<-go1
 					case 2:
 						<-hang
 					}
+					return nil
 				}
 				if call == "Get" {
-					store.answers = func(get int32) bool { wait(get); return true }
+					store.answers = wait
 				} else {
-					store.before = func(set int32) error { wait(set); return nil }
+					store.before = wait
 				}
 				var wg sync.WaitGroup
 				wg.Go(func() { first.change(t, func(s *storedState) { s.Saved = 2 }) })
@@ -878,61 +862,49 @@ func TestSave_TabGoesOnAfterAHang(t *testing.T) {
 				wg.Go(func() { taker.try(t, func(s *storedState) { s.Saved = 3 }) })
 				synctest.Wait()
 				wg.Go(func() {
-					if tabs[1].try(t, func(s *storedState) { s.Note = "on" }) {
+					if a.try(t, func(s *storedState) { s.Note = "on" }) {
 						t.Error("a save that hangs reports success")
 					}
 					close(hang)
 					for i := range 3 {
-						tabs[1].change(t, func(s *storedState) { s.Note = fmt.Sprint(i) })
+						a.change(t, func(s *storedState) { s.Note = fmt.Sprint(i) })
 					}
 				})
 				synctest.Wait()
 				close(go1)
 				wg.Wait()
 			})
-			if kept["Note"] == nil && kept["note"] == nil || kept["Tags"] == nil {
+			if kept["note"] == nil || kept["Tags"] == nil {
 				t.Errorf("a save changed what the tab keeps: %s", kept)
 			}
-			// The old save can write over the new ones, as in each store without a compare. The
-			// next save of the tab repairs it.
-			tabs[1].change(t, func(s *storedState) { s.Saved = 4 })
-			// But after a Get that hung, the old save counts as a newer change of a different tab.
-			got := has(t, srv, "/")
-			if note := got.Note == "2" || call == "Get" && got.Note == "on"; got.Saved != 4 || !note || got.Tags["a"] != 1 {
+			if got := has(t, srv, "/"); got.Note != "2" || got.Tags["a"] != 1 {
 				t.Errorf("the store has %+v", got)
+			}
+			a.change(t, func(s *storedState) { s.Saved = 4 })
+			if got := has(t, srv, "/"); got.Saved != 4 || got.Note != "2" || got.Tags["a"] != 1 {
+				t.Errorf("after one more save, the store has %+v", got)
 			}
 		})
 	}
 }
 
-// Two handlers have a store of their own each, and the same session.
+// Two handlers have a store of their own each, and the same session. A slow store stops only
+// its own handler.
 func TestSaveQueue_TwoStores(t *testing.T) {
 	stores := []*appStore{newAppStore(), newAppStore()}
-	_, tabs := stores[0].openTabs(t, 2)
-	_, more := stores[1].openTabs(t, 1)
+	_, slow := stores[0].openTabs(t, 1)
+	srv, fast := stores[1].openTabs(t, 1)
+	hang := make(chan struct{})
 	started := make(chan struct{})
-	stores[0].before = func(set int32) error {
-		if set == 1 {
-			close(started)
-			for queueUsers(queueKey{groupID: "g1"}) < 3 {
-				time.Sleep(time.Millisecond)
-			}
-		}
-		return nil
-	}
+	stores[0].before = func(int32) error { close(started); <-hang; return nil }
 	var wg sync.WaitGroup
-	for i, tab := range append(tabs, more...) {
-		wg.Go(func() { tab.change(t, func(s *storedState) { s.Saved = 100 + i }) })
-		if i == 0 {
-			<-started
-		}
-	}
+	wg.Go(func() { slow[0].change(t, func(s *storedState) { s.Saved = 1 }) })
+	<-started
+	fast[0].change(t, func(s *storedState) { s.Saved = 2 })
+	close(hang)
 	wg.Wait()
-	if stores[1].sets.Load() != 1 {
-		t.Errorf("the second store got %d saves", stores[1].sets.Load())
-	}
-	if v, err := parseStored(stores[1].Get(t.Context(), "g1").([]byte)); err != nil || !bytes.Contains(v.fields, []byte(`"Saved":102`)) {
-		t.Errorf("the second store has %s %v", v.fields, err)
+	if got := has(t, srv, "/").Saved; got != 2 {
+		t.Errorf("the second store has %d", got)
 	}
 }
 
@@ -963,48 +935,54 @@ func (h *meetHook) ProcessHook(next redis.ProcessHook) redis.ProcessHook {
 	}
 }
 
-// The saves of different pages that go together do not wait for each other.
+// The saves of different pages do not wait for each other.
 func TestSave_PagesAtTheSameTime(t *testing.T) {
 	store, _ := newRedisStore(t)
 	hook := &meetHook{}
 	store.client.(*redis.Client).AddHook(hook)
 	srv := storedServer(t, store)
-	var saves []*fieldSave
+	var tabs []*serverTab
 	for i := range 5 {
 		path := fmt.Sprint("/", i)
 		openPage(t, srv.URL+path)
-		tab := loadTab(t, srv, path)
-		tab.connSt.state = storedState{Saved: i}
-		saves = append(saves, tab.toSave(t))
+		tabs = append(tabs, loadTab(t, srv, path))
 	}
 	hook.meet.Store(5)
-	saves[0].h.writeSaves(t.Context(), "g1", saves)
+	var wg sync.WaitGroup
+	for i, tab := range tabs {
+		wg.Go(func() { tab.change(t, func(s *storedState) { s.Saved = i }) })
+	}
+	wg.Wait()
 	if hook.alone.Load() {
 		t.Error("a page waits for a different one")
 	}
-	for i, s := range saves {
-		if got := has(t, srv, fmt.Sprint("/", i)).Saved; got != i || s.err != nil {
-			t.Errorf("/%d has %d, %v", i, got, s.err)
+	for i := range tabs {
+		if got := has(t, srv, fmt.Sprint("/", i)).Saved; got != i {
+			t.Errorf("/%d has %d", i, got)
 		}
 	}
 }
 
 // Only a save that waits for a Redis without an answer gets the error of the one before it.
 func TestSave_ErrorsThatAreNotShared(t *testing.T) {
-	store, hook := newHookedStore(t)
-	srv := storedServer(t, store)
+	srv, srvB, _, hook := twoServers(t)
 	openPage(t, srv.URL)
 	loadTab(t, srv, "/").change(t, small)
-	key := queueKey{store, "g1"}
-	for name, fail := range map[string]func(leave func()) error{
-		"the error of a save that hung, and a different one has the turn": func(func()) error {
+	key := keyOf(srv, "/")
+	others := 0
+	for name, test := range map[string]struct {
+		err  error
+		fail func(leave func())
+	}{
+		"the error of a save that hung, and a different one has the turn": {io.ErrUnexpectedEOF, func(func()) {
 			saveQueues.Lock()
 			defer saveQueues.Unlock()
 			saveQueues.groups[key].turn = make(chan struct{}, 1) // as after maxSaveWait
-			return io.ErrUnexpectedEOF
-		},
-		"the browser left":     func(leave func()) error { leave(); return io.ErrUnexpectedEOF },
-		"changes all the time": func(func()) error { return errChangesAllTheTime },
+		}},
+		"the browser left": {io.ErrUnexpectedEOF, func(leave func()) { leave() }},
+		"changes all the time": {nil, func(func()) {
+			loadTab(t, srvB, "/").changeBeside(t, func(s *storedState) { others++; s.Tags = map[string]int{"other": others} })
+		}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			a, b := loadTab(t, srv, "/"), loadTab(t, srv, "/")
@@ -1012,16 +990,20 @@ func TestSave_ErrorsThatAreNotShared(t *testing.T) {
 			defer leave()
 			started, tries := make(chan struct{}), 0
 			var around func(func() error) error
-			around = func(func() error) error {
+			around = func(send func() error) error {
 				if tries++; tries == 1 {
 					close(started)
 				}
 				for queueUsers(key) < 2 {
 					time.Sleep(time.Millisecond)
 				}
-				err := fail(leave)
-				if tries < 4 && ctx.Err() == nil { // a save tries 4 times
+				err := test.err
+				test.fail(leave)
+				if ctx.Err() == nil && (err == nil && tries <= maxSwaps || err != nil && tries < 4) { // Redis gets 4 tries
 					hook.around = around
+				}
+				if err == nil {
+					return send()
 				}
 				return err
 			}
@@ -1031,7 +1013,7 @@ func TestSave_ErrorsThatAreNotShared(t *testing.T) {
 				state := a.connSt.state.(storedState)
 				state.Saved++
 				a.connSt.state = state
-				if a.h.saveFields(ctx, a.connSt) {
+				if a.h.saveFields(ctx, a.connSt, state) {
 					t.Error("the first save worked")
 				}
 			})
@@ -1042,5 +1024,79 @@ func TestSave_ErrorsThatAreNotShared(t *testing.T) {
 				t.Errorf("the store has %q", got)
 			}
 		})
+	}
+}
+
+// busyStore refuses each Set, as if other servers write all the time.
+type busyStore struct {
+	*tableStore
+	others int
+}
+
+func (s *busyStore) Set(ctx context.Context, session, page string, data []byte, old, new int64) (bool, error) {
+	if s.others--; s.others >= 0 {
+		row := s.rows[[2]string{session, page}]
+		row.version = newVersion(old)
+		s.rows[[2]string{session, page}] = row
+		return false, nil
+	}
+	return s.tableStore.Set(ctx, session, page, data, old, new)
+}
+
+func TestChangesAllTheTime(t *testing.T) {
+	for others, want := range map[int]error{300: nil, 1 << 30: errChangesAllTheTime} {
+		store := &busyStore{tableStore: newTableStore()}
+		srv := storedServer(t, store)
+		openPage(t, srv.URL)
+		tab := loadTab(t, srv, "/")
+		tab.connSt.state = storedState{Saved: 1}
+		save := tab.toSave(t)
+		store.others = others
+		save.h.savePage(t.Context(), "g1", []*fieldSave{save})
+		if save.err != want {
+			t.Errorf("after %d others, err is %v, want %v", others, save.err, want)
+		}
+	}
+}
+
+// A handler remembers the last record of a page with several tabs. The memory for it has a
+// limit, and the record of a session that ended goes.
+func TestSave_SharedPages(t *testing.T) {
+	store := newAppStore()
+	srv := storedServer(t, store)
+	h := srv.Config.Handler.(*liveHandler)
+	turns := func(path, note string) {
+		startTab(t, srv, path).change(t, func(s *storedState) { s.Saved = 1 })
+		a, b := loadTab(t, srv, path), loadTab(t, srv, path)
+		a.change(t, func(s *storedState) { s.Note = note })
+		b.change(t, func(s *storedState) { s.Saved++ })
+	}
+	size := func() (n int) {
+		for _, r := range h.shared.records {
+			n += r.size()
+		}
+		if n != h.shared.bytes {
+			t.Errorf("the count is %d bytes, and the records have %d", h.shared.bytes, n)
+		}
+		return n
+	}
+	turns("/large", strings.Repeat("x", maxSharedData+1))
+	if len(h.shared.records) != 0 {
+		t.Error("the handler remembers a large record")
+	}
+	for i := range 700 {
+		turns(fmt.Sprint("/", i), strings.Repeat("x", 7<<10))
+	}
+	if n := size(); n > maxSharedBytes || n < maxSharedBytes/2 {
+		t.Errorf("%d bytes, want at most %d", n, maxSharedBytes)
+	}
+	h.sweepStaleHTTPPages()
+	if size() == 0 {
+		t.Error("the records of a session in use go")
+	}
+	deleteSession(t, store)
+	h.sweepStaleHTTPPages()
+	if size() != 0 {
+		t.Error("the records of a session that ended stay")
 	}
 }

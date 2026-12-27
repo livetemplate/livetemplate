@@ -590,22 +590,17 @@ func (a *CookieAuthenticator) SignOut(ctx *Context) error
 
 ```go
 type SessionStore interface {
-    Get(ctx context.Context, groupID string) interface{}
-    Set(ctx context.Context, groupID string, state interface{}) error
-    Delete(ctx context.Context, groupID string)
-    List(ctx context.Context) []string
+    Get(ctx context.Context, session, page string) (data []byte, version int64, err error)
+    Set(ctx context.Context, session, page string, data []byte, old, new int64) (saved bool, err error)
+    Delete(ctx context.Context, session string) error
+    List(ctx context.Context) ([]string, error)
 }
+
+// CheckSessionStore says which rule a store of your own breaks. It is for a test.
+func CheckSessionStore(ctx context.Context, s SessionStore) error
 ```
 
-### SingleStoreSetter Interface
-
-Optional optimization for targeted persistence of individual stores:
-
-```go
-type SingleStoreSetter interface {
-    SetStore(ctx context.Context, groupID string, storeName string, store interface{})
-}
-```
+[A store of your own](session.md#a-store-of-your-own) has the rules.
 
 ### MemorySessionStore
 
@@ -633,8 +628,6 @@ func NewRedisSessionStore(client redis.UniversalClient, opts ...RedisSessionStor
 | `WithSessionTTL(ttl)` | 24h | Session expiry in Redis |
 | `WithMaxRetries(n)` | 3 | Retry attempts with exponential backoff |
 | `WithRetryDelay(delay)` | 100ms | Base delay between retries |
-
-Both implementations satisfy `SingleStoreSetter`.
 
 ---
 
@@ -768,7 +761,7 @@ type HealthChecker interface {
 }
 ```
 
-Built-in: `NewSessionStoreHealthChecker(store)`, `NewRedisHealthChecker(store)`. `NewSessionStoreHealthChecker` writes, reads back and deletes a test key, and works with `MemorySessionStore`, `RedisSessionStore` and custom stores.
+Built-in: `NewSessionStoreHealthChecker(store)`, `NewRedisHealthChecker(store)`. `NewSessionStoreHealthChecker` writes, reads back and deletes a record in a session of its own, and works with `MemorySessionStore`, `RedisSessionStore` and custom stores.
 
 ---
 

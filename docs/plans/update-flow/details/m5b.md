@@ -168,7 +168,7 @@ The owner's rule of 2026-12-25: a decision must be good for every customer of Li
     - A request with a file goes beside this line (M5d, decision 17). So without a WebSocket, a click at the same moment can still lose one change. It is in [Known gaps](#known-gaps)
     - Two servers at the same moment keep both changes, also with a store of an app (decision 11)
 11. The store has one record for each page of a session, and each record has a version. `ctx.EndSession()` ends a session. [m5b-store.md](m5b-store.md) has the decisions, the steps and the gaps.
-    - It replaces the first form of this decision, which is the code of this branch until step 3 there. That form kept the interface, with all paths in one value and a stamp for each path
+    - It replaces the first form of this decision, which kept the interface, with all paths in one value and a stamp for each path
 
 **The page id (Phase D)**
 

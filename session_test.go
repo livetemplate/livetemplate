@@ -2,10 +2,10 @@ package livetemplate
 
 import (
 	"context"
-	"encoding/gob"
-	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -15,12 +15,50 @@ import (
 	"github.com/redis/go-redis/v9"
 )
 
-// mustSet stores state and reports a failed write. It uses Errorf, so a test
-// can call it from a goroutine.
-func mustSet(t *testing.T, store SessionStore, groupID string, state interface{}) {
+// mustSet stores data in place of what the session has, and reports a failed write. It uses
+// Errorf, so a test can call it from a goroutine.
+func mustSet(t *testing.T, store SessionStore, session, data string) {
 	t.Helper()
-	if err := store.Set(context.Background(), groupID, state); err != nil {
-		t.Errorf("Set(%q): %v", groupID, err)
+	ctx := context.Background()
+	for range 100 {
+		_, old, err := store.Get(ctx, session, "page")
+		if err != nil {
+			t.Errorf("Get(%q): %v", session, err)
+			return
+		}
+		if saved, err := store.Set(ctx, session, "page", []byte(data), old, newVersion(old)); err != nil {
+			t.Errorf("Set(%q): %v", session, err)
+			return
+		} else if saved {
+			return
+		}
+	}
+	t.Errorf("Set(%q): refused each time", session)
+}
+
+// mustGet returns the data of a session, or "".
+func mustGet(t *testing.T, store SessionStore, session string) string {
+	t.Helper()
+	data, version, err := store.Get(context.Background(), session, "page")
+	if err != nil || (version == 0) != (len(data) == 0) {
+		t.Errorf("Get(%q): version %d, %d bytes, %v", session, version, len(data), err)
+	}
+	return string(data)
+}
+
+func mustList(t *testing.T, store SessionStore) []string {
+	t.Helper()
+	names, err := store.List(context.Background())
+	if err != nil {
+		t.Errorf("List: %v", err)
+	}
+	return names
+}
+
+func mustDelete(t *testing.T, store SessionStore, session string) {
+	t.Helper()
+	if err := store.Delete(context.Background(), session); err != nil {
+		t.Errorf("Delete(%q): %v", session, err)
 	}
 }
 
@@ -33,26 +71,9 @@ func TestMemorySessionStore_SetAndGet(t *testing.T) {
 	store := NewMemorySessionStore()
 	defer store.Close()
 
-	// Create test state
-	state := &testStore{value: 42}
-
-	// Set
-	mustSet(t, store, "group-1", state)
-
-	// Get
-	retrieved := store.Get(context.Background(), "group-1")
-
-	if retrieved == nil {
-		t.Fatal("Get() returned nil, expected state")
-	}
-
-	counterStore, ok := retrieved.(*testStore)
-	if !ok {
-		t.Fatalf("Retrieved state is not *testStore, got %T", retrieved)
-	}
-
-	if counterStore.value != 42 {
-		t.Errorf("Retrieved state value = %d, want 42", counterStore.value)
+	mustSet(t, store, "group-1", "42")
+	if got := mustGet(t, store, "group-1"); got != "42" {
+		t.Errorf("Get() = %q, want 42", got)
 	}
 }
 
@@ -61,10 +82,8 @@ func TestMemorySessionStore_GetNonExistent(t *testing.T) {
 	store := NewMemorySessionStore()
 	defer store.Close()
 
-	retrieved := store.Get(context.Background(), "non-existent")
-
-	if retrieved != nil {
-		t.Errorf("Get(non-existent) = %v, want nil", retrieved)
+	if got := mustGet(t, store, "non-existent"); got != "" {
+		t.Errorf("Get(non-existent) = %q, want nothing", got)
 	}
 }
 
@@ -73,21 +92,13 @@ func TestMemorySessionStore_Delete(t *testing.T) {
 	store := NewMemorySessionStore()
 	defer store.Close()
 
-	// Create test state
-	state := &testStore{value: 100}
-
-	// Set and verify
-	mustSet(t, store, "group-1", state)
-	if store.Get(context.Background(), "group-1") == nil {
+	mustSet(t, store, "group-1", "100")
+	if mustGet(t, store, "group-1") == "" {
 		t.Fatal("State was not set")
 	}
-
-	// Delete
-	store.Delete(context.Background(), "group-1")
-
-	// Verify deleted
-	if got := store.Get(context.Background(), "group-1"); got != nil {
-		t.Errorf("Get() after Delete() = %v, want nil", got)
+	mustDelete(t, store, "group-1")
+	if got := mustGet(t, store, "group-1"); got != "" {
+		t.Errorf("Get() after Delete() = %q, want nothing", got)
 	}
 }
 
@@ -97,12 +108,12 @@ func TestMemorySessionStore_List(t *testing.T) {
 	defer store.Close()
 
 	// Set multiple groups
-	mustSet(t, store, "group-1", &testStore{value: 1})
-	mustSet(t, store, "group-2", &testStore{value: 2})
-	mustSet(t, store, "group-3", &testStore{value: 3})
+	mustSet(t, store, "group-1", "1")
+	mustSet(t, store, "group-2", "2")
+	mustSet(t, store, "group-3", "3")
 
 	// List
-	groups := store.List(context.Background())
+	groups := mustList(t, store)
 
 	if len(groups) != 3 {
 		t.Errorf("List() returned %d groups, want 3", len(groups))
@@ -127,27 +138,10 @@ func TestMemorySessionStore_Update(t *testing.T) {
 	store := NewMemorySessionStore()
 	defer store.Close()
 
-	// Set initial state
-	state1 := &testStore{value: 10}
-	mustSet(t, store, "group-1", state1)
-
-	// Update state
-	state2 := &testStore{value: 20}
-	mustSet(t, store, "group-1", state2)
-
-	// Verify update
-	retrieved := store.Get(context.Background(), "group-1")
-	if retrieved == nil {
-		t.Fatal("Get() returned nil")
-	}
-
-	counterStore, ok := retrieved.(*testStore)
-	if !ok {
-		t.Fatalf("Retrieved state is not *testStore, got %T", retrieved)
-	}
-
-	if counterStore.value != 20 {
-		t.Errorf("Retrieved state value = %d, want 20", counterStore.value)
+	mustSet(t, store, "group-1", "10")
+	mustSet(t, store, "group-1", "20")
+	if got := mustGet(t, store, "group-1"); got != "20" {
+		t.Errorf("Get() = %q, want 20", got)
 	}
 }
 
@@ -167,8 +161,7 @@ func TestMemorySessionStore_ConcurrentAccess(t *testing.T) {
 			defer wg.Done()
 			for j := 0; j < numOperations; j++ {
 				groupID := "group-" + string(rune('a'+id))
-				state := &testStore{value: id*1000 + j}
-				mustSet(t, store, groupID, state)
+				mustSet(t, store, groupID, fmt.Sprint(id*1000+j))
 			}
 		}(i)
 	}
@@ -180,7 +173,7 @@ func TestMemorySessionStore_ConcurrentAccess(t *testing.T) {
 			defer wg.Done()
 			for j := 0; j < numOperations; j++ {
 				groupID := "group-" + string(rune('a'+id))
-				_ = store.Get(context.Background(), groupID)
+				_ = mustGet(t, store, groupID)
 			}
 		}(i)
 	}
@@ -188,7 +181,7 @@ func TestMemorySessionStore_ConcurrentAccess(t *testing.T) {
 	wg.Wait()
 
 	// Verify we have the expected groups
-	groups := store.List(context.Background())
+	groups := mustList(t, store)
 	if len(groups) != numGoroutines {
 		t.Errorf("List() returned %d groups, want %d", len(groups), numGoroutines)
 	}
@@ -202,18 +195,18 @@ func TestMemorySessionStore_Cleanup(t *testing.T) {
 	defer store.Close()
 
 	// Add sessions
-	mustSet(t, store, "group-1", &testStore{value: 1})
-	mustSet(t, store, "group-2", &testStore{value: 2})
+	mustSet(t, store, "group-1", "1")
+	mustSet(t, store, "group-2", "2")
 
 	// Verify sessions exist
-	if store.Get(context.Background(), "group-1") == nil {
+	if mustGet(t, store, "group-1") == "" {
 		t.Fatal("group-1 should exist")
 	}
 
 	deadline := time.Now().Add(5 * time.Second)
-	for len(store.List(context.Background())) != 0 {
+	for len(mustList(t, store)) != 0 {
 		if time.Now().After(deadline) {
-			t.Fatalf("5s after a TTL of %v, the store has %d groups, want 0", ttl, len(store.List(context.Background())))
+			t.Fatalf("5s after a TTL of %v, the store has %d groups, want 0", ttl, len(mustList(t, store)))
 		}
 		time.Sleep(cleanupInterval)
 	}
@@ -224,7 +217,7 @@ func TestMemorySessionStore_Close(t *testing.T) {
 	store := NewMemorySessionStore()
 
 	// Add some data
-	mustSet(t, store, "group-1", &testStore{value: 1})
+	mustSet(t, store, "group-1", "1")
 
 	// Close should not panic
 	store.Close()
@@ -246,29 +239,12 @@ func TestSessionStore_Interface(t *testing.T) {
 	var _ SessionStore = (*MemorySessionStore)(nil)
 }
 
-// testStore is a simple state for testing (memory store tests)
-type testStore struct {
-	value int
-}
-
 // =============================================================================
 // Redis Session Store Tests
 // =============================================================================
 
-// TestStore is a state for testing with gob serialization
-type TestStore struct {
-	Value   int    `json:"value"`
-	Message string `json:"message"`
-}
-
-// Register TestStore with gob for serialization
-func init() {
-	gob.Register(&TestStore{})
-	gob.Register(&testStore{})
-}
-
 // getTestRedisClient returns a Redis client for testing using testcontainers
-func getTestRedisClient(t *testing.T) redis.UniversalClient {
+func getTestRedisClient(t testing.TB) redis.UniversalClient {
 	return testutil.GetTestRedisClient(t)
 }
 
@@ -282,27 +258,10 @@ func TestRedisSessionStore_SetAndGet(t *testing.T) {
 
 	store := NewRedisSessionStore(client, WithSessionTTL(1*time.Hour))
 
-	// Store raw JSON bytes (as mount.go does with persist fields)
-	stateJSON := []byte(`{"value":42,"message":"hello"}`)
-	mustSet(t, store, "test-group-1", stateJSON)
-
-	// Get returns raw JSON bytes
-	retrieved := store.Get(context.Background(), "test-group-1")
-	if retrieved == nil {
-		t.Fatal("Expected state to be retrieved, got nil")
-	}
-
-	data, ok := retrieved.([]byte)
-	if !ok {
-		t.Fatalf("Expected []byte, got %T", retrieved)
-	}
-
-	var result TestStore
-	if err := json.Unmarshal(data, &result); err != nil {
-		t.Fatalf("Failed to unmarshal: %v", err)
-	}
-	if result.Value != 42 || result.Message != "hello" {
-		t.Errorf("Unexpected values: Value=%d, Message=%s", result.Value, result.Message)
+	const state = `{"value":42,"message":"hello"}`
+	mustSet(t, store, "test-group-1", state)
+	if got := mustGet(t, store, "test-group-1"); got != state {
+		t.Errorf("Get() = %q, want %q", got, state)
 	}
 }
 
@@ -316,10 +275,8 @@ func TestRedisSessionStore_GetNonExistent(t *testing.T) {
 
 	store := NewRedisSessionStore(client)
 
-	// Get non-existent group
-	retrieved := store.Get(context.Background(), "non-existent")
-	if retrieved != nil {
-		t.Errorf("Expected nil for non-existent group, got %v", retrieved)
+	if got := mustGet(t, store, "non-existent"); got != "" {
+		t.Errorf("Get(non-existent) = %q, want nothing", got)
 	}
 }
 
@@ -333,21 +290,13 @@ func TestRedisSessionStore_Delete(t *testing.T) {
 
 	store := NewRedisSessionStore(client)
 
-	// Set state
-	state := &TestStore{Value: 99, Message: "test"}
-	mustSet(t, store, "test-group-delete", state)
-
-	// Verify it exists
-	if store.Get(context.Background(), "test-group-delete") == nil {
+	mustSet(t, store, "test-group-delete", "99")
+	if mustGet(t, store, "test-group-delete") == "" {
 		t.Fatal("State was not set")
 	}
-
-	// Delete
-	store.Delete(context.Background(), "test-group-delete")
-
-	// Verify deleted
-	if got := store.Get(context.Background(), "test-group-delete"); got != nil {
-		t.Errorf("Get() after Delete() = %v, want nil", got)
+	mustDelete(t, store, "test-group-delete")
+	if got := mustGet(t, store, "test-group-delete"); got != "" {
+		t.Errorf("Get() after Delete() = %q, want nothing", got)
 	}
 }
 
@@ -362,18 +311,17 @@ func TestRedisSessionStore_List(t *testing.T) {
 	store := NewRedisSessionStore(client)
 
 	// Clean up any existing test keys first
-	ctx := context.Background()
-	store.Delete(ctx, "test-list-1")
-	store.Delete(ctx, "test-list-2")
-	store.Delete(ctx, "test-list-3")
+	mustDelete(t, store, "test-list-1")
+	mustDelete(t, store, "test-list-2")
+	mustDelete(t, store, "test-list-3")
 
 	// Set multiple groups
-	mustSet(t, store, "test-list-1", &TestStore{Value: 1})
-	mustSet(t, store, "test-list-2", &TestStore{Value: 2})
-	mustSet(t, store, "test-list-3", &TestStore{Value: 3})
+	mustSet(t, store, "test-list-1", "1")
+	mustSet(t, store, "test-list-2", "2")
+	mustSet(t, store, "test-list-3", "3")
 
 	// List all groups
-	groups := store.List(ctx)
+	groups := mustList(t, store)
 
 	// Should have at least our 3 test groups
 	found := make(map[string]bool)
@@ -389,9 +337,9 @@ func TestRedisSessionStore_List(t *testing.T) {
 	}
 
 	// Cleanup
-	store.Delete(ctx, "test-list-1")
-	store.Delete(ctx, "test-list-2")
-	store.Delete(ctx, "test-list-3")
+	mustDelete(t, store, "test-list-1")
+	mustDelete(t, store, "test-list-2")
+	mustDelete(t, store, "test-list-3")
 }
 
 func TestRedisSessionStore_ConcurrentAccess(t *testing.T) {
@@ -415,8 +363,7 @@ func TestRedisSessionStore_ConcurrentAccess(t *testing.T) {
 			defer wg.Done()
 			for j := 0; j < numOperations; j++ {
 				groupID := "redis-concurrent-" + string(rune('a'+id))
-				state := &TestStore{Value: id*1000 + j, Message: "test"}
-				mustSet(t, store, groupID, state)
+				mustSet(t, store, groupID, fmt.Sprint(id*1000+j))
 			}
 		}(i)
 	}
@@ -428,7 +375,7 @@ func TestRedisSessionStore_ConcurrentAccess(t *testing.T) {
 			defer wg.Done()
 			for j := 0; j < numOperations; j++ {
 				groupID := "redis-concurrent-" + string(rune('a'+id))
-				_ = store.Get(context.Background(), groupID)
+				_ = mustGet(t, store, groupID)
 			}
 		}(i)
 	}
@@ -438,7 +385,7 @@ func TestRedisSessionStore_ConcurrentAccess(t *testing.T) {
 	// Cleanup
 	for i := 0; i < numGoroutines; i++ {
 		groupID := "redis-concurrent-" + string(rune('a'+i))
-		store.Delete(context.Background(), groupID)
+		mustDelete(t, store, groupID)
 	}
 }
 
@@ -523,13 +470,14 @@ func TestRedisSessionStore_SetRetriesTheWholeWrite(t *testing.T) {
 	store := NewRedisSessionStore(client)
 	t.Cleanup(func() { _ = store.Close() })
 
-	if err := store.Set(context.Background(), "g1", []byte(`{"Count":7}`)); err != nil {
-		t.Fatalf("Set: %v", err)
+	data := `{"Count":"` + strings.Repeat("7", largeData) + `"}`
+	if saved, err := store.Set(context.Background(), "g1", "page", []byte(data), 0, newVersion(0)); !saved || err != nil {
+		t.Fatalf("Set: %v, %v", saved, err)
 	}
-	if got, _ := store.Get(context.Background(), "g1").([]byte); string(got) != `{"Count":7}` {
-		t.Errorf("the store holds %q after a retried write, want the new state", got)
+	if got := mustGet(t, store, "g1"); got != data {
+		t.Errorf("the store holds %d bytes after a retried write, want the new state", len(got))
 	}
-	if want := []string{"multi", "del", "hset", "expire", "exec"}; len(hook.names) < len(want) || !slices.Equal(hook.names[:len(want)], want) {
+	if want := []string{"multi", "evalsha", "hsetnx", "expire", "exec"}; len(hook.names) < len(want) || !slices.Equal(hook.names[:len(want)], want) {
 		t.Errorf("the write ran %v, want one transaction %v", hook.names, want)
 	}
 }
@@ -539,7 +487,7 @@ func TestRedisSessionStore_SetReportsFailure(t *testing.T) {
 	store := NewRedisSessionStore(redis.NewClient(&redis.Options{Addr: mr.Addr()}))
 	t.Cleanup(func() { _ = store.Close() })
 	mr.Close()
-	if err := store.Set(context.Background(), "g1", []byte(`{}`)); err == nil {
+	if saved, err := store.Set(context.Background(), "g1", "page", []byte(`{}`), 0, newVersion(0)); saved || err == nil {
 		t.Error("Set returned no error with Redis down")
 	}
 }

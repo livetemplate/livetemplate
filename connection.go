@@ -2,6 +2,7 @@ package livetemplate
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/rand"
 	"errors"
@@ -106,6 +107,7 @@ func (s *socket) open(w http.ResponseWriter) bool {
 		return false
 	}
 	s.token = s.token.opened()
+	pageName = cmp.Or(known.id, pageName) // without a token, the address can be a different one
 	uploadDir := s.register(typedState, pageName)
 	// Shutdown closes the connections in the registry. It did not see this one if it
 	// looked before register, for example while the upgrade was slow.
@@ -273,7 +275,7 @@ func (s *socket) loadState(pageName string) (typedState interface{}, known known
 		reader = readByPage
 	}
 	typedState, known, ok, err := s.h.loadPage(s.r.Context(), s.groupID, pageName, "", reader)
-	if err != nil { // a fresh page would write its empty fields over the stored ones
+	if err != nil {
 		return nil, known, false, false
 	}
 	if ok {
@@ -437,7 +439,7 @@ func (s *socket) mount() (*Context, bool) {
 			slog.String("topic", tfe.Topic))
 	}
 	s.connSt.state = newState
-	s.h.saveFields(ctx, s.connSt)
+	s.h.saveFields(ctx, s.connSt, nil)
 
 	// Call OnConnect lifecycle method
 	pubs, asyncs, streams := len(lifecycleCtx.topicPubs), len(lifecycleCtx.pendingAsync), len(lifecycleCtx.pendingStreams)

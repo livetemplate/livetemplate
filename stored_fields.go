@@ -10,65 +10,30 @@ import (
 	"hash/maphash"
 	"log/slog"
 	"maps"
-	"math/rand/v2"
 	"path"
 	"slices"
 	"strconv"
-	"strings"
 	"time"
-
-	"github.com/livetemplate/livetemplate/internal/jsonutil"
 )
 
-// The SessionStore keeps one value for a session group. It has the stored fields of each
-// path that the session used, as one JSON object:
-//
-//	{"Count":1,"Search":"milk","lvt:others":["<header>",{…},"<header>",null],"lvt:page":"<mark>"}
-//
-// The fields of the page that was used last are at the top. So a version of core without
-// paths reads them, and a value without "lvt:page" is one that such a version wrote, or
-// the app. The others follow, the newest first. The sizes in the mark and in the headers
-// say where each part ends, so nobody parses the JSON of the other pages.
-//
-// The two stores of core keep the pages apart, see stored_pages.go. Get of these stores
-// makes this object.
 const (
-	othersKey = `"lvt:others":[`
-	markKey   = `"lvt:page":"`
-
 	pageIDSize    = 30
 	handlerIDSize = 8 // the first part of a pageID
 	prefixIDSize  = 4 // the second part
-	stampSize     = 16
-	numberSize    = 10
-	nameSize      = pageIDSize + stampSize + 1         // page, stamp, L if a page load made it
-	headerSize    = nameSize + numberSize              // and the size of the fields
-	markSize      = nameSize + numberSize + numberSize // and the time, and the size of the others
-	othersSpace   = len(othersKey) + 2
-)
-
-const (
-	// maxStoredPages and maxOlderFields limit what the other pages add to each save. The
-	// page that was used before this one always keeps its fields. A page above a limit
-	// loses them, and only its header stays, so that core still knows its path.
-	maxStoredPages = 50
-	maxStoredPaths = 200
-	maxOlderFields = 64 << 10
 
 	// storedIsFresh is how long an action that changes no stored field also does not write.
-	// Later it writes, because some stores remove a value that nobody writes.
+	// Later it writes, because a store removes a record that nobody uses.
 	storedIsFresh = 30 * time.Second
 
 	// maxKeptFields limits what a tab remembers of the fields that a different tab changed.
-	// Above it, each save of this tab first gets the page from the store.
+	// Above it, each save of this tab first gets the record from the store.
 	maxKeptFields = 8 << 10
 
-	// maxSwaps is how often a save tries again because other tabs changed the page first.
-	// Each try that fails is a change of a different tab, so the tries end when the others
-	// pause. Three tabs on two servers that save all the time need up to 100.
+	// maxSwaps is how often a save tries again because others changed the record first. Each
+	// try that fails is a change of a different server, so the tries end when the others pause.
 	maxSwaps = 1000
 
-	// maxSaveWait is how long a save waits for the one before it in the same session group.
+	// maxSaveWait is how long a save waits for the one before it of the same page.
 	maxSaveWait = 5 * time.Second
 )
 
@@ -104,184 +69,6 @@ func hashName(name string, size int) string {
 	return base64.RawURLEncoding.EncodeToString(sum[:])[:size]
 }
 
-// storedPage has the stored fields of one path.
-type storedPage struct {
-	id     string // "" for a value without a path
-	stamp  uint64 // new when a field changes, see newStamp, and never 0 in the store
-	loaded bool   // a page load made it, and not a WebSocket or a post
-	unread bool   // the store has the fields, and did not give them yet
-	fields []byte // a JSON object, or nil if a limit removed them
-
-	// raw has the parsed fields, or nil. A save sets it for the next one that goes with it.
-	raw map[string]json.RawMessage
-}
-
-// clone takes the page out of the memory of a save, see encodedFields.
-func (p storedPage) clone() storedPage {
-	p.fields, p.raw = bytes.Clone(p.fields), nil
-	return p
-}
-
-func (p storedPage) hasFields() bool { return p.fields != nil || p.unread }
-
-func (p storedPage) object() []byte {
-	if p.fields == nil {
-		return []byte("{}")
-	}
-	return p.fields
-}
-
-// storedValue is the value of a session group. A store can share its parts, so nothing may
-// change them.
-type storedValue struct {
-	storedPage              // the page that was used last
-	used       int64        // Unix time
-	others     []storedPage // the newest first, see unpack
-	packed     []byte       // the JSON of the others, until something needs one of them
-	none       bool         // the store has nothing
-	otherForm  bool         // the JSON is not as core wrote it
-}
-
-func parseStored(data []byte) (storedValue, error) {
-	if len(data) == 0 {
-		return storedValue{none: true}, nil
-	}
-	if v, ok := splitStored(data); ok {
-		return v, nil
-	}
-	// The value has no mark, or a store wrote the same JSON in a different form.
-	var raw map[string]json.RawMessage
-	if err := jsonutil.API.Unmarshal(data, &raw); err != nil {
-		return storedValue{}, err
-	}
-	var mark string
-	_ = jsonutil.API.Unmarshal(raw["lvt:page"], &mark)
-	var others []json.RawMessage
-	_ = jsonutil.API.Unmarshal(raw["lvt:others"], &others)
-	delete(raw, "lvt:page")
-	delete(raw, "lvt:others")
-	v := storedValue{storedPage: storedPage{fields: joinFields(nil, raw)}, otherForm: true}
-	if len(mark) != markSize {
-		return v, nil
-	}
-	v.readMark(mark)
-	for pair := range slices.Chunk(others, 2) {
-		var header string
-		if _ = jsonutil.API.Unmarshal(pair[0], &header); len(pair) != 2 || len(header) != headerSize {
-			break
-		}
-		page := readName(header)
-		if pair[1] = bytes.TrimSpace(pair[1]); len(pair[1]) >= 2 && pair[1][0] == '{' {
-			page.fields = pair[1]
-		}
-		v.others = append(v.others, page)
-	}
-	return v, nil
-}
-
-// splitStored splits a value that is as appendTo wrote it, without parsing it.
-func splitStored(data []byte) (v storedValue, ok bool) {
-	at := len(data) - len(markKey) - markSize - len(`"}`)
-	if at < 1 || data[0] != '{' || !bytes.HasPrefix(data[at:], []byte(markKey)) || !bytes.HasSuffix(data, []byte(`"}`)) {
-		return v, false
-	}
-	size, ok := v.readMark(string(data[at+len(markKey) : at+len(markKey)+markSize]))
-	if !ok {
-		return v, false
-	}
-	fields := data[1:at]
-	if size > 0 {
-		start := len(fields) - size - othersSpace
-		if start < 0 || !bytes.HasPrefix(fields[start:], []byte(othersKey)) || !bytes.HasSuffix(fields, []byte("],")) {
-			return v, false
-		}
-		v.packed = fields[start+len(othersKey) : len(fields)-2]
-		fields = fields[:start]
-	}
-	fields = bytes.TrimSuffix(fields, []byte(","))
-	v.fields = append(append(append(make([]byte, 0, len(fields)+2), '{'), fields...), '}')
-	return v, true
-}
-
-func (v *storedValue) readMark(mark string) (othersSize int, ok bool) {
-	name := readName(mark)
-	v.id, v.stamp, v.loaded, mark = name.id, name.stamp, name.loaded, mark[nameSize:]
-	v.used, _ = strconv.ParseInt(mark[:numberSize], 10, 64)
-	othersSize, err := strconv.Atoi(mark[numberSize:])
-	return othersSize, err == nil && othersSize >= 0
-}
-
-// unpack splits the JSON array of the other pages, without its brackets.
-func (v *storedValue) unpack() {
-	rest := v.packed
-	v.packed = nil
-	for len(rest) > headerSize+3 {
-		header := string(rest[1 : 1+headerSize])
-		rest = rest[headerSize+3:]
-		page, end := readName(header), len("null")
-		if rest[0] == '{' {
-			end, _ = strconv.Atoi(header[nameSize:])
-		}
-		if end < 2 || len(rest) < end {
-			break
-		}
-		if rest[0] == '{' {
-			page.fields = rest[:end]
-		}
-		v.others = append(v.others, page)
-		rest = bytes.TrimPrefix(rest[end:], []byte(","))
-	}
-}
-
-// bytes gives the value as one JSON object, in new memory.
-func (v *storedValue) bytes() []byte {
-	size := len(v.fields) + len(v.packed) + othersSpace + len(markKey) + markSize + 4
-	for _, p := range v.others {
-		size += len(p.fields) + headerSize + len(`"",null,`)
-	}
-	b := append(make([]byte, 0, size), v.object()...)
-	if v.id == "" {
-		return b
-	}
-	b = b[:len(b)-1]
-	if len(b) > 1 {
-		b = append(b, ',')
-	}
-	othersSize := 0
-	if len(v.others)+len(v.packed) > 0 {
-		b = append(b, othersKey...)
-		start := len(b)
-		b = append(b, v.packed...)
-		for i, p := range v.others {
-			if i > 0 {
-				b = append(b, ',')
-			}
-			b = p.appendTo(b)
-		}
-		othersSize = len(b) - start
-		b = append(b, "],"...)
-	}
-	b = v.appendName(append(b, markKey...))
-	b = appendNumber(appendNumber(b, v.used), int64(othersSize))
-	return append(b, `"}`...)
-}
-
-// appendName writes what all forms of the value say about a page, and readName reads it.
-func (p storedPage) appendName(b []byte) []byte {
-	flag := byte('-')
-	if p.loaded {
-		flag = 'L'
-	}
-	return append(appendPadded(append(b, p.id...), p.stamp, 16, stampSize), flag)
-}
-
-func readName(name string) storedPage {
-	stamp, _ := strconv.ParseUint(name[pageIDSize:pageIDSize+stampSize], 16, 64)
-	return storedPage{id: name[:pageIDSize], stamp: stamp, loaded: name[nameSize-1] == 'L'}
-}
-
-func appendNumber(b []byte, n int64) []byte { return appendPadded(b, uint64(n), 10, numberSize) }
-
 func appendPadded(b []byte, n uint64, base, size int) []byte {
 	var digits [20]byte
 	text := strconv.AppendUint(digits[:0], n, base)
@@ -291,82 +78,8 @@ func appendPadded(b []byte, n uint64, base, size int) []byte {
 	return append(b, text...)
 }
 
-// appendTo adds the page to the JSON array of the others.
-func (p storedPage) appendTo(b []byte) []byte {
-	b = p.appendName(append(b, '"'))
-	b = append(appendNumber(b, int64(len(p.fields))), `",`...)
-	if p.fields == nil {
-		return append(b, "null"...)
-	}
-	return append(b, p.fields...)
-}
-
-// pages gives the page that was used last, and then the others.
-func (v *storedValue) pages(yield func(storedPage) bool) {
-	if v.none || !yield(v.storedPage) {
-		return
-	}
-	v.unpack()
-	for _, p := range v.others {
-		if !yield(p) {
-			return
-		}
-	}
-}
-
-// find returns the page with an ID. ok is false if the value does not know it.
-func (v *storedValue) find(id string) (page storedPage, ok bool) {
-	for p := range v.pages {
-		if p.id == id {
-			return p, true
-		}
-	}
-	return storedPage{}, false
-}
-
-// put makes page the one that was used last. swapScript does the same in Redis.
-func (v *storedValue) put(page storedPage, now time.Time) {
-	if !v.none && v.id != "" && v.id != page.id {
-		others := make([]storedPage, 0, len(v.others)+1)
-		count, size := 0, 0
-		for p := range v.pages {
-			if p.id == page.id {
-				continue
-			}
-			if count++; count >= maxStoredPaths {
-				break
-			}
-			if count > 1 {
-				size += len(p.fields)
-			}
-			if size > maxOlderFields || count >= maxStoredPages {
-				p.fields = nil
-			}
-			others = append(others, p)
-		}
-		v.others = others
-	}
-	v.otherForm = v.otherForm && v.id != "" // the only page of such a value is gone
-	v.storedPage, v.none, v.used = page, false, now.Unix()
-}
-
-// newStamp has the time in milliseconds in the upper 36 bits and a random number in the
-// others. It is newer than the stamp after, also in the same millisecond and if the clock of
-// a different server is ahead.
-func newStamp(after uint64) uint64 {
-	const random = 28
-	stamp := uint64(time.Now().UnixMilli()) << random
-	if after != 0 && !olderStamp(after, stamp) {
-		stamp = (after>>random + 1) << random
-	}
-	return stamp | rand.Uint64N(1<<random) | 1
-}
-
-// olderStamp also works when the time starts again at 0, each two years.
-func olderStamp(a, b uint64) bool { return int64(a-b) < 0 }
-
-// joinFields makes the JSON of a storedPage. The first ones have an order, so that equal
-// data gives equal bytes.
+// joinFields makes the JSON object of stored fields. The first ones have an order, so that
+// equal data gives equal bytes.
 func joinFields(first []persistFieldInfo, raw map[string]json.RawMessage) []byte {
 	b := []byte{'{'}
 	add := func(key []byte, value []byte) {
@@ -397,54 +110,26 @@ func orNull(value []byte) []byte {
 	return value
 }
 
-func (p storedPage) decode() (raw map[string]json.RawMessage, err error) {
-	if p.raw != nil {
-		return p.raw, nil
-	}
-	err = jsonutil.API.Unmarshal(p.fields, &raw)
-	return raw, err
-}
-
-// pageFields decodes a page of v for a tab, which then compares it with its own fields. If
-// the store changed the form of the JSON, each field that core knows gets the form of core.
-func (h *liveHandler) pageFields(v *storedValue, page storedPage) (map[string]json.RawMessage, error) {
-	raw, err := page.decode()
-	if err != nil || !v.otherForm {
-		return raw, err
-	}
-	state, err := h.persistable.InjectPersistFields(raw)
-	if err != nil {
-		return nil, err
-	}
-	fields, err := h.persistable.EncodePersistFields(state)
-	if err != nil {
-		return nil, err
-	}
-	defer fields.free()
-	for i, f := range fields.info {
-		if _, ok := raw[f.jsonName]; ok {
-			raw[f.jsonName] = bytes.Clone(fields.value(i))
-		}
-	}
-	return raw, nil
-}
-
 // knownFields is what a tab knows about its stored fields.
 type knownFields struct {
-	own    string   // the pageID of its path
-	id     string   // the page in the store that it uses, "" if it has no path
-	loaded bool     // it is a page load
-	broken bool     // nobody can read the fields in the store, so the first save replaces them
-	marked bool     // see storedPage.loaded
-	prints []uint64 // a hash of each field as the tab last loaded or saved it, or nil
+	id     string    // the pageID of its page, also in the store
+	loaded bool      // it is a page load
+	broken bool      // nobody can read the fields in the store, so the first save replaces them
+	since  time.Time // the start of its request
+	prints []uint64  // a hash of each field as the tab last loaded or saved it, or nil
 
-	// The rest is what the store had at that time. If the page there still has this stamp,
+	// The rest is what the store had at that time. If the record there still has this version,
 	// the tab knows all its fields: they are its own ones, and kept in place of some.
-	stamp uint64 // 0 if the tab does not know the page
-	sum   uint64 // see sumOf
-	back  uint64 // the stamp of the page that the tab knows, if the store lost it and has an older one
-	kept  map[string]json.RawMessage
-	used  time.Time // when somebody last wrote the page, if it is also the one used last
+	version int64 // 0 if the tab found no record
+	origin  int64 // 0 also for a value of v0.39.12
+	marked  bool  // see storedRecord.loaded
+	kept    map[string]json.RawMessage
+	forgot  bool      // kept got too large
+	used    time.Time // when somebody last wrote the record
+
+	// whole says that the method made the state empty, see emptied. The save then writes all
+	// fields, and nothing of a different tab stays.
+	whole bool
 }
 
 // The seed is new in each process, so a print is never stored or sent.
@@ -452,10 +137,9 @@ var printSeed = maphash.MakeSeed()
 
 func fieldPrint(value []byte) uint64 { return maphash.Bytes(printSeed, orNull(value)) }
 
-// know takes page with the fields in raw for the page of the store. The tab now has the
-// fields that take accepts. A field that is not in raw has the print 0, so the next save
-// writes it.
-func (k *knownFields) know(page storedPage, raw map[string]json.RawMessage, fields []persistFieldInfo, take func(persistFieldInfo) bool) {
+// know takes a record with the fields in raw. The tab now has the fields that take accepts. A
+// field that is not in raw has the print 0, so the next save writes it.
+func (k *knownFields) know(r *storedRecord, raw map[string]json.RawMessage, fields []persistFieldInfo, take func(persistFieldInfo) bool) {
 	prints := make([]uint64, len(fields))
 	copy(prints, k.prints)
 	for i, f := range fields {
@@ -466,7 +150,8 @@ func (k *knownFields) know(page storedPage, raw map[string]json.RawMessage, fiel
 			}
 		}
 	}
-	k.prints, k.stamp, k.marked = prints, page.stamp, page.loaded
+	k.prints, k.version, k.origin, k.marked = prints, r.version, r.origin, r.loaded
+	k.used = time.Unix(r.used, 0)
 	k.keep(raw, fields)
 	k.limitKept()
 }
@@ -475,7 +160,7 @@ func (k *knownFields) know(page storedPage, raw map[string]json.RawMessage, fiel
 // them, or a different version of the app wrote them.
 func (k *knownFields) keep(raw map[string]json.RawMessage, fields []persistFieldInfo) {
 	k.kept = nil
-	if k.prints == nil {
+	if k.prints == nil || k.whole {
 		return
 	}
 	for name, value := range raw {
@@ -495,51 +180,99 @@ func (k *knownFields) limitKept() {
 	for name, value := range k.kept {
 		size += len(name) + len(value)
 	}
-	if k.stamp == 0 || size > maxKeptFields {
-		k.kept, k.stamp = nil, 0
+	if k.forgot = size > maxKeptFields; k.forgot {
+		k.kept = nil
 	}
 }
 
-// page gives the page as this tab must save it: the fields that it changed, and the others
-// as the store has them.
-func (k *knownFields) page(fields *encodedFields) storedPage {
-	p := storedPage{id: k.id, stamp: k.stamp, loaded: k.loaded || k.marked}
-	if k.stamp == 0 || k.back != 0 || p.loaded != k.marked || !slices.Equal(k.prints, fields.prints) {
-		p.stamp = newStamp(cmp.Or(k.back, k.stamp))
+// isAfter says if a sign-out at this time ended the session that the tab knows. The clocks of
+// two servers differ, so a mark that is a little older counts too. A tab that found no record
+// knows no old field, and the minute would only refuse the next person.
+func (k *knownFields) isAfter(end time.Time) bool {
+	switch {
+	case end.IsZero():
+		return false
+	case k.origin == 0:
+		return end.After(k.since)
 	}
-	if len(k.kept) == 0 {
-		p.fields = fields.all()
-		return p
-	}
-	raw := maps.Clone(k.kept)
-	for i, f := range fields.info {
-		if _, ok := raw[f.jsonName]; !ok || k.prints[i] != fields.prints[i] {
-			raw[f.jsonName] = fields.value(i)
+	return end.After(versionTime(k.origin).Add(-clockGap))
+}
+
+// meet takes the record that the store has now, for a save on top of it. A save writes a
+// complete record, so this decides which fields of a different tab stay in it.
+func (k *knownFields) meet(now *storedRecord, fields []persistFieldInfo, ended func() (time.Time, error)) error {
+	raw, err := now.fields()
+	nothing := err != nil || len(raw) == 0 || now.origin == 0 && k.version != 0
+	same := now.origin != 0 && now.origin == k.origin
+	older := same && now.version < k.version
+	if now.version != 0 && (nothing || older || !same) {
+		end, err := ended()
+		if err != nil {
+			return err
+		}
+		if k.isAfter(end) {
+			return errSessionOver
 		}
 	}
-	p.fields, p.raw = joinFields(fields.info, raw), raw
-	return p
+	k.version, k.forgot = now.version, false
+	if k.whole {
+		k.prints = nil // the record gets a new version, because it can lose a field
+	}
+	if older {
+		// For example, Redis started again from an older file. The tab gives back all that it
+		// knows. A new origin tells the other tabs that it is a different record.
+		k.origin = 0
+		return nil
+	}
+	if nothing {
+		// All that the tab shows, as in v0.39.12. The fields of a different tab can be those of
+		// a session that ended.
+		k.origin, k.kept = 0, nil
+		return nil
+	}
+	k.origin, k.marked = now.origin, now.loaded
+	k.used = time.Unix(now.used, 0)
+	k.keep(raw, fields)
+	return nil
 }
 
-// onto takes the page that the store has now, for a save on top of it.
-func (k *knownFields) onto(now storedPage, fields []persistFieldInfo) {
-	// For example, Redis started again from an older file. The tab then gives back all that
-	// it knows. If a different tab saved something after that, its page is newer.
-	if k.stamp != 0 && now.fields != nil && olderStamp(now.stamp, k.stamp) {
-		k.back, k.stamp, k.marked = k.stamp, now.stamp, now.loaded
-		return
-	}
-	k.back, k.stamp, k.marked, k.kept = 0, now.stamp, now.loaded, nil
-	if now.fields == nil {
-		k.stamp = 0
-	} else if raw, err := now.decode(); err == nil {
-		k.keep(raw, fields)
-	}
+// changes says if a save must write more than the time.
+func (k *knownFields) changes(fields *encodedFields) bool {
+	return k.origin == 0 || k.loaded && !k.marked || !slices.Equal(k.prints, fields.prints) || k.whole && len(k.kept) > 0
 }
 
-// saved is called after the store took p.
-func (k *knownFields) saved(p storedPage, fields *encodedFields, now time.Time) {
-	if k.kept != nil {
+// record gives the record as this tab must save it: the fields that it changed, and the
+// others as the store has them. The data uses the memory of fields.
+func (k *knownFields) record(fields *encodedFields, now time.Time) storedRecord {
+	r := storedRecord{version: k.version, origin: k.origin, used: now.Unix(), loaded: k.loaded || k.marked}
+	if k.changes(fields) {
+		r.version = newVersion(k.version)
+		r.origin = cmp.Or(k.origin, r.version)
+	}
+	object := fields.all()
+	if len(k.kept) > 0 && !k.whole {
+		raw := maps.Clone(k.kept)
+		for i, f := range fields.info {
+			if _, ok := raw[f.jsonName]; !ok || k.prints[i] != fields.prints[i] {
+				raw[f.jsonName] = fields.value(i)
+			}
+		}
+		object = joinFields(fields.info, raw)
+	}
+	r.data = appendTail(object[:len(object)-1], r.origin, r.used, r.loaded)
+	return r
+}
+
+// saved is called after the store took r. alone is false if other saves went with this one.
+func (k *knownFields) saved(r *storedRecord, fields *encodedFields, alone bool) {
+	switch {
+	case !alone:
+		k.prints, k.whole = fields.prints, false
+		raw, _ := r.fields()
+		k.keep(raw, fields.info)
+	case k.whole:
+		k.kept = nil
+	case k.kept != nil:
 		k.kept = maps.Clone(k.kept) // the tab can use the old one, if this save was too late for it
 		for i, f := range fields.info {
 			if k.prints[i] != fields.prints[i] {
@@ -547,7 +280,8 @@ func (k *knownFields) saved(p storedPage, fields *encodedFields, now time.Time) 
 			}
 		}
 	}
-	k.prints, k.stamp, k.marked, k.back, k.used = fields.prints, p.stamp, p.loaded, 0, now
+	k.prints, k.version, k.origin, k.marked = fields.prints, r.version, r.origin, r.loaded
+	k.used, k.whole = time.Unix(r.used, 0), false
 	k.limitKept()
 }
 
@@ -568,96 +302,100 @@ type storeReader uint8
 const (
 	readByPage  storeReader = iota // a page load, or a request with the name of its page
 	readByLive                     // a client that gives no name: its address is the page, if no option changes it
-	readByOther                    // a form of a browser without JavaScript, or a file of the page
+	readByOther                    // a form of a browser without JavaScript
+	readByAsset                    // a file such as /favicon.ico, which is no page
 )
 
-// choose picks the page of the value for a request. ok is false if it has no fields.
-func (v *storedValue) choose(own string, by storeReader) (page storedPage, id string, ok bool) {
-	if v.none {
-		if by == readByOther {
-			own = "" // the page that the browser opens next can take it
-		}
-		return page, own, false
-	}
-	if v.id == "" { // from an older version, or from the app
-		if by == readByOther {
-			own = ""
-		}
-		return v.storedPage, own, true
-	}
-	page, known := v.find(own)
-	if page.hasFields() {
-		return page, own, true
-	}
-	if by == readByPage || known {
-		return page, own, false
-	}
-	// The address is no page: a WebSocket or a form can have its own one. It belongs to the
-	// page that this browser opened last.
-	for p := range v.pages {
-		if sameHandler(p.id, own) && p.hasFields() && (p.loaded || by == readByOther) {
-			return p, strings.Clone(p.id), true // the ID can be a part of a long text
+// pageRecord finds the record of a request. A request that gives no name of a page uses its
+// own path. If a page load did not make this record, the address is no page, and the request
+// belongs to the page that the browser opened last. from is the page with the form, if
+// the browser says it.
+func (h *liveHandler) pageRecord(ctx context.Context, groupID, own, from string, by storeReader) (r storedRecord, id string, err error) {
+	store := coreStore{h.config.SessionStore}
+	session := store.session(groupID)
+	if from != "" && from != own {
+		if r, err = store.get(ctx, session, from); err != nil || r.loaded || r.version != 0 && r.origin == 0 {
+			return r, from, err
 		}
 	}
-	return storedPage{}, own, false
+	last := ""
+	if by != readByPage {
+		last = h.openedLast(groupID)
+	}
+	if by != readByAsset || last == "" {
+		if r, err = store.get(ctx, session, own); err != nil || by == readByPage || r.loaded || last == own || last == "" && r.version != 0 {
+			return r, own, err
+		}
+	}
+	if last != "" {
+		r, err = store.get(ctx, session, last)
+		return r, last, err
+	}
+	// The server started again. Redis knows the page that was saved last.
+	if redis, ok := store.store.(*RedisSessionStore); ok {
+		if last = redis.lastPage(ctx, session); last != own && len(last) == pageIDSize && sameHandler(last, own) {
+			if found, err := store.get(ctx, session, last); err == nil && (found.loaded || by != readByLive) {
+				return found, last, nil
+			}
+		}
+	}
+	if from != "" && r.version == 0 { // the store lost the page with the form
+		own = from
+	}
+	return r, own, nil
 }
 
-// findPage looks for the page of a tab that had none. It can have fields in the meantime.
-func (k *knownFields) findPage(v *storedValue) {
-	if k.id == "" && v.id != "" {
-		_, k.id, _ = v.choose(k.own, readByOther)
+// openedPage is the page that a session opened last.
+type openedPage struct {
+	id string
+	at time.Time
+}
+
+func (h *liveHandler) openedLast(groupID string) string {
+	if page, ok := h.openedPages.Load(groupID); ok {
+		return page.(openedPage).id
 	}
+	return ""
 }
 
 // loadPage makes a state from the stored fields of the page own. ok is false if there are
-// none, and then the caller starts with a fresh state. After an error, nobody knows if there
-// are some, and nothing may replace them. If the browser loaded the page from, it is the one
-// instead of own: a form can have a different address than its page.
+// none, and then the caller starts with a fresh state. If the browser loaded the page from, it
+// is the one instead of own: a form can have a different address than its page.
 func (h *liveHandler) loadPage(ctx context.Context, groupID, own, from string, by storeReader) (state any, known knownFields, ok bool, err error) {
 	if h.persistable == nil {
 		return nil, known, false, nil
 	}
-	known.own = own
-	known.loaded = by == readByPage
-	stored, err := h.getStored(ctx, groupID, cmp.Or(from, own), false) // it has the headers of the others
-	if err != nil {
+	known.loaded, known.since = by == readByPage, time.Now()
+	r, id, err := h.pageRecord(ctx, groupID, own, from, by)
+	known.id = id
+	if isPanic(err) {
 		return nil, known, false, err
 	}
-	v, parseErr := asValue(stored, groupID)
-	if from != "" {
-		if page, _ := v.find(from); page.loaded && page.hasFields() {
-			known.own = from
-		}
-	}
-	page, id, ok := v.choose(known.own, by)
-	known.id = id
-	if page.unread {
-		// All of it again, because a save can have moved the fields in the meantime.
-		if stored, err = h.getStored(ctx, groupID, id, false); err != nil {
-			return nil, known, false, err
-		}
-		v, parseErr = asValue(stored, groupID)
-		page, _ = v.find(id)
-		ok = page.fields != nil
-	}
-	if parseErr == nil && !ok {
-		known.marked = page.loaded
+	if err != nil {
+		// As in v0.39.12, the page starts with its start values. A save of it first finds out
+		// what the store has, so it removes nothing.
+		logFailed(slog.LevelError, "Failed to read the stored fields, so the page starts with its start values", err,
+			slog.String("group_id", groupID))
 		return nil, known, false, nil
 	}
-	err = parseErr
-	if err == nil {
-		err = called("UnmarshalJSON", func() error {
-			raw, err := h.pageFields(&v, page)
-			if err != nil {
-				return err
-			}
-			if state, err = h.persistable.InjectPersistFields(raw); err != nil {
-				return err
-			}
-			known.know(page, raw, h.persistable.PersistFields(), func(persistFieldInfo) bool { return true })
-			return nil
-		})
+	if r.version == 0 {
+		return nil, known, false, nil
 	}
+	err = called("UnmarshalJSON", func() error {
+		raw, err := r.fields()
+		if err != nil {
+			return err
+		}
+		if ok = len(raw) > 0; !ok { // see pageSave.look
+			known.version = r.version
+			return nil
+		}
+		if state, err = h.persistable.InjectPersistFields(raw); err != nil {
+			return err
+		}
+		known.know(&r, raw, h.persistable.PersistFields(), func(persistFieldInfo) bool { return true })
+		return nil
+	})
 	if isPanic(err) {
 		return nil, known, false, err
 	}
@@ -667,19 +405,12 @@ func (h *liveHandler) loadPage(ctx context.Context, groupID, own, from string, b
 			slog.String("component", "live_handler"),
 			slog.String("group_id", groupID),
 			slog.Any("error", err))
-		known.broken = true
-		return nil, known, false, nil
+		return nil, knownFields{id: id, loaded: known.loaded, since: known.since, broken: true, version: r.version}, false, nil
 	}
-	known.sum = h.sumOf(page)
-	if v.id == id && id != "" && (v.loaded || !known.loaded) {
-		known.used = time.Unix(v.used, 0)
-	}
-	return state, known, true, nil
+	return state, known, ok, nil
 }
 
-// freshState makes the state of a page for which loadPage found no fields. If the store has
-// some after all, for example because one read failed, a save then keeps those that the page
-// did not change.
+// freshState makes the state of a page for which loadPage found no fields.
 func (h *liveHandler) freshState(groupID string, known *knownFields) (any, error) {
 	state, err := h.cloneStateTyped()
 	if err != nil {
@@ -687,6 +418,7 @@ func (h *liveHandler) freshState(groupID string, known *knownFields) (any, error
 		return nil, err
 	}
 	if h.persistable != nil && !known.broken {
+		// If the store has fields after all, a save keeps those that the page did not change.
 		if fields, err := h.encodeFields(groupID, state); err == nil {
 			known.prints = fields.prints
 			fields.free()

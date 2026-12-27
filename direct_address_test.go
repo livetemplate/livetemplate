@@ -241,8 +241,8 @@ func TestDirectAddressOnOtherServer(t *testing.T) {
 			p := newPerson(t, first)
 			address := p.docAddress(first)
 			wantAccepted(t, p.complete(second, "doc", address), address)
-			if got := strings.Join(kept.List(t.Context()), " "); strings.Contains(got, directPrefix) {
-				t.Errorf("List gives the addresses as sessions: %s", got)
+			if got, err := kept.List(t.Context()); err != nil || strings.Contains(strings.Join(got, " "), directPrefix) {
+				t.Errorf("List gives the addresses as sessions: %s, %v", got, err)
 			}
 
 			logged := captureSlog(t)
@@ -371,16 +371,16 @@ type slowStore struct {
 	kept chan struct{} // one value for each address or list
 }
 
-func (s slowStore) Set(ctx context.Context, id string, v any) error {
-	if !strings.HasPrefix(id, "lvt-direct-uploads:") {
-		return s.SessionStore.Set(ctx, id, v)
+func (s slowStore) Set(ctx context.Context, session, page string, data []byte, old, new int64) (bool, error) {
+	if !strings.HasPrefix(session, "lvt-direct-uploads:") {
+		return s.SessionStore.Set(ctx, session, page, data, old, new)
 	}
 	<-s.open
 	if err := ctx.Err(); err != nil {
-		return err
+		return false, err
 	}
 	defer func() { s.kept <- struct{}{} }()
-	return s.SessionStore.Set(ctx, id, v)
+	return s.SessionStore.Set(ctx, session, page, data, old, new)
 }
 
 // The connection knows its addresses, so nobody on it waits for the store.
@@ -416,11 +416,11 @@ func TestSocketDoesNotWaitForTheStore(t *testing.T) {
 // panicStore is a store of an app that has an error of its own.
 type panicStore struct{ SessionStore }
 
-func (s panicStore) Set(ctx context.Context, id string, v any) error {
-	if strings.HasPrefix(id, directPrefix) {
+func (s panicStore) Set(ctx context.Context, session, page string, data []byte, old, new int64) (bool, error) {
+	if strings.HasPrefix(session, directPrefix) {
 		panic("no connection")
 	}
-	return s.SessionStore.Set(ctx, id, v)
+	return s.SessionStore.Set(ctx, session, page, data, old, new)
 }
 
 func TestPanicInTheStoreDoesNotStopTheServer(t *testing.T) {
@@ -441,11 +441,11 @@ type staleStore struct {
 	behind *atomic.Bool
 }
 
-func (s staleStore) Get(ctx context.Context, id string) any {
+func (s staleStore) Get(ctx context.Context, session, page string) ([]byte, int64, error) {
 	if s.behind.Load() {
-		return nil
+		return nil, 0, nil
 	}
-	return s.SessionStore.Get(ctx, id)
+	return s.SessionStore.Get(ctx, session, page)
 }
 
 func TestDirectUploadWithAStoreThatIsBehind(t *testing.T) {
@@ -463,29 +463,31 @@ func TestDirectUploadWithAStoreThatIsBehind(t *testing.T) {
 // badStore is a store that cannot keep the addresses.
 type badStore struct {
 	SessionStore
-	get func(any) any
+	get func([]byte) []byte
 	set error
 }
 
-func (s badStore) Get(ctx context.Context, id string) any { return s.get(s.SessionStore.Get(ctx, id)) }
-func (s badStore) Set(ctx context.Context, id string, v any) error {
-	if s.set != nil {
-		return s.set
+func (s badStore) Get(ctx context.Context, session, page string) ([]byte, int64, error) {
+	data, version, err := s.SessionStore.Get(ctx, session, page)
+	if data = s.get(data); data == nil {
+		version = 0
 	}
-	return s.SessionStore.Set(ctx, id, v)
+	return data, version, err
+}
+
+func (s badStore) Set(ctx context.Context, session, page string, data []byte, old, new int64) (bool, error) {
+	if s.set != nil {
+		return false, s.set
+	}
+	return s.SessionStore.Set(ctx, session, page, data, old, new)
 }
 
 func TestDirectUploadNeedsAStoreThatKeepsIt(t *testing.T) {
-	same := func(v any) any { return v }
+	same := func(data []byte) []byte { return data }
 	for name, bad := range map[string]badStore{
 		"refuses": {set: errors.New("disk full"), get: same},
-		"forgets": {get: func(any) any { return nil }},
-		"changes": {get: func(v any) any {
-			if b, ok := v.([]byte); ok {
-				return string(b)
-			}
-			return v
-		}},
+		"forgets": {get: func([]byte) []byte { return nil }},
+		"changes": {get: scramble},
 	} {
 		t.Run(name, func(t *testing.T) {
 			memory := NewMemorySessionStore()

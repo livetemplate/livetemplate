@@ -472,19 +472,17 @@ func (c mountingController) Mount(s fileState, _ *Context) (fileState, error) {
 // arrived. A field that Mount changed stays.
 func TestFileAfterMount(t *testing.T) {
 	t.Chdir(t.TempDir())
-	store := NewMemorySessionStore()
+	store, _ := newRedisStore(t)
 	c := mountingController{newFileController()}
 	srv, _ := setupTopicServer(t, c, AsState(&fileState{}), filePage, WithAuthenticator(headerGroupAuth{}),
 		WithUpload("doc", UploadConfig{MaxFileSize: 100_000}), WithSessionStore(store))
-	if err := store.Set(t.Context(), "g1", []byte(`{"Note":"old","Kept":"old"}`)); err != nil {
-		t.Fatal(err)
-	}
+	releasedWrite(t, store, `{"Note":"old","Kept":"old"}`)
 	p := &browserPage{srv: srv, path: "/", group: "g1"}
 	data, contentType := fileForm("save", "a.txt", 5000)
 	got := p.sendFile(t.Context(), bytes.NewReader(data), contentType, 0)
 	wantStatus(t, "the file", got, http.StatusOK)
 	wantIn(t, "the answer", got.body, "after [old]", "mount")
-	if value := string(store.Get(t.Context(), "g1").([]byte)); !strings.Contains(value, `"Kept":"mount"`) {
+	if value := string(inStore(t, store, "/").data); !strings.Contains(value, `"Kept":"mount"`) {
 		t.Errorf("the store has %s", value)
 	}
 }
@@ -495,7 +493,7 @@ func TestFileWithAnOlderStore(t *testing.T) {
 	for name, store := range storesWithCopy(t) {
 		for _, later := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s, a change after it: %v", name, later), func(t *testing.T) {
-				store.Delete(t.Context(), "g1")
+				deleteSession(t, store.SessionStore)
 				s := newFileServer(t, WithSessionStore(store.SessionStore))
 				p := loadPageOf(t, s.Server, "/", "g1")
 				set := func(note, kept string) {
@@ -843,9 +841,8 @@ func TestPostedFileStays(t *testing.T) {
 			gone(first)
 			p.saveFile("refused", 3)
 			gone(second)
-			if exists(filepath.Dir(first)) || exists(filepath.Dir(second)) {
-				t.Error("a folder stays")
-			}
+			gone(filepath.Dir(first))
+			gone(filepath.Dir(second))
 
 			// An Async of the action still needs its file.
 			p.saveFile("later", 4)
@@ -865,9 +862,7 @@ func TestPostedFileStays(t *testing.T) {
 			sixth := receive(t, "the path", s.c.paths)
 			_ = ws.ws.Close()
 			gone(sixth)
-			if exists(filepath.Dir(sixth)) {
-				t.Error("the folder stays")
-			}
+			gone(filepath.Dir(sixth))
 
 			wantStatus(t, "without a WebSocket", p.saveFile("save", 0), http.StatusOK)
 			gone(receive(t, "the path", s.c.paths))

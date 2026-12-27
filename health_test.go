@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"sync"
 	"testing"
 	"time"
 
@@ -368,31 +369,32 @@ func TestSessionStoreHealthChecker_Redis(t *testing.T) {
 	}
 }
 
-// opaqueSessionStore returns a type the checker cannot verify.
-type opaqueSessionStore struct {
-	data map[string]interface{}
-}
-
-func (s *opaqueSessionStore) Get(_ context.Context, groupID string) interface{} {
-	if _, ok := s.data[groupID]; !ok {
-		return nil
-	}
-	return 42
-}
-func (s *opaqueSessionStore) Set(_ context.Context, groupID string, state interface{}) error {
-	s.data[groupID] = state
-	return nil
-}
-func (s *opaqueSessionStore) Delete(_ context.Context, groupID string) { delete(s.data, groupID) }
-func (s *opaqueSessionStore) List(context.Context) []string            { return nil }
-
 func TestSessionStoreHealthChecker_DeletesKeyOnFailure(t *testing.T) {
-	store := &opaqueSessionStore{data: map[string]interface{}{}}
-
-	if err := NewSessionStoreHealthChecker(store).Check(context.Background()); err == nil {
-		t.Fatal("expected the check to fail on an unexpected stored type")
+	inner := newTableStore()
+	if err := NewSessionStoreHealthChecker(badStore{SessionStore: inner, get: scramble}).Check(context.Background()); err == nil {
+		t.Fatal("expected the check to fail on data that changed")
 	}
-	if len(store.data) != 0 {
-		t.Errorf("failed check left the test key in the store: %v", store.data)
+	if len(inner.rows) != 0 {
+		t.Errorf("failed check left the test record in the store: %v", inner.rows)
+	}
+}
+
+// Two servers with one store check it at the same moment.
+func TestHealth_TwoServers(t *testing.T) {
+	store := newTableStore()
+	var wg sync.WaitGroup
+	for range 20 {
+		checker := NewSessionStoreHealthChecker(store)
+		wg.Go(func() {
+			for range 20 {
+				if err := checker.Check(t.Context()); err != nil {
+					t.Error(err)
+				}
+			}
+		})
+	}
+	wg.Wait()
+	if len(store.rows) != 0 {
+		t.Errorf("the checks left %v", store.rows)
 	}
 }

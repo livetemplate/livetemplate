@@ -264,6 +264,15 @@ type liveHandler struct {
 	warnNoReadLimit sync.Once
 
 	directWriters atomic.Int64 // see keepDirectLater
+
+	openedPages sync.Map // groupID → openedPage, see pageRecord
+
+	shared sharedPages
+
+	// see emptied
+	emptyOnce   sync.Once
+	emptyPrints [][]uint64
+	startState  any
 }
 
 // httpPage is the page of a session group that sends its actions over HTTP. The
@@ -292,6 +301,7 @@ type connState struct {
 	ownTab       string                   // The token of the page whose request this is, if its WebSocket is on a different server.
 	userID       string                   // Only with ownTab.
 	known        knownFields              // What this tab knows about its stored fields.
+	saves        atomic.Uint64            // The number of the last save, see fieldSave.
 	mountData    map[string]interface{}   // Query params of the latest connect or navigate Mount; a Remount reuses them.
 	streams      map[string]runningStream // Stream calls by key; touched only on the event loop.
 }
@@ -802,6 +812,8 @@ func (q *pageRequest) open() bool {
 	isPageLoad := r.Method == http.MethodGet && !isAssetRequest // also if the client asks for JSON
 	pageName, from, reader := h.pageName(r, q.token), "", readByOther
 	switch {
+	case isAssetRequest && r.Method == http.MethodGet:
+		reader = readByAsset
 	case isPageLoad || q.token.name != "":
 		reader = readByPage
 	case r.Method == http.MethodPost && wantsJSON(r):
@@ -810,9 +822,11 @@ func (q *pageRequest) open() bool {
 		from = h.referringPage(r)
 	}
 
+	if isPageLoad && h.persistable != nil {
+		h.openedPages.Store(groupID, openedPage{pageName, time.Now()})
+	}
 	restored, known, ok, err := h.loadPage(ctx, groupID, pageName, from, reader)
 	if err != nil {
-		// A fresh page would write its empty fields over the stored ones.
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return false
 	} else if ok {
@@ -841,7 +855,7 @@ func (q *pageRequest) open() bool {
 		state:    typedState,
 		messages: make(map[string]string),
 		groupID:  groupID,
-		pageName: cmp.Or(known.own, pageName),
+		pageName: cmp.Or(known.id, pageName),
 		known:    known,
 	}
 	if isAssetRequest && r.Method == http.MethodGet {
@@ -917,7 +931,7 @@ func (q *pageRequest) open() bool {
 		// Persist after Mount on GET/new-session only. On POST the action handler
 		// will persist after the action succeeds, avoiding a redundant Set.
 		if isPageLoad || isNewSession && !isAssetRequest {
-			h.saveFields(ctx, connSt)
+			h.saveFields(ctx, connSt, nil)
 		}
 		// Drain ctx.Publish issued from Mount on the HTTP path. Per the spec,
 		// Publish in Mount is NOT a no-op (unlike Subscribe) — it is
@@ -1410,7 +1424,7 @@ func (h *liveHandler) answerForm(p *livePage, panicked bool) {
 			status = http.StatusInternalServerError
 		}
 		// A form can have a different address than the page whose fields it used.
-		if !writePage(p.w, status, h.config.Template, p.state, messages, p.uploads, cmp.Or(p.known.id, p.pageName)) {
+		if !writePage(p.w, status, h.config.Template, p.state, messages, p.uploads, p.pageName) {
 			return
 		}
 		// The browser now shows this page, and not the last update.
@@ -1686,17 +1700,6 @@ func (h *liveHandler) cloneStateTyped() (interface{}, error) {
 	return newStatePtr.Elem().Interface(), nil
 }
 
-func (h *liveHandler) storeSet(ctx context.Context, key string, value any) error {
-	return called("SessionStore.Set", func() error { return h.config.SessionStore.Set(ctx, key, value) })
-}
-
-// storeGet returns nil without an error if the store has nothing. After a panic, nobody
-// knows if it has something.
-func (h *liveHandler) storeGet(ctx context.Context, key string) (value any, err error) {
-	err = called("SessionStore.Get", func() error { value = h.config.SessionStore.Get(ctx, key); return nil })
-	return value, err
-}
-
 // tabSync carries what one action needs to tell the session's other tabs
 // that it changed a sync field. beginTabSync makes it before the action
 // runs; persist saves the state after it and sends the sync.
@@ -1706,6 +1709,7 @@ type tabSync struct {
 	path   string
 	origin *session.Connection // nil for an HTTP request
 	before []uint64            // the fields before the action, see fieldPrint; nil sends no sync
+	state  any                 // before the action
 }
 
 // beginTabSync records the fields of connSt's state before an action. A
@@ -1715,7 +1719,7 @@ type tabSync struct {
 // session has no other local connection and no broadcaster reaches other
 // instances.
 func (h *liveHandler) beginTabSync(connSt *connState, path string, origin *session.Connection) tabSync {
-	ts := tabSync{h: h, connSt: connSt, path: path, origin: origin}
+	ts := tabSync{h: h, connSt: connSt, path: path, origin: origin, state: connSt.state}
 	if h.persistable == nil || !h.persistable.HasSyncFields() && connSt.ownTab == "" {
 		return ts
 	}
@@ -1740,7 +1744,7 @@ func (h *liveHandler) beginTabSync(connSt *connState, path string, origin *sessi
 // them could lose a newer value of its own.
 func (ts tabSync) persist(ctx context.Context) {
 	h, connSt := ts.h, ts.connSt
-	if !h.saveFields(ctx, connSt) || ts.before == nil {
+	if !h.saveFields(ctx, connSt, ts.state) || ts.before == nil {
 		return
 	}
 	data := map[string]interface{}{}
@@ -1855,31 +1859,31 @@ func (h *liveHandler) takeFromStore(connSt *connState, take func(i int, f persis
 		return false, nil
 	}
 	known := connSt.known
-	stored, err := h.getStored(context.Background(), connSt.groupID, known.id, false)
+	store := coreStore{h.config.SessionStore}
+	name := store.session(connSt.groupID)
+	r, err := store.get(context.Background(), name, known.id)
 	if err != nil {
+		logFailed(slog.LevelError, "Failed to read stored fields", err,
+			slog.String("group_id", connSt.groupID))
 		return false, err
+	}
+	if r.version != 0 && r.origin != known.origin {
+		// Maybe the session ended, and it is the record of the next person.
+		end, err := store.ended(context.Background(), name)
+		if err != nil || known.isAfter(end) {
+			return false, cmp.Or(err, errSessionOver)
+		}
 	}
 	var merged any
 	err = called("UnmarshalJSON", func() error {
-		v, err := asValue(stored, connSt.groupID)
-		if err != nil {
+		raw, err := r.fields()
+		if found = len(raw) > 0; err != nil || !found {
 			return err
 		}
-		page, _ := v.find(known.id)
-		if v.id == "" {
-			page = v.storedPage // an older version wrote it, and the sync says that it is this page
-		}
-		if found = page.fields != nil; !found {
-			return nil
-		}
-		if page.stamp != 0 && known.stamp != 0 && olderStamp(page.stamp, known.stamp) {
-			// The store lost what this tab knows, see knownFields.onto. The next save repairs it.
+		if r.origin == known.origin && r.version < known.version {
+			// The store lost what this tab knows, see knownFields.meet. The next save repairs it.
 			merged = connSt.state
 			return nil
-		}
-		raw, err := h.pageFields(&v, page)
-		if err != nil {
-			return err
 		}
 		fields := h.persistable.PersistFields()
 		taken := make(map[int]bool, len(fields))
@@ -1891,8 +1895,7 @@ func (h *liveHandler) takeFromStore(connSt *connState, take func(i int, f persis
 			taken[f.index] = take(i, f, print)
 		}
 		isTaken := func(f persistFieldInfo) bool { return taken[f.index] }
-		known.know(page, raw, fields, isTaken)
-		known.sum = h.sumOf(page)
+		known.know(&r, raw, fields, isTaken)
 		merged, err = h.persistable.MergeFields(connSt.state, raw, isTaken)
 		return err
 	})
@@ -2216,23 +2219,40 @@ func (h *liveHandler) sweepStaleHTTPPages() {
 			return true
 		})
 	} else {
+		started := time.Now()
+		store := coreStore{h.config.SessionStore}
 		var stored []string
-		if called("SessionStore.List", func() error { stored = h.config.SessionStore.List(context.Background()); return nil }) != nil {
+		err := called("SessionStore.List", func() (err error) {
+			stored, err = store.store.List(context.Background())
+			return err
+		})
+		if err != nil {
+			logFailed(slog.LevelWarn, "Failed to list the sessions", err)
 			return // each session can still be there
 		}
-		activeSessions := make(map[string]struct{})
-		for _, groupID := range stored {
-			activeSessions[groupID] = struct{}{}
+		active := make(map[string]struct{}, len(stored))
+		for _, name := range stored {
+			active[name] = struct{}{}
 		}
-
-		h.httpPages.Range(func(key, value any) bool {
-			groupID := key.(string)
-			if _, active := activeSessions[groupID]; !active {
+		isActive := func(groupID string) bool {
+			name := store.session(groupID)
+			_, ok := active[name]
+			return ok || strings.HasPrefix(name, "lvt-name:") // a List can leave it out
+		}
+		h.httpPages.Range(func(key, _ any) bool {
+			if groupID := key.(string); !isActive(groupID) {
 				h.httpPages.Delete(groupID)
 				sweptSessions[groupID] = struct{}{}
 			}
 			return true
 		})
+		h.openedPages.Range(func(key, page any) bool {
+			if groupID := key.(string); page.(openedPage).at.Before(started.Add(-time.Minute)) && !isActive(groupID) {
+				h.openedPages.CompareAndDelete(groupID, page)
+			}
+			return true
+		})
+		h.shared.clean(isActive)
 	}
 
 	if len(sweptSessions) > 0 {
