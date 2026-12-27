@@ -52,7 +52,7 @@ If the new row has the longest text of a column, adding it takes 0.38 s after M4
 ## What can break
 
 - **An app that needs a number from a form.** Form values become text. `ctx.GetInt` and `ctx.Bind` still give numbers. I found one app with a problem: tinkerdown sorts the prices of a new table as text. I repair it when it moves to this version.
-- **A page script that changes the page.** If a script adds a row to a list of the server, the next change of the list removes it (question 6). If a script changes a row, for example the text of its button, the next update takes this back, as today. Also as today, a row stays as it is while an update only changes other rows of its list. So a translated row stays. If a script adds an element with an `lvt-` attribute, the client connects it at the next update, as today.
+- **A page script that changes the page.** If a script adds a row to a list of the server, the next change of the list removes it (question 6). If a script changes a row, for example the text of its button, the next update takes this back, as today. Also as today, a row stays as it is while an update only changes other rows of its list. So a translated row stays. If a script sorts a table, the table stays sorted until the server adds, removes or moves a row (question 11). So if the user drags a row and the app refuses this, the row stays at its new place. If a script adds an element with an `lvt-` attribute, the client connects it at the next update, as today.
 - **A new client with an old core.** A late reply can remove text. So core goes out first. An old client works with the new core as today.
 
 The changes in handcar and tinkerdown come when each app moves to the new version, not in M4b.
@@ -69,7 +69,9 @@ The changes in handcar and tinkerdown come when each app moves to the new versio
 | 6 | Does a row go away if a page script added it and the server does not know it? | Yes. An app can protect such a row with the attribute `lvt-guard` |
 | 7 | How does the command look in the code? | `ctx.ResetField("note")` |
 | 8 | An app saves a field while the user types, and changes the text, for example it removes a space at the end. When does the new text show? | When the user leaves the field. The reply to a click or to a sent form writes at once |
-| 9 | The user is on a button or in a text editor, and an update comes. Where does the cursor go? | It stays where the user put it. After a click on Send in a chat, it stays on Send. In M5c, an app gets a command that puts the cursor in a field |
+| 9 | The user is on a button or in a text editor, and an update comes. Where does the cursor go? | It stays where the user put it, with the exception of answer 10. In M5c, an app gets a command that puts the cursor in a field |
+| 10 | The user types in a form and clicks on Send. Where does the cursor go after the answer? | Back to the text field of this form, as today. An update that comes from a different person or from the server never moves the cursor. Your answer of 2026-12-27 |
+| 11 | A page script sorted a table, and only values change. Which order shows? | The order of the script stays. The order of the server comes back only when the server adds, removes or moves rows. Your answer of 2026-12-27 |
 
 One loss stays possible. The user has text in a field that is not saved, and clicks a button for something else. If the reply also has a change of another person for this field, this change replaces the text. The browser cannot know which part of a reply comes from the click.
 

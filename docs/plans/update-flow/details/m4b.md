@@ -142,6 +142,10 @@ The trial patches are in the owner's cache folder `livetemplate-m4b`, outside th
     - The client gives the focus back only if the update took it away and nothing else has it. **Owner, question 9.**
       - because: today it also takes the focus from a button or an editor. In Chrome, the next letters of the user then went into a different field
       - If the update removes or hides the element with the focus, the text field gets it from which the user came to this element. `tagsinput` of `lvt/components` needs this: the user clicks a suggestion, and the list goes
+    - After the user's own click on a button that sends a form, the text field or select of this form gets the focus back that had it last. It does so one time, with the answer, also if the app refuses the action. **Owner, question 10.**
+      - because: in a chat, the user goes on typing. The released client does the same, but it also does it after a push
+      - Only if the user is still on this button. A click on a different place, or the focus on a different element, ends it. So does a lost connection
+      - Not after a button that sends no form (`type="button"` or outside a form), and not if the last field is in a different form. The released client moves the focus there too, and question 9 decided against it
     - An element that is locked or hidden for some time gets the focus back when it opens, if the user went nowhere else. This is for `disabled` of the server, a locked `<fieldset>`, `lvt-form:disable-with` and `hidden`. One place decides it (`dom/focus.ts`)
     - `disabled`, `readonly`, `hidden` and `inert` of the server wait until the first update after the user left the text field or the select. Otherwise the letters that the user types in this moment go away
       - because: if they come when the user leaves the field, the field is locked before the click on Save. The save is then without its text
@@ -204,8 +208,13 @@ The trial patches are in the owner's cache folder `livetemplate-m4b`, outside th
     - alternative: a step of its own, before Phase D | because: alone it makes a change beside 3,000 rows slower than today, 107 ms and not 93 ms
 30. A list whose rows have no end tag gets its last row in full, old and new.
     - because: the parser puts the text after the list into the last row. Today 86 of 360 such pages are wrong
-31. If a page script moved rows, Patch finds them and puts them back in the sequence of the server, without a comparison of the full page.
+31. If a page script moved rows, Patch finds them, without a comparison of the full page. It puts them back in the sequence of the server if the server adds, removes or moves a row.
     - because: an update after a drag took 59 ms with 1,000 rows, 21 ms today and 11 ms with this change
+    - The order of a script stays while the server adds, removes and moves no row of this list. **Owner, question 11.** The released client keeps it only if the update changes nothing but rows of lists that are directly in the page
+      - Not in a list in a row, for example the cards in the columns of a board. There, each update brings the order of the server, as today
+      - Not if the text between the rows is different from row to row, if a script took a row out, or after an update that the page refused
+      - In a list without a key, a row that changes counts as a new one, because core knows it only by its content. The order of the server then comes back
+      - A row that the user dragged stays at its new place if the app refuses the action. An app that wants it back changes the order in the state, or its script moves the row back
     - The client knows this from a `MutationObserver`. It also counts how often an update itself changed the children of an element. If the observer saw more changes, a script ran in the middle of the update, and the client does not trust the places in this element
     - alternative: check the place of each row in each update | because: this reads 10,000 rows for one change
     - Before the first update of a page, the client has noted no rows. Then the key says which element a row is, if each key is there one time. With keys that come twice, or without keys, the client writes all rows and compares them
@@ -407,7 +416,7 @@ The trial was slower than the client before Phase D in the operations of this ta
   - The exception is a change of one row after a script moved another one. It takes 6.7 ms and not 4.8 ms with 1,000 rows. With 10,000 rows it takes 145 ms and not 108 ms, median of 21. The client before Phase D is quicker because it leaves the moved row at the wrong place.
   - The rule of Phase B adds 2 to 4 ms with 10,000 rows, if the user changed no field. This is from three operations that were measured again: a change beside the rows, a removal, and one row after a drag.
 - [x] The first removal of a row in a new page with 10,000 rows takes no longer than with the client of M3b, in balanced runs. It takes 12 ms, M3b needs 55 ms, and the client before Phase D 54 ms.
-- [x] After a drag, the next update shows the rows in the sequence of the server. A row that a page script added goes, and with `lvt-guard` it stays. A class that a script gave to a row stays until the server changes the row. Tests: `after a page script changed the rows`, `scripts-in-an-update.test.ts`.
+- [x] After a drag, the next update that adds, removes or moves a row shows the rows in the sequence of the server. Before it, a change of a value leaves them as they are. A row that a page script added goes, and with `lvt-guard` it stays. A class that a script gave to a row stays until the server changes the row. Tests: `after a page script changed the rows`, `scripts-in-an-update.test.ts`.
 - [x] A small page, such as the counter, is at most 5% slower than with the client before Phase D. It takes 0.78 of the time, median of 10, in turns.
 - [x] The 19 breaks of the second attack: each repaired one has a test that fails without the repair. Tests: `script-changes.test.ts`, `replaced-update-dom.test.ts`, `focus.test.ts`, `guard.test.ts`, `user-edits.test.ts` and `user-state.test.ts` in the client, `TestReadFields`, `TestActionNumber` and `TestResetField` in core. A row that a script changed: `goes back when something else on the page changes`, and `stays, as a translated text does, while only other rows of its list come, go or change`.
 - [x] The breaks of the third attack: each repaired one has a test that fails without the repair. The client has them in `user-edits.test.ts`, `user-state.test.ts`, `map-caret.test.ts`, `open-state.test.ts`, `rows-in-the-page.test.ts` and `script-changes.test.ts`. The tests in Chrome are `TestUserEditsWithKeys`, `TestOpenState` and `TestPageScripts` in lvt.
@@ -495,8 +504,6 @@ The trial was slower than the client before Phase D in the operations of this ta
 - While one request over HTTP hangs and a socket is open, the client keeps each answer of a form with a file in memory. The list ends with the request.
 - An error that the page shows without its text, for example only with a class, does not come back after a late answer over HTTP. The app still gets it in `lvt:error`.
 - An automatic save is open, the user composes a word, and `ctx.ResetField` arrives from a push. If the user empties the field then, the answer to the save brings the old letters back. A random test found this one time in about 150,000 runs.
-- After a click on Send, the focus stays on the button, and it does not go to the text field as with the released client. It waits for the owner.
-- If a script sorts or hides rows, a later update of only the values in them shows the sequence of the server again. The released client keeps the sequence of the script. It waits for the owner.
 - In a list without a key, the client keeps the rows that the user sees in their place when rows come or go above. With the released client, the content moves. After a mix of all rows of a list with a key, the page keeps its scroll position. The released client jumps.
 - The user composes a word, and a push with `ctx.ResetField` arrives. At the end of the composition, the full word goes, also the letters from after the push.
 - After the client writes in a field, undo does not bring the text back.

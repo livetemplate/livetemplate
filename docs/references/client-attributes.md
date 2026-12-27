@@ -802,6 +802,8 @@ The caret and the selection stay with their words when an update changes the tex
 
 While the user is in a date or a time field, `value`, `min`, `max` and `step` wait, because the browser removes a part of a date at such a change. They arrive when the user leaves the field.
 
+After a click on a button that sends a form, the text field that had the focus before gets it back with the answer. So the user of a chat can go on typing. An update from a different person never moves the focus.
+
 If an update removes or hides a list of suggestions that has the focus, the text field from which the user came gets it.
 
 If the server or the client locks or hides the element with the focus for some time, the element gets the focus back when it opens. This applies to `disabled`, `hidden`, a locked `<fieldset>` and `lvt-form:disable-with`. If the user went to a different element, the focus stays there.
@@ -869,6 +871,8 @@ A row can stay as the script left it. This is so if all of these are true:
 So a row that the browser translated stays when a new row comes. Do not build on it: the next update of something else brings the text of the server back. To keep a change, use one of the attributes of the next section.
 
 A custom element that the template leaves empty keeps what it drew inside itself. If the template had a content for it and has none now, the element gets empty.
+
+A table that a script sorted stays sorted while only values change. The order of the server comes back when the server adds, removes or moves a row. So a row that the user dragged also stays at its new place if your app refuses the move. To put it back, move it in a handler for `lvt:error`. A list in a row, for example the cards in the columns of a board, gets the order of the server at each update.
 
 A row that a script takes out of the page and puts back shows the content of the server at the next update.
 
