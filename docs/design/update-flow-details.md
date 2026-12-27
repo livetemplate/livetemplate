@@ -356,7 +356,7 @@ With `WithInspect`, `internal/diff/recorder.go :: Recorder` keeps a decision for
 
 Encode writes one update as JSON bytes: the patch, the page title, the page tags and the metadata.
 
-**Takes** the patch (`*build.TreeNode`), what changed outside the live region (`send.Outside`: the text of the `<title>`, and the attributes of `<html>` and `<body>`) and the metadata (`*send.ResponseMetadata`). **Returns** the message bytes (`[]byte`): one JSON object with the field `tree`. It has `meta` when it is a reply. It has `answers` with the number of the action that caused it, and `reset` with the names of `ctx.ResetField`. It has `title` when the title is new, `tags` when an attribute of `<html>` or `<body>` changed, and `number` with `WithInspect`.
+**Takes** the patch (`*build.TreeNode`), what changed outside the live region (`send.Outside`: the text of the `<title>`, and the attributes of `<html>` and `<body>`) and the metadata (`*send.ResponseMetadata`). **Returns** the message bytes (`[]byte`): one JSON object with the field `tree`. It has `meta` when it is a reply. It has `answers` with the number of the action that caused it, `reset` with the names of `ctx.ResetField`, and `read` with the fields that the app read in an automatic action. It has `title` when the title is new, `tags` when an attribute of `<html>` or `<body>` changed, and `number` with `WithInspect`.
 
 **Where today:** `page.go :: Page.encode`.
 
@@ -367,7 +367,7 @@ Encode writes one update as JSON bytes: the patch, the page title, the page tags
 | Statics table | Transformer | Moves repeated static HTML to `S`. An update that marks two todos done carries `[" (done)"]` once. | `internal/build/encode.go :: WriteTree` |
 | Table order | Transformer | Sorts the table by content, so the same patch always gets the same indexes. | `internal/build/encode.go :: staticHTML.table` |
 | Metadata | Value | `success`, `errors`, `action`, `capabilities`, `attributes`. | `internal/send/response.go :: ResponseMetadata` |
-| Message | Value | The object that holds `tree` (the patch), `meta`, `title`, `tags`, `answers`, `reset`, and `number` with `WithInspect`. | `internal/send/response.go :: UpdateResponse` |
+| Message | Value | The object that holds `tree` (the patch), `meta`, `title`, `tags`, `answers`, `reset`, `read`, and `number` with `WithInspect`. | `internal/send/response.go :: UpdateResponse` |
 | Message encoder | Transformer | Writes the message as bytes. The refusal of an action takes no other stage: `mount.go :: writeRefusal` gives an empty tree to it. | `internal/send/encode.go :: Encode` |
 
 **Wire fields of a node.** Encode has no rules, because Diff already chose what to send. A node is a JSON object with these fields:
@@ -505,7 +505,7 @@ Today's code reports rules 2 and 4 as a named error, and rules 4 and 5 as a metr
 
 Decode parses a message from the server, hands it to the right handler, and gives Merge the decoded patch.
 
-**Takes** the message text: a WebSocket frame (`MessageEvent<string>.data`) or an HTTP JSON body. **Returns** a `Message`: its kind (pong, error, upload or page), the rule that decided it, and for a page the `UpdateResponse {tree, meta?, title?, tags?, wire?, answers?}` of `types.ts`, in which every `s` is an array. Each transport uses it. Then `livetemplate-client.ts :: act` acts on the result.
+**Takes** the message text: a WebSocket frame (`MessageEvent<string>.data`) or an HTTP JSON body. **Returns** a `Message`: its kind (pong, error, upload or page), the rule that decided it, and for a page the `UpdateResponse {tree, meta?, title?, tags?, wire?, answers?, reset?, read?}` of `types.ts`, in which every `s` is an array. Each transport uses it. Then `livetemplate-client.ts :: act` acts on the result.
 
 **Where today:** `state/decode.ts :: decode`, then `livetemplate-client.ts :: act`.
 

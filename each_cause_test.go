@@ -1012,7 +1012,7 @@ func eachCause() []cause {
 		{rule: "m7 r6", name: "action", over: "socket", before: showErrors, do: onSocket(action("act")), want: effects{
 			ran:   []string{"guard act", "Act", "form schema"},
 			page:  "count=1 stored=1 synced=1 text=acted async event loading=false",
-			this:  []string{`reply to "act" (n=7): count=1 stored=1 synced=1 text=acted loading=true name= photo=`, "push (n=7): text=acted async loading=false", "push: text=acted async event"},
+			this:  []string{`reply to "act" (n=7): count=1 stored=1 synced=1 text=acted loading=true name= photo=`, "push (n=7): text=acted async loading=false", "push (n=7): text=acted async event"},
 			other: []string{"push: synced=1", "push: text=heard"},
 			saved: []string{"stored=1 synced=1", "stored=0 synced=1", "stored=1 synced=1", "stored=1 synced=1"},
 		}},
@@ -1123,7 +1123,7 @@ func eachCause() []cause {
 			this: []string{
 				changesInPhaseB(`reply to "break" (n=7): {photo: no photo} loading=true name= photo=no photo flash=try again`, `reply to "break" (n=7): {photo: no photo} name= photo=no photo flash=try again`),
 				changesInPhaseB("push (n=7): text= async loading=false", ""),
-				changesInPhaseB("push: text= async event", ""),
+				changesInPhaseB("push (n=7): text= async event", ""),
 			},
 			saved: []string{changesInPhaseB("stored=0 synced=0", ""), changesInPhaseB("stored=0 synced=0", "")},
 		}},
@@ -1595,7 +1595,7 @@ func eachCause() []cause {
 		{rule: "r6", name: "event of a stream", over: "socket", before: loading("stream", ""), do: nothingMore, want: effects{
 			page:   "count=1 stored=1 synced=1 text=result loading=false" + shownErrors,
 			errors: errorList,
-			this:   []string{"push: count=1 stored=1 synced=1 text=result"},
+			this:   []string{"push (n=5): count=1 stored=1 synced=1 text=result"},
 			other:  []string{"push: synced=1"},
 			saved:  []string{"stored=1 synced=1"},
 			log:    []string{changesInPhaseB("", logResultAsync), changesInPhaseB("", logResultPublish)},
@@ -1603,7 +1603,7 @@ func eachCause() []cause {
 		{rule: "r5", name: "event of a stream with an error", over: "socket", before: loading("stream", "error"), do: nothingMore, want: effects{
 			page:   firstValues + shownErrors,
 			errors: errorList,
-			this:   []string{changesInPhaseB("push:", "")},
+			this:   []string{changesInPhaseB("push (n=5):", "")},
 			log:    []string{`WARN Stream apply failed error=stream "events": no result`},
 		}},
 		{rule: "r6", name: "event of a stream with an error in the template", over: "socket", before: loading("stream", "spoil"), do: nothingMore, want: effects{

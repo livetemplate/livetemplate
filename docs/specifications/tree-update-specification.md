@@ -196,7 +196,7 @@ The client gives each action over the WebSocket a number, `"n"`:
 { "action": "save", "data": { "title": "Milk" }, "n": 7 }
 ```
 
-The server repeats the number as `"answers"` in the reply, and in each later result. A later result is the result of `Async`, or an update that the action itself triggers in its own tab with `Session.TriggerAction` while it runs. So the client knows which action an update belongs to, also when it sent several:
+The server repeats the number as `"answers"` in the reply, and in each later result. A later result is the result of `Async`, an event of a `Stream` that the action started, or an update that the action itself triggers in its own tab with `Session.TriggerAction` while it runs. So the client knows which action an update belongs to, also when it sent several:
 
 ```json
 { "tree": { "0": "Milk" }, "meta": { "success": true, "errors": {}, "action": "save" }, "answers": 7 }
@@ -205,7 +205,7 @@ The server repeats the number as `"answers"` in the reply, and in each later res
 
 The first tree and the full page have no number. Every other update is a push, and has none too. Most pushes come from another tab or another user. These come from an action of this tab, and are pushes too:
 
-- An event of `Stream`.
+- An event of a `Stream` that `Mount` or a link started.
 - An update from an action that a triggered action triggers.
 - An update from a goroutine that keeps the session of an action, and calls `TriggerAction` after the action returned.
 
@@ -214,6 +214,15 @@ An app can tell the client that a field must show the value of the server again,
 ```json
 { "tree": {}, "meta": { "success": true, "errors": {}, "action": "clear" }, "answers": 7, "reset": ["note"] }
 ```
+
+The client can say that the user did not ask for an action, for example for a save during the typing. The message then has `"auto"`. The reply has the names of the fields whose value the app read, in `"read"`, after `"reset"` and before `"number"`:
+
+```json
+{ "action": "change", "data": { "title": "Milk " }, "n": 8, "auto": true }
+{ "tree": {}, "meta": { "success": true, "errors": {}, "action": "change" }, "answers": 8, "read": ["title"] }
+```
+
+So the client can tell an app that corrected the text to the value from before from an app that does not use the field.
 
 | Message | `"tree"` | `"meta"` | `"answers"` | `"reset"` |
 |---|---|---|---|---|
@@ -237,6 +246,8 @@ Rules:
 9. A receiver MUST use `"reset"` after it applied `"tree"`, also when the tree is empty. It ignores an empty name. A name can be in the list two times.
 10. In an update with `"answers"`, a change that the user made after this action stays. In an update without it, the receiver removes the change. A response to an HTTP request counts as an update with `"answers"`.
 11. A server MUST NOT send an empty `"reset"`. A reply with errors can have names. The response to an HTTP action can have a full tree and names, and it is not a first tree.
+
+12. Only the reply to a message with `"auto"` has `"read"`, also over HTTP. A server MUST NOT send an empty `"read"`. A check of the form, such as `ctx.ValidateForm`, does not count as reading, and `ctx.Has` does not either. A receiver that does not know `"read"` ignores it.
 
 ### 2.8 Number of the Message Format
 

@@ -149,7 +149,7 @@ func TestActionNumber(t *testing.T) {
 		{"Publish", `{"action":"tell","n":7}`, []string{"7, tell success=true"}, []string{"no number"}},
 		{"TriggerAction", `{"action":"trigger","n":7}`, []string{"7, trigger success=true", "7"}, []string{"no number"}},
 		{"TriggerAction of a triggered action", `{"action":"chain","n":7}`, []string{"7, chain success=true", "7", "no number"}, nil},
-		{"a stream", `{"action":"flow","n":7}`, []string{"7, flow success=true", "no number"}, nil},
+		{"a stream", `{"action":"flow","n":7}`, []string{"7, flow success=true", "7"}, nil},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			a, b := open(t)

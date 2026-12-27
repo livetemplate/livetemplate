@@ -4,8 +4,10 @@ import (
 	"cmp"
 	"encoding"
 	"encoding/json"
+	"maps"
 	"math"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -159,6 +161,39 @@ func coerceStructFields(m map[string]interface{}, t reflect.Type) {
 			delete(m, key)
 		}
 	}
+}
+
+// boundKeys returns the keys of m that Bind gives to a value of type t.
+func boundKeys(m map[string]interface{}, t reflect.Type) []string {
+	for t.Kind() == reflect.Pointer {
+		t = t.Elem()
+	}
+	if pt := reflect.PointerTo(t); t.Kind() != reflect.Struct || pt.Implements(jsonUnmarshalerType) {
+		return slices.Sorted(maps.Keys(m))
+	}
+	var keys []string
+	for i := 0; i < t.NumField(); i++ {
+		f := t.Field(i)
+		name, _, _ := strings.Cut(f.Tag.Get("json"), ",")
+		if f.Tag.Get("json") == "-" {
+			continue
+		}
+		ft := f.Type
+		for ft.Kind() == reflect.Pointer {
+			ft = ft.Elem()
+		}
+		if f.Anonymous && name == "" && ft.Kind() == reflect.Struct {
+			keys = append(keys, boundKeys(m, ft)...)
+			continue
+		}
+		if !f.IsExported() {
+			continue
+		}
+		if key, ok := findKey(m, cmp.Or(name, f.Name)); ok {
+			keys = append(keys, key)
+		}
+	}
+	return keys
 }
 
 func hasTagOption(opts, want string) bool {

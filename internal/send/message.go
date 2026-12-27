@@ -20,6 +20,7 @@ type ActionMessage struct {
 	Submitter string                 `json:"submitter,omitempty"` // Optional explicit submitter name (e.g. SubmitEvent.submitter.name); used as Action when Action is empty.
 	Data      map[string]interface{} `json:"data"`                // All values from forms, inputs, data attributes, etc.
 	N         uint64                 `json:"n,omitempty"`         // Number of the action over a WebSocket, 0 without one. See UpdateResponse.Answers.
+	Auto      bool                   `json:"auto,omitempty"`      // The user did not ask for the action, for example a save during the typing. See UpdateResponse.Read.
 }
 
 // resolveSubmitterFallback fills msg.Action from msg.Submitter when Action

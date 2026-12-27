@@ -764,15 +764,18 @@ A field shows the new value of the server in these cases:
 - The user started an action after the change, and its answer changes the value. Examples are a submit whose text the app cleans, and a button that loads a template. For an automatic save (`Change()` or `lvt-on:input`), the field shows the new value when the user leaves it.
 - The app calls [`ctx.ResetField`](controller-pattern.md#clearing-what-the-user-typed).
 
-An automatic save without an error is not enough for the second case, because `Change()` can check a field and not store it. The client then waits until the page shows the text of the user.
+An automatic save without an error is not enough for the second case, because `Change()` can check a field and not store it. The client then waits until the page shows the text of the user. If `Change()` read the field, a later change of a different person also shows, as soon as the user is not in the field.
 
-The other attributes of the field, such as `class`, change at once. In the text field with the focus, `disabled` and `readonly` wait until the user leaves it.
+The other attributes of the field, such as `class`, change at once. Two rules apply to a text field or a select while the user is in it:
+
+- `disabled`, `readonly`, `hidden` and `inert` wait for the first update after the user left it. So a click on Save still sends the text.
+- The client writes only the attributes that the server changed. The height that a script gave to a `<textarea>`, or a password that the user made readable, stays. After the user left the field, the next update removes such a change.
 
 If the server refuses an action, the text of the user stays, so the user can correct it. If the server did not change the value, the text stays too. An app that wants its own value back uses `ctx.ResetField`.
 
 A radio group counts as one choice, and so does a `<select>`. If the option that the user chose goes away, the field shows the choice of the server.
 
-If the connection fails before the answer to a save of `Change()`, the client sends the field again one time after the next update. After a new connection, a text that the server did not accept stays in the field. A text that the server accepted also stays, if the server lost its state and again has the value from before the change.
+If the connection fails before the answer to a save of `Change()`, the client sends the field again one time after the next update. It does not do so if a different person changed the field in the meantime. The field then still shows the text of the user, which is not sent. After a new connection, a text that the server did not accept stays in the field. A text that the server accepted also stays, if the server lost its state and again has the value from before the change.
 
 **A checkbox or a radio button with `lvt-on:click` shows the state of the server after each answer.** If the server refuses the click or does not store it, the tick goes back:
 
@@ -781,6 +784,8 @@ If the connection fails before the answer to a save of `Change()`, the client se
 <input type="checkbox" {{if .Done}}checked{{end}} lvt-on:click="Toggle" data-id="{{.ID}}">
 ```
 
+If the template never writes `checked`, the tick stays, except after an action that the server refused.
+
 With `lvt-on:change`, a refused tick stays. Use it if the click only tells something to the server.
 
 ### The Field with the Focus
@@ -788,6 +793,8 @@ With `lvt-on:change`, a refused tick stays. Use it if the click only tells somet
 The caret and the selection stay with their words when an update changes the text. The scroll position stays too. An open list of suggestions (`<datalist>`), an open `<select>` and an open date picker stay open when the rest of the page changes.
 
 While the user is in a date or a time field, `value`, `min`, `max` and `step` wait, because the browser removes a part of a date at such a change. They arrive when the user leaves the field.
+
+If an update removes or hides a list of suggestions that has the focus, the text field from which the user came gets it.
 
 If the server or the client locks or hides the element with the focus for some time, the element gets the focus back when it opens. This applies to `disabled`, `hidden`, a locked `<fieldset>` and `lvt-form:disable-with`. If the user went to a different element, the focus stays there.
 
@@ -837,6 +844,20 @@ You do **not** need `lvt-ignore-attrs` here — see the note under [Manual Prese
 | Attributes from `setAttr` and `toggleAttr` | When the server changes the attribute |
 | Classes from `addClass`, `removeClass` and `toggleClass` | When the server renders the same change |
 | Any field or open state | When the app calls `ctx.ResetField` with its `name` or `id` |
+
+### What a Script of the Page Changed
+
+An update takes back what a script changed on the page. For example, a button that a script set to "Adding..." shows its old text again. A script that formats a price after each update always gets the text of the server.
+
+A row can stay as the script left it. This is so if all of these are true:
+
+- The list is directly in the template of the page, and not in an `{{if}}` or in another list.
+- The rows have a key and no list in them.
+- The update changes only rows of lists, and not this row.
+
+So a row that the browser translated stays when a new row comes. Do not build on it: the next update of something else brings the text of the server back. To keep a change, use one of the attributes of the next section.
+
+A custom element that the template leaves empty keeps what it drew inside itself.
 
 ### Manual Preservation with `lvt-ignore`
 

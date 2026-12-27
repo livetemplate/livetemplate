@@ -1317,6 +1317,10 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 
 	// Create Context for action dispatch (with HTTP context for SetCookie, Redirect)
 	actionCtx := NewContext(r.Context(), msg.Action, mergedData).withConnectRequest(connectReq)
+	var reads *readFields
+	if msg.Auto {
+		reads = actionCtx.data.noteReads()
+	}
 	actionCtx = actionCtx.withSubmitter(msg.Submitter)
 	actionCtx = actionCtx.WithUserID(userID)
 	actionCtx = actionCtx.WithGroupID(groupID)
@@ -1413,7 +1417,7 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	entry.page.uploads = uploadRegistry
 
-	arrived := writeUpdate(w, entry.page, connSt, send.Cause{Reply: connSt.reply(msg.Action), Reset: actionCtx.fieldResets().take()}, tr)
+	arrived := writeUpdate(w, entry.page, connSt, send.Cause{Reply: connSt.reply(msg.Action), Reset: actionCtx.fieldResets().take(), Read: reads.take()}, tr)
 	// The browser does not show what this page keeps. net/http takes a small
 	// answer without an error also when the browser is gone, so ask the context.
 	if !arrived || r.Context().Err() != nil {
@@ -2093,7 +2097,7 @@ func (h *liveHandler) handleDispatchedAction(connSt *connState, connection *sess
 	}
 
 	// A Remount's Mount (or a dispatched action) may restart its streams.
-	startStreams(connSt, connection, ctx.pendingStreamOps())
+	startStreams(connSt, connection, ctx.pendingStreamOps(), req.Answers)
 }
 
 // spawnAsyncWork launches a goroutine for an Async continuation. The goroutine

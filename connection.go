@@ -132,7 +132,7 @@ func (s *socket) open(w http.ResponseWriter) bool {
 	// Streams started in Mount begin once the first render reaches the client,
 	// and all of this connection's streams end with its event loop.
 	s.atClose(func() { stopStreams(s.connSt) })
-	startStreams(s.connSt, s.connection, lifecycleCtx.pendingStreamOps())
+	startStreams(s.connSt, s.connection, lifecycleCtx.pendingStreamOps(), 0)
 	return true
 }
 
@@ -748,6 +748,10 @@ func (s *socket) act(msg message, data []byte) bool {
 	s.connSt.clearErrors()
 
 	actionCtx, own := s.actionContext(msg)
+	var reads *readFields
+	if msg.Auto {
+		reads = actionCtx.data.noteReads()
+	}
 
 	// actionNavigate re-runs Mount with msg.Data as query params. Rebind
 	// actionCtx itself (not a discarded copy) so ctx.Publish calls in
@@ -777,7 +781,7 @@ func (s *socket) act(msg message, data []byte) bool {
 	s.page.pending = len(actionCtx.pendingAsync) > 0
 
 	// Generate tree update
-	if err := s.h.sendTraced(s.connection, s.connection.Reply, s.connSt.state, s.connSt.getMessages(), send.Cause{Reply: s.connSt.reply(msg.Action), Answers: msg.N, Reset: actionCtx.fieldResets().take()}, tr); err != nil && !errors.Is(err, session.ErrConnectionClosed) {
+	if err := s.h.sendTraced(s.connection, s.connection.Reply, s.connSt.state, s.connSt.getMessages(), send.Cause{Reply: s.connSt.reply(msg.Action), Answers: msg.N, Reset: actionCtx.fieldResets().take(), Read: reads.take()}, tr); err != nil && !errors.Is(err, session.ErrConnectionClosed) {
 		slog.Error("WebSocket write failed",
 			slog.String("component", "live_handler"),
 			slog.Any("error", err))
@@ -788,7 +792,11 @@ func (s *socket) act(msg message, data []byte) bool {
 	for _, cont := range actionCtx.pendingAsyncOps() {
 		spawnAsyncWork(s.connection, cont, msg.N)
 	}
-	startStreams(s.connSt, s.connection, actionCtx.pendingStreamOps())
+	answers := msg.N
+	if msg.Action == actionNavigate {
+		answers = 0 // the stream of a page is no result of the link to it
+	}
+	startStreams(s.connSt, s.connection, actionCtx.pendingStreamOps(), answers)
 	return true
 }
 

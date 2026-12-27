@@ -38,6 +38,10 @@ func Encode(tree *build.TreeNode, cause Cause, outside Outside, number uint64) (
 		s.WriteRaw(`,"reset":`)
 		s.WriteVal(cause.Reset)
 	}
+	if len(cause.Read) > 0 {
+		s.WriteRaw(`,"read":`)
+		s.WriteVal(cause.Read)
+	}
 	if number != 0 {
 		s.WriteRaw(`,"number":`)
 		s.WriteUint64(number)
