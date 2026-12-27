@@ -1,6 +1,6 @@
 # M5e: the click in the client
 
-After M5e, one click runs one action, and the client sends typed text before the click that comes after it. Today, one click can run two actions, and a fast click can lose text. This is a [step of M5](m5.md#the-seven-steps), and nobody built it yet. You answered the [eight questions](#the-questions) on 2026-12-26.
+After M5e, one click runs one action, and the client sends typed text before the click that comes after it. Today, one click can run two actions, and a fast click can lose text. This is a [step of M5](m5.md#the-eight-steps), and nobody built it yet. You answered the [eight questions](#the-questions) on 2026-12-26.
 
 These words have one meaning on this page:
 

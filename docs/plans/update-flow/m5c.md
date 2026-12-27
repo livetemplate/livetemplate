@@ -1,6 +1,6 @@
 # M5c: open a page, and lead the user to the right place
 
-After M5c, an action can open a different page. The client moves the cursor to a wrong field and scrolls to a new row, without code in the action. All of this works with and without a WebSocket. This is a proposal for the third step of [M5](m5.md#the-seven-steps).
+After M5c, an action can open a different page. The client moves the cursor to a wrong field and scrolls to a new row, without code in the action. All of this works with and without a WebSocket. This is a proposal for the third step of [M5](m5.md#the-eight-steps).
 
 These words have one meaning on this page:
 

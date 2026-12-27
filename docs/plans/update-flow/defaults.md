@@ -1,0 +1,74 @@
+# Good defaults: the traps of LiveView, and what LiveTemplate does
+
+A developer must not need to know a trap to get a fast and safe app. The owner made this rule on 2026-12-27. Phoenix LiveView is a similar library for Elixir, and its developers learned many such traps in production. This page lists them. Each line has an answer in LiveTemplate, or a step that makes one.
+
+These words have one meaning on this page:
+
+- `Mount` is the method of your app that loads the data of a page.
+- The state is the data that your app keeps for one open page.
+- A viewer is one person with one open page.
+- `Publish` tells other open pages that something changed.
+
+I read the articles and our code for this list. "Measured" marks what I tested. The other answers are from the code, the docs and the plans.
+
+## Memory
+
+| Trap | What a LiveView developer does | LiveTemplate | Step |
+|---|---|---|---|
+| Each viewer keeps a full copy of a long list | Uses `stream` in place of a normal list | Core keeps only keys and hashes of most lists. **The rows in the state stay in full** | M5g: first measure 100 rows for 1,000 viewers, then share them |
+| A list grows with each "Load more" | Uses `stream` with a limit | **The rows stay in the state** | M5g |
+| A large text stays in memory after it was shown | Uses `temporary_assigns` | **Core keeps the text to compare it** | M5b, Phase F: measure hashes for long texts |
+| An idle page needs memory | Sets `hibernate_after` | Measured in a trial: 21 KB for each viewer, and 48 KB before | M5b, Phase F |
+| Memory stays high after many updates | Sets `fullsweep_after`, or starts the garbage collector by hand | Not measured | M5b, Phase F: a page with many updates and then a quiet time |
+| A laptop closes, and its page stays on the server | Relies on a timeout | **Core does not find this by itself** | M5b, Phase F: measure the time first |
+| Work in the background holds old data | Copies single values before the work | Core gives `Async` no state. A function of the app can still hold it | M5b, Phase F: a test with long work |
+| The program does not know the memory limit of its container | Sets many options of the Elixir runtime | **An app from lvt gets a limit in Kubernetes, but Go does not know it** | New work in the generator, with M5h |
+
+## Speed
+
+| Trap | What a LiveView developer does | LiveTemplate | Step |
+|---|---|---|---|
+| `Mount` runs two times, so a slow query runs two times | Asks `connected?` before each query | **The same trap** | M5h |
+| A slow query holds the first page | Uses `assign_async` | **The same trap** | M5h |
+| After one change, each viewer runs the same query | Adds a cache, and must clear it at each change | **The same trap**, if the method after `Publish` reads the database | M5g |
+| After a restart of the server, all viewers load at the same moment | Sets `drainer`, and changes the wait times | The client waits at most 1 second, a time of chance. **The server closes all pages at once** | M5d for the client, M5h for the server |
+| A small mistake in the template sends too much | Follows rules for the use of `assigns` | No rules, because core compares the results. The price: each update runs the whole template | M5g, for viewers with equal pages |
+| One changed row sends the whole list | Gives each row a component or a `:key` | Only the changed values go. An `id` or `data-key` makes it cheaper, but it is not necessary | Done |
+| Each letter in a field sends a message | Adds `phx-debounce` | The client waits by default | Done |
+
+## Correct and safe
+
+| Trap | What a LiveView developer does | LiveTemplate | Step |
+|---|---|---|---|
+| Typed text goes away after a break | Gives each form an `id` and a `phx-change` | The text stays | M4b and M5d |
+| Data of the page goes away after a break | Moves it to the address, to the database or to a library | Fields with an `lvt` tag stay. Fields without a tag start again, by a decision of the owner | M5, question 4 |
+| `subscribe` runs two times | Asks `connected?` first | **A refused topic at the first page load gives an error 500** | M5h |
+| The page and the connection check the user in two places | Writes the check two times | One `Authenticator` is for both | Done |
+| After a sign-out, other tabs stay open | Sets `live_socket_id` and sends a message | `ctx.EndSession()` closes them | M5b |
+| A person sends an action without a button for it | Checks the rights in each method | `WithActionGuard` checks all actions in one place. **Nothing reminds a developer who forgets it** | M5h |
+| Rows appear two times or in the wrong place | Follows a contract of `id` and `phx-update` | No contract. A list without keys works | M4b |
+| A menu or a dialog asks the server | Uses `Phoenix.LiveView.JS` | HTML and `lvt-el` do this in the browser | Done |
+
+## What core cannot decide
+
+- **Rights.** Only the app knows who can do what. Core can show which actions have no check.
+- **Old data.** If core loads data one time for two uses, the data can be some seconds older. The plans of M5g and M5h say how old, and what then loads it again.
+- **The memory limit of the program.** A library must not change it for a full program without a sign. So the generator does it for new apps. For other apps, the plan of M5h must find an answer.
+
+## How this page is used
+
+- Each plan names the lines of this page that it changes. A line is done only with a test.
+- A new option or a warning in the docs does not close a line.
+- M6 adds the size of the state of each page to the tool, so that a developer sees a heavy page early.
+
+## Sources
+
+- [Twelve patterns for LiveView in production](https://sublimecoding.com/blog/phoenix-liveview-patterns-production)
+- [LiveView: deployments and recovery](https://phoenix-live-view.hexdocs.pm/deployments.html)
+- [LiveView: security](https://phoenix-live-view.hexdocs.pm/security-model.html)
+- [LiveView: assigns and templates](https://phoenix-live-view.hexdocs.pm/assigns-eex.html)
+- [Three common mistakes with assigns](https://blog.appsignal.com/2022/06/28/liveview-assigns-three-common-pitfalls-and-their-solutions.html)
+- [Mistakes that send too much](https://dockyard.com/blog/2022/08/18/liveview-rendering-pitfalls-and-how-to-avoid-them)
+- [The problem of reconnects](https://swmansion.com/blog/the-problem-of-reconnects-in-phoenix-live-view)
+- Forum: [memory of a connection](https://elixirforum.com/t/how-do-i-reduce-ram-usage-with-phoenix-liveview-socket/45663), [many viewers of one list](https://elixirforum.com/t/how-to-scale-liveview-for-a-social-site-like-hacker-news/47226), [restarts](https://elixirforum.com/t/dealing-with-server-load-from-liveview-reconnects-on-rolling-restarts/65789)
+- [Less memory on small devices](https://mrpopov.com/posts/elixir-beam-vm-embedded-optimisation/)
