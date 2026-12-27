@@ -138,23 +138,29 @@ func (s *socket) open(w http.ResponseWriter) bool {
 		pageName:    pageName,
 		known:       known,
 	}
-	s.h.takePendingMessages(browserKey{s.groupID, s.userID}, s.connSt)
+	s.h.takePendingMessages(browserKey{s.groupID, s.userID}, s.connSt, true)
 	s.live = s.h.livePage(s.connSt, s.uploadRegistry, s.connection, s.r)
 
-	lifecycleCtx, ok := s.mount()
+	lifecycleCtx, ofMount, ok := s.mount()
 	if !ok {
 		return false
 	}
 	s.takeLeft()
+	work, streams := lifecycleCtx.pendingAsyncOps(), lifecycleCtx.pendingStreamOps()
+	s.page.pending = len(work) > 0
 	if !s.sendFirstTree() {
 		return false
 	}
 
-	// Streams started in Mount begin once the first render reaches the client,
+	// Streams and work of Mount begin once the first render reaches the client,
 	// and all of this connection's streams end with its event loop.
-	s.atClose(func() { stopStreams(s.connSt) })
-	startStreams(s.connSt, s.connection, lifecycleCtx.pendingStreamOps())
 	lifecycleCtx.shared.ended.Store(true)
+	s.live.startMountWork(work[:ofMount], 0)
+	if later := work[ofMount:]; len(later) > 0 { // Mount can run again, but OnConnect does not
+		s.live.startWork(s.connSt.asyncContext(), later, 0)
+	}
+	s.atClose(func() { stopStreams(s.connSt) })
+	startStreams(s.connSt, s.connection, streams)
 	s.live.loadAgain()
 	s.h.tabOpened(s.connection)
 	return true
@@ -412,8 +418,8 @@ func (s *socket) subscribeTo(channel string, id slog.Attr, start, end func(id st
 }
 
 // mount runs Mount and OnConnect. It returns their context, which has the
-// streams to start.
-func (s *socket) mount() (*Context, bool) {
+// streams and the work to start. Mount asked for the first ofMount works, and OnConnect for the others.
+func (s *socket) mount() (_ *Context, ofMount int, ok bool) {
 	ctx := s.r.Context()
 	// This context ends when the handler returns, after the loop (#303). So work that
 	// Mount starts in a goroutine ends with the connection. Mount itself does not see
@@ -443,7 +449,7 @@ func (s *socket) mount() (*Context, bool) {
 		if !errors.As(err, &tfe) {
 			s.h.metrics.ErrorEncountered()
 			logFailed(slog.LevelError, "Mount failed", err)
-			return nil, false
+			return nil, 0, false
 		}
 		// ACL-denied ctx.Subscribe in WS-connect Mount: expected access-control
 		// outcome, not a server fault. Emit the envelope so the TS client
@@ -459,6 +465,7 @@ func (s *socket) mount() (*Context, bool) {
 		logFailed(slog.LevelWarn, "Mount Subscribe denied by topic ACL; surfaced to client, connection kept open", err,
 			slog.String("event", "topic_acl_denied_keep_open"),
 			slog.String("topic", tfe.Topic))
+		lifecycleCtx.pendingAsync = nil // it could load what the user may not see
 	}
 	s.connSt.state = newState
 	s.h.saveFields(ctx, s.connSt, nil)
@@ -485,15 +492,9 @@ func (s *socket) mount() (*Context, bool) {
 	// callers guard with ctx.IsInitialMount() / ctx.IsReconnect().
 	s.h.processTopicPublishes(s.connection, lifecycleCtx.pendingTopicPublishes())
 
-	if dropped := lifecycleCtx.pendingAsyncOps(); len(dropped) > 0 {
-		slog.Warn("Async() calls in Mount/OnConnect are ignored (Async is only supported inside action handlers)",
-			slog.String("component", "live_handler"),
-			slog.Int("dropped", len(dropped)))
-	}
-
 	// Schedule OnDisconnect call when WebSocket closes
 	s.atClose(func() { callOnDisconnect(s.h.config.Controller) })
-	return lifecycleCtx, true
+	return lifecycleCtx, asyncs, true
 }
 
 // sendFirstTree sends the full page.
@@ -831,6 +832,10 @@ func (s *socket) fromServer(req *session.DispatchRequest) {
 		default:
 		}
 	}
+	fields := syncedFields(req.Data)
+	if (req.Action == actionRemount || req.Action == actionSync && len(fields) == 0) && s.live.holds(req) {
+		return
+	}
 	t := turn{cause: causePush, ctx: context.Background(), msg: message{Action: req.Action, Data: req.Data, N: req.Answers}, done: req.Async}
 	switch {
 	case req.Async != nil && req.Async.Stream:
@@ -843,7 +848,7 @@ func (s *socket) fromServer(req *session.DispatchRequest) {
 		s.takeEnded()
 		return
 	case req.Action == actionSync:
-		t.cause, t.msg.Data, t.fields = causeSync, s.connSt.mountData, syncedFields(req.Data)
+		t.cause, t.msg.Data, t.fields = causeSync, s.connSt.mountData, fields
 	}
 	s.live.turn(&t)
 }

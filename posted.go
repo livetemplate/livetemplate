@@ -174,12 +174,14 @@ func (p *postedAction) run(conn *session.Connection) bool {
 // the method, also if it runs over HTTP then, the answer has the full WriteTimeout. Without
 // this, a slow click before the action ends the request. Middleware can hide the connection,
 // and then the limits stay.
-func (p *postedAction) waits(on bool) {
-	server, _ := p.request.Context().Value(http.ServerContextKey).(*http.Server)
+func (p *postedAction) waits(on bool) { waitsLong(p.w, p.request, on) }
+
+func waitsLong(w http.ResponseWriter, r *http.Request, on bool) {
+	server, _ := r.Context().Value(http.ServerContextKey).(*http.Server)
 	if server == nil {
 		return
 	}
-	control := http.NewResponseController(p.w)
+	control := http.NewResponseController(w)
 	if on {
 		// The body is complete, so only the look for a browser that leaves still reads. The
 		// server sets this limit again for each request.

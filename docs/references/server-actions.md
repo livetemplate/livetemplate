@@ -298,11 +298,11 @@ That is the whole controller. `Async` supplies what the manual version had to bu
 | A `session` field, an `OnConnect` to capture it, and a `sync.Mutex` guarding both | `apply` runs on the event loop against the current state |
 | `exportComplete` / `exportFailed` actions and their two handler methods | The `err` parameter of `apply` |
 
-**When you still need the manual pattern.** `Async` is scoped to action handlers and is one-shot — one `work`, one `apply`. Keep a goroutine plus `TriggerAction` when the job:
+**When you still need the manual pattern.** `Async` is one-shot — one `work`, one `apply`. Keep a goroutine plus `TriggerAction` when the job:
 
 - **reports progress repeatedly** (a percentage, a streaming log) rather than completing once;
 - **must outlive the connection** — `Async` cancels its work on disconnect, so a job that has to finish server-side regardless needs its own lifetime and should notify through a topic;
-- **starts outside an action handler**, e.g. re-spawned from `OnConnect` after a reconnect. See [Recovery contract](#recovery-contract-idempotent-handlers--onconnect-re-spawn).
+- **must go on after a reconnect** with what the last connection stored. See [Recovery contract](#recovery-contract-idempotent-handlers--onconnect-re-spawn).
 
 In those cases capture the session in `OnConnect` under a mutex, cancel from `OnDisconnect`, and check `jobCtx.Done()` before notifying — the shape the table above replaces.
 

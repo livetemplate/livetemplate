@@ -1008,7 +1008,6 @@ const (
 
 	logAsyncInPost   = "WARN Async() calls are ignored on HTTP POST (Async requires a WebSocket connection) action="
 	logAsyncInPush   = "WARN Async() calls inside a dispatched action are ignored (Async is only supported inside action handlers) action="
-	logAsyncInMount  = "WARN Async() calls in Mount are ignored (Async is only supported inside action handlers) via="
 	logPublishInPush = "ERROR Publish calls inside a dispatched action are ignored (prevents broadcast storms) action="
 	logServesPanic   = "net/http: panic serving: boom"
 	logUploadStart   = "WARN Upload action error error="
@@ -1724,11 +1723,10 @@ func eachCause() []cause {
 		// page.
 		{rule: "m6 r6", name: "link", over: "socket", before: showErrors, do: mounts("everything", onSocket(action(actionNavigate))), want: effects{
 			ran:   []string{"Mount reconnect", "form schema"},
-			page:  "count=1 stored=1 synced=1 text=mounted event loading=false",
-			this:  []string{`reply to "__navigate__" (n=7): count=1 stored=1 synced=1 text=mounted name= photo=`, "push: text=mounted event"},
+			page:  "count=1 stored=1 synced=1 text=mounted async event loading=false",
+			this:  []string{`reply to "__navigate__" (n=7): count=1 stored=1 synced=1 text=mounted loading=true name= photo=`, "push (n=7): text=mounted async loading=false", "push: text=mounted async event"},
 			other: []string{"push: synced=1", "push: text=heard"},
 			saved: []string{"stored=1 synced=1"},
-			log:   []string{logAsyncInMount + "navigate"},
 		}},
 		{rule: "m6 r5", name: "link with an error in Mount", over: "socket", before: showErrors, do: mounts("error", onSocket(action(actionNavigate))), want: effects{
 			ran:    []string{"Mount reconnect"},
@@ -1743,11 +1741,11 @@ func eachCause() []cause {
 		}},
 		{rule: "r6", name: "remount", over: "socket", before: showErrors, do: mounts("everything", remount), want: effects{
 			ran:    []string{"Mount reconnect", "form schema"},
-			page:   "count=1 stored=1 synced=1 text=mounted event loading=false" + shownErrors,
+			page:   "count=1 stored=1 synced=1 text=mounted async event loading=false" + shownErrors,
 			errors: errorList,
-			this:   []string{"push: count=1 stored=1 synced=1 text=mounted", "push: text=mounted event"},
+			this:   []string{"push: count=1 stored=1 synced=1 text=mounted loading=true", "push: text=mounted async loading=false", "push: text=mounted async event"},
 			saved:  []string{"stored=1 synced=1"},
-			log:    []string{logPublishInPush + "__remount__", logAsyncInMount + "Remount"},
+			log:    []string{logPublishInPush + "__remount__"},
 		}},
 		{rule: "r5", name: "remount with an error in Mount", over: "socket", before: showErrors, do: mounts("error", remount), want: effects{
 			ran:    []string{"Mount reconnect"},
@@ -1764,12 +1762,12 @@ func eachCause() []cause {
 		}},
 		{rule: "r6", name: "tab sync", over: "socket", before: showErrors, do: mounts("everything", func(b *causeBrowser) { b.send("other", action("sync")) }), want: effects{
 			ran:    []string{"Mount reconnect", "form schema"},
-			page:   "count=1 stored=1 synced=2 text=mounted event loading=false" + shownErrors,
+			page:   "count=1 stored=1 synced=2 text=mounted async event loading=false" + shownErrors,
 			errors: errorList,
-			this:   []string{"push: count=1 stored=1 synced=2 text=mounted", "push: text=mounted event"},
+			this:   []string{"push: count=1 stored=1 synced=2 text=mounted loading=true", "push: text=mounted async loading=false", "push: text=mounted async event"},
 			other:  []string{`reply to "sync" (n=7): synced=1`},
 			saved:  []string{"stored=0 synced=1", "stored=1 synced=2"},
-			log:    []string{logPublishInPush + "__sync__", logAsyncInMount + "Sync"},
+			log:    []string{logPublishInPush + "__sync__"},
 		}},
 
 		{rule: "m4", name: "full page", over: "socket", before: showErrors, do: onSocket(action(actionFull)), want: effects{

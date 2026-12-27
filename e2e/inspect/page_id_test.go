@@ -210,7 +210,7 @@ func TestPageIDInChrome(t *testing.T) {
 	waitFor(t, ctx, "the file on /two", `document.querySelector("p").textContent==="of two"`)
 	run(chromedp.Click("#one"))
 	waitFor(t, ctx, "the page /", `location.pathname==="/"`)
-	page("second|0|")
+	page("|0|") // a page starts fresh after a visit to a different page
 	if address := eval[string](t, ctx, "location.href"); strings.Contains(address, "lvt-page") {
 		t.Errorf("the address bar has %s", address)
 	}

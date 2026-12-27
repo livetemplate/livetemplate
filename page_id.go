@@ -98,7 +98,7 @@ func (t pageToken) opened() pageToken {
 // wants the answer in the request itself.
 func (h *liveHandler) takePageToken(r *http.Request) (_ *http.Request, token pageToken, number uint64) {
 	hasHeader := r.Header[pageHeader] != nil || r.Header[numberHeader] != nil
-	hasParam := strings.Contains(r.URL.RawQuery, pageParam+"=")
+	hasParam := strings.Contains(r.URL.RawQuery, pageParam+"=") || strings.Contains(r.URL.RawQuery, waitParam+"=")
 	if !hasHeader && !hasParam {
 		return r, token, 0
 	}
@@ -109,8 +109,17 @@ func (h *liveHandler) takePageToken(r *http.Request) (_ *http.Request, token pag
 		number, _ = strconv.ParseUint(r.Header.Get(numberHeader), 10, 64)
 	}
 	ctx := r.Context()
-	if r.Header.Get(pageHeader) != "" && wantsJSON(r) {
-		ctx = context.WithValue(ctx, ofClientKey{}, true)
+	if r.Header.Get(pageHeader) != "" {
+		if wantsJSON(r) {
+			ctx = context.WithValue(ctx, ofClientKey{}, true)
+		} else if r.Method == http.MethodGet {
+			ctx = context.WithValue(ctx, fetchedKey{}, true)
+		}
+	}
+	query, value := cutParam(r.URL.RawQuery, pageParam)
+	query, waits := cutParam(query, waitParam)
+	if waits != "" {
+		ctx = context.WithValue(ctx, waitKey{}, true)
 	}
 	r = r.WithContext(ctx) // a copy
 	if hasHeader {
@@ -119,7 +128,6 @@ func (h *liveHandler) takePageToken(r *http.Request) (_ *http.Request, token pag
 		delete(r.Header, numberHeader)
 	}
 	if hasParam {
-		query, value := cutParam(r.URL.RawQuery, pageParam)
 		// A page load is a new page, also with an old address.
 		if r.Method == http.MethodGet && (WSIsUpgrade(r) || wantsJSON(r)) {
 			text = value

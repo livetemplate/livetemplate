@@ -315,6 +315,7 @@ type connState struct {
 	streams      map[string]runningStream // Stream calls by key; touched only on the event loop.
 	asyncs       context.Context          // Ends when EndSession stops the Async calls that run. nil before the first one.
 	stopAsyncs   context.CancelFunc
+	mountWork    mountWork
 }
 
 func (c *connState) setError(field, message string) {
@@ -755,7 +756,7 @@ func (h *liveHandler) parkPendingFlash(browser browserKey, values url.Values) {
 	h.parkPendingMessages(browser, messages)
 }
 
-func (h *liveHandler) takePendingMessages(browser browserKey, connSt *connState) {
+func (h *liveHandler) takePendingMessages(browser browserKey, connSt *connState, withErrors bool) {
 	v, ok := h.pendingMessages.LoadAndDelete(browser)
 	if !ok {
 		return
@@ -763,7 +764,7 @@ func (h *liveHandler) takePendingMessages(browser browserKey, connSt *connState)
 	for key, message := range v.(*pendingMessages).messages {
 		if flashKey, isFlash := strings.CutPrefix(key, lvtcontext.FlashPrefix); isFlash {
 			connSt.setFlash(flashKey, message, 0)
-		} else {
+		} else if withErrors {
 			connSt.setError(key, message)
 		}
 	}
@@ -812,6 +813,11 @@ type pageRequest struct {
 	opened          time.Time
 	saves           uint64 // of this session on this server, before open read the store
 	start           any    // the state before Mount
+
+	asked  context.Context // ends when nobody waits for the answer
+	work   []asyncContinuation
+	keeps  bool  // core saves the fields after Mount
+	failed error // of the work
 }
 
 // open loads the stored fields and runs Mount. It returns false if it wrote the answer.
@@ -912,7 +918,9 @@ func (q *pageRequest) open() bool {
 		// parked, so they must not reach its WebSocket connect either. Without a WebSocket, the
 		// client asks for the page that it already shows, so it needs them.
 		if browser := (browserKey{groupID, q.userID}); wantsJSON(r) && q.token.name != "" {
-			h.takePendingMessages(browser, connSt)
+			h.takePendingMessages(browser, connSt, true)
+		} else if wantsResult(r) { // the browser threw the page with the flash away
+			h.takePendingMessages(browser, connSt, false)
 		} else {
 			h.pendingMessages.Delete(browser)
 		}
@@ -972,7 +980,8 @@ func (q *pageRequest) open() bool {
 		}
 		// Persist after Mount on GET/new-session only. On POST the action handler
 		// will persist after the action succeeds, avoiding a redundant Set.
-		if isPageLoad || isNewSession && !isAssetRequest {
+		q.keeps = isPageLoad || isNewSession && !isAssetRequest
+		if q.keeps {
 			h.saveFields(ctx, connSt, nil)
 		}
 		// Drain ctx.Publish issued from Mount on the HTTP path. Per the spec,
@@ -981,10 +990,8 @@ func (q *pageRequest) open() bool {
 		// GET/POST (excludeConn nil: the HTTP responder is not a WS subscriber).
 		h.processTopicPublishes(nil, lifecycleCtx.pendingTopicPublishes())
 
-		if dropped := lifecycleCtx.pendingAsyncOps(); len(dropped) > 0 {
-			slog.Warn("Async() calls in Mount are ignored on HTTP requests (Async requires a WebSocket connection)",
-				slog.String("component", "live_handler"),
-				slog.Int("dropped", len(dropped)))
+		if !isAssetRequest {
+			q.work = lifecycleCtx.pendingAsyncOps()
 		}
 		// Mount redirected: the response is written, so nothing renders.
 		if lifecycleCtx.didRedirect() {
@@ -1040,7 +1047,7 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request, token p
 
 	q := &pageRequest{
 		h: h, w: w, r: r, token: token, userID: userID, groupID: groupID,
-		connectReq: withoutBody(r), query: send.QueryParamsToData(r),
+		connectReq: withoutBody(r), query: send.QueryParamsToData(r), asked: r.Context(),
 	}
 	if token.id == "" || !wantsJSON(r) {
 		number = 0 // no answer can go over a WebSocket
@@ -1060,6 +1067,13 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request, token p
 
 	// Handle GET request
 	if r.Method == http.MethodGet {
+		isLoading := len(q.work) > 0 && connectsLater(r)
+		if len(q.work) > 0 && !wantsJSON(r) {
+			w.Header().Add("Vary", "Sec-Fetch-Dest, "+pageHeader)
+		}
+		if !isLoading && !q.waitForWork() {
+			return
+		}
 		if wantsJSON(r) {
 			// JS client in HTTP mode: return initial tree as JSON
 			tr := newTrace(h.config.Template, "http", "First tree").onSession(groupID, r.URL.Path)
@@ -1078,7 +1092,18 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request, token p
 		}
 
 		// Browser: return initial HTML page
-		writePage(w, http.StatusOK, h.config.Template, q.connSt.state, q.connSt.getMessages(), nil, q.connSt.pageName)
+		var loading *http.Request
+		if isLoading {
+			loading = r
+		}
+		status := http.StatusOK
+		if errors.Is(q.failed, ErrNotFound) {
+			h.notFound(w, r)
+			return
+		} else if q.failed != nil {
+			status = http.StatusInternalServerError // so that no cache and no search engine keeps the page
+		}
+		writePage(w, status, h.config.Template, q.connSt.state, q.connSt.getMessages(), nil, q.connSt.pageName, loading)
 		return
 	}
 
@@ -1467,6 +1492,9 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request, token p
 		removeKeptUploads(uploadRegistry, false)
 		return
 	}
+	// The action needs the data of the page. If the browser is gone, it runs without them, as a
+	// click before the result does.
+	q.waitForWork()
 
 	p := livePage{
 		connState: q.connSt, h: h, uploads: uploadRegistry,
@@ -1548,7 +1576,7 @@ func (h *liveHandler) answerForm(p *livePage, panicked bool) {
 			status = http.StatusInternalServerError
 		}
 		// A form can have a different address than the page whose fields it used.
-		if !writePage(p.w, status, h.config.Template, p.state, messages, p.uploads, p.pageName) {
+		if !writePage(p.w, status, h.config.Template, p.state, messages, p.uploads, p.pageName, nil) {
 			return
 		}
 		// The browser now shows this page, and not the last update.
@@ -1566,7 +1594,11 @@ func (h *liveHandler) answerForm(p *livePage, panicked bool) {
 	// relative reference against its own un-stripped URL. This assumes a
 	// trailing-slash mount; see relativeSelfReference for the exact-match caveat.
 	redirectURL := relativeSelfReference(p.request)
-	if encoded := p.request.URL.Query().Encode(); encoded != "" {
+	query := p.request.URL.Query()
+	if wantsResult(p.request) {
+		query.Set(waitParam, "1")
+	}
+	if encoded := query.Encode(); encoded != "" {
 		redirectURL += "?" + encoded
 	}
 
@@ -1713,16 +1745,21 @@ func (h *liveHandler) dropHTTPPage(groupID string) {
 }
 
 // writePage answers a request with the full page, or with an error if the page has
-// one. A browser that is gone is no error of the page.
-func writePage(w http.ResponseWriter, status int, tmpl *Template, state any, messages map[string]string, uploads uploadRegistry, pageName string) bool {
-	var page bytes.Buffer
-	if err := tmpl.execute(&page, state, messages, uploads, pageName); err != nil {
+// one. A browser that is gone is no error of the page. loading is the request if the work of
+// Mount did not start yet, or nil.
+func writePage(w http.ResponseWriter, status int, tmpl *Template, state any, messages map[string]string, uploads uploadRegistry, pageName string, loading *http.Request) bool {
+	var buf bytes.Buffer
+	if err := tmpl.execute(&buf, state, messages, uploads, pageName, loading != nil); err != nil {
 		renderFailed(w, err)
 		return false
 	}
+	page := buf.Bytes()
+	if loading != nil && !isFetchedPage(loading) {
+		page = withReload(page, loading)
+	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(status)
-	if _, err := w.Write(page.Bytes()); err != nil {
+	if _, err := w.Write(page); err != nil {
 		slog.Warn("Failed to write the page",
 			slog.String("component", "live_handler"),
 			slog.Any("error", err))
@@ -2297,14 +2334,7 @@ func spawnAsyncWork(parent context.Context, connection *session.Connection, cont
 			}
 		}()
 		defer cancel()
-
-		done := &session.AsyncCompletion{Err: errPanicked, Apply: cont.apply, From: cont.from, Stopped: parent.Done()}
-		returned := false
-		defer func() { // also after runtime.Goexit, because "Loading" must end
-			if !returned {
-				slog.Error("The work of an Async ended with runtime.Goexit",
-					slog.String("component", "live_handler"))
-			}
+		runAsyncWork(ctx, cont, func(done *session.AsyncCompletion) {
 			// Skip apply if the connection closed or the session ended during work.
 			select {
 			case <-connection.Done():
@@ -2313,19 +2343,33 @@ func spawnAsyncWork(parent context.Context, connection *session.Connection, cont
 				return
 			default:
 			}
-
+			done.Stopped = parent.Done()
 			// The wait ends with the connection, so it needs no ctx, whose Done costs
 			// an allocation when the work was fast.
 			connection.EnqueueDispatchWait(context.Background(), &session.DispatchRequest{
 				Kind: session.KindAsyncCompletion, Answers: answers, Async: done,
 			})
-		}()
-		done.Err = called("Async", func() (err error) {
-			done.Result, err = cont.work(ctx)
-			return err
 		})
-		returned = true
 	}()
+}
+
+// runAsyncWork runs the work and gives its result to end, also after a panic and after
+// runtime.Goexit, because "Loading" must end.
+func runAsyncWork(ctx context.Context, cont asyncContinuation, end func(*session.AsyncCompletion)) {
+	done := &session.AsyncCompletion{Err: errPanicked, Apply: cont.apply, From: cont.from}
+	returned := false
+	defer func() {
+		if !returned {
+			slog.Error("The work of an Async ended with runtime.Goexit",
+				slog.String("component", "live_handler"))
+		}
+		end(done)
+	}()
+	done.Err = called("Async", func() (err error) {
+		done.Result, err = cont.work(ctx)
+		return err
+	})
+	returned = true
 }
 
 // sweepInterval picks how often the sweep loop runs. In ephemeral mode it shrinks

@@ -20,8 +20,15 @@ type asyncContinuation struct {
 //   - If the connection closes first, work is cancelled and apply never runs.
 //   - If the action returns an error, work does not start.
 //
-// Call it in an action, or in the method for the end of an upload. In every other
-// place, and in an HTTP request, core does not start work, and the log has a warning.
+// Call it in an action, in the method for the end of an upload, in OnConnect or in Mount. In
+// every other place, and in an action over HTTP, core does not start work, and the log has a
+// warning.
+//
+// In Mount, it loads slow data after the browser shows the page. If Mount runs again, core
+// stops the work of the Mount before and drops its result, so Mount needs no guard. A page load
+// of a browser starts no work, because Mount runs again for the connection. Each other HTTP
+// request waits for the work: a robot, curl, or the client without a WebSocket. The work of
+// OnConnect goes on until its connection ends.
 func Async[S any, R any](
 	ctx *Context,
 	work func(context.Context) (R, error),

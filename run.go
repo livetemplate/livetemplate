@@ -71,15 +71,15 @@ var causes = [...]causeRules{
 	causeAction: {name: "action", guard: true, clears: clearsAll, schema: true, topicCheck: true, reply: true, errorShown: true,
 		publish: true, tabSync: true, async: true, streams: true, unsent: replyUnsent},
 	causeLink: {name: "navigate", mounts: true, clears: clearsAll, schema: true, topicCheck: true, reply: true, errorShown: true,
-		publish: true, tabSync: true, streams: true, unsent: replyUnsent},
+		publish: true, tabSync: true, async: true, streams: true, unsent: replyUnsent},
 	causeUpload: {name: "end of an upload", guard: true, clears: clearsOwn, topicCheck: true, reply: true, errorShown: true,
 		publish: true, tabSync: true, async: true, streams: true, failed: "Upload action failed", unsent: logLine{slog.LevelWarn, "Failed to send tree update after upload"}},
 	causePush: {name: "push", schema: true,
 		streams: true, failed: "Dispatched action failed", unsent: pushUnsent},
 	causeRemount: {name: "Remount", mounts: true, schema: true, topicCheck: true,
-		streams: true, failed: "Dispatched action failed", unsent: pushUnsent},
+		async: true, streams: true, failed: "Dispatched action failed", unsent: pushUnsent},
 	causeSync: {name: "Sync", mounts: true, schema: true, topicCheck: true,
-		streams: true, failed: "Dispatched action failed", unsent: pushUnsent},
+		async: true, streams: true, failed: "Dispatched action failed", unsent: pushUnsent},
 	causeAsync: {name: "Async", errorShown: true,
 		tabSync: true, failed: "Async apply failed", unsent: logLine{slog.LevelWarn, "sendUpdate failed during Async completion"}},
 	causeStream: {name: "Stream",
@@ -131,6 +131,7 @@ type turn struct {
 	errs     map[string]string        // what is already wrong before the method, by field
 	tr       *updateTrace
 	end      *sessionEnd // of the method, or nil
+	ofMount  bool        // for causeAsync: Mount asked for the work
 }
 
 func (t *turn) rules() *causeRules { return &causes[t.cause] }
@@ -175,6 +176,7 @@ func (p *livePage) run(t *turn) (res outcome) {
 	does := t.rules()
 	if t.cause == causeAsync {
 		p.page.working-- // first, so that no fault leaves "Loading" on the page
+		t.ofMount = p.tookMountWork(t.done)
 	}
 	if t.cause == causeAction && t.msg.Dialog && !HasActionMethod(p.h.config.Controller, p.state, t.msg.Action) {
 		t.tr = nil // the page stays as it is, so there is no update to record
@@ -206,7 +208,7 @@ func (p *livePage) run(t *turn) (res outcome) {
 
 func (p *livePage) runMethod(t *turn, res *outcome) {
 	ts := tabSync{h: p.h, connSt: p.connState}
-	if t.rules().tabSync {
+	if t.rules().tabSync && !t.ofMount { // else two tabs could make each other run Mount again forever
 		ts = p.h.beginTabSync(p)
 	}
 	if t.cause == causeSync {
@@ -273,7 +275,7 @@ func (p *livePage) call(t *turn) (ctx *Context, next any, err error) {
 	ctx, own := p.context(t)
 	switch {
 	case does.mounts:
-		next, err = p.remount(ctx, t.msg.Data, does.name)
+		next, err = p.remount(ctx, t.msg.Data)
 	default:
 		next, err = p.h.dispatch(p.state, ctx, does.guard)
 	}
@@ -334,18 +336,12 @@ func (p *livePage) session(t *turn) *localSession {
 
 // remount runs Mount again on a live connection. data are the query parameters of a
 // link, or those of the last Mount.
-func (p *livePage) remount(ctx *Context, data map[string]interface{}, via string) (interface{}, error) {
+func (p *livePage) remount(ctx *Context, data map[string]interface{}) (interface{}, error) {
 	start := p.h.metrics.Now()
 	next, err := callMount(p.h.config.Controller, p.state, ctx)
 	p.h.recordAction(start, err)
 	if err == nil {
 		p.mountData = maps.Clone(data) // Mount may change ctx.Data() later
-	}
-	if dropped := ctx.pendingAsyncOps(); len(dropped) > 0 && err == nil {
-		slog.Warn("Async() calls in Mount are ignored (Async is only supported inside action handlers)",
-			slog.String("component", "live_handler"),
-			slog.String("via", via),
-			slog.Int("dropped", len(dropped)))
 	}
 	return next, err
 }
@@ -373,15 +369,7 @@ func (p *livePage) fail(t *turn, res *outcome) {
 		t.tr.result("r5", "The method returned an error.")
 	}
 	if does.errorShown {
-		err := res.err
-		var missing *DispatchError
-		if m := findFieldErrorMap(err); len(m) > 0 {
-			err = m
-		} else if errors.As(err, &missing) { // of DispatchWithState, and its text names a type
-			slog.Warn("DispatchWithState found no method", t.attrs(slog.Any("error", err))...)
-			err = errNoAction
-		}
-		errs := actionErrors(err)
+		errs := errorsOnPage(res.err, t.attrs()...)
 		for field, text := range t.errs {
 			if _, ok := errs[field]; !ok {
 				errs[field] = text
@@ -391,6 +379,18 @@ func (p *livePage) fail(t *turn, res *outcome) {
 	} else {
 		res.silent = true
 	}
+}
+
+// errorsOnPage gives the error of a method as the page shows it, by field.
+func errorsOnPage(err error, attrs ...any) map[string]string {
+	var missing *DispatchError
+	if m := findFieldErrorMap(err); len(m) > 0 {
+		err = m
+	} else if errors.As(err, &missing) { // of DispatchWithState, and its text names a type
+		slog.Warn("DispatchWithState found no method", append(attrs, slog.Any("error", err))...)
+		err = errNoAction
+	}
+	return actionErrors(err)
 }
 
 // noAction is for an action without a method. The page did not choose some names. For
@@ -425,6 +425,9 @@ func (h *liveHandler) isUploadComplete(action string) bool {
 // takeWork publishes, and keeps the work of the method for start.
 func (p *livePage) takeWork(t *turn, ctx *Context, res *outcome) {
 	does := t.rules()
+	if does.mounts {
+		p.endMountWork(t.cause == causeLink)
+	}
 	if pubs := ctx.pendingTopicPublishes(); len(pubs) == 0 {
 		// Nothing to do.
 	} else if does.publish {
@@ -476,9 +479,10 @@ func (p *livePage) message(t *turn, res *outcome) ([]byte, send.Cause, error) {
 // browser shows "Loading" before the result.
 func (p *livePage) start(t *turn, res *outcome) {
 	t.endValues()
-	for _, work := range res.async {
-		p.page.working++
-		spawnAsyncWork(p.asyncContext(), p.conn, work, t.msg.N)
+	if t.rules().mounts {
+		p.startMountWork(res.async, t.msg.N)
+	} else if len(res.async) > 0 {
+		p.startWork(p.asyncContext(), res.async, t.msg.N)
 	}
 	startStreams(p.connState, p.conn, res.streams)
 }

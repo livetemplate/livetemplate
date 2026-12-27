@@ -449,12 +449,12 @@ func (c *Controller) Greet(state State, ctx *livetemplate.Context) (State, error
 }
 ```
 
-**Scope:** `Async` works in an **action handler** (e.g. `Greet`, `Save`) and
-in the method for the end of an upload (`UploadPhotoComplete`), if a WebSocket
-brings the action. In `Mount()`, `OnConnect()`, `OnUpload()`, dispatched
-actions, server-initiated actions, the result of another `Async`, and HTTP
-POST handlers, core writes a warning to the log and does not start the work.
-If the method returns an error, the work does not start either.
+**Where it works:** in an action, in the method for the end of an upload
+(`UploadPhotoComplete`), in [`Mount`](#async-in-mount) and in `OnConnect`. An action needs a
+WebSocket for it. In `OnUpload`, in an action of the server or of another tab, and
+in the result of another `Async`, core writes a warning to the log and does not
+start the work. The same is so for an action over HTTP. If the method returns an error,
+the work does not start either.
 
 **`{{.lvt.Pending}}`:** A template variable that is `true` while at least one
 `Async` of this page runs. Another action, a push or a second `Async` does not
@@ -470,6 +470,67 @@ different work, use a field of your own for each one:
 
 See [Loading States §7.3](../guides/progressive-complexity.md#73-server-owned-loading-tier-1)
 for the full comparison of loading approaches.
+
+### Async in Mount
+
+A page can load slow data after it opens. The browser shows the page at once, and the
+result comes as an update:
+
+```go
+func (c *ReportController) Mount(state ReportState, ctx *livetemplate.Context) (ReportState, error) {
+    month := ctx.GetString("month")
+    livetemplate.Async(ctx,
+        func(ctx context.Context) (Report, error) { return c.DB.Report(ctx, month) },
+        func(s ReportState, report Report, err error) (ReportState, error) {
+            s.Report = report
+            return s, err
+        },
+    )
+    return state, nil
+}
+```
+
+```html
+{{if .lvt.Pending}}<p>Loading</p>{{else}}{{template "report" .Report}}{{end}}
+```
+
+`Mount` runs for the page load and again for the connection. The work runs one time, because
+the page load of a browser does not start it. Who does not get a result later waits for it:
+
+| Who asks | What it gets |
+|---|---|
+| A browser, on `https` or on `localhost` | The page with "Loading". The connection starts the work. If the app has no WebSocket, the JSON request of the client waits for the work and brings the result |
+| A browser without JavaScript | The page with "Loading", which loads itself again. This second page waits for the work and has the result |
+| A robot, `curl`, or a browser on plain `http` | The page with the result, after the work. In a browser, the connection then runs `Mount` and the work again |
+| A form or an action over HTTP | The work of `Mount` ends first, and then the action runs. So the action has the data |
+
+**Nobody has to guard it.** `Mount` runs again after a link, a `Remount` and a tab sync. The
+last `Mount` decides: core stops the work of the one before, and drops its result. So an old
+result never replaces a new one. So call `Async` each time that the page needs the data. With
+`if !state.Loading` or `if state.Month != month` around it, a `Remount` during the work ends the
+work, and the page never gets its result.
+
+If a `Remount` comes while the work runs, the work starts again. If many of them come faster than
+the work ends, core lets some of them wait, at most one minute. So the page still gets a result.
+
+`OnConnect` runs one time for a connection. So its work goes on when `Mount` runs again. On a page
+load, `OnConnect` does not run, so no request waits for its work.
+
+**A slow page has a cost.** Pay attention to these points:
+
+- Decide in `Mount` itself about the status 404, a redirect, a cookie and the title. The page with
+  "Loading" is already out when the result comes.
+- Use the `context.Context` of `work` for each call, and give the call a time limit. Core
+  stops the work when the browser leaves, but it sets no limit of its own.
+- Do not call `Async` only if `ctx.IsInitialMount()` is true. A browser never runs this work.
+- The page needs the client script. Without it, a browser with JavaScript stays at "Loading".
+- If `apply` returns an error, the page shows it, as after an action. A robot then gets the status
+  500, or 404 for `ErrNotFound`.
+- The result is saved, but a change of a `lvt:"persist,sync"` field does not go to the other
+  tabs. They run `Mount` and load it themselves.
+
+Core knows a browser by the request header `Sec-Fetch-Dest`. So the answer has this name in
+`Vary`. A cache that ignores `Vary` can give a robot the page with "Loading".
 
 ---
 

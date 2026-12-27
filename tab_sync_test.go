@@ -452,13 +452,17 @@ func TestTabSync_WithExplicitPublish(t *testing.T) {
 // countingStore counts the writes to a session store.
 type countingStore struct {
 	SessionStore
-	sets atomic.Int32
+	sets   atomic.Int32
+	fields atomic.Int32 // the part of sets without the record of the open tabs
 }
 
 func (c *countingStore) Set(ctx context.Context, session, page string, data []byte, old, new int64) (bool, error) {
 	saved, err := c.SessionStore.Set(ctx, session, page, data, old, new)
 	if saved {
 		c.sets.Add(1)
+		if page != openedPageName {
+			c.fields.Add(1)
+		}
 	}
 	return saved, err
 }
@@ -471,13 +475,13 @@ func TestTabSync_FollowerDoesNotWriteBack(t *testing.T) {
 	// The store now holds tab B's search, which tab A does not have.
 	b.send(t, "setSearch", map[string]interface{}{"search": "bread"})
 	b.next(t, "tab B's own update")
-	before := store.sets.Load()
+	before := store.fields.Load()
 
 	a.send(t, "increment", nil)
 	a.next(t, "tab A's own update")
 	assertTreeContains(t, b.next(t, "tab B's sync"), "count-1", "tab B")
 
-	if got := store.sets.Load() - before; got != 1 {
+	if got := store.fields.Load() - before; got != 1 {
 		t.Errorf("one action made %d store writes, want 1", got)
 	}
 }
