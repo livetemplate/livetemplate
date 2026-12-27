@@ -6,7 +6,7 @@ A push is an update that no action of this browser caused. The row path is the c
 
 ## State
 
-Done: the audit, with trials in copies of core and the client, a second agent that tried to refute the results, and a review of the rule for edits (2026-12-25). The owner answered the seven questions and approved the plan on 2026-12-25. Phases A and C are done (2026-12-25). The audit of Phase B is done, and a second agent attacked it (2026-12-25). It changed decisions 5, 6, 11 to 13 and 15 to 19, and the contract. The owner answered the two new questions with the recommended options (2026-12-25, decisions 11 and 17). The first step of Phase B is done in core, client and lvt: `ctx.ResetField`, a form that waits for its own reply, and the rule without a page. Phase D is built, attacked by two agents and repaired (2026-12-26). It changed decisions 17, 22, 25 and 32, and added decisions 37 to 39. Its open criteria are the count against M4a, handcar's editor test and `/simplify`. Phase B and Phase E are built, and they are joined on one branch (2026-12-26). One rule decides about each field, also in a row. Two agents attacked the joined code, and their findings are repaired (2026-12-26). It changed decisions 11, 12, 17, 24 and 34. A second attack with 19 findings is repaired too, except two that wait for the owner (2026-12-27). It changed decisions 3, 11, 12, 17, 24 and 34, and added decision 40. Next: Phase F.
+Done: the audit, with trials in copies of core and the client, a second agent that tried to refute the results, and a review of the rule for edits (2026-12-25). The owner answered the seven questions and approved the plan on 2026-12-25. Phases A and C are done (2026-12-25). The audit of Phase B is done, and a second agent attacked it (2026-12-25). It changed decisions 5, 6, 11 to 13 and 15 to 19, and the contract. The owner answered the two new questions with the recommended options (2026-12-25, decisions 11 and 17). The first step of Phase B is done in core, client and lvt: `ctx.ResetField`, a form that waits for its own reply, and the rule without a page. Phase D is built, attacked by two agents and repaired (2026-12-26). It changed decisions 17, 22, 25 and 32, and added decisions 37 to 39. Its open criteria are the count against M4a, handcar's editor test and `/simplify`. Phase B and Phase E are built, and they are joined on one branch (2026-12-26). One rule decides about each field, also in a row. Two agents attacked the joined code, and their findings are repaired (2026-12-26). It changed decisions 11, 12, 17, 24 and 34. A second attack with 19 findings is repaired too, except two that wait for the owner (2026-12-27). It changed decisions 3, 11, 12, 17, 24 and 34, and added decision 40. A third and a fourth attack are repaired too (2026-12-27). The fourth had 9 findings, and it changed decisions 11, 12, 17, 34 and 41. Next: Phase F.
 
 | Phase | What | Repos | Lines | Waits for | Status |
 |---|---|---|---|---|---|
@@ -68,6 +68,7 @@ The trial patches are in the owner's cache folder `livetemplate-m4b`, outside th
     - The open state of `<details>`, dialogs and popovers never goes to the server, so it is not an edit. If the server changes it, the server wins
       - A `<details>` that the user opened, and that is closed in the template, closes after an action or a link inside it that changed the page. Not after an error, an automatic save, a push, or an action in its `<summary>`
         - because: with the released client, a menu made with `<details>` closes at each update. Apps have such menus, and a menu that covers the page after a choice looks broken
+        - If the page stays the same, the element stays open, as with the released client
         - alternative: only `ctx.ResetField` closes it | because: each such app would need a change
     - A write in the field with the focus keeps the caret and the marked text, also before the first letter of the user. The browser gives no caret for a number and an email field. There, a value waits until the user leaves the field, but not the answer to an action of the user
       - A number field shows `1.`, and its value is `1`. Spaces in an email or a URL are the same. So the client never writes the value of such a field back after the first letter
@@ -106,7 +107,10 @@ The trial patches are in the owner's cache folder `livetemplate-m4b`, outside th
     - The server accepted a text if the last save that it accepted has this text. So the text counts as accepted if the user sends it two times and only the second save is refused
     - An automatic save without an error is no proof, because `Change()` can check a field and not store it. Its text counts as accepted only if the page shows exactly this text, or if the answer to it brought a value that nobody had before. Otherwise the save counts as possibly stored
       - because: a field for a number stores "12" and leaves "12,50" out. An earlier stored save says nothing about the next one. If the client counted it, the page went back to "12", and Save stored it
-      - An accepted automatic save still leaves the text in the hands of the user. If the server then has a value from before again, the app had the text only in its state, and the text stays
+      - An accepted automatic save still leaves the text in the hands of the user. If the server then has the value from before the edit again, the app had the text only in its state, and the text stays
+        - The protection ends when the page gets a different value while the user is not in the field. If the value from before comes after that, somebody set it. It shows as soon as the user is not in the field
+        - After an update, the released client gave the focus back to the last field. So a field that the user left counts as "in the field" after an update, up to the next key or click
+        - alternative: keep each value that the server had in between, as built first | because: an undo, a "-" button or a new record did not show
       - because: in Chrome, the push of a different person then replaced a text in the field with the focus, and the released client keeps it
       - The client asks with `reads` in each message that has fields. Core then answers with `read`, the names of the fields whose value the app read, also if there is none. For such a field, a later change of a different person shows, but only when the user is not in the field and no save of it is open
         - because: an app that corrects a text to the value from before sends nothing back. The field then never showed a change of a different person again
@@ -147,6 +151,10 @@ The trial patches are in the owner's cache folder `livetemplate-m4b`, outside th
     - After the user's own click on a button that sends a form, the text field or select of this form gets the focus back that had it last. It does so one time, with the answer, also if the app refuses the action. **Owner, question 10.**
       - because: in a chat, the user goes on typing. The released client does the same, but it also does it after a push
       - Only if the user is still on this button. A click on a different place, or the focus on a different element, ends it. So does a lost connection
+      - Not if nothing changed on the page between the click and the answer. The focus then stays on the button
+        - because: the page jumped from a button at the end of a long form to its first field
+      - If the field is gone, a new element with `autofocus` gets the focus, for example in the next step of a form. It can be outside the form or in a dialog
+        - because: the released client put the focus there. Otherwise the next letters of the user are lost
       - Not after a button that sends no form (`type="button"` or outside a form), and not if the last field is in a different form. The released client moves the focus there too, and question 9 decided against it
     - An element that is locked or hidden for some time gets the focus back when it opens, if the user went nowhere else. This is for `disabled` of the server, a locked `<fieldset>`, `lvt-form:disable-with` and `hidden`. One place decides it (`dom/focus.ts`)
     - `disabled`, `readonly`, `hidden` and `inert` of the server wait until the first update after the user left the text field or the select. Otherwise the letters that the user types in this moment go away
@@ -227,10 +235,14 @@ The trial patches are in the owner's cache folder `livetemplate-m4b`, outside th
     - Its helpers go too: `changeRows`, `planMorph`, the placeholders in `UpdateResult`, and `html`, `rowIds` and `noteRowIds` in `state/tree-renderer.ts`. The rules `z4` to `z6` are gone
     - After the first tree, when the browser has time, the client notes which element is which row (`state/note-rows.ts`). So it finds the rows of a list without a key too. It only reads the page, and it does nothing if a script changed the page before
 41. If a message changes only texts, and the client knows their text nodes, it writes them directly (`state/direct-text.ts`). It learns the text node of a slot from an update that compared the page and wrote only texts.
+    - It learns only if no script changed the page since the update before, and if each text that changed has one write. A text in an element with `lvt-ignore` has none
+    - because: with one write for two equal texts, both slots got the same text node, and one of the two texts stayed old
+    - If texts change from the same text to the same text, nobody knows which node is which. The client then writes them directly only if all of them get the same text again
+    - alternative: Patch gives the slot of each write | because: it compares the page and not the tree, so it does not know the slot
     - because: a new text on a small page took 0.28 ms, and 0.18 ms with the released client. Now it takes 0.09 ms
     - It compares the page as before if a script changed anything since the last update, if a field waits for a write, if an update was refused or stopped, or if the page has an `lvt-guard`. The `MutationObserver` of decision 31 says what scripts changed
     - Not for a text with HTML or an entity, for an empty text, or for one in a `<select>`, `<textarea>`, `<pre>` or `<title>`. The parser can make something else of them
-    - Each update that changes more than texts makes the client forget all text nodes
+    - Each update that changes more than texts makes the client forget all text nodes. So does each change of a script
 33. The list of the server wins over rows that a page script added, except in an element that refuses the update with `lvt-guard` or that has `lvt-ignore` on its parent. **Owner, question 6.**
     - alternative: keep such rows | because: Patch must then find and protect them, and only handcar's editor adds rows. It already uses `lvt-guard`
 34. An update puts back what a page script changed on the page: children, texts and attributes. One case is different. A row stays as the script left it if its list is directly in the template of the page, its rows are known by their `data-key`, no list is in them and no text between them, no `lvt-guard` is around it, and this update itself says which of its rows changed. The client keeps the note, so an update of something else puts the row back.
@@ -242,6 +254,9 @@ The trial patches are in the owner's cache folder `livetemplate-m4b`, outside th
     - What the user typed in an element with `contenteditable` counts as a change of a script as soon as the user left the element
     - An observer notes the changed elements, so an update reads only these rows. While nothing updates the page, it lets go of elements that are not in the page any more
     - A custom element without content in the template keeps what it drew. The new HTML is read in a document in which no element runs, so the client cannot know what it draws. It drew the content itself if it was empty before a script filled it. A content that came from the template goes when the template has none any more
+      - The client keeps this knowledge over a lost connection, and over a `connect()` of the app
+      - Before the first tree, nobody saw who made the content. If the template has a slot in the element, the content is from the template. So is the content of an element with a shadow, or without a definition
+      - If the element is empty in the template itself or in each row, it drew the content. In a part such as `{{if}}`, nobody can know it. The client then keeps a content with elements in it, and takes a plain text away, as the released client does
     - If an update changes the sequence of elements, the scroll positions stay. Otherwise the browser follows one of the moved rows
 40. A page can replace `updateDOM`, also with an async function, with one that gives nothing back, or with one that never calls the client. The client does not read its result. It pairs the cause of an update with the tree, or with the call that runs.
     - because: a page that only measured the time of an update broke its forms
@@ -428,6 +443,7 @@ The trial was slower than the client before Phase D in the operations of this ta
 - [x] A small page, such as the counter, is at most 5% slower than with the client before Phase D. It takes 0.78 of the time, median of 10, in turns.
 - [x] The 19 breaks of the second attack: each repaired one has a test that fails without the repair. Tests: `script-changes.test.ts`, `replaced-update-dom.test.ts`, `focus.test.ts`, `guard.test.ts`, `user-edits.test.ts` and `user-state.test.ts` in the client, `TestReadFields`, `TestActionNumber` and `TestResetField` in core. A row that a script changed: `goes back when something else on the page changes`, and `stays, as a translated text does, while only other rows of its list come, go or change`.
 - [x] The breaks of the third attack: each repaired one has a test that fails without the repair. The client has them in `user-edits.test.ts`, `user-state.test.ts`, `map-caret.test.ts`, `open-state.test.ts`, `rows-in-the-page.test.ts` and `script-changes.test.ts`. The tests in Chrome are `TestUserEditsWithKeys`, `TestOpenState` and `TestPageScripts` in lvt.
+- [x] The 9 breaks of the fourth attack: each has a test that fails without the repair. The client has them in `user-edits.test.ts`, `focus.test.ts`, `open-state.test.ts`, `direct-text.test.ts` and `script-changes.test.ts`. The tests in Chrome are `TestUserEditsWithKeys`, `TestOpenState` and `TestPageScripts` in lvt.
 - [x] A change in a list of 1,000 rows without a key is not slower than with the released client, script time in Chrome, in turns, median of 7. One row: 11 ms and not 29 ms. A new row at the top: 5 ms and not 82 ms. A sort: 24 ms and not 74 ms. A blank line of 500 equal ones gets a text: 27 ms and not 35 ms.
 - [x] A new text on a small page and the update after a drag are not slower than with the released client. Script time in Chrome, in turns, medians of 21, 9 and 3. The counter: 0.09 ms and not 0.18 ms. After a drag: 5.0 ms and not 6.7 ms with 1,000 rows, and 15 ms and not 40 ms with 10,000 rows. Tests that nothing of a script or a user is lost: `direct-text.test.ts`, with 6,000 random updates, and `after a script moved rows` in `rows-in-the-page.test.ts`.
 - [x] The four files of the row path are gone, and no source file has their names. The check is `git grep` for the names, without the changelog.
@@ -521,6 +537,8 @@ The trial was slower than the client before Phase D in the operations of this ta
 - The user composes a word, and a push with `ctx.ResetField` arrives. At the end of the composition, the full word goes, also the letters from after the push.
 - After the client writes in a field, undo does not bring the text back.
 - An app changes its state in an action that it refuses with an error. The user goes back to the first choice of a select, and the app refuses this too. The field then shows the choice before, and the next save has it. The released client keeps the last choice.
+- The user types in a field, `Change()` saves it, and nothing else comes. If a button then sets the field back to the value from before the first letter, the text of the user stays, as with the released client. An example is an amount of 1: the user types 2 and clicks on "-". The client cannot know it from an app that kept the text only in its state. The app needs `ctx.ResetField`, or a `data-key` on a form that shows a different record.
+- A custom element draws a plain text itself before the client starts, and it is in an `{{if}}`. The first tree takes this text away, as with the released client.
 - The user changes a field after the new socket opens and before its first tree. No save starts then, and the change goes out with the next input or submit.
 
 ## Contract
@@ -529,14 +547,14 @@ The message of an action: `{"action":"save","data":{…},"n":7}`. The updates th
 
 The page keeps the value of the server in the attribute: `value`, `checked`, `selected`, or the text of a `<textarea>`. Each update writes the attributes at once, also in the field with the focus. There are two exceptions. For a date or a time that the user is in, and a number that is typed only in part, the client keeps `value`, `min`, `max` and `step` back in the record. For a text field with the focus, it keeps `disabled` and `readonly` back. "Changed" compares with the attribute, or with the value in the record if there is one. It does not compare with the tree. The table decides only what the field shows. If a new attribute changes the choice of the user, the client puts the choice back.
 
-The record of an edit has the value of the server from before the first edit, the text of the last save that the server accepted, and the value that the client kept back. It also has the values that the server had since the last save that the user asked for, at most 8. If the field is equal to the value of the server, and no save of it was open when the update arrived, the edit protects nothing. The record stays for a new connection. It goes when the client writes a value that is different from the text of the user (decision 13 has one exception).
+The record of an edit has the value of the server from before the first edit, the text of the last save that the server accepted, and the value that the client kept back. It also has the value that the server had after the last save that the user asked for, and whether the page went on from this value while the user was not in the field. If the field is equal to the value of the server, and no save of it was open when the update arrived, the edit protects nothing. The record stays for a new connection. It goes when the client writes a value that is different from the text of the user (decision 13 has one exception).
 
 "Accepted" means that a click or a submit with this text ended without an error and the app read the field, or that decision 12 has a proof for an automatic save.
 
 Three values say who has the last word: the value of the server from before the edit, the text of the user, and the value that the server sends now.
 
 - The server sends the text of the user: it has the text.
-- The server sends a value that it had before: nobody wrote something new, so the text of the user stays. This is so after automatic saves, up to the next save that the user asks for.
+- The server sends the value from before the edit: nobody wrote something new, so the text of the user stays. This is so after automatic saves, up to the next save that the user asks for, and until the page had a different value while the user was not in the field.
 - The server sends a third value: somebody else or the app made it. The table says when the user sees it.
 
 The app of `Change()` can store the text, keep it only in the state, or leave it out. The rule is the same for all three. This table says what a text field or a select shows. "Before" is the value from before the edit, and "third" is a value that nobody had yet.
@@ -545,8 +563,9 @@ The app of `Change()` can store the text, keep it only in the state, or leave it
 |---|---|---|---|
 | typed, an automatic save has an answer, and the user is in the field | before, or third | the text | the text |
 | the same, then the user left the field | before | the text | the text |
+| the same, then an update came, and then the user clicked somewhere | before, for example an undo | the new value | the new value |
 | the same, then the user left the field | third | the third value | the third value. If the app left the text out: the text, until the app read it or a save stores it |
-| typed, and was in a different text field when the answer came | before, or third | the new value | the new value |
+| typed, and was in a different text field when an answer with this text came | before, or third | the new value | the new value |
 | typed, and sent nothing | before, or third | the text in the field, the new value outside | the text (question 1) |
 | pressed Save, and the app read the field | before, or third | the text in the field, the new value outside | the new value |
 | pressed a second button of the form, and the app did not read the field | before, or third | the text in the field | as before the button |
@@ -569,8 +588,8 @@ If the update names the field in `reset`, decision 15 decides, before the table.
 | 3 | The reply ended a save of the field, the server accepted the text of the field, no save of the field is open, the update has no newer value, and the client kept a value back | writes the value that it kept back |
 | 4 | The value did not change | writes nothing |
 | 5 | Changed, and there is no edit | writes it |
-| 5a | Changed to a value that the server had before, after an automatic save whose text it had. The answer to this save came before the user went to a different text field or select | keeps the edit. The text counts as read, and not as accepted |
-| 6 | Changed by the answer to the action that sent the edit, or to an action that started after the edit. The answer to a button for something else counts only if the value is new | writes it. If the action is an automatic save and the field has the focus, it keeps the value back. An automatic save is not a later action for a different field |
+| 5a | Changed to the value from before the edit, after an automatic save whose text the server had. The page had no other value while the user was not in the field | keeps the edit. The text counts as read, and not as accepted |
+| 6 | Changed by the answer to the action that sent the edit, or to an action that started after the edit. The answer to a button for something else does not count in the case of row 5a | writes it. If the action is an automatic save and the field has the focus, it keeps the value back. An automatic save is not a later action for a different field |
 | 7 | Changed, and the edit is not sent, or its save is open, refused or lost. An automatic save that the app read is no such case when the user is not in the field | keeps the edit, and keeps the value back |
 | 8 | Changed, and the server accepted the text of the field in a save that the user asked for. Or the app read it in an automatic save, and the user is not in the field | writes it |
 
