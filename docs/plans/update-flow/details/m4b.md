@@ -151,7 +151,7 @@ The trial patches are in the owner's cache folder `livetemplate-m4b`, outside th
 
 22. Our own code compares the page with the new HTML, in place of the library `morphdom`. The row path stays in this phase, and its `morphByKey` calls the new code. So `morphdom` goes in this phase.
     - alternative: keep `morphdom` | because: it reads each element, also in rows that did not change, and it pairs elements only by position or key. The trial has 560 lines for this
-    - The bundle gets larger, and not 12 kB smaller as the first plan said: 58.0 kB compressed, and 46.3 kB before this phase. After Phase E it is 56.6 kB, and 62.7 kB with the rule for what the user owns. The code that finds the places in the HTML and the partner of each element is larger than `morphdom` and the row path were
+    - The bundle gets larger, and not 12 kB smaller as the first plan said: 58.0 kB compressed, and 46.3 kB before this phase. After Phase E it is 56.6 kB, and 62.7 kB with the rule for what the user owns. The repairs after the last review add 0.8 kB. The code that finds the places in the HTML and the partner of each element is larger than `morphdom` and the row path were
     - alternative: one phase together with E | because: the two together are 1,250 new and 2,180 old lines, which is hard to review. With only this part, 1,629 of 1,630 tests of the client pass
     - Rule `z8` stays with a new meaning: the client compares the full page a second time. It does this if the browser dropped a mark or a row, or if an error stopped the first change. Phase E changes its text in `stages.json`
     - Rule `z6` also covers a new case: the elements beside the rows can be other ones. The client then compares the full page after it changed the rows
@@ -195,6 +195,7 @@ The trial patches are in the owner's cache folder `livetemplate-m4b`, outside th
     - alternative: keep such rows | because: Patch must then find and protect them, and only handcar's editor adds rows. It already uses `lvt-guard`
 34. A change that a page script made in a row stays until the server changes this row. This is also so if the script made it in the middle of the update that made the element a row. A row with a list in it is the exception: if a script added, moved or removed something in the row, the next update compares it.
     - because: on a board, a script moved a card to a different list, and the lists stayed wrong until the server changed them. The released client repairs them at the next update
+    - alternative: compare each row that a script changed | because: in a trial, a new row in a list brought back the old text of a translated row. The released client keeps it
     - alternative: put it back at each update | because: a change beside many rows is fast only if nobody reads these rows. Today it already stays when a different row changes
 
 **The sequence of updates, and errors (Phase D)**
