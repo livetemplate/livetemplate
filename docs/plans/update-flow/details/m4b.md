@@ -589,7 +589,7 @@ If the update names the field in `reset`, decision 15 decides, before the table.
 | 4 | The value did not change | writes nothing |
 | 5 | Changed, and there is no edit | writes it |
 | 5a | Changed to the value from before the edit, after an automatic save whose text the server had. The page had no other value while the user was not in the field | keeps the edit. The text counts as read, and not as accepted |
-| 6 | Changed by the answer to the action that sent the edit, or to an action that started after the edit. The answer to a button for something else does not count in the case of row 5a | writes it. If the action is an automatic save and the field has the focus, it keeps the value back. An automatic save is not a later action for a different field |
+| 6 | Changed by the answer to the action that sent the edit, or to an action that started after the edit. The answer to a button for something else does not count in the case of row 5a | writes it. If the action is an automatic save and the field has the focus, it keeps the value back. An automatic save is not a later action for a different field. The answer to a refused automatic save counts in row 7, because over HTTP it can bring an older text of the user |
 | 7 | Changed, and the edit is not sent, or its save is open, refused or lost. An automatic save that the app read is no such case when the user is not in the field | keeps the edit, and keeps the value back |
 | 8 | Changed, and the server accepted the text of the field in a save that the user asked for. Or the app read it in an automatic save, and the user is not in the field | writes it |
 
