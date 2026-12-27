@@ -57,21 +57,21 @@ func (c readController) Change(s readState, ctx *Context) (readState, error) {
 	return s, nil
 }
 
-// The answer to an automatic save says which fields the app read. Then the client knows that
-// an app corrected the text to the value from before, and did not only leave it out.
+// The reply says which fields the app read, also if it read none. Then the client knows that an app
+// corrected the text to the value from before, and that a button of the form did not leave the text out.
 func TestReadFields(t *testing.T) {
 	const page = `<input name="title" value="{{.Title}}"><input name="note" value="{{.Note}}">`
 	for _, test := range []struct{ way, message, want string }{
-		{"GetString", `{"action":"change","data":{"title":"a "},"n":7,"auto":true}`, `["title"]`},
+		{"GetString", `{"action":"change","data":{"title":"a "},"n":7,"reads":true}`, `["title"]`},
 		{"GetString", `{"action":"change","data":{"title":"a "},"n":7}`, ``}, // a released client
-		{"other name", `{"action":"change","data":{"title":"a"},"n":7,"auto":true}`, ``},
-		{"Has", `{"action":"change","data":{"title":"a"},"n":7,"auto":true}`, ``},
-		{"two times", `{"action":"change","data":{"title":"a"},"n":7,"auto":true}`, `["title"]`},
-		{"Bind", `{"action":"change","data":{"title":"a","note":"b"},"n":7,"auto":true}`, `["title"]`},
-		{"Bind without the field", `{"action":"change","data":{"title":"a"},"n":7,"auto":true}`, ``},
-		{"Bind of a map", `{"action":"change","data":{"title":"a","note":"b"},"n":7,"auto":true}`, `["note","title"]`},
-		{"in work that goes on", `{"action":"change","data":{"title":"a"},"n":7,"auto":true}`, ``},
-		{"error", `{"action":"change","data":{"title":"a"},"n":7,"auto":true}`, `["title"]`},
+		{"other name", `{"action":"change","data":{"title":"a"},"n":7,"reads":true}`, `[]`},
+		{"Has", `{"action":"change","data":{"title":"a"},"n":7,"reads":true}`, `[]`},
+		{"two times", `{"action":"change","data":{"title":"a"},"n":7,"reads":true}`, `["title"]`},
+		{"Bind", `{"action":"change","data":{"title":"a","note":"b"},"n":7,"reads":true}`, `["title"]`},
+		{"Bind without the field", `{"action":"change","data":{"title":"a"},"n":7,"reads":true}`, `[]`},
+		{"Bind of a map", `{"action":"change","data":{"title":"a","note":"b"},"n":7,"reads":true}`, `["note","title"]`},
+		{"in work that goes on", `{"action":"change","data":{"title":"a"},"n":7,"reads":true}`, `[]`},
+		{"error", `{"action":"change","data":{"title":"a"},"n":7,"reads":true}`, `["title"]`},
 	} {
 		read := func(message []byte) string {
 			var update struct{ Read json.RawMessage }

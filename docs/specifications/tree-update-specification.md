@@ -215,14 +215,14 @@ An app can tell the client that a field must show the value of the server again,
 { "tree": {}, "meta": { "success": true, "errors": {}, "action": "clear" }, "answers": 7, "reset": ["note"] }
 ```
 
-The client can say that the user did not ask for an action, for example for a save during the typing. The message then has `"auto"`. The reply has the names of the fields whose value the app read, in `"read"`, after `"reset"` and before `"number"`:
+The client can ask which fields the app reads. The message then has `"reads"`. The reply has the names of the fields whose value the app read, in `"read"`, after `"reset"` and before `"number"`:
 
 ```json
-{ "action": "change", "data": { "title": "Milk " }, "n": 8, "auto": true }
+{ "action": "change", "data": { "title": "Milk " }, "n": 8, "reads": true }
 { "tree": {}, "meta": { "success": true, "errors": {}, "action": "change" }, "answers": 8, "read": ["title"] }
 ```
 
-So the client can tell an app that corrected the text to the value from before from an app that does not use the field.
+So the client can tell an app that corrected the text to the value from before from an app that does not use the field. An empty list says that the app read no field.
 
 | Message | `"tree"` | `"meta"` | `"answers"` | `"reset"` |
 |---|---|---|---|---|
@@ -247,7 +247,7 @@ Rules:
 10. In an update with `"answers"`, a change that the user made after this action stays. In an update without it, the receiver removes the change. A response to an HTTP request counts as an update with `"answers"`.
 11. A server MUST NOT send an empty `"reset"`. A reply with errors can have names. The response to an HTTP action can have a full tree and names, and it is not a first tree.
 
-12. Only the reply to a message with `"auto"` has `"read"`, also over HTTP. A server MUST NOT send an empty `"read"`. A check of the form, such as `ctx.ValidateForm`, does not count as reading, and `ctx.Has` does not either. A receiver that does not know `"read"` ignores it.
+12. Only the reply to a message with `"reads"` has `"read"`, also over HTTP. It can be an empty list. A check of the form, such as `ctx.ValidateForm`, does not count as reading, and `ctx.Has` does not either. A receiver that does not know `"read"` ignores it.
 
 ### 2.8 Number of the Message Format
 

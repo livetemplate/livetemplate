@@ -21,7 +21,7 @@ type Cause struct {
 	Reply   *ResponseMetadata // nil for an update that is no reply
 	Answers uint64            // the number of the action, or 0
 	Reset   []string          // the fields of [UpdateResponse.Reset]
-	Read    []string          // the fields of [UpdateResponse.Read]
+	Read    []string          // the fields of [UpdateResponse.Read], nil if the client did not ask
 }
 
 // UpdateResponse is the form of a message to the client. [Encode] writes its
@@ -47,9 +47,9 @@ type UpdateResponse struct {
 	// again, also if it did not change.
 	Reset []string `json:"reset,omitempty"`
 	// Read has the names of the fields whose value the app read in the action. Only
-	// the reply to a message with Auto has it. Without it, the client cannot know if
-	// an app corrected the text to the value from before, or if it does not use the
-	// field at all.
+	// the reply to a message with Reads has it, also if the app read none. Without it,
+	// the client cannot know if an app corrected the text to the value from before, or
+	// if it does not use the field at all.
 	Read []string `json:"read,omitempty"`
 	// Number is the number of the update, only with WithInspect. The client
 	// sends it back with what it did.

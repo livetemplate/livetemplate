@@ -183,6 +183,9 @@ func (r *readFields) take() []string {
 	defer r.mu.Unlock()
 	names := r.names
 	r.names = nil
+	if names == nil {
+		return []string{} // an answer too: the app read no field
+	}
 	return names
 }
 

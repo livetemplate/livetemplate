@@ -764,7 +764,13 @@ A field shows the new value of the server in these cases:
 - The user started an action after the change, and its answer changes the value. Examples are a submit whose text the app cleans, and a button that loads a template. For an automatic save (`Change()` or `lvt-on:input`), the field shows the new value when the user leaves it.
 - The app calls [`ctx.ResetField`](controller-pattern.md#clearing-what-the-user-typed).
 
-An automatic save without an error is not enough for the second case, because `Change()` can check a field and not store it. The client then waits until the page shows the text of the user. If `Change()` read the field, a later change of a different person also shows, as soon as the user is not in the field.
+An automatic save is not enough for the second case while the user is in the field. `Change()` can check a text and not store it, or keep it only in the state. So the client compares three values:
+
+- The server sends the value from before the edit again, for example because the app loaded the record again. Nobody wrote something new, so the text of the user stays.
+- The server sends the text of the user. Nothing changes.
+- The server sends a different value. If `Change()` read the field, the user sees it at the first update after they left the field.
+
+A second button of a form, such as "Add tag", also sends the other fields. If its action does not read a field, the text in this field counts as not saved.
 
 The other attributes of the field, such as `class`, change at once. Two rules apply to a text field or a select while the user is in it:
 

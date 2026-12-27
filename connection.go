@@ -749,7 +749,7 @@ func (s *socket) act(msg message, data []byte) bool {
 
 	actionCtx, own := s.actionContext(msg)
 	var reads *readFields
-	if msg.Auto {
+	if msg.Reads {
 		reads = actionCtx.data.noteReads()
 	}
 

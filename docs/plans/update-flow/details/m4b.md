@@ -98,14 +98,17 @@ The trial patches are in the owner's cache folder `livetemplate-m4b`, outside th
       - The answer to a click or a submit writes at once, and `ctx.ResetField` too
 12. If the client skips a value of the server because of an edit, it keeps this value back. It writes the value at the reply that ends a save, if the server accepted the current text and no save of it is open. If the text of the field is not the accepted one, the value waits for the reply to the next save.
     - The server accepted a text if the last save that it accepted has this text. So the text counts as accepted if the user sends it two times and only the second save is refused
-    - An automatic save without an error is no proof, because `Change()` can check a field and not store it. Its text counts as accepted only if the page shows exactly this text, or if the answer to it brought a different value for the field. Otherwise the save counts as possibly stored
+    - An automatic save without an error is no proof, because `Change()` can check a field and not store it. Its text counts as accepted only if the page shows exactly this text, or if the answer to it brought a value that nobody had before. Otherwise the save counts as possibly stored
+      - because: a field for a number stores "12" and leaves "12,50" out. An earlier stored save says nothing about the next one. If the client counted it, the page went back to "12", and Save stored it
+      - An accepted automatic save still leaves the text in the hands of the user. If the server then has a value from before again, the app had the text only in its state, and the text stays
       - because: in Chrome, the push of a different person then replaced a text in the field with the focus, and the released client keeps it
-      - The client marks the message of an automatic action with `auto`. Core then answers with `read`, the names of the fields whose value the app read. For such a field, a later change of a different person shows, but only when the user is not in the field and no save of it is open
+      - The client asks with `reads` in each message that has fields. Core then answers with `read`, the names of the fields whose value the app read, also if there is none. For such a field, a later change of a different person shows, but only when the user is not in the field and no save of it is open
         - because: an app that corrects a text to the value from before sends nothing back. The field then never showed a change of a different person again
         - alternative: count each answer without an error | because: an app can have `Change()` for one field only. Then a text of a different field goes away
         - A value counts as one of a different person only if the user did not send it. Otherwise an app that stores a field only at the submit gets the text of an earlier submit back in the field
         - The text also stays if a later save was refused or got lost with the connection, or if the app then read a different text. Then nobody knows what the server has
         - An older core sends no `read`. The text then stays until a submit or `ctx.ResetField`
+      - A submit whose action did not read the field is no save of it, for example a second button of the form
       - The client keeps at most 8 saves without a proof, because each one has the full text of the field
     - A lost action writes nothing. A lost save with a different text, after the last accepted one, counts as possibly stored. Then the text of the user counts as not accepted
     - The first tree keeps a value back only if it is not the value from before the first edit. Such a value came from a push or from a different person
@@ -493,9 +496,36 @@ The message of an action: `{"action":"save","data":{…},"n":7}`. The updates th
 
 The page keeps the value of the server in the attribute: `value`, `checked`, `selected`, or the text of a `<textarea>`. Each update writes the attributes at once, also in the field with the focus. There are two exceptions. For a date or a time that the user is in, and a number that is typed only in part, the client keeps `value`, `min`, `max` and `step` back in the record. For a text field with the focus, it keeps `disabled` and `readonly` back. "Changed" compares with the attribute, or with the value in the record if there is one. It does not compare with the tree. The table decides only what the field shows. If a new attribute changes the choice of the user, the client puts the choice back.
 
-The record of an edit has three values: the value of the server from before the first edit, the text of the last save that the server accepted, and the value that the client kept back. If the field is equal to the value of the server, and no save of it was open when the update arrived, the edit protects nothing. The record stays for a new connection. It goes when the client writes a value that is different from the text of the user (decision 13 has one exception).
+The record of an edit has the value of the server from before the first edit, the text of the last save that the server accepted, and the value that the client kept back. It also has the values that the server had since the last save that the user asked for, at most 8. If the field is equal to the value of the server, and no save of it was open when the update arrived, the edit protects nothing. The record stays for a new connection. It goes when the client writes a value that is different from the text of the user (decision 13 has one exception).
 
-"Accepted" means that a click or a submit with this text ended without an error, or that decision 12 has a proof for an automatic save.
+"Accepted" means that a click or a submit with this text ended without an error and the app read the field, or that decision 12 has a proof for an automatic save.
+
+Three values say who has the last word: the value of the server from before the edit, the text of the user, and the value that the server sends now.
+
+- The server sends the text of the user: it has the text.
+- The server sends a value that it had before: nobody wrote something new, so the text of the user stays. This is so after automatic saves, up to the next save that the user asks for.
+- The server sends a third value: somebody else or the app made it. The table says when the user sees it.
+
+The app of `Change()` can store the text, keep it only in the state, or leave it out. The rule is the same for all three. This table says what a text field or a select shows. "Before" is the value from before the edit, and "third" is a value that nobody had yet.
+
+| The user | The server sends | Released client | This client |
+|---|---|---|---|
+| typed, an automatic save has an answer, and the user is in the field | before, or third | the text | the text |
+| the same, then the user left the field | before | the text | the text |
+| the same, then the user left the field | third | the third value | the third value. If the app left the text out: the text, until the app read it or a save stores it |
+| typed, and was in a different text field when the answer came | before, or third | the new value | the new value |
+| typed, and sent nothing | before, or third | the text in the field, the new value outside | the text (question 1) |
+| pressed Save, and the app read the field | before, or third | the text in the field, the new value outside | the new value |
+| pressed a second button of the form, and the app did not read the field | before, or third | the text in the field | as before the button |
+| pressed Save, and got an error | before, or third | the text in the field, the new value outside | the text |
+| clicked on a button for something else | before | the text | the text, but the value for a checkbox or a radio button |
+| clicked on a button for something else | third | the new value | the new value |
+| the action called `ctx.ResetField` | each value | no such call | the new value |
+| gets a new connection, in the field | before, or third | the text | the text. After a Save, the third value |
+| gets a new connection, not in the field | before | the new value | the text (question 3) |
+| gets a new connection, not in the field | third | the new value | the new value, if the server had the text or the app read it |
+
+Over HTTP, all lines are the same. A checkbox and a radio group have no protection of the field with the focus, as in the released client.
 
 If the update names the field in `reset`, decision 15 decides, before the table. Otherwise the first row that fits decides:
 
@@ -506,9 +536,10 @@ If the update names the field in `reset`, decision 15 decides, before the table.
 | 3 | The reply ended a save of the field, the server accepted the text of the field, no save of the field is open, the update has no newer value, and the client kept a value back | writes the value that it kept back |
 | 4 | The value did not change | writes nothing |
 | 5 | Changed, and there is no edit | writes it |
-| 6 | Changed by the answer to the action that sent the edit, or to an action that started after the edit | writes it. If the action is an automatic save and the field has the focus, it keeps the value back. An automatic save is not a later action for a different field |
+| 5a | Changed to a value that the server had before, after an automatic save whose text it had. The answer to this save came before the user went to a different text field or select | keeps the edit. The text counts as read, and not as accepted |
+| 6 | Changed by the answer to the action that sent the edit, or to an action that started after the edit. The answer to a button for something else counts only if the value is new | writes it. If the action is an automatic save and the field has the focus, it keeps the value back. An automatic save is not a later action for a different field |
 | 7 | Changed, and the edit is not sent, or its save is open, refused or lost. An automatic save that the app read is no such case when the user is not in the field | keeps the edit, and keeps the value back |
-| 8 | Changed, and the server accepted the text of the field, or the app read it in an automatic save and the user is not in the field | writes it |
+| 8 | Changed, and the server accepted the text of the field in a save that the user asked for. Or the app read it in an automatic save, and the user is not in the field | writes it |
 
 These events ask the rule. No other code writes in a field:
 

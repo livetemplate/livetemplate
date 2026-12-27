@@ -1318,7 +1318,7 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 	// Create Context for action dispatch (with HTTP context for SetCookie, Redirect)
 	actionCtx := NewContext(r.Context(), msg.Action, mergedData).withConnectRequest(connectReq)
 	var reads *readFields
-	if msg.Auto {
+	if msg.Reads {
 		reads = actionCtx.data.noteReads()
 	}
 	actionCtx = actionCtx.withSubmitter(msg.Submitter)
