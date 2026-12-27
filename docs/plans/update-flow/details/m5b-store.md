@@ -6,7 +6,7 @@ The owner approved the interface and `ctx.EndSession()` on 2026-12-26. This page
 
 ## State
 
-Done: the design, its trials, the corrections after an attack on it, and steps 1 to 5. The page name has the prefix, the store has one record for each page, v0.39.12 works beside it, and a form with a file needs one read. The SQL example of step 9 is done too. Next: step 6.
+Done: the design, its trials, the corrections after an attack on it, and steps 1 to 5. The page name has the prefix, the store has one record for each page, v0.39.12 works beside it, and a form with a file needs one read. The SQL example of step 9 is done too. Steps 6 and 7 are also done: `ctx.EndSession()`, the message to other servers, and code 4001 in core. Next: step 8.
 
 ## Decisions
 
@@ -86,17 +86,21 @@ Done: the design, its trials, the corrections after an attack on it, and steps 1
 
 ### `ctx.EndSession()`
 
-17. The method writes the mark and deletes the records before it returns. It returns the error of these calls. If the action fails after it, the session is still over.
+17. The method writes the mark and deletes the records before it returns. It returns an error if one of them fails. If the action fails after it, the session is still over.
+    - The error has a text for the user, "The session did not end. Please try again.", and the log has the cause | because: the page shows the text of an error, and the one of a database can have an address
     - alternative: wait until the action ends | because: the action then cannot say that the sign-out failed
     - The two calls go on if the browser leaves, for at most 5 seconds | because: with the context of the request, the mark is there and the records stay (tested)
 18. The page of the action shows the state that the method returned. Core stores only the fields that the method changed. It stops each `Async` and stream that this page started before.
     - alternative: store the whole state | because: `return state, ctx.EndSession()` then stores the old fields again. So a stored field that the method did not change is gone at the next load, and the docs say it
+    - It works without the results: an `Async` that already waits in the queue of the page is dropped, and `.lvt.Pending` is false in the answer
     - The page then counts as one that found no record, and it stores only what changes after the end | because: core otherwise refuses its next click (modelled)
     - `return AccountState{}, ctx.EndSession()` stores the empty values, as `Delete` does today. The docs return the start values of the app
     - After an error, no tab closes, and the page shows the error. Its next save works if the records are still there
-19. The other tabs close after the answer of the action and its `Publish` went out, also if the action failed. The message to the other servers goes out at the same moment, and an error of it is only in the log.
+19. The other tabs close after the answer of the action and its `Publish` went out, also if the action failed or had a panic. The message to the other servers goes out at the same moment, and an error of it is only in the log.
+    - "The other tabs" are all but the one whose WebSocket ran the action. For an action over HTTP, core cannot tell its own tab from the others: a form without JavaScript names no page. So this tab closes too. The browser is on its way to the answer, and the client must not stop that | because: a new load in this second takes the user back to the old page
     - alternative: close at once, here or on the other servers | because: the answer has the new cookie of `SignOut`. A tab that loads before it is still signed in. `SignOut` can come before or after `EndSession`
-20. Core closes with a new code, 4001. The new client then waits one second and loads its address again with GET. In an embed, it only connects again.
+20. Core closes with a new code, 4001. The new client then waits one second and loads its address again with GET. In an embed, it only connects again. An embed is a client with `updateDocumentTitle: false`, which the docs already ask for there. If the browser is on its way to a different page, the client also only connects again.
+    - Core also closes a tab with this code if the store refuses its save because of a mark. Its answer goes out first
     - alternative: code 4000 of `Close` | because: apps use it for other things
     - Clients up to 0.39.8 connect again after up to 20 seconds, or at the next click. They show the fresh state, but a field with the cursor can keep its text
     - Over HTTP, core sends the answer of the action, also if it refuses the save
@@ -106,11 +110,13 @@ Done: the design, its trials, the corrections after an attack on it, and steps 1
       - because: a sign-out in the handler `/account` otherwise leaves the fields of the handler `/` (tested)
       - alternative: all handlers with the default store | because: two different apps in one process can both have a user `alice`
       - alternative: one default store for the process | because: the tests of an app then see each other's fields
+    - Two handlers of one process can have a broadcaster each. So the message has the name of the process that sent it, and this process ignores it | because: it otherwise closes the page of the action (tested)
+    - If the store gives no answer for the mark, the tab closes | because: a new load costs less than old private data on the screen
     - The list of handlers uses weak pointers. Core also removes what each of them has in memory for this session: the last page over HTTP, and messages that wait
     - v0.39.12 ignores the message (tested). Without a broadcaster, a tab there stays open until its next save. The mark refuses this save if the tab knew a record
 22. In `Mount` and `OnConnect`, the method removes the fields and closes no tab.
     - alternative: close them | because: two tabs whose `Mount` calls it then make each other load again without end
-23. After the action ended, for example in a goroutine, the method returns an error. In a unit test without a handler, it returns nil.
+23. After the action ended, for example in a goroutine, the method returns an error. It also does this in `OnUpload` and in the guard of an upload, because the action comes after them and has no answer yet. In a unit test without a handler, it returns nil.
     - alternative: none considered
 
 ### Other users of the store
@@ -204,7 +210,7 @@ Two pages that save in turns are slower, because each save then moves the main p
 - `stored_fields.go`, `stored_save.go`: what a tab knows, and what a refused save does
 - `check_store.go`: `CheckSessionStore`
 - `e2e/store/`, `.github/workflows/store-e2e.yml`: the tests with v0.39.12 and with databases
-- `end_session.go` new?: the method, the list of handlers, the message
+- `end_session.go`: the method, the list of handlers, the message
 - `page_id.go`, `stored_fields.go`: decision 9
 - `mount.go`, `run.go`, `context.go`: the end of an action, the close code, and decision 28
 - `direct_uploads.go`, `health.go`: decisions 24 and 25
@@ -221,7 +227,7 @@ Each step is one commit with its tests.
 4. The tests with v0.39.12 in a real Redis. They are in a module of their own, `e2e/store`, because one program cannot have two versions of core.
 5. Decision 28.
 6. `EndSession` on one server, with several handlers.
-7. The message to other servers, and code 4001 in core.
+7. The message to other servers, and code 4001 in core. Steps 6 and 7 are one commit, because the close of a tab needs its code.
 8. The client loads again at code 4001.
 9. Docs, the SQL example with its cleanup, and the changelog. The release notes start with the sign-out.
 
@@ -247,11 +253,12 @@ These tests are new, except those marked "today".
 - [x] `TestReleased_Update`, `_StepBack` and `_SideBySide` (`e2e/store`): a program with the real v0.39.12 and this core use one real Redis. Both read what the other one wrote, also in a random order
 - [x] `TestCheckSessionStore`: the stores of core pass, and each wrong store of the test fails, except the three that [Contract](#contract) names
 - [x] `TestSQLExample`: the code in the docs and its cleanup pass on SQLite and PostgreSQL
-- [ ] `TestEndSession`: HTTP and WebSocket, with `Publish`, `Async`, an error and a panic, before and after `SignOut`
-- [ ] `TestEndSession_OtherApp`: two default stores with different logins and one user name do not reach each other. The same applies to two apps with one Redis for messages and two stores
-- [ ] `TestEndSession_NextClick`: after the end, the next click on the same page is stored, without an old field
-- [ ] `TestEndSession_BrowserLeaves`: the records are gone, also if the browser leaves during the call
-- [ ] `TestEndSession_OtherHandler`, `_OtherServer`, `_WithoutBroadcaster`, `_SaveOnItsWay`, `_Mount`, `_LateCall`
+- [x] `TestEndSession`: HTTP and WebSocket, with `Publish`, `Async`, an error and a panic, before and after `SignOut`
+- [x] `TestEndSession_OtherApp`: two default stores with different logins and one user name do not reach each other. The same applies to two apps with one Redis for messages and two stores
+- [x] `TestEndSession_NextClick`: after the end, the next click on the same page is stored, without an old field
+- [x] `TestEndSession_BrowserLeaves`: the records are gone, also if the browser leaves during the call
+- [x] `TestEndSession_OtherHandler`, `_OtherServer`, `_WithoutBroadcaster`, `_SaveOnItsWay`, `_Mount`, `_LateCall`
+- [x] `TestEndSession_AnswerFirst`, `_StoreFails`, `_StopsWork`, `_InOnUpload`, `_MessageComesBack`, `_ReservedName`
 - [ ] `TestEndSession_Browser` (chromedp): the second tab loads again and shows no old text. A page from a form post does not send it again. An embed connects again
 - [ ] `TestEndSession_OldClient` (chromedp, client 0.39.8): the second tab shows the fresh state after 20 seconds
 - [x] `TestFileFormCalls`: a form with a small file needs one read and one write, also while other sessions save. `TestClickDuringUpload` (today) passes
@@ -281,6 +288,7 @@ These tests are new, except those marked "today".
 - With a store of an app, a direct `store.Delete` does not find a session whose name has more than 200 bytes or begins with `lvt-`, because core gives it a different name. `ctx.EndSession()` finds it.
 - If a sign-out without `Delete` keeps a stored field, such as a theme, the fields that only a different tab changed stay (decision 29).
 - If an app only clears its own fields at a sign-out and does not call `ctx.EndSession()`, the fields of the other pages stay. Nothing warns the app, so the release notes start with this.
+- After `ctx.EndSession()`, a page without a WebSocket shows its old text until its next click or load. The docs say it.
 - If a call of a store hangs for more than 5 seconds and then answers, its save still runs. If the user changed the same field again in the meantime, the old value goes over the new one. Dropping the late save is worse, because a single click then never reaches the store.
 - If a page and its WebSocket have two different prefixes, core does not accept the page name there. Decision 10 then finds the page.
 - If a proxy changes the path, or two handlers share a store without `StripPrefix`, they need different template names. The docs say it.

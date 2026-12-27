@@ -241,6 +241,8 @@ A full dispatch queue drops a published action, but not a remount. The remount w
 handler.Close(livetemplate.UserTopic(userID), "signed out")
 ```
 
+If a user signs out in an action, use [`ctx.EndSession()`](session.md#the-end-of-a-session) in its place. It also removes the stored fields. Its close code is `livetemplate.WSCloseSessionEnded` (4001), and the client then loads the page again.
+
 The client reconnects, and the new connection runs the `Authenticator` again, so a revoked user comes back signed out. `Close` never goes through a connection's dispatch queue, which drops requests when it is full, so a busy page cannot miss it. It returns an error when the broadcaster cannot reach other instances.
 
 With a broadcaster, each instance subscribes to one Redis channel for each signed-in user it serves, so that a `Close` from another instance reaches them. A `Close` sent while a page is still connecting on another instance can miss it, because Redis does not keep messages for a channel before its subscribe lands. If that subscribe fails, the instance logs an error and its pages for that user miss a `Close` from other instances.

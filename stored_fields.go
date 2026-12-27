@@ -130,6 +130,10 @@ type knownFields struct {
 	// whole says that the method made the state empty, see emptied. The save then writes all
 	// fields, and nothing of a different tab stays.
 	whole bool
+
+	// before says which fields the tab shows from before ctx.EndSession. A save writes such a
+	// field only after it changed. nil if no field is of that time.
+	before []bool
 }
 
 // The seed is new in each process, so a print is never stored or sent.
@@ -144,9 +148,10 @@ func (k *knownFields) know(r *storedRecord, raw map[string]json.RawMessage, fiel
 	copy(prints, k.prints)
 	for i, f := range fields {
 		if take(f) {
-			prints[i] = 0
 			if value, ok := raw[f.jsonName]; ok {
 				prints[i] = fieldPrint(value)
+			} else if k.before == nil || !k.before[i] {
+				prints[i] = 0
 			}
 		}
 	}
@@ -166,6 +171,10 @@ func (k *knownFields) keep(raw map[string]json.RawMessage, fields []persistField
 	for name, value := range raw {
 		i := slices.IndexFunc(fields, func(f persistFieldInfo) bool { return f.jsonName == name })
 		if i >= 0 && k.prints[i] == fieldPrint(value) {
+			if k.before != nil && k.before[i] { // it is also a field of the new record
+				k.before = slices.Clone(k.before)
+				k.before[i] = false
+			}
 			continue
 		}
 		if k.kept == nil {
@@ -238,6 +247,9 @@ func (k *knownFields) meet(now *storedRecord, fields []persistFieldInfo, ended f
 
 // changes says if a save must write more than the time.
 func (k *knownFields) changes(fields *encodedFields) bool {
+	if k.before != nil && k.version == 0 { // a store without a record is right
+		return k.whole || !slices.Equal(k.prints, fields.prints)
+	}
 	return k.origin == 0 || k.loaded && !k.marked || !slices.Equal(k.prints, fields.prints) || k.whole && len(k.kept) > 0
 }
 
@@ -250,10 +262,13 @@ func (k *knownFields) record(fields *encodedFields, now time.Time) storedRecord 
 		r.origin = cmp.Or(k.origin, r.version)
 	}
 	object := fields.all()
-	if len(k.kept) > 0 && !k.whole {
-		raw := maps.Clone(k.kept)
+	if (len(k.kept) > 0 || k.before != nil) && !k.whole {
+		raw := make(map[string]json.RawMessage, len(k.kept)+len(fields.info))
+		maps.Copy(raw, k.kept)
 		for i, f := range fields.info {
-			if _, ok := raw[f.jsonName]; !ok || k.prints[i] != fields.prints[i] {
+			_, leave := raw[f.jsonName] // the store can have a newer one
+			leave = leave || k.before != nil && k.before[i]
+			if !leave || k.prints[i] != fields.prints[i] {
 				raw[f.jsonName] = fields.value(i)
 			}
 		}
@@ -265,6 +280,7 @@ func (k *knownFields) record(fields *encodedFields, now time.Time) storedRecord 
 
 // saved is called after the store took r. alone is false if other saves went with this one.
 func (k *knownFields) saved(r *storedRecord, fields *encodedFields, alone bool) {
+	k.stored(fields)
 	switch {
 	case !alone:
 		k.prints, k.whole = fields.prints, false
@@ -283,6 +299,21 @@ func (k *knownFields) saved(r *storedRecord, fields *encodedFields, alone bool) 
 	k.prints, k.version, k.origin, k.marked = fields.prints, r.version, r.origin, r.loaded
 	k.used, k.whole = time.Unix(r.used, 0), false
 	k.limitKept()
+}
+
+// stored ends the rule of before for each field that a save wrote.
+func (k *knownFields) stored(fields *encodedFields) {
+	if k.before == nil || k.whole {
+		k.before = nil
+		return
+	}
+	k.before = slices.Clone(k.before)
+	for i := range k.before {
+		k.before[i] = k.before[i] && k.prints[i] == fields.prints[i]
+	}
+	if !slices.Contains(k.before, true) {
+		k.before = nil
+	}
 }
 
 // failed is called after a save with an error: nobody knows if the store has the changes. So

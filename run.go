@@ -122,6 +122,7 @@ type turn struct {
 	noMethod bool                     // only the errors of the page can change
 	errs     map[string]string        // what is already wrong before the method, by field
 	tr       *updateTrace
+	end      *sessionEnd // of the method, or nil
 }
 
 func (t *turn) rules() *causeRules { return &causes[t.cause] }
@@ -198,7 +199,11 @@ func (p *livePage) runMethod(t *turn, res *outcome) {
 		p.keep(p.state) // also if Mount fails
 	}
 
+	before := p.state
 	ctx, next, err := p.call(t)
+	t.end.stop()
+	over := t.end.take()
+	p.startOver(before, over)
 	if errors.Is(err, errStreamSuperseded) {
 		res.silent = true
 		return
@@ -208,7 +213,11 @@ func (p *livePage) runMethod(t *turn, res *outcome) {
 	} else {
 		t.tr.result("r6", "The method returned no error.")
 		p.keep(next)
-		ts.persist(t.ctx)
+		if over != 0 { // the other tabs load again
+			p.h.saveFields(t.ctx, p.connState, nil)
+		} else {
+			ts.persist(t.ctx)
+		}
 	}
 	if t.done != nil {
 		from, _ := t.done.From.(*contextShared)
@@ -281,6 +290,11 @@ func (p *livePage) context(t *turn) (*Context, *localSession) {
 	}
 	own := p.session(t)
 	c.session = own
+	where := endsInAction
+	if does.mounts {
+		where = endsInMount
+	}
+	t.end = c.shared.canEnd(p.h, p.groupID, p.conn, where)
 	return c, own
 }
 
@@ -436,9 +450,12 @@ func (p *livePage) message(t *turn, res *outcome) ([]byte, send.Cause, error) {
 // start begins the work that the method asked for. It comes after the update, so that the
 // browser shows "Loading" before the result.
 func (p *livePage) start(t *turn, res *outcome) {
+	if len(res.async) > 0 && p.asyncs == nil {
+		p.asyncs, p.stopAsyncs = context.WithCancel(context.Background())
+	}
 	for _, work := range res.async {
 		p.page.working++
-		spawnAsyncWork(p.conn, work, t.msg.N)
+		spawnAsyncWork(p.asyncs, p.conn, work, t.msg.N)
 	}
 	startStreams(p.connState, p.conn, res.streams)
 }
@@ -447,6 +464,7 @@ func (p *livePage) start(t *turn, res *outcome) {
 // connection must end, because the reply cannot go out. If the browser is gone, it returns
 // true: the clicks that core already has still run, and the reader then ends the loop.
 func (p *livePage) turn(t *turn) bool {
+	defer t.closeTabs()
 	does := t.rules()
 	if !does.reply {
 		t.tr = newTrace(p.h.config.Template, "websocket", "Push")
@@ -457,6 +475,7 @@ func (p *livePage) turn(t *turn) bool {
 
 // show sends the update of a turn and starts the work that the method asked for.
 func (p *livePage) show(t *turn, res *outcome) bool {
+	defer p.loadAgain()
 	does := t.rules()
 	if res.silent {
 		return true

@@ -164,12 +164,17 @@ func (c *AuthController) Login(state AuthState, ctx *livetemplate.Context) (Auth
 }
 
 func (c *AuthController) Logout(state AuthState, ctx *livetemplate.Context) (AuthState, error) {
+    if err := ctx.EndSession(); err != nil { // removes the stored fields, and the other tabs load again
+        return state, err
+    }
     if err := c.auth.SignOut(ctx); err != nil {
         return state, err
     }
-    return state, ctx.Redirect("/", http.StatusSeeOther)
+    return AuthState{}, ctx.Redirect("/", http.StatusSeeOther)
 }
 ```
+
+`SignOut` removes only the cookie. `ctx.EndSession()` removes the `lvt:"persist"` fields of all paths, on all devices of the user, and the other open tabs load again. If a user must stay signed in on other devices, do not call it: with `CookieAuthenticator`, the next person at this browser has a different session, and sees no field of the user. See [The end of a session](session.md#the-end-of-a-session).
 
 A WebSocket message has no HTTP response to carry a cookie, so the forms for these actions post over HTTP. `lvt-form:no-intercept` makes a form do that:
 

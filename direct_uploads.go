@@ -166,7 +166,7 @@ func (h *liveHandler) giveDirect(ctx context.Context, groupID string, files []di
 	store, keys := coreStore{h.config.SessionStore}, make([]string, len(files))
 	for i, f := range files {
 		keys[i] = f.key
-		err := store.change(ctx, f.key, directRecordPage, true, func([]byte) []byte { return f.value })
+		_, err := store.change(ctx, f.key, directRecordPage, true, func([]byte) []byte { return f.value })
 		if err != nil {
 			return fmt.Errorf("the SessionStore did not take an address: %w", err)
 		}
@@ -229,7 +229,7 @@ func (h *liveHandler) limitDirect(ctx context.Context, groupID string, added []s
 // listDirect adds files to the list of a session, and returns the oldest ones that the
 // list has no room for.
 func (h *liveHandler) listDirect(ctx context.Context, groupID string, added []string) (old []string, err error) {
-	err = coreStore{h.config.SessionStore}.change(ctx, directKey(groupID), directListPage, false, func(list []byte) []byte {
+	_, err = coreStore{h.config.SessionStore}.change(ctx, directKey(groupID), directListPage, false, func(list []byte) []byte {
 		list, old = addDirectKeys(list, added)
 		return list
 	})

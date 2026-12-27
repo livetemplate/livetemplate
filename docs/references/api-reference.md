@@ -256,6 +256,7 @@ Primarily useful in tests. In production, Context is created internally and pass
 | `Action` | `() string` | Returns the action name that triggered this context |
 | `UserID` | `() string` | Returns the authenticated user's ID |
 | `Session` | `() Session` | Returns the Session for server-initiated actions |
+| `EndSession` | `() error` | Ends the session of this browser, for a sign-out: removes the `lvt:"persist"` fields of all paths, and the other tabs load again. See [The end of a session](session.md#the-end-of-a-session) |
 | `IsHTTP` | `() bool` | Whether ctx can write the HTTP response: in an HTTP post action, and in Mount on a page load |
 | `Request` | `() *http.Request` | The HTTP request of an action that arrived as an HTTP post, or of a page load in Mount. `nil` in any other Mount and over the WebSocket |
 | `ConnectRequest` | `() *http.Request` | The request that opened the page: the page GET, the HTTP post, or the WebSocket upgrade for Mount on connect, actions, remounts and peer actions on that connection. Read-only, with an empty body and no form values (use `ctx.GetString`); over the WebSocket its cookies are as of connect time |

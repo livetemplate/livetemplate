@@ -66,6 +66,10 @@ const (
 	// application ended the connection on purpose (RFC 6455 reserves
 	// 4000-4999 for applications).
 	WSCloseByServer = 4000
+
+	// WSCloseSessionEnded is the close code for the other tabs of a session after
+	// Context.EndSession. The client then loads the page again.
+	WSCloseSessionEnded = 4001
 )
 
 // WSCloseError represents a WebSocket close message.

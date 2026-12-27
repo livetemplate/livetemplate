@@ -121,15 +121,47 @@ The two built-in stores keep at most 50 paths for each session. If there are mor
 
 The name is no secret, and it gives no access. The library looks only in the session of the request.
 
-**The end of a session.** An action that clears its fields clears them for its own path only. When a user signs out, remove the fields of all paths:
+### The end of a session
+
+An action that clears its fields clears them for its own path only. When a user signs out, call `ctx.EndSession()`:
 
 ```go
 func (c *AccountController) SignOut(_ AccountState, ctx *livetemplate.Context) (AccountState, error) {
-	return AccountState{}, c.Store.Delete(ctx, ctx.GroupID())
+	return AccountState{}, ctx.EndSession()
 }
 ```
 
-The library saves the state after each action. So the action must also return a state without the fields of the user. A different tab that is still open has its own state, and its next action stores the fields of its path again. If a value must end with the session, keep it in the login and not in a stored field.
+It does four things:
+
+- It removes the stored fields of all paths of this session, before it returns.
+- The other open tabs of the session load their page again and start fresh. They close after the answer to this action, so the browser first gets the new cookie. Text that the user typed there, but did not send, is gone.
+- It stops each `Async` and `Stream` that this page started before.
+- If a click in a different tab runs at this moment, the library does not store its fields.
+
+**What the page of the action shows.** It shows the state that the method returns. So return one without the data of the user, or go to a different page with `ctx.Redirect`. The library stores only the fields that the method changed. If you return `AccountState{}`, these fields are empty at the next load. If your app has start values, return them. A field that the method did not change is gone at the next load, also if the page still shows it.
+
+**The login.** `EndSession` does not remove a login cookie. Do this in the same action, before or after it. A cookie needs an action over HTTP, see [Sign in and sign out](authentication.md#sign-in-and-sign-out).
+
+**Who shares a session.** Without a login, a session is one browser. `CookieAuthenticator` puts all devices of a user into one session, so the call ends it on all of them.
+
+**Errors.** If the `SessionStore` fails, the method returns an error, and the session is not over. No tab closes. The user sees "The session did not end. Please try again.", and the log has the cause. If your action fails after a call that worked, the session is still over.
+
+**Where you can call it.** In an action, `Mount` and `OnConnect`. In `Mount` and `OnConnect`, it removes the fields but closes no tab. Else two tabs could make each other load again without end. In `OnUpload`, in the guard of an upload, or after the method ended, it returns an error. In a unit test without a handler, it does nothing.
+
+**Several handlers and servers.**
+
+- Handlers in one process that use one store, or one Redis, end the session together.
+- If you give no store, each handler has its own. The call then reaches each handler of the process with the same login: the cookie of the library, the same `Authenticator`, or a `CookieAuthenticator` with the same cookie name.
+- For the tabs on other servers, you need a shared store and a `PubSubBroadcaster`. Without a broadcaster, such a tab stays open until its next click that stores a field. This click is not stored, and the tab loads again.
+- Set the clock of each server with a time service. If two clocks differ by more than one minute, old fields can come back.
+
+**What it does not do.**
+
+- A page without a WebSocket shows the old text until its next click or load.
+- A tab with an older client connects again after up to 20 seconds, or at its next click. It then shows the fresh state, but a field with the cursor can keep its text.
+- An app inside a different page, with `updateDocumentTitle: false` in the client, connects again and does not load that page.
+
+**Without `EndSession`.** `store.Delete(ctx, ctx.GroupID())` still removes the stored fields of a session. But an open tab stores its fields again at its next action, so do not use it for a sign-out. If you do neither, the next person at the same browser can find old fields on the other paths.
 
 If an action makes all stored fields of its path empty, the library stores all of them. So a field that a different tab changed in the meantime is gone too.
 

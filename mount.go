@@ -207,6 +207,7 @@ type mountConfig struct {
 	State                  State       // Initial state template (cloned per session)
 	Upgrader               WSUpgrader
 	SessionStore           SessionStore
+	ownStore               bool // the app gave no store
 	Authenticator          Authenticator
 	PubSubBroadcaster      pubsub.Broadcaster // Optional: for distributed broadcasting across instances
 	WebSocketDisabled      bool
@@ -269,6 +270,8 @@ type liveHandler struct {
 
 	shared sharedPages
 
+	process *process // with the other handlers, see EndSession
+
 	// see emptied
 	emptyOnce   sync.Once
 	emptyPrints [][]uint64
@@ -295,6 +298,7 @@ type connState struct {
 	flashExpiry  map[flashKey]time.Time   // keys: bare flash key WITHOUT "_flash:" prefix (typed flashKey, see comment above)
 	messagesMu   sync.RWMutex             // Mutex for thread-safe message access
 	groupID      string                   // Session/group ID for this connection
+	over         bool                     // The store refused a save, because the session ended.
 	uploadDir    string                   // Folder for the uploads of this connection, if UploadConfig.Dir is empty
 	connectKind  ConnectKind              // How the WebSocket connected (new connect or reconnect); zero on HTTP requests. A navigate re-mount reports it.
 	pageName     string                   // The pageID of the page. The tabs with the same one follow each other.
@@ -304,6 +308,8 @@ type connState struct {
 	saves        atomic.Uint64            // The number of the last save, see fieldSave.
 	mountData    map[string]interface{}   // Query params of the latest connect or navigate Mount; a Remount reuses them.
 	streams      map[string]runningStream // Stream calls by key; touched only on the event loop.
+	asyncs       context.Context          // Ends when EndSession stops the Async calls that run. nil before the first one.
+	stopAsyncs   context.CancelFunc
 }
 
 func (c *connState) setError(field, message string) {
@@ -910,7 +916,10 @@ func (q *pageRequest) open() bool {
 	}
 
 	if isNewSession || !isAssetRequest {
-		newState, err := callMount(h.config.Controller, connSt.state, lifecycleCtx)
+		end := lifecycleCtx.shared.canEnd(h, groupID, nil, endsInMount)
+		newState, err := callMount(h.config.Controller, typedState, lifecycleCtx)
+		end.stop()
+		h.startOver(connSt, typedState, end.take())
 		if err != nil {
 			notFound := isPageLoad && errors.Is(err, ErrNotFound)
 			if !notFound {
@@ -1179,6 +1188,7 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request, token p
 	if streamingRequest {
 		defer folder.endOfRequest()
 		streamCtx := NewContext(r.Context(), "", nil).withConnectRequest(connectReq)
+		streamCtx.shared.canEnd(h, groupID, nil, endsNowhere)
 		streamCtx = streamCtx.WithUserID(userID)
 		streamCtx = streamCtx.WithGroupID(groupID)
 		streamCtx = streamCtx.WithTopicSubscriber(h.topicSubscriberFor(nil, r))
@@ -1345,6 +1355,7 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request, token p
 				uploads: uploadRegistry, folder: folder, ended: make(chan struct{}),
 			}
 			if p.run(conn) {
+				defer p.turn.closeTabs()
 				p.answer()
 				return
 			}
@@ -1400,6 +1411,7 @@ func fileErrors(refused error, ended []FieldError) map[string]string {
 // answerAction runs the action of an HTTP request, and answers with the changes. A
 // browser without JavaScript gets a page.
 func (h *liveHandler) answerAction(p *livePage, t *turn) {
+	defer t.closeTabs()
 	res := p.run(t)
 	var refused *actionRefusedError
 	isRefused := errors.As(res.err, &refused)
@@ -1848,6 +1860,7 @@ func connectPath(conn *session.Connection) string {
 // holds nothing to take.
 func (h *liveHandler) syncFromStore(connSt *connState, names ...string) bool {
 	found, err := h.takeFromStore(connSt, func(_ int, f persistFieldInfo, _ uint64) bool { return f.sync || slices.Contains(names, f.jsonName) })
+	connSt.over = connSt.over || err == errSessionOver
 	if err == nil && !found && h.persistable != nil {
 		slog.Warn("Tab sync found no stored persist fields; instances that share a broadcaster must share a SessionStore",
 			slog.String("component", "live_handler"),
@@ -2023,7 +2036,7 @@ func (h *liveHandler) Close(topic, reason string) error {
 		return err
 	}
 	for _, conn := range h.closeTargets(topic) {
-		closeByServer(conn, reason)
+		closeByServer(conn, WSCloseByServer, reason)
 	}
 	if tab, ok := h.config.PubSubBroadcaster.(pubsub.TopicActionBroadcaster); ok {
 		if err := called(pubSubCall, func() error {
@@ -2052,11 +2065,11 @@ const closeGrace = 500 * time.Millisecond
 
 // closeByServer sends the close frame and then force-closes the connection,
 // so a client that ignores the frame cannot keep the session open.
-func closeByServer(connection *session.Connection, reason string) {
+func closeByServer(connection *session.Connection, code int, reason string) {
 	connection.ClosedByApp.Store(true)
-	if err := connection.Send(WSCloseMessage, WSFormatCloseMessage(WSCloseByServer, reason)); err != nil {
-		slog.Debug("close frame not sent; the socket closes without code 4000",
-			slog.String("component", "live_handler"), slog.Any("error", err))
+	if err := connection.Send(WSCloseMessage, WSFormatCloseMessage(code, reason)); err != nil {
+		slog.Debug("close frame not sent; the socket closes without its code",
+			slog.String("component", "live_handler"), slog.Int("code", code), slog.Any("error", err))
 	}
 	time.AfterFunc(closeGrace, func() { _ = connection.Close() })
 }
@@ -2112,7 +2125,7 @@ func validatePublishAction(action string) error {
 		return fmt.Errorf("livetemplate: cannot Publish with an empty action")
 	case actionRemount, actionClose:
 		return fmt.Errorf("livetemplate: action %q is reserved; use LiveHandler.Remount or Close", action)
-	case actionSync:
+	case actionSync, actionEndSession:
 		return fmt.Errorf("livetemplate: action %q is reserved", action)
 	}
 	return nil
@@ -2135,12 +2148,12 @@ func validatePublishTopic(topic string) error {
 }
 
 // spawnAsyncWork launches a goroutine for an Async continuation. The goroutine
-// runs work under a context tied to the connection's lifetime; on completion it
+// runs work under a context tied to parent and to the connection's lifetime; on completion it
 // enqueues the result onto DispatchChan as KindAsyncCompletion, and waits there
 // while the queue is full. answers is the number of the action.
-func spawnAsyncWork(connection *session.Connection, cont asyncContinuation, answers uint64) {
+func spawnAsyncWork(parent context.Context, connection *session.Connection, cont asyncContinuation, answers uint64) {
 	go func() {
-		ctx, cancel := context.WithCancel(context.Background())
+		ctx, cancel := context.WithCancel(parent)
 		go func() {
 			select {
 			case <-connection.Done():
@@ -2150,16 +2163,18 @@ func spawnAsyncWork(connection *session.Connection, cont asyncContinuation, answ
 		}()
 		defer cancel()
 
-		done := &session.AsyncCompletion{Err: errPanicked, Apply: cont.apply, From: cont.from}
+		done := &session.AsyncCompletion{Err: errPanicked, Apply: cont.apply, From: cont.from, Stopped: parent.Done()}
 		returned := false
 		defer func() { // also after runtime.Goexit, because "Loading" must end
 			if !returned {
 				slog.Error("The work of an Async ended with runtime.Goexit",
 					slog.String("component", "live_handler"))
 			}
-			// Skip apply if the connection closed during work.
+			// Skip apply if the connection closed or the session ended during work.
 			select {
 			case <-connection.Done():
+				return
+			case <-parent.Done():
 				return
 			default:
 			}
@@ -2291,6 +2306,7 @@ func (h *liveHandler) guardUpload(w http.ResponseWriter, r, connectReq *http.Req
 		return nil, false
 	}
 	ctx := NewContext(r.Context(), action, data).withConnectRequest(connectReq)
+	ctx.shared.canEnd(h, groupID, nil, endsNowhere)
 	ctx = h.withHTTP(ctx.WithUserID(userID).WithGroupID(groupID), w, r)
 	return h.guardAction(ctx), ctx.didRedirect()
 }
@@ -2414,6 +2430,10 @@ func deliver(conn *session.Connection, isReply bool, msg []byte, err error, caus
 // Note: own-instance messages are already filtered by RedisBroadcaster.handleMessage
 // before routing here. No InstanceID check needed.
 func (h *liveHandler) handleGroupActionMessage(msg *pubsub.GroupActionMessage) error {
+	if msg.Action == actionEndSession {
+		go h.process.endedElsewhere(msg.GroupID, msg.Data) // it reads the store, and other messages wait here
+		return nil
+	}
 	connections := h.registry.GetByGroup(msg.GroupID)
 	if len(connections) == 0 {
 		slog.Debug("No local connections for group action",
@@ -2463,7 +2483,7 @@ func (h *liveHandler) handleTopicActionMessage(msg *pubsub.GroupActionMessage) e
 		// the queue that can drop it (see liveHandler.Close).
 		reason, _ := msg.Data["reason"].(string)
 		for _, conn := range h.closeTargets(msg.Topic) {
-			closeByServer(conn, reason)
+			closeByServer(conn, WSCloseByServer, reason)
 		}
 		return nil
 	}
@@ -2913,6 +2933,7 @@ func (h *liveHandler) handleUploadStart(ctx context.Context, rawData []byte, sta
 	// An upload starts staging files, so it passes the action guard first.
 	if h.actionGuard != nil {
 		guardCtx := NewContext(context.Background(), "upload_start", nil).withConnectRequest(connection.Request)
+		guardCtx.shared.canEnd(h, state.groupID, nil, endsNowhere)
 		guardCtx = guardCtx.WithUserID(connection.UserID).WithGroupID(connection.GroupID)
 		if err := h.guardAction(guardCtx); err != nil {
 			h.refuseUploadStart("m5", rawData, err.Error(), state, uploadRegistry, connection)

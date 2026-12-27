@@ -9,13 +9,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Breaking
 
-- **Security: a sign-out must remove the stored fields of all paths.** A user who comes back to a path now finds its `lvt:"persist"` fields again. Before, a visit to a different path removed them. An action that clears its fields still clears them for its own path only. So without this change, the next person at the same browser can see private fields of the other paths. Call `Delete` of your `SessionStore`, and return a state without the fields of the user:
+- **Security: call `ctx.EndSession()` when a user signs out.** Look at this first. A user who comes back to a path now finds its `lvt:"persist"` fields again. Before, a visit to a different path removed them. An action that clears its fields still clears them for its own path only. So without this call, the next person at the same browser can see private fields of the other paths. Nothing warns your app:
 
   ```go
   func (c *AccountController) SignOut(_ AccountState, ctx *livetemplate.Context) (AccountState, error) {
-      return AccountState{}, c.Store.Delete(ctx, ctx.GroupID())
+      return AccountState{}, ctx.EndSession() // new
   }
   ```
+
+  - **Which apps need it:** each app with its own login cookie, or with the login in a stored field. With `CookieAuthenticator`, each signed-in user has a session of their own, so the next person does not see these fields. There, the call ends the session on all devices of the user.
+  - **What it does:** it removes the stored fields of all paths. After the answer, the other open tabs of the session load again and start fresh. Text that the user typed there, but did not send, is gone. Your login cookie stays, so remove it as before.
+  - **If your action calls `store.Delete`, put `ctx.EndSession()` in its place.** `Delete` still works as before, but an open tab stores its fields again at its next action.
+  - **Update the client too.** An older client connects again after up to 20 seconds, or at the next click. Then a field with the cursor can keep its text.
+  - `docs/references/session.md` has more, also for several handlers and servers.
 
 - **A `SessionStore` of your own needs new methods.** A store now has one record for each page of a session, and each record has a version. An app that uses `MemorySessionStore` or `RedisSessionStore` and does not call it needs no change:
 
@@ -29,7 +35,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `Set` writes only if the store still has the version `old`. So two servers do not lose the changes of each other, and a usual save is still one call.
   - Call `livetemplate.CheckSessionStore(ctx, store)` in a test with your real database. It says which rule your store breaks. The rules are in `docs/references/session.md`, with a complete store for SQLite and PostgreSQL.
   - Your store must remove old records, and keep each one for 24 hours or more after its last `Set`.
-  - Change stored fields in `Mount` or in an action, and not with `Set`. A line with `store.Delete(ctx, id)` still compiles and works as before. It now returns an error.
+  - Change stored fields in `Mount` or in an action, and not with `Set`. A line with `store.Delete(ctx, id)` still compiles and works as before. It now returns an error. For a sign-out, use `ctx.EndSession()`.
 
 - **A template and its functions go to `New`.** The methods `Parse`, `ParseFiles`, `ParseGlob`, `ParseFS` and `Funcs` are gone. Use the options `WithParseText`, `WithParseFiles`, `WithParseFS` and `WithFuncs`. For a glob, use `WithParseFS(os.DirFS(dir), pattern)`.
 
@@ -99,6 +105,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The functions of an app work with each source of a page**, also when `New` finds the files itself. `Validate` takes the same options as `New`.
 - **`WithInspect` records each update**, and `LVT_INSPECT=log` writes to the log which rule sent each part, with the file and the line of the template. After each update, the server checks its own message. If a stage of the server made the page wrong, the record and the log name this stage, and its rule if there is one.
 
+- **`ctx.EndSession()` ends a session**, for a sign-out. See the first point of "Breaking". The close code of the other tabs is `WSCloseSessionEnded` (4001).
 - **An update can change the attributes of `<html>` and `<body>`.** An action in one of these tags, such as `<html lang="{{.Lang}}">` or `<body class="{{if .Dark}}dark{{end}}">`, now follows the state. Before, it changed only after a reload. A class or an attribute that a script added stays. It needs the client release that knows `tags`.
 - **The action `__full__` gives the full page.** The client sends it over the WebSocket after an update that it could not apply. The state and the errors of the fields stay.
 - **An update names the action that caused it.** The client sends a number `n` with each action over the WebSocket, and core repeats it as `answers`. The reply has it, and also the result of `Async`, and what the action triggers in its own tab with `Session.TriggerAction` while it runs. An event of `Stream` has none.

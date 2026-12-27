@@ -151,6 +151,7 @@ func stopStreams(connSt *connState) {
 	for _, rs := range connSt.streams {
 		rs.cancel()
 	}
+	connSt.streams = nil
 }
 
 func runStream(ctx context.Context, connection *session.Connection, op streamStart) {

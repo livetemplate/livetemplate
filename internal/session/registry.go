@@ -141,6 +141,9 @@ type AsyncCompletion struct {
 	// From is what the root package keeps of the Context of the method.
 	From any
 
+	// Stopped is closed when the page no longer wants the result of an Async, or nil.
+	Stopped <-chan struct{}
+
 	// Stream marks an event from livetemplate.Stream rather than an Async
 	// result, so it leaves .lvt.Pending to the Async work still running.
 	Stream bool

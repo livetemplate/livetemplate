@@ -60,7 +60,7 @@ func (h *liveHandler) saveFields(ctx context.Context, connSt *connState, before 
 	known := &connSt.known
 	next := *known
 	next.whole = known.whole || before != nil && h.emptied(known, fields, before, connSt.state)
-	if !next.whole && !known.changes(fields) && time.Since(known.used).Abs() < h.freshFor() {
+	if !next.whole && !known.changes(fields) && (known.version == 0 || time.Since(known.used).Abs() < h.freshFor()) {
 		fields.free()
 		return true
 	}
@@ -70,7 +70,9 @@ func (h *liveHandler) saveFields(ctx context.Context, connSt *connState, before 
 	} else {
 		known.failed(fields)
 		known.whole = next.whole
-		if err != errSessionOver {
+		if err == errSessionOver {
+			connSt.over = true
+		} else {
 			logFailed(slog.LevelError, "Failed to store persist fields", err,
 				slog.String("group_id", connSt.groupID))
 		}
@@ -492,6 +494,7 @@ func (m *sharedPages) drop(key [2]string, r storedRecord) {
 	delete(m.records, key)
 }
 
+// clean forgets the pages of each session that is not active.
 func (m *sharedPages) clean(isActive func(groupID string) bool) {
 	m.Lock()
 	defer m.Unlock()

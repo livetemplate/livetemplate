@@ -1,0 +1,339 @@
+package livetemplate
+
+import (
+	"context"
+	"crypto/rand"
+	"errors"
+	"log/slog"
+	"reflect"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+	"weak"
+
+	"github.com/livetemplate/livetemplate/internal/session"
+	"github.com/livetemplate/livetemplate/pubsub"
+)
+
+// EndSession ends the session of this browser, as at a sign-out. It removes the
+// lvt:"persist" fields of all pages of the session. After the answer to this action, the
+// other open tabs of the session load their page again and start fresh:
+//
+//	func (c *AccountController) SignOut(_ AccountState, ctx *livetemplate.Context) (AccountState, error) {
+//		return AccountState{}, ctx.EndSession()
+//	}
+//
+// The page of the action shows the state that the method returns, so return one without
+// the data of the user. Core stores only the fields that the method changed. It also stops
+// each Async and Stream that this page started before.
+//
+// EndSession does not remove a login cookie of the app. Do this in the same action, before or
+// after it. If an Authenticator gives all devices of a user one session group, as
+// CookieAuthenticator does, the session ends on all of them.
+//
+// If the SessionStore fails, EndSession returns an error with a text for the user, no tab
+// closes, and the log has the cause. Without an error, the session is over, also if the
+// action fails later. In Mount and OnConnect it removes the fields and closes no tab. It
+// returns an error in OnUpload, in WithActionGuard for an upload, and after the method ended.
+func (c *Context) EndSession() error {
+	if c.shared == nil {
+		return nil // a unit test without a handler
+	}
+	return c.shared.end.run(c.Context)
+}
+
+// endPlace says which code of the app has a Context.
+type endPlace uint8
+
+const (
+	endsNoHandler endPlace = iota // a unit test
+	endsInAction
+	endsInMount // also OnConnect
+	endsNowhere
+)
+
+// sessionEnd is what EndSession needs, and what it did.
+type sessionEnd struct {
+	h       *liveHandler
+	groupID string
+	own     *session.Connection // of the page of the method, or nil
+	where   endPlace
+
+	mu    sync.Mutex // an app can call EndSession in a goroutine
+	late  bool       // the method ended
+	mark  int64      // the version of the mark that EndSession wrote last
+	taken bool       // take gave the mark already
+}
+
+func (s *contextShared) canEnd(h *liveHandler, groupID string, own *session.Connection, where endPlace) *sessionEnd {
+	s.end.h, s.end.groupID, s.end.own, s.end.where = h, groupID, own, where
+	return &s.end
+}
+
+// maxEndTime limits the calls to the store, because they go on if the browser leaves. Else
+// the mark could be there, and the records too.
+const maxEndTime = 5 * time.Second
+
+var (
+	errEndPlace = errors.New("livetemplate: EndSession works only in an action, in Mount and in OnConnect")
+	errEndLate  = errors.New("livetemplate: EndSession works only while the method runs")
+)
+
+// endError is an error of the store. The page can show its text.
+type endError struct{ cause error }
+
+func (endError) Error() string   { return "The session did not end. Please try again." }
+func (e endError) Unwrap() error { return e.cause }
+
+func (e *sessionEnd) run(ctx context.Context) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	switch {
+	case e.where == endsNoHandler:
+		return nil
+	case e.where == endsNowhere:
+		return errEndPlace
+	case e.late:
+		return errEndLate
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), maxEndTime)
+	defer cancel()
+	for _, h := range e.h.process.all() {
+		if h != e.h && h.sharesLogin(e.h, e.groupID) {
+			if _, err := h.endInStore(ctx, e.groupID); err != nil {
+				return endError{err}
+			}
+		}
+	}
+	mark, err := e.h.endInStore(ctx, e.groupID)
+	if err != nil {
+		return endError{err}
+	}
+	e.mark, e.taken = mark, false
+	return nil
+}
+
+// endInStore removes the stored fields of a session, and what the handler has in memory.
+func (h *liveHandler) endInStore(ctx context.Context, groupID string) (mark int64, err error) {
+	store := coreStore{h.config.SessionStore}
+	mark, err = store.end(ctx, store.session(groupID))
+	if err != nil {
+		slog.Error("EndSession failed, so the session is not over",
+			slog.String("component", "live_handler"),
+			slog.String("group_id", groupID),
+			slog.Any("error", err))
+		return 0, err
+	}
+	h.forgetSession(groupID)
+	return mark, nil
+}
+
+// stop is called when the method ended.
+func (e *sessionEnd) stop() {
+	if e == nil {
+		return
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.late = true
+}
+
+// take gives the mark one time, if EndSession worked since the last take. Else it gives 0.
+func (e *sessionEnd) take() int64 {
+	if e == nil {
+		return 0
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.taken {
+		return 0
+	}
+	e.taken = true
+	return e.mark
+}
+
+// startOver makes a page that found no stored fields out of the page that called EndSession.
+// before is its state before the method. No later save brings a field of it back. mark is 0 if
+// the session is not over.
+func (h *liveHandler) startOver(connSt *connState, before any, mark int64) {
+	if mark == 0 {
+		return
+	}
+	stopStreams(connSt)
+	if connSt.stopAsyncs != nil {
+		connSt.stopAsyncs()
+		connSt.asyncs, connSt.stopAsyncs = nil, nil
+	}
+	connSt.over = false
+	if h.persistable == nil {
+		return
+	}
+	connSt.known = knownFields{id: connSt.known.id, loaded: connSt.known.loaded, since: versionTime(mark)}
+	if fields, err := h.encodeFields(connSt.groupID, before); err == nil {
+		connSt.known.prints = fields.prints
+		connSt.known.before = slices.Repeat([]bool{true}, len(fields.prints))
+		fields.free()
+	}
+}
+
+func (p *livePage) startOver(before any, mark int64) {
+	p.h.startOver(p.connState, before, mark)
+	if mark != 0 && p.page != nil {
+		p.page.working = 0
+	}
+}
+
+// loadAgain closes a page whose save the store refused, because the session ended in the
+// meantime. It comes after the answer.
+func (p *livePage) loadAgain() {
+	if p.over && p.conn != nil {
+		closeByServer(p.conn, WSCloseSessionEnded, sessionEnded)
+	}
+}
+
+const sessionEnded = "session ended"
+
+// closeTabs closes the other tabs, if the method called EndSession. It comes after the
+// answer to the action, because the answer can have the cookie of a sign-out: a tab that loads
+// before the browser has it is still signed in.
+func (t *turn) closeTabs() {
+	e := t.end
+	if e == nil || e.where != endsInAction {
+		return
+	}
+	e.mu.Lock()
+	mark := e.mark
+	e.mu.Unlock()
+	if mark == 0 {
+		return
+	}
+	e.h.closeSession(e.groupID, e.own)
+	go e.h.process.closeEnded(e.groupID, mark, e.h) // it can need the store, and the page of the action works on
+	if gab, ok := e.h.config.PubSubBroadcaster.(pubsub.GroupActionBroadcaster); ok {
+		err := called(pubSubCall, func() error {
+			return gab.PublishGroupAction(e.groupID, actionEndSession, map[string]interface{}{endMarkKey: strconv.FormatInt(mark, 16), endFromKey: e.h.process.name})
+		})
+		logFailed(slog.LevelWarn, "Failed to tell the other servers that a session ended", err, slog.String("group_id", e.groupID))
+	}
+}
+
+// The message to the other servers has the version of the mark, and the name of the process
+// that sent it. Two handlers of one process can have a broadcaster each, so the message can
+// come back, and it must not close the page of the action.
+const (
+	endMarkKey = "mark"
+	endFromKey = "from"
+)
+
+// endedElsewhere closes the tabs of a session that a different server ended.
+func (p *process) endedElsewhere(groupID string, data map[string]interface{}) {
+	if data[endFromKey] == p.name {
+		return
+	}
+	text, _ := data[endMarkKey].(string)
+	if mark, err := strconv.ParseInt(text, 16, 64); err == nil && mark != 0 {
+		p.closeEnded(groupID, mark, nil)
+	}
+}
+
+// closeEnded closes the tabs of a session in each handler of this process that finds the mark
+// in its own store. Two handlers can have two store values for one database, and a message
+// says nothing about the store. by is the handler of the action on this server, or nil.
+func (p *process) closeEnded(groupID string, mark int64, by *liveHandler) {
+	_ = called("end of a session", func() error {
+		for _, h := range p.all() {
+			if h != by && len(h.registry.GetByGroup(groupID)) > 0 && (by != nil && h.sharesLogin(by, groupID) || h.hasMark(groupID, mark)) {
+				h.forgetSession(groupID)
+				h.closeSession(groupID, nil)
+			}
+		}
+		return nil
+	})
+}
+
+// hasMark is also true if the store gives no answer: to load a page again is better than to
+// show the data of a user who signed out.
+func (h *liveHandler) hasMark(groupID string, mark int64) bool {
+	ctx, cancel := context.WithTimeout(context.Background(), maxEndTime)
+	defer cancel()
+	store := coreStore{h.config.SessionStore}
+	found, err := store.mark(ctx, store.session(groupID))
+	return err != nil || found == mark
+}
+
+// closeSession closes the tabs of a session, without own.
+func (h *liveHandler) closeSession(groupID string, own *session.Connection) {
+	for _, conn := range h.registry.GetByGroupExcept(groupID, own) {
+		closeByServer(conn, WSCloseSessionEnded, sessionEnded)
+	}
+}
+
+// forgetSession removes what the handler has in memory for a session.
+func (h *liveHandler) forgetSession(groupID string) {
+	h.dropHTTPPage(groupID)
+	h.shared.clean(func(other string) bool { return other != groupID })
+	h.pendingMessages.Range(func(key, _ any) bool {
+		if key.(browserKey).groupID == groupID {
+			h.pendingMessages.Delete(key)
+		}
+		return true
+	})
+}
+
+// sharesLogin says if a session of a different handler is also one of h. It is only for two
+// handlers for which the app gave no store: each has its own then, so they share no mark. Two
+// apps in one process can both have a user alice, so the login must be the same too.
+func (h *liveHandler) sharesLogin(other *liveHandler, groupID string) bool {
+	if !h.config.ownStore || !other.config.ownStore || h.config.SessionStore == other.config.SessionStore {
+		return false
+	}
+	return sameLogin(h.config.Authenticator, other.config.Authenticator, groupID)
+}
+
+func sameLogin(a, b Authenticator, groupID string) bool {
+	cookieName := func(auth Authenticator) (name string, ofCore bool) {
+		switch auth := auth.(type) {
+		case *AnonymousAuthenticator:
+			return "", true
+		case *CookieAuthenticator:
+			return auth.cookieName, true
+		}
+		return "", false
+	}
+	nameA, coreA := cookieName(a)
+	nameB, coreB := cookieName(b)
+	if coreA && coreB {
+		return nameA == nameB || strings.HasPrefix(groupID, anonGroupPrefix) // the cookie of core
+	}
+	return reflect.TypeOf(a) == reflect.TypeOf(b) && reflect.ValueOf(a).Comparable() && a == b
+}
+
+// process has the handlers of this process, until nobody uses them any more.
+type process struct {
+	name     string // random, for the messages between servers
+	mu       sync.Mutex
+	handlers []weak.Pointer[liveHandler]
+}
+
+var thisProcess = &process{name: rand.Text()}
+
+func (p *process) add(h *liveHandler) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	h.process = p
+	p.handlers = slices.DeleteFunc(p.handlers, func(h weak.Pointer[liveHandler]) bool { return h.Value() == nil })
+	p.handlers = append(p.handlers, weak.Make(h))
+}
+
+func (p *process) all() (all []*liveHandler) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for _, h := range p.handlers {
+		if h := h.Value(); h != nil && !h.isShutdown.Load() {
+			all = append(all, h)
+		}
+	}
+	return all
+}

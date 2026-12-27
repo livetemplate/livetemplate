@@ -1304,6 +1304,7 @@ func (t *Template) Handle(controller interface{}, state State, opts ...HandleOpt
 		State:                  state,
 		Upgrader:               upgrader,
 		SessionStore:           sessionStore,
+		ownStore:               t.config.SessionStore == nil,
 		Authenticator:          t.config.Authenticator,
 		PubSubBroadcaster:      t.config.PubSubBroadcaster,
 		OriginCheck:            t.config.originCheck,
@@ -1377,6 +1378,8 @@ func (t *Template) Handle(controller interface{}, state State, opts ...HandleOpt
 		shutdownChan:      make(chan struct{}),
 		shutdownDone:      make(chan struct{}),
 	}
+
+	thisProcess.add(handler)
 
 	// Wire up metrics to registry for WebSocket observability
 	if metrics != nil {

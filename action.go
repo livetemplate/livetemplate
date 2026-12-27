@@ -75,6 +75,10 @@ const actionSync = "__sync__"
 // goes through a connection's dispatch queue.
 const actionClose = "__close__"
 
+// actionEndSession is a reserved server-side action name. Context.EndSession sends it to the
+// other servers, which close the tabs of the session. See closeEnded.
+const actionEndSession = "__end_session__"
+
 // actionPing is a reserved WebSocket-only action name for the client liveness
 // heartbeat. The reader replies with a tiny pong, also while an action runs. Only
 // a ping of more than maxPing bytes gets to the event loop. The ping exists so a

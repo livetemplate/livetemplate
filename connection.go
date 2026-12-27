@@ -149,6 +149,7 @@ func (s *socket) open(w http.ResponseWriter) bool {
 	s.atClose(func() { stopStreams(s.connSt) })
 	startStreams(s.connSt, s.connection, lifecycleCtx.pendingStreamOps())
 	lifecycleCtx.shared.ended.Store(true)
+	s.live.loadAgain()
 	return true
 }
 
@@ -409,11 +410,15 @@ func (s *socket) mount() (*Context, bool) {
 	lifecycleCtx = lifecycleCtx.WithFlashSetter(s.connSt)
 	lifecycleCtx = lifecycleCtx.WithSession(newLocalSession(s.h, s.groupID))
 	lifecycleCtx = lifecycleCtx.WithConnectKind(s.connSt.connectKind)
+	end := lifecycleCtx.shared.canEnd(s.h, s.groupID, s.connection, endsInMount)
+	defer end.stop()
 
 	// Call Mount on every WebSocket connect (new session AND reconnect).
 	// Mount() refreshes state from the database, ensuring actions always
 	// work with fresh data. Keep Mount cheap — it runs on every connect.
-	newState, err := callMount(s.h.config.Controller, s.connSt.state, lifecycleCtx)
+	before := s.connSt.state
+	newState, err := callMount(s.h.config.Controller, before, lifecycleCtx)
+	s.h.startOver(s.connSt, before, end.take())
 	if err != nil {
 		// Non-TopicForbidden Mount error: genuine server fault → log and close
 		// (close unregisters the connection, which closes the WS).
@@ -443,7 +448,9 @@ func (s *socket) mount() (*Context, bool) {
 
 	// Call OnConnect lifecycle method
 	pubs, asyncs, streams := len(lifecycleCtx.topicPubs), len(lifecycleCtx.pendingAsync), len(lifecycleCtx.pendingStreams)
-	newState, err = callOnConnect(s.h.config.Controller, s.connSt.state, lifecycleCtx)
+	before = s.connSt.state
+	newState, err = callOnConnect(s.h.config.Controller, before, lifecycleCtx)
+	s.h.startOver(s.connSt, before, end.take())
 	if err != nil {
 		logFailed(slog.LevelWarn, "OnConnect failed", err)
 		// The page goes on without OnConnect, and with nothing that it asked for.
@@ -790,6 +797,13 @@ func (s *socket) act(msg message, data []byte) bool {
 // fromServer runs an action of the server, the result of an Async or an event of a
 // Stream. The rate limit does not count it.
 func (s *socket) fromServer(req *session.DispatchRequest) {
+	if req.Async != nil && req.Async.Stopped != nil {
+		select {
+		case <-req.Async.Stopped:
+			return
+		default:
+		}
+	}
 	t := turn{cause: causePush, ctx: context.Background(), msg: message{Action: req.Action, Data: req.Data, N: req.Answers}, done: req.Async}
 	switch {
 	case req.Async != nil && req.Async.Stream:

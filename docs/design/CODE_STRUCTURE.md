@@ -51,6 +51,7 @@ These files are the package `livetemplate`, which an app imports.
 | `auth.go` | `Authenticator`: which user a request has, and which session |
 | `session_stores.go` | The interface `SessionStore`, and the store in memory |
 | `session_redis.go` | The store in Redis: one script compares and writes a page (`swapScript`) |
+| `end_session.go` | `Context.EndSession`: the end of a session, and the tabs that close after it, in each handler and on each server |
 | `check_store.go` | `CheckSessionStore`, for the test of a store of an app |
 | `session_impl.go` | `Session`: an action that the server starts |
 | `topics.go` | The names of topics, and who can use one |

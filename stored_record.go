@@ -157,13 +157,13 @@ func (s coreStore) delete(ctx context.Context, session string) error {
 
 // change writes what do makes of the data of a record, or of nil if there is none. If the
 // record is usually a new one, isNew saves a call.
-func (s coreStore) change(ctx context.Context, session, page string, isNew bool, do func(data []byte) []byte) error {
+func (s coreStore) change(ctx context.Context, session, page string, isNew bool, do func(data []byte) []byte) (version int64, err error) {
 	var now storedRecord
 	for tries := 0; tries < maxStoreTries; {
 		if !isNew {
 			r, err := s.get(ctx, session, page)
 			if err != nil {
-				return err
+				return 0, err
 			}
 			if r.version == now.version {
 				tries++
@@ -172,14 +172,15 @@ func (s coreStore) change(ctx context.Context, session, page string, isNew bool,
 		}
 		isNew = false
 		if err := ctx.Err(); err != nil { // a store can ignore the context
-			return err
+			return 0, err
 		}
-		saved, err := s.set(ctx, session, page, do(now.data), now.version, newVersion(now.version))
+		version := newVersion(now.version)
+		saved, err := s.set(ctx, session, page, do(now.data), now.version, version)
 		if saved || err != nil {
-			return err
+			return version, err
 		}
 	}
-	return errStoreHides
+	return 0, errStoreHides
 }
 
 // session is the name of a session group in the store. A user can choose a part of the name
@@ -207,19 +208,26 @@ func (s coreStore) short(name string) string {
 // not bring its fields back.
 
 // end removes all records of a session. The mark comes first, so that a save between the two
-// calls finds it.
-func (s coreStore) end(ctx context.Context, session string) error {
-	if err := s.change(ctx, s.short(endSessions+session), endPage, true, func([]byte) []byte { return []byte("{}") }); err != nil {
-		return err
+// calls finds it. It returns the version of the mark.
+func (s coreStore) end(ctx context.Context, session string) (mark int64, err error) {
+	mark, err = s.change(ctx, s.short(endSessions+session), endPage, true, func([]byte) []byte { return []byte("{}") })
+	if err != nil {
+		return 0, err
 	}
-	return s.delete(ctx, session)
+	return mark, s.delete(ctx, session)
+}
+
+// mark gives the version of the mark, or 0.
+func (s coreStore) mark(ctx context.Context, session string) (int64, error) {
+	r, err := s.get(ctx, s.short(endSessions+session), endPage)
+	return r.version, err
 }
 
 // ended gives the time of the mark, or the zero time.
 func (s coreStore) ended(ctx context.Context, session string) (at time.Time, err error) {
-	r, err := s.get(ctx, s.short(endSessions+session), endPage)
-	if r.version != 0 {
-		at = versionTime(r.version)
+	mark, err := s.mark(ctx, session)
+	if mark != 0 {
+		at = versionTime(mark)
 	}
 	return at, err
 }

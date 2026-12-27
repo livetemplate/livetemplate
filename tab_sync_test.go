@@ -93,6 +93,7 @@ type tab struct {
 	ws      *websocket.Conn
 	first   map[string]interface{} // the first render
 	updates chan map[string]interface{}
+	closed  chan int // the close code, or 0
 }
 
 func openTab(t *testing.T, srv *httptest.Server, path, group string) *tab {
@@ -103,12 +104,18 @@ func openTab(t *testing.T, srv *httptest.Server, path, group string) *tab {
 		t.Fatalf("dial %s: %v", path, err)
 	}
 	t.Cleanup(func() { _ = ws.Close() })
-	tb := &tab{ws: ws, updates: make(chan map[string]interface{}, 16)}
+	tb := &tab{ws: ws, updates: make(chan map[string]interface{}, 16), closed: make(chan int, 1)}
 	go func() {
 		defer close(tb.updates)
 		for {
 			_, msg, err := ws.ReadMessage()
 			if err != nil {
+				var end *websocket.CloseError
+				if errors.As(err, &end) {
+					tb.closed <- end.Code
+				} else {
+					tb.closed <- 0
+				}
 				return
 			}
 			var update map[string]interface{}

@@ -620,7 +620,7 @@ What the work taught:
 - A tab whose stored fields are gone, for example after a day of sleep, can get the fields of the page that the browser loaded last. This occurs today too. From Phase D, only a request without the name of its page does this.
 - `IsNewConnect` is true in some cases where v0.39.12 had `IsReconnect`, because each path has its own stored fields:
   - After a restart with the memory store, each path has it one time. In v0.39.12, only the first tab of the session had it.
-  - A sign-out on one path removes the fields of all paths. A tab on a different path then has it at its next connection.
+  - A sign-out on one path removes the fields of all paths. A tab on a different path then has it at its next connection. After `ctx.EndSession()`, each other tab has it at once, because it loads again.
   - A page whose fields went away because the session opened more than 50 paths has it. So does a page from the cache of a proxy.
   - An action after a `Delete` that changes no stored field saves nothing. The next connection then has it. The same applies if the browser asked only for a file before the WebSocket.
 - `IsReconnect` does not tell a break from the first connection after a page load, as in v0.39.12. Without a WebSocket, `Mount` counts one page load two times.

@@ -699,7 +699,7 @@ func TestAsync_WaitForAFullQueueEndsWithTheConnection(t *testing.T) {
 	connection := &session.Connection{GroupID: "g"}
 	registry.Register(connection, 1)
 	connection.EnqueueDispatch(&session.DispatchRequest{Action: "same"})
-	spawnAsyncWork(connection, asyncContinuation{work: func(context.Context) (any, error) { return nil, nil }}, 0)
+	spawnAsyncWork(context.Background(), connection, asyncContinuation{work: func(context.Context) (any, error) { return nil, nil }}, 0)
 	waitForBlockedAsync(t, true)
 	registry.Unregister(connection)
 	waitForBlockedAsync(t, false)

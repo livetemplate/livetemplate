@@ -134,6 +134,8 @@ type contextShared struct {
 	// or Stream then asks for with this Context gets no answer, so core only counts it.
 	ended atomic.Bool
 	late  [len(lateCalls)]atomic.Int32
+
+	end sessionEnd // see EndSession
 }
 
 // lateCall is a call that core ignores after the method returned.

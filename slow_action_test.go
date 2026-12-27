@@ -221,7 +221,7 @@ func TestCloseDuringSlowAction(t *testing.T) {
 			s.in <- click
 		}
 		synctest.Wait()
-		closeByServer(h.registry.GetAll()[0], "signed out")
+		closeByServer(h.registry.GetAll()[0], WSCloseByServer, "signed out")
 		time.Sleep(10 * time.Second)
 		synctest.Wait()
 		if app.clicks != 0 || h.registry.Count() != 0 {

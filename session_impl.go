@@ -138,7 +138,7 @@ func (s *localSession) TriggerAction(action string, data map[string]interface{})
 	if action == actionRemount || action == actionClose {
 		return fmt.Errorf("livetemplate: action %q is reserved; use LiveHandler.Remount or Close", action)
 	}
-	if action == actionSync {
+	if action == actionSync || action == actionEndSession {
 		return fmt.Errorf("livetemplate: action %q is reserved", action)
 	}
 	if s.groupID == "" {
