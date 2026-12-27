@@ -191,6 +191,8 @@ Phase C is up to 13% faster in this test with one client. Code that is the same 
 | 8 clients at the same time | 1,737 | 1,059 | 1,096 |
 | The same, loads in a second | 4,360 | 6,670 | 6,540 |
 
+`ctx.EndSession()` came after these numbers. A click then costs 0.2 microseconds more in core, 19.0 in place of 18.8. In the test above with Redis, no difference is left. Medians of 14 runs before and after it: 421 and 419 for a click with 50 bytes, 510 and 505 with 8 KB.
+
 A store of an app that needs 10 ms for each call, median time of a click in milliseconds:
 
 | Tabs | v0.39.12 | New |
