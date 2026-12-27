@@ -101,18 +101,17 @@ func (h *liveHandler) connectionOf(token pageToken, userID, groupID string) (new
 }
 
 // run gives the action to the loop of conn and waits for its end. It returns false if the
-// loop did not run it, and will not. While the action waits, the connection can close and
-// the browser can go away. From the moment that the loop takes the action, only its end
-// counts, because it writes to the request.
+// loop did not run it, and will not. While the action waits, only the end of the connection
+// stops the wait: the server has the whole body, so the action also runs if the browser is
+// gone or if a time limit ends the request. From the moment that the loop takes the action,
+// only its end counts, because it writes to the request.
 func (p *postedAction) run(conn *session.Connection) bool {
 	p.waits(true)
 	defer p.waits(false)
-	ctx := p.request.Context()
-	if conn.EnqueueDispatchWait(ctx, &session.DispatchRequest{Posted: p}) {
+	if conn.EnqueueDispatchUntil(conn.Left(), &session.DispatchRequest{Posted: p}) {
 		select {
 		case <-p.ended:
 		case <-conn.Left():
-		case <-ctx.Done():
 		}
 	}
 	if p.taken.CompareAndSwap(false, true) {
@@ -206,6 +205,7 @@ func (s *socket) posted(p *postedAction) (goOn bool) {
 	defer p.turn.endValues()
 	page := s.live
 	page.request, page.opened, page.w, page.uploads = p.request.WithContext(ctx), p.opened.WithContext(ctx), p.w, p.uploads
+	page.browser = p.request.Context()
 	shown := s.page.uploads
 	s.page.uploads = showPosted(shown, s.uploadRegistry, p.uploads)
 	goOn = true

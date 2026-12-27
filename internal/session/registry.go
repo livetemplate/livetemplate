@@ -153,6 +153,11 @@ type AsyncCompletion struct {
 // too, because .lvt.Pending stays true without it. Unlike EnqueueDispatch it
 // does not count a publish, because neither of them is one.
 func (c *Connection) EnqueueDispatchWait(ctx context.Context, req *DispatchRequest) bool {
+	return c.EnqueueDispatchUntil(ctx.Done(), req)
+}
+
+// EnqueueDispatchUntil is EnqueueDispatchWait with a channel that ends the wait.
+func (c *Connection) EnqueueDispatchUntil(end <-chan struct{}, req *DispatchRequest) bool {
 	if c.DispatchChan == nil {
 		return false
 	}
@@ -161,7 +166,7 @@ func (c *Connection) EnqueueDispatchWait(ctx context.Context, req *DispatchReque
 		return true
 	case <-c.done:
 		return false
-	case <-ctx.Done():
+	case <-end:
 		return false
 	}
 }

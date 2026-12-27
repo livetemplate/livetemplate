@@ -100,6 +100,7 @@ type livePage struct {
 	opened  *http.Request // for Context.ConnectRequest
 
 	request *http.Request       // for the check of a topic; over HTTP also for Redirect and the cookies
+	browser context.Context     // over HTTP, it ends when nobody waits for the answer
 	w       http.ResponseWriter // nil on a WebSocket, if the action did not come over HTTP
 }
 

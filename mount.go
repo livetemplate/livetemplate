@@ -989,6 +989,7 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request, token p
 	if token.id == "" || !wantsJSON(r) {
 		number = 0 // no answer can go over a WebSocket
 	}
+	asked := r.Context() // it ends when the browser does not wait any more
 	// The page with the WebSocket has the data, so this request needs no Mount.
 	var own *session.Connection
 	if number != 0 {
@@ -1136,6 +1137,11 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request, token p
 	// streaming (MultipartReader) and Tier-1 (ParseMultipartForm) paths broadcast
 	// upload progress to connections in the group. ProgressReader is a pass-through
 	// counter, so MultipartReader reads through it unaffected.
+	var counted *countedBody
+	if strings.HasPrefix(ct, "multipart/form-data") && !readBefore {
+		counted = &countedBody{ReadCloser: r.Body}
+		r.Body = counted
+	}
 	if strings.HasPrefix(ct, "multipart/form-data") && r.ContentLength > 0 && len(h.config.UploadConfigs) > 0 {
 		pr := upload.NewProgressReader(r.Body, r.ContentLength)
 		pr.OnProgress = func(bytesRead, total int64) { h.reportProgress(token, userID, groupID, bytesRead, total) }
@@ -1309,18 +1315,26 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request, token p
 		return t
 	}
 
+	// The parser of a form stops before the end of the body. Only after the end does
+	// net/http see that the browser goes away. If middleware read the form, it can have
+	// closed the body or taken it away.
+	if !readBefore && (number != 0 || counted != nil && r.Context().Err() != nil) {
+		_, err := io.CopyN(io.Discard, r.Body, 64<<10)
+		if err == io.EOF || number == 0 {
+			err = nil
+		}
+		if err == nil && counted != nil && !counted.isWhole(w, r) {
+			err = io.ErrUnexpectedEOF
+		}
+		if err != nil {
+			removeKeptUploads(uploadRegistry, false)
+			refuseBody(w, err)
+			return
+		}
+	}
+
 	// The body can take minutes, so the page can have a WebSocket now, or none any more.
 	if number != 0 {
-		// The parser of a form stops before the end of the body. Only after the end does
-		// net/http see that the browser goes away. If middleware read the form, it can have
-		// closed the body or taken it away.
-		if !readBefore {
-			if _, err := io.CopyN(io.Discard, r.Body, 64<<10); err != nil && err != io.EOF {
-				removeKeptUploads(uploadRegistry, false)
-				refuseBody(w, err)
-				return
-			}
-		}
 		for conn := h.connectionOf(token, userID, groupID); conn != nil; conn = h.connectionOf(token, userID, groupID) {
 			own = conn
 			p := &postedAction{
@@ -1331,17 +1345,23 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request, token p
 				p.answer()
 				return
 			}
-			if r.Context().Err() != nil || conn.ClosedByApp.Load() {
+			if conn.ClosedByApp.Load() {
 				break
 			}
 		}
-		// The browser is gone, or the app closed the page, for example because the user
-		// signed out in the meantime. Then the action must not run.
-		if own != nil && (r.Context().Err() != nil || own.ClosedByApp.Load()) {
+		// The app closed the page, for example because the user signed out in the meantime.
+		// Then the action must not run.
+		if own != nil && own.ClosedByApp.Load() {
 			removeKeptUploads(uploadRegistry, false)
 			http.Error(w, "The page is closed", http.StatusServiceUnavailable)
 			return
 		}
+		// The page closed, for example with a reload. The browser can be gone, but the body is
+		// complete, so the store and the app still work for this action.
+		ctx, end := context.WithCancel(context.WithoutCancel(asked))
+		defer end()
+		r, connectReq = r.WithContext(ctx), connectReq.WithContext(ctx)
+		q.r, q.connectReq = r, connectReq
 	}
 	if q.connSt != nil {
 		if strings.HasPrefix(ct, "multipart/form-data") {
@@ -1357,7 +1377,7 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request, token p
 	}
 	p := livePage{
 		connState: q.connSt, h: h, uploads: uploadRegistry,
-		userID: userID, path: r.URL.Path, opened: connectReq, request: r, w: w,
+		userID: userID, path: r.URL.Path, opened: connectReq, request: r, browser: asked, w: w,
 	}
 	h.answerAction(&p, newTurn("http", 0)) // a request has only one answer, so the browser needs no number
 }
@@ -1460,7 +1480,7 @@ func (h *liveHandler) answerUpdate(p *livePage, t *turn, res *outcome) {
 	// small answer without an error also when the browser is gone, so ask the context.
 	arrived := false
 	defer func() {
-		if !arrived || t.ctx.Err() != nil {
+		if !arrived || p.browser.Err() != nil {
 			entry.stale.Store(true)
 		}
 	}()
@@ -1526,6 +1546,32 @@ func refuseBody(w http.ResponseWriter, err error) {
 		status, text = http.StatusInternalServerError, cannotTakeUpload
 	}
 	http.Error(w, text, status)
+}
+
+// countedBody counts the bytes of a form that core reads.
+type countedBody struct {
+	io.ReadCloser
+	n int64
+}
+
+func (b *countedBody) Read(p []byte) (int, error) {
+	n, err := b.ReadCloser.Read(p)
+	b.n += int64(n)
+	return n, err
+}
+
+// isWhole reports whether core read each byte of the body, after its end. When the limit of
+// http.TimeoutHandler ends a request, net/http throws a part of the body away while core still
+// reads it. The parser then finds the end of the form, but the middle of a file is missing.
+// Without a length, only a writer that belongs to net/http shows that nobody else answered.
+func (b *countedBody) isWhole(w http.ResponseWriter, r *http.Request) bool {
+	if r.Context().Err() == nil {
+		return true
+	}
+	if r.ContentLength > 0 {
+		return b.n == r.ContentLength
+	}
+	return !errors.Is(http.NewResponseController(w).EnableFullDuplex(), http.ErrNotSupported)
 }
 
 // isOfServer reports whether err is of a file on the server. It has the path.

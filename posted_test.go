@@ -769,9 +769,10 @@ func TestFileActionEnds(t *testing.T) {
 			t.Run(when, func(t *testing.T) {
 				ctx, leave := context.WithCancel(t.Context())
 				w := start(t, map[bool]string{true: "slow", false: "save"}[when == "during the method"])
-				want := int32(0)
+				want := int32(1) // the server has the whole body, so the user expects that it counts
 				switch when {
 				case "before the body ends", "after the last part":
+					want = 0
 					if when == "after the last part" {
 						w.body.start = w.body.rest.Len()
 					}
@@ -786,7 +787,6 @@ func TestFileActionEnds(t *testing.T) {
 					time.Sleep(50 * time.Millisecond) // the server sees it
 					w.c.release <- struct{}{}
 				default:
-					want = 1
 					close(w.body.wait)
 					post(w, ctx)
 					receive(t, "the method", w.c.inside)
@@ -794,6 +794,12 @@ func TestFileActionEnds(t *testing.T) {
 					w.c.release <- struct{}{}
 				}
 				receive(t, "the end", w.done)
+				for range 200 { // the browser does not wait for the method
+					if w.c.runs.Load() == want {
+						break
+					}
+					time.Sleep(5 * time.Millisecond)
+				}
 				w.ws.send(t, "inc", nil)
 				for !strings.Contains(asText(w.ws.update(t)), "count-1") {
 				}
@@ -1175,4 +1181,74 @@ func TestPostedContext(t *testing.T) {
 	receive(t, "the work", c.inside)
 	c.release <- struct{}{}
 	wantIn(t, "the result of the Async", asText(ws.update(t)), "page page page page page page", "nil")
+}
+
+type annAuth struct{ headerGroupAuth }
+
+func (annAuth) Identify(*http.Request) (string, error) { return "ann", nil }
+
+// A tab of the user waits with a file. What a different tab does decides if it runs.
+func TestPostedWhileAnotherTab(t *testing.T) {
+	for _, does := range []string{"closes", "ends the session"} {
+		t.Run(does, func(t *testing.T) {
+			s := newFileServer(t, WithAuthenticator(annAuth{}))
+			p, ws := s.open(t)
+			_, other := s.open(t)
+			ws.send(t, "signOut", nil)
+			receive(t, "the busy method", s.c.inside)
+			done := make(chan answered, 1)
+			go func() { done <- p.saveFile("save", 2) }()
+			time.Sleep(100 * time.Millisecond)
+			status, runs := http.StatusNoContent, int32(1)
+			if does == "closes" {
+				_ = other.ws.Close()
+			} else {
+				status, runs = http.StatusServiceUnavailable, 0
+				if err := s.h.Close(UserTopic("ann"), "signed out"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			time.Sleep(50 * time.Millisecond)
+			s.c.release <- struct{}{}
+			wantStatus(t, "the file", receive(t, "the answer", done), status)
+			if got := s.c.runs.Load(); got != runs {
+				t.Errorf("the method ran %d times, want %d", got, runs)
+			}
+		})
+	}
+}
+
+// The user sends a file while the page works, and then loads the page again.
+func TestPostedReload(t *testing.T) {
+	store, _ := newRedisStore(t)
+	s := newFileServer(t, WithSessionStore(store))
+	p, ws := s.open(t)
+	ws.send(t, "signOut", nil)
+	receive(t, "the busy method", s.c.inside)
+	ctx, leave := context.WithCancel(t.Context())
+	body, contentType := fileForm("checked", "a.txt", 5)
+	done := make(chan answered, 1)
+	go func() { done <- p.sendFile(ctx, bytes.NewReader(body), contentType, 2) }()
+	time.Sleep(100 * time.Millisecond)
+	leave()
+	time.Sleep(20 * time.Millisecond)
+	_ = ws.ws.Close()
+	for range 400 {
+		if s.c.runs.Load() == 1 {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	wantIn(t, "the page after it", s.html(t), "note-saved")
+	s.c.release <- struct{}{}
+}
+
+// Checked needs a request that did not end, as a query of a database does.
+func (c *fileController) Checked(s fileState, ctx *Context) (fileState, error) {
+	defer c.runs.Add(1)
+	if err := ctx.Err(); err != nil {
+		return s, err
+	}
+	s.Note = "saved"
+	return s, nil
 }
