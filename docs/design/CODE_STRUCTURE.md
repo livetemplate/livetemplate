@@ -32,6 +32,7 @@ These files are the package `livetemplate`, which an app imports.
 | `posted.go` | An action over HTTP that runs on the page of the WebSocket, its files, and the progress of an upload |
 | `takeover.go` | What a form with a file changed, for a new WebSocket that opens while the form runs |
 | `state.go` | `AsState`, and the fields that stay after a reload (`lvt:"persist"`) |
+| `opened_pages.go` | Which page a session loaded last, and which pages have an open tab on each server. So a page starts fresh after a visit to a different one |
 | `stored_fields.go` | What a tab knows about its stored fields, which record a request reads, and what a save does with the record that it finds |
 | `stored_record.go` | The record of one page in the `SessionStore`: its version, its origin, and the mark that a sign-out leaves |
 | `stored_save.go` | A save writes only the stored fields that changed. The saves of one page that wait go to the store together (`saveQueue`) |

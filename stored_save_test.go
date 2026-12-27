@@ -234,7 +234,7 @@ func TestSave_LimitOfTheStore(t *testing.T) {
 		sendForm(t, path, "setNote", "note", note+fmt.Sprint(i))
 	}
 	for i := range 5 {
-		wantPage(t, openPage(t, fmt.Sprintf("%s/%d", srv.URL, i)), fmt.Sprintf("saved-10 note-%s%d tags-0 text-", note, i))
+		wantPage(t, keptPage(t, fmt.Sprintf("%s/%d", srv.URL, i)), fmt.Sprintf("saved-10 note-%s%d tags-0 text-", note, i))
 	}
 }
 

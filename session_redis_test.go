@@ -239,24 +239,28 @@ func TestStoredFields_Calls(t *testing.T) {
 				}
 				calls("a sync field or a new tab", 1, func() { b = loadTab(t, srv, "/19") })
 				calls("a change after it", 1, func() { b.change(t, func(s *storedState) { s.Saved++ }) })
-				calls("a load of a page again", 1, func() { openPage(t, srv.URL+"/5") })
+				openPage(t, srv.URL+"/5")
+				sendForm(t, srv.URL+"/5", "save", "n", "5")
+				// Two of the calls of a page load find out and write which page the browser shows. They
+				// run at the same time as the calls for the fields.
+				calls("a load of a page again", 2, func() { openPage(t, srv.URL+"/5") })
 				old := time.Now().Add(-storedIsFresh - time.Second)
 				r := inStore(t, test.store, "/5")
 				object, _, _ := strings.Cut(string(r.data), ","+recordKey)
 				if saved, err := test.store.Set(t.Context(), "g1", pageID("test", "", "/5"), appendTail([]byte(object), r.origin, old.Unix(), r.loaded), r.version, r.version); !saved || err != nil {
 					t.Fatal(saved, err)
 				}
-				calls("a load after a longer time", 2, func() { openPage(t, srv.URL+"/5") })
-				calls("and one time more", 1, func() { openPage(t, srv.URL+"/5") })
-				calls("a new page", 2, func() { openPage(t, srv.URL+"/new") })
+				calls("a load after a longer time", 3, func() { openPage(t, srv.URL+"/5") })
+				calls("and one time more", 2, func() { openPage(t, srv.URL+"/5") })
+				calls("a new page", 4, func() { openPage(t, srv.URL+"/new") })
 				calls("a change over HTTP", 2, func() { sendForm(t, srv.URL+"/5", "save", "n", "77") })
 				calls("no change over HTTP", 1, func() { sendForm(t, srv.URL+"/5", "setText", "text", "x") })
-				wantPage(t, openPage(t, srv.URL+"/5"), "saved-77 note- tags-0 text-")
-				wantPage(t, openPage(t, srv.URL+"/3"), "saved-7 note- tags-0 text-")
+				wantPage(t, keptPage(t, srv.URL+"/5"), "saved-77 note- tags-0 text-")
+				wantPage(t, keptPage(t, srv.URL+"/3"), "saved-7 note- tags-0 text-")
 				deleteSession(t, test.store)
 				calls("the first change after the store lost the data", 5, func() { a.change(t, func(s *storedState) { s.Saved++ }) })
 				deleteSession(t, test.store)
-				calls("a page after the end of a session", 2, func() { openPage(t, srv.URL+"/19") })
+				calls("a page after the end of a session", 4, func() { openPage(t, srv.URL+"/19") })
 				deleteSession(t, test.store)
 			})
 		}
@@ -296,7 +300,7 @@ func TestStoredFields_TwoServers(t *testing.T) {
 				return send()
 			}
 			openPage(t, srvA.URL+"/a")
-			wantPage(t, openPage(t, srvB.URL+"/b"), "saved-5 note- tags-0 text-")
+			wantPage(t, keptPage(t, srvB.URL+"/b"), "saved-5 note- tags-0 text-")
 			wantPage(t, openPage(t, srvB.URL+"/a"), "saved-10 note- tags-0 text-")
 		})
 	}
@@ -427,9 +431,9 @@ func TestRedisStore_NoScripts(t *testing.T) {
 			if got.Saved != 4 || got.Note != b.connSt.state.(storedState).Note {
 				t.Errorf("a change is lost: %+v", got)
 			}
-			wantPage(t, openPage(t, srv.URL+"/a"), "saved-10 note-/a tags-0 text-")
-			if n := hook.tried.Load(); n != 1 {
-				t.Errorf("core sent the script %d times, want 1", n)
+			wantPage(t, keptPage(t, srv.URL+"/a"), "saved-10 note-/a tags-0 text-")
+			if n := hook.tried.Load(); n > 2 { // a page load writes two records at the same time
+				t.Errorf("core sent the script %d times, want 1 or 2", n)
 			}
 
 			hook.refuse.Store(false)
@@ -443,7 +447,7 @@ func TestRedisStore_NoScripts(t *testing.T) {
 			if got := hook.calls.Load() - calls; got != want {
 				t.Errorf("%d calls after Redis takes scripts again, want %d", got, want)
 			}
-			wantPage(t, openPage(t, srv.URL+"/a"), "saved-10 note-/a tags-0 text-")
+			wantPage(t, keptPage(t, srv.URL+"/a"), "saved-10 note-/a tags-0 text-")
 		})
 	}
 }
@@ -808,7 +812,7 @@ func TestRedisStore_ClusterAndRing(t *testing.T) {
 			}
 			a := loadTab(t, srv, "/a")
 			a.change(t, func(s *storedState) { s.Note = "a" })
-			wantPage(t, openPage(t, srv.URL+"/a"), "saved-10 note-a tags-0 text-")
+			wantPage(t, keptPage(t, srv.URL+"/a"), "saved-10 note-a tags-0 text-")
 			if got := loadTab(t, srv, "/b").connSt.state.(storedState).Note; len(got) != 2+largeData {
 				t.Errorf("/b has %d bytes", len(got))
 			}
@@ -861,7 +865,7 @@ func TestRedisStore_RefusedCommands(t *testing.T) {
 			if !refused && name != "watch" { // the script needs no WATCH
 				t.Error("the store sends the refused command again at once")
 			}
-			wantPage(t, openPage(t, srv.URL+"/other"), fmt.Sprintf("saved-%d note-o tags-0 text-", largeMove))
+			wantPage(t, keptPage(t, srv.URL+"/other"), fmt.Sprintf("saved-%d note-o tags-0 text-", largeMove))
 		})
 	}
 }
@@ -1335,17 +1339,17 @@ func TestStoredFields_OlderStore(t *testing.T) {
 			late := loadTab(t, srv, "/other")
 			other.connSt.known.used = time.Time{}
 			other.change(t, func(*storedState) {})
-			wantPage(t, openPage(t, srv.URL+"/other"), "saved-10 note-new tags-0 text-")
+			wantPage(t, keptPage(t, srv.URL+"/other"), "saved-10 note-new tags-0 text-")
 			if known := other.connSt.known; known.origin != inStore(t, test.SessionStore, "/other").origin {
 				t.Error("the tab repairs the store again at each save")
 			}
 			late.change(t, func(s *storedState) { s.Tags = map[string]int{"late": 1} })
-			wantPage(t, openPage(t, srv.URL+"/other"), "saved-10 note-new tags-1 text-")
+			wantPage(t, keptPage(t, srv.URL+"/other"), "saved-10 note-new tags-1 text-")
 
 			a.change(t, func(s *storedState) { s.Saved = 1 })
-			wantPage(t, openPage(t, srv.URL), "saved-1 note-new tags-1 text-")
+			wantPage(t, keptPage(t, srv.URL), "saved-1 note-new tags-1 text-")
 			b.change(t, func(s *storedState) { s.Tags = map[string]int{"b": 1, "c": 1} })
-			wantPage(t, openPage(t, srv.URL), "saved-1 note-new tags-2 text-")
+			wantPage(t, keptPage(t, srv.URL), "saved-1 note-new tags-2 text-")
 
 			// The user signs out, and the page has new fields. An open tab knows the old ones.
 			deleteSession(t, test.SessionStore)

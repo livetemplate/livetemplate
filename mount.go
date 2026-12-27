@@ -268,6 +268,7 @@ type liveHandler struct {
 	directWriters atomic.Int64 // see keepDirectLater
 
 	openedPages sync.Map // groupID → openedPage, see pageRecord
+	brokenTabs  sync.Map // *session.Connection → nil, for brokenTabTime, see isOpenTab
 
 	shared sharedPages
 
@@ -839,8 +840,16 @@ func (q *pageRequest) open() bool {
 	if isPageLoad && h.persistable != nil {
 		h.openedPages.Store(groupID, openedPage{pageName, time.Now()})
 	}
+	var opening *pageOpening
+	if h.persistable != nil && q.token.name == "" && (isPageLoad || r.Method == http.MethodPost && !wantsJSON(r)) {
+		opening = h.opens(ctx, groupID)
+	}
 	q.opened, q.saves = time.Now(), savesOf(groupID).Load()
 	restored, known, ok, err := h.loadPage(ctx, groupID, pageName, from, reader)
+	if ok && isPageLoad && opening != nil && !opening.keeps(pageName, r) {
+		ok = false
+		known = knownFields{id: known.id, loaded: true, since: known.since, broken: true, version: known.version}
+	}
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return false
@@ -950,6 +959,10 @@ func (q *pageRequest) open() bool {
 			return false
 		}
 		connSt.state = newState
+		// Only after Mount worked, so that a second try finds the same.
+		if opening != nil {
+			defer opening.done(ctx, connSt.pageName)()
+		}
 		// Persist after Mount on GET/new-session only. On POST the action handler
 		// will persist after the action succeeds, avoiding a redundant Set.
 		if isPageLoad || isNewSession && !isAssetRequest {
@@ -2334,6 +2347,7 @@ func (h *liveHandler) httpPageSweepLoop() {
 			return
 		case <-ticker.C:
 			h.sweepStaleHTTPPages()
+			h.refreshTabs()
 		}
 	}
 }

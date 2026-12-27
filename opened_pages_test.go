@@ -1,0 +1,211 @@
+package livetemplate
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/alicebob/miniredis/v2"
+	"github.com/gorilla/websocket"
+	"github.com/redis/go-redis/v9"
+)
+
+// openedWorld is one session on one or two servers with one store.
+type openedWorld struct {
+	servers []*httptest.Server
+	next    int
+	cookie  string
+}
+
+// openedWorlds runs a test with one server for each store, and with two servers that the
+// requests of the browser reach in turns.
+func openedWorlds(t *testing.T, test func(t *testing.T, w *openedWorld)) {
+	withEachStore(t, func(t *testing.T, store SessionStore) {
+		test(t, &openedWorld{servers: []*httptest.Server{storedServer(t, store)}})
+	})
+	t.Run("two servers", func(t *testing.T) {
+		mr := miniredis.RunT(t)
+		w := &openedWorld{}
+		for _, name := range []string{"one", "two"} {
+			srv := storedServer(t, redisStoreWith(t, redis.NewClient(&redis.Options{Addr: mr.Addr()})))
+			h := srv.Config.Handler.(*liveHandler)
+			own := &process{name: name} // as in a process of its own
+			own.add(h)
+			w.servers = append(w.servers, srv)
+		}
+		test(t, w)
+	})
+}
+
+func (w *openedWorld) server() *httptest.Server {
+	w.next++
+	return w.servers[w.next%len(w.servers)]
+}
+
+// visit loads a page as a link does.
+func (w *openedWorld) visit(t *testing.T, path string) *browserPage {
+	t.Helper()
+	p := &browserPage{srv: w.server(), path: path, group: "g1", cookie: w.cookie}
+	header := http.Header{"Accept": {"text/html"}}
+	if w.cookie != "" {
+		header.Set("Cookie", w.cookie)
+	}
+	_, html := p.do(t, http.MethodGet, path, nil, header)
+	p.token = nameInHTML(html)
+	_, text, _ := strings.Cut(html, "<p>")
+	p.text, _, _ = strings.Cut(text, "</p>")
+	return p
+}
+
+// open visits a page and opens its WebSocket, also on the other server.
+func (w *openedWorld) open(t *testing.T, path string) *tab {
+	t.Helper()
+	p := w.visit(t, path)
+	p.srv = w.server()
+	tb := p.connect(t, path)
+	w.settle()
+	return tb
+}
+
+// leave closes the WebSocket as a browser does when the user leaves the page.
+func (w *openedWorld) leave(tb *tab) {
+	_ = tb.ws.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.CloseGoingAway, ""), time.Now().Add(time.Second))
+	<-tb.closed
+	w.settle()
+}
+
+// settle waits until the store knows the open tabs.
+func (w *openedWorld) settle() { time.Sleep(20 * time.Millisecond) }
+
+const (
+	freshPage = "saved-10 note- tags-0 text-"
+	savedPage = "saved-10 note-draft tags-0 text-"
+)
+
+// The stored fields survive a reload, and not a visit to a different page.
+func TestOpenedPages(t *testing.T) {
+	draft := func(t *testing.T, w *openedWorld) *tab {
+		t.Helper()
+		tb := w.open(t, "/edit")
+		tb.do(t, "setNote", "note", "draft")
+		return tb
+	}
+	t.Run("a visit to a different page", func(t *testing.T) {
+		openedWorlds(t, func(t *testing.T, w *openedWorld) {
+			tb := draft(t, w)
+			for range 3 {
+				wantPage(t, w.visit(t, "/edit").text, savedPage) // a reload
+			}
+			w.visit(t, "/list")
+			w.leave(tb)
+			wantPage(t, w.visit(t, "/edit").text, freshPage)
+			w.visit(t, "/list")
+			tb = w.open(t, "/edit")
+			tb.do(t, "setNote", "note", "draft")
+			w.leave(tb)
+			wantPage(t, w.visit(t, "/edit").text, savedPage) // no other page came between
+		})
+	})
+	t.Run("an open tab", func(t *testing.T) {
+		openedWorlds(t, func(t *testing.T, w *openedWorld) {
+			tb := draft(t, w)
+			w.visit(t, "/list") // in a new tab
+			w.visit(t, "/other")
+			for range 2 {
+				wantPage(t, w.visit(t, "/edit").text, savedPage)
+				w.visit(t, "/list")
+			}
+			tb.do(t, "save", "n", 1)
+			wantPage(t, w.visit(t, "/edit").text, "saved-1 note-draft tags-0 text-")
+		})
+	})
+	t.Run("a short break of the network", func(t *testing.T) {
+		openedWorlds(t, func(t *testing.T, w *openedWorld) {
+			tb := draft(t, w)
+			w.visit(t, "/list")
+			_ = tb.ws.Close() // without a close message
+			w.settle()
+			wantPage(t, w.visit(t, "/edit").text, savedPage)
+		})
+	})
+	t.Run("a different person at this browser", func(t *testing.T) {
+		openedWorlds(t, func(t *testing.T, w *openedWorld) {
+			w.cookie = "login=ann; theme=dark"
+			draft(t, w) // this tab stays open
+			w.cookie = "login=ann; theme=dark; consent=yes"
+			w.visit(t, "/list")
+			wantPage(t, w.visit(t, "/edit").text, savedPage)
+			for _, cookie := range []string{"theme=dark", "login=bob; theme=dark"} {
+				w.visit(t, "/list")
+				w.cookie = cookie
+				wantPage(t, w.visit(t, "/edit").text, freshPage)
+			}
+		})
+	})
+	t.Run("a form without JavaScript", func(t *testing.T) {
+		openedWorlds(t, func(t *testing.T, w *openedWorld) {
+			p := w.visit(t, "/edit")
+			w.visit(t, "/list")
+			p.srv = w.server()
+			p.do(t, http.MethodPost, "/edit", strings.NewReader("lvt-action=setNote&note=draft"), http.Header{
+				"Content-Type": {"application/x-www-form-urlencoded"}, "Accept": {"text/html"},
+			})
+			wantPage(t, w.visit(t, "/edit").text, savedPage) // the redirect of the answer
+		})
+	})
+	t.Run("Mount fails", func(t *testing.T) {
+		openedWorlds(t, func(t *testing.T, w *openedWorld) {
+			w.leave(draft(t, w))
+			w.visit(t, "/list")
+			for range 2 {
+				if text := w.visit(t, "/edit?fail=1").text; text != "" {
+					t.Errorf("the page has %q", text)
+				}
+			}
+			wantPage(t, w.visit(t, "/edit").text, freshPage)
+		})
+	})
+}
+
+// The tabs of a server that crashed count for a limited time.
+func TestOpenedPages_Crash(t *testing.T) {
+	store, _ := newRedisStore(t)
+	w := &openedWorld{servers: []*httptest.Server{storedServer(t, store)}}
+	h := w.servers[0].Config.Handler.(*liveHandler)
+	for age, want := range map[time.Duration]string{time.Minute: savedPage, maxTabAge + time.Second: freshPage} {
+		w.visit(t, "/edit").post(t, "/edit", "setNote", "note", "draft")
+		h.changeOpened(t.Context(), "g1", nil, func(now *openedRecord) bool {
+			login := loginHashes("g1", httptest.NewRequest(http.MethodGet, "/", nil))
+			now.Tabs = map[string]map[string]tabInfo{pageID("test", "", "/edit"): {"crashed": {At: time.Now().Add(-age).Unix(), Logins: [][]string{login}}}}
+			return true
+		})
+		w.visit(t, "/list")
+		wantPage(t, w.visit(t, "/edit").text, want)
+	}
+}
+
+// The hourly cleanup writes the open tabs again, and a tab that left goes out of the record.
+func TestOpenedPages_Refresh(t *testing.T) {
+	store, _ := newRedisStore(t)
+	w := &openedWorld{servers: []*httptest.Server{storedServer(t, store)}}
+	h := w.servers[0].Config.Handler.(*liveHandler)
+	tabs := func() map[string]map[string]tabInfo {
+		now, _, err := h.readOpened(t.Context(), "g1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return now.Tabs
+	}
+	tb := w.open(t, "/edit")
+	h.changeOpened(t.Context(), "g1", nil, func(now *openedRecord) bool { now.Tabs = nil; return true })
+	h.refreshTabs()
+	if got := tabs(); len(got) != 1 {
+		t.Errorf("after the cleanup, the store has the tabs %v", got)
+	}
+	w.leave(tb)
+	if got := tabs(); len(got) != 0 {
+		t.Errorf("after the user left, the store has the tabs %v", got)
+	}
+}

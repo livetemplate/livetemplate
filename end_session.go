@@ -303,6 +303,10 @@ func sameLogin(a, b Authenticator, groupID string) bool {
 	if coreA && coreB {
 		return nameA == nameB || strings.HasPrefix(groupID, anonGroupPrefix) // the cookie of core
 	}
+	return isSame(a, b)
+}
+
+func isSame(a, b any) bool {
 	return reflect.TypeOf(a) == reflect.TypeOf(b) && reflect.ValueOf(a).Comparable() && a == b
 }
 

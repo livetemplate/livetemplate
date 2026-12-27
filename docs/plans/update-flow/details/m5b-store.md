@@ -149,6 +149,19 @@ Done: the design, its trials, the corrections after an attack on it, and steps 1
     - If no stored field changed, core looks at the whole state. Only a method that made all of it empty counts
     - alternative: write all fields only if the whole state is empty | because: a sign-out that keeps one field without a tag, such as a message, then leaves the private field
 
+### A visit to a different page
+
+30. The stored fields survive a reload, and not a visit to a different page, as our docs of v0.39.12 promise. A page load starts fresh if the browser loaded a different page in the meantime, and no open tab with the same login shows the page.
+    - because: an attack (2026-12-27) found an old draft that went over the text of a colleague, an order page that stayed on "thank you", and private fields after a sign-out in a plain handler
+    - The store has one more record for each session: the page that was loaded last, and the open tabs of each page on each server. In memory it stands in the session. For other stores it is in `lvt-open:<session>`
+    - A page load reads it beside the stored fields, and writes it only if the page is a different one. A click never uses it. With Redis, a WebSocket that opens or closes writes it later, and nobody waits
+    - A tab counts after a break of its network for 30 seconds. A tab that the user closed does not count: the browser sends the code 1001 then
+    - A tab counts only for a page load that has all its cookies | because: the next person can sign in while a tab of the last one is open
+    - A server that crashed leaves its tabs there. They count for 3 hours, and each server writes its open tabs again each hour
+    - A form without JavaScript counts as a load of its page, because the browser loads it after the answer
+    - alternative: only the memory of each server, as in v0.39.12 | because: with two servers, about half of the visits then find old fields, and an open tab on the other server loses its own
+    - alternative: a warning in the docs | because: the owner decided on 2026-12-27 that the default must be right
+
 ## Speed
 
 No usual way needs more calls to the store than in v0.39.12. A test counted the calls of v0.39.12, and `TestStoredFields_Calls` counts the new ones for Redis and for a store of an app. The memory store gets the same calls.
@@ -157,8 +170,9 @@ No usual way needs more calls to the store than in v0.39.12. A test counted the 
 |---|---|---|
 | Action on a WebSocket that changes a field | 1 | 1 |
 | Form or JSON post, also with a small file | 2 | 2 |
-| First load of a page | 2 | 2 |
-| Load again, or connect | 2 | 1, or 2 if the last use is more than 30 seconds ago |
+| First load of a page | 2 | 4, two at a time (decision 30) |
+| Load again | 2 | 2 at the same time, and one more if the last use is more than 30 seconds ago |
+| Connect | 2 | 1, and 2 in the background if several servers can use the store |
 | Two tabs of one server change one page in turns | 1 | 1, and 3 for the first change of the second tab |
 | Two servers change one page at the same moment | 1, and one change is lost | 3 |
 | First save after the store lost the data | 1 | 5 |
@@ -246,7 +260,7 @@ These tests are new, except those marked "today".
 - [x] `TestSave_ManyUsersOfOneGroup` (today) passes with all stores: 100 saves need at most 4 calls
 - [x] `TestSave_ManyNewTabs`: 10 tabs that open a new page at the same moment save without an error, with at most 7 calls
 - [x] `TestSave_StoreThatHidesARecord`: a save ends after 5 tries that find the same version, and the log says what is wrong with the store
-- [x] `TestStoredFields_LostSession`, `_OtherAddress`, `_TabsAfterRestart`, `_TwoHandlers` (today) pass without a change to what they expect
+- [x] `TestStoredFields_LostSession`, `_OtherAddress`, `_TabsAfterRestart`, `_TwoHandlers` (today) pass. Since decision 30, they read a page as the client does, with its name
 - [x] `TestStoredFields_Calls`: the numbers of the table above, for Redis and a store of an app
 - [x] `TestRedisStore_StepBack`: v0.39.12 reads the page that was saved last. The new version reads what v0.39.12 wrote, also between a `Get` and a `Set`. If a page above 64 KB is there, v0.39.12 reads this one
 - [x] `TestRedisStore_Random`: the script and a map give the same answers, also with random writes of v0.39.12 between them. `TestRedisStore_OldestForm` has a key that is a plain string. `TestRedisStore_NoScripts` and `_ClusterAndRing` pass as in Phase C
@@ -267,6 +281,7 @@ These tests are new, except those marked "today".
 - [x] `TestEndSession_Browser` (chromedp): the second tab loads again and shows no old text. A page from a form post does not send it again. An embed connects again
 - [x] `TestEndSession_OldClient` (chromedp, client 0.39.8): the second tab shows the fresh state after at most 20 seconds, or at its next click
 - [x] `TestFileFormCalls`: a form with a small file needs one read and one write, also while other sessions save. `TestClickDuringUpload` (today) passes
+- [x] `TestOpenedPages`: after a visit to a different page, a page starts fresh, but not while a tab shows it. With each store and with two servers. `_Crash` and `_Refresh` have a server that is gone, and the hourly cleanup
 - [x] `TestDirectUploadsOnTwoServersAtTheSameMoment` (today) and `TestHealth_TwoServers` pass
 - [x] `BenchmarkSessionStore` runs. A save on one page and a load are not slower than in v0.39.12, see [Speed](#speed)
 - [ ] No other way is slower than in Phase C. Measured: up to 6% slower, and "load again" with 8 KB up to 13%, see [Speed](#speed)
@@ -281,6 +296,9 @@ These tests are new, except those marked "today".
 
 ## Known gaps
 
+- If a server crashes while a tab is open, this page keeps its stored fields for up to 3 hours, also after a visit to a different page (decision 30).
+- If an app gives a cookie a new value while a tab is open, this tab does not count as open for decision 30. A second page of its path then starts fresh, as in v0.39.12.
+- A tab without a WebSocket never counts as open for decision 30. So a visit to a different page in a second tab removes its fields at its next load, as in v0.39.12.
 - During a deploy, a save of v0.39.12 removes the records of the other pages, and open tabs write theirs again. v0.39.12 also ignores the mark, so its tabs can bring fields back after a sign-out.
 - After the update, only the first page that saves keeps the old value from Redis, as in Phase C. In v0.39.12, a visit to a different page removed the value, so it has the fields of one page only.
 - If a page loads before the browser has the answer of the sign-out, its `Mount` still sees the old login. Core can then store what this `Mount` or a post set, as today.

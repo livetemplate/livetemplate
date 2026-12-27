@@ -58,6 +58,7 @@ const (
 	WSCloseNormalClosure   = 1000
 	WSCloseGoingAway       = 1001
 	WSCloseProtocolError   = 1002
+	wsCloseNoStatus        = 1005 // the browser sent a close message without a code
 	WSCloseAbnormalClosure = 1006
 	WSCloseMessageTooBig   = 1009
 	WSCloseServiceRestart  = 1012

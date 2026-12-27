@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -12,7 +13,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"path"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -37,6 +40,13 @@ type storedController struct {
 	inside  chan struct{} // Slow actions say here that they run
 	release chan struct{}
 	store   SessionStore // for SignOut
+}
+
+func (storedController) Mount(s storedState, ctx *Context) (storedState, error) {
+	if ctx.GetString("fail") != "" {
+		return s, errors.New("no database")
+	}
+	return s, nil
 }
 
 func (storedController) Save(s storedState, ctx *Context) (storedState, error) {
@@ -214,6 +224,42 @@ func openPage(t *testing.T, address string) string {
 	return text
 }
 
+// keptPage gives the page as openPage, but the browser shows it already. The client then sends
+// its name, so this is no visit, and an older record of the page stays.
+func keptPage(t *testing.T, address string) string {
+	t.Helper()
+	u, err := url.Parse(address)
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := path.Clean("/" + u.Path)
+	return keptAs(t, &httptest.Server{URL: "http://" + u.Host}, at, pageID("test", "", at), "g1")
+}
+
+func keptAt(t *testing.T, srv *httptest.Server, prefix, path, group string) string {
+	t.Helper()
+	return keptAs(t, srv, prefix+path, pageID("test", prefix, path), group)
+}
+
+func keptAs(t *testing.T, srv *httptest.Server, address, name, group string) string {
+	t.Helper()
+	p := &browserPage{srv: srv, group: group}
+	_, body := p.do(t, http.MethodGet, address+"?"+pageParam+"="+name, nil, http.Header{"Accept": {"application/json"}})
+	var answer struct{ Tree map[string]any }
+	if err := json.Unmarshal([]byte(body), &answer); err != nil {
+		t.Fatalf("%v: %s", err, body)
+	}
+	var text strings.Builder
+	statics, _ := answer.Tree["s"].([]any)
+	for i, static := range statics {
+		fmt.Fprint(&text, static)
+		if i < len(statics)-1 {
+			fmt.Fprint(&text, answer.Tree[strconv.Itoa(i)])
+		}
+	}
+	return strings.TrimSuffix(strings.TrimPrefix(text.String(), "<p>"), "</p>")
+}
+
 func sendForm(t *testing.T, address, action, name, value string) {
 	t.Helper()
 	request(t, http.MethodPost, address, "application/json", url.Values{"lvt-action": {action}, name: {value}})
@@ -256,11 +302,11 @@ func TestM5OtherPathDropsStoredFields(t *testing.T) {
 		sendForm(t, srv.URL+"/a", "save", "n", "1")
 		wantPage(t, openPage(t, srv.URL+"/b"), "saved-10 note- tags-0 text-")
 		sendForm(t, srv.URL+"/b", "setNote", "note", "b")
-		wantPage(t, openPage(t, srv.URL+"/a/"), "saved-1 note- tags-0 text-")
+		wantPage(t, keptPage(t, srv.URL+"/a/"), "saved-1 note- tags-0 text-")
 		b := openTab(t, srv, "/b", "g1")
 		assertTreeContains(t, b.first, "b", "the WebSocket of /b")
 		b.do(t, "save", "n", 2)
-		wantPage(t, openPage(t, srv.URL+"/a"), "saved-1 note- tags-0 text-")
+		wantPage(t, keptPage(t, srv.URL+"/a"), "saved-1 note- tags-0 text-")
 		wantPage(t, openPage(t, srv.URL+"/b"), "saved-2 note-b tags-0 text-")
 
 		deleteSession(t, store)
@@ -345,7 +391,7 @@ func releasedWriteTo(t *testing.T, store *RedisSessionStore, session, state stri
 	t.Helper()
 	key := sessionKeyPrefix + session
 	if _, err := store.client.TxPipelined(t.Context(), func(pipe redis.Pipeliner) error {
-		pipe.Del(t.Context(), key)
+		pipe.Del(t.Context(), key, sessionKeyPrefix+openedSessions+session)
 		pipe.HSet(t.Context(), key, metaField, `{"version":"2","updated_at":1766750000}`, stateField, state, "counter", "of a much older version")
 		return nil
 	}); err != nil {
@@ -371,7 +417,7 @@ func TestStoredFields_OldForm(t *testing.T) {
 			url := begin()
 			wantPage(t, openPage(t, url+"/a"), "saved-3 note-old tags-0 text-")
 			wantPage(t, openPage(t, url+"/b"), "saved-10 note- tags-0 text-")
-			wantPage(t, openPage(t, url+"/a"), "saved-3 note-old tags-0 text-")
+			wantPage(t, keptPage(t, url+"/a"), "saved-3 note-old tags-0 text-")
 
 			url = begin()
 			assertTreeContains(t, openTab(t, srv, "/a", "g1").first, "old", "the first WebSocket")
@@ -443,7 +489,7 @@ func TestStoredFields_SignOut(t *testing.T) {
 					}
 				}
 				wantPage(t, openPage(t, srv.URL+"/a"), "saved-10 note- tags-0 text-")
-				wantPage(t, openPage(t, srv.URL+"/b"), "saved-0 note- tags-0 text-")
+				wantPage(t, keptPage(t, srv.URL+"/b"), "saved-0 note- tags-0 text-")
 			})
 		})
 	}
@@ -486,7 +532,7 @@ func TestStoredFields_TypeOfAFieldChanged(t *testing.T) {
 			WithAuthenticator(headerGroupAuth{}), WithSessionStore(store))
 		defer next.Close()
 		sendForm(t, next.URL, "setNote", "note", "x")
-		wantPage(t, openPage(t, next.URL), "new x")
+		wantPage(t, keptPage(t, next.URL), "new x")
 		wantPage(t, openPage(t, srv.URL+"/other"), "saved-10 note- tags-0 text-")
 	})
 }
@@ -575,8 +621,8 @@ func TestStoredFields_TwoHandlers(t *testing.T) {
 		openPage(t, srv.URL)
 		sendForm(t, srv.URL, "setNote", "note", name)
 	}
-	wantPage(t, openPage(t, servers[0].URL), "saved-0 note-one tags-0 text-")
-	openPage(t, servers[1].URL)
+	wantPage(t, keptAs(t, servers[0], "/", pageID("one", "", "/"), "g1"), "saved-0 note-one tags-0 text-")
+	keptAs(t, servers[1], "/", pageID("two", "", "/"), "g1")
 	sendForm(t, servers[1].URL, "setNote", "note", "two")
 	ws := openTab(t, servers[0], "/live", "g1")
 	assertTreeContains(t, ws.first, "one", "the WebSocket of the first handler")
@@ -622,7 +668,7 @@ func TestStoredFields_Limits(t *testing.T) {
 				t.Errorf("the oldest page is there: %s", r.data)
 			}
 			first.change(t, func(s *storedState) { s.Saved = 1 })
-			wantPage(t, openPage(t, srv.URL+"/first"), "saved-1 note-first tags-0 text-")
+			wantPage(t, keptPage(t, srv.URL+"/first"), "saved-1 note-first tags-0 text-")
 
 			for _, main := range []int{100, largeMove + 100} { // also with a main page that stays in its place
 				openPage(t, srv.URL+"/main")
@@ -654,8 +700,8 @@ func TestStoredFields_UnusedValueStays(t *testing.T) {
 	a.do(t, "setText", "text", "1")
 	openPage(t, srv.URL) // the first page load marks the path
 	openPage(t, srv.URL)
-	if got := store.sets.Load() - before; got != 1 {
-		t.Errorf("%d writes, want 1", got)
+	if got := store.sets.Load() - before; got != 2 { // the other one says which page the browser shows
+		t.Errorf("%d writes, want 2", got)
 	}
 
 	connSt := &connState{groupID: "g1", state: storedState{Saved: 10}}
@@ -798,7 +844,7 @@ func TestStoredFields_BrowserLeaves(t *testing.T) {
 	leave()
 	h.saveFields(gone, &connState{groupID: "g1", state: next, known: known}, state)
 	wantPage(t, openPage(t, srv.URL+"/b"), "saved-5 note-/b tags-0 text-")
-	wantPage(t, openPage(t, srv.URL+"/a"), "saved-10 note-/a tags-0 text-")
+	wantPage(t, keptPage(t, srv.URL+"/a"), "saved-10 note-/a tags-0 text-")
 }
 
 // A record splits without a parse, and a store that writes the same JSON in a different form

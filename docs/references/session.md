@@ -105,9 +105,13 @@ For data outside the state, such as rows in a database, and for other users or d
 
 ### Persistence and Path Navigation
 
-Each path has its own stored fields. They survive a page refresh (F5) and a WebSocket reconnect, and the user finds them again after a visit to a different path:
+Each path has its own stored fields. They survive a page refresh (F5) and a WebSocket reconnect, and not a visit to a different path. If the user opens `/posts/1`, then `/posts/2`, and then `/posts/1` again, this page starts fresh:
 
-- `/posts/1` and `/posts/2` have their own values of the same field. `/posts/1/` and `/posts/1` are the same path, and the query does not count.
+- If a tab still shows `/posts/1`, its fields stay, and a second tab of this path gets them too. A tab whose network broke counts for 30 seconds. This is also true with several servers and one store.
+- A tab counts only for its own login. If a cookie of the tab changed or is gone, for example after a sign-out, a new page of this path starts fresh.
+- This rule covers the handlers of one `SessionStore` that have stored fields.
+
+- `/posts/1` and `/posts/2` have their own values of the same field, also at the same moment in two tabs. `/posts/1/` and `/posts/1` are the same path, and the query does not count.
 - A path that the user opens for the first time starts fresh, and `Mount()` runs.
 - Two handlers with one `SessionStore` do not see the fields of each other, if their templates have different names or `http.StripPrefix` takes off different prefixes. If a proxy changes the path before your app, give the templates different names.
 - One handler behind two prefixes, such as `/en` and `/de`, has separate fields for each. For a value that several pages need, such as the name of the user, use your own store or the [authentication](authentication.md).

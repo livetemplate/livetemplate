@@ -290,9 +290,9 @@ func TestPageName_FixedAddress(t *testing.T) {
 			assertTreeContains(t, first.first, "1", "the WebSocket of /a at "+ws)
 			first.do(t, "setNote", "note", "live")
 			b.post(t, at+"/", "setNote", "note", "post")
-			wantPage(t, loadPageOf(t, srv, at+"/a", group).text, "saved-1 note-live tags-0 text-")
-			wantPage(t, loadPageOf(t, srv, at+"/b", group).text, "saved-2 note-post tags-0 text-")
-			wantPage(t, loadPageOf(t, srv, at+"/", group).text, "saved-10 note- tags-0 text-")
+			wantPage(t, keptAt(t, srv, at, "/a", group), "saved-1 note-live tags-0 text-")
+			wantPage(t, keptAt(t, srv, at, "/b", group), "saved-2 note-post tags-0 text-")
+			wantPage(t, keptAt(t, srv, at, "/", group), "saved-10 note- tags-0 text-")
 			again := a.connect(t, at+ws)
 			assertTreeContains(t, again.first, "live", "the next WebSocket of /a")
 		}
@@ -373,8 +373,8 @@ func TestPageName_FormWithoutJavaScript(t *testing.T) {
 			post(referer, "setNote", "note", fmt.Sprint("n", i))
 			wantPage(t, loadPageOf(t, srv, at+"/", "g1").text, fmt.Sprintf("saved-10 note-n%d tags-0 text-", i))
 		}
-		wantPage(t, loadPageOf(t, srv, at+"/edit", "g1").text, "saved-5 note- tags-0 text-")
-		wantPage(t, loadPageOf(t, srv, at+"/unknown", "g1").text, "saved-10 note- tags-0 text-")
+		wantPage(t, keptAt(t, srv, at, "/edit", "g1"), "saved-5 note- tags-0 text-")
+		wantPage(t, keptAt(t, srv, at, "/unknown", "g1"), "saved-10 note- tags-0 text-")
 	})
 }
 
@@ -389,13 +389,13 @@ func TestPageName_NoFieldsOfAnotherPage(t *testing.T) {
 		a.post(t, at+"/a", "save", "n", "1")
 		gone := &browserPage{srv: srv, group: "g1", token: pageID("test", at, "/gone")}
 		gone.post(t, at+"/any", "setNote", "note", "x")
-		wantPage(t, loadPageOf(t, srv, at+"/gone", "g1").text, "saved-10 note-x tags-0 text-")
-		wantPage(t, loadPageOf(t, srv, at+"/a", "g1").text, "saved-1 note- tags-0 text-")
+		wantPage(t, keptAt(t, srv, at, "/gone", "g1"), "saved-10 note-x tags-0 text-")
+		wantPage(t, keptAt(t, srv, at, "/a", "g1"), "saved-1 note- tags-0 text-")
 
 		early.do(t, http.MethodPost, at+"/a", strings.NewReader("lvt-action=setNote&note=form"), http.Header{
 			"Content-Type": {"application/x-www-form-urlencoded"}, "Accept": {"text/html"}, "Referer": {srv.URL + at + "/early"},
 		})
-		wantPage(t, loadPageOf(t, srv, at+"/a", "g1").text, "saved-1 note-form tags-0 text-")
+		wantPage(t, keptAt(t, srv, at, "/a", "g1"), "saved-1 note-form tags-0 text-")
 
 		// Without a Referer, it uses the page that the browser opened last. The answer names it.
 		_, html := early.do(t, http.MethodPost, at+"/form", strings.NewReader("lvt-action=refuse"), http.Header{

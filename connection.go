@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	mathrand "math/rand/v2"
 	"net/http"
+	"sync/atomic"
 	"time"
 
 	"github.com/livetemplate/livetemplate/internal/send"
@@ -61,6 +62,7 @@ type socket struct {
 	postedCtx      context.Context    // ends with the connection, nil before the first of these actions
 	limit          *messageLimit      // nil without a limit
 	messages       chan wsReadMessage // from read to loop
+	isLeaving      atomic.Bool        // the browser closed the WebSocket, see tabLeft
 
 	// Only the reader uses these.
 	pinged bool
@@ -154,6 +156,9 @@ func (s *socket) open(w http.ResponseWriter) bool {
 	startStreams(s.connSt, s.connection, lifecycleCtx.pendingStreamOps())
 	lifecycleCtx.shared.ended.Store(true)
 	s.live.loadAgain()
+	if s.h.sharesStore() {
+		go s.h.tabChanged(s.groupID, pageName)
+	}
 	return true
 }
 
@@ -357,6 +362,7 @@ func (s *socket) register(typedState interface{}, pageName string) (uploadDir st
 	// conn.subscribedTopics is still live (Unregister nils it). Balances the
 	// cross-instance topic SUBSCRIBEs relayed during this connection's life.
 	s.atClose(func() { s.h.releaseRelayedTopics(s.connection) })
+	s.atClose(func() { s.h.tabLeft(s.connection, !s.isLeaving.Load()) })
 	// A signed-in connection listens on its user topic's channel for Close
 	// from other instances, without a topic subscription: Publish to that
 	// topic still reaches only pages that subscribed (#588).
@@ -581,6 +587,7 @@ func (s *socket) read() {
 			continue
 		}
 		if err != nil {
+			s.isLeaving.Store(isLeaving(err))
 			s.connection.Leave() // the loop can be busy, and only this goroutine knows it
 		}
 		m := wsReadMessage{data: data, err: err, at: time.Now(), held: held}

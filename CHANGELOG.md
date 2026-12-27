@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Breaking
 
-- **Security: call `ctx.EndSession()` when a user signs out.** Look at this first. A user who comes back to a path now finds its `lvt:"persist"` fields again. Before, a visit to a different path removed them. An action that clears its fields still clears them for its own path only. So without this call, the next person at the same browser can see private fields of the other paths. Nothing warns your app:
+- **Security: call `ctx.EndSession()` when a user signs out.** Look at this first. A second tab on a different path now keeps its `lvt:"persist"` fields. Before, a visit to a different path removed them. An action that clears its fields still clears them for its own path only. So without this call, the next person at the same browser can see private fields in the tabs that are still open. Nothing warns your app:
 
   ```go
   func (c *AccountController) SignOut(_ AccountState, ctx *livetemplate.Context) (AccountState, error) {
@@ -122,7 +122,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A form without JavaScript works with one empty field.** Core took the name of an empty input for the name of the action, so nothing was saved. If no method has this name, `Submit` now runs. Core finds the names of the fields in the template. If a `template.HTML` value makes the field, core does not know its name, and the user gets the error for an action without a method. Give the button of such a form a name.
 - **A tab does not write old values over the changes of a different tab.** Each action saved all `lvt:"persist"` fields of its own tab. Now it saves only the fields that changed. Two actions at the same moment that change different fields keep both changes. This is also true for two servers. A save is still one call to Redis, because a Lua script compares and writes. The user of the app in Redis needs some new rights, and `docs/references/session.md` has the list. If Redis refuses scripts, core uses `WATCH` and writes a warning to the log. If it refuses this too, two servers that save one session at the same moment can lose a change.
   - If an action gives a field the value that its own tab already shows, this is no change. The store then keeps the value of the other tab, although this click came last. For a field that several tabs change, use `lvt:"persist,sync"`.
-- **A second tab on a different path does not remove the `lvt:"persist"` fields of the first one.** The two built-in stores keep up to 50 paths for each session. So `ctx.IsReconnect()` is true only if the store has fields of this path.
+- **A second tab on a different path does not remove the `lvt:"persist"` fields of the first one.** They stay while a tab shows the first path. If no tab shows it any more, a visit to a different path still removes them, as before. The two built-in stores keep up to 50 paths for each session. So `ctx.IsReconnect()` is true only if the store has fields of this path.
   - Redis needs no change by hand. The first page that saves takes the fields of the older version. Any other page starts with them until then.
   - After a step back, the older version reads the page that was saved last.
   - A session with many paths needs more memory. With fields of 1 KB, a user who opened 20 paths needs 26 KB, and at most approximately 65 KB with fields of this size. Before, it was 1.6 KB, because the store had only one path.
