@@ -33,6 +33,8 @@ The owner answered the six questions and approved the short page on 2026-12-26. 
 
 M5c turns no line of the tool green. The number stays 49 of 52. Work is on local branches.
 
+[M5i](m5i.md) removes the tab sync (owner, 2026-12-27). Its signal runs `Mount` as a `Remount` does, so each rule here for a `Remount` is also for a signal.
+
 What each statement rests on: **(ran)** is a trial of this audit, in Chrome or on a copy of the branch of M5b. This copy is gone, so the second agent did not repeat its Go results. **(ran before)** is the older trial. **(read)** is code that I read. **(open)** needs code that does not exist yet. A "because" without a mark is a reason, and not a result.
 
 ### What can start before M5b and M4b are complete

@@ -2,7 +2,7 @@
 
 This page replaces two plans: M5i, which you approved on 2026-12-27, and M5h, which you did not answer yet. Two attacks found faults in the part that keeps an open page during a break. No code of it is in our branches.
 
-**The main idea stays.** The data of an app lives in its database, and the tags `lvt:"persist"` and `lvt:"persist,sync"` go away. The parts around it get smaller, and I need six answers from you.
+**The main idea stays.** The data of an app lives in its database, and the tags `lvt:"persist"` and `lvt:"persist,sync"` go away. The parts around it get smaller. You answered the six questions on 2026-12-27.
 
 These words have one meaning on this page:
 
@@ -68,9 +68,11 @@ func (c *Tasks) Add(s State, ctx *livetemplate.Context) (State, error) {
 
 There is one rule: **`Mount` reads, and an action writes.** For slow data, `Mount` calls `Async`, exactly as an action does.
 
-## The questions
+## Your answers
 
-| | Question | What I recommend | The cost |
+You took my recommendation in each line.
+
+| | Question | Your answer | The cost |
 |---|---|---|---|
 | 1 | Anna opened a row. Her train is in a tunnel for a minute, and nothing else changed. Is the row still open? | Yes, if `Mount` gives the same data as before. In each other case, the page starts again, as a page without a tag does today. | This is the third design, and two gaps stay: data of a lost right, and an app that finds the person only inside `Mount`. If the next attack finds a leak or wrong data, this part goes away, and each page starts again. |
 | 2 | Each page runs `Mount` two times, for the page and for its connection. Do we repair this in M5? | No. Slow work in `Async` runs one time, because only the connection starts it. | A query without `Async` still runs two times, as today and in LiveView. A developer with a slow query must know `Async`. |
@@ -102,6 +104,6 @@ These parts had no fault, or no attack looked at them. They stay in M5:
 
 ## The next step
 
-After your answers, I build the parts in this order: `Async` and "Forbidden", then PocketBase, then the end of the tags, and the page after a break last. If you say yes to question 1, a new attack tests that part before it goes into a branch.
+I build the parts in this order: `Async` and "Forbidden", then PocketBase, then the end of the tags, and the page after a break last. A new attack tests that last part before it goes into a branch.
 
 [Details of the data](details/m5i.md), [details of the first page](details/m5h.md)

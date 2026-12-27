@@ -15,12 +15,14 @@ M5a and `ctx.ResetField` of M4b are on this branch. Step 4 of Phase B and all wo
 | A | The WebSocket code in small functions | core | 0 | M4b Phase A | ☐ |
 | B | One function for each message, and an error for an unknown action | core, client, lvt, docs | 4 | A, and M5a | ☐ |
 | C | A save writes only the changed fields | core | 0 | B | ☐ |
-| D | The page id: a file action uses the page of the WebSocket, and `IsReconnect` is correct | core, client | 0 | C | ☐ |
+| D | The page id: a file action uses the page of the WebSocket | core, client | 0 | C | ☐ |
 | E | Without a WebSocket, one copy of the page for each tab | core, client | 0 | D | ☐ |
 | F | Less memory for each connection | core | 0 | D | ☐ |
 | G | All suites, the speed, the docs | all | 0 | E, F | ☐ |
 
 At the end 49 of 52 lines are green. Work is on local branches.
+
+The branch `m5b-page` has a newer text of this plan. On 2026-12-27 the owner approved [M5i](m5i.md), which removes the stored fields. The decisions that this changes say so below. [M5i](m5i.md#what-this-plan-replaces) lists them all.
 
 The patches and tests of the trials are in the owner's cache folder `livetemplate-m5`, outside the repo. Use them as a source, not as commits.
 
@@ -91,6 +93,8 @@ The owner's rule of 2026-12-25: a decision must be good for every customer of Li
 
 **Stored fields (Phase C)**
 
+Decisions 10 and 11 are true until M5i. Then no field is stored, and both go away.
+
 10. A save writes only the stored fields that this action changed. Core compares them as JSON before and after the action. A lock for each session group protects the read and the write of the save, and not the method.
     - Two actions at the same moment that change the same field can still lose one change. M5d repairs it for one tab, because the client then sends one request at a time
     - because: today a save writes all stored fields of its tab, and so it writes old values back
@@ -103,6 +107,7 @@ The owner's rule of 2026-12-25: a decision must be good for every customer of Li
 12. The first message of a page has a random page id. The client keeps it only in the memory of the script, and sends it with each later request and with each new connection. A page load has a new id. A link to a different path keeps the id, but not the data.
     - The id only finds a page. Core also compares the user, the session group and the path. The session group alone is not sufficient, because an app with its own sign-in can have two users in one group
     - After a break of the connection, the page starts again as today. Fields without `lvt:"persist"` go back to their first value. Owner, 2026-12-25
+      - Newer answer of the owner, 2026-12-27: the page goes on if `Mount` gives the same data as before. Phase A of [M5i](m5i.md) builds it, with a limit of 3 minutes
     - alternative: the server keeps the page for 60 seconds | because: the owner did not want it. So M5d must not save clicks. In a test, a saved click then deleted the wrong row
     - alternative: the id in the HTML or in `sessionStorage` | because: Back and a duplicated tab then give two tabs one id
 13. An action with files goes over HTTP, as today, but it names the page. It then runs in the turn of the WebSocket, on the same data. The WebSocket sends the update, with the number of the action. This is also for uploads in the mode Proxied and for the end of a direct upload.
@@ -115,7 +120,7 @@ The owner's rule of 2026-12-25: a decision must be good for every customer of Li
 **One copy for each tab (Phase E)**
 
 14. Without a WebSocket, the server keeps one copy of the page for each tab, and an answer has only the changes. Owner, 2026-12-25. The copy is the tree that the browser shows. It does not have the data of the app.
-    - Each POST request starts from the stored fields and runs `Mount`, as today. So a check of the rights in `Mount` runs each time, and `handler.Close` needs no change
+    - Each POST request starts from the stored fields and runs `Mount`, as today. After M5i it starts from `Mount` only. So a check of the rights in `Mount` runs each time, and `handler.Close` needs no change
     - A request says which number its page shows, and an answer has its own number. If the copy has a different number, or if the server does not have the copy, the answer is the full page. This repairs an answer that got lost
     - The client does not use the tree of an answer that starts from a different number than its page. It then asks for the full page
     - All copies together use at most 64 MB. This is about 34,000 tabs with 20 rows, or 1,000 tabs with 1,000 rows. Above it, the oldest copy goes, and its tab gets a full page one time. The time limit and `WithEphemeralSweepTTL` stay as today
@@ -126,11 +131,13 @@ The owner's rule of 2026-12-25: a decision must be good for every customer of Li
     - alternative: the server also keeps the data of the app | because: `Mount` then does not run for each action, and a person who lost the rights keeps the page
     - Cost, for each open tab: 1.9 KB for 20 rows and 64 KB for 1,000 rows
 15. The Async of an action over HTTP runs before the answer goes out, and ends if the browser goes away. An Async in `Mount` does this only for the JSON request of a page without a WebSocket. In a page load, it does not run.
+    - [M5h](m5h.md), decision 9, changes the part about `Mount` (owner, 2026-12-27). The work of a page load runs for each client that is no browser
     - The docs say that the `WriteTimeout` of the server must permit the time of this work. Apps from the generator have 15 seconds
     - A stream over HTTP gives a warning in the log
     - alternative: drop it with a warning, as today | because: "Loading" then stays for ever. The cost is that the user waits
 16. `IsInitialMount`, `IsNewConnect`, `IsReconnect` and `ConnectKind` stay. Owner, 2026-12-25. `IsReconnect` gets the meaning of its name: this page had a connection before. The client says it with the page id in the address of the WebSocket.
     - because: today `IsReconnect` means "a field was stored", so it is also true for the first connection after a page load
+    - Newer answer of the owner, 2026-12-26: the meaning of v0.39.12 stays, and `IsReconnect` is true if core found stored fields. After M5i there are none, so each WebSocket has `IsNewConnect`
     - `IsNewConnect` is true for the first connection of a page. The JSON request for the first tree also counts as this, because `IsInitialMount` counts one page load two times today. This request can still set a cookie and redirect
     - Core takes the id out of the address before `Mount` reads the query
 
@@ -170,7 +177,7 @@ The owner's rule of 2026-12-25: a decision must be good for every customer of Li
 
 ## Assumptions to verify before building
 
-- What an app loses with the new meaning of `IsReconnect` (decision 16), and what the changelog tells it to use.
+- What an app loses if `IsReconnect` is never true after M5i (decision 16), and what the changelog tells it to use.
 - The browser suites of handcar and tinkerdown did not run with the new versions. handcar comes from a core that is many versions old.
 - PocketBase gives its own objects back after the handler. Find out if a request that core keeps can read them (decision 19).
 
@@ -239,7 +246,7 @@ Step 1 is first. Step 3 comes after step 2, because both change `socket.open`. S
 - [ ] A file without `Dir` stays until the WebSocket of its page closes, also if a different tab closes first. Without a WebSocket, it goes with the answer. `uploads.md` and the changelog say this.
 - [ ] An action with files works if the server does not have the page, and the HTML shows its result.
 - [ ] A different user in the same session group who sends the id gets nothing of the page. A link from `/a` to `/b` on the same handler gives `/b` no data of `/a`.
-- [ ] In Chrome: the first connection after a page load has `IsNewConnect`, also with a stored field. After the network stops for 5 seconds, the new connection has `IsReconnect`. A reload has `IsInitialMount` and then `IsNewConnect`.
+- [ ] In Chrome: `IsInitialMount`, `IsNewConnect` and `IsReconnect` have the values of v0.39.12, for a page load, a reload, and after the network stops for 5 seconds (decision 16).
 
 ### Phase E: one copy for each tab
 
@@ -268,7 +275,7 @@ Step 1 is first. Step 3 comes after step 2, because both change `socket.open`. S
 
 - [ ] All suites of core, client, lvt and docs pass, with the browser tests.
 - [ ] Each line "Not true today" about the two transports in `update-flow-details.md` names the later step that repairs it.
-- [ ] A fresh reader gets only the docs, and says correctly which fields stay after a break and after a restart of the server.
+- [ ] A fresh reader gets only the docs, and says correctly what stays after a break and after a restart of the server.
 
 ## Constraints
 
@@ -278,16 +285,16 @@ Step 1 is first. Step 3 comes after step 2, because both change `socket.open`. S
 
 ## Known gaps
 
-- Two servers with one store can lose a change, if both save the same field at the same moment.
-- Without a WebSocket, a field without a tag starts again at each action. The docs say it.
-- After a restart of the server, a page without stored fields starts again.
+- Two servers with one store can lose a change, if both save the same field at the same moment. M5i removes this gap with the store.
+- Without a WebSocket, a field without a tag starts again at each action. After M5i, this is true for each field. The docs say it.
+- After a restart of the server, a page without stored fields starts again. After M5i, this is true for each page.
 - Over HTTP, an Async that needs more time than the server, a proxy or the browser permits gives no answer. The next action shows its result, if the app stored it. A better way needs a new message.
 - Over HTTP, core does not limit the number of actions, as today. The app needs its own limit. Rule `m2` is only for a WebSocket.
-- After a break, fields without a tag start again, and a click during the break is lost. A file that no action read and a stream that an action started do not come back.
+- After a break, fields without a tag start again, until the rule of M5i (owner, 2026-12-27) is built. A click during the break is lost. A file that no action read and a stream that an action started do not come back.
 - An action or an Async that never ends keeps its page waiting, and the pong now hides this. The docs say that the app gives its own calls a time limit.
 - On a slow network, a page or a part of a file that needs more than 10 seconds stops the ping. The client then connects again. M5d decides the repair.
 - A form without a name that uses GET or a different address still gets success, and the browser does not go there. M5e decides the repair. `lvt-form:no-intercept` works today.
-- With two servers, an action with files can reach the server that does not have the page. It then runs on the stored fields only. Without a WebSocket, a tab that changes the server gets a full page.
+- With two servers, an action with files can reach the server that does not have the page. It then runs on the stored fields only, and after M5i on what `Mount` loads. Without a WebSocket, a tab that changes the server gets a full page.
 
 ## Contract
 

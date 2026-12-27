@@ -28,7 +28,7 @@ I read the articles and our code for this list. "Measured" marks what I tested. 
 
 | Trap | What a LiveView developer does | LiveTemplate | Step |
 |---|---|---|---|
-| `Mount` runs two times, so a slow query runs two times | Asks `connected?` before each query | **The same trap** | M5h |
+| `Mount` runs two times, so a slow query runs two times | Asks `connected?` before each query | **The same trap** for a fast query. After M5h, a slow query in `Async` runs one time | Open, not in M5 (owner, 2026-12-27) |
 | A slow query holds the first page | Uses `assign_async` | **The same trap** | M5h |
 | After one change, each viewer runs the same query | Adds a cache, and must clear it at each change | **The same trap**, if the method after `Publish` reads the database | M5g |
 | After a restart of the server, all viewers load at the same moment | Sets `drainer`, and changes the wait times | The client waits at most 1 second, a time of chance. **The server closes all pages at once** | M5d for the client, M5h for the server |
@@ -41,7 +41,7 @@ I read the articles and our code for this list. "Measured" marks what I tested. 
 | Trap | What a LiveView developer does | LiveTemplate | Step |
 |---|---|---|---|
 | Typed text goes away after a break | Gives each form an `id` and a `phx-change` | The text stays | M4b and M5d |
-| Data of the page goes away after a break | Moves it to the address, to the database or to a library | Fields with an `lvt` tag stay. Fields without a tag start again, by a decision of the owner | M5, question 4 |
+| Data of the page goes away after a break | Moves it to the address, to the database or to a library | Only fields with an `lvt` tag stay. After M5i, the page goes on if `Mount` gives the same data as before | M5i (owner, 2026-12-27) |
 | `subscribe` runs two times | Asks `connected?` first | **A refused topic at the first page load gives an error 500** | M5h |
 | The page and the connection check the user in two places | Writes the check two times | One `Authenticator` is for both | Done |
 | After a sign-out, other tabs stay open | Sets `live_socket_id` and sends a message | `ctx.EndSession()` closes them | M5b |
@@ -52,7 +52,7 @@ I read the articles and our code for this list. "Measured" marks what I tested. 
 ## What core cannot decide
 
 - **Rights.** Only the app knows who can do what. Core can show which actions have no check.
-- **Old data.** If core loads data one time for two uses, the data can be some seconds older. The plans of M5g and M5h say how old, and what then loads it again.
+- **Old data.** If core loads data one time for two uses, the data can be some seconds older. The plan of M5g says how old, and what then loads it again.
 - **The memory limit of the program.** A library must not change it for a full program without a sign. So the generator does it for new apps. For other apps, the plan of M5h must find an answer.
 
 ## How this page is used

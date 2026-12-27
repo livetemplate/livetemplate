@@ -68,7 +68,7 @@ The note on a phone. The app can use its own text and look:
 
 ## Decisions
 
-Already decided, and not open here: the page starts again after a break, and the client saves no click (question 4 of [m5.md](../m5.md)). An action that was sent is never sent again. One exception is safe, because the server ran nothing: a submit whose file the server does not have any more (M5f, decision 8). Question 5 made no other exception. `IsReconnect` gets its value from the page id ([m5b.md](m5b.md), decisions 12 and 16).
+Already decided, and not open here: the client saves no click (question 4 of [m5.md](../m5.md)). After a break, the page goes on if `Mount` gives the same data as before, and else it starts again (owner, 2026-12-27). Phase A of [M5i](m5i.md) builds this last, and the client needs no part of it here. An action that was sent is never sent again. One exception is safe, because the server ran nothing: a submit whose file the server does not have any more (M5f, decision 8). Question 5 made no other exception. `IsReconnect` keeps the meaning of v0.39.12 ([m5b.md](m5b.md), decision 16).
 
 **Links (Phase A)**
 
@@ -170,7 +170,7 @@ Already decided, and not open here: the page starts again after a break, and the
     - A saved text that still waits in the line goes away, when a newer text of the same field comes
     - If the server refuses an action, the line goes on. If the network gives no answer, the action gets "No answer", and all behind it "Not sent"
 18. Core sends the answer in two pieces, if the action asked for slow work with `Async`. The first piece ends the action, so "Loading" shows and the line goes on. The second one brings the result. The JSON request for the first tree does the same, if `Mount` has an `Async`.
-    - The result does not use the data of the first request, because a later click can have changed it. Core loads the stored fields, runs `Mount` again, and then uses the result
+    - The result does not use the data of the first request, because a later click can have changed it. Core loads the stored fields, runs `Mount` again, and then uses the result. After M5i there are no stored fields, so core only runs `Mount`
     - The cost: `Mount` runs one more time, and the result does not find a field without a tag that the action set
     - The copy of the page in core counts the open work. Otherwise the answer to the next click ends "Loading" too early (open: M5b Phase E)
     - If the answer ends without its second piece, the client asks for the full page, and the user sees "No answer". In a trial, a `WriteTimeout` shorter than the work gave exactly this: the first piece, and then an error (ran)
@@ -225,6 +225,7 @@ Already decided, and not open here: the page starts again after a break, and the
 - **Not now, although small:** the attribute of decision 7. M5b changes `template.go` in Phase B now, and again in Phases D and E.
 - **After M4b Phase G and the client part of M5b Phase D:** Phase A. `handleNavigationResponse` is in `livetemplate-client.ts`, and both milestones change this file. Because of the answer to question 3, the page id of M5b Phase D needs no code for the exchange.
 - **After M5b Phase E and M5c Phase C:** Phase C. M5c changes `transport/websocket.ts`, which Phase C removes, and brings the redirect that the states need.
+- **From [M5h](m5h.md), decision 16:** if a topic is refused after a break, Phase C shows a note and keeps the page and its text. An error of the check is no refusal. The client asks more than one time before it shows the note.
 - **With M5b Phase E:** the core half of decision 18, because it changes decision 15 of M5b. So it is built one time.
 
 ## Phases
@@ -325,12 +326,12 @@ The 43 tests of the trial (`A1` to `G1`) sort this way. On the client of M4b 36 
 
 - After a pause, a phone frequently has a dead connection. The first click can then get the note, because the client saves no click.
 - The first tree sends the page a second time, and without compression, if the app did not turn it on. This is the largest cost on a slow network, and no milestone has it.
-- Without a WebSocket, a request with a file goes beside the line. If a click at the same moment changes the same stored field, one change is lost. This is also a known gap of M5f.
+- Without a WebSocket, a request with a file goes beside the line. If a click at the same moment changes the same stored field, one change is lost. This is also a known gap of M5f. M5i removes the stored fields, and with them this gap.
 - Over HTTP there is no ping. An action on a dead network waits until the browser ends it, and the loading bar shows during this time. Only the request for the page has a limit (decision 5).
 - If the server answers pings but its first tree never comes, the page stays in `connecting` (ran). The client cannot see a difference to a slow `Mount`, and HTTP would run the same `Mount`.
 - If the user closes the tab with the note on the page, the text that was not saved is lost. If the page shows a different record after the break, the text stands in the field of this record. The next key then saves it there (known gap of M4b, `data-key` on the form ends it).
 - Decision 13 sees only what the browser still holds. Of 20 MB, the first 2.7 MB were already in other buffers (ran). So a text under the limit of core can wait there on a slow network, and the connection then counts as dead (open).
-- After decision 11, a return to the tab does not run `Mount`. An app that changes data without a `Publish` then shows old data until the next action.
+- After decision 11, a return to the tab does not run `Mount`. An app that changes data without a `Publish` or a signal of M5i then shows old data until the next action.
 
 ## Contract
 
