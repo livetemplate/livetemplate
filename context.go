@@ -127,7 +127,7 @@ type Context struct {
 // larger Context makes each copy larger, and each action makes about nine copies.
 type contextShared struct {
 	inRequest  bool   // of HTTP, see calledInRequest
-	redirected uint16 // the status of Redirect, or 0
+	redirected uint16 // the status that Redirect wrote, or 0
 	resets     fieldResets
 
 	// ended says that the method returned and core took its work. What a result of Async
@@ -473,11 +473,51 @@ func (c *Context) Redirect(url string, code int) error {
 		return ErrInvalidRedirectURL
 	}
 
-	// The redirect writes the response header, so the flash cookie goes first.
+	if c.shared != nil {
+		c.shared.redirected = uint16(code)
+		if done := c.redirectClient(url, code); done {
+			return nil
+		}
+	}
+	c.writeRedirect(url, code)
+	return nil
+}
+
+// redirectClient does a redirect for the client in a way that keeps the flash and what the
+// user typed. A fetch follows a redirect with status 303 by itself, and so uses up the flash
+// before the browser shows the new page. The statuses 307 and 308 say that the browser sends
+// the form again, so they stay a real redirect.
+func (c *Context) redirectClient(url string, code int) bool {
+	if code < http.StatusMovedPermanently || code > http.StatusSeeOther || !isOfClient(c.r) {
+		return false
+	}
+	if url == "" {
+		url = relativeSelfReference(c.r)
+	}
+	at := addressOf(c.r)
+	to, err := at.Parse(url)
+	switch {
+	case err != nil:
+		return false
+	case to.Path == at.Path && to.RawQuery == at.RawQuery:
+		return false // the answer is the page that the user has, so the text in other forms stays
+	default:
+		c.setFlashCookie()
+		c.w.Header().Set(locationHeader, hexEscapeNonASCII(url))
+		c.shared.redirected = http.StatusNoContent
+		c.w.WriteHeader(http.StatusNoContent)
+	}
+	return true
+}
+
+func (c *Context) setFlashCookie() {
 	if c.flashSetter != nil {
 		setFlashCookie(c.w, c.flashSetter.getFlashValues())
 	}
+}
 
+func (c *Context) writeRedirect(url string, code int) {
+	c.setFlashCookie() // first, because the redirect writes the header
 	if strings.HasPrefix(url, "/") {
 		// Absolute-path target: unchanged behaviour. http.Redirect does not
 		// resolve absolute paths, so the stripped request path is irrelevant.
@@ -495,11 +535,6 @@ func (c *Context) Redirect(url string, code int) error {
 		}
 		writeRelativeRedirect(c.w, c.r, target, code)
 	}
-
-	if c.shared != nil {
-		c.shared.redirected = uint16(code)
-	}
-	return nil
 }
 
 // relativeSelfReference returns "./<last-segment>", a relative reference a

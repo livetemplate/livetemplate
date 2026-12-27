@@ -1,6 +1,7 @@
 package livetemplate
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/base64"
 	"maps"
@@ -24,6 +25,10 @@ const (
 
 	// dialogHeader is in the POST of a form with a file. It says the same as Dialog in a message.
 	dialogHeader = "X-Lvt-Dialog"
+
+	// locationHeader is in the answer to a POST of the client whose method redirects to a
+	// different page. The status is 204, so that no fetch loads that page. The client does it.
+	locationHeader = "X-Lvt-Location"
 
 	pageRandomSize = 22
 )
@@ -96,7 +101,11 @@ func (h *liveHandler) takePageToken(r *http.Request) (_ *http.Request, token pag
 		text = r.Header.Get(pageHeader)
 		number, _ = strconv.ParseUint(r.Header.Get(numberHeader), 10, 64)
 	}
-	r = r.WithContext(r.Context()) // a copy
+	ctx := r.Context()
+	if r.Header.Get(pageHeader) != "" && wantsJSON(r) {
+		ctx = context.WithValue(ctx, ofClientKey{}, true)
+	}
+	r = r.WithContext(ctx) // a copy
 	if hasHeader {
 		r.Header = maps.Clone(r.Header)
 		delete(r.Header, pageHeader)
@@ -114,6 +123,20 @@ func (h *liveHandler) takePageToken(r *http.Request) (_ *http.Request, token pag
 		r.URL = &address
 	}
 	return r, parsePageToken(text, h.config.Template.name), number
+}
+
+type ofClientKey struct{}
+
+// isOfClient reports whether r is a POST of a client that reads the headers of this file, or
+// the GET after a redirect of this POST.
+func isOfClient(r *http.Request) bool { return r.Context().Value(ofClientKey{}) != nil }
+
+// addressOf gives the address of a request as the browser sent it, before http.StripPrefix.
+func addressOf(r *http.Request) *url.URL {
+	if u, err := url.ParseRequestURI(r.RequestURI); err == nil {
+		return u
+	}
+	return r.URL
 }
 
 // cutParam takes a parameter out of a query and returns its last value, because the client

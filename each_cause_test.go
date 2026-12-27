@@ -1049,7 +1049,7 @@ func eachCause() []cause {
 		{rule: "m7 r6", name: "Redirect", over: onItsSocket, before: showErrors, do: besideSocket(action("leave")), want: effects{
 			ran:    []string{"guard leave"},
 			page:   "count=1 stored=1 synced=1 text=left loading=false",
-			answer: "303" + noStore + nextPage,
+			answer: onSocketReply + " X-Lvt-Location=/next",
 			other:  []string{"push: synced=1", "push: text=heard"},
 			saved:  []string{"stored=1 synced=1"},
 		}},

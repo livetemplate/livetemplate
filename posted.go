@@ -193,7 +193,7 @@ func (s *socket) posted(p *postedAction) (goOn bool) {
 			s.page.forget()
 		}
 		p.end.n, p.end.address, p.end.status, p.end.header = n, address.String(), p.outcome.redirected, http.Header{}
-		for _, name := range []string{"Set-Cookie", "Location"} {
+		for _, name := range []string{"Set-Cookie", "Location", locationHeader} {
 			if values := p.w.Header()[name]; values != nil {
 				p.end.header[name] = values
 			}
@@ -239,14 +239,6 @@ func (s *socket) posted(p *postedAction) (goOn bool) {
 		return nil
 	})
 	return goOn
-}
-
-// addressOf gives the address of a request as the browser sent it, before http.StripPrefix.
-func addressOf(r *http.Request) *url.URL {
-	if u, err := url.ParseRequestURI(r.RequestURI); err == nil {
-		return u
-	}
-	return r.URL
 }
 
 // keepEnd keeps how an action ended, for a repeated request. After a redirect with status 307

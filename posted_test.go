@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"mime/multipart"
@@ -712,9 +713,9 @@ func TestFileActionEnds(t *testing.T) {
 		close(w.body.wait)
 		post(w, t.Context())
 		got := receive(t, "the answer", w.done)
-		wantStatus(t, "the file", got, http.StatusSeeOther)
-		if got.header.Get("Location") != "/next" {
-			t.Errorf("the address is %q", got.header.Get("Location"))
+		wantStatus(t, "the file", got, http.StatusNoContent)
+		if got.header.Get(locationHeader) != "/next" {
+			t.Errorf("the address is %q", got.header.Get(locationHeader))
 		}
 		w.ws.expectNothing(t, "after a redirect")
 		w.ws.send(t, "inc", nil) // the address can be a download, and then the page stays
@@ -898,7 +899,7 @@ func TestPostedTwice(t *testing.T) {
 			first := p.saveFile(action, n)
 			runs, kept := s.c.runs.Load(), files()
 			second := p.saveFile(action, n)
-			if first.status != second.status || first.header.Get("Location") != second.header.Get("Location") ||
+			if first.status != second.status || first.header.Get(locationHeader) != second.header.Get(locationHeader) ||
 				first.header.Get(doneHeader) != second.header.Get(doneHeader) {
 				t.Errorf("the second answer is %v, want %v", second, first)
 			}
@@ -1424,4 +1425,95 @@ func TestLastPushArrives(t *testing.T) {
 			}
 		})
 	}
+}
+
+// panelController has data that no tab and no reload keeps, and forms that redirect.
+type panelController struct{ wait chan struct{} }
+
+type panelState struct {
+	Open  bool
+	Tab   string
+	Count int
+	Kept  string `lvt:"persist"`
+}
+
+const panelPage = `<p>{{if .Open}}open{{else}}closed{{end}}</p><p>count-{{.Count}}</p><p>tab-{{.Tab}}</p><p>kept-{{.Kept}}</p><p>flash-{{.lvt.Flash "ok"}}</p>`
+
+func (c *panelController) Mount(s panelState, ctx *Context) (panelState, error) {
+	s.Tab = ctx.GetString("tab") + ctx.UserID()
+	if ctx.GetString("tab") == "away" {
+		return s, ctx.Redirect("/other", http.StatusSeeOther)
+	}
+	if ctx.GetString("tab") == "broken" {
+		return s, errors.New("the list is gone")
+	}
+	return s, nil
+}
+
+func (c *panelController) Open(s panelState, _ *Context) (panelState, error) {
+	s.Open = true
+	return s, nil
+}
+
+func (c *panelController) Tick(s panelState, _ *Context) (panelState, error) {
+	s.Count++
+	return s, nil
+}
+
+func (c *panelController) Work(s panelState, ctx *Context) (panelState, error) {
+	Async(ctx, func(context.Context) (int, error) { <-c.wait; return 7, nil }, func(s panelState, n int, _ error) (panelState, error) {
+		s.Count = n
+		return s, nil
+	})
+	return s, nil
+}
+
+func (c *panelController) Save(s panelState, ctx *Context) (panelState, error) {
+	s.Kept = ctx.GetString("kept")
+	ctx.SetFlash("ok", "saved")
+	if ctx.GetString("cookie") != "" {
+		if err := ctx.SetCookie(&http.Cookie{Name: "theme", Value: "dark"}); err != nil {
+			return s, err
+		}
+	}
+	return s, ctx.Redirect(ctx.GetString("to"), http.StatusSeeOther)
+}
+
+func panelServer(t *testing.T) (c *panelController, p *browserPage, ws *tab) {
+	t.Chdir(t.TempDir())
+	c = &panelController{wait: make(chan struct{})}
+	srv, _, _ := setupTopicServerH(t, c, AsState(&panelState{}), panelPage, WithAuthenticator(headerGroupAuth{}), WithUpload("doc", UploadConfig{MaxFileSize: 100_000}))
+	p = loadPageOf(t, srv, "/", "g1")
+	return c, p, p.connect(t, "/")
+}
+
+func (p *browserPage) saveTo(t *testing.T, n int, to string, more ...string) answered {
+	var b bytes.Buffer
+	w := multipart.NewWriter(&b)
+	for i, v := range append([]string{"lvt-action", "save", "to", to, "kept", "new"}, more...) {
+		if i%2 == 1 {
+			_ = w.WriteField(append([]string{"lvt-action", "save", "to", to, "kept", "new"}, more...)[i-1], v)
+		}
+	}
+	f, _ := w.CreateFormFile("doc", "a.txt")
+	_, _ = f.Write([]byte("x"))
+	_ = w.Close()
+	return p.sendFile(t.Context(), &b, w.FormDataContentType(), n)
+}
+
+// A redirect to a different page comes in a header, so that no fetch loads the page and
+// uses up its flash.
+func TestRedirectOfClient(t *testing.T) {
+	_, p, _ := panelServer(t)
+	for n, how := range []string{"without a WebSocket", "with a WebSocket", "a repeated request"} {
+		got := p.saveTo(t, min(n, 1), "/two")
+		wantStatus(t, how, got, http.StatusNoContent)
+		if got.header.Get(locationHeader) != "/two" || !strings.Contains(fmt.Sprint(got.header["Set-Cookie"]), "lvt-flash=ok=saved") {
+			t.Errorf("%s: the headers are %v", how, got.header)
+		}
+	}
+	old := &browserPage{srv: p.srv, group: "g1"} // a client that sends no token
+	got := old.saveTo(t, 0, "/two")
+	wantStatus(t, "an older client", got, http.StatusSeeOther)
+	wantStatus(t, "the own page without a WebSocket", p.saveTo(t, 0, "/"), http.StatusSeeOther)
 }
