@@ -1334,15 +1334,16 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request, token p
 	}
 
 	// The body can take minutes, so the page can have a WebSocket now, or none any more.
+	var waited *postedAction
 	if number != 0 {
 		for conn := h.connectionOf(token, userID, groupID); conn != nil; conn = h.connectionOf(token, userID, groupID) {
 			own = conn
-			p := &postedAction{
+			waited = &postedAction{
 				turn: newTurn("websocket", number), request: r, opened: connectReq, w: w,
 				uploads: uploadRegistry, folder: folder, ended: make(chan struct{}),
 			}
-			if p.run(conn) {
-				p.answer()
+			if waited.run(conn) {
+				waited.answer()
 				return
 			}
 			if conn.ClosedByApp.Load() {
@@ -1377,7 +1378,7 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request, token p
 	}
 	p := livePage{
 		connState: q.connSt, h: h, uploads: uploadRegistry,
-		userID: userID, path: r.URL.Path, opened: connectReq, request: r, browser: asked, w: w,
+		userID: userID, path: r.URL.Path, opened: connectReq, request: r, browser: asked, w: w, waited: waited,
 	}
 	h.answerAction(&p, newTurn("http", 0)) // a request has only one answer, so the browser needs no number
 }
@@ -1402,6 +1403,9 @@ func fileErrors(refused error, ended []FieldError) map[string]string {
 // browser without JavaScript gets a page.
 func (h *liveHandler) answerAction(p *livePage, t *turn) {
 	res := p.run(t)
+	if p.waited != nil {
+		p.waited.waits(false)
+	}
 	var refused *actionRefusedError
 	isRefused := errors.As(res.err, &refused)
 	if isRefused {

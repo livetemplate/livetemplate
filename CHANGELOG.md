@@ -146,7 +146,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - The answer over HTTP has the status 204 and no body. After `ctx.Redirect`, it is the redirect as before. If the WebSocket closes during the action, the answer has the update.
   - If the browser sends the same request again, the action does not run a second time. Chrome does this if a server closes the connection without an answer.
   - A form that arrived in full counts, also if a time limit of middleware ends the request, or if the user loads the page again while the action waits.
-  - While the action waits for its page, the `WriteTimeout` of the server does not end the request.
+  - While the action waits for its page or runs, the `WriteTimeout` of the server does not end the request. It starts again for the answer.
   - A temporary file stays until the next form with a file of its page, or until the WebSocket closes. A file that an `Async` or a `Stream` of its action uses stays until this work ends.
   - `Async` and `Stream` work in such an action. Their `ctx` lives as long as the page, also in the result of the work. After the method, a value that a router put into the request is the one of the WebSocket, because a router uses its values again for other requests. So read `chi.URLParam` in the method, and give the text to the work.
   - If the WebSocket is on a different server than the request, the action runs on a new page, as before. With a `PubSubBroadcaster`, the open page now takes the stored fields that the action changed.

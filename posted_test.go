@@ -972,6 +972,31 @@ func TestPostedFileWriteTimeout(t *testing.T) {
 	wantStatus(t, "the next file", p.saveFile("save", 3), http.StatusNoContent)
 }
 
+// The page closes while the file waits. Then the method runs over HTTP, and the limit of the
+// server is still only for the answer. Middleware can also take the limit away for an upload.
+func TestPostedFileWriteTimeoutAfterWait(t *testing.T) {
+	s := newFileServer(t)
+	srv := httptest.NewUnstartedServer(s.Config.Handler)
+	srv.Config.WriteTimeout = 300 * time.Millisecond
+	srv.Start()
+	defer srv.Close()
+	p := loadPageOf(t, srv, "/", "g1")
+	ws := p.connect(t, "/")
+	ws.send(t, "signOut", nil)
+	receive(t, "the busy method", s.c.inside)
+	done := make(chan answered, 1)
+	go func() { done <- p.saveFile("slow", 2) }()
+	time.Sleep(100 * time.Millisecond)
+	_ = ws.ws.Close()
+	receive(t, "the method of the file", s.c.inside)
+	time.Sleep(600 * time.Millisecond)
+	s.c.release <- struct{}{}
+	s.c.release <- struct{}{}
+	got := receive(t, "the answer", done)
+	wantStatus(t, "the file", got, http.StatusOK)
+	wantIn(t, "the answer", got.body, "a.txt after")
+}
+
 // Middleware can read the form, for example for a CSRF token. Then the body is closed or nil.
 func TestPostedFormReadBefore(t *testing.T) {
 	for name, after := range map[string]func(*http.Request){

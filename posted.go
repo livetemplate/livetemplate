@@ -107,7 +107,6 @@ func (h *liveHandler) connectionOf(token pageToken, userID, groupID string) (new
 // only its end counts, because it writes to the request.
 func (p *postedAction) run(conn *session.Connection) bool {
 	p.waits(true)
-	defer p.waits(false)
 	if conn.EnqueueDispatchUntil(conn.Left(), &session.DispatchRequest{Posted: p}) {
 		select {
 		case <-p.ended:
@@ -118,12 +117,17 @@ func (p *postedAction) run(conn *session.Connection) bool {
 		return false
 	}
 	<-p.ended
-	return !p.notRun
+	if p.notRun {
+		return false
+	}
+	p.waits(false)
+	return true
 }
 
 // waits takes the time limits of the server away while the action waits for its page. After
-// it, the answer has the full WriteTimeout. Without this, a slow click before the action ends
-// the request. Middleware can hide the connection, and then the limits stay.
+// the method, also if it runs over HTTP then, the answer has the full WriteTimeout. Without
+// this, a slow click before the action ends the request. Middleware can hide the connection,
+// and then the limits stay.
 func (p *postedAction) waits(on bool) {
 	server, _ := p.request.Context().Value(http.ServerContextKey).(*http.Server)
 	if server == nil {
