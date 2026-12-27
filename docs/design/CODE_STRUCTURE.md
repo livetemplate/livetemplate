@@ -167,4 +167,4 @@ These files are the package `livetemplate`, which an app imports.
 | `internal/benchharness` | A connection for benchmarks that has no network |
 | `testdata` | Templates, expected output, and the client code that the tests run |
 
-The tests of a package are next to its code. `update_parity_test.go` is the most important one for Build and Diff: it compares the page after random updates with the page that `html/template` makes. The tests in a browser are in `e2e/inspect` and in the repository of [lvt](https://github.com/livetemplate/lvt).
+The tests of a package are next to its code. `update_parity_test.go` is the most important one for Build and Diff: it compares the page after random updates with the page that `html/template` makes. The tests in a browser are in `e2e/inspect` and in the repository of [lvt](https://github.com/livetemplate/lvt). The tests of the store with v0.39.12 and with databases are in `e2e/store`, a module of its own.

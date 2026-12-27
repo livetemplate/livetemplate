@@ -1,0 +1,32 @@
+name: Store E2E
+
+on:
+  push:
+    branches: [ main ]
+    paths-ignore:
+      - 'docs/plans/**'
+      - 'LICENSE'
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  store-e2e:
+    name: Store E2E
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GOWORK: 'off'
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+
+    - name: Set up Go
+      uses: actions/setup-go@v5
+      with:
+        go-version-file: e2e/store/go.mod
+        cache-dependency-path: e2e/store/go.sum
+
+    - name: Use one Redis with an older version of core
+      working-directory: e2e/store
+      run: go vet ./... && go test -race -timeout=300s ./...

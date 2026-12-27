@@ -6,7 +6,7 @@ The owner approved the interface and `ctx.EndSession()` on 2026-12-26. This page
 
 ## State
 
-Done: the design, its trials, the corrections after an attack on it, and steps 1 to 3. The page name has the prefix, and the store has one record for each page. Next: step 4.
+Done: the design, its trials, the corrections after an attack on it, and steps 1 to 4. The page name has the prefix, the store has one record for each page, and v0.39.12 works beside it. Next: step 5.
 
 ## Decisions
 
@@ -166,6 +166,26 @@ One call to a real Redis on the same computer, medians of 6 runs in microseconds
 | The same, two pages in turns | 155, 181 | 181, 248 |
 | Load, 100 bytes and 8 KB | 147, 192 | 129, 169 |
 
+The whole way of a request, with a browser connection and a real Redis on the same computer. Medians of 4 runs in microseconds, with stored fields of 50 bytes and 8 KB:
+
+| Way | v0.39.12 | New |
+|---|---|---|
+| Click on a WebSocket | 446, 542 | 434, 503 |
+| Clicks on two pages in turns | 433, 545 | 444, 591 |
+| Form with POST and its redirect | 1,641, 2,121 | 1,528, 2,012 |
+| First load of a page | 1,255, 1,419 | 1,054, 1,212 |
+| Load again | 884, 1,075 | 634, 871 |
+
+A store of an app that needs 10 ms for each call, median time of a click in milliseconds:
+
+| Tabs | v0.39.12 | New |
+|---|---|---|
+| 1 tab, or 20 tabs on different pages | 10.3, 10.7 | 10.3, 10.5 |
+| 2 tabs of one page in turns | 10.3 | 10.3 |
+| 3 or 20 tabs of one page that all click without a pause | 10.3, 10.8, and changes are lost | 20.6, 20.9 |
+
+In the last line, a click also waits for the save before it. This is accepted, because v0.39.12 is faster there only by the loss of changes: after the run with 20 tabs, 5 of 6 fields were gone.
+
 Two pages that save in turns are slower, because each save then moves the main page to its own fields. This is accepted. v0.39.12 is faster there only because it drops the fields of the other page.
 
 ## Files
@@ -174,6 +194,7 @@ Two pages that save in turns are slower, because each save then moves the main p
 - `stored_record.go`: the version, the origin and the mark
 - `stored_fields.go`, `stored_save.go`: what a tab knows, and what a refused save does
 - `check_store.go`: `CheckSessionStore`
+- `e2e/store/`, `.github/workflows/store-e2e.yml`: the tests with v0.39.12 and with databases
 - `end_session.go` new?: the method, the list of handlers, the message
 - `page_id.go`, `stored_fields.go`: decision 9
 - `mount.go`, `run.go`, `context.go`: the end of an action, the close code, and decision 28
@@ -188,7 +209,7 @@ Each step is one commit with its tests.
 1. The page name has the prefix. Two tests of `page_id_test.go` compute the name and change with it. The tab sync has no request, so there core takes the name without a look at the prefix.
 2. `stored_record.go` with the test of all orders, and `CheckSessionStore`.
 3. The new interface, both stores, their limits, and all users of the store. Steps 2 and 3 are one commit, because the old interface cannot stay beside the new one.
-4. The tests with v0.39.12 in a real Redis.
+4. The tests with v0.39.12 in a real Redis. They are in a module of their own, `e2e/store`, because one program cannot have two versions of core.
 5. Decision 28.
 6. `EndSession` on one server, with several handlers.
 7. The message to other servers, and code 4001 in core.
@@ -214,6 +235,7 @@ These tests are new, except those marked "today".
 - [x] `TestRedisStore_LostAnswer`, `_ErrorsThatPass` and `_RefusedCommands` do the same as the tests of Phase C with these names
 - [x] `TestStoredFields_Asset` (today): a file makes no record and has no page name
 - [x] `TestStoredFields_Limits`: 500 pages leave 50, and pages of 60 KB leave 1 MiB, also with a `state` above 64 KB
+- [x] `TestReleased_Update`, `_StepBack` and `_SideBySide` (`e2e/store`): a program with the real v0.39.12 and this core use one real Redis. Both read what the other one wrote, also in a random order
 - [x] `TestCheckSessionStore`: the stores of core pass, and each wrong store of the test fails, except the three that [Contract](#contract) names
 - [ ] `TestSQLExample`: the code in the docs and its cleanup pass on SQLite and PostgreSQL
 - [ ] `TestEndSession`: HTTP and WebSocket, with `Publish`, `Async`, an error and a panic, before and after `SignOut`
