@@ -213,7 +213,7 @@ func (p *livePage) runMethod(t *turn, res *outcome) {
 	} else {
 		t.tr.result("r6", "The method returned no error.")
 		p.keep(next)
-		if over != 0 { // the other tabs load again
+		if over != 0 { // a tab sync would close the other tabs before the answer
 			p.h.saveFields(t.ctx, p.connState, nil)
 		} else {
 			ts.persist(t.ctx)

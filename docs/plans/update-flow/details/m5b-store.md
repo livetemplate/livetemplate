@@ -6,7 +6,7 @@ The owner approved the interface and `ctx.EndSession()` on 2026-12-26. This page
 
 ## State
 
-Done: the design, its trials, the corrections after an attack on it, and steps 1 to 5. The page name has the prefix, the store has one record for each page, v0.39.12 works beside it, and a form with a file needs one read. The SQL example of step 9 is done too. Steps 6 and 7 are also done: `ctx.EndSession()`, the message to other servers, and code 4001 in core. Next: step 8.
+Done: the design, its trials, the corrections after an attack on it, and steps 1 to 5. The page name has the prefix, the store has one record for each page, v0.39.12 works beside it, and a form with a file needs one read. The SQL example of step 9 is done too. Steps 6 and 7 are also done: `ctx.EndSession()`, the message to other servers, and code 4001 in core. Step 8 is done in the client, with its tests in Chrome. Next: the end of step 9, and the last runs.
 
 ## Decisions
 
@@ -112,7 +112,7 @@ Done: the design, its trials, the corrections after an attack on it, and steps 1
       - alternative: one default store for the process | because: the tests of an app then see each other's fields
     - Two handlers of one process can have a broadcaster each. So the message has the name of the process that sent it, and this process ignores it | because: it otherwise closes the page of the action (tested)
     - If the store gives no answer for the mark, the tab closes | because: a new load costs less than old private data on the screen
-    - The list of handlers uses weak pointers. Core also removes what each of them has in memory for this session: the last page over HTTP, and messages that wait
+    - The list of handlers uses weak pointers. Core also removes what each of them has in memory for this session: what it knows of the records, and messages that wait. The last page over HTTP stays, because the next answer only has the changes to it, and a new load drops it
     - v0.39.12 ignores the message (tested). Without a broadcaster, a tab there stays open until its next save. The mark refuses this save if the tab knew a record
 22. In `Mount` and `OnConnect`, the method removes the fields and closes no tab.
     - alternative: close them | because: two tabs whose `Mount` calls it then make each other load again without end
@@ -258,9 +258,9 @@ These tests are new, except those marked "today".
 - [x] `TestEndSession_NextClick`: after the end, the next click on the same page is stored, without an old field
 - [x] `TestEndSession_BrowserLeaves`: the records are gone, also if the browser leaves during the call
 - [x] `TestEndSession_OtherHandler`, `_OtherServer`, `_WithoutBroadcaster`, `_SaveOnItsWay`, `_Mount`, `_LateCall`
-- [x] `TestEndSession_AnswerFirst`, `_StoreFails`, `_StopsWork`, `_InOnUpload`, `_MessageComesBack`, `_ReservedName`
-- [ ] `TestEndSession_Browser` (chromedp): the second tab loads again and shows no old text. A page from a form post does not send it again. An embed connects again
-- [ ] `TestEndSession_OldClient` (chromedp, client 0.39.8): the second tab shows the fresh state after 20 seconds
+- [x] `TestEndSession_AnswerFirst`, `_StoreFails`, `_StopsWork`, `_ResultWaits`, `_WaitingMessage`, `_RememberedRecord`, `_NoAnswerForMark`, `_InOnUpload`, `_MessageComesBack`, `_ReservedName`
+- [x] `TestEndSession_Browser` (chromedp): the second tab loads again and shows no old text. A page from a form post does not send it again. An embed connects again
+- [x] `TestEndSession_OldClient` (chromedp, client 0.39.8): the second tab shows the fresh state after at most 20 seconds, or at its next click
 - [x] `TestFileFormCalls`: a form with a small file needs one read and one write, also while other sessions save. `TestClickDuringUpload` (today) passes
 - [x] `TestDirectUploadsOnTwoServersAtTheSameMoment` (today) and `TestHealth_TwoServers` pass
 - [x] `BenchmarkSessionStore` runs. A save on one page and a load are not slower than in v0.39.12, see [Speed](#speed)

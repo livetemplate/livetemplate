@@ -649,7 +649,7 @@ func (s *socket) loop() {
 				return
 			}
 			if m.err != nil {
-				if WSIsUnexpectedCloseError(m.err, WSCloseGoingAway, WSCloseAbnormalClosure) {
+				if WSIsUnexpectedCloseError(m.err, WSCloseGoingAway, WSCloseAbnormalClosure, WSCloseSessionEnded) {
 					slog.Warn("WebSocket error",
 						slog.String("component", "live_handler"),
 						slog.Any("error", m.err))

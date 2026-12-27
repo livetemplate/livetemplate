@@ -21,10 +21,11 @@ import (
 type endState struct {
 	Note  string `lvt:"persist"`
 	Theme string `lvt:"persist"`
+	Lang  string `lvt:"persist,sync"`
 	Text  string
 }
 
-const endPageText = `<p>{{printf "note-%s" .Note}} {{printf "theme-%s" .Theme}} {{printf "text-%s" .Text}}{{if .lvt.Pending}} loading{{end}}</p><b>{{.lvt.Error "_general"}}</b>` +
+const endPageText = `<p>{{printf "note-%s" .Note}} {{printf "theme-%s" .Theme}} {{printf "text-%s" .Text}}</p><i>{{if .lvt.Pending}}loading{{else}}idle{{end}}</i><b>{{.lvt.Error "_general"}}</b>` +
 	`<ul>{{range .lvt.Uploads "doc"}}<li>{{.ClientName}}</li>{{end}}</ul>`
 
 // endController signs out in each way that an app can.
@@ -54,7 +55,7 @@ func (c *endController) Mount(s endState, ctx *Context) (endState, error) {
 }
 
 func (c *endController) Set(s endState, ctx *Context) (endState, error) {
-	for name, field := range map[string]*string{"note": &s.Note, "theme": &s.Theme, "text": &s.Text} {
+	for name, field := range map[string]*string{"note": &s.Note, "theme": &s.Theme, "lang": &s.Lang, "text": &s.Text} {
 		if ctx.Has(name) {
 			*field = ctx.GetString(name)
 		}
@@ -73,6 +74,10 @@ func (c *endController) Seen(s endState, _ *Context) (endState, error) {
 	return s, nil
 }
 
+func (c *endController) Fail(s endState, _ *Context) (endState, error) {
+	return s, errors.New("PRIVATE message")
+}
+
 // SignOut takes the ways from the browser.
 func (c *endController) SignOut(s endState, ctx *Context) (endState, error) {
 	how := ctx.GetString("how")
@@ -81,6 +86,10 @@ func (c *endController) SignOut(s endState, ctx *Context) (endState, error) {
 		cookie()
 	}
 	c.late <- ctx.EndSession
+	if strings.Contains(how, "after the work") {
+		close(c.release)
+		time.Sleep(100 * time.Millisecond) // the result now waits for the end of this action
+	}
 	if err := ctx.EndSession(); err != nil {
 		return s, err
 	}
@@ -283,8 +292,10 @@ func TestEndSession_AnswerFirst(t *testing.T) {
 		t.Run(over, func(t *testing.T) {
 			t.Chdir(t.TempDir())
 			s := newEndServer(t, nil, WithUpload("doc", UploadConfig{MaxFileSize: 1000}))
-			page, _ := s.open(t, "/")
+			page, own := s.open(t, "/")
 			_, other := s.open(t, "/")
+			own.do(t, "set", "lang", "de") // the sign-out empties it, and its tab sync would close the tab too early
+			other.update(t)
 			writing, goOn := make(chan struct{}), make(chan struct{})
 			core := s.Config.Handler
 			s.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -415,7 +426,14 @@ func TestEndSession_BrowserLeaves(t *testing.T) {
 // failingEnd has an error in one of the calls.
 type failingEnd struct {
 	SessionStore
-	set, delete atomic.Bool
+	set, delete, get atomic.Bool
+}
+
+func (s *failingEnd) Get(ctx context.Context, session, page string) ([]byte, int64, error) {
+	if s.get.Load() {
+		return nil, 0, errBroken
+	}
+	return s.SessionStore.Get(ctx, session, page)
 }
 
 var errBroken = errors.New("10.0.0.7: no connection")
@@ -611,6 +629,18 @@ func TestEndSession_MessageComesBack(t *testing.T) {
 	own.wantOpen(t, "the page of the action")
 }
 
+// If a server cannot read the mark, its tab closes too: to load a page again costs less than
+// to show the data of a user who signed out.
+func TestEndSession_NoAnswerForMark(t *testing.T) {
+	store := &failingEnd{SessionStore: newTableStore()}
+	a, b := newEndServer(t, store.SessionStore), newEndServer(t, store)
+	_, own := a.open(t, "/")
+	_, other := b.open(t, "/other")
+	store.get.Store(true)
+	own.do(t, "signOut", "", nil)
+	other.wantClosed(t, "the tab of the handler without its store")
+}
+
 // Without messages, a tab on a different server loads again after its next save.
 func TestEndSession_WithoutBroadcaster(t *testing.T) {
 	a, b := endServers(t, false)
@@ -657,6 +687,8 @@ func TestEndSession_Mount(t *testing.T) {
 		page, own := s.open(t, "/")
 		wantPage(t, page.text, "note- theme- text-mounted")
 		other.wantOpen(t, "after Mount")
+		own.do(t, actionNavigate, "q", "1")
+		other.wantOpen(t, "after Mount for a link")
 		if got := s.stored(t, "/", "/other"); strings.Contains(got, "PRIVATE") {
 			t.Errorf("the store has %s", got)
 		}
@@ -708,7 +740,7 @@ func TestEndSession_StopsWork(t *testing.T) {
 	wantIn(t, "during the work", asText(own.update(t)), "loading")
 	receive(t, "the work", s.c.inside)
 	own.send(t, "signOut", nil)
-	if got := asText(own.update(t)); strings.Contains(got, "loading") || strings.Contains(got, "PRIVATE") {
+	if got := asText(own.update(t)); !strings.Contains(got, "idle") || strings.Contains(got, "PRIVATE") {
 		t.Errorf("the page after the end: %s", got)
 	}
 	waitFor(t, "the end of the work", func() bool { return s.c.gone.Load() == 2 })
@@ -720,6 +752,60 @@ func TestEndSession_StopsWork(t *testing.T) {
 	close(s.c.release)
 	if got := asText(own.update(t)); !strings.Contains(got, "result of ") || strings.Contains(got, "PRIVATE") {
 		t.Errorf("the result of new work: %s", got)
+	}
+}
+
+// A result that waits for the end of the sign-out also has the data of the old user.
+func TestEndSession_ResultWaits(t *testing.T) {
+	s := newEndServer(t, nil)
+	_, own := s.open(t, "/")
+	own.do(t, "set", "note", "PRIVATE")
+	own.send(t, "work", nil)
+	own.update(t)
+	receive(t, "the work", s.c.inside)
+	own.send(t, "signOut", map[string]any{"how": "after the work"})
+	wantIn(t, "the answer", asText(own.update(t)), "text-bye")
+	own.expectNothing(t, "a result after the end")
+}
+
+// The message of a form waits for the WebSocket of its answer. A tab that connects after the
+// sign-out must not get it.
+func TestEndSession_WaitingMessage(t *testing.T) {
+	for _, ends := range []bool{false, true} {
+		s := newEndServer(t, nil)
+		page, own := s.open(t, "/")
+		page.do(t, http.MethodPost, "/", strings.NewReader("lvt-action=fail"), http.Header{"Content-Type": {"application/x-www-form-urlencoded"}, "Accept": {"text/html"}})
+		if ends {
+			own.do(t, "signOut", "", nil)
+		}
+		if got := asText(page.connect(t, "/").first); strings.Contains(got, "PRIVATE") == ends {
+			t.Errorf("sign-out %v: the next tab has %s", ends, got)
+		}
+	}
+}
+
+// A handler remembers the record of a page with two tabs, to save calls to the store.
+func TestEndSession_RememberedRecord(t *testing.T) {
+	s := newEndServer(t, nil)
+	_, own := s.open(t, "/")
+	_, other := s.open(t, "/")
+	remembers := func() (all string) {
+		s.h.shared.Lock()
+		defer s.h.shared.Unlock()
+		for _, r := range s.h.shared.records {
+			all += string(r.data)
+		}
+		return all
+	}
+	for i := range 3 {
+		own.do(t, "set", "note", fmt.Sprint("PRIVATE", i))
+		other.do(t, "set", "theme", fmt.Sprint("dark", i))
+	}
+	wantIn(t, "before", remembers(), "PRIVATE")
+	_, account := s.open(t, "/account")
+	account.do(t, "signOut", "", nil)
+	if got := remembers(); strings.Contains(got, "PRIVATE") {
+		t.Errorf("after the sign-out, the handler has %s", got)
 	}
 }
 
