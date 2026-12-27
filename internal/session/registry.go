@@ -60,6 +60,13 @@ type Connection struct {
 	// ClosedByApp is true after LiveHandler.Close. Then no waiting message runs,
 	// because the user can be signed out.
 	ClosedByApp atomic.Bool
+	// Behind is true after a request showed a page that this connection does not know. Then the
+	// next update is a full page.
+	Behind atomic.Bool
+	// Asked is for a form that ran beside the event loop, see StateAsk.
+	Asked atomic.Pointer[StateAsk]
+	// Values is for the values of the upgrade request. It never ends.
+	Values context.Context
 	// Place is the number of the last message for the page, see send.UpdateResponse. Only
 	// the event loop changes it.
 	Place uint64
@@ -351,11 +358,45 @@ var PongMessage = []byte(`{"pong":true}`)
 
 const maxPosted = 32
 
-// AddPosted keeps the number of an action that came over HTTP, for HasPosted.
-func (c *Connection) AddPosted(n uint64) {
+// AddPosted keeps the number of an action that came over HTTP, for HasPosted. It returns false
+// if the connection has it already, so this is the same request again.
+func (c *Connection) AddPosted(n uint64) bool {
 	c.postedMu.Lock()
 	defer c.postedMu.Unlock()
+	if slices.Contains(c.posted, n) {
+		return false
+	}
 	c.posted = append(c.posted[max(0, len(c.posted)+1-maxPosted):], n)
+	return true
+}
+
+// A StateAsk asks the event loop for the state that the page has now. The loop answers at the
+// moment when it changes the state. Without an answer, the page still has this state.
+type StateAsk struct {
+	State      any
+	IsAnswered bool
+	next       *StateAsk
+}
+
+// AskState comes from a request, while the event loop can be busy.
+func (c *Connection) AskState() *StateAsk {
+	ask := &StateAsk{}
+	for {
+		ask.next = c.Asked.Load()
+		if c.Asked.CompareAndSwap(ask.next, ask) {
+			return ask
+		}
+	}
+}
+
+// SetState is for the event loop. old is the state until now.
+func (c *Connection) SetState(old, state any) {
+	if c.Asked.Load() != nil {
+		for ask := c.Asked.Swap(nil); ask != nil; ask = ask.next {
+			ask.State, ask.IsAnswered = old, true
+		}
+	}
+	c.State = state
 }
 
 // RemovePosted is for an action that gets no message on this connection.

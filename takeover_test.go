@@ -64,7 +64,7 @@ func (a *changingAuth) Identify(*http.Request) (string, error) { return a.user.L
 // The WebSocket of a page breaks and opens again around a form with a file. The new one shows
 // what the form did, also in fields without a tag.
 func TestFormOnANewSocket(t *testing.T) {
-	const saved = `note-stored text-done seen-new flash-Saved file-a.txt`
+	const saved = `note-stored text-done flash-Saved file-a.txt`
 	const nothing = `text- seen-old flash- error- file-`
 	type world struct {
 		p    *browserPage
@@ -143,7 +143,7 @@ func TestFormOnANewSocket(t *testing.T) {
 			w.ws.update(t)
 			gone(t, w)
 			return asText(w.p.connect(t, "/").first)
-		}, "note-stored text-cleared seen-new flash- file-a.txt"},
+		}, "note-stored text-cleared flash- file-a.txt"},
 		"there is none when the file is complete": {func(t *testing.T, w *world) string {
 			data, contentType := fileForm("save", "a.txt", 5000)
 			body := &slowBody{rest: bytes.NewReader(data), start: 200, wait: make(chan struct{})}

@@ -193,6 +193,9 @@ func (p *browserPage) sendFileTo(ctx context.Context, path string, body io.Reade
 	if n > 0 {
 		req.Header.Set(numberHeader, fmt.Sprint(n))
 	}
+	if p.cookie != "" {
+		req.Header.Set("Cookie", p.cookie)
+	}
 	client := http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	res, err := client.Do(req)
 	if err != nil {
@@ -769,8 +772,8 @@ func TestFileActionEnds(t *testing.T) {
 		close(w.body.wait)
 		post(w, t.Context())
 		got := receive(t, "the answer", w.done)
-		wantStatus(t, "the file", got, http.StatusNoContent)
-		if got.header.Get(locationHeader) != "/next" {
+		wantStatus(t, "the file", got, http.StatusOK)
+		if got.header.Get(locationHeader) != "/next" || got.body != `{"location":"/next","done":true}` {
 			t.Errorf("the address is %q", got.header.Get(locationHeader))
 		}
 		w.ws.expectNothing(t, "after a redirect")
@@ -959,7 +962,7 @@ func TestPostedTwice(t *testing.T) {
 			first := p.saveFile(action, n)
 			runs, kept := s.c.runs.Load(), files()
 			second := p.saveFile(action, n)
-			if first.status == http.StatusOK { // the browser already knows the place of the update
+			if first.status == http.StatusOK && action != "leave" { // the browser already knows the place of the update
 				first.status = http.StatusNoContent
 				if action == "save" {
 					first.header.Set(doneHeader, "1")
@@ -1024,7 +1027,7 @@ func TestPostedFileWriteTimeout(t *testing.T) {
 	go func() { done <- p.saveFile("save", 2) }()
 	time.Sleep(600 * time.Millisecond)
 	c.release <- struct{}{}
-	wantStatus(t, "the file", receive(t, "the answer", done), http.StatusOK)
+	wantStatus(t, "the file", receive(t, "the answer", done), http.StatusNoContent)
 	if n := c.runs.Load(); n != 1 {
 		t.Errorf("the method ran %d times", n)
 	}
@@ -1275,6 +1278,7 @@ func (annAuth) Identify(*http.Request) (string, error) { return "ann", nil }
 func TestPostedWhileAnotherTab(t *testing.T) {
 	for _, does := range []string{"closes", "ends the session"} {
 		t.Run(does, func(t *testing.T) {
+			waitForLoop(t, 10*time.Second)
 			s := newFileServer(t, WithAuthenticator(annAuth{}))
 			p, ws := s.open(t)
 			_, other := s.open(t)
@@ -1300,6 +1304,12 @@ func TestPostedWhileAnotherTab(t *testing.T) {
 			}
 		})
 	}
+}
+
+func waitForLoop(t *testing.T, d time.Duration) {
+	old := maxLoopWait
+	maxLoopWait = d
+	t.Cleanup(func() { maxLoopWait = old })
 }
 
 // The user sends a file while the page works, and then loads the page again.
@@ -1639,7 +1649,7 @@ func TestPostedToOwnPageByBrowser(t *testing.T) {
 	t.Run("away", func(t *testing.T) {
 		_, p, _ := panelServer(t)
 		got := p.saveTo(t, 1, "/?tab=away")
-		wantStatus(t, "the file", got, http.StatusNoContent)
+		wantStatus(t, "the file", got, http.StatusOK)
 		wantIn(t, "the headers", fmt.Sprint(got.header), "X-Lvt-Location:[/other]", "lvt-flash")
 	})
 }
@@ -1650,7 +1660,7 @@ func TestRedirectOfClient(t *testing.T) {
 	_, p, _ := panelServer(t)
 	for n, how := range []string{"without a WebSocket", "with a WebSocket", "a repeated request"} {
 		got := p.saveTo(t, min(n, 1), "/two")
-		wantStatus(t, how, got, http.StatusNoContent)
+		wantStatus(t, how, got, http.StatusOK)
 		if got.header.Get(locationHeader) != "/two" || !strings.Contains(fmt.Sprint(got.header["Set-Cookie"]), "lvt-flash=ok=saved") {
 			t.Errorf("%s: the headers are %v", how, got.header)
 		}

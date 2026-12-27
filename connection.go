@@ -332,6 +332,7 @@ func (s *socket) register(typedState interface{}, pageName string) (uploadDir st
 		State:   typedState, // typed state for peer-fan-out
 		Uploads: s.uploadRegistry,
 		Request: upgrade,
+		Values:  context.WithoutCancel(s.r.Context()),
 
 		PageName: pageName,
 		PageID:   s.token.id,
@@ -834,10 +835,8 @@ func (s *socket) fromServer(req *session.DispatchRequest) {
 	case req.Action == actionRemount:
 		t.cause, t.msg.Data = causeRemount, s.connSt.mountData
 	case req.Action == actionLeft:
-		if !s.takeLeft() {
-			return
-		}
-		t.noMethod = true
+		s.takeEnded()
+		return
 	case req.Action == actionSync:
 		t.cause, t.msg.Data, t.fields = causeSync, s.connSt.mountData, syncedFields(req.Data)
 	}

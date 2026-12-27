@@ -7,6 +7,7 @@ import (
 	"maps"
 	"net/http"
 	"net/url"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -23,6 +24,13 @@ import (
 // postedAction is an action that comes over HTTP while its page has a WebSocket, as a form
 // with a file does. The body can take minutes, and other actions run in this time. After
 // it, the action runs in the loop of the WebSocket, on the data that the page has then.
+//
+// Middleware can hold a lock or a database transaction while the request runs, and a click of
+// the page can need it. So the request waits for the loop only for maxLoopWait. If the loop is
+// busy for longer, the method runs beside it: in the request, after Mount, as without a
+// WebSocket. The request then ends, and the loop takes what the method changed. The request
+// also runs the method if its cookies are not those of the WebSocket, because it can be of a
+// different person. Then the page takes nothing.
 //
 // The update is the next message of the WebSocket, but the request brings it: it can be
 // compressed, and it arrives also if the WebSocket is dead. The WebSocket gets a short
@@ -44,6 +52,11 @@ type postedAction struct {
 	over     bool // see connState.over
 	answered bool // the loop wrote the answer to the request
 	end      postedEnd
+	refused  bool // with ErrNotFound
+	isAgain  bool // the browser sent the same request before
+
+	left       *leftForm // what the method changed, if it ran beside the loop
+	endContext func()    // of such a method
 
 	conn    *session.Connection // that runs it
 	places  []string            // see changedPlaces
@@ -119,25 +132,31 @@ func (h *liveHandler) connectionOf(token pageToken, userID, groupID string) (new
 	return newest
 }
 
+// maxLoopWait is how long a request waits for the loop of its page. It is longer than a usual
+// click. While it waits, middleware can hold a lock that a click of any page needs.
+var maxLoopWait = 100 * time.Millisecond // a test changes it
+
 // run gives the action to the loop of conn and waits for its end. It returns false if the
-// loop did not run it, and will not. While the action waits, only the end of the connection
-// stops the wait: the server has the whole body, so the action also runs if the browser is
-// gone or if a time limit ends the request. From the moment that the loop takes the action,
-// only its end counts, because it writes to the request.
+// loop did not run it, and will not. The server has the whole body, so the action also runs if
+// the browser is gone or if a time limit ends the request. From the moment that the loop takes
+// the action, only its end counts, because it writes to the request.
 func (p *postedAction) run(conn *session.Connection) bool {
 	p.waits(true)
 	p.conn = conn
 	n := p.turn.msg.N
-	conn.AddPosted(n)
+	p.isAgain = !conn.AddPosted(n)
 	defer func() {
-		if !p.onPage {
+		if !p.onPage && !p.isAgain {
 			conn.RemovePosted(n)
 		}
 	}()
-	if conn.EnqueueDispatchUntil(conn.Left(), &session.DispatchRequest{Posted: p}) {
+	wait, end := context.WithTimeout(context.Background(), maxLoopWait)
+	defer end()
+	if conn.EnqueueDispatchWait(wait, &session.DispatchRequest{Posted: p}) {
 		select {
 		case <-p.ended:
 		case <-conn.Left():
+		case <-wait.Done():
 		}
 	}
 	if p.taken.CompareAndSwap(false, true) {
@@ -245,8 +264,11 @@ func changedPlaces(c changes, cause send.Cause) (places []string, ok bool) {
 }
 
 // answer ends the request. If it has no update, the WebSocket has it.
-func (p *postedAction) answer() {
+func (p *postedAction) answer(h *liveHandler) {
 	switch {
+	case p.refused:
+		h.notFound(p.w, p.request)
+		return
 	case p.end.fault == http.ErrAbortHandler:
 		panic(p.end.fault)
 	case p.end.fault != nil:
@@ -287,6 +309,9 @@ func (s *socket) posted(p *postedAction) (goOn bool) {
 	if !p.taken.CompareAndSwap(false, true) {
 		return true
 	}
+	if p.endContext != nil {
+		return s.finish(p)
+	}
 	defer func() { // also after a panic, because the request waits
 		p.over = s.connSt.over
 		close(p.ended)
@@ -306,7 +331,7 @@ func (s *socket) posted(p *postedAction) (goOn bool) {
 			s.page.forget()
 		}
 		p.end.n, p.end.address, p.end.status, p.end.header = n, address.String(), p.outcome.redirected, http.Header{}
-		for _, name := range []string{"Set-Cookie", "Location", locationHeader, addressHeader} {
+		for _, name := range []string{"Set-Cookie", "Location", locationHeader, addressHeader, doneHeader} {
 			if values := p.w.Header()[name]; values != nil {
 				p.end.header[name] = values
 			}
@@ -335,7 +360,7 @@ func (s *socket) posted(p *postedAction) (goOn bool) {
 	shown, cookies := s.page.uploads, len(p.w.Header()["Set-Cookie"])
 	s.page.uploads = showPosted(shown, s.uploadRegistry, p.uploads)
 	goOn = true
-	before := copyFields(s.connSt.state)
+	before := fieldsOf(s.connSt.state)
 	p.end.fault = calledInRequest("message", func() error {
 		p.outcome = page.run(p.turn)
 		p.end.success = p.outcome.reply.Success
@@ -355,6 +380,9 @@ func (s *socket) posted(p *postedAction) (goOn bool) {
 			p.outcome.renew.write()
 		}
 		switch {
+		case p.outcome.isNotFound():
+			p.refused = true
+			s.page.behind = true
 		case p.outcome.redirected != 0: // this is the answer
 			p.answered = true
 			// The old page stays open if the address is a download. The flash is in the cookie.
@@ -375,8 +403,34 @@ func (s *socket) posted(p *postedAction) (goOn bool) {
 	})
 	if p.end.fault == nil && !p.turn.noMethod && p.outcome.redirected == 0 && !p.outcome.reply.NoMethod {
 		s.h.leaveForm(s.token, &leftForm{
-			from: s.connection, owner: browserKey{s.groupID, s.userID}, page: s.connSt.pageName, connSt: s.connSt, uploads: p.uploads,
-		}, before)
+			from: s.connection, owner: browserKey{s.groupID, s.userID}, login: loginOf(p.request), page: s.connSt.pageName, connSt: s.connSt, uploads: p.uploads,
+		}, reflect.Value{}, before)
+	}
+	return goOn
+}
+
+// finish does the rest of an action whose method ran beside the loop. Its update is the answer
+// for the browser, because the request brought only the result.
+func (s *socket) finish(p *postedAction) (goOn bool) {
+	defer close(p.ended)
+	s.atClose(p.endContext)
+	goOn = true
+	if s.survives(func() {
+		page, res := s.live, &p.outcome
+		s.keepFiles(p)
+		if res.redirected != 0 || p.refused { // this was the answer
+			page.start(p.turn, res)
+			return
+		}
+		if !res.reply.NoMethod {
+			fields, _ := s.fitting(p.left, true)
+			s.connSt.clearAllFlash()
+			s.takeForm(p.left, fields)
+		}
+		s.keepEnd(postedEnd{n: p.turn.msg.N, address: addressOf(p.request).String(), success: p.end.success}, addressOf(p.request))
+		goOn = page.show(p.turn, res)
+	}) {
+		_ = writeRefusal(s.connection, p.turn.msg.Action, "_general", errPanicked.Error(), p.turn.msg.N, nil)
 	}
 	return goOn
 }
@@ -395,6 +449,7 @@ func (s *socket) renew(p *postedAction, page *livePage, cookies int) (goOn, ok b
 	}}
 	var res outcome
 	old, oldKnown, oldKind := st.state, st.known, st.connectKind
+	page.opened = loadOf(page.opened, to)
 	// A new load runs Mount for the HTML and for the WebSocket, and an app can load its data in
 	// only one of them. The second one starts from the stored fields.
 	for i := range 2 {
@@ -427,6 +482,88 @@ func (s *socket) renew(p *postedAction, page *livePage, cookies int) (goOn, ok b
 	p.outcome = res
 	s.page.forget()
 	return page.show(next, &res), true
+}
+
+// loadOf gives the request that loads the page at the address to, which has the path of r.
+func loadOf(r *http.Request, to *url.URL) *http.Request {
+	r = r.Clone(r.Context())
+	r.Method, r.URL.RawQuery, r.URL.Fragment, r.RequestURI = http.MethodGet, to.RawQuery, "", to.RequestURI()
+	r.ContentLength, r.Body, r.Form, r.PostForm, r.MultipartForm = 0, http.NoBody, nil, nil, nil
+	r.Header.Del("Content-Type")
+	r.Header.Del("Content-Length")
+	return r
+}
+
+// besideContext makes the Context of a method that runs beside the loop of conn.
+func (p *postedAction) besideContext(conn *session.Connection) *postedContext {
+	ctx, end := context.WithCancel(conn.Values)
+	p.conn, p.endContext = conn, end
+	c := &postedContext{Context: ctx, request: context.WithoutCancel(p.request.Context())}
+	p.turn.ctx = c
+	return c
+}
+
+// runBeside runs the method in the request, because the loop is busy, and answers. start is the
+// state before Mount. The loop then does the rest, see finish.
+func (p *postedAction) runBeside(page *livePage, start any, token pageToken) {
+	h, conn, t := page.h, p.conn, p.turn
+	defer t.endValues() // also if the loop never takes it
+	defer h.closeTabs(t, page.groupID, nil)
+	conn.AddPosted(t.msg.N)
+	before, goesOn := page.state, false
+	defer func() {
+		if !goesOn {
+			conn.RemovePosted(t.msg.N)
+		}
+	}()
+	p.outcome = page.run(t)
+	asked := conn.AskState()
+	p.waits(false)
+	res := &p.outcome
+	p.end = postedEnd{success: res.reply != nil && res.reply.Success, status: res.redirected}
+	p.left = &leftForm{
+		owner: browserKey{page.groupID, page.userID}, login: loginOf(p.request), page: page.pageName, connSt: page.connState, uploads: p.uploads, asked: asked,
+	}
+	ended := t.end != nil && t.end.mark != 0 // the session, so the page of conn closes
+	switch {
+	case res.isNotFound():
+		p.refused = true
+	case ended || page.over || conn.HasLeft():
+		p.endContext()
+		if res.redirected == 0 {
+			h.leaveForm(token, p.left, fieldsOf(start), fieldsOf(before))
+			h.dropHTTPPage(page.groupID)
+			h.answerUpdate(page, t, res)
+			h.dropHTTPPage(page.groupID)
+		}
+		return
+	case res.redirected == 0:
+		p.left.changedBy(h, fieldsOf(start), fieldsOf(before))
+		h.keepLeft(token, p.left, conn)
+	}
+	goesOn = res.redirected == 0 && !p.refused
+	p.folder.kept = hasOwnFiles(p.uploads)
+	if p.refused || res.redirected == 0 {
+		p.answer(h)
+	}
+	t.endValues() // before the loop starts an Async
+	go p.handOver(conn)
+}
+
+// handOver gives the action to the loop. The request does not wait for it, because the loop can
+// need a lock that the request holds.
+func (p *postedAction) handOver(conn *session.Connection) {
+	if conn.EnqueueDispatchWait(context.Background(), &session.DispatchRequest{Posted: p}) {
+		select {
+		case <-p.ended:
+		case <-conn.Done():
+		}
+	}
+	if p.taken.CompareAndSwap(false, true) { // the connection closed first
+		p.endContext()
+		p.folder.kept = false
+		p.folder.endOfRequest()
+	}
 }
 
 // isStillUser reports whether the page would load for the same user now.

@@ -31,7 +31,7 @@ const (
 	dialogHeader = "X-Lvt-Dialog"
 
 	// locationHeader is in the answer to a POST of the client whose method redirects to a
-	// different page. The status is 204, so that no fetch loads that page. The client does it.
+	// different page. No fetch loads that page, because the client does it.
 	locationHeader = "X-Lvt-Location"
 
 	// addressHeader is in the answer if the page stays but has a new query.

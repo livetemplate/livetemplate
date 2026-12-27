@@ -321,7 +321,8 @@ func TestTabSync_ChangeOfMountOverHTTP(t *testing.T) {
 	h := srv.Config.Handler.(*liveHandler)
 	_, known, _, _ := h.loadFields(t.Context(), "/")
 	mounts := c.mounts.Load()
-	h.beginTabSync(&connState{groupID: "g1", state: tabSyncState{Count: 5}, known: known}, "/", nil).persist(t.Context())
+	p := &livePage{connState: &connState{groupID: "g1", state: tabSyncState{Count: 5}, known: known}, path: "/"}
+	h.beginTabSync(p).persist(t.Context())
 	a.send(t, "setDraft", map[string]any{"draft": "x"})
 	a.next(t, "setDraft")
 	if got := c.mounts.Load() - mounts; got != 0 {

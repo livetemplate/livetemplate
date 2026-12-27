@@ -21,11 +21,12 @@ func (h *liveHandler) loadFields(ctx context.Context, urlPath string) (any, know
 
 // browserPage is a page in a browser with a client that knows the page tokens.
 type browserPage struct {
-	srv   *httptest.Server
-	path  string
-	group string
-	token string
-	text  string // of the first page, for example "saved-1 note-x tags-0 text-"
+	srv    *httptest.Server
+	path   string
+	group  string
+	token  string
+	cookie string
+	text   string // of the first page, for example "saved-1 note-x tags-0 text-"
 }
 
 var pageNameInHTML = regexp.MustCompile(`<div data-lvt-id="[^"]*"[^>]* data-lvt-page="([^"]*)"`)
@@ -85,7 +86,11 @@ func (p *browserPage) connect(t *testing.T, address string) *tab {
 	if strings.Contains(address, "?") {
 		sep = "&"
 	}
-	tb := openTab(t, p.srv, address+sep+pageParam+"="+p.token, p.group)
+	header := http.Header{"X-Group": {p.group}}
+	if p.cookie != "" {
+		header.Set("Cookie", p.cookie)
+	}
+	tb := dialTab(t, "ws"+strings.TrimPrefix(p.srv.URL, "http")+address+sep+pageParam+"="+p.token, header)
 	if token, ok := tb.first["page"].(string); ok {
 		p.token = token
 	}

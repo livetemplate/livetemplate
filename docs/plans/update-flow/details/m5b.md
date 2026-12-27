@@ -196,8 +196,15 @@ The owner's rule of 2026-12-25: a decision must be good for every customer of Li
     - A form without JavaScript also has no name. Core then uses the page in the header `Referer`, if it has the same origin and if the browser loaded this page. If not, the rule of today applies
     - After a break of the connection, the page starts again as today. Fields without `lvt:"persist"` go back to their first value. Owner, 2026-12-25
     - alternative: the server keeps the page for 60 seconds | because: the owner did not want it. So M5d must not save clicks. In a test, a saved click then deleted the wrong row
-13. An action with files goes over HTTP, as today, but it names its page and has a number. It then runs in the turn of the WebSocket, on the same data. The answer to the request brings the update, and the WebSocket gets a short message with this number at its place. This is also for uploads in the mode Proxied and for the end of a direct upload.
+13. An action with files goes over HTTP, as today, but it names its page and has a number. It then runs in the turn of the WebSocket, on the same data. If the turn is not free in 100 ms, or if the login is a different one, it runs in the request, as in v0.39.12. The answer to the request brings the update, and the WebSocket gets a short message with this number at its place. This is also for uploads in the mode Proxied and for the end of a direct upload.
     - because: today there are two copies of the page, and the next click writes the old data back
+    - The request never waits long for the page. An attack on the first code (2026-12-27) found four breaks with one source: the form waited for the page while its middleware held a lock, or ran for the person of the page
+      - The loop has 100 ms to take the form. If it does not, the request runs `Mount` and the method at once, as in v0.39.12, and answers. The loop takes the result later: the fields, the errors, the flash and the files. It starts the `Async` and the streams, and sends the update over the WebSocket
+        - because: a click that needs the database transaction of the form, and a form that waits for the click, stopped both for ever. A long limit is still a break: the page hangs
+        - alternative: the form never runs in the loop | because: the next click then writes the old fields back, and the form does not see the fields without a tag
+      - The page takes a field of such a form if the field is still as it was before the method. It also takes a value that the `Mount` of the request loaded, but not over a value that the page got after the end of the method | because: a later click has the newer list (a random test found it, seed 101)
+      - A form with other cookies than its WebSocket is a request of its own: `Mount` runs, the method gets the person of the request, and the page takes nothing. The next update of the WebSocket is then a full page. Core leaves out its own flash and the cookies of known visitor counters | because: the user can sign in as a different person in another tab
+      - Core reads no map, slice or pointer of the app to find what changed | because: other goroutines can write them, and core does not know their lock
     - The client sends the number only while its WebSocket is open. A number says "answer on my WebSocket". Without it, HTTP has the answer, as today
       - because: core can still hold a WebSocket that the browser already lost. The user then sees nothing
     - The update has only the changes, also the errors of the method. It is the next message of the WebSocket, but the request brings it. The WebSocket gets a marker in its place: the number, the result, and the places in the tree that the update changes
@@ -229,6 +236,8 @@ The owner's rule of 2026-12-25: a decision must be good for every customer of Li
       - Core compares the fields before and after the method. The stored ones come from the store, so a later change of a different tab stays
       - The page can also connect again after the method, while the answer is on its way. So core keeps the changed fields for 10 seconds. A later action of the old connection changes them too
       - A new connection takes them only for the same user, group, page name and page id. After `Close` it gets nothing
+      - The new connection takes a field only if its `Mount` left it as it was before the form, or with its start value. If the form ended later and a field does not fit, `Mount` runs one more time | because: a row that a different person added before the reconnect went away
+      - A connection with other cookies takes nothing, and a field with a map stays with its old page
       - alternative: the new connection takes the whole state of the old one | because: `Mount` can have newer data
       - alternative: the client adds the error texts to the new page | because: the server does not know them, so the client then needs the full page before each next update
     - While the action waits and while it runs, the time limits of the `http.Server` do not count. After the method, the answer has the full `WriteTimeout`. This is also true if the page closed during the wait
@@ -248,8 +257,10 @@ The owner's rule of 2026-12-25: a decision must be good for every customer of Li
     - This changes decision 5 of [M4b](m4b.md): an action with files has a number, if a WebSocket is open
     - A flash of an earlier action goes away before the method runs, but not for a second request or a button without a method
       - because: over HTTP, a flash is for one answer, as the comment of `SetFlash` says. Without this, "Saved" stays beside the error of the next form
-    - A redirect with status 301, 302 or 303 to a different page gives the status 204 and the header `X-Lvt-Location`. The client then loads this page. It is also so without a WebSocket, but only for a client that sends `X-Lvt-Page`
+    - A redirect with status 301, 302 or 303 to a different page gives the status 200, a short JSON body with the address and `done`, and the header `X-Lvt-Location`. The client then fires `lvt:success`, if the method worked, and loads this page. It is also so without a WebSocket, but only for a client that sends `X-Lvt-Page`
       - because: a `fetch` follows a redirect by itself and uses up the flash. The user then never sees it
+      - because: a proxy can take an unknown header away, so the body has the address too
+      - alternative: status 204, as before | because: it has no body
       - 307 and 308 stay real redirects | because: the browser must send the form there again
       - alternative: the client shows the page that the `fetch` brought | because: that page can also be one without LiveTemplate, or a download
     - A redirect with 301, 302 or 303 to the path of the page itself runs in the same turn: core loads the stored fields, runs `Mount` as for a new page load, and sends the full page. If the query is new, `X-Lvt-Address` has the address
@@ -742,7 +753,11 @@ The speed of the joined code. Medians of 3 rounds in turns in microseconds, with
 - If Chrome repeats a POST after the page connected again, the action runs again, because the numbers are on the old connection. The way to this needs a server that closes the connection in the middle of an action. `TestNoSecondRun` of Phase E decides if the page must keep the numbers.
 - An action with a file that redirects with status 307 or 308 to a page of the same app sends the form there again. The second action then runs on the data of the first page. A test gave the same result with v0.39.12. Status 303 does not have this fault.
 - If a page connects again to a different server while its form with a file runs, the new connection does not show what the form changed, also not its errors. The event `lvt:error` still has them. A message through the broadcaster can close this, with a test of two servers.
-- The new connection does not see a change behind a pointer in the state, because core does not follow pointers. The next action shows it.
+- The new connection does not see a change behind a pointer, in the same map or in the same part of a slice, because core does not read them. The next action or load shows it. The same applies to the page of a form that ran beside a slow click.
+- If the session of the app is on the server and its cookie stays the same for the next person, core cannot see the change of the login. The page then shows the first person until its next load, as after a click.
+- If a cookie of the app changes with each request, and it is not one of the known counters, each form with a file runs as over HTTP. It works as in v0.39.12, but the page then gets a full update.
+- After a form with other cookies than its WebSocket, an `Async` of the method ends with the answer, as in v0.39.12.
+- If the queue to a slow browser is full, the page waits up to 5 seconds. A form then runs beside it.
 - The `Async` and the `Stream` of an action end with its connection, as for a click.
 - If middleware checks the whole query, the first WebSocket fails, and the client opens a second one without `lvt-page` (decision 12). Each new connection of such a page then costs one more request. The page has no id, so a form with a file works there as with an older client.
 - If such middleware answers with a redirect, and not with an error, the client without a WebSocket shows the page of this redirect after a link. It cannot tell it from a usual redirect of the app.
@@ -808,7 +823,7 @@ Status over HTTP. The client reads a body only with a status of 2xx:
 | An error of the method, an unknown action, a refusal of the guard | 200, `success: false`, or 204 if the request ended first and the WebSocket has the answer | 200, the page with the error |
 | A full page for a page whose WebSocket is gone | 410 | no such request |
 | A panic of the method | 200, `success: false` | 500, the page with the error |
-| A redirect, also if the method fails after it | 303 | 303 |
+| A redirect, also if the method fails after it | 303, or 200 with the address in the body and in `X-Lvt-Location` for a different page | 303 |
 | The guard refuses the start of an upload, also with `ErrNotFound` or a panic | 200, a refused entry | no such request |
 | The guard gives `ErrNotFound` in each other request | 404 | 404 |
 | The guard refuses a request with a file with a different error, or with a panic | 403 | 403 |

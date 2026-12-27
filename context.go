@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/go-playground/validator/v10"
+	"github.com/livetemplate/livetemplate/internal/jsonutil"
 	"github.com/livetemplate/livetemplate/internal/uploadtypes"
 )
 
@@ -126,6 +127,7 @@ type Context struct {
 // Context share it. It has one pointer in Context for all its fields, because a
 // larger Context makes each copy larger, and each action makes about nine copies.
 type contextShared struct {
+	inGuard    bool   // WithActionGuard runs
 	inRequest  bool   // of HTTP, see calledInRequest
 	redirected uint16 // the status that Redirect wrote, or 0
 	canRenew   bool   // the WebSocket of the page can show a redirect to its own path
@@ -513,15 +515,34 @@ func (c *Context) redirectClient(url string, code int) bool {
 		return false
 	case to.Path == at.Path && c.shared.canRenew:
 		c.shared.renew = &renewal{to: to, write: func() { c.writeRedirect(url, code) }}
-	case to.Path == at.Path && to.RawQuery == at.RawQuery:
+	case to.Path == at.Path:
 		return false // the answer is the page that the user has, so the text in other forms stays
 	default:
 		c.setFlashCookie()
-		c.w.Header().Set(locationHeader, hexEscapeNonASCII(url))
-		c.shared.redirected = http.StatusNoContent
-		c.w.WriteHeader(http.StatusNoContent)
+		c.writeLocation(hexEscapeNonASCII(url))
 	}
 	return true
+}
+
+// writeLocation tells the client which page to load. The body has it too, because a proxy can
+// remove a header that it does not know.
+func (c *Context) writeLocation(to string) {
+	c.shared.redirected = http.StatusOK
+	c.w.Header().Set(locationHeader, to)
+	worked := !c.shared.inGuard
+	if worked {
+		c.w.Header().Set(doneHeader, "1")
+	}
+	startJSON(c.w)
+	body, _ := jsonutil.API.Marshal(redirectBody{to, worked})
+	if _, err := c.w.Write(body); err != nil {
+		slog.Warn("Failed to write redirect body", slog.String("component", "context"), slog.Any("error", err))
+	}
+}
+
+type redirectBody struct {
+	Location string `json:"location"` // the client looks for it at the start
+	Done     bool   `json:"done"`
 }
 
 func (c *Context) setFlashCookie() {

@@ -1,6 +1,7 @@
 package livetemplate
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"log/slog"
@@ -104,7 +105,11 @@ type livePage struct {
 	browser context.Context     // over HTTP, it ends when nobody waits for the answer
 	w       http.ResponseWriter // nil on a WebSocket, if the action did not come over HTTP
 	waited  *postedAction       // over HTTP, the action waited for a WebSocket that closed
+	beside  *session.Connection // over HTTP, the WebSocket of the page, which was busy
 }
+
+// socket gives the WebSocket of the page, or nil.
+func (p *livePage) socket() *session.Connection { return cmp.Or(p.conn, p.beside) }
 
 // livePage gives the page of a WebSocket.
 func (h *liveHandler) livePage(connSt *connState, uploads uploadRegistry, conn *session.Connection, upgrade *http.Request) livePage {
@@ -157,6 +162,12 @@ type outcome struct {
 	streams    []streamStart
 }
 
+// isNotFound says that the action guard refused with ErrNotFound. Over HTTP, this is status 404.
+func (o *outcome) isNotFound() bool {
+	refused := (*actionRefusedError)(nil)
+	return errors.As(o.err, &refused) && errors.Is(o.err, ErrNotFound)
+}
+
 // run changes the data of the page, saves it and publishes. It writes nothing to the
 // browser. message then makes the update, and start begins the work that the method asked
 // for. A transport reads the message before run, and sends the update after message.
@@ -196,7 +207,7 @@ func (p *livePage) run(t *turn) (res outcome) {
 func (p *livePage) runMethod(t *turn, res *outcome) {
 	ts := tabSync{h: p.h, connSt: p.connState}
 	if t.rules().tabSync {
-		ts = p.h.beginTabSync(p.connState, p.path, p.conn)
+		ts = p.h.beginTabSync(p)
 	}
 	if t.cause == causeSync {
 		if !p.h.syncFromStore(p.connState, t.fields...) {
@@ -239,10 +250,12 @@ func (p *livePage) runMethod(t *turn, res *outcome) {
 
 // keep takes new data, which the browser does not show yet.
 func (p *livePage) keep(state any) {
+	if p.conn != nil {
+		p.conn.SetState(p.state, state)
+	}
 	p.state = state
 	p.followLeft()
 	if p.conn != nil {
-		p.conn.State = state
 		p.page.behind = true
 	}
 }
@@ -308,10 +321,10 @@ func (p *livePage) context(t *turn) (*Context, *localSession) {
 
 func (p *livePage) session(t *turn) *localSession {
 	switch {
-	case p.conn == nil:
+	case p.socket() == nil:
 		return newLocalSession(p.h, p.groupID)
 	case t.rules().reply:
-		return newCallerSession(p.h, p.conn, t.msg.N)
+		return newCallerSession(p.h, p.socket(), t.msg.N)
 	default:
 		// The method of a push can also call TriggerAction. Each call goes through the loop
 		// of a connection, so only a method that calls itself again has no end. The log has it.
@@ -415,14 +428,14 @@ func (p *livePage) takeWork(t *turn, ctx *Context, res *outcome) {
 	if pubs := ctx.pendingTopicPublishes(); len(pubs) == 0 {
 		// Nothing to do.
 	} else if does.publish {
-		p.h.processTopicPublishes(p.conn, pubs)
+		p.h.processTopicPublishes(p.socket(), pubs)
 	} else {
 		// Every subscriber runs the action, so each could publish it again.
 		slog.Error("Publish calls inside a dispatched action are ignored (prevents broadcast storms)",
 			t.attrs(slog.Int("dropped_count", len(pubs)))...)
 	}
 	ops := ctx.pendingAsyncOps()
-	if p.conn == nil {
+	if p.socket() == nil {
 		if len(ops) > 0 {
 			slog.Warn("Async() calls are ignored on HTTP POST (Async requires a WebSocket connection)",
 				t.attrs(slog.Int("dropped", len(ops)))...)
@@ -442,6 +455,10 @@ func (p *livePage) takeWork(t *turn, ctx *Context, res *outcome) {
 
 // message makes the update of a turn.
 func (p *livePage) message(t *turn, res *outcome) ([]byte, send.Cause, error) {
+	if p.conn != nil && p.conn.Behind.Load() {
+		p.conn.Behind.Store(false)
+		p.page.forget()
+	}
 	p.page.pending = p.page.working > 0 || len(res.async) > 0
 	cause := send.Cause{Reply: res.reply, Answers: t.msg.N, Reset: res.resets, Order: res.order}
 	if res.reply != nil && res.reply.NoMethod { // over HTTP, a render would remove the errors of the page

@@ -307,6 +307,7 @@ type connState struct {
 	userID       string                   // Only with ownTab.
 	known        knownFields              // What this tab knows about its stored fields.
 	saves        atomic.Uint64            // The number of the last save, see fieldSave.
+	changed      []string                 // The stored fields that the last action over HTTP changed, see leftForm.
 	left         *leftForm                // The last form with a file, while a new WebSocket can take it over.
 	mountData    map[string]interface{}   // Query params of the latest connect or navigate Mount; a Remount reuses them.
 	streams      map[string]runningStream // Stream calls by key; touched only on the event loop.
@@ -505,12 +506,14 @@ func SetFlashCookie(w http.ResponseWriter, messages map[string]string) {
 
 // setFlashCookie carries flash messages across a redirect. The next GET
 // shows and clears them. It does nothing when there are none.
+const flashCookieName = "lvt-flash"
+
 func setFlashCookie(w http.ResponseWriter, vals url.Values) {
 	if len(vals) == 0 {
 		return
 	}
 	http.SetCookie(w, &http.Cookie{
-		Name:     "lvt-flash",
+		Name:     flashCookieName,
 		Value:    vals.Encode(),
 		Path:     "/",
 		HttpOnly: true,
@@ -806,6 +809,7 @@ type pageRequest struct {
 	connSt          *connState             // after open
 	opened          time.Time
 	saves           uint64 // of this session on this server, before open read the store
+	start           any    // the state before Mount
 }
 
 // open loads the stored fields and runs Mount. It returns false if it wrote the answer.
@@ -872,7 +876,7 @@ func (q *pageRequest) open() bool {
 	if isAssetRequest && r.Method == http.MethodGet {
 		connSt.pageName = ""
 	}
-	q.connSt = connSt
+	q.connSt, q.start = connSt, typedState
 
 	// Create lifecycle context with query params
 	connectKind := ConnectKindAction
@@ -894,12 +898,17 @@ func (q *pageRequest) open() bool {
 		// the response itself.
 		lifecycleCtx = h.withHTTP(lifecycleCtx, w, r)
 		// A fresh page load renders without the messages an earlier response
-		// parked, so they must not reach its WebSocket connect either.
-		h.pendingMessages.Delete(browserKey{groupID, q.userID})
+		// parked, so they must not reach its WebSocket connect either. Without a WebSocket, the
+		// client asks for the page that it already shows, so it needs them.
+		if browser := (browserKey{groupID, q.userID}); wantsJSON(r) && q.token.name != "" {
+			h.takePendingMessages(browser, connSt)
+		} else {
+			h.pendingMessages.Delete(browser)
+		}
 	}
 
 	// Read flash messages from cookie (set by POST redirect)
-	if flashCookie, err := r.Cookie("lvt-flash"); err == nil && flashCookie.Value != "" {
+	if flashCookie, err := r.Cookie(flashCookieName); err == nil && flashCookie.Value != "" {
 		if flashValues, err := url.ParseQuery(flashCookie.Value); err == nil {
 			for key, values := range flashValues {
 				if len(values) > 0 {
@@ -910,7 +919,7 @@ func (q *pageRequest) open() bool {
 		}
 		// Clear cookie immediately (one-time read)
 		http.SetCookie(w, &http.Cookie{
-			Name:   "lvt-flash",
+			Name:   flashCookieName,
 			Value:  "",
 			Path:   "/",
 			MaxAge: -1,
@@ -1020,7 +1029,9 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request, token p
 	// The page with the WebSocket has the data, so this request needs no Mount.
 	var own *session.Connection
 	if number != 0 {
-		own = h.connectionOf(token, userID, groupID)
+		if own = h.connectionOf(token, userID, groupID); own != nil && !isSameLogin(own, r) {
+			own = nil
+		}
 	}
 	if own == nil && !q.open() {
 		return
@@ -1370,21 +1381,39 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request, token p
 
 	// The body can take minutes, so the page can have a WebSocket now, or none any more.
 	var waited *postedAction
+	var beside, stranger *session.Connection // see postedAction
+	newPosted := func() *postedAction {
+		return &postedAction{
+			turn: newTurn("websocket", number), request: r, opened: connectReq, w: w,
+			uploads: uploadRegistry, folder: folder, ended: make(chan struct{}),
+		}
+	}
 	if number != 0 {
 		for conn := h.connectionOf(token, userID, groupID); conn != nil; conn = h.connectionOf(token, userID, groupID) {
-			own = conn
-			waited = &postedAction{
-				turn: newTurn("websocket", number), request: r, opened: connectReq, w: w,
-				uploads: uploadRegistry, folder: folder, ended: make(chan struct{}),
+			if !isSameLogin(conn, r) {
+				stranger = conn
+				break
 			}
+			own = conn
+			waited = newPosted()
 			if waited.run(conn) {
 				defer waited.closeTabs(h, groupID)
-				waited.answer()
+				waited.answer(h)
 				return
 			}
 			if conn.ClosedByApp.Load() {
 				break
 			}
+			if conn.HasLeft() || waited.notRun {
+				continue
+			}
+			if waited.isAgain { // the WebSocket brings the answer
+				removeKeptUploads(uploadRegistry, false)
+				w.WriteHeader(http.StatusNoContent)
+				return
+			}
+			beside = conn
+			break
 		}
 		// The app closed the page, for example because the user signed out in the meantime.
 		// Then the action must not run.
@@ -1393,10 +1422,14 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request, token p
 			http.Error(w, "The page is closed", http.StatusServiceUnavailable)
 			return
 		}
-		// The page closed, for example with a reload. The browser can be gone, but the body is
-		// complete, so the store and the app still work for this action.
+		// The browser can be gone, for example after a reload, but the body is complete, so the
+		// store and the app still work for this action.
 		ctx, end := context.WithCancel(context.WithoutCancel(asked))
 		defer end()
+		if beside != nil {
+			waited = newPosted() // the loop still has the one before, and will not run it
+			ctx = waited.besideContext(beside)
+		}
 		r, connectReq = r.WithContext(ctx), connectReq.WithContext(ctx)
 		q.r, q.connectReq = r, connectReq
 	}
@@ -1415,14 +1448,22 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request, token p
 		return
 	}
 
+	p := livePage{
+		connState: q.connSt, h: h, uploads: uploadRegistry,
+		userID: userID, path: r.URL.Path, opened: connectReq, request: r, browser: asked, w: w, waited: waited, beside: beside,
+	}
+	if beside != nil {
+		waited.request, waited.opened = r, connectReq
+		waited.runBeside(&p, q.start, token)
+		return
+	}
 	if number != 0 { // the browser has a WebSocket, but not here
 		q.connSt.ownTab, q.connSt.userID = token.String(), userID
 	}
-	p := livePage{
-		connState: q.connSt, h: h, uploads: uploadRegistry,
-		userID: userID, path: r.URL.Path, opened: connectReq, request: r, browser: asked, w: w, waited: waited,
+	h.answerAction(&p, newTurn("http", 0), token, q.start) // a request has only one answer, so the browser needs no number
+	if stranger != nil {
+		stranger.Behind.Store(true)
 	}
-	h.answerAction(&p, newTurn("http", 0), token) // a request has only one answer, so the browser needs no number
 }
 
 // fileErrors gives the errors of the files of a request, by field. The action runs also with
@@ -1443,17 +1484,18 @@ func fileErrors(refused error, ended []FieldError) map[string]string {
 
 // answerAction runs the action of an HTTP request, and answers with the changes. A
 // browser without JavaScript gets a page.
-func (h *liveHandler) answerAction(p *livePage, t *turn, token pageToken) {
+func (h *liveHandler) answerAction(p *livePage, t *turn, token pageToken, start any) {
 	defer h.closeTabs(t, p.groupID, p.conn)
-	var before map[int]reflect.Value
-	if p.ownTab != "" {
-		before = copyFields(p.state)
+	before := p.state
+	if p.ownTab != "" { // the browser shows the page of a WebSocket, so it needs the full one
+		h.dropHTTPPage(p.groupID)
+		defer h.dropHTTPPage(p.groupID)
 	}
 	res := p.run(t)
 	if p.ownTab != "" && res.redirected == 0 { // the page can have a new WebSocket now
 		h.leaveForm(token, &leftForm{
-			owner: browserKey{p.groupID, p.userID}, page: p.pageName, connSt: p.connState, uploads: p.uploads,
-		}, before)
+			owner: browserKey{p.groupID, p.userID}, login: loginOf(p.request), page: p.pageName, connSt: p.connState, uploads: p.uploads,
+		}, fieldsOf(start), fieldsOf(before))
 	}
 	if p.waited != nil {
 		p.waited.waits(false)
@@ -1806,15 +1848,17 @@ type tabSync struct {
 // leaves before nil when no tab can follow: the state has no sync field, or the
 // session has no other local connection and no broadcaster reaches other
 // instances.
-func (h *liveHandler) beginTabSync(connSt *connState, path string, origin *session.Connection) tabSync {
-	ts := tabSync{h: h, connSt: connSt, path: path, origin: origin, state: connSt.state}
-	if h.persistable == nil || !h.persistable.HasSyncFields() && connSt.ownTab == "" {
+func (h *liveHandler) beginTabSync(p *livePage) tabSync {
+	connSt, origin := p.connState, p.socket()
+	ts := tabSync{h: h, connSt: connSt, path: p.path, origin: origin, state: connSt.state}
+	ofForm := p.w != nil && (origin != nil || connSt.ownTab != "")
+	if h.persistable == nil || !h.persistable.HasSyncFields() && !ofForm {
 		return ts
 	}
-	if _, remote := h.config.PubSubBroadcaster.(pubsub.GroupActionBroadcaster); remote ||
+	if _, remote := h.config.PubSubBroadcaster.(pubsub.GroupActionBroadcaster); remote || ofForm ||
 		h.persistable.HasSyncFields() && len(h.registry.GetByGroupExcept(connSt.groupID, origin)) > 0 {
 		ts.before = connSt.known.prints
-		if origin == nil || ts.before == nil {
+		if p.conn == nil || ts.before == nil {
 			if fields, err := h.encodeFields(connSt.groupID, connSt.state); err == nil {
 				ts.before = fields.prints
 				fields.free()
@@ -1846,6 +1890,7 @@ func (ts tabSync) persist(ctx context.Context) {
 			data[syncPageKey], data[syncPathKey] = connSt.pageName, ts.path
 		}
 	}
+	connSt.changed = changed
 	if len(data) > 0 {
 		enqueueSync(h.registry.GetByGroupExcept(connSt.groupID, ts.origin), connSt.pageName, ts.path)
 	}
@@ -2363,6 +2408,8 @@ func (h *liveHandler) guardAction(ctx *Context) error {
 	if h.actionGuard == nil {
 		return nil
 	}
+	ctx.shared.inGuard = true
+	defer func() { ctx.shared.inGuard = false }()
 	if err := ctx.called("WithActionGuard", func() error { return h.actionGuard(ctx) }); err != nil {
 		return &actionRefusedError{err: err}
 	}

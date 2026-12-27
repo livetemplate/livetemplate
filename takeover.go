@@ -1,9 +1,12 @@
 package livetemplate
 
 import (
+	"context"
 	"log/slog"
 	"maps"
+	"net/http"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -12,89 +15,65 @@ import (
 	"github.com/livetemplate/livetemplate/internal/session"
 )
 
-// leftForm is what a form with a file changed on its page. If the WebSocket of the page
-// breaks and opens again while the form runs, the new one starts from Mount and the stored
-// fields. So it takes the rest from here: the fields without a tag, the errors, the flash
-// and the files.
+// leftForm is what a form with a file changed. A page takes it over in two cases: its WebSocket
+// broke and opened again while the form ran, or the form ran beside a slow click. The page
+// takes the fields without a tag, the errors, the flash and the files. The store has the rest.
 type leftForm struct {
 	from    *session.Connection // that ran the form, or nil
 	id      string              // of the page
 	owner   browserKey
+	login   string     // see loginOf
 	page    string     // its pageName
 	connSt  *connState // has the errors and the flash, also those of later actions
 	uploads uploadRegistry
+	stored  []string          // the lvt:"persist" fields that changed
+	asked   *session.StateAsk // the state of the page at the end of the method, if it ran beside a click
 
 	mu     sync.Mutex
-	fields map[int]reflect.Value // the changed fields of the state, by index
+	fields map[int]leftField // the other changed fields of the state, by index
+}
+
+type leftField struct {
+	before, after reflect.Value
+	loaded        bool // Mount of the request of the form gave the value of before
 }
 
 // leftFormTTL is the time in which a new WebSocket takes a form over. The client opens it
 // soon after the break.
 const leftFormTTL = pendingMessagesTTL
 
-// copyFields copies the fields of a state. It goes one level into maps and slices, because a
-// method can change them in place.
-func copyFields(state any) map[int]reflect.Value {
-	v := reflect.Indirect(reflect.ValueOf(state))
-	if v.Kind() != reflect.Struct {
-		return nil
+// fieldsOf gives the state with its fields as they are now.
+func fieldsOf(state any) reflect.Value {
+	v := reflect.ValueOf(state)
+	if v.Kind() != reflect.Pointer {
+		return v
 	}
-	fields := make(map[int]reflect.Value, v.NumField())
-	for i := range v.NumField() {
-		if v.Type().Field(i).IsExported() {
-			fields[i] = copyField(v.Field(i))
-		}
+	c := reflect.New(v.Type().Elem()).Elem()
+	if !v.IsNil() {
+		c.Set(v.Elem())
 	}
-	return fields
-}
-
-func copyField(v reflect.Value) reflect.Value {
-	switch v.Kind() {
-	case reflect.Slice:
-		if !v.IsNil() {
-			return reflect.AppendSlice(reflect.MakeSlice(v.Type(), 0, v.Len()), v)
-		}
-	case reflect.Map:
-		if !v.IsNil() {
-			m := reflect.MakeMapWithSize(v.Type(), v.Len())
-			for key, value := range v.Seq2() {
-				m.SetMapIndex(key, value)
-			}
-			return m
-		}
-	}
-	c := reflect.New(v.Type()).Elem()
-	c.Set(v)
 	return c
 }
 
-// sameField compares two values. It does not follow a pointer, because other goroutines of
-// the app can write there.
-func sameField(a, b reflect.Value) bool {
+// sameValue compares two fields. It looks into no map, slice and pointer, because the app can
+// share them with other goroutines, and only the app knows the lock. So a change inside the
+// same map is no change here.
+func sameValue(a, b reflect.Value) bool {
 	switch a.Kind() {
-	case reflect.Slice, reflect.Array:
-		if a.Kind() == reflect.Slice && a.IsNil() != b.IsNil() || a.Len() != b.Len() {
-			return false
-		}
+	case reflect.Slice:
+		return a.IsNil() == b.IsNil() && a.Len() == b.Len() && (a.Len() == 0 || a.UnsafePointer() == b.UnsafePointer())
+	case reflect.Map, reflect.Func:
+		return a.UnsafePointer() == b.UnsafePointer()
+	case reflect.Array:
 		for i := range a.Len() {
-			if !sameField(a.Index(i), b.Index(i)) {
-				return false
-			}
-		}
-		return true
-	case reflect.Map:
-		if a.IsNil() != b.IsNil() || a.Len() != b.Len() {
-			return false
-		}
-		for key, value := range a.Seq2() {
-			if other := b.MapIndex(key); !other.IsValid() || !sameField(value, other) {
+			if !sameValue(a.Index(i), b.Index(i)) {
 				return false
 			}
 		}
 		return true
 	case reflect.Struct:
 		for i := range a.NumField() {
-			if !sameField(a.Field(i), b.Field(i)) {
+			if !sameValue(a.Field(i), b.Field(i)) {
 				return false
 			}
 		}
@@ -103,28 +82,86 @@ func sameField(a, b reflect.Value) bool {
 		if a.IsNil() || b.IsNil() {
 			return a.IsNil() == b.IsNil()
 		}
-		return a.Elem().Type() == b.Elem().Type() && sameField(a.Elem(), b.Elem())
-	case reflect.Func:
-		return true // nobody can compare two of them
+		return a.Elem().Type() == b.Elem().Type() && sameValue(a.Elem(), b.Elem())
 	}
 	return a.Equal(b)
 }
 
-// leaveForm keeps what a form changed since before, and tells it to a newer WebSocket of the
-// page.
-func (h *liveHandler) leaveForm(token pageToken, form *leftForm, before map[int]reflect.Value) {
+// ownCopy gives a value that a different page can use while the old one still runs. A map has
+// none, because a copy must read it.
+func ownCopy(v reflect.Value) (reflect.Value, bool) {
+	t := v.Type()
+	if v.Kind() == reflect.Interface && !v.IsNil() {
+		t = v.Elem().Type()
+	}
+	if hasMap(t) {
+		return v, false
+	}
+	if v.Kind() == reflect.Slice && !v.IsNil() {
+		return reflect.AppendSlice(reflect.MakeSlice(v.Type(), 0, v.Len()), v), true
+	}
+	return v, true
+}
+
+func hasMap(t reflect.Type) bool {
+	switch t.Kind() {
+	case reflect.Map:
+		return true
+	case reflect.Slice, reflect.Array:
+		return hasMap(t.Elem())
+	case reflect.Struct:
+		for i := range t.NumField() {
+			if hasMap(t.Field(i).Type) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// changedBy fills the fields of form. before is the state before the method. start is the
+// one before the Mount of its request, or not valid if this Mount did not run.
+func (form *leftForm) changedBy(h *liveHandler, start, before reflect.Value) {
+	after := fieldsOf(form.connSt.state)
+	form.fields = map[int]leftField{}
+	if before.Kind() != reflect.Struct {
+		return
+	}
+	isStored := map[int]bool{}
+	if h.persistable != nil {
+		for _, f := range h.persistable.PersistFields() {
+			isStored[f.index] = true
+		}
+	}
+	for i := range before.NumField() {
+		old, now := before.Field(i), after.Field(i)
+		if isStored[i] || !before.Type().Field(i).IsExported() || sameValue(old, now) {
+			continue
+		}
+		if form.from != nil {
+			var ok bool
+			if now, ok = ownCopy(now); !ok {
+				continue
+			}
+		}
+		form.fields[i] = leftField{before: old, after: now, loaded: start.IsValid() && !sameValue(start.Field(i), old)}
+	}
+	form.stored = form.connSt.changed
+}
+
+// leaveForm keeps what a form changed for a newer WebSocket of the page.
+func (h *liveHandler) leaveForm(token pageToken, form *leftForm, start, before reflect.Value) {
 	if form.connSt.over { // the session ended while the form ran, so its data is of the last person
 		return
 	}
-	after := reflect.Indirect(reflect.ValueOf(form.connSt.state))
-	form.fields = map[int]reflect.Value{}
-	for i, old := range before {
-		if !sameField(old, after.Field(i)) {
-			form.fields[i] = copyField(after.Field(i))
-		}
-	}
+	form.changedBy(h, start, before)
+	h.keepLeft(token, form, form.from)
+}
+
+// keepLeft keeps form, and tells it to a WebSocket of the page that is newer than own.
+func (h *liveHandler) keepLeft(token pageToken, form *leftForm, own *session.Connection) {
 	h.keepForm(token, form)
-	if newer := h.connectionOf(token, form.owner.userID, form.owner.groupID); newer != nil && newer != form.from {
+	if newer := h.connectionOf(token, form.owner.userID, form.owner.groupID); newer != nil && newer != own {
 		newer.EnqueueDispatchMerged(&session.DispatchRequest{Action: actionLeft})
 	}
 }
@@ -146,48 +183,113 @@ func (p *livePage) followLeft() {
 		p.left = nil
 		return
 	}
-	v := reflect.Indirect(reflect.ValueOf(p.state))
+	v := fieldsOf(p.state)
 	form.mu.Lock()
 	defer form.mu.Unlock()
-	for i := range form.fields {
-		form.fields[i] = copyField(v.Field(i))
+	for i, field := range form.fields {
+		field.after, _ = ownCopy(v.Field(i))
+		form.fields[i] = field
 	}
 }
 
-// takeLeft takes over what a form changed on an older WebSocket of this page. It reports
-// whether there was something.
-func (s *socket) takeLeft() bool {
+// leftForm gives the form that this WebSocket can take over, or nil. A different login takes
+// nothing: the browser can belong to the next person now.
+func (s *socket) leftForm() *leftForm {
 	v, _ := s.h.leftForms.Load(s.token.id)
 	form, _ := v.(*leftForm)
 	if form == nil || form.from == s.connection || form.owner != (browserKey{s.groupID, s.userID}) || form.page != s.connSt.pageName ||
-		form.from != nil && (form.from.ClosedByApp.Load() || form.from.Serial > s.connection.Serial) || !s.h.leftForms.CompareAndDelete(s.token.id, form) {
-		return false
+		form.login != loginOf(s.r) || form.from != nil && (form.from.ClosedByApp.Load() || form.from.Serial > s.connection.Serial) {
+		return nil
 	}
-	form.mu.Lock()
-	fields := maps.Clone(form.fields)
-	form.mu.Unlock()
+	return form
+}
 
-	// The store has the ones with a tag, perhaps with a later change of a different tab.
-	if _, err := s.h.takeFromStore(s.connSt, func(_ int, f persistFieldInfo, _ uint64) bool { return fields[f.index].IsValid() }); err != nil && err != errSessionOver {
-		slog.Warn("The page shows the stored fields from before a form with a file",
-			slog.String("component", "live_handler"),
-			slog.String("group_id", s.groupID),
-			slog.Any("error", err))
+// fitting gives the changed fields that the page takes. all is false if the page has a newer
+// value for some. On a new WebSocket, these are the values that its Mount loaded. A form beside
+// a click ran Mount later than the page, so there its loaded values are the newer ones. But a
+// value that the page got after the end of the method is still newer.
+func (s *socket) fitting(form *leftForm, isBeside bool) (fields map[int]reflect.Value, all bool) {
+	form.mu.Lock()
+	defer form.mu.Unlock()
+	fields, all = map[int]reflect.Value{}, true
+	if len(form.fields) == 0 {
+		return fields, true
 	}
-	if s.h.persistable != nil {
-		for _, f := range s.h.persistable.PersistFields() {
-			delete(fields, f.index)
+	var start reflect.Value
+	if !isBeside {
+		if state, err := s.h.cloneStateTyped(); err == nil {
+			start = fieldsOf(state)
 		}
 	}
+	now := fieldsOf(s.connSt.state)
+	atEnd := now
+	if isBeside && form.asked.IsAnswered {
+		atEnd = fieldsOf(form.asked.State)
+	}
+	for i, field := range form.fields {
+		if isBeside && field.loaded && sameValue(now.Field(i), atEnd.Field(i)) || sameValue(now.Field(i), field.before) || start.IsValid() && sameValue(now.Field(i), start.Field(i)) {
+			fields[i] = field.after
+		} else {
+			all = false
+		}
+	}
+	return fields, all
+}
+
+// takeLeft takes over what a form changed on an older WebSocket of this page.
+func (s *socket) takeLeft() {
+	form := s.leftForm()
+	if form == nil || !s.h.leftForms.CompareAndDelete(s.token.id, form) {
+		return
+	}
+	fields, _ := s.fitting(form, false)
+	s.takeForm(form, fields)
+}
+
+// takeEnded takes over a form whose method ended after this WebSocket opened. If Mount loaded
+// a field too early, it runs one more time.
+func (s *socket) takeEnded() {
+	form := s.leftForm()
+	if form == nil {
+		return
+	}
+	t := &turn{cause: causePush, ctx: context.Background(), msg: message{Action: actionLeft}, noMethod: true}
+	if _, all := s.fitting(form, false); !all {
+		t.cause, t.msg, t.noMethod = causeRemount, message{Action: actionRemount, Data: s.connSt.mountData}, false
+	}
+	t.tr = newTrace(s.h.config.Template, "websocket", "Push")
+	res := s.live.run(t)
+	s.takeLeft()
+	res.silent = false
+	s.live.show(t, &res)
+}
+
+// takeForm changes the page as the form did.
+func (s *socket) takeForm(form *leftForm, fields map[int]reflect.Value) {
+	// The store can have a later change of a different tab.
+	if len(form.stored) > 0 {
+		if _, err := s.h.takeFromStore(s.connSt, func(_ int, f persistFieldInfo, _ uint64) bool { return slices.Contains(form.stored, f.jsonName) }); err != nil && err != errSessionOver {
+			slog.Warn("The page shows the stored fields from before a form with a file",
+				slog.String("component", "live_handler"),
+				slog.String("group_id", s.groupID),
+				slog.Any("error", err))
+		}
+	}
+	s.connSt.left = nil
 	s.live.keep(withFields(s.connSt.state, fields))
 	s.connSt.takeMessages(form.connSt)
 	s.page.uploads = showPosted(s.page.uploads, s.uploadRegistry, form.uploads)
 	// The browser can lose this WebSocket too.
-	for i, value := range fields {
-		fields[i] = copyField(value)
+	next := &leftForm{from: s.connection, owner: form.owner, login: form.login, page: form.page, connSt: s.connSt, uploads: form.uploads, stored: form.stored,
+		fields: map[int]leftField{}}
+	form.mu.Lock()
+	for i, field := range form.fields {
+		if value, ok := ownCopy(fieldsOf(s.connSt.state).Field(i)); ok {
+			next.fields[i] = leftField{before: field.before, after: value}
+		}
 	}
-	s.h.keepForm(s.token, &leftForm{from: s.connection, owner: form.owner, page: form.page, connSt: s.connSt, uploads: form.uploads, fields: fields})
-	return true
+	form.mu.Unlock()
+	s.h.keepForm(s.token, next)
 }
 
 // withFields gives a copy of state with some new fields.
@@ -202,6 +304,34 @@ func withFields(state any, fields map[int]reflect.Value) any {
 		return next.Interface()
 	}
 	return next.Elem().Interface()
+}
+
+// loginOf gives the cookies of a request. An app can have a login cookie of its own that core
+// does not know. So two requests with different cookies can be of two persons. The cookies of
+// the known counters of visitors change without a new person.
+func loginOf(r *http.Request) string {
+	header := strings.Join(r.Header["Cookie"], "; ")
+	if header == "" {
+		return ""
+	}
+	cookies := strings.Split(header, ";")
+	cookies = slices.DeleteFunc(cookies, func(c string) bool {
+		name, _, _ := strings.Cut(strings.TrimSpace(c), "=")
+		return name == "" || name == flashCookieName || slices.ContainsFunc(counterCookies, func(prefix string) bool { return strings.HasPrefix(name, prefix) })
+	})
+	for i := range cookies {
+		cookies[i] = strings.TrimSpace(cookies[i])
+	}
+	slices.Sort(cookies) // the browser can change the order
+	return strings.Join(cookies, ";")
+}
+
+// counterCookies are the first parts of the names. A name that is missing here only makes a
+// form run without the fields of its open page.
+var counterCookies = []string{"_ga", "_gid", "_gcl_", "_fbp", "_fbc", "_hj", "_pk_", "_clck", "_clsk", "_uet", "__utm", "mp_", "ph_", "__cf_bm"}
+
+func isSameLogin(conn *session.Connection, r *http.Request) bool {
+	return slices.Equal(conn.Request.Header["Cookie"], r.Header["Cookie"]) || loginOf(conn.Request) == loginOf(r)
 }
 
 // takeMessages replaces the errors of the page with those of a form on an older WebSocket,

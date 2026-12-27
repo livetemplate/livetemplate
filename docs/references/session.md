@@ -52,7 +52,7 @@ Fields tagged with `lvt:"persist"` follow this persistence schedule. Untagged fi
 | OnConnect() (WS connect) | Not persisted | Not persisted |
 | HTTP POST action | Persisted on success | In-memory only, discarded after response |
 | WebSocket action | Persisted on success | In-memory for connection lifetime |
-| Form with a file, on a page with a WebSocket | Persisted on success | As for a WebSocket action. If the page reconnects while the form runs, it keeps those that the action changed |
+| Form with a file, on a page with a WebSocket | Persisted on success | As for a WebSocket action. If the page reconnects while the form runs, it keeps those that the action changed. If a slow action of the page runs, or if the user signed in as a different person, `Mount` runs first and the fields start as for an HTTP POST |
 | Dispatched action | Persisted on success | In-memory for connection lifetime |
 | Server action | Persisted on success | In-memory for connection lifetime |
 | Page refresh | Restored from store | Zero value, loaded by Mount() |

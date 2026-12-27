@@ -1018,7 +1018,7 @@ const (
 	resultOnSocket = "(n=7)" // the answer has the update
 	jsonReply      = "200 Cache-Control=no-store Content-Type=application/json"
 	placedReply    = jsonReply + " X-Lvt-Place=n"
-	toNextPage     = "204 Cache-Control=no-store X-Lvt-Location=/next" // the client goes there
+	toNextPage     = "200 Cache-Control=no-store Content-Type=application/json X-Lvt-Done=1 X-Lvt-Location=/next" // the client goes there
 	htmlPage       = "200 Content-Type=text/html; charset=utf-8"
 	backToPage     = "303 Location=./?tab=2"
 	nextPage       = " Location=/next"
