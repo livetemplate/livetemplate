@@ -66,6 +66,10 @@ The trial patches are in the owner's cache folder `livetemplate-m4b`, outside th
 11. A push does not replace an edit that the user did not send. The answer to an action that the user started after the edit replaces it, for example a button that loads a template. **Owner, question 1.** It changes the decision of 2026-12-20.
     - alternative: replace it, as decided then | because: in random runs with 684 typed letters, the rule of 2026-12-20 lost 68. This one lost none in runs with 671. Today's client lost 135 in runs with 677, all in fields that the user left, because it protects only the field with the focus
     - The open state of `<details>`, dialogs and popovers never goes to the server, so it is not an edit. If the server changes it, the server wins
+      - A `<details>` that the user opened, and that is closed in the template, closes after an action or a link inside it that changed the page. Not after an error, an automatic save, a push, or an action in its `<summary>`
+        - because: with the released client, a menu made with `<details>` closes at each update. Apps have such menus, and a menu that covers the page after a choice looks broken
+        - alternative: only `ctx.ResetField` closes it | because: each such app would need a change
+    - A write in the field with the focus keeps the caret and the marked text, also before the first letter of the user. The browser gives no caret for a number and an email field. There, a value waits until the user leaves the field, but not the answer to an action of the user
       - A popover has no attribute for its open state. An update changes only its content, and only `ctx.ResetField` closes it
       - If the user closes a dialog that the server opened with `open`, a second click on the button of the app does not open it. The app then needs `ctx.ResetField` with the id of the dialog. The docs say it
       - The client notes what the user opened with an observer on `open`. It does not read the page for it
@@ -554,7 +558,7 @@ These events ask the rule. No other code writes in a field:
 
 The user leaves a field only if a different element has the focus or no element has it. A change of the window or of the tab, and a form that locks its `<fieldset>`, also send `blur`, but the user did not leave the field.
 
-For the open state of `<details>`, dialogs and popovers: a change by the server wins, and no change writes nothing.
+For the open state of `<details>`, dialogs and popovers: a change by the server wins, and no change writes nothing. A `<details>` also closes after an action inside it (decision 11).
 
 ## Risks to act on
 

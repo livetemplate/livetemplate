@@ -777,6 +777,8 @@ The other attributes of the field, such as `class`, change at once. Two rules ap
 - `disabled`, `readonly`, `hidden` and `inert` wait for the first update after the user left it. So a click on Save still sends the text.
 - The client writes only the attributes that the server changed. The height that a script gave to a `<textarea>`, or a password that the user made readable, stays. After the user left the field, the next update removes such a change.
 
+If the server changes a text field while the user is in it, the caret stays with its words, and marked words stay marked. A browser gives no caret for `type="number"` and `type="email"`. While the user is in such a field, it shows only a new value that answers an action of the user. Any other new value shows when the user leaves the field.
+
 If the server refuses an action, the text of the user stays, so the user can correct it. If the server did not change the value, the text stays too. An app that wants its own value back uses `ctx.ResetField`.
 
 A radio group counts as one choice, and so does a `<select>`. If the option that the user chose goes away, the field shows the choice of the server.
@@ -809,6 +811,8 @@ A field in a locked `<fieldset>` takes no letters. If the user must be able to t
 ### Open Details, Dialogs and Popovers
 
 A `<details>`, a `<dialog>` or a popover that the user opened or closed stays so, and an update changes its content. If the server changes the attribute `open`, the server wins. A successful form in a dialog also closes it.
+
+A `<details>` without `open` in the template also closes after an action or a link inside it, if the page changed and the action had no error. So a menu made with `<details>` closes after a choice. An automatic save and a button in the `<summary>` do not close it. If it must stay open, add `lvt-ignore-attrs`.
 
 ```html
 <!-- Stays open when the count changes -->
