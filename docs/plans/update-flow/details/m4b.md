@@ -70,6 +70,8 @@ The trial patches are in the owner's cache folder `livetemplate-m4b`, outside th
         - because: with the released client, a menu made with `<details>` closes at each update. Apps have such menus, and a menu that covers the page after a choice looks broken
         - alternative: only `ctx.ResetField` closes it | because: each such app would need a change
     - A write in the field with the focus keeps the caret and the marked text, also before the first letter of the user. The browser gives no caret for a number and an email field. There, a value waits until the user leaves the field, but not the answer to an action of the user
+      - A number field shows `1.`, and its value is `1`. Spaces in an email or a URL are the same. So the client never writes the value of such a field back after the first letter
+        - because: a push then took the dot away and moved the caret, and `1.05` became `051`
       - A popover has no attribute for its open state. An update changes only its content, and only `ctx.ResetField` closes it
       - If the user closes a dialog that the server opened with `open`, a second click on the button of the app does not open it. The app then needs `ctx.ResetField` with the id of the dialog. The docs say it
       - The client notes what the user opened with an observer on `open`. It does not read the page for it
