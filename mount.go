@@ -3272,7 +3272,7 @@ func (h *liveHandler) newUploadFile(dir, temp, field, entryID string) (path stri
 	if dir != "" {
 		path, err = upload.CreateRetainedFile(dir, field, entryID)
 	} else if tfm, ok := h.tempFileManager.(*upload.TempFileManager); ok && tfm != nil {
-		path, err = tfm.CreateTempFile(temp, field, entryID)
+		path, err = tfm.CreateTempFile(temp, entryID)
 	} else {
 		return "", errors.New("uploads unavailable: temp file manager not initialized")
 	}

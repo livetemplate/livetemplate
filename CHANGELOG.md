@@ -185,6 +185,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **An update that is no reply has no `meta`.** Such an update comes from another tab or user, from `Async` or from `Stream`. It had `"meta": {"success": true}`, so the client opened and cleared a form that still waited for its own answer. A script that reads `event.detail.success` of `lvt:updated` gets `undefined` for such an update.
 - **An update of a list row has only the values that changed.** It had all values of the row. When one value of a wide row changes, the message is now much smaller. The client does not need a change for this, but exact-format goldens with a `u` operation must be generated again.
+- **A page needs less time.** Compared with v0.39.12, a click, a page load, a form and a push need 10% to 74% less time in our tests. A form with a file needs 2% to 23% less. The tests used real connections, with the memory store and with Redis.
+- **`TempPath` has no folder with the name of the field.** This is only for a field without `Dir`. The file is still in a folder of its request or its connection, below `.uploads/.tmp`.
 - **An open page uses less memory for its lists.** A list of 1,000 rows with four texts keeps about 58 KB on the server.
 - **This version needs the client that it names.** With an older client, a list whose keys hold a special character or a `+` can lose rows. A page that loads the client with `{{lvtClientScriptURL}}` gets the correct one. A page that was open during the deploy keeps the old client until the user loads it again. Exact-format goldens with such a key must be generated again: a key in a list operation has its entities, and a `+` in an attribute such as `id` or `data-key` is `&#43;`, as on the first page.
 

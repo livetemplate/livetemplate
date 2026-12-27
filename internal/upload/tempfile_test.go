@@ -45,7 +45,7 @@ func TestCreateTempFile(t *testing.T) {
 	}
 
 	// Create temp file
-	path, err := mgr.CreateTempFile("session-123", "avatar", "entry-1")
+	path, err := mgr.CreateTempFile("session-123", "entry-1")
 	if err != nil {
 		t.Fatalf("CreateTempFile failed: %v", err)
 	}
@@ -56,7 +56,7 @@ func TestCreateTempFile(t *testing.T) {
 	}
 
 	// Verify path structure
-	expectedPath := filepath.Join(mgr.sessionDir("session-123"), "avatar", "entry-1")
+	expectedPath := filepath.Join(mgr.sessionDir("session-123"), "entry-1")
 	if path != expectedPath {
 		t.Errorf("Expected path %q, got %q", expectedPath, path)
 	}
@@ -79,19 +79,17 @@ func TestCreateTempFile_ValidationErrors(t *testing.T) {
 	}()
 
 	tests := []struct {
-		name       string
-		sessionID  string
-		uploadName string
-		entryID    string
+		name      string
+		sessionID string
+		entryID   string
 	}{
-		{"empty sessionID", "", "avatar", "entry-1"},
-		{"empty uploadName", "session-123", "", "entry-1"},
-		{"empty entryID", "session-123", "avatar", ""},
+		{"empty sessionID", "", "entry-1"},
+		{"empty entryID", "session-123", ""},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			_, err := mgr.CreateTempFile(tt.sessionID, tt.uploadName, tt.entryID)
+			_, err := mgr.CreateTempFile(tt.sessionID, tt.entryID)
 			if err == nil {
 				t.Error("Expected validation error")
 			}
@@ -111,7 +109,7 @@ func TestGetFilePath(t *testing.T) {
 	}()
 
 	// Create a file
-	path, err := mgr.CreateTempFile("session-123", "avatar", "entry-1")
+	path, err := mgr.CreateTempFile("session-123", "entry-1")
 	if err != nil {
 		t.Fatalf("CreateTempFile failed: %v", err)
 	}
@@ -141,7 +139,7 @@ func TestRemoveFile(t *testing.T) {
 	}()
 
 	// Create a file
-	path, err := mgr.CreateTempFile("session-123", "avatar", "entry-1")
+	path, err := mgr.CreateTempFile("session-123", "entry-1")
 	if err != nil {
 		t.Fatalf("CreateTempFile failed: %v", err)
 	}
@@ -179,23 +177,32 @@ func TestRemoveSession(t *testing.T) {
 	}()
 
 	// Create multiple files for same session
-	if _, err := mgr.CreateTempFile("session-123", "avatar", "entry-1"); err != nil {
+	if _, err := mgr.CreateTempFile("session-123", "entry-1"); err != nil {
 		t.Fatalf("CreateTempFile failed: %v", err)
 	}
-	if _, err := mgr.CreateTempFile("session-123", "avatar", "entry-2"); err != nil {
+	if _, err := mgr.CreateTempFile("session-123", "entry-2"); err != nil {
 		t.Fatalf("CreateTempFile failed: %v", err)
 	}
-	if _, err := mgr.CreateTempFile("session-123", "documents", "entry-3"); err != nil {
+	if _, err := mgr.CreateTempFile("session-123", "entry-3"); err != nil {
 		t.Fatalf("CreateTempFile failed: %v", err)
 	}
 
 	// Create file for different session
-	if _, err := mgr.CreateTempFile("session-456", "avatar", "entry-4"); err != nil {
+	if _, err := mgr.CreateTempFile("session-456", "entry-4"); err != nil {
 		t.Fatalf("CreateTempFile failed: %v", err)
 	}
 
 	if mgr.Count() != 4 {
 		t.Fatalf("Expected 4 tracked files, got %d", mgr.Count())
+	}
+
+	// The app moved one file, and made a new one beside a different one.
+	moved := filepath.Join(t.TempDir(), "moved")
+	if err := os.Rename(mgr.GetFilePath("entry-1"), moved); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(mgr.GetFilePath("entry-2")+".png", nil, 0o600); err != nil {
+		t.Fatal(err)
 	}
 
 	// Remove session-123
@@ -212,6 +219,9 @@ func TestRemoveSession(t *testing.T) {
 	sessionDir := mgr.sessionDir("session-123")
 	if _, err := os.Stat(sessionDir); !os.IsNotExist(err) {
 		t.Error("Expected session directory to be removed")
+	}
+	if _, err := os.Stat(moved); err != nil {
+		t.Errorf("The file that the app moved is gone: %v", err)
 	}
 
 	// Verify session-456 still exists
@@ -233,10 +243,10 @@ func TestCleanupStale(t *testing.T) {
 	}()
 
 	// Create files
-	if _, err := mgr.CreateTempFile("session-123", "avatar", "entry-1"); err != nil {
+	if _, err := mgr.CreateTempFile("session-123", "entry-1"); err != nil {
 		t.Fatalf("CreateTempFile failed: %v", err)
 	}
-	if _, err := mgr.CreateTempFile("session-123", "avatar", "entry-2"); err != nil {
+	if _, err := mgr.CreateTempFile("session-123", "entry-2"); err != nil {
 		t.Fatalf("CreateTempFile failed: %v", err)
 	}
 
@@ -303,7 +313,7 @@ func TestSessionStaysInTheUploadFolder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	other, err := mgr.CreateTempFile("another session", "doc", "other")
+	other, err := mgr.CreateTempFile("another session", "other")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -315,11 +325,11 @@ func TestSessionStaysInTheUploadFolder(t *testing.T) {
 		if err := os.WriteFile(victim, nil, 0o600); err != nil {
 			t.Fatal(err)
 		}
-		path, err := mgr.CreateTempFile(session, "doc", "entry")
+		path, err := mgr.CreateTempFile(session, "entry")
 		if err != nil {
 			t.Fatal(err)
 		}
-		if folder := filepath.Dir(filepath.Dir(filepath.Dir(path))); folder != mgr.baseDir {
+		if folder := filepath.Dir(filepath.Dir(path)); folder != mgr.baseDir {
 			t.Errorf("session %q: the file is %s, want it below one folder of %s", session, path, mgr.baseDir)
 		}
 		if err := mgr.RemoveSession(session); err != nil {
@@ -329,6 +339,22 @@ func TestSessionStaysInTheUploadFolder(t *testing.T) {
 			if _, err := os.Stat(file); err != nil {
 				t.Errorf("session %q removed %s", session, file)
 			}
+		}
+	}
+}
+
+// A job that cleans the disk can remove the base folder while the server runs.
+func TestCreateTempFile_WithoutTheBaseFolder(t *testing.T) {
+	mgr, err := NewTempFileManager(filepath.Join(t.TempDir(), "app", "uploads"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.RemoveAll(filepath.Dir(mgr.baseDir)); err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range []string{"entry-1", "entry-2"} {
+		if _, err := mgr.CreateTempFile("session-123", entry); err != nil {
+			t.Error(err)
 		}
 	}
 }

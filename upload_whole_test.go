@@ -314,7 +314,7 @@ func TestClosedTabKeepsTheUploadOfAnother(t *testing.T) {
 	one.wait("upload_progress")
 	_ = two.ws.Close()
 	for start := time.Now(); ; time.Sleep(10 * time.Millisecond) {
-		if files, _ := filepath.Glob(filepath.Join(".uploads", ".tmp", "*", "scan", gone)); len(files) == 0 {
+		if files, _ := filepath.Glob(filepath.Join(".uploads", ".tmp", "*", gone)); len(files) == 0 {
 			break
 		}
 		if time.Since(start) > 5*time.Second {

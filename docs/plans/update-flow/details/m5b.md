@@ -6,7 +6,7 @@ The transport is the way of a message: WebSocket or HTTP. A push is an update th
 
 ## State
 
-Done: the audits, the answers of the owner (2026-12-25), and the code and the speed of Phase A. The audit of Phase B is also done: two audits, and one agent that tried to refute them. The code and the docs of Phase B are done too. The audit, the code and the speed of Phase C are done, and the two parts of its save are joined. The speed of step 7 is done. `/simplify` read the diff from step 7 on. The code of Phase D is done on the branch `m5b-page`, and also the repairs after an attack on it. The [store](m5b-store.md) and `ctx.EndSession()` are done too. The second repair of forms with a file is joined with them. Next: an attack on the joined code, and `/simplify` for Phase A and for steps 1 to 6 of Phase B. Then Phase E.
+Done: the audits, the answers of the owner (2026-12-25), and the code and the speed of Phase A. The audit of Phase B is also done: two audits, and one agent that tried to refute them. The code and the docs of Phase B are done too. The audit, the code and the speed of Phase C are done, and the two parts of its save are joined. The speed of step 7 is done. `/simplify` read the diff from step 7 on. The code of Phase D is done on the branch `m5b-page`, and also the repairs after an attack on it. The [store](m5b-store.md) and `ctx.EndSession()` are done too. The second repair of forms with a file is joined with them, and all suites of core, client, lvt and docs ran on the joined code. A form with a file is now faster than in v0.39.12. Next: an attack on the joined code, and `/simplify` for Phase A and for steps 1 to 6 of Phase B. Then Phase E.
 
 All of M5a and `ctx.ResetField` of M4b are on this branch of core. The security repairs of uploads came in three merges on 2026-12-26. The first one had only a part of them. The second one brought the next eight commits, and the third one the last two. The owner approved the plans of M5c, M5d and M5f on 2026-12-26. They change decisions 8, 10 and 13 to 15 here, and Phases D and E. The work in the client needs a branch of the client that has M5a and M4b.
 
@@ -633,7 +633,7 @@ Criteria:
 - [x] `TestConnectKind_LoadsData` (new): the four apps of the attack that use the helpers as the docs say. Each of them failed with the meaning of 2026-12-25, and passes on v0.39.12.
 - [x] In Chrome (`TestPageIDInChrome`), with this client and with client 0.39.8: a page load, a reload and a link have `IsInitialMount` and then `IsReconnect`, because the page load stored a field. After the network stops for 5 seconds, the new connection has `IsReconnect`. Core v0.39.12 gives the same.
 - [x] `TestE2E_IsReconnect_ReflectsStateRestoration` of lvt passes without a change.
-- [ ] The speed of a click, a page load and a new connection does not get worse, with `heavy --measure`.
+- [x] The speed of a click, a page load and a new connection does not get worse, with `heavy --measure`. Compared with v0.39.12, each one is faster.
 
 What the work taught:
 
@@ -645,6 +645,33 @@ What the work taught:
 - An attack found 15 faults in the code of this phase. Seven of them, and the folders without a limit, are repaired here, each with a test that failed before. Two are in "Known gaps". The other six came from the approved decisions 13 and 16. The owner then changed decision 16, and those faults are gone. For decision 13, the changelog says what an app must change.
 - The `Context` of an action still had its HTTP response after the request ended. So an `Async` could write a cookie that nobody gets. Now it gets `ErrNoHTTPContext`, as after a click over a WebSocket.
 - `net/http` sees that a browser goes away only after the end of the body. The parser of a form stops before it. So core now reads the end first. Without it, the result was a different one in 1 of 10 tries of `TestFileActionEnds`.
+
+The speed of the joined code. Medians of 3 rounds in turns in microseconds, with `heavy --measure`, over real connections, with 20 rows and stored fields of 50 bytes. The first number is with 1 processor, the second one with 8.
+
+| Way | v0.39.12 | Phase C | Now |
+|---|---|---|---|
+| Click, memory | 235, 446 | 137, 265 | 144, 275 |
+| Click, Redis | 499, 815 | 402, 576 | 399, 566 |
+| First load, memory | 354, 680 | 202, 400 | 208, 406 |
+| First load, Redis | 1,008, 1,717 | 609, 1,143 | 612, 1,154 |
+| Load again, memory | 327, 647 | 165, 356 | 177, 357 |
+| Load again, Redis | 811, 1,383 | 413, 712 | 409, 781 |
+| New WebSocket, memory | 680, 1,103 | 583, 819 | 559, 839 |
+| New WebSocket, Redis | 1,335, 1,955 | 877, 1,230 | 829, 1,173 |
+| Form without a file, memory | 322, 624 | 224, 463 | 241, 489 |
+| Form without a file, Redis | 804, 1,415 | 690, 1,207 | 700, 1,207 |
+| Form with a file beside a WebSocket, memory | 607, 994 | 744, 1,135 | 513, 912 |
+| Form with a file beside a WebSocket, Redis | 1,179, 1,781 | 1,326, 1,960 | 1,000, 1,465 |
+| Form with a file without a WebSocket, memory | 580, 1,071 | 682, 1,182 | 468, 916 |
+| Form with a file without a WebSocket, Redis | 1,196, 1,782 | 1,415, 1,920 | 1,088, 1,754 |
+| Push to 1 viewer | 222, 406 | 127, 252 | 126, 258 |
+| Push to 100 viewers | 32,877, 6,907 | 14,259, 2,851 | 14,354, 2,574 |
+| Push to 1,000 viewers | 327,396, 56,376 | 162,043, 26,237 | 160,346, 26,732 |
+
+- No way is slower than in v0.39.12, also not with stored fields of 8 KB. The smallest gain is 2%, for a form with a file without a WebSocket, with Redis and 8 processors.
+- **A form with a file was up to 23% slower than in v0.39.12, already in Phase C.** Each request made two folders, one in the other, and removed them. This was 30% of its time. Now the folder of a request has the files directly in it, and core first removes the files that it knows. So the form needs fewer calls of the disk, and its file opens one time and not two times. Each request still has its own folder (decision 13 of [m5a.md](m5a.md))
+  - alternative: all files in one folder | because: a file that the app makes beside `TempPath` then stays for ever
+- "Load again" with Redis and 8 processors is 10% to 14% slower than in Phase C, with 1% to 6% more work for the processor. [m5b-store.md](m5b-store.md#speed) has the cause. A few other ways were 5% to 8% slower in some runs. Runs of 20,000 requests gave +2% for a form without a file and -1% for "load again".
 
 ### Phase E: one copy for each tab
 

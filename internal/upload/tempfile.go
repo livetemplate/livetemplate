@@ -32,7 +32,8 @@ func CreateRetainedFile(dir, uploadName, entryID string) (string, error) {
 }
 
 // TempFileManager manages temporary upload files with automatic cleanup.
-// Files are organized by session/upload/entry for easy tracking and cleanup.
+// Each session has a folder with its files. A folder for each field in it would double the
+// time that a form with a small file needs for the disk.
 type TempFileManager struct {
 	baseDir string
 	mu      sync.RWMutex
@@ -72,29 +73,39 @@ func (m *TempFileManager) sessionDir(sessionID string) string {
 }
 
 // CreateTempFile creates a temporary file for an upload entry.
-// Path format: {baseDir}/{hash of sessionID}/{uploadName}/{entryID}
-func (m *TempFileManager) CreateTempFile(sessionID, uploadName, entryID string) (string, error) {
-	if sessionID == "" || uploadName == "" || entryID == "" {
-		return "", fmt.Errorf("sessionID, uploadName, and entryID are required")
-	}
-
-	// Only the user of the server can open the folders. The file keeps the usual mode,
-	// because an app can move it to a folder that a different program reads.
-	dir := filepath.Join(m.sessionDir(sessionID), uploadName)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return "", fmt.Errorf("failed to create upload directory: %w", err)
-	}
-
-	// Create file path
-	path := filepath.Join(dir, entryID)
-
-	// Create the file
-	f, err := os.Create(path)
+// Path format: {baseDir}/{hash of sessionID}/{entryID}
+func (m *TempFileManager) CreateTempFile(sessionID, entryID string) (string, error) {
+	f, err := m.create(sessionID, entryID)
 	if err != nil {
-		return "", fmt.Errorf("failed to create temp file: %w", err)
+		return "", err
 	}
 	if err := f.Close(); err != nil {
 		return "", fmt.Errorf("failed to close temp file after creation: %w", err)
+	}
+	return f.Name(), nil
+}
+
+// create is CreateTempFile, and the file is open for writing.
+func (m *TempFileManager) create(sessionID, entryID string) (*os.File, error) {
+	if sessionID == "" || entryID == "" {
+		return nil, fmt.Errorf("sessionID and entryID are required")
+	}
+
+	// Only the user of the server can open the folder. The file keeps the usual mode,
+	// because an app can move it to a folder that a different program reads.
+	dir := m.sessionDir(sessionID)
+	err := os.Mkdir(dir, 0o700)
+	if os.IsNotExist(err) { // somebody removed the base folder
+		err = os.MkdirAll(dir, 0o700)
+	}
+	if err != nil && !os.IsExist(err) {
+		return nil, fmt.Errorf("failed to create upload directory: %w", err)
+	}
+
+	path := filepath.Join(dir, entryID)
+	f, err := os.Create(path)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create temp file: %w", err)
 	}
 
 	// Track the file
@@ -106,7 +117,7 @@ func (m *TempFileManager) CreateTempFile(sessionID, uploadName, entryID string) 
 	}
 	m.mu.Unlock()
 
-	return path, nil
+	return f, nil
 }
 
 // GetFilePath returns the path for a temp file by entry ID.
@@ -120,11 +131,6 @@ func (m *TempFileManager) GetFilePath(entryID string) string {
 		return ""
 	}
 	return info.path
-}
-
-// OpenForWriting opens a temp file for writing.
-func (m *TempFileManager) OpenForWriting(path string) (*os.File, error) {
-	return os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0644)
 }
 
 // RemoveFile removes a temp file by entry ID.
@@ -146,24 +152,28 @@ func (m *TempFileManager) RemoveFile(entryID string) error {
 	return nil
 }
 
-// RemoveSession removes all temp files for a session.
+// RemoveSession removes the folder of a session with all its files. First it removes the
+// files that it knows, because most folders are then empty, and os.RemoveAll reads a folder.
 func (m *TempFileManager) RemoveSession(sessionID string) error {
 	m.mu.Lock()
 	// Find all files for this session
 	var toRemove []string
 	for entryID, info := range m.files {
 		if info.sessionID == sessionID {
-			toRemove = append(toRemove, entryID)
+			toRemove = append(toRemove, info.path)
+			delete(m.files, entryID)
 		}
-	}
-	// Remove from tracking
-	for _, entryID := range toRemove {
-		delete(m.files, entryID)
 	}
 	m.mu.Unlock()
 
-	// Remove session directory
-	if err := os.RemoveAll(m.sessionDir(sessionID)); err != nil && !os.IsNotExist(err) {
+	for _, path := range toRemove {
+		_ = os.Remove(path) // os.RemoveAll below gives the error, and the app can have moved the file
+	}
+	dir := m.sessionDir(sessionID)
+	if err := os.Remove(dir); err == nil || os.IsNotExist(err) {
+		return nil
+	}
+	if err := os.RemoveAll(dir); err != nil {
 		return fmt.Errorf("failed to remove session directory: %w", err)
 	}
 

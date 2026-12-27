@@ -167,7 +167,7 @@ type uploadRegistry interface {
 // uploadTempFileManager is an internal interface for temp file managers.
 // Implemented by internal/upload.TempFileManager.
 type uploadTempFileManager interface {
-	CreateTempFile(sessionID, uploadName, entryID string) (string, error)
+	CreateTempFile(sessionID, entryID string) (string, error)
 	RemoveSession(sessionID string) error
 }
 

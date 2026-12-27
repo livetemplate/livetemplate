@@ -252,11 +252,9 @@ func TestFormFolder(t *testing.T) {
 		t.Chdir(t.TempDir())
 		app := &folderApp{}
 		app.save = func() error {
-			for _, folder := range []string{".uploads/.tmp/*", ".uploads/.tmp/*/doc"} {
-				found, _ := filepath.Glob(folder)
-				if info, err := os.Stat(strings.Join(found, "")); err != nil || info.Mode().Perm() != 0o700 {
-					t.Errorf("the folder %q is %v (%v)", found, info, err)
-				}
+			found, _ := filepath.Glob(".uploads/.tmp/*")
+			if info, err := os.Stat(strings.Join(found, "")); err != nil || info.Mode().Perm() != 0o700 {
+				t.Errorf("the folder %q is %v (%v)", found, info, err)
 			}
 			return nil
 		}

@@ -48,7 +48,7 @@ func ParseMultipartUpload(
 
 	// Process each file
 	for _, fileHeader := range files {
-		entry, err := processMultipartFile(fileHeader, uploadName, config, sessionID, tempFileManager)
+		entry, err := processMultipartFile(fileHeader, config, sessionID, tempFileManager)
 		if err != nil {
 			// Critical error (not validation error) - abort entire upload
 			// Clean up any temp files we've created
@@ -73,7 +73,6 @@ func ParseMultipartUpload(
 // processMultipartFile processes a single file from multipart form data.
 func processMultipartFile(
 	fileHeader *multipart.FileHeader,
-	uploadName string,
 	config uploadtypes.UploadConfig,
 	sessionID string,
 	tempFileManager *TempFileManager,
@@ -114,22 +113,11 @@ func processMultipartFile(
 		}
 	}()
 
-	// Create temp file
-	tempPath, err := tempFileManager.CreateTempFile(sessionID, uploadName, entryID)
+	dst, err := tempFileManager.create(sessionID, entryID)
 	if err != nil {
-		return nil, fmt.Errorf("failed to create temp file: %w", err)
+		return nil, err
 	}
-
-	// Open temp file for writing
-	dst, err := tempFileManager.OpenForWriting(tempPath)
-	if err != nil {
-		if rmErr := tempFileManager.RemoveFile(entryID); rmErr != nil {
-			slog.Warn("Failed to remove temp file",
-				slog.String("entry_id", entryID),
-				slog.Any("error", rmErr))
-		}
-		return nil, fmt.Errorf("failed to open temp file for writing: %w", err)
-	}
+	tempPath := dst.Name()
 
 	// Stream file to disk with size limit
 	maxSize := config.MaxFileSize
