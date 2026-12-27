@@ -207,6 +207,8 @@ The owner's rule of 2026-12-25: a decision must be good for every customer of Li
       - alternative: the action does not run if the browser is gone, as this plan said before | because: 5 of 5 files got lost at a reload, and 0 of 5 in v0.39.12
       - Core counts the bytes that it reads. If the request ended and bytes are missing, nothing runs | because: at the limit of `http.TimeoutHandler`, `net/http` throws a part of the body away while core reads it. The method then got a cut file in 6 of 180 uploads with v0.39.12
       - The `Context` of an action that then runs over HTTP does not end with its request
+    - If the queue of a page is full, the page keeps the last push of each action, for at most 64 names. This is so for each method, also after a click
+      - because: a method that calls `TriggerAction` 50 times for its progress ended at 32 %. In v0.39.12, a click has the same fault
     - A closed connection also stops the wait if the loop is busy or `OnDisconnect` runs. If it closes while the method runs, HTTP answers with status 200 and the update | because: the new connection of the page does not have the errors of the method
     - While the action waits and while it runs, the time limits of the `http.Server` do not count. After the method, the answer has the full `WriteTimeout`. This is also true if the page closed during the wait
     - The connection keeps the numbers and the ends of its last 32 posted actions. A second request with the same number to the same address runs nothing, and gets the answer of the first one | because: Chrome repeats a POST by itself if a connection closes without an answer. After a redirect with status 307 or 308, the number is also the same, but the browser sends the form to the new address
@@ -564,6 +566,7 @@ Criteria:
 - [x] `TestPostedContext` (new): the method sees the values of its request, also after the time limit of the request. Its `Async` and the result see those of the WebSocket.
 - [x] `TestPostedFileIsWhole` (new): a limit ends the request in the middle of the body. The method gets the whole file, or it does not run. With and without a `Content-Length`, and for an older client.
 - [x] `TestPostedFlash` (new): the flash of a form with a file goes away with the next one, also with a refused one. A click keeps it, as today.
+- [x] `TestLastPushArrives`, `TestEnqueueDispatch_LastCallArrives`, `_LimitOfNames` and `_HeldAtClose` (new): a method calls `TriggerAction` 50 times. The last value arrives, after a click and after a form with a file. Many names do not fill the memory, and a closed page keeps no goroutine.
 - [x] `TestPostedFormReadBefore` (new): middleware reads the form, and then closes the body or takes it away. The action runs.
 - [x] `TestFileAfterLinkWithToken` (new): with an old `lvt-page` in the address of a link, core uses the one of the page, which is the last.
 - [x] `TestFileOnAnotherServer` (new), with two handlers, one store and one broadcaster: the action works, and the HTML shows its result. The open tab knows the value, so a click can empty it. A tab with a different id does not get a field without `sync`.
@@ -655,6 +658,7 @@ What the work taught:
 - An action with a file that redirects with status 307 or 308 to a page of the same app sends the form there again. The second action then runs on the data of the first page. A test gave the same result with v0.39.12. Status 303 does not have this fault.
 - An action over HTTP while the client connects again can save after the new WebSocket read the store. The tab then shows the old value until the next change.
 - If middleware reads a form before core, core cannot see that a part of its body is missing. This is as in v0.39.12.
+- While a method with a file works, the page shows no value that this method sends with `TriggerAction`. It shows only the last one, after the method. In v0.39.12, it showed about 46 of 50 values, and then went back to the old one. After a click, nothing changes: it also showed none. In an `Async`, the values show in both cases. The owner decides if core must show them.
 - A direct upload with a fixed WebSocket address fails if the WebSocket closes before the end of the upload. This is as today, and the user sends the file again. Today, two handlers behind `http.StripPrefix` can have equal names. After decision 9 of [m5b-store.md](m5b-store.md) the name can repair this, but no phase has it.
 
 ## Contract

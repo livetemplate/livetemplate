@@ -5,7 +5,9 @@ package session
 import (
 	"context"
 	"log/slog"
+	"math"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -75,11 +77,11 @@ type Connection struct {
 	// Actions enqueued here are processed by the connection's select-based event loop.
 	DispatchChan chan *DispatchRequest
 
-	// mergeMu guards merges: per action, an entry means an
-	// EnqueueDispatchMerged goroutine waits for room, and its value is true
-	// when another call for that action arrived while it waited.
-	mergeMu sync.Mutex
-	merges  map[string]bool
+	// held are the requests that wait for room in DispatchChan, see hold. holding is true
+	// while the goroutine of queueHeld runs.
+	heldMu  sync.Mutex
+	held    []*DispatchRequest
+	holding atomic.Bool
 
 	// subscribedTopics is the GC root Unregister() walks to evict this conn from
 	// byTopic/byTopicPattern (no reverse index — topics are many-to-many).
@@ -182,12 +184,79 @@ func (c *Connection) Done() <-chan struct{} {
 	return c.done
 }
 
-// EnqueueDispatch queues an action for dispatch on this connection's event loop.
-// Non-blocking: drops the request if the channel is full, closed, or not initialized.
+// EnqueueDispatch queues an action for the event loop of this connection. It never waits.
+// If the queue is full, the connection holds the action until there is room. It holds one
+// request for each action: a newer one replaces it, so the last call always arrives and a
+// stuck page cannot pile up requests.
 func (c *Connection) EnqueueDispatch(req *DispatchRequest) {
-	if c.TryEnqueueDispatch(req) || c.DispatchChan == nil || c.isDone() {
-		return
+	if c.holding.Load() || !c.TryEnqueueDispatch(req) {
+		if lost := c.hold(req, heldActions); lost != nil {
+			c.dispatchDropped(lost)
+		}
 	}
+}
+
+// EnqueueDispatchMerged is EnqueueDispatch for a request where one run covers every call made
+// before it runs, such as a remount. It counts no replaced request as dropped, and it has no
+// limit, because only core gives these names.
+func (c *Connection) EnqueueDispatchMerged(req *DispatchRequest) {
+	if c.holding.Load() || !c.TryEnqueueDispatch(req) {
+		c.hold(req, math.MaxInt)
+	}
+}
+
+// heldActions is how many actions with different names a connection holds.
+const heldActions = 64
+
+// hold keeps req until the queue has room, and gives back the request that never runs. While
+// a connection holds a request, each new one goes here too, so the order stays.
+func (c *Connection) hold(req *DispatchRequest, limit int) (lost *DispatchRequest) {
+	if c.DispatchChan == nil || c.isDone() {
+		return nil
+	}
+	c.heldMu.Lock()
+	defer c.heldMu.Unlock()
+	if i := slices.IndexFunc(c.held, func(r *DispatchRequest) bool { return r.Action == req.Action }); i >= 0 {
+		lost = c.held[i]
+		c.held = slices.Delete(c.held, i, i+1)
+	} else if len(c.held) >= limit {
+		return req
+	}
+	c.held = append(c.held, req)
+	if !c.holding.Swap(true) {
+		go c.queueHeld()
+	}
+	return lost
+}
+
+// queueHeld gives the held requests to the event loop, one after the other. It waits in line
+// with the streams, so none of them can keep a held request out.
+func (c *Connection) queueHeld() {
+	for {
+		c.heldMu.Lock()
+		if len(c.held) == 0 {
+			c.holding.Store(false)
+			c.heldMu.Unlock()
+			return
+		}
+		req := c.held[0]
+		c.held = slices.Delete(c.held, 0, 1)
+		c.heldMu.Unlock()
+		if !c.EnqueueDispatchWait(context.Background(), req) {
+			return // the connection is closed, and takes no request any more
+		}
+		c.dispatchSent()
+		if hook := afterHeldSend.Load(); hook != nil {
+			(*hook)()
+		}
+	}
+}
+
+// afterHeldSend, when set by a test, runs after a held request is in the queue and before the
+// check for more. A call that comes in this time must not get lost.
+var afterHeldSend atomic.Pointer[func()]
+
+func (c *Connection) dispatchDropped(req *DispatchRequest) {
 	if c.metrics != nil {
 		c.metrics.WSDispatchDropped()
 	}
@@ -212,56 +281,6 @@ func (c *Connection) TryEnqueueDispatch(req *DispatchRequest) bool {
 	default:
 		return false
 	}
-}
-
-// afterMergeSend, when set by a test, runs between the waiter's send and its
-// check for calls that came in meanwhile: the window a lost remount hid in.
-var afterMergeSend atomic.Pointer[func()]
-
-// EnqueueDispatchMerged queues req without dropping it, for a request where
-// one run covers every call made before it runs, such as a remount. If the
-// queue is full, one goroutine waits for room or for the connection to close.
-// Calls made meanwhile for the same action merge into it, so a stuck
-// connection holds at most one waiter per action. Any call made after the
-// waiter started makes it queue req once more after the first, because the
-// event loop may already be running the first with the old data; so 100
-// calls on a stuck page cost two runs. Two actions never merge into each
-// other: each does its own work.
-func (c *Connection) EnqueueDispatchMerged(req *DispatchRequest) {
-	if c.TryEnqueueDispatch(req) {
-		return
-	}
-	c.mergeMu.Lock()
-	if _, waiting := c.merges[req.Action]; waiting {
-		c.merges[req.Action] = true
-		c.mergeMu.Unlock()
-		return
-	}
-	if c.merges == nil {
-		c.merges = make(map[string]bool)
-	}
-	c.merges[req.Action] = false
-	c.mergeMu.Unlock()
-
-	go func() {
-		for {
-			queued := c.EnqueueDispatchWait(context.Background(), req)
-			if queued {
-				c.dispatchSent()
-			}
-			if hook := afterMergeSend.Load(); hook != nil {
-				(*hook)()
-			}
-			c.mergeMu.Lock()
-			if !queued || !c.merges[req.Action] {
-				delete(c.merges, req.Action)
-				c.mergeMu.Unlock()
-				return
-			}
-			c.merges[req.Action] = false
-			c.mergeMu.Unlock()
-		}
-	}()
 }
 
 func (c *Connection) isDone() bool {

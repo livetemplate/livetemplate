@@ -2003,10 +2003,9 @@ func (h *liveHandler) dispatchToTopic(topic string, excludeConn *session.Connect
 		slog.Int("local_connections", len(conns)))
 }
 
-// enqueueTopicAction queues a topic action on conn. A full queue drops a
-// published action, but never a remount or a sync, so a busy page still
-// reloads. Remounts that wait on one connection merge into one, and so do
-// syncs, because each run works against the latest data.
+// enqueueTopicAction queues a topic action on conn. If the queue is full, only the last
+// request of each action waits for room, so a busy page still reloads. For a remount and a
+// sync this loses nothing, because each run works against the latest data.
 func enqueueTopicAction(conn *session.Connection, req *session.DispatchRequest) {
 	if req.Action == actionRemount || req.Action == actionSync {
 		conn.EnqueueDispatchMerged(req)

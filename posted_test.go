@@ -1394,3 +1394,34 @@ func TestPostedTwiceTo307(t *testing.T) {
 		}
 	}
 }
+
+// Steps calls a push 50 times, as for the progress of its work.
+func (c *fileController) Steps(s fileState, ctx *Context) (fileState, error) {
+	for i := range 50 {
+		if err := ctx.Session().TriggerAction("step", map[string]any{"n": i + 1}); err != nil {
+			return s, err
+		}
+	}
+	return s, nil
+}
+
+func (c *fileController) Step(s fileState, ctx *Context) (fileState, error) {
+	s.Count = ctx.GetInt("n")
+	return s, nil
+}
+
+// A method that runs has the loop of its page, so its pushes wait. The last one arrives.
+func TestLastPushArrives(t *testing.T) {
+	for name, act := range map[string]func(*browserPage, *tab){
+		"click": func(_ *browserPage, ws *tab) { ws.send(t, "steps", nil) },
+		"file":  func(p *browserPage, _ *tab) { wantStatus(t, "the file", p.saveFile("steps", 1), http.StatusNoContent) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newFileServer(t)
+			p, ws := s.open(t)
+			act(p, ws)
+			for !strings.Contains(asText(ws.update(t)), "count-50") {
+			}
+		})
+	}
+}

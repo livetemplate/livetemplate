@@ -77,7 +77,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   }
   ```
 
-- **A slow action with a file stops the other clicks of its page.** They wait for the end of the method, as after a slow click. Move slow work, such as the making of a small picture, into `Async`. It now works there, see [Temporary files](docs/references/uploads.md#volume--staged-to-the-servers-disk).
+- **A slow action with a file stops the other clicks of its page.** They wait for the end of the method, as after a slow click. The calls of `TriggerAction` in such a method wait too, so a progress bar shows only its last value. Move slow work, such as the making of a small picture, into `Async`, and send the progress from there. It now works there, see [Temporary files](docs/references/uploads.md#volume--staged-to-the-servers-disk).
 
 ### Added
 
@@ -151,6 +151,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `Async` and `Stream` work in such an action. Their `ctx` lives as long as the page, also in the result of the work. After the method, a value that a router put into the request is the one of the WebSocket, because a router uses its values again for other requests. So read `chi.URLParam` in the method, and give the text to the work.
   - If the WebSocket is on a different server than the request, the action runs on a new page, as before. With a `PubSubBroadcaster`, the open page now takes the stored fields that the action changed.
 - **An action does not get a cut file.** If `http.TimeoutHandler` ended a request in the middle of an upload, the method could run with a file whose middle was missing, and nobody saw an error. In a test, this occurred in 6 of 180 uploads. Now no action runs. If other middleware reads the form before core, it must check this itself. Affected: all versions up to v0.39.12.
+- **The last `TriggerAction` or `Publish` of an action always arrives.** Each page has a queue for 16 actions. If a method called `TriggerAction` 50 times, the page lost the last calls, and a progress bar stopped at 32 %. Now a busy page keeps the last call of each action, for at most 64 different actions. The calls between can still go away, and `livetemplate_websocket_dispatch_dropped_total` counts them.
 - **The WebSocket and a form use the stored fields of their own page.** If the WebSocket has a different address than the page, for example with the option `wsUrl`, it used the page that the browser opened last. So two tabs with different pages could mix their fields, and tab sync went to all of them. Now the HTML has a name for the page in `data-lvt-page`, and the client sends it. For a form without JavaScript, core uses the `Referer`.
 - **The progress of an upload closes no tab.** Core sent it to each tab of the session. If a tab was too slow to read all messages, core closed its connection. Now only the tab with the upload gets the progress. If its queue is half full, core leaves out the message.
 
