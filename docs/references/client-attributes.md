@@ -804,9 +804,13 @@ The caret and the selection stay with their words when an update changes the tex
 
 While the user is in a date or a time field, `value`, `min`, `max` and `step` wait, because the browser removes a part of a date at such a change. They arrive when the user leaves the field.
 
-After a click on a button that sends a form, the text field that had the focus before gets it back with the answer. So the user of a chat can go on typing. If the page did not change, the focus stays on the button. An update from a different person never moves the focus.
+After a click on a button that sends a form, the text field that had the focus before gets it back. So the user of a chat can go on typing. This occurs one time, when the page shows the change.
 
-If the answer brings the next step of a form, the text field is gone. The new element with `autofocus` then gets the focus:
+Many apps store something and answer with the same page, and the change comes a moment later. Examples are `lt.Async`, a push with `Publish`, and the live lists of lvtpb. The focus then waits for the next update that changes the page. If the user types a letter before it, the letter goes to the text field. If the user clicks on something else or presses a key such as Tab or an arrow, the focus stays where the user put it.
+
+The focus stays on the button if the app refuses the action and the page does not change.
+
+If the change brings the next step of a form, the text field is gone. The new element with `autofocus` then gets the focus:
 
 ```html
 <form name="next">
@@ -825,7 +829,7 @@ A field in a locked `<fieldset>` takes no letters. If the user must be able to t
 
 A `<details>`, a `<dialog>` or a popover that the user opened or closed stays so, and an update changes its content. If the server changes the attribute `open`, the server wins. A successful form in a dialog also closes it.
 
-A `<details>` without `open` in the template also closes after an action or a link inside it, if the page changed and the action had no error. So a menu made with `<details>` closes after a choice. An automatic save and a button in the `<summary>` do not close it. If it must stay open, add `lvt-ignore-attrs`.
+A `<details>` without `open` in the template also closes after an action or a link inside it, if the page changed and the action had no error. So a menu made with `<details>` closes after a choice. If the change comes after the answer, the menu waits for it in the same way as the focus. An automatic save and a button in the `<summary>` do not close it. It also stays open while the user is in a text field or a select in it, for example in a form that adds one entry after another. If it must stay open, add `lvt-ignore-attrs`.
 
 ```html
 <!-- Stays open when the count changes -->

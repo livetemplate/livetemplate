@@ -68,7 +68,9 @@ The trial patches are in the owner's cache folder `livetemplate-m4b`, outside th
     - The open state of `<details>`, dialogs and popovers never goes to the server, so it is not an edit. If the server changes it, the server wins
       - A `<details>` that the user opened, and that is closed in the template, closes after an action or a link inside it that changed the page. Not after an error, an automatic save, a push, or an action in its `<summary>`
         - because: with the released client, a menu made with `<details>` closes at each update. Apps have such menus, and a menu that covers the page after a choice looks broken
-        - If the page stays the same, the element stays open, as with the released client
+        - The change can come after the answer. Decision 17 has the rule for this
+        - If the user is in a text field or a select in it, it stays open. This is also so if the focus goes back to such a field after a click on Save
+          - because: the user would lose their place in a form that adds one entry after another. The released client closes it
         - alternative: only `ctx.ResetField` closes it | because: each such app would need a change
     - A write in the field with the focus keeps the caret and the marked text, also before the first letter of the user. The browser gives no caret for a number and an email field. There, a value waits until the user leaves the field, but not the answer to an action of the user
       - A number field shows `1.`, and its value is `1`. Spaces in an email or a URL are the same. So the client never writes the value of such a field back after the first letter
@@ -148,10 +150,16 @@ The trial patches are in the owner's cache folder `livetemplate-m4b`, outside th
     - The client gives the focus back only if the update took it away and nothing else has it. **Owner, question 9.**
       - because: today it also takes the focus from a button or an editor. In Chrome, the next letters of the user then went into a different field
       - If the update removes or hides the element with the focus, the text field gets it from which the user came to this element. `tagsinput` of `lvt/components` needs this: the user clicks a suggestion, and the list goes
-    - After the user's own click on a button that sends a form, the text field or select of this form gets the focus back that had it last. It does so one time, with the answer, also if the app refuses the action. **Owner, question 10.**
+    - After the user's own click on a button that sends a form, the text field or select of this form gets the focus back that had it last. It does so one time, when the change is in the page, also if the app refuses the action. **Owner, question 10.**
       - because: in a chat, the user goes on typing. The released client does the same, but it also does it after a push
       - Only if the user is still on this button. A click on a different place, or the focus on a different element, ends it. So does a lost connection
-      - Not if nothing changed on the page between the click and the answer. The focus then stays on the button
+      - An accepted answer without a change of the page decides nothing. The next update that changes the page does. The focus, `autofocus` and a `<details>` use this one rule (`actionEnds` in `dom/user-state.ts`)
+        - because: many apps store something, answer with the same page, and push the change after it. Examples are lvtpb, `lt.Async` and `handler.Publish`. The focus stayed on the button, and the next text of the user was lost
+        - alternative: only the answer counts, as decided before | because: it broke each app of this kind
+        - A press, a moved focus, or a key such as an arrow or Escape ends the wait. The next update can come from a different person. It then moves the focus one time, as with the released client
+        - A letter that the user types during the wait goes to the text field at once
+          - because: the released client gives the focus back with the answer. Without this, the letters before the change are lost
+      - If the app refuses the action and nothing changed, the focus stays on the button
         - because: the page jumped from a button at the end of a long form to its first field
       - If the field is gone, a new element with `autofocus` gets the focus, for example in the next step of a form. It can be outside the form or in a dialog
         - because: the released client put the focus there. Otherwise the next letters of the user are lost
@@ -444,6 +452,7 @@ The trial was slower than the client before Phase D in the operations of this ta
 - [x] The 19 breaks of the second attack: each repaired one has a test that fails without the repair. Tests: `script-changes.test.ts`, `replaced-update-dom.test.ts`, `focus.test.ts`, `guard.test.ts`, `user-edits.test.ts` and `user-state.test.ts` in the client, `TestReadFields`, `TestActionNumber` and `TestResetField` in core. A row that a script changed: `goes back when something else on the page changes`, and `stays, as a translated text does, while only other rows of its list come, go or change`.
 - [x] The breaks of the third attack: each repaired one has a test that fails without the repair. The client has them in `user-edits.test.ts`, `user-state.test.ts`, `map-caret.test.ts`, `open-state.test.ts`, `rows-in-the-page.test.ts` and `script-changes.test.ts`. The tests in Chrome are `TestUserEditsWithKeys`, `TestOpenState` and `TestPageScripts` in lvt.
 - [x] The 9 breaks of the fourth attack: each has a test that fails without the repair. The client has them in `user-edits.test.ts`, `focus.test.ts`, `open-state.test.ts`, `direct-text.test.ts` and `script-changes.test.ts`. The tests in Chrome are `TestUserEditsWithKeys`, `TestOpenState` and `TestPageScripts` in lvt.
+- [x] An app that answers first and changes the page later: the focus, `autofocus` and a `<details>` work as with an answer that has the change. Tests: `if the change comes after the answer` in `focus.test.ts` and `open-state.test.ts`, and the cases with `post` in `TestPageScripts` and `TestOpenState`.
 - [x] A change in a list of 1,000 rows without a key is not slower than with the released client, script time in Chrome, in turns, median of 7. One row: 11 ms and not 29 ms. A new row at the top: 5 ms and not 82 ms. A sort: 24 ms and not 74 ms. A blank line of 500 equal ones gets a text: 27 ms and not 35 ms.
 - [x] A new text on a small page and the update after a drag are not slower than with the released client. Script time in Chrome, in turns, medians of 21, 9 and 3. The counter: 0.09 ms and not 0.18 ms. After a drag: 5.0 ms and not 6.7 ms with 1,000 rows, and 15 ms and not 40 ms with 10,000 rows. Tests that nothing of a script or a user is lost: `direct-text.test.ts`, with 6,000 random updates, and `after a script moved rows` in `rows-in-the-page.test.ts`.
 - [x] The four files of the row path are gone, and no source file has their names. The check is `git grep` for the names, without the changelog.
