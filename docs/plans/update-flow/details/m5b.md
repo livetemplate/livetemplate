@@ -186,6 +186,11 @@ The owner's rule of 2026-12-25: a decision must be good for every customer of Li
       - because: in the attack on Phase C, such a WebSocket took and saved the fields of a different page (ran). The tab sync of a POST also never reaches it (read)
     - Core trusts nothing of it. A name with a wrong length, wrong characters or a different handler counts as no name. An id with a wrong form also counts as none. A name opens only stored fields of the same session group
     - The id only finds a page. Core compares the user, the session group, the name and the id, and takes the newest connection. The session group alone is not sufficient, because an app with its own sign-in can have two users in one group
+    - If the first address never opens, the client opens the plain one, until core gives the page an id. The first JSON GET without a WebSocket does the same after a refusal | because: middleware can check a signature over the whole query. A usual page makes no additional request
+      - After the id, only the address with the name is right, because core took it before
+      - alternative: the name as a subprotocol of the WebSocket | because: Chrome closes the connection if the server does not repeat it. An older core, for example during a deploy, does not
+      - alternative: the name only in the first message | because: core needs it for `Mount`, which runs before
+      - alternative: remember the refusal for the next page | because: the middleware can differ for each path
     - Core reads the header only in a POST | because: `fetch` sends it again when it follows a redirect. The new page then gets the fields of the old one
     - A request without a name follows the rule of today. This is client 0.39.8, a tool, or HTML that the app writes itself
     - A form without JavaScript also has no name. Core then uses the page in the header `Referer`, if it has the same origin and if the browser loaded this page. If not, the rule of today applies
@@ -617,6 +622,7 @@ Criteria:
 - [x] `TestTabSync_OtherAddress` and `TestEndSession_WhileAPageOpens` (new): rules at the joined places that had no test. 28 rules there were undone one at a time, and for each one a test failed.
 - [x] `TestFile_AnotherTabSavesMeanwhile` (new): the store refuses the first save of the form, because a different tab changed the record. No change of the two gets lost, also on a new WebSocket.
 - [x] `TestEndSession_FileFormInChrome` (new, in `e2e/inspect`): a form with a file signs out and shows its own page, with and without a new cookie. The page does not load again, and the other tab does.
+- [x] `TestSignedAddressInChrome` (new, in `e2e/inspect`): middleware signs the whole query. A click and a form with a file work, with and without a WebSocket. A page without this check makes the same requests as before. Four tests in `tests/page-token.test.ts` of the client check the second try.
 - [x] `TestPostedFormReadBefore` (new): middleware reads the form, and then closes the body or takes it away. The action runs.
 - [x] `TestFileAfterLinkWithToken` (new): with an old `lvt-page` in the address of a link, core uses the one of the page, which is the last.
 - [x] `TestFileOnAnotherServer` (new), with two handlers, one store and one broadcaster: the action works, and the HTML shows its result. The open tab knows the value, so a click can empty it. A tab with a different id does not get a field without `sync`.
@@ -711,7 +717,8 @@ What the work taught:
 - If a page connects again to a different server while its form with a file runs, the new connection does not show what the form changed, also not its errors. The event `lvt:error` still has them. A message through the broadcaster can close this, with a test of two servers.
 - The new connection does not see a change behind a pointer in the state, because core does not follow pointers. The next action shows it.
 - The `Async` and the `Stream` of an action end with its connection, as for a click.
-- Middleware that checks the whole query refuses the WebSocket, because the address has `lvt-page`. Core cannot repair this, and the changelog names the parameter.
+- If middleware checks the whole query, the first WebSocket fails, and the client opens a second one without `lvt-page` (decision 12). Each new connection of such a page then costs one more request. The page has no id, so a form with a file works there as with an older client.
+- If such middleware answers with a redirect, and not with an error, the client without a WebSocket shows the page of this redirect after a link. It cannot tell it from a usual redirect of the app.
 - If each form with a file starts an `Async` or a `Stream` that does not end, its files stay while the page is open. A limit for the folders of one connection can close this. In v0.39.12, 15 to 19 of 20 files stayed for ever.
 - If middleware reads a form before core, core cannot see that a part of its body is missing. This is as in v0.39.12.
 - A later update for the same part of the page as a large answer waits for this answer. For a list, the marker could name the changed rows.

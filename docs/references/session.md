@@ -116,7 +116,7 @@ The two built-in stores keep at most 50 paths for each session. If there are mor
 
 **The name of a page.** A WebSocket or a form can have a different address than its page, for example with the option `wsUrl` of the client. It still uses the fields of its page:
 
-- The HTML has a name for the page in the attribute `data-lvt-page`. The client sends it with each request, as `lvt-page` in the address or in the header `X-Lvt-Page`. `Mount` and your `Authenticator` do not see it.
+- The HTML has a name for the page in the attribute `data-lvt-page`. The client sends it with each request, as `lvt-page` in the address or in the header `X-Lvt-Page`. `Mount` and your `Authenticator` do not see it. Middleware does. If it refuses the address, for example because of a signature over the whole query, the client tries again without the name.
 - A form without JavaScript has no name. The library then uses the `Referer`, if it is a page of your app that the session has opened. If your app sends `Referrer-Policy: no-referrer`, this does not work.
 - Without both, the library uses the fields of the page that the browser opened last.
 
