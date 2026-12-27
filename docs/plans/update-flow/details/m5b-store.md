@@ -6,7 +6,7 @@ The owner approved the interface and `ctx.EndSession()` on 2026-12-26. This page
 
 ## State
 
-Done: the design, its trials, the corrections after an attack on it, and steps 1 to 4. The page name has the prefix, the store has one record for each page, and v0.39.12 works beside it. Next: step 5.
+Done: the design, its trials, the corrections after an attack on it, and steps 1 to 5. The page name has the prefix, the store has one record for each page, v0.39.12 works beside it, and a form with a file needs one read. Next: the SQL example of step 9, and then step 6.
 
 ## Decisions
 
@@ -130,6 +130,7 @@ Done: the design, its trials, the corrections after an attack on it, and steps 1
 28. Without a WebSocket, core reads the store again only in two cases: the body needed more than 100 ms, or this server saved a field of the same session in the meantime.
     - because: such a form needs one read more than in v0.39.12 today. With the change it needs none (tested)
     - alternative: only the time | because: `TestClickDuringUpload` then fails (tested)
+    - A save of a different server in these 100 ms does not get lost, because the store compares the version. Only the action does not see it
     - Core counts the saves in 4,096 fixed counters, and picks one by a hash of the session (tested)
       - alternative: one counter for each session | because: nothing removes it, so the memory grows with each visitor
       - alternative: one counter for all sessions | because: on a busy server, the saves of other users then bring the read back
@@ -245,7 +246,7 @@ These tests are new, except those marked "today".
 - [ ] `TestEndSession_OtherHandler`, `_OtherServer`, `_WithoutBroadcaster`, `_SaveOnItsWay`, `_Mount`, `_LateCall`
 - [ ] `TestEndSession_Browser` (chromedp): the second tab loads again and shows no old text. A page from a form post does not send it again. An embed connects again
 - [ ] `TestEndSession_OldClient` (chromedp, client 0.39.8): the second tab shows the fresh state after 20 seconds
-- [ ] `TestFileFormCalls`: a form with a small file needs one read and one write, also while other sessions save. `TestClickDuringUpload` (today) passes
+- [x] `TestFileFormCalls`: a form with a small file needs one read and one write, also while other sessions save. `TestClickDuringUpload` (today) passes
 - [x] `TestDirectUploadsOnTwoServersAtTheSameMoment` (today) and `TestHealth_TwoServers` pass
 - [ ] `BenchmarkSessionStore`: a save on one page and a load are not slower than in v0.39.12. No other way is slower than in Phase C
 

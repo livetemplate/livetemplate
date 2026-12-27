@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"hash/maphash"
 	"log/slog"
 	"reflect"
 	"slices"
@@ -305,6 +306,7 @@ func (h *liveHandler) savePage(ctx context.Context, groupID string, saves []*fie
 	p := &pageSave{ctx: ctx, store: store, session: store.session(groupID), page: saves[0].known.id, saves: saves}
 	key := [2]string{groupID, p.page}
 	err := p.write(h.freshFor(), h.shared.get(key))
+	savesOf(groupID).Add(1)
 	if err == nil {
 		h.shared.keep(key, p)
 	}
@@ -422,6 +424,17 @@ func (p *pageSave) end(record *storedRecord) {
 			s.next.saved(record, s.fields, len(p.saves) == 1)
 		}
 	}
+}
+
+// quickBody is the time that the body of a form can need without a second read of the store.
+const quickBody = 100 * time.Millisecond
+
+// saveCounts counts the saves of this server. Many sessions share a counter, so it needs no
+// memory for each session. A save of a different session then only brings one more read.
+var saveCounts [4096]atomic.Uint64
+
+func savesOf(groupID string) *atomic.Uint64 {
+	return &saveCounts[maphash.String(printSeed, groupID)%uint64(len(saveCounts))]
 }
 
 // These limit what a handler remembers of the pages that several tabs save.

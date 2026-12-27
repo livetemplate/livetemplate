@@ -796,6 +796,8 @@ type pageRequest struct {
 	connectReq      *http.Request          // for Context.ConnectRequest
 	query           map[string]interface{} // the parameters of the address
 	connSt          *connState             // after open
+	opened          time.Time
+	saves           uint64 // of this session on this server, before open read the store
 }
 
 // open loads the stored fields and runs Mount. It returns false if it wrote the answer.
@@ -825,6 +827,7 @@ func (q *pageRequest) open() bool {
 	if isPageLoad && h.persistable != nil {
 		h.openedPages.Store(groupID, openedPage{pageName, time.Now()})
 	}
+	q.opened, q.saves = time.Now(), savesOf(groupID).Load()
 	restored, known, ok, err := h.loadPage(ctx, groupID, pageName, from, reader)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -1358,8 +1361,10 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request, token p
 		}
 	}
 	if q.connSt != nil {
-		if strings.HasPrefix(ct, "multipart/form-data") {
-			h.takeChanges(q.connSt) // of the actions that ran while the body arrived
+		// The body of a large file needs a long time, and other actions can run meanwhile. A
+		// usual form needs no second read of the store.
+		if strings.HasPrefix(ct, "multipart/form-data") && (time.Since(q.opened) > quickBody || savesOf(q.groupID).Load() != q.saves) {
+			h.takeChanges(q.connSt)
 		}
 	} else if !q.open() {
 		removeKeptUploads(uploadRegistry, false)

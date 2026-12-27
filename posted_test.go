@@ -460,6 +460,49 @@ func TestClickDuringUpload(t *testing.T) {
 	}
 }
 
+// A form with a small file needs one read and one write of the store, also while other
+// sessions save. It reads again if the body was slow, or if its own session saved meanwhile.
+func TestFileFormCalls(t *testing.T) {
+	store := newAppStore()
+	s := newFileServer(t, WithSessionStore(store))
+	p := loadPageOf(t, s.Server, "/", "g1")
+	send := func(pause time.Duration, meanwhile func()) (gets, sets int32) {
+		data, contentType := fileForm("save", "a.txt", 5000)
+		body := &slowBody{rest: bytes.NewReader(data), start: 200, wait: make(chan struct{})}
+		gets, sets = store.gets.Load(), store.sets.Load()
+		go func() {
+			time.Sleep(20 * time.Millisecond) // the server has the start of the body
+			meanwhile()
+			time.Sleep(pause)
+			close(body.wait)
+		}()
+		wantStatus(t, "a form with a file", p.sendFile(t.Context(), body, contentType, 0), http.StatusOK)
+		receive(t, "the path", s.c.paths)
+		return store.gets.Load() - gets, store.sets.Load() - sets
+	}
+	other := "g2"
+	for savesOf(other) == savesOf("g1") {
+		other += "x"
+	}
+	quick := 0
+	for range 20 { // a busy computer can need more than 100 ms
+		savesOf(other).Add(1)
+		if gets, sets := send(0, func() { savesOf(other).Add(1) }); gets == 1 && sets == 1 {
+			quick++
+		}
+	}
+	if quick == 0 {
+		t.Error("a form with a small file never needs only one read and one write")
+	}
+	if gets, _ := send(quickBody, func() {}); gets != 2 {
+		t.Errorf("a slow body: %d reads, want 2", gets)
+	}
+	same := loadPageOf(t, s.Server, "/", "g1")
+	if gets, sets := send(0, func() { same.post(t, "/", "setNote", "note", "in the meantime") }); gets != 3 || sets != 2 {
+		t.Errorf("a save of the same session: %d reads and %d writes with its own ones, want 3 and 2", gets, sets)
+	}
+}
+
 // mountingController changes a stored field in Mount, for example to keep it in a limit.
 type mountingController struct{ *fileController }
 
