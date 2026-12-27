@@ -694,8 +694,8 @@
      "Source": "example",
      "Value": {
       "Transport": "websocket",
-      "Bytes": 48,
-      "Message": "{\"action\":\"add\",\"data\":{\"text\":\"Ship it\"},\"n\":1}"
+      "Bytes": 61,
+      "Message": "{\"action\":\"add\",\"data\":{\"text\":\"Ship it\"},\"reads\":true,\"n\":1}"
      }
     },
     "Rules": {
@@ -940,8 +940,8 @@
     "Data": {
      "Source": "example",
      "Value": {
-      "Bytes": 145,
-      "Message": "{\"tree\":{\"1\":\"3\",\"2\":[[\"a\",[{\"0\":\"3\",\"1\":\"3\",\"2\":\"Ship it\",\"3\":\"\"}]]]},\"meta\":{\"success\":true,\"errors\":{},\"action\":\"add\"},\"answers\":1,\"number\":2}"
+      "Bytes": 161,
+      "Message": "{\"tree\":{\"1\":\"3\",\"2\":[[\"a\",[{\"0\":\"3\",\"1\":\"3\",\"2\":\"Ship it\",\"3\":\"\"}]]]},\"meta\":{\"success\":true,\"errors\":{},\"action\":\"add\"},\"answers\":1,\"read\":[\"text\"],\"number\":2}"
      }
     },
     "Rules": {
@@ -1028,8 +1028,8 @@
      "Source": "example",
      "Value": {
       "Transport": "websocket",
-      "Bytes": 145,
-      "Message": "{\"tree\":{\"1\":\"3\",\"2\":[[\"a\",[{\"0\":\"3\",\"1\":\"3\",\"2\":\"Ship it\",\"3\":\"\"}]]]},\"meta\":{\"success\":true,\"errors\":{},\"action\":\"add\"},\"answers\":1,\"number\":2}"
+      "Bytes": 161,
+      "Message": "{\"tree\":{\"1\":\"3\",\"2\":[[\"a\",[{\"0\":\"3\",\"1\":\"3\",\"2\":\"Ship it\",\"3\":\"\"}]]]},\"meta\":{\"success\":true,\"errors\":{},\"action\":\"add\"},\"answers\":1,\"read\":[\"text\"],\"number\":2}"
      }
     },
     "Rules": {
@@ -1260,7 +1260,7 @@
     {"At": "2", "Label": "changes", "Bytes": 48},
     {"Label": "the reply", "Bytes": 43},
     {"Label": "the update number", "Bytes": 1},
-    {"Label": "the rest", "Bytes": 50}
+    {"Label": "the rest", "Bytes": 66}
    ]
   },
   "Unchanged": {
