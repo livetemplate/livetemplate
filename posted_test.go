@@ -236,6 +236,14 @@ func (tb *tab) update(t *testing.T) map[string]any {
 	}
 }
 
+func (tb *tab) joined(t *testing.T, n int) (text string) {
+	t.Helper()
+	for range n {
+		text += asText(tb.update(t))
+	}
+	return text
+}
+
 func (s *fileServer) html(t *testing.T) string {
 	t.Helper()
 	p := &browserPage{srv: s.Server, group: "g1"}
@@ -1428,7 +1436,10 @@ func TestLastPushArrives(t *testing.T) {
 }
 
 // panelController has data that no tab and no reload keeps, and forms that redirect.
-type panelController struct{ wait chan struct{} }
+type panelController struct {
+	wait  chan struct{}
+	works atomic.Int32
+}
 
 type panelState struct {
 	Open  bool
@@ -1476,6 +1487,9 @@ func (c *panelController) Save(s panelState, ctx *Context) (panelState, error) {
 			return s, err
 		}
 	}
+	if ctx.GetString("async") != "" {
+		Async(ctx, func(context.Context) (int32, error) { return c.works.Add(1), nil }, func(s panelState, _ int32, _ error) (panelState, error) { return s, nil })
+	}
 	return s, ctx.Redirect(ctx.GetString("to"), http.StatusSeeOther)
 }
 
@@ -1499,6 +1513,77 @@ func (p *browserPage) saveTo(t *testing.T, n int, to string, more ...string) ans
 	_, _ = f.Write([]byte("x"))
 	_ = w.Close()
 	return p.sendFile(t.Context(), &b, w.FormDataContentType(), n)
+}
+
+// A form with a file that redirects to its own page shows this page as after a new load. The
+// loop does it, so also the next push is right.
+func TestPostedToOwnPage(t *testing.T) {
+	for name, test := range map[string]struct{ to, address, tab string }{
+		"the same address":  {"/", "", ""},
+		"itself":            {"", "", ""},
+		"a different query": {"/?tab=two", "/?tab=two", "two"},
+		"a part of it":      {"/#list", "/#list", ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c, p, ws := panelServer(t)
+			ws.send(t, "work", nil) // its result comes after the redirect
+			ws.update(t)
+			ws.send(t, "tick", nil)
+			ws.update(t)
+			ws.send(t, "open", nil)
+			wantIn(t, "the click", asText(ws.update(t)), "open")
+
+			for range 2 { // the second one is a request that the browser repeats
+				got := p.saveTo(t, 1, test.to)
+				wantStatus(t, "the file", got, http.StatusNoContent)
+				if got.header.Get(addressHeader) != test.address || got.header.Get(doneHeader) != "1" || got.header.Get(locationHeader) != "" || strings.Contains(fmt.Sprint(got.header["Set-Cookie"]), "flash") {
+					t.Errorf("the headers are %v", got.header)
+				}
+			}
+			update := ws.update(t)
+			tree, _ := json.Marshal(update["tree"])
+			wantIn(t, "the page", string(tree), `"s":["\u003cp\u003e"`, "closed", `"1":"0"`, `"2":"`+test.tab+`"`, `"3":"new"`, `"4":"saved"`)
+			if update["answers"] != 1.0 {
+				t.Errorf("the update answers %v, want 1", update["answers"])
+			}
+			ws.send(t, "tick", nil)
+			wantIn(t, "a click after it", asText(ws.update(t)), `"tree":{"1":"1"}`)
+			close(c.wait)
+			wantIn(t, "the work", asText(ws.update(t)), `"1":"7"`)
+		})
+	}
+}
+
+// The browser must load the page itself if the method changes a cookie, or if Mount cannot
+// make the page.
+func TestPostedToOwnPageByBrowser(t *testing.T) {
+	t.Run("cookie", func(t *testing.T) {
+		_, p, _ := panelServer(t)
+		got := p.saveTo(t, 1, "/", "cookie", "1")
+		wantStatus(t, "the file", got, http.StatusSeeOther)
+		wantIn(t, "the cookies", fmt.Sprint(got.header["Set-Cookie"]), "theme=dark", "lvt-flash=ok=saved")
+		name, _, _ := strings.Cut(p.token, ".")
+		_, page := p.do(t, http.MethodGet, "/", nil, http.Header{"Accept": {"application/json"}, pageHeader: {p.token}})
+		wantIn(t, "the page for the client", page, `"page":"`+name+`"`)
+	})
+	t.Run("broken", func(t *testing.T) {
+		c, p, ws := panelServer(t)
+		ws.send(t, "tick", nil)
+		ws.update(t)
+		got := p.saveTo(t, 1, "/?tab=broken", "async", "1")
+		wantStatus(t, "the file", got, http.StatusSeeOther)
+		ws.send(t, "tick", nil) // the old page works as before
+		wantIn(t, "a click", ws.joined(t, 2), `"1":"2"`)
+		if n := c.works.Load(); n != 1 {
+			t.Errorf("the Async of the method ran %d times", n)
+		}
+	})
+	t.Run("away", func(t *testing.T) {
+		_, p, _ := panelServer(t)
+		got := p.saveTo(t, 1, "/?tab=away")
+		wantStatus(t, "the file", got, http.StatusNoContent)
+		wantIn(t, "the headers", fmt.Sprint(got.header), "X-Lvt-Location:[/other]", "lvt-flash")
+	})
 }
 
 // A redirect to a different page comes in a header, so that no fetch loads the page and

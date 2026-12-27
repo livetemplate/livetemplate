@@ -1006,11 +1006,15 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request, token p
 			// JS client in HTTP mode: return initial tree as JSON
 			tr := newTrace(h.config.Template, "http", "First tree").onSession(groupID, r.URL.Path)
 			defer tr.finishLater()
+			page := token.opened()
+			if page.name == "" && isOfClient(r) { // after a redirect, for the next WebSocket of the client
+				page.name = q.connSt.pageName
+			}
 			msg, err := h.config.Template.NewPage().update(q.connSt.state, q.connSt.getMessages(), send.Cause{Reply: &ResponseMetadata{
 				Success:      true,
 				Capabilities: h.config.Capabilities,
 				Attributes:   h.config.Template.attributeCensus,
-			}, Page: token.opened().String()}, tr)
+			}, Page: page.String()}, tr)
 			writeUpdate(w, msg, err, tr)
 			return
 		}

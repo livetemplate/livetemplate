@@ -128,6 +128,8 @@ type Context struct {
 type contextShared struct {
 	inRequest  bool   // of HTTP, see calledInRequest
 	redirected uint16 // the status that Redirect wrote, or 0
+	canRenew   bool   // the WebSocket of the page can show a redirect to its own path
+	renew      *renewal
 	resets     fieldResets
 
 	// ended says that the method returned and core took its work. What a result of Async
@@ -483,6 +485,14 @@ func (c *Context) Redirect(url string, code int) error {
 	return nil
 }
 
+// renewal is a redirect of a page with a WebSocket to its own path. The event loop shows the
+// page as after a new load, in the order of all other updates. If it cannot, write gives the
+// browser the redirect.
+type renewal struct {
+	to    *neturl.URL
+	write func()
+}
+
 // redirectClient does a redirect for the client in a way that keeps the flash and what the
 // user typed. A fetch follows a redirect with status 303 by itself, and so uses up the flash
 // before the browser shows the new page. The statuses 307 and 308 say that the browser sends
@@ -499,6 +509,8 @@ func (c *Context) redirectClient(url string, code int) bool {
 	switch {
 	case err != nil:
 		return false
+	case to.Path == at.Path && c.shared.canRenew:
+		c.shared.renew = &renewal{to: to, write: func() { c.writeRedirect(url, code) }}
 	case to.Path == at.Path && to.RawQuery == at.RawQuery:
 		return false // the answer is the page that the user has, so the text in other forms stays
 	default:

@@ -102,7 +102,7 @@ func (s *socket) open(w http.ResponseWriter) bool {
 		return false
 	}
 	pageName := s.h.pageName(s.r, s.token)
-	typedState, known, restored, ok := s.loadState(pageName)
+	typedState, known, restored, ok := s.loadState(s.r.Context(), pageName)
 	if !ok {
 		return false
 	}
@@ -128,12 +128,9 @@ func (s *socket) open(w http.ResponseWriter) bool {
 		messages:    make(map[string]string),
 		groupID:     s.groupID,
 		uploadDir:   uploadDir,
-		connectKind: ConnectKindNewConnect,
+		connectKind: kindOfConnect(restored),
 		pageName:    pageName,
 		known:       known,
-	}
-	if restored {
-		s.connSt.connectKind = ConnectKindReconnect
 	}
 	s.h.takePendingMessages(browserKey{s.groupID, s.userID}, s.connSt)
 	s.live = s.h.livePage(s.connSt, s.uploadRegistry, s.connection, s.r)
@@ -263,9 +260,17 @@ func (s *socket) acquireSlot() bool {
 	return true
 }
 
+// kindOfConnect is the kind of the Mount of a WebSocket.
+func kindOfConnect(restored bool) ConnectKind {
+	if restored {
+		return ConnectKindReconnect
+	}
+	return ConnectKindNewConnect
+}
+
 // loadState gives the data that the page starts from. restored is true if the page has
 // stored fields in this session group.
-func (s *socket) loadState(pageName string) (typedState interface{}, known knownFields, restored, ok bool) {
+func (s *socket) loadState(ctx context.Context, pageName string) (typedState interface{}, known knownFields, restored, ok bool) {
 	// Get or create state for this session group.
 	// If persist fields exist, try to restore them from SessionStore.
 	// Otherwise, always start with a fresh clone (ephemeral).
@@ -273,7 +278,7 @@ func (s *socket) loadState(pageName string) (typedState interface{}, known known
 	if s.token.name != "" {
 		reader = readByPage
 	}
-	typedState, known, ok, err := s.h.loadPage(s.r.Context(), s.groupID, pageName, "", reader)
+	typedState, known, ok, err := s.h.loadPage(ctx, s.groupID, pageName, "", reader)
 	if err != nil { // a fresh page would write its empty fields over the stored ones
 		return nil, known, false, false
 	}

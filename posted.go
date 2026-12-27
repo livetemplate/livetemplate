@@ -11,6 +11,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/livetemplate/livetemplate/internal/send"
 	"github.com/livetemplate/livetemplate/internal/session"
 	"github.com/livetemplate/livetemplate/internal/upload"
 	"github.com/livetemplate/livetemplate/internal/uploadtypes"
@@ -193,7 +194,7 @@ func (s *socket) posted(p *postedAction) (goOn bool) {
 			s.page.forget()
 		}
 		p.end.n, p.end.address, p.end.status, p.end.header = n, address.String(), p.outcome.redirected, http.Header{}
-		for _, name := range []string{"Set-Cookie", "Location", locationHeader} {
+		for _, name := range []string{"Set-Cookie", "Location", locationHeader, addressHeader} {
 			if values := p.w.Header()[name]; values != nil {
 				p.end.header[name] = values
 			}
@@ -212,7 +213,7 @@ func (s *socket) posted(p *postedAction) (goOn bool) {
 	page := s.live
 	page.request, page.opened, page.w, page.uploads = p.request.WithContext(ctx), p.opened.WithContext(ctx), p.w, p.uploads
 	page.browser = p.request.Context()
-	shown := s.page.uploads
+	shown, cookies := s.page.uploads, len(p.w.Header()["Set-Cookie"])
 	s.page.uploads = showPosted(shown, s.uploadRegistry, p.uploads)
 	goOn = true
 	p.end.fault = calledInRequest("message", func() error {
@@ -222,6 +223,16 @@ func (s *socket) posted(p *postedAction) (goOn bool) {
 			s.page.uploads = shown
 		} else {
 			s.keepFiles(p)
+		}
+		if p.outcome.renew != nil {
+			posted := s.page.uploads
+			s.page.uploads = shown
+			var ok bool
+			if goOn, ok = s.renew(p, &page, cookies); ok {
+				return nil
+			}
+			s.page.uploads = posted
+			p.outcome.renew.write()
 		}
 		switch {
 		case p.outcome.redirected != 0: // this is the answer
@@ -239,6 +250,67 @@ func (s *socket) posted(p *postedAction) (goOn bool) {
 		return nil
 	})
 	return goOn
+}
+
+// renew shows the page as after a new load, because the method redirects to its own path. It
+// is a turn of the loop, so no other update can come between the old page and the new one.
+// It returns false if the browser must load the page itself: the method signed the user in, or
+// the app counts its connections in OnConnect and OnDisconnect.
+func (s *socket) renew(p *postedAction, page *livePage, cookies int) (goOn, ok bool) {
+	to, st := p.outcome.renew.to, s.connSt
+	if s.connection.HasLeft() || len(p.w.Header()["Set-Cookie"]) != cookies || hasOnConnect(s.h.config.Controller) || !s.isStillUser(page.request) {
+		return true, false
+	}
+	next := &turn{cause: causeLink, ctx: p.turn.ctx, tr: p.turn.tr, msg: message{
+		Action: p.turn.msg.Action, N: p.turn.msg.N, Data: send.QueryParamsToData(&http.Request{URL: to}),
+	}}
+	var res outcome
+	old, oldKnown, oldKind := st.state, st.known, st.connectKind
+	// A new load runs Mount for the HTML and for the WebSocket, and an app can load its data in
+	// only one of them. The second one starts from the stored fields.
+	for i := range 2 {
+		fresh, known, restored, ok := s.loadState(p.turn.ctx, st.pageName)
+		if ok {
+			kind := ConnectKindInitialMount
+			if i > 0 {
+				kind = kindOfConnect(restored)
+			}
+			st.known, st.connectKind = known, kind
+			page.keep(fresh)
+			res = page.run(next)
+		}
+		if ok && res.redirected != 0 { // Mount wrote the answer
+			page.start(p.turn, &p.outcome)
+			p.answered, p.outcome = true, res
+			st.connectKind = oldKind
+			return true, true
+		}
+		if !ok || res.err != nil {
+			st.known, st.connectKind = oldKnown, oldKind
+			page.keep(old)
+			return true, false
+		}
+	}
+	if to.String() != addressOf(p.request).String() {
+		p.w.Header().Set(addressHeader, to.String())
+	}
+	page.start(p.turn, &p.outcome) // after Mount, which still reads the values of the request
+	p.outcome = res
+	s.page.forget()
+	return page.show(next, &res), true
+}
+
+// isStillUser reports whether the page would load for the same user now.
+func (s *socket) isStillUser(r *http.Request) bool {
+	auth := s.h.config.Authenticator
+	var userID, groupID string
+	err := calledInRequest("Authenticator", func() (err error) {
+		if userID, err = auth.Identify(r); err == nil {
+			groupID, err = auth.GetSessionGroup(r, userID)
+		}
+		return err
+	})
+	return err == nil && userID == s.userID && groupID == s.groupID
 }
 
 // keepEnd keeps how an action ended, for a repeated request. After a redirect with status 307

@@ -30,6 +30,9 @@ const (
 	// different page. The status is 204, so that no fetch loads that page. The client does it.
 	locationHeader = "X-Lvt-Location"
 
+	// addressHeader is in the answer if the page stays but has a new query.
+	addressHeader = "X-Lvt-Address"
+
 	pageRandomSize = 22
 )
 

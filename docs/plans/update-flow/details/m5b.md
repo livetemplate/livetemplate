@@ -230,6 +230,11 @@ The owner's rule of 2026-12-25: a decision must be good for every customer of Li
       - because: a `fetch` follows a redirect by itself and uses up the flash. The user then never sees it
       - 307 and 308 stay real redirects | because: the browser must send the form there again
       - alternative: the client shows the page that the `fetch` brought | because: that page can also be one without LiveTemplate, or a download
+    - A redirect with 301, 302 or 303 to the path of the page itself runs in the same turn: core loads the stored fields, runs `Mount` as for a new page load, and sends the full page. If the query is new, `X-Lvt-Address` has the address
+      - because: before, the client took this page from a second request, and the WebSocket still compared with its old page. In 4 of 4 orders of forms, a later update was wrong
+      - alternative: only forget the old page | because: what the redirect must remove then comes back, for example an open dialog in a field without a tag
+      - `Mount` runs two times, with the kinds of a page load | because: an app can load its data in only one of them
+      - The browser loads the page itself if the method sets a cookie, if the user is a different one, if `Mount` fails, or if the app has `OnConnect`
     - The files of its form follow [the rule of M5f](m5.md#m5f-files-over-http). If there is no WebSocket, their folder goes at the end of the request. Else it goes with the next posted action of the page, or when the WebSocket closes. While an `Async` or a `Stream` of the action runs, the folder stays
       - because: the page shows only the files of the last posted action. If all folders stay, one visitor can fill the disk
     - With several servers, the request can reach a server without the page. The action then runs on the stored fields. The message for the tab sync also names the page and its changed fields, so the open tab takes exactly these
@@ -572,6 +577,7 @@ Criteria:
 - [x] `TestPostedFlash` (new): the flash of a form with a file goes away with the next one, also with a refused one. A click keeps it, as today.
 - [x] `TestLastPushArrives`, `TestEnqueueDispatch_LastCallArrives`, `_LimitOfNames` and `_HeldAtClose` (new): a method calls `TriggerAction` 50 times. The last value arrives, after a click and after a form with a file. Many names do not fill the memory, and a closed page keeps no goroutine.
 - [x] `TestRedirectOfClient` (new): the address of a different page comes in a header with the status 204, and the cookie has the flash. A second request gets the same. An older client gets 303.
+- [x] `TestPostedToOwnPage`, `TestPostedToOwnPageAsLoaded`, `TestPostedToOwnPageByBrowser` and `TestPostedToOwnPageOfOnConnect` (new): after a redirect to its own page, the page shows what a new load shows, for each kind of `Mount`. The next click and an `Async` from before are right too. With a cookie, with an error of `Mount` or with `OnConnect`, the browser loads the page, and the work of the method starts one time.
 - [x] `TestPostedFormReadBefore` (new): middleware reads the form, and then closes the body or takes it away. The action runs.
 - [x] `TestFileAfterLinkWithToken` (new): with an old `lvt-page` in the address of a link, core uses the one of the page, which is the last.
 - [x] `TestFileOnAnotherServer` (new), with two handlers, one store and one broadcaster: the action works, and the HTML shows its result. The open tab knows the value, so a click can empty it. A tab with a different id does not get a field without `sync`.

@@ -147,6 +147,7 @@ type outcome struct {
 	errs       map[string]string // what the page shows, by field
 	silent     bool              // the browser gets nothing
 	redirected uint16            // over HTTP, the method wrote the answer with this status
+	renew      *renewal          // the method redirects to its own page, and nobody wrote an answer yet
 	reply      *ResponseMetadata
 	order      uint64   // over HTTP, see send.UpdateResponse.Order
 	resets     []string // see Context.ResetField
@@ -166,7 +167,7 @@ func (p *livePage) run(t *turn) (res outcome) {
 		t.tr = nil // the page stays as it is, so there is no update to record
 		return outcome{err: errNoAction, reply: &ResponseMetadata{Success: true, Action: t.msg.Action, NoMethod: true}}
 	}
-	if p.w != nil && p.conn != nil {
+	if p.w != nil && p.conn != nil && !does.mounts {
 		p.clearAllFlash() // of an earlier action, because a flash of an action over HTTP is for one answer
 	}
 	if does.clears == clearsAll {
@@ -220,7 +221,7 @@ func (p *livePage) runMethod(t *turn, res *outcome) {
 		res.resets = from.takeLate(err == nil)
 		return
 	}
-	res.resets, res.redirected = ctx.fieldResets().take(), ctx.shared.redirected
+	res.resets, res.redirected, res.renew = ctx.fieldResets().take(), ctx.shared.redirected, ctx.shared.renew
 	if err == nil { // after an error, nothing that the method asked for happens
 		p.takeWork(t, ctx, res)
 	}
@@ -283,6 +284,7 @@ func (p *livePage) context(t *turn) (*Context, *localSession) {
 	}
 	if p.w != nil {
 		c = p.h.withHTTP(c, p.w, p.request)
+		c.shared.canRenew = p.conn != nil && !does.mounts // Mount could redirect to its page forever
 	}
 	own := p.session(t)
 	c.session = own
