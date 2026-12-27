@@ -208,6 +208,9 @@ The owner's rule of 2026-12-25: a decision must be good for every customer of Li
     - The status 204 has the header `X-Lvt-Done: 1` if the method worked. If the WebSocket is lost before the update arrives, the client ends the form with success. Without the header, the form opens and keeps its text
     - The client infers no order from a 204 | because: it comes over a different connection than the update, and can be first. The end of a posted action says nothing about other actions, and only a closed WebSocket ends it without an answer
     - If the update is not there at the 204, the client sends a ping. After 5 seconds without a message, it connects again
+    - The `Context` of the action lives as long as the connection, as the one of a click. Its values are of the request until the update is out, and then of the WebSocket
+      - because: chi uses the values of a request again. In 49 of 50 tries, an `Async` read the id of a different request, which can be of a different user
+      - because: the context of the request ends with the answer, so a database call in the result of an `Async` failed
     - In the turn, the page gets no own Publish and no own tab sync. An action over HTTP without a page still sends both to all tabs, because its own tab learns the new value only from them
     - The update shows the files of this request. A refused file stays at its field until the next choice, as over the WebSocket
     - The progress goes only to the tab of the request. Without a page, it goes to all tabs of the session, as today. If a queue is full, core drops the message | because: today it goes to all tabs of the session, and a full queue closes a tab
@@ -549,6 +552,7 @@ Criteria:
 - [x] `TestPostedFileStays` (new): a file without `Dir` stays while its page shows it, also if a different tab closes. It goes with the next posted action, also a refused one, and with the WebSocket. An `Async` can still read the file of its action after the next form. Without a WebSocket, the file goes with the answer. `uploads.md` and the changelog say this.
 - [x] `TestPostedTwice` (new): a second request with the same number runs nothing and leaves no file. It gets the same status, also after a redirect, a refusal and a panic. The same number to a different address runs.
 - [x] `TestPostedFileWriteTimeout` (new): with a `WriteTimeout` of 0.3 seconds, a file that waits 0.6 seconds gets its 204. The next request on this connection also works.
+- [x] `TestPostedContext` (new): the method sees the values of its request, also after the time limit of the request. Its `Async` and the result see those of the WebSocket.
 - [x] `TestPostedFormReadBefore` (new): middleware reads the form, and then closes the body or takes it away. The action runs.
 - [x] `TestFileAfterLinkWithToken` (new): with an old `lvt-page` in the address of a link, core uses the one of the page, which is the last.
 - [x] `TestFileOnAnotherServer` (new), with two handlers, one store and one broadcaster: the action works, and the HTML shows its result. The open tab knows the value, so a click can empty it. A tab with a different id does not get a field without `sync`.

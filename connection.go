@@ -55,6 +55,7 @@ type socket struct {
 	folders        []*uploadFolder // of the actions that came over HTTP, see keepFiles
 	posts          []postedEnd     // of the last actions that came over HTTP, see postedEnd
 	live           livePage
+	postedCtx      context.Context    // ends with the connection, nil before the first of these actions
 	limit          *messageLimit      // nil without a limit
 	messages       chan wsReadMessage // from read to loop
 

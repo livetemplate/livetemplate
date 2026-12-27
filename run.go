@@ -436,6 +436,7 @@ func (p *livePage) message(t *turn, res *outcome) ([]byte, send.Cause, error) {
 // start begins the work that the method asked for. It comes after the update, so that the
 // browser shows "Loading" before the result.
 func (p *livePage) start(t *turn, res *outcome) {
+	t.endValues()
 	for _, work := range res.async {
 		p.page.working++
 		spawnAsyncWork(p.conn, work, t.msg.N)

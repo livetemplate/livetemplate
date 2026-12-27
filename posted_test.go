@@ -1120,3 +1120,59 @@ func TestFileOnAnotherServer(t *testing.T) {
 	wantIn(t, "a different tab", asText(other.update(t)), "synced-yes")
 	ws.expectNothing(t, "a second sync")
 }
+
+// contextController gives the Context of an action to a test.
+type contextController struct{ *fileController }
+
+type routeKey struct{}
+
+// Keep reads the Context of its action in the method, in its Async and in the result.
+func (c *contextController) Keep(s fileState, ctx *Context) (fileState, error) {
+	route := func() string {
+		of := func(ctx context.Context) string {
+			v, _ := ctx.Value(routeKey{}).(*atomic.Value)
+			return fmt.Sprint(v.Load())
+		}
+		return of(ctx) + " " + of(ctx.Request().Context()) + " " + of(ctx.ConnectRequest().Context())
+	}
+	c.wait("the method")
+	s.Text = fmt.Sprint(route(), ctx.Err())
+	Async(ctx, func(context.Context) (string, error) { early := route(); c.wait("the work"); return early, nil }, func(s fileState, early string, _ error) (fileState, error) {
+		s.Text = fmt.Sprint(early, " ", route(), ctx.Err())
+		return s, nil
+	})
+	return s, nil
+}
+
+// A router such as chi uses the value of a request again for the next one, and middleware
+// can give a request a time limit.
+func TestPostedContext(t *testing.T) {
+	c := &contextController{newFileController()}
+	t.Chdir(t.TempDir())
+	tmpl, err := New("page", WithParseText(filePage), WithDevMode(true), WithAuthenticator(headerGroupAuth{}), WithUpload("doc", UploadConfig{MaxFileSize: 100_000}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := tmpl.Handle(c, AsState(&fileState{}))
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		route := &atomic.Value{}
+		route.Store(map[bool]string{true: "page", false: "form"}[r.Method == http.MethodGet])
+		ctx, end := context.WithTimeout(context.WithValue(r.Context(), routeKey{}, route), 300*time.Millisecond)
+		defer end()
+		h.ServeHTTP(w, r.WithContext(ctx))
+		route.Store("of a different user")
+	}))
+	t.Cleanup(srv.Close)
+	p := loadPageOf(t, srv, "/", "g1")
+	ws := p.connect(t, "/")
+	done := make(chan answered, 1)
+	go func() { done <- p.saveFile("keep", 1) }()
+	receive(t, "the method", c.inside)
+	time.Sleep(400 * time.Millisecond) // more than the limit
+	c.release <- struct{}{}
+	wantStatus(t, "the file", receive(t, "the answer", done), http.StatusNoContent)
+	wantIn(t, "the method", asText(ws.update(t)), "form form form", "nil")
+	receive(t, "the work", c.inside)
+	c.release <- struct{}{}
+	wantIn(t, "the result of the Async", asText(ws.update(t)), "page page page page page page", "nil")
+}

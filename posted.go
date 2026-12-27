@@ -35,6 +35,42 @@ type postedAction struct {
 	end      postedEnd
 }
 
+// postedContext is the Context of an action that came over HTTP. It lives as long as the
+// connection, like the one of a click: neither the end nor the time limit of the request
+// stops an action whose body is complete. Its values are of the request until the method and
+// its update end. Later they are of the connection, because a router can use its values again
+// for the request of a different user. An Async and a Stream still have this Context.
+type postedContext struct {
+	context.Context // of the connection
+	request         context.Context
+	ended           atomic.Bool
+}
+
+func (c *postedContext) Value(key any) any {
+	if c.ended.Load() {
+		return c.Context.Value(key)
+	}
+	return c.request.Value(key)
+}
+
+// endValues comes before the work of the turn starts, so that this work sees no value of the
+// request.
+func (t *turn) endValues() {
+	if ctx, ok := t.ctx.(*postedContext); ok {
+		ctx.ended.Store(true)
+	}
+}
+
+// postedContext makes the Context of p, and puts it into the requests that the app sees.
+func (s *socket) postedContext(p *postedAction) *postedContext {
+	if s.postedCtx == nil {
+		var end context.CancelFunc
+		s.postedCtx, end = context.WithCancel(context.WithoutCancel(s.r.Context()))
+		s.atClose(end)
+	}
+	return &postedContext{Context: s.postedCtx, request: context.WithoutCancel(p.request.Context())}
+}
+
 // postedEnd is how an action that came over HTTP ended. The socket keeps the last ones. If a
 // server closes a connection without an answer, for example after its WriteTimeout, Chrome
 // sends the same request again. Then the action must not run again.
@@ -165,8 +201,11 @@ func (s *socket) posted(p *postedAction) (goOn bool) {
 		}
 	}()
 
+	ctx := s.postedContext(p)
+	p.turn.ctx = ctx
+	defer p.turn.endValues()
 	page := s.live
-	page.request, page.opened, page.w, page.uploads = p.request, p.opened, p.w, p.uploads
+	page.request, page.opened, page.w, page.uploads = p.request.WithContext(ctx), p.opened.WithContext(ctx), p.w, p.uploads
 	shown := s.page.uploads
 	s.page.uploads = showPosted(shown, s.uploadRegistry, p.uploads)
 	goOn = true
