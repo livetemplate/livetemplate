@@ -857,5 +857,11 @@ func (s *socket) fromServer(req *session.DispatchRequest) {
 	case req.Action == actionSync:
 		t.cause, t.msg.Data, t.fields = causeSync, s.connSt.mountData, syncedFields(req.Data)
 	}
+	if t.rules().mounts {
+		if s.connection.ClosedByApp.Load() {
+			return
+		}
+		t.ctx = s.r.Context() // Mount needs what a middleware put into the request
+	}
 	s.live.turn(&t)
 }

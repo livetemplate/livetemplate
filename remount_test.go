@@ -9,6 +9,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/gorilla/websocket"
 )
 
 // remountStore is data that lives outside livetemplate, such as a database
@@ -341,5 +343,45 @@ func TestPublishedAction_TopicACLHasNoRequest(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("Join never ran")
+	}
+}
+
+type closedPageController struct {
+	remountController
+	busy, release chan struct{}
+}
+
+func (c *closedPageController) Slow(s remountState, _ *Context) (remountState, error) {
+	close(c.busy)
+	<-c.release
+	return s, nil
+}
+
+// A Remount that waits for the loop runs no Mount on a page that the app closed.
+func TestRefreshAfterClose(t *testing.T) {
+	ctrl := &closedPageController{
+		remountController: remountController{store: &remountStore{values: map[string]string{"news": "v1"}}},
+		busy:              make(chan struct{}),
+		release:           make(chan struct{}),
+	}
+	_, wsURL, h := setupTopicServerH(t, ctrl, AsState(&remountState{}), `<div>{{.Msg}}</div>`,
+		WithAuthenticator(&fixedGroupAuth{groupID: "g"}), WithOpenTopics())
+	// This client reads nothing more, so it does not answer the close, and the loop goes on.
+	ws := connectWS(t, wsURL+"?topic=news")
+	defer func() { _ = ws.Close() }()
+	if err := ws.WriteMessage(websocket.TextMessage, []byte(`{"action":"slow","data":{}}`)); err != nil {
+		t.Fatal(err)
+	}
+	<-ctrl.busy
+	if err := h.Remount("news"); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.Close("news", "gone"); err != nil {
+		t.Fatal(err)
+	}
+	close(ctrl.release)
+	time.Sleep(300 * time.Millisecond)
+	if got := ctrl.mounts.Load(); got != 1 {
+		t.Errorf("Mount ran %d times, want only the one of the connect", got)
 	}
 }

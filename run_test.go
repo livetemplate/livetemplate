@@ -100,9 +100,9 @@ func TestContextOfEachCause(t *testing.T) {
 	}{
 		{"action", true, nil, onSocket(withQuery("act")), []string{`Act action="act" kind=action topics uploads schema values own submitter=save q=new`}},
 		{"link", true, nil, onSocket(withQuery(actionNavigate)), []string{upgrade + " uploads schema values own submitter=save q=new"}},
-		{"remount after a link", true, onSocket(withQuery(actionNavigate)), remount, []string{upgrade + " schema dispatched q=new"}},
-		{"remount", true, nil, remount, []string{upgrade + " schema dispatched"}},
-		{"tab sync", true, nil, func(b *causeBrowser) { b.send("other", action("sync")) }, []string{upgrade + " schema dispatched"}},
+		{"remount after a link", true, onSocket(withQuery(actionNavigate)), remount, []string{upgrade + " schema values dispatched q=new"}},
+		{"remount", true, nil, remount, []string{upgrade + " schema values dispatched"}},
+		{"tab sync", true, nil, func(b *causeBrowser) { b.send("other", action("sync")) }, []string{upgrade + " schema values dispatched"}},
 		{"push", true, nil, func(b *causeBrowser) {
 			if err := b.app.session.TriggerAction("act", map[string]any{"q": "new"}); err != nil {
 				b.Error(err)
