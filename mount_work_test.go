@@ -33,6 +33,7 @@ type reportController struct {
 	ended   int // by the context
 	mounts  int
 	isIdle  bool                                                   // Mount asks for no work
+	saved   chan struct{}                                          // for Save
 	mount   func(s reportState, ctx *Context) (reportState, error) // before Async, or nil
 	work    func(ctx context.Context, n int, q string) (string, error)
 	apply   func(s reportState, ctx *Context, result string, err error) (reportState, error) // or nil
@@ -94,6 +95,16 @@ func (c *reportController) Break(s reportState, _ *Context) (reportState, error)
 
 func (c *reportController) Count(s reportState, ctx *Context) (reportState, error) {
 	Async(ctx, func(context.Context) (string, error) { return "counted", nil }, func(s reportState, text string, err error) (reportState, error) {
+		s.Note = text
+		return s, err
+	})
+	return s, nil
+}
+
+// Save ends after saved is closed, as a slow write does.
+func (c *reportController) Save(s reportState, ctx *Context) (reportState, error) {
+	saved := c.saved
+	Async(ctx, func(context.Context) (string, error) { <-saved; return "saved", nil }, func(s reportState, text string, err error) (reportState, error) {
 		s.Note = text
 		return s, err
 	})
@@ -760,6 +771,39 @@ func TestAsyncOldResult(t *testing.T) {
 			return strings.Contains(string(inStore(t, store, "/").data), "report 2")
 		})
 	})
+	// The next two are results of an Async that is not of Mount. Each one is the only change.
+	t.Run("the result of an Async of OnConnect", func(t *testing.T) {
+		gate := make(chan struct{})
+		c := readyController{&reportController{work: gatedWork(gate)}, make(chan struct{})}
+		srv, _, _ := setupTopicServerH(t, c, AsState(&reportState{}), slowTemplate, WithAuthenticator(headerGroupAuth{}))
+		tb := openTab(t, srv, "/", "g1")
+		eventually(t, "the work did not start", func() bool { started, _, _ := c.count(); return started == 1 })
+		close(c.gate)
+		tb.until(t, "connected")
+		wantIn(t, "the page", rerun(t, c.reportController, tb, gate), "connected")
+	})
+	t.Run("the result of an Async of an action from before a link", func(t *testing.T) {
+		gate, saved := make(chan struct{}), make(chan struct{})
+		c := &reportController{work: gatedWork(gate)}
+		srv, _ := newSlowServer(t, c)
+		tb := openTab(t, srv, "/", "g1")
+		gate <- struct{}{}
+		tb.until(t, "report 1")
+		c.saved = saved
+		tb.send(t, "save", nil)
+		tb.send(t, actionNavigate, nil)
+		eventually(t, "the link did not start the work", func() bool { started, _, _ := c.count(); return started == 2 })
+		close(saved)
+		tb.until(t, "saved")
+		gate <- struct{}{}
+		eventually(t, "Mount did not run again", func() bool { started, _, _ := c.count(); return started == 3 })
+		gate <- struct{}{}
+		if all := tb.until(t, "report 3"); strings.Contains(all, "report 2") {
+			t.Errorf("the result from before the saved row came: %s", all)
+		}
+		tb.send(t, actionFull, nil)
+		wantIn(t, "the page", tb.until(t, `"action":"`+actionFull), "saved", "report 3")
+	})
 	t.Run("a field error and a flash stay", func(t *testing.T) {
 		for action, want := range map[string]string{"fail": "too short", "say": "Saved it"} {
 			c := &reportController{}
@@ -1127,6 +1171,29 @@ func TestAsyncInMountOverHTTP(t *testing.T) {
 		if removes, _ := connect("&lvt-page=" + id[1]); removes {
 			t.Error("a later connection of the page removes the flash cookie")
 		}
+	})
+
+	t.Run("a flash after a form in an app without work", func(t *testing.T) {
+		c := &reportController{mount: func(s reportState, _ *Context) (reportState, error) { s.Report = "here"; return s, nil }}
+		srv, _ := newSlowServer(t, c)
+		res, _ := form(&browserPage{srv: srv, group: "g1"}, "/", "say")
+		cookie := flashCookieName + "=" + cookieOf(res, flashCookieName)
+		// A different tab connects before the browser loads the next page.
+		ws, dialed, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(srv.URL, "http")+"/", http.Header{"Cookie": {cookie}, "X-Group": {"g1"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = ws.Close() }()
+		if _, _, err := ws.ReadMessage(); err != nil {
+			t.Fatal(err)
+		}
+		if set := dialed.Header.Values("Set-Cookie"); strings.Contains(strings.Join(set, "\n"), flashCookieName+"=") {
+			t.Errorf("the connection of a different tab changes the flash cookie: %q", set)
+		}
+		header := asPage.Clone()
+		header.Set("Cookie", cookie)
+		_, body := slowGet(t, srv, "/", header)
+		wantIn(t, "the next page", body, "Saved it")
 	})
 
 	t.Run("the connections of a page with its results", func(t *testing.T) {

@@ -91,6 +91,8 @@ func TestSlowPage(t *testing.T) {
 	// While down is in the future, the server answers all but page loads with the status fault: 502
 	// as a proxy does, or 500 as an app without its database does.
 	var down, fault atomic.Int64
+	// failJSON is the number of the next requests for the data that get a 500.
+	var failJSON atomic.Int64
 	// start opens a tab. The server has TLS, because Chrome sends Sec-Fetch-Dest only to such an address.
 	start := func(t *testing.T, plain bool, opts ...lt.Option) (ctx context.Context, base string, log *requestLog) {
 		log = &requestLog{}
@@ -127,6 +129,10 @@ func TestSlowPage(t *testing.T) {
 			}
 			if kind != "page" && time.Now().UnixNano() < down.Load() {
 				http.Error(w, "no server", int(fault.Load()))
+				return
+			}
+			if kind == "json" && failJSON.Add(-1) >= 0 {
+				http.Error(w, "no database", http.StatusInternalServerError)
 				return
 			}
 			page.ServeHTTP(w, r)
@@ -324,18 +330,29 @@ func TestSlowPage(t *testing.T) {
 		}
 	})
 
+	// The client asks one time when it connects, and the second request here is its first retry.
+	t.Run("a short fault without a WebSocket", func(t *testing.T) {
+		ctx, base, log := start(t, false, lt.WithWebSocketDisabled())
+		failJSON.Store(2)
+		open(t, ctx, base+"/slow?name=a")
+		typedThen(t, ctx, "a: report of a")
+		if log.count("page") != 1 || log.count("json") != 3 {
+			t.Errorf("requests:\n%s", log)
+		}
+		works(t, log, 1)
+	})
+
 	t.Run("an error without a WebSocket", func(t *testing.T) {
 		ctx, base, log := start(t, false, lt.WithWebSocketDisabled())
 		open(t, ctx, base+"/slow?name=bad")
 		waitFor(t, ctx, "Loading", says("bad: Loading"))
 		// The client asks three more times first, in case the fault is short. That takes pauses of
-		// 1, 2 and 4 seconds, and the work of each request. Each time it asks with the name of the
-		// page and then without it, as for a middleware that refuses the name.
+		// 1, 2 and 4 seconds, and the work of each request.
 		for end := time.Now().Add(40 * time.Second); log.count("page") < 2 && time.Now().Before(end); {
 			time.Sleep(100 * time.Millisecond)
 		}
-		if n := log.count("json"); n != 8 {
-			t.Errorf("%d requests for the data, want 8:\n%s", n, log)
+		if n := log.count("json"); n != 4 {
+			t.Errorf("%d requests for the data, want 4:\n%s", n, log)
 		}
 		waitFor(t, ctx, "the error in place of Loading", `document.body.textContent.includes("Failed to initialize")`)
 		if log.count("page") != 2 {
