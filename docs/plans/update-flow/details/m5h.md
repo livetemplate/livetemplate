@@ -1,0 +1,266 @@
+# Plan: M5h, good defaults for the first page
+
+After M5h, `Async` works in `Mount`, so slow data does not hold the first page. A refused topic gives 403, and the tool shows which actions have no check. A restart sends the pages away in groups, and a new app knows its memory limit. The owner's short page is [m5i.md](../m5i.md).
+
+`Mount` runs for the page and for the connection, as today.
+
+These words have one meaning in this plan:
+
+- A **page load** is the GET request of a browser for the HTML.
+- A **socket** is the WebSocket of a page. The **first tree** is its first message.
+- The **JSON request** asks for the first tree over HTTP, if a page has no socket.
+- The **work** is the function that an app gives to `Async`. Its **result** goes to `apply`, the second function.
+- The **first version** is the plan before the correction of 2026-12-27. Its trial ran on a copy of the branch of M5b.
+
+Each statement has a mark. (ran): a test shows it. (ran, first version): the trial shows it, but the code around it changed. So the tests of the phase must show it again. (read): only the code or a text shows it. (open): nobody tested it.
+
+## State
+
+Done: Phases A, C and D are on the branch `m5h` of core and client, and their tests passed. Next: `/simplify` for these three phases, then the docs repo and Phase E.
+
+The owner approved the corrected plan on 2026-12-27. Four attacks found faults, and the rule of decision 9 came from the third one. The fourth attack found only three faults that were put into its copy. A test now finds each of them.
+
+| Phase | What | Repos | Waits for | Status |
+|---|---|---|---|---|
+| A | A refused topic gives 403 | core, client, docs | nothing | ☐ `/simplify` and the docs repo are open |
+| B | Goes away with decision 1 | | | |
+| C | `Async` in `Mount` | core, docs | nothing | ☐ `/simplify` and the docs repo are open |
+| D | The tool shows actions and a slow `Mount` | core | C | ☐ `/simplify` and one criterion are open |
+| E | The restart and the memory limit | core, lvt | M5d Phase C for the restart | ☐ |
+| F | All suites, the docs, the changelog | all | A, C, D, E | ☐ |
+
+M5h turns no line of the tool green. The number stays 52 of 52.
+
+### What the traps are (ran, equal on v0.39.12 and on the branch)
+
+| Trap | Result | In M5 |
+|---|---|---|
+| 1 | A `Mount` of 300 ms runs two times. The first tree comes 302 ms after the page | It stays (owner, 2026-12-27). A slow query has an answer, `Async`. A fast query runs two times |
+| 2 | `Async` in `Mount` never starts. "Loading" stays, and only the log has a line | Phase C |
+| 3 | A refused topic gives 500 with "Failed to initialize application state". On a socket, the page stays open and gets the message `topic_forbidden` | Phase A |
+| 4 | An action that no button of the page has runs | Phase D shows it |
+
+### What LiveView does (read, tag v1.2.18)
+
+- `mount` runs two times. `connected?` is the guard that each app writes.
+- `assign_async` and `start_async` start their work only on the connected `mount`. So the first HTML has "Loading", also for a robot.
+- `on_mount` and `live_session` put one check before many views. The security guide tells the developer to check each event again.
+
+## Decisions
+
+**One `Mount` for each page that opens (Phase B, goes away)**
+
+1. Goes away, because five faults came only from a page load that waits for its socket. In one of them, 1,500 page loads held 1.5 GB (ran).
+2. Goes away, because no socket takes a page of a page load.
+3. Goes away, because each `Mount` runs, also after `Session` or `SetCookie`.
+4. Goes away, because `Subscribe` in a page load only checks the right, as today.
+5. Goes away, because the context of `Mount` ends as today: with its request or with its socket.
+6. Goes away, because no page waits, so no limit for time or memory is necessary.
+7. Goes away, because `Mount` runs for each socket. [M5i](m5i.md) has the rule after a break.
+8. Goes away, because the HTML has no ticket.
+
+**Slow data (Phase C)**
+
+9. `Async` works in `Mount`, for each cause: a page load, a socket, the JSON request, a link, a `Remount`, a tab sync and a signal of [M5i](m5i.md). The work starts when `Mount` ends without an error.
+   - Without a connection, `Async` in `Mount` is a call in `Mount`. This is so for an action over HTTP, the first JSON request, a robot and a page without JavaScript. The work runs before the action, and an error of it is an error of `Mount` (ran)
+     - because: the same app with the slow call directly in `Mount` works like this today. So `Async` is never worse than no `Async`
+     - alternative: the action runs first, and its answer waits | because: behind a proxy with a time limit, the action ran and the user did not see it. An older answer also replaced a newer one (ran)
+   - A page load for a browser does not start the work, and the page shows "Loading". The `Mount` of the socket starts it, so the work runs one time (ran)
+   - On a connection, a result shows only if the state is the one from which the work started. If something else changed the state, core drops the results. It then runs `Mount` one more time with the work inside, as without `Async` (ran)
+     - because: after a sign-out that empties the state, the report of the last user came back and was saved. A message that came while the list loaded went away (ran, third attack)
+     - The second time, clicks wait as without `Async`, so the data comes after at most two runs. A page also gets its data if changes come faster than the work ends
+     - A change is a method that ran, also with an error or without a change, because core cannot see a change inside a map. An action, a push, an upload, a result of a different `Async` and a `Stream` event count. A `Mount` that gives a different state does the work itself. If a `Mount` leaves the state as it was, the running work goes on, and the newest work starts after it (ran)
+     - After a link, a user who clicks during the work sees the click at once, and the data one run later. In one test with work of 2 seconds, the data came after 4.0 seconds. The direct call showed both after 2.0 to 2.5 seconds (ran)
+     - alternative: the docs show a check in `apply` | because: the check that the docs gave passed, and the data was still old (ran)
+     - alternative: clicks wait until the first result is there | because: one slow report then stops the whole page
+   - A refused topic, an `EndSession` or a `Mount` that asks for no work ends the running work. A different error of a `Mount` does not end it (ran)
+     - because: after one short fault, the page otherwise never got its data (ran)
+   - `ctx` of the work has the values of the request, for example the tenant that a middleware puts there (ran). Without them, a connection loaded no rows of the tenant (ran)
+   - After a break, the new connection does the work inside `Mount`, so the page keeps its data and "Loading" does not come back (ran)
+   - Several calls run at the same time. `.lvt.Pending` is true only for the first work of a page and after a link (ran)
+   - The work of `OnConnect` goes on like the work of an action (ran). An error or a panic of the work goes to `apply`, as in an action
+   - This changes decision 15 of [M5b](m5b.md), where an `Async` in `Mount` works only for the JSON request
+   - alternative: a new function such as `assign_async` with its own type for "loading, ready, failed" | because: the developer then learns a second way for the same thing. A field that is empty until the result comes does this already
+10. Goes away. Without a connection, the work is a part of `Mount` and ends before the action. With one, the result comes as an update after the page.
+11. Only a browser gets a page with "Loading": `Sec-Fetch-Dest` is `document`, `iframe`, `frame`, `embed` or `object`. A link that the client fetches gets it too. Each other request waits for all results, as for a slow `Mount` today (ran).
+    - Browsers send this header only over HTTPS and to the own computer (open: I know this from the web standard). Without it, the page waits, which is slow but correct
+    - A page load that comes from its own address (`Referer`) waits for the work. So does the answer to a form without JavaScript
+    - Only the page with "Loading" has `Vary: Sec-Fetch-Dest, Referer, X-Lvt-Page`, so that a cache does not mix the two pages
+    - A page with results has the mark `~full` after its page name. Its first connection then keeps the data (ran)
+    - alternative: a list of the names of robots | because: such a list is never complete
+12. A page with "Loading" has `<noscript><meta http-equiv="refresh">` in its head. A browser without JavaScript then loads the page again with `lvt-wait=1`, and gets the full page (ran). Core removes this parameter before the app reads the address.
+    - The cost: without JavaScript, the page loads two times (owner, 2026-12-27)
+    - If something removes `lvt-wait`, the `Referer` stops the loop (ran). A `<meta name="referrer">` in the same `noscript` makes sure that the browser sends it. There is no cookie
+    - A frame can forbid the refresh, so the page has a link in `noscript` too (ran)
+    - If the first JSON request fails while the page says "Loading", the client sends it again with a growing pause, and keeps the page until a good answer. An error that stays shows: a 4xx at once, a 500 after the third try, a 502, 503 or 504 after the fifth (ran)
+      - because: a fault of 4 seconds otherwise gave an error page and removed the typed text (ran)
+    - alternative: send the rest of the HTML later in the same answer | because: without JavaScript, nothing can put it into its place
+13. `Mount` itself still runs to its end before the first byte. So a 404, a redirect and a cookie work as today.
+    - A page with "Loading" is already out when the result comes. So the app decides about these in `Mount` itself, and the docs say it
+    - A redirect in the result of an `Async` uses the redirect of [M5c](m5c.md), decision 4
+    - Only the first connection of a page with "Loading" removes the flash cookie. The mark `~wait` in the page name says so, as `~full` does (ran). Each new connection removed the flash of a different tab, also in an app without `Async` (ran)
+    - alternative: send the head of the page before `Mount` | because: the status 200 is then out, and a missing record or a sign-in cannot change it
+    - So a slow query without `Async` holds the page, and it runs two times. The framework cannot repair this
+14. Goes away. A page with "Loading" starts no work. A robot that asks for many slow pages costs what a slow `Mount` costs today (ran).
+
+**A refused topic (Phase A)**
+
+15. If `Mount` returns a refused topic over HTTP, the status is 403 with the text "Forbidden". This is for a page load, an action and a JSON request. A panic in the check stays 500 (ran, first version).
+    - The log has a warning with the topic, and not "Mount failed" as an error
+    - alternative: show the page without the news | because: the docs of `Subscribe` tell the app to use the topic as its access control. The app can load the data before the check, and today only the status 500 hides it
+    - `Subscribe` still returns the error. An app that wants the page without news handles it in `Mount`, without `IsInitialMount` (read)
+    - The guard in `controller-pattern.md` goes. It is worse than the trap: it skips the check in the page load, so the page can show the data to all people (read)
+16. On a socket, a refused topic keeps the page open without the news, as today. [M5d](m5d.md) Phase C shows a note after a break, so the text of the user stays.
+    - An error of the check, for example from the database, is a fault with the status 500. It is not "Forbidden"
+    - alternative: the client loads the page again after a break, and the user sees 403 | because: a short fault of the database then took each open page away, with the text of its user (ran)
+
+**The check of rights (Phase D)**
+
+17. The tool lists each action that a browser can send. For each one it shows if the handler has `WithActionGuard`, and if the page offered the action when it ran. The list states facts and has no warning.
+    - because: core cannot know who has which right, so a warning at the start would be wrong nearly always. Of 454 action methods, 46 are only behind an `if` (ran, a rough count). I read the names of 40, and they are dialogs, lists, joins and sign-in
+    - alternative: core refuses an action that the page never offered | because: a script or a key can send an action without a button. It also does not stop a person who sends the id of a row of a different person. Over HTTP, core would have to make the page one more time before each action
+18. The tool shows the time of each `Mount`, and marks one above 100 ms that has no `Async`.
+
+**The restart of a server (Phase E)**
+
+19. `Shutdown` closes the pages in groups, over at most 5 seconds. It never uses more than half of the time that the app gives. With fewer than 100 pages, it closes all at once, as today.
+    - because: today it sends the close message to all pages in one loop (read, `mount.go :: startShutdown`). The client then waits at most 1 second ([M5d](m5d.md), decision 6), so all pages run `Mount` in the same second
+    - LiveView has the option `drainer` for this (read). Here it is the default, and there is no option
+    - alternative: a longer wait in the client | because: after a short break of one user, this user then waits for nothing
+    - alternative: a limit for the number of `Mount` at the same time | because: it also holds usual page loads
+20. An app that calls only `Shutdown` of its HTTP server gets this too.
+    - because: the apps from lvt do this (read, `main.go.tmpl` of three kits). Go does not close a WebSocket there, so all pages are cut when the process ends, also in the middle of an action
+    - The generated `main.go` calls `Shutdown` of the handler first. For other apps, the audit tries `RegisterOnShutdown` of the server, which core finds in the context of a request (open)
+
+**The memory limit of a container (Phase E)**
+
+21. The generated `main.go` reads the memory limit of the container at its start, and gives 90% of it to Go. If `GOMEMLIMIT` is set, it changes nothing.
+    - because: the templates for Kubernetes and Fly set a limit for the container (read), and Go does not read it. A user who makes the container larger then needs no second change
+    - Core does not do this, because a library must not change a setting of the full program. The docs show the lines for other apps
+    - alternative: the variable `GOMEMLIMIT` in the templates | because: it is a second number that must follow the first one
+
+## Files to modify
+
+| Repo | Files | Decisions |
+|---|---|---|
+| core | `async.go`, `mount.go`, `connection.go`, `run.go`, `lifecycle.go` | 9, 11, 13 |
+| core | `template.go`, `internal/parse/recorder.go` | 12 |
+| core | `mount.go`, `context.go`, `topic_context.go`, `topic_runtime.go`, `session_impl.go` | 15, 16 |
+| core | `inspect_record.go`, `inspect/stages.json` | 17, 18 |
+| core | `mount.go`, `shutdown_test.go` (new) | 19, 20 |
+| client | `livetemplate-client.ts` | 16 |
+| core | `docs/references/controller-pattern.md`, `pubsub.md`, `api-reference.md`, `server-actions.md`, `CHANGELOG.md` | all |
+| docs | the same pages, and `examples/slow-page/` (new) | all, 9 |
+| lvt | `internal/kits/system/{single,multi,simple}/templates/app/main.go.tmpl`, `internal/starters/pocketbase/files/main.go.tmpl` | 20, 21 |
+
+## Assumptions to verify before building
+
+- Firefox and Safari send `Sec-Fetch-Dest`, and follow the refresh inside `noscript` (open).
+- A robot of a search engine that sends `Sec-Fetch-Dest: document` runs JavaScript, and gets the full page over HTTP (open).
+- A Content Security Policy does not stop the refresh, and a cache obeys `Vary` (open).
+- A page that the browser fetched before the click connects when it shows, and its work starts then (open).
+- `RegisterOnShutdown` works for a server that already has requests, and two handlers in one server do not disturb each other (open).
+- The file with the memory limit is the same in Docker, Kubernetes and Fly (open).
+- M5f gives the code that takes the write limit away. A page load that waits for its work needs it too (open).
+
+## Phases
+
+Each phase starts with an Audit, which reads the code again and changes this plan first. The Implementation comes next, and the Acceptance is the list. "Learn" records only surprises.
+
+### Phase A: a refused topic
+
+- Audit: decision 16 moved to M5d Phase C, see its reason.
+- Implementation: decisions 15 and 16.
+- [ ] `/simplify` on the diff.
+- [x] `TestRefusedTopic`: 403 for a page load, a POST and a JSON request. A panic or an error in the check gives 500. The page has no data of the state.
+- [x] `TestRefusedTopicAfterABreak` in Chrome: after a break, the page and its text stay, and the news of the topic do not come. v0.39.12 itself was not run again.
+- [x] `git grep -n 'IsInitialMount' docs/references` shows no guard around `Subscribe`.
+- Learn:
+
+### Phase C: `Async` in `Mount`
+
+- Audit: try work that never ends in the request of a robot, `http.TimeoutHandler`, and a robot that opens 1,000 slow pages.
+- Implementation: decisions 9 and 11 to 13.
+- [ ] `/simplify` on the diff.
+- [x] `TestAsyncInMount`, with the JSON request in `TestAsyncInMountOverHTTP/who_waits`: each cause of decision 9 that core has. For a page load with its socket, the work runs one time.
+- [x] `TestAsyncInMountRemounts` with `-race`: more than 100 `Remount` calls during the work. The page shows the newest result, and no work is left.
+- [x] `TestSlowPage` in Chrome: with work of 1 second, the page shows in 300 ms, and then the result. Without JavaScript, the page has the result.
+- [x] `TestAsyncInMountOverHTTP/who_waits`: a request without `Sec-Fetch-Dest` gets the full page.
+- [x] `TestAsyncInMountOverHTTP/status_and_cookies_of_Mount`: a 404, a redirect and a cookie of `Mount` work with an `Async` in the same `Mount`.
+- [x] `TestAsyncOldResult` and `TestAsyncInMountFails`: an action that empties the state, a lost right, and a pushed message during the work. No data of before comes to the page or into the store, and the message stays. The data comes after at most two runs, also with a click in each run.
+- [x] `TestAsyncInMountFails`: a `Mount` that fails one time during the work, and a link that fails. The page still gets its data.
+- [x] `TestAsyncInMountValues`: the work gets the values of the request on a page load, a socket and a link.
+- [x] `TestSlowPage/a_short_fault` in Chrome: 4 seconds of errors after the page load. The page and the typed text stay, and the data comes.
+- [x] `TestAsyncInMountOverHTTP/a_flash_after_a_form_in_an_app_without_work`: a second tab does not remove the flash of the first one. A click during a slow new WebSocket goes over HTTP (client, `visibility-reconnect.test.ts`, "goes over HTTP while it opens").
+- [x] `TestSlowPage/without_a_WebSocket` and `TestAsyncInMountOverHTTP/Loading_ends_in_the_answer_to_the_JSON_request`: with the WebSocket off, the first JSON request brings the result. "Loading" ends also after an error and a panic of the work.
+- Learn:
+
+### Phase D: the tool
+
+- Audit (done): decisions 17 and 18 hold.
+  - `inspect_record.go` records the name, the data and the state of each action. It records no guard, no time of `Mount` and nothing of what a page offers.
+  - The action methods come from `dispatch.go :: buildMethodCacheNewSignature`, without `Mount`, `OnConnect` and `OnDisconnect`. `OnUpload` is no action method, so the list does not have it.
+  - `WithActionGuard` is one function for each handler.
+  - The server has the HTML of each page: of the page load, and after each update. So it reads from it which actions the page offers, as the client sends them.
+  - A script of the app can send an action that no element names. So "not offered" states a fact, and is no fault.
+  - The server reads the names with patterns, and it errs to "offered". For example, any field offers `change`.
+- Implementation: decisions 17 and 18.
+  - A run counts only if the method ran, so an action that the guard refuses has no run.
+  - An action that never ran has "did not run". An action that ran from a page without it has "not offered (1 of 2 runs)".
+  - `Mount` has one row for each handler: the runs, the last and the longest time, `Async`, and the mark "slow, without Async".
+  - The mark depends on whether `Mount` called `Async`. So work that is a part of `Mount` over HTTP gives no mark.
+- [ ] `/simplify` on the diff.
+- [x] `TestInspectActions`: the list has each action once, with the guard and with "offered" or "not offered". `TestOfferedActions` has each way a page names an action, and `TestActionsAndMount` shows the list in Chrome.
+- [x] `TestInspectMount`: a `Mount` of 200 ms has the mark, and one with the same time in `Async` has none.
+- [ ] The examples of docs give no line with the word "warning".
+- Learn:
+
+### Phase E: the restart and the memory limit
+
+- Audit: try `RegisterOnShutdown`, and read the file with the memory limit in each kind of container.
+- Implementation: decisions 19 to 21.
+- [ ] `/simplify` on the diff.
+- [ ] `TestShutdownInGroups` (new): 1,000 pages close over 5 seconds, 50 pages at once. With 2 seconds from the app, all close in 1 second. A running action ends first, as today.
+- [ ] `TestShutdownOfTheServer` (new): an app that calls only `Shutdown` of its HTTP server closes the pages in groups too.
+- [ ] A test with 1,000 browsers and a new server shows the largest number of `Mount` in one second, before and after.
+- [ ] `TestMemoryLimit` (new, lvt): the generated app reads a limit of 512 MB as 460 MB. `GOMEMLIMIT` wins. Without a container, nothing changes.
+- Learn:
+
+### Phase F: the end
+
+- [ ] `/simplify` on the diff.
+- [ ] All suites of core, client, lvt and docs pass, with the browser tests. Each changed test has its reason in the changelog.
+- [ ] Four lines of [defaults.md](../defaults.md) say "Done" and name their test: the slow query, `subscribe`, the restart and the memory limit. The line "`Mount` runs two times" stays open.
+
+## Constraints
+
+- No option, no new attribute in templates, and no new method on `Context`.
+- Core and client come out as one pair with all of M5. Nothing is pushed or released.
+- An app that calls no `Async` in `Mount` gets the same page and the same number of `Mount` as today. The only exception is a refused topic.
+
+## Known gaps
+
+- A fast query without `Async` runs two times for each page that opens. The owner decided on 2026-12-27 not to change this in M5.
+- `Remount` and a tab sync in an app with many tabs start the `Async` of `Mount` in each tab.
+- A browser with JavaScript that cannot load the client script keeps "Loading" (open). The page does not work there today either.
+- The list of actions is only on the page of `WithInspect`. `LVT_INSPECT=log` does not print it.
+
+## Contract
+
+What a page load gives if `Mount` calls `Async`:
+
+| Who asks | The answer | Which `Mount` starts the work |
+|---|---|---|
+| A browser, and the page gets a socket | the page with "Loading", at once | the one of the socket |
+| A browser, and the page has no socket | the page with "Loading", at once | the one of the JSON request |
+| A browser without JavaScript | the page with "Loading", which loads again with `lvt-wait=1` | the one of the second page load, which waits |
+| A form without JavaScript | the full page, after the work | the one of this request |
+| Each other client, for example a robot | the full page, after the work | the one of this request |
+
+## Risks to act on
+
+- **High: a page shows "Loading" for ever.** Act: `TestAsyncInMount` and `TestSlowPage` have each line of the [Contract](#contract).
+- **Medium: an old result replaces a new one.** Act: `TestAsyncMountAgain`. Phase C does not end before it passes.
+- **Medium: work that never ends holds the requests of robots.** Act: the audit of Phase C tries it, and compares it with a slow `Mount` of today.
+- **Medium: a program that needs nearly all its memory becomes slow.** Act: the log shows the limit at the start. Go uses at most half of the processor time for this work.
+- **Medium: M5b, M5c, M5d and M5g change the same files.** Act: Phases A and C start on a branch from the current code of M5b.

@@ -25,6 +25,8 @@ All of M5a and `ctx.ResetField` of M4b are on this branch of core. The security 
 
 At the end 49 of 52 lines are green. Work is on local branches.
 
+The branch `m5b-page` has a newer text of this plan. On 2026-12-27 the owner approved [M5i](m5i.md), which removes the stored fields. The decisions that this changes say so below. [M5i](m5i.md#what-this-plan-replaces) lists them all.
+
 The patches and tests of the trials are in the owner's cache folder `livetemplate-m5`, outside the repo. Use them as a source, not as commits.
 
 ## Decisions
@@ -143,6 +145,8 @@ The owner's rule of 2026-12-25: a decision must be good for every customer of Li
 
 **Stored fields (Phase C)**
 
+Decisions 10 and 11 are true until M5i. Then no field is stored, and both go away.
+
 10. A save writes only the `lvt:"persist,sync"` fields that changed since this tab last loaded or saved them, and all other stored fields of its tab. If no stored field changed, it writes nothing. There is one way to save, in `stored_save.go`. Only one save of a session group at a time uses the store, and it takes the saves that wait with it. The method runs outside this turn.
     - because: today a save writes all stored fields of its tab, and so it writes old values of `lvt:"persist,sync"` fields back
     - alternative: only the changed fields, for both kinds | because: two tabs then mix fields that belong together. An attack (2026-12-27) charged a wrong total, and a page gave status 500 at each reload. The owner refused the mix. A value for all tabs is `lvt:"persist,sync"`, and there is no new word
@@ -198,6 +202,7 @@ The owner's rule of 2026-12-25: a decision must be good for every customer of Li
     - A request without a name follows the rule of today. This is client 0.39.8, a tool, or HTML that the app writes itself
     - A form without JavaScript also has no name. Core then uses the page in the header `Referer`, if it has the same origin and if the browser loaded this page. If not, the rule of today applies
     - After a break of the connection, the page starts again as today. Fields without `lvt:"persist"` go back to their first value. Owner, 2026-12-25
+      - Newer answer of the owner, 2026-12-27: the page goes on if `Mount` gives the same data as before. Phase A of [M5i](m5i.md) builds it, with a limit of 3 minutes
     - alternative: the server keeps the page for 60 seconds | because: the owner did not want it. So M5d must not save clicks. In a test, a saved click then deleted the wrong row
 13. An action with files goes over HTTP, as today, but it names its page and has a number. It then runs in the turn of the WebSocket, on the same data. If the turn is not free in 100 ms, or if the login is a different one, it runs in the request, as in v0.39.12. The answer to the request brings the update, and the WebSocket gets a short message with this number at its place. This is also for uploads in the mode Proxied and for the end of a direct upload.
     - because: today there are two copies of the page, and the next click writes the old data back
@@ -287,7 +292,7 @@ The owner's rule of 2026-12-25: a decision must be good for every customer of Li
 **One copy for each tab (Phase E)**
 
 14. Without a WebSocket, the server keeps one copy of the page for each tab, and an answer has only the changes. Owner, 2026-12-25. The copy is the tree that the browser shows. It does not have the data of the app.
-    - Each POST request starts from the stored fields and runs `Mount`, as today. So a check of the rights in `Mount` runs each time, and `handler.Close` needs no change
+    - Each POST request starts from the stored fields and runs `Mount`, as today. After M5i it starts from `Mount` only. So a check of the rights in `Mount` runs each time, and `handler.Close` needs no change
     - A request with a file loads the stored fields and runs `Mount` after its body arrived | because: otherwise the action starts from the data before the upload
     - Before an action over HTTP runs, core sends the status 103
       - because: if a connection closes without one byte of an answer, Chrome sends the request a second time by itself. In a trial with HTTP/1, 5 clicks ran 10 times, and with this status 5 times. This also occurs today
@@ -302,6 +307,7 @@ The owner's rule of 2026-12-25: a decision must be good for every customer of Li
     - alternative: the server also keeps the data of the app | because: `Mount` then does not run for each action, and a person who lost the rights keeps the page
     - Cost, for each open tab: 1.9 KB for 20 rows and 64 KB for 1,000 rows
 15. If an action over HTTP asks for an Async, core sends the answer in two pieces (M5d, decision 18). The first one ends the action, so "Loading" shows. The second one brings the result. An Async in `Mount` does this only for the JSON request of a page without a WebSocket. In a page load, it does not run.
+    - [M5h](m5h.md), decision 9, changes the part about `Mount` (owner, 2026-12-27). The work of a page load runs for each client that is no browser
     - alternative: one answer when the work is complete, as this plan said before | because: in M5d, the client waits for an answer before the next action. A report of 20 seconds then stops each click for 20 seconds
     - alternative: drop it with a warning, as today | because: "Loading" then stays for ever
     - The result does not use the data of the first piece, because a later click can have changed it. Core loads the stored fields, runs `Mount` again, and then uses the result. So the result does not find a field without a tag that the action set
@@ -359,6 +365,7 @@ The owner's rule of 2026-12-25: a decision must be good for every customer of Li
 ## Assumptions to verify before building
 
 - Before Phase D: the repairs of Phases B and C and the faster save are on this branch. They change `loadFields`, `choose`, `saveFields` and `mount.go`.
+- What an app loses if `IsReconnect` is never true after M5i (decision 16), and what the changelog tells it to use.
 - The browser suites of handcar and tinkerdown did not run with the new versions. handcar comes from a core that is many versions old.
 - Phase E: how core knows that a client can read an answer in two pieces. A page that was open during the update has the older client, which reads only one JSON value. The header `X-Lvt-Page` can be this sign.
 - Phase E: Firefox, Safari, proxies and older middleware accept the status 103.
@@ -722,7 +729,7 @@ The speed of the joined code. Medians of 3 rounds in turns in microseconds, with
 
 - [ ] All suites of core, client, lvt and docs pass, with the browser tests.
 - [ ] Each line "Not true today" about the two transports in `update-flow-details.md` names the later step that repairs it.
-- [ ] A fresh reader gets only the docs, and says correctly which fields stay after a break and after a restart of the server.
+- [ ] A fresh reader gets only the docs, and says correctly what stays after a break and after a restart of the server.
 
 ## Constraints
 
@@ -741,18 +748,18 @@ The speed of the joined code. Medians of 3 rounds in turns in microseconds, with
   - A page whose fields went away because the session opened more than 50 paths has it. So does a page from the cache of a proxy.
   - An action after a `Delete` that changes no stored field saves nothing. The next connection then has it. The same applies if the browser asked only for a file before the WebSocket.
 - `IsReconnect` does not tell a break from the first connection after a page load, as in v0.39.12. Without a WebSocket, `Mount` counts one page load two times.
-- Without a WebSocket, a field without a tag starts again at each action. The docs say it.
+- Without a WebSocket, a field without a tag starts again at each action. After M5i, this is true for each field. The docs say it.
 - With client 0.39.8, a named button in `<form method="dialog">` without a method closes the dialog, and the page behind it shows the error. The new client names the kind of the form, so core gives no error. Owner, 2026-12-26
-- After a restart of the server, a page without stored fields starts again.
+- After a restart of the server, a page without stored fields starts again. After M5i, this is true for each page.
 - Over HTTP, the result of an Async gets lost if the network stops. It also gets lost behind a middleware without `Unwrap`, if the write limit is too short. `http.TimeoutHandler` also ends the work. The next action shows the result, if the app stored it. In M5d, the user sees "No answer".
 - Without a WebSocket, an action with a file and a click can run at the same moment. If both change the same stored field, one change is lost. M5d and M5f keep this gap.
 - The client does not count a `<select>` with `lvt-on:change` as an automatic save. It counts only a save on `input`. M5f decides if its rule `k6` needs this.
 - Over HTTP, core does not limit the number of actions, as today. The app needs its own limit. Rule `m2` is only for a WebSocket.
-- After a break, fields without a tag start again, and a click during the break is lost. A file that no action read and a stream that an action started do not come back.
+- After a break, fields without a tag start again, until the rule of M5i (owner, 2026-12-27) is built. A click during the break is lost. A file that no action read and a stream that an action started do not come back.
 - An action or an Async that never ends keeps its page waiting, and the pong now hides this. The docs say that the app gives its own calls a time limit.
 - On a slow network, a page or a part of a file that needs more than 10 seconds stops the ping. The client then connects again. M5d decides the repair.
 - A form without a name that uses GET or a different address still gets success, and the browser does not go there. M5e decides the repair. `lvt-form:no-intercept` works today.
-- With two servers, an action with files can reach the server that does not have the page. It then does not see the fields without a tag. Without a broadcaster, the open tab also does not learn the new value. Without a WebSocket, a tab that changes the server gets a full page.
+- With two servers, an action with files can reach the server that does not have the page. It then does not see the fields without a tag, and after M5i only what `Mount` loads. Without a broadcaster, the open tab also does not learn the new value. Without a WebSocket, a tab that changes the server gets a full page.
 - A tab with client 0.39.8 sends no name and no number. Until its next reload, an upload beside its WebSocket and a fixed address work as before Phase D.
 - If the app is on a different origin than its page, the client does not send the two headers. An upload then works as today | because: a new header needs a permission (CORS) that the app did not give. The name in an address needs no permission.
 - If Chrome repeats a POST after the page connected again, the action runs again, because the numbers are on the old connection. The way to this needs a server that closes the connection in the middle of an action. `TestNoSecondRun` of Phase E decides if the page must keep the numbers.
