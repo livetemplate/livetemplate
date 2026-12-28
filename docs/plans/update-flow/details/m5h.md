@@ -16,7 +16,7 @@ Each statement has a mark. (ran): a test shows it. (ran, first version): the tri
 
 ## State
 
-The owner approved the corrected plan on 2026-12-27. Done: the traps measured on v0.39.12 and on the branch of M5b, and the trial of the first version. The first build of Phases A and C is on the branch `m5h`. An attack found 13 faults in it, and the repair with the decisions below runs now.
+The owner approved the corrected plan on 2026-12-27. Done: the traps measured on v0.39.12 and on the branch of M5b, and the trial of the first version. The first build of Phases A and C is on the branch `m5h`. Two attacks found 13 faults each, nearly all in special rules for a page without a WebSocket. One rule replaced them, and it is built. A third attack found 12 faults, five of them from one source: a result came to a page that had changed. The rule for this is in decision 9. Next: build it, with the other lines marked (open) in decisions 9, 12 and 13, and then a fourth attack.
 
 | Phase | What | Repos | Waits for | Status |
 |---|---|---|---|---|
@@ -60,35 +60,45 @@ M5h turns no line of the tool green. The number stays 52 of 52.
 **Slow data (Phase C)**
 
 9. `Async` works in `Mount`, for each cause: a page load, a socket, the JSON request, a link, a `Remount`, a tab sync and a signal of [M5i](m5i.md). The work starts when `Mount` ends without an error.
-   - A page load for a browser does not start the work, and the page shows "Loading". The `Mount` of the socket starts it. So the work runs one time (open)
-   - If the page has no socket, the `Mount` of the JSON request starts the work, and this request brings the result (ran). It does not hold the clicks. Later, decision 18 of [M5d](m5d.md) gives this answer in two pieces
-   - An action over HTTP runs first, as on a socket. Then the answer waits for the work, but not before a redirect
-     - because: in the first build the action waited, so clicks were late or lost (ran)
-   - `Mount` never waits. If it runs again, the last `Mount` decides: an older result never shows. Only the start of new work can wait, so that many `Remount` calls do not start work without end
-     - because: in the first build a `Remount` waited, and a user kept a right for up to a minute (ran)
-   - A `Mount` with an error ends the work of the `Mount` before it. If the session ended during the work, the page gets no data
-     - because: otherwise a person sees data after the right to it is gone (ran)
-   - An action that loads the same data as `Mount` does not end the work of `Mount`. The docs show the check in `apply`
+   - Without a connection, `Async` in `Mount` is a call in `Mount`. This is so for an action over HTTP, the first JSON request, a robot and a page without JavaScript. The work runs before the action, and an error of it is an error of `Mount` (ran)
+     - because: the same app with the slow call directly in `Mount` works like this today. So `Async` is never worse than no `Async`
+     - alternative: the action runs first, and its answer waits | because: behind a proxy with a time limit, the action ran and the user did not see it. An older answer also replaced a newer one (ran)
+   - A page load for a browser does not start the work, and the page shows "Loading". The `Mount` of the socket starts it, so the work runs one time (ran)
+   - On a connection, a result shows only if the state is the one from which the work started. If something else changed the state, core drops the results. It then runs `Mount` one more time with the work inside, as without `Async` (open)
+     - because: after a sign-out that empties the state, the report of the last user came back and was saved. A message that came while the list loaded went away (ran, third attack)
+     - The second time, clicks wait as without `Async`, so the data comes after at most two runs. A page also gets its data if changes come faster than the work ends
+     - A change is an action, a push, an upload, or a `Mount` that gives a different state. If a `Mount` leaves the state as it was, the running work goes on, and the newest work starts after it (ran)
+     - alternative: the docs show a check in `apply` | because: the check that the docs gave passed, and the data was still old (ran)
+     - alternative: clicks wait until the first result is there | because: one slow report then stops the whole page
+   - A refused topic, an `EndSession` or a `Mount` that asks for no work ends the running work. A different error of a `Mount` does not end it (open)
+     - because: after one short fault, the page otherwise never got its data (ran)
+   - `ctx` of the work has the values of the request, for example the tenant that a middleware puts there (open). Without them, a connection loaded no rows of the tenant (ran)
+   - After a break, the new connection does the work inside `Mount`, so the page keeps its data and "Loading" does not come back (ran)
+   - Several calls run at the same time. `.lvt.Pending` is true only for the first work of a page and after a link (ran)
+   - The work of `OnConnect` goes on like the work of an action (ran). An error or a panic of the work goes to `apply`, as in an action
    - This changes decision 15 of [M5b](m5b.md), where an `Async` in `Mount` works only for the JSON request
-   - Several calls run at the same time, and each result is its own update. `.lvt.Pending` ends with the last one (ran, first version). It is true only for the first work of a page and after a link. After a `Remount`, the old data stays until the new data comes
-   - An error or a panic of the work goes to `apply`, as in an action (ran, first version). The status is then 200, because the page is already out
    - alternative: a new function such as `assign_async` with its own type for "loading, ready, failed" | because: the developer then learns a second way for the same thing. A field that is empty until the result comes does this already
-10. Goes away, because no result can come before the page. The browser gets its page at once.
-11. Only a browser gets a page with "Loading". Each other client waits for all results, as it waits for a slow `Mount` today.
-    - A browser is a request with `Sec-Fetch-Dest: document`. Chrome sends it also when it fetches a page before the click (ran). Firefox and Safari are open
+10. Goes away. Without a connection, the work is a part of `Mount` and ends before the action. With one, the result comes as an update after the page.
+11. Only a browser gets a page with "Loading": `Sec-Fetch-Dest` is `document`, `iframe`, `frame`, `embed` or `object`. A link that the client fetches gets it too. Each other request waits for all results, as for a slow `Mount` today (ran).
     - Browsers send this header only over HTTPS and to the own computer (open: I know this from the web standard). Without it, the page waits, which is slow but correct
-    - The answer to a form without JavaScript also waits. A second load of the page would remove the errors of the form (open)
-    - The answer has `Vary: Sec-Fetch-Dest`, so that a cache does not mix the two pages
+    - A page load that comes from its own address (`Referer`) waits for the work. So does the answer to a form without JavaScript
+    - Only the page with "Loading" has `Vary: Sec-Fetch-Dest, Referer, X-Lvt-Page`, so that a cache does not mix the two pages
+    - A page with results has the mark `~full` after its page name. Its first connection then keeps the data (ran)
     - alternative: a list of the names of robots | because: such a list is never complete
-12. A page with "Loading" has `<noscript><meta http-equiv="refresh">` in its head. A browser without JavaScript then loads the page again with `lvt-wait=1`, and gets the full page (ran, first version). Core removes this parameter before the app reads the address.
+12. A page with "Loading" has `<noscript><meta http-equiv="refresh">` in its head. A browser without JavaScript then loads the page again with `lvt-wait=1`, and gets the full page (ran). Core removes this parameter before the app reads the address.
     - The cost: without JavaScript, the page loads two times (owner, 2026-12-27)
-    - The second load has an end also if a proxy removes `lvt-wait`. Without it, the page loaded about 50 times in a second (ran)
+    - If something removes `lvt-wait`, the `Referer` stops the loop (ran). A `<meta name="referrer">` in the same `noscript` makes sure that the browser sends it. There is no cookie
+    - A frame can forbid the refresh, so the page has a link in `noscript` too (ran)
+    - If the first JSON request fails while the page says "Loading", the client asks for the full page with `fetch`, with a growing pause. It shows this page only after a good answer (open)
+      - because: a fault of 4 seconds otherwise gave an error page and removed the typed text (ran)
     - alternative: send the rest of the HTML later in the same answer | because: without JavaScript, nothing can put it into its place
 13. `Mount` itself still runs to its end before the first byte. So a 404, a redirect and a cookie work as today.
+    - A page with "Loading" is already out when the result comes. So the app decides about these in `Mount` itself, and the docs say it
     - A redirect in the result of an `Async` uses the redirect of [M5c](m5c.md), decision 4
+    - Only the first connection of a page with "Loading" removes the flash cookie. A mark in the page name says so, as `~full` does (open). Each new connection removed the flash of a different tab, also in an app without `Async` (ran)
     - alternative: send the head of the page before `Mount` | because: the status 200 is then out, and a missing record or a sign-in cannot change it
     - So a slow query without `Async` holds the page, and it runs two times. The framework cannot repair this
-14. Goes away, because no work runs without a request or a socket that waits for it. A robot that asks for many slow pages costs what a slow `Mount` costs today (open).
+14. Goes away. A page with "Loading" starts no work. A robot that asks for many slow pages costs what a slow `Mount` costs today (ran).
 
 **A refused topic (Phase A)**
 
@@ -166,7 +176,7 @@ Each phase starts with an Audit, which reads the code again and changes this pla
 
 ### Phase C: `Async` in `Mount`
 
-- Audit: decide the two open ways of decision 9. Try work that never ends in the request of a robot, `http.TimeoutHandler`, and a robot that opens 1,000 slow pages.
+- Audit: try work that never ends in the request of a robot, `http.TimeoutHandler`, and a robot that opens 1,000 slow pages.
 - Implementation: decisions 9 and 11 to 13.
 - [ ] `/simplify` on the diff.
 - [ ] `TestAsyncInMount` (new): each cause of decision 9 that core has at this time. For a page load with its socket, the work runs one time.
@@ -174,6 +184,11 @@ Each phase starts with an Audit, which reads the code again and changes this pla
 - [ ] `TestSlowPage` (new) in Chrome: with work of 1 second, the page shows in 300 ms, and then the result. Without JavaScript, the page has the result.
 - [ ] A request without `Sec-Fetch-Dest` gets the full page.
 - [ ] A 404, a redirect and a cookie of `Mount` work with an `Async` in the same `Mount`.
+- [ ] `TestAsyncOldResult` (new): an action that empties the state, a lost right, and a pushed message during the work. No data of before comes to the page or into the store, and the message stays. The data comes after at most two runs, also with a click in each run.
+- [ ] A `Mount` that fails one time during the work, and a link that fails: the page still gets its data.
+- [ ] The work gets the values of the request on a page load, a socket and a link.
+- [ ] In Chrome, 4 seconds of errors after the page load: the page and the typed text stay, and the data comes.
+- [ ] In an app without `Async`, a second tab does not remove the flash of the first one. A click during a slow new WebSocket goes over HTTP.
 - [ ] With the WebSocket turned off, the first JSON request brings the result. "Loading" ends also after an error and a panic of the work.
 - Learn:
 
