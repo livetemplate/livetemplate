@@ -906,7 +906,17 @@ A custom element that draws itself from its attributes keeps its content. This i
 
 Put `lvt-ignore` on an element that draws itself only in `connectedCallback`, or later, such as a chart that waits for its data. The next update takes away what it drew.
 
-A table that a script sorted stays sorted while only values change. The order of the server comes back when the server adds, removes or moves a row. So a row that the user dragged also stays at its new place if your app refuses the move. To put it back, move it in a handler for `lvt:error`. A list in a row, for example the cards in the columns of a board, gets the order of the server at each update.
+A table that a script sorted stays sorted while only values change. The order of the server comes back when the server adds, removes or moves a row. A list in a row, for example the cards in the columns of a board, gets the order of the server at each update.
+
+### A Drag That Your App Refuses
+
+A script can move a row and then send an action, as a drag does. If your app refuses the action, the client puts the row back. You need no code for this.
+
+- A refusal is each answer with an error: an error of the action method, of `WithActionGuard` or of the rate limit. Over HTTP, a status of 4xx counts too.
+- A move belongs to the first action that goes out before the next click or key of the user. So send the action when the drag ends.
+- If the drag sends no action, its moves wait for the next one.
+- A save during the typing takes no move with it.
+- If a button moves a row and a different button saves later, the row stays at its new place.
 
 A row that a script takes out of the page and puts back shows the content of the server at the next update.
 

@@ -243,7 +243,12 @@ The trial patches are in the owner's cache folder `livetemplate-m4b`, outside th
       - Not in a list in a row, for example the cards in the columns of a board. There, each update brings the order of the server, as today
       - Not if the text between the rows is different from row to row, if a script took a row out, or after an update that the page refused
       - In a list without a key, a row that changes counts as a new one, because core knows it only by its content. The order of the server then comes back
-      - A row that the user dragged stays at its new place if the app refuses the action. An app that wants it back changes the order in the state, or its script moves the row back
+    - A refused move goes back. **Owner, 2026-12-28: "Back in To do".** `dom/script-moves.ts` keeps the moves of each act of the user. An act starts with a pointer press, a drag, or a key on another element. An action takes the moves of its act when it goes out. If its answer is an error, or an HTTP status of 4xx, the client undoes these moves. Tests: `script-moves.test.ts`, and `a refused drag` in `TestPageScripts`
+      - A move of a drag also waits for a later action, if the drag sent none. It is a drag if the pointer moved rows while it was down, or if the browser sent `dragstart`
+      - A save during the typing takes no move
+      - Nothing goes back in a list to which an update gave the order of the server in the meantime
+      - alternative: give the list the order of the server | because: this also undoes a sort that the page did before the drag
+      - alternative: each action takes all moves since the last update | because: a refused form then undoes a sort of a table
     - The client knows this from a `MutationObserver`. It also counts how often an update itself changed the children of an element. If the observer saw more changes, a script ran in the middle of the update, and the client does not trust the places in this element
     - alternative: check the place of each row in each update | because: this reads 10,000 rows for one change
     - Before the first update of a page, the client has noted no rows. Then the key says which element a row is, if each key is there one time. With keys that come twice, or without keys, the client writes all rows and compares them
@@ -538,6 +543,7 @@ The trial was slower than the client before Phase D in the operations of this ta
 - With an older core, the field in this example also does not show the change of a different person, before a submit or the command.
 - The connection fails before the answer to an automatic save, and a different person changes the field. The page then still shows the text of the user, and does not send it. The released client shows the text of the other person.
 - A refused tick or choice stays if the element has `lvt-on:change` and not `lvt-on:click`. The docs say it.
+- A button or the keyboard moves a row, then the user clicks or presses a key elsewhere, and then an action is refused. The row stays at its new place. The client cannot tell such a move from a sort of a table. The released client puts the row back.
 - In a list without a key, the app stores a different text for a new row, and the row does not come with the answer to its save. Or two such rows come at once. If a new empty row comes too, the next save has no id. Upper case and spaces at the ends do not count as different. The released client finds the row by its place.
 - After a click on a button with `lvt-on:click`, a new custom element with `autofocus` comes, for example `sl-input`. If it did not draw its own field yet, its `focus()` has an error, and the focus stays on the button.
 - If each row is two elements, such as `<dt>` and `<dd>`, elements without a key can still be made again. The trial lost 477 of 74,322, and today's client loses 5,260.
