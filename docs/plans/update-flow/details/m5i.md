@@ -16,7 +16,7 @@ Each statement has a mark. (ran): a test shows it. (ran, larger form): it ran wi
 
 ## State
 
-The owner approved the corrected plan on 2026-12-27. Done: two trials, one attack on each of them, and an audit of Phase B. The first attack refuted a record of each page in a store. The second one refuted `Mount` on the old page after a break. Next: build Phase B on the branch `m5i`.
+The owner approved the corrected plan on 2026-12-27. Done: two trials, one attack on each of them, and an audit of Phase B. Phase B is built on the branch `m5i` of core and client, without a push. The first attack refuted a record of each page in a store. The second one refuted `Mount` on the old page after a break. Next: review Phase B, and then Phase C.
 
 The suite of lvtpb passes on both trials (ran). In the suite of core, 3 tests fail on the second trial, and none of them shows a fault of this plan (ran). The tests with tags ran there on the old code, so they show nothing about Phase F.
 
@@ -24,7 +24,7 @@ The phases run in this sequence:
 
 | Phase | What | Repos | Waits for | Status |
 |---|---|---|---|---|
-| B | `Reads` and `Changed`, also between servers | core, client | nothing | ☐ |
+| B | `Reads` and `Changed`, also between servers | core, client | nothing | ✅ built, not merged |
 | C | The typed layer of lvtpb. A new app gets PocketBase when it needs a database | lvt | B | ☐ |
 | F | The tags and the session store go away | core, lvt, docs | C | ☐ |
 | A | A page after a break | core | F | ☐ |
@@ -216,17 +216,21 @@ Each phase starts with an Audit, which reads the code again and changes this pla
 ### Phase B: the signal
 - Audit: read the queue of `internal/session/registry.go`, and each caller of `Mount`. A `Mount` after a signal must know the user that the middleware put into the request, and today a push does not (`TestContextOfEachCause`). Decide what the user sees if the error of a `Mount` stays, for example after somebody deleted the record.
 - Implementation: decisions 1 and 8 to 11.
-- [ ] `/simplify` on the diff.
-- [ ] `TestMountIsThePage` (new, from the second trial): each line of the table for a refresh in [Contract](#contract), also for a link and a `Remount`.
-- [ ] `TestReads` (new): the second page of a list wakes, and the page of a different list does not. A row that moves wakes both lists.
-- [ ] `TestReadsOrder` (new): a change during `Mount`, during an action, and between the page load and the socket. No page stays old.
-- [ ] `TestReadsTwoServers` (new): two processes with one Redis. The page on the second server has the new row, and the message has no plain value.
-- [ ] `TestReadsAfterAnError` (new): two `Mount` calls fail, and then the page is right without a new write.
-- [ ] `TestReadsSlowMount` (new): a `Mount` of 300 ms and a write each 50 ms. A click that writes nothing does not wait for a refresh that did not start.
-- [ ] `TestReadsLoop` (new): two pages whose `Mount` writes stop after three signals in a row.
-- [ ] `TestReadsHidden` (new) in Chrome: a hidden tab runs `Mount` at most one time each 30 s, and is right when it shows.
-- [ ] `BenchmarkChanged` (new): the time does not grow from 1,000 to 100,000 filters.
+- [x] `/simplify` on the diff.
+- [x] `TestMountIsThePage` (new, from the second trial): each line of the table for a refresh in [Contract](#contract), also for a link and a `Remount`.
+- [x] `TestReads` (new): the second page of a list wakes, and the page of a different list does not. A row that moves wakes both lists.
+- [x] `TestReadsOrder` (new): a change during `Mount`, during an action, and between the page load and the socket. No page stays old.
+- [x] `TestReadsTwoServers` (new): two processes with one Redis. The page on the second server has the new row, and the message has no plain value.
+- [x] `TestReadsAfterAnError` (new): two `Mount` calls fail, and then the page is right without a new write.
+- [x] `TestReadsSlowMount` (new): a `Mount` of 300 ms and a write each 50 ms. A click that writes nothing does not wait for a refresh that did not start.
+- [x] `TestReadsLoop` (new): two pages whose `Mount` writes stop after three signals in a row.
+- [x] `TestReadsHidden` (new) in Chrome: a hidden tab runs `Mount` at most one time each 30 s, and is right when it shows.
+- [x] `BenchmarkChanged` (new): the time does not grow from 1,000 to 100,000 filters.
+- [x] `TestReadsRandom` (new): after random writes, errors, links, closes and hidden pages, each open page equals a new page. 200 seeds with `-race`, and three faults that it found.
 - Learn:
+  - A link or a connect can take a change that waits. If its work then fails, core must retry it (`TestReadsAfterAFailedWorkOfALink`).
+  - Redis confirms a channel again after each new connection, so core can wake the pages then. No new function was necessary.
+  - A click has the same number of allocations as before. It has 32 more bytes over a WebSocket, and 194 more over HTTP.
 
 ### Phase C: PocketBase
 - Audit: read what `lvt new --pocketbase` and the kits write into `main.go`, and try to add PocketBase to a finished app. Decide how a page of lvtpb gets a state of the app. Today each page has `lvtpb.State`, so the trial served its page beside lvtpb. Try the shared read with a list rule that uses the time.
@@ -300,9 +304,11 @@ A new attack tests the finished phase before it goes into a branch. This is the 
 - A list that `Mount` loads only if it is empty, or only for some users, stays as it was after a refresh (ran). The docs say: `Mount` sets each field that it owns at each run.
 - Code behind `IsNewConnect` in `Mount` runs at each signal (ran). `IsInitialMount` or `OnConnect` is the place for a counter of visits.
 - An app with PocketBase cannot have its data on several servers.
-- A message between servers that gets lost, for example while Redis connects again, leaves a page old until the next change.
+- A server that cannot publish a change logs an error. The pages of the other servers stay old until the next change.
 - A program without a LiveTemplate handler cannot send a signal.
-- A `Stream` in `Mount` starts again at each refresh.
+- A `Mount` that writes at each run stops after three refreshes. A page can then stay old, and core logs a warning.
+- A refresh keeps a running `Stream` with the same key, also if `Mount` now gives it a different source.
+- An upload over HTTP that writes does not have its change in the answer. The page gets it at the next load.
 
 ## Contract
 
