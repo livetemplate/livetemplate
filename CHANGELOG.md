@@ -100,6 +100,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **`livetemplate.Reads` and `livetemplate.Changed` keep open pages current.** A store calls `Reads` before a query and `Changed` after a commit. Each page that read this data then runs `Mount` again and gets the difference. An action that writes gets the new data in its answer. `docs/references/controller-pattern.md` has a new part, "Run Mount again when data changes".
+  - An app without these calls works as before.
+  - With `WithPubSubBroadcaster`, a change also reaches the other servers. The message has no value of a row, only its hash.
+  - A tab that the user does not see refreshes at most each 30 s. For this, the client says in each ping that the page is hidden. It needs the client of this release.
+  - The action name `__changed__` and the topic `lvt:changed` are reserved.
 - **`Async` works in `Mount` and in `OnConnect`.** The browser shows the page at once, and the slow data comes as an update. Before, core ignored the call and wrote a warning. `Mount` runs for the page load and for the connection, but the work runs one time. A robot, `curl` and a browser without JavaScript get the page with the result. It works after a link, a `Remount` and a tab sync too, and the last `Mount` decides. The work has the values of the request. A result shows only if the state is still the one from which the work started. Else core drops it, and runs `Mount` one more time with the work inside. `docs/references/api-reference.md` has a new part, "Async in Mount".
   - If your `Mount` or `OnConnect` already calls `Async`, this work now runs. Look for the warning "Async() calls in Mount" in your log.
   - `Mount` can run again after an action of the same page. So it must not put back a value from the address that an action changed. The new part has the code.
@@ -125,6 +130,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A `Remount` and a tab sync run `Mount` with the request of the connect.** A value that your middleware put into `ctx` was missing there. A page that the app closed runs no `Mount` any more.
 - **The errors of a form go only to the user who sent it.** After a form without JavaScript, the next WebSocket of the session group showed its errors. If your `Authenticator` puts several users into one group, a different user could see them for 10 seconds. The usual session group belongs to one browser, so it did not have this fault.
 - **An update from a different tab keeps the errors of a form.** A `Publish`, a `TriggerAction` or a tab sync removed them while the user still corrected the text. Now only the next action or link of this page removes them. The end of an upload removes only the errors of its own field. So an error stays beside a result that comes later with `TriggerAction`. For a message about work in the background, use a field of the state or `SetFlash`.
 - **The browser hears of an error in the template.** If the update answered no action, only the log had the error, and "Loading" could stay for ever. Now the page gets `lvt:error` with the code `render`, and "Loading" ends. It needs the client release that knows this message.

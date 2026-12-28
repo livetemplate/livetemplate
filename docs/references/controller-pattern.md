@@ -203,6 +203,53 @@ Any site can make a browser load a page, with a link or an image. So never sign 
 
 The older `ctx.Action() == ""` idiom still works (it returns true for GET, internal navigate POSTs, and WS connects/reconnects), but the new helpers disambiguate the four lifecycle paths and make intent obvious to readers.
 
+### Run Mount again when data changes
+
+An open page runs `Mount` again when the data that it shows changes. Your store tells core with two functions. It calls `Reads` before a query and `Changed` after a commit:
+
+```go
+func (s *Store) Tasks(ctx context.Context, list string) ([]Task, error) {
+    livetemplate.Reads(ctx, "tasks", "list", list)
+    return s.query(ctx, list)
+}
+
+func (s *Store) AddTask(ctx context.Context, list, title string) error {
+    if err := s.insert(ctx, list, title); err != nil {
+        return err
+    }
+    livetemplate.Changed(ctx, "tasks", map[string]string{"list": list})
+    return nil
+}
+```
+
+`Mount` passes its `ctx` to the store: `c.Store.Tasks(ctx, list)`. An action that writes passes its `ctx` too, and its answer then has the change. Each open page that read this list runs `Mount` again and gets the difference. A page of a different list does not.
+
+**What you name:**
+
+- The first argument is a set, for example a table. The pairs after it filter by equal values. For each other filter, leave the field out.
+- `Changed` takes each row as it was and as it is. A task that moves from one list to another has two rows, one for each list.
+- Without rows, or with more than 100, `Changed` concerns each page that reads the set.
+- A row without a filtered field concerns each page that filters by that field.
+- Call `Changed` after the commit. A change that `Mount` cannot read yet gets lost.
+- `Reads` counts only in `Mount` and in the work that `Mount` starts with `Async`. A read in an action does not make the page wait for changes.
+
+**What `Mount` must do:** set each field that it owns at each run. A field that `Mount` sets only when it is empty, such as a list, stays old. A refresh also writes over text in a field that `Mount` sets, except in the field that has the cursor. During a refresh, `ctx.Action()` is empty and `IsNewConnect` answers as at the connect. So count a visit behind `IsInitialMount` or in `OnConnect`.
+
+**When the refresh runs:**
+
+| Situation | What core does |
+| --- | --- |
+| Many changes come together | One refresh. The next one starts after three times the duration of the last `Mount`, and at least 100 ms later |
+| The user does not see the tab | At most one refresh each 30 s, and one when the tab shows. This needs a client of the same release |
+| `Mount` returns `ErrNotFound` or a refused topic | The browser loads the page again |
+| `Mount` returns a different error | The page keeps its data. Core tries again, at most 30 s apart |
+| The work of `Mount` still runs | The page gets its result, and then the new work runs |
+| `Mount` opens a `Stream` that runs with the same key | The running one stays |
+
+A `Mount` that writes can wake itself or a different page. After three such refreshes in a row, core drops the change and logs a warning.
+
+With several servers, `Changed` needs a broadcaster, see [PubSub](pubsub.md#changed-on-several-servers).
+
 ### OnConnect
 
 Called when a WebSocket connection is established:

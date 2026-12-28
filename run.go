@@ -586,7 +586,7 @@ func (p *livePage) afterRefresh(t *turn, res *outcome) {
 	case (t.signal || ofRefresh) && isGone(res.err):
 		closeByServer(p.conn, WSCloseSessionEnded, pageGone)
 	case ofRefresh && res.err != nil:
-		p.reads.failed(max(m.runs, p.reads.mark, 1))
+		p.reads.failed(max(m.runs, p.reads.mark))
 	case t.ofMount && res.err == nil && m.left == 0:
 		p.reads.fails = 0
 	}

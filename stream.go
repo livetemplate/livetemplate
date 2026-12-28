@@ -111,9 +111,9 @@ type runningStream struct {
 	done   chan struct{}
 }
 
-// startStreams starts each queued stream for connection, replacing a running
-// stream with the same key, or with keep leaves it as it is, and forgets streams that already ended, so
-// dynamic keys do not pile up. It runs on the connection event loop, the only
+// startStreams starts each queued stream for connection, and forgets streams that already
+// ended, so dynamic keys do not pile up. It replaces a running stream with the same key, or
+// with keep it leaves that one as it is. It runs on the connection event loop, the only
 // goroutine that touches connSt.streams; stopStreams cancels them all when
 // that loop exits.
 func startStreams(connSt *connState, connection *session.Connection, ops []streamStart, keep bool) {

@@ -233,6 +233,12 @@ Cross-instance, a `__close__` or `__remount__` message from the broadcaster is t
 
 If the dispatch queue of a busy page is full, the page still gets the last remount. `Remount` never blocks its caller.
 
+### `Changed` on several servers
+
+With `WithPubSubBroadcaster`, a [`Changed`](controller-pattern.md#run-mount-again-when-data-changes) on one server also reaches the pages of the other servers. The message has the set, the field names and a hash of each value. It goes over the topic `lvt:changed`. A hash of a short value is easy to guess, so keep Redis private.
+
+When Redis confirms this channel again after a new connection, each page that waits for changes runs `Mount`. A server that cannot publish logs an error. A program without a LiveTemplate handler cannot send a change.
+
 ### `handler.Close(topic, reason)`
 
 `Close` ends every connection subscribed to `topic`, locally and cross-instance. For a user topic (`livetemplate.UserTopic(id)`), it also ends every connection signed in as that user, so a page does not have to subscribe to be signed out. Each gets a close frame with code `livetemplate.WSCloseByServer` (4000) and `reason`. The server closes the socket itself 500ms later, so a client that ignores the frame cannot keep the session. A browser that still has not taken its earlier messages 5 seconds after that loses the connection without the frame. `Publish` and `Remount` on a user topic still reach only the pages that subscribed. Use it after a password change or a revoked session:

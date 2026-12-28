@@ -250,16 +250,13 @@ func (r *pageReads) mount(h *liveHandler, state any, ctx *Context, again bool) (
 	next, err := h.mount(state, ctx)
 	r.ended = time.Now()
 	r.took = r.ended.Sub(start)
-	switch {
-	case err != nil:
-		if r.mark != 0 {
-			r.failed(r.mark)
-		}
-	default:
+	if err == nil {
 		r.forget()
 		if len(ctx.pendingAsync) == 0 { // else the work can still fail
 			r.fails = 0
 		}
+	} else if r.mark != 0 {
+		r.failed(r.mark)
 	}
 	return next, err
 }

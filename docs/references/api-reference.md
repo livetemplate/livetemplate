@@ -523,13 +523,14 @@ In a request where the work is a part of `Mount`, several `Async` run at the sam
 `apply` is an error of `Mount`. So the status is 500, or 404 for `ErrNotFound` on a page load. The
 work gets the `context.Context` of the request.
 
-**No guard is necessary.** `Mount` runs again after a link, a `Remount` and a tab sync. Call
+**No guard is necessary.** `Mount` runs again after a link, a `Remount`, a tab sync and a
+[`Changed`](controller-pattern.md#run-mount-again-when-data-changes). Call
 `Async` each time that the page needs the data. On a connection, the last `Mount` decides:
 
 - After a break, the work is a part of `Mount`, as in a request without a connection. So
   "Loading" does not come over the data of the page.
 - After a link, the work of the page before ends, and `.lvt.Pending` is true until the new result.
-- After a `Remount` or a tab sync, the page keeps its old data until the new result comes.
+- After a `Remount`, a tab sync or a `Changed`, the page keeps its old data until the new result comes.
   `.lvt.Pending` stays false.
 - If `Mount` leaves the state as it was, the work goes on, and its result shows. The newest work
   starts after it. So the page also gets results if such `Remount`s come faster than the work ends.

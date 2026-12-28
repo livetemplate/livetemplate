@@ -206,6 +206,8 @@ func (c *TodoController) RefreshTodos(state TodoState, ctx *livetemplate.Context
 }
 ```
 
+For data that other users change, too, use [`Reads` and `Changed`](controller-pattern.md#run-mount-again-when-data-changes). The store then needs no `Publish`.
+
 **How it works:**
 - Each browser gets a unique session ID (via cookie: `livetemplate-id`)
 - All tabs in the same browser share this session ID (`groupID`); `ctx.SelfTopic()` resolves to the reserved-namespace topic `lvt:session:<groupID>` for that session
