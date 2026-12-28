@@ -111,7 +111,11 @@ func (m *mountWork) drop() {
 // state before the turn, and next is what Mount returned.
 func (p *livePage) inMount(t *turn, ctx *Context, shown, next any) (any, error) {
 	m := &p.page.mount
-	// A signal never runs slow work in the loop: the work that runs ends first.
+	// A signal never runs slow work in the loop: the work that runs ends first. But if it
+	// is too old, it goes away, and the new work starts.
+	if t.signal && m.stale {
+		m.drop()
+	}
 	if t.cause == causeLink || len(ctx.pendingAsync) == 0 || t.signal ||
 		!t.full && (m.left == 0 || !m.stale && reflect.DeepEqual(shown, next)) {
 		return next, nil

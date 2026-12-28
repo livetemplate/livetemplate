@@ -246,6 +246,12 @@ func (p *livePage) runMethod(t *turn, res *outcome) {
 	} else {
 		t.tr.result("r6", "The method returned no error.")
 		p.keep(next)
+	}
+	// The answer has the own change of an action. Not after a redirect, which loads a page.
+	if ctx != nil && ctx.shared.page.wrote.Load() && over == 0 && ctx.shared.redirected == 0 && ctx.shared.renew == nil {
+		p.refresh(t)
+	}
+	if err == nil {
 		if over != 0 { // a tab sync would close the other tabs before the answer
 			p.h.saveFields(t.ctx, p.connState, nil)
 		} else {
@@ -260,6 +266,30 @@ func (p *livePage) runMethod(t *turn, res *outcome) {
 	res.resets, res.redirected, res.renew = ctx.fieldResets().take(), ctx.shared.redirected, ctx.shared.renew
 	if err == nil { // after an error, nothing that the method asked for happens
 		p.takeWork(t, ctx, res)
+	}
+	ctx.shared.ended.Store(true)
+}
+
+// refresh runs Mount again in the turn of a method that changed what its page reads.
+// Over HTTP, the request does the work of Mount. If Mount fails, the page keeps its data.
+func (p *livePage) refresh(t *turn) {
+	again := &turn{cause: causeRemount, ctx: p.request.Context(), msg: message{Action: actionRemount, N: t.msg.N, Data: p.mountData}, signal: true}
+	before := p.state
+	ctx, next, err := p.call(again)
+	switch {
+	case err != nil:
+	case p.conn == nil:
+		next, err = ctx.finishWork(p.reads.workContext(ctx.Context, ctx.shared.page.depth), next)
+	default:
+		next, err = p.inMount(again, ctx, before, next)
+	}
+	p.startOver(before, again.end.take(true))
+	if err == nil {
+		p.keep(next)
+		if p.conn != nil {
+			p.page.mount.mounted(ctx.pendingAsyncOps(), t.msg.N, ctx.shared.page.depth, false)
+			startStreams(p.connState, p.conn, ctx.pendingStreamOps())
+		}
 	}
 	ctx.shared.ended.Store(true)
 }
@@ -337,7 +367,7 @@ func (p *livePage) context(t *turn) (*Context, *localSession) {
 	if does.reply {
 		c.uploads = p.uploads
 	}
-	if p.w != nil {
+	if p.w != nil && !t.signal { // as the Mount before an action, which has no response
 		c = p.h.withHTTP(c, p.w, p.request)
 		c.shared.canRenew = p.conn != nil && !does.mounts // Mount could redirect to its page forever
 	}
@@ -511,9 +541,7 @@ func (p *livePage) start(t *turn, res *outcome) {
 		p.page.working++
 		spawnAsyncWork(p.asyncContext(), p.conn, work, t.msg.N)
 	}
-	if t.rules().mounts || t.ofMount {
-		p.startMountWork()
-	}
+	p.startMountWork()
 	startStreams(p.connState, p.conn, res.streams)
 }
 

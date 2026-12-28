@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"net/http/httptest"
 	"slices"
 	"strconv"
@@ -516,6 +517,184 @@ func TestMountIsThePage(t *testing.T) {
 				"mine=user", "kept=user", "version=1")
 		})
 	}
+}
+
+// writesApp has actions that write what their own page reads.
+type writesApp struct {
+	tasksApp
+	inside, release chan struct{}
+}
+
+func (a *writesApp) Add(s tasksState, ctx *Context) (tasksState, error) {
+	a.db.add(ctx, s.List, ctx.GetString("name"))
+	return s, nil
+}
+
+func (a *writesApp) Fail(s tasksState, ctx *Context) (tasksState, error) {
+	a.db.add(ctx, s.List, ctx.GetString("name"))
+	return s, FieldError{Field: "name", Message: "the note failed"}
+}
+
+func (a *writesApp) Away(s tasksState, ctx *Context) (tasksState, error) {
+	a.db.add(ctx, s.List, ctx.GetString("name"))
+	return s, ctx.Redirect("/?list=work", http.StatusSeeOther)
+}
+
+// Slow keeps the loop busy, so that a form runs its action beside it.
+func (a *writesApp) Slow(s tasksState, _ *Context) (tasksState, error) {
+	a.inside <- struct{}{}
+	<-a.release
+	return s, nil
+}
+
+func (a *writesApp) Save(s tasksState, ctx *Context) (tasksState, error) {
+	for _, file := range ctx.GetCompletedUploads("doc") {
+		a.db.add(ctx, s.List, file.ClientName)
+	}
+	return s, nil
+}
+
+const writesPage = tasksPage + `<p>{{.lvt.Error "name"}}</p>`
+
+func newWrites(t *testing.T) (*writesApp, *httptest.Server, LiveHandler) {
+	t.Helper()
+	t.Chdir(t.TempDir()) // for .uploads
+	app := &writesApp{tasksApp: tasksApp{db: &tasksDB{set: t.Name()}}, inside: make(chan struct{}, 1), release: make(chan struct{})}
+	srv, _, h := setupTopicServerH(t, app, AsState(&tasksState{}), writesPage,
+		WithAuthenticator(headerGroupAuth{}), WithMessageRateLimit(0, 0), WithUpload("doc", UploadConfig{MaxFileSize: 100_000}))
+	return app, srv, h
+}
+
+// The answer to an action has what the action wrote, on each way.
+func TestReadsOwnWrite(t *testing.T) {
+	// reply sends an action and gives the first message after it.
+	reply := func(t *testing.T, w *tab, action string) string {
+		t.Helper()
+		w.send(t, action, map[string]any{"name": "milk"})
+		return asText(w.update(t))
+	}
+	open := func(t *testing.T, srv *httptest.Server) (*browserPage, *tab) {
+		t.Helper()
+		p := loadPageOf(t, srv, "/?list=home", "g1")
+		return p, p.connect(t, "/?list=home")
+	}
+
+	t.Run("socket", func(t *testing.T) {
+		app, srv, _ := newWrites(t)
+		_, w := open(t, srv)
+		before := app.mounts.Load()
+		if got := reply(t, w, "add"); !strings.Contains(got, "milk") {
+			t.Errorf("the answer is without the new row: %s", got)
+		}
+		time.Sleep(quiet)
+		if got := app.mounts.Load() - before; got != 1 {
+			t.Errorf("Mount ran %d times, want 1", got)
+		}
+	})
+	t.Run("socket, the action fails", func(t *testing.T) {
+		_, srv, _ := newWrites(t)
+		_, w := open(t, srv)
+		if got := reply(t, w, "fail"); !strings.Contains(got, "milk") || !strings.Contains(got, "the note failed") {
+			t.Errorf("the answer is without the new row or the error: %s", got)
+		}
+	})
+	t.Run("a redirect", func(t *testing.T) {
+		app, _, h := newWrites(t)
+		r := httptest.NewRequest("POST", "/?list=home", strings.NewReader(`{"action":"away","data":{"name":"milk"}}`))
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("Accept", "application/json")
+		h.ServeHTTP(httptest.NewRecorder(), r)
+		if got := app.mounts.Load(); got != 1 {
+			t.Errorf("Mount ran %d times, want only the one before the action", got)
+		}
+	})
+	t.Run("HTTP, JSON", func(t *testing.T) {
+		_, _, h := newWrites(t)
+		r := httptest.NewRequest("POST", "/?list=home", strings.NewReader(`{"action":"add","data":{"name":"milk"}}`))
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("Accept", "application/json")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if !strings.Contains(w.Body.String(), "milk") {
+			t.Errorf("the answer is without the new row: %d %s", w.Code, w.Body)
+		}
+	})
+	t.Run("a form without JavaScript", func(t *testing.T) {
+		_, _, h := newWrites(t)
+		r := httptest.NewRequest("POST", "/?list=home", strings.NewReader("lvt-action=fail&name=milk"))
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		r.Header.Set("Accept", "text/html")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if !strings.Contains(w.Body.String(), "<li data-key=\"milk\">") {
+			t.Errorf("the page is without the new row: %d %s", w.Code, w.Body)
+		}
+	})
+	t.Run("a form with a file, on the loop", func(t *testing.T) {
+		_, srv, _ := newWrites(t)
+		p, _ := open(t, srv)
+		if got := p.saveFile("save", 7); !strings.Contains(got.body, "a.txt") {
+			t.Errorf("the answer is without the new row: %d %s", got.status, got.body)
+		}
+	})
+	t.Run("a form with a file, beside the loop", func(t *testing.T) {
+		app, srv, _ := newWrites(t)
+		waitForLoop(t, 20*time.Millisecond)
+		p, w := open(t, srv)
+		w.send(t, "slow", nil)
+		receive(t, "the click", app.inside)
+		done := make(chan answered, 1)
+		go func() { done <- p.saveFile("save", 7) }()
+		wantStatus(t, "the form", receive(t, "the answer to the form", done), http.StatusNoContent)
+		app.release <- struct{}{}
+		w.until(t, "a.txt")
+	})
+}
+
+// slowWorkApp loads in the work of Mount, which waits after the first run.
+type slowWorkApp struct {
+	writesApp
+	works atomic.Int32
+	work  chan struct{}
+}
+
+func (a *slowWorkApp) Mount(s tasksState, ctx *Context) (tasksState, error) {
+	s.List = ctx.GetString("list")
+	list := s.List
+	s.Rows = a.db.list(ctx, list)
+	a.mounts.Add(1)
+	Async(ctx, func(context.Context) (int32, error) {
+		n := a.works.Add(1)
+		if n > 1 {
+			<-a.work
+		}
+		return n, nil
+	}, func(s tasksState, n int32, _ error) (tasksState, error) {
+		s.Note = "work " + strconv.Itoa(int(n))
+		return s, nil
+	})
+	return s, nil
+}
+
+func (a *slowWorkApp) Quick(s tasksState, _ *Context) (tasksState, error) {
+	s.List = "quick"
+	return s, nil
+}
+
+// Neither a write during slow work of Mount nor the next click waits for that work.
+func TestReadsOwnWriteBesideSlowWork(t *testing.T) {
+	app := &slowWorkApp{writesApp: writesApp{tasksApp: tasksApp{db: &tasksDB{set: t.Name()}}}, work: make(chan struct{})}
+	address, _ := serveTasks(t, app, AsState(&tasksState{}), tasksPage)
+	p := openTestPage(t, address+"?list=home")
+	p.waitFor("work 1")
+	app.db.add(context.Background(), "home", "first") // a refresh starts work 2, which waits
+	p.waitFor("first")
+	p.send("add", map[string]any{"name": "milk"})
+	p.send("quick", nil)
+	p.waitFor("milk", "quick")
+	close(app.work)
+	// Work 3 is older than the click "quick", so it goes away too, as after each action.
+	p.waitFor("work 4")
 }
 
 // The time of Changed does not grow with the number of filters of other values.

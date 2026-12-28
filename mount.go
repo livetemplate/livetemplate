@@ -908,6 +908,7 @@ func (q *pageRequest) open() bool {
 		connSt.pageName = ""
 	}
 	q.connSt, q.start = connSt, typedState
+	connSt.mountData = q.query // for a second Mount after the action, see refresh
 
 	// Create lifecycle context with query params
 	connectKind := ConnectKindAction
