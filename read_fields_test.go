@@ -98,6 +98,14 @@ func TestReadFields(t *testing.T) {
 			if got := read(w.Body.Bytes()); got != test.want {
 				t.Errorf("over HTTP: got %s, want %s in %s", got, test.want, w.Body)
 			}
+
+			// With an open socket, the loop of the page runs the action and the request brings the update.
+			p := loadPageOf(t, srv, "/", "g2")
+			p.connect(t, "/")
+			posted := p.sendFileTo(context.Background(), "/", strings.NewReader(test.message), "application/json", 7)
+			if got := read([]byte(posted.body)); got != test.want || posted.header.Get(placeHeader) == "" {
+				t.Errorf("posted: got %s, want %s with a place in %s", got, test.want, posted.body)
+			}
 		})
 	}
 }
