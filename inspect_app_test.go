@@ -3,6 +3,7 @@ package livetemplate
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -92,6 +93,9 @@ func TestOfferedActions(t *testing.T) {
 		`<textarea name="t"></textarea>`:                                                 {"change"},
 		`<div lvt-scroll-sentinel></div>`:                                                {"load_more"},
 		`<button type="button">x</button><p>add</p>`:                                     nil,
+		`<button type="button" name="close">x</button>`:                                  {"close"},
+		`<button type="reset" name="clear">x</button>`:                                   nil,
+		`<input type="file" lvt-upload="avatar">`:                                        {"change", "upload_avatar_complete"},
 	} {
 		var got []string
 		for name := range offeredActions(page, nil) {
@@ -101,6 +105,46 @@ func TestOfferedActions(t *testing.T) {
 		if !slices.Equal(got, want) {
 			t.Errorf("%s offers %v, want %v", page, got, want)
 		}
+	}
+}
+
+type otherCtrl struct{}
+
+func (otherCtrl) Save(s listedState, _ *Context) (listedState, error) { return s, nil }
+
+// TestInspectActionsThatRan: an action that the guard refuses did not run, and two
+// controllers of one template name count apart.
+func TestInspectActionsThatRan(t *testing.T) {
+	rec := inspect.NewRecorder(inspect.Info{}, nil)
+	serve := func(ctrl any, opts ...HandleOption) *httptest.Server {
+		h := Must(New("same", WithParseText(`<p>{{.N}}</p><button name="save">s</button>`), WithInspect(rec), WithAuthenticator(headerGroupAuth{}))).Handle(ctrl, AsState(&listedState{}), opts...)
+		srv := httptest.NewServer(h)
+		t.Cleanup(srv.Close)
+		return srv
+	}
+	refusing := serve(listedCtrl{}, WithActionGuard(func(*Context) error { return errors.New("no") }))
+	tb := openTab(t, refusing, "/", "g1")
+	tb.send(t, "save", nil)
+	tb.until(t, `"action":"save"`)
+	(&browserPage{srv: refusing, group: "g2"}).post(t, "/", "save", "x", "y")
+	tb = openTab(t, serve(otherCtrl{}), "/", "g3")
+	tb.send(t, "save", nil)
+	tb.until(t, `"action":"save"`)
+	runs := func() (refused, other int) {
+		for _, a := range appOf(t, rec).Actions {
+			switch {
+			case a.Name != "save":
+			case a.Controller == "livetemplate.otherCtrl":
+				other = a.Runs
+			default:
+				refused = a.Runs
+			}
+		}
+		return refused, other
+	}
+	eventually(t, "the run is not counted", func() bool { _, other := runs(); return other > 0 })
+	if refused, other := runs(); refused != 0 || other != 1 {
+		t.Errorf("%d runs of the refused action, %d of the other", refused, other)
 	}
 }
 

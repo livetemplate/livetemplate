@@ -74,19 +74,17 @@ func (rec *Recorder) Offers(browser string, names map[string]bool) {
 	rec.app.offered[browser] = names
 }
 
-// Ran counts an action that a browser sent to a template. If the Recorder does
+// Ran counts an action of a browser whose method ran. If the Recorder does
 // not know the page of the browser, it counts the run and says nothing about the
 // page.
-func (rec *Recorder) Ran(browser, template, name string) {
+func (rec *Recorder) Ran(browser string, h Handler, name string) {
 	rec.mu.Lock()
 	defer rec.mu.Unlock()
 	names, knows := rec.app.offered[browser]
-	for h, actions := range rec.app.actions {
-		if a := actions[name]; a != nil && h.Template == template {
-			a.Runs++
-			if knows && !names[name] {
-				a.NotOffered++
-			}
+	if a := rec.app.actions[h][name]; a != nil {
+		a.Runs++
+		if knows && !names[name] {
+			a.NotOffered++
 		}
 	}
 }

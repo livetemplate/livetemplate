@@ -303,6 +303,9 @@ func (p *livePage) call(t *turn) (ctx *Context, next any, err error) {
 		next, err = p.remount(ctx, t.msg.Data)
 	default:
 		next, err = p.h.dispatch(p.state, ctx, does.guard)
+		if does.guard { // an action of a client
+			t.tr.ran(p.h, ctx.Action(), err)
+		}
 	}
 	own.ended()
 	return ctx, next, err

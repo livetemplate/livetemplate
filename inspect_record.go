@@ -97,7 +97,8 @@ type updateTrace struct {
 	message   []byte // the message of the update, or nil after an error
 	noAnswer  string // why no browser answers, or empty
 	noMessage bool   // the update ended with an error
-	asked     string // the action of the message of the browser
+	handler   inspect.Handler
+	method    string // the action of a client whose method ran, or empty
 	html      string // the page after the update
 	// actionAttrs is that of the template.
 	actionAttrs *regexp.Regexp
@@ -127,7 +128,7 @@ func (tr *updateTrace) asks(msg message, raw []byte, size int) *updateTrace {
 	if tr == nil {
 		return nil
 	}
-	tr.r.Title, tr.asked = msg.Action, msg.Action
+	tr.r.Title = msg.Action
 	tr.data("click", inspect.ClickData{Action: msg.Action, Data: msg.Data})
 	tr.data("up", inspect.WireData{Transport: tr.transport, Bytes: size, Message: string(raw)})
 	return tr

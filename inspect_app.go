@@ -2,6 +2,7 @@ package livetemplate
 
 import (
 	"bytes"
+	"errors"
 	"net/http"
 	"reflect"
 	"regexp"
@@ -42,6 +43,7 @@ var (
 	formElemRegex   = regexp.MustCompile(`(?is)<form\b([^>]*)>`)
 	formActionRegex = regexp.MustCompile(`(?i)\slvt-form:action\s*=\s*["']([^"']*)`)
 	fieldElemRegex  = regexp.MustCompile(`(?i)<(?:textarea|select)\b`)
+	uploadRegex     = regexp.MustCompile(`(?i)\slvt-upload\s*=\s*["']([^"']+)`)
 )
 
 // offeredActions gives the actions that the client can send from this page without a script
@@ -55,6 +57,16 @@ func offeredActions(page string, actionAttrs *regexp.Regexp) map[string]bool {
 		if name != "" {
 			names[canonicalActionKey(name)] = true
 		}
+	}
+	// A button outside a form sends its name, also with type="button".
+	for _, m := range buttonElemRegex.FindAllStringSubmatch(page, -1) {
+		if attrs := parseHTMLAttributes(m[1]); !strings.EqualFold(attrs["type"], "reset") {
+			add(attrs["name"])
+		}
+	}
+	// The end of an upload runs this method.
+	for _, m := range uploadRegex.FindAllStringSubmatch(page, -1) {
+		add("upload_" + m[1] + "_complete")
 	}
 	for _, m := range formElemRegex.FindAllStringSubmatch(page, -1) {
 		attrs := parseHTMLAttributes(m[1])
@@ -89,10 +101,20 @@ func offeredActions(page string, actionAttrs *regexp.Regexp) map[string]bool {
 	return names
 }
 
-// app tells the recorder which action the browser sent, and what its page offers from now on.
+// ran keeps that the method of an action ran. It did not if there is none, or if the guard
+// refused.
+func (tr *updateTrace) ran(h *liveHandler, action string, err error) {
+	var refused *actionRefusedError
+	if tr == nil || err == errNoAction || errors.As(err, &refused) {
+		return
+	}
+	tr.handler, tr.method = inspectHandler(h.config.Template, h.config.Controller), canonicalActionKey(action)
+}
+
+// app tells the recorder which method ran, and what the page offers from now on.
 func (tr *updateTrace) app() {
-	if tr.asked != "" {
-		tr.rec.Ran(tr.browser, tr.r.Template, canonicalActionKey(tr.asked))
+	if tr.method != "" {
+		tr.rec.Ran(tr.browser, tr.handler, tr.method)
 	}
 	if tr.html != "" {
 		tr.rec.Offers(tr.browser, offeredActions(tr.html, tr.actionAttrs))
