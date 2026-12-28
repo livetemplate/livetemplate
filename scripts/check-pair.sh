@@ -39,12 +39,14 @@ echo "core    $(git -C "$core" describe --always --dirty --tags)  $core"
 echo "client  $(git describe --always --dirty --tags)  $client"
 echo "bundle  $(sha256sum "$LVT_CLIENT_BUNDLE" | cut -c1-16)"
 
+run "the client has the types of the messages" "$client" npx jest --verbose wire-types
+
 # The whole package, because each new test can use the client's renderer. The
 # latency test has a time limit, and does not use the client.
 run "core, with the client's renderer" "$core" go test -count=1 -v -skip TestRangeBuildLatency . ./internal/fuzz/invariants
 run "the client applies the messages to a page" "$client" npx jest --verbose wire-fixtures
 sed -n 's/^ *wire: /  /p' "$log"
-run "the other tests of the client" "$client" npx jest --verbose --testPathIgnorePatterns wire-fixtures node_modules
+run "the other tests of the client" "$client" npx jest --verbose --testPathIgnorePatterns wire-fixtures wire-types node_modules
 if [ "$chrome" != --no-chrome ]; then
   run "Chrome, with the local client" "$core/e2e/inspect" go test -count=1 -v -skip TestRunningCopy .
   echo OK
