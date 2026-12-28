@@ -804,19 +804,19 @@ The caret and the selection stay with their words when an update changes the tex
 
 While the user is in a date or a time field, `value`, `min`, `max` and `step` wait, because the browser removes a part of a date at such a change. They arrive when the user leaves the field.
 
-After the user sends a form with a button, the text field or select of this form that had the focus before gets it back. So the user of a chat can go on typing. This occurs one time, with the next update that changes the page. It is the same if a `<div>`, a custom element or a script sends the form.
+After the user sends a form, the text field or select in which he was last gets the focus back. So the user of a chat can go on typing. This occurs one time, with the next update that changes the page. It is the same if a `<div>`, a custom element or a script sends the form, also from outside of it.
 
 Many apps store something and answer with the same page, and the change comes a moment later. Examples are `lt.Async`, a push with `Publish`, and the live lists of lvtpb. The focus then waits for the next update that changes the page. This update can also come from a different person.
 
 The focus stays where the user put it in these cases:
 
-- The user clicked on something else before the update.
+- The user pressed or clicked something else after the form was sent.
 - The user pressed a key such as Tab, an arrow, Escape, Enter or the space bar.
-- The button that sends the form is outside of it.
+- The user is in a different field. If the form saves itself with `lvt-on:change`, a click on the next field leaves the user there.
 
 A letter that the user types before the update goes to the page, for example to a shortcut.
 
-If the change brings the next step of a form, the text field is gone. The new element with `autofocus` then gets the focus:
+If the change brings the next step of a form, the old text field is gone, locked or hidden. The new element with `autofocus` then gets the focus:
 
 ```html
 <form name="next">
@@ -824,6 +824,8 @@ If the change brings the next step of a form, the text field is gone. The new el
   <button>Next</button>
 </form>
 ```
+
+After a button with `lvt-on:click` that sends no form, a new element with `autofocus` also gets the focus. Otherwise the focus stays on the button.
 
 If an update removes or hides a list of suggestions that has the focus, the text field from which the user came gets it.
 
@@ -910,7 +912,11 @@ A row that a script takes out of the page and puts back shows the content of the
 
 ### Rows Without a Key
 
-Give the rows a `data-key` if they have fields. Without a key, the client finds a row again by its content and its place. If one blank line gets a text, the text of the user in the other lines stays. But if equal rows come or go, nobody can know which of them it was.
+Give the rows a `data-key` if they have fields. The key must come from the record, and not from the number of rows, such as `data-key="form-{{len .Items}}"`. With a new key, the element is a new one, and a click that the user does at this moment is lost.
+
+Without a key, the client finds a row again by its content and its place. If one blank line gets a text, the text of the user in the other lines stays. But if equal rows come or go, nobody can know which of them it was.
+
+A row that is saved while the user types often gets its id with the first save. The client then keeps the row, its text and the focus, if the new row shows the text that the page sent. Put the id in a hidden field with the name `id`, so that a row that comes or goes does not take the text of the user to a different record.
 
 ### Manual Preservation with `lvt-ignore`
 
