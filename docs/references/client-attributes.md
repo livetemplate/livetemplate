@@ -910,13 +910,18 @@ A table that a script sorted stays sorted while only values change. The order of
 
 ### A Drag That Your App Refuses
 
-A script can move a row and then send an action, as a drag does. If your app refuses the action, the client puts the row back. You need no code for this.
+A script can move a row and then send an action, as a drag does. If your app refuses the action, the list that the row left and the list that it came to get the order of the server. You need no code for this.
 
 - A refusal is each answer with an error: an error of the action method, of `WithActionGuard` or of the rate limit. Over HTTP, a status of 4xx counts too.
-- A move belongs to the first action that goes out before the next click or key of the user. So send the action when the drag ends.
-- If the drag sends no action, its moves wait for the next one.
-- A save during the typing takes no move with it.
-- If a button moves a row and a different button saves later, the row stays at its new place.
+- Your app has to store the new order when it accepts a drag. Without this, a later refusal shows the old order in these lists.
+- A row counts as dragged if the script moves an element that the user pressed, or one around it. For a key, this is the element with the focus.
+- The action takes these lists only if it goes out before the next click or key of the user. So send the action when the drag ends.
+- A drag without such an action stays, also when a later action is refused. The server's order still comes back when a row of the list comes, goes or moves.
+- While the pointer is down, an update does not move the row that the user drags.
+- A save during the typing takes no list with it.
+- A button that moves the row beside its own row does not count. Write "Move down" so that it moves its own row.
+
+Give the rows that the user can drag a `data-key`.
 
 A row that a script takes out of the page and puts back shows the content of the server at the next update.
 
