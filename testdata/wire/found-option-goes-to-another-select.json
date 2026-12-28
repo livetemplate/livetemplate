@@ -1,0 +1,53 @@
+{
+  "name": "found-option-goes-to-another-select",
+  "template": "{{range .L}}<select>{{$c := .C}}{{range .O}}<option data-key=\"{{.ID}}\" value=\"{{.ID}}\"{{if eq .ID $c}} selected{{end}}>{{.Text}}</option>{{end}}</select>{{end}}",
+  "steps": [
+    {
+      "state": {
+        "L": [
+          {
+            "C": "x",
+            "O": [
+              {
+                "ID": "x",
+                "Text": "text x"
+              }
+            ]
+          }
+        ]
+      },
+      "message": "{\"tree\":{\"0\":{\"d\":[{\"0\":{\"d\":[{\"0\":\"x\",\"1\":\"x\",\"2\":{\"s\":[\" selected\"]},\"3\":\"text x\"}],\"m\":{\"idKey\":\"0\"},\"s\":[\"\\u003coption data-key=\\\"\",\"\\\" value=\\\"\",\"\\\"\",\"\\u003e\",\"\\u003c/option\\u003e\"]},\"_k\":\"32ef541dd6fd\"}],\"m\":{\"idKey\":\"_k\"},\"s\":[\"\\u003cselect\\u003e\",\"\\u003c/select\\u003e\"]},\"s\":[\"\",\"\"]},\"meta\":{\"success\":true,\"errors\":{},\"capabilities\":[\"progressive_enhancement\"]},\"wire\":4}",
+      "html": "<select><option data-key=\"x\" value=\"x\" selected>text x</option></select>"
+    },
+    {
+      "state": {
+        "L": [
+          {
+            "C": "y",
+            "O": [
+              {
+                "ID": "y",
+                "Text": "text y"
+              }
+            ]
+          },
+          {
+            "C": "x",
+            "O": [
+              {
+                "ID": "a",
+                "Text": "text a"
+              },
+              {
+                "ID": "x",
+                "Text": "text x"
+              }
+            ]
+          }
+        ]
+      },
+      "message": "{\"tree\":{\"0\":[[\"r\",\"32ef541dd6fd\"],[\"p\",[{\"0\":{\"d\":[{\"0\":\"y\",\"1\":\"y\",\"2\":{\"s\":0},\"3\":\"text y\"}],\"m\":{\"idKey\":\"0\"},\"s\":1},\"_k\":\"0666654fef8a\"},{\"0\":{\"d\":[{\"0\":\"a\",\"1\":\"a\",\"2\":\"\",\"3\":\"text a\"},{\"0\":\"x\",\"1\":\"x\",\"2\":{\"s\":0},\"3\":\"text x\"}],\"m\":{\"idKey\":\"0\"},\"s\":1},\"_k\":\"6a6dd2bc6796\"}]]],\"S\":[[\" selected\"],[\"\\u003coption data-key=\\\"\",\"\\\" value=\\\"\",\"\\\"\",\"\\u003e\",\"\\u003c/option\\u003e\"]]},\"meta\":{\"success\":true,\"errors\":{},\"action\":\"next\"}}",
+      "html": "<select><option data-key=\"y\" value=\"y\" selected>text y</option></select><select><option data-key=\"a\" value=\"a\">text a</option><option data-key=\"x\" value=\"x\" selected>text x</option></select>"
+    }
+  ]
+}

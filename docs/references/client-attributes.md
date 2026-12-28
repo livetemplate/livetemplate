@@ -715,7 +715,7 @@ Triggers a `load_more` action when the element scrolls into view, enabling infin
 
 The action name `load_more` is hardcoded and not configurable. It maps to a `LoadMore()` handler on the server via livetemplate's standard snake_case-to-PascalCase action routing. The handler increments a page counter and returns more items. Conditionally render the sentinel with `{{if .HasMore}}` so it disappears when all items are loaded. The observer automatically cascades — if the sentinel is still visible after new items load, it fires again.
 
-The `data-key="sentinel"` ensures stable identity across re-renders so morphdom patches correctly when surrounding content changes. One sentinel per page is the expected use case — the action name is not configurable.
+The `data-key="sentinel"` ensures stable identity across re-renders so it stays the same element when the content around it changes. One sentinel per page is the expected use case — the action name is not configurable.
 
 ---
 
@@ -748,70 +748,120 @@ For modals whose visibility is controlled by server state (e.g., confirmation di
 
 ## Automatic Client-Side State Preservation
 
-The client automatically preserves certain client-side state across server-pushed DOM updates. These behaviors require no attributes — they are built into the morphdom diffing pass.
+An update keeps what the user typed, ticked, chose or opened. This needs no attribute.
 
-### Checkbox and Radio Buttons
+### Text, Checkboxes, Radio Groups and Selects
 
-A checkbox or radio that the user changed keeps the user's choice across DOM updates, because the server does not know the choice yet.
-
-One that the user did not change follows the server. When the server renders it ticked and did not before, for example because another tab saved, it becomes ticked on the open page. A radio group counts as one choice: once the user picks a radio, the whole group keeps that pick.
+A field keeps the change of the user until the server has it. Until then, a push of a different person does not replace it, also after the user left the field.
 
 ```html
-<!-- User checks this box; a server-pushed update won't uncheck it -->
-<label><input type="checkbox" name="select" value="item-1"> Item 1</label>
+<!-- A push does not change the text that the user types here -->
+<input type="text" name="title" value="{{.Title}}">
 ```
 
-**Exception — `lvt-on:click` controls are server-authoritative.** A checkbox or radio with an `lvt-on:click` handler routes its own toggle to the server, which echoes back the authoritative `checked` state in its re-render. There is no pending local-only selection to protect, so the server's rendered value wins automatically. This is what makes a server-driven toggle (e.g. a todo checkbox) reflect correctly.
+A field shows the new value of the server in these cases:
+
+- The user did not change the field.
+- The server accepted an action with this text, and later changes the value.
+- The user started an action after the change, and its answer changes the value. Examples are a submit whose text the app cleans, and a button that loads a template. For an automatic save (`Change()` or `lvt-on:input`), the field shows the new value when the user leaves it.
+- The app calls [`ctx.ResetField`](controller-pattern.md#clearing-what-the-user-typed).
+
+An automatic save is not enough for the second case while the user is in the field. `Change()` can check a text and not store it, or keep it only in the state. So the client compares three values:
+
+- The server sends the value from before the edit again, for example because the app loaded the record again. Nobody wrote something new, so the text of the user stays. But if the page had a different value after the user left the field, for example the saved text itself, the value shows. So an undo works.
+- The server sends the text of the user. Nothing changes.
+- The server sends a different value. If `Change()` read the field, the user sees it at the first update after they left the field.
+
+A second button of a form, such as "Add tag", also sends the other fields. If its action does not read a field, the text in this field counts as not saved.
+
+The other attributes of the field, such as `class`, change at once. Two rules apply to a text field or a select while the user is in it:
+
+- `disabled`, `readonly`, `hidden` and `inert` wait for the first update after the user left it. So a click on Save still sends the text.
+- The client writes only the attributes that the server changed. The height that a script gave to a `<textarea>`, or a password that the user made readable, stays. After the user left the field, the next update removes such a change.
+
+The user can take a change back before `Change()` starts. This is no edit, so a new value of the server shows at once, and `Change()` does not get the older value.
+
+If the server changes a text field while the user is in it, the caret stays with its words, and marked words stay marked. A browser gives no caret for `type="number"` and `type="email"`. While the user is in such a field, it shows only a new value that answers an action of the user. Any other new value shows when the user leaves the field.
+
+If the server refuses an action, the text of the user stays, so the user can correct it. This is also so if `Change()` stores the text, returns an error, and the page then brings an older text of the user. If the server did not change the value, the text stays too. An app that wants its own value back uses `ctx.ResetField`.
+
+A radio group counts as one choice, and so does a `<select>`. If the option that the user chose goes away, the field shows the choice of the server.
+
+If the connection fails before the answer to a save of `Change()`, the client sends the field again one time after the next update. It does not do so if a different person changed the field in the meantime. The field then still shows the text of the user, which is not sent. After a new connection, a text that the server did not accept stays in the field. A text that the server accepted also stays, if the server lost its state and again has the value from before the change.
+
+**A checkbox or a radio button with `lvt-on:click` shows the state of the server after each answer.** If the server refuses the click or does not store it, the tick goes back:
 
 ```html
-<!-- Server owns the checked state; clicking routes the toggle to the server -->
+<!-- The answer of the server decides about the tick -->
 <input type="checkbox" {{if .Done}}checked{{end}} lvt-on:click="Toggle" data-id="{{.ID}}">
 ```
 
-If instead you want the user's selection to win for a checkbox that *also* sends a click to the server (e.g. a click handler that only logs a side effect), use `lvt-on:change` — only `lvt-on:click` opts into server authority.
+If the template never writes `checked`, the tick stays, except after an action that the server refused.
 
-**Radio group caveat:** Browser mutual exclusion fires synchronously during the morphdom pass. If you need to force-reset a radio group from the server, make the server send the authoritative state (via `lvt-on:click`) on *all* radios in the group, not just the one being checked.
+With `lvt-on:change`, a refused tick stays. Use it if the click only tells something to the server.
 
-### Dialog Open State
+### The Field with the Focus
 
-A `<dialog>` that the user opened stays open when an update arrives, and the update changes its content. An update does not close it. The user, a script or a successful form in it closes it.
+The caret and the selection stay with their words when an update changes the text. The scroll position stays too. An open list of suggestions (`<datalist>`), an open `<select>` and an open date picker stay open when the rest of the page changes.
 
-```html
-<!-- Dialog stays open across server refreshes -->
-<dialog id="settings">
-  <form method="POST" name="SaveSettings">
-    <input name="theme">
-    <button type="submit">Save</button>
-  </form>
-</dialog>
-```
+While the user is in a date or a time field, `value`, `min`, `max` and `step` wait, because the browser removes a part of a date at such a change. They arrive when the user leaves the field.
 
-### Datalist Dropdown
+After the user sends a form, the text field or select in which he was last gets the focus back. So the user of a chat can go on typing. This occurs one time, with the next update that changes the page. It is the same if a `<div>`, a custom element or a script sends the form, also from outside of it.
 
-Native `<datalist>` dropdowns are fragile — ANY DOM mutation on the page (not just to the datalist itself) dismisses the popup, and unlike checkbox state, dropdown-open has no DOM representation. The client defers the entire morphdom pass while `document.activeElement` is an `<input>` connected to a `<datalist>` via the `list` attribute.
+Many apps store something and answer with the same page, and the change comes a moment later. Examples are `lt.Async`, a push with `Publish`, and the live lists of lvtpb. The focus then waits for the next update that changes the page. This update can also come from a different person.
 
-```html
-<input type="text" list="suggestions" name="query">
-<datalist id="suggestions">
-  <option value="alpha">
-  <option value="beta">
-</datalist>
-```
+The focus stays where the user put it in these cases:
 
-After the input loses focus, the next update applies all pending changes (not just to the datalist, but to the entire page).
+- The user pressed or clicked something else after the form was sent.
+- The user pressed a key such as Tab, an arrow, Escape, Enter or the space bar.
+- The user is in a different field. If the form saves itself with `lvt-on:change`, a click on the next field leaves the user there.
 
-### Focused Input Elements
+A letter that the user types before the update goes to the page, for example to a shortcut.
 
-Any form element that currently has focus is skipped during morphdom updates, preserving in-progress user input. Once the element loses focus, the next server update reconciles its value with the current server state.
+If the change brings the next step of a form, the old text field is gone, locked or hidden. The new element with `autofocus` then gets the focus:
 
 ```html
-<!-- User typing here won't be interrupted by server updates -->
-<input type="text" name="search" value="{{.Query}}">
+<form name="next">
+  {{if eq .Step 1}}<input name="email">{{else}}<input name="code" autofocus>{{end}}
+  <button>Next</button>
+</form>
 ```
+
+After a button with `lvt-on:click` that sends no form, a new element with `autofocus` also gets the focus. Otherwise the focus stays on the button.
+
+If an update removes or hides a list of suggestions that has the focus, the text field from which the user came gets it.
+
+If the server or the client locks or hides the element with the focus for some time, the element gets the focus back when it opens. This applies to `disabled`, `hidden`, a locked `<fieldset>` and `lvt-form:disable-with`. If the user went to a different element, the focus stays there.
+
+A field in a locked `<fieldset>` takes no letters. If the user must be able to type while the form is sent, do not put the field in a `<fieldset>`.
+
+### Open Details, Dialogs and Popovers
+
+A `<details>`, a `<dialog>` or a popover that the user opened or closed stays so, and an update changes its content. If the server changes the attribute `open`, the server wins. A successful form in a dialog also closes it.
+
+A `<details>` without `open` in the template also closes after a choice in it. A choice is a button, a link or a radio button that starts an action, also through a script. The menu closes with the next update that changes the page, in the same way as the focus goes back.
+
+The menu stays open in these cases:
+
+- The answer to the action has an error.
+- The user did something else since the choice, for example a click on a different element.
+- The user is in a text field or a select in the menu, for example in a form that adds one entry after another.
+- The action is an automatic save, or its button is in the `<summary>`.
+
+If the menu must always stay open, add `lvt-ignore-attrs`.
+
+```html
+<!-- Stays open when the count changes -->
+<details>
+  <summary>{{.Count}} files</summary>
+</details>
+```
+
+If the user closes a dialog that the server opened, the server still renders `open`. A second click on the button of the app then changes nothing. Call `ctx.ResetField` with the `id` of the dialog in the action that opens it. The same call closes a popover, which has no attribute for its state.
 
 ### Client-Applied Classes and Attributes (`lvt-el:`)
 
-Classes and attributes applied by the five state-mutating [`lvt-el:` actions](#reactive-attributes) — `addClass`, `removeClass`, `toggleClass`, `setAttr`, `toggleAttr` — are **client-owned**. The client records what it applied and re-applies that record onto the incoming element before morphdom compares them, so a server re-render does not wipe it.
+Classes and attributes applied by the five state-mutating [`lvt-el:` actions](#reactive-attributes) — `addClass`, `removeClass`, `toggleClass`, `setAttr`, `toggleAttr` — are **client-owned**. The client records what it applied, and an update does not remove it.
 
 ```html
 <!-- Stays open across an unrelated server re-render -->
@@ -820,9 +870,10 @@ Classes and attributes applied by the five state-mutating [`lvt-el:` actions](#r
 
 The rules:
 
-- **The client overlay wins on conflict.** A `removeClass` of a class the server still emits also survives — which is what makes click-away dismissal work.
-- **The server re-owns on agreement.** Once the server's own output matches what the client applied, the record self-cleans. Toggling back likewise retires the entry.
-- **It is not gated on the directive still being present.** This is persistent state, not a one-shot latch — a `data-lvt-target`-ed binding lands on an element carrying no `lvt-el:*` attribute at all, and its state is still preserved.
+- **The change of the client stays while the server renders the same value as before.** A class that `removeClass` took away also stays away, and this makes click-away dismissal work.
+- **If the server changes an attribute that `setAttr` or `toggleAttr` set, the server wins.** A class from `addClass`, `removeClass` or `toggleClass` stays when the server changes other classes of the element.
+- **`toggleAttr` with `open` follows the rule for [open elements](#open-details-dialogs-and-popovers).**
+- **The element does not need the attribute itself.** With `data-lvt-target`, the change lands on an element without an `lvt-el:*` attribute, and it stays too.
 - **Element identity is required.** The `replaceWith` / `replaceChildren` paths destroy the node, so client-owned state legitimately dies with it.
 
 You do **not** need `lvt-ignore-attrs` here — see the note under [Manual Preservation](#manual-preservation-with-lvt-ignore) for why it never worked for this case.
@@ -831,22 +882,68 @@ You do **not** need `lvt-ignore-attrs` here — see the note under [Manual Prese
 
 ### When the server's value wins
 
-| Preserved State | The server's value wins |
+| What the user or the client changed | The server's value wins |
 |-----------|-------------|
-| Checkbox `checked` that the user changed | When the server renders another `checked` than last time, or when the input has an `lvt-on:click` handler |
-| Radio group in which the user made a choice | The same, but another `checked` counts only with `lvt-on:change` on the radio or around it |
-| Dialog `open` | Never while the dialog is open |
-| Datalist dropdown | At the next update after the input loses focus |
-| Focused input elements | When the element has no focus and the server renders another value than last time |
-| Client-applied `lvt-el:` classes/attrs | When the server's output agrees with what the client applied |
+| Text, tick or choice | When the server changes the value after it accepted the change, or in the answer to a later action of the user |
+| Checkbox or radio button with `lvt-on:click` | At each answer to its click |
+| Open state of `<details>`, dialogs and popovers | When the server changes `open` |
+| Attributes from `setAttr` and `toggleAttr` | When the server changes the attribute |
+| Classes from `addClass`, `removeClass` and `toggleClass` | When the server renders the same change |
+| Any field or open state | When the app calls `ctx.ResetField` with its `name` or `id` |
+
+### What a Script of the Page Changed
+
+An update takes back what a script changed on the page. For example, a button that a script set to "Adding..." shows its old text again. A script that formats a price after each update always gets the text of the server.
+
+A row can stay as the script left it. This is so if all of these are true:
+
+- The list is directly in the template of the page, and not in an `{{if}}` or in another list.
+- The rows have a `data-key`, and no `id` with a different value before it.
+- No list is in a row, and no text is between the rows.
+- The update changes only rows of lists, and not this row.
+
+So a row that the browser translated stays when a new row comes. Do not build on it: the next update of something else brings the text of the server back. To keep a change, use one of the attributes of the next section.
+
+A custom element that draws itself from its attributes keeps its content. This is an element with `observedAttributes` and an `attributeChangedCallback` that writes its text, its children or its own attributes. An update runs the element on the new HTML first, and then compares the page with the result. So a new object of the class can be made at an update, and its constructor must not send a request or add a listener to `window`. Do this in `connectedCallback`.
+
+An element that counts or reads the rows of a list beside it can show old content after an update. Draw such a count with the template.
+
+Put `lvt-ignore` on an element that draws itself only in `connectedCallback`, or later, such as a chart that waits for its data. The next update takes away what it drew.
+
+A table that a script sorted stays sorted while only values change. The order of the server comes back when the server adds, removes or moves a row. A list in a row, for example the cards in the columns of a board, gets the order of the server at each update.
+
+### A Drag That Your App Refuses
+
+A script can move a row and then send an action, as a drag does. If your app refuses the action, the list that the row left and the list that it came to get the order of the server. You need no code for this.
+
+- A refusal is each answer with an error: an error of the action method, of `WithActionGuard` or of the rate limit. Over HTTP, a status of 4xx counts too.
+- Your app has to store the new order when it accepts a drag. Without this, a later refusal shows the old order in these lists.
+- A row counts as dragged if the script moves an element that the user pressed, or one around it. For a key, this is the element with the focus.
+- The action takes these lists only if it goes out before the next click or key of the user. So send the action when the drag ends.
+- A drag without such an action stays, also when a later action is refused. The server's order still comes back when a row of the list comes, goes or moves.
+- While the pointer is down, an update does not move the row that the user drags.
+- A save during the typing takes no list with it.
+- A button that moves the row beside its own row does not count. Write "Move down" so that it moves its own row.
+
+Give the rows that the user can drag a `data-key`.
+
+A row that a script takes out of the page and puts back shows the content of the server at the next update.
+
+### Rows Without a Key
+
+Give the rows a `data-key` if they have fields. The key must come from the record, and not from the number of rows, such as `data-key="form-{{len .Items}}"`. With a new key, the element is a new one, and a click that the user does at this moment is lost.
+
+Without a key, the client finds a row again by its content and its place. If one blank line gets a text, the text of the user in the other lines stays. But if equal rows come or go, nobody can know which of them it was.
+
+A row that is saved while the user types often gets its id with the first save. The client then keeps the row, its text and the focus, if the new row shows the text that the page sent. Put the id in a hidden field with the name `id`, so that a row that comes or goes does not take the text of the user to a different record.
 
 ### Manual Preservation with `lvt-ignore`
 
 For cases where automatic preservation doesn't cover your needs, two attributes provide explicit control:
 
-- **`lvt-ignore`** — Skips the element and its entire subtree during morphdom diff. Use this for third-party widgets (maps, rich-text editors) whose DOM is managed by external JavaScript. Checked on the live DOM element, so it can be set from templates or client JS. Equivalent to Phoenix LiveView's `phx-update="ignore"`.
+- **`lvt-ignore`** — An update skips the element and everything in it. Use this for third-party widgets (maps, rich-text editors) whose DOM is managed by external JavaScript. Checked on the live DOM element, so it can be set from templates or client JS. Equivalent to Phoenix LiveView's `phx-update="ignore"`.
 
-- **`lvt-ignore-attrs`** — Skips attribute diffing but still diffs children. Use this when client-set attributes (e.g., `open` on `<details>`) need to survive server updates while child content remains server-managed.
+- **`lvt-ignore-attrs`** — Skips attribute diffing but still diffs children. Use this when a script of the page sets attributes that an update must not remove, and the content still comes from the server.
 
   > **Not the tool for `lvt-el:` state.** `lvt-ignore-attrs` only copies attributes the incoming element *lacks*, and any element using `toggleClass` already carries a server-emitted base `class` — so `class` was always skipped and the client's token was lost anyway. Classes and attributes applied by `lvt-el:` are preserved automatically; see [Client-Applied Classes and Attributes](#client-applied-classes-and-attributes-lvt-el).
 
@@ -1073,14 +1170,14 @@ Directives use CSS custom properties for configuration: `--lvt-scroll-behavior`,
 
 | Attribute | Description | Example |
 |-----------|-------------|---------|
-| `lvt-ignore` | Skip this element and its entire subtree during morphdom diff. Checked on the live DOM (`fromEl`), usable from both templates and client JS. Equivalent to Phoenix LiveView's `phx-update="ignore"` | `<div lvt-ignore class="map-widget">` |
-| `lvt-ignore-attrs` | Skip attribute diffing but still diff children. Preserves client-set attributes (e.g. `open` on `<details>`) while keeping child content server-managed. Not needed for `lvt-el:`-applied classes/attrs, which are preserved automatically | `<details lvt-ignore-attrs>` |
+| `lvt-ignore` | An update skips the element and everything in it. Checked on the live DOM (`fromEl`), usable from both templates and client JS. Equivalent to Phoenix LiveView's `phx-update="ignore"` | `<div lvt-ignore class="map-widget">` |
+| `lvt-ignore-attrs` | Skip attribute diffing but still diff children. Keeps attributes that a script of the page set, and the content still comes from the server. Not needed for `lvt-el:`-applied classes/attrs, which are preserved automatically | `<div lvt-ignore-attrs>` |
 
 ### Identity Attributes
 
 | Attribute | Description | Example |
 |-----------|-------------|---------|
-| `data-key` | Stable element identity for the diff engine and morphdom matching. In `{{range}}` templates, controls which items are updated in-place vs. removed/inserted. On singleton elements, helps morphdom match nodes across updates. Hardcoded keys are valid for singletons; use template expressions (`{{.ID}}`) in lists | `<dialog data-key="settings-dialog">` |
+| `data-key` | Stable identity of an element, for core and the client. In `{{range}}` templates, controls which items are updated in-place vs. removed/inserted. On a single element, it helps the client find the same element after an update. Hardcoded keys are valid for singletons; use template expressions (`{{.ID}}`) in lists | `<dialog data-key="settings-dialog">` |
 
 ### Infinite Scroll
 

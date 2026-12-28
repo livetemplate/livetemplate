@@ -196,7 +196,7 @@ The client gives each action over the WebSocket a number, `"n"`:
 { "action": "save", "data": { "title": "Milk" }, "n": 7 }
 ```
 
-The server repeats the number as `"answers"` in the reply, and in each later result. A later result is the result of `Async`, or an update that the action itself triggers in its own tab with `Session.TriggerAction` while it runs. So the client knows which action an update belongs to, also when it sent several:
+The server repeats the number as `"answers"` in the reply, and in each later result. A later result is the result of `Async`, an event of a `Stream` that the action started, or an update that the action itself triggers in its own tab with `Session.TriggerAction` while it runs. So the client knows which action an update belongs to, also when it sent several:
 
 ```json
 { "tree": { "0": "Milk" }, "meta": { "success": true, "errors": {}, "action": "save" }, "answers": 7 }
@@ -205,7 +205,7 @@ The server repeats the number as `"answers"` in the reply, and in each later res
 
 The first tree and the full page have no number. Every other update is a push, and has none too. Most pushes come from another tab or another user. These come from an action of this tab, and are pushes too:
 
-- An event of `Stream`.
+- An event of a `Stream` that `Mount` or a link started.
 - An update from an action that a triggered action triggers.
 - An update from a goroutine that keeps the session of an action, and calls `TriggerAction` after the action returned.
 
@@ -214,6 +214,15 @@ An app can tell the client that a field must show the value of the server again,
 ```json
 { "tree": {}, "meta": { "success": true, "errors": {}, "action": "clear" }, "answers": 7, "reset": ["note"] }
 ```
+
+The client can ask which fields the app reads. The message then has `"reads"`. The reply has the names of the fields whose value the app read, in `"read"`, after `"reset"` and before `"number"`:
+
+```json
+{ "action": "change", "data": { "title": "Milk " }, "n": 8, "reads": true }
+{ "tree": {}, "meta": { "success": true, "errors": {}, "action": "change" }, "answers": 8, "read": ["title"] }
+```
+
+So the client can tell an app that corrected the text to the value from before from an app that does not use the field. An empty list says that the app read no field.
 
 | Message | `"tree"` | `"meta"` | `"answers"` | `"reset"` |
 |---|---|---|---|---|
@@ -262,6 +271,8 @@ If the server refuses the start of an upload, the answer has one entry for all f
 5. The entry has an id of its own, and the name of the first file. A receiver MUST end the wait for all files of this choice.
 6. If the server refuses only some files, each file has its own entry.
 7. Over HTTP, the status is 200.
+
+12. Only the reply to a message with `"reads"` has `"read"`, also over HTTP. It can be an empty list. A check of the form, such as `ctx.ValidateForm`, does not count as reading, and `ctx.Has` does not either. A receiver that does not know `"read"` ignores it.
 
 ### 2.8 Number of the Message Format
 

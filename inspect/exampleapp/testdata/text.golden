@@ -10,7 +10,7 @@ update 1 of page: Open the page, 731 bytes
   HTML of the template: 353 bytes
   reply and number: 159 bytes
 
-update 2 of page: add, 145 bytes
+update 2 of page: add, 161 bytes
   The page is correct.
   page.tmpl:2 {{range .Todos}} in <ul>: 48 bytes
     l3 sent: add the row
@@ -18,7 +18,7 @@ update 2 of page: add, 145 bytes
   page.tmpl:2 {{len .Todos}} in <p>: 3 bytes
     c8 sent: the new value
        because the value changed
-  reply and number: 94 bytes
+  reply and number: 110 bytes
   1 slot not sent: equal
 
 update 3 of page: toggle, 127 bytes

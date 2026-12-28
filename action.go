@@ -14,6 +14,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"unicode"
 
 	"github.com/go-playground/validator/v10"
@@ -172,7 +173,55 @@ func (h *liveHandler) resolveSubmitButton(msg *message, state interface{}) {
 
 // ActionData wraps action data with utilities for binding and validation
 type ActionData struct {
-	raw map[string]interface{}
+	raw   map[string]interface{}
+	reads *readFields // nil if nobody asks
+}
+
+// readFields has the names of the fields whose value the app read. Work of the app
+// in a goroutine can read them too.
+type readFields struct {
+	mu    sync.Mutex
+	names []string
+}
+
+// take returns the names, in the sequence of the first read.
+func (r *readFields) take() []string {
+	if r == nil {
+		return nil
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	names := r.names
+	r.names = nil
+	if names == nil {
+		return []string{} // an answer too: the app read no field
+	}
+	return names
+}
+
+// noteReads starts to note which fields the app reads.
+func (a *ActionData) noteReads() *readFields {
+	a.reads = new(readFields)
+	return a.reads
+}
+
+// value returns the value of a field for the app.
+func (a *ActionData) value(key string) interface{} {
+	v, ok := a.raw[key]
+	if ok && a.reads != nil {
+		a.read(key)
+	}
+	return v
+}
+
+func (a *ActionData) read(keys ...string) {
+	a.reads.mu.Lock()
+	defer a.reads.mu.Unlock()
+	for _, key := range keys {
+		if !slices.Contains(a.reads.names, key) {
+			a.reads.names = append(a.reads.names, key)
+		}
+	}
 }
 
 // newActionData creates ActionData from a map (internal use only)
@@ -209,6 +258,9 @@ func (a *ActionData) Bind(v interface{}) error {
 	var data interface{} = a.raw
 	if t := reflect.TypeOf(v); t != nil {
 		data, _ = coerceForBind(data, t)
+		if a.reads != nil {
+			a.read(boundKeys(a.raw, t)...)
+		}
 	}
 	b, err := jsonutil.API.Marshal(data)
 	if err != nil {
@@ -335,6 +387,9 @@ func withoutBlanks(v interface{}) (without interface{}, found bool) {
 
 // Raw returns the underlying map for direct access
 func (a *ActionData) Raw() map[string]interface{} {
+	if a.reads != nil {
+		a.read(slices.Sorted(maps.Keys(a.raw))...)
+	}
 	return a.raw
 }
 
@@ -357,11 +412,11 @@ func (a *ActionData) GetString(key string) string {
 // client converts the text "1" of a button or a data-* attribute to a number.
 func (a *ActionData) GetStringOk(key string) (string, bool) {
 	// Handle string values directly
-	if v, ok := a.raw[key].(string); ok {
+	if v, ok := a.value(key).(string); ok {
 		return v, true
 	}
 	// A JSON number: give back the text the client parsed it from.
-	if v, ok := a.raw[key].(float64); ok {
+	if v, ok := a.value(key).(float64); ok {
 		return formatNumber(v), true
 	}
 	return "", false
@@ -402,7 +457,7 @@ func (a *ActionData) GetInt(key string) int {
 //     float to an int would hide caller mistakes when a map entry meant
 //     for a string field or a float-typed field gets routed to GetInt.
 func (a *ActionData) GetIntOk(key string) (int, bool) {
-	switch v := a.raw[key].(type) {
+	switch v := a.value(key).(type) {
 	case int:
 		return v, true
 	case int8:
@@ -488,7 +543,7 @@ func (a *ActionData) GetFloat(key string) float64 {
 // than 2^53 (int64 and uint64) lose precision during conversion. Callers
 // needing exact large integer round-trips should use GetInt instead.
 func (a *ActionData) GetFloatOk(key string) (float64, bool) {
-	switch v := a.raw[key].(type) {
+	switch v := a.value(key).(type) {
 	case float64:
 		return v, true
 	case float32:
@@ -560,7 +615,7 @@ func (a *ActionData) GetBool(key string) bool {
 //
 // String matching is case-insensitive, so "On" and "TRUE" work.
 func (a *ActionData) GetBoolOk(key string) (bool, bool) {
-	switch v := a.raw[key].(type) {
+	switch v := a.value(key).(type) {
 	case bool:
 		return v, true
 	case string:
@@ -588,7 +643,7 @@ func (a *ActionData) Has(key string) bool {
 
 // Get returns the raw value for a key
 func (a *ActionData) Get(key string) interface{} {
-	return a.raw[key]
+	return a.value(key)
 }
 
 // isValidRedirectURL reports whether rawURL is safe as a redirect target.

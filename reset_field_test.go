@@ -168,7 +168,7 @@ func TestResetField(t *testing.T) {
 		{"a copy of the context", `{"action":"copy","n":7}`, []string{"7, copy success=true, reset [before copy]"}, nil},
 		{"an error of the action", `{"action":"refuse","n":7}`, []string{"7, refuse success=false, reset [password]"}, nil},
 		{"an Async result", `{"action":"late","n":7}`, []string{"7, late success=true, reset [now]", "7, reset [late]"}, nil},
-		{"a stream, and its next event", `{"action":"flow","n":7}`, []string{"7, flow success=true", "no number, reset [event]", "no number"}, nil},
+		{"a stream, and its next event", `{"action":"flow","n":7}`, []string{"7, flow success=true", "7, reset [event]", "7"}, nil},
 		{"Publish", `{"action":"publish","data":{"action":"reset"},"n":7}`, []string{"7, publish success=true"}, []string{"no number, reset [note dialog]"}},
 		{"Publish of an action with an error", `{"action":"publish","data":{"action":"refuse"},"n":7}`, []string{"7, publish success=true"}, nil},
 		{"TriggerAction", `{"action":"trigger","n":7}`, []string{"7, trigger success=true", "7, reset [note dialog]"}, []string{"no number, reset [note dialog]"}},

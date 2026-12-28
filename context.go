@@ -822,7 +822,7 @@ func (c *Context) ValidateForm() error {
 	if c.formSchema.NoValidateSubmitters[c.submitter] {
 		return nil
 	}
-	return c.formSchema.Validate(c.data.Raw())
+	return c.formSchema.Validate(c.data.raw) // a check is no use of the value
 }
 
 // HasUploads checks if there are any uploads for the given field name.

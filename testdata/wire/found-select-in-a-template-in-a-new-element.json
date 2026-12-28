@@ -1,0 +1,58 @@
+{
+  "name": "found-select-in-a-template-in-a-new-element",
+  "template": "<div>{{template \"t5\" .}}</div>{{define \"t5\"}}<div data-key=\"{{.T4}}\"><select name=\"s\">{{range .L3}}<option data-key=\"{{.ID}}\" value=\"{{.ID}}\">{{.Text}}</option>{{end}}{{$chosen := .Choice2}}{{range .L1}}<option data-key=\"{{.ID}}\" value=\"{{.ID}}\"{{if eq .ID $chosen}} selected{{end}}>{{.Text}}{{if not .Show}}</option>{{continue}}{{end}}</option>{{end}}</select></div>{{end}}",
+  "steps": [
+    {
+      "state": {
+        "Choice2": "a",
+        "L1": [
+          {
+            "ID": "a",
+            "Mark": false,
+            "Note": "a",
+            "Show": true,
+            "Text": "a"
+          }
+        ],
+        "L3": [
+          {
+            "ID": "a",
+            "Mark": false,
+            "Note": "a",
+            "Show": true,
+            "Text": "a"
+          }
+        ],
+        "T4": "a"
+      },
+      "message": "{\"tree\":{\"0\":\"a\",\"1\":{\"d\":[{\"0\":\"a\",\"1\":\"a\",\"2\":\"a\"}],\"m\":{\"idKey\":\"0\"},\"s\":[\"\\u003coption data-key=\\\"\",\"\\\" value=\\\"\",\"\\\"\\u003e\",\"\\u003c/option\\u003e\"]},\"2\":{\"d\":[{\"0\":\"a\",\"1\":\"a\",\"2\":{\"s\":[\" selected\"]},\"3\":\"a\",\"4\":\"\",\"5\":{\"s\":[\"\\u003c/option\\u003e\"]}}],\"m\":{\"idKey\":\"0\"},\"s\":[\"\\u003coption data-key=\\\"\",\"\\\" value=\\\"\",\"\\\"\",\"\\u003e\",\"\",\"\",\"\"]},\"s\":[\"\\u003cdiv\\u003e\\u003cdiv data-key=\\\"\",\"\\\"\\u003e\\u003cselect name=\\\"s\\\"\\u003e\",\"\",\"\\u003c/select\\u003e\\u003c/div\\u003e\\u003c/div\\u003e\"]},\"meta\":{\"success\":true,\"errors\":{},\"capabilities\":[\"progressive_enhancement\"]},\"wire\":4}",
+      "html": "<div><div data-key=\"a\"><select name=\"s\"><option data-key=\"a\" value=\"a\">a</option><option data-key=\"a\" value=\"a\" selected>a</option></select></div></div>"
+    },
+    {
+      "state": {
+        "Choice2": "a",
+        "L1": [
+          {
+            "ID": "a",
+            "Mark": false,
+            "Note": "a",
+            "Show": true,
+            "Text": "a"
+          }
+        ],
+        "L3": [
+          {
+            "ID": "a",
+            "Mark": false,
+            "Note": "a",
+            "Show": true,
+            "Text": "a"
+          }
+        ],
+        "T4": "b"
+      },
+      "message": "{\"tree\":{\"0\":\"b\"},\"meta\":{\"success\":true,\"errors\":{},\"action\":\"next\"}}",
+      "html": "<div><div data-key=\"b\"><select name=\"s\"><option data-key=\"a\" value=\"a\">a</option><option data-key=\"a\" value=\"a\" selected>a</option></select></div></div>"
+    }
+  ]
+}

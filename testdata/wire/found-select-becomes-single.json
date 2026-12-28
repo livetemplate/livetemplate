@@ -1,0 +1,81 @@
+{
+  "name": "found-select-becomes-single",
+  "template": "<select{{if .X}} multiple{{end}}>{{range .O}}<option value=\"{{.ID}}\"{{if eq .ID $.C}} selected{{end}}>{{.Text}}</option>{{end}}</select>",
+  "steps": [
+    {
+      "state": {
+        "C": "b",
+        "O": [],
+        "X": true
+      },
+      "message": "{\"tree\":{\"0\":{\"s\":[\" multiple\"]},\"1\":{\"d\":[],\"s\":[\"\"]},\"s\":[\"\\u003cselect\",\"\\u003e\",\"\\u003c/select\\u003e\"]},\"meta\":{\"success\":true,\"errors\":{},\"capabilities\":[\"progressive_enhancement\"]},\"wire\":4}",
+      "html": "<select multiple></select>"
+    },
+    {
+      "state": {
+        "C": "b",
+        "O": [
+          {
+            "ID": "a",
+            "Text": "text a"
+          },
+          {
+            "ID": "b",
+            "Text": "text b"
+          },
+          {
+            "ID": "c",
+            "Text": "text c"
+          }
+        ],
+        "X": false
+      },
+      "message": "{\"tree\":{\"0\":\"\",\"1\":[[\"a\",[{\"0\":\"a\",\"1\":\"\",\"2\":\"text a\",\"_k\":\"22bf38adee76\"},{\"0\":\"b\",\"1\":{\"s\":[\" selected\"]},\"2\":\"text b\",\"_k\":\"2ac62b27d832\"},{\"0\":\"c\",\"1\":\"\",\"2\":\"text c\",\"_k\":\"f7b2392d3f3b\"}],[\"\\u003coption value=\\\"\",\"\\\"\",\"\\u003e\",\"\\u003c/option\\u003e\"],{\"idKey\":\"_k\"}]]},\"meta\":{\"success\":true,\"errors\":{},\"action\":\"next\"}}",
+      "html": "<select><option value=\"a\">text a</option><option value=\"b\" selected>text b</option><option value=\"c\">text c</option></select>"
+    },
+    {
+      "state": {
+        "C": "a",
+        "O": [
+          {
+            "ID": "a",
+            "Text": "text a"
+          },
+          {
+            "ID": "b",
+            "Text": "text b"
+          },
+          {
+            "ID": "c",
+            "Text": "text c"
+          }
+        ],
+        "X": true
+      },
+      "message": "{\"tree\":{\"0\":{\"s\":[\" multiple\"]},\"1\":[[\"r\",\"22bf38adee76\"],[\"r\",\"2ac62b27d832\"],[\"p\",[{\"0\":\"a\",\"1\":{\"s\":[\" selected\"]},\"2\":\"text a\",\"_k\":\"41606df6282b\"},{\"0\":\"b\",\"1\":\"\",\"2\":\"text b\",\"_k\":\"24cad99ee844\"}]]]},\"meta\":{\"success\":true,\"errors\":{},\"action\":\"next\"}}",
+      "html": "<select multiple><option value=\"a\" selected>text a</option><option value=\"b\">text b</option><option value=\"c\">text c</option></select>"
+    },
+    {
+      "state": {
+        "C": "b",
+        "O": [
+          {
+            "ID": "a",
+            "Text": "text a"
+          },
+          {
+            "ID": "b",
+            "Text": "text b"
+          },
+          {
+            "ID": "c",
+            "Text": "text c"
+          }
+        ],
+        "X": false
+      },
+      "message": "{\"tree\":{\"0\":\"\",\"1\":[[\"r\",\"24cad99ee844\"],[\"r\",\"41606df6282b\"],[\"p\",[{\"0\":\"a\",\"1\":\"\",\"2\":\"text a\",\"_k\":\"22bf38adee76\"},{\"0\":\"b\",\"1\":{\"s\":[\" selected\"]},\"2\":\"text b\",\"_k\":\"2ac62b27d832\"}]]]},\"meta\":{\"success\":true,\"errors\":{},\"action\":\"next\"}}",
+      "html": "<select><option value=\"a\">text a</option><option value=\"b\" selected>text b</option><option value=\"c\">text c</option></select>"
+    }
+  ]
+}

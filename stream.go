@@ -116,7 +116,7 @@ type runningStream struct {
 // with keep it leaves that one as it is. It runs on the connection event loop, the only
 // goroutine that touches connSt.streams; stopStreams cancels them all when
 // that loop exits.
-func startStreams(connSt *connState, connection *session.Connection, ops []streamStart, keep bool) {
+func startStreams(connSt *connState, connection *session.Connection, ops []streamStart, answers uint64, keep bool) {
 	if len(ops) == 0 {
 		return
 	}
@@ -143,7 +143,7 @@ func startStreams(connSt *connState, connection *session.Connection, ops []strea
 		connSt.streams[op.key] = rs
 		go func() {
 			defer close(rs.done)
-			runStream(ctx, connection, op)
+			runStream(ctx, connection, op, answers)
 		}()
 	}
 }
@@ -157,7 +157,7 @@ func stopStreams(connSt *connState) {
 	connSt.streams = nil
 }
 
-func runStream(ctx context.Context, connection *session.Connection, op streamStart) {
+func runStream(ctx context.Context, connection *session.Connection, op streamStart, answers uint64) {
 	// One Apply for the stream's life: the event arrives as its result.
 	apply := func(state any, event any, _ error) (any, error) {
 		// A stream replaced or closed after emit queued this event must not
@@ -169,8 +169,9 @@ func runStream(ctx context.Context, connection *session.Connection, op streamSta
 	}
 	emit := func(event any) {
 		connection.EnqueueDispatchWait(ctx, &session.DispatchRequest{
-			Kind:  session.KindAsyncCompletion,
-			Async: &session.AsyncCompletion{Result: event, Apply: apply, From: op.from, Stream: true},
+			Kind:    session.KindAsyncCompletion,
+			Answers: answers,
+			Async:   &session.AsyncCompletion{Result: event, Apply: apply, From: op.from, Stream: true},
 		})
 	}
 

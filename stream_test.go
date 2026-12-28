@@ -196,9 +196,9 @@ func TestStartStreams_ForgetsEndedStreams(t *testing.T) {
 	ended := func(key string) streamStart {
 		return streamStart{key: key, run: func(context.Context, func(any)) error { return nil }}
 	}
-	startStreams(connSt, nil, []streamStart{ended("row-1")}, false)
+	startStreams(connSt, nil, []streamStart{ended("row-1")}, 0, false)
 	<-connSt.streams["row-1"].done
-	startStreams(connSt, nil, []streamStart{ended("row-2")}, false)
+	startStreams(connSt, nil, []streamStart{ended("row-2")}, 0, false)
 	if _, ok := connSt.streams["row-1"]; ok {
 		t.Fatalf("an ended stream is still tracked: %v", connSt.streams)
 	}
@@ -268,7 +268,7 @@ func TestRunStream_AllocationsOfAnEvent(t *testing.T) {
 		op := ctx.pendingStreamOps()[0]
 		return testing.AllocsPerRun(50, func() {
 			connection := &session.Connection{DispatchChan: make(chan *session.DispatchRequest, 100)}
-			runStream(context.Background(), connection, op)
+			runStream(context.Background(), connection, op, 0)
 			if got := len(connection.DispatchChan); got != events {
 				t.Fatalf("queued %d events, want %d", got, events)
 			}

@@ -1,0 +1,37 @@
+{
+  "name": "found-last-row-of-a-table",
+  "template": "<table>{{range .Rows}}<tr data-key=\"{{.ID}}\"><td>{{.Text}}</td></tr>{{end}}</table>",
+  "steps": [
+    {
+      "state": {
+        "Rows": [
+          {
+            "ID": "a",
+            "Text": "text a"
+          }
+        ]
+      },
+      "message": "{\"tree\":{\"0\":{\"d\":[{\"0\":\"a\",\"1\":\"text a\"}],\"m\":{\"idKey\":\"0\"},\"s\":[\"\\u003ctr data-key=\\\"\",\"\\\"\\u003e\\u003ctd\\u003e\",\"\\u003c/td\\u003e\\u003c/tr\\u003e\"]},\"s\":[\"\\u003ctable\\u003e\",\"\\u003c/table\\u003e\"]},\"meta\":{\"success\":true,\"errors\":{},\"capabilities\":[\"progressive_enhancement\"]},\"wire\":4}",
+      "html": "<table><tr data-key=\"a\"><td>text a</td></tr></table>"
+    },
+    {
+      "state": {
+        "Rows": []
+      },
+      "message": "{\"tree\":{\"0\":[[\"r\",\"a\"]]},\"meta\":{\"success\":true,\"errors\":{},\"action\":\"next\"}}",
+      "html": "<table></table>"
+    },
+    {
+      "state": {
+        "Rows": [
+          {
+            "ID": "b",
+            "Text": "text b"
+          }
+        ]
+      },
+      "message": "{\"tree\":{\"0\":[[\"a\",[{\"0\":\"b\",\"1\":\"text b\"}],[\"\\u003ctr data-key=\\\"\",\"\\\"\\u003e\\u003ctd\\u003e\",\"\\u003c/td\\u003e\\u003c/tr\\u003e\"],{\"idKey\":\"0\"}]]},\"meta\":{\"success\":true,\"errors\":{},\"action\":\"next\"}}",
+      "html": "<table><tr data-key=\"b\"><td>text b</td></tr></table>"
+    }
+  ]
+}

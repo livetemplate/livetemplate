@@ -1045,7 +1045,7 @@ func eachCause() []cause {
 		{rule: "m7 r6", name: "action", over: "socket", before: showErrors, do: onSocket(action("act")), want: effects{
 			ran:   []string{"guard act", "Act", "form schema"},
 			page:  "count=1 stored=1 synced=1 text=acted async event loading=false",
-			this:  []string{`reply to "act" (n=7): count=1 stored=1 synced=1 text=acted loading=true name= photo=`, "push (n=7): text=acted async loading=false", "push: text=acted async event"},
+			this:  []string{`reply to "act" (n=7): count=1 stored=1 synced=1 text=acted loading=true name= photo=`, "push (n=7): text=acted async loading=false", "push (n=7): text=acted async event"},
 			other: []string{"push: synced=1", "push: text=heard"},
 			saved: []string{"stored=1 synced=1"},
 		}},
@@ -1063,7 +1063,7 @@ func eachCause() []cause {
 			ran:    []string{"guard act", "Act", "form schema"},
 			page:   "count=1 stored=1 synced=1 text=acted async event loading=false",
 			answer: placedReply,
-			this:   []string{`reply to "act" (n=7): count=1 stored=1 synced=1 text=acted loading=true name= photo=`, resultOnSocket, "push (n=7): text=acted async loading=false", "push: text=acted async event"},
+			this:   []string{`reply to "act" (n=7): count=1 stored=1 synced=1 text=acted loading=true name= photo=`, resultOnSocket, "push (n=7): text=acted async loading=false", "push (n=7): text=acted async event"},
 			other:  []string{"push: synced=1", "push: text=heard"},
 			saved:  []string{"stored=1 synced=1"},
 		}},
@@ -1573,7 +1573,7 @@ func eachCause() []cause {
 			this: []string{
 				`reply to "upload_photo_complete" (n=7): count=1 stored=1 synced=1 text=1 photo loading=true photo=`,
 				"push (n=7): text=1 photo async loading=false",
-				"push: text=1 photo async event",
+				"push (n=7): text=1 photo async event",
 			},
 			other: []string{"push: synced=1", "push: text=heard"},
 			saved: []string{"stored=1 synced=1"},
@@ -1700,7 +1700,7 @@ func eachCause() []cause {
 		{rule: "r6", name: "event of a stream", over: "socket", before: loading("stream", ""), do: nothingMore, want: effects{
 			page:   "count=1 stored=1 synced=1 text=result loading=false" + shownErrors,
 			errors: errorList,
-			this:   []string{"push: count=1 stored=1 synced=1 text=result"},
+			this:   []string{"push (n=5): count=1 stored=1 synced=1 text=result"},
 			other:  []string{"push: synced=1"},
 			saved:  []string{"stored=1 synced=1"},
 			log:    []string{logResultAsync, logResultPublish},
@@ -1713,7 +1713,7 @@ func eachCause() []cause {
 		{rule: "r6", name: "event of a stream with an error in the template", over: "socket", before: loading("stream", "spoil"), do: nothingMore, want: effects{
 			page:   "count=1 stored=1 synced=1 text=bad loading=false",
 			errors: "_general: " + pageErrorText,
-			this:   []string{brokenPage},
+			this:   []string{brokenPage + " (n=5)"},
 			other:  []string{"push: synced=1"},
 			saved:  []string{"stored=1 synced=1"},
 			log:    []string{"WARN sendUpdate failed during Stream completion " + templateError},

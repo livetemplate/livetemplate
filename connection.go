@@ -166,7 +166,7 @@ func (s *socket) open(w http.ResponseWriter) bool {
 		spawnAsyncWork(s.connSt.asyncContext(), s.connection, work, 0)
 	}
 	s.atClose(func() { stopStreams(s.connSt) })
-	startStreams(s.connSt, s.connection, lifecycleCtx.pendingStreamOps(), false)
+	startStreams(s.connSt, s.connection, lifecycleCtx.pendingStreamOps(), 0, false)
 	s.live.loadAgain()
 	s.h.tabOpened(s.connection)
 	return true

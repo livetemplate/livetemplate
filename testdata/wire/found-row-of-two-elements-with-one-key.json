@@ -1,0 +1,41 @@
+{
+  "name": "found-row-of-two-elements-with-one-key",
+  "template": "<div><table>{{range .L}}<tr data-key=\"{{.ID}}\"><td>{{.Text}}</td></tr><tr data-key=\"{{.ID}}\"><td>more</td></tr>{{end}}</table><table>{{range .L}}<tr id=\"{{.ID}}\"><td>{{.Text}}</td></tr>{{else}}<tr><td>none</td></tr>{{end}}</table></div>",
+  "steps": [
+    {
+      "state": {
+        "L": [
+          {
+            "ID": "a",
+            "Text": "text a"
+          }
+        ]
+      },
+      "message": "{\"tree\":{\"0\":{\"d\":[{\"0\":\"a\",\"1\":\"text a\",\"2\":\"a\"}],\"m\":{\"idKey\":\"0\"},\"s\":[\"\\u003ctr data-key=\\\"\",\"\\\"\\u003e\\u003ctd\\u003e\",\"\\u003c/td\\u003e\\u003c/tr\\u003e\\u003ctr data-key=\\\"\",\"\\\"\\u003e\\u003ctd\\u003emore\\u003c/td\\u003e\\u003c/tr\\u003e\"]},\"1\":{\"d\":[{\"0\":\"a\",\"1\":\"text a\"}],\"m\":{\"idKey\":\"0\"},\"s\":[\"\\u003ctr id=\\\"\",\"\\\"\\u003e\\u003ctd\\u003e\",\"\\u003c/td\\u003e\\u003c/tr\\u003e\"]},\"s\":[\"\\u003cdiv\\u003e\\u003ctable\\u003e\",\"\\u003c/table\\u003e\\u003ctable\\u003e\",\"\\u003c/table\\u003e\\u003c/div\\u003e\"]},\"meta\":{\"success\":true,\"errors\":{},\"capabilities\":[\"progressive_enhancement\"]},\"wire\":4}",
+      "html": "<div><table><tr data-key=\"a\"><td>text a</td></tr><tr data-key=\"a\"><td>more</td></tr></table><table><tr id=\"a\"><td>text a</td></tr></table></div>"
+    },
+    {
+      "state": {
+        "L": []
+      },
+      "message": "{\"tree\":{\"0\":[[\"r\",\"a\"]],\"1\":{\"s\":[\"\\u003ctr\\u003e\\u003ctd\\u003enone\\u003c/td\\u003e\\u003c/tr\\u003e\"]}},\"meta\":{\"success\":true,\"errors\":{},\"action\":\"next\"}}",
+      "html": "<div><table></table><table><tr><td>none</td></tr></table></div>"
+    },
+    {
+      "state": {
+        "L": [
+          {
+            "ID": "b",
+            "Text": "text b"
+          },
+          {
+            "ID": "a",
+            "Text": "text a"
+          }
+        ]
+      },
+      "message": "{\"tree\":{\"0\":[[\"a\",[{\"0\":\"b\",\"1\":\"text b\",\"2\":\"b\"},{\"0\":\"a\",\"1\":\"text a\",\"2\":\"a\"}],[\"\\u003ctr data-key=\\\"\",\"\\\"\\u003e\\u003ctd\\u003e\",\"\\u003c/td\\u003e\\u003c/tr\\u003e\\u003ctr data-key=\\\"\",\"\\\"\\u003e\\u003ctd\\u003emore\\u003c/td\\u003e\\u003c/tr\\u003e\"],{\"idKey\":\"0\"}]],\"1\":{\"d\":[{\"0\":\"b\",\"1\":\"text b\"},{\"0\":\"a\",\"1\":\"text a\"}],\"m\":{\"idKey\":\"0\"},\"s\":[\"\\u003ctr id=\\\"\",\"\\\"\\u003e\\u003ctd\\u003e\",\"\\u003c/td\\u003e\\u003c/tr\\u003e\"]}},\"meta\":{\"success\":true,\"errors\":{},\"action\":\"next\"}}",
+      "html": "<div><table><tr data-key=\"b\"><td>text b</td></tr><tr data-key=\"b\"><td>more</td></tr><tr data-key=\"a\"><td>text a</td></tr><tr data-key=\"a\"><td>more</td></tr></table><table><tr id=\"b\"><td>text b</td></tr><tr id=\"a\"><td>text a</td></tr></table></div>"
+    }
+  ]
+}

@@ -1,0 +1,27 @@
+{
+  "name": "found-field-in-the-second-row-with-a-key",
+  "template": "<ul>{{if .On}}<li data-key=\"b\">x</li>{{end}}<li data-key=\"b\"><input name=\"b\" value=\"a\">n</li></ul>",
+  "steps": [
+    {
+      "state": {
+        "On": false
+      },
+      "message": "{\"tree\":{\"0\":\"\",\"s\":[\"\\u003cul\\u003e\",\"\\u003cli data-key=\\\"b\\\"\\u003e\\u003cinput name=\\\"b\\\" value=\\\"a\\\"\\u003en\\u003c/li\\u003e\\u003c/ul\\u003e\"]},\"meta\":{\"success\":true,\"errors\":{},\"capabilities\":[\"progressive_enhancement\"]},\"wire\":4}",
+      "html": "<ul><li data-key=\"b\"><input name=\"b\" value=\"a\">n</li></ul>"
+    },
+    {
+      "state": {
+        "On": true
+      },
+      "message": "{\"tree\":{\"0\":{\"s\":[\"\\u003cli data-key=\\\"b\\\"\\u003ex\\u003c/li\\u003e\"]}},\"meta\":{\"success\":true,\"errors\":{},\"action\":\"next\"}}",
+      "html": "<ul><li data-key=\"b\">x</li><li data-key=\"b\"><input name=\"b\" value=\"a\">n</li></ul>"
+    },
+    {
+      "state": {
+        "On": false
+      },
+      "message": "{\"tree\":{\"0\":\"\"},\"meta\":{\"success\":true,\"errors\":{},\"action\":\"next\"}}",
+      "html": "<ul><li data-key=\"b\"><input name=\"b\" value=\"a\">n</li></ul>"
+    }
+  ]
+}

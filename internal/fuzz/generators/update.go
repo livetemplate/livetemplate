@@ -6,7 +6,6 @@ import (
 	"iter"
 	"maps"
 	"reflect"
-	"slices"
 	"strings"
 
 	"pgregory.net/rapid"
@@ -21,42 +20,41 @@ type UpdateCase struct {
 	States   []map[string]any
 }
 
-// Shapes that GenUpdateCase does not draw yet, with the milestone that adds
-// each:
+// Shapes that GenUpdateCase does not draw yet:
 //   - links, styles, scripts and typed values (none: TestEscapeParityLive has them)
 //   - a range inside a key (none: the saved case list-in-a-key has it)
-//   - {{template}}, {{block}}, {{else if}}, and a {{with}} around more than a
-//     value (M3a)
-//   - rows of more than one element, rows with text beside the element, lists
-//     more than two levels deep, and two rows with one key (M3b)
-//   - a full page with <head>, and a title (M4)
-//   - forms, inputs and the attributes of the client (M5)
+//   - what the user types, picks or focuses between two updates (M4b Phase B)
+//   - open dialogs and popovers, MathML and the attributes of the client (M5)
 
 var (
 	// The first value is the simplest: rapid shortens a failure to it.
-	updateTexts = []string{"a", "b", "", "c & d", `"e"`, "<b>f</b>", "it's", "1+1"}
+	updateTexts = []string{"a", "b", "", "c & d", `"e"`, "<b>f</b>", "it's", "1+1", " ", "\nb"}
 	// Keys with and without a special character stand in turns, because the old
 	// bugs needed both in one list. A row that is not saved has no ID. The last
 	// two are one key in a browser, which reads a carriage return as a line feed.
 	updateKeys = []string{"a", "a&", "b", `b"`, "c", "c<", "", "d'", "d", "e+", "e", "f&amp;", "a\n", "a\r"}
-	// Most lists have a key that the client reads, because the client changes
-	// only rows for these. "" is a list without a key.
-	updateKeyAttrs = []string{
-		` data-key="{{.ID}}"`, ` data-key="row-{{.ID}}"`, ` data-key="{{if .ID}}{{.ID}}{{end}}"`,
-		` id="{{.Text}}" data-key="{{.ID}}"`, ` data-user-id="{{.ID}}"`, ` data-key="{{.ID}}{{.Text}}"`, ` id="{{.ID}}"`, "",
-	}
 )
 
 // UpdateFuncs are the functions that a drawn template can call.
-var UpdateFuncs = template.FuncMap{"each": func(rows any) iter.Seq[any] {
-	return func(yield func(any) bool) {
-		for _, row := range reflect.ValueOf(rows).Seq2() {
-			if !yield(row.Interface()) {
-				return
+var UpdateFuncs = template.FuncMap{
+	"each": func(rows any) iter.Seq[any] {
+		return func(yield func(any) bool) {
+			for _, row := range reflect.ValueOf(rows).Seq2() {
+				if !yield(row.Interface()) {
+					return
+				}
 			}
 		}
-	}
-}}
+	},
+	"byID": func(rows []map[string]any) map[string]any {
+		byID := map[string]any{}
+		for _, row := range rows {
+			byID[row["ID"].(string)] = row
+		}
+		return byID
+	},
+	"raw": func(text string) template.HTML { return template.HTML(text) },
+}
 
 // choices are numbers that a part of a case is made from. Only these are
 // drawn, without a look at the rest of the case, and 0 is the simplest choice.
@@ -68,7 +66,7 @@ type choices struct {
 }
 
 func genChoices(n int) *rapid.Generator[*choices] {
-	return rapid.Map(rapid.SliceOfN(rapid.IntRange(0, 839), n, n), func(numbers []int) *choices { // 839+1 divides by 2 to 8
+	return rapid.Map(rapid.SliceOfN(rapid.IntRange(0, 839), n, n), func(numbers []int) *choices { // 839+1 divides by most of the numbers that pick gets
 		return &choices{numbers: numbers}
 	})
 }
@@ -93,20 +91,25 @@ func GenUpdateCase() *rapid.Generator[UpdateCase] {
 		state := map[string]any{}
 		// The numbers of a part and of its first values are drawn together, so
 		// that rapid can remove a part.
-		for _, c := range rapid.SliceOfN(genChoices(150), 1, 4).Draw(t, "parts") {
-			p := g.part(&choices{numbers: c.numbers[:15]}, 0)
-			p.fill(&choices{numbers: c.numbers[15:]}, state)
-			parts = append(parts, p)
+		draw := func(name string, least, most int, make func(*choices) part) (html string) {
+			for _, c := range rapid.SliceOfN(genChoices(180), least, most).Draw(t, name) {
+				p := make(&choices{numbers: c.numbers[:40]})
+				p.fill(&choices{numbers: c.numbers[40:]}, state)
+				parts = append(parts, p)
+				html += p.html
+			}
+			return html
 		}
-		c := UpdateCase{States: []map[string]any{state}}
-		for _, p := range parts {
-			c.Template += p.html
-		}
+		html := draw("parts", 1, 4, func(c *choices) part { return g.part(c, 0) })
 		// A page can be only a list, with no element around it.
-		if len(parts) > 1 || !strings.HasPrefix(c.Template, "{{range") {
-			c.Template = "<div>" + c.Template + "</div>"
+		if len(parts) > 1 || !strings.HasPrefix(html, "{{range") {
+			html = "<div>" + html + "</div>"
 		}
-		changes := rapid.SliceOfN(genChoices(40), 1, 3)
+		if rapid.SampledFrom([]bool{false, false, false, true}).Draw(t, "is full page") {
+			html = strings.Replace(draw("full page", 1, 1, g.fullPage), "{content}", html, 1)
+		}
+		c := UpdateCase{Template: html + g.templates, States: []map[string]any{state}}
+		changes := rapid.SliceOfN(genChoices(50), 1, 3)
 		for _, update := range rapid.SliceOfN(changes, 1, 5).Draw(t, "updates") {
 			state = maps.Clone(state)
 			for _, change := range update {
@@ -125,21 +128,59 @@ type part struct {
 	fill, change func(c *choices, state map[string]any)
 }
 
-type updateGen struct{ names int }
+// together has the values of some parts. A change is a change of one of them.
+func together(html string, parts ...part) part {
+	return part{html,
+		func(c *choices, state map[string]any) {
+			for _, p := range parts {
+				p.fill(c, state)
+			}
+		},
+		func(c *choices, state map[string]any) {
+			if len(parts) > 0 {
+				parts[c.pick(len(parts))].change(c, state)
+			}
+		}}
+}
+
+func textPart(html, name string) part {
+	set := func(c *choices, state map[string]any) { state[name] = c.text() }
+	return part{html, set, set}
+}
+
+func flagPart(name string) part {
+	return part{"",
+		func(c *choices, state map[string]any) { state[name] = !c.yes() },
+		func(c *choices, state map[string]any) { state[name] = !state[name].(bool) }}
+}
+
+type updateGen struct {
+	names     int
+	templates string // the {{define}}s
+}
 
 func (g *updateGen) name(prefix string) string {
 	g.names++
 	return fmt.Sprintf("%s%d", prefix, g.names)
 }
 
+// deepest is the depth of a part that holds no other part.
+const deepest = 2
+
 func (g *updateGen) part(c *choices, depth int) part {
-	kinds := []func(*choices, int) part{g.listInElement, g.list, g.text, g.branch, g.with, g.number}
+	kinds := []func(*choices, int) part{g.listInElement, g.list, g.text, g.oneRow, g.branch, g.box, g.call, g.with, g.number}
+	if depth == deepest {
+		kinds = kinds[:4]
+	}
 	return kinds[c.pick(len(kinds))](c, depth)
 }
 
 func (g *updateGen) text(c *choices, _ int) part {
 	name := g.name("T")
-	return textPart(fmt.Sprintf([]string{"<p>{{.%s}}</p>", `<p title="{{.%s}}">x</p>`, "{{.%s}} "}[c.pick(3)], name), name)
+	return textPart(fmt.Sprintf([]string{
+		"<p>{{.%s}}</p>", `<p title="{{.%s}}">x</p>`, "{{.%s}} ", "<pre>{{.%s}}</pre>", "<p>{{raw .%s}}</p>",
+		`<input type="number" name="n" value="{{.%s}}">`,
+	}[c.pick(6)], name), name)
 }
 
 func (g *updateGen) with(c *choices, _ int) part {
@@ -156,135 +197,81 @@ func (g *updateGen) number(_ *choices, _ int) part {
 	return textPart("<ol>{{range $i := len ."+name+`}}<li data-key="n{{$i}}">{{$i}}</li>{{end}}</ol>`, name)
 }
 
-func textPart(html, name string) part {
-	set := func(c *choices, state map[string]any) { state[name] = c.text() }
-	return part{html, set, set}
-}
-
+// branch is an {{if}}, sometimes with an {{else}}, and an {{else if}} before it.
 func (g *updateGen) branch(c *choices, depth int) part {
+	in := []part{g.part(c, depth+1)}
+	add := func(html, when string) string {
+		in = append(in, g.part(c, depth+1))
+		return html + "{{else" + when + "}}" + in[len(in)-1].html
+	}
 	name := g.name("If")
-	inner := []func(*choices, int) part{g.listInElement, g.list, g.text, g.branch}
-	if depth > 0 {
-		inner = inner[:3]
-	}
-	in := []part{inner[c.pick(len(inner))](c, depth+1)}
+	flags := []part{flagPart(name)}
 	html := "{{if ." + name + "}}" + in[0].html
-	if c.yes() {
-		in = append(in, inner[c.pick(len(inner))](c, depth+1))
-		html += "{{else}}" + in[1].html
+	n := c.pick(4)
+	if n == 3 {
+		name := g.name("If")
+		flags = append(flags, flagPart(name))
+		html = add(html, " if ."+name)
 	}
-	return part{html + "{{end}}",
-		func(c *choices, state map[string]any) {
-			state[name] = !c.yes()
-			for _, p := range in {
-				p.fill(c, state)
-			}
-		},
-		func(c *choices, state map[string]any) {
-			if i := c.pick(len(in) + 1); i < len(in) {
-				in[i].change(c, state)
-			} else {
-				state[name] = !state[name].(bool)
-			}
-		}}
+	if n >= 2 {
+		html = add(html, "")
+	}
+	return together(html+"{{end}}", append(in, flags...)...)
 }
 
-func (g *updateGen) listInElement(c *choices, depth int) part {
-	p := g.list(c, depth)
-	p.html = "<ul>" + []string{"", "<li>head</li>"}[c.pick(2)] + p.html + "</ul>"
+// boxes are elements around other parts.
+var boxes = []string{
+	`<section title="{{.{text}}}">{content}</section>`,
+	`<div{{if .{flag}}} hidden{{end}} class="x {{.{text}}}">{content}</div>`,
+	`<div data-key="{{.{text}}}">{content}</div>`,
+	`<details{{if .{flag}}} open{{end}}><summary>{{.{text}}}</summary>{content}</details>`,
+	`<template>{content}</template>`,
+	`<fieldset{{if .{flag}}} disabled{{end}}>{content}<button name="save" value="{{.{text}}}">Save</button></fieldset>`,
+	`<dialog id="d">{content}</dialog>`,
+	`<x-box>{content}</x-box>`,
+}
+
+func (g *updateGen) box(c *choices, depth int) part {
+	in := g.part(c, depth+1)
+	box := g.withFields(boxes[c.pick(len(boxes))])
+	return together(strings.Replace(box.html, "{content}", in.html, 1), in, box)
+}
+
+// withFields gives {text} and {flag} the names of new fields of the state.
+func (g *updateGen) withFields(html string) part {
+	var parts []part
+	if strings.Contains(html, "{text}") {
+		name := g.name("T")
+		html = strings.ReplaceAll(html, "{text}", name)
+		parts = append(parts, textPart("", name))
+	}
+	if strings.Contains(html, "{flag}") {
+		name := g.name("If")
+		html = strings.ReplaceAll(html, "{flag}", name)
+		parts = append(parts, flagPart(name))
+	}
+	return together(html, parts...)
+}
+
+// call puts a part in a template of its own, and shows it one or two times.
+func (g *updateGen) call(c *choices, depth int) part {
+	p := g.part(c, depth+1)
+	p.html = strings.Repeat(g.define(p.html), 1+c.pick(2))
 	return p
 }
 
-// list is a {{range}}. A row has a key, a text, a note behind a condition and,
-// at the top level, sometimes a list of its own. Sometimes a condition stands
-// around the whole row, or a {{continue}} or {{break}} ends the row or the list.
-func (g *updateGen) list(c *choices, depth int) part {
-	name := g.name("L")
-	stop := "{{if not .Show}}%s{{" + []string{"continue", "break"}[c.pick(2)] + "}}{{end}}"
-	shown := c.pick(8)
-	html := "<li" + updateKeyAttrs[c.pick(len(updateKeyAttrs))] + ">{{.Text}}"
-	if shown == 5 {
-		html += fmt.Sprintf(stop, "</li>")
-	}
-	html += "{{if .Mark}}<b>{{.Note}}</b>{{end}}"
-	otherwise := c.yes()
-	var sub *part
-	if depth == 0 && c.pick(4) == 3 {
-		p := g.listInElement(c, depth+1)
-		sub = &p
-		html += p.html
-	}
-	html += "</li>"
-	switch shown {
-	case 6:
-		html = fmt.Sprintf(stop, "") + html
-	case 7:
-		html = "{{if .Show}}" + html + "{{end}}"
-	}
-	source := []string{".", ".", ".", "each ."}[c.pick(4)]
-	html = "{{range " + source + name + "}}" + html
-	if otherwise {
-		html += "{{else}}<li>none</li>"
-	}
-	newRow := func(c *choices, rows []map[string]any) map[string]any {
-		free := slices.DeleteFunc(slices.Clone(updateKeys), func(k string) bool {
-			return slices.ContainsFunc(rows, func(r map[string]any) bool { return r["ID"] == k })
-		})
-		row := map[string]any{"ID": free[c.pick(len(free))], "Text": c.text(), "Mark": c.yes(), "Note": c.text(), "Show": c.pick(4) != 3}
-		if sub != nil {
-			sub.fill(c, row)
-		}
-		return row
-	}
-	return part{html + "{{end}}",
-		func(c *choices, state map[string]any) {
-			rows := []map[string]any{}
-			for range c.pick(6) {
-				rows = append(rows, newRow(c, rows))
-			}
-			state[name] = rows
-		},
-		func(c *choices, state map[string]any) {
-			rows := slices.Clone(state[name].([]map[string]any))
-			change := "add"
-			if len(rows) > 0 {
-				change = []string{"move", "remove", "add", "text", "row", "spread", "clear"}[c.pick(7)]
-				if sub != nil && c.yes() {
-					change = "row" // the list in the row
-				}
-			}
-			at := c.pick(len(rows) + 1)
-			i := min(at, len(rows)-1)
-			switch change {
-			case "move":
-				row := rows[i]
-				rows = slices.Delete(rows, i, i+1)
-				rows = slices.Insert(rows, c.pick(len(rows)+1), row)
-			case "remove":
-				rows = slices.Delete(rows, i, i+1)
-			case "add":
-				if len(rows) < 8 {
-					rows = slices.Insert(rows, at, newRow(c, rows))
-				}
-			case "spread": // new rows in so many places that core sends the full list
-				for i := 0; i <= len(rows) && len(rows) < 10; i += 2 {
-					rows = slices.Insert(rows, i, newRow(c, rows))
-				}
-			case "clear":
-				rows = []map[string]any{}
-			default:
-				row := maps.Clone(rows[i])
-				switch {
-				case change == "row" && sub != nil:
-					sub.change(c, row)
-				case change == "row":
-					flag := []string{"Mark", "Show"}[c.pick(2)]
-					row[flag] = !row[flag].(bool)
-				default:
-					row[[]string{"Text", "Note"}[c.pick(2)]] = c.text()
-				}
-				rows[i] = row
-			}
-			state[name] = rows
-		}}
+// define adds a template, and returns the call of it.
+func (g *updateGen) define(html string) string {
+	name := g.name("t")
+	g.templates += `{{define "` + name + `"}}` + html + "{{end}}"
+	return `{{template "` + name + `" .}}`
+}
+
+// fullPage is what stands around the {content} of a page.
+func (g *updateGen) fullPage(c *choices) part {
+	return g.withFields("<!DOCTYPE html>" +
+		[]string{"<html>", `<html lang="{{.{text}}}">`, `<html lang="en"{{if .{flag}}} class="dark"{{end}}>`}[c.pick(3)] +
+		"<head>" + []string{"<title>t</title>", "<title>{{.{text}}}</title>", "<title>{{if .{flag}}}dark {{end}}t</title>"}[c.pick(3)] + "</head>" +
+		[]string{"<body>", `<body class="page {{.{text}}}">`, `<body{{if .{flag}}} data-dark{{end}} title="{{.{text}}}">`}[c.pick(3)] +
+		"{content}</body></html>")
 }

@@ -1,0 +1,121 @@
+{
+  "name": "rows-with-their-own-text",
+  "template": "<p>{{range .Rows}}<b data-key=\"{{.ID}}\">{{.Text}}</b>{{if .Done}}, {{else}} and {{end}}{{end}}</p>",
+  "steps": [
+    {
+      "state": {
+        "Rows": [
+          {
+            "ID": "a",
+            "Text": "1",
+            "Done": true
+          },
+          {
+            "ID": "b",
+            "Text": "2",
+            "Done": false
+          },
+          {
+            "ID": "c",
+            "Text": "3",
+            "Done": true
+          },
+          {
+            "ID": "d",
+            "Text": "4",
+            "Done": false
+          }
+        ]
+      },
+      "message": "{\"tree\":{\"0\":{\"d\":[{\"0\":\"a\",\"1\":\"1\",\"2\":{\"s\":1}},{\"0\":\"b\",\"1\":\"2\",\"2\":{\"s\":0}},{\"0\":\"c\",\"1\":\"3\",\"2\":{\"s\":1}},{\"0\":\"d\",\"1\":\"4\",\"2\":{\"s\":0}}],\"m\":{\"idKey\":\"0\"},\"s\":[\"\\u003cb data-key=\\\"\",\"\\\"\\u003e\",\"\\u003c/b\\u003e\",\"\"]},\"S\":[[\" and \"],[\", \"]],\"s\":[\"\\u003cp\\u003e\",\"\\u003c/p\\u003e\"]},\"meta\":{\"success\":true,\"errors\":{},\"capabilities\":[\"progressive_enhancement\"]},\"wire\":4}",
+      "html": "<p><b data-key=\"a\">1</b>, <b data-key=\"b\">2</b> and <b data-key=\"c\">3</b>, <b data-key=\"d\">4</b> and </p>"
+    },
+    {
+      "state": {
+        "Rows": [
+          {
+            "ID": "a",
+            "Text": "1",
+            "Done": true
+          },
+          {
+            "ID": "b",
+            "Text": "2",
+            "Done": true
+          },
+          {
+            "ID": "c",
+            "Text": "3",
+            "Done": true
+          },
+          {
+            "ID": "d",
+            "Text": "4",
+            "Done": false
+          }
+        ]
+      },
+      "message": "{\"tree\":{\"0\":[[\"u\",\"b\",{\"2\":{\"s\":[\", \"]}}]]},\"meta\":{\"success\":true,\"errors\":{},\"action\":\"next\"}}",
+      "html": "<p><b data-key=\"a\">1</b>, <b data-key=\"b\">2</b>, <b data-key=\"c\">3</b>, <b data-key=\"d\">4</b> and </p>",
+      "inPlace": true
+    },
+    {
+      "state": {
+        "Rows": [
+          {
+            "ID": "d",
+            "Text": "4",
+            "Done": false
+          },
+          {
+            "ID": "a",
+            "Text": "1",
+            "Done": true
+          },
+          {
+            "ID": "b",
+            "Text": "2",
+            "Done": true
+          },
+          {
+            "ID": "c",
+            "Text": "3",
+            "Done": true
+          },
+          {
+            "ID": "e",
+            "Text": "5",
+            "Done": true
+          }
+        ]
+      },
+      "message": "{\"tree\":{\"0\":[[\"a\",[{\"0\":\"e\",\"1\":\"5\",\"2\":{\"s\":[\", \"]}}]],[\"o\",[\"d\",\"a\",\"b\",\"c\",\"e\"]]]},\"meta\":{\"success\":true,\"errors\":{},\"action\":\"next\"}}",
+      "html": "<p><b data-key=\"d\">4</b> and <b data-key=\"a\">1</b>, <b data-key=\"b\">2</b>, <b data-key=\"c\">3</b>, <b data-key=\"e\">5</b>, </p>",
+      "inPlace": true
+    },
+    {
+      "state": {
+        "Rows": [
+          {
+            "ID": "d",
+            "Text": "4",
+            "Done": false
+          },
+          {
+            "ID": "b",
+            "Text": "2",
+            "Done": true
+          },
+          {
+            "ID": "c",
+            "Text": "3",
+            "Done": true
+          }
+        ]
+      },
+      "message": "{\"tree\":{\"0\":[[\"r\",\"a\"],[\"r\",\"e\"]]},\"meta\":{\"success\":true,\"errors\":{},\"action\":\"next\"}}",
+      "html": "<p><b data-key=\"d\">4</b> and <b data-key=\"b\">2</b>, <b data-key=\"c\">3</b>, </p>",
+      "inPlace": true
+    }
+  ]
+}

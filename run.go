@@ -131,6 +131,7 @@ type turn struct {
 	noMethod bool                     // only the errors of the page can change
 	errs     map[string]string        // what is already wrong before the method, by field
 	tr       *updateTrace
+	reads    *readFields // of the method, if msg.Reads
 	end      *sessionEnd // of the method, or nil
 	ofMount  bool        // for causeAsync: Mount asked for the work
 	full     bool        // Mount does its work itself, because the work that ran is too old
@@ -291,7 +292,7 @@ func (p *livePage) refresh(t *turn) error {
 		p.keep(next)
 		if p.conn != nil {
 			p.page.mount.mounted(ctx.pendingAsyncOps(), t.msg.N, ctx.shared.page.depth, false)
-			startStreams(p.connState, p.conn, ctx.pendingStreamOps(), true)
+			startStreams(p.connState, p.conn, ctx.pendingStreamOps(), 0, true)
 		}
 	}
 	ctx.shared.ended.Store(true)
@@ -388,6 +389,9 @@ func (p *livePage) context(t *turn) (*Context, *localSession) {
 	if p.w != nil && !t.signal { // as the Mount before an action, which has no response
 		c = p.h.withHTTP(c, p.w, p.request)
 		c.shared.canRenew = p.conn != nil && !does.mounts // Mount could redirect to its page forever
+	}
+	if t.msg.Reads {
+		t.reads = c.data.noteReads()
 	}
 	own := p.session(t)
 	c.session = own
@@ -540,6 +544,11 @@ func (p *livePage) message(t *turn, res *outcome) ([]byte, send.Cause, error) {
 	}
 	p.page.pending = p.page.isLoading() || len(res.async) > 0
 	cause := send.Cause{Reply: res.reply, Answers: t.msg.N, Reset: res.resets, Order: res.order}
+	if t.msg.Reads && res.reply != nil {
+		if cause.Read = t.reads.take(); cause.Read == nil {
+			cause.Read = []string{} // no method ran, so the app read no field
+		}
+	}
 	if res.reply != nil && res.reply.NoMethod { // over HTTP, a render would remove the errors of the page
 		msg, err := p.page.encode(changes{tree: &treeNode{}}, cause, nil)
 		return msg, cause, err
@@ -560,7 +569,11 @@ func (p *livePage) start(t *turn, res *outcome) {
 		spawnAsyncWork(p.asyncContext(), p.conn, work, t.msg.N)
 	}
 	p.startMountWork()
-	startStreams(p.connState, p.conn, res.streams, t.signal)
+	answers := t.msg.N
+	if t.cause == causeLink {
+		answers = 0 // the stream of a page is no result of the link to it
+	}
+	startStreams(p.connState, p.conn, res.streams, answers, t.signal)
 }
 
 // turn is the way of each change of the page over a WebSocket. It returns false when the

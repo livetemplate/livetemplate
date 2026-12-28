@@ -1,0 +1,40 @@
+{
+  "name": "found-options-move-beside-rows-that-swap",
+  "template": "{{if .On}}<li data-key=\"a\">1</li><li data-key=\"b\">2</li>{{else}}<li data-key=\"b\">2</li><li data-key=\"a\">1</li>{{end}}<select>{{range .Rows}}<option data-key=\"{{.ID}}\">{{.Text}}</option>{{end}}</select><select><optgroup label=\"g\">{{range .Rows}}<option data-key=\"{{.ID}}\">{{.Text}}</option>{{end}}</optgroup></select>",
+  "steps": [
+    {
+      "state": {
+        "On": true,
+        "Rows": [
+          {
+            "ID": "a",
+            "Text": "text a"
+          },
+          {
+            "ID": "b",
+            "Text": "text b"
+          }
+        ]
+      },
+      "message": "{\"tree\":{\"0\":{\"s\":[\"\\u003cli data-key=\\\"a\\\"\\u003e1\\u003c/li\\u003e\\u003cli data-key=\\\"b\\\"\\u003e2\\u003c/li\\u003e\"]},\"1\":{\"d\":[{\"0\":\"a\",\"1\":\"text a\"},{\"0\":\"b\",\"1\":\"text b\"}],\"m\":{\"idKey\":\"0\"},\"s\":0},\"2\":{\"d\":[{\"0\":\"a\",\"1\":\"text a\"},{\"0\":\"b\",\"1\":\"text b\"}],\"m\":{\"idKey\":\"0\"},\"s\":0},\"S\":[[\"\\u003coption data-key=\\\"\",\"\\\"\\u003e\",\"\\u003c/option\\u003e\"]],\"s\":[\"\",\"\\u003cselect\\u003e\",\"\\u003c/select\\u003e\\u003cselect\\u003e\\u003coptgroup label=\\\"g\\\"\\u003e\",\"\\u003c/optgroup\\u003e\\u003c/select\\u003e\"]},\"meta\":{\"success\":true,\"errors\":{},\"capabilities\":[\"progressive_enhancement\"]},\"wire\":4}",
+      "html": "<li data-key=\"a\">1</li><li data-key=\"b\">2</li><select><option data-key=\"a\">text a</option><option data-key=\"b\">text b</option></select><select><optgroup label=\"g\"><option data-key=\"a\">text a</option><option data-key=\"b\">text b</option></optgroup></select>"
+    },
+    {
+      "state": {
+        "On": false,
+        "Rows": [
+          {
+            "ID": "b",
+            "Text": "text b"
+          },
+          {
+            "ID": "a",
+            "Text": "text a"
+          }
+        ]
+      },
+      "message": "{\"tree\":{\"0\":{\"s\":[\"\\u003cli data-key=\\\"b\\\"\\u003e2\\u003c/li\\u003e\\u003cli data-key=\\\"a\\\"\\u003e1\\u003c/li\\u003e\"]},\"1\":[[\"o\",[\"b\",\"a\"]]],\"2\":[[\"o\",[\"b\",\"a\"]]]},\"meta\":{\"success\":true,\"errors\":{},\"action\":\"next\"}}",
+      "html": "<li data-key=\"b\">2</li><li data-key=\"a\">1</li><select><option data-key=\"b\">text b</option><option data-key=\"a\">text a</option></select><select><optgroup label=\"g\"><option data-key=\"b\">text b</option><option data-key=\"a\">text a</option></optgroup></select>"
+    }
+  ]
+}

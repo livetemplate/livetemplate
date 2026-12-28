@@ -21,6 +21,7 @@ type Cause struct {
 	Reply   *ResponseMetadata // nil for an update that is no reply
 	Answers uint64            // the number of the action, or 0
 	Reset   []string          // the fields of [UpdateResponse.Reset]
+	Read    []string          // the fields of [UpdateResponse.Read], nil if the client did not ask
 	Uploads bool              // see [UpdateResponse.Uploads]
 	Order   uint64            // see [UpdateResponse.Order]
 	Page    string            // see [UpdateResponse.Page]
@@ -49,6 +50,11 @@ type UpdateResponse struct {
 	// Reset has the names or ids of fields that must show the value of the server
 	// again, also if it did not change.
 	Reset []string `json:"reset,omitempty"`
+	// Read has the names of the fields whose value the app read in the action. Only
+	// the reply to a message with Reads has it, also if the app read none. Without it,
+	// the client cannot know if an app corrected the text to the value from before, or
+	// if it does not use the field at all.
+	Read []string `json:"read,omitempty"`
 	// Uploads says that only the state of the uploads changed, and not the data of the
 	// app. So each file input is for the same record as before, and keeps its file.
 	Uploads bool `json:"uploads,omitempty"`

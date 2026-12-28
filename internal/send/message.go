@@ -22,6 +22,7 @@ type ActionMessage struct {
 	N         uint64                 `json:"n,omitempty"`         // Number of the action over a WebSocket, 0 without one. See UpdateResponse.Answers.
 	Dialog    bool                   `json:"dialog,omitempty"`    // Action is the name of a button in a <form method="dialog">. A browser never sends this form, so the button needs no method.
 	Guessed   bool                   `json:"-"`                   // Action is the only empty field of a form post. It can be an empty input too.
+	Reads     bool                   `json:"reads,omitempty"`     // The client asks which fields the app reads. See UpdateResponse.Read.
 }
 
 // resolveSubmitterFallback fills msg.Action from msg.Submitter when Action

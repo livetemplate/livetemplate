@@ -412,12 +412,6 @@ func (r *Record) verdict(a answer, compare Compare) {
 		r.noVerdict(notes[a.None])
 		return
 	}
-	for _, d := range a.Rules["z"] {
-		if d.Rule == "z2" && d.Applied {
-			r.noVerdict("The browser changes its page at a later update, because the focus is in a field with suggestions.")
-			return
-		}
-	}
 	if compare == nil || r.Correct.Value == nil {
 		r.noVerdict("There is no correct page to compare with.")
 		return
@@ -449,7 +443,7 @@ var (
 	slotPath = regexp.MustCompile(`^(Page|\d+(\["([^"\\]|\\.)*"\])?(\.\d+(\["([^"\\]|\\.)*"\])?)*)$`)
 	element  = regexp.MustCompile(`^[a-zA-Z][\w.-]*$`)
 	pageID   = regexp.MustCompile(`^[a-z0-9]{1,32}$`)
-	keptFor  = []string{"focus", "guard", "popover", "datalist", "page", "redact"}
+	keptFor  = []string{"focus", "guard", "page", "redact"}
 )
 
 // clientStages are the stages whose rules the client sends.
