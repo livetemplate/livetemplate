@@ -572,22 +572,23 @@ func (p *livePage) turn(t *turn) bool {
 	if !does.reply {
 		t.tr = newTrace(p.h.config.Template, "websocket", "Push")
 	}
+	// The count of the work that runs or waits. The turn can end this work.
+	owed := max(p.page.mount.runs, p.page.mount.depth)
 	res := p.run(t)
-	p.afterRefresh(t, &res)
+	p.afterRefresh(t, &res, owed)
 	return p.show(t, &res)
 }
 
-// afterRefresh is for a Mount that a Changed started, and for its work. If it says that the
-// page is gone, the browser loads the page again.
-func (p *livePage) afterRefresh(t *turn, res *outcome) {
-	m := &p.page.mount
-	ofRefresh := t.ofMount && m.runs != 0 || t.full && p.reads.mark != 0
+// afterRefresh is for a Mount that a Changed started, for its work, and for a Mount that
+// replaces this work. If it says that the page is gone, the browser loads the page again.
+func (p *livePage) afterRefresh(t *turn, res *outcome, owed int32) {
+	ofRefresh := (t.ofMount || t.full) && owed != 0 || t.full && p.reads.mark != 0
 	switch {
 	case (t.signal || ofRefresh) && isGone(res.err):
 		closeByServer(p.conn, WSCloseSessionEnded, pageGone)
 	case ofRefresh && res.err != nil:
-		p.reads.failed(max(m.runs, p.reads.mark))
-	case t.ofMount && res.err == nil && m.left == 0:
+		p.reads.failed(max(owed, p.reads.mark))
+	case (t.ofMount || t.full) && res.err == nil && p.page.mount.left == 0:
 		p.reads.fails = 0
 	}
 }

@@ -138,7 +138,7 @@ func (p *livePage) startMountWork() {
 	for _, work := range m.next {
 		spawnAsyncWork(ctx, p.conn, work, m.answers)
 	}
-	m.next, m.stale, m.runs = nil, false, p.reads.mark
+	m.next, m.stale, m.runs = nil, false, max(p.reads.mark, m.depth)
 }
 
 // waitParam is in the address that a browser without JavaScript loads if the page has work of

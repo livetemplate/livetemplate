@@ -860,6 +860,57 @@ func TestReadsAfterAFailedWork(t *testing.T) {
 	p.waitFor("work of 1 rows")
 }
 
+// The work of a refresh gets too old, the Mount that replaces it fails, and core tries again.
+func TestReadsAfterAFailedReplacement(t *testing.T) {
+	for name, replace := range map[string]func(h LiveHandler, p *testPage){
+		"an action": func(_ LiveHandler, p *testPage) { p.send("note", map[string]any{"text": "typed"}) },
+		"a remount": func(h LiveHandler, p *testPage) {
+			if err := h.Remount("replaced"); err != nil {
+				p.t.Error(err)
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var works, version atomic.Int32
+			app := &scriptApp{db: &tasksDB{set: t.Name()}, mount: func(_ int32, s tasksState, ctx *Context) (tasksState, error) {
+				if err := ctx.Subscribe("replaced"); err != nil {
+					return s, err
+				}
+				s.Note = fmt.Sprintf("version %d", version.Load())
+				rows := len(s.Rows)
+				Async(ctx, func(context.Context) (string, error) {
+					switch works.Add(1) {
+					case 2: // of the refresh
+						time.Sleep(quiet)
+					case 3: // of the Mount that replaces it
+						return "", errors.New("service down")
+					}
+					return fmt.Sprintf("work of %d rows", rows), nil
+				}, func(s tasksState, result string, err error) (tasksState, error) {
+					if err == nil {
+						s.List = result
+					}
+					return s, err
+				})
+				return s, nil
+			}}
+			address, h := serveTasks(t, app, AsState(&tasksState{}), tasksPage)
+			p := openTestPage(t, address)
+			p.waitFor("work of 0 rows")
+			write(app, "one")
+			waitUntil(t, func() string {
+				if got := works.Load(); got != 2 {
+					return fmt.Sprintf("%d calls of the work, want 2", got)
+				}
+				return ""
+			})
+			version.Store(1)
+			replace(h, p)
+			p.waitFor("work of 1 rows")
+		})
+	}
+}
+
 // A link that runs Mount for a change that waits takes over its retry.
 func TestReadsAfterAFailedWorkOfALink(t *testing.T) {
 	var fails atomic.Int32
