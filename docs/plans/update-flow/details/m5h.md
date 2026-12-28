@@ -16,14 +16,16 @@ Each statement has a mark. (ran): a test shows it. (ran, first version): the tri
 
 ## State
 
-The owner approved the corrected plan on 2026-12-27. Done: the traps measured on v0.39.12 and on the branch of M5b, and the trial of the first version. The first build of Phases A and C is on the branch `m5h`. Two attacks found 13 faults each, nearly all in special rules for a page without a WebSocket. One rule replaced them, and it is built. A third attack found 12 faults, five of them from one source: a result came to a page that had changed. The rule for this is in decision 9. It is built, with the lines that were open in decisions 9, 12 and 13. Next: a fourth attack.
+Done: Phases A, C and D are on the branch `m5h` of core and client, and their tests passed. Next: `/simplify` for these three phases, then the docs repo and Phase E.
+
+The owner approved the corrected plan on 2026-12-27. Four attacks found faults, and the rule of decision 9 came from the third one. The fourth attack found only three faults that were put into its copy. A test now finds each of them.
 
 | Phase | What | Repos | Waits for | Status |
 |---|---|---|---|---|
-| A | A refused topic gives 403 | core, client, docs | nothing | ☐ |
+| A | A refused topic gives 403 | core, client, docs | nothing | ☐ `/simplify` and the docs repo are open |
 | B | Goes away with decision 1 | | | |
-| C | `Async` in `Mount` | core, docs | nothing | ☐ |
-| D | The tool shows actions and a slow `Mount` | core | C | ☐ |
+| C | `Async` in `Mount` | core, docs | nothing | ☐ `/simplify` and the docs repo are open |
+| D | The tool shows actions and a slow `Mount` | core | C | ☐ `/simplify` and one criterion are open |
 | E | The restart and the memory limit | core, lvt | M5d Phase C for the restart | ☐ |
 | F | All suites, the docs, the changelog | all | A, C, D, E | ☐ |
 
@@ -64,16 +66,16 @@ M5h turns no line of the tool green. The number stays 52 of 52.
      - because: the same app with the slow call directly in `Mount` works like this today. So `Async` is never worse than no `Async`
      - alternative: the action runs first, and its answer waits | because: behind a proxy with a time limit, the action ran and the user did not see it. An older answer also replaced a newer one (ran)
    - A page load for a browser does not start the work, and the page shows "Loading". The `Mount` of the socket starts it, so the work runs one time (ran)
-   - On a connection, a result shows only if the state is the one from which the work started. If something else changed the state, core drops the results. It then runs `Mount` one more time with the work inside, as without `Async` (open)
+   - On a connection, a result shows only if the state is the one from which the work started. If something else changed the state, core drops the results. It then runs `Mount` one more time with the work inside, as without `Async` (ran)
      - because: after a sign-out that empties the state, the report of the last user came back and was saved. A message that came while the list loaded went away (ran, third attack)
      - The second time, clicks wait as without `Async`, so the data comes after at most two runs. A page also gets its data if changes come faster than the work ends
      - A change is a method that ran, also with an error or without a change, because core cannot see a change inside a map. An action, a push, an upload, a result of a different `Async` and a `Stream` event count. A `Mount` that gives a different state does the work itself. If a `Mount` leaves the state as it was, the running work goes on, and the newest work starts after it (ran)
      - After a link, a user who clicks during the work sees the click at once, and the data one run later. In one test with work of 2 seconds, the data came after 4.0 seconds. The direct call showed both after 2.0 to 2.5 seconds (ran)
      - alternative: the docs show a check in `apply` | because: the check that the docs gave passed, and the data was still old (ran)
      - alternative: clicks wait until the first result is there | because: one slow report then stops the whole page
-   - A refused topic, an `EndSession` or a `Mount` that asks for no work ends the running work. A different error of a `Mount` does not end it (open)
+   - A refused topic, an `EndSession` or a `Mount` that asks for no work ends the running work. A different error of a `Mount` does not end it (ran)
      - because: after one short fault, the page otherwise never got its data (ran)
-   - `ctx` of the work has the values of the request, for example the tenant that a middleware puts there (open). Without them, a connection loaded no rows of the tenant (ran)
+   - `ctx` of the work has the values of the request, for example the tenant that a middleware puts there (ran). Without them, a connection loaded no rows of the tenant (ran)
    - After a break, the new connection does the work inside `Mount`, so the page keeps its data and "Loading" does not come back (ran)
    - Several calls run at the same time. `.lvt.Pending` is true only for the first work of a page and after a link (ran)
    - The work of `OnConnect` goes on like the work of an action (ran). An error or a panic of the work goes to `apply`, as in an action
@@ -170,9 +172,9 @@ Each phase starts with an Audit, which reads the code again and changes this pla
 - Audit: decision 16 moved to M5d Phase C, see its reason.
 - Implementation: decisions 15 and 16.
 - [ ] `/simplify` on the diff.
-- [ ] `TestRefusedTopic` (new): 403 for a page load, a POST and a JSON request. A panic or an error in the check gives 500. The page has no data of the state.
-- [ ] `TestRefusedTopicAfterABreak` (new) in Chrome: after a break, the page and its text stay as on v0.39.12, without the news of the topic.
-- [ ] `git grep -n 'IsInitialMount' docs/references` shows no guard around `Subscribe`.
+- [x] `TestRefusedTopic`: 403 for a page load, a POST and a JSON request. A panic or an error in the check gives 500. The page has no data of the state.
+- [x] `TestRefusedTopicAfterABreak` in Chrome: after a break, the page and its text stay, and the news of the topic do not come. v0.39.12 itself was not run again.
+- [x] `git grep -n 'IsInitialMount' docs/references` shows no guard around `Subscribe`.
 - Learn:
 
 ### Phase C: `Async` in `Mount`
@@ -180,26 +182,35 @@ Each phase starts with an Audit, which reads the code again and changes this pla
 - Audit: try work that never ends in the request of a robot, `http.TimeoutHandler`, and a robot that opens 1,000 slow pages.
 - Implementation: decisions 9 and 11 to 13.
 - [ ] `/simplify` on the diff.
-- [ ] `TestAsyncInMount` (new): each cause of decision 9 that core has at this time. For a page load with its socket, the work runs one time.
-- [ ] `TestAsyncMountAgain` (new, with `-race`): a second `Mount` during the work of the first. The page shows the newest result, and 100 `Remount` calls leave no work without end.
-- [ ] `TestSlowPage` (new) in Chrome: with work of 1 second, the page shows in 300 ms, and then the result. Without JavaScript, the page has the result.
-- [ ] A request without `Sec-Fetch-Dest` gets the full page.
-- [ ] A 404, a redirect and a cookie of `Mount` work with an `Async` in the same `Mount`.
-- [ ] `TestAsyncOldResult` (new): an action that empties the state, a lost right, and a pushed message during the work. No data of before comes to the page or into the store, and the message stays. The data comes after at most two runs, also with a click in each run.
-- [ ] A `Mount` that fails one time during the work, and a link that fails: the page still gets its data.
-- [ ] The work gets the values of the request on a page load, a socket and a link.
-- [ ] In Chrome, 4 seconds of errors after the page load: the page and the typed text stay, and the data comes.
-- [ ] In an app without `Async`, a second tab does not remove the flash of the first one. A click during a slow new WebSocket goes over HTTP.
-- [ ] With the WebSocket turned off, the first JSON request brings the result. "Loading" ends also after an error and a panic of the work.
+- [x] `TestAsyncInMount`, with the JSON request in `TestAsyncInMountOverHTTP/who_waits`: each cause of decision 9 that core has. For a page load with its socket, the work runs one time.
+- [x] `TestAsyncInMountRemounts` with `-race`: more than 100 `Remount` calls during the work. The page shows the newest result, and no work is left.
+- [x] `TestSlowPage` in Chrome: with work of 1 second, the page shows in 300 ms, and then the result. Without JavaScript, the page has the result.
+- [x] `TestAsyncInMountOverHTTP/who_waits`: a request without `Sec-Fetch-Dest` gets the full page.
+- [x] `TestAsyncInMountOverHTTP/status_and_cookies_of_Mount`: a 404, a redirect and a cookie of `Mount` work with an `Async` in the same `Mount`.
+- [x] `TestAsyncOldResult` and `TestAsyncInMountFails`: an action that empties the state, a lost right, and a pushed message during the work. No data of before comes to the page or into the store, and the message stays. The data comes after at most two runs, also with a click in each run.
+- [x] `TestAsyncInMountFails`: a `Mount` that fails one time during the work, and a link that fails. The page still gets its data.
+- [x] `TestAsyncInMountValues`: the work gets the values of the request on a page load, a socket and a link.
+- [x] `TestSlowPage/a_short_fault` in Chrome: 4 seconds of errors after the page load. The page and the typed text stay, and the data comes.
+- [x] `TestAsyncInMountOverHTTP/a_flash_after_a_form_in_an_app_without_work`: a second tab does not remove the flash of the first one. A click during a slow new WebSocket goes over HTTP (client, `visibility-reconnect.test.ts`, "goes over HTTP while it opens").
+- [x] `TestSlowPage/without_a_WebSocket` and `TestAsyncInMountOverHTTP/Loading_ends_in_the_answer_to_the_JSON_request`: with the WebSocket off, the first JSON request brings the result. "Loading" ends also after an error and a panic of the work.
 - Learn:
 
 ### Phase D: the tool
 
-- Audit: read what `inspect_record.go` already records for each action.
+- Audit (done): decisions 17 and 18 hold.
+  - `inspect_record.go` records the name, the data and the state of each action. It records no guard, no time of `Mount` and nothing of what a page offers.
+  - The action methods come from `dispatch.go :: buildMethodCacheNewSignature`, without `Mount`, `OnConnect` and `OnDisconnect`. `OnUpload` is no action method, so the list does not have it.
+  - `WithActionGuard` is one function for each handler.
+  - The server has the HTML of each page: of the page load, and after each update. So it reads from it which actions the page offers, as the client sends them.
+  - A script of the app can send an action that no element names. So "not offered" states a fact, and is no fault.
+  - The server reads the names with patterns, and it errs to "offered". For example, any field offers `change`.
 - Implementation: decisions 17 and 18.
+  - An action that never ran has "did not run". An action that ran from a page without it has "not offered (1 of 2 runs)".
+  - `Mount` has one row for each handler: the runs, the last and the longest time, `Async`, and the mark "slow, without Async".
+  - The mark depends on whether `Mount` called `Async`. So work that is a part of `Mount` over HTTP gives no mark.
 - [ ] `/simplify` on the diff.
-- [ ] `TestInspectActions` (new): the list has each action once, with the guard and with "offered" or "not offered".
-- [ ] `TestInspectMount` (new): a `Mount` of 200 ms has the mark, and one with the same time in `Async` has none.
+- [x] `TestInspectActions`: the list has each action once, with the guard and with "offered" or "not offered". `TestOfferedActions` has each way a page names an action, and `TestActionsAndMount` shows the list in Chrome.
+- [x] `TestInspectMount`: a `Mount` of 200 ms has the mark, and one with the same time in `Async` has none.
 - [ ] The examples of docs give no line with the word "warning".
 - Learn:
 
@@ -231,6 +242,7 @@ Each phase starts with an Audit, which reads the code again and changes this pla
 - A fast query without `Async` runs two times for each page that opens. The owner decided on 2026-12-27 not to change this in M5.
 - `Remount` and a tab sync in an app with many tabs start the `Async` of `Mount` in each tab.
 - A browser with JavaScript that cannot load the client script keeps "Loading" (open). The page does not work there today either.
+- The list of actions is only on the page of `WithInspect`. `LVT_INSPECT=log` does not print it.
 
 ## Contract
 
