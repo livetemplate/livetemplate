@@ -570,7 +570,7 @@ The trial was slower than the client before Phase D in the operations of this ta
   - The first tree with custom elements that draw themselves takes 6 ms and not 5 ms with 1,000 of them.
   - The repairs after the second attack add at most 5%, or less than 0.5 ms, to an operation. Most operations take the same time as before them.
 - An update that changes all of many custom elements that draw themselves can take longer than with the released client. Each element draws in the new HTML and in the page. Times are script time in Chrome, released client and now, median of 3:
-  - 1,000 elements with a list with keys in each: 122 ms and 151 ms if the class writes an attribute, 145 ms and 168 ms if it draws inside. With 4,000 it is quicker: 676 ms and 552 ms, 765 ms and 636 ms. The client parses the rows of all elements together, after the tenth
+  - 1,000 elements, each with a list with keys: 122 ms and 151 ms if the class writes an attribute. If it draws inside, 145 ms and 168 ms. With 4,000 it is quicker: 676 ms and 552 ms, 765 ms and 636 ms. The client parses the rows of all elements together, after the tenth
   - 1,000 elements with 3 nested, without a key: 179 ms and 365 ms. 1,000 `sl-badge` without a key: 70 ms and 82 ms
   - A lower bound for 1,000 elements is one parse and two draws, about 40 ms. The rest is work of the client for each element: it compares, and it watches what each element changes. To draw only one time, the client needs another design
   - If only one of the elements changes, the client is much faster than the released one
