@@ -13,7 +13,7 @@ Marks: (ran) is a test on the newest local branches or in Chrome. (ran before) i
 
 ## State
 
-Done on 2026-12-26: the audit of the client with 61 small tests. Then a second agent tried to refute this plan with 15 tests, with Chrome and with core. Its results changed the decisions 4 to 14, 17, 21 and 22, and the contract. Next: Phase A, and the first part of Phase B. The owner answered the eight questions on 2026-12-26, each as recommended.
+Done on 2026-12-26: the audit of the client with 61 small tests. Then a second agent tried to refute this plan with 15 tests, with Chrome and with core. Its results changed the decisions 4 to 14, 17, 21 and 22, and the contract. The owner answered the eight questions on 2026-12-26, each as recommended. The code of `events/` is written on the client branch `m5e-events-new` and is not connected yet. The plan has the approved changes of 2026-12-28. Next: connect it in the client after M4b.
 
 | Phase | What | Repos | Tool lines | Waits for | Status |
 |---|---|---|---|---|---|
@@ -26,7 +26,7 @@ Done on 2026-12-26: the audit of the client with 61 small tests. Then a second a
 
 Phase C can start before the end of M5d, but the two share files. So these parts run one after the other:
 
-- `state/change-auto-wirer.ts`: M5d Phase D changes it (its decision 16), and Phase C deletes it. That part of M5d comes after Phase C, in `events/hold.ts`.
+- `state/change-auto-wirer.ts`: M5d Phase D changes it (its decision 16), and Phase C deletes it. That part of M5d comes after Phase C, in `events/line.ts`.
 - `dom/redact.ts`: M5d Phase F and Phase C both change it. M5d Phase F comes after Phase C.
 - `livetemplate-client.ts`: only one phase at a time changes it.
 - The code for a submit: M5f Phase E comes after Phase C. In the other sequence, it is written two times.
@@ -43,7 +43,7 @@ Each row is a test in Phase A. "Today" is the newest client branch, and all rows
 | Clicks a submit button with `lvt-on:click="preview"` | `preview`, then `save` | `preview` | 4 |
 | Presses Enter in a form whose first button is this Preview button | `preview`, then `save` | `save` | 4 |
 | Clicks a label with a checkbox, in a row or with its own `lvt-on:click` | The action runs two times | One time | 4 |
-| Ticks a checkbox with `lvt-on:change` or `Change()`, in a row with `lvt-on:click` | `open` and `toggle` | `toggle` | 4 |
+| Ticks a checkbox with `lvt-on:change` or `Change()`, in a row with `lvt-on:click` | `open` and `toggle` | `open` and `toggle`, as today | 4, 14 |
 | Presses Enter in a field with `lvt-key="Enter"`, in a form | The action without the text, then the submit | One action, with the text | 4 |
 | Presses a key that an element and the window name in `lvt-key` | Two actions | The one of the element | 4 |
 | Presses Escape in a field that listens to all keys, and the window names Escape | Both | Both | 4 |
@@ -64,12 +64,12 @@ Each row is a test in Phase A. "Today" is the newest client branch, and all rows
 | An update removes a private field with a held save | The private value goes out | The sign that there is a value | 10 |
 | `disconnect` with a held save | It goes out | It does not go out | 10 |
 | Drags a throttled slider to 90 | The server keeps 10 | 90 | 12 |
-| Scrolls or clicks five times, with `lvt-mod:debounce` | One action | One, with the data of the last event | 12 |
+| Scrolls or clicks five times, with `lvt-mod:debounce` | One action | One. A click has the `data-*` and the value of its element from the last click. All other values are from now | 10, 12 |
 | Clears a search field with a debounce (event `search`) | Goes at once | Goes at once | 12 |
 | Chooses in a select with `lvt-on:change`, and the server corrects it | The value of the server shows | The same | 13 |
 | `data-n="Infinity"`, `data-ok="true"`, `data-zip="90210"` on a button | `null`, a bool, a number | Three texts | 15 |
 | Chooses two entries in a select with `multiple` and `lvt-on:change` | One of them | Both | 15 |
-| Ticks and unticks a checkbox with `lvt-on:change` | `on` for both | Question 1 | 15 |
+| Ticks and unticks a checkbox with `lvt-on:change` | `on` for both | Its value, with and without the tick | 15 |
 | `lvt-on:change` on an element around a select | No value | The name and the value of the select | 15 |
 | Submits a form with `lvt-on:submit` | The button is missing, and `no-intercept` has no effect | The rules of each other submit | 8 |
 | `lvt-on:dblclick`, `paste`, `pointerdown`, `focus`, `blur`, `mouseenter`, `mouseleave` | Nothing, and no error | The action | 3 |
@@ -85,33 +85,47 @@ Each row is a test in Phase A. "Today" is the newest client branch, and all rows
    - One list has all roots of the page, and the nearest root takes the event
 2. The listener for a click and a submit stays on the document, behind those of the page (`listenLast`, decision 2 of [M5a](m5a.md)). Other events keep their place in the bubble phase.
    - alternative: listeners on the root, as in the first trial | because: a page script that adds its listener later can then not cancel the click
-   - An event that does not bubble, for example `focus`, asks only its target
-3. The client listens to each event name that it finds in `lvt-on:`. The scan of added elements exists (M4b, Phase C). The list of 17 names goes, and `delegatedEvents` of a custom attribute has no effect any more.
+   - An event that does not bubble, for example `focus`, asks only its target. The client ignores `input`, `change`, `click` and `submit` that do not bubble.
+     - alternative: the client handles such an event too | because: a script sends them to tell only the page. The client then sent an action two times
+3. The 13 most used events have a listener from the start. Other events come from the page: the client listens to each event name that it finds in `lvt-on:`. The scan of added elements exists (M4b, Phase C). `delegatedEvents` of a custom attribute has no effect any more.
    - alternative: keep the list | because: `dblclick` then does nothing, without an error (ran)
+   - alternative: the client finds all event names in the page | because: a script can add an element and send its event at once
 
 **One act, one action (Phases A and C)**
 
-4. The element nearest to the target wins, and its action is the only one of the act. An act has all events that the browser makes from it. Examples are the click on a label and on its field, and a click with its `change` or its submit. Enter with its click and its submit is one act too.
+4. The element nearest to the target wins, and its action is the only one of the act, except `Change()` of a named field (decision 14). An act has all events that the browser makes from it. Examples are the click on a label and on its field, and a click with its `change` or its submit. Enter with its click and its submit is one act too, also on a link.
+   - alternative: Enter and the click of a link are two acts | because: Chrome sends the click of a link earlier than a button's. The row around it then acted too
    - A submit button belongs to its form, so the row around it gets nothing
      - alternative: both, as today and in LiveView (read) | because: a click on Delete also opens the row
    - A submit button with its own `lvt-on:click` sends this action, and the form stays. If the submit has the same action, only the submit goes, because it has the fields
    - Enter in a field clicks the first submit button (ran). This click never counts as `lvt-on:click`, so Enter still saves if the first button is Preview. The client knows this click: it comes from the browser during an Enter, has `detail` 0, and the focus is not on the button (ran in Chrome)
-   - A checkbox, a radio button or a select that sends its `change` takes the click from the row. Chrome sends the click of the row first (ran), so the client must look ahead
+   - A select that sends its `change` takes the click from the row. Chrome sends the click of the row first (ran), so the client must look ahead
+     - alternative: the row waits for the `change` of a checkbox, a radio button and a select | because: a select's `change` can come much later. A checkbox's `change` comes in the same moment
      - alternative: also a text field, a link or a popover button | because: a click on them is no change. The row reacts today, and an app can need this
+   - A click on a label sends its action at once. The click on its field runs only what did not run yet
+     - alternative: the click on the label waits for the click on its field | because: a page can stop the second click. Then the action was lost
    - An Enter that a field names in `lvt-key` sends the name and the value of the field, and the form does not go. If the form has the same action, only the submit goes
      - because: today this action has no text (ran). Other keys stay without it, because a text in a message counts as sent (M4b, decision 11), and an arrow key saves nothing
    - A link with `lvt-on:click` sends its action and opens the page, as today (M5a, decision 4)
-   - An element takes a key from the window only if its `lvt-key` names this key. An element without `lvt-key` only listens, and its action comes beside the other one, as today. All elements that listen to the window get the event
+   - An element takes a key from the window only if its `lvt-key` names this key. An element without `lvt-key` only listens. Its action comes beside the other one only for a listener on the window. In the page, an element around it gets nothing. All elements that listen to the window get the event
      - alternative: each element with an action takes the key, as in LiveView, which asks only the target itself (read) | because: Escape then closes nothing while the cursor is in the autocomplete of lvt
+     - alternative: such an action also comes beside the other one | because: a text field with a key listener sends a message at each new line
 5. The rules of `decide` have a fixed order, in the [contract](#contract). `data-confirm` asks after each rule that drops the act, and before each rule that gives it to the browser.
    - because: otherwise the client asks for a click that it drops, or a form goes out after the user said No. M5a repaired the second fault
+   - Only the question of the button stops the action of the button. The form asks before the browser gets it.
+     - alternative: the question of the form also stops a button with its own action | because: this is how it works today
 6. While the user composes a character, for example in Japanese, no key sends an action. A held Enter, and a held key on a form, act one time. Other keys still repeat, because arrow keys need this.
    - The submit event does not say that the key is held, so the client notes it at `keydown` (ran in Chrome)
    - Safari possibly ends the composition before the key event, so `keyCode` 229 also counts as composing (open)
-7. While a submit waits and its `<fieldset>` is locked, the client drops each other submit of this form, also from a button outside the `<fieldset>`. Its fields would be missing. With only `lvt-form:disable-with`, the client drops a second submit of the same button, and Cancel works.
+7. While a submit waits and its `<fieldset>` is locked, the client drops another submit of this form. It does so only if fields are missing in it, the user typed nothing since, and the values are the same. Its fields would be missing. With only `lvt-form:disable-with`, the client drops a second submit of the same button, and Cancel works.
    - alternative: each click on an element that waits does nothing, as in LiveView (read) | because: fast clicks on "+1" must all count (M5d, Phase E)
-   - alternative: the client stops a second submit in each form with a field, and a form with only buttons stays free | because: a second chat message is then refused while the first one has no answer. **Owner, question 3.**
+   - alternative: the client stops a second submit in each form with a field, and a form with only buttons stays free | because: a second chat message is then refused. The first one has no answer yet. **Owner, question 3.**
+   - alternative: the client drops each other submit of this form, also from a button outside the `<fieldset>` | because: a second chat message with the same text was lost
    - `lvt-form:disable-with` also works on a button outside a form
+   - A button outside a form gets its focus back after the lock
+     - alternative: none considered | because: a keyboard user cannot press it a second time otherwise
+   - A button outside a form shows its icon again after `lvt-form:disable-with`. It does not if the server wrote something else
+     - alternative: none considered | because: after the lock, only the text came back
 8. `lvt-on:submit` gets the rules of each other submit: `lvt-form:no-intercept`, the button and its value.
 9. The browser sends a form to a different server. It also sends a form without any action name whose `method` is `get` or whose `action` has a different path. `lvt-on:submit` counts as an action name in both cases.
    - alternative: `lvt-form:no-intercept` on each such form | because: a search form of plain HTML then reports a success and does nothing (known gap of M5b)
@@ -120,27 +134,36 @@ Each row is a test in Phase A. "Today" is the newest client branch, and all rows
 
 **Held saves (Phases A and C)**
 
-10. The client collects the data at the event, and not when the timer ends. One line holds all actions that wait. A newer one replaces an older one with the same action from the same field, or from the same element if there is no field.
-    - because: after a different record opens, the timer of today reads the field of the wrong record (ran)
+10. An act that waits reads the values when it goes, and not at the event. The pressed element keeps its own `data-*` and value, if they were not empty. If the page shows a different record or a different text, the act sends the values from before. A private value stays private. The client checks only that the element is still in the page. **Owner, 2026-12-28.** A row is a different record only if its `data-key` changed, and a new key makes a new element. One line holds all actions that wait. A newer one replaces an older one with the same action from the same field, or from the same element if there is no field. All checkboxes of one list count as one field. An act with the values of an earlier record goes out first.
+    - alternative: the client collects the data at the event | because: after a different record opens, the timer of today reads the wrong record (ran). A new record gets its id from the answer to its first save. With the old values, the second save has no id, and the server makes a second record
+    - A save keeps its old version number, so the server can refuse it. **Owner, 2026-12-28.**
     - If the connection ends, the client calls `flush`. The save is then lost with the note "Not sent", as M5d decided (decision 16). Otherwise it goes out later, into the page after the break, which can show a different record
-    - A save goes away when its field shows a value of the server, as in M4b
+    - Only a save from typing or from a changed field goes away when its field shows a value of the server. It goes away only if no other new text is in it. A submit stays
+      - alternative: a save goes away when its field shows a server value, as in M4b | because: the user asked for the submit
 11. A click, a submit, or an action of an element with `lvt-key` first sends the held saves. An act that has the value of the field drops the save. The owner decided this in M4b (decision 11), and `Change()` does it today. A held scroll or a held click does not go out early.
     - Another key, hover and scroll send no held save. Otherwise a field with a `keydown` action has no pause any more
-    - For a link, the saves go out when the pointer goes down, and at the click if the user uses the keyboard. The prefetch of M5d is a rule of the browser, and the client cannot make it wait. So the client removes this rule while a save is held or has no answer
+    - For a link, the saves go out after the click, and only if the browser opens a page in this tab. The client also sends them before it opens a page itself
+      - alternative: the saves go out at pointer down, or at a keyboard click | because: an answer can move the link before the click. A page can also use a link as a button that changes the text
     - `pagehide` is the last chance, before M5d sets the state `off` and before `RequestLine.leave`. A message there arrived 25 of 25 times in Chrome (ran, on one computer without delay)
     - alternative: send at `blur`, as LiveView does (read) | because: a key or a click on the same field needs no `blur`
 12. Debounce and throttle work on each element and on the window. A throttle sends the first event at once and the last one at the end of the time. For a click and a submit it drops the others, as today. If an element has both attributes, the debounce wins. The event `search` never waits.
 13. `lvt-on:change` is no automatic save, as today. This answers the open point of M5f: its rule k6 is only for `lvt-on:input` and `Change()`, and k5 stays before it.
     - alternative: each `change` is automatic | because: M4b then hides a correction of the server in a select with the focus (ran). A select that opens Bob can also keep the photo of Ann (read)
     - The cost: in a form without `data-key`, such a select can empty a chosen file, if its answer changes something in the form
-14. `Change()` gets each named field that has no `lvt-on` of its own for `input` or `change` (**owner, question 5**). These never send it: a password, a file, a private field, a field whose `autocomplete` starts with `cc-` or is `one-time-code`, a form with `lvt-form:no-intercept`, and a form that the browser sends (decision 9). A text waits 300 ms, and `lvt-mod:debounce` changes this. A choice goes at once.
+14. `Change()` gets each named field that has no `lvt-on` of its own for `input` or `change` (**owner, question 5**). These never send it: a password, a field that was a password, a field with `autocomplete="current-password"`, a file, and a private field. A field whose `autocomplete` starts with `cc-` or is `one-time-code` never sends it. Fields of a form with `lvt-form:no-intercept`, or of a form that the browser sends (decision 9), never send it either. A text field with the name of a password is private too, except if it came new and empty. A text waits 300 ms, and `lvt-mod:debounce` changes this. A choice goes at once.
     - alternative: core names the fields | because: this needs a new part in the first message
+    - alternative: only the password field itself is private | because: a page can show the password as text
+    - A card with a click action and a checkbox in it runs both its action and `Change()`, as today. An app that does not want this writes `lvt-on:change` on the checkbox. **Owner, 2026-12-28.**
+      - alternative: only `Change()` runs | because: the app did not name an action for the checkbox
+    - `Change()` also gets a custom element with a name. A switch sends its value or `true`, and `false` if it is off
+      - alternative: none considered | because: a switch of a component library sent the same value for on and off
 
 **The values (Phases A to C)**
 
 15. One reader makes the data for all ways: WebSocket, HTTP and a form with a file. A text stays a text, also from `data-*` and from buttons (**owner, question 2**). `parseValue` goes.
     - because: the type depends on the digits today. The id `61977923` arrives as a number and `6197a923` as text (ran). `Bind` and `GetString` repair this, but code that reads the raw data does not
-    - Fields with one name, and a select with more than one choice, send a list. Their edits then count as sent (known gap of M4b)
+    - Fields with one name, and a select with more than one choice, send a list. **Owner, 2026-12-28.** Only fields inside the app, or inside the element that names the action, count for this list. Their edits then count as sent (known gap of M4b)
+      - alternative: fields with one name count anywhere on the page | because: the page around the app can have a checkbox with the same name
 16. If two sources have the same name, the clicked button wins over the field, and the field wins over the `data-*` of its form.
     - because: a button with `data-id` in a row says more than a hidden field. It is so today (ran)
 17. Core reads what HTML sends without JavaScript:
@@ -158,6 +181,8 @@ Each row is a test in Phase A. "Today" is the newest client branch, and all rows
     - alternative: `aria-busy` on each clicked button | because: Pico CSS then shows a turning wheel at each fast click
 19. `send` can refuse an act, and the browser then does what it does without the client. If `send` answers that the act waits, `events.end(id, result)` ends the wait.
     - because: tinkerdown then keeps its busy rule and its unnamed forms, without an option in the client
+    - If an error in the client comes after the action went out, the browser does not send the form
+      - alternative: none considered | because: the server gets the form two times otherwise
 
 **The package and an app inside a page (Phase C)**
 
@@ -198,7 +223,7 @@ The move changes nothing in the 22 example folders of the list in the handoff no
 
 | Repo | Files | Decisions |
 |---|---|---|
-| client | `events/attach.ts`, `events/find.ts`, `events/decide.ts`, `events/collect.ts`, `events/hold.ts`, `tests/events.test.ts` (all new?) | 1 to 16, 18, 19 |
+| client | `events/attach.ts`, `events/line.ts`, `events/typed.ts`, `events/gesture.ts`, `events/mark.ts`, `events/change.ts`, `events/forms.ts`, `events/keys.ts`, `events/drag.ts`, `events/act.ts`, `tests/events.test.ts` (all new?) | 1 to 16, 18, 19 |
 | client | `dom/event-delegation.ts` keeps click-away, the triggers of `lvt-el:`, the focus trap and autofocus. `state/change-auto-wirer.ts`, `utils/rate-limit.ts` and `state/html-scanner.ts` go, if no other code uses them | 3, 10 to 14, 22 |
 | client | `livetemplate-client.ts`, `state/form-lifecycle-manager.ts`, `state/open-actions.ts`, `state/origins.ts`, `state/sent-value.ts`, `transport/request-line.ts`, `attribute-registry.ts`, `types.ts`, `dom/cancelled.ts`, `dom/redact.ts`, `dom/form-methods.ts` | 2 to 5, 7, 9 to 11, 15, 18, 19 |
 | client | `package.json`, `browser.ts` (new?), `dom/link-interceptor.ts`, `dom/hash-link.ts`, `dom/directives.ts`, `tests/package.test.ts` (new?) | 11, 20 to 22 |
@@ -208,6 +233,8 @@ The move changes nothing in the 22 example folders of the list in the handoff no
 | docs | `content/reference/client-attributes.md`, `content/reference/api.md`, `content/client/index.md`, `content/guides/custom-attributes.md`, `examples/patterns/` | 3, 4, 14, 20 to 24 |
 | tinkerdown | `client/src/blocks/interactive-block.ts` and its test, `client/src/blocks/embed-lvt-block.ts`, `embed_lvt.go`, `vocabulary.go`, `refs.go`, `markdown.go`, the attribute reference | 1, 19 to 22 |
 
+Each file has one job. The sequence of the rules is in `events/attach.ts`.
+
 ## Assumptions to verify before building
 
 - Firefox and Safari show the click of decision 4 in the same way as Chrome (open).
@@ -215,7 +242,7 @@ The move changes nothing in the 22 example folders of the list in the handoff no
 - The scan of M4b Phase C sees an `lvt-on:` attribute that an update adds to an old element.
 - No template of the apps depends on two actions from one act. The audit of Phase C searches for `lvt-on:click` around a form, on a submit button, and around a field with an action.
 - No app reads the raw data of a `data-*` attribute as a number or a bool. A search in lvt, docs and tinkerdown on 2026-12-26 found only `done` in `markdown.go` of tinkerdown, which comes from a checkbox (read).
-- A save that goes out when the pointer goes down is stored before the next page runs `Mount`. The two use different connections, so this is a race, also without the prefetch (open). If the test shows an old text, the client opens the link only after the answer to the save, and waits at most one second.
+- A save that goes out after the click is stored before the next page runs `Mount`. The two use different connections, so this is a race, also without the prefetch (open). If the test shows an old text, the client opens the link only after the answer to the save, and waits at most one second.
 
 ## Phases
 
@@ -226,7 +253,8 @@ Each phase starts with its audit, and changes this plan before the code. At its 
 - [ ] `/simplify` on the diff.
 - [ ] `events.test.ts` has one test for each row of [the cases](#cases), and one for each rule of the lists e and g.
 - [ ] The 38 cases of `m5-diff.test.ts` give the values of the column "after the move", with `send` only and without a client.
-- [ ] A random test makes 10,000 sequences of clicks, keys, inputs and pauses, with rows, labels, checkboxes and forms. It opens a different record at each point of a pause. Each act gives at most one action, except for elements that listen to all keys or to the window. The last message for each field has its last text, and its own record.
+- [ ] A random test makes 10,000 sequences of clicks, keys, inputs and pauses, with rows, labels, checkboxes and forms. It opens a different record at each point of a pause. Each act gives at most one action, except for elements that listen to all keys or to the window, and for `Change()`. The last message for each field has its last text, and its own record.
+- [ ] A second random test in `tests/events.test.ts` adds a slow server, a second person, new records, and lists with a form in each row. The first random test has no server that answers late, so it cannot find a save with a wrong id.
 - [ ] In Chrome: Enter with a Preview button first, a held Enter, a click on Preview with the mouse and with Space, and a select in a row.
 - [ ] A page script that adds its listener after `attachEvents` can still cancel a click and a submit. So can `onclick="return confirm()"`.
 - [ ] `git grep "events/"` in the source of the client finds only the new files.
@@ -249,6 +277,7 @@ Each phase starts with its audit, and changes this plan before the code. At its 
 - [ ] Two apps on one page, side by side and one in the other: each click goes to one app one time. After `disconnect` of one, the other works. Back and `#` in the page do not change an app with `embedded: true`.
 - [ ] `package.test.ts` (new) builds a page with esbuild and its usual settings. The import has the class and connects nothing.
 - [ ] `git grep -nE 'parseValue|changeAutoWirer|updateDocumentTitle|__lvt_delegated|rateLimitedHandlers'` in the source of the client finds nothing.
+- [ ] Each of the four duties has a test: `update`, `isOther`, `forget` and `flush`. The client says nothing about rows, because without `update` a text can go into a different record.
 - [ ] A test compares the listeners of the page before `connect` and after `disconnect`, also with a held save.
 - [ ] The compressed bundle is not larger than before this phase. A page with 10,000 rows is not slower to connect.
 - [ ] The browser tests of lvt and docs pass, and each changed test names its decision.
@@ -259,6 +288,7 @@ Each phase starts with its audit, and changes this plan before the code. At its 
 - [ ] `git grep -nE 'lvt-debounce|lvt-form:action'` in client, core, lvt and docs finds only changelogs and old plans. `Handle` names one that is still in a template, with its replacement.
 - [ ] `TestHighlightOnlyChanged` (new) in Chrome: an update of one row flashes this row, and not the others. A test with one focus trap in another keeps the cursor in the inner one.
 - [ ] The docs have an example for each: one action for one act, a list of checkboxes, a double click on "Pay", a button that copies text, and the fields that `Change()` gets. Each has a browser test.
+- [ ] The docs ask for a `data-key` on each row with a form or an action, and on a form that shows one record. The key must not change when a new record gets its id. Without a key, an act that waits can send the id of a different record. **Owner, 2026-12-28.**
 
 ### Phase E: tinkerdown
 
@@ -291,11 +321,16 @@ Each phase starts with its audit, and changes this plan before the code. At its 
 - A click on a text field, a link, a `<summary>` or a popover button in a row also runs the action of the row. It is so today (ran for the text field and the popover button). The app can put the click on a link.
 - If a page script stops an event with `stopPropagation`, the client does not see it, as today.
 - No test ran in Firefox, in Safari, on a phone or with a screen reader. Phase F runs the Chrome tests of Phase A in Firefox. If no Safari is available, the release notes say so.
+- The rows of a list have no `data-key`, and the row above goes while a Delete waits. The Delete then takes the row that the form shows now. A `data-key` on each row closes it.
+- A form shows one record without a `data-key`, and a different record opens. The act then has the id of the new record. A `data-key` on the form closes it.
+- A part has a key that never changes, inside a record with a key. The act then has the id of the new record. The id in the key of the part closes it.
+- The user types in a new record, and a second save goes out before the first answer brings the id. The server then makes a second record. The app makes the record when the form opens, which closes it.
+- A script empties its editor in the event `formdata`, and an update comes while a save waits. The save then has no text of the editor. The docs say that such a listener only adds values.
 
 ## Contract
 
 ```ts
-attachEvents(root: Element, page: Page): { scan(el), flush(), forget(field), end(id, result) }
+attachEvents(root: Element, page: Page): { scan(el), flush(), forget(field), end(id, result), update(run), isOther(field), holding(on) }
 
 interface Page {
   send: Send
@@ -316,7 +351,7 @@ interface Act {
 }
 ```
 
-`flush` sends the held saves. The line of requests of M5d replaces a waiting save with the same `field` and `action`. If the user chose a file, the client reads it from `act.element` before it locks the form (M5f).
+`flush` sends the held saves. The line of requests of M5d replaces a waiting save with the same `field` and `action`. `update(run)` wraps each change of the page, so a text goes only into its own record. `isOther(field)` says if a value comes from a different person or record. `holding(on)` says if a save waits. Only the client knows where a value comes from, and M5d needs `holding` to stop the early load of the next page. If the user chose a file, the client reads it from `act.element` before it locks the form (M5f).
 
 Rules `e`, which element and which action. The client asks each element from the target up to the root, and the first rule that fits decides:
 
@@ -327,8 +362,8 @@ Rules `e`, which element and which action. The client asks each element from the
 | e3 | A click on a button with a name, outside a form | the name of the button |
 | e4 | A submit | the name of the button, of the form, or `submit` |
 | e5 | A click on a submit button of a form | no action. The submit follows |
-| e6 | A click on a label whose field gets a click next. A disabled field gets none | no action. The click on the field follows |
-| e7 | A click on a checkbox, a radio button or a select that sends its `change` | no action. The change follows |
+| e6 | A click on a label whose field gets a click next. A disabled field gets none | the action goes at once. The click on the field runs only what did not run yet |
+| e7 | A click on a select that sends its `change` | no action. The change follows |
 | e8 | None of these | ask the parent. After the root: `Change()` for a named field, or the elements that listen to the window |
 
 Rules `g`, what occurs with the act. Only the nearest root asks them (decision 1). The first rule that fits decides. "Nothing" also stops a submit in the browser:
@@ -350,11 +385,11 @@ The values. "Without" is a form that the browser sends without JavaScript:
 |---|---|---|---|
 | Text, number, date | the text | the text | string, number |
 | One checkbox | `true` or `false` | `on` or nothing | bool |
-| One checkbox with a value | its value or `false` | its value or nothing | string, number, list, bool |
+| One checkbox with a value | its value, also without the tick | its value or nothing | string, number, list, bool |
 | More checkboxes with one name, select with `multiple`, fields with one name | a list | one text or a list | list |
 | The clicked button | `value`, its `data-*`, and `submitter` | its name and value | string, number, after decision 17 |
 
 ## Risks to act on
 
 - **High: an app needs two actions from one act, and one of them stops without a sign.** Act: the audit of Phase C searches all templates. The tool shows the rule `g1` with the element that lost, and the first line of the changelog names it.
-- **High: a held save goes to a different record.** Act: decision 10 takes the data at the event and ends the wait at a break. The random test of Phase A and `TestHeldSaveInABreak` prove it.
+- **High: a held save goes to a different record.** Act: decision 10 reads the values when the act goes. It ends the wait at a break. It is prevented for each form with a `data-key` of its own for each record, also for a new one. The random test of Phase A and `TestHeldSaveInABreak` prove it.
