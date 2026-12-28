@@ -271,12 +271,12 @@ func TestContext_GetBool_StringValues(t *testing.T) {
 	// HTTP form submissions send booleans as strings "true"/"false"
 	// GetBool should handle both boolean and string representations
 	data := map[string]interface{}{
-		"bool_true":   true,
-		"bool_false":  false,
-		"str_true":    "true",
-		"str_false":   "false",
-		"str_invalid": "yes",
-		"str_empty":   "",
+		"bool_true":  true,
+		"bool_false": false,
+		"str_true":   "true",
+		"str_false":  "false",
+		"str_value":  "yes",
+		"str_empty":  "",
 	}
 	ctx := NewContext(context.Background(), "test", data)
 
@@ -296,9 +296,9 @@ func TestContext_GetBool_StringValues(t *testing.T) {
 		t.Error("GetBool(str_false) = true, want false")
 	}
 
-	// Invalid strings should return false
-	if got := ctx.GetBool("str_invalid"); got {
-		t.Error("GetBool(str_invalid) = true, want false")
+	// Any other text is the value of a ticked checkbox
+	if got := ctx.GetBool("str_value"); !got {
+		t.Error("GetBool(str_value) = false, want true")
 	}
 	if got := ctx.GetBool("str_empty"); got {
 		t.Error("GetBool(str_empty) = true, want false")

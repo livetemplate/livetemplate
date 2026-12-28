@@ -45,9 +45,16 @@ func TestGetBoolOk_CheckboxWireShapes(t *testing.T) {
 		{"native uint8", uint8(1), true, true, ""},
 		{"native float32", float32(1), true, true, ""},
 
+		// The value of a ticked checkbox can be any text.
+		{"yes", "yes", true, true, ""},
+		{"a value", "gold", true, true, ""},
+		{"numeric string", "2", true, true, ""},
+		{"null", "null", true, true, "a text, not a JSON null"},
+		{"post No", " No ", false, true, "spaces do not count"},
+
 		// Anything else is not a boolean, and saying so is the point of the Ok.
-		{"free text", "yes", false, false, ""},
-		{"numeric string", "2", false, false, "a number that is not 1/0 is data, not a flag"},
+		{"list", []interface{}{"on"}, false, false, ""},
+		{"spaces", "  ", false, false, ""},
 		{"empty string", "", false, false, ""},
 		{"nil", nil, false, false, ""},
 		{"NaN", math.NaN(), false, false, "NaN != 0 is true in Go; it must not read as ticked"},
@@ -87,6 +94,7 @@ func TestGetBoolOk_TransportParity(t *testing.T) {
 	}{
 		{"checked", true, "1", true},
 		{"checked, no value attr", true, "on", true},
+		{"checked, any value", "gold", "gold", true},
 		{"unchecked", false, nil, false}, // nil stands for "key absent"
 	} {
 		t.Run(tc.name, func(t *testing.T) {

@@ -108,7 +108,8 @@ func TestBind_StringFieldKeepsItsText(t *testing.T) {
 		{1.5e-7, "1.5e-7"},
 		{0.000001, "0.000001"},
 		{true, "true"},
-		{false, "false"},
+		{false, ""}, // an unticked checkbox
+		{"false", "false"},
 		{int64(7), "7"},
 		{uint(7), "7"},
 	}
@@ -121,8 +122,8 @@ func TestBind_StringFieldKeepsItsText(t *testing.T) {
 
 func TestBind_BoolField(t *testing.T) {
 	cases := map[interface{}]bool{
-		true: true, "on": true, "true": true, "1": true, "TRUE": true, float64(1): true,
-		false: false, "off": false, "false": false, "0": false, float64(0): false,
+		true: true, "on": true, "true": true, "1": true, "TRUE": true, float64(1): true, "yes": true, "gold": true, "2": true,
+		false: false, "off": false, "false": false, "0": false, float64(0): false, "no": false, " Off ": false, "": false,
 	}
 	for sent, want := range cases {
 		if got := bind(t, map[string]interface{}{"active": sent}).Active; got != want {
@@ -140,6 +141,162 @@ func TestBind_EmptyStringIsAbsent(t *testing.T) {
 	if !reflect.DeepEqual(in, want) {
 		t.Errorf("bound %+v, want %+v", in, want)
 	}
+}
+
+// An unticked checkbox is false. It empties a field that already has a value, and
+// gives a pointer nil, as an absent field does.
+func TestBind_False(t *testing.T) {
+	type form struct {
+		S   string
+		I   int
+		B   bool
+		L   []string
+		PS  *string
+		PL  *[]int
+		PB  *bool
+		Any interface{}
+		M   map[string]string
+		T   bindFlag
+		In  []string
+		Raw []byte
+		Day formDay
+		PD  *formDay
+		Q   int  `json:",string"`
+		QB  bool `json:",string"`
+		PQ  *int `json:",string"`
+	}
+	data := map[string]interface{}{
+		"M": map[string]interface{}{"a": false}, "T": false, "In": []interface{}{false, "x"}, "Raw": "Z29sZA==",
+	}
+	for _, field := range []string{"S", "I", "B", "L", "PS", "PL", "PB", "Any", "Day", "PD", "Q", "QB", "PQ"} {
+		data[field] = false
+	}
+	s, no, day, n := "old", false, formDay(2), 7
+	got := form{S: "old", I: 7, B: true, L: []string{"old"}, PS: &s, PL: &[]int{7}, Any: "old", Day: day, PD: &day, Q: 7, QB: true, PQ: &n}
+	if err := NewActionData(data).Bind(&got); err != nil {
+		t.Fatal(err)
+	}
+	// Day has only UnmarshalText, which reads no false, so it keeps its value.
+	want := form{Day: day, PB: &no, Any: false, M: map[string]string{"a": ""}, T: "false", In: []string{"false", "x"}, Raw: []byte("gold")}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("bound\n %+v\nwant\n %+v", got, want)
+	}
+
+	var in struct{ M map[string]int }
+	if err := NewActionData(map[string]interface{}{"M": false}).Bind(&in); err == nil {
+		t.Error("false is an object")
+	}
+}
+
+// A text becomes a list only for a field or a map entry, and not inside a list.
+func TestBind_OneTextInList(t *testing.T) {
+	type tree []tree
+	type level uint8
+	for _, v := range []interface{}{&struct{ X tree }{}, &struct{ X [][]string }{}, &map[string]tree{}} {
+		for _, sent := range []interface{}{"a", []interface{}{"a", "b"}} {
+			if err := NewActionData(map[string]interface{}{"X": sent}).Bind(v); err == nil {
+				t.Errorf("Bind(%v) gives %+v, want an error", sent, v)
+			}
+		}
+	}
+
+	var in struct {
+		M map[string][]string
+		L []level
+	}
+	data := map[string]interface{}{"M": map[string]interface{}{"a": "x"}, "L": "3"}
+	if err := NewActionData(data).Bind(&in); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(in.M, map[string][]string{"a": {"x"}}) || !reflect.DeepEqual(in.L, []level{3}) {
+		t.Errorf("bound %+v", in)
+	}
+}
+
+// In a map of bools, an empty text is false, as in a bool field.
+func TestBind_MapOfBools(t *testing.T) {
+	var got map[string]bool
+	err := NewActionData(map[string]interface{}{"a": "", "b": "gold", "c": false}).Bind(&got)
+	if want := map[string]bool{"a": false, "b": true, "c": false}; err != nil || !reflect.DeepEqual(got, want) {
+		t.Errorf("bound %v, %v, want %v", got, err, want)
+	}
+}
+
+type (
+	bindModel       struct{ X bool }
+	bindListModel   struct{ X []string }
+	bindTaggedModel struct {
+		X []string `json:"X"`
+	}
+	bindDeepModel struct{ bindModel }
+)
+
+// A value is converted for the field that the decoder fills, and not for a field
+// with the same name that this one hides.
+func TestBind_HiddenField(t *testing.T) {
+	type first struct {
+		bindModel
+		X string
+	}
+	type last struct {
+		X string
+		bindListModel
+	}
+	type deep struct {
+		bindDeepModel
+		*bindListModel
+		X string
+	}
+	type level struct {
+		bindDeepModel
+		bindListModel
+	}
+	type quoted struct {
+		bindModel
+		X int `json:",string"`
+	}
+	type tagged struct {
+		X string
+		bindTaggedModel
+	}
+	type untagged struct {
+		bindTaggedModel
+		X string
+	}
+	type both struct {
+		bindModel
+		bindListModel
+	}
+	type upper struct {
+		X string
+		Y bool `json:"x"`
+	}
+	for _, tc := range []struct {
+		data      map[string]interface{}
+		got, want interface{}
+	}{
+		{map[string]interface{}{"x": "gold"}, &first{}, &first{X: "gold"}},
+		{map[string]interface{}{"X": "gold"}, &last{}, &last{X: "gold"}},
+		{map[string]interface{}{"X": "gold"}, &deep{}, &deep{X: "gold"}},
+		{map[string]interface{}{"X": "gold"}, &level{}, &level{bindListModel: bindListModel{[]string{"gold"}}}},
+		{map[string]interface{}{"X": "5"}, &quoted{}, &quoted{X: 5}},
+		{map[string]interface{}{"X": "gold"}, &tagged{}, &tagged{bindTaggedModel: bindTaggedModel{[]string{"gold"}}}},
+		{map[string]interface{}{"X": "gold"}, &untagged{}, &untagged{X: "gold"}},
+		{map[string]interface{}{"X": "gold"}, &both{}, &both{}},
+		{map[string]interface{}{"X": "gold", "x": "red"}, &upper{}, &upper{"gold", true}},
+		{map[string]interface{}{"X": "gold"}, &upper{}, &upper{X: "gold"}},
+	} {
+		if err := NewActionData(tc.data).Bind(tc.got); err != nil || !reflect.DeepEqual(tc.got, tc.want) {
+			t.Errorf("%v into %T: %+v, %v, want %+v", tc.data, tc.got, tc.got, err, tc.want)
+		}
+	}
+}
+
+type bindFlag string
+
+func (f *bindFlag) UnmarshalJSON(b []byte) error {
+	*f = bindFlag(b)
+	return nil
 }
 
 func TestBind_PointerFields(t *testing.T) {
@@ -166,7 +323,7 @@ func TestBind_RejectsWhatIsNotANumber(t *testing.T) {
 		{"qty": "9.50"},
 		{"count": "256"},
 		{"count": "-1"},
-		{"active": "maybe"},
+		{"active": []interface{}{"on"}},
 	}
 	for _, data := range cases {
 		var in bindInput

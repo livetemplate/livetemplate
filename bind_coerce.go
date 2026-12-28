@@ -4,17 +4,20 @@ import (
 	"cmp"
 	"encoding"
 	"encoding/json"
+	"fmt"
 	"maps"
 	"math"
 	"reflect"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 )
 
 var (
 	jsonUnmarshalerType = reflect.TypeOf((*json.Unmarshaler)(nil)).Elem()
 	textUnmarshalerType = reflect.TypeOf((*encoding.TextUnmarshaler)(nil)).Elem()
+	byteType            = reflect.TypeOf(byte(0))
 )
 
 // coerceForBind returns a copy of v reshaped so it decodes into a value of
@@ -24,17 +27,16 @@ var (
 // so the scalar is converted here, where that type is known.
 //
 // The second result is false when the value should be left out altogether: an
-// empty string bound to a number or bool is an empty form control, not a
-// malformed one.
+// empty string bound to a number is an empty form control, not a malformed one.
 //
 // A value that cannot be converted is returned unchanged, and the decoder
 // reports it as it always has.
 func coerceForBind(v interface{}, t reflect.Type) (interface{}, bool) {
+	optional := t.Kind() == reflect.Pointer
 	for t.Kind() == reflect.Pointer {
 		t = t.Elem()
 	}
-	// A type that decodes itself knows what it accepts.
-	if pt := reflect.PointerTo(t); pt.Implements(jsonUnmarshalerType) || pt.Implements(textUnmarshalerType) {
+	if decodesItself(t) {
 		return v, true
 	}
 
@@ -46,12 +48,8 @@ func coerceForBind(v interface{}, t reflect.Type) (interface{}, bool) {
 	case reflect.Bool:
 		switch x := v.(type) {
 		case string:
-			if x = strings.TrimSpace(x); x == "" {
-				return nil, false
-			}
-			if b, ok := parseFormBool(x); ok {
-				return b, true
-			}
+			b, ok := parseFormBool(x)
+			return b, ok || !optional // an empty text leaves a pointer nil
 		case float64:
 			if !math.IsNaN(x) {
 				return x != 0, true
@@ -86,18 +84,20 @@ func coerceForBind(v interface{}, t reflect.Type) (interface{}, bool) {
 		}
 	case reflect.Struct:
 		if m, ok := v.(map[string]interface{}); ok {
+			fields := bindFieldsOf(t)
 			out := make(map[string]interface{}, len(m))
 			for k, mv := range m {
-				out[k] = mv
+				if cv, keep := fields.coerce(k, mv); keep {
+					out[k] = cv
+				}
 			}
-			coerceStructFields(out, t)
 			return out, true
 		}
 	case reflect.Map:
 		if m, ok := v.(map[string]interface{}); ok {
 			out := make(map[string]interface{}, len(m))
 			for k, mv := range m {
-				if cv, keep := coerceForBind(mv, t.Elem()); keep {
+				if cv, keep := coerceField(mv, t.Elem()); keep {
 					out[k] = cv
 				}
 			}
@@ -121,10 +121,80 @@ func coerceForBind(v interface{}, t reflect.Type) (interface{}, bool) {
 	return v, true
 }
 
-// coerceStructFields converts, in place, the entries of m that decode into
-// the fields of struct type t. Keys match the way the decoder matches them:
-// by json tag or field name, exact case first.
-func coerceStructFields(m map[string]interface{}, t reflect.Type) {
+// coerceField is coerceForBind for a field of a form. A plain form sends one tick
+// of several checkboxes as one text, so a text gives a list of one here. The client
+// sends false for a checkbox without a tick, and a plain form leaves it out, so
+// false gives the zero value. Inside a list, a text and false stay a value.
+func coerceField(v interface{}, t reflect.Type) (interface{}, bool) {
+	elem := t
+	for elem.Kind() == reflect.Pointer {
+		elem = elem.Elem()
+	}
+	if s, ok := v.(string); ok && isTextList(elem) {
+		v = []interface{}{s}
+	}
+	if v != false || reflect.PointerTo(elem).Implements(jsonUnmarshalerType) {
+		return coerceForBind(v, t)
+	}
+	optional := t != elem
+	switch kind := elem.Kind(); {
+	case decodesItself(elem):
+		return nil, optional // UnmarshalText reads no false
+	case kind == reflect.Bool, kind == reflect.Interface, kind == reflect.Struct, kind == reflect.Map:
+		return v, true
+	case optional, kind == reflect.Slice, kind == reflect.Array:
+		return nil, true
+	case kind == reflect.String:
+		return "", true
+	}
+	return 0, true
+}
+
+// isTextList reports whether t is a list that reads no text by itself. The decoder
+// reads a text for a []byte as base64.
+func isTextList(t reflect.Type) bool {
+	return (t.Kind() == reflect.Slice || t.Kind() == reflect.Array) && t.Elem() != byteType && !decodesItself(t)
+}
+
+// decodesItself reports whether t knows by itself what it accepts.
+func decodesItself(t reflect.Type) bool {
+	pt := reflect.PointerTo(t)
+	return pt.Implements(jsonUnmarshalerType) || pt.Implements(textUnmarshalerType)
+}
+
+// bindField is the field of a struct that the decoder fills for a key.
+type bindField struct {
+	typ    reflect.Type
+	quoted bool // the option ",string" of the json tag
+	tagged bool
+	depth  int // the number of embedded structs around the field
+}
+
+// bindFields has the field for each key, also for the key in lower case.
+type bindFields map[string]bindField
+
+var bindFieldCache sync.Map // reflect.Type to bindFields
+
+func bindFieldsOf(t reflect.Type) bindFields {
+	if fields, ok := bindFieldCache.Load(t); ok {
+		return fields.(bindFields)
+	}
+	exact := bindFields{}
+	exact.add(t, 0)
+	fields := maps.Clone(exact)
+	for name, f := range exact {
+		if _, ok := fields[strings.ToLower(name)]; !ok {
+			fields[strings.ToLower(name)] = f
+		}
+	}
+	bindFieldCache.Store(t, fields)
+	return fields
+}
+
+// add adds the fields of struct type t. If two fields have one name, the decoder
+// fills the one with fewer structs around it, and neither one at the same depth. If
+// only one of them has a json tag, it fills the later one.
+func (fields bindFields) add(t reflect.Type, depth int) {
 	for i := 0; i < t.NumField(); i++ {
 		f := t.Field(i)
 		tag := f.Tag.Get("json")
@@ -132,34 +202,28 @@ func coerceStructFields(m map[string]interface{}, t reflect.Type) {
 			continue
 		}
 		name, opts, _ := strings.Cut(tag, ",")
-
 		if f.Anonymous && name == "" {
 			ft := f.Type
-			for ft.Kind() == reflect.Pointer {
+			if ft.Kind() == reflect.Pointer {
 				ft = ft.Elem()
 			}
 			if ft.Kind() == reflect.Struct {
-				coerceStructFields(m, ft)
+				fields.add(ft, depth+1)
 				continue
 			}
 		}
-		// A ",string" field wants its number quoted; leave that to the decoder.
-		if !f.IsExported() || hasTagOption(opts, "string") {
+		if !f.IsExported() {
 			continue
 		}
-		if name == "" {
-			name = f.Name
-		}
-
-		key, ok := findKey(m, name)
-		if !ok {
+		name = cmp.Or(name, f.Name)
+		added := bindField{f.Type, hasTagOption(opts, "string"), tag != "", depth}
+		if old, ok := fields[name]; ok && old.tagged == added.tagged && old.depth <= depth {
+			if old.depth == depth {
+				delete(fields, name)
+			}
 			continue
 		}
-		if cv, keep := coerceForBind(m[key], f.Type); keep {
-			m[key] = cv
-		} else {
-			delete(m, key)
-		}
+		fields[name] = added
 	}
 }
 
@@ -171,29 +235,44 @@ func boundKeys(m map[string]interface{}, t reflect.Type) []string {
 	if pt := reflect.PointerTo(t); t.Kind() != reflect.Struct || pt.Implements(jsonUnmarshalerType) {
 		return slices.Sorted(maps.Keys(m))
 	}
+	fields := bindFieldsOf(t)
 	var keys []string
-	for i := 0; i < t.NumField(); i++ {
-		f := t.Field(i)
-		name, _, _ := strings.Cut(f.Tag.Get("json"), ",")
-		if f.Tag.Get("json") == "-" {
-			continue
-		}
-		ft := f.Type
-		for ft.Kind() == reflect.Pointer {
-			ft = ft.Elem()
-		}
-		if f.Anonymous && name == "" && ft.Kind() == reflect.Struct {
-			keys = append(keys, boundKeys(m, ft)...)
-			continue
-		}
-		if !f.IsExported() {
-			continue
-		}
-		if key, ok := findKey(m, cmp.Or(name, f.Name)); ok {
+	for key := range m {
+		if _, ok := fields.of(key); ok {
 			keys = append(keys, key)
 		}
 	}
+	slices.Sort(keys)
 	return keys
+}
+
+// of returns the field that the decoder fills for key.
+func (fields bindFields) of(key string) (bindField, bool) {
+	f, ok := fields[key]
+	if !ok {
+		f, ok = fields[strings.ToLower(key)]
+	}
+	return f, ok
+}
+
+// coerce converts the value v of key for the field that the decoder fills.
+func (fields bindFields) coerce(key string, v interface{}) (interface{}, bool) {
+	f, ok := fields.of(key)
+	if !ok {
+		return v, true
+	}
+	if !f.quoted {
+		return coerceField(v, f.typ)
+	}
+	// The decoder wants a quoted value, so only the bool of a checkbox needs quotes.
+	if _, ok := v.(bool); !ok {
+		return v, true
+	}
+	cv, keep := coerceField(v, f.typ)
+	if keep && cv != nil {
+		cv = fmt.Sprintf("%#v", cv)
+	}
+	return cv, keep
 }
 
 func hasTagOption(opts, want string) bool {
@@ -205,18 +284,6 @@ func hasTagOption(opts, want string) bool {
 		}
 	}
 	return false
-}
-
-func findKey(m map[string]interface{}, name string) (string, bool) {
-	if _, ok := m[name]; ok {
-		return name, true
-	}
-	for k := range m {
-		if strings.EqualFold(k, name) {
-			return k, true
-		}
-	}
-	return "", false
 }
 
 // scalarToString returns the text of a bool or number that stands where a
@@ -299,14 +366,14 @@ func wholeNumber(s string) string {
 	return sign + digits + strings.Repeat("0", zeros)
 }
 
-// parseFormBool reads the strings an HTML form uses for a boolean. Any other
-// string is data, not a flag.
+// parseFormBool reads the text of a form field as a bool. ok is false for an empty
+// text. The value of a ticked checkbox can be any text, so each other one is true.
 func parseFormBool(s string) (value, ok bool) {
-	switch strings.ToLower(s) {
-	case "true", "1", "on":
-		return true, true
-	case "false", "0", "off":
+	switch strings.ToLower(strings.TrimSpace(s)) {
+	case "":
+		return false, false
+	case "false", "0", "off", "no":
 		return false, true
 	}
-	return false, false
+	return true, true
 }
