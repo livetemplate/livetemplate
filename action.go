@@ -79,6 +79,10 @@ const actionLeft = "__left__"
 // goes through a connection's dispatch queue.
 const actionClose = "__close__"
 
+// actionChanged is a reserved server-side action name. Changed sends it to a page whose
+// Mount read what changed, and the page then runs Mount as for a Remount.
+const actionChanged = "__changed__"
+
 // actionEndSession is a reserved server-side action name. Context.EndSession sends it to the
 // other servers, which close the tabs of the session. See closeEnded.
 const actionEndSession = "__end_session__"

@@ -58,6 +58,7 @@ type mountWork struct {
 	stale   bool // the data of the page changed, so the results are too old
 	next    []asyncContinuation
 	answers uint64 // of next
+	depth   int32  // of the Mount that asked for next, see reader
 }
 
 // end reports whether the page showed "Loading".
@@ -73,12 +74,12 @@ func (m *mountWork) end() (waited bool) {
 // mounted takes the work of a Mount that worked. The page is new after a connection and a link.
 // Else the new work waits for the end of the work that runs, so a page also gets results if
 // Remounts come faster than the work ends.
-func (m *mountWork) mounted(ops []asyncContinuation, answers uint64, isNew bool) {
+func (m *mountWork) mounted(ops []asyncContinuation, answers uint64, depth int32, isNew bool) {
 	if isNew || len(ops) == 0 {
 		m.end()
 		m.waited = isNew && len(ops) > 0
 	}
-	m.next, m.answers = ops, answers
+	m.next, m.answers, m.depth = ops, answers, depth
 }
 
 // took counts a result. It returns false if Mount did not ask for it. The first result of stale
@@ -110,13 +111,14 @@ func (m *mountWork) drop() {
 // state before the turn, and next is what Mount returned.
 func (p *livePage) inMount(t *turn, ctx *Context, shown, next any) (any, error) {
 	m := &p.page.mount
-	if t.cause == causeLink || len(ctx.pendingAsync) == 0 ||
+	// A signal never runs slow work in the loop: the work that runs ends first.
+	if t.cause == causeLink || len(ctx.pendingAsync) == 0 || t.signal ||
 		!t.full && (m.left == 0 || !m.stale && reflect.DeepEqual(shown, next)) {
 		return next, nil
 	}
 	m.drop() // first, so that nothing runs beside the new work
 	t.full = true
-	return ctx.finishWork(p.asyncContext(), next)
+	return ctx.finishWork(p.reads.workContext(p.asyncContext(), ctx.shared.page.depth), next)
 }
 
 // startMountWork starts the work of the last Mount, if no other work of Mount runs. It comes
@@ -126,7 +128,7 @@ func (p *livePage) startMountWork() {
 	if m.left > 0 || len(m.next) == 0 {
 		return
 	}
-	ctx, stop := context.WithCancel(p.asyncContext())
+	ctx, stop := context.WithCancel(p.reads.workContext(p.asyncContext(), m.depth))
 	m.left, m.ends, m.stop = len(m.next), ctx.Done(), stop
 	for _, work := range m.next {
 		spawnAsyncWork(ctx, p.conn, work, m.answers)

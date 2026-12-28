@@ -313,6 +313,7 @@ type connState struct {
 	changed      []string                 // The stored fields that the last action over HTTP changed, see leftForm.
 	left         *leftForm                // The last form with a file, while a new WebSocket can take it over.
 	mountData    map[string]interface{}   // Query params of the latest connect or navigate Mount; a Remount reuses them.
+	reads        pageReads                // what Mount read, see Reads
 	streams      map[string]runningStream // Stream calls by key; touched only on the event loop.
 	asyncs       context.Context          // Ends when EndSession stops the Async calls that run. nil before the first one.
 	stopAsyncs   context.CancelFunc
@@ -952,10 +953,10 @@ func (q *pageRequest) open() bool {
 
 	if isNewSession || !isAssetRequest {
 		end := lifecycleCtx.shared.canEnd(h, endsInMount)
-		newState, err := h.mount(typedState, lifecycleCtx)
+		newState, err := connSt.reads.mount(h, typedState, lifecycleCtx, false)
 		if err == nil && len(lifecycleCtx.pendingAsync) > 0 && !lifecycleCtx.didRedirect() {
 			if q.isLoading = isPageLoad && connectsLater(r); !q.isLoading {
-				newState, err = lifecycleCtx.finishWork(lifecycleCtx.Context, newState)
+				newState, err = lifecycleCtx.finishWork(connSt.reads.workContext(lifecycleCtx.Context, 0), newState)
 				connSt.isFull = true
 			}
 		}
@@ -2297,7 +2298,7 @@ func validatePublishAction(action string) error {
 		return fmt.Errorf("livetemplate: cannot Publish with an empty action")
 	case actionRemount, actionClose:
 		return fmt.Errorf("livetemplate: action %q is reserved; use LiveHandler.Remount or Close", action)
-	case actionSync, actionLeft, actionEndSession:
+	case actionSync, actionLeft, actionEndSession, actionChanged:
 		return fmt.Errorf("livetemplate: action %q is reserved", action)
 	}
 	return nil

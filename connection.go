@@ -138,7 +138,9 @@ func (s *socket) open(w http.ResponseWriter) bool {
 		pageName:    pageName,
 		known:       known,
 		values:      s.connection.Values,
+		reads:       pageReads{conn: s.connection},
 	}
+	s.atClose(s.connSt.reads.close)
 	s.h.takePendingMessages(browserKey{s.groupID, s.userID}, s.connSt)
 	s.live = s.h.livePage(s.connSt, s.uploadRegistry, s.connection, s.r)
 
@@ -445,9 +447,9 @@ func (s *socket) mount() (*Context, bool) {
 	// Mount() refreshes state from the database, ensuring actions always
 	// work with fresh data. Keep Mount cheap — it runs on every connect.
 	before := s.connSt.state
-	newState, err := s.h.mount(before, lifecycleCtx)
+	newState, err := s.connSt.reads.mount(s.h, before, lifecycleCtx, false)
 	if err == nil && s.token.isFull {
-		newState, err = lifecycleCtx.finishWork(ctx, newState)
+		newState, err = lifecycleCtx.finishWork(s.connSt.reads.workContext(ctx, 0), newState)
 	}
 	s.h.startOver(s.connSt, before, end.take(false))
 	if err != nil {
@@ -475,7 +477,7 @@ func (s *socket) mount() (*Context, bool) {
 			slog.String("topic", tfe.Topic))
 	}
 	if err == nil {
-		s.page.mount.mounted(lifecycleCtx.pendingAsync, 0, true)
+		s.page.mount.mounted(lifecycleCtx.pendingAsync, 0, 0, true)
 	}
 	lifecycleCtx.pendingAsync = nil
 	s.connSt.state = newState
@@ -484,6 +486,7 @@ func (s *socket) mount() (*Context, bool) {
 	// Call OnConnect lifecycle method
 	pubs, streams := len(lifecycleCtx.topicPubs), len(lifecycleCtx.pendingStreams)
 	before = s.connSt.state
+	lifecycleCtx.shared.page.mounts.Store(false) // a refresh runs only Mount
 	newState, err = callOnConnect(s.h.config.Controller, before, lifecycleCtx)
 	s.live.startOver(before, end.take(false))
 	if err != nil {
@@ -851,6 +854,11 @@ func (s *socket) fromServer(req *session.DispatchRequest) {
 		t.cause = causeAsync
 	case req.Action == actionRemount:
 		t.cause, t.msg.Data = causeRemount, s.connSt.mountData
+	case req.Action == actionChanged:
+		if s.connSt.reads.dirty.Load() == 0 { // a Mount took the change already
+			return
+		}
+		t.cause, t.msg.Action, t.msg.Data, t.signal = causeRemount, actionRemount, s.connSt.mountData, true
 	case req.Action == actionLeft:
 		s.takeEnded()
 		return

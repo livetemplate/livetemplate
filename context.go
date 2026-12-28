@@ -140,6 +140,8 @@ type contextShared struct {
 	late  [len(lateCalls)]atomic.Int32
 
 	end sessionEnd // see EndSession
+
+	page reader // see Reads and Changed
 }
 
 // lateCall is a call that core ignores after the method returned.
@@ -177,6 +179,15 @@ func (s *contextShared) takeLate(worked bool) (resets []string) {
 		}
 	}
 	return s.resets.take()
+}
+
+// Value gives Reads and Changed the page of the method. For each other key, it is the Value
+// of the embedded context.
+func (c *Context) Value(key any) any {
+	if key == (readerKey{}) && c.shared != nil && c.shared.page.of != nil {
+		return &c.shared.page
+	}
+	return c.Context.Value(key)
 }
 
 // NewContext creates a new Context for action handling.

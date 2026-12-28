@@ -134,6 +134,7 @@ type turn struct {
 	end      *sessionEnd // of the method, or nil
 	ofMount  bool        // for causeAsync: Mount asked for the work
 	full     bool        // Mount does its work itself, because the work that ran is too old
+	signal   bool        // for causeRemount: a Changed woke the page
 }
 
 func (t *turn) rules() *causeRules { return &causes[t.cause] }
@@ -300,7 +301,7 @@ func (p *livePage) call(t *turn) (ctx *Context, next any, err error) {
 	ctx, own := p.context(t)
 	switch {
 	case does.mounts:
-		next, err = p.remount(ctx, t.msg.Data)
+		next, err = p.remount(ctx, t.msg.Data, t.signal)
 	default:
 		next, err = p.h.dispatch(p.state, ctx, does.guard)
 		if does.guard { // an action of a client
@@ -319,6 +320,7 @@ func (p *livePage) context(t *turn) (*Context, *localSession) {
 	c.userID, c.groupID = p.userID, p.groupID
 	c.connectReq = p.opened
 	c.flashSetter = p.connState
+	c.shared.page.of = &p.reads
 	if does.mounts {
 		// As at connect time, so IsNewConnect and IsReconnect answer as they did then.
 		c.action, c.connectKind = "", p.connectKind
@@ -363,10 +365,10 @@ func (p *livePage) session(t *turn) *localSession {
 }
 
 // remount runs Mount again on a live connection. data are the query parameters of a
-// link, or those of the last Mount.
-func (p *livePage) remount(ctx *Context, data map[string]interface{}) (interface{}, error) {
+// link, or those of the last Mount. signal says that a Changed is why it runs.
+func (p *livePage) remount(ctx *Context, data map[string]interface{}, signal bool) (interface{}, error) {
 	start := p.h.metrics.Now()
-	next, err := p.h.mount(p.state, ctx)
+	next, err := p.reads.mount(p.h, p.state, ctx, signal)
 	p.h.recordAction(start, err)
 	if err == nil {
 		p.mountData = maps.Clone(data) // Mount may change ctx.Data() later
@@ -470,7 +472,7 @@ func (p *livePage) takeWork(t *turn, ctx *Context, res *outcome) {
 		return
 	}
 	if does.mounts {
-		p.page.mount.mounted(ops, t.msg.N, t.cause == causeLink)
+		p.page.mount.mounted(ops, t.msg.N, ctx.shared.page.depth, t.cause == causeLink)
 	} else if does.async {
 		res.async = ops
 	} else if len(ops) > 0 {
