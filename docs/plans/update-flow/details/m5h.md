@@ -205,6 +205,7 @@ Each phase starts with an Audit, which reads the code again and changes this pla
   - A script of the app can send an action that no element names. So "not offered" states a fact, and is no fault.
   - The server reads the names with patterns, and it errs to "offered". For example, any field offers `change`.
 - Implementation: decisions 17 and 18.
+  - A run counts only if the method ran, so an action that the guard refuses has no run.
   - An action that never ran has "did not run". An action that ran from a page without it has "not offered (1 of 2 runs)".
   - `Mount` has one row for each handler: the runs, the last and the longest time, `Async`, and the mark "slow, without Async".
   - The mark depends on whether `Mount` called `Async`. So work that is a part of `Mount` over HTTP gives no mark.
