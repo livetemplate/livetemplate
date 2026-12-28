@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"maps"
 	"net/http"
+	"reflect"
 	"strings"
 
 	"github.com/livetemplate/livetemplate/internal/send"
@@ -132,6 +133,7 @@ type turn struct {
 	tr       *updateTrace
 	end      *sessionEnd // of the method, or nil
 	ofMount  bool        // for causeAsync: Mount asked for the work
+	full     bool        // Mount does its work itself, because the work that ran is too old
 }
 
 func (t *turn) rules() *causeRules { return &causes[t.cause] }
@@ -173,12 +175,15 @@ func (o *outcome) isNotFound() bool {
 // browser. message then makes the update, and start begins the work that the method asked
 // for. A transport reads the message before run, and sends the update after message.
 func (p *livePage) run(t *turn) (res outcome) {
-	does := t.rules()
 	if t.cause == causeAsync {
 		if t.ofMount = p.page.mount.took(t.done); !t.ofMount { // first, so that no fault leaves "Loading" on the page
 			p.page.working--
+		} else if p.page.mount.stale { // the result goes away, and Mount asks again from the new data
+			t.cause, t.ctx, t.msg.Data = causeRemount, p.asyncContext(), p.mountData
+			t.done, t.ofMount, t.full = nil, false, true
 		}
 	}
+	does := t.rules()
 	if t.cause == causeAction && t.msg.Dialog && !HasActionMethod(p.h.config.Controller, p.state, t.msg.Action) {
 		t.tr = nil // the page stays as it is, so there is no update to record
 		return outcome{err: errNoAction, reply: &ResponseMetadata{Success: true, Action: t.msg.Action, NoMethod: true}}
@@ -223,11 +228,17 @@ func (p *livePage) runMethod(t *turn, res *outcome) {
 
 	before := p.state
 	ctx, next, err := p.call(t)
+	if err == nil && t.rules().mounts {
+		next, err = p.inMount(t, ctx, shown, next)
+	}
 	over := t.end.take(true)
 	p.startOver(before, over)
 	if errors.Is(err, errStreamSuperseded) {
 		res.silent = true
 		return
+	}
+	if p.page != nil && p.page.mount.left > 0 && p.changedData(t, shown, err) {
+		p.page.mount.stale = true
 	}
 	if res.err = err; err != nil {
 		p.fail(t, res)
@@ -247,9 +258,21 @@ func (p *livePage) runMethod(t *turn, res *outcome) {
 	}
 	res.resets, res.redirected, res.renew = ctx.fieldResets().take(), ctx.shared.redirected, ctx.shared.renew
 	if err == nil { // after an error, nothing that the method asked for happens
-		p.takeWork(t, ctx, res, shown)
+		p.takeWork(t, ctx, res)
 	}
 	ctx.shared.ended.Store(true)
+}
+
+// changedData reports whether a turn can have changed the data from which the work of Mount
+// started. Each method that ran counts, also one with an error, because it can change a map or a
+// slice of the state in place. The Mount of a link, a Remount or a tab sync is for inMount and
+// mounted. But a tab sync keeps the new fields also if its Mount fails.
+func (p *livePage) changedData(t *turn, shown any, err error) bool {
+	if t.rules().mounts {
+		return err != nil && t.cause == causeSync && !reflect.DeepEqual(shown, p.state)
+	}
+	var refused *actionRefusedError
+	return !t.ofMount && err != errNoAction && !errors.As(err, &refused)
 }
 
 // keep takes new data, which the browser does not show yet.
@@ -370,7 +393,10 @@ func (p *livePage) fail(t *turn, res *outcome) {
 	default:
 		t.tr.result("r5", "The method returned an error.")
 	}
-	if waited := does.mounts && p.page.mount.end(); does.errorShown || waited {
+	// An error of a Mount does not end the work, which is of the last Mount that worked. A refused
+	// topic does. A Mount that did its work itself has no other work.
+	_, isRefused := refusalOf(res.err)
+	if waited := does.mounts && (t.full || isRefused) && p.page.mount.end(); does.errorShown || waited {
 		err := res.err
 		var missing *DispatchError
 		if m := findFieldErrorMap(err); len(m) > 0 {
@@ -420,9 +446,8 @@ func (h *liveHandler) isUploadComplete(action string) bool {
 	return isUpload && isComplete && declared
 }
 
-// takeWork publishes, and keeps the work of the method for start. before is the state before
-// the turn.
-func (p *livePage) takeWork(t *turn, ctx *Context, res *outcome, before any) {
+// takeWork publishes, and keeps the work of the method for start.
+func (p *livePage) takeWork(t *turn, ctx *Context, res *outcome) {
 	does := t.rules()
 	if pubs := ctx.pendingTopicPublishes(); len(pubs) == 0 {
 		// Nothing to do.
@@ -442,7 +467,7 @@ func (p *livePage) takeWork(t *turn, ctx *Context, res *outcome, before any) {
 		return
 	}
 	if does.mounts {
-		p.page.mount.mounted(ops, t.msg.N, t.cause == causeLink, before, p.state)
+		p.page.mount.mounted(ops, t.msg.N, t.cause == causeLink)
 	} else if does.async {
 		res.async = ops
 	} else if len(ops) > 0 {
@@ -526,7 +551,7 @@ func (p *livePage) send(t *turn, res *outcome) error {
 	t.tr.on(p.conn.Serial)
 	msg, cause, err := p.message(t, res)
 	sent := deliver(p.conn, p.out, res.reply != nil, msg, err, cause, t.tr)
-	if err != nil && t.cause == causeAsync {
+	if err != nil && (t.cause == causeAsync || t.full) {
 		p.endLoading()
 	}
 	return sent

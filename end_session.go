@@ -1,6 +1,7 @@
 package livetemplate
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"errors"
@@ -180,7 +181,7 @@ func (h *liveHandler) startOver(connSt *connState, before any, mark int64) {
 // asyncContext is the parent of the Async calls of this page. It ends when EndSession stops them.
 func (c *connState) asyncContext() context.Context {
 	if c.asyncs == nil {
-		c.asyncs, c.stopAsyncs = context.WithCancel(context.Background())
+		c.asyncs, c.stopAsyncs = context.WithCancel(cmp.Or(c.values, context.Background()))
 	}
 	return c.asyncs
 }

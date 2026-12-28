@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -87,11 +88,14 @@ func TestSlowPage(t *testing.T) {
 	if bundle == nil {
 		t.Skip("the released client does not name its page in the request of a link")
 	}
+	// While down is in the future, the server answers all but page loads with the status fault: 502
+	// as a proxy does, or 500 as an app without its database does.
+	var down, fault atomic.Int64
 	// start opens a tab. The server has TLS, because Chrome sends Sec-Fetch-Dest only to such an address.
 	start := func(t *testing.T, plain bool, opts ...lt.Option) (ctx context.Context, base string, log *requestLog) {
 		log = &requestLog{}
 		tmpl := lt.Must(lt.New("report", append(opts, lt.WithParseText(`<!DOCTYPE html><html><head><title>R</title>{{if eq .Name "based"}}<base href="/">{{end}}</head><body>
-<p>{{.Name}}: {{if .lvt.Pending}}Loading{{else}}{{.Report}}{{end}}</p><output>{{.lvt.Flash "done"}}</output><a href="/slow?name=link">slow</a><form method="post"><button name="say">Say</button></form><button name="say" id="alone">Say</button><script src="/client.js"></script></body></html>`))...))
+<p>{{.Name}}: {{if .lvt.Pending}}Loading{{else}}{{.Report}}{{end}}</p><output>{{.lvt.Flash "done"}}</output><a href="/slow?name=link">slow</a><form method="post"><button name="say">Say</button></form><button name="say" id="alone">Say</button><input id="typed"><script src="/client.js"></script></body></html>`))...))
 		page := tmpl.Handle(reportCtrl{log}, lt.AsState(&reportState{}))
 		mux := http.NewServeMux()
 		serveClient(mux, bundle)
@@ -120,6 +124,10 @@ func TestSlowPage(t *testing.T) {
 			w.Header().Set("Content-Security-Policy", "default-src 'self'; connect-src *; style-src 'self' 'unsafe-inline'")
 			if r.URL.Path == "/canonical" && strings.HasPrefix(r.URL.RawQuery, "name=quiet") {
 				w.Header().Set("Referrer-Policy", "no-referrer")
+			}
+			if kind != "page" && time.Now().UnixNano() < down.Load() {
+				http.Error(w, "no server", int(fault.Load()))
+				return
 			}
 			page.ServeHTTP(w, r)
 		})
@@ -266,10 +274,69 @@ func TestSlowPage(t *testing.T) {
 		waitFor(t, ctx, "the answer still", says("said: report of a"))
 	})
 
+	// typedThen types in the field that core does not know, and waits for the result. The page
+	// stays, with the text.
+	typedThen := func(t *testing.T, ctx context.Context, want string) {
+		t.Helper()
+		waitFor(t, ctx, "Loading", says(strings.Split(want, ":")[0]+": Loading"))
+		if err := chromedp.Run(ctx, chromedp.SendKeys("#typed", "my text", chromedp.ByQuery),
+			chromedp.Evaluate(`window.stays = true`, nil)); err != nil {
+			t.Fatal(err)
+		}
+		waitFor(t, ctx, "the result", says(want))
+		var typed string
+		var stays bool
+		if err := chromedp.Run(ctx, chromedp.Value("#typed", &typed, chromedp.ByQuery), chromedp.Evaluate(`window.stays === true`, &stays)); err != nil {
+			t.Fatal(err)
+		}
+		if typed != "my text" || !stays {
+			t.Errorf("the field has %q, and the page stayed: %v", typed, stays)
+		}
+	}
+
+	for _, status := range []int{http.StatusBadGateway, http.StatusInternalServerError} {
+		t.Run(fmt.Sprintf("a short fault with %d after the page load", status), func(t *testing.T) {
+			ctx, base, log := start(t, false)
+			fault.Store(int64(status))
+			down.Store(time.Now().Add(4 * time.Second).UnixNano())
+			open(t, ctx, base+"/slow?name=a")
+			typedThen(t, ctx, "a: report of a")
+			if log.count("page") != 1 {
+				t.Errorf("requests:\n%s", log)
+			}
+			// The WebSocket is back too.
+			waitFor(t, ctx, "a WebSocket", `liveTemplateClient.webSocketManager.getReadyState() === 1`)
+		})
+	}
+
+	t.Run("a short fault after a link", func(t *testing.T) {
+		ctx, base, log := start(t, false)
+		open(t, ctx, base+"/")
+		waitFor(t, ctx, "the first page", says(": nothing to load")+`&&liveTemplateClient.isReady()`)
+		fault.Store(http.StatusBadGateway)
+		down.Store(time.Now().Add(4 * time.Second).UnixNano())
+		if err := chromedp.Run(ctx, chromedp.Click("a", chromedp.ByQuery)); err != nil {
+			t.Fatal(err)
+		}
+		typedThen(t, ctx, "link: report of link")
+		if log.count("page") != 2 {
+			t.Errorf("requests:\n%s", log)
+		}
+	})
+
 	t.Run("an error without a WebSocket", func(t *testing.T) {
 		ctx, base, log := start(t, false, lt.WithWebSocketDisabled())
 		open(t, ctx, base+"/slow?name=bad")
 		waitFor(t, ctx, "Loading", says("bad: Loading"))
+		// The client asks three more times first, in case the fault is short. That takes pauses of
+		// 1, 2 and 4 seconds, and the work of each request. Each time it asks with the name of the
+		// page and then without it, as for a middleware that refuses the name.
+		for end := time.Now().Add(40 * time.Second); log.count("page") < 2 && time.Now().Before(end); {
+			time.Sleep(100 * time.Millisecond)
+		}
+		if n := log.count("json"); n != 8 {
+			t.Errorf("%d requests for the data, want 8:\n%s", n, log)
+		}
 		waitFor(t, ctx, "the error in place of Loading", `document.body.textContent.includes("Failed to initialize")`)
 		if log.count("page") != 2 {
 			t.Errorf("requests:\n%s", log)

@@ -281,6 +281,9 @@ func (s *socket) takeForm(form *leftForm, fields map[int]reflect.Value) {
 	}
 	s.connSt.left = nil
 	s.live.keep(withFields(s.connSt.state, fields))
+	if len(fields)+len(form.stored) > 0 && s.page.mount.left > 0 {
+		s.page.mount.stale = true // see changedData
+	}
 	s.connSt.takeMessages(form.connSt)
 	s.page.uploads = showPosted(s.page.uploads, s.uploadRegistry, form.uploads)
 	// The browser can lose this WebSocket too.

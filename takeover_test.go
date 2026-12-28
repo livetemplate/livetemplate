@@ -2,6 +2,7 @@ package livetemplate
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"net/http"
 	"strings"
@@ -22,10 +23,20 @@ type leftController struct {
 	waits   atomic.Bool
 	inside  chan string
 	release chan struct{}
+	loads   chan struct{} // if set, a link loads the rows of the note in the background
 }
 
-func (c *leftController) Mount(s leftState, _ *Context) (leftState, error) {
+func (c *leftController) Mount(s leftState, ctx *Context) (leftState, error) {
 	s.Mount, s.Seen = fmt.Sprint("mount-", c.mounts.Add(1)), map[string]string{"a": "old"}
+	if note := s.Note; ctx.GetString("q") != "" && c.loads != nil {
+		Async(ctx, func(context.Context) (string, error) {
+			<-c.loads
+			return "rows-" + note, nil
+		}, func(s leftState, rows string, err error) (leftState, error) {
+			s.Mount = rows
+			return s, err
+		})
+	}
 	return s, nil
 }
 
@@ -144,6 +155,24 @@ func TestFormOnANewSocket(t *testing.T) {
 			gone(t, w)
 			return asText(w.p.connect(t, "/").first)
 		}, "note-stored text-cleared flash- file-a.txt"},
+		"a link loads data while the method runs": {func(t *testing.T, w *world) string {
+			w.c.loads = make(chan struct{}, 10)
+			done := running(t, w, "save")
+			gone(t, w)
+			next := w.p.connect(t, "/")
+			next.send(t, actionNavigate, map[string]any{"q": "x"})
+			next.update(t)
+			w.c.release <- struct{}{}
+			wantStatus(t, "the file", receive(t, "the answer", done), http.StatusOK)
+			update := asText(next.update(t))
+			w.c.loads <- struct{}{} // the rows of the empty note
+			w.c.loads <- struct{}{}
+			rows := asText(next.update(t))
+			if !strings.Contains(rows, `"rows-stored"`) {
+				t.Errorf("the rows are of the note from before the form: %s", rows)
+			}
+			return update
+		}, saved},
 		"there is none when the file is complete": {func(t *testing.T, w *world) string {
 			data, contentType := fileForm("save", "a.txt", 5000)
 			body := &slowBody{rest: bytes.NewReader(data), start: 200, wait: make(chan struct{})}

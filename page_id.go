@@ -42,6 +42,10 @@ const (
 	// fullMark follows the name in a page that has the results of the work of Mount. Its first
 	// connection then keeps the page until it has new ones, so "Loading" never comes over data.
 	fullMark = "~full"
+
+	// waitMark follows the name in a page that shows "Loading". The client then asks again if the
+	// data do not come, and the first connection of the page removes the flash cookie.
+	waitMark = "~wait"
 )
 
 // pageToken says which page of which browser sent a request. Its text is "<name>" or
@@ -54,6 +58,8 @@ type pageToken struct {
 	name   string // the pageID of the path of the page, or "" if the request gave none
 	id     string // random, and "" before the first message
 	isFull bool   // see fullMark, or the page had a connection before
+
+	isWaiting bool // see waitMark
 }
 
 func (t pageToken) String() string {
@@ -71,6 +77,8 @@ func parsePageToken(text, handler, prefix string) pageToken {
 	t := pageToken{name: strings.Clone(text[:pageIDSize])} // the text can be a part of a long address
 	if rest := text[pageIDSize:]; rest == fullMark {
 		t.isFull = true
+	} else if rest == waitMark {
+		t.isWaiting = true
 	} else if rest != "" {
 		id, ok := strings.CutPrefix(rest, ".")
 		if !ok {

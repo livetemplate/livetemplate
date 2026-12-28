@@ -316,6 +316,7 @@ type connState struct {
 	streams      map[string]runningStream // Stream calls by key; touched only on the event loop.
 	asyncs       context.Context          // Ends when EndSession stops the Async calls that run. nil before the first one.
 	stopAsyncs   context.CancelFunc
+	values       context.Context // of the upgrade request, for asyncs; nil without a WebSocket
 }
 
 func (c *connState) nameInPage() string {
@@ -954,15 +955,14 @@ func (q *pageRequest) open() bool {
 		newState, err := callMount(h.config.Controller, typedState, lifecycleCtx)
 		if err == nil && len(lifecycleCtx.pendingAsync) > 0 && !lifecycleCtx.didRedirect() {
 			if q.isLoading = isPageLoad && connectsLater(r); !q.isLoading {
-				newState, err = lifecycleCtx.finishWork(newState)
+				newState, err = lifecycleCtx.finishWork(lifecycleCtx.Context, newState)
 				connSt.isFull = true
 			}
 		}
 		h.startOver(connSt, typedState, end.take(true))
 		if err != nil {
 			notFound := isPageLoad && errors.Is(err, ErrNotFound)
-			var refused *TopicForbiddenError
-			isRefused := errors.As(err, &refused) && (refused.Cause == nil || errors.Is(refused.Cause, ErrTopicForbidden))
+			refused, isRefused := refusalOf(err)
 			switch {
 			case notFound:
 			case isRefused:
@@ -1734,6 +1734,9 @@ func (h *liveHandler) dropHTTPPage(groupID string) {
 // one. A browser that is gone is no error of the page. loading is the request if the work of
 // Mount did not start yet, or nil.
 func writePage(w http.ResponseWriter, status int, tmpl *Template, state any, messages map[string]string, uploads uploadRegistry, pageName string, loading *http.Request) bool {
+	if loading != nil {
+		pageName += waitMark
+	}
 	var buf bytes.Buffer
 	if err := tmpl.execute(&buf, state, messages, uploads, pageName, loading != nil); err != nil {
 		renderFailed(w, err)

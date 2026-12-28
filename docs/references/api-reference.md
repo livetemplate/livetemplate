@@ -478,11 +478,22 @@ result comes as an update:
 
 ```go
 func (c *ReportController) Mount(state ReportState, ctx *livetemplate.Context) (ReportState, error) {
-    month := ctx.GetString("month")
+    // Mount also runs again after an action of this page. So take the month from the address
+    // only if the address changed. A month that an action picked then stays.
+    if asked := ctx.GetString("month"); asked != state.Address {
+        state.Address, state.Month = asked, asked
+    }
+    // Never show the report of one month under a different one.
+    if state.Loaded != state.Month {
+        state.Report = Report{}
+    }
+    month := state.Month
     livetemplate.Async(ctx,
         func(ctx context.Context) (Report, error) { return c.DB.Report(ctx, month) },
         func(s ReportState, report Report, err error) (ReportState, error) {
-            s.Report = report
+            if err == nil {
+                s.Report, s.Loaded = report, month
+            }
             return s, err
         },
     )
@@ -520,47 +531,36 @@ work gets the `context.Context` of the request.
 - After a link, the work of the page before ends, and `.lvt.Pending` is true until the new result.
 - After a `Remount` or a tab sync, the page keeps its old data until the new result comes.
   `.lvt.Pending` stays false.
-- If `Mount` changes the state during the work, for example because a filter or a right changed,
-  this work ends and the new work starts at once.
 - If `Mount` leaves the state as it was, the work goes on, and its result shows. The newest work
   starts after it. So the page also gets results if such `Remount`s come faster than the work ends.
-- If `Mount` returns an error or does not call `Async`, its older work ends, and no result comes.
-  The same is so after a sign-out with `ctx.EndSession()`.
+- If `Mount` returns an error of your own, its older work goes on, and its result shows. A refused
+  topic ends the work. So does a sign-out with `ctx.EndSession()`, and a `Mount` that does not call
+  `Async`. So if a user loses a right, do one of these three in `Mount`.
 
-**If a user can lose a right,** let `Mount` return the error, because this ends the work. Or write
-the right into the state, because a change of the state ends the work too. If you do neither, the
-result of the older work can still come.
+**A result shows only if the state is the one from which the work started.** While the work runs,
+an action, a push or an upload makes it too old. So does a result of a different `Async`, an event
+of a `Stream`, and a `Mount` that changes the state. Core then drops all results of this work. It runs
+`Mount` one more time with the work inside, as without `Async`. Clicks wait during this second run,
+so the data comes after at most two runs.
 
-**To load the data only one time,** set the month in `apply`, together with its data. A guard with
-this field is then right:
+- A method counts also if it changes nothing, because core cannot see a change inside a map or a
+  slice.
+- So `Mount` runs again after an action. It must load for the values in the state, and it must not
+  put back an older value from the address. The example above does this.
+- A `Mount` that changes the state does the work itself, so `Mount` does not run one more time.
 
-```go
-if state.Loaded != month {
-    livetemplate.Async(ctx, load, func(s ReportState, report Report, err error) (ReportState, error) {
-        if err == nil {
-            s.Report, s.Loaded = report, month
-        }
-        return s, err
-    })
-}
-```
+**To load the data only one time,** call `Async` only if `state.Loaded != month`. `apply` sets
+`Loaded` together with the data. Do not set it in `Mount` itself. A `Remount` during the work then
+does not call `Async`, so the work ends, and the page never gets its result.
 
-Do not set the field in `Mount` itself. A `Remount` during the work then does not call `Async`, so
-the work ends, and the page never gets its result.
+**Code and users can be faster than the data.** While `.lvt.Pending` is true, hide or disable each
+button and form that needs the data. `OnConnect` and an action cannot expect it. If `Mount` calls
+`Async` two times, do not let one `apply` read what the other one sets.
 
-**If an action can load a different month,** the result of `Mount` can come after the result of the
-action. Core does not know that both are for the same place. So compare in `apply`, and drop the
-result that the user no longer wants. Here `Mount` and the action set `Month`:
-
-```go
-func(s ReportState, report Report, err error) (ReportState, error) {
-    if s.Month != month {
-        return s, nil
-    }
-    s.Report = report
-    return s, err
-}
-```
+**Put a one-time effect into an action.** `Mount` can run more than one time for one visit. So do
+not use up a one-time link there, and do not count a visit there. A flash of a page with "Loading"
+can also show on the next page, until the connection of the first page comes. On a connection, a
+`ctx.Publish` in `apply` of this work is dropped, and the log has a line.
 
 `OnConnect` runs one time for a connection. So its work goes on when `Mount` runs again, as the
 work of an action does. It also runs if the topic check refuses `Mount`, so check the right there too. On a page load, `OnConnect` does not run, so no request waits for its work.
@@ -575,10 +575,14 @@ work of an action does. It also runs if the topic check refuses `Mount`, so chec
 - If the connection breaks, the new connection runs `Mount` and the work again, and the page keeps
   its data until then. If the page says "Loading" and the work needs more time than a connection
   lives, "Loading" stays. Load such data outside of the page, and let `Mount` read what is ready.
-- If each `Remount` changes the state, and they come faster than the work ends, no result comes
-  until they pause. Do not put a counter or the time into the state in `Mount`.
+- If `Mount` changes the state each time, each `Remount` during the work does the work inside
+  `Mount`, and clicks wait as without `Async`. Do not put a counter or the time into the state.
 - Core compares the state before and after `Mount`. It does not see a change inside the same map or
   slice, so put a new one into the state.
+- A tab with work that runs again holds its clicks. A tab sync keeps the last write, so such a
+  click can overwrite a click in a different tab. A slow call directly in `Mount` does the same.
+- If the second run fails, "Loading" ends, the page shows the error, and it keeps its old data.
+  The next `Mount` loads again.
 - If `Mount` has an error only on the connection, a page with "Loading" stays as it is. A page with
   the slow call directly in `Mount` keeps its data then, but its clicks do not work either.
 - Do not call `Async` only if `ctx.IsInitialMount()` is true. A browser never runs this work.

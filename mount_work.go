@@ -14,16 +14,17 @@ import (
 	"github.com/livetemplate/livetemplate/internal/session"
 )
 
-// finishWork is for a request whose browser gets no result later, and for a connection of a page
-// that can have data already, because "Loading" must not come over them. The work that Mount asked for
-// with Async is then a part of Mount: it can do what Mount can, and its error is one of Mount.
-func (c *Context) finishWork(state any) (_ any, err error) {
+// finishWork makes the work that Mount asked for with Async a part of Mount: it can do what Mount
+// can, and its error is one of Mount. This is for a request whose browser gets no result later, for
+// a connection of a page that can have data already, because "Loading" must not come over them, and
+// for a page whose data changed while work ran. ctx is the one of the work.
+func (c *Context) finishWork(ctx context.Context, state any) (_ any, err error) {
 	ops := c.pendingAsyncOps()
 	ended := make([]*session.AsyncCompletion, len(ops))
 	var all sync.WaitGroup
 	for i, work := range ops {
 		all.Go(func() {
-			runAsyncWork(c.Context, work, func(done *session.AsyncCompletion) { ended[i] = done })
+			runAsyncWork(ctx, work, func(done *session.AsyncCompletion) { ended[i] = done })
 		})
 	}
 	all.Wait()
@@ -45,11 +46,16 @@ func (c *Context) finishWork(state any) (_ any, err error) {
 
 // mountWork is the work that Mount asked for on a connection. Mount runs again for a link, a
 // Remount and a tab sync, and the last Mount decides.
+//
+// A result shows only if the data of the page are those from which the work started. If something
+// else changed them, core drops all results of this work, and runs Mount one more time with the
+// work inside. So the data come after two runs at most.
 type mountWork struct {
 	left    int             // how many results of the work that runs are missing
 	ends    <-chan struct{} // of the work that runs
 	stop    context.CancelFunc
 	waited  bool // the page has no result yet
+	stale   bool // the data of the page changed, so the results are too old
 	next    []asyncContinuation
 	answers uint64 // of next
 }
@@ -65,26 +71,52 @@ func (m *mountWork) end() (waited bool) {
 }
 
 // mounted takes the work of a Mount that worked. The page is new after a connection and a link.
-// If Mount left the state as it was, the work that runs is still right, and the new work waits
-// for its end. So a page also gets results if Remounts come faster than the work ends.
-func (m *mountWork) mounted(ops []asyncContinuation, answers uint64, isNew bool, before, after any) {
-	if isNew || len(ops) == 0 || m.left > 0 && !reflect.DeepEqual(before, after) {
-		waited := m.end()
-		m.waited = len(ops) > 0 && (isNew || waited)
+// Else the new work waits for the end of the work that runs, so a page also gets results if
+// Remounts come faster than the work ends.
+func (m *mountWork) mounted(ops []asyncContinuation, answers uint64, isNew bool) {
+	if isNew || len(ops) == 0 {
+		m.end()
+		m.waited = isNew && len(ops) > 0
 	}
 	m.next, m.answers = ops, answers
 }
 
-// took counts a result. It returns false if Mount did not ask for it.
+// took counts a result. It returns false if Mount did not ask for it. The first result of stale
+// work ends the rest.
 func (m *mountWork) took(done *session.AsyncCompletion) bool {
 	if done.Stopped != m.ends {
 		return false
+	}
+	if m.stale {
+		m.drop()
+		return true
 	}
 	if m.left--; m.left == 0 {
 		m.stop()
 		m.waited = false
 	}
 	return true
+}
+
+// drop ends the work that runs. The page still waits for data.
+func (m *mountWork) drop() {
+	if m.left > 0 {
+		m.stop()
+		m.left = 0
+	}
+}
+
+// inMount does the work of this Mount in the Mount, if the work that runs is too old. shown is the
+// state before the turn, and next is what Mount returned.
+func (p *livePage) inMount(t *turn, ctx *Context, shown, next any) (any, error) {
+	m := &p.page.mount
+	if t.cause == causeLink || len(ctx.pendingAsync) == 0 ||
+		!t.full && (m.left == 0 || !m.stale && reflect.DeepEqual(shown, next)) {
+		return next, nil
+	}
+	m.drop() // first, so that nothing runs beside the new work
+	t.full = true
+	return ctx.finishWork(p.asyncContext(), next)
 }
 
 // startMountWork starts the work of the last Mount, if no other work of Mount runs. It comes
@@ -99,7 +131,7 @@ func (p *livePage) startMountWork() {
 	for _, work := range m.next {
 		spawnAsyncWork(ctx, p.conn, work, m.answers)
 	}
-	m.next = nil
+	m.next, m.stale = nil, false
 }
 
 // waitParam is in the address that a browser without JavaScript loads if the page has work of

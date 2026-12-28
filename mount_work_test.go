@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"regexp"
 	"runtime"
 	"strings"
 	"sync"
@@ -102,6 +103,10 @@ func (c *reportController) Count(s reportState, ctx *Context) (reportState, erro
 func (c *reportController) Share(s reportState, ctx *Context) (reportState, error) {
 	s.Shared = ctx.GetString("value")
 	return s, nil
+}
+
+func (c *reportController) Reset(reportState, *Context) (reportState, error) {
+	return reportState{}, nil
 }
 
 func (c *reportController) Add(s reportState, _ *Context) (reportState, error) {
@@ -292,7 +297,13 @@ func TestAsyncInMount(t *testing.T) {
 		tb.send(t, "count", nil)
 		tb.until(t, "counted")
 		close(gate)
-		tb.until(t, "report 1 of a")
+		if all := tb.until(t, "report 2 of a"); strings.Contains(all, "report 1") {
+			t.Errorf("the result from before the action came: %s", all)
+		}
+		tb.send(t, actionFull, nil)
+		if text := tb.until(t, `"action":"`+actionFull); !strings.Contains(text, "counted") || !strings.Contains(text, "report 2") || strings.Contains(text, "pending") {
+			t.Errorf("the page is %s", text)
+		}
 	})
 
 	t.Run("an update of an upload does not end Loading", func(t *testing.T) {
@@ -397,9 +408,9 @@ func gatedWork(gate chan struct{}) func(context.Context, int, string) (string, e
 	}
 }
 
-// TestAsyncInMountNewestWaits: Mount itself never waits. If it left the state as it was, the work
-// that runs shows its result, and then only the newest of the waiting Mounts gets a turn. If the
-// state changed, the work ends, because its result can be of a different person.
+// TestAsyncInMountNewestWaits: If Mount left the state as it was, the work that runs shows its
+// result, and then only the newest of the waiting Mounts gets a turn. If the state changed, the
+// work ends, because its result can be of a different person, and Mount does the work itself.
 func TestAsyncInMountNewestWaits(t *testing.T) {
 	gate := make(chan struct{})
 	var isEmpty, isIdle atomic.Bool
@@ -480,9 +491,15 @@ func TestAsyncInMountNewestWaits(t *testing.T) {
 	want(9, 4, 13)
 	tb.until(t, "pending")
 	user.Store("bob")
-	remount(10, 5, 14) // the page still has no result
+	remount(10, 5, 14) // the page still has no result, and this Mount does the work itself
 	tb.send(t, actionFull, nil)
-	wantIn(t, "the page of bob before its first result", tb.until(t, `"action":"`+actionFull), "bob", "pending")
+	gate <- struct{}{}
+	if all := tb.until(t, "report 14"); !strings.Contains(all, "bob") {
+		t.Errorf("the data of bob: %s", all)
+	}
+	if text := tb.until(t, `"action":"`+actionFull); !strings.Contains(text, "report 14") || strings.Contains(text, "pending") {
+		t.Errorf("the page of bob is %s", text)
+	}
 }
 
 // TestAsyncInMountChangedBefore: a Mount of a tab sync finds a new field of a different tab, so
@@ -527,8 +544,8 @@ func (filterController) Filter(s filterState, _ *Context) (filterState, error) {
 	return s, nil
 }
 
-// TestAsyncInMountFails: after a Mount with an error, no data comes for which an earlier Mount
-// asked, and "Loading" ends.
+// TestAsyncInMountFails: after a Mount with an error, the data still come for which an earlier
+// Mount asked. A refused topic ends the work and "Loading".
 func TestAsyncInMountFails(t *testing.T) {
 	for name, fails := range map[string]error{"error": errors.New("no database"), "refusal": &TopicForbiddenError{Topic: "room/1"}} {
 		for _, cause := range []string{"link", "Remount", "tab sync"} {
@@ -555,11 +572,26 @@ func TestAsyncInMountFails(t *testing.T) {
 				default:
 					other.send(t, "share", map[string]any{"value": "x"})
 				}
-				tb.until(t, map[string]string{"error": "no database", "refusal": "forbidden"}[name])
-				close(gate)
-				tb.expectNothing(t, "after the error")
+				if name == "refusal" || cause == "link" {
+					tb.until(t, map[string]string{"error": "no database", "refusal": "forbidden"}[name])
+				} else {
+					eventually(t, "the second Mount of the tab did not run", func() bool { _, _, mounts := c.count(); return mounts >= 3 })
+				}
+				if name == "error" {
+					broken.Store(false) // a short fault
+					close(gate)
+					// A tab sync keeps the new field, so the work is too old, and Mount runs again.
+					all := tb.until(t, "report ")
+					if isFirst := strings.Contains(all, "report 2"); isFirst == (cause == "tab sync") {
+						t.Errorf("the data of the first Mount: %v, in %s", isFirst, all)
+					}
+				} else {
+					close(gate)
+					tb.expectNothing(t, "after the refusal")
+				}
 				tb.send(t, actionFull, nil)
-				if text := tb.until(t, `"action":"`+actionFull); strings.Contains(text, "pending") || strings.Contains(text, "report") {
+				text := tb.until(t, `"action":"`+actionFull)
+				if strings.Contains(text, "pending") || strings.Contains(text, "report") != (name == "error") {
 					t.Errorf("the page is %s", text)
 				}
 			})
@@ -567,18 +599,256 @@ func TestAsyncInMountFails(t *testing.T) {
 	}
 }
 
-// TestAsyncInMountTabSync: a tab takes the stored fields at once, also while its work runs, so
-// that its next click does not write an old value.
+type reportTenantKey struct{}
+
+// TestAsyncInMountValues: the work has the values of the request, on each way that it starts.
+func TestAsyncInMountValues(t *testing.T) {
+	gate := make(chan struct{})
+	c := &reportController{}
+	c.work = func(ctx context.Context, n int, _ string) (string, error) {
+		select {
+		case <-gate:
+		case <-ctx.Done():
+		}
+		tenant, _ := ctx.Value(reportTenantKey{}).(string)
+		return fmt.Sprintf("report %d of %s.", n, tenant), ctx.Err()
+	}
+	c.mount = func(s reportState, ctx *Context) (reportState, error) {
+		if s.Note == "" {
+			s.Note = "seen"
+		}
+		return s, ctx.Subscribe("reports")
+	}
+	tmpl := Must(New("values", WithParseText(slowTemplate), WithAuthenticator(headerGroupAuth{}), WithOpenTopics()))
+	h := tmpl.Handle(c, AsState(&reportState{}))
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), reportTenantKey{}, "acme")))
+	}))
+	t.Cleanup(srv.Close)
+
+	close1 := func() { gate <- struct{}{} }
+	go close1()
+	_, html := slowGet(t, srv, "/", nil)
+	wantIn(t, "a request without a browser", html, "of acme.")
+	tb := openTab(t, srv, "/", "g1")
+	close1()
+	tb.until(t, "of acme.")
+	tb.send(t, actionNavigate, nil)
+	close1()
+	tb.until(t, "of acme.")
+	for _, step := range []struct {
+		name string
+		do   func()
+	}{
+		{"the rerun after a click", func() { tb.send(t, "add", nil); tb.until(t, "x"); close1() }},
+		{"a Mount that does the work itself", func() {
+			tb.send(t, "add", nil)
+			tb.until(t, "xx")
+			started, _, _ := c.count()
+			_ = h.Remount("reports")
+			eventually(t, "the Mount did not do the work", func() bool { now, _, _ := c.count(); return now > started })
+		}},
+	} {
+		started, _, _ := c.count()
+		tb.send(t, actionNavigate, nil)
+		tb.until(t, "pending")
+		eventually(t, "the link did not start the work", func() bool { now, _, _ := c.count(); return now > started })
+		step.do()
+		close1()
+		wantIn(t, step.name, tb.until(t, "report "), "of acme.")
+	}
+}
+
+// TestAsyncInMountTemplateError: a template that fails with the new data ends "Loading" too, if
+// Mount did the work itself.
+func TestAsyncInMountTemplateError(t *testing.T) {
+	gate := make(chan struct{})
+	c := &reportController{work: gatedWork(gate)}
+	srv, _, _ := setupTopicServerH(t, c, AsState(&reportState{}), strings.Replace(slowTemplate, "</body>", `{{if eq .Report "report 2"}}{{index "" 5}}{{end}}</body>`, 1),
+		WithAuthenticator(headerGroupAuth{}))
+	tb := openTab(t, srv, "/", "g1")
+	tb.send(t, "add", nil)
+	tb.until(t, "x")
+	gate <- struct{}{}
+	gate <- struct{}{}
+	tb.until(t, `"code":"render"`)
+	wantIn(t, "the page without Loading", asText(tb.next(t, "the page without Loading")), `"4":""`, pageErrorText)
+	tb.send(t, actionFull, nil)
+	if page := tb.until(t, `"action":"`+actionFull); strings.Contains(page, "pending") {
+		t.Errorf("the page still says pending: %s", page)
+	}
+}
+
+// TestAsyncOldResult: a result shows only if the data of the page are those from which the work
+// started. Else Mount runs one more time, with the work inside.
+func TestAsyncOldResult(t *testing.T) {
+	// load opens a page whose work waits for gate, and gives the server.
+	load := func(t *testing.T, c *reportController, opts ...Option) (*tab, chan struct{}, LiveHandler) {
+		gate := make(chan struct{})
+		c.work = gatedWork(gate)
+		c.mount = func(s reportState, ctx *Context) (reportState, error) { return s, ctx.Subscribe("reports") }
+		srv, h := newSlowServer(t, c, append(opts, WithOpenTopics())...)
+		tb := openTab(t, srv, "/", "g1")
+		eventually(t, "the work did not start", func() bool { started, _, _ := c.count(); return started == 1 })
+		return tb, gate, h
+	}
+	// rerun expects that the first result does not show, and that the second Mount brings the data.
+	rerun := func(t *testing.T, c *reportController, tb *tab, gate chan struct{}) (all string) {
+		t.Helper()
+		gate <- struct{}{}
+		eventually(t, "Mount did not run again", func() bool { started, _, _ := c.count(); return started == 2 })
+		tb.send(t, actionFull, nil) // it waits, as during a slow Mount
+		gate <- struct{}{}
+		all = tb.until(t, "report 2")
+		page := tb.until(t, `"action":"`+actionFull)
+		if strings.Contains(all, "report 1") || strings.Contains(page, "pending") || !strings.Contains(page, "report 2") {
+			t.Errorf("messages %s, page %s", all, page)
+		}
+		tb.expectNothing(t, "after the second run")
+		if started, _, mounts := c.count(); started != 2 || mounts != 2 {
+			t.Errorf("%d works of %d Mounts, want 2", started, mounts)
+		}
+		return all + page
+	}
+	for name, change := range map[string]func(t *testing.T, tb *tab, h LiveHandler){
+		"an action": func(t *testing.T, tb *tab, _ LiveHandler) {
+			tb.send(t, "add", nil)
+			tb.until(t, "x")
+		},
+		"an action with an error": func(t *testing.T, tb *tab, _ LiveHandler) {
+			tb.send(t, "break", nil)
+			tb.until(t, "not saved")
+		},
+		"a push": func(t *testing.T, tb *tab, h LiveHandler) {
+			if err := h.Publish("reports", "add", nil); err != nil {
+				t.Fatal(err)
+			}
+			tb.until(t, "x")
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := &reportController{}
+			tb, gate, h := load(t, c)
+			change(t, tb, h)
+			page := rerun(t, c, tb, gate)
+			if name != "an action with an error" && !strings.Contains(page, `"x`) {
+				t.Errorf("the change is gone: %s", page)
+			}
+		})
+	}
+	t.Run("an action that empties the state", func(t *testing.T) {
+		c := &reportController{}
+		c.apply = func(s reportState, _ *Context, result string, err error) (reportState, error) {
+			s.Report, s.Shared = result, result // Shared is in the store
+			return s, err
+		}
+		store := NewMemorySessionStore()
+		t.Cleanup(store.Close)
+		tb, gate, _ := load(t, c, WithSessionStore(store))
+		tb.send(t, "reset", nil)
+		tb.until(t, `"action":"reset"`)
+		gate <- struct{}{}
+		eventually(t, "Mount did not run again", func() bool { started, _, _ := c.count(); return started == 2 })
+		if got := string(inStore(t, store, "/").data); strings.Contains(got, "report") {
+			t.Errorf("the store has the old data: %s", got)
+		}
+		gate <- struct{}{}
+		if all := tb.until(t, "report 2"); strings.Contains(all, "report 1") {
+			t.Errorf("the page has the old data: %s", all)
+		}
+		eventually(t, "the new data is not in the store", func() bool {
+			return strings.Contains(string(inStore(t, store, "/").data), "report 2")
+		})
+	})
+	t.Run("a field error and a flash stay", func(t *testing.T) {
+		for action, want := range map[string]string{"fail": "too short", "say": "Saved it"} {
+			c := &reportController{}
+			tb, gate, _ := load(t, c)
+			tb.send(t, action, nil)
+			tb.until(t, want)
+			wantIn(t, "the page after "+action, rerun(t, c, tb, gate), want)
+		}
+	})
+	t.Run("an action without a method changes nothing", func(t *testing.T) {
+		c := &reportController{}
+		tb, gate, _ := load(t, c)
+		tb.send(t, "nothing", nil)
+		tb.until(t, `"action":"nothing"`)
+		gate <- struct{}{}
+		tb.until(t, "report 1")
+		if started, _, _ := c.count(); started != 1 {
+			t.Errorf("the work ran %d times, want 1", started)
+		}
+	})
+	t.Run("a run that fails ends Loading", func(t *testing.T) {
+		c := &reportController{}
+		var broken atomic.Bool
+		c.apply = func(s reportState, _ *Context, result string, err error) (reportState, error) {
+			if broken.Load() {
+				return s, errors.New("no database")
+			}
+			s.Report = result
+			return s, nil
+		}
+		tb, gate, _ := load(t, c)
+		tb.send(t, "add", nil)
+		tb.until(t, "x")
+		broken.Store(true)
+		gate <- struct{}{}
+		gate <- struct{}{}
+		tb.until(t, "no database")
+		tb.send(t, actionFull, nil)
+		if page := tb.until(t, `"action":"`+actionFull); strings.Contains(page, "pending") || strings.Contains(page, "report") {
+			t.Errorf("the page is %s", page)
+		}
+	})
+	t.Run("Remounts that change the state faster than the work ends", func(t *testing.T) {
+		var mounts atomic.Int32
+		c := &reportController{work: func(ctx context.Context, n int, _ string) (string, error) {
+			select {
+			case <-time.After(100 * time.Millisecond):
+			case <-ctx.Done():
+			}
+			return fmt.Sprintf("report %d", n), ctx.Err()
+		}}
+		c.mount = func(s reportState, ctx *Context) (reportState, error) {
+			s.Note = fmt.Sprint("visit ", mounts.Add(1))
+			return s, ctx.Subscribe("reports")
+		}
+		srv, h := newSlowServer(t, c, WithOpenTopics())
+		tb := openTab(t, srv, "/", "g1")
+		done := make(chan struct{})
+		defer close(done)
+		go func() {
+			for {
+				select {
+				case <-done:
+					return
+				case <-time.After(60 * time.Millisecond):
+					_ = h.Remount("reports")
+				}
+			}
+		}()
+		tb.until(t, "report ")
+	})
+}
+
+// TestAsyncInMountTabSync: a tab sync that comes while the work runs holds the tab, as a slow
+// Mount does. The next click of the tab does not write an old value.
 func TestAsyncInMountTabSync(t *testing.T) {
-	c := &reportController{work: gatedWork(make(chan struct{}))}
+	gate := make(chan struct{})
+	c := &reportController{work: gatedWork(gate)}
 	srv, _ := newSlowServer(t, c)
 	a, b := openTab(t, srv, "/", "g1"), openTab(t, srv, "/", "g1")
 	for i := range 3 {
 		a.send(t, "add", nil)
-		wantIn(t, "the other tab", b.until(t, `"x`), strings.Repeat("x", i+1))
+		a.until(t, strings.Repeat("x", i+1))
 	}
+	close(gate)
+	b.until(t, "xxx")
 	b.send(t, "add", nil)
 	b.until(t, "xxxx")
+	a.until(t, "xxxx")
 }
 
 // readyController asks for work in OnConnect too.
@@ -806,8 +1076,14 @@ func TestAsyncInMountOverHTTP(t *testing.T) {
 			header.Set("Cookie", flashCookieName+"="+cookieOf(res, flashCookieName))
 			return header
 		}
+		var name string
 		first := func(header http.Header) http.Header {
 			res, body := slowGet(t, srv, "/?q=a", header)
+			if at := regexp.MustCompile(`data-lvt-page="([^"]*~wait)"`).FindStringSubmatch(body); at != nil {
+				name = at[1]
+			} else {
+				t.Errorf("the page with Loading has no mark: %s", body)
+			}
 			wantIn(t, "the first page", body, "[Loading]", "Saved it", "noscript")
 			header = asPage.Clone()
 			header.Set("Cookie", flashCookieName+"="+cookieOf(res, flashCookieName))
@@ -822,18 +1098,34 @@ func TestAsyncInMountOverHTTP(t *testing.T) {
 		if _, body = slowGet(t, srv, "/?q=a&lvt-wait=1", asPage); strings.Contains(body, "Saved it") {
 			t.Errorf("the flash comes two times: %s", body)
 		}
-		// With JavaScript, the connection shows it and takes the cookie away.
+		// With JavaScript, the first connection of the page shows it and takes the cookie away.
+		// The connection of a different tab, and the next one of this page, leave it.
 		again = first(post())
-		ws, res, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(srv.URL, "http")+"/?q=a", http.Header{"Cookie": again["Cookie"], "X-Group": {"g1"}})
-		if err != nil {
-			t.Fatal(err)
+		connect := func(token string) (removes bool, first string) {
+			ws, res, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(srv.URL, "http")+"/?q=a"+token, http.Header{"Cookie": again["Cookie"], "X-Group": {"g1"}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = ws.Close() }()
+			_, message, err := ws.ReadMessage()
+			if err != nil {
+				t.Fatal(err)
+			}
+			return strings.Contains(strings.Join(res.Header.Values("Set-Cookie"), "\n"), flashCookieName+"=; Path=/; Max-Age=0"), string(message)
 		}
-		defer func() { _ = ws.Close() }()
-		if _, message, err := ws.ReadMessage(); err != nil || !strings.Contains(string(message), "Saved it") {
-			t.Errorf("the first tree: %v %s", err, message)
+		removes, tree := connect("&lvt-page=" + name)
+		if !removes || !strings.Contains(tree, "Saved it") {
+			t.Errorf("the first connection removes the cookie: %v, first tree %s", removes, tree)
 		}
-		if all := strings.Join(res.Header.Values("Set-Cookie"), "\n"); !strings.Contains(all, flashCookieName+"=; Path=/; Max-Age=0") {
-			t.Errorf("the cookies of the connection: %s", all)
+		id := regexp.MustCompile(`"page":"([^"]*)"`).FindStringSubmatch(tree)
+		if id == nil {
+			t.Fatalf("no page in %s", tree)
+		}
+		if removes, _ := connect(""); removes {
+			t.Error("the connection of a page without Loading removes the flash cookie")
+		}
+		if removes, _ := connect("&lvt-page=" + id[1]); removes {
+			t.Error("a later connection of the page removes the flash cookie")
 		}
 	})
 
@@ -1107,4 +1399,56 @@ func cookieOf(res *http.Response, name string) (value string) {
 		}
 	}
 	return value
+}
+
+type monthState struct{ Address, Month, Loaded, Report string }
+
+// monthController is the example of "Async in Mount" in the docs.
+type monthController struct{ gate chan struct{} }
+
+func (c monthController) Mount(state monthState, ctx *Context) (monthState, error) {
+	if asked := ctx.GetString("month"); asked != state.Address {
+		state.Address, state.Month = asked, asked
+	}
+	if state.Loaded != state.Month {
+		state.Report = ""
+	}
+	month := state.Month
+	Async(ctx,
+		func(context.Context) (string, error) {
+			<-c.gate
+			return "report of " + month, nil
+		},
+		func(s monthState, report string, err error) (monthState, error) {
+			if err == nil {
+				s.Report, s.Loaded = report, month
+			}
+			return s, err
+		},
+	)
+	return state, nil
+}
+
+func (monthController) Pick(s monthState, _ *Context) (monthState, error) {
+	s.Month = "feb"
+	return s, nil
+}
+
+// TestAsyncDocsExample: a value that an action picks during the work stays, also if the address
+// has a different one, and its report never shows under the other one.
+func TestAsyncDocsExample(t *testing.T) {
+	c := monthController{gate: make(chan struct{})}
+	tmpl := Must(New("month", WithParseText(`<p>{{.Month}}|{{.Report}}</p>`), WithAuthenticator(headerGroupAuth{})))
+	srv := httptest.NewServer(tmpl.Handle(c, AsState(&monthState{})))
+	t.Cleanup(srv.Close)
+	tb := openTab(t, srv, "/?month=jan", "g1")
+	tb.send(t, "pick", nil)
+	tb.until(t, "feb")
+	c.gate <- struct{}{}
+	c.gate <- struct{}{}
+	all := tb.until(t, "report of feb")
+	tb.send(t, actionFull, nil)
+	if page := tb.until(t, `"action":"`+actionFull); strings.Contains(all, "of jan") || !strings.Contains(page, `"feb"`) || !strings.Contains(page, "report of feb") {
+		t.Errorf("messages %s, page %s", all, page)
+	}
 }

@@ -137,6 +137,7 @@ func (s *socket) open(w http.ResponseWriter) bool {
 		connectKind: kindOfConnect(restored),
 		pageName:    pageName,
 		known:       known,
+		values:      s.connection.Values,
 	}
 	s.h.takePendingMessages(browserKey{s.groupID, s.userID}, s.connSt)
 	s.live = s.h.livePage(s.connSt, s.uploadRegistry, s.connection, s.r)
@@ -205,8 +206,8 @@ func (s *socket) accept(w http.ResponseWriter) bool {
 	}
 
 	setCookieIfNew(w, s.r, s.userID, s.groupID, s.h.config.CookieMaxAge)
-	if _, err := s.r.Cookie(flashCookieName); err == nil {
-		clearFlashCookie(w) // a page load left it for a browser without JavaScript
+	if _, err := s.r.Cookie(flashCookieName); err == nil && s.token.isWaiting {
+		clearFlashCookie(w) // the page load left it for a browser without JavaScript
 	}
 	return true
 }
@@ -446,7 +447,7 @@ func (s *socket) mount() (*Context, bool) {
 	before := s.connSt.state
 	newState, err := callMount(s.h.config.Controller, before, lifecycleCtx)
 	if err == nil && s.token.isFull {
-		newState, err = lifecycleCtx.finishWork(newState)
+		newState, err = lifecycleCtx.finishWork(ctx, newState)
 	}
 	s.h.startOver(s.connSt, before, end.take(false))
 	if err != nil {
@@ -474,7 +475,7 @@ func (s *socket) mount() (*Context, bool) {
 			slog.String("topic", tfe.Topic))
 	}
 	if err == nil {
-		s.page.mount.mounted(lifecycleCtx.pendingAsync, 0, true, nil, nil)
+		s.page.mount.mounted(lifecycleCtx.pendingAsync, 0, true)
 	}
 	lifecycleCtx.pendingAsync = nil
 	s.connSt.state = newState
