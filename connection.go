@@ -67,6 +67,8 @@ type socket struct {
 	// Only the reader uses these.
 	pinged bool
 	ponged time.Time // the last pong
+	// The last ping said that the user does not see the page.
+	hidden atomic.Bool
 
 	undo []func() // what close must do, in the sequence of open
 }
@@ -631,6 +633,10 @@ func (s *socket) ping(data []byte) bool {
 		s.pinged = true
 		warnOfWire(msg.Data["wire"])
 	}
+	hidden, _ := msg.Data["hidden"].(bool)
+	if s.hidden.Swap(hidden) && !hidden { // the page shows now, so it must not wait any more
+		s.connection.EnqueueDispatchMerged(&session.DispatchRequest{Action: actionChanged})
+	}
 	if msg.N != 0 { // a request of this action ended without an answer of core
 		s.connection.SendIfRoom(WSTextMessage, fmt.Appendf(nil, `{"pong":true,"n":%d,"has":%t}`, msg.N, s.connection.HasPosted(msg.N)))
 		return true
@@ -855,7 +861,7 @@ func (s *socket) fromServer(req *session.DispatchRequest) {
 	case req.Action == actionRemount:
 		t.cause, t.msg.Data = causeRemount, s.connSt.mountData
 	case req.Action == actionChanged:
-		if !s.connSt.reads.due() { // too early, or a Mount took the change already
+		if !s.connSt.reads.due(s.hidden.Load()) { // too early, or a Mount took the change already
 			return
 		}
 		t.cause, t.msg.Action, t.msg.Data, t.signal = causeRemount, actionRemount, s.connSt.mountData, true

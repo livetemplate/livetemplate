@@ -1115,6 +1115,40 @@ func TestReadsAfterRedis(t *testing.T) {
 	p.waitFor("bread")
 }
 
+// A page that the user does not see runs Mount at most one time in each pause, and is right
+// when it shows.
+func TestReadsHiddenPause(t *testing.T) {
+	old := hiddenPause
+	t.Cleanup(func() { hiddenPause = old }) // after the servers of the test end
+	hiddenPause = time.Second
+	app, address := newTasks(t)
+	p := openTestPage(t, address+"?list=home")
+	ping := func(hidden bool) {
+		t.Helper()
+		p.send(actionPing, map[string]any{"hidden": hidden})
+	}
+	ping(true)
+	for i := range 20 {
+		app.db.add(context.Background(), "home", "row"+strconv.Itoa(i))
+		time.Sleep(10 * time.Millisecond)
+	}
+	if got := app.mounts.Load(); got != 1 {
+		t.Errorf("Mount ran %d times within the pause, want only the one of the connect", got)
+	}
+	p.waitFor("row19") // after the pause, also while hidden
+	if got := app.mounts.Load(); got != 2 {
+		t.Errorf("Mount ran %d times, want 2", got)
+	}
+	app.db.add(context.Background(), "home", "last")
+	time.Sleep(quiet)
+	start := time.Now()
+	ping(false)
+	p.waitFor("last")
+	if got := time.Since(start); got > 500*time.Millisecond {
+		t.Errorf("the page was right %v after it showed", got)
+	}
+}
+
 // The time of Changed does not grow with the number of filters of other values.
 func BenchmarkChanged(b *testing.B) {
 	for _, filters := range []int{1000, 100000} {

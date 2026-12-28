@@ -114,6 +114,9 @@ const (
 	maxRetryPause = 30 * time.Second
 )
 
+// hiddenPause is the pause between two refreshes of a page that the user does not see.
+var hiddenPause = 30 * time.Second // a test changes it
+
 // isGone reports whether the error of a Mount says that the user must not see the page.
 func isGone(err error) bool {
 	return errors.Is(err, ErrNotFound) || errors.Is(err, ErrTopicForbidden)
@@ -273,13 +276,16 @@ func (r *pageReads) failed(mark int32) {
 
 // due reports whether the loop runs Mount now for the mark. If it is too early, it sets a
 // timer, so no mark waits without a kick.
-func (r *pageReads) due() bool {
+func (r *pageReads) due(hidden bool) bool {
 	if r.dirty.Load() == 0 {
 		return false
 	}
 	pause := max(3*r.took, minPause)
 	if r.fails > 0 {
 		pause = max(pause, min(minPause<<min(r.fails, 16), maxRetryPause))
+	}
+	if hidden {
+		pause = max(pause, hiddenPause)
 	}
 	wait := time.Until(r.ended.Add(pause))
 	if wait <= 0 {
