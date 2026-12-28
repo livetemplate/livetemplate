@@ -2668,6 +2668,10 @@ func (h *liveHandler) handleGroupActionMessage(msg *pubsub.GroupActionMessage) e
 // before routing here, so the publisher's own subscribers are not
 // double-dispatched.
 func (h *liveHandler) handleTopicActionMessage(msg *pubsub.GroupActionMessage) error {
+	if msg.Topic == changedTopic {
+		changedElsewhere(msg.Data)
+		return nil
+	}
 	if msg.Action == actionClose {
 		// A revocation from another instance: close directly, never through
 		// the queue that can drop it (see liveHandler.Close).

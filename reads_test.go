@@ -1,12 +1,16 @@
 package livetemplate
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"os/exec"
 	"slices"
 	"strconv"
 	"strings"
@@ -15,8 +19,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/alicebob/miniredis/v2"
 	"github.com/gorilla/websocket"
 	"github.com/livetemplate/livetemplate/internal/send"
+	"github.com/livetemplate/livetemplate/pubsub"
+	"github.com/redis/go-redis/v9"
 )
 
 // tasksDB is a store as an app writes it: Reads before each query, Changed after each
@@ -308,16 +315,16 @@ func TestReadsFilters(t *testing.T) {
 			r := &pageReads{}
 			ctx := r.workContext(context.Background(), 0)
 			Reads(ctx, c.name, c.where...)
-			hashed := rowChange{set: c.name}
+			hashed := rowChange{Set: c.name}
 			for _, one := range c.rows[:min(len(c.rows), maxRows)] {
 				m := map[string]string{}
 				for k, v := range one {
 					m[k] = hashValue(v)
 				}
-				hashed.rows = append(hashed.rows, m)
+				hashed.Rows = append(hashed.Rows, m)
 			}
 			if len(c.rows) > maxRows {
-				hashed.rows = nil
+				hashed.Rows = nil
 			}
 			if got := r.reading(hashed); got != c.wakes {
 				t.Errorf("the page itself: wakes = %t, want %t", got, c.wakes)
@@ -331,7 +338,7 @@ func TestReadsFilters(t *testing.T) {
 				defer everyRead.remove(k, indexed)
 			}
 			indexed.dirty.Store(9)
-			everyRead.wake(rowChange{set: c.name, rows: hashed.rows, depth: 1})
+			everyRead.wake(rowChange{Set: c.name, Rows: hashed.Rows, Depth: 1})
 			if got := indexed.dirty.Load() == 1; got != c.wakes {
 				t.Errorf("the index: wakes = %t, want %t", got, c.wakes)
 			}
@@ -994,6 +1001,118 @@ func TestReadsStream(t *testing.T) {
 		}
 		return ""
 	})
+}
+
+// redisApp keeps its rows in Redis, so that two processes have the same data.
+type redisApp struct{ client *redis.Client }
+
+const redisSet, privateList = "tasks-in-redis", "list-of-ann"
+
+func (a *redisApp) Mount(s tasksState, ctx *Context) (tasksState, error) {
+	Reads(ctx, redisSet, "list", privateList)
+	var err error
+	s.Rows, err = a.client.LRange(ctx, privateList, 0, -1).Result()
+	return s, err
+}
+
+func (a *redisApp) add(t *testing.T, name string) {
+	t.Helper()
+	if err := a.client.RPush(context.Background(), privateList, name).Err(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// serveRedisApp is one server of an app that has a broadcaster.
+func serveRedisApp(t *testing.T, redisAddress string) (app *redisApp, address string) {
+	t.Helper()
+	client := redis.NewClient(&redis.Options{Addr: redisAddress})
+	t.Cleanup(func() { _ = client.Close() })
+	broadcaster := pubsub.NewRedisBroadcaster(client, pubsub.WithReconnectDelay(10*time.Millisecond))
+	t.Cleanup(func() { _ = broadcaster.Close() })
+	app = &redisApp{client}
+	_, address, _ = setupTopicServerH(t, app, AsState(&tasksState{}), tasksPage, WithPubSubBroadcaster(broadcaster))
+	return app, address
+}
+
+// The page on a second server gets the change, and the message has no value of a row. Two
+// servers in one process would share the index, so the second one is its own process.
+func TestReadsTwoServers(t *testing.T) {
+	const second = "LVT_TEST_SECOND_SERVER"
+	if redisAddress := os.Getenv(second); redisAddress != "" {
+		_, address := serveRedisApp(t, redisAddress)
+		fmt.Println("SERVER", address)
+		_, _ = io.Copy(io.Discard, os.Stdin) // until the test ends
+		return
+	}
+	mr := miniredis.RunT(t)
+	app, _ := serveRedisApp(t, mr.Addr())
+
+	cmd := exec.Command(os.Args[0], "-test.run=^TestReadsTwoServers$", "-test.v")
+	cmd.Env = append(os.Environ(), second+"="+mr.Addr())
+	in, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = in.Close()
+		if err := cmd.Wait(); err != nil {
+			t.Errorf("the second server: %v", err)
+		}
+	})
+	lines := bufio.NewScanner(out)
+	address := ""
+	for address == "" && lines.Scan() {
+		address, _ = strings.CutPrefix(lines.Text(), "SERVER ")
+		if address == lines.Text() {
+			address = ""
+		}
+	}
+	go func() { _, _ = io.Copy(io.Discard, out) }()
+	p := openTestPage(t, address)
+
+	spy := redis.NewClient(&redis.Options{Addr: mr.Addr()})
+	t.Cleanup(func() { _ = spy.Close() })
+	messages := spy.PSubscribe(context.Background(), "*")
+	t.Cleanup(func() { _ = messages.Close() })
+	if _, err := messages.Receive(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+
+	app.add(t, "milk")
+	Changed(context.Background(), redisSet, map[string]string{"list": privateList})
+	p.waitFor("milk")
+	select {
+	case m := <-messages.Channel():
+		if strings.Contains(m.Payload, privateList) || !strings.Contains(m.Payload, hashValue(privateList)) {
+			t.Errorf("the message is %s, want the hash of the value and not the value", m.Payload)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("no message")
+	}
+}
+
+// A message that gets lost while Redis connects again leaves no page old.
+func TestReadsAfterRedis(t *testing.T) {
+	mr := miniredis.RunT(t)
+	_, address := serveRedisApp(t, mr.Addr())
+	p := openTestPage(t, address)
+	mr.Close()
+	time.Sleep(100 * time.Millisecond)
+	if err := mr.Restart(); err != nil {
+		t.Fatal(err)
+	}
+	// The data changed somewhere while the connection was away, and no message came.
+	if _, err := mr.Push(privateList, "bread"); err != nil {
+		t.Fatal(err)
+	}
+	p.waitFor("bread")
 }
 
 // The time of Changed does not grow with the number of filters of other values.

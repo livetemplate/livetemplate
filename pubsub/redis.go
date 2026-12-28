@@ -907,6 +907,9 @@ func (b *RedisBroadcaster) processMessages(ch <-chan interface{}) {
 				switch m.Kind {
 				case "subscribe":
 					b.confirm(subExact, m.Channel)
+					if m.Channel == channelTopic+changedTopic {
+						b.missedChanges()
+					}
 				case "psubscribe":
 					b.confirm(subPattern, m.Channel)
 				}
@@ -918,6 +921,25 @@ func (b *RedisBroadcaster) processMessages(ch <-chan interface{}) {
 				}
 			}
 		}
+	}
+}
+
+// changedTopic is the topic of livetemplate.Changed.
+const changedTopic = "lvt:changed"
+
+// missedChanges wakes the pages that wait for changes. Redis confirms their channel at the
+// start and after each new connection, and messages before it are lost.
+func (b *RedisBroadcaster) missedChanges() {
+	b.mu.RLock()
+	handler := b.topicActionHandler
+	b.mu.RUnlock()
+	if handler == nil {
+		return
+	}
+	if err := handler(&GroupActionMessage{Topic: changedTopic}); err != nil {
+		slog.Error("Failed to wake pages after a new connection",
+			slog.String("component", "redis_broadcaster"),
+			slog.Any("error", err))
 	}
 }
 

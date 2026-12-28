@@ -4,8 +4,10 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"log/slog"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -13,6 +15,7 @@ import (
 	"time"
 
 	"github.com/livetemplate/livetemplate/internal/session"
+	"github.com/livetemplate/livetemplate/pubsub"
 )
 
 // Reads says that the page of ctx shows rows of set. where are pairs of a field and its
@@ -37,27 +40,65 @@ func Reads(ctx context.Context, set string, where ...string) {
 // Call Changed after the commit. A change that a Mount cannot read yet gets lost.
 // With ctx of the page, an action gets an answer that has its own change.
 func Changed(ctx context.Context, set string, rows ...map[string]string) {
-	c := rowChange{set: set, depth: 1}
+	c := rowChange{Set: set, Depth: 1}
 	if len(rows) <= maxRows {
 		for _, row := range rows {
 			hashed := make(map[string]string, len(row))
 			for field, value := range row {
 				hashed[field] = hashValue(value)
 			}
-			c.rows = append(c.rows, hashed)
+			c.Rows = append(c.Rows, hashed)
 		}
 	}
 	m, _ := ctx.Value(readerKey{}).(*reader)
 	if m != nil {
-		c.depth = m.depth + 1
+		c.Depth = m.depth + 1
 	}
-	if c.depth > maxRefreshes {
+	if c.Depth > maxRefreshes {
 		slog.Warn("A change was dropped, because three refreshes in a row each changed data. Does a Mount write at each run?",
 			slog.String("component", "live_handler"), slog.String("set", set))
 		return
 	}
 	if m != nil && !m.mounts.Load() && m.of.reading(c) {
 		m.wrote.Store(true)
+	}
+	everyRead.wake(c)
+	publishChange(c)
+}
+
+// changedTopic is the topic on which the servers tell each other of changes. A broadcaster
+// also sends it without a change, after it can have lost some. pubsub has the same name.
+const changedTopic = "lvt:changed"
+
+// publishChange sends c to the other servers, one time through each broadcaster. It has no
+// value of a row, only its hash.
+func publishChange(c rowChange) {
+	var sent []pubsub.TopicActionBroadcaster
+	for _, h := range thisProcess.all() {
+		tab, ok := h.config.PubSubBroadcaster.(pubsub.TopicActionBroadcaster)
+		if !ok || reflect.TypeOf(tab).Comparable() && slices.Contains(sent, tab) {
+			continue
+		}
+		sent = append(sent, tab)
+		text, err := json.Marshal(c)
+		if err == nil {
+			err = called(pubSubCall, func() error {
+				return tab.PublishToTopic(changedTopic, actionChanged, map[string]interface{}{"change": string(text)})
+			})
+		}
+		logFailed(slog.LevelError, "Failed to tell the other servers of a change, so their pages stay old", err,
+			slog.String("set", c.Set))
+	}
+}
+
+// changedElsewhere wakes the pages of this server for a change of a different one. Without
+// a change that it can read, it wakes all of them.
+func changedElsewhere(data map[string]interface{}) {
+	text, _ := data["change"].(string)
+	var c rowChange
+	if err := json.Unmarshal([]byte(text), &c); err != nil {
+		everyRead.wakeAll()
+		return
 	}
 	everyRead.wake(c)
 }
@@ -78,11 +119,11 @@ func isGone(err error) bool {
 	return errors.Is(err, ErrNotFound) || errors.Is(err, ErrTopicForbidden)
 }
 
-// rowChange is one call of Changed.
+// rowChange is one call of Changed. The other servers get it in this form.
 type rowChange struct {
-	set   string
-	rows  []map[string]string // field to the hash of its value
-	depth int32               // how many refreshes in a row are before it, plus one
+	Set   string              `json:"set"`
+	Rows  []map[string]string `json:"rows,omitempty"` // field to the hash of its value
+	Depth int32               `json:"depth"`          // how many refreshes in a row are before it, plus one
 }
 
 // hashValue is equal in each process, so two servers find the same pages.
@@ -170,13 +211,13 @@ func (r *pageReads) reading(c rowChange) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for k := range r.keys {
-		if k.set != c.set {
+		if k.set != c.Set {
 			continue
 		}
-		if len(c.rows) == 0 {
+		if len(c.Rows) == 0 {
 			return true
 		}
-		for _, row := range c.rows {
+		for _, row := range c.Rows {
 			if values, known := valuesIn(row, k.fields); !known || values == k.values {
 				return true
 			}
@@ -359,17 +400,32 @@ func (x *readIndex) remove(k readKey, r *pageReads) {
 	}
 }
 
+// wakeAll is for changes that can be lost.
+func (x *readIndex) wakeAll() {
+	x.mu.RLock()
+	defer x.mu.RUnlock()
+	for _, shapes := range x.sets {
+		for _, values := range shapes {
+			for _, pages := range values {
+				for r := range pages {
+					r.signal(1)
+				}
+			}
+		}
+	}
+}
+
 func (x *readIndex) wake(c rowChange) {
 	x.mu.RLock()
 	defer x.mu.RUnlock()
 	signal := func(pages map[*pageReads]struct{}) {
 		for r := range pages {
-			r.signal(c.depth)
+			r.signal(c.Depth)
 		}
 	}
-	for fields, values := range x.sets[c.set] {
-		all := len(c.rows) == 0
-		for _, row := range c.rows {
+	for fields, values := range x.sets[c.Set] {
+		all := len(c.Rows) == 0
+		for _, row := range c.Rows {
 			key, known := valuesIn(row, fields)
 			if !known {
 				all = true

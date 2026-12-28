@@ -1423,6 +1423,10 @@ func (t *Template) Handle(controller interface{}, state State, opts ...HandleOpt
 						slog.Any("error", err))
 				}
 			}
+
+			if _, ok := mountCfg.PubSubBroadcaster.(pubsub.TopicActionBroadcaster); ok {
+				handler.holdTopicChannel(changedTopic) // for Changed on a different server
+			}
 		}
 	}
 
