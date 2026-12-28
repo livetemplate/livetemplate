@@ -13,7 +13,10 @@ import (
 	lt "github.com/livetemplate/livetemplate"
 )
 
-type roomState struct{ Member bool }
+type roomState struct {
+	Member bool
+	News   string
+}
 
 // roomCtrl asks for the topic of a room. guarded is the way of older docs: the page load does
 // not ask.
@@ -30,6 +33,11 @@ func (c roomCtrl) Mount(s roomState, ctx *lt.Context) (roomState, error) {
 	return s, nil
 }
 
+func (roomCtrl) Announce(s roomState, _ *lt.Context) (roomState, error) {
+	s.News = "news"
+	return s, nil
+}
+
 // TestRefusedTopicAfterABreak: the user loses the right to a room while the page has no
 // connection. The page stays open, and with it the text that the user typed.
 func TestRefusedTopicAfterABreak(t *testing.T) {
@@ -39,7 +47,7 @@ func TestRefusedTopicAfterABreak(t *testing.T) {
 			var refuses atomic.Bool
 			var loads, sockets atomic.Int32
 			tmpl := lt.Must(lt.New("room", lt.WithParseText(`<!DOCTYPE html><html><head><title>R</title></head><body>
-<p>{{if .Member}}member{{else}}guest{{end}}</p><form><textarea name="text"></textarea></form><script src="/client.js"></script></body></html>`),
+<p>{{if .Member}}member{{else}}guest{{end}}</p><output>{{.News}}</output><form><textarea name="text"></textarea></form><script src="/client.js"></script></body></html>`),
 				lt.WithTopicACL(func(string, string, *http.Request) (bool, error) { return !refuses.Load(), nil })))
 			room := tmpl.Handle(roomCtrl{guarded}, lt.AsState(&roomState{}))
 			mux := http.NewServeMux()
@@ -70,6 +78,14 @@ func TestRefusedTopicAfterABreak(t *testing.T) {
 			if err := chromedp.Run(ctx, chromedp.SendKeys("textarea", "a long message", chromedp.ByQuery)); err != nil {
 				t.Fatal(err)
 			}
+			announce := func() {
+				t.Helper()
+				if err := room.Publish("room/1", "announce", nil); err != nil {
+					t.Fatal(err)
+				}
+			}
+			announce()
+			waitFor(t, ctx, "the news of the topic", `document.querySelector("output").textContent==="news"`)
 			refuses.Store(true)
 			for range 2 {
 				before := sockets.Load()
@@ -83,7 +99,9 @@ func TestRefusedTopicAfterABreak(t *testing.T) {
 				}
 				waitFor(t, ctx, "the page of a guest", `document.querySelector("p")?.textContent==="guest"&&liveTemplateClient.isReady()`)
 			}
+			announce()
 			time.Sleep(2 * time.Second)
+			waitFor(t, ctx, "no news", `document.querySelector("output").textContent===""`)
 			waitFor(t, ctx, "the typed text", `document.querySelector("textarea")?.value==="a long message"`)
 			if n := loads.Load(); n != 1 {
 				t.Errorf("%d page loads, want 1", n)

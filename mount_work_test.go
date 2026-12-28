@@ -406,6 +406,11 @@ func TestAsyncInMountRemounts(t *testing.T) {
 	if want := fmt.Sprintf("report %d", mounts); !strings.Contains(last, want) {
 		t.Errorf("the last message is %s, want %q", last, want)
 	}
+	mu.Lock()
+	defer mu.Unlock()
+	if mounts <= 100 || runs != 0 {
+		t.Errorf("after %d Mounts, %d works still run", mounts, runs)
+	}
 }
 
 // gatedWork gives a result for each value of gate.
@@ -747,6 +752,23 @@ func TestAsyncOldResult(t *testing.T) {
 			}
 		})
 	}
+	t.Run("a click in each run", func(t *testing.T) {
+		c := &reportController{}
+		tb, gate, _ := load(t, c)
+		tb.send(t, "add", nil)
+		tb.until(t, "x")
+		gate <- struct{}{}
+		eventually(t, "Mount did not run again", func() bool { started, _, _ := c.count(); return started == 2 })
+		tb.send(t, "add", nil) // it waits, as during a slow Mount
+		gate <- struct{}{}
+		if all := tb.until(t, "report 2") + tb.until(t, `"xx`); strings.Contains(all, "report 1") {
+			t.Errorf("the old result came: %s", all)
+		}
+		tb.expectNothing(t, "after the second click")
+		if started, _, mounts := c.count(); started != 2 || mounts != 2 {
+			t.Errorf("%d works of %d Mounts, want 2", started, mounts)
+		}
+	})
 	t.Run("an action that empties the state", func(t *testing.T) {
 		c := &reportController{}
 		c.apply = func(s reportState, _ *Context, result string, err error) (reportState, error) {
@@ -1244,6 +1266,7 @@ func TestAsyncInMountOverHTTP(t *testing.T) {
 			c.mount = func(s reportState, ctx *Context) (reportState, error) {
 				switch s.Q {
 				case "missing":
+					Async(ctx, func(context.Context) (string, error) { t.Error("work of a page that is missing"); return "", nil }, func(s reportState, _ string, _ error) (reportState, error) { return s, nil })
 					return s, ErrNotFound
 				case "broken":
 					return s, errors.New("broken")
@@ -1308,6 +1331,23 @@ func TestAsyncInMountOverHTTP(t *testing.T) {
 					t.Errorf("a warning of an ignored call: %v", warned)
 				}
 			})
+		}
+	})
+
+	t.Run("Loading ends in the answer to the JSON request", func(t *testing.T) {
+		for name, work := range map[string]func(context.Context, int, string) (string, error){
+			"an error": func(context.Context, int, string) (string, error) { return "", errors.New("no report") },
+			"a panic":  func(context.Context, int, string) (string, error) { panic("boom") },
+		} {
+			c := &reportController{work: work, apply: func(s reportState, _ *Context, _ string, err error) (reportState, error) {
+				s.Report = "failed: " + err.Error()
+				return s, nil
+			}}
+			srv, _ := newSlowServer(t, c, WithWebSocketDisabled())
+			res, body := slowGet(t, srv, "/", http.Header{"Accept": {"application/json"}, "Sec-Fetch-Dest": {"empty"}})
+			if res.StatusCode != http.StatusOK || !strings.Contains(body, "failed: ") || strings.Contains(body, "pending") {
+				t.Errorf("%s: status %d: %s", name, res.StatusCode, body)
+			}
 		}
 	})
 
