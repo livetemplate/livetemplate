@@ -860,6 +860,36 @@ func TestReadsAfterAFailedWork(t *testing.T) {
 	p.waitFor("work of 1 rows")
 }
 
+// A link that runs Mount for a change that waits takes over its retry.
+func TestReadsAfterAFailedWorkOfALink(t *testing.T) {
+	var fails atomic.Int32
+	app, address := newScript(t, func(_ int32, s tasksState, ctx *Context) (tasksState, error) {
+		rows := len(s.Rows)
+		Async(ctx, func(context.Context) (string, error) {
+			if fails.Add(-1) >= 0 {
+				return "", errors.New("service down")
+			}
+			return fmt.Sprintf("work of %d rows", rows), nil
+		}, func(s tasksState, result string, err error) (tasksState, error) {
+			if err == nil {
+				s.List = result
+			}
+			return s, err
+		})
+		return s, nil
+	})
+	p := openTestPage(t, address)
+	p.waitFor("work of 0 rows")
+	p.send(actionPing, map[string]any{"hidden": true}) // so the change waits
+	time.Sleep(quiet)
+	fails.Store(1)
+	write(app, "one")
+	p.send(actionNavigate, map[string]any{})
+	time.Sleep(quiet)
+	p.send(actionPing, nil)
+	p.waitFor("work of 1 rows")
+}
+
 // A refresh that says the page is gone loads the page again. After another error, the page
 // stays.
 func TestReadsGone(t *testing.T) {

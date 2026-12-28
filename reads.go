@@ -188,6 +188,7 @@ type pageReads struct {
 	dirty  atomic.Int32 // the smallest depth of a change that Mount did not see, or 0
 
 	// Only the loop of the page uses these.
+	mark  int32         // that the last Mount took, or 0
 	ended time.Time     // of the last Mount
 	took  time.Duration // by the last Mount
 	fails int           // refreshes in a row that failed
@@ -236,9 +237,9 @@ func (r *pageReads) mount(h *liveHandler, state any, ctx *Context, again bool) (
 	m := &ctx.shared.page
 	m.of = r
 	m.mounts.Store(true)
-	mark := r.dirty.Swap(0)
+	r.mark = r.dirty.Swap(0)
 	if again {
-		m.depth = mark
+		m.depth = r.mark
 	}
 	r.mu.Lock()
 	for k := range r.keys {
@@ -251,8 +252,8 @@ func (r *pageReads) mount(h *liveHandler, state any, ctx *Context, again bool) (
 	r.took = r.ended.Sub(start)
 	switch {
 	case err != nil:
-		if mark != 0 {
-			r.failed(mark)
+		if r.mark != 0 {
+			r.failed(r.mark)
 		}
 	default:
 		r.forget()

@@ -581,12 +581,12 @@ func (p *livePage) turn(t *turn) bool {
 // page is gone, the browser loads the page again.
 func (p *livePage) afterRefresh(t *turn, res *outcome) {
 	m := &p.page.mount
-	ofRefresh := t.ofMount && m.runs != 0
+	ofRefresh := t.ofMount && m.runs != 0 || t.full && p.reads.mark != 0
 	switch {
 	case (t.signal || ofRefresh) && isGone(res.err):
 		closeByServer(p.conn, WSCloseSessionEnded, pageGone)
 	case ofRefresh && res.err != nil:
-		p.reads.failed(m.runs)
+		p.reads.failed(max(m.runs, p.reads.mark, 1))
 	case t.ofMount && res.err == nil && m.left == 0:
 		p.reads.fails = 0
 	}
