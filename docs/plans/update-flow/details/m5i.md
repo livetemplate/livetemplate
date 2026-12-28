@@ -228,7 +228,8 @@ Each phase starts with an Audit, which reads the code again and changes this pla
 - [x] `BenchmarkChanged` (new): the time does not grow from 1,000 to 100,000 filters.
 - [x] `TestReadsRandom` (new): after random writes, errors, links, closes and hidden pages, each open page equals a new page. 200 seeds with `-race`, and three faults that it found.
 - Learn:
-  - A link or a connect can take a change that waits. If its work then fails, core must retry it (`TestReadsAfterAFailedWorkOfALink`).
+  - A link can take a change that waits, and a `Mount` can replace the work of a refresh. If this `Mount` or its work then fails, core must retry (`TestReadsAfterAFailedWorkOfALink`, `TestReadsAfterAFailedReplacement`).
+  - The random test did not find the second case, because it makes errors only in a `Mount` that took a change.
   - Redis confirms a channel again after each new connection, so core can wake the pages then. No new function was necessary.
   - A click has the same number of allocations as before. It has 32 more bytes over a WebSocket, and 194 more over HTTP.
 
