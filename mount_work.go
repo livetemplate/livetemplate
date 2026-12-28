@@ -59,6 +59,7 @@ type mountWork struct {
 	next    []asyncContinuation
 	answers uint64 // of next
 	depth   int32  // of the Mount that asked for next, see reader
+	runs    int32  // depth of the Mount whose work runs
 }
 
 // end reports whether the page showed "Loading".
@@ -137,7 +138,7 @@ func (p *livePage) startMountWork() {
 	for _, work := range m.next {
 		spawnAsyncWork(ctx, p.conn, work, m.answers)
 	}
-	m.next, m.stale = nil, false
+	m.next, m.stale, m.runs = nil, false, m.depth
 }
 
 // waitParam is in the address that a browser without JavaScript loads if the page has work of

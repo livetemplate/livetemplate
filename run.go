@@ -249,7 +249,10 @@ func (p *livePage) runMethod(t *turn, res *outcome) {
 	}
 	// The answer has the own change of an action. Not after a redirect, which loads a page.
 	if ctx != nil && ctx.shared.page.wrote.Load() && over == 0 && ctx.shared.redirected == 0 && ctx.shared.renew == nil {
-		p.refresh(t)
+		// Over HTTP, no loop can load the page again, so the answer does it.
+		if gone := p.refresh(t); isGone(gone) && p.socket() == nil && ctx.IsHTTP() {
+			p.loadAddressAgain(ctx)
+		}
 	}
 	if err == nil {
 		if over != 0 { // a tab sync would close the other tabs before the answer
@@ -272,7 +275,7 @@ func (p *livePage) runMethod(t *turn, res *outcome) {
 
 // refresh runs Mount again in the turn of a method that changed what its page reads.
 // Over HTTP, the request does the work of Mount. If Mount fails, the page keeps its data.
-func (p *livePage) refresh(t *turn) {
+func (p *livePage) refresh(t *turn) error {
 	again := &turn{cause: causeRemount, ctx: p.request.Context(), msg: message{Action: actionRemount, N: t.msg.N, Data: p.mountData}, signal: true}
 	before := p.state
 	ctx, next, err := p.call(again)
@@ -288,10 +291,25 @@ func (p *livePage) refresh(t *turn) {
 		p.keep(next)
 		if p.conn != nil {
 			p.page.mount.mounted(ctx.pendingAsyncOps(), t.msg.N, ctx.shared.page.depth, false)
-			startStreams(p.connState, p.conn, ctx.pendingStreamOps())
+			startStreams(p.connState, p.conn, ctx.pendingStreamOps(), true)
 		}
 	}
 	ctx.shared.ended.Store(true)
+	return err
+}
+
+// loadAddressAgain answers an HTTP request so that the browser loads the page of the
+// request.
+func (p *livePage) loadAddressAgain(ctx *Context) {
+	address := relativeSelfReference(p.request)
+	if query := p.request.URL.RawQuery; query != "" {
+		address += "?" + query
+	}
+	if isOfClient(p.request) { // a fetch would follow a redirect by itself
+		ctx.writeLocation(hexEscapeNonASCII(address))
+	} else if err := ctx.Redirect(address, http.StatusSeeOther); err != nil {
+		slog.Warn("Failed to redirect to the page", slog.Any("error", err))
+	}
 }
 
 // changedData reports whether a turn can have changed the data from which the work of Mount
@@ -542,7 +560,7 @@ func (p *livePage) start(t *turn, res *outcome) {
 		spawnAsyncWork(p.asyncContext(), p.conn, work, t.msg.N)
 	}
 	p.startMountWork()
-	startStreams(p.connState, p.conn, res.streams)
+	startStreams(p.connState, p.conn, res.streams, t.signal)
 }
 
 // turn is the way of each change of the page over a WebSocket. It returns false when the
@@ -555,8 +573,26 @@ func (p *livePage) turn(t *turn) bool {
 		t.tr = newTrace(p.h.config.Template, "websocket", "Push")
 	}
 	res := p.run(t)
+	p.afterRefresh(t, &res)
 	return p.show(t, &res)
 }
+
+// afterRefresh is for a Mount that a Changed started, and for its work. If it says that the
+// page is gone, the browser loads the page again.
+func (p *livePage) afterRefresh(t *turn, res *outcome) {
+	m := &p.page.mount
+	ofRefresh := t.ofMount && m.runs != 0
+	switch {
+	case (t.signal || ofRefresh) && isGone(res.err):
+		closeByServer(p.conn, WSCloseSessionEnded, pageGone)
+	case ofRefresh && res.err != nil:
+		p.reads.failed(m.runs)
+	case t.ofMount && res.err == nil && m.left == 0:
+		p.reads.fails = 0
+	}
+}
+
+const pageGone = "load the page again"
 
 // show sends the update of a turn and starts the work that the method asked for.
 func (p *livePage) show(t *turn, res *outcome) bool {

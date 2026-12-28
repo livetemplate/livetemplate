@@ -3,6 +3,7 @@ package livetemplate
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -226,7 +227,8 @@ const quiet = 300 * time.Millisecond
 func serveTasks(t *testing.T, app any, st State, page string) (string, LiveHandler) {
 	t.Helper()
 	_, address, h := setupTopicServerH(t, app, st, page,
-		WithAuthenticator(&fixedGroupAuth{groupID: "g"}), WithOpenTopics(), WithMessageRateLimit(0, 0))
+		WithAuthenticator(&fixedGroupAuth{groupID: "g"}), WithMessageRateLimit(0, 0),
+		WithTopicACL(func(topic, _ string, _ *http.Request) (bool, error) { return topic != "secret", nil }))
 	return address, h
 }
 
@@ -695,6 +697,303 @@ func TestReadsOwnWriteBesideSlowWork(t *testing.T) {
 	close(app.work)
 	// Work 3 is older than the click "quick", so it goes away too, as after each action.
 	p.waitFor("work 4")
+}
+
+// scriptApp is an app whose Mount a test controls, run by run.
+type scriptApp struct {
+	db     *tasksDB
+	mounts atomic.Int32
+	mount  func(n int32, s tasksState, ctx *Context) (tasksState, error)
+}
+
+func (a *scriptApp) Mount(s tasksState, ctx *Context) (tasksState, error) {
+	s.Rows = a.db.list(ctx, "home")
+	return a.mount(a.mounts.Add(1), s, ctx)
+}
+
+func (a *scriptApp) Note(s tasksState, ctx *Context) (tasksState, error) {
+	s.Note = ctx.GetString("text")
+	return s, nil
+}
+
+func (a *scriptApp) Write(s tasksState, ctx *Context) (tasksState, error) {
+	a.db.add(ctx, "home", ctx.GetString("text"))
+	return s, nil
+}
+
+func newScript(t *testing.T, mount func(n int32, s tasksState, ctx *Context) (tasksState, error)) (*scriptApp, string) {
+	t.Helper()
+	app := &scriptApp{db: &tasksDB{set: t.Name()}, mount: mount}
+	address, _ := serveTasks(t, app, AsState(&tasksState{}), tasksPage)
+	return app, address
+}
+
+// write adds a row while the pages of the set wait.
+func write(app *scriptApp, name string) { app.db.add(context.Background(), "home", name) }
+
+// Signals that come together are one refresh, with a pause, and a click does not wait for a
+// refresh that did not start.
+func TestReadsSlowMount(t *testing.T) {
+	const slow = 300 * time.Millisecond
+	app, address := newScript(t, func(_ int32, s tasksState, _ *Context) (tasksState, error) {
+		time.Sleep(slow)
+		return s, nil
+	})
+	p := openTestPage(t, address)
+	writes := make(chan struct{})
+	go func() {
+		defer close(writes)
+		for i := range 40 {
+			write(app, "row"+strconv.Itoa(i))
+			time.Sleep(50 * time.Millisecond)
+		}
+	}()
+	var longest time.Duration
+	for i := range 8 {
+		time.Sleep(200 * time.Millisecond)
+		start := time.Now()
+		p.send("note", map[string]any{"text": "click" + strconv.Itoa(i)})
+		p.waitFor("click" + strconv.Itoa(i))
+		longest = max(longest, time.Since(start))
+	}
+	<-writes
+	p.waitFor("row39")
+	if got := app.mounts.Load(); got > 5 { // the connect, and one for each 1.2 s
+		t.Errorf("Mount ran %d times for 40 changes in 2 s", got)
+	}
+	if longest > slow+200*time.Millisecond {
+		t.Errorf("a click waited %v, longer than the running Mount", longest)
+	}
+}
+
+// A signal keeps the running work, shows its result, and then starts the new work. A click
+// does not wait for work.
+func TestReadsSlowAsync(t *testing.T) {
+	release := make(chan struct{})
+	var works atomic.Int32
+	app, address := newScript(t, func(_ int32, s tasksState, ctx *Context) (tasksState, error) {
+		list := s.Rows
+		Async(ctx, func(context.Context) (string, error) {
+			n := works.Add(1)
+			if n == 2 {
+				<-release
+			}
+			return fmt.Sprintf("work %d of %d rows", n, len(list)), nil
+		}, func(s tasksState, result string, _ error) (tasksState, error) {
+			s.List = result
+			return s, nil
+		})
+		return s, nil
+	})
+	p := openTestPage(t, address)
+	p.waitFor("work 1 of 0 rows")
+	write(app, "one")
+	p.waitFor("one") // the refresh started work 2, which waits
+	waitUntil(t, func() string {
+		if works.Load() != 2 {
+			return "work 2 did not start"
+		}
+		return ""
+	})
+	write(app, "two")
+	p.waitFor("two") // the signal did not run the work in the loop
+	start := time.Now()
+	p.send("note", map[string]any{"text": "click"})
+	p.waitFor("click")
+	if got := time.Since(start); got > time.Second {
+		t.Errorf("the click waited %v", got)
+	}
+}
+
+// Two refreshes fail, and then the page is right without a new write. The same for a link
+// whose Mount failed with a change that waits.
+func TestReadsAfterAnError(t *testing.T) {
+	var fails atomic.Int32
+	app, address := newScript(t, func(_ int32, s tasksState, _ *Context) (tasksState, error) {
+		if fails.Add(-1) >= 0 {
+			return s, errors.New("database down")
+		}
+		return s, nil
+	})
+	p := openTestPage(t, address)
+	fails.Store(2)
+	write(app, "one")
+	p.waitFor("one")
+	if got := app.mounts.Load(); got != 4 {
+		t.Errorf("Mount ran %d times, want the connect, two that failed and one that worked", got)
+	}
+	fails.Store(3)
+	write(app, "two")
+	p.send(actionNavigate, nil)
+	p.waitFor("two")
+}
+
+// The work of a refresh fails, and core tries again.
+func TestReadsAfterAFailedWork(t *testing.T) {
+	var fails atomic.Int32
+	app, address := newScript(t, func(_ int32, s tasksState, ctx *Context) (tasksState, error) {
+		rows := len(s.Rows)
+		Async(ctx, func(context.Context) (string, error) {
+			if fails.Add(-1) >= 0 {
+				return "", errors.New("service down")
+			}
+			return fmt.Sprintf("work of %d rows", rows), nil
+		}, func(s tasksState, result string, err error) (tasksState, error) {
+			if err == nil {
+				s.List = result
+			}
+			return s, err
+		})
+		return s, nil
+	})
+	p := openTestPage(t, address)
+	p.waitFor("work of 0 rows")
+	fails.Store(2)
+	write(app, "one")
+	p.waitFor("work of 1 rows")
+}
+
+// A refresh that says the page is gone loads the page again. After another error, the page
+// stays.
+func TestReadsGone(t *testing.T) {
+	for name, c := range map[string]struct {
+		err  func(ctx *Context) error
+		gone bool
+	}{
+		"not found": {func(*Context) error { return fmt.Errorf("task 7: %w", ErrNotFound) }, true},
+		"refused":   {func(ctx *Context) error { return ctx.Subscribe("secret") }, true},
+		"other":     {func(*Context) error { return errors.New("database down") }, false},
+	} {
+		for _, way := range []string{"change", "own write"} {
+			t.Run(name+", "+way, func(t *testing.T) {
+				var gone atomic.Bool
+				app, address := newScript(t, func(_ int32, s tasksState, ctx *Context) (tasksState, error) {
+					if gone.Load() {
+						return s, c.err(ctx)
+					}
+					return s, nil
+				})
+				p := openTestPage(t, address)
+				gone.Store(true)
+				if way == "change" {
+					write(app, "one")
+				} else {
+					p.send("write", map[string]any{"text": "one"})
+				}
+				select {
+				case <-p.ended:
+					if !c.gone {
+						t.Fatal("core closed the page")
+					}
+					p.mu.Lock()
+					defer p.mu.Unlock()
+					if p.closed == nil || p.closed.Code != WSCloseSessionEnded {
+						t.Errorf("the close is %v, want code %d", p.closed, WSCloseSessionEnded)
+					}
+				case <-time.After(time.Second):
+					if c.gone {
+						t.Fatal("the page did not load again")
+					}
+				}
+			})
+		}
+	}
+}
+
+// Over HTTP, the answer to the action loads the page again.
+func TestReadsGoneOverHTTP(t *testing.T) {
+	var gone atomic.Bool
+	app := &scriptApp{db: &tasksDB{set: t.Name()}, mount: func(n int32, s tasksState, _ *Context) (tasksState, error) {
+		if gone.Load() && len(s.Rows) > 0 {
+			return s, ErrNotFound
+		}
+		return s, nil
+	}}
+	_, h := serveTasks(t, app, AsState(&tasksState{}), tasksPage)
+	gone.Store(true)
+	for _, header := range [][]string{
+		{"Content-Type", "application/json", "Accept", "application/json", pageHeader, "a-page"},
+		{"Content-Type", "application/x-www-form-urlencoded", "Accept", "text/html"},
+	} {
+		body := `{"action":"write","data":{"text":"one"}}`
+		if header[1] != "application/json" {
+			body = "lvt-action=write&text=one"
+		}
+		r := httptest.NewRequest("POST", "/?list=home", strings.NewReader(body))
+		for i := 0; i < len(header); i += 2 {
+			r.Header.Set(header[i], header[i+1])
+		}
+		app.db.rows = nil
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if got := w.Header().Get(locationHeader) + w.Header().Get("Location"); got != "./?list=home" {
+			t.Errorf("the answer is %d %v %s, want the address of the page", w.Code, w.Header(), w.Body)
+		}
+	}
+}
+
+// Pages whose Mount writes what it reads stop after three signals in a row.
+func TestReadsLoop(t *testing.T) {
+	for _, inWork := range []bool{false, true} {
+		t.Run(fmt.Sprintf("in the work %t", inWork), func(t *testing.T) {
+			var set string
+			app, address := newScript(t, func(_ int32, s tasksState, ctx *Context) (tasksState, error) {
+				if !inWork {
+					Changed(ctx, set)
+					return s, nil
+				}
+				Async(ctx, func(ctx context.Context) (string, error) {
+					Changed(ctx, set)
+					return "", nil
+				}, func(s tasksState, _ string, _ error) (tasksState, error) { return s, nil })
+				return s, nil
+			})
+			set = app.db.set
+			openTestPage(t, address)
+			openTestPage(t, address)
+			time.Sleep(time.Second)
+			before := app.mounts.Load()
+			time.Sleep(time.Second)
+			if after := app.mounts.Load(); after != before {
+				t.Fatalf("Mount goes on: %d, then %d", before, after)
+			}
+			write(app, "one")
+			time.Sleep(1500 * time.Millisecond)
+			after := app.mounts.Load()
+			time.Sleep(time.Second)
+			if last := app.mounts.Load(); last != after || last-before > 12 {
+				t.Errorf("one change gave %d calls of Mount, and then %d more", after-before, last-after)
+			}
+		})
+	}
+}
+
+// A signal keeps a running Stream of Mount with the same key. A link starts it again.
+func TestReadsStream(t *testing.T) {
+	var streams atomic.Int32
+	app, address := newScript(t, func(_ int32, s tasksState, ctx *Context) (tasksState, error) {
+		Stream(ctx, "ticks", func(context.Context) (<-chan int, error) {
+			streams.Add(1)
+			return make(chan int), nil
+		}, func(s tasksState, _ int) (tasksState, error) { return s, nil })
+		return s, nil
+	})
+	p := openTestPage(t, address)
+	write(app, "one")
+	p.waitFor("one")
+	p.send("write", map[string]any{"text": "two"})
+	p.waitFor("two")
+	time.Sleep(quiet)
+	if got := streams.Load(); got != 1 {
+		t.Fatalf("the stream started %d times, want 1", got)
+	}
+	p.send(actionNavigate, nil)
+	waitUntil(t, func() string {
+		if got := streams.Load(); got != 2 {
+			return fmt.Sprintf("after a link, the stream started %d times", got)
+		}
+		return ""
+	})
 }
 
 // The time of Changed does not grow with the number of filters of other values.

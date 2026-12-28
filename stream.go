@@ -112,11 +112,11 @@ type runningStream struct {
 }
 
 // startStreams starts each queued stream for connection, replacing a running
-// stream with the same key, and forgets streams that already ended, so
+// stream with the same key, or with keep leaves it as it is, and forgets streams that already ended, so
 // dynamic keys do not pile up. It runs on the connection event loop, the only
 // goroutine that touches connSt.streams; stopStreams cancels them all when
 // that loop exits.
-func startStreams(connSt *connState, connection *session.Connection, ops []streamStart) {
+func startStreams(connSt *connState, connection *session.Connection, ops []streamStart, keep bool) {
 	if len(ops) == 0 {
 		return
 	}
@@ -133,6 +133,9 @@ func startStreams(connSt *connState, connection *session.Connection, ops []strea
 			connSt.streams = make(map[string]runningStream)
 		}
 		if rs, ok := connSt.streams[op.key]; ok {
+			if keep { // a refresh leaves a stream that runs
+				continue
+			}
 			rs.cancel() // no wait: errStreamSuperseded drops its queued events
 		}
 		ctx, cancel := context.WithCancel(context.Background())

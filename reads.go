@@ -4,11 +4,13 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"log/slog"
 	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/livetemplate/livetemplate/internal/session"
 )
@@ -65,7 +67,16 @@ const (
 	maxRefreshes = 3
 	// With more rows, a change names no row, so each page that reads the set wakes.
 	maxRows = 100
+	// The pause between two refreshes is three times the last Mount, and at least this.
+	minPause = 100 * time.Millisecond
+	// The longest pause after errors of Mount.
+	maxRetryPause = 30 * time.Second
 )
+
+// isGone reports whether the error of a Mount says that the user must not see the page.
+func isGone(err error) bool {
+	return errors.Is(err, ErrNotFound) || errors.Is(err, ErrTopicForbidden)
+}
 
 // rowChange is one call of Changed.
 type rowChange struct {
@@ -131,6 +142,12 @@ type pageReads struct {
 	keys   map[readKey]bool // true: the Mount that runs, or ran last, read it
 	closed bool
 	dirty  atomic.Int32 // the smallest depth of a change that Mount did not see, or 0
+
+	// Only the loop of the page uses these.
+	ended time.Time     // of the last Mount
+	took  time.Duration // by the last Mount
+	fails int           // refreshes in a row that failed
+	timer *time.Timer   // until the pause ends
 }
 
 func (r *pageReads) read(k readKey) {
@@ -175,7 +192,8 @@ func (r *pageReads) mount(h *liveHandler, state any, ctx *Context, again bool) (
 	m := &ctx.shared.page
 	m.of = r
 	m.mounts.Store(true)
-	if mark := r.dirty.Swap(0); again {
+	mark := r.dirty.Swap(0)
+	if again {
 		m.depth = mark
 	}
 	r.mu.Lock()
@@ -183,11 +201,55 @@ func (r *pageReads) mount(h *liveHandler, state any, ctx *Context, again bool) (
 		r.keys[k] = false
 	}
 	r.mu.Unlock()
+	start := time.Now()
 	next, err := h.mount(state, ctx)
-	if err == nil {
+	r.ended = time.Now()
+	r.took = r.ended.Sub(start)
+	switch {
+	case err != nil:
+		if mark != 0 {
+			r.failed(mark)
+		}
+	default:
 		r.forget()
+		if len(ctx.pendingAsync) == 0 { // else the work can still fail
+			r.fails = 0
+		}
 	}
 	return next, err
+}
+
+// failed keeps the mark of a refresh that did not work, so that core tries again, with a
+// longer pause each time.
+func (r *pageReads) failed(mark int32) {
+	if r.conn == nil {
+		return
+	}
+	r.merge(mark)
+	r.fails++
+	r.kick()
+}
+
+// due reports whether the loop runs Mount now for the mark. If it is too early, it sets a
+// timer, so no mark waits without a kick.
+func (r *pageReads) due() bool {
+	if r.dirty.Load() == 0 {
+		return false
+	}
+	pause := max(3*r.took, minPause)
+	if r.fails > 0 {
+		pause = max(pause, min(minPause<<min(r.fails, 16), maxRetryPause))
+	}
+	wait := time.Until(r.ended.Add(pause))
+	if wait <= 0 {
+		return true
+	}
+	if r.timer == nil {
+		r.timer = time.AfterFunc(wait, r.kick)
+	} else {
+		r.timer.Reset(wait)
+	}
+	return false
 }
 
 // forget removes what the last Mount did not read.
@@ -221,20 +283,27 @@ func (r *pageReads) close() {
 		}
 	}
 	r.keys, r.closed = nil, true
+	if r.timer != nil {
+		r.timer.Stop()
+	}
 }
 
 // signal marks the page. Only the first mark since the last Mount wakes the loop.
 func (r *pageReads) signal(depth int32) {
+	if r.merge(depth) {
+		r.kick()
+	}
+}
+
+// merge keeps the smallest depth, and reports whether the page had no mark.
+func (r *pageReads) merge(depth int32) (first bool) {
 	for {
 		old := r.dirty.Load()
 		if old != 0 && old <= depth {
-			return
+			return false
 		}
 		if r.dirty.CompareAndSwap(old, depth) {
-			if old == 0 {
-				r.kick()
-			}
-			return
+			return old == 0
 		}
 	}
 }

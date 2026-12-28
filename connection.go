@@ -164,7 +164,7 @@ func (s *socket) open(w http.ResponseWriter) bool {
 		spawnAsyncWork(s.connSt.asyncContext(), s.connection, work, 0)
 	}
 	s.atClose(func() { stopStreams(s.connSt) })
-	startStreams(s.connSt, s.connection, lifecycleCtx.pendingStreamOps())
+	startStreams(s.connSt, s.connection, lifecycleCtx.pendingStreamOps(), false)
 	s.live.loadAgain()
 	s.h.tabOpened(s.connection)
 	return true
@@ -855,7 +855,7 @@ func (s *socket) fromServer(req *session.DispatchRequest) {
 	case req.Action == actionRemount:
 		t.cause, t.msg.Data = causeRemount, s.connSt.mountData
 	case req.Action == actionChanged:
-		if s.connSt.reads.dirty.Load() == 0 { // a Mount took the change already
+		if !s.connSt.reads.due() { // too early, or a Mount took the change already
 			return
 		}
 		t.cause, t.msg.Action, t.msg.Data, t.signal = causeRemount, actionRemount, s.connSt.mountData, true
