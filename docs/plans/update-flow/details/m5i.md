@@ -16,7 +16,7 @@ Each statement has a mark. (ran): a test shows it. (ran, larger form): it ran wi
 
 ## State
 
-The owner approved the corrected plan on 2026-12-27. Done: two trials, and one attack on each of them. The first attack refuted a record of each page in a store. The second one refuted `Mount` on the old page after a break. No code of this plan is in a branch.
+The owner approved the corrected plan on 2026-12-27. Done: two trials, one attack on each of them, and an audit of Phase B. The first attack refuted a record of each page in a store. The second one refuted `Mount` on the old page after a break. Next: build Phase B on the branch `m5i`.
 
 The suite of lvtpb passes on both trials (ran). In the suite of core, 3 tests fail on the second trial, and none of them shows a fault of this plan (ran). The tests with tags ran there on the old code, so they show nothing about Phase F.
 
@@ -24,7 +24,7 @@ The phases run in this sequence:
 
 | Phase | What | Repos | Waits for | Status |
 |---|---|---|---|---|
-| B | `Reads` and `Changed`, also between servers | core, client | the page id of M5b (Phase D) | ☐ |
+| B | `Reads` and `Changed`, also between servers | core, client | nothing | ☐ |
 | C | The typed layer of lvtpb. A new app gets PocketBase when it needs a database | lvt | B | ☐ |
 | F | The tags and the session store go away | core, lvt, docs | C | ☐ |
 | A | A page after a break | core | F | ☐ |
@@ -101,21 +101,29 @@ The plan `m5b-store.md` is on the branch `m5b-page`. Its code is there too. Phas
 8. Core gets the functions `Reads` and `Changed` of the [Contract](#contract). A store calls them. An app with data of its own can call both, `Reads` in `Mount` and `Changed` after a write.
    - `Reads` comes before the query, so no change between the query and the wait gets lost. A `Mount` that reads in one long transaction can still lose one (ran, SQLite)
    - Core finds the pages with an index over the fields that pages filter by. It never looks at each page. One change among 100,000 filters costs 0.55 microseconds, the same as among 1,000 (ran)
-   - `Changed` also goes to the other servers through the broadcaster that core has. It sends hashes of the rows, and never a value (open)
+   - `Changed` also goes to the other servers through the broadcaster that core has. For each field of a row, it sends the name and a hash of the value.
      - because: without this, a page on a second server was still old after 2 seconds (ran). Without a broadcaster it stays old, as with `Publish`
+   - A person with access to Redis can guess a small value from its hash.
+   - With more than 100 rows, `Changed` sends no rows, and each page that reads the set wakes.
+   - `Reads` counts in `Mount` and in the work that `Mount` starts with `Async`. In an action and in `OnConnect` it does nothing, because a refresh runs only `Mount`.
    - alternative: `Subscribe` and `Remount`, which exist | because: a store then uses topics, and the check of the app can refuse them. A row that moves also needs two topics that only the reader knows
 9. The signal is the only way. Core has no refresh after each action | because: with 1,000 open pages of one user, a click that opens a row made 1,000 queries with this refresh, and none with the signal (ran).
    - alternative: `Mount` of this page after each action | because: it wrote the full list over the result of a search, and a click waited for a service of 300 ms (ran)
    - alternative: no refresh if only fields changed that `Mount` never sets | because: it lost a change. "Save" closes its dialog and writes to the database (ran)
    - An action that only changes a search text sends no signal. It opens the address with the new text ([M5c](m5c.md), decision 1), or it loads the list itself, as today
-10. If an action changes data that its own page reads, `Mount` runs before the answer. So the answer has the change, and the action loads nothing. Only an action that wrote waits for this (ran).
-11. Signals that come together are one refresh. The pause between two refreshes is at least three times the last `Mount`.
+10. If an action changes data that its own page reads, `Mount` runs before the answer. This needs the `ctx` of the page in the write. Over HTTP, this second `Mount` gets the query of the request. So the answer has the change, and the action loads nothing. Only an action that wrote waits for this (ran).
+11. Signals that come together are one refresh. The pause between two refreshes is three times the last `Mount`, and at least 100 ms.
     - With 200 changes in 2 seconds and a `Mount` of 100 ms, `Mount` ran 6 times, and the slowest click needed 102 ms (ran). Without this pause, a click needed 506 ms and more beside a slow `Mount` (ran)
     - If a `Mount` fails, the page keeps its filters, and core tries again with longer pauses. After two errors, the page was right after 1.2 seconds (ran)
-    - A signal from a refresh counts, but at most three in a row. Five pages whose `Mount` writes what it reads made 20 calls of `Mount`, and then stopped (ran)
+    - A signal from a refresh counts, but at most three in a row. Merged signals keep the smallest count. The work of `Mount` keeps the count of its `Mount`. Core logs a dropped signal. Five pages whose `Mount` writes what it reads made 20 calls of `Mount`, and then stopped (ran)
     - alternative: a refresh never sends a signal | because: a `Mount` that marks messages as read then leaves the number in a second page old (read)
-    - A page that the user does not see waits until it shows. The client tells core (open)
+    - A page that the user does not see refreshes at most one time each 30 s, so that a title with a count still changes (decided for now, the owner can change it). The client tells core (open)
+    - A refresh never runs the work of `Async` inside the loop. The running work shows its result, and then the new work starts. So a signal never holds a click (decided for now, the owner can change it)
+    - A signal keeps a running `Stream` of `Mount` with the same key. A link and a `Remount` still replace it. If this needs more than about 20 lines, it stays a known gap (decided for now, the owner can change it)
     - A write without the `ctx` of the page has no count. Then only the pause limits a loop (open)
+
+11a. A refresh that fails with `ErrNotFound` or a refused topic loads the page again (decided for now, the owner can change it). An app returns `ErrNotFound` for data that the user must not see. After each other error, the page keeps its data, and core tries again with pauses of up to 30 s. Core never closes a page for such an error.
+    - alternative: close the page after five errors | because: a database that is down then loads each open page again
 
 **PocketBase (Phase C)**
 
@@ -186,18 +194,18 @@ An existing app takes these steps:
 
 | Repo | Files | Decisions |
 |---|---|---|
-| core | `reads.go` (new), `run.go`, `context.go`, `internal/session/registry.go`, `mount.go` | 1, 8 to 11 |
+| core | `reads.go` (new), `run.go`, `context.go`, `connection.go`, `mount.go`, `mount_work.go`, `template.go`, `pubsub/redis.go` | 1, 8 to 11a |
 | core | `state.go`, `stored_fields.go`, `stored_save.go`, `stored_record.go`, `session_stores.go`, `session_redis.go`, `check_store.go`, `opened_pages.go`, `health.go`, `template.go` | 7, 19 |
 | core | `direct_uploads.go`, `end_session.go`, `inspect_record.go` | 7, 21, 22 |
 | core | `kept_page.go` (new), `connection.go`, `mount.go`, `page_id.go`, `takeover.go`, `end_session.go` | 3 to 5 |
-| client | `livetemplate-client.ts` | 11 |
+| client | `livetemplate-client.ts`, `transport/websocket.ts` | 11 |
 | lvt | `commands/new.go`, `commands/new_pocketbase.go`, `commands/gen_store.go` (new) | 15 |
 | lvt | `lvtpb/typed.go`, `lvtpb/gen_store.go` (new), `lvtpb/hooks.go`, `lvtpb/register.go`, `lvtpb/pagecmd.go`, `lvtpb/live.go`, `internal/starters/pocketbase/files/` | 12 to 15, 20 |
 | docs | `docs/references/session.md`, `controller-pattern.md`, `CHANGELOG.md` of core, the guides and 13 examples of docs, `examples/form-steps/` (new) | 1, 7, 18, 19, 21 |
 
 ## Assumptions to verify before building
 
-- An older client works with the new core (open). The client of today needs up to 20 seconds in Chrome to connect again (ran), and M5d makes this fast.
+- An older client works with the new core (open). It never says that it is hidden, so its page refreshes also while hidden (read). The client of today needs up to 20 seconds in Chrome to connect again (ran), and M5d makes this fast.
 - A list rule of PocketBase that reads a second collection wakes the page. `EXPLAIN` of the query can name each collection, as lvtpb does for views (open).
 - No usual proxy names the user in a header that decision 5 leaves out (read). No real proxy ran.
 
@@ -216,7 +224,7 @@ Each phase starts with an Audit, which reads the code again and changes this pla
 - [ ] `TestReadsAfterAnError` (new): two `Mount` calls fail, and then the page is right without a new write.
 - [ ] `TestReadsSlowMount` (new): a `Mount` of 300 ms and a write each 50 ms. A click that writes nothing does not wait for a refresh that did not start.
 - [ ] `TestReadsLoop` (new): two pages whose `Mount` writes stop after three signals in a row.
-- [ ] `TestReadsHidden` (new) in Chrome: a hidden tab runs no `Mount`, and is right when it shows.
+- [ ] `TestReadsHidden` (new) in Chrome: a hidden tab runs `Mount` at most one time each 30 s, and is right when it shows.
 - [ ] `BenchmarkChanged` (new): the time does not grow from 1,000 to 100,000 filters.
 - Learn:
 
@@ -281,7 +289,7 @@ A new attack tests the finished phase before it goes into a branch. This is the 
 ## Constraints
 
 - Core has no database, and no name of one. Only `Reads` and `Changed` are new for a store.
-- No option, no new attribute, no new method on `Context`.
+- No option, no new attribute, no new method for an app on `Context` other than the standard `Value`.
 - M5i comes out together with M5. Nothing is pushed or released.
 
 ## Known gaps
@@ -292,6 +300,9 @@ A new attack tests the finished phase before it goes into a branch. This is the 
 - A list that `Mount` loads only if it is empty, or only for some users, stays as it was after a refresh (ran). The docs say: `Mount` sets each field that it owns at each run.
 - Code behind `IsNewConnect` in `Mount` runs at each signal (ran). `IsInitialMount` or `OnConnect` is the place for a counter of visits.
 - An app with PocketBase cannot have its data on several servers.
+- A message between servers that gets lost, for example while Redis connects again, leaves a page old until the next change.
+- A program without a LiveTemplate handler cannot send a signal.
+- A `Stream` in `Mount` starts again at each refresh.
 
 ## Contract
 
@@ -323,10 +334,14 @@ What a page shows after a break. "Goes on" means that all fields stay. "Starts a
 ```go
 // Reads says that the page of ctx shows rows of set. where are pairs of a field and its
 // value. A store calls it before its query. In a ctx that is of no page, it does nothing.
+// where must have an even number of strings, else the page reads the whole set.
+// Only equal values filter. For each other filter, leave the field out.
 func Reads(ctx context.Context, set string, where ...string)
 
 // Changed says that rows of set changed. A store calls it after the commit, with each row as
 // it was and as it is. Without rows, it concerns each page that reads set.
+// A row without a filtered field concerns each page that filters by that field.
+// Call Changed after the commit. A change that a Mount cannot read yet gets lost.
 func Changed(ctx context.Context, set string, rows ...map[string]string)
 ```
 
