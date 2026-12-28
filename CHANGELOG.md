@@ -106,6 +106,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Where no result can come later, the work is a part of `Mount`, as the same call directly in `Mount`. This is so for an action over HTTP, the first request of the client without a WebSocket, a robot and a page on plain `http`. An error of the result is then an error of `Mount`.
   - An answer with such a page has `Vary: Sec-Fetch-Dest, Referer, X-Lvt-Page`. Pages without `Async` in `Mount` have the same answer as before.
   - Without JavaScript, the browser loads the page again with `lvt-wait=1` in its address. Your code does not see this parameter. If your middleware checks the whole query, for example a signed address, it can refuse this address.
+- **The page of `WithInspect` lists the actions of an app, and times `Mount`.** The link "Show the actions and Mount" opens the list.
+  - It has each action method that a browser can send, and says if the handler has `WithActionGuard`.
+  - For an action that ran, it says if the page of that browser offered it, for example with a button or a form. A script can send an action that no element names.
+  - It shows the time of `Mount`, and marks a time over 100 ms if `Mount` called no `Async`.
 - **An update can use everything that `html/template` can.** `html/template` now runs each update too. A template with `{{break}}`, `{{continue}}`, or a range over a number, a channel or an iterator sent the full page each time, and now sends only the changes.
 - **A method of the state can have arguments**: `{{$.Class .ID}}`.
 - **The functions of an app work with each source of a page**, also when `New` finds the files itself. `Validate` takes the same options as `New`.

@@ -275,6 +275,7 @@ details[open]>summary::before{transform:rotate(45deg)}
 .sn1 .pl,.kv dt .pl,.by{display:block}.by{font-size:12.5px;color:var(--soft)}.by .pl{display:inline-block;margin-right:6px}.be .pl{margin-left:6px}
 #template{width:min(920px,100vw - 24px);max-width:none;max-height:min(86vh,900px);margin:auto;padding:14px 20px 20px;border:3px solid var(--ink);background:var(--paper);color:var(--ink);overflow:auto}
 #template::backdrop{background:rgb(11 15 26/.55)}
+table.facts{border-collapse:collapse;margin-bottom:8px}table.facts th,table.facts td{text-align:left;padding:3px 18px 3px 0;border-bottom:1px solid var(--rule)}
 #template .top{position:sticky;top:-14px;margin:-14px 0 8px;padding:14px 0 8px;background:var(--paper);display:flex;justify-content:space-between;gap:16px;align-items:baseline;border-bottom:1px solid var(--rule);z-index:1}
 #template h3{margin:18px 0 6px}#template .grp{padding:8px 0}
 .file{margin:0;padding:8px 0;font:400 13.5px/1.55 var(--mono);background:color-mix(in srgb,var(--ink) 6%,transparent);list-style:decimal outside}
@@ -845,6 +846,21 @@ async function showTemplate(u,place){
   if(!box.open)box.showModal();
   const at=box.querySelector("[aria-current]");if(at){at.closest("details").open=true;at.scrollIntoView({block:"center"})}else box.scrollTop=0}
 
+/* ---------- the handlers of the app ---------- */
+const ms=ns=>Math.round(ns/1e6)+" ms";
+async function showApp(){
+  const box=$("#template"),from=document.activeElement,a=await get("app");
+  box.onclose=()=>{if(from&&from.isConnected)from.focus()};
+  const many=new Set([...a.Actions,...a.Mounts].map(x=>x.Template+" "+x.Controller)).size>1,whose=x=>many?h("td",{},x.Template+" ("+x.Controller+")"):null;
+  const table=(heads,rows)=>h("table",{class:"facts"},h("thead",{},h("tr",{},(many?["Handler",...heads]:heads).map(t=>h("th",{scope:"col"},t)))),h("tbody",{},rows));
+  const offered=x=>!x.Runs?"did not run":x.NotOffered?"not offered ("+x.NotOffered+" of "+plural(x.Runs,"run")+")":"offered";
+  box.replaceChildren(h("div",{class:"top"},h("h2",{},"Actions and Mount"),h("button",{class:"lk",on:()=>box.close()},"Close")),
+    h("h3",{},"The actions that a browser can send"),
+    a.Actions.length?table(["Action","WithActionGuard","When it ran, the page"],a.Actions.map(x=>h("tr",{"data-action":x.Name},whose(x),h("td",{},h("code",{},x.Name)),h("td",{},x.Guard?"yes":"no"),h("td",{},offered(x))))):h("p",{},"The handlers have no action methods."),
+    h("h3",{},"Mount"),
+    a.Mounts.length?table(["Runs","Last","Longest","Async",""],a.Mounts.map(x=>h("tr",{},whose(x),h("td",{},x.Runs),h("td",{},ms(x.Last)),h("td",{},ms(x.Slowest)),h("td",{},x.Async?"yes":"no"),h("td",{},x.Slow?h("b",{},"slow, without Async"):null)))):h("p",{},"No Mount ran yet."));
+  if(!box.open)box.showModal()}
+
 /* ---------- the open stage: values ---------- */
 const kv=rows=>h("dl",{class:"kv"},rows.filter(Boolean).map(([k,v,cls,code,place])=>h("div",{class:cls||null},h("dt",{},code?C(k):k,place),h("dd",{},v))));
 const treeTable=(t,o)=>kv(cur.slots.map(sl=>{const v=treeValue(t,sl);return[slotName(sl),Array.isArray(v)?rowList(v,o):long(v),null,!!sl.source,placeOf(sl)]}));
@@ -990,6 +1006,7 @@ function drawAbout(u){const c=T.contract,commit=(name,v)=>h("p",{},name+" commit
   $("#about").replaceChildren(commit("core",c.CoreCommit),commit("client",c.ClientCommit),...[T.status?h("p",{class:"status"},T.status):null,
     h("nav",{"aria-label":"The sets of records"},h("a",{class:"lk",href:BASE,"aria-current":SET?null:"page"},"This app, live"),(c.Saved||[]).map(n=>h("a",{class:"lk",href:BASE+"saved/"+n,"aria-current":n===SET?"page":null},"Saved: "+n))),
     ...board(),
+    SET?null:h("button",{class:"lk","data-f":"app",on:showApp},"Show the actions and Mount"),
     u&&canOpen(u)?h("button",{class:"lk","data-f":"template",on:()=>showTemplate(u)},"Show the template"):null,
     u?h("button",{class:"lk","data-f":"text","aria-expanded":String(asText),on:()=>{asText=!asText;drawAbout(u);$('[data-f="text"]').focus()}},asText?"Close the text":"Read this update as text"):null,
     u&&asText?h("div",{class:"log",role:"region","aria-label":"The records as text",tabindex:0},logOf(u)):null].filter(Boolean))}

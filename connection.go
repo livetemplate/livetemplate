@@ -445,7 +445,7 @@ func (s *socket) mount() (*Context, bool) {
 	// Mount() refreshes state from the database, ensuring actions always
 	// work with fresh data. Keep Mount cheap — it runs on every connect.
 	before := s.connSt.state
-	newState, err := callMount(s.h.config.Controller, before, lifecycleCtx)
+	newState, err := s.h.mount(before, lifecycleCtx)
 	if err == nil && s.token.isFull {
 		newState, err = lifecycleCtx.finishWork(ctx, newState)
 	}

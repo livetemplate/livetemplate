@@ -363,7 +363,7 @@ func (p *livePage) session(t *turn) *localSession {
 // link, or those of the last Mount.
 func (p *livePage) remount(ctx *Context, data map[string]interface{}) (interface{}, error) {
 	start := p.h.metrics.Now()
-	next, err := callMount(p.h.config.Controller, p.state, ctx)
+	next, err := p.h.mount(p.state, ctx)
 	p.h.recordAction(start, err)
 	if err == nil {
 		p.mountData = maps.Clone(data) // Mount may change ctx.Data() later

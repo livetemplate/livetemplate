@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 
@@ -96,6 +97,10 @@ type updateTrace struct {
 	message   []byte // the message of the update, or nil after an error
 	noAnswer  string // why no browser answers, or empty
 	noMessage bool   // the update ended with an error
+	asked     string // the action of the message of the browser
+	html      string // the page after the update
+	// actionAttrs is that of the template.
+	actionAttrs *regexp.Regexp
 }
 
 // newTrace starts the record of an update that no message of the browser asked
@@ -105,7 +110,7 @@ func newTrace(t *Template, transport, title string) *updateTrace {
 	if rec == nil {
 		return nil
 	}
-	tr := &updateTrace{rec: rec, transport: transport, r: inspect.Record{
+	tr := &updateTrace{rec: rec, transport: transport, actionAttrs: t.actionAttrs, r: inspect.Record{
 		ID: rec.NextID(), Title: title, Template: t.name, Stages: map[string]inspect.Stage{},
 	}}
 	tr.none("click", "up", "action")
@@ -122,7 +127,7 @@ func (tr *updateTrace) asks(msg message, raw []byte, size int) *updateTrace {
 	if tr == nil {
 		return nil
 	}
-	tr.r.Title = msg.Action
+	tr.r.Title, tr.asked = msg.Action, msg.Action
 	tr.data("click", inspect.ClickData{Action: msg.Action, Data: msg.Data})
 	tr.data("up", inspect.WireData{Transport: tr.transport, Bytes: size, Message: string(raw)})
 	return tr
@@ -404,7 +409,7 @@ func (tr *updateTrace) trees(built parse.Output, changes, next, full *treeNode) 
 	if tr.checked.old != nil {
 		tr.old = treeJSON(tr.checked.old)
 	}
-	tr.r.Correct = fromCore(built.HTML)
+	tr.r.Correct, tr.html = fromCore(built.HTML), built.HTML
 	// The new tree and not the copy, so that the record shows a change that Diff missed.
 	tr.data("build", inspect.BuildData{Tree: tree})
 	tr.slots(built)
@@ -552,6 +557,9 @@ func (tr *updateTrace) send(msg []byte, write func([]byte) (rule string, err err
 func (tr *updateTrace) finish() {
 	if tr != nil && tr.checked.ended != nil {
 		defer close(tr.checked.ended)
+	}
+	if tr != nil {
+		tr.app()
 	}
 	switch {
 	case tr == nil:

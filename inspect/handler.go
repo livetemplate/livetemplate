@@ -66,6 +66,7 @@ func (rec *Recorder) routes() {
 	rec.mux.HandleFunc("GET /updates/{id}", rec.getUpdate)
 	rec.mux.HandleFunc("GET /templates/{name...}", rec.getTemplate)
 	rec.mux.HandleFunc("GET /saved/{name}", rec.getSaved)
+	rec.mux.HandleFunc("GET /app", func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, rec.appNow()) })
 }
 
 func (rec *Recorder) getUpdate(w http.ResponseWriter, r *http.Request) {

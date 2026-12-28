@@ -952,7 +952,7 @@ func (q *pageRequest) open() bool {
 
 	if isNewSession || !isAssetRequest {
 		end := lifecycleCtx.shared.canEnd(h, endsInMount)
-		newState, err := callMount(h.config.Controller, typedState, lifecycleCtx)
+		newState, err := h.mount(typedState, lifecycleCtx)
 		if err == nil && len(lifecycleCtx.pendingAsync) > 0 && !lifecycleCtx.didRedirect() {
 			if q.isLoading = isPageLoad && connectsLater(r); !q.isLoading {
 				newState, err = lifecycleCtx.finishWork(lifecycleCtx.Context, newState)
@@ -1096,7 +1096,15 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request, token p
 			loading = r
 			setFlashCookie(w, q.connSt.getFlashValues()) // a browser without JavaScript shows only the next page
 		}
-		writePage(w, http.StatusOK, h.config.Template, q.connSt.state, q.connSt.getMessages(), nil, q.connSt.nameInPage(), loading)
+		to, copied := w, (*pageCopy)(nil)
+		if h.config.Template.config.Inspect != nil {
+			copied = &pageCopy{ResponseWriter: w}
+			to = copied
+		}
+		writePage(to, http.StatusOK, h.config.Template, q.connSt.state, q.connSt.getMessages(), nil, q.connSt.nameInPage(), loading)
+		if copied != nil {
+			h.config.Template.config.Inspect.Offers(sessionName(groupID, r.URL.Path), offeredActions(copied.page.String(), h.config.Template.actionAttrs))
+		}
 		return
 	}
 

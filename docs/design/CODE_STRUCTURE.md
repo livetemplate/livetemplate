@@ -73,6 +73,7 @@ These files are the package `livetemplate`, which an app imports.
 | `direct_uploads.go` | The addresses that core gave for Direct uploads, in the session store |
 | `upload_init.go` | Connects the types to `internal/upload` |
 | `inspect_record.go` | `WithInspect`, and the record of an update while it runs |
+| `inspect_app.go` | What a page offers, and the time of `Mount`, for the tool |
 | `inspect_check.go` | Checks the results of Diff and Encode after the write, and names the rule of a fault or of extra data |
 | `inspect_verdict.go` | Compares the page in the browser with the correct page |
 
@@ -150,6 +151,7 @@ These files are the package `livetemplate`, which an app imports.
 | `pubsub/redis.go` | These interfaces with Redis |
 | `inspect/contract.go` | The record of one update |
 | `inspect/recorder.go` | Keeps the last records |
+| `inspect/app.go` | The actions and the Mounts of each handler |
 | `inspect/handler.go` | Serves the page that shows the records |
 | `inspect/browser.go` | What the browser sends back for a record |
 | `inspect/log.go` | Writes the records for `LVT_INSPECT` |

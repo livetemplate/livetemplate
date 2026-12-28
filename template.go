@@ -203,6 +203,7 @@ type Template struct {
 	formSchema      *FormSchema         // the rules of its form fields; nil if it has none
 	controls        controlNames        // the names of its form fields and buttons
 	wiredActions    map[string]struct{} // the names of actions in it (form/button name=, lvt-on:), for the warning of Publish
+	actionAttrs     *regexp.Regexp      // finds the attributes of WithActionAttributes, or is nil
 	attributeCensus []string            // the lvt-* attributes in it, sorted (attribute_census.go)
 
 	warnedActions sync.Map // the names of wiredActions that Publish warned about
@@ -1195,7 +1196,7 @@ func (t *Template) compile(components, page []parse.Source, funcs template.FuncM
 	t.formSchema = extractFormSchemaFromTemplateStr(program.Text)
 	t.controls = extractControlNames(program.Text)
 	t.attributeCensus = extractAttributeNames(program.Text)
-	t.wiredActions = extractWiredActionNames(program.Text, actionAttrs)
+	t.wiredActions, t.actionAttrs = extractWiredActionNames(program.Text, actionAttrs), actionAttrs
 	return nil
 }
 
@@ -1374,6 +1375,7 @@ func (t *Template) Handle(controller interface{}, state State, opts ...HandleOpt
 	}
 
 	handler.warnOfEqualFields(thisProcess)
+	handler.listActions(state.Inner())
 	thisProcess.add(handler)
 
 	// Wire up metrics to registry for WebSocket observability

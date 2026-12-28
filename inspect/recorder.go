@@ -52,6 +52,7 @@ type Recorder struct {
 	compareTrees func(got, want json.RawMessage) Check
 	browsers     map[string]*browser // those whose answers nobody read yet
 	pages        map[pageKey]lastPage
+	app          app // the actions and the Mounts of the handlers
 
 	watching sync.Mutex // one call of a function in watch at a time
 }
