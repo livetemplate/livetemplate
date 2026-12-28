@@ -72,7 +72,8 @@ func TestReadsHidden(t *testing.T) {
 	for _, background := range []bool{false, true} {
 		t.Run(fmt.Sprintf("opens in the background %t", background), func(t *testing.T) {
 			ctx, s := startTab(t, log.String)
-			connected := chromedp.Poll(`document.querySelector("[data-lvt-id]") && !document.querySelector("[data-lvt-loading]")`, nil)
+			// A hidden page draws no frames, so the poll must not wait for one.
+			connected := chromedp.Poll(`document.querySelector("[data-lvt-id]") && !document.querySelector("[data-lvt-loading]")`, nil, chromedp.WithPollingInterval(100*time.Millisecond))
 			open := []chromedp.Action{chromedp.Navigate(url), connected}
 			hide := window(browser.WindowStateMinimized)
 			if background {
