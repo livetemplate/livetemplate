@@ -267,6 +267,42 @@ Each phase starts with its audit, and changes this plan before the code. At its 
 - [ ] `TestButtonWithValueWithoutScript` (new), after M5b Phase E: `<button name="delete" value="5">` calls `Delete` with `value` 5. A field named like a method calls nothing.
 - [ ] `TestFuzzUpdateParity` passes. Of the old tests of `Bind`, only those for `false` in a string change.
 
+### Phase C: audit (2026-12-29, read in the client)
+
+M5d is not built, so there is no line of requests and no note "Not sent". Those parts wait for M5d.
+
+What goes, and where its duties go:
+
+| Goes | Duty | In the new code |
+|---|---|---|
+| `EventDelegator`: the 17 document listeners and the 6 window listeners | cancel and `data-confirm`, orphan button, submit rules, key filter, drag, rate limit | `events/` |
+| the same | `message.dialog`, `message.submitter`, a form with files, the start of an upload, the origin of a message | the `send` of the client |
+| the same | a button value "undefined" is no value | `events/collect.ts`, new |
+| `ChangeAutoWirer` | one save for each field, private fields, pause | `events/change.ts` |
+| the same | a half-typed date or number sends nothing | `events/attach.ts`, new |
+| the same | `flush` before an act, `forget`, the capability "change" | the client |
+| the same | a lost automatic save goes one more time after the next update | the client, `events.repeat` new |
+| the same | which tick a template writes (`UserState.clicked`) | `utils/tick-fields.ts`, new |
+| `OWN_FORM` and its line in `state/page-hooks.ts` | scan a form that loses `lvt-form:no-intercept` | not needed: `Change()` asks at the event |
+| `utils/rate-limit.ts`, `parseValue`, `rateLimitedHandlers`, `delegatedEvents` | decisions 3, 12, 15 | nothing |
+
+`state/html-scanner.ts` stays, because Render uses it.
+
+The four duties of the client:
+
+| Duty | Place |
+|---|---|
+| `update(run)` | `updateNow`, the `decide` in `useReplies`, `saveEnds` in `actionEnded`. One wrap, never two |
+| `isOther` | a map in `dom/user-state.ts`, cleared by `start` and `decide`; the rule in `state/user-edits.ts` |
+| `forget` | `FieldHost.wrote` |
+| `flush` | `__navigate__`, a page over `fetch`, Back, a new wrapper, a break of the connection |
+
+`holding(on)` has no user, because no early load of a page exists.
+
+The lock comes after `send` (decision 18), so a form has no number when the message goes out. The client now opens the entry of the form inside `send`, and `mark` only locks it. The entry gives the number for the answer, and the number of the first action. Each end of an entry calls `events.end`.
+
+A break of the connection: the client calls `flush`, and the message goes as each other message does. A lost save of `Change()` goes one more time, if nobody else changed the field. Until Phase F with M5d, a lost save of `lvt-on:input` leaves its text in the field, without a note.
+
 ### Phase C: the client uses them
 
 - [ ] `/simplify` on the diff.
