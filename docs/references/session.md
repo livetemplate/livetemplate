@@ -169,7 +169,7 @@ It does these things:
 
 - A `Session` that your app got before the sign-out stays refused, also for the page of the action. Get a new one in the next action or `Mount`.
 - A sign-out over a WebSocket cannot remove a flash cookie that the browser has. It ends after 10 seconds.
-- A slow action over HTTP on a different server, with no WebSocket there, can still set a flash cookie or publish.
+- A different server hears of the sign-out only while the session has a WebSocket there. Without one, slow work on that server can still publish, call `TriggerAction` or set a flash cookie.
 - A page without a WebSocket shows the old text until its next click or load.
 - A tab with an older client connects again after up to 20 seconds, or at its next click. It then shows the fresh state, but a field with the cursor can keep its text.
 - An app inside a different page, with `updateDocumentTitle: false` in the client, connects again and does not load that page.

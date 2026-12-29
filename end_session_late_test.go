@@ -127,3 +127,35 @@ func TestEndSession_LateNews(t *testing.T) {
 		})
 	}
 }
+
+// Work of a session can go on in a handler without a tab. It ends too, on a different server
+// where another handler has a tab, and for a different handler with the same store.
+func TestEndSession_WithoutATab(t *testing.T) {
+	a, b := endServers(t, true)
+	quiet := newEndServer(t, b.h.config.SessionStore).h
+	useOwnProcess(t, quiet)
+	b.h.process.add(quiet)
+	work, stranger := quiet.life("g1"), quiet.life("g2")
+	_, other := b.open(t, "/")
+	_, own := a.open(t, "/")
+	own.do(t, "signOut", "", nil)
+	other.wantClosed(t, "the tab on the other server")
+	eventually(t, "the work on the other server goes on", work.over.Load)
+	if stranger.over.Load() {
+		t.Error("the work of a different session ended")
+	}
+
+	store := NewMemorySessionStore()
+	a, b = newEndServer(t, store), newEndServer(t, store)
+	key, others := browserKey{groupID: "g1"}, browserKey{groupID: "g2"}
+	b.h.pendingMessages.Store(key, &pendingMessages{messages: map[string]string{"email": "no account for alice"}})
+	b.h.pendingMessages.Store(others, &pendingMessages{})
+	_, own = a.open(t, "/")
+	own.do(t, "signOut", "", nil)
+	if _, ok := b.h.pendingMessages.Load(key); ok {
+		t.Error("the other handler keeps a form error of the ended session")
+	}
+	if _, ok := b.h.pendingMessages.Load(others); !ok {
+		t.Error("the other handler lost the message of a different session")
+	}
+}

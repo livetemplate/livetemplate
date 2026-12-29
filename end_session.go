@@ -196,6 +196,7 @@ func (e *sessionEnd) run(ctx context.Context, groupID string) error {
 	for _, h := range e.h.process.all() {
 		if h != e.h && sameStore(h, e.h) {
 			lives = append(lives, h)
+			h.forgetSession(groupID)
 		}
 		if h == e.h || !h.sharesLogin(e.h, groupID) {
 			continue
@@ -358,7 +359,8 @@ func (p *process) endedElsewhere(groupID string, data map[string]interface{}) {
 func (p *process) closeEnded(groupID string, marks []int64, by *liveHandler) {
 	_ = called("end of a session", func() error {
 		for _, h := range p.all() {
-			if h != by && len(h.registry.GetByGroup(groupID)) > 0 && (by != nil && h.sharesLogin(by, groupID) || h.hasMark(groupID, marks)) {
+			_, runs := h.lives.Load(groupID) // work without a tab also ends
+			if h != by && (runs || len(h.registry.GetByGroup(groupID)) > 0) && (by != nil && h.sharesLogin(by, groupID) || h.hasMark(groupID, marks)) {
 				h.endLife(groupID)
 				h.forgetSession(groupID)
 				h.closeSession(groupID, nil)
