@@ -102,6 +102,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- A test of two people at one browser, in `internal/twopeople`. It has a table of what each way to change the person leaves behind.
 - **`livetemplate.Reads` and `livetemplate.Changed` keep open pages current.** A store calls `Reads` before a query and `Changed` after a commit. Each page that read this data then runs `Mount` again and gets the difference. An action that writes gets the new data in its answer. `docs/references/controller-pattern.md` has a new part, "Run Mount again when data changes".
   - An app without these calls works as before.
   - With `WithPubSubBroadcaster`, a change also reaches the other servers. The message has no value of a row, only its hash.

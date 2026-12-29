@@ -175,6 +175,8 @@ The plan `m5b-store.md` is on the branch `m5b-page`. Its code is there too. Phas
 22. `ctx.EndSession()` stays, without records and marks. It closes the pages of this login in each handler of the process. A message does the same on the other servers.
     - `sharesLogin` decides which handlers have the same login, and the message names the login (open) | because: without the marks, a sign-out in one app closed the page of a different app in the same process (ran)
     - Without a broadcaster, an open page on a different server stays open, as in v0.39.12
+23. Core has a test of two people at one browser, in `internal/twopeople`. `want_test.go` has what each cell gives today, and why. The test fails if a cell gets worse, and if it gets better and the table is old.
+    - because: a place that keeps data of a person shows only in a run of both persons
 
 ## How each field moves
 
