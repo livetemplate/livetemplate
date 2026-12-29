@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 )
 
 type lateState struct{ Heard string }
@@ -15,6 +16,14 @@ type lateController struct {
 	entered, release chan struct{}
 	triggered        chan error
 	worked           chan struct{} // the late Async or Stream ran
+	left             chan struct{} // a connection ended
+}
+
+func (c *lateController) OnDisconnect() {
+	select {
+	case c.left <- struct{}{}:
+	default:
+	}
 }
 
 func (c *lateController) Mount(s lateState, ctx *Context) (lateState, error) {
@@ -63,7 +72,7 @@ func TestEndSession_LateNews(t *testing.T) {
 	for _, over := range []string{"socket", "http"} {
 		t.Run(over, func(t *testing.T) {
 			c := &lateController{entered: make(chan struct{}), release: make(chan struct{}),
-				triggered: make(chan error, 1), worked: make(chan struct{}, 4)}
+				triggered: make(chan error, 1), worked: make(chan struct{}, 4), left: make(chan struct{}, 4)}
 			srv, _, h := setupTopicServerH(t, c, AsState(&lateState{}),
 				`<p>{{.Heard}}|{{.lvt.Flash "success"}}</p>`, WithAuthenticator(headerGroupAuth{}))
 			useOwnProcess(t, h.(*liveHandler))
@@ -103,6 +112,9 @@ func TestEndSession_LateNews(t *testing.T) {
 					t.Error("the late action set a flash cookie: ", got)
 				}
 			}
+			if over == "socket" {
+				<-c.left // the slow action is over, with its publish and the start of its work
+			}
 			next.send(t, "noop", nil)
 			if got := next.until(t, "success"); strings.Contains(got, "late-") {
 				t.Error("the next person got late news: ", got)
@@ -110,7 +122,7 @@ func TestEndSession_LateNews(t *testing.T) {
 			select {
 			case <-c.worked:
 				t.Error("an Async or a Stream of the late action ran")
-			default:
+			case <-time.After(200 * time.Millisecond): // a work that was started runs in this time
 			}
 		})
 	}

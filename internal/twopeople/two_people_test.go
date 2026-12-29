@@ -1066,6 +1066,11 @@ func tpCell(t *testing.T, kind string, col tpColumn, login, cookie string) (stri
 		}
 	case kind == "mountasync":
 		close(app.gates["real"])
+		if stageOpen && tab.closed == "" { // the proof that the work has the word
+			for !strings.Contains(strings.Join(tab.seen, " "), word) {
+				tab.next()
+			}
+		}
 		sentinel()
 	case kind == "changed" || kind == "outbox":
 		if kind == "outbox" {

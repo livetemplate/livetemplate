@@ -35,8 +35,8 @@ import (
 // each Async and Stream that this page started before.
 //
 // What still runs for the session, as a slow action of a tab, sends nothing to it from then
-// on: its Publish to SelfTopic is dropped, TriggerAction of its Session returns an error, and
-// no Async or Stream of it starts. A flash from before the sign-out goes away too.
+// on: without a user ID, its Publish to SelfTopic is dropped, TriggerAction of its Session returns an error, and
+// its Async and Stream stop with its tab. A flash from before the sign-out goes away too.
 //
 // EndSession does not remove a login cookie of the app. Do this in the same action, before or
 // after it. If an Authenticator gives all devices of a user one session group, as
@@ -122,14 +122,18 @@ func (c *connState) dropFlash(carried url.Values) {
 	}
 }
 
-// dropLate removes what a method asked for, if its session ended while it ran.
+// dropLate removes the publishes of a method to its own session, if the session ended while
+// it ran. Its Async and Stream need no rule, because its tab closes.
 func (c *connState) dropLate(ctx *Context) {
 	if !isOver(&c.life) {
 		return
 	}
-	own := ctx.SelfTopic()
-	ctx.topicPubs = slices.DeleteFunc(ctx.topicPubs, func(p topicPublish) bool { return p.Topic == own })
-	ctx.pendingAsync, ctx.pendingStreams = nil, nil
+	// With a user ID, the own topic is the one of the user. The next person does not have it,
+	// and the other devices of the user still wait for the news.
+	if ctx.userID == "" {
+		own := ctx.SelfTopic()
+		ctx.topicPubs = slices.DeleteFunc(ctx.topicPubs, func(p topicPublish) bool { return p.Topic == own })
+	}
 }
 
 // endPlace says which code of the app has a Context.

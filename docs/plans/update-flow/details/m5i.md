@@ -173,7 +173,7 @@ The plan `m5b-store.md` is on the branch `m5b-page`. Its code is there too. Phas
 21. The docs have an example of a form with three steps and hidden fields, which works without JavaScript. The tool marks an action over HTTP that changed a plain field, because the next click starts without it (open).
     - because: a plain field works in the tests of the developer over a WebSocket, and a user without one loses it. The owner wants the tool to show this (2026-12-27)
 22. `ctx.EndSession()` stays, without records and marks. It closes the pages of this login in each handler of the process. A message does the same on the other servers.
-    - After an end by an action, what still runs for the session sends nothing to it: `Publish` to its own topic, `TriggerAction`, `Async`, `Stream`, and a flash. A publish to a different topic and `Changed` stay, because they have no data of the session alone.
+    - After an end by an action, what still runs for the session sends nothing to it: `Publish` to its own topic (only without a user ID), `TriggerAction`, and a flash. Its `Async` and `Stream` stop because its tab closes. A publish to a different topic and `Changed` stay, because they have no data of the session alone.
     - `sharesLogin` decides which handlers have the same login, and the message names the login (open) | because: without the marks, a sign-out in one app closed the page of a different app in the same process (ran)
     - Without a broadcaster, an open page on a different server stays open, as in v0.39.12
 23. Core has a test of two people at one browser, in `internal/twopeople`. `want_test.go` has what each cell gives today, and why. The test fails if a cell gets worse, and if it gets better and the table is old.

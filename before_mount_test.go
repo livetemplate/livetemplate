@@ -29,7 +29,7 @@ type beforeState struct {
 	Note string `json:"note" lvt:"persist,sync"`
 }
 
-func (s *beforeState) BeforeMount(ctx *Context) error {
+func (s *libraryPage) BeforeMount(ctx *Context) error {
 	n := theBeforeApp.runs.Add(1)
 	if theBeforeApp.fail.Load() != 0 {
 		return errors.New("no store")

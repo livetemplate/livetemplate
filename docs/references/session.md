@@ -145,7 +145,7 @@ It does these things:
 - The other open tabs of the session load their page again and start fresh. They close after the answer to this action, so the browser first gets the new cookie. Text that the user typed there, but did not send, is gone.
 - It stops each `Async` and `Stream` that this page started before.
 - If a click in a different tab runs at this moment, the library does not store its fields.
-- What still runs for the session sends nothing to it from then on. A late `Publish` to `ctx.SelfTopic()` is dropped, `TriggerAction` returns an error, and no `Async` or `Stream` starts. A `Publish` to a different topic and `livetemplate.Changed` still work, because they are news for everybody who listens.
+- What still runs for the session sends nothing to it from then on. Without a user ID, a late `Publish` to `ctx.SelfTopic()` is dropped. With a user ID, that topic is the one of the user, so it still reaches the other devices. Also, `TriggerAction` returns an error, and its `Async` and `Stream` stop with its tab. A `Publish` to a different topic and `livetemplate.Changed` still work, because they are news for everybody who listens.
 - A flash from before the sign-out goes away. A flash that the sign-out action sets stays.
 
 **What the page of the action shows.** It shows the state that the method returns. So return one without the data of the user, or go to a different page with `ctx.Redirect`. The library stores only the fields that the method changed. If you return `AccountState{}`, these fields are empty at the next load. If your app has start values, return them. A field that the method did not change is gone at the next load, also if the page still shows it.
