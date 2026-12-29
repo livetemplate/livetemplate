@@ -10,6 +10,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/livetemplate/livetemplate/internal/util"
 )
 
 // Limits of what a browser can send. Each user of the app can send it.
@@ -18,8 +20,9 @@ const (
 	maxWaiting = 4 * MaxAnswer // bytes of the answers that nobody read yet
 	maxPages   = 16 << 20      // bytes of the pages for the next page before
 	maxText    = 10_000        // bytes of a path or a reason
-	maxPlaces  = 20_000        // rules, kept places and changes in one answer: the client sends up to 13,000
+	maxPlaces  = 20_000        // rules, kept places and changes in one answer: the client sends up to 17,000
 	maxShown   = 3             // differences in a record
+	maxExcerpt = 80            // characters of a value in a check
 )
 
 // answerTime is how long a record waits for its browser.
@@ -34,6 +37,7 @@ type answer struct {
 	Failed  *struct{ Stage, Because string } // the stage of the client that stopped with an error
 	Changes json.RawMessage                  // the tree of the message, as Decode gave it
 	Tree    json.RawMessage                  // the browser copy after Merge
+	HTML    *string                          // what Render writes for Tree, with all rows
 	// TreeBefore is the browser copy before Merge. Without it, it is the Tree of the answer Last.
 	TreeBefore json.RawMessage
 	Last       uint64
@@ -302,6 +306,15 @@ func (rec *Recorder) readAnswer(from string, message []byte) {
 			merge.None, merge.Value = false, &c
 		}
 	}
+	render, patched := Part[Check]{Source: SourceCore, None: true}, Part[Check]{Source: SourceCore, None: true}
+	if a.HTML != nil && compare != nil {
+		if correct := r.Correct.Value; correct != nil {
+			render = pageCheck(compare, *correct, *a.HTML, a.Kept)
+		}
+		if a.None == "" {
+			patched = pageCheck(compare, *a.HTML, a.After, a.Kept)
+		}
+	}
 
 	rec.mu.Lock()
 	w, ok = rec.started[a.Number]
@@ -333,6 +346,11 @@ func (rec *Recorder) readAnswer(from string, message []byte) {
 		}
 		data["merge"] = json.RawMessage(`{"Before":` + string(before) + `,"After":` + string(a.Tree) + `}`)
 	}
+	if a.HTML != nil {
+		if html, err := json.Marshal(RenderData{HTML: *a.HTML}); err == nil {
+			data["render"] = html
+		}
+	}
 	stages := map[string]Stage{}
 	for id, r := range rules { // an older client sends the rules of fewer stages
 		d := Part[json.RawMessage]{Source: SourceClient, None: true}
@@ -340,8 +358,13 @@ func (rec *Recorder) readAnswer(from string, message []byte) {
 			d = fromClient(data[id])
 		}
 		s := Stage{Data: d, Rules: r}
-		if id == "merge" {
+		switch id {
+		case "merge":
 			s.Check = merge
+		case "render":
+			s.Check = render
+		case "patch":
+			s.Check = patched
 		}
 		stages[id] = s
 	}
@@ -359,6 +382,25 @@ func (rec *Recorder) readAnswer(from string, message []byte) {
 	if sent {
 		rec.Complete(a.Number)
 	}
+}
+
+// pageCheck compares two pages for the check of a stage of the browser. It gives no
+// check for a page that cannot be read.
+func pageCheck(compare Compare, want, got string, kept []Kept) Part[Check] {
+	differences, err := compare(want, got, kept)
+	if err != nil {
+		return Part[Check]{Source: SourceCore, None: true}
+	}
+	c := Check{OK: len(differences) == 0}
+	if !c.OK {
+		d := differences[0]
+		show := func(s string) json.RawMessage {
+			b, _ := json.Marshal(util.Excerpt(s, maxExcerpt))
+			return b
+		}
+		c.At, c.Kind, c.Got, c.Want = d.Path, "html", show(d.Got), show(d.Want)
+	}
+	return Part[Check]{Source: SourceCore, Value: &c}
 }
 
 // lastPage is the page after the last answer from one load of a page.
@@ -447,7 +489,7 @@ var (
 )
 
 // clientStages are the stages whose rules the client sends.
-var clientStages = []string{"click", "up", "decode", "merge", "patch"}
+var clientStages = []string{"click", "up", "decode", "merge", "render", "patch"}
 
 // rulesOf checks an answer, and gives its decisions by stage and list, with the
 // code of the client that decided them. A list that the client did not send is
@@ -484,7 +526,7 @@ func (rec *Recorder) rulesOf(a answer) (map[string]map[string]Part[[]Decision], 
 				continue
 			}
 			read++
-			list, ok := l.decisions(ds, s.ID == "click")
+			list, ok := l.decisions(ds, s.ID == "click" || l.ID == "h")
 			if !ok {
 				return nil, false
 			}
@@ -523,30 +565,45 @@ func (r *Record) serverIsRight() bool {
 	return r.isWrong() && passed("diff") && passed("encode")
 }
 
+// browserStages are the stages of the browser that have a check, in their order, and
+// what it says that the check failed.
+var browserStages = []struct{ id, failed string }{
+	{"merge", "The browser copy is not the new tree on the server"},
+	{"render", "The HTML from Render is not the correct page"},
+	{"patch", "The page in the browser is not the HTML from Render"},
+}
+
 // browserFault names the stage of the browser that made a wrong page, when no check of
 // the server failed. If none is known, the reason is not known: the fault is in an earlier
-// update, or in a stage of the browser that has no check yet.
+// update.
 func (r *Record) browserFault(failed *Cause) {
-	merge := r.Stages["merge"]
-	broken := merge.Check.Value != nil && !merge.Check.Value.OK
-	if broken {
-		for _, id := range []string{"diff", "encode"} {
-			if c := r.Stages[id].Check.Value; c != nil && !c.OK {
-				check := *merge.Check.Value
-				check.Follows = id
-				merge.Check.Value = &check
-				r.Stages = maps.Clone(r.Stages)
-				r.Stages["merge"] = merge
-				break
+	r.Stages = maps.Clone(r.Stages) // the caller can have the map too
+	failedCheck := func(id string) bool {
+		c := r.Stages[id].Check.Value
+		return c != nil && !c.OK
+	}
+	earlier := []string{"diff", "encode"}
+	var first *Cause
+	for _, stage := range browserStages {
+		if s := r.Stages[stage.id]; failedCheck(stage.id) {
+			check := *s.Check.Value
+			if i := slices.IndexFunc(earlier, failedCheck); i >= 0 {
+				check.Follows = earlier[i]
+				s.Check.Value = &check
+				r.Stages[stage.id] = s
+			}
+			if first == nil {
+				first = &Cause{Stage: stage.id, Because: stage.failed + " at " + check.At + "."}
 			}
 		}
+		earlier = append(earlier, stage.id)
 	}
 	switch {
 	case !r.isWrong() || !r.Fault.None:
 	case failed != nil:
 		r.Fault = fromClient(*failed)
-	case broken && r.Earlier == 0:
-		r.Fault = Part[Cause]{Source: SourceCore, Value: &Cause{Stage: "merge", Because: "The browser copy is not the new tree on the server at " + merge.Check.Value.At + "."}}
+	case first != nil && r.Earlier == 0:
+		r.Fault = Part[Cause]{Source: SourceCore, Value: first}
 	default:
 		r.Fault = Part[Cause]{}
 	}

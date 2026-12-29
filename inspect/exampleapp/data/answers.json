@@ -1240,8 +1240,9 @@
      "h": {
       "Source": "example",
       "Value": [
-       {"Rule": "h4", "At": "1", "Applied": true, "Because": "The paragraph is not a field.", "Code": {"File": "state/patch.ts", "Func": "writeElement"}},
-       {"Rule": "h4", "At": "2", "Applied": true, "Because": "The client also compares the ul around the rows. Its attributes are the same, so no attribute changes.", "Code": {"File": "state/patch.ts", "Func": "writeElement"}}
+       {"Rule": "h2", "At": "1", "Applied": true, "Because": "The paragraph is not a field.", "Code": {"File": "state/patch.ts", "Func": "writeElement"}},
+       {"Rule": "h2", "At": "2", "Applied": true, "Because": "The client also compares the ul around the rows. Its attributes are the same, so no attribute changes.", "Code": {"File": "state/patch.ts", "Func": "writeElement"}},
+       {"Rule": "h8", "At": "input.text", "Applied": true, "Because": "The user typed in this field, and the server did not change its value.", "Code": {"File": "state/user-edits.ts", "Func": "update"}}
       ]
      }
     },
@@ -1966,8 +1967,8 @@
      "h": {
       "Source": "example",
       "Value": [
-       {"Rule": "h4", "At": "2[\"2\"]", "Applied": true, "Because": "The li is not a field. Its text changed.", "Code": {"File": "state/patch.ts", "Func": "writeElement"}},
-       {"Rule": "h4", "At": "2", "Applied": true, "Because": "The client also compares the ul around the rows. Its attributes are the same, so no attribute changes.", "Code": {"File": "state/patch.ts", "Func": "writeElement"}}
+       {"Rule": "h2", "At": "2", "Applied": true, "Because": "The client also compares the ul around the rows. Its attributes are the same, so no attribute changes.", "Code": {"File": "state/patch.ts", "Func": "writeElement"}},
+       {"Rule": "h2", "At": "2[\"2\"]", "Applied": true, "Because": "The li is not a field. Its text changed.", "Code": {"File": "state/patch.ts", "Func": "writeElement"}}
       ]
      }
     },
@@ -2688,8 +2689,8 @@
      "h": {
       "Source": "example",
       "Value": [
-       {"Rule": "h4", "At": "1", "Applied": true, "Because": "The paragraph is not a field.", "Code": {"File": "state/patch.ts", "Func": "writeElement"}},
-       {"Rule": "h4", "At": "2", "Applied": true, "Because": "The client also compares the ul around the rows. Its attributes are the same, so no attribute changes.", "Code": {"File": "state/patch.ts", "Func": "writeElement"}}
+       {"Rule": "h2", "At": "1", "Applied": true, "Because": "The paragraph is not a field.", "Code": {"File": "state/patch.ts", "Func": "writeElement"}},
+       {"Rule": "h2", "At": "2", "Applied": true, "Because": "The client also compares the ul around the rows. Its attributes are the same, so no attribute changes.", "Code": {"File": "state/patch.ts", "Func": "writeElement"}}
       ]
      }
     },
@@ -3252,8 +3253,8 @@
      "h": {
       "Source": "example",
       "Value": [
-       {"Rule": "h4", "At": "1", "Applied": true, "Because": "The paragraph is not a field.", "Code": {"File": "state/patch.ts", "Func": "writeElement"}},
-       {"Rule": "h4", "At": "2", "Applied": true, "Because": "The ul is not a field. Its rows go, and the row \"Nothing to do\" comes.", "Code": {"File": "state/patch.ts", "Func": "writeElement"}}
+       {"Rule": "h2", "At": "1", "Applied": true, "Because": "The paragraph is not a field.", "Code": {"File": "state/patch.ts", "Func": "writeElement"}},
+       {"Rule": "h2", "At": "2", "Applied": true, "Because": "The ul is not a field. Its rows go, and the row \"Nothing to do\" comes.", "Code": {"File": "state/patch.ts", "Func": "writeElement"}}
       ]
      }
     },

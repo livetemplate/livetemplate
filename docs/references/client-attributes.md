@@ -1124,6 +1124,8 @@ Complete reference of all `lvt-*` and `data-*` template attributes.
 
 **Note:** `{trigger}` can be a lifecycle state (`pending`, `success`, `error`, `done`), any native DOM event (`click`, `focusin`, `focusout`, `mouseenter`, `mouseleave`, etc.), or the synthetic `click-away`. For action-specific: `lvt-el:reset:on:create-todo:success`.
 
+A reset on `success`, `done` or `error` keeps the text that the user typed after the send, as a successful form does. A reset on a click or on a different DOM event removes all text.
+
 ### Modifier Attributes (`lvt-mod:`)
 
 | Attribute | Description | Example |

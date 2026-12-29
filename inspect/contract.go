@@ -119,6 +119,9 @@ type BuildData struct{ Tree json.RawMessage }
 // DiffData is the Data of the stage diff.
 type DiffData struct{ Old, Changes json.RawMessage }
 
+// RenderData is the Data of the stage render.
+type RenderData struct{ HTML string }
+
 // RetainData is the Data of the stage retain.
 type RetainData struct {
 	Tree  json.RawMessage

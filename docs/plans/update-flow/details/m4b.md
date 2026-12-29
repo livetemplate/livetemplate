@@ -6,7 +6,7 @@ A push is an update that no action of this browser caused. The row path is the c
 
 ## State
 
-Done: the audit, with trials in copies of core and the client, a second agent that tried to refute the results, and a review of the rule for edits (2026-12-25). The owner answered the seven questions and approved the plan on 2026-12-25. Phases A and C are done (2026-12-25). The audit of Phase B is done, and a second agent attacked it (2026-12-25). It changed decisions 5, 6, 11 to 13 and 15 to 19, and the contract. The owner answered the two new questions with the recommended options (2026-12-25, decisions 11 and 17). The first step of Phase B is done in core, client and lvt: `ctx.ResetField`, a form that waits for its own reply, and the rule without a page. Phase D is built, attacked by two agents and repaired (2026-12-26). It changed decisions 17, 22, 25 and 32, and added decisions 37 to 39. Its open criteria are the count against M4a, handcar's editor test and `/simplify`. Phase B and Phase E are built, and they are joined on one branch (2026-12-26). One rule decides about each field, also in a row. Two agents attacked the joined code, and their findings are repaired (2026-12-26). It changed decisions 11, 12, 17, 24 and 34. A second attack with 19 findings is repaired too, except two that wait for the owner (2026-12-27). It changed decisions 3, 11, 12, 17, 24 and 34, and added decision 40. A third and a fourth attack are repaired too (2026-12-27). The fourth had 9 findings, and it changed decisions 11, 12, 17, 34 and 41. The repair of the sixth attack made the rule for the focus and for a menu smaller (2026-12-27). It changed decisions 11 and 17. The repair of the seventh attack changed decisions 17, 25 and 34 (2026-12-28). Next: Phase F.
+Done: the audit, with trials in copies of core and the client, a second agent that tried to refute the results, and a review of the rule for edits (2026-12-25). The owner answered the seven questions and approved the plan on 2026-12-25. Phases A and C are done (2026-12-25). The audit of Phase B is done, and a second agent attacked it (2026-12-25). It changed decisions 5, 6, 11 to 13 and 15 to 19, and the contract. The owner answered the two new questions with the recommended options (2026-12-25, decisions 11 and 17). The first step of Phase B is done in core, client and lvt: `ctx.ResetField`, a form that waits for its own reply, and the rule without a page. Phase D is built, attacked by two agents and repaired (2026-12-26). It changed decisions 17, 22, 25 and 32, and added decisions 37 to 39. Its open criteria are the count against M4a, handcar's editor test and `/simplify`. Phase B and Phase E are built, and they are joined on one branch (2026-12-26). One rule decides about each field, also in a row. Two agents attacked the joined code, and their findings are repaired (2026-12-26). It changed decisions 11, 12, 17, 24 and 34. A second attack with 19 findings is repaired too, except two that wait for the owner (2026-12-27). It changed decisions 3, 11, 12, 17, 24 and 34, and added decision 40. A third and a fourth attack are repaired too (2026-12-27). The fourth had 9 findings, and it changed decisions 11, 12, 17, 34 and 41. The repair of the sixth attack made the rule for the focus and for a menu smaller (2026-12-27). It changed decisions 11 and 17. The repair of the seventh attack changed decisions 17, 25 and 34 (2026-12-28). Phase F is built (2026-12-29). Next: Phase G.
 
 | Phase | What | Repos | Lines | Waits for | Status |
 |---|---|---|---|---|---|
@@ -15,7 +15,7 @@ Done: the audit, with trials in copies of core and the client, a second agent th
 | C | Scan only the added elements | client | 0 | nothing | ☑ |
 | D | Our own comparison of the page, with the pairing | client | 0 | M4a, C | ☐ |
 | E | Render skips equal rows, and the row path goes | client, core | 0 | B, D | ☐ |
-| F | The checks of Render and Patch, and their rules | core, client | 5 | E | ☐ |
+| F | The checks of Render and Patch, and their rules | core, client | 5 | E | ☑ |
 | G | `updateDOM` becomes four stages | client | 0 | F | ☐ |
 | H | All suites, the speed, the docs | all | 0 | G | ☐ |
 
@@ -510,11 +510,13 @@ The trial was slower than the client before Phase D in the operations of this ta
 
 **Acceptance**
 
-- [ ] `/simplify` on the diff.
-- [ ] A test flag breaks Render, and only the check of Render and the checks after it fail. The same for Patch.
-- [ ] The value, the rules and the check of Render, and the rules `h` and the check of Patch, are green. `TestRoadmapTable` passes.
-- [ ] The view of a list with skipped rows shows all rows.
-- [ ] With 10,000 rows, a record stays under the limit of one answer.
+- [x] `/simplify` on the diff. One pass by the author, without review agents.
+- [x] A test flag breaks Render, and only the check of Render and the checks after it fail. The same for Patch. `TestRenderFaultInTheBrowser` builds a client with a fault in `fullHTML`. `TestFaultInTheBrowser` changes what the browser writes.
+- [x] The value, the rules and the check of Render, and the rules `h` and the check of Patch, are green. `TestRoadmapTable` passes.
+- [x] The view of a list with skipped rows shows all rows. The test of the client is `the HTML from Render with all rows`.
+- [x] With 10,000 rows, a record stays under the limit of one answer. `TestLargeRecord` sends 1 MB.
+
+The record has the HTML of the whole tree, and not the HTML that Patch read. So a fault only in the writer of left out rows shows as a fault of Patch.
 
 ### Phase G: four stages
 
