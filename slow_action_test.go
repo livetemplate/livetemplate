@@ -280,8 +280,8 @@ func TestPongFlood(t *testing.T) {
 		close(s.stall)
 		synctest.Wait()
 		got := s.take()
-		if n := pongsIn(got); n != 2 { // one that was on its way, and one for all others
-			t.Errorf("%d pongs, want 2", n)
+		if n := pongsIn(got); n != 1 && n != 2 { // at most one on its way, and one for all others
+			t.Errorf("%d pongs, want 1 or 2", n)
 		}
 		if app.clicks != 1 || !strings.Contains(strings.Join(got, ""), `"action":"click"`) {
 			t.Errorf("the click after the pings has no answer: %q", got)

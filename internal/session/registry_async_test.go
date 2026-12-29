@@ -290,10 +290,8 @@ func TestBufferSizeConfiguration(t *testing.T) {
 
 		registry.Register(conn, bufferSize)
 
-		// Verify send channel has correct capacity
-		if cap(conn.sendChan) != bufferSize {
-			t.Errorf("Buffer size %d: expected capacity %d, got %d",
-				bufferSize, bufferSize, cap(conn.sendChan))
+		if conn.sendLimit != bufferSize {
+			t.Errorf("Buffer size %d: the queue takes %d messages", bufferSize, conn.sendLimit)
 		}
 
 		registry.Unregister(conn)
@@ -311,28 +309,17 @@ func TestAsyncInfrastructureInitialization(t *testing.T) {
 		UserID:  "test-user",
 	}
 
-	// Before registration, channels should be nil
-	if conn.sendChan != nil {
-		t.Error("sendChan should be nil before Register()")
-	}
 	if conn.done != nil {
 		t.Error("done should be nil before Register()")
-	}
-	if conn.pumpExited != nil {
-		t.Error("pumpExited should be nil before Register()")
 	}
 
 	registry.Register(conn, 50)
 
-	// After registration, channels should be initialized
-	if conn.sendChan == nil {
-		t.Error("sendChan should be initialized after Register()")
-	}
 	if conn.done == nil {
 		t.Error("done should be initialized after Register()")
 	}
-	if conn.pumpExited == nil {
-		t.Error("pumpExited should be initialized after Register()")
+	if conn.writing {
+		t.Error("the writer runs, but there is no message")
 	}
 
 	registry.Unregister(conn)

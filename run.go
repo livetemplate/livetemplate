@@ -565,6 +565,9 @@ func (p *livePage) message(t *turn, res *outcome) ([]byte, send.Cause, error) {
 // browser shows "Loading" before the result.
 func (p *livePage) start(t *turn, res *outcome) {
 	t.endValues()
+	if len(res.async)+len(res.streams) > 0 {
+		p.conn.WriteNow()
+	}
 	for _, work := range res.async {
 		p.page.working++
 		spawnAsyncWork(p.asyncContext(), p.conn, work, t.msg.N)
@@ -641,7 +644,12 @@ func (p *livePage) show(t *turn, res *outcome) bool {
 
 // send makes the update of a turn and gives it to the connection.
 func (p *livePage) send(t *turn, res *outcome) error {
-	defer t.tr.finish()
+	defer func() {
+		if t.tr != nil { // the checks of the record come after the write
+			p.conn.WriteNow()
+		}
+		t.tr.finish()
+	}()
 	t.tr.on(p.conn.Serial)
 	msg, cause, err := p.message(t, res)
 	sent := deliver(p.conn, p.out, res.reply != nil, msg, err, cause, t.tr)

@@ -2581,6 +2581,7 @@ func (h *liveHandler) sendPage(conn *session.Connection, rule string, state inte
 	if err == nil {
 		page.shown = state
 	}
+	defer conn.WriteNow() // more code can run in this turn
 	return deliver(conn, conn, true, msg, err, cause, tr)
 }
 
@@ -2615,7 +2616,12 @@ func deliver(conn *session.Connection, out outlet, isReply bool, msg []byte, err
 		slog.Int("payload_bytes", len(msg)),
 	)
 
-	return tr.send(msg, func(msg []byte) (string, error) { return out.Deliver(WSTextMessage, msg, isReply) })
+	return tr.send(msg, func(msg []byte) (string, error) {
+		if c, ok := out.(*session.Connection); ok {
+			return c.DeliverAfterTurn(WSTextMessage, msg, isReply)
+		}
+		return out.Deliver(WSTextMessage, msg, isReply)
+	})
 }
 
 // handleGroupActionMessage handles incoming group action messages from other instances.

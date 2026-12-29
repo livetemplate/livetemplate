@@ -717,17 +717,22 @@ The speed of the joined code. Medians of 3 rounds in turns in microseconds, with
 
 Built so far (2026-12-29): the two buffers of `net/http` are free after the upgrade, and the copy of the first request is made only when needed. 1,000 pages without streams need 39.1 KB each after 5 updates, and 48.6 KB before. With two streams they need 50.7 KB, and 60.0 KB before.
 
-Speed, on a rented computer, runs in turns (1, 2 and 8 processors): a click over a socket and a push to 1 or 100 pages differ by -5% to +8%. These runs had no control of the base against itself.
+Built too (2026-12-29): shared workers run the pages and write the messages, and the handler of `net/http` reads. A page needs 21.9 KB before the first update and 22.5 KB after 5, with or without two streams.
 
-**Open:** a push to 1,000 pages on 8 processors was 11% slower in two runs, and not slower in a third one. The server has less memory in use, so the garbage collector can run more often: 28% more in the third run. This is a possible cause, not a proven one.
+The push to 1,000 pages was slower after the first commit because Go collects when the heap has doubled. With the same number of collections, it is not slower. A CPU profile shows the same share for the collector then.
 
-Not built: decisions 17 and 19, so no criterion of this phase is met.
+Speed against the code before Phase F, on a rented computer, runs in turns:
 
-- A writer goroutine for each message made a click 8% slower on 1 processor (trial of 2026-12-27).
-- Shared workers write without that loss. But alone they were 7% slower for 100 pages. They saved 1.5 KB more without streams, and about 5 KB with two streams.
-- With the event loop on shared workers too, a page reached 21 KB. But with all processors busy, a light page got fewer pushes.
-  - A small program on 2026-12-29: with the collector off, the base and the shared workers gave the same number of pushes. So the collector explains the lost pushes in this program.
-  - `Publish` was still several times slower with the shared workers. The cause of this part is not known.
+- Push to 1,000 pages: with `GOGC=100`, 8% to 12% slower, on 1 and 8 processors. With `GOGC=230`, which gives fewer collections than before, it is faster.
+- Push to 100 pages on 1 processor: 5% slower with `GOGC=100`, not slower with `GOGC=160`.
+- Push to 1 page and a click over a socket: no difference above the noise.
+- With `GOGC=100`, a push to 1,000 pages or 100 pages (8 processors) takes less time than in v0.39.12.
+- A light page beside 64 pages with slow methods gets no fewer pushes, in 3 runs each. The spread is large.
+
+Open:
+
+- One push makes approximately 860 allocations and 28 KB of garbage for each page. Nothing was removed yet.
+- A fault that loses a wake-up of a page was not found by the tests.
 
 - [ ] `/simplify` on the diff.
 - [ ] The audit first measures decisions 17 and 18 with the handler that stays, and writes the numbers here.
