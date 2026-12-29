@@ -107,3 +107,36 @@ func TestBeforeMount(t *testing.T) {
 		t.Errorf("the inspector: %d", recorded.Code)
 	}
 }
+
+type filePathState struct {
+	Secret string `json:"secret"`
+}
+
+func (*filePathState) BeforeMount(ctx *Context) error { return errors.New("sign in first") }
+
+type filePathController struct{ ran atomic.Bool }
+
+func (c *filePathController) Mount(s filePathState, _ *Context) (filePathState, error) { return s, nil }
+
+func (c *filePathController) Show(s filePathState, _ *Context) (filePathState, error) {
+	c.ran.Store(true)
+	s.Secret = "secret"
+	return s, nil
+}
+
+// An action runs Mount first on each path, also if the path ends like the name of a file.
+func TestActionOnFilePathRunsMount(t *testing.T) {
+	for _, path := range []string{"/docs/a", "/docs/a.json", "/docs/a.png"} {
+		c := &filePathController{}
+		_, _, h := setupTopicServerH(t, c, AsState(&filePathState{}), `<p>{{.Secret}}</p>`, WithAuthenticator(headerGroupAuth{}))
+		req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(`{"action":"show","data":{}}`))
+		req.Header.Set("Accept", "application/json")
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("X-Group", "g1")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, req)
+		if w.Code != http.StatusInternalServerError || c.ran.Load() || strings.Contains(w.Body.String(), "secret") {
+			t.Errorf("%s: status %d, the action ran: %v, %s", path, w.Code, c.ran.Load(), w.Body)
+		}
+	}
+}

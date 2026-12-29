@@ -853,7 +853,7 @@ func (q *pageRequest) open() bool {
 	// Each path has its own stored fields. An asset request (favicon.ico, manifest.json)
 	// that hits a catch-all handler is no page and gets none. A browser that opens /files/a.txt
 	// as a page asks for HTML.
-	isAssetRequest := isKnownAssetExt(path.Ext(path.Clean(r.URL.Path))) && q.token.name == "" && !strings.Contains(r.Header.Get("Accept"), "text/html")
+	isAssetRequest := r.Method != http.MethodPost && isKnownAssetExt(path.Ext(path.Clean(r.URL.Path))) && q.token.name == "" && !strings.Contains(r.Header.Get("Accept"), "text/html")
 	isPageLoad := r.Method == http.MethodGet && !isAssetRequest // also if the client asks for JSON
 	pageName, from, reader := h.pageName(r, q.token), "", readByOther
 	switch {
