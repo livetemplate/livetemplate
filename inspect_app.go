@@ -134,13 +134,20 @@ func (c *pageCopy) Write(b []byte) (int, error) {
 
 // mount calls Mount. The tool shows its time, without the work of Async.
 func (h *liveHandler) mount(state any, ctx *Context) (any, error) {
-	rec := h.config.Template.config.Inspect
-	if rec == nil {
+	mount := func() (any, error) {
+		state, err := callBeforeMount(state, ctx)
+		if err != nil {
+			return state, err
+		}
 		return callMount(h.config.Controller, state, ctx)
 	}
+	rec := h.config.Template.config.Inspect
+	if rec == nil {
+		return mount()
+	}
 	start := time.Now()
-	next, err := callMount(h.config.Controller, state, ctx)
-	if _, has := reflect.TypeOf(h.config.Controller).MethodByName("Mount"); has {
+	next, err := mount()
+	if _, has := reflect.TypeOf(h.config.Controller).MethodByName("Mount"); has || hasBeforeMount(state) {
 		rec.Mounted(inspectHandler(h.config.Template, h.config.Controller), time.Since(start), len(ctx.pendingAsync) > 0)
 	}
 	return next, err

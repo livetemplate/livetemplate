@@ -39,6 +39,41 @@ func callMount(controller interface{}, state interface{}, ctx *Context) (interfa
 	return callLifecycleMethod(controller, state, ctx, "Mount")
 }
 
+// beforeMounter is a state that does its own work before each Mount. A library puts the
+// method on a type that an app embeds in its state:
+//
+//	func (s *Page) BeforeMount(ctx *livetemplate.Context) error
+//
+// BeforeMount runs on the state that Mount then gets, with the same Context. Core handles
+// its error as an error of Mount, and Mount does not run.
+type beforeMounter interface{ BeforeMount(ctx *Context) error }
+
+var beforeMounterType = reflect.TypeFor[beforeMounter]()
+
+func hasBeforeMount(state any) bool {
+	t := reflect.TypeOf(state)
+	return t != nil && (t.Implements(beforeMounterType) || reflect.PointerTo(t).Implements(beforeMounterType))
+}
+
+// callBeforeMount gives the state after its BeforeMount, if it has one.
+func callBeforeMount(state any, ctx *Context) (any, error) {
+	if !hasBeforeMount(state) {
+		return state, nil
+	}
+	target, value := state, reflect.Value{}
+	if _, ok := state.(beforeMounter); !ok { // the method is on the pointer
+		p := reflect.New(reflect.TypeOf(state))
+		value = p.Elem()
+		value.Set(reflect.ValueOf(state))
+		target = p.Interface()
+	}
+	err := ctx.called("BeforeMount", func() error { return target.(beforeMounter).BeforeMount(ctx) })
+	if value.IsValid() {
+		state = value.Interface()
+	}
+	return state, err
+}
+
 // callOnConnect invokes the OnConnect method on a controller if it exists.
 //
 // OnConnect signature: func(state StateType, ctx *Context) (StateType, error)

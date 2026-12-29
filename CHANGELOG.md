@@ -103,6 +103,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **A state can have a method `BeforeMount(ctx *livetemplate.Context) error`.** It runs before each `Mount`, on the same state, and its error is an error of `Mount`. A library puts it on a type that your state embeds.
 - A test of two people at one browser, in `internal/twopeople`. It has a table of what each way to change the person leaves behind.
 - **`livetemplate.Reads` and `livetemplate.Changed` keep open pages current.** A store calls `Reads` before a query and `Changed` after a commit. Each page that read this data then runs `Mount` again and gets the difference. An action that writes gets the new data in its answer. `docs/references/controller-pattern.md` has a new part, "Run Mount again when data changes".
   - An app without these calls works as before.

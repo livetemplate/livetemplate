@@ -178,6 +178,8 @@ The plan `m5b-store.md` is on the branch `m5b-page`. Its code is there too. Phas
     - Without a broadcaster, an open page on a different server stays open, as in v0.39.12
 23. Core has a test of two people at one browser, in `internal/twopeople`. `want_test.go` has what each cell gives today, and why. The test fails if a cell gets worse, and if it gets better and the table is old.
     - because: a place that keeps data of a person shows only in a run of both persons
+24. A state can have a method `BeforeMount`. Core calls it before each `Mount`, on the same state, and handles its error as an error of `Mount` (owner, 2026-12-29).
+    - because: a library that an app embeds in its state can load its own data without code in `Mount`
 
 ## How each field moves
 
@@ -313,7 +315,7 @@ A new attack tests the finished phase before it goes into a branch. This is the 
 ## Constraints
 
 - Core has no database, and no name of one. Only `Reads` and `Changed` are new for a store.
-- No option, no new attribute, no new method for an app on `Context` other than the standard `Value`.
+- No option, no new attribute, no new method for an app on `Context` other than the standard `Value`. A state can have `BeforeMount`.
 - M5i comes out together with M5. Nothing is pushed or released.
 
 ## Known gaps
@@ -333,6 +335,12 @@ A new attack tests the finished phase before it goes into a branch. This is the 
 - An upload over HTTP that writes does not have its change in the answer. The page gets it at the next load.
 
 ## Contract
+
+```go
+// BeforeMount of a state runs before each Mount, on the same state. A library puts it on
+// a type that an app embeds in its state. Its error is handled as an error of Mount.
+func (s *T) BeforeMount(ctx *livetemplate.Context) error
+```
 
 What a page shows after a refresh, a link or a `Remount`:
 
