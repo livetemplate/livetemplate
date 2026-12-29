@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math/rand/v2"
+	"net/http"
 	"os"
 	"slices"
 	"strconv"
@@ -62,12 +63,18 @@ func (d *rndDB) told(ctx context.Context, rows ...rndRow) {
 		return
 	}
 	var fields []map[string]string
-	how := d.n(6)
+	how := d.n(8)
 	for _, r := range rows {
 		switch how {
 		case 0:
 			fields = append(fields, map[string]string{"list": r.List})
 		case 1:
+		case 2: // a row without a filtered field
+			fields = append(fields, map[string]string{"id": r.ID})
+		case 3: // more rows than a change names
+			for range maxRows + 1 {
+				fields = append(fields, map[string]string{"list": r.List, "tag": r.Tag})
+			}
 		default:
 			fields = append(fields, map[string]string{"list": r.List, "tag": r.Tag})
 		}
@@ -143,6 +150,9 @@ func (a *rndApp) Mount(s rndState, ctx *Context) (rndState, error) {
 	// mark is 0 at a connect, so only a refresh, or a link with a change that waits, fails.
 	refresh := ctx.shared.page.of.mark != 0
 	fails := func() bool { return refresh && !d.quiet.Load() && d.n(4) == 0 }
+	// Work can fail at each time. Before the query, only if the page waits for changes
+	// already, because else nothing tells it of them.
+	waits := ctx.shared.page.of.waits()
 	time.Sleep(time.Duration(d.n(8)) * time.Millisecond)
 	s.List, s.Tag, s.Mode = ctx.GetString("list"), ctx.GetString("tag"), ctx.GetString("mode")
 	list, tag := s.List, s.Tag
@@ -151,9 +161,12 @@ func (a *rndApp) Mount(s rndState, ctx *Context) (rndState, error) {
 			d.works.Add(1)
 			defer d.works.Add(-1)
 			time.Sleep(time.Duration(d.n(20)) * time.Millisecond)
+			if waits && !d.quiet.Load() && d.n(6) == 0 {
+				return nil, errors.New("the work failed before its query")
+			}
 			rows := d.query(ctx, list, tag)
 			time.Sleep(time.Duration(d.n(10)) * time.Millisecond)
-			if fails() {
+			if !d.quiet.Load() && d.n(4) == 0 {
 				return nil, errors.New("the work failed")
 			}
 			return rows, nil
@@ -191,8 +204,29 @@ func (a *rndApp) Note(s rndState, _ *Context) (rndState, error) {
 	return s, nil
 }
 
-// Each open page equals a page that loads new, after random writes, slow Mounts, errors,
-// links, closes, new sockets and hidden pages. LVT_READS_SEEDS says how many seeds run.
+// postOverHTTP sends an action over HTTP, to the address of a WebSocket.
+func postOverHTTP(t *testing.T, address, action string) {
+	t.Helper()
+	r, err := http.NewRequest(http.MethodPost, "http"+strings.TrimPrefix(address, "ws"), strings.NewReader(`{"action":"`+action+`"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Header.Set("Content-Type", "application/json")
+	r.Header.Set("Accept", "application/json")
+	res, err := http.DefaultClient.Do(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = res.Body.Close() }()
+	// 500: the work of Mount, which is a part of Mount here, failed.
+	if res.StatusCode != http.StatusOK && res.StatusCode != http.StatusInternalServerError {
+		t.Errorf("%s over HTTP: status %d", action, res.StatusCode)
+	}
+}
+
+// Each open page equals a page that loads new, after random writes, also over HTTP, slow
+// Mounts, errors, links that fail, closes, new sockets and hidden pages. LVT_READS_SEEDS says
+// how many seeds run.
 func TestReadsRandom(t *testing.T) {
 	seeds, _ := strconv.Atoi(os.Getenv("LVT_READS_SEEDS"))
 	if seeds == 0 {
@@ -225,7 +259,7 @@ func randomReads(t *testing.T, seed uint64) {
 	for range 40 {
 		i := d.n(len(pages))
 		p := pages[i]
-		switch d.n(14) {
+		switch d.n(16) {
 		case 0, 1, 2:
 			d.write(context.Background())
 		case 3, 4:
@@ -249,6 +283,8 @@ func randomReads(t *testing.T, seed uint64) {
 			if err := h.Remount("all"); err != nil {
 				t.Fatal(err)
 			}
+		case 12, 13: // an action without a WebSocket
+			postOverHTTP(t, url(query()), d.pick("write", "write", "fail", "note"))
 		default:
 			time.Sleep(time.Duration(d.n(120)) * time.Millisecond)
 		}

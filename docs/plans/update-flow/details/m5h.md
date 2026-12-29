@@ -73,7 +73,7 @@ M5h turns no line of the tool green. The number stays 52 of 52.
      - After a link, a user who clicks during the work sees the click at once, and the data one run later. In one test with work of 2 seconds, the data came after 4.0 seconds. The direct call showed both after 2.0 to 2.5 seconds (ran)
      - alternative: the docs show a check in `apply` | because: the check that the docs gave passed, and the data was still old (ran)
      - alternative: clicks wait until the first result is there | because: one slow report then stops the whole page
-   - A refused topic, an `EndSession` or a `Mount` that asks for no work ends the running work. A different error of a `Mount` does not end it (ran)
+   - A refused topic, an `EndSession` or a `Mount` that asks for no work ends the running work. A different error of a `Mount` does not end it (ran). A refused topic of a page with a socket also loads it again ([M5i](m5i.md), decision 11a)
      - because: after one short fault, the page otherwise never got its data (ran)
    - `ctx` of the work has the values of the request, for example the tenant that a middleware puts there (ran). Without them, a connection loaded no rows of the tenant (ran)
    - After a break, the new connection does the work inside `Mount`, so the page keeps its data and "Loading" does not come back (ran)
@@ -112,6 +112,7 @@ M5h turns no line of the tool green. The number stays 52 of 52.
     - The guard in `controller-pattern.md` goes. It is worse than the trap: it skips the check in the page load, so the page can show the data to all people (read)
 16. On a socket, a refused topic keeps the page open without the news, as today. [M5d](m5d.md) Phase C shows a note after a break, so the text of the user stays.
     - An error of the check, for example from the database, is a fault with the status 500. It is not "Forbidden"
+    - This is about the connect after a break. A link, a `Remount`, a tab sync and a signal of a page with a socket load it again ([M5i](m5i.md), decision 11a)
     - alternative: the client loads the page again after a break, and the user sees 403 | because: a short fault of the database then took each open page away, with the text of its user (ran)
 
 **The check of rights (Phase D)**

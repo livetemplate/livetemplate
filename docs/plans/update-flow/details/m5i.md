@@ -16,7 +16,7 @@ Each statement has a mark. (ran): a test shows it. (ran, larger form): it ran wi
 
 ## State
 
-The owner approved the corrected plan on 2026-12-27. Done: two trials, one attack on each of them, and an audit of Phase B. Phase B is built on the branch `m5i` of core and client, without a push. The first attack refuted a record of each page in a store. The second one refuted `Mount` on the old page after a break. Next: review Phase B, and then Phase C.
+The owner approved the corrected plan on 2026-12-27. Done: two trials, one attack on each of them, and an audit of Phase B. Phase B is built on the branch `m5i` of core and client, without a push. A second attack on it found faults, which are repaired. The first attack refuted a record of each page in a store. The second one refuted `Mount` on the old page after a break. Next: review Phase B, and then Phase C.
 
 The suite of lvtpb passes on both trials (ran). In the suite of core, 3 tests fail on the second trial, and none of them shows a fault of this plan (ran). The tests with tags ran there on the old code, so they show nothing about Phase F.
 
@@ -105,6 +105,9 @@ The plan `m5b-store.md` is on the branch `m5b-page`. Its code is there too. Phas
      - because: without this, a page on a second server was still old after 2 seconds (ran). Without a broadcaster it stays old, as with `Publish`
    - A person with access to Redis can guess a small value from its hash.
    - With more than 100 rows, `Changed` sends no rows, and each page that reads the set wakes.
+   - `Changed` does not wait for the broadcaster. A goroutine sends the changes in their order | because: with Redis down, a click waited 2 seconds (ran, attack)
+     - After a failed try, or with more than 1,000 waiting changes, the other servers wake all their pages (ran)
+     - `Shutdown` waits for this goroutine. It tries one last time and then gives up (ran)
    - `Reads` counts in `Mount` and in the work that `Mount` starts with `Async`. In an action and in `OnConnect` it does nothing, because a refresh runs only `Mount`.
    - alternative: `Subscribe` and `Remount`, which exist | because: a store then uses topics, and the check of the app can refuse them. A row that moves also needs two topics that only the reader knows
 9. The signal is the only way. Core has no refresh after each action | because: with 1,000 open pages of one user, a click that opens a row made 1,000 queries with this refresh, and none with the signal (ran).
@@ -122,7 +125,12 @@ The plan `m5b-store.md` is on the branch `m5b-page`. Its code is there too. Phas
     - A signal keeps a running `Stream` of `Mount` with the same key. A link and a `Remount` still replace it. If this needs more than about 20 lines, it stays a known gap (decided for now, the owner can change it)
     - A write without the `ctx` of the page has no count. Then only the pause limits a loop (open)
 
-11a. A refresh that fails with `ErrNotFound` or a refused topic loads the page again (decided for now, the owner can change it). An app returns `ErrNotFound` for data that the user must not see. After each other error, the page keeps its data, and core tries again with pauses of up to 30 s. Core never closes a page for such an error.
+11a. Each `Mount` of a page with a socket that fails with `ErrNotFound` or a refused topic loads the page again (decided for now, the owner can change it). This is so for a signal, a link, a `Remount`, a tab sync and the work of `Mount`. An app returns these for data that the user must not see.
+    - After a break, a refused topic leaves the page open, as [M5h](m5h.md), decision 16, says. `ErrNotFound` loads it again
+    - A check of `TopicACL` that fails with an error of its own is no refusal (ran)
+    - An action over HTTP keeps the status of today: 403 for a refused topic, and 500 for `ErrNotFound` (ran for 403, read for 500)
+    - After each other error, the page keeps its data. A refresh tries again with pauses of up to 30 s. Core never closes a page for such an error
+    - Work of `Mount` that fails tries again too, if the page read a set, also on the first load | because: without this, such a page showed its error until the data changed (ran)
     - alternative: close the page after five errors | because: a database that is down then loads each open page again
 
 **PocketBase (Phase C)**
@@ -232,6 +240,13 @@ Each phase starts with an Audit, which reads the code again and changes this pla
   - The random test did not find the second case, because it makes errors only in a `Mount` that took a change.
   - Redis confirms a channel again after each new connection, so core can wake the pages then. No new function was necessary.
   - A click has the same number of allocations as before. It has 32 more bytes over a WebSocket, and 194 more over HTTP.
+- Repair after the attack on Phase B:
+  - [x] `TestReadsAfterAFailedWorkBeforeReads`: a page keeps its filters until all work is done, and the pauses grow.
+  - [x] `TestReadsAfterAFailedFirstWork`: a failed first load tries again.
+  - [x] `TestReadsGone` and `TestReadsGoneAtConnect`: the rules of decision 11a.
+  - [x] `TestPostedForm_ContextOfTheMountAfterABreak`: this `Mount` also has the values of the request.
+  - [x] `TestChangesWait`, `TestShutdownSendsChanges` and `TestReadsTwoServers`: `Changed` does not wait, and no page stays old after Redis comes back.
+  - [x] `TestReadsRandom` also sends actions over HTTP, and work fails before its query. 200 seeds with `-race`.
 
 ### Phase C: PocketBase
 - Audit: read what `lvt new --pocketbase` and the kits write into `main.go`, and try to add PocketBase to a finished app. Decide how a page of lvtpb gets a state of the app. Today each page has `lvtpb.State`, so the trial served its page beside lvtpb. Try the shared read with a list rule that uses the time.
@@ -305,7 +320,8 @@ A new attack tests the finished phase before it goes into a branch. This is the 
 - A list that `Mount` loads only if it is empty, or only for some users, stays as it was after a refresh (ran). The docs say: `Mount` sets each field that it owns at each run.
 - Code behind `IsNewConnect` in `Mount` runs at each signal (ran). `IsInitialMount` or `OnConnect` is the place for a counter of visits.
 - An app with PocketBase cannot have its data on several servers.
-- A server that cannot publish a change logs an error. The pages of the other servers stay old until the next change.
+- A process that ends without `Shutdown` can lose changes that wait for the broadcaster.
+- An action over HTTP on a page without a socket does not load it again for `ErrNotFound`. It answers 500.
 - A program without a LiveTemplate handler cannot send a signal.
 - A `Mount` that writes at each run stops after three refreshes. A page can then stay old, and core logs a warning.
 - A refresh keeps a running `Stream` with the same key, also if `Mount` now gives it a different source.

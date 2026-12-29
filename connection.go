@@ -459,6 +459,10 @@ func (s *socket) mount() (*Context, bool) {
 		// (close unregisters the connection, which closes the WS).
 		var tfe *TopicForbiddenError
 		if !errors.As(err, &tfe) {
+			if isGone(err) { // the user must not see the page any more
+				closeByServer(s.connection, WSCloseSessionEnded, pageGone)
+				return nil, false
+			}
 			s.h.metrics.ErrorEncountered()
 			logFailed(slog.LevelError, "Mount failed", err)
 			return nil, false
@@ -634,7 +638,7 @@ func (s *socket) ping(data []byte) bool {
 		warnOfWire(msg.Data["wire"])
 	}
 	hidden, _ := msg.Data["hidden"].(bool)
-	if s.hidden.Swap(hidden) && !hidden { // the page shows now, so it must not wait any more
+	if s.hidden.Swap(hidden) != hidden { // the pause changes, so due decides again
 		s.connection.EnqueueDispatchMerged(&session.DispatchRequest{Action: actionChanged})
 	}
 	if msg.N != 0 { // a request of this action ended without an answer of core

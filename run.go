@@ -581,29 +581,33 @@ func (p *livePage) start(t *turn, res *outcome) {
 // true: the clicks that core already has still run, and the reader then ends the loop.
 func (p *livePage) turn(t *turn) bool {
 	defer p.h.closeTabs(t, p.groupID, p.conn)
-	does := t.rules()
-	if !does.reply {
+	if !t.rules().reply {
 		t.tr = newTrace(p.h.config.Template, "websocket", "Push")
 	}
-	// The count of the work that runs or waits. The turn can end this work.
-	owed := max(p.page.mount.runs, p.page.mount.depth)
-	res := p.run(t)
-	p.afterRefresh(t, &res, owed)
+	res := p.settle(t)
 	return p.show(t, &res)
 }
 
-// afterRefresh is for a Mount that a Changed started, for its work, and for a Mount that
-// replaces this work. If it says that the page is gone, the browser loads the page again.
-func (p *livePage) afterRefresh(t *turn, res *outcome, owed int32) {
-	ofRefresh := (t.ofMount || t.full) && owed != 0 || t.full && p.reads.mark != 0
+// settle runs a turn of a WebSocket, and then does what follows from its Mount, or from the
+// work of Mount: a new try after an error, or a new load of the page.
+func (p *livePage) settle(t *turn) outcome {
+	// The count of the work that runs or waits. The turn can end this work.
+	owed := max(p.page.mount.runs, p.page.mount.depth)
+	res := p.run(t)
+	ofWork := t.ofMount || t.full
 	switch {
-	case (t.signal || ofRefresh) && isGone(res.err):
+	case (ofWork || t.rules().mounts) && isGone(res.err):
 		closeByServer(p.conn, WSCloseSessionEnded, pageGone)
-	case ofRefresh && res.err != nil:
-		p.reads.failed(max(owed, p.reads.mark))
-	case (t.ofMount || t.full) && res.err == nil && p.page.mount.left == 0:
-		p.reads.fails = 0
+		res.silent = true
+	case ofWork && res.err != nil:
+		p.reads.part = true
+		if p.reads.waits() {
+			p.reads.failed(max(owed, p.reads.mark, 1))
+		}
+	case ofWork && p.page.mount.left == 0 && len(p.page.mount.next) == 0 && !p.reads.part:
+		p.reads.done()
 	}
+	return res
 }
 
 const pageGone = "load the page again"
