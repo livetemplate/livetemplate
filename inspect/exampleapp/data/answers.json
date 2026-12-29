@@ -1376,7 +1376,7 @@
      "Value": {
       "Action": "toggle",
       "Data": {
-       "id": 2
+       "id": "2"
       }
      }
     },
@@ -1400,8 +1400,8 @@
      "Source": "example",
      "Value": {
       "Transport": "websocket",
-      "Bytes": 41,
-      "Message": "{\"action\":\"toggle\",\"data\":{\"id\":2},\"n\":2}"
+      "Bytes": 43,
+      "Message": "{\"action\":\"toggle\",\"data\":{\"id\":\"2\"},\"n\":2}"
      }
     },
     "Rules": {
