@@ -733,6 +733,13 @@ Built too (2026-12-29): a plain `<title>` no longer goes through the HTML tokeni
 
 `TestEachMessageRuns` sends from many goroutines to pages with few workers. It fails with each of three faults that lose a wake-up.
 
+Measured again with the last code (2026-12-29, the same rented computer, default `GOGC`, runs in turns, with the base two times as control):
+
+- No case is slower than the base by more than the control. This is so for a push to 1, 100 and 1,000 pages and for a click, on 1 and 8 processors.
+- A push to 1,000 pages takes 26 to 28 ms on 8 processors. The base takes 27 to 30 ms, and v0.39.12 takes 53 to 57 ms.
+- The 8% to 12% of the list above did not show again.
+- With 1,000 pages, a page needs 22.4 KB after 5 updates. In the base it needs 48.8 KB, and in v0.39.12 72.6 KB.
+
 Open:
 
 - The goal of 22 KB of garbage for each page is not met. Most of the rest is made by `text/template` and `html/template`: a call of an escaper goes through `reflect`.
