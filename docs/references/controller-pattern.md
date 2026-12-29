@@ -120,6 +120,16 @@ Action names are case-insensitive and support both camelCase and snake_case.
 
 LiveTemplate provides lifecycle hooks for initialization and connection management. `Mount`, `OnConnect` and `OnDisconnect` are never actions: a client that sends the action `mount` gets "method not found", not a second Mount.
 
+### BeforeMount
+
+A state can have a method `BeforeMount`. It runs before each `Mount`, on the same state, so `Mount` sees what it set. It runs also if the controller has no `Mount`.
+
+```go
+func (s *ProjectState) BeforeMount(ctx *livetemplate.Context) error
+```
+
+It is for a library that an app embeds in its state: the library loads its own data, and the app writes no code for it. Its `ctx` is the one of `Mount`. Core handles its error as an error of `Mount`, and `Mount` does not run. `livetemplate.Reads` works in it. `livetemplate.Async` takes a function of the whole state type.
+
 ### Mount
 
 Called on every HTTP request (GET and POST) and every WebSocket connect (new and reconnect):

@@ -84,20 +84,22 @@ func TestUpgradeFreesBuffers(t *testing.T) {
 
 type lateRequest struct{ kept chan *Context }
 
-func (c *lateRequest) Mount(s lateState, ctx *Context) (lateState, error) { return s, nil }
+func (c *lateRequest) Mount(s keptRequestState, ctx *Context) (keptRequestState, error) {
+	return s, nil
+}
 
-func (c *lateRequest) Keep(s lateState, ctx *Context) (lateState, error) {
+func (c *lateRequest) Keep(s keptRequestState, ctx *Context) (keptRequestState, error) {
 	c.kept <- ctx
 	return s, nil
 }
 
-type lateState struct{ N int }
+type keptRequestState struct{ N int }
 
 // TestConnectRequestAfterTheEnd: an app keeps a Context, and asks it for the request only
 // after the connection closed. The router already uses the original one again.
 func TestConnectRequestAfterTheEnd(t *testing.T) {
 	c := &lateRequest{kept: make(chan *Context, 1)}
-	h := Must(New("t", WithParseText(`<p>{{.N}}</p>`), WithPermissiveOriginCheck())).Handle(c, AsState(&lateState{}))
+	h := Must(New("t", WithParseText(`<p>{{.N}}</p>`), WithPermissiveOriginCheck())).Handle(c, AsState(&keptRequestState{}))
 	ended := make(chan struct{})
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h.ServeHTTP(w, r)
@@ -131,7 +133,7 @@ func TestConnectRequestAfterTheEnd(t *testing.T) {
 
 type requestBesideCheck struct{ kept chan *http.Request }
 
-func (c *requestBesideCheck) Mount(s lateState, ctx *Context) (lateState, error) {
+func (c *requestBesideCheck) Mount(s keptRequestState, ctx *Context) (keptRequestState, error) {
 	if ctx.IsInitialMount() {
 		return s, nil
 	}
@@ -150,7 +152,7 @@ func TestConnectRequestBesideTopicCheck(t *testing.T) {
 		*r = *r.WithContext(context.WithValue(r.Context(), requestBesideCheck{}, room))
 		return room == "a", nil
 	}
-	h := Must(New("t", WithParseText(`<p>{{.N}}</p>`), WithPermissiveOriginCheck(), WithTopicACL(check))).Handle(c, AsState(&lateState{}))
+	h := Must(New("t", WithParseText(`<p>{{.N}}</p>`), WithPermissiveOriginCheck(), WithTopicACL(check))).Handle(c, AsState(&keptRequestState{}))
 	server := httptest.NewServer(h)
 	defer server.Close()
 	for range 30 {

@@ -144,6 +144,7 @@ func (s *socket) open(w http.ResponseWriter) bool {
 		reads:       pageReads{conn: s.connection},
 		opened:      &openRequest{r: s.r},
 	}
+	s.connSt.life.Store(s.h.life(s.groupID))
 	s.atClose(s.connSt.reads.close)
 	// The copy for ConnectRequest must exist before the handler returns.
 	s.atClose(func() { s.connSt.opened.get() })
@@ -442,7 +443,7 @@ func (s *socket) mount() (*Context, bool) {
 	lifecycleCtx = lifecycleCtx.WithGroupID(s.groupID)
 	lifecycleCtx = lifecycleCtx.WithTopicSubscriber(s.h.topicSubscriberFor(s.connection, s.r))
 	lifecycleCtx = lifecycleCtx.WithFlashSetter(s.connSt)
-	lifecycleCtx = lifecycleCtx.WithSession(newLocalSession(s.h, s.groupID))
+	lifecycleCtx = lifecycleCtx.WithSession(newLocalSession(s.h, s.groupID).of(s.connSt))
 	lifecycleCtx = lifecycleCtx.WithConnectKind(s.connSt.connectKind)
 	end := lifecycleCtx.shared.canEnd(s.h, endsInMount)
 	defer end.take(true)
@@ -456,6 +457,7 @@ func (s *socket) mount() (*Context, bool) {
 		newState, err = lifecycleCtx.finishWork(s.connSt.reads.workContext(ctx, 0), newState)
 	}
 	s.h.startOver(s.connSt, before, end.take(false))
+	s.connSt.dropLate(lifecycleCtx)
 	if err != nil {
 		// Non-TopicForbidden Mount error: genuine server fault → log and close
 		// (close unregisters the connection, which closes the WS).
@@ -493,6 +495,7 @@ func (s *socket) mount() (*Context, bool) {
 	lifecycleCtx.shared.page.mounts.Store(false) // a refresh runs only Mount
 	newState, err = callOnConnect(s.h.config.Controller, before, lifecycleCtx)
 	s.live.startOver(before, end.take(false))
+	s.connSt.dropLate(lifecycleCtx)
 	if err != nil {
 		logFailed(slog.LevelWarn, "OnConnect failed", err)
 		// The page goes on without OnConnect, and with nothing that it asked for.

@@ -173,8 +173,13 @@ The plan `m5b-store.md` is on the branch `m5b-page`. Its code is there too. Phas
 21. The docs have an example of a form with three steps and hidden fields, which works without JavaScript. The tool marks an action over HTTP that changed a plain field, because the next click starts without it (open).
     - because: a plain field works in the tests of the developer over a WebSocket, and a user without one loses it. The owner wants the tool to show this (2026-12-27)
 22. `ctx.EndSession()` stays, without records and marks. It closes the pages of this login in each handler of the process. A message does the same on the other servers.
+    - After an end by an action, what still runs for the session sends nothing to it: `Publish` to its own topic (only without a user ID), `TriggerAction`, and a flash. Its `Async` and `Stream` stop because its tab closes. A publish to a different topic and `Changed` stay, because they have no data of the session alone.
     - `sharesLogin` decides which handlers have the same login, and the message names the login (open) | because: without the marks, a sign-out in one app closed the page of a different app in the same process (ran)
     - Without a broadcaster, an open page on a different server stays open, as in v0.39.12
+23. Core has a test of two people at one browser, in `internal/twopeople`. `want_test.go` has what each cell gives today, and why. The test fails if a cell gets worse, and if it gets better and the table is old.
+    - because: a place that keeps data of a person shows only in a run of both persons
+24. A state can have a method `BeforeMount`. Core calls it before each `Mount`, on the same state, and handles its error as an error of `Mount` (owner, 2026-12-29).
+    - because: a library that an app embeds in its state can load its own data without code in `Mount`
 
 ## How each field moves
 
@@ -310,7 +315,7 @@ A new attack tests the finished phase before it goes into a branch. This is the 
 ## Constraints
 
 - Core has no database, and no name of one. Only `Reads` and `Changed` are new for a store.
-- No option, no new attribute, no new method for an app on `Context` other than the standard `Value`.
+- No option, no new attribute, no new method for an app on `Context` other than the standard `Value`. A state can have `BeforeMount`.
 - M5i comes out together with M5. Nothing is pushed or released.
 
 ## Known gaps
@@ -330,6 +335,12 @@ A new attack tests the finished phase before it goes into a branch. This is the 
 - An upload over HTTP that writes does not have its change in the answer. The page gets it at the next load.
 
 ## Contract
+
+```go
+// BeforeMount of a state runs before each Mount, on the same state. A library puts it on
+// a type that an app embeds in its state. Its error is handled as an error of Mount.
+func (s *T) BeforeMount(ctx *livetemplate.Context) error
+```
 
 What a page shows after a refresh, a link or a `Remount`:
 

@@ -155,7 +155,7 @@ func (form *leftForm) changedBy(h *liveHandler, start, before reflect.Value) {
 
 // leaveForm keeps what a form changed for a newer WebSocket of the page.
 func (h *liveHandler) leaveForm(token pageToken, form *leftForm, start, before reflect.Value) {
-	if form.connSt.over { // the session ended while the form ran, so its data is of the last person
+	if form.connSt.over || isOver(&form.connSt.life) { // the session ended while the form ran, so its data is of the last person
 		return
 	}
 	form.changedBy(h, start, before)
