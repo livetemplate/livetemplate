@@ -330,7 +330,8 @@ Decisions 10 and 11 are true until M5i. Then no field is stored, and both go awa
 **The memory (Phase F)**
 
 17. The writer goroutine starts when there is something to send, and ends when the queue is empty. `Pong` also starts it.
-18. A connection keeps one copy of the first request, and reads with a buffer of 256 bytes.
+18. A connection keeps one copy of the first request. It reads with a buffer of 1024 bytes, as before.
+    - alternative: a buffer of 256 bytes | because: it saves about 0.8 KB, but a message of 250 to 2,000 bytes then needs one more read
 19. The handler ends when the WebSocket opens, and a goroutine of core continues. It is the last commit of the phase, and it goes in only if its criteria pass. Owner, 2026-12-25: yes, if the criteria pass.
     - It must be safe with every router and every middleware, and the app must not have to know about it. Tests with three routers alone do not prove this
     - because: this saves the most memory, 58 to 37 KB for each viewer
@@ -713,6 +714,18 @@ The speed of the joined code. Medians of 3 rounds in turns in microseconds, with
 - [ ] One list of actions gives the same stored fields, the same errors and the same `success` on both transports. The test does not compare the number or fields without a tag. A guard with `ErrNotFound` gives status 404 over HTTP and an error over the WebSocket.
 
 ### Phase F: the memory
+
+Built so far (2026-12-29): the two buffers of `net/http` are free after the upgrade, and the copy of the first request is made only when needed. 1,000 pages without streams need 39.1 KB each after 5 updates, and 48.6 KB before. With two streams they need 50.7 KB, and 60.0 KB before.
+
+Speed, on a rented computer, runs in turns (1, 2 and 8 processors): a click over a socket and a push to 1 or 100 pages differ by -5% to +8%, within the noise.
+
+**Open:** a push to 1,000 pages on 8 processors was 11% slower in two runs, and equal in a third one. The server has less memory in use, so the garbage collector runs 28% more often. With the collector off, the two versions are equal.
+
+Not built: decisions 17 and 19, so no criterion of this phase is met.
+
+- A writer goroutine for each message made a click 8% slower on 1 processor (trial of 2026-12-27).
+- Shared workers write without that loss. In the trial they saved only 1.5 KB more without streams.
+- With the handler on shared workers too, a page reached 21 KB. But with all processors busy, a light page got fewer pushes, and the cause is not proven.
 
 - [ ] `/simplify` on the diff.
 - [ ] The audit first measures decisions 17 and 18 with the handler that stays, and writes the numbers here.

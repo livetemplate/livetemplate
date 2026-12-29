@@ -315,6 +315,7 @@ type connState struct {
 	left         *leftForm                // The last form with a file, while a new WebSocket can take it over.
 	mountData    map[string]interface{}   // Query params of the latest connect or navigate Mount; a Remount reuses them.
 	reads        pageReads                // what Mount read, see Reads
+	opened       *openRequest             // Only for a WebSocket.
 	streams      map[string]runningStream // Stream calls by key; touched only on the event loop.
 	asyncs       context.Context          // Ends when EndSession stops the Async calls that run. nil before the first one.
 	stopAsyncs   context.CancelFunc
@@ -826,7 +827,7 @@ type pageRequest struct {
 	r               *http.Request
 	token           pageToken // what r said about the page
 	userID, groupID string
-	connectReq      *http.Request          // for Context.ConnectRequest
+	connectReq      *openRequest           // for Context.ConnectRequest
 	query           map[string]interface{} // the parameters of the address
 	connSt          *connState             // after open
 	opened          time.Time
@@ -1056,7 +1057,7 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request, token p
 
 	q := &pageRequest{
 		h: h, w: w, r: r, token: token, userID: userID, groupID: groupID,
-		connectReq: withoutBody(r), query: send.QueryParamsToData(r),
+		connectReq: &openRequest{copy: withoutBody(r)}, query: send.QueryParamsToData(r),
 	}
 	if token.id == "" || !wantsJSON(r) {
 		number = 0 // no answer can go over a WebSocket
@@ -1479,7 +1480,7 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request, token p
 			waited = newPosted() // the loop still has the one before, and will not run it
 			ctx = waited.besideContext(beside)
 		}
-		r, connectReq = r.WithContext(ctx), connectReq.WithContext(ctx)
+		r, connectReq = r.WithContext(ctx), connectReq.withContext(ctx)
 		q.r, q.connectReq = r, connectReq
 	}
 	if msg.Action == actionFull {
@@ -2017,18 +2018,10 @@ func syncedFields(data map[string]interface{}) []string {
 // change that is not its own.
 func enqueueSync(conns []*session.Connection, page, path string) {
 	for _, conn := range conns {
-		if conn.PageName == page || page == "" && connectPath(conn) == path {
+		if conn.PageName == page || page == "" && conn.Path == path {
 			enqueueTopicAction(conn, &session.DispatchRequest{Action: actionSync})
 		}
 	}
-}
-
-// connectPath is the URL path of a connection. The page can have a different one.
-func connectPath(conn *session.Connection) string {
-	if conn.Request == nil || conn.Request.URL == nil {
-		return ""
-	}
-	return conn.Request.URL.Path
 }
 
 // syncFromStore replaces the sync fields of connSt's state with the session's
@@ -2486,7 +2479,7 @@ func (h *liveHandler) guardAction(ctx *Context) error {
 
 // guardUpload runs the action guard for an upload over HTTP. If the guard sends the
 // browser to a different page, this is the answer to the request.
-func (h *liveHandler) guardUpload(w http.ResponseWriter, r, connectReq *http.Request, userID, groupID, action string, data map[string]interface{}) (refusal error, redirected bool) {
+func (h *liveHandler) guardUpload(w http.ResponseWriter, r *http.Request, connectReq *openRequest, userID, groupID, action string, data map[string]interface{}) (refusal error, redirected bool) {
 	if h.actionGuard == nil {
 		return nil, false
 	}
@@ -3128,7 +3121,7 @@ func (h *liveHandler) stageVolumePart(part *multipart.Part, uploadRegistry uploa
 func (h *liveHandler) handleUploadStart(ctx context.Context, rawData []byte, state *connState, uploadRegistry uploadRegistry, connection *session.Connection) error {
 	// An upload starts staging files, so it passes the action guard first.
 	if h.actionGuard != nil {
-		guardCtx := NewContext(context.Background(), "upload_start", nil).withConnectRequest(connection.Request)
+		guardCtx := NewContext(context.Background(), "upload_start", nil).withConnectRequest(state.opened)
 		guardCtx.shared.canEnd(h, endsNowhere)
 		guardCtx = guardCtx.WithUserID(connection.UserID).WithGroupID(connection.GroupID)
 		if err := h.guardAction(guardCtx); err != nil {
@@ -3151,7 +3144,7 @@ func (h *liveHandler) handleUploadStart(ctx context.Context, rawData []byte, sta
 	}
 	// This connection knows the address. But the client uses HTTP for the end of the
 	// upload if the connection is gone then.
-	h.keepDirectLater(ctx, connection.GroupID, h.directPage(connection.Request), response)
+	h.keepDirectLater(ctx, connection.GroupID, h.directPage(state.opened.r), response)
 
 	if err := replyUploadStart(connection, response); err != nil {
 		return err

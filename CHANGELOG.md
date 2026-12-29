@@ -211,6 +211,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- An open page needs about 9 KB less memory: 39 KB and not 49 KB, measured with 1,000 pages. After the upgrade, core frees the two buffers of 4 KB that `net/http` keeps. It copies the first request only when the app calls `ctx.ConnectRequest`, or when the connection ends. A middleware whose own `Hijack` gives buffers from a pool gets small buffers back, and must not use them again.
+
 - **`ErrNotFound` and a refused topic from `Mount` load an open page again.** Before, a link showed an error, and a `Remount` or a tab sync kept the old page without a word. Now the browser loads the address again and shows the 404 or the 403. This is so after a link, a `Remount`, a tab sync, a `Changed`, and for the work of these.
   - The `Mount` of a new connection and its work never load the page again, also after a break. The new page could get the same error, without end.
   - If your `Mount` returns one of these for a different reason, return an error of your own.

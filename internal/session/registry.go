@@ -6,7 +6,6 @@ import (
 	"context"
 	"log/slog"
 	"math"
-	"net/http"
 	"slices"
 	"strings"
 	"sync"
@@ -47,9 +46,10 @@ type Connection struct {
 	Page    interface{} // What the browser shows (*livetemplate.Page)
 	State   interface{} // Per-connection typed State snapshot, updated per-action (for peer fan-out).
 	Uploads interface{} // Per-connection upload registry (*upload.Registry)
-	// Request is a read-only copy of the WebSocket upgrade request, with no
-	// body, for Context.ConnectRequest.
-	Request *http.Request
+	// Path is the URL path of the page, and Cookies are the Cookie headers of the upgrade
+	// request. The server keeps no other part of this request for the life of the page.
+	Path    string
+	Cookies []string
 	// PageName is equal for all tabs with the same page, and PageID is random for each
 	// page. PageID is "" for a browser that gave no name. Nobody changes them after
 	// Register.

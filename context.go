@@ -9,6 +9,7 @@ import (
 	neturl "net/url"
 	"path"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -112,7 +113,7 @@ type Context struct {
 	// HTTP context (nil for WebSocket actions)
 	w          http.ResponseWriter
 	r          *http.Request
-	connectReq *http.Request // the request that opened the page or connection
+	connectReq *openRequest // the request that opened the page or connection
 	shared     *contextShared
 
 	// trustForwardedHeaders is the template's TrustForwardedHeaders, which
@@ -375,15 +376,43 @@ func (c *Context) BindAndValidate(v interface{}, validate *validator.Validate) e
 // the WebSocket its Context() is not the request's: use the action's ctx.
 // It is nil for a Context made outside a request, as in a test.
 func (c *Context) ConnectRequest() *http.Request {
-	return c.connectReq
+	return c.connectReq.get()
 }
 
-// withConnectRequest returns a copy of c whose ConnectRequest is r, which
-// must have no body (see withoutBody).
-func (c *Context) withConnectRequest(r *http.Request) *Context {
+// withConnectRequest returns a copy of c whose ConnectRequest is the one of o.
+func (c *Context) withConnectRequest(o *openRequest) *Context {
 	newCtx := *c
-	newCtx.connectReq = r
+	newCtx.connectReq = o
 	return &newCtx
+}
+
+// withContext is for a request over HTTP, whose ConnectRequest ends with the action.
+func (o *openRequest) withContext(ctx context.Context) *openRequest {
+	return &openRequest{copy: o.get().WithContext(ctx)}
+}
+
+// openRequest is the request that opened a page, for ConnectRequest. For a WebSocket, core
+// makes the copy at the first call, because most apps never call it, and each open page
+// would keep one.
+type openRequest struct {
+	r    *http.Request // of a WebSocket
+	once sync.Once
+	copy *http.Request
+}
+
+// get returns the copy for the app, which shares nothing with r. The first call must come
+// before the handler returns, so socket.close makes one too.
+func (o *openRequest) get() *http.Request {
+	if o == nil {
+		return nil
+	}
+	o.once.Do(func() {
+		if o.copy == nil {
+			o.copy = o.r.Clone(context.Background())
+			o.copy.Body = http.NoBody
+		}
+	})
+	return o.copy
 }
 
 // withoutBody is a copy of r with an empty body, for ConnectRequest:

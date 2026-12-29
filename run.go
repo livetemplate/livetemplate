@@ -100,7 +100,7 @@ type livePage struct {
 	uploads uploadRegistry
 	userID  string
 	path    string
-	opened  *http.Request // for Context.ConnectRequest
+	opened  *openRequest // for Context.ConnectRequest
 
 	request *http.Request       // for the check of a topic; over HTTP also for Redirect and the cookies
 	browser context.Context     // over HTTP, it ends when nobody waits for the answer
@@ -117,7 +117,7 @@ func (h *liveHandler) livePage(connSt *connState, uploads uploadRegistry, conn *
 	page, _ := conn.Page.(*Page)
 	return livePage{
 		connState: connSt, h: h, page: page, conn: conn, out: conn, uploads: uploads,
-		userID: conn.UserID, path: connectPath(conn), opened: conn.Request, request: upgrade,
+		userID: conn.UserID, path: conn.Path, opened: connSt.opened, request: upgrade,
 	}
 }
 

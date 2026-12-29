@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	mathrand "math/rand/v2"
 	"net/http"
+	"slices"
 	"sync/atomic"
 	"time"
 
@@ -141,8 +142,11 @@ func (s *socket) open(w http.ResponseWriter) bool {
 		known:       known,
 		values:      s.connection.Values,
 		reads:       pageReads{conn: s.connection},
+		opened:      &openRequest{r: s.r},
 	}
 	s.atClose(s.connSt.reads.close)
+	// The copy for ConnectRequest must exist before the handler returns.
+	s.atClose(func() { s.connSt.opened.get() })
 	s.h.takePendingMessages(browserKey{s.groupID, s.userID}, s.connSt)
 	s.live = s.h.livePage(s.connSt, s.uploadRegistry, s.connection, s.r)
 
@@ -339,10 +343,6 @@ func (s *socket) register(typedState interface{}, pageName string) (uploadDir st
 	s.h.limitMessages(s.conn, s.uploadRegistry)
 
 	// Create Connection and register in registry
-	// A deep copy, so a ConnectRequest that an app keeps after the
-	// connection closes shares nothing with the server's request.
-	upgrade := s.r.Clone(context.Background())
-	upgrade.Body = http.NoBody
 	connection := &session.Connection{
 		Conn:    s.conn,
 		GroupID: s.groupID,
@@ -350,7 +350,8 @@ func (s *socket) register(typedState interface{}, pageName string) (uploadDir st
 		Page:    s.page,
 		State:   typedState, // typed state for peer-fan-out
 		Uploads: s.uploadRegistry,
-		Request: upgrade,
+		Path:    s.r.URL.Path,
+		Cookies: slices.Clone(s.r.Header["Cookie"]),
 		Values:  context.WithoutCancel(s.r.Context()),
 
 		PageName: pageName,
@@ -436,7 +437,7 @@ func (s *socket) mount() (*Context, bool) {
 	// that the browser is gone, because net/http no longer reads the connection.
 	wsQueryData := send.QueryParamsToData(s.r)
 	s.connSt.mountData = wsQueryData
-	lifecycleCtx := NewContext(ctx, "", wsQueryData).withConnectRequest(s.connection.Request)
+	lifecycleCtx := NewContext(ctx, "", wsQueryData).withConnectRequest(s.connSt.opened)
 	lifecycleCtx = lifecycleCtx.WithUserID(s.userID)
 	lifecycleCtx = lifecycleCtx.WithGroupID(s.groupID)
 	lifecycleCtx = lifecycleCtx.WithTopicSubscriber(s.h.topicSubscriberFor(s.connection, s.r))

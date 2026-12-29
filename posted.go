@@ -40,7 +40,7 @@ import (
 type postedAction struct {
 	turn    *turn
 	request *http.Request
-	opened  *http.Request // for Context.ConnectRequest
+	opened  *openRequest // for Context.ConnectRequest
 	w       http.ResponseWriter
 	uploads uploadRegistry
 	folder  *uploadFolder
@@ -355,7 +355,7 @@ func (s *socket) posted(p *postedAction) (goOn bool) {
 	defer func() { s.page.watch = nil }()
 	page := s.live
 	page.out = p
-	page.request, page.opened, page.w, page.uploads = p.request.WithContext(ctx), p.opened.WithContext(ctx), p.w, p.uploads
+	page.request, page.opened, page.w, page.uploads = p.request.WithContext(ctx), p.opened.withContext(ctx), p.w, p.uploads
 	page.browser = p.request.Context()
 	shown, cookies := s.page.uploads, len(p.w.Header()["Set-Cookie"])
 	s.page.uploads = showPosted(shown, s.uploadRegistry, p.uploads)
@@ -450,7 +450,7 @@ func (s *socket) renew(p *postedAction, page *livePage, cookies int) (goOn, ok b
 	}}
 	var res outcome
 	old, oldKnown, oldKind := st.state, st.known, st.connectKind
-	page.opened = loadOf(page.opened, to)
+	page.opened = &openRequest{copy: loadOf(page.opened.get(), to)}
 	// A new load runs Mount for the HTML and for the WebSocket, and an app can load its data in
 	// only one of them. The second one starts from the stored fields.
 	for i := range 2 {

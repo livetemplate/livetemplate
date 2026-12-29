@@ -325,7 +325,11 @@ func withFields(state any, fields map[int]reflect.Value) any {
 // does not know. So two requests with different cookies can be of two persons. The cookies of
 // the known counters of visitors change without a new person.
 func loginOf(r *http.Request) string {
-	header := strings.Join(r.Header["Cookie"], "; ")
+	return loginOfCookies(r.Header["Cookie"])
+}
+
+func loginOfCookies(headers []string) string {
+	header := strings.Join(headers, "; ")
 	if header == "" {
 		return ""
 	}
@@ -356,7 +360,7 @@ var counterCookies = regexp.MustCompile(`^(?:` + strings.Join([]string{
 }, "|") + `)$`)
 
 func isSameLogin(conn *session.Connection, r *http.Request) bool {
-	return slices.Equal(conn.Request.Header["Cookie"], r.Header["Cookie"]) || loginOf(conn.Request) == loginOf(r)
+	return slices.Equal(conn.Cookies, r.Header["Cookie"]) || loginOfCookies(conn.Cookies) == loginOf(r)
 }
 
 // takeMessages replaces the errors of the page with those of a form on an older WebSocket,
