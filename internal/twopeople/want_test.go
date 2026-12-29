@@ -31,32 +31,32 @@ package twopeople_test
 //	F9  An Async that an action starts after the browser left can still run (row f).
 var tpWant = map[string]string{
 	// F1
-	"a-persist": "SC/ok ok SC/ok ok ok ok SC/ok ok SC/ok ok SC/ok ok ok ok ok ok",
+	"a-persist": "ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok",
 	// F1
-	"b-persist-sync": "SC/ok ok SC/ok ok ok ok SC/ok ok SC/ok ok SC/ok ok ok ok ok ok",
+	"b-persist-sync": "ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok",
 	"c-plain-field":  "ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok",
 	// F3
 	"d-flash":      "S S S S ok ok S S S ok S ok S ok ok ok",
 	"e-form-error": "ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok",
 	// F6, F9
-	"f-async-result": "ok ok ok ok ok ok ok ok ?S ok S/ok ok ok ok ok ok",
+	"f-async-result": "ok ok ok ok ok ok ok ok ?S ok ok ok ok ok ok ok",
 	// F5
-	"g1-publish-own-topic":       "S/ok S/ok S/ok S/ok S/ok ok S/ok S/ok S/ok ok S/ok ok S/ok ok ok ok",
+	"g1-publish-own-topic":       "ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok",
 	"g2-publish-developer-topic": "ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok",
 	"h-upload-and-file-name":     "ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok",
 	// F8, F1
-	"i1-headers-of-the-page": "SH/H H SH/H H H H SH/H H SH/H H SH/H H H H H H",
+	"i1-headers-of-the-page": "H H H H H H H H H H H H H H H H",
 	// F1
-	"i2-back-and-reload": "SC/ok ok SC/ok ok ok ok SC/ok ok SC/ok ok SC/ok ok ok ok ok ok",
+	"i2-back-and-reload": "ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok",
 	// F4
-	"i3-back-before-any-load": "S/ok S/ok S/ok S/ok ok ok S/ok S/ok S/ok ok S/ok ok S/ok ok ok ok",
+	"i3-back-before-any-load": "ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok",
 	// F2
-	"j-second-handler": "SC/ok SC/ok SC/ok SC/ok SC/ok ok SC/ok SC/ok SC/ok ok SC/ok ok SC/ok ok ok ok",
+	"j-second-handler": "ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok",
 	// F7
-	"k-open-websocket":    "SRC/RC RC SRC/RC RC RC ok SRC/RC RC SRC/RC ok SRC/RC ok RC ok ok ok",
+	"k-open-websocket":    "RC RC RC RC RC ok RC RC RC ok RC ok RC ok ok ok",
 	"l-changed-and-reads": "ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok",
 	"m-outbox-waits":      "ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok",
 	"n-async-of-mount":    "ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok",
 	// F1
-	"o-inspector": "SC/ok ok SC/ok ok ok ok SC/ok ok SC/ok ok SC/ok ok ok ok ok ok",
+	"o-inspector": "ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok",
 }

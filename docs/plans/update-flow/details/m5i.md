@@ -180,6 +180,9 @@ The plan `m5b-store.md` is on the branch `m5b-page`. Its code is there too. Phas
     - because: a place that keeps data of a person shows only in a run of both persons
 24. A state can have a method `BeforeMount`. Core calls it before each `Mount`, on the same state, and handles its error as an error of `Mount` (owner, 2026-12-29).
     - because: a library that an app embeds in its state can load its own data without code in `Mount`
+25. **Trial, not decided:** without an Authenticator, the session group is the cookie of core and a hash of all other cookies, without the known counters. It is on the branch `m5-iso-group`.
+    - With it, 175 of 1440 cells of `internal/twopeople` fail, and 375 without it. All other tests of core pass.
+    - Price: a cookie that changes gives a new session, so stored fields, the own topic, tab sync and `EndSession` do not reach the older tabs. A load balancer or a CSRF cookie can change at each answer. A visitor loses the fields at the sign-in.
 
 ## How each field moves
 

@@ -3,12 +3,14 @@ package livetemplate
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/base64"
 	"errors"
 	"fmt"
 	"log/slog"
 	"math"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 )
@@ -90,15 +92,35 @@ func (a *AnonymousAuthenticator) GetSessionGroup(r *http.Request, userID string)
 	// Check for existing session ID cookie
 	cookie, err := r.Cookie(sessionCookieName)
 	if err == nil && strings.HasPrefix(cookie.Value, anonGroupPrefix) && len(cookie.Value) > len(anonGroupPrefix) {
-		return cookie.Value, nil
+		return groupOfLogin(cookie.Value, r), nil
 	}
 
 	sessionID, err := generateSessionID()
 	if err != nil {
 		return "", fmt.Errorf("failed to generate session ID: %w", err)
 	}
-	return anonGroupPrefix + sessionID, nil
+	return groupOfLogin(anonGroupPrefix+sessionID, r), nil
 }
+
+// groupOfLogin gives a session to each login of a browser: the cookie of core, and a hash of
+// the other cookies. So the fields, the topic and the messages of one login stay away from
+// the next one, and come back with the same login.
+func groupOfLogin(id string, r *http.Request) string {
+	id, _, _ = strings.Cut(id, groupLoginMark)
+	login := loginOf(r)
+	if login != "" {
+		login = strings.Join(slices.DeleteFunc(strings.Split(login, ";"), func(c string) bool {
+			return strings.HasPrefix(c, sessionCookieName+"=")
+		}), ";")
+	}
+	if login == "" {
+		return id
+	}
+	sum := sha256.Sum256([]byte(id + ";" + login))
+	return id + groupLoginMark + base64.RawURLEncoding.EncodeToString(sum[:12])
+}
+
+const groupLoginMark = "."
 
 const (
 	sessionCookieName = "livetemplate-id"

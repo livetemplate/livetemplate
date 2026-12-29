@@ -803,6 +803,7 @@ func setCookieIfNew(w http.ResponseWriter, r *http.Request, userID, groupID stri
 	if userID != "" && !strings.HasPrefix(groupID, anonGroupPrefix) {
 		return
 	}
+	groupID, _, _ = strings.Cut(groupID, groupLoginMark) // the cookie has no login
 	if cookie, err := r.Cookie(sessionCookieName); err == nil && cookie.Value == groupID {
 		return
 	}
