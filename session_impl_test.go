@@ -422,12 +422,12 @@ func TestLocalSession_FromDispatchedFlag(t *testing.T) {
 	}
 
 	plain := newLocalSession(h, "g")
-	if plain.fromDispatched {
+	if plain.fromDispatched() {
 		t.Error("newLocalSession should produce fromDispatched=false")
 	}
 
 	dispatched := newLocalSessionFromDispatched(h, "g")
-	if !dispatched.fromDispatched {
+	if !dispatched.fromDispatched() {
 		t.Error("newLocalSessionFromDispatched should produce fromDispatched=true")
 	}
 }

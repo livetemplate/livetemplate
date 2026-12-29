@@ -393,7 +393,7 @@ func (p *livePage) context(t *turn) (*Context, *localSession) {
 	if t.msg.Reads {
 		t.reads = c.data.noteReads()
 	}
-	own := p.session(t)
+	own := p.session(t).of(p.connState)
 	c.session = own
 	where := endsInAction
 	if does.mounts {
@@ -506,6 +506,7 @@ func (h *liveHandler) isUploadComplete(action string) bool {
 // takeWork publishes, and keeps the work of the method for start.
 func (p *livePage) takeWork(t *turn, ctx *Context, res *outcome) {
 	does := t.rules()
+	p.dropLate(ctx)
 	if pubs := ctx.pendingTopicPublishes(); len(pubs) == 0 {
 		// Nothing to do.
 	} else if does.publish {

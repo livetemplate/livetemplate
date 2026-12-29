@@ -47,7 +47,7 @@ func (a contextApp) note(method string, ctx *Context) {
 	}{
 		{"uploads", ctx.uploads != nil}, {"schema", ctx.formSchema != nil}, {"HTTP", ctx.IsHTTP()},
 		{"inRequest", ctx.shared.inRequest}, {"trust", ctx.trustForwardedHeaders}, {"values", ctx.Value(ofRequest{}) != nil},
-		{"own", ctx.session.(*localSession).caller != 0}, {"dispatched", ctx.session.(*localSession).fromDispatched},
+		{"own", ctx.session.(*localSession).caller != 0 && !ctx.session.(*localSession).fromDispatched()}, {"dispatched", ctx.session.(*localSession).fromDispatched()},
 	} {
 		if has.it {
 			line += " " + has.name

@@ -6,14 +6,18 @@ import (
 	"crypto/rand"
 	"errors"
 	"log/slog"
+	"net/url"
 	"reflect"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"weak"
 
+	lvtcontext "github.com/livetemplate/livetemplate/internal/context"
 	"github.com/livetemplate/livetemplate/internal/session"
 	"github.com/livetemplate/livetemplate/pubsub"
 )
@@ -30,6 +34,10 @@ import (
 // the data of the user. Core stores only the fields that the method changed. It also stops
 // each Async and Stream that this page started before.
 //
+// What still runs for the session, as a slow action of a tab, sends nothing to it from then
+// on: without a user ID, its Publish to SelfTopic is dropped, TriggerAction of its Session returns an error, and
+// its Async and Stream stop with its tab. A flash from before the sign-out goes away too.
+//
 // EndSession does not remove a login cookie of the app. Do this in the same action, before or
 // after it. If an Authenticator gives all devices of a user one session group, as
 // CookieAuthenticator does, the session ends on all of them.
@@ -42,7 +50,90 @@ func (c *Context) EndSession() error {
 	if c.shared == nil {
 		return nil // a unit test without a handler
 	}
-	return c.shared.end.run(c.Context, c.groupID)
+	err := c.shared.end.run(c.Context, c.groupID)
+	if err == nil && c.shared.end.where == endsInAction {
+		c.beginLife(c.shared.end.h)
+	}
+	return err
+}
+
+// sessionLife is the time between two ends of a session by an action. What started in a life
+// that is over sends nothing to the session: the browser can belong to the next person.
+type sessionLife struct {
+	over atomic.Bool
+	_    *byte // a weak pointer to a tiny object without a pointer can stay set
+}
+
+// life gives the life that the session is in now. Nothing keeps it but the pages and the
+// Sessions of that time.
+func (h *liveHandler) life(groupID string) *sessionLife {
+	for {
+		if v, ok := h.lives.Load(groupID); ok {
+			if life := v.(weak.Pointer[sessionLife]).Value(); life != nil {
+				return life
+			}
+			h.lives.CompareAndDelete(groupID, v)
+			continue
+		}
+		life := new(sessionLife)
+		pointer := weak.Make(life)
+		if _, loaded := h.lives.LoadOrStore(groupID, pointer); !loaded {
+			runtime.AddCleanup(life, func(groupID string) { h.lives.CompareAndDelete(groupID, pointer) }, groupID)
+			return life
+		}
+	}
+}
+
+func (h *liveHandler) endLife(groupID string) {
+	if v, ok := h.lives.LoadAndDelete(groupID); ok {
+		if life := v.(weak.Pointer[sessionLife]).Value(); life != nil {
+			life.over.Store(true)
+		}
+	}
+}
+
+func isOver(life *atomic.Pointer[sessionLife]) bool {
+	l := life.Load()
+	return l != nil && l.over.Load()
+}
+
+// beginLife lets the page of the action that called EndSession go on. A Session that somebody
+// got before stays in the old life.
+func (c *Context) beginLife(h *liveHandler) {
+	life := h.life(c.groupID)
+	if s, ok := c.session.(*localSession); ok {
+		s.life.Store(life)
+	}
+	if page, ok := c.flashSetter.(*connState); ok {
+		page.life.Store(life)
+		page.dropFlash(page.carried)
+	}
+}
+
+// dropFlash removes the flash that the request brought from before the sign-out.
+func (c *connState) dropFlash(carried url.Values) {
+	c.messagesMu.Lock()
+	defer c.messagesMu.Unlock()
+	for key, values := range carried {
+		if len(values) > 0 && c.messages[lvtcontext.FlashPrefix+key] == values[0] {
+			delete(c.messages, lvtcontext.FlashPrefix+key)
+			delete(c.flashExpiry, flashKey(key))
+		}
+	}
+}
+
+// dropLate removes the publishes of a method to its own session, if the session ended while
+// it ran. Its Async and Stream need no rule, because its tab closes.
+func (c *connState) dropLate(ctx *Context) {
+	if !isOver(&c.life) {
+		return
+	}
+	// With a user ID, the own topic is the one of the user. The next person does not have it,
+	// and the other devices of the user still wait for the news.
+	if ctx.userID == "" {
+		own := ctx.SelfTopic()
+		ctx.topicPubs = slices.DeleteFunc(ctx.topicPubs, func(p topicPublish) bool { return p.Topic == own })
+	}
 }
 
 // endPlace says which code of the app has a Context.
@@ -101,10 +192,15 @@ func (e *sessionEnd) run(ctx context.Context, groupID string) error {
 	defer cancel()
 	var ended []*liveHandler // one for each store
 	var marks []int64
+	lives := []*liveHandler{e.h} // the handlers whose late work is of this session
 	for _, h := range e.h.process.all() {
+		if h != e.h && sameStore(h, e.h) {
+			lives = append(lives, h)
+		}
 		if h == e.h || !h.sharesLogin(e.h, groupID) {
 			continue
 		}
+		lives = append(lives, h)
 		if slices.ContainsFunc(ended, func(other *liveHandler) bool { return sameStore(h, other) }) {
 			h.forgetSession(groupID)
 			continue
@@ -120,6 +216,11 @@ func (e *sessionEnd) run(ctx context.Context, groupID string) error {
 		return endError{err}
 	}
 	e.mark, e.marks, e.taken = mark, append(marks, mark), false
+	if e.where == endsInAction { // in Mount, no tab closes, so each goes on
+		for _, h := range lives {
+			h.endLife(groupID)
+		}
+	}
 	return nil
 }
 
@@ -258,6 +359,7 @@ func (p *process) closeEnded(groupID string, marks []int64, by *liveHandler) {
 	_ = called("end of a session", func() error {
 		for _, h := range p.all() {
 			if h != by && len(h.registry.GetByGroup(groupID)) > 0 && (by != nil && h.sharesLogin(by, groupID) || h.hasMark(groupID, marks)) {
+				h.endLife(groupID)
 				h.forgetSession(groupID)
 				h.closeSession(groupID, nil)
 			}
