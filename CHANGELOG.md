@@ -18,7 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   ```
 
   - **Which apps need it:** each app with its own login cookie, or with the login in a stored field. With `CookieAuthenticator`, each signed-in user has a session of their own, so the next person does not see these fields. There, the call also removes the fields for the other devices of the user, which stay signed in.
-  - **A slow action that ends after it sends nothing to the session.** Without a user ID, its `Publish` to `SelfTopic` is dropped, `TriggerAction` returns an error, its `Async` and `Stream` stop with its tab, and a flash from before goes away.
+  - **A slow action that ends after it sends nothing to the session.** `TriggerAction` returns an error. Without a user ID, a `Publish` to `SelfTopic` is dropped. `Async` and `Stream` stop with their tab. A flash from before goes away.
   - **What it does:** it removes the stored fields of all paths. After the answer, the other open tabs of the session load again and start fresh. Text that the user typed there, but did not send, is gone. Your login cookie stays, so remove it as before.
   - **If your action calls `store.Delete`, put `ctx.EndSession()` in its place.** `Delete` still works as before, but an open tab stores its fields again at its next action.
   - **Update the client too.** An older client connects again after up to 20 seconds, or at the next click. Then a field with the cursor can keep its text.
