@@ -34,12 +34,11 @@ var ErrSessionDisconnected = errors.New("livetemplate: session disconnected")
 // and authenticated flows both work, because every connection has a
 // groupID assigned at mount time regardless of auth state.
 type localSession struct {
-	handler        *liveHandler
-	groupID        string
-	fromDispatched bool // set by newLocalSessionFromDispatched; enables #337 observability log
+	handler *liveHandler
+	groupID string
 
 	// A session can live longer than its connection, so it holds no pointer to it.
-	caller  uint64        // Serial of the connection whose action has this session, or 0
+	caller  uint64        // Serial of the connection whose action has this session, ofPush, or 0
 	answers atomic.Uint64 // the number of that action while it runs, then 0
 
 	life atomic.Pointer[sessionLife] // of the session when somebody got this Session
@@ -70,8 +69,15 @@ func (s *localSession) of(page *connState) *localSession {
 	return s
 }
 
+// ofPush is the caller of the Session of a dispatched action. No connection has this Serial.
+// One field says both, so that the Session, which each action has, stays small.
+const ofPush = ^uint64(0)
+
+// fromDispatched is for the log of #337.
+func (s *localSession) fromDispatched() bool { return s.caller == ofPush }
+
 func newLocalSessionFromDispatched(handler *liveHandler, groupID string) *localSession {
-	return &localSession{handler: handler, groupID: groupID, fromDispatched: true}
+	return &localSession{handler: handler, groupID: groupID, caller: ofPush}
 }
 
 // TriggerAction dispatches a server-initiated action to every connection
@@ -156,7 +162,7 @@ func (s *localSession) TriggerAction(action string, data map[string]interface{})
 		return errSessionOver
 	}
 
-	if s.fromDispatched {
+	if s.fromDispatched() {
 		// #337: log before EnqueueDispatch so recursion shows up even if the WS drops mid-loop.
 		slog.Debug("Session.TriggerAction called from within a dispatched action",
 			slog.String("component", "local_session"),
