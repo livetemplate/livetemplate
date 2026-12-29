@@ -561,7 +561,7 @@ func (filterController) Filter(s filterState, _ *Context) (filterState, error) {
 }
 
 // TestAsyncInMountFails: after a Mount with an error, the data still come for which an earlier
-// Mount asked. A refused topic ends the work and "Loading".
+// Mount asked. A refused topic loads the page again.
 func TestAsyncInMountFails(t *testing.T) {
 	for name, fails := range map[string]error{"error": errors.New("no database"), "refusal": &TopicForbiddenError{Topic: "room/1"}} {
 		for _, cause := range []string{"link", "Remount", "tab sync"} {
@@ -588,26 +588,26 @@ func TestAsyncInMountFails(t *testing.T) {
 				default:
 					other.send(t, "share", map[string]any{"value": "x"})
 				}
-				if name == "refusal" || cause == "link" {
-					tb.until(t, map[string]string{"error": "no database", "refusal": "forbidden"}[name])
+				if name == "refusal" {
+					tb.wantClosed(t, "the page")
+					close(gate)
+					return
+				}
+				if cause == "link" {
+					tb.until(t, "no database")
 				} else {
 					eventually(t, "the second Mount of the tab did not run", func() bool { _, _, mounts := c.count(); return mounts >= 3 })
 				}
-				if name == "error" {
-					broken.Store(false) // a short fault
-					close(gate)
-					// A tab sync keeps the new field, so the work is too old, and Mount runs again.
-					all := tb.until(t, "report ")
-					if isFirst := strings.Contains(all, "report 2"); isFirst == (cause == "tab sync") {
-						t.Errorf("the data of the first Mount: %v, in %s", isFirst, all)
-					}
-				} else {
-					close(gate)
-					tb.expectNothing(t, "after the refusal")
+				broken.Store(false) // a short fault
+				close(gate)
+				// A tab sync keeps the new field, so the work is too old, and Mount runs again.
+				all := tb.until(t, "report ")
+				if isFirst := strings.Contains(all, "report 2"); isFirst == (cause == "tab sync") {
+					t.Errorf("the data of the first Mount: %v, in %s", isFirst, all)
 				}
 				tb.send(t, actionFull, nil)
 				text := tb.until(t, `"action":"`+actionFull)
-				if strings.Contains(text, "pending") || strings.Contains(text, "report") != (name == "error") {
+				if strings.Contains(text, "pending") || !strings.Contains(text, "report") {
 					t.Errorf("the page is %s", text)
 				}
 			})

@@ -162,6 +162,7 @@ func (s *socket) open(w http.ResponseWriter) bool {
 	// and all of this connection's streams end with its event loop.
 	lifecycleCtx.shared.ended.Store(true)
 	s.live.startMountWork()
+	s.page.mount.first = true // see settle
 	for _, work := range ofConnect {
 		spawnAsyncWork(s.connSt.asyncContext(), s.connection, work, 0)
 	}
@@ -634,7 +635,7 @@ func (s *socket) ping(data []byte) bool {
 		warnOfWire(msg.Data["wire"])
 	}
 	hidden, _ := msg.Data["hidden"].(bool)
-	if s.hidden.Swap(hidden) && !hidden { // the page shows now, so it must not wait any more
+	if s.hidden.Swap(hidden) != hidden { // the pause changes, so due decides again
 		s.connection.EnqueueDispatchMerged(&session.DispatchRequest{Action: actionChanged})
 	}
 	if msg.N != 0 { // a request of this action ended without an answer of core

@@ -105,6 +105,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`livetemplate.Reads` and `livetemplate.Changed` keep open pages current.** A store calls `Reads` before a query and `Changed` after a commit. Each page that read this data then runs `Mount` again and gets the difference. An action that writes gets the new data in its answer. `docs/references/controller-pattern.md` has a new part, "Run Mount again when data changes".
   - An app without these calls works as before.
   - With `WithPubSubBroadcaster`, a change also reaches the other servers. The message has no value of a row, only its hash.
+  - `Changed` does not wait for the other servers. While Redis is away, the server tries again, and `Shutdown` sends what waits.
+  - If `Mount` or its work fails after a change, core tries again. It does the same if the first work of a page fails.
   - A tab that the user does not see refreshes at most each 30 s. For this, the client says in each ping that the page is hidden. It needs the client of this release.
   - The action name `__changed__` and the topic `lvt:changed` are reserved.
 - **`Async` works in `Mount` and in `OnConnect`.** The browser shows the page at once, and the slow data comes as an update. Before, core ignored the call and wrote a warning. `Mount` runs for the page load and for the connection, but the work runs one time. A robot, `curl` and a browser without JavaScript get the page with the result. It works after a link, a `Remount` and a tab sync too, and the last `Mount` decides. The work has the values of the request. A result shows only if the state is still the one from which the work started. Else core drops it, and runs `Mount` one more time with the work inside. `docs/references/api-reference.md` has a new part, "Async in Mount".
@@ -209,6 +211,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **`ErrNotFound` and a refused topic from `Mount` load an open page again.** Before, a link showed an error, and a `Remount` or a tab sync kept the old page without a word. Now the browser loads the address again and shows the 404 or the 403. This is so after a link, a `Remount`, a tab sync, a `Changed`, and for the work of these.
+  - The `Mount` of a new connection and its work never load the page again, also after a break. The new page could get the same error, without end.
+  - If your `Mount` returns one of these for a different reason, return an error of your own.
 - **A person without the right to a topic gets the status 403 with the text "Forbidden".** This is so if `Mount` returns the error of `ctx.Subscribe` over HTTP. Before, it was the status 500 with "Failed to initialize application state". The log has a warning with the topic, and the metrics count no error. On a WebSocket, the page stays open as before. If the ACL function returns an error, the status stays 500, because a fault of the database is no refusal.
   - If your `Mount` has `if !ctx.IsInitialMount()` around `Subscribe`, remove this guard. The page load then skips the check, so its HTML can show data to a person without the right. The older docs named this guard.
   - If the page must also open without the topic, compare the error with `ErrTopicForbidden` in `Mount`, as before. `docs/references/controller-pattern.md` has the code.

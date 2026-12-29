@@ -259,10 +259,18 @@ func (s *socket) takeEnded() {
 	}
 	t := &turn{cause: causePush, ctx: context.Background(), msg: message{Action: actionLeft}, noMethod: true}
 	if _, all := s.fitting(form, false); !all {
+		if s.connection.ClosedByApp.Load() {
+			return
+		}
 		t.cause, t.msg, t.noMethod = causeRemount, message{Action: actionRemount, Data: s.connSt.mountData}, false
+		t.ctx = s.r.Context() // see fromServer
 	}
 	t.tr = newTrace(s.h.config.Template, "websocket", "Push")
-	res := s.live.run(t)
+	defer s.h.closeTabs(t, s.groupID, s.connection)
+	res := s.live.settle(t)
+	if s.connection.ClosedByApp.Load() {
+		return
+	}
 	s.takeLeft()
 	res.silent = false
 	s.live.show(t, &res)

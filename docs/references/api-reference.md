@@ -551,9 +551,11 @@ work gets the `context.Context` of the request.
   `.lvt.Pending` stays false.
 - If `Mount` leaves the state as it was, the work goes on, and its result shows. The newest work
   starts after it. So the page also gets results if such `Remount`s come faster than the work ends.
-- If `Mount` returns an error of your own, its older work goes on, and its result shows. A refused
-  topic ends the work. So does a sign-out with `ctx.EndSession()`, and a `Mount` that does not call
-  `Async`. So if a user loses a right, do one of these three in `Mount`.
+- If `Mount` returns an error of your own, its older work goes on, and its result shows. A
+  sign-out with `ctx.EndSession()` ends the work, and so does a `Mount` that does not call `Async`.
+- `ErrNotFound` and a refused topic
+  [load the page again](controller-pattern.md#run-mount-again-when-data-changes). So if a user loses
+  a right, return one of them, sign out, or do not call `Async`.
 
 **A result shows only if the state is the one from which the work started.** While the work runs,
 an action, a push or an upload makes it too old. So does a result of a different `Async`, an event
@@ -926,7 +928,7 @@ Package `pubsub` provides cross-instance messaging for horizontally scaled deplo
 | `ErrInvalidRedirectCode` | Redirect status code is not 3xx |
 | `ErrInvalidRedirectURL` | Redirect URL is not a valid relative path |
 | `ErrMethodNotFound` | `DispatchWithState` found no controller method for the action name |
-| `ErrNotFound` | When `Mount` on a page load returns it, wrapped or not, the page answers 404 instead of 500. Elsewhere it is an ordinary error. Wrap this value: your own `ErrNotFound` does not match it |
+| `ErrNotFound` | When `Mount` on a page load returns it, wrapped or not, the page answers 404 instead of 500. From a later `Mount` of an open page, or from the `apply` of its work, the browser loads the page again. This is not so for the `Mount` of a new connection. Elsewhere it is an ordinary error. Wrap this value: your own `ErrNotFound` does not match it |
 
 ### FieldError
 

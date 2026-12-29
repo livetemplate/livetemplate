@@ -241,6 +241,7 @@ type liveHandler struct {
 	needsStreaming  bool     // true if any field needs the streaming multipart path: Proxied or Volume-with-Dir (static, computed at Handle)
 	httpPages       sync.Map // groupID → *httpPage (what the browser shows, for the answer to a POST)
 	leftForms       sync.Map // id of a page → *leftForm
+	outbox          outbox   // the changes for the other servers
 	pendingMessages sync.Map // browserKey → *pendingMessages (messages an HTTP response showed, for the WebSocket connect that follows)
 
 	// ephemeralSweepTTL is the idle TTL for the pages of HTTP sessions in
@@ -2799,6 +2800,7 @@ func (h *liveHandler) startShutdown() {
 		noAnswer := time.AfterFunc(closeAnswerWait, h.closeSockets)
 		defer noAnswer.Stop()
 		h.shutdownWg.Wait()
+		h.outbox.wait()
 		close(h.shutdownDone)
 	}()
 }
