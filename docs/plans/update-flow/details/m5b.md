@@ -726,6 +726,7 @@ Not built: decisions 17 and 19, so no criterion of this phase is met.
 - A writer goroutine for each message made a click 8% slower on 1 processor (trial of 2026-12-27).
 - Shared workers write without that loss. In the trial they saved only 1.5 KB more without streams.
 - With the handler on shared workers too, a page reached 21 KB. But with all processors busy, a light page got fewer pushes, and the cause is not proven.
+  - A small program on 2026-12-29: the publishing goroutine spends most of its time in `Publish`, in help for the garbage collector. With the collector off, both versions gave the same number of pushes.
 
 - [ ] `/simplify` on the diff.
 - [ ] The audit first measures decisions 17 and 18 with the handler that stays, and writes the numbers here.
