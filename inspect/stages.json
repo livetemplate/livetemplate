@@ -46,9 +46,9 @@
   "Name": "Click",
   "Side": "browser",
   "Work": "Finds the action that the user wants.",
-  "Promise": "One event sends one action or none.",
+  "Promise": "One act of the user sends one action or none. Change() of a field comes beside it.",
   "Code": [
-   {"File": "dom/event-delegation.ts", "Func": "setupEventDelegation"}
+   {"File": "events/attach.ts", "Func": "attachEvents"}
   ],
   "Lists": [
    {
@@ -56,27 +56,29 @@
     "Title": "Which action does the element name?",
     "Mode": "first",
     "Rules": [
-     {"ID": "e1", "When": "The element has an lvt-on attribute for this event (focus and hover do not work)", "Then": "use its value", "Code": {"File": "dom/event-delegation.ts", "Func": "setupEventDelegation"}},
-     {"ID": "e2", "When": "The user clicks a button with a name, outside a form (not a reset button, and no commandfor)", "Then": "use the name of the button", "Code": {"File": "dom/event-delegation.ts", "Func": "setupEventDelegation"}},
-     {"ID": "e3", "When": "It is a form with lvt-form:no-intercept, and the user submits it", "Then": "let the browser send the form", "Code": {"File": "dom/event-delegation.ts", "Func": "setupEventDelegation"}},
-     {"ID": "e4", "When": "It is another form, and the user submits it", "Then": "use lvt-form:action, the name of the button, the name of the form, or \"submit\"", "Code": {"File": "dom/event-delegation.ts", "Func": "setupEventDelegation"}},
-     {"ID": "e5", "When": "None of these", "Then": "ask the parent element", "Code": {"File": "dom/event-delegation.ts", "Func": "setupEventDelegation"}}
+     {"ID": "e1", "When": "A click that Enter in a field made", "Then": "give no action. The submit follows", "Code": {"File": "events/find.ts", "Func": "findForClick"}},
+     {"ID": "e2", "When": "The element has lvt-on: for this event, its key fits, and its form does not send the same action with this act", "Then": "use its value. For a key without lvt-key, also ask on, and this is not the action of the act", "Code": {"File": "events/find.ts", "Func": "find"}},
+     {"ID": "e3", "When": "A click on a button with a name, outside a form", "Then": "use the name of the button", "Code": {"File": "events/find.ts", "Func": "findForClick"}},
+     {"ID": "e4", "When": "A submit", "Then": "use the name of the button, of the form, or \"submit\"", "Code": {"File": "events/find.ts", "Func": "submitAction"}},
+     {"ID": "e5", "When": "A click on a submit button of a form", "Then": "give no action. The submit follows", "Code": {"File": "events/find.ts", "Func": "findForClick"}},
+     {"ID": "e6", "When": "A click on a label whose field gets a click next (a disabled field gets none)", "Then": "send its action at once. The click on the field runs only what did not run yet", "Code": {"File": "events/find.ts", "Func": "clicksField"}},
+     {"ID": "e7", "When": "A click on a select that sends its change", "Then": "give no action. The change follows", "Code": {"File": "events/find.ts", "Func": "waitsForMore"}},
+     {"ID": "e8", "When": "None of these", "Then": "ask the parent element. After the root: Change() for a named field, or the elements that listen to the window", "Code": {"File": "events/find.ts", "Func": "find"}}
     ]
    },
    {
     "ID": "g",
-    "Title": "Can the action go now?",
+    "Title": "What occurs with the act?",
     "Mode": "first",
     "Rules": [
-     {"ID": "g1", "When": "The form has no connection yet", "Then": "let the browser send the form", "Code": {"File": "dom/event-delegation.ts", "Func": "setupEventDelegation"}},
-     {"ID": "g2", "When": "The element is outside the live part", "Then": "send nothing", "Code": {"File": "dom/event-delegation.ts", "Func": "setupEventDelegation"}},
-     {"ID": "g3", "When": "No element names an action", "Then": "send nothing", "Code": {"File": "dom/event-delegation.ts", "Func": "setupEventDelegation"}},
-     {"ID": "g4", "When": "The user drags something inside the same element", "Then": "send nothing", "Code": {"File": "dom/event-delegation.ts", "Func": "setupEventDelegation"}},
-     {"ID": "g5", "When": "It is a drag event, and its lvt-on attribute is empty", "Then": "send nothing", "Code": {"File": "dom/event-delegation.ts", "Func": "setupEventDelegation"}},
-     {"ID": "g6", "When": "The key is not the key in lvt-key", "Then": "skip this element", "Code": {"File": "dom/event-delegation.ts", "Func": "setupEventDelegation"}},
-     {"ID": "g7", "When": "The element sent this action a short time ago (throttle)", "Then": "drop the event", "Code": {"File": "utils/rate-limit.ts", "Func": "throttle"}},
-     {"ID": "g8", "When": "The element waits for a pause (debounce), and has no throttle", "Then": "send the last event after the pause", "Code": {"File": "utils/rate-limit.ts", "Func": "debounce"}},
-     {"ID": "g9", "When": "None of these", "Then": "send the action", "Code": {"File": "dom/event-delegation.ts", "Func": "setupEventDelegation"}}
+     {"ID": "g1", "When": "The page cancelled the event, or this act already has its action", "Then": "do nothing", "Code": {"File": "events/attach.ts", "Func": "take"}},
+     {"ID": "g2", "When": "A drag inside its own element, or an empty drag value", "Then": "do nothing", "Code": {"File": "events/attach.ts", "Func": "take"}},
+     {"ID": "g3", "When": "The user composes a character, or holds Enter or the key of a form", "Then": "do nothing", "Code": {"File": "events/attach.ts", "Func": "take"}},
+     {"ID": "g4", "When": "The fieldset of the form is locked, the same locked button waits, or the throttle drops a click or a submit", "Then": "do nothing", "Code": {"File": "events/attach.ts", "Func": "take"}},
+     {"ID": "g5", "When": "data-confirm, and the user says No", "Then": "do nothing", "Code": {"File": "events/attach.ts", "Func": "take"}},
+     {"ID": "g6", "When": "No action, or a form that the browser sends", "Then": "let the browser act", "Code": {"File": "events/attach.ts", "Func": "leave"}},
+     {"ID": "g7", "When": "A debounce, or a throttle whose time is not over", "Then": "send later, with the data of then", "Code": {"File": "events/attach.ts", "Func": "limit"}},
+     {"ID": "g8", "When": "None of these", "Then": "send now, after the saves that wait", "Code": {"File": "events/attach.ts", "Func": "limit"}}
     ]
    }
   ]
@@ -97,7 +99,7 @@
     "Title": "How does the message go to the server?",
     "Mode": "first",
     "Rules": [
-     {"ID": "s0", "When": "The user chose a file in the form, in an input with no lvt-upload", "Then": "send an HTTP request", "Code": {"File": "dom/event-delegation.ts", "Func": "setupEventDelegation"}},
+     {"ID": "s0", "When": "The user chose a file in the form, in an input with no lvt-upload", "Then": "send an HTTP request", "Code": {"File": "livetemplate-client.ts", "Func": "sendAct"}},
      {"ID": "s1", "When": "The client connects to this page for the first time", "Then": "keep the message and send it later", "Code": {"File": "livetemplate-client.ts", "Func": "send"}},
      {"ID": "s2", "When": "The client uses only HTTP", "Then": "send an HTTP request", "Code": {"File": "livetemplate-client.ts", "Func": "send"}},
      {"ID": "s3", "When": "The WebSocket is open", "Then": "send the message through the WebSocket", "Code": {"File": "livetemplate-client.ts", "Func": "send"}},

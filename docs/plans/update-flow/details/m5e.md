@@ -13,7 +13,7 @@ Marks: (ran) is a test on the newest local branches or in Chrome. (ran before) i
 
 ## State
 
-Done on 2026-12-26: the audit of the client with 61 small tests. Then a second agent tried to refute this plan with 15 tests, with Chrome and with core. Its results changed the decisions 4 to 14, 17, 21 and 22, and the contract. The owner answered the eight questions on 2026-12-26, each as recommended. The code of `events/` is written on the client branch `m5e-events-new` and is not connected yet. The plan has the approved changes of 2026-12-28. Next: connect it in the client after M4b.
+Done on 2026-12-26: the audit of the client with 61 small tests. Then a second agent tried to refute this plan with 15 tests, with Chrome and with core. Its results changed the decisions 4 to 14, 17, 21 and 22, and the contract. The owner answered the eight questions on 2026-12-26, each as recommended. The plan has the approved changes of 2026-12-28. Done on 2026-12-29: the client uses `events/`, and the old listeners, the auto-wirer and `rate-limit.ts` are gone. Phase B is done, without the button without JavaScript. Next: the open criteria of Phase C.
 
 | Phase | What | Repos | Tool lines | Waits for | Status |
 |---|---|---|---|---|---|
@@ -262,10 +262,10 @@ Each phase starts with its audit, and changes this plan before the code. At its 
 ### Phase B: values in core
 
 - [ ] `/simplify` on the diff.
-- [ ] `TestFormValues` (new) sends each field of the [table of values](#contract) as JSON, as a plain form and as a multipart form. `Bind` gives the same Go value for all three, for each Go type in the table, ticked and not ticked.
-- [ ] `TestRequiredCheckbox` (new): `ValidateForm` and `BindAndValidate` refuse `false` for a required checkbox, on both transports.
+- [x] `TestFormValues` (new) sends each field of the [table of values](#contract) as JSON, as a plain form and as a multipart form. `Bind` gives the same Go value for all three, for each Go type in the table, ticked and not ticked.
+- [x] `TestRequiredCheckbox` (new): `ValidateForm` and `BindAndValidate` refuse `false` for a required checkbox, on both transports.
 - [ ] `TestButtonWithValueWithoutScript` (new), after M5b Phase E: `<button name="delete" value="5">` calls `Delete` with `value` 5. A field named like a method calls nothing.
-- [ ] `TestFuzzUpdateParity` passes. Of the old tests of `Bind`, only those for `false` in a string change.
+- [ ] `TestFuzzUpdateParity` passes (ran, passes). Of the old tests of `Bind`, only those for `false` in a string change.
 
 ### Phase C: audit (2026-12-29, read in the client)
 
@@ -287,6 +287,19 @@ What goes, and where its duties go:
 | `utils/rate-limit.ts`, `parseValue`, `rateLimitedHandlers`, `delegatedEvents` | decisions 3, 12, 15 | nothing |
 
 `state/html-scanner.ts` stays, because Render uses it.
+
+Found while connecting, each with a test in the client:
+
+- A date or a number that is typed only in part is an edit, and `Change()` does not save it, as in M4b
+- A failed request of an automatic save also counts if a new socket is open by then. Each new save can be repeated one time
+- A replaced `client.send` can return anything. The return value does not give the act back to the browser
+- The client forgets the texts of other records once, at the start of each update, and not at each wrap
+- jsdom keeps `selectedOptions` after `form.reset()`, so the reader filters `options`
+
+Open:
+
+- `decided` has no user. The old client sent no rule of a click to the server either
+- A lost save that does not go again leaves its text in the field, without a note (M5d)
 
 The four duties of the client:
 

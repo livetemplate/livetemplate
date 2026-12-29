@@ -267,6 +267,11 @@ func (s *FormSchema) Validate(data map[string]interface{}) error {
 
 	for _, rule := range s.Rules {
 		val, exists := data[rule.Field]
+		// The client sends false or an empty list for a checkbox that is not ticked.
+		// A form without JavaScript leaves the field out.
+		if list, isList := val.([]interface{}); val == false || isList && len(list) == 0 {
+			exists = false
+		}
 		strVal := ""
 		if exists {
 			strVal = fmt.Sprintf("%v", val)

@@ -106,7 +106,7 @@ func TestAnswerWithRulesOfTheClick(t *testing.T) {
 	update.Stages["click"] = Stage{Data: Part[json.RawMessage]{Source: SourceCore, Value: &click}}
 	update.Stages["up"] = Stage{Data: Part[json.RawMessage]{Source: SourceCore, Value: &click}}
 	rules := func(e string) string {
-		return `"rules":{"e":[{"rule":"e4","at":"` + e + `","applied":true,"because":"The form has the name add."}],"g":[{"rule":"g9","at":"Page","applied":true}],"s":[{"rule":"s3","at":"Page","applied":true}],`
+		return `"rules":{"e":[{"rule":"e4","at":"` + e + `","applied":true,"because":"The form has the name add."}],"g":[{"rule":"g8","at":"Page","applied":true}],"s":[{"rule":"s3","at":"Page","applied":true}],`
 	}
 
 	rec, id, done := started(t, update)

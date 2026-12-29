@@ -293,6 +293,24 @@ func TestRequiredCheckbox(t *testing.T) {
 	if err := newActionData(ticked).BindAndValidate(&form{}, validator.New()); err != nil {
 		t.Error(err)
 	}
+
+	schema := ExtractFormSchema([]string{`<form><input id="ok" type="checkbox" name="ok" required>` +
+		`<input type="checkbox" name="task" value="61977923" required></form>`})
+	validate := func(data map[string]any) error {
+		return NewContext(context.Background(), "save", data).WithFormSchema(schema).ValidateForm()
+	}
+	// The client sends false or an empty list. A form without JavaScript sends nothing.
+	for _, data := range []map[string]any{{"ok": false, "task": false}, {"ok": false, "task": []any{}}, {}} {
+		var errs MultiError
+		if err := validate(data); !errors.As(err, &errs) || len(errs) != 2 {
+			t.Errorf("%v: %v", data, err)
+		}
+	}
+	for _, data := range []map[string]any{{"ok": true, "task": "61977923"}, {"ok": "on", "task": []any{"61977923"}}} {
+		if err := validate(data); err != nil {
+			t.Errorf("%v: %v", data, err)
+		}
+	}
 }
 
 func TestFormRulesReadText(t *testing.T) {

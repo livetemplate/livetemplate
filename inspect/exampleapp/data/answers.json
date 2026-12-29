@@ -678,13 +678,13 @@
      "e": {
       "Source": "example",
       "Value": [
-       {"Rule": "e4", "At": "form", "Applied": true, "Because": "The form has the name add.", "Code": {"File": "dom/event-delegation.ts", "Func": "setupEventDelegation"}}
+       {"Rule": "e4", "At": "form", "Applied": true, "Because": "The form has the name add.", "Code": {"File": "events/find.ts", "Func": "submitAction"}}
       ]
      },
      "g": {
       "Source": "example",
       "Value": [
-       {"Rule": "g9", "At": "Page", "Applied": true, "Because": "", "Code": {"File": "dom/event-delegation.ts", "Func": "setupEventDelegation"}}
+       {"Rule": "g8", "At": "Page", "Applied": true, "Because": "", "Code": {"File": "events/attach.ts", "Func": "limit"}}
       ]
      }
     }
@@ -1384,13 +1384,13 @@
      "e": {
       "Source": "example",
       "Value": [
-       {"Rule": "e1", "At": "li", "Applied": true, "Because": "lvt-on:click=\"toggle\"", "Code": {"File": "dom/event-delegation.ts", "Func": "setupEventDelegation"}}
+       {"Rule": "e2", "At": "li", "Applied": true, "Because": "lvt-on:click=\"toggle\"", "Code": {"File": "events/find.ts", "Func": "find"}}
       ]
      },
      "g": {
       "Source": "example",
       "Value": [
-       {"Rule": "g9", "At": "Page", "Applied": true, "Because": "", "Code": {"File": "dom/event-delegation.ts", "Func": "setupEventDelegation"}}
+       {"Rule": "g8", "At": "Page", "Applied": true, "Because": "", "Code": {"File": "events/attach.ts", "Func": "limit"}}
       ]
      }
     }
@@ -2108,13 +2108,13 @@
      "e": {
       "Source": "example",
       "Value": [
-       {"Rule": "e2", "At": "button", "Applied": true, "Because": "The button has the name tidy.", "Code": {"File": "dom/event-delegation.ts", "Func": "setupEventDelegation"}}
+       {"Rule": "e3", "At": "button", "Applied": true, "Because": "The button has the name tidy.", "Code": {"File": "events/find.ts", "Func": "findForClick"}}
       ]
      },
      "g": {
       "Source": "example",
       "Value": [
-       {"Rule": "g9", "At": "Page", "Applied": true, "Because": "", "Code": {"File": "dom/event-delegation.ts", "Func": "setupEventDelegation"}}
+       {"Rule": "g8", "At": "Page", "Applied": true, "Because": "", "Code": {"File": "events/attach.ts", "Func": "limit"}}
       ]
      }
     }
@@ -2794,13 +2794,13 @@
      "e": {
       "Source": "example",
       "Value": [
-       {"Rule": "e2", "At": "button", "Applied": true, "Because": "The button has the name clear.", "Code": {"File": "dom/event-delegation.ts", "Func": "setupEventDelegation"}}
+       {"Rule": "e3", "At": "button", "Applied": true, "Because": "The button has the name clear.", "Code": {"File": "events/find.ts", "Func": "findForClick"}}
       ]
      },
      "g": {
       "Source": "example",
       "Value": [
-       {"Rule": "g9", "At": "Page", "Applied": true, "Because": "", "Code": {"File": "dom/event-delegation.ts", "Func": "setupEventDelegation"}}
+       {"Rule": "g8", "At": "Page", "Applied": true, "Because": "", "Code": {"File": "events/attach.ts", "Func": "limit"}}
       ]
      }
     }
