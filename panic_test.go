@@ -406,6 +406,10 @@ func TestPanicOfOneMessage(t *testing.T) {
 	if err := h.Publish("all", "spoil", nil); err != nil {
 		t.Fatal(err)
 	}
+	// The page can get a message of the browser before the push that waits.
+	for end := time.Now().Add(5 * time.Second); strings.Count(logs.String(), "Recovered from a panic") < 2 && time.Now().Before(end); {
+		time.Sleep(time.Millisecond)
+	}
 	wantFullPage("WebSocket, after a push", ask(`{"action":"repair","n":5}`))
 
 	p := newPerson(t, srv.URL)

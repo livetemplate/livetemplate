@@ -305,8 +305,14 @@ func TestEndSession(t *testing.T) {
 					for _, path := range []string{"/", "/other"} {
 						wantPage(t, s.load(t, path), "note- theme- text-")
 					}
-					if how == "publish" && s.c.seen.Load() == 0 {
-						t.Error("the Publish did not reach the other tab")
+					if how == "publish" {
+						// A worker runs the other page, maybe after the answers above.
+						for end := time.Now().Add(5 * time.Second); s.c.seen.Load() == 0 && time.Now().Before(end); {
+							time.Sleep(time.Millisecond)
+						}
+						if s.c.seen.Load() == 0 {
+							t.Error("the Publish did not reach the other tab")
+						}
 					}
 					if over == "WebSocket" || over == "file beside a WebSocket" {
 						own.wantOpen(t, "the page of the action")

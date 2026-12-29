@@ -729,10 +729,13 @@ Speed against the code before Phase F, on a rented computer, runs in turns:
 - With `GOGC=100`, a push to 1,000 pages or 100 pages (8 processors) takes less time than in v0.39.12.
 - A light page beside 64 pages with slow methods gets no fewer pushes, in 3 runs each. The spread is large.
 
+Built too (2026-12-29): a plain `<title>` no longer goes through the HTML tokenizer, which made a buffer of 4 KB for each update. One push to 1,000 pages makes 853 allocations and 23.9 KB for each page, and 858 and 28.3 KB before. A click makes 806 and 22.6 KB, and 811 and 26.9 KB before. No buffer is used again.
+
+`TestEachMessageRuns` sends from many goroutines to pages with few workers. It fails with each of three faults that lose a wake-up.
+
 Open:
 
-- One push makes approximately 860 allocations and 28 KB of garbage for each page. Nothing was removed yet.
-- A fault that loses a wake-up of a page was not found by the tests.
+- The goal of 22 KB of garbage for each page is not met. Most of the rest is made by `text/template` and `html/template`: a call of an escaper goes through `reflect`.
 
 - [ ] `/simplify` on the diff.
 - [ ] The audit first measures decisions 17 and 18 with the handler that stays, and writes the numbers here.
