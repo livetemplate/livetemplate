@@ -1022,28 +1022,38 @@ func (p *testPage) wantGone(gone bool) {
 	}
 }
 
-// After a break, ErrNotFound also loads the page again. A refused topic leaves it, so that
-// the user keeps the typed text.
+// The Mount of a new connection and its work never load the page again: the new page could
+// get the same error, without end.
 func TestReadsGoneAtConnect(t *testing.T) {
 	t.Parallel()
+	var mounts atomic.Int32
 	app := &workApp{func(s tasksState, ctx *Context) (tasksState, error) {
-		if ctx.GetString("gone") != "" {
+		mounts.Add(1)
+		switch ctx.GetString("case") {
+		case "not found":
 			return s, ErrNotFound
+		case "work":
+			Async(ctx, func(context.Context) (int, error) { return 0, ErrNotFound },
+				func(s tasksState, _ int, err error) (tasksState, error) { return s, err })
 		}
-		return s, ctx.Subscribe(ctx.GetString("topic")) // it reads nothing, so nothing wakes it
+		return s, ctx.Subscribe(ctx.GetString("topic"))
 	}}
 	address, _ := serveTasks(t, app, AsState(&tasksState{}), tasksPage)
-	ws, _, err := websocket.DefaultDialer.Dial(address+"?gone=1&topic=all", nil)
+	ws, _, err := websocket.DefaultDialer.Dial(address+"?case=not+found&topic=all", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer func() { _ = ws.Close() }()
 	_ = ws.SetReadDeadline(time.Now().Add(5 * time.Second))
-	_, _, err = ws.ReadMessage()
-	if !websocket.IsCloseError(err, WSCloseSessionEnded) {
-		t.Errorf("the socket ends with %v, want code %d", err, WSCloseSessionEnded)
+	if _, _, err = ws.ReadMessage(); err == nil || websocket.IsCloseError(err, WSCloseSessionEnded) {
+		t.Errorf("the socket ends with %v, want a close without code %d", err, WSCloseSessionEnded)
 	}
 	openTestPage(t, address+"?topic=secret").wantGone(false)
+	before := mounts.Load()
+	openTestPage(t, address+"?case=work&topic=all").wantGone(false)
+	if got := mounts.Load() - before; got != 1 {
+		t.Errorf("Mount ran %d times, want 1", got)
+	}
 }
 
 // workApp reads only where mount does.

@@ -241,7 +241,7 @@ func (s *Store) AddTask(ctx context.Context, list, title string) error {
 | --- | --- |
 | Many changes come together | One refresh. The next one starts after three times the duration of the last `Mount`, and at least 100 ms later |
 | The user does not see the tab | At most one refresh each 30 s, and one when the tab shows. This needs a client of the same release |
-| `Mount` returns `ErrNotFound` or a refused topic | The browser loads the page again, see below |
+| `Mount` of an open page returns `ErrNotFound` or a refused topic | The browser loads the page again, see below |
 | `Mount` returns a different error | The page keeps its data. Core tries again, at most 30 s apart |
 | The work of `Mount` fails, also on the first load | If the page read a set, core runs `Mount` again, at most 30 s apart |
 | The work of `Mount` still runs | The page gets its result, and then the new work runs |
@@ -249,7 +249,7 @@ func (s *Store) AddTask(ctx context.Context, list, title string) error {
 
 **A page that the user must not see.** Return `ErrNotFound` or a refused topic from `Mount`. The `apply` of its work can return them too. Core then loads the open page again, so the browser shows the 404 or the 403.
 
-This is so after a `Changed`, a link, a `Remount` and a tab sync, also in an app without `Reads`. After a break, `ErrNotFound` also loads the page again. A refused topic leaves that page open, so the user keeps the typed text.
+This is so after a `Changed`, a link, a `Remount` and a tab sync, also in an app without `Reads`. The `Mount` of a new connection and its work never load the page again, also after a break. The new page could get the same error, without end.
 
 A check of `TopicACL` that fails with an error of its own is no refusal. An action over HTTP answers 403 for a refused topic, and 500 for `ErrNotFound`.
 

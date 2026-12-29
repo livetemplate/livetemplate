@@ -211,8 +211,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- **`ErrNotFound` and a refused topic from `Mount` load an open page again.** Before, a link showed an error, and a `Remount` or a tab sync kept the old page without a word. Now the browser loads the address again and shows the 404 or the 403. This is so after a link, a `Remount`, a tab sync, a `Changed`, and for the work of `Mount`.
-  - After a break, `ErrNotFound` also loads the page again. A refused topic then leaves the page open, as before.
+- **`ErrNotFound` and a refused topic from `Mount` load an open page again.** Before, a link showed an error, and a `Remount` or a tab sync kept the old page without a word. Now the browser loads the address again and shows the 404 or the 403. This is so after a link, a `Remount`, a tab sync, a `Changed`, and for the work of these.
+  - The `Mount` of a new connection and its work never load the page again, also after a break. The new page could get the same error, without end.
   - If your `Mount` returns one of these for a different reason, return an error of your own.
 - **A person without the right to a topic gets the status 403 with the text "Forbidden".** This is so if `Mount` returns the error of `ctx.Subscribe` over HTTP. Before, it was the status 500 with "Failed to initialize application state". The log has a warning with the topic, and the metrics count no error. On a WebSocket, the page stays open as before. If the ACL function returns an error, the status stays 500, because a fault of the database is no refusal.
   - If your `Mount` has `if !ctx.IsInitialMount()` around `Subscribe`, remove this guard. The page load then skips the check, so its HTML can show data to a person without the right. The older docs named this guard.

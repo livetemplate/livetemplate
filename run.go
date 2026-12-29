@@ -589,14 +589,20 @@ func (p *livePage) turn(t *turn) bool {
 }
 
 // settle runs a turn of a WebSocket, and then does what follows from its Mount, or from the
-// work of Mount: a new try after an error, or a new load of the page.
+// work of Mount: a new try after an error, or a new load of the page. The work of the Mount
+// of the connection never loads the page again, as that Mount does not: the new page could
+// get the same error, without end.
 func (p *livePage) settle(t *turn) outcome {
 	// The count of the work that runs or waits. The turn can end this work.
 	owed := max(p.page.mount.runs, p.page.mount.depth)
+	first := t.cause == causeAsync && p.page.mount.first
 	res := p.run(t)
 	ofWork := t.ofMount || t.full
+	gone := isGone(res.err)
 	switch {
-	case (ofWork || t.rules().mounts) && isGone(res.err):
+	case gone && ofWork && first:
+		p.reads.part = true
+	case gone && (ofWork || t.rules().mounts):
 		closeByServer(p.conn, WSCloseSessionEnded, pageGone)
 		res.silent = true
 	case ofWork && res.err != nil:

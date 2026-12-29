@@ -162,6 +162,7 @@ func (s *socket) open(w http.ResponseWriter) bool {
 	// and all of this connection's streams end with its event loop.
 	lifecycleCtx.shared.ended.Store(true)
 	s.live.startMountWork()
+	s.page.mount.first = true // see settle
 	for _, work := range ofConnect {
 		spawnAsyncWork(s.connSt.asyncContext(), s.connection, work, 0)
 	}
@@ -459,10 +460,6 @@ func (s *socket) mount() (*Context, bool) {
 		// (close unregisters the connection, which closes the WS).
 		var tfe *TopicForbiddenError
 		if !errors.As(err, &tfe) {
-			if isGone(err) { // the user must not see the page any more
-				closeByServer(s.connection, WSCloseSessionEnded, pageGone)
-				return nil, false
-			}
 			s.h.metrics.ErrorEncountered()
 			logFailed(slog.LevelError, "Mount failed", err)
 			return nil, false

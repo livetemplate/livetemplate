@@ -125,8 +125,8 @@ The plan `m5b-store.md` is on the branch `m5b-page`. Its code is there too. Phas
     - A signal keeps a running `Stream` of `Mount` with the same key. A link and a `Remount` still replace it. If this needs more than about 20 lines, it stays a known gap (decided for now, the owner can change it)
     - A write without the `ctx` of the page has no count. Then only the pause limits a loop (open)
 
-11a. Each `Mount` of a page with a socket that fails with `ErrNotFound` or a refused topic loads the page again (decided for now, the owner can change it). This is so for a signal, a link, a `Remount`, a tab sync and the work of `Mount`. An app returns these for data that the user must not see.
-    - After a break, a refused topic leaves the page open, as [M5h](m5h.md), decision 16, says. `ErrNotFound` loads it again
+11a. A later `Mount` of a page with a socket that fails with `ErrNotFound` or a refused topic loads the page again (decided for now, the owner can change it). This is so for a signal, a link, a `Remount`, a tab sync and their work. An app returns these for data that the user must not see.
+    - The `Mount` of a new connection and its work do not load it, also after a break. The new page could get the same error, without end. For a refused topic, see [M5h](m5h.md), decision 16
     - A check of `TopicACL` that fails with an error of its own is no refusal (ran)
     - An action over HTTP keeps the status of today: 403 for a refused topic, and 500 for `ErrNotFound` (ran for 403, read for 500)
     - After each other error, the page keeps its data. A refresh tries again with pauses of up to 30 s. Core never closes a page for such an error
@@ -244,6 +244,7 @@ Each phase starts with an Audit, which reads the code again and changes this pla
   - [x] `TestReadsAfterAFailedWorkBeforeReads`: a page keeps its filters until all work is done, and the pauses grow.
   - [x] `TestReadsAfterAFailedFirstWork`: a failed first load tries again.
   - [x] `TestReadsGone` and `TestReadsGoneAtConnect`: the rules of decision 11a.
+  - [x] `TestGoneInChrome`: a link and a `Remount` end on the 404 or 403. A `Mount` that fails only on the socket loads the page once.
   - [x] `TestPostedForm_ContextOfTheMountAfterABreak`: this `Mount` also has the values of the request.
   - [x] `TestChangesWait`, `TestShutdownSendsChanges` and `TestReadsTwoServers`: `Changed` does not wait, and no page stays old after Redis comes back.
   - [x] `TestReadsRandom` also sends actions over HTTP, and work fails before its query. 200 seeds with `-race`.
@@ -320,7 +321,8 @@ A new attack tests the finished phase before it goes into a branch. This is the 
 - A list that `Mount` loads only if it is empty, or only for some users, stays as it was after a refresh (ran). The docs say: `Mount` sets each field that it owns at each run.
 - Code behind `IsNewConnect` in `Mount` runs at each signal (ran). `IsInitialMount` or `OnConnect` is the place for a counter of visits.
 - An app with PocketBase cannot have its data on several servers.
-- A process that ends without `Shutdown` can lose changes that wait for the broadcaster.
+- A process that ends without `Shutdown` can lose changes that wait for the broadcaster. If an app closes its broadcaster without `Shutdown`, core tries again without end.
+- A record that goes away during a break stays on the page. The new connection closes, and the client tries again about each second. A mark from the client for a reconnect would close this gap.
 - An action over HTTP on a page without a socket does not load it again for `ErrNotFound`. It answers 500.
 - A program without a LiveTemplate handler cannot send a signal.
 - A `Mount` that writes at each run stops after three refreshes. A page can then stay old, and core logs a warning.

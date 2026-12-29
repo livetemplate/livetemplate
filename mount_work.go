@@ -60,6 +60,7 @@ type mountWork struct {
 	answers uint64 // of next
 	depth   int32  // of the Mount that asked for next, see reader
 	runs    int32  // the change that the Mount of the running work took, or 0
+	first   bool   // the running work is of the Mount of the connection
 }
 
 // end reports whether the page showed "Loading".
@@ -138,7 +139,7 @@ func (p *livePage) startMountWork() {
 	for _, work := range m.next {
 		spawnAsyncWork(ctx, p.conn, work, m.answers)
 	}
-	m.next, m.stale, m.runs = nil, false, max(p.reads.mark, m.depth)
+	m.next, m.stale, m.first, m.runs = nil, false, false, max(p.reads.mark, m.depth)
 }
 
 // waitParam is in the address that a browser without JavaScript loads if the page has work of
