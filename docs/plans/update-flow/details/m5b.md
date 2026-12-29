@@ -717,16 +717,17 @@ The speed of the joined code. Medians of 3 rounds in turns in microseconds, with
 
 Built so far (2026-12-29): the two buffers of `net/http` are free after the upgrade, and the copy of the first request is made only when needed. 1,000 pages without streams need 39.1 KB each after 5 updates, and 48.6 KB before. With two streams they need 50.7 KB, and 60.0 KB before.
 
-Speed, on a rented computer, runs in turns (1, 2 and 8 processors): a click over a socket and a push to 1 or 100 pages differ by -5% to +8%, within the noise.
+Speed, on a rented computer, runs in turns (1, 2 and 8 processors): a click over a socket and a push to 1 or 100 pages differ by -5% to +8%. These runs had no control of the base against itself.
 
-**Open:** a push to 1,000 pages on 8 processors was 11% slower in two runs, and equal in a third one. The server has less memory in use, so the garbage collector runs 28% more often. With the collector off, the two versions are equal.
+**Open:** a push to 1,000 pages on 8 processors was 11% slower in two runs, and not slower in a third one. The server has less memory in use, so the garbage collector can run more often: 28% more in the third run. This is a possible cause, not a proven one.
 
 Not built: decisions 17 and 19, so no criterion of this phase is met.
 
 - A writer goroutine for each message made a click 8% slower on 1 processor (trial of 2026-12-27).
-- Shared workers write without that loss. In the trial they saved only 1.5 KB more without streams.
-- With the handler on shared workers too, a page reached 21 KB. But with all processors busy, a light page got fewer pushes, and the cause is not proven.
-  - A small program on 2026-12-29: the publishing goroutine spends most of its time in `Publish`, in help for the garbage collector. With the collector off, both versions gave the same number of pushes.
+- Shared workers write without that loss. But alone they were 7% slower for 100 pages. They saved 1.5 KB more without streams, and about 5 KB with two streams.
+- With the event loop on shared workers too, a page reached 21 KB. But with all processors busy, a light page got fewer pushes.
+  - A small program on 2026-12-29: with the collector off, the base and the shared workers gave the same number of pushes. So the collector explains the lost pushes in this program.
+  - `Publish` was still several times slower with the shared workers. The cause of this part is not known.
 
 - [ ] `/simplify` on the diff.
 - [ ] The audit first measures decisions 17 and 18 with the handler that stays, and writes the numbers here.
