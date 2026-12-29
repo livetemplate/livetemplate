@@ -41,6 +41,8 @@ type localSession struct {
 	// A session can live longer than its connection, so it holds no pointer to it.
 	caller  uint64        // Serial of the connection whose action has this session, or 0
 	answers atomic.Uint64 // the number of that action while it runs, then 0
+
+	life atomic.Pointer[sessionLife] // of the session when somebody got this Session
 }
 
 // newLocalSession constructs a localSession scoped to a specific session
@@ -61,6 +63,12 @@ func newCallerSession(handler *liveHandler, caller *session.Connection, n uint64
 }
 
 func (s *localSession) ended() { s.answers.Store(0) }
+
+// of puts s into the life of the page whose method gets it.
+func (s *localSession) of(page *connState) *localSession {
+	s.life.Store(page.life.Load())
+	return s
+}
 
 func newLocalSessionFromDispatched(handler *liveHandler, groupID string) *localSession {
 	return &localSession{handler: handler, groupID: groupID, fromDispatched: true}
@@ -143,6 +151,9 @@ func (s *localSession) TriggerAction(action string, data map[string]interface{})
 	}
 	if s.groupID == "" {
 		return fmt.Errorf("livetemplate: session has no groupID")
+	}
+	if isOver(&s.life) { // the browser can belong to the next person
+		return errSessionOver
 	}
 
 	if s.fromDispatched {

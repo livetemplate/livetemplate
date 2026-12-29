@@ -242,6 +242,7 @@ type liveHandler struct {
 	httpPages       sync.Map // groupID → *httpPage (what the browser shows, for the answer to a POST)
 	leftForms       sync.Map // id of a page → *leftForm
 	outbox          outbox   // the changes for the other servers
+	lives           sync.Map // group → weak.Pointer[sessionLife]
 	pendingMessages sync.Map // browserKey → *pendingMessages (messages an HTTP response showed, for the WebSocket connect that follows)
 
 	// ephemeralSweepTTL is the idle TTL for the pages of HTTP sessions in
@@ -296,13 +297,15 @@ type httpPage struct {
 type flashKey string
 
 type connState struct {
-	state        interface{}              // Typed state (cloned per session)
-	messages     map[string]string        // keys: field errors (plain) + flash (prefixed with "_flash:"); note: flashExpiry below uses bare keys (typed as flashKey)
-	uploadErrors map[string]string        // the part of messages that the last upload action set
-	flashExpiry  map[flashKey]time.Time   // keys: bare flash key WITHOUT "_flash:" prefix (typed flashKey, see comment above)
-	messagesMu   sync.RWMutex             // Mutex for thread-safe message access
-	groupID      string                   // Session/group ID for this connection
-	over         bool                     // The store refused a save, because the session ended.
+	state        interface{}            // Typed state (cloned per session)
+	messages     map[string]string      // keys: field errors (plain) + flash (prefixed with "_flash:"); note: flashExpiry below uses bare keys (typed as flashKey)
+	uploadErrors map[string]string      // the part of messages that the last upload action set
+	flashExpiry  map[flashKey]time.Time // keys: bare flash key WITHOUT "_flash:" prefix (typed flashKey, see comment above)
+	messagesMu   sync.RWMutex           // Mutex for thread-safe message access
+	groupID      string                 // Session/group ID for this connection
+	over         bool                   // The store refused a save, because the session ended.
+	life         atomic.Pointer[sessionLife]
+	carried      url.Values               // the flash that the request brought in its cookie
 	uploadDir    string                   // Folder for the uploads of this connection, if UploadConfig.Dir is empty
 	connectKind  ConnectKind              // How the WebSocket connected (new connect or reconnect); zero on HTTP requests. A navigate re-mount reports it.
 	pageName     string                   // The pageID of the page. The tabs with the same one follow each other.
@@ -496,6 +499,9 @@ func (c *connState) getFlashValues() url.Values {
 	c.messagesMu.RLock()
 	defer c.messagesMu.RUnlock()
 	vals := url.Values{}
+	if isOver(&c.life) { // the cookie would be for the next person
+		return vals
+	}
 	for k, v := range c.messages {
 		if strings.HasPrefix(k, lvtcontext.FlashPrefix) {
 			vals.Set(strings.TrimPrefix(k, lvtcontext.FlashPrefix), v)
@@ -908,6 +914,7 @@ func (q *pageRequest) open() bool {
 	if isAssetRequest && r.Method == http.MethodGet {
 		connSt.pageName = ""
 	}
+	connSt.life.Store(h.life(groupID))
 	q.connSt, q.start = connSt, typedState
 	connSt.mountData = q.query // for a second Mount after the action, see refresh
 
@@ -922,7 +929,7 @@ func (q *pageRequest) open() bool {
 	lifecycleCtx = lifecycleCtx.WithGroupID(groupID)
 	lifecycleCtx = lifecycleCtx.WithTopicSubscriber(h.topicSubscriberFor(nil, r))
 	lifecycleCtx = lifecycleCtx.WithFlashSetter(connSt)
-	lifecycleCtx = lifecycleCtx.WithSession(newLocalSession(h, groupID))
+	lifecycleCtx = lifecycleCtx.WithSession(newLocalSession(h, groupID).of(connSt))
 	lifecycleCtx = lifecycleCtx.WithConnectKind(connectKind)
 
 	if isPageLoad {
@@ -949,6 +956,7 @@ func (q *pageRequest) open() bool {
 				}
 			}
 			h.parkPendingFlash(browserKey{groupID, q.userID}, flashValues)
+			connSt.carried = flashValues
 		}
 		clearFlashCookie(w) // Clear cookie immediately (one-time read)
 	}
@@ -1000,6 +1008,7 @@ func (q *pageRequest) open() bool {
 		// Publish in Mount is NOT a no-op (unlike Subscribe) — it is
 		// transport-agnostic and fans out to existing subscribers on every
 		// GET/POST (excludeConn nil: the HTTP responder is not a WS subscriber).
+		connSt.dropLate(lifecycleCtx)
 		h.processTopicPublishes(nil, lifecycleCtx.pendingTopicPublishes())
 
 		// Mount redirected: the response is written, so nothing renders.
@@ -1265,7 +1274,9 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request, token p
 		streamCtx = streamCtx.WithTopicSubscriber(h.topicSubscriberFor(nil, r))
 		streamCtx = h.withHTTP(streamCtx, w, r)
 		streamCtx = streamCtx.WithUploads(uploadRegistry)
-		streamCtx = streamCtx.WithSession(newLocalSession(h, groupID))
+		own := newLocalSession(h, groupID)
+		own.life.Store(h.life(groupID))
+		streamCtx = streamCtx.WithSession(own)
 
 		var values map[string][]string
 		var err error
@@ -1584,7 +1595,9 @@ func (h *liveHandler) answerForm(p *livePage, panicked bool) {
 		h.dropHTTPPage(p.groupID)
 		// Flash messages are preserved so they show in the re-rendered page,
 		// and every message is kept for the page's WebSocket connect.
-		h.parkPendingMessages(browserKey{p.groupID, p.userID}, messages)
+		if !isOver(&p.life) {
+			h.parkPendingMessages(browserKey{p.groupID, p.userID}, messages)
+		}
 		return
 	}
 

@@ -2,7 +2,7 @@
 // person must never see or change data of the first.
 //
 // Each cell is one row (a place that keeps data) x one column (a way to change the
-// person) x one login, with its own secret word and its own server. want.go has what
+// person) x one login, with its own secret word and its own server. want_test.go has what
 // each cell gives today, and why. A cell that gets worse fails the test. A cell that
 // gets better fails it too, so that the table stays true. TP_LOG=1 shows the server log
 // and each leak.
@@ -654,7 +654,7 @@ func TestTwoPeople(t *testing.T) {
 			t.Parallel()
 			want := strings.Fields(tpWant[row.name])
 			if len(want) != len(tpColumns) {
-				t.Fatalf("want.go has %d cells for this row, not %d", len(want), len(tpColumns))
+				t.Fatalf("want_test.go has %d cells for this row, not %d", len(want), len(tpColumns))
 			}
 			for i, col := range tpColumns {
 				cookies, authenticator, two := strings.Cut(want[i], "/")
@@ -681,7 +681,7 @@ func TestTwoPeople(t *testing.T) {
 								return
 							}
 							if got != want {
-								t.Errorf("this cell gives %s, and want.go has %s. If it is better, change want.go.\n%s", got, want, strings.Join(detail, "\n"))
+								t.Errorf("this cell gives %s, and want_test.go has %s. If it is better, change want_test.go.\n%s", got, want, strings.Join(detail, "\n"))
 							}
 						})
 					}

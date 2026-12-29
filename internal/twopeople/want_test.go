@@ -36,12 +36,12 @@ var tpWant = map[string]string{
 	"b-persist-sync": "SC/ok ok SC/ok ok ok ok SC/ok ok SC/ok ok SC/ok ok ok ok ok ok",
 	"c-plain-field":  "ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok",
 	// F3
-	"d-flash":      "S S S S ok ok S S S ok S ok S S S S",
+	"d-flash":      "S S S S ok ok S S S ok S ok S ok ok ok",
 	"e-form-error": "ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok",
 	// F6, F9
 	"f-async-result": "ok ok ok ok ok ok ok ok ?S ok S/ok ok ok ok ok ok",
 	// F5
-	"g1-publish-own-topic":       "S/ok S/ok S/ok S/ok S/ok ok S/ok S/ok S/ok S/ok S/ok ok S/ok ok S/ok ok",
+	"g1-publish-own-topic":       "S/ok S/ok S/ok S/ok S/ok ok S/ok S/ok S/ok ok S/ok ok S/ok ok ok ok",
 	"g2-publish-developer-topic": "ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok",
 	"h-upload-and-file-name":     "ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok",
 	// F8, F1
