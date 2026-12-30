@@ -95,6 +95,7 @@ These files are the package `livetemplate`, which an app imports.
 | `internal/parse/list.go` | Makes a list from its rows, and picks the rule for the keys |
 | `internal/parse/keys.go` | Reads the key of a row |
 | `internal/parse/keyless.go` | Finds the lists whose rows only seem to have a key, for the warning of `New` |
+| `internal/parse/records.go` | Finds the forms and rows that do not say which record they show, for the warning of `New` with `WithInspect` |
 | `internal/parse/lists.go` | The rules that each list used, for a record |
 | `internal/parse/origin.go` | The file, the line and the action of each slot, for a record |
 | `internal/parse/check.go` | Compares the HTML of a tree with the text of `html/template` |

@@ -82,7 +82,7 @@ Data can be passed via hidden inputs, button `value`, or `data-*` attributes:
 
 ```html
 {{range .Items}}
-<form method="POST">
+<form method="POST" data-key="{{.ID}}">
     <input type="hidden" name="id" value="{{.ID}}">
     <button name="toggle">{{if .Done}}Undo{{else}}Done{{end}}</button>
     <button name="delete" value="{{.ID}}">Delete</button>

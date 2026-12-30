@@ -123,6 +123,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - It has each action method that a browser can send, and says if the handler has `WithActionGuard`.
   - For an action that ran, it says if the page of that browser offered it, for example with a button or a form. A script can send an action that no element names.
   - It shows the time of `Mount`, and marks a time over 100 ms if `Mount` called no `Async`.
+- **`WithInspect` warns about a form or a row that does not say which record it shows.** If a different record then takes its place, the text that the user typed for the first one stays, and the next save writes it there. An action that waits can also go to the wrong record. The warning has the file, the line and the attribute to write:
+
+  ```html
+  <form name="save" data-key="edit-{{.ID}}">
+    <input type="hidden" name="id" value="{{.ID}}">
+  ```
+
+  - It looks at each form with a hidden field `id`, and at each row of a list with such a field or a field to fill in. A form for a new record gives no warning.
+  - Two elements beside each other need different values. If a list on the page also has the record, write for example `edit-` before the id in the form.
 - **An update can use everything that `html/template` can.** `html/template` now runs each update too. A template with `{{break}}`, `{{continue}}`, or a range over a number, a channel or an iterator sent the full page each time, and now sends only the changes.
 - **A method of the state can have arguments**: `{{$.Class .ID}}`.
 - **The functions of an app work with each source of a page**, also when `New` finds the files itself. `Validate` takes the same options as `New`.
