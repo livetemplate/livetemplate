@@ -260,8 +260,8 @@ Each phase starts with an Audit, which reads the code again and changes this pla
 - [ ] A test with 1,000 browsers and a new server shows the largest number of `Mount` in one second, before and after.
 - Learn:
   - "The handler shuts down" was one mark for "refuse new pages" and "all pages are closed". With groups these are two moments, and a sign-out missed the pages between them.
-  - A click that meets the close message can get lost, in v0.39.12 too: 5 of 100 restarts in Chrome with each version, with clicks from 10 ms before to 15 ms after the message (ran). The browser still says that the WebSocket is open, and throws the click away. Phase C of [M5d](m5d.md) repairs it.
-  - A click over HTTP in the moment when the new WebSocket opens can be missing in the state of this WebSocket. The page then shows the old text, and the next click can overwrite the first one. This also happens in v0.39.12 (ran). It belongs to Phase C of [M5d](m5d.md) too.
+  - A click that meets the close message can get lost, in v0.39.12 too: 5 of 100 restarts in Chrome with each version, with clicks from 10 ms before to 15 ms after the message (ran). The browser still says that the WebSocket is open, but the action does not run (ran). Probably the browser drops the message (open). Phase C of [M5d](m5d.md) repairs it.
+  - A click over HTTP in the moment when the new WebSocket opens can be missing in the state of this WebSocket. The next click can then overwrite the first one, also if the page looks correct. With the first click at the worst moment, this was 39 of 60 restarts in v0.39.12, and 53 of 60 now (ran). It belongs to Phase C of [M5d](m5d.md) too.
 
 ### Phase F: the end
 
