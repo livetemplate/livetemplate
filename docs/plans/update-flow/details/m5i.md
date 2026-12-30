@@ -16,7 +16,7 @@ Each statement has a mark. (ran): a test shows it. (ran, larger form): it ran wi
 
 ## State
 
-The owner approved the corrected plan on 2026-12-27. Done: two trials, one attack on each of them, and an audit of Phase B. Phase B is built on the branch `m5i` of core and client, without a push. A second attack on it found faults, which are repaired. The first attack refuted a record of each page in a store. The second one refuted `Mount` on the old page after a break. Next: review Phase B, and then Phase C.
+The owner approved the corrected plan on 2026-12-27. Done: two trials, one attack on each of them, and Phase B with its repairs. An audit of Phase C is done, and the owner answered its questions on 2026-12-29. The first attack refuted a record of each page in a store. The second one refuted `Mount` on the old page after a break. Next: the steps 1 to 4 of [Phase C](#phase-c-pocketbase).
 
 The suite of lvtpb passes on both trials (ran). In the suite of core, 3 tests fail on the second trial, and none of them shows a fault of this plan (ran). The tests with tags ran there on the old code, so they show nothing about Phase F.
 
@@ -24,8 +24,8 @@ The phases run in this sequence:
 
 | Phase | What | Repos | Waits for | Status |
 |---|---|---|---|---|
-| B | `Reads` and `Changed`, also between servers | core, client | nothing | ✅ built, not merged |
-| C | The typed layer of lvtpb. A new app gets PocketBase when it needs a database | lvt | B | ☐ |
+| B | `Reads` and `Changed`, also between servers | core, client | nothing | ✅ built |
+| C | The typed layer of lvtpb. A new app gets PocketBase when it needs a database | core, lvt | B | ☐ |
 | F | The tags and the session store go away | core, lvt, docs | C | ☐ |
 | A | A page after a break | core | F | ☐ |
 | G | All suites, the speed, the docs | all | B, C, F, A | ☐ |
@@ -114,13 +114,15 @@ The plan `m5b-store.md` is on the branch `m5b-page`. Its code is there too. Phas
    - alternative: `Mount` of this page after each action | because: it wrote the full list over the result of a search, and a click waited for a service of 300 ms (ran)
    - alternative: no refresh if only fields changed that `Mount` never sets | because: it lost a change. "Save" closes its dialog and writes to the database (ran)
    - An action that only changes a search text sends no signal. It opens the address with the new text ([M5c](m5c.md), decision 1), or it loads the list itself, as today
+   - In lvtpb, the set is a live list and not a collection, see decision 12
 10. If an action changes data that its own page reads, `Mount` runs before the answer. This needs the `ctx` of the page in the write. Over HTTP, this second `Mount` gets the query of the request. So the answer has the change, and the action loads nothing. Only an action that wrote waits for this (ran).
+    - lvtpb links each write of a page to its `ctx`, because PocketBase does not pass it on (ran)
 11. Signals that come together are one refresh. The pause between two refreshes is three times the last `Mount`, and at least 100 ms.
     - With 200 changes in 2 seconds and a `Mount` of 100 ms, `Mount` ran 6 times, and the slowest click needed 102 ms (ran). Without this pause, a click needed 506 ms and more beside a slow `Mount` (ran)
     - If a `Mount` fails, the page keeps its filters, and core tries again with longer pauses. After two errors, the page was right after 1.2 seconds (ran)
     - A signal from a refresh counts, but at most three in a row. Merged signals keep the smallest count. The work of `Mount` keeps the count of its `Mount`. Core logs a dropped signal. Five pages whose `Mount` writes what it reads made 20 calls of `Mount`, and then stopped (ran)
     - alternative: a refresh never sends a signal | because: a `Mount` that marks messages as read then leaves the number in a second page old (read)
-    - A page that the user does not see refreshes at most one time each 30 s, so that a title with a count still changes (decided for now, the owner can change it). The client tells core (open)
+    - A page that the user does not see refreshes at most one time in 30 seconds (owner, 2026-12-29). So a title with a count still changes. The client tells core
     - A refresh never runs the work of `Async` inside the loop. The running work shows its result, and then the new work starts. So a signal never holds a click (decided for now, the owner can change it)
     - A signal keeps a running `Stream` of `Mount` with the same key. A link and a `Remount` still replace it. If this needs more than about 20 lines, it stays a known gap (decided for now, the owner can change it)
     - A write without the `ctx` of the page has no count. Then only the pause limits a loop (open)
@@ -129,28 +131,44 @@ The plan `m5b-store.md` is on the branch `m5b-page`. Its code is there too. Phas
     - The `Mount` of a new connection and its work do not load it, also after a break. The new page could get the same error, without end. For a refused topic, see [M5h](m5h.md), decision 16
     - A check of `TopicACL` that fails with an error of its own is no refusal (ran)
     - An action over HTTP keeps the status of today: 403 for a refused topic, and 500 for `ErrNotFound` (ran for 403, read for 500)
-    - After each other error, the page keeps its data. A refresh tries again with pauses of up to 30 s. Core never closes a page for such an error
+    - After each other error, for example of a database that does not answer, the page keeps its data (owner, 2026-12-29). A refresh tries again with pauses of up to 30 s. Core never closes a page for such an error. M5d adds a small note for the user
+    - lvtpb keeps no row that it cannot check. If a rule changes and lvtpb cannot use the new one, the list is empty and the log has the reason
     - Work of `Mount` that fails tries again too, if the page read a set, also on the first load | because: without this, such a page showed its error until the data changed (ran)
     - alternative: close the page after five errors | because: a database that is down then loads each open page again
 
 **PocketBase (Phase C)**
 
-12. Pages that one change wakes share one read, if they have the same user, query and filter. If a record changed since the read began, they read again.
-    - because: 1,000 pages with one list made one read, and all had the new row after 18 ms (ran). A new page always reads by itself, so a changed rule never gives old rows to it
+12. `store.Find` and the `.Live` lists use the same live list, with the same rules and the same check of a changed row by its id. The open pages with the same user, query and filter share one list.
+    - After a change, the list checks only the changed rows. If its rows are different after that, it calls `Changed`, and only the pages of this list run `Mount`. The set of `Reads` is the list
+    - because: a read of 500 rows takes 9.0 ms, and a check of one row 0.09 ms (ran). For 100 users with 500 rows, one full read for each user is about 900 ms for each write
+    - alternative: the collection is the set, and `Changed` gets the old and the new row | because: with a rule such as "the rows of my teams", each write then wakes each page of the collection. Each write must also read the old row first, and an update took 235 µs and not 131 µs (ran)
+    - alternative: pages share one full read for 1 second, as in the audit | because: users cannot share a read
+    - A new page always reads by itself, so a change without a signal shows there
+    - If a rule or a filter reads a second collection, a change in that collection checks the full list | because: without this, a person who left a team kept the rows (ran). The `.Live` lists of today have this fault, and they get the same repair
+    - A rule with the time, for example `@now`, checks the full list at each read | because: a row that is too old otherwise stays (ran)
+    - `store.Find` goes to new apps only when it is as fast as a `.Live` list
 13. `lvt gen store` writes one Go type and one table for each collection. `Is` gives a filter, `To` a new value, and `Up` and `Down` the order.
     - because: `store.Tasks.Titel` does not compile, and the message names the file and the line (ran)
     - `Find`, `Create`, `Update` and `Delete` use the rules and the checks of PocketBase that lvtpb has. "Cannot be blank." arrives at the field `title` (ran)
     - `Create` leaves out empty values (open) | because: the rule `@request.body.done:isset = false` otherwise refuses each new record (ran)
-    - `Find` also takes a filter text and a limit, and `Records.Find` calls `Reads` (open) | because: a search needs both, and a page with `Records.Find` otherwise stays old (read)
+    - `Find` also takes a filter text and a limit | because: a search needs both. Values go into the text only as parameters
+    - `Find` without a limit gives all rows, as `Records.Find` does | alternative: at most `Config.MaxRows` | because: a sum over the rows is then wrong, and nobody sees it
+    - `Find` takes a `context.Context`, so the work of `Async` can use it. Without a page in it, for example in a job, `Find` returns an error and reads nothing
+    - `Create` puts the signed-in user into an empty relation to the users, as the built-in action `create` does | because: the owner field of decision 15 is otherwise empty, and the rule refuses the record
+    - `Records.Find` refreshes a page only if the page has a state of its own | because: such a page is new. In a page of today, `Mount` would run at moments when it does not run now
     - `Update` takes only the fields that change | because: a full record writes old values over the change of a different person
     - alternative: generics without a generator | because: they give a type for the row, but no names for a filter
     - A name that is the same in singular and plural, such as `people`, gets the type `PeopleRecord` | because: the first version did not compile (ran)
-14. Under `go run`, a change of a collection in the dashboard writes the types again, beside the migration. At the start, the app compares the types with the collections, and stops if a field is missing or has a different type.
+14. Under `go run`, a change of a collection in the dashboard writes the types again, beside the migration. `store.go` holds the id of each collection and the names and types of its fields. The app compares them with the collections at the start and at each typed call. A field that is missing or has a different type stops the start. While the app runs, a load or a save gives the same error (owner, 2026-12-29).
     - The message is: "store/store.go does not know the change of the collection tasks: title is now name. Run lvt gen store." (open). A new field does not stop the app, because old code can ignore it
+    - The generator loads the migrations of the app and not its pages | because: a page with an old type otherwise stops the command that repairs it (read)
 15. `lvt new` makes an app without a database. The first command that needs one adds PocketBase: `lvt gen store`, `lvt gen page`, `lvt gen resource` or `lvt gen auth`. The kits with SQL stay for an app with several servers (owner, 2026-12-27: "pocketbase only if persistence is needed").
     - because: an app that shows a clock or the prices of a different service stores nothing. A database then only adds a file, a login and a dashboard that somebody must protect
     - alternative: PocketBase in each new app, which the owner refused, or SQLite with the SQL kit | because: with SQLite, a new app has no sign-in, no rules and no dashboard at its first start
-    - Adding PocketBase changes `main.go`, because PocketBase starts the program. If the developer changed `main.go`, the command shows the lines to add and changes nothing (open)
+    - A new collection without a rule gets one: only signed-in people, and each person sees only the own rows. The command adds a field for the owner of a row (owner, 2026-12-29)
+    - `lvt gen resource` adds PocketBase, makes the collection with its rule and its owner field, and writes a page. `lvt gen auth` adds PocketBase, which has the account pages
+    - PocketBase starts the program. So the start code of a new app is in `start.go`, and the command replaces this file. The pages keep their addresses (ran, without the command)
+    - The first line of `start.go` has a hash of the rest. If the developer changed the file, the command shows the new lines and changes nothing (open)
     - PocketBase runs on one server. Its docs for v0.43.3 say that it is "NOT recommended for production critical applications yet" (read, 2026-12-27)
     - If an app moves from PocketBase to SQL, its actions call `Publish`. Queries, rules and users do not move by themselves
 
@@ -169,7 +187,8 @@ The plan `m5b-store.md` is on the branch `m5b-page`. Its code is there too. Phas
 19. An app with a tag `lvt:"persist"` does not start. The compiler does not check tags, so the start is the first moment. The error names each field and the four new places: `Mount`, the address, the database, or a plain field. For `sync` it also names `Publish`, because the tab sync goes with the tags.
     - because: a tag that does nothing loses data, and nobody sees it
     - alternative: a line in the log | because: nobody reads it
-20. lvtpb moves the number of rows shown (`.More`) into the address. "Show more" is a link with the number, and works without JavaScript (open). This is a part of Phase C, because the tag of `.More` goes with it.
+20. lvtpb moves the number of rows shown (`.Shown`) into the address, and its tag goes away. A new page shows more rows with a link that has the number in its address. The button `show-more` stays, and also puts the number into the address. It works without JavaScript (ran). This is a part of Phase C.
+    - A second tab does not follow any more (owner, 2026-12-29)
 21. The docs have an example of a form with three steps and hidden fields, which works without JavaScript. The tool marks an action over HTTP that changed a plain field, because the next click starts without it (open).
     - because: a plain field works in the tests of the developer over a WebSocket, and a user without one loses it. The owner wants the tool to show this (2026-12-27)
 22. `ctx.EndSession()` stays, without records and marks. It closes the pages of this login in each handler of the process. A message does the same on the other servers.
@@ -180,6 +199,9 @@ The plan `m5b-store.md` is on the branch `m5b-page`. Its code is there too. Phas
     - because: a place that keeps data of a person shows only in a run of both persons
 24. A state can have a method `BeforeMount`. Core calls it before each `Mount`, on the same state, and handles its error as an error of `Mount` (owner, 2026-12-29).
     - because: a library that an app embeds in its state can load its own data without code in `Mount`
+25. A page of lvtpb has its own state with `lvtpb.PageOf[State]`, and this state embeds `lvtpb.State`. `BeforeMount` of `lvtpb.State` then gives the user, the language and the lists. So the app cannot forget it.
+    - A page with `lvtpb.Page` works as today: `Page.Mount` loads the lists, and an app with its own `Mount` calls it | because: such an app sets values before this call, or writes a row before it
+    - The app does not start if a method has the state of a different page, or if a state hides `BeforeMount` of lvtpb | because: core does not call such a method, and nobody sees it
 
 ## How each field moves
 
@@ -213,13 +235,14 @@ An existing app takes these steps:
 | core | `kept_page.go` (new), `connection.go`, `mount.go`, `page_id.go`, `takeover.go`, `end_session.go` | 3 to 5 |
 | client | `livetemplate-client.ts`, `transport/websocket.ts` | 11 |
 | lvt | `commands/new.go`, `commands/new_pocketbase.go`, `commands/gen_store.go` (new) | 15 |
-| lvt | `lvtpb/typed.go`, `lvtpb/gen_store.go` (new), `lvtpb/hooks.go`, `lvtpb/register.go`, `lvtpb/pagecmd.go`, `lvtpb/live.go`, `internal/starters/pocketbase/files/` | 12 to 15, 20 |
+| lvt | `lvtpb/ownstate.go` (new), `lvtpb/typed.go` (new), `lvtpb/sources.go` (new), `lvtpb/hooks.go`, `lvtpb/livelist.go`, `lvtpb/liveclients.go`, `lvtpb/live.go`, `lvtpb/query.go`, `lvtpb/records.go`, `lvtpb/register.go` | 12, 13, 25 |
+| lvt | `lvtpb/gen_store.go` (new), `lvtpb/pagecmd.go`, `internal/starters/pocketbase/files/` | 14, 15, 20 |
 | docs | `docs/references/session.md`, `controller-pattern.md`, `CHANGELOG.md` of core, the guides and 13 examples of docs, `examples/form-steps/` (new) | 1, 7, 18, 19, 21 |
 
 ## Assumptions to verify before building
 
 - An older client works with the new core (open). It never says that it is hidden, so its page refreshes also while hidden (read). The client of today needs up to 20 seconds in Chrome to connect again (ran), and M5d makes this fast.
-- A list rule of PocketBase that reads a second collection wakes the page. `EXPLAIN` of the query can name each collection, as lvtpb does for views (open).
+- `EXPLAIN` names each collection that a list rule reads (ran for a relation, open for `@collection` and for a relation of the user).
 - No usual proxy names the user in a header that decision 5 leaves out (read). No real proxy ran.
 
 ## Phases
@@ -255,16 +278,41 @@ Each phase starts with an Audit, which reads the code again and changes this pla
   - [x] `TestReadsRandom` also sends actions over HTTP, and work fails before its query. 200 seeds with `-race`.
 
 ### Phase C: PocketBase
-- Audit: read what `lvt new --pocketbase` and the kits write into `main.go`, and try to add PocketBase to a finished app. Decide how a page of lvtpb gets a state of the app. Today each page has `lvtpb.State`, so the trial served its page beside lvtpb. Try the shared read with a list rule that uses the time.
-- Implementation: decisions 12 to 15 and 20.
-- [ ] `/simplify` on the diff.
+- Audit, done: a page has its own state with `lvtpb.PageOf[State]`, see decision 25. The live lists of today stay, because `Reads` and `Changed` on the collection were slower. One change for 200 pages took 52 ms of the processor before, and 1,023 ms after (ran). The pages of an app without a database keep their addresses when it gets PocketBase (ran).
+- Implementation: decisions 12 to 15, 20 and 25, in the steps below. Each step ends with `/simplify` on its diff and is one commit. `BeforeMount` in core is done.
+
+| Step | What |
+|---|---|
+| 1 | The dashboard answers only in development mode (lvt pull request 418), and core calls `BeforeMount` |
+| 2 | lvtpb: a page with its own state |
+| 3 | lvtpb: the signal of a live list, and the second collection of a rule |
+| 4 | lvtpb: `Find`, `Create`, `Update` and `Delete` with types, on the live lists |
+| 5 | `lvt gen store`, and the check for old types |
+| 6 | `lvt new` without a database, and the commands that add PocketBase |
+| 7 | "Show more" in the address |
+| 8 | The docs, and the starter with a test of a page |
+
+Steps 1 to 4, for all apps:
+
+- [ ] `TestPageOwnState` (new): a load, a socket, a link, a refresh, `Async` and the built-in actions on a page with its own fields.
+- [ ] `TestPageWrongState` (new): the app does not start in the cases of decision 25.
+- [ ] `TestMountWritesFirst` (new): a `Mount` that writes and then calls the `Mount` of lvtpb shows the new row.
 - [ ] `TestTyped` (new): create, find, update, delete, a relation, the error of one field, and a write from the dashboard. Also a create rule with `isset`, and `Find` with a filter text and a limit.
+- [ ] `TestTypedOwnAnswer` (new): the answer to an action has the row that the action wrote.
+- [ ] `TestTypedRules` (new): the rows go away when a member leaves a team, when a rule changes, and when a rule uses the time.
+- [ ] `TestTypedNoPage` and `TestTypedTwoApps` (new): `Find` in a job gives an error. Two apps in one process do not wake each other.
 - [ ] `TestOldCopy` (new): a job saves an older copy of a record that moved to a different list. Both lists are right. In the first trial, one stayed old (ran).
+- [ ] `TestSignalTransaction` (new): a rollback changes no page, and a slow hook of the app does not hold the signal.
+- [ ] `TestStoreRandom` (new): random users, teams, rules and writes by pages, jobs, the API and the dashboard. In the end, each open page equals a new page of its user. During the run, no page shows a row that its user could not read since its `Mount` began.
+- [ ] `BenchmarkTypedFind500x100` (new) is not slower than the same `.Live` list.
+- [ ] `BenchmarkLive_ManyLists` and `BenchmarkLive_Fanout100` are not slower than on the commit before.
+
+Steps 5 to 8:
+
 - [ ] `TestWrongField` (new): `go vet` refuses a wrong name and a wrong type.
-- [ ] `TestStoreIsOld` (new): the app stops with the message of decision 14 after a renamed field, and starts after a new one.
-- [ ] `BenchmarkLive_ManyLists` is not slower than on the commit before.
+- [ ] `TestStoreIsOld` and `TestStoreRenamedWhileRunning` (new): the app stops with the message of decision 14 after a renamed field, and starts after a new one. While it runs, a load and a save give the same error.
 - [ ] `TestNewWithoutDatabase` (new): an app from `lvt new` compiles, and its `go.mod` names no database.
-- [ ] `TestAddPocketBase` (new): `lvt gen store` adds PocketBase to this app, and it compiles. With a changed `main.go`, the command changes no file and shows the lines.
+- [ ] `TestAddPocketBase` (new): each command of decision 15 adds PocketBase to this app, and it compiles. With a changed `start.go`, the command changes no file and shows the lines.
 - [ ] `TestMoreInTheAddress` (new): "Show more" works with and without JavaScript, and stays after a reload.
 - Learn:
 
@@ -314,8 +362,9 @@ A new attack tests the finished phase before it goes into a branch. This is the 
 
 ## Constraints
 
-- Core has no database, and no name of one. Only `Reads` and `Changed` are new for a store.
-- No option, no new attribute, no new method for an app on `Context` other than the standard `Value`. A state can have `BeforeMount`.
+- Core has no database, and no name of one. A store gets `Reads` and `Changed`, and a state can have `BeforeMount`.
+- An app that uses lvtpb today works without a change.
+- No option, no new attribute, no new method for an app on `Context` other than the standard `Value`.
 - M5i comes out together with M5. Nothing is pushed or released.
 
 ## Known gaps
@@ -326,6 +375,9 @@ A new attack tests the finished phase before it goes into a branch. This is the 
 - A list that `Mount` loads only if it is empty, or only for some users, stays as it was after a refresh (ran). The docs say: `Mount` sets each field that it owns at each run.
 - Code behind `IsNewConnect` in `Mount` runs at each signal (ran). `IsInitialMount` or `OnConnect` is the place for a counter of visits.
 - An app with PocketBase cannot have its data on several servers.
+- A write of a second process on the same data, or with SQL, sends no signal. The page shows it at the next load.
+- A rule that uses the time changes rows without a signal. The page shows it after the next change of the list, or at the next load.
+- Core does not look for tags in an embedded state. So until step 7 of Phase C, a page with its own state forgets the number of "Show more" at a reload.
 - A process that ends without `Shutdown` can lose changes that wait for the broadcaster. If an app closes its broadcaster without `Shutdown`, core tries again without end.
 - A record that goes away during a break stays on the page. The new connection closes, and the client tries again about each second. A mark from the client for a reconnect would close this gap.
 - An action over HTTP on a page without a socket does not load it again for `ErrNotFound`. It answers 500.
@@ -340,6 +392,24 @@ A new attack tests the finished phase before it goes into a branch. This is the 
 // BeforeMount of a state runs before each Mount, on the same state. A library puts it on
 // a type that an app embeds in its state. Its error is handled as an error of Mount.
 func (s *T) BeforeMount(ctx *livetemplate.Context) error
+```
+
+The names that lvtpb gets. The generated code uses `Table`, `Field` and `With`, and the developer uses the rest:
+
+```go
+type PageOf[S any] struct{ /* ... */ } // the controller of a page with the state S
+type Page = PageOf[State]
+
+type Table[T any] struct{ Collection string }
+func (t Table[T]) Find(ctx context.Context, how ...) ([]T, error)
+func (t Table[T]) Create(ctx context.Context, v T) (T, error)
+func (t Table[T]) Update(ctx context.Context, id string, set ...) (T, error)
+func (t Table[T]) Delete(ctx context.Context, id string) error
+
+type Field[V any] string // Is(v) filters, To(v) is a new value, Up() and Down() sort
+type With string         // a relation that Find also reads
+func Filter(text string, params ...dbx.Params) // for Find
+func Limit(n int)                              // for Find
 ```
 
 What a page shows after a refresh, a link or a `Remount`:
