@@ -90,26 +90,33 @@ type Connection struct {
 	written   chan struct{} // closed when the writer ends; nil if nobody waits for it
 	done      chan struct{} // closed when waiting takes no more messages
 
-	left      chan struct{}   // see Left
-	leftOnce  sync.Once       // Closes left
-	pump      func()          // writePump. A stored func needs no allocation for each message
-	workers   *Workers        // of the registry
-	closeOnce sync.Once       // Prevents double-close race conditions
-	metrics   MetricsRecorder // Optional: metrics recorder for observability
+	left     chan struct{}   // see Left
+	leftOnce sync.Once       // Closes left
+	pump     func()          // writePump. A stored func needs no allocation for each message
+	workers  *Workers        // of the registry
+	metrics  MetricsRecorder // Optional: metrics recorder for observability
 
 	// Dispatch channel for broadcast actions from other connections.
 	// Turn processes the actions enqueued here.
 	DispatchChan chan *DispatchRequest
 	// Turn runs the messages of the page until there are no more, and ends when EndTurn
 	// returns true. After FirstTurn, a worker calls it when something came. nil without a page.
-	Turn    func()
-	turning atomic.Int32 // turnIdle, turnRuns or turnAgain
+	Turn      func()
+	turning   atomic.Int32 // turnIdle, turnRuns or turnAgain
+	closeOnce sync.Once    // Prevents double-close race conditions
 
 	// held are the requests that wait for room in DispatchChan, see hold. holding is true
 	// while the goroutine of queueHeld runs.
 	heldMu  sync.Mutex
 	held    []*DispatchRequest
 	holding atomic.Bool
+
+	// requests counts what came into the queue or into held, without the entries of streams.
+	// It shows a Feed whether its last entry is still the end of the queue. A request that
+	// moves from held into the queue counts again, which only makes an entry more.
+	requests atomic.Uint32
+	// Reload makes the page run Mount again, because it is behind a Feed. It must not wait.
+	Reload func()
 
 	// subscribedTopics is the GC root Unregister() walks to evict this conn from
 	// byTopic/byTopicPattern (no reverse index — topics are many-to-many).
@@ -123,31 +130,12 @@ type wsMessage struct {
 	data        []byte
 }
 
-// DispatchKind classifies a DispatchRequest. It is a forward-compatible
-// placeholder: v1 has exactly one kind, KindAction, which is the zero value so
-// every existing DispatchRequest literal (which never sets Kind) keeps its
-// current named-action semantics with no change. Future dispatch shapes add
-// non-zero kinds here without breaking the wire or callers.
-type DispatchKind int
-
-const (
-	// KindAction is a named-action dispatch resolved to a controller method by
-	// name (the only kind in v1; the zero value, so it is backward-compatible).
-	KindAction DispatchKind = iota
-
-	// KindAsyncCompletion carries the result of an Async work function.
-	// The event loop runs AsyncApply against the current state instead of
-	// routing through DispatchWithState.
-	KindAsyncCompletion
-)
-
 // DispatchRequest represents an action to dispatch on a connection's event loop.
 // Used by topic Publish and Session.TriggerAction to fan out actions to other
 // connections (any topic subscriber, or every connection in a session group).
 type DispatchRequest struct {
 	Action string
 	Data   map[string]interface{}
-	Kind   DispatchKind
 
 	// Topic is why the connection gets the request, or "". The connection can leave
 	// the topic before the request runs.
@@ -157,8 +145,11 @@ type DispatchRequest struct {
 	// request, and 0 for a push. See send.UpdateResponse.
 	Answers uint64
 
-	// Non-nil for KindAsyncCompletion; nil for KindAction.
+	// Async is the result of an Async, or nil.
 	Async *AsyncCompletion
+
+	// Events is the entry of a stream, or nil.
+	Events *Entry
 
 	// Posted is an action that came over HTTP for the page of this connection, or nil.
 	// Only the root package knows its type.
@@ -200,6 +191,7 @@ func (c *Connection) EnqueueDispatchUntil(end <-chan struct{}, req *DispatchRequ
 	}
 	select {
 	case c.DispatchChan <- req:
+		c.came(req)
 		c.Wake()
 		return true
 	case <-c.done:
@@ -246,8 +238,26 @@ func (c *Connection) EndTurn() bool {
 	return false
 }
 
-func (c *Connection) dispatchSent() {
-	if c.metrics != nil {
+// came counts a request. It must be in the queue or in held already: else the entry of a
+// stream can come before it with the new count, and a later event then goes into this entry.
+func (c *Connection) came(req *DispatchRequest) {
+	betweenSteps()
+	if req.Events == nil {
+		c.requests.Add(1)
+	}
+}
+
+// afterFirstStep, when set by a test, runs between two steps that only work in their order.
+var afterFirstStep atomic.Pointer[func()]
+
+func betweenSteps() {
+	if hook := afterFirstStep.Load(); hook != nil {
+		(*hook)()
+	}
+}
+
+func (c *Connection) dispatchSent(req *DispatchRequest) {
+	if c.metrics != nil && req.Events == nil {
 		c.metrics.PublishSent()
 	}
 }
@@ -259,11 +269,13 @@ func (c *Connection) Done() <-chan struct{} {
 
 // EnqueueDispatch queues an action for the event loop of this connection. It never waits.
 // If the queue is full, the connection holds the action until there is room. It holds one
-// request for each action: a newer one replaces it, so the last call always arrives and a
-// stuck page cannot pile up requests.
+// request for each action, and one entry for each stream: a newer one replaces it, so the
+// last call always arrives and a stuck page cannot pile up requests.
 func (c *Connection) EnqueueDispatch(req *DispatchRequest) {
 	if c.holding.Load() || !c.TryEnqueueDispatch(req) {
-		if lost := c.hold(req, heldActions); lost != nil {
+		lost := c.hold(req, heldActions)
+		c.came(req)
+		if lost != nil {
 			c.dispatchDropped(lost)
 		}
 	}
@@ -275,6 +287,7 @@ func (c *Connection) EnqueueDispatch(req *DispatchRequest) {
 func (c *Connection) EnqueueDispatchMerged(req *DispatchRequest) {
 	if c.holding.Load() || !c.TryEnqueueDispatch(req) {
 		c.hold(req, math.MaxInt)
+		c.came(req)
 	}
 }
 
@@ -289,7 +302,9 @@ func (c *Connection) hold(req *DispatchRequest, limit int) (lost *DispatchReques
 	}
 	c.heldMu.Lock()
 	defer c.heldMu.Unlock()
-	if i := slices.IndexFunc(c.held, func(r *DispatchRequest) bool { return r.Action == req.Action }); i >= 0 {
+	if i := slices.IndexFunc(c.held, func(r *DispatchRequest) bool {
+		return r.Action == req.Action && r.Events.follower() == req.Events.follower()
+	}); i >= 0 {
 		lost = c.held[i]
 		if lost.Topic != req.Topic {
 			req.Topic = "" // it now runs for both
@@ -321,7 +336,7 @@ func (c *Connection) queueHeld() {
 		if !c.EnqueueDispatchWait(context.Background(), req) {
 			return // the connection is closed, and takes no request any more
 		}
-		c.dispatchSent()
+		c.dispatchSent(req)
 		if hook := afterHeldSend.Load(); hook != nil {
 			(*hook)()
 		}
@@ -350,8 +365,9 @@ func (c *Connection) TryEnqueueDispatch(req *DispatchRequest) bool {
 	}
 	select {
 	case c.DispatchChan <- req:
+		c.came(req)
 		c.Wake()
-		c.dispatchSent()
+		c.dispatchSent(req)
 		return true
 	case <-c.done:
 		return false

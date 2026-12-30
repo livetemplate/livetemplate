@@ -2249,11 +2249,10 @@ func (h *liveHandler) processTopicPublishes(excludeConn *session.Connection, pub
 // exact-only degradation).
 func (h *liveHandler) dispatchToTopic(topic string, excludeConn *session.Connection, action string, data map[string]interface{}) {
 	// Local fan-out: every local subscriber runs the action against its OWN
-	// state via socket.fromServer. Kind is KindAction (the only v1 value),
-	// set explicitly as a forward-compat placeholder.
+	// state via socket.fromServer.
 	conns := h.registry.GetByTopicExcept(topic, excludeConn, segmentMatch)
 	for _, conn := range conns {
-		enqueueTopicAction(conn, &session.DispatchRequest{Action: action, Data: data, Kind: session.KindAction, Topic: topic})
+		enqueueTopicAction(conn, &session.DispatchRequest{Action: action, Data: data, Topic: topic})
 	}
 
 	// Remote fan-out: publish to Redis over the single exact channel
@@ -2448,7 +2447,7 @@ func validatePublishTopic(topic string) error {
 
 // spawnAsyncWork launches a goroutine for an Async continuation. The goroutine
 // runs work under a context tied to parent and to the connection's lifetime; on completion it
-// enqueues the result onto DispatchChan as KindAsyncCompletion, and waits there
+// enqueues the result onto DispatchChan, and waits there
 // while the queue is full. answers is the number of the action.
 func spawnAsyncWork(parent context.Context, connection *session.Connection, cont asyncContinuation, answers uint64) {
 	go func() {
@@ -2474,7 +2473,7 @@ func spawnAsyncWork(parent context.Context, connection *session.Connection, cont
 			// The wait ends with the connection, so it needs no ctx, whose Done costs
 			// an allocation when the work was fast.
 			connection.EnqueueDispatchWait(context.Background(), &session.DispatchRequest{
-				Kind: session.KindAsyncCompletion, Answers: answers, Async: done,
+				Answers: answers, Async: done,
 			})
 		})
 	}()
@@ -2826,7 +2825,6 @@ func (h *liveHandler) handleTopicActionMessage(msg *pubsub.GroupActionMessage) e
 		enqueueTopicAction(conn, &session.DispatchRequest{
 			Action: msg.Action,
 			Data:   msg.Data,
-			Kind:   session.KindAction,
 			Topic:  msg.Topic,
 		})
 	}

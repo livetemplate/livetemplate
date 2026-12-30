@@ -16,11 +16,11 @@ Each statement has a mark. (ran): a test or a measurement shows it. (read): only
 
 ## State
 
-Done: the trial of the feed, the attack on it, and the audit against the code of 2026-12-30. Next: Phase A.
+Done: the trial of the feed, the attack on it, the audit against the code of 2026-12-30, and Phase A on the branch `m5-feed`. Next: Phase B.
 
 | Phase | What | Repos | Waits for | Status |
 |---|---|---|---|---|
-| A | The feed with its rooms, and the queue. No change for an app | core | nothing | ☐ |
+| A | The feed with its rooms, and the queue. No change for an app | core | nothing | ☑ |
 | B | The new `Stream`, and the right to a room. The old `Stream` goes | core | A | ☐ |
 | C | A source that opens, hangs or ends, for each room | core | B | ☐ |
 | D | The PocketBase module, the example and the docs | lvt, docs | B, and the end of the store work of [M5i](m5i.md) in lvt | ☐ |
@@ -34,7 +34,7 @@ This is the result for the code on `m5-join`, 7e01af5d:
 
 | Where | What it does today | What follows |
 |---|---|---|
-| The queue: `registry.go :: DispatchChan`, `EnqueueDispatchMerged`, `hold` | A Go channel with 16 places. If it is full, `hold` keeps one request for each action name, and a newer one moves to the end (read) | A sender cannot see the end of the queue, so decision 3 uses numbers. Requests of streams have no action name today, so each stream needs its own. Else two streams replace the entry of each other |
+| The queue: `registry.go :: DispatchChan`, `EnqueueDispatchMerged`, `hold` | A Go channel with 16 places. If it is full, `hold` keeps one request for each action name, and a newer one moves to the end (read) | A sender cannot see the end of the queue, so decision 3 uses numbers. Requests of streams have no action name, so `hold` must compare the stream too. Else two streams replace the entry of each other |
 | `internal/session/workers.go` | One worker runs the loop of a page at a time. `Wake` never waits (read) | `Send` needs no new code here. But the workers belong to one handler, and a feed can serve more. So `Open` runs in a goroutine of the feed |
 | `stream.go :: startStreams` | The key alone decides. A refresh keeps the stream of a key, also if `Mount` asks for a different source (ran) | Decision 7 |
 | The same | After a link from room 1 to room 2 with the keys `room1` and `room2`, both streams run (ran) | Decision 6. `page_topics.go` repaired the same fault for `Subscribe` on 2026-12-30 |
@@ -81,9 +81,9 @@ This is the result for the code on `m5-join`, 7e01af5d:
 8. A page is behind with more than 256 events or 1 MB for one stream. Core forgets them, writes one warning with the key, and gives the page the mark.
    - because: one stuck page kept 103 MB in the trial (ran). The two limits were decided on 2026-12-30, and no test measured them
    - The events that the loop applies now do not count. One event always has room, also if it is larger than 1 MB
-   - `Send` measures an event one time: the size of its type, its texts and its slices. If the event is a pointer, this is for the value behind it. A pointer, a map or an interface inside the event counts only its own size
-     - because: such a pointer often leads to data that the app keeps and changes under its own lock. If core reads this data, `-race` finds a fault in the app that core made, and a small event looks like 1 MB
-     - The cost: core does not see a large value behind a pointer inside the event. The limit of 256 events still holds
+   - `Send` measures an event one time: the size of its type, its texts and its slices. It reads nothing behind a pointer or inside a slice
+     - because: the app can change this memory under its own lock. If core reads it, the app gets a data race that core made
+     - The cost: core does not see a large value behind a pointer. The limit of 256 events still holds, and all pages have the same event
    - alternative: the source waits, as today | because: one slow page then stops all others
 9. From this moment until the next `Mount` starts, the stream takes no events. Later events wait as usual.
    - because: this `Mount` reads the data after each forgotten event. A page that is stuck for an hour then keeps nothing more (open)
@@ -146,19 +146,33 @@ Each phase ends with a line "Learn" for surprises.
 - Audit: the trial does not take a room, and its patch is on an old commit. `TestAtk_Overtake` already failed on it (ran). So its rule for the queue comes back as a planted fault.
 - Implementation: decisions 2, 3, 8, 9, 14 and 18 in `internal/session`, with a counter in each function that puts a request into the queue. No function for apps changes. The right to a room is not here, but in Phase B.
 - Each room has its own lock. A `Send` holds it until each page of the room has the event, so all pages have one order, and a large room does not stop a small one.
-- [ ] `/simplify` on the diff.
-- [ ] `TestFeedOrder`: four goroutines each make 1,000 random calls of `Publish` and `Send`, with a short and with a full queue. For each goroutine, no event comes before an older `Publish` that arrived. The events of a feed keep their order, and none is lost. With `-race`.
-- [ ] The tests find three planted faults. A hook between two steps, as `afterHeldSend`, makes this certain.
+- [x] `/simplify` on the diff, in one pass by one agent.
+- [x] `TestFeedOrder`: four goroutines each make 1,000 random calls of `Publish` and `Send`, with a short and with a full queue. For each goroutine, no event comes before an older `Publish` that arrived. The events of a feed keep their order, and none is lost. With `-race`.
+- [x] The tests find three planted faults. A hook between two steps, as `afterHeldSend`, makes this certain (`TestFeedSteps`, `TestFeedOrder`). 20 more planted faults are found too.
   - A request counts before it is in the queue
   - The loop takes an entry without the lock
   - An event always goes into the entry that waits, as in the trial
-- [ ] `TestFeedTwoStreams`: two streams of a page with a full queue. A noisy feed takes no event away from a quiet one.
-- [ ] `TestFeedBehind`: 256 events wait and all come. With 257, or with 1 MB and one byte, all go, and the page gets one mark. After 1 million more events, the page keeps no event.
-- [ ] `TestFeedRooms`: an event for a room reaches each of its pages and no other page. The same for the feed without a room. Two feeds with one name of a room stay apart.
-- [ ] `TestFeedManySends`: 8 goroutines send while 100 pages come and go in 10 rooms, with `-race`. A page gets each event that was sent while it followed. No page and no room stays in the feed.
-- [ ] One event for one of 1,000 rooms costs the same as with one room, in turns with a control.
-- [ ] A `Publish` is not slower than before and needs no more memory, in turns with a control.
+- [x] `TestFeedTwoStreams`, `TestFeedTwoStreamsHeld`: two streams of a page with a full queue. A noisy feed takes no event away from a quiet one.
+- [x] `TestFeedBehind`: 256 events wait and all come. With 257, or with 1 MB and one byte, all go, and the page gets one mark. After 1 million more events, the page keeps no event.
+- [x] `TestFeedRooms`: an event for a room reaches each of its pages and no other page. The same for the feed without a room. Two feeds with one name of a room stay apart.
+- [x] `TestFeedManySends`: 8 goroutines send while 100 pages come and go in 10 rooms, with `-race`. `TestFeedEmptyRoom`: a page comes while the last one leaves. A page gets each event that was sent while it followed. No page and no room stays in the feed.
+- [x] One event for one of 1,000 rooms costs the same as with one room, in turns with a control (`BenchmarkFeed`). Each time is from the source to the loop of the page, without the work of the app:
+
+  | 1,000 open pages | An event | A `Publish` |
+  |---|---|---|
+  | All follow one room | 1.52 ms, 1,003 allocations | 1.67 ms, 1,025 |
+  | One page follows one room | 1.54 microseconds, 2 | 2.16 microseconds, 4 |
+  | 1,000 rooms with one page each | 1.62 microseconds, 2 | 2.28 microseconds, 4 |
+
+  The last two lines are equal within the noise, which is up to 8%.
+- [x] A `Publish` is not slower than before and needs no more memory, in turns with a control. The full way to 1 and up to 10,000 pages is equal within the noise. The counter costs 6 ns for each request in the queue.
+- [x] A stream needs 113 bytes for each page in one room (`BenchmarkFeedMemory`). With a room for each page it needs 219 bytes. A topic needs 256 and 334. Phase B adds the function of the app and the place in the list of `page_topics.go`.
 - Learn:
+  - The numbers of the entries give the order, so the queue stays a Go channel.
+  - Nobody read the kind of a request, so it is gone. The entry of a stream took its place, and a request and a connection are as large as before.
+  - `Send` must not read behind a pointer (decision 8). The first plan said the opposite.
+  - A feed does not see that a connection closes. So Phase B needs a mark in `pageTopics` that the page is closed, before it calls `Leave`. Else a late `Stream` leaves a page in the feed.
+  - `Connection.Reload` is the way to the mark of a page. Nobody sets it yet, so Phase B does.
 
 ### Phase B: the new `Stream`
 
@@ -252,7 +266,7 @@ Defaults: 256 events, 1 MB, and pauses from 100 ms to 30 s.
 
 - **High: a page gets the events of a room that the user left, or that he must not see.** The first one occurs today. Act: decisions 6 and 15, `TestStreamFollowsLink`, `TestStreamRight`, `TestStreamLostRight`, and the attack of Phase E.
 - **Medium: an app has a source with only events, and a slow page misses some.** Act: the log names the stream, and the docs say that `Mount` loads the current data.
-- **Medium: the numbers of the entries have a race.** Act: `TestFeedOrder` with `-race` comes before the code. If the numbers cannot give this order, the audit of Phase A looks at the queue with a lock.
+- **Medium: the numbers of the entries have a race.** Act: `TestFeedOrder` and `TestFeedSteps` with `-race`. Phase A has both, and they find the planted faults.
 
 ## Sources
 

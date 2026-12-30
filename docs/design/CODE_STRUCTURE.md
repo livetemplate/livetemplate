@@ -131,6 +131,7 @@ These files are the package `livetemplate`, which an app imports.
 | `internal/keys/hash.go` | The key of a row without such an attribute |
 | `internal/keys/step.go` | A key as text in the path of a slot |
 | `internal/session/registry.go` | The open connections, their send queues, and which session, user and topic each one has |
+| `internal/session/feed.go` | Brings the events of one source to the pages of a room, in their order with all other requests. No page uses it yet |
 | `internal/session/workers.go` | The goroutines that run the pages and write the messages of all connections |
 | `internal/session/limits.go` | The largest number of connections |
 | `internal/observe/metrics.go` | The counters and times of the library |

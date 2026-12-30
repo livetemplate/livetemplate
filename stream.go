@@ -169,7 +169,6 @@ func runStream(ctx context.Context, connection *session.Connection, op streamSta
 	}
 	emit := func(event any) {
 		connection.EnqueueDispatchWait(ctx, &session.DispatchRequest{
-			Kind:    session.KindAsyncCompletion,
 			Answers: answers,
 			Async:   &session.AsyncCompletion{Result: event, Apply: apply, From: op.from, Stream: true},
 		})
