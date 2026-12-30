@@ -74,6 +74,9 @@ func TestTurnOnlyWhileOpen(t *testing.T) {
 func TestWorkersLetOthersGoFirst(t *testing.T) {
 	defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(1))
 	p := newWorkers()
+	// All work comes at the same moment. On a busy computer this loop can need some ms, and then
+	// callAgain adds a worker for each 100 µs of it. Each one is one more goroutine that can run.
+	p.called = time.Now().Add(time.Hour)
 	const pieces = 100
 	var ended, waited atomic.Int32
 	var all sync.WaitGroup

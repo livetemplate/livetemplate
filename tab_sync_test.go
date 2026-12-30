@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
+	"github.com/livetemplate/livetemplate/internal/session"
 )
 
 // tabSyncState has a field that follows the session's tabs, a field that only
@@ -94,7 +95,8 @@ type tab struct {
 	first   map[string]interface{} // the first render
 	updates chan map[string]interface{}
 	closed  chan int     // the close code, or 0
-	page    *browserPage // set by openedWorld.open
+	page    *browserPage // set by openedWorld.connect, as conn
+	conn    *session.Connection
 }
 
 func openTab(t *testing.T, srv *httptest.Server, path, group string) *tab {
