@@ -132,7 +132,7 @@ The plan `m5b-store.md` is on the branch `m5b-page`. Its code is there too. Phas
     - A check of `TopicACL` that fails with an error of its own is no refusal (ran)
     - An action over HTTP keeps the status of today: 403 for a refused topic, and 500 for `ErrNotFound` (ran for 403, read for 500)
     - After each other error, for example of a database that does not answer, the page keeps its data (owner, 2026-12-29). A refresh tries again with pauses of up to 30 s. Core never closes a page for such an error. M5d adds a small note for the user
-    - lvtpb keeps no row that it cannot check. If a rule changes and lvtpb cannot use the new one, the list is empty and the log has the reason
+    - If a rule changes and lvtpb cannot use the new one, or cannot read the rows with it, the list is empty and the log has the reason. If the rules are the same and only the read fails, a page of `Mount` keeps its rows, also after a change of its user
     - Work of `Mount` that fails tries again too, if the page read a set, also on the first load | because: without this, such a page showed its error until the data changed (ran)
     - alternative: close the page after five errors | because: a database that is down then loads each open page again
 
@@ -162,6 +162,7 @@ The plan `m5b-store.md` is on the branch `m5b-page`. Its code is there too. Phas
     - `Find` takes a `context.Context`, so the work of `Async` can use it. Without a page in it, for example in a job, `Find` returns an error and reads nothing
     - `Create` puts the signed-in user into an empty relation only if the create rule asks for it, as in `owner = @request.auth.id` (decided for now, the owner can change it).
       - because: the field `assignee` of a task also got the user, and nobody saw it (ran, attack)
+      - `Create` does not fill it for `owner.id = @request.auth.id`, or for a rule with `||`. The app then sets the field itself
       - The built-in action `create` still fills each empty relation to the users, as in v0.18.1
     - In `app.RunInTransaction`, a call needs `lvtpb.InTransaction(ctx, tx)`. Without it, the call gives an error at once.
       - because: the write waited for the transaction that called it, and then no write of the app worked any more (ran, attack)
@@ -405,6 +406,7 @@ A new attack tests the finished phase before it goes into a branch. This is the 
 - An app can call `IgnoreUnchangedFields(true)` on a record. Two such saves at the same time can hide a new row from a list with a path value until its next read (read).
 - Two customers can buy the last cup, if an action reads the stock and then writes it outside a transaction. The design for a safe change of a number waits for the owner.
 - lvtpb does not see a transaction in a goroutine that the transaction started, or in `Transactional` of dbx. A write there waits without end if it has no `InTransaction`.
+- An action that wraps its `ctx`, for example with `context.WithTimeout`, still gets a live list from `Find`. The same is true for `OnConnect`. lvtpb cannot tell these from the work of `Mount`, until `Reads` of core says if it did something.
 - If a `Stream` of `Mount` calls `Find`, it gets an error, because core gives the stream no `ctx` of the page.
 - PocketBase drops the message for a `.Live` list if its own check of the row fails at that moment. The row then shows at the next load or full read, as in v0.18.1 (ran).
 - While the database does not answer, a new page gets the status 401, because core has no other answer for an `Authenticator` that fails.
