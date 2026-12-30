@@ -21,6 +21,7 @@ func (bigController) Grow(s bigState, ctx *Context) (bigState, error) {
 // TestStuckBrowserStopsNobody: one browser takes no more bytes and keeps its
 // socket. Other browsers can still open the page.
 func TestStuckBrowserStopsNobody(t *testing.T) {
+	t.Parallel()
 	srv, wsURL, h := setupTopicServerH(t, bigController{}, AsState(&bigState{}), `<p>{{.Text}}</p>`,
 		WithAuthenticator(headerGroupAuth{}), WithWebSocketBufferSize(1), WithMessageRateLimit(0, 0))
 	stuck, _, err := websocket.DefaultDialer.Dial(wsURL, http.Header{"X-Group": {"stuck"}})

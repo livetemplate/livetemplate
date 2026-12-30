@@ -120,6 +120,7 @@ func awaitWSFrame(t *testing.T, ws *websocket.Conn, want, reject string, retrigg
 // panic (readErrCount>=1000). wsFrameReader sets no per-read deadline, so the
 // slow frame is simply delivered when it arrives.
 func TestWSFrameReader_SurvivesSlowFrame(t *testing.T) {
+	t.Parallel()
 	up := websocket.Upgrader{}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		c, err := up.Upgrade(w, r, nil)

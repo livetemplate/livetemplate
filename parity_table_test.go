@@ -527,6 +527,7 @@ func (c parityCase) updates(oracle *invariants.TypeScriptOracle) error {
 // html/template's page. The tree must have the same bytes. The updates need the
 // client, which compares pages as a browser parses them.
 func TestParityTable(t *testing.T) {
+	t.Parallel()
 	check := func(t *testing.T, c parityCase, run func() error) {
 		t.Helper()
 		if err := run(); err != nil {

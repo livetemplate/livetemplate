@@ -59,7 +59,7 @@ func TestMarkValues(t *testing.T) {
 						}
 						d := markState{V: v, Any: value, T: on, L: l, Next: &markState{V: v}}
 						want := stdlibRender(t, text, d, nil)
-						out, err := p.Update(dataOf(d), true)
+						out, err := p.Update(dataOf(d), nil, true)
 						if err != nil {
 							t.Fatalf("%s %.20q: %v", text, v, err)
 						}
@@ -105,7 +105,7 @@ func TestSlotCount(t *testing.T) {
 				}
 				right := s.statics
 				s.statics = append(slices.Clone(right), "")[:len(right)+by]
-				out, err := p.Update(dataOf(d), false)
+				out, err := p.Update(dataOf(d), nil, false)
 				s.statics = right
 				if tried++; err == nil || !strings.Contains(err.Error(), "internal: html/template wrote") || out.Tree != nil {
 					t.Errorf("%s: %d slots and not %d: tree %v, error %v", text, s.slots()+by, s.slots(), out.Tree, err)
@@ -115,7 +115,7 @@ func TestSlotCount(t *testing.T) {
 		if tried == 0 {
 			t.Errorf("%s: no body was changed", text)
 		}
-		if _, err := p.Update(dataOf(d), false); err != nil {
+		if _, err := p.Update(dataOf(d), nil, false); err != nil {
 			t.Errorf("%s after the errors: %v", text, err)
 		}
 	}
@@ -138,7 +138,7 @@ func TestSkippedRowKeepsKeys(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			out, err := p.Update(dataOf(d), false)
+			out, err := p.Update(dataOf(d), nil, false)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -187,7 +187,7 @@ func TestDepthLimit(t *testing.T) {
 				d := nested(depth)
 				_, first := p.first(io.Discard, dataOf(d))
 				write := p.Write(io.Discard, dataOf(d), "")
-				_, update := p.Update(dataOf(d), false)
+				_, update := p.Update(dataOf(d), nil, false)
 				if (first == nil) != (update == nil) || (write == nil) != (update == nil) {
 					t.Errorf("%s, depth %d of %d: page %v, page without a tree %v, update %v", page, depth, max, first, write, update)
 				}
@@ -212,7 +212,7 @@ func TestDepthLimitInText(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for name, err := range map[string]error{"page": p.Write(io.Discard, context.NewData(endless, nil), ""), "update": func() error { _, err := p.Update(dataOf(endless), false); return err }()} {
+		for name, err := range map[string]error{"page": p.Write(io.Discard, context.NewData(endless, nil), ""), "update": func() error { _, err := p.Update(dataOf(endless), nil, false); return err }()} {
 			if err == nil || !strings.Contains(err.Error(), "exceeded maximum template depth") {
 				t.Errorf("%s, %s: %v", page, name, err)
 			}
@@ -244,11 +244,11 @@ func TestErrorsLeaveNothing(t *testing.T) {
 		wg.Go(func() {
 			for range 50 {
 				for _, l := range []string{"error", "panic"} {
-					if out, err := p.Update(dataOf(markState{L: []string{"x", l}}), false); err == nil || out.Tree != nil {
+					if out, err := p.Update(dataOf(markState{L: []string{"x", l}}), nil, false); err == nil || out.Tree != nil {
 						t.Errorf("%s: tree %v, error %v", l, out.Tree, err)
 					}
 				}
-				out, err := p.Update(dataOf(good), i%2 == 0)
+				out, err := p.Update(dataOf(good), nil, i%2 == 0)
 				if err != nil {
 					t.Error(err)
 					return
@@ -278,7 +278,7 @@ func TestCallsOnce(t *testing.T) {
 	if len(calls) > 0 {
 		t.Errorf("Compile called %q", calls)
 	}
-	if _, err := p.Update(dataOf(markState{L: []string{"x", "y"}}), true); err != nil {
+	if _, err := p.Update(dataOf(markState{L: []string{"x", "y"}}), nil, true); err != nil {
 		t.Fatal(err)
 	}
 	if want := []string{"a", "b", "c", "x", "y"}; !slices.Equal(calls, want) {

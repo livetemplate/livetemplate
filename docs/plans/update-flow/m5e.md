@@ -126,7 +126,7 @@ I move tinkerdown to the new click code first. After that, the other session cha
 ## The next step
 
 - **After your approval:** I write the new files of the client, which no page uses yet, and the part of core that reads lists and checkboxes.
-- **When the new connection of M5d is in the client:** the pages use the new files. M5d is not complete at that time. Both steps change some of the same files, so some parts must wait for each other.
+- **Before the new connection of M5d:** the pages use the new files. The connection comes later, on this code, because both steps change some of the same files.
 - **After that:** tinkerdown, and the client part of the step that sends files over HTTP ([M5f](m5f.md)). That part waits, because it changes the same code for a submit.
 
 [Details for the agent](details/m5e.md)

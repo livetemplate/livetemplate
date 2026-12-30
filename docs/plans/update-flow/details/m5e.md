@@ -19,14 +19,14 @@ Done on 2026-12-26: the audit of the client with 61 small tests. Then a second a
 |---|---|---|---|---|---|
 | A | The five stages as new files that no page uses | client | 0 | Nothing | Built. Three criteria are open |
 | B | Values in core | core | 0 | `bind_coerce.go`: nothing. `formvalidation.go`: the merge of the M5b branches. The button without JavaScript: M5b Phase E | Built, without this button |
-| C | The client uses the five stages, and the old code goes | client | 0 | A, M4b Phase G, M5c Phase C, M5d Phase C | Built. The parts that need M5d are open |
+| C | The client uses the five stages, and the old code goes | client | 0 | A, M4b Phase G. Not M5c and M5d: their Phases C come after it, on its code | Built. The parts that need M5d are open |
 | D | Attributes, kits and docs | client, core, lvt, docs | 0 | C | Core and client are done. lvt and docs are open |
 | E | tinkerdown deletes its copy | tinkerdown, client | 0 | C | ☐ |
 | F | The tool, all suites | all | 2 | B to E, M5d Phases E and F | ☐ |
 
-Phase C can start before the end of M5d, but the two share files. So these parts run one after the other:
+Phase C comes before the new connection of M5d, because it was ready first. The two share files. So these parts run one after the other:
 
-- `state/change-auto-wirer.ts`: M5d Phase D changes it (its decision 16), and Phase C deletes it. That part of M5d comes after Phase C, in `events/line.ts`.
+- `state/change-auto-wirer.ts`: Phase C deletes it. Decision 16 of M5d comes after it, in `events/line.ts`.
 - `dom/redact.ts`: M5d Phase F and Phase C both change it. M5d Phase F comes after Phase C.
 - `livetemplate-client.ts`: only one phase at a time changes it.
 - The code for a submit: M5f Phase E comes after Phase C. In the other sequence, it is written two times.

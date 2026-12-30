@@ -201,6 +201,7 @@ func noneLeft(t *testing.T, before int) {
 // TestAsyncInMount: the work of Mount runs one time for each page load and each cause, after
 // the browser got the page, and an old result never comes over a new one.
 func TestAsyncInMount(t *testing.T) {
+	t.Parallel()
 	t.Run("page load and connection", func(t *testing.T) {
 		c := &reportController{work: quick}
 		srv, _ := newSlowServer(t, c)
@@ -360,6 +361,7 @@ func (r refusedWorkController) Mount(s reportState, ctx *Context) (reportState, 
 // TestAsyncInMountRemounts: with Remounts that come faster than the work ends, the page still
 // gets results, two of three works show one, and the last result is the newest.
 func TestAsyncInMountRemounts(t *testing.T) {
+	t.Parallel()
 	const slow = 120 * time.Millisecond
 	var mu sync.Mutex
 	runs, most := 0, 0
@@ -428,6 +430,7 @@ func gatedWork(gate chan struct{}) func(context.Context, int, string) (string, e
 // result, and then only the newest of the waiting Mounts gets a turn. If the state changed, the
 // work ends, because its result can be of a different person, and Mount does the work itself.
 func TestAsyncInMountNewestWaits(t *testing.T) {
+	t.Parallel()
 	gate := make(chan struct{})
 	var isEmpty, isIdle atomic.Bool
 	var user atomic.Value
@@ -698,6 +701,7 @@ func TestAsyncInMountTemplateError(t *testing.T) {
 // TestAsyncOldResult: a result shows only if the data of the page are those from which the work
 // started. Else Mount runs one more time, with the work inside.
 func TestAsyncOldResult(t *testing.T) {
+	t.Parallel()
 	// load opens a page whose work waits for gate, and gives the server.
 	load := func(t *testing.T, c *reportController, opts ...Option) (*tab, chan struct{}, LiveHandler) {
 		gate := make(chan struct{})
@@ -940,6 +944,7 @@ func (c readyController) OnConnect(s reportState, ctx *Context) (reportState, er
 // TestAsyncInOnConnect: OnConnect runs one time for a connection. So its work goes on when Mount
 // runs again, and no Remount waits for it.
 func TestAsyncInOnConnect(t *testing.T) {
+	t.Parallel()
 	for _, both := range []bool{false, true} {
 		t.Run(fmt.Sprintf("Mount too=%v", both), func(t *testing.T) {
 			c := readyController{&reportController{work: quick}, make(chan struct{})}
@@ -994,6 +999,7 @@ func (c endingController) OnConnect(s reportState, ctx *Context) (reportState, e
 }
 
 func TestAsyncAndTheEndOfOnConnect(t *testing.T) {
+	t.Parallel()
 	t.Run("an error starts no work of OnConnect", func(t *testing.T) {
 		c := endingController{&reportController{work: quick}, func(s reportState, ctx *Context) (reportState, error) {
 			Async(ctx, func(context.Context) (string, error) { t.Error("the work ran"); return "", nil },
@@ -1020,6 +1026,7 @@ func TestAsyncAndTheEndOfOnConnect(t *testing.T) {
 // TestAsyncInMountTabs: a result that changes a field with sync does not make two tabs run
 // Mount in turn forever.
 func TestAsyncInMountTabs(t *testing.T) {
+	t.Parallel()
 	c := &reportController{work: quick}
 	c.apply = func(s reportState, _ *Context, result string, err error) (reportState, error) {
 		s.Report, s.Shared = result, result

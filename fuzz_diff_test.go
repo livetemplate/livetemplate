@@ -363,6 +363,7 @@ func TestFuzzDiffCorrectness_Property(t *testing.T) {
 }
 
 func TestFuzzRangeOperations_Property(t *testing.T) {
+	t.Parallel()
 	rapid.Check(t, func(rt *rapid.T) {
 		seed := rapid.Int64().Draw(rt, "seed")
 		numMutations := rapid.IntRange(10, 50).Draw(rt, "numMutations")
@@ -389,6 +390,7 @@ func TestFuzzEdgeCases_Property(t *testing.T) {
 
 // TestFuzzFixedTemplateCorpus_Property runs fuzz tests against all fixed templates.
 func TestFuzzFixedTemplateCorpus_Property(t *testing.T) {
+	t.Parallel()
 	templates := generators.FixedTemplates()
 
 	for i, gt := range templates {
@@ -848,6 +850,7 @@ var fuzzMultipleRangesTemplate = `<div>
 // TestFuzzTreeNodeToPrimitive_Property tests TreeNode→primitive transitions.
 // This bug caused garbled output when conditionals were toggled multiple times.
 func TestFuzzTreeNodeToPrimitive_Property(t *testing.T) {
+	t.Parallel()
 	shape := &generators.StateShape{
 		Fields: map[string]generators.FieldType{
 			"Title":       generators.FieldString,
@@ -894,6 +897,7 @@ func TestFuzzTreeNodeToPrimitive_Property(t *testing.T) {
 
 // TestFuzzMultipleConditionals_Property tests rapid toggling of multiple conditionals.
 func TestFuzzMultipleConditionals_Property(t *testing.T) {
+	t.Parallel()
 	shape := &generators.StateShape{
 		Fields: map[string]generators.FieldType{
 			"Title":       generators.FieldString,
@@ -944,6 +948,7 @@ func TestFuzzMultipleConditionals_Property(t *testing.T) {
 
 // TestFuzzDeeplyNested_Property tests deeply nested conditional structures.
 func TestFuzzDeeplyNested_Property(t *testing.T) {
+	t.Parallel()
 	shape := &generators.StateShape{
 		Fields: map[string]generators.FieldType{
 			"Level1": generators.FieldBool,
@@ -990,6 +995,7 @@ func TestFuzzDeeplyNested_Property(t *testing.T) {
 
 // TestFuzzMultipleRanges_Property tests multiple ranges with concurrent operations.
 func TestFuzzMultipleRanges_Property(t *testing.T) {
+	t.Parallel()
 	shape := &generators.StateShape{
 		Fields: map[string]generators.FieldType{
 			"Title": generators.FieldString,
@@ -1043,6 +1049,7 @@ func TestFuzzMultipleRanges_Property(t *testing.T) {
 // TestFuzzLongMutationSequence_Property tests very long mutation sequences.
 // This can reveal state accumulation bugs or memory issues.
 func TestFuzzLongMutationSequence_Property(t *testing.T) {
+	t.Parallel()
 	rapid.Check(t, func(rt *rapid.T) {
 		seed := rapid.Int64().Draw(rt, "seed")
 		numMutations := rapid.IntRange(200, 500).Draw(rt, "numMutations")
@@ -1055,6 +1062,7 @@ func TestFuzzLongMutationSequence_Property(t *testing.T) {
 // TestFuzzRapidToggling_Property tests rapid toggling of the same field.
 // This can reveal caching or state management bugs.
 func TestFuzzRapidToggling_Property(t *testing.T) {
+	t.Parallel()
 	shape := &generators.StateShape{
 		Fields: map[string]generators.FieldType{
 			"ShowList": generators.FieldBool,
@@ -1211,6 +1219,7 @@ func TestFuzzEmptyStatics_Property(t *testing.T) {
 const fuzzThreeWayConditionalTemplate = `<div>{{if .ShowA}}<span class="a">{{.ValueA}}</span>{{else if .ShowB}}<span class="b">{{.ValueB}}</span>{{else}}<span class="c">{{.ValueC}}</span>{{end}}</div>`
 
 func TestFuzzThreeWayConditional_Property(t *testing.T) {
+	t.Parallel()
 	shape := &generators.StateShape{
 		Fields: map[string]generators.FieldType{
 			"ShowA":  generators.FieldBool,
@@ -1258,6 +1267,7 @@ const fuzzStaticOnlyConditionalInRangeTemplate = `<ul>
 </ul>`
 
 func TestFuzzStaticOnlyConditionalInRange_Property(t *testing.T) {
+	t.Parallel()
 	shape := &generators.StateShape{
 		Slices: map[string]generators.SliceShape{
 			"Tasks": {
@@ -1320,6 +1330,7 @@ const fuzzRegistryInvalidationTemplate = `<div>
 </div>`
 
 func TestFuzzRegistryInvalidation_Property(t *testing.T) {
+	t.Parallel()
 	shape := &generators.StateShape{
 		Fields: map[string]generators.FieldType{
 			"Title":     generators.FieldString,
@@ -1384,6 +1395,7 @@ const fuzzEmptyToItemsStaticsTemplate = `<div>
 </div>`
 
 func TestFuzzEmptyToItemsStatics_Property(t *testing.T) {
+	t.Parallel()
 	shape := &generators.StateShape{
 		Fields: map[string]generators.FieldType{
 			"ShowSection":  generators.FieldBool,
@@ -1485,6 +1497,7 @@ var fuzzAppTemplate = `<div class="app">
 // TestFuzzAppOperations_Property tests all app operations including sorting,
 // filtering, and searching which cause items to update and reorder.
 func TestFuzzAppOperations_Property(t *testing.T) {
+	t.Parallel()
 	weights := mutations.MutationWeights{
 		// CRUD (40%)
 		AppendSlice:  0.10,
@@ -1518,6 +1531,7 @@ func TestFuzzAppOperations_Property(t *testing.T) {
 // TestFuzzFilterSwitching_Property tests rapid switching between filter modes.
 // When filter changes from "all" to "active", completed items disappear at once.
 func TestFuzzFilterSwitching_Property(t *testing.T) {
+	t.Parallel()
 	// Heavy filter switching weights
 	weights := mutations.MutationWeights{
 		SetFilter:       0.40, // Heavy filter switching
@@ -1546,6 +1560,7 @@ func TestFuzzFilterSwitching_Property(t *testing.T) {
 // This test exercises the combined update+reorder scenario where changing sort
 // settings causes items to both update (due to derived view changes) and reorder.
 func TestFuzzSortOperations_Property(t *testing.T) {
+	t.Parallel()
 	// Heavy sort weights
 	weights := mutations.MutationWeights{
 		SetSort:         0.30, // Heavy sort switching
@@ -1570,6 +1585,7 @@ func TestFuzzSortOperations_Property(t *testing.T) {
 
 // TestFuzzSearchOperations_Property tests search operations that filter items by text.
 func TestFuzzSearchOperations_Property(t *testing.T) {
+	t.Parallel()
 	// Heavy search weights
 	weights := mutations.MutationWeights{
 		SetSearch:       0.35, // Heavy search
@@ -1597,6 +1613,7 @@ func TestFuzzSearchOperations_Property(t *testing.T) {
 // This combines all operations simulating typical user behavior including
 // sort changes that cause items to both update and reorder.
 func TestFuzzAppWorkflow_Property(t *testing.T) {
+	t.Parallel()
 	weights := mutations.MutationWeights{
 		// CRUD (45%)
 		AppendSlice:  0.10,
@@ -1630,6 +1647,7 @@ func TestFuzzAppWorkflow_Property(t *testing.T) {
 // TestFuzzAppEmptyResults_Property tests transitions to/from empty results.
 // This happens when search/filter yields no matching items.
 func TestFuzzAppEmptyResults_Property(t *testing.T) {
+	t.Parallel()
 	// Weights that trigger empty results - no sorting
 	weights := mutations.MutationWeights{
 		SetSearch:   0.25, // Search for non-matching terms
@@ -1661,6 +1679,7 @@ func TestFuzzAppEmptyResults_Property(t *testing.T) {
 // TestFuzzNestedRanges_ToggleExpand_Property focuses on expand/collapse operations.
 // When a category is collapsed, its items are hidden; when expanded, they appear.
 func TestFuzzNestedRanges_ToggleExpand_Property(t *testing.T) {
+	t.Parallel()
 	weights := mutations.MutationWeights{
 		ToggleExpand:       0.40, // Heavy toggle expand
 		AddToCategory:      0.15,
@@ -1683,6 +1702,7 @@ func TestFuzzNestedRanges_ToggleExpand_Property(t *testing.T) {
 // TestFuzzNestedRanges_MoveItems_Property focuses on moving items between categories.
 // This tests the combination of removals and insertions at different nesting levels.
 func TestFuzzNestedRanges_MoveItems_Property(t *testing.T) {
+	t.Parallel()
 	weights := mutations.MutationWeights{
 		MoveToCategory:     0.35, // Heavy move
 		AddToCategory:      0.15,
@@ -1705,6 +1725,7 @@ func TestFuzzNestedRanges_MoveItems_Property(t *testing.T) {
 // TestFuzzNestedRanges_Reorder_Property focuses on reordering operations.
 // This tests reordering at both category level and within categories.
 func TestFuzzNestedRanges_Reorder_Property(t *testing.T) {
+	t.Parallel()
 	weights := mutations.MutationWeights{
 		ReorderWithin:     0.30, // Heavy reorder within
 		ReorderCategories: 0.25, // Heavy reorder categories
@@ -1726,6 +1747,7 @@ func TestFuzzNestedRanges_Reorder_Property(t *testing.T) {
 // TestFuzzNestedRanges_EmptyCategories_Property tests categories with no items.
 // This tests the inner range else clause and empty→items transitions.
 func TestFuzzNestedRanges_EmptyCategories_Property(t *testing.T) {
+	t.Parallel()
 	weights := mutations.MutationWeights{
 		ClearSlice:         0.20, // Clear items from category
 		RemoveFromCategory: 0.15,
@@ -1759,6 +1781,7 @@ func TestFuzzNestedRanges_EmptyCategories_Property(t *testing.T) {
 // Note: Uses the generic fuzz session (not app session with derived views) to
 // avoid oracle divergence issues with complex filter/sort/reorder operations.
 func TestFuzzConcurrentMutations_Property(t *testing.T) {
+	t.Parallel()
 	// Use weights for basic CRUD operations
 	weights := mutations.MutationWeights{
 		AppendSlice: 0.20,
@@ -1783,6 +1806,7 @@ func TestFuzzConcurrentMutations_Property(t *testing.T) {
 // TestFuzzBurstReordering_Property tests rapid reordering operations.
 // Multiple reorders between renders stress key stability and structural invariants.
 func TestFuzzBurstReordering_Property(t *testing.T) {
+	t.Parallel()
 
 	weights := mutations.MutationWeights{
 		ReorderSlice: 0.40, // Heavy reorder
@@ -1806,6 +1830,7 @@ func TestFuzzBurstReordering_Property(t *testing.T) {
 // TestFuzzRapidToggle_Property tests rapid boolean toggling.
 // Toggling the same field multiple times between renders tests state consistency.
 func TestFuzzRapidToggle_Property(t *testing.T) {
+	t.Parallel()
 	weights := mutations.MutationWeights{
 		ToggleBool:  0.50, // Heavy toggle
 		SetField:    0.10,
@@ -1829,6 +1854,7 @@ func TestFuzzRapidToggle_Property(t *testing.T) {
 // TestFuzzBurstSliceOperations_Property tests burst slice add/remove operations.
 // Adding and removing items rapidly between renders stresses the diff algorithm.
 func TestFuzzBurstSliceOperations_Property(t *testing.T) {
+	t.Parallel()
 
 	weights := mutations.MutationWeights{
 		AppendSlice:  0.25,
@@ -1853,6 +1879,7 @@ func TestFuzzBurstSliceOperations_Property(t *testing.T) {
 // TestFuzzUndoRedo_Property tests applying a mutation then immediately reversing it.
 // This tests the system's handling of state that changes and reverts.
 func TestFuzzUndoRedo_Property(t *testing.T) {
+	t.Parallel()
 	rapid.Check(t, func(rt *rapid.T) {
 		seed := rapid.Int64().Draw(rt, "seed")
 		numCycles := rapid.IntRange(10, 30).Draw(rt, "numCycles")
@@ -1893,6 +1920,7 @@ func TestFuzzLargeBurst_Property(t *testing.T) {
 
 // TestFuzzPagination_Property tests pagination with page navigation.
 func TestFuzzPagination_Property(t *testing.T) {
+	t.Parallel()
 	rapid.Check(t, func(rt *rapid.T) {
 		seed := rapid.Int64().Draw(rt, "seed")
 		numCycles := rapid.IntRange(10, 30).Draw(rt, "numCycles")
@@ -1904,6 +1932,7 @@ func TestFuzzPagination_Property(t *testing.T) {
 
 // TestFuzzPaginationLoadMore_Property tests load more functionality.
 func TestFuzzPaginationLoadMore_Property(t *testing.T) {
+	t.Parallel()
 	weights := mutations.MutationWeights{
 		LoadMore:     0.30,
 		LoadPrevious: 0.15,
@@ -1925,6 +1954,7 @@ func TestFuzzPaginationLoadMore_Property(t *testing.T) {
 
 // TestFuzzPaginationPageJump_Property tests jumping between pages.
 func TestFuzzPaginationPageJump_Property(t *testing.T) {
+	t.Parallel()
 	weights := mutations.MutationWeights{
 		JumpToPage:     0.25,
 		PageSizeChange: 0.15,
@@ -1947,6 +1977,7 @@ func TestFuzzPaginationPageJump_Property(t *testing.T) {
 // TestFuzzModalStack_Property tests modal open/close operations.
 // Focuses on open/close/panel operations without modal updates.
 func TestFuzzModalStack_Property(t *testing.T) {
+	t.Parallel()
 	// Use weights that avoid update_modal which causes oracle divergence
 	weights := mutations.MutationWeights{
 		OpenModal:   0.25,
@@ -1968,6 +1999,7 @@ func TestFuzzModalStack_Property(t *testing.T) {
 
 // TestFuzzModalPanelTransitions_Property tests panel switching.
 func TestFuzzModalPanelTransitions_Property(t *testing.T) {
+	t.Parallel()
 	// Avoid UpdateModal which causes oracle divergence in nested conditionals
 	weights := mutations.MutationWeights{
 		SwitchPanel: 0.35,
@@ -1989,6 +2021,7 @@ func TestFuzzModalPanelTransitions_Property(t *testing.T) {
 
 // TestFuzzModalOpenClose_Property tests rapid modal open/close cycles.
 func TestFuzzModalOpenClose_Property(t *testing.T) {
+	t.Parallel()
 	// Avoid UpdateModal which causes oracle divergence
 	weights := mutations.MutationWeights{
 		OpenModal:   0.40,
@@ -2020,6 +2053,7 @@ func TestFuzzModalOpenClose_Property(t *testing.T) {
 
 // TestFuzzFormValidation_Property tests form field and error state changes.
 func TestFuzzFormValidation_Property(t *testing.T) {
+	t.Parallel()
 	rapid.Check(t, func(rt *rapid.T) {
 		seed := rapid.Int64().Draw(rt, "seed")
 		numCycles := rapid.IntRange(15, 40).Draw(rt, "numCycles")
@@ -2033,6 +2067,7 @@ func TestFuzzFormValidation_Property(t *testing.T) {
 // Note: ResetForm is excluded because mass clearing of fields causes oracle divergence
 // when conditionals within range items change simultaneously.
 func TestFuzzFormSubmit_Property(t *testing.T) {
+	t.Parallel()
 	weights := mutations.MutationWeights{
 		SubmitStart:   0.30,
 		SubmitSuccess: 0.25,
@@ -2055,6 +2090,7 @@ func TestFuzzFormSubmit_Property(t *testing.T) {
 // Note: ResetForm is excluded because mass clearing of fields causes oracle divergence
 // when conditionals within range items change simultaneously.
 func TestFuzzFormErrorTransitions_Property(t *testing.T) {
+	t.Parallel()
 	weights := mutations.MutationWeights{
 		SetFieldError:   0.35,
 		ClearFieldError: 0.30,
@@ -2079,6 +2115,7 @@ func TestFuzzFormErrorTransitions_Property(t *testing.T) {
 
 // TestFuzzAsyncLoadingCycles_Property tests loading→content→loading cycles.
 func TestFuzzAsyncLoadingCycles_Property(t *testing.T) {
+	t.Parallel()
 	weights := mutations.MutationWeights{
 		StartLoading:  0.25,
 		FinishLoading: 0.25,
@@ -2104,6 +2141,7 @@ func TestFuzzAsyncLoadingCycles_Property(t *testing.T) {
 
 // TestFuzzNotificationQueue_Property tests notification queue operations.
 func TestFuzzNotificationQueue_Property(t *testing.T) {
+	t.Parallel()
 	rapid.Check(t, func(rt *rapid.T) {
 		seed := rapid.Int64().Draw(rt, "seed")
 		numCycles := rapid.IntRange(15, 40).Draw(rt, "numCycles")
@@ -2115,6 +2153,7 @@ func TestFuzzNotificationQueue_Property(t *testing.T) {
 
 // TestFuzzNotificationDismiss_Property tests dismiss operations.
 func TestFuzzNotificationDismiss_Property(t *testing.T) {
+	t.Parallel()
 	weights := mutations.MutationWeights{
 		AddNotification:     0.30,
 		DismissNotification: 0.35,
@@ -2134,6 +2173,7 @@ func TestFuzzNotificationDismiss_Property(t *testing.T) {
 
 // TestFuzzNotificationOverflow_Property tests overflow handling.
 func TestFuzzNotificationOverflow_Property(t *testing.T) {
+	t.Parallel()
 	weights := mutations.MutationWeights{
 		AddNotification:     0.50, // Heavy add to trigger overflow
 		DismissNotification: 0.20,
@@ -2157,6 +2197,7 @@ func TestFuzzNotificationOverflow_Property(t *testing.T) {
 
 // TestFuzzBulkOperations_Property tests bulk operations.
 func TestFuzzBulkOperations_Property(t *testing.T) {
+	t.Parallel()
 	rapid.Check(t, func(rt *rapid.T) {
 		seed := rapid.Int64().Draw(rt, "seed")
 		numCycles := rapid.IntRange(15, 40).Draw(rt, "numCycles")
@@ -2168,6 +2209,7 @@ func TestFuzzBulkOperations_Property(t *testing.T) {
 
 // TestFuzzBulkSelection_Property tests selection operations.
 func TestFuzzBulkSelection_Property(t *testing.T) {
+	t.Parallel()
 	weights := mutations.MutationWeights{
 		ToggleSelect:    0.30,
 		SelectAll:       0.15,
@@ -2188,6 +2230,7 @@ func TestFuzzBulkSelection_Property(t *testing.T) {
 
 // TestFuzzBulkDelete_Property tests bulk delete operations.
 func TestFuzzBulkDelete_Property(t *testing.T) {
+	t.Parallel()
 	weights := mutations.MutationWeights{
 		ToggleSelect: 0.20,
 		SelectAll:    0.10,

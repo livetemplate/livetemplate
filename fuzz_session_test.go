@@ -42,7 +42,7 @@ func (s fuzzSession) run(t *testing.T) {
 			}
 		}
 		state := s.state()
-		full, err := tmpl.program.Update(tmpl.data(state, nil, nil, false), false)
+		full, err := tmpl.program.Update(tmpl.data(state, nil, nil, false), nil, false)
 		if err != nil {
 			t.Fatalf("step %d (seed=%d): %v\nstate: %s", step, s.seed, err, mustJSON(state))
 		}

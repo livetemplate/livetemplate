@@ -199,6 +199,7 @@ func expectNoMessage(t *testing.T, ws *websocket.Conn, d time.Duration, msg stri
 // ============================================================================
 
 func TestTopic_V1_V3_V10_SelfSyncTwoDevices(t *testing.T) {
+	t.Parallel()
 	ctrl := &selfSyncController{}
 	server, wsURL := setupTopicServer(t, ctrl, AsState(&syncState{}),
 		`<div>{{range .Items}}{{.}}|{{end}}#{{.Panel}}</div>`,
@@ -422,6 +423,7 @@ func (c *roomController) Pong(s probeState, ctx *Context) (probeState, error) {
 }
 
 func TestTopic_V4_CrossUserPublicTopic(t *testing.T) {
+	t.Parallel()
 	server, wsURL := setupTopicServer(t, &roomController{}, AsState(&probeState{}),
 		`<div>{{.N}}</div>`, WithAuthenticator(&fixedGroupAuth{groupID: "g"}), WithOpenTopics())
 	defer server.Close()
@@ -652,6 +654,7 @@ func (c *mountSubController) Mount(s probeState, ctx *Context) (probeState, erro
 }
 
 func TestTopic_V21_InActionSubscribeNotReconnectDurable(t *testing.T) {
+	t.Parallel()
 	ctrl := &inActionSubController{}
 	server, wsURL := setupTopicServer(t, ctrl, AsState(&probeState{}), `<div>{{.N}}</div>`,
 		WithAuthenticator(&fixedGroupAuth{groupID: "g"}), WithOpenTopics())

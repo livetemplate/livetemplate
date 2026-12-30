@@ -2364,6 +2364,7 @@ func TestPerConnectionState_ActionPersistsAcrossReconnect(t *testing.T) {
 // lvt:"persist,sync" field follows the session's other tabs (tab_sync_test.go);
 // anything else needs the Subscribe(SelfTopic())+Publish pattern.
 func TestPerConnectionState_NoAutoFanOut(t *testing.T) {
+	t.Parallel()
 	auth := &fixedGroupAuth{groupID: "no-auto-fanout-test"}
 
 	tmpl, err := New("test", WithAuthenticator(auth), WithParseText("<div>Count: {{.Count}}</div>"))

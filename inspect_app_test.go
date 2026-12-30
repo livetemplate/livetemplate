@@ -166,6 +166,7 @@ func (c timedCtrl) Mount(s listedState, ctx *Context) (listedState, error) {
 // TestInspectMount: a slow Mount has the mark. The same time in the work of Async gives none,
 // also if the work is a part of Mount because no connection follows.
 func TestInspectMount(t *testing.T) {
+	t.Parallel()
 	for _, async := range []bool{false, true} {
 		rec := inspect.NewRecorder(inspect.Info{}, nil)
 		h := Must(New("timed", WithParseText(`<p>{{.N}}</p>`), WithInspect(rec), WithAuthenticator(headerGroupAuth{}))).Handle(timedCtrl{async}, AsState(&listedState{}))

@@ -30,6 +30,14 @@ func (endCtrl) Mount(s endState, ctx *lt.Context) (endState, error) {
 	if c, err := r.Cookie("login"); err == nil {
 		s.User = c.Value
 	}
+	if ends := ctx.ConnectRequest().URL.Path; ends == "/out" || ends == "/out-first" && ctx.IsInitialMount() {
+		if ctx.IsHTTP() {
+			if err := ctx.SetCookie(&http.Cookie{Name: "login", Path: "/", MaxAge: -1}); err != nil {
+				return endState{}, err
+			}
+		}
+		return endState{User: "nobody"}, ctx.EndSession()
+	}
 	return s, nil
 }
 
@@ -280,6 +288,58 @@ func TestEndSession_FileFormInChrome(t *testing.T) {
 			if requests := b.taken() + ","; strings.Count(requests, "GET /,") != loads || strings.Count(requests, "GET /other,") != 1 {
 				t.Errorf("the requests are %s", requests)
 			}
+		})
+	}
+}
+
+// TestEndSession_MountInChrome opens a page that signs out in Mount, and then a second one. The
+// tab of the user loads again. The sign-out pages stay, and nothing loads without end.
+func TestEndSession_MountInChrome(t *testing.T) {
+	bundle := clientBundle(t)
+	if bundle == nil {
+		t.Skip("needs the client of this change in LVT_CLIENT_BUNDLE")
+	}
+	for _, path := range []string{"/out", "/out-first"} {
+		t.Run(path, func(t *testing.T) {
+			b := newEndBrowser(t, func(mux *http.ServeMux) { serveClient(mux, bundle) })
+			b.signIn()
+			other := b.open("/other", clientReady)
+			b.save(other)
+			b.taken()
+			var outs []context.Context
+			for range 2 {
+				out, cancel := chromedp.NewContext(b.first)
+				t.Cleanup(cancel)
+				b.run(out, chromedp.Navigate(b.base+path))
+				waitFor(t, out, "the sign-out page", pageOfNobody+`&&`+clientReady)
+				b.run(out, chromedp.Evaluate(`void(window.marker="first load")`, nil))
+				outs = append(outs, out)
+				time.Sleep(1500 * time.Millisecond) // the client loads a closed page again after one second
+				waitFor(t, other, "the other tab without the old user", pageOfNobody+`&&`+clientReady)
+			}
+			time.Sleep(3 * time.Second)
+			requests := b.taken() + ","
+			for want, times := range map[string]int{"GET " + path + ",": 2, "GET /other,": 2} {
+				if got := strings.Count(requests, want); got != times {
+					t.Errorf("%s came %d times, want %d: %s", want, got, times, requests)
+				}
+			}
+			for i, out := range outs {
+				if got := eval[string](t, out, `window.marker??""`); got != "first load" {
+					t.Errorf("sign-out page %d loaded again", i+1)
+				}
+			}
+			// The first one connects again at its next look at the connection.
+			start := time.Now()
+			for !eval[bool](t, outs[0], clientReady) {
+				if time.Since(start) > 25*time.Second {
+					t.Fatal("the first sign-out page has no connection")
+				}
+				time.Sleep(200 * time.Millisecond)
+			}
+			t.Logf("the first sign-out page connected after %.1f s", time.Since(start).Seconds())
+			b.run(other, chromedp.Evaluate(`document.querySelector("[name=note]").value=""`, nil), chromedp.SendKeys("[name=note]", "next\r"))
+			waitFor(t, other, "the note of the next person", `document.querySelector("p").textContent==="next"`)
 		})
 	}
 }

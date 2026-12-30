@@ -186,6 +186,7 @@ func (s *countState) Add(a, b int) int  { *s.calls = append(*s.calls, "Add"); re
 // TestStateMethodRunsOnce: a method of the state runs one time for a page and one
 // time for an update, and only if a part that runs has its name.
 func TestStateMethodRunsOnce(t *testing.T) {
+	t.Parallel()
 	const used = `{{range .Items}}<i>{{len $.List}}{{.}}</i>{{end}}`
 	for _, c := range []struct {
 		page string

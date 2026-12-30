@@ -18,7 +18,7 @@ func dataOf(state any) *context.Data { return context.NewData(state, nil) }
 
 // BuildTree makes the tree of a page.
 func BuildTree(p *Program, data any) (*TreeNode, error) {
-	out, err := p.Update(dataOf(data), false)
+	out, err := p.Update(dataOf(data), nil, false)
 	return out.Tree, err
 }
 

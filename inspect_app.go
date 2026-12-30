@@ -48,14 +48,11 @@ var (
 
 // offeredActions gives the actions that the client can send from this page without a script
 // of the app. It errs to "offered".
-func offeredActions(page string, actionAttrs *regexp.Regexp) map[string]bool {
-	names := map[string]bool{}
-	for name := range extractWiredActionNames(page, actionAttrs) {
-		names[name] = true
-	}
+func offeredActions(page string, actionAttrs *regexp.Regexp) map[string]struct{} {
+	names := extractWiredActionNames(page, actionAttrs)
 	add := func(name string) {
 		if name != "" {
-			names[canonicalActionKey(name)] = true
+			names[canonicalActionKey(name)] = struct{}{}
 		}
 	}
 	// A button outside a form sends its name, also with type="button".

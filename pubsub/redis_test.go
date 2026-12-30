@@ -884,21 +884,17 @@ func TestSubscribeTo_SucceedsDuringReconnectWindow(t *testing.T) {
 	}
 
 	hookEntered := make(chan struct{})
-	var hookOnce sync.Once
-	prevHook := setReconnectHook(func() {
-		// reconnect() can run concurrently from the processMessages loop and
-		// the test's explicit goroutine, so the close must be exactly-once
-		// (a select/default guard is not atomic across goroutines).
-		hookOnce.Do(func() { close(hookEntered) })
-	})
+	prevHook := setReconnectHook(func() { close(hookEntered) })
 	defer setReconnectHook(prevHook)
 
-	// Start reconnect; pubsub is nilled inside the lock then released before
-	// the hook fires.
-	reconnectDone := make(chan error, 1)
-	go func() {
-		reconnectDone <- broadcaster.reconnect()
-	}()
+	// The loop of the broadcaster reconnects, as in an app. A second reconnect from the test
+	// would replace the new pubsub, and the confirmation of the subscribe would be lost.
+	broadcaster.mu.Lock()
+	err := broadcaster.pubsub.Close()
+	broadcaster.mu.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	// Wait until reconnect is in its sleep window — this is the worst case
 	// for SubscribeToGroupAction because pubsub is observably nil for the full
@@ -924,16 +920,6 @@ func TestSubscribeTo_SucceedsDuringReconnectWindow(t *testing.T) {
 		}
 	case <-time.After(3 * time.Second):
 		t.Fatal("SubscribeToGroupAction did not complete within reconnect window")
-	}
-
-	// reconnect must complete successfully too.
-	select {
-	case err := <-reconnectDone:
-		if err != nil {
-			t.Fatalf("reconnect failed: %v", err)
-		}
-	case <-time.After(3 * time.Second):
-		t.Fatal("reconnect did not complete")
 	}
 }
 

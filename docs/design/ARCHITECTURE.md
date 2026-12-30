@@ -171,6 +171,7 @@ Client uses cached statics + new dynamics to rebuild DOM.
 ### Structure Comparison
 - **No registry**: The server compares the statics of the two nodes directly
 - **One list algorithm**: A list is compared with the old value in the same slot. The algorithm is the same for both forms of the server copy: full rows, or keys and hashes (`internal/diff/list.go :: compareList`)
+- **Long texts as sums**: The server copy has the length and a hash of 128 bits of a text over 128 bytes, because core only compares it (`internal/build/sum.go :: TextSum`)
 - **Full list as the fallback**: If operations cannot carry a change of a list, the server sends the full list
 
 ## Security Considerations

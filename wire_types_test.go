@@ -3,7 +3,11 @@ package livetemplate
 import (
 	"encoding/json"
 	"fmt"
-	"os"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"go/types"
+	"path/filepath"
 	"reflect"
 	"regexp"
 	"strings"
@@ -18,9 +22,7 @@ import (
 // of it (state/wire.ts), and its test compares the two.
 //
 //	go test -run TestWireTypes .           compares the file with the Go types
-//	go test -run TestWireTypes . -update   writes the file
-
-const wireTypesFile = "testdata/wire.ts"
+//	go test -run TestWireTypes . -update   writes the file, which you then copy to the client
 
 // The tree has no Go type that says its form, see
 // docs/specifications/tree-update-specification.md.
@@ -48,19 +50,23 @@ export type ListChange =
   | ["o", string[]];
 `
 
-type pongMessage struct {
-	Pong bool `json:"pong"`
-}
-
-// A value in one of these is the only one that its field can have.
+// A value in a message here is the only one that its field can have.
 var (
-	serverMessages = []any{
-		send.UpdateResponse{},
-		topicErrorEnvelope{Type: "error"},
-		pongMessage{Pong: true},
-		upload.UploadStartResponse{},
-		upload.UploadProgressMessage{Type: "upload_progress"},
-		upload.CancelUploadResponse{Type: "upload_cancelled"},
+	// The messages for the browser, and the functions that send them.
+	serverMessages = []struct {
+		message any
+		by      []string
+	}{
+		{send.UpdateResponse{}, []string{
+			"socket.sendFirstTree", "deliver", "livePage.endLoading", "writeRefusal", "writeUpdate", "postedAction.answer"}},
+		{send.Result{}, []string{"postedAction.Deliver"}},
+		{topicErrorEnvelope{Type: "error"}, []string{"liveHandler.sendTopicForbiddenEnvelope"}},
+		{pageError{Type: "error"}, []string{"writePageError"}},
+		{redirectBody{}, []string{"Context.writeLocation"}},
+		{send.Pong{Pong: true}, []string{"socket.ping", "socket.pong", "socket.message"}},
+		{upload.UploadStartResponse{}, []string{"replyUploadStart", "liveHandler.handleHTTP"}},
+		{upload.UploadProgressMessage{Type: "upload_progress"}, []string{"liveHandler.handleUploadChunk", "liveHandler.reportProgress"}},
+		{upload.CancelUploadResponse{Type: "upload_cancelled"}, []string{"liveHandler.handleCancelUpload"}},
 	}
 	browserMessages = []any{
 		send.ActionMessage{},
@@ -73,27 +79,82 @@ var (
 )
 
 func TestWireTypes(t *testing.T) {
-	if b, err := json.Marshal(pongMessage{Pong: true}); err != nil || string(b) != string(session.PongMessage) {
+	if b, err := json.Marshal(send.Pong{Pong: true}); err != nil || string(b) != string(session.PongMessage) {
 		t.Errorf("core sends the pong %s, and its type is for %s: %v", session.PongMessage, b, err)
 	}
 	ts := typeScript{done: map[reflect.Type]bool{}}
 	fmt.Fprintf(&ts.text, "// Made from the Go types of livetemplate, do not edit. In livetemplate:\n"+
 		"//   go test -run TestWireTypes . -update\n\nexport const WIRE = %d;\n\n%s", send.Wire, wireTree)
-	ts.union("ServerMessage", serverMessages)
+	var fromServer []any
+	for _, m := range serverMessages {
+		fromServer = append(fromServer, m.message)
+	}
+	ts.union("ServerMessage", fromServer)
 	ts.fromBrowser = true
 	ts.union("BrowserMessage", browserMessages)
 
-	got := ts.text.String()
-	if *updateWire {
-		if err := os.WriteFile(wireTypesFile, []byte(got), 0o644); err != nil {
+	compareWithFile(t, "testdata/wire.ts", []byte(ts.text.String()))
+}
+
+// TestServerMessagesHasEachSender finds each function that sends JSON to a browser. It cannot
+// see a second message of a function that is in the list.
+func TestServerMessagesHasEachSender(t *testing.T) {
+	passOn := map[string]bool{"startJSON": true, "gorillaConn.WriteMessage": true}
+	inList, found := map[string]bool{}, map[string]bool{}
+	for _, m := range serverMessages {
+		for _, name := range m.by {
+			inList[name] = true
+		}
+	}
+	files, err := filepath.Glob("*.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range files {
+		if strings.HasSuffix(path, "_test.go") || path == "health.go" { // health.go answers a monitor
+			continue
+		}
+		file, err := parser.ParseFile(token.NewFileSet(), path, nil, 0)
+		if err != nil {
 			t.Fatal(err)
 		}
-		return
+		for _, decl := range file.Decls {
+			name := "a variable of " + path
+			if f, ok := decl.(*ast.FuncDecl); ok {
+				name = f.Name.Name
+				if f.Recv != nil {
+					name = strings.TrimPrefix(types.ExprString(f.Recv.List[0].Type), "*") + "." + name
+				}
+			}
+			ast.Inspect(decl, func(n ast.Node) bool {
+				if call, ok := n.(*ast.CallExpr); ok && sendsToBrowser(call) {
+					found[name] = !passOn[name]
+				}
+				return true
+			})
+		}
 	}
-	if want, err := os.ReadFile(wireTypesFile); err != nil || string(want) != got {
-		t.Errorf("%s differs from the Go types (%v). Run go test -run TestWireTypes . -update, "+
-			"and copy the file to state/wire.ts of the client\ngot:\n%s", wireTypesFile, err, got)
+	for name, sends := range found {
+		if sends && !inList[name] {
+			t.Errorf("%s sends to a browser. Add its message to serverMessages", name)
+		}
 	}
+	for name := range inList {
+		if !found[name] {
+			t.Errorf("%s in serverMessages sends nothing to a browser", name)
+		}
+	}
+}
+
+func sendsToBrowser(call *ast.CallExpr) bool {
+	name, text := types.ExprString(call.Fun), types.ExprString(call)
+	switch name[strings.LastIndex(name, ".")+1:] {
+	case "Set":
+		return strings.HasSuffix(text, `("Content-Type", "application/json")`)
+	case "startJSON", "writeUpdateWebSocket", "Pong", "Send", "SendIfRoom", "Reply", "Deliver", "DeliverAfterTurn", "WriteMessage":
+		return !strings.Contains(text, "(WSCloseMessage, ")
+	}
+	return false
 }
 
 // typeScript writes each struct one time.

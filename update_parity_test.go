@@ -43,6 +43,7 @@ func getSessionOracle(t *testing.T) *invariants.TypeScriptOracle {
 // go test -run TestWireFixtures . -update. A saved case has no functions, so
 // take each, byID and raw out of it.
 func TestFuzzUpdateParity(t *testing.T) {
+	t.Parallel()
 	oracle := getSessionOracle(t)
 	updates, onlyRows := 0, 0
 	// Rapid draws 100 cases a round. A bug that needs two rare values can need

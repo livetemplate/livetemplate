@@ -446,11 +446,11 @@ func TestFormWithRefusedFile(t *testing.T) {
 			{name: "OnUpload refuses it", file: "refused.png", text: small, onlyProxied: true},
 			{name: "cut in the file", file: "a.png", text: "aaaaaaaaaa", cut: true},
 		} {
+			if tc.onlyProxied && mode != "Proxied" {
+				continue // this mode has no OnUpload
+			}
 			for _, last := range []bool{false, true} { // where the name of the action is
 				t.Run(fmt.Sprintf("%s, %s, action last: %t", mode, tc.name, last), func(t *testing.T) {
-					if tc.onlyProxied && mode != "Proxied" {
-						t.Skip("this mode has no OnUpload")
-					}
 					t.Chdir(t.TempDir())
 					var body bytes.Buffer
 					form := multipart.NewWriter(&body)
