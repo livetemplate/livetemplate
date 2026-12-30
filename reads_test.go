@@ -1227,18 +1227,29 @@ func TestReadsLoop(t *testing.T) {
 			set = app.db.set
 			openTestPage(t, address)
 			openTestPage(t, address)
-			time.Sleep(time.Second)
-			before := app.mounts.Load()
-			time.Sleep(time.Second)
-			if after := app.mounts.Load(); after != before {
-				t.Fatalf("Mount goes on: %d, then %d", before, after)
+			// rest waits until Mount has no call for a second. A loop has more than 12 calls.
+			rest := func() {
+				first := app.mounts.Load()
+				for calls, last := int32(0), int32(-1); calls != last; {
+					last = calls
+					time.Sleep(time.Second)
+					if calls = app.mounts.Load() - first; calls > 12 {
+						t.Fatalf("Mount goes on: %d calls", calls)
+					}
+				}
 			}
+			rest()
+			before := app.mounts.Load()
 			write(app, "one")
-			time.Sleep(1500 * time.Millisecond)
-			after := app.mounts.Load()
-			time.Sleep(time.Second)
-			if last := app.mounts.Load(); last != after || last-before > 12 {
-				t.Errorf("one change gave %d calls of Mount, and then %d more", after-before, last-after)
+			waitUntil(t, func() string {
+				if app.mounts.Load() == before {
+					return "the change gave no call of Mount"
+				}
+				return ""
+			})
+			rest()
+			if calls := app.mounts.Load() - before; calls > 12 {
+				t.Errorf("one change gave %d calls of Mount", calls)
 			}
 		})
 	}

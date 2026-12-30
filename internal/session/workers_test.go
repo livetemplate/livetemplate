@@ -2,6 +2,8 @@ package session
 
 import (
 	"context"
+	"os"
+	"os/exec"
 	"runtime"
 	"runtime/pprof"
 	"strings"
@@ -72,6 +74,16 @@ func TestTurnOnlyWhileOpen(t *testing.T) {
 // for example after its timer, waits for two or three pieces of work. Without this, it waits
 // for approximately 15, because Go stops a worker only after 10 ms.
 func TestWorkersLetOthersGoFirst(t *testing.T) {
+	if os.Getenv("WORKERS_ALONE") == "" {
+		// In a process of its own, because timers and goroutines of earlier tests change the order
+		// in which Go runs the goroutines.
+		cmd := exec.Command(os.Args[0], "-test.run=^"+t.Name()+"$")
+		cmd.Env = append(os.Environ(), "WORKERS_ALONE=1")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("%v\n%s", err, out)
+		}
+		return
+	}
 	defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(1))
 	p := newWorkers()
 	// All work comes at the same moment. On a busy computer this loop can need some ms, and then

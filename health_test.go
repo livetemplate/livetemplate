@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"sync"
@@ -234,31 +235,37 @@ func TestHealthHandler_RegisterChecker_Concurrent(t *testing.T) {
 	}
 }
 
+// meetingChecker is healthy after all checkers of its meeting run.
+type meetingChecker struct{ all *sync.WaitGroup }
+
+func (m meetingChecker) Check(ctx context.Context) error {
+	m.all.Done()
+	met := make(chan struct{})
+	go func() {
+		m.all.Wait()
+		close(met)
+	}()
+	select {
+	case <-met:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
 func TestHealthHandler_ConcurrentChecks(t *testing.T) {
-	handler := NewHealthHandler(1 * time.Second)
-
-	// Register multiple checkers with slight delays
-	for i := 0; i < 5; i++ {
-		handler.RegisterChecker("checker", &mockHealthChecker{
-			delay: 50 * time.Millisecond,
-		})
+	handler := NewHealthHandler(10 * time.Second)
+	var all sync.WaitGroup
+	for i := range 5 {
+		all.Add(1)
+		handler.RegisterChecker(fmt.Sprintf("checker %d", i), meetingChecker{&all})
 	}
 
-	start := time.Now()
-
-	req := httptest.NewRequest("GET", "/health/ready", nil)
 	w := httptest.NewRecorder()
-	handler.Ready(w, req)
-
-	elapsed := time.Since(start)
-
-	// Checks should run concurrently, so total time should be ~50ms, not 250ms
-	if elapsed > 150*time.Millisecond {
-		t.Errorf("Checks took too long (%v), should run concurrently", elapsed)
-	}
+	handler.Ready(w, httptest.NewRequest("GET", "/health/ready", nil))
 
 	if w.Code != http.StatusOK {
-		t.Errorf("Expected status 200, got %d", w.Code)
+		t.Errorf("Expected status 200, got %d: %s", w.Code, w.Body)
 	}
 }
 
